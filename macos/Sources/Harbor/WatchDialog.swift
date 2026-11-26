@@ -178,7 +178,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         a.accessoryView = acc
         DialogRegistry.shared.present(alert: a, kind: "watch",
                                       in: leaf.view.window
-                                          as? MainWindow) { [weak self] _ in
+                                          as? MainWindow, dismissOnEscape: true) { [weak self] _ in
             guard let s = self else { return }
             WatchDialog.live.removeAll { $0 === s }
         }
@@ -341,7 +341,7 @@ final class WatchTester: NSObject {
         a.accessoryView = acc
         DialogRegistry.shared.present(alert: a, kind: "watch-tester",
                                       in: leaf?.view.window
-                                          as? MainWindow) { [weak self] _ in
+                                          as? MainWindow, dismissOnEscape: true) { [weak self] _ in
             guard let s = self else { return }
             WatchTester.live.removeAll { $0 === s }
         }

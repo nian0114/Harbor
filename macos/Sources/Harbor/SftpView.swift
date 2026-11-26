@@ -1502,8 +1502,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             matching: [.leftMouseDown, .rightMouseDown, .keyDown]) {
             [weak self] ev in
             guard let self, let p = self.menuPanel else { return ev }
+            guard ev.window === p.window else { return ev }
             if ev.type == .keyDown {
-                if ev.keyCode == 53 { self.closeActions(); return nil }
+                if ev.keyCode == 53,
+                   ev.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                    if let window = p.window as? MainWindow { _ = window.dismissTopOverlay() }
+                    else { self.closeActions() }
+                    return nil
+                }
                 return ev
             }
             let pt = p.convert(ev.locationInWindow, from: nil)
@@ -1519,6 +1525,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             menuMonitor = nil
         }
     }
+    var isMenuOpen: Bool { menuPanel != nil }
     @objc private func actClosePane() {
         closeActions()
         teardownConn()
@@ -3102,6 +3109,11 @@ final class SftpView: NSView {
         }
     }
     func closeMenus() { for p in panes { p.closeActions() } }
+    func dismissMenu() -> Bool {
+        guard let pane = panes.first(where: { $0.isMenuOpen }) else { return false }
+        pane.closeActions()
+        return true
+    }
     func resetAfterVaultWipe() {
         teardown(recordResults: false)
         confQueue.removeAll(); activeConf = nil; confCurrent = nil

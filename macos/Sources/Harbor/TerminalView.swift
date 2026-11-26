@@ -750,6 +750,9 @@ final class TerminalView: NSView, NSTextInputClient {
         handleKey(e)
     }
     func handleKey(_ e: NSEvent) {
+        if e.keyCode == 53,
+           e.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+           (window as? MainWindow)?.dismissTopOverlay() == true { return }
         // Esc 先关 find bar（不发给 session，对齐 linux Esc-first）
         if findActive && e.keyCode == 53 {
             onFindClose?()
@@ -909,6 +912,7 @@ final class TerminalView: NSView, NSTextInputClient {
     override func doCommand(by selector: Selector) {
         guard acceptsInput else { return }
         if selector == #selector(cancelOperation(_:)) {
+            if (window as? MainWindow)?.dismissTopOverlay() == true { return }
             mirrorInput(.key(4, 0))
             sendSpecial(4, 0)
         } else if selector == #selector(deleteBackward(_:)) {

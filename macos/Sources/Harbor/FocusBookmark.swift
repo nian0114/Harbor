@@ -1,0 +1,30 @@
+import AppKit
+
+/// Store the control behind a shared field editor, rather than the editor itself.
+/// A removed overlay must never receive focus, nor may a bookmark cross windows.
+final class FocusBookmark {
+    private weak var target: NSView?
+    private weak var owner: NSWindow?
+
+    init(window: NSWindow) {
+        owner = window
+        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            target = editor.delegate as? NSView
+        } else {
+            target = window.firstResponder as? NSView
+        }
+    }
+
+    func belongs(to view: NSView) -> Bool {
+        target.map { $0 === view || $0.isDescendant(of: view) } ?? false
+    }
+
+    @discardableResult
+    func restore(in window: NSWindow, within scope: NSView? = nil) -> Bool {
+        guard window === owner, window.attachedSheet == nil, let target,
+              target.window === window, !target.isHiddenOrHasHiddenAncestor,
+              scope.map({ belongs(to: $0) }) ?? true
+        else { return false }
+        return window.makeFirstResponder(target)
+    }
+}

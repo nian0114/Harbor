@@ -181,6 +181,17 @@ final class DevServer {
         case "snapshot-screen-notification": return cmdSnapshotScreen(arg, notifications: true)
         case "snapshot-screen-state": return screenShotState
         case "ui-info": return cmdUIInfo(arg)
+        case "ui-focus-info":
+            let window = NSApp.keyWindow ?? win
+            let responder = window?.firstResponder
+            let editor = responder as? NSTextView
+            let control = editor?.isFieldEditor == true ? editor?.delegate as? NSView : responder as? NSView
+            let item: [String: Any] = [
+                "class": responder.map { String(describing: type(of: $0)) } ?? "",
+                "id": control?.accessibilityIdentifier() ?? "",
+                "window": window?.windowNumber ?? 0]
+            let data = (try? JSONSerialization.data(withJSONObject: item)) ?? Data()
+            return String(data: data, encoding: .utf8) ?? "{}"
         case "ui-windows":
             let items: [[String: Any]] = NSApp.windows.map { window in
                 ["class": String(describing: type(of: window)), "visible": window.isVisible,

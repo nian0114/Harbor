@@ -10,11 +10,14 @@ final class Palette: NSView, NSTextFieldDelegate {
     /// 当前打开的实例（单例式：重复 ⌘K 只聚焦输入框）。
     private static weak var current: Palette?
     static func open(in w: MainWindow) {
-        if let p = current, p.superview != nil {
+        guard w.attachedSheet == nil else { return }
+        if let p = current, p.window === w, p.superview != nil {
             w.makeFirstResponder(p.field)
             return
         }
+        current?.close()
         let p = Palette(frame: w.contentView!.bounds)
+        p.previousFocus = FocusBookmark(window: w)
         p.autoresizingMask = [.width, .height]
         w.contentView!.addSubview(p)
         current = p
@@ -22,6 +25,16 @@ final class Palette: NSView, NSTextFieldDelegate {
         w.makeFirstResponder(p.field)
     }
     static var isOpen: Bool { current?.superview != nil }
+    static func isOpen(in window: NSWindow) -> Bool { current?.window === window }
+    @discardableResult
+    static func focus(in window: NSWindow) -> Bool {
+        guard let p = current, p.window === window else { return false }
+        return window.makeFirstResponder(p.field)
+    }
+    static func close(in window: NSWindow, restoreFocus: Bool = true) {
+        guard let p = current, p.window === window else { return }
+        p.close(restoreFocus: restoreFocus)
+    }
     static func closeCurrent() { current?.close() }
     // ---- dev hooks（DEBUG 命令走这里） ----
     static func devType(_ s: String) {
@@ -42,6 +55,7 @@ final class Palette: NSView, NSTextFieldDelegate {
     private let listHost = NSView()
     private var items: [PalItem] = []
     private var sel = 0
+    private var previousFocus: FocusBookmark?
 
     override init(frame f: NSRect) {
         super.init(frame: f)
@@ -255,11 +269,14 @@ final class Palette: NSView, NSTextFieldDelegate {
         layoutSubtreeIfNeeded()
     }
 
-    func close() {
+    func close(restoreFocus: Bool = true) {
+        let owner = window
         removeFromSuperview()
-        if let w = window as? MainWindow {
-            w.restoreFocusToTab()
+        if Self.current === self { Self.current = nil }
+        if restoreFocus, let owner, previousFocus?.restore(in: owner) != true {
+            (owner as? MainWindow)?.restoreFocusToTab()
         }
+        previousFocus = nil
     }
 
     // ---- 执行 ----

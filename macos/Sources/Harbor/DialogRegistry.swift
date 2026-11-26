@@ -15,6 +15,7 @@ final class DialogRegistry {
                  in window: NSWindow?,
                  requiresExplicitAction: Bool = false,
                  waitForDismissal: Bool = false,
+                 dismissOnEscape: Bool = false,
                  done: @escaping (Bool) -> Void) {
         if let av = alert.accessoryView {
             Self.sizeAccessory(av)
@@ -24,15 +25,20 @@ final class DialogRegistry {
         // Return default. Handle both keys on the active alert, before a field
         // editor or the underlying terminal can consume them.
         var cancelKeys: Any?
-        if requiresExplicitAction, alert.buttons.count >= 2 {
-            alert.buttons[0].keyEquivalent = ""
-            alert.buttons[1].keyEquivalent = "\r"
+        let explicitCancellation = requiresExplicitAction && alert.buttons.count >= 2
+        if explicitCancellation ||
+            (dismissOnEscape && !alert.buttons.isEmpty) {
+            if explicitCancellation {
+                alert.buttons[0].keyEquivalent = ""
+                alert.buttons[1].keyEquivalent = "\r"
+            }
             cancelKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak alert] event in
                 guard let alert, alert.window.isVisible, alert.window.attachedSheet == nil,
                       event.window == nil || event.window === alert.window,
                       event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
-                      [UInt16(53), 36, 76].contains(event.keyCode) else { return event }
-                alert.buttons[1].performClick(nil)
+                      (explicitCancellation ? [UInt16(53), 36, 76] : [UInt16(53)])
+                        .contains(event.keyCode) else { return event }
+                alert.buttons[explicitCancellation ? 1 : 0].performClick(nil)
                 return nil
             }
         }
