@@ -446,14 +446,18 @@ final class ConnCtl {
             m.addFootBtn(L("取消"), style: .gray, accept: false)
             m.addFootBtn(L("信任并继续"), style: .primary, accept: true)
         } else {
-            m.addFootBtn(L("仍然连接"), style: .danger, accept: false)
-            m.addFootBtn(L("断开"), style: .primary, accept: true)
+            // Only the explicit trust action may accept the replacement key.
+            // HModal also returns false for its close button and Escape.
+            let trust = m.addFootBtn(L("仍然连接"), style: .danger, accept: true)
+            trust.keyEquivalent = ""
+            let reject = m.addFootBtn(L("断开"), style: .primary, accept: false)
+            reject.keyEquivalent = "\r"
         }
         m.present(kind: changed ? "hk-changed" : "tofu",
                   in: window) { [weak self] ok in
             guard let self, let s = self.sess?.sess else { return }
             self.awaitingReply = false
-            let accepted = changed ? !ok : ok
+            let accepted = ok
             hb_session_hostkey_reply(s, accepted)
             if accepted { self.saveKnown(hostPort: hostPort, fp: fp, line: line) }
             else {
