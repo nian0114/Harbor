@@ -5,6 +5,7 @@ import HarborKit
 // ---------- Tab ----------
 class TermTab: NSObject {
     let id = UUID()
+    var notificationTargetIDs: [UUID] { [id] }
     /// 工作区叶 id（对齐 Linux WsNode.page）——会话页在 Workspace 里的身份。
     let wsLeafId = UUID()
     /// 所属工作区；nil = pinned 页或尚未入区。
@@ -72,11 +73,11 @@ class TermTab: NSObject {
             NotifyCenter.shared.post(
                 kind: "share", title: String(format: L("%@ 加入共享"), who),
                 body: collab ? L("正在协作") : L("正在观看"),
-                tabIndex: nil)
+                targetID: nil)
         case HB_SH_EV_LEFT:
             NotifyCenter.shared.post(
                 kind: "share", title: String(format: L("%@ 离开"), who),
-                body: "", tabIndex: nil)
+                body: "", targetID: nil)
         default: break
         }
     }
@@ -318,6 +319,7 @@ class TermTab: NSObject {
 /// 工作区 tab：tabs[] 里的会话页包装（对齐 Linux tab→workspace 壳）。
 /// term/session/title/statusDot 同步自焦点叶；running 为任一叶存活。
 final class WsTab: TermTab {
+    override var notificationTargetIDs: [UUID] { [id] + ws.leavesList.map(\.id) }
     override var allSessions: [Session] {
         ws.leavesList.compactMap { $0.session } }
     let ws: Workspace

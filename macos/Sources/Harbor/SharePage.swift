@@ -179,7 +179,7 @@ final class SharePage: NSView {
     private func joinCb(ctx: ShareService.PeerCtx?, err: String?) {
         if let err {
             NotifyCenter.shared.post(kind: "err",
-                title: L("加入失败"), body: err, tabIndex: nil)
+                title: L("加入失败"), body: err, targetID: nil)
             return
         }
         guard let ctx,

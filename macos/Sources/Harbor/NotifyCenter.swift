@@ -3,26 +3,26 @@ import HarborKit
 
 /// 应用内通知中心（FR-13，对齐 linux hb-notify.c + hb-window.c 通知面板）。
 /// 数据：newest-first 列表 + 未读数；UI：铃铛弹层 + 红色计数角标。
-/// 系统通知（UNUserNotificationCenter）是 M8 —— 此处仅留接缝。
+/// 系统与应用内通知共享通知 ID 和稳定目标 ID。
 
-/// M8 接缝：macOS 系统通知实现（UNUserNotificationCenter）。
-/// 当前为 no-op —— 实现方在 AppDelegate 启动时替换 NotifyCenter.system。
+/// macOS 系统通知接口；测试可注入 recording/no-op 实现。
 protocol SystemNotifier {
     /// 命中后由 WatchRoute 在通过 focus/quiet 过滤后调用。
-    func post(title: String, body: String, tabIndex: Int?,
+    func post(title: String, body: String, notificationID: UUID?, targetID: UUID?,
               priorityHigh: Bool)
 }
 /// M8 前的 no-op 实现。
 final class NoopSystemNotifier: SystemNotifier {
-    func post(title: String, body: String, tabIndex: Int?,
+    func post(title: String, body: String, notificationID: UUID?, targetID: UUID?,
               priorityHigh: Bool) {}
 }
 
 struct NotifItem {
+    let id = UUID()
     var kind: String     // ok | err | info | pending | share
     var title: String
     var body: String
-    var tabIndex: Int?   // 点击跳转目标（-1/nil 无）
+    var targetID: UUID?  // Stable tab or workspace leaf identity; nil means no jump.
     var time: String     // "HH:MM"
     var unread = true
 }
@@ -30,7 +30,7 @@ struct NotifItem {
 /// dev 可观测的 no-op 系统通知（DEBUG/测试：记录本应弹出的系统通知）。
 final class RecordingSystemNotifier: SystemNotifier {
     private(set) var calls: [String] = []
-    func post(title: String, body: String, tabIndex: Int?,
+    func post(title: String, body: String, notificationID: UUID?, targetID: UUID?,
               priorityHigh: Bool) {
         calls.append("\(priorityHigh ? "high" : "norm")|\(title)|\(body)")
         if calls.count > 200 { calls.removeFirst(calls.count - 200) }
@@ -41,9 +41,11 @@ final class NotifyCenter {
     static let shared = NotifyCenter()
     /// M8 实现：UNUserNotificationCenter（UNSystemNotifier.swift）。
     /// 仍记录调用，dev `sysnotifs` 可读。
-    var system: SystemNotifier = UNSystemNotifier()
+    var system: SystemNotifier
     private(set) var items: [NotifItem] = []
     var onChange: (() -> Void)?
+
+    init(system: SystemNotifier = UNSystemNotifier()) { self.system = system }
 
     var unread: Int { items.filter { $0.unread }.count }
 
@@ -52,12 +54,20 @@ final class NotifyCenter {
         NotificationCenter.default.post(
             name: .init("hb-notif-changed"), object: nil)
     }
+    @discardableResult
     func post(kind: String, title: String, body: String,
-              tabIndex: Int?) {
+              targetID: UUID?) -> UUID {
         let f = DateFormatter(); f.dateFormat = "HH:mm"
-        items.insert(NotifItem(kind: kind, title: title, body: body,
-                               tabIndex: tabIndex,
-                               time: f.string(from: Date())), at: 0)
+        let item = NotifItem(kind: kind, title: title, body: body,
+                             targetID: targetID, time: f.string(from: Date()))
+        items.insert(item, at: 0)
+        changed()
+        return item.id
+    }
+    func markRead(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              items[index].unread else { return }
+        items[index].unread = false
         changed()
     }
     func markAllRead() {
@@ -70,7 +80,7 @@ final class NotifyCenter {
         let arr: [[String: Any]] = items.map {
             ["kind": $0.kind, "title": $0.title, "body": $0.body,
              "time": $0.time, "unread": $0.unread,
-             "tab": $0.tabIndex ?? -1] as [String: Any]
+             "id": $0.id.uuidString, "target": $0.targetID?.uuidString ?? ""] as [String: Any]
         }
         let d = try? JSONSerialization.data(withJSONObject: arr)
         return d.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
@@ -78,9 +88,9 @@ final class NotifyCenter {
 }
 
 /// 铃铛弹层：头部（标题/全部已读/清空）+ 滚动列表。
-/// 由 MainWindow 挂在铃铛下方，点击行 → onJump(tabIndex)。
+/// 由 MainWindow 挂在铃铛下方，点击行 → markRead + onJump(stable target)。
 final class NotifyPanel: NSView {
-    var onJump: ((Int) -> Void)?
+    var onJump: ((UUID) -> Void)?
     var onClose: (() -> Void)?
     private let listHost = NSScrollView()
     private let rowsCol = NSStackView()
@@ -183,7 +193,8 @@ final class NotifyPanel: NSView {
         for (i, n) in items.enumerated() {
             let r = NotifRow(item: n)
             r.onClick = { [weak self] in
-                if let ti = n.tabIndex, ti >= 0 { self?.onJump?(ti) }
+                NotifyCenter.shared.markRead(n.id)
+                if let target = n.targetID { self?.onJump?(target) }
             }
             rowsCol.addArrangedSubview(r)
             _ = i

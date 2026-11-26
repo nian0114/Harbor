@@ -770,7 +770,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     @objc private func serialInfo() {
         NotifyCenter.shared.post(kind: "info",
                                  title: L("串口终端为 P2 功能（FR-14）"),
-                                 body: "", tabIndex: nil)
+                                 body: "", targetID: nil)
     }
     @objc private func modeHit(_ s: NSButton) { devMode(list: s.tag == 1) }
     func devMode(list: Bool) {

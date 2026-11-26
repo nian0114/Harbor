@@ -264,7 +264,7 @@ final class SyncService {
                             kind: "err", title: L("此设备已被吊销"),
                             body: wipe ? L("账号已退出，本地数据已擦除")
                                        : L("账号已退出"),
-                            tabIndex: nil)
+                            targetID: nil)
                         return
                     }
                     if code == "unauthorized" {
@@ -1041,7 +1041,7 @@ final class SyncService {
                             kind: "err", title: L("此设备已被吊销"),
                             body: wipe ? L("账号已退出，本地数据已擦除")
                                        : L("账号已退出"),
-                            tabIndex: nil)
+                            targetID: nil)
                         return
                     }
                     // FR-12：relay 推 share 列表变化 → 共享页刷新

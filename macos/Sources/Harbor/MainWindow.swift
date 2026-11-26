@@ -246,15 +246,27 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
 
     // ---- 通知中心（FR-13，对齐 hb-window.c build_bell） ----
+    static func notificationTabIndex(target: UUID, tabs: [TermTab]) -> Int? {
+        tabs.firstIndex { $0.notificationTargetIDs.contains(target) }
+    }
+    func selectNotificationTarget(_ target: UUID) {
+        guard let index = Self.notificationTabIndex(target: target, tabs: tabs) else { return }
+        select(index)
+        if let workspace = tabs[index] as? WsTab,
+           let leaf = workspace.ws.leavesList.first(where: { $0.id == target }),
+           let node = workspace.ws.leafById(leaf.wsLeafId) {
+            workspace.ws.focus(node, grab: true)
+        }
+    }
     @objc private func toggleNotifs() {
         if let p = notifPanel {
             closeNotifs(p)
             return
         }
         let p = NotifyPanel()
-        p.onJump = { [weak self] ti in
+        p.onJump = { [weak self] target in
             guard let self else { return }
-            self.select(min(ti, self.tabs.count - 1))
+            self.selectNotificationTarget(target)
             self.closeNotifs(self.notifPanel)
         }
         p.onClose = { [weak self] in self?.closeNotifs(self?.notifPanel) }
@@ -666,10 +678,11 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                 v.setSettingsBool("tray_hint_shown", true)
                 let t = L("Harbor 仍在菜单栏运行")
                 let b = L("点击菜单栏图标可恢复窗口。")
-                NotifyCenter.shared.post(
-                    kind: "info", title: t, body: b, tabIndex: nil)
+                let notificationID = NotifyCenter.shared.post(
+                    kind: "info", title: t, body: b, targetID: nil)
                 NotifyCenter.shared.system.post(
-                    title: t, body: b, tabIndex: nil, priorityHigh: false)
+                    title: t, body: b, notificationID: notificationID,
+                    targetID: nil, priorityHigh: false)
             }
             MenuBar.shared.refresh()
             return false

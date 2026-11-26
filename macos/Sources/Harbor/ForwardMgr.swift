@@ -202,10 +202,11 @@ final class ForwardMgr {
         }
         let t = L("转发规则启动失败 · %@").fmt(desc ?? r.id)
         let b = msg
-        NotifyCenter.shared.post(kind: "err", title: t, body: b,
-                                 tabIndex: nil)
+        let notificationID = NotifyCenter.shared.post(kind: "err", title: t, body: b,
+                                 targetID: nil)
         NotifyCenter.shared.system.post(title: t, body: b,
-                                        tabIndex: nil,
+                                        notificationID: notificationID,
+                                        targetID: nil,
                                         priorityHigh: true)
         emit(r.id)
     }
