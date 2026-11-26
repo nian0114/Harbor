@@ -131,8 +131,12 @@ final class SSHTab: TermTab, ConnDelegate {
         let over = HBtn("Start over", style: .primary)
         over.target = self; over.action = #selector(retry)
         over.setAccessibilityIdentifier("conn-restart")
-        stageFoot = [close, over]
-        [close, over].forEach {
+        let edit = HBtn(L("编辑主机"), style: .gray)
+        edit.target = self; edit.action = #selector(editHost)
+        edit.setAccessibilityIdentifier("conn-stage-edit-host")
+        edit.isEnabled = conn.hostId != nil
+        stageFoot = [close, edit, over]
+        stageFoot.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview($0)
         }
@@ -172,6 +176,10 @@ final class SSHTab: TermTab, ConnDelegate {
             close.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             close.widthAnchor.constraint(equalToConstant: 76),
             close.heightAnchor.constraint(equalToConstant: 32),
+            edit.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 9),
+            edit.centerYAnchor.constraint(equalTo: close.centerYAnchor),
+            edit.widthAnchor.constraint(equalToConstant: 108),
+            edit.heightAnchor.constraint(equalToConstant: 32),
             over.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             over.centerYAnchor.constraint(equalTo: close.centerYAnchor),
             over.widthAnchor.constraint(equalToConstant: 98),
@@ -381,6 +389,7 @@ final class SSHTab: TermTab, ConnDelegate {
                              action: #selector(closeSelf))
         let edit = NSButton(title: L("编辑主机"), target: self,
                             action: #selector(editHost))
+        edit.isEnabled = conn.hostId != nil
         let retry = NSButton(title: L("重试"), target: self,
                              action: #selector(retry))
         [close, edit, retry].forEach {
@@ -505,12 +514,8 @@ final class SSHTab: TermTab, ConnDelegate {
     }
 
     @objc private func editHost() {
-        guard let hid = connHostId else { retry(); return }
-        // 打开主机编辑表单
-        if let hp = view.window?.contentView?.findPage(HostsPage.self),
-           let h = hp.store.hosts.first(where: { $0.id == hid }) {
-            hp.editHost(h)
-        } else { retry() }
+        guard let hid = connHostId else { return }
+        (view.window as? MainWindow)?.editHostById(hid)
     }
     private var connHostId: String? {
         // hostId 存于 ConnCtl 内部；通过 vault 反查 title 不可靠，

@@ -1142,8 +1142,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     // MARK: 新建/编辑表单
     func editHost(_ h: HostRec?) {
-        guard let w = window else { return }
-        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+        guard let root = window else { return }
+        let w = DialogRegistry.sheetParent(for: root)
+        let sheet = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
                              styleMask: [.borderless], backing: .buffered, defer: false)
         sheet.isOpaque = false
         sheet.backgroundColor = .clear
@@ -1162,7 +1163,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
         form.onCancel = { w.endSheet(sheet) }
         sheet.contentView = form
+        sheet.initialFirstResponder = form.initialField
         w.beginSheet(sheet) { _ in }
+        sheet.makeKey()
+        sheet.makeFirstResponder(form.initialField)
     }
 }
 

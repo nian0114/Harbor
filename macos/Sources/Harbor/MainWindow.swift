@@ -317,7 +317,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     /// SFTP 连接失败卡的“编辑主机”：复用 hosts 页的编辑表单。
     func editHostById(_ id: String) {
-        vaultTab.editHostById(id)
+        vaultTab.editHostById(id, in: self)
     }
 
     /// rdp/vnc 主机 → 桌面 tab（hosts 页/命令面板/cmdConnect 共用入口）。
