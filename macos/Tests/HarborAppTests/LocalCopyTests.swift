@@ -173,6 +173,25 @@ final class LocalCopyTests: XCTestCase {
             .contains { $0.hasPrefix(".harbor-transfer-") })
     }
 
+    func testCancelAfterCommitDoesNotRelabelACompletedCopy() throws {
+        let source = dir.appendingPathComponent("source"), target = dir.appendingPathComponent("target")
+        let contents = Data(repeating: 0x73, count: 512 * 1024)
+        try contents.write(to: source)
+        let op = LocalCopy(src: source.path, dst: target.path, policy: Int32(HB_SFTP_OVERWRITE.rawValue))
+        let completed = expectation(description: "main queue completion")
+        op.run { completed.fulfill() }
+        // Hold the main thread until the worker commits, then simulate a
+        // queued Cancel click before the completion handler can run.
+        let deadline = Date().addingTimeInterval(5)
+        while !op.finished && Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+        XCTAssertTrue(op.finished)
+        XCTAssertFalse(op.cancel())
+        XCTAssertFalse(op.cancelled)
+        wait(for: [completed], timeout: 5)
+        XCTAssertNil(op.err)
+        XCTAssertEqual(try Data(contentsOf: target), contents)
+    }
+
     func testSkipAndRenameKeepExistingDestination() throws {
         let source = dir.appendingPathComponent("source")
         let target = dir.appendingPathComponent("target.txt")
