@@ -79,3 +79,8 @@ python3 scripts/capture-ui-diff/capture.py app
 
 
 `SM-72` 额外登记为本版本已确认新增的 macOS Sessions 页面变体（1400×900）。原型仍是 Android 参考，manifest 的 `platform_variant` 明确区分。macOS 配方使用真实 Local/Workspace Tab，验证卡片切换、忙碌/结束状态、关闭取消、确认期间重排不误关、空态和 Local/Workspace 新建入口；另存 `SM-72-empty.png`。`SM-67` 的附加回归通过真实 SSH/RDP/VNC 夹具补四类会话列表图，不把共享服务缺失的状态伪造为已验证。
+
+
+`SM-81` 现由真实标题条加号打开 macOS 原生新建菜单，使用隔离 SSH/RDP/VNC 夹具验证合法候选、连接路由、取消和菜单打开后协议变更保护；Serial 保持明确禁用。`SM-16` 额外验证空库菜单的方向键/Return 新建 Local，以及只有两个 Local 目标时创建 Workspace。`SM-27` 创建多个真实 PTY，验证溢出菜单按 Tab UUID 访问首尾、固定页位置、重排同步与缩窗后活动 Tab 可见，另存 `SM-27-overflow.png`。
+
+运行 `python3 scripts/capture-ui-diff/tests/test_cleanup.py` 可验证 PTY 退出时迟到的 shell history 写入不会把有效 PNG 误记为 blocked；临时目录只对 ENOTEMPTY/EBUSY 做有时限重试，权限错误仍报告失败。

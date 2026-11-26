@@ -5746,6 +5746,15 @@ msgstr "%d panes · %@"
 msgid "所有会话标签页"
 msgstr "All Session Tabs"
 
+msgid "%@（暂无可用主机）"
+msgstr "%@ (no available hosts)"
+
+msgid "Serial（P2，暂不支持）"
+msgstr "Serial (P2, not supported yet)"
+
+msgid "主机已变更或不可用，请重新选择"
+msgstr "Host changed or unavailable. Choose again."
+
 msgid "Local · 本地终端 1"
 msgstr "Local · Terminal 1"
 

@@ -65,6 +65,7 @@ MAC = {
     68: ("pal-open", f"pal-type {NO_MATCH}"),
     70: ("click bell",),
     72: (*WORKSPACE, "newtab", "wait-local", "select-sidebar 9"),
+    81: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-new-tab-invalids", "click tab-new", "wait-native-menu"),
     92: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
     93: (*SFTP, "local-pane 0 left", "sftp-op 0 mkdir", "sheet"),
     94: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 chmod", "sheet"),
@@ -146,9 +147,7 @@ MAC_BLOCKED = dict.fromkeys(
     (34, 35, 37, 103, 104, 105, 106, 107, 108, 128, 129),
     "本轮按用户决定暂缺本地同步/共享测试服务；需服务后再执行账号与共享场景",
 )
-MAC_BLOCKED[81] = (
-    "现有 macOS TabStrip 的 + 直接调用 newLocalTab，未提供场景要求的新建 Tab 菜单；待用户确认处理方式"
-)
+
 
 
 def fixture_provenance(n):
@@ -386,6 +385,12 @@ def mac_recipe(n, dev, data):
             dev('host-sel '+variables['vnc_host']);dev('click drawer-connect')
         elif command == 'wait-vnc':
             wait_state(dev,'rd',lambda raw:json.loads(raw).get('connected') and json.loads(raw).get('fbW',0)>0)
+        elif command == "seed-new-tab-invalids":
+            variables['invalid_new_tab_targets'] = []
+            for spec in ['name=Saved Local|proto=local', 'name=Invalid SSH|proto=ssh|address=',
+                         'name=Invalid port|proto=ssh|address=127.0.0.1|port=65536#i',
+                         'name=Missing tunnel|proto=rdp|address=127.0.0.1|tunnel=ssh|via=missing']:
+                variables['invalid_new_tab_targets'].append(object_id(dev('mkobj host|' + spec)))
         elif command == "seed-palette-local":
             variables['local_host'] = object_id(dev('mkobj host|name=Palette Local fixture|proto=local|os=local'))
         elif command == "seed-hosts":
@@ -468,6 +473,95 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 81:
+        import shlex
+        def menu_items():
+            return json.loads(dev('ui-menu-info'))
+        def flatten(items):
+            return items + [child for item in items for child in flatten(item.get('children', []))]
+        def open_menu():
+            dev('ui-click id=tab-new')
+            return json.loads(wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw))))
+        def choose(identifier):
+            dev('ui-menu ' + identifier)
+            wait_state(dev, 'ui-menu-info', lambda raw: not json.loads(raw))
+        def count():
+            return len(json.loads(dev('state'))['tabs'])
+        initial = flatten(menu_items())
+        entries = {item['id']: item for item in initial if item['id']}
+        expected = {'new-tab-host-' + variables[key] for key in ['ssh_host', 'rdp_host', 'vnc_host']}
+        offered = {identifier for identifier in entries if identifier.startswith('new-tab-host-')}
+        if offered != expected or entries['new-tab-serial']['enabled']:
+            raise RuntimeError('New Tab menu offered invalid targets or enabled unsupported Serial: ' + str(entries))
+        before = count()
+        dev('postkey escape')
+        wait_state(dev, 'ui-menu-info', lambda raw: not json.loads(raw))
+        if count() != before:
+            raise RuntimeError('Cancelling New Tab created a session')
+        open_menu()
+        dev('setfield ' + variables['ssh_host'] + '|proto=rdp')
+        choose('new-tab-host-' + variables['ssh_host'])
+        wait_state(dev, 'ui-info id=terminal-input-feedback', lambda raw: bool(json.loads(raw)))
+        if count() != before:
+            raise RuntimeError('A changed New Tab target was still connected')
+        dev('setfield ' + variables['ssh_host'] + '|proto=ssh')
+        # Normal menu actions route into the existing real protocol paths.
+        for key in ['ssh_host', 'vnc_host', 'rdp_host']:
+            open_menu()
+            previous = count()
+            choose('new-tab-host-' + variables[key])
+            wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == previous + 1)
+            if key == 'ssh_host':
+                marker = data / 'new-tab-ssh.txt'
+                dev('type printf connected > ' + shlex.quote(str(marker)) + r'\n')
+                wait_state(dev, 'state', lambda raw: marker.exists())
+            elif key == 'vnc_host':
+                wait_state(dev, 'rd', lambda raw: json.loads(raw).get('proto') == 'vnc'
+                           and json.loads(raw).get('connected') and json.loads(raw).get('fbW', 0) > 0)
+            else:
+                deadline = time.monotonic() + 18
+                while time.monotonic() < deadline:
+                    desktop = json.loads(dev('rd'))
+                    if desktop.get('connected') and desktop.get('proto') == 'rdp' and desktop.get('fbW', 0) > 0:
+                        break
+                    if any(d['kind'] == 'rd-cert' for d in json.loads(dev('dialogs'))):
+                        dev('dialog-press 信任此证书')
+                    time.sleep(.1)
+                else:
+                    raise RuntimeError('New Tab RDP route did not establish the real desktop fixture')
+        open_menu()
+        choose('new-tab-workspace')
+        dialogs = json.loads(wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'ws-pick' for d in json.loads(raw))))
+        picker = next(d for d in dialogs if d['kind'] == 'ws-pick')
+        candidates = {button for button in picker['buttons'] if button.startswith('pick-')}
+        if candidates != {'pick-' + variables['ssh_host']}:
+            raise RuntimeError('Workspace picker offered non-SSH or invalid hosts: ' + str(picker))
+        previous = count()
+        dev('ui-click id=local')
+        dev('ui-click id=pick-' + variables['ssh_host'])
+        dev('setfield ' + variables['ssh_host'] + '|proto=vnc')
+        dev('dialog-press 创建 Workspace')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        wait_state(dev, 'ui-info text=Workspace 目标已变更，请重新选择', lambda raw: bool(json.loads(raw)))
+        if count() != previous:
+            raise RuntimeError('Changed Workspace targets created a partial workspace')
+        dev('setfield ' + variables['ssh_host'] + '|proto=ssh')
+        open_menu()
+        choose('new-tab-workspace')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'ws-pick' for d in json.loads(raw)))
+        dev('ui-click id=local')
+        dev('ui-click id=local-2')
+        dev('dialog-press 创建 Workspace')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == previous + 1)
+        wait_state(dev, 'ws-state', lambda raw: raw.startswith('panes=2 ') and ':ended' not in raw)
+        if count() != previous + 1:
+            raise RuntimeError('Two Local targets did not create exactly one Workspace')
+        return {'new_tab_menu_escape_cancels': 'passed',
+                'new_tab_menu_only_valid_targets_and_disabled_serial': 'passed',
+                'new_tab_menu_revalidates_changed_protocol': 'passed',
+                'new_tab_menu_real_ssh_vnc_rdp_routes': 'passed',
+                'workspace_picker_filters_and_revalidates_without_partial_creation': 'passed',
+                'workspace_two_local_panes': 'passed'}
     if n == 27:
         for _ in range(20):
             dev('newtab')
@@ -573,7 +667,20 @@ def verify_mac_behavior(n, dev, data, variables):
                 'account_footer_retains_its_own_route': 'passed',
                 'empty_capture': '.shots/ui-fixes-macos/macos/SM-72-empty.png'}
     if n == 16:
-        dev('newtab')
+        before = len(json.loads(dev('state'))['tabs'])
+        dev('ui-click id=tab-new')
+        menu = json.loads(wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw))))
+        items = {item['id']: item for item in menu if item.get('id')}
+        if items['new-tab-ssh']['enabled'] or items['new-tab-desktop']['enabled'] or items['new-tab-serial']['enabled']:
+            raise RuntimeError('Empty-vault New Tab menu enabled unavailable targets')
+        dev('postkey down')
+        wait_state(dev, 'ui-menu-info', lambda raw: any(item.get('highlighted') for item in json.loads(raw)))
+        selected = next(item['id'] for item in json.loads(dev('ui-menu-info')) if item.get('highlighted'))
+        if selected != 'new-tab-local':
+            dev('postkey up')
+            wait_state(dev, 'ui-menu-info', lambda raw: any(item.get('id') == 'new-tab-local' and item.get('highlighted') for item in json.loads(raw)))
+        dev('postkey return')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before + 1)
         dev('newtab')
         state = json.loads(dev('state'))
         first, second, active = [tab['id'] for tab in state['tabs'][-3:]]
@@ -595,7 +702,22 @@ def verify_mac_behavior(n, dev, data, variables):
         state = json.loads(dev('state'))
         if state['sel'] != 1 or second in [tab['id'] for tab in state['tabs']]:
             raise RuntimeError('Closing the active Tab did not select its predecessor')
-        return {'tab_close_confirmation_binds_original_identity_after_reorder': 'passed',
+        before = len(state['tabs'])
+        dev('ui-click id=tab-new')
+        wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw)))
+        dev('ui-menu new-tab-workspace')
+        dialogs = json.loads(wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'ws-pick' for d in json.loads(raw))))
+        picker = next(d for d in dialogs if d['kind'] == 'ws-pick')
+        if any(button.startswith('pick-') for button in picker['buttons']):
+            raise RuntimeError('Empty vault Workspace picker unexpectedly listed a saved host')
+        dev('ui-click id=local')
+        dev('ui-click id=local-2')
+        dev('dialog-press 创建 Workspace')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before + 1)
+        wait_state(dev, 'ws-state', lambda raw: raw.startswith('panes=2 ') and ':ended' not in raw)
+        return {'empty_vault_workspace_creation_uses_two_live_local_ptys': 'passed',
+                'empty_vault_new_menu_and_keyboard_local_creation': 'passed',
+                'tab_close_confirmation_binds_original_identity_after_reorder': 'passed',
                 'closing_earlier_tab_preserves_active_object': 'passed',
                 'closing_active_tab_selects_predecessor': 'passed'}
     if n == 45:
