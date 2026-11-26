@@ -91,11 +91,11 @@ MAC.update({
     89: (*section(2), "seed-forward", "delete-forward", "wait-dialog fwd-del", "sheet"),
     90: (*section(3), "seed-snippet", "delete-snippet", "wait-dialog undo-del", "sheet"),
     91: (*section(4), "seed-known", "click known-del", "wait-dialog known-del", "sheet"),
-    95: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 delete", "wait-view SftpToast"),
+    95: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 delete", "wait-dialog sftp-deldir", "sheet"),
     113: (*section(1), "seed-key", "copy-key", "wait-view SftpToast"),
     116: (*LOCAL, "task-with-watch-off", "verify-no-notification"),
     133: ("watch-local", "terminal-notification", "click bell", "click notif-readall", "terminal-notification", "wait-notification"),
-    135: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 delete", "wait-view SftpToast"),
+    135: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 delete", "wait-dialog sftp-deldir", "dialog-press 删除", "wait-view SftpToast"),
 })
 
 MAC.update({
