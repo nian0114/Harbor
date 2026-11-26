@@ -715,7 +715,13 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
 }
 
 /// 原型 .modal：圆角 14 白底无边框弹窗（.modal-head + .modal-body + .modal-foot）。
+private final class HModalWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 final class HModal: NSView {
+    override var acceptsFirstResponder: Bool { true }
     let body = VFlippedStack()
     let foot = NSStackView()
     let headRow = NSStackView()
@@ -754,6 +760,10 @@ final class HModal: NSView {
         headRow.addArrangedSubview(NSView())
         let xb = NSButton(title: "", target: self, action: #selector(hitCancel))
         xb.isBordered = false
+        xb.keyEquivalent = "\u{1b}"
+        xb.keyEquivalentModifierMask = []
+        xb.setAccessibilityIdentifier("modal-close")
+        xb.setAccessibilityLabel(L("关闭"))
         xb.image = hbIcon("x", size: 13, tint: Theme.dyn("text3"))
         xb.translatesAutoresizingMaskIntoConstraints = false
         xb.widthAnchor.constraint(equalToConstant: 28).isActive = true
@@ -812,6 +822,7 @@ final class HModal: NSView {
         b.widthAnchor.constraint(equalToConstant: w).isActive = true
         b.heightAnchor.constraint(equalToConstant: 32).isActive = true
         if let id { b.setAccessibilityIdentifier(id) }
+        b.keyEquivalentModifierMask = []
         if accept == true { b.keyEquivalent = "\r" }
         b.onTap = { [weak self] in
             if let onClick { onClick(); return }
@@ -845,13 +856,19 @@ final class HModal: NSView {
         layoutSubtreeIfNeeded()
         let fit = fittingSize
         let h = max(140, fit.height)
-        let s = NSWindow(contentRect: NSRect(x: 0, y: 0, width: modalW, height: h),
+        let s = HModalWindow(contentRect: NSRect(x: 0, y: 0, width: modalW, height: h),
                          styleMask: [.borderless], backing: .buffered, defer: false)
         s.isOpaque = false
         s.backgroundColor = .clear
         s.hasShadow = true
         s.isReleasedWhenClosed = false
         s.contentView = self
+        func firstField(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable,
+               !field.isHiddenOrHasHiddenAncestor { return field }
+            return view.subviews.lazy.compactMap { firstField($0) }.first
+        }
+        s.initialFirstResponder = firstField(self) ?? self
         sheetWin = s
         let w = (window ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)
             .map { DialogRegistry.sheetParent(for: $0) }
@@ -859,6 +876,8 @@ final class HModal: NSView {
         DialogRegistry.shared.track(window: s, kind: kind)
         if let w {
             w.beginSheet(s) { _ in }
+            s.makeKey()
+            s.makeFirstResponder(s.initialFirstResponder)
         } else {
             s.center()
             s.makeKeyAndOrderFront(nil)
