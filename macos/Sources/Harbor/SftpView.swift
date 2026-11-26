@@ -16,6 +16,7 @@ struct TransferRoute {
     let sourceLocal: Bool, targetLocal: Bool
     let sourceStorage, targetStorage: TransferLocation.Storage
     let sourceLabel, targetLabel: String
+    let logUser: String, logHostID: String?
     let destinationDirectory: String
     init?(sp: SftpPane?, dp: SftpPane) {
         guard dp.state == .browse, let fs = dp.fs, let cwd = dp.cwd,
@@ -30,6 +31,8 @@ struct TransferRoute {
         targetStorage = targetLocal ? .local : .remote(dp.hostId!)
         sourceLabel = sourceLocal ? L("Local") : sp!.hname
         targetLabel = targetLocal ? L("Local") : dp.hname
+        logHostID = targetLocal ? (sourceLocal ? nil : sp?.hostId) : dp.hostId
+        logUser = targetLocal ? (sp?.transferUser ?? NSUserName()) : dp.transferUser
         destinationDirectory = cwd
     }
     var isCurrent: Bool {
@@ -70,6 +73,8 @@ final class Xfer {
     var entry: FsEntry?
     var claimOwner: UUID?
     var cancelRequested = false
+    var recordResult = true
+    var notifyResult = true
     // progress
     var done: UInt64 = 0, total: UInt64 = 0
     var acc: UInt64 = 0
@@ -451,6 +456,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private var logHeight: NSLayoutConstraint?
     private var hadError = false
     private var editBtn: HBtn?
+    var transferUser: String {
+        let user = ctl?.sshUser ?? ""
+        return user.isEmpty ? NSUserName() : user
+    }
 
     // browse
     private(set) var isLocal = false
@@ -2786,8 +2795,8 @@ final class SftpView: NSView {
 
     private func notifyXfer(_ x: Xfer, _ st: XState) {
         let ok = st == .done
-        let kind = ok ? "ok" : st == .cancel ? "info" : "err"
-        let verb = ok ? L("传输完成")
+        let kind = ok ? (x.skipped ? "info" : "ok") : st == .cancel ? "info" : "err"
+        let verb = ok ? (x.skipped ? L("已跳过") : L("传输完成"))
                  : st == .cancel ? L("传输已取消") : L("传输失败")
         let t = "\(verb) · \(x.name)"
         let b = "\(x.srcLabel) → \(x.dstLabel)"
@@ -2814,11 +2823,23 @@ final class SftpView: NSView {
         x.sess = nil
         if let err { x.err = err }
         if st != .run {
+            if x.recordResult, let vault = Vault.shared.vault, let route = x.route {
+                let outcome: TransferLog.Outcome = st == .done ? (x.skipped ? .skipped : .completed)
+                    : st == .cancel ? .cancelled : .failed
+                let log = TransferLog(user: route.logUser,
+                    host: x.name + " · " + x.srcLabel + " → " + x.dstLabel,
+                    hostID: route.logHostID,
+                    paths: x.srcPath + " → " + SftpKit.pathJoin(x.dstDir, x.name))
+                if log.append(to: vault, outcome: outcome,
+                    duration: Int64(Date().timeIntervalSince(x.t0)), error: x.err) != HB_OK {
+                    toast(L("传输结果日志写入失败"))
+                }
+            }
             cleanupTmp(x)
             if x.lcop != nil { x.lcop = nil }
             x.xbtn?.isHidden = st != .fail
             if st == .fail { x.xbtn?.title = L("重试") }
-            notifyXfer(x, st)
+            if x.notifyResult { notifyXfer(x, st) }
         }
         updateRow(x)
         xheadSync()
@@ -2879,7 +2900,7 @@ final class SftpView: NSView {
         guard let s else { return }
         for x in xers where x.state == .run {
             if x.sess === s {
-                finishXfer(x, .fail, why)
+                finishXfer(x, x.cancelRequested ? .cancel : .fail, x.cancelRequested ? nil : why)
             } else if x.kind == .relay, x.phase == 0, x.route?.targetSession === s,
                       let active = x.sess, x.req != 0 {
                 x.err = why
@@ -2901,6 +2922,7 @@ final class SftpView: NSView {
         op.run { [weak self, x] in
             guard let self else { return }
             x.tick?.invalidate(); x.tick = nil
+            self.lcTick(x)
             if x.state != .run || op.cancelled {
                 op.cleanupPartial()
             }
@@ -2991,7 +3013,7 @@ final class SftpView: NSView {
     }
     func closeMenus() { for p in panes { p.closeActions() } }
     func resetAfterVaultWipe() {
-        teardown()
+        teardown(recordResults: false)
         confQueue.removeAll(); activeConf = nil; confCurrent = nil
         for row in xlist.arrangedSubviews {
             xlist.removeArrangedSubview(row); row.removeFromSuperview()
@@ -3000,8 +3022,14 @@ final class SftpView: NSView {
         for pane in panes { pane.resetAfterVaultWipe() }
     }
     /// Cancel uncommitted deletes and running transfers before disconnecting.
-    func teardown() {
+    func teardown(recordResults: Bool = true) {
         cancelConflicts()
+        for x in xers where x.state == .run {
+            x.recordResult = recordResults
+            x.notifyResult = false
+            if let op = x.lcop { x.cancelRequested = op.cancel() }
+            else { x.cancelRequested = true }
+        }
         for p in panes { p.teardownConn() }
         for x in xers where x.state == .run {
             if x.req != 0, let s = x.sess { hb_sftp_cancel(s.sess, x.req) }

@@ -872,6 +872,7 @@ def verify_mac_behavior(n, dev, data, variables):
                 'closed_target_does_not_jump': 'passed'}
     if n == 55:
         import hashlib
+        import sqlite3
         dev('sftp-op 1 copy')
         dev('sftp-op 1 copy')
         if 'xers=1[' not in dev('sftp'):
@@ -899,9 +900,37 @@ def verify_mac_behavior(n, dev, data, variables):
         dev('notif-jump ' + str(index))
         if json.loads(dev('state'))['sel'] != 1:
             raise RuntimeError('A hidden SFTP notification did not return to its source tab')
+        with sqlite3.connect('file:' + str(data / 'vault.db') + '?mode=ro', uri=True) as db:
+            rows = db.execute("SELECT result,reason FROM logs WHERE proto='SFTP/Transfer' AND host LIKE 'payload.bin %'").fetchall()
+        if len(rows) != 1 or rows[0][0] != 'ok' or 'payload.bin' not in rows[0][1]:
+            raise RuntimeError('A completed upload did not produce exactly one per-task result log')
+        cancel_source = data / 'left/cancel.bin'
+        with cancel_source.open('wb') as file:
+            file.truncate(32 * 1024 * 1024)
+        cancel_target = data / 'right/cancel.bin'
+        cancel_target.write_bytes(b'keep existing remote destination\n')
+        dev('sftp-cd 1 ' + str(data / 'left'))
+        dev('sftp-filter 1 cancel.bin')
+        wait_state(dev, 'sftp', lambda raw: 'shown=1' in raw.split('pane1:')[1].split('xers=')[0])
+        dev('sftp-sel 1 0')
+        dev('sftp-op 1 copy')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'sftp-conflict' for d in json.loads(raw)))
+        dev('dialog-press 覆盖')
+        state = wait_state(dev, 'sftp', lambda raw: ':cancel.bin:run:' in raw)
+        identifier = re.search(r'(\d+):cancel.bin:run:', state)[1]
+        dev('sftp-xfer ' + identifier)
+        wait_state(dev, 'sftp', lambda raw: ':cancel.bin:cancel:' in raw)
+        if cancel_target.read_bytes() != b'keep existing remote destination\n':
+            raise RuntimeError('Cancelled upload overwrote the previous destination')
+        with sqlite3.connect('file:' + str(data / 'vault.db') + '?mode=ro', uri=True) as db:
+            rows = db.execute("SELECT result FROM logs WHERE proto='SFTP/Transfer' AND host LIKE 'cancel.bin %'").fetchall()
+        if rows != [('cancelled',)]:
+            raise RuntimeError('Cancelled upload did not produce exactly one cancelled log')
         return {'unmounted_sftp_target_and_payload_checksum': 'passed',
-                'running_upload_duplicate_requests_rejected': 'passed'}
+                'running_upload_duplicate_requests_rejected': 'passed',
+                'upload_success_cancel_logs_and_preserved_destination': 'passed'}
     if n == 56:
+        import sqlite3
         source = data / 'left/intent.txt'
         destination = data / 'right/intent.txt'
         other = data / 'other'
@@ -945,6 +974,10 @@ def verify_mac_behavior(n, dev, data, variables):
         wait_conflict()
         dev('dialog-press 取消传输')
         wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'sftp-conflict' for d in json.loads(raw)))
+        dev('sftp-op 0 copy')
+        wait_conflict()
+        dev('dialog-press 跳过')
+        wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'sftp-conflict' for d in json.loads(raw)))
         # Fail after list selection, then retry after navigating the target.
         retry = data / 'left/retry-tree'
         retry.mkdir(); (retry / 'nested.txt').write_bytes(b'recursive retry\n')
@@ -960,9 +993,15 @@ def verify_mac_behavior(n, dev, data, variables):
         wait_state(dev, 'sftp', lambda raw: ':retry-tree:done:' in raw)
         if (data / 'right/retry-tree/nested.txt').read_bytes() != b'recursive retry\n' or (other / 'retry-tree').exists():
             raise RuntimeError('Retry lost the original destination or recursive directory metadata')
+        with sqlite3.connect('file:' + str(data / 'vault.db') + '?mode=ro', uri=True) as db:
+            intent_logs = db.execute("SELECT result FROM logs WHERE proto='SFTP/Transfer' AND host LIKE 'intent.txt %' ORDER BY id").fetchall()
+            retry_logs = db.execute("SELECT result FROM logs WHERE proto='SFTP/Transfer' AND host LIKE 'retry-tree %' ORDER BY id").fetchall()
+        if intent_logs != [('ok',), ('skipped',)] or retry_logs != [('error',), ('ok',)]:
+            raise RuntimeError('Transfer logs lost skip/failure/retry results or recorded duplicate/prompt-cancel requests')
         return {'pending_conflict_duplicate_and_original_directory_binding': 'passed',
                 'connection_change_cancels_pending_and_releases_claim': 'passed',
-                'retry_keeps_original_directory_and_directory_metadata': 'passed'}
+                'retry_keeps_original_directory_and_directory_metadata': 'passed',
+                'local_success_skip_failure_retry_logs_without_pending_duplicates': 'passed'}
     if n == 22:
         import sqlite3
         dev('newtab')
