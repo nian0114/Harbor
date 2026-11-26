@@ -1975,6 +1975,9 @@ msgstr "Leave empty to be prompted when connecting"
 msgid "跳板主机不可用：%@"
 msgstr "Jump host is unavailable: %@"
 
+msgid "转发规则不存在或已删除"
+msgstr "The forwarding rule is missing or has been deleted"
+
 #: linux/src/hb-host-form.c:210
 msgid "+ 添加跳板"
 msgstr "+ Add jump host"

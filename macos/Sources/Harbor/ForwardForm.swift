@@ -9,7 +9,7 @@ import HarborKit
 final class ForwardForm: NSView, NSTextFieldDelegate {
     /// (start, obj)：保存交出 vault 对象（未 put）；取消 obj=nil。
     var onDone: ((Bool, OpaquePointer?) -> Void)?
-    private var obj: OpaquePointer?          // 编辑对象（借用，不 free）
+    private var objectID: String?           // Page reloads may free all borrowed objects.
     private var kind: FwdKit.Kind = .local
     private var conflict = false
     private var probeTimer: Timer?
@@ -84,6 +84,8 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         bindRow.addArrangedSubview(field(bindE, "127.0.0.1", 150))
         bindRow.addArrangedSubview(label(":"))
         bindRow.addArrangedSubview(field(portE, "13306", 70))
+        bindE.setAccessibilityIdentifier("fwdf-bind")
+        portE.setAccessibilityIdentifier("fwdf-port")
         col.addArrangedSubview(bindRow)
         portE.stringValue = "13306"
         // 目标行
@@ -96,6 +98,8 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         destRow.addArrangedSubview(field(dportE, "3306", 70))
         col.addArrangedSubview(destRow)
         dportE.stringValue = "3306"
+        destE.setAccessibilityIdentifier("fwdf-dest")
+        dportE.setAccessibilityIdentifier("fwdf-dport")
         // 经由主机
         let viaRow = NSStackView()
         viaRow.orientation = .horizontal
@@ -151,6 +155,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let cancel = NSButton(title: L("取消"), target: self,
                               action: #selector(onCancel))
+        cancel.setAccessibilityIdentifier("fwdf-cancel")
         cancel.bezelStyle = .rounded
         saveBtn = NSButton(title: L("保存"), target: self,
                            action: #selector(onSave))
@@ -189,7 +194,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
 
     // ---------- 编辑填充 ----------
     func fill(_ o: OpaquePointer) {
-        obj = o
+        objectID = hb_obj_id(o).str
         let ks = hb_obj_get_str(o, "kind").str
         kind = FwdKit.Kind(rawValue: ks) ?? .local
         seg.selectedSegment = kind == .local ? 0 : kind == .remote ? 1 : 2
@@ -300,8 +305,9 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
             repeats: false) { [weak self] _ in self?.doProbe() }
     }
     private func portHeldBySelf() -> Bool {
-        guard let obj else { return false }
-        let st = ForwardMgr.shared.status(hb_obj_id(obj).str)
+        guard let objectID, let obj = Vault.shared.get(objectID) else { return false }
+        defer { hb_obj_free(obj) }
+        let st = ForwardMgr.shared.status(objectID)
         guard st.state == .listening || st.state == .connecting ||
               st.state == .reconnecting else { return false }
         let sa = hb_obj_get_str(obj, "bind_addr").str
@@ -324,7 +330,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
             return
         }
         /* 其它已存 local/dynamic 规则同端口（通配地址视为重叠） */
-        let selfId = obj.map { hb_obj_id($0).str }
+        let selfId = objectID
         for o in Vault.shared.list("forward") {
             defer { hb_obj_free(o) }
             if hb_obj_id(o).str == selfId { continue }
@@ -361,9 +367,20 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
             errL.stringValue = msg      /* 显示但不冻结保存键 */
             return
         }
-        guard let o = obj ?? Vault.shared.newObj("forward")
-        else { return }
-        if obj == nil {
+        guard let onDone else { return }
+        let o: OpaquePointer
+        if let objectID {
+            guard let current = Vault.shared.get(objectID) else {
+                errL.stringValue = L("转发规则不存在或已删除"); return
+            }
+            guard !hb_obj_tombstone(current) else {
+                hb_obj_free(current)
+                errL.stringValue = L("转发规则不存在或已删除"); return
+            }
+            o = current
+        } else {
+            guard let created = Vault.shared.newObj("forward") else { return }
+            o = created
             hb_obj_set_int(o, "order",
                            Int64(Date().timeIntervalSince1970))
             hb_obj_set_bool(o, "enabled", false)
@@ -385,7 +402,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
             hb_obj_set_str(o, "via", nil as UnsafePointer<CChar>?)
         }
         hb_obj_set_bool(o, "autostart", autoSw.state == .on)
-        onDone?(start, o)
+        onDone(start, o)
     }
     @objc private func onSave() { doSave(false) }
     @objc private func onSaveStart() { doSave(true) }
