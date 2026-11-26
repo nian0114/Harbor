@@ -25,6 +25,13 @@ final class ModalFieldFocusTests: XCTestCase {
         window.makeFirstResponder(b)
         NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: window)
         XCTAssertFalse(first.isInputFocused); XCTAssertTrue(second.isInputFocused)
+        // A late end-editing notification must not extinguish the actual
+        // owner's outline. Its shared editor can already belong to this field.
+        NotificationCenter.default.post(name: NSControl.textDidEndEditingNotification, object: b)
+        XCTAssertTrue(second.isInputFocused)
+        window.makeFirstResponder(a)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        XCTAssertTrue(first.isInputFocused); XCTAssertFalse(second.isInputFocused)
         XCTAssertEqual(a.stringValue, "keep first value")
         XCTAssertEqual(b.stringValue, "keep second value")
         XCTAssertTrue(a.delegate === delegate)
