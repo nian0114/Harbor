@@ -12,6 +12,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private var selectionRevision: UInt64 = 0
     var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1 } } }
     private var contentCard: NSView?
+    private var tabCreationMenu: NewTabMenu?
     var maxRunloopStall: TimeInterval = 0
     private var stallTimer: Timer?
     private var lastBeat = Date()
@@ -83,7 +84,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
 
         strip.onSelect = { [weak self] i in self?.select(i) }
         strip.onClose  = { [weak self] i in self?.closeTab(i) }
-        strip.onNew    = { [weak self] in self?.newLocalTab() }
+        strip.onNew    = { [weak self] in self?.showNewTabMenu() }
         strip.onReorder = { [weak self] a, b in
             guard let self else { return }
             let t = self.tabs.remove(at: a)
@@ -135,6 +136,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         strip.tabs = tabs
         showSection(8)
         applySettings()
+    }
+
+    private func showNewTabMenu() {
+        let menu = NewTabMenu(window: self)
+        tabCreationMenu = menu
+        menu.present(relativeTo: strip.newButton)
     }
 
     func newLocalTab() {
