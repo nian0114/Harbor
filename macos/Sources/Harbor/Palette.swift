@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import CHarbor
 import HarborKit
 
@@ -7,7 +8,7 @@ import HarborKit
 ///   fuzzy 搜索 hosts / Vault sections / snippets / commands，
 ///   ↑↓ 选择、Enter 执行、Esc 关、点 scrim 空白关。
 final class Palette: NSView, NSTextFieldDelegate {
-    /// 当前打开的实例（单例式：重复 ⌘K 只聚焦输入框）。
+    /// Programmatic open is idempotent; user entry points use toggle.
     private static weak var current: Palette?
     static func open(in w: MainWindow) {
         guard w.attachedSheet == nil else { return }
@@ -23,6 +24,11 @@ final class Palette: NSView, NSTextFieldDelegate {
         current = p
         p.rebuild()
         w.makeFirstResponder(p.field)
+        p.animateEntry()
+    }
+    static func toggle(in window: MainWindow) {
+        if isOpen(in: window) { close(in: window) }
+        else { open(in: window) }
     }
     static var isOpen: Bool { current?.superview != nil }
     static func isOpen(in window: NSWindow) -> Bool { current?.window === window }
@@ -52,7 +58,13 @@ final class Palette: NSView, NSTextFieldDelegate {
     static var devSel: Int { current?.sel ?? -1 }
 
     private let field = NSTextField()
-    private let listHost = NSView()
+    private let panel = PalettePanel()
+    private let surface = NSView()
+    private let listScroll = NSScrollView()
+    private let listHost = PaletteDocument()
+    private var listHeight: NSLayoutConstraint!
+    private var contentHeight: CGFloat = 0
+    private var rows: [PalRow] = []
     private var items: [PalItem] = []
     private var sel = 0
     private var previousFocus: FocusBookmark?
@@ -62,15 +74,26 @@ final class Palette: NSView, NSTextFieldDelegate {
         wantsLayer = true
         layer?.hbBg = "palScrim"
         // 顶部面板：宽 560，上缘 ~90（对齐 .pal-box）
-        let panel = NSView()
         panel.wantsLayer = true
         panel.layer?.hbBg = "card"
         panel.layer?.cornerRadius = 14
-        panel.layer?.shadowOpacity = 0.35
-        panel.layer?.shadowRadius = 24
-        panel.layer?.shadowOffset = CGSize(width: 0, height: -8)
+        if #available(macOS 14, *) { panel.clipsToBounds = false }
+        panel.layer?.masksToBounds = false
+        // AppKit resets backing-layer shadowOpacity from NSView.shadow when
+        // the view attaches. Set the view shadow so it survives that update.
+        let shadow = NSShadow()
+        shadow.shadowColor = Theme.RGBA(0x0a1428, 0.4).color
+        shadow.shadowBlurRadius = 35
+        shadow.shadowOffset = CGSize(width: 0, height: -24)
+        panel.shadow = shadow
+        panel.setAccessibilityIdentifier("palette-panel")
         panel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(panel)
+        surface.wantsLayer = true
+        surface.layer?.cornerRadius = 14
+        surface.layer?.masksToBounds = true
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(surface)
         // 输入行（prototype .pal-input：通栏 + 底部分割线 + .kbd esc）
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -90,25 +113,34 @@ final class Palette: NSView, NSTextFieldDelegate {
         field.delegate = self
         field.translatesAutoresizingMaskIntoConstraints = false
         field.setAccessibilityIdentifier("pal-field")
-        let escWrap = NSView()
-        escWrap.wantsLayer = true
-        escWrap.layer?.cornerRadius = 5
-        escWrap.layer?.borderWidth = 1
-        escWrap.layer?.hbBg = "kbdBg"
-        escWrap.layer?.hbBorder = "line"
+        let escWrap = KeycapHint("esc")
         escWrap.translatesAutoresizingMaskIntoConstraints = false
-        let esc = NSTextField(labelWithString: "esc")
-        esc.font = .systemFont(ofSize: 11)
-        esc.hbText = "text3"
-        esc.translatesAutoresizingMaskIntoConstraints = false
-        escWrap.addSubview(esc)
         row.addSubview(ic); row.addSubview(field); row.addSubview(escWrap); row.addSubview(rowLine)
+        listScroll.translatesAutoresizingMaskIntoConstraints = false
+        listScroll.drawsBackground = false
+        listScroll.hasVerticalScroller = true
+        listScroll.autohidesScrollers = true
+        listScroll.scrollerStyle = .overlay
+        listHost.orientation = .vertical
+        listHost.alignment = .leading
+        listHost.spacing = 0
+        listHost.edgeInsets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
         listHost.translatesAutoresizingMaskIntoConstraints = false
-        panel.addSubview(row); panel.addSubview(listHost)
+        listScroll.documentView = listHost
+        listHost.widthAnchor.constraint(equalTo: listScroll.contentView.widthAnchor).isActive = true
+        listScroll.setAccessibilityIdentifier("palette-list")
+        listHeight = listScroll.heightAnchor.constraint(equalToConstant: 340)
+        listHeight.priority = .defaultHigh
+        surface.addSubview(row); surface.addSubview(listScroll)
         NSLayoutConstraint.activate([
+            surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            surface.topAnchor.constraint(equalTo: panel.topAnchor),
+            surface.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
             panel.centerXAnchor.constraint(equalTo: centerXAnchor),
             panel.topAnchor.constraint(equalTo: topAnchor, constant: 90),
-            panel.widthAnchor.constraint(equalToConstant: 560),
+            panel.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
+            panel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.92),
             panel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor,
                                           constant: -40),
             row.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
@@ -130,20 +162,16 @@ final class Palette: NSView, NSTextFieldDelegate {
             escWrap.trailingAnchor.constraint(equalTo: row.trailingAnchor,
                                               constant: -16),
             escWrap.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            esc.leadingAnchor.constraint(equalTo: escWrap.leadingAnchor, constant: 6),
-            esc.trailingAnchor.constraint(equalTo: escWrap.trailingAnchor, constant: -6),
-            esc.topAnchor.constraint(equalTo: escWrap.topAnchor, constant: 2),
-            esc.bottomAnchor.constraint(equalTo: escWrap.bottomAnchor, constant: -2),
-            listHost.leadingAnchor.constraint(equalTo: panel.leadingAnchor,
-                                              constant: 6),
-            listHost.trailingAnchor.constraint(equalTo: panel.trailingAnchor,
-                                               constant: -6),
-            listHost.topAnchor.constraint(equalTo: row.bottomAnchor,
-                                          constant: 6),
-            listHost.bottomAnchor.constraint(equalTo: panel.bottomAnchor,
-                                             constant: -8),
-            listHost.heightAnchor.constraint(lessThanOrEqualToConstant: 340),
+            listScroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            listScroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            listScroll.topAnchor.constraint(equalTo: row.bottomAnchor),
+            listScroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            listScroll.heightAnchor.constraint(lessThanOrEqualToConstant: 340),
+            listHeight,
         ])
+        let preferredWidth = panel.widthAnchor.constraint(equalToConstant: 560)
+        preferredWidth.priority = .defaultHigh
+        preferredWidth.isActive = true
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -198,7 +226,7 @@ final class Palette: NSView, NSTextFieldDelegate {
             else { continue }
             let title = hb_obj_get_str(s, "title").str
             let body = hb_obj_get_str(s, "body").str
-            out.append(PalItem(kind: .snippet, icon: "list",
+            out.append(PalItem(kind: .snippet, icon: "braces",
                 title: title.isEmpty ? "snippet" : title,
                 sub: L("发送 Snippet"), kw: "\(title) \(body)",
                 id: hb_obj_id(s).str, ord: ord))
@@ -208,16 +236,16 @@ final class Palette: NSView, NSTextFieldDelegate {
         let cmds: [(String, String, String, String, String)] = [
             ("terminal", L("Local 终端"), L("命令"),
              L("Local 终端 local terminal"), "local"),
-            ("panel", L("Workspace 分屏…"), L("命令"),
+            ("cols", L("Workspace 分屏…"), L("命令"),
              L("Workspace 分屏 workspace split panes"), "workspace"),
-            ("broadcast", L("切换输入广播"), L("命令"),
-             L("切换输入广播 broadcast input 广播"), "broadcast"),
-            ("search", L("Focus 模式"), L("命令"),
-             L("Focus 模式 focus mode 专注"), "focus"),
             ("clock", L("导出连接日志 CSV"), L("命令"),
              L("导出连接日志 CSV export logs csv"), "export-logs"),
             ("palette", L("外观与终端"), L("命令"),
              L("外观与终端 appearance settings theme"), "appearance"),
+            ("broadcast", L("切换输入广播"), L("命令"),
+             L("切换输入广播 broadcast input 广播"), "broadcast"),
+            ("focus", L("Focus 模式"), L("命令"),
+             L("Focus 模式 focus mode 专注"), "focus"),
         ]
         for c in cmds {
             out.append(PalItem(kind: .cmd, icon: c.0, title: c.1,
@@ -231,42 +259,68 @@ final class Palette: NSView, NSTextFieldDelegate {
     private func rebuild() {
         items = PaletteRank.filter(collect(), query: field.stringValue)
         if sel >= items.count { sel = max(0, items.count - 1) }
-        listHost.subviews.forEach { $0.removeFromSuperview() }
-        var prev: NSView?
-        for (i, it) in items.enumerated() {
-            let r = PalRow(item: it, on: i == sel)
-            r.translatesAutoresizingMaskIntoConstraints = false
-            r.onClick = { [weak self] in self?.exec(i) }
-            listHost.addSubview(r)
-            NSLayoutConstraint.activate([
-                r.leadingAnchor.constraint(equalTo: listHost.leadingAnchor),
-                r.trailingAnchor.constraint(equalTo: listHost.trailingAnchor),
-                prev == nil
-                    ? r.topAnchor.constraint(equalTo: listHost.topAnchor)
-                    : r.topAnchor.constraint(
-                        equalTo: prev!.bottomAnchor, constant: 1),
-                r.heightAnchor.constraint(equalToConstant: 34),
-            ])
-            prev = r
+        for child in listHost.arrangedSubviews {
+            listHost.removeArrangedSubview(child)
+            child.removeFromSuperview()
         }
-        prev?.bottomAnchor.constraint(equalTo: listHost.bottomAnchor)
-            .isActive = true
+        rows = []
+        for (index, item) in items.enumerated() {
+            let row = PalRow(item: item, on: index == sel)
+            row.setAccessibilityIdentifier("pal-row-\(index)")
+            row.onClick = { [weak self] in self?.exec(index) }
+            row.onHover = { [weak self] in self?.select(index, reveal: false) }
+            row.translatesAutoresizingMaskIntoConstraints = false
+            listHost.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: listHost.widthAnchor, constant: -12).isActive = true
+            row.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            rows.append(row)
+        }
+        contentHeight = CGFloat(rows.count) * 44 + 12
         if items.isEmpty {
-            let e = NSTextField(labelWithString: L("没有匹配项"))
-            e.hbText = "termDim"
-            e.alignment = .center
-            e.translatesAutoresizingMaskIntoConstraints = false
-            listHost.addSubview(e)
+            let empty = NSTextField(wrappingLabelWithString: L("无匹配结果 — 试试主机名或「日志」"))
+            empty.font = .systemFont(ofSize: 12.5)
+            empty.hbText = "text3"
+            empty.alignment = .center
+            empty.setAccessibilityIdentifier("pal-empty")
+            let box = NSView()
+            box.translatesAutoresizingMaskIntoConstraints = false
+            empty.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(empty)
+            listHost.addArrangedSubview(box)
             NSLayoutConstraint.activate([
-                e.centerXAnchor.constraint(equalTo: listHost.centerXAnchor),
-                e.topAnchor.constraint(equalTo: listHost.topAnchor,
-                                       constant: 14),
-                e.bottomAnchor.constraint(equalTo: listHost.bottomAnchor,
-                                          constant: -14),
+                box.widthAnchor.constraint(equalTo: listHost.widthAnchor, constant: -12),
+                box.heightAnchor.constraint(equalToConstant: 68),
+                empty.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 26),
+                empty.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -26),
+                empty.centerYAnchor.constraint(equalTo: box.centerYAnchor),
             ])
+            contentHeight = 80
         }
-        listHost.needsLayout = true
+        listHeight.constant = min(340, contentHeight)
+        needsLayout = true
         layoutSubtreeIfNeeded()
+        listScroll.contentView.scroll(to: .zero)
+        listScroll.reflectScrolledClipView(listScroll.contentView)
+    }
+    private func select(_ index: Int, reveal: Bool = true) {
+        guard items.indices.contains(index) else { return }
+        sel = index
+        for (i, row) in rows.enumerated() { row.selected = i == sel }
+        if reveal { rows[index].scrollToVisible(rows[index].bounds) }
+    }
+    private func animateEntry() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let motion = CABasicAnimation(keyPath: "transform.translation.y")
+        // AppKit's positive Y is upwards, the equivalent of CSS translateY(-12px).
+        motion.fromValue = 12; motion.toValue = 0
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.5; opacity.toValue = 1
+        for animation in [motion, opacity] {
+            animation.duration = 0.16
+            animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+        }
+        panel.layer?.add(motion, forKey: "palette-entry-motion")
+        panel.layer?.add(opacity, forKey: "palette-entry-opacity")
     }
 
     func close(restoreFocus: Bool = true) {
@@ -297,10 +351,10 @@ final class Palette: NSView, NSTextFieldDelegate {
                  doCommandBy sel_: Selector) -> Bool {
         switch sel_ {
         case #selector(NSResponder.moveDown(_:)):
-            if !items.isEmpty { sel = (sel + 1) % items.count; rebuild() }
+            if !items.isEmpty { select((sel + 1) % items.count) }
             return true
         case #selector(NSResponder.moveUp(_:)):
-            if !items.isEmpty { sel = (sel + items.count - 1) % items.count; rebuild() }
+            if !items.isEmpty { select((sel + items.count - 1) % items.count) }
             return true
         case #selector(NSResponder.insertNewline(_:)):
             if !items.isEmpty { exec(sel) }
@@ -345,96 +399,105 @@ final class Palette: NSView, NSTextFieldDelegate {
     // 面板点击不关闭（事件被子视图消化）
 }
 
-/// 结果行：avatar/图标 + 标题 + 右侧 sub + ⏎（对齐 row_widget）。
-private final class PalRow: NSView {
+private final class PalettePanel: NSView {
+    override func layout() {
+        super.layout()
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 14,
+                                   cornerHeight: 14, transform: nil)
+    }
+}
+
+private final class PaletteDocument: NSStackView {
+    override var isFlipped: Bool { true }
+}
+
+/// Stable row views prevent mouse tracking and focus from resetting on selection.
+final class PalRow: NSView {
     var onClick: (() -> Void)?
+    var onHover: (() -> Void)?
+    var selected: Bool { didSet { if selected != oldValue { restyle() } } }
+    private let iconBox = NSView()
+    private let iconImage = NSImageView()
+    private let iconText = NSTextField(labelWithString: "")
+    private let returnHint = KeycapHint("⏎")
+    private let item: PalItem
+    private var subToHint: NSLayoutConstraint!
+    private var subToEdge: NSLayoutConstraint!
+
     init(item: PalItem, on: Bool) {
+        self.item = item; self.selected = on
         super.init(frame: .zero)
         wantsLayer = true
-        if on {
-            layer?.hbBg = "bluePillBg"
-            layer?.cornerRadius = 9
-        }
-        let ico: NSView
-        if item.kind == .host {
-            ico = Palette.osTileView(item.avatar, size: 26)
-        } else {
-            let box = NSView()
-            box.wantsLayer = true
-            box.layer?.cornerRadius = 7
-            box.layer?.hbBg = on ? "card" : "chip"
-            let iv = NSImageView(image: hbIcon(
-                item.icon.isEmpty ? "terminal" : item.icon,
-                size: 14, tint: Theme.dyn(on ? "blue" : "text2")))
-            iv.translatesAutoresizingMaskIntoConstraints = false
-            box.addSubview(iv)
-            NSLayoutConstraint.activate([
-                iv.centerXAnchor.constraint(equalTo: box.centerXAnchor),
-                iv.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-                box.widthAnchor.constraint(equalToConstant: 26),
-                box.heightAnchor.constraint(equalToConstant: 26),
-            ])
-            ico = box
-        }
-        ico.translatesAutoresizingMaskIntoConstraints = false
-        let t = NSTextField(labelWithString: item.title)
-        t.font = .systemFont(ofSize: 13, weight: .semibold)
-        t.hbText = "text"
-        t.lineBreakMode = .byTruncatingTail
-        t.translatesAutoresizingMaskIntoConstraints = false
-        let s = NSTextField(labelWithString: item.sub)
-        s.font = .systemFont(ofSize: 11.5)
-        s.hbText = "text3"
-        s.alignment = .right
-        s.lineBreakMode = .byTruncatingTail
-        s.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(ico); addSubview(t); addSubview(s)
-        var retBadge: NSView?
-        if on {
-            let kbd = NSView()
-            kbd.wantsLayer = true
-            kbd.layer?.cornerRadius = 5
-            kbd.layer?.borderWidth = 1
-            kbd.layer?.hbBg = "kbdBg"
-            kbd.layer?.hbBorder = "line"
-            kbd.translatesAutoresizingMaskIntoConstraints = false
-            let rl = NSTextField(labelWithString: "⏎")
-            rl.font = .systemFont(ofSize: 10.5)
-            rl.hbText = "text3"
-            rl.translatesAutoresizingMaskIntoConstraints = false
-            kbd.addSubview(rl)
-            NSLayoutConstraint.activate([
-                rl.leadingAnchor.constraint(equalTo: kbd.leadingAnchor, constant: 5),
-                rl.trailingAnchor.constraint(equalTo: kbd.trailingAnchor, constant: -5),
-                rl.topAnchor.constraint(equalTo: kbd.topAnchor, constant: 1),
-                rl.bottomAnchor.constraint(equalTo: kbd.bottomAnchor, constant: -1),
-            ])
-            addSubview(kbd)
-            retBadge = kbd
-        }
+        layer?.cornerRadius = 9
+        iconBox.wantsLayer = true
+        iconBox.layer?.cornerRadius = 7
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.setAccessibilityIdentifier("pal-row-icon")
+        iconImage.translatesAutoresizingMaskIntoConstraints = false
+        iconText.translatesAutoresizingMaskIntoConstraints = false
+        iconText.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
+        iconBox.addSubview(iconImage); iconBox.addSubview(iconText)
+        let title = NSTextField(labelWithString: item.title)
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.hbText = "text"
+        title.lineBreakMode = .byTruncatingTail
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        title.translatesAutoresizingMaskIntoConstraints = false
+        let sub = NSTextField(labelWithString: item.sub)
+        sub.font = .systemFont(ofSize: 11.5)
+        sub.hbText = "text3"
+        sub.alignment = .right
+        sub.lineBreakMode = .byTruncatingTail
+        sub.translatesAutoresizingMaskIntoConstraints = false
+        returnHint.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconBox); addSubview(title); addSubview(sub); addSubview(returnHint)
+        subToHint = sub.trailingAnchor.constraint(equalTo: returnHint.leadingAnchor, constant: -11)
+        subToEdge = sub.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12)
         NSLayoutConstraint.activate([
-            ico.leadingAnchor.constraint(equalTo: leadingAnchor,
-                                         constant: 12),
-            ico.centerYAnchor.constraint(equalTo: centerYAnchor),
-            ico.widthAnchor.constraint(equalToConstant: 26),
-            ico.heightAnchor.constraint(equalToConstant: 26),
-            t.leadingAnchor.constraint(equalTo: ico.trailingAnchor,
-                                       constant: 11),
-            t.centerYAnchor.constraint(equalTo: centerYAnchor),
-            s.leadingAnchor.constraint(greaterThanOrEqualTo:
-                t.trailingAnchor, constant: 8),
-            s.trailingAnchor.constraint(equalTo: retBadge?.leadingAnchor ?? trailingAnchor,
-                                        constant: retBadge == nil ? -12 : -8),
-            s.centerYAnchor.constraint(equalTo: centerYAnchor),
-            s.widthAnchor.constraint(lessThanOrEqualToConstant: 220),
+            iconBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            iconBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconBox.widthAnchor.constraint(equalToConstant: 26),
+            iconBox.heightAnchor.constraint(equalToConstant: 26),
+            iconImage.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+            iconImage.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            iconImage.widthAnchor.constraint(equalToConstant: 14),
+            iconImage.heightAnchor.constraint(equalToConstant: 14),
+            iconText.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+            iconText.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            title.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 11),
+            title.centerYAnchor.constraint(equalTo: centerYAnchor),
+            sub.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 11),
+            sub.centerYAnchor.constraint(equalTo: centerYAnchor),
+            sub.widthAnchor.constraint(lessThanOrEqualToConstant: 220),
+            returnHint.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            returnHint.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        if let kbd = retBadge {
-            NSLayoutConstraint.activate([
-                kbd.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-                kbd.centerYAnchor.constraint(equalTo: centerYAnchor),
-            ])
-        }
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self, userInfo: nil))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(item.title + ", " + item.sub)
+        restyle()
     }
-    required init?(coder: NSCoder) { fatalError() }
-    override func mouseDown(with e: NSEvent) { onClick?() }
+    required init?(coder: NSCoder) { nil }
+    private func restyle() {
+        layer?.hbBg = selected ? "bluePillBg" : "card"
+        iconBox.layer?.hbBg = selected ? "card" : "chip"
+        let color = Theme.dyn(selected ? "blue" : "text2")
+        let text = item.icon == "braces" ? "{ }" : item.kind == .host && item.avatar == "local" ? ">_" : ""
+        iconText.stringValue = text
+        iconText.textColor = color
+        iconText.isHidden = text.isEmpty
+        iconImage.isHidden = !text.isEmpty
+        let icon = item.kind == .host ? osTile(item.avatar).icon : item.icon
+        iconImage.image = hbIcon(icon.isEmpty ? "terminal" : icon, size: 14, tint: color)
+        returnHint.isHidden = !selected
+        NSLayoutConstraint.deactivate([subToHint, subToEdge])
+        (selected ? subToHint : subToEdge)?.isActive = true
+        setAccessibilitySelected(selected)
+    }
+    override func mouseEntered(with event: NSEvent) { onHover?() }
+    override func mouseMoved(with event: NSEvent) { onHover?() }
+    override func mouseDown(with event: NSEvent) { onClick?() }
 }

@@ -448,7 +448,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
 
     // ---- 命令面板 ⌘K（FR-20） ----
-    func openPalette() { Palette.open(in: self) }
+    func openPalette() { Palette.toggle(in: self) }
     func restoreFocusToTab() {
         guard attachedSheet == nil else { return }
         if Palette.focus(in: self) { return }

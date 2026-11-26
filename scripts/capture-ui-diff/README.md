@@ -102,3 +102,5 @@ python3 scripts/capture-ui-diff/capture.py app
 `SM-51/93/94` 使用隔离真实文件验证 SFTP 操作反馈：重命名 trim/重名不覆盖、新建空白名称默认目录/重名失败、确认期间切目录取消、外部文件经刷新进入列表后才提示，以及直接编辑八进制权限、非法输入拒绝和多项 chmod 部分失败。另存成功/错误结果图；`SM-56/95/135` 保留传输和删除撤销回归。
 
 `SM-125` 在保留运行承载失效/关闭监听验证的同时，补真实批量启动、停止回归：有效、延迟握手及非法承载共三条规则；切页后统计仍为实际监听/连接/失败/停止数；停止后探测实际端口关闭，后续 Stop 会取代旧 Start，迟到回调不得发布旧结果。另存 `SM-125-batch-{cross-page,mixed,stopped}.png`。
+
+`SM-68` 额外通过 Hosts 的普通键帽按钮和原生 `⌘K` 事件验证打开/重复关闭及回焦；九个真实 Local 主机验证 44px 行高、340px 滚动区、首尾循环后选中行可见、鼠标移动选中不抢输入焦点、实际最小窗布局和 Return 新建真实 PTY，另存滚动、Hover 和 Snippets 图标图，以及只包含 Harbor 窗口的 WindowServer 截图 `SM-68-shadow-screen.png`，避免仅凭 cacheDisplay 判断阴影。`ui-hover` 仅调用可见视图的正常鼠标处理器，`postkey cmd+k` 走 AppKit 菜单快捷键派发；`pal-open` 仍为脚本提供幂等打开，用户入口为 toggle。
