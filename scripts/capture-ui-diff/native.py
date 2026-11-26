@@ -96,7 +96,8 @@ MAC.update({
     87: ("ssh-fixture", "trust-fixture", "ssh-connect", "wait-ssh", "select-sidebar 0",
          "host-sel {ssh_host}", "click drawer-del", "wait-dialog host-del", "sheet"),
     88: (*section(1), "seed-key", "delete-key", "wait-dialog kdel", "sheet"),
-    89: (*section(2), "seed-forward", "delete-forward", "wait-dialog fwd-del", "sheet"),
+    89: ("ssh-fixture", "trust-fixture", "select-sidebar 2", "seed-forward-real", "fwd-sw 0 on",
+         "wait-forward-listening", "delete-forward", "wait-dialog fwd-del", "sheet"),
     90: (*section(3), "seed-snippet", "delete-snippet", "wait-dialog snip-del", "sheet"),
     91: (*section(4), "seed-known", "click known-del", "wait-dialog known-del", "sheet"),
     95: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 delete", "wait-dialog sftp-deldir", "sheet"),
@@ -689,6 +690,8 @@ def verify_mac_deletion_behavior(n, dev, data, variables):
     wait_state(dev, 'ui-info class=SftpToast', lambda raw: bool(json.loads(raw)))
     if row() != before or len(json.loads(dev('state'))['tabs']) != tab_count:
         raise RuntimeError('Failed deletion published a data change or closed sessions')
+    if n == 89:
+        wait_state(dev, 'fwd-mgr', lambda raw: 'listen' in raw.lower())
     if json.loads(dev('ui-info id=toast-action')):
         raise RuntimeError('Failed deletion advertised an Undo success action')
     with sqlite3.connect(data / 'vault.db') as db:
@@ -738,6 +741,9 @@ def verify_mac_deletion_behavior(n, dev, data, variables):
         result['saved_local_host_deletion_closes_its_bound_pty'] = 'passed'
     if n == 88:
         result['key_undo_restores_cascaded_host_authentication'] = 'passed'
+    if n == 89:
+        wait_state(dev, 'fwd-mgr', lambda raw: 'listen' in raw.lower())
+        result['running_forward_restores_listener_after_undo_on_another_page'] = 'passed'
     if n == 90:
         open_confirmation()
         dev('dialog-press 删除')
