@@ -679,6 +679,51 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Local Connect incorrectly entered SSH authentication')
         return {'local_edit_cancel_save_and_hidden_field_preservation': 'passed',
                 'local_connect_runs_actual_local_pty': 'passed'}
+    if n == 41:
+        import socket
+        dev('ui-click id=fwdf-cancel')
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: not json.loads(raw))
+        response = dev('mkobj host|name=Forward owner fixture|proto=ssh|address=192.0.2.1|user=deploy')
+        via = re.search(r'\bid=(\S+)', response)[1]
+        with socket.socket() as reservation:
+            reservation.bind(('127.0.0.1', 0))
+            port = reservation.getsockname()[1]
+        rule = dev(f'fwd-add local 127.0.0.1 {port} db.internal 3306 {via}').strip()
+        wait_state(dev, 'ui-info id=fwd-edit-' + rule, lambda raw: bool(json.loads(raw)))
+        dev('ui-click id=fwd-edit-' + rule)
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: bool(json.loads(raw)))
+        for i in range(3):
+            dev(f'mkobj forward|kind=remote|bind_addr=127.0.0.1|bind_port={10000 + i}#i'
+                '|dest_addr=127.0.0.1|dest_port=22#i')
+            wait_state(dev, 'fwd', lambda raw: f'rules={i + 2} ' in raw)
+        dev('dialog-fill fwdf-dest edited.internal')
+        dev('dialog-fill fwdf-dport 3307')
+        dev('ui-click id=fwdf-save')
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: not json.loads(raw))
+
+        def rule_line():
+            return next(line for line in dev('fwd').splitlines() if line.startswith(rule + ':'))
+
+        wait_state(dev, 'fwd', lambda raw: 'dest=edited.internal:3307' in raw)
+        saved = rule_line()
+        dev('ui-click id=fwd-edit-' + rule)
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: bool(json.loads(raw)))
+        dev('dialog-fill fwdf-dest cancelled.internal')
+        dev('ui-click id=fwdf-cancel')
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: not json.loads(raw))
+        if rule_line() != saved:
+            raise RuntimeError('Cancelling a forwarding edit changed the stored object')
+        dev('ui-click id=fwd-edit-' + rule)
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: bool(json.loads(raw)))
+        dev('fwd-del ' + rule)
+        wait_state(dev, 'fwd', lambda raw: rule + ':' not in raw)
+        dev('ui-click id=fwdf-save')
+        wait_state(dev, 'ui-info id=fwdf-err',
+                   lambda raw: json.loads(raw)[0]['text'] == '转发规则不存在或已删除')
+        if rule + ':' in dev('fwd'):
+            raise RuntimeError('Saving a deleted forwarding rule resurrected it')
+        dev('ui-click id=fwdf-cancel')
+        return {'forward_edit_reload_owned_save_cancel_and_deleted_target': 'passed'}
     if n in (14, 114):
         sftp = n == 114
         original_id = variables['ssh_host']
