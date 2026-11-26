@@ -5745,3 +5745,12 @@ msgstr "%d panes · %@"
 
 msgid "所有会话标签页"
 msgstr "All Session Tabs"
+
+msgid "Local · 本地终端 1"
+msgstr "Local · Terminal 1"
+
+msgid "Local · 本地终端 2"
+msgstr "Local · Terminal 2"
+
+msgid "Workspace 目标已变更，请重新选择"
+msgstr "Workspace targets changed. Choose again."

@@ -24,17 +24,13 @@ final class WsPickSheet: NSObject {
         a.addButton(withTitle: L("取消"))
         let acc = NSView()
         acc.translatesAutoresizingMaskIntoConstraints = false
-        addRow(acc, L("Local · 本地终端"), "local", "local")
-        let v = Vault.shared
-        for h in v.list("host") {
-            defer { hb_obj_free(h) }
-            let id = hb_obj_id(h).str
-            let name = hb_obj_get_str(h, "name").str
-            let user = hb_obj_get_str(h, "user").str
-            addRow(acc,
-                   "\(name.isEmpty ? "host" : name) · ssh, " +
-                   "\(user.isEmpty ? "?" : user)",
-                   "pick-\(id)", id)
+        addRow(acc, L("Local · 本地终端 1"), "local", "local")
+        addRow(acc, L("Local · 本地终端 2"), "local-2", "local")
+        let store = HostStore(); store.reload()
+        for host in store.hosts where HostRoutes.isSSH(host)
+            && HostRoutes.validate([host.id], targetID: nil, hosts: store.hosts) == nil {
+            addRow(acc, host.label + " · ssh, " + (host.user.isEmpty ? "?" : host.user),
+                   "pick-" + host.id, host.id)
         }
         var prev: NSView = acc
         for (b, _) in checks {
@@ -58,7 +54,7 @@ final class WsPickSheet: NSObject {
         alertRef = a
         updateCreate()
         DialogRegistry.shared.present(alert: a, kind: "ws-pick",
-                                      in: window) { [weak self] ok in
+                                      in: window, waitForDismissal: true) { [weak self] ok in
             defer {
                 if let s = self {
                     WsPickSheet.live.removeAll { $0 === s }
@@ -85,18 +81,19 @@ final class WsPickSheet: NSObject {
         alertRef?.buttons.first?.isEnabled = (n >= 2 && n <= 4)
     }
     private func finish(_ w: MainWindow) {
-        var leaves: [TermTab] = []
-        let v = Vault.shared
-        for (b, kind) in checks where b.state == .on {
-            if kind == "local" {
-                leaves.append(TermTab.local(rows: 24, cols: 80))
-            } else if let h = v.get(kind) {
-                let name = hb_obj_get_str(h, "name").str
-                hb_obj_free(h)
-                leaves.append(SSHTab(hostId: kind, quickTarget: nil,
-                                     window: w,
-                                     title: name.isEmpty ? kind : name))
-            }
+        let selected = checks.filter { $0.btn.state == .on }.map { $0.kind }
+        let store = HostStore(); store.reload()
+        guard (2...4).contains(selected.count), selected.allSatisfy({ kind in
+            kind == "local" || (store.hosts.contains { $0.id == kind && HostRoutes.isSSH($0) }
+                && HostRoutes.validate([kind], targetID: nil, hosts: store.hosts) == nil)
+        }) else {
+            terminalInputFeedback(L("Workspace 目标已变更，请重新选择"), in: w.content)
+            return
+        }
+        let leaves = selected.compactMap { kind -> TermTab? in
+            if kind == "local" { return TermTab.local(rows: 24, cols: 80) }
+            guard let host = store.hosts.first(where: { $0.id == kind }) else { return nil }
+            return SSHTab(hostId: kind, quickTarget: nil, window: w, title: host.label)
         }
         w.openWorkspace(leaves: leaves)
     }
