@@ -256,6 +256,12 @@ def mac_recipe(n, dev, data):
             dev('sftp-sel 0 0')
         elif command == 'wait-system-banner':
             status=dev('notif-auth')
+            if 'notDetermined' in status:
+                print('SM-134 waiting for macOS notification authorization (up to 60s)', flush=True)
+                deadline = time.monotonic() + 60
+                while 'notDetermined' in status and time.monotonic() < deadline:
+                    time.sleep(.2)
+                    status = dev('notif-auth')
             if 'authorized' not in status and 'provisional' not in status:
                 raise RuntimeError('notification-permission-required: '+status)
             time.sleep(1)

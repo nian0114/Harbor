@@ -155,6 +155,7 @@ def capture_mac(n, binary, data, output, foreground=False):
     env = app_env(data)
     commands = []
     resources = ExitStack()
+    application_pid = None
 
     def dev(command):
         commands.append(command)
@@ -174,13 +175,36 @@ def capture_mac(n, binary, data, output, foreground=False):
         arguments = ["-harbor.language", "zh_CN", "-NSNavLastRootDirectory", str(data),
                      "-NSNavLastCurrentDirectory", str(data)]
         command = [str(binary), *arguments]
+        bundle = binary.parent.parent.parent
+        launch_services = n == 134 and bundle.suffix == '.app'
+        if launch_services:
+            # Native notifications identify the LaunchServices application, not
+            # an executable started as a child of Terminal. Keep its data/env
+            # isolated and track only the PID reported by this instance's socket.
+            command = ['/usr/bin/open', '-n', '-W', '--stdout', str(data / 'app.log'),
+                       '--stderr', str(data / 'app.log')]
+            for key in ('HARBOR_DATA_DIR', 'HARBOR_DEMO', 'HARBOR_DEV_ACTIONS',
+                        'HARBOR_DEK_FILE', 'HARBOR_CAPTURE_PANEL_DIR', 'XDG_CONFIG_HOME',
+                        'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'ZDOTDIR'):
+                command.extend(['--env', key + '=' + env[key]])
+            command.extend([str(bundle), '--args', *arguments])
         process = subprocess.Popen(command, cwd=ROOT, env=env,
                                    stdin=subprocess.DEVNULL, stdout=logs, stderr=subprocess.STDOUT)
         try:
             def ready():
+                nonlocal application_pid
                 if process.poll() is not None:
                     raise Blocked(f"Harbor 退出，进程状态为 {process.returncode}")
-                return (data / "dev.sock").exists() and dev("state") != "{}"
+                if not (data / 'dev.sock').exists():
+                    return False
+                state = json.loads(dev('state'))
+                if not state:
+                    return False
+                if launch_services:
+                    if Path(state.get('bundlePath', '')).resolve() != bundle.resolve():
+                        raise AppLaunchBlocked('LaunchServices returned an unexpected application identity')
+                    application_pid = int(state['pid'])
+                return True
 
             try:
                 wait_for(ready, "Harbor DEBUG 调试窗口或 dev.sock 未就绪")
@@ -207,6 +231,8 @@ def capture_mac(n, binary, data, output, foreground=False):
                 while time.monotonic()<deadline:
                     screen_state=dev('snapshot-screen-state')
                     if screen_state.startswith('OK') or screen_state.startswith('captured'):break
+                    if screen_state.startswith('ERR'):
+                        raise Blocked(screen_state)
                     time.sleep(.1)
                 else: raise Blocked('System screenshot did not complete: ' + screen_state)
             actual = png_size(output)
@@ -223,11 +249,17 @@ def capture_mac(n, binary, data, output, foreground=False):
             error.capture_evidence = evidence
             raise
         finally:
+            if launch_services and application_pid is not None and process.poll() is None:
+                try:
+                    os.kill(application_pid, 15)
+                except ProcessLookupError:
+                    pass
             stop(process)
             resources.close()
     return {"commands": commands, "composited_overlays": overlays,
             "capture_method": capture_method, "fixtures": fixture_provenance(n),
-            "verification": verification}
+            "verification": verification,
+            "launch_method": 'LaunchServices app bundle' if launch_services else 'executable'}
 
 
 def capture_linux(n, binary, data, output):

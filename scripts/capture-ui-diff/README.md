@@ -89,4 +89,6 @@ python3 scripts/capture-ui-diff/capture.py app
 
 `SM-56/113/126/135` 核对统一操作卡的真实几何、标题/正文、6s/9s 生命周期与 300ms/350ms 退场参数。`SM-126` 补拍 `SM-126-stack.png`，验证 Certificate / Touch ID / FIDO2 / Serial 说明不增加通知中心未读、不抢输入焦点，切页面后卡片仍按 10px 间距堆叠，真实计时经过退出阶段后移除。只读 DEBUG 命令 `toast-state` 返回卡片内容、几何、生命周期和呈现层动画状态。
 
+`SM-134` 使用 LaunchServices 启动所选 `.app`，显式传入隔离数据环境，并校验该实例的 bundle 路径后跟踪和清理其 PID。脚本最多等待 60 秒让系统通知授权完成；拒绝、未决定或不可见的原生横幅仍记为 blocked，不以应用内卡片替代。其他场景保持直接启动可执行文件。
+
 运行 `python3 scripts/capture-ui-diff/tests/test_cleanup.py` 可验证 PTY 退出时迟到的 shell history 写入不会把有效 PNG 误记为 blocked；临时目录只对 ENOTEMPTY/EBUSY 做有时限重试，权限错误仍报告失败。
