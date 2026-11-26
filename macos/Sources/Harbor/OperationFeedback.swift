@@ -285,6 +285,17 @@ enum OperationFeedback {
     static func info(_ body: String, in view: NSView, kind: ToastKind = .info) {
         show(SftpToast(text: body, kind: kind), from: view)
     }
+    @discardableResult
+    static func write(_ text: String, to url: URL, success: String, in view: NSView) -> Bool {
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            info(success, in: view)
+            return true
+        } catch {
+            info(L("导出失败"), in: view, kind: .err)
+            return false
+        }
+    }
     static func show(_ card: SftpToast, from source: NSView) {
         let owner = source.window ?? NSApp.windows.compactMap { $0 as? MainWindow }
             .first { $0.ownsFeedbackSource(source) }
