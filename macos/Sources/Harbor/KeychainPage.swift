@@ -135,13 +135,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         addSubview(search)
     }
     private func showToast(_ t: SftpToast) {
-        t.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(t)
-        NSLayoutConstraint.activate([
-            t.centerXAnchor.constraint(equalTo: centerXAnchor),
-            t.bottomAnchor.constraint(equalTo: bottomAnchor,
-                                      constant: -14),
-        ])
+        OperationFeedback.show(t, from: self)
     }
 
     func devSelect(id: String) -> Bool {

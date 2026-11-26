@@ -30,6 +30,11 @@ final class VaultTab: TermTab {
     private var sharePage: SharePage?
     private var accountPage: AccountPage?
     private var sessionsPage: SessionsPage?
+    func ownsFeedbackSource(_ source: NSView) -> Bool {
+        let pages: [NSView?] = [hostsPage, keychainPage, appearancePanel, snippetsPage,
+                              knownPage, logsPage, forwardPage, sharePage, accountPage, sessionsPage]
+        return pages.compactMap { $0 }.contains { source === $0 || source.isDescendant(of: $0) }
+    }
 
     init() {
         super.init(title: L("Vault"), view: NSView())

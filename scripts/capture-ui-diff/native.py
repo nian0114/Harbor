@@ -231,6 +231,10 @@ def mac_recipe(n, dev, data):
         elif command.startswith('wait-view '):
             cls = command.split(' ',1)[1]
             wait_state(dev, 'ui-info class='+cls, lambda raw: bool(json.loads(raw)))
+            if cls == 'SftpToast':
+                wait_state(dev, 'toast-state', lambda raw: bool(json.loads(raw)) and
+                           all(s['age'] >= .31 for s in json.loads(raw)))
+                variables['surface'] = 'screen'
         elif command == 'delete-key':
             dev('kc-sel ' + variables['key'])
             dev('ui-click id=kc-del-' + variables['key'])
@@ -473,12 +477,83 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
+    toast_evidence = verify_mac_toast_presentation(n, dev)
     result = _verify_mac_behavior(n, dev, data, variables)
+    result.update(toast_evidence)
     if n in (9, 23, 25, 33, 67, 69):
         result.update(verify_mac_overlay_behavior(n, dev, data, variables))
     if n in (87, 88, 89, 90, 91):
         result.update(verify_mac_deletion_behavior(n, dev, data, variables))
+    if n == 126:
+        result.update(verify_mac_toast_lifecycle(dev))
     return result
+
+
+def verify_mac_toast_presentation(n, dev):
+    if n not in (56, 113, 126, 135):
+        return {}
+    states = json.loads(dev('toast-state'))
+    if not states:
+        raise RuntimeError('Expected a real operation result card before screenshot verification')
+    first = states[0]
+    x, y, width, height = map(float, re.findall(r'-?\d+(?:\.\d+)?', first['frame']))
+    if abs(width - 340) > .5 or abs(1400 - x - width - 14) > .5 or abs(900 - y - height - 60) > .5:
+        raise RuntimeError('Operation result card is not 340px at top60/right14: ' + str(first))
+    if first['entryDuration'] != .3 or first['exitDuration'] != .3 or first['removalDelay'] != .35:
+        raise RuntimeError('Operation card has incorrect animation parameters')
+    if first['ttl'] != (9 if n == 135 else 6):
+        raise RuntimeError('Operation card has incorrect action/info lifetime')
+    if not first['body'] or not first['title']:
+        raise RuntimeError('Operation card has no separate title/body')
+    if n == 56 and (first['kind'] != 'ok' or '→' not in first['body']):
+        raise RuntimeError('Foreground transfer result lost its status or source/destination body')
+    return {'operation_card_geometry_content_and_lifetime': 'passed',
+            'operation_card_state': first}
+
+
+def verify_mac_toast_lifecycle(dev):
+    before = len(json.loads(dev('notifs')))
+    dev('ui-click id=operation-toast')
+    dev('ui-focus id=kc-search')
+    focus = json.loads(dev('ui-focus-info'))
+    for label in ('Touch ID', 'FIDO2'):
+        dev('ui-click text=' + label)
+        if json.loads(dev('ui-focus-info')) != focus:
+            raise RuntimeError('An information card stole keyboard focus')
+    dev('select-sidebar 0')
+    dev('ui-click id=hosts-serial')
+    states = json.loads(dev('toast-state'))
+    if len(states) != 3 or any(s['ttl'] != 6 or s['kind'] != 'info' for s in states):
+        raise RuntimeError('Information cards did not stack across page navigation')
+    frames = [list(map(float, re.findall(r'-?\d+(?:\.\d+)?', s['frame']))) for s in states]
+    for above, below in zip(frames, frames[1:]):
+        if abs(above[1] - below[1] - below[3] - 10) > .5:
+            raise RuntimeError('Operation cards overlap or do not have a 10px gap')
+    capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-126-stack.png'
+    dev('snapshot-screen ' + str(capture))
+    wait_state(dev, 'snapshot-screen-state', lambda raw: raw.startswith(('OK', 'captured')))
+    from fixtures import command
+    command(['/usr/bin/sips', '-z', '900', '1400', capture])
+    if len(json.loads(dev('notifs'))) != before:
+        raise RuntimeError('Serial or capability information increased notification-center unread items')
+    exiting_seen = False
+    deadline = time.monotonic() + 7
+    while time.monotonic() < deadline:
+        states = json.loads(dev('toast-state'))
+        if not states:
+            break
+        for state in states:
+            if state['phase'] == 'exiting':
+                exiting_seen = True
+                if state['age'] < 5.95 or state['actionEnabled']:
+                    raise RuntimeError('Information expiration started early or retained an action')
+        time.sleep(.04)
+    if json.loads(dev('toast-state')) or not exiting_seen:
+        raise RuntimeError('Information cards did not expire through the separate exit/removal stages')
+    return {'capability_and_serial_info_do_not_add_unread': 'passed',
+            'operation_cards_preserve_focus_and_stack_across_pages': 'passed',
+            'real_six_second_expiry_with_separate_exit_phase': 'passed',
+            'stack_capture': '.shots/ui-fixes-macos/macos/SM-126-stack.png'}
 
 
 def verify_mac_deletion_behavior(n, dev, data, variables):

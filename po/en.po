@@ -5787,3 +5787,7 @@ msgstr "Delete Known Host"
 #: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/SnippetsPage.swift macos/Sources/Harbor/KnownPage.swift
 msgid "确定删除 %@ 的指纹记录？下次连接将重新弹出指纹确认（TOFU）。删除后 9 秒内可撤销。"
 msgstr "Delete the fingerprint for %@? The next connection will request fingerprint confirmation (TOFU). You can undo the deletion within 9 seconds."
+
+#: macos/Sources/Harbor/OperationFeedback.swift
+msgid "Harbor · 现在"
+msgstr "Harbor · Now"

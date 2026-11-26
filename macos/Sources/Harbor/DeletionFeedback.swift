@@ -2,7 +2,7 @@ import AppKit
 import HarborKit
 
 /// Undo belongs to the window, so navigation cannot hide a pending deletion.
-/// The existing operation toast is retained; its visual unification is separate.
+/// OperationFeedback presents the shared card without changing the undo transaction.
 enum DeletionFeedback {
     static func delete(id: String, type: String, title: String, from view: NSView,
                        onDeleted: () -> Void = {}, onUndo: @escaping () -> Void = {},
@@ -28,25 +28,7 @@ enum DeletionFeedback {
     }
 
     private static func show(_ toast: SftpToast, in window: NSWindow) {
-        guard let root = window.contentView else { return }
-        let stack: NSStackView
-        if let existing = root.subviews.first(where: {
-            $0.accessibilityIdentifier() == "vault-delete-toasts"
-        }) as? NSStackView { stack = existing }
-        else {
-            stack = NSStackView()
-            stack.orientation = .vertical; stack.alignment = .trailing; stack.spacing = 10
-            stack.setAccessibilityIdentifier("vault-delete-toasts")
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(stack)
-            NSLayoutConstraint.activate([
-                stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
-                stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 60),
-                stack.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 14),
-            ])
-        }
-        toast.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(toast)
-        toast.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -28).isActive = true
+        guard let root = window.contentView else { toast.dismiss(); return }
+        OperationFeedback.show(toast, from: root)
     }
 }

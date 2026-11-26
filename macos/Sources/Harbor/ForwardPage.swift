@@ -372,14 +372,9 @@ final class ForwardPage: NSView {
         }
     }
     private func showToast(_ t: SftpToast) {
-        t.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(t)
-        NSLayoutConstraint.activate([
-            t.centerXAnchor.constraint(equalTo: centerXAnchor),
-            t.bottomAnchor.constraint(equalTo: bottomAnchor,
-                                      constant: -14),
-        ])
+        OperationFeedback.show(t, from: self)
     }
+
     @objc private func onNew() { openForm(obj: nil) }
     @objc private func onStartAll() {
         for o in objs { mgr.start(hb_obj_id(o).str) }

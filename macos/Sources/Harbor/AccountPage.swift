@@ -949,14 +949,7 @@ final class AccountPage: NSView {
     }
 
     private func toast(_ t: String) {
-        let tv = SftpToast(text: t)
-        tv.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(tv)
-        NSLayoutConstraint.activate([
-            tv.centerXAnchor.constraint(equalTo: centerXAnchor),
-            tv.bottomAnchor.constraint(equalTo: bottomAnchor,
-                                       constant: -14),
-        ])
+        OperationFeedback.info(t, in: self)
     }
 
     // ---------- dev ----------

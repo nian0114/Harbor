@@ -16,15 +16,8 @@ extension TerminalInputContext.State {
 
 /// Feedback must not steal keyboard focus or open another modal over a terminal.
 func terminalInputFeedback(_ message: String, in view: NSView) {
-    view.subviews.filter { $0.identifier?.rawValue == "terminal-input-feedback" }
-        .forEach { $0.removeFromSuperview() }
-    let toast = SftpToast(text: message, ttl: 6)
-    toast.identifier = NSUserInterfaceItemIdentifier("terminal-input-feedback")
+    OperationFeedback.dismiss(from: view)
+    let toast = SftpToast(text: message)
     toast.setAccessibilityIdentifier("terminal-input-feedback")
-    toast.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(toast)
-    NSLayoutConstraint.activate([
-        toast.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-        toast.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -18),
-    ])
+    OperationFeedback.show(toast, from: view)
 }
