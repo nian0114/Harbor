@@ -5466,3 +5466,6 @@ msgstr "No shared sessions"
 
 msgid "%d 个参与者 · E2EE"
 msgstr "Participants: %d · E2EE"
+
+msgid "当前版本不支持生成 FIDO2 密钥。"
+msgstr "This version does not support FIDO2 key generation."
