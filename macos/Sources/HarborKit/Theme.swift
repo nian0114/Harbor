@@ -120,7 +120,7 @@ public static let light: [String: RGBA] = [
         "odStrong": .init(0xffffff, 0.16),
         "onAccent": .init(0xffffff),
         "page": .init(0xe9edf1),
-        "palScrim": .init(0x0f1626, 0.45),
+        "palScrim": .init(0x0f1626, 0.35),
         "palShadow": .init(0x0a1428, 0.4),
         "pending": .init(0xcfd6de),
         "pillErrBg": .init(0xfdebec),

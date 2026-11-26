@@ -400,18 +400,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.target = self; search.action = #selector(connectSel)
         search.setAccessibilityIdentifier("hosts-search")
         quickBar.addSubview(search)
-        let kk = NSButton(title: "⌘K", target: self,
-                          action: #selector(openPalette))
-        kk.isBordered = false
-        kk.wantsLayer = true
-        kk.layer?.cornerRadius = 5
-        kk.layer?.borderWidth = 1
-        kk.layer?.hbBorder = "line"
-        kk.layer?.hbBg = "card"
-        kk.attributedTitle = NSAttributedString(
-            string: "⌘K", attributes: [
-                .font: NSFont.systemFont(ofSize: 11),
-                .foregroundColor: Theme.dyn("text3")])
+        let kk = KeycapHint("⌘K") { [weak self] in self?.openPalette() }
+        kk.setAccessibilityIdentifier("hosts-palette")
         kk.frame = NSRect(x: qw - 134, y: 9, width: 36, height: 22)
         kk.autoresizingMask = [.minXMargin]
         quickBar.addSubview(kk)

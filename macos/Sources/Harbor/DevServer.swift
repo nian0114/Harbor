@@ -205,6 +205,7 @@ final class DevServer {
             let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-click": return cmdUIClick(arg)
+        case "ui-hover": return cmdUIHover(arg)
         case "ui-focus":
             guard let view = captureViews(arg).first, let window = view.window
             else { return "ERR no visible view" }
@@ -316,7 +317,7 @@ final class DevServer {
         case "scroll-test": return cmdScrollTest()
         // ---- M2a dev hooks（split/broadcast/focus 走 action 菜单 id） ----
         case "pal-open":
-            win?.openPalette(); return "OK"
+            if let win { Palette.open(in: win) }; return "OK"
         case "pal-type":
             Palette.devType(arg); return "OK"
         case "pal-items":
@@ -783,13 +784,22 @@ final class DevServer {
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if view.accessibilityIdentifier() == "palette-panel", let layer = view.layer {
+                item["shadowPathEmpty"] = layer.shadowPath?.isEmpty ?? true
+                item["masksToBounds"] = layer.masksToBounds
+                item["shadowOpacity"] = layer.shadowOpacity
+                item["shadowRadius"] = layer.shadowRadius
+                item["shadowOffset"] = NSStringFromSize(layer.shadowOffset)
+                item["shadowColorAlpha"] = layer.shadowColor?.alpha ?? 0
+                item["shadowPathBounds"] = NSStringFromRect(layer.shadowPath?.boundingBox ?? .zero)
+            }
             if let popup = view as? NSPopUpButton {
                 item["items"] = popup.itemTitles
                 item["selected"] = popup.indexOfSelectedItem
             }
             if let label = view.accessibilityLabel() { item["label"] = label }
             if let control = view as? NSControl { item["enabled"] = control.isEnabled }
-            if view.accessibilityIdentifier().hasPrefix("sidebar-section-") {
+            if view.accessibilityIdentifier().hasPrefix("sidebar-section-") || view is PalRow {
                 item["selected"] = view.isAccessibilitySelected()
             }
             if let progress = view as? TransferProgressView {
@@ -801,6 +811,18 @@ final class DevServer {
         }
         let data = (try? JSONSerialization.data(withJSONObject: info)) ?? Data()
         return String(data: data, encoding: .utf8) ?? "[]"
+    }
+    private func cmdUIHover(_ selector: String) -> String {
+        guard let view = captureViews(selector).first, let window = view.window else { return "ERR no visible view" }
+        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        guard let event = NSEvent.mouseEvent(with: .mouseMoved, location: point,
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+            clickCount: 0, pressure: 0) else { return "ERR no-event" }
+        // Normal view handlers, without setting application selection state.
+        view.mouseEntered(with: event)
+        view.mouseMoved(with: event)
+        return "OK"
     }
     private func cmdUIClick(_ selector: String) -> String {
         guard let view = captureViews(selector).first, let window = view.window
@@ -1223,10 +1245,11 @@ final class DevServer {
             "return": (36, "\r"), "enter": (36, "\r"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
             "up": (126, "\u{f700}"), "down": (125, "\u{f701}"),
             "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " ")]
-        guard let (code, chars) = keys[arg.lowercased()] else { return "ERR unsupported key" }
+        let commandK = arg.lowercased() == "cmd+k"
+        guard let (code, chars) = commandK ? (UInt16(40), "k") : keys[arg.lowercased()] else { return "ERR unsupported key" }
         for t in [NSEvent.EventType.keyDown, NSEvent.EventType.keyUp] {
             guard let e = NSEvent.keyEvent(
-                with: t, location: .zero, modifierFlags: [],
+                with: t, location: .zero, modifierFlags: commandK ? [.command] : [],
                 timestamp: 0, windowNumber: 0, context: nil,
                 characters: chars, charactersIgnoringModifiers: chars,
                 isARepeat: false, keyCode: code)

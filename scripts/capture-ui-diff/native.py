@@ -495,6 +495,8 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_toast_lifecycle(dev))
     if n == 12:
         result.update(verify_mac_host_write_results(dev, data))
+    if n == 68:
+        result.update(verify_mac_palette_layout_and_toggle(dev, data))
     if n in (51, 93, 94):
         result.update(verify_mac_sftp_operation_results(n, dev, data))
     if n == 113:
@@ -506,6 +508,96 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Cancelling public-key export falsely advertised success')
         result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
     return result
+
+
+def verify_mac_palette_layout_and_toggle(dev, data):
+    def frame(selector):
+        rows = json.loads(dev('ui-info ' + selector))
+        if not rows: raise RuntimeError('Missing palette view: ' + selector)
+        return tuple(map(float, re.findall(r'-?\d+(?:\.\d+)?', rows[0]['frame'])))
+    def capture(suffix):
+        target = Path(__file__).resolve().parents[2] / f'.shots/ui-fixes-macos/macos/SM-68-{suffix}.png'
+        time.sleep(.2)
+        dev('snapshot-ui ' + str(target))
+    empty = json.loads(dev('ui-info id=pal-empty'))
+    if not empty or empty[0]['text'] != '无匹配结果 — 试试主机名或「日志」':
+        raise RuntimeError('Palette empty state lost its recovery guidance')
+    dev('pal-close')
+    dev('select-sidebar 0')
+    dev('ui-focus id=hosts-search')
+    dev('ui-click id=hosts-palette')
+    wait_state(dev, 'pal-state', lambda raw: 'open=true' in raw)
+    wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'pal-field')
+    dev('postkey cmd+k')
+    wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
+    wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'hosts-search')
+    dev('postkey cmd+k')
+    wait_state(dev, 'pal-state', lambda raw: 'open=true' in raw)
+    dev('postkey cmd+k')
+    wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
+    # Nine real saved Local hosts expose scrolling without starting connections.
+    for i in range(9):
+        dev(f'mkobj host|name=Palette list fixture {i}|proto=local|os=local')
+    dev('pal-open')
+    dev('pal-type Palette list fixture')
+    wait_state(dev, 'pal-state', lambda raw: 'n=9' in raw)
+    rows = json.loads(dev('ui-info class=PalRow'))
+    if len(rows) != 9 or any(abs(frame('id=' + row['id'])[3] - 44) > .5 or frame('id=' + row['id'])[2] < 500 for row in rows):
+        raise RuntimeError('Palette rows are not 44px high')
+    panel_state = json.loads(dev('ui-info id=palette-panel'))[0]
+    if panel_state.get('shadowPathEmpty') or panel_state.get('masksToBounds') or abs(panel_state.get('shadowOpacity', 0) * panel_state.get('shadowColorAlpha', 0) - .4) > .01:
+        raise RuntimeError('Palette shadow path was created before the panel received its real bounds')
+    panel = frame('id=palette-panel')
+    viewport = frame('id=palette-list')
+    if abs(panel[2] - 560) > .5 or abs(900 - panel[1] - panel[3] - 90) > .5 or abs(viewport[3] - 340) > .5:
+        raise RuntimeError('Palette panel/list geometry differs from 560/top90/max340: ' + str((panel, viewport)))
+    dev('postkey up')
+    wait_state(dev, 'pal-state', lambda raw: 'sel=8 ' in raw)
+    last = frame('id=pal-row-8')
+    if last[1] < viewport[1] - .5 or last[1] + last[3] > viewport[1] + viewport[3] + .5:
+        raise RuntimeError('Keyboard selection did not scroll the last result into view')
+    capture('list-scroll')
+    dev('ui-hover id=pal-row-6')
+    wait_state(dev, 'pal-state', lambda raw: 'sel=6 ' in raw)
+    selected = [row['id'] for row in json.loads(dev('ui-info class=PalRow')) if row.get('selected')]
+    if selected != ['pal-row-6']:
+        raise RuntimeError('Mouse movement did not update the visible selected row')
+    wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'pal-field')
+    capture('hover')
+    # cacheDisplay does not reliably retain layer shadows. Keep a separate
+    # WindowServer capture when the OS permits capturing our own app windows.
+    shadow_path = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-68-shadow-screen.png'
+    dev('snapshot-screen ' + str(shadow_path))
+    shadow_status = wait_state(dev, 'snapshot-screen-state', lambda raw: raw.startswith(('captured', 'ERR')))
+    # Respect the actual window minimum (the app may clamp the request); keyboard
+    # navigation must still reveal the selected result. Return runs that real Local host.
+    dev('resize 640 420')
+    dev('postkey up')
+    wait_state(dev, 'pal-state', lambda raw: 'sel=5 ' in raw)
+    small_panel = frame('id=palette-panel')
+    small_list = frame('id=palette-list')
+    if small_panel[2] > 560.5 or small_panel[2] > 640 * .92 + .5 or small_panel[1] < 39.5 or small_list[3] > 340.5:
+        raise RuntimeError('Palette failed to adapt to the supported minimum window: ' + str((small_panel, small_list)))
+    visible = frame('id=pal-row-5')
+    if visible[1] < small_list[1] - .5 or visible[1] + visible[3] > small_list[1] + small_list[3] + .5:
+        raise RuntimeError('Small-window selection is clipped')
+    dev('resize 1400 900')
+    before = len(json.loads(dev('state'))['tabs'])
+    dev('postkey return')
+    wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
+    wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before + 1 and json.loads(raw)['tabs'][-1].get('running'))
+    dev('select-sidebar 0')
+    dev('pal-open')
+    dev('pal-type Snippets')
+    wait_state(dev, 'ui-info text={ }', lambda raw: bool(json.loads(raw)))
+    capture('snippet-icon')
+    dev('pal-close')
+    return {'palette_button_and_repeated_cmd_k_toggle_restore_focus': 'passed',
+            'palette_44px_rows_340px_scroll_keyboard_reveal_and_mouse_selection': 'passed',
+            'palette_minimum_window_layout_and_selected_return_starts_real_local': 'passed',
+            'palette_empty_guidance_and_visible_snippet_braces': 'passed',
+            'palette_native_shadow_screen_capture': shadow_status,
+            'palette_live_panel_layer': panel_state}
 
 
 def verify_mac_sftp_operation_results(n, dev, data):
