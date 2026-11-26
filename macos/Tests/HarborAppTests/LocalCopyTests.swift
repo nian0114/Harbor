@@ -18,7 +18,7 @@ final class LocalCopyTests: XCTestCase {
 
     private func run(_ op: LocalCopy) {
         let finished = expectation(description: "copy finished")
-        op.run { finished.fulfill() }
+        op.run { op.onProgress = nil; finished.fulfill() }
         wait(for: [finished], timeout: 10)
     }
 

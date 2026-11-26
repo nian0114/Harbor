@@ -421,7 +421,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private var emptyLbl: NSTextField?
 
     // delete-undo / open
-    private var pendDels: [PendDel] = []
+    private var pendDels: [FsDeleteTransaction] = []
     private var openCtxs: [OpenCtx] = []
     private var openReqs: [UInt32: OpenCtx] = [:]
 
@@ -824,6 +824,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         v.xferFailSession(sess, title.isEmpty ? L("连接失败") : title)
     }
     func connDisconnected(_ c: ConnCtl) {
+        cancelPendingDeletes()
         setState(.conn)
         connError(L("连接已断开"), details: nil, code: 0)
         v.xferFailSession(sess, L("连接已断开"))
@@ -841,14 +842,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         openReqs.removeAll()
         openCtxs.forEach { $0.free() }
         openCtxs.removeAll()
-        // 待删项：pane 关闭/换主机前立即真删
-        for var pd in pendDels {
-            if !pd.undone, let fs {
-                for p in pd.paths { fs.remove(p, recursive: true) { _ in } }
-            }
-            pd.paths.removeAll()
-        }
-        pendDels.removeAll()
+        // A disconnect cannot guarantee completion of remote requests. Cancel
+        // uncommitted deletes before invalidating the original filesystem.
+        cancelPendingDeletes()
         fs?.invalidate(); fs = nil
         if let c = ctl { c.cancel(); c.join(); ctl = nil }
         gen &+= 1
@@ -1193,6 +1189,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     /// （原逐条 FsEntry 重建 + applyShown 各一遍，debug 下合计 ~1s
     /// 主线程），回主线程一次提交 items+shown+reloadData。
     private func rebuildShown(_ es: [FsEntry], cwd: String, lgen: UInt) {
+        let suppressed = Set(pendDels.filter {
+            $0.fs === fs && $0.cwd == cwd &&
+                ($0.state == .pending || $0.state == .committing)
+        }.flatMap(\.paths))
         let hidden = showHidden
         let q = filterEntry.stringValue.trimmingCharacters(
             in: .whitespaces).lowercased()
@@ -1208,10 +1208,12 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             for e in es {
                 if e.name == "." || e.name == ".." ||
                    e.name.contains("/") { continue }
+                let path = SftpKit.pathJoin(cwd, e.name)
+                if suppressed.contains(path) { continue }
                 out.append(FsEntry(name: e.name,
-                    path: SftpKit.pathJoin(cwd, e.name),
+                    path: path,
                     size: e.size, mtime: e.mtime, mode: e.mode,
-                    isDir: e.isDir, isLink: e.isLink))
+                    isDir: e.isDir, isLink: e.isLink, identity: e.identity))
             }
             let sh = Self.computeShown(out, hidden: hidden, q: q,
                                        key: key, asc: asc)
@@ -1582,61 +1584,54 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
     @objc func actDelete() {
         let items = selItems()
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty, let originalFS = fs, let originalCwd = cwd else { return }
         let ndir = items.filter { $0.isDir }.count
-        if ndir > 0 {
-            let a = NSAlert()
-            a.messageText = L("删除项目")
-            a.informativeText = String(format:
-                L("将递归删除 %d 个项目（含 %d 个目录）。删除后 9 秒内可撤销。"),
-                items.count, ndir)
-            a.addButton(withTitle: L("删除"))
-            a.addButton(withTitle: L("取消"))
-            DialogRegistry.shared.present(alert: a, kind: "sftp-deldir",
-                                          in: container.window) { ok in
-                if ok { self.deleteItems(items) }
-            }
-            return
+        let a = NSAlert()
+        a.messageText = L("删除项目")
+        a.informativeText = String(format:
+            L("将递归删除 %d 个项目（含 %d 个目录）。删除后 9 秒内可撤销。"),
+            items.count, ndir)
+        a.addButton(withTitle: L("删除"))
+        a.addButton(withTitle: L("取消"))
+        DialogRegistry.shared.present(alert: a, kind: "sftp-deldir",
+                                      in: container.window) { [weak self] ok in
+            guard ok, let self, self.fs === originalFS,
+                  self.cwd == originalCwd else { return }
+            self.deleteItems(items, fs: originalFS, cwd: originalCwd)
         }
-        deleteItems(items)
     }
-    private struct PendDel {
-        var paths: [String]
-        var items: [FsEntry]
-        var gen: UInt
-        var undone = false
-        var timer: Timer?
+    private func cancelPendingDeletes() {
+        var cancelled = false
+        for pd in pendDels { cancelled = pd.cancel() || cancelled }
+        pendDels.removeAll()
+        if cancelled { v.toast(L("待执行的删除已取消")) }
     }
-    private func deleteItems(_ its: [FsEntry]) {
+    private func deleteItems(_ its: [FsEntry], fs: Fs, cwd: String) {
         let paths = its.map { $0.path }
         items.removeAll { e in paths.contains(e.path) }
         applyShown()
-        let pd = PendDel(paths: paths, items: its, gen: gen)
+        let pd = FsDeleteTransaction(fs: fs, cwd: cwd, entries: its)
         pendDels.append(pd)
         v.toastAction(
             String(format: L("已删除 %d 个项目"), its.count),
             action: L("撤销"), ttl: 9,
             onAction: { [weak self] in
                 guard let self else { return }
-                if let i = self.pendDels.firstIndex(where: {
-                    $0.paths == pd.paths }) {
-                    self.pendDels[i].undone = true
-                    self.pendDels[i].paths.removeAll()
-                    self.items.append(contentsOf: pd.items)
-                    self.applyShown()
-                }
+                guard pd.cancel() else { return }
+                self.pendDels.removeAll { $0 === pd }
+                // Re-read the source instead of appending stale rows into
+                // whichever directory is now visible.
+                if self.fs === pd.fs && self.cwd == pd.cwd { self.refresh() }
             },
             onDismiss: { [weak self] in
                 guard let self else { return }
-                guard let i = self.pendDels.firstIndex(where: {
-                    $0.paths == pd.paths && !$0.undone }) else { return }
-                let d = self.pendDels.remove(at: i)
-                if self.gen == d.gen {
-                    for p in d.paths {
-                        self.fs?.remove(p, recursive: true) { [weak self] r in
-                            self?.opRefresh(r)
-                        }
+                pd.commit { [weak self] failures in
+                    guard let self else { return }
+                    self.pendDels.removeAll { $0 === pd }
+                    if let failure = failures.first {
+                        self.v.toast(L("操作失败") + ": " + (failure.message ?? ""))
                     }
+                    if self.fs === pd.fs && self.cwd == pd.cwd { self.refresh() }
                 }
             })
     }
@@ -2839,7 +2834,7 @@ final class SftpView: NSView {
         }
     }
     func closeMenus() { for p in panes { p.closeActions() } }
-    /// dispose 对齐：未完成删除立即执行；RUN xfer 取消。
+    /// Cancel uncommitted deletes and running transfers before disconnecting.
     func teardown() {
         for p in panes { p.teardownConn() }
         for x in xers where x.state == .run {

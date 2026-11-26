@@ -5475,3 +5475,9 @@ msgstr "Cannot copy a file or directory onto itself."
 
 msgid "不能将目录复制到其子目录。"
 msgstr "Cannot copy a directory into one of its subdirectories."
+
+msgid "待执行的删除已取消"
+msgstr "Pending deletions cancelled"
+
+msgid "文件已变化，未执行删除"
+msgstr "The file changed and was not deleted"
