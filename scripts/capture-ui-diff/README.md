@@ -110,3 +110,5 @@ python3 scripts/capture-ui-diff/capture.py app
 `SM-59/118` 在真实 VNC / 经 SSH 隧道的 RDP 画布上核对原生名称、提示、焦点与 2px 蓝环；Palette 接管键盘时蓝环关闭，Escape 后恢复，RDP 的下一次原生 Return 确认到达实际协议服务。另存 `SM-<ID>-focused.png` / `-unfocused.png` / `-ax.json`。原生 key-view loop 另有隔离 AppKit 回归，不修改系统键盘导航设置。
 
 `SM-92/93/112` 验证原生提示框的初始输入焦点、UTF-16 预填选区、首个真实 Space 和 Escape 取消；重开后保留预填值，SM-92 用原生 Return 完成真实重命名，SM-93 用原生 Return 创建默认目录。`ui-focus-info` 仅额外报告选区范围。带明确“取消/关闭”按钮的 NSAlert 在字段编辑器拥有焦点时也消费 Escape；危险确认的 Return 仍按既有显式确认规则处理。
+
+`SM-11` 通过普通字段聚焦依次移动到别名、地址和别名，核对只有实际 field editor 所属容器显示蓝色边框与 3px/13% 外环，文本输入内距为 12px；另存 `SM-11-field-focus.png`。容器通过编辑/窗口更新通知观察焦点，保留原控件 delegate 与原生 select 行为。

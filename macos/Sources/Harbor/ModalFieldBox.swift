@@ -1,0 +1,83 @@
+import AppKit
+import HarborKit
+
+/// .field input/select wrapper. Observe first responder rather than taking
+/// over the control's delegate, which owns validation and native editing.
+final class ModalFieldBox: NSView {
+    private let halo = CALayer()
+    private var windowObserver: NSObjectProtocol?
+    private var editingObservers: [NSObjectProtocol] = []
+    private(set) var isInputFocused = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
+        layer?.cornerRadius = 8
+        layer?.borderWidth = 1
+        layer?.hbBg = "tableHead"
+        layer?.hbBorder = "line"
+        halo.cornerRadius = 11
+        halo.borderWidth = 3
+        halo.hbBorderResolver = { Theme.blue.color.withAlphaComponent(0.13).cgColor }
+        halo.isHidden = true
+        layer?.addSublayer(halo)
+        for name in [NSControl.textDidBeginEditingNotification, NSControl.textDidEndEditingNotification] {
+            editingObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                guard let self, let field = notification.object as? NSView,
+                      field.window === self.window else { return }
+                if notification.name == NSControl.textDidBeginEditingNotification {
+                    self.applyFocus(field.isDescendant(of: self))
+                } else if field.isDescendant(of: self) {
+                    self.applyFocus(false)
+                }
+            })
+        }
+    }
+    required init?(coder: NSCoder) { nil }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
+        windowObserver = nil
+        if let window {
+            windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification,
+                object: window, queue: .main) { [weak self] _ in self?.updateFocus() }
+        }
+        updateFocus()
+    }
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+    override func viewWillDraw() {
+        updateFocus()
+        super.viewWillDraw()
+    }
+    override func layout() {
+        super.layout()
+        updateFocus()
+        halo.frame = bounds.insetBy(dx: -3, dy: -3)
+    }
+    private func updateFocus() {
+        let responder = window?.firstResponder
+        let editor = responder as? NSTextView
+        let target = editor?.isFieldEditor == true ? editor?.delegate as? NSView : responder as? NSView
+        let focused = target.map {
+            ($0 === self || $0.isDescendant(of: self)) && !$0.isHiddenOrHasHiddenAncestor &&
+                (($0 as? NSControl)?.isEnabled ?? true)
+        } ?? false
+        applyFocus(focused)
+    }
+    private func applyFocus(_ focused: Bool) {
+        guard focused != isInputFocused else { return }
+        isInputFocused = focused
+        layer?.hbBorder = focused ? "blue" : "line"
+        halo.isHidden = !focused
+        needsLayout = true
+    }
+    deinit {
+        if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
+        editingObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+}
