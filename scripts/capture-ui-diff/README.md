@@ -112,3 +112,5 @@ python3 scripts/capture-ui-diff/capture.py app
 `SM-92/93/112` 验证原生提示框的初始输入焦点、UTF-16 预填选区、首个真实 Space 和 Escape 取消；重开后保留预填值，SM-92 用原生 Return 完成真实重命名，SM-93 用原生 Return 创建默认目录。`ui-focus-info` 仅额外报告选区范围。带明确“取消/关闭”按钮的 NSAlert 在字段编辑器拥有焦点时也消费 Escape；危险确认的 Return 仍按既有显式确认规则处理。
 
 `SM-11` 通过普通字段聚焦依次移动到别名、地址和别名，核对只有实际 field editor 所属容器显示蓝色边框与 3px/13% 外环，文本输入内距为 12px；另存 `SM-11-field-focus.png`。容器通过编辑/窗口更新通知观察焦点，保留原控件 delegate 与原生 select 行为。
+
+`SM-04` 补主机卡片连接按钮的原生角色/目标名称/tooltip/悬浮图，并从普通按钮创建真实 Local PTY、写入隔离标记文件；卡片复用和恰好一次路由另有回归。`SM-69` 验证通知按钮名称/tooltip与白色8% Hover，`SM-45` 验证 Date 文字 Hover/移出、现有原生 AX press 排序入口和方向切换。`ui-hover <selector> --at x y` 可定位控件内实际坐标；`ui-ax-press` 只调用目标的原生 accessibilityPerformPress，不直接修改业务数据。表头保留 <th> 的14px外层内距，排序文字没有额外内距。

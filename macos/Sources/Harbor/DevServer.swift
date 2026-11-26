@@ -182,6 +182,9 @@ final class DevServer {
         case "snapshot-screen-state": return screenShotState
         case "ui-info": return cmdUIInfo(arg)
         case "ui-ax": return cmdUIAX(arg)
+        case "ui-ax-press":
+            guard let view = captureViews(arg).first, view.accessibilityPerformPress() else { return "ERR no accessible press action" }
+            return "OK"
         case "toast-state":
             let cards = captureViews("class=SftpToast").compactMap { ($0 as? SftpToast)?.devState }
             let data = (try? JSONSerialization.data(withJSONObject: cards)) ?? Data()
@@ -785,7 +788,8 @@ final class DevServer {
                 "class": String(describing: type(of: view)), "element": view.isAccessibilityElement(),
                 "role": view.accessibilityRole()?.rawValue ?? "",
                 "label": view.accessibilityLabel() ?? "", "help": view.accessibilityHelp() ?? "",
-                "focused": view.isAccessibilityFocused(), "tooltip": view.toolTip ?? ""]
+                "focused": view.isAccessibilityFocused(), "tooltip": view.toolTip ?? "",
+                "backgroundAlpha": view.layer?.backgroundColor?.alpha ?? 0]
             if let canvas = view as? RdCanvasView { item["focusRingVisible"] = canvas.focusRingVisible }
             if let terminal = view as? TerminalView {
                 item["value"] = terminal.accessibilityValue() as? String ?? ""
@@ -822,6 +826,11 @@ final class DevServer {
                     item["inputID"] = field.accessibilityIdentifier()
                 }
             }
+            if let header = view as? NSTableHeaderView,
+               let cell = header.tableView?.tableColumns.first?.headerCell as? TableHeadCell {
+                item["sortHovered"] = cell.sortHovered
+                item["sortTitle"] = cell.stringValue
+            }
             if let popup = view as? NSPopUpButton {
                 item["items"] = popup.itemTitles
                 item["selected"] = popup.indexOfSelectedItem
@@ -841,9 +850,18 @@ final class DevServer {
         let data = (try? JSONSerialization.data(withJSONObject: info)) ?? Data()
         return String(data: data, encoding: .utf8) ?? "[]"
     }
-    private func cmdUIHover(_ selector: String) -> String {
-        guard let view = captureViews(selector).first, let window = view.window else { return "ERR no visible view" }
-        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+    private func cmdUIHover(_ argument: String) -> String {
+        let parts = argument.components(separatedBy: " --at ")
+        guard parts.count <= 2, let view = captureViews(parts[0]).first,
+              let window = view.window else { return "ERR no visible view" }
+        var local = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        if parts.count == 2 {
+            let coordinates = parts[1].split(separator: " ").compactMap { Double($0) }
+            guard coordinates.count == 2 else { return "ERR expected x y" }
+            local = NSPoint(x: coordinates[0], y: coordinates[1])
+        }
+        guard view.bounds.contains(local) else { return "ERR point outside view" }
+        let point = view.convert(local, to: nil)
         guard let event = NSEvent.mouseEvent(with: .mouseMoved, location: point,
             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0,

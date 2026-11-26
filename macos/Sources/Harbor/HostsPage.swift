@@ -260,6 +260,7 @@ final class SortSel: NSView {
 
 /// prototype .table th：tableHead 底 + 12 semibold text2。
 final class TableHeadCell: NSTableHeaderCell {
+    var sortHovered = false
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
         Theme.dyn("tableHead").setFill()
         cellFrame.fill()
@@ -268,7 +269,7 @@ final class TableHeadCell: NSTableHeaderCell {
                width: cellFrame.width, height: 1).fill()
         let s = NSAttributedString(string: stringValue, attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: Theme.dyn("text2"),
+            .foregroundColor: Theme.dyn(sortHovered ? "blue" : "text2"),
         ])
         let sz = s.size()
         s.draw(at: NSPoint(x: cellFrame.minX + 14,
@@ -1219,8 +1220,7 @@ final class HostCard: NSView {
     private let nameL = NSTextField(labelWithString: "")
     private let subL = NSTextField(labelWithString: "")
     private var tags: [NSTextField] = []
-    private let go = PassView()
-    private let goImg = NSImageView()
+    private let go = NSButton()
     private var hovered = false
     private var goHover = false
 
@@ -1249,8 +1249,16 @@ final class HostCard: NSView {
         addSubview(subL)
         go.wantsLayer = true
         go.layer?.cornerRadius = 8
-        goImg.frame = NSRect(x: 8.5, y: 8.5, width: 13, height: 13)
-        go.addSubview(goImg)
+        go.bezelStyle = .shadowlessSquare
+        go.isBordered = false
+        go.imagePosition = .imageOnly
+        go.target = self
+        go.action = #selector(connectHost)
+        go.setAccessibilityElement(true)
+        go.setAccessibilityRole(.button)
+        go.toolTip = L("连接")
+        go.setAccessibilityLabel(L("连接"))
+        go.isEnabled = false
         addSubview(go)
         updateGo()
         addTrackingArea(NSTrackingArea(
@@ -1316,12 +1324,19 @@ final class HostCard: NSView {
     private func updateGo() {
         go.layer?.backgroundColor =
             (goHover ? Theme.blue : Theme.chip).color.cgColor
-        goImg.image = hbIcon("plug", size: 13,
+        go.image = hbIcon("plug", size: 13,
                              tint: goHover ? .white
                                            : Theme.dyn("text3"))
     }
+    @objc private func connectHost() {
+        if let host { onGo?(host) }
+    }
     private func fill() {
+        go.isEnabled = host != nil
         guard let h = host else { return }
+        setAccessibilityIdentifier("host-card-\(h.id)")
+        go.setAccessibilityIdentifier("host-connect-\(h.id)")
+        go.setAccessibilityLabel(String(format: L("连接到 %@"), h.label))
         let t = osTile(h.os)
         tile.layer?.backgroundColor = t.bg.color.cgColor
         tileImg.image = hbIcon(t.icon, size: 20, tint: .white)

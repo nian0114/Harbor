@@ -324,6 +324,37 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 /// Date 表头可点排序（prototype .th-sort）。
 private final class LogsHeaderView: TableHeaderView {
     var onSort: (() -> Void)?
+    private var dateCell: TableHeadCell? { tableView?.tableColumns.first?.headerCell as? TableHeadCell }
+    private var sortTextRect: NSRect {
+        guard let dateCell, tableView?.tableColumns.isEmpty == false else { return .zero }
+        let rect = headerRect(ofColumn: 0)
+        let size = (dateCell.stringValue as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
+        // 14px belongs to the surrounding <th>; .th-sort adds no padding.
+        return NSRect(x: rect.minX + 14, y: rect.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self, userInfo: nil))
+    }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(sortTextRect, cursor: .pointingHand)
+    }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) {
+        setSortHovered(sortTextRect.contains(convert(event.locationInWindow, from: nil)))
+    }
+    override func mouseExited(with event: NSEvent) { setSortHovered(false) }
+    private func setSortHovered(_ value: Bool) {
+        guard dateCell?.sortHovered != value else { return }
+        dateCell?.sortHovered = value
+        needsDisplay = true
+    }
     override func mouseDown(with e: NSEvent) {
         let pt = convert(e.locationInWindow, from: nil)
         if headerRect(ofColumn: 0).contains(pt) {

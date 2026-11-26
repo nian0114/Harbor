@@ -2,6 +2,22 @@ import AppKit
 import CHarbor
 import HarborKit
 
+private final class TitlebarIconButton: NSButton {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self, userInfo: nil))
+    }
+    required init?(coder: NSCoder) { nil }
+    override func mouseEntered(with event: NSEvent) {
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
+    }
+    override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
+}
+
 // ---------- 主窗口 ----------
 final class MainWindow: NSWindow, NSWindowDelegate {
     let strip = TabStrip()
@@ -18,7 +34,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private var stallTimer: Timer?
     private var lastBeat = Date()
     // 通知中心：铃铛 + 未读角标 + 弹层
-    private let bell = NSButton()
+    private let bell = TitlebarIconButton()
     private let bellBadge = NSTextField(labelWithString: "")
     private var notifPanel: NotifyPanel?
     private var notificationFocus: FocusBookmark?
@@ -55,13 +71,17 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         side.target = self; side.action = #selector(toggleSidebar)
         bar.addSubview(side)
         bell.bezelStyle = .texturedRounded
-        bell.image = hbIcon("bell", size: 17, tint: Theme.titlebarText.color)
+        bell.image = hbIcon("bell", size: 18, tint: Theme.titlebarText.color)
         bell.isBordered = false
         bell.frame = NSRect(x: 1358, y: 12, width: 28, height: 28)
         bell.autoresizingMask = [.minXMargin]
         bell.target = self
         bell.action = #selector(toggleNotifs)
         bell.setAccessibilityIdentifier("bell")
+        bell.setAccessibilityElement(true)
+        bell.setAccessibilityRole(.button)
+        bell.setAccessibilityLabel(L("通知中心"))
+        bell.toolTip = L("通知中心")
         bar.addSubview(bell)
         // 角标钉在铃铛右上内缘（不贴窗口圆角边缘，避免被裁）
         bellBadge.frame = NSRect(x: 1372, y: 26, width: 16, height: 13)

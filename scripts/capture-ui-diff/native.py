@@ -121,7 +121,7 @@ MAC.update({
 
 MAC.update({
     8: ("seed-hosts", "click hosts-sort", "wait-native-menu", "menu-pick 按协议"),
-    45: (*SSH_LOG, "save-latest-log", "click logs-sort", "click logs-saved"),
+    45: (*SSH_LOG, "save-latest-log", "ui-ax-press id=logs-sort", "click logs-saved"),
     82: ("click hosts-import", "wait-native-menu"),
     109: section(1, "click kc-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
     110: section(3, "click snip-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
@@ -515,7 +515,58 @@ def verify_mac_behavior(n, dev, data, variables):
         if any(s['body'] == '公钥已导出（私钥永不导出）' for s in json.loads(dev('toast-state'))):
             raise RuntimeError('Cancelling public-key export falsely advertised success')
         result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
+    if n in (4, 45, 69):
+        result.update(verify_mac_action_affordances(n, dev, data))
     return result
+
+
+def verify_mac_action_affordances(n, dev, data):
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    if n == 69:
+        state = json.loads(dev('ui-ax id=bell'))[0]
+        if state['role'] != 'AXButton' or state['label'] != '通知中心' or state['tooltip'] != '通知中心':
+            raise RuntimeError('Notification button has no readable native name/help')
+        dev('ui-hover id=bell')
+        state = json.loads(dev('ui-ax id=bell'))[0]
+        if abs(state['backgroundAlpha'] - .08) > .001:
+            raise RuntimeError('Notification button lost its white/8% hover feedback')
+        dev('snapshot-ui ' + str(out / 'SM-69-bell-hover.png'))
+        return {'notification_button_native_label_tooltip_and_hover': 'passed'}
+    if n == 45:
+        def header(): return json.loads(dev('ui-info id=logs-sort'))[0]
+        title = header()['sortTitle']
+        dev('ui-hover id=logs-sort --at 25 18')
+        wait_state(dev, 'ui-info id=logs-sort', lambda raw: json.loads(raw)[0]['sortHovered'])
+        dev('snapshot-ui ' + str(out / 'SM-45-date-hover.png'))
+        dev('ui-hover id=logs-sort --at 100 18')
+        wait_state(dev, 'ui-info id=logs-sort', lambda raw: not json.loads(raw)[0]['sortHovered'])
+        dev('ui-ax-press id=logs-sort')
+        wait_state(dev, 'ui-info id=logs-sort', lambda raw: json.loads(raw)[0]['sortTitle'] != title)
+        dev('ui-ax-press id=logs-sort')
+        wait_state(dev, 'ui-info id=logs-sort', lambda raw: json.loads(raw)[0]['sortTitle'] == title)
+        return {'date_sort_text_hover_exit_and_existing_native_ax_press': 'passed'}
+    import shlex
+    raw = dev('mkobj host|name=Accessible card Local|proto=local|os=local')
+    host = re.search(r'\bid=(\S+)', raw)[1]
+    dev('select-sidebar 0')
+    dev('mode grid')
+    selector = 'id=host-connect-' + host
+    wait_state(dev, 'ui-info ' + selector, lambda raw: bool(json.loads(raw)))
+    state = json.loads(dev('ui-ax ' + selector))[0]
+    if state['role'] != 'AXButton' or 'Accessible card Local' not in state['label'] or state['tooltip'] != '连接':
+        raise RuntimeError('Host connect action has no native button role or target label')
+    card = json.loads(dev('ui-info id=host-card-' + host))[0]
+    width = float(re.findall(r'-?\d+(?:\.\d+)?', card['frame'])[2])
+    dev(f'ui-hover id=host-card-{host} --at {width - 30} 32')
+    dev('snapshot-ui ' + str(out / 'SM-04-connect-hover.png'))
+    before = len(json.loads(dev('state'))['tabs'])
+    dev('ui-click ' + selector)
+    wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before + 1 and json.loads(raw)['tabs'][-1].get('running'))
+    marker = data / 'host-card-connected'
+    dev('type printf card-ok > ' + shlex.quote(str(marker)) + r'\n')
+    wait_state(dev, 'state', lambda _: marker.exists())
+    if marker.read_text() != 'card-ok': raise RuntimeError('Host card did not open the intended real Local PTY')
+    return {'host_connect_native_button_target_label_tooltip_and_real_local_route': 'passed'}
 
 
 def verify_mac_host_field_focus(dev):
