@@ -13,21 +13,40 @@ final class DialogRegistry {
 
     func present(alert: NSAlert, kind: String,
                  in window: NSWindow?,
+                 requiresExplicitAction: Bool = false,
                  done: @escaping (Bool) -> Void) {
         if let av = alert.accessoryView {
             Self.sizeAccessory(av)
             registerFields(av)
+        }
+        // NSAlert's automatic Escape mapping is lost when Cancel is also the
+        // Return default. Handle both keys on the active alert, before a field
+        // editor or the underlying terminal can consume them.
+        var cancelKeys: Any?
+        if requiresExplicitAction, alert.buttons.count >= 2 {
+            alert.buttons[0].keyEquivalent = ""
+            alert.buttons[1].keyEquivalent = "\r"
+            cancelKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak alert] event in
+                guard let alert, alert.window.isVisible, alert.window.attachedSheet == nil,
+                      event.window == nil || event.window === alert.window,
+                      event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+                      [UInt16(53), 36, 76].contains(event.keyCode) else { return event }
+                alert.buttons[1].performClick(nil)
+                return nil
+            }
         }
         /* SSH 启动的实例常无 key/main window —— 兜底任一顶窗，
          * 避免 runModal 脱离 dev 追踪（TOFU 卡死即此因）。 */
         guard let root = window ?? NSApp.keyWindow ?? NSApp.mainWindow
                 ?? NSApp.windows.first else {
             let r = alert.runModal()
+            if let cancelKeys { NSEvent.removeMonitor(cancelKeys) }
             done(r == .alertFirstButtonReturn); return
         }
         let w = Self.sheetParent(for: root)
         FileHandle.standardError.write("[dlg] present kind=\(kind) win=\(w)\n".data(using: .utf8)!)
         alert.beginSheetModal(for: w) { [weak self] r in
+            if let cancelKeys { NSEvent.removeMonitor(cancelKeys) }
             self?.untrack(alert.window)
             done(r == .alertFirstButtonReturn)
         }
