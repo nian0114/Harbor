@@ -766,6 +766,11 @@ final class DevServer {
                 item["selected"] = popup.indexOfSelectedItem
             }
             if let control = view as? NSControl { item["enabled"] = control.isEnabled }
+            if let progress = view as? TransferProgressView {
+                item["fraction"] = progress.fraction
+                item["filledWidth"] = progress.filledWidth
+                item["trackWidth"] = progress.bounds.width
+            }
             return item
         }
         let data = (try? JSONSerialization.data(withJSONObject: info)) ?? Data()

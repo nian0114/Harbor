@@ -1012,6 +1012,9 @@ def verify_mac_behavior(n, dev, data, variables):
                 'upload_success_cancel_logs_and_preserved_destination': 'passed'}
     if n == 56:
         import sqlite3
+        bars = json.loads(dev('ui-info class=TransferProgressView'))
+        if not bars or bars[0]['trackWidth'] < 300 or bars[0]['fraction'] != 1 or abs(bars[0]['filledWidth'] - bars[0]['trackWidth']) > 1:
+            raise RuntimeError('Completed transfer progress does not fill the actual track: ' + json.dumps(bars))
         source = data / 'left/intent.txt'
         destination = data / 'right/intent.txt'
         other = data / 'other'
@@ -1082,7 +1085,8 @@ def verify_mac_behavior(n, dev, data, variables):
         return {'pending_conflict_duplicate_and_original_directory_binding': 'passed',
                 'connection_change_cancels_pending_and_releases_claim': 'passed',
                 'retry_keeps_original_directory_and_directory_metadata': 'passed',
-                'local_success_skip_failure_retry_logs_without_pending_duplicates': 'passed'}
+                'local_success_skip_failure_retry_logs_without_pending_duplicates': 'passed',
+                'completed_progress_fills_actual_track': 'passed'}
     if n == 22:
         import sqlite3
         dev('newtab')
