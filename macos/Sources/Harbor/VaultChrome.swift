@@ -594,12 +594,13 @@ final class VIconBtn: NSButton {
 
 /// .switch.green：38x22，轨道 pending→green，白色圆钮滑动。
 final class VSwitch: NSControl {
+    private var suppressAction = false
     var green = true { didSet { place(animated: false) } }
     var isOn = false {
         didSet {
             guard isOn != oldValue else { return }
             place(animated: true)
-            sendAction(action, to: target)
+            if !suppressAction { sendAction(action, to: target) }
         }
     }
     private let track = CALayer()
@@ -621,11 +622,29 @@ final class VSwitch: NSControl {
         place(animated: false)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override func mouseDown(with e: NSEvent) { isOn.toggle() }
+    /// Restore persisted state after a rejected change without another action.
+    func setOn(_ on: Bool, notify: Bool = false) {
+        let previous = suppressAction
+        suppressAction = !notify
+        defer { suppressAction = previous }
+        isOn = on
+    }
+    override var acceptsFirstResponder: Bool { isEnabled }
+    override func mouseDown(with e: NSEvent) {
+        guard isEnabled else { return }
+        isOn.toggle()
+    }
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        if event.keyCode == 49 { isOn.toggle() }
+        else { super.keyDown(with: event) }
+    }
     override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
         isOn.toggle()
         return true
     }
+    override func accessibilityValue() -> Any? { isOn ? 1 : 0 }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         place(animated: false)
