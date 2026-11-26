@@ -27,11 +27,12 @@ final class ModalFieldBox: NSView {
             editingObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 guard let self, let field = notification.object as? NSView,
                       field.window === self.window else { return }
-                if notification.name == NSControl.textDidBeginEditingNotification {
-                    self.applyFocus(field.isDescendant(of: self))
-                } else if field.isDescendant(of: self) {
-                    self.applyFocus(false)
-                }
+                // AppKit reuses one field editor. Begin/end notifications may
+                // arrive while its ownership is changing, or after drawing has
+                // already observed the new owner. Never infer focus from the
+                // notification alone; resolve it again once the handoff ends.
+                self.updateFocus()
+                DispatchQueue.main.async { [weak self] in self?.updateFocus() }
             })
         }
     }
