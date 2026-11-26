@@ -5935,3 +5935,7 @@ msgstr "Remote desktop"
 #: macos/Sources/Harbor/DesktopTab.swift
 msgid "点击桌面后可直接键入命令"
 msgstr "Click the desktop to type commands directly"
+
+#: macos/Sources/Harbor/HostsPage.swift
+msgid "连接到 %@"
+msgstr "Connect to %@"
