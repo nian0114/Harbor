@@ -785,6 +785,7 @@ final class DevServer {
                 "role": view.accessibilityRole()?.rawValue ?? "",
                 "label": view.accessibilityLabel() ?? "", "help": view.accessibilityHelp() ?? "",
                 "focused": view.isAccessibilityFocused(), "tooltip": view.toolTip ?? ""]
+            if let canvas = view as? RdCanvasView { item["focusRingVisible"] = canvas.focusRingVisible }
             if let terminal = view as? TerminalView {
                 item["value"] = terminal.accessibilityValue() as? String ?? ""
                 item["length"] = terminal.accessibilityNumberOfCharacters()
