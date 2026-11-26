@@ -779,7 +779,7 @@ final class DevServer {
         // next socket command can inspect/select the menu in that runloop mode.
         DispatchQueue.main.async {
             if let button = view as? NSButton { button.performClick(nil); return }
-            if let control = view as? NSControl, control.action != nil {
+            if let control = view as? NSControl, !(control is VSwitch), control.action != nil {
                 control.sendAction(control.action, to: control.target); return
             }
             let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
