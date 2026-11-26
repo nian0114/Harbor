@@ -92,7 +92,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tf.hbText = "text"
         tf.placeholderString = placeholder
         tf.lineBreakMode = .byTruncatingTail
-        tf.frame = NSRect(x: 11, y: (h - 18) / 2, width: 78, height: 18)
+        tf.frame = NSRect(x: 12, y: (h - 18) / 2, width: 76, height: 18)
         tf.autoresizingMask = [.width]
         box.addSubview(tf)
         return box
@@ -998,19 +998,6 @@ final class HostForm: NSView, NSTextFieldDelegate {
         pwF.stringValue = ""; dpwF.stringValue = ""
         onCancel?()
     }
-}
-
-/// 原型 .field input/select 容器：圆角 8、#fbfcfd 底、1px 描边。
-private final class ModalFieldBox: NSView {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.borderWidth = 1
-        layer?.hbBg = "tableHead"
-        layer?.hbBorder = "line"
-    }
-    required init?(coder: NSCoder) { fatalError() }
 }
 
 /// 顶部锚定的 documentView（isFlipped：y 自顶向下增长）。

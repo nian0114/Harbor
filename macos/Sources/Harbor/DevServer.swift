@@ -815,6 +815,13 @@ final class DevServer {
                 item["shadowColorAlpha"] = layer.shadowColor?.alpha ?? 0
                 item["shadowPathBounds"] = NSStringFromRect(layer.shadowPath?.boundingBox ?? .zero)
             }
+            if let box = view as? ModalFieldBox {
+                item["inputFocused"] = box.isInputFocused
+                if let field = box.subviews.compactMap({ $0 as? NSTextField }).first {
+                    item["inputInsetX"] = field.frame.minX
+                    item["inputID"] = field.accessibilityIdentifier()
+                }
+            }
             if let popup = view as? NSPopUpButton {
                 item["items"] = popup.itemTitles
                 item["selected"] = popup.indexOfSelectedItem

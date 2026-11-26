@@ -487,10 +487,12 @@ def verify_mac_behavior(n, dev, data, variables):
     toast_evidence = verify_mac_toast_presentation(n, dev)
     terminal_evidence = verify_mac_terminal_accessibility(n, dev, data) if n in (16, 25, 27) else {}
     prompt_evidence = verify_mac_prompt_keys(n, dev, data, variables) if n in (92, 93, 112) else {}
+    field_evidence = verify_mac_host_field_focus(dev) if n == 11 else {}
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(toast_evidence)
     result.update(terminal_evidence)
     result.update(prompt_evidence)
+    result.update(field_evidence)
     if n in (59, 118):
         result.update(verify_mac_desktop_focus(n, dev, data, variables))
     if n in (9, 23, 25, 33, 67, 69):
@@ -514,6 +516,22 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Cancelling public-key export falsely advertised success')
         result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
     return result
+
+
+def verify_mac_host_field_focus(dev):
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-11-field-focus.png'
+    def boxes():
+        return json.loads(dev('ui-info class=ModalFieldBox'))
+    for field in ('hf-alias', 'hf-address', 'hf-alias'):
+        dev('ui-focus id=' + field)
+        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field)
+        dev('snapshot-ui ' + str(out))
+        wait_state(dev, 'ui-info class=ModalFieldBox', lambda raw: [box.get('inputID') for box in json.loads(raw) if box.get('inputFocused')] == [field])
+    fields = [box for box in boxes() if 'inputInsetX' in box]
+    if not fields or any(abs(box['inputInsetX'] - 12) > .01 for box in fields):
+        raise RuntimeError('Host form text inputs do not have 12px horizontal insets')
+    dev('snapshot-ui ' + str(out))
+    return {'host_form_focus_follows_real_field_editor_and_12px_inset': 'passed'}
 
 
 def verify_mac_prompt_keys(n, dev, data, variables):
