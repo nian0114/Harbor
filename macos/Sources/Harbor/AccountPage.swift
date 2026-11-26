@@ -869,28 +869,26 @@ final class AccountPage: NSView {
 
     // ---- 退出 ----
     @objc private func openLogout() {
-        let col = dlgColumn(430)
-        col.addArrangedSubview(psub(L(
-            "退出后停止同步，云端密文保留。本地 Vault 可选择保留或擦除。")))
-        let s = sheet(L("退出账号"), col, 430, 160)
-        let row = NSStackView()
-        row.orientation = .horizontal; row.spacing = 8
-        let kb = btn(L("保留本地退出"), act: #selector(logoutKeep(_:)))
-        let wb = btn(L("擦除并退出"), danger: true,
-                     act: #selector(logoutWipe(_:)))
-        for b in [kb, wb] {
-            objc_setAssociatedObject(b, "sheet", s,
-                                     .OBJC_ASSOCIATION_RETAIN)
+        let m = HModal(title: L("退出账号"), icon: "user", width: 520)
+        m.addBody(vHintBox(L("退出后停止同步，云端密文保留。本地 Vault 可选择保留或擦除。")))
+        let cancel = m.addFootBtn(L("取消"), style: .gray, accept: false,
+                                  id: "logout-cancel")
+        // Return, Escape and X all preserve the current account and vault.
+        cancel.keyEquivalent = "\r"
+        m.addFootBtn(L("保留本地退出"), style: .primary, id: "logout-keep") {
+            [weak self, weak m] in
+            guard let self else { m?.dismiss(false); return }
+            self.svc.logout(false)
+            m?.dismiss(true)
+            self.toast(L("账号已退出"))
         }
-        row.addArrangedSubview(kb); row.addArrangedSubview(wb)
-        col.addArrangedSubview(row)
-        window?.beginSheet(s) { _ in }
-    }
-    @objc private func logoutKeep(_ b: NSButton) {
-        svc.logout(false); endBtnSheet(b)
-    }
-    @objc private func logoutWipe(_ b: NSButton) {
-        svc.logout(true); endBtnSheet(b)
+        m.addFootBtn(L("擦除并退出"), style: .danger, id: "logout-wipe") {
+            [weak self, weak m] in
+            guard let self else { m?.dismiss(false); return }
+            self.svc.logout(true)
+            m?.dismiss(true)
+        }
+        m.present(kind: "logout", in: window) { _ in }
     }
     private func endBtnSheet(_ b: NSButton) {
         if let s = objc_getAssociatedObject(b, "sheet") as? NSWindow {
