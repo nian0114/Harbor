@@ -48,28 +48,41 @@ final class Xfer {
 final class LocalCopy {
     let src, dst: String
     let policy: Int32
-    var cancelled = false
+    private let cancelLock = NSLock()
+    private var cancelRequested = false
+    var cancelled: Bool {
+        cancelLock.lock(); defer { cancelLock.unlock() }
+        return cancelRequested
+    }
     var done: UInt64 = 0, total: UInt64 = 0
     var err: String?
     var skipped = false
+    /// Called on the copy worker after each chunk; configure before run().
+    var onProgress: ((UInt64, UInt64) -> Void)?
     private var nskip = 0
-    private var created: String?     // 本次新建的最外层目录
-    private var partial: String?     // 写入中的新建文件
+    private var created: [String] = []
 
     init(src: String, dst: String, policy: Int32) {
         self.src = src; self.dst = dst; self.policy = policy
     }
-    func cancel() { cancelled = true }
+    func cancel() {
+        cancelLock.lock(); defer { cancelLock.unlock() }
+        cancelRequested = true
+    }
 
     /// 后台线程执行；完成后主线程回调 ok/skip/err/cancelled。
     func run(_ finish: @escaping () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
+            defer {
+                if self.cancelled || self.err != nil { self.cleanupPartial() }
+                DispatchQueue.main.async(execute: finish)
+            }
             guard let st = SftpKit.statPath(self.src) else {
                 self.err = String(cString: strerror(errno))
-                DispatchQueue.main.async(execute: finish); return
+                return
             }
             guard self.validateDestination(st) else {
-                DispatchQueue.main.async(execute: finish); return
+                return
             }
             do {
                 var topSkip = false
@@ -80,7 +93,7 @@ final class LocalCopy {
                     else if self.err == nil {
                         self.err = L("无法解析目标路径")
                     }
-                    DispatchQueue.main.async(execute: finish); return
+                    return
                 }
                 self.addTotal(self.src, top: true)
                 if self.walk(self.src, rd, top: true), !self.cancelled,
@@ -88,7 +101,6 @@ final class LocalCopy {
                     self.done = self.total
                 }
             }
-            DispatchQueue.main.async(execute: finish)
         }
     }
 
@@ -169,27 +181,29 @@ final class LocalCopy {
         return dst
     }
 
-    /// lc_copy_file：256K 块读写，fsync 收尾，取消留痕清理。
+    /// Write a private sibling first. The destination changes only after a
+    /// complete, synced copy; cancellation and all error paths unlink the temp.
     private func copyFile(_ s: String, _ d: String,
                           mode: mode_t) -> Bool {
-        var ex = stat()
-        if lstat(d, &ex) != 0 { partial = d }
+        if cancelled { return false }
         let inp = Darwin.open(s, O_RDONLY)
         if inp < 0 { err = String(cString: strerror(errno)); return false }
+        defer { close(inp) }
         var source = stat()
         if fstat(inp, &source) == 0, let target = SftpKit.statPath(d),
            source.st_dev == target.st_dev && source.st_ino == target.st_ino {
             err = L("不能将文件或目录复制到自身。")
-            close(inp)
             return false
         }
-        let out = Darwin.open(d, O_WRONLY | O_CREAT | O_TRUNC,
-                              mode & 0o777)
+        var pattern = Array(SftpKit.pathJoin(SftpKit.parentDir(d),
+                                             ".harbor-transfer-XXXXXX").utf8CString)
+        let out = mkstemp(&pattern)
         if out < 0 {
             err = String(cString: strerror(errno))
-            close(inp); return false
+            return false
         }
-        defer { close(inp); close(out) }
+        let temporary = String(cString: pattern)
+        defer { close(out); unlink(temporary) }
         let bsz = 256 * 1024
         let buf = UnsafeMutableRawPointer.allocate(byteCount: bsz,
                                                    alignment: 4096)
@@ -197,19 +211,39 @@ final class LocalCopy {
         while true {
             if cancelled { return false }
             let n = read(inp, buf, bsz)
-            if n < 0 { err = String(cString: strerror(errno)); return false }
+            if n < 0 {
+                if errno == EINTR { continue }
+                err = String(cString: strerror(errno)); return false
+            }
             if n == 0 { break }
             var w = 0
             while w < n {
                 let k = write(out, buf + w, n - w)
-                if k < 0 {
+                if k <= 0 {
+                    if k < 0 && errno == EINTR { continue }
+                    if k == 0 { errno = EIO }
                     err = String(cString: strerror(errno)); return false
                 }
                 w += k
             }
             done += UInt64(n)
+            onProgress?(done, total)
         }
-        fsync(out)
+        guard fchmod(out, mode & 0o777) == 0 else {
+            err = String(cString: strerror(errno)); return false
+        }
+        while fsync(out) != 0 {
+            if errno == EINTR { continue }
+            err = String(cString: strerror(errno)); return false
+        }
+        // Serialize the commit with cancel(): once cancellation wins this
+        // lock, no replacement is permitted.
+        cancelLock.lock(); defer { cancelLock.unlock() }
+        guard !cancelRequested else { return false }
+        let rc = policy == Int32(HB_SFTP_OVERWRITE.rawValue)
+            ? Darwin.rename(temporary, d)
+            : renamex_np(temporary, d, UInt32(RENAME_EXCL))
+        if rc != 0 { err = String(cString: strerror(errno)); return false }
         return true
     }
 
@@ -232,7 +266,7 @@ final class LocalCopy {
                 if Darwin.mkdir(rd, st.st_mode & 0o777) != 0 {
                     err = String(cString: strerror(errno)); return false
                 }
-                if created == nil { created = rd }
+                created.append(rd)
             }
             guard let ns = try? FileManager.default
                 .contentsOfDirectory(atPath: s) else {
@@ -257,8 +291,8 @@ final class LocalCopy {
 
     /// 取消时清掉自建目录或半成品文件（lc_done 清理路径）。
     func cleanupPartial() {
-        if let c = created { _ = LocalFs.rmrf(c) }
-        else if let p = partial { unlink(p) }
+        for c in created.reversed() { _ = LocalFs.rmrf(c) }
+        created.removeAll()
     }
 }
 
