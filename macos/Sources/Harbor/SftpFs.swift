@@ -3,6 +3,11 @@ import CHarbor
 import HarborKit
 
 /// 文件项（对齐 linux HbFileItem / hb_sftp_entry 的浏览侧投影）。
+struct FsIdentity: Equatable {
+    let device: dev_t
+    let inode: ino_t
+}
+
 struct FsEntry {
     let name: String
     let path: String          // 全路径（cwd join name）
@@ -11,6 +16,14 @@ struct FsEntry {
     let mode: UInt32
     let isDir: Bool
     let isLink: Bool
+    let identity: FsIdentity?
+
+    init(name: String, path: String, size: UInt64, mtime: Int64,
+         mode: UInt32, isDir: Bool, isLink: Bool, identity: FsIdentity? = nil) {
+        self.name = name; self.path = path; self.size = size; self.mtime = mtime
+        self.mode = mode; self.isDir = isDir; self.isLink = isLink
+        self.identity = identity
+    }
 }
 
 /// hb_fs_result 等价物；字段回调后不再借用（已拷贝）。
@@ -39,6 +52,68 @@ class Fs {
     func invalidate() {}
 }
 
+/// One deferred deletion, bound to its original filesystem and directory.
+/// Page refresh generations and later pane selections do not own this work.
+/// Call from the main thread, like Fs callbacks.
+final class FsDeleteTransaction {
+    enum State { case pending, committing, cancelled, finished }
+    let fs: Fs
+    let cwd: String
+    let entries: [FsEntry]
+    var paths: [String] { entries.map(\.path) }
+    private(set) var state: State = .pending
+
+    init(fs: Fs, cwd: String, entries: [FsEntry]) {
+        self.fs = fs; self.cwd = cwd; self.entries = entries
+    }
+
+    @discardableResult
+    func cancel() -> Bool {
+        guard state == .pending else { return false }
+        state = .cancelled
+        return true
+    }
+
+    func commit(_ finish: @escaping ([FsRes]) -> Void) {
+        guard state == .pending else { return }
+        state = .committing
+        var remaining = paths.count
+        var failures: [FsRes] = []
+        if remaining == 0 { state = .finished; finish([]); return }
+        func completed(_ result: FsRes) {
+            if !result.ok { failures.append(result) }
+            remaining -= 1
+            if remaining == 0 {
+                self.state = .finished
+                finish(failures)
+            }
+        }
+        for entry in entries {
+            fs.stat(entry.path) { result in
+                guard result.ok else {
+                    completed(result)
+                    return
+                }
+                guard let current = result.entries.first else {
+                    completed(FsRes(message: L("文件已变化，未执行删除")))
+                    return
+                }
+                // Remote SFTP exposes metadata, not inode IDs. Locally also
+                // check device/inode so a same-name replacement is protected.
+                let same = entry.identity.map { $0 == current.identity }
+                    ?? (entry.size == current.size && entry.mtime == current.mtime &&
+                        entry.mode == current.mode && entry.isDir == current.isDir &&
+                        entry.isLink == current.isLink)
+                guard same else {
+                    completed(FsRes(message: L("文件已变化，未执行删除")))
+                    return
+                }
+                self.fs.remove(entry.path, recursive: true, completed)
+            }
+        }
+    }
+}
+
 // ============================ 本地 POSIX 后端 ============================
 
 final class LocalFs: Fs {
@@ -63,7 +138,8 @@ final class LocalFs: Fs {
         return FsEntry(name: URL(fileURLWithPath: path).lastPathComponent,
                        path: path, size: UInt64(st.st_size),
                        mtime: Int64(st.st_mtimespec.tv_sec),
-                       mode: UInt32(st.st_mode), isDir: isDir, isLink: isLink)
+                       mode: UInt32(st.st_mode), isDir: isDir, isLink: isLink,
+                       identity: FsIdentity(device: st.st_dev, inode: st.st_ino))
     }
     private static func err(_ path: String) -> FsRes {
         var r = FsRes()
@@ -84,7 +160,7 @@ final class LocalFs: Fs {
                 var e = Self.entry(p, st)
                 e = FsEntry(name: n, path: e.path, size: e.size,
                             mtime: e.mtime, mode: e.mode,
-                            isDir: e.isDir, isLink: e.isLink)
+                            isDir: e.isDir, isLink: e.isLink, identity: e.identity)
                 r.entries.append(e)
             }
             r.ok = true
