@@ -365,15 +365,10 @@ final class ForwardPage: NSView {
         m.addFootBtn(L("删除"), style: .danger, accept: true)
         m.present(kind: "fwd-del", in: window) { [weak self] ok in
             guard ok, let self else { return }
-            self.mgr.stop(id)
-            Vault.shared.delete(id)
-            let t = SftpToast(text: L("已删除规则 %@").fmt(desc),
-                action: L("撤销"), ttl: 9, onAction: { [weak self] in
-                    Vault.shared.undelete(id)
-                    self?.fillRows()
-                    if wasEnabled { self?.mgr.start(id) }
-                })
-            self.showToast(t)
+            DeletionFeedback.delete(id: id, type: "forward", title: desc, from: self,
+                onDeleted: { self.mgr.stop(id) },
+                onUndo: { [weak self] in if wasEnabled { self?.mgr.start(id) } },
+                didChange: { [weak self] in self?.fillRows() })
         }
     }
     private func showToast(_ t: SftpToast) {

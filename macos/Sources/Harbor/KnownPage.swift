@@ -225,22 +225,16 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard let o = items.first(where: {
             String(cString: hb_obj_id($0)) == id }) else { return }
         let host = KnownFormat.hostDisp(hb_obj_get_str(o, "host").str)
-        let m = HModal(title: String(format: L("删除 %@ 的已知主机条目？"), host), width: 420)
-        let msg = NSTextField(wrappingLabelWithString: L("下次连接将重新弹出指纹确认（TOFU）。"))
+        let m = HModal(title: L("删除 Known Host"), width: 420)
+        let msg = NSTextField(wrappingLabelWithString: String(format: L("确定删除 %@ 的指纹记录？下次连接将重新弹出指纹确认（TOFU）。删除后 9 秒内可撤销。"), host))
         msg.font = .systemFont(ofSize: 13); msg.hbText = "text2"
         m.addBody(msg)
         m.addFootBtn(L("取消"), style: .gray, accept: false)
         m.addFootBtn(L("删除"), style: .danger, accept: true)
         m.present(kind: "known-del", in: window) { [weak self] ok in
-            guard ok else { return }
-            Vault.shared.delete(id)
-            self?.reload()
-            let u = HModal(title: String(format: L("已删除 %@"), host), width: 380)
-            u.addFootBtn(L("关闭"), style: .gray, accept: false)
-            u.addFootBtn(L("撤销"), style: .primary, accept: true)
-            u.present(kind: "undo-del", in: self?.window) { uok in
-                if uok { Vault.shared.undelete(id); self?.reload() }
-            }
+            guard ok, let self else { return }
+            DeletionFeedback.delete(id: id, type: "known", title: host, from: self,
+                didChange: { [weak self] in self?.reload() })
         }
     }
 

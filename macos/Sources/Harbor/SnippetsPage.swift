@@ -455,15 +455,16 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
     private func delSnip(id: String) {
         guard let o = snipObj(id: id) else { return }
         let t = hb_obj_get_str(o, "title").str
-        Vault.shared.delete(id)
-        reload()
         let a = NSAlert()
-        a.messageText = String(format: L("已删除 %@"), t)
-        a.addButton(withTitle: L("撤销"))
-        a.addButton(withTitle: L("关闭"))
-        DialogRegistry.shared.present(alert: a, kind: "undo-del",
+        a.messageText = L("删除 Snippet")
+        a.informativeText = String(format: L("确定删除 %@？删除后 9 秒内可撤销。"), t)
+        a.alertStyle = .warning
+        a.addButton(withTitle: L("删除")); a.addButton(withTitle: L("取消"))
+        DialogRegistry.shared.present(alert: a, kind: "snip-del",
                                       in: window) { [weak self] ok in
-            if ok { Vault.shared.undelete(id); self?.reload() }
+            guard ok, let self else { return }
+            DeletionFeedback.delete(id: id, type: "snippet", title: t, from: self,
+                didChange: { [weak self] in self?.reload() })
         }
     }
 

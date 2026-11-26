@@ -670,7 +670,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         _ = store.apply(h); reload()
         return true
     }
-    /// dev hook：选中并删除（走撤销对话框路径）
+    /// dev hook：选中并请求删除（仍需前置确认）。
     func devDelete(id: String) -> Bool {
         guard devSelect(id: id) else { return false }
         ctxDel()
@@ -887,18 +887,19 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
     @objc private func ctxDel() {
         guard let h = selHost() else { return }
-        closeDrawer()
-        Vault.shared.delete(h.id)
-        reload()
         let a = NSAlert()
-        a.messageText = String(format: L("已删除 %@"), h.label)
-        a.addButton(withTitle: L("撤销"))
-        a.addButton(withTitle: L("关闭"))
-        DialogRegistry.shared.present(alert: a, kind: "undo-del",
-                                      in: window) { [weak self] ok in
-            if ok {
-                Vault.shared.undelete(h.id); self?.reload()
-            }
+        a.messageText = L("删除主机")
+        a.informativeText = String(format: L("确定删除 %@？启用主机同步时，删除会同步到其他设备。关联会话将关闭；9 秒内可撤销数据，已关闭的会话不会重新打开。"), h.label)
+        a.alertStyle = .warning
+        a.addButton(withTitle: L("删除")); a.addButton(withTitle: L("取消"))
+        DialogRegistry.shared.present(alert: a, kind: "host-del", in: window,
+                                      waitForDismissal: true) { [weak self] ok in
+            guard ok, let self else { return }
+            DeletionFeedback.delete(id: h.id, type: "host", title: h.label, from: self,
+                onDeleted: {
+                    self.closeDrawer()
+                    (self.window as? MainWindow)?.closeSessions(forHost: h.id)
+                }, didChange: { [weak self] in self?.reload() })
         }
     }
 

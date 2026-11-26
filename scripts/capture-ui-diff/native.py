@@ -93,10 +93,11 @@ MAC.update({
     83: section(1, "click kc-menu", "wait-view VMenuItem"),
     84: section(2, "click fwd-menu", "wait-view VMenuItem"),
     85: section(3, "click snip-menu", "wait-view VMenuItem"),
-    87: ("seed-hosts", "host-sel {host}", "click drawer-del", "wait-dialog undo-del", "sheet"),
+    87: ("ssh-fixture", "trust-fixture", "ssh-connect", "wait-ssh", "select-sidebar 0",
+         "host-sel {ssh_host}", "click drawer-del", "wait-dialog host-del", "sheet"),
     88: (*section(1), "seed-key", "delete-key", "wait-dialog kdel", "sheet"),
     89: (*section(2), "seed-forward", "delete-forward", "wait-dialog fwd-del", "sheet"),
-    90: (*section(3), "seed-snippet", "delete-snippet", "wait-dialog undo-del", "sheet"),
+    90: (*section(3), "seed-snippet", "delete-snippet", "wait-dialog snip-del", "sheet"),
     91: (*section(4), "seed-known", "click known-del", "wait-dialog known-del", "sheet"),
     95: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 delete", "wait-dialog sftp-deldir", "sheet"),
     113: (*section(1), "seed-key", "copy-key", "wait-view SftpToast"),
@@ -475,6 +476,125 @@ def verify_mac_behavior(n, dev, data, variables):
     result = _verify_mac_behavior(n, dev, data, variables)
     if n in (9, 23, 25, 33, 67, 69):
         result.update(verify_mac_overlay_behavior(n, dev, data, variables))
+    if n in (87, 88, 89, 90, 91):
+        result.update(verify_mac_deletion_behavior(n, dev, data, variables))
+    return result
+
+
+def verify_mac_deletion_behavior(n, dev, data, variables):
+    import sqlite3
+    identifier, kind, section, reopen = {
+        87: (variables.get('ssh_host'), 'host-del', 0, 'host-del '),
+        88: (variables.get('key'), 'kdel', 1, 'ui-click id=kc-del-'),
+        89: (variables.get('forward'), 'fwd-del', 2, 'ui-click id=fwd-del-'),
+        90: (variables.get('snippet'), 'snip-del', 3, 'ui-click id=snip-del-'),
+        91: (variables.get('known'), 'known-del', 4, 'ui-click id=known-del'),
+    }[n]
+    def row(object_id=identifier):
+        with sqlite3.connect(data / 'vault.db') as db:
+            tombstone, fields, secret = db.execute(
+                'SELECT tombstone,data,secret FROM objects WHERE id=?', (object_id,)).fetchone()
+        return tombstone, {key: value for key, value in json.loads(fields).items() if key != '_fv'}, secret
+    def wait_closed():
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['sheet'] for w in json.loads(raw)))
+    def open_confirmation():
+        dev('select-sidebar ' + str(section))
+        dev(reopen + (identifier if n != 91 else ''))
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == kind for d in json.loads(raw)))
+    before = row()
+    tab_count = len(json.loads(dev('state'))['tabs'])
+    for cancel in ('dialog-press 取消', 'postkey escape', *(['ui-click id=modal-close'] if n in (89, 91) else [])):
+        if cancel != 'dialog-press 取消':
+            open_confirmation()
+        dev(cancel)
+        wait_closed()
+        if row() != before or len(json.loads(dev('state'))['tabs']) != tab_count:
+            raise RuntimeError('Cancelling deletion changed Vault data or closed sessions')
+    if n == 87:
+        # Keep an unrelated real Local PTY alive while deleting the SSH host.
+        dev('newtab')
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['tabs'][-1]['running'])
+        dev('sftp-pick 0 ' + identifier)
+        wait_state(dev, 'sftp', lambda raw: 'pane0: state=browse' in raw)
+        dev('select-sidebar 0')
+    refs = []
+    if n == 88:
+        for index in range(2):
+            raw = dev(f'mkobj host|name=Undo key reference {index}|address=127.0.0.1|auth=key|key_id={identifier}')
+            refs.append(re.search(r'\bid=(\S+)', raw)[1])
+    # Fail the database write before the first successful deletion. No success
+    # action or dependent-session shutdown may be published for a rolled-back op.
+    with sqlite3.connect(data / 'vault.db') as db:
+        db.execute(f"CREATE TRIGGER deny_capture_delete BEFORE UPDATE ON objects WHEN OLD.id='{identifier}' BEGIN SELECT RAISE(ABORT,'capture denied'); END")
+    before = row()
+    tab_count = len(json.loads(dev('state'))['tabs'])
+    open_confirmation()
+    dev('dialog-press 删除')
+    wait_closed()
+    wait_state(dev, 'ui-info class=SftpToast', lambda raw: bool(json.loads(raw)))
+    if row() != before or len(json.loads(dev('state'))['tabs']) != tab_count:
+        raise RuntimeError('Failed deletion published a data change or closed sessions')
+    if json.loads(dev('ui-info id=toast-action')):
+        raise RuntimeError('Failed deletion advertised an Undo success action')
+    with sqlite3.connect(data / 'vault.db') as db:
+        db.execute('DROP TRIGGER deny_capture_delete')
+    open_confirmation()
+    dev('dialog-press 删除')
+    wait_closed()
+    wait_state(dev, 'state', lambda _: row()[0] == 1)
+    wait_state(dev, 'ui-info id=toast-action', lambda raw: bool(json.loads(raw)))
+    after_count = len(json.loads(dev('state'))['tabs'])
+    if n == 87:
+        if after_count != tab_count - 1:
+            raise RuntimeError('Host deletion failed to close exactly its SSH tab')
+        if 'pane0: state=select' not in dev('sftp'):
+            raise RuntimeError('Host deletion retained its SFTP connection')
+    if n == 88 and any(row(host)[1].get('key_id') or row(host)[1].get('auth') != 'auto' for host in refs):
+        raise RuntimeError('Key deletion did not reset dependent host authentication')
+    # Preserve an actual Undo state as a separate image, then prove the same
+    # operation is still available after changing the underlying page.
+    capture = Path(__file__).resolve().parents[2] / f'.shots/ui-fixes-macos/macos/SM-{n:02}-undo.png'
+    dev('snapshot-ui ' + str(capture))
+    dev('select-sidebar ' + str((section + 1) % 5))
+    dev('ui-click id=toast-action')
+    wait_state(dev, 'state', lambda _: row()[0] == 0)
+    if row() != before or len(json.loads(dev('state'))['tabs']) != after_count:
+        raise RuntimeError('Undo changed original fields/secrets or reopened closed sessions')
+    if n == 88 and any(row(host)[1].get('key_id') != identifier or row(host)[1].get('auth') != 'key' for host in refs):
+        raise RuntimeError('Key Undo failed to restore original host authentication')
+    result = {'delete_cancel_escape_preserve_data_and_sessions': 'passed',
+              'delete_failure_preserves_data_and_sessions': 'passed',
+              'nonmodal_undo_survives_page_navigation': 'passed',
+              'undo_restores_original_fields_and_encrypted_secret': 'passed',
+              'undo_capture': str(capture.relative_to(Path(__file__).resolve().parents[2]))}
+    if n == 87:
+        result['host_delete_closes_target_ssh_and_sftp_but_preserves_unrelated_local'] = 'passed'
+        result['host_undo_does_not_reopen_sessions'] = 'passed'
+        raw = dev('mkobj host|name=Saved Local deletion|proto=local')
+        saved_local = re.search(r'\bid=(\S+)', raw)[1]
+        dev('connect ' + saved_local)
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == after_count + 1 and json.loads(raw)['tabs'][-1]['running'])
+        dev('select-sidebar 0')
+        dev('host-del ' + saved_local)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'host-del' for d in json.loads(raw)))
+        dev('dialog-press 删除')
+        wait_closed()
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == after_count)
+        result['saved_local_host_deletion_closes_its_bound_pty'] = 'passed'
+    if n == 88:
+        result['key_undo_restores_cascaded_host_authentication'] = 'passed'
+    if n == 90:
+        open_confirmation()
+        dev('dialog-press 删除')
+        wait_closed()
+        wait_state(dev, 'ui-info id=toast-action', lambda raw: bool(json.loads(raw)))
+        deadline = time.monotonic() + 10.5
+        while time.monotonic() < deadline and json.loads(dev('ui-info id=toast-action')):
+            time.sleep(.15)
+        if json.loads(dev('ui-info id=toast-action')) or row()[0] != 1:
+            raise RuntimeError('Undo did not expire without restoring deleted data')
+        result['nine_second_undo_expires_without_blocking'] = 'passed'
     return result
 
 

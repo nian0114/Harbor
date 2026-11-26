@@ -5763,3 +5763,27 @@ msgstr "Local · Terminal 2"
 
 msgid "Workspace 目标已变更，请重新选择"
 msgstr "Workspace targets changed. Choose again."
+
+#: macos/Sources/Harbor/DeletionFeedback.swift
+msgid "撤销失败，数据未恢复"
+msgstr "Undo failed; the data was not restored"
+
+#: macos/Sources/Harbor/DeletionFeedback.swift
+msgid "删除失败，数据未更改"
+msgstr "Deletion failed; the data was not changed"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/SnippetsPage.swift macos/Sources/Harbor/KnownPage.swift
+msgid "确定删除 %@？启用主机同步时，删除会同步到其他设备。关联会话将关闭；9 秒内可撤销数据，已关闭的会话不会重新打开。"
+msgstr "Delete %@? When host sync is enabled, the deletion will sync to other devices. Related sessions will close. You can restore the data within 9 seconds; closed sessions will not reopen."
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/SnippetsPage.swift macos/Sources/Harbor/KnownPage.swift
+msgid "确定删除 %@？删除后 9 秒内可撤销。"
+msgstr "Delete %@? You can undo the deletion within 9 seconds."
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/SnippetsPage.swift macos/Sources/Harbor/KnownPage.swift
+msgid "删除 Known Host"
+msgstr "Delete Known Host"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/SnippetsPage.swift macos/Sources/Harbor/KnownPage.swift
+msgid "确定删除 %@ 的指纹记录？下次连接将重新弹出指纹确认（TOFU）。删除后 9 秒内可撤销。"
+msgstr "Delete the fingerprint for %@? The next connection will request fingerprint confirmation (TOFU). You can undo the deletion within 9 seconds."

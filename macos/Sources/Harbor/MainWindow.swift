@@ -145,8 +145,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         menu.present(relativeTo: strip.newButton)
     }
 
-    func newLocalTab() {
+    func newLocalTab(hostID: String? = nil) {
         let leaf = TermTab.local(rows: 24, cols: 80)
+        leaf.originatingHostID = hostID
         let t = WsTab(leaf: leaf)
         tabs.append(t)
         t.onChange = { [weak self] in self?.strip.reloadMetadata() }
@@ -266,6 +267,15 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             select(max(0, min(i - 1, tabs.count - 1)))
         }
     }
+
+    /// Confirmed host deletion closes dependent tabs; undo restores only data.
+    func closeSessions(forHost id: String) {
+        for index in tabs.indices.reversed() where tabs[index].closable &&
+            tabs[index].referencedHostIDs.contains(id) {
+            closeTabNow(index)
+        }
+        sftpTab.sftp.disconnect(hostID: id)
+    }
     @objc func toggleSidebar() {
         // prototype：仅 Vault tab 激活时切换侧栏；会话 tab 上无操作
         if selTab == 0 { vaultTab.toggleSidebar() }
@@ -355,7 +365,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             let proto = hb_obj_get_str(o, "proto").str
             hb_obj_free(o)
             if proto == "local" {
-                newLocalTab()
+                newLocalTab(hostID: hostId)
                 return
             }
             if proto == "rdp" || proto == "vnc" {
