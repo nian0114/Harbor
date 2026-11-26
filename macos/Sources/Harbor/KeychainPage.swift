@@ -321,10 +321,11 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         guard let p else { return }
         askPassphraseOnce { [weak self] pass in
+            guard let pass else { return }
             self?.doImport(path: p, pass: pass)
         }
     }
-    private func askPassphraseOnce(_ cb: @escaping (String) -> Void) {
+    private func askPassphraseOnce(_ cb: @escaping (String?) -> Void) {
         let a = NSAlert()
         a.messageText = L("私钥口令（无口令留空）")
         a.addButton(withTitle: L("导入")); a.addButton(withTitle: L("取消"))
@@ -333,7 +334,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         a.accessoryView = pp
         DialogRegistry.shared.present(alert: a, kind: "kimport",
                                       in: window) { ok in
-            cb(ok ? pp.stringValue : "")
+            let pass = ok ? pp.stringValue : nil
+            pp.stringValue = ""
+            cb(pass)
         }
     }
     func doImport(path: String, pass: String) {
