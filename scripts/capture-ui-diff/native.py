@@ -489,6 +489,8 @@ def verify_mac_behavior(n, dev, data, variables):
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(toast_evidence)
     result.update(terminal_evidence)
+    if n in (59, 118):
+        result.update(verify_mac_desktop_focus(n, dev, data, variables))
     if n in (9, 23, 25, 33, 67, 69):
         result.update(verify_mac_overlay_behavior(n, dev, data, variables))
     if n in (87, 88, 89, 90, 91):
@@ -510,6 +512,38 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Cancelling public-key export falsely advertised success')
         result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
     return result
+
+
+def verify_mac_desktop_focus(n, dev, data, variables):
+    def ax():
+        rows = json.loads(dev('ui-ax class=RdCanvasView'))
+        if len(rows) != 1: raise RuntimeError('Expected one actual remote canvas')
+        return rows[0]
+    state = ax()
+    if not state['element'] or state['role'] != 'AXImage' or not state['label'] or not state['tooltip'] or not state['help']:
+        raise RuntimeError('Remote desktop lacks an accessible name or keyboard guidance: ' + str(state))
+    dev('ui-focus class=RdCanvasView')
+    dev('pal-open')
+    wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'pal-field')
+    if ax()['focusRingVisible']:
+        raise RuntimeError('Remote desktop still shows focus while Palette owns keyboard input')
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    dev('snapshot-ui ' + str(out / f'SM-{n:02}-unfocused.png'))
+    dev('postkey escape')
+    wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('class') == 'RdCanvasView')
+    state = ax()
+    if not state['focused'] or not state['focusRingVisible']:
+        raise RuntimeError('Remote desktop did not restore native focus and its visible ring')
+    dev('snapshot-ui ' + str(out / f'SM-{n:02}-focused.png'))
+    (out / f'SM-{n:02}-ax.json').write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n')
+    if n == 118:
+        if variables['rdp_server'].last != 'whoami':
+            raise RuntimeError('RDP fixture did not retain the actual initial keyboard result')
+        dev('postkey return')
+        wait_state(dev, 'rd', lambda _: variables['rdp_server'].last == '')
+    return {'desktop_native_name_help_and_focus_ring_follow_first_responder': 'passed',
+            'desktop_palette_close_restores_keyboard_target': 'passed',
+            **({'desktop_first_return_after_overlay_reaches_real_rdp': 'passed'} if n == 118 else {})}
 
 
 def verify_mac_terminal_accessibility(n, dev, data):

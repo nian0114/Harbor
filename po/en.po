@@ -5927,3 +5927,11 @@ msgstr "The session has ended. Output can still be read and selected."
 #: macos/Sources/Harbor/TerminalView.swift
 msgid "终端输出来自当前可见屏幕；聚焦后可直接输入命令"
 msgstr "Terminal output shows the visible screen. Focus here to enter commands."
+
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "远程桌面"
+msgstr "Remote desktop"
+
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "点击桌面后可直接键入命令"
+msgstr "Click the desktop to type commands directly"

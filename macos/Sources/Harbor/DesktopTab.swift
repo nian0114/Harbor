@@ -32,7 +32,30 @@ final class RdCanvasView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        focusRingType = .none
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(L("远程桌面"))
+        setAccessibilityHelp(L("点击桌面后可直接键入命令"))
+        toolTip = L("点击桌面后可直接键入命令")
+        setAccessibilityIdentifier("remote-desktop-input")
+    }
+    required init?(coder: NSCoder) { nil }
+    var focusRingVisible: Bool { window?.firstResponder === self }
+    override func isAccessibilityFocused() -> Bool { focusRingVisible }
+    override func setAccessibilityFocused(_ focused: Bool) {
+        if focused { window?.makeFirstResponder(self) }
+    }
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        needsDisplay = true
+        return accepted
+    }
 
     /// 当前绘制矩形（几何同源 RdKit）。
     func drawRect() -> (x: Double, y: Double, w: Double, h: Double) {
@@ -110,6 +133,17 @@ final class RdCanvasView: NSView {
         c.setFillColor(NSColor.black.cgColor)
         c.fill(bounds)
         let r = drawRect()
+        defer {
+            if focusRingVisible, r.w > 0, r.h > 0 {
+                let ring = NSRect(x: r.x, y: r.y, width: r.w, height: r.h)
+                    .intersection(bounds).insetBy(dx: 1, dy: 1)
+                if !ring.isEmpty {
+                    c.setStrokeColor(Theme.blue.color.cgColor)
+                    c.setLineWidth(2)
+                    c.stroke(ring)
+                }
+            }
+        }
         guard r.w > 0, r.h > 0, let img = ctx?.makeImage() else { return }
         c.interpolationQuality = .medium
         /* isFlipped 上下文里 CGImage 会再翻一次——手动翻回（core fb
@@ -272,6 +306,7 @@ final class RdCanvasView: NSView {
                                    .capsLock])
     }
     override func resignFirstResponder() -> Bool {
+        needsDisplay = true
         btnMask = 0
         emit(.releaseAll)
         return super.resignFirstResponder()
