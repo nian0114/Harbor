@@ -39,10 +39,11 @@ final class ForwardMgr {
         vaultObs = NotificationCenter.default.addObserver(
             forName: .hbVaultChanged, object: nil, queue: .main)
         { [weak self] n in
-            guard (n.userInfo?["type"] as? String) == "forward"
-            else { return }
-            self?.onStoreChanged(
-                id: n.userInfo?["id"] as? String)
+            switch n.userInfo?["type"] as? String {
+            case "forward": self?.onStoreChanged(id: n.userInfo?["id"] as? String)
+            case "host": self?.validateRunningHosts()
+            default: break
+            }
         }
     }
     deinit {
@@ -125,8 +126,8 @@ final class ForwardMgr {
             hb_obj_free(o); return
         }
         let via = hb_obj_get_str(o, "via").str
-        guard hostExists(via) else {
-            failPermanent(r, L("经由主机不存在或已删除"), details: nil)
+        guard isUsableSSHHost(via) else {
+            failPermanent(r, L("经由主机须为可用的 SSH 主机"), details: nil)
             hb_obj_free(o); return
         }
         r.ensureCtl(via: via, window: window)
@@ -158,8 +159,8 @@ final class ForwardMgr {
     /// 运行中的规则被编辑 → 新配置重启（linux run_restart）。
     private func runRestart(_ r: FwdRun, _ o: OpaquePointer) {
         let via = hb_obj_get_str(o, "via").str
-        guard hostExists(via) else {
-            failPermanent(r, L("经由主机不存在或已删除"), details: nil)
+        guard isUsableSSHHost(via) else {
+            failPermanent(r, L("经由主机须为可用的 SSH 主机"), details: nil)
             return
         }
         r.via = via
@@ -179,6 +180,7 @@ final class ForwardMgr {
         r.sess = nil
         r.wantRun = false
         r.state = .failed
+        r.ctl?.cancel()
         /* message 取面向用户的中文说明（ev->text=title）；details 为
          * libssh2 原始诊断时附括号 —— 远程拒绝因此带
          * AllowTcpForwarding/GatewayPorts 说明（FR-06 验收点）。 */
@@ -223,11 +225,19 @@ final class ForwardMgr {
             r.shutdown()
         }
     }
-    private func hostExists(_ id: String) -> Bool {
-        guard !id.isEmpty, let h = Vault.shared.get(id),
-              !hb_obj_tombstone(h) else { return false }
-        hb_obj_free(h)
-        return true
+    fileprivate func isUsableSSHHost(_ id: String) -> Bool {
+        let store = HostStore()
+        store.reload()
+        return HostRoutes.validate([id], targetID: nil, hosts: store.hosts) == nil
+    }
+    private func validateRunningHosts() {
+        let active = runs.values.filter { $0.wantRun }
+        guard !active.isEmpty else { return }
+        let store = HostStore()
+        store.reload()
+        for run in active where HostRoutes.validate([run.via], targetID: nil, hosts: store.hosts) != nil {
+            failPermanent(run, L("经由主机须为可用的 SSH 主机"), details: nil)
+        }
     }
     private func persistEnabled(_ id: String, _ on: Bool) {
         guard let o = Vault.shared.get(id) else { return }
@@ -353,12 +363,8 @@ final class FwdRun: ConnDelegate {
         guard wantRun else { return }
         /* 重试瞬间 via 主机可能已被删除 → 判失败（不可重试） */
         guard let mgr else { return }
-        let o = Vault.shared.get(via)
-        if let o, !hb_obj_tombstone(o) {
-            hb_obj_free(o)
-        } else {
-            if let o { hb_obj_free(o) }
-            mgr.failPermanent(self, L("经由主机不存在或已删除"),
+        if !mgr.isUsableSSHHost(via) {
+            mgr.failPermanent(self, L("经由主机须为可用的 SSH 主机"),
                               details: nil)
             return
         }
@@ -383,6 +389,7 @@ final class FwdRun: ConnDelegate {
         }
     }
     private func onPf(_ st: hb_pf_status) {
+        guard wantRun, state != .failed, state != .stopped else { return }
         switch st.kind {
         case HB_PF_EV_LISTENING:
             state = .listening

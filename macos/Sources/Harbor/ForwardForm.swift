@@ -173,23 +173,40 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         foot.widthAnchor.constraint(equalTo: col.widthAnchor)
             .isActive = true
         onKind()
+        NotificationCenter.default.addObserver(self, selector: #selector(hostsChanged(_:)),
+            name: .hbVaultChanged, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { probeTimer?.invalidate() }
 
     // ---------- hosts ----------
     private func reloadHosts() {
+        let selected = viaId()
         viaDD.removeAllItems()
         viaIds = []
         viaDD.addItem(withTitle: L("选择主机…"))
         viaIds.append("")
-        for h in Vault.shared.list("host") {
-            let nm = hb_obj_get_str(h, "name").str
-            let ad = hb_obj_get_str(h, "address").str
-            viaDD.addItem(withTitle: nm.isEmpty ? ad : nm)
-            viaIds.append(hb_obj_id(h).str)
-            hb_obj_free(h)
+        let store = HostStore()
+        store.reload()
+        for host in store.hosts where HostRoutes.isSSH(host) {
+            let user = host.user.isEmpty ? NSUserName() : host.user
+            viaDD.addItem(withTitle: user + "@" + host.label)
+            viaIds.append(host.id)
         }
+        if let selected, let index = viaIds.firstIndex(of: selected) { viaDD.selectItem(at: index) }
+    }
+    @objc private func hostsChanged(_ notification: Notification) {
+        guard notification.userInfo?["type"] as? String == "host" else { return }
+        reloadHosts()
+        refreshCmd()
+        doProbe()
+    }
+    private func carrierError() -> String? {
+        guard let id = viaId() else { return L("请选择经由 SSH 主机") }
+        let store = HostStore()
+        store.reload()
+        return HostRoutes.validate([id], targetID: nil, hosts: store.hosts) == nil
+            ? nil : L("经由主机须为可用的 SSH 主机")
     }
 
     // ---------- 编辑填充 ----------
@@ -243,7 +260,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         refreshCmd()
         refreshHints()
     }
-    @objc private func onVia() { refreshCmd() }
+    @objc private func onVia() { refreshCmd(); doProbe() }
     func controlTextDidChange(_ n: Notification) {
         scheduleProbe()
         refreshCmd()
@@ -294,10 +311,11 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
 
     // ---------- 冲突预检（linux do_probe + rule_conflict）----------
     private func setPortErr(_ msg: String?) {
-        errL.stringValue = msg ?? ""
+        let carrier = carrierError()
+        errL.stringValue = msg ?? carrier ?? ""
         conflict = msg != nil
-        saveBtn.isEnabled = !conflict
-        saveStartBtn.isEnabled = !conflict
+        saveBtn.isEnabled = !conflict && carrier == nil
+        saveStartBtn.isEnabled = !conflict && carrier == nil
     }
     private func scheduleProbe() {
         probeTimer?.invalidate()
@@ -361,6 +379,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         probeTimer?.invalidate(); probeTimer = nil
         doProbe()                       /* 保存时复查（linux 同） */
         if conflict { return }          /* 行内红字已给出 */
+        if let error = carrierError() { errL.stringValue = error; return }
         if let msg = FwdKit.validate(kind: kind, bindAddr: bindAddr(),
             bindPort: bindPort(), destAddr: destAddr(),
             destPort: destPort(), viaSet: viaId() != nil) {
