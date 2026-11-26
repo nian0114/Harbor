@@ -365,7 +365,7 @@ final class SftpToast: NSView {
 // ============================ Pane ============================
 
 final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
-                      NSTableViewDelegate {
+                      NSTableViewDelegate, NSTextFieldDelegate {
     enum State { case select, conn, browse }
     unowned let v: SftpView
     let side: Int
@@ -413,6 +413,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private var backB, fwdB, upB: NSButton!
     private var crumbsBox: NSStackView!
     private var filterRow: NSView!
+    private var filterHeight: NSLayoutConstraint!
     private let filterEntry = NSTextField()
     private var headTile: NSView?
     private var titleL: NSTextField?
@@ -979,8 +980,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         filterEntry.translatesAutoresizingMaskIntoConstraints = false
         filterEntry.target = self
         filterEntry.action = #selector(filterChanged)
+        filterEntry.delegate = self
         filterEntry.setAccessibilityIdentifier("sftp-filterfield-\(side)")
         fr.addSubview(filterEntry)
+        filterHeight = fr.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             fr.topAnchor.constraint(equalTo: head.bottomAnchor,
                                     constant: 4),
@@ -988,7 +991,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                                         constant: 14),
             fr.trailingAnchor.constraint(
                 equalTo: browseView.trailingAnchor, constant: -14),
-            fr.heightAnchor.constraint(equalToConstant: 22),
+            filterHeight,
             filterEntry.leadingAnchor.constraint(equalTo: fr.leadingAnchor),
             filterEntry.trailingAnchor.constraint(equalTo: fr.trailingAnchor),
             filterEntry.centerYAnchor.constraint(equalTo: fr.centerYAnchor),
@@ -1413,9 +1416,17 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
     @objc private func toggleFilter() {
         let on = filterRow.isHidden
-        filterRow.isHidden = !on ? false : true
+        setFilterVisible(on)
         if on { container.window?.makeFirstResponder(filterEntry) }
         else { filterEntry.stringValue = ""; filterChanged() }
+    }
+    private func setFilterVisible(_ visible: Bool) {
+        filterRow.isHidden = !visible
+        filterHeight.constant = visible ? 22 : 0
+    }
+    func controlTextDidChange(_ notification: Notification) {
+        guard notification.object as? NSTextField === filterEntry else { return }
+        filterChanged()
     }
     @objc private func filterChanged() { applyShown() }
 
@@ -1428,7 +1439,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     // ---------- DEBUG dev hooks ----------
     func devHidden(_ on: Bool) { showHidden = on; applyShown() }
     func devFilter(_ t: String) {
-        filterRow.isHidden = false
+        setFilterVisible(true)
         filterEntry.stringValue = t
         container.window?.makeFirstResponder(filterEntry)
         applyShown()
