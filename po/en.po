@@ -5631,3 +5631,42 @@ msgstr "Finish choosing the current transfer destination first"
 
 msgid "传输目标连接未成功，未创建传输任务"
 msgstr "The destination connection failed. No transfer task was created."
+
+msgid "连接中"
+msgstr "Connecting"
+
+msgid "忙碌"
+msgstr "Busy"
+
+msgid "敏感输入"
+msgstr "Sensitive input"
+
+msgid "状态未知"
+msgstr "Unknown state"
+
+msgid "广播需要至少两个可用终端，敏感输入不可参与"
+msgstr "Broadcast needs at least two available terminals; sensitive input cannot participate"
+
+msgid "选择广播目标"
+msgstr "Choose broadcast targets"
+
+msgid "逐键实时镜像到勾选的终端。忙碌或状态未知的目标可能正在运行程序；确认前请核实。输入状态或目标变化后会自动停止广播。"
+msgstr "Mirror each keystroke to the selected terminals. Busy or unknown targets may be running a program; check before confirming. Broadcast stops when targets or input contexts change."
+
+msgid "开启广播"
+msgstr "Enable broadcast"
+
+msgid "当前输入源"
+msgstr "Current input source"
+
+msgid "广播未开启：目标或输入状态已变化，请重新选择"
+msgstr "Broadcast was not enabled: targets or input contexts changed. Choose again."
+
+msgid "广播已停止：目标或输入状态发生变化"
+msgstr "Broadcast stopped: targets or input contexts changed"
+
+msgid "Broadcast 开 · %d"
+msgstr "Broadcast on · %d"
+
+msgid "选择目标并开启逐键实时镜像"
+msgstr "Choose targets and enable live keystroke mirroring"
