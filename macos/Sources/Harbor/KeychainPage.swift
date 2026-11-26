@@ -217,7 +217,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let name = NSTextField()
         name.isBordered = false; name.drawsBackground = false; name.focusRingType = .none
         name.font = .systemFont(ofSize: 13); name.hbText = "text"
-        name.placeholderString = "id_ed25519_new"
+        name.stringValue = "id_ed25519_new"
         name.setAccessibilityIdentifier("kgen-name")
         m.addBody(box(name))
 
@@ -227,7 +227,13 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let c2 = VFlippedStack(); c2.orientation = .vertical; c2.alignment = .leading; c2.spacing = 5
         let type = NSPopUpButton()
         type.isBordered = false; type.font = .systemFont(ofSize: 13)
-        type.addItems(withTitles: ["Ed25519", "ECDSA", "RSA 3072", "RSA 4096"])
+        type.addItems(withTitles: ["ED25519", "ECDSA P-256", "RSA 3072", "RSA 4096",
+                                  "ED25519-SK (FIDO2)"])
+        // The core key-generation API has no SK backend. Never silently map
+        // this unsupported algorithm to a software Ed25519 key.
+        type.menu?.autoenablesItems = false
+        type.item(at: 4)?.isEnabled = false
+        type.item(at: 4)?.toolTip = L("当前版本不支持生成 FIDO2 密钥。")
         type.setAccessibilityIdentifier("kgen-type")
         let tb = box(type)
         c1.addArrangedSubview(lbl(L("算法"))); c1.addArrangedSubview(tb)
@@ -244,9 +250,28 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         row.addArrangedSubview(c1); row.addArrangedSubview(c2)
         m.addBody(row)
 
+        let bio = Biometric.canEvaluate()
+        let confirm = NSButton(checkboxWithTitle: L("签名需 Touch ID"),
+                               target: nil, action: nil)
+        confirm.setAccessibilityIdentifier("kgen-confirm")
+        confirm.state = bio ? .on : .off
+        confirm.isEnabled = bio
+        m.addBody(confirm)
+        let help = NSTextField(wrappingLabelWithString: bio
+            ? "macOS Touch ID" : Biometric.unavailableReason())
+        help.font = .systemFont(ofSize: 11)
+        help.hbText = "text3"
+        m.addBody(help)
+        let skHelp = NSTextField(wrappingLabelWithString:
+            L("当前版本不支持生成 FIDO2 密钥。"))
+        skHelp.font = .systemFont(ofSize: 11)
+        skHelp.hbText = "text3"
+        m.addBody(skHelp)
+
         m.addFootBtn(L("取消"), style: .gray, accept: false)
         m.addFootBtn(L("生成"), style: .primary, accept: true)
         m.present(kind: "kgen", in: window) { [weak self] ok in
+            defer { pp.stringValue = "" }
             guard ok, let self else { return }
             let t: hb_key_type
             var bits = 0
@@ -254,16 +279,18 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             case 1: t = HB_KEY_ECDSA_P256
             case 2: t = HB_KEY_RSA; bits = 3072
             case 3: t = HB_KEY_RSA; bits = 4096
-            default: t = HB_KEY_ED25519
+            case 0: t = HB_KEY_ED25519
+            default: return
             }
             self.generate(type: t, bits: bits,
-                          name: name.stringValue, pass: pp.stringValue)
-            pp.stringValue = ""
+                          name: name.stringValue, pass: pp.stringValue,
+                          confirm: bio && confirm.state == .on)
         }
     }
     func generate(type t: hb_key_type, bits: Int,
-                  name: String, pass: String) {
-        _ = KeyOps.generate(type: t, bits: bits, name: name, pass: pass)
+                  name: String, pass: String, confirm: Bool = false) {
+        _ = KeyOps.generate(type: t, bits: bits, name: name, pass: pass,
+                            confirm: confirm)
         reload()
     }
 
@@ -503,7 +530,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 enum KeyOps {
     @discardableResult
     static func generate(type t: hb_key_type, bits: Int,
-                         name: String, pass: String) -> String? {
+                         name: String, pass: String,
+                         confirm: Bool = false) -> String? {
         var k = hb_key_info()
         let e = name.withCString { nm in
             hb_key_generate(t, Int32(bits),
@@ -519,6 +547,7 @@ enum KeyOps {
         hb_obj_set_int(o, "bits", Int64(k.bits))
         hb_obj_set_str(o, "fingerprint", k.fingerprint)
         hb_obj_set_str(o, "public", k.public_line)
+        hb_obj_set_bool(o, "confirm", confirm)
         hb_obj_set_str(o, "created",
             "\(Int64(Date().timeIntervalSince1970))")
         Vault.shared.put(o)
