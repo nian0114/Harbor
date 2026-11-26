@@ -853,7 +853,8 @@ final class HModal: NSView {
         s.isReleasedWhenClosed = false
         s.contentView = self
         sheetWin = s
-        let w = window ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first
+        let w = (window ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)
+            .map { DialogRegistry.sheetParent(for: $0) }
         parentWin = w
         DialogRegistry.shared.track(window: s, kind: kind)
         if let w {

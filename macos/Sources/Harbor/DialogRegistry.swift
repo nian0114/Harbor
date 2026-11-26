@@ -20,17 +20,26 @@ final class DialogRegistry {
         }
         /* SSH 启动的实例常无 key/main window —— 兜底任一顶窗，
          * 避免 runModal 脱离 dev 追踪（TOFU 卡死即此因）。 */
-        guard let w = window ?? NSApp.keyWindow ?? NSApp.mainWindow
+        guard let root = window ?? NSApp.keyWindow ?? NSApp.mainWindow
                 ?? NSApp.windows.first else {
             let r = alert.runModal()
             done(r == .alertFirstButtonReturn); return
         }
+        let w = Self.sheetParent(for: root)
         FileHandle.standardError.write("[dlg] present kind=\(kind) win=\(w)\n".data(using: .utf8)!)
         alert.beginSheetModal(for: w) { [weak self] r in
             self?.untrack(alert.window)
             done(r == .alertFirstButtonReturn)
         }
         tracked.append((alert.window, kind))
+    }
+
+    /// Beginning another sheet on the main window queues it behind the current
+    /// one. Attach child dialogs to the active sheet so they are usable now.
+    static func sheetParent(for window: NSWindow) -> NSWindow {
+        var parent = window
+        while let child = parent.attachedSheet { parent = child }
+        return parent
     }
 
     /// NSAlert consumes its accessory's frame. A zero-frame Auto Layout root

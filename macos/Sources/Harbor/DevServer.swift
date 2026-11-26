@@ -825,8 +825,16 @@ final class DevServer {
         }
         paint(main, NSRect(origin: .zero, size: window.frame.size))
         var windows = Array(NSApp.orderedWindows.reversed())
-        if let sheet = window.attachedSheet,
-           !windows.contains(where: { $0 === sheet }) { windows.append(sheet) }
+        // Nested sheets are not always included in orderedWindows. Paint the
+        // entire attached chain last, from parent to frontmost child.
+        var sheets: [NSWindow] = []
+        var parent: NSWindow = window
+        while let sheet = parent.attachedSheet {
+            sheets.append(sheet)
+            parent = sheet
+        }
+        windows.removeAll { candidate in sheets.contains { $0 === candidate } }
+        windows.append(contentsOf: sheets)
         var count = 0
         for child in windows where child !== window && child.isVisible {
             guard let view = child.contentView?.superview ?? child.contentView else { continue }
@@ -855,7 +863,8 @@ final class DevServer {
         catch { return "ERR write" }
         // 有 sheet/alert 也渲染出来（<path>.sheet.png）
         var extra = ""
-        if let sh = win?.attachedSheet,
+        if let sh = win.map({ DialogRegistry.sheetParent(for: $0) }),
+           sh !== win,
            let cv = sh.contentView?.superview ?? sh.contentView {
             if let r2 = cv.bitmapImageRepForCachingDisplay(in: cv.bounds) {
                 cv.cacheDisplay(in: cv.bounds, to: r2)
