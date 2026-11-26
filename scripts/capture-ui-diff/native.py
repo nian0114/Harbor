@@ -486,9 +486,11 @@ def mac_recipe(n, dev, data):
 def verify_mac_behavior(n, dev, data, variables):
     toast_evidence = verify_mac_toast_presentation(n, dev)
     terminal_evidence = verify_mac_terminal_accessibility(n, dev, data) if n in (16, 25, 27) else {}
+    prompt_evidence = verify_mac_prompt_keys(n, dev, data, variables) if n in (92, 93, 112) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(toast_evidence)
     result.update(terminal_evidence)
+    result.update(prompt_evidence)
     if n in (59, 118):
         result.update(verify_mac_desktop_focus(n, dev, data, variables))
     if n in (9, 23, 25, 33, 67, 69):
@@ -512,6 +514,42 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Cancelling public-key export falsely advertised success')
         result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
     return result
+
+
+def verify_mac_prompt_keys(n, dev, data, variables):
+    field = 'snipvar-path' if n == 112 else 'sftp-rename' if n == 92 else 'sftp-mkdir'
+    def focused():
+        return json.loads(wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field))
+    def text():
+        return json.loads(dev('ui-info id=' + field))[0]['text']
+    initial = text()
+    state = focused()
+    selection = list(map(int, re.findall(r'\d+', state.get('selection', ''))))
+    if selection != [0, len(initial.encode('utf-16-le')) // 2]:
+        raise RuntimeError('Prompt did not select its actual initial value: ' + str(state))
+    dev('postkey space')
+    wait_state(dev, 'ui-info id=' + field, lambda raw: json.loads(raw)[0]['text'] == ' ')
+    dev('postkey escape')
+    wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+    wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['sheet'] for w in json.loads(raw)))
+    if n != 112 and (not (data / 'left/notes.md').is_file() or (data / 'left/new-folder').exists()):
+        raise RuntimeError('Escape from the focused prompt modified disposable files')
+    if n == 112:
+        dev('snip-send ' + variables['snippet'])
+    else:
+        dev('sftp-op 0 ' + ('rename' if n == 92 else 'mkdir'))
+    focused()
+    if text() != initial:
+        raise RuntimeError('Cancelling the prompt changed its next prefilled value')
+    if n == 92:
+        dev('dialog-fill sftp-rename keyboard.md')
+        dev('postkey return')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        wait_state(dev, 'toast-state', lambda raw: any('已重命名' in row['body'] and row['kind'] == 'info' for row in json.loads(raw)))
+        if not (data / 'left/keyboard.md').is_file() or (data / 'left/notes.md').exists():
+            raise RuntimeError('Native Return did not confirm the rename in its actual directory')
+    return {'prompt_initial_field_prefill_selection_first_key_and_escape': 'passed',
+            **({'prompt_native_return_renames_real_file': 'passed'} if n == 92 else {})}
 
 
 def verify_mac_desktop_focus(n, dev, data, variables):
@@ -769,7 +807,8 @@ def verify_mac_sftp_operation_results(n, dev, data):
     if n == 93:
         dialog('mkdir')
         dev('dialog-fill sftp-mkdir   ')
-        confirm()
+        dev('postkey return')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
         feedback('文件夹已创建：new-folder')
         if not (left / 'new-folder').is_dir():
             raise RuntimeError('Explicit empty-name mkdir did not create the default folder')
@@ -1858,12 +1897,20 @@ def _verify_mac_behavior(n, dev, data, variables):
         no_dialog()
         if 'HBR-WRONG-SESSION' in screen():
             raise RuntimeError('Snippet was redirected to a restarted Session')
+        # Native Return from the focused variable field reaches the target
+        # confirmation. Run this after the fresh-state memory assertions above.
+        variables_dialog()
+        dev('postkey return')
+        wait_dialog('snip-bcast')
+        dev('postkey escape')
+        no_dialog()
         # No terminal: reject before opening another variables modal.
         dev('tab-sel 0')
         dev('snip-send ' + snippet)
         no_dialog()
         wait_state(dev, 'ui-info id=terminal-input-feedback', lambda raw: bool(json.loads(raw)))
-        return {'snippet_tab_selection_revision_cancels': 'passed',
+        return {'prompt_native_return_enters_snippet_target_confirmation': 'passed',
+                'snippet_tab_selection_revision_cancels': 'passed',
                 'snippet_variable_cancel_defaults_memory_and_empty_fallback': 'passed',
                 'snippet_unknown_target_explicit_confirmation_cancel': 'passed',
                 'snippet_default_paste_without_return': 'passed',

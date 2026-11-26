@@ -108,3 +108,5 @@ python3 scripts/capture-ui-diff/capture.py app
 `SM-16/25/27` 读取真实 TerminalView 的 `ui-ax` 接口，验证 AXTextArea/名称、可见 VT 文本、UTF-16 长度及聚焦 pane；在单终端/分屏的真实 PTY 中等待一个字节，先聚焦 Find 再点击输出，并由原生 Space 事件验证首键恰好到达原 pane、没有写进 Find。另存 `SM-<ID>-ax.json` 和 `SM-<ID>-focus.png`；这些结果验证原生接口和键盘路由，不代表已实际验收 VoiceOver 朗读。
 
 `SM-59/118` 在真实 VNC / 经 SSH 隧道的 RDP 画布上核对原生名称、提示、焦点与 2px 蓝环；Palette 接管键盘时蓝环关闭，Escape 后恢复，RDP 的下一次原生 Return 确认到达实际协议服务。另存 `SM-<ID>-focused.png` / `-unfocused.png` / `-ax.json`。原生 key-view loop 另有隔离 AppKit 回归，不修改系统键盘导航设置。
+
+`SM-92/93/112` 验证原生提示框的初始输入焦点、UTF-16 预填选区、首个真实 Space 和 Escape 取消；重开后保留预填值，SM-92 用原生 Return 完成真实重命名，SM-93 用原生 Return 创建默认目录。`ui-focus-info` 仅额外报告选区范围。带明确“取消/关闭”按钮的 NSAlert 在字段编辑器拥有焦点时也消费 Escape；危险确认的 Return 仍按既有显式确认规则处理。

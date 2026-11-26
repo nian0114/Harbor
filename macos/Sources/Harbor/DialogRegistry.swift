@@ -17,16 +17,19 @@ final class DialogRegistry {
                  waitForDismissal: Bool = false,
                  dismissOnEscape: Bool = false,
                  done: @escaping (Bool) -> Void) {
+        let initialInput = alert.accessoryView.flatMap { Self.firstInput(in: $0) }
         if let av = alert.accessoryView {
             Self.sizeAccessory(av)
             registerFields(av)
         }
+        if let initialInput { alert.window.initialFirstResponder = initialInput }
         // NSAlert's automatic Escape mapping is lost when Cancel is also the
         // Return default. Handle both keys on the active alert, before a field
         // editor or the underlying terminal can consume them.
         var cancelKeys: Any?
         let explicitCancellation = requiresExplicitAction && alert.buttons.count >= 2
-        if explicitCancellation ||
+        let cancelIndex = alert.buttons.firstIndex { $0.title == L("取消") || $0.title == L("关闭") }
+        if explicitCancellation || cancelIndex != nil ||
             (dismissOnEscape && !alert.buttons.isEmpty) {
             if explicitCancellation {
                 alert.buttons[0].keyEquivalent = ""
@@ -38,7 +41,7 @@ final class DialogRegistry {
                       event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                       (explicitCancellation ? [UInt16(53), 36, 76] : [UInt16(53)])
                         .contains(event.keyCode) else { return event }
-                alert.buttons[explicitCancellation ? 1 : 0].performClick(nil)
+                alert.buttons[explicitCancellation ? 1 : (cancelIndex ?? 0)].performClick(nil)
                 return nil
             }
         }
@@ -60,6 +63,20 @@ final class DialogRegistry {
             } else { done(r == .alertFirstButtonReturn) }
         }
         tracked.append((alert.window, kind))
+        // The accessory belongs to the sheet, never its presenting window.
+        if let initialInput, alert.window.isVisible, alert.window.attachedSheet == nil {
+            alert.window.makeFirstResponder(initialInput)
+            (initialInput as? NSTextField)?.selectText(nil)
+        }
+    }
+
+    private static func firstInput(in view: NSView) -> NSView? {
+        guard !view.isHidden else { return nil }
+        if let field = view as? NSTextField, field.isEditable, field.isEnabled { return field }
+        if let text = view as? NSTextView, text.isEditable { return text }
+        if let scroll = view as? NSScrollView, let document = scroll.documentView,
+           let input = firstInput(in: document) { return input }
+        return view.subviews.lazy.compactMap { firstInput(in: $0) }.first
     }
 
     /// AppKit may invoke completion while the closing sheet is still attached.
