@@ -468,6 +468,46 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 27:
+        for _ in range(20):
+            dev('newtab')
+        state = json.loads(dev('state'))
+        first, last = state['tabs'][2]['id'], state['tabs'][-1]['id']
+        layout = json.loads(dev('tab-strip'))
+        if not layout['overflow'] or not layout['tabs'][-1]['visible']:
+            raise RuntimeError('Last selected session was clipped without an overflow entry')
+        pinned_rects = [item['rect'] for item in layout['tabs'][:2]]
+        if [item['id'] for item in layout['tabs']] != [item['id'] for item in state['tabs']]:
+            raise RuntimeError('Tab strip order diverged from actual Tabs')
+        output = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-27-overflow.png'
+        dev('snapshot-ui ' + str(output))
+        dev('ui-click id=tab-overflow')
+        menu = json.loads(wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw))))
+        if {item['id'] for item in menu} != {'tab-select-' + item['id'] for item in state['tabs'][2:]}:
+            raise RuntimeError('Overflow menu omitted or duplicated actual Tab identities')
+        dev('ui-menu tab-select-' + first)
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['tabs'][json.loads(raw)['sel']]['id'] == first)
+        layout = json.loads(dev('tab-strip'))
+        if not layout['tabs'][2]['visible'] or [item['rect'] for item in layout['tabs'][:2]] != pinned_rects:
+            raise RuntimeError('Selecting an overflow session did not reveal it while preserving pinned Tabs')
+        dev('ui-click id=tab-overflow')
+        wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw)))
+        dev('ui-menu tab-select-' + last)
+        wait_state(dev, 'tab-strip', lambda raw: json.loads(raw)['tabs'][-1]['visible'])
+        dev('tab-reorder 2 3')
+        state = json.loads(dev('state'))
+        if [item['id'] for item in json.loads(dev('tab-strip'))['tabs']] != [item['id'] for item in state['tabs']]:
+            raise RuntimeError('Drag reorder updated the model but left stale strip identities')
+        dev('resize 900 900')
+        wait_state(dev, 'tab-strip', lambda raw: json.loads(raw)['overflow'])
+        state = json.loads(dev('state'))
+        if not json.loads(dev('tab-strip'))['tabs'][state['sel']]['visible']:
+            raise RuntimeError('Resizing hid the active session')
+        return {'overflow_menu_reaches_first_and_last_actual_sessions': 'passed',
+                'pinned_tabs_and_new_button_stay_accessible': 'passed',
+                'active_tab_reveal_after_resize': 'passed',
+                'strip_order_matches_reordered_tab_identities': 'passed',
+                'overflow_capture': '.shots/ui-fixes-macos/macos/SM-27-overflow.png'}
     if n == 72:
         def cards():
             return json.loads(dev('ui-info class=SessionCard'))

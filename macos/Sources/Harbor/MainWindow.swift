@@ -88,6 +88,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             guard let self else { return }
             let t = self.tabs.remove(at: a)
             self.tabs.insert(t, at: b)
+            self.strip.tabs = self.tabs
             self.select(b)
         }
         vaultTab.sidebar.onSelect = { [weak self] i in self?.showSection(i) }
@@ -140,7 +141,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         let leaf = TermTab.local(rows: 24, cols: 80)
         let t = WsTab(leaf: leaf)
         tabs.append(t)
-        t.onChange = { [weak self] in self?.strip.needsDisplay = true }
+        t.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs
         select(tabs.count - 1)
         applySettings()
@@ -169,7 +170,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                 l.onChange?()
             }
         }
-        strip.needsDisplay = true
+        strip.reloadMetadata()
     }
     // ---------------- FR-12 viewer tab ----------------
 
@@ -334,7 +335,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func openDesktop(hostId: String, title: String) {
         let leaf = DesktopTab(hostId: hostId, title: title)
         tabs.append(leaf)
-        leaf.onChange = { [weak self] in self?.strip.needsDisplay = true }
+        leaf.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs
         select(tabs.count - 1)
         applySettings()
@@ -358,7 +359,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                           window: self, title: title)
         let t = WsTab(leaf: leaf)
         tabs.append(t)
-        t.onChange = { [weak self] in self?.strip.needsDisplay = true }
+        t.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs
         select(tabs.count - 1)
         applySettings()
@@ -375,7 +376,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         guard !leaves.isEmpty else { return }
         let t = WsTab(leaves: leaves)
         tabs.append(t)
-        t.onChange = { [weak self] in self?.strip.needsDisplay = true }
+        t.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs
         select(tabs.count - 1)
         applySettings()
@@ -401,12 +402,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if selWs == nil { ensureWorkspace() }
         _ = selWs?.splitFocused(horizontal: h)
         applySettings()
-        strip.needsDisplay = true
+        strip.reloadMetadata()
     }
     func wsClosePane() {
         if let ws = selWs {
             ws.closeFocused()
-            strip.needsDisplay = true
+            strip.reloadMetadata()
         } else {
             closeTab(selTab)   // 单 pane：关 pane = 关 tab（对齐 linux）
         }
