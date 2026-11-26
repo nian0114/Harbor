@@ -38,6 +38,10 @@ ALLOWLIST = [
      'msgid passthrough assertion compares output to the raw msgid'),
     ('macos/Tests/HarborTests/LangTests.swift', '"中文"',
      'msgid passthrough assertion compares output to the raw msgid'),
+    ('macos/Tests/HarborTests/HostGroupsTests.swift', '"全部"',
+     'persisted user group name testing collisions with a built-in filter label'),
+    ('macos/Tests/HarborTests/HostGroupsTests.swift', '"SSH 隧道"',
+     'persisted user group name testing collisions with a built-in filter label'),
 ]
 
 def scan(src):
