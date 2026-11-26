@@ -193,14 +193,20 @@ final class VaultTab: TermTab {
     /// dev hook 找页面（page(HostsPage.self) 走 contentCard 子树）
     /// SFTP 连接失败卡“编辑主机”入口：临时 HostStore 取 rec → 同
     /// hosts 页的编辑 sheet（HostForm + apply 写回同一对象）。
-    func editHostById(_ id: String) {
-        guard let w = view.window else { return }
+    func editHostById(_ id: String, in parent: NSWindow) {
+        // The Vault view is detached while SSH/SFTP is visible. The caller's
+        // window remains the presentation anchor even when no HostsPage exists.
+        let w = DialogRegistry.sheetParent(for: parent)
         let store = HostStore()
         store.reload()
         guard let h = store.hosts.first(where: { $0.id == id }) else {
+            let alert = NSAlert()
+            alert.messageText = L("主机对象不存在或已删除")
+            alert.addButton(withTitle: L("关闭"))
+            DialogRegistry.shared.present(alert: alert, kind: "host-missing", in: w) { _ in }
             return
         }
-        let sheet = NSWindow(
+        let sheet = HostEditorWindow(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
             styleMask: [.borderless], backing: .buffered, defer: false)
         sheet.isOpaque = false
@@ -219,7 +225,10 @@ final class VaultTab: TermTab {
         }
         form.onCancel = { w.endSheet(sheet) }
         sheet.contentView = form
+        sheet.initialFirstResponder = form.initialField
         w.beginSheet(sheet) { _ in }
+        sheet.makeKey()
+        sheet.makeFirstResponder(form.initialField)
     }
 
     func page<T: NSView>(_ t: T.Type) -> T? {

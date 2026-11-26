@@ -317,6 +317,7 @@ def mac_recipe(n, dev, data):
             if command != 'ssh-fixture':
                 gate=Gate(port,delay=3 if command.endswith('delay') else 0,
                           interval=.03 if command.endswith('throttle') else 0)
+                variables['ssh_gate'] = gate
                 dev.resources.callback(gate.close)
                 port=gate.port
             variables['ssh_server']=server
@@ -678,6 +679,71 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Local Connect incorrectly entered SSH authentication')
         return {'local_edit_cancel_save_and_hidden_field_preservation': 'passed',
                 'local_connect_runs_actual_local_pty': 'passed'}
+    if n in (14, 114):
+        sftp = n == 114
+        original_id = variables['ssh_host']
+        original = next(h for h in json.loads(dev('hosts')) if h['id'] == original_id)
+        accepted = len(variables['ssh_gate'].sockets)
+        edit_button = 'sftp-edit-host-0' if sftp else 'conn-stage-edit-host'
+        dev('ui-click id=' + edit_button)
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: bool(json.loads(raw)))
+        if json.loads(dev('ui-info id=hf-alias'))[0]['text'] != original['name']:
+            raise RuntimeError('Connecting editor opened the wrong target')
+        dev('dialog-fill hf-alias Cancelled connecting edit')
+        dev('ui-focus id=hf-alias')
+        dev('postkey escape')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+        if next(h for h in json.loads(dev('hosts')) if h['id'] == original_id) != original:
+            raise RuntimeError('Escape from connecting editor modified the target')
+        if len(variables['ssh_gate'].sockets) != accepted:
+            raise RuntimeError('Opening or cancelling the connecting editor retried the connection')
+
+        server = variables['ssh_server']
+        # Fail authentication against this generated service; do not depend on
+        # platform firewall behavior for a bound but non-listening TCP socket.
+        port = variables['ssh_port']
+        missing_key = data / 'missing-capture-key'
+        response = dev(f'mkobj host|name=Failed edit target|proto=ssh|address=127.0.0.1|port={port}#i'
+                       f'|user={server.user}|auth=key|identity_file={missing_key}|os=ubuntu')
+        target_id = re.search(r'\bid=(\S+)', response)[1]
+        dev(('sftp-pick 0 ' if sftp else 'connect ') + target_id)
+        if sftp:
+            wait_state(dev, 'sftp', lambda raw: 'pane0: state=conn' in raw and 'error=true' in raw)
+        else:
+            wait_state(dev, 'ui-info id=conn-error-title', lambda raw: bool(json.loads(raw)))
+        tab = json.loads(dev('state'))['sel']
+        tabs_count = len(json.loads(dev('state'))['tabs'])
+        dev('select-sidebar 5')  # Remove HostsPage, then return to the failed session.
+        dev('tab-sel ' + str(tab))
+        edit_button = 'sftp-edit-host-0' if sftp else 'conn-edit-host'
+        dev('ui-click id=' + edit_button)
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: bool(json.loads(raw)))
+        if json.loads(dev('ui-info id=hf-alias'))[0]['text'] != 'Failed edit target':
+            raise RuntimeError('Detached Vault editing did not preserve the failed target ID')
+        dev('dialog-fill hf-port ' + str(server.port))
+        dev('dialog-fill hf-idfile ' + str(server.key))
+        dev('dialog-fill hf-alias Repaired target')
+        dev('ui-click id=hf-save')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+        dev('ui-click id=' + ('sftp-retry-0' if sftp else 'conn-retry'))
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'tofu' for d in json.loads(raw)))
+        dev('dialog-press 信任并继续')  # Trust only this generated loopback fixture.
+        if sftp:
+            wait_state(dev, 'sftp', lambda raw: 'pane0: state=browse' in raw and 'host=' + target_id in raw)
+        else:
+            wait_state(dev, 'ui-info class=TerminalView', lambda raw: bool(json.loads(raw)))
+            dev(r'type echo HB""SSH19\n')
+            wait_state(dev, 'gridinfo', lambda raw: 'HBSSH19' in raw)
+        hosts = json.loads(dev('hosts'))
+        repaired = next(h for h in hosts if h['id'] == target_id)
+        if repaired['port'] != server.port or repaired['name'] != 'Repaired target' or next(
+                h for h in hosts if h['id'] == original_id) != original:
+            raise RuntimeError('Editing/retrying changed another target or ignored the saved target')
+        if len(json.loads(dev('state'))['tabs']) != tabs_count:
+            raise RuntimeError('Editing or retrying unexpectedly created another tab')
+        return {'transport': 'SFTP' if sftp else 'SSH',
+                'connecting_edit_escape_without_retry': 'passed',
+                'detached_vault_failure_edit_and_same_target_retry': 'passed'}
     if n == 69:
         item = json.loads(dev('notifs'))[0]
         state = json.loads(dev('state'))

@@ -684,7 +684,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         eb.target = self
         eb.action = #selector(editHost)
         eb.translatesAutoresizingMaskIntoConstraints = false
-        eb.isHidden = true
+        eb.isHidden = connHostId == nil
+        eb.setAccessibilityIdentifier("sftp-edit-host-\(side)")
         editBtn = eb
         foot.addSubview(eb)
         sizeBtn(eb, sm: false)
@@ -730,7 +731,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
     private func connReset() {
         hadError = false
-        editBtn?.isHidden = true
+        editBtn?.isHidden = connHostId == nil
         logBox?.arrangedSubviews.forEach {
             logBox?.removeArrangedSubview($0); $0.removeFromSuperview()
         }
@@ -1821,7 +1822,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         table.selectedRowIndexes.forEach {
             if $0 < shown.count { sel.append(shown[$0].name) }
         }
-        return "state=\(state) local=\(isLocal) cwd=\(cwd ?? "-") "
+        return "state=\(state) local=\(isLocal) cwd=\(cwd ?? "-") host=\(hostId ?? "-") error=\(hadError) "
              + "items=\(items.count) shown=\(shown.count) "
              + "hidden=\(showHidden) sel=\(sel.joined(separator: ",")) "
              + "filter='\(filterEntry.stringValue)'"

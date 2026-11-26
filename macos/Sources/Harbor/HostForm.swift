@@ -2,6 +2,12 @@ import AppKit
 import CHarbor
 import HarborKit
 
+/// A borderless host form must still receive typing and Escape while attached.
+final class HostEditorWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 /// 新建/编辑主机表单（对齐 prototype .modal + PRD FR-01/FR-07 全部字段）：
 /// 520px 圆角白底弹窗，顶部标题 + × 关闭；标签在上方、两栏 field-row；
 /// 底部 E2EE hintbox + 取消 / 保存按钮条。
@@ -61,6 +67,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     override func cancelOperation(_ sender: Any?) { cancel() }
+    var initialField: NSTextField { aliasF }
 
     /// 内容布局游标
     private var y: CGFloat = 0

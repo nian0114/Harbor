@@ -184,7 +184,7 @@ final class DevServer {
         case "ui-windows":
             let items: [[String: Any]] = NSApp.windows.map { window in
                 ["class": String(describing: type(of: window)), "visible": window.isVisible,
-                 "modal": window === NSApp.modalWindow, "sheet": window.isSheet,
+                 "modal": window === NSApp.modalWindow, "sheet": window.isSheet, "key": window.isKeyWindow,
                  "number": window.windowNumber, "frame": NSStringFromRect(window.frame)]
             }
             let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
