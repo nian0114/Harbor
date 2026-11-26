@@ -464,6 +464,32 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 16:
+        dev('newtab')
+        dev('newtab')
+        state = json.loads(dev('state'))
+        first, second, active = [tab['id'] for tab in state['tabs'][-3:]]
+        dev('tab-close 2')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'close-tab' for d in json.loads(raw)))
+        dev('tab-reorder 2 3')
+        dev('tab-sel 4')
+        dev('dialog-press 关闭')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == 4)
+        state = json.loads(dev('state'))
+        ids = [tab['id'] for tab in state['tabs']]
+        if first in ids or second not in ids or state['tabs'][state['sel']]['id'] != active:
+            raise RuntimeError('Closing after reorder changed the wrong Tab or active identity')
+        dev('tab-sel 2')
+        dev('tab-close 2')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'close-tab' for d in json.loads(raw)))
+        dev('dialog-press 关闭')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == 3)
+        state = json.loads(dev('state'))
+        if state['sel'] != 1 or second in [tab['id'] for tab in state['tabs']]:
+            raise RuntimeError('Closing the active Tab did not select its predecessor')
+        return {'tab_close_confirmation_binds_original_identity_after_reorder': 'passed',
+                'closing_earlier_tab_preserves_active_object': 'passed',
+                'closing_active_tab_selects_predecessor': 'passed'}
     if n == 45:
         import csv
         rows = json.loads(dev('logs-state'))
