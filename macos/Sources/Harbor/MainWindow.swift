@@ -211,8 +211,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
     }
 
+    func closeTab(id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        closeTab(index)
+    }
     func closeTab(_ i: Int) {
-        guard i < tabs.count, tabs[i].closable else { return }   // pinned 不可关
+        guard tabs.indices.contains(i), tabs[i].closable else { return }   // pinned 不可关
         let t = tabs[i]
         if t is ShareTab { closeTabNow(i); return }  // viewer 无确认
         if t.running {
@@ -224,20 +228,26 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             DialogRegistry.shared.present(alert: a, kind: "close-tab",
                                           in: self) { [weak self] ok in
                 guard ok, let self else { return }
-                self.closeTabNow(i)
+                guard let current = self.tabs.firstIndex(where: { $0.id == t.id }) else { return }
+                self.closeTabNow(current)
             }
             return
         }
         closeTabNow(i)
     }
     private func closeTabNow(_ i: Int) {
-        guard i < tabs.count, tabs[i].closable else { return }
+        guard tabs.indices.contains(i), tabs[i].closable else { return }
         let t = tabs[i]
+        let selected = tabs.indices.contains(selTab) ? tabs[selTab].id : nil
         t.kill()
         t.view.removeFromSuperview()
         tabs.remove(at: i)
         strip.tabs = tabs
-        select(min(selTab, tabs.count - 1))
+        if selected != t.id, let index = tabs.firstIndex(where: { $0.id == selected }) {
+            select(index)
+        } else {
+            select(max(0, min(i - 1, tabs.count - 1)))
+        }
     }
     @objc func toggleSidebar() {
         // prototype：仅 Vault tab 激活时切换侧栏；会话 tab 上无操作
