@@ -120,6 +120,8 @@ class TermTab: NSObject {
     func dismissDrawer() -> Bool { false }
     /// snippet scope / watch 主机规则用的 host id；Local → nil。
     var wsHostId: String? { nil }
+    var originatingHostID: String?
+    var referencedHostIDs: Set<String> { Set([wsHostId, originatingHostID].compactMap { $0 }) }
 
     /// 工作区叶覆盖返回全部叶 session；会话页返回自身。
     var allSessions: [Session] { session.map { [$0] } ?? [] }
@@ -359,6 +361,9 @@ final class WsTab: TermTab {
     override var notificationTargetIDs: [UUID] { [id] + ws.leavesList.map(\.id) }
     override var allSessions: [Session] {
         ws.leavesList.compactMap { $0.session } }
+    override var referencedHostIDs: Set<String> {
+        Set(ws.leavesList.flatMap { $0.referencedHostIDs })
+    }
     let ws: Workspace
 
     init(leaf: TermTab) {

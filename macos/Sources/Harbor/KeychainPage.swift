@@ -448,13 +448,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         a.alertStyle = .warning
         DialogRegistry.shared.present(alert: a, kind: "kdel",
                                       in: window) { [weak self] ok in
-            guard ok, let self, let vv = Vault.shared.vault else { return }
-            if it.kind == "key" {
-                _ = hb_vault_delete_key_cascade(vv, it.id, nil, nil)
-            } else {
-                _ = hb_vault_delete(vv, it.id)
-            }
-            self.reload()
+            guard ok, let self else { return }
+            DeletionFeedback.delete(id: it.id, type: it.kind, title: it.name, from: self,
+                didChange: { [weak self] in self?.reload() })
         }
     }
 

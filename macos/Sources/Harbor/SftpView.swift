@@ -3108,6 +3108,12 @@ final class SftpView: NSView {
             }
         }
     }
+    func disconnect(hostID: String) {
+        for pane in panes where pane.hostId == hostID || pane.connHostId == hostID {
+            pane.teardownConn()
+            pane.setState(.select)
+        }
+    }
     func closeMenus() { for p in panes { p.closeActions() } }
     func dismissMenu() -> Bool {
         guard let pane = panes.first(where: { $0.isMenuOpen }) else { return false }

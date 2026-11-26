@@ -1675,7 +1675,7 @@ final class DevServer {
         return p.devSetGroup(id: String(kv[0]),
                              group: String(kv[1])) ? "OK" : "ERR no host"
     }
-    /// `host-del <id>`：选中并删除（弹撤销对话框）
+    /// `host-del <id>`：选中并请求删除（前置确认 + 非阻塞撤销）。
     private func cmdHostDel(_ arg: String) -> String {
         guard let p = page(HostsPage.self) else { return "ERR no page" }
         return p.devDelete(id: arg) ? "OK" : "ERR no host"

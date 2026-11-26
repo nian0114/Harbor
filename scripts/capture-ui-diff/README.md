@@ -85,4 +85,6 @@ python3 scripts/capture-ui-diff/capture.py app
 
 `SM-09/23/25/33/67/69` 额外验证全局 Escape、原生只读设置 sheet 关闭、程序切 Tab 清通知及焦点恢复。`SM-25` 在真实 Local PTY 内读取原始字节，验证关闭浮层的 Escape 不进入终端，而无浮层时仍可发送 Escape。只读 DEBUG 命令 `ui-focus-info` 返回当前 firstResponder 的类型、原始输入控件 ID（解析共享 field editor）和窗口号，不修改焦点。
 
+`SM-87/88/89/90/91` 保留删除前确认图，并额外输出 `SM-<ID>-undo.png`。行为验证覆盖取消/Escape、支持时的关闭按钮、数据库失败回滚、跨页面非阻塞 Undo 和原字段/加密 secret 恢复；SM-87 使用真实 SSH/SFTP 与无关 Local PTY 验证删除只关闭目标会话，撤销不重开会话；SM-88 验证密钥级联引用恢复；SM-90 等待真实 9 秒过期。SFTP 的 `SM-95/135` 沿用原有文件删除事务回归。
+
 运行 `python3 scripts/capture-ui-diff/tests/test_cleanup.py` 可验证 PTY 退出时迟到的 shell history 写入不会把有效 PNG 误记为 blocked；临时目录只对 ENOTEMPTY/EBUSY 做有时限重试，权限错误仍报告失败。

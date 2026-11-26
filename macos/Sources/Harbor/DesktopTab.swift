@@ -290,6 +290,7 @@ final class RdCanvasView: NSView {
 /// 连接进度 → 桌面；断线 → 旧帧 + 倒计时自动重连；
 /// 隧道 = tab 私有 ConnCtl(.forward) 临时 local 转发 127.0.0.1:0。
 final class DesktopTab: TermTab, ConnDelegate {
+    override var referencedHostIDs: Set<String> { [hostId] }
     override var sessionListState: SessionListState {
         if connected { return .ready }
         if boTimer != nil { return .reconnecting }
