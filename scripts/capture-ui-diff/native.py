@@ -615,7 +615,41 @@ def verify_mac_behavior(n, dev, data, variables):
             time.sleep(.1)
         if variables['rdp_server'].last != 'whoami':
             raise RuntimeError('RDP palette target did not receive remote keyboard input')
-        return {'palette_stored_local_real_pty': 'passed',
+        def selected_section(index):
+            entries = json.loads(dev('ui-info class=SideItem'))
+            selected = [entry['id'] for entry in entries if entry.get('selected')]
+            if selected != ['sidebar-section-' + str(index)]:
+                raise RuntimeError('Sidebar route did not select exactly the active section: ' + str(selected))
+        dev('action settings')
+        selected_section(7)
+        dev('pal-open')
+        dev('pal-type Logs')
+        entries = dev('pal-items').splitlines()
+        index = next(i for i, line in enumerate(entries) if line.endswith('|5') and '|section|' in line)
+        dev('pal-enter ' + str(index))
+        selected_section(5)
+        dev('ui-click id=sidebar-account')
+        selected_section(8)
+        account_capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-67-account.png'
+        dev('snapshot-ui ' + str(account_capture))
+        # Route changes close the window-level drawer and the palette.
+        dev('select-sidebar 0')
+        dev('host-sel ' + variables['local_host'])
+        if not json.loads(dev('ui-info class=HostDrawer')):
+            raise RuntimeError('Drawer setup was not visible')
+        dev('action settings')
+        selected_section(7)
+        if json.loads(dev('ui-info class=HostDrawer')):
+            raise RuntimeError('Changing section left the old drawer attached')
+        dev('pal-open')
+        dev('select-sidebar 0')
+        selected_section(0)
+        if 'open=false' not in dev('pal-state'):
+            raise RuntimeError('Changing section left the palette open')
+        return {'settings_palette_and_signed_out_account_sidebar_selection': 'passed',
+                'section_change_closes_drawer_and_palette': 'passed',
+                'signed_out_account_capture': '.shots/ui-fixes-macos/macos/SM-67-account.png',
+                'palette_stored_local_real_pty': 'passed',
                 'palette_saved_ssh_real_connection_and_input': 'passed',
                 'palette_vnc_real_rfb_framebuffer': 'passed',
                 'palette_rdp_ssh_tunnel_framebuffer_and_input': 'passed'}

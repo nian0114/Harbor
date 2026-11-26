@@ -132,9 +132,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         NotifyCenter.shared.clear()
         tabs = [vaultTab, sftpTab]
         strip.tabs = tabs
-        select(0)
-        vaultTab.sidebar.select(8)
-        vaultTab.showSection(8)
+        showSection(8)
         applySettings()
     }
 
@@ -437,10 +435,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         case .host:
             openSSH(hostId: it.id, quickTarget: nil, title: it.title)
         case .section:
-            if let i = Int(it.id) {
-                select(0); vaultTab.showSection(i)
-                vaultTab.sidebar.select(i)
-            }
+            if let i = Int(it.id) { showSection(i) }
         case .snippet:
             sendSnippet(id: it.id)
         case .cmd:
@@ -454,8 +449,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         case "broadcast":  wsBroadcast()
         case "focus":      wsFocusMode()
         case "export-logs": exportLogs()
-        case "appearance": select(0); vaultTab.showSection(7)
-                           vaultTab.sidebar.select(7)
+        case "appearance": showSection(7)
         default: break
         }
     }
@@ -654,6 +648,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     /// 侧栏选区 → 切到 Vault tab 并展示分区（dev select-sidebar 同路）。
     func showSection(_ i: Int) {
         guard i >= 0 && i < kSections.count else { return }
+        Palette.closeCurrent()
         if selTab != 0 { select(0) }
         vaultTab.showSection(i)
     }

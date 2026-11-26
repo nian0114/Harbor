@@ -234,9 +234,7 @@ final class DevServer {
         case "closetab":
             win?.closeTab(win?.selTab ?? 0); return "OK"
         case "select-sidebar":
-            if let i = Int(arg) {
-                win?.vaultTab.sidebar.select(i)
-                win?.showSection(i) }
+            if let i = Int(arg) { win?.showSection(i) }
             return "OK"
         case "action": return cmdAction(arg)
         case "select": return cmdSelect(arg)
@@ -767,6 +765,9 @@ final class DevServer {
                 item["selected"] = popup.indexOfSelectedItem
             }
             if let control = view as? NSControl { item["enabled"] = control.isEnabled }
+            if view.accessibilityIdentifier().hasPrefix("sidebar-section-") {
+                item["selected"] = view.isAccessibilitySelected()
+            }
             if let progress = view as? TransferProgressView {
                 item["fraction"] = progress.fraction
                 item["filledWidth"] = progress.filledWidth
