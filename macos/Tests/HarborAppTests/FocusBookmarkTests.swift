@@ -28,6 +28,39 @@ final class FocusBookmarkTests: XCTestCase {
         window.close()
     }
 
+    func testRestoresUTF16SelectionAfterAnotherFieldUsesTheSharedEditor() throws {
+        let window = window()
+        let original = NSTextField(string: "a🙂bcd"), overlay = NSTextField(string: "other input")
+        original.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
+        overlay.frame = NSRect(x: 0, y: 30, width: 200, height: 24)
+        window.contentView!.addSubview(original); window.contentView!.addSubview(overlay)
+        window.makeFirstResponder(original)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
+        let bookmark = FocusBookmark(window: window)
+        window.makeFirstResponder(overlay)
+        (window.firstResponder as? NSTextView)?.selectAll(nil)
+        XCTAssertTrue(bookmark.restore(in: window))
+        XCTAssertEqual((window.firstResponder as? NSTextView)?.selectedRange(), NSRange(location: 1, length: 2))
+        window.close()
+    }
+
+    func testSavedSelectionIsClampedIfTheOriginalValueShortens() throws {
+        let window = window()
+        let field = NSTextField(string: "abcdef")
+        field.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
+        window.contentView!.addSubview(field)
+        window.makeFirstResponder(field)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 4, length: 2))
+        let bookmark = FocusBookmark(window: window)
+        window.makeFirstResponder(nil)
+        field.stringValue = "a"
+        XCTAssertTrue(bookmark.restore(in: window))
+        XCTAssertEqual((window.firstResponder as? NSTextView)?.selectedRange(), NSRange(location: 1, length: 0))
+        window.close()
+    }
+
     func testDetachedHiddenAndMovedControlsCannotStealFocus() {
         let window = window(), other = self.window()
         let parent = NSView(), input = InputView()
