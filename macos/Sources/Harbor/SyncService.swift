@@ -1175,13 +1175,25 @@ final class SyncService {
         setState(.signedOut)
     }
 
-    func logout(_ wipe: Bool) {
+    @discardableResult
+    func logout(_ wipe: Bool) -> Bool {
+        if wipe {
+            guard let v = Vault.shared.vault, hb_vault_wipe(v) == HB_OK else {
+                lastErrorStr = L("本地数据擦除失败，账号尚未退出，请重试。")
+                emitChanged()
+                return false
+            }
+        }
         // 尽力通知服务端（响应忽略——本地无论如何登出）
         if token != nil, serverUrl != nil {
             http(serverUrl, "POST", "/v1/logout", "{}",
                  authed: false) { _, _, _ in }
         }
-        signOutLocal(wipe, nil)
+        signOutLocal(false, nil)
+        if wipe {
+            NotificationCenter.default.post(name: .hbVaultWiped, object: self)
+        }
+        return true
     }
 
     func confirmMerge(_ merge: Bool) {
@@ -1251,5 +1263,6 @@ final class SyncService {
 
 extension Notification.Name {
     static let hbSyncChanged = Notification.Name("hbSyncChanged")
+    static let hbVaultWiped = Notification.Name("hbVaultWiped")
     static let hbSyncShares = Notification.Name("hbSyncShares")
 }

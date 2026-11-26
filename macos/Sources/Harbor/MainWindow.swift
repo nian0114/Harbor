@@ -105,6 +105,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         ForwardMgr.shared.startAll()
         /* M6：实例化同步服务（lazy init → tryResume 恢复会话） */
         _ = SyncService.shared
+        NotificationCenter.default.addObserver(self, selector: #selector(vaultWiped),
+                                               name: .hbVaultWiped, object: nil)
         alignTrafficLights()
 
         // 主 runloop 卡顿计量（perf 验收用）
@@ -115,6 +117,24 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             if gap > self.maxRunloopStall { self.maxRunloopStall = gap }
             self.lastBeat = Date()
         }
+    }
+
+    @objc private func vaultWiped() {
+        // The wipe is committed before this event. No tab may retain sessions,
+        // remote files or secrets belonging to the erased Vault, including Local.
+        for tab in tabs where tab !== vaultTab && tab !== sftpTab {
+            tab.kill()
+            tab.view.removeFromSuperview()
+        }
+        sftpTab.sftp.resetAfterVaultWipe()
+        ForwardMgr.shared.stopAll()
+        NotifyCenter.shared.clear()
+        tabs = [vaultTab, sftpTab]
+        strip.tabs = tabs
+        select(0)
+        vaultTab.sidebar.select(8)
+        vaultTab.showSection(8)
+        applySettings()
     }
 
     func newLocalTab() {
