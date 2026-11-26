@@ -59,7 +59,7 @@ MAC = {
     64: (*LOCAL, "set theme ubuntu"),
     65: (*LOCAL, "set theme solarized"),
     66: ("set font_size 20", "set line_height 2.0", *section(7)),
-    67: ("pal-open",),
+    67: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-palette-local", "pal-open"),
     68: ("pal-open", f"pal-type {NO_MATCH}"),
     70: ("click bell",),
     92: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
@@ -373,12 +373,15 @@ def mac_recipe(n, dev, data):
         elif command == 'vnc-fixture':
             from fixtures import VNC
             server=VNC();dev.resources.callback(server.close)
+            variables['vnc_server'] = server
             variables['vnc_host']=object_id(dev(f'mkobj host|name=Local VNC fixture|proto=vnc|address=127.0.0.1|port={server.port}#i|os=vnc'))
             dev('select-sidebar 0')
         elif command == 'vnc-connect':
             dev('host-sel '+variables['vnc_host']);dev('click drawer-connect')
         elif command == 'wait-vnc':
             wait_state(dev,'rd',lambda raw:json.loads(raw).get('connected') and json.loads(raw).get('fbW',0)>0)
+        elif command == "seed-palette-local":
+            variables['local_host'] = object_id(dev('mkobj host|name=Palette Local fixture|proto=local|os=local'))
         elif command == "seed-hosts":
             # HARBOR_DEMO currently seeds Linux only. Seed equivalent local vault objects via dev.sock.
             for name, group, proto in (("10.10.21.84", "prod", "ssh"), ("10.88.2.11", "prod", "ssh"),
@@ -459,6 +462,55 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 67:
+        import shlex
+        hosts = {row['id']: row for row in json.loads(dev('hosts'))}
+        def execute(host):
+            before = len(json.loads(dev('state'))['tabs'])
+            dev('pal-open')
+            dev('pal-type ' + hosts[host]['name'])
+            items = dev('pal-items').splitlines()
+            index = next(i for i, line in enumerate(items) if line.rsplit('|', 1)[-1] == host)
+            dev('pal-enter ' + str(index))
+            wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before + 1)
+            wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
+        # A persisted Local host must produce a real local PTY, never an SSH attempt.
+        for key, name in [('local_host', 'local'), ('ssh_host', 'ssh')]:
+            execute(variables[key])
+            marker = data / ('palette-' + name + '.txt')
+            dev('type printf palette-' + name + ' > ' + shlex.quote(str(marker)) + r'\n')
+            wait_state(dev, 'state', lambda raw: marker.exists())
+            if marker.read_text() != 'palette-' + name:
+                raise RuntimeError('Palette did not deliver input over the expected ' + name + ' session')
+            if any(d['kind'] == 'tofu' for d in json.loads(dev('dialogs'))):
+                raise RuntimeError('Local/known SSH palette action used the wrong connection path')
+        execute(variables['vnc_host'])
+        wait_state(dev, 'rd', lambda raw: json.loads(raw).get('proto') == 'vnc'
+                   and json.loads(raw).get('connected') and json.loads(raw).get('fbW', 0) > 0)
+        execute(variables['rdp_host'])
+        deadline = time.monotonic() + 18
+        while time.monotonic() < deadline:
+            state = json.loads(dev('rd'))
+            if state.get('proto') == 'rdp' and state.get('connected') and state.get('fbW', 0) > 0:
+                break
+            if any(d['kind'] == 'rd-cert' for d in json.loads(dev('dialogs'))):
+                dev('dialog-press 信任此证书')
+            if state.get('errorShown'):
+                raise RuntimeError('Palette RDP connection failed: ' + str(state))
+            time.sleep(.1)
+        else:
+            raise RuntimeError('Palette RDP did not render the fixture desktop')
+        dev('rd-type whoami')
+        dev('postkey return')
+        deadline = time.monotonic() + 4
+        while variables['rdp_server'].last != 'whoami' and time.monotonic() < deadline:
+            time.sleep(.1)
+        if variables['rdp_server'].last != 'whoami':
+            raise RuntimeError('RDP palette target did not receive remote keyboard input')
+        return {'palette_stored_local_real_pty': 'passed',
+                'palette_saved_ssh_real_connection_and_input': 'passed',
+                'palette_vnc_real_rfb_framebuffer': 'passed',
+                'palette_rdp_ssh_tunnel_framebuffer_and_input': 'passed'}
     if n == 30:
         snippet = variables['snippet']
         def screen(index):
