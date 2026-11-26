@@ -195,6 +195,15 @@ final class DevServer {
             else { return "ERR no visible view" }
             window.makeKey()
             return window.makeFirstResponder(view) ? "OK" : "ERR cannot focus"
+        case "ui-select":
+            let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let index = Int(parts[1]),
+                  let popup = captureViews("id=" + parts[0]).first as? NSPopUpButton,
+                  popup.isEnabled, popup.itemArray.indices.contains(index)
+            else { return "ERR no enabled popup or item" }
+            popup.selectItem(at: index)
+            popup.sendAction(popup.action, to: popup.target)
+            return "OK"
         case "ui-panel-cancel":
             guard let panel = NSApp.windows.compactMap({ $0 as? NSSavePanel })
                 .first(where: { $0.isVisible }) else { return "ERR no visible file panel" }
@@ -746,12 +755,17 @@ final class DevServer {
     }
     private func cmdUIInfo(_ selector: String) -> String {
         let info: [[String: Any]] = captureViews(selector).map { view in
-            ["id": view.accessibilityIdentifier(),
+            var item: [String: Any] = ["id": view.accessibilityIdentifier(),
              "class": String(describing: type(of: view)),
              "text": (view as? NSButton)?.attributedTitle.string
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if let popup = view as? NSPopUpButton {
+                item["items"] = popup.itemTitles
+                item["selected"] = popup.indexOfSelectedItem
+            }
+            return item
         }
         let data = (try? JSONSerialization.data(withJSONObject: info)) ?? Data()
         return String(data: data, encoding: .utf8) ?? "[]"

@@ -16,7 +16,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let addrF = NSTextField()
     private let portF = NSTextField()
     private let userF = NSTextField()
-    private let groupF = NSTextField()
+    private let groupP = NSPopUpButton()
+    private var groupNames: [String] = [""]
     private let tagsF = NSTextField()
     private let authP = NSPopUpButton()
     private let pwF = NSSecureTextField()
@@ -296,10 +297,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         // 第 3 行：用户名 | 分组
         userF.setAccessibilityIdentifier("hf-user")
-        groupF.setAccessibilityIdentifier("hf-group")
+        reloadGroups()
+        groupP.setAccessibilityIdentifier("hf-group")
         fieldRow(
             (L("用户名"), styleInput(userF, placeholder: "root"), 1, nil),
-            (L("分组"), styleInput(groupF, placeholder: L("未分组")), 1, nil)
+            (L("分组"), styleSelect(groupP), 1, nil)
         )
 
         if isDesktop {
@@ -333,7 +335,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         content.frame = NSRect(x: 0, y: 0,
                                width: content.bounds.width, height: y + 8)
         rebuildJumpRows()
-        for f in [addrF, portF, keepF, aliasF, userF, groupF, tagsF, idFileF]
+        for f in [addrF, portF, keepF, aliasF, userF, tagsF, idFileF]
             where f.delegate == nil {
             f.delegate = self
         }
@@ -619,6 +621,14 @@ final class HostForm: NSView, NSTextFieldDelegate {
         }
         if let i = keyIds.firstIndex(of: sel) { keyP.selectItem(at: i) }
     }
+    private func reloadGroups() {
+        let selected = groupNames[safe: groupP.indexOfSelectedItem] ?? orig?.group ?? ""
+        groupNames = [""] + (Vault.shared.vault.flatMap { HostGroups.names(in: $0) } ?? [])
+        if !selected.isEmpty, !groupNames.contains(selected) { groupNames.append(selected) }
+        groupP.removeAllItems()
+        groupP.addItems(withTitles: [L("未分组")] + Array(groupNames.dropFirst()))
+        groupP.selectItem(at: groupNames.firstIndex(of: selected) ?? 0)
+    }
     private func reloadSnippets() {
         let sel = snippetP.selectedItem?.title
         snippetP.removeAllItems()
@@ -805,7 +815,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         if Set(errs.keys) != errShown {
             errShown = Set(errs.keys)
             let editing: NSTextField? = [addrF, portF, keepF, aliasF, userF,
-                                         groupF, tagsF, idFileF]
+                                         tagsF, idFileF]
                 .first { window?.firstResponder === $0.currentEditor() }
             rebuild()
             for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
@@ -834,7 +844,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         addrF.stringValue = h.address
         portF.stringValue = h.port > 0 ? "\(h.port)" : ""
         userF.stringValue = h.user
-        groupF.stringValue = h.group
+        if let index = groupNames.firstIndex(of: h.group) { groupP.selectItem(at: index) }
         tagsF.stringValue = h.tags.joined(separator: ",")
         idFileF.stringValue = h.identityFile
         keepF.stringValue = h.keepalive >= 0 ? "\(h.keepalive)" : ""
@@ -860,7 +870,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         h.address = addrF.stringValue
         h.port = Int(portF.stringValue) ?? 22
         h.user = userF.stringValue
-        h.group = groupF.stringValue
+        h.group = groupNames[safe: groupP.indexOfSelectedItem] ?? ""
         h.tags = tagsF.stringValue.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
