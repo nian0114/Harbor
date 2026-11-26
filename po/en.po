@@ -5469,3 +5469,9 @@ msgstr "Participants: %d · E2EE"
 
 msgid "当前版本不支持生成 FIDO2 密钥。"
 msgstr "This version does not support FIDO2 key generation."
+
+msgid "不能将文件或目录复制到自身。"
+msgstr "Cannot copy a file or directory onto itself."
+
+msgid "不能将目录复制到其子目录。"
+msgstr "Cannot copy a directory into one of its subdirectories."

@@ -22,5 +22,8 @@ let package = Package(
         .testTarget(name: "HarborTests",
                     dependencies: ["HarborKit", "CHarbor"],
                     path: "Tests/HarborTests"),
+        .testTarget(name: "HarborAppTests",
+                    dependencies: ["Harbor", "CHarbor"],
+                    path: "Tests/HarborAppTests"),
     ]
 )
