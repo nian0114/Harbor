@@ -46,7 +46,7 @@ MAC = {
     46: section(5, "seed-log", "click logs-csv", "wait-save-panel"),
     47: ("tab-sel 1",),
     49: (*SFTP, "local-pane 0 left", "local-pane 1 right"),
-    50: (*SFTP, "local-pane 0 left", "sftp-hidden 0 off", "sftp-filter 0 notes"),
+    50: (*SFTP, "local-pane 0 left", "sftp-hidden 0 off", "filter-ui"),
     51: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
     52: (*SFTP, "local-pane 0 left", "sftp-sel 0 0"),
     53: (*SFTP, "local-pane 0 left", f"sftp-filter 0 {NO_MATCH}"),
@@ -172,6 +172,7 @@ def wait_state(dev, command, predicate):
 
 def mac_recipe(n, dev, data):
     variables = {}
+    dev.after_capture = lambda: verify_mac_behavior(n, dev, data, variables)
     def object_id(raw):
         match = re.search(r"\bid=(\S+)", raw)
         if not match:
@@ -392,6 +393,13 @@ def mac_recipe(n, dev, data):
             dev(r"type exit\n")
             wait_state(dev, "state", lambda raw: not json.loads(raw)["tabs"][-1].get("running"))
             dev("select-sidebar 5")
+        elif command == "filter-ui":
+            (data / 'left/z-other.txt').write_text('filter fixture\n')
+            dev('sftp-op 0 refresh')
+            wait_state(dev, 'sftp', lambda raw: 'shown=2' in raw.split('pane1:')[0])
+            dev('click sftp-filter-0')
+            dev('dialog-fill sftp-filterfield-0 notes')
+            wait_state(dev, 'sftp', lambda raw: "filter='notes'" in raw and 'shown=1' in raw.split('pane1:')[0])
         elif command == "fixture-files":
             for side in ("left", "right"):
                 (data / side).mkdir()
@@ -425,6 +433,135 @@ def mac_recipe(n, dev, data):
             if actual.startswith('click '):actual='ui-click id='+actual[6:]
             dev(actual)
     return variables.get('surface')
+
+
+def verify_mac_behavior(n, dev, data, variables):
+    """Check real behavior after preserving the requested screenshot state."""
+    if n == 13:
+        from fixtures import command
+        dev('dialog-press 信任并继续')
+        wait_state(dev, 'gridinfo', lambda raw: bool(re.search(r'nonblank=[1-9]', raw)))
+        dev('select-sidebar 4')
+        records = json.loads(dev('known-state'))
+        known = next(row['id'] for row in records
+                     if row['host'] == '127.0.0.1' and row['port'] == variables['ssh_port'])
+        replacement = data / 'previous-host-key'
+        command(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', replacement])
+        previous_key = Path(str(replacement) + '.pub').read_text().split()[1]
+        previous_fp = command(['/usr/bin/ssh-keygen', '-lf', str(replacement) + '.pub']).split()[1]
+        dev(f'setfield {known}|key={previous_key}')
+        dev(f'setfield {known}|fingerprint={previous_fp}')
+        dev(f"setfield {known}|line=[127.0.0.1]:{variables['ssh_port']} ssh-ed25519 {previous_key}")
+        exported = data / 'known-verification'
+
+        def known_text():
+            dev('known-export ' + str(exported))
+            return exported.read_text()
+
+        before = known_text()
+        results = {'first_trust': 'passed'}
+        for action in ('disconnect', 'escape', 'close', 'return'):
+            dev('connect ' + variables['ssh_host'])
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'hk-changed' for d in json.loads(raw)))
+            if action == 'disconnect':
+                dev('dialog-press 断开')
+            elif action == 'close':
+                dev('dialog-press modal-close')
+            else:
+                dev('postkey ' + action)
+            wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'hk-changed' for d in json.loads(raw)))
+            if known_text() != before:
+                raise RuntimeError('Changed host key was persisted after ' + action)
+            results[action] = 'passed'
+        dev('connect ' + variables['ssh_host'])
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'hk-changed' for d in json.loads(raw)))
+        dev('dialog-press 仍然连接')
+        wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'hk-changed' for d in json.loads(raw)))
+        after = known_text()
+        if variables['ssh_server'].public.split()[1] not in after or after == before:
+            raise RuntimeError('Explicit trust did not persist the actual fixture host key')
+        results['explicit_continue'] = 'passed'
+        return {'hostkey_changed': results}
+    if n == 135:
+        source = data / 'left/notes.md'
+        expected = b'Harbor capture fixture\n'
+        if source.read_bytes() != expected:
+            raise RuntimeError('Deferred deletion changed the file before Undo expired')
+        dev('ui-click id=toast-action')
+        wait_state(dev, 'sftp', lambda raw: 'shown=1' in raw.split('pane1:')[0])
+        time.sleep(9.2)
+        if source.read_bytes() != expected:
+            raise RuntimeError('Undo did not preserve the original file past the deletion deadline')
+        return {'undo_preserves_file_past_deadline': 'passed'}
+    if n == 43:
+        import sqlite3
+        dev('dialog-fill snip-title Capture ownership regression')
+        dev('dialog-fill snip-body printf ownership-check')
+        dev('dialog-press 保存')
+        wait_state(dev, 'snip-state', lambda raw: any(
+            row['title'] == 'Capture ownership regression' for row in json.loads(raw)))
+        snippet = next(row['id'] for row in json.loads(dev('snip-state'))
+                       if row['title'] == 'Capture ownership regression')
+
+        def stored():
+            with sqlite3.connect('file:' + str(data / 'vault.db') + '?mode=ro', uri=True) as db:
+                row = db.execute('SELECT data FROM objects WHERE id=?', (snippet,)).fetchone()
+                return json.loads(row[0])
+
+        dev('ui-click id=snip-edit-' + snippet)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'snip-edit' for d in json.loads(raw)))
+        for _ in range(3):
+            dev('snip-mode snips')  # Reload the page while the real editor is open.
+        dev('dialog-fill snip-title Edited after reload')
+        dev('dialog-fill snip-body printf edited-after-reload')
+        dev('dialog-fill snip-run 1')
+        dev('dialog-press 保存')
+        wait_state(dev, 'snip-state', lambda raw: any(
+            row['title'] == 'Edited after reload' for row in json.loads(raw)))
+        saved = stored()
+        if (saved['title'], saved['body'], saved['scope'], saved['run']) != (
+                'Edited after reload', 'printf edited-after-reload', 'global', True):
+            raise RuntimeError('Snippet fields were not preserved across editor reloads')
+        dev('ui-click id=snip-edit-' + snippet)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'snip-edit' for d in json.loads(raw)))
+        dev('snip-mode snips')
+        dev('dialog-fill snip-title Must not be saved')
+        dev('dialog-press 取消')
+        if stored() != saved:
+            raise RuntimeError('Cancelling the Snippet editor changed the stored record')
+        return {'snippet_reload_save_and_cancel': 'passed'}
+    if n == 109:
+        from fixtures import command
+        dev('ui-panel-cancel')
+        wait_state(dev, 'ui-windows', lambda raw: not any(
+            w.get('visible') and w.get('class') == 'NSOpenPanel' for w in json.loads(raw)))
+        before = json.loads(dev('kc-list'))
+        fixtures = []
+        for name, passphrase in (('plain-key', ''), ('encrypted-key', 'capture-only-passphrase')):
+            path = data / name
+            command(['/usr/bin/ssh-keygen', '-q', '-t', 'ed25519', '-N', passphrase, '-f', path])
+            fixtures.append(path)
+            dev('kc-import-prompt ' + str(path))
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kimport' for d in json.loads(raw)))
+            dev('dialog-press 取消')
+            wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'kimport' for d in json.loads(raw)))
+            wait_state(dev, 'ui-windows', lambda raw: not any(
+                w.get('visible') and w.get('sheet') for w in json.loads(raw)))
+            if json.loads(dev('kc-list')) != before:
+                raise RuntimeError('Cancelling a private-key import created a Vault record')
+        dev('kc-import-prompt ' + str(fixtures[0]))
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kimport' for d in json.loads(raw)))
+        dev('dialog-press 导入')
+        wait_state(dev, 'kc-list', lambda raw: len(json.loads(raw)) == len(before) + 1)
+        return {'private_key_cancel_plain_and_encrypted': 'passed',
+                'explicit_empty_passphrase_import': 'passed'}
+    if n == 50:
+        dev('dialog-fill sftp-filterfield-0 z-other')
+        wait_state(dev, 'sftp', lambda raw: "filter='z-other'" in raw and 'shown=1' in raw.split('pane1:')[0])
+        dev('click sftp-filter-0')
+        wait_state(dev, 'sftp', lambda raw: "filter=''" in raw and 'shown=2' in raw.split('pane1:')[0])
+        return {'filter_button_and_live_editing': 'passed'}
+    return {}
 
 
 LINUX = {
