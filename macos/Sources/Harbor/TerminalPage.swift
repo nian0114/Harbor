@@ -87,6 +87,21 @@ class TermTab: NSObject {
         }
     }
 
+    var sessionListState: SessionListState {
+        guard let session else { return .connecting }
+        switch session.inputContext(pane: wsLeafId).state {
+        case .ended: return .ended
+        case .connecting: return .connecting
+        case .idle: return .idle
+        case .busy: return .busy
+        case .sensitive: return .sensitive
+        case .unknown: return .ready
+        }
+    }
+    var sessionListDetail: String { sessionListState.label }
+    var sessionListIcon: String { "local" }
+    var sessionListShared: Bool { shareOn }
+
     // ---- Workspace 叶钩子（对齐 Linux HbSessionPage 的面） ----
     /// pane-head 图标；Local=terminal，SSH=os tile。
     var wsIconName: String { "terminal" }
@@ -324,6 +339,21 @@ class TermTab: NSObject {
 /// 工作区 tab：tabs[] 里的会话页包装（对齐 Linux tab→workspace 壳）。
 /// term/session/title/statusDot 同步自焦点叶；running 为任一叶存活。
 final class WsTab: TermTab {
+    override var sessionListState: SessionListState {
+        let states = ws.leavesList.map(\.sessionListState)
+        if states.allSatisfy({ $0 == .ended }) { return .ended }
+        if states.allSatisfy({ $0 == .failed || $0 == .ended }) { return .failed }
+        if states.allSatisfy({ $0 == .connecting }) { return .connecting }
+        if states.contains(.busy) { return .busy }
+        return ws.paneCount == 1 ? ws.focusedLeaf?.sessionListState ?? .connecting : .ready
+    }
+    override var sessionListDetail: String {
+        if ws.paneCount == 1 { return ws.focusedLeaf?.sessionListDetail ?? sessionListState.label }
+        let mode = ws.broadcast ? L("Broadcast 开") : L("独立输入")
+        return String(format: L("%d 分屏 · %@"), ws.paneCount, mode) + " · " + sessionListState.label
+    }
+    override var sessionListIcon: String { ws.focusedLeaf?.sessionListIcon ?? "local" }
+    override var sessionListShared: Bool { ws.leavesList.contains { $0.sessionListShared } }
     override var notificationTargetIDs: [UUID] { [id] + ws.leavesList.map(\.id) }
     override var allSessions: [Session] {
         ws.leavesList.compactMap { $0.session } }

@@ -5706,3 +5706,39 @@ msgstr "Recorded locally; not included in account sync yet"
 
 msgid "同步范围未保存，请重试"
 msgstr "Sync scope was not saved. Try again."
+
+msgid "远程桌面 · 直连"
+msgstr "Remote desktop · Direct connection"
+
+msgid "远程桌面 · 隧道已建立"
+msgstr "Remote desktop · Tunnel established"
+
+msgid "建立 SSH 隧道…"
+msgstr "Establishing SSH tunnel…"
+
+msgid "终端已连接"
+msgstr "Terminal connected"
+
+msgid "空闲 · 等待输入"
+msgstr "Idle · Waiting for input"
+
+msgid "任务运行中"
+msgstr "Task running"
+
+msgid "等待安全输入"
+msgstr "Waiting for secure input"
+
+msgid "暂无会话"
+msgstr "No sessions"
+
+msgid "从 Hosts 建立连接，或新建 Local 终端 / Workspace 分屏。"
+msgstr "Connect from Hosts, or create a Local terminal or Workspace."
+
+msgid "关闭会话"
+msgstr "Close session"
+
+msgid "独立输入"
+msgstr "Independent input"
+
+msgid "%d 分屏 · %@"
+msgstr "%d panes · %@"

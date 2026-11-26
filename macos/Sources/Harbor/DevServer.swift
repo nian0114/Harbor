@@ -764,6 +764,7 @@ final class DevServer {
                 item["items"] = popup.itemTitles
                 item["selected"] = popup.indexOfSelectedItem
             }
+            if let label = view.accessibilityLabel() { item["label"] = label }
             if let control = view as? NSControl { item["enabled"] = control.isEnabled }
             if view.accessibilityIdentifier().hasPrefix("sidebar-section-") {
                 item["selected"] = view.isAccessibilitySelected()

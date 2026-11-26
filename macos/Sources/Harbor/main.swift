@@ -2,7 +2,7 @@ import AppKit
 import CHarbor
 import HarborKit
 
-// ---------- 侧栏分区（Linux 九区顺序）----------
+// ---------- 侧栏分区（保留既有九区索引，macOS 会话追加稳定路由）----------
 struct Section { let id: String; let icon: String; let title: String }
 // 与 linux/src/hb-vault-page.c 同 msgid：同一概念同一翻译源。
 var kSections: [Section] { [
@@ -15,6 +15,7 @@ var kSections: [Section] { [
     .init(id: "shared",     icon: "broadcast", title: L("共享会话")),
     .init(id: "appearance", icon: "palette",   title: L("外观与终端")),
     .init(id: "account",    icon: "cloud",     title: L("账号与同步")),
+    .init(id: "sessions",   icon: "terminal",  title: "Sessions"),
 ] }
 
 // ---------- 图标渲染：IconPath → tinted NSImage ----------

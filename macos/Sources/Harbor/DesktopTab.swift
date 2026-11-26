@@ -290,6 +290,18 @@ final class RdCanvasView: NSView {
 /// 连接进度 → 桌面；断线 → 旧帧 + 倒计时自动重连；
 /// 隧道 = tab 私有 ConnCtl(.forward) 临时 local 转发 127.0.0.1:0。
 final class DesktopTab: TermTab, ConnDelegate {
+    override var sessionListState: SessionListState {
+        if connected { return .ready }
+        if boTimer != nil { return .reconnecting }
+        if stageErrCard?.isHidden == false { return .failed }
+        return .connecting
+    }
+    override var sessionListDetail: String {
+        if connected { return useTunnel ? L("远程桌面 · 隧道已建立") : L("远程桌面 · 直连") }
+        if sessionListState == .connecting && useTunnel { return L("建立 SSH 隧道…") }
+        return sessionListState.label
+    }
+    override var sessionListIcon: String { proto }
     private let hostId: String
     private var proto = "vnc"
     /// 主机快照（linux load_host → p->h*）

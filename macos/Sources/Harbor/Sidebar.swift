@@ -47,16 +47,27 @@ final class SidebarView: NSView {
         stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
-        for (i, s) in kSections.enumerated() {
+        // Keep stable routing indices; display the session index next to Hosts.
+        let order = kSections.indices.sorted { a, b in
+            func rank(_ index: Int) -> Int {
+                if kSections[index].id == "sessions" { return 1 }
+                return index == 0 ? 0 : index + 1
+            }
+            return rank(a) < rank(b)
+        }
+        var routedItems: [Int: SideItem] = [:]
+        for i in order {
+            let s = kSections[i]
             let it = SideItem(index: i, icon: s.icon, title: s.title)
             it.onTap = { [weak self] idx in
                 self?.select(idx)
                 self?.onSelect?(idx)
             }
-            items.append(it)
+            routedItems[i] = it
             stack.addArrangedSubview(it)
             it.heightAnchor.constraint(equalToConstant: 34).isActive = true
         }
+        items = kSections.indices.compactMap { routedItems[$0] }
         // 账户页脚：未登录 / 点击登录 → 登录后显示邮箱与同步状态（M6）
         let foot = NSButton()
         foot.title = ""
@@ -119,8 +130,7 @@ final class SidebarView: NSView {
         }
     }
     @objc private func accountTap() {
-        // 账户是侧栏最后一个分区
-        onSelect?(kSections.count - 1)
+        if let index = kSections.firstIndex(where: { $0.id == "account" }) { onSelect?(index) }
     }
     private func refreshAccount() {
         let s = SyncService.shared

@@ -5,7 +5,7 @@ import time
 
 
 NO_MATCH = "no-match-ui-capture"
-MAC_NATIVE_EQUIVALENTS = {54}  # Native picker; provenance retains the Android reference.
+MAC_NATIVE_EQUIVALENTS = {54, 72}  # macOS equivalents retain the original Android reference in provenance.
 
 
 def section(index, *commands, sheet=False):
@@ -64,6 +64,7 @@ MAC = {
     67: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-palette-local", "pal-open"),
     68: ("pal-open", f"pal-type {NO_MATCH}"),
     70: ("click bell",),
+    72: (*WORKSPACE, "newtab", "wait-local", "select-sidebar 9"),
     92: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
     93: (*SFTP, "local-pane 0 left", "sftp-op 0 mkdir", "sheet"),
     94: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 chmod", "sheet"),
@@ -153,6 +154,9 @@ MAC_BLOCKED[81] = (
 def fixture_provenance(n):
     steps = MAC[n]
     fixtures = []
+    if n == 72:
+        fixtures.append({'platform_variant': 'macOS Sessions list, approved for this version',
+                         'prototype_reference': 'SM-72 is an Android reference; macOS now has its own public Sessions navigation'})
     if n == 54:
         fixtures.append({'platform_variant': 'macOS native transfer target picker',
                          'prototype_reference': 'SM-54 is an Android reference; this capture exercises the macOS entry'})
@@ -464,6 +468,70 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 72:
+        def cards():
+            return json.loads(dev('ui-info class=SessionCard'))
+        def card_label(tab_id):
+            return next((item.get('label', '') for item in cards() if item['id'] == 'session-open-' + tab_id), '')
+        def sessions():
+            dev('select-sidebar 9')
+            wait_state(dev, 'ui-info id=sessions-page', lambda raw: bool(json.loads(raw)))
+        def wait_count(count):
+            wait_state(dev, 'ui-info class=SessionCard', lambda raw: len(json.loads(raw)) == count)
+        state = json.loads(dev('state'))
+        workspace_id, local_id = [tab['id'] for tab in state['tabs'][2:]]
+        wait_count(2)
+        if not any(item['id'] == 'session-open-' + workspace_id for item in cards()):
+            raise RuntimeError('Sessions list did not bind the actual Workspace identity')
+        dev('ui-click id=session-open-' + local_id)
+        state = json.loads(dev('state'))
+        if state['tabs'][state['sel']]['id'] != local_id:
+            raise RuntimeError('Session card activated the wrong Tab')
+        dev(r'type /bin/cat\n')
+        sessions()
+        wait_state(dev, 'ui-info class=SessionCard', lambda raw: '任务运行中' in card_label(local_id))
+        dev('ui-click id=session-close-' + local_id)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'close-tab' for d in json.loads(raw)))
+        dev('dialog-press 取消')
+        wait_count(2)
+        dev('ui-click id=session-close-' + local_id)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'close-tab' for d in json.loads(raw)))
+        dev('tab-reorder 3 2')
+        dev('dialog-press 关闭')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == 3)
+        if local_id in [tab['id'] for tab in json.loads(dev('state'))['tabs']]:
+            raise RuntimeError('Session card close was redirected after Tab reorder')
+        sessions()
+        wait_count(1)
+        dev('ui-click id=sessions-new-local')
+        state = json.loads(dev('state'))
+        ended_id = state['tabs'][state['sel']]['id']
+        dev(r'type exit\n')
+        wait_state(dev, 'state', lambda raw: not json.loads(raw)['tabs'][-1]['running'])
+        sessions()
+        wait_state(dev, 'ui-info class=SessionCard', lambda raw: '已结束' in card_label(ended_id))
+        dev('ui-click id=session-close-' + ended_id)
+        wait_count(1)
+        dev('ui-click id=session-close-' + workspace_id)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'close-tab' for d in json.loads(raw)))
+        dev('dialog-press 关闭')
+        wait_count(0)
+        wait_state(dev, 'ui-info id=sessions-empty', lambda raw: bool(json.loads(raw)))
+        empty_capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-72-empty.png'
+        dev('snapshot-ui ' + str(empty_capture))
+        dev('ui-click id=sessions-new-workspace')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'ws-pick' for d in json.loads(raw)))
+        dev('dialog-press 取消')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        dev('ui-click id=sidebar-account')
+        if not json.loads(dev('ui-info id=sidebar-section-8'))[0].get('selected'):
+            raise RuntimeError('Adding Sessions redirected the account footer')
+        return {'sessions_actual_tabs_and_card_activation': 'passed',
+                'sessions_busy_ended_live_states': 'passed',
+                'sessions_close_cancel_and_reorder_identity': 'passed',
+                'sessions_empty_state_and_local_workspace_actions': 'passed',
+                'account_footer_retains_its_own_route': 'passed',
+                'empty_capture': '.shots/ui-fixes-macos/macos/SM-72-empty.png'}
     if n == 16:
         dev('newtab')
         dev('newtab')
@@ -656,6 +724,7 @@ def verify_mac_behavior(n, dev, data, variables):
         selected_section(5)
         dev('ui-click id=sidebar-account')
         selected_section(8)
+        dev('resize 1400 900')
         account_capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-67-account.png'
         dev('snapshot-ui ' + str(account_capture))
         # Route changes close the window-level drawer and the palette.
@@ -672,7 +741,19 @@ def verify_mac_behavior(n, dev, data, variables):
         selected_section(0)
         if 'open=false' not in dev('pal-state'):
             raise RuntimeError('Changing section left the palette open')
-        return {'settings_palette_and_signed_out_account_sidebar_selection': 'passed',
+        dev('resize 1400 900')
+        dev('select-sidebar 9')
+        wait_state(dev, 'ui-info class=SessionCard', lambda raw: len(json.loads(raw)) == 4)
+        session_cards = json.loads(dev('ui-info class=SessionCard'))
+        if not any('远程桌面 · 隧道已建立' in item.get('label', '') for item in session_cards):
+            raise RuntimeError('Sessions list did not expose the actual tunneled RDP state')
+        if not any('远程桌面 · 直连' in item.get('label', '') for item in session_cards):
+            raise RuntimeError('Sessions list did not expose the actual direct VNC state')
+        sessions_capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-67-sessions.png'
+        dev('snapshot-ui ' + str(sessions_capture))
+        return {'sessions_local_ssh_rdp_vnc_live_cards': 'passed',
+                'sessions_capture': '.shots/ui-fixes-macos/macos/SM-67-sessions.png',
+                'settings_palette_and_signed_out_account_sidebar_selection': 'passed',
                 'section_change_closes_drawer_and_palette': 'passed',
                 'signed_out_account_capture': '.shots/ui-fixes-macos/macos/SM-67-account.png',
                 'palette_stored_local_real_pty': 'passed',
