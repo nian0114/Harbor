@@ -5610,3 +5610,6 @@ msgstr "Another task is writing this destination: %@"
 
 msgid "原传输连接已变化，请重新选择文件"
 msgstr "The original transfer connection has changed. Select the files again."
+
+msgid "传输结果日志写入失败"
+msgstr "The transfer result could not be written to the log"

@@ -64,6 +64,7 @@ final class M2bFormatTests: XCTestCase {
         XCTAssertEqual(LogFormat.result("ok", durationS: 3).0, L("成功"))
         XCTAssertEqual(LogFormat.result("cancelled", durationS: 3).0,
                        L("已取消"))
+        XCTAssertEqual(LogFormat.result("skipped", durationS: 0).0, L("已跳过"))
         XCTAssertEqual(LogFormat.result("auth", durationS: 3).0, L("失败"))
     }
     func testReasonMap() {
