@@ -574,6 +574,8 @@ def verify_mac_host_field_focus(dev):
     def boxes():
         return json.loads(dev('ui-info class=ModalFieldBox'))
     for field in ('hf-alias', 'hf-address', 'hf-alias'):
+        dev('activate')
+        wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
         dev('ui-focus id=' + field)
         wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field)
         dev('snapshot-ui ' + str(out))
@@ -588,7 +590,9 @@ def verify_mac_host_field_focus(dev):
 def verify_mac_prompt_keys(n, dev, data, variables):
     field = 'snipvar-path' if n == 112 else 'sftp-rename' if n == 92 else 'sftp-mkdir'
     def focused():
-        return json.loads(wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field))
+        dev('activate')
+        wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
+        return json.loads(wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field and json.loads(raw).get('keyWindow')))
     def text():
         return json.loads(dev('ui-info id=' + field))[0]['text']
     initial = text()
@@ -600,7 +604,7 @@ def verify_mac_prompt_keys(n, dev, data, variables):
     wait_state(dev, 'ui-info id=' + field, lambda raw: json.loads(raw)[0]['text'] == ' ')
     dev('postkey escape')
     wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
-    wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['sheet'] for w in json.loads(raw)))
+    wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
     if n != 112 and (not (data / 'left/notes.md').is_file() or (data / 'left/new-folder').exists()):
         raise RuntimeError('Escape from the focused prompt modified disposable files')
     if n == 112:
