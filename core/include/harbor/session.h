@@ -104,6 +104,21 @@ void hb_session_paste(hb_session *s, const char *utf8);
 void hb_session_resize(hb_session *s, int rows, int cols);
 
 bool hb_session_alive(hb_session *s);
+typedef enum {
+    HB_INPUT_ENDED,
+    HB_INPUT_CONNECTING,
+    HB_INPUT_IDLE,
+    HB_INPUT_BUSY,
+    HB_INPUT_SENSITIVE,
+    HB_INPUT_UNKNOWN,
+} hb_input_state;
+typedef struct { hb_input_state state; uint64_t revision; } hb_input_snapshot;
+/* Read-only input context for broadcast/automated paste. Local foreground
+ * processes and ECHO, OSC133 and recognizable secret prompts inform the state.
+ * Without sufficient shell signals return UNKNOWN, never assume idle. revision
+ * changes when observed context or OSC133 phase changes, even between reads.
+ * The caller must keep the session alive for the duration of this call. */
+hb_input_snapshot hb_session_input_state(hb_session *s);
 /* HOSTKEY 事件应答：accept 是否信任并继续（未知=TOFU 记入，变更=强制继续）。 */
 void hb_session_hostkey_reply(hb_session *s, bool accept);
 /* PROMPT 事件应答：secret 会复制进锁定内存并在用完即擦；NULL = 取消连接。 */
