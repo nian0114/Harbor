@@ -437,7 +437,7 @@ final class ConnCtl {
         if !changed {
             let cr = NSStackView()
             cr.orientation = .vertical; cr.spacing = 2; cr.alignment = .leading
-            let t1 = NSTextField(labelWithString: L("信任后写入 known_hosts 并经 E2EE 同步"))
+            let t1 = NSTextField(labelWithString: L("信任后保存到本地 Known Hosts；同步取决于账号与同步范围设置"))
             t1.font = .systemFont(ofSize: 13); t1.hbText = "text"
             let t2 = NSTextField(labelWithString: L("之后指纹若变更将红色告警并阻断连接"))
             t2.font = .systemFont(ofSize: 11.5); t2.hbText = "text3"
@@ -458,46 +458,23 @@ final class ConnCtl {
             guard let self, let s = self.sess?.sess else { return }
             self.awaitingReply = false
             let accepted = ok
-            hb_session_hostkey_reply(s, accepted)
-            if accepted { self.saveKnown(hostPort: hostPort, fp: fp, line: line) }
-            else {
+            let persisted = accepted ? self.v.vault.map {
+                KnownHostTrust.save(vault: $0, line: line, fingerprint: fp)
+            } : nil
+            hb_session_hostkey_reply(s, accepted && persisted == HB_OK)
+            if accepted, let root = self.window?.contentView {
+                OperationFeedback.info(persisted == HB_OK
+                    ? L("指纹已保存到 Known Hosts")
+                    : L("指纹保存失败，连接已取消；请修复后重试"),
+                    in: root, kind: persisted == HB_OK ? .info : .err)
+            }
+            if accepted && persisted != HB_OK {
+                self.logFinish("hostkey_save_failed", "could not persist trusted host key")
+            } else if !accepted {
                 self.logFinish(changed ? "hostkey_changed" : "hostkey_rejected",
                                "user rejected")
             }
         }
-    }
-
-    private func saveKnown(hostPort: String, fp: String, line: String) {
-        guard !line.isEmpty else { return }
-        let sp = line.split(separator: " ")
-        guard sp.count >= 3 else { return }
-        var host = String(sp[0])
-        let keytype = String(sp[1]), b64 = String(sp[2])
-        var port: Int64 = 22
-        if host.hasPrefix("["), let rb = host.firstIndex(of: "]") {
-            let after = host.index(after: rb)
-            if after < host.endIndex, host[after] == ":" {
-                port = Int64(host[host.index(after: after)...]) ?? 22 }
-            host = String(host[host.index(after: host.startIndex)..<rb])
-        } else if let cc = host.lastIndex(of: ":") {
-            port = Int64(host[host.index(after: cc)...]) ?? 22
-            host = String(host[..<cc])
-        }
-        let fpOnly = fp.split(separator: " ").last.map(String.init) ?? fp
-        let objs = v.list("known")
-        var o = objs.first(where: {
-            hb_obj_get_str($0, "host").str == host &&
-            hb_obj_get_int($0, "port", 22) == port })
-        objs.filter { $0 != o }.forEach { hb_obj_free($0) }
-        if o == nil { o = v.newObj("known") }
-        guard let o else { return }
-        hb_obj_set_str(o, "host", host); hb_obj_set_int(o, "port", port)
-        hb_obj_set_str(o, "keytype", keytype); hb_obj_set_str(o, "key", b64)
-        hb_obj_set_str(o, "fingerprint", fpOnly)
-        hb_obj_set_int(o, "added", Int64(Date().timeIntervalSince1970 * 1000))
-        hb_obj_set_str(o, "line", line)
-        v.put(o); hb_obj_free(o)
-        _ = hostPort
     }
 
     // ---------- PROMPT ----------
