@@ -507,13 +507,37 @@ def verify_mac_overlay_behavior(n, dev, data, variables):
     if n == 67:
         dev('select-sidebar 0')
         dev('ui-focus id=hosts-search')
+        dev('pal-open')
+        count = int(re.search(r'n=(\d+)', dev('pal-state'))[1])
+        if count < 2:
+            raise RuntimeError('Palette wrap fixture requires multiple visible results')
+        dev('postkey up')
+        wait_state(dev, 'pal-state', lambda raw: f'sel={count - 1} ' in raw)
+        dev('postkey down')
+        wait_state(dev, 'pal-state', lambda raw: 'sel=0 ' in raw)
+        for index in range(1, count + 1):
+            dev('postkey down')
+            wait_state(dev, 'pal-state', lambda raw: f'sel={index % count} ' in raw)
+        before = len(json.loads(dev('state'))['tabs'])
+        dev('pal-type no-match-ui-capture-empty-palette')
+        wait_state(dev, 'pal-state', lambda raw: 'n=0' in raw)
+        for key in ('up', 'down', 'return'):
+            dev('postkey ' + key)
+        wait_state(dev, 'pal-state', lambda raw: 'open=true sel=0 n=0' in raw)
+        if len(json.loads(dev('state'))['tabs']) != before:
+            raise RuntimeError('Empty Palette keyboard input executed an item')
+        dev('postkey escape')
+        wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
+        focus('hosts-search')
         for close in ('postkey escape', 'pal-close'):
             dev('pal-open')
             focus('pal-field')
             dev(close)
             wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
             focus('hosts-search')
-        return {'palette_escape_and_direct_close_restore_field_editor_owner': 'passed'}
+        return {'palette_escape_and_direct_close_restore_field_editor_owner': 'passed',
+                'palette_up_down_wrap_at_both_boundaries': 'passed',
+                'empty_palette_arrow_and_return_do_not_execute': 'passed'}
     if n == 69:
         dev('tab-sel 0')
         dev('ui-click id=bell')

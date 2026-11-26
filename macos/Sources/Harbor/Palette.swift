@@ -297,10 +297,10 @@ final class Palette: NSView, NSTextFieldDelegate {
                  doCommandBy sel_: Selector) -> Bool {
         switch sel_ {
         case #selector(NSResponder.moveDown(_:)):
-            if sel < items.count - 1 { sel += 1; rebuild() }
+            if !items.isEmpty { sel = (sel + 1) % items.count; rebuild() }
             return true
         case #selector(NSResponder.moveUp(_:)):
-            if sel > 0 { sel -= 1; rebuild() }
+            if !items.isEmpty { sel = (sel + items.count - 1) % items.count; rebuild() }
             return true
         case #selector(NSResponder.insertNewline(_:)):
             if !items.isEmpty { exec(sel) }
