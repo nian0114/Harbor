@@ -56,8 +56,11 @@ public enum SnipKit {
 public enum LogFormat {
     /// (文本, css 类名等价物)：run/on/off/err。
     public static func result(_ r: String, durationS: Int64) -> (String, String) {
-        if durationS < 0 || r == "connecting" { return (L("进行中"), "run") }
-        if r == "ok" { return (L("成功"), "on") }
+        if r == "connecting" || (r.isEmpty && durationS < 0) { return (L("进行中"), "run") }
+        // Result and duration are independent: a connected session is already
+        // successful while its elapsed duration is still ongoing. Keep legacy
+        // desktop 'closed' rows successful without rewriting stored evidence.
+        if r == "ok" || r == "closed" { return (L("成功"), "on") }
         if r == "cancelled" { return (L("已取消"), "off") }
         if r == "skipped" { return (L("已跳过"), "off") }
         if r == "interrupted" { return (L("中断"), "wait") }
@@ -76,6 +79,7 @@ public enum LogFormat {
         ("interrupted", L("中断")),
         ("process exited", L("进程已退出")),
         ("key confirm denied", L("已取消")),
+        ("closed", L("已关闭")),
         ("ok", ""),
         ("connecting", L("进行中")),
     ]
