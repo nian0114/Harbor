@@ -71,6 +71,8 @@ final class VaultTab: TermTab {
 
     func showSection(_ i: Int) {
         guard i >= 0 && i < kSections.count else { return }
+        dismissOverlays()
+        sidebar.select(i)
         lastSection = i
         // 分区页按 area.bounds 一次性排固定帧：视图树未排布时
         // bounds 为空 → 子帧全算错（搜索框出界、滚动区负高）。

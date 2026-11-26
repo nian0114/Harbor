@@ -159,8 +159,14 @@ private final class SideItem: NSView {
         self.index = index; self.iconName = icon; self.title = title
         super.init(frame: .zero)
         toolTip = title
+        setAccessibilityIdentifier("sidebar-section-\(index)")
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
     }
     required init?(coder: NSCoder) { nil }
+    override func isAccessibilitySelected() -> Bool { isOn }
+    override func accessibilityPerformPress() -> Bool { onTap?(index); return true }
     override var isFlipped: Bool { true }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
