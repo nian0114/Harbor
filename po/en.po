@@ -5691,3 +5691,9 @@ msgstr "Busy or unknown targets may be running a program. Check before sending."
 
 msgid "分屏 %d · %@"
 msgstr "Pane %d · %@"
+
+msgid "尚无本地连接记录"
+msgstr "No local connection history"
+
+msgid "已关闭"
+msgstr "Closed"

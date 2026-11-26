@@ -37,8 +37,7 @@ final class ConnCtl {
     private var retryCount = 0
     private var stopped = false
     private var reuseVt: OpaquePointer?
-    private var logId: Int64 = 0
-    private var t0 = Date()
+    private var connectionLog: ConnectionLog?
 
     // 待“记住”的凭据
     private var pendKeyId: String?
@@ -174,6 +173,7 @@ final class ConnCtl {
          * 排空而丢失 —— 先收尾旧日志行（linux 靠 orphan sweep 兜
          * 底，mac 在替换点直接收尾）。 */
         logFinish(wasConnected ? "ok" : "cancelled", nil)
+        wasConnected = false
         logStart()
         let confirm = collectConfirmKeys()
         if confirm.isEmpty { continueConnect(rows: rows, cols: cols) }
@@ -590,10 +590,7 @@ final class ConnCtl {
     // ---------- CONNECTED / ERROR / EXIT ----------
     private func onConnected() {
         wasConnected = true; retryCount = 0
-        if logId > 0 {
-            guard let vv = v.vault else { return }
-            _ = hb_vault_log_finish(vv, logId, "ok", nil, -1)
-        }
+        connectionLog?.connected()
         if let hid = hostId, let h = v.get(hid) {
             hb_obj_set_int(h, "last_connected",
                            Int64(Date().timeIntervalSince1970 * 1000))
@@ -617,12 +614,13 @@ final class ConnCtl {
             || code == Int32(HB_SSH_ERR_AUTH.rawValue)
             || code == Int32(HB_SSH_ERR_HOSTKEY_CHANGED.rawValue)
             || code == Int32(HB_SSH_ERR_HOSTKEY_REJECTED.rawValue)
+        // Finalize this failed attempt before retry/EXIT can relabel it as OK.
+        logFinish(hb_ssh_err_name(code).str, msg)
         if wasConnected && !credErr {
             delegate?.connDisconnected(self)
             scheduleReconnect()
             return
         }
-        logFinish(hb_ssh_err_name(code).str, msg)
         /* linux SIG_FAILED(code, ev->text, ev->text2)：title = 核心
          * 面向用户的中文消息（远程拒绝含 AllowTcpForwarding/GatewayPorts
          * 说明）；details = text2（libssh2 原始诊断）。 */
@@ -670,6 +668,7 @@ final class ConnCtl {
     }
 
     func cancel() {
+        logFinish(wasConnected ? "ok" : "cancelled", nil)
         stopped = true
         reconnectPending = false
         reconnectTimer?.invalidate()
@@ -687,29 +686,13 @@ final class ConnCtl {
 
     // ---------- vault 日志 ----------
     private func logStart() {
-        var l = hb_log()
-        var id: Int64 = 0
-        let u = strdup(huser)
-        let hn = strdup(hname)
-        let hid = strdup(hostId ?? "")
-        let pr = strdup(mode == .sftp ? "SFTP" :
-                        mode == .forward ? "SSH/Forward" : "SSH")
-        let res = strdup("connecting")
-        l.user = u.map { UnsafePointer($0) }
-        l.host = hn.map { UnsafePointer($0) }
-        l.host_id = hid.map { UnsafePointer($0) }
-        l.proto = pr.map { UnsafePointer($0) }
-        l.result = res.map { UnsafePointer($0) }
-        l.duration_s = -1; l.saved = false
-        if let vv = v.vault { _ = hb_vault_log_add(vv, &l, &id) }
-        for p in [u, hn, hid, pr, res] { free(p) }
-        logId = id; t0 = Date()
+        guard let vault = v.vault else { return }
+        connectionLog = ConnectionLog(vault: vault, user: huser, host: hname,
+            hostID: hostId, proto: mode == .sftp ? "SFTP" : mode == .forward ? "SSH/Forward" : "SSH")
     }
     private func logFinish(_ result: String, _ reason: String?) {
-        guard logId > 0, let vv = v.vault else { logId = 0; return }
-        let d = Int64(Date().timeIntervalSince(t0))
-        _ = hb_vault_log_finish(vv, logId, result, reason, d)
-        logId = 0
+        connectionLog?.finish(result, reason: reason)
+        connectionLog = nil
     }
 
     private func errTitle(_ c: Int32, _ fallback: String) -> String {

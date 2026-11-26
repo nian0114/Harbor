@@ -1337,6 +1337,18 @@ final class HostDrawer: NSView {
     var onSftp: ((HostRec) -> Void)?
     var onDel: ((HostRec) -> Void)?
     private let host: HostRec
+    private var recentLabel: NSTextField?
+    private var logObserver: NSObjectProtocol?
+
+    private func recentConnectionText() -> String {
+        guard let vault = Vault.shared.vault,
+              let recent = ConnectionLog.latest(for: host.id, in: vault) else { return L("尚无本地连接记录") }
+        return LogFormat.date(recent.timestamp) + " · "
+            + LogFormat.result(recent.result, durationS: recent.duration).0
+    }
+    deinit {
+        if let logObserver { NotificationCenter.default.removeObserver(logObserver) }
+    }
 
     override var isFlipped: Bool { true }
 
@@ -1402,7 +1414,8 @@ final class HostDrawer: NSView {
 
         // rows
         var y: CGFloat = 45
-        func row(_ k: String, _ v: String) {
+        @discardableResult
+        func row(_ k: String, _ v: String) -> NSTextField {
             let kl = NSTextField(labelWithString: k)
             kl.font = .systemFont(ofSize: 12.5)
             kl.hbText = "text3"
@@ -1422,6 +1435,7 @@ final class HostDrawer: NSView {
             s.layer?.hbBg = "rowLine"
             bodyDoc.addSubview(s)
             y += 34
+            return vl
         }
         row(L("协议"), host.proto.uppercased())
         row(L("地址"), host.address.isEmpty ? host.label : host.address)
@@ -1437,14 +1451,13 @@ final class HostDrawer: NSView {
             jump = String(format: L("%ld 个跳板"), host.jumps.count)
         }
         row(L("跳板 / 隧道"), jump)
-        if host.lastConnected > 0 {
-            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
-            row(L("最近连接"), f.string(from: Date(
-                timeIntervalSince1970:
-                    TimeInterval(host.lastConnected) / 1000)))
-        } else {
-            row(L("最近连接"), L("尚未连接"))
-        }
+        recentLabel = row(L("最近连接"), recentConnectionText())
+        recentLabel?.setAccessibilityIdentifier("drawer-recent-connection")
+        logObserver = NotificationCenter.default.addObserver(forName: .hbVaultChanged,
+            object: nil, queue: .main) { [weak self] notification in
+                guard let self, notification.userInfo?["type"] as? String == "log" else { return }
+                self.recentLabel?.stringValue = self.recentConnectionText()
+            }
 
         // hintbox（ssh）
         if host.proto == "ssh" || host.proto.isEmpty {

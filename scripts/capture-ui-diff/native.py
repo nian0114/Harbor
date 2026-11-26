@@ -15,6 +15,8 @@ def section(index, *commands, sheet=False):
 LOCAL = ("newtab", "wait-local")
 WORKSPACE = (*LOCAL, "action split-right", "wait-workspace")
 SFTP = ("tab-sel 1", "fixture-files")
+SSH_LOG = ("ssh-fixture", "trust-fixture", "ssh-connect", "wait-ssh",
+           r"type exit\n", "wait-ended", "select-sidebar 5")
 MAC = {
     1: ("seed-hosts",),
     4: ("seed-hosts", "mode grid"),
@@ -44,7 +46,7 @@ MAC = {
     42: section(3, "seed-snippet", "dialog-fill snip-search Harbor"),
     43: section(3, "click snip-new", "wait-dialog snip-edit", sheet=True),
     44: section(4, "click known-import", "wait-open-panel"),
-    46: section(5, "seed-log", "click logs-csv", "wait-save-panel"),
+    46: (*SSH_LOG, "click logs-csv", "wait-save-panel"),
     47: ("tab-sel 1",),
     49: (*SFTP, "local-pane 0 left", "local-pane 1 right"),
     54: (*SFTP, "ssh-fixture-target", "seed-target-options", "tab-sel 1", "local-pane 0 left",
@@ -71,7 +73,7 @@ MAC = {
     98: section(2, "seed-forward", f"dialog-fill fwd-search {NO_MATCH}"),
     99: section(3, "seed-snippet", f"dialog-fill snip-search {NO_MATCH}"),
     100: section(4, f"dialog-fill known-search {NO_MATCH}"),
-    101: section(5, "seed-log", f"dialog-fill logs-search {NO_MATCH}"),
+    101: (*SSH_LOG, f"dialog-fill logs-search {NO_MATCH}"),
     102: section(6),
     112: (*LOCAL, "seed-variable", "snip-send {snippet}", "sheet"),
     120: ("seed-hosts", "host-sel {host}", "click drawer-dup"),
@@ -115,7 +117,7 @@ MAC.update({
 
 MAC.update({
     8: ("seed-hosts", "click hosts-sort", "wait-native-menu", "menu-pick 按协议"),
-    45: section(5, "seed-log", "click logs-sort", "click logs-saved"),
+    45: (*SSH_LOG, "save-latest-log", "click logs-sort", "click logs-saved"),
     82: ("click hosts-import", "wait-native-menu"),
     109: section(1, "click kc-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
     110: section(3, "click snip-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
@@ -135,7 +137,7 @@ MAC.update({
     61: ("rdp-fixture", "trust-fixture", "rdp-connect", "wait-rdp", "click rd-quality", "wait-native-menu", "menu-pick 高清", "wait-rdp-quality"),
     117: ("rdp-fixture", "trust-fixture", "rdp-connect", "wait-rdp", "click rd-quality", "wait-native-menu", "menu-pick 高清", "wait-rdp-quality"),
     118: ("rdp-fixture", "trust-fixture", "rdp-connect", "wait-rdp", "rd-type whoami", "postkey return", "wait-rdp-input"),
-    127: ("rdp-fixture", "trust-fixture", "rdp-connect", "wait-rdp"),
+    127: ("rdp-fixture", "trust-fixture", "rdp-connect", "wait-rdp", "select-sidebar 5"),
 })
 
 
@@ -404,12 +406,12 @@ def mac_recipe(n, dev, data):
             dev('select-sidebar 1')
         elif command == "seed-forward":
             variables['forward'] = dev("fwd-add dynamic 127.0.0.1 0 - 0 -").strip()
-        elif command == "seed-log":
-            dev("newtab")
-            wait_state(dev, "state", lambda raw: json.loads(raw)["tabs"][-1].get("running"))
-            dev(r"type exit\n")
-            wait_state(dev, "state", lambda raw: not json.loads(raw)["tabs"][-1].get("running"))
-            dev("select-sidebar 5")
+        elif command == "save-latest-log":
+            rows = json.loads(dev('logs-state'))
+            if not rows:
+                raise RuntimeError('Expected a real connection log before Saved filtering')
+            variables['saved_log'] = rows[0]['id']
+            dev('logs-saved ' + str(rows[0]['id']))
         elif command == "filter-ui":
             (data / 'left/z-other.txt').write_text('filter fixture\n')
             dev('sftp-op 0 refresh')
@@ -462,6 +464,112 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 45:
+        import csv
+        rows = json.loads(dev('logs-state'))
+        if len(rows) != 1 or rows[0]['id'] != variables['saved_log'] or rows[0]['result'] != 'ok' or rows[0]['dur'] < 0 or not rows[0]['saved']:
+            raise RuntimeError('Saved logs did not preserve the actual completed SSH outcome: ' + str(rows))
+        output = data / 'saved-logs.csv'
+        dev('logs-export csv ' + str(output))
+        exported = list(csv.DictReader(output.read_text(encoding='utf-8-sig').splitlines()))
+        if not any(row['Protocol'] == 'SSH' and row['Result'] == 'ok' and row['Saved'] == 'yes' for row in exported):
+            raise RuntimeError('CSV export changed the saved SSH result: ' + str(exported))
+        return {'real_ssh_normal_exit_and_saved_filter': 'passed', 'saved_csv_preserves_outcome': 'passed'}
+    if n == 127:
+        import csv
+        def logs():
+            dev('select-sidebar 5')
+            return json.loads(dev('logs-state'))
+        def row(log_id):
+            return next((item for item in logs() if item['id'] == log_id), None)
+        def wait_row(log_id, predicate):
+            return wait_state(dev, 'logs-state', lambda raw: predicate(row(log_id)))
+        def close_tab(index):
+            before = len(json.loads(dev('state'))['tabs'])
+            dev('tab-sel ' + str(index))
+            dev('closetab')
+            dialogs = json.loads(dev('dialogs'))
+            if any(d['kind'] == 'close-tab' for d in dialogs):
+                dev('dialog-press 关闭')
+            wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before - 1)
+        initial = logs()
+        desktop = next(item for item in initial if item['proto'] == 'RDP/Tunnel')
+        if desktop['result'] != 'ok' or desktop['dur'] != -1:
+            raise RuntimeError('Connected RDP was not successful and ongoing: ' + str(desktop))
+        dev('logs-saved ' + str(desktop['id']))
+        close_tab(2)
+        wait_row(desktop['id'], lambda item: item and item['result'] == 'ok' and item['dur'] >= 0 and item['saved'])
+        # The actual SFTP carrier follows the same connected and closed lifecycle.
+        dev('tab-sel 1')
+        dev('sftp-pick 0 ' + variables['ssh_host'])
+        wait_state(dev, 'sftp', lambda raw: 'pane0: state=browse' in raw)
+        sftp = next(item for item in logs() if item['proto'] == 'SFTP')
+        if sftp['result'] != 'ok' or sftp['dur'] != -1:
+            raise RuntimeError('Connected SFTP was not successful and ongoing')
+        dev('tab-sel 1')
+        dev('sftp-pick 0 local')
+        wait_row(sftp['id'], lambda item: item and item['result'] == 'ok' and item['dur'] >= 0)
+        # A server-side VNC socket drop must remain failed after EXIT/retry.
+        from fixtures import VNC
+        server = VNC()
+        dev.resources.callback(server.close)
+        response = dev(f'mkobj host|name=Logs VNC fixture|proto=vnc|address=127.0.0.1|port={server.port}#i|os=vnc')
+        host = re.search(r'\bid=(\S+)', response)[1]
+        dev('connect ' + host)
+        wait_state(dev, 'rd', lambda raw: json.loads(raw).get('connected'))
+        vnc = next(item for item in logs() if item['proto'] == 'VNC')
+        if vnc['result'] != 'ok' or vnc['dur'] != -1:
+            raise RuntimeError('Connected VNC was not successful and ongoing')
+        server.close()
+        wait_row(vnc['id'], lambda item: item and item['result'] == 'error' and item['dur'] >= 0)
+        # Wait through the first reconnect attempt, then close the failed page.
+        wait_state(dev, 'logs-state', lambda raw: any(item['proto'] == 'VNC' and item['id'] != vnc['id']
+                   and item['result'] == 'unreachable' and item['dur'] >= 0 for item in logs()))
+        close_tab(2)
+        if row(vnc['id'])['result'] != 'error':
+            raise RuntimeError('VNC failure was overwritten by disposal/reconnect')
+        # Successful SSH followed by a real TCP drop must not become OK on retry.
+        from fixtures import Gate
+        gate = Gate(variables['ssh_server'].port)
+        dev.resources.callback(gate.close)
+        dev('setfield ' + variables['ssh_host'] + '|port=' + str(gate.port) + '#i')
+        known = data / 'gate-known-host'
+        known.write_text(f"[127.0.0.1]:{gate.port} {variables['ssh_server'].public}\n")
+        dev('select-sidebar 4')
+        dev('known-import ' + str(known))
+        if any(d['kind'] == 'known-import' for d in json.loads(dev('dialogs'))):
+            dev('dialog-press 关闭')
+            wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        dev('connect ' + variables['ssh_host'])
+        marker = data / 'ssh-log-connected.txt'
+        dev('type printf connected > ' + str(marker) + r'\n')
+        wait_state(dev, 'state', lambda raw: marker.exists())
+        ssh = next(item for item in logs() if item['proto'] == 'SSH' and item['dur'] == -1)
+        gate.close()
+        wait_row(ssh['id'], lambda item: item and item['result'] == 'error' and item['dur'] >= 0)
+        wait_state(dev, 'logs-state', lambda raw: any(item['proto'] == 'SSH' and item['id'] != ssh['id']
+                   and item['result'] == 'unreachable' and item['dur'] >= 0 for item in logs()))
+        close_tab(2)
+        if row(ssh['id'])['result'] != 'error':
+            raise RuntimeError('SSH transport failure was overwritten by EXIT/reconnect/disposal')
+        # Drawer uses immutable host ID; a newer failed attempt is visible.
+        dev('select-sidebar 0')
+        dev('host-sel ' + host)
+        recent = json.loads(dev('ui-info id=drawer-recent-connection'))
+        if not recent or '失败' not in recent[0]['text']:
+            raise RuntimeError('Drawer did not show the latest actual failed connection: ' + str(recent))
+        dev('select-sidebar 5')
+        output = data / 'connection-logs.json'
+        dev('logs-export json ' + str(output))
+        exported = json.loads(output.read_text())
+        if not any(item['proto'] == 'RDP/Tunnel' and item['result'] == 'ok' and item['saved'] for item in exported):
+            raise RuntimeError('Export changed saved desktop result')
+        return {'rdp_connected_success_ongoing_then_normal_close': 'passed',
+                'sftp_connected_success_ongoing_then_normal_close': 'passed',
+                'vnc_disconnect_and_retry_preserve_failure': 'passed',
+                'ssh_transport_loss_and_retry_preserve_failure': 'passed',
+                'drawer_latest_real_connection_by_host_id': 'passed',
+                'saved_json_preserves_desktop_outcome': 'passed'}
     if n == 67:
         import shlex
         hosts = {row['id']: row for row in json.loads(dev('hosts'))}

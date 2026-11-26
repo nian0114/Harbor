@@ -310,7 +310,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var boK = 0, countdown = 0
     private var boTimer: Timer?
     private static let boTab = [1, 2, 5, 10, 30]
-    private var logId: Int64 = 0, logT0 = Date()
+    private var connectionLog: ConnectionLog?
     private var lastRemoteClip = ""
     private var dead = false
 
@@ -392,27 +392,14 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     // ---------- 日志（linux dlog_*） ----------
     private func dlogStart() {
-        guard logId <= 0, let vv = Vault.shared.vault else { return }
-        var l = hb_log()
-        var id: Int64 = 0
-        let pr = proto == "rdp" ? "RDP" : "VNC"
-        let protoS = useTunnel ? pr + "/Tunnel" : pr
-        let c = [huser, hname, hostId, protoS, "connecting"]
-            .map { $0.withCString { strdup($0)! } }
-        l.user = UnsafePointer(c[0]); l.host = UnsafePointer(c[1])
-        l.host_id = UnsafePointer(c[2]); l.proto = UnsafePointer(c[3])
-        l.result = UnsafePointer(c[4]); l.duration_s = -1
-        _ = hb_vault_log_add(vv, &l, &id)
-        c.forEach { free($0) }
-        logId = id; logT0 = Date()
+        guard connectionLog == nil, let vault = Vault.shared.vault else { return }
+        let protoS = proto == "rdp" ? "RDP" : "VNC"
+        connectionLog = ConnectionLog(vault: vault, user: huser, host: hname, hostID: hostId,
+                                      proto: useTunnel ? protoS + "/Tunnel" : protoS)
     }
     private func dlogFinish(_ result: String, _ reason: String?) {
-        guard logId > 0, let vv = Vault.shared.vault else {
-            logId = 0; return
-        }
-        _ = hb_vault_log_finish(vv, logId, result, reason,
-                                Int64(Date().timeIntervalSince(logT0)))
-        logId = 0
+        connectionLog?.finish(result, reason: reason)
+        connectionLog = nil
     }
 
     // ---------- rd 启动（linux start_rd） ----------
@@ -526,6 +513,8 @@ final class DesktopTab: TermTab, ConnDelegate {
                                                  : L("连接失败"))
     }
     func connDisconnected(_ c: ConnCtl) {
+        dlogFinish("error", "SSH tunnel disconnected")
+        connected = false
         /* ctl 自带重连会让两条退避线互踩：关掉，由页面 backoff 统一
          * 驱动（linux 同：HB_CONN_FORWARD 的自动重连归页面）。 */
         c.cancel()
@@ -536,6 +525,8 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     // ---------- 一轮连接（linux start_attempt） ----------
     private func startAttempt(_ isReconn: Bool) {
+        dlogFinish(connected ? "ok" : "cancelled", nil)
+        connected = false
         gen += 1
         forceCloseOwnAlert()
         if !isReconn { stageReset() }
@@ -545,6 +536,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         desktopView?.isHidden = !desk
         statusDot = Theme.dotPend
         guard loadHost() else { return }
+        dlogStart()
         subLbl?.stringValue = useTunnel
             ? "\(proto.uppercased()) · \(L("经由 SSH 隧道"))"
             : proto.uppercased()
@@ -570,7 +562,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             canvas?.sess = rd
             canvas?.setSize(Int(ev.w), Int(ev.h))
             layoutCanvas()
-            dlogStart()
+            connectionLog?.connected()
             statusDot = Theme.dotOk
             view.window?.makeFirstResponder(canvas)
         case HB_RD_EV_RESIZE:
@@ -625,6 +617,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         case HB_RD_EV_ERROR:
             rdError(Int(ev.code), ev.text.str, ev.text2.str)
         case HB_RD_EV_EXIT:
+            dlogFinish(connected ? "ok" : "cancelled", nil)
             if connected {
                 connected = false
                 if everConnected { startBackoff() }
@@ -635,9 +628,17 @@ final class DesktopTab: TermTab, ConnDelegate {
     private func rdError(_ code: Int, _ text: String, _ detail: String) {
         connected = false
         statusDot = Theme.dotErr
+        let result: String
+        switch code {
+        case Int(HB_RD_ERR_CANCELLED.rawValue), Int(HB_RD_ERR_CERT_REJECTED.rawValue): result = "cancelled"
+        case Int(HB_RD_ERR_AUTH.rawValue): result = "auth_failed"
+        case Int(HB_RD_ERR_TIMEOUT.rawValue): result = "timeout"
+        case Int(HB_RD_ERR_REFUSED.rawValue): result = "unreachable"
+        default: result = "error"
+        }
+        dlogFinish(result, detail.isEmpty ? text : detail)
         switch code {
         case Int(HB_RD_ERR_DISCONNECTED.rawValue):
-            dlogFinish("error", "disconnected"); logId = 0
             if everConnected { startBackoff() }
             else { showError(L("连接中断"), nil) }
         case Int(HB_RD_ERR_AUTH.rawValue):
@@ -841,7 +842,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     // ---------- 错误卡（linux show_error → connect view error） ----------
     private func showError(_ t: String, _ detail: String?) {
         stopBackoff()
-        dlogFinish("error", detail)
+        dlogFinish("error", detail?.isEmpty == false ? detail : t)
         hideDisc()
         stageView?.isHidden = false
         desktopView?.isHidden = true
@@ -1462,10 +1463,14 @@ final class DesktopTab: TermTab, ConnDelegate {
     override var onlineCount: Int { connected ? 1 : 0 }
     /// linux hb_desktop_page_disconnect：hb_rd_close（断开后走
     /// 已有 backoff 重连流程）。
-    override func disconnect() { rd?.close() }
+    override func disconnect() {
+        dlogFinish(connected ? "ok" : "cancelled", nil)
+        rd?.close()
+    }
     /// 唤醒重连走页内 backoff（linux 同路径），不经 restart()。
     override var wakeReconnectable: Bool { false }
     override func kill() {
+        dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
         gen += 1
         stopBackoff()
@@ -1488,7 +1493,6 @@ final class DesktopTab: TermTab, ConnDelegate {
                 if let s { s.close(); s.free_() }
             }
         }
-        dlogFinish("closed", nil)
         super.kill()
     }
 }
