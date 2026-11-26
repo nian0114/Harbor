@@ -5481,3 +5481,12 @@ msgstr "Pending deletions cancelled"
 
 msgid "文件已变化，未执行删除"
 msgstr "The file changed and was not deleted"
+
+msgid "吊销设备「%@」？"
+msgstr "Revoke device “%@”?"
+
+msgid "吊销后该设备将无法继续同步；离线设备会在下次连接时收到退出通知。"
+msgstr "The revoked device can no longer sync. Offline devices receive the sign-out notice when they next connect."
+
+msgid "设备已吊销"
+msgstr "Device revoked"

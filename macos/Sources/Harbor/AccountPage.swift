@@ -890,45 +890,51 @@ final class AccountPage: NSView {
         }
         m.present(kind: "logout", in: window) { _ in }
     }
-    private func endBtnSheet(_ b: NSButton) {
-        if let s = objc_getAssociatedObject(b, "sheet") as? NSWindow {
-            window?.endSheet(s)
-        }
-    }
-
     // ---- 吊销 ----
     private func openRevoke(_ devId: String, _ name: String) {
-        let col = dlgColumn(430)
-        col.addArrangedSubview(psub(String(format: L(
-            "吊销设备「%@」？该设备将立即断开同步。"), name)))
+        let m = HModal(title: L("吊销设备"), icon: "shield", width: 520)
+        m.addBody(psub(String(format: L("吊销设备「%@」？"), name)))
+        m.addBody(vHintBox(L("吊销后该设备将无法继续同步；离线设备会在下次连接时收到退出通知。")))
         let wipeCb = NSButton(
             checkboxWithTitle: L("同时远程擦除该设备上的数据"),
             target: nil, action: nil)
-        col.addArrangedSubview(wipeCb)
-        let s = sheet(L("吊销设备"), col, 430, 200)
-        let row = NSStackView()
-        row.orientation = .horizontal; row.spacing = 8
-        let cb = btn(L("取消"), act: #selector(closeSheet(_:)))
-        let ob = btn(L("吊销"), danger: true, act: #selector(revokeGo(_:)))
-        objc_setAssociatedObject(cb, "sheet", s, .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "sheet", s, .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "id", devId as NSString,
-                                 .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "wipe", wipeCb,
-                                 .OBJC_ASSOCIATION_RETAIN)
-        row.addArrangedSubview(cb); row.addArrangedSubview(ob)
-        col.addArrangedSubview(row)
-        window?.beginSheet(s) { _ in }
-    }
-
-    @objc private func revokeGo(_ b: NSButton) {
-        guard let id = objc_getAssociatedObject(b, "id") as? String
-        else { return }
-        let wipe = (objc_getAssociatedObject(b, "wipe") as? NSButton)?
-            .state == .on
-        svc.revoke(id, wipe: wipe, cb: nil)
-        endBtnSheet(b)
-        refreshDevices()
+        wipeCb.setAccessibilityIdentifier("revoke-wipe")
+        m.addBody(wipeCb)
+        let error = hint("", color: .systemRed)
+        m.addBody(error)
+        let cancel = m.addFootBtn(L("取消"), style: .gray, accept: false,
+                                  id: "revoke-cancel")
+        cancel.keyEquivalent = "\r"
+        let revoke = m.addFootBtn(L("吊销"), style: .danger, id: "revoke-confirm")
+        var pending = false
+        revoke.onTap = { [weak self, weak m, weak revoke, weak cancel] in
+            guard let self, !pending else { return }
+            pending = true
+            error.stringValue = ""
+            revoke?.isEnabled = false
+            wipeCb.isEnabled = false
+            cancel?.titleText = L("关闭")
+            self.svc.revoke(devId, wipe: wipeCb.state == .on) {
+                [weak self, weak m, weak revoke, weak cancel] result in
+                guard let self else { return }
+                pending = false
+                revoke?.isEnabled = true
+                wipeCb.isEnabled = true
+                cancel?.titleText = L("取消")
+                guard result.ok else {
+                    let message = result.message ?? L("操作失败")
+                    error.stringValue = message
+                    self.toast(message)
+                    return
+                }
+                self.devices.removeAll { $0.id == devId }
+                self.rebuild()
+                self.refreshDevices()
+                m?.dismiss(true)
+                self.toast(L("设备已吊销"))
+            }
+        }
+        m.present(kind: "revoke-device", in: window) { _ in }
     }
 
     private func toast(_ t: String) {
