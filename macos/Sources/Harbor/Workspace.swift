@@ -602,8 +602,6 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         alert.addButton(withTitle: L("开启广播"))
         alert.addButton(withTitle: L("取消"))
         // Return is cancellation: enabling input replication is explicit.
-        alert.buttons[0].keyEquivalent = ""
-        alert.buttons[1].keyEquivalent = "\r"
         let stack = NSStackView()
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
         var choices: [(TerminalInputContext, NSButton)] = []
@@ -619,7 +617,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             choices.append((context, choice))
         }
         alert.accessoryView = stack
-        DialogRegistry.shared.present(alert: alert, kind: "broadcast-targets", in: window) { [weak self] ok in
+        DialogRegistry.shared.present(alert: alert, kind: "broadcast-targets", in: window,
+                                      requiresExplicitAction: true) { [weak self] ok in
             guard let self, self.broadcastRequest == request else { return }
             self.broadcastRequest = nil
             guard ok else { return }
