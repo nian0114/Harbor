@@ -102,6 +102,7 @@ MAC.update({
     13: ("ssh-fixture", "ssh-connect", "wait-dialog tofu", "sheet"),
     14: ("ssh-fixture-delay", "trust-fixture", "ssh-connect", "wait-connection"),
     15: ("ssh-fixture", "trust-fixture", "ssh-connect", "wait-ssh", "ssh-motd"),
+    40: ("ssh-fixture", "trust-fixture", "select-sidebar 2", "seed-forward-real", "fwd-sw 0 on", "wait-forward-listening"),
     48: ("ssh-fixture-delay", "trust-fixture", "tab-sel 1", "ssh-sftp", "wait-sftp-connection"),
     55: (*SFTP, "ssh-fixture-throttle", "trust-fixture", "tab-sel 1", "ssh-sftp", "wait-sftp", "transfer-fixture", "wait-running-transfer"),
     59: ("vnc-fixture", "vnc-connect", "wait-vnc"),
@@ -723,7 +724,54 @@ def verify_mac_behavior(n, dev, data, variables):
         if rule + ':' in dev('fwd'):
             raise RuntimeError('Saving a deleted forwarding rule resurrected it')
         dev('ui-click id=fwdf-cancel')
-        return {'forward_edit_reload_owned_save_cancel_and_deleted_target': 'passed'}
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: not json.loads(raw))
+        invalid = re.search(r'\bid=(\S+)', dev('mkobj host|name=Desktop carrier|proto=rdp|address=192.0.2.2'))[1]
+        dev('mkobj host|name=Local carrier|proto=local')
+        dev('mkobj host|name=Empty carrier|proto=ssh')
+        dev('ui-click id=fwd-new')
+        popup = json.loads(wait_state(dev, 'ui-info id=fwdf-via', lambda raw: bool(json.loads(raw))))[0]
+        if popup['items'][1:] != ['deploy@Forward owner fixture']:
+            raise RuntimeError('Forwarding form offered non-SSH carriers or omitted user labels')
+        dev('dialog-fill fwdf-port ' + str(port))
+        dev('dialog-fill fwdf-dest db.internal')
+        dev('ui-select fwdf-via 1')
+        wait_state(dev, 'ui-info id=fwdf-save', lambda raw: json.loads(raw)[0]['enabled'])
+        dev('setfield ' + via + '|proto=local')
+        wait_state(dev, 'ui-info id=fwdf-save', lambda raw: not json.loads(raw)[0]['enabled'])
+        dev('setfield ' + via + '|proto=ssh')
+        wait_state(dev, 'ui-info id=fwdf-via', lambda raw: len(json.loads(raw)[0]['items']) == 2)
+        dev('ui-select fwdf-via 1')
+        dev('ui-click id=fwdf-save')
+        wait_state(dev, 'ui-info class=ForwardForm', lambda raw: not json.loads(raw))
+        wait_state(dev, 'fwd', lambda raw: f'bind=127.0.0.1:{port} dest=db.internal:3306 via={via} en=0 auto=0' in raw)
+        # Existing/imported invalid records must also be rejected by the runtime.
+        bad_rule = dev('fwd-add dynamic 127.0.0.1 0 - 0 ' + invalid).strip()
+        wait_state(dev, 'ui-info id=fwd-sw-' + bad_rule, lambda raw: bool(json.loads(raw)))
+        dev('ui-click id=fwd-sw-' + bad_rule)
+        wait_state(dev, 'fwd', lambda raw: any(line.startswith(bad_rule + ':') and 'en=0' in line
+                   and 'state=failed' in line and '经由主机须为可用的 SSH 主机' in line for line in raw.splitlines()))
+        return {'forward_edit_reload_owned_save_cancel_and_deleted_target': 'passed',
+                'forward_ssh_candidates_live_save_guard_and_default_autostart_off': 'passed',
+                'ordinary_switch_rejects_imported_non_ssh_carrier': 'passed'}
+    if n == 125:
+        import socket
+        rule = variables['forward']
+        line = next(line for line in dev('fwd').splitlines() if line.startswith(rule + ':'))
+        port = int(re.search(r'state=listening port=(\d+)', line)[1])
+        dev('setfield ' + variables['ssh_host'] + '|proto=rdp')
+        wait_state(dev, 'fwd', lambda raw: any(line.startswith(rule + ':') and 'state=failed' in line
+                   and 'en=0' in line for line in raw.splitlines()))
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(('127.0.0.1', port), timeout=.2):
+                    pass
+            except OSError:
+                break
+            time.sleep(.05)
+        else:
+            raise RuntimeError('Invalidated SSH carrier left its forwarding listener open')
+        return {'running_forward_invalidation_disables_rule_and_closes_listener': 'passed'}
     if n in (14, 114):
         sftp = n == 114
         original_id = variables['ssh_host']
