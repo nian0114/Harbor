@@ -848,6 +848,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         cancelPendingDeletes()
         fs?.invalidate(); fs = nil
         if let c = ctl { c.cancel(); c.join(); ctl = nil }
+        resetListing()
+        cwd = nil
         gen &+= 1
     }
 
@@ -1166,8 +1168,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                                         key: key, asc: asc)
             DispatchQueue.main.async {
                 guard let self, self.shownGen == g else { return }
-                self.shown = out
-                self.reloadVisible()
+                self.installShown(out)
             }
         }
     }
@@ -1177,7 +1178,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let g = { () -> UInt in self.gen &+= 1; return self.gen }()
         let lgen = { () -> UInt in self.listGen &+= 1; return self.listGen }()
         fs.list(cwd) { [weak self] r in
-            guard let self, self.listGen == lgen else { return }
+            guard let self, self.listGen == lgen,
+                  self.fs === fs, self.cwd == cwd else { return }
             self.loading = false
             if !r.ok {
                 self.v.toast(L("读取目录失败") + ": " +
@@ -1224,10 +1226,26 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 guard let self, self.listGen == lgen,
                       self.shownGen == g else { return }
                 self.items = out
-                self.shown = sh
-                self.reloadVisible()
+                self.installShown(sh)
             }
         }
+    }
+    private func installShown(_ entries: [FsEntry]) {
+        // Keep object paths, not row indexes, across filtering and reordering.
+        let selected = Set(selItems().map(\.path))
+        shown = entries
+        table.deselectAll(nil)
+        reloadVisible()
+        let indexes = IndexSet(entries.indices.filter { selected.contains(entries[$0].path) })
+        table.selectRowIndexes(indexes, byExtendingSelection: false)
+    }
+    private func resetListing() {
+        listGen &+= 1
+        shownGen &+= 1
+        table.deselectAll(nil)
+        items.removeAll()
+        shown.removeAll()
+        table.reloadData()
     }
     private func navSync() {
         backB.isEnabled = !back.isEmpty
@@ -1276,8 +1294,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         headTile = tile
     }
     func browseTo(_ path: String, nav: Bool) {
+        let target = path.isEmpty ? "/" : path
+        if target != cwd { resetListing() }
         if nav, let c = cwd { back.append(c); fwd.removeAll() }
-        cwd = path.isEmpty ? "/" : path
+        cwd = target
         setState(.browse)
         navSync()
         refresh()
@@ -1293,12 +1313,12 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     @objc private func goBack() {
         guard let t = back.popLast() else { return }
         if let c = cwd { fwd.append(c) }
-        cwd = t; navSync(); refresh()
+        browseTo(t, nav: false)
     }
     @objc private func goFwd() {
         guard let t = fwd.popLast() else { return }
         if let c = cwd { back.append(c) }
-        cwd = t; navSync(); refresh()
+        browseTo(t, nav: false)
     }
     // ---------- Actions 下拉（prototype .menu） ----------
     private var menuPanel: NSView?
@@ -1683,6 +1703,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     @objc func actOpen() {
         let items = selItems()
         guard let i = items.first else { return }
+        if i.isDir { browseTo(i.path, nav: true); return }
         if isLocal {
             NSWorkspace.shared.open(URL(fileURLWithPath: i.path))
             return
