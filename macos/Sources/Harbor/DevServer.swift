@@ -1296,16 +1296,24 @@ final class DevServer {
     /// postkey <return|escape> —— 从任意线程 post 真实按键事件，用于驱动
     /// _shouldTerminate 嵌套循环里的 quit 确认 sheet（Return=默认钮，Esc=取消）。
     private func cmdPostKey(_ arg: String) -> String {
+        let parts = arg.lowercased().split(separator: " ").map(String.init)
+        guard let key = parts.first else { return "ERR unsupported key" }
+        var number = 0
+        if parts.count != 1 {
+            guard parts.count == 3, parts[1] == "--window",
+                  let value = Int(parts[2]), value > 0 else { return "ERR invalid window number" }
+            number = value
+        }
         let keys: [String: (UInt16, String)] = [
             "return": (36, "\r"), "enter": (36, "\r"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
             "up": (126, "\u{f700}"), "down": (125, "\u{f701}"),
             "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " ")]
-        let commandK = arg.lowercased() == "cmd+k"
-        guard let (code, chars) = commandK ? (UInt16(40), "k") : keys[arg.lowercased()] else { return "ERR unsupported key" }
+        let commandK = key == "cmd+k"
+        guard let (code, chars) = commandK ? (UInt16(40), "k") : keys[key] else { return "ERR unsupported key" }
         for t in [NSEvent.EventType.keyDown, NSEvent.EventType.keyUp] {
             guard let e = NSEvent.keyEvent(
                 with: t, location: .zero, modifierFlags: commandK ? [.command] : [],
-                timestamp: 0, windowNumber: 0, context: nil,
+                timestamp: 0, windowNumber: number, context: nil,
                 characters: chars, charactersIgnoringModifiers: chars,
                 isARepeat: false, keyCode: code)
             else { return "ERR no-event" }

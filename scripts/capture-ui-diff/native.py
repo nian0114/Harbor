@@ -579,7 +579,10 @@ def verify_mac_host_field_focus(dev):
         dev('ui-focus id=' + field)
         wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field)
         dev('snapshot-ui ' + str(out))
-        wait_state(dev, 'ui-info class=ModalFieldBox', lambda raw: [box.get('inputID') for box in json.loads(raw) if box.get('inputFocused')] == [field])
+        try:
+            wait_state(dev, 'ui-info class=ModalFieldBox', lambda raw: [box.get('inputID') for box in json.loads(raw) if box.get('inputFocused')] == [field])
+        except RuntimeError as error:
+            raise RuntimeError(str(error) + '\nAfter render focus: ' + dev('ui-focus-info')) from error
     fields = [box for box in boxes() if 'inputInsetX' in box]
     if not fields or any(abs(box['inputInsetX'] - 12) > .01 for box in fields):
         raise RuntimeError('Host form text inputs do not have 12px horizontal insets')
@@ -600,9 +603,9 @@ def verify_mac_prompt_keys(n, dev, data, variables):
     selection = list(map(int, re.findall(r'\d+', state.get('selection', ''))))
     if selection != [0, len(initial.encode('utf-16-le')) // 2]:
         raise RuntimeError('Prompt did not select its actual initial value: ' + str(state))
-    dev('postkey space')
+    dev('postkey space --window ' + str(state['window']))
     wait_state(dev, 'ui-info id=' + field, lambda raw: json.loads(raw)[0]['text'] == ' ')
-    dev('postkey escape')
+    dev('postkey escape --window ' + str(state['window']))
     wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
     wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
     if n != 112 and (not (data / 'left/notes.md').is_file() or (data / 'left/new-folder').exists()):
@@ -611,12 +614,12 @@ def verify_mac_prompt_keys(n, dev, data, variables):
         dev('snip-send ' + variables['snippet'])
     else:
         dev('sftp-op 0 ' + ('rename' if n == 92 else 'mkdir'))
-    focused()
+    state = focused()
     if text() != initial:
         raise RuntimeError('Cancelling the prompt changed its next prefilled value')
     if n == 92:
         dev('dialog-fill sftp-rename keyboard.md')
-        dev('postkey return')
+        dev('postkey return --window ' + str(state['window']))
         wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
         wait_state(dev, 'toast-state', lambda raw: any('已重命名' in row['body'] and row['kind'] == 'info' for row in json.loads(raw)))
         if not (data / 'left/keyboard.md').is_file() or (data / 'left/notes.md').exists():
@@ -1908,9 +1911,16 @@ def _verify_mac_behavior(n, dev, data, variables):
             return wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == kind for d in json.loads(raw)))
         def no_dialog():
             wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+            wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
         def variables_dialog():
+            no_dialog()
             dev('snip-send ' + snippet)
             wait_dialog('snip-vars')
+        def native_key(key):
+            dev('activate')
+            wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
+            focus = json.loads(wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('keyWindow')))
+            dev('postkey ' + key + ' --window ' + str(focus['window']))
         # Switching away and back must invalidate the original intent.
         dev('dialog-fill snipvar-path HBR-WRONG-TAB')
         dev('tab-sel 0')
@@ -1940,7 +1950,7 @@ def _verify_mac_behavior(n, dev, data, variables):
         dev('snapshot-ui ' + str(confirm_capture))
         if 'HBR-REMEMBERED' in screen() or destination.exists():
             raise RuntimeError('Snippet was sent before target confirmation')
-        dev('postkey escape')
+        native_key('escape')
         no_dialog()
         variables_dialog()
         if json.loads(dev('ui-info id=snipvar-path'))[0]['text'] != 'HBR-REMEMBERED':
@@ -1973,9 +1983,10 @@ def _verify_mac_behavior(n, dev, data, variables):
         # Native Return from the focused variable field reaches the target
         # confirmation. Run this after the fresh-state memory assertions above.
         variables_dialog()
-        dev('postkey return')
+        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'snipvar-path')
+        native_key('return')
         wait_dialog('snip-bcast')
-        dev('postkey escape')
+        native_key('escape')
         no_dialog()
         # No terminal: reject before opening another variables modal.
         dev('tab-sel 0')
