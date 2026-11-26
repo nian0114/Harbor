@@ -5601,3 +5601,12 @@ msgstr "Find in terminal ⌘F"
 
 msgid "Broadcast 关"
 msgstr "Broadcast off"
+
+msgid "%@ 已在传输中"
+msgstr "%@ is already being transferred"
+
+msgid "目标正在被另一任务写入：%@"
+msgstr "Another task is writing this destination: %@"
+
+msgid "原传输连接已变化，请重新选择文件"
+msgstr "The original transfer connection has changed. Select the files again."
