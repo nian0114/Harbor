@@ -5520,3 +5520,84 @@ msgstr "Local data could not be erased. You are still signed in; please retry."
 
 msgid "退出后停止同步，云端密文保留。擦除会清除全部本地 Vault 数据（含已关闭同步的范围），并关闭所有会话。"
 msgstr "Signing out stops sync and retains encrypted cloud data. Erasing clears all local Vault data, including scopes with sync turned off, and closes all sessions."
+
+msgid "经 Argon2id 派生主密钥"
+msgstr "Derive the master key with Argon2id"
+
+msgid "主密钥由密码经 Argon2id 派生；Vault 数据在设备端用 XChaCha20-Poly1305 加密后才上传。服务端仅存密文，无法解密任何凭据。"
+msgstr "The master key is derived from your password with Argon2id. Vault data is encrypted on your device with XChaCha20-Poly1305 before upload. The server stores only ciphertext and cannot decrypt any credentials."
+
+msgid "关闭的项目不参与同步。冲突采用版本向量 + LWW 合并，同字段冲突保留双版本供选择。"
+msgstr "Disabled items are excluded from sync. Conflicts are merged using version vectors and LWW; both versions of a conflicting field are kept for you to choose from."
+
+msgid "Shell History（默认关）"
+msgstr "Shell History (off by default)"
+
+msgid "新设备登录同账号后自动拉取密文并在本地解密。忘记密码可用 24 词恢复码恢复；两者皆无则数据不可恢复（零知识代价）。"
+msgstr "New devices signed into the same account automatically download ciphertext and decrypt it locally. If you forget your password, use the 24-word recovery phrase. Without either, your data cannot be recovered because of zero-knowledge encryption."
+
+msgid "实时应用到所有会话与分屏，经 E2EE 同步到其它设备。"
+msgstr "Applies immediately to all sessions and panes, and syncs to other devices with E2EE."
+
+msgid "基于 Shell History 的本地补全，历史不出设备"
+msgstr "Local completion based on Shell History; history stays on this device"
+
+msgid "外观设置属于同步范围「外观与设置」（FR-11）；字号 / 行距 / 主题在 macOS · Linux · Android 三端一致。"
+msgstr "Appearance is included in the Appearance & Settings sync scope (FR-11). Font size, line spacing and theme are shared across macOS, Linux and Android."
+
+msgid "主机 %@ 的密钥与记录不符，可能遭遇中间人攻击！"
+msgstr "The key for host %@ does not match the saved key. This may indicate a man-in-the-middle attack!"
+
+msgid "主机公钥指纹 (SHA256)"
+msgstr "Host public key fingerprint (SHA256)"
+
+msgid "已复制"
+msgstr "Copied"
+
+msgid "信任后写入 known_hosts 并经 E2EE 同步"
+msgstr "Trusting saves the key to known_hosts and syncs it with E2EE"
+
+msgid "之后指纹若变更将红色告警并阻断连接"
+msgstr "Future fingerprint changes trigger a red warning and block the connection"
+
+msgid "确定删除 %@？监听将立即停止。删除后 9 秒内可撤销。"
+msgstr "Delete %@? Its listener will stop immediately. You can undo deletion within 9 seconds."
+
+msgid "保存后凭据将经 E2EE 同步到你的所有设备（FR-11）。"
+msgstr "Saved credentials sync to all your devices with E2EE (FR-11)."
+
+msgid "跳板机 (ProxyJump)"
+msgstr "Jump hosts (ProxyJump)"
+
+msgid "认证方式"
+msgstr "Authentication"
+
+msgid "通过 SSH 隧道连接（回环穿透）"
+msgstr "Connect through an SSH tunnel (loopback forwarding)"
+
+msgid "目标只监听 127.0.0.1 时，借下方 SSH 主机自动建立 Local 转发"
+msgstr "If the target listens only on 127.0.0.1, automatically create local forwarding through the SSH host below"
+
+msgid "算法"
+msgstr "Algorithm"
+
+msgid "可选"
+msgstr "Optional"
+
+msgid "0 台主机"
+msgstr "0 hosts"
+
+msgid "会话完成提醒会出现在这里（FR-13）"
+msgstr "Session completion notifications appear here (FR-13)"
+
+msgid "6 位配对码"
+msgstr "6-digit pairing code"
+
+msgid "配对码仅在本地通过 PAKE 协商 E2EE 密钥，服务端无法解密画面。"
+msgstr "The pairing code negotiates E2EE keys locally through PAKE. The server cannot decrypt the screen."
+
+msgid "终端内搜索 ⌘F"
+msgstr "Find in terminal ⌘F"
+
+msgid "Broadcast 关"
+msgstr "Broadcast off"
