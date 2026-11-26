@@ -83,8 +83,15 @@ final class TerminalView: NSView, NSTextInputClient {
     /// 渲染/输入统一入口：ext_vt 优先，否则 session vt
     /// （对齐 hb-terminal term_vt()）。
     var vt: OpaquePointer? { extVt ?? session?.vt }
-    /// ext 只读（对齐 ext_dead()）。
-    private var extDead: Bool { extVt != nil && !extWritable }
+    /// Read-only peers still receive printable-input feedback, while ended
+    /// local/SSH sessions must not send or broadcast any input.
+    private var acceptsInput: Bool { extVt != nil || session?.alive == true }
+    private var canWriteInput: Bool {
+        extVt != nil ? extWritable : session?.alive == true
+    }
+    private func mirrorInput(_ event: MirrorEv) {
+        if canWriteInput { inputMirror?(event) }
+    }
     /// 单元格像素（share viewer letterbox 用）。
     func cellSizePx() -> NSSize { NSSize(width: geom.cellW,
                                          height: geom.cellH) }
@@ -700,7 +707,7 @@ final class TerminalView: NSView, NSTextInputClient {
 
     private func sendMouse(_ p: NSPoint, button: Int32, pressed: Bool,
                            mods: NSEvent.ModifierFlags) {
-        guard !extDead, let vt = self.vt else { return }
+        guard canWriteInput, let vt = self.vt else { return }
         guard hb_vt_mouse_mode(vt) != 0 else { return }
         var (row, col) = geom.cellAt(p)
         row = min(max(row, 0), gridRows - 1)
@@ -711,11 +718,9 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override func scrollWheel(with e: NSEvent) {
         guard let vt = self.vt else { return }
-        let roScroll = extDead
         let delta = e.hasPreciseScrollingDeltas
             ? e.scrollingDeltaY : e.scrollingDeltaY * geom.cellH
-        if hb_vt_altscreen(vt) {
-            if roScroll { return }   // 只读 viewer：不给 session 发按键
+        if hb_vt_altscreen(vt) && canWriteInput {
             if hb_vt_mouse_mode(vt) != 0 {
                 let (row, col) = geom.cellAt(
                     convert(e.locationInWindow, from: nil))
@@ -740,6 +745,7 @@ final class TerminalView: NSView, NSTextInputClient {
 
     // ---- 键盘 ----
     override func keyDown(with e: NSEvent) {
+        guard acceptsInput else { handleKey(e); return }
         if inputContext?.handleEvent(e) == true { return }
         handleKey(e)
     }
@@ -749,19 +755,19 @@ final class TerminalView: NSView, NSTextInputClient {
             onFindClose?()
             return
         }
-        guard session != nil || extVt != nil else { return }
+        guard acceptsInput else { return }
         let mods = KeyMap.mods(e.modifierFlags.rawValue,
                                optionIsMeta: optionIsMeta)
         if let k = KeyMap.specialKey(e.keyCode) {
             sendSpecial(k, mods)
-            inputMirror?(.key(k, mods))
+            mirrorInput(.key(k, mods))
             return
         }
         if mods & KeyMap.HB_MOD_CTRL != 0,
            let ch = e.charactersIgnoringModifiers?.lowercased().first,
            ch >= "a" && ch <= "z" {
             sendCtrlByte(ch.asciiValue!)
-            inputMirror?(.raw(Data([ch.asciiValue! - 96])))
+            mirrorInput(.raw(Data([ch.asciiValue! - 96])))
             return
         }
         guard let str = e.characters, let uni = str.unicodeScalars.first
@@ -771,7 +777,7 @@ final class TerminalView: NSView, NSTextInputClient {
             m2 |= KeyMap.HB_MOD_ALT
         }
         sendUnichar(uni.value, m2)
-        inputMirror?(.unichar(uni.value, m2))
+        mirrorInput(.unichar(uni.value, m2))
     }
 
     /// ext 模式输入统一走 vt out_fn（服务层接 hb_share_peer_input）；
@@ -783,7 +789,7 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             return
         }
-        guard let s = session else { return }
+        guard let s = session, s.alive else { return }
         hb_session_key(s.sess, hb_key(rawValue: UInt32(k)), mods)
     }
     private func sendCtrlByte(_ letter: UInt8) {
@@ -794,7 +800,7 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             return
         }
-        guard let s = session else { return }
+        guard let s = session, s.alive else { return }
         var b = letter - 96
         withUnsafeBytes(of: &b) {
             hb_session_write(s.sess, $0.baseAddress!
@@ -810,7 +816,7 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             return
         }
-        guard let s = session else { return }
+        guard let s = session, s.alive else { return }
         hb_session_unichar(s.sess, u, mods)
     }
     private func sendPasteText(_ str: String) {
@@ -822,15 +828,15 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             return
         }
-        guard let s = session else { return }
+        guard let s = session, s.alive else { return }
         str.withCString { hb_session_paste(s.sess, $0) }
     }
 
     func paste() {
-        guard let str = NSPasteboard.general.string(forType: .string),
-              session != nil || extVt != nil else { return }
+        guard acceptsInput,
+              let str = NSPasteboard.general.string(forType: .string) else { return }
         sendPasteText(str)
-        inputMirror?(.paste(str))
+        mirrorInput(.paste(str))
     }
     override func selectAll(_ sender: Any?) {
         guard let vt = self.vt else { return }
@@ -852,14 +858,15 @@ final class TerminalView: NSView, NSTextInputClient {
         let str = (string as? NSAttributedString)?.string
             ?? (string as? String) ?? ""
         unmarkText()
-        guard session != nil || extVt != nil else { return }
+        guard acceptsInput else { return }
         for scalar in str.unicodeScalars {
             sendUnichar(scalar.value, 0)
-            inputMirror?(.unichar(scalar.value, 0))
+            mirrorInput(.unichar(scalar.value, 0))
         }
     }
     func setMarkedText(_ string: Any, selectedRange: NSRange,
                        replacementRange: NSRange) {
+        guard acceptsInput else { unmarkText(); return }
         if let a = string as? NSAttributedString {
             markedText = NSMutableAttributedString(attributedString: a)
         } else {
@@ -900,13 +907,13 @@ final class TerminalView: NSView, NSTextInputClient {
         return window?.convertToScreen(wr) ?? wr
     }
     override func doCommand(by selector: Selector) {
-        guard session != nil || extVt != nil else { return }
+        guard acceptsInput else { return }
         if selector == #selector(cancelOperation(_:)) {
             sendSpecial(4, 0)
-            inputMirror?(.key(4, 0))
+            mirrorInput(.key(4, 0))
         } else if selector == #selector(deleteBackward(_:)) {
             sendSpecial(3, 0)
-            inputMirror?(.key(3, 0))
+            mirrorInput(.key(3, 0))
         }
     }
 }
