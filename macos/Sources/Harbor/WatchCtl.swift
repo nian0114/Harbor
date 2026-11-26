@@ -294,8 +294,8 @@ enum WatchRoute {
         }
 
         // ---- 通知中心 ----
-        NotifyCenter.shared.post(kind: kind, title: title, body: body,
-                                 tabIndex: tabIdx >= 0 ? tabIdx : nil)
+        let notificationID = NotifyCenter.shared.post(kind: kind, title: title, body: body,
+                                                       targetID: leaf.id)
         NotificationCenter.default.post(name: .init("hb-notif-changed"),
                                         object: nil)
 
@@ -326,7 +326,7 @@ enum WatchRoute {
         if !((focused && fdnd) || inQuietWindow(dnd)) {
             NotifyCenter.shared.system.post(
                 title: title, body: body,
-                tabIndex: tabIdx >= 0 ? tabIdx : nil,
+                notificationID: notificationID, targetID: leaf.id,
                 priorityHigh: !hit.ok)
         }
         if snd { NSSound.beep() }

@@ -437,6 +437,65 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 69:
+        item = json.loads(dev('notifs'))[0]
+        state = json.loads(dev('state'))
+        source = next(i for i, tab in enumerate(state['tabs']) if item['target'] in tab['targets'])
+        dev('newtab')
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['tabs'][-1]['running'])
+        other = len(json.loads(dev('state'))['tabs']) - 1
+        dev(f'tab-reorder {source} {other}')
+        dev('tab-sel ' + str(source))
+        if not json.loads(dev('ui-info id=notif-item')):
+            dev('ui-click id=bell')
+        dev('ui-click id=notif-item')
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['sel'] == other)
+        if next(row for row in json.loads(dev('notifs')) if row['id'] == item['id'])['unread']:
+            raise RuntimeError('Clicking a notification did not mark that item read')
+        dev(f'notif-post {other} Harbor route fixture|Stable target after reorder')
+        system_item = json.loads(dev('notifs'))[0]
+        dev(f'tab-reorder {other} {source}')
+        dev('tab-sel ' + str(other))
+        dev('notif-click')
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['sel'] == source)
+        if next(row for row in json.loads(dev('notifs')) if row['id'] == system_item['id'])['unread']:
+            raise RuntimeError('System notification response did not mark the same item read')
+        dev('tab-close ' + str(source))
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'close-tab' for d in json.loads(raw)))
+        dev('dialog-press 关闭')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == 3)
+        dev('tab-sel 0')
+        dev('notif-click')
+        if json.loads(dev('state'))['sel'] != 0:
+            raise RuntimeError('A closed notification target jumped to another tab')
+        return {'notification_row_reorder_read_and_system_response': 'passed',
+                'closed_target_does_not_jump': 'passed'}
+    if n == 55:
+        import hashlib
+        target = json.loads(dev('state'))['tabs'][1]['id']
+        dev('tab-sel 0')  # Remove SftpView from the window while real SFTP runs.
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            state = dev('sftp')
+            if ':fail:' in state or ':cancel:' in state:
+                raise RuntimeError('Hidden SFTP transfer did not complete: ' + state)
+            if ':done:' in state:
+                break
+            time.sleep(.2)
+        else:
+            raise RuntimeError('Hidden SFTP transfer timed out')
+        def digest(path):
+            with path.open('rb') as file:
+                return hashlib.sha256(file.read()).hexdigest()
+        if digest(data / 'left/payload.bin') != digest(data / 'right/payload.bin'):
+            raise RuntimeError('SFTP payload checksum differs')
+        notifications = json.loads(dev('notifs'))
+        index = next(i for i, item in enumerate(notifications)
+                     if item['target'] == target and 'payload.bin' in item['title'])
+        dev('notif-jump ' + str(index))
+        if json.loads(dev('state'))['sel'] != 1:
+            raise RuntimeError('A hidden SFTP notification did not return to its source tab')
+        return {'unmounted_sftp_target_and_payload_checksum': 'passed'}
     if n == 22:
         import sqlite3
         dev('newtab')

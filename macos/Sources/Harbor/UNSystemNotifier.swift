@@ -13,7 +13,7 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
     /// dev 可观测投递记录（格式同 RecordingSystemNotifier）。
     private(set) var calls: [String] = []
     /// 最近一次投递的 userInfo（dev notif-click 模拟响应用）。
-    private(set) var lastUserInfo: [String: Int]?
+    private(set) var lastUserInfo: [String: String]?
     private var askedAuth = false
 
     override init() {
@@ -38,12 +38,13 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
             }
     }
 
-    func post(title: String, body: String, tabIndex: Int?,
+    func post(title: String, body: String, notificationID: UUID?, targetID: UUID?,
               priorityHigh: Bool) {
         calls.append("\(priorityHigh ? "high" : "norm")|\(title)|\(body)")
         if calls.count > 200 { calls.removeFirst(calls.count - 200) }
-        var info: [String: Int] = [:]
-        if let ti = tabIndex, ti >= 0 { info["tab"] = ti }
+        var info: [String: String] = [:]
+        if let notificationID { info["notification"] = notificationID.uuidString }
+        if let targetID { info["target"] = targetID.uuidString }
         lastUserInfo = info
         ensureAuth { [info] in
             let c = UNMutableNotificationContent()
@@ -59,21 +60,28 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
         }
     }
 
-    /// 点击系统通知 → 激活并选中对应 tab（userInfo["tab"]，与内联
-    /// 通知的 notif-jump 同路）。
+    /// Mark the same in-app item read, then resolve its stable source identity.
+    /// Legacy numeric tab payloads cannot safely identify a current session.
     private func route(_ info: [AnyHashable: Any]) {
         NSApp.activate(ignoringOtherApps: true)
-        guard let app = NSApp.delegate as? App,
-              let ti = info["tab"] as? Int, ti >= 0 else { return }
+        if let value = info["notification"] as? String, let id = UUID(uuidString: value) {
+            NotifyCenter.shared.markRead(id)
+        }
+        guard let app = NSApp.delegate as? App else { return }
         app.showMainWindow()
-        app.win?.select(ti)
+        if let value = info["target"] as? String, let target = UUID(uuidString: value) {
+            app.win?.selectNotificationTarget(target)
+        }
     }
     func userNotificationCenter(
         _ c: UNUserNotificationCenter,
         didReceive resp: UNNotificationResponse,
         withCompletionHandler done: @escaping () -> Void) {
-        route(resp.notification.request.content.userInfo)
-        done()
+        let info = resp.notification.request.content.userInfo
+        DispatchQueue.main.async {
+            self.route(info)
+            done()
+        }
     }
     /// 前台也展示（linux 同样不打断——focus-DND 已在 WatchRoute 侧挡过）。
     func userNotificationCenter(
@@ -108,14 +116,14 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
             .getDeliveredNotifications { list in
                 let s = list.map {
                     let r = $0.request.content
-                    let ti = (r.userInfo["tab"] as? Int) ?? -1
-                    return "\(r.categoryIdentifier)|\(r.title)|\(r.body)|tab=\(ti)"
+                    let target = (r.userInfo["target"] as? String) ?? "-"
+                    return "\(r.categoryIdentifier)|\(r.title)|\(r.body)|target=\(target)"
                 }.joined(separator: " ;; ")
                 DispatchQueue.main.async { done(s) }
             }
     }
     /// dev：用真实通知的 userInfo 走一遍点击路由。
-    func devSimulateClick(_ tab: Int) {
-        route(["tab": tab])
+    func devSimulateClick(_ info: [String: String]) {
+        route(info)
     }
 }

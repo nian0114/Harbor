@@ -2684,18 +2684,15 @@ final class SftpView: NSView {
                  : st == .cancel ? L("传输已取消") : L("传输失败")
         let t = "\(verb) · \(x.name)"
         let b = "\(x.srcLabel) → \(x.dstLabel)"
-        NotifyCenter.shared.post(kind: kind, title: t, body: b,
-                                 tabIndex: sftpTabIndex)
+        let notificationID = NotifyCenter.shared.post(kind: kind, title: t, body: b,
+                                                       targetID: tab?.id)
         if v_tabFocused() {
             toast(t)
         } else {
             NotifyCenter.shared.system.post(
-                title: t, body: b, tabIndex: sftpTabIndex,
+                title: t, body: b, notificationID: notificationID, targetID: tab?.id,
                 priorityHigh: !ok)
         }
-    }
-    private var sftpTabIndex: Int? {
-        (window as? MainWindow)?.tabs.firstIndex { $0 === tab }
     }
     private func v_tabFocused() -> Bool {
         guard let w = window as? MainWindow else { return false }

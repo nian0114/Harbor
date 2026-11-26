@@ -340,9 +340,12 @@ final class DevServer {
             // 用真实投递的 userInfo 走点击路由（无参数→最近一次）。
             guard let u = NotifyCenter.shared.system
                 as? UNSystemNotifier else { return "ERR" }
-            let ti = Int(arg) ?? u.lastUserInfo?["tab"] ?? -1
-            u.devSimulateClick(ti)
-            return "OK \(ti)"
+            var info = u.lastUserInfo ?? [:]
+            if let index = Int(arg), let w = win, w.tabs.indices.contains(index) {
+                info["target"] = w.tabs[index].id.uuidString
+            }
+            u.devSimulateClick(info)
+            return "OK"
         case "notif-post":
             // 直接打系统通知接缝（M8 投递/授权验证用）：
             // notif-post <tab|-1> <title>|<body>[|high]
@@ -353,17 +356,20 @@ final class DevServer {
             let fs = (parts.count > 1 ? String(parts[1]) : "")
                 .split(separator: "|").map(String.init)
             guard fs.count >= 2 else { return "ERR notif-post-args" }
-            u.post(title: fs[0], body: fs[1],
-                   tabIndex: ti >= 0 ? ti : nil,
+            let target = win.flatMap { $0.tabs.indices.contains(ti) ? $0.tabs[ti].id : nil }
+            let id = NotifyCenter.shared.post(kind: "info", title: fs[0], body: fs[1], targetID: target)
+            u.post(title: fs[0], body: fs[1], notificationID: id,
+                   targetID: target,
                    priorityHigh: fs.count > 2 && fs[2] == "high")
             return "OK"
         case "notif-jump":
-            // 与 NotifRow.onClick 同路：item.tabIndex → select
+            // Same stable notification identity as the normal row click.
             guard let i = Int(arg), i >= 0,
-                  i < NotifyCenter.shared.items.count,
-                  let ti = NotifyCenter.shared.items[i].tabIndex,
-                  ti >= 0 else { return "ERR" }
-            win?.select(ti); return "OK \(ti)"
+                  i < NotifyCenter.shared.items.count else { return "ERR" }
+            let item = NotifyCenter.shared.items[i]
+            NotifyCenter.shared.markRead(item.id)
+            if let target = item.targetID { win?.selectNotificationTarget(target) }
+            return "OK"
         case "tray-menu":
             return "OK " + MenuBar.shared.devMenuItems
                 .joined(separator: " ;; ")
@@ -480,6 +486,18 @@ final class DevServer {
             guard let i = Int(arg), let w = win,
                   i >= 0 && i < w.tabs.count else { return "ERR" }
             w.select(i); return "OK \(i)"
+        case "tab-reorder":
+            let values = arg.split(separator: " ").compactMap { Int($0) }
+            guard values.count == 2, let w = win,
+                  values.allSatisfy({ w.tabs.indices.contains($0) && w.tabs[$0].closable })
+            else { return "ERR tab-reorder indices" }
+            w.strip.onReorder?(values[0], values[1])
+            return "OK"
+        case "tab-close":
+            guard let index = Int(arg), let w = win, w.tabs.indices.contains(index)
+            else { return "ERR tab-close index" }
+            w.closeTab(index)
+            return "OK"
         case "sftp":     return win?.sftpTab.devState ?? "ERR"
         case "sftp-pick":                        // <i> local|<host_id>
             let kv = arg.split(separator: " ", maxSplits: 1)
@@ -1098,7 +1116,9 @@ final class DevServer {
         guard let win else { return "{}" }
         var tabs: [[String: Any]] = []
         for t in win.tabs {
-            var d: [String: Any] = ["title": t.title,
+            var d: [String: Any] = ["id": t.id.uuidString,
+                                    "targets": t.notificationTargetIDs.map(\.uuidString),
+                                    "title": t.title,
                                     "running": t.running,
                                     "termFrame": NSStringFromRect(
                                         t.term?.frame ?? .zero)]

@@ -382,7 +382,7 @@ final class ShareDialog: NSObject {
                     self.updating = false
                     NotifyCenter.shared.post(
                         kind: "err", title: L("共享失败"),
-                        body: err, tabIndex: nil)
+                        body: err, targetID: nil)
                     return
                 }
                 self.shareId = sid
