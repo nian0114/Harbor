@@ -60,13 +60,15 @@ final class ModalFieldBox: NSView {
         halo.frame = bounds.insetBy(dx: -3, dy: -3)
     }
     private func updateFocus() {
-        let responder = window?.firstResponder
-        let editor = responder as? NSTextView
-        let target = editor?.isFieldEditor == true ? editor?.delegate as? NSView : responder as? NSView
-        let focused = target.map {
-            ($0 === self || $0.isDescendant(of: self)) && !$0.isHiddenOrHasHiddenAncestor &&
-                (($0 as? NSControl)?.isEnabled ?? true)
-        } ?? false
+        guard let responder = window?.firstResponder else { applyFocus(false); return }
+        func owns(_ view: NSView) -> Bool {
+            guard !view.isHiddenOrHasHiddenAncestor else { return false }
+            if let control = view as? NSControl, control.isEnabled,
+               control.currentEditor() === responder { return true }
+            if view === responder { return true }
+            return view.subviews.contains { owns($0) }
+        }
+        let focused = owns(self)
         applyFocus(focused)
     }
     private func applyFocus(_ focused: Bool) {

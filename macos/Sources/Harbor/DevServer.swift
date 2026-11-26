@@ -190,14 +190,21 @@ final class DevServer {
             let data = (try? JSONSerialization.data(withJSONObject: cards)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-focus-info":
-            let window = NSApp.keyWindow ?? win
+            let key = NSApp.keyWindow.flatMap { $0.isVisible ? $0 : nil }
+            let window = key ?? win.map { DialogRegistry.sheetParent(for: $0) }
             let responder = window?.firstResponder
             let editor = responder as? NSTextView
-            let control = editor?.isFieldEditor == true ? editor?.delegate as? NSView : responder as? NSView
+            let control: NSView?
+            if editor?.isFieldEditor == true {
+                control = captureViews("class=NSTextField").first { $0.window === window && ($0 as? NSControl)?.currentEditor() === responder }
+                    ?? captureViews("class=NSSecureTextField").first { $0.window === window && ($0 as? NSControl)?.currentEditor() === responder }
+                    ?? editor?.delegate as? NSView
+            } else { control = responder as? NSView }
             var item: [String: Any] = [
                 "class": responder.map { String(describing: type(of: $0)) } ?? "",
                 "id": control?.accessibilityIdentifier() ?? "",
-                "window": window?.windowNumber ?? 0]
+                "window": window?.windowNumber ?? 0,
+                "appActive": NSApp.isActive, "keyWindow": window?.isKeyWindow ?? false]
             if let editor { item["selection"] = NSStringFromRange(editor.selectedRange()) }
             let data = (try? JSONSerialization.data(withJSONObject: item)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "{}"
@@ -453,8 +460,9 @@ final class DevServer {
         case "activate":
             // 置为 key window（focus-DND 等 isKeyWindow 语义测试用）
             NSApp.activate(ignoringOtherApps: true)
-            win?.makeKeyAndOrderFront(nil)
-            return "OK key=\(win?.isKeyWindow == true) active=\(NSApp.isActive) sel=\(win?.selTab ?? -1)"
+            let target = win.map { DialogRegistry.sheetParent(for: $0) }
+            target?.makeKeyAndOrderFront(nil)
+            return "OK key=\(target?.isKeyWindow == true) active=\(NSApp.isActive) sel=\(win?.selTab ?? -1)"
         case "force-focus":
             // SSH 驱动不出真实 key window —— 强制 route 的 focused 判定
             switch arg {
