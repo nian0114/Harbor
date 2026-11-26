@@ -5697,3 +5697,12 @@ msgstr "No local connection history"
 
 msgid "已关闭"
 msgstr "Closed"
+
+msgid "Shell History（暂不支持同步）"
+msgstr "Shell History (sync not supported yet)"
+
+msgid "仅在本地记录，暂不参与账号同步"
+msgstr "Recorded locally; not included in account sync yet"
+
+msgid "同步范围未保存，请重试"
+msgstr "Sync scope was not saved. Try again."

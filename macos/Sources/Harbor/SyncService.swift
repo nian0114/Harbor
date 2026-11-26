@@ -1248,11 +1248,12 @@ final class SyncService {
 
     func syncNow() { syncKick() }
 
-    func setScope(_ scope: String, _ on: Bool) {
-        guard let s = sync else { return }
-        if scope.withCString({ hb_sync_scope_set(s, $0, on) }) == HB_OK {
-            syncKick()
-        }
+    @discardableResult
+    func setScope(_ scope: String, _ on: Bool) -> Bool {
+        guard let s = sync,
+              scope.withCString({ hb_sync_scope_set(s, $0, on) }) == HB_OK else { return false }
+        syncKick()
+        return true
     }
 
     func scopeGet(_ scope: String) -> Bool {

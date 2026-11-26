@@ -393,10 +393,13 @@ final class AccountPage: NSView {
         let hrow = NSStackView()
         hrow.orientation = .horizontal; hrow.spacing = 8
         hrow.alignment = .centerY
-        let hl = label(L("Shell History（默认关）"), 13)
+        let hl = label(L("Shell History（暂不支持同步）"), 13)
         hl.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let hsw = VSwitch(frame: .zero)
         hsw.isEnabled = false
+        hsw.toolTip = L("仅在本地记录，暂不参与账号同步")
+        hsw.setAccessibilityIdentifier("sync-scope-history")
+        hsw.setAccessibilityLabel(L("Shell History（暂不支持同步）"))
         hsw.alphaValue = 0.45
         hsw.translatesAutoresizingMaskIntoConstraints = false
         hsw.widthAnchor.constraint(equalToConstant: 38).isActive = true
@@ -479,8 +482,11 @@ final class AccountPage: NSView {
         rebuild()
     }
     @objc private func scopeSw(_ sw: VSwitch) {
-        guard let key = sw.identifier?.rawValue else { return }
-        svc.setScope(key, sw.isOn)
+        guard sw.isEnabled, let key = sw.identifier?.rawValue else { return }
+        if !svc.setScope(key, sw.isOn) {
+            sw.setOn(svc.scopeGet(key))
+            toast(L("同步范围未保存，请重试"))
+        }
     }
     @objc private func syncNow() { svc.syncNow() }
     @objc private func revokeBtn(_ b: NSButton) {
