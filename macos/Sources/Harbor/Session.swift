@@ -1,9 +1,11 @@
 import Foundation
 import CHarbor
 import Dispatch
+import HarborKit
 
 /// 一个本地终端会话：event_fd → DispatchSourceRead 主队列消费。
 final class Session {
+    let inputIdentity = UUID()
     private(set) var sess: OpaquePointer!
     var vt: OpaquePointer? { sess.map { hb_session_vt($0) } ?? nil }
     private var source: DispatchSourceRead?
@@ -92,5 +94,19 @@ final class Session {
         sess = nil
     }
     var alive: Bool { sess != nil && hb_session_alive(sess) }
+    func inputContext(pane: UUID) -> TerminalInputContext {
+        let snapshot = hb_session_input_state(sess)
+        let state: TerminalInputContext.State
+        switch snapshot.state {
+        case HB_INPUT_ENDED: state = .ended
+        case HB_INPUT_CONNECTING: state = .connecting
+        case HB_INPUT_IDLE: state = .idle
+        case HB_INPUT_BUSY: state = .busy
+        case HB_INPUT_SENSITIVE: state = .sensitive
+        default: state = .unknown
+        }
+        return TerminalInputContext(pane: pane, session: inputIdentity,
+                                    state: state, revision: snapshot.revision)
+    }
     deinit { free_() }
 }

@@ -31,7 +31,7 @@ MAC = {
     26: (*LOCAL, "fixture-find", "find-open", "find-type Harbor", "find-next"),
     27: WORKSPACE,
     28: (*WORKSPACE, "action focus-mode"),
-    29: (*WORKSPACE, "action broadcast"),
+    29: (*WORKSPACE, "enable-broadcast"),
     30: (*WORKSPACE, "seed-snippet", "assist on", "click assist-tab-snip"),
     31: (*WORKSPACE, "assist on", "click assist-tab-theme"),
     32: (*WORKSPACE, "assist on", "click assist-tab-auto"),
@@ -434,6 +434,14 @@ def mac_recipe(n, dev, data):
             wait_state(dev, "gridinfo", lambda raw: command[12:28] in raw)
         elif command == "wait-workspace":
             wait_state(dev, "ws-state", lambda raw: raw.startswith("panes=2 "))
+            # Wait for shell startup, before capturing an input authorization.
+            wait_state(dev, "ws-state", lambda raw: ":connecting" not in raw and ":ended" not in raw)
+            time.sleep(0.3)
+        elif command == "enable-broadcast":
+            dev('action broadcast')
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'broadcast-targets' for d in json.loads(raw)))
+            dev('dialog-press 开启广播')
+            wait_state(dev, 'ws-state', lambda raw: 'broadcast=1' in raw and 'targets=2' in raw)
         elif command == "fixture-find":
             dev(r"type echo Harbor Alpha; echo Harbor Bravo\n")
             wait_state(dev, "gridinfo", lambda raw: "Harbor Bravo" in raw)
@@ -451,6 +459,75 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 29:
+        def pane(index):
+            dev('ws-focus-pane ' + str(index))
+        def screen(index):
+            pane(index)
+            state = json.loads(dev('state'))
+            return state['tabs'][state['sel']].get('screen', '')
+        def dialog():
+            dev('action broadcast')
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'broadcast-targets' for d in json.loads(raw)))
+        def enable():
+            dialog()
+            dev('dialog-press 开启广播')
+            wait_state(dev, 'ws-state', lambda raw: 'broadcast=1' in raw)
+        def off():
+            wait_state(dev, 'ws-state', lambda raw: 'broadcast=0' in raw)
+        dev('action broadcast')
+        off()
+        dialog()
+        dev('postkey esc')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        off()
+        # A foreground program is busy but ordinary user input remains usable.
+        pane(0)
+        dev(r'type /bin/cat\n')
+        wait_state(dev, 'ws-state', lambda raw: ':busy' in raw)
+        pane(1)
+        dialog()
+        dev('postkey return')  # Return cancels; it cannot enable replication.
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        off()
+        enable()
+        dev('type HBR-LIVE-')
+        dev('type MIRROR')  # No Return: prove live keystrokes rather than command submission.
+        for index in (0, 1):
+            wait_state(dev, 'state', lambda raw, i=index: 'HBR-LIVE-MIRROR' in screen(i))
+        # A new pane must never silently join an existing authorization.
+        dev('action split-down')
+        off()
+        wait_state(dev, 'ws-state', lambda raw: 'panes=3 ' in raw)
+        dev('action close-pane')
+        wait_state(dev, 'ws-state', lambda raw: 'panes=2 ' in raw)
+        pane(0)
+        dev('key ctrl+c')
+        pane(1)
+        dev('key ctrl+c')
+        # Hidden foreground input cannot become a broadcast destination/source.
+        dev(r'type stty -echo; /bin/cat\n')
+        wait_state(dev, 'ws-state', lambda raw: ':sensitive' in raw)
+        dev('action broadcast')
+        off()
+        if json.loads(dev('dialogs')):
+            raise RuntimeError('Sensitive input was offered for broadcast')
+        dev('type HBR-PRIVATE')
+        time.sleep(0.15)
+        if 'HBR-PRIVATE' in screen(0):
+            raise RuntimeError('Hidden input leaked to a peer terminal')
+        pane(1)
+        dev('key ctrl+c')
+        dev(r'type stty echo\n')
+        wait_state(dev, 'ws-state', lambda raw: ':sensitive' not in raw)
+        # Authorized scope is invalidated when a target exits.
+        enable()
+        dev(r'type exit\n')
+        off()
+        return {'broadcast_explicit_scope_cancel_escape_and_return': 'passed',
+                'broadcast_busy_confirmation_and_realtime_two_pty': 'passed',
+                'broadcast_topology_and_ended_target_invalidation': 'passed',
+                'broadcast_sensitive_input_no_peer_leak': 'passed'}
     if n == 1:
         from fixtures import SSH
         dev('host-sel ' + variables['host'])

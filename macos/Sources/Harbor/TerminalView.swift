@@ -759,15 +759,15 @@ final class TerminalView: NSView, NSTextInputClient {
         let mods = KeyMap.mods(e.modifierFlags.rawValue,
                                optionIsMeta: optionIsMeta)
         if let k = KeyMap.specialKey(e.keyCode) {
-            sendSpecial(k, mods)
             mirrorInput(.key(k, mods))
+            sendSpecial(k, mods)
             return
         }
         if mods & KeyMap.HB_MOD_CTRL != 0,
            let ch = e.charactersIgnoringModifiers?.lowercased().first,
            ch >= "a" && ch <= "z" {
-            sendCtrlByte(ch.asciiValue!)
             mirrorInput(.raw(Data([ch.asciiValue! - 96])))
+            sendCtrlByte(ch.asciiValue!)
             return
         }
         guard let str = e.characters, let uni = str.unicodeScalars.first
@@ -776,8 +776,8 @@ final class TerminalView: NSView, NSTextInputClient {
         if optionIsMeta && e.modifierFlags.contains(.option) {
             m2 |= KeyMap.HB_MOD_ALT
         }
-        sendUnichar(uni.value, m2)
         mirrorInput(.unichar(uni.value, m2))
+        sendUnichar(uni.value, m2)
     }
 
     /// ext 模式输入统一走 vt out_fn（服务层接 hb_share_peer_input）；
@@ -835,8 +835,8 @@ final class TerminalView: NSView, NSTextInputClient {
     func paste() {
         guard acceptsInput,
               let str = NSPasteboard.general.string(forType: .string) else { return }
-        sendPasteText(str)
         mirrorInput(.paste(str))
+        sendPasteText(str)
     }
     override func selectAll(_ sender: Any?) {
         guard let vt = self.vt else { return }
@@ -860,8 +860,8 @@ final class TerminalView: NSView, NSTextInputClient {
         unmarkText()
         guard acceptsInput else { return }
         for scalar in str.unicodeScalars {
-            sendUnichar(scalar.value, 0)
             mirrorInput(.unichar(scalar.value, 0))
+            sendUnichar(scalar.value, 0)
         }
     }
     func setMarkedText(_ string: Any, selectedRange: NSRange,
@@ -909,11 +909,11 @@ final class TerminalView: NSView, NSTextInputClient {
     override func doCommand(by selector: Selector) {
         guard acceptsInput else { return }
         if selector == #selector(cancelOperation(_:)) {
-            sendSpecial(4, 0)
             mirrorInput(.key(4, 0))
+            sendSpecial(4, 0)
         } else if selector == #selector(deleteBackward(_:)) {
-            sendSpecial(3, 0)
             mirrorInput(.key(3, 0))
+            sendSpecial(3, 0)
         }
     }
 }

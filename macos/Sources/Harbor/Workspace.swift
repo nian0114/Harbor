@@ -181,7 +181,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     let findHost = NSView()          // find bar 宿主（⌘F，见 find 补丁）
     private var findH: NSLayoutConstraint?
 
-    var broadcast = false
+    private(set) var broadcast = false
+    private var broadcastScope: TerminalInputScope?
+    private var broadcastTopology: [UUID: String] = [:]
+    private var broadcastRequest: UUID?
+    private var broadcastTimer: Timer?
+    /// Also changes on disable/re-enable, so a pending Snippet cannot inherit
+    /// a later authorization with an accidentally identical target list.
+    private(set) var broadcastRevision: UInt64 = 0
+    private(set) var focusRevision: UInt64 = 0
     var focusMode = false
     /// focus 模式下被独占的 pane box / 原 margin / 原槽位
     private var fmBox: NSView?
@@ -210,6 +218,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     deinit {
+        broadcastTimer?.invalidate()
         if let o = themeObs { NotificationCenter.default.removeObserver(o) }
     }
 
@@ -431,6 +440,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     /// leaf 标题/状态点变化 → pane-head + tab 标题同步
     private func leafMeta(_ id: UUID) {
+        _ = validateBroadcast()
         if let hb = headBtns[id], let leaf = pages[id] {
             hb.lbl.stringValue = leaf.wsHeadTitle
             hb.reconn.isHidden = !leaf.wsDead
@@ -464,6 +474,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     var anyRunning: Bool { leavesList.contains { $0.running } }
 
     func focus(_ n: WsModel.Node, grab: Bool) {
+        if model.focused.leafId != n.leafId { focusRevision &+= 1 }
+        if broadcast, let id = n.leafId,
+           broadcastScope?.contexts.contains(where: { $0.pane == id }) != true {
+            stopBroadcast(changed: true)
+        }
         model.setFocus(n)
         applyBorders()
         if let id = n.leafId, let leaf = pages[id] {
@@ -493,6 +508,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             clone.kill()
             return false
         }
+        stopBroadcast(changed: true)
         clone.wsLeaf = self
         pages[clone.wsLeafId] = clone
         wireLeaf(clone)
@@ -508,6 +524,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// 添加外来 pane（Workspace 选择器）——追加到最后一叶的右侧。
     func addPane(_ leaf: TermTab, horizontal: Bool = true,
                  frac: Float = 0.5) {
+        stopBroadcast(changed: true)
         leaf.wsLeaf = self
         pages[leaf.wsLeafId] = leaf
         wireLeaf(leaf)
@@ -529,6 +546,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             }
             return false
         }
+        stopBroadcast(changed: true)
         if focusMode { toggleFocusMode() }   // 先还原布局再摘
         pages[id]?.kill()
         pages[id] = nil
@@ -551,79 +569,160 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     func killAll() { leavesList.forEach { $0.kill() } }
 
     // ---------------- 广播 ----------------
-    @objc func toggleBroadcast() {
-        broadcast.toggle()
-        applyBroadcast()
+    private var inputTopology: [UUID: String] {
+        Dictionary(uniqueKeysWithValues: leavesList.map {
+            ($0.wsLeafId, $0.session?.inputIdentity.uuidString ?? "")
+        })
     }
+    var broadcastTargets: [TermTab] {
+        guard validateBroadcast(), let scope = broadcastScope else { return [] }
+        return scope.contexts.compactMap { pages[$0.pane] }
+    }
+    @objc func toggleBroadcast() { setBroadcast(!broadcast) }
     func setBroadcast(_ on: Bool) {
-        if broadcast != on { toggleBroadcast() }
+        if !on { stopBroadcast(); return }
+        guard !broadcast, broadcastRequest == nil else { return }
+        let candidates = leavesList
+        let contexts = candidates.compactMap { leaf in
+            leaf.session?.inputContext(pane: leaf.wsLeafId)
+        }
+        guard contexts.filter({ $0.allowed }).count >= 2,
+              let source = focusedLeaf?.wsLeafId,
+              contexts.contains(where: { $0.pane == source && $0.allowed }),
+              let window = view.window else {
+            terminalInputFeedback(L("广播需要至少两个可用终端，敏感输入不可参与"), in: view)
+            return
+        }
+        let topology = inputTopology
+        let request = UUID()
+        broadcastRequest = request
+        let alert = NSAlert()
+        alert.messageText = L("选择广播目标")
+        alert.informativeText = L("逐键实时镜像到勾选的终端。忙碌或状态未知的目标可能正在运行程序；确认前请核实。输入状态或目标变化后会自动停止广播。")
+        alert.addButton(withTitle: L("开启广播"))
+        alert.addButton(withTitle: L("取消"))
+        // Return is cancellation: enabling input replication is explicit.
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        let stack = NSStackView()
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
+        var choices: [(TerminalInputContext, NSButton)] = []
+        for leaf in candidates {
+            guard let context = contexts.first(where: { $0.pane == leaf.wsLeafId }) else { continue }
+            let title = leaf.wsHeadTitle + " · " + context.state.label
+                + (context.pane == source ? " · " + L("当前输入源") : "")
+            let choice = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+            choice.state = context.allowed ? .on : .off
+            choice.isEnabled = context.allowed && context.pane != source
+            choice.setAccessibilityIdentifier("broadcast-target-" + context.pane.uuidString)
+            stack.addArrangedSubview(choice)
+            choices.append((context, choice))
+        }
+        alert.accessoryView = stack
+        DialogRegistry.shared.present(alert: alert, kind: "broadcast-targets", in: window) { [weak self] ok in
+            guard let self, self.broadcastRequest == request else { return }
+            self.broadcastRequest = nil
+            guard ok else { return }
+            let selected = choices.filter { $0.1.state == .on }.map { $0.0 }
+            guard selected.count >= 2, self.inputTopology == topology,
+                  self.focusedLeaf?.wsLeafId == source,
+                  let scope = TerminalInputScope(selected),
+                  scope.matches(self.currentInputContexts(for: scope)) else {
+                terminalInputFeedback(L("广播未开启：目标或输入状态已变化，请重新选择"), in: self.view)
+                return
+            }
+            self.broadcastScope = scope
+            self.broadcastTopology = topology
+            self.broadcast = true
+            self.broadcastRevision &+= 1
+            self.applyBroadcast()
+            let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+                _ = self?.validateBroadcast()
+            }
+            self.broadcastTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+    private func currentInputContexts(for scope: TerminalInputScope) -> [TerminalInputContext] {
+        scope.contexts.compactMap { context in
+            pages[context.pane]?.session?.inputContext(pane: context.pane)
+        }
+    }
+    @discardableResult
+    private func validateBroadcast() -> Bool {
+        guard broadcast else { return false }
+        guard let scope = broadcastScope, inputTopology == broadcastTopology,
+              scope.matches(currentInputContexts(for: scope)) else {
+            stopBroadcast(changed: true)
+            return false
+        }
+        return true
+    }
+    private func stopBroadcast(changed: Bool = false) {
+        let wasOn = broadcast
+        broadcastRequest = nil
+        broadcast = false; broadcastScope = nil; broadcastTopology = [:]
+        broadcastTimer?.invalidate(); broadcastTimer = nil
+        if wasOn {
+            broadcastRevision &+= 1
+            applyBroadcast()
+            if changed { terminalInputFeedback(L("广播已停止：目标或输入状态发生变化"), in: view) }
+        }
     }
     private func applyBroadcast() {
         leavesList.forEach { applyMirror($0) }
         applyBorders()
-        bcastBtn.setContent(broadcast ? L("Broadcast 开") : L("Broadcast 关"),
-                            icon: "broadcast")
+        bcastBtn.setContent(broadcast
+            ? String(format: L("Broadcast 开 · %d"), broadcastScope?.contexts.count ?? 0)
+            : L("Broadcast 关"), icon: "broadcast")
         bcastBtn.mode = broadcast ? .on : .plain
+        bcastBtn.toolTip = broadcastScope.map { scope in
+            scope.contexts.compactMap { pages[$0.pane]?.wsHeadTitle }.joined(separator: "\n")
+        } ?? L("选择目标并开启逐键实时镜像")
     }
-    /// 装/卸输入镜像：开 → 该 term 的输入转发给其它存活 pane。
-    private func applyMirror(_ leaf: TermTab) {
-        guard let t = leaf.term else { return }
-        let src = leaf.wsLeafId
-        t.inputMirror = broadcast ? { [weak self] ev in
-            guard let self, self.broadcast else { return }
-            for l in self.leavesList where l.wsLeafId != src {
-                guard let s = l.session, s.alive else { continue }
-                switch ev {
-                case .key(let k, let m):
-                    hb_session_key(s.sess, hb_key(rawValue: UInt32(k)), m)
-                case .unichar(let u, let m):
-                    hb_session_unichar(s.sess, u, m)
-                case .paste(let str):
-                    str.withCString { hb_session_paste(s.sess, $0) }
-                case .raw(let d):
-                    d.withUnsafeBytes { p in
-                        hb_session_write(s.sess, p.baseAddress!
-                            .assumingMemoryBound(to: CChar.self), d.count)
-                    }
-                }
+    private func sendInput(_ event: MirrorEv, to session: Session) {
+        guard session.alive else { return }
+        switch event {
+        case .key(let key, let mods):
+            hb_session_key(session.sess, hb_key(rawValue: UInt32(key)), mods)
+        case .unichar(let char, let mods):
+            hb_session_unichar(session.sess, char, mods)
+        case .paste(let text):
+            text.withCString { hb_session_paste(session.sess, $0) }
+        case .raw(let data):
+            guard !data.isEmpty else { return }
+            data.withUnsafeBytes { bytes in
+                hb_session_write(session.sess, bytes.baseAddress!.assumingMemoryBound(to: CChar.self), data.count)
             }
+        }
+    }
+    /// Checked before the source receives the event, so its own Enter cannot
+    /// change the context between the local send and mirror validation.
+    private func mirror(_ event: MirrorEv, source: UUID) {
+        let targets = broadcastTargets
+        guard broadcast else { return }
+        guard targets.contains(where: { $0.wsLeafId == source }) else {
+            stopBroadcast(changed: true); return
+        }
+        for leaf in targets where leaf.wsLeafId != source {
+            if let session = leaf.session { sendInput(event, to: session) }
+        }
+    }
+    private func applyMirror(_ leaf: TermTab) {
+        let source = leaf.wsLeafId
+        leaf.term?.inputMirror = broadcast ? { [weak self] event in
+            self?.mirror(event, source: source)
         } : nil
     }
-    /// dev type/key 走广播语义（与用户键入一致）。
-    func routeWrite(_ data: Data) {
-        if broadcast {
-            for l in leavesList where l.session?.alive == true {
-                data.withUnsafeBytes { p in
-                    hb_session_write(l.session!.sess, p.baseAddress!
-                        .assumingMemoryBound(to: CChar.self), data.count)
-                }
-            }
-        } else if let s = focusedLeaf?.session {
-            data.withUnsafeBytes { p in
-                hb_session_write(s.sess, p.baseAddress!
-                    .assumingMemoryBound(to: CChar.self), data.count)
-            }
-        }
+    private func routeInput(_ event: MirrorEv) {
+        guard let source = focusedLeaf, let session = source.session, session.alive else { return }
+        mirror(event, source: source.wsLeafId)
+        sendInput(event, to: session)
     }
-    func routeKey(_ k: Int32, _ mods: Int32) {
-        if broadcast {
-            for l in leavesList where l.session?.alive == true {
-                hb_session_key(l.session!.sess,
-                               hb_key(rawValue: UInt32(k)), mods)
-            }
-        } else if let s = focusedLeaf?.session {
-            hb_session_key(s.sess, hb_key(rawValue: UInt32(k)), mods)
-        }
-    }
-    func routeUnichar(_ u: UInt32, _ mods: Int32) {
-        if broadcast {
-            for l in leavesList where l.session?.alive == true {
-                hb_session_unichar(l.session!.sess, u, mods)
-            }
-        } else if let s = focusedLeaf?.session {
-            hb_session_unichar(s.sess, u, mods)
-        }
-    }
+    /// Dev and keyboard input share exactly the same safety checks.
+    func routeWrite(_ data: Data) { routeInput(.raw(data)) }
+    func routeKey(_ key: Int32, _ mods: Int32) { routeInput(.key(key, mods)) }
+    func routeUnichar(_ char: UInt32, _ mods: Int32) { routeInput(.unichar(char, mods)) }
 
     // ---------------- Focus 模式（⌘⇧M） ----------------
     @discardableResult
@@ -922,7 +1021,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     var devState: String {
         "panes=\(model.leafCount) focused=\(model.focused.leafId != nil) " +
         "broadcast=\(broadcast ? 1 : 0) focus=\(focusMode ? 1 : 0) " +
-        "find=\(findTerm == nil ? "off" : findBar.countText)"
+        "find=\(findTerm == nil ? "off" : findBar.countText) " +
+        "targets=\(broadcastScope?.contexts.count ?? 0) " +
+        "inputs=" + leavesList.map { leaf in
+            let context = leaf.session?.inputContext(pane: leaf.wsLeafId)
+            return "\(leaf.wsLeafId):\(context.map { String(describing: $0.state) } ?? "ended")"
+        }.joined(separator: ",")
     }
 
     /// 方向移动焦点（⌘⌥方向，对齐 hb_workspace_move_focus 几何最近）。
@@ -1027,7 +1131,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for (id, b) in boxes {
             b.layer?.hbBorderResolver = { [weak self] in
                 guard let self, !single else { return nil }
-                if self.broadcast {
+                if self.broadcastScope?.contexts.contains(where: { $0.pane == id }) == true {
                     return Theme.RGBA(0x2ea043).color.cgColor
                 }
                 return (self.model.focused.leafId == id
