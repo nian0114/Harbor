@@ -5613,3 +5613,21 @@ msgstr "The original transfer connection has changed. Select the files again."
 
 msgid "传输结果日志写入失败"
 msgstr "The transfer result could not be written to the log"
+
+msgid "传输 %@ 到…"
+msgstr "Transfer %@ to…"
+
+msgid "传输 %d 个项目到…"
+msgstr "Transfer %d items to…"
+
+msgid "本机文件系统"
+msgstr "Local filesystem"
+
+msgid "SSH · SFTP 子系统"
+msgstr "SSH · SFTP subsystem"
+
+msgid "请先完成当前传输目标选择"
+msgstr "Finish choosing the current transfer destination first"
+
+msgid "传输目标连接未成功，未创建传输任务"
+msgstr "The destination connection failed. No transfer task was created."

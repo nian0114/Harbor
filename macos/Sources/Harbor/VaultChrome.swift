@@ -730,6 +730,7 @@ final class HModal: NSView {
     private weak var parentWin: NSWindow?
     private var onDismiss: ((Bool) -> Void)?
     private var dismissed = false
+    private var afterClose: (() -> Void)?
 
     init(title: String, icon: String? = nil, iconTint: NSColor? = nil,
          width: CGFloat = 520, pill: NSView? = nil) {
@@ -835,15 +836,17 @@ final class HModal: NSView {
     override func cancelOperation(_ sender: Any?) { dismiss(false) }
     @objc private func hitCancel() { dismiss(false) }
 
-    func dismiss(_ accepted: Bool) {
+    func dismiss(_ accepted: Bool, afterDismiss: (() -> Void)? = nil) {
         guard !dismissed else { return }
         dismissed = true
+        afterClose = afterDismiss
         if let s = sheetWin {
             DialogRegistry.shared.untrack(s)
             if let p = parentWin {
                 p.endSheet(s)
             } else {
                 s.orderOut(nil)
+                let callback = afterClose; afterClose = nil; callback?()
             }
         }
         onDismiss?(accepted)
@@ -875,7 +878,11 @@ final class HModal: NSView {
         parentWin = w
         DialogRegistry.shared.track(window: s, kind: kind)
         if let w {
-            w.beginSheet(s) { _ in }
+            w.beginSheet(s) { [weak self] _ in
+                let callback = self?.afterClose
+                self?.afterClose = nil
+                callback?()
+            }
             s.makeKey()
             s.makeFirstResponder(s.initialFirstResponder)
         } else {
