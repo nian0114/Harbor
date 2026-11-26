@@ -492,7 +492,62 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_deletion_behavior(n, dev, data, variables))
     if n == 126:
         result.update(verify_mac_toast_lifecycle(dev))
+    if n == 12:
+        result.update(verify_mac_host_write_results(dev, data))
     return result
+
+
+def verify_mac_host_write_results(dev, data):
+    import sqlite3
+    dev('select-sidebar 0')
+    while json.loads(dev('toast-state')):
+        dev('ui-click id=operation-toast')
+    raw = dev('mkobj host|name=Write result fixture|proto=local|os=local')
+    identifier = re.search(r'\bid=(\S+)', raw)[1]
+    dev('select-sidebar 0')
+    def record():
+        return next(row for row in json.loads(dev('hosts')) if row['id'] == identifier)
+    def edit():
+        dev('host-sel ' + identifier)
+        dev('ui-click id=drawer-edit')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: bool(json.loads(raw)))
+        if json.loads(dev('ui-info class=HostDrawer')):
+            raise RuntimeError('Editing left the detail drawer open behind its form')
+    before = record()
+    edit()
+    with sqlite3.connect(data / 'vault.db') as db:
+        db.execute(f"CREATE TRIGGER deny_capture_host_write BEFORE UPDATE ON objects WHEN OLD.id='{identifier}' BEGIN SELECT RAISE(ABORT,'capture denied'); END")
+    dev('dialog-fill hf-alias Retry write result')
+    dev('ui-click id=hf-save')
+    wait_state(dev, 'toast-state', lambda raw: any(s['kind'] == 'err' and '保存主机失败' in s['body'] for s in json.loads(raw)))
+    if record() != before or not json.loads(dev('ui-info class=HostForm')):
+        raise RuntimeError('Failed host save mutated fields or closed its editor')
+    capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-12-write-error.png'
+    dev('snapshot-ui ' + str(capture))
+    with sqlite3.connect(data / 'vault.db') as db:
+        db.execute('DROP TRIGGER deny_capture_host_write')
+    dev('ui-click id=hf-save')
+    wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+    wait_state(dev, 'toast-state', lambda raw: any(s['body'] == '主机已更新' for s in json.loads(raw)))
+    if record()['name'] != 'Retry write result':
+        raise RuntimeError('Retrying a host save did not persist the original identity')
+    before_count = len(json.loads(dev('hosts')))
+    dev('host-sel ' + identifier)
+    with sqlite3.connect(data / 'vault.db') as db:
+        db.execute("CREATE TRIGGER deny_capture_host_copy BEFORE INSERT ON objects BEGIN SELECT RAISE(ABORT,'capture denied'); END")
+    dev('ui-click id=drawer-dup')
+    wait_state(dev, 'toast-state', lambda raw: any(s['kind'] == 'err' and s['body'] == '复制主机失败' for s in json.loads(raw)))
+    if len(json.loads(dev('hosts'))) != before_count:
+        raise RuntimeError('Failed duplication published a new host')
+    with sqlite3.connect(data / 'vault.db') as db:
+        db.execute('DROP TRIGGER deny_capture_host_copy')
+    dev('ui-click id=drawer-dup')
+    wait_state(dev, 'state', lambda _: len(json.loads(dev('hosts'))) == before_count + 1)
+    wait_state(dev, 'toast-state', lambda raw: any('Retry write result (副本)' in s['body'] for s in json.loads(raw)))
+    return {'host_failed_save_preserves_fields_and_editor_then_retries_same_identity': 'passed',
+            'host_duplicate_failure_preserves_count_then_reports_actual_copy': 'passed',
+            'host_save_and_copy_result_capture': '.shots/ui-fixes-macos/macos/SM-12-write-error.png'}
+
 
 
 def verify_mac_toast_presentation(n, dev):

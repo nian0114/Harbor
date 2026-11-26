@@ -237,12 +237,22 @@ final class VaultTab: TermTab {
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640),
                             title: L("编辑主机"))
         form.fill(h)
-        form.onSave = { rec, pw in
-            let o = store.apply(rec)
-            if let pw {
-                Vault.shared.setSecret(hb_obj_id(o).str, "password", pw)
+        form.onSave = { [weak form] rec, pw in
+            guard let object = store.apply(rec) else {
+                form?.restorePasswordForRetry(pw)
+                if let root = w.contentView { OperationFeedback.info(L("保存主机失败，请重试"), in: root, kind: .err) }
+                return
+            }
+            if let pw, let vault = Vault.shared.vault,
+               hb_vault_set_secret(vault, hb_obj_id(object), "password", pw) != HB_OK {
+                var saved = rec; saved.id = hb_obj_id(object).str
+                form?.fill(saved)
+                form?.restorePasswordForRetry(pw)
+                if let root = w.contentView { OperationFeedback.info(L("主机字段已保存，但密码未保存，请重新输入后重试"), in: root, kind: .err) }
+                return
             }
             w.endSheet(sheet)
+            if let root = w.contentView { OperationFeedback.info(L("主机已更新"), in: root) }
         }
         form.onCancel = { w.endSheet(sheet) }
         sheet.contentView = form
