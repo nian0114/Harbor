@@ -537,6 +537,58 @@ static void test_history_osc133(void)
     unlink(tmp);
 }
 
+/* Input safety is independent of history/watch settings. Real PTYs exercise
+ * foreground job and hidden input; OSC also invalidates same-state snapshots. */
+static bool wait_input(hb_session *s, hb_input_state state)
+{
+    for (int i = 0; i < 200; ++i) {
+        if (hb_session_input_state(s).state == state) return true;
+        usleep(20000);
+    }
+    return false;
+}
+
+static void test_input_context(void)
+{
+    hb_pty_opts opts = { .shell = "/bin/bash", .rows = 24, .cols = 80 };
+    hb_session *s = hb_session_new_local(&opts, 100);
+    CHECK(s != NULL);
+    if (!s) return;
+    wait_prompt(s, 4000);
+    CHECK(hb_session_input_state(s).state == HB_INPUT_UNKNOWN);
+    hb_vt *vt = hb_session_vt(s);
+    const char *idle = "\033]133;A\007\033]133;B\007";
+    const char *busy = "\033]133;C\007";
+    hb_vt_feed(vt, idle, strlen(idle));
+    hb_input_snapshot first = hb_session_input_state(s);
+    CHECK(first.state == HB_INPUT_IDLE);
+    CHECK(hb_session_input_state(s).revision == first.revision);
+    hb_vt_feed(vt, busy, strlen(busy));
+    CHECK(hb_session_input_state(s).state == HB_INPUT_BUSY);
+    hb_vt_feed(vt, idle, strlen(idle));
+    CHECK(hb_session_input_state(s).state == HB_INPUT_IDLE);
+    CHECK(hb_session_input_state(s).revision > first.revision);
+    hb_session_write(s, "sleep 1\n", 8);
+    CHECK(wait_input(s, HB_INPUT_BUSY));
+    CHECK(wait_input(s, HB_INPUT_IDLE));
+    const char *secret = "read -s -p 'Password: ' value\n";
+    hb_session_write(s, secret, strlen(secret));
+    CHECK(wait_input(s, HB_INPUT_SENSITIVE));
+    hb_session_write(s, "secret-value\n", 13);
+    CHECK(wait_input(s, HB_INPUT_IDLE));
+    hb_session_close(s);
+    CHECK(hb_session_input_state(s).state == HB_INPUT_ENDED);
+    hb_session_free(s);
+
+    opts.shell = "/bin/cat";
+    s = hb_session_new_local(&opts, 100);
+    CHECK(s != NULL);
+    if (!s) return;
+    CHECK(wait_input(s, HB_INPUT_BUSY));
+    hb_session_close(s);
+    hb_session_free(s);
+}
+
 int main(void)
 {
     test_local_exit();
@@ -546,6 +598,7 @@ int main(void)
     test_watch_off();
     test_history_heuristic();
     test_history_osc133();
+    test_input_context();
     fprintf(stderr, "test_session: %d checks, %d failures\n",
             hb_t_checks, hb_t_failures);
     TEST_RETURN();

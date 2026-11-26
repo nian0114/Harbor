@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <termios.h>
 #include <unistd.h>
 
 #define READ_CHUNK (64 * 1024)
@@ -75,6 +76,10 @@ struct hb_session {
      * osc_* 仅 session 线程触碰（vt 事件置标志，feed 后提取屏幕文本）；
      * hl_* 仅 UI 线程输入路径触碰，echo 判定标志例外地在 mu 下同步。 */
     bool hist_on;
+    bool input_connected, input_shell, input_osc_seen, input_prompt;
+    uint64_t input_revision;
+    hb_input_state input_last_state;
+    pid_t input_last_foreground;
     bool osc133_seen;            /* 见过任一 'B' → OSC 133 路径接管 */
     bool osc_b_valid;
     int  osc_b_row, osc_b_col;
@@ -257,21 +262,14 @@ static int ci_has(const char *hay, const char *needle)
     return 0;
 }
 
-static bool hist_secret_prompt(hb_session *s)
+static bool text_secret_prompt(const char *t)
 {
     static const char *KWS[] = {
         "pass", "password", "passphrase", "密码", "口令", "pin",
         "token", "otp", "verification code"
     };
-    char *t;
     bool sec = false;
     size_t n, i;
-    long r;
-
-    if (s->hl_srow < 0)
-        return false;
-    r = s->hl_srow - (long)(hb_vt_total_pushed(s->vt) - s->hl_pushed);
-    t = hb_vt_get_text(s->vt, (int)r, 0, (int)r, s->hl_scol, true);
     if (!t)
         return false;
     n = strlen(t);
@@ -283,8 +281,20 @@ static bool hist_secret_prompt(hb_session *s)
         for (i = 0; i < sizeof KWS / sizeof KWS[0] && !sec; i++)
             sec = ci_has(t, KWS[i]);
     }
-    free(t);
     return sec;
+}
+
+static bool hist_secret_prompt(hb_session *s)
+{
+    char *text;
+    bool secret;
+    long row;
+    if (s->hl_srow < 0) return false;
+    row = s->hl_srow - (long)(hb_vt_total_pushed(s->vt) - s->hl_pushed);
+    text = hb_vt_get_text(s->vt, (int)row, 0, (int)row, s->hl_scol, true);
+    secret = text_secret_prompt(text);
+    free(text);
+    return secret;
 }
 
 /* no-echo 判定（密码/隐藏输入）：键入期间光标没动 = 输入未被回显。
@@ -702,6 +712,9 @@ static void sess_vt_event(const hb_vt_event *ev, void *ud)
         break;
     case HB_VT_EV_OSC133:
         pthread_mutex_lock(&s->mu);
+        s->input_osc_seen = true;
+        s->input_prompt = ev->mark == 'A' || ev->mark == 'B';
+        s->input_revision++;
         if (s->watch) hb_watch_osc133(s->watch, ev->mark, ev->code, hb_now_ms());
         if (s->hist_on) {
             if (ev->mark == 'B') {
@@ -843,6 +856,10 @@ static void *sess_thread(void *arg)
             return NULL;
         }
     }
+
+    pthread_mutex_lock(&s->mu);
+    s->input_connected = true;
+    pthread_mutex_unlock(&s->mu);
 
     /* 自定义 run 循环（SFTP）：接管线程直到关闭/断线，返回值即 EXIT code */
     if (s->tr.run) {
@@ -1020,6 +1037,7 @@ hb_session *hb_session_new_transport(hb_session_transport *tr,
     if (!s)
         return NULL;
     s->tr = *tr;
+    s->input_connected = tr->connect == NULL;
     if (reuse_vt) {
         s->vt = reuse_vt;
         hb_vt_resize(s->vt, rows, cols);
@@ -1118,6 +1136,17 @@ hb_session *hb_session_new_local_vt(const hb_pty_opts *opts, hb_vt *reuse,
         if (!s) {
             hb_pty_free(p);
             return NULL;
+        }
+        {
+            const char *shell = opts && opts->shell ? opts->shell : getenv("SHELL");
+            const char *base = shell ? strrchr(shell, '/') : NULL;
+            base = base ? base + 1 : shell;
+            pthread_mutex_lock(&s->mu);
+            s->input_shell = (!opts || !opts->command) && base &&
+                (!strcmp(base, "sh") || !strcmp(base, "bash") || !strcmp(base, "zsh") ||
+                 !strcmp(base, "fish") || !strcmp(base, "dash") || !strcmp(base, "ksh") ||
+                 !strcmp(base, "csh") || !strcmp(base, "tcsh"));
+            pthread_mutex_unlock(&s->mu);
         }
         return s;
     }
@@ -1308,6 +1337,67 @@ bool hb_session_alive(hb_session *s)
     a = !s->exited && !s->want_close;
     pthread_mutex_unlock(&s->mu);
     return a;
+}
+
+hb_input_snapshot hb_session_input_state(hb_session *s)
+{
+    hb_input_snapshot snapshot = { .state = HB_INPUT_ENDED };
+    bool connected, ended, osc_seen, prompt, shell, local, run;
+    int reply_kind;
+    pid_t foreground = -1, shell_group = -1;
+    hb_input_state state;
+    if (!s) return snapshot;
+    /* Match VT callback lock order and keep OSC context stable while sampling.
+     * All VT queries use its recursive lock; never acquire VT after mu. */
+    if (s->vt) hb_vt_lock(s->vt);
+    pthread_mutex_lock(&s->mu);
+    ended = s->exited || s->want_close;
+    connected = s->input_connected;
+    osc_seen = s->input_osc_seen;
+    prompt = s->input_prompt;
+    shell = s->input_shell;
+    reply_kind = s->reply_kind;
+    local = s->tr.fd == pty_fd_op;
+    run = s->tr.run != NULL;
+    state = ended ? HB_INPUT_ENDED : !connected || run ? HB_INPUT_CONNECTING : HB_INPUT_UNKNOWN;
+    if (!ended && connected && !run) {
+        bool secret = reply_kind == HB__REPLY_PROMPT, alternate = false;
+        if (local) {
+            struct termios settings;
+            int fd = hb_pty_fd(s->tr.ctx);
+            foreground = tcgetpgrp(fd);
+            shell_group = getpgid(hb_pty_pid(s->tr.ctx));
+            /* Interactive shell line editors also disable ECHO while rendering
+             * keys themselves. Canonical hidden reads and hidden foreground
+             * applications are sensitive; noncanonical shell editing still
+             * needs OSC/prompt evidence to be classified as idle. */
+            if (tcgetattr(fd, &settings) == 0 && !(settings.c_lflag & ECHO) &&
+                ((settings.c_lflag & ICANON) || !shell ||
+                 (foreground > 0 && foreground != shell_group))) secret = true;
+        }
+        if (s->vt) {
+            int row, col;
+            char *text;
+            hb_vt_cursor(s->vt, &row, &col, NULL, NULL, NULL);
+            text = hb_vt_get_text(s->vt, row, 0, row, col, true);
+            secret = secret || text_secret_prompt(text);
+            free(text);
+            alternate = hb_vt_altscreen(s->vt);
+        }
+        if (secret) state = HB_INPUT_SENSITIVE;
+        else if (alternate || (local && (!shell || (foreground > 0 && foreground != shell_group)))) state = HB_INPUT_BUSY;
+        else if (osc_seen) state = prompt ? HB_INPUT_IDLE : HB_INPUT_BUSY;
+    }
+    if (state != s->input_last_state || foreground != s->input_last_foreground) {
+        s->input_last_state = state;
+        s->input_last_foreground = foreground;
+        s->input_revision++;
+    }
+    snapshot.state = state;
+    snapshot.revision = s->input_revision;
+    pthread_mutex_unlock(&s->mu);
+    if (s->vt) hb_vt_unlock(s->vt);
+    return snapshot;
 }
 
 void hb_session_close(hb_session *s)
