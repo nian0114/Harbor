@@ -373,8 +373,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let pub = hb_obj_get_str(o, "public").str
         guard !pub.isEmpty else { NSSound.beep(); return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(pub, forType: .string)
-        showToast(SftpToast(text: L("公钥已复制")))
+        if NSPasteboard.general.setString(pub, forType: .string) {
+            showToast(SftpToast(text: L("公钥已复制")))
+        } else { OperationFeedback.info(L("复制失败"), in: self, kind: .err) }
     }
     private func exportAllPub() {
         var lines: [String] = []
@@ -387,12 +388,11 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard !lines.isEmpty else { NSSound.beep(); return }
         let sp = NSSavePanel()
         sp.nameFieldStringValue = "harbor_pubkeys.txt"
-        sp.begin { [weak self] resp in
+        let feedbackView = window?.contentView ?? self
+        sp.begin { resp in
             guard resp == .OK, let u = sp.url else { return }
-            try? lines.joined(separator: "\n").write(
-                to: u, atomically: true, encoding: .utf8)
-            self?.showToast(SftpToast(
-                text: L("公钥已导出（私钥永不导出）")))
+            OperationFeedback.write(lines.joined(separator: "\n"), to: u,
+                success: L("公钥已导出（私钥永不导出）"), in: feedbackView)
         }
     }
 

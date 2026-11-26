@@ -5823,3 +5823,7 @@ msgstr "Host updated"
 #: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
 msgid "清除密码失败，请重试"
 msgstr "Could not clear the password. Please try again."
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "复制失败"
+msgstr "Copy failed"

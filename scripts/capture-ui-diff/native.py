@@ -494,6 +494,14 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_toast_lifecycle(dev))
     if n == 12:
         result.update(verify_mac_host_write_results(dev, data))
+    if n == 113:
+        result.update(verify_mac_public_key_copy(dev, data, variables))
+    if n == 123:
+        dev('ui-panel-cancel')
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['class'] == 'NSSavePanel' for w in json.loads(raw)))
+        if any(s['body'] == '公钥已导出（私钥永不导出）' for s in json.loads(dev('toast-state'))):
+            raise RuntimeError('Cancelling public-key export falsely advertised success')
+        result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
     return result
 
 
@@ -548,6 +556,16 @@ def verify_mac_host_write_results(dev, data):
             'host_duplicate_failure_preserves_count_then_reports_actual_copy': 'passed',
             'host_save_and_copy_result_capture': '.shots/ui-fixes-macos/macos/SM-12-write-error.png'}
 
+
+def verify_mac_public_key_copy(dev, data, variables):
+    import sqlite3
+    import subprocess
+    with sqlite3.connect(data / 'vault.db') as db:
+        fields = json.loads(db.execute('SELECT data FROM objects WHERE id=?', (variables['key'],)).fetchone()[0])
+    copied = subprocess.check_output(['/usr/bin/pbpaste'], text=True)
+    if copied != fields['public'] or 'PRIVATE KEY' in copied:
+        raise RuntimeError('Copy public key did not place the actual public-only data on the clipboard')
+    return {'public_key_copy_matches_actual_vault_public_data': 'passed'}
 
 
 def verify_mac_toast_presentation(n, dev):

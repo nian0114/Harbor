@@ -90,4 +90,19 @@ final class OperationFeedbackTests: XCTestCase {
         OperationFeedback.dismissAll(in: window)
         XCTAssertEqual(second, 1)
     }
+    func testExportReportsOnlyTheActualFileWriteResult() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hb-export-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("public.txt")
+        XCTAssertTrue(OperationFeedback.write("public fixture", to: destination, success: "exported", in: source))
+        XCTAssertEqual(try String(contentsOf: destination), "public fixture")
+        OperationFeedback.dismissAll(in: window)
+        XCTAssertFalse(OperationFeedback.write("must fail", to: directory.appendingPathComponent("absent/file.txt"),
+                                               success: "exported", in: source))
+        let cards = window.contentView!.subviews.flatMap(\.subviews).compactMap { $0 as? SftpToast }
+        XCTAssertEqual(cards.count, 1)
+        XCTAssertEqual(cards.first?.kind, .err)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("absent/file.txt").path))
+    }
 }
