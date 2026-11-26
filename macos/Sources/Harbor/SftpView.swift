@@ -94,6 +94,11 @@ final class LocalCopy {
     let policy: Int32
     private let cancelLock = NSLock()
     private var cancelRequested = false
+    private var workerFinished = false
+    var finished: Bool {
+        cancelLock.lock(); defer { cancelLock.unlock() }
+        return workerFinished
+    }
     var cancelled: Bool {
         cancelLock.lock(); defer { cancelLock.unlock() }
         return cancelRequested
@@ -109,15 +114,21 @@ final class LocalCopy {
     init(src: String, dst: String, policy: Int32) {
         self.src = src; self.dst = dst; self.policy = policy
     }
-    func cancel() {
+    @discardableResult
+    func cancel() -> Bool {
         cancelLock.lock(); defer { cancelLock.unlock() }
+        guard !workerFinished else { return false }
         cancelRequested = true
+        return true
     }
 
     /// 后台线程执行；完成后主线程回调 ok/skip/err/cancelled。
     func run(_ finish: @escaping () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             defer {
+                self.cancelLock.lock()
+                self.workerFinished = true
+                self.cancelLock.unlock()
                 if self.cancelled || self.err != nil { self.cleanupPartial() }
                 DispatchQueue.main.async(execute: finish)
             }
@@ -228,7 +239,7 @@ final class LocalCopy {
     /// Write a private sibling first. The destination changes only after a
     /// complete, synced copy; cancellation and all error paths unlink the temp.
     private func copyFile(_ s: String, _ d: String,
-                          mode: mode_t) -> Bool {
+                          mode: mode_t, top: Bool) -> Bool {
         if cancelled { return false }
         let inp = Darwin.open(s, O_RDONLY)
         if inp < 0 { err = String(cString: strerror(errno)); return false }
@@ -288,6 +299,9 @@ final class LocalCopy {
             ? Darwin.rename(temporary, d)
             : renamex_np(temporary, d, UInt32(RENAME_EXCL))
         if rc != 0 { err = String(cString: strerror(errno)); return false }
+        // A top-level file is complete at the rename commit, even if its main
+        // queue completion has not run yet. A later click cannot undo that.
+        if top { workerFinished = true }
         return true
     }
 
@@ -330,7 +344,7 @@ final class LocalCopy {
             if sk { nskip += 1; return true }
             return false
         }
-        return copyFile(s, rd, mode: st.st_mode)
+        return copyFile(s, rd, mode: st.st_mode, top: top)
     }
 
     /// 取消时清掉自建目录或半成品文件（lc_done 清理路径）。
@@ -2929,7 +2943,7 @@ final class SftpView: NSView {
             if x.req != 0, let s = x.sess {
                 hb_sftp_cancel(s.sess, x.req)
             }
-            if let o = x.lcop { o.cancel() }
+            if let o = x.lcop, !o.cancel() { return }
             if x.kind != .local && !(x.req != 0 && x.sess != nil) {
                 finishXfer(x, .cancel, nil)
             }
