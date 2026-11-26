@@ -469,7 +469,10 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
     // MARK: 编辑器（NSAlert accessory：title/body/scope/run）
     private func openEditor(existing o: OpaquePointer?,
                             prefillBody: String?) {
-        let isEdit = o != nil
+        // `o` belongs to `items`, which reload() may free while the sheet is open.
+        // Only stable IDs may cross the asynchronous dialog boundary.
+        let existingID = o.map { String(cString: hb_obj_id($0)) }
+        let isEdit = existingID != nil
         let acc = NSView()
         acc.translatesAutoresizingMaskIntoConstraints = false
         let title = NSTextField()
@@ -488,9 +491,12 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         scopePop.setAccessibilityIdentifier("snip-scope")
         let hostPop = NSPopUpButton()
         hostPop.setAccessibilityIdentifier("snip-host")
+        var hostIDs: [String] = []
         for h in Vault.shared.list("host") {
             defer { hb_obj_free(h) }
-            hostPop.addItem(withTitle: hostLabel(String(cString: hb_obj_id(h))))
+            let id = String(cString: hb_obj_id(h))
+            hostIDs.append(id)
+            hostPop.addItem(withTitle: hostLabel(id))
         }
         let groupF = NSTextField()
         groupF.placeholderString = L("分组名")
@@ -510,10 +516,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             if sc.hasPrefix("host:") {
                 scopePop.selectItem(at: 1)
                 let hid = String(sc.dropFirst(5))
-                let hosts = Vault.shared.list("host")
-                defer { for h in hosts { hb_obj_free(h) } }
-                let idx = hosts.firstIndex(where: {
-                    String(cString: hb_obj_id($0)) == hid })
+                let idx = hostIDs.firstIndex(of: hid)
                 if let idx { hostPop.selectItem(at: idx) }
             } else if sc.hasPrefix("group:") {
                 scopePop.selectItem(at: 2)
@@ -568,8 +571,20 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         DialogRegistry.shared.present(alert: a, kind: "snip-edit",
                                       in: window) { [weak self] ok in
             guard ok, let self else { return }
-            let obj = o ?? Vault.shared.newObj("snippet")
+            let obj: OpaquePointer?
+            if let existingID {
+                obj = Vault.shared.get(existingID)
+            } else {
+                obj = Vault.shared.newObj("snippet")
+            }
             guard let obj else { return }
+            defer { hb_obj_free(obj) }
+            // get() also returns tombstones. Never save an edit over a deletion.
+            guard !hb_obj_tombstone(obj) else {
+                NSSound.beep()
+                self.reload()
+                return
+            }
             hb_obj_set_str(obj, "title",
                            title.stringValue.isEmpty
                                ? "snippet" : title.stringValue)
@@ -577,11 +592,9 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             var scope = "global"
             switch scopePop.indexOfSelectedItem {
             case 1:
-                let hosts = Vault.shared.list("host")
-                defer { for h in hosts { hb_obj_free(h) } }
                 let i = hostPop.indexOfSelectedItem
-                if i >= 0 && i < hosts.count {
-                    scope = "host:" + String(cString: hb_obj_id(hosts[i]))
+                if i >= 0 && i < hostIDs.count {
+                    scope = "host:" + hostIDs[i]
                 }
             case 2:
                 if !groupF.stringValue.isEmpty {
@@ -592,7 +605,6 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             hb_obj_set_str(obj, "scope", scope)
             hb_obj_set_bool(obj, "run", run.state == .on)
             Vault.shared.put(obj)
-            hb_obj_free(obj)
             self.reload()
         }
     }
