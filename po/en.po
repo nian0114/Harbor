@@ -1966,6 +1966,15 @@ msgstr "Failed to create group"
 msgid "使用本机默认登录 shell，无需远程地址、端口或 SSH 认证。"
 msgstr "Uses the default local login shell. No remote address, port or SSH authentication is needed."
 
+msgid "留空使用本机用户名：%@"
+msgstr "Leave empty to use the local username: %@"
+
+msgid "留空时在连接过程中询问"
+msgstr "Leave empty to be prompted when connecting"
+
+msgid "跳板主机不可用：%@"
+msgstr "Jump host is unavailable: %@"
+
 #: linux/src/hb-host-form.c:210
 msgid "+ 添加跳板"
 msgstr "+ Add jump host"

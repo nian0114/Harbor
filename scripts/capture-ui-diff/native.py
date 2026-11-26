@@ -557,6 +557,76 @@ def verify_mac_behavior(n, dev, data, variables):
         return {'group_prompt_cancel_trim_duplicate_and_empty_persistence': 'passed',
                 'group_form_selection_without_placeholder_hosts': 'passed',
                 'group_chip_wrapping': 'passed'}
+    if n == 11:
+        dev('ui-click id=hf-cancel')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+
+        def host_record(fields):
+            return re.search(r'\bid=(\S+)', dev('mkobj host|' + fields))[1]
+
+        jump_a = host_record('name=Jump A|proto=ssh|user=deploy|address=192.0.2.1')
+        jump_b = host_record('name=Jump B|proto=ssh|user=ops|address=192.0.2.2')
+        host_record('name=Not SSH|proto=rdp|address=192.0.2.3')
+        host_record('name=Not remote|proto=local')
+        host_record('name=No address|proto=ssh')
+        target = host_record('name=Legacy target|proto=ssh|address=192.0.2.4|port=2201#i'
+                             '|auth=agent|keepalive=17#i|color=purple|via=' + jump_a)
+        dev('select-sidebar 0')
+        dev('host-sel ' + target)
+        dev('ui-click id=drawer-edit')
+        popup = json.loads(wait_state(dev, 'ui-info id=hf-jump-add', lambda raw: bool(json.loads(raw))))[0]
+        if set(popup['items'][1:]) != {'deploy@Jump A', 'ops@Jump B'}:
+            raise RuntimeError('Jump choices include non-SSH/self/empty-address records or omit user labels')
+        if not json.loads(dev('ui-info id=hf-jump-remove-' + jump_a)):
+            raise RuntimeError('Legacy via was not migrated into the editable ordered jump list')
+        dev('ui-select hf-jump-add ' + str(popup['items'].index('ops@Jump B')))
+        dev('ui-click id=hf-jump-up-' + jump_b)
+        wait_state(dev, 'ui-info id=hf-jump-up-' + jump_b,
+                   lambda raw: bool(json.loads(raw)) and not json.loads(raw)[0]['enabled'])
+        dev('dialog-fill hf-alias Ordered target')
+        dev('ui-click id=hf-save')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+        record = next(h for h in json.loads(dev('hosts')) if h['id'] == target)
+        if (record['jump'], record['via'], record['auth'], record['port'], record['keepalive'], record['color']) != (
+                [jump_b, jump_a], '', 'agent', 2201, 17, 'purple'):
+            raise RuntimeError('Saving/rebuilding lost ordered jumps, legacy migration or authentication/defaults')
+        dev('select-sidebar 0')
+        dev('host-sel ' + target)
+        dev('ui-click id=drawer-edit')
+        dev('setfield ' + jump_a + '|proto=rdp')
+        wait_state(dev, 'ui-info id=hf-save', lambda raw: not json.loads(raw)[0]['enabled'])
+        if next(h for h in json.loads(dev('hosts')) if h['id'] == target) != record:
+            raise RuntimeError('An invalid dependency changed the edited host before Save')
+        dev('setfield ' + jump_a + '|proto=ssh')
+        wait_state(dev, 'ui-info id=hf-save', lambda raw: json.loads(raw)[0]['enabled'])
+        dev('ui-click id=hf-cancel')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+        dev('select-sidebar 0')
+        dev('ui-click id=hosts-new')
+        wait_state(dev, 'ui-info id=hf-proto', lambda raw: bool(json.loads(raw)))
+        dev('dialog-fill hf-alias Desktop custom target')
+        dev('dialog-fill hf-address 203.0.113.9')
+        dev('dialog-fill hf-port 4444')
+        dev('ui-select hf-proto 1')
+        if json.loads(dev('ui-info id=hf-address'))[0]['text'] != '203.0.113.9' or json.loads(
+                dev('ui-info id=hf-port'))[0]['text'] != '4444':
+            raise RuntimeError('Protocol switching overwrote a custom address or port')
+        dev('dialog-fill hf-tunnel 1')
+        wait_state(dev, 'ui-info id=hf-save', lambda raw: not json.loads(raw)[0]['enabled'])
+        popup = json.loads(dev('ui-info id=hf-via'))[0]
+        choices = popup['items'][1:]
+        if len(choices) != 3 or not {'deploy@Jump A', 'ops@Jump B'}.issubset(set(choices)) or sum(
+                s.endswith('@Ordered target') for s in choices) != 1:
+            raise RuntimeError('Desktop tunnel choices include invalid dependencies')
+        dev('ui-select hf-via ' + str(popup['items'].index('deploy@Jump A')))
+        wait_state(dev, 'ui-info id=hf-save', lambda raw: json.loads(raw)[0]['enabled'])
+        dev('ui-click id=hf-save')
+        wait_state(dev, 'hosts', lambda raw: any(h['name'] == 'Desktop custom target'
+                   and h['proto'] == 'rdp' and h['via'] == jump_a and h['tunnel'] == 'ssh'
+                   and h['address'] == '203.0.113.9' and h['port'] == 4444 for h in json.loads(raw)))
+        return {'ssh_candidates_legacy_via_order_and_auth_preservation': 'passed',
+                'live_dependency_invalidation_and_recovery': 'passed',
+                'desktop_tunnel_dependency_and_custom_target_protection': 'passed'}
     if n == 12:
         dev('ui-click id=hf-cancel')
         wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))

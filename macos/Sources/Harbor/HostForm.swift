@@ -43,6 +43,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let tunnelHint = NSTextField(labelWithString: "")
     private var keyIds: [String] = []
     private var hostChoices: [(id: String, name: String)] = []
+    private var routeHosts: [HostRec] = []
     /// 字段 → 错误标签
     private var errFor: [String: NSTextField] = [:]
     /// 当前展示的错误集合；无错误的字段错误行整体折叠不占位
@@ -54,6 +55,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
         build()
         validate()
+        NotificationCenter.default.addObserver(self, selector: #selector(dependencyChanged(_:)),
+            name: .hbVaultChanged, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -192,10 +195,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         layer?.masksToBounds = true
         layer?.hbBg = "card"
 
-        hostChoices = Vault.shared.list("host").map { o in
-            defer { hb_obj_free(o) }
-            return (hb_obj_id(o).str, hb_obj_get_str(o, "name").str)
-        }
+        reloadHostChoices()
 
         // ── .modal-head：标题 + × 关闭 ──
         let head = NSView(frame: NSRect(x: 0, y: frame.height - 52,
@@ -296,7 +296,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             portF.setAccessibilityIdentifier("hf-port")
             let defPort = selProto == "rdp" ? "3389" : selProto == "vnc" ? "5901" : "22"
             fieldRow(
-                (L("地址"), styleInput(addrF, placeholder: "10.0.0.5"), 2, "addr"),
+                (L("地址"), styleInput(addrF, placeholder: isDesktop ? "127.0.0.1" : "10.0.0.5"), 2, "addr"),
                 (L("端口"), styleInput(portF, placeholder: defPort), 1, "port")
             )
 
@@ -305,9 +305,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
             reloadGroups()
             groupP.setAccessibilityIdentifier("hf-group")
             fieldRow(
-                (L("用户名"), styleInput(userF, placeholder: "root"), 1, nil),
+                (L("用户名"), styleInput(userF, placeholder: selProto == "ssh" ? NSUserName() : ""), 1, nil),
                 (L("分组"), styleSelect(groupP), 1, nil)
             )
+            userF.toolTip = selProto == "ssh"
+                ? String(format: L("留空使用本机用户名：%@"), NSUserName())
+                : L("留空时在连接过程中询问")
         } else {
             reloadGroups()
             groupP.setAccessibilityIdentifier("hf-group")
@@ -394,9 +397,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         // 认证
         heading(L("认证"))
+        let previousAuth = authP.indexOfSelectedItem
         authP.removeAllItems()
         authP.addItems(withTitles: [L("自动"), L("密码"), L("密钥"),
                                     L("Agent"), L("无")])
+        authP.selectItem(at: max(0, previousAuth))
         authP.target = self; authP.action = #selector(authChanged)
         authP.setAccessibilityIdentifier("hf-auth")
         pwF.setAccessibilityIdentifier("hf-password")
@@ -513,6 +518,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tunnelHint.setAccessibilityIdentifier("hf-genfwd-hint")
         tunnelHint.frame = NSRect(x: pad, y: y, width: w, height: 16)
         content.addSubview(tunnelHint)
+        errFor["via"] = tunnelHint
         y += 22
 
         heading(L("桌面认证"))
@@ -550,16 +556,16 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
     @objc private func protoChanged() {
         let p = Int(portF.stringValue)
-        if p == nil || [0, 22, 3389, 5901].contains(p ?? 0) {
+        if portF.stringValue.isEmpty || [0, 22, 3389, 5901].contains(p ?? -1) {
             portF.stringValue = ""
         }
         rebuild(); validate()
     }
-    @objc private func tunnelChanged() { fwdBtnRefresh() }
+    @objc private func tunnelChanged() { fwdBtnRefresh(); validate() }
     private func fwdBtnRefresh() {
         viaP.isEnabled = tunnelSw.state == .on
         fwdBtn.isEnabled = tunnelSw.state == .on
-            && viaP.indexOfSelectedItem > 0
+            && desktopRouteIssue() == nil
     }
     private func reloadVia() {
         let sel = viaP.indexOfSelectedItem > 0
@@ -577,6 +583,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
     /// 「生成配套转发规则」：10000+dest_port 起向上找空闲端口建 local 规则。
     @objc private func genFwd() {
+        reloadHostChoices()
+        guard isDesktop, tunnelSw.state == .on, desktopRouteIssue() == nil else {
+            validate(); return
+        }
         let vi = viaP.indexOfSelectedItem
         guard vi > 0, vi < viaIds.count, let vid = viaIds[vi]
         else { tunnelHint.stringValue = L("请先选择经由 SSH 主机"); return }
@@ -626,6 +636,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ n: Notification) { validate() }
+    @objc private func dependencyChanged(_ notification: Notification) {
+        guard notification.userInfo?["type"] as? String == "host" else { return }
+        reloadHostChoices()
+        validate()
+    }
 
     private func reloadKeys() {
         let sel = keyP.indexOfSelectedItem >= 0
@@ -682,6 +697,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
                           action: #selector(jumpDown(_:)))
         let del = NSButton(title: "×", target: self,
                            action: #selector(jumpDel(_:)))
+        up.setAccessibilityIdentifier("hf-jump-up-" + id)
+        dn.setAccessibilityIdentifier("hf-jump-down-" + id)
+        del.setAccessibilityIdentifier("hf-jump-remove-" + id)
+        up.isEnabled = jumpIds.first != id
+        dn.isEnabled = jumpIds.last != id
         [up, dn, del].forEach { $0.bezelStyle = .inline }
         [l, up, dn, del].forEach { row.addArrangedSubview($0) }
         jumpList.addArrangedSubview(row)
@@ -724,24 +744,26 @@ final class HostForm: NSView, NSTextFieldDelegate {
         if jumpIds.isEmpty { emptyJumpRow() }
         jumpIds.forEach { addJumpRow($0) }
     }
-    /// 防环：任何跳板自身的 jump 链含本机 → 拒绝
-    private func jumpCycle() -> Bool {
-        guard let selfId = orig?.id, !selfId.isEmpty else { return false }
-        var seen = Set<String>()
-        var stack = jumpIds
-        while let j = stack.popLast() {
-            if j == selfId { return true }
-            if seen.contains(j) { continue }
-            seen.insert(j)
-            if let o = Vault.shared.get(j) {
-                var sv: UnsafeMutablePointer<UnsafePointer<CChar>?>?
-                let n = hb_obj_get_strv(o, "jump", &sv)
-                for k in 0..<n { if let p = sv?[k] { stack.append(p.str) } }
-                free(sv)
-                hb_obj_free(o)
-            }
+    private func reloadHostChoices() {
+        let store = HostStore()
+        store.reload()
+        routeHosts = store.hosts
+        hostChoices = routeHosts.filter { HostRoutes.isSSH($0) }.map {
+            let user = $0.user.isEmpty ? NSUserName() : $0.user
+            return ($0.id, user + "@" + $0.label)
         }
-        return false
+    }
+    private func routeError(_ issue: HostRoutes.Issue) -> String {
+        switch issue {
+        case .cycle: return L("跳板链形成环")
+        case .unavailable(let id): return String(format: L("跳板主机不可用：%@"), id)
+        }
+    }
+    private func desktopRouteIssue() -> String? {
+        guard let id = viaIds[safe: viaP.indexOfSelectedItem] ?? nil else {
+            return L("请选择经由 SSH 主机")
+        }
+        return HostRoutes.validate([id], targetID: orig?.id, hosts: routeHosts).map(routeError)
     }
 
     @objc private func chooseFile() {
@@ -828,7 +850,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
            (Int(keepF.stringValue) ?? -1) < 0 {
             errs["keep"] = L("保活须 ≥0")
         }
-        if !isLocal, !isDesktop, jumpCycle() { errs["jump"] = L("跳板链形成环") }
+        if !isLocal, !isDesktop,
+           let issue = HostRoutes.validate(jumpIds, targetID: orig?.id, hosts: routeHosts) {
+            errs["jump"] = routeError(issue)
+        }
+        if isDesktop, tunnelSw.state == .on, let issue = desktopRouteIssue() { errs["via"] = issue }
+        tunnelHint.textColor = errs["via"] == nil ? Theme.green.color : Theme.red.color
         for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
         saveBtn.isEnabled = errs.isEmpty
         if Set(errs.keys) != errShown {
@@ -878,7 +905,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
                     "pink", "purple"].firstIndex(of: h.color) {
             colorP.selectItem(at: i)
         }
-        jumpIds = h.jumps
+        jumpIds = HostRoutes.jumps(for: h)
         rebuild()
         authChanged(); validate()
     }
@@ -930,6 +957,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         return h
     }
     @objc private func save() {
+        // Dependencies can have been deleted or changed while the sheet was open.
+        reloadHostChoices()
         validate()
         guard saveBtn.isEnabled else { NSSound.beep(); return }
         let h = rec
