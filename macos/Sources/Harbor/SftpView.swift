@@ -433,6 +433,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     unowned let v: SftpView
     let side: Int
     private(set) var state: State = .select
+    private(set) var transferGeneration = UUID()
 
     let container = NSView()
     private let selectView = NSView()
@@ -549,7 +550,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         selectView.addSubview(selFilter)
         let scr = NSScrollView()
         scr.translatesAutoresizingMaskIntoConstraints = false
-        scr.hasVerticalScroller = false
+        scr.hasVerticalScroller = true
         scr.scrollerStyle = .overlay
         scr.drawsBackground = false
         let box = FlippedStack()
@@ -825,6 +826,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         pick(id)
     }
     private func connError(_ title: String, details: String?, code: Int) {
+        v.transferDestinationFailed(self)
         hadError = true
         editBtn?.isHidden = false
         appendLog(title.isEmpty ? L("连接失败") : title, err: true)
@@ -884,6 +886,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         fs = RemoteFs(sess: sess!)
         fs?.realpath(nil) { [weak self] r in
             guard let self else { return }
+            if !r.ok { self.v.transferDestinationFailed(self) }
             self.browseTo(r.ok ? (r.path ?? "/") : "/", nav: true)
         }
     }
@@ -908,6 +911,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     func teardownConn() {
         v.cancelPendingTransfers(in: self)
         v.xferFailSession(sess, L("连接已断开"))
+        transferGeneration = UUID()
         sess = nil
         for (_, oc) in openReqs { oc.free() }
         openReqs.removeAll()
@@ -949,6 +953,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             fs = LocalFs()
             fs?.realpath(nil) { [weak self] r in
                 guard let self else { return }
+                if !r.ok { self.v.transferDestinationFailed(self) }
                 self.browseTo(r.ok ? (r.path ?? NSHomeDirectory()) : "/",
                               nav: true)
             }
@@ -1385,6 +1390,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         setState(.browse)
         navSync()
         refresh()
+        v.transferDestinationReady(self)
     }
     @objc private func crumb(_ b: NSButton) {
         guard let p = b.identifier?.rawValue, p != cwd else { return }
@@ -1966,7 +1972,7 @@ private final class MenuItem: NSButton {
 }
 
 /// prototype .select-host-item：radius 10，hover 浅灰底。
-private final class HostItem: NSButton {
+final class HostItem: NSButton {
     private var hovered = false
     init() {
         super.init(frame: .zero)
@@ -2225,6 +2231,22 @@ final class SftpView: NSView {
     private(set) var xers: [Xfer] = []
     private var nextXid = 0
     private let transferClaims = TransferClaims()
+    private final class DestinationRequest {
+        let source: SftpPane?, destination: SftpPane, items: [FsEntry]
+        let sourceFS: Fs?, sourceSession: Session?, sourceHostID: String?
+        let intent = TransferTargetIntent()
+        init(source: SftpPane?, destination: SftpPane, items: [FsEntry]) {
+            self.source = source; self.destination = destination; self.items = items
+            sourceFS = source?.fs; sourceSession = source?.sess
+            sourceHostID = source?.isLocal == false ? source?.hostId : nil
+        }
+        var sourceIsCurrent: Bool {
+            source == nil || (source?.state == .browse && source?.fs === sourceFS && source?.sess === sourceSession)
+        }
+    }
+    private var destinationRequest: DestinationRequest?
+    private var targetPicker: SftpTargetPicker?
+    private var startingDestination = false
     private(set) var conc = 3
     /// 主机编辑器钩子（conn 失败卡 “编辑主机”）——由 tab/host 页注入。
     var hostEditor: ((String) -> Void)?
@@ -2463,10 +2485,67 @@ final class SftpView: NSView {
 
     func xferEnqueue(sp: SftpPane?, items: [FsEntry], dp: SftpPane) {
         guard !items.isEmpty else { return }
+        if dp.state != .browse || dp.fs == nil {
+            pickTransferDestination(sp: sp, items: items, dp: dp)
+            return
+        }
         guard let route = TransferRoute(sp: sp, dp: dp) else {
             toast(L("请先在对侧栏选择主机")); return
         }
         queueTransfer(items, route: route, policy: -1)
+    }
+    private func pickTransferDestination(sp: SftpPane?, items: [FsEntry], dp: SftpPane) {
+        guard destinationRequest == nil else { toast(L("请先完成当前传输目标选择")); return }
+        let request = DestinationRequest(source: sp, destination: dp, items: items)
+        guard request.sourceIsCurrent, let window = window ?? NSApp.mainWindow else { return }
+        destinationRequest = request
+        targetPicker = SftpTargetPicker(names: items.map(\.name), sourceHostID: request.sourceHostID,
+            window: window, choose: { [weak self] target in self?.connectTransferDestination(request, target: target) },
+            cancel: { [weak self] in
+                if self?.destinationRequest === request { self?.cancelTransferDestination() }
+            })
+    }
+    private func connectTransferDestination(_ request: DestinationRequest, target: TransferTargetIntent.Target) {
+        guard destinationRequest === request, request.sourceIsCurrent else { cancelTransferDestination(); return }
+        targetPicker = nil
+        let hostID: String?
+        switch target {
+        case .local: hostID = nil
+        case .ssh(let id):
+            let store = HostStore(); store.reload()
+            guard id != request.sourceHostID,
+                  HostRoutes.validate([id], targetID: nil, hosts: store.hosts) == nil else {
+                cancelTransferDestination(); toast(L("经由主机须为可用的 SSH 主机")); return
+            }
+            hostID = id
+        }
+        startingDestination = true
+        request.destination.pick(hostID)
+        startingDestination = false
+        request.intent.connect(to: target, generation: request.destination.transferGeneration)
+    }
+    private func cancelTransferDestination() {
+        let request = destinationRequest, picker = targetPicker
+        destinationRequest = nil; targetPicker = nil
+        request?.intent.cancel()
+        picker?.dismiss()
+    }
+    func transferDestinationReady(_ pane: SftpPane) {
+        guard let request = destinationRequest, request.destination === pane else { return }
+        guard request.sourceIsCurrent else { cancelTransferDestination(); return }
+        let target: TransferTargetIntent.Target
+        if pane.isLocal { target = .local }
+        else if let id = pane.hostId { target = .ssh(id) }
+        else { return }
+        guard request.intent.consume(target: target, generation: pane.transferGeneration) else { return }
+        destinationRequest = nil
+        xferEnqueue(sp: request.source, items: request.items, dp: pane)
+    }
+    func transferDestinationFailed(_ pane: SftpPane) {
+        if destinationRequest?.destination === pane {
+            cancelTransferDestination()
+            toast(L("传输目标连接未成功，未创建传输任务"))
+        }
     }
     private func queueTransfer(_ items: [FsEntry], route: TransferRoute, policy: Int32) {
         guard route.isCurrent else { toast(L("原传输连接已变化，请重新选择文件")); return }
@@ -2588,6 +2667,10 @@ final class SftpView: NSView {
         }
     }
     func cancelPendingTransfers(in pane: SftpPane) {
+        if let request = destinationRequest,
+           request.source === pane || (request.destination === pane && !startingDestination) {
+            cancelTransferDestination()
+        }
         let contexts = [activeConf].compactMap { $0 } + confQueue
         if contexts.contains(where: { $0.route.sp === pane || $0.route.dp === pane }) {
             cancelConflicts()
@@ -3023,6 +3106,7 @@ final class SftpView: NSView {
     }
     /// Cancel uncommitted deletes and running transfers before disconnecting.
     func teardown(recordResults: Bool = true) {
+        cancelTransferDestination()
         cancelConflicts()
         for x in xers where x.state == .run {
             x.recordResult = recordResults

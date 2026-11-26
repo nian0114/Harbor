@@ -274,9 +274,9 @@ fi
 
 
 def app_blocker(n, target):
-    from native import MAC, MAC_BLOCKED, LINUX, LINUX_ACTIONS
+    from native import MAC, MAC_BLOCKED, MAC_NATIVE_EQUIVALENTS, LINUX, LINUX_ACTIONS
 
-    if n in ANDROID:
+    if n in ANDROID and not (target == "macos" and n in MAC_NATIVE_EQUIVALENTS):
         return "基线要求 Android 原生界面，当前为桌面 APP"
     if (n, target) in {(1, "linux"), (2, "macos")}:
         return "基线指定另一桌面平台"

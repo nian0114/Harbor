@@ -32,9 +32,10 @@ def free_port():
 
 class SSH:
     """Use macOS's existing OpenSSH daemon with generated keys, never ~/.ssh."""
-    def __init__(self, data):
+    def __init__(self, data, sftp_directory=None):
         self.data = Path(data)/'sshd'
         self.data.mkdir(mode=0o700)
+        self.sftp_directory = sftp_directory
         self.port = free_port()
         self.process = None
 
@@ -47,6 +48,10 @@ class SSH:
         host = self.data/'host'
         command(['/usr/bin/ssh-keygen','-q','-t','ed25519','-N','','-f',host])
         self.public = Path(str(host)+'.pub').read_text().strip()
+        subsystem = 'internal-sftp'
+        if self.sftp_directory is not None:
+            self.sftp_directory.mkdir(parents=True, exist_ok=True)
+            subsystem += ' -d ' + str(self.sftp_directory)
         config = self.data/'config'
         config.write_text(f'''Port {self.port}
 ListenAddress 127.0.0.1
@@ -60,7 +65,7 @@ KbdInteractiveAuthentication no
 AllowUsers {self.user}
 AllowTcpForwarding yes
 PermitTTY yes
-Subsystem sftp internal-sftp
+Subsystem sftp {subsystem}
 SetEnv ZDOTDIR={self.data}
 LogLevel ERROR
 ''')

@@ -43,6 +43,8 @@ python3 scripts/capture-ui-diff/desktop.py --app ~/harbor-build/Harbor.app
 
 SSH/SFTP 使用系统 `/usr/sbin/sshd`、临时密钥与独立配置，监听随机 loopback 端口；不改 `~/.ssh`。延迟/限速 relay 提供可截取的连接与传输状态。VNC 使用真实 RFB 3.8 协议与合成测试画面。RDP 使用真实 FreeRDP TLS 服务，经实际 SSH 隧道连接；桌面与按键反馈是合成画面，不验证远端操作系统或 NLA。manifest 的 `fixtures` 记录这些来源和限制。
 
+`SM-54` 的原型图为 Android 参考；macOS 配方截取实际的原生传输目标框，manifest 明确记录平台变体。目标框回归使用 SFTP 默认目录限定在本次临时夹具中的真实 SSH 服务，验证取消、连接后续传和来源排除。Local 续传分支用已删除的临时源文件验证入队与失败反馈，不在真实用户主目录创建测试文件。
+
 VNC/RDP 画面生成需要 Python Pillow。RDP 夹具复用已有 Harbor macOS SDK，无需新增 Homebrew 包；首次运行先构建：
 
 ```sh

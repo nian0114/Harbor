@@ -5,6 +5,7 @@ import time
 
 
 NO_MATCH = "no-match-ui-capture"
+MAC_NATIVE_EQUIVALENTS = {54}  # Native picker; provenance retains the Android reference.
 
 
 def section(index, *commands, sheet=False):
@@ -46,6 +47,8 @@ MAC = {
     46: section(5, "seed-log", "click logs-csv", "wait-save-panel"),
     47: ("tab-sel 1",),
     49: (*SFTP, "local-pane 0 left", "local-pane 1 right"),
+    54: (*SFTP, "ssh-fixture-target", "seed-target-options", "tab-sel 1", "local-pane 0 left",
+         "select-note", "sftp-op 0 copy", "wait-dialog sftp-target", "sheet"),
     50: (*SFTP, "local-pane 0 left", "sftp-hidden 0 off", "filter-ui"),
     51: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
     52: (*SFTP, "local-pane 0 left", "sftp-sel 0 0"),
@@ -148,6 +151,9 @@ MAC_BLOCKED[81] = (
 def fixture_provenance(n):
     steps = MAC[n]
     fixtures = []
+    if n == 54:
+        fixtures.append({'platform_variant': 'macOS native transfer target picker',
+                         'prototype_reference': 'SM-54 is an Android reference; this capture exercises the macOS entry'})
     if any(step.startswith(('ssh-fixture', 'rdp-fixture')) for step in steps):
         fixtures.append({"transport": "SSH/SFTP", "server": "macOS OpenSSH",
                          "scope": "loopback, disposable keys and data"})
@@ -311,12 +317,12 @@ def mac_recipe(n, dev, data):
             time.sleep(.3)
         elif command.startswith('ssh-fixture'):
             from fixtures import SSH, Gate
-            server=SSH(data)
+            server=SSH(data, sftp_directory=data/'target' if command.endswith('target') else None)
             dev.resources.callback(server.close)
             server.start()
             port=server.port
             if command != 'ssh-fixture':
-                gate=Gate(port,delay=3 if command.endswith('delay') else 0,
+                gate=Gate(port,delay=3 if command.endswith(('delay', 'target')) else 0,
                           interval=.03 if command.endswith('throttle') else 0)
                 variables['ssh_gate'] = gate
                 dev.resources.callback(gate.close)
@@ -325,6 +331,12 @@ def mac_recipe(n, dev, data):
             variables['ssh_port']=port
             variables['ssh_host']=object_id(dev(f'mkobj host|name=Local SSH fixture|proto=ssh|address=127.0.0.1|port={port}#i|user={server.user}|auth=key|identity_file={server.key}|os=ubuntu'))
             dev('select-sidebar 0')
+        elif command == 'seed-target-options':
+            variables['invalid_targets'] = []
+            for name, proto, address in [('Not an SSH target', 'rdp', '192.0.2.1'),
+                                          ('Not a saved local target', 'local', ''),
+                                          ('Missing SSH address', 'ssh', '')]:
+                variables['invalid_targets'].append(object_id(dev(f'mkobj host|name={name}|proto={proto}|address={address}')))
         elif command == 'trust-fixture':
             path=data/'fixture_known_hosts'
             path.write_text(f"[127.0.0.1]:{variables['ssh_port']} {variables['ssh_server'].public}\n")
@@ -870,6 +882,75 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('A closed notification target jumped to another tab')
         return {'notification_row_reorder_read_and_system_response': 'passed',
                 'closed_target_does_not_jump': 'passed'}
+    if n == 54:
+        import sqlite3
+        import uuid
+        target_id = variables['ssh_host']
+
+        def picker_open():
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'sftp-target' for d in json.loads(raw)))
+
+        def picker_closed():
+            wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'sftp-target' for d in json.loads(raw)))
+
+        for identifier in variables['invalid_targets']:
+            if json.loads(dev('ui-info id=sftp-target-' + identifier)):
+                raise RuntimeError('Picker offered a non-SSH or empty-address target')
+        if not json.loads(dev('ui-info id=sftp-target-local')) or not json.loads(dev('ui-info id=sftp-target-' + target_id)):
+            raise RuntimeError('Picker omitted Local or the usable SSH destination')
+        dev('postkey escape')
+        picker_closed()
+        dev('sftp-op 0 copy'); picker_open()
+        dev('dialog-press modal-close'); picker_closed()
+        if 'xers=0[' not in dev('sftp') or 'pane1: state=select' not in dev('sftp'):
+            raise RuntimeError('Closing the target picker changed the destination or created work')
+        dev('sftp-op 0 copy'); picker_open()
+        dev('ui-click id=sftp-target-' + target_id)
+        wait_state(dev, 'sftp', lambda raw: 'pane1: state=conn' in raw)
+        dev('ui-click id=sftp-close-1')
+        wait_state(dev, 'sftp', lambda raw: 'pane1: state=select' in raw)
+        if 'xers=0[' not in dev('sftp'):
+            raise RuntimeError('Cancelling a target connection enqueued its stale transfer')
+        dev('sftp-op 0 copy'); picker_open()
+        dev('ui-click id=sftp-target-' + target_id)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'tofu' for d in json.loads(raw)))
+        dev('dialog-press 信任并继续')
+        wait_state(dev, 'sftp', lambda raw: ':notes.md:done:' in raw)
+        if (data / 'target/notes.md').read_bytes() != (data / 'left/notes.md').read_bytes():
+            raise RuntimeError('Chosen SSH target did not receive the original pending file')
+        if 'xers=1[' not in dev('sftp'):
+            raise RuntimeError('Target connection completion enqueued the pending file more than once')
+        dev('sftp-cancel 0')
+        dev('sftp-filter 1 notes.md')
+        wait_state(dev, 'sftp', lambda raw: 'shown=1' in raw.split('pane1:')[1].split('xers=')[0])
+        dev('sftp-sel 1 0'); dev('sftp-op 1 copy'); picker_open()
+        if json.loads(dev('ui-info id=sftp-target-' + target_id)):
+            raise RuntimeError('Picker offered its own source SSH host as a destination')
+        dev('dialog-press modal-close'); picker_closed()
+        # Exercise Local continuation with a source removed after selection.
+        # LocalCopy rejects it before creating any file in the real home folder.
+        dev('sftp-cancel 1'); dev('sftp-pick 0 local')
+        wait_state(dev, 'sftp', lambda raw: 'pane0: state=browse' in raw)
+        missing = data / 'left' / ('picker-missing-' + uuid.uuid4().hex)
+        missing.write_bytes(b'not copied outside the isolated fixture\n')
+        dev('sftp-cd 0 ' + str(data / 'left'))
+        dev('sftp-filter 0 ' + missing.name)
+        wait_state(dev, 'sftp', lambda raw: 'shown=1' in raw.split('pane1:')[0])
+        dev('sftp-sel 0 0'); dev('sftp-op 0 copy'); picker_open()
+        missing.unlink()
+        dev('ui-click id=sftp-target-local')
+        wait_state(dev, 'sftp', lambda raw: ':' + missing.name + ':fail:' in raw)
+        if (Path.home() / missing.name).exists():
+            raise RuntimeError('Missing-source Local continuation created a destination')
+        with sqlite3.connect('file:' + str(data / 'vault.db') + '?mode=ro', uri=True) as db:
+            results = db.execute("SELECT result FROM logs WHERE proto='SFTP/Transfer' ORDER BY id").fetchall()
+        if results != [('ok',), ('error',)]:
+            raise RuntimeError('Picker cancellation or connection retries produced spurious task logs')
+        return {'native_picker_local_ssh_options_and_source_exclusion': 'passed',
+                'escape_close_and_connect_cancel_create_no_tasks': 'passed',
+                'real_ssh_connection_resumes_original_file_exactly_once': 'passed',
+                'local_continuation_missing_source_creates_no_destination': 'passed',
+                'platform_variant': 'macOS native equivalent; prototype SM-54 is Android reference'}
     if n == 55:
         import hashlib
         import sqlite3
