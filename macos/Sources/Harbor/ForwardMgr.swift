@@ -32,6 +32,7 @@ final class ForwardMgr {
     /// 单行/全量变更回调（linux mgr "changed" 信号；id=nil → 全刷）。
     var onChange: ((String?) -> Void)?
     private var runs: [String: FwdRun] = [:]
+    private var batch: ForwardBatch?
     private var bootDone = false
     private var vaultObs: NSObjectProtocol?
 
@@ -52,11 +53,47 @@ final class ForwardMgr {
         }
     }
 
-    private func emit(_ id: String?) { onChange?(id) }
+    fileprivate func emit(_ id: String?) {
+        onChange?(id)
+        batch?.update()
+    }
+    private func cancelBatch() { batch?.cancel(); batch = nil }
+
+    /// IDs are owned Strings, never borrowed Vault objects that store writes
+    /// may release. Feedback belongs to the original window, not the page.
+    func performBatch(ids: [String], starting: Bool, from source: NSView) {
+        cancelBatch()
+        guard let window = source.window else { return }
+        guard !ids.isEmpty else {
+            OperationFeedback.info(L("没有可操作的转发规则"), in: source); return
+        }
+        let batch = ForwardBatch(ids: ids, status: { [weak self] in self?.status($0) ?? FwdStatus() },
+            execute: { [weak self] id in
+                guard let self else { return }
+                if starting { self.runStart(id, persist: true) }
+                else if let run = self.runs[id] { self.runStop(run, persist: true) }
+                else { self.persistEnabled(id, false) }
+            }, report: { [weak window] snapshot, final, timedOut in
+                guard let window, window.isVisible, let root = window.contentView else { return }
+                let title = starting ? (timedOut ? L("批量启动等待结束") : final ? L("批量启动结果") : L("批量启动已提交"))
+                                     : L("批量停止结果")
+                var body = title + "\n" + String(format: L("共 %d 条：%d 条监听中，%d 条连接中，%d 条失败，%d 条已停止"),
+                    snapshot.total, snapshot.listening, snapshot.pending, snapshot.failed, snapshot.stopped)
+                if let message = snapshot.failureMessage { body += "\n" + message }
+                OperationFeedback.info(body, in: root,
+                    kind: snapshot.failed > 0 ? .err : .info)
+            })
+        self.batch = batch
+        batch.begin()
+    }
 
     // ---------- 对外 ----------
-    func start(_ id: String) { runStart(id, persist: true) }
+    func start(_ id: String) {
+        if batch?.ids.contains(id) == true { cancelBatch() }
+        runStart(id, persist: true)
+    }
     func stop(_ id: String) {
+        if batch?.ids.contains(id) == true { cancelBatch() }
         if let r = runs[id] {
             runStop(r, persist: true)
         } else {
@@ -76,6 +113,7 @@ final class ForwardMgr {
     }
     /// 应用退出兜底：摘下全部会话；enabled 不动，下次启动恢复。
     func stopAll() {
+        cancelBatch()
         for r in runs.values { runStop(r, persist: false) }
     }
     /// SHELL/SFTP 连上主机 X → 拉起 via==X 且 autostart 的规则。
@@ -301,7 +339,7 @@ final class FwdRun: ConnDelegate {
     init(mgr: ForwardMgr, id: String) {
         self.mgr = mgr; self.id = id
     }
-    private func emit() { mgr?.onChange?(id) }
+    private func emit() { mgr?.emit(id) }
     func resetSnap() {
         boundPort = 0; up = 0; down = 0; active = 0; total = 0
         message = nil; boIdx = 0

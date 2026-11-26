@@ -100,3 +100,5 @@ python3 scripts/capture-ui-diff/capture.py app
 运行 `python3 scripts/capture-ui-diff/tests/test_cleanup.py` 可验证 PTY 退出时迟到的 shell history 写入不会把有效 PNG 误记为 blocked；临时目录只对 ENOTEMPTY/EBUSY 做有时限重试，权限错误仍报告失败。
 
 `SM-51/93/94` 使用隔离真实文件验证 SFTP 操作反馈：重命名 trim/重名不覆盖、新建空白名称默认目录/重名失败、确认期间切目录取消、外部文件经刷新进入列表后才提示，以及直接编辑八进制权限、非法输入拒绝和多项 chmod 部分失败。另存成功/错误结果图；`SM-56/95/135` 保留传输和删除撤销回归。
+
+`SM-125` 在保留运行承载失效/关闭监听验证的同时，补真实批量启动、停止回归：有效、延迟握手及非法承载共三条规则；切页后统计仍为实际监听/连接/失败/停止数；停止后探测实际端口关闭，后续 Stop 会取代旧 Start，迟到回调不得发布旧结果。另存 `SM-125-batch-{cross-page,mixed,stopped}.png`。
