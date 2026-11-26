@@ -190,6 +190,11 @@ final class DevServer {
             let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-click": return cmdUIClick(arg)
+        case "ui-panel-cancel":
+            guard let panel = NSApp.windows.compactMap({ $0 as? NSSavePanel })
+                .first(where: { $0.isVisible }) else { return "ERR no visible file panel" }
+            panel.cancel(nil)
+            return "OK"
         case "ui-panel-directory":
             let panels = [NSApp.modalWindow, win?.attachedSheet].compactMap { $0 }
                 + NSApp.windows
@@ -261,6 +266,11 @@ final class DevServer {
         case "host-set": return cmdHostSet(arg)
         case "kc-gen":   return cmdKcGen(arg)
         case "kc-import": return cmdKcImport(arg)
+        case "kc-import-prompt":
+            guard !arg.isEmpty, let p = page(KeychainPage.self)
+            else { return "ERR no keychain page or path" }
+            p.importKey(path: arg)
+            return "OK"
         case "kc-list":  return cmdKcList()
         case "kc-del":   return cmdKcDel(arg)
         case "kc-sel":   return cmdKcSel(arg)

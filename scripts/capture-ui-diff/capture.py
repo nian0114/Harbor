@@ -211,6 +211,7 @@ def capture_mac(n, binary, data, output, foreground=False):
             actual = png_size(output)
             if actual == tuple(pixels * 2 for pixels in SIZE):
                 run(["sips", "-z", "900", "1400", str(output)])
+            verification = dev.after_capture()
         except Exception as error:
             evidence = {"commands": commands.copy()}
             for name in ("state", "dialogs", "sftp", "rd", "ui-menu-info", "ui-windows", "hier 18"):
@@ -224,7 +225,8 @@ def capture_mac(n, binary, data, output, foreground=False):
             stop(process)
             resources.close()
     return {"commands": commands, "composited_overlays": overlays,
-            "capture_method": capture_method, "fixtures": fixture_provenance(n)}
+            "capture_method": capture_method, "fixtures": fixture_provenance(n),
+            "verification": verification}
 
 
 def capture_linux(n, binary, data, output):
