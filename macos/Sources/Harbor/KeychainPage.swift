@@ -85,6 +85,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     private func buildBar() {
         let split = VSplit("New key", icon: "plus")
+        split.main.onTap = { [weak self] in self?.genKey() }
         split.entries = [
             VMenuEntry(L("生成新密钥")) { [weak self] in
                 self?.genKey()

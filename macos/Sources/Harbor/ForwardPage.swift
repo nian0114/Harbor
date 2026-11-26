@@ -80,6 +80,7 @@ final class ForwardPage: NSView {
     // ---------- 工具栏 ----------
     private func buildBar() {
         let split = VSplit("New forwarding", icon: "plus")
+        split.main.onTap = { [weak self] in self?.onNew() }
         split.entries = [
             VMenuEntry(L("新建规则")) { [weak self] in self?.onNew() },
             VMenuEntry(L("全部启动")) { [weak self] in

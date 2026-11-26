@@ -102,6 +102,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         }
         if mode == .snips {
             let split = VSplit(L("New snippet"), icon: "plus")
+            split.main.onTap = { [weak self] in self?.newSnip() }
             split.entries = [
                 VMenuEntry(L("新建 Snippet")) { [weak self] in
                     self?.newSnip()
