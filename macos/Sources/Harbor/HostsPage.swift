@@ -375,6 +375,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.font = .systemFont(ofSize: 13.5)
         search.placeholderString = "Find a host or ssh user@hostname…"
         search.delegate = self
+        search.cell?.sendsActionOnEndEditing = false
         search.target = self; search.action = #selector(connectSel)
         search.setAccessibilityIdentifier("hosts-search")
         quickBar.addSubview(search)
@@ -762,10 +763,29 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         (window as? MainWindow)?.openPalette()
     }
     @objc private func connectSel() {
-        // 搜索框形如 user@host[:port] → 快速连接；否则连选中的
-        let s = search.stringValue.trimmingCharacters(in: .whitespaces)
-        if s.contains("@") { onQuick?(s); return }
-        if let h = selHost() { onConnect?(h) }
+        // Return and Connect share one resolver; a nonempty query must never
+        // fall back to a stale drawer/row selection.
+        guard let intent = HostConnectIntent.resolve(search.stringValue,
+                    hosts: store.hosts, visible: filtered, selectedID: selHost()?.id) else {
+            let toast = SftpToast(text: L("格式：user@hostname[:port]"))
+            toast.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(toast)
+            NSLayoutConstraint.activate([
+                toast.centerXAnchor.constraint(equalTo: centerXAnchor),
+                toast.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
+            ])
+            return
+        }
+        switch intent {
+        case .saved(let id):
+            guard let host = store.hosts.first(where: { $0.id == id }), let onConnect else { return }
+            query = ""; search.stringValue = ""; refilter()
+            onConnect(host)
+        case .quick(let target):
+            guard let onQuick else { return }
+            query = ""; search.stringValue = ""; refilter()
+            onQuick(target)
+        }
     }
     @objc private func serialInfo() {
         NotifyCenter.shared.post(kind: "info",

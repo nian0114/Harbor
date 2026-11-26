@@ -40,10 +40,12 @@ public struct HostRec {
         }
         return true
     }
-    /// 在 name/address/tags/group 上做 fuzzy；返回匹配强度（命中字段数）。
+    /// 按 PRD 在主机字段上模糊匹配；首尾空白不参与查询。
     public func match(_ q: String) -> Bool {
-        HostRec.fuzzy(q, name) || HostRec.fuzzy(q, address)
-            || tags.contains { HostRec.fuzzy(q, $0) }
-            || HostRec.fuzzy(q, group)
+        let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        return HostRec.fuzzy(query, name) || HostRec.fuzzy(query, address)
+            || tags.contains { HostRec.fuzzy(query, $0) }
+            || HostRec.fuzzy(query, group) || HostRec.fuzzy(query, user)
+            || HostRec.fuzzy(query, proto)
     }
 }

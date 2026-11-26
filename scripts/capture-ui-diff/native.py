@@ -437,6 +437,62 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 1:
+        from fixtures import SSH
+        dev('host-sel ' + variables['host'])
+        before_tabs = len(json.loads(dev('state'))['tabs'])
+        toast_count = len(json.loads(dev('ui-info class=SftpToast')))
+        dev('dialog-fill hosts-search user@')
+        if len(json.loads(dev('ui-info class=SftpToast'))) != toast_count:
+            raise RuntimeError('Filling search text unexpectedly submitted it')
+        dev('ui-focus id=hosts-search')
+        dev('postkey return')
+        wait_state(dev, 'ui-info class=SftpToast', lambda raw: len(json.loads(raw)) > toast_count)
+        if len(json.loads(dev('state'))['tabs']) != before_tabs:
+            raise RuntimeError('Invalid Return input connected a stale selected host')
+        if json.loads(dev('ui-info id=hosts-search'))[0]['text'] != 'user@':
+            raise RuntimeError('Invalid quickbar input was cleared')
+        dev('select-sidebar 0')
+        toast_count = len(json.loads(dev('ui-info class=SftpToast')))
+        dev('dialog-fill hosts-search host:70000')
+        dev('ui-click id=hosts-connect')
+        wait_state(dev, 'ui-info class=SftpToast', lambda raw: len(json.loads(raw)) > toast_count)
+        if len(json.loads(dev('state'))['tabs']) != before_tabs:
+            raise RuntimeError('Invalid Connect input created a session')
+        dev('dialog-fill hosts-search  DEMO ')
+        wait_state(dev, 'ui-info text=Hosts · 5', lambda raw: bool(json.loads(raw)))
+        dev('tab-sel 1')
+        dev('tab-sel 0')
+        if len(json.loads(dev('state'))['tabs']) != before_tabs:
+            raise RuntimeError('Leaving the search field unexpectedly connected a host')
+        dev('dialog-fill hosts-search  RDP ')
+        wait_state(dev, 'ui-info text=Hosts · 1', lambda raw: bool(json.loads(raw)))
+        server = SSH(data)
+        dev.resources.callback(server.close)
+        server.start()
+        response = dev(f'mkobj host|name=quickbar-fixture|proto=ssh|address=127.0.0.1|port={server.port}#i|user={server.user}|auth=key|identity_file={server.key}')
+        host_id = re.search(r'\bid=(\S+)', response)[1]
+        dev('select-sidebar 0')
+        before_hosts = len(json.loads(dev('hosts')))
+        dev('dialog-fill hosts-search QUICKBAR-FIXTURE')
+        dev('ui-click id=hosts-connect')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'tofu' for d in json.loads(raw)))
+        if json.loads(dev('state'))['tabs'][-1]['title'] != 'quickbar-fixture':
+            raise RuntimeError('Saved name did not take priority in quickbar routing')
+        dev('dialog-press 取消')
+        dev('tab-sel 0')
+        if json.loads(dev('ui-info id=hosts-search'))[0]['text']:
+            raise RuntimeError('Accepted quickbar intent did not clear the search')
+        target = f'{server.user}@127.0.0.1:{server.port}'
+        dev('dialog-fill hosts-search ' + target)
+        dev('ui-focus id=hosts-search')
+        dev('postkey return')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'tofu' for d in json.loads(raw)))
+        if len(json.loads(dev('hosts'))) != before_hosts:
+            raise RuntimeError('Temporary quick-connect persisted a fake host')
+        dev('dialog-press 取消')
+        return {'quickbar_return_connect_validation_and_name_priority': 'passed',
+                'user_protocol_search_and_temporary_target': 'passed'}
     if n == 69:
         item = json.loads(dev('notifs'))[0]
         state = json.loads(dev('state'))
