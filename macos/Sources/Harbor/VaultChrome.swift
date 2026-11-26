@@ -161,6 +161,7 @@ struct VMenuEntry {
 enum VMenu {
     private static var panel: NSView?
     private static var monitor: Any?
+    static func isOpen(in window: NSWindow) -> Bool { panel?.window === window }
     static func close() {
         panel?.removeFromSuperview()
         panel = nil
@@ -237,8 +238,14 @@ enum VMenu {
         monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { ev in
             guard let p = VMenu.panel else { return ev }
+            guard ev.window === p.window else { return ev }
             if ev.type == .keyDown {
-                if ev.keyCode == 53 { VMenu.close(); return nil }
+                if ev.keyCode == 53,
+                   ev.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                    if let window = p.window as? MainWindow { _ = window.dismissTopOverlay() }
+                    else { VMenu.close() }
+                    return nil
+                }
                 return ev
             }
             let pt = p.convert(ev.locationInWindow, from: nil)

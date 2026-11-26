@@ -334,6 +334,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private var emptyView: NSView!
     private var scrim: NSView?
     private var drawer: HostDrawer?
+    private var drawerFocus: FocusBookmark?
+    var isDrawerOpen: Bool { drawer != nil }
     private var drawerHost: HostRec?
 
     override init(frame: NSRect) {
@@ -1089,6 +1091,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private func showDrawer(_ h: HostRec) {
         closeDrawer()
         guard let cv = window?.contentView else { return }
+        if let window { drawerFocus = FocusBookmark(window: window) }
         drawerHost = h
         let sc = NSView(frame: cv.bounds)
         sc.autoresizingMask = [.width, .height]
@@ -1131,9 +1134,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
     }
     @objc func closeDrawer() {
+        let owner = drawer?.window
         scrim?.removeFromSuperview(); scrim = nil
         drawer?.removeFromSuperview(); drawer = nil
         drawerHost = nil
+        if let owner { _ = drawerFocus?.restore(in: owner, within: self) }
+        drawerFocus = nil
     }
     override func removeFromSuperview() {
         closeDrawer()

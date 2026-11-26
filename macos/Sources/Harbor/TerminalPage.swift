@@ -117,6 +117,7 @@ class TermTab: NSObject {
     var wsHeadTitle: String { wsBarTitle }
     /// 切走 tab 时收起页级浮层（hosts drawer 等）。
     func dismissOverlays() {}
+    func dismissDrawer() -> Bool { false }
     /// snippet scope / watch 主机规则用的 host id；Local → nil。
     var wsHostId: String? { nil }
 
@@ -161,6 +162,7 @@ class TermTab: NSObject {
     /// 浮在终端顶部的查找条（对齐 linux find bar 覆盖层）。
     private var singleFindBar: FindBar?
     private var singleFindTerm: TerminalView?
+    var isFindOpen: Bool { singleFindTerm != nil }
 
     func openFind() {
         guard let t = term else { return }
@@ -396,6 +398,7 @@ final class WsTab: TermTab {
 
     // ---- ⌘F 转发到 Workspace（焦点 pane 的 find bar） ----
     override func openFind() { ws.openFind() }
+    override var isFindOpen: Bool { ws.isFindOpen }
     override func closeFind() { ws.closeFind() }
     override func devFindSet(_ s: String) { ws.devFindSet(s) }
     override func devFindStep(_ dir: Int) { ws.devFindStep(dir) }

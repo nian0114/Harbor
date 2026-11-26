@@ -262,7 +262,7 @@ final class ShareDialog: NSObject {
         }
         refresh()
         DialogRegistry.shared.present(alert: a, kind: "share",
-                                      in: window) { [weak self] _ in
+                                      in: window, dismissOnEscape: true) { [weak self] _ in
             if let s = self {
                 s.unsub()
                 ShareDialog.live.removeAll { $0 === s }

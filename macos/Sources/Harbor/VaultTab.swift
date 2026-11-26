@@ -8,6 +8,11 @@ final class VaultTab: TermTab {
     override var onlineCount: Int { 0 }
     override var wakeReconnectable: Bool { false }
     override func dismissOverlays() { hostsPage?.closeDrawer() }
+    override func dismissDrawer() -> Bool {
+        guard hostsPage?.isDrawerOpen == true else { return false }
+        hostsPage?.closeDrawer()
+        return true
+    }
     let sidebar = SidebarView()
     let sectionArea = NSView()
     private var sidebarWidth: NSLayoutConstraint!

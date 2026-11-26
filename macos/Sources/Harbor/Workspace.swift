@@ -988,6 +988,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         return b
     }()
     private var findTerm: TerminalView?
+    var isFindOpen: Bool { findTerm != nil }
 
     func openFind() {
         guard let t = focusedLeaf?.term else { return }

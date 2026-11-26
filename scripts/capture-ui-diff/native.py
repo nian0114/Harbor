@@ -472,6 +472,113 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
+    result = _verify_mac_behavior(n, dev, data, variables)
+    if n in (9, 23, 25, 33, 67, 69):
+        result.update(verify_mac_overlay_behavior(n, dev, data, variables))
+    return result
+
+
+def verify_mac_overlay_behavior(n, dev, data, variables):
+    def visible(selector):
+        return bool(json.loads(dev('ui-info ' + selector)))
+    def wait_hidden(selector):
+        wait_state(dev, 'ui-info ' + selector, lambda raw: not json.loads(raw))
+    def escape():
+        dev('postkey escape')
+    def focus(identifier):
+        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == identifier)
+    if n == 9:
+        dev('ui-focus id=hosts-search')
+        dev('host-sel ' + variables['host'])
+        wait_state(dev, 'ui-info class=HostDrawer', lambda raw: bool(json.loads(raw)))
+        escape()
+        wait_hidden('class=HostDrawer')
+        focus('hosts-search')
+        return {'drawer_escape_and_original_control_focus': 'passed'}
+    if n in (23, 33):
+        before = len(json.loads(dev('state'))['tabs'])
+        escape()
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['sheet'] for w in json.loads(raw)))
+        if len(json.loads(dev('state'))['tabs']) != before:
+            raise RuntimeError('Native sheet cancellation changed the session set')
+        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw)['class'] == 'TerminalView')
+        return {'native_sheet_escape_cancel_and_terminal_focus': 'passed'}
+    if n == 67:
+        dev('select-sidebar 0')
+        dev('ui-focus id=hosts-search')
+        for close in ('postkey escape', 'pal-close'):
+            dev('pal-open')
+            focus('pal-field')
+            dev(close)
+            wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
+            focus('hosts-search')
+        return {'palette_escape_and_direct_close_restore_field_editor_owner': 'passed'}
+    if n == 69:
+        dev('tab-sel 0')
+        dev('ui-click id=bell')
+        wait_state(dev, 'ui-info id=notification-panel', lambda raw: bool(json.loads(raw)))
+        dev('tab-sel 1')
+        wait_hidden('id=notification-panel')
+        dev('tab-sel 0')
+        dev('ui-focus id=hosts-search')
+        dev('ui-click id=bell')
+        wait_state(dev, 'ui-info id=notification-panel', lambda raw: bool(json.loads(raw)))
+        escape()
+        wait_hidden('id=notification-panel')
+        focus('hosts-search')
+        return {'programmatic_tab_selection_and_escape_close_notification': 'passed'}
+    if n == 25:
+        import shlex
+        # Read one raw byte from the actual PTY. Overlay Escape must not arrive;
+        # after closing overlays a subsequent Escape must still reach the shell.
+        dev('find-close')
+        ready, received = data / 'overlay-raw-ready', data / 'overlay-raw-byte'
+        code = ('import os,sys,tty,termios; '
+                'old=termios.tcgetattr(0); tty.setraw(0); '
+                f'open({str(ready)!r},"w").write("ready"); '
+                f'open({str(received)!r},"wb").write(os.read(0,1)); '
+                'termios.tcsetattr(0,termios.TCSADRAIN,old)')
+        dev('type python3 -c ' + shlex.quote(code) + r'\n')
+        wait_state(dev, 'state', lambda _: ready.exists())
+        dev('find-open')
+        dev('ui-click id=bell')
+        wait_state(dev, 'ui-info id=notification-panel', lambda raw: bool(json.loads(raw)))
+        dev('pal-open')
+        focus('pal-field')
+        escape()
+        wait_hidden('id=find-field')
+        if 'open=true' not in dev('pal-state') or not visible('id=notification-panel'):
+            raise RuntimeError('Find Escape incorrectly dismissed another overlay')
+        focus('pal-field')
+        escape()
+        wait_state(dev, 'pal-state', lambda raw: 'open=false' in raw)
+        wait_hidden('id=notification-panel')
+        time.sleep(.15)
+        if received.exists() and received.stat().st_size:
+            raise RuntimeError('Overlay Escape leaked into the real PTY')
+        dev('ui-focus class=TerminalView')
+        escape()
+        wait_state(dev, 'state', lambda _: received.exists() and received.stat().st_size > 0)
+        if received.read_bytes() != b'\x1b':
+            raise RuntimeError('Unconsumed Escape did not reach the real PTY')
+        # Custom menus participate in the same cleanup path.
+        dev('select-sidebar 1')
+        dev('ui-click id=kc-menu')
+        wait_state(dev, 'ui-info class=VMenuItem', lambda raw: bool(json.loads(raw)))
+        dev('ui-click id=bell')
+        wait_state(dev, 'ui-info id=notification-panel', lambda raw: bool(json.loads(raw)))
+        escape()
+        wait_hidden('class=VMenuItem')
+        wait_hidden('id=notification-panel')
+        return {'find_priority_then_overlay_cleanup': 'passed',
+                'overlay_escape_not_forwarded_to_real_pty': 'passed',
+                'unconsumed_escape_reaches_real_pty': 'passed',
+                'custom_menu_and_notification_escape': 'passed'}
+    return {}
+
+
+def _verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
     if n == 81:
         import shlex

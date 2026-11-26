@@ -13,6 +13,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1 } } }
     private var contentCard: NSView?
     private var tabCreationMenu: NewTabMenu?
+    private var tabFocus: [UUID: FocusBookmark] = [:]
     var maxRunloopStall: TimeInterval = 0
     private var stallTimer: Timer?
     private var lastBeat = Date()
@@ -20,7 +21,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private let bell = NSButton()
     private let bellBadge = NSTextField(labelWithString: "")
     private var notifPanel: NotifyPanel?
-    private var notifMonitor: Any?
+    private var notificationFocus: FocusBookmark?
 
     init() {
         super.init(contentRect: NSRect(x: 200, y: 200, width: 1400, height: 870),
@@ -158,7 +159,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     func select(_ i: Int) {
         guard i >= 0 && i < tabs.count else { return }
+        // Every route (mouse, shortcut, notification and dev action) uses this
+        // cleanup. Do not rely on an outside mouse click to dismiss overlays.
+        Palette.close(in: self, restoreFocus: false)
+        if VMenu.isOpen(in: self) { VMenu.close() }
+        closeNotifs(notifPanel, restoreFocus: false)
         if selTab >= 0 && selTab < tabs.count {
+            let focus = FocusBookmark(window: self)
+            if focus.belongs(to: tabs[selTab].view) { tabFocus[tabs[selTab].id] = focus }
             tabs[selTab].dismissOverlays()
         }
         selTab = i
@@ -169,7 +177,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         card.autoresizingMask = [.width, .height]
         content.addSubview(card)
         contentCard = card
-        makeFirstResponder(tabs[i].term)
+        restoreFocusToTab()
+        tabFocus = tabFocus.filter { key, _ in tabs.contains { $0.id == key } }
         // 切到该 tab → 清 watch 角标（对齐 linux refresh_active 清 dot）
         if let w = tabs[i] as? WsTab {
             for l in w.ws.leavesList where l.watchBadge != nil {
@@ -281,6 +290,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             return
         }
         let p = NotifyPanel()
+        notificationFocus = FocusBookmark(window: self)
+        p.setAccessibilityIdentifier("notification-panel")
         p.onJump = { [weak self] target in
             guard let self else { return }
             self.selectNotificationTarget(target)
@@ -296,24 +307,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         p.autoresizingMask = [.minXMargin, .minYMargin]
         contentView?.addSubview(p)
         notifPanel = p
-        // 面板外点击 → 关闭
-        notifMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
-                guard let self, let p = self.notifPanel else { return e }
-                let loc = p.convert(e.locationInWindow, from: nil)
-                if !p.bounds.contains(loc) && e.window === self {
-                    self.closeNotifs(p)
-                }
-                return e
-            }
     }
-    private func closeNotifs(_ p: NotifyPanel?) {
-        p?.removeFromSuperview()
-        if let m = notifMonitor {
-            NSEvent.removeMonitor(m)
-            notifMonitor = nil
-        }
-        if p === notifPanel { notifPanel = nil }
+    private func closeNotifs(_ p: NotifyPanel?, restoreFocus: Bool = true) {
+        guard let p, p === notifPanel else { return }
+        p.removeFromSuperview()
+        notifPanel = nil
+        let bookmark = notificationFocus
+        notificationFocus = nil
+        if restoreFocus, bookmark?.restore(in: self) != true { restoreFocusToTab() }
     }
     private func refreshBellBadge() {
         let n = NotifyCenter.shared.unread
@@ -432,9 +433,48 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     // ---- 命令面板 ⌘K（FR-20） ----
     func openPalette() { Palette.open(in: self) }
     func restoreFocusToTab() {
-        if selTab >= 0 && selTab < tabs.count {
-            makeFirstResponder(tabs[selTab].term)
+        guard attachedSheet == nil else { return }
+        if Palette.focus(in: self) { return }
+        guard tabs.indices.contains(selTab) else { return }
+        let tab = tabs[selTab]
+        if tabFocus[tab.id]?.restore(in: self, within: tab.view) == true { return }
+        makeFirstResponder(tab.term)
+    }
+
+    /// Native sheets and native tracking menus retain AppKit's cancellation.
+    /// Find consumes the first Escape. Otherwise dismiss page overlays in order,
+    /// before IME/PTY dispatch, matching the global prototype cancellation.
+    @discardableResult
+    func dismissTopOverlay() -> Bool {
+        guard attachedSheet == nil, tabs.indices.contains(selTab) else { return false }
+        let tab = tabs[selTab]
+        if tab.isFindOpen {
+            tab.closeFind()
+            if Palette.isOpen(in: self) { _ = Palette.focus(in: self) }
+            return true
         }
+        let paletteOpen = Palette.isOpen(in: self)
+        if paletteOpen { Palette.close(in: self) }
+        var handled = paletteOpen
+        if VMenu.isOpen(in: self) { VMenu.close(); handled = true }
+        if let sftp = tab as? SFTPTab, sftp.sftp.dismissMenu() { handled = true }
+        if let panel = notifPanel {
+            closeNotifs(panel, restoreFocus: !paletteOpen)
+            handled = true
+        }
+        if tab.dismissDrawer() { handled = true }
+        return handled
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53,
+           event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+           dismissTopOverlay() { return }
+        super.sendEvent(event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if !dismissTopOverlay() { super.cancelOperation(sender) }
     }
     /// 焦点会话 host（snippet scope 用）
     var focusedHostId: String? {
