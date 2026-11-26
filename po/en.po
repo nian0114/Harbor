@@ -1957,6 +1957,12 @@ msgstr "New group"
 msgid "分组名称"
 msgstr "Group name"
 
+msgid "分组「%@」可在主机编辑中选用"
+msgstr "Group “%@” is available in the host editor"
+
+msgid "创建分组失败"
+msgstr "Failed to create group"
+
 #: linux/src/hb-host-form.c:210
 msgid "+ 添加跳板"
 msgstr "+ Add jump host"

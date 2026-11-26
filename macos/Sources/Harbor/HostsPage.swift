@@ -311,8 +311,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     let store = HostStore()
     private var filtered: [HostRec] = []
     private var query = ""
-    private var chipFilter = ""          // ""=全部 "__tun__"=SSH 隧道 其余=分组
-    private var chipIds: [String] = []
+    private enum GroupFilter: Equatable { case all, tunnel, group(String) }
+    private var chipFilter: GroupFilter = .all
+    private var chipIds: [GroupFilter] = []
     private var cardMode = true
     private var sortKey = "name"         // name|last|proto
 
@@ -322,7 +323,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     private let quickBar = NSView()
     private let search = NSTextField()
-    private let chipsRow = NSStackView()
+    private let chipsRow = HostGroupChips()
     private let countL = NSTextField(labelWithString: "")
     private let table = NSTableView()
     private let listScroll = NSScrollView()
@@ -339,6 +340,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         super.init(frame: frame)
         build()
         reload()
+        NotificationCenter.default.addObserver(self, selector: #selector(groupRecordsChanged(_:)),
+            name: .hbVaultChanged, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -346,6 +349,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         super.setFrameSize(newSize)
         sizeGrid()
         sizeColumns()
+        layoutGroupSection()
     }
 
     private func build() {
@@ -457,8 +461,6 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         refreshModeBtns()
 
         // ── 分组 chips ──
-        chipsRow.orientation = .horizontal
-        chipsRow.spacing = 7
         chipsRow.frame = NSRect(x: 18, y: H - 132, width: W - 36, height: 26)
         chipsRow.autoresizingMask = [.width, .minYMargin]
         addSubview(chipsRow)
@@ -537,6 +539,20 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         sizeColumns()
 
         buildEmpty()
+        layoutGroupSection()
+    }
+
+    private func layoutGroupSection() {
+        guard emptyView != nil else { return }
+        let height = chipsRow.height(for: max(0, bounds.width - 36))
+        chipsRow.frame = NSRect(x: 18, y: bounds.height - 106 - height,
+                                width: max(0, bounds.width - 36), height: height)
+        chipsRow.needsLayout = true
+        countL.frame.origin.y = chipsRow.frame.minY - 28
+        let heightBelowCount = max(0, countL.frame.minY - 8)
+        gridScroll.frame.size.height = heightBelowCount
+        listScroll.frame.size.height = max(0, heightBelowCount - 16)
+        emptyView.frame.size.height = heightBelowCount
     }
 
     private func buildEmpty() {
@@ -616,6 +632,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         store.reload()
         refilter()
     }
+    @objc private func groupRecordsChanged(_ notification: Notification) {
+        if notification.userInfo?["type"] as? String == "group" { refilter() }
+    }
     /// dev hook：设置查询并触发过滤（用于测延迟）
     func devSearch(_ q: String) {
         search.stringValue = q
@@ -673,11 +692,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private func refilter() {
         var hs = store.hosts.filter { h in
             guard h.match(query) else { return false }
-            if chipFilter.isEmpty { return true }
-            if chipFilter == "__tun__" {
-                return !h.via.isEmpty || h.tunnel == "ssh"
+            switch chipFilter {
+            case .all: return true
+            case .tunnel: return !h.via.isEmpty || h.tunnel == "ssh"
+            case .group(let name): return h.group == name
             }
-            return h.group == chipFilter
         }
         switch sortKey {
         case "last": hs.sort { $0.lastConnected > $1.lastConnected }
@@ -699,15 +718,14 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     // MARK: chips（全部 + 分组 + SSH 隧道）
     private func rebuildChips() {
-        chipsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        var groups: [String] = []
-        for h in store.hosts where !h.group.isEmpty
-            && !groups.contains(h.group) { groups.append(h.group) }
-        chipIds = [""] + groups + ["__tun__"]
+        chipsRow.subviews.forEach { $0.removeFromSuperview() }
+        let groups = Vault.shared.vault.flatMap { HostGroups.names(in: $0) } ?? []
+        chipIds = [.all] + groups.map { .group($0) } + [.tunnel]
         let titles = [L("全部")] + groups + [L("SSH 隧道")]
         for (i, t) in titles.enumerated() {
             mkChip(t, idx: i, on: chipFilter == chipIds[i])
         }
+        layoutGroupSection()
     }
     private func mkChip(_ t: String, idx: Int, on: Bool) {
         let b = NSButton(title: t, target: self,
@@ -727,11 +745,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
                 .foregroundColor: on ? NSColor.white : Theme.dyn("text2"),
                 .font: font])
         b.setAccessibilityIdentifier("chip-\(t)")
-        b.translatesAutoresizingMaskIntoConstraints = false
-        let w = (t as NSString).size(withAttributes: [.font: font]).width
-        b.widthAnchor.constraint(equalToConstant: w + 24).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 26).isActive = true
-        chipsRow.addArrangedSubview(b)
+        b.lineBreakMode = .byTruncatingTail
+        b.toolTip = t
+        chipsRow.addSubview(b)
     }
     @objc private func chipHit(_ s: NSButton) {
         guard chipIds.indices.contains(s.tag) else { return }
@@ -740,7 +756,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
     @objc private func clearFilters() {
         query = ""; search.stringValue = ""
-        chipFilter = ""
+        chipFilter = .all
         refilter()
     }
 
@@ -889,6 +905,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let m = NSMenu()
         m.addItem(withTitle: L("从 ~/.ssh/config 导入…"),
                   action: #selector(importSSHMenu), keyEquivalent: "")
+        m.addItem(withTitle: L("新建分组…"),
+                  action: #selector(newGroup), keyEquivalent: "")
         m.addItem(withTitle: L("导入 JSON…"),
                   action: #selector(importJSONMenu), keyEquivalent: "")
         m.addItem(withTitle: L("导出 JSON…"),
@@ -900,6 +918,39 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     @objc private func importSSHMenu() { importSSHConfig() }
     @objc private func importJSONMenu() { importJSON() }
     @objc private func exportJSONMenu() { exportJSON() }
+    @objc private func newGroup() {
+        let modal = HModal(title: L("新建分组"))
+        let label = NSTextField(labelWithString: L("分组名称"))
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
+        modal.addBody(label)
+        let input = VField(placeholder: L("分组名称"), width: 476)
+        input.entry.setAccessibilityIdentifier("group-name")
+        modal.addBody(input)
+        modal.addFootBtn(L("取消"), accept: false, id: "group-cancel")
+        let save = modal.addFootBtn(L("确定"), style: .primary, accept: true, id: "group-save")
+        input.entry.cell?.sendsActionOnEndEditing = false
+        input.entry.target = save
+        input.entry.action = #selector(NSButton.performClick(_:))
+        modal.present(kind: "host-group", in: window) { [weak self] accepted in
+            guard accepted, let self, let vault = Vault.shared.vault else { return }
+            switch HostGroups.create(input.stringValue, in: vault) {
+            case .created(let name), .existing(let name):
+                self.reload()
+                self.groupToast(String(format: L("分组「%@」可在主机编辑中选用"), name))
+            case .empty: break
+            case .failed: self.errAlert(L("创建分组失败"))
+            }
+        }
+    }
+    private func groupToast(_ text: String) {
+        let toast = SftpToast(text: text, ttl: 6)
+        toast.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(toast)
+        NSLayoutConstraint.activate([
+            toast.centerXAnchor.constraint(equalTo: centerXAnchor),
+            toast.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
+        ])
+    }
     func importSSHConfig(path: String? = nil) {
         var p = path
         if p == nil {

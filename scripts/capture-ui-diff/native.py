@@ -165,7 +165,7 @@ def wait_state(dev, command, predicate):
     while time.monotonic() < deadline:
         state = dev(command)
         if predicate(state):
-            return
+            return state
         time.sleep(0.08)
     raise RuntimeError(f"{command} did not reach the required state; last={state[:1000]}")
 
@@ -493,6 +493,70 @@ def verify_mac_behavior(n, dev, data, variables):
         dev('dialog-press 取消')
         return {'quickbar_return_connect_validation_and_name_priority': 'passed',
                 'user_protocol_search_and_temporary_target': 'passed'}
+    if n == 7:
+        before_hosts = len(json.loads(dev('hosts')))
+
+        def group_prompt(text, accept=True, keyboard=False):
+            dev('ui-click id=hosts-import')
+            menu = json.loads(wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw))))
+            required = {'从 ~/.ssh/config 导入…', '新建分组…', '导入 JSON…', '导出 JSON…'}
+            if not required.issubset({item['title'] for item in menu}):
+                raise RuntimeError('Host menu lost group or real import/export entries')
+            dev('ui-menu 新建分组…')
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'host-group' for d in json.loads(raw)))
+            dev('dialog-fill group-name ' + text)
+            if keyboard:
+                dev('ui-focus id=group-name')
+                dev('postkey return')
+            else:
+                dev('ui-click id=' + ('group-save' if accept else 'group-cancel'))
+            wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'host-group' for d in json.loads(raw)))
+            wait_state(dev, 'ui-windows', lambda raw: not any(w['class'] == 'HModalWindow'
+                       and w['visible'] for w in json.loads(raw)))
+
+        group_prompt('cancelled-group', accept=False)
+        group_prompt('   ')
+        if json.loads(dev('ui-info id=chip-cancelled-group')):
+            raise RuntimeError('Cancelling group creation changed the catalog')
+        group_prompt('  release team  ', keyboard=True)
+        wait_state(dev, 'ui-info id=chip-release team', lambda raw: len(json.loads(raw)) == 1)
+        if len(json.loads(dev('hosts'))) != before_hosts:
+            raise RuntimeError('Creating an empty group added a placeholder host')
+        group_prompt('release team')
+        dev('select-sidebar 1')
+        dev('select-sidebar 0')
+        if len(json.loads(dev('ui-info id=chip-release team'))) != 1:
+            raise RuntimeError('Empty group was lost or duplicated after page reload')
+        dev('ui-click id=chip-release team')
+        wait_state(dev, 'ui-info text=Hosts · 0', lambda raw: bool(json.loads(raw)))
+        dev('ui-click id=hosts-new')
+        popup = json.loads(wait_state(dev, 'ui-info id=hf-group', lambda raw: bool(json.loads(raw))))[0]
+        if popup['items'].count('release team') != 1:
+            raise RuntimeError('Empty group is not discoverable in the host form')
+        dev('ui-select hf-group ' + str(popup['items'].index('release team')))
+        dev('dialog-fill hf-alias Group selection regression')
+        dev('dialog-fill hf-address 192.0.2.42')
+        dev('ui-click id=hf-save')
+        wait_state(dev, 'hosts', lambda raw: any(h['name'] == 'Group selection regression'
+                   and h['group'] == 'release team' for h in json.loads(raw)))
+        # Force multiple rows using legitimate independent group records.
+        for i in range(12):
+            dev(f'mkobj group|name=wrap-group-{i:02}|order={i}#i')
+        dev('select-sidebar 0')
+        dev('resize 980 900')
+        chips = json.loads(dev('ui-info class=HostGroupChips'))[0]
+        numbers = [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?', chips['frame'])]
+        if numbers[3] <= 26:
+            raise RuntimeError('Group chips did not wrap in a narrower window')
+        for i in range(12):
+            frame = json.loads(dev(f'ui-info id=chip-wrap-group-{i:02}'))[0]['frame']
+            x, y, w, h = [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?', frame)]
+            if x < numbers[0] or x + w > numbers[0] + numbers[2] + 1:
+                raise RuntimeError('A wrapped group chip overflowed horizontally')
+        dev('resize 1400 900')
+        return {'group_prompt_cancel_trim_duplicate_and_empty_persistence': 'passed',
+                'group_form_selection_without_placeholder_hosts': 'passed',
+                'group_chip_wrapping': 'passed'}
     if n == 69:
         item = json.loads(dev('notifs'))[0]
         state = json.loads(dev('state'))
