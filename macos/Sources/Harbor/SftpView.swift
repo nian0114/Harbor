@@ -86,10 +86,10 @@ final class Xfer {
     var tick: Timer?
     // row UI
     var row: NSView?
-    var fill: NSView?
+    var progress: TransferProgressView?
+    var statusIcon: NSImageView?
     var pct: NSTextField?
     var xbtn: NSButton?
-    var fillW: NSLayoutConstraint?
 }
 
 /// 本地拷贝（lc_walk 等价）：256K 块、递归、不跟随链接、冲突策略、
@@ -2756,12 +2756,25 @@ final class SftpView: NSView {
     private func buildXferRow(_ x: Xfer) {
         let row = NSStackView()
         row.orientation = .horizontal
+        row.distribution = .fill
+        row.alignment = .centerY
         row.spacing = 8
         row.edgeInsets = NSEdgeInsets(top: 3, left: 0,
                                       bottom: 3, right: 0)
         let ic = NSImageView(image: hbIcon(
             x.kind == .up ? "up" : x.kind == .down ? "down" : "fwd",
-            size: 12, tint: Theme.dyn("text")))
+            size: 12, tint: Theme.dyn("blue")))
+        ic.wantsLayer = true
+        ic.translatesAutoresizingMaskIntoConstraints = false
+        ic.widthAnchor.constraint(equalToConstant: 12).isActive = true
+        ic.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        x.statusIcon = ic
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.byValue = Double.pi * 2
+            spin.duration = 1.2; spin.repeatCount = .infinity
+            ic.layer?.add(spin, forKey: "transfer-running")
+        }
         row.addArrangedSubview(ic)
         let nm = NSTextField(labelWithString: x.name)
         nm.lineBreakMode = .byTruncatingMiddle
@@ -2777,27 +2790,14 @@ final class SftpView: NSView {
         dl.translatesAutoresizingMaskIntoConstraints = false
         dl.widthAnchor.constraint(equalToConstant: 130).isActive = true
         row.addArrangedSubview(dl)
-        let track = NSView()
-        track.wantsLayer = true
-        track.layer?.hbBg = "line"
-        track.layer?.cornerRadius = 2
+        let track = TransferProgressView(frame: .zero)
         track.translatesAutoresizingMaskIntoConstraints = false
-        let fill = NSView()
-        fill.wantsLayer = true
-        fill.layer?.hbBg = "blue"
-        fill.layer?.cornerRadius = 2
-        fill.translatesAutoresizingMaskIntoConstraints = false
-        track.addSubview(fill)
-        let fillW = fill.widthAnchor.constraint(equalToConstant: 0)
+        track.setAccessibilityIdentifier("xfer-progress-\(x.id)")
         NSLayoutConstraint.activate([
-            track.heightAnchor.constraint(equalToConstant: 4),
-            fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
-            fill.topAnchor.constraint(equalTo: track.topAnchor),
-            fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
-            fillW,
+            track.heightAnchor.constraint(equalToConstant: 5),
+            track.widthAnchor.constraint(greaterThanOrEqualToConstant: 60),
         ])
-        x.fill = fill
-        x.fillW = fillW
+        x.progress = track
         row.addArrangedSubview(track)
         let pct = NSTextField(labelWithString: "0%")
         pct.font = .systemFont(ofSize: 11.5)
@@ -2815,7 +2815,9 @@ final class SftpView: NSView {
         row.addArrangedSubview(xb)
         x.xbtn = xb
         x.row = row
+        row.translatesAutoresizingMaskIntoConstraints = false
         xlist.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: xlist.widthAnchor, constant: -20).isActive = true
     }
 
     private func xferByReq(_ req: UInt32, _ s: Session?) -> Xfer? {
@@ -2828,7 +2830,15 @@ final class SftpView: NSView {
                             : (x.done > 0 ? 100 : 0)
         if x.state == .done { pct = 100 }
         pct = min(100, pct)
-        x.fillW?.constant = pct * 2.2     // track 220px
+        let color = x.state == .done ? (x.skipped ? "line" : "green") : x.state == .fail ? "red"
+            : x.state == .cancel ? "line" : "blue"
+        x.progress?.update(percent: pct, color: color)
+        if x.state != .run {
+            x.statusIcon?.layer?.removeAnimation(forKey: "transfer-running")
+            let icon = x.state == .done && !x.skipped ? "check" : x.skipped ? "chevron-r" : "x"
+            let tint = x.state == .done && !x.skipped ? "green" : x.state == .fail ? "red" : "text3"
+            x.statusIcon?.image = hbIcon(icon, size: 12, tint: Theme.dyn(tint))
+        }
         switch x.state {
         case .run:
             var t = "\(Int(pct))%"
@@ -2849,14 +2859,11 @@ final class SftpView: NSView {
                 x.pct?.stringValue = L("已完成")
             }
             if x.skipped { x.pct?.stringValue = L("已跳过") }
-            x.fill?.layer?.hbBg = "green"
         case .fail:
             x.pct?.stringValue = L("失败") + ": "
                 + (x.err ?? L("未知错误"))
-            x.fill?.layer?.hbBg = "red"
         case .cancel:
             x.pct?.stringValue = L("已取消")
-            x.fill?.layer?.hbBg = "line"
         }
     }
 
