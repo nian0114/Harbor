@@ -1,0 +1,111 @@
+import AppKit
+import CHarbor
+
+/// A bounded projection of the visible VT cells. AX offsets use UTF-16, while
+/// screen selection and geometry use terminal cells (including wide glyphs).
+struct TerminalAccessibleScreen {
+    struct Glyph {
+        var range: NSRange
+        let row: Int
+        let column: Int
+        let width: Int
+    }
+    let text: String
+    let lines: [NSRange]
+    let firstRow: Int
+    let columns: Int
+    let cursorRow: Int
+    let cursorColumn: Int
+    let glyphs: [Glyph]
+
+    init(vt: OpaquePointer?, visibleRows: Int, scrollOffset: Int) {
+        guard let vt, visibleRows > 0 else {
+            text = ""; lines = []; glyphs = []; firstRow = 0; columns = 0
+            cursorRow = 0; cursorColumn = 0
+            return
+        }
+        hb_vt_lock(vt)
+        defer { hb_vt_unlock(vt) }
+        var rows: Int32 = 0, cols: Int32 = 0
+        hb_vt_size(vt, &rows, &cols)
+        var cr: Int32 = 0, cc: Int32 = 0, shape: Int32 = 0
+        var visible = false, blink = false
+        hb_vt_cursor(vt, &cr, &cc, &visible, &blink, &shape)
+        cursorRow = Int(cr); cursorColumn = Int(cc)
+        columns = Int(cols)
+        firstRow = -min(max(0, scrollOffset), Int(hb_vt_scrollback_count(vt)))
+        let count = min(Int(rows), visibleRows)
+        var result = "", ranges: [NSRange] = [], cells: [Glyph] = []
+        for row in firstRow..<(firstRow + count) {
+            let start = result.utf16.count
+            var line = "", rowGlyphs: [Glyph] = []
+            for column in 0..<Int(cols) {
+                var cell = hb_cell()
+                guard hb_vt_get_cell(vt, Int32(row), Int32(column), &cell) else { break }
+                guard cell.width != 0 else { continue }
+                let width = Int(cell.width)
+                let characters = [cell.chars.0, cell.chars.1, cell.chars.2,
+                                  cell.chars.3, cell.chars.4, cell.chars.5]
+                // Concealed output is also hidden from assistive clients.
+                let hidden = cell.attrs & UInt16(HB_ATTR_CONCEAL) != 0
+                let value = hidden ? String(repeating: " ", count: width)
+                    : characters.filter { $0 != 0 }.compactMap(UnicodeScalar.init)
+                        .map(String.init).joined()
+                let content = value.isEmpty ? " " : value
+                rowGlyphs.append(Glyph(range: NSRange(location: start + line.utf16.count,
+                                                      length: content.utf16.count),
+                                       row: row, column: column, width: width))
+                line += content
+            }
+            while line.last == " " { line.removeLast() }
+            let end = start + line.utf16.count
+            for var glyph in rowGlyphs where glyph.range.location < end {
+                glyph.range.length = min(glyph.range.length, end - glyph.range.location)
+                cells.append(glyph)
+            }
+            result += line
+            if row < firstRow + count - 1 { result += "\n" }
+            ranges.append(NSRange(location: start, length: result.utf16.count - start))
+        }
+        text = result; lines = ranges; glyphs = cells
+    }
+
+    var length: Int { text.utf16.count }
+    func valid(_ range: NSRange) -> Bool {
+        range.location != NSNotFound && range.location >= 0 && range.length >= 0 &&
+            range.location <= length && range.length <= length - range.location
+    }
+    func substring(_ range: NSRange) -> String? {
+        guard valid(range) else { return nil }
+        return (text as NSString).substring(with: range)
+    }
+    func line(for index: Int) -> Int {
+        guard index >= 0, index <= length, !lines.isEmpty else { return NSNotFound }
+        return lines.lastIndex { $0.location <= index } ?? 0
+    }
+    func range(forLine line: Int) -> NSRange {
+        lines.indices.contains(line) ? lines[line] : NSRange(location: NSNotFound, length: 0)
+    }
+    func offset(row: Int, column: Int) -> Int? {
+        let index = row - firstRow
+        guard lines.indices.contains(index) else { return nil }
+        let line = lines[index]
+        if let glyph = glyphs.first(where: { $0.row == row && column < $0.column + $0.width }) {
+            return glyph.range.location
+        }
+        // Do not put the caret after a line's newline.
+        let newline = index < lines.count - 1 ? 1 : 0
+        return line.location + line.length - newline
+    }
+    func position(at index: Int) -> (row: Int, column: Int, width: Int)? {
+        guard index >= 0, index <= length else { return nil }
+        if let glyph = glyphs.first(where: { NSLocationInRange(index, $0.range) }) {
+            return (glyph.row, glyph.column, glyph.width)
+        }
+        let row = line(for: index)
+        guard lines.indices.contains(row) else { return nil }
+        let column = glyphs.last(where: { $0.row == row + firstRow })
+            .map { $0.column + $0.width } ?? 0
+        return (row + firstRow, min(column, max(0, columns - 1)), 1)
+    }
+}

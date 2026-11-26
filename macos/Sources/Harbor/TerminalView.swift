@@ -127,6 +127,8 @@ final class TerminalView: NSView, NSTextInputClient {
     private var dirty = true
     private var redrawTimer: Timer?
     private var blinkTimer: Timer?
+    private var accessibilityTimer: Timer?
+    private var accessibilityLastText = ""
     private var cursorOn = true
     private var flashUntil = Date.distantPast
 
@@ -136,6 +138,10 @@ final class TerminalView: NSView, NSTextInputClient {
     init() {
         super.init(frame: .zero)
         rebuildFont()
+        setAccessibilityElement(true)
+        setAccessibilityRole(.textArea)
+        setAccessibilityLabel(L("终端命令输入"))
+        setAccessibilityIdentifier("terminal-input")
         blinkTimer = Timer.scheduledTimer(withTimeInterval: 0.53,
                                         repeats: true) { [weak self] _ in
             self?.cursorOn.toggle()
@@ -144,7 +150,7 @@ final class TerminalView: NSView, NSTextInputClient {
         }
     }
     required init?(coder: NSCoder) { nil }
-    deinit { blinkTimer?.invalidate(); redrawTimer?.invalidate() }
+    deinit { blinkTimer?.invalidate(); redrawTimer?.invalidate(); accessibilityTimer?.invalidate() }
 
     private func rebuildFont() {
         font = NSFont(name: fontName, size: fontSize)
@@ -199,6 +205,7 @@ final class TerminalView: NSView, NSTextInputClient {
     // ---- 事件 → 合流重绘 ----
     func poke() {
         dirty = true
+        scheduleAccessibilityUpdate()
         if redrawTimer == nil {
             redrawTimer = Timer.scheduledTimer(
                 withTimeInterval: 1.0/60.0, repeats: true) { [weak self] _ in
@@ -633,7 +640,10 @@ final class TerminalView: NSView, NSTextInputClient {
         if srow == p1.row { return col <= p1.col }
         return true
     }
-    func bumpSelHash() { selHash &+= 1 }
+    func bumpSelHash() {
+        selHash &+= 1
+        if window != nil { NSAccessibility.post(element: self, notification: .selectedTextChanged) }
+    }
 
     func copySelection() {
         guard hasSel, let a = selAnchor, let c = selCaret,
@@ -658,6 +668,7 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override func mouseDown(with e: NSEvent) {
         onFocusRequest?()
+        window?.makeFirstResponder(self)
         let p = convert(e.locationInWindow, from: nil)
         blockSel = e.modifierFlags.contains(.option)
         let c = cellAt(p)
@@ -854,6 +865,121 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     func clearSelection() {
         selAnchor = nil; selCaret = nil; bumpSelHash(); poke()
+    }
+
+    // ---- Native accessibility: visible VT text, without a second input buffer ----
+    private func accessibleScreen() -> TerminalAccessibleScreen {
+        TerminalAccessibleScreen(vt: vt, visibleRows: rows(), scrollOffset: scrollOff)
+    }
+    override func accessibilityValue() -> Any? { accessibleScreen().text }
+    override func accessibilityNumberOfCharacters() -> Int { accessibleScreen().length }
+    override func accessibilityVisibleCharacterRange() -> NSRange {
+        NSRange(location: 0, length: accessibleScreen().length)
+    }
+    override func accessibilityString(for range: NSRange) -> String? {
+        accessibleScreen().substring(range)
+    }
+    override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+        accessibleScreen().substring(range).map { NSAttributedString(string: $0, attributes: [.font: font]) }
+    }
+    override func accessibilityLine(for index: Int) -> Int { accessibleScreen().line(for: index) }
+    override func accessibilityRange(forLine line: Int) -> NSRange { accessibleScreen().range(forLine: line) }
+    override func accessibilityRange(for index: Int) -> NSRange {
+        let screen = accessibleScreen()
+        guard index >= 0, index < screen.length else { return NSRange(location: NSNotFound, length: 0) }
+        return (screen.text as NSString).rangeOfComposedCharacterSequence(at: index)
+    }
+    override func accessibilityInsertionPointLineNumber() -> Int {
+        let screen = accessibleScreen()
+        let line = screen.cursorRow - screen.firstRow
+        return screen.lines.indices.contains(line) ? line : NSNotFound
+    }
+    override func accessibilitySelectedTextRange() -> NSRange {
+        let screen = accessibleScreen()
+        if hasSel, !blockSel, let anchor = selAnchor, let caret = selCaret {
+            let (start, end) = (anchor.row, anchor.col) <= (caret.row, caret.col) ? (anchor, caret) : (caret, anchor)
+            if let low = screen.offset(row: start.row, column: start.col),
+               let high = screen.offset(row: end.row, column: end.col), high >= low {
+                return NSRange(location: low, length: high - low)
+            }
+        }
+        return NSRange(location: screen.offset(row: screen.cursorRow, column: screen.cursorColumn) ?? NSNotFound, length: 0)
+    }
+    override func setAccessibilitySelectedTextRange(_ range: NSRange) {
+        let screen = accessibleScreen()
+        guard screen.valid(range), let start = screen.position(at: range.location),
+              let end = screen.position(at: range.location + range.length) else { return }
+        blockSel = false
+        selAnchor = SelPt(row: start.row, col: start.column)
+        selCaret = SelPt(row: end.row, col: end.column)
+        bumpSelHash(); poke()
+    }
+    override func accessibilitySelectedTextRanges() -> [NSValue]? {
+        let range = accessibilitySelectedTextRange()
+        return range.location == NSNotFound ? [] : [NSValue(range: range)]
+    }
+    override func setAccessibilitySelectedTextRanges(_ ranges: [NSValue]?) {
+        guard let ranges, ranges.count == 1 else { return }
+        setAccessibilitySelectedTextRange(ranges[0].rangeValue)
+    }
+    override func accessibilitySelectedText() -> String? {
+        guard !blockSel else { return nil }
+        return accessibleScreen().substring(accessibilitySelectedTextRange())
+    }
+    override func accessibilityFrame(for range: NSRange) -> NSRect {
+        let screen = accessibleScreen()
+        guard screen.valid(range), let window else { return .zero }
+        var result = NSRect.null
+        let matching = screen.glyphs.filter { NSIntersectionRange($0.range, range).length > 0 }
+        let points = matching.map { ($0.row, $0.column, $0.width) }
+        let caret = screen.position(at: range.location)
+        let cells = points.isEmpty ? caret.map { [($0.row, $0.column, $0.width)] } ?? [] : points
+        for (row, column, width) in cells {
+            let rect = NSRect(x: geom.padX + CGFloat(column) * geom.cellW,
+                              y: geom.padY + CGFloat(row - screen.firstRow) * geom.cellH,
+                              width: CGFloat(width) * geom.cellW, height: geom.cellH)
+            result = result.union(rect)
+        }
+        guard !result.isNull else { return .zero }
+        return window.convertToScreen(convert(result, to: nil))
+    }
+    override func accessibilityRange(for point: NSPoint) -> NSRange {
+        guard let window else { return NSRange(location: NSNotFound, length: 0) }
+        let local = convert(window.convertPoint(fromScreen: point), from: nil)
+        guard bounds.contains(local) else { return NSRange(location: NSNotFound, length: 0) }
+        let (row, column) = geom.cellAt(local), screen = accessibleScreen()
+        guard let index = screen.offset(row: row + screen.firstRow, column: max(0, column)), index < screen.length else {
+            return NSRange(location: NSNotFound, length: 0)
+        }
+        return (screen.text as NSString).rangeOfComposedCharacterSequence(at: index)
+    }
+    override func isAccessibilityFocused() -> Bool { window?.firstResponder === self }
+    override func setAccessibilityFocused(_ focused: Bool) {
+        if focused { onFocusRequest?(); window?.makeFirstResponder(self) }
+    }
+    override func accessibilityHelp() -> String? {
+        if extVt != nil && !extWritable { return L("只读终端；可阅读输出，不能向远端输入") }
+        if !acceptsInput { return L("会话已结束；仍可阅读和选择输出") }
+        return L("终端输出来自当前可见屏幕；聚焦后可直接输入命令")
+    }
+    override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        // Setting AXValue would replace a document in an editor, not send a
+        // terminal command. Keep all actual input on the existing VT/IME path.
+        if [#selector(setAccessibilityValue(_:)), #selector(setAccessibilitySelectedText(_:))].contains(selector) { return false }
+        return super.isAccessibilitySelectorAllowed(selector)
+    }
+    private func scheduleAccessibilityUpdate() {
+        guard accessibilityTimer == nil, window != nil else { return }
+        let timer = Timer(timeInterval: 0.2, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.accessibilityTimer = nil
+            let text = self.accessibleScreen().text
+            guard text != self.accessibilityLastText else { return }
+            self.accessibilityLastText = text
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+        accessibilityTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     // ---- NSTextInputClient ----
