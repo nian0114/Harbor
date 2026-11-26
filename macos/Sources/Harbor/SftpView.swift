@@ -853,6 +853,20 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         gen &+= 1
     }
 
+    func resetAfterVaultWipe() {
+        teardownConn()
+        connHostId = nil; hostId = nil
+        hname = ""; osKey = "generic"; isLocal = false
+        back.removeAll(); fwd.removeAll()
+        filterEntry.stringValue = ""
+        setFilterVisible(false)
+        selFilter.stringValue = ""
+        connReset()
+        setConnHead(name: "", sub: "")
+        rebuildHosts()
+        setState(.select)
+    }
+
     /// pane_pick：nil → Local（直接浏览 home）。
     func pick(_ hid: String?) {
         teardownConn()
@@ -2866,6 +2880,15 @@ final class SftpView: NSView {
         }
     }
     func closeMenus() { for p in panes { p.closeActions() } }
+    func resetAfterVaultWipe() {
+        teardown()
+        confQueue.removeAll(); activeConf = nil; confCurrent = nil
+        for row in xlist.arrangedSubviews {
+            xlist.removeArrangedSubview(row); row.removeFromSuperview()
+        }
+        for toast in subviews.compactMap({ $0 as? SftpToast }) { toast.dismiss() }
+        for pane in panes { pane.resetAfterVaultWipe() }
+    }
     /// Cancel uncommitted deletes and running transfers before disconnecting.
     func teardown() {
         for p in panes { p.teardownConn() }

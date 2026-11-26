@@ -437,6 +437,52 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 22:
+        import sqlite3
+        dev('newtab')
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['tabs'][-1]['running'])
+        dev('mkobj host|name=wipe-fixture|address=127.0.0.1|proto=ssh')
+        dev('mkobj key|name=wipe-fixture-key')
+        dev('mkobj snippet|title=wipe-fixture-snippet|body=printf fixture')
+        dev('sync-scope hosts off')
+        dev('sync-scope keys off')
+        dev('sync-scope snippets off')
+        dev('tab-sel 1')
+        dev('sftp-pick 0 local')
+        wait_state(dev, 'sftp', lambda raw: 'pane0: state=browse' in raw)
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.executescript("INSERT INTO history(cmd) VALUES('wipe-fixture');"
+                "INSERT INTO logs(user) VALUES('wipe-fixture');"
+                "CREATE TRIGGER deny_capture_wipe BEFORE DELETE ON logs "
+                "BEGIN SELECT RAISE(ABORT,'fixture denies wipe'); END;")
+
+        def counts():
+            with sqlite3.connect('file:' + str(data / 'vault.db') + '?mode=ro', uri=True) as db:
+                return [db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+                        for table in ('objects', 'logs', 'history', 'sync_conflicts')]
+
+        before = counts()
+        tabs = len(json.loads(dev('state'))['tabs'])
+        dev('sync-auth logout|||||||wipe')
+        if 'ok=0' not in dev('sync-auth-result'):
+            raise RuntimeError('A failed wipe was reported as successful logout')
+        if counts() != before or len(json.loads(dev('state'))['tabs']) != tabs:
+            raise RuntimeError('A failed wipe changed data or closed the sessions')
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.execute('DROP TRIGGER deny_capture_wipe')
+        dev('sync-auth logout|||||||wipe')
+        if 'ok=1' not in dev('sync-auth-result'):
+            raise RuntimeError('Full local wipe failed')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == 2
+                   and not any(t['running'] for t in json.loads(raw)['tabs']))
+        if counts() != [0, 0, 0, 0]:
+            raise RuntimeError('Full wipe retained disabled scopes, logs or history')
+        state = dev('sftp')
+        if 'pane0: state=select' not in state or 'pane1: state=select' not in state:
+            raise RuntimeError('Wipe retained a connected SFTP pane')
+        return {'local_full_wipe_disabled_scopes_and_sessions': 'passed',
+                'wipe_failure_rolls_back_and_preserves_sessions': 'passed',
+                'scope': 'isolated signed-out local path; account service is not exercised'}
     if n == 13:
         from fixtures import command
         dev('dialog-press 信任并继续')

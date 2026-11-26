@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include "harbor/harbor_core.h"
+#include "harbor/sync.h"
 #include "vault_priv.h"
 #include "cJSON.h"
 #include <sqlite3.h>
@@ -623,6 +624,73 @@ static void test_strv_and_copy(void)
     hb_obj_free(o);
 }
 
+static int wipe_events;
+static void on_wipe(hb_vault *v, const char *type, const char *id, void *ud)
+{
+    hb_obj **objects = NULL;
+    size_t n = 0;
+    (void)id; (void)ud;
+    CHECK_EQ_STR(type, "reset");
+    CHECK_EQ_INT(hb_vault_list(v, "key", &objects, &n), HB_OK);
+    CHECK_EQ_INT(n, 0);
+    hb_obj_list_free(objects, n);
+    wipe_events++;
+}
+
+static void test_full_wipe_atomic(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    hb_sync *sync = hb_sync_new(v);
+    hb_obj *key = hb_obj_new("key"), *tomb = mk_host("deleted", 1), *found = NULL;
+    sqlite3 *db = NULL;
+    sqlite3_stmt *st = NULL;
+    char device[37], *value = NULL;
+    snprintf(device, sizeof device, "%s", hb_vault_device_id(v));
+    CHECK_EQ_INT(hb_sync_scope_set(sync, "keys", false), HB_OK);
+    CHECK_EQ_INT(hb_vault_put(v, key), HB_OK);
+    CHECK_EQ_INT(hb_vault_set_secret(v, hb_obj_id(key), "private", "wipe-test-secret"), HB_OK);
+    CHECK_EQ_INT(hb_vault_put(v, tomb), HB_OK);
+    CHECK_EQ_INT(hb_vault_delete(v, hb_obj_id(tomb)), HB_OK);
+    CHECK_EQ_INT(hb_vault_history_add(v, NULL, "wipe-test-command"), HB_OK);
+    CHECK_EQ_INT(hb__vault_meta_set(v, "sync.account_id", "wipe-test-account"), HB_OK);
+    CHECK_EQ_INT(hb__vault_meta_set(v, "sync.cursor", "42"), HB_OK);
+    CHECK_EQ_INT(hb__vault_conflict_put(v, "conflict", "key", "[]", "{}", NULL, 0), HB_OK);
+    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_exec(db, "INSERT INTO logs(user) VALUES('wipe-test');"
+        "CREATE TRIGGER deny_wipe BEFORE DELETE ON logs BEGIN SELECT RAISE(ABORT,'denied'); END;",
+        NULL, NULL, NULL), SQLITE_OK);
+    wipe_events = 0;
+    hb_vault_set_change_cb(v, on_wipe, NULL);
+    CHECK_EQ_INT(hb_vault_wipe(v), HB_ERR_DB);
+    CHECK_EQ_INT(wipe_events, 0);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(key), &found), HB_OK);
+    hb_obj_free(found); found = NULL;
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(tomb), &found), HB_OK);
+    CHECK(hb_obj_tombstone(found)); hb_obj_free(found); found = NULL;
+    value = hb_vault_get_secret(v, hb_obj_id(key), "private");
+    CHECK_EQ_STR(value, "wipe-test-secret"); hb_secret_free(value); value = NULL;
+    CHECK_EQ_INT(hb__vault_meta_get(v, "sync.cursor", &value), HB_OK);
+    CHECK_EQ_STR(value, "42"); free(value); value = NULL;
+    CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER deny_wipe", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_wipe(v), HB_OK);
+    CHECK_EQ_INT(wipe_events, 1);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(key), &found), HB_ERR_NOT_FOUND);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(tomb), &found), HB_ERR_NOT_FOUND);
+    CHECK(hb_vault_get_secret(v, hb_obj_id(key), "private") == NULL);
+    CHECK_EQ_INT(hb__vault_meta_get(v, "sync.account_id", &value), HB_ERR_NOT_FOUND);
+    CHECK_EQ_STR(hb_vault_device_id(v), device);
+    CHECK_EQ_INT(sqlite3_prepare_v2(db, "SELECT (SELECT count(*) FROM objects) +"
+        "(SELECT count(*) FROM logs) + (SELECT count(*) FROM history) +"
+        "(SELECT count(*) FROM sync_conflicts) +"
+        "(SELECT count(*) FROM meta WHERE key GLOB 'sync.*')", -1, &st, NULL), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_step(st), SQLITE_ROW);
+    CHECK_EQ_INT(sqlite3_column_int(st, 0), 0);
+    sqlite3_finalize(st); sqlite3_close(db);
+    hb_obj_free(key); hb_obj_free(tomb);
+    hb_sync_free(sync); hb_vault_close(v);
+    CHECK_EQ_INT(hb_vault_wipe(NULL), HB_ERR_INVALID);
+}
+
 int main(void)
 {
     mk_tmp();
@@ -651,6 +719,8 @@ int main(void)
     test_change_cb();           rm_tmp();
     mk_tmp();
     test_strv_and_copy();       rm_tmp();
+    mk_tmp();
+    test_full_wipe_atomic();    rm_tmp();
 
     fprintf(stderr, "%d checks, %d failures\n", hb_t_checks, hb_t_failures);
     TEST_RETURN();

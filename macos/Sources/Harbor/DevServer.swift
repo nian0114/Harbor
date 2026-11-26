@@ -1395,8 +1395,8 @@ final class DevServer {
         case "password" where fld(3) != nil && fld(6) != nil:
             s.changePassword(old: f[3], new: f[6], cb: devCb)
         case "logout":
-            s.logout(fld(7) == "wipe")
-            lastSyncAuthResult = "SYNC-AUTH-RESULT ok=1 logout"
+            let ok = s.logout(fld(7) == "wipe")
+            lastSyncAuthResult = "SYNC-AUTH-RESULT ok=\(ok ? 1 : 0) logout"
         case "totp-setup":
             s.totpSetup(cb: devCb)
         case "totp-enable" where fld(7) != nil:

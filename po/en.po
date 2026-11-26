@@ -5490,3 +5490,9 @@ msgstr "The revoked device can no longer sync. Offline devices receive the sign-
 
 msgid "设备已吊销"
 msgstr "Device revoked"
+
+msgid "本地数据擦除失败，账号尚未退出，请重试。"
+msgstr "Local data could not be erased. You are still signed in; please retry."
+
+msgid "退出后停止同步，云端密文保留。擦除会清除全部本地 Vault 数据（含已关闭同步的范围），并关闭所有会话。"
+msgstr "Signing out stops sync and retains encrypted cloud data. Erasing clears all local Vault data, including scopes with sync turned off, and closes all sessions."

@@ -2167,6 +2167,28 @@ hb_err hb__vault_mark_synced(hb_vault *v, const char *id, const char *vv_json,
     return e;
 }
 
+hb_err hb_vault_wipe(hb_vault *v)
+{
+    hb_err e;
+    if (!v)
+        return HB_ERR_INVALID;
+    if ((e = txn_begin(v)) != HB_OK)
+        return e;
+    e = sql_exec(v, "DELETE FROM objects;"
+                    "DELETE FROM history;"
+                    "DELETE FROM logs;"
+                    "DELETE FROM sync_conflicts;"
+                    "DELETE FROM meta WHERE key GLOB 'sync.*';");
+    if (e == HB_OK)
+        e = txn_commit(v);
+    if (e != HB_OK) {
+        txn_rollback(v);
+        return e;
+    }
+    notify(v, "reset", NULL);
+    return HB_OK;
+}
+
 hb_err hb__vault_purge_type(hb_vault *v, const char *type)
 {
     sqlite3_stmt *st;
