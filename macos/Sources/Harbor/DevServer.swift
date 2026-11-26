@@ -190,6 +190,11 @@ final class DevServer {
             let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-click": return cmdUIClick(arg)
+        case "ui-focus":
+            guard let view = captureViews(arg).first, let window = view.window
+            else { return "ERR no visible view" }
+            window.makeKey()
+            return window.makeFirstResponder(view) ? "OK" : "ERR cannot focus"
         case "ui-panel-cancel":
             guard let panel = NSApp.windows.compactMap({ $0 as? NSSavePanel })
                 .first(where: { $0.isVisible }) else { return "ERR no visible file panel" }
@@ -1207,8 +1212,10 @@ final class DevServer {
                     NotificationCenter.default.post(
                         name: NSControl.textDidChangeNotification,
                         object: c)
-                    // 搜索框等靠 target/action 的控件：提交等效一次编辑结束
-                    if c.action != nil {
+                    // Filling text simulates editing, not Return. In particular
+                    // the quickbar's action connects a host; firing it here made
+                    // a search-only capture open an unintended SSH session.
+                    if !(c is NSTextField), c.action != nil {
                         c.sendAction(c.action, to: c.target)
                     }
                 }
