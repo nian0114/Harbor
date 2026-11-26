@@ -68,6 +68,9 @@ final class LocalCopy {
                 self.err = String(cString: strerror(errno))
                 DispatchQueue.main.async(execute: finish); return
             }
+            guard self.validateDestination(st) else {
+                DispatchQueue.main.async(execute: finish); return
+            }
             do {
                 var topSkip = false
                 guard let rd = self.resolveDst(self.dst,
@@ -86,6 +89,42 @@ final class LocalCopy {
                 }
             }
             DispatchQueue.main.async(execute: finish)
+        }
+    }
+
+    private func validateDestination(_ source: stat) -> Bool {
+        if let target = SftpKit.statPath(dst),
+           source.st_dev == target.st_dev && source.st_ino == target.st_ino {
+            err = L("不能将文件或目录复制到自身。")
+            return false
+        }
+        if SftpKit.modeIsDir(source.st_mode) {
+            let from = resolvedPath(src)
+            let to = resolvedPath(dst)
+            if to == from || to.hasPrefix(from.hasSuffix("/") ? from : from + "/") {
+                err = L("不能将目录复制到其子目录。")
+                return false
+            }
+        }
+        return true
+    }
+
+    /// realpath requires the leaf to exist. Resolve the closest existing
+    /// ancestor too, so a new destination under a symlink cannot bypass the
+    /// recursive-copy guard.
+    private func resolvedPath(_ path: String) -> String {
+        var candidate = URL(fileURLWithPath: path).standardizedFileURL.path
+        var suffix: [String] = []
+        while true {
+            if let resolved = Darwin.realpath(candidate, nil) {
+                defer { free(resolved) }
+                return suffix.reversed().reduce(String(cString: resolved)) {
+                    SftpKit.pathJoin($0, $1)
+                }
+            }
+            guard candidate != "/" else { return path }
+            suffix.append((candidate as NSString).lastPathComponent)
+            candidate = SftpKit.parentDir(candidate)
         }
     }
 
@@ -137,6 +176,13 @@ final class LocalCopy {
         if lstat(d, &ex) != 0 { partial = d }
         let inp = Darwin.open(s, O_RDONLY)
         if inp < 0 { err = String(cString: strerror(errno)); return false }
+        var source = stat()
+        if fstat(inp, &source) == 0, let target = SftpKit.statPath(d),
+           source.st_dev == target.st_dev && source.st_ino == target.st_ino {
+            err = L("不能将文件或目录复制到自身。")
+            close(inp)
+            return false
+        }
         let out = Darwin.open(d, O_WRONLY | O_CREAT | O_TRUNC,
                               mode & 0o777)
         if out < 0 {
