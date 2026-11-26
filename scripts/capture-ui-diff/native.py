@@ -495,6 +495,8 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_toast_lifecycle(dev))
     if n == 12:
         result.update(verify_mac_host_write_results(dev, data))
+    if n in (51, 93, 94):
+        result.update(verify_mac_sftp_operation_results(n, dev, data))
     if n == 113:
         result.update(verify_mac_public_key_copy(dev, data, variables))
     if n == 123:
@@ -504,6 +506,153 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Cancelling public-key export falsely advertised success')
         result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
     return result
+
+
+def verify_mac_sftp_operation_results(n, dev, data):
+    """Operate only on this scene's disposable files, and verify real results."""
+    import stat
+    left, right = data / 'left', data / 'right'
+    note = left / 'notes.md'
+    def pane():
+        return dev('sftp').split('pane1:')[0]
+    def clear():
+        for _ in range(30):
+            if not json.loads(dev('toast-state')):
+                return
+            dev('ui-click id=operation-toast')
+        raise RuntimeError('Could not clear operation cards')
+    def feedback(text, kind='info'):
+        return json.loads(wait_state(dev, 'toast-state', lambda raw: any(
+            text in row['body'] and row['kind'] == kind for row in json.loads(raw))))
+    def cd(path):
+        dev('sftp-cd 0 ' + str(path))
+        wait_state(dev, 'sftp', lambda raw: 'cwd=' + str(path) + ' ' in raw.split('pane1:')[0])
+    def refresh():
+        clear()
+        dev('sftp-op 0 refresh')
+        feedback('目录已刷新')
+    def select(name):
+        dev('sftp-filter 0 ' + name)
+        wait_state(dev, 'sftp', lambda raw: 'shown=1 ' in raw.split('pane1:')[0])
+        dev('sftp-sel 0 0')
+        if 'sel=' + name + ' ' not in pane():
+            raise RuntimeError('SFTP fixture selected the wrong file: ' + pane())
+    def dialog(operation):
+        clear()
+        dev('sftp-op 0 ' + operation)
+        kind = 'sftp-' + operation
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == kind for d in json.loads(raw)))
+    def confirm(button='确定'):
+        dev('dialog-press ' + button)
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+    def capture(suffix):
+        target = Path(__file__).resolve().parents[2] / f'.shots/ui-fixes-macos/macos/SM-{n:02}-{suffix}.png'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        time.sleep(.35)
+        dev('snapshot-ui ' + str(target))
+    # Preserve the scene's initial sheet capture, then cancel it without writes.
+    confirm('取消')
+    if not note.is_file() or (left / 'new-folder').exists():
+        raise RuntimeError('Cancelling the original operation modified files')
+    if n == 51:
+        select('notes.md')
+        dialog('rename')
+        dev('dialog-fill sftp-rename changed-directory.md')
+        cd(right)
+        confirm()
+        feedback('原目录或连接已变化，操作已取消')
+        if not note.exists() or (left / 'changed-directory.md').exists() or list(right.iterdir()):
+            raise RuntimeError('Rename followed a changed directory')
+        cd(left)
+        refresh()
+        select('notes.md')
+        dialog('rename')
+        dev('dialog-fill sftp-rename   renamed.md  ')
+        confirm()
+        feedback('已重命名：notes.md → renamed.md')
+        renamed = left / 'renamed.md'
+        if note.exists() or renamed.read_text() != 'Harbor capture fixture\n':
+            raise RuntimeError('Trimmed rename did not move the actual fixture')
+        wait_state(dev, 'sftp', lambda raw: 'sel= ' in raw.split('pane1:')[0])
+        capture('rename-success')
+        target = left / 'existing.md'
+        target.write_text('must survive\n')
+        refresh()
+        select('renamed.md')
+        dialog('rename')
+        dev('dialog-fill sftp-rename existing.md')
+        confirm()
+        feedback('操作失败', 'err')
+        if target.read_text() != 'must survive\n' or not renamed.exists():
+            raise RuntimeError('Rename overwrote an existing destination')
+        capture('rename-error')
+        return {'sftp_rename_cancel_context_trim_success_no_overwrite_and_feedback': 'passed'}
+    if n == 93:
+        dialog('mkdir')
+        dev('dialog-fill sftp-mkdir   ')
+        confirm()
+        feedback('文件夹已创建：new-folder')
+        if not (left / 'new-folder').is_dir():
+            raise RuntimeError('Explicit empty-name mkdir did not create the default folder')
+        capture('mkdir-success')
+        dialog('mkdir')
+        dev('dialog-fill sftp-mkdir new-folder')
+        confirm()
+        feedback('操作失败', 'err')
+        if any('文件夹已创建' in row['body'] for row in json.loads(dev('toast-state'))):
+            raise RuntimeError('Failed mkdir falsely reported success')
+        dialog('mkdir')
+        dev('dialog-fill sftp-mkdir wrong-context')
+        cd(right)
+        confirm()
+        feedback('原目录或连接已变化，操作已取消')
+        if (left / 'wrong-context').exists() or list(right.iterdir()):
+            raise RuntimeError('Mkdir followed a changed directory')
+        cd(left)
+        refresh()
+        before = int(re.search(r'items=(\d+)', pane())[1])
+        (left / 'external.txt').write_text('external refresh fixture\n')
+        refresh()
+        if int(re.search(r'items=(\d+)', pane())[1]) != before + 1:
+            raise RuntimeError('Refresh reported success before installing the real directory list')
+        capture('refresh-success')
+        return {'sftp_mkdir_cancel_default_duplicate_context_and_real_refresh': 'passed'}
+    # Octal edits must be used even when Apply is clicked without pressing Enter.
+    select('notes.md')
+    dialog('chmod')
+    dev('dialog-fill chmod-oct 700')
+    confirm('应用')
+    feedback('已更新 1 个条目的权限')
+    if stat.S_IMODE(note.stat().st_mode) != 0o700:
+        raise RuntimeError('Chmod ignored the edited octal value')
+    dialog('chmod')
+    dev('dialog-fill chmod-oct 888')
+    confirm('应用')
+    feedback('请输入 000–777', 'err')
+    if stat.S_IMODE(note.stat().st_mode) != 0o700:
+        raise RuntimeError('Invalid octal permissions modified the file')
+    dialog('chmod')
+    dev('dialog-fill chmod-oct 600')
+    cd(right)
+    confirm('应用')
+    feedback('原目录或连接已变化，操作已取消')
+    if stat.S_IMODE(note.stat().st_mode) != 0o700:
+        raise RuntimeError('Chmod executed after its directory changed')
+    cd(left)
+    (left / 'missing.md').write_text('removed after opening confirmation\n')
+    dev('sftp-filter 0 .md')
+    refresh()
+    wait_state(dev, 'sftp', lambda raw: 'shown=2 ' in raw.split('pane1:')[0])
+    dev('sftp-sel 0 0,1')
+    dialog('chmod')
+    (left / 'missing.md').unlink()
+    dev('dialog-fill chmod-oct 640')
+    confirm('应用')
+    feedback('权限已更新 1/2，1 项失败', 'err')
+    if stat.S_IMODE(note.stat().st_mode) != 0o640:
+        raise RuntimeError('Partial chmod did not apply the successful item')
+    capture('chmod-partial-error')
+    return {'sftp_chmod_actual_mode_invalid_input_context_and_partial_failure': 'passed'}
 
 
 def verify_mac_host_write_results(dev, data):

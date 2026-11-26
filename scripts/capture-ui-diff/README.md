@@ -98,3 +98,5 @@ python3 scripts/capture-ui-diff/capture.py app
 `SM-13` 额外注入 Known Hosts 写入失败：显式信任后保存失败必须取消握手、不新增记录；解除故障后重新连接仍需 TOFU。成功反馈以实际持久化为准，不宣称云端已同步。另存 `SM-13-trust-write-error.png`，并继续核对指纹变更的拒绝/取消及显式替换路径。
 
 运行 `python3 scripts/capture-ui-diff/tests/test_cleanup.py` 可验证 PTY 退出时迟到的 shell history 写入不会把有效 PNG 误记为 blocked；临时目录只对 ENOTEMPTY/EBUSY 做有时限重试，权限错误仍报告失败。
+
+`SM-51/93/94` 使用隔离真实文件验证 SFTP 操作反馈：重命名 trim/重名不覆盖、新建空白名称默认目录/重名失败、确认期间切目录取消、外部文件经刷新进入列表后才提示，以及直接编辑八进制权限、非法输入拒绝和多项 chmod 部分失败。另存成功/错误结果图；`SM-56/95/135` 保留传输和删除撤销回归。

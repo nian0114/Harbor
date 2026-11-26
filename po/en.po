@@ -5839,3 +5839,51 @@ msgstr "Could not save the fingerprint. The connection was cancelled; fix the is
 #: macos/Sources/Harbor/ConnCtl.swift
 msgid "信任后保存到本地 Known Hosts；同步取决于账号与同步范围设置"
 msgstr "Trust saves to local Known Hosts; syncing depends on your account and selected sync scopes"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "目录已刷新"
+msgstr "Directory refreshed"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "请输入单个文件或文件夹名称"
+msgstr "Enter a single file or folder name"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "原目录或连接已变化，操作已取消"
+msgstr "The original directory or connection changed. The operation was cancelled."
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "文件夹已创建：%@"
+msgstr "Folder created: %@"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "已重命名：%@ → %@"
+msgstr "Renamed: %@ → %@"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "已请求打开 %@"
+msgstr "Requested to open %@"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "无法打开 %@"
+msgstr "Could not open %@"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "已下载并请求打开 %@"
+msgstr "Downloaded and requested to open %@"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "原连接已变化，未上传文件"
+msgstr "The original connection changed. The file was not uploaded."
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "权限已更新 %d/%d，%d 项失败：%@"
+msgstr "Permissions updated for %d/%d items; %d failed: %@"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "已更新 %d 个条目的权限"
+msgstr "Permissions updated for %d items"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "请输入 000–777 范围内的八进制权限"
+msgstr "Enter octal permissions between 000 and 777"

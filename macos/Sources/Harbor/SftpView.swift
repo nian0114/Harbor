@@ -1199,7 +1199,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             }
         }
     }
-    func refresh() {
+    func refresh(showFeedback: Bool = false) {
         guard let fs, let cwd else { return }
         loading = true
         let g = { () -> UInt in self.gen &+= 1; return self.gen }()
@@ -1210,17 +1210,20 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             self.loading = false
             if !r.ok {
                 self.v.toast(L("读取目录失败") + ": " +
-                             (r.message ?? L("未知错误")))
+                             (r.message ?? L("未知错误")), kind: .err)
                 return
             }
-            self.rebuildShown(r.entries, cwd: cwd, lgen: lgen)
+            self.rebuildShown(r.entries, cwd: cwd, lgen: lgen) { [weak self] in
+                if showFeedback { self?.v.toast(L("目录已刷新")) }
+            }
         }
         _ = g
     }
     /// 大目录（2000+）：entry 重建 + 过滤 + 排序一次性在后台算完
     /// （原逐条 FsEntry 重建 + applyShown 各一遍，debug 下合计 ~1s
     /// 主线程），回主线程一次提交 items+shown+reloadData。
-    private func rebuildShown(_ es: [FsEntry], cwd: String, lgen: UInt) {
+    private func rebuildShown(_ es: [FsEntry], cwd: String, lgen: UInt,
+                              installed: (() -> Void)? = nil) {
         let suppressed = Set(pendDels.filter {
             $0.fs === fs && $0.cwd == cwd &&
                 ($0.state == .pending || $0.state == .committing)
@@ -1254,6 +1257,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                       self.shownGen == g else { return }
                 self.items = out
                 self.installShown(sh)
+                installed?()
             }
         }
     }
@@ -1641,7 +1645,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
 
     // ---------- 操作 ----------
-    @objc func actRefresh() { refresh() }
+    @objc func actRefresh() { refresh(showFeedback: true) }
     @objc func actSelectAll() { table.selectAll(nil) }
     @objc func actHidden() { showHidden.toggle(); applyShown() }
     @objc func actCopy() {
@@ -1701,31 +1705,58 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 }
             })
     }
-    func opRefresh(_ r: FsRes) {
-        if !r.ok {
-            v.toast(L("操作失败") + ": " + (r.message ?? ""))
-        }
+    func operationContextMatches(fs: Fs, directory: String, generation: UUID) -> Bool {
+        self.fs === fs && cwd == directory && transferGeneration == generation
+    }
+    func finishOperation(_ result: FsRes, fs: Fs, directory: String, generation: UUID,
+                         success: String, clearSelection: Bool = false) {
+        if result.ok { v.toast(success + "\n" + directory) }
+        else { v.toast(L("操作失败") + ": " + (result.message ?? L("未知错误")) + "\n" + directory, kind: .err) }
+        guard operationContextMatches(fs: fs, directory: directory, generation: generation) else { return }
+        if result.ok && clearSelection { table.deselectAll(nil) }
         refresh()
     }
+    private func operationName(_ raw: String, fallback: String? = nil) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? (fallback ?? "") : trimmed
+        guard !name.isEmpty else { return nil }
+        guard !name.contains("/"), name != ".", name != ".." else {
+            v.toast(L("请输入单个文件或文件夹名称"), kind: .err); return nil
+        }
+        return name
+    }
     @objc func actMkdir() {
+        guard let fs, let directory = cwd else { return }
+        let generation = transferGeneration
         promptSheet(title: L("新建文件夹"), field: L("名称"),
                     initial: "", accId: "sftp-mkdir") { [weak self] name in
-            guard let self, let name, !name.isEmpty else { return }
-            let full = SftpKit.pathJoin(self.cwd ?? "/", name)
-            self.fs?.mkdir(full, mode: 0o755) { [weak self] r in
-                self?.opRefresh(r)
+            guard let self, let name else { return }
+            guard self.operationContextMatches(fs: fs, directory: directory, generation: generation) else {
+                self.v.toast(L("原目录或连接已变化，操作已取消")); return
+            }
+            guard let name = self.operationName(name, fallback: "new-folder") else { return }
+            let full = SftpKit.pathJoin(directory, name)
+            fs.mkdir(full, mode: 0o755) { [weak self] result in
+                self?.finishOperation(result, fs: fs, directory: directory, generation: generation,
+                    success: String(format: L("文件夹已创建：%@"), name))
             }
         }
     }
     @objc func actRename() {
         let items = selItems()
-        guard let i = items.first else { return }
+        guard let i = items.first, let fs, let directory = cwd else { return }
+        let generation = transferGeneration
         promptSheet(title: L("重命名"), field: L("新文件名"),
                     initial: i.name, accId: "sftp-rename") { [weak self] name in
-            guard let self, let name, !name.isEmpty else { return }
+            guard let self, let name else { return }
+            guard self.operationContextMatches(fs: fs, directory: directory, generation: generation) else {
+                self.v.toast(L("原目录或连接已变化，操作已取消")); return
+            }
+            guard let name = self.operationName(name) else { return }
             let to = SftpKit.pathJoin(SftpKit.parentDir(i.path), name)
-            self.fs?.rename(i.path, to, overwrite: false) { [weak self] r in
-                self?.opRefresh(r)
+            fs.rename(i.path, to, overwrite: false) { [weak self] result in
+                self?.finishOperation(result, fs: fs, directory: directory, generation: generation,
+                    success: String(format: L("已重命名：%@ → %@"), i.name, name), clearSelection: true)
             }
         }
     }
@@ -1740,7 +1771,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         guard let i = items.first else { return }
         if i.isDir { browseTo(i.path, nav: true); return }
         if isLocal {
-            NSWorkspace.shared.open(URL(fileURLWithPath: i.path))
+            let opened = NSWorkspace.shared.open(URL(fileURLWithPath: i.path))
+            v.toast(String(format: opened ? L("已请求打开 %@") : L("无法打开 %@"), i.name), kind: opened ? .info : .err)
             return
         }
         // 远端：下载到 Caches/harbor/open/<rand>/ → 打开 → 监视改动
@@ -1771,16 +1803,26 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 String(cString: $0) } ?? ""))
             oc.free(); return
         }
-        openCtxs.append(oc)
         let url = URL(fileURLWithPath: oc.localPath)
-        NSWorkspace.shared.open(url)
+        guard NSWorkspace.shared.open(url) else {
+            v.toast(String(format: L("无法打开 %@"), oc.name), kind: .err)
+            oc.free(); return
+        }
+        openCtxs.append(oc)
+        v.toast(String(format: L("已下载并请求打开 %@"), oc.name))
+        let originSession = sess
+        let originGeneration = transferGeneration
         oc.watch { [weak self] in
             guard let self else { return }
             self.v.toastAction(
                 String(format: L("已修改 %@ · 上传回远端"), oc.name),
                 action: L("上传"), ttl: 9,
                 onAction: { [weak self] in
-                    guard let s = self?.sess else { return }
+                    guard let self else { return }
+                    guard let s = self.sess, s === originSession,
+                          self.transferGeneration == originGeneration else {
+                        self.v.toast(L("原连接已变化，未上传文件"), kind: .err); return
+                    }
                     _ = hb_sftp_upload(s.sess, oc.localPath,
                                        oc.remotePath, HB_SFTP_OVERWRITE)
                 }, onDismiss: nil)
@@ -1812,11 +1854,11 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     func keyDown(_ ev: NSEvent) -> Bool {
         let foc = container.window?.firstResponder
         if let tf = foc as? NSTextView, tf === filterEntry.currentEditor() {
-            if ev.keyCode == 96 { refresh(); return true }
+            if ev.keyCode == 96 { actRefresh(); return true }
             return false
         }
         switch ev.keyCode {
-        case 96: refresh(); return true                    // F5
+        case 96: actRefresh(); return true                 // F5
         case 120: actRename(); return true                 // F2
         case 51, 117: actDelete(); return true             // ⌫/⌦
         case 126:
@@ -2327,8 +2369,8 @@ final class SftpView: NSView {
     required init?(coder: NSCoder) { nil }
 
     // ---------------- toast ----------------
-    func toast(_ text: String) {
-        let t = SftpToast(text: text)
+    func toast(_ text: String, kind: ToastKind = .info) {
+        let t = SftpToast(text: text, kind: kind)
         showToast(t)
     }
     func toastAction(_ text: String, action: String, ttl: TimeInterval,
@@ -3092,6 +3134,8 @@ final class SftpView: NSView {
     // ============================ chmod sheet ============================
     /// linux act_chmod：3×3 rwx 矩阵 + 八进制，双向同步。
     func chmodSheet(paths: [String], initial: UInt32, pane: SftpPane) {
+        guard !paths.isEmpty, let fs = pane.fs, let directory = pane.cwd else { return }
+        let generation = pane.transferGeneration
         let a = NSAlert()
         a.messageText = L("修改权限")
         let sy = ChmodSync()
@@ -3126,6 +3170,7 @@ final class SftpView: NSView {
                                             width: 80, height: 22))
         oct.placeholderString = L("八进制，如 755")
         oct.setAccessibilityIdentifier("chmod-oct")
+        oct.delegate = sy
         oct.target = sy
         oct.action = #selector(ChmodSync.octChanged(_:))
         sy.oct = oct
@@ -3141,13 +3186,30 @@ final class SftpView: NSView {
         a.addButton(withTitle: L("取消"))
         sy.toMatrix(initial)
         DialogRegistry.shared.present(alert: a, kind: "sftp-chmod",
-                                      in: window) { ok in
+                                      in: window) { [weak pane] ok in
             _ = sy   // sheet 期间保活
-            guard ok else { return }
-            let m = sy.fromMatrix()
-            for p in paths {
-                pane.fs?.chmod(p, mode: m) { [weak pane] r in
-                    pane?.opRefresh(r)
+            guard ok, let pane else { return }
+            guard pane.operationContextMatches(fs: fs, directory: directory, generation: generation) else {
+                pane.v.toast(L("原目录或连接已变化，操作已取消")); return
+            }
+            guard let m = sy.parsedMode() else {
+                pane.v.toast(L("请输入 000–777 范围内的八进制权限"), kind: .err); return
+            }
+            var results: [Int: FsRes] = [:]
+            for (index, path) in paths.enumerated() {
+                fs.chmod(path, mode: m) { [weak pane] result in
+                    guard results[index] == nil else { return }
+                    results[index] = result
+                    guard results.count == paths.count, let pane else { return }
+                    let failures = results.values.filter { !$0.ok }
+                    var aggregate = FsRes(ok: failures.isEmpty)
+                    if let failure = failures.first {
+                        aggregate.message = String(format: L("权限已更新 %d/%d，%d 项失败：%@"),
+                            paths.count - failures.count, paths.count, failures.count,
+                            failure.message ?? L("未知错误"))
+                    }
+                    pane.finishOperation(aggregate, fs: fs, directory: directory, generation: generation,
+                        success: String(format: L("已更新 %d 个条目的权限"), paths.count))
                 }
             }
         }
@@ -3193,7 +3255,7 @@ private final class FlippedStack: NSStackView {
 }
 
 /// chmod sheet 的矩阵↔八进制同步（linux ChmodCtx 等价）。
-private final class ChmodSync: NSObject {
+private final class ChmodSync: NSObject, NSTextFieldDelegate {
     var cbs: [NSButton] = []
     weak var oct: NSTextField?
     private var updating = false
@@ -3219,14 +3281,17 @@ private final class ChmodSync: NSObject {
         guard !updating else { return }
         oct?.stringValue = String(fromMatrix(), radix: 8)
     }
+    func parsedMode() -> UInt32? {
+        guard let text = oct?.stringValue, !text.isEmpty,
+              text.utf8.allSatisfy({ $0 >= 48 && $0 <= 55 }),
+              let mode = UInt32(text, radix: 8), mode <= 0o777 else { return nil }
+        return mode
+    }
+    func controlTextDidChange(_ notification: Notification) {
+        if let field = notification.object as? NSTextField { octChanged(field) }
+    }
     @objc func octChanged(_ tf: NSTextField) {
-        guard !updating else { return }
-        var v: UInt64 = 0
-        var ok = !tf.stringValue.isEmpty
-        for ch in tf.stringValue {
-            guard let d = Int(String(ch)), d < 8 else { ok = false; break }
-            v = v * 8 + UInt64(d)
-        }
-        if ok && v <= 0o777 { toMatrix(UInt32(v)) }
+        guard !updating, let mode = parsedMode() else { return }
+        toMatrix(mode)
     }
 }
