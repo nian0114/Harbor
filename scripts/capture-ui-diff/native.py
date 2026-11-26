@@ -557,6 +557,57 @@ def verify_mac_behavior(n, dev, data, variables):
         return {'group_prompt_cancel_trim_duplicate_and_empty_persistence': 'passed',
                 'group_form_selection_without_placeholder_hosts': 'passed',
                 'group_chip_wrapping': 'passed'}
+    if n == 12:
+        dev('ui-click id=hf-cancel')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+        response = dev('mkobj host|name=Local form regression|proto=local|os=local|port=0#i'
+                       '|address=|user=local-owner|auth=key|identity_file=/legacy/local-key'
+                       '|keepalive=-7#i|color=blue|domain=legacy-domain|via=legacy-via|tunnel=legacy')
+        host_id = re.search(r'\bid=(\S+)', response)[1]
+
+        def local_record():
+            return next(h for h in json.loads(dev('hosts')) if h['id'] == host_id)
+
+        original = local_record()
+
+        def edit_local():
+            dev('select-sidebar 0')
+            dev('host-sel ' + host_id)
+            dev('ui-click id=drawer-edit')
+            popup = json.loads(wait_state(dev, 'ui-info id=hf-proto', lambda raw: bool(json.loads(raw))))[0]
+            if popup['items'][popup['selected']] != 'Local':
+                raise RuntimeError('Editing a Local record fell back to SSH')
+            for field in ('hf-address', 'hf-port', 'hf-user', 'hf-auth', 'hf-jump-add', 'hf-keepalive'):
+                if json.loads(dev('ui-info id=' + field)):
+                    raise RuntimeError('Local form exposed a network-only field: ' + field)
+            if not json.loads(dev('ui-info id=hf-save'))[0]['enabled']:
+                raise RuntimeError('Local record requires a fake remote address before saving')
+
+        edit_local()
+        dev('dialog-fill hf-alias Must not persist')
+        dev('ui-click id=hf-cancel')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+        if local_record() != original:
+            raise RuntimeError('Cancelling Local editing changed the record')
+        edit_local()
+        dev('dialog-fill hf-alias Edited Local regression')
+        dev('ui-click id=hf-save')
+        wait_state(dev, 'ui-info class=HostForm', lambda raw: not json.loads(raw))
+        expected = {**original, 'name': 'Edited Local regression'}
+        if local_record() != expected:
+            raise RuntimeError('Local save changed hidden network fields or lost its protocol/color')
+        dev('select-sidebar 0')
+        dev('host-sel ' + host_id)
+        before_tabs = len(json.loads(dev('state'))['tabs'])
+        dev('ui-click id=drawer-connect')
+        wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before_tabs + 1
+                   and json.loads(raw)['tabs'][-1]['running'])
+        dev(r'type echo HB""LOCAL20\n')
+        wait_state(dev, 'gridinfo', lambda raw: 'HBLOCAL20' in raw)
+        if any(d['kind'] == 'tofu' for d in json.loads(dev('dialogs'))):
+            raise RuntimeError('Local Connect incorrectly entered SSH authentication')
+        return {'local_edit_cancel_save_and_hidden_field_preservation': 'passed',
+                'local_connect_runs_actual_local_pty': 'passed'}
     if n == 69:
         item = json.loads(dev('notifs'))[0]
         state = json.loads(dev('state'))
