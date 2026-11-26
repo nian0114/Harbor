@@ -95,4 +95,6 @@ python3 scripts/capture-ui-diff/capture.py app
 
 `SM-89` 使用真实 SSH 承载的运行中转发规则，验证删除失败保留监听、删除后停止，以及切到其他页面后 Undo 恢复规则并重新进入 listening，避免撤销能力依赖已销毁的转发页。
 
+`SM-13` 额外注入 Known Hosts 写入失败：显式信任后保存失败必须取消握手、不新增记录；解除故障后重新连接仍需 TOFU。成功反馈以实际持久化为准，不宣称云端已同步。另存 `SM-13-trust-write-error.png`，并继续核对指纹变更的拒绝/取消及显式替换路径。
+
 运行 `python3 scripts/capture-ui-diff/tests/test_cleanup.py` 可验证 PTY 退出时迟到的 shell history 写入不会把有效 PNG 误记为 blocked；临时目录只对 ENOTEMPTY/EBUSY 做有时限重试，权限错误仍报告失败。

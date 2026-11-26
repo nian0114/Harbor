@@ -2212,7 +2212,23 @@ def _verify_mac_behavior(n, dev, data, variables):
                 'scope': 'isolated signed-out local path; account service is not exercised'}
     if n == 13:
         from fixtures import command
+        import sqlite3
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.execute("CREATE TRIGGER deny_capture_trust BEFORE INSERT ON objects WHEN NEW.type='known' BEGIN SELECT RAISE(ABORT,'capture denied'); END")
         dev('dialog-press 信任并继续')
+        wait_state(dev, 'toast-state', lambda raw: any(s['kind'] == 'err' and '指纹保存失败' in s['body'] for s in json.loads(raw)))
+        wait_state(dev, 'state', lambda raw: not json.loads(raw)['tabs'][-1]['running'])
+        dev('select-sidebar 4')
+        if any(r['host'] == '127.0.0.1' and r['port'] == variables['ssh_port'] for r in json.loads(dev('known-state'))):
+            raise RuntimeError('Failed trust write created a durable Known Host record')
+        failure_capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-13-trust-write-error.png'
+        dev('snapshot-ui ' + str(failure_capture))
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.execute('DROP TRIGGER deny_capture_trust')
+        dev('connect ' + variables['ssh_host'])
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'tofu' for d in json.loads(raw)))
+        dev('dialog-press 信任并继续')
+        wait_state(dev, 'toast-state', lambda raw: any(s['body'] == '指纹已保存到 Known Hosts' for s in json.loads(raw)))
         wait_state(dev, 'gridinfo', lambda raw: bool(re.search(r'nonblank=[1-9]', raw)))
         dev('select-sidebar 4')
         records = json.loads(dev('known-state'))
@@ -2254,7 +2270,10 @@ def _verify_mac_behavior(n, dev, data, variables):
         if variables['ssh_server'].public.split()[1] not in after or after == before:
             raise RuntimeError('Explicit trust did not persist the actual fixture host key')
         results['explicit_continue'] = 'passed'
-        return {'hostkey_changed': results}
+        return {'hostkey_changed': results,
+                'trust_write_failure_cancels_handshake_and_reprompts': 'passed',
+                'trust_success_feedback_follows_actual_persistence': 'passed',
+                'trust_write_error_capture': '.shots/ui-fixes-macos/macos/SM-13-trust-write-error.png'}
     if n == 135:
         source = data / 'left/notes.md'
         expected = b'Harbor capture fixture\n'
