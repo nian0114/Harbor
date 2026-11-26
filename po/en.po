@@ -5742,3 +5742,6 @@ msgstr "Independent input"
 
 msgid "%d 分屏 · %@"
 msgstr "%d panes · %@"
+
+msgid "所有会话标签页"
+msgstr "All Session Tabs"

@@ -222,8 +222,15 @@ final class DevServer {
             return "OK " + (panel.directoryURL?.resolvingSymlinksInPath().path ?? "")
         case "ui-menu": return cmdUIMenu(arg)
         case "ui-menu-info":
-            let items = trackedMenu?.items.map { ["title": $0.title, "enabled": $0.isEnabled] as [String: Any] } ?? []
-            let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
+            func items(_ menu: NSMenu) -> [[String: Any]] {
+                menu.items.map { item in
+                    var row: [String: Any] = ["title": item.title, "enabled": item.isEnabled,
+                        "id": item.identifier?.rawValue ?? "", "highlighted": menu.highlightedItem === item]
+                    if let submenu = item.submenu { row["children"] = items(submenu) }
+                    return row
+                }
+            }
+            let data = (try? JSONSerialization.data(withJSONObject: trackedMenu.map { items($0) } ?? [])) ?? Data()
             return String(data: data, encoding: .utf8) ?? "[]"
         case "type":    return cmdType(arg)
         case "key":     return cmdKey(arg)
@@ -253,6 +260,7 @@ final class DevServer {
             win?.applySettings()
             return "OK"
         case "state":  return cmdState()
+        case "tab-strip": return win?.strip.devState ?? "{}"
         case "gridinfo": return cmdGridInfo()
         case "hier":    return cmdHier(arg)
         case "dialogs": return DialogRegistry.shared.json
@@ -800,12 +808,23 @@ final class DevServer {
     }
     private func cmdUIMenu(_ label: String) -> String {
         guard let menu = trackedMenu else { return "ERR no tracking menu" }
-        let index = menu.items.firstIndex { $0.title == label }
-            ?? Int(label).flatMap { menu.items.indices.contains($0) ? $0 : nil }
-        guard let index, menu.items[index].isEnabled,
-              !menu.items[index].isSeparatorItem else { return "ERR no enabled menu item" }
-        menu.cancelTrackingWithoutAnimation()
-        DispatchQueue.main.async { menu.performActionForItem(at: index) }
+        func find(_ menu: NSMenu) -> (NSMenu, Int)? {
+            for (index, item) in menu.items.enumerated() where item.isEnabled && !item.isSeparatorItem {
+                if item.title == label || item.identifier?.rawValue == label { return (menu, index) }
+                if let child = item.submenu, let match = find(child) { return match }
+            }
+            return nil
+        }
+        let match = find(menu) ?? Int(label).flatMap { index -> (NSMenu, Int)? in
+            guard menu.items.indices.contains(index), menu.items[index].isEnabled,
+                  !menu.items[index].isSeparatorItem else { return nil }
+            return (menu, index)
+        }
+        guard let (target, index) = match, target.items[index].action != nil else { return "ERR no enabled menu action" }
+        var root = menu
+        while let parent = root.supermenu { root = parent }
+        root.cancelTrackingWithoutAnimation()
+        DispatchQueue.main.async { target.performActionForItem(at: index) }
         return "OK"
     }
     private func cmdSnapshotScreen(_ path: String, notifications: Bool = false) -> String {
@@ -1185,8 +1204,11 @@ final class DevServer {
     /// postkey <return|escape> —— 从任意线程 post 真实按键事件，用于驱动
     /// _shouldTerminate 嵌套循环里的 quit 确认 sheet（Return=默认钮，Esc=取消）。
     private func cmdPostKey(_ arg: String) -> String {
-        let code: UInt16 = arg == "escape" ? 53 : 36
-        let chars = arg == "escape" ? "\u{1b}" : "\r"
+        let keys: [String: (UInt16, String)] = [
+            "return": (36, "\r"), "enter": (36, "\r"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
+            "up": (126, "\u{f700}"), "down": (125, "\u{f701}"),
+            "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " ")]
+        guard let (code, chars) = keys[arg.lowercased()] else { return "ERR unsupported key" }
         for t in [NSEvent.EventType.keyDown, NSEvent.EventType.keyUp] {
             guard let e = NSEvent.keyEvent(
                 with: t, location: .zero, modifierFlags: [],

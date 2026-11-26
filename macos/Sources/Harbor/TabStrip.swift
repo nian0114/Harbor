@@ -6,16 +6,18 @@ import HarborKit
 // 内容定宽 tab：icon 13 + 标题 13px + 瞬时点 + ×；h34 圆角 8 间距 6；
 // 会话 tab 激活 = 绿（term.active），Vault/SFTP = 灰蓝；hover 白 6%。
 final class TabStrip: NSView {
-    var tabs: [TermTab] = [] { didSet { needsDisplay = true } }
-    var selected: Int = 0 { didSet { needsDisplay = true } }
+    var tabs: [TermTab] = [] { didSet { revealSelected() } }
+    var selected: Int = 0 { didSet { revealSelected() } }
     var onSelect: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
     var onNew: (() -> Void)?
     var onReorder: ((Int, Int) -> Void)?
-    private var dragIdx: Int?
+    let newButton = NSButton()
+    private let overflowButton = NSButton()
+    private var scrollOffset: CGFloat = 0
+    private var dragID: UUID?
     private var hoverIdx: Int?
     private var hoverClose = false
-    private var hoverPlus = false
     private var tracking: NSTrackingArea?
 
     override var isFlipped: Bool { true }
@@ -55,43 +57,87 @@ final class TabStrip: NSView {
         if t.closable { w += 15 + TabStrip.innerGap }
         return ceil(w)
     }
-    /// 布局：内容定宽；超宽时按比例压缩会话 tab（不低于 minW）。
-    private func tabRects() -> [NSRect] {
-        var ws = tabs.map { idealW($0) }
-        let plusW: CGFloat = 31
-        let avail = bounds.width - plusW - TabStrip.gap
-        let total = ws.reduce(0, +) +
-            TabStrip.gap * CGFloat(max(tabs.count - 1, 0))
-        if total > avail {
-            let pinnedW = tabs.enumerated().reduce(CGFloat(0)) {
-                $0 + ($1.element.closable ? 0 : ws[$1.offset]) }
-            let flexIdx = tabs.indices.filter { tabs[$0].closable }
-            let flexW = flexIdx.reduce(CGFloat(0)) { $0 + ws[$1] }
-            let target = avail - pinnedW -
-                TabStrip.gap * CGFloat(max(tabs.count - 1, 0))
-            if flexW > 0, target > 0 {
-                let k = max(target / flexW, 0)
-                for i in flexIdx {
-                    ws[i] = max(TabStrip.minW, ws[i] * k)
-                }
-            }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        for (button, icon, identifier, label, action) in [
+            (newButton, "plus", "tab-new", L("新建标签页"), #selector(newTab)),
+            (overflowButton, "chevron-d", "tab-overflow", L("所有会话标签页"), #selector(showOverflow))
+        ] {
+            button.isBordered = false
+            button.image = hbIcon(icon, size: 17, tint: Theme.titlebarText.color)
+            button.imagePosition = .imageOnly
+            button.setAccessibilityIdentifier(identifier)
+            button.setAccessibilityLabel(label)
+            button.toolTip = label
+            button.target = self; button.action = action
+            addSubview(button)
         }
-        var rects: [NSRect] = []
-        var x: CGFloat = 0
-        let y = (bounds.height - TabStrip.tabH) / 2
-        for w in ws {
-            rects.append(NSRect(x: x, y: y, width: w,
-                                height: TabStrip.tabH))
-            x += w + TabStrip.gap
+        overflowButton.isHidden = true
+    }
+    required init?(coder: NSCoder) { nil }
+    private var geometry: TabStripLayout {
+        TabStripLayout(width: bounds.width, height: bounds.height,
+            idealWidths: tabs.map { idealW($0) }, pinnedCount: tabs.prefix { !$0.closable }.count,
+            offset: scrollOffset)
+    }
+    func reloadMetadata() { revealSelected() }
+    private func revealSelected() {
+        scrollOffset = geometry.offsetRevealing(selected)
+        needsLayout = true; needsDisplay = true
+    }
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        revealSelected()
+    }
+    override func layout() {
+        super.layout()
+        let geometry = self.geometry
+        scrollOffset = geometry.offset
+        newButton.frame = geometry.plus
+        overflowButton.frame = geometry.overflow ?? .zero
+        overflowButton.isHidden = geometry.overflow == nil
+    }
+    @objc private func newTab() { onNew?() }
+    @objc private func showOverflow() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for tab in tabs where tab.closable {
+            let item = NSMenuItem(title: tab.title, action: #selector(selectOverflow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = tab.id
+            item.identifier = NSUserInterfaceItemIdentifier("tab-select-" + tab.id.uuidString)
+            item.state = tabs.indices.contains(selected) && tabs[selected].id == tab.id ? .on : .off
+            menu.addItem(item)
         }
-        return rects
+        menu.popUp(positioning: nil, at: .zero, in: overflowButton)
     }
-    private func plusRect() -> NSRect {
-        let r = tabRects()
-        let x = (r.last?.maxX ?? -TabStrip.gap) + TabStrip.gap
-        return NSRect(x: x, y: bounds.height / 2 - 13,
-                      width: 31, height: 27)
+    @objc private func selectOverflow(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID,
+              let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        onSelect?(index)
     }
+    override func scrollWheel(with event: NSEvent) {
+        guard geometry.maximumOffset > 0 else { super.scrollWheel(with: event); return }
+        let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+            ? event.scrollingDeltaX : event.scrollingDeltaY
+        scrollOffset = min(geometry.maximumOffset, max(0, scrollOffset - delta * (event.hasPreciseScrollingDeltas ? 1 : 20)))
+        hoverIdx = nil; hoverClose = false
+        needsLayout = true; needsDisplay = true
+    }
+    #if DEBUG
+    var devState: String {
+        let g = geometry
+        let data: [String: Any] = ["offset": g.offset, "maximumOffset": g.maximumOffset,
+            "plus": NSStringFromRect(g.plus), "viewport": NSStringFromRect(g.viewport),
+            "overflow": g.overflow != nil,
+            "tabs": tabs.enumerated().map { i, tab in
+                ["id": tab.id.uuidString, "index": i, "rect": NSStringFromRect(g.rects[i]),
+                 "visible": g.isFullyVisible(i), "pinned": !tab.closable] as [String: Any]
+            }]
+        let json = try? JSONSerialization.data(withJSONObject: data)
+        return json.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+    #endif
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -104,31 +150,30 @@ final class TabStrip: NSView {
         tracking = t
     }
     private func refreshHover(_ p: NSPoint) {
-        var idx: Int?
-        var close = false
-        for (i, rc) in tabRects().enumerated() where rc.contains(p) {
-            idx = i
-            close = tabs[i].closable && p.x > rc.maxX - 24
-        }
-        let plus = plusRect().contains(p)
-        if idx != hoverIdx || close != hoverClose || plus != hoverPlus {
-            hoverIdx = idx; hoverClose = close; hoverPlus = plus
-            needsDisplay = true
+        let layout = geometry
+        let idx = layout.hit(p)
+        let close = idx.map { tabs[$0].closable && p.x > layout.rects[$0].maxX - 24 } ?? false
+        if idx != hoverIdx || close != hoverClose {
+            hoverIdx = idx; hoverClose = close; needsDisplay = true
         }
     }
     override func mouseMoved(with e: NSEvent) {
         refreshHover(convert(e.locationInWindow, from: nil))
     }
     override func mouseExited(with e: NSEvent) {
-        hoverIdx = nil; hoverClose = false; hoverPlus = false
+        hoverIdx = nil; hoverClose = false
         needsDisplay = true
     }
 
     override func draw(_ r: NSRect) {
         Theme.titlebar.color.setFill(); NSBezierPath.fill(bounds)
-        let rects = tabRects()
+        let layout = geometry
         for (i, t) in tabs.enumerated() {
-            let rc = rects[i]
+            let rc = layout.rects[i]
+            let scrolling = i >= layout.pinnedCount
+            if scrolling && !rc.intersects(layout.viewport) { continue }
+            NSGraphicsContext.saveGraphicsState()
+            if scrolling { NSBezierPath(rect: layout.viewport).addClip() }
             let sel = i == selected
             let term = termStyle(t)
             // 底 + 边框
@@ -203,38 +248,28 @@ final class TabStrip: NSView {
                     in: NSRect(x: cr.midX - 5.5, y: cr.midY - 5.5,
                                width: 11, height: 11))
             }
-        }
-        // ＋ 新建
-        let pr = plusRect()
-        if hoverPlus {
-            NSColor.white.withAlphaComponent(0.08).setFill()
-            NSBezierPath(roundedRect: pr, xRadius: 7, yRadius: 7).fill()
-        }
-        let cp = NSMutableParagraphStyle(); cp.alignment = .center
-        ("+" as NSString).draw(
-            in: pr, withAttributes: [
-                .font: NSFont.systemFont(ofSize: 19),
-                .foregroundColor: Theme.titlebarText.color,
-                .paragraphStyle: cp])
-    }
-    override func mouseDown(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil)
-        if plusRect().contains(p) { onNew?(); return }
-        for (i, rc) in tabRects().enumerated() where rc.contains(p) {
-            let t = tabs[i]
-            if t.closable && p.x > rc.maxX - 24 { onClose?(i); return }
-            onSelect?(i)
-            if t.closable { dragIdx = i }   // pinned 页不参与拖动排序
-            return
+            NSGraphicsContext.restoreGraphicsState()
         }
     }
-    override func mouseDragged(with e: NSEvent) {
-        guard let from = dragIdx else { return }
-        let p = convert(e.locationInWindow, from: nil)
-        for (i, rc) in tabRects().enumerated()
-            where i != from && tabs[i].closable && rc.contains(p) {
-            onReorder?(from, i); dragIdx = i; return
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let layout = geometry
+        guard let index = layout.hit(point) else { return }
+        let tab = tabs[index]
+        if tab.closable && point.x > layout.rects[index].maxX - 24 { onClose?(index); return }
+        onSelect?(index)
+        if tab.closable { dragID = tab.id }
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard let id = dragID, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let layout = geometry
+        if point.x < layout.viewport.minX + 18 { scrollOffset = max(0, scrollOffset - 14) }
+        else if point.x > layout.viewport.maxX - 18 { scrollOffset = min(layout.maximumOffset, scrollOffset + 14) }
+        needsLayout = true; needsDisplay = true
+        if let destination = geometry.hit(point), destination != from, tabs[destination].closable {
+            onReorder?(from, destination)
         }
     }
-    override func mouseUp(with e: NSEvent) { dragIdx = nil }
+    override func mouseUp(with event: NSEvent) { dragID = nil }
 }
