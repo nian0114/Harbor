@@ -872,6 +872,10 @@ def verify_mac_behavior(n, dev, data, variables):
                 'closed_target_does_not_jump': 'passed'}
     if n == 55:
         import hashlib
+        dev('sftp-op 1 copy')
+        dev('sftp-op 1 copy')
+        if 'xers=1[' not in dev('sftp'):
+            raise RuntimeError('A running SFTP upload accepted duplicate source/destination work')
         target = json.loads(dev('state'))['tabs'][1]['id']
         dev('tab-sel 0')  # Remove SftpView from the window while real SFTP runs.
         deadline = time.monotonic() + 120
@@ -895,7 +899,70 @@ def verify_mac_behavior(n, dev, data, variables):
         dev('notif-jump ' + str(index))
         if json.loads(dev('state'))['sel'] != 1:
             raise RuntimeError('A hidden SFTP notification did not return to its source tab')
-        return {'unmounted_sftp_target_and_payload_checksum': 'passed'}
+        return {'unmounted_sftp_target_and_payload_checksum': 'passed',
+                'running_upload_duplicate_requests_rejected': 'passed'}
+    if n == 56:
+        source = data / 'left/intent.txt'
+        destination = data / 'right/intent.txt'
+        other = data / 'other'
+        other.mkdir()
+        source.write_bytes(b'original destination binding\n')
+        destination.write_bytes(b'keep until confirmed\n')
+
+        def select_source(name):
+            dev('sftp-filter 0 ' + name)
+            wait_state(dev, 'sftp', lambda raw: 'shown=1' in raw.split('pane1:')[0])
+            dev('sftp-sel 0 0')
+
+        def wait_conflict():
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'sftp-conflict' for d in json.loads(raw)))
+
+        dev('sftp-cd 0 ' + str(data / 'left'))
+        dev('sftp-cd 1 ' + str(data / 'right'))
+        select_source('intent.txt')
+        baseline = int(re.search(r'xers=(\d+)\[', dev('sftp'))[1])
+        dev('sftp-op 0 copy')
+        wait_conflict()
+        dev('sftp-op 0 copy')
+        if int(re.search(r'xers=(\d+)\[', dev('sftp'))[1]) != baseline:
+            raise RuntimeError('A conflict-pending duplicate started another task')
+        dev('sftp-cd 1 ' + str(other))
+        dev('dialog-press 覆盖')
+        wait_state(dev, 'sftp', lambda raw: ':intent.txt:done:' in raw)
+        if destination.read_bytes() != source.read_bytes() or (other / 'intent.txt').exists():
+            raise RuntimeError('Conflict confirmation wrote to the later pane directory')
+        if int(re.search(r'xers=(\d+)\[', dev('sftp'))[1]) != baseline + 1:
+            raise RuntimeError('A pending duplicate survived confirmation')
+        # Cancelling a prompt must release its reservation, including when its
+        # original filesystem is replaced and would drop the stat callback.
+        dev('sftp-cd 1 ' + str(data / 'right'))
+        dev('sftp-op 0 copy')
+        wait_conflict()
+        dev('sftp-pick 1 local')
+        wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'sftp-conflict' for d in json.loads(raw)))
+        dev('sftp-cd 1 ' + str(data / 'right'))
+        dev('sftp-op 0 copy')
+        wait_conflict()
+        dev('dialog-press 取消传输')
+        wait_state(dev, 'dialogs', lambda raw: not any(d['kind'] == 'sftp-conflict' for d in json.loads(raw)))
+        # Fail after list selection, then retry after navigating the target.
+        retry = data / 'left/retry-tree'
+        retry.mkdir(); (retry / 'nested.txt').write_bytes(b'recursive retry\n')
+        dev('sftp-cd 0 ' + str(data / 'left'))
+        select_source('retry-tree')
+        (retry / 'nested.txt').unlink(); retry.rmdir()
+        dev('sftp-op 0 copy')
+        state = wait_state(dev, 'sftp', lambda raw: ':retry-tree:fail:' in raw)
+        identifier = re.search(r'(\d+):retry-tree:fail:', state)[1]
+        retry.mkdir(); (retry / 'nested.txt').write_bytes(b'recursive retry\n')
+        dev('sftp-cd 1 ' + str(other))
+        dev('sftp-xfer ' + identifier)
+        wait_state(dev, 'sftp', lambda raw: ':retry-tree:done:' in raw)
+        if (data / 'right/retry-tree/nested.txt').read_bytes() != b'recursive retry\n' or (other / 'retry-tree').exists():
+            raise RuntimeError('Retry lost the original destination or recursive directory metadata')
+        return {'pending_conflict_duplicate_and_original_directory_binding': 'passed',
+                'connection_change_cancels_pending_and_releases_claim': 'passed',
+                'retry_keeps_original_directory_and_directory_metadata': 'passed'}
     if n == 22:
         import sqlite3
         dev('newtab')
