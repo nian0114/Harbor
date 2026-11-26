@@ -18,8 +18,13 @@ class TermTab: NSObject {
     /// FR-12：本叶 session 正被共享 → tab 蓝点（对齐 tab dot "share"）。
     var shareOn = false { didSet { onChange?() } }
     var view: NSView
+    private(set) var sessionRevision: UInt64 = 0
     var session: Session? {
-        didSet { refreshShare() }
+        didSet {
+            if oldValue !== session { sessionRevision &+= 1 }
+            refreshShare()
+            if oldValue !== session { onChange?() }
+        }
     }
     var term: TerminalView?
     var onChange: (() -> Void)?

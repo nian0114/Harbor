@@ -574,6 +574,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             ($0.wsLeafId, $0.session?.inputIdentity.uuidString ?? "")
         })
     }
+    func inputTargetTitle(_ leaf: TermTab) -> String {
+        guard paneCount > 1, let index = leavesList.firstIndex(where: { $0 === leaf }) else { return leaf.wsHeadTitle }
+        return String(format: L("分屏 %d · %@"), index + 1, leaf.wsHeadTitle)
+    }
     var broadcastTargets: [TermTab] {
         guard validateBroadcast(), let scope = broadcastScope else { return [] }
         return scope.contexts.compactMap { pages[$0.pane] }
@@ -607,7 +611,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         var choices: [(TerminalInputContext, NSButton)] = []
         for leaf in candidates {
             guard let context = contexts.first(where: { $0.pane == leaf.wsLeafId }) else { continue }
-            let title = leaf.wsHeadTitle + " · " + context.state.label
+            let title = inputTargetTitle(leaf) + " · " + context.state.label
                 + (context.pane == source ? " · " + L("当前输入源") : "")
             let choice = NSButton(checkboxWithTitle: title, target: nil, action: nil)
             choice.state = context.allowed ? .on : .off
@@ -676,7 +680,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             : L("Broadcast 关"), icon: "broadcast")
         bcastBtn.mode = broadcast ? .on : .plain
         bcastBtn.toolTip = broadcastScope.map { scope in
-            scope.contexts.compactMap { pages[$0.pane]?.wsHeadTitle }.joined(separator: "\n")
+            scope.contexts.compactMap { pages[$0.pane].map { inputTargetTitle($0) } }.joined(separator: "\n")
         } ?? L("选择目标并开启逐键实时镜像")
     }
     private func sendInput(_ event: MirrorEv, to session: Session) {

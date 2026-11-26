@@ -14,6 +14,7 @@ final class DialogRegistry {
     func present(alert: NSAlert, kind: String,
                  in window: NSWindow?,
                  requiresExplicitAction: Bool = false,
+                 waitForDismissal: Bool = false,
                  done: @escaping (Bool) -> Void) {
         if let av = alert.accessoryView {
             Self.sizeAccessory(av)
@@ -48,9 +49,20 @@ final class DialogRegistry {
         alert.beginSheetModal(for: w) { [weak self] r in
             if let cancelKeys { NSEvent.removeMonitor(cancelKeys) }
             self?.untrack(alert.window)
-            done(r == .alertFirstButtonReturn)
+            if waitForDismissal {
+                Self.afterDismissal(of: alert.window) { done(r == .alertFirstButtonReturn) }
+            } else { done(r == .alertFirstButtonReturn) }
         }
         tracked.append((alert.window, kind))
+    }
+
+    /// AppKit may invoke completion while the closing sheet is still attached.
+    /// A follow-up confirmation must wait instead of becoming its child sheet.
+    private static func afterDismissal(of sheet: NSWindow, done: @escaping () -> Void) {
+        guard sheet.sheetParent != nil else { done(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+            afterDismissal(of: sheet, done: done)
+        }
     }
 
     /// Beginning another sheet on the main window queues it behind the current

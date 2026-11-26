@@ -5670,3 +5670,24 @@ msgstr "Broadcast on · %d"
 
 msgid "选择目标并开启逐键实时镜像"
 msgstr "Choose targets and enable live keystroke mirroring"
+
+msgid "无法发送：没有可用目标或目标正在接收敏感输入"
+msgstr "Cannot send: no available target, or a target is receiving sensitive input"
+
+msgid "发送已取消：目标或输入状态发生变化"
+msgstr "Send cancelled: targets or input contexts changed"
+
+msgid "确认 Snippet 目标"
+msgstr "Confirm Snippet targets"
+
+msgid "粘贴并执行（追加回车）"
+msgstr "Paste and execute (append Return)"
+
+msgid "仅粘贴，不追加回车"
+msgstr "Paste only, without Return"
+
+msgid "忙碌或未知目标可能正在运行程序，请核实后发送。"
+msgstr "Busy or unknown targets may be running a program. Check before sending."
+
+msgid "分屏 %d · %@"
+msgstr "Pane %d · %@"

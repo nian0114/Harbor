@@ -459,6 +459,128 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     """Check real behavior after preserving the requested screenshot state."""
+    if n == 30:
+        snippet = variables['snippet']
+        def screen(index):
+            dev('ws-focus-pane ' + str(index))
+            state = json.loads(dev('state'))
+            return state['tabs'][state['sel']].get('screen', '')
+        def confirm(kind):
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == kind for d in json.loads(raw)))
+        def enable():
+            dev('action broadcast')
+            confirm('broadcast-targets')
+            dev('dialog-press 开启广播')
+            wait_state(dev, 'ws-state', lambda raw: 'broadcast=1' in raw)
+        # Capture the destination set before confirmation; a new pane cancels it.
+        enable()
+        dev('snip-send ' + snippet)
+        confirm('snip-bcast')
+        dev('action split-down')
+        wait_state(dev, 'ws-state', lambda raw: 'broadcast=0' in raw and 'panes=3 ' in raw)
+        dev('dialog-press 发送')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        for index in range(3):
+            if "printf 'Harbor demo" in screen(index):
+                raise RuntimeError('Changed Snippet scope caused partial or redirected delivery')
+        dev('ws-focus-pane 2')
+        dev('action close-pane')
+        wait_state(dev, 'ws-state', lambda raw: 'panes=2 ' in raw)
+        enable()
+        dev('snip-send ' + snippet)
+        confirm('snip-bcast')
+        dev('dialog-press 发送')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        for index in (0, 1):
+            wait_state(dev, 'state', lambda raw, i=index: "printf 'Harbor demo" in screen(i))
+        return {'snippet_changed_broadcast_scope_cancels_entire_delivery': 'passed',
+                'snippet_confirmed_scope_pastes_to_two_original_ptys': 'passed'}
+    if n == 112:
+        import shlex
+        snippet = variables['snippet']
+        state = json.loads(dev('state'))
+        original_tab = state['sel']
+        def screen():
+            state = json.loads(dev('state'))
+            return state['tabs'][state['sel']].get('screen', '')
+        def wait_dialog(kind):
+            return wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == kind for d in json.loads(raw)))
+        def no_dialog():
+            wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        def variables_dialog():
+            dev('snip-send ' + snippet)
+            wait_dialog('snip-vars')
+        # Switching away and back must invalidate the original intent.
+        dev('dialog-fill snipvar-path HBR-WRONG-TAB')
+        dev('tab-sel 0')
+        dev('tab-sel ' + str(original_tab))
+        dev('dialog-press 发送')
+        no_dialog()
+        if 'HBR-WRONG-TAB' in screen():
+            raise RuntimeError('Snippet followed a changed tab selection')
+        # Default values survive cancelled edits; cancelled variables are not remembered.
+        destination = data / 'snippet-default.txt'
+        body = "printf '{{path=HBR-DEFAULT}}' > " + shlex.quote(str(destination))
+        dev('setfield ' + snippet + '|body=' + body)
+        variables_dialog()
+        if json.loads(dev('ui-info id=snipvar-path'))[0]['text'] != 'HBR-DEFAULT':
+            raise RuntimeError('Snippet default was not populated')
+        dev('dialog-fill snipvar-path HBR-CANCELLED')
+        dev('dialog-press 取消')
+        no_dialog()
+        variables_dialog()
+        if json.loads(dev('ui-info id=snipvar-path'))[0]['text'] != 'HBR-DEFAULT':
+            raise RuntimeError('Cancelling variables overwrote remembered/default values')
+        dev('dialog-fill snipvar-path HBR-REMEMBERED')
+        dev('dialog-press 发送')
+        wait_dialog('snip-bcast')  # No shell integration => unknown, not assumed idle.
+        confirm_capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-112-confirm.png'
+        confirm_capture.parent.mkdir(parents=True, exist_ok=True)
+        dev('snapshot-ui ' + str(confirm_capture))
+        if 'HBR-REMEMBERED' in screen() or destination.exists():
+            raise RuntimeError('Snippet was sent before target confirmation')
+        dev('postkey escape')
+        no_dialog()
+        variables_dialog()
+        if json.loads(dev('ui-info id=snipvar-path'))[0]['text'] != 'HBR-REMEMBERED':
+            raise RuntimeError('Confirmed variable values were not remembered')
+        # Empty explicitly falls back to the declared default; run=false only pastes.
+        dev('dialog-fill snipvar-path ')
+        dev('dialog-press 发送')
+        wait_dialog('snip-bcast')
+        dev('dialog-press 发送')
+        no_dialog()
+        wait_state(dev, 'state', lambda raw: 'HBR-DEFAULT' in screen())
+        time.sleep(0.15)
+        if destination.exists():
+            raise RuntimeError('Paste-only Snippet appended Return')
+        dev('key enter')
+        wait_state(dev, 'state', lambda raw: destination.exists())
+        if destination.read_text() != 'HBR-DEFAULT':
+            raise RuntimeError('Empty variable did not render the default')
+        # Ending/restarting the target while variables are open cannot retarget the Snippet.
+        variables_dialog()
+        dev('dialog-fill snipvar-path HBR-WRONG-SESSION')
+        dev(r'type exit\n')
+        wait_state(dev, 'state', lambda raw: not json.loads(raw)['tabs'][original_tab]['running'])
+        dev('ui-click id=ws-reconn')
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['tabs'][original_tab]['running'])
+        dev('dialog-press 发送')
+        no_dialog()
+        if 'HBR-WRONG-SESSION' in screen():
+            raise RuntimeError('Snippet was redirected to a restarted Session')
+        # No terminal: reject before opening another variables modal.
+        dev('tab-sel 0')
+        dev('snip-send ' + snippet)
+        no_dialog()
+        wait_state(dev, 'ui-info id=terminal-input-feedback', lambda raw: bool(json.loads(raw)))
+        return {'snippet_tab_selection_revision_cancels': 'passed',
+                'snippet_variable_cancel_defaults_memory_and_empty_fallback': 'passed',
+                'snippet_unknown_target_explicit_confirmation_cancel': 'passed',
+                'snippet_default_paste_without_return': 'passed',
+                'snippet_restart_keeps_original_session_identity': 'passed',
+                'snippet_missing_target_nonmodal_feedback': 'passed',
+                'target_confirmation_capture': '.shots/ui-fixes-macos/macos/SM-112-confirm.png'}
     if n == 29:
         def pane(index):
             dev('ws-focus-pane ' + str(index))
@@ -478,7 +600,10 @@ def verify_mac_behavior(n, dev, data, variables):
         dev('action broadcast')
         off()
         dialog()
-        dev('postkey esc')
+        target_capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-29-targets.png'
+        target_capture.parent.mkdir(parents=True, exist_ok=True)
+        dev('snapshot-ui ' + str(target_capture))
+        dev('postkey escape')
         wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
         off()
         # A foreground program is busy but ordinary user input remains usable.
@@ -527,7 +652,8 @@ def verify_mac_behavior(n, dev, data, variables):
         return {'broadcast_explicit_scope_cancel_escape_and_return': 'passed',
                 'broadcast_busy_confirmation_and_realtime_two_pty': 'passed',
                 'broadcast_topology_and_ended_target_invalidation': 'passed',
-                'broadcast_sensitive_input_no_peer_leak': 'passed'}
+                'broadcast_sensitive_input_no_peer_leak': 'passed',
+                'target_confirmation_capture': '.shots/ui-fixes-macos/macos/SM-29-targets.png'}
     if n == 1:
         from fixtures import SSH
         dev('host-sel ' + variables['host'])

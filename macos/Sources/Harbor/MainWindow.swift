@@ -9,7 +9,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     let sftpTab = SFTPTab()
     let content = NSView()
     var tabs: [TermTab] = []
-    var selTab = 0
+    private var selectionRevision: UInt64 = 0
+    var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1 } } }
     private var contentCard: NSView?
     var maxRunloopStall: TimeInterval = 0
     private var stallTimer: Timer?
@@ -485,6 +486,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         let v = Vault.shared
         guard let snip = v.get(id) else { return }
         defer { hb_obj_free(snip) }
+        guard let delivery = captureSnippetDelivery() else {
+            snippetFeedback(L("无法发送：没有可用目标或目标正在接收敏感输入"))
+            return
+        }
         let body = hb_obj_get_str(snip, "body").str
         let run = hb_obj_get_bool(snip, "run", false)
         // 变量提取
@@ -499,7 +504,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         if let names { hb_strfreev(names, nv) }
         if let defs { hb_strfreev(defs, nv) }
-        if nv == 0 { deliverSnippet(body, run: run); return }
+        if nv == 0 { deliverSnippet(body, run: run, delivery: delivery); return }
         // 变量对话框：每变量一行 field，默认/上次值预填
         let a = NSAlert()
         a.messageText = L("发送 Snippet")
@@ -541,8 +546,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         ])
         a.accessoryView = acc
         DialogRegistry.shared.present(alert: a, kind: "snip-vars",
-                                      in: self) { ok in
+                                      in: self, waitForDismissal: true) { ok in
             guard ok else { return }
+            guard delivery.valid else {
+                self.snippetFeedback(L("发送已取消：目标或输入状态发生变化"))
+                return
+            }
             let vals: [String] = fields.map { $0.stringValue }
             var rec: [String: String] = [:]
             for (i, n) in ns.enumerated() { rec[n] = vals[i] }
@@ -561,56 +570,79 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             }
             for p in cnames { free(UnsafeMutablePointer(mutating: p)) }
             for p in cvals { free(UnsafeMutablePointer(mutating: p)) }
-            self.deliverSnippet(text, run: run)
+            self.deliverSnippet(text, run: run, delivery: delivery)
         }
     }
-    /// paste 到焦点 session；broadcast 开 → 全 pane（对齐 linux 广播确认）。
-    private func deliverSnippet(_ text: String, run: Bool) {
-        let w = selWs
-        var targets: [TermTab]
-        if let w {
-            targets = w.broadcast
-                ? w.leavesList
-                : (w.focusedLeaf.map { [$0] } ?? [])
-        } else if selTab >= 0 && selTab < tabs.count {
-            targets = [tabs[selTab]]   // 单 pane tab：送到本 tab（linux parity）
-        } else {
-            targets = []
-        }
-        // broadcast 且目标 >1 → 先确认（对齐 linux maybe_send 的广播确认）。
-        if let w, w.broadcast, targets.count > 1 {
-            let a = NSAlert()
-            a.messageText = String(
-                format: L("广播已开启：发送到全部 %d 个分屏？"),
-                targets.count)
-            a.addButton(withTitle: L("发送"))
-            a.addButton(withTitle: L("取消"))
-            DialogRegistry.shared.present(alert: a, kind: "snip-bcast",
-                                          in: self) { ok in
-                if ok { self.deliverConfirmed(text, run: run,
-                                              targets: targets) }
-            }
-            return
-        }
-        deliverConfirmed(text, run: run, targets: targets)
+    private func snippetFeedback(_ message: String) {
+        if let view = contentView { terminalInputFeedback(message, in: view) }
     }
-    private func deliverConfirmed(_ text: String, run: Bool,
-                                  targets: [TermTab]) {
-        var sent = false
-        for l in targets {
-            guard let s = l.session, s.alive else { continue }
-            text.withCString { hb_session_paste(s.sess, $0) }
-            if run {
-                // HB_KEY_ENTER
-                hb_session_key(s.sess, hb_key(rawValue: 1), 0)
+    private func captureSnippetDelivery() -> TerminalInputDelivery? {
+        guard tabs.indices.contains(selTab) else { return nil }
+        let tab = tabs[selTab]
+        let selection = selectionRevision
+        let workspace = selWs
+        let focusRevision = workspace?.focusRevision
+        let wasBroadcast = workspace?.broadcast == true
+        let revision = workspace?.broadcastRevision
+        let focused = workspace?.focusedLeaf?.wsLeafId
+        let targets: [TermTab]
+        if let workspace {
+            targets = wasBroadcast ? workspace.broadcastTargets
+                : workspace.focusedLeaf.map { [$0] } ?? []
+        } else { targets = [tab] }
+        let panes = targets.compactMap { leaf in leaf.session.map { (leaf.wsLeafId, $0) } }
+        guard panes.count == targets.count, !panes.isEmpty else { return nil }
+        let sessionRevisions = targets.map { $0.sessionRevision }
+        return TerminalInputDelivery(panes: panes) { [weak self, weak tab, weak workspace] in
+            guard let self, let tab, self.tabs.indices.contains(self.selTab),
+                  self.tabs[self.selTab] === tab, self.selectionRevision == selection,
+                  targets.map({ $0.sessionRevision }) == sessionRevisions else { return false }
+            if let workspace {
+                guard self.selWs === workspace, workspace.broadcast == wasBroadcast,
+                      workspace.broadcastRevision == revision else { return false }
+                let current = wasBroadcast ? workspace.broadcastTargets
+                    : workspace.focusedLeaf.map { [$0] } ?? []
+                guard wasBroadcast || (workspace.focusedLeaf?.wsLeafId == focused
+                      && workspace.focusRevision == focusRevision),
+                      current.count == targets.count else { return false }
+                return zip(current, targets).allSatisfy { a, b in
+                    a === b && a.session === panes.first(where: { $0.0 == a.wsLeafId })?.1
+                }
             }
-            sent = true
+            return self.selWs == nil && tab.session === panes[0].1
         }
-        if !sent {
-            let a = NSAlert()
-            a.messageText = L("没有活动终端")
-            DialogRegistry.shared.present(alert: a, kind: "toast",
-                                          in: self) { _ in }
+    }
+    /// Busy/unknown input always requires an explicit confirmation, including
+    /// single-pane paste. Broadcast additionally lists its exact target scope.
+    private func deliverSnippet(_ text: String, run: Bool,
+                                delivery: TerminalInputDelivery) {
+        guard delivery.valid else {
+            snippetFeedback(L("发送已取消：目标或输入状态发生变化")); return
+        }
+        let confirm = delivery.scope.needsConfirmation || delivery.scope.contexts.count > 1
+        let finish = { [weak self] in
+            if !delivery.deliver(text, run: run) {
+                self?.snippetFeedback(L("发送已取消：目标或输入状态发生变化"))
+            }
+        }
+        guard confirm else { finish(); return }
+        let alert = NSAlert()
+        alert.messageText = L("确认 Snippet 目标")
+        let workspace = selWs
+        let targetList = delivery.scope.contexts.map { context in
+            let title: String
+            if let workspace, let leaf = workspace.pages[context.pane] {
+                title = workspace.inputTargetTitle(leaf)
+            } else { title = tabs[selTab].wsHeadTitle }
+            return title + " · " + context.state.label
+        }.joined(separator: "\n")
+        alert.informativeText = (run ? L("粘贴并执行（追加回车）") : L("仅粘贴，不追加回车"))
+            + "\n" + L("忙碌或未知目标可能正在运行程序，请核实后发送。") + "\n\n" + targetList
+        alert.addButton(withTitle: L("发送"))
+        alert.addButton(withTitle: L("取消"))
+        DialogRegistry.shared.present(alert: alert, kind: "snip-bcast", in: self,
+                                      requiresExplicitAction: true) { ok in
+            if ok { finish() }
         }
     }
 
