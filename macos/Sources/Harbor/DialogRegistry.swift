@@ -15,6 +15,7 @@ final class DialogRegistry {
                  in window: NSWindow?,
                  done: @escaping (Bool) -> Void) {
         if let av = alert.accessoryView {
+            Self.sizeAccessory(av)
             registerFields(av)
         }
         /* SSH 启动的实例常无 key/main window —— 兜底任一顶窗，
@@ -30,6 +31,18 @@ final class DialogRegistry {
             done(r == .alertFirstButtonReturn)
         }
         tracked.append((alert.window, kind))
+    }
+
+    /// NSAlert consumes its accessory's frame. A zero-frame Auto Layout root
+    /// can have a valid fittingSize yet disappear entirely from the alert.
+    /// Resolve internal constraints before handing the root to AppKit's layout.
+    static func sizeAccessory(_ view: NSView) {
+        view.layoutSubtreeIfNeeded()
+        let fitting = view.fittingSize
+        view.setFrameSize(NSSize(width: max(view.frame.width, ceil(fitting.width)),
+                                 height: max(view.frame.height, ceil(fitting.height))))
+        view.translatesAutoresizingMaskIntoConstraints = true
+        view.layoutSubtreeIfNeeded()
     }
 
     private func registerFields(_ v: NSView) {
