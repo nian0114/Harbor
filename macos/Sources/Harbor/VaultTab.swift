@@ -24,6 +24,7 @@ final class VaultTab: TermTab {
     private var forwardPage: ForwardPage?
     private var sharePage: SharePage?
     private var accountPage: AccountPage?
+    private var sessionsPage: SessionsPage?
 
     init() {
         super.init(title: L("Vault"), view: NSView())
@@ -96,6 +97,14 @@ final class VaultTab: TermTab {
         forwardPage?.removeFromSuperview(); forwardPage = nil
         sharePage?.removeFromSuperview(); sharePage = nil
         accountPage?.removeFromSuperview(); accountPage = nil
+        sessionsPage?.removeFromSuperview(); sessionsPage = nil
+        if sec == "sessions" {
+            let page = SessionsPage(frame: area.bounds, owner: view.window as? MainWindow)
+            page.autoresizingMask = [.width, .height]
+            area.addSubview(page)
+            sessionsPage = page
+            return
+        }
         if sec == "hosts" {
             let p = HostsPage(frame: area.bounds)
             p.autoresizingMask = [.width, .height]

@@ -76,3 +76,6 @@ python3 scripts/capture-ui-diff/capture.py app
 - 运行失败会移除该 ID 的旧主图和 sheet，防止将旧图误认为新图；不会改动其他 ID/平台的结果。只要本批有 blocked，退出码为 1。
 
 缺少本地 SSH/RDP/VNC/Relay 服务、场景驱动步骤或平台不适用时记录 blocked，等待决定补 dev hook、补测试服务还是标记入口缺失。
+
+
+`SM-72` 额外登记为本版本已确认新增的 macOS Sessions 页面变体（1400×900）。原型仍是 Android 参考，manifest 的 `platform_variant` 明确区分。macOS 配方使用真实 Local/Workspace Tab，验证卡片切换、忙碌/结束状态、关闭取消、确认期间重排不误关、空态和 Local/Workspace 新建入口；另存 `SM-72-empty.png`。`SM-67` 的附加回归通过真实 SSH/RDP/VNC 夹具补四类会话列表图，不把共享服务缺失的状态伪造为已验证。

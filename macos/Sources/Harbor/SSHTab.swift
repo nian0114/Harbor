@@ -6,6 +6,12 @@ import HarborKit
 /// 布局对齐 linux hb-connect-view.c：头部图标+名称、步骤节点行、
 /// 日志卡片、关闭/重新开始按钮；失败时红色卡片（标题/详情/编辑主机/重试）。
 final class SSHTab: TermTab, ConnDelegate {
+    override var sessionListState: SessionListState {
+        if conn.reconnectPending { return .reconnecting }
+        if failed { return .failed }
+        return super.sessionListState
+    }
+    override var sessionListIcon: String { conn.hostOS.isEmpty ? "generic" : conn.hostOS }
     let conn: ConnCtl
     private var stageView: NSView?
     private var stageLines = ""
@@ -274,7 +280,7 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     func connConnected(_ c: ConnCtl) {
         statusDot = Theme.dotOk
-        ended = false
+        ended = false; failed = false
         stageView?.removeFromSuperview(); stageView = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
