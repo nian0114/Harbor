@@ -259,8 +259,9 @@ final class DevServer {
         case "hier":    return cmdHier(arg)
         case "dialogs": return DialogRegistry.shared.json
         case "dialog-fill":
-            let kv = arg.split(separator: " ", maxSplits: 1)
-            guard kv.count == 2,
+            // Empty base64 represents clearing a field, not a missing payload.
+            let kv = arg.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+            guard kv.count == 2, !kv[0].isEmpty,
                   let d = Data(base64Encoded: String(kv[1])),
                   let txt = String(data: d, encoding: .utf8) else {
                 return "ERR usage: dialog-fill <field> <base64>" }
