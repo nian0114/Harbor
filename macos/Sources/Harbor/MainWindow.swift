@@ -336,6 +336,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if let hostId, let o = Vault.shared.get(hostId) {
             let proto = hb_obj_get_str(o, "proto").str
             hb_obj_free(o)
+            if proto == "local" {
+                newLocalTab()
+                return
+            }
             if proto == "rdp" || proto == "vnc" {
                 openDesktop(hostId: hostId, title: title)
                 return

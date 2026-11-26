@@ -12,7 +12,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let modalTitle: String
 
     private let aliasF = NSTextField()
-    private let protoP = NSPopUpButton()          // ssh / rdp / vnc
+    private let protoP = NSPopUpButton()          // local is editable only for existing Local records
     private let addrF = NSTextField()
     private let portF = NSTextField()
     private let userF = NSTextField()
@@ -263,8 +263,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private var isDesktop: Bool {
         ["rdp", "vnc"].contains(selProto)
     }
+    private var protocols: [String] {
+        ["ssh", "rdp", "vnc"] + (orig?.proto == "local" ? ["local"] : [])
+    }
+    private var isLocal: Bool { selProto == "local" }
     private var selProto: String {
-        ["ssh", "rdp", "vnc"][max(0, protoP.indexOfSelectedItem)]
+        protocols[safe: protoP.indexOfSelectedItem] ?? "ssh"
     }
 
     /// 布局所有字段（内容宽度固定为表单宽）。
@@ -276,7 +280,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         // 第 1 行：类型 | 别名
         let prevSel = protoP.indexOfSelectedItem
         protoP.removeAllItems()
-        protoP.addItems(withTitles: ["SSH", "RDP", "VNC"])
+        protoP.addItems(withTitles: protocols.map { $0 == "local" ? "Local" : $0.uppercased() })
         protoP.selectItem(at: max(0, prevSel))
         protoP.target = self; protoP.action = #selector(protoChanged)
         protoP.setAccessibilityIdentifier("hf-proto")
@@ -286,31 +290,44 @@ final class HostForm: NSView, NSTextFieldDelegate {
             (L("别名"), styleInput(aliasF, placeholder: "my-server"), 1, nil)
         )
 
-        // 第 2 行：地址 (2) | 端口 (1)
-        addrF.setAccessibilityIdentifier("hf-address")
-        portF.setAccessibilityIdentifier("hf-port")
-        let defPort = selProto == "rdp" ? "3389" : selProto == "vnc" ? "5901" : "22"
-        fieldRow(
-            (L("地址"), styleInput(addrF, placeholder: "10.0.0.5"), 2, "addr"),
-            (L("端口"), styleInput(portF, placeholder: defPort), 1, "port")
-        )
+        if !isLocal {
+            // 第 2 行：地址 (2) | 端口 (1)
+            addrF.setAccessibilityIdentifier("hf-address")
+            portF.setAccessibilityIdentifier("hf-port")
+            let defPort = selProto == "rdp" ? "3389" : selProto == "vnc" ? "5901" : "22"
+            fieldRow(
+                (L("地址"), styleInput(addrF, placeholder: "10.0.0.5"), 2, "addr"),
+                (L("端口"), styleInput(portF, placeholder: defPort), 1, "port")
+            )
 
-        // 第 3 行：用户名 | 分组
-        userF.setAccessibilityIdentifier("hf-user")
-        reloadGroups()
-        groupP.setAccessibilityIdentifier("hf-group")
-        fieldRow(
-            (L("用户名"), styleInput(userF, placeholder: "root"), 1, nil),
-            (L("分组"), styleSelect(groupP), 1, nil)
-        )
+            // 第 3 行：用户名 | 分组
+            userF.setAccessibilityIdentifier("hf-user")
+            reloadGroups()
+            groupP.setAccessibilityIdentifier("hf-group")
+            fieldRow(
+                (L("用户名"), styleInput(userF, placeholder: "root"), 1, nil),
+                (L("分组"), styleSelect(groupP), 1, nil)
+            )
+        } else {
+            reloadGroups()
+            groupP.setAccessibilityIdentifier("hf-group")
+            field(L("分组"), styleSelect(groupP))
+            let hint = NSTextField(wrappingLabelWithString:
+                L("使用本机默认登录 shell，无需远程地址、端口或 SSH 认证。"))
+            hint.font = .systemFont(ofSize: 12)
+            hint.hbText = "text3"
+            field("", hint, h: 36)
+        }
 
         if isDesktop {
             buildDesktopSections()
-        } else {
+        } else if !isLocal {
             buildSshSections()
         }
 
-        if !isDesktop {
+        if isLocal {
+            buildColorAndTags()
+        } else if !isDesktop {
             buildAdvanced()
         } else {
             buildAdvancedDesktop()
@@ -440,9 +457,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
 
     private func buildColorAndTags() {
+        let previous = colorP.indexOfSelectedItem
         colorP.removeAllItems()
         colorP.addItems(withTitles: [L("无"), "red", "orange", "amber",
                                      "green", "blue", "pink", "purple"])
+        colorP.selectItem(at: max(0, previous))
         colorP.setAccessibilityIdentifier("hf-color")
         tagsF.setAccessibilityIdentifier("hf-tags")
         fieldRow(
@@ -531,7 +550,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
     @objc private func protoChanged() {
         let p = Int(portF.stringValue)
-        if p == nil || [22, 3389, 5901].contains(p ?? 0) {
+        if p == nil || [0, 22, 3389, 5901].contains(p ?? 0) {
             portF.stringValue = ""
         }
         rebuild(); validate()
@@ -795,21 +814,21 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     private func validate() {
         var errs: [String: String] = [:]
-        if addrF.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
+        if !isLocal, addrF.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
             errs["addr"] = L("地址必填")
         }
-        if !portF.stringValue.isEmpty {
+        if !isLocal, !portF.stringValue.isEmpty {
             if Int(portF.stringValue) == nil {
                 errs["port"] = L("端口须为数字")
             } else if !(1...65535).contains(Int(portF.stringValue)!) {
                 errs["port"] = L("端口须为 1–65535")
             }
         }
-        if !keepF.stringValue.isEmpty,
+        if !isLocal, !isDesktop, !keepF.stringValue.isEmpty,
            (Int(keepF.stringValue) ?? -1) < 0 {
             errs["keep"] = L("保活须 ≥0")
         }
-        if jumpCycle() { errs["jump"] = L("跳板链形成环") }
+        if !isLocal, !isDesktop, jumpCycle() { errs["jump"] = L("跳板链形成环") }
         for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
         saveBtn.isEnabled = errs.isEmpty
         if Set(errs.keys) != errShown {
@@ -829,7 +848,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     func fill(_ h: HostRec) {
         orig = h
         rebuild()
-        protoP.selectItem(at: ["ssh", "rdp", "vnc"]
+        protoP.selectItem(at: protocols
             .firstIndex(of: h.proto) ?? 0)
         rebuild()
         hadDsecret = Vault.shared.secret(h.id, "password") != nil
@@ -874,6 +893,17 @@ final class HostForm: NSView, NSTextFieldDelegate {
         h.tags = tagsF.stringValue.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+        h.color = ["", "red", "orange", "amber", "green", "blue",
+                   "pink", "purple"][max(0, colorP.indexOfSelectedItem)]
+        if isLocal {
+            // Network-only fields are hidden, so preserve their original
+            // values rather than overwriting them with uninitialized widgets.
+            var local = orig ?? h
+            local.name = h.name; local.group = h.group
+            local.tags = h.tags; local.color = h.color
+            local.proto = "local"; local.port = 0
+            return local
+        }
         let ai = max(0, authP.indexOfSelectedItem)
         h.auth = ["auto", "password", "key", "agent", "none"][ai]
         h.keyId = keyIds.indices.contains(keyP.indexOfSelectedItem)
@@ -883,8 +913,6 @@ final class HostForm: NSView, NSTextFieldDelegate {
         h.snippetId = snippetP.indexOfSelectedItem > 0
             ? snippetP.selectedItem?.title ?? "" : ""
         h.keepalive = Int(keepF.stringValue) ?? -1
-        h.color = ["", "red", "orange", "amber", "green", "blue",
-                   "pink", "purple"][max(0, colorP.indexOfSelectedItem)]
         h.proto = selProto
         let dport = Int(portF.stringValue)
         h.port = dport ?? (selProto == "rdp" ? 3389
@@ -902,9 +930,13 @@ final class HostForm: NSView, NSTextFieldDelegate {
         return h
     }
     @objc private func save() {
+        validate()
+        guard saveBtn.isEnabled else { NSSound.beep(); return }
         let h = rec
-        guard !h.address.isEmpty else { NSSound.beep(); return }
-        if isDesktop {
+        if isLocal {
+            pwF.stringValue = ""; dpwF.stringValue = ""
+            onSave?(h, nil)
+        } else if isDesktop {
             let pw = dpwF.stringValue.isEmpty ? nil : dpwF.stringValue
             dpwF.stringValue = ""
             if dpwCleared, !h.id.isEmpty {

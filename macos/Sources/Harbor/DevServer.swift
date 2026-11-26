@@ -765,6 +765,7 @@ final class DevServer {
                 item["items"] = popup.itemTitles
                 item["selected"] = popup.indexOfSelectedItem
             }
+            if let control = view as? NSControl { item["enabled"] = control.isEnabled }
             return item
         }
         let data = (try? JSONSerialization.data(withJSONObject: info)) ?? Data()
@@ -1271,6 +1272,7 @@ final class DevServer {
             free(sv)
             arr.append(["id": hb_obj_id(o).str,
                         "name": hb_obj_get_str(o, "name").str,
+                        "proto": hb_obj_get_str(o, "proto").str,
                         "address": hb_obj_get_str(o, "address").str,
                         "port": hb_obj_get_int(o, "port", 22),
                         "user": hb_obj_get_str(o, "user").str,
@@ -1279,6 +1281,11 @@ final class DevServer {
                         "auth": hb_obj_get_str(o, "auth").str,
                         "key_id": hb_obj_get_str(o, "key_id").str,
                         "identity_file": hb_obj_get_str(o, "identity_file").str,
+                        "keepalive": hb_obj_get_int(o, "keepalive", -1),
+                        "color": hb_obj_get_str(o, "color").str,
+                        "domain": hb_obj_get_str(o, "domain").str,
+                        "tunnel": hb_obj_get_str(o, "tunnel").str,
+                        "via": hb_obj_get_str(o, "via").str,
                         "tags": tags, "jump": jumps])
             hb_obj_free(o)
         }

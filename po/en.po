@@ -1963,6 +1963,9 @@ msgstr "Group “%@” is available in the host editor"
 msgid "创建分组失败"
 msgstr "Failed to create group"
 
+msgid "使用本机默认登录 shell，无需远程地址、端口或 SSH 认证。"
+msgstr "Uses the default local login shell. No remote address, port or SSH authentication is needed."
+
 #: linux/src/hb-host-form.c:210
 msgid "+ 添加跳板"
 msgstr "+ Add jump host"
