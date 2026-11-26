@@ -377,10 +377,10 @@ final class ForwardPage: NSView {
 
     @objc private func onNew() { openForm(obj: nil) }
     @objc private func onStartAll() {
-        for o in objs { mgr.start(hb_obj_id(o).str) }
+        mgr.performBatch(ids: objs.map { hb_obj_id($0).str }, starting: true, from: self)
     }
     @objc private func onStopAll() {
-        for o in objs { mgr.stop(hb_obj_id(o).str) }
+        mgr.performBatch(ids: objs.map { hb_obj_id($0).str }, starting: false, from: self)
     }
     @objc private func onExport() {
         guard let v = Vault.shared.vault else { return }

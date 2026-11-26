@@ -5887,3 +5887,27 @@ msgstr "Permissions updated for %d items"
 #: macos/Sources/Harbor/SftpView.swift
 msgid "请输入 000–777 范围内的八进制权限"
 msgstr "Enter octal permissions between 000 and 777"
+
+#: macos/Sources/Harbor/ForwardMgr.swift
+msgid "没有可操作的转发规则"
+msgstr "No forwarding rules to operate on"
+
+#: macos/Sources/Harbor/ForwardMgr.swift
+msgid "批量启动等待结束"
+msgstr "Batch start wait ended"
+
+#: macos/Sources/Harbor/ForwardMgr.swift
+msgid "批量启动结果"
+msgstr "Batch start results"
+
+#: macos/Sources/Harbor/ForwardMgr.swift
+msgid "批量启动已提交"
+msgstr "Batch start submitted"
+
+#: macos/Sources/Harbor/ForwardMgr.swift
+msgid "批量停止结果"
+msgstr "Batch stop results"
+
+#: macos/Sources/Harbor/ForwardMgr.swift
+msgid "共 %d 条：%d 条监听中，%d 条连接中，%d 条失败，%d 条已停止"
+msgstr "%d total: %d listening, %d connecting, %d failed, %d stopped"

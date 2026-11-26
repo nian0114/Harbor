@@ -655,6 +655,93 @@ def verify_mac_sftp_operation_results(n, dev, data):
     return {'sftp_chmod_actual_mode_invalid_input_context_and_partial_failure': 'passed'}
 
 
+def verify_mac_forward_batch(dev, data, variables):
+    import socket
+    from fixtures import Gate
+    server = variables['ssh_server']
+    gate = Gate(server.port, delay=3)
+    dev.resources.callback(gate.close)
+    def identifier(raw):
+        return re.search(r'\bid=(\S+)', raw)[1]
+    dev('setfield ' + variables['ssh_host'] + '|proto=ssh')
+    slow_host = identifier(dev(f'mkobj host|name=Delayed batch carrier|proto=ssh|address=127.0.0.1|port={gate.port}#i|user={server.user}|auth=key|identity_file={server.key}'))
+    invalid_host = identifier(dev('mkobj host|name=Invalid batch carrier|proto=local'))
+    known = data / 'batch_known_hosts'
+    known.write_text(f'[127.0.0.1]:{gate.port} {server.public}\n')
+    dev('select-sidebar 4')
+    dev('known-import ' + str(known))
+    wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'known-import' for d in json.loads(raw)))
+    dev('dialog-press 关闭')
+    dev('select-sidebar 2')
+    slow_rule = dev('fwd-add dynamic 127.0.0.1 0 - 0 ' + slow_host).strip()
+    bad_rule = dev('fwd-add dynamic 127.0.0.1 0 - 0 ' + invalid_host).strip()
+    rules = (variables['forward'], slow_rule, bad_rule)
+    def clear():
+        for _ in range(30):
+            if not json.loads(dev('toast-state')): return
+            dev('ui-click id=operation-toast')
+        raise RuntimeError('Batch cards could not be cleared')
+    def menu(index):
+        dev('click fwd-menu')
+        wait_state(dev, 'ui-info class=VMenuItem', lambda raw: bool(json.loads(raw)))
+        dev('ui-click id=vmenu-item-' + str(index))
+    def feedback(title):
+        states = json.loads(wait_state(dev, 'toast-state', lambda raw: any(
+            row['body'].startswith(title) for row in json.loads(raw))))
+        return next(row for row in states if row['body'].startswith(title))
+    def capture(suffix):
+        target = Path(__file__).resolve().parents[2] / f'.shots/ui-fixes-macos/macos/SM-125-{suffix}.png'
+        time.sleep(.35)
+        dev('snapshot-ui ' + str(target))
+    clear()
+    menu(1)
+    submitted = feedback('批量启动已提交')
+    if '1 条失败' not in submitted['body'] or '0 条连接中' in submitted['body']:
+        raise RuntimeError('Batch submission falsely reported all rules started: ' + str(submitted))
+    # Destroy the original page while a real delayed handshake is pending.
+    dev('select-sidebar 1')
+    wait_state(dev, 'fwd-mgr', lambda raw: all(rule + ' listening' in raw for rule in rules[:2]))
+    finished = feedback('批量启动结果')
+    if finished['kind'] != 'err' or '2 条监听中，0 条连接中，1 条失败，0 条已停止' not in finished['body']:
+        raise RuntimeError('Mixed batch completion was lost or miscounted after page navigation: ' + str(finished))
+    capture('batch-cross-page')
+    dev('select-sidebar 2')
+    capture('batch-mixed')
+    ports = [int(re.search(r'state=listening port=(\d+)', line)[1])
+             for line in dev('fwd').splitlines() if 'state=listening port=' in line]
+    clear()
+    menu(2)
+    stopped = feedback('批量停止结果')
+    if '0 条监听中，0 条连接中，0 条失败，3 条已停止' not in stopped['body']:
+        raise RuntimeError('Stop-all summary did not reflect actual stopped states: ' + str(stopped))
+    wait_state(dev, 'fwd-mgr', lambda raw: all(rule + ' stopped' in raw for rule in rules))
+    for port in ports:
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(('127.0.0.1', port), timeout=.2): pass
+            except OSError: break
+            time.sleep(.05)
+        else: raise RuntimeError('Stop-all left a real forwarding listener open')
+    capture('batch-stopped')
+    # A later Stop supersedes a pending Start; delayed callbacks must not emit
+    # a stale "batch start results" card over that newer user action.
+    clear()
+    menu(1)
+    feedback('批量启动已提交')
+    menu(2)
+    feedback('批量停止结果')
+    clear()
+    dev('select-sidebar 1')
+    time.sleep(3.5)
+    if any(row['body'].startswith('批量启动结果') for row in json.loads(dev('toast-state'))):
+        raise RuntimeError('Superseded batch published a stale completion')
+    if not all(rule + ' stopped' in dev('fwd-mgr') for rule in rules):
+        raise RuntimeError('Superseded start restarted a stopped forward')
+    return {'forward_batch_real_mixed_results_survive_page_navigation': 'passed',
+            'forward_batch_stop_closes_real_listeners_and_suppresses_late_start': 'passed'}
+
+
 def verify_mac_host_write_results(dev, data):
     import sqlite3
     dev('select-sidebar 0')
@@ -2009,7 +2096,9 @@ def _verify_mac_behavior(n, dev, data, variables):
             time.sleep(.05)
         else:
             raise RuntimeError('Invalidated SSH carrier left its forwarding listener open')
-        return {'running_forward_invalidation_disables_rule_and_closes_listener': 'passed'}
+        result = {'running_forward_invalidation_disables_rule_and_closes_listener': 'passed'}
+        result.update(verify_mac_forward_batch(dev, data, variables))
+        return result
     if n in (14, 114):
         sftp = n == 114
         original_id = variables['ssh_host']
