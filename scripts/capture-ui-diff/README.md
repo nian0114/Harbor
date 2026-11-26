@@ -93,4 +93,6 @@ python3 scripts/capture-ui-diff/capture.py app
 
 `SM-12` 另用 SQLite 失败注入验证保存失败保留编辑、同 ID 重试及复制失败不新增记录，保存失败态另存 `SM-12-write-error.png`。`SM-113` 按基线核对公钥复制，并比对系统剪贴板与 Vault 的真实 public 字段；`SM-123` 验证取消原生导出面板不提示成功。导出文件实际写入及写入失败反馈有隔离文件回归；原生远程保存面板的“确认后完成导出”尚未自动验证，失败尝试保留在 fixes-66…69，不计为通过证据。
 
+`SM-89` 使用真实 SSH 承载的运行中转发规则，验证删除失败保留监听、删除后停止，以及切到其他页面后 Undo 恢复规则并重新进入 listening，避免撤销能力依赖已销毁的转发页。
+
 运行 `python3 scripts/capture-ui-diff/tests/test_cleanup.py` 可验证 PTY 退出时迟到的 shell history 写入不会把有效 PNG 误记为 blocked；临时目录只对 ENOTEMPTY/EBUSY 做有时限重试，权限错误仍报告失败。

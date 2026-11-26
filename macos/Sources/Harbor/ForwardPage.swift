@@ -367,7 +367,7 @@ final class ForwardPage: NSView {
             guard ok, let self else { return }
             DeletionFeedback.delete(id: id, type: "forward", title: desc, from: self,
                 onDeleted: { self.mgr.stop(id) },
-                onUndo: { [weak self] in if wasEnabled { self?.mgr.start(id) } },
+                onUndo: { [manager = self.mgr] in if wasEnabled { manager.start(id) } },
                 didChange: { [weak self] in self?.fillRows() })
         }
     }
