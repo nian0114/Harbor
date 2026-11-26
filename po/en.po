@@ -5791,3 +5791,35 @@ msgstr "Delete the fingerprint for %@? The next connection will request fingerpr
 #: macos/Sources/Harbor/OperationFeedback.swift
 msgid "Harbor · 现在"
 msgstr "Harbor · Now"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "%@ (副本)"
+msgstr "%@ (Copy)"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "复制主机失败"
+msgstr "Could not duplicate host"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "已复制为「%@」，可继续编辑"
+msgstr "Duplicated as “%@”; you can continue editing"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "保存主机失败，请重试"
+msgstr "Could not save host. Please try again."
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "主机字段已保存，但密码未保存，请重新输入后重试"
+msgstr "Host fields were saved, but the password was not. Enter it again and retry."
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "主机已创建"
+msgstr "Host created"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "主机已更新"
+msgstr "Host updated"
+
+#: macos/Sources/Harbor/HostsPage.swift macos/Sources/Harbor/HostForm.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "清除密码失败，请重试"
+msgstr "Could not clear the password. Please try again."

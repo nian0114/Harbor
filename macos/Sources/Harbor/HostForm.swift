@@ -68,6 +68,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     override func cancelOperation(_ sender: Any?) { cancel() }
     var initialField: NSTextField { aliasF }
+    func restorePasswordForRetry(_ password: String?) {
+        guard let password else { return }
+        if isDesktop { dpwF.stringValue = password }
+        else { pwF.stringValue = password }
+    }
 
     /// 内容布局游标
     private var y: CGFloat = 0
@@ -976,8 +981,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
             let pw = dpwF.stringValue.isEmpty ? nil : dpwF.stringValue
             dpwF.stringValue = ""
             if dpwCleared, !h.id.isEmpty {
-                Vault.shared.vault.map {
-                    _ = hb_vault_set_secret($0, h.id, "password", nil)
+                guard let vault = Vault.shared.vault,
+                      hb_vault_set_secret(vault, h.id, "password", nil) == HB_OK else {
+                    OperationFeedback.info(L("清除密码失败，请重试"), in: self, kind: .err)
+                    return
                 }
             }
             onSave?(h, pw)
@@ -987,7 +994,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
             onSave?(h, pw)
         }
     }
-    @objc private func cancel() { onCancel?() }
+    @objc private func cancel() {
+        pwF.stringValue = ""; dpwF.stringValue = ""
+        onCancel?()
+    }
 }
 
 /// 原型 .field input/select 容器：圆角 8、#fbfcfd 底、1px 描边。

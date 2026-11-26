@@ -5,12 +5,20 @@ import ObjectiveC
 
 /// 主机库：vault "host" 对象 ↔ HostRec。
 final class HostStore {
+    private let vault: OpaquePointer?
+    init(vault: OpaquePointer? = Vault.shared.vault) { self.vault = vault }
     var hosts: [HostRec] = []
     var objs: [String: OpaquePointer] = [:]   // id → live obj（编辑后 put）
     func reload() {
         objs.values.forEach { hb_obj_free($0) }
         objs.removeAll(); hosts.removeAll()
-        for o in Vault.shared.list("host") {
+        guard let vault else { return }
+        var objects: UnsafeMutablePointer<OpaquePointer?>?
+        var count = 0
+        guard hb_vault_list(vault, "host", &objects, &count) == HB_OK else { return }
+        defer { free(objects) }
+        for index in 0..<count {
+            guard let o = objects?[index] else { continue }
             let id = hb_obj_id(o).str
             var h = HostRec(id: id)
             h.name = hb_obj_get_str(o, "name").str
@@ -41,8 +49,15 @@ final class HostStore {
         }
     }
     /// 把 HostRec 写回其对象（编辑或新建）。
-    func apply(_ h: HostRec) -> OpaquePointer {
-        let o = objs[h.id] ?? hb_obj_new("host")!
+    func apply(_ h: HostRec) -> OpaquePointer? {
+        guard let vault else { return nil }
+        var candidate: OpaquePointer?
+        if h.id.isEmpty { candidate = hb_obj_new("host") }
+        else {
+            guard hb_vault_get(vault, h.id, &candidate) == HB_OK else { return nil }
+        }
+        guard let o = candidate else { return nil }
+        guard !hb_obj_tombstone(o), hb_obj_type(o).str == "host" else { hb_obj_free(o); return nil }
         hb_obj_set_str(o, "name", h.name)
         hb_obj_set_str(o, "proto", h.proto.isEmpty ? "ssh" : h.proto)
         hb_obj_set_str(o, "address", h.address)
@@ -67,8 +82,8 @@ final class HostStore {
         defer { jumps.forEach { free($0) } }
         hb_obj_set_strv(o, "jump", jumps.map { UnsafePointer($0) },
                             jumps.count)
-        Vault.shared.put(o)
-        objs[hb_obj_id(o).str] = o
+        guard hb_vault_put(vault, o) == HB_OK else { hb_obj_free(o); return nil }
+        if let previous = objs.updateValue(o, forKey: hb_obj_id(o).str) { hb_obj_free(previous) }
         return o
     }
     deinit { objs.values.forEach { hb_obj_free($0) } }
@@ -668,7 +683,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         guard var h = store.hosts.first(where: { $0.id == id })
         else { return false }
         h.group = group
-        _ = store.apply(h); reload()
+        guard store.apply(h) != nil else { return false }
+        reload()
         return true
     }
     /// dev hook：选中并请求删除（仍需前置确认）。
@@ -873,10 +889,18 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     @objc private func ctxEdit() { selHost().map { editHost($0) } }
     @objc private func ctxInfo() { selHost().map { showDrawer($0) } }
     @objc private func ctxDup() {
-        guard var h = selHost() else { return }
-        h.id = ""; h.name += L(" 副本")
-        _ = store.apply(h)
+        guard let h = selHost() else { return }
+        duplicateHost(h)
+    }
+    private func duplicateHost(_ host: HostRec) {
+        var copy = host
+        copy.id = ""; copy.name = String(format: L("%@ (副本)"), host.label)
+        guard store.apply(copy) != nil else {
+            OperationFeedback.info(L("复制主机失败"), in: self, kind: .err); return
+        }
+        closeDrawer()
         reload()
+        OperationFeedback.info(String(format: L("已复制为「%@」，可继续编辑"), copy.name), in: self)
     }
     @objc private func ctxDel() {
         guard let h = selHost() else { return }
@@ -1100,12 +1124,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         d.onConnect = { [weak self] hh in
             self?.closeDrawer(); self?.onConnect?(hh)
         }
-        d.onEdit = { [weak self] hh in self?.editHost(hh) }
+        d.onEdit = { [weak self] hh in self?.closeDrawer(); self?.editHost(hh) }
         d.onDup = { [weak self] hh in
             guard let self else { return }
-            var c = hh; c.id = ""; c.name += L(" 副本")
-            _ = self.store.apply(c)
-            self.closeDrawer(); self.reload()
+            self.duplicateHost(hh)
         }
         d.onSftp = { [weak self] hh in self?.onSftp?(hh.id) }
         d.onDel = { [weak self] hh in
@@ -1148,13 +1170,24 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640),
                             title: h == nil ? "New host" : L("编辑主机"))
         if let h { form.fill(h) }
-        form.onSave = { [weak self] rec, pw in
-            let o = self?.store.apply(rec)
-            if let o, let pw {
-                Vault.shared.setSecret(hb_obj_id(o).str, "password", pw)
+        form.onSave = { [weak self, weak form] rec, pw in
+            guard let self else { return }
+            guard let object = self.store.apply(rec) else {
+                form?.restorePasswordForRetry(pw)
+                OperationFeedback.info(L("保存主机失败，请重试"), in: self, kind: .err); return
             }
-            self?.reload()
+            if let pw, let vault = Vault.shared.vault,
+               hb_vault_set_secret(vault, hb_obj_id(object), "password", pw) != HB_OK {
+                var saved = rec; saved.id = hb_obj_id(object).str
+                form?.fill(saved)
+                form?.restorePasswordForRetry(pw)
+                self.reload()
+                OperationFeedback.info(L("主机字段已保存，但密码未保存，请重新输入后重试"), in: self, kind: .err)
+                return
+            }
+            self.reload()
             w.endSheet(sheet)
+            OperationFeedback.info(rec.id.isEmpty ? L("主机已创建") : L("主机已更新"), in: self)
         }
         form.onCancel = { w.endSheet(sheet) }
         sheet.contentView = form
