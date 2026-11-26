@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import CHarbor
+import HarborKit
 @testable import Harbor
 
 final class TerminalInputDeliveryTests: XCTestCase {
@@ -23,9 +24,38 @@ final class TerminalInputDeliveryTests: XCTestCase {
     private func session() -> Session {
         Session(shell: "/bin/cat", rows: 24, cols: 80, scrollback: 100)
     }
+    /// Authorization intentionally rejects a changing foreground/revision.
+    /// Prove cat has read and echoed a complete line before capturing its scope.
+    private func waitForReady(_ sessions: [Session]) -> Bool {
+        let marker = "scope-fixture-ready"
+        for session in sessions {
+            let line = marker + "\n"
+            line.withCString { hb_session_write(session.sess, $0, line.utf8.count) }
+        }
+        let panes = sessions.map { _ in UUID() }
+        let ready = expectation(description: "cat fixtures have stable input contexts")
+        let deadline = Date().addingTimeInterval(3)
+        var previous: [TerminalInputContext] = []
+        var samples = 0, success = false
+        func poll() {
+            let current = zip(sessions, panes).map { $0.inputContext(pane: $1) }
+            let echoed = sessions.allSatisfy { screen($0).components(separatedBy: marker).count >= 3 }
+            if echoed && current.allSatisfy({ $0.state == .busy }) && current == previous { samples += 1 }
+            else { samples = 0 }
+            previous = current
+            if samples >= 2 { success = true; ready.fulfill() }
+            else if Date() >= deadline { ready.fulfill() }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll) }
+        }
+        poll()
+        wait(for: [ready], timeout: 4)
+        XCTAssertTrue(success, "PTY fixtures never reached stable busy input contexts")
+        return success
+    }
     func testChangedSelectionOrEndedPeerCancelsWholeDelivery() throws {
         let first = session(), second = session()
         defer { first.close(); second.close() }
+        guard waitForReady([first, second]) else { return }
         var current = true
         let delivery = try XCTUnwrap(TerminalInputDelivery(
             panes: [(UUID(), first), (UUID(), second)], isCurrent: { current }))
@@ -40,6 +70,7 @@ final class TerminalInputDeliveryTests: XCTestCase {
     func testDeliveryUsesCapturedSessionsOnceAndPreservesPasteDefault() throws {
         let first = session(), second = session()
         defer { first.close(); second.close() }
+        guard waitForReady([first, second]) else { return }
         let delivery = try XCTUnwrap(TerminalInputDelivery(
             panes: [(UUID(), first), (UUID(), second)], isCurrent: { true }))
         XCTAssertTrue(delivery.scope.needsConfirmation) // cat is a busy program
