@@ -5911,3 +5911,19 @@ msgstr "Batch stop results"
 #: macos/Sources/Harbor/ForwardMgr.swift
 msgid "共 %d 条：%d 条监听中，%d 条连接中，%d 条失败，%d 条已停止"
 msgstr "%d total: %d listening, %d connecting, %d failed, %d stopped"
+
+#: macos/Sources/Harbor/TerminalView.swift
+msgid "终端命令输入"
+msgstr "Terminal command input"
+
+#: macos/Sources/Harbor/TerminalView.swift
+msgid "只读终端；可阅读输出，不能向远端输入"
+msgstr "Read-only terminal. Output can be read; input cannot be sent to the remote host."
+
+#: macos/Sources/Harbor/TerminalView.swift
+msgid "会话已结束；仍可阅读和选择输出"
+msgstr "The session has ended. Output can still be read and selected."
+
+#: macos/Sources/Harbor/TerminalView.swift
+msgid "终端输出来自当前可见屏幕；聚焦后可直接输入命令"
+msgstr "Terminal output shows the visible screen. Focus here to enter commands."

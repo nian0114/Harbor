@@ -485,8 +485,10 @@ def mac_recipe(n, dev, data):
 
 def verify_mac_behavior(n, dev, data, variables):
     toast_evidence = verify_mac_toast_presentation(n, dev)
+    terminal_evidence = verify_mac_terminal_accessibility(n, dev, data) if n in (16, 25, 27) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(toast_evidence)
+    result.update(terminal_evidence)
     if n in (9, 23, 25, 33, 67, 69):
         result.update(verify_mac_overlay_behavior(n, dev, data, variables))
     if n in (87, 88, 89, 90, 91):
@@ -508,6 +510,57 @@ def verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Cancelling public-key export falsely advertised success')
         result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
     return result
+
+
+def verify_mac_terminal_accessibility(n, dev, data):
+    import shlex
+    if n == 27:
+        dev('ws-focus-pane 0')
+    dev('find-close')
+    ready, received = data / 'terminal-focus-ready', data / 'terminal-focus-byte'
+    code = ('import os,tty,termios; '
+            'print("HARBOR-AX-READABLE",flush=True); '
+            'old=termios.tcgetattr(0); tty.setraw(0); '
+            f'open({str(ready)!r},"w").write("ready"); '
+            f'open({str(received)!r},"wb").write(os.read(0,1)); '
+            'termios.tcsetattr(0,termios.TCSADRAIN,old)')
+    dev('type python3 -c ' + shlex.quote(code) + r'\n')
+    wait_state(dev, 'state', lambda _: ready.exists())
+    if n == 27:
+        dev('ws-focus-pane 1')
+    dev('find-open')
+    dev('find-type HARBOR-AX')
+    wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'find-field')
+    dev('ui-click class=TerminalView')  # first workspace pane, or the single terminal
+    wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('class') == 'TerminalView')
+    dev('postkey space')  # a real window event, not the direct type/session hook
+    wait_state(dev, 'state', lambda _: received.exists() and received.stat().st_size > 0)
+    if received.read_bytes() != b' ':
+        raise RuntimeError('The first key after clicking output did not reach the original PTY')
+    fields = json.loads(dev('ui-info id=find-field'))
+    if not fields or fields[0]['text'] != 'HARBOR-AX':
+        raise RuntimeError('Output click left text input routed to the Find field')
+    states = json.loads(dev('ui-ax class=TerminalView'))
+    if not states or (n == 27 and len(states) != 2):
+        raise RuntimeError('Native AX did not expose the visible terminal panes')
+    for state in states:
+        if not state['element'] or state['role'] != 'AXTextArea' or not state['label'] or state['valueSettable']:
+            raise RuntimeError('Terminal is missing a safe native accessible text interface: ' + str(state))
+        if state['length'] != len(state['value'].encode('utf-16-le')) // 2:
+            raise RuntimeError('AX text length disagrees with its Unicode value')
+    focused = [state for state in states if state['focused']]
+    if len(focused) != 1 or 'HARBOR-AX-READABLE' not in focused[0]['value']:
+        raise RuntimeError('Focused AX element does not describe the PTY that received the first key')
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    (out / f'SM-{n:02}-ax.json').write_text(json.dumps(states, ensure_ascii=False, indent=2) + '\n')
+    dev('snapshot-ui ' + str(out / f'SM-{n:02}-focus.png'))
+    dev('find-close')
+    if n == 25:
+        dev('find-open')
+        dev('find-type Harbor')
+    return {'native_terminal_ax_role_label_unicode_text_and_focused_pane': 'passed',
+            'find_to_output_click_first_real_key_reaches_original_pty': 'passed',
+            'voiceover_spoken_navigation': 'not tested; native AX interfaces and keyboard input verified'}
 
 
 def verify_mac_palette_layout_and_toggle(dev, data):

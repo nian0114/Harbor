@@ -181,6 +181,7 @@ final class DevServer {
         case "snapshot-screen-notification": return cmdSnapshotScreen(arg, notifications: true)
         case "snapshot-screen-state": return screenShotState
         case "ui-info": return cmdUIInfo(arg)
+        case "ui-ax": return cmdUIAX(arg)
         case "toast-state":
             let cards = captureViews("class=SftpToast").compactMap { ($0 as? SftpToast)?.devState }
             let data = (try? JSONSerialization.data(withJSONObject: cards)) ?? Data()
@@ -775,6 +776,25 @@ final class DevServer {
             if let root = window.contentView { walk(root) }
         }
         return matches
+    }
+    /// Read the real native AX interfaces; does not synthesize accessible text.
+    private func cmdUIAX(_ selector: String) -> String {
+        let result: [[String: Any]] = captureViews(selector).map { view in
+            var item: [String: Any] = ["id": view.accessibilityIdentifier(),
+                "class": String(describing: type(of: view)), "element": view.isAccessibilityElement(),
+                "role": view.accessibilityRole()?.rawValue ?? "",
+                "label": view.accessibilityLabel() ?? "", "help": view.accessibilityHelp() ?? "",
+                "focused": view.isAccessibilityFocused(), "tooltip": view.toolTip ?? ""]
+            if let terminal = view as? TerminalView {
+                item["value"] = terminal.accessibilityValue() as? String ?? ""
+                item["length"] = terminal.accessibilityNumberOfCharacters()
+                item["visibleRange"] = NSStringFromRange(terminal.accessibilityVisibleCharacterRange())
+                item["valueSettable"] = terminal.isAccessibilitySelectorAllowed(#selector(terminal.setAccessibilityValue(_:)))
+            }
+            return item
+        }
+        return (try? JSONSerialization.data(withJSONObject: result))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     }
     private func cmdUIInfo(_ selector: String) -> String {
         let info: [[String: Any]] = captureViews(selector).map { view in
