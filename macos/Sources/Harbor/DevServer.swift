@@ -191,10 +191,11 @@ final class DevServer {
             let responder = window?.firstResponder
             let editor = responder as? NSTextView
             let control = editor?.isFieldEditor == true ? editor?.delegate as? NSView : responder as? NSView
-            let item: [String: Any] = [
+            var item: [String: Any] = [
                 "class": responder.map { String(describing: type(of: $0)) } ?? "",
                 "id": control?.accessibilityIdentifier() ?? "",
                 "window": window?.windowNumber ?? 0]
+            if let editor { item["selection"] = NSStringFromRange(editor.selectedRange()) }
             let data = (try? JSONSerialization.data(withJSONObject: item)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "{}"
         case "ui-windows":

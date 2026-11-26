@@ -590,6 +590,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             let f = NSTextField()
             f.placeholderString = ds[i] ?? ""
             f.stringValue = last[n] ?? ds[i] ?? ""
+            f.cell?.sendsActionOnEndEditing = false
+            f.target = a.buttons[0]
+            f.action = #selector(NSButton.performClick(_:))
+            f.setAccessibilityLabel(n)
             f.setAccessibilityIdentifier("snipvar-\(n)")
             l.translatesAutoresizingMaskIntoConstraints = false
             f.translatesAutoresizingMaskIntoConstraints = false

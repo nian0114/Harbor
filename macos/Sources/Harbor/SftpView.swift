@@ -1839,15 +1839,18 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 22))
         f.stringValue = initial
         f.placeholderString = field
+        f.setAccessibilityLabel(field)
         f.setAccessibilityIdentifier(accId)
         a.accessoryView = f
         a.addButton(withTitle: L("确定"))
         a.addButton(withTitle: L("取消"))
+        f.cell?.sendsActionOnEndEditing = false
+        f.target = a.buttons[0]
+        f.action = #selector(NSButton.performClick(_:))
         DialogRegistry.shared.present(alert: a, kind: accId,
                                       in: container.window) { ok in
             done(ok ? f.stringValue : nil)
         }
-        container.window?.makeFirstResponder(f)
     }
 
     // ---------- key / misc ----------
