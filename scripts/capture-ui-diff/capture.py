@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import argparse
+import errno
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import fcntl
@@ -289,12 +290,42 @@ def app_blocker(n, target):
     return None
 
 
+def cleanup_capture_directory(directory):
+    # PTY children can finish writing isolated shell history just after Harbor
+    # exits. Retry that bounded teardown race; surface permissions/other errors.
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            shutil.rmtree(directory)
+            return
+        except FileNotFoundError:
+            if not Path(directory).exists():
+                return
+        except OSError as error:
+            if error.errno not in (errno.ENOTEMPTY, errno.EBUSY):
+                raise
+            if time.monotonic() >= deadline:
+                raise
+        if time.monotonic() >= deadline:
+            raise OSError(errno.ENOTEMPTY, "Capture directory did not settle", str(directory))
+        time.sleep(.05)
+
+
+@contextmanager
+def capture_directory():
+    directory = tempfile.mkdtemp(prefix="hb-shot-", dir="/tmp")
+    try:
+        yield directory
+    finally:
+        cleanup_capture_directory(directory)
+
+
 def capture_one(n, output, capture):
     sheet = Path(f"{output}.sheet.png")
     output.unlink(missing_ok=True)
     sheet.unlink(missing_ok=True)
     try:
-        with tempfile.TemporaryDirectory(prefix="hb-shot-", dir="/tmp") as directory:
+        with capture_directory() as directory:
             data = Path(directory)
             staged = data / "shot.png"
             extra = capture(n, staged, data)
@@ -341,7 +372,6 @@ def write_blocked(out, matrix):
 
 
 def main():
-    from contextlib import ExitStack
 
     parser = argparse.ArgumentParser(description="Capture the Harbor UI baseline matrix.")
     parser.add_argument("target", choices=("all", "proto", "app"))
