@@ -131,6 +131,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             tab.view.removeFromSuperview()
         }
         sftpTab.sftp.resetAfterVaultWipe()
+        OperationFeedback.dismissAll(in: self)
         ForwardMgr.shared.stopAll()
         NotifyCenter.shared.clear()
         tabs = [vaultTab, sftpTab]
@@ -143,6 +144,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         let menu = NewTabMenu(window: self)
         tabCreationMenu = menu
         menu.present(relativeTo: strip.newButton)
+    }
+    func ownsFeedbackSource(_ source: NSView) -> Bool {
+        tabs.contains { source === $0.view || source.isDescendant(of: $0.view) }
+            || vaultTab.ownsFeedbackSource(source)
     }
 
     func newLocalTab(hostID: String? = nil) {
@@ -308,15 +313,17 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             self.closeNotifs(self.notifPanel)
         }
         p.onClose = { [weak self] in self?.closeNotifs(self?.notifPanel) }
-        // 锚在铃铛下缘
-        let pt = bell.convert(NSPoint(x: bell.bounds.maxX, y: 0),
-                              to: contentView)
-        p.frame = NSRect(x: pt.x - p.frame.width - 2,
-                         y: pt.y - p.frame.height - 4,
-                         width: p.frame.width, height: p.frame.height)
-        p.autoresizingMask = [.minXMargin, .minYMargin]
+        positionNotifs(p)
         contentView?.addSubview(p)
         notifPanel = p
+    }
+    private func positionNotifs(_ panel: NotifyPanel) {
+        guard let root = contentView else { return }
+        let size = NSSize(width: min(380, max(1, root.bounds.width - 24)),
+                          height: min(460, max(1, root.bounds.height - 62)))
+        panel.frame = NSRect(x: root.bounds.maxX - 12 - size.width,
+                             y: root.bounds.maxY - 50 - size.height,
+                             width: size.width, height: size.height)
     }
     private func closeNotifs(_ p: NotifyPanel?, restoreFocus: Bool = true) {
         guard let p, p === notifPanel else { return }
@@ -761,7 +768,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         super.layoutIfNeeded()
         alignTrafficLights()
     }
-    func windowDidResize(_ n: Notification) { alignTrafficLights() }
+    func windowDidResize(_ n: Notification) {
+        alignTrafficLights()
+        if let notifPanel { positionNotifs(notifPanel) }
+    }
     func windowDidExitFullScreen(_ n: Notification) { alignTrafficLights() }
     func windowWillClose(_ n: Notification) {
         for t in tabs { t.kill() }

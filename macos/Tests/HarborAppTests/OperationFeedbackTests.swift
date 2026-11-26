@@ -1,0 +1,93 @@
+import AppKit
+import XCTest
+@testable import Harbor
+
+final class OperationFeedbackTests: XCTestCase {
+    private var now: TimeInterval = 100
+    private var window: NSWindow!
+    private var source: NSView!
+    override func setUp() {
+        _ = NSApplication.shared
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        source = NSView(frame: window.contentView!.bounds)
+        window.contentView!.addSubview(source)
+        now = 100
+    }
+    override func tearDown() {
+        OperationFeedback.dismissAll(in: window)
+        window.close(); source = nil; window = nil
+    }
+    func testCardsStackWrapAndKeepTheOriginalInputFocus() throws {
+        let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
+        source.addSubview(field); window.makeFirstResponder(field)
+        let focus = window.firstResponder
+        let first = SftpToast(text: String(repeating: "Long content ", count: 25))
+        let second = SftpToast(text: "Another result")
+        OperationFeedback.show(first, from: source); OperationFeedback.show(second, from: source)
+        window.contentView!.layoutSubtreeIfNeeded()
+        XCTAssertTrue(window.firstResponder === focus)
+        let root = window.contentView!.bounds
+        let one = first.convert(first.bounds, to: window.contentView!)
+        let two = second.convert(second.bounds, to: window.contentView!)
+        XCTAssertEqual(one.width, 340, accuracy: 0.1)
+        XCTAssertEqual(root.maxX - one.maxX, 14, accuracy: 0.1)
+        XCTAssertEqual(root.maxY - one.maxY, 60, accuracy: 0.1)
+        XCTAssertEqual(one.minY - two.maxY, 10, accuracy: 0.1)
+        XCTAssertGreaterThan(one.height, two.height)
+        let body = try XCTUnwrap(first.subviews.first { $0.accessibilityIdentifier() == "toast-body" })
+        XCTAssertLessThanOrEqual(body.frame.maxY, first.bounds.maxY - 12)
+        XCTAssertNil(first.superview?.hitTest(NSPoint(x: 10, y: 200)))
+    }
+    func testUndoExecutesOnceEvenWithReentrantClicksAndDismissal() {
+        var actions = 0, dismissals = 0
+        var toast: SftpToast!
+        toast = SftpToast(text: "Deleted", action: "Undo", onAction: {
+            actions += 1
+            toast.actionButton?.performClick(nil)
+            toast.dismiss()
+        }, onDismiss: { dismissals += 1 }, clock: { self.now })
+        OperationFeedback.show(toast, from: source)
+        toast.actionButton?.performClick(nil)
+        toast.actionButton?.performClick(nil)
+        toast.dismiss()
+        XCTAssertEqual(actions, 1); XCTAssertEqual(dismissals, 1)
+        XCTAssertEqual(toast.phase, .removed); XCTAssertNil(toast.superview)
+    }
+    func testExpirationDisablesUndoBeforeAnimationAndRemovesAfter350ms() {
+        var actions = 0, dismissals = 0
+        let toast = SftpToast(text: "Deleted", action: "Undo", onAction: { actions += 1 },
+                             onDismiss: { dismissals += 1 }, clock: { self.now })
+        OperationFeedback.show(toast, from: source)
+        now += 9; toast.tick()
+        XCTAssertEqual(toast.phase, .exiting)
+        XCTAssertEqual(dismissals, 1); XCTAssertFalse(toast.actionButton!.isEnabled)
+        XCTAssertNotNil(toast.superview)
+        toast.actionButton?.performClick(nil)
+        XCTAssertEqual(actions, 0)
+        now += 0.34; toast.tick(); XCTAssertNotNil(toast.superview)
+        now += 0.02; toast.tick(); XCTAssertNil(toast.superview)
+        XCTAssertEqual(dismissals, 1)
+    }
+    func testPlainInformationExpiresAtSixSeconds() {
+        let toast = SftpToast(text: "Information", clock: { self.now })
+        OperationFeedback.show(toast, from: source)
+        now = 105.99; toast.tick(); XCTAssertEqual(toast.phase, .visible)
+        now = 106; toast.tick(); XCTAssertEqual(toast.phase, .exiting)
+    }
+    func testSourceCleanupDoesNotDismissAnotherSourcesActionAndCloseFinalizesItOnce() {
+        let other = NSView(); window.contentView!.addSubview(other)
+        var first = 0, second = 0
+        let one = SftpToast(text: "one", onDismiss: { first += 1 })
+        let two = SftpToast(text: "two", onDismiss: { second += 1 })
+        OperationFeedback.show(one, from: source); OperationFeedback.show(two, from: other)
+        OperationFeedback.dismiss(from: source)
+        XCTAssertEqual(first, 1); XCTAssertEqual(second, 0)
+        XCTAssertNotNil(two.superview)
+        window.close()
+        XCTAssertEqual(second, 1)
+        OperationFeedback.dismissAll(in: window)
+        XCTAssertEqual(second, 1)
+    }
+}

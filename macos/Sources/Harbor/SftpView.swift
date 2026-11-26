@@ -363,68 +363,6 @@ final class LocalCopy {
 
 /// 轻量 toast 条（linux hb_toast_undo_destroy / toast_action2 等价）：
 /// 底部居中，文本 + 可选动作按钮，ttl 秒后自动消失。
-final class SftpToast: NSView {
-    private var timer: Timer?
-    private var onDismiss: (() -> Void)?
-    init(text: String, action: String? = nil,
-         ttl: TimeInterval = 9,
-         onAction: (() -> Void)? = nil,
-         onDismiss: (() -> Void)? = nil) {
-        super.init(frame: .zero)
-        self.onDismiss = onDismiss
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.backgroundColor = NSColor(white: 0.12, alpha: 0.92).cgColor
-        let l = NSTextField(labelWithString: text)
-        l.textColor = .white
-        l.font = .systemFont(ofSize: 12)
-        l.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(l)
-        var cs: [NSLayoutConstraint] = [
-            l.leadingAnchor.constraint(equalTo: leadingAnchor,
-                                       constant: 14),
-            l.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 34),
-        ]
-        if let action, let onAction {
-            let b = NSButton(title: action, target: nil, action: nil)
-            b.bezelStyle = .rounded
-            b.font = .systemFont(ofSize: 12)
-            b.translatesAutoresizingMaskIntoConstraints = false
-            b.setAccessibilityIdentifier("toast-action")
-            b.target = self
-            b.action = #selector(fire)
-            action_ = onAction
-            addSubview(b)
-            cs += [
-                b.leadingAnchor.constraint(equalTo: l.trailingAnchor,
-                                           constant: 10),
-                b.centerYAnchor.constraint(equalTo: centerYAnchor),
-                b.trailingAnchor.constraint(equalTo: trailingAnchor,
-                                            constant: -10),
-            ]
-        } else {
-            cs.append(l.trailingAnchor.constraint(
-                equalTo: trailingAnchor, constant: -14))
-        }
-        NSLayoutConstraint.activate(cs)
-        timer = Timer.scheduledTimer(withTimeInterval: ttl,
-                                     repeats: false) { [weak self] _ in
-            self?.dismiss()
-        }
-    }
-    required init?(coder: NSCoder) { nil }
-    private var action_: (() -> Void)?
-    @objc private func fire() { action_?(); dismiss() }
-    func dismiss() {
-        timer?.invalidate(); timer = nil
-        let d = onDismiss; onDismiss = nil
-        removeFromSuperview()
-        d?()
-    }
-    deinit { timer?.invalidate() }
-}
-
 // ============================ Pane ============================
 
 final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
@@ -2401,13 +2339,7 @@ final class SftpView: NSView {
         showToast(t)
     }
     private func showToast(_ t: SftpToast) {
-        t.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(t)
-        NSLayoutConstraint.activate([
-            t.centerXAnchor.constraint(equalTo: centerXAnchor),
-            t.bottomAnchor.constraint(equalTo: xwrap.topAnchor,
-                                      constant: -10),
-        ])
+        OperationFeedback.show(t, from: self)
     }
 
     // ---------------- open 缓存 ----------------
@@ -2900,7 +2832,13 @@ final class SftpView: NSView {
         let notificationID = NotifyCenter.shared.post(kind: kind, title: t, body: b,
                                                        targetID: tab?.id)
         if v_tabFocused() {
-            toast(t)
+            let target = tab?.id
+            let owner = window as? MainWindow
+            showToast(SftpToast(text: b, title: t, kind: ToastKind(rawValue: kind) ?? .info,
+                onBody: { [weak owner] in
+                    NotifyCenter.shared.markRead(notificationID)
+                    if let target { owner?.selectNotificationTarget(target) }
+                }))
         } else {
             NotifyCenter.shared.system.post(
                 title: t, body: b, notificationID: notificationID, targetID: tab?.id,
@@ -3126,7 +3064,7 @@ final class SftpView: NSView {
         for row in xlist.arrangedSubviews {
             xlist.removeArrangedSubview(row); row.removeFromSuperview()
         }
-        for toast in subviews.compactMap({ $0 as? SftpToast }) { toast.dismiss() }
+        OperationFeedback.dismiss(from: self)
         for pane in panes { pane.resetAfterVaultWipe() }
     }
     /// Cancel uncommitted deletes and running transfers before disconnecting.

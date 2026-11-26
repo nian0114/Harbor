@@ -433,6 +433,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         bar2.addSubview(divider)
         let serial = HBtn("Serial", style: .ghost, icon: "plug")
         serial.target = self; serial.action = #selector(serialInfo)
+        serial.setAccessibilityIdentifier("hosts-serial")
         serial.frame = NSRect(x: 148, y: 1, width: 88, height: 30)
         bar2.addSubview(serial)
         sortSel = SortSel(frame: NSRect(x: tw - 184, y: 1,
@@ -785,13 +786,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         // fall back to a stale drawer/row selection.
         guard let intent = HostConnectIntent.resolve(search.stringValue,
                     hosts: store.hosts, visible: filtered, selectedID: selHost()?.id) else {
-            let toast = SftpToast(text: L("格式：user@hostname[:port]"))
-            toast.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(toast)
-            NSLayoutConstraint.activate([
-                toast.centerXAnchor.constraint(equalTo: centerXAnchor),
-                toast.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
-            ])
+            OperationFeedback.info(L("格式：user@hostname[:port]"), in: self)
             return
         }
         switch intent {
@@ -806,9 +801,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
     }
     @objc private func serialInfo() {
-        NotifyCenter.shared.post(kind: "info",
-                                 title: L("串口终端为 P2 功能（FR-14）"),
-                                 body: "", targetID: nil)
+        OperationFeedback.info(L("串口终端为 P2 功能（FR-14）"), in: self)
     }
     @objc private func modeHit(_ s: NSButton) { devMode(list: s.tag == 1) }
     func devMode(list: Bool) {
@@ -946,14 +939,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
     }
     private func groupToast(_ text: String) {
-        let toast = SftpToast(text: text, ttl: 6)
-        toast.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(toast)
-        NSLayoutConstraint.activate([
-            toast.centerXAnchor.constraint(equalTo: centerXAnchor),
-            toast.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -18),
-        ])
+        OperationFeedback.info(text, in: self)
     }
+
     func importSSHConfig(path: String? = nil) {
         var p = path
         if p == nil {

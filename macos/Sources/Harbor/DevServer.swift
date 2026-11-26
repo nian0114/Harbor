@@ -181,6 +181,10 @@ final class DevServer {
         case "snapshot-screen-notification": return cmdSnapshotScreen(arg, notifications: true)
         case "snapshot-screen-state": return screenShotState
         case "ui-info": return cmdUIInfo(arg)
+        case "toast-state":
+            let cards = captureViews("class=SftpToast").compactMap { ($0 as? SftpToast)?.devState }
+            let data = (try? JSONSerialization.data(withJSONObject: cards)) ?? Data()
+            return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-focus-info":
             let window = NSApp.keyWindow ?? win
             let responder = window?.firstResponder
