@@ -131,7 +131,9 @@ final class FindBar: NSView, NSTextFieldDelegate {
         updateCount(c, n)
     }
     private func updateCount(_ c: Int, _ n: Int) {
-        count.stringValue = "\(c)/\(n)"
+        count.stringValue = term?.findError == nil ? "\(c)/\(n)" : L("查询过长")
+        count.toolTip = term?.findError
+        count.setAccessibilityHelp(term?.findError)
         onChange?(c, n)
     }
     /// dev hook：当前计数文本

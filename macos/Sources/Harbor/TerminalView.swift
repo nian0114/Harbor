@@ -74,6 +74,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// scrollback 时行号稳定；recompute 靠 vt generation 变化驱动。
     private(set) var findActive = false
     private var findNeedle = ""
+    private(set) var findError: String?
     private var findMs: [(abs: Int64, col: Int, len: Int)] = []
     private var findCur = -1
     private var findGen: UInt64 = 0
@@ -329,9 +330,13 @@ final class TerminalView: NSView, NSTextInputClient {
     @discardableResult
     func findSet(_ needle: String) -> Int {
         findActive = true
-        findNeedle = needle
+        let query = needle.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Core accepts at most 256 Unicode scalars. Never silently search a
+        // prefix and report it as a match for a longer query.
+        findError = query.unicodeScalars.count > 256 ? L("查询最多 256 个 Unicode 码点") : nil
+        findNeedle = findError == nil ? query : ""
         findMs = []; findCur = -1
-        if !needle.isEmpty, let vt = self.vt {
+        if !findNeedle.isEmpty, let vt = self.vt {
             hb_vt_lock(vt)
             findGen = hb_vt_generation(vt)
             totalPushed = Int64(hb_vt_total_pushed(vt))
@@ -364,6 +369,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// 关闭：清命中 + 高亮。
     func findClear() {
         findActive = false
+        findError = nil
         findNeedle = ""
         findMs = []; findCur = -1
         findHash &+= 1
