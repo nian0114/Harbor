@@ -151,7 +151,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var splitOf: [ObjectIdentifier: (sv: NSSplitView,
                                              node: WsModel.Node)] = [:]
 
-    let view = NSView()
+    let view = ViewportContentView()
     private let bodyHost = NSView()
     private var treeView: NSView?
     private let bar = NSView()
@@ -201,6 +201,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         model = WsModel(firstId: seed.wsLeafId)
         super.init()
         buildChrome()
+        view.onViewportChange = { [weak self] in self?.applyAssistViewport() }
         seed.wsLeaf = self
         pages[seed.wsLeafId] = seed
         wireLeaf(seed)
@@ -227,6 +228,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var assistW: NSLayoutConstraint?
     private var assistPanel: AssistPanel?
     private(set) var assistOn = false
+    var assistVisible: Bool { assistOn && !DesktopViewport.isCompact(view) }
 
     private func buildChrome() {
         view.wantsLayer = true
@@ -750,8 +752,6 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     @objc func toggleAssist() { setAssist(!assistOn) }
     func setAssist(_ on: Bool) {
         assistOn = on
-        assistW?.constant = on ? 250 : 0
-        assistBtn?.mode = on ? .on : .plain
         if on && assistPanel == nil {
             let p = AssistPanel()
             p.onSend = { [weak self] id in
@@ -763,15 +763,30 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             assistHost.addSubview(p)
             NSLayoutConstraint.activate([
                 p.leadingAnchor.constraint(equalTo: assistHost.leadingAnchor),
-                p.trailingAnchor.constraint(equalTo: assistHost.trailingAnchor),
+                // A collapsed host must not inherit its hidden content's
+                // minimum width, or Auto Layout prevents narrow windows.
+                p.widthAnchor.constraint(equalToConstant: 250),
                 p.topAnchor.constraint(equalTo: assistHost.topAnchor),
                 p.bottomAnchor.constraint(equalTo: assistHost.bottomAnchor),
             ])
             assistPanel = p
         }
-        assistPanel?.isHidden = !on   // NSView 不裁剪，0 宽时须隐藏
-        assistPanel?.reload()
+        if on { assistPanel?.reload() }
+        applyAssistViewport()
         view.layoutSubtreeIfNeeded()
+    }
+
+    private func applyAssistViewport() {
+        let visible = assistVisible
+        let width: CGFloat = visible ? 250 : 0
+        if assistW?.constant != width { assistW?.constant = width }
+        assistBtn?.mode = visible ? .on : .plain
+        if !visible, let responder = view.window?.firstResponder as? NSView,
+           let panel = assistPanel, responder.isDescendant(of: panel) {
+            view.window?.makeFirstResponder(focusedLeaf?.term)
+        }
+        // Keep the user's intent and the selected Assist tab across resizes.
+        assistPanel?.isHidden = !visible
     }
 
     @objc func toggleFocusMode() {
