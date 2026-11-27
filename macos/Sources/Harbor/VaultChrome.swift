@@ -402,7 +402,7 @@ final class VIconBtn: NSButton {
         super.init(frame: NSRect(x: 0, y: 0, width: 26, height: 26))
         isBordered = false
         wantsLayer = true
-        layer?.cornerRadius = 6
+        layer?.cornerRadius = 7
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited,
                                    .activeAlways, .inVisibleRect],
