@@ -500,16 +500,30 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                                       bottom: 10, right: 14)
         box.translatesAutoresizingMaskIntoConstraints = false
         box.setAccessibilityIdentifier("sftp-hostlist-\(side)")
-        scr.documentView = box
+        let document = VFlippedStack()
+        document.orientation = .vertical; document.alignment = .centerX; document.spacing = 0
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addArrangedSubview(box)
+        let hintWrap = VFlippedStack()
+        hintWrap.orientation = .vertical; hintWrap.alignment = .centerX
+        hintWrap.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        // .sftp-empty is not .empty: its .e-sub inherits the root 14px font.
+        let hint = vWrappedLabel(
+            L("选择两端后可双栏互传（远端↔远端 / 远端↔本地）· 双击文件即开始传输"),
+            font: .systemFont(ofSize: 14), token: "text")
+        hint.alignment = .center
+        hint.setAccessibilityIdentifier("sftp-selection-hint-\(side)")
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        hintWrap.addArrangedSubview(hint)
+        document.addArrangedSubview(hintWrap)
+        NSLayoutConstraint.activate([
+            box.widthAnchor.constraint(equalTo: document.widthAnchor),
+            hintWrap.widthAnchor.constraint(equalTo: document.widthAnchor),
+            hint.widthAnchor.constraint(equalTo: hintWrap.widthAnchor, constant: -40),
+        ])
+        scr.documentView = document
         hostBox = box
         selectView.addSubview(scr)
-        let hint = NSTextField(labelWithString:
-            L("选择两端后可双栏互传（远端↔远端 / 远端↔本地）· 双击文件即开始传输"))
-        hint.font = .systemFont(ofSize: 11)
-        hint.hbText = "text3"
-        hint.alignment = .center
-        hint.translatesAutoresizingMaskIntoConstraints = false
-        selectView.addSubview(hint)
         NSLayoutConstraint.activate([
             head.topAnchor.constraint(equalTo: selectView.topAnchor,
                                       constant: 12),
@@ -528,18 +542,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                                      constant: 6),
             scr.leadingAnchor.constraint(equalTo: selectView.leadingAnchor),
             scr.trailingAnchor.constraint(equalTo: selectView.trailingAnchor),
-            scr.bottomAnchor.constraint(equalTo: hint.topAnchor,
-                                        constant: -8),
-            box.leadingAnchor.constraint(equalTo: scr.leadingAnchor),
-            box.trailingAnchor.constraint(equalTo: scr.trailingAnchor),
-            box.topAnchor.constraint(equalTo: scr.topAnchor),
-            box.widthAnchor.constraint(equalTo: scr.widthAnchor),
-            hint.leadingAnchor.constraint(
-                equalTo: selectView.leadingAnchor, constant: 16),
-            hint.trailingAnchor.constraint(
-                equalTo: selectView.trailingAnchor, constant: -16),
-            hint.bottomAnchor.constraint(
-                equalTo: selectView.bottomAnchor, constant: -16),
+            scr.bottomAnchor.constraint(equalTo: selectView.bottomAnchor),
+            document.widthAnchor.constraint(equalTo: scr.contentView.widthAnchor),
         ])
         rebuildHosts()
     }
@@ -1110,7 +1114,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         el.hbText = "text3"
         el.translatesAutoresizingMaskIntoConstraints = false
         emptyLbl = el
-        scr.addSubview(el)
+        el.setAccessibilityIdentifier("sftp-file-empty-\(side)")
+        browseView.addSubview(el)
         NSLayoutConstraint.activate([
             scr.topAnchor.constraint(equalTo: nav.bottomAnchor, constant: 10),
             scr.leadingAnchor.constraint(equalTo: browseView.leadingAnchor),
@@ -1118,7 +1123,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 equalTo: browseView.trailingAnchor),
             scr.bottomAnchor.constraint(equalTo: browseView.bottomAnchor),
             el.centerXAnchor.constraint(equalTo: scr.centerXAnchor),
-            el.topAnchor.constraint(equalTo: scr.topAnchor, constant: 40),
+            el.topAnchor.constraint(equalTo: scr.contentView.topAnchor, constant: 22),
         ])
         // ctx 菜单
         let cm = NSMenu()
