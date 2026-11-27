@@ -11,7 +11,7 @@ public struct TabStripLayout {
 
     public init(width: CGFloat, height: CGFloat, idealWidths: [CGFloat], pinnedCount: Int,
                 offset: CGFloat) {
-        let gap: CGFloat = 6, control: CGFloat = 31
+        let gap: CGFloat = 6, control: CGFloat = 30
         let width = max(0, width)
         let count = idealWidths.count
         let pinned = min(count, max(0, pinnedCount))
@@ -28,9 +28,9 @@ public struct TabStripLayout {
         let total = widths.reduce(0, +) + gaps
         let overflowing = total > available
         let plusX = overflowing ? max(0, width - control) : min(max(0, width - control), total + gap)
-        plus = CGRect(x: plusX, y: (height - 27) / 2, width: control, height: 27)
+        plus = CGRect(x: plusX, y: (height - 30) / 2, width: control, height: 30)
         overflow = overflowing ? CGRect(x: max(0, plusX - gap - control), y: plus.minY,
-                                         width: control, height: 27) : nil
+                                         width: control, height: 30) : nil
         let start = widths.prefix(pinned).reduce(0, +) + gap * CGFloat(pinned)
         let end = overflow.map { max(start, $0.minX - gap) } ?? plusX
         viewport = CGRect(x: start, y: 0, width: max(0, end - start), height: height)
