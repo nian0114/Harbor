@@ -60,7 +60,7 @@ final class AppearanceLayoutTests: XCTestCase {
         XCTAssertTrue(text.contains("src/server.c"))
         XCTAssertTrue(text.contains("3 files changed, tests green."))
     }
-    func testNarrowThemeSamplesExpandAndRestoreInsteadOfTruncating() {
+    func testNarrowThemeSamplesExpandAndRestoreInsteadOfTruncating() throws {
         let button = AppearanceThemeButton(theme: TermTheme.for("harbor"))
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 500))
         root.addSubview(button); button.translatesAutoresizingMaskIntoConstraints = false
@@ -72,7 +72,25 @@ final class AppearanceLayoutTests: XCTestCase {
             for _ in 0..<4 { root.layoutSubtreeIfNeeded(); button.needsLayout = true; button.layoutSubtreeIfNeeded() }
             return button.previewRect.height
         }
-        let wide = measure(260), narrow = measure(139), restored = measure(260)
+        let wide = measure(260), narrow = measure(139)
+        let canvas = try XCTUnwrap(UICaptureBitmap(width: 139, height: Int(ceil(button.bounds.height))))
+        canvas.paint(button, in: button.bounds)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.png)))
+        func ink(in rows: Range<Int>, predicate: (Int,Int,Int) -> Bool) -> Int {
+            var count = 0
+            for y in rows { for x in 21..<118 {
+                var pixel = [Int](repeating: 0, count: 4)
+                bitmap.getPixel(&pixel, atX: x, y: y)
+                if predicate(pixel[0],pixel[1],pixel[2]) { count += 1 }
+            } }
+            return count
+        }
+        // The formerly clipped final lines are "ai-task" (green) and
+        // "(6.1s)" (dim). A larger card alone did not make these glyphs draw.
+        XCTAssertGreaterThan(ink(in: 33..<44) { r,g,_ in g > 80 && Double(g) > Double(r)*1.5 }, 10)
+        let tail = Int(button.previewRect.maxY-23)
+        XCTAssertGreaterThan(ink(in: tail..<(tail+13)) { r,g,b in r > 70 && g > 70 && b > 90 && abs(g-r)<50 }, 10)
+        let restored = measure(260)
         XCTAssertEqual(wide, 52)
         XCTAssertGreaterThan(narrow, wide)
         XCTAssertEqual(restored, wide)

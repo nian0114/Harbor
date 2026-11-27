@@ -82,9 +82,11 @@ final class AppearanceThemeButton: NSButton {
         let heights = textHeights(width: max(1,sample.width-22))
         var textY = sample.minY+10
         for (index, text, color) in [(0, lines[0], theme.cursor), (1, lines[1], theme.dim)] {
-            (text as NSString).draw(in: NSRect(x: sample.minX+11,
+            let attributed = NSAttributedString(string: text, attributes: [
+                .font: font, .foregroundColor: color.color, .paragraphStyle: previewParagraph])
+            attributed.draw(with: NSRect(x: sample.minX+11,
                 y: textY, width: max(0, sample.width-22), height: heights[index]),
-                withAttributes: [.font: font, .foregroundColor: color.color, .paragraphStyle: previewParagraph])
+                options: [.usesLineFragmentOrigin,.usesFontLeading])
             textY += heights[index]+3
         }
         let attributes: [NSAttributedString.Key: Any] = [
