@@ -31,7 +31,7 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 截图运行额外设置 `HARBOR_CAPTURE_PANEL_DIR`，仅 DEBUG 钩子在原生文件选择器展示前将其初始目录定位到本次临时目录。macOS 录屏额外确认即使在 preflight 通过后也可能出现；需在前台处理后重跑受影响的 ID。系统通知截图额外包含与主窗相交的通知窗口，不存在可见横幅时保留 blocked。
 
-APP 必须从可以连接 WindowServer 的会话运行。`--foreground` 会激活每个隔离实例。如果自动化会话无法启动 GUI，可从正常桌面 Terminal 启动专用运行器：
+APP 必须从可以连接 WindowServer 的会话运行。`--foreground` 传入 `.app` 时经 LaunchServices 启动，并激活每个隔离实例；直接可执行文件路径仍受支持。如果自动化会话无法启动 GUI，可从正常桌面 Terminal 启动专用运行器：
 
 ```sh
 python3 scripts/capture-ui-diff/desktop.py --app ~/harbor-build/Harbor.app
@@ -89,7 +89,7 @@ python3 scripts/capture-ui-diff/capture.py app
 
 `SM-56/113/126/135` 核对统一操作卡的真实几何、标题/正文、6s/9s 生命周期与 300ms/350ms 退场参数。`SM-126` 补拍 `SM-126-stack.png`，验证 Certificate / Touch ID / FIDO2 / Serial 说明不增加通知中心未读、不抢输入焦点，切页面后卡片仍按 10px 间距堆叠，真实计时经过退出阶段后移除。只读 DEBUG 命令 `toast-state` 返回卡片内容、几何、生命周期和呈现层动画状态。
 
-`SM-134` 使用 LaunchServices 启动所选 `.app`，显式传入隔离数据环境，并校验该实例的 bundle 路径后跟踪和清理其 PID。脚本最多等待 60 秒让系统通知授权完成；拒绝、未决定或不可见的原生横幅仍记为 blocked，不以应用内卡片替代。其他场景保持直接启动可执行文件。
+`SM-134` 使用 LaunchServices 启动所选 `.app`，显式传入隔离数据环境，并校验该实例的 bundle 路径后跟踪和清理其 PID。脚本最多等待 60 秒让系统通知授权完成；拒绝、未决定或不可见的原生横幅仍记为 blocked，不以应用内卡片替代。其他前台场景传入 `.app` 时同样使用 LaunchServices，非前台和直接可执行文件路径保留原启动形式。
 
 `SM-12` 另用 SQLite 失败注入验证保存失败保留编辑、同 ID 重试及复制失败不新增记录，保存失败态另存 `SM-12-write-error.png`。`SM-113` 按基线核对公钥复制，并比对系统剪贴板与 Vault 的真实 public 字段；`SM-123` 验证取消原生导出面板不提示成功。导出文件实际写入及写入失败反馈有隔离文件回归；原生远程保存面板的“确认后完成导出”尚未自动验证，失败尝试保留在 fixes-66…69，不计为通过证据。
 
@@ -116,3 +116,7 @@ python3 scripts/capture-ui-diff/capture.py app
 `SM-04` 补主机卡片连接按钮的原生角色/目标名称/tooltip/悬浮图，并从普通按钮创建真实 Local PTY、写入隔离标记文件；卡片复用和恰好一次路由另有回归。`SM-69` 验证通知按钮名称/tooltip与白色8% Hover，`SM-45` 验证 Date 文字 Hover/移出、现有原生 AX press 排序入口和方向切换。`ui-hover <selector> --at x y` 可定位控件内实际坐标；`ui-ax-press` 只调用目标的原生 accessibilityPerformPress，不直接修改业务数据。表头保留 <th> 的14px外层内距，排序文字没有额外内距。
 
 焦点取证按控件的 `currentEditor()` 识别共享 field editor，避免依赖临时 delegate 类型；`activate` 恢复最上层 sheet，`ui-focus-info` 跳过隐藏的辅助 key window，并报告 appActive/keyWindow。提示框键盘验证先确认应用前台、sheet拥有键盘，取消后等待实际 sheet 解附再重开，不用后台父窗口的焦点代替当前输入框。
+
+`SM-16/25/27` 额外核对可见 VT 的原生 AX 文本、UTF-16 范围与查找框→输出首键投递；输出有隐藏属性时不暴露相应文字。`SM-59/118` 验证远程画布的名称、键盘帮助、2px 焦点环及真实 RDP 按键。`SM-11` 按字段 ID 核对别名→地址→别名的唯一聚焦外框和12px文本内距。
+
+`SM-92/93/112` 用实际 field editor 验证预填选区、首键、Return/Escape，并等待旧 sheet 完全解附后重开；`postkey <key> --window <windowNumber>` 将原生事件绑定到 `ui-focus-info` 返回的窗口，未指定窗口的旧形式保留给退出嵌套循环。Snippet 重启回归通过隔离标记文件证明新 PTY 已能执行命令，旧发送请求仍不得改投。AppKit 测试与桌面截图应串行执行，避免互抢前台。以上接口验证不等同于 VoiceOver 实际朗读验收。
