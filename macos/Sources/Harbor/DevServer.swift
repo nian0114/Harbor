@@ -909,6 +909,24 @@ final class DevServer {
                 }
             }
             if let sidebar = view as? SidebarView { item["compact"] = sidebar.compact }
+            if let row = view as? SideItem {
+                item["route"] = row.index; item["text"] = row.title
+                item["selected"] = row.isOn; item["hovered"] = row.hovered; item["compact"] = row.compact
+                item["icon"] = row.iconName; item["iconSlot"] = NSStringFromRect(row.iconSlot)
+                item["textRect"] = NSStringFromRect(row.titleRect)
+                item["fontSize"] = SideItem.font.pointSize
+                item["iconColor"] = colorHex(Theme.text2.color.cgColor)
+                item["backgroundColor"] = colorHex(row.backgroundColor?.cgColor)
+            }
+            if let chip = view as? SidebarAccountChip {
+                item["hovered"] = chip.hovered; item["compact"] = chip.compact
+                item["hoverBackground"] = colorHex(chip.layer?.backgroundColor)
+                item["cornerRadius"] = chip.layer?.cornerRadius ?? 0
+                item["animations"] = chip.layer?.animationKeys() ?? []
+                item["avatarRect"] = NSStringFromRect(chip.avatar.frame)
+                item["nameRect"] = NSStringFromRect(chip.nameLabel.alignmentRect(forFrame: chip.nameLabel.frame))
+                item["statusRect"] = NSStringFromRect(chip.statusLabel.alignmentRect(forFrame: chip.statusLabel.frame))
+            }
             if let close = view as? ModalCloseButton {
                 item["iconWidth"] = close.image?.size.width ?? 0
                 item["iconHeight"] = close.image?.size.height ?? 0
