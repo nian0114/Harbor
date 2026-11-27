@@ -103,20 +103,11 @@ func vPanelTitle(_ title: String, icon: String) -> NSView {
 }
 
 // ---------- .field 搜索框 ----------
-final class VField: NSView, NSTextFieldDelegate {
+final class VField: ModalFieldBox, NSTextFieldDelegate {
     let entry = NSTextField()
     var onChange: (() -> Void)?
-    private var focused = false
     init(placeholder: String, width: CGFloat) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 34))
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.borderWidth = 1
-        layer?.hbBg = "tableHead"
-        layer?.hbBorderResolver = { [weak self] in
-            guard let self else { return nil }
-            return (self.focused ? Theme.blue : Theme.line).color.cgColor
-        }
         entry.frame = NSRect(x: 12, y: 8, width: width - 24, height: 18)
         entry.autoresizingMask = [.width]
         entry.isBordered = false
@@ -140,25 +131,6 @@ final class VField: NSView, NSTextFieldDelegate {
     var stringValue: String {
         get { entry.stringValue }
         set { entry.stringValue = newValue }
-    }
-    func controlTextDidBeginEditing(_ obj: Notification) {
-        focused = true
-        layer?.shadowColor = Theme.blue.color.cgColor
-        layer?.shadowOpacity = 0.13
-        layer?.shadowRadius = 3
-        layer?.shadowOffset = .zero
-        layer?.hbBorderResolver = { [weak self] in
-            guard let self else { return nil }
-            return (self.focused ? Theme.blue : Theme.line).color.cgColor
-        }
-    }
-    func controlTextDidEndEditing(_ obj: Notification) {
-        focused = false
-        layer?.shadowOpacity = 0
-        layer?.hbBorderResolver = { [weak self] in
-            guard let self else { return nil }
-            return (self.focused ? Theme.blue : Theme.line).color.cgColor
-        }
     }
     func controlTextDidChange(_ obj: Notification) { onChange?() }
 }

@@ -62,16 +62,15 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         col.addArrangedSubview(explain)
 
         func field(_ t: NSTextField, _ ph: String, _ w: CGFloat)
-            -> NSTextField {
-            t.placeholderString = ph
-            t.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            t.widthAnchor.constraint(equalToConstant: w).isActive = true
+            -> NSView {
             t.delegate = self
-            return t
+            let box = formField(t, placeholder: ph)
+            box.widthAnchor.constraint(equalToConstant: w).isActive = true
+            return box
         }
         func label(_ s: String) -> NSTextField {
             let l = NSTextField(labelWithString: s)
-            l.font = .systemFont(ofSize: 12)
+            l.font = .systemFont(ofSize: 12, weight: .semibold)
             return l
         }
         // 绑定行
@@ -104,7 +103,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         viaRow.spacing = 8
         viaRow.addArrangedSubview(label(L("经由 SSH 主机")))
         viaDD.setAccessibilityIdentifier("fwdf-via")
-        viaRow.addArrangedSubview(viaDD)
+        viaRow.addArrangedSubview(formField(viaDD))
         col.addArrangedSubview(viaRow)
         reloadHosts()
         viaDD.target = self

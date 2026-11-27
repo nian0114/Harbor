@@ -189,20 +189,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     // MARK: 生成
     @objc private func genKey() {
         let m = HModal(title: "New key", icon: "key")
-        func box(_ v: NSView) -> NSView {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            let b = NSView()
-            b.wantsLayer = true; b.layer?.cornerRadius = 8; b.layer?.borderWidth = 1
-            b.layer?.hbBg = "tableHead"; b.layer?.hbBorder = "line"
-            b.addSubview(v)
-            NSLayoutConstraint.activate([
-                b.heightAnchor.constraint(equalToConstant: 36),
-                v.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 10),
-                v.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -10),
-                v.centerYAnchor.constraint(equalTo: b.centerYAnchor),
-            ])
-            return b
-        }
+        func box(_ control: NSControl) -> NSView { formField(control) }
         func lbl(_ s: String) -> NSTextField {
             let l = NSTextField(labelWithString: s)
             l.font = .systemFont(ofSize: 12, weight: .semibold); l.hbText = "text2"
