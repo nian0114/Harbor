@@ -29,24 +29,22 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     private let errL = NSTextField(wrappingLabelWithString: "")
     private var saveBtn: NSButton!
     private var saveStartBtn: NSButton!
+    private let footer = NSStackView()
 
     override init(frame f: NSRect) {
         super.init(frame: f)
-        let pad: CGFloat = 18
-        let col = NSStackView()
+        let col = VFlippedStack()
         col.orientation = .vertical
         col.alignment = .leading
-        col.spacing = 10
+        col.spacing = 13
         col.translatesAutoresizingMaskIntoConstraints = false
-        col.edgeInsets = NSEdgeInsets(top: 16, left: pad,
-                                    bottom: 14, right: pad)
         addSubview(col)
-        col.widthAnchor.constraint(
-            equalTo: widthAnchor, constant: -2 * pad).isActive = true
-        col.leadingAnchor.constraint(equalTo: leadingAnchor,
-                                     constant: pad).isActive = true
-        col.topAnchor.constraint(equalTo: topAnchor,
-                                 constant: 16).isActive = true
+        NSLayoutConstraint.activate([
+            col.widthAnchor.constraint(equalTo: widthAnchor),
+            col.leadingAnchor.constraint(equalTo: leadingAnchor),
+            col.topAnchor.constraint(equalTo: topAnchor),
+            col.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
 
         // 类型
         seg.segmentCount = 3
@@ -146,7 +144,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         aRow.addArrangedSubview(ah)
         col.addArrangedSubview(aRow)
         // footer
-        let foot = NSStackView()
+        let foot = footer
         foot.orientation = .horizontal
         foot.spacing = 10
         foot.distribution = .gravityAreas
@@ -169,12 +167,19 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         foot.addArrangedSubview(cancel)
         foot.addArrangedSubview(saveBtn)
         foot.addArrangedSubview(saveStartBtn)
-        col.addArrangedSubview(foot)
-        foot.widthAnchor.constraint(equalTo: col.widthAnchor)
-            .isActive = true
         onKind()
         NotificationCenter.default.addObserver(self, selector: #selector(hostsChanged(_:)),
             name: .hbVaultChanged, object: nil)
+    }
+    /// Keep existing validation and save actions; the shared modal owns only
+    /// the viewport, title/close chrome, and the fixed footer placement.
+    func install(in modal: HModal) {
+        modal.addBody(self)
+        for button in footer.arrangedSubviews.compactMap({ $0 as? NSButton }) {
+            footer.removeArrangedSubview(button); button.removeFromSuperview()
+            modal.foot.addArrangedSubview(button)
+            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { probeTimer?.invalidate() }

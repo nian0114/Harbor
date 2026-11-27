@@ -104,4 +104,27 @@ final class ModalLayoutTests: XCTestCase {
             XCTAssertEqual(form.initialField.stringValue, "Keep this host name")
         }
     }
+    func testForwardFormMovesExistingActionsOutsideTheScrollableBody() throws {
+        let modal = HModal(title: "New forwarding")
+        let form = ForwardForm(frame: .zero)
+        form.install(in: modal)
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 320))
+        root.addSubview(modal); modal.frame = root.bounds; settle(root)
+        let cancel = try XCTUnwrap(descendants(modal.foot).compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "fwdf-cancel" })
+        let start = try XCTUnwrap(descendants(modal.foot).compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "fwdf-savestart" })
+        XCTAssertTrue(cancel.target === form); XCTAssertTrue(start.target === form)
+        XCTAssertEqual(start.keyEquivalent, "\r")
+        XCTAssertFalse(descendants(modal.body).contains { $0 === cancel || $0 === start })
+        let scroll = try XCTUnwrap(form.enclosingScrollView)
+        XCTAssertGreaterThan(modal.body.bounds.height, scroll.contentSize.height)
+        XCTAssertTrue(modal.bounds.contains(modal.foot.frame))
+        var cancelled = false
+        form.onDone = { start, object in
+            XCTAssertFalse(start); XCTAssertNil(object); cancelled = true
+        }
+        cancel.performClick(nil)
+        XCTAssertTrue(cancelled)
+    }
 }

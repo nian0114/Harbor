@@ -388,14 +388,11 @@ final class ForwardPage: NSView {
     }
     private func openForm(obj: OpaquePointer?) {
         guard let w = window else { return }
-        let sheet = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 470),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        sheet.title = obj == nil ? L("New forwarding") : L("Edit forwarding")
-        sheet.isReleasedWhenClosed = false
-        let form = ForwardForm(frame: sheet.contentView!.bounds)
+        let modal = HModal(title: obj == nil ? L("New forwarding") : L("Edit forwarding"))
+        let form = ForwardForm(frame: .zero)
+        form.install(in: modal)
         if let obj { form.fill(obj) }
-        form.onDone = { start, out in
+        form.onDone = { [weak modal] start, out in
             if let out {
                 Vault.shared.put(out)
                 if start {
@@ -403,10 +400,9 @@ final class ForwardPage: NSView {
                 }
                 hb_obj_free(out)
             }
-            w.endSheet(sheet)
+            modal?.dismiss(out != nil)
         }
-        sheet.contentView = form
-        w.beginSheet(sheet) { _ in }
+        modal.present(kind: "forward-form", in: w) { _ in }
     }
 
     // ---------- dev ----------
