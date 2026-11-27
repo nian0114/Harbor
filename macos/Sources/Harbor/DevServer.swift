@@ -915,6 +915,22 @@ final class DevServer {
                 item["hoverBackground"] = colorHex(close.layer?.backgroundColor)
                 item["cornerRadius"] = close.layer?.cornerRadius ?? 0
             }
+            if let button = view as? TitlebarIconButton {
+                item["iconWidth"] = button.image?.size.width ?? 0
+                item["iconHeight"] = button.image?.size.height ?? 0
+                item["fontSize"] = button.font?.pointSize ?? 0
+                item["hoverBackground"] = colorHex(button.layer?.backgroundColor)
+                item["hoverAlpha"] = button.layer?.backgroundColor?.alpha ?? 0
+                item["cornerRadius"] = button.layer?.cornerRadius ?? 0
+                item["animations"] = button.layer?.animationKeys() ?? []
+            }
+            if let badge = view as? UnreadBadge {
+                item["text"] = badge.label.stringValue
+                item["count"] = badge.count
+                item["fontSize"] = badge.label.font?.pointSize ?? 0
+                item["textRect"] = NSStringFromRect(badge.label.alignmentRect(forFrame: badge.label.frame))
+                item["animations"] = badge.layer?.animationKeys() ?? []
+            }
             if let button = view as? TBtn { item["mode"] = String(describing: button.mode) }
             if let terminal = view as? TerminalView { item.merge(terminal.appearanceInfo) { _, new in new } }
             if let button = view as? AppearanceThemeButton {
@@ -938,7 +954,7 @@ final class DevServer {
                 item["documentVisibleRect"] = NSStringFromRect(document.visibleRect)
                 item["documentFlipped"] = document.isFlipped
             }
-            if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface || view is ModalFieldBox || view is VMenuPanel || view is VMenuItem || view is VIconBtn {
+            if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface || view is ModalFieldBox || view is VMenuPanel || view is VMenuItem || view is VIconBtn || view is UnreadBadge {
                 item["backgroundColor"] = colorHex(view.layer?.backgroundColor)
                 item["borderColor"] = colorHex(view.layer?.borderColor)
                 item["cornerRadius"] = view.layer?.cornerRadius ?? 0

@@ -542,9 +542,125 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_appearance(n, dev, data))
     if n in (6, 47, 53, 70, 97, 98, 99, 100, 101, 102):
         result.update(verify_mac_empty_states(n, dev))
+    if n in (1,16,18,20,81):
+        result.update(verify_mac_window_chrome(n,dev))
     if n in (82,83,84,85):
         result.update(verify_mac_menu(n,dev))
     return result
+
+
+def verify_mac_window_chrome(n, dev):
+    from PIL import Image
+    out=Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos'
+    key=f'SM-{n:02}';evidence={'samples':[]}
+    info=lambda selector:json.loads(dev('ui-info '+selector))
+    rect=lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
+    def inspect():
+        bar=info('id=window-chrome')[0];side=info('id=sidebar-toggle')[0]
+        bell=info('id=bell')[0];plus=info('id=tab-new')[0];strip=info('id=tab-strip')[0]
+        bx,by,bw,bh=rect(bar['frame']);sx,sy,sw,sh=rect(side['frame']);nx,ny,nw,nh=rect(bell['frame'])
+        tx,ty,tw,th=rect(strip['frame']);pw,ph=rect(plus['frame'])[2:]
+        if (bh!=52 or (sw,sh)!=(33,30) or (nw,nh)!=(33,30) or (pw,ph)!=(30,30)
+                or abs(bx+bw-nx-nw-14)>.5 or abs(nx-sx-sw-6)>.5 or abs(sx-tx-tw-10)>.5):
+            raise RuntimeError('Window chrome spacing differs: '+str((bar,side,bell,plus,strip)))
+        for button in (side,bell):
+            if button['iconWidth']!=17 or button['iconHeight']!=17 or button['cornerRadius']!=7:
+                raise RuntimeError('Titlebar icon dimensions differ: '+str(button))
+        if plus['fontSize']!=19 or plus['cornerRadius']!=7 or plus['text']!='+':
+            raise RuntimeError('Plus control does not use the measured text target')
+        geometry=json.loads(dev('tab-strip'))
+        for row in geometry['tabs']:
+            icon=rect(row['iconRect'])
+            if icon[2:]!=[14,14]: raise RuntimeError('Tab width budget and icon size differ')
+            if row['closeRect'] and rect(row['closeRect'])[2:]!=[17,17]:
+                raise RuntimeError('Tab close target differs from its art')
+        badges=info('id=bell-badge')
+        unread=sum(row['unread'] for row in json.loads(dev('notifs')))
+        if bool(badges)!=(unread>0): raise RuntimeError('Badge visibility differs from real unread count')
+        if badges:
+            badge=badges[0];x,y,w,h=rect(badge['frame']);text=rect(badge['textRect'])
+            if (badge['count']!=unread or badge['text']!=str(unread) or h!=16 or w<16
+                    or badge['fontSize']!=10 or badge['cornerRadius']!=8 or abs(text[0]-4)>.5
+                    or abs(x+w-nx-nw)>.5 or abs(y+h-ny-nh)>.5 or badge['animations']):
+                raise RuntimeError('Unread badge geometry or actual count differs: '+str(badge))
+        return {'bar':bar,'sidebar':side,'bell':bell,'plus':plus,'strip':strip,'tabs':geometry,
+                'badge':badges,'unread':unread,'layout':json.loads(dev('ui-layout'))}
+    def sample(name):
+        state=inspect();path=out/f'{key}-chrome-{name}.png';dev('snapshot-ui '+str(path))
+        size=(state['layout']['viewportWidth'],state['layout']['viewportHeight'])
+        with Image.open(path) as source:
+            if source.size not in (size,tuple(v*2 for v in size)):
+                raise RuntimeError('Chrome capture differs from the actual viewport')
+            image=source.convert('RGB')
+            if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
+        image.save(path);evidence['samples'].append({'name':name,'state':state,
+            'screenshot':str(path.relative_to(out.parents[2]))});return state
+    evidence['initial']=inspect()
+    if n in (18,20):
+        wait_state(dev,'watch-badge',lambda raw:'none' in raw,timeout=6)
+        evidence['focused_badge_cleared_after_four_seconds']=True
+    for identifier in ('sidebar-toggle','bell','tab-new'):
+        dev('ui-hover id='+identifier);sample(identifier+'-hover')
+        row=info('id='+identifier)[0]
+        if abs(row['hoverAlpha']-.08)>.001 or row['animations']:
+            raise RuntimeError('Chrome hover did not switch immediately to white .08')
+        dev('ui-hover id='+identifier+' --leave')
+        if info('id='+identifier)[0]['hoverAlpha']!=0:raise RuntimeError('Chrome hover did not clear')
+    current=json.loads(dev('state'))['sel']
+    if n==1:
+        dev('tab-sel 0');visible=bool(info('class=SidebarView'))
+        dev('ui-click id=sidebar-toggle')
+        if bool(info('class=SidebarView'))==visible:raise RuntimeError('Vault sidebar toggle did not change visibility')
+        sample('sidebar-hidden');dev('ui-click id=sidebar-toggle')
+    if n==16:
+        dev('tab-sel 0');visible=bool(info('class=SidebarView'))
+        dev('tab-sel '+str(current));dev('ui-click id=sidebar-toggle');dev('tab-sel 0')
+        if bool(info('class=SidebarView'))!=visible:raise RuntimeError('A non-Vault tab changed the Vault sidebar')
+        dev('tab-sel '+str(current))
+        state=inspect();row=next((row for row in state['tabs']['tabs'] if row['selected'] and row['closeRect']),None)
+        if row:
+            x,y,w,h=rect(row['closeRect'])
+            dev(f'ui-hover id=tab-strip --at {x+w/2} {y+h/2}');sample('close-hover')
+            if not next(row for row in json.loads(dev('tab-strip'))['tabs'] if row['selected'])['closeHovered']:
+                raise RuntimeError('Tab close hover did not use its actual hit rectangle')
+            dev('ui-hover id=tab-strip --leave')
+    if n in (1,16):
+        dev('resize 640 480');sample('narrow');dev('resize 1400 900')
+    if n==18:
+        # A real background task retains its badge beyond the focused 4s timeout.
+        # Quiet hours suppress system delivery without changing in-app routing.
+        import datetime
+        hour=datetime.datetime.now().hour
+        dev(f'set watch_dnd {(hour-1)%24:02}:00-{(hour+1)%24:02}:00')
+        dev('force-focus off')
+        dev(r"type printf '\033]133;A\007\033]133;B\007\033]133;C\007'; sleep 5.3; printf '\033]133;D;0\007'\n")
+        target=json.loads(dev('state'))['sel'];dev('tab-sel 0')
+        wait_state(dev,'tab-strip',lambda raw:any(row['index']==target and row['dotColor']=='#2ecc71' for row in json.loads(raw)['tabs']),timeout=10)
+        until=time.monotonic()+4.2
+        while time.monotonic()<until:time.sleep(.1)
+        sample('background-ok-after-four-seconds')
+        if next(row for row in json.loads(dev('tab-strip'))['tabs'] if row['index']==target)['dotColor']!='#2ecc71':
+            raise RuntimeError('Background success badge was discarded before its tab was viewed')
+        dev('tab-sel '+str(target))
+        if next(row for row in json.loads(dev('tab-strip'))['tabs'] if row['index']==target)['dotColor']:
+            raise RuntimeError('Viewing the task tab did not clear its background badge')
+        dev('force-focus on')
+        dev('ui-click id=bell');wait_state(dev,'ui-info id=notification-panel',lambda raw:bool(json.loads(raw)))
+        dev('ui-click id=notif-clear');dev('ui-click id=bell');sample('unread-zero')
+        # Use the normal OSC 777 path, not a fake badge or a system-notify hook.
+        for amount,total in ((99,99),(38,137)):
+            dev(r"type for hb_badge_index in {1.."+str(amount)+r"""}; do printf '\033]777;notify;Badge %d;Chrome count\007' "$hb_badge_index"; sleep 0.01; done\n""")
+            wait_state(dev,'notifs',lambda raw:sum(row['unread'] for row in json.loads(raw))==total,timeout=12)
+            sample('unread-'+str(total))
+        dev('ui-click id=bell');wait_state(dev,'ui-info id=notif-item',lambda raw:bool(json.loads(raw)))
+        dev('ui-click id=notif-item');wait_state(dev,'notifs',lambda raw:sum(row['unread'] for row in json.loads(raw))==136)
+        sample('unread-136-after-click')
+        dev('ui-click id=bell');wait_state(dev,'ui-info id=notif-readall',lambda raw:bool(json.loads(raw)))
+        dev('ui-click id=notif-readall');sample('all-read');dev('ui-click id=bell')
+        evidence['background_badge_retained_until_viewed_and_full_137_real_notifications']=True
+    evidence['restored']=inspect()
+    (out/f'{key}-chrome.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'window_chrome_measured_targets_badge_hover_and_tab_geometry':'passed','chrome_samples':len(evidence['samples'])}
 
 
 def verify_mac_menu(n, dev):
