@@ -468,7 +468,7 @@ func vLabel(_ s: String, mono: Bool = false, bold: Bool = false,
         l.font = .systemFont(ofSize: 12, weight: .semibold)
         l.hbText = "text2"
     } else if mono {
-        l.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        l.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
         l.hbText = dim ? "text2" : "text"
     } else {
         l.font = .systemFont(ofSize: 13,
@@ -667,7 +667,7 @@ final class VSwitch: NSControl {
 enum VHintStyle { case blue, amber, red }
 
 func vHintBox(_ text: String, style: VHintStyle = .blue) -> NSView {
-    let v = NSView()
+    let v = VTextBox()
     v.wantsLayer = true
     v.layer?.cornerRadius = 9
     v.layer?.borderWidth = 1
@@ -679,11 +679,8 @@ func vHintBox(_ text: String, style: VHintStyle = .blue) -> NSView {
     }
     v.layer?.hbBg = bg
     v.layer?.hbBorder = bd
-    let l = NSTextField(wrappingLabelWithString: text)
-    l.font = .systemFont(ofSize: 12)
-    l.hbText = fg
+    let l = vWrappedLabel(text, font: .systemFont(ofSize: 12), token: fg, lineHeight: 19.2)
     l.translatesAutoresizingMaskIntoConstraints = false
-    l.preferredMaxLayoutWidth = 600
     v.addSubview(l)
     NSLayoutConstraint.activate([
         l.topAnchor.constraint(equalTo: v.topAnchor, constant: 10),
@@ -699,15 +696,15 @@ func vHintBox(_ text: String, style: VHintStyle = .blue) -> NSView {
 
 /// 原型 .codebox：#f4f6f8 底、1px line 边框、圆角 9、等宽文本 + 可选右侧附件（tag / 复制按钮）。
 func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
-    let v = NSView()
+    let v = VTextBox()
     v.wantsLayer = true
     v.layer?.cornerRadius = 9
     v.layer?.borderWidth = 1
     v.layer?.hbBg = "subtle"
     v.layer?.hbBorder = "line"
-    let l = NSTextField(wrappingLabelWithString: text)
-    l.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-    l.hbText = "text"
+    v.isCode = true
+    let l = vWrappedLabel(text, font: .monospacedSystemFont(ofSize: 12.5, weight: .regular),
+                         token: "text", breakMode: .byCharWrapping)
     l.isSelectable = true
     l.translatesAutoresizingMaskIntoConstraints = false
     v.addSubview(l)
@@ -718,9 +715,12 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
         v.addSubview(tr)
         NSLayoutConstraint.activate([
             l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 13),
-            l.topAnchor.constraint(equalTo: v.topAnchor, constant: 10),
-            l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -10),
-            l.trailingAnchor.constraint(lessThanOrEqualTo: tr.leadingAnchor, constant: -8),
+            l.topAnchor.constraint(greaterThanOrEqualTo: v.topAnchor, constant: 10),
+            l.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -10),
+            l.centerYAnchor.constraint(equalTo: v.centerYAnchor),
+            l.trailingAnchor.constraint(equalTo: tr.leadingAnchor, constant: -8),
+            tr.topAnchor.constraint(greaterThanOrEqualTo: v.topAnchor, constant: 10),
+            tr.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -10),
             tr.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -13),
             tr.centerYAnchor.constraint(equalTo: v.centerYAnchor),
         ])

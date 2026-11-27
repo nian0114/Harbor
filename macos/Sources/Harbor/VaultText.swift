@@ -1,0 +1,52 @@
+import AppKit
+import HarborKit
+
+/// Keep AppKit's multiline intrinsic height tied to the real text width after
+/// Auto Layout or a window resize, rather than an unrelated fixed wrap width.
+final class VWrappingLabel: NSTextField {
+    private var updatingWidth = false
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateWrappingWidth()
+    }
+    override func layout() {
+        super.layout()
+        updateWrappingWidth()
+    }
+    private func updateWrappingWidth() {
+        let width = alignmentRect(forFrame: frame).width
+        guard !updatingWidth, width > 1, abs(preferredMaxLayoutWidth-width) > 0.25 else { return }
+        updatingWidth = true
+        preferredMaxLayoutWidth = width
+        invalidateIntrinsicContentSize()
+        updatingWidth = false
+    }
+}
+
+final class VTextBox: NSView {
+    var isCode = false
+}
+
+func vWrappedLabel(_ text: String, font: NSFont, token: String,
+                   lineHeight: CGFloat? = nil,
+                   breakMode: NSLineBreakMode = .byWordWrapping) -> VWrappingLabel {
+    let label = VWrappingLabel(wrappingLabelWithString: text)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = breakMode
+    if let lineHeight {
+        paragraph.minimumLineHeight = lineHeight
+        paragraph.maximumLineHeight = lineHeight
+    }
+    label.attributedStringValue = NSAttributedString(string: text,
+        attributes: [.font: font, .paragraphStyle: paragraph])
+    label.font = font
+    label.lineBreakMode = breakMode
+    label.maximumNumberOfLines = 0
+    label.hbText = token
+    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return label
+}
+
+func vPanelSubtitle(_ text: String) -> NSTextField {
+    vWrappedLabel(text, font: .systemFont(ofSize: 12), token: "text3", lineHeight: 18)
+}
