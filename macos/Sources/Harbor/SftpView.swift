@@ -1100,7 +1100,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         // name 列随宽度伸展（linux expand=TRUE）
         table.columnAutoresizingStyle =
             .firstColumnOnlyAutoresizingStyle
-        table.headerView = SftpHeaderView()
+        table.headerView = SftpHeaderView(frame: NSRect(x: 0, y: 0, width: 600, height: 32))
         table.dataSource = self
         table.delegate = self
         table.rowHeight = SftpFileCell.rowHeight
@@ -1131,7 +1131,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 equalTo: browseView.trailingAnchor),
             scr.bottomAnchor.constraint(equalTo: browseView.bottomAnchor),
             el.centerXAnchor.constraint(equalTo: scr.centerXAnchor),
-            el.topAnchor.constraint(equalTo: scr.contentView.topAnchor, constant: 22),
+            // NSScrollView tiles its clip view with frames, outside Auto Layout.
+            // An anchor to that clip view can stay at its pre-tile origin and
+            // draw the empty message over the header in the actual window.
+            el.topAnchor.constraint(equalTo: scr.topAnchor, constant: 32 + 22),
         ])
         // ctx 菜单
         let cm = NSMenu()
