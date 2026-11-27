@@ -128,3 +128,7 @@ DEBUG 命令 `export-file <hosts|snippets|forwards|public|known|csv|logs> <path>
 `SM-16/25/27` 额外核对可见 VT 的原生 AX 文本、UTF-16 范围与查找框→输出首键投递；输出有隐藏属性时不暴露相应文字。`SM-59/118` 验证远程画布的名称、键盘帮助、2px 焦点环及真实 RDP 按键。`SM-11` 按字段 ID 核对别名→地址→别名的唯一聚焦外框和12px文本内距。
 
 `SM-92/93/112` 用实际 field editor 验证预填选区、首键、Return/Escape，并等待旧 sheet 完全解附后重开；`postkey <key> --window <windowNumber>` 将原生事件绑定到 `ui-focus-info` 返回的窗口，未指定窗口的旧形式保留给退出嵌套循环。Snippet 重启回归通过隔离标记文件证明新 PTY 已能执行命令，旧发送请求仍不得改投。AppKit 测试与桌面截图应串行执行，避免互抢前台。以上接口验证不等同于 VoiceOver 实际朗读验收。
+
+颜色回归：`SM-01/16/63/64/65` 现拍独立 `*-appkit-srgb.png`，并按本实例 `MainWindow` 窗口号调用桌面 `screencapture -l` 保留 `*-screen-native.png` 的原始像素、尺寸和 ICC profile；需要运行器所在桌面 Terminal 的录屏授权。以嵌入的 ICC（或显式 sRGB 标记）转换后再缩放，另存 `*-screen-srgb.png` 和 `*-colors.json`。未声明色彩空间的系统图片保留 blocked，不猜测 profile。逐场景核对标题条、激活 Vault Tab、内容/侧栏/选中项、三个终端背景及四张实际主题预览底色；AppKit 每通道容差1，系统 ICC 的8位往返容差2，记录全部实际值。主题文字色、暗色 palette、alpha 与饱和红蓝另有原生绘制/PNG回归，不用文字抗锯齿像素反改 Token。普通主图仍为1400×900，系统原始附图可为2× backing scale。
+
+颜色验证必须在收集器发布前重新调用 `snapshot-ui`，禁止把输出目录里上轮成功的主图当成本轮图。`test_color_verification.py` 用故意过期的主 PNG 回归这一点；原生窗口捕获测试同时核对窗口范围、像素和 profile 原样保留。

@@ -140,6 +140,25 @@ def stop(process):
             process.wait()
 
 
+def capture_native_window_from_desktop(dev, output, env):
+    """Keep the system window PNG's pixels and ICC profile for color checks."""
+    windows = json.loads(dev('ui-windows'))
+    main = next((w for w in windows if w['class'] == 'MainWindow' and w['visible']), None)
+    if main is None:
+        raise Blocked('Desktop color capture requires a visible Harbor main window')
+    number = main['number']
+    if not isinstance(number, int) or not 0 < number < 2**32:
+        raise Blocked('Invalid Harbor main window number')
+    run(['/usr/sbin/screencapture', '-x', '-o', '-l', str(number), str(output)], env)
+    values = list(map(float, re.findall(r'-?\d+(?:\.\d+)?', main['frame'])))
+    if len(values) != 4:
+        raise Blocked('Invalid Harbor main window frame')
+    expected = tuple(round(value) for value in values[2:])
+    if png_size(output) not in (expected, tuple(value * 2 for value in expected)):
+        raise Blocked('System color capture does not match the Harbor window dimensions')
+    return main
+
+
 def capture_native_panel_from_desktop(dev, output, env):
     """Use the desktop parent's existing capture consent, for these windows only.
 
@@ -214,6 +233,7 @@ def capture_mac(n, binary, data, output, foreground=False):
 
     dev.resources = resources
     dev.capture_native_panel = lambda destination: capture_native_panel_from_desktop(dev, destination, env)
+    dev.capture_native_window = lambda destination: capture_native_window_from_desktop(dev, destination, env)
     with (data / 'app.log').open('w+b') as logs:
         arguments = ["-harbor.language", "zh_CN", "-NSNavLastRootDirectory", str(data),
                      "-NSNavLastCurrentDirectory", str(data)]

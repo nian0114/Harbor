@@ -492,12 +492,14 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
+    color_evidence = verify_mac_colors(n, dev) if n in (1, 16, 63, 64, 65) else {}
     toast_evidence = verify_mac_toast_presentation(n, dev)
     terminal_evidence = verify_mac_terminal_accessibility(n, dev, data) if n in (16, 25, 27) else {}
     prompt_evidence = verify_mac_prompt_keys(n, dev, data, variables) if n in (92, 93, 112) else {}
     field_evidence = verify_mac_host_field_focus(dev) if n == 11 else {}
     sftp_visual_evidence = verify_mac_sftp_visuals(n, dev, data) if n in (49, 55, 56) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
+    result.update(color_evidence)
     result.update(toast_evidence)
     result.update(terminal_evidence)
     result.update(prompt_evidence)
@@ -524,6 +526,68 @@ def verify_mac_behavior(n, dev, data, variables):
     if n in (4, 45, 69):
         result.update(verify_mac_action_affordances(n, dev, data))
     return result
+
+
+def verify_mac_colors(n, dev, out=None):
+    import hashlib
+    import io
+    from PIL import Image, ImageCms
+    from statistics import median
+    out = out or Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    key = f'SM-{n:02}'
+    raw_path = out / (key + '-screen-native.png')
+    window = dev.capture_native_window(raw_path)
+    source = Image.open(raw_path)
+    profile = source.info.get('icc_profile')
+    if not profile and source.info.get('srgb') is None:
+        raise RuntimeError('System window PNG has no ICC profile or sRGB declaration')
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+    original_profile = ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+    screen = ImageCms.profileToProfile(source.convert('RGB'), original_profile, srgb, outputMode='RGB')
+    screen = screen.resize((1400, 900), Image.Resampling.LANCZOS)
+    screen.save(out / (key + '-screen-srgb.png'), icc_profile=srgb.tobytes())
+    # The collector publishes the main PNG to this directory only after
+    # verification returns. Capture a fresh bitmap instead of reading an older
+    # successful run's main PNG while the current run is still in staging.
+    app_path = out / (key + '-appkit-srgb.png')
+    dev('snapshot-ui ' + str(app_path))
+    app = Image.open(app_path).convert('RGB')
+    samples = [('titlebar', (800, 20), '#222939')]
+    if n in (1, 63): samples.append(('active-tab', (95, 15), '#39415a'))
+    if n == 1:
+        samples += [('content', (1300, 700), '#edf1f4'), ('sidebar', (180, 700), '#f7f9fb'),
+                    ('sidebar-active', (180, 82), '#e3e8ee')]
+    if n in (16, 64, 65):
+        samples += [('terminal-bg', (1000, 700), {16:'#0a0f1e',64:'#300a24',65:'#002b36'}[n])]
+    if n == 63:
+        previews = json.loads(dev('ui-info class=AppearanceThemeButton'))
+        backgrounds = {'Harbor Dark':'#0a0f1e','Ubuntu':'#300a24','Solarized Dark':'#002b36','Harbor Light':'#f7f9fb'}
+        if {row['label'] for row in previews} != set(backgrounds):
+            raise RuntimeError('The four actual theme previews are not visible')
+        for row in previews:
+            x, y, width, height = map(float, re.findall(r'-?\d+(?:\.\d+)?', row['frame']))
+            samples.append(('preview-' + row['label'], (round(x + width - 14), round(900 - y - 40)), backgrounds[row['label']]))
+    evidence = {'window':window, 'system_png_size':source.size,
+                'system_profile':ImageCms.getProfileDescription(original_profile).strip(),
+                'system_profile_sha256':hashlib.sha256(profile).hexdigest() if profile else None,
+                'system_png_sha256':hashlib.sha256(raw_path.read_bytes()).hexdigest(),
+                'appkit_png_sha256':hashlib.sha256(app_path.read_bytes()).hexdigest(),
+                'comparison_space':'sRGB; ICC transform before resizing system PNG', 'samples':[]}
+    for name, (x,y), expected_hex in samples:
+        expected = tuple(bytes.fromhex(expected_hex[1:]))
+        def sample(image):
+            pixels = list(image.crop((x-1,y-1,x+2,y+2)).getdata())
+            return tuple(int(median(p[i] for p in pixels)) for i in range(3))
+        actual, native = sample(app), sample(screen)
+        evidence['samples'].append({'name':name,'point':[x,y],'expected':expected_hex,
+                                    'appkit_rgb':actual,'system_srgb':native})
+    (out / (key + '-colors.json')).write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + '\n')
+    mismatches = [row for row in evidence['samples'] if any(
+        abs(value - target) > (1 if route == 'appkit_rgb' else 2) for route in ('appkit_rgb', 'system_srgb')
+        for value, target in zip(row[route], bytes.fromhex(row['expected'][1:])))]
+    if mismatches:
+        raise RuntimeError('sRGB color samples differ from source: ' + str(mismatches))
+    return {'source_srgb_appkit_and_profile_converted_system_window_colors':'passed'}
 
 
 def verify_mac_sftp_visuals(n, dev, data):
