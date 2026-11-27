@@ -485,19 +485,21 @@ final class VPill: NSView {
     private let dot = NSView()
     private let label = NSTextField(labelWithString: "")
     private let hasDot: Bool
+    private static func colors(_ kind: Kind) -> (String, String) {
+        switch kind {
+        case .on: return ("greenPillBg", "green")
+        case .off: return ("rowLine", "text3")
+        case .err: return ("dangerBg", "red")
+        case .run: return ("pillRunBg", "pillRunFg")
+        case .wait: return ("pillWaitBg", "pillWaitFg")
+        }
+    }
     init(_ text: String, kind: Kind, dot hasDot: Bool = true) {
         self.hasDot = hasDot
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 11
-        let bg: String, fg: String
-        switch kind {
-        case .on: bg = "greenPillBg"; fg = "greenPillFg"
-        case .off: bg = "rowLine"; fg = "text3"
-        case .err: bg = "pillErrBg"; fg = "pillErrFg"
-        case .run: bg = "pillRunBg"; fg = "pillRunFg"
-        case .wait: bg = "pillWaitBg"; fg = "pillWaitFg"
-        }
+        let (bg, fg) = Self.colors(kind)
         layer?.hbBg = bg
         label.stringValue = text
         label.font = .systemFont(ofSize: 11.5, weight: .semibold)
@@ -537,14 +539,7 @@ final class VPill: NSView {
     func setText(_ t: String, kind: Kind) {
         label.stringValue = t
         invalidateIntrinsicContentSize()
-        let bg: String, fg: String
-        switch kind {
-        case .on: bg = "greenPillBg"; fg = "greenPillFg"
-        case .off: bg = "rowLine"; fg = "text3"
-        case .err: bg = "pillErrBg"; fg = "pillErrFg"
-        case .run: bg = "pillRunBg"; fg = "pillRunFg"
-        case .wait: bg = "pillWaitBg"; fg = "pillWaitFg"
-        }
+        let (bg, fg) = Self.colors(kind)
         layer?.hbBg = bg
         label.hbText = fg
     }
@@ -585,7 +580,7 @@ final class VIconBtn: NSButton {
         switch kind {
         case .plain: tint = Theme.dyn("text2")
         case .del: tint = hovered ? Theme.dyn("red") : Theme.dyn("text2")
-        case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text3")
+        case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text2")
         }
         image = hbIcon(icon, size: 15, tint: tint)
         imagePosition = .imageOnly
