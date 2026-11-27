@@ -567,54 +567,33 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     private func buildEmpty() {
-        let e = NSView(frame: NSRect(x: 0, y: 0, width: frame.width,
-                                     height: frame.height - 168))
-        e.autoresizingMask = [.width, .height]
-        let cx = e.frame.width / 2
-        let cy = e.frame.height / 2
-        let ico = NSView(frame: NSRect(x: cx - 29, y: cy + 34,
-                                       width: 58, height: 58))
-        ico.autoresizingMask = [.minXMargin, .maxXMargin,
-                                .minYMargin, .maxYMargin]
-        ico.wantsLayer = true
-        ico.layer?.cornerRadius = 14
-        ico.layer?.hbBg = "chip"
-        let iv = NSImageView(frame: NSRect(x: 17, y: 17, width: 24,
-                                           height: 24))
-        iv.image = hbIcon("search", size: 24, tint: Theme.dyn("text2"))
-        ico.addSubview(iv)
-        e.addSubview(ico)
-        let t = NSTextField(labelWithString: L("没有匹配的主机"))
-        t.font = .boldSystemFont(ofSize: 15)
-        t.sizeToFit()
-        t.frame.origin = NSPoint(x: cx - t.frame.width / 2, y: cy + 4)
-        t.autoresizingMask = [.minXMargin, .maxXMargin,
-                              .minYMargin, .maxYMargin]
-        e.addSubview(t)
-        let s = NSTextField(labelWithString:
-            L("换个关键词或分组试试，也可以直接新建一台。"))
-        s.font = .systemFont(ofSize: 12.5)
-        s.hbText = "text3"
-        s.sizeToFit()
-        s.frame.origin = NSPoint(x: cx - s.frame.width / 2, y: cy - 22)
-        s.autoresizingMask = [.minXMargin, .maxXMargin,
-                              .minYMargin, .maxYMargin]
-        e.addSubview(s)
-        let b1 = HBtn(L("清除筛选"), sm: true)
-        b1.target = self; b1.action = #selector(clearFilters)
-        b1.frame = NSRect(x: cx - 92, y: cy - 66, width: 88, height: 28)
-        b1.autoresizingMask = [.minXMargin, .maxXMargin,
-                               .minYMargin, .maxYMargin]
-        e.addSubview(b1)
-        let b2 = HBtn("New host", style: .primary, sm: true)
-        b2.target = self; b2.action = #selector(newHost)
-        b2.frame = NSRect(x: cx + 4, y: cy - 66, width: 88, height: 28)
-        b2.autoresizingMask = [.minXMargin, .maxXMargin,
-                               .minYMargin, .maxYMargin]
-        e.addSubview(b2)
-        addSubview(e)
-        emptyView = e
-        e.isHidden = true
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: frame.width,
+                                                height: max(0, frame.height - 168)))
+        scroll.autoresizingMask = [.width, .height]
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        let actions = NSStackView()
+        actions.spacing = 8
+        let clear = HBtn(L("清除筛选"), sm: true)
+        clear.target = self; clear.action = #selector(clearFilters)
+        clear.setAccessibilityIdentifier("hosts-empty-clear")
+        let create = HBtn("New host", style: .primary, sm: true)
+        create.target = self; create.action = #selector(newHost)
+        create.setAccessibilityIdentifier("hosts-empty-new")
+        for button in [clear, create] {
+            actions.addArrangedSubview(button)
+            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        }
+        let empty = vEmptyState(icon: "search", title: L("没有匹配的主机"),
+            sub: L("换个关键词或分组试试，也可以直接新建一台。"),
+            padding: NSEdgeInsets(top: 36, left: 18, bottom: 36, right: 18), actions: actions)
+        empty.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = empty
+        empty.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
+        addSubview(scroll)
+        emptyView = scroll
+        scroll.isHidden = true
     }
 
     private func sizeGrid() {
