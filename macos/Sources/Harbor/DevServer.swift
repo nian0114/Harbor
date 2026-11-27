@@ -909,6 +909,12 @@ final class DevServer {
                 }
             }
             if let sidebar = view as? SidebarView { item["compact"] = sidebar.compact }
+            if let close = view as? ModalCloseButton {
+                item["iconWidth"] = close.image?.size.width ?? 0
+                item["iconHeight"] = close.image?.size.height ?? 0
+                item["hoverBackground"] = colorHex(close.layer?.backgroundColor)
+                item["cornerRadius"] = close.layer?.cornerRadius ?? 0
+            }
             if let button = view as? TBtn { item["mode"] = String(describing: button.mode) }
             if let terminal = view as? TerminalView { item.merge(terminal.appearanceInfo) { _, new in new } }
             if let button = view as? AppearanceThemeButton {
@@ -1019,7 +1025,9 @@ final class DevServer {
         return String(data: data, encoding: .utf8) ?? "[]"
     }
     private func cmdUIHover(_ argument: String) -> String {
-        let parts = argument.components(separatedBy: " --at ")
+        let leaving = argument.hasSuffix(" --leave")
+        let selector = leaving ? String(argument.dropLast(" --leave".count)) : argument
+        let parts = selector.components(separatedBy: " --at ")
         guard parts.count <= 2, let view = captureViews(parts[0]).first,
               let window = view.window else { return "ERR no visible view" }
         var local = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
@@ -1035,6 +1043,7 @@ final class DevServer {
             windowNumber: window.windowNumber, context: nil, eventNumber: 0,
             clickCount: 0, pressure: 0) else { return "ERR no-event" }
         // Normal view handlers, without setting application selection state.
+        if leaving { view.mouseExited(with: event); return "OK" }
         view.mouseEntered(with: event)
         view.mouseMoved(with: event)
         return "OK"
