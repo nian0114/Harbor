@@ -23,7 +23,10 @@ public struct Theme {
         }
         #if canImport(AppKit)
         public var color: NSColor {
-            NSColor(calibratedRed: r, green: g, blue: b, alpha: a)
+            // CSS hex values and terminal RGB components are sRGB. Generic
+            // calibrated RGB changes their appearance when ColorSync converts
+            // them for a display or an sRGB screenshot.
+            NSColor(srgbRed: r, green: g, blue: b, alpha: a)
         }
         #endif
     }
