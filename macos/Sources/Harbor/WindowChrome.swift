@@ -8,11 +8,19 @@ class TitlebarIconButton: NSButton {
     override init(frame: NSRect) {
         super.init(frame: frame)
         title = ""; isBordered = false; wantsLayer = true
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
         layer?.cornerRadius = 7
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner: self,userInfo: nil))
     }
     required init?(coder: NSCoder) { nil }
+    override func layout() {
+        super.layout()
+        // AppKit updates a button's backing layer while laying out its cell.
+        // Preserve the absolute badge's overflow after that update as well.
+        layer?.masksToBounds = false
+    }
     override var isEnabled: Bool { didSet { restyle() } }
     override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
@@ -54,7 +62,9 @@ final class UnreadBadge: NSView {
         invalidateIntrinsicContentSize()
         frame.size = intrinsicContentSize
         if let parent = superview {
-            frame.origin = NSPoint(x: parent.bounds.maxX-frame.width,y: parent.bounds.maxY-frame.height)
+            frame.origin = NSPoint(x: parent.bounds.maxX-frame.width,
+                y: parent.isFlipped ? parent.bounds.minY : parent.bounds.maxY-frame.height)
+            autoresizingMask = parent.isFlipped ? [.minXMargin,.maxYMargin] : [.minXMargin,.minYMargin]
         }
         needsLayout = true
         CATransaction.commit()
