@@ -17,8 +17,8 @@ final class AppearancePanel: NSView {
     private let previewTermL = NSTextField(labelWithString: "xterm-256color")
     private let previewScrollL = NSTextField(labelWithString: L("scrollback 10,000 行"))
     private let settings = AppearanceSettingsView()
-    private let fontSize = NSSlider(value: 14, minValue: 10, maxValue: 20, target: nil, action: nil)
-    private let lineHeight = NSSlider(value: 1.15, minValue: 1, maxValue: 2.5, target: nil, action: nil)
+    private let fontSize = NSSlider(value: 13, minValue: 10, maxValue: 20, target: nil, action: nil)
+    private let lineHeight = NSSlider(value: 1.5, minValue: 1.2, maxValue: 2, target: nil, action: nil)
     private let sizeLabel = vLabel("")
     private let heightLabel = vLabel("")
     private let autoSw = VSwitch(frame: .zero)
@@ -66,6 +66,10 @@ final class AppearancePanel: NSView {
         }
         fontSize.numberOfTickMarks = 11
         fontSize.allowsTickMarkValuesOnly = true
+        lineHeight.numberOfTickMarks = 9
+        lineHeight.allowsTickMarkValuesOnly = true
+        fontSize.setAccessibilityIdentifier("appearance-font-size")
+        lineHeight.setAccessibilityIdentifier("appearance-line-height")
         sizeLabel.font = .monospacedSystemFont(ofSize: 12.5, weight: .bold)
         sizeLabel.hbText = "blue"
         heightLabel.font = .monospacedSystemFont(ofSize: 12.5, weight: .bold)
@@ -232,9 +236,10 @@ final class AppearancePanel: NSView {
 
     private func refreshPreview() {
         let theme = TermTheme.for(v.setting("theme"))
-        terminal.fontName = v.setting("font_family") ?? "Menlo"
-        terminal.fontSize = CGFloat(Double(v.setting("font_size") ?? "") ?? 14)
-        terminal.lineHeight = CGFloat(Double(v.setting("line_height") ?? "") ?? 1.15)
+        let preferences = TerminalPreferences(setting: v.setting)
+        terminal.fontName = preferences.fontName
+        terminal.fontSize = preferences.fontSize
+        terminal.lineHeight = preferences.lineHeight
         terminal.cursorStyle = Int(v.setting("cursor_style") ?? "0") ?? 0
         terminal.theme = theme
         previewBar.layer?.backgroundColor = theme.bar.color.cgColor
@@ -253,7 +258,8 @@ final class AppearancePanel: NSView {
         fontSize.doubleValue = Double(terminal.fontSize)
         lineHeight.doubleValue = Double(terminal.lineHeight)
         sizeLabel.stringValue = String(format: "%g px", Double(terminal.fontSize))
-        heightLabel.stringValue = String(format: "%.2f", Double(terminal.lineHeight))
+        heightLabel.stringValue = String(format: "%.1f", Double(terminal.lineHeight))
+        heightLabel.toolTip = String(format: "%g", Double(terminal.lineHeight))
         for (button, choice) in zip(themes, TermTheme.all) {
             button.state = theme.id == choice.id ? .on : .off
             button.needsDisplay = true
@@ -275,7 +281,7 @@ final class AppearancePanel: NSView {
         if slider === fontSize {
             v.setSetting("font_size", String(slider.integerValue))
         } else {
-            v.setSetting("line_height", String(format: "%.2f", slider.doubleValue))
+            v.setSetting("line_height", String(format: "%.1f", slider.doubleValue))
         }
         refreshPreview()
         onChange?()
@@ -309,7 +315,7 @@ final class AppearancePanel: NSView {
 
         let fonts = NSPopUpButton()
         fonts.addItems(withTitles: ["Menlo", "Monaco", "SF Mono", "Courier New"])
-        fonts.selectItem(withTitle: v.setting("font_family") ?? "Menlo")
+        fonts.selectItem(withTitle: v.setting("font_family") ?? TerminalPreferences.defaultFont)
         fonts.target = self; fonts.action = #selector(changed)
         row(L("终端字体"), fonts)
         let sb = NSTextField()

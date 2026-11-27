@@ -755,13 +755,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func refreshHosts() { vaultTab.refreshHosts() }
     func applySettings() {
         let v = Vault.shared
+        let preferences = TerminalPreferences(setting: v.setting)
         for t in tabs {
             for term in t.allTerms {
-                term.fontName = v.setting("font_family") ?? "Menlo"
-                term.fontSize = CGFloat(
-                    Double(v.setting("font_size") ?? "14") ?? 14)
-                term.lineHeight = CGFloat(
-                    Double(v.setting("line_height") ?? "1.15") ?? 1.15)
+                term.fontName = preferences.fontName
+                term.fontSize = preferences.fontSize
+                term.lineHeight = preferences.lineHeight
                 term.cursorStyle =
                     (Int(v.setting("cursor_style") ?? "0") ?? 0) + 1
                 term.optionIsMeta =

@@ -37,9 +37,9 @@ struct RowLayout {
 }
 
 final class TerminalView: NSView, NSTextInputClient {
-    var fontName = "Menlo" { didSet { rebuildFont() } }
-    var fontSize: CGFloat = 14 { didSet { rebuildFont(); fitNotify() } }
-    var lineHeight: CGFloat = 1.15 { didSet { rebuildFont(); fitNotify() } }
+    var fontName = TerminalPreferences.defaultFont { didSet { rebuildFont(); fitNotify() } }
+    var fontSize = TerminalPreferences.defaultSize { didSet { rebuildFont(); fitNotify() } }
+    var lineHeight = TerminalPreferences.defaultLineHeight { didSet { rebuildFont(); fitNotify() } }
     var cursorStyle = 1 { didSet { needsDisplay = true } }
     var theme = TermTheme.for("harbor") { didSet {
         invalidateLayout(); needsDisplay = true; onThemeChange?()
