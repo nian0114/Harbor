@@ -165,7 +165,8 @@ final class AssistPanel: NSView {
             row.translatesAutoresizingMaskIntoConstraints = false
             let lbl = NSTextField(labelWithString: "Autocomplete")
             lbl.font = .systemFont(ofSize: 12)
-            lbl.textColor = theme.title.color
+            lbl.textColor = theme.fg.color
+            lbl.setAccessibilityIdentifier("assist-autocomplete-label")
             let betaWrap = NSView()
             betaWrap.wantsLayer = true
             betaWrap.layer?.borderWidth = 1

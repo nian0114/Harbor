@@ -70,7 +70,7 @@ public struct TermTheme {
             ansi: [0x073642,0xdc322f,0x859900,0xb58900,0x268bd2,0xd33682,
                    0x2aa198,0xeee8d5,0x002b36,0xcb4b16,0x586e75,0x657b83,
                    0x839496,0x6c71c4,0x93a1a1,0xfdf6e3].map { .init($0) }),
-        TermTheme(id: "light", name: "Harbor Light",
+        TermTheme(id: "light", name: "Paper Light",
             bg: .init(0xf7f9fb), fg: .init(0x1c2333),
             cursor: .init(0x1a7f4b), dim: .init(0x8a93a3),
             selection: .init(0x2f7cf6, 0.25),

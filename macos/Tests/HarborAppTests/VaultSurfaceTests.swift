@@ -7,7 +7,7 @@ final class VaultSurfaceTests: XCTestCase {
     func testPanelHeadingHasItsOwnSizeAndFollowingGap() throws {
         let panel = VPanel()
         let heading = vPanelTitle("Fixture", icon: "palette")
-        panel.append(heading); panel.append(vPanelSubtitle("Subtitle"))
+        panel.append(heading); panel.append(vLabel("Content"))
         let label = try XCTUnwrap((heading as? NSStackView)?.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertEqual(label.font?.pointSize, 13.5)
         XCTAssertEqual(panel.customSpacing(after: heading), 12)
