@@ -412,10 +412,10 @@ def mac_recipe(n, dev, data):
             variables['local_host'] = object_id(dev('mkobj host|name=Palette Local fixture|proto=local|os=local'))
         elif command == "seed-hosts":
             # HARBOR_DEMO currently seeds Linux only. Seed equivalent local vault objects via dev.sock.
-            for name, group, proto in (("10.10.21.84", "prod", "ssh"), ("10.88.2.11", "prod", "ssh"),
-                                       ("10.87.102.179", "lab", "ssh"), ("home-win", "lab", "rdp"),
-                                       ("lab-vnc", "lab", "vnc")):
-                response = dev(f"mkobj host|name={name}|address=127.0.0.1|proto={proto}|user=demo|group={group}|os=ubuntu")
+            for name, group, proto, os_key in (("10.10.21.84", "prod", "ssh", "ubuntu"), ("10.88.2.11", "prod", "ssh", "ubuntu"),
+                                               ("10.87.102.179", "lab", "ssh", "generic"), ("home-win", "lab", "rdp", "rdp"),
+                                               ("lab-vnc", "lab", "vnc", "vnc"), ("Local", "local", "local", "local")):
+                response = dev(f"mkobj host|name={name}|address=127.0.0.1|proto={proto}|user=demo|group={group}|os={os_key}")
                 if name == "10.88.2.11":
                     variables["host"] = re.search(r"\bid=(\S+)", response)[1]
             # HostsPage does not observe mkobj writes. Re-enter it to reload
