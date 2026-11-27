@@ -29,10 +29,12 @@ final class VTextBox: NSView {
 
 func vWrappedLabel(_ text: String, font: NSFont, token: String,
                    lineHeight: CGFloat? = nil,
-                   breakMode: NSLineBreakMode = .byWordWrapping) -> VWrappingLabel {
+                   breakMode: NSLineBreakMode = .byWordWrapping,
+                   alignment: NSTextAlignment = .natural) -> VWrappingLabel {
     let label = VWrappingLabel(wrappingLabelWithString: text)
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineBreakMode = breakMode
+    paragraph.alignment = alignment
     if let lineHeight {
         paragraph.minimumLineHeight = lineHeight
         paragraph.maximumLineHeight = lineHeight
@@ -40,6 +42,7 @@ func vWrappedLabel(_ text: String, font: NSFont, token: String,
     label.attributedStringValue = NSAttributedString(string: text,
         attributes: [.font: font, .paragraphStyle: paragraph])
     label.font = font
+    label.alignment = alignment
     label.lineBreakMode = breakMode
     label.maximumNumberOfLines = 0
     label.hbText = token

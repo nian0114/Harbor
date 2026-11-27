@@ -45,8 +45,8 @@ func vEmptyState(icon: String, title: String, sub: String? = nil,
     heading.font = .systemFont(ofSize: 15, weight: .bold)
     stack.addArrangedSubview(heading)
     if let sub {
-        let label = vWrappedLabel(sub, font: .systemFont(ofSize: 12.5), token: "text3", lineHeight: 20)
-        label.alignment = .center
+        let label = vWrappedLabel(sub, font: .systemFont(ofSize: 12.5), token: "text3", lineHeight: 20,
+            alignment: .center)
         label.setAccessibilityIdentifier("empty-state-subtitle")
         label.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(label)

@@ -513,8 +513,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         // .sftp-empty is not .empty: its .e-sub inherits the root 14px font.
         let hint = vWrappedLabel(
             L("选择两端后可双栏互传（远端↔远端 / 远端↔本地）· 双击文件即开始传输"),
-            font: .systemFont(ofSize: 14), token: "text")
-        hint.alignment = .center
+            font: .systemFont(ofSize: 14), token: "text", alignment: .center)
         hint.setAccessibilityIdentifier("sftp-selection-hint-\(side)")
         hint.translatesAutoresizingMaskIntoConstraints = false
         hintWrap.addArrangedSubview(hint)
