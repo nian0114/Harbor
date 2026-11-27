@@ -1,6 +1,6 @@
 # 批量截取 UI 基线
 
-密钥与 SFTP 补充回归：`SM-39/109` 注入实际 SQLite secret 拒写，验证失败不留下半成品密钥、重试后才发布成功卡；生成缓存口令与导入不缓存源口令分别检查。`SM-49/55/56` 验证逐格 8×14px 内距、长文件名尾省略和完整 tooltip、900px 窄窗、150/130/110px 传输文字区域及运行/完成进度样式。文字宽度与内距按原生 alignment rect 度量，不用含光学边距的 NSTextField 外 frame 替代。运行主图等待真实传输至少达到 3%，不伪造进度；只读 `ui-info` 报告字体、alignmentWidth、单元格内距和 gradientVisible。
+密钥与 SFTP 补充回归：`SM-39/109` 注入实际 SQLite secret 拒写，验证失败不留下半成品密钥、重试后才发布成功卡；生成缓存口令与导入不缓存源口令分别检查。`SM-49/55/56` 验证逐格 8×14px 内距、长文件名尾省略和完整 tooltip、最小宽度窄窗（请求900px，APP当前限制为998px）、150/130/110px 传输文字区域及运行/完成进度样式。文字宽度与内距按原生 alignment rect 度量，不用含光学边距的 NSTextField 外 frame 替代。运行主图等待真实传输至少达到 3%，不伪造进度；只读 `ui-info` 报告字体、alignmentWidth、单元格内距和 gradientVisible。
 
 统一入口为 `capture.py proto|app|all`。它读取 `docs/dev/ui-baseline.md` 的截图矩阵，校验完整且有序的 `SM-01` 至 `SM-135`。不会修改业务代码，也不进行视觉审计。
 
