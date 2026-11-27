@@ -301,7 +301,7 @@ def capture_mac(n, binary, data, output, foreground=False):
             dev("resize 1400 900")
             if foreground:
                 dev("activate")
-                if n in (82,83,84,85):
+                if n in (81,82,83,84,85):
                     for attempt in range(3):
                         try:
                             wait_for(lambda: json.loads(dev('state')).get('appActive'),

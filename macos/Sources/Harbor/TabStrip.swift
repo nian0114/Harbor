@@ -129,8 +129,15 @@ final class TabStrip: NSView {
             "plus": NSStringFromRect(g.plus), "viewport": NSStringFromRect(g.viewport),
             "overflow": g.overflow != nil,
             "tabs": tabs.enumerated().map { i, tab in
-                ["id": tab.id.uuidString, "index": i, "rect": NSStringFromRect(g.rects[i]),
-                 "visible": g.isFullyVisible(i), "pinned": !tab.closable] as [String: Any]
+                let item = contentLayout(i,rect: g.rects[i])
+                return ["id": tab.id.uuidString, "index": i, "rect": NSStringFromRect(g.rects[i]),
+                 "visible": g.isFullyVisible(i), "pinned": !tab.closable,
+                 "title": tab.title, "titleWidth": titleW(tab), "iconRect": NSStringFromRect(item.icon),
+                 "titleRect": NSStringFromRect(item.title), "closeRect": item.close.map(NSStringFromRect) ?? "",
+                 "dotRect": item.dot.map(NSStringFromRect) ?? "", "selected": selected == i,
+                 "closeHovered": hoverIdx == i && hoverClose,
+                 "dotColor": dot(tab).map { d in String(format: "#%02x%02x%02x",
+                    Int((d.r*255).rounded()),Int((d.g*255).rounded()),Int((d.b*255).rounded())) } ?? ""] as [String: Any]
             }]
         let json = try? JSONSerialization.data(withJSONObject: data)
         return json.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
