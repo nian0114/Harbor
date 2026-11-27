@@ -754,16 +754,12 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
 }
 
 /// 原型 .modal：圆角 14 白底无边框弹窗（.modal-head + .modal-body + .modal-foot）。
-private final class HModalWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
-
 final class HModal: NSView {
     override var acceptsFirstResponder: Bool { true }
     let body = VFlippedStack()
     let foot = NSStackView()
     let headRow = NSStackView()
+    private let bodyScroll = NSScrollView()
     private let modalW: CGFloat
     private weak var sheetWin: NSWindow?
     private weak var parentWin: NSWindow?
@@ -798,16 +794,10 @@ final class HModal: NSView {
         headRow.addArrangedSubview(tl)
         if let pill { headRow.addArrangedSubview(pill) }
         headRow.addArrangedSubview(NSView())
-        let xb = NSButton(title: "", target: self, action: #selector(hitCancel))
-        xb.isBordered = false
-        xb.keyEquivalent = "\u{1b}"
-        xb.keyEquivalentModifierMask = []
-        xb.setAccessibilityIdentifier("modal-close")
-        xb.setAccessibilityLabel(L("关闭"))
-        xb.image = hbIcon("x", size: 13, tint: Theme.dyn("text3"))
+        let xb = ModalCloseButton(target: self, action: #selector(hitCancel))
         xb.translatesAutoresizingMaskIntoConstraints = false
-        xb.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        xb.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        xb.widthAnchor.constraint(equalToConstant: ModalLayout.closeSize.width).isActive = true
+        xb.heightAnchor.constraint(equalToConstant: ModalLayout.closeSize.height).isActive = true
         headRow.addArrangedSubview(xb)
         addSubview(headRow)
 
@@ -815,9 +805,16 @@ final class HModal: NSView {
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 13
-        body.edgeInsets = NSEdgeInsets(top: 10, left: 22, bottom: 18, right: 22)
+        body.edgeInsets = NSEdgeInsets(top: 12, left: 22, bottom: 20, right: 22)
         body.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(body)
+        bodyScroll.translatesAutoresizingMaskIntoConstraints = false
+        bodyScroll.drawsBackground = false
+        bodyScroll.hasVerticalScroller = true
+        bodyScroll.autohidesScrollers = true
+        bodyScroll.scrollerStyle = .overlay
+        bodyScroll.documentView = body
+        bodyScroll.setAccessibilityIdentifier("modal-body-scroll")
+        addSubview(bodyScroll)
 
         // .modal-foot
         foot.orientation = .horizontal
@@ -828,16 +825,16 @@ final class HModal: NSView {
         addSubview(foot)
 
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: width),
             headRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
-            headRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            headRow.topAnchor.constraint(equalTo: topAnchor, constant: 16),
-            body.leadingAnchor.constraint(equalTo: leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: trailingAnchor),
-            body.topAnchor.constraint(equalTo: headRow.bottomAnchor, constant: 4),
+            headRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
+            headRow.topAnchor.constraint(equalTo: topAnchor, constant: 18),
+            bodyScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bodyScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bodyScroll.topAnchor.constraint(equalTo: headRow.bottomAnchor, constant: 6),
+            body.widthAnchor.constraint(equalTo: bodyScroll.contentView.widthAnchor),
             foot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
             foot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
-            foot.topAnchor.constraint(equalTo: body.bottomAnchor),
+            foot.topAnchor.constraint(equalTo: bodyScroll.bottomAnchor),
             foot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20),
             foot.heightAnchor.constraint(equalToConstant: 32),
         ])
@@ -895,10 +892,7 @@ final class HModal: NSView {
     func present(kind: String, in window: NSWindow?,
                  done: @escaping (Bool) -> Void) {
         onDismiss = done
-        layoutSubtreeIfNeeded()
-        let fit = fittingSize
-        let h = max(140, fit.height)
-        let s = HModalWindow(contentRect: NSRect(x: 0, y: 0, width: modalW, height: h),
+        let s = ModalWindow(contentRect: NSRect(x: 0, y: 0, width: modalW, height: 200),
                          styleMask: [.borderless], backing: .buffered, defer: false)
         s.isOpaque = false
         s.backgroundColor = .clear
@@ -915,6 +909,12 @@ final class HModal: NSView {
         let w = (window ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)
             .map { DialogRegistry.sheetParent(for: $0) }
         parentWin = w
+        s.fitToParent(w, preferredWidth: modalW) { [weak self] width in
+            guard let self else { return 140 }
+            self.frame.size.width = width
+            for _ in 0..<3 { self.layoutSubtreeIfNeeded() }
+            return max(140, 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + 32 + 20)
+        }
         DialogRegistry.shared.track(window: s, kind: kind)
         if let w {
             w.beginSheet(s) { [weak self] _ in
