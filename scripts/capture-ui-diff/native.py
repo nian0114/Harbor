@@ -174,8 +174,8 @@ def fixture_provenance(n):
     return fixtures
 
 
-def wait_state(dev, command, predicate):
-    deadline = time.monotonic() + 6
+def wait_state(dev, command, predicate, timeout=6):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         state = dev(command)
         if predicate(state):
@@ -380,6 +380,9 @@ def mac_recipe(n, dev, data):
         elif command == 'wait-sftp':
             wait_state(dev,'sftp',lambda raw:'pane0: state=browse' in raw)
         elif command == 'transfer-fixture':
+            # Let the real Known Hosts setup receipt expire before starting
+            # the timed upload; it is not part of the transfer scene.
+            wait_state(dev, 'toast-state', lambda raw:not json.loads(raw), timeout=10)
             file=data/'left'/'payload.bin'
             with file.open('wb') as f:f.truncate(16*1024*1024)
             dev('sftp-cd 0 '+str(data/'right'))
@@ -387,6 +390,8 @@ def mac_recipe(n, dev, data):
             dev('sftp-filter 1 payload.bin');dev('sftp-sel 1 0');dev('sftp-op 1 copy')
         elif command == 'wait-running-transfer':
             wait_state(dev,'sftp',lambda raw:':run:' in raw)
+            wait_state(dev,'ui-info class=TransferProgressView',
+                       lambda raw:any(.03 <= row['fraction'] < .95 for row in json.loads(raw)))
         elif command == 'vnc-fixture':
             from fixtures import VNC
             server=VNC();dev.resources.callback(server.close)
@@ -491,11 +496,13 @@ def verify_mac_behavior(n, dev, data, variables):
     terminal_evidence = verify_mac_terminal_accessibility(n, dev, data) if n in (16, 25, 27) else {}
     prompt_evidence = verify_mac_prompt_keys(n, dev, data, variables) if n in (92, 93, 112) else {}
     field_evidence = verify_mac_host_field_focus(dev) if n == 11 else {}
+    sftp_visual_evidence = verify_mac_sftp_visuals(n, dev, data) if n in (49, 55, 56) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(toast_evidence)
     result.update(terminal_evidence)
     result.update(prompt_evidence)
     result.update(field_evidence)
+    result.update(sftp_visual_evidence)
     if n in (59, 118):
         result.update(verify_mac_desktop_focus(n, dev, data, variables))
     if n in (9, 23, 25, 33, 67, 69):
@@ -517,6 +524,59 @@ def verify_mac_behavior(n, dev, data, variables):
     if n in (4, 45, 69):
         result.update(verify_mac_action_affordances(n, dev, data))
     return result
+
+
+def verify_mac_sftp_visuals(n, dev, data):
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    def cells(): return json.loads(dev('ui-info class=SftpFileCell'))
+    def check_cells(rows):
+        if not rows: raise RuntimeError('No real file-table cells were visible')
+        for row in rows:
+            if any(abs(row.get(key, -1) - expected) > .1 for key, expected in
+                   [('leadingInset', 14), ('trailingInset', 14), ('topInset', 8), ('bottomInset', 8), ('fontSize', 12.5)]):
+                raise RuntimeError('File cell does not preserve its own 8x14 padding: ' + str(row))
+            if row['lineBreakMode'] != 4: raise RuntimeError('File cell does not use tail truncation')
+    evidence = {'cells': cells()}
+    if n in (49, 56): check_cells(evidence['cells'])
+    if n == 49:
+        long_name = 'very-long-' + 'abcdef' * 20 + '.log'
+        path = data / 'left' / long_name
+        path.write_text('isolated long filename fixture\n')
+        dev('sftp-op 0 refresh')
+        wait_state(dev, 'ui-info class=SftpFileCell', lambda raw: any(row.get('text') == long_name for row in json.loads(raw)))
+        dev('snapshot-ui ' + str(out / 'SM-49-long-filename.png'))
+        if not any(row['tooltip'].endswith(long_name) for row in json.loads(dev('ui-ax class=SftpFileCell'))):
+            raise RuntimeError('Truncated filename lost its complete path tooltip')
+        dev('resize 900 900')
+        dev('snapshot-ui ' + str(out / 'SM-49-narrow.png'))
+        evidence['narrow_cells'] = cells(); check_cells(evidence['narrow_cells'])
+        dev('resize 1400 900')
+        path.unlink(); dev('sftp-op 0 refresh')
+    else:
+        def field(prefix):
+            rows = json.loads(dev('ui-info id=' + prefix + '-1'))
+            if len(rows) != 1: raise RuntimeError('Missing transfer text field: ' + prefix)
+            return rows[0]
+        name, direction, stats = [field(prefix) for prefix in ('xfer-name', 'xfer-direction', 'xfer-stats')]
+        for row, width in ((name, 150), (direction, 130), (stats, 110)):
+            if abs(row['alignmentWidth'] - width) > .1:
+                raise RuntimeError('Transfer row uses the wrong text width: ' + str(row))
+        if not name['monospace'] or name['fontSize'] != 12.5 or float(name['fontWeight']) < .2 or name['lineBreakMode'] != 4:
+            raise RuntimeError('Transfer filename lost mono/semibold/tail style: ' + str(name))
+        if not stats['monospace'] or stats['fontSize'] != 12.5 or stats['alignment'] != 2:
+            raise RuntimeError('Transfer statistics lost monospace/right alignment: ' + str(stats))
+        bars = json.loads(dev('ui-info class=TransferProgressView'))
+        if not bars or any(bar['trackWidth'] < 60 for bar in bars): raise RuntimeError('Transfer track is narrower than 60px')
+        for bar in bars:
+            if float(re.findall(r'-?\d+(?:\.\d+)?', bar['frame'])[3]) != 5:
+                raise RuntimeError('Transfer track is not 5px high')
+        if bars[0]['gradientVisible'] != (n == 55): raise RuntimeError('Running/completed gradient state is wrong: ' + str(bars))
+        evidence.update({'name': name, 'direction': direction, 'stats': stats, 'progress': bars})
+        dev('snapshot-ui ' + str(out / f'SM-{n:02}-transfer-style.png'))
+    (out / f'SM-{n:02}-visual-geometry.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + '\n')
+    return {'sftp_real_cell_padding_font_and_tail_truncation': 'passed' if n in (49, 56) else 'covered_by_SM-49',
+            **({'sftp_long_filename_tooltip_and_900px_window': 'passed'} if n == 49 else
+               {'transfer_150_130_110_mono_font_5px_track_and_gradient_state': 'passed'})}
 
 
 def verify_mac_action_affordances(n, dev, data):
