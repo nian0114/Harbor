@@ -41,12 +41,38 @@ final class EmptyStateLayoutTests: XCTestCase {
         let paragraph = try XCTUnwrap(sub.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         XCTAssertEqual(paragraph.minimumLineHeight, 20)
         XCTAssertEqual(paragraph.maximumLineHeight, 20)
+        XCTAssertEqual(paragraph.alignment, .center)
         let required = sub.attributedStringValue.boundingRect(with: NSSize(width: sub.alignmentRect(forFrame: sub.frame).width,
             height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         XCTAssertGreaterThanOrEqual(sub.frame.height, ceil(required)-1)
         XCTAssertEqual(sub.stringValue, original)
         width.constant = 500; settle(root)
         XCTAssertEqual(empty.frame.height, wide, accuracy: 1)
+    }
+    func testCenteredSubtitleActuallyDrawsBothLinesAroundTheSameCenter() throws {
+        let empty = vEmptyState(icon: "search", title: "Empty", sub: "MMMMMMMM\nMM")
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 500))
+        root.addSubview(empty); empty.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([empty.widthAnchor.constraint(equalToConstant: 400),
+            empty.leadingAnchor.constraint(equalTo: root.leadingAnchor), empty.topAnchor.constraint(equalTo: root.topAnchor)])
+        settle(root)
+        let sub = try XCTUnwrap(descendants(empty).compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("MMMM") })
+        let width = Int(ceil(sub.bounds.width)), height = Int(ceil(sub.bounds.height))
+        let canvas = try XCTUnwrap(UICaptureBitmap(width: width, height: height))
+        canvas.paint(sub, in: NSRect(x: 0, y: 0, width: width, height: height))
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.png)))
+        func center(_ rows: Range<Int>) throws -> CGFloat {
+            var columns: [Int] = []
+            for y in rows { for x in 0..<width {
+                var pixel = [Int](repeating: 0, count: 4); bitmap.getPixel(&pixel, atX: x, y: y)
+                if pixel[3] > 100 { columns.append(x) }
+            } }
+            XCTAssertGreaterThan(columns.count, 10)
+            return CGFloat(try XCTUnwrap(columns.min()) + XCTUnwrap(columns.max()))/2
+        }
+        let first = try center(0..<20), last = try center(20..<height)
+        XCTAssertEqual(first, last, accuracy: 1.5)
+        XCTAssertEqual(first, CGFloat(width)/2, accuracy: 2)
     }
     func testTileGradientRunsTopToBottomAndClipsCornersInBothThemes() throws {
         let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }

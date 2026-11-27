@@ -188,8 +188,7 @@ final class NotifyPanel: NSView {
             e.font = .systemFont(ofSize: 12.5)
             e.hbText = "text3"
             let sub = vWrappedLabel(L("会话完成提醒会出现在这里（FR-13）"),
-                font: .systemFont(ofSize: 11.5), token: "text3")
-            sub.alignment = .center
+                font: .systemFont(ofSize: 11.5), token: "text3", alignment: .center)
             wrap.addArrangedSubview(e); wrap.addArrangedSubview(sub)
             sub.widthAnchor.constraint(equalTo: wrap.widthAnchor, constant: -52).isActive = true
             appendRow(wrap)
