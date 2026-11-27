@@ -76,6 +76,13 @@ hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field, const
 /* 返回值用 hb_secret_free() 释放；无此字段/解密失败返回 NULL。 */
 char  *hb_vault_get_secret(hb_vault *v, const char *id, const char *field);
 
+/* 新密钥的对象、private secret 与可选passphrase在同一事务写入。
+ * key必须是新id的key对象；已有对象（含tombstone）返回EXISTS，不覆盖。
+ * private_text必填；passphrase为空/NULL不缓存。调用方对象不被修改。
+ * 失败完整回滚且不通知；成功提交后仅发一次key变更通知。 */
+hb_err hb_vault_create_key(hb_vault *v, const hb_obj *key,
+                            const char *private_text, const char *passphrase);
+
 /* 变更通知：commit 后在调用线程同步回调。 */
 typedef void (*hb_vault_change_cb)(hb_vault *v, const char *type, const char *id, void *ud);
 void hb_vault_set_change_cb(hb_vault *v, hb_vault_change_cb cb, void *ud);
