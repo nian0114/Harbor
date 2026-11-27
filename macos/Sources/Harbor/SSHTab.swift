@@ -280,8 +280,9 @@ final class SSHTab: TermTab, ConnDelegate {
         s.drain()
     }
     func connConnected(_ c: ConnCtl) {
-        statusDot = Theme.dotOk
         ended = false; failed = false
+        resetExit()
+        statusDot = Theme.dotOk
         stageView?.removeFromSuperview(); stageView = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
@@ -292,8 +293,8 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     func connFailed(_ c: ConnCtl, code: Int, title t: String,
                     details: String?) {
-        statusDot = Theme.dotErr
         failed = true
+        statusDot = Theme.dotErr
         statusBar?.removeFromSuperview(); statusBar = nil
         // Linux 对齐：整个连接视图（头部+步骤+日志）保留，错误卡片插到
         // 日志卡片之下；隐藏 隐藏日志 与底部 关闭/重新开始 行。
