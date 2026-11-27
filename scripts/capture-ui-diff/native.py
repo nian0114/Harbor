@@ -499,13 +499,13 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
-    modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 13, 39, 41) else {}
+    modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 12, 13, 39, 41) else {}
     component_evidence = verify_mac_vault_components(n, dev) if n in (13, 38, 40, 62) else {}
     color_evidence = verify_mac_colors(n, dev) if n in (1, 16, 63, 64, 65) else {}
     toast_evidence = verify_mac_toast_presentation(n, dev)
     terminal_evidence = verify_mac_terminal_accessibility(n, dev, data) if n in (16, 25, 27) else {}
     prompt_evidence = verify_mac_prompt_keys(n, dev, data, variables) if n in (92, 93, 112) else {}
-    field_evidence = verify_mac_host_field_focus(dev) if n == 11 else {}
+    field_evidence = verify_mac_form_fields(n, dev) if n in (9, 11, 12, 39, 41) else {}
     sftp_visual_evidence = verify_mac_sftp_visuals(n, dev, data) if n in (49, 55, 56) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(component_evidence)
@@ -555,7 +555,7 @@ def verify_mac_modal_geometry(n, dev):
     evidence = {'samples': []}
 
     def inspect():
-        root = (info('class=HostForm') if n == 11 else info('class=HModal'))[0]
+        root = (info('class=HostForm') if n in (11, 12) else info('class=HModal'))[0]
         close = info('id=modal-close')[0]; title = info('id=modal-title')[0]
         scroll = info('id=modal-body-scroll')[0]; layout = json.loads(dev('ui-layout'))
         rw, rh = rect(root)[2:]; cx, cy, cw, ch = rect(close)
@@ -597,7 +597,7 @@ def verify_mac_modal_geometry(n, dev):
             sample('minimum-parent')
         else:
             sample(name, (width,height))
-    if n == 11:
+    if n in (11, 12):
         dev('ui-scroll id=modal-body-scroll --edge bottom'); sample('short-bottom', (640,480))
         dev('ui-scroll id=modal-body-scroll --edge top')
     dev('resize 1400 900')
@@ -1236,25 +1236,78 @@ def verify_mac_export_panel(n, dev, data):
     return result
 
 
-def verify_mac_host_field_focus(dev):
-    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-11-field-focus.png'
-    def boxes():
-        return json.loads(dev('ui-info class=ModalFieldBox'))
-    for field in ('hf-alias', 'hf-address', 'hf-alias'):
-        dev('activate')
-        wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
-        dev('ui-focus id=' + field)
-        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field)
-        dev('snapshot-ui ' + str(out))
-        try:
-            wait_state(dev, 'ui-info class=ModalFieldBox', lambda raw: [box.get('inputID') for box in json.loads(raw) if box.get('inputFocused')] == [field])
-        except RuntimeError as error:
-            raise RuntimeError(str(error) + '\nAfter render focus: ' + dev('ui-focus-info')) from error
-    fields = [box for box in boxes() if 'inputInsetX' in box]
-    if not fields or any(abs(box['inputInsetX'] - 12) > .01 for box in fields):
-        raise RuntimeError('Host form text inputs do not have 12px horizontal insets')
-    dev('snapshot-ui ' + str(out))
-    return {'host_form_focus_follows_real_field_editor_and_12px_inset': 'passed'}
+def verify_mac_form_fields(n, dev):
+    """Exercise native responders; alignment padding excludes the surface border."""
+    from PIL import Image
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info ' + selector))
+    rect = lambda row: list(map(float, re.findall(r'-?\d+(?:\.\d+)?', row['frame'])))
+    evidence = {'samples': []}
+
+    def sample(name, state):
+        path = out/f'{key}-form-{name}.png'
+        dev('snapshot-ui ' + str(path))
+        with Image.open(path) as source:
+            image = source.convert('RGB')
+            if image.size != (1400,900): image = image.resize((1400,900), Image.Resampling.LANCZOS)
+        image.save(path)
+        evidence['samples'].append({'name':name, 'state':state,
+            'screenshot':str(path.relative_to(out.parents[2]))})
+
+    if n == 9:
+        title = info('id=drawer-title')[0]; close = info('id=drawer-close')[0]
+        if title['fontSize'] != 16 or close['iconWidth'] != 13:
+            raise RuntimeError('Drawer title/close dimensions differ')
+        dev('ui-hover id=drawer-close')
+        close = info('id=drawer-close')[0]
+        if close.get('hoverBackground') != '#e4e8ed' or close['cornerRadius'] != 6:
+            raise RuntimeError('Drawer close hover differs: '+str(close))
+        sample('close-hover', {'title':title,'close':close})
+        dev('ui-hover id=drawer-close --leave')
+        if info('id=drawer-close')[0].get('hoverBackground'):
+            raise RuntimeError('Drawer close hover did not clear')
+    else:
+        fields = {11:('hf-alias','hf-address','hf-port','hf-proto','hf-group'),
+                  12:('hf-alias','hf-proto','hf-group'),
+                  39:('kgen-name','kgen-pass','kgen-type'),
+                  41:('fwdf-bind','fwdf-port','fwdf-dest','fwdf-via')}[n]
+        for field in fields:
+            dev('activate')
+            wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
+            dev('ui-focus id=' + field)
+            wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field)
+            raw = wait_state(dev, 'ui-info class=ModalFieldBox', lambda raw:
+                [b.get('inputID') for b in json.loads(raw) if b.get('inputFocused')] == [field])
+            boxes = json.loads(raw)
+            box = next(b for b in boxes if b.get('inputID') == field)
+            if (box['haloWidth'] != 3 or abs(box['haloColorAlpha']-.13) > .001
+                    or box['haloHidden'] or box['haloAnimations'] or box['haloShadowOpacity'] != 0
+                    or box['inputFontSize'] != 13 or box['cornerRadius'] != 8 or box['borderWidth'] != 1):
+                raise RuntimeError('Native field surface/focus halo differs: '+str(box))
+            if box['inputClass'] != 'NSPopUpButton' and abs(box['inputPaddingX']-12) > .01:
+                raise RuntimeError('Text alignment padding must be 12pt: '+str(box))
+            sample(field, {'focus':json.loads(dev('ui-focus-info')), 'boxes':boxes})
+        if n in (11,12):
+            positions = []
+            for edge in ('top','bottom'):
+                dev('ui-scroll id=modal-body-scroll --edge '+edge)
+                hint = info('id=hf-sync-hint')[0]; text = info('id=hf-sync-text')[0]
+                save = info('id=hf-save')[0]; root = info('class=HostForm')[0]
+                hx,hy,hw,hh = rect(hint); sx,sy,sw,sh = rect(save)
+                rx,ry,rw,rh = rect(root)
+                if abs(hy-sy-sh-20) > 1 or hy+hh > ry+rh or sy < ry:
+                    raise RuntimeError('Sync disclosure and Save exceed fixed footer: '+str((hint,save,root)))
+                if text['fontSize'] != 12 or abs(text.get('minimumLineHeight',0)-19.2) > .01:
+                    raise RuntimeError('Sync hint text style differs: '+str(text))
+                positions.append((hint['frame'],save['frame']))
+                sample('footer-'+edge, {'hint':hint,'text':text,'save':save,'root':root})
+            if positions[0] != positions[1]:
+                raise RuntimeError('Sync disclosure moved while body scrolled')
+            dev('ui-scroll id=modal-body-scroll --edge top')
+    (out/f'{key}-form.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'native_field_responders_alignment_padding_halo_and_fixed_disclosure':'passed',
+            'form_samples':len(evidence['samples'])}
 
 
 def verify_mac_exports(dev, data):

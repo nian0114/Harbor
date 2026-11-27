@@ -938,7 +938,7 @@ final class DevServer {
                 item["documentVisibleRect"] = NSStringFromRect(document.visibleRect)
                 item["documentFlipped"] = document.isFlipped
             }
-            if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface {
+            if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface || view is ModalFieldBox {
                 item["backgroundColor"] = colorHex(view.layer?.backgroundColor)
                 item["borderColor"] = colorHex(view.layer?.borderColor)
                 item["cornerRadius"] = view.layer?.cornerRadius ?? 0
@@ -994,9 +994,23 @@ final class DevServer {
             }
             if let box = view as? ModalFieldBox {
                 item["inputFocused"] = box.isInputFocused
-                if let field = box.subviews.compactMap({ $0 as? NSTextField }).first {
-                    item["inputInsetX"] = field.frame.minX
-                    item["inputID"] = field.accessibilityIdentifier()
+                item["borderWidth"] = box.layer?.borderWidth ?? 0
+                if let control = box.subviews.compactMap({ $0 as? NSControl }).first {
+                    let alignment = control.alignmentRect(forFrame: control.frame)
+                    item["inputInsetX"] = control.frame.minX
+                    item["inputAlignmentInsetX"] = alignment.minX
+                    item["inputPaddingX"] = alignment.minX - (box.layer?.borderWidth ?? 0)
+                    item["inputID"] = control.accessibilityIdentifier()
+                    item["inputClass"] = String(describing: type(of: control))
+                    item["inputFontSize"] = control.font?.pointSize ?? 0
+                }
+                if let halo = box.layer?.sublayers?.first(where: { $0.borderWidth == 3 }) {
+                    item["haloWidth"] = halo.borderWidth
+                    item["haloHidden"] = halo.isHidden
+                    item["haloColorAlpha"] = halo.borderColor?.alpha ?? 0
+                    item["haloFrame"] = NSStringFromRect(halo.frame)
+                    item["haloAnimations"] = halo.animationKeys() ?? []
+                    item["haloShadowOpacity"] = halo.shadowOpacity
                 }
             }
             if let header = view as? NSTableHeaderView,
