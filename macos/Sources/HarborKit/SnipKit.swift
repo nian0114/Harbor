@@ -40,14 +40,22 @@ public enum SnipKit {
         defer { free(r) }
         return String(cString: r)
     }
-    /// scope 展示标签（对齐 Linux：全局 / 主机 / 分组名）。
+    /// UI labels include the scope kind; the stored wire value is unchanged.
     public static func scopeLabel(_ scope: String, hostName: (String) -> String?) -> String {
         if scope.hasPrefix("host:") {
             let id = String(scope.dropFirst(5))
-            return hostName(id) ?? id
+            return String(format: L("主机: %@"), hostName(id) ?? id)
         }
-        if scope.hasPrefix("group:") { return String(scope.dropFirst(6)) }
+        if scope.hasPrefix("group:") { return String(format: L("分组: %@"), String(scope.dropFirst(6))) }
         return L("全局")
+    }
+    /// Match the visible localized scope as well as legacy raw scope queries.
+    public static func matches(query: String, title: String, body: String, scope: String,
+                               hostName: (String) -> String?) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if query.isEmpty { return true }
+        return [title, body, scopeLabel(scope, hostName: hostName), scope]
+            .joined(separator: " ").lowercased().contains(query)
     }
 }
 
