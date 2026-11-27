@@ -39,8 +39,8 @@ struct TerminalPreferences {
         guard hb_vault_settings(vault, &object) == HB_OK, let object else { return false }
         defer { hb_obj_free(object) }
         hb_obj_set_str(object, "theme", "harbor")
-        hb_obj_set_str(object, "font_size", "13")
-        hb_obj_set_str(object, "line_height", "1.5")
+        hb_obj_set_int(object, "font_size", 13)
+        hb_obj_set_double(object, "line_height", 1.5)
         hb_obj_set_bool(object, "autocomplete", false)
         return hb_vault_put(vault, object) == HB_OK
     }

@@ -199,7 +199,13 @@ final class Vault {
         guard let v = vault else { return }
         var o: OpaquePointer?
         guard hb_vault_settings(v, &o) == HB_OK, let o else { return }
-        hb_obj_set_str(o, k, val)
+        if k == "font_size", let number = Int64(val) {
+            hb_obj_set_int(o, k, number)
+        } else if k == "line_height", let number = Double(val), number.isFinite {
+            hb_obj_set_double(o, k, number)
+        } else {
+            hb_obj_set_str(o, k, val)
+        }
         _ = hb_vault_put(v, o)
         hb_obj_free(o)
     }
