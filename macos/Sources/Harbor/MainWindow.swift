@@ -69,6 +69,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         side.frame = NSRect(x: 1324, y: 12, width: 28, height: 28)
         side.autoresizingMask = [.minXMargin]
         side.target = self; side.action = #selector(toggleSidebar)
+        side.setAccessibilityIdentifier("sidebar-toggle")
         bar.addSubview(side)
         bell.bezelStyle = .texturedRounded
         bell.image = hbIcon("bell", size: IconMetrics.titlebar, tint: Theme.titlebarText.color)

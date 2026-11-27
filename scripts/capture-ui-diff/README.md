@@ -25,6 +25,8 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 ## macOS APP
 
+`SM-80` 使用真实 900×900pt 窗口，主 PNG 将其按原尺寸居中放在 1400×900 画布中，与原型的 900px iframe 取证口径相同。驱动读取实际客户区尺寸，并额外验证 Hosts、设置双栏和 Assist 的 900/901pt 往返、640pt 窄窗、480pt 矮窗滚动到底，以及长 Snippet 的空格/换行保真。附图和 `SM-80-responsive.json` 保存在 `.shots/ui-fixes-macos/macos/`；请求尺寸与实际窗口或 PNG 不符时记为 blocked。已登录账号仍需既定本地测试服务，设置页组件通过不代替账号实图验收。Linux 的 SM-80 驱动保持原状态。
+
 每个场景独立创建 `/tmp/hb-shot-*`，设置 `HARBOR_DEMO=1`、`HARBOR_DATA_DIR`、`HARBOR_DEV_ACTIONS=1`、`HARBOR_DEK_FILE=1`；结束后停止自己的进程并清理临时目录。XDG 目录和 `ZDOTDIR` 同样隔离。日常 Vault 不参与运行。
 
 窗口通过 `scripts/dev-mac.sh resize 1400 900` 固定。当前 DEBUG APP 须包含 `ui-info` / `ui-click` / `ui-menu` / `snapshot-ui` / `snapshot-screen` 调试命令，详见 `docs/dev/ui-debug.md`。AppKit 的精确 2× backing-scale 截图归一为 1400×900；其余错误尺寸均阻塞。当前 macOS 不处理 `HARBOR_DEMO` 主机注入，配方使用现有 `mkobj` 接口在临时 Vault 中补入演示对象。

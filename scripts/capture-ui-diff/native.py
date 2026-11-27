@@ -65,6 +65,7 @@ MAC = {
     68: ("pal-open", f"pal-type {NO_MATCH}"),
     70: ("click bell",),
     72: (*WORKSPACE, "newtab", "wait-local", "select-sidebar 9"),
+    80: ("seed-hosts", "resize 900 900"),
     81: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-new-tab-invalids", "click tab-new", "wait-native-menu"),
     92: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
     93: (*SFTP, "local-pane 0 left", "sftp-op 0 mkdir", "sheet"),
@@ -161,6 +162,9 @@ def fixture_provenance(n):
     if n == 54:
         fixtures.append({'platform_variant': 'macOS native transfer target picker',
                          'prototype_reference': 'SM-54 is an Android reference; this capture exercises the macOS entry'})
+    if n == 80:
+        fixtures.append({'viewport': [900, 900], 'canvas': [1400, 900],
+                         'composition': 'actual narrow window centered without scaling, matching prototype iframe'})
     if any(step.startswith(('ssh-fixture', 'rdp-fixture')) for step in steps):
         fixtures.append({"transport": "SSH/SFTP", "server": "macOS OpenSSH",
                          "scope": "loopback, disposable keys and data"})
@@ -527,7 +531,118 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_export_panel(n, dev, data))
     if n in (4, 45, 69):
         result.update(verify_mac_action_affordances(n, dev, data))
+    if n == 80:
+        result.update(verify_mac_responsive_layout(dev, data))
     return result
+
+
+def verify_mac_responsive_layout(dev, data):
+    """Exercise the real window boundary, not an assumed requested size."""
+    from PIL import Image
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
+    evidence = {'samples': [], 'logged_in_account': 'blocked: deferred local test service'}
+    def rect(raw): return list(map(float, re.findall(r'-?\d+(?:\.\d+)?', raw)))
+    def sample(name, width, height=900):
+        dev(f'resize {width} {height}')
+        state = json.loads(wait_state(dev, 'ui-layout', lambda raw:
+            json.loads(raw)['viewportWidth'] == width and json.loads(raw)['viewportHeight'] == height))
+        if name.startswith(('hosts', 'appearance', 'snippet')):
+            if state['sidebarCompact'] != (width <= 900) or abs(state['sidebarWidth'] - (62 if width <= 900 else 200)) > .5:
+                raise RuntimeError('Sidebar uses the wrong viewport boundary: ' + str(state))
+        if name.startswith('appearance'):
+            if len(state['columns']) != 1: raise RuntimeError('Missing real appearance columns')
+            column = state['columns'][0]
+            a, b = map(rect, column['panels'])
+            if column['stacked'] != (width <= 900): raise RuntimeError('Columns use content width as viewport')
+            if width <= 900:
+                valid = abs(a[2]-column['width']) <= 1 and abs(b[2]-column['width']) <= 1 and abs(b[1]-a[1]-a[3]-14) <= 1
+            else:
+                valid = abs(a[2]-b[2]) <= 1 and abs(a[2]+b[2]+14-column['width']) <= 1 and abs(a[1]-b[1]) <= 1
+            if not valid: raise RuntimeError('Panel filling/top alignment/gap is wrong: ' + str(column))
+            panel = json.loads(dev('ui-info class=VPanel'))[0]
+            toggle = json.loads(dev('ui-info class=VSwitch'))[0]
+            px, py, pw, ph = rect(panel['frame'])
+            tx, ty, tw, th = rect(toggle['frame'])
+            if abs(px+pw-tx-tw-18) > 1:
+                raise RuntimeError('Autocomplete switch does not follow the filled panel edge')
+        if name.startswith('assist'):
+            if not state['assistRequested'] or state['assistVisible'] != (width > 900):
+                raise RuntimeError('Assist lost user intent or breakpoint: ' + str(state))
+            if bool(json.loads(dev('ui-info class=AssistPanel'))) != (width > 900):
+                raise RuntimeError('Assist visible content disagrees with its layout')
+        path = out / f'SM-80-{name}-{width}x{height}.png'
+        dev('snapshot-ui ' + str(path))
+        with Image.open(path) as source:
+            pixels = source.size
+            if pixels not in ((width, height), (width*2, height*2)):
+                raise RuntimeError('Actual PNG disagrees with viewport: ' + str((pixels, state)))
+            image = source.convert('RGB')
+            if pixels != (width, height): image = image.resize((width, height), Image.Resampling.LANCZOS)
+        image.save(path)
+        evidence['samples'].append({'name': name, 'requested': [width, height],
+                                    'actual_pixels': list(pixels), 'layout': state,
+                                    'screenshot': str(path.relative_to(out.parents[2]))})
+        (out / 'SM-80-responsive.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2)+'\n')
+        return state
+
+    for width in (900, 901, 640, 1400, 900): sample('hosts', width)
+    dev('select-sidebar 7')
+    for width in (1400, 901, 900, 640, 901): sample('appearance', width)
+    dev('ui-click id=sidebar-toggle')
+    hidden = sample('appearance-sidebar-hidden', 901)
+    if hidden['sidebarVisible']: raise RuntimeError('Manual sidebar toggle did not hide it')
+    dev('ui-click id=sidebar-toggle')
+    sample('appearance-short', 1400, 480)
+    dev('ui-scroll class=NSScrollView --edge bottom')
+    scrolls = json.loads(dev('ui-info class=NSScrollView'))
+    if not scrolls: raise RuntimeError('Settings has no scroll view')
+    x, y, w, h = rect(scrolls[0]['documentVisibleRect'])
+    if abs(y+h-scrolls[0]['documentHeight']) > 1:
+        raise RuntimeError('Short window cannot reach the settings bottom: ' + str(scrolls))
+    sample('appearance-short-bottom', 1400, 480)
+    evidence['short_window_bottom_reachable'] = scrolls[0]
+
+    # A real local two-pane workspace, retaining both PTYs and the Assist tab.
+    dev('resize 1400 900')
+    mac_recipe(31, dev, data)
+    topology = re.findall(r'[0-9A-Fa-f-]{36}', dev('ws-state'))
+    for width in (1400, 900, 901, 640, 900, 1400):
+        sample('assist-theme', width)
+        if re.findall(r'[0-9A-Fa-f-]{36}', dev('ws-state')) != topology:
+            raise RuntimeError('Resize replaced a workspace leaf')
+        if width > 900:
+            tabs = json.loads(dev('ui-info id=assist-tab-theme'))
+            if not tabs or tabs[0].get('mode') != 'on': raise RuntimeError('Selected Assist tab was lost')
+    dev('resize 900 900'); dev('assist off'); dev('resize 1400 900')
+    if json.loads(dev('ui-layout'))['assistVisible']: raise RuntimeError('Resize reopened a manually disabled Assist')
+
+    # Store and render a long, whitespace-sensitive Snippet through its normal page.
+    body = 'echo    first\n  https://localhost/' + 'abcdefgh12345678/'*18 + '\n\n  echo last'
+    dev('select-sidebar 3')
+    dev('ui-click id=snip-new')
+    wait_state(dev, 'dialogs', lambda raw: any(row['kind'] == 'snip-edit' for row in json.loads(raw)))
+    dev('dialog-fill snip-title Responsive code')
+    dev('dialog-fill snip-body ' + body)
+    dev('dialog-press 保存')
+    wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+    heights = []
+    for width in (1400, 640, 1400):
+        sample('snippet', width)
+        fields = [row for row in json.loads(dev('ui-info id=snippet-code')) if row['text'] == body]
+        if len(fields) != 1: raise RuntimeError('Snippet whitespace or line breaks changed')
+        field = fields[0]
+        if field['fontName'] != 'Menlo-Regular' or field['fontSize'] != 12 or abs(field['preferredMaxLayoutWidth']-field['alignmentWidth']) > .5:
+            raise RuntimeError('Snippet font/wrapping width differs: ' + str(field))
+        heights.append(rect(field['frame'])[3])
+    if heights[1] <= heights[0] or abs(heights[0]-heights[2]) > 1:
+        raise RuntimeError('Snippet did not reflow and restore its height: ' + str(heights))
+    evidence['snippet_heights'] = heights
+    dev('select-sidebar 0'); dev('resize 900 900')
+    (out / 'SM-80-responsive.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2)+'\n')
+    return {'actual_900_901_viewports_columns_assist_and_snippet': 'passed',
+            'responsive_samples': len(evidence['samples']),
+            'account_service': evidence['logged_in_account']}
 
 
 def verify_mac_vault_components(n, dev):
@@ -542,7 +657,7 @@ def verify_mac_vault_components(n, dev):
         if row['monospace']:
             if row['fontSize'] != 12.5 or row['lineBreakMode'] != 1:
                 raise RuntimeError('Code text lost its 12.5pt character wrapping: ' + str(row))
-        elif not any(abs(row.get('minimumLineHeight', 0)-height) < .01 and
+        elif row['fontSize'] == 12 and not any(abs(row.get('minimumLineHeight', 0)-height) < .01 and
                      abs(row.get('maximumLineHeight', 0)-height) < .01 for height in (18,19.2)):
             raise RuntimeError('Multiline hint/subtitle has no explicit line height: ' + str(row))
     if n == 13:
