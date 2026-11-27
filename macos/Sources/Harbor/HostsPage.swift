@@ -1362,14 +1362,15 @@ final class HostDrawer: NSView {
         tile.addSubview(iv)
         addSubview(tile)
         let ttl = NSTextField(labelWithString: host.label)
-        ttl.font = .boldSystemFont(ofSize: 15)
-        ttl.frame = NSRect(x: 60, y: 22, width: W - 110, height: 20)
+        ttl.font = .boldSystemFont(ofSize: 16)
+        ttl.hbText = "text"
+        ttl.setAccessibilityIdentifier("drawer-title")
+        ttl.frame = NSRect(x: 60, y: 22, width: W - 124, height: 20)
         ttl.lineBreakMode = .byTruncatingTail
         addSubview(ttl)
-        let x = NSButton(title: "", target: self, action: #selector(hitClose))
-        x.isBordered = false
-        x.image = hbIcon("x", size: 13, tint: Theme.dyn("text2"))
-        x.frame = NSRect(x: W - 42, y: 19, width: 26, height: 26)
+        let x = ModalCloseButton(target: self, action: #selector(hitClose))
+        x.setAccessibilityIdentifier("drawer-close")
+        x.frame.origin = NSPoint(x: W - 22 - ModalLayout.closeSize.width, y: 18)
         x.autoresizingMask = [.minXMargin]
         addSubview(x)
         sep(62)

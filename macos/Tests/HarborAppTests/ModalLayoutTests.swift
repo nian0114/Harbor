@@ -37,6 +37,7 @@ final class ModalLayoutTests: XCTestCase {
             modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
         let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
         close.mouseEntered(with: event)
+        XCTAssertTrue(close.layer?.animationKeys()?.isEmpty ?? true)
         for mode: Theme.Mode in [.light, .dark] {
             Theme.mode = mode; Theme.reapply()
             XCTAssertEqual(close.layer?.backgroundColor, Theme.btn.color.cgColor)

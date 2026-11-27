@@ -72,6 +72,8 @@ final class ModalCloseButton: NSButton {
     override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
     private func restyle() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
         layer?.hbBgResolver = { [weak self] in self?.hovered == true ? Theme.btn.color.cgColor : nil }
+        CATransaction.commit()
     }
 }
