@@ -60,6 +60,24 @@ final class AppearanceLayoutTests: XCTestCase {
         XCTAssertTrue(text.contains("src/server.c"))
         XCTAssertTrue(text.contains("3 files changed, tests green."))
     }
+    func testNarrowThemeSamplesExpandAndRestoreInsteadOfTruncating() {
+        let button = AppearanceThemeButton(theme: TermTheme.for("harbor"))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 500))
+        root.addSubview(button); button.translatesAutoresizingMaskIntoConstraints = false
+        let width = button.widthAnchor.constraint(equalToConstant: 260)
+        NSLayoutConstraint.activate([width, button.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                                     button.topAnchor.constraint(equalTo: root.topAnchor)])
+        func measure(_ value: CGFloat) -> CGFloat {
+            width.constant = value
+            for _ in 0..<4 { root.layoutSubtreeIfNeeded(); button.needsLayout = true; button.layoutSubtreeIfNeeded() }
+            return button.previewRect.height
+        }
+        let wide = measure(260), narrow = measure(139), restored = measure(260)
+        XCTAssertEqual(wide, 52)
+        XCTAssertGreaterThan(narrow, wide)
+        XCTAssertEqual(restored, wide)
+        XCTAssertTrue(button.toolTip?.contains("Task completed (6.1s)") == true)
+    }
     func testSubtitleSpacingAndNativeSliderQuantization() throws {
         let (window, panel) = fixture(); defer { window.close() }
         let controls = descendants(panel).compactMap { $0 as? NSSlider }
