@@ -1,0 +1,88 @@
+import AppKit
+import HarborKit
+
+/// The SVG is 17pt; the prototype's 6x8 padding and inline line box make
+/// a 33x30 target. Keep the native action, tooltip and accessibility behavior.
+class TitlebarIconButton: NSButton {
+    private var hovered = false
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        title = ""; isBordered = false; wantsLayer = true
+        layer?.cornerRadius = 7
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner: self,userInfo: nil))
+    }
+    required init?(coder: NSCoder) { nil }
+    override var isEnabled: Bool { didSet { restyle() } }
+    override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
+    override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
+    private func restyle() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.backgroundColor = hovered && isEnabled ? NSColor.white.withAlphaComponent(0.08).cgColor : nil
+        CATransaction.commit()
+    }
+}
+
+final class UnreadBadge: NSView {
+    let label = NSTextField(labelWithString: "")
+    private(set) var count = 0
+    private static let font = NSFont.systemFont(ofSize: 10,weight: .semibold)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityIdentifier("bell-badge")
+        wantsLayer = true; layer?.hbBg = "red"; layer?.cornerRadius = 8
+        label.font = Self.font; label.textColor = .white; label.alignment = .center
+        label.setAccessibilityElement(false)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor,constant: 4),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor,constant: -4),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.heightAnchor.constraint(equalToConstant: ceil(NSLayoutManager().defaultLineHeight(for: Self.font))),
+        ])
+        autoresizingMask = [.minXMargin,.minYMargin]
+        setCount(0)
+    }
+    required init?(coder: NSCoder) { nil }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: max(16,ceil((label.stringValue as NSString).size(withAttributes: [.font:Self.font]).width)+8),height: 16)
+    }
+    func setCount(_ value: Int) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        count = max(0,value); label.stringValue = String(count); isHidden = count == 0
+        invalidateIntrinsicContentSize()
+        frame.size = intrinsicContentSize
+        if let parent = superview {
+            frame.origin = NSPoint(x: parent.bounds.maxX-frame.width,y: parent.bounds.maxY-frame.height)
+        }
+        needsLayout = true
+        CATransaction.commit()
+    }
+    override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); setCount(count) }
+    // The badge is an overlay on the bell, not a second click target.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+final class WindowChromeBar: NSView {
+    let strip: TabStrip
+    let sidebar, bell: TitlebarIconButton
+    init(strip: TabStrip, sidebar: TitlebarIconButton, bell: TitlebarIconButton) {
+        self.strip = strip; self.sidebar = sidebar; self.bell = bell
+        super.init(frame: NSRect(x: 0,y: 0,width: 1400,height: 52))
+        setAccessibilityIdentifier("window-chrome")
+        wantsLayer = true; layer?.hbBg = "titlebar"
+        for view in [strip,sidebar,bell] { addSubview(view) }
+        needsLayout = true; layoutSubtreeIfNeeded()
+    }
+    required init?(coder: NSCoder) { nil }
+    override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); needsLayout = true }
+    override func layout() {
+        super.layout()
+        let y = (bounds.height-30)/2
+        bell.frame = NSRect(x: bounds.maxX-14-33,y: y,width: 33,height: 30)
+        sidebar.frame = NSRect(x: bell.frame.minX-6-33,y: y,width: 33,height: 30)
+        // 84 preserves the native traffic-light slot (14 + 52 + 8 + 10 in CSS).
+        strip.frame = NSRect(x: 84,y: 0,width: max(0,sidebar.frame.minX-10-84),height: bounds.height)
+    }
+}

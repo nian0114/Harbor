@@ -6087,3 +6087,10 @@ msgstr "Local shell · %@"
 #: macos/Sources/HarborKit/HostPresentation.swift
 msgid "%@ · 经由 %@ 隧道"
 msgstr "%@ · tunnel via %@"
+
+msgid "侧栏"
+msgstr "Sidebar"
+
+#, c-format
+msgid "%d 条未读通知"
+msgstr "%d unread"
