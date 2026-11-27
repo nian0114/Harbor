@@ -34,10 +34,14 @@ final class VaultStatusStyleTests: XCTestCase {
         Theme.mode = .light; Theme.reapply()
         try assertColor(label.textColor, .init(0x22a06b))
     }
-    func testGreenTagsKeepTheirSeparateTextToken() throws {
+    func testTunnelTagsUseTheCSSGreenWhileOtherPillTokensStaySeparate() throws {
         let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
         Theme.mode = .light
-        try assertColor(hbTagLabel("fixture", green: true).textColor, .init(0x1d7a4f))
+        try assertColor(hbTagLabel("fixture", green: true).textColor, .init(0x22a06b))
+        XCTAssertEqual(Theme.greenPillFg,.init(0x1d7a4f))
+        try assertColor(hbTagLabel("fixture").textColor,.init(0x2b6cd4))
+        Theme.mode = .dark;Theme.reapply()
+        try assertColor(hbTagLabel("fixture",green: true).textColor,Theme.green)
     }
     func testTOFUColorsPreserveTheGeneralAmberAndDarkPalette() throws {
         let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
