@@ -193,8 +193,7 @@ final class Vault {
         var o: OpaquePointer?
         guard hb_vault_settings(v, &o) == HB_OK, let o else { return nil }
         defer { hb_obj_free(o) }
-        guard let s = hb_obj_get_str(o, k) else { return nil }
-        return String(cString: s)
+        return TerminalPreferences.setting(from: o, key: k)
     }
     func setSetting(_ k: String, _ val: String) {
         guard let v = vault else { return }

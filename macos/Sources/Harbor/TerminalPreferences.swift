@@ -22,6 +22,15 @@ struct TerminalPreferences {
         lineHeight = positive("line_height", fallback: Self.defaultLineHeight)
     }
 
+    static func setting(from object: OpaquePointer, key: String) -> String? {
+        if let string = hb_obj_get_str(object, key) { return String(cString: string) }
+        guard ["font_size", "line_height"].contains(key) else { return nil }
+        // Core and other platforms store these as JSON numbers; older macOS
+        // versions wrote strings. Accept both without changing the Vault.
+        let number = hb_obj_get_double(object, key, .nan)
+        return number.isFinite ? String(number) : nil
+    }
+
     /// Publish all four reset values in one Vault write; a failed write must
     /// leave the previous preferences and the live terminal appearance intact.
     static func reset(in vault: OpaquePointer?) -> Bool {
