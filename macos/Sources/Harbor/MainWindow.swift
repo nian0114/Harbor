@@ -2,22 +2,6 @@ import AppKit
 import CHarbor
 import HarborKit
 
-private final class TitlebarIconButton: NSButton {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        addTrackingArea(NSTrackingArea(rect: .zero,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self, userInfo: nil))
-    }
-    required init?(coder: NSCoder) { nil }
-    override func mouseEntered(with event: NSEvent) {
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-    }
-    override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
-}
-
 // ---------- 主窗口 ----------
 final class MainWindow: NSWindow, NSWindowDelegate {
     let strip = TabStrip()
@@ -35,7 +19,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private var lastBeat = Date()
     // 通知中心：铃铛 + 未读角标 + 弹层
     private let bell = TitlebarIconButton()
-    private let bellBadge = NSTextField(labelWithString: "")
+    private let bellBadge = UnreadBadge()
     private var notifPanel: NotifyPanel?
     private var notificationFocus: FocusBookmark?
 
@@ -54,28 +38,21 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         minSize = NSSize(width: 640, height: 420)
 
         // titlebar row: strip + sidebar toggle + bell（prototype 52px）
-        let bar = NSView(frame: NSRect(x: 0, y: 818, width: 1400, height: 52))
-        bar.wantsLayer = true
-        bar.layer?.hbBg = "titlebar"
+        let side = TitlebarIconButton()
+        let bar = WindowChromeBar(strip: strip,sidebar: side,bell: bell)
+        bar.frame.origin.y = 818
         contentView?.addSubview(bar)
-        bar.autoresizingMask = [.width, .minYMargin]
-        strip.frame = NSRect(x: 84, y: 0, width: 1230, height: 52)
-        strip.autoresizingMask = [.width]
-        bar.addSubview(strip)
-        let side = NSButton()
+        bar.autoresizingMask = [.width,.minYMargin]
         side.bezelStyle = .texturedRounded
         side.image = hbIcon("panel", size: IconMetrics.titlebar, tint: Theme.titlebarText.color)
         side.isBordered = false
-        side.frame = NSRect(x: 1324, y: 12, width: 28, height: 28)
-        side.autoresizingMask = [.minXMargin]
         side.target = self; side.action = #selector(toggleSidebar)
         side.setAccessibilityIdentifier("sidebar-toggle")
-        bar.addSubview(side)
+        side.setAccessibilityLabel(L("侧栏"))
+        side.toolTip = L("侧栏")
         bell.bezelStyle = .texturedRounded
         bell.image = hbIcon("bell", size: IconMetrics.titlebar, tint: Theme.titlebarText.color)
         bell.isBordered = false
-        bell.frame = NSRect(x: 1358, y: 12, width: 28, height: 28)
-        bell.autoresizingMask = [.minXMargin]
         bell.target = self
         bell.action = #selector(toggleNotifs)
         bell.setAccessibilityIdentifier("bell")
@@ -83,15 +60,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         bell.setAccessibilityRole(.button)
         bell.setAccessibilityLabel(L("通知中心"))
         bell.toolTip = L("通知中心")
-        bar.addSubview(bell)
-        // 角标钉在铃铛右上内缘（不贴窗口圆角边缘，避免被裁）
-        bellBadge.frame = NSRect(x: 1372, y: 26, width: 16, height: 13)
-        bellBadge.autoresizingMask = [.minXMargin]
-        bellBadge.wantsLayer = true
-        bellBadge.layer?.cornerRadius = 6
-        bellBadge.layer?.hbBg = "red"
-        bellBadge.isHidden = true
-        bar.addSubview(bellBadge)
+        bell.addSubview(bellBadge)
         NotifyCenter.shared.onChange = { [weak self] in
             self?.refreshBellBadge()
         }
@@ -359,11 +328,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     private func refreshBellBadge() {
         let n = NotifyCenter.shared.unread
-        bellBadge.isHidden = n == 0
-        bellBadge.stringValue = n > 99 ? "99" : "\(n)"
-        bellBadge.font = .systemFont(ofSize: 8, weight: .bold)
-        bellBadge.textColor = .white
-        bellBadge.alignment = .center
+        bellBadge.setCount(n)
+        bell.setAccessibilityHelp(String(format: L("%d 条未读通知"),n))
         notifPanel?.rebuild()
     }
 
