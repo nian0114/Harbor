@@ -39,9 +39,10 @@ final class SftpEmptyLayoutTests: XCTestCase {
         let table = try XCTUnwrap(descendants(view).compactMap { $0 as? NSTableView }.first)
         let scroll = try XCTUnwrap(table.enclosingScrollView)
         let parent = try XCTUnwrap(label.superview)
-        let content = parent.convert(scroll.contentView.bounds, from: scroll.contentView)
+        let content = parent.convert(scroll.bounds, from: scroll)
         let text = parent.convert(label.alignmentRect(forFrame: label.frame), from: label.superview)
-        XCTAssertEqual(content.maxY-text.maxY, 22, accuracy: 0.5)
+        XCTAssertEqual(content.maxY-text.maxY, 32+22, accuracy: 0.5)
+        XCTAssertEqual(table.headerView?.frame.height, 32)
         XCTAssertFalse(label.superview === scroll)
     }
     func testHostSelectionTracksVaultChangesWithoutResettingItsFilter() throws {
