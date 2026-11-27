@@ -33,6 +33,7 @@ final class AppearancePanel: NSView {
 
     private func buildLayout() {
         let scroll = NSScrollView(frame: bounds)
+        scroll.setAccessibilityIdentifier("appearance-scroll")
         scroll.autoresizingMask = [.width, .height]
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true

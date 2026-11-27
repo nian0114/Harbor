@@ -546,7 +546,105 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_window_chrome(n,dev))
     if n in (82,83,84,85):
         result.update(verify_mac_menu(n,dev))
+    if n in (1,7,80):
+        result.update(verify_mac_sidebar(n,dev))
     return result
+
+
+def verify_mac_sidebar(n, dev):
+    """Inspect real navigation/footer views; never inject account or sync state."""
+    from PIL import Image
+    out=Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True,exist_ok=True)
+    key=f'SM-{n:02}'; evidence={'samples':[], 'signed_in':'blocked: deferred local test service'}
+    info=lambda selector:json.loads(dev('ui-info '+selector))
+    rect=lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
+    original=json.loads(dev('ui-layout'))
+    def inspect():
+        layout=json.loads(dev('ui-layout'))
+        sidebar=info('class=SidebarView')[0]; footer=info('id=sidebar-account')[0]
+        separator=info('id=sidebar-separator')[0]; nav=info('id=sidebar-navigation')[0]
+        sx,sy,sw,sh=rect(sidebar['frame']); fx,fy,fw,fh=rect(footer['frame'])
+        dx,dy,dw,dh=rect(separator['frame']); nx,ny,nw,nh=rect(nav['frame'])
+        compact=layout['viewportWidth']<=900
+        if (sw!=(62 if compact else 200) or sidebar['compact']!=compact or footer['compact']!=compact
+                or abs(fx-sx-10)>.5 or abs(fy-sy-14)>.5 or abs(fw-sw+21)>.5
+                or abs(dx-sx-16)>.5 or abs(dw-sw+33)>.5 or dh!=1
+                or abs(dy-fy-fh-10)>.5 or abs(ny-dy-dh-10)>.5 or abs(ny+nh-sy-sh+14)>.5):
+            raise RuntimeError('Sidebar padding/footer/separator rhythm differs: '+str((sidebar,footer,separator,nav)))
+        avatar=rect(footer['avatarRect'])
+        if avatar[2:]!=[26,26] or abs(avatar[0]-(fw/2-13 if compact else 12))>.5 or footer['cornerRadius']!=8:
+            raise RuntimeError('Account avatar geometry differs: '+str(footer))
+        rows=info('class=SideItem')
+        if sum(row['selected'] for row in rows)!=1:raise RuntimeError('Sidebar does not have exactly one selected route')
+        for row in rows:
+            slot=rect(row['iconSlot']); text=rect(row['textRect']); width=rect(row['frame'])[2]
+            if slot[2:]!=[18,16] or abs(slot[0]-(width/2-9 if compact else 12))>.5 or text[0]!=40 or row['fontSize']!=13.5:
+                raise RuntimeError('Sidebar row icon slot or text inset differs: '+str(row))
+        labels=[] if compact else [info('id=sidebar-account-name')[0],info('id=sidebar-account-status')[0]]
+        if labels:
+            if labels[0]['fontSize']!=12.5 or labels[1]['fontSize']!=11 or 'E2EE' in labels[1]['text']:
+                raise RuntimeError('Signed-out footer differs from actual service state: '+str(labels))
+            for label in labels:
+                x,y,w,h=rect(label['frame'])
+                if x<fx or x+w>fx+fw+.5 or y<fy or y+h>fy+fh+.5 or label['lineBreakMode']!=4:
+                    raise RuntimeError('Account text escapes its chip: '+str(label))
+        return {'layout':layout,'sidebar':sidebar,'footer':footer,'separator':separator,'navigation':nav,'rows':rows,'labels':labels}
+    def sample(name):
+        state=inspect();path=out/f'{key}-sidebar-{name}.png';dev('snapshot-ui '+str(path))
+        size=(state['layout']['viewportWidth'],state['layout']['viewportHeight'])
+        with Image.open(path) as source:
+            if source.size not in (size,tuple(v*2 for v in size)):
+                raise RuntimeError('Sidebar PNG does not match actual viewport')
+            image=source.convert('RGB')
+            if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
+        image.save(path);evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))})
+        return state
+    evidence['initial']=inspect()
+    if n==1:
+        dev('set ui_theme light')
+        dev('ui-hover id=sidebar-section-3');state=sample('inactive-hover')
+        if next(row for row in state['rows'] if row['route']==3)['backgroundColor']!='#eef1f5':
+            raise RuntimeError('Inactive sidebar hover differs')
+        dev('ui-hover id=sidebar-section-3 --leave')
+        dev('ui-hover id=sidebar-section-0');state=sample('selected-hover')
+        if next(row for row in state['rows'] if row['route']==0)['backgroundColor']!='#e3e8ee':
+            raise RuntimeError('Hover replaced the active sidebar background')
+        dev('ui-hover id=sidebar-section-0 --leave')
+        for theme,color in (('light','#eef1f5'),('dark','#2a3242')):
+            dev('set ui_theme '+theme);dev('ui-hover id=sidebar-account');state=sample('chip-hover-'+theme)
+            footer=state['footer']
+            if footer['hoverBackground']!=color or footer['animations'] or not footer['hovered']:
+                raise RuntimeError('Account hover is not immediate: '+str(footer))
+            expected='#9aa3b0' if theme=='light' else '#6b7684'
+            if state['labels'][1]['textColor']!=expected:raise RuntimeError('Signed-out text did not follow the theme')
+            dev('ui-hover id=sidebar-account --leave')
+            if info('id=sidebar-account')[0].get('hoverBackground') is not None:
+                raise RuntimeError('Account hover did not clear')
+        dev('set ui_theme light');dev('ui-click id=sidebar-account')
+        wait_state(dev,'ui-info class=SideItem',lambda raw:[row['route'] for row in json.loads(raw) if row['selected']]==[8])
+        sample('account-route');dev('select-sidebar 0')
+    if n==7:
+        dev('ui-click id=sidebar-section-3')
+        wait_state(dev,'ui-info class=SideItem',lambda raw:[row['route'] for row in json.loads(raw) if row['selected']]==[3])
+        sample('snippets-active');dev('select-sidebar 0')
+    if n==80:
+        for width,height in ((1400,900),(901,900),(900,900),(640,480),(1400,480)):
+            dev(f'resize {width} {height}');sample(f'viewport-{width}x{height}')
+        before=info('id=sidebar-account')[0]['frame']
+        dev('ui-scroll id=sidebar-navigation --edge bottom');state=sample('short-navigation-bottom')
+        nav=state['navigation'];x,y,w,h=rect(nav['documentVisibleRect'])
+        if abs(y+h-nav['documentHeight'])>1 or state['footer']['frame']!=before:
+            raise RuntimeError('Short navigation cannot reach the bottom independently of its footer')
+        dev('ui-click id=sidebar-account')
+        wait_state(dev,'ui-info class=SideItem',lambda raw:[row['route'] for row in json.loads(raw) if row['selected']]==[8])
+        sample('short-account-route');dev('select-sidebar 0')
+        dev('ui-scroll id=sidebar-navigation --edge top')
+        dev(f"resize {original['viewportWidth']} {original['viewportHeight']}")
+    evidence['restored']=inspect()
+    (out/f'{key}-sidebar.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'sidebar_geometry_hover_signed_out_and_routes':'passed','sidebar_samples':len(evidence['samples']),
+            'signed_in_account':evidence['signed_in']}
 
 
 def verify_mac_window_chrome(n, dev):
@@ -1145,8 +1243,8 @@ def verify_mac_responsive_layout(dev, data):
     if hidden['sidebarVisible']: raise RuntimeError('Manual sidebar toggle did not hide it')
     dev('ui-click id=sidebar-toggle')
     sample('appearance-short', 1400, 480)
-    dev('ui-scroll class=NSScrollView --edge bottom')
-    scrolls = json.loads(dev('ui-info class=NSScrollView'))
+    dev('ui-scroll id=appearance-scroll --edge bottom')
+    scrolls = json.loads(dev('ui-info id=appearance-scroll'))
     if not scrolls: raise RuntimeError('Settings has no scroll view')
     x, y, w, h = rect(scrolls[0]['documentVisibleRect'])
     if abs(y+h-scrolls[0]['documentHeight']) > 1:
