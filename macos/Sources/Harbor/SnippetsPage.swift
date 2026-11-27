@@ -663,6 +663,7 @@ final class SnippetCard: NSView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         let head = NSStackView()
+        head.setAccessibilityIdentifier("snippet-card-heading")
         head.orientation = .horizontal
         head.spacing = 8
         let tl = vLabel(title, bold: true)
@@ -684,8 +685,9 @@ final class SnippetCard: NSView {
         head.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(head)
         head.widthAnchor.constraint(
-            equalTo: stack.widthAnchor).isActive = true
+            equalTo: stack.widthAnchor, constant: -32).isActive = true
         let code = NSView()
+        code.setAccessibilityIdentifier("snippet-code-box")
         code.wantsLayer = true
         code.layer?.cornerRadius = 7
         code.layer?.hbBg = "subtle"
@@ -706,7 +708,7 @@ final class SnippetCard: NSView {
         code.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(code)
         code.widthAnchor.constraint(
-            equalTo: stack.widthAnchor).isActive = true
+            equalTo: stack.widthAnchor, constant: -32).isActive = true
         toolTip = L("点击发送到当前终端")
     }
     required init?(coder: NSCoder) { fatalError() }

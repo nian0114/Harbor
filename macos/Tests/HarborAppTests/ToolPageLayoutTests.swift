@@ -42,6 +42,11 @@ final class ToolPageLayoutTests: XCTestCase {
         XCTAssertEqual(card.frame.width,scroll.contentView.bounds.width-36,accuracy:0.5)
         XCTAssertEqual(card.shadow?.shadowBlurRadius,2);XCTAssertEqual(card.shadow?.shadowOffset,NSSize(width:0,height:-1))
         XCTAssertEqual(card.layer?.masksToBounds,false)
+        let code=try XCTUnwrap(all(card).first { $0.accessibilityIdentifier()=="snippet-code" })
+        let codeBox=try XCTUnwrap(code.superview)
+        XCTAssertEqual(codeBox.frame.minX,16,accuracy:0.5)
+        XCTAssertEqual(codeBox.frame.width,card.frame.width-32,accuracy:0.5)
+
         withExtendedLifetime(window) {}
     }
 }
