@@ -6067,3 +6067,11 @@ msgstr "Could not restore defaults. Please try again."
 #: macos/Sources/Harbor/SharePage.swift
 msgid "在任意终端 Tab 的工具栏点击「共享」即可开启多端同屏（FR-12）。同账号其它设备会自动发现。"
 msgstr "Click Share in any terminal tab toolbar to start sharing (FR-12). Other devices on your account will discover it automatically."
+
+#: macos/Sources/HarborKit/SnipKit.swift
+msgid "主机: %@"
+msgstr "Host: %@"
+
+#: macos/Sources/HarborKit/SnipKit.swift
+msgid "分组: %@"
+msgstr "Group: %@"

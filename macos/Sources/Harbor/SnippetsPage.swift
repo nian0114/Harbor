@@ -389,12 +389,11 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
     /// snip 行内过滤。
     private var snipFiltered: [OpaquePointer]? = nil
     private func applySnipFilter() {
-        let q = (search?.stringValue ?? "").lowercased()
+        let q = (search?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         snipFiltered = q.isEmpty ? nil : items.filter {
-            let t = hb_obj_get_str($0, "title").str.lowercased()
-            let b = hb_obj_get_str($0, "body").str.lowercased()
-            let s = hb_obj_get_str($0, "scope").str.lowercased()
-            return t.contains(q) || b.contains(q) || s.contains(q)
+            SnipKit.matches(query: q, title: hb_obj_get_str($0, "title").str,
+                body: hb_obj_get_str($0, "body").str, scope: hb_obj_get_str($0, "scope").str,
+                hostName: { [weak self] in self?.hostLabel($0) })
         }
     }
     private func snipObj(id: String) -> OpaquePointer? {

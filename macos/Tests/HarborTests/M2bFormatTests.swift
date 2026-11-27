@@ -50,10 +50,26 @@ final class M2bFormatTests: XCTestCase {
     func testScopeLabel() {
         XCTAssertEqual(SnipKit.scopeLabel("global") { _ in nil }, L("全局"))
         XCTAssertEqual(SnipKit.scopeLabel("host:abc") {
-            $0 == "abc" ? "web1" : nil }, "web1")
-        XCTAssertEqual(SnipKit.scopeLabel("host:x") { _ in nil }, "x")
+            $0 == "abc" ? "web1" : nil }, String(format: L("主机: %@"), "web1"))
+        XCTAssertEqual(SnipKit.scopeLabel("host:x") { _ in nil }, String(format: L("主机: %@"), "x"))
         XCTAssertEqual(SnipKit.scopeLabel("group:prod") { _ in nil },
-                       "prod")
+                       String(format: L("分组: %@"), "prod"))
+    }
+
+    func testSnippetSearchTrimsAndMatchesVisibleAndRawScopes() {
+        func matches(_ query: String, _ scope: String = "global") -> Bool {
+            SnipKit.matches(query: query, title: "Deploy", body: "kubectl get pods", scope: scope,
+                hostName: { $0 == "web-id" ? "Web server" : nil })
+        }
+        XCTAssertTrue(matches("  \n"))
+        XCTAssertTrue(matches(" DEPLOY "))
+        XCTAssertTrue(matches("get pods"))
+        XCTAssertTrue(matches(L("全局")))
+        XCTAssertTrue(matches(String(format: L("分组: %@"), "prod"), "group:prod"))
+        XCTAssertTrue(matches(" GROUP:prod ", "group:prod"))
+        XCTAssertTrue(matches("web server", "host:web-id"))
+        XCTAssertTrue(matches("HOST:web-id", "host:web-id"))
+        XCTAssertFalse(matches("nonexistent"))
     }
 
     // ---- LogFormat ----
