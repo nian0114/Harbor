@@ -469,14 +469,8 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         let title = NSTextField()
         title.placeholderString = L("标题")
         title.setAccessibilityIdentifier("snip-title")
-        let bodySV = NSScrollView()
-        let body = NSTextView()
-        body.isRichText = false
-        body.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        body.setAccessibilityIdentifier("snip-body")
-        bodySV.documentView = body
-        bodySV.hasVerticalScroller = true
-        bodySV.borderType = .bezelBorder
+        let bodySV = SnippetBodyEditor()
+        let body = bodySV.editor
         let scopePop = NSPopUpButton()
         scopePop.addItems(withTitles: [L("全局"), L("指定主机"), L("指定分组")])
         scopePop.setAccessibilityIdentifier("snip-scope")
