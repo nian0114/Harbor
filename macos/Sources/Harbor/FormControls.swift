@@ -1,6 +1,16 @@
 import AppKit
 import HarborKit
 
+private func setFormControlHeight(_ control: NSControl, _ height: CGFloat) {
+    if let constraint = control.constraints.first(where: { $0.identifier == "form-control-height" }) {
+        constraint.constant = height
+    } else {
+        let constraint = control.heightAnchor.constraint(equalToConstant: height)
+        constraint.identifier = "form-control-height"
+        constraint.isActive = true
+    }
+}
+
 /// Keep native editing, secure entry and menu behavior inside the same field
 /// surface. Anchors use alignment rects, including NSTextField's side bearings.
 func formField(_ control: NSControl, placeholder: String? = nil, height: CGFloat = 36) -> ModalFieldBox {
@@ -16,11 +26,11 @@ func formField(_ control: NSControl, placeholder: String? = nil, height: CGFloat
         field.hbText = "text"; field.lineBreakMode = .byTruncatingTail
         if let placeholder { field.placeholderString = placeholder }
         inset = 13 // 1pt border + 12pt CSS padding, at the alignment rect.
-        field.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        setFormControlHeight(field, 16)
     } else if let popup = control as? NSPopUpButton {
         popup.isBordered = false
         inset = 7 // native menu title/arrow retain their own internal insets.
-        popup.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        setFormControlHeight(popup, 24)
     } else { inset = 13 }
     NSLayoutConstraint.activate([
         control.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: inset),

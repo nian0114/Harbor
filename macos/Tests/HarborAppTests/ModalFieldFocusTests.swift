@@ -5,6 +5,16 @@ import XCTest
 
 final class ModalFieldFocusTests: XCTestCase {
     private final class Delegate: NSObject, NSTextFieldDelegate {}
+    func testRepeatedFieldWrappingDoesNotAccumulateHeightConstraints() {
+        let field = NSTextField(string: "retained control")
+        var box = formField(field)
+        let initial = field.constraints.filter { $0.firstAttribute == .height && $0.secondItem == nil }.count
+        XCTAssertGreaterThan(initial, 0)
+        for _ in 0..<8 { box = formField(field) }
+        XCTAssertEqual(field.constraints.filter { $0.firstAttribute == .height && $0.secondItem == nil }.count, initial)
+        XCTAssertTrue(field.superview === box)
+        XCTAssertEqual(field.stringValue, "retained control")
+    }
     func testTextSecureAndPopupControlsKeepNativeFocusInsideTheSharedSurface() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
             styleMask: [.borderless], backing: .buffered, defer: false)
