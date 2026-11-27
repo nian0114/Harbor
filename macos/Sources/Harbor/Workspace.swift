@@ -228,6 +228,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var assistW: NSLayoutConstraint?
     private var assistPanel: AssistPanel?
     private(set) var assistOn = false
+    private var assistChoiceMade = false
     var assistVisible: Bool { assistOn && !DesktopViewport.isCompact(view) }
 
     private func buildChrome() {
@@ -751,6 +752,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// 助手栏（prototype assist 栏）：右侧 Snippets 快捷发送面板。
     @objc func toggleAssist() { setAssist(!assistOn) }
     func setAssist(_ on: Bool) {
+        assistChoiceMade = true
+        applyAssist(on)
+    }
+    private func applyAssist(_ on: Bool) {
         assistOn = on
         if on && assistPanel == nil {
             let p = AssistPanel()
@@ -902,34 +907,24 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // watch 命中角标（对齐 hb_window_set_watch_dot）
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
-        [ic, lbl, badge, shr, eye, reconn, x].forEach {
+        let actions = NSStackView(views: [shr, eye, reconn, x])
+        actions.orientation = .horizontal
+        actions.alignment = .centerY
+        actions.spacing = 8
+        [ic, lbl, badge, actions].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             h.addSubview($0)
         }
         NSLayoutConstraint.activate([
-            ic.leadingAnchor.constraint(equalTo: h.leadingAnchor,
-                                        constant: 10),
+            ic.leadingAnchor.constraint(equalTo: h.leadingAnchor, constant: 10),
             ic.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            lbl.leadingAnchor.constraint(equalTo: ic.trailingAnchor,
-                                         constant: 8),
+            lbl.leadingAnchor.constraint(equalTo: ic.trailingAnchor, constant: 8),
             lbl.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            lbl.trailingAnchor.constraint(lessThanOrEqualTo:
-                badge.leadingAnchor, constant: -4),
-            badge.trailingAnchor.constraint(equalTo: shr.leadingAnchor,
-                                            constant: -6),
+            lbl.trailingAnchor.constraint(lessThanOrEqualTo: badge.leadingAnchor, constant: -4),
+            badge.trailingAnchor.constraint(equalTo: actions.leadingAnchor, constant: -6),
             badge.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            x.trailingAnchor.constraint(equalTo: h.trailingAnchor,
-                                        constant: -10),
-            x.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            reconn.trailingAnchor.constraint(equalTo: x.leadingAnchor,
-                                             constant: -6),
-            reconn.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            eye.trailingAnchor.constraint(
-                equalTo: reconn.leadingAnchor, constant: -6),
-            eye.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            shr.trailingAnchor.constraint(
-                equalTo: eye.leadingAnchor, constant: -6),
-            shr.centerYAnchor.constraint(equalTo: h.centerYAnchor),
+            actions.trailingAnchor.constraint(equalTo: h.trailingAnchor, constant: -10),
+            actions.centerYAnchor.constraint(equalTo: h.centerYAnchor),
         ])
         // 点击 head 区聚焦该 pane
         h.identifier = NSUserInterfaceItemIdentifier(
@@ -1107,10 +1102,13 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // head 仅多 pane 时显示（对齐 Linux：单页无 pane-head）；
         // 高度一并归零 —— 隐藏视图仍占布局高度，会露出空白条。
         let single = model.leafCount == 1
+        if !single && !assistChoiceMade && !assistOn { applyAssist(true) }
         for (id, h) in heads {
             h.isHidden = single
             headH[id]?.constant = single ? 0 : 32
-            mCons[id]?.forEach { $0.constant = single ? 0 : 6 }
+            for (index, constraint) in (mCons[id] ?? []).enumerated() {
+                constraint.constant = single ? 0 : (index % 2 == 0 ? 6 : -6)
+            }
             boxes[id]?.layer?.cornerRadius = single ? 0 : 8
         }
         applyBorders()

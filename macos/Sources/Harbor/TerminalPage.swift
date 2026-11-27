@@ -379,7 +379,8 @@ final class WsTab: TermTab {
             ws.addPane(l, horizontal: true,
                        frac: 1.0 / Float(leaves.count - i + 1))
         }
-        super.init(title: "Workspace", view: ws.view)
+        if let first = ws.leafById(leaves[0].wsLeafId) { ws.focus(first, grab: false) }
+        super.init(title: L("Workspace"), view: ws.view)
         ws.tab = self
         iconName = leaves.count > 1 ? "cols" : nil
         syncFromWorkspace()
@@ -432,9 +433,7 @@ final class WsTab: TermTab {
         session = f?.session
         statusDot = f?.statusDot ?? Theme.dotPend
         if ws.paneCount > 1 {
-            // tab 题 = 焦点 pane 题 + pane 数（tooltip 仍有 "Workspace · N 分屏"）
-            let base = f?.wsTitle ?? L("Workspace")
-            title = "\(base) · \(ws.paneCount)\(L("分屏"))"
+            title = L("Workspace")
             iconName = "cols"
         } else {
             title = f?.title ?? title
