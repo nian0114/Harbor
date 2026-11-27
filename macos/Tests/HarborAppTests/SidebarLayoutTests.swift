@@ -36,6 +36,17 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(state.textColor,Theme.text3.color)
         XCTAssertTrue(footer.bounds.contains(state.frame))
     }
+    func testLegacyScrollerReservesWidthWithoutClippingCompactIcons() throws {
+        let sidebar = SidebarView(); sidebar.compact = true
+        sidebar.frame = NSRect(x: 0,y: 0,width: 62,height: 260); settle(sidebar)
+        let scroll = try XCTUnwrap(all(sidebar).compactMap { $0 as? NSScrollView }.first)
+        scroll.scrollerStyle = .legacy; scroll.autohidesScrollers = false
+        sidebar.needsLayout = true; settle(sidebar); scroll.tile()
+        let row = try XCTUnwrap(all(sidebar).compactMap { $0 as? SideItem }.first { $0.iconName=="braces" })
+        XCTAssertEqual(row.frame.width,scroll.contentView.bounds.width,accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(row.iconSlot.minX,0)
+        XCTAssertLessThanOrEqual(row.iconSlot.maxX,scroll.contentView.bounds.width)
+    }
     func testSnippetIconHasInkForBothBracesOnOneLine() throws {
         let old = Theme.mode; defer { Theme.mode=old; Theme.reapply() }
         Theme.mode = .light; Theme.reapply()
