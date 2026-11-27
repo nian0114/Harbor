@@ -132,3 +132,7 @@ DEBUG 命令 `export-file <hosts|snippets|forwards|public|known|csv|logs> <path>
 颜色回归：`SM-01/16/63/64/65` 现拍独立 `*-appkit-srgb.png`，并按本实例 `MainWindow` 窗口号调用桌面 `screencapture -l` 保留 `*-screen-native.png` 的原始像素、尺寸和 ICC profile；需要运行器所在桌面 Terminal 的录屏授权。以嵌入的 ICC（或显式 sRGB 标记）转换后再缩放，另存 `*-screen-srgb.png` 和 `*-colors.json`。未声明色彩空间的系统图片保留 blocked，不猜测 profile。逐场景核对标题条、激活 Vault Tab、内容/侧栏/选中项、三个终端背景及四张实际主题预览底色；AppKit 每通道容差1，系统 ICC 的8位往返容差2，记录全部实际值。主题文字色、暗色 palette、alpha 与饱和红蓝另有原生绘制/PNG回归，不用文字抗锯齿像素反改 Token。普通主图仍为1400×900，系统原始附图可为2× backing scale。
 
 颜色验证必须在收集器发布前重新调用 `snapshot-ui`，禁止把输出目录里上轮成功的主图当成本轮图。`test_color_verification.py` 用故意过期的主 PNG 回归这一点；原生窗口捕获测试同时核对窗口范围、像素和 profile 原样保留。
+
+图标回归：`python3 scripts/capture-ui-diff/check-icons.py` 读取原型SVG片段，并编译当前Swift的解析器、图标数据和实际`hbIcon`绘制函数，分别用本地headless Chrome与AppKit生成独立图谱。无需npm包或账号服务；需要Swift、Chrome和Pillow。默认产物位于`.cache/ui-fixes/icon-atlas/`，可用`--out`/`--chrome`调整。覆盖41个共享SVG（含既有Windows图形）、13/16/18/20/26/48pt，共246样本；保留PNG、逐样本bounds、1px范围内未匹配墨迹比例及像素误差、源码hash和浏览器版本。容差是未匹配墨迹≤10%、56×56区域平均归一化像素差≤0.035，不把Core Graphics与Chrome的抗锯齿差异声明为逐像素相同。Back及平台专用额外图标不计入这一包；Local的`>_`和braces另用实际页面及原生字体回归验证。
+
+`seed-hosts` 夹具现按真实OS字段分别创建Ubuntu、generic、RDP、VNC与Local，不再将所有演示主机标为Ubuntu；主机集合仍仅存在当前隔离Vault中。登录设备的laptop接线已改，账号服务缺失仍按既定范围保留未验收。
