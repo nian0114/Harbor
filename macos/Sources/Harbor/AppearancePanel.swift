@@ -89,15 +89,20 @@ final class AppearancePanel: NSView {
         autoTxt.orientation = .vertical; autoTxt.spacing = 2; autoTxt.alignment = .leading
         let autoTitle = vLabel("Autocomplete  BETA")
         autoTitle.font = .systemFont(ofSize: 13)
-        let autoSub = NSTextField(wrappingLabelWithString: L("基于 Shell History 的本地补全，历史不出设备"))
-        autoSub.font = .systemFont(ofSize: 11.5); autoSub.hbText = "text3"
+        let autoSub = vWrappedLabel(L("基于 Shell History 的本地补全，历史不出设备"),
+            font: .systemFont(ofSize: 11.5), token: "text3")
+        autoTxt.setClippingResistancePriority(.defaultLow, for: .horizontal)
+        autoTxt.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        autoTxt.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        autoRow.setClippingResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.addArrangedSubview(autoTitle); autoTxt.addArrangedSubview(autoSub)
+        autoSub.widthAnchor.constraint(equalTo: autoTxt.widthAnchor).isActive = true
         autoSw.isOn = v.settingsBool("autocomplete", false)
         autoSw.target = self; autoSw.action = #selector(toggleAuto)
         autoSw.translatesAutoresizingMaskIntoConstraints = false
         autoSw.widthAnchor.constraint(equalToConstant: 38).isActive = true
         autoSw.heightAnchor.constraint(equalToConstant: 22).isActive = true
-        autoRow.addArrangedSubview(autoTxt); autoRow.addArrangedSubview(NSView()); autoRow.addArrangedSubview(autoSw)
+        autoRow.addArrangedSubview(autoTxt); autoRow.addArrangedSubview(autoSw)
         choices.append(autoRow)
 
         let reset = HBtn(L("恢复默认"), sm: true, icon: "refresh")
@@ -141,6 +146,9 @@ final class AppearancePanel: NSView {
         ])
         let barRow = NSStackView(views: [uico, previewTitleL, NSView(), previewWatchBtn])
         barRow.spacing = 6; barRow.alignment = .centerY
+        barRow.setClippingResistancePriority(.defaultLow, for: .horizontal)
+        previewTitleL.lineBreakMode = .byTruncatingTail
+        previewTitleL.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         barRow.translatesAutoresizingMaskIntoConstraints = false
         previewBar.addSubview(barRow)
         NSLayoutConstraint.activate([
@@ -156,6 +164,9 @@ final class AppearancePanel: NSView {
         previewScrollL.font = .systemFont(ofSize: 11)
         let stRow = NSStackView(views: [previewStatusL, previewTermL, NSView(), previewScrollL])
         stRow.spacing = 12; stRow.alignment = .centerY
+        stRow.setClippingResistancePriority(.defaultLow, for: .horizontal)
+        previewScrollL.lineBreakMode = .byTruncatingTail
+        previewScrollL.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         stRow.translatesAutoresizingMaskIntoConstraints = false
         previewStatus.addSubview(stRow)
         NSLayoutConstraint.activate([
