@@ -1608,19 +1608,22 @@ def _verify_mac_behavior(n, dev, data, variables):
                 'account_footer_retains_its_own_route': 'passed',
                 'empty_capture': '.shots/ui-fixes-macos/macos/SM-72-empty.png'}
     if n == 16:
+        dev('activate')
+        wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
+        window = json.loads(wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('keyWindow')))['window']
         before = len(json.loads(dev('state'))['tabs'])
         dev('ui-click id=tab-new')
         menu = json.loads(wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw))))
         items = {item['id']: item for item in menu if item.get('id')}
         if items['new-tab-ssh']['enabled'] or items['new-tab-desktop']['enabled'] or items['new-tab-serial']['enabled']:
             raise RuntimeError('Empty-vault New Tab menu enabled unavailable targets')
-        dev('postkey down')
+        dev('postkey down --window ' + str(window))
         wait_state(dev, 'ui-menu-info', lambda raw: any(item.get('highlighted') for item in json.loads(raw)))
         selected = next(item['id'] for item in json.loads(dev('ui-menu-info')) if item.get('highlighted'))
         if selected != 'new-tab-local':
-            dev('postkey up')
+            dev('postkey up --window ' + str(window))
             wait_state(dev, 'ui-menu-info', lambda raw: any(item.get('id') == 'new-tab-local' and item.get('highlighted') for item in json.loads(raw)))
-        dev('postkey return')
+        dev('postkey return --window ' + str(window))
         wait_state(dev, 'state', lambda raw: len(json.loads(raw)['tabs']) == before + 1)
         dev('newtab')
         state = json.loads(dev('state'))
@@ -1644,6 +1647,8 @@ def _verify_mac_behavior(n, dev, data, variables):
         if state['sel'] != 1 or second in [tab['id'] for tab in state['tabs']]:
             raise RuntimeError('Closing the active Tab did not select its predecessor')
         before = len(state['tabs'])
+        dev('activate')
+        wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
         dev('ui-click id=tab-new')
         wait_state(dev, 'ui-menu-info', lambda raw: bool(json.loads(raw)))
         dev('ui-menu new-tab-workspace')
@@ -1914,6 +1919,8 @@ def _verify_mac_behavior(n, dev, data, variables):
             wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
         def variables_dialog():
             no_dialog()
+            dev('activate')
+            wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
             dev('snip-send ' + snippet)
             wait_dialog('snip-vars')
         def native_key(key):
@@ -1969,6 +1976,14 @@ def _verify_mac_behavior(n, dev, data, variables):
         wait_state(dev, 'state', lambda raw: destination.exists())
         if destination.read_text() != 'HBR-DEFAULT':
             raise RuntimeError('Empty variable did not render the default')
+        # Native Return is independent of the restart test below. Fresh default
+        # and memory assertions above must run before confirming any variables.
+        variables_dialog()
+        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'snipvar-path')
+        native_key('return')
+        wait_dialog('snip-bcast')
+        native_key('escape')
+        no_dialog()
         # Ending/restarting the target while variables are open cannot retarget the Snippet.
         variables_dialog()
         dev('dialog-fill snipvar-path HBR-WRONG-SESSION')
@@ -1976,18 +1991,13 @@ def _verify_mac_behavior(n, dev, data, variables):
         wait_state(dev, 'state', lambda raw: not json.loads(raw)['tabs'][original_tab]['running'])
         dev('ui-click id=ws-reconn')
         wait_state(dev, 'state', lambda raw: json.loads(raw)['tabs'][original_tab]['running'])
+        restarted = data / 'snippet-restarted-ready'
+        dev('type printf restart-ready > ' + shlex.quote(str(restarted)) + r'\n')
+        wait_state(dev, 'state', lambda raw: restarted.exists() and json.loads(raw)['tabs'][original_tab]['running'])
         dev('dialog-press 发送')
         no_dialog()
         if 'HBR-WRONG-SESSION' in screen():
             raise RuntimeError('Snippet was redirected to a restarted Session')
-        # Native Return from the focused variable field reaches the target
-        # confirmation. Run this after the fresh-state memory assertions above.
-        variables_dialog()
-        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'snipvar-path')
-        native_key('return')
-        wait_dialog('snip-bcast')
-        native_key('escape')
-        no_dialog()
         # No terminal: reject before opening another variables modal.
         dev('tab-sel 0')
         dev('snip-send ' + snippet)
