@@ -1619,8 +1619,7 @@ def verify_mac_toast_lifecycle(dev):
         if abs(above[1] - below[1] - below[3] - 10) > .5:
             raise RuntimeError('Operation cards overlap or do not have a 10px gap')
     capture = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-126-stack.png'
-    dev('snapshot-screen ' + str(capture))
-    wait_state(dev, 'snapshot-screen-state', lambda raw: raw.startswith(('OK', 'captured')))
+    dev.capture_native_window(capture)
     from fixtures import command
     command(['/usr/bin/sips', '-z', '900', '1400', capture])
     if len(json.loads(dev('notifs'))) != before:
