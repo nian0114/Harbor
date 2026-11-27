@@ -723,6 +723,7 @@ hb_err hb_vault_put(hb_vault *v, hb_obj *o)
 hb_err hb_vault_list(hb_vault *v, const char *type, hb_obj ***out, size_t *n)
 {
     sqlite3_stmt *st;
+    int step;
     hb_obj **arr = NULL;
     size_t cnt = 0, cap = 0;
 
@@ -737,7 +738,7 @@ hb_err hb_vault_list(hb_vault *v, const char *type, hb_obj ***out, size_t *n)
             -1, &st, NULL) != SQLITE_OK)
         return HB_ERR_DB;
     sqlite3_bind_text(st, 1, type, -1, SQLITE_TRANSIENT);
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
         hb_obj *o;
         if (cnt == cap) {
             size_t ncap = cap ? cap * 2 : 8;
@@ -759,6 +760,10 @@ hb_err hb_vault_list(hb_vault *v, const char *type, hb_obj ***out, size_t *n)
         arr[cnt++] = o;
     }
     sqlite3_finalize(st);
+    if (step != SQLITE_DONE) {
+        hb_obj_list_free(arr, cnt);
+        return HB_ERR_DB;
+    }
     *out = arr;
     *n = cnt;
     return HB_OK;
@@ -1330,6 +1335,7 @@ out:
 hb_err hb_vault_export_json(hb_vault *v, const char *type, char **out)
 {
     sqlite3_stmt *st;
+    int step;
     cJSON *arr;
     char *str;
     hb_err e = HB_OK;
@@ -1345,7 +1351,7 @@ hb_err hb_vault_export_json(hb_vault *v, const char *type, char **out)
         return HB_ERR_DB;
     }
     sqlite3_bind_text(st, 1, type, -1, SQLITE_TRANSIENT);
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
         cJSON *d = cJSON_Parse((const char *)sqlite3_column_text(st, 1));
         if (!d)
             continue;
@@ -1355,6 +1361,10 @@ hb_err hb_vault_export_json(hb_vault *v, const char *type, char **out)
         cJSON_AddItemToArray(arr, d);
     }
     sqlite3_finalize(st);
+    if (step != SQLITE_DONE) {
+        cJSON_Delete(arr);
+        return HB_ERR_DB;
+    }
     str = cJSON_Print(arr);
     cJSON_Delete(arr);
     if (!str)
@@ -1644,6 +1654,7 @@ hb_err hb_vault_log_export_csv(hb_vault *v, char **out)
 {
     sbuf b;
     sqlite3_stmt *st;
+    int step;
     hb_err e;
 
     *out = NULL;
@@ -1658,7 +1669,7 @@ hb_err hb_vault_log_export_csv(hb_vault *v, char **out)
         free(b.p);
         return HB_ERR_DB;
     }
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
         time_t secs = (time_t)(sqlite3_column_int64(st, 0) / 1000);
         struct tm tmv;
         char dbuf[32];
@@ -1676,6 +1687,10 @@ hb_err hb_vault_log_export_csv(hb_vault *v, char **out)
                   sqlite3_column_int(st, 7) ? "yes" : "no");
     }
     sqlite3_finalize(st);
+    if (step != SQLITE_DONE) {
+        free(b.p);
+        return HB_ERR_DB;
+    }
     *out = b.p;
     return HB_OK;
 }
@@ -1683,6 +1698,7 @@ hb_err hb_vault_log_export_csv(hb_vault *v, char **out)
 hb_err hb_vault_log_export_json(hb_vault *v, char **out)
 {
     sqlite3_stmt *st;
+    int step;
     cJSON *arr;
 
     *out = NULL;
@@ -1696,7 +1712,7 @@ hb_err hb_vault_log_export_json(hb_vault *v, char **out)
         cJSON_Delete(arr);
         return HB_ERR_DB;
     }
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
         cJSON *o = cJSON_CreateObject();
         const char *cols[] = {"user", "host", "host_id", "proto", "result", "reason"};
         int i;
@@ -1714,6 +1730,10 @@ hb_err hb_vault_log_export_json(hb_vault *v, char **out)
         cJSON_AddItemToArray(arr, o);
     }
     sqlite3_finalize(st);
+    if (step != SQLITE_DONE) {
+        cJSON_Delete(arr);
+        return HB_ERR_DB;
+    }
     *out = cJSON_Print(arr);
     cJSON_Delete(arr);
     return *out ? HB_OK : HB_ERR_NOMEM;
