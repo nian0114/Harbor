@@ -335,7 +335,7 @@ final class AccountPage: NSView {
                 " · \(L("上次活动")) \(seen)", 11.5, dim: true)
             dsub.hbText = "text3"
             info.addArrangedSubview(dsub)
-            let icon = NSImageView(image: hbIcon(d.platform == "android" ? "phone" : "monitor",
+            let icon = NSImageView(image: hbIcon(d.platform == "android" ? "phone" : "laptop",
                                                 size: 19, tint: Theme.dyn("text2")))
             icon.setContentHuggingPriority(.required, for: .horizontal)
             row.addArrangedSubview(icon)

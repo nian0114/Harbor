@@ -373,7 +373,7 @@ final class Palette: NSView, NSTextFieldDelegate {
         v.wantsLayer = true
         v.layer?.cornerRadius = size * 0.24
         v.layer?.backgroundColor = t.bg.color.cgColor
-        let iv = NSImageView(image: hbIcon(t.icon, size: size * 0.62,
+        let iv = NSImageView(image: hbIcon(t.icon, size: IconMetrics.large,
                                            tint: .white))
         iv.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(iv)
@@ -435,7 +435,7 @@ final class PalRow: NSView {
         iconBox.setAccessibilityIdentifier("pal-row-icon")
         iconImage.translatesAutoresizingMaskIntoConstraints = false
         iconText.translatesAutoresizingMaskIntoConstraints = false
-        iconText.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
+        iconText.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
         iconBox.addSubview(iconImage); iconBox.addSubview(iconText)
         let title = NSTextField(labelWithString: item.title)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -488,6 +488,9 @@ final class PalRow: NSView {
         let text = item.icon == "braces" ? "{ }" : item.kind == .host && item.avatar == "local" ? ">_" : ""
         iconText.stringValue = text
         iconText.textColor = color
+        if !text.isEmpty {
+            iconText.attributedStringValue = NSAttributedString(string: text, attributes: hbMonoIconAttributes(tint: color))
+        }
         iconText.isHidden = text.isEmpty
         iconImage.isHidden = !text.isEmpty
         let icon = item.kind == .host ? osTile(item.avatar).icon : item.icon

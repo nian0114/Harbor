@@ -473,7 +473,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         head.font = .systemFont(ofSize: 13.5, weight: .bold)
         head.translatesAutoresizingMaskIntoConstraints = false
         selectView.addSubview(head)
-        let lb = HBtn(L("Local"), style: .primary, sm: true, icon: "monitor")
+        let lb = HBtn(L("Local"), style: .primary, sm: true, icon: "laptop")
         lb.target = self
         lb.action = #selector(pickLocal)
         lb.translatesAutoresizingMaskIntoConstraints = false

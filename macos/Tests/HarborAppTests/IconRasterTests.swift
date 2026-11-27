@@ -1,0 +1,52 @@
+import AppKit
+import XCTest
+import HarborKit
+@testable import Harbor
+
+private final class IconRasterView: NSView {
+    let icon: NSImage
+    let usesFlippedCoordinates: Bool
+    init(_ icon: NSImage, flipped: Bool = false) {
+        self.icon = icon; self.usesFlippedCoordinates = flipped
+        super.init(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+    }
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { usesFlippedCoordinates }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.white.setFill(); bounds.fill()
+        icon.draw(in: NSRect(x: (40-icon.size.width)/2, y: (40-icon.size.height)/2,
+                             width: icon.size.width, height: icon.size.height))
+    }
+}
+
+final class IconRasterTests: XCTestCase {
+    private func render(_ image: NSImage, flipped: Bool = false) throws -> NSBitmapImageRep {
+        let view = IconRasterView(image, flipped: flipped)
+        let bitmap = try XCTUnwrap(UICaptureBitmap(width: 40, height: 40))
+        bitmap.paint(view, in: view.bounds)
+        return try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(bitmap.png)))
+    }
+    private func red(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) -> Int {
+        var pixel = [Int](repeating: 0, count: 4); image.getPixel(&pixel, atX: x, y: y); return pixel[0]
+    }
+    func testThirteenPointListKeepsRoundDotsAtHalfPointOrigin() throws {
+        let image = try render(hbIcon("list", size: 13, tint: NSColor(srgbRed: 28.0/255, green: 35.0/255, blue: 51.0/255, alpha: 1)))
+        // The 13pt image is centered at a half-point origin. Its SVG dots land
+        // near x=15.6; the former NSImage cache reduced their ink to ~252/255.
+        XCTAssertLessThan((12..<28).flatMap { y in (15...16).map { red(image, $0, y) } }.min()!, 220)
+    }
+    func testVectorImageRespectsFlippedViewCoordinates() throws {
+        let icon = hbIcon("folder", size: 20, tint: .black)
+        let normal = try render(icon), flipped = try render(icon, flipped: true)
+        for y in 0..<40 { for x in 0..<40 {
+            XCTAssertEqual(red(normal, x, y), red(flipped, x, y), "\(x),\(y)")
+        } }
+    }
+    func testReusingImageResolvesTheCurrentDynamicTint() throws {
+        let previous = Theme.mode; defer { Theme.mode = previous }
+        let icon = hbIcon("plus", size: 20, tint: Theme.dyn("blue"))
+        Theme.mode = .light; let light = try render(icon)
+        Theme.mode = .dark; let dark = try render(icon)
+        XCTAssertNotEqual(red(light, 20, 20), red(dark, 20, 20))
+    }
+}
