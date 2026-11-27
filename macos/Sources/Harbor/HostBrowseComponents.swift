@@ -5,8 +5,10 @@ import HarborKit
 /// Hosts keep their existing layout until their own page is calibrated.
 extension HBtn {
     var paddedContentSize: NSSize {
-        let content=attributedTitle.size()
-        return NSSize(width: ceil(content.width)+(sm ? 20 : 28),height: ceil(content.height)+(sm ? 10 : 16))
+        let text=titleText.isEmpty ? NSSize.zero : (titleText as NSString).size(withAttributes: [.font:contentFont])
+        let image=icon == nil ? 0 : contentIconSize
+        let gap=image>0 && !titleText.isEmpty ? CGFloat(6) : 0
+        return NSSize(width: ceil(text.width)+image+gap+(sm ? 20 : 28),height: max(ceil(text.height),image)+(sm ? 10 : 16))
     }
 }
 

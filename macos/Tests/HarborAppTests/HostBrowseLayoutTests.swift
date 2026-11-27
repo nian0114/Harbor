@@ -103,4 +103,11 @@ final class HostBrowseLayoutTests: XCTestCase {
         withExtendedLifetime(window) {}
     }
 
+    func testNormalIconButtonKeepsTheMeasuredThirtyTwoPointTarget() {
+        let button=HBtn("New host",icon: "plus")
+        XCTAssertEqual(button.paddedContentSize.height,32)
+        let plain=HBtn("New host")
+        XCTAssertEqual(button.paddedContentSize.height,plain.paddedContentSize.height)
+    }
+
 }

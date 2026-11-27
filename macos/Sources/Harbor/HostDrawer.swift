@@ -152,7 +152,7 @@ final class HostDrawer: NSView {
             let fingerprints=HostDetailPresentation.fingerprints(host,in: Vault.shared.vault)
             let text=fingerprints.isEmpty ? L("尚未验证主机指纹；首次连接时请核对，已保存指纹详见 Known Hosts。") : L("已保存的主机指纹：")+"\n"+fingerprints.joined(separator: "\n")+"\n"+L("指纹来源：本机 Known Hosts。")
             let hint=vHintBox(text);hint.setAccessibilityIdentifier("drawer-fingerprint-hint");body.addSubview(hint);self.hint=hint
-            let sftp=HBtn("SFTP",sm: true,icon: "folder");sftp.target=self;sftp.action=#selector(hitSftp);sftp.setAccessibilityIdentifier("drawer-sftp")
+            let sftp=HBtn("SFTP",sm: true,icon: "folder");sftp.usesMeasuredContent=true;sftp.target=self;sftp.action=#selector(hitSftp);sftp.setAccessibilityIdentifier("drawer-sftp")
             body.addSubview(sftp);self.sftp=sftp
         }
         foot.setAccessibilityIdentifier("drawer-footer");addSubview(foot)
@@ -163,7 +163,7 @@ final class HostDrawer: NSView {
             (L("复制"),.gray,"","drawer-dup",#selector(hitDup)),
             ("",.danger,"trash","drawer-del",#selector(hitDel))] {
             let button=HBtn(title,style: style,icon: icon.isEmpty ? nil : icon)
-            button.iconSizeOverride=13;button.target=self;button.action=action;button.setAccessibilityIdentifier(id)
+            button.usesMeasuredContent=true;button.iconSizeOverride=13;button.target=self;button.action=action;button.setAccessibilityIdentifier(id)
             if id=="drawer-del" { button.toolTip=L("删除主机");button.setAccessibilityLabel(L("删除主机")) }
             foot.addSubview(button);footButtons.append(button)
         }
@@ -195,7 +195,7 @@ final class HostDrawer: NSView {
         var x: CGFloat=22
         for (index,button) in footButtons.enumerated() {
             let size=button.paddedContentSize
-            button.frame=NSRect(x: index==3 ? w-22-size.width : x,y: 15,width: size.width,height: size.height)
+            button.frame=NSRect(x: index==3 ? w-22-size.width : x,y: 15+(footerHeight-35-size.height)/2,width: size.width,height: size.height)
             x+=size.width+9
         }
         bodyScroll.frame=NSRect(x: 0,y: 57,width: w,height: max(0,foot.frame.minY-57));bodyScroll.tile()
