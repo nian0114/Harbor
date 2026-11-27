@@ -635,20 +635,8 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         DialogRegistry.shared.present(alert: a, kind: "toast",
                                       in: window) { _ in }
     }
-    func exportJSON() {
-        let sp = NSSavePanel()
-        sp.nameFieldStringValue = "harbor-snippets.json"
-        sp.allowedContentTypes = [.json]
-        sp.beginSheetModal(for: window!) { r in
-            guard r == .OK, let url = sp.url,
-                  let v = Vault.shared.vault else { return }
-            var out: UnsafeMutablePointer<CChar>?
-            guard hb_vault_export_json(v, "snippet", &out) == HB_OK,
-                  let out else { return }
-            defer { free(out) }
-            try? String(cString: out).write(to: url, atomically: true,
-                                            encoding: .utf8)
-        }
+    func exportJSON(path: String? = nil) {
+        VaultFileActions.export(.snippets, from: self, path: path)
     }
 
     // MARK: dev

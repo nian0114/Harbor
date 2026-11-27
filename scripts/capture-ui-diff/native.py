@@ -46,7 +46,7 @@ MAC = {
     42: section(3, "seed-snippet", "dialog-fill snip-search Harbor"),
     43: section(3, "click snip-new", "wait-dialog snip-edit", sheet=True),
     44: section(4, "click known-import", "wait-open-panel"),
-    46: (*SSH_LOG, "click logs-csv", "wait-save-panel"),
+    46: (*SSH_LOG, "verify-log-export", "click logs-csv", "wait-save-panel"),
     47: ("tab-sel 1",),
     49: (*SFTP, "local-pane 0 left", "local-pane 1 right"),
     54: (*SFTP, "ssh-fixture-target", "seed-target-options", "tab-sel 1", "local-pane 0 left",
@@ -471,6 +471,8 @@ def mac_recipe(n, dev, data):
         elif command == "fixture-find":
             dev(r"type echo Harbor Alpha; echo Harbor Bravo\n")
             wait_state(dev, "gridinfo", lambda raw: "Harbor Bravo" in raw)
+        elif command == "verify-log-export":
+            variables["export_verification"] = verify_mac_log_export(dev, data)
         elif command == "import-config":
             config = data / "ssh-config"
             config.write_text("Host web-01.prod\n  HostName 127.0.0.1\n  User demo\n", encoding="utf-8")
@@ -532,6 +534,8 @@ def verify_mac_action_affordances(n, dev, data):
             raise RuntimeError('Notification button lost its white/8% hover feedback')
         dev('snapshot-ui ' + str(out / 'SM-69-bell-hover.png'))
         return {'notification_button_native_label_tooltip_and_hover': 'passed'}
+    if n == 46:
+        return variables['export_verification']
     if n == 45:
         def header(): return json.loads(dev('ui-info id=logs-sort'))[0]
         title = header()['sortTitle']
@@ -569,6 +573,22 @@ def verify_mac_action_affordances(n, dev, data):
     return {'host_connect_native_button_target_label_tooltip_and_real_local_route': 'passed'}
 
 
+def verify_mac_log_export(dev, data):
+    import csv
+    failed = data / 'absent/export-failed.csv'
+    dev('logs-export csv ' + str(failed))
+    wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'err' and 'export-failed.csv' in row['body'] for row in json.loads(raw)))
+    if failed.exists(): raise RuntimeError('Failed log export unexpectedly produced a file')
+    output = data / 'exported-logs.csv'
+    dev('logs-export csv ' + str(output))
+    wait_state(dev, 'toast-state', lambda raw: any(row['kind'] != 'err' and 'exported-logs.csv' in row['body'] for row in json.loads(raw)))
+    rows = list(csv.DictReader(output.read_text(encoding='utf-8-sig').splitlines()))
+    if len(rows) != 1 or rows[0]['Protocol'] != 'SSH':
+        raise RuntimeError('Log export receipt does not describe the real CSV')
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-46-results.png'
+    dev('snapshot-ui ' + str(out))
+    return {'log_export_real_csv_write_error_and_count_receipts': 'passed'}
+
 def verify_mac_host_field_focus(dev):
     out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-11-field-focus.png'
     def boxes():
@@ -588,6 +608,55 @@ def verify_mac_host_field_focus(dev):
         raise RuntimeError('Host form text inputs do not have 12px horizontal insets')
     dev('snapshot-ui ' + str(out))
     return {'host_form_focus_follows_real_field_editor_and_12px_inset': 'passed'}
+
+
+def verify_mac_exports(dev, data):
+    import hashlib
+    key = dev('kc-gen ed25519 export-fixture').strip()
+    public = next(row['public'] for row in json.loads(dev('kc-list')) if row['id'] == key)
+    dev('setsecret ' + key + '|passphrase|export-secret-marker')
+    dev('mkobj host|name=Export Local|proto=local')
+    dev('mkobj snippet|title=Export fixture|body=printf export-fixture|scope=global')
+    dev('mkobj forward|name=Export forward|kind=dynamic|bind=127.0.0.1|port=0#i')
+    dev('mkobj known|host=export.invalid|keytype=ssh-ed25519|key=' + public.split()[1])
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    evidence = {}
+    def clear_cards():
+        while json.loads(dev('toast-state')):
+            dev('ui-click id=operation-toast')
+    for kind, suffix in (('hosts', 'json'), ('snippets', 'json'), ('forwards', 'json'),
+                         ('public', 'txt'), ('known', 'txt'), ('csv', 'csv'), ('logs', 'json')):
+        clear_cards()
+        output = data / f'export {kind}.{suffix}'
+        dev('export-file ' + kind + ' ' + str(output))
+        receipt = json.loads(wait_state(dev, 'toast-state', lambda raw: any(
+            row['kind'] != 'err' and output.name in row['body'] for row in json.loads(raw))))[-1]
+        payload = output.read_text(encoding='utf-8')
+        if 'export-secret-marker' in payload or 'PRIVATE KEY' in payload:
+            raise RuntimeError('An export exposed secret material')
+        count = 0 if kind in ('csv', 'logs') else 1
+        if f' {count} ' not in receipt['body'] or receipt['ttl'] != 6:
+            raise RuntimeError('Export receipt count/lifetime does not describe its file: ' + str(receipt))
+        if kind in ('hosts', 'snippets', 'forwards', 'logs'):
+            root = json.loads(payload)
+            if len(root['hosts'] if kind == 'hosts' else root) != count:
+                raise RuntimeError('JSON payload count differs from its receipt')
+        if kind == 'public' and public.strip() not in payload:
+            raise RuntimeError('Public key export differs from the actual Vault public field')
+        if kind == 'hosts': dev('snapshot-ui ' + str(out / 'SM-121-export-hosts.png'))
+        clear_cards()
+        failed = data / 'absent' / f'failed-{kind}.{suffix}'
+        dev('export-file ' + kind + ' ' + str(failed))
+        wait_state(dev, 'toast-state', lambda raw: any(
+            row['kind'] == 'err' and failed.name in row['body'] for row in json.loads(raw)))
+        if failed.exists(): raise RuntimeError('Failed export unexpectedly produced a file')
+        if kind == 'hosts': dev('snapshot-ui ' + str(out / 'SM-121-export-error.png'))
+        evidence[kind] = {'count': count, 'filename': output.name,
+                          'sha256': hashlib.sha256(output.read_bytes()).hexdigest(), 'failed_write': 'passed'}
+    (out / 'SM-121-export-results.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + '\n')
+    return {'all_seven_export_formats_actual_bytes_counts_errors_and_secret_exclusion': 'passed',
+            'exports_with_spaces_in_paths_and_6s_receipts': 'passed',
+            'export_results': '.shots/ui-fixes-macos/macos/SM-121-export-results.json'}
 
 
 def verify_mac_prompt_keys(n, dev, data, variables):
@@ -1413,6 +1482,8 @@ def verify_mac_overlay_behavior(n, dev, data, variables):
 
 
 def _verify_mac_behavior(n, dev, data, variables):
+    if n == 121:
+        return verify_mac_exports(dev, data)
     """Check real behavior after preserving the requested screenshot state."""
     if n == 81:
         import shlex

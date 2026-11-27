@@ -509,10 +509,18 @@ final class DevServer {
         case "logs-state":
             return win?.vaultTab.logsRef?.devState ?? "ERR no-page"
         case "logs-export":
-            let kv = arg.split(separator: " ")
+            let kv = arg.split(separator: " ", maxSplits: 1)
             guard kv.count == 2, let p = win?.vaultTab.logsRef
             else { return "ERR usage" }
             p.export(json: kv[0] == "json", path: String(kv[1]))
+            return "OK"
+        case "export-file":
+            let kv = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            let kinds: [String: VaultExport.Kind] = ["hosts": .hosts, "snippets": .snippets,
+                "forwards": .forwards, "public": .publicKeys, "known": .knownHosts,
+                "csv": .logsCSV, "logs": .logsJSON]
+            guard kv.count == 2, let kind = kinds[kv[0]], let root = win?.contentView else { return "ERR usage" }
+            VaultFileActions.export(kind, from: root, path: kv[1])
             return "OK"
         case "logs-saved":
             guard let v = Vault.shared.vault,
