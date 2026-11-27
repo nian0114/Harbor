@@ -1,0 +1,109 @@
+import AppKit
+import XCTest
+import HarborKit
+@testable import Harbor
+
+final class VMenuLayoutTests: XCTestCase {
+    private final class FlippedRoot: NSView { override var isFlipped: Bool { true } }
+    private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    private func fixture(flipped: Bool = false) -> (NSWindow, NSView, NSView) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = flipped ? FlippedRoot() : NSView()
+        root.frame.size = NSSize(width: 640, height: 480); window.contentView = root
+        let anchor = NSView(frame: NSRect(x: 30, y: flipped ? 50 : 400, width: 30, height: 32))
+        root.addSubview(anchor)
+        return (window,root,anchor)
+    }
+    private func rows(_ root: NSView) -> [NSView] {
+        descendants(root).filter { String(describing: type(of: $0)) == "VMenuItem" }
+    }
+    func testPaddingSeparatorAndShadowSurviveAttachmentInBothCoordinateSystems() throws {
+        for flipped in [false,true] {
+            let (window,root,anchor) = fixture(flipped: flipped)
+            defer { VMenu.close(); window.close() }
+            VMenu.show(anchor: anchor, entries: [VMenuEntry("First"),.separator,VMenuEntry("Last")]); settle(root)
+            let panel = try XCTUnwrap(root.subviews.last)
+            XCTAssertEqual(panel.frame.width, 210)
+            XCTAssertEqual(panel.frame.minX, anchor.frame.minX)
+            if flipped { XCTAssertEqual(panel.frame.minY, anchor.frame.maxY+4) }
+            else { XCTAssertEqual(panel.frame.maxY, anchor.frame.minY-4) }
+            for row in rows(root) {
+                let label = try XCTUnwrap(row.subviews.compactMap { $0 as? NSTextField }.first)
+                let text = label.alignmentRect(forFrame: label.frame)
+                XCTAssertEqual(text.minX, 12, accuracy: 0.5)
+                XCTAssertEqual(row.bounds.maxX-text.maxX, 12, accuracy: 0.5)
+                XCTAssertEqual(text.minY, 8, accuracy: 0.5)
+                XCTAssertEqual(row.bounds.maxY-text.maxY, 8, accuracy: 0.5)
+                XCTAssertEqual(label.font?.pointSize, 13)
+                XCTAssertEqual(row.layer?.cornerRadius, 7)
+            }
+            let separator = try XCTUnwrap(descendants(panel).first {
+                $0.bounds.height == 1 && $0.layer?.backgroundColor == Theme.line.color.cgColor })
+            let wrap = try XCTUnwrap(separator.superview)
+            XCTAssertEqual(wrap.bounds.height, 11)
+            XCTAssertEqual(separator.frame, NSRect(x: 8, y: 5, width: wrap.bounds.width-16, height: 1))
+            let shadow = try XCTUnwrap(panel.shadow)
+            XCTAssertEqual(shadow.shadowOffset, NSSize(width: 0, height: -12))
+            XCTAssertEqual(shadow.shadowBlurRadius, 20)
+            XCTAssertEqual(panel.layer?.masksToBounds, false)
+            XCTAssertEqual(panel.layer?.shadowOpacity, 1)
+            XCTAssertEqual(panel.layer?.shadowPath?.boundingBox, panel.bounds)
+        }
+    }
+    func testDangerOverridesDisabledColorButDisabledNeverHoversOrFires() throws {
+        let (window,root,anchor) = fixture(); defer { VMenu.close(); window.close() }
+        let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
+        Theme.mode = .light; Theme.reapply()
+        var calls = 0
+        VMenu.show(anchor: anchor, entries: [VMenuEntry("Enabled", fire: { calls += 1 }),
+            VMenuEntry("Disabled", enabled: false, fire: { calls += 10 }),
+            VMenuEntry("Danger disabled", red: true, enabled: false, fire: { calls += 100 })]); settle(root)
+        let items = rows(root); XCTAssertEqual(items.count, 3)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1))
+        for row in items.dropFirst() {
+            row.mouseEntered(with: event); row.mouseDown(with: event)
+            XCTAssertNil(row.layer?.backgroundColor)
+            XCTAssertTrue(VMenu.isOpen(in: window))
+        }
+        XCTAssertEqual(calls, 0)
+        let danger = try XCTUnwrap(items[2].subviews.compactMap { $0 as? NSTextField }.first)
+        XCTAssertEqual(danger.textColor, Theme.red.color)
+        items[0].mouseEntered(with: event)
+        XCTAssertEqual(items[0].layer?.backgroundColor, Theme.RGBA(0xeef2f6).color.cgColor)
+        XCTAssertTrue(items[0].layer?.animationKeys()?.isEmpty ?? true)
+        items[0].mouseExited(with: event); XCTAssertNil(items[0].layer?.backgroundColor)
+        items[0].mouseDown(with: event); items[0].mouseDown(with: event)
+        XCTAssertEqual(calls, 1); XCTAssertFalse(VMenu.isOpen(in: window))
+    }
+    func testLongTallMenuRemainsInsideResizedWindowAndKeepsAllRowsReachable() throws {
+        let (window,root,anchor) = fixture(); defer { VMenu.close(); window.close() }
+        anchor.frame.origin = NSPoint(x: 600, y: 1)
+        let title = String(repeating: "Long menu title ", count: 16)
+        let entries = [VMenuEntry(title)] + (1..<35).map { VMenuEntry("Entry \($0)") }
+        VMenu.show(anchor: anchor, entries: entries); settle(root)
+        let panel = try XCTUnwrap(root.subviews.last)
+        func checkEdges() {
+            XCTAssertGreaterThanOrEqual(panel.frame.minX, 8)
+            XCTAssertGreaterThanOrEqual(panel.frame.minY, 8)
+            XCTAssertLessThanOrEqual(panel.frame.maxX, root.bounds.maxX-8)
+            XCTAssertLessThanOrEqual(panel.frame.maxY, root.bounds.maxY-8)
+        }
+        checkEdges(); XCTAssertEqual(rows(root).count, entries.count)
+        let scroll = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSScrollView }.first)
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height)
+        window.setContentSize(NSSize(width: 320, height: 180)); settle(root)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)); settle(root)
+        checkEdges()
+        scroll.contentView.scroll(to: NSPoint(x: 0,
+            y: max(0,document.bounds.height-scroll.contentView.bounds.height))); settle(root)
+        let last = try XCTUnwrap(rows(root).last)
+        XCTAssertTrue(document.visibleRect.intersects(last.frame))
+        XCTAssertEqual(rows(root).first?.subviews.compactMap { $0 as? NSTextField }.first?.stringValue, title)
+    }
+}
