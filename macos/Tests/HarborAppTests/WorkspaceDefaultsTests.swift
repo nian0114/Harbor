@@ -39,6 +39,8 @@ final class WorkspaceDefaultsTests: XCTestCase {
         ws.view.frame = window.contentView!.bounds
         window.contentView!.addSubview(ws.view)
         ws.layoutNow()
+        let searchCard = try XCTUnwrap(descendants(ws.view).first { $0.accessibilityIdentifier() == "assist-search" })
+        XCTAssertEqual(searchCard.bounds.width, 225, accuracy: 0.1)
         ws.openFind()
         XCTAssertTrue(window.firstResponder is NSTextView)
         ws.toggleAssist()
