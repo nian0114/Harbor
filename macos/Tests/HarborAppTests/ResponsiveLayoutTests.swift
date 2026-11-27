@@ -83,4 +83,28 @@ final class ResponsiveLayoutTests: XCTestCase {
         XCTAssertEqual(vault.sectionArea.bounds.width, 1200, accuracy: 0.5)
         withExtendedLifetime(window) {}
     }
+
+    func testRealAppearanceControlsAllowNineHundredAndOnePointWindow() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+                              styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        let vault = VaultTab()
+        vault.view.frame = window.contentView!.bounds
+        vault.view.autoresizingMask = [.width, .height]
+        window.contentView!.addSubview(vault.view)
+        settle(window.contentView!)
+        vault.showSection(7)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let columns = try XCTUnwrap(descendants(vault.view).compactMap { $0 as? VPanelColumns }.first)
+        for width: CGFloat in [1400, 901, 900, 640, 901, 1400] {
+            window.setContentSize(NSSize(width: width, height: 480))
+            settle(window.contentView!)
+            XCTAssertEqual(window.contentView!.bounds.width, width, accuracy: 0.5)
+            XCTAssertEqual(columns.orientation, width <= 900 ? .vertical : .horizontal)
+            let panels = columns.arrangedSubviews
+            let expected = width <= 900 ? columns.bounds.width : (columns.bounds.width-14)/2
+            XCTAssertEqual(panels[0].frame.width, expected, accuracy: 1)
+            XCTAssertEqual(panels[1].frame.width, expected, accuracy: 1)
+        }
+        withExtendedLifetime(window) {}
+    }
 }
