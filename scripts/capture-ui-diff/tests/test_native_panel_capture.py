@@ -1,0 +1,75 @@
+"""Window-only capture must preserve isolation and the AppKit coordinate system."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+spec = importlib.util.spec_from_file_location('capture_panel', Path(__file__).resolve().parents[1] / 'capture.py')
+capture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(capture)
+
+
+@unittest.skipIf(Image is None, 'Pillow is needed for the optional desktop window compositor')
+class NativePanelCaptureTests(unittest.TestCase):
+    windows = [
+        {'class': 'MainWindow', 'visible': True, 'number': 11, 'frame': '{{100, 200}, {100, 80}}'},
+        {'class': 'NSSavePanel', 'visible': True, 'number': 22, 'frame': '{{120, 230}, {20, 10}}'},
+        {'class': 'NSStatusBarWindow', 'visible': True, 'number': 33, 'frame': '{{100, 200}, {100, 80}}'},
+    ]
+
+    def dev(self, command):
+        self.assertEqual(command, 'ui-windows')
+        return json.dumps(self.windows)
+
+    def test_only_app_main_and_panel_ids_are_captured_and_y_is_inverted(self):
+        seen = []
+        def screenshot(args, env):
+            self.assertEqual(args[:4], ['/usr/sbin/screencapture', '-x', '-o', '-l'])
+            seen.append(int(args[4]))
+            size, color = ((200, 160), 'red') if args[4] == '11' else ((40, 20), 'blue')
+            Image.new('RGB', size, color).save(args[5])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'shot.png'
+            with patch.object(capture, 'run', side_effect=screenshot):
+                capture.capture_native_panel_from_desktop(self.dev, output, {})
+            with Image.open(output) as result:
+                self.assertEqual(result.size, (100, 80))
+                self.assertEqual(result.getpixel((25, 45)), (0, 0, 255, 255))
+                self.assertEqual(result.getpixel((25, 35)), (255, 0, 0, 255))
+        self.assertEqual(seen, [11, 22])
+
+    def test_remote_panel_family_image_is_already_in_the_main_window_frame(self):
+        def screenshot(args, env):
+            image = Image.new('RGB', (100, 80), 'green' if args[4] == '22' else 'red')
+            image.save(args[5])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'shot.png'
+            with patch.object(capture, 'run', side_effect=screenshot):
+                capture.capture_native_panel_from_desktop(self.dev, output, {})
+            with Image.open(output) as result:
+                self.assertEqual(result.getpixel((0, 0)), (0, 128, 0, 255))
+
+    def test_permission_denial_is_propagated_without_a_full_display_fallback(self):
+        def denied(args, env):
+            self.assertIn('-l', args)
+            self.assertNotIn('-R', args)
+            raise capture.Blocked('screen capture denied')
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'shot.png'
+            with patch.object(capture, 'run', side_effect=denied):
+                with self.assertRaisesRegex(capture.Blocked, 'denied'):
+                    capture.capture_native_panel_from_desktop(self.dev, output, {})
+            self.assertFalse(output.exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

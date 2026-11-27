@@ -140,6 +140,48 @@ def stop(process):
             process.wait()
 
 
+def capture_native_panel_from_desktop(dev, output, env):
+    """Use the desktop parent's existing capture consent, for these windows only.
+
+    Ad-hoc app rebuilds change the code hash used by TCC. This does not change
+    permissions or capture the display: each image is addressed by a window ID
+    reported by this isolated app's own DEBUG socket.
+    """
+    from PIL import Image
+    windows = json.loads(dev('ui-windows'))
+    main = next((w for w in windows if w['class'] == 'MainWindow' and w['visible']), None)
+    panels = [w for w in windows if w['class'] in ('NSSavePanel', 'NSOpenPanel') and w['visible']]
+    if main is None or not panels:
+        raise Blocked('Desktop window capture requires a visible Harbor main window and native file panel')
+    def frame(window):
+        values = list(map(float, re.findall(r'-?\d+(?:\.\d+)?', window['frame'])))
+        if len(values) != 4: raise Blocked('Invalid native window frame')
+        return values
+    mx, my, mw, mh = frame(main)
+    canvas = None
+    for index, window in enumerate([main, *panels]):
+        number = window['number']
+        if not isinstance(number, int) or not 0 < number < 2**32:
+            raise Blocked('Invalid Harbor native window number')
+        path = output.parent / f'native-window-{index}.png'
+        run(['/usr/sbin/screencapture', '-x', '-o', '-l', str(number), str(path)], env)
+        actual = png_size(path)
+        x, y, width, height = frame(window)
+        expected = (round(width), round(height))
+        main_size = (round(mw), round(mh))
+        # macOS may resolve a remote file-panel window ID to its complete
+        # parent-window family. That image is already in the main frame.
+        family = index > 0 and actual in (main_size, tuple(value * 2 for value in main_size))
+        if family: expected = main_size
+        if actual not in (expected, tuple(value * 2 for value in expected)):
+            raise Blocked(f'Native window capture has unexpected dimensions: {actual} vs {expected}')
+        with Image.open(path) as source:
+            image = source.convert('RGBA').resize(expected, Image.Resampling.LANCZOS)
+        if index == 0 or family: canvas = image
+        else: canvas.alpha_composite(image, (round(x - mx), round(mh - (y - my) - height)))
+    canvas.save(output)
+
+
 def wait_for(check, reason, timeout=8):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -171,6 +213,7 @@ def capture_mac(n, binary, data, output, foreground=False):
         return result.removeprefix("OK ")
 
     dev.resources = resources
+    dev.capture_native_panel = lambda destination: capture_native_panel_from_desktop(dev, destination, env)
     with (data / 'app.log').open('w+b') as logs:
         arguments = ["-harbor.language", "zh_CN", "-NSNavLastRootDirectory", str(data),
                      "-NSNavLastCurrentDirectory", str(data)]
@@ -227,15 +270,19 @@ def capture_mac(n, binary, data, output, foreground=False):
             if (extra in ("sheet", "window") and overlays == 0) or extra in ("menu", "screen", "notification"):
                 capture_method = "ScreenCaptureKit isolated Harbor windows within the main frame"
                 screen_command = "snapshot-screen-notification" if extra == "notification" else "snapshot-screen"
-                dev(f"{screen_command} {output}")
-                deadline = time.monotonic()+60
-                while time.monotonic()<deadline:
-                    screen_state=dev('snapshot-screen-state')
-                    if screen_state.startswith('OK') or screen_state.startswith('captured'):break
-                    if screen_state.startswith('ERR'):
-                        raise Blocked(screen_state)
-                    time.sleep(.1)
-                else: raise Blocked('System screenshot did not complete: ' + screen_state)
+                try:
+                    dev(f"{screen_command} {output}")
+                    deadline = time.monotonic()+60
+                    while time.monotonic()<deadline:
+                        screen_state=dev('snapshot-screen-state')
+                        if screen_state.startswith('OK') or screen_state.startswith('captured'):break
+                        if screen_state.startswith('ERR'): raise Blocked(screen_state)
+                        time.sleep(.1)
+                    else: raise Blocked('System screenshot did not complete: ' + screen_state)
+                except Blocked as error:
+                    if not foreground or 'ERR screen-recording-permission-required' not in str(error): raise
+                    capture_native_panel_from_desktop(dev, output, env)
+                    capture_method = 'macOS screencapture of isolated Harbor main/native-panel window IDs, composited at actual frames'
             actual = png_size(output)
             if actual == tuple(pixels * 2 for pixels in SIZE):
                 run(["sips", "-z", "900", "1400", str(output)])
