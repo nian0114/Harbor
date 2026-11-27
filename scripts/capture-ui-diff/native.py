@@ -548,6 +548,8 @@ def verify_mac_sftp_visuals(n, dev, data):
         if not any(row['tooltip'].endswith(long_name) for row in json.loads(dev('ui-ax class=SftpFileCell'))):
             raise RuntimeError('Truncated filename lost its complete path tooltip')
         dev('resize 900 900')
+        evidence['narrow_requested_size'] = [900, 900]
+        evidence['narrow_actual_windows'] = json.loads(dev('ui-windows'))
         dev('snapshot-ui ' + str(out / 'SM-49-narrow.png'))
         evidence['narrow_cells'] = cells(); check_cells(evidence['narrow_cells'])
         dev('resize 1400 900')
@@ -575,7 +577,7 @@ def verify_mac_sftp_visuals(n, dev, data):
         dev('snapshot-ui ' + str(out / f'SM-{n:02}-transfer-style.png'))
     (out / f'SM-{n:02}-visual-geometry.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + '\n')
     return {'sftp_real_cell_padding_font_and_tail_truncation': 'passed' if n in (49, 56) else 'covered_by_SM-49',
-            **({'sftp_long_filename_tooltip_and_900px_window': 'passed'} if n == 49 else
+            **({'sftp_long_filename_tooltip_and_minimum_window': 'passed'} if n == 49 else
                {'transfer_150_130_110_mono_font_5px_track_and_gradient_state': 'passed'})}
 
 
