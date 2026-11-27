@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 import XCTest
 @testable import Harbor
 
@@ -42,5 +43,49 @@ final class SftpEmptyLayoutTests: XCTestCase {
         let text = parent.convert(label.alignmentRect(forFrame: label.frame), from: label.superview)
         XCTAssertEqual(content.maxY-text.maxY, 22, accuracy: 0.5)
         XCTAssertFalse(label.superview === scroll)
+    }
+    func testHostSelectionTracksVaultChangesWithoutResettingItsFilter() throws {
+        let view = SftpView(frame: NSRect(x: 0, y: 0, width: 1400, height: 900))
+        let host = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(host) }
+        let id = String(cString: hb_obj_id(host))
+        defer { _ = hb_vault_delete(Vault.shared.vault, id) }
+        for (key, value) in ["name": "live empty fixture", "address": "fixture.invalid", "user": "tester", "proto": "ssh"] {
+            hb_obj_set_str(host, key, value)
+        }
+        func settleChanges(_ expected: Int) {
+            let deadline = Date(timeIntervalSinceNow: 2)
+            repeat {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+                for _ in 0..<5 { view.layoutSubtreeIfNeeded() }
+            } while buttons().count != expected && Date() < deadline
+        }
+        func buttons() -> [NSButton] {
+            descendants(view).compactMap { $0 as? NSButton }.filter { $0.identifier?.rawValue == id }
+        }
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, host), HB_OK); settleChanges(2)
+        XCTAssertEqual(buttons().count, 2)
+        let filter = try XCTUnwrap(descendants(view).compactMap { $0 as? NSTextField }.first {
+            $0.accessibilityIdentifier() == "sftp-selfilter-1" })
+        filter.stringValue = "hidden"
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(filter.action), to: filter.target, from: filter))
+        settleChanges(1); XCTAssertEqual(buttons().count, 1)
+        hb_obj_set_str(host, "name", "hidden renamed fixture")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, host), HB_OK); settleChanges(2)
+        XCTAssertEqual(buttons().count, 2)
+        XCTAssertEqual(filter.stringValue, "hidden")
+        for button in buttons() {
+            let list = try XCTUnwrap(button.superview)
+            XCTAssertEqual(button.frame.minX, 14, accuracy: 0.5)
+            XCTAssertEqual(list.bounds.width-button.frame.maxX, 14, accuracy: 0.5)
+            XCTAssertNotNil(button.target); XCTAssertNotNil(button.action)
+        }
+        hb_obj_set_str(host, "proto", "vnc")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, host), HB_OK); settleChanges(0)
+        XCTAssertTrue(buttons().isEmpty)
+        hb_obj_set_str(host, "proto", "ssh")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, host), HB_OK); settleChanges(2)
+        XCTAssertEqual(buttons().count, 2)
+        XCTAssertEqual(hb_vault_delete(Vault.shared.vault, id), HB_OK); settleChanges(0)
+        XCTAssertTrue(buttons().isEmpty)
     }
 }
