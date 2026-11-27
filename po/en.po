@@ -6094,3 +6094,10 @@ msgstr "Sidebar"
 #, c-format
 msgid "%d 条未读通知"
 msgstr "%d unread"
+
+msgid "未登录 · 点击登录"
+msgstr "Signed out · Click to sign in"
+
+#, c-format
+msgid "● E2EE · %@"
+msgstr "● E2EE · %@"
