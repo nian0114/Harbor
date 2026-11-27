@@ -49,9 +49,7 @@ final class AppearancePanel: NSView {
 
         let choices = VPanel()
         choices.append(vPanelTitle(L("终端主题"), icon: "palette"))
-        let csub = NSTextField(wrappingLabelWithString: L("实时应用到所有会话与分屏，经 E2EE 同步到其它设备。"))
-        csub.font = .systemFont(ofSize: 12)
-        csub.hbText = "text3"
+        let csub = vPanelSubtitle(L("实时应用到所有会话与分屏，经 E2EE 同步到其它设备。"))
         choices.append(csub)
         themes = TermTheme.all.enumerated().map { index, theme in
             let button = AppearanceThemeButton(theme: theme)
@@ -115,8 +113,7 @@ final class AppearancePanel: NSView {
 
         let preview = VPanel()
         preview.append(vPanelTitle(L("实时预览"), icon: "terminal"))
-        let psub = NSTextField(wrappingLabelWithString: L("拖动左侧滑杆 / 切换主题，立即生效。"))
-        psub.font = .systemFont(ofSize: 12); psub.hbText = "text3"
+        let psub = vPanelSubtitle(L("拖动左侧滑杆 / 切换主题，立即生效。"))
         preview.append(psub)
 
         previewWrap.wantsLayer = true

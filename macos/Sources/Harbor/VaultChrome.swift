@@ -21,13 +21,21 @@ final class VPanel: NSStackView {
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.hbBg = "card"
+        layer?.masksToBounds = false
+        vApplySurfaceShadow(self)
     }
 
     required init?(coder: NSCoder) { nil }
 
+    override func layout() {
+        super.layout()
+        vUpdateSurfaceShadow(self, radius: 12)
+    }
+
     func append(_ view: NSView) {
         view.translatesAutoresizingMaskIntoConstraints = false
         addArrangedSubview(view)
+        if view is VPanelHeading { setCustomSpacing(12, after: view) }
         view.widthAnchor.constraint(equalTo: widthAnchor, constant: -36).isActive = true
     }
 }
@@ -70,13 +78,7 @@ final class VPanelColumns: NSStackView {
 }
 
 func vPanelTitle(_ title: String, icon: String) -> NSView {
-    let label = vSectionTitle(title)
-    let image = NSImageView(image: hbIcon(icon, size: 16, tint: Theme.dyn("text2")))
-    image.setContentHuggingPriority(.required, for: .horizontal)
-    let row = NSStackView(views: [image, label])
-    row.alignment = .centerY
-    row.spacing = 8
-    return row
+    VPanelHeading(title, icon: icon)
 }
 
 // ---------- .field 搜索框 ----------
@@ -342,24 +344,20 @@ final class VSplit: NSView {
 }
 
 // ---------- .table 卡片 ----------
-final class VCard: NSView {
+final class VCard: VCardSurface {
     let box = VFlippedStack()
     override init(frame f: NSRect) {
         super.init(frame: f)
-        wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.masksToBounds = true
-        layer?.hbBg = "card"
         box.orientation = .vertical
         box.spacing = 0
         box.alignment = .leading
         box.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(box)
+        contentSurface.addSubview(box)
         NSLayoutConstraint.activate([
-            box.topAnchor.constraint(equalTo: topAnchor),
-            box.leadingAnchor.constraint(equalTo: leadingAnchor),
-            box.trailingAnchor.constraint(equalTo: trailingAnchor),
-            box.bottomAnchor.constraint(equalTo: bottomAnchor),
+            box.topAnchor.constraint(equalTo: contentSurface.topAnchor),
+            box.leadingAnchor.constraint(equalTo: contentSurface.leadingAnchor),
+            box.trailingAnchor.constraint(equalTo: contentSurface.trailingAnchor),
+            box.bottomAnchor.constraint(equalTo: contentSurface.bottomAnchor),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -985,7 +983,7 @@ final class VTableRowView: NSTableRowView {
 
 /// 圆角白卡片包 NSTableView（共享 TableHeaderView），高度随行数；
 /// 0 行时显示居中空态文案。外层再套 scroll 以便与 hintbox 堆叠。
-final class VTableCard: NSView {
+final class VTableCard: VCardSurface {
     let table = NSTableView()
     let scroll = NSScrollView()
     var sizeColumns: ((CGFloat) -> Void)?
@@ -993,10 +991,6 @@ final class VTableCard: NSView {
     private let emptyL = NSTextField(labelWithString: "")
     override init(frame f: NSRect) {
         super.init(frame: f)
-        wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.masksToBounds = true
-        layer?.hbBg = "card"
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = true
@@ -1004,12 +998,12 @@ final class VTableCard: NSView {
         scroll.wantsLayer = true
         scroll.layer?.hbBg = "card"
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(scroll)
+        contentSurface.addSubview(scroll)
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: contentSurface.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: contentSurface.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: contentSurface.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: contentSurface.bottomAnchor),
         ])
         table.backgroundColor = Theme.dyn("card")
         table.headerView = TableHeaderView(
@@ -1024,10 +1018,10 @@ final class VTableCard: NSView {
         emptyL.hbText = "text3"
         emptyL.alignment = .center
         emptyL.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(emptyL)
+        contentSurface.addSubview(emptyL)
         NSLayoutConstraint.activate([
-            emptyL.centerXAnchor.constraint(equalTo: centerXAnchor),
-            emptyL.topAnchor.constraint(equalTo: topAnchor,
+            emptyL.centerXAnchor.constraint(equalTo: contentSurface.centerXAnchor),
+            emptyL.topAnchor.constraint(equalTo: contentSurface.topAnchor,
                                         constant: 48),
         ])
         hc = heightAnchor.constraint(equalToConstant: 102)

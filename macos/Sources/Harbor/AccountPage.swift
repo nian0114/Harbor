@@ -174,7 +174,7 @@ final class AccountPage: NSView {
     private func buildSignedOut() -> NSView {
         let p = VPanel()
         p.append(vPanelTitle(L("登录 Harbor 账号"), icon: "cloud"))
-        p.append(psub(L(
+        p.append(vPanelSubtitle(L(
             "登录后从云端拉取密文并在本地解密，恢复全部 Vault 与同步。")))
         srvE.stringValue = svc.server ?? Self.defaultServer
         p.append(loginField(L("服务器"), srvE, placeholder: Self.defaultServer))
@@ -292,7 +292,7 @@ final class AccountPage: NSView {
 
         acct.append(vPanelTitle(L("已登录设备"), icon: "phone"))
         if devices.isEmpty {
-            acct.append(psub(L("加载中…")))
+            acct.append(vPanelSubtitle(L("加载中…")))
             if !devicesRequested {
                 devicesRequested = true
                 refreshDevices()
@@ -351,7 +351,7 @@ final class AccountPage: NSView {
 
         let sp = VPanel()
         sp.append(vPanelTitle(L("同步范围"), icon: "cloud"))
-        sp.append(psub(L(
+        sp.append(vPanelSubtitle(L(
             "关闭的项目不参与同步。冲突采用版本向量 + LWW 合并，同字段冲突保留双版本供选择。")))
         let scopes: [(String, String)] = [
             ("hosts",    L("主机与分组")),
