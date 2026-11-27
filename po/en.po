@@ -5975,3 +5975,55 @@ msgstr "Exported %d logs to %@ (all records)"
 #: macos/Sources/Harbor/VaultFileActions.swift
 msgid "导出失败：%@\n%@"
 msgstr "Export failed: %@\n%@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "Vault 尚未就绪，无法导入"
+msgstr "The Vault is not ready for import"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "第 %d 项缺少有效 title/body/scope，已跳过"
+msgstr "Item %d has no valid title/body/scope and was skipped"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "无法读取文件：%@\n%@"
+msgstr "Could not read file: %@\n%@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "JSON 解析失败，请检查格式：%@"
+msgstr "Could not parse JSON; check the format: %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "导入格式无效：%@"
+msgstr "Invalid import format: %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "无法读取或解析 SSH 配置：%@"
+msgstr "Could not read or parse SSH config: %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "导入未完成：%@\n已写入 %d 条，跳过 %d 条。保存到 Vault 失败。"
+msgstr "Import incomplete: %@\nWrote %d entries and skipped %d. Could not save to the Vault."
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "未识别到有效条目：%@"
+msgstr "No valid entries found: %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导入 %d 台主机，新增 %d 台跳板，跳过 %d 台。\n%@"
+msgstr "Imported %d hosts, created %d jump hosts, and skipped %d.\n%@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导入 %d 条 Snippet，跳过 %d 条。\n%@"
+msgstr "Imported %d snippets and skipped %d.\n%@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导入 %d 条 Known Host，跳过 %d 条。\n%@"
+msgstr "Imported %d known hosts and skipped %d.\n%@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "有 %d 条导入警告"
+msgstr "%d import warnings"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "查看警告"
+msgstr "View warnings"

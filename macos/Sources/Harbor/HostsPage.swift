@@ -958,36 +958,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     func importSSHConfig(path: String? = nil) {
-        var p = path
-        if p == nil {
-            let op = NSOpenPanel(); op.allowsMultipleSelection = false
-            guard op.runModal() == .OK, let u = op.url else { return }
-            p = u.path
-        }
-        guard let p, let vv = Vault.shared.vault else { return }
-        var cfg = hb_sshcfg()
-        guard hb_sshcfg_parse_file(p, &cfg) == HB_OK else {
-            errAlert(L("无法解析 SSH 配置文件")); return
-        }
-        var r = hb_import_result()
-        let e = hb_hosts_import_sshcfg(vv, &cfg, &r)
-        hb_import_result_free(&r); hb_sshcfg_free(&cfg)
-        if e == HB_OK { reload()
-        } else { errAlert(L("导入失败")) }
+        VaultFileActions.importFile(.sshConfig, from: self, path: path) { [weak self] in self?.reload() }
     }
     func importJSON(path: String? = nil) {
-        var p = path
-        if p == nil {
-            let op = NSOpenPanel(); guard op.runModal() == .OK, let u = op.url
-            else { return }
-            p = u.path
-        }
-        guard let p, let data = try? String(contentsOfFile: p),
-              let vv = Vault.shared.vault else { return }
-        var r = hb_import_result()
-        let e = data.withCString { hb_hosts_import_json(vv, $0, &r) }
-        hb_import_result_free(&r)
-        if e == HB_OK { reload() } else { errAlert(L("导入失败")) }
+        VaultFileActions.importFile(.hosts, from: self, path: path) { [weak self] in self?.reload() }
     }
     func exportJSON(path: String? = nil) {
         VaultFileActions.export(.hosts, from: self, path: path)
