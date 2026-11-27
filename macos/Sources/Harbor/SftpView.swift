@@ -438,6 +438,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         build()
         setState(.select)
         table.pane = self
+        NotificationCenter.default.addObserver(self, selector: #selector(hostRecordsChanged(_:)),
+            name: .hbVaultChanged, object: nil)
     }
 
     // ---------- 状态 ----------
@@ -495,6 +497,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         scr.drawsBackground = false
         let box = FlippedStack()
         box.orientation = .vertical
+        box.alignment = .leading
         box.spacing = 10
         box.edgeInsets = NSEdgeInsets(top: 10, left: 14,
                                       bottom: 10, right: 14)
@@ -549,6 +552,11 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
     private var hostBox: NSStackView!
 
+    @objc private func hostRecordsChanged(_ notification: Notification) {
+        guard notification.userInfo?["type"] as? String == "host" else { return }
+        rebuildHosts()
+    }
+
     @objc private func rebuildHosts() {
         for b in selHostBtns { b.removeFromSuperview() }
         selHostBtns.removeAll()
@@ -601,9 +609,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             b.identifier = .init(hb_obj_id(o).str)  // 存 host id
             selHostBtns.append(b)
             hostBox.addArrangedSubview(b)
-            b.leadingAnchor.constraint(equalTo: hostBox.leadingAnchor)
+            b.leadingAnchor.constraint(equalTo: hostBox.leadingAnchor, constant: 14)
                 .isActive = true
-            b.trailingAnchor.constraint(equalTo: hostBox.trailingAnchor)
+            b.trailingAnchor.constraint(equalTo: hostBox.trailingAnchor, constant: -14)
                 .isActive = true
         }
     }
