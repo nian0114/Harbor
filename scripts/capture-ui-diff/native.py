@@ -373,6 +373,10 @@ def mac_recipe(n, dev, data):
                 wait_state(dev,'dialogs',lambda raw:not any(d['kind']=='known-import' for d in json.loads(raw)))
             dev('select-sidebar 0')
         elif command == 'ssh-connect':
+            if n == 14:
+                # Fixture preparation feedback must expire before the timed
+                # handshake starts, so it cannot obscure connection chrome.
+                wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
             dev('connect '+variables['ssh_host'])
         elif command == 'wait-connection':
             wait_state(dev,'ui-info id=stage-log',lambda raw:bool(json.loads(raw)))
