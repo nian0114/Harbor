@@ -103,7 +103,7 @@ final class AppearanceLayoutTests: XCTestCase {
             characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
         slider.keyDown(with: event)
         XCTAssertEqual(slider.doubleValue, 18)
-        XCTAssertEqual(Vault.shared.setting("font_size"), "18")
+        XCTAssertEqual(Double(Vault.shared.setting("font_size") ?? ""), 18)
     }
     func testAssistAutocompleteLabelUsesForegroundAcrossThemes() throws {
         let panel = AssistPanel()

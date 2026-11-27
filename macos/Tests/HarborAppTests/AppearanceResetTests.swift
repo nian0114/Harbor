@@ -35,8 +35,8 @@ final class AppearanceResetTests: XCTestCase {
             XCTAssertEqual(hb_vault_settings(handle, &raw), HB_OK)
             let read = try XCTUnwrap(raw); defer { hb_obj_free(read) }
             XCTAssertEqual(String(cString: hb_obj_get_str(read, "theme")), theme)
-            XCTAssertEqual(String(cString: hb_obj_get_str(read, "font_size")), size)
-            XCTAssertEqual(String(cString: hb_obj_get_str(read, "line_height")), height)
+            XCTAssertEqual(Double(TerminalPreferences.setting(from: read, key: "font_size") ?? ""), Double(size))
+            XCTAssertEqual(Double(TerminalPreferences.setting(from: read, key: "line_height") ?? ""), Double(height))
             XCTAssertEqual(hb_obj_get_bool(read, "autocomplete", false), autocomplete)
             XCTAssertEqual(String(cString: hb_obj_get_str(read, "font_family")), "Menlo")
         }
@@ -44,5 +44,12 @@ final class AppearanceResetTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(db, "DROP TRIGGER deny_settings", nil, nil, nil), SQLITE_OK)
         XCTAssertTrue(TerminalPreferences.reset(in: handle))
         try assertValues(theme: "harbor", size: "13", height: "1.5", autocomplete: false)
+        var rawNumeric: OpaquePointer?
+        XCTAssertEqual(hb_vault_settings(handle, &rawNumeric), HB_OK)
+        let numeric = try XCTUnwrap(rawNumeric); defer { hb_obj_free(numeric) }
+        XCTAssertNil(hb_obj_get_str(numeric, "font_size"))
+        XCTAssertNil(hb_obj_get_str(numeric, "line_height"))
+        XCTAssertEqual(hb_obj_get_int(numeric, "font_size", -1), 13)
+        XCTAssertEqual(hb_obj_get_double(numeric, "line_height", -1), 1.5)
     }
 }
