@@ -5939,3 +5939,39 @@ msgstr "Click the desktop to type commands directly"
 #: macos/Sources/Harbor/HostsPage.swift
 msgid "连接到 %@"
 msgstr "Connect to %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "无法读取导出内容"
+msgstr "Could not read the export data"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "没有可导出的公钥"
+msgstr "No public keys to export"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导出 %d 台主机到 %@（不含私钥、密码和 Local 主机）"
+msgstr "Exported %d hosts to %@ (excluding private keys, passwords, and Local hosts)"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导出 %d 条 Snippet 到 %@"
+msgstr "Exported %d snippets to %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导出 %d 条转发规则到 %@"
+msgstr "Exported %d forwarding rules to %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导出 %d 条公钥到 %@（私钥永不导出）"
+msgstr "Exported %d public keys to %@ (private keys are never exported)"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导出 %d 条 Known Host 到 %@"
+msgstr "Exported %d known hosts to %@"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "已导出 %d 条日志到 %@（全部记录）"
+msgstr "Exported %d logs to %@ (all records)"
+
+#: macos/Sources/Harbor/VaultFileActions.swift
+msgid "导出失败：%@\n%@"
+msgstr "Export failed: %@\n%@"

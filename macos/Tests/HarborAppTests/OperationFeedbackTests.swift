@@ -103,6 +103,8 @@ final class OperationFeedbackTests: XCTestCase {
         let cards = window.contentView!.subviews.flatMap(\.subviews).compactMap { $0 as? SftpToast }
         XCTAssertEqual(cards.count, 1)
         XCTAssertEqual(cards.first?.kind, .err)
+        XCTAssertTrue(cards.first?.accessibilityLabel()?.contains("file.txt") == true)
+        XCTAssertFalse(cards.first?.accessibilityLabel()?.contains("exported") == true)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("absent/file.txt").path))
     }
 }

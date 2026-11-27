@@ -292,7 +292,8 @@ enum OperationFeedback {
             info(success, in: view)
             return true
         } catch {
-            info(L("导出失败"), in: view, kind: .err)
+            info(String(format: L("导出失败：%@\n%@"), url.lastPathComponent,
+                        error.localizedDescription), in: view, kind: .err)
             return false
         }
     }

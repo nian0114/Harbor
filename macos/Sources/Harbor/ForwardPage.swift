@@ -382,27 +382,9 @@ final class ForwardPage: NSView {
     @objc private func onStopAll() {
         mgr.performBatch(ids: objs.map { hb_obj_id($0).str }, starting: false, from: self)
     }
-    @objc private func onExport() {
-        guard let v = Vault.shared.vault else { return }
-        var out: UnsafeMutablePointer<CChar>?
-        guard hb_vault_export_json(v, "forward", &out) == HB_OK,
-              let out else { return }
-        let json = String(cString: out)
-        free(out)
-        let sp = NSSavePanel()
-        sp.title = L("导出转发规则")
-        sp.nameFieldStringValue = "harbor-forwards.json"
-        sp.begin { [weak self] resp in
-            guard resp == .OK, let url = sp.url else { return }
-            do {
-                try json.write(to: url, atomically: true,
-                               encoding: .utf8)
-                self?.showToast(SftpToast(
-                    text: L("转发规则已导出")))
-            } catch {
-                self?.showToast(SftpToast(text: L("导出失败")))
-            }
-        }
+    @objc private func onExport() { exportJSON() }
+    func exportJSON(path: String? = nil) {
+        VaultFileActions.export(.forwards, from: self, path: path)
     }
     private func openForm(obj: OpaquePointer?) {
         guard let w = window else { return }

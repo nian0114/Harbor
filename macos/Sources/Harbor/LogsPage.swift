@@ -284,27 +284,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private func exportCSV() { export(json: false, path: nil) }
     private func exportJSON() { export(json: true, path: nil) }
     func export(json: Bool, path: String?) {
-        guard let v = Vault.shared.vault else { return }
-        var out: UnsafeMutablePointer<CChar>?
-        let ok = json ? hb_vault_log_export_json(v, &out)
-                      : hb_vault_log_export_csv(v, &out)
-        guard ok == HB_OK, let out else { return }
-        let txt = String(cString: out)
-        free(out)
-        if let path {
-            try? txt.write(toFile: path, atomically: true,
-                           encoding: .utf8)
-            return
-        }
-        let sp = NSSavePanel()
-        sp.nameFieldStringValue = json ? "harbor-logs.json"
-                                       : "harbor-logs.csv"
-        sp.allowedContentTypes = json ? [.json] : [.commaSeparatedText]
-        guard let w = window else { return }
-        sp.beginSheetModal(for: w) { r in
-            guard r == .OK, let url = sp.url else { return }
-            try? txt.write(to: url, atomically: true, encoding: .utf8)
-        }
+        VaultFileActions.export(json ? .logsJSON : .logsCSV, from: self, path: path)
     }
 
     // MARK: dev

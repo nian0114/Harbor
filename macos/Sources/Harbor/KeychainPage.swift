@@ -377,23 +377,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             showToast(SftpToast(text: L("公钥已复制")))
         } else { OperationFeedback.info(L("复制失败"), in: self, kind: .err) }
     }
-    private func exportAllPub() {
-        var lines: [String] = []
-        for it in items where it.kind == "key" {
-            guard let o = Vault.shared.get(it.id) else { continue }
-            let pub = hb_obj_get_str(o, "public").str
-            hb_obj_free(o)
-            if !pub.isEmpty { lines.append("# \(it.name)\n\(pub)") }
-        }
-        guard !lines.isEmpty else { NSSound.beep(); return }
-        let sp = NSSavePanel()
-        sp.nameFieldStringValue = "harbor_pubkeys.txt"
-        let feedbackView = window?.contentView ?? self
-        sp.begin { resp in
-            guard resp == .OK, let u = sp.url else { return }
-            OperationFeedback.write(lines.joined(separator: "\n"), to: u,
-                success: L("公钥已导出（私钥永不导出）"), in: feedbackView)
-        }
+    func exportAllPub(path: String? = nil) {
+        VaultFileActions.export(.publicKeys, from: self, path: path)
     }
 
     // MARK: 密码凭据

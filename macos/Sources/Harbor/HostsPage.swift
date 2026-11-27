@@ -990,18 +990,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         if e == HB_OK { reload() } else { errAlert(L("导入失败")) }
     }
     func exportJSON(path: String? = nil) {
-        var p = path
-        if p == nil {
-            let sp = NSSavePanel(); sp.nameFieldStringValue = "hosts.json"
-            guard sp.runModal() == .OK, let u = sp.url else { return }
-            p = u.path
-        }
-        guard let p, let vv = Vault.shared.vault else { return }
-        var out: UnsafeMutablePointer<CChar>?
-        guard hb_hosts_export_json(vv, &out) == HB_OK, let out else { return }
-        defer { free(out) }
-        try? String(cString: out).write(toFile: p, atomically: true,
-                                        encoding: .utf8)
+        VaultFileActions.export(.hosts, from: self, path: path)
     }
     private func errAlert(_ t: String) {
         let a = NSAlert(); a.messageText = t

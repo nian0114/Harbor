@@ -277,24 +277,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     @objc private func exportBtn() { exportFile(path: nil) }
     func exportFile(path: String?) {
-        guard let v = Vault.shared.vault else { return }
-        var out: UnsafeMutablePointer<CChar>?
-        guard hb_known_export_text(v, &out) == HB_OK, let out
-        else { return }
-        let txt = String(cString: out)
-        free(out)
-        if let path {
-            try? txt.write(toFile: path, atomically: true,
-                           encoding: .utf8)
-            return
-        }
-        let sp = NSSavePanel()
-        sp.nameFieldStringValue = "known_hosts"
-        guard let w = window else { return }
-        sp.beginSheetModal(for: w) { r in
-            guard r == .OK, let url = sp.url else { return }
-            try? txt.write(to: url, atomically: true, encoding: .utf8)
-        }
+        VaultFileActions.export(.knownHosts, from: self, path: path)
     }
 
     @objc private func writeBackBtn() {
