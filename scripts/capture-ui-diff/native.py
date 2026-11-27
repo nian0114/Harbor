@@ -600,6 +600,14 @@ def verify_mac_sidebar(n, dev):
             if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
         image.save(path);evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))})
         return state
+    def account_route(name):
+        before=json.loads(dev('ui-layout'))
+        dev('ui-click id=sidebar-account')
+        wait_state(dev,'ui-info class=SideItem',lambda raw:[row['route'] for row in json.loads(raw) if row['selected']]==[8])
+        state=sample(name)
+        if any(state['layout'][dimension]!=before[dimension] for dimension in ('viewportWidth','viewportHeight')):
+            raise RuntimeError('Normal account routing resized the viewport: '+str((before,state['layout'])))
+        dev('select-sidebar 0')
     evidence['initial']=inspect()
     if n==1:
         dev('set ui_theme light')
@@ -621,27 +629,27 @@ def verify_mac_sidebar(n, dev):
             dev('ui-hover id=sidebar-account --leave')
             if info('id=sidebar-account')[0].get('hoverBackground') is not None:
                 raise RuntimeError('Account hover did not clear')
-        dev('set ui_theme light');dev('ui-click id=sidebar-account')
-        wait_state(dev,'ui-info class=SideItem',lambda raw:[row['route'] for row in json.loads(raw) if row['selected']]==[8])
-        sample('account-route');dev('select-sidebar 0')
+        dev('set ui_theme light');account_route('account-route')
     if n==7:
         dev('ui-click id=sidebar-section-3')
         wait_state(dev,'ui-info class=SideItem',lambda raw:[row['route'] for row in json.loads(raw) if row['selected']]==[3])
         sample('snippets-active');dev('select-sidebar 0')
     if n==80:
         for width,height in ((1400,900),(901,900),(900,900),(640,480),(1400,480)):
-            dev(f'resize {width} {height}');sample(f'viewport-{width}x{height}')
+            dev(f'resize {width} {height}');state=sample(f'viewport-{width}x{height}')
+            if (state['layout']['viewportWidth'],state['layout']['viewportHeight'])!=(width,height):
+                raise RuntimeError('Sidebar refused the requested viewport')
         before=info('id=sidebar-account')[0]['frame']
         dev('ui-scroll id=sidebar-navigation --edge bottom');state=sample('short-navigation-bottom')
         nav=state['navigation'];x,y,w,h=rect(nav['documentVisibleRect'])
         if abs(y+h-nav['documentHeight'])>1 or state['footer']['frame']!=before:
             raise RuntimeError('Short navigation cannot reach the bottom independently of its footer')
-        dev('ui-click id=sidebar-account')
-        wait_state(dev,'ui-info class=SideItem',lambda raw:[row['route'] for row in json.loads(raw) if row['selected']]==[8])
-        sample('short-account-route');dev('select-sidebar 0')
+        account_route('short-account-route')
         dev('ui-scroll id=sidebar-navigation --edge top')
         dev(f"resize {original['viewportWidth']} {original['viewportHeight']}")
     evidence['restored']=inspect()
+    if any(evidence['restored']['layout'][dimension]!=original[dimension] for dimension in ('viewportWidth','viewportHeight')):
+        raise RuntimeError('Sidebar verification did not preserve the initial viewport')
     (out/f'{key}-sidebar.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
     return {'sidebar_geometry_hover_signed_out_and_routes':'passed','sidebar_samples':len(evidence['samples']),
             'signed_in_account':evidence['signed_in']}

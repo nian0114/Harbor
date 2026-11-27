@@ -157,12 +157,15 @@ final class AccountPage: NSView {
         if svc.state == .signedOut {
             let login = buildSignedOut()
             col.addArrangedSubview(login)
-            let available = login.widthAnchor.constraint(equalTo: col.widthAnchor, constant: -36)
-            available.priority = .defaultHigh
+            // Prefer the card's own 460pt width, then shrink to fit. An
+            // equality with the scroll document also pulled the window down
+            // to card width once the required 460pt cap became active.
+            let preferred = login.widthAnchor.constraint(equalToConstant: 460)
+            preferred.priority = .defaultHigh
             NSLayoutConstraint.activate([
                 login.widthAnchor.constraint(lessThanOrEqualTo: col.widthAnchor, constant: -36),
                 login.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
-                available,
+                preferred,
             ])
         } else {
             buildSignedIn(col)
