@@ -291,7 +291,7 @@ private final class NotifRow: NSView {
         layer?.hbBgResolver = { [weak self] in
             guard let self else { return nil }
             if self.unread {
-                return (self.hovered ? Theme.sel : Theme.notifUnread).color.cgColor
+                return (self.hovered ? Theme.notifUnreadHover : Theme.notifUnread).color.cgColor
             }
             return self.hovered ? Theme.notifHover.color.cgColor : nil
         }

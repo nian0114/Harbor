@@ -68,4 +68,23 @@ final class NotificationLayoutTests: XCTestCase {
         XCTAssertEqual(center.items.first { $0.id == id }?.unread, false)
         XCTAssertTrue(center.items.filter { $0.id != id }.allSatisfy(\.unread))
     }
+    func testUnreadAndReadHoverUseIndependentImmediateColors() throws {
+        let previous=Theme.mode;defer { Theme.mode=previous;Theme.reapply() };Theme.mode = .light
+        center.post(kind:"ok",title:"State fixture",body:"Wrapped body",targetID:nil)
+        let panel=NotifyPanel(center:center)
+        let event=try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        func row() throws -> NSView { try XCTUnwrap(descendants(panel).first { $0.accessibilityIdentifier()=="notif-item" }) }
+        let unread=try row();XCTAssertEqual(unread.layer?.backgroundColor,Theme.RGBA(0xf0f6ff).color.cgColor)
+        unread.mouseEntered(with:event)
+        XCTAssertEqual(unread.layer?.backgroundColor,Theme.RGBA(0xe5effc).color.cgColor)
+        XCTAssertTrue(unread.layer?.animationKeys()?.isEmpty ?? true)
+        XCTAssertEqual(Theme.sel,Theme.RGBA(0xeaf2fd))
+        Theme.mode = .dark;Theme.reapply()
+        XCTAssertEqual(unread.layer?.backgroundColor,Theme.RGBA(0x2b3a55).color.cgColor)
+        Theme.mode = .light;Theme.reapply();unread.mouseExited(with:event)
+        XCTAssertEqual(unread.layer?.backgroundColor,Theme.RGBA(0xf0f6ff).color.cgColor)
+        center.markAllRead();let read=try row();read.mouseEntered(with:event)
+        XCTAssertEqual(read.layer?.backgroundColor,Theme.RGBA(0xf2f5f9).color.cgColor)
+        read.mouseExited(with:event);XCTAssertNil(read.layer?.backgroundColor)
+    }
 }
