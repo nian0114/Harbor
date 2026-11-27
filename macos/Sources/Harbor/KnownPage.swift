@@ -12,6 +12,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var items: [OpaquePointer] = []     // "known" obj
     private var filtered: [OpaquePointer]?
     private var vaultObs: NSObjectProtocol?
+    private var trailingButtons: [NSView] = []
     private let colIDs = ["host", "keytype", "fp", "added", "del"]
 
     override init(frame f: NSRect) {
@@ -54,13 +55,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             c.title = titles[i]
             c.headerCell = TableHeadCell(textCell: titles[i])
             c.resizingMask = []
-            if cid == "host" || cid == "fp" {
-                c.minWidth = 140
-            } else {
-                c.width = [0, 120, 0, 110, 60][i]
-                c.minWidth = c.width
-                c.maxWidth = c.width
-            }
+            c.minWidth = 0
             card.table.addTableColumn(c)
         }
         card.table.dataSource = self
@@ -71,9 +66,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         reload()
         card.sizeColumns = { [weak self] width in
             guard let cols = self?.card.table.tableColumns else { return }
-            let flex = max(280, width - 290)
-            cols[0].width = max(140, floor(flex * 0.4))
-            cols[2].width = flex - cols[0].width
+            vSizeToolColumns(cols, width: width, actionWidth: 60)
         }
         vaultObs = NotificationCenter.default.addObserver(
             forName: .hbVaultChanged, object: nil, queue: .main)
@@ -89,6 +82,14 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layout() {
+        super.layout()
+        let reserved = trailingButtons.reduce(CGFloat(0)) { $0 + $1.frame.width + 8 }
+        search.frame.size.width = min(300, max(24, bounds.width-search.frame.minX-reserved-18))
+        var x = search.frame.maxX+8
+        for button in trailingButtons { button.frame.origin.x=x; x += button.frame.width+8 }
+    }
+
     private func buildBar() {
         let imp = HBtn("Import", icon: "plus")
         imp.onTap = { [weak self] in self?.importBtn() }
@@ -98,7 +99,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                            height: 33)
         imp.autoresizingMask = [.minYMargin]
         addSubview(imp)
-        search = VField(placeholder: L("搜索主机 / 指纹…"), width: 280)
+        search = VField(placeholder: L("搜索主机 / 指纹…"), width: 300)
         search.frame.origin = NSPoint(x: imp.frame.maxX + 8,
                                       y: bounds.height - 45)
         search.autoresizingMask = [.minYMargin]
@@ -120,6 +121,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                              height: 33)
             b.autoresizingMask = [.minYMargin]
             addSubview(b)
+            trailingButtons.append(b)
             x += b.frame.width + 8
         }
     }
@@ -148,7 +150,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         (filtered ?? items).count
     }
     func tableView(_ t: NSTableView, rowViewForRow row: Int)
-        -> NSTableRowView? { VTableRowView() }
+        -> NSTableRowView? { let view = VTableRowView(); view.hasBottomSeparator = row < numberOfRows(in: t)-1; return view }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?,
                    row: Int) -> NSView? {
         let o = at(row)
@@ -163,7 +165,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             b.translatesAutoresizingMaskIntoConstraints = false
             wrap.addSubview(b)
             NSLayoutConstraint.activate([
-                b.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
+                b.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 14),
                 b.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
             ])
             return wrap
@@ -171,21 +173,21 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch cid {
         case "host":
             let h = hb_obj_get_str(o, "host").str
-            let l = vLabel(KnownFormat.hostDisp(h), bold: true)
+            let l = vToolLabel(KnownFormat.hostDisp(h), bold: true)
             l.lineBreakMode = .byTruncatingMiddle
             l.toolTip = h
             return l
         case "keytype":
-            return vLabel(hb_obj_get_str(o, "keytype").str, mono: true)
+            return vToolLabel(hb_obj_get_str(o, "keytype").str, mono: true)
         case "fp":
             let fp = hb_obj_get_str(o, "fingerprint").str
-            let l = vLabel(fp, mono: true, dim: true)
+            let l = vToolLabel(fp, mono: true)
             l.lineBreakMode = .byTruncatingMiddle
             l.toolTip = fp
             return l
         default:
             let a = hb_obj_get_int(o, "added", 0)
-            return vLabel(a > 0 ? LogFormat.dateOnly(a) : "—")
+            return vToolLabel(a > 0 ? LogFormat.dateOnly(a) : "—")
         }
     }
 

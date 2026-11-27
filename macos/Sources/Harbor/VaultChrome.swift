@@ -769,7 +769,9 @@ func vSectionTitle(_ t: String) -> NSTextField {
 
 /// .table 行：底细线 rowLine，无系统选中高亮（原型非 rowlink 无 hover）。
 final class VTableRowView: NSTableRowView {
+    var hasBottomSeparator = true
     override func drawSeparator(in dirtyRect: NSRect) {
+        guard hasBottomSeparator else { return }
         Theme.rowLine.color.setFill()
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width,
                height: 1).fill()
@@ -777,12 +779,48 @@ final class VTableRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {}
 }
 
+/// Fixed-layout tool tables share the available clip width, including actions.
+func vSizeToolColumns(_ columns: [NSTableColumn], width: CGFloat, actionWidth: CGFloat? = nil) {
+    guard !columns.isEmpty else { return }
+    let action = actionWidth.map { min(max(0, width), $0) } ?? 0
+    let count = columns.count - (actionWidth == nil ? 0 : 1)
+    let equal = max(0, width-action)/CGFloat(max(1, count))
+    for (index, column) in columns.enumerated() {
+        let value = index == columns.count-1 && actionWidth != nil ? action : equal
+        if abs(column.width-value) > 0.01 { column.width = value }
+    }
+}
+
+private final class ToolTextCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var drawing = super.drawingRect(forBounds: rect.insetBy(dx: min(14, rect.width/2), dy: 0))
+        let height = min(drawing.height, ceil((stringValue as NSString).size(withAttributes:
+            [.font: font ?? NSFont.systemFont(ofSize: 13)]).height))
+        drawing.origin.y += (drawing.height-height)/2
+        drawing.size.height = height
+        return drawing
+    }
+}
+
+func vToolLabel(_ text: String, mono: Bool = false, bold: Bool = false) -> NSTextField {
+    let label = vLabel(text, bold: bold)
+    let cell = ToolTextCell(textCell: text)
+    cell.isBordered = false; cell.isEditable = false; cell.drawsBackground = false
+    cell.lineBreakMode = .byTruncatingTail
+    label.cell = cell
+    label.font = mono ? NSFont(name: "Menlo", size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+        : .systemFont(ofSize: 13, weight: bold ? .semibold : .regular)
+    label.hbText = "text"; label.toolTip = text
+    return label
+}
+
 /// 圆角白卡片包 NSTableView（共享 TableHeaderView），高度随行数；
 /// 0 行时显示居中空态文案。外层再套 scroll 以便与 hintbox 堆叠。
 final class VTableCard: VCardSurface {
     let table = NSTableView()
     let scroll = NSScrollView()
-    var sizeColumns: ((CGFloat) -> Void)?
+    var sizeColumns: ((CGFloat) -> Void)? { didSet { needsLayout = true } }
+    private var clipObserver: NSObjectProtocol?
     private var hc: NSLayoutConstraint!
     private let emptyL = NSTextField(labelWithString: "")
     override init(frame f: NSRect) {
@@ -810,6 +848,12 @@ final class VTableCard: VCardSurface {
         table.rowHeight = 40
         table.autoresizingMask = [.width, .height]
         scroll.documentView = table
+        scroll.contentView.postsFrameChangedNotifications = true
+        clipObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+            object: scroll.contentView, queue: nil) { [weak self] _ in
+                guard let self else { return }
+                self.sizeColumns?(self.scroll.contentView.bounds.width)
+            }
         emptyL.font = .systemFont(ofSize: 13)
         emptyL.hbText = "text3"
         emptyL.alignment = .center
@@ -824,6 +868,7 @@ final class VTableCard: VCardSurface {
         hc.isActive = true
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { if let clipObserver { NotificationCenter.default.removeObserver(clipObserver) } }
     override func layout() {
         super.layout()
         sizeColumns?(scroll.contentSize.width)

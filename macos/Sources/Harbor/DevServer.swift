@@ -897,6 +897,14 @@ final class DevServer {
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if let text = view as? NSTextView, text.accessibilityIdentifier() == "snip-body",
+               let container = text.textContainer, let manager = text.layoutManager {
+                manager.ensureLayout(for: container)
+                item["text"] = text.string
+                item["documentWidth"] = text.bounds.width
+                item["containerWidth"] = container.containerSize.width
+                item["textUsedBounds"] = NSStringFromRect(manager.usedRect(for: container))
+            }
             if let field = view as? NSTextField, let font = field.font {
                 item["alignmentWidth"] = field.alignmentRect(forFrame: field.frame).width
                 item["drawingWidth"] = field.cell?.drawingRect(forBounds: field.bounds).width ?? field.bounds.width
@@ -924,12 +932,19 @@ final class DevServer {
                         "frame":NSStringFromRect(layout.layoutAttributesForItem(at: path)?.frame ?? .zero)]
                 }
             }
-            if let table=view as? NSTableView,table.accessibilityIdentifier()=="hosts-table" {
+            if let table=view as? NSTableView,["hosts-table","kc-table","known-table","logs-table"].contains(table.accessibilityIdentifier()) {
                 item["rowHeight"]=table.rowHeight;item["rowCount"]=table.numberOfRows
                 item["headerHeight"]=table.headerView?.bounds.height ?? 0
                 item["clipWidth"]=table.enclosingScrollView?.contentView.bounds.width ?? 0
                 item["columns"]=table.tableColumns.map { ["id":$0.identifier.rawValue,"width":$0.width] as [String: Any] }
                 item["rows"]=(0..<table.numberOfRows).map { ["index":$0,"frame":NSStringFromRect(table.rect(ofRow: $0))] as [String: Any] }
+            }
+            if let row = view as? VTableRowView { item["hasBottomSeparator"] = row.hasBottomSeparator }
+            if let card = view as? SnippetCard {
+                item["masksToBounds"] = card.layer?.masksToBounds ?? true
+                item["shadowRadius"] = card.shadow?.shadowBlurRadius ?? 0
+                item["shadowOffset"] = NSStringFromSize(card.shadow?.shadowOffset ?? .zero)
+                item["shadowAlpha"] = (card.shadow?.shadowColor as? NSColor)?.alphaComponent ?? 0
             }
             if let card=view as? HostCard {
                 item["selected"]=card.selected

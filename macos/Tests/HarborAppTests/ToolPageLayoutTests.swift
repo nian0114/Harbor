@@ -1,0 +1,47 @@
+import AppKit
+import XCTest
+import CHarbor
+import HarborKit
+@testable import Harbor
+
+final class ToolPageLayoutTests: XCTestCase {
+    private func all(_ view: NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
+    private func settle(_ view: NSView) { for _ in 0..<6 { view.needsLayout=true;view.layoutSubtreeIfNeeded() } }
+    func testToolTableColumnsFitActualClipAtWideAndNarrowWidths() throws {
+        for width: CGFloat in [1200,578] {
+            for page in [KeychainPage(frame: NSRect(x: 0,y: 0,width: width,height: 800)),KnownPage(frame: NSRect(x: 0,y: 0,width: width,height: 800)),LogsPage(frame: NSRect(x: 0,y: 0,width: width,height: 800))] as [NSView] {
+                let window=NSWindow(contentRect: page.frame,styleMask: [.borderless],backing: .buffered,defer: false)
+                window.isReleasedWhenClosed=false;window.contentView!.addSubview(page);settle(page)
+                let table=try XCTUnwrap(all(page).compactMap { $0 as? NSTableView }.first)
+                let clip=try XCTUnwrap(table.enclosingScrollView).contentView.bounds.width
+                XCTAssertEqual(table.tableColumns.reduce(0) { $0+$1.width },clip,accuracy: 0.5,"\(type(of:page))")
+                let expected=(clip-(page is KeychainPage ? 114 : page is KnownPage ? 60 : 0))/CGFloat(table.tableColumns.count-(page is LogsPage ? 0 : 1))
+                for col in table.tableColumns.dropLast(page is LogsPage ? 0 : 1) { XCTAssertEqual(col.width,expected,accuracy: 0.5) }
+                withExtendedLifetime(window) {}
+            }
+        }
+    }
+    func testKnownTypeSearchTrimsWithoutReplacingTheInput() throws {
+        let obj=try XCTUnwrap(Vault.shared.newObj("known"));defer { Vault.shared.delete(String(cString:hb_obj_id(obj)));hb_obj_free(obj) }
+        hb_obj_set_str(obj,"host","tool-search-fixture.invalid");hb_obj_set_str(obj,"keytype","ssh-ed25519");hb_obj_set_str(obj,"fingerprint","SHA256:fixture")
+        Vault.shared.put(obj)
+        let page=KnownPage(frame: NSRect(x: 0,y: 0,width: 1000,height: 800))
+        let field=try XCTUnwrap(all(page).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="known-search" })
+        field.stringValue=" SSH-ED25519 \n";NotificationCenter.default.post(name:NSControl.textDidChangeNotification,object:field)
+        let table=try XCTUnwrap(all(page).compactMap { $0 as? NSTableView }.first)
+        XCTAssertGreaterThan(table.numberOfRows,0);XCTAssertEqual(field.stringValue," SSH-ED25519 \n")
+    }
+    func testSnippetCardsKeepOuterGuttersAndShadowAfterAttachment() throws {
+        let obj=try XCTUnwrap(Vault.shared.newObj("snippet"));defer { Vault.shared.delete(String(cString:hb_obj_id(obj)));hb_obj_free(obj) }
+        hb_obj_set_str(obj,"title","Layout fixture");hb_obj_set_str(obj,"body","echo fixture");Vault.shared.put(obj)
+        let page=SnippetsPage(frame:NSRect(x:0,y:0,width:1000,height:800));let window=NSWindow(contentRect:page.frame,styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;window.contentView!.addSubview(page);settle(page)
+        let card=try XCTUnwrap(all(page).compactMap { $0 as? SnippetCard }.first)
+        let scroll=try XCTUnwrap(card.enclosingScrollView)
+        XCTAssertEqual(card.frame.minX,18,accuracy:0.5)
+        XCTAssertEqual(card.frame.width,scroll.contentView.bounds.width-36,accuracy:0.5)
+        XCTAssertEqual(card.shadow?.shadowBlurRadius,2);XCTAssertEqual(card.shadow?.shadowOffset,NSSize(width:0,height:-1))
+        XCTAssertEqual(card.layer?.masksToBounds,false)
+        withExtendedLifetime(window) {}
+    }
+}

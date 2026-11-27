@@ -550,7 +550,124 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_sidebar(n,dev))
     if n in (4,5,7,8,9,12,120):
         result.update(verify_mac_hosts(n,dev,data))
+    if n in (38,42,44,45,97,99,100,101):
+        result.update(verify_mac_tool_pages(n,dev,data,variables))
     return result
+
+
+def verify_mac_tool_pages(n, dev, data, variables):
+    """Measure real tool pages, then exercise the visible search semantics."""
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info ' + selector))
+    rect = lambda row: list(map(float, re.findall(r'-?\d+(?:\.\d+)?', row['frame'])))
+    evidence = {'samples': []}
+    section, field, table_id = ((1,'kc-search','kc-table') if n in (38,97) else
+        (3,'snip-search',None) if n in (42,99) else
+        (4,'known-search','known-table') if n in (44,100) else (5,'logs-search','logs-table'))
+    if n == 44:
+        dev('ui-panel-cancel')
+        wait_state(dev,'ui-windows',lambda raw:not any(w.get('visible') and w.get('class')=='NSOpenPanel' for w in json.loads(raw)))
+    dev('select-sidebar ' + str(section))
+    query = info('id=' + field)[0]['text']
+
+    def inspect():
+        state = {'layout':json.loads(dev('ui-layout')), 'search':info('id=' + field),
+                 'cards':info('class=SnippetCard'), 'tables':info('id=' + table_id) if table_id else [],
+                 'rows':info('class=VTableRowView'), 'text':info('class=NSTextField')}
+        for table in state['tables']:
+            columns=table['columns']; width=table['clipWidth']
+            if width <= 0 or abs(sum(c['width'] for c in columns)-width)>.5:
+                raise RuntimeError('Tool columns do not fill the actual clip: '+str(table))
+            action=114 if section==1 else 60 if section==4 else 0
+            equal=(width-action)/(len(columns)-(1 if action else 0))
+            if any(abs(c['width']-equal)>.5 for c in (columns[:-1] if action else columns)):
+                raise RuntimeError('Tool columns lost their equal fixed layout: '+str(table))
+        if state['rows'] and state['rows'][-1].get('hasBottomSeparator'):
+            raise RuntimeError('The last tool row still has a bottom rule')
+        for card in state['cards']:
+            if card['masksToBounds'] or card['shadowRadius']!=2 or abs(card['shadowAlpha']-.05)>.001:
+                raise RuntimeError('Snippet shadow is missing or clipped: '+str(card))
+            x,y,w,h=rect(card)
+            if abs(x-218)>1 and state['layout']['viewportWidth']==1400:
+                raise RuntimeError('Snippet lost its 18pt outer gutter: '+str(card))
+        for label in state['text']:
+            if label.get('text','').startswith('SHA256:') and (label['fontSize']!=13 or not label['monospace'] or label['textColor']!='#1c2333'):
+                raise RuntimeError('Tool fingerprint lost its mono13/text styling: '+str(label))
+        return state
+
+    def sample(name):
+        path=out/(key+'-tools-'+name+'.png')
+        dev('snapshot-ui '+str(path));state=inspect()
+        evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))})
+        return state
+
+    sample('initial')
+    dev('dialog-fill '+field+'   ')
+    sample('blank-query')
+    if section==4 and n==44:
+        from fixtures import command
+        path=data/'tool-known-key'
+        command(['/usr/bin/ssh-keygen','-q','-t','ed25519','-N','','-f',str(path)])
+        public=Path(str(path)+'.pub').read_text().strip()
+        source=data/'tool_known_hosts';source.write_text('tool-layout.invalid '+public+'\n')
+        dev('known-import '+str(source))
+        dev('dialog-fill known-search  SSH-ED25519 ')
+        rows=json.loads(dev('known-state'))
+        if not any('tool-layout.invalid' in str(row) for row in rows):
+            raise RuntimeError('Known type search did not match the imported real public key')
+        sample('real-key-type-search')
+        evidence['known_type_trimmed_search']='passed'
+    if n==42:
+        import io
+        from PIL import Image, ImageCms
+        original_path=out/(key+'-tools-shadow-native.png')
+        dev.capture_native_window(original_path)
+        source=Image.open(original_path);profile=source.info.get('icc_profile')
+        srgb=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+        if not profile and source.info.get('srgb') is None: raise RuntimeError('Snippet system capture has no color profile')
+        original=ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+        screen=ImageCms.profileToProfile(source.convert('RGB'),original,srgb,outputMode='RGB').resize((1400,900),Image.Resampling.LANCZOS)
+        screen.save(out/(key+'-tools-shadow-srgb.png'),icc_profile=srgb.tobytes())
+        samples=[]
+        for card in info('class=SnippetCard'):
+            x,y,w,h=rect(card);bottom=round(900-y);middle=round(x+w/2)
+            if bottom>880: continue
+            values=[screen.getpixel((middle,bottom+delta)) for delta in range(1,10)]
+            samples.append({'frame':card['frame'],'below_edge_rgb':values,'drop':max(sum(values[-1])-sum(v) for v in values[:5])})
+        if not any(row['drop']>=2 for row in samples): raise RuntimeError('No visible snippet shadow outside its system-window card edge: '+str(samples))
+        evidence['system_shadow_samples']=samples
+        evidence['system_shadow_profile']=ImageCms.getProfileDescription(original).strip()
+    if section==5 and n==45:
+        dev('dialog-fill logs-search  成功 ')
+        rows=json.loads(dev('logs-state'))
+        if not any(row['id']==variables['saved_log'] for row in rows):
+            raise RuntimeError('Visible success search lost the real completed SSH result')
+        sample('real-success-search')
+        # A new attempt against the existing loopback server uses a deliberately
+        # unsupported authentication method. The resulting failure is real.
+        dev('ui-click id=logs-saved')
+        rejected=re.search(r'\bid=(\S+)',dev('mkobj host|name=Rejected authentication fixture|proto=ssh|address=127.0.0.1|port='+str(variables['ssh_port'])+'#i|user='+variables['ssh_server'].user+'|auth=password'))[1]
+        dev('setsecret '+rejected+'|password|capture-only-rejected-password')
+        dev('connect '+rejected)
+        time.sleep(.4)
+        dev('select-sidebar 5')
+        dev('dialog-fill logs-search 认证失败')
+        rows=json.loads(wait_state(dev,'logs-state',lambda raw:any(row['result']=='auth_failed' or row['reason']=='auth_failed' for row in json.loads(raw)),timeout=15))
+        sample('real-auth-failure-search')
+        if not any(row.get('text')=='认证失败' for row in info('class=NSTextField')):
+            raise RuntimeError('Authentication failure is not visible in the result pill')
+        evidence['localized_success_and_real_auth_failure_search']='passed'
+    dev('dialog-fill '+field+' ')
+    for width in (900,640,1400):
+        dev('resize '+str(width)+' 900')
+        wait_state(dev,'ui-layout',lambda raw:json.loads(raw)['viewportWidth']==width)
+        sample('width-'+str(width))
+    dev('dialog-fill '+field+' '+query)
+    sample('restored')
+    (out/(key+'-tools.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'tool_table_columns_gutters_search_and_surfaces':'passed'}
 
 
 def verify_mac_hosts(n,dev,data):
@@ -1482,8 +1599,8 @@ def verify_mac_vault_components(n, dev):
         raise RuntimeError('The real listening forward did not show an on pill')
     if n == 38:
         fingerprints = [row for row in info('NSTextField') if row.get('text', '').startswith('SHA256:')]
-        if not fingerprints or any(row['fontSize'] != 12.5 for row in fingerprints):
-            raise RuntimeError('Actual Keychain fingerprints do not use the shared 12.5pt mono font')
+        if not fingerprints or any(row['fontSize'] != 13 or row['textColor'] != '#1c2333' for row in fingerprints):
+            raise RuntimeError('Actual Keychain fingerprints do not use the tool table 13pt/text mono font')
     if n == 62:
         import io
         from PIL import Image, ImageCms
@@ -2560,6 +2677,11 @@ def verify_mac_deletion_behavior(n, dev, data, variables):
     before = row()
     tab_count = len(json.loads(dev('state'))['tabs'])
     open_confirmation()
+    if n == 88:
+        text='\n'.join(item.get('text','') for item in json.loads(dev('ui-info class=NSTextField')))
+        if '2 台主机引用它' not in text or '9 秒内可撤销' not in text or '删除密钥' not in text:
+            raise RuntimeError('Referenced key confirmation omits its title, real impact or Undo interval: '+text)
+        dev('snapshot-ui '+str(Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos/SM-88-referenced-key-confirmation.png'))
     dev('dialog-press 删除')
     wait_closed()
     wait_state(dev, 'ui-info class=SftpToast', lambda raw: bool(json.loads(raw)))
@@ -4282,7 +4404,29 @@ def _verify_mac_behavior(n, dev, data, variables):
         dev('dialog-press 取消')
         if stored() != saved:
             raise RuntimeError('Cancelling the Snippet editor changed the stored record')
-        return {'snippet_reload_save_and_cancel': 'passed'}
+        dev('ui-click id=snip-edit-' + snippet)
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'snip-edit' for d in json.loads(raw)))
+        dev('dialog-fill snip-title Retained rejected draft')
+        dev('dialog-fill snip-body printf retained-draft')
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.execute("CREATE TRIGGER deny_snippet_update BEFORE UPDATE ON objects BEGIN SELECT RAISE(ABORT,'denied'); END")
+        try:
+            dev('dialog-press 保存')
+            wait_state(dev, 'ui-info class=NSTextField', lambda raw: any(
+                '保存 Snippet 失败' in row.get('text', '') for row in json.loads(raw)))
+            if stored() != saved or json.loads(dev('ui-info id=snip-title'))[0]['text'] != 'Retained rejected draft':
+                raise RuntimeError('Rejected snippet save changed the object or discarded the draft')
+            body_info=json.loads(dev('ui-info id=snip-body'))[0]
+            used=list(map(float,re.findall(r'-?\d+(?:\.\d+)?',body_info['textUsedBounds'])))
+            if body_info['text']!='printf retained-draft' or body_info['documentWidth']<300 or used[2]<100 or used[3]<10:
+                raise RuntimeError('Retained snippet body is not laid out visibly: '+str(body_info))
+            dev('snapshot-ui ' + str(Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-43-rejected-save-draft.png'))
+        finally:
+            with sqlite3.connect(data / 'vault.db') as db: db.execute('DROP TRIGGER deny_snippet_update')
+        dev('dialog-press 保存')
+        wait_state(dev, 'snip-state', lambda raw: any(row['title'] == 'Retained rejected draft' for row in json.loads(raw)))
+        if stored()['body'] != 'printf retained-draft': raise RuntimeError('Snippet retry lost the draft body')
+        return {'snippet_reload_save_and_cancel': 'passed', 'snippet_rejected_save_retains_editor_and_retries': 'passed'}
     if n == 109:
         from fixtures import command
         import sqlite3

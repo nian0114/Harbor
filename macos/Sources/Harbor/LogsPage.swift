@@ -66,13 +66,8 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             c.title = titles[i]
             c.headerCell = TableHeadCell(textCell: titles[i])
             c.resizingMask = []
-            if cid == "host" {
-                c.minWidth = 140
-            } else {
-                c.width = [150, 90, 0, 70, 90, 80, 60][i]
-                c.minWidth = c.width
-                c.maxWidth = c.width
-            }
+            c.minWidth = 0
+            if cid == "saved" { (c.headerCell as? TableHeadCell)?.trailingIcon = "bookmark" }
             card.table.addTableColumn(c)
         }
         let hv = LogsHeaderView(frame: NSRect(x: 0, y: 0,
@@ -85,19 +80,20 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.table.setAccessibilityIdentifier("logs-table")
         reload()
         card.sizeColumns = { [weak self] width in
-            self?.card.table.tableColumns[2].width = max(140, width - 540)
+            guard let columns = self?.card.table.tableColumns else { return }
+            vSizeToolColumns(columns, width: width)
         }
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func layout() {
         super.layout()
-        search.frame.size.width = min(320, max(24, savedBtn.frame.minX - 26))
+        search.frame.size.width = min(420, max(24, savedBtn.frame.minX - 26))
     }
 
     private func buildBar() {
         search = VField(placeholder: L("按主机 / 用户 / 结果筛选…"),
-                        width: 320)
+                        width: 420)
         search.frame.origin = NSPoint(x: 18, y: bounds.height - 45)
         search.autoresizingMask = [.minYMargin]
         search.onChange = { [weak self] in self?.reload() }
@@ -181,7 +177,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     // MARK: 行
     func numberOfRows(in t: NSTableView) -> Int { rows.count }
     func tableView(_ t: NSTableView, rowViewForRow row: Int)
-        -> NSTableRowView? { VTableRowView() }
+        -> NSTableRowView? { let view = VTableRowView(); view.hasBottomSeparator = row < rows.count-1; return view }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?,
                    row: Int) -> NSView? {
         let e = rows[row]
@@ -197,7 +193,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             b.translatesAutoresizingMaskIntoConstraints = false
             wrap.addSubview(b)
             NSLayoutConstraint.activate([
-                b.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
+                b.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 14),
                 b.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
             ])
             return wrap
@@ -218,21 +214,21 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             wrap.addSubview(pill)
             NSLayoutConstraint.activate([
                 pill.leadingAnchor.constraint(
-                    equalTo: wrap.leadingAnchor),
+                    equalTo: wrap.leadingAnchor, constant: 14),
                 pill.centerYAnchor.constraint(
                     equalTo: wrap.centerYAnchor),
             ])
             return wrap
         case "date":
-            return vLabel(LogFormat.date(e.ts), mono: true)
+            return vToolLabel(LogFormat.date(e.ts), mono: true)
         case "user":
-            return vLabel(e.user)
+            return vToolLabel(e.user)
         case "host":
-            return vLabel(e.host, bold: true)
+            return vToolLabel(e.host, bold: true)
         case "proto":
-            return vLabel(e.proto)
+            return vToolLabel(e.proto)
         default:
-            return vLabel(LogFormat.duration(e.dur))
+            return vToolLabel(LogFormat.duration(e.dur))
         }
     }
 
