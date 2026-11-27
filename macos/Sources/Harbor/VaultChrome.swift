@@ -513,9 +513,7 @@ final class VPill: NSView {
         if hasDot {
             dot.wantsLayer = true
             dot.layer?.cornerRadius = 3
-            dot.layer?.hbBgResolver = { [weak self] in
-                self?.label.textColor?.cgColor
-            }
+            dot.layer?.hbBg = fg
             dot.translatesAutoresizingMaskIntoConstraints = false
             dot.widthAnchor.constraint(equalToConstant: 6).isActive = true
             dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
@@ -542,6 +540,7 @@ final class VPill: NSView {
         let (bg, fg) = Self.colors(kind)
         layer?.hbBg = bg
         label.hbText = fg
+        dot.layer?.hbBg = fg
     }
 }
 

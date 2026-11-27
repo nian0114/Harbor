@@ -19,14 +19,18 @@ final class VaultStatusStyleTests: XCTestCase {
         Theme.mode = .light
         let pill = VPill("fixture", kind: .on)
         let label = try XCTUnwrap(fields(pill).first)
+        let dot = try XCTUnwrap((pill.subviews.first as? NSStackView)?.arrangedSubviews.first)
         try assertColor(label.textColor, .init(0x22a06b))
+        try assertColor(dot.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), .init(0x22a06b))
         pill.setText("failure", kind: .err)
         try assertColor(label.textColor, .init(0xe5484d))
+        try assertColor(dot.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), .init(0xe5484d))
         try assertColor(pill.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), .init(0xfbe9ea))
         Theme.mode = .dark; Theme.reapply()
         try assertColor(label.textColor, Theme.red)
         pill.setText("recovered", kind: .on)
         try assertColor(label.textColor, Theme.green)
+        try assertColor(dot.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), Theme.green)
         Theme.mode = .light; Theme.reapply()
         try assertColor(label.textColor, .init(0x22a06b))
     }
