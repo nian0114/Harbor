@@ -1,0 +1,71 @@
+import AppKit
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class NotificationLayoutTests: XCTestCase {
+    private var center: NotifyCenter!
+    override func setUp() { center = NotifyCenter(system: NoopSystemNotifier()) }
+    override func tearDown() { center = nil }
+    private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    func testEmptyPanelFitsItsContentAtTheTop() throws {
+        let panel = NotifyPanel(center: center)
+        for _ in 0..<5 { panel.layoutSubtreeIfNeeded() }
+        XCTAssertLessThan(panel.bounds.height, 180)
+        let title = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSTextField }.first { $0.stringValue == L("暂无通知") })
+        let subtitle = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("FR-13") })
+        let rect = panel.convert(title.alignmentRect(forFrame: title.frame), from: title.superview)
+        XCTAssertLessThan(panel.bounds.maxY-rect.maxY, 90)
+        XCTAssertEqual(title.font?.pointSize, 12.5)
+        XCTAssertEqual(title.textColor, Theme.text3.color)
+        XCTAssertEqual(subtitle.font?.pointSize, 11.5)
+        let scroll = try XCTUnwrap(title.enclosingScrollView)
+        XCTAssertEqual(scroll.documentView?.isFlipped, true)
+    }
+    func testNotificationRowsFillWidthAndClearingShrinksThePanel() throws {
+        let panel = NotifyPanel(center: center)
+        let initial = panel.bounds.height
+        for i in 0..<12 {
+            center.post(kind: "info", title: "Fixture \(i)",
+                body: "Long notification body with enough words to wrap across multiple lines at the actual panel width.", targetID: nil)
+        }
+        for _ in 0..<5 { panel.layoutSubtreeIfNeeded() }
+        let rows = descendants(panel).filter { $0.accessibilityIdentifier() == "notif-item" }
+        XCTAssertEqual(rows.count, 12)
+        XCTAssertGreaterThan(panel.bounds.height, initial)
+        XCTAssertLessThanOrEqual(panel.bounds.height, 480)
+        let scroll = try XCTUnwrap(rows.first?.enclosingScrollView)
+        XCTAssertGreaterThan(scroll.documentView?.bounds.height ?? 0, scroll.contentSize.height)
+        for row in rows { XCTAssertEqual(row.bounds.width, scroll.contentSize.width, accuracy: 0.5) }
+        // The newest item must be at the visual top, not at the bottom of an
+        // unflipped NSScrollView document.
+        let title = try XCTUnwrap(descendants(rows[0]).compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("Fixture") })
+        XCTAssertEqual(title.stringValue, "Fixture 11")
+        let clear = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "notif-clear" })
+        clear.performClick(nil)
+        XCTAssertTrue(center.items.isEmpty)
+        XCTAssertEqual(panel.bounds.height, initial, accuracy: 1)
+    }
+    func testSizingHonorsTheViewportAndRowClicksKeepStableTargetsAfterNewMessages() throws {
+        let target = UUID()
+        let id = center.post(kind: "ok", title: "Target fixture", body: String(repeating: "wrapped text ", count: 10), targetID: target)
+        let panel = NotifyPanel(center: center)
+        var jumped: UUID?
+        panel.onJump = { jumped = $0 }
+        for i in 0..<10 { center.post(kind: "info", title: "New \(i)", body: "New body", targetID: nil) }
+        panel.frame.size = panel.fittedSize(width: 260, maximumHeight: 210)
+        XCTAssertEqual(panel.bounds.height, 210)
+        XCTAssertEqual(panel.bounds.width, 260)
+        let row = try XCTUnwrap(descendants(panel).first { view in
+            view.accessibilityIdentifier() == "notif-item" && descendants(view).contains {
+                ($0 as? NSTextField)?.stringValue == "Target fixture"
+            }
+        })
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        row.mouseDown(with: event)
+        XCTAssertEqual(jumped, target)
+        XCTAssertEqual(center.items.first { $0.id == id }?.unread, false)
+        XCTAssertTrue(center.items.filter { $0.id != id }.allSatisfy(\.unread))
+    }
+}
