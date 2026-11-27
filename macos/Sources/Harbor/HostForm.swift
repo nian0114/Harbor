@@ -653,8 +653,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     func controlTextDidChange(_ n: Notification) { validate() }
     @objc private func dependencyChanged(_ notification: Notification) {
-        guard notification.userInfo?["type"] as? String == "host" else { return }
-        reloadHostChoices()
+        let type = notification.userInfo?["type"] as? String
+        guard type == "host" || type == "group" else { return }
+        if type == "host" { reloadHostChoices() }
+        reloadGroups()
         validate()
     }
 

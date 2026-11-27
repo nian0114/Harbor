@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 import HarborKit
 import XCTest
 @testable import Harbor
@@ -6,6 +7,28 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testOpenGroupSelectorDiscoversNewGroupsWithoutLosingItsSelection() throws {
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
+        let group = try XCTUnwrap(descendants(form).compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityIdentifier() == "hf-group" })
+        let object = try XCTUnwrap(hb_obj_new("group")); defer { hb_obj_free(object) }
+        let name = "open-form-" + UUID().uuidString
+        let id = String(cString: hb_obj_id(object)); defer { _ = hb_vault_delete(Vault.shared.vault, id) }
+        hb_obj_set_str(object, "name", name)
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, object), HB_OK)
+        let deadline = Date(timeIntervalSinceNow: 2)
+        repeat { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        while !group.itemTitles.contains(name) && Date() < deadline
+        XCTAssertTrue(group.itemTitles.contains(name))
+        XCTAssertEqual(group.indexOfSelectedItem, 0)
+        group.selectItem(withTitle: name)
+        hb_obj_set_str(object, "name", name + "-renamed")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, object), HB_OK)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        // A selected legacy value remains available until the user chooses
+        // another group, even when its independent group record is renamed.
+        XCTAssertEqual(group.selectedItem?.title, name)
+        XCTAssertTrue(group.itemTitles.contains(name + "-renamed"))
+    }
     func testVisiblePortDefaultsAndSavedOSFollowProtocolChanges() throws {
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
         func field(_ id: String) throws -> NSTextField {
