@@ -12,7 +12,8 @@ struct TerminalPreferences {
     let lineHeight: CGFloat
 
     init(setting: (String) -> String?) {
-        fontName = setting("font_family") ?? Self.defaultFont
+        let storedFont = setting("font_family") ?? Self.defaultFont
+        fontName = ["monospace", "ui-monospace"].contains(storedFont.lowercased()) ? Self.defaultFont : storedFont
         func positive(_ key: String, fallback: CGFloat) -> CGFloat {
             guard let raw = setting(key), let value = Double(raw), value.isFinite, value > 0 else { return fallback }
             return CGFloat(value)
