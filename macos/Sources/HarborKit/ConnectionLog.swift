@@ -39,6 +39,21 @@ public final class ConnectionLog {
         public let timestamp, duration: Int64
         public let result: String
     }
+    /// One newest connection per immutable host ID, in one database pass.
+    public static func latestByHost(in vault: OpaquePointer) -> [String: Summary] {
+        final class Query { var rows: [String: Summary]=[:] }
+        let query=Query()
+        _ = hb_vault_log_foreach(vault,nil,true,{ row,context in
+            guard let row,let context else { return true }
+            let query=Unmanaged<Query>.fromOpaque(context).takeUnretainedValue()
+            let host=row.pointee.host_id.map { String(cString: $0) } ?? ""
+            let proto=row.pointee.proto.map { String(cString: $0) } ?? ""
+            guard !host.isEmpty,query.rows[host]==nil,!proto.uppercased().hasSuffix("/TRANSFER") else { return true }
+            query.rows[host]=Summary(timestamp: row.pointee.ts,duration: row.pointee.duration_s,result: row.pointee.result.map { String(cString: $0) } ?? "")
+            return true
+        },Unmanaged.passUnretained(query).toOpaque())
+        return query.rows
+    }
     /// Use immutable host identity, never its mutable/nonunique display name.
     /// File transfers have their own outcome rows and are not connections.
     public static func latest(for hostID: String, in vault: OpaquePointer) -> Summary? {

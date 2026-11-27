@@ -691,7 +691,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             }
         }
         switch sortKey {
-        case "last": hs.sort { $0.lastConnected > $1.lastConnected }
+        case "last":
+            let recent=Vault.shared.vault.map { ConnectionLog.latestByHost(in: $0) } ?? [:]
+            hs.sort {
+                let left=recent[$0.id]?.timestamp ?? 0,right=recent[$1.id]?.timestamp ?? 0
+                return left==right ? ($0.label,$0.id)<($1.label,$1.id) : left>right
+            }
         case "proto": hs.sort {
             ($0.proto, $0.label) < ($1.proto, $1.label) }
         default: hs.sort {

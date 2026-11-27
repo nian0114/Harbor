@@ -73,6 +73,10 @@ final class ConnectionLogTests: XCTestCase {
             XCTAssertEqual(ConnectionLog.latest(for: "second", in: vault)?.result, "ok")
             XCTAssertNil(ConnectionLog.latest(for: "missing", in: vault))
             XCTAssertNil(ConnectionLog.latest(for: "", in: vault))
+            let latest=ConnectionLog.latestByHost(in: vault)
+            XCTAssertEqual(Set(latest.keys),Set(["first","second"]))
+            XCTAssertEqual(latest["first"]?.result,"timeout")
+            XCTAssertEqual(latest["second"]?.result,"ok")
             alias.finish("ok", reason: nil)
         }
     }
