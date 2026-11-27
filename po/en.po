@@ -6153,8 +6153,8 @@ msgstr "Click for details \u00b7 Double-click to connect"
 msgid "确定删除 %@？"
 msgstr "Delete %@?"
 
-msgid "%d 台主机引用它，删除后认证将回退为“未设置”。"
-msgstr "%d hosts reference it. After deletion, authentication will revert to “Not set”."
+msgid "%d 台主机引用它，删除后将移除密钥引用并改用自动认证（Agent／默认密钥／密码）。"
+msgstr "%d hosts reference it. Deletion removes the key reference and switches to automatic authentication (Agent / default key / password)."
 
 msgid "保存 Snippet 失败，请重试。输入内容已保留。"
 msgstr "Could not save the snippet. Your input has been kept. Please retry."

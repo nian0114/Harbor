@@ -402,7 +402,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let a = NSAlert()
         a.messageText = L("删除密钥")
         a.informativeText = String(format: L("确定删除 %@？"), it.name)
-            + (refs > 0 ? "\n" + String(format: L("%d 台主机引用它，删除后认证将回退为“未设置”。"), refs) : "")
+            + (refs > 0 ? "\n" + String(format: L("%d 台主机引用它，删除后将移除密钥引用并改用自动认证（Agent／默认密钥／密码）。"), refs) : "")
             + "\n" + L("删除后 9 秒内可撤销。")
         a.addButton(withTitle: L("删除")); a.addButton(withTitle: L("取消"))
         if #available(macOS 11.0, *) { a.buttons[0].hasDestructiveAction = true }
