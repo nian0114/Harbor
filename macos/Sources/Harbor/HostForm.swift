@@ -464,26 +464,6 @@ final class HostForm: NSView, NSTextFieldDelegate {
     /// rdp/vnc 专属：原型 .check-row 隧道开关 + 经由 SSH 主机 + 桌面认证。
     private func buildDesktopSections() {
         let w = contentW - pad * 2
-        // 原型 .check-row：通过 SSH 隧道连接（回环穿透）
-        let cr = NSView(frame: NSRect(x: pad, y: y, width: w, height: 42))
-        let ct = NSTextField(labelWithString: L("通过 SSH 隧道连接（回环穿透）"))
-        ct.font = .systemFont(ofSize: 13, weight: .semibold)
-        ct.hbText = "text"
-        ct.frame = NSRect(x: 0, y: 20, width: w - 54, height: 18)
-        cr.addSubview(ct)
-        let cs = NSTextField(labelWithString: L("目标只监听 127.0.0.1 时，借下方 SSH 主机自动建立 Local 转发"))
-        cs.font = .systemFont(ofSize: 11.5)
-        cs.hbText = "text3"
-        cs.lineBreakMode = .byTruncatingTail
-        cs.frame = NSRect(x: 0, y: 2, width: w - 54, height: 16)
-        cr.addSubview(cs)
-        tunnelSw.target = self; tunnelSw.action = #selector(tunnelChanged)
-        tunnelSw.setAccessibilityIdentifier("hf-tunnel")
-        tunnelSw.frame = NSRect(x: w - 42, y: 9, width: 42, height: 24)
-        cr.addSubview(tunnelSw)
-        content.addSubview(cr)
-        y += 52
-
         reloadVia()
         viaP.setAccessibilityIdentifier("hf-via")
         viaP.target = self; viaP.action = #selector(tunnelChanged)
@@ -498,7 +478,39 @@ final class HostForm: NSView, NSTextFieldDelegate {
         fwdBtn.frame = NSRect(x: contentW - pad - 126, y: y + 2, width: 126, height: 32)
         fwdBtn.setAccessibilityIdentifier("hf-genfwd")
         content.addSubview(fwdBtn)
-        y += 40
+        y += 36 + ModalLayout.bodySpacing
+
+        // The prototype's <b> is 700; keep the native switch and wrap both
+        // text lines to the actual remaining width with a 10pt switch gap.
+        let row = VFlippedStack()
+        row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 10
+        row.frame = NSRect(x: pad, y: y, width: w, height: 24)
+        row.setAccessibilityIdentifier("hf-tunnel-row")
+        let labels = VFlippedStack()
+        labels.orientation = .vertical; labels.alignment = .leading; labels.spacing = 2
+        let title = vWrappedLabel(L("通过 SSH 隧道连接（回环穿透）"),
+            font: .systemFont(ofSize: 13, weight: .bold), token: "text")
+        title.setAccessibilityIdentifier("hf-tunnel-title")
+        let sub = vWrappedLabel(L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立 Local 转发"),
+            font: .systemFont(ofSize: 11.5), token: "text3")
+        sub.setAccessibilityIdentifier("hf-tunnel-subtitle")
+        labels.addArrangedSubview(title); labels.addArrangedSubview(sub)
+        row.addArrangedSubview(labels)
+        tunnelSw.target = self; tunnelSw.action = #selector(tunnelChanged)
+        tunnelSw.setAccessibilityIdentifier("hf-tunnel")
+        row.addArrangedSubview(tunnelSw)
+        NSLayoutConstraint.activate([
+            labels.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -52),
+            title.widthAnchor.constraint(equalTo: labels.widthAnchor),
+            sub.widthAnchor.constraint(equalTo: labels.widthAnchor),
+            tunnelSw.widthAnchor.constraint(equalToConstant: 42),
+            tunnelSw.heightAnchor.constraint(equalToConstant: 24),
+        ])
+        content.addSubview(row)
+        for _ in 0..<4 { row.layoutSubtreeIfNeeded() }
+        row.frame.size.height = max(24, ceil(row.fittingSize.height))
+        y += row.frame.height + ModalLayout.bodySpacing
+
         tunnelHint.textColor = Theme.green.color
         tunnelHint.font = .systemFont(ofSize: 11)
         tunnelHint.setAccessibilityIdentifier("hf-genfwd-hint")

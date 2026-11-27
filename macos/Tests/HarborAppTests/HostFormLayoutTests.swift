@@ -6,6 +6,32 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testDesktopTunnelInstructionsFollowTheGatewayAndReflowWithTheSwitch() throws {
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 412))
+        var host = HostRec(id: ""); host.proto = "rdp"; host.address = "127.0.0.1"; host.port = 3389
+        form.fill(host); settle(form)
+        let row = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-tunnel-row" })
+        let via = try XCTUnwrap(descendants(form).compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityIdentifier() == "hf-via" })
+        let sub = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "hf-tunnel-subtitle" })
+        let wide = row.frame.height
+        let before = try XCTUnwrap(via.superview)
+        XCTAssertEqual(row.frame.minY-before.frame.maxY, 13, accuracy: 0.5)
+        XCTAssertTrue(sub.stringValue.contains("上方"))
+        let toggle = try XCTUnwrap(descendants(row).compactMap { $0 as? NSSwitch }.first)
+        toggle.state = .on
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(toggle.action), to: toggle.target, from: toggle))
+        XCTAssertTrue(via.isEnabled)
+        form.setFrameSize(NSSize(width: 320, height: 412)); settle(form)
+        let narrowRow = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-tunnel-row" })
+        let narrowSub = try XCTUnwrap(descendants(narrowRow).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "hf-tunnel-subtitle" })
+        let narrowSwitch = try XCTUnwrap(descendants(narrowRow).compactMap { $0 as? NSSwitch }.first)
+        XCTAssertGreaterThan(narrowRow.frame.height, wide)
+        XCTAssertEqual(narrowSwitch.state, .on)
+        let required = narrowSub.attributedStringValue.boundingRect(with: NSSize(width: narrowSub.alignmentRect(forFrame: narrowSub.frame).width,
+            height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+        XCTAssertGreaterThanOrEqual(narrowSub.frame.height, ceil(required)-1)
+        XCTAssertTrue(narrowRow.bounds.contains(narrowRow.convert(narrowSwitch.bounds, from: narrowSwitch)))
+    }
     func testValidationReflowPreservesTheActiveSelection() throws {
         let window = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
             styleMask: [.borderless], backing: .buffered, defer: false)
