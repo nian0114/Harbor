@@ -1581,6 +1581,46 @@ def verify_mac_overlay_behavior(n, dev, data, variables):
 
 
 def _verify_mac_behavior(n, dev, data, variables):
+    if n == 39:
+        import sqlite3
+        before = json.loads(dev('kc-list'))
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.execute("CREATE TRIGGER deny_key_cache BEFORE UPDATE OF secret ON objects WHEN OLD.secret IS NOT NULL BEGIN SELECT RAISE(ABORT,'cache denied'); END")
+        try:
+            dev('dialog-fill kgen-name Rejected key fixture')
+            dev('dialog-fill kgen-pass cache-fixture')
+            dev('dialog-press 生成')
+            wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+            if json.loads(dev('kc-list')) != before:
+                raise RuntimeError('Rejected key secret left an incomplete visible key object')
+            wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'err' and '密钥未保存' in row['body'] for row in json.loads(raw)))
+            out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-39-save-error.png'
+            dev('snapshot-ui ' + str(out))
+        finally:
+            with sqlite3.connect(data / 'vault.db') as db:
+                db.execute('DROP TRIGGER deny_key_cache')
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
+        dev('ui-click id=kc-gen')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kgen' for d in json.loads(raw)))
+        dev('dialog-fill kgen-name Saved key fixture')
+        dev('dialog-fill kgen-pass cache-fixture')
+        dev('dialog-press 生成')
+        keys = json.loads(wait_state(dev, 'kc-list', lambda raw: len(json.loads(raw)) == len(before) + 1))
+        key = next(row for row in keys if row['name'] == 'Saved key fixture')
+        wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'ok' and key['name'] in row['body'] and row['ttl'] == 6 for row in json.loads(raw)))
+        if not re.search(r'\blen=13$', dev('chksecret ' + key['id'] + '|passphrase')):
+            raise RuntimeError('Generated key reported success without its cached passphrase')
+        if int(re.findall(r'\d+', dev('chksecret ' + key['id'] + '|private'))[-1]) <= 0:
+            raise RuntimeError('Generated key reported success without a private key')
+        dev('snapshot-ui ' + str(out.with_name('SM-39-saved.png')))
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
+        dev('ui-click id=kc-gen')
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kgen' for d in json.loads(raw)))
+        dev('dialog-press 取消')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        if json.loads(dev('kc-list')) != keys: raise RuntimeError('Cancelling generation created a key')
+        return {'key_generation_atomic_cache_failure_no_partial_key_and_retry': 'passed',
+                'key_generation_committed_id_secrets_6s_receipt_and_cancel': 'passed'}
     if n == 46:
         return variables['export_verification']
     if n in (110, 111):
@@ -3067,6 +3107,7 @@ def _verify_mac_behavior(n, dev, data, variables):
         return {'snippet_reload_save_and_cancel': 'passed'}
     if n == 109:
         from fixtures import command
+        import sqlite3
         dev('ui-panel-cancel')
         wait_state(dev, 'ui-windows', lambda raw: not any(
             w.get('visible') and w.get('class') == 'NSOpenPanel' for w in json.loads(raw)))
@@ -3084,12 +3125,52 @@ def _verify_mac_behavior(n, dev, data, variables):
                 w.get('visible') and w.get('sheet') for w in json.loads(raw)))
             if json.loads(dev('kc-list')) != before:
                 raise RuntimeError('Cancelling a private-key import created a Vault record')
+        bad = data / 'invalid-key'
+        bad.write_text('not a private key')
+        dev('kc-import-prompt ' + str(bad))
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kimport' for d in json.loads(raw)))
+        dev('dialog-press 导入')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'err' and '无法识别或读取私钥文件' in row['body'] for row in json.loads(raw)))
+        if json.loads(dev('kc-list')) != before: raise RuntimeError('Invalid private file created a key')
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.execute("CREATE TRIGGER deny_import_secret BEFORE UPDATE OF secret ON objects BEGIN SELECT RAISE(ABORT,'private denied'); END")
+        try:
+            dev('kc-import-prompt ' + str(fixtures[0]))
+            wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kimport' for d in json.loads(raw)))
+            dev('dialog-press 导入')
+            wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+            if json.loads(dev('kc-list')) != before: raise RuntimeError('Rejected imported private key left a partial object')
+            wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'err' and '密钥未保存' in row['body'] for row in json.loads(raw)))
+            out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-109-save-error.png'
+            dev('snapshot-ui ' + str(out))
+        finally:
+            with sqlite3.connect(data / 'vault.db') as db: db.execute('DROP TRIGGER deny_import_secret')
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
         dev('kc-import-prompt ' + str(fixtures[0]))
         wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kimport' for d in json.loads(raw)))
         dev('dialog-press 导入')
         wait_state(dev, 'kc-list', lambda raw: len(json.loads(raw)) == len(before) + 1)
+        saved = json.loads(dev('kc-list'))[-1]
+        wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'ok' and saved['name'] in row['body'] and row['ttl'] == 6 for row in json.loads(raw)))
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
+        dev('kc-import-prompt ' + str(fixtures[1]))
+        wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'kimport' for d in json.loads(raw)))
+        dev('dialog-fill kimp-pass capture-only-passphrase')
+        dev('dialog-press 导入')
+        keys = json.loads(wait_state(dev, 'kc-list', lambda raw: len(json.loads(raw)) == len(before) + 2))
+        wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'ok' and '源口令不会保存' in row['body'] for row in json.loads(raw)))
+        for key in keys:
+            if int(re.findall(r'\d+', dev('chksecret ' + key['id'] + '|private'))[-1]) <= 0:
+                raise RuntimeError('Private import succeeded without persisted private material')
+            if not re.search(r'\blen=0$', dev('chksecret ' + key['id'] + '|passphrase')):
+                raise RuntimeError('Imported source passphrase was cached')
+        dev('snapshot-ui ' + str(out.with_name('SM-109-imported.png')))
         return {'private_key_cancel_plain_and_encrypted': 'passed',
-                'explicit_empty_passphrase_import': 'passed'}
+                'explicit_empty_passphrase_import': 'passed',
+                'private_import_invalid_file_and_atomic_persistence_failure': 'passed',
+                'plain_and_encrypted_import_committed_6s_receipts_without_source_passphrase_cache': 'passed'}
     if n == 50:
         dev('dialog-fill sftp-filterfield-0 z-other')
         wait_state(dev, 'sftp', lambda raw: "filter='z-other'" in raw and 'shown=1' in raw.split('pane1:')[0])

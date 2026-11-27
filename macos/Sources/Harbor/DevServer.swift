@@ -1692,58 +1692,28 @@ final class DevServer {
         case "ecdsa": t = HB_KEY_ECDSA_P256
         default: t = HB_KEY_ED25519
         }
-        var k = hb_key_info()
-        let e = String(kv[1]).withCString {
-            hb_key_generate(t, bits, $0, &k) }
-        guard e == HB_OK else { return "ERR gen" }
-        defer { hb_key_info_clear(&k) }
-        let o = hb_obj_new("key")!
-        let kid = hb_obj_id(o).str
-        hb_obj_set_str(o, "name", String(kv[1]))
-        hb_obj_set_str(o, "keytype", k.kind.str)
-        hb_obj_set_int(o, "bits", Int64(k.bits))
-        hb_obj_set_str(o, "fingerprint", k.fingerprint)
-        hb_obj_set_str(o, "public", k.public_line)
-        hb_obj_set_str(o, "created",
-                       "\(Int64(Date().timeIntervalSince1970))")
-        Vault.shared.put(o)
-        if let p = k.private_text {
-            Vault.shared.setSecret(kid, "private", p.str) }
-        // 导入口令不落库：首次使用时询问，由“记住”保存（与 Linux 一致）
-        page(KeychainPage.self)?.reload()
-        return "OK \(kid)"
+        var pass = ""
+        if kv.count > 2, let data = Data(base64Encoded: String(kv[2])) { pass = String(data: data, encoding: .utf8) ?? "" }
+        guard let vault = Vault.shared.vault else { return "ERR vault" }
+        switch KeyStorage.generate(vault: vault, type: t, bits: Int(bits), name: String(kv[1]), pass: pass) {
+        case .success(let saved):
+            page(KeychainPage.self)?.reload()
+            return "OK \(saved.id)"
+        case .failure: return "ERR key generation or persistence failed"
+        }
     }
-    /// `kc-import <path> [pass-b64]`
+    /// `kc-import <path> [pass-b64]` uses the same atomic store as the UI.
     private func cmdKcImport(_ arg: String) -> String {
         let kv = arg.split(separator: " ")
-        guard !kv.isEmpty else { return "ERR" }
+        guard !kv.isEmpty, let vault = Vault.shared.vault else { return "ERR usage" }
         var pass = ""
-        if kv.count > 1, let d = Data(base64Encoded: String(kv[1])) {
-            pass = String(data: d, encoding: .utf8) ?? ""
+        if kv.count > 1, let data = Data(base64Encoded: String(kv[1])) { pass = String(data: data, encoding: .utf8) ?? "" }
+        switch KeyStorage.importKey(vault: vault, path: String(kv[0]), pass: pass) {
+        case .success(let saved):
+            page(KeychainPage.self)?.reload()
+            return "OK \(saved.id)"
+        case .failure: return "ERR key inspection or persistence failed"
         }
-        var k = hb_key_info()
-        let e = pass.withCString {
-            hb_key_inspect_file(String(kv[0]),
-                                pass.isEmpty ? nil : $0, &k) }
-        guard e == HB_OK else { return "ERR \(e.rawValue)" }
-        defer { hb_key_info_clear(&k) }
-        let o = hb_obj_new("key")!
-        let kid = hb_obj_id(o).str
-        let base = URL(fileURLWithPath: String(kv[0]))
-            .deletingPathExtension().lastPathComponent
-        hb_obj_set_str(o, "name", k.comment.str.isEmpty
-                       ? base : k.comment.str)
-        hb_obj_set_str(o, "keytype", k.kind.str)
-        hb_obj_set_int(o, "bits", Int64(k.bits))
-        hb_obj_set_str(o, "fingerprint", k.fingerprint)
-        hb_obj_set_str(o, "public", k.public_line)
-        hb_obj_set_bool(o, "encrypted", k.encrypted)
-        Vault.shared.put(o)
-        if let p = k.private_text {
-            Vault.shared.setSecret(kid, "private", p.str) }
-        // 导入口令不落库：首次使用时询问，由“记住”保存（与 Linux 一致）
-        page(KeychainPage.self)?.reload()
-        return "OK \(kid)"
     }
     private func cmdKcList() -> String {
         var arr: [[String: Any]] = []

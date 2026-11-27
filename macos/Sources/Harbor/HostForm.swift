@@ -805,6 +805,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         a.accessoryView = v
         DialogRegistry.shared.present(alert: a, kind: "kgen",
                                       in: window) { [weak self] ok in
+            defer { pp.stringValue = "" }
             guard ok, let self else { return }
             let t: hb_key_type
             var bits = 0
@@ -816,8 +817,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             }
             let kid = KeyOps.generate(type: t, bits: bits,
                                       name: name.stringValue,
-                                      pass: pp.stringValue)
-            pp.stringValue = ""
+                                      pass: pp.stringValue, source: self)
             self.reloadKeys()
             if let kid, let i = self.keyIds.firstIndex(of: kid) {
                 self.keyP.selectItem(at: i)
@@ -836,6 +836,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         a.accessoryView = pp
         DialogRegistry.shared.present(alert: a, kind: "kimport",
                                       in: window) { [weak self] ok in
+            defer { pp.stringValue = "" }
             guard ok, let self else { return }
             let kid = KeyOps.doImport(path: u.path, pass: pp.stringValue,
                                       window: self.window)
