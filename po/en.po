@@ -6149,3 +6149,15 @@ msgstr "Card view"
 
 msgid "单击查看详情 · 双击连接"
 msgstr "Click for details \u00b7 Double-click to connect"
+
+msgid "确定删除 %@？"
+msgstr "Delete %@?"
+
+msgid "%d 台主机引用它，删除后认证将回退为“未设置”。"
+msgstr "%d hosts reference it. After deletion, authentication will revert to “Not set”."
+
+msgid "保存 Snippet 失败，请重试。输入内容已保留。"
+msgstr "Could not save the snippet. Your input has been kept. Please retry."
+
+msgid "Snippet 已保存"
+msgstr "Snippet saved"

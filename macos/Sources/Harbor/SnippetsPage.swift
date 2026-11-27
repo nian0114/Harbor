@@ -559,27 +559,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         a.addButton(withTitle: L("保存"))
         a.addButton(withTitle: L("取消"))
         a.accessoryView = acc
-        DialogRegistry.shared.present(alert: a, kind: "snip-edit",
-                                      in: window) { [weak self] ok in
-            guard ok, let self else { return }
-            let obj: OpaquePointer?
-            if let existingID {
-                obj = Vault.shared.get(existingID)
-            } else {
-                obj = Vault.shared.newObj("snippet")
-            }
-            guard let obj else { return }
-            defer { hb_obj_free(obj) }
-            // get() also returns tombstones. Never save an edit over a deletion.
-            guard !hb_obj_tombstone(obj) else {
-                NSSound.beep()
-                self.reload()
-                return
-            }
-            hb_obj_set_str(obj, "title",
-                           title.stringValue.isEmpty
-                               ? "snippet" : title.stringValue)
-            hb_obj_set_str(obj, "body", body.string)
+        presentEditor(a) {
             var scope = "global"
             switch scopePop.indexOfSelectedItem {
             case 1:
@@ -593,9 +573,23 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
                 }
             default: break
             }
-            hb_obj_set_str(obj, "scope", scope)
-            hb_obj_set_bool(obj, "run", run.state == .on)
-            Vault.shared.put(obj)
+            return SnippetWrite.save(in: Vault.shared.vault, id: existingID,
+                title: title.stringValue, body: body.string, scope: scope, run: run.state == .on)
+        }
+    }
+
+    private func presentEditor(_ alert: NSAlert, save: @escaping () -> Bool) {
+        DialogRegistry.shared.present(alert: alert, kind: "snip-edit", in: window,
+                                      waitForDismissal: true) { [weak self] confirmed in
+            guard confirmed, let self else { return }
+            guard save() else {
+                // NSAlert has already closed; reuse the same fields for retry.
+                // No success receipt or list reload may discard the draft.
+                alert.informativeText = L("保存 Snippet 失败，请重试。输入内容已保留。")
+                self.presentEditor(alert, save: save)
+                return
+            }
+            OperationFeedback.info(L("Snippet 已保存"), in: self)
             self.reload()
         }
     }
