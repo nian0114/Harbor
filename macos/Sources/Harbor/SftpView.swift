@@ -736,7 +736,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     /// prototype max-width:430 居中列：宽 430，窄 pane 时随 pane 收缩。
     private func pinCenterWidth(_ v: NSView, in parent: NSView) {
         let w = v.widthAnchor.constraint(equalToConstant: 430)
-        w.priority = .defaultHigh
+        // AppKit includes even hidden connection cards in the window's
+        // automatic minimum size. This is a preference, not a 916pt minimum
+        // for the two selection panes (2 * (430 + 28)).
+        w.priority = .init(249)
         NSLayoutConstraint.activate([
             w,
             v.widthAnchor.constraint(lessThanOrEqualTo: parent.widthAnchor,

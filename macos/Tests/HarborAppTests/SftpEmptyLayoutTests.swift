@@ -5,6 +5,19 @@ import XCTest
 
 final class SftpEmptyLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    func testHiddenConnectionCardsDoNotPreventARealWindowFromShrinking() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+            styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let view = SftpView(frame: window.contentView!.bounds)
+        view.autoresizingMask = [.width, .height]; window.contentView!.addSubview(view)
+        for width: CGFloat in [1400, 640, 900, 1400] {
+            window.setContentSize(NSSize(width: width, height: 480))
+            for _ in 0..<5 { window.contentView!.layoutSubtreeIfNeeded() }
+            XCTAssertEqual(window.contentView!.bounds.width, width, accuracy: 0.5)
+            XCTAssertEqual(view.bounds.width, width, accuracy: 0.5)
+        }
+    }
     func testSelectionHintFollowsTheHostListAndWrapsInsideTheScrollDocument() throws {
         let view = SftpView(frame: NSRect(x: 0, y: 0, width: 1400, height: 900))
         for size in [NSSize(width: 1400, height: 900), NSSize(width: 640, height: 300), NSSize(width: 1400, height: 900)] {
