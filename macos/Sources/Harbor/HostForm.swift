@@ -52,6 +52,9 @@ final class HostForm: NSView, NSTextFieldDelegate {
     /// 当前展示的错误集合；无错误的字段错误行整体折叠不占位
     private var errShown: Set<String> = []
     private let content = FlippedView()
+    private let footer = NSView()
+    private let bodyScroll = NSScrollView()
+    private let syncHint = vHintBox(L("保存后凭据将经 E2EE 同步到你的所有设备（FR-11）。"))
     private var chromeBuilt = false
 
     init(frame: NSRect, title: String = "New host") {
@@ -208,8 +211,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         addSubview(head)
 
         // ── .modal-foot：右对齐 取消 + 保存 ──
-        let foot = NSView(frame: NSRect(x: 0, y: 0,
-                                        width: frame.width, height: ModalLayout.footerHeight))
+        let foot = footer
+        foot.frame = NSRect(x: 0, y: 0, width: frame.width, height: ModalLayout.footerHeight)
         foot.autoresizingMask = [.width]
         foot.wantsLayer = true
         foot.layer?.hbBg = "card"
@@ -233,9 +236,17 @@ final class HostForm: NSView, NSTextFieldDelegate {
         foot.addSubview(cancelBtn)
 
         // ── .modal-body：滚动区 ──
-        let scroll = NSScrollView(frame: NSRect(
-            x: 0, y: ModalLayout.footerHeight, width: frame.width,
-            height: max(0, frame.height - ModalLayout.headerHeight - ModalLayout.footerHeight)))
+        syncHint.setAccessibilityIdentifier("hf-sync-hint")
+        syncHint.translatesAutoresizingMaskIntoConstraints = false
+        foot.addSubview(syncHint)
+        NSLayoutConstraint.activate([
+            syncHint.leadingAnchor.constraint(equalTo: foot.leadingAnchor, constant: pad),
+            syncHint.trailingAnchor.constraint(equalTo: foot.trailingAnchor, constant: -pad),
+            syncHint.topAnchor.constraint(equalTo: foot.topAnchor),
+        ])
+        syncHint.subviews.first?.setAccessibilityIdentifier("hf-sync-text")
+
+        let scroll = bodyScroll
         scroll.autoresizingMask = [.width, .height]
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -247,6 +258,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         content.frame = NSRect(x: 0, y: 0, width: frame.width, height: 10)
         scroll.documentView = content
         chromeBuilt = true
+        layoutChrome()
         rebuild()
     }
 
@@ -325,22 +337,6 @@ final class HostForm: NSView, NSTextFieldDelegate {
         } else {
             buildAdvancedDesktop()
         }
-
-        // ── 原型 .hintbox：E2EE 同步提示 ──
-        let w = contentW - pad * 2
-        let hb = NSView(frame: NSRect(x: pad, y: y + 4, width: w, height: 38))
-        hb.wantsLayer = true
-        hb.layer?.cornerRadius = 9
-        hb.layer?.borderWidth = 1
-        hb.layer?.hbBg = "hintBlueBg"
-        hb.layer?.hbBorder = "hintBlueLine"
-        let hl = NSTextField(labelWithString: L("保存后凭据将经 E2EE 同步到你的所有设备（FR-11）。"))
-        hl.font = .systemFont(ofSize: 12)
-        hl.hbText = "hintBlueFg"
-        hl.frame = NSRect(x: 13, y: 10, width: w - 26, height: 18)
-        hb.addSubview(hl)
-        content.addSubview(hb)
-        y += 54
 
         content.frame = NSRect(x: 0, y: 0,
                                width: content.bounds.width, height: y + ModalLayout.bodyInsets.bottom)
@@ -620,11 +616,23 @@ final class HostForm: NSView, NSTextFieldDelegate {
             L("已创建转发规则 127.0.0.1:%d → 127.0.0.1:%d（经 %@）"),
             bport, dport, vname)
     }
+    /// The sync disclosure stays next to Save even when advanced fields scroll.
+    /// Measure its real width so translated or narrow text gets its full height.
+    private func layoutChrome() {
+        footer.frame.size.width = bounds.width
+        for _ in 0..<4 { footer.layoutSubtreeIfNeeded() }
+        let footerHeight = ModalLayout.footerHeight + 20 + ceil(syncHint.fittingSize.height)
+        footer.frame = NSRect(x: 0, y: 0, width: bounds.width, height: footerHeight)
+        bodyScroll.frame = NSRect(x: 0, y: footerHeight, width: bounds.width,
+            height: max(0, bounds.height - ModalLayout.headerHeight - footerHeight))
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         let changed = frame.size != newSize
         let bookmark = window.map { FocusBookmark(window: $0) }
         super.setFrameSize(newSize)
         guard chromeBuilt, changed else { return }
+        layoutChrome()
         content.frame.size.width = newSize.width
         rebuild()
         if let window { _ = bookmark?.restore(in: window, within: self) }
