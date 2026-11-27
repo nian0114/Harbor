@@ -6,6 +6,36 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testVisiblePortDefaultsAndSavedOSFollowProtocolChanges() throws {
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
+        func field(_ id: String) throws -> NSTextField {
+            try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == id })
+        }
+        let port = try field("hf-port"), address = try field("hf-address")
+        XCTAssertEqual(port.stringValue, "22")
+        address.stringValue = "fixture.invalid"
+        form.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: address))
+        var saved: HostRec?
+        form.onSave = { record, _ in saved = record }
+        func save() throws {
+            let button = try XCTUnwrap(descendants(form).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hf-save" })
+            button.performClick(nil)
+        }
+        try save(); XCTAssertEqual(saved?.os, "generic"); XCTAssertEqual(saved?.port, 22)
+        let proto = try XCTUnwrap(descendants(form).compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityIdentifier() == "hf-proto" })
+        proto.selectItem(at: 1)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(proto.action), to: proto.target, from: proto))
+        XCTAssertEqual(port.stringValue, "3389")
+        try save(); XCTAssertEqual(saved?.os, "rdp"); XCTAssertEqual(saved?.proto, "rdp")
+        port.stringValue = "4242"; proto.selectItem(at: 2)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(proto.action), to: proto.target, from: proto))
+        XCTAssertEqual(port.stringValue, "4242")
+        try save(); XCTAssertEqual(saved?.os, "vnc"); XCTAssertEqual(saved?.port, 4242)
+        port.stringValue = "0"
+        form.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: port))
+        let button = try XCTUnwrap(descendants(form).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hf-save" })
+        XCTAssertFalse(button.isEnabled)
+    }
     func testDesktopTunnelInstructionsFollowTheGatewayAndReflowWithTheSwitch() throws {
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 412))
         var host = HostRec(id: ""); host.proto = "rdp"; host.address = "127.0.0.1"; host.port = 3389
