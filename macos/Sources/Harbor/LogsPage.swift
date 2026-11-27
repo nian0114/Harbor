@@ -169,13 +169,10 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 dur: l.pointee.duration_s, saved: l.pointee.saved))
             return true
         }
-        let q = search?.stringValue ?? ""
-        let qq: String? = q.isEmpty ? nil : q
-        (qq ?? "").withCString { qs in
-            _ = hb_vault_log_foreach(v, qq == nil ? nil : qs, desc,
-                                     cb, Unmanaged.passUnretained(self)
-                                        .toOpaque())
-        }
+        // SQL's raw result cannot match the localized labels visible to users.
+        _ = hb_vault_log_foreach(v, nil, desc, cb, Unmanaged.passUnretained(self).toOpaque())
+        rows = rows.filter { LogFormat.matches(query: search?.stringValue ?? "", user: $0.user,
+            host: $0.host, proto: $0.proto, result: $0.result, reason: $0.reason, durationS: $0.dur) }
         if onlySaved { rows = rows.filter { $0.saved } }
         card.table.reloadData()
         card.setRows(rows.count, emptyText: L("无匹配记录"))
@@ -205,7 +202,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             ])
             return wrap
         case "result":
-            let (txt, cls) = LogFormat.result(e.result, durationS: e.dur)
+            let (txt, cls) = LogFormat.displayResult(e.result, reason: e.reason, durationS: e.dur)
             let kind: VPill.Kind
             switch cls {
             case "on": kind = .on

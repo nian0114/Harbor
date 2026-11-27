@@ -100,7 +100,25 @@ public enum LogFormat {
     public static func duration(_ s: Int64) -> String {
         if s < 0 { return L("进行中") }
         if s < 60 { return "\(s)s" }
+        if s >= 3600 { return String(format: "%lldh %02lldm", s / 3600, s % 3600 / 60) }
+        if s % 60 == 0 { return "\(s / 60)m" }
         return "\(s / 60)m \(s % 60)s"
+    }
+    /// Keep the stored outcome intact while exposing recognized failures in the pill.
+    public static func displayResult(_ result: String, reason: String, durationS: Int64) -> (String, String) {
+        let base = self.result(result, durationS: durationS)
+        guard base.1 == "err", let known = reasonMap.first(where: { $0.0 == reason })
+                ?? reasonMap.first(where: { $0.0 == result }),
+              !known.1.isEmpty else { return base }
+        return (known.1, base.1)
+    }
+    public static func matches(query: String, user: String, host: String, proto: String,
+                               result: String, reason: String, durationS: Int64) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return query.isEmpty || [user, host, proto, result, reason,
+            self.result(result, durationS: durationS).0,
+            displayResult(result, reason: reason, durationS: durationS).0,
+            self.reason(reason, result: result)].joined(separator: " ").lowercased().contains(query)
     }
     /// ms 时间戳 → "yyyy-MM-dd HH:mm"（本地时区，对齐 Linux strftime）。
     public static func date(_ ms: Int64) -> String {
