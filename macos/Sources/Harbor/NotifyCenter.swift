@@ -96,10 +96,11 @@ final class NotifyPanel: NSView {
     private let listHost = NSScrollView()
     private let rowsCol = VFlippedStack()
     private let center: NotifyCenter
+    private var headerHeight: CGFloat = 0
 
     init(center: NotifyCenter = .shared) {
         self.center = center
-        super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 460))
+        super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 140))
         wantsLayer = true
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.hbBg = "card"
@@ -112,13 +113,18 @@ final class NotifyPanel: NSView {
         self.shadow = shadow
 
         let head = NSView()
+        head.setAccessibilityIdentifier("notif-header")
         let t = NSTextField(labelWithString: L("通知中心"))
         t.font = .systemFont(ofSize: 13.5, weight: .bold)
         t.hbText = "text"
+        t.setAccessibilityIdentifier("notif-title")
         let read = HBtn(L("全部已读"), style: .ghost, sm: true)
         read.target = self; read.action = #selector(onReadAll)
         let clr = HBtn(L("清空"), style: .ghost, sm: true)
         clr.target = self; clr.action = #selector(onClear)
+        read.usesMeasuredContent = true; clr.usesMeasuredContent = true
+        headerHeight = max(t.intrinsicContentSize.height, read.paddedContentSize.height,
+                           clr.paddedContentSize.height) + 16
         read.setAccessibilityIdentifier("notif-readall")
         clr.setAccessibilityIdentifier("notif-clear")
         [head, t, read, clr, listHost].forEach {
@@ -130,6 +136,7 @@ final class NotifyPanel: NSView {
         listHost.scrollerStyle = .overlay
         listHost.borderType = .noBorder
         listHost.drawsBackground = false
+        listHost.setAccessibilityIdentifier("notif-scroll")
         rowsCol.orientation = .vertical
         rowsCol.alignment = .leading
         rowsCol.spacing = 0
@@ -142,20 +149,20 @@ final class NotifyPanel: NSView {
             head.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             head.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             head.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            head.heightAnchor.constraint(equalToConstant: 42),
+            head.heightAnchor.constraint(equalToConstant: headerHeight),
             t.leadingAnchor.constraint(equalTo: head.leadingAnchor,
                                        constant: 10),
             t.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             clr.trailingAnchor.constraint(equalTo: head.trailingAnchor,
                                           constant: -10),
             clr.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            clr.widthAnchor.constraint(equalToConstant: 46),
-            clr.heightAnchor.constraint(equalToConstant: 26),
+            clr.widthAnchor.constraint(equalToConstant: clr.paddedContentSize.width),
+            clr.heightAnchor.constraint(equalToConstant: clr.paddedContentSize.height),
             read.trailingAnchor.constraint(equalTo: clr.leadingAnchor,
                                            constant: -4),
             read.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            read.widthAnchor.constraint(equalToConstant: 68),
-            read.heightAnchor.constraint(equalToConstant: 26),
+            read.widthAnchor.constraint(equalToConstant: read.paddedContentSize.width),
+            read.heightAnchor.constraint(equalToConstant: read.paddedContentSize.height),
             listHost.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             listHost.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             listHost.topAnchor.constraint(equalTo: head.bottomAnchor),
@@ -173,7 +180,6 @@ final class NotifyPanel: NSView {
             name: .init("hb-notif-changed"), object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
-
     override func layout() {
         super.layout()
         layer?.masksToBounds = false
@@ -225,17 +231,19 @@ final class NotifyPanel: NSView {
         frame.size.width = width
         for _ in 0..<3 { layoutSubtreeIfNeeded() }
         return NSSize(width: width,
-            height: min(maximumHeight, 480, ceil(rowsCol.fittingSize.height) + 58))
+            height: min(maximumHeight, 480, ceil(rowsCol.fittingSize.height) + headerHeight + 16))
     }
     /// 面板外点击 → 关闭（由 MainWindow 的 event monitor 调）。
     func outsideClick() { onClose?() }
 }
 
-private final class NotifRow: NSView {
+final class NotifRow: NSView {
     var onClick: (() -> Void)?
-    private let unread: Bool
-    private var hovered = false { didSet { restyle() } }
+    let notificationID: UUID
+    let unread: Bool
+    private(set) var hovered = false { didSet { restyle() } }
     init(item n: NotifItem) {
+        self.notificationID = n.id
         self.unread = n.unread
         super.init(frame: .zero)
         wantsLayer = true
@@ -255,6 +263,7 @@ private final class NotifRow: NSView {
         default: iconName = "info"; bgToken = "blue"
         }
         let tile = NSView()
+        tile.setAccessibilityIdentifier("notif-row-tile")
         tile.wantsLayer = true
         tile.layer?.cornerRadius = 8
         tile.layer?.hbBg = bgToken
@@ -263,11 +272,14 @@ private final class NotifRow: NSView {
         tile.addSubview(iv)
 
         let t = NSTextField(labelWithString: n.title)
+        t.setAccessibilityIdentifier("notif-row-title")
         t.font = .systemFont(ofSize: 12.5, weight: .semibold)
         t.hbText = "text"
         t.lineBreakMode = .byTruncatingTail
         let b = vWrappedLabel(n.body, font: .systemFont(ofSize: 12), token: "text2", lineHeight: 17.4)
+        b.setAccessibilityIdentifier("notif-row-body")
         let tm = NSTextField(labelWithString: n.time)
+        tm.setAccessibilityIdentifier("notif-row-time")
         tm.font = .systemFont(ofSize: 11)
         tm.hbText = "text3"
         [tile, t, b, tm].forEach {
@@ -283,13 +295,13 @@ private final class NotifRow: NSView {
             tile.heightAnchor.constraint(equalToConstant: 30),
             t.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 10),
             t.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            t.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            t.topAnchor.constraint(equalTo: topAnchor, constant: 10),
             b.leadingAnchor.constraint(equalTo: t.leadingAnchor),
             b.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             b.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 2),
             tm.leadingAnchor.constraint(equalTo: t.leadingAnchor),
             tm.topAnchor.constraint(equalTo: b.bottomAnchor, constant: 3),
-            tm.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
+            tm.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
         ])
         setAccessibilityIdentifier("notif-item")
     }
@@ -297,6 +309,7 @@ private final class NotifRow: NSView {
     override func mouseEntered(with e: NSEvent) { hovered = true }
     override func mouseExited(with e: NSEvent) { hovered = false }
     override func mouseDown(with e: NSEvent) { onClick?() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     private func restyle() {
         layer?.hbBgResolver = { [weak self] in
             guard let self else { return nil }
