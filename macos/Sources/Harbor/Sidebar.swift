@@ -205,12 +205,9 @@ private final class SideItem: NSView {
             ("{ }" as NSString).draw(
                 in: NSRect(x: compact ? bounds.midX - 10 : 10,
                            y: bounds.midY - 8, width: 20, height: 16),
-                withAttributes: [
-                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .bold),
-                    .foregroundColor: tint,
-                    .paragraphStyle: p])
+                withAttributes: hbMonoIconAttributes(tint: tint).merging([.paragraphStyle: p]) { _, new in new })
         } else {
-            hbIcon(iconName, size: 16, tint: tint).draw(
+            hbIcon(iconName, size: IconMetrics.regular, tint: tint).draw(
                 in: NSRect(x: compact ? bounds.midX - 8 : 12,
                            y: bounds.midY - 8, width: 16, height: 16))
         }

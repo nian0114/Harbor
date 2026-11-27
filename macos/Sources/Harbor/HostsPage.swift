@@ -93,7 +93,7 @@ final class HostStore {
 func osTile(_ os: String) -> (icon: String, bg: Theme.RGBA) {
     switch os {
     case "ubuntu": return ("ubuntu", Theme.RGBA(0xe95420))
-    case "local": return ("terminal", Theme.RGBA(0x3b4559))
+    case "local": return ("local", Theme.RGBA(0x3b4559))
     case "vnc": return ("monitor", Theme.RGBA(0x3f8cff))
     case "windows", "rdp": return ("win", Theme.RGBA(0x0f6cbd))
     default: return ("asterisk", Theme.amber)
@@ -157,9 +157,11 @@ final class HBtn: NSButton {
         let s = NSMutableAttributedString()
         if let icon {
             let att = NSTextAttachment()
-            att.image = hbIcon(icon, size: sm ? 12 : 13, tint: fg)
+            let iconSize = sm ? IconMetrics.small : IconMetrics.regular
+            att.image = hbIcon(icon, size: iconSize, tint: fg)
+            att.bounds = NSRect(x: 0, y: 0, width: iconSize, height: iconSize)
             let m = NSMutableAttributedString(attachment: att)
-            m.addAttribute(.baselineOffset, value: -2,
+            m.addAttribute(.baselineOffset, value: sm ? -2 : -3,
                            range: NSRange(location: 0, length: m.length))
             s.append(m)
             s.append(NSAttributedString(string: " "))

@@ -64,14 +64,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         bar.addSubview(strip)
         let side = NSButton()
         side.bezelStyle = .texturedRounded
-        side.image = hbIcon("panel", size: 17, tint: Theme.titlebarText.color)
+        side.image = hbIcon("panel", size: IconMetrics.titlebar, tint: Theme.titlebarText.color)
         side.isBordered = false
         side.frame = NSRect(x: 1324, y: 12, width: 28, height: 28)
         side.autoresizingMask = [.minXMargin]
         side.target = self; side.action = #selector(toggleSidebar)
         bar.addSubview(side)
         bell.bezelStyle = .texturedRounded
-        bell.image = hbIcon("bell", size: 18, tint: Theme.titlebarText.color)
+        bell.image = hbIcon("bell", size: IconMetrics.titlebar, tint: Theme.titlebarText.color)
         bell.isBordered = false
         bell.frame = NSRect(x: 1358, y: 12, width: 28, height: 28)
         bell.autoresizingMask = [.minXMargin]
