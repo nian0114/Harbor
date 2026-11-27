@@ -136,3 +136,5 @@ DEBUG 命令 `export-file <hosts|snippets|forwards|public|known|csv|logs> <path>
 图标回归：`python3 scripts/capture-ui-diff/check-icons.py` 读取原型SVG片段，并编译当前Swift的解析器、图标数据和实际`hbIcon`绘制函数，分别用本地headless Chrome与AppKit生成独立图谱。无需npm包或账号服务；需要Swift、Chrome和Pillow。默认产物位于`.cache/ui-fixes/icon-atlas/`，可用`--out`/`--chrome`调整。覆盖41个共享SVG（含既有Windows图形）、13/16/18/20/26/48pt，共246样本；保留PNG、逐样本bounds、1px范围内未匹配墨迹比例及像素误差、源码hash和浏览器版本。容差是未匹配墨迹≤10%、56×56区域平均归一化像素差≤0.035，不把Core Graphics与Chrome的抗锯齿差异声明为逐像素相同。Back及平台专用额外图标不计入这一包；Local的`>_`和braces另用实际页面及原生字体回归验证。
 
 `seed-hosts` 夹具现按真实OS字段分别创建Ubuntu、generic、RDP、VNC与Local，不再将所有演示主机标为Ubuntu；主机集合仍仅存在当前隔离Vault中。登录设备的laptop接线已改，账号服务缺失仍按既定范围保留未验收。
+
+共享组件回归：`SM-13/38/40/62` 在业务回归前读取实际警告/代码文本、状态Pill、卡片和面板的只读几何/样式，另存`*-components.json`。核对TOFU三色、12pt/19.2pt提示、12.5pt逐字符代码、真实指纹列字号、6px当前色圆点、内层裁剪与外层阴影、标题后12pt间距。`SM-62`额外保留本实例系统窗口的原profile截图和sRGB转换图，采样真实面板边缘外的像素，验证轻阴影确实向下可见；不能只凭shadow参数非零判定。诊断在失败时也保留，以区分状态刷新错误、坐标方向和驱动问题。

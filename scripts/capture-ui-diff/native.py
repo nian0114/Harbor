@@ -492,6 +492,7 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
+    component_evidence = verify_mac_vault_components(n, dev) if n in (13, 38, 40, 62) else {}
     color_evidence = verify_mac_colors(n, dev) if n in (1, 16, 63, 64, 65) else {}
     toast_evidence = verify_mac_toast_presentation(n, dev)
     terminal_evidence = verify_mac_terminal_accessibility(n, dev, data) if n in (16, 25, 27) else {}
@@ -499,6 +500,7 @@ def verify_mac_behavior(n, dev, data, variables):
     field_evidence = verify_mac_host_field_focus(dev) if n == 11 else {}
     sftp_visual_evidence = verify_mac_sftp_visuals(n, dev, data) if n in (49, 55, 56) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
+    result.update(component_evidence)
     result.update(color_evidence)
     result.update(toast_evidence)
     result.update(terminal_evidence)
@@ -526,6 +528,74 @@ def verify_mac_behavior(n, dev, data, variables):
     if n in (4, 45, 69):
         result.update(verify_mac_action_affordances(n, dev, data))
     return result
+
+
+def verify_mac_vault_components(n, dev):
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    key = f'SM-{n:02}'
+    def info(cls): return json.loads(dev('ui-info class=' + cls))
+    evidence = {'boxes':info('VTextBox'), 'text':info('VWrappingLabel'),
+                'panels':info('VPanel'), 'headings':info('VPanelHeading'),
+                'cards':info('VCard') + info('VTableCard'), 'pills':info('VPill')}
+    (out / (key + '-components.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    for row in evidence['text']:
+        if row['monospace']:
+            if row['fontSize'] != 12.5 or row['lineBreakMode'] != 1:
+                raise RuntimeError('Code text lost its 12.5pt character wrapping: ' + str(row))
+        elif not any(abs(row.get('minimumLineHeight', 0)-height) < .01 and
+                     abs(row.get('maximumLineHeight', 0)-height) < .01 for height in (18,19.2)):
+            raise RuntimeError('Multiline hint/subtitle has no explicit line height: ' + str(row))
+    if n == 13:
+        if not any(row.get('backgroundColor') == '#fff7e8' and row.get('borderColor') == '#f3ddb0' for row in evidence['boxes']):
+            raise RuntimeError('The actual TOFU hint did not use the warning palette')
+        if not any(row.get('textColor') == '#8a6116' and row.get('maximumLineHeight') == 19.2 for row in evidence['text']):
+            raise RuntimeError('TOFU text color/line height differs')
+    for surface in evidence['panels'] + evidence['cards']:
+        if surface['masksToBounds'] or surface['shadowRadius'] != 2 or abs(surface['shadowColorAlpha']-.05) > .001 or surface['shadowOpacity'] == 0:
+            raise RuntimeError('Card shadow is clipped or has wrong metrics: ' + str(surface))
+        if surface['class'] != 'VPanel' and not surface['contentClipped']:
+            raise RuntimeError('Table content lost its rounded clipping')
+    for row in evidence['headings']:
+        if row.get('followingSpacing') != 12: raise RuntimeError('Panel heading lost its 12pt following gap')
+    for pill in evidence['pills']:
+        expected = {'#e6f6ee':'#22a06b','#fbe9ea':'#e5484d'}.get(pill.get('backgroundColor'))
+        if expected and (pill.get('pillTextColor') != expected or pill.get('dotColor', expected) != expected):
+            raise RuntimeError('Pill text/dot does not match the semantic color: ' + str(pill))
+    if n == 40 and not any(row.get('backgroundColor') == '#e6f6ee' for row in evidence['pills']):
+        raise RuntimeError('The real listening forward did not show an on pill')
+    if n == 38:
+        fingerprints = [row for row in info('NSTextField') if row.get('text', '').startswith('SHA256:')]
+        if not fingerprints or any(row['fontSize'] != 12.5 for row in fingerprints):
+            raise RuntimeError('Actual Keychain fingerprints do not use the shared 12.5pt mono font')
+    if n == 62:
+        import io
+        from PIL import Image, ImageCms
+        raw = out / (key + '-shadow-screen-native.png')
+        dev.capture_native_window(raw)
+        source = Image.open(raw)
+        profile = source.info.get('icc_profile')
+        if not profile and source.info.get('srgb') is None:
+            raise RuntimeError('Shadow capture has no declared color space')
+        srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+        original = ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+        screen = ImageCms.profileToProfile(source.convert('RGB'), original, srgb, outputMode='RGB')
+        screen = screen.resize((1400,900), Image.Resampling.LANCZOS)
+        screen.save(out / (key + '-shadow-screen-srgb.png'), icc_profile=srgb.tobytes())
+        samples = []
+        for panel in evidence['panels']:
+            x,y,width,height = map(float,re.findall(r'-?\d+(?:\.\d+)?',panel['frame']))
+            bottom = round(900-y); middle = round(x+width/2)
+            if not 0 <= bottom < 885: continue
+            values = [screen.getpixel((middle,bottom+delta)) for delta in range(1,10)]
+            drop = max(sum(values[-1])-sum(value) for value in values[1:5])
+            samples.append({'frame':panel['frame'],'point':[middle,bottom],'below_edge_rgb':values,'sum_rgb_drop':drop})
+        evidence['shadow_profile'] = ImageCms.getProfileDescription(original).strip()
+        evidence['shadow_samples'] = samples
+        (out / (key + '-components.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+        if not any(row['sum_rgb_drop'] >= 3 for row in samples):
+            raise RuntimeError('No shadow ink is visible beyond the actual panel edge: ' + str(samples))
+    (out / (key + '-components.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'shared_component_colors_text_metrics_and_unclipped_shadows':'passed'}
 
 
 def verify_mac_colors(n, dev, out=None):
