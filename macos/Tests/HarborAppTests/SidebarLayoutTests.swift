@@ -1,0 +1,57 @@
+import AppKit
+import XCTest
+import HarborKit
+@testable import Harbor
+
+final class SidebarLayoutTests: XCTestCase {
+    private func all(_ view: NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
+    private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testAccountPressSelectsItsOwnStableRouteBeforeCallingItsOwner() throws {
+        let sidebar = SidebarView(); sidebar.frame = NSRect(x: 0,y: 0,width: 200,height: 500); settle(sidebar)
+        var calls: [Int] = []; sidebar.onSelect = { calls.append($0) }
+        let footer = try XCTUnwrap(all(sidebar).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier()=="sidebar-account" })
+        footer.performClick(nil)
+        let account = try XCTUnwrap(all(sidebar).first { $0.accessibilityIdentifier()=="sidebar-section-8" })
+        XCTAssertEqual(calls,[8]); XCTAssertTrue(account.isAccessibilitySelected())
+        XCTAssertEqual(all(sidebar).filter { $0.accessibilityIdentifier().hasPrefix("sidebar-section-") && $0.isAccessibilitySelected() }.count,1)
+    }
+    func testShortSidebarKeepsFooterOutsideTheScrollableNavigation() throws {
+        let sidebar = SidebarView(); sidebar.frame = NSRect(x: 0,y: 0,width: 200,height: 260); settle(sidebar)
+        let footer = try XCTUnwrap(all(sidebar).first { $0.accessibilityIdentifier()=="sidebar-account" })
+        let scroll = try XCTUnwrap(all(sidebar).compactMap { $0 as? NSScrollView }.first)
+        XCTAssertNil(footer.enclosingScrollView)
+        XCTAssertTrue(sidebar.bounds.contains(footer.frame))
+        XCTAssertGreaterThan(scroll.frame.minY,footer.frame.maxY)
+        XCTAssertEqual(footer.frame.minY,14,accuracy: 0.5)
+        let document = try XCTUnwrap(scroll.documentView)
+        scroll.contentView.scroll(to: NSPoint(x: 0,y: max(0,document.bounds.height-scroll.contentView.bounds.height))); settle(sidebar)
+        let last = try XCTUnwrap(all(sidebar).first { $0.accessibilityIdentifier()=="sidebar-section-8" })
+        XCTAssertTrue(document.visibleRect.intersects(last.frame))
+    }
+    func testSignedOutCopyIsAnInlineSecondaryStateAndRemainsInsideTheChip() throws {
+        let sidebar = SidebarView(); sidebar.frame = NSRect(x: 0,y: 0,width: 200,height: 500); settle(sidebar)
+        let footer = try XCTUnwrap(all(sidebar).first { $0.accessibilityIdentifier()=="sidebar-account" })
+        let state = try XCTUnwrap(all(footer).compactMap { $0 as? NSTextField }.first { $0.stringValue==L("未登录 · 点击登录") })
+        XCTAssertEqual(state.font?.pointSize,11)
+        XCTAssertEqual(state.textColor,Theme.text3.color)
+        XCTAssertTrue(footer.bounds.contains(state.frame))
+    }
+    func testSnippetIconHasInkForBothBracesOnOneLine() throws {
+        let old = Theme.mode; defer { Theme.mode=old; Theme.reapply() }
+        Theme.mode = .light; Theme.reapply()
+        let sidebar = SidebarView(); sidebar.frame = NSRect(x: 0,y: 0,width: 200,height: 500); settle(sidebar)
+        let row = try XCTUnwrap(all(sidebar).first { $0.accessibilityIdentifier()=="sidebar-section-3" })
+        let canvas = try XCTUnwrap(UICaptureBitmap(width: Int(row.bounds.width),height: Int(row.bounds.height)))
+        canvas.paint(row,in: row.bounds)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.png)))
+        func ink(_ range: Range<Int>) -> Int {
+            range.reduce(0) { sum,x in sum+(0..<bitmap.pixelsHigh).filter { y in
+                guard let color=bitmap.colorAt(x: x,y: y)?.usingColorSpace(.sRGB) else { return false }
+                return color.alphaComponent>0.5 && abs(color.redComponent-Theme.text2.r)<0.08
+                    && abs(color.greenComponent-Theme.text2.g)<0.08 && abs(color.blueComponent-Theme.text2.b)<0.08
+            }.count }
+        }
+        XCTAssertGreaterThan(ink(10..<20),2)
+        XCTAssertGreaterThan(ink(23..<34),2)
+    }
+}
