@@ -111,6 +111,9 @@ final class HBtn: NSButton {
     var iconSizeOverride: CGFloat? { didSet { restyle() } }
     var titleText = "" { didSet { restyle() } }
     private var hovered = false
+    var usesMeasuredContent=false { didSet { needsDisplay=true;(cell as? NSButtonCell)?.highlightsBy=[] } }
+    var contentFont: NSFont { .systemFont(ofSize: sm ? 12 : 13,weight: .medium) }
+    var contentIconSize: CGFloat { iconSizeOverride ?? (sm ? IconMetrics.small : IconMetrics.regular) }
     override var isEnabled: Bool {
         didSet { alphaValue = isEnabled ? 1 : 0.45 }
     }
@@ -132,6 +135,26 @@ final class HBtn: NSButton {
     }
     override func mouseEntered(with e: NSEvent) { hovered = true; restyle() }
     override func mouseExited(with e: NSEvent) { hovered = false; restyle() }
+    override func draw(_ dirtyRect: NSRect) {
+        guard usesMeasuredContent else { super.draw(dirtyRect);return }
+        let color: NSColor
+        switch style {
+        case .primary:color = .white
+        case .danger:color=Theme.dyn("red")
+        default:color=Theme.dyn("text")
+        }
+        let text=(titleText as NSString).size(withAttributes: [.font:contentFont])
+        let iconWidth=icon == nil ? 0 : contentIconSize
+        let gap=iconWidth>0 && !titleText.isEmpty ? CGFloat(6) : 0
+        var x=(bounds.width-ceil(text.width)-iconWidth-gap)/2
+        if let icon {
+            hbIcon(icon,size: iconWidth,tint: color).draw(in: NSRect(x: x,y: (bounds.height-iconWidth)/2,width: iconWidth,height: iconWidth))
+            x+=iconWidth+gap
+        }
+        if !titleText.isEmpty {
+            (titleText as NSString).draw(at: NSPoint(x: x,y: (bounds.height-ceil(text.height))/2),withAttributes: [.font:contentFont,.foregroundColor:color])
+        }
+    }
     private func restyle() {
         let fg: NSColor
         switch style {
@@ -154,7 +177,7 @@ final class HBtn: NSButton {
                     .color.cgColor
             }
         }
-        let font = NSFont.systemFont(ofSize: sm ? 12 : 13, weight: .medium)
+        let font = contentFont
         let s = NSMutableAttributedString()
         if let icon {
             let att = NSTextAttachment()
@@ -433,6 +456,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         kk.autoresizingMask = [.minXMargin]
         quickBar.addSubview(kk)
         let cb = HBtn("Connect", sm: true)
+        cb.usesMeasuredContent=true
         cb.target = self; cb.action = #selector(connectSel)
         cb.frame = NSRect(x: qw - 90, y: 6, width: 82, height: 28)
         cb.autoresizingMask = [.minXMargin]
@@ -447,12 +471,14 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         addSubview(bar2)
         let tw = bar2.frame.width
         let nb = HBtn("New host", style: .gray, icon: "plus")
+        nb.usesMeasuredContent=true
         nb.target = self; nb.action = #selector(newHost)
         nb.frame = NSRect(x: 0, y: 1, width: 110, height: 30)
         nb.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         nb.setAccessibilityIdentifier("hosts-new")
         bar2.addSubview(nb)
         let imp = HBtn("▾", style: .gray)
+        imp.usesMeasuredContent=true
         imp.target = self; imp.action = #selector(importMenu(_:))
         imp.frame = NSRect(x: 110, y: 1, width: 30, height: 30)
         imp.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
@@ -466,6 +492,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             NSColor.black.withAlphaComponent(0.08).cgColor
         bar2.addSubview(divider)
         let serial = HBtn("Serial", style: .ghost, icon: "plug")
+        serial.usesMeasuredContent=true
         serial.target = self; serial.action = #selector(serialInfo)
         serial.setAccessibilityIdentifier("hosts-serial")
         serial.frame = NSRect(x: 148, y: 1, width: 88, height: 30)
@@ -1030,6 +1057,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         default:
             let cell=NSView()
             let button=HBtn(L("连接"),sm: true)
+            button.usesMeasuredContent=true
             button.frame=NSRect(origin: NSPoint(x: 14,y: (table.rowHeight-button.paddedContentSize.height)/2),size: button.paddedContentSize)
             button.onTap={ [weak self] in self?.onConnect?(host) };cell.addSubview(button);return cell
         }
