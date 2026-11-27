@@ -1287,9 +1287,16 @@ final class HostCard: NSView {
         tile.layer?.backgroundColor = t.bg.color.cgColor
         tileImg.image = hbIcon(t.icon, size: 20, tint: .white)
         nameL.stringValue = h.label
-        var sub = "\(h.proto), \(h.user.isEmpty ? "—" : h.user)"
-        if !h.group.isEmpty { sub += " · \(h.group)" }
-        subL.stringValue = sub
+        var viaName: String?
+        if h.tunnel == "ssh", !h.via.isEmpty, let gateway = Vault.shared.get(h.via) {
+            if !hb_obj_tombstone(gateway) {
+                let name = hb_obj_get_str(gateway, "name").str
+                viaName = name.isEmpty ? hb_obj_get_str(gateway, "address").str : name
+            }
+            hb_obj_free(gateway)
+        }
+        subL.stringValue = HostPresentation.subtitle(h, viaName: viaName)
+        subL.setAccessibilityIdentifier("host-subtitle-" + h.id)
         tags.forEach { $0.removeFromSuperview() }
         tags = []
         if !h.via.isEmpty || h.tunnel == "ssh" {

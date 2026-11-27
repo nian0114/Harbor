@@ -60,6 +60,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     init(frame: NSRect, title: String = "New host") {
         self.modalTitle = title
         super.init(frame: frame)
+        portF.stringValue = "22"
         build()
         validate()
         NotificationCenter.default.addObserver(self, selector: #selector(dependencyChanged(_:)),
@@ -555,7 +556,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     @objc private func protoChanged() {
         let p = Int(portF.stringValue)
         if portF.stringValue.isEmpty || [0, 22, 3389, 5901].contains(p ?? -1) {
-            portF.stringValue = ""
+            portF.stringValue = selProto == "rdp" ? "3389" : selProto == "vnc" ? "5901" : selProto == "local" ? "0" : "22"
         }
         rebuild(); validate()
     }
@@ -939,7 +940,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             var local = orig ?? h
             local.name = h.name; local.group = h.group
             local.tags = h.tags; local.color = h.color
-            local.proto = "local"; local.port = 0
+            local.proto = "local"; local.port = 0; local.os = "local"
             return local
         }
         let ai = max(0, authP.indexOfSelectedItem)
@@ -952,6 +953,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             ? snippetP.selectedItem?.title ?? "" : ""
         h.keepalive = Int(keepF.stringValue) ?? -1
         h.proto = selProto
+        h.os = HostPresentation.os(for: h.proto, previousProtocol: orig?.proto, previousOS: orig?.os ?? "")
         let dport = Int(portF.stringValue)
         h.port = dport ?? (selProto == "rdp" ? 3389
                            : selProto == "vnc" ? 5901 : 22)
