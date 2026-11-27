@@ -613,27 +613,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
 
     // MARK: 导入导出
     func importJSON(path: String? = nil) {
-        var p = path
-        if p == nil {
-            let op = NSOpenPanel()
-            op.allowedContentTypes = [.json]
-            guard op.runModal() == .OK, let u = op.url else { return }
-            p = u.path
-        }
-        guard let p, let txt = try? String(contentsOfFile: p,
-                                           encoding: .utf8),
-              let v = Vault.shared.vault else { return }
-        var n = 0
-        let ok = txt.withCString {
-            hb_vault_import_json(v, "snippet", $0, &n)
-        }
-        reload()
-        let a = NSAlert()
-        a.messageText = ok == HB_OK
-            ? String(format: L("已导入 %zu 条 Snippet"), n)
-            : L("导入失败")
-        DialogRegistry.shared.present(alert: a, kind: "toast",
-                                      in: window) { _ in }
+        VaultFileActions.importFile(.snippets, from: self, path: path) { [weak self] in self?.reload() }
     }
     func exportJSON(path: String? = nil) {
         VaultFileActions.export(.snippets, from: self, path: path)

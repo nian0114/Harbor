@@ -522,6 +522,25 @@ final class DevServer {
             guard kv.count == 2, let kind = kinds[kv[0]], let root = win?.contentView else { return "ERR usage" }
             VaultFileActions.export(kind, from: root, path: kv[1])
             return "OK"
+        case "import-file":
+            let kv = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            guard kv.count == 2 else { return "ERR usage" }
+            switch kv[0] {
+            case "hosts":
+                guard let p = page(HostsPage.self) else { return "ERR no-page" }
+                p.importJSON(path: kv[1])
+            case "ssh":
+                guard let p = page(HostsPage.self) else { return "ERR no-page" }
+                p.importSSHConfig(path: kv[1])
+            case "snippets":
+                guard let p = page(SnippetsPage.self) else { return "ERR no-page" }
+                p.importJSON(path: kv[1])
+            case "known":
+                guard let p = page(KnownPage.self) else { return "ERR no-page" }
+                p.importFile(path: kv[1])
+            default: return "ERR usage"
+            }
+            return "OK"
         case "logs-saved":
             guard let v = Vault.shared.vault,
                   let id = Int64(arg) else { return "ERR usage" }

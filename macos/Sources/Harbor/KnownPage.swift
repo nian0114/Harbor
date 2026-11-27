@@ -241,38 +241,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private func importBtn() { importFile(path: nil) }
     /// path != nil → 直接导入（dev 钩子；测试只传生成文件，绝不碰真实 ~/.ssh）。
     func importFile(path: String?) {
-        var p = path
-        if p == nil {
-            let op = NSOpenPanel()
-            op.allowsMultipleSelection = false
-            op.directoryURL = URL(fileURLWithPath:
-                NSHomeDirectory() + "/.ssh")
-            guard op.runModal() == .OK, let u = op.url else { return }
-            p = u.path
-        }
-        guard let p, let v = Vault.shared.vault else { return }
-        var r = hb_import_result()
-        let ok = p.withCString { hb_known_import_file(v, $0, &r) }
-        defer { hb_import_result_free(&r) }
-        reload()
-        let a = NSAlert()
-        if ok == HB_OK {
-            a.messageText = String(format: L("已导入 %zu 条，跳过 %zu 条"),
-                                   r.created, r.skipped)
-            if r.nwarn > 0 {
-                var ws = ""
-                for i in 0..<r.nwarn {
-                    ws += (r.warnings?[i].map { String(cString: $0) } ?? "")
-                    ws += "\n"
-                }
-                a.informativeText = ws
-            }
-        } else {
-            a.messageText = L("导入失败（无法读取文件）")
-        }
-        a.addButton(withTitle: L("关闭"))
-        DialogRegistry.shared.present(alert: a, kind: "known-import",
-                                      in: window) { _ in }
+        VaultFileActions.importFile(.knownHosts, from: self, path: path) { [weak self] in self?.reload() }
     }
 
     @objc private func exportBtn() { exportFile(path: nil) }
