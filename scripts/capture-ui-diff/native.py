@@ -548,7 +548,107 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_menu(n,dev))
     if n in (1,7,80):
         result.update(verify_mac_sidebar(n,dev))
+    if n in (4,5,7,8,9,12,120):
+        result.update(verify_mac_hosts(n,dev,data))
     return result
+
+
+def verify_mac_hosts(n,dev,data):
+    """Real geometry and normal window-dispatched clicks, never fake trust/sync."""
+    from PIL import Image
+    out=Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True,exist_ok=True)
+    key=f'SM-{n:02}';evidence={'samples':[]}
+    info=lambda selector:json.loads(dev('ui-info '+selector))
+    rect=lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
+    def inspect():
+        state={'layout':json.loads(dev('ui-layout')),'quickbar':info('id=hosts-quickbar'),
+               'toolbar':info('id=hosts-toolbar'),'grid':info('class=NSCollectionView'),
+               'table':info('id=hosts-table'),'drawer':info('id=host-drawer'),
+               'rows':info('class=HostDrawerRow'),'footer':info('id=drawer-footer')}
+        if state['quickbar']:
+            if rect(state['quickbar'][0]['frame'])[3]!=40:raise RuntimeError('Quickbar is not 40pt tall')
+        for grid in state['grid']:
+            width=grid['clipWidth']-36;item_width,item_height=rect(grid['itemSize'])
+            columns=max(1,int((width+12)//312));used=item_width*columns+12*(columns-1)
+            if item_height!=66 or used>width+.5 or width-used>columns/2+.1:
+                raise RuntimeError('Grid does not fill its actual clip width: '+str(grid))
+        for table in state['table']:
+            if abs(sum(c['width'] for c in table['columns'])-table['clipWidth'])>.5:
+                raise RuntimeError('Hosts columns overflow the actual clip view: '+str(table))
+            if table['columns'][-1]['width']!=86:raise RuntimeError('Host action column width changed')
+        for row in state['rows']:
+            k=rect(row['keyRect']);v=rect(row['valueRect'])
+            if abs(v[0]-k[0]-k[2]-12)>.5:raise RuntimeError('Drawer key/value gap differs')
+            if not row['value']:raise RuntimeError('Drawer has an unexplained blank value: '+str(row))
+        return state
+    def sample(name):
+        state=inspect();p=out/f'{key}-hosts-{name}.png';dev('snapshot-ui '+str(p))
+        size=(state['layout']['viewportWidth'],state['layout']['viewportHeight'])
+        with Image.open(p) as source:
+            if source.size not in (size,tuple(v*2 for v in size)):raise RuntimeError('Hosts PNG does not match actual viewport')
+            image=source.convert('RGB')
+            if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
+        image.save(p);evidence['samples'].append({'name':name,'state':state,'screenshot':str(p.relative_to(out.parents[2]))});return state
+    evidence['initial']=inspect()
+    if n==4:
+        for identifier in ('hosts-mode-list','hosts-mode'):
+            dev('ui-hover id='+identifier);sample(identifier+'-hover');dev('ui-hover id='+identifier+' --leave')
+        for identifier in ('hosts-search','hosts-palette','hosts-connect'):
+            dev('ui-focus id='+identifier);state=sample(identifier+'-focus')
+            box=state['quickbar'][0]
+            if box['haloHidden'] or abs(box['haloColorAlpha']-.15)>.001 or box['haloShadowOpacity']!=0:
+                raise RuntimeError('Quickbar does not track descendant focus with a solid .15 ring')
+        dev('ui-focus id=hosts-sort')
+        grid=info('class=NSCollectionView')[0];host=grid['items'][0]
+        identifier='host-card-'+host['id']
+        dev('ui-hover id='+identifier);sample('card-hover');dev('ui-hover id='+identifier+' --leave')
+        for index in (1,2):
+            dev('ui-pointer-click id='+identifier+' --at 80 30')
+            wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))
+            sample('same-card-open-'+str(index));dev('ui-click id=drawer-close')
+            wait_state(dev,'ui-info id=host-drawer',lambda raw:not json.loads(raw))
+        sample('selected-card-after-leave')
+        for width in (901,900,640,1400):
+            dev(f'resize {width} 900');sample('grid-width-'+str(width))
+        evidence['same_selected_card_reopened_via_window_hit_test']=True
+    if n==5:
+        table=info('id=hosts-table')[0];x,y,w,h=rect(table['rows'][0]['frame'])
+        for index in (1,2):
+            dev(f'ui-pointer-click id=hosts-table --at 60 {y+h/2}')
+            wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))
+            sample('same-row-open-'+str(index));dev('ui-click id=drawer-close')
+            wait_state(dev,'ui-info id=host-drawer',lambda raw:not json.loads(raw))
+        for width in (901,900,640,1400):
+            dev(f'resize {width} 900');sample('list-width-'+str(width))
+        evidence['same_selected_row_reopened_via_window_hit_test']=True
+    if n==8:
+        evidence['sort_focus']=[]
+        for label in ('按名称','按最近连接','按协议'):
+            dev('ui-click id=hosts-sort');wait_state(dev,'ui-menu-info',lambda raw:bool(json.loads(raw)))
+            dev('ui-menu '+label);time.sleep(.1);sample('sort-'+str(info('id=hosts-sort')[0]['selected']))
+            evidence['sort_focus'].append(json.loads(dev('ui-focus-info')))
+            if evidence['sort_focus'][-1].get('id')!='hosts-sort':raise RuntimeError('Sort selection lost focus')
+    if n==9:
+        sample('drawer-fields')
+        dev('resize 640 480');sample('drawer-short');dev('ui-scroll id=drawer-body-scroll --edge bottom');sample('drawer-short-bottom')
+        dev('resize 1400 900');dev('ui-click id=drawer-close')
+        address='.'.join(['a'*48,'b'*48,'c'*48,'d'*48,'example','invalid'])
+        raw=dev('mkobj host|name=Long drawer fixture|proto=ssh|address='+address+'|user='+('user-'*16)+'|port=2200')
+        identifier=re.search(r'[0-9a-fA-F-]{36}',raw).group(0)
+        dev('select-sidebar 0');dev('host-sel '+identifier)
+        wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))
+        dev('resize 640 480');state=sample('long-values-short')
+        row=next(row for row in state['rows'] if row['id']=='drawer-row-address')
+        if row['value']!=address or rect(row['frame'])[3]<50:raise RuntimeError('Long drawer address was truncated instead of wrapped')
+        dev('ui-scroll id=drawer-body-scroll --edge bottom');sample('long-values-bottom')
+        dev('resize 1400 900');dev('ui-click id=drawer-close')
+    if n==12:
+        if info('id=host-drawer'):raise RuntimeError('Editing left a stale drawer under the sheet')
+        sample('editor-single-layer')
+    if n in (7,120):sample('geometry')
+    (out/f'{key}-hosts.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'hosts_measured_geometry_and_normal_routes':'passed','hosts_samples':len(evidence['samples'])}
 
 
 def verify_mac_sidebar(n, dev):

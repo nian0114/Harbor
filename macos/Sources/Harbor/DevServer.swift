@@ -258,6 +258,7 @@ final class DevServer {
             let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-click": return cmdUIClick(arg)
+        case "ui-pointer-click": return cmdUIPointerClick(arg)
         case "ui-hover": return cmdUIHover(arg)
         case "ui-focus":
             guard let view = captureViews(arg).first, let window = view.window
@@ -908,6 +909,45 @@ final class DevServer {
                     item["maximumLineHeight"] = paragraph.maximumLineHeight
                 }
             }
+            if let collection=view as? NSCollectionView,let layout=collection.collectionViewLayout as? NSCollectionViewFlowLayout {
+                item["itemSize"]=NSStringFromSize(layout.itemSize)
+                item["clipWidth"]=collection.enclosingScrollView?.contentView.bounds.width ?? 0
+                item["items"]=(0..<collection.numberOfItems(inSection: 0)).compactMap { index -> [String: Any]? in
+                    let path=IndexPath(item: index,section: 0)
+                    guard let card=collection.item(at: path) as? HostCardItem,let host=card.host else { return nil }
+                    return ["id":host.id,"label":host.label,"proto":host.proto,"selected":card.isSelected,
+                        "frame":NSStringFromRect(layout.layoutAttributesForItem(at: path)?.frame ?? .zero)]
+                }
+            }
+            if let table=view as? NSTableView,table.accessibilityIdentifier()=="hosts-table" {
+                item["rowHeight"]=table.rowHeight;item["rowCount"]=table.numberOfRows
+                item["headerHeight"]=table.headerView?.bounds.height ?? 0
+                item["clipWidth"]=table.enclosingScrollView?.contentView.bounds.width ?? 0
+                item["columns"]=table.tableColumns.map { ["id":$0.identifier.rawValue,"width":$0.width] as [String: Any] }
+                item["rows"]=(0..<table.numberOfRows).map { ["index":$0,"frame":NSStringFromRect(table.rect(ofRow: $0))] as [String: Any] }
+            }
+            if let card=view as? HostCard {
+                item["selected"]=card.selected
+                item["shadowRadius"]=card.layer?.shadowRadius ?? 0
+                item["shadowOpacity"]=card.layer?.shadowOpacity ?? 0
+                item["shadowOffset"]=NSStringFromSize(card.layer?.shadowOffset ?? .zero)
+                item["borderColor"]=colorHex(card.layer?.borderColor)
+            }
+            if let button=view as? HBtn {
+                item["paddedSize"]=NSStringFromSize(button.paddedContentSize)
+                item["backgroundColor"]=colorHex(button.layer?.backgroundColor)
+            }
+            if let button=view as? HostModeButton {
+                item["selected"]=button.selected;item["hovered"]=button.hovered
+                item["backgroundColor"]=colorHex(button.layer?.backgroundColor)
+            }
+            if let sort=view as? SortSel { item["selected"]=sort.selected;item["items"]=sort.items }
+            if let row=view as? HostDrawerRow {
+                item["key"]=row.keyLabel.stringValue;item["value"]=row.valueLabel.stringValue
+                item["keyRect"]=NSStringFromRect(row.keyLabel.alignmentRect(forFrame: row.keyLabel.frame))
+                item["valueRect"]=NSStringFromRect(row.valueLabel.alignmentRect(forFrame: row.valueLabel.frame))
+                item["last"]=row.last
+            }
             if let sidebar = view as? SidebarView { item["compact"] = sidebar.compact }
             if let row = view as? SideItem {
                 item["route"] = row.index; item["text"] = row.title
@@ -1103,6 +1143,39 @@ final class DevServer {
         if leaving { view.mouseExited(with: event); return "OK" }
         view.mouseEntered(with: event)
         view.mouseMoved(with: event)
+        return "OK"
+    }
+    /// Send app-local pointer events through the real window hit test and
+    /// gesture recognizers. Queue mouseUp first because AppKit controls may
+    /// synchronously track until release. No global input or AX automation.
+    private func cmdUIPointerClick(_ argument: String) -> String {
+        let double=argument.hasSuffix(" --double")
+        let selector=double ? String(argument.dropLast(9)) : argument
+        let parts=selector.components(separatedBy: " --at ")
+        guard let view=captureViews(parts[0]).first,let window=view.window else { return "ERR no visible view" }
+        var local=NSPoint(x: view.bounds.midX,y: view.bounds.midY)
+        if parts.count==2 {
+            let coordinates=parts[1].split(separator: " ").compactMap { Double($0) }
+            guard coordinates.count==2 else { return "ERR expected x y" }
+            local=NSPoint(x: coordinates[0],y: coordinates[1])
+        }
+        guard view.bounds.contains(local) else { return "ERR point outside visible view" }
+        let point=view.convert(local,to: nil)
+        DispatchQueue.main.async {
+            window.makeKeyAndOrderFront(nil)
+            for count in 1...(double ? 2 : 1) {
+                let time=ProcessInfo.processInfo.systemUptime
+                guard let down=NSEvent.mouseEvent(with: .leftMouseDown,location: point,modifierFlags: [],timestamp: time,
+                    windowNumber: window.windowNumber,context: nil,eventNumber: count,clickCount: count,pressure: 1),
+                    let up=NSEvent.mouseEvent(with: .leftMouseUp,location: point,modifierFlags: [],timestamp: time+0.001,
+                    windowNumber: window.windowNumber,context: nil,eventNumber: count,clickCount: count,pressure: 0) else { return }
+                NSApp.postEvent(up,atStart: true)
+                window.sendEvent(down)
+                // Views that do not enter a tracking loop leave the release
+                // queued. Drain that exact release before the next click.
+                if let release=NSApp.nextEvent(matching: .leftMouseUp,until: Date(),inMode: .default,dequeue: true) { window.sendEvent(release) }
+            }
+        }
         return "OK"
     }
     private func cmdUIClick(_ selector: String) -> String {
