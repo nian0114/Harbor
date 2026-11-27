@@ -691,6 +691,33 @@ static void test_full_wipe_atomic(void)
     CHECK_EQ_INT(hb_vault_wipe(NULL), HB_ERR_INVALID);
 }
 
+/* Schema invalidation can let prepare succeed, then fail on step/reprepare.
+ * Never publish a header-only file or a partial object list as a success. */
+static void test_export_read_failure(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    sqlite3 *db = NULL;
+    char *text = NULL;
+    hb_obj **objects = NULL;
+    size_t n = 0;
+    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_exec(db, "ALTER TABLE logs RENAME TO unavailable_logs", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_log_export_csv(v, &text), HB_ERR_DB);
+    CHECK(text == NULL); free(text); text = NULL;
+    CHECK_EQ_INT(hb_vault_log_export_json(v, &text), HB_ERR_DB);
+    CHECK(text == NULL); free(text); text = NULL;
+    CHECK_EQ_INT(sqlite3_exec(db, "ALTER TABLE objects RENAME TO unavailable_objects", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_export_json(v, "snippet", &text), HB_ERR_DB);
+    CHECK(text == NULL); free(text); text = NULL;
+    CHECK_EQ_INT(hb_vault_list(v, "host", &objects, &n), HB_ERR_DB);
+    CHECK(objects == NULL); CHECK_EQ_INT(n, 0);
+    CHECK_EQ_INT(hb_hosts_export_json(v, &text), HB_ERR_DB);
+    CHECK(text == NULL); free(text); text = NULL;
+    CHECK_EQ_INT(hb_known_export_text(v, &text), HB_ERR_DB);
+    CHECK(text == NULL); free(text);
+    sqlite3_close(db); hb_vault_close(v);
+}
+
 int main(void)
 {
     mk_tmp();
@@ -721,6 +748,8 @@ int main(void)
     test_strv_and_copy();       rm_tmp();
     mk_tmp();
     test_full_wipe_atomic();    rm_tmp();
+    mk_tmp();
+    test_export_read_failure(); rm_tmp();
 
     fprintf(stderr, "%d checks, %d failures\n", hb_t_checks, hb_t_failures);
     TEST_RETURN();
