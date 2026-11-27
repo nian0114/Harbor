@@ -133,9 +133,10 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.setRows((filtered ?? items).count, emptyText: L("无匹配条目"))
     }
     private func applyFilter() {
-        let q = (search?.stringValue ?? "").lowercased()
+        let q = (search?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         filtered = q.isEmpty ? nil : items.filter {
             hb_obj_get_str($0, "host").str.lowercased().contains(q)
+                || hb_obj_get_str($0, "keytype").str.lowercased().contains(q)
                 || hb_obj_get_str($0, "fingerprint").str
                     .lowercased().contains(q)
         }
