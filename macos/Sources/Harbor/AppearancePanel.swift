@@ -6,7 +6,7 @@ import HarborKit
 final class AppearancePanel: NSView {
     override var isFlipped: Bool { true }
     private let v = Vault.shared
-    private let terminal = TerminalView()
+    private let terminal = TerminalView(preview: true)
     private let previewWrap = NSView()
     private let previewBar = NSView()
     private let previewStatus = NSView()
@@ -17,8 +17,8 @@ final class AppearancePanel: NSView {
     private let previewTermL = NSTextField(labelWithString: "xterm-256color")
     private let previewScrollL = NSTextField(labelWithString: L("scrollback 10,000 行"))
     private let settings = AppearanceSettingsView()
-    private let fontSize = NSSlider(value: 13, minValue: 10, maxValue: 20, target: nil, action: nil)
-    private let lineHeight = NSSlider(value: 1.5, minValue: 1.2, maxValue: 2, target: nil, action: nil)
+    private let fontSize = appearanceSlider(value: 13, min: 10, max: 20)
+    private let lineHeight = appearanceSlider(value: 1.5, min: 1.2, max: 2)
     private let sizeLabel = vLabel("")
     private let heightLabel = vLabel("")
     private let autoSw = VSwitch(frame: .zero)
@@ -62,6 +62,7 @@ final class AppearancePanel: NSView {
             let row = NSStackView(views: Array(themes[pair..<min(pair + 2, themes.count)]))
             row.distribution = .fillEqually
             row.spacing = 10
+            if #available(macOS 14, *) { row.clipsToBounds = false }
             choices.append(row)
         }
         fontSize.numberOfTickMarks = 11
@@ -75,12 +76,15 @@ final class AppearancePanel: NSView {
         heightLabel.font = .monospacedSystemFont(ofSize: 12.5, weight: .bold)
         heightLabel.hbText = "blue"
         for (title, value, slider) in [(L("字号"), sizeLabel, fontSize),
-                                       (L("行高"), heightLabel, lineHeight)] {
+                                       (L("行距"), heightLabel, lineHeight)] {
             let tl = vLabel(title, head: true)
+            tl.font = .systemFont(ofSize: 12.5, weight: .semibold)
             tl.hbText = "text2"
             let row = NSStackView(views: [tl, NSView(), value])
             row.spacing = 8
+            if let previous = choices.arrangedSubviews.last { choices.setCustomSpacing(14, after: previous) }
             choices.append(row)
+            choices.setCustomSpacing(8, after: row)
             slider.isContinuous = true
             slider.target = self
             slider.action = #selector(changeMetric)
@@ -91,14 +95,28 @@ final class AppearancePanel: NSView {
         let autoTxt = NSStackView()
         autoTxt.orientation = .vertical; autoTxt.spacing = 2; autoTxt.alignment = .leading
         autoTxt.translatesAutoresizingMaskIntoConstraints = false
-        let autoTitle = vLabel("Autocomplete  BETA")
+        let autoTitle = vLabel("Autocomplete")
         autoTitle.font = .systemFont(ofSize: 13)
+        let beta = NSView()
+        beta.wantsLayer = true; beta.layer?.cornerRadius = 4
+        beta.layer?.borderWidth = 1; beta.layer?.hbBorder = "line"
+        let betaLabel = vLabel("BETA"); betaLabel.font = .systemFont(ofSize: 9.5); betaLabel.hbText = "text3"
+        betaLabel.translatesAutoresizingMaskIntoConstraints = false
+        beta.addSubview(betaLabel)
+        NSLayoutConstraint.activate([
+            betaLabel.leadingAnchor.constraint(equalTo: beta.leadingAnchor, constant: 5),
+            betaLabel.trailingAnchor.constraint(equalTo: beta.trailingAnchor, constant: -5),
+            betaLabel.topAnchor.constraint(equalTo: beta.topAnchor, constant: 1),
+            betaLabel.bottomAnchor.constraint(equalTo: beta.bottomAnchor, constant: -1),
+        ])
+        let titleRow = NSStackView(views: [autoTitle, beta]); titleRow.spacing = 6
+        titleRow.alignment = .centerY
         let autoSub = vWrappedLabel(L("基于 Shell History 的本地补全，历史不出设备"),
             font: .systemFont(ofSize: 11.5), token: "text3")
         autoTxt.setClippingResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        autoTxt.addArrangedSubview(autoTitle); autoTxt.addArrangedSubview(autoSub)
+        autoTxt.addArrangedSubview(titleRow); autoTxt.addArrangedSubview(autoSub)
         autoSub.widthAnchor.constraint(equalTo: autoTxt.widthAnchor).isActive = true
         autoSw.isOn = v.settingsBool("autocomplete", false)
         autoSw.setAccessibilityIdentifier("appearance-autocomplete")
@@ -111,11 +129,13 @@ final class AppearancePanel: NSView {
             autoTxt.leadingAnchor.constraint(equalTo: autoRow.leadingAnchor),
             autoTxt.topAnchor.constraint(equalTo: autoRow.topAnchor),
             autoTxt.bottomAnchor.constraint(equalTo: autoRow.bottomAnchor),
-            autoTxt.trailingAnchor.constraint(equalTo: autoSw.leadingAnchor, constant: -8),
+            autoTxt.trailingAnchor.constraint(equalTo: autoSw.leadingAnchor, constant: -10),
             autoSw.trailingAnchor.constraint(equalTo: autoRow.trailingAnchor),
             autoSw.centerYAnchor.constraint(equalTo: autoRow.centerYAnchor),
         ])
+        choices.setCustomSpacing(16, after: lineHeight)
         choices.append(autoRow)
+        choices.setCustomSpacing(16, after: autoRow)
 
         let reset = HBtn(L("恢复默认"), sm: true, icon: "refresh")
         reset.setAccessibilityIdentifier("appearance-reset")
@@ -191,19 +211,14 @@ final class AppearancePanel: NSView {
             stRow.bottomAnchor.constraint(equalTo: previewStatus.bottomAnchor, constant: -5),
         ])
 
-        terminal.heightAnchor.constraint(equalToConstant: 220).isActive = true
+        previewWrap.setAccessibilityIdentifier("appearance-preview")
+        previewWrap.heightAnchor.constraint(equalToConstant: 300).isActive = true
+        previewBar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        previewStatus.heightAnchor.constraint(equalToConstant: 25).isActive = true
         terminal.setAccessibilityLabel(L("实时预览"))
-        if let vt = hb_vt_new(8, 72, 0) {
-            let sample = "\u{1b}[2mWelcome to Ubuntu 24.04 LTS\u{1b}[0m\r\n"
-                + "\u{1b}[32mdemo@host\u{1b}[0m:~$ make test\r\n"
-                + "\u{1b}[2mRunning tests…\u{1b}[0m\r\n"
-                + "\u{1b}[32m✔ All tests passed\u{1b}[0m\r\n"
-                + "\u{1b}[32mdemo@host\u{1b}[0m:~$ "
-            sample.withCString { hb_vt_feed(vt, $0, sample.utf8.count) }
-            terminal.extVt = vt
-        }
+        terminal.onSizeChange = { [weak self] _, _ in self?.refreshPreviewGrid() }
         let pstack = VFlippedStack(views: [previewBar, terminal, previewStatus])
-        pstack.orientation = .vertical; pstack.spacing = 0
+        pstack.orientation = .vertical; pstack.spacing = 0; pstack.distribution = .fill
         pstack.translatesAutoresizingMaskIntoConstraints = false
         previewWrap.addSubview(pstack)
         NSLayoutConstraint.activate([
@@ -231,6 +246,20 @@ final class AppearancePanel: NSView {
         refreshPreview()
     }
 
+    private func refreshPreviewGrid() {
+        guard terminal.rows() > 0, terminal.cols() > 0 else { return }
+        if let previous = terminal.extVt { terminal.extVt = nil; hb_vt_free(previous) }
+        guard let vt = hb_vt_new(Int32(terminal.rows()), Int32(terminal.cols()), 100) else { return }
+        let sample = "\u{1b}[2mWelcome to Ubuntu 24.04.4 LTS\u{1b}[0m\r\n"
+            + "nian@10.88.2.11:~$ ai-task\r\n"
+            + "\u{1b}[2m⠸ Applying edits to src/server.c …\u{1b}[0m\r\n"
+            + "\u{1b}[32m✔ Task completed — 3 files changed, tests green.\u{1b}[0m\r\n"
+            + "\u{1b}[32mnian@10.88.2.11:~$ \u{1b}[0m\u{1b}[1 q"
+        sample.withCString { hb_vt_feed(vt, $0, sample.utf8.count) }
+        terminal.extVt = vt
+        terminal.poke()
+    }
+
     deinit {
         if let vt = terminal.extVt {
             terminal.extVt = nil
@@ -244,7 +273,7 @@ final class AppearancePanel: NSView {
         terminal.fontName = preferences.fontName
         terminal.fontSize = preferences.fontSize
         terminal.lineHeight = preferences.lineHeight
-        terminal.cursorStyle = Int(v.setting("cursor_style") ?? "0") ?? 0
+        terminal.cursorStyle = 1
         terminal.theme = theme
         previewBar.layer?.backgroundColor = theme.bar.color.cgColor
         previewStatus.layer?.backgroundColor = theme.bar.color.cgColor
@@ -558,53 +587,6 @@ final class AppearancePanel: NSView {
 
 private final class AppearanceSettingsView: NSView {
     override var isFlipped: Bool { true }
-}
-
-private final class AppearanceThemeButton: NSButton {
-    private let theme: TermTheme
-    override var isFlipped: Bool { false }
-    override var intrinsicContentSize: NSSize { NSSize(width: 136, height: 65) }
-
-    init(theme: TermTheme) {
-        self.theme = theme
-        super.init(frame: .zero)
-        title = theme.name
-        isBordered = false
-        setButtonType(.onOff)
-        setAccessibilityLabel(theme.name)
-        heightAnchor.constraint(equalToConstant: 65).isActive = true
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let on = state == .on
-        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11)
-        Theme.card.color.setFill()
-        outline.fill()
-        outline.lineWidth = on ? 1.5 : 1
-        (on ? Theme.blue : Theme.line).color.setStroke()
-        outline.stroke()
-        let sample = NSRect(x: 7, y: 26, width: max(0, bounds.width - 14), height: 33)
-        theme.bg.color.setFill()
-        NSBezierPath(roundedRect: sample, xRadius: 7, yRadius: 7).fill()
-        let mono = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
-        ("demo@host:~$" as NSString).draw(at: NSPoint(x: 13, y: 43),
-                                         withAttributes: [.font: mono, .foregroundColor: theme.cursor.color])
-        ("✔ Tests passed" as NSString).draw(at: NSPoint(x: 13, y: 29),
-                                           withAttributes: [.font: mono, .foregroundColor: theme.dim.color])
-        let fg = on ? Theme.blue.color : Theme.text.color
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: fg,
-        ]
-        (theme.name as NSString).draw(at: NSPoint(x: 10, y: 5), withAttributes: attrs)
-        if on {
-            let nw = (theme.name as NSString).size(withAttributes: attrs).width
-            hbIcon("check", size: 12, tint: fg).draw(
-                in: NSRect(x: 14 + nw, y: 7, width: 12, height: 12))
-        }
-    }
 }
 
 // ---------- 快捷键捕获按钮 ----------

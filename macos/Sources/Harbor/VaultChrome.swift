@@ -34,8 +34,13 @@ final class VPanel: NSStackView {
 
     func append(_ view: NSView) {
         view.translatesAutoresizingMaskIntoConstraints = false
+        if view.accessibilityIdentifier() == "panel-subtitle", let heading = arrangedSubviews.last as? VPanelHeading {
+            // h4 margin-bottom 12 plus p-sub margin-top -8.
+            setCustomSpacing(4, after: heading)
+        }
         addArrangedSubview(view)
         if view is VPanelHeading { setCustomSpacing(12, after: view) }
+        if view.accessibilityIdentifier() == "panel-subtitle" { setCustomSpacing(12, after: view) }
         view.widthAnchor.constraint(equalTo: widthAnchor, constant: -36).isActive = true
     }
 }

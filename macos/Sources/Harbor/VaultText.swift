@@ -48,5 +48,7 @@ func vWrappedLabel(_ text: String, font: NSFont, token: String,
 }
 
 func vPanelSubtitle(_ text: String) -> NSTextField {
-    vWrappedLabel(text, font: .systemFont(ofSize: 12), token: "text3", lineHeight: 18)
+    let label = vWrappedLabel(text, font: .systemFont(ofSize: 12), token: "text3", lineHeight: 18)
+    label.setAccessibilityIdentifier("panel-subtitle")
+    return label
 }

@@ -130,19 +130,22 @@ final class TerminalView: NSView, NSTextInputClient {
     private var accessibilityTimer: Timer?
     private var accessibilityLastText = ""
     private var cursorOn = true
+    let isPreview: Bool
+    var cursorBlinkPeriod: TimeInterval { isPreview ? 1.1 : 1.06 }
     private var flashUntil = Date.distantPast
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    init() {
+    init(preview: Bool = false) {
+        isPreview = preview
         super.init(frame: .zero)
         rebuildFont()
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
         setAccessibilityLabel(L("终端命令输入"))
         setAccessibilityIdentifier("terminal-input")
-        blinkTimer = Timer.scheduledTimer(withTimeInterval: 0.53,
+        blinkTimer = Timer.scheduledTimer(withTimeInterval: cursorBlinkPeriod/2,
                                         repeats: true) { [weak self] _ in
             self?.cursorOn.toggle()
             self?.dirty = true
@@ -150,6 +153,9 @@ final class TerminalView: NSView, NSTextInputClient {
         }
     }
     required init?(coder: NSCoder) { nil }
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: isPreview ? .arrow : .iBeam)
+    }
     deinit { blinkTimer?.invalidate(); redrawTimer?.invalidate(); accessibilityTimer?.invalidate() }
 
     private func rebuildFont() {
@@ -181,6 +187,17 @@ final class TerminalView: NSView, NSTextInputClient {
     func cols() -> Int { geom.cols(in: bounds.width) }
 
     #if DEBUG
+    var appearanceInfo: [String: Any] {
+        ["requestedFont": fontName, "resolvedFont": font.fontName,
+         "fontSize": fontSize, "lineHeight": lineHeight,
+         "naturalFontHeight": font.ascender-font.descender+font.leading,
+         "cellWidth": geom.cellW, "cellHeight": geom.cellH,
+         "rows": rows(), "cols": cols(), "isPreview": isPreview,
+         "readOnly": session == nil && !extWritable,
+         "sessionID": session?.inputIdentity.uuidString ?? "",
+         "cursorBlinkPeriod": cursorBlinkPeriod, "cursorOn": cursorOn,
+         "theme": theme.id]
+    }
     func gridInfo() -> String {
         snapshot()
         var out = "rows=\(gridRows) cols=\(gridCols) scrollOff=\(scrollOff) sb=\(sbCount) grid=\(grid.count) cur=(\(curRow),\(curCol))\n"
@@ -552,16 +569,16 @@ final class TerminalView: NSView, NSTextInputClient {
         let style = curShape == 0 ? Int32(cursorStyle) : curShape
         switch style {
         case 2:
-            guard !curBlink || cursorOn else { return }
+            guard !(curBlink || isPreview) || cursorOn else { return }
             theme.cursor.color.setFill()
             ctx.fill(CGRect(x: r.minX, y: r.maxY - 2,
                             width: r.width, height: 2))
         case 3:
-            guard !curBlink || cursorOn else { return }
+            guard !(curBlink || isPreview) || cursorOn else { return }
             theme.cursor.color.setFill()
             ctx.fill(CGRect(x: r.minX, y: r.minY, width: 2, height: r.height))
         default:
-            if !curBlink || cursorOn {
+            if !(curBlink || isPreview) || cursorOn {
                 theme.cursor.color.withAlphaComponent(0.85).setFill()
                 ctx.fill(r)
                 // 反色重绘光标下的字符（含宽字符两列）

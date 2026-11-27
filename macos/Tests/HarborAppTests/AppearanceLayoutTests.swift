@@ -1,0 +1,102 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class AppearanceLayoutTests: XCTestCase {
+    private var saved: OpaquePointer?
+    override func setUpWithError() throws {
+        XCTAssertEqual(hb_vault_settings(Vault.shared.vault, &saved), HB_OK)
+        XCTAssertTrue(TerminalPreferences.reset(in: Vault.shared.vault))
+    }
+    override func tearDown() {
+        if let saved { _ = hb_vault_put(Vault.shared.vault, saved); hb_obj_free(saved) }
+        saved = nil
+    }
+    private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    private func fixture() -> (NSWindow, AppearancePanel) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let panel = AppearancePanel(); panel.frame = window.contentView!.bounds
+        window.contentView!.addSubview(panel)
+        for _ in 0..<4 { window.contentView!.layoutSubtreeIfNeeded() }
+        return (window, panel)
+    }
+    func testThemeSelectionHasAnExternalThreePointHaloAndRemainsSingle() throws {
+        let (window, panel) = fixture(); defer { window.close() }
+        let buttons = descendants(panel).compactMap { $0 as? AppearanceThemeButton }
+        XCTAssertEqual(buttons.count, 4)
+        XCTAssertEqual(buttons.map { $0.theme.name }.last, "Paper Light")
+        for button in buttons {
+            XCTAssertEqual(button.frame.height, 96, accuracy: 0.5)
+            XCTAssertEqual(button.previewRect.height, 52)
+            XCTAssertEqual(button.previewRect.minX, 9.5)
+            let halo = try XCTUnwrap(button.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+            XCTAssertEqual(halo.lineWidth, 3)
+            XCTAssertEqual(halo.strokeColor?.alpha ?? 0, 0.14, accuracy: 0.001)
+            XCTAssertEqual(button.layer?.masksToBounds, false)
+        }
+        for button in buttons + [buttons[3]] {
+            button.performClick(nil)
+            XCTAssertEqual(buttons.filter { $0.state == .on }.count, 1)
+            XCTAssertEqual(button.state, .on)
+            XCTAssertEqual(Vault.shared.setting("theme"), button.theme.id)
+        }
+    }
+    func testPreviewUsesActualReadOnlyVTAtThreeHundredPoints() throws {
+        let (window, panel) = fixture(); defer { window.close() }
+        let preview = try XCTUnwrap(descendants(panel).first { $0.accessibilityIdentifier() == "appearance-preview" })
+        let terminal = try XCTUnwrap(descendants(preview).compactMap { $0 as? TerminalView }.first)
+        XCTAssertEqual(preview.bounds.height, 300, accuracy: 0.5)
+        XCTAssertEqual(terminal.bounds.height, 233, accuracy: 0.5)
+        XCTAssertTrue(terminal.isPreview)
+        XCTAssertEqual(terminal.cursorBlinkPeriod, 1.1)
+        XCTAssertNil(terminal.session)
+        XCTAssertFalse(terminal.extWritable)
+        let text = try XCTUnwrap(terminal.accessibilityValue() as? String)
+        XCTAssertTrue(text.contains("nian@10.88.2.11:~$ ai-task"))
+        XCTAssertTrue(text.contains("src/server.c"))
+        XCTAssertTrue(text.contains("3 files changed, tests green."))
+    }
+    func testSubtitleSpacingAndNativeSliderQuantization() throws {
+        let (window, panel) = fixture(); defer { window.close() }
+        let controls = descendants(panel).compactMap { $0 as? NSSlider }
+        XCTAssertEqual(controls.count, 2)
+        XCTAssertTrue(controls.allSatisfy { !$0.isVertical })
+        XCTAssertEqual(controls[0].numberOfTickMarks, 11)
+        XCTAssertEqual(controls[1].numberOfTickMarks, 9)
+        XCTAssertEqual(controls[1].minValue, 1.2)
+        XCTAssertEqual(controls[1].maxValue, 2)
+        XCTAssertEqual(controls[1].closestTickMarkValue(toValue: 1.76), 1.8, accuracy: 0.001)
+        XCTAssertTrue(controls.allSatisfy { $0.isContinuous && $0.allowsTickMarkValuesOnly && $0.cell is AppearanceSliderCell })
+        let card = try XCTUnwrap(descendants(panel).compactMap { $0 as? VPanel }.first)
+        XCTAssertEqual(card.customSpacing(after: card.arrangedSubviews[0]), 4)
+        XCTAssertEqual(card.customSpacing(after: card.arrangedSubviews[1]), 12)
+    }
+    func testSliderRightArrowIncreasesByOneDiscreteTick() throws {
+        let (window, panel) = fixture(); defer { window.close() }
+        let slider = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSSlider }.first)
+        slider.doubleValue = 17
+        window.makeFirstResponder(slider)
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
+        slider.keyDown(with: event)
+        XCTAssertEqual(slider.doubleValue, 18)
+        XCTAssertEqual(Vault.shared.setting("font_size"), "18")
+    }
+    func testAssistAutocompleteLabelUsesForegroundAcrossThemes() throws {
+        let panel = AssistPanel()
+        let button = try XCTUnwrap(descendants(panel).compactMap { $0 as? TBtn }.first {
+            $0.accessibilityIdentifier() == "assist-tab-auto" })
+        button.performClick(nil)
+        for theme in TermTheme.all {
+            panel.applyTheme(theme)
+            let label = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSTextField }.first {
+                $0.accessibilityIdentifier() == "assist-autocomplete-label" })
+            XCTAssertEqual(label.textColor, theme.fg.color)
+        }
+    }
+}
