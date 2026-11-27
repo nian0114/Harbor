@@ -567,6 +567,8 @@ def verify_mac_modal_geometry(n, dev):
             raise RuntimeError('Modal close control lost header padding: ' + str((root, close)))
         if not scroll['documentFlipped']:
             raise RuntimeError('Modal body must scroll from its visual top')
+        if n == 11 and not info('text=地址必填'):
+            raise RuntimeError('Host validation message disappeared during modal reflow')
         return {'root':root, 'close':close, 'title':title, 'body_scroll':scroll, 'layout':layout,
                 'windows':json.loads(dev('ui-windows'))}
 

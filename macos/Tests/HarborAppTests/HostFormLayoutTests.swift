@@ -7,6 +7,27 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testValidationMessagesSurviveNarrowAndWideReflow() throws {
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
+        let port = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first {
+            $0.accessibilityIdentifier() == "hf-port" })
+        port.stringValue = "0"
+        form.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: port))
+        func visibleMessages() -> Set<String> {
+            Set(descendants(form).compactMap { $0 as? NSTextField }.filter {
+                !$0.isHidden && $0.textColor == Theme.red.color && !$0.stringValue.isEmpty
+            }.map(\.stringValue))
+        }
+        let original = visibleMessages()
+        XCTAssertEqual(original.count, 2)
+        for width: CGFloat in [320, 520] {
+            form.setFrameSize(NSSize(width: width, height: 412)); settle(form)
+            XCTAssertEqual(visibleMessages(), original)
+            let save = try XCTUnwrap(descendants(form).compactMap { $0 as? NSButton }.first {
+                $0.accessibilityIdentifier() == "hf-save" })
+            XCTAssertFalse(save.isEnabled)
+        }
+    }
     func testLongGeneratedForwardReceiptReflowsWithoutPushingIntoTheNextSection() throws {
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
         var host = HostRec(id: ""); host.proto = "rdp"; host.address = "127.0.0.1"; host.port = 3389
