@@ -579,6 +579,9 @@ def verify_mac_sidebar(n, dev):
         if sum(row['selected'] for row in rows)!=1:raise RuntimeError('Sidebar does not have exactly one selected route')
         for row in rows:
             slot=rect(row['iconSlot']); text=rect(row['textRect']); width=rect(row['frame'])[2]
+            visible_width=rect(nav['documentVisibleRect'])[2]
+            if abs(width-visible_width)>.5 or slot[0]<0 or slot[0]+slot[2]>visible_width+.5:
+                raise RuntimeError('A native scrollbar clips the sidebar icon slot: '+str((row,nav)))
             if slot[2:]!=[18,16] or abs(slot[0]-(width/2-9 if compact else 12))>.5 or text[0]!=40 or row['fontSize']!=13.5:
                 raise RuntimeError('Sidebar row icon slot or text inset differs: '+str(row))
         labels=[] if compact else [info('id=sidebar-account-name')[0],info('id=sidebar-account-status')[0]]

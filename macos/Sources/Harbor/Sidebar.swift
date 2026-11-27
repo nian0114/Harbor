@@ -64,8 +64,13 @@ final class SidebarView: NSView {
         let offset = navigation.contentView.bounds.origin.y
         let height = CGFloat(orderedItems.count)*SideItem.rowHeight+CGFloat(max(0,orderedItems.count-1))*2
         document.frame = NSRect(x: 0,y: 0,width: width,height: height)
+        // macOS may reserve a legacy scrollbar gutter even when overlay
+        // was requested. Fit rows to the actual clip view, especially at 62pt.
+        navigation.tile()
+        let navigationWidth = navigation.contentView.bounds.width
+        document.frame.size.width = navigationWidth
         for (index,row) in orderedItems.enumerated() {
-            row.frame = NSRect(x: 0,y: CGFloat(index)*(SideItem.rowHeight+2),width: width,height: SideItem.rowHeight)
+            row.frame = NSRect(x: 0,y: CGFloat(index)*(SideItem.rowHeight+2),width: navigationWidth,height: SideItem.rowHeight)
         }
         navigation.contentView.scroll(to: NSPoint(x: 0,y: min(offset,max(0,height-navigation.contentSize.height))))
         navigation.reflectScrolledClipView(navigation.contentView)
