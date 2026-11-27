@@ -507,19 +507,7 @@ final class ConnCtl {
         f.hbText = "text"
         f.translatesAutoresizingMaskIntoConstraints = false
         f.setAccessibilityIdentifier("prompt-secret")
-        let box = NSView()
-        box.wantsLayer = true
-        box.layer?.cornerRadius = 8
-        box.layer?.borderWidth = 1
-        box.layer?.hbBg = "tableHead"
-        box.layer?.hbBorder = "line"
-        box.addSubview(f)
-        NSLayoutConstraint.activate([
-            box.heightAnchor.constraint(equalToConstant: 36),
-            f.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12),
-            f.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12),
-            f.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-        ])
+        let box = formField(f)
         m.addBody(box)
 
         let remRow = NSStackView()

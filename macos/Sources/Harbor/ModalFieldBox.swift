@@ -3,7 +3,7 @@ import HarborKit
 
 /// .field input/select wrapper. Observe first responder rather than taking
 /// over the control's delegate, which owns validation and native editing.
-final class ModalFieldBox: NSView {
+class ModalFieldBox: NSView {
     private let halo = CALayer()
     private var windowObserver: NSObjectProtocol?
     private var editingObservers: [NSObjectProtocol] = []
@@ -20,6 +20,7 @@ final class ModalFieldBox: NSView {
         layer?.hbBorder = "line"
         halo.cornerRadius = 11
         halo.borderWidth = 3
+        halo.actions = ["borderColor": NSNull(), "hidden": NSNull(), "bounds": NSNull(), "position": NSNull()]
         halo.hbBorderResolver = { Theme.blue.color.withAlphaComponent(0.13).cgColor }
         halo.isHidden = true
         layer?.addSublayer(halo)
@@ -64,6 +65,7 @@ final class ModalFieldBox: NSView {
         guard let responder = window?.firstResponder else { applyFocus(false); return }
         func owns(_ view: NSView) -> Bool {
             guard !view.isHiddenOrHasHiddenAncestor else { return false }
+            if let control = view as? NSControl, !control.isEnabled { return false }
             if let control = view as? NSControl, control.isEnabled,
                control.currentEditor() === responder { return true }
             if view === responder { return true }
@@ -74,10 +76,12 @@ final class ModalFieldBox: NSView {
     }
     private func applyFocus(_ focused: Bool) {
         guard focused != isInputFocused else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
         isInputFocused = focused
         layer?.hbBorder = focused ? "blue" : "line"
         halo.isHidden = !focused
         needsLayout = true
+        CATransaction.commit()
     }
     deinit {
         if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }

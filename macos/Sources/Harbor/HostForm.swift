@@ -82,28 +82,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
     /// 原型 .field-box：圆角 8、tableHead 底、line 描边、聚焦蓝框。
     private func styleInput(_ tf: NSTextField, placeholder: String = "",
                             h: CGFloat = 36) -> NSView {
-        let box = ModalFieldBox(frame: NSRect(x: 0, y: 0, width: 100, height: h))
-        tf.isBordered = false
-        tf.drawsBackground = false
-        tf.focusRingType = .none
-        tf.font = .systemFont(ofSize: 13)
-        tf.hbText = "text"
-        tf.placeholderString = placeholder
-        tf.lineBreakMode = .byTruncatingTail
-        tf.frame = NSRect(x: 12, y: (h - 18) / 2, width: 76, height: 18)
-        tf.autoresizingMask = [.width]
-        box.addSubview(tf)
-        return box
+        formField(tf, placeholder: placeholder, height: h)
     }
 
     private func styleSelect(_ pop: NSPopUpButton, h: CGFloat = 36) -> NSView {
-        let box = ModalFieldBox(frame: NSRect(x: 0, y: 0, width: 100, height: h))
-        pop.isBordered = false
-        pop.font = .systemFont(ofSize: 13)
-        pop.frame = NSRect(x: 6, y: (h - 24) / 2, width: 88, height: 24)
-        pop.autoresizingMask = [.width]
-        box.addSubview(pop)
-        return box
+        formField(pop, height: h)
     }
 
     private func makeLabel(_ t: String) -> NSTextField {
