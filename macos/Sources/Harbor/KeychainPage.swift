@@ -285,7 +285,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func generate(type t: hb_key_type, bits: Int,
                   name: String, pass: String, confirm: Bool = false) {
         _ = KeyOps.generate(type: t, bits: bits, name: name, pass: pass,
-                            confirm: confirm)
+                            confirm: confirm, source: self)
         reload()
     }
 
@@ -505,68 +505,49 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 /// 密钥生成/导入（KeychainPage 与 HostForm 内联复用）。返回新 key id。
 enum KeyOps {
     @discardableResult
-    static func generate(type t: hb_key_type, bits: Int,
-                         name: String, pass: String,
-                         confirm: Bool = false) -> String? {
-        var k = hb_key_info()
-        let e = name.withCString { nm in
-            hb_key_generate(t, Int32(bits),
-                            name.isEmpty ? nil : nm, &k)
-        }
-        guard e == HB_OK else { NSSound.beep(); return nil }
-        defer { hb_key_info_clear(&k) }
-        let o = hb_obj_new("key")!
-        let kid = hb_obj_id(o).str
-        hb_obj_set_str(o, "name", name.isEmpty ? k.comment.str : name)
-        hb_obj_set_str(o, "keytype", k.kind.str)
-        hb_obj_set_str(o, "kind", k.kind.str)
-        hb_obj_set_int(o, "bits", Int64(k.bits))
-        hb_obj_set_str(o, "fingerprint", k.fingerprint)
-        hb_obj_set_str(o, "public", k.public_line)
-        hb_obj_set_bool(o, "confirm", confirm)
-        hb_obj_set_str(o, "created",
-            "\(Int64(Date().timeIntervalSince1970))")
-        Vault.shared.put(o)
-        if let p = k.private_text {
-            Vault.shared.setSecret(kid, "private", p.str)
-        }
-        if !pass.isEmpty {
-            Vault.shared.setSecret(kid, "passphrase", pass)
-        }
-        return kid
-    }
-    @discardableResult
-    static func doImport(path: String, pass: String,
-                         window: NSWindow?) -> String? {
-        var k = hb_key_info()
-        let e = pass.withCString { pp in
-            hb_key_inspect_file(path, pass.isEmpty ? nil : pp, &k) }
-        guard e == HB_OK else {
-            let a = NSAlert()
-            a.messageText = e.rawValue == HB_ERR_PASSPHRASE.rawValue
-                ? L("口令错误或需要口令") : L("无法识别密钥文件")
-            a.addButton(withTitle: L("确定"))
-            if let w = window { a.beginSheetModal(for: w) { _ in } }
+    static func generate(type: hb_key_type, bits: Int, name: String, pass: String,
+                         confirm: Bool = false, source: NSView? = nil) -> String? {
+        guard let vault = Vault.shared.vault else {
+            if let source { OperationFeedback.info(L("Vault 尚未就绪，无法保存密钥"), in: source, kind: .err) }
             return nil
         }
-        defer { hb_key_info_clear(&k) }
-        let o = hb_obj_new("key")!
-        let kid = hb_obj_id(o).str
-        let base = URL(fileURLWithPath: path)
-            .deletingPathExtension().lastPathComponent
-        hb_obj_set_str(o, "name",
-                       k.comment.str.isEmpty ? base : k.comment.str)
-        hb_obj_set_str(o, "keytype", k.kind.str)
-        hb_obj_set_str(o, "kind", k.kind.str)
-        hb_obj_set_int(o, "bits", Int64(k.bits))
-        hb_obj_set_str(o, "fingerprint", k.fingerprint)
-        hb_obj_set_str(o, "public", k.public_line)
-        hb_obj_set_bool(o, "encrypted", k.encrypted)
-        Vault.shared.put(o)
-        if let p = k.private_text {
-            Vault.shared.setSecret(kid, "private", p.str)
+        return report(KeyStorage.generate(vault: vault, type: type, bits: bits,
+            name: name, pass: pass, confirm: confirm), importing: false, in: source)
+    }
+    @discardableResult
+    static func doImport(path: String, pass: String, window: NSWindow?) -> String? {
+        guard let vault = Vault.shared.vault else {
+            if let source = window?.contentView {
+                OperationFeedback.info(L("Vault 尚未就绪，无法保存密钥"), in: source, kind: .err)
+            }
+            return nil
         }
-        // 导入口令不落库：首次使用时询问，由“记住”保存（与 Linux 一致）
-        return kid
+        return report(KeyStorage.importKey(vault: vault, path: path, pass: pass),
+                      importing: true, in: window?.contentView)
+    }
+    private static func report(_ result: Result<KeyStorage.Saved, KeyStorage.Failure>,
+                               importing: Bool, in source: NSView?) -> String? {
+        switch result {
+        case .success(let saved):
+            if let source {
+                var text = String(format: importing
+                    ? L("密钥「%@」已导入本地 Vault") : L("密钥「%@」已生成并保存到本地 Vault"), saved.name)
+                if importing && saved.sourceEncrypted {
+                    text += "\n" + L("源口令不会保存，使用时按需询问并验证。")
+                }
+                OperationFeedback.info(text, in: source, kind: .ok)
+            }
+            return saved.id
+        case .failure(let error):
+            let text: String
+            switch error {
+            case .generation: text = L("密钥生成失败，请重试或更换算法。")
+            case .inspection(let code):
+                text = code == HB_ERR_PASSPHRASE ? L("口令错误或需要口令") : L("无法识别或读取私钥文件")
+            case .persistence: text = L("密钥未保存：无法写入 Vault，请检查可用空间或权限后重试。")
+            }
+            if let source { OperationFeedback.info(text, in: source, kind: .err) }
+            return nil
+        }
     }
 }

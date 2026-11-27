@@ -6027,3 +6027,31 @@ msgstr "%d import warnings"
 #: macos/Sources/Harbor/VaultFileActions.swift
 msgid "查看警告"
 msgstr "View warnings"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "Vault 尚未就绪，无法保存密钥"
+msgstr "The Vault is not ready to save keys"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "密钥「%@」已导入本地 Vault"
+msgstr "Imported key “%@” into the local Vault"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "密钥「%@」已生成并保存到本地 Vault"
+msgstr "Generated key “%@” and saved it to the local Vault"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "源口令不会保存，使用时按需询问并验证。"
+msgstr "The source passphrase is not saved; it will be requested and verified when needed."
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "密钥生成失败，请重试或更换算法。"
+msgstr "Key generation failed. Try again or choose another algorithm."
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "无法识别或读取私钥文件"
+msgstr "Could not recognize or read the private key file"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "密钥未保存：无法写入 Vault，请检查可用空间或权限后重试。"
+msgstr "Key not saved: could not write to the Vault. Check available space or permissions and try again."
