@@ -102,6 +102,26 @@ final class M2bFormatTests: XCTestCase {
         XCTAssertEqual(LogFormat.duration(-1), L("进行中"))
         XCTAssertEqual(LogFormat.duration(7), "7s")
         XCTAssertEqual(LogFormat.duration(75), "1m 15s")
+        XCTAssertEqual(LogFormat.duration(2160), "36m")
+        XCTAssertEqual(LogFormat.duration(3720), "1h 02m")
+        XCTAssertEqual(LogFormat.duration(8040), "2h 14m")
+    }
+
+    func testLogSearchMatchesVisibleOutcomesAndRawReasons() {
+        func matches(_ query: String, result: String = "error", reason: String = "auth_failed", duration: Int64 = 0) -> Bool {
+            LogFormat.matches(query: query, user: "Alice", host: "Web-1", proto: "SSH/Tunnel",
+                result: result, reason: reason, durationS: duration)
+        }
+        for query in [" alice ", "WEB-1", "ssh/tunnel", "AUTH_FAILED", L("认证失败"), L("失败"), " \n "] {
+            XCTAssertTrue(matches(query), query)
+        }
+        XCTAssertTrue(matches(L("成功"), result: "ok", reason: "", duration: -1))
+        XCTAssertFalse(matches(L("进行中"), result: "ok", reason: "", duration: -1))
+        XCTAssertFalse(matches("absent"))
+        XCTAssertEqual(LogFormat.displayResult("error", reason: "auth_failed", durationS: 0).0, L("认证失败"))
+        XCTAssertEqual(LogFormat.displayResult("auth_failed", reason: "server rejected credentials", durationS: 0).0, L("认证失败"))
+        XCTAssertEqual(LogFormat.displayResult("error", reason: "unknown detail", durationS: 0).0, L("失败"))
+        XCTAssertEqual(LogFormat.displayResult("ok", reason: "auth_failed", durationS: -1).0, L("成功"))
     }
 
     // ---- KnownFormat ----
