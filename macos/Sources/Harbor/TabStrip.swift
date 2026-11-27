@@ -3,7 +3,7 @@ import CHarbor
 import HarborKit
 
 // ---------- 标签条（自绘，对齐 prototype .tabstrip/.tab）----------
-// 内容定宽 tab：icon 13 + 标题 13px + 瞬时点 + ×；h34 圆角 8 间距 6；
+// 内容定宽 tab：icon14 + 标题13 + 瞬时点 + 13pt关闭图；h34/r8/gap6。
 // 会话 tab 激活 = 绿（term.active），Vault/SFTP = 灰蓝；hover 白 6%。
 final class TabStrip: NSView {
     var tabs: [TermTab] = [] { didSet { revealSelected() } }
@@ -12,8 +12,8 @@ final class TabStrip: NSView {
     var onClose: ((Int) -> Void)?
     var onNew: (() -> Void)?
     var onReorder: ((Int, Int) -> Void)?
-    let newButton = NSButton()
-    private let overflowButton = NSButton()
+    let newButton = TitlebarIconButton()
+    private let overflowButton = TitlebarIconButton()
     private var scrollOffset: CGFloat = 0
     private var dragID: UUID?
     private var hoverIdx: Int?
@@ -22,11 +22,6 @@ final class TabStrip: NSView {
 
     override var isFlipped: Bool { true }
 
-    private static let tabH: CGFloat = 34
-    private static let gap: CGFloat = 6
-    private static let padX: CGFloat = 12
-    private static let innerGap: CGFloat = 7
-    private static let minW: CGFloat = 84
     private static let titleFont = NSFont.systemFont(ofSize: 13)
 
     /// 会话页（term/workspace/connect）激活走绿色；pinned/远程桌面/共享观看走灰蓝。
@@ -52,13 +47,11 @@ final class TabStrip: NSView {
             [.font: TabStrip.titleFont]).width
     }
     private func idealW(_ t: TermTab) -> CGFloat {
-        var w = TabStrip.padX * 2 + 13 + TabStrip.innerGap + titleW(t)
-        if dot(t) != nil { w += 8 + TabStrip.innerGap }
-        if t.closable { w += 15 + TabStrip.innerGap }
-        return ceil(w)
+        TabItemLayout.idealWidth(titleWidth: titleW(t),hasDot: dot(t) != nil,closable: t.closable)
     }
     override init(frame: NSRect) {
         super.init(frame: frame)
+        setAccessibilityIdentifier("tab-strip")
         for (button, icon, identifier, label, action) in [
             (newButton, "plus", "tab-new", L("新建标签页"), #selector(newTab)),
             (overflowButton, "chevron-d", "tab-overflow", L("所有会话标签页"), #selector(showOverflow))
@@ -72,6 +65,11 @@ final class TabStrip: NSView {
             button.target = self; button.action = action
             addSubview(button)
         }
+        newButton.image = nil
+        newButton.title = "+"
+        newButton.font = NSFont(name: "Arial",size: 19) ?? .systemFont(ofSize: 19)
+        newButton.contentTintColor = Theme.titlebarText.color
+        newButton.imagePosition = .noImage
         overflowButton.isHidden = true
     }
     required init?(coder: NSCoder) { nil }
@@ -152,7 +150,7 @@ final class TabStrip: NSView {
     private func refreshHover(_ p: NSPoint) {
         let layout = geometry
         let idx = layout.hit(p)
-        let close = idx.map { tabs[$0].closable && p.x > layout.rects[$0].maxX - 24 } ?? false
+        let close = idx.flatMap { contentLayout($0,rect: layout.rects[$0]).close }?.contains(p) ?? false
         if idx != hoverIdx || close != hoverClose {
             hoverIdx = idx; hoverClose = close; needsDisplay = true
         }
@@ -199,30 +197,14 @@ final class TabStrip: NSView {
             }
             let fg = (sel && term) ? Theme.tabTermFg.color
                                    : Theme.titlebarText.color
-            var x = rc.minX + TabStrip.padX
-            // 图标 14px
-            let img = hbIcon(icon(t), size: 14,
-                             tint: fg.withAlphaComponent(0.9))
-            img.draw(in: NSRect(x: x, y: rc.midY - 7,
-                                width: 14, height: 14))
-            x += 14 + TabStrip.innerGap
-            // 关闭 ×（右侧固定位）
-            let closeW: CGFloat = t.closable ? 15 + TabStrip.innerGap : 0
-            let dotW: CGFloat = dot(t) != nil ? 8 + TabStrip.innerGap : 0
-            // 标题（截断）
-            let tw = max(0, rc.width - TabStrip.padX * 2 - 13 -
-                         TabStrip.innerGap - closeW - dotW)
+            let item = contentLayout(i,rect: rc)
+            hbIcon(icon(t),size: 14,tint: fg.withAlphaComponent(0.9)).draw(in: item.icon)
             let para = NSMutableParagraphStyle()
             para.lineBreakMode = .byTruncatingTail
-            (t.title as NSString).draw(
-                in: NSRect(x: x, y: rc.midY - 8, width: tw, height: 17),
-                withAttributes: [.font: TabStrip.titleFont,
-                                 .foregroundColor: fg,
-                                 .paragraphStyle: para])
-            x += tw + TabStrip.innerGap
+            (t.title as NSString).draw(in: item.title,
+                withAttributes: [.font: TabStrip.titleFont,.foregroundColor: fg,.paragraphStyle: para])
             // 瞬时点（共享蓝 / watch 绿红琥珀）
-            if let d = dot(t) {
-                let dr = NSRect(x: x, y: rc.midY - 4, width: 8, height: 8)
+            if let d = dot(t), let dr = item.dot {
                 let sh = NSShadow()
                 sh.shadowColor = d.color
                 sh.shadowBlurRadius = 6
@@ -232,31 +214,28 @@ final class TabStrip: NSView {
                 d.color.setFill()
                 NSBezierPath(ovalIn: dr).fill()
                 NSGraphicsContext.restoreGraphicsState()
-                x += 8 + TabStrip.innerGap
             }
             // 关闭 ×
-            if t.closable {
-                let cr = NSRect(x: rc.maxX - TabStrip.padX - 15,
-                                y: rc.midY - 8, width: 15, height: 16)
+            if let close = item.close {
                 if i == hoverIdx && hoverClose {
                     NSColor.white.withAlphaComponent(0.12).setFill()
-                    NSBezierPath(roundedRect: cr.insetBy(dx: -2, dy: -1),
-                                 xRadius: 4, yRadius: 4).fill()
+                    NSBezierPath(roundedRect: close,xRadius: 4,yRadius: 4).fill()
                 }
-                hbIcon("x", size: 11, tint: fg.withAlphaComponent(
-                    i == hoverIdx && hoverClose ? 1 : 0.5)).draw(
-                    in: NSRect(x: cr.midX - 5.5, y: cr.midY - 5.5,
-                               width: 11, height: 11))
+                hbIcon("x",size: 13,tint: fg.withAlphaComponent(
+                    i == hoverIdx && hoverClose ? 1 : 0.5)).draw(in: close.insetBy(dx: 2,dy: 2))
             }
             NSGraphicsContext.restoreGraphicsState()
         }
+    }
+    private func contentLayout(_ index: Int,rect: NSRect) -> TabItemLayout {
+        TabItemLayout(rect: rect,hasDot: dot(tabs[index]) != nil,closable: tabs[index].closable)
     }
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let layout = geometry
         guard let index = layout.hit(point) else { return }
         let tab = tabs[index]
-        if tab.closable && point.x > layout.rects[index].maxX - 24 { onClose?(index); return }
+        if contentLayout(index,rect: layout.rects[index]).close?.contains(point) == true { onClose?(index); return }
         onSelect?(index)
         if tab.closable { dragID = tab.id }
     }
