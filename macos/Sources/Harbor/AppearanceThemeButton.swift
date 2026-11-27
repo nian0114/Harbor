@@ -6,12 +6,15 @@ import HarborKit
 final class AppearanceThemeButton: NSButton {
     let theme: TermTheme
     private let halo = CAShapeLayer()
+    private var heightConstraint: NSLayoutConstraint!
+    private var previewHeight: CGFloat = 52
+    private let lines = ["nian@host:~$ ai-task", "✔ Task completed (6.1s)"]
     static let height: CGFloat = 96
     var previewRect: NSRect {
-        NSRect(x: 9.5, y: 9.5, width: max(0, bounds.width-19), height: 52)
+        NSRect(x: 9.5, y: 9.5, width: max(0, bounds.width-19), height: previewHeight)
     }
     override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: 136, height: Self.height) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 136, height: previewHeight+44) }
     override var state: NSControl.StateValue {
         didSet { updateHalo(); needsDisplay = true }
     }
@@ -23,7 +26,7 @@ final class AppearanceThemeButton: NSButton {
         setButtonType(.onOff)
         setAccessibilityLabel(theme.name)
         setAccessibilityIdentifier("appearance-theme-" + theme.id)
-        toolTip = theme.name
+        toolTip = ([theme.name] + lines).joined(separator: "\n")
         wantsLayer = true
         layer?.masksToBounds = false
         if #available(macOS 14, *) { clipsToBounds = false }
@@ -31,17 +34,40 @@ final class AppearanceThemeButton: NSButton {
         halo.lineWidth = 3
         halo.strokeColor = Theme.RGBA(0x2f7cf6, 0.14).color.cgColor
         layer?.addSublayer(halo)
-        heightAnchor.constraint(equalToConstant: Self.height).isActive = true
+        heightConstraint = heightAnchor.constraint(equalToConstant: Self.height)
+        heightConstraint.isActive = true
         updateHalo()
     }
     required init?(coder: NSCoder) { nil }
     override func layout() {
         super.layout()
+        if bounds.width > 50 {
+            let heights = textHeights(width: max(1, previewRect.width-22))
+            let required = max(52, heights.reduce(0,+)+3+20)
+            if abs(required-previewHeight) > 0.5 {
+                previewHeight = required
+                heightConstraint.constant = required+44
+                invalidateIntrinsicContentSize()
+                needsDisplay = true
+            }
+        }
         halo.frame = bounds
         halo.path = CGPath(roundedRect: bounds.insetBy(dx: -1.5, dy: -1.5),
             cornerWidth: 12.5, cornerHeight: 12.5, transform: nil)
     }
     private func updateHalo() { halo.isHidden = state != .on }
+    private var previewParagraph: NSParagraphStyle {
+        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byWordWrapping
+        return paragraph
+    }
+    private func textHeights(width: CGFloat) -> [CGFloat] {
+        lines.map { text in
+            ceil((text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin,.usesFontLeading], attributes: [
+                    .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular),
+                    .paragraphStyle: previewParagraph]).height)
+        }
+    }
     override func draw(_ dirtyRect: NSRect) {
         let selected = state == .on
         let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75),
@@ -52,13 +78,14 @@ final class AppearanceThemeButton: NSButton {
         let sample = previewRect
         theme.bg.color.setFill()
         NSBezierPath(roundedRect: sample, xRadius: 8, yRadius: 8).fill()
-        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
         let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-        for (index, text, color) in [(0, "nian@host:~$ ai-task", theme.cursor),
-                                      (1, "✔ Task completed (6.1s)", theme.dim)] {
+        let heights = textHeights(width: max(1,sample.width-22))
+        var textY = sample.minY+10
+        for (index, text, color) in [(0, lines[0], theme.cursor), (1, lines[1], theme.dim)] {
             (text as NSString).draw(in: NSRect(x: sample.minX+11,
-                y: sample.minY+10+CGFloat(index)*16, width: max(0, sample.width-22), height: 13),
-                withAttributes: [.font: font, .foregroundColor: color.color, .paragraphStyle: paragraph])
+                y: textY, width: max(0, sample.width-22), height: heights[index]),
+                withAttributes: [.font: font, .foregroundColor: color.color, .paragraphStyle: previewParagraph])
+            textY += heights[index]+3
         }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
