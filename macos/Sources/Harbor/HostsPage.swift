@@ -1246,6 +1246,7 @@ final class HostCard: NSView {
         nameL.frame = NSRect(x: 65, y: 14, width: textW, height: 18)
         subL.frame = NSRect(x: 65, y: 34, width: textW, height: 16)
         layoutTags()
+        vUpdateSurfaceShadow(self,radius: 10)
     }
     private func layoutTags() {
         let total=tags.reduce(CGFloat(0)) { $0+$1.frame.width+7 }
@@ -1279,14 +1280,21 @@ final class HostCard: NSView {
         if e.clickCount>1 { onGo?(host) } else { onOpen?(host) }
     }
     private func updateStyle() {
-        let hot = hovered
-        layer?.hbBorderResolver = { [weak self] in
-            (self?.hovered == true
-                ? Theme.cardHover : Theme.RGBA(0, 0)).color.cgColor
-        }
-        layer?.shadowOpacity = hot ? 0.09 : 0.05
-        layer?.shadowRadius = hot ? 14 : 2
-        layer?.shadowOffset = CGSize(width: 0, height: hot ? 4 : 1)
+        let hot=hovered
+        layer?.hbBorderResolver={ [weak self] in (self?.hovered == true ? Theme.cardHover : Theme.RGBA(0,0)).color.cgColor }
+        let shadow=NSShadow()
+        shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
+        shadow.shadowBlurRadius=hot ? 14 : 2
+        shadow.shadowOffset=NSSize(width: 0,height: hot ? 4 : 1)
+        self.shadow=shadow
+        if #available(macOS 14,*) { clipsToBounds=false }
+        layer?.masksToBounds=false
+        vUpdateSurfaceShadow(self,radius: 10)
+    }
+    override func layout() {
+        super.layout()
+        layer?.masksToBounds=false
+        vUpdateSurfaceShadow(self,radius: 10)
     }
     private func updateGo() {
         go.layer?.backgroundColor =
