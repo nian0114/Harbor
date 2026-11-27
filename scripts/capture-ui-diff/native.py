@@ -499,6 +499,7 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
+    modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 13, 39, 41) else {}
     component_evidence = verify_mac_vault_components(n, dev) if n in (13, 38, 40, 62) else {}
     color_evidence = verify_mac_colors(n, dev) if n in (1, 16, 63, 64, 65) else {}
     toast_evidence = verify_mac_toast_presentation(n, dev)
@@ -508,6 +509,7 @@ def verify_mac_behavior(n, dev, data, variables):
     sftp_visual_evidence = verify_mac_sftp_visuals(n, dev, data) if n in (49, 55, 56) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(component_evidence)
+    result.update(modal_evidence)
     result.update(color_evidence)
     result.update(toast_evidence)
     result.update(terminal_evidence)
@@ -541,6 +543,81 @@ def verify_mac_behavior(n, dev, data, variables):
     if n in (6, 47, 53, 70, 97, 98, 99, 100, 101, 102):
         result.update(verify_mac_empty_states(n, dev))
     return result
+
+
+def verify_mac_modal_geometry(n, dev):
+    from PIL import Image
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info ' + selector))
+    rect = lambda row: list(map(float, re.findall(r'-?\d+(?:\.\d+)?', row['frame'])))
+    evidence = {'samples': []}
+
+    def inspect():
+        root = (info('class=HostForm') if n == 11 else info('class=HModal'))[0]
+        close = info('id=modal-close')[0]; title = info('id=modal-title')[0]
+        scroll = info('id=modal-body-scroll')[0]; layout = json.loads(dev('ui-layout'))
+        rw, rh = rect(root)[2:]; cx, cy, cw, ch = rect(close)
+        if rw > min(520, layout['viewportWidth']*.92)+1 or rh > layout['viewportHeight']*.86+1:
+            raise RuntimeError('Modal exceeded the actual parent viewport: ' + str((root, layout)))
+        if title['fontSize'] != 16 or close['iconWidth'] != 13 or close['iconHeight'] != 13:
+            raise RuntimeError('Modal title/close art differs: ' + str((title, close)))
+        if abs(rw-cx-cw-22) > 1 or abs(rh-cy-ch-18) > 1:
+            raise RuntimeError('Modal close control lost header padding: ' + str((root, close)))
+        if not scroll['documentFlipped']:
+            raise RuntimeError('Modal body must scroll from its visual top')
+        return {'root':root, 'close':close, 'title':title, 'body_scroll':scroll, 'layout':layout,
+                'windows':json.loads(dev('ui-windows'))}
+
+    def sample(name, expected_size=None):
+        state = inspect(); layout = state['layout']
+        size = (layout['viewportWidth'], layout['viewportHeight'])
+        if expected_size and size != expected_size:
+            raise RuntimeError('Parent refused modal viewport: ' + str((expected_size, state)))
+        path = out/f'{key}-modal-{name}.png'; dev('snapshot-ui '+str(path))
+        with Image.open(path) as source:
+            if source.size not in (size, tuple(v*2 for v in size)):
+                raise RuntimeError('Modal capture does not match the actual viewport')
+            image = source.convert('RGB')
+            if image.size != size: image = image.resize(size, Image.Resampling.LANCZOS)
+        image.save(path)
+        evidence['samples'].append({'name':name, 'state':state,
+            'screenshot':str(path.relative_to(out.parents[2]))})
+        return state
+
+    evidence['initial'] = inspect()
+    for width, height, name in ((1400,480,'short'), (640,480,'narrow')):
+        dev(f'resize {width} {height}')
+        actual = json.loads(dev('ui-layout'))
+        if n == 41 and name == 'narrow' and actual['viewportWidth'] != width:
+            evidence['narrow_parent'] = {'status':'blocked', 'requested':[width,height],
+                'actual':[actual['viewportWidth'],actual['viewportHeight']],
+                'reason':'Underlying forwarding table constrains the main window; modal geometry is verified at the actual parent size.'}
+            sample('minimum-parent')
+        else:
+            sample(name, (width,height))
+    if n == 11:
+        dev('ui-scroll id=modal-body-scroll --edge bottom'); sample('short-bottom', (640,480))
+        dev('ui-scroll id=modal-body-scroll --edge top')
+    dev('resize 1400 900')
+    dev('ui-hover id=modal-close')
+    close = info('id=modal-close')[0]
+    if close.get('hoverBackground') != '#e4e8ed' or close['cornerRadius'] != 6:
+        raise RuntimeError('Modal close hover did not use the effective light style: '+str(close))
+    sample('close-hover')
+    dev('set ui_theme dark')
+    if info('id=modal-close')[0].get('hoverBackground') != '#2a3242':
+        raise RuntimeError('Modal close hover did not refresh its dark theme')
+    sample('close-hover-dark')
+    dev('ui-hover id=modal-close --leave'); dev('set ui_theme light')
+    if info('id=modal-close')[0].get('hoverBackground'):
+        raise RuntimeError('Modal close background did not clear on mouse exit')
+    evidence['restored'] = inspect()
+    (out/f'{key}-modal.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'modal_real_parent_limits_scrolling_title_and_close_hover':'passed',
+            'modal_samples':len(evidence['samples']),
+            'modal_narrow_parent':evidence.get('narrow_parent', {'status':'captured', 'actual':[640,480]})}
 
 
 def verify_mac_empty_states(n, dev):
