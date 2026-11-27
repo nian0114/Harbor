@@ -276,6 +276,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     /// 布局所有字段（内容宽度固定为表单宽）。
     private func rebuild() {
+        let errorText = errFor.mapValues(\.stringValue)
         content.subviews.forEach { $0.removeFromSuperview() }
         errFor.removeAll()
         y = ModalLayout.bodyInsets.top
@@ -347,6 +348,9 @@ final class HostForm: NSView, NSTextFieldDelegate {
             f.delegate = self
         }
         authChanged()
+        // Geometry-only rebuilds must retain current validation feedback.
+        // validate() replaces these values when the input actually changes.
+        for (key, text) in errorText { errFor[key]?.stringValue = text }
     }
 
     /// ssh 专属：跳板（ProxyJump）+ 认证。
