@@ -47,14 +47,14 @@ MAC = {
     43: section(3, "click snip-new", "wait-dialog snip-edit", sheet=True),
     44: section(4, "click known-import", "wait-open-panel"),
     46: (*SSH_LOG, "verify-log-export", "click logs-csv", "wait-save-panel"),
-    47: ("tab-sel 1",),
+    47: ("seed-hosts", "tab-sel 1", "wait-view HostItem"),
     49: (*SFTP, "local-pane 0 left", "local-pane 1 right"),
     54: (*SFTP, "ssh-fixture-target", "seed-target-options", "tab-sel 1", "local-pane 0 left",
          "select-note", "sftp-op 0 copy", "wait-dialog sftp-target", "sheet"),
     50: (*SFTP, "local-pane 0 left", "sftp-hidden 0 off", "filter-ui"),
     51: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
     52: (*SFTP, "local-pane 0 left", "sftp-sel 0 0"),
-    53: (*SFTP, "local-pane 0 left", f"sftp-filter 0 {NO_MATCH}"),
+    53: ("seed-hosts", *SFTP, "local-pane 0 left", "wait-view HostItem", f"sftp-filter 0 {NO_MATCH}"),
     56: (*SFTP, "local-pane 0 left", "local-pane 1 right", "sftp-sel 0 0", "sftp-op 0 copy", "wait-transfer"),
     62: section(7),
     63: ("set theme light", *section(7)),
@@ -63,7 +63,7 @@ MAC = {
     66: ("set font_size 20", "set line_height 2.0", *section(7)),
     67: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-palette-local", "pal-open"),
     68: ("pal-open", f"pal-type {NO_MATCH}"),
-    70: ("click bell",),
+    70: ("seed-hosts", "click bell"),
     72: (*WORKSPACE, "newtab", "wait-local", "select-sidebar 9"),
     80: ("seed-hosts", "resize 900 900"),
     81: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-new-tab-invalids", "click tab-new", "wait-native-menu"),
@@ -75,8 +75,8 @@ MAC = {
     97: section(1, "seed-key", f"dialog-fill kc-search {NO_MATCH}"),
     98: section(2, "seed-forward", f"dialog-fill fwd-search {NO_MATCH}"),
     99: section(3, "seed-snippet", f"dialog-fill snip-search {NO_MATCH}"),
-    100: section(4, f"dialog-fill known-search {NO_MATCH}"),
-    101: (*SSH_LOG, f"dialog-fill logs-search {NO_MATCH}"),
+    100: section(4, f"dialog-fill known-search {NO_MATCH}", "wait-toast-idle"),
+    101: (*SSH_LOG, f"dialog-fill logs-search {NO_MATCH}", "wait-toast-idle"),
     102: section(6),
     112: (*LOCAL, "seed-variable", "snip-send {snippet}", "sheet"),
     120: ("seed-hosts", "host-sel {host}", "click drawer-dup"),
@@ -220,6 +220,8 @@ def mac_recipe(n, dev, data):
             terminal_notification()
         elif command == 'wait-notification':
             wait_state(dev, 'notifs', lambda raw: bool(json.loads(raw)))
+        elif command == 'wait-toast-idle':
+            wait_state(dev, 'toast-state', lambda raw: not json.loads(raw), timeout=12)
         elif command in ('task-ok', 'task-fail'):
             status = '0' if command == 'task-ok' else '1'
             emit_terminal(r"printf '\033]133;A\007\033]133;B\007\033]133;C\007'; sleep 5.3; printf '\033]133;D;" + status + r"\007'")
@@ -536,7 +538,110 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_responsive_layout(dev, data))
     if n in (31, 32, 62, 63, 64, 65, 66, 130):
         result.update(verify_mac_appearance(n, dev, data))
+    if n in (6, 47, 53, 70, 97, 98, 99, 100, 101, 102):
+        result.update(verify_mac_empty_states(n, dev))
     return result
+
+
+def verify_mac_empty_states(n, dev):
+    """Inspect real empty views, retaining narrow/theme samples for review."""
+    from PIL import Image
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info ' + selector))
+    rect = lambda row: list(map(float, re.findall(r'-?\d+(?:\.\d+)?', row['frame'])))
+    evidence = {'samples': []}
+
+    def inspect(expect_empty=True):
+        state = {'layout': json.loads(dev('ui-layout')), 'empty': info('id=empty-state'),
+                 'tiles': info('id=empty-state-tile'), 'subtitles': info('id=empty-state-subtitle')}
+        if expect_empty and n in (6, 99, 102):
+            if len(state['tiles']) != 1 or rect(state['tiles'][0])[2:] != [58, 58]:
+                raise RuntimeError('Expected one visible 58pt empty tile: ' + str(state))
+            host, tile = rect(state['empty'][0]), rect(state['tiles'][0])
+            top = {6: 36, 99: 30, 102: 40}[n]
+            if abs(host[1]+host[3]-tile[1]-tile[3]-top) > 1:
+                raise RuntimeError('Inline empty padding differs: ' + str(state))
+            for label in state['subtitles']:
+                if label['fontSize'] != 12.5 or label['maximumLineHeight'] != 20 or label['alignmentWidth'] > 380.5:
+                    raise RuntimeError('Empty subtitle typography/wrapping differs: ' + str(label))
+            if n == 102 and not state['subtitles']:
+                raise RuntimeError('Share empty state lost the toolbar instruction')
+        if n in (47, 53):
+            hints = [row for side in (0, 1) for row in info(f'id=sftp-selection-hint-{side}')]
+            state['hints'] = hints
+            state['host_choices'] = info('id=sftp-host-1')
+            if len(state['host_choices']) < 3:
+                raise RuntimeError('Seeded SSH choices did not refresh in the real selector')
+            for hint in hints:
+                side = hint['id'][-1]
+                hosts = rect(info('id=sftp-hostlist-' + side)[0]); text = rect(hint)
+                if hint['fontSize'] != 14 or abs(hosts[1]-text[1]-text[3]-20) > 1:
+                    raise RuntimeError('SFTP hint must follow the list with 20pt padding: ' + str(state))
+            if not hints: raise RuntimeError('Missing SFTP selection hint')
+            if n == 53:
+                state['file_empty'] = info('id=sftp-file-empty-0')
+                state['headers'] = info('class=SftpHeaderView')
+                label = rect(state['file_empty'][0]); header = rect(state['headers'][0])
+                if abs(header[1]-label[1]-label[3]-22) > 1:
+                    raise RuntimeError('File empty message overlaps the actual table header: ' + str(state))
+        if n == 70:
+            panel = info('id=notification-panel')[0]; x, y, w, h = rect(panel)
+            layout = state['layout']; state['notification_panel'] = panel
+            if not (100 <= h < 180 and w == 380 and
+                    abs(x+w-layout['viewportWidth']+12) < 1 and
+                    abs(y+h-layout['viewportHeight']+50) < 1):
+                raise RuntimeError('Empty notification panel did not fit/keep its anchor: ' + str(state))
+        if n in (97, 98, 100, 101):
+            message = {97: '无匹配密钥', 98: '无匹配规则', 100: '无匹配条目', 101: '无匹配记录'}[n]
+            label = info('text=' + message)[0]; state['table_empty'] = label
+            if label['fontSize'] != 13:
+                raise RuntimeError('Table empty message is not 13pt: ' + str(label))
+        return state
+
+    def sample(name, expect_empty=True, expected_size=None):
+        state = inspect(expect_empty); path = out / f'{key}-empty-{name}.png'
+        dev('snapshot-ui ' + str(path))
+        size = (state['layout']['viewportWidth'], state['layout']['viewportHeight'])
+        if expected_size and size != expected_size:
+            raise RuntimeError('Window refused the requested empty-state viewport: ' + str((expected_size, state)))
+        with Image.open(path) as source:
+            if source.size not in (size, tuple(v*2 for v in size)):
+                raise RuntimeError('Empty-state screenshot differs from actual viewport')
+            image = source.convert('RGB')
+            if image.size != size: image = image.resize(size, Image.Resampling.LANCZOS)
+        image.save(path)
+        evidence['samples'].append({'name': name, 'state': state,
+            'screenshot': str(path.relative_to(out.parents[2]))})
+
+    evidence['initial'] = inspect()
+    if n in (6, 47, 70, 102):
+        dev('resize 640 480'); sample('narrow', expected_size=(640, 480))
+        dev('resize 1400 900')
+    if n == 6:
+        dev('set ui_theme dark'); sample('dark')
+        dev('set ui_theme light')
+    if n == 99:
+        for query in ('  Harbor  ', '全局'):
+            dev('dialog-fill snip-search ' + query)
+            if not info('class=SnippetCard'):
+                raise RuntimeError('Whitespace or visible global scope made snippets disappear')
+        dev('mkobj snippet|title=Scope fixture|body=echo scoped|scope=group:prod')
+        for query in ('分组: prod', ' GROUP:prod '):
+            dev('dialog-fill snip-search ' + query)
+            if len(info('class=SnippetCard')) != 1:
+                raise RuntimeError('Visible/raw group scope query did not find its snippet')
+        sample('scope-query', expect_empty=False)
+        dev('dialog-fill snip-search ' + NO_MATCH)
+        evidence['search_whitespace_visible_scope_and_raw_scope'] = 'passed'
+    evidence['restored'] = inspect()
+    # Seeding Known Hosts can leave a real success card over subsequent scenes.
+    # Wait for its normal lifetime rather than deleting a business notification.
+    if n in (100, 101):
+        wait_state(dev, 'toast-state', lambda raw: not json.loads(raw), timeout=12)
+    (out / f'{key}-empty.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2)+'\n')
+    return {'empty_state_real_layout_and_restoration': 'passed', 'empty_samples': len(evidence['samples'])}
 
 
 def verify_mac_appearance(n, dev, data):
