@@ -114,4 +114,23 @@ final class ModalFieldFocusTests: XCTestCase {
         second.removeFromSuperview()
         XCTAssertFalse(second.isInputFocused)
     }
+    func testNativeWindowUpdateMovesFocusBetweenSuccessivePopups() throws {
+        let window=NSWindow(contentRect: NSRect(x: 0,y: 0,width: 400,height: 240),styleMask: [.borderless],backing: .buffered,defer: false)
+        window.isReleasedWhenClosed=false
+        let controls=(0..<2).map { index -> NSPopUpButton in
+            let popup=NSPopUpButton();popup.addItem(withTitle: "Choice "+String(index));return popup
+        }
+        let boxes=controls.enumerated().map { index,control -> ModalFieldBox in
+            let box=formField(control);box.frame=NSRect(x: 20,y: 20+CGFloat(index)*60,width: 260,height: 36)
+            window.contentView!.addSubview(box);return box
+        }
+        window.contentView!.layoutSubtreeIfNeeded()
+        for (index,control) in controls.enumerated() {
+            XCTAssertTrue(window.makeFirstResponder(control));window.update()
+            XCTAssertTrue(boxes[index].isInputFocused)
+            XCTAssertEqual(boxes.filter(\.isInputFocused).count,1)
+        }
+        withExtendedLifetime(window) {}
+    }
+
 }

@@ -264,7 +264,12 @@ final class DevServer {
             guard let view = captureViews(arg).first, let window = view.window
             else { return "ERR no visible view" }
             window.makeKey()
-            return window.makeFirstResponder(view) ? "OK" : "ERR cannot focus"
+            let focused=window.makeFirstResponder(view)
+            // Flush the same native window update used after ordinary events.
+            // Successive popups have no text-editing notification to invalidate
+            // the previous field's focus layer.
+            window.update()
+            return focused ? "OK" : "ERR cannot focus"
         case "ui-select":
             let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
             guard parts.count == 2, let index = Int(parts[1]),
