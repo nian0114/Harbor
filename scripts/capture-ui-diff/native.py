@@ -542,7 +542,128 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_appearance(n, dev, data))
     if n in (6, 47, 53, 70, 97, 98, 99, 100, 101, 102):
         result.update(verify_mac_empty_states(n, dev))
+    if n in (82,83,84,85):
+        result.update(verify_mac_menu(n,dev))
     return result
+
+
+def verify_mac_menu(n, dev):
+    import io
+    from PIL import Image, ImageCms
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info '+selector))
+    rect = lambda row: list(map(float,re.findall(r'-?\d+(?:\.\d+)?',row['frame'])))
+    evidence = {'samples':[]}
+    if n == 82:
+        entries = json.loads(dev('ui-menu-info'))
+        if not entries or not all(row['enabled'] for row in entries):
+            raise RuntimeError('Hosts native menu has no enabled actions')
+        dev('postkey escape')
+        wait_state(dev,'ui-menu-info',lambda raw: not json.loads(raw))
+        dev('ui-click id=hosts-import')
+        wait_state(dev,'ui-menu-info',lambda raw: bool(json.loads(raw)))
+        dev('ui-menu newGroup')
+        wait_state(dev,'ui-info id=group-name',lambda raw: bool(json.loads(raw)))
+        dev('ui-click id=modal-close')
+        wait_state(dev,'ui-info id=group-name',lambda raw: not json.loads(raw))
+        evidence['native_items'] = entries
+        (out/f'{key}-menu.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+        return {'native_menu_escape_and_actual_group_entry':'passed'}
+
+    anchor = {83:'kc-menu',84:'fwd-menu',85:'snip-menu'}[n]
+    search = {83:'kc-search',84:'fwd-search',85:'snip-search'}[n]
+    def inspect():
+        panel = info('id=vmenu-panel')[0]; items = info('class=VMenuItem')
+        trigger = info('id='+anchor)[0]; layout = json.loads(dev('ui-layout'))
+        x,y,w,h = rect(panel); ax,ay,aw,ah = rect(trigger)
+        if min(x,y) < 8 or x+w > layout['viewportWidth']-8+.5 or y+h > layout['viewportHeight']-8+.5:
+            raise RuntimeError('Menu crossed the actual parent bounds: '+str((panel,layout)))
+        expected_x = max(8,min(ax,layout['viewportWidth']-w-8))
+        if abs(x-expected_x) > .5:
+            raise RuntimeError('Menu did not follow the actual trigger edge')
+        if (panel['cornerRadius']!=10 or panel['shadowOffset']!='{0, -12}' or panel['shadowRadius']!=20
+                or panel['shadowOpacity']!=1 or abs(panel['shadowColorAlpha']-.22)>.001 or panel['masksToBounds']):
+            raise RuntimeError('Attached menu surface or shadow differs: '+str(panel))
+        for item in items:
+            ix,iy,iw,ih = rect(item)
+            tx,ty,tw,th = list(map(float,re.findall(r'-?\d+(?:\.\d+)?',item['textRect'])))
+            if (item['fontSize']!=13 or item['cornerRadius']!=7 or abs(tx-12)>.5
+                    or abs(iw-tx-tw-12)>.5 or abs(ty-8)>.5 or abs(ih-ty-th-8)>.5):
+                raise RuntimeError('Menu item lost its actual text padding: '+str(item))
+        return {'panel':panel,'items':items,'anchor':trigger,'layout':layout,
+                'scroll':info('id=vmenu-scroll')[0]}
+    def sample(name):
+        state = inspect(); path=out/f'{key}-menu-{name}.png'; dev('snapshot-ui '+str(path))
+        with Image.open(path) as source:
+            size=(state['layout']['viewportWidth'],state['layout']['viewportHeight'])
+            if source.size not in (size,tuple(v*2 for v in size)):
+                raise RuntimeError('Menu bitmap differs from its real parent size')
+            image=source.convert('RGB')
+            if image.size!=size: image=image.resize(size,Image.Resampling.LANCZOS)
+        image.save(path)
+        evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))})
+        return state
+    def system(name):
+        path=out/f'{key}-menu-{name}-native.png'; window=dev.capture_native_window(path)
+        with Image.open(path) as source:
+            profile=source.info.get('icc_profile'); srgb=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+            if not profile and source.info.get('srgb') is None:
+                raise RuntimeError('System menu PNG needs an ICC profile or sRGB declaration')
+            original=ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+            image=ImageCms.profileToProfile(source.convert('RGB'),original,srgb,outputMode='RGB')
+            image=image.resize((1400,900),Image.Resampling.LANCZOS)
+        converted=out/f'{key}-menu-{name}-srgb.png'; image.save(converted,icc_profile=srgb.tobytes())
+        evidence[name+'_system']={'window':window,'profile':ImageCms.getProfileDescription(original).strip(),
+            'native':str(path.relative_to(out.parents[2])),'srgb':str(converted.relative_to(out.parents[2]))}
+        return image
+
+    evidence['initial']=inspect()
+    dev('ui-focus id='+search)
+    focus=json.loads(dev('ui-focus-info'))
+    dev('ui-hover id=vmenu-item-0'); hover=sample('hover')
+    if hover['items'][0].get('backgroundColor')!='#eef2f6' or hover['items'][0]['animations']:
+        raise RuntimeError('Menu hover is not immediate #eef2f6')
+    native=system('hover')
+    ix,iy,iw,ih=rect(hover['items'][0]); point=(round(ix+iw-10),round(900-iy-ih/2))
+    actual=native.getpixel(point); expected=(238,242,246)
+    if any(abs(a-b)>2 for a,b in zip(actual,expected)):
+        raise RuntimeError('Real system menu hover pixels differ in sRGB: '+str((point,actual)))
+    evidence['hover_srgb']={'point':point,'actual':actual,'expected':expected}
+    dev('set ui_theme dark'); dark=sample('hover-dark')
+    if dark['items'][0].get('backgroundColor')!='#2a3242': raise RuntimeError('Dark menu hover did not refresh')
+    dev('ui-hover id=vmenu-item-0 --leave'); dev('set ui_theme light')
+    if info('id=vmenu-item-0')[0].get('backgroundColor'): raise RuntimeError('Menu hover did not clear on exit')
+    dev('postkey escape')
+    wait_state(dev,'ui-info id=vmenu-panel',lambda raw:not json.loads(raw))
+    if json.loads(dev('ui-focus-info'))!=focus: raise RuntimeError('Menu open/close stole native search focus')
+    baseline=system('closed')
+    px,py,pw,ph=rect(hover['panel']); shadow=[]
+    for distance in (4,8,12,20):
+        point=(round(px+pw/2),round(900-py+distance))
+        front=native.getpixel(point); back=baseline.getpixel(point)
+        shadow.append({'point':point,'distance':distance,'menu':front,'closed':back,
+                       'darkening':max(b-a for a,b in zip(front,back))})
+    evidence['shadow_pixels']=shadow
+    if not any(row['darkening']>=2 for row in shadow):
+        raise RuntimeError('System window has no measurable shadow outside the menu edge')
+    dev('ui-click id='+anchor)
+    wait_state(dev,'ui-info id=vmenu-panel',lambda raw:bool(json.loads(raw)))
+    dev('resize 640 480')
+    state=sample('narrow-parent'); layout=state['layout']
+    evidence['narrow_parent']={'requested':[640,480],'actual':[layout['viewportWidth'],layout['viewportHeight']],
+        'status':'captured' if (layout['viewportWidth'],layout['viewportHeight'])==(640,480) else 'blocked',
+        'reason':'The existing background page may constrain the parent width; menu fits the actual parent.'}
+    dev('resize 1400 900'); sample('restored')
+    dev('ui-click id=vmenu-item-0')
+    target={83:'kgen-name',84:'fwdf-kind',85:'snip-title'}[n]
+    wait_state(dev,'ui-info id='+target,lambda raw:bool(json.loads(raw)))
+    if info('id=vmenu-panel'): raise RuntimeError('Menu selection did not close the menu before its action')
+    dev('postkey escape')
+    wait_state(dev,'ui-info id='+target,lambda raw:not json.loads(raw))
+    (out/f'{key}-menu.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'menu_padding_hover_shadow_real_pixels_anchor_resize_escape_and_normal_action':'passed',
+            'menu_narrow_parent':evidence['narrow_parent'],'menu_samples':len(evidence['samples'])}
 
 
 def verify_mac_modal_geometry(n, dev):

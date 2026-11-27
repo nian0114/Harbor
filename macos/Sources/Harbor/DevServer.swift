@@ -938,7 +938,7 @@ final class DevServer {
                 item["documentVisibleRect"] = NSStringFromRect(document.visibleRect)
                 item["documentFlipped"] = document.isFlipped
             }
-            if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface || view is ModalFieldBox {
+            if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface || view is ModalFieldBox || view is VMenuPanel || view is VMenuItem || view is VIconBtn {
                 item["backgroundColor"] = colorHex(view.layer?.backgroundColor)
                 item["borderColor"] = colorHex(view.layer?.borderColor)
                 item["cornerRadius"] = view.layer?.cornerRadius ?? 0
@@ -955,7 +955,16 @@ final class DevServer {
                     item["dotSize"] = NSStringFromSize(dot.bounds.size)
                 }
             }
-            if view is VPanel || view is VCardSurface, let layer = view.layer {
+            if let row = view as? VMenuItem {
+                item["text"] = row.label.stringValue
+                item["enabled"] = row.isEnabled
+                item["destructive"] = row.isDestructive
+                item["fontSize"] = row.label.font?.pointSize ?? 0
+                item["textColor"] = colorHex(row.label.textColor?.cgColor)
+                item["textRect"] = NSStringFromRect(row.label.alignmentRect(forFrame: row.label.frame))
+                item["animations"] = row.layer?.animationKeys() ?? []
+            }
+            if view is VPanel || view is VCardSurface || view is VMenuPanel, let layer = view.layer {
                 item["masksToBounds"] = layer.masksToBounds
                 item["shadowRadius"] = layer.shadowRadius
                 item["shadowOffset"] = NSStringFromSize(layer.shadowOffset)
