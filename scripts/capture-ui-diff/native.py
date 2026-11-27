@@ -478,6 +478,7 @@ def mac_recipe(n, dev, data):
             config.write_text("Host web-01.prod\n  HostName 127.0.0.1\n  User demo\n", encoding="utf-8")
             dev(f"import-sshcfg {config}")
             wait_state(dev, "hosts", lambda raw: "web-01.prod" in raw)
+            wait_state(dev, 'toast-state', lambda raw: any('已导入' in row['body'] and config.name in row['body'] for row in json.loads(raw)))
         else:
             actual=command.format(**variables)
             if actual.startswith('click '):actual='ui-click id='+actual[6:]
@@ -511,12 +512,8 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_sftp_operation_results(n, dev, data))
     if n == 113:
         result.update(verify_mac_public_key_copy(dev, data, variables))
-    if n == 123:
-        dev('ui-panel-cancel')
-        wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['class'] == 'NSSavePanel' for w in json.loads(raw)))
-        if any(s['body'] == '公钥已导出（私钥永不导出）' for s in json.loads(dev('toast-state'))):
-            raise RuntimeError('Cancelling public-key export falsely advertised success')
-        result['public_key_export_panel_cancel_does_not_report_success'] = 'passed'
+    if n in (46, 122, 123, 124):
+        result.update(verify_mac_export_panel(n, dev, data))
     if n in (4, 45, 69):
         result.update(verify_mac_action_affordances(n, dev, data))
     return result
@@ -534,8 +531,6 @@ def verify_mac_action_affordances(n, dev, data):
             raise RuntimeError('Notification button lost its white/8% hover feedback')
         dev('snapshot-ui ' + str(out / 'SM-69-bell-hover.png'))
         return {'notification_button_native_label_tooltip_and_hover': 'passed'}
-    if n == 46:
-        return variables['export_verification']
     if n == 45:
         def header(): return json.loads(dev('ui-info id=logs-sort'))[0]
         title = header()['sortTitle']
@@ -588,6 +583,33 @@ def verify_mac_log_export(dev, data):
     out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-46-results.png'
     dev('snapshot-ui ' + str(out))
     return {'log_export_real_csv_write_error_and_count_receipts': 'passed'}
+
+
+def verify_mac_export_panel(n, dev, data):
+    filename = {46: 'harbor-logs.csv', 122: 'harbor-hosts.json', 123: 'harbor_pubkeys.txt', 124: 'harbor-forwards.json'}[n]
+    def closed():
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['class'] == 'NSSavePanel' for w in json.loads(raw)))
+    dev('ui-panel-cancel'); closed()
+    if (data / filename).exists() or any(filename in row['body'] for row in json.loads(dev('toast-state'))):
+        raise RuntimeError('Cancelling the native export wrote a file or advertised success')
+    result = {'native_export_panel_cancel_is_quiet_and_writes_no_file': 'passed',
+              'native_save_panel_confirmation': 'not_automated_remote_panel_runs_in_system_process'}
+    if n == 124:
+        dev('mkobj snippet|title=Native export fixture|body=printf native-export|scope=global')
+        dev('select-sidebar 3')
+        dev('ui-click id=snip-menu')
+        wait_state(dev, 'ui-info class=VMenuItem', lambda raw: bool(json.loads(raw)))
+        dev('ui-click id=vmenu-item-2')
+        wait_state(dev, 'ui-windows', lambda raw: any(w['visible'] and w['class'] == 'NSSavePanel' for w in json.loads(raw)))
+        out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-124-snippet-save.png'
+        dev.capture_native_panel(out)
+        dev('ui-panel-cancel'); closed()
+        if (data / 'harbor-snippets.json').exists() or any('harbor-snippets.json' in row['body'] for row in json.loads(dev('toast-state'))):
+            raise RuntimeError('Cancelling native Snippet export wrote a file or advertised success')
+        result['snippet_export_ordinary_menu_native_panel_and_cancel'] = 'passed'
+        result['snippet_export_panel_capture_method'] = 'macOS screencapture of isolated Harbor window IDs'
+    return result
+
 
 def verify_mac_host_field_focus(dev):
     out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos/SM-11-field-focus.png'
@@ -657,6 +679,83 @@ def verify_mac_exports(dev, data):
     return {'all_seven_export_formats_actual_bytes_counts_errors_and_secret_exclusion': 'passed',
             'exports_with_spaces_in_paths_and_6s_receipts': 'passed',
             'export_results': '.shots/ui-fixes-macos/macos/SM-121-export-results.json'}
+
+
+def verify_mac_imports(dev, data):
+    import sqlite3
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    def clear_cards():
+        while json.loads(dev('toast-state')):
+            dev('ui-click id=operation-toast')
+    def load(kind, path, fragments, error=False):
+        clear_cards()
+        dev('select-sidebar ' + str({'ssh': 0, 'hosts': 0, 'snippets': 3, 'known': 4}[kind]))
+        dev('import-file ' + kind + ' ' + str(path))
+        cards = json.loads(wait_state(dev, 'toast-state', lambda raw: any(
+            all(fragment in row['body'] for fragment in [path.name, *fragments])
+            and (row['kind'] == 'err') == error for row in json.loads(raw))))
+        if json.loads(dev('dialogs')): raise RuntimeError('Import result opened a blocking alert')
+        if cards[-1]['ttl'] != 6: raise RuntimeError('Import receipt does not use the 6s information lifetime')
+        return cards[-1]
+    config = data / 'mapping ssh-config'
+    identity = data / 'not-read-identity'
+    config.write_text(f'Host import-bastion\n HostName 127.0.0.1\nHost import-target\n HostName import.invalid\n User deploy\n IdentityFile {identity}\n ProxyJump import-bastion,other@127.0.0.2:2202\n ProxyCommand ignored-command\n')
+    load('ssh', config, ['已导入 2 台主机', '新增 1 台跳板', '有 1 条导入警告'])
+    dev('snapshot-ui ' + str(out / 'SM-121-import-mappings.png'))
+    dev('ui-click id=toast-action')
+    wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'import-warnings' for d in json.loads(raw)))
+    dev('snapshot-ui ' + str(out / 'SM-121-import-warnings.png'))
+    dev('dialog-press 关闭')
+    wait_state(dev, 'ui-windows', lambda raw: not any(w['sheet'] for w in json.loads(raw)))
+    load('ssh', config, ['已导入 0 台主机', '跳过 2 台'])
+    with sqlite3.connect(data / 'vault.db') as db:
+        hosts = [json.loads(row[0]) for row in db.execute("SELECT data FROM objects WHERE type='host' AND tombstone=0")]
+    target = next(h for h in hosts if h.get('name') == 'import-target')
+    if target.get('identity_file') != str(identity) or len(target.get('jump', [])) != 2:
+        raise RuntimeError('SSH receipt claimed mappings not present in the actual Vault')
+    host_json = data / 'host import.json'
+    host_json.write_text(json.dumps([{'name': 'JSON import target', 'address': 'json.invalid', 'proto': 'ssh'}]))
+    load('hosts', host_json, ['已导入 1 台主机'])
+    load('hosts', host_json, ['已导入 0 台主机', '跳过 1 台'])
+    snippets = data / 'snippets import.json'
+    snippets.write_text(json.dumps([{'title': 'Imported UI fixture', 'body': 'printf "import-fixture"', 'scope': 'global', 'run': True}, None, {}]))
+    load('snippets', snippets, ['已导入 1 条 Snippet', '跳过 2 条', '有 2 条导入警告'])
+    dev('snapshot-ui ' + str(out / 'SM-121-import-snippets.png'))
+    with sqlite3.connect(data / 'vault.db') as db:
+        stored = [json.loads(row[0]) for row in db.execute("SELECT data FROM objects WHERE type='snippet' AND tombstone=0")]
+    imported = next(row for row in stored if row.get('title') == 'Imported UI fixture')
+    if imported.get('run') is not True or imported.get('body') != 'printf "import-fixture"':
+        raise RuntimeError('Snippet import lost run or escaped body data')
+    bad = data / 'bad syntax.json'; bad.write_text('{')
+    load('snippets', bad, ['JSON 解析失败'], error=True)
+    dev('snapshot-ui ' + str(out / 'SM-121-import-error.png'))
+    load('snippets', data / 'missing.json', ['无法读取文件'], error=True)
+    empty = data / 'invalid entries.json'; empty.write_text('[null,{}]')
+    load('snippets', empty, ['未识别到有效条目', '有 2 条导入警告'])
+    partial = data / 'partial import.json'
+    partial.write_text(json.dumps([{'title': 'partial first', 'body': 'printf first'}, {'title': 'deny import', 'body': 'printf deny'}, {'title': 'must not import later', 'body': 'printf later'}]))
+    with sqlite3.connect(data / 'vault.db') as db:
+        db.execute("CREATE TRIGGER deny_capture_import BEFORE INSERT ON objects WHEN json_extract(NEW.data,'$.title')='deny import' BEGIN SELECT RAISE(ABORT,'denied'); END")
+    try:
+        load('snippets', partial, ['导入未完成', '已写入 1 条'], error=True)
+        dev('snapshot-ui ' + str(out / 'SM-121-import-partial.png'))
+    finally:
+        with sqlite3.connect(data / 'vault.db') as db:
+            db.execute('DROP TRIGGER deny_capture_import')
+    with sqlite3.connect(data / 'vault.db') as db:
+        titles = [row[0] for row in db.execute("SELECT json_extract(data,'$.title') FROM objects WHERE type='snippet' AND tombstone=0")]
+    if 'partial first' not in titles or 'deny import' in titles or 'must not import later' in titles:
+        raise RuntimeError('Partial import receipt differs from actual persisted rows')
+    public = json.loads(dev('kc-list'))[0]['public']
+    known = data / 'known hosts import'
+    known.write_text('import.invalid ' + public + '\ninvalid-line\n')
+    load('known', known, ['已导入 1 条 Known Host', '有 1 条导入警告'])
+    load('known', known, ['已导入 0 条 Known Host', '跳过 1 条'])
+    return {'ssh_import_actual_counts_jump_identity_mappings_duplicate_and_warning_sheet': 'passed',
+            'host_json_counts_and_duplicate_receipts': 'passed',
+            'snippet_read_syntax_invalid_entries_run_and_partial_write_receipts': 'passed',
+            'known_hosts_actual_duplicate_counts_and_warning_receipts': 'passed',
+            'import_feedback_nonblocking_6s_and_warning_details': 'passed'}
 
 
 def verify_mac_prompt_keys(n, dev, data, variables):
@@ -1482,8 +1581,23 @@ def verify_mac_overlay_behavior(n, dev, data, variables):
 
 
 def _verify_mac_behavior(n, dev, data, variables):
+    if n == 46:
+        return variables['export_verification']
+    if n in (110, 111):
+        import sqlite3
+        def count():
+            with sqlite3.connect(data / 'vault.db') as db:
+                return db.execute('SELECT count(*) FROM objects WHERE tombstone=0').fetchone()[0]
+        before = count()
+        dev('ui-panel-cancel')
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['class'] == 'NSOpenPanel' for w in json.loads(raw)))
+        if count() != before or any('已导入' in row['body'] for row in json.loads(dev('toast-state'))):
+            raise RuntimeError('Cancelling native import changed the Vault or advertised success')
+        return {'native_import_panel_cancel_is_quiet_and_preserves_vault': 'passed'}
     if n == 121:
-        return verify_mac_exports(dev, data)
+        result = verify_mac_exports(dev, data)
+        result.update(verify_mac_imports(dev, data))
+        return result
     """Check real behavior after preserving the requested screenshot state."""
     if n == 81:
         import shlex

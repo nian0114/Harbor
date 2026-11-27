@@ -29,6 +29,8 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 主 PNG 使用 `snapshot-ui` 按实际窗口坐标包含子窗口；部分原生 sheet 另存为 `<ID>.png.sheet.png`。原生菜单和系统文件选择器改用 ScreenCaptureKit 在 Harbor 主窗口边界内仅捕获本实例窗口（macOS 14+，需系统录屏权限）。脚本会排除其他应用窗口；系统权限由用户手动批准，脚本不自动修改。通知横幅另需 Harbor 通知权限。
 
+开发构建的二进制哈希变化可能使 Harbor 的录屏授权失效。前台运行器所在的桌面 Terminal 已获录屏授权时，原生文件面板可改用系统 `screencapture -l <windowID>`：窗口号仅来自本隔离实例的 DEBUG socket，只截主窗及其原生文件面板，按实际坐标合成。远程文件面板的窗口号可能直接返回完整父窗图像，按父窗尺寸处理。此路径需要 Pillow；权限拒绝继续 blocked，不改系统权限，也不降级为截取整块屏幕。
+
 截图运行额外设置 `HARBOR_CAPTURE_PANEL_DIR`，仅 DEBUG 钩子在原生文件选择器展示前将其初始目录定位到本次临时目录。macOS 录屏额外确认即使在 preflight 通过后也可能出现；需在前台处理后重跑受影响的 ID。系统通知截图额外包含与主窗相交的通知窗口，不存在可见横幅时保留 blocked。
 
 APP 必须从可以连接 WindowServer 的会话运行。`--foreground` 传入 `.app` 时经 LaunchServices 启动，并激活每个隔离实例；直接可执行文件路径仍受支持。如果自动化会话无法启动 GUI，可从正常桌面 Terminal 启动专用运行器：
@@ -92,6 +94,10 @@ python3 scripts/capture-ui-diff/capture.py app
 `SM-134` 使用 LaunchServices 启动所选 `.app`，显式传入隔离数据环境，并校验该实例的 bundle 路径后跟踪和清理其 PID。脚本最多等待 60 秒让系统通知授权完成；拒绝、未决定或不可见的原生横幅仍记为 blocked，不以应用内卡片替代。其他前台场景传入 `.app` 时同样使用 LaunchServices，非前台和直接可执行文件路径保留原启动形式。
 
 `SM-12` 另用 SQLite 失败注入验证保存失败保留编辑、同 ID 重试及复制失败不新增记录，保存失败态另存 `SM-12-write-error.png`。`SM-113` 按基线核对公钥复制，并比对系统剪贴板与 Vault 的真实 public 字段；`SM-123` 验证取消原生导出面板不提示成功。导出文件实际写入及写入失败反馈有隔离文件回归；原生远程保存面板的“确认后完成导出”尚未自动验证，失败尝试保留在 fixes-66…69，不计为通过证据。
+
+文件交换回归：`SM-46` 在保存面板出现前验证实际 CSV 及写入失败；`SM-121` 追加七种导出格式的真实内容/条数/带空格路径/失败反馈和秘密字段排除，以及 SSH config、主机 JSON、Snippet、Known Hosts 的实际导入计数、重复项、映射、警告详情、坏文件和部分拒写。`SM-110/111` 验证取消导入面板不修改 Vault；`SM-46/122/123/124` 验证取消导出不产生文件或成功提示。`SM-124` 的主 PNG 保留转发导出，另存 `SM-124-snippet-save.png` 补 Snippet 普通菜单的真实导出面板，避免把转发面板当成 Snippet 证据。
+
+DEBUG 命令 `export-file <hosts|snippets|forwards|public|known|csv|logs> <path>` 和 `import-file <ssh|hosts|snippets|known> <path>` 复用正式文件交换流程，路径可含空格；截图配方只传当前隔离目录中的文件。实际系统文件面板由独立进程承载，DEBUG 的本地 AppKit Return 无法确认其保存按钮；manifest 明确记录 `native_save_panel_confirmation=not_automated_remote_panel_runs_in_system_process`，不把共用文件写入函数的通过等同于系统确认按钮已自动验收。
 
 `SM-89` 使用真实 SSH 承载的运行中转发规则，验证删除失败保留监听、删除后停止，以及切到其他页面后 Undo 恢复规则并重新进入 listening，避免撤销能力依赖已销毁的转发页。
 
