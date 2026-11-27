@@ -838,6 +838,11 @@ final class DevServer {
             .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     }
     private func cmdUIInfo(_ selector: String) -> String {
+        func colorHex(_ value: CGColor?) -> String? {
+            guard let value, let color = NSColor(cgColor: value)?.usingColorSpace(.sRGB) else { return nil }
+            return String(format: "#%02x%02x%02x", Int((color.redComponent*255).rounded()),
+                          Int((color.greenComponent*255).rounded()), Int((color.blueComponent*255).rounded()))
+        }
         let info: [[String: Any]] = captureViews(selector).map { view in
             var item: [String: Any] = ["id": view.accessibilityIdentifier(),
              "class": String(describing: type(of: view)),
@@ -853,6 +858,42 @@ final class DevServer {
                 item["fontWeight"] = (font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] ?? 0
                 item["lineBreakMode"] = field.lineBreakMode.rawValue
                 item["alignment"] = field.alignment.rawValue
+                item["textColor"] = colorHex(field.textColor?.cgColor)
+                item["preferredMaxLayoutWidth"] = field.preferredMaxLayoutWidth
+                if field.attributedStringValue.length > 0,
+                   let paragraph = field.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle {
+                    item["minimumLineHeight"] = paragraph.minimumLineHeight
+                    item["maximumLineHeight"] = paragraph.maximumLineHeight
+                }
+            }
+            if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface {
+                item["backgroundColor"] = colorHex(view.layer?.backgroundColor)
+                item["borderColor"] = colorHex(view.layer?.borderColor)
+                item["cornerRadius"] = view.layer?.cornerRadius ?? 0
+            }
+            if let box = view as? VTextBox {
+                item["boxKind"] = box.isCode ? "code" : "hint"
+            }
+            if let pill = view as? VPill, let stack = pill.subviews.first as? NSStackView {
+                let label = stack.arrangedSubviews.compactMap { $0 as? NSTextField }.first
+                item["pillText"] = label?.stringValue ?? ""
+                item["pillTextColor"] = colorHex(label?.textColor?.cgColor)
+                if let dot = stack.arrangedSubviews.first, !(dot is NSTextField) {
+                    item["dotColor"] = colorHex(dot.layer?.backgroundColor)
+                    item["dotSize"] = NSStringFromSize(dot.bounds.size)
+                }
+            }
+            if view is VPanel || view is VCardSurface, let layer = view.layer {
+                item["masksToBounds"] = layer.masksToBounds
+                item["shadowRadius"] = layer.shadowRadius
+                item["shadowOffset"] = NSStringFromSize(layer.shadowOffset)
+                item["shadowOpacity"] = layer.shadowOpacity
+                item["shadowColorAlpha"] = layer.shadowColor?.alpha ?? 0
+                item["shadowPathBounds"] = NSStringFromRect(layer.shadowPath?.boundingBox ?? .zero)
+                if let card = view as? VCardSurface { item["contentClipped"] = card.contentSurface.layer?.masksToBounds ?? false }
+            }
+            if let heading = view as? VPanelHeading, let parent = heading.superview as? VPanel {
+                item["followingSpacing"] = parent.customSpacing(after: heading)
             }
             if let cell = view as? SftpFileCell {
                 let text = cell.l.alignmentRect(forFrame: cell.l.frame)
