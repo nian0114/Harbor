@@ -301,8 +301,14 @@ def capture_mac(n, binary, data, output, foreground=False):
                     else: raise Blocked('System screenshot did not complete: ' + screen_state)
                 except Blocked as error:
                     if not foreground or 'ERR screen-recording-permission-required' not in str(error): raise
-                    capture_native_panel_from_desktop(dev, output, env)
-                    capture_method = 'macOS screencapture of isolated Harbor main/native-panel window IDs, composited at actual frames'
+                    windows = json.loads(dev('ui-windows'))
+                    has_panel = any(w.get('visible') and w.get('class') in ('NSOpenPanel', 'NSSavePanel') for w in windows)
+                    if extra == 'screen' and not has_panel:
+                        capture_native_window_from_desktop(dev, output, env)
+                        capture_method = 'macOS screencapture of isolated Harbor main window ID'
+                    else:
+                        capture_native_panel_from_desktop(dev, output, env)
+                        capture_method = 'macOS screencapture of isolated Harbor main/native-panel window IDs, composited at actual frames'
             actual = png_size(output)
             if actual == tuple(pixels * 2 for pixels in SIZE):
                 run(["sips", "-z", "900", "1400", str(output)])
