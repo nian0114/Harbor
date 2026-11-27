@@ -87,4 +87,21 @@ final class NotificationLayoutTests: XCTestCase {
         XCTAssertEqual(read.layer?.backgroundColor,Theme.RGBA(0xf2f5f9).color.cgColor)
         read.mouseExited(with:event);XCTAssertNil(read.layer?.backgroundColor)
     }
+    func testNativePanelShadowSurvivesAttachmentAndResizing() throws {
+        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:500),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false
+        let panel=NotifyPanel(center:center);window.contentView!.addSubview(panel)
+        for width: CGFloat in [380,320,380] {
+            panel.frame.size=panel.fittedSize(width:width,maximumHeight:430);panel.needsLayout=true;panel.layoutSubtreeIfNeeded()
+            let shadow=try XCTUnwrap(panel.shadow)
+            XCTAssertEqual(shadow.shadowBlurRadius,25)
+            XCTAssertEqual(shadow.shadowOffset,NSSize(width:0,height:-16))
+            let color=try XCTUnwrap((shadow.shadowColor as? NSColor)?.usingColorSpace(.sRGB))
+            XCTAssertEqual(color.redComponent,20.0/255,accuracy:0.0001);XCTAssertEqual(color.alphaComponent,0.28,accuracy:0.0001)
+            XCTAssertEqual(panel.layer?.masksToBounds,false)
+            XCTAssertEqual(panel.layer?.shadowPath?.boundingBox.width,width)
+        }
+        withExtendedLifetime(window) {}
+    }
+
 }

@@ -101,11 +101,15 @@ final class NotifyPanel: NSView {
         self.center = center
         super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 460))
         wantsLayer = true
+        if #available(macOS 14, *) { clipsToBounds = false }
         layer?.hbBg = "card"
         layer?.cornerRadius = 12
-        layer?.shadowOpacity = 0.25
-        layer?.shadowRadius = 18
-        layer?.shadowOffset = CGSize(width: 0, height: -6)
+        layer?.masksToBounds = false
+        let shadow = NSShadow()
+        shadow.shadowColor = Theme.RGBA(0x141e37, 0.28).color
+        shadow.shadowBlurRadius = 25 // CSS blur50 is the Gaussian diameter.
+        shadow.shadowOffset = NSSize(width: 0, height: -16)
+        self.shadow = shadow
 
         let head = NSView()
         let t = NSTextField(labelWithString: L("通知中心"))
@@ -169,6 +173,12 @@ final class NotifyPanel: NSView {
             name: .init("hb-notif-changed"), object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        layer?.masksToBounds = false
+        vUpdateSurfaceShadow(self, radius: 12)
+    }
 
     @objc private func onReadAll() {
         center.markAllRead(); rebuild()
