@@ -864,15 +864,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
         saveBtn.isEnabled = errs.isEmpty
         if Set(errs.keys) != errShown {
             errShown = Set(errs.keys)
-            let editing: NSTextField? = [addrF, portF, keepF, aliasF, userF,
-                                         tagsF, idFileF]
-                .first { window?.firstResponder === $0.currentEditor() }
+            let bookmark = window.map { FocusBookmark(window: $0) }
             rebuild()
             for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
-            if let f = editing {
-                window?.makeFirstResponder(f)
-                f.currentEditor()?.moveToEndOfLine(nil)
-            }
+            if let window { _ = bookmark?.restore(in: window, within: self) }
         }
     }
 
