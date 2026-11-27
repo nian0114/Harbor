@@ -845,6 +845,28 @@ final class DevServer {
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if let field = view as? NSTextField, let font = field.font {
+                item["alignmentWidth"] = field.alignmentRect(forFrame: field.frame).width
+                item["drawingWidth"] = field.cell?.drawingRect(forBounds: field.bounds).width ?? field.bounds.width
+                item["fontSize"] = font.pointSize
+                item["monospace"] = font.fontDescriptor.symbolicTraits.contains(.monoSpace)
+                item["fontWeight"] = (font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] ?? 0
+                item["lineBreakMode"] = field.lineBreakMode.rawValue
+                item["alignment"] = field.alignment.rawValue
+            }
+            if let cell = view as? SftpFileCell {
+                let text = cell.l.alignmentRect(forFrame: cell.l.frame)
+                item["column"] = cell.identifier?.rawValue ?? ""
+                item["text"] = cell.l.stringValue
+                item["textFrame"] = NSStringFromRect(cell.l.frame)
+                item["cellBounds"] = NSStringFromRect(cell.bounds)
+                item["leadingInset"] = cell.showsIcon ? cell.ic.frame.minX : text.minX
+                item["trailingInset"] = cell.bounds.width - text.maxX
+                item["topInset"] = text.minY
+                item["bottomInset"] = cell.bounds.height - text.maxY - 1
+                item["fontSize"] = cell.l.font?.pointSize ?? 0
+                item["lineBreakMode"] = cell.l.lineBreakMode.rawValue
+            }
             if view.accessibilityIdentifier() == "palette-panel", let layer = view.layer {
                 item["shadowPathEmpty"] = layer.shadowPath?.isEmpty ?? true
                 item["masksToBounds"] = layer.masksToBounds
@@ -879,6 +901,7 @@ final class DevServer {
                 item["fraction"] = progress.fraction
                 item["filledWidth"] = progress.filledWidth
                 item["trackWidth"] = progress.bounds.width
+                item["gradientVisible"] = progress.gradientVisible
             }
             return item
         }

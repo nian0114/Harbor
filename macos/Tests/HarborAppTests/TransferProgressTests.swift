@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import HarborKit
 @testable import Harbor
 
 final class TransferProgressTests: XCTestCase {
@@ -21,5 +22,21 @@ final class TransferProgressTests: XCTestCase {
         XCTAssertEqual(view.filledWidth, 0, accuracy: 0.1)
         view.update(percent: .nan, color: "blue")
         XCTAssertEqual(view.fraction, 0)
+    }
+    func testStatusChangeAtTheSamePercentageRemovesGradientAndThemeRefreshPreservesIt() {
+        let previous = Theme.mode
+        defer { Theme.mode = previous; Theme.reapply() }
+        let view = TransferProgressView(frame: NSRect(x: 0, y: 0, width: 300, height: 5))
+        view.update(percent: 100, color: "blue")
+        XCTAssertTrue(view.gradientVisible)
+        view.update(percent: 100, color: "green")
+        XCTAssertFalse(view.gradientVisible)
+        Theme.mode = .dark; Theme.reapply()
+        XCTAssertFalse(view.gradientVisible)
+        view.update(percent: 100, color: "blue")
+        XCTAssertTrue(view.gradientVisible)
+        view.update(percent: 100, color: "cancelled")
+        XCTAssertFalse(view.gradientVisible)
+        XCTAssertEqual(view.filledWidth, 300, accuracy: 0.1)
     }
 }

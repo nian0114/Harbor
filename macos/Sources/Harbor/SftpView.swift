@@ -489,6 +489,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let scr = NSScrollView()
         scr.translatesAutoresizingMaskIntoConstraints = false
         scr.hasVerticalScroller = true
+        scr.hasHorizontalScroller = true
+        scr.autohidesScrollers = true
         scr.scrollerStyle = .overlay
         scr.drawsBackground = false
         let box = FlippedStack()
@@ -1068,17 +1070,17 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         tableScroll = scr
         let cols: [(String, String, CGFloat, Bool)] = [
             ("name", L("Name"), 220, true),
-            ("mtime", L("修改时间"), 90, false),
-            ("size", L("大小"), 70, false),
-            ("kind", L("类型"), 60, false),
-            ("mode", L("权限"), 80, false),
+            ("mtime", L("修改时间"), 130, false),
+            ("size", L("大小"), 85, false),
+            ("kind", L("类型"), 75, false),
+            ("mode", L("权限"), 105, false),
         ]
         for (id, tt, w, grow) in cols {
             let c = NSTableColumn(identifier: .init(id))
             c.title = tt
             c.width = w
             if !grow { c.resizingMask = .userResizingMask }
-            c.minWidth = min(w, 40)
+            c.minWidth = grow ? 100 : min(w, 70)
             c.sortDescriptorPrototype = NSSortDescriptor(key: id,
                                                          ascending: true)
             table.addTableColumn(c)
@@ -1089,8 +1091,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         table.headerView = SftpHeaderView()
         table.dataSource = self
         table.delegate = self
-        table.rowHeight = 33
-        table.intercellSpacing = NSSize(width: 28, height: 0)
+        table.rowHeight = SftpFileCell.rowHeight
+        table.intercellSpacing = .zero
         table.selectionHighlightStyle = .none
         table.backgroundColor = Theme.dyn("card")
         table.allowsMultipleSelection = true
@@ -1557,16 +1559,16 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private func textCell(_ t: NSTableView,
                           _ id: NSUserInterfaceItemIdentifier,
                           _ s: String, dim: Bool,
-                          mono: Bool = false) -> NSTextField {
-        let l = (t.makeView(withIdentifier: id, owner: self)
-                 as? NSTextField) ?? NSTextField(labelWithString: "")
-        l.identifier = id
-        l.stringValue = s
-        l.hbText = dim ? "text2" : "text"
-        l.font = mono ? .monospacedSystemFont(ofSize: 11.5,
-                                              weight: .regular)
-                      : .systemFont(ofSize: 12.5)
-        return l
+                          mono: Bool = false) -> SftpFileCell {
+        let cell = (t.makeView(withIdentifier: id, owner: self) as? SftpFileCell) ?? SftpFileCell()
+        cell.identifier = id
+        cell.l.stringValue = s
+        cell.l.hbText = dim ? "text2" : "text"
+        cell.l.font = mono ? .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+                           : .systemFont(ofSize: 12.5)
+        cell.toolTip = s
+        cell.needsLayout = true
+        return cell
     }
     func numberOfRows(in t: NSTableView) -> Int { shown.count }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?,
@@ -1577,7 +1579,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         switch cid.rawValue {
         case "name":
             let row_ = (t.makeView(withIdentifier: cid, owner: self)
-                        as? NameCell) ?? NameCell()
+                        as? SftpFileCell) ?? SftpFileCell(icon: true)
             row_.identifier = cid
             row_.ic.image = Self.rowIcon(dir: e.isDir, link: e.isLink)
             row_.l.stringValue = e.name
@@ -2155,23 +2157,6 @@ private final class SftpHeaderView: NSTableHeaderView {
     }
 }
 
-/// name 列复用 cell（stack：图标 + 截断标签；makeView 池化）。
-private final class NameCell: NSStackView {
-    let ic = NSImageView()
-    let l = NSTextField(labelWithString: "")
-    init() {
-        super.init(frame: .zero)
-        orientation = .horizontal
-        spacing = 8
-        l.font = .systemFont(ofSize: 12.5)
-        l.hbText = "text"
-        l.lineBreakMode = .byTruncatingMiddle
-        addArrangedSubview(ic)
-        addArrangedSubview(l)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-}
-
 /// 行快捷键：F5 刷新 / F2 重命名 / ⌫ 删除 / ⌥↑ 上级 / ⌘A 全选。
 final class SftpTable: NSTableView {
     weak var pane: SftpPane?
@@ -2329,9 +2314,9 @@ final class SftpView: NSView {
         scr.hasVerticalScroller = true
         xlist = FlippedStack()
         xlist.orientation = .vertical
-        xlist.spacing = 2
-        xlist.edgeInsets = NSEdgeInsets(top: 0, left: 10,
-                                        bottom: 6, right: 10)
+        xlist.spacing = 0
+        xlist.edgeInsets = NSEdgeInsets(top: 0, left: 16,
+                                        bottom: 6, right: 16)
         xlist.translatesAutoresizingMaskIntoConstraints = false
         scr.documentView = xlist
         xwrap.addSubview(scr)
@@ -2742,16 +2727,16 @@ final class SftpView: NSView {
         row.orientation = .horizontal
         row.distribution = .fill
         row.alignment = .centerY
-        row.spacing = 8
-        row.edgeInsets = NSEdgeInsets(top: 3, left: 0,
-                                      bottom: 3, right: 0)
+        row.spacing = 10
+        row.edgeInsets = NSEdgeInsets(top: 6, left: 0,
+                                      bottom: 6, right: 0)
         let ic = NSImageView(image: hbIcon(
-            x.kind == .up ? "up" : x.kind == .down ? "down" : "fwd",
-            size: 12, tint: Theme.dyn("blue")))
+            "refresh",
+            size: 13, tint: Theme.dyn("blue")))
         ic.wantsLayer = true
         ic.translatesAutoresizingMaskIntoConstraints = false
-        ic.widthAnchor.constraint(equalToConstant: 12).isActive = true
-        ic.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        ic.widthAnchor.constraint(equalToConstant: 13).isActive = true
+        ic.heightAnchor.constraint(equalToConstant: 13).isActive = true
         x.statusIcon = ic
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let spin = CABasicAnimation(keyPath: "transform.rotation.z")
@@ -2761,18 +2746,22 @@ final class SftpView: NSView {
         }
         row.addArrangedSubview(ic)
         let nm = NSTextField(labelWithString: x.name)
-        nm.lineBreakMode = .byTruncatingMiddle
-        nm.font = .systemFont(ofSize: 11.5)
+        nm.lineBreakMode = .byTruncatingTail
+        nm.font = .monospacedSystemFont(ofSize: 12.5, weight: .semibold)
         nm.translatesAutoresizingMaskIntoConstraints = false
-        nm.widthAnchor.constraint(equalToConstant: 130).isActive = true
+        nm.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        nm.toolTip = x.name
+        nm.setAccessibilityIdentifier("xfer-name-\(x.id)")
         row.addArrangedSubview(nm)
         let dl = NSTextField(labelWithString:
                              "\(x.srcLabel) → \(x.dstLabel)")
-        dl.font = .systemFont(ofSize: 11.5)
-        dl.textColor = .secondaryLabelColor
+        dl.font = .systemFont(ofSize: 12)
+        dl.hbText = "text3"
         dl.lineBreakMode = .byTruncatingTail
         dl.translatesAutoresizingMaskIntoConstraints = false
         dl.widthAnchor.constraint(equalToConstant: 130).isActive = true
+        dl.toolTip = dl.stringValue
+        dl.setAccessibilityIdentifier("xfer-direction-\(x.id)")
         row.addArrangedSubview(dl)
         let track = TransferProgressView(frame: .zero)
         track.translatesAutoresizingMaskIntoConstraints = false
@@ -2784,10 +2773,14 @@ final class SftpView: NSView {
         x.progress = track
         row.addArrangedSubview(track)
         let pct = NSTextField(labelWithString: "0%")
-        pct.font = .systemFont(ofSize: 11.5)
+        pct.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        pct.hbText = "text2"
+        pct.alignment = .right
+        pct.lineBreakMode = .byTruncatingTail
         pct.translatesAutoresizingMaskIntoConstraints = false
-        pct.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        pct.widthAnchor.constraint(equalToConstant: 110).isActive = true
         row.addArrangedSubview(pct)
+        pct.setAccessibilityIdentifier("xfer-stats-\(x.id)")
         x.pct = pct
         let xb = NSButton(title: "×", target: self,
                           action: #selector(xferBtn(_:)))
@@ -2801,7 +2794,7 @@ final class SftpView: NSView {
         x.row = row
         row.translatesAutoresizingMaskIntoConstraints = false
         xlist.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: xlist.widthAnchor, constant: -20).isActive = true
+        row.widthAnchor.constraint(equalTo: xlist.widthAnchor, constant: -32).isActive = true
     }
 
     private func xferByReq(_ req: UInt32, _ s: Session?) -> Xfer? {
@@ -2815,13 +2808,13 @@ final class SftpView: NSView {
         if x.state == .done { pct = 100 }
         pct = min(100, pct)
         let color = x.state == .done ? (x.skipped ? "line" : "green") : x.state == .fail ? "red"
-            : x.state == .cancel ? "line" : "blue"
+            : x.state == .cancel ? "cancelled" : "blue"
         x.progress?.update(percent: pct, color: color)
         if x.state != .run {
             x.statusIcon?.layer?.removeAnimation(forKey: "transfer-running")
             let icon = x.state == .done && !x.skipped ? "check" : x.skipped ? "chevron-r" : "x"
             let tint = x.state == .done && !x.skipped ? "green" : x.state == .fail ? "red" : "text3"
-            x.statusIcon?.image = hbIcon(icon, size: 12, tint: Theme.dyn(tint))
+            x.statusIcon?.image = hbIcon(icon, size: 13, tint: Theme.dyn(tint))
         }
         switch x.state {
         case .run:
@@ -2833,7 +2826,8 @@ final class SftpView: NSView {
                 t += " · ~\(max(1, s))s"
             }
             t += " · " + SftpKit.fmtSpeed(x.ema)
-            x.pct?.stringValue = t
+            x.pct?.stringValue = "\(Int(pct))% · " + SftpKit.fmtSpeed(x.ema)
+            x.pct?.toolTip = t
         case .done:
             let el = Date().timeIntervalSince(x.t0)
             if el > 0.05 && x.acc > 0 {
@@ -2849,6 +2843,7 @@ final class SftpView: NSView {
         case .cancel:
             x.pct?.stringValue = L("已取消")
         }
+        if x.state != .run { x.pct?.toolTip = x.pct?.stringValue }
     }
 
     private func xheadSync() {

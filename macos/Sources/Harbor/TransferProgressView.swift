@@ -1,19 +1,31 @@
 import AppKit
+import HarborKit
+
+private final class TransferFillView: NSView {
+    override func makeBackingLayer() -> CALayer { CAGradientLayer() }
+}
 
 /// Fractional width follows the real track, including window resizing.
 final class TransferProgressView: NSView {
-    private let fill = NSView()
+    private let fill = TransferFillView()
+    private var style = "blue"
     private var fillWidth: NSLayoutConstraint!
     private(set) var fraction: CGFloat = 0
     var filledWidth: CGFloat { fill.frame.width }
+    var gradientVisible: Bool { (fill.layer as? CAGradientLayer)?.colors != nil }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.hbBg = "line"
+        layer?.hbBgResolver = { (Theme.isDark ? Theme.line : Theme.RGBA(0xe2e7ee)).color.cgColor }
         layer?.cornerRadius = 3
+        layer?.masksToBounds = true
         fill.wantsLayer = true
-        fill.layer?.hbBg = "blue"
+        (fill.layer as? CAGradientLayer)?.startPoint = CGPoint(x: 0, y: 0.5)
+        (fill.layer as? CAGradientLayer)?.endPoint = CGPoint(x: 1, y: 0.5)
+        fill.layer?.hbBgResolver = { [weak self] in
+            self?.resolveFill()
+        }
         fill.layer?.cornerRadius = 3
         fill.translatesAutoresizingMaskIntoConstraints = false
         addSubview(fill)
@@ -28,8 +40,20 @@ final class TransferProgressView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var intrinsicContentSize: NSSize { NSSize(width: 60, height: 5) }
 
+    private func resolveFill() -> CGColor {
+        let color = style == "cancelled" ? Theme.RGBA(0xcfd6de).color : Theme.c(style).color
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        (fill.layer as? CAGradientLayer)?.colors = style == "blue"
+            ? [color.cgColor, Theme.RGBA(0x56c8e8).color.cgColor] : nil
+        CATransaction.commit()
+        return color.cgColor
+    }
+
     func update(percent: Double, color: String) {
-        fill.layer?.hbBg = color
+        style = color
+        // Reapply the resolver even when the percentage has not changed:
+        // completion/cancellation must remove the running gradient immediately.
+        fill.layer?.backgroundColor = resolveFill()
         let value = CGFloat(min(100, max(0, percent.isFinite ? percent : 0))) / 100
         guard value != fraction else { return }
         layoutSubtreeIfNeeded()
