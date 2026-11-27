@@ -790,6 +790,7 @@ final class HModal: NSView {
             headRow.addArrangedSubview(iv)
         }
         let tl = NSTextField(labelWithString: title)
+        tl.setAccessibilityIdentifier("modal-title")
         tl.font = .systemFont(ofSize: 16, weight: .bold)
         tl.hbText = "text"
         tl.lineBreakMode = .byTruncatingTail
@@ -806,8 +807,8 @@ final class HModal: NSView {
         // .modal-body
         body.orientation = .vertical
         body.alignment = .leading
-        body.spacing = 13
-        body.edgeInsets = NSEdgeInsets(top: 12, left: 22, bottom: 20, right: 22)
+        body.spacing = ModalLayout.bodySpacing
+        body.edgeInsets = ModalLayout.bodyInsets
         body.translatesAutoresizingMaskIntoConstraints = false
         bodyScroll.translatesAutoresizingMaskIntoConstraints = false
         bodyScroll.drawsBackground = false

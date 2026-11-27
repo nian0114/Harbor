@@ -36,7 +36,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         let col = VFlippedStack()
         col.orientation = .vertical
         col.alignment = .leading
-        col.spacing = 13
+        col.spacing = ModalLayout.bodySpacing
         col.translatesAutoresizingMaskIntoConstraints = false
         addSubview(col)
         NSLayoutConstraint.activate([
