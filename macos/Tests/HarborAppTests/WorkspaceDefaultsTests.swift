@@ -24,6 +24,44 @@ final class WorkspaceDefaultsTests: XCTestCase {
         tab.ws.toggleFocusMode(); tab.ws.toggleFocusMode()
         XCTAssertFalse(tab.ws.assistOn)
     }
+    func testAssistAndFocusActionsReturnKeyboardToCurrentPane() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let leaves = (0..<2).map { index -> TermTab in
+            let terminal = TerminalView()
+            let leaf = TermTab(title: "leaf-\(index)", view: terminal)
+            leaf.term = terminal
+            return leaf
+        }
+        let tab = WsTab(leaves: leaves), ws = tab.ws
+        ws.view.frame = window.contentView!.bounds
+        window.contentView!.addSubview(ws.view)
+        ws.layoutNow()
+        ws.openFind()
+        XCTAssertTrue(window.firstResponder is NSTextView)
+        ws.toggleAssist()
+        XCTAssertTrue(window.firstResponder === leaves[0].term)
+        ws.toggleAssist()
+        let theme = try XCTUnwrap(descendants(ws.view).compactMap { $0 as? TBtn }
+            .first { $0.accessibilityIdentifier() == "assist-tab-theme" })
+        ws.openFind(); theme.performClick(nil)
+        XCTAssertTrue(window.firstResponder === leaves[0].term)
+        ws.focus(ws.leafById(leaves[1].wsLeafId)!, grab: true)
+        ws.openFind()
+        ws.toggleFocusMode()
+        XCTAssertTrue(window.firstResponder === leaves[1].term)
+        ws.toggleFocusMode()
+        let search = try XCTUnwrap(descendants(ws.view).first { $0.accessibilityIdentifier() == "assist-search" })
+        XCTAssertFalse(search.isHidden)
+        // Search intentionally owns text input until an explicit return action.
+        ws.openFind()
+        XCTAssertTrue(window.firstResponder is NSTextView)
+        XCTAssertTrue(ws.isFindOpen)
+        ws.closeFind()
+        XCTAssertTrue(window.firstResponder === leaves[1].term)
+    }
     func testRebuildMaintainsAllFourInsetsAndCollapsesHiddenReconnect() throws {
         let first = CloneLeaf(title: "one", view: NSView())
         let workspace = Workspace(seed: first)

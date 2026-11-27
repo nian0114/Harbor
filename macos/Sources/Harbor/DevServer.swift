@@ -1009,7 +1009,17 @@ final class DevServer {
                 item["textRect"] = NSStringFromRect(badge.label.alignmentRect(forFrame: badge.label.frame))
                 item["animations"] = badge.layer?.animationKeys() ?? []
             }
-            if let button = view as? TBtn { item["mode"] = String(describing: button.mode) }
+            if let button = view as? TBtn {
+                item["mode"] = String(describing: button.mode)
+                item["fontSize"] = button.contentFont.pointSize
+                item["iconWidth"] = button.contentIconSize
+                item["intrinsicWidth"] = button.intrinsicContentSize.width
+                item["intrinsicHeight"] = button.intrinsicContentSize.height
+            }
+            if let pane = view as? WorkspacePaneView {
+                item["broadcastInsetVisible"] = pane.isBroadcastTarget
+                item["marginRect"] = NSStringFromRect(pane.superview?.bounds ?? .zero)
+            }
             if let terminal = view as? TerminalView { item.merge(terminal.appearanceInfo) { _, new in new } }
             if let button = view as? AppearanceThemeButton {
                 item["selected"] = button.state == .on

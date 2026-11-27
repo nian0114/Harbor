@@ -23,6 +23,32 @@ private final class WsSplitView: NSSplitView {
     override var dividerThickness: CGFloat { 5 }
 }
 
+/// A stroke inside the pane border, without changing layout or input hit testing.
+final class WorkspacePaneView: NSView {
+    private let broadcastInset = CAShapeLayer()
+    var isBroadcastTarget = false { didSet { needsLayout = true } }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        broadcastInset.fillColor = nil
+        broadcastInset.strokeColor = Theme.RGBA(0x2ea043, 0.2).color.cgColor
+        broadcastInset.lineWidth = 1
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        broadcastInset.removeFromSuperlayer()
+        layer?.addSublayer(broadcastInset)
+        broadcastInset.frame = bounds
+        broadcastInset.path = CGPath(roundedRect: bounds.insetBy(dx: 2, dy: 2),
+                                    cornerWidth: 6, cornerHeight: 6, transform: nil)
+        broadcastInset.isHidden = !isBroadcastTarget
+        CATransaction.commit()
+    }
+}
+
 /// prototype .tbtn：终端 chrome 按钮（bg t-line / border t-border /
 /// fg t-title，radius 7，padding 5x11；on=绿、share-on=蓝；sm=pane-head
 /// 的 padding 2x8）。颜色随终端主题（light 主题 on 态换浅绿）。
@@ -30,6 +56,7 @@ final class TBtn: NSButton {
     enum Mode { case plain, on, share }
     var mode: Mode = .plain { didSet { if mode != oldValue { restyle() } } }
     var mono = false { didSet { rebuildTitle() } }
+    private var heightConstraint: NSLayoutConstraint?
     /// 自定义前导图（assist 主题页的 sw-dot）；优先于 icon 名。
     var leadingImage: NSImage? { didSet { rebuildTitle() } }
     private(set) var theme = TermTheme.for("harbor")
@@ -50,7 +77,9 @@ final class TBtn: NSButton {
         layer?.cornerRadius = 7
         layer?.borderWidth = 1
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: sm ? 20 : 26).isActive = true
+        (cell as? NSButtonCell)?.highlightsBy = []
+        heightConstraint = heightAnchor.constraint(equalToConstant: intrinsicContentSize.height)
+        heightConstraint?.isActive = true
         addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -68,11 +97,33 @@ final class TBtn: NSButton {
     var titleText: String { text }
     func applyTheme(_ t: TermTheme) { theme = t; restyle() }
 
+    var contentFont: NSFont {
+        mono ? .monospacedSystemFont(ofSize: 12, weight: .semibold) : .systemFont(ofSize: 12)
+    }
+    var contentIconSize: CGFloat { leadingImage?.size.width ?? (icon == nil ? 0 : (sm ? 13 : 16)) }
+    private var textSize: NSSize {
+        (text as NSString).size(withAttributes: [.font: contentFont])
+    }
     override var intrinsicContentSize: NSSize {
-        var s = super.intrinsicContentSize
-        s.width += sm ? 16 : 22
-        s.height = sm ? 20 : 26
-        return s
+        let gap: CGFloat = contentIconSize > 0 && !text.isEmpty ? 6 : 0
+        return NSSize(width: ceil(textSize.width) + contentIconSize + gap + (sm ? 18 : 24),
+                      height: max(text.isEmpty ? 0 : ceil(textSize.height), contentIconSize) + (sm ? 6 : 12))
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let color = colors().fg.color
+        let iconWidth = contentIconSize
+        var x: CGFloat = sm ? 9 : 12
+        if let img = leadingImage ?? icon.map({ hbIcon($0, size: iconWidth, tint: color) }) {
+            img.draw(in: NSRect(x: x, y: (bounds.height-iconWidth)/2, width: iconWidth, height: iconWidth))
+            x += iconWidth + (text.isEmpty ? 0 : 6)
+        }
+        if !text.isEmpty {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            (text as NSString).draw(in: NSRect(x: x, y: (bounds.height-ceil(textSize.height))/2,
+                width: max(0, bounds.width-x-(sm ? 9 : 12)), height: ceil(textSize.height)),
+                withAttributes: [.font: contentFont, .foregroundColor: color, .paragraphStyle: paragraph])
+        }
     }
     private func colors() -> (bg: Theme.RGBA, fg: Theme.RGBA,
                               bd: Theme.RGBA) {
@@ -89,34 +140,13 @@ final class TBtn: NSButton {
         }
     }
     private func rebuildTitle() {
-        let c = colors()
-        let s = NSMutableAttributedString()
-        if let img = leadingImage {
-            let att = NSTextAttachment()
-            att.image = img
-            s.append(NSAttributedString(attachment: att))
-            if !text.isEmpty {
-                s.append(NSAttributedString(string: " ",
-                                            attributes: [.kern: 4]))
-            }
-        } else if let icon {
-            let att = NSTextAttachment()
-            att.image = hbIcon(icon, size: sm ? 11 : 13, tint: c.fg.color)
-            s.append(NSAttributedString(attachment: att))
-            if !text.isEmpty {
-                s.append(NSAttributedString(string: " ",
-                                            attributes: [.kern: 4]))
-            }
-        }
-        if !text.isEmpty {
-            let f = mono
-                ? NSFont.monospacedSystemFont(ofSize: sm ? 11 : 12,
-                                              weight: .regular)
-                : NSFont.systemFont(ofSize: sm ? 11 : 12)
-            s.append(NSAttributedString(string: text, attributes: [
-                .font: f, .foregroundColor: c.fg.color]))
-        }
-        attributedTitle = s
+        // NSButton retains its native keyboard/AX action; content uses the same
+        // measured rectangles for drawing and intrinsic size, without attachment padding.
+        title = text
+        setAccessibilityLabel(text.isEmpty ? toolTip : text)
+        heightConstraint?.constant = intrinsicContentSize.height
+        invalidateIntrinsicContentSize()
+        needsDisplay = true
     }
     private func restyle() {
         let c = colors()
@@ -174,6 +204,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private let stEnc = NSTextField(labelWithString: "UTF-8")
     private let stWatch = NSTextField(labelWithString: "")
     private let stShare = NSTextField(labelWithString: "")
+    private let stShareIcon = NSImageView()
+    private let stShareGroup = NSStackView()
     private let stSb = NSTextField(labelWithString: "")
     private let leftStack = NSStackView()
     private var chromeTheme = TermTheme.for("harbor")
@@ -276,7 +308,13 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack)
         statusView.addSubview(stSb)
-        [stOk, stTerm, stEnc, stWatch, stShare].forEach {
+        stShareIcon.image = hbIcon("broadcast", size: 13, tint: Theme.RGBA(0x6cb8ff).color)
+        stShareGroup.orientation = .horizontal
+        stShareGroup.alignment = .centerY
+        stShareGroup.spacing = 4
+        stShareGroup.addArrangedSubview(stShareIcon)
+        stShareGroup.addArrangedSubview(stShare)
+        [stOk, stTerm, stEnc, stWatch, stShareGroup].forEach {
             leftStack.addArrangedSubview($0) }
         assistW = assistHost.widthAnchor.constraint(equalToConstant: 0)
         findH = findHost.heightAnchor.constraint(equalToConstant: 0)
@@ -285,7 +323,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             bar.topAnchor.constraint(equalTo: view.topAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 42),
+            bar.heightAnchor.constraint(equalToConstant: bcastBtn.intrinsicContentSize.height + 17),
             barSep.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             barSep.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             barSep.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
@@ -369,12 +407,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         }
         watchBtn.mode = (leaf?.watchOn ?? false) ? .on : .plain
         if let leaf, leaf.shareOn, let sid = leaf.shareId {
-            stShare.isHidden = false
+            stShareGroup.isHidden = false
             stShare.stringValue = String(
                 format: L("共享中 · %d 人"),
                 ShareService.shared.participants(sid).count)
         } else {
-            stShare.isHidden = true
+            stShareGroup.isHidden = true
         }
         let sb = Int(Vault.shared.setting("scrollback") ?? "10000") ?? 10000
         let f = NumberFormatter()
@@ -402,7 +440,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             guard let hb = headBtns[id] else { continue }
             hb.lbl.textColor = t.title.color
             hb.img.image = hbIcon(pages[id]?.wsIconName ?? "terminal",
-                                  size: 12, tint: t.title.color)
+                                  size: 13, tint: t.title.color)
             hb.watch.applyTheme(t); hb.share.applyTheme(t)
             hb.reconn.applyTheme(t); hb.close.applyTheme(t)
         }
@@ -447,7 +485,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if let hb = headBtns[id], let leaf = pages[id] {
             hb.lbl.stringValue = leaf.wsHeadTitle
             hb.reconn.isHidden = !leaf.wsDead
-            hb.img.image = hbIcon(leaf.wsIconName, size: 12,
+            hb.img.image = hbIcon(leaf.wsIconName, size: 13,
                                   tint: chromeTheme.title.color)
             hb.watch.mode = leaf.watchOn ? .on : .plain
             let bg = leaf.watchBadge
@@ -586,8 +624,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         return scope.contexts.compactMap { pages[$0.pane] }
     }
     @objc func toggleBroadcast() { setBroadcast(!broadcast) }
+
+    private func restoreTerminalFocus() {
+        guard let window = view.window, window.attachedSheet == nil,
+              let terminal = focusedLeaf?.term else { return }
+        window.makeFirstResponder(terminal)
+    }
     func setBroadcast(_ on: Bool) {
-        if !on { stopBroadcast(); return }
+        if !on { stopBroadcast(); restoreTerminalFocus(); return }
         guard !broadcast, broadcastRequest == nil else { return }
         let candidates = leavesList
         let contexts = candidates.compactMap { leaf in
@@ -628,7 +672,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                                       requiresExplicitAction: true) { [weak self] ok in
             guard let self, self.broadcastRequest == request else { return }
             self.broadcastRequest = nil
-            guard ok else { return }
+            guard ok else { self.restoreTerminalFocus(); return }
             let selected = choices.filter { $0.1.state == .on }.map { $0.0 }
             guard selected.count >= 2, self.inputTopology == topology,
                   self.focusedLeaf?.wsLeafId == source,
@@ -642,6 +686,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             self.broadcast = true
             self.broadcastRevision &+= 1
             self.applyBroadcast()
+            self.restoreTerminalFocus()
             let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
                 _ = self?.validateBroadcast()
             }
@@ -750,7 +795,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     /// 助手栏（prototype assist 栏）：右侧 Snippets 快捷发送面板。
-    @objc func toggleAssist() { setAssist(!assistOn) }
+    @objc func toggleAssist() { setAssist(!assistOn); restoreTerminalFocus() }
     func setAssist(_ on: Bool) {
         assistChoiceMade = true
         applyAssist(on)
@@ -763,6 +808,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                 (self?.view.window as? MainWindow)?.sendSnippet(id: id)
             }
             p.onSearch = { [weak self] in self?.openFind() }
+            p.onReturnToTerminal = { [weak self] in self?.restoreTerminalFocus() }
             p.applyTheme(chromeTheme)
             p.translatesAutoresizingMaskIntoConstraints = false
             assistHost.addSubview(p)
@@ -828,6 +874,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             fmBox = nil; fmMargin = nil; fmSlot = nil
         }
         focusBtn.mode = focusMode ? .on : .plain
+        view.layoutSubtreeIfNeeded()
+        restoreTerminalFocus()
         tab?.syncFromWorkspace()
     }
 
@@ -837,7 +885,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if let b = boxes[id] { return b }
         guard let leaf = pages[id] else { return nil }
         // pane：head + 内容（margin 6、radius 8、border 1.5，对齐 .pane）
-        let box = NSView()
+        let box = WorkspacePaneView()
         box.wantsLayer = true
         box.layer?.cornerRadius = paneCount == 1 ? 0 : 8
         box.layer?.masksToBounds = true
@@ -848,7 +896,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         [head, content].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false }
         box.addSubview(head); box.addSubview(content)
-        let hh = head.heightAnchor.constraint(equalToConstant: 32)
+        let hh = head.heightAnchor.constraint(equalToConstant: 31)
         NSLayoutConstraint.activate([
             head.leadingAnchor.constraint(equalTo: box.leadingAnchor),
             head.trailingAnchor.constraint(equalTo: box.trailingAnchor),
@@ -860,7 +908,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             content.bottomAnchor.constraint(equalTo: box.bottomAnchor),
         ])
         head.isHidden = paneCount == 1
-        hh.constant = paneCount == 1 ? 0 : 32
+        hh.constant = paneCount == 1 ? 0 : 31
         headH[id] = hh
         // margin 容器（splitView arranged 子级）
         let mv = NSView()
@@ -877,7 +925,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func buildHead(id: UUID, leaf: TermTab) -> NSView {
         let h = NSView()
         h.wantsLayer = true
-        let ic = NSImageView(image: hbIcon(leaf.wsIconName, size: 12,
+        let ic = NSImageView(image: hbIcon(leaf.wsIconName, size: 13,
                                            tint: chromeTheme.title.color))
         let lbl = NSTextField(labelWithString: leaf.wsHeadTitle)
         lbl.font = .systemFont(ofSize: 12)
@@ -1105,7 +1153,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if !single && !assistChoiceMade && !assistOn { applyAssist(true) }
         for (id, h) in heads {
             h.isHidden = single
-            headH[id]?.constant = single ? 0 : 32
+            headH[id]?.constant = single ? 0 : 31
             for (index, constraint) in (mCons[id] ?? []).enumerated() {
                 constraint.constant = single ? 0 : (index % 2 == 0 ? 6 : -6)
             }
@@ -1146,6 +1194,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func applyBorders() {
         let single = model.leafCount == 1
         for (id, b) in boxes {
+            (b as? WorkspacePaneView)?.isBroadcastTarget = !single &&
+                broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
             b.layer?.hbBorderResolver = { [weak self] in
                 guard let self, !single else { return nil }
                 if self.broadcastScope?.contexts.contains(where: { $0.pane == id }) == true {
