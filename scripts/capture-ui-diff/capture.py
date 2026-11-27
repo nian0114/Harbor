@@ -176,11 +176,12 @@ def capture_mac(n, binary, data, output, foreground=False):
                      "-NSNavLastCurrentDirectory", str(data)]
         command = [str(binary), *arguments]
         bundle = binary.parent.parent.parent
-        launch_services = n == 134 and bundle.suffix == '.app'
+        launch_services = (foreground or n == 134) and bundle.suffix == '.app'
         if launch_services:
-            # Native notifications identify the LaunchServices application, not
-            # an executable started as a child of Terminal. Keep its data/env
-            # isolated and track only the PID reported by this instance's socket.
+            # Use the normal desktop activation path for foreground keyboard
+            # captures as well as native notifications. Repeated executable
+            # launches can lose activation eligibility during native menus.
+            # Keep data/env isolated and track only this instance's socket PID.
             command = ['/usr/bin/open', '-n', '-W', '--stdout', str(data / 'app.log'),
                        '--stderr', str(data / 'app.log')]
             for key in ('HARBOR_DATA_DIR', 'HARBOR_DEMO', 'HARBOR_DEV_ACTIONS',
