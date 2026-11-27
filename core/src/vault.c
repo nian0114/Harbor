@@ -930,8 +930,8 @@ static hb_err load_secret(hb_vault *v, const char *id,
     return e;
 }
 
-hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field,
-                           const char *value)
+static hb_err set_secret_locked(hb_vault *v, const char *id, const char *field,
+                                const char *value, char **changed_type)
 {
     hb_err e;
     char *type = NULL;
@@ -943,8 +943,7 @@ hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field,
 
     if (!v || !id || !field)
         return HB_ERR_INVALID;
-    if ((e = txn_begin(v)) != HB_OK)
-        return e;
+    if (changed_type) *changed_type = NULL;
 
     e = load_secret(v, id, &type, &blob, &blob_len, &data, &vv);
     if (e != HB_OK)
@@ -1061,19 +1060,57 @@ out:
     free(new_blob);
     cJSON_Delete(data);
     cJSON_Delete(vv);
-    if (e != HB_OK) {
-        free(type);
-        txn_rollback(v);
-        return e;
+    if (e == HB_OK && changed_type) {
+        *changed_type = type;
+        type = NULL;
     }
-    if ((e = txn_commit(v)) != HB_OK) {
-        free(type);
-        return e;
-    }
-    if (type)
-        notify(v, type, id);
     free(type);
-    return HB_OK;
+    return e;
+}
+
+hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field,
+                           const char *value)
+{
+    hb_err e;
+    char *type = NULL;
+    if (!v || !id || !field) return HB_ERR_INVALID;
+    if ((e = txn_begin(v)) != HB_OK) return e;
+    e = set_secret_locked(v, id, field, value, &type);
+    if (e == HB_OK) e = txn_commit(v);
+    if (e != HB_OK) txn_rollback(v);
+    else if (type) notify(v, type, id);
+    free(type);
+    return e;
+}
+
+hb_err hb_vault_create_key(hb_vault *v, const hb_obj *key,
+                            const char *private_text, const char *passphrase)
+{
+    hb_err e;
+    hb_obj *candidate, *existing = NULL;
+    uint64_t counter;
+    if (!v || !key || !key->id || !key->type || strcmp(key->type, "key") ||
+        !private_text || !*private_text) return HB_ERR_INVALID;
+    candidate = hb_obj_copy(key);
+    if (!candidate) return HB_ERR_NOMEM;
+    if ((e = txn_begin(v)) != HB_OK) { hb_obj_free(candidate); return e; }
+    counter = v->counter;
+    e = load_obj(v, key->id, &existing);
+    hb_obj_free(existing);
+    if (e == HB_OK) e = HB_ERR_EXISTS;
+    else if (e == HB_ERR_NOT_FOUND) {
+        e = put_locked(v, candidate, NULL);
+        if (e == HB_OK) e = set_secret_locked(v, key->id, "private", private_text, NULL);
+        if (e == HB_OK && passphrase && *passphrase)
+            e = set_secret_locked(v, key->id, "passphrase", passphrase, NULL);
+        if (e == HB_OK) e = txn_commit(v);
+    }
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+    } else { notify(v, "key", key->id); }
+    hb_obj_free(candidate);
+    return e;
 }
 
 char *hb_vault_get_secret(hb_vault *v, const char *id, const char *field)
