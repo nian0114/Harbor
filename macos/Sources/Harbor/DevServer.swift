@@ -1024,21 +1024,10 @@ final class DevServer {
     private func cmdSnapshotUI(_ path: String) -> String {
         guard let window = win, let main = window.contentView?.superview ?? window.contentView,
               !path.isEmpty,
-              let canvas = NSBitmapImageRep(bitmapDataPlanes: nil,
-                pixelsWide: Int(window.frame.width), pixelsHigh: Int(window.frame.height),
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: canvas)
+              let canvas = UICaptureBitmap(width: Int(window.frame.width), height: Int(window.frame.height))
         else { return "ERR snapshot-ui canvas" }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        context.imageInterpolation = .high
         func paint(_ view: NSView, _ frame: NSRect) {
-            view.layoutSubtreeIfNeeded()
-            if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-                view.cacheDisplay(in: view.bounds, to: rep)
-                rep.draw(in: frame)
-            }
+            canvas.paint(view, in: frame)
         }
         paint(main, NSRect(origin: .zero, size: window.frame.size))
         var windows = Array(NSApp.orderedWindows.reversed())
@@ -1059,8 +1048,7 @@ final class DevServer {
             guard frame.intersects(NSRect(origin: .zero, size: window.frame.size)) else { continue }
             paint(view, frame); count += 1
         }
-        NSGraphicsContext.restoreGraphicsState()
-        guard let png = canvas.representation(using: .png, properties: [:]) else { return "ERR png" }
+        guard let png = canvas.png else { return "ERR png" }
         do { try png.write(to: URL(fileURLWithPath: path)) }
         catch { return "ERR write" }
         return "OK overlays=\(count)"
@@ -1071,11 +1059,12 @@ final class DevServer {
         guard let v = win?.contentView?.superview ?? win?.contentView
         else { return "ERR" }
         let path = arg.isEmpty ? "/tmp/harbor-snap.png" : arg
-        guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)
-        else { return "ERR rep" }
-        v.cacheDisplay(in: v.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:])
-        else { return "ERR png" }
+        func encodePNG(_ view: NSView) -> Data? {
+            guard let bitmap = UICaptureBitmap(width: Int(view.bounds.width), height: Int(view.bounds.height)) else { return nil }
+            bitmap.paint(view, in: NSRect(origin: .zero, size: view.bounds.size))
+            return bitmap.png
+        }
+        guard let png = encodePNG(v) else { return "ERR png" }
         do { try png.write(to: URL(fileURLWithPath: path)) }
         catch { return "ERR write" }
         // 有 sheet/alert 也渲染出来（<path>.sheet.png）
@@ -1083,14 +1072,9 @@ final class DevServer {
         if let sh = win.map({ DialogRegistry.sheetParent(for: $0) }),
            sh !== win,
            let cv = sh.contentView?.superview ?? sh.contentView {
-            if let r2 = cv.bitmapImageRepForCachingDisplay(in: cv.bounds) {
-                cv.cacheDisplay(in: cv.bounds, to: r2)
-                if let p2 = r2.representation(using: .png,
-                                              properties: [:]) {
-                    try? p2.write(to: URL(fileURLWithPath:
-                                          path + ".sheet.png"))
-                    extra = " +sheet"
-                }
+            if let p2 = encodePNG(cv) {
+                try? p2.write(to: URL(fileURLWithPath: path + ".sheet.png"))
+                extra = " +sheet"
             }
         }
         return "OK \(path)\(extra)"
