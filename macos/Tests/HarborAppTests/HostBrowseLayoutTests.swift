@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 import HarborKit
+import CHarbor
 @testable import Harbor
 
 final class HostBrowseLayoutTests: XCTestCase {
@@ -73,6 +74,33 @@ final class HostBrowseLayoutTests: XCTestCase {
         }
         try click(1);card.selected=true;try click(1);try click(2)
         XCTAssertEqual(opens,2);XCTAssertEqual(connections,1)
+    }
+
+    func testAttachedListSurfaceKeepsItsScrollBoundsAcrossModesAndWindowSizes() throws {
+        let window=NSWindow(contentRect: NSRect(x: 0,y: 0,width: 1400,height: 900),styleMask: [.borderless,.resizable],backing: .buffered,defer: false)
+        window.isReleasedWhenClosed=false
+        let page=HostsPage(frame: window.contentView!.bounds);page.autoresizingMask=[.width,.height];window.contentView!.addSubview(page)
+        var ids: [String]=[]
+        for index in 0..<6 {
+            var host=HostRec(id: "");host.name="Attached layout fixture "+String(index);host.proto="local";host.os="local"
+            let object=try XCTUnwrap(page.store.apply(host));ids.append(String(cString: hb_obj_id(object)))
+        }
+        page.reload()
+        defer { for id in ids { _=page.devDelete(id: id) } }
+        for width: CGFloat in [1400,901,900,640,1400] {
+            window.setContentSize(NSSize(width: width,height: 900))
+            for list in [true,false,true] {
+                page.devMode(list: list)
+                for _ in 0..<5 { settle(page);RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01)) }
+                XCTAssertEqual(window.contentView!.bounds.size,NSSize(width: width,height: 900))
+                let table=try XCTUnwrap(all(page).compactMap { $0 as? NSTableView }.first)
+                let scroll=try XCTUnwrap(table.enclosingScrollView)
+                let surface=try XCTUnwrap(scroll.superview)
+                XCTAssertEqual(scroll.frame.size,surface.bounds.size)
+                XCTAssertEqual(table.tableColumns.reduce(0) { $0+$1.width },scroll.contentView.bounds.width,accuracy: 0.5)
+            }
+        }
+        withExtendedLifetime(window) {}
     }
 
 }

@@ -29,6 +29,7 @@ final class HostModeButton: NSButton {
     init(icon: String,title: String) {
         iconName=icon
         super.init(frame: .zero)
+        self.title="";imagePosition = .imageOnly
         isBordered=false; wantsLayer=true;layer?.cornerRadius=7
         (cell as? NSButtonCell)?.highlightsBy=[]
         toolTip=title;setAccessibilityLabel(title)
@@ -74,5 +75,23 @@ final class HostListCell: NSView {
         let x: CGFloat=tile == nil ? 14 : 44
         let height=ceil(label.intrinsicContentSize.height)
         label.frame=label.frame(forAlignmentRect: NSRect(x: x,y: bounds.midY-height/2,width: max(0,bounds.width-x-14),height: height))
+    }
+}
+
+/// Let the surface finish its constraint layout before sizing its scroll view.
+/// Automatic child stretching here otherwise compounds each width change.
+final class HostListSurface: VCardSurface {
+    let scroll=NSScrollView()
+    var onLayout: (() -> Void)?
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        contentSurface.addSubview(scroll)
+    }
+    required init?(coder: NSCoder) { nil }
+    override func layout() {
+        super.layout()
+        scroll.frame=contentSurface.bounds
+        scroll.tile()
+        onLayout?()
     }
 }

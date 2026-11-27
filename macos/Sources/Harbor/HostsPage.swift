@@ -355,12 +355,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     private let quickBar = ModalFieldBox()
     private let toolbar = NSView()
-    private let listSurface = VCardSurface()
+    private let listSurface = HostListSurface()
     private let search = NSTextField()
     private let chipsRow = HostGroupChips()
     private let countL = NSTextField(labelWithString: "")
     private let table = NSTableView()
-    private let listScroll = NSScrollView()
+    private var listScroll: NSScrollView { listSurface.scroll }
     private var grid: NSCollectionView!
     private let gridScroll = NSScrollView()
     private var sortSel: SortSel!
@@ -538,18 +538,18 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         // ── 表格 ──
         listScroll.frame = NSRect(x: 18, y: 8, width: W - 36,
                                   height: H - 184)
-        listScroll.autoresizingMask = [.width, .height]
+        listScroll.autoresizingMask = []
         listScroll.hasVerticalScroller = true
         listScroll.drawsBackground = false
         listScroll.wantsLayer = true
         listScroll.layer?.cornerRadius = 10
         listScroll.layer?.masksToBounds = true
         listScroll.layer?.hbBg = "card"
-        listSurface.frame=listScroll.frame;listSurface.autoresizingMask=[.width,.height]
+        listSurface.frame=listScroll.frame;listSurface.autoresizingMask=[]
         listSurface.setAccessibilityIdentifier("hosts-list-surface")
         addSubview(listSurface)
         listScroll.frame=listSurface.bounds
-        listSurface.contentSurface.addSubview(listScroll)
+        listSurface.onLayout = { [weak self] in self?.sizeColumns() }
         for (cid, title) in [("name", L("名称")), ("user", L("用户")),
                              ("port", L("端口")), ("proto", L("协议")),
                              ("group", L("分组")), ("go", "")] {
@@ -560,7 +560,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             table.addTableColumn(c)
         }
         table.frame = listScroll.bounds
-        table.autoresizingMask = [.width, .height]
+        table.autoresizingMask = [.width]
+        table.columnAutoresizingStyle = .noColumnAutoresizing
         table.dataSource = self; table.delegate = self
         table.rowHeight = max(22,HBtn(L("连接"),sm: true).paddedContentSize.height)+23
         table.intercellSpacing = .zero
@@ -620,7 +621,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let available=max(0,top-20)
         let shown=min(available,tableHeight)
         listSurface.frame=NSRect(x: 18,y: top-shown,width: width,height: shown)
-        listScroll.frame=listSurface.bounds
+        listSurface.needsLayout=true
         emptyView?.frame=NSRect(x: 0,y: 0,width: bounds.width,height: max(0,top+4))
     }
 
@@ -671,7 +672,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let width=max(0,listScroll.contentView.bounds.width)
         let name=width*0.34,action=min(86,width-name)
         let middle=max(0,(width-name-action)/4)
-        for (column,size) in zip(table.tableColumns,[name,middle,middle,middle,middle,action]) { column.width=size }
+        for (column,size) in zip(table.tableColumns,[name,middle,middle,middle,middle,action]) where abs(column.width-size)>0.01 { column.width=size }
     }
 
     func reload() {

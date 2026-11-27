@@ -590,6 +590,16 @@ def verify_mac_hosts(n,dev,data):
             image=source.convert('RGB')
             if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
         image.save(p);evidence['samples'].append({'name':name,'state':state,'screenshot':str(p.relative_to(out.parents[2]))});return state
+    # Earlier behavior checks may intentionally leave a terminal or close the
+    # drawer. Restore the target through normal routes before this inspection.
+    if n in (4,5,7,8,9,120):
+        dev('tab-sel 0');dev('select-sidebar 0')
+        dev('mode '+('list' if n==5 else 'grid'))
+    if n==9:
+        grid=info('class=NSCollectionView')[0]
+        identifier=grid['items'][0]['id']
+        dev('ui-click id=host-card-'+identifier)
+        wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))
     evidence['initial']=inspect()
     if n==4:
         for identifier in ('hosts-mode-list','hosts-mode'):
@@ -634,7 +644,7 @@ def verify_mac_hosts(n,dev,data):
         dev('resize 640 480');sample('drawer-short');dev('ui-scroll id=drawer-body-scroll --edge bottom');sample('drawer-short-bottom')
         dev('resize 1400 900');dev('ui-click id=drawer-close')
         address='.'.join(['a'*48,'b'*48,'c'*48,'d'*48,'example','invalid'])
-        raw=dev('mkobj host|name=Long drawer fixture|proto=ssh|address='+address+'|user='+('user-'*16)+'|port=2200')
+        raw=dev('mkobj host|name=Long drawer fixture|proto=ssh|address='+address+'|user='+('user-'*16)+'|port=2200|tunnel=ssh|via='+identifier)
         identifier=re.search(r'[0-9a-fA-F-]{36}',raw).group(0)
         dev('select-sidebar 0');dev('host-sel '+identifier)
         wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))
