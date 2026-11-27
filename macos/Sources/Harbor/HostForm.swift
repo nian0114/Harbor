@@ -3,10 +3,7 @@ import CHarbor
 import HarborKit
 
 /// A borderless host form must still receive typing and Escape while attached.
-final class HostEditorWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
+final class HostEditorWindow: ModalWindow {}
 
 /// 新建/编辑主机表单（对齐 prototype .modal + PRD FR-01/FR-07 全部字段）：
 /// 520px 圆角白底弹窗，顶部标题 + × 关闭；标签在上方、两栏 field-row；
@@ -55,6 +52,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     /// 当前展示的错误集合；无错误的字段错误行整体折叠不占位
     private var errShown: Set<String> = []
     private let content = FlippedView()
+    private var chromeBuilt = false
 
     init(frame: NSRect, title: String = "New host") {
         self.modalTitle = title
@@ -210,41 +208,32 @@ final class HostForm: NSView, NSTextFieldDelegate {
         reloadHostChoices()
 
         // ── .modal-head：标题 + × 关闭 ──
-        let head = NSView(frame: NSRect(x: 0, y: frame.height - 52,
-                                        width: frame.width, height: 52))
+        let head = NSView(frame: NSRect(x: 0, y: frame.height - ModalLayout.headerHeight,
+                                        width: frame.width, height: ModalLayout.headerHeight))
         head.autoresizingMask = [.width, .minYMargin]
         titleL = NSTextField(labelWithString: modalTitle)
         titleL.font = .boldSystemFont(ofSize: 16)
         titleL.hbText = "text"
-        titleL.frame = NSRect(x: pad, y: 14, width: frame.width - pad * 2 - 36, height: 22)
+        titleL.frame = NSRect(x: pad, y: 8.5, width: frame.width - pad * 2 - 37, height: 22)
         titleL.autoresizingMask = [.width]
         head.addSubview(titleL)
-        let closeBtn = NSButton(title: "", target: self, action: #selector(cancel))
-        closeBtn.isBordered = false
-        closeBtn.image = hbIcon("x", size: 13, tint: Theme.dyn("text3"))
-        closeBtn.frame = NSRect(x: frame.width - pad - 28, y: 12, width: 28, height: 28)
+        let closeBtn = ModalCloseButton(target: self, action: #selector(cancel))
+        closeBtn.frame.origin = NSPoint(x: frame.width - pad - ModalLayout.closeSize.width, y: 6)
         closeBtn.autoresizingMask = [.minXMargin]
-        closeBtn.wantsLayer = true
-        closeBtn.layer?.cornerRadius = 6
         head.addSubview(closeBtn)
         addSubview(head)
 
         // ── .modal-foot：右对齐 取消 + 保存 ──
         let foot = NSView(frame: NSRect(x: 0, y: 0,
-                                        width: frame.width, height: 60))
+                                        width: frame.width, height: ModalLayout.footerHeight))
         foot.autoresizingMask = [.width]
         foot.wantsLayer = true
         foot.layer?.hbBg = "card"
-        let sep = NSView(frame: NSRect(x: 0, y: 59,
-                                       width: frame.width, height: 1))
-        sep.wantsLayer = true
-        sep.layer?.hbBg = "line"
-        foot.addSubview(sep)
         addSubview(foot)
 
         saveBtn = HBtn(L("保存"), style: .primary)
         saveBtn.target = self; saveBtn.action = #selector(save)
-        saveBtn.frame = NSRect(x: frame.width - pad - 78, y: 14,
+        saveBtn.frame = NSRect(x: frame.width - pad - 78, y: 20,
                                width: 78, height: 32)
         saveBtn.autoresizingMask = [.minXMargin]
         saveBtn.keyEquivalent = "\r"
@@ -253,7 +242,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         let cancelBtn = HBtn(L("取消"), style: .gray)
         cancelBtn.target = self; cancelBtn.action = #selector(cancel)
-        cancelBtn.frame = NSRect(x: frame.width - pad - 78 - 9 - 78, y: 14,
+        cancelBtn.frame = NSRect(x: frame.width - pad - 78 - 9 - 78, y: 20,
                                  width: 78, height: 32)
         cancelBtn.autoresizingMask = [.minXMargin]
         cancelBtn.setAccessibilityIdentifier("hf-cancel")
@@ -261,14 +250,19 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         // ── .modal-body：滚动区 ──
         let scroll = NSScrollView(frame: NSRect(
-            x: 0, y: 60, width: frame.width, height: frame.height - 112))
+            x: 0, y: ModalLayout.footerHeight, width: frame.width,
+            height: max(0, frame.height - ModalLayout.headerHeight - ModalLayout.footerHeight)))
         scroll.autoresizingMask = [.width, .height]
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.setAccessibilityIdentifier("modal-body-scroll")
         addSubview(scroll)
 
         content.frame = NSRect(x: 0, y: 0, width: frame.width, height: 10)
         scroll.documentView = content
+        chromeBuilt = true
         rebuild()
     }
 
@@ -287,7 +281,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private func rebuild() {
         content.subviews.forEach { $0.removeFromSuperview() }
         errFor.removeAll()
-        y = 6
+        y = 12
 
         // 第 1 行：类型 | 别名
         let prevSel = protoP.indexOfSelectedItem
@@ -365,7 +359,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         y += 54
 
         content.frame = NSRect(x: 0, y: 0,
-                               width: content.bounds.width, height: y + 8)
+                               width: content.bounds.width, height: y + 20)
         rebuildJumpRows()
         for f in [addrF, portF, keepF, aliasF, userF, tagsF, idFileF]
             where f.delegate == nil {
@@ -642,9 +636,14 @@ final class HostForm: NSView, NSTextFieldDelegate {
             L("已创建转发规则 127.0.0.1:%d → 127.0.0.1:%d（经 %@）"),
             bport, dport, vname)
     }
-    override func resize(withOldSuperviewSize s: NSSize) {
-        super.resize(withOldSuperviewSize: s)
-        if content.superview != nil { rebuild() }
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = frame.size != newSize
+        let bookmark = window.map { FocusBookmark(window: $0) }
+        super.setFrameSize(newSize)
+        guard chromeBuilt, changed else { return }
+        content.frame.size.width = newSize.width
+        rebuild()
+        if let window { _ = bookmark?.restore(in: window, within: self) }
     }
 
     func controlTextDidChange(_ n: Notification) { validate() }

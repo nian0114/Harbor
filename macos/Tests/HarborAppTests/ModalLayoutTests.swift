@@ -80,4 +80,28 @@ final class ModalLayoutTests: XCTestCase {
         modal.dismiss(false); modal.dismiss(true)
         XCTAssertEqual(replies, [false])
     }
+    func testHostEditorUsesTheSharedViewportAndRetainsTextWhileResizing() throws {
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false; defer { parent.close() }
+        let sheet = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false; defer { sheet.close() }
+        let form = HostForm(frame: sheet.contentView!.bounds)
+        sheet.contentView = form
+        form.initialField.stringValue = "Keep this host name"
+        sheet.makeFirstResponder(form.initialField)
+        sheet.fitToParent(parent) { _ in 640 }
+        for height: CGFloat in [480, 900, 480] {
+            parent.setContentSize(NSSize(width: 640, height: height)); settle(form)
+            XCTAssertLessThanOrEqual(sheet.frame.height, height*0.86+0.5)
+            let scroll = try XCTUnwrap(descendants(form).compactMap { $0 as? NSScrollView }.first)
+            let save = try XCTUnwrap(descendants(form).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hf-save" })
+            let close = try XCTUnwrap(descendants(form).compactMap { $0 as? ModalCloseButton }.first)
+            XCTAssertGreaterThan(scroll.documentView?.bounds.height ?? 0, scroll.contentSize.height)
+            XCTAssertTrue(form.bounds.contains(form.convert(save.bounds, from: save)))
+            XCTAssertEqual(form.bounds.maxY-form.convert(close.bounds, from: close).maxY, 18, accuracy: 0.5)
+            XCTAssertEqual(form.initialField.stringValue, "Keep this host name")
+        }
+    }
 }
