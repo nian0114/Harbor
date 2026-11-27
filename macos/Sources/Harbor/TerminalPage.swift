@@ -30,6 +30,23 @@ class TermTab: NSObject {
     var onChange: (() -> Void)?
     var onExit: ((Int32) -> Void)?
     private var exitBar: NSView?
+    private(set) var terminalExitCode: Int32?
+    private(set) var terminalExitReason = ""
+    @discardableResult
+    func recordExit(code: Int32, reason: String = "") -> Bool {
+        guard terminalExitCode == nil else { return false }
+        terminalExitCode = code
+        terminalExitReason = reason
+        onChange?()
+        onExit?(code)
+        return true
+    }
+    func resetExit() { terminalExitCode = nil; terminalExitReason = "" }
+    var terminalExitSummary: String? {
+        guard let code = terminalExitCode else { return nil }
+        let summary = String(format: L("退出码: %d"), code)
+        return terminalExitReason.isEmpty ? summary : summary + " · " + terminalExitReason
+    }
     private var shareObs: [NSObjectProtocol] = []
 
     // ---- FR-12 owner wire（对齐 hb_share_owner_wire） ----
@@ -88,6 +105,7 @@ class TermTab: NSObject {
     }
 
     var sessionListState: SessionListState {
+        if terminalExitCode != nil { return .ended }
         guard let session else { return .connecting }
         switch session.inputContext(pane: wsLeafId).state {
         case .ended: return .ended
@@ -142,7 +160,7 @@ class TermTab: NSObject {
     /// SSH 叶（watch 默认开、SSH 图标）；SSHTab 覆盖为 true。
     var isSSHLeaf: Bool { false }
     /// 会话已死（pane-head 出重连钮）。
-    var wsDead: Bool { session.map { !$0.alive } ?? false }
+    var wsDead: Bool { terminalExitCode != nil || (session.map { !$0.alive } ?? false) }
     /// 全部终端（WsTab 覆盖 → 各 pane）。
     var allTerms: [TerminalView] { term.map { [$0] } ?? [] }
     /// pane-head 重连钮；Local = 重启 shell，SSH = 重连。
@@ -252,6 +270,7 @@ class TermTab: NSObject {
 
     func start(reuse: OpaquePointer? = nil) {
         guard let term else { return }
+        resetExit()
         let sb = Int32(Vault.shared.setting("scrollback") ?? "10000")
             ?? 10000
         let s = Session(rows: Int32(term.rows()), cols: Int32(term.cols()),
@@ -285,7 +304,7 @@ class TermTab: NSObject {
     }
 
     func showExit(code: Int32) {
-        guard let term, exitBar == nil else { return }
+        guard recordExit(code: code), wsLeaf == nil, let term, exitBar == nil else { return }
         let bar = NSView()
         bar.wantsLayer = true
         bar.layer?.hbBg = "subtle"
@@ -313,7 +332,6 @@ class TermTab: NSObject {
             btn.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
         ])
         exitBar = bar
-        onExit?(code)
     }
     @objc func restart() {
         let v = session?.stealVt()

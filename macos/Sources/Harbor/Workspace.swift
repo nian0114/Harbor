@@ -395,12 +395,20 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func updateStatus() {
         let leaf = focusedLeaf
         let dead = leaf?.wsDead ?? false
-        stOk.stringValue = dead ? L("● 会话已结束") : L("● 已连接")
-        stOk.textColor = (dead ? Theme.RGBA(0xe8c66a)
-                          : chromeTheme.cursor).color
+        let state = leaf?.sessionListState ?? .connecting
+        switch state {
+        case .connecting, .reconnecting, .failed:
+            stOk.stringValue = "● " + state.label
+            stOk.textColor = state.color.color
+        default:
+            stOk.stringValue = dead ? L("● 会话已结束") : L("● 已连接")
+            stOk.textColor = (dead ? Theme.RGBA(0xe8c66a) : chromeTheme.cursor).color
+        }
         stWatch.stringValue = String(
             format: L("监控: %@"),
             (leaf?.watchOn ?? false) ? L("EOF + OSC133 + AI 预设") : L("关"))
+        if dead, let summary = leaf?.terminalExitSummary { stWatch.stringValue = summary }
+        stWatch.toolTip = leaf?.terminalExitSummary
         let wTitle = (leaf?.watchOn ?? false) ? L("监控 开") : L("监控 关")
         if watchBtn.titleText != wTitle {
             watchBtn.setContent(wTitle, icon: "eye")

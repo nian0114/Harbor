@@ -54,6 +54,7 @@ final class SSHTab: TermTab, ConnDelegate {
     }
 
     func connect() {
+        resetExit()
         statusDot = Theme.dotPend
         guard let term else { return }
         conn.start(rows: Int32(term.rows()), cols: Int32(term.cols()))
@@ -285,7 +286,9 @@ final class SSHTab: TermTab, ConnDelegate {
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
         term?.poke()
-        view.window?.makeFirstResponder(term)
+        if wsLeaf == nil || (wsLeaf?.focusedLeaf === self && wsLeaf?.isFindOpen != true) {
+            if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(term) }
+        }
     }
     func connFailed(_ c: ConnCtl, code: Int, title t: String,
                     details: String?) {
@@ -452,7 +455,7 @@ final class SSHTab: TermTab, ConnDelegate {
         statusDot = Theme.dotErr
         if failed { return }              // 失败卡片已覆盖
         if c.reconnectPending { return }  // 自动重连条已显示
-        showEnded(code: Int32(code))
+        showEnded(code: Int32(code), reason: reason)
     }
     func connOSInfo(_ c: ConnCtl, id: String, pretty: String) {
         // 探测到的系统写回主机对象 → 主机页 OS 图标（与 Linux 一致）；
@@ -473,9 +476,11 @@ final class SSHTab: TermTab, ConnDelegate {
     }
 
     /// SSH 会话结束：重连条（不是 Local 的 已结束 条）。
-    private func showEnded(code: Int32) {
+    private func showEnded(code: Int32, reason: String = "") {
         guard !ended else { return }
         ended = true
+        recordExit(code: code, reason: reason)
+        guard wsLeaf == nil else { return }
         showStatus(L("会话已结束") + " (\(code)) · " + L("连接已断开"),
                    button: L("重新连接"), action: #selector(retry))
     }
@@ -531,6 +536,7 @@ final class SSHTab: TermTab, ConnDelegate {
     @objc private func retry() {
         stageView?.removeFromSuperview(); stageView = nil
         statusBar?.removeFromSuperview(); statusBar = nil
+        resetExit()
         ended = false
         failed = false
         stageLines = ""
