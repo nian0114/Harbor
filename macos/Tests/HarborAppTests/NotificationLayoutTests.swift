@@ -68,6 +68,19 @@ final class NotificationLayoutTests: XCTestCase {
         XCTAssertEqual(center.items.first { $0.id == id }?.unread, false)
         XCTAssertTrue(center.items.filter { $0.id != id }.allSatisfy(\.unread))
     }
+
+    func testHeaderButtonsUseMeasuredSmallPaddingAndNativeHeight() throws {
+        let panel=NotifyPanel(center:center)
+        for _ in 0..<5 { panel.layoutSubtreeIfNeeded() }
+        let buttons=descendants(panel).compactMap { $0 as? HBtn }.filter { $0.accessibilityIdentifier().hasPrefix("notif-") }
+        XCTAssertEqual(buttons.count,2)
+        for button in buttons {
+            XCTAssertTrue(button.usesMeasuredContent)
+            XCTAssertEqual(button.frame.size,button.paddedContentSize)
+            let head=try XCTUnwrap(button.superview)
+            XCTAssertEqual(head.bounds.height,button.paddedContentSize.height+16,accuracy:0.5)
+        }
+    }
     func testUnreadAndReadHoverUseIndependentImmediateColors() throws {
         let previous=Theme.mode;defer { Theme.mode=previous;Theme.reapply() };Theme.mode = .light
         center.post(kind:"ok",title:"State fixture",body:"Wrapped body",targetID:nil)
@@ -87,6 +100,24 @@ final class NotificationLayoutTests: XCTestCase {
         XCTAssertEqual(read.layer?.backgroundColor,Theme.RGBA(0xf2f5f9).color.cgColor)
         read.mouseExited(with:event);XCTAssertNil(read.layer?.backgroundColor)
     }
+    func testRowKeepsTenPointTitleAndTimePaddingWhileBodyWraps() throws {
+        center.post(kind:"info",title:"Layout title",body:String(repeating:"Notification wrapping words ",count:10),targetID:nil)
+        let panel=NotifyPanel(center:center)
+        panel.frame.size=panel.fittedSize(width:360,maximumHeight:480)
+        for _ in 0..<5 { panel.layoutSubtreeIfNeeded() }
+        let row=try XCTUnwrap(descendants(panel).first { $0.accessibilityIdentifier()=="notif-item" })
+        let fields=descendants(row).compactMap { $0 as? NSTextField }
+        let title=try XCTUnwrap(fields.first { $0.stringValue=="Layout title" })
+        let time=try XCTUnwrap(fields.first { $0.stringValue==center.items[0].time })
+        let titleRect=row.convert(title.alignmentRect(forFrame:title.frame),from:title.superview)
+        let timeRect=row.convert(time.alignmentRect(forFrame:time.frame),from:time.superview)
+        XCTAssertEqual(row.bounds.maxY-titleRect.maxY,10,accuracy:0.5)
+        XCTAssertEqual(timeRect.minY,10,accuracy:0.5)
+        let body=try XCTUnwrap(fields.compactMap { $0 as? VWrappingLabel }.first)
+        let para=try XCTUnwrap(body.attributedStringValue.attribute(.paragraphStyle,at:0,effectiveRange:nil) as? NSParagraphStyle)
+        XCTAssertEqual(para.minimumLineHeight,17.4,accuracy:0.01);XCTAssertEqual(para.maximumLineHeight,17.4,accuracy:0.01)
+        XCTAssertGreaterThan(body.frame.height,30)
+    }
     func testNativePanelShadowSurvivesAttachmentAndResizing() throws {
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:500),styleMask:[.borderless],backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false
@@ -103,5 +134,4 @@ final class NotificationLayoutTests: XCTestCase {
         }
         withExtendedLifetime(window) {}
     }
-
 }
