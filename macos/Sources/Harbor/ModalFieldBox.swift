@@ -5,6 +5,8 @@ import HarborKit
 /// over the control's delegate, which owns validation and native editing.
 class ModalFieldBox: NSView {
     private let halo = CALayer()
+    var focusCornerRadius: CGFloat=8 { didSet { layer?.cornerRadius=focusCornerRadius;halo.cornerRadius=focusCornerRadius+3 } }
+    var focusRingAlpha: CGFloat=0.13 { didSet { halo.hbBorderResolver={ [weak self] in Theme.blue.color.withAlphaComponent(self?.focusRingAlpha ?? 0.13).cgColor } } }
     private var windowObserver: NSObjectProtocol?
     private var editingObservers: [NSObjectProtocol] = []
     private(set) var isInputFocused = false

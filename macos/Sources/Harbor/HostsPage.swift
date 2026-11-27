@@ -108,6 +108,7 @@ final class HBtn: NSButton {
     var style: Style = .gray { didSet { restyle() } }
     var sm = false { didSet { restyle() } }
     var icon: String? { didSet { restyle() } }
+    var iconSizeOverride: CGFloat? { didSet { restyle() } }
     var titleText = "" { didSet { restyle() } }
     private var hovered = false
     override var isEnabled: Bool {
@@ -157,14 +158,19 @@ final class HBtn: NSButton {
         let s = NSMutableAttributedString()
         if let icon {
             let att = NSTextAttachment()
-            let iconSize = sm ? IconMetrics.small : IconMetrics.regular
+            let iconSize = iconSizeOverride ?? (sm ? IconMetrics.small : IconMetrics.regular)
             att.image = hbIcon(icon, size: iconSize, tint: fg)
             att.bounds = NSRect(x: 0, y: 0, width: iconSize, height: iconSize)
             let m = NSMutableAttributedString(attachment: att)
             m.addAttribute(.baselineOffset, value: sm ? -2 : -3,
                            range: NSRange(location: 0, length: m.length))
             s.append(m)
-            s.append(NSAttributedString(string: " "))
+            if !titleText.isEmpty {
+                let spacer=NSTextAttachment()
+                spacer.image=NSImage(size: NSSize(width: 6,height: 1))
+                spacer.bounds=NSRect(x: 0,y: 0,width: 6,height: 1)
+                s.append(NSAttributedString(attachment: spacer))
+            }
         }
         s.append(NSAttributedString(string: titleText))
         s.addAttributes([.font: font, .foregroundColor: fg],
@@ -175,15 +181,14 @@ final class HBtn: NSButton {
 
 /// prototype .tag：bluePill / greenPill 小标签。
 func hbTagLabel(_ t: String, green: Bool = false) -> NSTextField {
-    let l = NSTextField(labelWithString: t)
+    let l = HostTagLabel(labelWithString: t)
     l.font = .systemFont(ofSize: 10.5, weight: .semibold)
-    l.hbText = green ? "greenPillFg" : "bluePillFg"
+    l.hbText = green ? "green" : "bluePillFg"
     l.alignment = .center
     l.wantsLayer = true
     l.layer?.cornerRadius = 6
     l.layer?.hbBg = green ? "greenPillBg" : "bluePillBg"
-    l.frame.size = NSSize(width: l.intrinsicContentSize.width + 14,
-                          height: 18)
+    l.frame.size = l.intrinsicContentSize
     return l
 }
 
@@ -239,6 +244,7 @@ final class SortSel: NSView {
             owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
+    override var acceptsFirstResponder: Bool { true }
     private func refresh() {
         label.stringValue = items.indices.contains(selected)
             ? items[selected] : ""
@@ -246,6 +252,7 @@ final class SortSel: NSView {
     override func mouseEntered(with e: NSEvent) { hovered = true }
     override func mouseExited(with e: NSEvent) { hovered = false }
     override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self)
         let m = NSMenu()
         for (i, t) in items.enumerated() {
             let it = m.addItem(withTitle: t, action: #selector(pick(_:)),
@@ -254,6 +261,11 @@ final class SortSel: NSView {
             it.state = i == selected ? .on : .off
         }
         m.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: self)
+        window?.makeFirstResponder(self)
+    }
+    override func keyDown(with event: NSEvent) {
+        if [36,49,125,126].contains(event.keyCode) { mouseDown(with: event) }
+        else { super.keyDown(with: event) }
     }
     @objc private func pick(_ s: NSMenuItem) {
         selected = s.tag; onPick?(s.tag)
@@ -292,6 +304,7 @@ class TableHeaderView: NSTableHeaderView {
 
 /// prototype .rowlink：hover #f6f9fc，行底细线，无系统选中高亮。
 final class HostRowView: NSTableRowView {
+    var hasBottomSeparator=true
     private var hovered = false { didSet { needsDisplay = true } }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -310,6 +323,7 @@ final class HostRowView: NSTableRowView {
         }
     }
     override func drawSeparator(in dirtyRect: NSRect) {
+        guard hasBottomSeparator else { return }
         Theme.dyn("rowLine").setFill()
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width,
                height: 1).fill()
@@ -339,7 +353,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     var onQuick: ((String) -> Void)?
     var onSftp: ((String) -> Void)?
 
-    private let quickBar = NSView()
+    private let quickBar = ModalFieldBox()
+    private let toolbar = NSView()
+    private let listSurface = VCardSurface()
     private let search = NSTextField()
     private let chipsRow = HostGroupChips()
     private let countL = NSTextField(labelWithString: "")
@@ -348,7 +364,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private var grid: NSCollectionView!
     private let gridScroll = NSScrollView()
     private var sortSel: SortSel!
-    private var modeBtns: [NSButton] = []
+    private var modeBtns: [HostModeButton] = []
+    private var gridBoundsObserver: NSObjectProtocol?
     private var emptyView: NSView!
     private var scrim: NSView?
     private var drawer: HostDrawer?
@@ -367,9 +384,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        sizeGrid()
-        sizeColumns()
-        layoutGroupSection()
+        needsLayout = true
+    }
+    deinit { if let gridBoundsObserver { NotificationCenter.default.removeObserver(gridBoundsObserver) } }
+    override func layout() {
+        super.layout()
+        layoutGroupSection(); sizeGrid(); sizeColumns()
     }
 
     private func build() {
@@ -381,7 +401,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         quickBar.frame = NSRect(x: 18, y: H - 54, width: W - 36, height: 40)
         quickBar.autoresizingMask = [.width, .minYMargin]
         quickBar.wantsLayer = true
-        quickBar.layer?.cornerRadius = 10
+        quickBar.focusCornerRadius = 10
+        quickBar.focusRingAlpha = 0.15
+        quickBar.setAccessibilityIdentifier("hosts-quickbar")
         quickBar.layer?.borderWidth = 1
         quickBar.layer?.hbBorder = "line"
         quickBar.layer?.hbBg = "subtle"
@@ -397,7 +419,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.drawsBackground = false
         search.focusRingType = .none
         search.font = .systemFont(ofSize: 13.5)
-        search.placeholderString = "Find a host or ssh user@hostname…"
+        search.hbText = "text"
+        search.placeholderAttributedString = NSAttributedString(string: "Find a host or ssh user@hostname…",attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
         search.delegate = self
         search.cell?.sendsActionOnEndEditing = false
         search.target = self; search.action = #selector(connectSel)
@@ -405,6 +428,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         quickBar.addSubview(search)
         let kk = KeycapHint("⌘K") { [weak self] in self?.openPalette() }
         kk.setAccessibilityIdentifier("hosts-palette")
+        kk.toolTip = L("全局命令面板");kk.setAccessibilityLabel(L("全局命令面板"))
         kk.frame = NSRect(x: qw - 134, y: 9, width: 36, height: 22)
         kk.autoresizingMask = [.minXMargin]
         quickBar.addSubview(kk)
@@ -416,8 +440,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         quickBar.addSubview(cb)
 
         // ── toolbar：New host▾ · Serial ··· 排序 + 视图 ──
-        let bar2 = NSView(frame: NSRect(x: 18, y: H - 98,
-                                        width: W - 36, height: 32))
+        let bar2 = toolbar
+        bar2.frame = NSRect(x: 18,y: H-98,width: W-36,height: 32)
+        bar2.setAccessibilityIdentifier("hosts-toolbar")
         bar2.autoresizingMask = [.width, .minYMargin]
         addSubview(bar2)
         let tw = bar2.frame.width
@@ -435,6 +460,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         bar2.addSubview(imp)
         let divider = NSView(frame: NSRect(x: 110, y: 1, width: 1,
                                            height: 30))
+        divider.setAccessibilityIdentifier("hosts-split-divider")
         divider.wantsLayer = true
         divider.layer?.backgroundColor =
             NSColor.black.withAlphaComponent(0.08).cgColor
@@ -455,8 +481,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         sortSel.setAccessibilityIdentifier("hosts-sort")
         bar2.addSubview(sortSel)
         for i in 0..<2 {
-            let b = NSButton(title: "", target: self,
-                             action: #selector(modeHit(_:)))
+            let b = HostModeButton(icon: i == 0 ? "grid" : "list",title: i == 0 ? L("卡片视图") : L("列表视图"))
+            b.target = self;b.action = #selector(modeHit(_:))
             b.tag = i
             b.isBordered = false
             b.wantsLayer = true
@@ -519,34 +545,43 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         listScroll.layer?.cornerRadius = 10
         listScroll.layer?.masksToBounds = true
         listScroll.layer?.hbBg = "card"
-        addSubview(listScroll)
+        listSurface.frame=listScroll.frame;listSurface.autoresizingMask=[.width,.height]
+        listSurface.setAccessibilityIdentifier("hosts-list-surface")
+        addSubview(listSurface)
+        listScroll.frame=listSurface.bounds
+        listSurface.contentSurface.addSubview(listScroll)
         for (cid, title) in [("name", L("名称")), ("user", L("用户")),
                              ("port", L("端口")), ("proto", L("协议")),
                              ("group", L("分组")), ("go", "")] {
             let c = NSTableColumn(identifier: .init(cid))
             c.title = title
             c.headerCell = TableHeadCell(textCell: title)
-            c.resizingMask = []
+            c.resizingMask = [];c.minWidth = 0
             table.addTableColumn(c)
         }
         table.frame = listScroll.bounds
         table.autoresizingMask = [.width, .height]
         table.dataSource = self; table.delegate = self
-        table.rowHeight = 40
+        table.rowHeight = max(22,HBtn(L("连接"),sm: true).paddedContentSize.height)+23
         table.intercellSpacing = .zero
         table.headerView = TableHeaderView(frame: NSRect(x: 0, y: 0,
                                                          width: W - 36,
-                                                         height: 34))
+                                                         height: ceil((L("名称") as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize: 12,weight: .semibold)]).height)+23))
         table.backgroundColor = .clear
         table.selectionHighlightStyle = .none
         table.gridStyleMask = []
         table.style = .plain
+        table.action = #selector(rowClick)
         table.doubleAction = #selector(doubleClick)
         table.target = self
         table.menu = ctxMenu()
         table.setAccessibilityIdentifier("hosts-table")
         listScroll.documentView = table
-        listScroll.isHidden = true
+        listSurface.isHidden = true
+        gridScroll.setAccessibilityIdentifier("hosts-grid-scroll")
+        listScroll.setAccessibilityIdentifier("hosts-list-scroll")
+        gridScroll.contentView.postsBoundsChangedNotifications = true
+        gridBoundsObserver=NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,object: gridScroll.contentView,queue: .main) { [weak self] _ in self?.sizeGrid() }
         sizeColumns()
 
         buildEmpty()
@@ -554,16 +589,39 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     private func layoutGroupSection() {
-        guard emptyView != nil else { return }
-        let height = chipsRow.height(for: max(0, bounds.width - 36))
-        chipsRow.frame = NSRect(x: 18, y: bounds.height - 106 - height,
-                                width: max(0, bounds.width - 36), height: height)
-        chipsRow.needsLayout = true
-        countL.frame.origin.y = chipsRow.frame.minY - 28
-        let heightBelowCount = max(0, countL.frame.minY - 8)
-        gridScroll.frame.size.height = heightBelowCount
-        listScroll.frame.size.height = max(0, heightBelowCount - 16)
-        emptyView.frame.size.height = heightBelowCount
+        let width=max(0,bounds.width-36)
+        func button(_ id: String) -> HBtn? { toolbar.subviews.compactMap { $0 as? HBtn }.first { $0.accessibilityIdentifier()==id } }
+        let main=button("hosts-new"), drop=button("hosts-import"),serial=button("hosts-serial")
+        let height=max(30,main?.paddedContentSize.height ?? 32)
+        toolbar.frame=NSRect(x: 18,y: bounds.height-54-12-height,width: width,height: height)
+        let mainWidth=main?.paddedContentSize.width ?? 104
+        main?.frame=NSRect(x: 0,y: 0,width: mainWidth,height: height)
+        let dropWidth=ceil(drop?.attributedTitle.size().width ?? 9)+17
+        drop?.frame=NSRect(x: mainWidth,y: 0,width: dropWidth,height: height)
+        toolbar.subviews.first { $0.accessibilityIdentifier()=="hosts-split-divider" }?.frame=NSRect(x: mainWidth,y: 0,width: 1,height: height)
+        serial?.frame=NSRect(x: mainWidth+dropWidth+8,y: 0,width: serial?.paddedContentSize.width ?? 83,height: height)
+        sortSel?.frame=NSRect(x: max(0,width-184),y: (height-30)/2,width: 112,height: 30)
+        for (index,button) in modeBtns.enumerated() { button.frame=NSRect(x: width-66+CGFloat(index)*34,y: (height-30)/2,width: 32,height: 30) }
+        if let connect=quickBar.subviews.compactMap({$0 as? HBtn}).first {
+            let size=connect.paddedContentSize
+            connect.frame=NSRect(x: quickBar.bounds.width-7-size.width,y: (40-size.height)/2,width: size.width,height: size.height)
+            if let key=quickBar.subviews.first(where: {$0.accessibilityIdentifier()=="hosts-palette"}) {
+                key.frame.origin.x=connect.frame.minX-8-key.frame.width
+                search.frame.size.width=max(0,key.frame.minX-8-search.frame.minX)
+            }
+        }
+        let chipHeight=chipsRow.height(for: width)
+        chipsRow.frame=NSRect(x: 18,y: toolbar.frame.minY-12-chipHeight,width: width,height: chipHeight)
+        chipsRow.needsLayout=true
+        countL.frame.origin.y=chipsRow.frame.minY-4-14-countL.frame.height
+        let top=countL.frame.minY-10
+        gridScroll.frame=NSRect(x: 0,y: 0,width: bounds.width,height: max(0,top+4))
+        let tableHeight=(table.headerView?.frame.height ?? 40)+CGFloat(filtered.count)*table.rowHeight
+        let available=max(0,top-20)
+        let shown=min(available,tableHeight)
+        listSurface.frame=NSRect(x: 18,y: top-shown,width: width,height: shown)
+        listScroll.frame=listSurface.bounds
+        emptyView?.frame=NSRect(x: 0,y: 0,width: bounds.width,height: max(0,top+4))
     }
 
     private func buildEmpty() {
@@ -598,25 +656,22 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     private func sizeGrid() {
-        guard let lay = grid?.collectionViewLayout
-            as? NSCollectionViewFlowLayout else { return }
-        // 预留竖向滚动条 15px：按 clip 实测宽会在滚动条显隐间来回改列数
-        let usable = frame.width - 36 - 15
-        let cols = max(1, Int((usable + 12) / 312))
-        // -1：整除时 flow layout 的浮点余量会把 N 列挤成 N-1 列
-        let w = (usable - CGFloat(cols - 1) * 12) / CGFloat(cols) - 1
-        let size = NSSize(width: w, height: 64)
-        if lay.itemSize != size { lay.itemSize = size }
+        guard let grid,let layout=grid.collectionViewLayout as? NSCollectionViewFlowLayout else { return }
+        gridScroll.tile()
+        let usable=max(0,gridScroll.contentView.bounds.width-36)
+        let columns=max(1,Int((usable+12)/312))
+        let scale=window?.backingScaleFactor ?? 2
+        let width=floor(max(0,(usable-CGFloat(columns-1)*12)/CGFloat(columns))*scale)/scale
+        let size=NSSize(width: width,height: 66)
+        if layout.itemSize != size { layout.itemSize=size }
     }
     private func sizeColumns() {
-        let tw = frame.width - 36 - 15
-        let name = max(180, tw * 0.34)
-        let mid = max(70, (tw - name - 86) / 4)
-        let widths: [CGFloat] = [name, mid, mid, mid, mid, 86]
-        for (i, c) in table.tableColumns.enumerated()
-            where i < widths.count {
-            c.width = widths[i]
-        }
+        guard table.tableColumns.count==6 else { return }
+        listScroll.tile()
+        let width=max(0,listScroll.contentView.bounds.width)
+        let name=width*0.34,action=min(86,width-name)
+        let middle=max(0,(width-name-action)/4)
+        for (column,size) in zip(table.tableColumns,[name,middle,middle,middle,middle,action]) { column.width=size }
     }
 
     func reload() {
@@ -710,11 +765,14 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let empty = hs.isEmpty
         emptyView.isHidden = !empty
         gridScroll.isHidden = !cardMode || empty
-        listScroll.isHidden = cardMode || empty
+        listSurface.isHidden = cardMode || empty
+        needsLayout=true
     }
 
     // MARK: chips（全部 + 分组 + SSH 隧道）
     private func rebuildChips() {
+        let focus=window?.firstResponder as? NSView
+        let focusedID=focus?.isDescendant(of: chipsRow) == true ? focus?.accessibilityIdentifier() : nil
         chipsRow.subviews.forEach { $0.removeFromSuperview() }
         let groups = Vault.shared.vault.flatMap { HostGroups.names(in: $0) } ?? []
         chipIds = [.all] + groups.map { .group($0) } + [.tunnel]
@@ -723,14 +781,15 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             mkChip(t, idx: i, on: chipFilter == chipIds[i])
         }
         layoutGroupSection()
+        if let focusedID,let replacement=chipsRow.subviews.first(where: {$0.accessibilityIdentifier()==focusedID}) { window?.makeFirstResponder(replacement) }
     }
     private func mkChip(_ t: String, idx: Int, on: Bool) {
-        let b = NSButton(title: t, target: self,
+        let b = HostGroupChip(title: t, target: self,
                          action: #selector(chipHit(_:)))
         b.tag = idx
         b.isBordered = false
         b.wantsLayer = true
-        b.layer?.cornerRadius = 13
+        b.layer?.cornerRadius = 20
         b.layer?.borderWidth = 1
         b.layer?.backgroundColor =
             (on ? Theme.blue.color : Theme.card.color).cgColor
@@ -760,17 +819,6 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     // MARK: actions
     func controlTextDidChange(_ n: Notification) {
         query = search.stringValue; refilter()
-    }
-    func controlTextDidBeginEditing(_ n: Notification) {
-        quickBar.layer?.borderColor = Theme.blue.color.cgColor
-        quickBar.layer?.shadowColor = Theme.blue.color.cgColor
-        quickBar.layer?.shadowOpacity = 0.15
-        quickBar.layer?.shadowRadius = 3
-        quickBar.layer?.shadowOffset = .zero
-    }
-    func controlTextDidEndEditing(_ n: Notification) {
-        quickBar.layer?.borderColor = Theme.line.color.cgColor
-        quickBar.layer?.shadowOpacity = 0
     }
     @objc private func openPalette() {
         (window as? MainWindow)?.openPalette()
@@ -802,18 +850,17 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         cardMode = !list
         refreshModeBtns()
         gridScroll.isHidden = !cardMode || filtered.isEmpty
-        listScroll.isHidden = cardMode || filtered.isEmpty
+        listSurface.isHidden = cardMode || filtered.isEmpty
+        needsLayout=true
         if !list { sizeGrid() } else { sizeColumns() }
     }
     private func refreshModeBtns() {
-        for (i, b) in modeBtns.enumerated() {
-            let on = (i == 0) == cardMode
-            b.layer?.backgroundColor =
-                (on ? Theme.btn : Theme.RGBA(0, 0)).color.cgColor
-            b.image = hbIcon(i == 0 ? "grid" : "list", size: 14,
-                             tint: on ? Theme.dyn("blue")
-                                      : Theme.dyn("text2"))
-        }
+        for (index,button) in modeBtns.enumerated() { button.selected=(index==0)==cardMode }
+    }
+    @objc private func rowClick() {
+        let row=table.clickedRow
+        guard filtered.indices.contains(row),drawerHost?.id != filtered[row].id else { return }
+        showDrawer(filtered[row])
     }
     func tableViewSelectionDidChange(_ n: Notification) {
         let r = table.selectedRow
@@ -961,68 +1008,29 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     // MARK: table（列表模式）
     func numberOfRows(in t: NSTableView) -> Int { filtered.count }
-    func tableView(_ t: NSTableView, rowViewForRow row: Int)
-        -> NSTableRowView? { HostRowView() }
-    func tableView(_ t: NSTableView, viewFor c: NSTableColumn?,
-                   row: Int) -> NSView? {
-        guard row < filtered.count, let c else { return nil }
-        let h = filtered[row]
-        let cw = c.width
-        func plain(_ s: String, mono: Bool = false,
-                   dim: Bool = false) -> NSTextField {
-            let l = NSTextField(labelWithString: s)
-            l.font = mono ? .monospacedSystemFont(ofSize: 12.5,
-                                                  weight: .regular)
-                          : .systemFont(ofSize: 13)
-            if dim { l.hbText = "text3" }
-            l.frame = NSRect(x: 14, y: 11, width: cw - 28, height: 18)
-            l.lineBreakMode = .byTruncatingTail
-            return l
-        }
-        switch c.identifier.rawValue {
-        case "name":
-            let v = NSView(frame: NSRect(x: 0, y: 0, width: cw,
-                                         height: 40))
-            let tile = NSView(frame: NSRect(x: 14, y: 9, width: 22,
-                                            height: 22))
-            tile.wantsLayer = true
-            tile.layer?.cornerRadius = 6
-            let ot = osTile(h.os)
-            tile.layer?.backgroundColor = ot.bg.color.cgColor
-            let iv = NSImageView(frame: NSRect(x: 5, y: 5, width: 12,
-                                               height: 12))
-            iv.image = hbIcon(ot.icon, size: 12, tint: .white)
-            tile.addSubview(iv)
-            v.addSubview(tile)
-            let tf = NSTextField(labelWithString: h.label)
-            tf.font = .systemFont(ofSize: 13, weight: .semibold)
-            tf.frame = NSRect(x: 44, y: 11, width: cw - 58, height: 18)
-            tf.lineBreakMode = .byTruncatingTail
-            v.addSubview(tf)
-            return v
-        case "user":
-            return plain(h.user.isEmpty ? "—" : h.user,
-                         dim: h.user.isEmpty)
-        case "port":
-            return plain(h.port > 0 ? "\(h.port)" : "—", mono: true)
-        case "proto":
-            return plain(h.proto.uppercased())
+    func tableView(_ t: NSTableView,rowViewForRow row: Int) -> NSTableRowView? {
+        let view=HostRowView();view.hasBottomSeparator=row<filtered.count-1
+        view.setAccessibilityIdentifier("host-row-"+filtered[row].id)
+        return view
+    }
+    func tableView(_ t: NSTableView,viewFor column: NSTableColumn?,row: Int) -> NSView? {
+        guard filtered.indices.contains(row),let column else { return nil }
+        let host=filtered[row]
+        switch column.identifier.rawValue {
+        case "name":return HostListCell(text: host.label,host: host)
+        case "user":return HostListCell(text: host.user.isEmpty ? "—" : host.user,dim: host.user.isEmpty)
+        case "port":return HostListCell(text: host.port>0 ? String(host.port) : "—",mono: true)
+        case "proto":return HostListCell(text: host.proto.uppercased())
         case "group":
-            if h.group.isEmpty { return plain("—", dim: true) }
-            let tag = hbTagLabel(h.group)
-            tag.frame.origin = NSPoint(x: 14, y: 11)
-            let wrap = NSView(frame: NSRect(x: 0, y: 0, width: cw,
-                                            height: 40))
-            wrap.addSubview(tag)
-            return wrap
+            let cell=HostListCell(text: "")
+            let tag=hbTagLabel(host.group.isEmpty ? "—" : host.group)
+            tag.frame.origin=NSPoint(x: 14,y: (table.rowHeight-tag.frame.height)/2)
+            cell.addSubview(tag);return cell
         default:
-            let wrap = NSView(frame: NSRect(x: 0, y: 0, width: cw,
-                                            height: 40))
-            let b = HBtn(L("连接"), sm: true)
-            b.frame = NSRect(x: 7, y: 7, width: 64, height: 26)
-            b.onTap = { [weak self] in self?.onConnect?(h) }
-            wrap.addSubview(b)
-            return wrap
+            let cell=NSView()
+            let button=HBtn(L("连接"),sm: true)
+            button.frame=NSRect(origin: NSPoint(x: 14,y: (table.rowHeight-button.paddedContentSize.height)/2),size: button.paddedContentSize)
+            button.onTap={ [weak self] in self?.onConnect?(host) };cell.addSubview(button);return cell
         }
     }
 
@@ -1037,6 +1045,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         if let ci = it as? HostCardItem {
             ci.host = filtered[p.item]
             ci.onGo = { [weak self] h in self?.onConnect?(h) }
+            (ci.view as? HostCard)?.onOpen = { [weak self] host in
+                guard let self else { return }
+                self.grid.selectionIndexPaths=[p]
+                if self.drawerHost?.id != host.id { self.showDrawer(host) }
+            }
         }
         return it
     }
@@ -1070,7 +1083,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             guard let self else { return }
             self.duplicateHost(hh)
         }
-        d.onSftp = { [weak self] hh in self?.onSftp?(hh.id) }
+        d.onSftp = { [weak self] hh in self?.closeDrawer();self?.onSftp?(hh.id) }
         d.onDel = { [weak self] hh in
             guard let self else { return }
             self.drawerHost = hh
@@ -1166,6 +1179,7 @@ final class HostCard: NSView {
     var selected = false { didSet { updateStyle() } }
     var host: HostRec? { didSet { fill() } }
     var onGo: ((HostRec) -> Void)?
+    var onOpen: ((HostRec) -> Void)?
     private let tile = PassView()
     private let tileImg = NSImageView()
     private let nameL = NSTextField(labelWithString: "")
@@ -1233,13 +1247,13 @@ final class HostCard: NSView {
         layoutTags()
     }
     private func layoutTags() {
-        let nameW = (nameL.stringValue as NSString).size(
-            withAttributes: [.font: nameL.font!]).width
-        var x = 65 + min(nameW, nameL.frame.width) + 7
-        for t in tags {
-            t.isHidden = x + t.frame.width > go.frame.minX - 8
-            t.frame.origin = NSPoint(x: x, y: 14)
-            x += t.frame.width + 7
+        let total=tags.reduce(CGFloat(0)) { $0+$1.frame.width+7 }
+        nameL.frame.size.width=max(0,go.frame.minX-8-65-total)
+        let measured=(nameL.stringValue as NSString).size(withAttributes: [.font:nameL.font!]).width
+        var x=65+min(ceil(measured),nameL.frame.width)+7
+        for tag in tags {
+            tag.isHidden=false;tag.frame.origin=NSPoint(x: x,y: nameL.frame.midY-tag.frame.height/2)
+            x+=tag.frame.width+7
         }
     }
     override func mouseEntered(with e: NSEvent) {
@@ -1260,12 +1274,13 @@ final class HostCard: NSView {
         if go.frame.contains(p), let h = host {
             onGo?(h); return
         }
-        super.mouseDown(with: e)
+        guard let host else { return }
+        if e.clickCount>1 { onGo?(host) } else { onOpen?(host) }
     }
     private func updateStyle() {
-        let hot = hovered || selected
+        let hot = hovered
         layer?.hbBorderResolver = { [weak self] in
-            (self?.hovered == true || self?.selected == true
+            (self?.hovered == true
                 ? Theme.cardHover : Theme.RGBA(0, 0)).color.cgColor
         }
         layer?.shadowOpacity = hot ? 0.09 : 0.05
@@ -1291,6 +1306,7 @@ final class HostCard: NSView {
         let t = osTile(h.os)
         tile.layer?.backgroundColor = t.bg.color.cgColor
         tileImg.image = hbIcon(t.icon, size: 20, tint: .white)
+        toolTip=L("单击查看详情 · 双击连接")
         nameL.stringValue = h.label
         var viaName: String?
         if h.tunnel == "ssh", !h.via.isEmpty, let gateway = Vault.shared.get(h.via) {
@@ -1314,201 +1330,4 @@ final class HostCard: NSView {
         }
         layoutCard()
     }
-}
-
-// MARK: - 详情抽屉
-
-/// prototype .modal.drawer：400px 全高，头部 os-ico+标题+×，
-/// dr-row 键值行，底部 连接/编辑/复制/SFTP/删除。
-final class HostDrawer: NSView {
-    var onClose: (() -> Void)?
-    var onConnect: ((HostRec) -> Void)?
-    var onEdit: ((HostRec) -> Void)?
-    var onDup: ((HostRec) -> Void)?
-    var onSftp: ((HostRec) -> Void)?
-    var onDel: ((HostRec) -> Void)?
-    private let host: HostRec
-    private var recentLabel: NSTextField?
-    private var logObserver: NSObjectProtocol?
-
-    private func recentConnectionText() -> String {
-        guard let vault = Vault.shared.vault,
-              let recent = ConnectionLog.latest(for: host.id, in: vault) else { return L("尚无本地连接记录") }
-        return LogFormat.date(recent.timestamp) + " · "
-            + LogFormat.result(recent.result, durationS: recent.duration).0
-    }
-    deinit {
-        if let logObserver { NotificationCenter.default.removeObserver(logObserver) }
-    }
-
-    override var isFlipped: Bool { true }
-
-    init(host: HostRec, store: HostStore, frame: NSRect) {
-        self.host = host
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.hbBg = "card"
-        layer?.cornerRadius = 14
-        layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.18
-        layer?.shadowRadius = 24
-        layer?.shadowOffset = CGSize(width: -6, height: 0)
-        let W = frame.width, H = frame.height
-
-        // head
-        let tile = NSView(frame: NSRect(x: 18, y: 16, width: 32, height: 32))
-        tile.wantsLayer = true
-        tile.layer?.cornerRadius = 9
-        let ot = osTile(host.os)
-        tile.layer?.backgroundColor = ot.bg.color.cgColor
-        let iv = NSImageView(frame: NSRect(x: 8, y: 8, width: 16, height: 16))
-        iv.image = hbIcon(ot.icon, size: 16, tint: .white)
-        tile.addSubview(iv)
-        addSubview(tile)
-        let ttl = NSTextField(labelWithString: host.label)
-        ttl.font = .boldSystemFont(ofSize: 16)
-        ttl.hbText = "text"
-        ttl.setAccessibilityIdentifier("drawer-title")
-        ttl.frame = NSRect(x: 60, y: 22, width: W - 124, height: 20)
-        ttl.lineBreakMode = .byTruncatingTail
-        addSubview(ttl)
-        let x = ModalCloseButton(target: self, action: #selector(hitClose))
-        x.setAccessibilityIdentifier("drawer-close")
-        x.frame.origin = NSPoint(x: W - 22 - ModalLayout.closeSize.width, y: 18)
-        x.autoresizingMask = [.minXMargin]
-        addSubview(x)
-        sep(62)
-
-        // scrollable body（tags + rows + hintbox）
-        let bodyScroll = NSScrollView(frame: NSRect(x: 0, y: 63, width: W, height: max(0, H - 63 - 61)))
-        bodyScroll.autoresizingMask = [.width, .height]
-        bodyScroll.hasVerticalScroller = true
-        bodyScroll.drawsBackground = false
-        addSubview(bodyScroll)
-        let bodyDoc = FlippedView(frame: NSRect(x: 0, y: 0, width: W, height: 10))
-        bodyScroll.documentView = bodyDoc
-
-        // tags
-        var tx: CGFloat = 18
-        func addTag(_ t: String, green: Bool = false) {
-            let tg = hbTagLabel(t, green: green)
-            tg.frame.origin = NSPoint(x: tx, y: 13)
-            bodyDoc.addSubview(tg)
-            tx += tg.frame.width + 6
-        }
-        if !host.via.isEmpty || host.tunnel == "ssh" {
-            addTag(L("SSH 隧道"), green: true)
-        }
-        if !host.group.isEmpty { addTag(host.group) }
-        if host.proto == "local" { addTag(L("本地")) }
-        addTag(L("E2EE 已同步"))
-
-        // rows
-        var y: CGFloat = 45
-        @discardableResult
-        func row(_ k: String, _ v: String) -> NSTextField {
-            let kl = NSTextField(labelWithString: k)
-            kl.font = .systemFont(ofSize: 12.5)
-            kl.hbText = "text3"
-            kl.frame = NSRect(x: 18, y: y + 9, width: 104, height: 16)
-            bodyDoc.addSubview(kl)
-            let vl = NSTextField(labelWithString: v)
-            vl.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            vl.alignment = .right
-            vl.lineBreakMode = .byTruncatingMiddle
-            vl.frame = NSRect(x: 130, y: y + 9, width: W - 148, height: 16)
-            vl.autoresizingMask = [.width]
-            bodyDoc.addSubview(vl)
-            let s = NSView(frame: NSRect(x: 18, y: y + 33,
-                                         width: W - 36, height: 1))
-            s.autoresizingMask = [.width]
-            s.wantsLayer = true
-            s.layer?.hbBg = "rowLine"
-            bodyDoc.addSubview(s)
-            y += 34
-            return vl
-        }
-        row(L("协议"), host.proto.uppercased())
-        row(L("地址"), host.address.isEmpty ? host.label : host.address)
-        row(L("端口"), host.port > 0 ? "\(host.port)" : "—")
-        row(L("用户名"), host.user.isEmpty ? "—" : host.user)
-        row(L("认证"), host.auth)
-        row(L("分组"), host.group.isEmpty ? L("未分组") : host.group)
-        var jump = L("直连")
-        if !host.via.isEmpty,
-           let via = store.hosts.first(where: { $0.id == host.via }) {
-            jump = "\(via.user.isEmpty ? "" : via.user + "@")\(via.label)"
-        } else if !host.jumps.isEmpty {
-            jump = String(format: L("%ld 个跳板"), host.jumps.count)
-        }
-        row(L("跳板 / 隧道"), jump)
-        recentLabel = row(L("最近连接"), recentConnectionText())
-        recentLabel?.setAccessibilityIdentifier("drawer-recent-connection")
-        logObserver = NotificationCenter.default.addObserver(forName: .hbVaultChanged,
-            object: nil, queue: .main) { [weak self] notification in
-                guard let self, notification.userInfo?["type"] as? String == "log" else { return }
-                self.recentLabel?.stringValue = self.recentConnectionText()
-            }
-
-        // hintbox（ssh）
-        if host.proto == "ssh" || host.proto.isEmpty {
-            let hb = NSView(frame: NSRect(x: 18, y: y + 10,
-                                          width: W - 36, height: 52))
-            hb.autoresizingMask = [.width]
-            hb.wantsLayer = true
-            hb.layer?.cornerRadius = 9
-            hb.layer?.borderWidth = 1
-            hb.layer?.hbBg = "hintBlueBg"
-            hb.layer?.hbBorder = "hintBlueLine"
-            let hl = NSTextField(wrappingLabelWithString:
-                L("凭据变更 5s 内同步到其它设备；主机指纹详见 Known Hosts。"))
-            hl.font = .systemFont(ofSize: 12)
-            hl.hbText = "hintBlueFg"
-            hl.frame = NSRect(x: 13, y: 8, width: W - 62, height: 36)
-            hl.autoresizingMask = [.width]
-            hb.addSubview(hl)
-            bodyDoc.addSubview(hb)
-            y += 72
-        }
-        bodyDoc.frame = NSRect(x: 0, y: 0, width: W, height: y + 12)
-
-        // foot
-        let fs = NSView(frame: NSRect(x: 0, y: H - 61, width: W, height: 1))
-        fs.autoresizingMask = [.width, .minYMargin]
-        fs.wantsLayer = true
-        fs.layer?.hbBg = "line"
-        addSubview(fs)
-        func foot(_ b: NSButton, _ x: CGFloat, _ w: CGFloat,
-                  _ aid: String, _ act: Selector) {
-            b.target = self; b.action = act
-            b.frame = NSRect(x: x, y: H - 47, width: w, height: 32)
-            b.autoresizingMask = [.minYMargin]
-            b.setAccessibilityIdentifier(aid)
-            addSubview(b)
-        }
-        foot(HBtn(L("连接"), style: .primary, icon: "plug"),
-             18, 88, "drawer-connect", #selector(hitConnect))
-        foot(HBtn(L("编辑")), 114, 64, "drawer-edit", #selector(hitEdit))
-        foot(HBtn(L("复制")), 186, 64, "drawer-dup", #selector(hitDup))
-        foot(HBtn("SFTP"), 258, 64, "drawer-sftp", #selector(hitSftp))
-        let del = HBtn("", style: .danger, icon: "trash")
-        foot(del, W - 54, 36, "drawer-del", #selector(hitDel))
-        del.autoresizingMask = [.minXMargin, .minYMargin]
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    private func sep(_ y: CGFloat) {
-        let s = NSView(frame: NSRect(x: 0, y: y,
-                                     width: bounds.width, height: 1))
-        s.autoresizingMask = [.width]
-        s.wantsLayer = true
-        s.layer?.hbBg = "line"
-        addSubview(s)
-    }
-    @objc private func hitClose() { onClose?() }
-    @objc private func hitConnect() { onConnect?(host) }
-    @objc private func hitEdit() { onEdit?(host) }
-    @objc private func hitDup() { onDup?(host) }
-    @objc private func hitSftp() { onSftp?(host) }
-    @objc private func hitDel() { onDel?(host) }
 }

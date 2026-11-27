@@ -6101,3 +6101,51 @@ msgstr "Signed out · Click to sign in"
 #, c-format
 msgid "● E2EE · %@"
 msgstr "● E2EE · %@"
+
+msgid "本机用户"
+msgstr "Local user"
+
+msgid "NLA / 密码（由服务端协商）"
+msgstr "NLA / password (negotiated by server)"
+
+msgid "VNC 认证（由服务端协商）"
+msgstr "VNC authentication (negotiated by server)"
+
+msgid "无认证"
+msgstr "No authentication"
+
+msgid "未选择密钥"
+msgstr "No key selected"
+
+msgid "自动（Agent / 默认密钥 / 密码）"
+msgstr "Automatic (agent / default keys / password)"
+
+msgid "未选择 SSH 隧道主机"
+msgstr "No SSH tunnel host selected"
+
+msgid "已删除的跳板"
+msgstr "Deleted jump host"
+
+msgid "仅保存在本机"
+msgstr "Stored on this Mac"
+
+msgid "主机同步已关闭"
+msgstr "Host sync is off"
+
+msgid "尚未验证主机指纹；首次连接时请核对，已保存指纹详见 Known Hosts。"
+msgstr "Host fingerprint has not been verified. Check it on first connection; saved fingerprints are listed in Known Hosts."
+
+msgid "已保存的主机指纹："
+msgstr "Saved host fingerprints:"
+
+msgid "指纹来源：本机 Known Hosts。"
+msgstr "Fingerprint source: Known Hosts on this Mac."
+
+msgid "全局命令面板"
+msgstr "Global command palette"
+
+msgid "卡片视图"
+msgstr "Card view"
+
+msgid "单击查看详情 · 双击连接"
+msgstr "Click for details \u00b7 Double-click to connect"
