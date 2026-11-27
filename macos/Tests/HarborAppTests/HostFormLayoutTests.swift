@@ -6,6 +6,24 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testValidationReflowPreservesTheActiveSelection() throws {
+        let window = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let form = HostForm(frame: window.contentView!.bounds); window.contentView = form
+        let address = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first {
+            $0.accessibilityIdentifier() == "hf-address" })
+        XCTAssertTrue(window.makeFirstResponder(address))
+        address.stringValue = "fixture.example"
+        let editor = try XCTUnwrap(address.currentEditor() as? NSTextView)
+        editor.string = address.stringValue
+        editor.setSelectedRange(NSRange(location: 2, length: 4))
+        // Clearing the initial required-address error rebuilds its row.
+        form.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: address))
+        XCTAssertTrue(address.currentEditor() === window.firstResponder)
+        XCTAssertEqual((address.currentEditor() as? NSTextView)?.selectedRange(), NSRange(location: 2, length: 4))
+        XCTAssertEqual(address.stringValue, "fixture.example")
+    }
     func testSyncDisclosureStaysVisibleWithSaveAtBothScrollEdges() throws {
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 412))
         settle(form)
