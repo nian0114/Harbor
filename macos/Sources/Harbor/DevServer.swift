@@ -1058,7 +1058,15 @@ final class DevServer {
                 item["textRect"] = NSStringFromRect(row.label.alignmentRect(forFrame: row.label.frame))
                 item["animations"] = row.layer?.animationKeys() ?? []
             }
-            if view is VPanel || view is VCardSurface || view is VMenuPanel, let layer = view.layer {
+            if let row = view as? NotifRow {
+                item["notificationID"] = row.notificationID.uuidString
+                item["unread"] = row.unread
+                item["hovered"] = row.hovered
+                item["backgroundColor"] = colorHex(row.layer?.backgroundColor)
+                item["cornerRadius"] = row.layer?.cornerRadius ?? 0
+                item["animations"] = row.layer?.animationKeys() ?? []
+            }
+            if view is VPanel || view is VCardSurface || view is VMenuPanel || view is NotifyPanel, let layer = view.layer {
                 item["masksToBounds"] = layer.masksToBounds
                 item["shadowRadius"] = layer.shadowRadius
                 item["shadowOffset"] = NSStringFromSize(layer.shadowOffset)

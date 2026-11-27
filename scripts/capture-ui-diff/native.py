@@ -552,7 +552,117 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_hosts(n,dev,data))
     if n in (38,42,44,45,97,99,100,101):
         result.update(verify_mac_tool_pages(n,dev,data,variables))
+    if n in (18,69,70,133):
+        result.update(verify_mac_notification_panel(n,dev))
     return result
+
+
+def verify_mac_notification_panel(n,dev):
+    """Read actual panel geometry and exercise real PTY notification states."""
+    import io
+    from PIL import Image,ImageCms
+    out=Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos';out.mkdir(parents=True,exist_ok=True)
+    key=f'SM-{n:02}';evidence={'samples':[]}
+    info=lambda selector:json.loads(dev('ui-info '+selector))
+    rect=lambda row:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',row['frame'])))
+    def open_panel():
+        if not info('id=notification-panel'):
+            dev('ui-click id=bell')
+            wait_state(dev,'ui-info id=notification-panel',lambda raw:bool(json.loads(raw)))
+    def inspect():
+        state={'layout':json.loads(dev('ui-layout')),'panel':info('id=notification-panel')[0],
+               'header':info('id=notif-header')[0],'title':info('id=notif-title')[0],
+               'buttons':info('id=notif-readall')+info('id=notif-clear'),
+               'scroll':info('id=notif-scroll')[0],'rows':info('id=notif-item'),
+               'row_titles':info('id=notif-row-title'),'bodies':info('id=notif-row-body'),
+               'times':info('id=notif-row-time'),'tiles':info('id=notif-row-tile'),
+               'items':json.loads(dev('notifs'))}
+        p=state['panel'];x,y,w,h=rect(p);layout=state['layout']
+        if w!=min(380,layout['viewportWidth']-24) or h>min(480,layout['viewportHeight']-62) or abs(x+w-layout['viewportWidth']+12)>.5 or abs(y+h-layout['viewportHeight']+50)>.5:
+            raise RuntimeError('Notification panel lost its real anchor or bounds: '+str(state))
+        if p['masksToBounds'] or p['shadowRadius']!=25 or p['shadowOpacity']==0 or abs(p['shadowColorAlpha']-.28)>.001:
+            raise RuntimeError('Panel shadow is clipped or has incorrect metrics: '+str(p))
+        if not state['scroll']['documentFlipped']: raise RuntimeError('Notification document is no longer top-to-bottom')
+        for button in state['buttons']:
+            bw,bh=rect(button)[2:];padded=list(map(float,re.findall(r'-?\d+(?:\.\d+)?',button['paddedSize'])))
+            if [bw,bh]!=padded or abs(rect(state['header'])[3]-bh-16)>.5:
+                raise RuntimeError('Notification header lost measured 5x10 small-button padding: '+str(button))
+        if [body['text'] for body in state['bodies']] != [item['body'] for item in state['items']]:
+            raise RuntimeError('Visible notification bodies differ from the actual event summaries')
+        for body in state['bodies']:
+            if body['fontSize']!=12 or abs(body.get('minimumLineHeight',0)-17.4)>.01 or abs(body.get('maximumLineHeight',0)-17.4)>.01:
+                raise RuntimeError('Notification paragraph is not 12/17.4: '+str(body))
+        for tile in state['tiles']:
+            if rect(tile)[2:]!=[30,30]:raise RuntimeError('Notification kind tile lost its 30pt size')
+        for row in state['rows']:
+            if abs(rect(row)[2]-rect(state['scroll'])[2])>.5 or row['cornerRadius']!=9 or row['animations']:
+                raise RuntimeError('Notification row lost its full width or immediate style: '+str(row))
+        return state
+    def sample(name):
+        path=out/f'{key}-notify-{name}.png';dev('snapshot-ui '+str(path));state=inspect()
+        size=(state['layout']['viewportWidth'],state['layout']['viewportHeight'])
+        if Image.open(path).size!=size:raise RuntimeError('Panel capture has the wrong actual viewport')
+        evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))})
+        return state
+    def system(name):
+        path=out/f'{key}-notify-{name}-native.png';window=dev.capture_native_window(path)
+        source=Image.open(path);profile=source.info.get('icc_profile');srgb=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+        if not profile and source.info.get('srgb') is None: raise RuntimeError('Native notification PNG has no color profile')
+        original=ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+        converted=ImageCms.profileToProfile(source.convert('RGB'),original,srgb,outputMode='RGB').resize((1400,900),Image.Resampling.LANCZOS)
+        dest=out/f'{key}-notify-{name}-srgb.png';converted.save(dest,icc_profile=srgb.tobytes())
+        evidence[name+'_system']={'window':window,'native':str(path.relative_to(out.parents[2])),
+            'srgb':str(dest.relative_to(out.parents[2])),'profile':ImageCms.getProfileDescription(original).strip()}
+        return converted
+    open_panel();initial=sample('initial')
+    if n==70:
+        shown=system('shadow-open');px,py,pw,ph=rect(initial['panel'])
+        dev('ui-click id=bell');wait_state(dev,'ui-info id=notification-panel',lambda raw:not json.loads(raw))
+        closed=system('shadow-closed');samples=[]
+        for distance in (4,8,16,24,40):
+            point=(round(px+pw/2),round(900-py+distance));front=shown.getpixel(point);back=closed.getpixel(point)
+            samples.append({'point':point,'distance':distance,'open':front,'closed':back,'darkening':max(b-a for a,b in zip(front,back))})
+        if not any(row['darkening']>=3 for row in samples):raise RuntimeError('No real notification-panel shadow is visible outside its edge: '+str(samples))
+        evidence['system_shadow_samples']=samples;open_panel()
+    if n==133:
+        if not initial['rows'][0]['unread']:raise RuntimeError('Mixed notification scene has no unread first item')
+        dev('ui-hover id=notif-item');hover=sample('unread-hover')
+        if hover['rows'][0]['backgroundColor']!='#e5effc':raise RuntimeError('Unread hover differs from #e5effc')
+        native=system('unread-hover');rx,ry,rw,rh=rect(hover['rows'][0]);point=(round(rx+rw-8),round(900-ry-rh/2))
+        color=native.getpixel(point)
+        if any(abs(a-b)>2 for a,b in zip(color,(229,239,252))):raise RuntimeError('Actual unread-hover sRGB pixels differ: '+str((point,color)))
+        evidence['unread_hover_pixel']={'point':point,'actual':color,'expected':[229,239,252]}
+        dev('set ui_theme dark');dark=sample('unread-hover-dark')
+        if dark['rows'][0]['backgroundColor']!='#2b3a55':raise RuntimeError('Unread hover did not follow the dark palette')
+        dev('set ui_theme light');dev('ui-hover id=notif-item --leave');sample('unread-restored')
+        dev('ui-click id=notif-readall');read=sample('all-read')
+        if any(row['unread'] for row in read['items']):raise RuntimeError('Read all left unread notifications')
+        dev('ui-hover id=notif-item');hover=sample('read-hover')
+        if hover['rows'][0]['backgroundColor']!='#f2f5f9':raise RuntimeError('Read hover differs from #f2f5f9')
+        native=system('read-hover');rx,ry,rw,rh=rect(hover['rows'][0]);point=(round(rx+rw-8),round(900-ry-rh/2));color=native.getpixel(point)
+        if any(abs(a-b)>2 for a,b in zip(color,(242,245,249))):raise RuntimeError('Actual read-hover sRGB pixels differ: '+str((point,color)))
+        evidence['read_hover_pixel']={'point':point,'actual':color,'expected':[242,245,249]}
+        dev('ui-hover id=notif-item --leave')
+        before=len(read['items'])
+        body='Long notification message that wraps at the actual panel width. '*4
+        command="for i in {1..12}; do printf '\\033]777;notify;Notification layout %s;"+body+"\\007' \"$i\"; done"
+        dev('type '+command+r'\n')
+        wait_state(dev,'notifs',lambda raw:len(json.loads(raw))==before+12)
+        many=sample('many-wrapped-messages')
+        if rect(many['panel'])[3]!=480 or many['scroll']['documentHeight']<=rect(many['scroll'])[3]:raise RuntimeError('Long notification list did not reach max480 with a scrollable document')
+        if not many['row_titles'][0]['text'].startswith('Notification layout 12 · '):raise RuntimeError('Newest real PTY message is not first')
+        dev('ui-scroll id=notif-scroll --edge bottom');sample('scrolled-bottom')
+        dev('ui-scroll id=notif-scroll --edge top');sample('scrolled-top')
+        evidence['twelve_actual_pty_notifications_wrap_and_scroll']='passed'
+    for width,height,name in [(640,480,'narrow-short'),(1400,480,'short'),(1400,900,'restored')]:
+        dev(f'resize {width} {height}')
+        wait_state(dev,'ui-layout',lambda raw:json.loads(raw)['viewportWidth']==width and json.loads(raw)['viewportHeight']==height)
+        sample(name)
+    if n==133:
+        dev('ui-click id=notif-clear');empty=sample('cleared-empty')
+        if empty['items'] or rect(empty['panel'])[3]>=180:raise RuntimeError('Clear did not shrink the panel to its centered empty state')
+    (out/f'{key}-notify.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'notification_panel_geometry_states_and_live_content':'passed','notification_panel_auxiliary_samples':len(evidence['samples'])}
 
 
 def verify_mac_tool_pages(n, dev, data, variables):
