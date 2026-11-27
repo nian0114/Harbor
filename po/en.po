@@ -6075,3 +6075,7 @@ msgstr "Host: %@"
 #: macos/Sources/HarborKit/SnipKit.swift
 msgid "分组: %@"
 msgstr "Group: %@"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立 Local 转发"
+msgstr "When the target listens only on 127.0.0.1, use the SSH host above to create a Local forward."
