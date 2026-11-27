@@ -256,6 +256,7 @@ final class VaultTab: TermTab {
         form.onCancel = { w.endSheet(sheet) }
         sheet.contentView = form
         sheet.initialFirstResponder = form.initialField
+        sheet.fitToParent(w) { _ in 640 }
         w.beginSheet(sheet) { _ in }
         sheet.makeKey()
         sheet.makeFirstResponder(form.initialField)
