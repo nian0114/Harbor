@@ -2458,7 +2458,8 @@ def _verify_mac_behavior(n, dev, data, variables):
         if len(json.loads(dev('state'))['tabs']) != before_tabs:
             raise RuntimeError('Invalid Connect input created a session')
         dev('dialog-fill hosts-search  DEMO ')
-        wait_state(dev, 'ui-info text=Hosts · 5', lambda raw: bool(json.loads(raw)))
+        demo_count = sum(row.get('user', '').lower() == 'demo' for row in json.loads(dev('hosts')))
+        wait_state(dev, 'ui-info text=Hosts · ' + str(demo_count), lambda raw: bool(json.loads(raw)))
         dev('tab-sel 1')
         dev('tab-sel 0')
         if len(json.loads(dev('state'))['tabs']) != before_tabs:
