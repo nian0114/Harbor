@@ -37,7 +37,8 @@ final class VaultTab: TermTab {
     }
 
     init() {
-        super.init(title: L("Vault"), view: NSView())
+        let root = ViewportContentView()
+        super.init(title: L("Vault"), view: root)
         closable = false
         iconName = "server"
         let v = view
@@ -59,10 +60,7 @@ final class VaultTab: TermTab {
             sectionArea.topAnchor.constraint(equalTo: v.topAnchor),
             sectionArea.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
-        v.postsFrameChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(sidebarFrameChanged(_:)),
-            name: NSView.frameDidChangeNotification, object: v)
+        root.onViewportChange = { [weak self] in self?.updateViewport() }
     }
 
     var onSSH: ((String?, String?, String) -> Void)?
@@ -74,10 +72,11 @@ final class VaultTab: TermTab {
         (sidebarVisible ? sectionWithSidebar : sectionWithoutSidebar).isActive = true
     }
 
-    @objc private func sidebarFrameChanged(_ note: Notification) {
-        let compact = view.bounds.width <= 900
+    private func updateViewport() {
+        let compact = DesktopViewport.isCompact(view)
         sidebar.compact = compact
-        sidebarWidth.constant = compact ? 62 : 200
+        let width: CGFloat = compact ? 62 : 200
+        if sidebarWidth.constant != width { sidebarWidth.constant = width }
     }
 
     func showSection(_ i: Int) {
