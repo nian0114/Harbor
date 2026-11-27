@@ -65,8 +65,12 @@ final class SharePage: NSView {
         signedOut.addArrangedSubview(account)
         localEmpty.orientation = .vertical
         localEmpty.alignment = .centerX
-        localEmpty.edgeInsets = NSEdgeInsets(top: 40, left: 0, bottom: 40, right: 0)
-        localEmpty.addArrangedSubview(vEmptyState(icon: "broadcast", title: L("暂无共享会话")))
+        let localHint = vEmptyState(icon: "broadcast", title: L("暂无共享会话"),
+            sub: L("在任意终端 Tab 的工具栏点击「共享」即可开启多端同屏（FR-12）。同账号其它设备会自动发现。"),
+            padding: NSEdgeInsets(top: 40, left: 0, bottom: 40, right: 0))
+        localHint.translatesAutoresizingMaskIntoConstraints = false
+        localEmpty.addArrangedSubview(localHint)
+        localHint.widthAnchor.constraint(equalTo: localEmpty.widthAnchor).isActive = true
         for child in [localTitle, localEmpty, localCards, remoteTitle, remoteEmpty, signedOut, remoteCards] {
             child.translatesAutoresizingMaskIntoConstraints = false
             content.addArrangedSubview(child)

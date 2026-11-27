@@ -468,13 +468,13 @@ class VRow: NSStackView {
 func vEmptyRow(_ text: String) -> NSView {
     let r = VRow()
     let l = vLabel(text, dim: true)
-    l.font = .systemFont(ofSize: 12.5)
+    l.font = .systemFont(ofSize: 13)
     l.alignment = .center
+    r.edgeInsets = NSEdgeInsets(top: 26, left: 14, bottom: 26, right: 14)
     l.translatesAutoresizingMaskIntoConstraints = false
     r.addArrangedSubview(l)
     l.widthAnchor.constraint(
         equalTo: r.widthAnchor, constant: -28).isActive = true
-    r.heightAnchor.constraint(equalToConstant: 65).isActive = true
     r.isLast = true
     return r
 }
@@ -931,61 +931,6 @@ final class HModal: NSView {
     }
 }
 
-private final class VGradTile: NSView {
-    let g = CAGradientLayer()
-    override init(frame f: NSRect) {
-        super.init(frame: f)
-        wantsLayer = true
-        layer?.cornerRadius = 14
-        g.frame = bounds
-        g.startPoint = CGPoint(x: 0.5, y: 0)
-        g.endPoint = CGPoint(x: 0.5, y: 1)
-        layer?.addSublayer(g)
-        recolor()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        recolor()
-    }
-    private func recolor() {
-        g.colors = [Theme.scroll1.color.cgColor,
-                    Theme.scroll2.color.cgColor]
-    }
-}
-
-func vEmptyState(icon: String, title: String,
-                 sub: String? = nil) -> NSView {
-    let stack = VFlippedStack()
-    stack.orientation = .vertical
-    stack.alignment = .centerX
-    stack.spacing = 8
-    let tile = VGradTile(frame: NSRect(x: 0, y: 0,
-                                       width: 58, height: 58))
-    let iv = NSImageView(frame: NSRect(x: 18, y: 18, width: 22, height: 22))
-    iv.image = hbIcon(icon, size: 22, tint: Theme.dyn("text2"))
-    tile.addSubview(iv)
-    tile.translatesAutoresizingMaskIntoConstraints = false
-    tile.widthAnchor.constraint(equalToConstant: 58).isActive = true
-    tile.heightAnchor.constraint(equalToConstant: 58).isActive = true
-    stack.addArrangedSubview(tile)
-    let t = vLabel(title, bold: true)
-    t.font = .systemFont(ofSize: 15, weight: .bold)
-    stack.addArrangedSubview(t)
-    if let sub {
-        let s = NSTextField(wrappingLabelWithString: sub)
-        s.font = .systemFont(ofSize: 12.5)
-        s.hbText = "text3"
-        s.alignment = .center
-        s.preferredMaxLayoutWidth = 380
-        s.translatesAutoresizingMaskIntoConstraints = false
-        s.widthAnchor.constraint(
-            lessThanOrEqualToConstant: 380).isActive = true
-        stack.addArrangedSubview(s)
-    }
-    return stack
-}
-
 func vSectionTitle(_ t: String) -> NSTextField {
     let l = vLabel(t, bold: true)
     l.font = .systemFont(ofSize: 13, weight: .bold)
@@ -1035,7 +980,7 @@ final class VTableCard: VCardSurface {
         table.rowHeight = 40
         table.autoresizingMask = [.width, .height]
         scroll.documentView = table
-        emptyL.font = .systemFont(ofSize: 12.5)
+        emptyL.font = .systemFont(ofSize: 13)
         emptyL.hbText = "text3"
         emptyL.alignment = .center
         emptyL.translatesAutoresizingMaskIntoConstraints = false
@@ -1043,7 +988,7 @@ final class VTableCard: VCardSurface {
         NSLayoutConstraint.activate([
             emptyL.centerXAnchor.constraint(equalTo: contentSurface.centerXAnchor),
             emptyL.topAnchor.constraint(equalTo: contentSurface.topAnchor,
-                                        constant: 48),
+                                        constant: 37 + 26),
         ])
         hc = heightAnchor.constraint(equalToConstant: 102)
         hc.isActive = true
@@ -1055,8 +1000,8 @@ final class VTableCard: VCardSurface {
         table.tile()
     }
     func setRows(_ n: Int, emptyText: String) {
-        hc.constant = 37 + (n == 0 ? 65 : CGFloat(n) * table.rowHeight)
         emptyL.stringValue = emptyText
+        hc.constant = 37 + (n == 0 ? ceil(emptyL.intrinsicContentSize.height) + 52 : CGFloat(n) * table.rowHeight)
         emptyL.isHidden = n != 0
     }
 }

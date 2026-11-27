@@ -260,19 +260,9 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             applySnipFilter()
             let rows = snipFiltered ?? items
             if rows.isEmpty {
-                let wrap = NSView()
-                let e = vEmptyState(icon: "search",
-                                    title: L("无匹配 Snippet"))
-                e.translatesAutoresizingMaskIntoConstraints = false
-                wrap.addSubview(e)
-                NSLayoutConstraint.activate([
-                    e.centerXAnchor.constraint(equalTo: wrap.centerXAnchor),
-                    e.topAnchor.constraint(equalTo: wrap.topAnchor,
-                                           constant: 30),
-                    e.bottomAnchor.constraint(equalTo: wrap.bottomAnchor,
-                                              constant: -30),
-                ])
-                addContent(wrap)
+                let empty = vEmptyState(icon: "search", title: L("无匹配 Snippet"),
+                    padding: NSEdgeInsets(top: 30, left: 0, bottom: 30, right: 0))
+                addContent(empty)
             } else {
                 for o in rows {
                     let c = SnippetCard(
