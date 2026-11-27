@@ -589,7 +589,11 @@ def verify_mac_hosts(n,dev,data):
             if source.size not in (size,tuple(v*2 for v in size)):raise RuntimeError('Hosts PNG does not match actual viewport')
             image=source.convert('RGB')
             if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
-        image.save(p);evidence['samples'].append({'name':name,'state':state,'screenshot':str(p.relative_to(out.parents[2]))});return state
+        image.save(p)
+        state=inspect()  # viewWillDraw refreshes native descendant focus.
+        evidence['samples'].append({'name':name,'state':state,'screenshot':str(p.relative_to(out.parents[2]))})
+        (out/f'{key}-hosts.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+        return state
     # Earlier behavior checks may intentionally leave a terminal or close the
     # drawer. Restore the target through normal routes before this inspection.
     if n in (4,5,7,8,9,120):
@@ -608,7 +612,7 @@ def verify_mac_hosts(n,dev,data):
             dev('ui-focus id='+identifier);state=sample(identifier+'-focus')
             box=state['quickbar'][0]
             if box['haloHidden'] or abs(box['haloColorAlpha']-.15)>.001 or box['haloShadowOpacity']!=0:
-                raise RuntimeError('Quickbar does not track descendant focus with a solid .15 ring')
+                raise RuntimeError('Quickbar does not track descendant focus with a solid .15 ring: '+str(box))
         dev('ui-focus id=hosts-sort')
         grid=info('class=NSCollectionView')[0];host=grid['items'][0]
         identifier='host-card-'+host['id']
@@ -644,7 +648,7 @@ def verify_mac_hosts(n,dev,data):
         dev('resize 640 480');sample('drawer-short');dev('ui-scroll id=drawer-body-scroll --edge bottom');sample('drawer-short-bottom')
         dev('resize 1400 900');dev('ui-click id=drawer-close')
         address='.'.join(['a'*48,'b'*48,'c'*48,'d'*48,'example','invalid'])
-        raw=dev('mkobj host|name=Long drawer fixture|proto=ssh|address='+address+'|user='+('user-'*16)+'|port=2200|tunnel=ssh|via='+identifier)
+        raw=dev('mkobj host|name=Long drawer fixture|proto=ssh|address='+address+'|user='+('user-'*16)+'|port=2200#i|tunnel=ssh|via='+identifier)
         identifier=re.search(r'[0-9a-fA-F-]{36}',raw).group(0)
         dev('select-sidebar 0');dev('host-sel '+identifier)
         wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))

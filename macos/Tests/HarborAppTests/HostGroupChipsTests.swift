@@ -17,4 +17,13 @@ final class HostGroupChipsTests: XCTestCase {
         XCTAssertTrue(HostGroupChips.frames(width: 0, widths: [80, 80])
             .allSatisfy { $0.width == 0 })
     }
+    func testNativeChipCornersDoNotOverlapAtShortTextHeight() throws {
+        let page=HostsPage(frame: NSRect(x: 0,y: 0,width: 1000,height: 800))
+        for _ in 0..<4 { page.needsLayout=true;page.layoutSubtreeIfNeeded() }
+        func all(_ view: NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
+        let chips=all(page).compactMap { $0 as? HostGroupChip }
+        XCTAssertFalse(chips.isEmpty)
+        for chip in chips { XCTAssertLessThanOrEqual(chip.layer?.cornerRadius ?? 0,chip.bounds.height/2) }
+    }
+
 }

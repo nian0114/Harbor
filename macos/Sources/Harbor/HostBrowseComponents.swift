@@ -50,7 +50,13 @@ final class HostModeButton: NSButton {
     }
 }
 
-final class HostGroupChip: NSButton { override var acceptsFirstResponder: Bool { true } }
+final class HostGroupChip: NSButton {
+    override var acceptsFirstResponder: Bool { true }
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius=min(20,bounds.height/2)
+    }
+}
 
 final class HostListCell: NSView {
     let label=NSTextField(labelWithString: "")
