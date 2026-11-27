@@ -44,6 +44,7 @@ final class VPanelColumns: NSStackView {
     override var isFlipped: Bool { true }
     private var stackedWidth: NSLayoutConstraint!
     private var stacked = true
+    private var viewportObserver: NSObjectProtocol?
 
     init(left: NSView, right: NSView) {
         super.init(frame: .zero)
@@ -64,12 +65,27 @@ final class VPanelColumns: NSStackView {
 
     required init?(coder: NSCoder) { nil }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let observer = viewportObserver { NotificationCenter.default.removeObserver(observer) }
+        viewportObserver = window.map { window in
+            NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
+                object: window, queue: .main) { [weak self] _ in self?.needsLayout = true }
+        }
+        needsLayout = true
+    }
+
+    deinit {
+        if let observer = viewportObserver { NotificationCenter.default.removeObserver(observer) }
+    }
+
     override func layout() {
-        let shouldStack = bounds.width < 710
+        let shouldStack = DesktopViewport.isCompact(self)
         if shouldStack != stacked {
             stackedWidth.isActive = false
             orientation = shouldStack ? .vertical : .horizontal
             alignment = shouldStack ? .centerX : .top
+            distribution = shouldStack ? .fill : .fillEqually
             stackedWidth.isActive = shouldStack
             stacked = shouldStack
         }
