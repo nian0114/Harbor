@@ -19,7 +19,8 @@ final class WindowChromeTests: XCTestCase {
                 XCTAssertFalse(badge.isHidden)
                 XCTAssertEqual(badge.frame.height,16)
                 XCTAssertEqual(badge.frame.maxX,bell.bounds.maxX)
-                XCTAssertEqual(badge.frame.maxY,bell.bounds.maxY)
+                if bell.isFlipped { XCTAssertEqual(badge.frame.minY,bell.bounds.minY) }
+                else { XCTAssertEqual(badge.frame.maxY,bell.bounds.maxY) }
                 XCTAssertNil(badge.hitTest(NSPoint(x: badge.bounds.midX,y: badge.bounds.midY)))
                 let text = badge.label.alignmentRect(forFrame: badge.label.frame)
                 XCTAssertEqual(text.minX,4,accuracy: 0.5)
@@ -36,6 +37,10 @@ final class WindowChromeTests: XCTestCase {
         center.post(kind: "ok",title: "New",body: "Body",targetID: nil); settle(bell)
         XCTAssertEqual(badge.label.stringValue,"1"); XCTAssertEqual(badge.frame.width,widths[1])
         center.clear(); XCTAssertTrue(badge.isHidden)
+        badge.setCount(10000); settle(bell)
+        XCTAssertEqual(badge.label.stringValue,"10000")
+        XCTAssertGreaterThan(badge.frame.width,bell.bounds.width)
+        XCTAssertEqual(bell.layer?.masksToBounds,false)
     }
     func testBarResizingKeepsRightPaddingAndBothControlGroupsApart() {
         let strip = TabStrip(),side = TitlebarIconButton(),bell = TitlebarIconButton()
