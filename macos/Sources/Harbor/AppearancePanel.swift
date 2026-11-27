@@ -101,6 +101,7 @@ final class AppearancePanel: NSView {
         autoTxt.addArrangedSubview(autoTitle); autoTxt.addArrangedSubview(autoSub)
         autoSub.widthAnchor.constraint(equalTo: autoTxt.widthAnchor).isActive = true
         autoSw.isOn = v.settingsBool("autocomplete", false)
+        autoSw.setAccessibilityIdentifier("appearance-autocomplete")
         autoSw.target = self; autoSw.action = #selector(toggleAuto)
         autoSw.translatesAutoresizingMaskIntoConstraints = false
         autoSw.widthAnchor.constraint(equalToConstant: 38).isActive = true
@@ -117,13 +118,16 @@ final class AppearancePanel: NSView {
         choices.append(autoRow)
 
         let reset = HBtn(L("恢复默认"), sm: true, icon: "refresh")
+        reset.setAccessibilityIdentifier("appearance-reset")
         reset.onTap = { [weak self] in
             guard let self else { return }
-            self.v.setSetting("theme", "harbor")
-            self.v.setSetting("font_size", "14")
-            self.v.setSetting("line_height", "1.15")
+            guard TerminalPreferences.reset(in: self.v.vault) else {
+                OperationFeedback.show(SftpToast(text: L("恢复默认失败，请重试"), kind: .err), from: self)
+                return
+            }
             self.refreshPreview()
             self.onChange?()
+            OperationFeedback.show(SftpToast(text: L("外观已恢复默认")), from: self)
         }
         choices.append(NSStackView(views: [reset, NSView()]))
 

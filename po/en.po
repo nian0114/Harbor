@@ -6055,3 +6055,11 @@ msgstr "Could not recognize or read the private key file"
 #: macos/Sources/Harbor/KeychainPage.swift
 msgid "密钥未保存：无法写入 Vault，请检查可用空间或权限后重试。"
 msgstr "Key not saved: could not write to the Vault. Check available space or permissions and try again."
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "外观已恢复默认"
+msgstr "Appearance restored to defaults"
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "恢复默认失败，请重试"
+msgstr "Could not restore defaults. Please try again."

@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 
 /// Shared startup/preview defaults. Reading preferences must not migrate or
 /// overwrite an existing font choice or a legacy line-height value.
@@ -18,5 +19,19 @@ struct TerminalPreferences {
         }
         fontSize = positive("font_size", fallback: Self.defaultSize)
         lineHeight = positive("line_height", fallback: Self.defaultLineHeight)
+    }
+
+    /// Publish all four reset values in one Vault write; a failed write must
+    /// leave the previous preferences and the live terminal appearance intact.
+    static func reset(in vault: OpaquePointer?) -> Bool {
+        guard let vault else { return false }
+        var object: OpaquePointer?
+        guard hb_vault_settings(vault, &object) == HB_OK, let object else { return false }
+        defer { hb_obj_free(object) }
+        hb_obj_set_str(object, "theme", "harbor")
+        hb_obj_set_str(object, "font_size", "13")
+        hb_obj_set_str(object, "line_height", "1.5")
+        hb_obj_set_bool(object, "autocomplete", false)
+        return hb_vault_put(vault, object) == HB_OK
     }
 }
