@@ -686,7 +686,7 @@ def verify_mac_hosts(n,dev,data):
         dev('resize 1400 900');dev('ui-click id=drawer-close')
     if n==12:
         if info('id=host-drawer'):raise RuntimeError('Editing left a stale drawer under the sheet')
-        sample('editor-single-layer')
+        sample('editor-flow-finished')
     if n in (7,120):sample('geometry')
     (out/f'{key}-hosts.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
     return {'hosts_measured_geometry_and_normal_routes':'passed','hosts_samples':len(evidence['samples'])}
@@ -1759,6 +1759,11 @@ def verify_mac_form_fields(n, dev):
         if info('id=drawer-close')[0].get('hoverBackground'):
             raise RuntimeError('Drawer close hover did not clear')
     else:
+        if n==12:
+            forms=info('class=HostForm')
+            if len(forms)!=1 or info('id=host-drawer'):
+                raise RuntimeError('Expected one editor sheet with no stale detail drawer')
+            sample('single-editor-layer',{'editor':forms[0],'stale_drawer':False})
         fields = {11:('hf-alias','hf-address','hf-port','hf-proto','hf-group'),
                   12:('hf-alias','hf-proto','hf-group'),
                   39:('kgen-name','kgen-pass','kgen-type'),
