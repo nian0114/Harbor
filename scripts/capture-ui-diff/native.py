@@ -1249,6 +1249,8 @@ def verify_mac_form_fields(n, dev):
         path = out/f'{key}-form-{name}.png'
         dev('snapshot-ui ' + str(path))
         with Image.open(path) as source:
+            if source.size not in ((1400,900), (2800,1800)):
+                raise RuntimeError('Form capture does not match the restored 1400x900 viewport')
             image = source.convert('RGB')
             if image.size != (1400,900): image = image.resize((1400,900), Image.Resampling.LANCZOS)
         image.save(path)
@@ -1277,6 +1279,9 @@ def verify_mac_form_fields(n, dev):
             wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
             dev('ui-focus id=' + field)
             wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field)
+            # Programmatic responder changes between native popups need a
+            # display pass, just like the existing text-editor focus probe.
+            dev('snapshot-ui ' + str(out/f'{key}-form-{field}.png'))
             raw = wait_state(dev, 'ui-info class=ModalFieldBox', lambda raw:
                 [b.get('inputID') for b in json.loads(raw) if b.get('inputFocused')] == [field])
             boxes = json.loads(raw)
