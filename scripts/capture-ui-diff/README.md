@@ -25,6 +25,8 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 ## macOS APP
 
+`SM-31/32/62–66/130` 记录实际终端字体、字体度量/VT格高、主题卡和300pt预览。`SM-130` 通过公开“恢复默认”按钮取主图，并用方向键逐刻度验证两个滑杆、三个真实PTY即时同步、四主题单选、设置写入失败原样保留及重试、关闭补全和光标两个真实相位。客户区激活后才投递按键，按 Tab/Session UUID 核对终端未被替换。脚本合成鼠标拖动未获有效结果，失败入口已撤去，物理拖动仍未自动验收；不把按键或写设置当成拖动通过。只读 `appearance-state` 包含隐藏Tab终端，`ui-info` 提供卡片halo、slider范围/刻度和实际字体网格。数值型与旧字符串型偏好均兼容读取，不迁移覆盖用户值。
+
 `SM-80` 使用真实 900×900pt 窗口，主 PNG 将其按原尺寸居中放在 1400×900 画布中，与原型的 900px iframe 取证口径相同。驱动读取实际客户区尺寸，并额外验证 Hosts、设置双栏和 Assist 的 900/901pt 往返、640pt 窄窗、480pt 矮窗滚动到底，以及长 Snippet 的空格/换行保真。附图和 `SM-80-responsive.json` 保存在 `.shots/ui-fixes-macos/macos/`；请求尺寸与实际窗口或 PNG 不符时记为 blocked。已登录账号仍需既定本地测试服务，设置页组件通过不代替账号实图验收。Linux 的 SM-80 驱动保持原状态。
 
 每个场景独立创建 `/tmp/hb-shot-*`，设置 `HARBOR_DEMO=1`、`HARBOR_DATA_DIR`、`HARBOR_DEV_ACTIONS=1`、`HARBOR_DEK_FILE=1`；结束后停止自己的进程并清理临时目录。XDG 目录和 `ZDOTDIR` 同样隔离。日常 Vault 不参与运行。

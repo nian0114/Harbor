@@ -181,6 +181,16 @@ final class DevServer {
         case "snapshot-screen-notification": return cmdSnapshotScreen(arg, notifications: true)
         case "snapshot-screen-state": return screenShotState
         case "ui-info": return cmdUIInfo(arg)
+        case "appearance-state":
+            let items = (win?.tabs ?? []).flatMap { tab in
+                tab.allTerms.enumerated().map { index, terminal -> [String: Any] in
+                    var info = terminal.appearanceInfo
+                    info["tab"] = tab.id.uuidString; info["index"] = index
+                    return info
+                }
+            }
+            let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
+            return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-scroll":
             let parts = arg.components(separatedBy: " --edge ")
             guard parts.count == 2, ["top", "bottom"].contains(parts[1]),
@@ -900,6 +910,23 @@ final class DevServer {
             }
             if let sidebar = view as? SidebarView { item["compact"] = sidebar.compact }
             if let button = view as? TBtn { item["mode"] = String(describing: button.mode) }
+            if let terminal = view as? TerminalView { item.merge(terminal.appearanceInfo) { _, new in new } }
+            if let button = view as? AppearanceThemeButton {
+                item["selected"] = button.state == .on
+                item["theme"] = button.theme.id
+                item["previewRect"] = NSStringFromRect(button.previewRect)
+                if let halo = button.layer?.sublayers?.compactMap({ $0 as? CAShapeLayer }).first {
+                    item["haloWidth"] = halo.lineWidth; item["haloHidden"] = halo.isHidden
+                    item["haloColorAlpha"] = halo.strokeColor?.alpha ?? 0
+                }
+            }
+            if let slider = view as? NSSlider {
+                item["value"] = slider.doubleValue; item["min"] = slider.minValue; item["max"] = slider.maxValue
+                item["ticks"] = slider.numberOfTickMarks; item["continuous"] = slider.isContinuous
+                item["discrete"] = slider.allowsTickMarkValuesOnly
+            }
+            if let toggle = view as? VSwitch { item["on"] = toggle.isOn }
+            if let toggle = view as? GSwitch { item["on"] = toggle.isOn }
             if let scroll = view as? NSScrollView, let document = scroll.documentView {
                 item["documentHeight"] = document.bounds.height
                 item["documentVisibleRect"] = NSStringFromRect(document.visibleRect)
@@ -933,6 +960,9 @@ final class DevServer {
             }
             if let heading = view as? VPanelHeading, let parent = heading.superview as? VPanel {
                 item["followingSpacing"] = parent.customSpacing(after: heading)
+                if let index = parent.arrangedSubviews.firstIndex(of: heading), index+1 < parent.arrangedSubviews.count {
+                    item["followingSubtitle"] = parent.arrangedSubviews[index+1].accessibilityIdentifier() == "panel-subtitle"
+                }
             }
             if let cell = view as? SftpFileCell {
                 let text = cell.l.alignmentRect(forFrame: cell.l.frame)
