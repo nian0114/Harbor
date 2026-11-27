@@ -334,14 +334,17 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             self.closeNotifs(self.notifPanel)
         }
         p.onClose = { [weak self] in self?.closeNotifs(self?.notifPanel) }
+        p.onSizeChange = { [weak self, weak p] in
+            guard let p else { return }; self?.positionNotifs(p)
+        }
         positionNotifs(p)
         contentView?.addSubview(p)
         notifPanel = p
     }
     private func positionNotifs(_ panel: NotifyPanel) {
         guard let root = contentView else { return }
-        let size = NSSize(width: min(380, max(1, root.bounds.width - 24)),
-                          height: min(460, max(1, root.bounds.height - 62)))
+        let size = panel.fittedSize(width: min(380, max(1, root.bounds.width - 24)),
+                                   maximumHeight: max(1, root.bounds.height - 62))
         panel.frame = NSRect(x: root.bounds.maxX - 12 - size.width,
                              y: root.bounds.maxY - 50 - size.height,
                              width: size.width, height: size.height)

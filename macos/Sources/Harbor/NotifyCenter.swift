@@ -92,10 +92,13 @@ final class NotifyCenter {
 final class NotifyPanel: NSView {
     var onJump: ((UUID) -> Void)?
     var onClose: (() -> Void)?
+    var onSizeChange: (() -> Void)?
     private let listHost = NSScrollView()
-    private let rowsCol = NSStackView()
+    private let rowsCol = VFlippedStack()
+    private let center: NotifyCenter
 
-    init() {
+    init(center: NotifyCenter = .shared) {
+        self.center = center
         super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 460))
         wantsLayer = true
         layer?.hbBg = "card"
@@ -119,33 +122,36 @@ final class NotifyPanel: NSView {
         head.addSubview(t); head.addSubview(read); head.addSubview(clr)
         addSubview(head); addSubview(listHost)
         listHost.hasVerticalScroller = true
+        listHost.autohidesScrollers = true
+        listHost.scrollerStyle = .overlay
         listHost.borderType = .noBorder
         listHost.drawsBackground = false
         rowsCol.orientation = .vertical
-        rowsCol.spacing = 2
+        rowsCol.alignment = .leading
+        rowsCol.spacing = 0
         rowsCol.translatesAutoresizingMaskIntoConstraints = false
-        let doc = NSView()
+        let doc = FlippedView()
         doc.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(rowsCol)
         listHost.documentView = doc
         NSLayoutConstraint.activate([
-            head.leadingAnchor.constraint(equalTo: leadingAnchor),
-            head.trailingAnchor.constraint(equalTo: trailingAnchor),
-            head.topAnchor.constraint(equalTo: topAnchor),
-            head.heightAnchor.constraint(equalToConstant: 38),
+            head.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            head.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            head.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            head.heightAnchor.constraint(equalToConstant: 42),
             t.leadingAnchor.constraint(equalTo: head.leadingAnchor,
-                                       constant: 12),
+                                       constant: 10),
             t.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             clr.trailingAnchor.constraint(equalTo: head.trailingAnchor,
                                           constant: -10),
             clr.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             clr.widthAnchor.constraint(equalToConstant: 46),
-            clr.heightAnchor.constraint(equalToConstant: 24),
+            clr.heightAnchor.constraint(equalToConstant: 26),
             read.trailingAnchor.constraint(equalTo: clr.leadingAnchor,
                                            constant: -4),
             read.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             read.widthAnchor.constraint(equalToConstant: 68),
-            read.heightAnchor.constraint(equalToConstant: 24),
+            read.heightAnchor.constraint(equalToConstant: 26),
             listHost.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             listHost.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             listHost.topAnchor.constraint(equalTo: head.bottomAnchor),
@@ -155,7 +161,7 @@ final class NotifyPanel: NSView {
             rowsCol.topAnchor.constraint(equalTo: doc.topAnchor),
             // 缺此约束 doc 高度塌成 0 → 列表永远空白
             rowsCol.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
-            doc.widthAnchor.constraint(equalTo: listHost.widthAnchor),
+            doc.widthAnchor.constraint(equalTo: listHost.contentView.widthAnchor),
         ])
         rebuild()
         NotificationCenter.default.addObserver(
@@ -165,40 +171,52 @@ final class NotifyPanel: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func onReadAll() {
-        NotifyCenter.shared.markAllRead(); rebuild()
+        center.markAllRead(); rebuild()
     }
     @objc private func onClear() {
-        NotifyCenter.shared.clear(); rebuild()
+        center.clear(); rebuild()
     }
     @objc func rebuild() {
         rowsCol.arrangedSubviews.forEach { rowsCol.removeArrangedSubview($0)
             $0.removeFromSuperview() }
-        let items = NotifyCenter.shared.items
+        let items = center.items
         if items.isEmpty {
-            let wrap = NSStackView()
-            wrap.orientation = .vertical; wrap.spacing = 4; wrap.alignment = .centerX
+            let wrap = VFlippedStack()
+            wrap.orientation = .vertical; wrap.spacing = 0; wrap.alignment = .centerX
+            wrap.edgeInsets = NSEdgeInsets(top: 26, left: 26, bottom: 26, right: 26)
             let e = NSTextField(labelWithString: L("暂无通知"))
-            e.font = .systemFont(ofSize: 13, weight: .semibold)
-            e.hbText = "text2"
-            let sub = NSTextField(labelWithString: L("会话完成提醒会出现在这里（FR-13）"))
-            sub.font = .systemFont(ofSize: 11.5)
-            sub.hbText = "text3"
-            wrap.addArrangedSubview(NSView())
+            e.font = .systemFont(ofSize: 12.5)
+            e.hbText = "text3"
+            let sub = vWrappedLabel(L("会话完成提醒会出现在这里（FR-13）"),
+                font: .systemFont(ofSize: 11.5), token: "text3")
+            sub.alignment = .center
             wrap.addArrangedSubview(e); wrap.addArrangedSubview(sub)
-            wrap.addArrangedSubview(NSView())
-            rowsCol.addArrangedSubview(wrap)
-            wrap.heightAnchor.constraint(equalToConstant: 110).isActive = true
-            return
+            sub.widthAnchor.constraint(equalTo: wrap.widthAnchor, constant: -52).isActive = true
+            appendRow(wrap)
         }
-        for (i, n) in items.enumerated() {
+        for n in items {
             let r = NotifRow(item: n)
             r.onClick = { [weak self] in
-                NotifyCenter.shared.markRead(n.id)
+                self?.center.markRead(n.id)
                 if let target = n.targetID { self?.onJump?(target) }
             }
-            rowsCol.addArrangedSubview(r)
-            _ = i
+            appendRow(r)
         }
+        if let onSizeChange { onSizeChange() }
+        else { frame.size = fittedSize(width: bounds.width, maximumHeight: 480) }
+    }
+    private func appendRow(_ row: NSView) {
+        row.translatesAutoresizingMaskIntoConstraints = false
+        rowsCol.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: rowsCol.widthAnchor).isActive = true
+    }
+    /// Measure after assigning the actual width, so wrapped message bodies
+    /// determine height. The window keeps the same top/right anchor on changes.
+    func fittedSize(width: CGFloat, maximumHeight: CGFloat) -> NSSize {
+        frame.size.width = width
+        for _ in 0..<3 { layoutSubtreeIfNeeded() }
+        return NSSize(width: width,
+            height: min(maximumHeight, 480, ceil(rowsCol.fittingSize.height) + 58))
     }
     /// 面板外点击 → 关闭（由 MainWindow 的 event monitor 调）。
     func outsideClick() { onClose?() }
@@ -239,9 +257,7 @@ private final class NotifRow: NSView {
         t.font = .systemFont(ofSize: 12.5, weight: .semibold)
         t.hbText = "text"
         t.lineBreakMode = .byTruncatingTail
-        let b = NSTextField(wrappingLabelWithString: n.body)
-        b.font = .systemFont(ofSize: 12)
-        b.hbText = "text2"
+        let b = vWrappedLabel(n.body, font: .systemFont(ofSize: 12), token: "text2", lineHeight: 17.4)
         let tm = NSTextField(labelWithString: n.time)
         tm.font = .systemFont(ofSize: 11)
         tm.hbText = "text3"
