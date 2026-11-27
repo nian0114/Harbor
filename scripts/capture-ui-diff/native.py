@@ -565,7 +565,7 @@ def verify_mac_hosts(n,dev,data):
         state={'layout':json.loads(dev('ui-layout')),'quickbar':info('id=hosts-quickbar'),
                'toolbar':info('id=hosts-toolbar'),'grid':info('class=NSCollectionView'),
                'table':info('id=hosts-table'),'drawer':info('id=host-drawer'),
-               'rows':info('class=HostDrawerRow'),'footer':info('id=drawer-footer')}
+               'rows':info('class=HostDrawerRow'),'footer':info('id=drawer-footer'),'cards':info('class=HostCard')}
         if state['quickbar']:
             if rect(state['quickbar'][0]['frame'])[3]!=40:raise RuntimeError('Quickbar is not 40pt tall')
         for grid in state['grid']:
@@ -591,6 +591,11 @@ def verify_mac_hosts(n,dev,data):
             if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
         image.save(p)
         state=inspect()  # viewWillDraw refreshes native descendant focus.
+        dev('snapshot-ui '+str(p))  # capture the refreshed layer presentation.
+        with Image.open(p) as source:
+            image=source.convert('RGB')
+            if image.size!=size:image=image.resize(size,Image.Resampling.LANCZOS)
+        image.save(p)
         evidence['samples'].append({'name':name,'state':state,'screenshot':str(p.relative_to(out.parents[2]))})
         (out/f'{key}-hosts.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
         return state
@@ -604,6 +609,18 @@ def verify_mac_hosts(n,dev,data):
         identifier=grid['items'][0]['id']
         dev('ui-click id=host-card-'+identifier)
         wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))
+    def system(name):
+        import io
+        from PIL import ImageCms
+        path=out/f'{key}-hosts-{name}-native.png';window=dev.capture_native_window(path)
+        with Image.open(path) as source:
+            profile=source.info.get('icc_profile');srgb=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+            if not profile and source.info.get('srgb') is None:raise RuntimeError('Host shadow system PNG lacks a color profile')
+            original=ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+            image=ImageCms.profileToProfile(source.convert('RGB'),original,srgb,outputMode='RGB').resize((1400,900),Image.Resampling.LANCZOS)
+        converted=out/f'{key}-hosts-{name}-srgb.png';image.save(converted,icc_profile=srgb.tobytes())
+        evidence[name+'_system']={'window':window,'profile':ImageCms.getProfileDescription(original).strip(),'native':str(path.relative_to(out.parents[2])),'srgb':str(converted.relative_to(out.parents[2]))}
+        return image
     evidence['initial']=inspect()
     if n==4:
         for identifier in ('hosts-mode-list','hosts-mode'):
@@ -616,7 +633,17 @@ def verify_mac_hosts(n,dev,data):
         dev('ui-focus id=hosts-sort')
         grid=info('class=NSCollectionView')[0];host=grid['items'][0]
         identifier='host-card-'+host['id']
-        dev('ui-hover id='+identifier);sample('card-hover');dev('ui-hover id='+identifier+' --leave')
+        normal=system('card-normal')
+        dev('ui-hover id='+identifier);hover_state=sample('card-hover');hover=system('card-hover')
+        card=next(card for card in hover_state['cards'] if card['id']==identifier)
+        x,y,w,h=rect(card['frame']);middle=round(x+w/2);bottom=round(900-y)
+        samples=[{'point':[middle,bottom+delta],'normal':normal.getpixel((middle,bottom+delta)),
+                  'hover':hover.getpixel((middle,bottom+delta))} for delta in range(1,10)]
+        evidence['real_card_shadow_samples']=samples
+        (out/f'{key}-hosts.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+        if max(sum(sample['normal'])-sum(sample['hover']) for sample in samples)<2:
+            raise RuntimeError('No hover shadow appears outside the real system card: '+str(samples))
+        dev('ui-hover id='+identifier+' --leave')
         for index in (1,2):
             dev('ui-pointer-click id='+identifier+' --at 80 30')
             wait_state(dev,'ui-info id=host-drawer',lambda raw:bool(json.loads(raw)))
@@ -1740,13 +1767,14 @@ def verify_mac_form_fields(n, dev):
             dev('activate')
             wait_state(dev, 'state', lambda raw: json.loads(raw).get('appActive'))
             dev('ui-focus id=' + field)
-            wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field)
+            focus=json.loads(wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == field))
+            field_window=focus['window']
             # Programmatic responder changes between native popups need a
             # display pass, just like the existing text-editor focus probe.
             dev('snapshot-ui ' + str(out/f'{key}-form-{field}.png'))
             raw = wait_state(dev, 'ui-info class=ModalFieldBox', lambda raw:
-                [b.get('inputID') for b in json.loads(raw) if b.get('inputFocused')] == [field])
-            boxes = json.loads(raw)
+                [b.get('inputID') for b in json.loads(raw) if b.get('window')==field_window and b.get('inputFocused')] == [field])
+            boxes = [b for b in json.loads(raw) if b.get('window')==field_window]
             box = next(b for b in boxes if b.get('inputID') == field)
             if (box['haloWidth'] != 3 or abs(box['haloColorAlpha']-.13) > .001
                     or box['haloHidden'] or box['haloAnimations'] or box['haloShadowOpacity'] != 0
