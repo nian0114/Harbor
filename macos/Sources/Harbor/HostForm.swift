@@ -43,7 +43,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let viaP = NSPopUpButton()
     private var viaIds: [String?] = []
     private let fwdBtn = HBtn(L("生成配套转发规则"), style: .gray, sm: true)
-    private let tunnelHint = NSTextField(labelWithString: "")
+    private let tunnelHint = VWrappingLabel(wrappingLabelWithString: "")
     private var keyIds: [String] = []
     private var hostChoices: [(id: String, name: String)] = []
     private var routeHosts: [HostRec] = []
@@ -516,9 +516,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tunnelHint.font = .systemFont(ofSize: 11)
         tunnelHint.setAccessibilityIdentifier("hf-genfwd-hint")
         tunnelHint.frame = NSRect(x: pad, y: y, width: w, height: 16)
+        tunnelHint.layoutSubtreeIfNeeded()
+        tunnelHint.frame.size.height = max(16, ceil(tunnelHint.intrinsicContentSize.height))
         content.addSubview(tunnelHint)
         errFor["via"] = tunnelHint
-        y += 22
+        y += tunnelHint.frame.height + 6
 
         heading(L("桌面认证"))
         dpwF.setAccessibilityIdentifier("hf-dpassword")
@@ -588,7 +590,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         }
         let vi = viaP.indexOfSelectedItem
         guard vi > 0, vi < viaIds.count, let vid = viaIds[vi]
-        else { tunnelHint.stringValue = L("请先选择经由 SSH 主机"); return }
+        else { showTunnelResult(L("请先选择经由 SSH 主机")); return }
         let dport = Int(portF.stringValue)
             ?? (selProto == "rdp" ? 3389 : 5901)
         var p = dport + 10000
@@ -606,7 +608,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             p += 1
         }
         guard bport > 0 else {
-            tunnelHint.stringValue = L("找不到空闲监听端口"); return
+            showTunnelResult(L("找不到空闲监听端口")); return
         }
         guard let o = Vault.shared.newObj("forward") else { return }
         hb_obj_set_str(o, "kind", "local")
@@ -625,9 +627,15 @@ final class HostForm: NSView, NSTextFieldDelegate {
             if !nm.isEmpty { vname = nm }
             hb_obj_free(vh)
         }
-        tunnelHint.stringValue = String(format:
+        showTunnelResult(String(format:
             L("已创建转发规则 127.0.0.1:%d → 127.0.0.1:%d（经 %@）"),
-            bport, dport, vname)
+            bport, dport, vname))
+    }
+    private func showTunnelResult(_ text: String) {
+        let bookmark = window.map { FocusBookmark(window: $0) }
+        tunnelHint.stringValue = text
+        rebuild()
+        if let window { _ = bookmark?.restore(in: window, within: self) }
     }
     /// The sync disclosure stays next to Save even when advanced fields scroll.
     /// Measure its real width so translated or narrow text gets its full height.
@@ -877,7 +885,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tunnelHint.textColor = errs["via"] == nil ? Theme.green.color : Theme.red.color
         for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
         saveBtn.isEnabled = errs.isEmpty
-        if Set(errs.keys) != errShown {
+        let tunnelHeightChanged = isDesktop && abs(tunnelHint.frame.height-max(16, ceil(tunnelHint.intrinsicContentSize.height))) > 0.5
+        if Set(errs.keys) != errShown || tunnelHeightChanged {
             errShown = Set(errs.keys)
             let bookmark = window.map { FocusBookmark(window: $0) }
             rebuild()

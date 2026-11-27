@@ -7,6 +7,20 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testLongGeneratedForwardReceiptReflowsWithoutPushingIntoTheNextSection() throws {
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
+        var host = HostRec(id: ""); host.proto = "rdp"; host.address = "127.0.0.1"; host.port = 3389
+        form.fill(host)
+        let receipt = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "hf-genfwd-hint" })
+        let original = String(repeating: "A long gateway receipt ", count: 8)
+        receipt.stringValue = original
+        form.setFrameSize(NSSize(width: 320, height: 640)); settle(form)
+        let required = receipt.attributedStringValue.boundingRect(with: NSSize(width: receipt.alignmentRect(forFrame: receipt.frame).width,
+            height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+        XCTAssertGreaterThan(required, 25)
+        XCTAssertGreaterThanOrEqual(receipt.frame.height, ceil(required)-1)
+        XCTAssertEqual(receipt.stringValue, original)
+    }
     func testOpenGroupSelectorDiscoversNewGroupsWithoutLosingItsSelection() throws {
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
         let group = try XCTUnwrap(descendants(form).compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityIdentifier() == "hf-group" })
