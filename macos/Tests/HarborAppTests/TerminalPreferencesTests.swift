@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 import XCTest
 @testable import Harbor
 
@@ -24,6 +25,18 @@ final class TerminalPreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.fontName, "Menlo")
         XCTAssertEqual(preferences.fontSize, 17)
         XCTAssertEqual(preferences.lineHeight, 1.15)
+    }
+    func testNumericPreferencesFromOtherPlatformsAreReadWithoutChangingTheirTypes() throws {
+        let object = try XCTUnwrap(hb_obj_new("settings")); defer { hb_obj_free(object) }
+        hb_obj_set_int(object, "font_size", 19)
+        hb_obj_set_double(object, "line_height", 1.8)
+        hb_obj_set_str(object, "font_family", "Menlo")
+        let preferences = TerminalPreferences { TerminalPreferences.setting(from: object, key: $0) }
+        XCTAssertEqual(preferences.fontSize, 19)
+        XCTAssertEqual(preferences.lineHeight, 1.8)
+        XCTAssertEqual(preferences.fontName, "Menlo")
+        XCTAssertEqual(hb_obj_get_int(object, "font_size", -1), 19)
+        XCTAssertNil(hb_obj_get_str(object, "font_size"))
     }
     func testFontChangesRecomputeAndNotifyRealGridSize() {
         let terminal = TerminalView()
