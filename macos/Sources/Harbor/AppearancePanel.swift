@@ -83,10 +83,10 @@ final class AppearancePanel: NSView {
             slider.setAccessibilityLabel(title)
             choices.append(slider)
         }
-        let autoRow = NSStackView()
-        autoRow.orientation = .horizontal; autoRow.spacing = 8; autoRow.alignment = .centerY
+        let autoRow = NSView()
         let autoTxt = NSStackView()
         autoTxt.orientation = .vertical; autoTxt.spacing = 2; autoTxt.alignment = .leading
+        autoTxt.translatesAutoresizingMaskIntoConstraints = false
         let autoTitle = vLabel("Autocomplete  BETA")
         autoTitle.font = .systemFont(ofSize: 13)
         let autoSub = vWrappedLabel(L("基于 Shell History 的本地补全，历史不出设备"),
@@ -94,7 +94,6 @@ final class AppearancePanel: NSView {
         autoTxt.setClippingResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        autoRow.setClippingResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.addArrangedSubview(autoTitle); autoTxt.addArrangedSubview(autoSub)
         autoSub.widthAnchor.constraint(equalTo: autoTxt.widthAnchor).isActive = true
         autoSw.isOn = v.settingsBool("autocomplete", false)
@@ -102,7 +101,15 @@ final class AppearancePanel: NSView {
         autoSw.translatesAutoresizingMaskIntoConstraints = false
         autoSw.widthAnchor.constraint(equalToConstant: 38).isActive = true
         autoSw.heightAnchor.constraint(equalToConstant: 22).isActive = true
-        autoRow.addArrangedSubview(autoTxt); autoRow.addArrangedSubview(autoSw)
+        autoRow.addSubview(autoTxt); autoRow.addSubview(autoSw)
+        NSLayoutConstraint.activate([
+            autoTxt.leadingAnchor.constraint(equalTo: autoRow.leadingAnchor),
+            autoTxt.topAnchor.constraint(equalTo: autoRow.topAnchor),
+            autoTxt.bottomAnchor.constraint(equalTo: autoRow.bottomAnchor),
+            autoTxt.trailingAnchor.constraint(equalTo: autoSw.leadingAnchor, constant: -8),
+            autoSw.trailingAnchor.constraint(equalTo: autoRow.trailingAnchor),
+            autoSw.centerYAnchor.constraint(equalTo: autoRow.centerYAnchor),
+        ])
         choices.append(autoRow)
 
         let reset = HBtn(L("恢复默认"), sm: true, icon: "refresh")
