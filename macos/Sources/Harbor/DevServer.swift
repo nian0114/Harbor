@@ -213,6 +213,7 @@ final class DevServer {
                 "sidebarVisible": window.selTab == 0 && window.vaultTab.sidebarVisible,
                 "sidebarWidth": window.vaultTab.sidebar.bounds.width,
                 "sidebarCompact": window.vaultTab.sidebar.compact,
+                "focusedPane": workspace?.leavesList.firstIndex(where: { $0 === workspace?.focusedLeaf }) ?? -1,
                 "assistRequested": workspace?.assistOn ?? false,
                 "assistVisible": workspace?.assistVisible ?? false,
                 "columns": columns.map { column -> [String: Any] in
@@ -1018,6 +1019,16 @@ final class DevServer {
             }
             if let pane = view as? WorkspacePaneView {
                 item["broadcastInsetVisible"] = pane.isBroadcastTarget
+                item["paneLocalFrame"] = NSStringFromRect(pane.frame)
+                item["paneHeadHeight"] = pane.subviews.first?.bounds.height ?? 0
+                item["cornerRadius"] = pane.layer?.cornerRadius ?? 0
+                item["borderWidth"] = pane.layer?.borderWidth ?? 0
+                if let inset = pane.layer?.sublayers?.compactMap({ $0 as? CAShapeLayer }).first {
+                    item["insetHidden"] = inset.isHidden
+                    item["insetWidth"] = inset.lineWidth
+                    item["insetAlpha"] = inset.strokeColor?.alpha ?? 0
+                    item["insetAnimations"] = inset.animationKeys() ?? []
+                }
                 item["marginRect"] = NSStringFromRect(pane.superview?.bounds ?? .zero)
             }
             if let terminal = view as? TerminalView { item.merge(terminal.appearanceInfo) { _, new in new } }

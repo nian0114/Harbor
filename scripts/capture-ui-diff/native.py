@@ -507,7 +507,9 @@ def verify_mac_behavior(n, dev, data, variables):
     prompt_evidence = verify_mac_prompt_keys(n, dev, data, variables) if n in (92, 93, 112) else {}
     field_evidence = verify_mac_form_fields(n, dev) if n in (9, 11, 12, 39, 41) else {}
     sftp_visual_evidence = verify_mac_sftp_visuals(n, dev, data) if n in (49, 55, 56) else {}
+    workspace_evidence = verify_mac_workspace_chrome(n, dev, data) if n in (27, 28, 29, 30, 31, 32) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
+    result.update(workspace_evidence)
     result.update(component_evidence)
     result.update(modal_evidence)
     result.update(color_evidence)
@@ -555,6 +557,114 @@ def verify_mac_behavior(n, dev, data, variables):
     if n in (18,69,70,133):
         result.update(verify_mac_notification_panel(n,dev))
     return result
+
+
+def verify_mac_workspace_chrome(n, dev, data):
+    """Measure real split surfaces and route the first native key after actions."""
+    import shlex
+    out = Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info '+selector))
+    rect = lambda value: list(map(float, re.findall(r'-?\d+(?:\.\d+)?', value)))
+    evidence = {'panes': info('class=WorkspacePaneView'), 'buttons': info('class=TBtn'),
+                'layout': json.loads(dev('ui-layout')), 'search': info('id=assist-search'),
+                'descriptions': info('class=VWrappingLabel'), 'samples': []}
+    if not evidence['layout']['assistRequested'] or not evidence['layout']['assistVisible']:
+        raise RuntimeError('New multi-pane Workspace did not default to visible Assist')
+    if len(evidence['search'])!=1 or rect(evidence['search'][0]['frame'])[2:] != [225,31]:
+        raise RuntimeError('Assist search does not retain its 225x31pt content box')
+    for label in evidence['descriptions']:
+        if abs(label.get('minimumLineHeight',0)-19.55)>.001:raise RuntimeError('Assist description line height differs')
+    for pane in evidence['panes']:
+        x,y,w,h = rect(pane['paneLocalFrame']); _,_,mw,mh = rect(pane['marginRect'])
+        if max(abs(x-6),abs(y-6),abs(mw-x-w-6),abs(mh-y-h-6)) > .25:
+            raise RuntimeError('Workspace pane lost its four 6pt insets: '+str(pane))
+        if pane.get('paneHeadHeight') != 31 or pane.get('cornerRadius') != 8 or pane.get('borderWidth') != 1.5:
+            raise RuntimeError('Pane head/border geometry differs: '+str(pane))
+        if pane.get('insetWidth') != 1 or abs(pane.get('insetAlpha',0)-.2) > .001 or pane.get('insetAnimations'):
+            raise RuntimeError('Broadcast inset layer geometry/instant update differs: '+str(pane))
+        if pane.get('insetHidden') == (n == 29):raise RuntimeError('Actual broadcast inset visibility differs')
+        if pane['broadcastInsetVisible'] != (n == 29):
+            raise RuntimeError('Broadcast inset does not reflect authorized targets')
+    for button in evidence['buttons']:
+        if button['id'].startswith('pane-') and button.get('iconWidth',0) != 13:
+            raise RuntimeError('Compact pane action icon is not 13pt')
+    if n in (28,31,32):
+        checks = [('assist-toggle', 'ui-click id=ws-assist'), ('focus-toggle', 'ui-click id=ws-focus')]
+        if n in (31,32): checks += [('assist-tab', 'ui-click id=assist-tab-theme')]
+        for label, action in checks:
+            # Keep Assist accessible for its tab action.
+            if label == 'assist-tab': dev('assist on')
+            dev('find-close')
+            ready = data/('workspace-'+label+'-ready'); received = data/('workspace-'+label+'-key')
+            code = ('import os,tty,termios; old=termios.tcgetattr(0); tty.setraw(0); '
+                    f'open({str(ready)!r},"w").write("ready"); byte=os.read(0,1); '
+                    'termios.tcsetattr(0,termios.TCSADRAIN,old); '
+                    f'open({str(received)!r},"wb").write(byte)')
+            dev('type python3 -c '+shlex.quote(code)+r'\n')
+            wait_state(dev,'state',lambda _:ready.exists())
+            dev('find-open');dev('find-type focus-fixture')
+            dev(action)
+            focus=json.loads(dev('ui-focus-info'))
+            if focus.get('class')!='TerminalView':raise RuntimeError('Workspace action left keyboard in Find: '+str(focus))
+            dev('postkey space')
+            wait_state(dev,'state',lambda _:received.exists() and received.stat().st_size>0)
+            if received.read_bytes()!=b' ':raise RuntimeError('First key missed original PTY after '+label)
+            path=out/(key+'-workspace-'+label+'.png');dev('snapshot-ui '+str(path))
+            evidence['samples'].append({'name':label,'screenshot':str(path.relative_to(out.parents[2])),'focus':focus,'received':'20'})
+            dev('find-close')
+    if n in (31,32):
+        dev('assist on');dev('ui-click id=assist-tab-'+('auto' if n==32 else 'theme'))
+    picker_checks = verify_mac_workspace_picker(dev, data) if n == 27 else {}
+    (out/(key+'-workspace.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {**picker_checks, 'workspace_four_insets_and_authorized_broadcast_halo':'passed',
+            **({'workspace_actions_first_native_key_reaches_original_pty':'passed'} if n in (28,31,32) else {})}
+
+
+def verify_mac_workspace_picker(dev, data):
+    """Ordinary picker creates two authenticated SSH sessions, with honest endpoints."""
+    import shlex
+    from fixtures import SSH
+    fixture=data/'workspace-picker';fixture.mkdir()
+    server=SSH(fixture);dev.resources.callback(server.close);server.start()
+    hosts=[]
+    for index in (1,2):
+        raw=dev(f'mkobj host|name=Workspace SSH {index}|proto=ssh|address=127.0.0.1|port={server.port}#i|user={server.user}|auth=key|identity_file={server.key}')
+        hosts.append(re.search(r'\bid=(\S+)',raw).group(1))
+    known=fixture/'known-hosts';known.write_text(f'[127.0.0.1]:{server.port} {server.public}\n')
+    dev('select-sidebar 4');dev('known-import '+str(known))
+    if any(d['kind']=='known-import' for d in json.loads(dev('dialogs'))):
+        dev('dialog-press 关闭');wait_state(dev,'dialogs',lambda raw:not json.loads(raw))
+    dev('ui-click id=tab-new');wait_state(dev,'ui-menu-info',lambda raw:bool(json.loads(raw)))
+    dev('ui-menu new-tab-workspace')
+    wait_state(dev,'dialogs',lambda raw:any(d['kind']=='ws-pick' for d in json.loads(raw)))
+    for host in hosts:dev('ui-click id=pick-'+host)
+    dev('dialog-press 创建 Workspace')
+    wait_state(dev,'ws-state',lambda raw:raw.startswith('panes=2 '))
+    wait_state(dev,'ui-info class=TerminalView',lambda raw:len(json.loads(raw))==2)
+    wait_state(dev,'ws-state',lambda raw:':connecting' not in raw and ':ended' not in raw)
+    initial_layout=json.loads(dev('ui-layout'))
+    initial_focus=json.loads(dev('ui-ax class=TerminalView'))
+    if [row['focused'] for row in initial_focus] != [True,False]:raise RuntimeError('SSH completion stole first-session keyboard focus: '+str(initial_focus))
+    if initial_layout['focusedPane']!=0:raise RuntimeError('Picker did not preserve first-session focus')
+    for index in (0,1):
+        dev('ws-focus-pane '+str(index))
+        wait_state(dev,'gridinfo',lambda raw:bool(re.search(r'nonblank=[1-9]',raw)))
+        marker=fixture/f'connected-{index}'
+        dev('type printf authenticated > '+shlex.quote(str(marker))+r'\n')
+        wait_state(dev,'state',lambda _:marker.exists())
+        if marker.read_text()!='authenticated':raise RuntimeError('SSH picker routed to the wrong process')
+    dev('ws-focus-pane 0');dev('resize 1400 900')
+    wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
+    out=Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos'
+    dev('snapshot-ui '+str(out/'SM-27-workspace-dual-ssh.png'))
+    state=json.loads(dev('state'));layout=json.loads(dev('ui-layout'))
+    if state['tabs'][state['sel']]['title']!='Workspace' or not layout['assistVisible']:
+        raise RuntimeError('Picker lost confirmed Workspace defaults')
+    evidence={'state':state,'layout':layout,'initial_layout':initial_layout,'initial_focus':initial_focus,'hosts':hosts,'port':server.port,'real_ssh_markers':[str(fixture/f'connected-{i}') for i in (0,1)]}
+    (out/'SM-27-workspace-picker.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'workspace_normal_picker_two_real_ssh_sessions':'passed'}
 
 
 def verify_mac_notification_panel(n,dev):
@@ -3699,10 +3809,12 @@ def _verify_mac_behavior(n, dev, data, variables):
         wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
         off()
         enable()
-        dev('type HBR-LIVE-')
-        dev('type MIRROR')  # No Return: prove live keystrokes rather than command submission.
+        if json.loads(dev('ui-focus-info')).get('class')!='TerminalView':raise RuntimeError('Broadcast confirmation did not return terminal focus')
+        dev('ime-commit HBR-LIVE-')
+        dev('postkey space')
+        dev('ime-commit MIRROR')  # No Return: prove live keystrokes rather than command submission.
         for index in (0, 1):
-            wait_state(dev, 'state', lambda raw, i=index: 'HBR-LIVE-MIRROR' in screen(i))
+            wait_state(dev, 'state', lambda raw, i=index: 'HBR-LIVE- MIRROR' in screen(i))
         # A new pane must never silently join an existing authorization.
         dev('action split-down')
         off()
