@@ -81,7 +81,8 @@ MAC = {
     112: (*LOCAL, "seed-variable", "snip-send {snippet}", "sheet"),
     120: ("seed-hosts", "host-sel {host}", "click drawer-dup"),
     121: ("import-config",),
-    130: ("set font_size 20", "set line_height 2.0", "set theme solarized", "set font_size 14", "set line_height 1.15", "set theme harbor", *section(7)),
+    130: ("set font_size 20", "set line_height 2.0", "set theme solarized", "setbool autocomplete 1",
+          *section(7), "click appearance-reset", "wait-view SftpToast"),
 }
 
 # These scenes use existing socket commands and real local terminal events.
@@ -533,7 +534,136 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_action_affordances(n, dev, data))
     if n == 80:
         result.update(verify_mac_responsive_layout(dev, data))
+    if n in (31, 32, 62, 63, 64, 65, 66, 130):
+        result.update(verify_mac_appearance(n, dev, data))
     return result
+
+
+def verify_mac_appearance(n, dev, data):
+    import math
+    import sqlite3
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info ' + selector))
+    evidence = {'terminals': info('class=TerminalView'), 'cards': info('class=AppearanceThemeButton')}
+    for terminal in evidence['terminals']:
+        size, height = (20, 2) if n == 66 else (13, 1.5)
+        if terminal['fontSize'] != size or terminal['lineHeight'] != height:
+            raise RuntimeError('Default/maximum terminal metrics differ: ' + str(terminal))
+        if terminal['cellHeight'] != math.ceil(terminal['naturalFontHeight']*height):
+            raise RuntimeError('VT cell height does not follow actual font metrics')
+    if n in (62, 63, 66, 130):
+        preview = info('id=appearance-preview')[0]
+        if list(map(float,re.findall(r'-?\d+(?:\.\d+)?',preview['frame'])))[3] != 300:
+            raise RuntimeError('Preview is not 300pt including chrome')
+        if len(evidence['cards']) != 4 or sum(card['selected'] for card in evidence['cards']) != 1:
+            raise RuntimeError('Theme cards do not retain a single selection')
+        for card in evidence['cards']:
+            rect = list(map(float,re.findall(r'-?\d+(?:\.\d+)?',card['previewRect'])))
+            if rect[3] < 52 or card['haloWidth'] != 3 or abs(card['haloColorAlpha']-.14) > .001 or card['haloHidden'] == card['selected']:
+                raise RuntimeError('Theme preview/halo geometry differs: ' + str(card))
+        preview_term = next(t for t in evidence['terminals'] if t['isPreview'])
+        if not preview_term['readOnly'] or preview_term['cursorBlinkPeriod'] != 1.1:
+            raise RuntimeError('Preview lost read-only behavior or blink cadence')
+    if n == 32:
+        label = info('id=assist-autocomplete-label')[0]
+        if label['textColor'] != '#dbe4f5': raise RuntimeError('Autocomplete label uses title instead of foreground')
+        evidence['autocomplete_label'] = label
+    if n == 130:
+        def stored():
+            with sqlite3.connect('file:' + str(data/'vault.db') + '?mode=ro', uri=True) as db:
+                return json.loads(db.execute("SELECT data FROM objects WHERE type='settings' AND tombstone=0").fetchone()[0])
+        def check_reset():
+            values = stored()
+            if values['theme'] != 'harbor' or float(values['font_size']) != 13 or float(values['line_height']) != 1.5 or values['autocomplete']:
+                raise RuntimeError('Reset did not persist all four preferences: ' + str(values))
+            if info('id=appearance-autocomplete')[0]['on']:
+                raise RuntimeError('Reset did not clear the visible switch')
+        check_reset()
+        if not any('外观已恢复默认' in toast['body'] and toast['ttl'] == 6 for toast in json.loads(dev('toast-state'))):
+            raise RuntimeError('Reset has no six-second success result')
+        # Real PTYs in both a two-pane workspace and another tab; hidden tabs
+        # must receive settings too, without replacing sessions or leaves.
+        mac_recipe(31, dev, data)
+        dev('newtab')
+        wait_state(dev, 'state', lambda raw: json.loads(raw)['tabs'][-1]['running'])
+        initial = json.loads(dev('appearance-state'))
+        if len(initial) != 3: raise RuntimeError('Expected three actual terminal surfaces')
+        topology = [(t['tab'], t['index'], t['sessionID']) for t in initial]
+        def check_live(size, height, theme=None):
+            terminals = json.loads(dev('appearance-state'))
+            if [(t['tab'],t['index'],t['sessionID']) for t in terminals] != topology: raise RuntimeError('Appearance replaced a terminal')
+            if any(abs(t['fontSize']-size)>.001 or abs(t['lineHeight']-height)>.001 or (theme and t['theme']!=theme) for t in terminals):
+                raise RuntimeError('Appearance did not reach every open terminal: ' + str(terminals))
+            return terminals
+        dev('set font_family Menlo'); dev('set font_size 17'); dev('set line_height 1.15')
+        dev('select-sidebar 7')
+        preview_term = next(t for t in info('class=TerminalView') if t['isPreview'])
+        if (preview_term['requestedFont'],preview_term['fontSize'],preview_term['lineHeight']) != ('Menlo',17,1.15):
+            raise RuntimeError('Entering settings overwrote saved legacy preferences')
+        evidence['preserved_legacy'] = {'stored': stored(), 'preview': preview_term}
+        gestures = []
+        def adjust(identifier, value, setting, size, height):
+            slider = info('id='+identifier)[0]
+            step = (slider['max']-slider['min'])/(slider['ticks']-1)
+            count = round((value-slider['value'])/step)
+            dev('activate')
+            wait_state(dev,'state',lambda raw: json.loads(raw)['appActive'])
+            dev('ui-focus id='+identifier)
+            window = json.loads(dev('ui-focus-info'))['window']
+            for _ in range(abs(count)):
+                dev('postkey '+('right' if count>0 else 'left')+' --window '+str(window))
+                time.sleep(.04)
+            wait_state(dev,'ui-info id='+identifier,lambda raw: abs(json.loads(raw)[0]['value']-value)<.001)
+            if abs(float(stored()[setting])-value)>.001: raise RuntimeError('Native slider keyboard input did not persist')
+            check_live(size,height)
+            gestures.append({'slider':identifier,'value':value,'stored':stored()[setting],'input':'native arrow keys'})
+        for size in (20,10,13): adjust('appearance-font-size',size,'font_size',size,1.15)
+        for height in (2,1.2,1.7): adjust('appearance-line-height',height,'line_height',13,height)
+        dev('ui-focus id=appearance-line-height')
+        focus = json.loads(dev('ui-focus-info'))
+        dev('postkey right --window '+str(focus['window']))
+        wait_state(dev,'ui-info id=appearance-line-height',lambda raw: abs(json.loads(raw)[0]['value']-1.8)<.001)
+        check_live(13,1.8)
+        if json.loads(dev('ui-focus-info')) != focus: raise RuntimeError('Slider keyboard operation lost focus')
+        evidence['native_slider_keyboard_ranges'] = gestures
+        evidence['pointer_drag_automation'] = 'blocked: AppKit synthetic pointer attempts did not change the value; failed hook removed; physical dragging remains unverified'
+        evidence['native_slider_right_arrow'] = {'value':1.8,'focus_preserved':True}
+        for theme in ('harbor','ubuntu','solarized','light'):
+            dev('ui-click id=appearance-theme-'+theme)
+            wait_state(dev,'ui-info class=AppearanceThemeButton', lambda raw:
+                [card['theme'] for card in json.loads(raw) if card['selected']] == [theme])
+            check_live(13,1.8,theme)
+        dev('snapshot-ui '+str(out/'SM-130-all-live-paper-light.png'))
+        dev('ui-click id=appearance-autocomplete')
+        if not stored()['autocomplete']: raise RuntimeError('Fixture did not enable autocomplete before reset')
+        before = stored()
+        with sqlite3.connect(data/'vault.db') as db:
+            db.execute("CREATE TRIGGER reject_reset BEFORE UPDATE ON objects WHEN OLD.type='settings' BEGIN SELECT RAISE(ABORT,'reset denied'); END")
+        dev('ui-click id=appearance-reset')
+        if stored() != before: raise RuntimeError('Rejected reset partially changed preferences')
+        check_live(13,1.8,'light')
+        if not any(toast['kind']=='err' and '恢复默认失败' in toast['body'] for toast in json.loads(dev('toast-state'))):
+            raise RuntimeError('Rejected reset was reported as success')
+        dev('snapshot-ui '+str(out/'SM-130-reset-write-error.png'))
+        with sqlite3.connect(data/'vault.db') as db: db.execute('DROP TRIGGER reject_reset')
+        dev('ui-click id=appearance-reset'); check_reset(); check_live(13,1.5,'harbor')
+        if stored()['font_family'] != 'Menlo': raise RuntimeError('Reset unexpectedly overwrote user font family')
+        dev('select-sidebar 7')
+        check_reset()
+        evidence['all_live_terminals_after_reset'] = check_live(13,1.5,'harbor')
+        phases = set()
+        deadline = time.monotonic()+2
+        while time.monotonic()<deadline and len(phases)<2:
+            phases.add(next(t for t in info('class=TerminalView') if t['isPreview'])['cursorOn'])
+            time.sleep(.08)
+        if len(phases)!=2: raise RuntimeError('Preview cursor did not actually blink')
+        evidence['preview_cursor_both_phases_observed'] = True
+        evidence['reset_failure_atomic_retry_and_persistence'] = 'passed'
+    (out/(key+'-appearance.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'terminal_appearance_defaults_cards_metrics_and_controls':'passed',
+            **({'native_slider_keyboard_all_tabs_reset_and_failure':'passed'} if n==130 else {})}
 
 
 def verify_mac_responsive_layout(dev, data):
@@ -671,7 +801,8 @@ def verify_mac_vault_components(n, dev):
         if surface['class'] != 'VPanel' and not surface['contentClipped']:
             raise RuntimeError('Table content lost its rounded clipping')
     for row in evidence['headings']:
-        if row.get('followingSpacing') != 12: raise RuntimeError('Panel heading lost its 12pt following gap')
+        expected = 4 if row.get('followingSubtitle') else 12
+        if row.get('followingSpacing') != expected: raise RuntimeError('Panel heading/subtitle margin differs')
     for pill in evidence['pills']:
         expected = {'#e6f6ee':'#22a06b','#fbe9ea':'#e5484d'}.get(pill.get('backgroundColor'))
         if expected and (pill.get('pillTextColor') != expected or pill.get('dotColor', expected) != expected):
@@ -746,12 +877,13 @@ def verify_mac_colors(n, dev, out=None):
         samples += [('terminal-bg', (1000, 700), {16:'#0a0f1e',64:'#300a24',65:'#002b36'}[n])]
     if n == 63:
         previews = json.loads(dev('ui-info class=AppearanceThemeButton'))
-        backgrounds = {'Harbor Dark':'#0a0f1e','Ubuntu':'#300a24','Solarized Dark':'#002b36','Harbor Light':'#f7f9fb'}
+        backgrounds = {'Harbor Dark':'#0a0f1e','Ubuntu':'#300a24','Solarized Dark':'#002b36','Paper Light':'#f7f9fb'}
         if {row['label'] for row in previews} != set(backgrounds):
             raise RuntimeError('The four actual theme previews are not visible')
         for row in previews:
             x, y, width, height = map(float, re.findall(r'-?\d+(?:\.\d+)?', row['frame']))
-            samples.append(('preview-' + row['label'], (round(x + width - 14), round(900 - y - 40)), backgrounds[row['label']]))
+            px, py, pw, ph = map(float, re.findall(r'-?\d+(?:\.\d+)?', row['previewRect']))
+            samples.append(('preview-' + row['label'], (round(x+px+pw-5), round(900-y-height+py+ph/2)), backgrounds[row['label']]))
     evidence = {'window':window, 'system_png_size':source.size,
                 'system_profile':ImageCms.getProfileDescription(original_profile).strip(),
                 'system_profile_sha256':hashlib.sha256(profile).hexdigest() if profile else None,
