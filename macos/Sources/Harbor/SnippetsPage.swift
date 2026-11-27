@@ -322,7 +322,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
     private func addContent(_ v: NSView) {
         v.translatesAutoresizingMaskIntoConstraints = false
         box.addArrangedSubview(v)
-        v.widthAnchor.constraint(equalTo: box.widthAnchor).isActive = true
+        v.widthAnchor.constraint(equalTo: box.widthAnchor, constant: -36).isActive = true
     }
 
     // MARK: hist 行
@@ -647,6 +647,8 @@ final class SnippetCard: NSView {
         layer?.cornerRadius = 10
         layer?.borderWidth = 1
         layer?.hbBg = "card"
+        layer?.masksToBounds = false
+        vApplySurfaceShadow(self)
         restyleBorder()
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited,
@@ -714,6 +716,11 @@ final class SnippetCard: NSView {
         toolTip = L("点击发送到当前终端")
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        layer?.masksToBounds = false
+        vUpdateSurfaceShadow(self, radius: 10)
+    }
     override func mouseEntered(with e: NSEvent) {
         hovered = true; restyleBorder()
     }

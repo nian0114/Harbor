@@ -54,13 +54,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             c.title = t
             c.headerCell = TableHeadCell(textCell: t)
             c.resizingMask = []
-            if i == 0 || i == 2 {
-                c.minWidth = 160
-            } else {
-                c.width = [0, 110, 0, 110, 90, 96][i]
-                c.minWidth = c.width
-                c.maxWidth = c.width
-            }
+            c.minWidth = 0
             card.table.addTableColumn(c)
         }
         card.table.dataSource = self
@@ -69,9 +63,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         reload()
         card.sizeColumns = { [weak self] width in
             guard let cols = self?.card.table.tableColumns else { return }
-            let flex = max(320, width - 406)
-            cols[0].width = max(160, floor(flex * 0.42))
-            cols[2].width = flex - cols[0].width
+            // Three native actions need 3*26 + 2*4 + 2*14, rather than
+            // the prototype's 92pt column containing only two actions.
+            vSizeToolColumns(cols, width: width, actionWidth: 114)
         }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -423,7 +417,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     func numberOfRows(in t: NSTableView) -> Int { shown.count }
     func tableView(_ t: NSTableView, rowViewForRow row: Int)
-        -> NSTableRowView? { VTableRowView() }
+        -> NSTableRowView? { let view = VTableRowView(); view.hasBottomSeparator = row < shown.count-1; return view }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?,
                    row: Int) -> NSView? {
         let it = shown[row]
@@ -433,6 +427,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let s = NSStackView()
             s.orientation = .horizontal
             s.spacing = 7
+            s.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
             let iv = NSImageView()
             iv.image = hbIcon("key", size: 13, tint: Theme.dyn("text2"))
             iv.translatesAutoresizingMaskIntoConstraints = false
@@ -442,12 +437,14 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             s.addArrangedSubview(vLabel(it.name, bold: true))
             return s
         case "c1":
-            return vLabel(it.bits > 0
-                ? "\(it.meta) \(it.bits)" : it.meta)
+            return vToolLabel(it.meta.lowercased() == "ed25519" ? "ED25519" :
+                (it.bits > 0 ? "\(it.meta.uppercased()) \(it.bits)" : it.meta))
         case "c2":
-            return vLabel(it.fp.isEmpty
+            let label = vToolLabel(it.fp.isEmpty
                 ? (it.kind == "cred" ? "••••••" : "—") : it.fp,
-                mono: true, dim: true)
+                mono: true)
+            label.lineBreakMode = .byTruncatingMiddle; label.toolTip = it.fp
+            return label
         case "c3":
             let wrap = NSView()
             let p = it.bio ? VPill(L("Touch ID"), kind: .on)
@@ -456,18 +453,19 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             wrap.addSubview(p)
             NSLayoutConstraint.activate([
                 p.leadingAnchor.constraint(
-                    equalTo: wrap.leadingAnchor),
+                    equalTo: wrap.leadingAnchor, constant: 14),
                 p.centerYAnchor.constraint(
                     equalTo: wrap.centerYAnchor),
             ])
             return wrap
         case "c4":
-            return vLabel(it.usedBy > 0
+            return vToolLabel(it.usedBy > 0
                 ? String(format: L("%d 台主机"), it.usedBy) : L("0 台主机"))
         default:
             let s = NSStackView()
             s.orientation = .horizontal
             s.spacing = 4
+            s.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
             if it.kind == "key" {
                 let cb = VIconBtn(icon: "link")
                 cb.toolTip = L("复制公钥")

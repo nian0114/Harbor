@@ -298,6 +298,7 @@ final class SortSel: NSView {
 /// prototype .table th：tableHead 底 + 12 semibold text2。
 final class TableHeadCell: NSTableHeaderCell {
     var sortHovered = false
+    var trailingIcon: String?
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
         Theme.dyn("tableHead").setFill()
         cellFrame.fill()
@@ -309,8 +310,16 @@ final class TableHeadCell: NSTableHeaderCell {
             .foregroundColor: Theme.dyn(sortHovered ? "blue" : "text2"),
         ])
         let sz = s.size()
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: cellFrame).addClip()
         s.draw(at: NSPoint(x: cellFrame.minX + 14,
                            y: cellFrame.midY - sz.height / 2))
+        if let trailingIcon {
+            hbIcon(trailingIcon, size: 13, tint: Theme.dyn("text2")).draw(
+                in: NSRect(x: cellFrame.minX+14+sz.width+4, y: cellFrame.midY-6.5, width: 13, height: 13),
+                from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
