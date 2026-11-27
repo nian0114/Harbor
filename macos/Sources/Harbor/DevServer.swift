@@ -181,6 +181,37 @@ final class DevServer {
         case "snapshot-screen-notification": return cmdSnapshotScreen(arg, notifications: true)
         case "snapshot-screen-state": return screenShotState
         case "ui-info": return cmdUIInfo(arg)
+        case "ui-scroll":
+            let parts = arg.components(separatedBy: " --edge ")
+            guard parts.count == 2, ["top", "bottom"].contains(parts[1]),
+                  let scroll = captureViews(parts[0]).first as? NSScrollView,
+                  let document = scroll.documentView else { return "ERR expected scroll view and top/bottom" }
+            let bottom = parts[1] == "bottom"
+            let y: CGFloat = bottom == document.isFlipped
+                ? max(0, document.bounds.height-scroll.contentView.bounds.height) : 0
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            return "OK"
+        case "ui-layout":
+            guard let window = win, let root = window.contentView else { return "ERR no window" }
+            root.layoutSubtreeIfNeeded()
+            let workspace = (window.tabs[window.selTab] as? WsTab)?.ws
+            let columns = captureViews("class=VPanelColumns").compactMap { $0 as? VPanelColumns }
+            let info: [String: Any] = [
+                "viewportWidth": root.bounds.width, "viewportHeight": root.bounds.height,
+                "windowFrame": NSStringFromRect(window.frame),
+                "sidebarVisible": window.selTab == 0 && window.vaultTab.sidebarVisible,
+                "sidebarWidth": window.vaultTab.sidebar.bounds.width,
+                "sidebarCompact": window.vaultTab.sidebar.compact,
+                "assistRequested": workspace?.assistOn ?? false,
+                "assistVisible": workspace?.assistVisible ?? false,
+                "columns": columns.map { column -> [String: Any] in
+                    ["width": column.bounds.width, "stacked": column.orientation == .vertical,
+                     "gap": column.spacing,
+                     "panels": column.arrangedSubviews.map { NSStringFromRect($0.frame) }]
+                }]
+            let data = (try? JSONSerialization.data(withJSONObject: info)) ?? Data()
+            return String(data: data, encoding: .utf8) ?? "{}"
         case "ui-ax": return cmdUIAX(arg)
         case "ui-ax-press":
             guard let view = captureViews(arg).first, view.accessibilityPerformPress() else { return "ERR no accessible press action" }
@@ -854,6 +885,7 @@ final class DevServer {
                 item["alignmentWidth"] = field.alignmentRect(forFrame: field.frame).width
                 item["drawingWidth"] = field.cell?.drawingRect(forBounds: field.bounds).width ?? field.bounds.width
                 item["fontSize"] = font.pointSize
+                item["fontName"] = font.fontName
                 item["monospace"] = font.fontDescriptor.symbolicTraits.contains(.monoSpace)
                 item["fontWeight"] = (font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] ?? 0
                 item["lineBreakMode"] = field.lineBreakMode.rawValue
@@ -865,6 +897,13 @@ final class DevServer {
                     item["minimumLineHeight"] = paragraph.minimumLineHeight
                     item["maximumLineHeight"] = paragraph.maximumLineHeight
                 }
+            }
+            if let sidebar = view as? SidebarView { item["compact"] = sidebar.compact }
+            if let button = view as? TBtn { item["mode"] = String(describing: button.mode) }
+            if let scroll = view as? NSScrollView, let document = scroll.documentView {
+                item["documentHeight"] = document.bounds.height
+                item["documentVisibleRect"] = NSStringFromRect(document.visibleRect)
+                item["documentFlipped"] = document.isFlipped
             }
             if view is VTextBox || view is VPill || view is VPanel || view is VCardSurface {
                 item["backgroundColor"] = colorHex(view.layer?.backgroundColor)

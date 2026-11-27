@@ -210,6 +210,20 @@ def wait_for(check, reason, timeout=8):
     raise Blocked(reason)
 
 
+def compose_narrow_mac_capture(output):
+    """Place an unscaled 900pt window on the same 1400pt canvas as SM-80's iframe."""
+    from PIL import Image
+    with Image.open(output) as source:
+        if source.size not in ((900, 900), (1800, 1800)):
+            raise Blocked(f"SM-80 actual window capture is {source.size}, expected 900x900 points")
+        window = source.convert('RGB')
+        if window.size == (1800, 1800):
+            window = window.resize((900, 900), Image.Resampling.LANCZOS)
+        canvas = Image.new('RGB', SIZE, (237, 241, 244))
+        canvas.paste(window, (250, 0))
+        canvas.save(output)
+
+
 def capture_mac(n, binary, data, output, foreground=False):
     from native import mac_recipe, fixture_provenance
 
@@ -280,6 +294,10 @@ def capture_mac(n, binary, data, output, foreground=False):
             if foreground:
                 dev("activate")
             extra = mac_recipe(n, dev, data)
+            if n == 80:
+                layout = json.loads(dev('ui-layout'))
+                if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
+                    raise Blocked('SM-80 did not reach the actual 900x900 viewport: ' + str(layout))
             time.sleep(0.2)
             result = dev(f"snapshot {output}")
             if result.endswith("+sheet"):
@@ -310,7 +328,10 @@ def capture_mac(n, binary, data, output, foreground=False):
                         capture_native_panel_from_desktop(dev, output, env)
                         capture_method = 'macOS screencapture of isolated Harbor main/native-panel window IDs, composited at actual frames'
             actual = png_size(output)
-            if actual == tuple(pixels * 2 for pixels in SIZE):
+            if n == 80:
+                compose_narrow_mac_capture(output)
+                capture_method += '; actual 900x900pt window centered unscaled on 1400x900 canvas'
+            elif actual == tuple(pixels * 2 for pixels in SIZE):
                 run(["sips", "-z", "900", "1400", str(output)])
             verification = dev.after_capture()
         except Exception as error:
@@ -387,7 +408,7 @@ def app_blocker(n, target):
         return "基线要求 Android 原生界面，当前为桌面 APP"
     if (n, target) in {(1, "linux"), (2, "macos")}:
         return "基线指定另一桌面平台"
-    if n == 80:
+    if n == 80 and target != "macos":
         return "该断点要求窗口宽度不超过 900，APP 截图固定窗口宽度为 1400"
     if target == "macos" and n not in MAC:
         return MAC_BLOCKED.get(n, "现有 macOS 调试入口缺少该状态的已验证驱动步骤")
