@@ -71,5 +71,36 @@ class NativePanelCaptureTests(unittest.TestCase):
             self.assertFalse(output.exists())
 
 
+@unittest.skipIf(Image is None, 'Pillow is needed for desktop color captures')
+class NativeColorCaptureTests(unittest.TestCase):
+    def test_main_window_only_retains_original_pixels_and_profile(self):
+        from PIL import ImageCms
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
+        calls = []
+        def screenshot(args, env):
+            calls.append(args)
+            Image.new('RGB', (200, 160), (34, 41, 57)).save(args[5], icc_profile=profile)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'native.png'
+            dev = lambda _: json.dumps(NativePanelCaptureTests.windows)
+            with patch.object(capture, 'run', side_effect=screenshot):
+                window = capture.capture_native_window_from_desktop(dev, output, {})
+            self.assertEqual(window['number'], 11)
+            self.assertEqual(calls[0][4], '11')
+            self.assertEqual(len(calls), 1)
+            with Image.open(output) as image:
+                self.assertEqual(image.size, (200, 160))
+                self.assertEqual(image.getpixel((80, 60)), (34, 41, 57))
+                self.assertEqual(image.info['icc_profile'], profile)
+
+    def test_invalid_window_id_never_reaches_system_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dev = lambda _: json.dumps([{'class':'MainWindow','visible':True,'number':-1,'frame':'{{0,0},{10,10}}'}])
+            with patch.object(capture, 'run') as run:
+                with self.assertRaisesRegex(capture.Blocked, 'Invalid Harbor main window number'):
+                    capture.capture_native_window_from_desktop(dev, Path(directory) / 'native.png', {})
+                run.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()
