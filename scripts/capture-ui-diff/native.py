@@ -574,7 +574,7 @@ def verify_mac_tool_pages(n, dev, data, variables):
 
     def inspect():
         state = {'layout':json.loads(dev('ui-layout')), 'search':info('id=' + field),
-                 'cards':info('class=SnippetCard'), 'tables':info('id=' + table_id) if table_id else [],
+                 'cards':info('class=SnippetCard'), 'codeBoxes':info('id=snippet-code-box'), 'tables':info('id=' + table_id) if table_id else [],
                  'rows':info('class=VTableRowView'), 'text':info('class=NSTextField')}
         for table in state['tables']:
             columns=table['columns']; width=table['clipWidth']
@@ -592,6 +592,10 @@ def verify_mac_tool_pages(n, dev, data, variables):
             x,y,w,h=rect(card)
             if abs(x-218)>1 and state['layout']['viewportWidth']==1400:
                 raise RuntimeError('Snippet lost its 18pt outer gutter: '+str(card))
+        for card,code_box in zip(state['cards'],state['codeBoxes']):
+            x,y,w,h=rect(card);cx,cy,cw,ch=rect(code_box)
+            if abs(cx-x-16)>.5 or abs(cw-w+32)>.5:
+                raise RuntimeError('Snippet content lost its real 16pt inner gutter: '+str((card,code_box)))
         for label in state['text']:
             if label.get('text','').startswith('SHA256:') and (label['fontSize']!=13 or not label['monospace'] or label['textColor']!='#1c2333'):
                 raise RuntimeError('Tool fingerprint lost its mono13/text styling: '+str(label))
@@ -639,6 +643,21 @@ def verify_mac_tool_pages(n, dev, data, variables):
         if not any(row['drop']>=2 for row in samples): raise RuntimeError('No visible snippet shadow outside its system-window card edge: '+str(samples))
         evidence['system_shadow_samples']=samples
         evidence['system_shadow_profile']=ImageCms.getProfileDescription(original).strip()
+    if n==42:
+        import sqlite3
+        source=data/'single-snippet.json'
+        source.write_text(json.dumps({'title':'Single-object import verification','body':'  printf exact-import\nnext',
+            'scope':'group:ops','run':False,'unknown':'must not be copied'}))
+        dev('import-file snippets '+str(source))
+        rows=json.loads(dev('snip-state'))
+        imported=next((row for row in rows if row['title']=='Single-object import verification'),None)
+        if not imported: raise RuntimeError('Single snippet object was not imported')
+        with sqlite3.connect(data/'vault.db') as db:
+            stored=json.loads(db.execute('SELECT data FROM objects WHERE id=?',(imported['id'],)).fetchone()[0])
+        if stored.get('body')!='  printf exact-import\nnext' or stored.get('scope')!='group:ops' or stored.get('run') is not False or 'unknown' in stored:
+            raise RuntimeError('Single-object import changed validated fields or copied unknown keys')
+        sample('single-object-import')
+        evidence['single_snippet_object_import_normalizes_and_preserves_scope']='passed'
     if section==5 and n==45:
         dev('dialog-fill logs-search  成功 ')
         rows=json.loads(dev('logs-state'))
