@@ -301,6 +301,15 @@ def capture_mac(n, binary, data, output, foreground=False):
             dev("resize 1400 900")
             if foreground:
                 dev("activate")
+                if n in (82,83,84,85):
+                    for attempt in range(3):
+                        try:
+                            wait_for(lambda: json.loads(dev('state')).get('appActive'),
+                                     'Harbor did not become active before opening its transient menu', timeout=2)
+                            break
+                        except Blocked:
+                            if attempt == 2: raise
+                            dev('activate')
             extra = mac_recipe(n, dev, data)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
