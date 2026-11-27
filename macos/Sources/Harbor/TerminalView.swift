@@ -613,14 +613,20 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     private func drawScroller(ctx: CGContext) {
-        guard sbCount > 0 else { return }
-        let visRows = min(gridRows, rows())
-        let total = CGFloat(sbCount + visRows)
-        let h = bounds.height * CGFloat(visRows) / total
-        let off = CGFloat(sbCount - scrollOff) / total
-        let y = bounds.height - padY - h - off * bounds.height
+        guard let thumb = Self.scrollThumbRect(in: bounds, padding: padY,
+            visibleRows: min(gridRows, rows()), scrollback: sbCount, offset: scrollOff) else { return }
         theme.dim.color.withAlphaComponent(0.4).setFill()
-        ctx.fill(CGRect(x: bounds.width - 5, y: y, width: 3, height: h))
+        ctx.addPath(CGPath(roundedRect: thumb, cornerWidth: 5, cornerHeight: 5, transform: nil))
+        ctx.fillPath()
+    }
+
+    static func scrollThumbRect(in bounds: NSRect, padding: CGFloat,
+                                visibleRows: Int, scrollback: Int, offset: Int) -> NSRect? {
+        let track = max(0, bounds.height-padding*2)
+        guard scrollback > 0, visibleRows > 0, track > 0, bounds.width >= 9 else { return nil }
+        let height = min(track, max(9, track*CGFloat(visibleRows)/CGFloat(scrollback+visibleRows)))
+        let fraction = CGFloat(min(scrollback,max(0,offset)))/CGFloat(scrollback)
+        return NSRect(x: bounds.maxX-9, y: padding+(track-height)*(1-fraction), width: 9, height: height)
     }
 
     // ---- 选择 ----
