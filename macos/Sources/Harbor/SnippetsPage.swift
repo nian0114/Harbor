@@ -650,7 +650,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
 /// prototype .snippet-card：白卡 radius 10，hover 边框 cardHover；
 /// sc-title（13.5 w600 + scope tag + 行内编辑/删除）+ sc-code
 /// （Menlo 12 text2，subtle 底 radius 7，pre-wrap）。整卡点击发送。
-private final class SnippetCard: NSView {
+final class SnippetCard: NSView {
     var onSend: (() -> Void)?
     var onEdit: (() -> Void)?
     var onDelete: (() -> Void)?
@@ -710,11 +710,10 @@ private final class SnippetCard: NSView {
         code.wantsLayer = true
         code.layer?.cornerRadius = 7
         code.layer?.hbBg = "subtle"
-        let cl = NSTextField(wrappingLabelWithString: body)
-        cl.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        cl.hbText = "text2"
+        let cl = vWrappedLabel(body, font: NSFont(name: "Menlo", size: 12)
+            ?? .monospacedSystemFont(ofSize: 12, weight: .regular), token: "text2")
+        cl.setAccessibilityIdentifier("snippet-code")
         cl.translatesAutoresizingMaskIntoConstraints = false
-        cl.preferredMaxLayoutWidth = 900
         code.addSubview(cl)
         NSLayoutConstraint.activate([
             cl.topAnchor.constraint(equalTo: code.topAnchor, constant: 8),
