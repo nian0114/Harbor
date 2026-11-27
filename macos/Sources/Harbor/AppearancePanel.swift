@@ -319,7 +319,9 @@ final class AppearancePanel: NSView {
 
         let fonts = NSPopUpButton()
         fonts.addItems(withTitles: ["Menlo", "Monaco", "SF Mono", "Courier New"])
-        fonts.selectItem(withTitle: v.setting("font_family") ?? TerminalPreferences.defaultFont)
+        let currentFont = TerminalPreferences(setting: v.setting).fontName
+        if !fonts.itemTitles.contains(currentFont) { fonts.addItem(withTitle: currentFont) }
+        fonts.selectItem(withTitle: currentFont)
         fonts.target = self; fonts.action = #selector(changed)
         row(L("终端字体"), fonts)
         let sb = NSTextField()

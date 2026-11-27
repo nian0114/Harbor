@@ -11,6 +11,7 @@ final class TerminalPreferencesTests: XCTestCase {
             XCTAssertEqual(preferences.fontName, "SF Mono")
         }
         let terminal = TerminalView()
+        XCTAssertEqual(TerminalPreferences { $0 == "font_family" ? "Monospace" : nil }.fontName, "SF Mono")
         XCTAssertEqual(terminal.fontSize, 13)
         XCTAssertEqual(terminal.lineHeight, 1.5)
         let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
