@@ -6168,3 +6168,7 @@ msgstr "Search supports up to 256 Unicode code points"
 
 msgid "查询过长"
 msgstr "Query too long"
+
+#. macOS terminal actual session exit status
+msgid "退出码: %d"
+msgstr "Exit code: %d"
