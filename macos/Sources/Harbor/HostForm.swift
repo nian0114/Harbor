@@ -151,7 +151,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             errFor[k] = e
             if show { y += 16 }
         }
-        y += 12
+        y += ModalLayout.bodySpacing
     }
 
     /// 原型 .field-row：两栏并排，支持自定义比例（如 2:1）。
@@ -196,7 +196,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             }
         }
         if hasErr { y += 16 }
-        y += 12
+        y += ModalLayout.bodySpacing
     }
 
     private func build() {
@@ -212,6 +212,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
                                         width: frame.width, height: ModalLayout.headerHeight))
         head.autoresizingMask = [.width, .minYMargin]
         titleL = NSTextField(labelWithString: modalTitle)
+        titleL.setAccessibilityIdentifier("modal-title")
         titleL.font = .boldSystemFont(ofSize: 16)
         titleL.hbText = "text"
         titleL.frame = NSRect(x: pad, y: 8.5, width: frame.width - pad * 2 - 37, height: 22)
@@ -281,7 +282,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private func rebuild() {
         content.subviews.forEach { $0.removeFromSuperview() }
         errFor.removeAll()
-        y = 12
+        y = ModalLayout.bodyInsets.top
 
         // 第 1 行：类型 | 别名
         let prevSel = protoP.indexOfSelectedItem
@@ -359,7 +360,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         y += 54
 
         content.frame = NSRect(x: 0, y: 0,
-                               width: content.bounds.width, height: y + 20)
+                               width: content.bounds.width, height: y + ModalLayout.bodyInsets.bottom)
         rebuildJumpRows()
         for f in [addrF, portF, keepF, aliasF, userF, tagsF, idFileF]
             where f.delegate == nil {

@@ -102,6 +102,12 @@ final class ModalLayoutTests: XCTestCase {
             XCTAssertTrue(form.bounds.contains(form.convert(save.bounds, from: save)))
             XCTAssertEqual(form.bounds.maxY-form.convert(close.bounds, from: close).maxY, 18, accuracy: 0.5)
             XCTAssertEqual(form.initialField.stringValue, "Keep this host name")
+            let address = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first {
+                $0.accessibilityIdentifier() == "hf-address" })
+            let firstBox = try XCTUnwrap(form.initialField.superview)
+            let nextBox = try XCTUnwrap(address.superview)
+            XCTAssertTrue(firstBox.superview === nextBox.superview)
+            XCTAssertEqual(nextBox.frame.minY-firstBox.frame.maxY, 13+21, accuracy: 0.5)
         }
     }
     func testForwardFormMovesExistingActionsOutsideTheScrollableBody() throws {

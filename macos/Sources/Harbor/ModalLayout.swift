@@ -10,6 +10,8 @@ enum ModalLayout {
     static let closeSize = NSSize(width: 29, height: 27)
     static let headerHeight: CGFloat = 51 // 18 + 27 + 6
     static let footerHeight: CGFloat = 52 // 32 + 20
+    static let bodySpacing: CGFloat = 13
+    static let bodyInsets = NSEdgeInsets(top: 12, left: 22, bottom: 20, right: 22)
 
     static func size(preferred: NSSize, available: NSSize) -> NSSize {
         NSSize(width: min(preferred.width, floor(available.width * 0.92)),
