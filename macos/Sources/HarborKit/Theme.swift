@@ -116,6 +116,7 @@ public static let light: [String: RGBA] = [
         "line": .init(0xdfe4ea),
         "notifHover": .init(0xf2f5f9),
         "notifUnread": .init(0xf0f6ff),
+        "notifUnreadHover": .init(0xe5effc),
         "odActive": .init(0xffffff, 0.12),
         "odHover": .init(0xffffff, 0.06),
         "odHover2": .init(0xffffff, 0.08),
@@ -227,6 +228,7 @@ public static let light: [String: RGBA] = [
         "line": .init(0x333c4f),
         "notifHover": .init(0x252c3c),
         "notifUnread": .init(0x26344f),
+        "notifUnreadHover": .init(0x2b3a55),
         "odActive": .init(0xffffff, 0.12),
         "odHover": .init(0xffffff, 0.06),
         "odHover2": .init(0xffffff, 0.08),
@@ -338,6 +340,7 @@ public static let light: [String: RGBA] = [
     public static var line: RGBA { c("line") }
     public static var notifHover: RGBA { c("notifHover") }
     public static var notifUnread: RGBA { c("notifUnread") }
+    public static var notifUnreadHover: RGBA { c("notifUnreadHover") }
     public static var odActive: RGBA { c("odActive") }
     public static var odHover: RGBA { c("odHover") }
     public static var odHover2: RGBA { c("odHover2") }
