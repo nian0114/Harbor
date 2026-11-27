@@ -1,4 +1,5 @@
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
@@ -19,13 +20,20 @@ final class WorkspaceExitStatusTests: XCTestCase {
         XCTAssertEqual(terminal.superview?.subviews.count, 2) // pane head + terminal, no exit overlay
         let labels = descendants(ws.view).compactMap { ($0 as? NSTextField)?.stringValue }
         XCTAssertTrue(labels.contains { $0.contains("7") })
-        XCTAssertTrue(labels.contains { $0.contains("会话已结束") })
+        XCTAssertTrue(labels.contains(L("● 会话已结束")))
         XCTAssertTrue(leaf.wsDead)
+    }
+    func testSSHFailurePublishesItsFinalStateToWorkspace() {
+        let leaf = SSHTab(hostId: nil, quickTarget: nil, window: nil, title: "failure fixture")
+        let ws = Workspace(seed: leaf)
+        leaf.connFailed(leaf.conn, code: 0, title: "fixture failure", details: nil)
+        let labels = descendants(ws.view).compactMap { ($0 as? NSTextField)?.stringValue }
+        XCTAssertTrue(labels.contains("● " + SessionListState.failed.label))
     }
     func testPendingSessionIsNotReportedAsConnected() {
         let leaf = TermTab(title: "pending", view: NSView())
         let ws = Workspace(seed: leaf)
         let labels = descendants(ws.view).compactMap { ($0 as? NSTextField)?.stringValue }
-        XCTAssertFalse(labels.contains("● 已连接"))
+        XCTAssertFalse(labels.contains(L("● 已连接")))
     }
 }
