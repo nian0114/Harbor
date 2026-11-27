@@ -160,6 +160,14 @@ def capture_native_window_from_desktop(dev, output, env):
 
 
 def capture_native_panel_from_desktop(dev, output, env):
+    return capture_native_overlays_from_desktop(dev, output, env, ('NSSavePanel', 'NSOpenPanel'), 'file panel')
+
+
+def capture_native_menu_from_desktop(dev, output, env):
+    return capture_native_overlays_from_desktop(dev, output, env, ('NSPopupMenuWindow',), 'popup menu')
+
+
+def capture_native_overlays_from_desktop(dev, output, env, classes, description):
     """Use the desktop parent's existing capture consent, for these windows only.
 
     Ad-hoc app rebuilds change the code hash used by TCC. This does not change
@@ -169,9 +177,9 @@ def capture_native_panel_from_desktop(dev, output, env):
     from PIL import Image
     windows = json.loads(dev('ui-windows'))
     main = next((w for w in windows if w['class'] == 'MainWindow' and w['visible']), None)
-    panels = [w for w in windows if w['class'] in ('NSSavePanel', 'NSOpenPanel') and w['visible']]
+    panels = [w for w in windows if w['class'] in classes and w['visible']]
     if main is None or not panels:
-        raise Blocked('Desktop window capture requires a visible Harbor main window and native file panel')
+        raise Blocked('Desktop window capture requires a visible Harbor main window and native ' + description)
     def frame(window):
         values = list(map(float, re.findall(r'-?\d+(?:\.\d+)?', window['frame'])))
         if len(values) != 4: raise Blocked('Invalid native window frame')
@@ -321,7 +329,10 @@ def capture_mac(n, binary, data, output, foreground=False):
                     if not foreground or 'ERR screen-recording-permission-required' not in str(error): raise
                     windows = json.loads(dev('ui-windows'))
                     has_panel = any(w.get('visible') and w.get('class') in ('NSOpenPanel', 'NSSavePanel') for w in windows)
-                    if extra == 'screen' and not has_panel:
+                    if extra == 'menu':
+                        capture_native_menu_from_desktop(dev, output, env)
+                        capture_method = 'macOS screencapture of isolated Harbor main/popup-menu window IDs, composited at actual frames'
+                    elif extra == 'screen' and not has_panel:
                         capture_native_window_from_desktop(dev, output, env)
                         capture_method = 'macOS screencapture of isolated Harbor main window ID'
                     else:

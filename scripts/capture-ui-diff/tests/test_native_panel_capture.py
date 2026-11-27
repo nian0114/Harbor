@@ -70,6 +70,23 @@ class NativePanelCaptureTests(unittest.TestCase):
                     capture.capture_native_panel_from_desktop(self.dev, output, {})
             self.assertFalse(output.exists())
 
+    def test_native_menu_uses_only_the_apps_reported_popup_window(self):
+        windows = [*self.windows, {'class':'NSPopupMenuWindow','visible':True,'number':44,
+                                  'frame':'{{120,230},{20,10}}'}]
+        seen = []
+        def screenshot(args, env):
+            seen.append(int(args[4]))
+            Image.new('RGB', (100,80) if args[4]=='11' else (20,10),
+                      'red' if args[4]=='11' else 'blue').save(args[5])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)/'menu.png'
+            with patch.object(capture, 'run', side_effect=screenshot):
+                capture.capture_native_menu_from_desktop(lambda _: json.dumps(windows), output, {})
+            with Image.open(output) as image:
+                self.assertEqual(image.size, (100,80))
+                self.assertEqual(image.getpixel((25,45)), (0,0,255,255))
+        self.assertEqual(seen, [11,44])
+
 
 @unittest.skipIf(Image is None, 'Pillow is needed for desktop color captures')
 class NativeColorCaptureTests(unittest.TestCase):
