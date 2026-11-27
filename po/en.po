@@ -6161,3 +6161,10 @@ msgstr "Could not save the snippet. Your input has been kept. Please retry."
 
 msgid "Snippet 已保存"
 msgstr "Snippet saved"
+
+#. macOS terminal Find query limit
+msgid "查询最多 256 个 Unicode 码点"
+msgstr "Search supports up to 256 Unicode code points"
+
+msgid "查询过长"
+msgstr "Query too long"
