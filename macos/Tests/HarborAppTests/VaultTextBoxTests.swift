@@ -31,33 +31,37 @@ final class VaultTextBoxTests: XCTestCase {
         XCTAssertEqual(text.lineBreakMode, .byTruncatingTail)
     }
     func testLongCodeReflowsAtActualWidthAndReservesTheCopyButton() throws {
-        let original = "SHA256:" + String(repeating: "abcdefgh/12345678", count: 8)
-        let copy = HBtn("Copy", sm: true)
-        copy.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        copy.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        let box = vCodeBox(original, trailing: copy)
-        let field = try label(box)
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 900))
-        root.addSubview(box); box.translatesAutoresizingMaskIntoConstraints = false
-        let width = box.widthAnchor.constraint(equalToConstant: 480)
-        NSLayoutConstraint.activate([width, box.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-                                     box.topAnchor.constraint(equalTo: root.topAnchor)])
-        func measure(_ value: CGFloat) -> CGFloat {
-            width.constant = value
-            for _ in 0..<3 { root.layoutSubtreeIfNeeded(); box.layoutSubtreeIfNeeded() }
-            return box.frame.height
+        let examples = ["SHA256:" + String(repeating: "abcdefgh/12345678", count: 8),
+                        "https://localhost/" + String(repeating: "path_segment_without_spaces/", count: 7)]
+        for original in examples {
+            let copy = HBtn("Copy", sm: true)
+            copy.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            copy.widthAnchor.constraint(equalToConstant: 56).isActive = true
+            let box = vCodeBox(original, trailing: copy)
+            let field = try label(box)
+            let root = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 900))
+            root.addSubview(box); box.translatesAutoresizingMaskIntoConstraints = false
+            let width = box.widthAnchor.constraint(equalToConstant: 480)
+            NSLayoutConstraint.activate([width, box.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                                         box.topAnchor.constraint(equalTo: root.topAnchor)])
+            func measure(_ value: CGFloat) -> CGFloat {
+                width.constant = value
+                for _ in 0..<3 { root.layoutSubtreeIfNeeded(); box.layoutSubtreeIfNeeded() }
+                return box.frame.height
+            }
+            let wide = measure(480), narrow = measure(220), restored = measure(480)
+            XCTAssertGreaterThan(narrow, wide)
+            XCTAssertEqual(wide, restored, accuracy: 1)
+            XCTAssertEqual(field.stringValue, original)
+            XCTAssertEqual(copy.frame.midY, field.frame.midY, accuracy: 1)
+            let textRect = field.alignmentRect(forFrame: field.frame)
+            let copyRect = copy.alignmentRect(forFrame: copy.frame)
+            XCTAssertEqual(copyRect.minX - textRect.maxX, 8, accuracy: 0.1)
+            XCTAssertGreaterThanOrEqual(copyRect.minY, 10)
+            XCTAssertLessThanOrEqual(copyRect.maxY, box.bounds.height-10)
         }
-        let wide = measure(480), narrow = measure(220), restored = measure(480)
-        XCTAssertGreaterThan(narrow, wide)
-        XCTAssertEqual(wide, restored, accuracy: 1)
-        XCTAssertEqual(field.stringValue, original)
-        XCTAssertEqual(copy.frame.midY, field.frame.midY, accuracy: 1)
-        let textRect = field.alignmentRect(forFrame: field.frame)
-        let copyRect = copy.alignmentRect(forFrame: copy.frame)
-        XCTAssertEqual(copyRect.minX - textRect.maxX, 8, accuracy: 0.1)
-        XCTAssertGreaterThanOrEqual(copyRect.minY, 10)
-        XCTAssertLessThanOrEqual(copyRect.maxY, box.bounds.height-10)
     }
+
     func testHintKeepsItsParagraphAndFullHeightAfterThemeRefresh() throws {
         let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
         let box = vHintBox(String(repeating: "long security message ", count: 10))
