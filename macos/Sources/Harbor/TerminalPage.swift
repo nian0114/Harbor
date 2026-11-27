@@ -104,7 +104,7 @@ class TermTab: NSObject {
 
     // ---- Workspace 叶钩子（对齐 Linux HbSessionPage 的面） ----
     /// pane-head 图标；Local=terminal，SSH=os tile。
-    var wsIconName: String { "terminal" }
+    var wsIconName: String { "local" }
     /// pane-head 标题。
     var wsTitle: String { title }
     /// term-toolbar tt-title（prototype：Local · zsh / ssh user@host）。

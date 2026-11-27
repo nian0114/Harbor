@@ -80,7 +80,7 @@ final class SSHTab: TermTab, ConnDelegate {
         icon.layer?.backgroundColor = tile.bg.color.cgColor
         icon.translatesAutoresizingMaskIntoConstraints = false
         iconTile = icon
-        let img = NSImageView(image: hbIcon(tile.icon, size: 22,
+        let img = NSImageView(image: hbIcon(tile.icon, size: 20,
                                             tint: .white))
         img.translatesAutoresizingMaskIntoConstraints = false
         icon.addSubview(img)
@@ -94,7 +94,7 @@ final class SSHTab: TermTab, ConnDelegate {
         nameL.translatesAutoresizingMaskIntoConstraints = false
         // 副标题 "SSH host:port"（对齐 Linux 头部）
         let sub = NSTextField(labelWithString: "SSH \(conn.targetDesc)")
-        sub.font = .systemFont(ofSize: 11)
+        sub.font = .systemFont(ofSize: 12)
         sub.textColor = .secondaryLabelColor
         sub.translatesAutoresizingMaskIntoConstraints = false
         let hideB = HBtn("Hide logs", style: .gray, sm: true)
@@ -460,7 +460,7 @@ final class SSHTab: TermTab, ConnDelegate {
         if !id.isEmpty {
             let t = osTile(id)
             iconTile?.layer?.backgroundColor = t.bg.color.cgColor
-            iconImg?.image = hbIcon(t.icon, size: 22, tint: .white)
+            iconImg?.image = hbIcon(t.icon, size: 20, tint: .white)
         }
         guard !id.isEmpty, let hostId = conn.hostId,
               let o = Vault.shared.get(hostId) else { return }

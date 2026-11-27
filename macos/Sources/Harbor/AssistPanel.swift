@@ -8,6 +8,8 @@ import HarborKit
 final class AssistPanel: NSView {
     var onSend: ((String) -> Void)?
     var onSearch: (() -> Void)?
+    var onReturnToTerminal: (() -> Void)?
+    private let searchIcon = NSImageView()
     private var theme = TermTheme.for("harbor")
     private var at = "snip"
     private let leftSep = NSView()
@@ -42,6 +44,10 @@ final class AssistPanel: NSView {
             tabsStack.addArrangedSubview(b)
         }
         searchLbl.font = .systemFont(ofSize: 12)
+        searchLbl.lineBreakMode = .byTruncatingTail
+        searchLbl.toolTip = searchLbl.stringValue
+        searchLbl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        searchKeys.setContentCompressionResistancePriority(.required, for: .horizontal)
         searchKeys.font = .systemFont(ofSize: 12)
         searchRow.addGestureRecognizer(NSClickGestureRecognizer(
             target: self, action: #selector(searchHit)))
@@ -53,11 +59,11 @@ final class AssistPanel: NSView {
         scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
-        [leftSep, tabsStack, searchRow, searchLbl, searchKeys,
+        [leftSep, tabsStack, searchRow, searchIcon, searchLbl, searchKeys,
          scroll, stack].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false }
         addSubview(leftSep); addSubview(tabsStack); addSubview(searchRow)
-        searchRow.addSubview(searchLbl); searchRow.addSubview(searchKeys)
+        searchRow.addSubview(searchIcon); searchRow.addSubview(searchLbl); searchRow.addSubview(searchKeys)
         addSubview(scroll)
         NSLayoutConstraint.activate([
             leftSep.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -73,9 +79,13 @@ final class AssistPanel: NSView {
                                                constant: 12),
             searchRow.trailingAnchor.constraint(equalTo: trailingAnchor,
                                                 constant: -12),
-            searchRow.heightAnchor.constraint(equalToConstant: 30),
-            searchLbl.leadingAnchor.constraint(equalTo: searchRow.leadingAnchor,
-                                               constant: 10),
+            searchRow.heightAnchor.constraint(equalToConstant: 31),
+            searchIcon.leadingAnchor.constraint(equalTo: searchRow.leadingAnchor, constant: 10),
+            searchIcon.centerYAnchor.constraint(equalTo: searchRow.centerYAnchor),
+            searchIcon.widthAnchor.constraint(equalToConstant: 13),
+            searchIcon.heightAnchor.constraint(equalToConstant: 13),
+            searchLbl.leadingAnchor.constraint(equalTo: searchIcon.trailingAnchor, constant: 6),
+            searchLbl.trailingAnchor.constraint(lessThanOrEqualTo: searchKeys.leadingAnchor, constant: -6),
             searchLbl.centerYAnchor.constraint(equalTo: searchRow.centerYAnchor),
             searchKeys.trailingAnchor.constraint(
                 equalTo: searchRow.trailingAnchor, constant: -10),
@@ -105,6 +115,7 @@ final class AssistPanel: NSView {
         leftSep.layer?.backgroundColor = t.line.color.cgColor
         searchRow.layer?.backgroundColor = t.line.color.cgColor
         searchRow.layer?.borderColor = t.border.color.cgColor
+        searchIcon.image = hbIcon("search", size: 13, tint: t.dim.color)
         searchLbl.textColor = theme.dim.color
         searchKeys.textColor = theme.dim.color
         scroll.appearance = NSAppearance(
@@ -117,11 +128,17 @@ final class AssistPanel: NSView {
         guard let id = b.identifier?.rawValue else { return }
         at = id
         reload()
+        onReturnToTerminal?()
     }
     @objc private func searchHit() { onSearch?() }
 
     private func muted(_ s: String) -> NSTextField {
-        let l = NSTextField(labelWithString: s)
+        let l = VWrappingLabel(wrappingLabelWithString: s)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = 19.55
+        paragraph.maximumLineHeight = 19.55
+        l.attributedStringValue = NSAttributedString(string: s, attributes: [
+            .font: NSFont.systemFont(ofSize: 11.5), .paragraphStyle: paragraph])
         l.font = .systemFont(ofSize: 11.5)
         l.textColor = theme.muted.color
         l.maximumNumberOfLines = 0
@@ -154,7 +171,7 @@ final class AssistPanel: NSView {
                 let b = TBtn(t.name, target: self, action: #selector(themeHit(_:)))
                 b.identifier = NSUserInterfaceItemIdentifier(t.id)
                 b.setAccessibilityIdentifier("assist-theme-" + t.id)
-                b.leadingImage = swatch(t.cursor.color)
+                b.leadingImage = swatch(t.fg.color)
                 b.mode = t.id == cur ? .on : .plain
                 b.applyTheme(theme)
                 b.translatesAutoresizingMaskIntoConstraints = false
@@ -185,8 +202,9 @@ final class AssistPanel: NSView {
             ])
             let sw = GSwitch()
             sw.isOn = Vault.shared.settingsBool("autocomplete", false)
-            sw.onChange = { on in
+            sw.onChange = { [weak self] on in
                 Vault.shared.setSettingsBool("autocomplete", on)
+                self?.onReturnToTerminal?()
             }
             [lbl, betaWrap, sw].forEach {
                 $0.translatesAutoresizingMaskIntoConstraints = false
@@ -241,6 +259,7 @@ final class AssistPanel: NSView {
         Vault.shared.setSetting("theme", id)
         (window as? MainWindow)?.applySettings()
         reload()
+        onReturnToTerminal?()
     }
     @objc private func send(_ b: NSButton) {
         guard b.tag >= 0, b.tag < items.count else { return }
