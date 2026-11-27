@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import CHarbor
 
 public struct VaultImport {
@@ -43,16 +44,21 @@ public struct VaultImport {
                 guard json is [Any] || (json as? [String: Any])?["hosts"] is [Any] else { failure = .invalidFormat; return }
                 status = hb_hosts_import_json(vault, text, &result)
             } else {
-                guard let array = json as? [Any] else { failure = .invalidFormat; return }
+                let array: [Any]
+                if let values = json as? [Any] { array = values }
+                else if let value = json as? [String: Any] { array = [value] }
+                else { failure = .invalidFormat; return }
                 for (index, value) in array.enumerated() {
-                    guard var item = value as? [String: Any],
+                    guard let item = value as? [String: Any],
                           let title = item["title"] as? String, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                           let body = item["body"] as? String, !body.isEmpty,
-                          item["scope"] == nil || item["scope"] is String else {
+                          item["scope"] == nil || item["scope"] is String,
+                          item["run"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true else {
                         skipped += 1; invalidRows.append(index + 1); continue
                     }
-                    if item["scope"] == nil { item["scope"] = "global" }
-                    guard let data = try? JSONSerialization.data(withJSONObject: [item]),
+                    let normalized: [String: Any] = ["title": title, "body": body,
+                        "scope": item["scope"] ?? "global", "run": item["run"] ?? false]
+                    guard let data = try? JSONSerialization.data(withJSONObject: [normalized]),
                           let one = String(data: data, encoding: .utf8) else { failure = .invalidFormat; return }
                     var imported = 0
                     let code = hb_vault_import_json(vault, "snippet", one, &imported)

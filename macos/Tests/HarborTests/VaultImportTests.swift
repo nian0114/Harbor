@@ -78,6 +78,25 @@ final class VaultImportTests: XCTestCase {
         XCTAssertNotEqual(valid["id"] as? String, "must-not-reuse")
         XCTAssertEqual(rows.first { $0["title"] as? String == "default scope" }?["scope"] as? String, "global")
     }
+    func testSingleSnippetObjectNormalizesFieldsAndKeepsCommandAndScope() throws {
+        let report = VaultImport(vault: vault, kind: .snippets, url: try file("""
+        {"title":"One object","body":"  printf exact\\nnext","scope":"group:ops","run":true,"unrecognized":"drop me","id":"foreign-id"}
+        """))
+        XCTAssertNil(report.failure); XCTAssertEqual(report.created, 1)
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try VaultExport(vault: vault, kind: .snippets).text.utf8)) as? [[String: Any]])
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row["body"] as? String, "  printf exact\nnext")
+        XCTAssertEqual(row["scope"] as? String, "group:ops"); XCTAssertEqual(row["run"] as? Bool, true)
+        XCTAssertNil(row["unrecognized"]); XCTAssertNotEqual(row["id"] as? String, "foreign-id")
+    }
+    func testSnippetImportRejectsNonBooleanRunAndNonStringScope() throws {
+        let report = VaultImport(vault: vault, kind: .snippets, url: try file("""
+        [{"title":"number","body":"echo one","run":1},{"title":"string","body":"echo two","run":"false"},
+         {"title":"bad scope","body":"echo three","scope":42},{"title":"valid","body":"echo four","run":false}]
+        """))
+        XCTAssertNil(report.failure); XCTAssertEqual(report.created, 1)
+        XCTAssertEqual(report.invalidRows, [1,2,3]); XCTAssertEqual(report.skipped, 3)
+    }
     func testRejectedSnippetWriteReportsPartialCountAndStopsFurtherImports() throws {
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(directory.appendingPathComponent("vault.db").path, &db), SQLITE_OK)
