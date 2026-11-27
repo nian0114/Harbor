@@ -104,6 +104,9 @@ final class ResponsiveLayoutTests: XCTestCase {
             let expected = width <= 900 ? columns.bounds.width : (columns.bounds.width-14)/2
             XCTAssertEqual(panels[0].frame.width, expected, accuracy: 1)
             XCTAssertEqual(panels[1].frame.width, expected, accuracy: 1)
+            let toggle = try XCTUnwrap(descendants(panels[0]).compactMap { $0 as? VSwitch }.first)
+            let toggleRect = toggle.convert(toggle.bounds, to: panels[0])
+            XCTAssertEqual(panels[0].bounds.width-toggleRect.maxX, 18, accuracy: 0.5)
         }
         withExtendedLifetime(window) {}
     }
