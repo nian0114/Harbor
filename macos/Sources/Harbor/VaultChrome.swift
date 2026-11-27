@@ -754,6 +754,8 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
 }
 
 /// 原型 .modal：圆角 14 白底无边框弹窗（.modal-head + .modal-body + .modal-foot）。
+private final class HModalWindow: ModalWindow {}
+
 final class HModal: NSView {
     override var acceptsFirstResponder: Bool { true }
     let body = VFlippedStack()
@@ -892,7 +894,7 @@ final class HModal: NSView {
     func present(kind: String, in window: NSWindow?,
                  done: @escaping (Bool) -> Void) {
         onDismiss = done
-        let s = ModalWindow(contentRect: NSRect(x: 0, y: 0, width: modalW, height: 200),
+        let s = HModalWindow(contentRect: NSRect(x: 0, y: 0, width: modalW, height: 200),
                          styleMask: [.borderless], backing: .buffered, defer: false)
         s.isOpaque = false
         s.backgroundColor = .clear
