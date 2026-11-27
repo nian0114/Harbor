@@ -584,6 +584,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         for button in [clear, create] {
             actions.addArrangedSubview(button)
             button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            button.widthAnchor.constraint(equalToConstant: ceil(button.attributedTitle.size().width) + 20).isActive = true
         }
         let empty = vEmptyState(icon: "search", title: L("没有匹配的主机"),
             sub: L("换个关键词或分组试试，也可以直接新建一台。"),

@@ -126,6 +126,9 @@ final class EmptyStateLayoutTests: XCTestCase {
             let clear = try XCTUnwrap(descendants(empty).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hosts-empty-clear" })
             let create = try XCTUnwrap(descendants(empty).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hosts-empty-new" })
             XCTAssertTrue(clear.target === page); XCTAssertTrue(create.target === page)
+            for button in [clear, create] {
+                XCTAssertEqual(button.frame.width-ceil(button.attributedTitle.size().width), 20, accuracy: 0.5)
+            }
             let buttonRect = empty.convert(create.bounds, from: create)
             XCTAssertLessThanOrEqual(buttonRect.maxY, empty.bounds.height-36)
             if size.height == 280 { XCTAssertGreaterThan(empty.bounds.height, scroll.contentSize.height) }
