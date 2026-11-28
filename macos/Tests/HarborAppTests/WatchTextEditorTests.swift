@@ -9,8 +9,20 @@ final class WatchTextEditorTests: XCTestCase {
             let scroll = WatchTextEditor.scroll(editor: editor, width: width, height: height)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; defer { window.close() }
-            window.contentView = scroll; scroll.frame = NSRect(x: 0, y: 0, width: width, height: height)
+            let accessory = NSView(); accessory.translatesAutoresizingMaskIntoConstraints = false
+            accessory.addSubview(scroll)
+            NSLayoutConstraint.activate([
+                accessory.widthAnchor.constraint(equalToConstant: width),
+                scroll.topAnchor.constraint(equalTo: accessory.topAnchor),
+                scroll.bottomAnchor.constraint(equalTo: accessory.bottomAnchor),
+                scroll.leadingAnchor.constraint(equalTo: accessory.leadingAnchor),
+                scroll.trailingAnchor.constraint(equalTo: accessory.trailingAnchor),
+            ])
+            DialogRegistry.sizeAccessory(accessory)
+            window.contentView!.addSubview(accessory)
             scroll.layoutSubtreeIfNeeded()
+            XCTAssertEqual(editor.frame.width, scroll.contentView.bounds.width, accuracy: 1)
+            XCTAssertEqual(editor.visibleRect.minX, 0, accuracy: 1)
             func bitmap() throws -> Data {
                 scroll.displayIfNeeded()
                 let bitmap = try XCTUnwrap(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds))
