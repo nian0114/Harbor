@@ -80,11 +80,12 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         bindRow.addArrangedSubview(label(L("绑定")))
         bindRow.addArrangedSubview(field(bindE, "127.0.0.1", 150))
         bindRow.addArrangedSubview(label(":"))
-        bindRow.addArrangedSubview(field(portE, "13306", 70))
+        bindRow.addArrangedSubview(field(portE, "15432", 70))
         bindE.setAccessibilityIdentifier("fwdf-bind")
         portE.setAccessibilityIdentifier("fwdf-port")
         col.addArrangedSubview(bindRow)
-        portE.stringValue = "13306"
+        bindE.stringValue = "127.0.0.1"
+        portE.stringValue = "15432"
         // 目标行
         destRow = NSStackView()
         destRow.orientation = .horizontal
@@ -92,9 +93,10 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         destRow.addArrangedSubview(label(L("目标")))
         destRow.addArrangedSubview(field(destE, "db.internal", 150))
         destRow.addArrangedSubview(label(":"))
-        destRow.addArrangedSubview(field(dportE, "3306", 70))
+        destRow.addArrangedSubview(field(dportE, "5432", 70))
         col.addArrangedSubview(destRow)
-        dportE.stringValue = "3306"
+        destE.stringValue = "db.internal"
+        dportE.stringValue = "5432"
         destE.setAccessibilityIdentifier("fwdf-dest")
         dportE.setAccessibilityIdentifier("fwdf-dport")
         // 经由主机
