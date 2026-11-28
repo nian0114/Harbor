@@ -240,7 +240,8 @@ final class SSHTab: TermTab, ConnDelegate {
         card.wantsLayer = true
         card.layer?.cornerRadius = 8
         card.layer?.hbBg = "dangerBg"
-        card.translatesAutoresizingMaskIntoConstraints = stagePage != nil
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.frame.size.width = 430
         stagePage?.progress.stop()
         if let page = stagePage {
             page.showError(card)
@@ -328,28 +329,20 @@ final class SSHTab: TermTab, ConnDelegate {
         let detH = det.heightAnchor.constraint(equalToConstant: 0)
         detH.isActive = true
         errDet = det; errDetH = detH
-        let close = NSButton(title: L("关闭"), target: self,
-                             action: #selector(closeSelf))
-        let edit = NSButton(title: L("编辑主机"), target: self,
-                            action: #selector(editHost))
+        let close = HBtn(L("关闭"), style: .gray)
+        close.target = self; close.action = #selector(closeSelf)
+        let edit = HBtn(L("编辑主机"), style: .gray)
+        edit.target = self; edit.action = #selector(editHost)
         edit.isEnabled = conn.hostId != nil
-        let retry = NSButton(title: L("重试"), target: self,
-                             action: #selector(retry))
+        let retry = HBtn(L("重试"), style: .primary)
+        retry.target = self; retry.action = #selector(SSHTab.retry)
         [close, edit, retry].forEach {
-            $0.bezelStyle = .rounded
+            $0.usesMeasuredContent = true
             $0.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview($0)
+            $0.widthAnchor.constraint(equalToConstant: max(68, $0.paddedContentSize.width)).isActive = true
+            $0.heightAnchor.constraint(equalToConstant: 32).isActive = true
         }
-        // 重试 = 蓝色主按钮（对齐 HostsPage primaryBtn 的画法：
-        // bezelColor 在这套 macOS 上不生效，必须自绘 layer）。
-        retry.isBordered = false
-        retry.wantsLayer = true
-        retry.layer?.cornerRadius = 6
-        retry.layer?.hbBg = "blue"
-        retry.attributedTitle = NSAttributedString(
-            string: L("重试"), attributes: [
-                .foregroundColor: NSColor.white,
-                .font: NSFont.systemFont(ofSize: 12, weight: .medium)])
         retry.keyEquivalent = "\r"
         card.addSubview(det)
         close.setAccessibilityIdentifier("conn-close")
