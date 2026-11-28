@@ -505,7 +505,7 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
-    modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 12, 13, 39, 41) else {}
+    modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 12, 13, 33, 39, 41) else {}
     component_evidence = verify_mac_vault_components(n, dev) if n in (13, 38, 40, 62) else {}
     color_evidence = verify_mac_colors(n, dev) if n in (1, 16, 63, 64, 65) else {}
     toast_evidence = verify_mac_toast_presentation(n, dev)
@@ -514,7 +514,9 @@ def verify_mac_behavior(n, dev, data, variables):
     field_evidence = verify_mac_form_fields(n, dev) if n in (9, 11, 12, 39, 41) else {}
     sftp_visual_evidence = verify_mac_sftp_visuals(n, dev, data) if n in (49, 55, 56) else {}
     workspace_evidence = verify_mac_workspace_chrome(n, dev, data) if n in (27, 28, 29, 30, 31, 32) else {}
+    share_evidence = verify_mac_share_lifecycle(n, dev) if n in (33, 36) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
+    result.update(share_evidence)
     result.update(workspace_evidence)
     result.update(component_evidence)
     result.update(modal_evidence)
@@ -567,6 +569,50 @@ def verify_mac_behavior(n, dev, data, variables):
     if n in (40,41,84,98,125):
         result.update(verify_mac_forward_chrome(n,dev,data))
     return result
+
+
+def verify_mac_share_lifecycle(n, dev):
+    """Signed-out/off evidence only. Live owner/viewer scenes still need the server."""
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    info = lambda selector: json.loads(dev('ui-info ' + selector))
+    evidence = {'samples': [], 'scope': 'signed-out/off only; no owner/viewer success is fabricated'}
+    if n == 36:
+        before = len(json.loads(dev('state'))['tabs'])
+        dev('ui-click id=share-join-confirm')
+        wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
+        raw = wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'err' and row['title'] == '加入失败' for row in json.loads(raw)))
+        toasts = json.loads(raw)
+        if not any(row['kind'] == 'err' and row['ttl'] == 6 and '需要链接和配对码' in row['body'] for row in toasts):
+            raise RuntimeError('Invalid sharing join has no actual six-second failure feedback')
+        if len(json.loads(dev('state'))['tabs']) != before:
+            raise RuntimeError('Invalid sharing input opened a viewer tab')
+        path = out / 'SM-36-share-invalid-join.png'; dev('snapshot-ui ' + str(path))
+        evidence['toasts'] = toasts; evidence['screenshot'] = str(path.relative_to(out.parents[2]))
+        (out / 'SM-36-share-lifecycle.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2)+'\n')
+        return {'invalid_share_join_actual_error_six_second_toast_without_viewer': 'passed'}
+    before = len(json.loads(dev('state'))['tabs'])
+    for name, close in [('done', 'ui-click id=share-done'), ('x', 'ui-click id=modal-close'), ('escape', 'postkey escape')]:
+        hint = info('id=share-lifecycle-hint')
+        if not hint or info('id=share-mode-row') or info('id=share-stop'):
+            raise RuntimeError('Off sharing must retain the hint and hide mode/stop controls')
+        if not info('id=share-done') or not info('id=modal-close'):
+            raise RuntimeError('Sharing sheet has no separate Done and close actions')
+        if info('id=share-enable')[0]['enabled']:
+            raise RuntimeError('Signed-out sharing switch must remain disabled')
+        path = out / ('SM-33-share-off-' + name + '.png')
+        dev('snapshot-ui ' + str(path))
+        evidence['samples'].append({'name': name, 'hint': hint, 'modal': info('class=HModal'),
+            'screenshot': str(path.relative_to(out.parents[2]))})
+        dev(close)
+        wait_state(dev, 'ui-info class=HModal', lambda raw: not json.loads(raw))
+        wait_state(dev, 'ui-windows', lambda raw: not any(w['visible'] and w['sheet'] for w in json.loads(raw)))
+        if len(json.loads(dev('state'))['tabs']) != before:
+            raise RuntimeError('Closing sharing dialog changed the live session set')
+        dev('share-dialog')
+        wait_state(dev, 'ui-info id=share-done', lambda raw: bool(json.loads(raw)))
+    (out / 'SM-33-share-lifecycle.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2)+'\n')
+    return {'share_off_blue_hint_hidden_permissions_and_three_safe_closes': 'passed',
+        'share_live_server_verification': 'blocked: missing test service'}
 
 
 def verify_mac_forward_chrome(n,dev,data):
