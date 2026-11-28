@@ -88,6 +88,9 @@ final class SftpBrowserChromeTests: XCTestCase {
         XCTAssertGreaterThan(scroll.contentView.bounds.minX, 0)
         XCTAssertLessThanOrEqual(permission.maxX, scroll.contentView.bounds.maxX + 1)
         XCTAssertGreaterThanOrEqual(permission.minX, scroll.contentView.bounds.minX)
+        let header = try XCTUnwrap(pane.table.headerView)
+        XCTAssertEqual(header.convert(header.headerRect(ofColumn: 4), to: scroll).minX,
+                       pane.table.convert(permission, to: scroll).minX, accuracy: 1)
         XCTAssertEqual(window.contentView?.frame.width, 640)
         window.setContentSize(NSSize(width: 1400, height: 700)); settle(view)
         XCTAssertEqual(pane.table.frame.width, scroll.contentView.bounds.width, accuracy: 1)

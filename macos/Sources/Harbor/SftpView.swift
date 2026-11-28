@@ -2100,6 +2100,14 @@ final class SftpFilesScroll: NSScrollView {
         let metadata = table.tableColumns.dropFirst().reduce(CGFloat.zero) { $0 + $1.width }
         name.width = max(name.minWidth, contentView.bounds.width - metadata)
         table.setFrameSize(NSSize(width: name.width + metadata, height: table.frame.height))
+        reflectScrolledClipView(contentView)
+    }
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        guard clipView === contentView, let table = documentView as? SftpTable,
+              let header = table.headerView, let clip = header.superview as? NSClipView else { return }
+        header.setFrameSize(NSSize(width: table.frame.width, height: header.frame.height))
+        clip.scroll(to: NSPoint(x: contentView.bounds.minX, y: clip.bounds.minY))
     }
 }
 
