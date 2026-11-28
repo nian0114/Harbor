@@ -1,0 +1,130 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class ClipboardCopyTests: XCTestCase {
+    func testShareComponentShowsRealCopyResetAndInjectedFailureInANativeWindow() throws {
+        let board = NSPasteboard(name: .init("HarborCopyComponent-" + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        var acceptsWrite = true
+        let field = ShareLinkField(write: { acceptsWrite && ClipboardCopy.write($0, to: board) })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { OperationFeedback.dismissAll(in: window); window.close() }
+        let caption = NSTextField(labelWithString: "Isolated share-link component; no live share service")
+        caption.frame = NSRect(x: 22, y: 260, width: 476, height: 20)
+        window.contentView!.addSubview(caption)
+        field.frame = NSRect(x: 22, y: 40, width: 476, height: 42)
+        window.contentView!.addSubview(field)
+        field.link = "harbor://share/clipboard-fixture?s=http://127.0.0.1#disposable-component-only"
+        func snapshot(_ name: String) throws {
+            window.contentView!.layoutSubtreeIfNeeded()
+            guard let folder = ProcessInfo.processInfo.environment["HARBOR_COMPONENT_SHOTS"] else { return }
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            let view = window.contentView!
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+        }
+        try snapshot("copy-share-initial")
+        field.copyButton.performClick(nil)
+        XCTAssertEqual(board.string(forType: .string), field.link)
+        XCTAssertEqual(field.copyButton.titleText, L("已复制 ✓"))
+        try snapshot("copy-share-copied")
+        let until = Date(timeIntervalSinceNow: 2.5)
+        while field.copyButton.titleText != L("复制") && Date() < until {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        XCTAssertEqual(field.copyButton.titleText, L("复制"))
+        try snapshot("copy-share-reset")
+        acceptsWrite = false; field.copyButton.performClick(nil)
+        XCTAssertEqual(field.copyButton.titleText, L("复制"))
+        try snapshot("copy-share-write-rejected")
+    }
+    func testNamedPasteboardReceivesExactUnicodeAndEmptyCopyKeepsItsPreviousValue() {
+        let board = NSPasteboard(name: .init("HarborCopyTest-" + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let text = "ssh-ed25519 PUBLIC_FIXTURE\nUnicode: \u{1f680}"
+        XCTAssertTrue(ClipboardCopy.write(text, to: board))
+        XCTAssertEqual(board.string(forType: .string), text)
+        XCTAssertFalse(ClipboardCopy.write("", to: board))
+        XCTAssertEqual(board.string(forType: .string), text)
+    }
+    func testRepeatedClicksRestartTheCorrectDeadlineAndFailureNeverLooksSuccessful() {
+        for duration in [1.4, 1.5] {
+            let button = CopyButtonFeedback.button(id: "copy-test")
+            var callbacks: [() -> Void] = [], delays: [TimeInterval] = [], failures = 0
+            var acceptsWrite = true, written: [String] = []
+            let feedback = CopyButtonFeedback(button: button, duration: duration, value: { "fixture" }, write: {
+                written.append($0); return acceptsWrite
+            }, schedule: { delays.append($0); callbacks.append($1) }, failure: { failures += 1 })
+            XCTAssertTrue(feedback.perform()); XCTAssertTrue(feedback.perform())
+            XCTAssertEqual(button.titleText, L("已复制 ✓")); XCTAssertEqual(delays, [duration, duration])
+            callbacks[0](); XCTAssertEqual(button.titleText, L("已复制 ✓"))
+            callbacks[1](); XCTAssertEqual(button.titleText, L("复制"))
+            XCTAssertTrue(feedback.perform()); acceptsWrite = false
+            XCTAssertFalse(feedback.perform()); XCTAssertEqual(button.titleText, L("复制"))
+            callbacks[2](); XCTAssertEqual(button.titleText, L("复制")); XCTAssertEqual(failures, 1)
+            XCTAssertEqual(written.count, 4)
+        }
+    }
+    func testMissingValueDoesNotWriteAndReleasedButtonDoesNotRetainTheController() {
+        weak var weakFeedback: CopyButtonFeedback?
+        autoreleasepool {
+            let button = CopyButtonFeedback.button(id: "copy-test")
+            let feedback = CopyButtonFeedback(button: button, duration: 1.4, value: { nil }, write: { _ in
+                XCTFail("Unavailable data reached the pasteboard"); return true
+            }, failure: {})
+            XCTAssertFalse(feedback.perform()); XCTAssertEqual(button.titleText, L("复制"))
+            weakFeedback = feedback
+        }
+        XCTAssertNil(weakFeedback)
+    }
+    func testShareLinkCopiesTheLatestSourceAndResetsWhenTheLinkChanges() {
+        let board = NSPasteboard(name: .init("HarborShareCopyTest-" + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        var live: String? = "harbor://share/first#fixture"
+        let field = ShareLinkField(value: { live }, write: { ClipboardCopy.write($0, to: board) })
+        field.link = live; live = "harbor://share/current#fixture"
+        field.copyButton.performClick(nil)
+        XCTAssertEqual(board.string(forType: .string), live)
+        XCTAssertEqual(field.copyButton.titleText, L("已复制 ✓"))
+        field.link = live; XCTAssertEqual(field.copyButton.titleText, L("复制"))
+        live = nil; field.link = nil
+        XCTAssertFalse(field.copyButton.isEnabled); XCTAssertTrue(field.label.stringValue.isEmpty)
+        XCTAssertTrue(field.label.isSelectable)
+    }
+    func testCopyButtonReservesBothLabelsWithoutChangingItsWidth() throws {
+        let button = CopyButtonFeedback.button(id: "copy-test")
+        let width = try XCTUnwrap(button.constraints.first { $0.firstAttribute == .width }).constant
+        let copied = ceil((L("已复制 ✓") as NSString).size(withAttributes: [.font: button.contentFont]).width)
+        XCTAssertGreaterThanOrEqual(width, copied + 20)
+        _ = CopyButtonFeedback(button: button, duration: 1.4, value: { "fixture" }, write: { _ in true }, schedule: { _, _ in }, failure: {})
+        button.performClick(nil)
+        XCTAssertEqual(button.constraints.first { $0.firstAttribute == .width }?.constant, width)
+    }
+    func testPublicKeyMissingAndRejectedWriteGiveVisibleErrorsInsteadOfSuccess() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { OperationFeedback.dismissAll(in: window); window.close() }
+        let page = KeychainPage(frame: window.contentView!.bounds); window.contentView!.addSubview(page)
+        let object = try XCTUnwrap(hb_obj_new("key")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object, "name", "copy fixture")
+        hb_obj_set_str(object, "public", "ssh-ed25519 PUBLIC_FIELD_ONLY fixture")
+        hb_obj_set_str(object, "private", "PRIVATE_MUST_NOT_BE_COPIED")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, object), HB_OK)
+        let id = String(cString: hb_obj_id(object)); defer { _ = hb_vault_delete(Vault.shared.vault, id) }
+        var attempted = ""
+        page.copyPub(id: id, write: { attempted = $0; return false })
+        XCTAssertEqual(attempted, "ssh-ed25519 PUBLIC_FIELD_ONLY fixture")
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        var labels = views(window.contentView!).compactMap { $0 as? NSTextField }.map(\.stringValue)
+        XCTAssertTrue(labels.contains(ClipboardCopy.failureMessage)); XCTAssertFalse(labels.contains(L("公钥已复制")))
+        OperationFeedback.dismissAll(in: window)
+        page.copyPub(id: "missing-fixture", write: { _ in XCTFail("Missing key copied"); return true })
+        labels = views(window.contentView!).compactMap { $0 as? NSTextField }.map(\.stringValue)
+        XCTAssertTrue(labels.contains(L("公钥不可用，请先导入或生成密钥")))
+    }
+}

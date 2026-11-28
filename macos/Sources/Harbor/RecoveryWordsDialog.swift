@@ -14,8 +14,7 @@ final class RecoveryWordsDialog {
     private var completion: (() -> Void)?
 
     init(words: [String], copy: @escaping (String) -> Bool = {
-        NSPasteboard.general.clearContents()
-        return NSPasteboard.general.setString($0, forType: .string)
+        ClipboardCopy.write($0)
     }) {
         self.words = words; self.copy = copy
         modal.permitsDismissal = { [weak self] _ in

@@ -348,15 +348,12 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     // MARK: 公钥
-    private func copyPub(id: String) {
-        guard let o = Vault.shared.get(id) else { return }
-        defer { hb_obj_free(o) }
-        let pub = hb_obj_get_str(o, "public").str
-        guard !pub.isEmpty else { NSSound.beep(); return }
-        NSPasteboard.general.clearContents()
-        if NSPasteboard.general.setString(pub, forType: .string) {
-            showToast(SftpToast(text: L("公钥已复制")))
-        } else { OperationFeedback.info(L("复制失败"), in: self, kind: .err) }
+    func copyPub(id: String, write: (String) -> Bool = { ClipboardCopy.write($0) }) {
+        let object = Vault.shared.get(id)
+        defer { object.map { hb_obj_free($0) } }
+        let pub = object.flatMap { hb_obj_get_str($0, "public")?.str }
+        ClipboardCopy.publish(pub, success: L("公钥已复制"), from: self,
+                              missing: L("公钥不可用，请先导入或生成密钥"), write: write)
     }
     func exportAllPub(path: String? = nil) {
         VaultFileActions.export(.publicKeys, from: self, path: path)

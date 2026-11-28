@@ -420,17 +420,10 @@ final class ConnCtl {
         fpLbl.hbText = "text2"
         m.addBody(fpLbl)
 
-        let copyB = HBtn(L("复制"), style: .gray, sm: true)
-        copyB.translatesAutoresizingMaskIntoConstraints = false
-        copyB.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        copyB.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        copyB.onTap = { [weak copyB] in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(fpOnly, forType: .string)
-            copyB?.titleText = L("已复制")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
-                copyB?.titleText = L("复制")
-            }
+        let copyB = CopyButtonFeedback.button(id: "tofu-copy", height: 24)
+        _ = CopyButtonFeedback(button: copyB, duration: 1.4, value: { fpOnly }) { [weak copyB] in
+            guard let copyB else { return }
+            OperationFeedback.info(ClipboardCopy.failureMessage, in: copyB, kind: .err)
         }
         m.addBody(vCodeBox(fpOnly, trailing: copyB))
 
