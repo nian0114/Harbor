@@ -56,4 +56,18 @@ final class DesktopFocusTests: XCTestCase {
         XCTAssertFalse(canvas.focusRingVisible)
         XCTAssertEqual(releases, 1)
     }
+    func testPhysicalModifierFlagsAreReportedAndClearedOnBlur() throws {
+        let (window, _, canvas) = fixture()
+        defer { window.close() }
+        window.makeFirstResponder(canvas)
+        var states: [NSEvent.ModifierFlags] = []
+        canvas.onModifiersChanged = { states.append($0) }
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: .zero,
+            modifierFlags: [.control, .option], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x3b))
+        canvas.flagsChanged(with: event)
+        window.makeFirstResponder(window.contentView)
+        XCTAssertEqual(states, [[.control, .option], []])
+    }
+
 }
