@@ -18,6 +18,7 @@ final class AccountPage: NSView {
     private var errL = NSTextField(wrappingLabelWithString: "")
     private var devices: [SyncKit.DeviceInfo] = []
     private var devicesRequested = false
+    private var wordsDialog: RecoveryWordsDialog?
 
     static let defaultServer = "http://127.0.0.1:8787"
 
@@ -641,16 +642,12 @@ final class AccountPage: NSView {
     }
 
     // ---- 恢复码展示 + 3 词确认 ----
-    private func showWords(_ words: String) {
-        let arr = SyncKit.splitWords(words)
-        let wv = WordsView(words: arr)
-        wv.frame = NSRect(x: 0, y: 0, width: 480, height: 420)
-        let s = sheet(L("恢复码（请离线抄写）"), wv, 480, 460)
-        wv.onDone = {
-            if let p = s.sheetParent { p.endSheet(s) }
-            wv.wipe()
-        }
-        window?.beginSheet(s) { _ in }
+    private func showWords(_ words: String, copy: ((String) -> Bool)? = nil) {
+        guard let window else { return }
+        let dialog = copy.map { RecoveryWordsDialog(words: SyncKit.splitWords(words), copy: $0) }
+            ?? RecoveryWordsDialog(words: SyncKit.splitWords(words))
+        wordsDialog = dialog
+        dialog.present(in: window) { [weak self] in self?.wordsDialog = nil }
     }
 
     // ---- 恢复 ----
@@ -972,140 +969,13 @@ final class AccountPage: NSView {
 
     /// dev：打开恢复码展示对话框（截图用，不经过服务）
     func devWords(_ words: String) { showWords(words) }
+    func devWords(_ words: String, pasteboard: NSPasteboard) {
+        showWords(words) { value in pasteboard.clearContents(); return pasteboard.setString(value, forType: .string) }
+    }
     /// dev：弹 merge 询问
     func devMerge() { svc.confirmMerge(true) }
 }
 
-/// 恢复码展示 + 3 位置确认页（对齐 Linux words dialog → confirm page）。
-private final class WordsView: NSView {
-    private let words: [String]
-    var onDone: (() -> Void)?
-    weak var parentSheet: NSWindow?
-    private var entries: [NSTextField] = []
-    private var pos: [Int] = []
-    private var errL: NSTextField?
-
-    init(words: [String]) {
-        self.words = words
-        super.init(frame: .zero)
-        buildShow()
-    }
-    required init?(coder: NSCoder) { nil }
-
-    private func col() -> NSStackView {
-        subviews.forEach { $0.removeFromSuperview() }
-        let c = NSStackView()
-        c.orientation = .vertical; c.alignment = .leading; c.spacing = 10
-        c.edgeInsets = .init(top: 16, left: 18, bottom: 16, right: 18)
-        c.frame = bounds
-        c.autoresizingMask = [.width, .height]
-        addSubview(c)
-        return c
-    }
-    private func lab(_ s: String, _ sz: CGFloat = 11.5,
-                     mono: Bool = false, dim: Bool = true) -> NSTextField {
-        let l = NSTextField(wrappingLabelWithString: s)
-        l.font = mono ? .monospacedSystemFont(ofSize: sz, weight: .regular)
-                      : .systemFont(ofSize: sz)
-        if dim { l.textColor = .secondaryLabelColor }
-        return l
-    }
-
-    private func buildShow() {
-        let c = col()
-        let warn = lab(L(
-            "忘记密码时，24 词恢复码是找回 Vault 的唯一途径——" +
-            "服务端零知识，无法帮你重置。请离线抄写并妥善保存。"))
-        warn.textColor = .systemOrange
-        c.addArrangedSubview(warn)
-        // 24 词 4 列网格
-        let grid = NSGridView()
-        grid.rowSpacing = 4; grid.columnSpacing = 12
-        let cols = 4
-        var rows: [[NSView]] = []
-        for r in 0..<((words.count + cols - 1) / cols) {
-            var row: [NSView] = []
-            for cc in 0..<cols {
-                let i = r * cols + cc
-                let l = i < words.count
-                    ? lab(String(format: "%2d. %@", i + 1, words[i]),
-                          11.5, mono: true, dim: false)
-                    : lab("")
-                l.alignment = .left
-                row.append(l)
-            }
-            rows.append(row)
-        }
-        for row in rows { grid.addRow(with: row) }
-        c.addArrangedSubview(grid)
-        let hr = NSStackView()
-        hr.orientation = .horizontal; hr.spacing = 8
-        let cp = NSButton(title: L("复制"), target: self,
-                          action: #selector(copyAll))
-        let nb = NSButton(title: L("我已保存"), target: self,
-                          action: #selector(next))
-        nb.keyEquivalent = "\r"
-        hr.addArrangedSubview(cp); hr.addArrangedSubview(nb)
-        c.addArrangedSubview(hr)
-    }
-
-    @objc private func copyAll() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(words.joined(separator: " "),
-                                       forType: .string)
-    }
-
-    @objc private func next() {
-        // 随机 3 个不同位置
-        var p: [Int] = []
-        while p.count < 3 {
-            let x = Int.random(in: 0..<24)
-            if !p.contains(x) { p.append(x) }
-        }
-        pos = p
-        let c = col()
-        c.addArrangedSubview(lab(L(
-            "请按编号填写对应的词，确认你已正确抄写。")))
-        entries = []
-        for i in 0..<3 {
-            let e = NSTextField()
-            let row = NSStackView()
-            row.orientation = .horizontal; row.spacing = 8
-            row.addArrangedSubview(
-                lab(String(format: L("第 %d 个词"), pos[i] + 1)))
-            row.addArrangedSubview(e)
-            entries.append(e)
-            c.addArrangedSubview(row)
-        }
-        let er = lab(""); er.textColor = .systemRed
-        errL = er
-        c.addArrangedSubview(er)
-        let ok = NSButton(title: L("确认"), target: self,
-                          action: #selector(check))
-        ok.keyEquivalent = "\r"
-        c.addArrangedSubview(ok)
-    }
-
-    @objc private func check() {
-        for i in 0..<3 {
-            let t = entries[i].stringValue
-                .trimmingCharacters(in: .whitespaces)
-            if t.isEmpty || t.lowercased() != words[pos[i]].lowercased() {
-                errL?.stringValue = L("词不匹配，请核对恢复码")
-                return
-            }
-        }
-        done()
-    }
-
-    private func done() { onDone?() }
-    func wipe() {
-        // words 为 Swift 数组（无法 memset）；确认后至少清空引用
-        entries = []
-    }
-}
-
-/// 原型 .e2ee-banner：绿→蓝渐变底、#cdebd9 描边、锁图标、右侧恢复码按钮。
 private final class E2eeBannerView: NSView {
     private let grad = CAGradientLayer()
     init(title: String, subtitle: String, actionTitle: String,
