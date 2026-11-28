@@ -582,9 +582,14 @@ def verify_mac_share_lifecycle(n, dev):
         if field['fontSize'] != 16 or info('id=modal-title')[0]['text'] != '加入共享会话':
             raise RuntimeError('Sharing join lost its baseline title or sixteen-point code field')
         dev('ui-focus id=join-code')
-        dev('dialog-fill join-code 123 456')
+        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'join-code')
+        entered = ''
+        for character in '123 456':
+            dev('postkey ' + ('space' if character == ' ' else character))
+            entered += character
+            wait_state(dev, 'ui-info id=join-code', lambda raw: json.loads(raw)[0]['text'] == entered)
         field = info('id=join-code')[0]
-        if field['text'] != '123 456' or field['fontSize'] != 16:
+        if field['text'] != '123 456' or field['fontSize'] != 16 or field.get('editorFontSize') != 16 or field.get('editorKern') != 4:
             raise RuntimeError('Pairing code editing changed the text or font')
         sample = out / 'SM-36-share-code-focus.png'; dev('snapshot-ui ' + str(sample))
         evidence['pairing_field'] = field
