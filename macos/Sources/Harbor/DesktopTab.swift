@@ -20,6 +20,8 @@ final class RdCanvasView: NSView {
     var onInput: ((RdInput) -> Void)?
     /// 光标进入/位置更新（剪贴板补偿 + scroll 用）
     var onMove: ((NSPoint) -> Void)?
+    var onPresentationChange: (() -> Void)?
+    var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
     private var lastPos = NSPoint.zero
     private var havePos = false
 
@@ -54,7 +56,13 @@ final class RdCanvasView: NSView {
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         needsDisplay = true
+        onPresentationChange?()
         return accepted
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        onPresentationChange?()
     }
 
     /// 当前绘制矩形（几何同源 RdKit）。
@@ -109,6 +117,7 @@ final class RdCanvasView: NSView {
     func setSize(_ w: Int, _ h: Int) {
         if w != fbW || h != fbH { allocBuf(w: w, h: h) }
         needsDisplay = true
+        onPresentationChange?()
     }
     func detach() {
         sess = nil
@@ -130,21 +139,16 @@ final class RdCanvasView: NSView {
 
     override func draw(_ dirty: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
-        c.setFillColor(NSColor.black.cgColor)
-        c.fill(bounds)
         let r = drawRect()
-        defer {
-            if focusRingVisible, r.w > 0, r.h > 0 {
-                let ring = NSRect(x: r.x, y: r.y, width: r.w, height: r.h)
-                    .intersection(bounds).insetBy(dx: 1, dy: 1)
-                if !ring.isEmpty {
-                    c.setStrokeColor(Theme.blue.color.cgColor)
-                    c.setLineWidth(2)
-                    c.stroke(ring)
-                }
-            }
-        }
-        guard r.w > 0, r.h > 0, let img = ctx?.makeImage() else { return }
+        guard r.w > 0, r.h > 0 else { return }
+        let frame = NSRect(x: r.x, y: r.y, width: r.w, height: r.h)
+        // Only the actual remote image is clipped. A sibling surface owns the
+        // outer shadow and focus spread, beyond the scroll view's clip bounds.
+        c.saveGState()
+        defer { c.restoreGState() }
+        NSBezierPath(roundedRect: frame, xRadius: 8, yRadius: 8).addClip()
+        NSColor.black.setFill(); frame.fill()
+        guard let img = ctx?.makeImage() else { return }
         c.interpolationQuality = .medium
         /* isFlipped 上下文里 CGImage 会再翻一次——手动翻回（core fb
          * 是顶行在前的 BGRX）。 */
@@ -279,6 +283,7 @@ final class RdCanvasView: NSView {
         /* 修饰键按下/抬起：发对应 keysym + x11kc；
          * ⌘ 仅在透传时发（否则 macOS 本地使用）。 */
         let f = e.modifierFlags
+        onModifiersChanged?(f)
         let isCmd = e.keyCode == 0x37 || e.keyCode == 0x36
         if isCmd && !passthrough {
             modsDown = f.intersection([.shift, .control, .option,
@@ -307,6 +312,8 @@ final class RdCanvasView: NSView {
     }
     override func resignFirstResponder() -> Bool {
         needsDisplay = true
+        DispatchQueue.main.async { [weak self] in self?.onPresentationChange?() }
+        onModifiersChanged?([])
         btnMask = 0
         emit(.releaseAll)
         return super.resignFirstResponder()
@@ -319,6 +326,50 @@ final class RdCanvasView: NSView {
         }
     }
     deinit { if let b = buf { free(b) } }
+}
+
+final class RdQualityPopup: NSPopUpButton {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
+        Theme.RGBA(0x1a2338).color.setFill(); path.fill()
+        Theme.RGBA(0x242f4a).color.setStroke(); path.lineWidth = 1; path.stroke()
+        let font = NSFont.systemFont(ofSize: 12), color = Theme.RGBA(0xaebad4).color
+        let text = (titleOfSelectedItem ?? "") as NSString
+        let height = ceil(text.size(withAttributes: [.font: font]).height)
+        text.draw(in: NSRect(x: 9, y: (bounds.height-height)/2, width: max(0,bounds.width-33), height: height),
+                  withAttributes: [.font: font, .foregroundColor: color])
+        hbIcon("chevron-d", size: 13, tint: color).draw(in: NSRect(x: bounds.width-22, y: (bounds.height-13)/2, width: 13, height: 13))
+    }
+}
+
+/// Sibling of the scroll view: its shadow/focus spread can extend beyond the
+/// remote image while the pixels remain clipped at the true image boundary.
+final class RdFrameSurface: NSView {
+    var focused = false { didSet { restyle() } }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.masksToBounds = false
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
+        shadow.shadowBlurRadius = 20
+        shadow.shadowOffset = NSSize(width: 0, height: -10)
+        self.shadow = shadow
+        setAccessibilityIdentifier("rd-frame-surface")
+        restyle()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    private func restyle() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.cornerRadius = focused ? 10 : 8
+        layer?.backgroundColor = (focused ? Theme.blue.color : NSColor.black).cgColor
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: focused ? 10 : 8,
+                                   cornerHeight: focused ? 10 : 8, transform: nil)
+        CATransaction.commit()
+    }
+    override func layout() { super.layout(); restyle() }
 }
 
 /// 远程桌面标签页（linux hb-desktop-page.c 移植）：
@@ -367,6 +418,10 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var desktopView: NSView!
     private var canvas: RdCanvasView!
     private var scroll: NSScrollView!
+    private var frameSurface: RdFrameSurface!
+    private var canvasWrap: NSView!
+    private var activeQuality: Int?
+    private var qualityHint = ""
     private var dim: NSView!, discOv: NSView!, discLbl: NSTextField!
     private var bannerLbl: NSTextField!, secLbl: NSTextField!
     private var passHint: NSTextField!, roPill: NSTextField!
@@ -466,6 +521,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         o.user = cs(huser)
         o.domain = cs(hdomain)
         if let sec, strlen(sec) > 0 { o.password = UnsafePointer(sec) }
+        activeQuality = quality
         o.quality = hb_rd_quality(rawValue: UInt32(quality))
         o.view_only = viewOnly
         o.connect_timeout_s = 15
@@ -606,7 +662,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             connected = true; everConnected = true
             boK = 0; stopBackoff(); hideDisc()
             stageView?.isHidden = true; desktopView?.isHidden = false
-            secLbl?.stringValue = ev.text2.str
+            refreshCapabilities()
             canvas?.sess = rd
             canvas?.setSize(Int(ev.w), Int(ev.h))
             layoutCanvas()
@@ -970,18 +1026,38 @@ final class DesktopTab: TermTab, ConnDelegate {
             bannerLbl.stringValue = String(format: L("直连 %@:%d"),
                                            haddr, hport)
         }
+        bannerLbl.toolTip = bannerLbl.stringValue
     }
-    private func saveQuality() {
-        guard let h = Vault.shared.get(hostId) else { return }
-        hb_obj_set_str(h, "rd_quality", RdKit.qualityStr(quality))
-        Vault.shared.put(h); hb_obj_free(h)
+    private func refreshCapabilities(_ modifiers: NSEvent.ModifierFlags = []) {
+        let held = [(NSEvent.ModifierFlags.control, "CTRL"), (.option, "ALT")]
+            .filter { modifiers.contains($0.0) }.map { $0.1 }
+        secLbl?.stringValue = held.isEmpty
+            ? (proto == "rdp" ? L("RDP 已连接") : L("VNC 已连接")) : held.joined(separator: " + ")
+        secLbl?.textColor = held.isEmpty ? Theme.dyn("rdBannerFg") : Theme.green.color
+        secLbl?.toolTip = L("认证方式与编码未提供协商结果")
     }
     @objc private func qualityPick(_ p: NSPopUpButton) {
         let i = p.indexOfSelectedItem
-        guard (0..<3).contains(i) else { return }
+        guard (0..<3).contains(i), let vault = Vault.shared.vault,
+              let h = Vault.shared.get(hostId) else { return }
+        defer { hb_obj_free(h) }
+        hb_obj_set_str(h, "rd_quality", RdKit.qualityStr(i))
+        guard hb_vault_put(vault, h) == HB_OK else {
+            p.selectItem(at: quality)
+            OperationFeedback.info(L("无法保存画质设置，请重试"), in: view, kind: .err)
+            return
+        }
         quality = i
-        rd?.setQuality(quality)
-        saveQuality()
+        if proto == "vnc", connected {
+            rd?.setQuality(i)
+            activeQuality = i
+            qualityHint = L("已发送 VNC 编码调整请求；实际编码取决于服务器")
+        } else {
+            qualityHint = L("已保存；下次连接生效，当前连接画质保持不变")
+        }
+        p.toolTip = qualityHint
+        OperationFeedback.info(String(format: L("画质：%@ · %@"), RdKit.qualityLabel(i), qualityHint), in: view)
+        if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(canvas) }
     }
     @objc private func roToggle(_ s: NSMenuItem) {
         viewOnly = s.state != .on
@@ -1062,20 +1138,20 @@ final class DesktopTab: TermTab, ConnDelegate {
         tile.layer?.backgroundColor = osTile(proto).bg.color.cgColor
         tile.translatesAutoresizingMaskIntoConstraints = false
         let img = NSImageView(image: hbIcon(osTile(proto).icon,
-                                            size: 22, tint: .white))
+                                            size: 20, tint: .white))
         img.translatesAutoresizingMaskIntoConstraints = false
         tile.addSubview(img)
         NSLayoutConstraint.activate([
             img.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
             img.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
-            tile.widthAnchor.constraint(equalToConstant: 44),
-            tile.heightAnchor.constraint(equalToConstant: 44),
+            tile.widthAnchor.constraint(equalToConstant: 38),
+            tile.heightAnchor.constraint(equalToConstant: 38),
         ])
         let nameL = NSTextField(labelWithString: title)
-        nameL.font = .boldSystemFont(ofSize: 15)
+        nameL.font = .boldSystemFont(ofSize: 13)
         nameL.translatesAutoresizingMaskIntoConstraints = false
         let sub = NSTextField(labelWithString: "")
-        sub.font = .systemFont(ofSize: 11)
+        sub.font = .systemFont(ofSize: 12)
         sub.textColor = .secondaryLabelColor
         sub.translatesAutoresizingMaskIntoConstraints = false
         subLbl = sub
@@ -1091,11 +1167,11 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
         let card = NSView()
         card.wantsLayer = true
-        card.layer?.cornerRadius = 8
+        card.layer?.cornerRadius = 10
         card.layer?.hbBg = "card"
         card.translatesAutoresizingMaskIntoConstraints = false
         let l = NSTextField(wrappingLabelWithString: "")
-        l.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        l.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         l.translatesAutoresizingMaskIntoConstraints = false
         l.setAccessibilityIdentifier("rd-stage-log")
         card.addSubview(l); logLabel = l
@@ -1135,37 +1211,36 @@ final class DesktopTab: TermTab, ConnDelegate {
         errTitleL = et; errDetailL = ed; stageErrCard = err
         [tile, nameL, sub, steps, card, err].forEach { v.addSubview($0) }
         NSLayoutConstraint.activate([
-            tile.centerXAnchor.constraint(equalTo: v.centerXAnchor),
+            tile.leadingAnchor.constraint(equalTo: v.centerXAnchor, constant: -215),
             tile.topAnchor.constraint(equalTo: v.topAnchor, constant: 40),
-            nameL.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            nameL.topAnchor.constraint(equalTo: tile.bottomAnchor,
-                                       constant: 10),
-            sub.centerXAnchor.constraint(equalTo: v.centerXAnchor),
+            nameL.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
+            nameL.topAnchor.constraint(equalTo: tile.topAnchor, constant: 3),
+            sub.leadingAnchor.constraint(equalTo: nameL.leadingAnchor),
             sub.topAnchor.constraint(equalTo: nameL.bottomAnchor,
                                      constant: 2),
             steps.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            steps.topAnchor.constraint(equalTo: sub.bottomAnchor,
+            steps.topAnchor.constraint(equalTo: tile.bottomAnchor,
                                        constant: 24),
-            steps.widthAnchor.constraint(equalToConstant: 480),
+            steps.widthAnchor.constraint(equalToConstant: 430),
             steps.heightAnchor.constraint(equalToConstant: 40),
             card.centerXAnchor.constraint(equalTo: v.centerXAnchor),
             card.topAnchor.constraint(equalTo: steps.bottomAnchor,
                                       constant: 16),
-            card.widthAnchor.constraint(equalToConstant: 560),
+            card.widthAnchor.constraint(equalToConstant: 430),
             card.heightAnchor.constraint(greaterThanOrEqualToConstant: 80),
             card.bottomAnchor.constraint(lessThanOrEqualTo:
                 v.bottomAnchor, constant: -20),
-            l.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            l.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
             l.leadingAnchor.constraint(equalTo: card.leadingAnchor,
-                                       constant: 12),
+                                       constant: 18),
             l.trailingAnchor.constraint(equalTo: card.trailingAnchor,
-                                        constant: -12),
-            l.bottomAnchor.constraint(lessThanOrEqualTo:
-                card.bottomAnchor, constant: -10),
+                                        constant: -18),
+            l.bottomAnchor.constraint(equalTo:
+                card.bottomAnchor, constant: -16),
             err.centerXAnchor.constraint(equalTo: v.centerXAnchor),
             err.topAnchor.constraint(equalTo: card.bottomAnchor,
                                      constant: 10),
-            err.widthAnchor.constraint(equalToConstant: 560),
+            err.widthAnchor.constraint(equalToConstant: 430),
             err.heightAnchor.constraint(equalToConstant: 120),
             err.bottomAnchor.constraint(lessThanOrEqualTo:
                 v.bottomAnchor, constant: -10),
@@ -1195,7 +1270,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         for (i, d) in dots.enumerated() {
             d.translatesAutoresizingMaskIntoConstraints = false
             d.centerXAnchor.constraint(equalTo: steps.leadingAnchor,
-                constant: CGFloat(480) / CGFloat(dots.count)
+                constant: CGFloat(430) / CGFloat(dots.count)
                     * (CGFloat(i) + 0.5)).isActive = true
             d.centerYAnchor.constraint(equalTo: steps.centerYAnchor)
                 .isActive = true
@@ -1254,11 +1329,15 @@ final class DesktopTab: TermTab, ConnDelegate {
         roPill.translatesAutoresizingMaskIntoConstraints = false
         roPill.setAccessibilityIdentifier("rd-ro-pill")
         secLbl = NSTextField(labelWithString: "")
-        secLbl.textColor = .secondaryLabelColor
-        secLbl.font = .systemFont(ofSize: 10)
+        secLbl.hbText = "rdBannerFg"
+        secLbl.font = .systemFont(ofSize: 12)
         secLbl.translatesAutoresizingMaskIntoConstraints = false
         secLbl.setAccessibilityIdentifier("rd-sec")
-        qPop = NSPopUpButton()
+        qPop = RdQualityPopup()
+        qPop.isBordered = false
+        qPop.appearance = NSAppearance(named: .darkAqua)
+        qPop.font = .systemFont(ofSize: 12)
+        qPop.toolTip = proto == "rdp" ? L("画质在下次连接时生效") : L("画质调整将发送至服务器")
         qPop.addItems(withTitles: [RdKit.qualityLabel(0),
                                  RdKit.qualityLabel(1),
                                  RdKit.qualityLabel(2)])
@@ -1274,6 +1353,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                                           tint: .labelColor)
         moreB.item(at: 0)?.isHidden = true
         moreB.bezelStyle = .inline
+        moreB.appearance = NSAppearance(named: .darkAqua)
         moreB.translatesAutoresizingMaskIntoConstraints = false
         moreB.setAccessibilityIdentifier("rd-more")
         let menu = NSMenu()
@@ -1308,14 +1388,21 @@ final class DesktopTab: TermTab, ConnDelegate {
                 .foregroundColor: Theme.RGBA(0xaebad4).color])
         discB.translatesAutoresizingMaskIntoConstraints = false
         discB.setAccessibilityIdentifier("rd-disconnect")
-        [lockI, bannerLbl, passHint, roPill, secLbl, qPop, moreB, discB]
-            .forEach { bar.addSubview($0) }
+        let labels = NSStackView(views: [lockI, bannerLbl, passHint, roPill, secLbl])
+        labels.orientation = .horizontal; labels.alignment = .centerY; labels.spacing = 9
+        labels.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(labels)
+        [qPop, moreB, discB].forEach { bar.addSubview($0) }
         // 画布区（prototype .desktop-wrap：#10141f + 18px 内边距）
         let wrap = NSView()
         wrap.wantsLayer = true
         wrap.layer?.hbBg = "rdBg"
         wrap.translatesAutoresizingMaskIntoConstraints = false
         dv.addSubview(wrap)
+        canvasWrap = wrap
+        wrap.layer?.masksToBounds = true
+        frameSurface = RdFrameSurface()
+        wrap.addSubview(frameSurface)
         scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
@@ -1324,6 +1411,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         scroll.translatesAutoresizingMaskIntoConstraints = false
         wrap.addSubview(scroll)
         canvas = RdCanvasView()
+        canvas.onPresentationChange = { [weak self] in self?.updateFrameSurface() }
+        canvas.onModifiersChanged = { [weak self] flags in self?.refreshCapabilities(flags) }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }
         scroll.documentView = canvas
@@ -1363,39 +1452,29 @@ final class DesktopTab: TermTab, ConnDelegate {
             bar.leadingAnchor.constraint(equalTo: dv.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: dv.trailingAnchor),
             bar.topAnchor.constraint(equalTo: dv.topAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 36),
+            bar.heightAnchor.constraint(equalToConstant: 40),
             barLine.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             barLine.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             barLine.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             barLine.heightAnchor.constraint(equalToConstant: 1),
-            lockI.leadingAnchor.constraint(equalTo: bar.leadingAnchor,
-                                           constant: 14),
-            lockI.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            bannerLbl.leadingAnchor.constraint(equalTo:
-                lockI.trailingAnchor, constant: 8),
-            bannerLbl.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            passHint.leadingAnchor.constraint(equalTo:
-                bannerLbl.trailingAnchor, constant: 8),
-            passHint.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            roPill.leadingAnchor.constraint(equalTo:
-                passHint.trailingAnchor, constant: 8),
-            roPill.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            secLbl.leadingAnchor.constraint(equalTo:
-                roPill.trailingAnchor, constant: 8),
-            secLbl.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            labels.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
+            labels.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            labels.trailingAnchor.constraint(equalTo: qPop.leadingAnchor, constant: -9),
             discB.trailingAnchor.constraint(equalTo: bar.trailingAnchor,
                                             constant: -14),
             discB.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             discB.widthAnchor.constraint(equalToConstant: 52),
             discB.heightAnchor.constraint(equalToConstant: 24),
             moreB.trailingAnchor.constraint(equalTo:
-                discB.leadingAnchor, constant: -6),
+                discB.leadingAnchor, constant: -9),
             moreB.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             moreB.widthAnchor.constraint(equalToConstant: 30),
             qPop.trailingAnchor.constraint(equalTo:
-                moreB.leadingAnchor, constant: -4),
+                moreB.leadingAnchor, constant: -9),
             qPop.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             qPop.widthAnchor.constraint(equalToConstant: 80),
+            qPop.heightAnchor.constraint(equalToConstant: 25),
+
             wrap.leadingAnchor.constraint(equalTo: dv.leadingAnchor),
             wrap.trailingAnchor.constraint(equalTo: dv.trailingAnchor),
             wrap.topAnchor.constraint(equalTo: bar.bottomAnchor),
@@ -1447,6 +1526,16 @@ final class DesktopTab: TermTab, ConnDelegate {
             canvas.frame = NSRect(origin: .zero, size: clip)
         }
         canvas.needsDisplay = true
+        updateFrameSurface()
+    }
+    private func updateFrameSurface() {
+        guard let canvas, let canvasWrap, let frameSurface else { return }
+        let r = canvas.drawRect()
+        let rect = canvas.convert(NSRect(x: r.x, y: r.y, width: r.w, height: r.h), to: canvasWrap)
+        frameSurface.focused = canvas.focusRingVisible
+        frameSurface.frame = rect.insetBy(dx: canvas.focusRingVisible ? -2 : 0, dy: canvas.focusRingVisible ? -2 : 0)
+        frameSurface.isHidden = r.w <= 0 || r.h <= 0
+        frameSurface.needsLayout = true
     }
     /// 布局定稿后开始一轮连接（对齐 SSHTab.startSession 时机）。
     override func startSession() { startAttempt(false) }
@@ -1459,7 +1548,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         let o: [String: Any] = [
             "proto": proto, "connected": connected,
             "boundPort": boundPort, "useTunnel": useTunnel,
-            "via": viaName, "quality": quality,
+            "via": viaName, "quality": quality, "activeQuality": activeQuality ?? -1,
+            "qualityHint": qualityHint, "capabilities": secLbl?.stringValue ?? "",
             "viewOnly": viewOnly, "passthrough": passthrough,
             "fbW": canvas?.fbW ?? 0, "fbH": canvas?.fbH ?? 0,
             "countdown": countdown,
