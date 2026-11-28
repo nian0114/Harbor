@@ -191,6 +191,9 @@ async ({ id, mode, advance }) => {
     133: () => { notice(); A.readAll(); notice("Build completed"); notifications(); },
     134: async () => { local(); command("ai-task"); section("hosts"); await advance(6100); await advance(5950); },
     135: async () => { await fileAction("Delete…"); A.confirmOk(); },
+    // Supplemental macOS account references; not part of the 135-scene matrix.
+    136: () => { section("account"); recoveryModal(); },
+    137: () => { S.loggedOut = true; section("account"); },
   };
 
   $(`#modeSwitch [data-mode="${mode}"]`).click();

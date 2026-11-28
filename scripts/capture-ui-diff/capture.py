@@ -241,7 +241,9 @@ def capture_mac(n, binary, data, output, foreground=False):
     application_pid = None
 
     def dev(command):
-        commands.append(command)
+        # Recovery extras use disposable words; keep even these out of manifests.
+        recorded = re.sub(r'^(dialog-fill recovery-word-\d+) .*$', r'\1 [redacted disposable recovery fixture]', command)
+        commands.append(recorded)
         verb, _, rest = command.partition(" ")
         if verb == "dialog-fill":
             field, _, text = rest.partition(" ")
