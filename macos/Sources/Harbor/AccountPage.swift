@@ -267,6 +267,7 @@ final class AccountPage: NSView {
         var sub = ""
         if let s = svc.server { sub += s + " · " }
         sub += svc.statusText
+        sub = AccountStatusText.totp(svc.totpStatus) + " · " + sub
         if svc.lastSync > 0 {
             let df = DateFormatter(); df.dateFormat = "MM-dd HH:mm:ss"
             sub += " · " + df.string(
@@ -287,7 +288,7 @@ final class AccountPage: NSView {
         let actions = [
             hbtn(L("立即同步"), sm: true, act: #selector(syncNow)),
             hbtn(L("修改密码"), sm: true, act: #selector(openChangePw)),
-            hbtn(svc.totpEnabled ? L("关闭两步验证") : L("开启两步验证"), sm: true, act: #selector(openTotp)),
+            hbtn(AccountStatusText.totpAction(svc.totpStatus), sm: true, act: #selector(openTotp)),
         ]
         let actRow = NSStackView(views: actions + [NSView()])
         actRow.spacing = 6
@@ -789,7 +790,11 @@ final class AccountPage: NSView {
     }
 
     // ---- TOTP ----
-    @objc private func openTotp() {
+    @objc func openTotp() {
+        guard svc.totpStatus != nil else {
+            toast(L("请重新登录以确认两步验证状态，再管理两步验证。"))
+            return
+        }
         if svc.totpEnabled {
             // disable：输入验证码
             guard let w = window else { return }
