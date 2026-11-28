@@ -96,14 +96,17 @@ class NativeColorCaptureTests(unittest.TestCase):
         calls = []
         def screenshot(args, env):
             calls.append(args)
-            Image.new('RGB', (200, 160), (34, 41, 57)).save(args[5], icc_profile=profile)
+            # An attached IME child expands the captured family unless -a is set.
+            size = (200,160) if '-a' in args else (203,160)
+            Image.new('RGB', size, (34, 41, 57)).save(args[-1], icc_profile=profile)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'native.png'
             dev = lambda _: json.dumps(NativePanelCaptureTests.windows)
             with patch.object(capture, 'run', side_effect=screenshot):
                 window = capture.capture_native_window_from_desktop(dev, output, {})
             self.assertEqual(window['number'], 11)
-            self.assertEqual(calls[0][4], '11')
+            self.assertEqual(calls[0][calls[0].index('-l')+1], '11')
+            self.assertIn('-a',calls[0])
             self.assertEqual(len(calls), 1)
             with Image.open(output) as image:
                 self.assertEqual(image.size, (200, 160))

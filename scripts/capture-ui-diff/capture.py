@@ -149,7 +149,9 @@ def capture_native_window_from_desktop(dev, output, env):
     number = main['number']
     if not isinstance(number, int) or not 0 < number < 2**32:
         raise Blocked('Invalid Harbor main window number')
-    run(['/usr/sbin/screencapture', '-x', '-o', '-l', str(number), str(output)], env)
+    # Exclude attached IME/tooltip windows: their family bounds can exceed
+    # the main frame by a few pixels even with shadows disabled.
+    run(['/usr/sbin/screencapture', '-x', '-o', '-a', '-l', str(number), str(output)], env)
     values = list(map(float, re.findall(r'-?\d+(?:\.\d+)?', main['frame'])))
     if len(values) != 4:
         raise Blocked('Invalid Harbor main window frame')
