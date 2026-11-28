@@ -2090,6 +2090,10 @@ private final class SftpHeaderView: NSTableHeaderView {
 /// 行快捷键：F5 刷新 / F2 重命名 / ⌫ 删除 / ⌥↑ 上级 / ⌘A 全选。
 final class SftpTable: NSTableView {
     weak var pane: SftpPane?
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        super.mouseDown(with: event)
+    }
     override func keyDown(with event: NSEvent) {
         if pane?.keyDown(event) == true { return }
         super.keyDown(with: event)
