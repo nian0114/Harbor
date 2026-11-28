@@ -48,12 +48,12 @@ final class ForwardPage: NSView {
         card.translatesAutoresizingMaskIntoConstraints = false
         rowsBox.addArrangedSubview(card)
         card.widthAnchor.constraint(
-            equalTo: rowsBox.widthAnchor).isActive = true
+            equalTo: rowsBox.widthAnchor, constant: -36).isActive = true
         let hint = vHintBox(L("VNC / RDP 主机勾选「SSH 隧道」后会自动创建临时 Local 规则：本机随机端口 → 服务器回环 127.0.0.1:3389/5901，桌面会话关闭即拆除（FR-07）。"))
         hint.translatesAutoresizingMaskIntoConstraints = false
         rowsBox.addArrangedSubview(hint)
         hint.widthAnchor.constraint(
-            equalTo: rowsBox.widthAnchor).isActive = true
+            equalTo: rowsBox.widthAnchor, constant: -36).isActive = true
         mgr.onChange = { [weak self] id in self?.onMgrChange(id) }
         vaultObs = NotificationCenter.default.addObserver(
             forName: .hbVaultChanged, object: nil, queue: .main)
@@ -109,16 +109,17 @@ final class ForwardPage: NSView {
         addSubview(search)
     }
     private func makeHeader() -> NSView {
-        vHead([(L("类型"), 60), (L("监听"), -1), (L("目标"), -1),
-               (L("经由 SSH 主机"), 140), (L("流量"), 170),
-               (L("状态"), 110), ("", 104)])
+        let row = ForwardTableRow(contents: [L("类型"), L("监听"), L("目标"),
+            L("经由 SSH 主机"), L("流量"), L("状态"), ""].map { vLabel($0, head: true) }, isHeader: true)
+        row.setAccessibilityIdentifier("fwd-header")
+        return row
     }
 
     // ---------- 行 ----------
     private final class FwdRow: NSObject {
         let id: String
         weak var page: ForwardPage?
-        let view = VRow()
+        let view = ForwardTableRow()
         let tag = hbTagLabel("")
         let bind = vLabel("", mono: true)
         let dest = vLabel("", mono: true)
@@ -138,28 +139,11 @@ final class ForwardPage: NSView {
         let ks = hb_obj_get_str(o, "kind").str
         let kind = FwdKit.Kind(rawValue: ks) ?? .local
         r.tag.stringValue = kind.tag
-        let tagWrap = NSView()
-        r.tag.translatesAutoresizingMaskIntoConstraints = false
-        tagWrap.addSubview(r.tag)
-        NSLayoutConstraint.activate([
-            r.tag.leadingAnchor.constraint(
-                equalTo: tagWrap.leadingAnchor),
-            r.tag.centerYAnchor.constraint(
-                equalTo: tagWrap.centerYAnchor),
-            tagWrap.widthAnchor.constraint(equalToConstant: 60),
-        ])
-        for (l, w) in [(r.bind, -1.0), (r.dest, -1.0),
-                       (r.via, 140.0), (r.traffic, 170.0)] {
-            if w > 0 {
-                l.widthAnchor.constraint(
-                    equalToConstant: w).isActive = true
-            } else {
-                l.widthAnchor.constraint(
-                    greaterThanOrEqualToConstant: 110).isActive = true
-                l.setContentHuggingPriority(.init(1),
-                                            for: .horizontal)
-            }
-        }
+        r.view.setAccessibilityIdentifier("fwd-row-" + id)
+        r.bind.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        r.dest.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        r.bind.setAccessibilityIdentifier("fwd-bind-" + id)
+        r.dest.setAccessibilityIdentifier("fwd-dest-" + id)
         r.bind.stringValue = FwdKit.bindText(kind: kind,
             addr: hb_obj_get_str(o, "bind_addr").str,
             port: Int(hb_obj_get_int(o, "bind_port", 0)))
@@ -167,22 +151,6 @@ final class ForwardPage: NSView {
             addr: hb_obj_get_str(o, "dest_addr").str,
             port: Int(hb_obj_get_int(o, "dest_port", 0)))
         r.via.stringValue = viaText(hb_obj_get_str(o, "via").str)
-        let pillWrap = NSView()
-        r.pill.translatesAutoresizingMaskIntoConstraints = false
-        pillWrap.addSubview(r.pill)
-        NSLayoutConstraint.activate([
-            r.pill.leadingAnchor.constraint(
-                equalTo: pillWrap.leadingAnchor),
-            r.pill.centerYAnchor.constraint(
-                equalTo: pillWrap.centerYAnchor),
-            pillWrap.widthAnchor.constraint(equalToConstant: 110),
-        ])
-        r.view.addArrangedSubview(tagWrap)
-        r.view.addArrangedSubview(r.bind)
-        r.view.addArrangedSubview(r.dest)
-        r.view.addArrangedSubview(r.via)
-        r.view.addArrangedSubview(r.traffic)
-        r.view.addArrangedSubview(pillWrap)
         let act = NSStackView()
         act.orientation = .horizontal
         act.spacing = 4
@@ -205,8 +173,16 @@ final class ForwardPage: NSView {
         db.onTap = { [weak self] in self?.delRule(id) }
         db.setAccessibilityIdentifier("fwd-del-\(id)")
         act.addArrangedSubview(db)
-        act.widthAnchor.constraint(equalToConstant: 104).isActive = true
-        r.view.addArrangedSubview(act)
+        act.widthAnchor.constraint(equalToConstant: 98).isActive = true
+        act.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        r.sw.widthAnchor.constraint(equalToConstant: 38).isActive = true
+        r.sw.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        for button in [eb, db] {
+            button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        }
+        act.alignment = .centerY
+        r.view.setContents([r.tag, r.bind, r.dest, r.via, r.traffic, r.pill, act])
         // 双击编辑：行空白区手势
         let g = NSClickGestureRecognizer(target: self,
                                          action: #selector(onDbl(_:)))
@@ -237,6 +213,7 @@ final class ForwardPage: NSView {
                 port: Int(hb_obj_get_int(o, "bind_port", 0)),
                 actual: st.boundPort)
         }
+        r.bind.toolTip = r.bind.stringValue
         r.traffic.stringValue = FwdKit.trafficText(
             running: st.state != .stopped, up: st.up, down: st.down,
             active: st.active)
@@ -330,6 +307,7 @@ final class ForwardPage: NSView {
                 ? L("还没有转发规则。点击「＋ 新建转发」创建第一条。")
                 : L("无匹配规则"))]
         }
+        for (index, row) in rows.enumerated() { row.view.isLast = index == rows.count-1 }
         card.fill(header: makeHeader(), rows: views)
     }
 
@@ -340,7 +318,7 @@ final class ForwardPage: NSView {
         if sw.isOn { mgr.start(r.id) } else { mgr.stop(r.id) }
     }
     @objc private func onDbl(_ g: NSClickGestureRecognizer) {
-        guard let v = g.view as? VRow,
+        guard let v = g.view as? ForwardTableRow,
               let r = rows.first(where: { $0.view === v }),
               let o = objs.first(where: { hb_obj_id($0).str == r.id })
         else { return }
