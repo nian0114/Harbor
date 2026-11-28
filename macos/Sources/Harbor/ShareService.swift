@@ -33,11 +33,22 @@ final class ShareService {
         var text = ""
     }
 
-    struct Part {
+    struct Part: Equatable {
         var id: UInt32
         var name: String
         var device: String
         var guest: Bool
+        var permission = HB_SHARE_VIEW
+        var canInput: Bool { !guest && permission == HB_SHARE_COLLAB }
+
+        static func fromOwnerEvent(_ event: ShareEv) -> Part? {
+            guard event.type == HB_SH_EV_JOINED || event.type == HB_SH_EV_PAKE_OK else { return nil }
+            let guest = event.type == HB_SH_EV_PAKE_OK
+            return Part(id: event.id, name: event.name.isEmpty ? "guest" : event.name,
+                device: event.device, guest: guest,
+                permission: !guest && event.code == HB_SHARE_COLLAB ? HB_SHARE_COLLAB : HB_SHARE_VIEW)
+        }
+        mutating func applyMode(_ mode: Int) { permission = guest ? HB_SHARE_VIEW : mode }
     }
 
     struct ShareItem {
@@ -410,11 +421,7 @@ final class ShareService {
     private func ownerTrack(_ c: OwnerCtx, _ ev: ShareEv) {
         switch ev.type {
         case HB_SH_EV_JOINED, HB_SH_EV_PAKE_OK:
-            c.parts[ev.id] = Part(
-                id: ev.id,
-                name: ev.name.isEmpty ? "guest" : ev.name,
-                device: ev.device,
-                guest: ev.device.isEmpty)
+            c.parts[ev.id] = Part.fromOwnerEvent(ev)
         case HB_SH_EV_LEFT:
             c.parts.removeValue(forKey: ev.id)
         default: break
@@ -551,6 +558,7 @@ final class ShareService {
             completion?(L("共享已结束，未更改权限。")); return
         }
         hb_share_owner_set_mode(eng, Int32(m))
+        for id in Array(c.parts.keys) { c.parts[id]?.applyMode(m) }
         ownerDrain(c); ownerEmit(c); ownerArmTick(c)
         putMeta(c) { [weak c] status, _ in
             guard let c, !c.dead else { completion?(L("共享已结束，未确认权限更新。")); return }
