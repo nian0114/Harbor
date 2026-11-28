@@ -199,6 +199,38 @@ final class TerminalView: NSView, NSTextInputClient {
          "cursorBlinkPeriod": cursorBlinkPeriod, "cursorOn": cursorOn,
          "theme": theme.id]
     }
+    func renderedRow(_ row: Int) -> RowLayout? {
+        snapshot()
+        guard grid.indices.contains(row) else { return nil }
+        return layoutRow(grid[row],visRow:row,hash:0)
+    }
+    var visualInfo: [String: Any] {
+        snapshot()
+        func color(_ c: Theme.RGBA) -> [Double] { [c.r,c.g,c.b,c.a] }
+        let visible = min(gridRows,rows())
+        let thumb = Self.scrollThumbRect(in:bounds,padding:padY,visibleRows:visible,scrollback:sbCount,offset:scrollOff)
+        return ["paddingX":padX,"paddingY":padY,"defaultForeground":color(theme.fg),
+                "semanticDim":color(theme.dim),"ansiDimFactor":0.55,
+                "scrollback":sbCount,"scrollOffset":scrollOff,
+                "thumbSlot":thumb.map { NSStringFromRect($0) } ?? "",
+                "thumbPaint":thumb.map { NSStringFromRect($0) } ?? "",
+                "thumbColor":[theme.dim.r,theme.dim.g,theme.dim.b,0.4],"thumbOuterRadius":5,"thumbInnerRadius":5,
+                "findCount":findMs.count,"findCurrent":findCur+1,
+                "findAll":color(TerminalFindStyle.all),"findCurrentColor":color(TerminalFindStyle.current),
+                "findOutline":color(TerminalFindStyle.outline),"findOutlineWidth":1,"findRadius":3,
+                "dimCells":grid.flatMap { $0 }.filter { $0.attrs & UInt16(HB_ATTR_DIM) != 0 }.count,
+                "renderedRuns":(0..<visible).flatMap { row -> [[String:Any]] in
+                    guard grid.indices.contains(row) else { return [] }
+                    return layoutRow(grid[row],visRow:row,hash:0).runs.filter { !$0.text.string.trimmingCharacters(in:.whitespaces).isEmpty }.map {
+                        ["row":row,"text":$0.text.string,"foreground":color($0.color),"background":color($0.bgColor)]
+                    }
+                },
+                "findTransitionMs":0,"matchingRows":(0..<visible).compactMap { row -> [String:Any]? in
+                    let state = findRowState(row)
+                    guard state != 0 else { return nil }
+                    return ["row":row,"state":state,"rect":NSStringFromRect(findRowRect(row))]
+                }]
+    }
     func gridInfo() -> String {
         snapshot()
         var out = "rows=\(gridRows) cols=\(gridCols) scrollOff=\(scrollOff) sb=\(sbCount) grid=\(grid.count) cur=(\(curRow),\(curCol))\n"
@@ -266,6 +298,7 @@ final class TerminalView: NSView, NSTextInputClient {
             findRunLocked(vt, keepAbs: keep)
             findGen = gen
             findHash &+= 1
+            findScrollCur()
         }
         var v = false, b = false
         hb_vt_cursor(vt, &curRow, &curCol, &v, &b, &curShape)
@@ -309,9 +342,13 @@ final class TerminalView: NSView, NSTextInputClient {
         var ms: UnsafeMutablePointer<hb_vt_match>?
         let n = hb_vt_search(vt, findNeedle, true, &ms)
         let total = Int64(hb_vt_total_pushed(vt))
-        findMs = (0..<n).map {
-            (abs: total + Int64(ms![$0].row),
-             col: Int(ms![$0].col), len: Int(ms![$0].len))
+        // FR-20 counts matching VT rows, including when the same word occurs
+        // several times on one row. Keep the first real cell match as its anchor.
+        var seenRows = Set<Int64>()
+        findMs = (0..<n).compactMap {
+            let row = total + Int64(ms![$0].row)
+            guard seenRows.insert(row).inserted else { return nil }
+            return (abs: row, col: Int(ms![$0].col), len: Int(ms![$0].len))
         }
         ms.map { free($0) }
         if findMs.isEmpty { findCur = -1; return }
@@ -340,6 +377,7 @@ final class TerminalView: NSView, NSTextInputClient {
             hb_vt_lock(vt)
             findGen = hb_vt_generation(vt)
             totalPushed = Int64(hb_vt_total_pushed(vt))
+            sbCount = Int(hb_vt_scrollback_count(vt))
             findRunLocked(vt, keepAbs: -1)
             hb_vt_unlock(vt)
         }
@@ -385,27 +423,21 @@ final class TerminalView: NSView, NSTextInputClient {
         if off != scrollOff { scrollOff = off }
     }
 
-    /// 某可视行的命中覆盖（0 无 / 1 命中 / 2 当前）。
-    /// 命中较少时用线性扫描+二分定位行段。
-    private func findState(col: Int, w: Int, visRow: Int) -> Int {
+    /// Match actual VT rows, independently of ANSI runs or character widths.
+    private func findRowState(_ visRow: Int) -> Int {
         guard findActive && !findMs.isEmpty else { return 0 }
         let absRow = totalPushed + Int64(visRow - scrollOff)
-        // 二分：首个 abs >= absRow 的命中
         var lo = 0, hi = findMs.count
         while lo < hi {
-            let mi = (lo + hi) / 2
-            if findMs[mi].abs < absRow { lo = mi + 1 } else { hi = mi }
+            let mid = (lo + hi) / 2
+            if findMs[mid].abs < absRow { lo = mid + 1 } else { hi = mid }
         }
-        var st = 0, mi = lo
-        while mi < findMs.count && findMs[mi].abs == absRow {
-            let m = findMs[mi]
-            if col < m.col + m.len && m.col < col + w {
-                st = (mi == findCur) ? 2 : max(st, 1)
-                if st == 2 { break }
-            }
-            mi += 1
-        }
-        return st
+        guard lo < findMs.count, findMs[lo].abs == absRow else { return 0 }
+        return lo == findCur ? 2 : 1
+    }
+
+    private func findRowRect(_ visRow: Int) -> NSRect {
+        NSRect(x: padX, y: geom.rowTop(visRow), width: max(0,bounds.width-padX*2), height: geom.cellH)
     }
 
     // ---- 行布局：按内容 hash 缓存 ----
@@ -476,10 +508,6 @@ final class TerminalView: NSView, NSTextInputClient {
             if cell.attrs & UInt16(HB_ATTR_CONCEAL) != 0 { s = " " }
             let w = cell.width == 2 ? 2 : 1
             if selCovered(col, w, visRow) { bgc = theme.selection }
-            let fs = findState(col: col, w: w, visRow: visRow)
-            if fs == 2 {   // 当前命中：glyph 反色保证可读（对齐 linux）
-                bgc = theme.findCur; fg = theme.bg
-            } else if fs == 1 { bgc = theme.find }
             let key = (cell.attrs, fg, bgc)
             if inRun && (key != runKey) { flush() }
             if !inRun { runStart = col; runKey = key; inRun = true }
@@ -522,11 +550,25 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     private func drawRuns(ctx: CGContext, lay: RowLayout, visRow: Int) {
-        for run in lay.runs {
-            if run.hasBG {
-                run.bgColor.color.setFill()
-                ctx.fill(run.bgRect)
+        // Paint real SGR backgrounds, then the row highlight, then untouched
+        // ANSI glyph colors. Searching must not rewrite the terminal output.
+        for run in lay.runs where run.hasBG {
+            run.bgColor.color.setFill()
+            ctx.fill(run.bgRect)
+        }
+        let state = findRowState(visRow)
+        if state != 0 {
+            let rect = findRowRect(visRow)
+            (state == 2 ? TerminalFindStyle.current : TerminalFindStyle.all).color.setFill()
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 3, cornerHeight: 3, transform: nil))
+            ctx.fillPath()
+            if state == 2 {
+                TerminalFindStyle.outline.color.setStroke(); ctx.setLineWidth(1)
+                ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: -0.5, dy: -0.5), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
+                ctx.strokePath()
             }
+        }
+        for run in lay.runs {
             ctx.saveGState()
             ctx.translateBy(x: run.x, y: geom.baselineY(row: visRow))
             ctx.scaleBy(x: 1, y: -1)

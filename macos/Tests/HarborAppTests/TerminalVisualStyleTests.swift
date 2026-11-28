@@ -1,0 +1,110 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class TerminalVisualStyleTests: XCTestCase {
+    private func feed(_ text:String, _ vt:OpaquePointer) {
+        text.withCString { hb_vt_feed(vt,$0,text.utf8.count) }
+    }
+    private func image(_ term:TerminalView, name:String) throws -> NSBitmapImageRep {
+        let canvas = try XCTUnwrap(UICaptureBitmap(width:Int(term.bounds.width),height:Int(term.bounds.height)))
+        canvas.paint(term,in:term.bounds)
+        let data = try XCTUnwrap(canvas.png)
+        if let dir = ProcessInfo.processInfo.environment["HARBOR_COMPONENT_SHOTS"] {
+            try FileManager.default.createDirectory(atPath:dir,withIntermediateDirectories:true)
+            try data.write(to:URL(fileURLWithPath:dir).appendingPathComponent(name+".png"))
+        }
+        return try XCTUnwrap(NSBitmapImageRep(data:data))
+    }
+    private func pixel(_ image:NSBitmapImageRep, _ point:NSPoint, equals foreground:Theme.RGBA, over background:Theme.RGBA? = nil, file:StaticString = #filePath, line:UInt = #line) throws {
+        // Read encoded sRGB samples directly. colorAt(...).usingColorSpace
+        // reinterprets PNG values through calibrated RGB on this macOS version.
+        var bytes = [Int](repeating:0,count:4)
+        image.getPixel(&bytes,atX:Int(point.x),y:Int(point.y))
+        let bg = background ?? foreground
+        for (actual,fg,bg) in [(Double(bytes[0])/255,foreground.r,bg.r),(Double(bytes[1])/255,foreground.g,bg.g),(Double(bytes[2])/255,foreground.b,bg.b)] {
+            XCTAssertEqual(actual,fg*foreground.a+bg*(1-foreground.a),accuracy:2.0/255,file:file,line:line)
+        }
+    }
+    func testFindCountsRealRowsAndPreservesAnsiUnicodeAndOutput() throws {
+        let vt = try XCTUnwrap(hb_vt_new(4,80,20)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:700,height:300)
+        feed("\u{1b}[?25l\u{1b}[31mHarbor\u{1b}[0m Harbor \u{4e2d}e\u{301}🙂\r\n\u{1b}[38;2;12;34;56mHarbor other\u{1b}[0m\r\nplain",vt)
+        let before = (0..<4).compactMap { term.renderedRow($0) }
+        let contents = term.accessibilityValue() as? String
+        let generation = hb_vt_generation(vt)
+        XCTAssertEqual(term.findSet("Harbor"),2,"Repeated words on the same VT row count once")
+        let after = (0..<4).compactMap { term.renderedRow($0) }
+        for (a,b) in zip(before,after) {
+            XCTAssertEqual(a.runs.map(\.text.string),b.runs.map(\.text.string))
+            XCTAssertEqual(a.runs.map(\.color),b.runs.map(\.color))
+            XCTAssertEqual(a.runs.map(\.bgColor),b.runs.map(\.bgColor))
+        }
+        XCTAssertEqual(before[0].runs.first?.color,term.theme.ansi[1])
+        XCTAssertEqual(before[1].runs.first?.color,Theme.RGBA(r:12.0/255,g:34.0/255,b:56.0/255))
+        XCTAssertEqual(term.accessibilityValue() as? String,contents)
+        XCTAssertEqual(hb_vt_generation(vt),generation)
+        XCTAssertEqual(term.findStep(1),2); XCTAssertEqual(term.findStep(1),1); XCTAssertEqual(term.findStep(-1),2)
+        term.findClear()
+        XCTAssertEqual((term.visualInfo["matchingRows"] as? [[String:Any]])?.count,0)
+    }
+    func testFullRowAmberFillOutlineAndNavigationPixelsAcrossAllThemes() throws {
+        let vt = try XCTUnwrap(hb_vt_new(4,80,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:640,height:300)
+        feed("\u{1b}[?25lHarbor\r\nsecond Harbor\r\nplain",vt)
+        for theme in TermTheme.all {
+            term.theme = theme; XCTAssertEqual(term.findSet("Harbor"),2)
+            let height = term.cellSizePx().height
+            let currentY = term.padY+height/2, otherY = currentY+height
+            let bitmap = try image(term,name:"component-terminal-find-"+theme.id)
+            try pixel(bitmap,NSPoint(x:600,y:currentY),equals:TerminalFindStyle.current,over:theme.bg)
+            try pixel(bitmap,NSPoint(x:600,y:otherY),equals:TerminalFindStyle.all,over:theme.bg)
+            try pixel(bitmap,NSPoint(x:term.padX-1,y:currentY),equals:TerminalFindStyle.outline,over:theme.bg)
+            try pixel(bitmap,NSPoint(x:term.padX-1,y:otherY),equals:theme.bg)
+            try pixel(bitmap,NSPoint(x:600,y:otherY+height),equals:theme.bg)
+            XCTAssertEqual(term.findStep(1),2)
+            let next = try image(term,name:"component-terminal-find-next-"+theme.id)
+            try pixel(next,NSPoint(x:600,y:currentY),equals:TerminalFindStyle.all,over:theme.bg)
+            try pixel(next,NSPoint(x:600,y:otherY),equals:TerminalFindStyle.current,over:theme.bg)
+            term.findClear()
+            let cleared = try image(term,name:"component-terminal-find-clear-"+theme.id)
+            try pixel(cleared,NSPoint(x:600,y:currentY),equals:theme.bg)
+        }
+    }
+    func testFirstSearchCanReachHistoryBeforeTheFirstDrawAndRetainsItsAbsoluteRow() throws {
+        let vt = try XCTUnwrap(hb_vt_new(6,50,100)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:500,height:28+term.cellSizePx().height*6)
+        feed((0..<60).map { $0 == 0 ? "Needle oldest" : "row \($0)" }.joined(separator:"\r\n"),vt)
+        XCTAssertEqual(term.findSet("Needle"),1)
+        XCTAssertEqual(term.scrollOff,Int(hb_vt_scrollback_count(vt)))
+        XCTAssertTrue((term.accessibilityValue() as? String)?.contains("Needle oldest") ?? false)
+        feed("\r\nnew output",vt)
+        let info = term.visualInfo
+        XCTAssertEqual(info["findCurrent"] as? Int,1)
+        XCTAssertEqual((info["matchingRows"] as? [[String:Any]])?.first?["state"] as? Int,2)
+        XCTAssertTrue((term.accessibilityValue() as? String)?.contains("Needle oldest") ?? false)
+    }
+    func testDefaultAndExplicitForegroundFollowActualCoreAttributes() throws {
+        let vt = try XCTUnwrap(hb_vt_new(2,80,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:700,height:200)
+        feed("plain\u{1b}[2m dim\u{1b}[0m\u{1b}[31m red\u{1b}[0m",vt)
+        for theme in TermTheme.all {
+            term.theme = theme
+            let row = try XCTUnwrap(term.renderedRow(0))
+            XCTAssertEqual(row.runs.first?.color,theme.fg)
+            var actual = hb_cell()
+            XCTAssertTrue(hb_vt_get_cell(vt,0,6,&actual))
+            let dim = actual.attrs & UInt16(HB_ATTR_DIM) != 0
+            let expected = dim ? Theme.RGBA(r:theme.fg.r*0.55,g:theme.fg.g*0.55,b:theme.fg.b*0.55) : theme.fg
+            // Existing native core does not expose SGR2/DIM. Do not fake it in UI.
+            XCTAssertEqual(row.runs.first { $0.text.string.contains("dim") }?.color,expected)
+            XCTAssertEqual(row.runs.first { $0.text.string.contains("red") }?.color,theme.ansi[1])
+        }
+    }
+}
