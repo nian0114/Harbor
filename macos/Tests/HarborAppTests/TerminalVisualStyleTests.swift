@@ -8,10 +8,20 @@ final class TerminalVisualStyleTests: XCTestCase {
     private func feed(_ text:String, _ vt:OpaquePointer) {
         text.withCString { hb_vt_feed(vt,$0,text.utf8.count) }
     }
-    private func image(_ term:TerminalView, name:String) throws -> NSBitmapImageRep {
-        let canvas = try XCTUnwrap(UICaptureBitmap(width:Int(term.bounds.width),height:Int(term.bounds.height)))
-        canvas.paint(term,in:term.bounds)
-        let data = try XCTUnwrap(canvas.png)
+    private func image(_ term:TerminalView, name:String, scale:Int = 1) throws -> NSBitmapImageRep {
+        // A detached view cache follows whichever monitor is currently primary.
+        // Draw the actual renderer into an explicit sRGB backing scale so a 1pt
+        // outline is not silently resampled from a Retina cache into one pixel.
+        let width = Int(term.bounds.width)*scale, height = Int(term.bounds.height)*scale
+        let space = try XCTUnwrap(CGColorSpace(name:CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,space:space,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.translateBy(x:0,y:CGFloat(height)); context.scaleBy(x:CGFloat(scale),y:-CGFloat(scale))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext:context,flipped:true)
+        term.draw(term.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        let bitmap = NSBitmapImageRep(cgImage:try XCTUnwrap(context.makeImage()))
+        let data = try XCTUnwrap(bitmap.representation(using:.png,properties:[:]))
         if let dir = ProcessInfo.processInfo.environment["HARBOR_COMPONENT_SHOTS"] {
             try FileManager.default.createDirectory(atPath:dir,withIntermediateDirectories:true)
             try data.write(to:URL(fileURLWithPath:dir).appendingPathComponent(name+".png"))
@@ -66,6 +76,10 @@ final class TerminalVisualStyleTests: XCTestCase {
             try pixel(bitmap,NSPoint(x:term.padX-1,y:currentY),equals:TerminalFindStyle.outline,over:theme.bg)
             try pixel(bitmap,NSPoint(x:term.padX-1,y:otherY),equals:theme.bg)
             try pixel(bitmap,NSPoint(x:600,y:otherY+height),equals:theme.bg)
+            let retina = try image(term,name:"component-terminal-find-retina-"+theme.id,scale:2)
+            try pixel(retina,NSPoint(x:1200,y:currentY*2),equals:TerminalFindStyle.current,over:theme.bg)
+            try pixel(retina,NSPoint(x:1200,y:otherY*2),equals:TerminalFindStyle.all,over:theme.bg)
+            try pixel(retina,NSPoint(x:(term.padX-0.5)*2,y:currentY*2),equals:TerminalFindStyle.outline,over:theme.bg)
             XCTAssertEqual(term.findStep(1),2)
             let next = try image(term,name:"component-terminal-find-next-"+theme.id)
             try pixel(next,NSPoint(x:600,y:currentY),equals:TerminalFindStyle.all,over:theme.bg)
