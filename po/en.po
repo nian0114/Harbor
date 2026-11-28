@@ -6272,14 +6272,23 @@ msgstr "TOTP two-factor status needs confirmation"
 msgid "TOTP 两步验证未开启"
 msgstr "TOTP two-factor authentication is off"
 
-msgid "TOTP 两步验证已开启"
-msgstr "TOTP two-factor authentication is on"
-
 msgid "两步验证（需确认状态）"
 msgstr "Two-factor authentication (confirm status)"
 
 msgid "请重新登录以确认两步验证状态，再管理两步验证。"
 msgstr "Sign in again to confirm your two-factor status before managing it."
+
+msgid "上次同步"
+msgstr "Last synced"
+
+msgid "同步范围已保存：%@ %@；同步结果请查看账号状态。"
+msgstr "Sync scope saved: %@ %@. Check your account status for sync results."
+
+msgid "未知平台"
+msgstr "Unknown platform"
+
+msgid "吊销设备 %@"
+msgstr "Revoke device %@"
 
 msgid "请先离线保存恢复码，并完成三词确认。"
 msgstr "Save your recovery words offline, then confirm the three requested words."
@@ -6295,3 +6304,9 @@ msgstr "Recovery words copied. Keep a safe offline copy."
 
 msgid "复制失败，请离线抄写恢复码。"
 msgstr "Copy failed. Write down your recovery words offline."
+
+msgid "开启"
+msgstr "On"
+
+msgid "TOTP 两步验证已开启"
+msgstr "TOTP two-factor authentication is on"

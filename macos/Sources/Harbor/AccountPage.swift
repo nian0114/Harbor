@@ -183,6 +183,7 @@ final class AccountPage: NSView {
         srvE.stringValue = svc.server ?? Self.defaultServer
         p.append(loginField(L("服务器"), srvE, placeholder: Self.defaultServer))
         p.append(loginField(L("邮箱"), emE, placeholder: "nian@harbor.dev"))
+        emE.setAccessibilityIdentifier("account-email")
         p.append(loginField(L("主密码"), pwE, placeholder: L("经 Argon2id 派生主密钥")))
         let tr = loginField(L("TOTP 验证码"), totpE, placeholder: "123 456")
         totpRow = tr
@@ -192,7 +193,8 @@ final class AccountPage: NSView {
         p.append(errL)
         let row = NSStackView()
         row.orientation = .horizontal; row.spacing = 9
-        let login = hbtn(L("登录并同步"), style: .primary, icon: "key", act: #selector(doLogin))
+        let login = hbtn(L("登录并同步"), style: .primary, icon: "lock", act: #selector(doLogin))
+        login.setAccessibilityIdentifier("account-signin")
         login.keyEquivalent = "\r"
         row.addArrangedSubview(login)
         row.addArrangedSubview(hbtn(L("注册新账号"), act: #selector(openRegister)))
@@ -271,7 +273,7 @@ final class AccountPage: NSView {
         sub = AccountStatusText.totp(svc.totpStatus) + " · " + sub
         if svc.lastSync > 0 {
             let df = DateFormatter(); df.dateFormat = "MM-dd HH:mm:ss"
-            sub += " · " + df.string(
+            sub += " · " + L("上次同步") + " " + df.string(
                 from: Date(timeIntervalSince1970:
                            TimeInterval(svc.lastSync)))
         }
@@ -303,56 +305,18 @@ final class AccountPage: NSView {
                 refreshDevices()
             }
         }
-        let df = DateFormatter(); df.dateFormat = "MM-dd HH:mm"
-        for (index, d) in devices.enumerated() {
-            if index > 0 {
-                let sep = NSView()
-                sep.wantsLayer = true
-                sep.layer?.hbBg = "rowLine"
-                sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
-                acct.append(sep)
+        let deviceRows = VFlippedStack()
+        deviceRows.orientation = .vertical; deviceRows.alignment = .leading; deviceRows.spacing = 0
+        for (index, device) in devices.enumerated() {
+            let row = AccountDeviceRow(device: device, last: index == devices.count-1) { [weak self] in
+                guard let self, self.devices.contains(where: { $0.id == device.id }) else { return }
+                self.openRevoke(device.id, device.name.isEmpty ? device.id : device.name)
             }
-            let row = NSStackView()
-            row.orientation = .horizontal; row.spacing = 11
-            row.alignment = .centerY
-            let info = NSStackView()
-            info.orientation = .vertical; info.spacing = 2
-            info.alignment = .leading
-            let nameRow = NSStackView()
-            nameRow.orientation = .horizontal; nameRow.spacing = 6
-            nameRow.alignment = .centerY
-            nameRow.addArrangedSubview(label(
-                d.name.isEmpty ? L("设备") : d.name, 13, bold: true))
-            if d.current {
-                let tag = hbTagLabel(L("当前"))
-                tag.translatesAutoresizingMaskIntoConstraints = false
-                tag.widthAnchor.constraint(equalToConstant: tag.frame.width).isActive = true
-                tag.heightAnchor.constraint(equalToConstant: 18).isActive = true
-                nameRow.addArrangedSubview(tag)
-            }
-            info.addArrangedSubview(nameRow)
-            let seen = d.lastSeen > 0
-                ? df.string(from: Date(
-                    timeIntervalSince1970: TimeInterval(d.lastSeen) / 1000))
-                : "—"
-            let dsub = label(
-                "\(d.platform.isEmpty ? "macos" : d.platform)" +
-                " · \(L("上次活动")) \(seen)", 11.5, dim: true)
-            dsub.hbText = "text3"
-            info.addArrangedSubview(dsub)
-            let icon = NSImageView(image: hbIcon(d.platform == "android" ? "phone" : "laptop",
-                                                size: 19, tint: Theme.dyn("text2")))
-            icon.setContentHuggingPriority(.required, for: .horizontal)
-            row.addArrangedSubview(icon)
-            row.addArrangedSubview(info)
-            row.addArrangedSubview(NSView())
-            if !d.current {
-                let b = hbtn(L("吊销"), style: .danger, sm: true, act: #selector(revokeBtn(_:)))
-                b.tag = index
-                row.addArrangedSubview(b)
-            }
-            acct.append(row)
+            row.translatesAutoresizingMaskIntoConstraints = false
+            deviceRows.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: deviceRows.widthAnchor).isActive = true
         }
+        acct.append(deviceRows)
 
         let sp = VPanel()
         sp.append(vPanelTitle(L("同步范围"), icon: "cloud"))
@@ -366,51 +330,20 @@ final class AccountPage: NSView {
             ("known",    L("Known Hosts")),
             ("settings", L("外观与设置")),
         ]
-        for (i, (key, ttl)) in scopes.enumerated() {
-            if i > 0 {
-                let sep = NSView()
-                sep.wantsLayer = true
-                sep.layer?.hbBg = "rowLine"
-                sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
-                sp.append(sep)
-            }
-            let row = NSStackView()
-            row.orientation = .horizontal; row.spacing = 8
-            row.alignment = .centerY
-            let l = label(ttl, 13); l.setContentHuggingPriority(
-                .defaultLow, for: .horizontal)
-            let sw = VSwitch(frame: .zero)
-            sw.isOn = svc.scopeGet(key)
-            sw.target = self
-            sw.action = #selector(scopeSw(_:))
-            sw.identifier = NSUserInterfaceItemIdentifier(key)
-            sw.translatesAutoresizingMaskIntoConstraints = false
-            sw.widthAnchor.constraint(equalToConstant: 38).isActive = true
-            sw.heightAnchor.constraint(equalToConstant: 22).isActive = true
-            row.addArrangedSubview(l); row.addArrangedSubview(sw)
-            sp.append(row)
+        let scopeRows = VFlippedStack()
+        scopeRows.orientation = .vertical; scopeRows.alignment = .leading; scopeRows.spacing = 0
+        for (key, title) in scopes {
+            let row = AccountScopeRow(title: title, key: key, on: svc.scopeGet(key), last: false) { [weak self] sw in self?.scopeSw(sw) }
+            row.translatesAutoresizingMaskIntoConstraints = false
+            scopeRows.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: scopeRows.widthAnchor).isActive = true
         }
-        let hsep = NSView()
-        hsep.wantsLayer = true
-        hsep.layer?.hbBg = "rowLine"
-        hsep.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        sp.append(hsep)
-        let hrow = NSStackView()
-        hrow.orientation = .horizontal; hrow.spacing = 8
-        hrow.alignment = .centerY
-        let hl = label(L("Shell History（暂不支持同步）"), 13)
-        hl.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let hsw = VSwitch(frame: .zero)
-        hsw.isEnabled = false
-        hsw.toolTip = L("仅在本地记录，暂不参与账号同步")
-        hsw.setAccessibilityIdentifier("sync-scope-history")
-        hsw.setAccessibilityLabel(L("Shell History（暂不支持同步）"))
-        hsw.alphaValue = 0.45
-        hsw.translatesAutoresizingMaskIntoConstraints = false
-        hsw.widthAnchor.constraint(equalToConstant: 38).isActive = true
-        hsw.heightAnchor.constraint(equalToConstant: 22).isActive = true
-        hrow.addArrangedSubview(hl); hrow.addArrangedSubview(hsw)
-        sp.append(hrow)
+        let history = AccountScopeRow(title: L("Shell History（暂不支持同步）"), key: "history", on: false, enabled: false, last: true) { _ in }
+        history.toggle.toolTip = L("仅在本地记录，暂不参与账号同步")
+        history.translatesAutoresizingMaskIntoConstraints = false
+        scopeRows.addArrangedSubview(history)
+        history.widthAnchor.constraint(equalTo: scopeRows.widthAnchor).isActive = true
+        sp.append(scopeRows)
         sp.append(vHintBox(L("新设备登录同账号后自动拉取密文并在本地解密。忘记密码可用 24 词恢复码恢复；两者皆无则数据不可恢复（零知识代价）。")))
         append(VPanelColumns(left: acct, right: sp))
 
@@ -490,14 +423,13 @@ final class AccountPage: NSView {
         guard sw.isEnabled, let key = sw.identifier?.rawValue else { return }
         if !svc.setScope(key, sw.isOn) {
             sw.setOn(svc.scopeGet(key))
-            toast(L("同步范围未保存，请重试"))
+            OperationFeedback.info(L("同步范围未保存，请重试"), in: self, kind: .err)
+        } else {
+            toast(String(format: L("同步范围已保存：%@ %@；同步结果请查看账号状态。"),
+                key, sw.isOn ? L("开启") : L("关闭")))
         }
     }
     @objc private func syncNow() { svc.syncNow() }
-    @objc private func revokeBtn(_ b: NSButton) {
-        let d = devices[b.tag]
-        openRevoke(d.id, d.name.isEmpty ? d.id : d.name)
-    }
 
     private func refreshDevices() {
         svc.devices { [weak self] r in
@@ -974,66 +906,6 @@ final class AccountPage: NSView {
     }
     /// dev：弹 merge 询问
     func devMerge() { svc.confirmMerge(true) }
-}
-
-private final class E2eeBannerView: NSView {
-    private let grad = CAGradientLayer()
-    init(title: String, subtitle: String, actionTitle: String,
-         target: AnyObject, action: Selector) {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = 12
-        layer?.borderWidth = 1
-        layer?.masksToBounds = true
-        grad.startPoint = CGPoint(x: 0, y: 0.5)
-        grad.endPoint = CGPoint(x: 1, y: 0.5)
-        layer?.insertSublayer(grad, at: 0)
-        recolor()
-
-        let ico = NSImageView(image: hbIcon("lock", size: 22, tint: Theme.dyn("green")))
-        ico.setContentHuggingPriority(.required, for: .horizontal)
-        let t1 = NSTextField(labelWithString: title)
-        t1.font = .systemFont(ofSize: 13.5, weight: .bold)
-        t1.hbText = "text"
-        let t2 = NSTextField(wrappingLabelWithString: subtitle)
-        t2.font = .systemFont(ofSize: 12)
-        t2.hbText = "text2"
-        let txt = NSStackView(views: [t1, t2])
-        txt.orientation = .vertical; txt.spacing = 2; txt.alignment = .leading
-        let btn = HBtn(actionTitle, style: .gray, sm: true)
-        btn.target = target; btn.action = action
-        btn.translatesAutoresizingMaskIntoConstraints = false
-        btn.widthAnchor.constraint(equalToConstant: btn.intrinsicContentSize.width + 20).isActive = true
-        btn.heightAnchor.constraint(equalToConstant: 26).isActive = true
-        let row = NSStackView(views: [ico, txt, btn])
-        row.orientation = .horizontal; row.spacing = 12; row.alignment = .centerY
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
-        ])
-    }
-    required init?(coder: NSCoder) { nil }
-    override func layout() {
-        super.layout()
-        grad.frame = bounds
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        recolor()
-    }
-    private func recolor() {
-        if Theme.isDark {
-            grad.colors = [Theme.greenPillBg.color.cgColor, Theme.hintBlueBg.color.cgColor]
-            layer?.borderColor = Theme.hintBlueLine.color.cgColor
-        } else {
-            grad.colors = [Theme.RGBA(0xe9f8f0).color.cgColor, Theme.RGBA(0xe8f2fe).color.cgColor]
-            layer?.borderColor = Theme.RGBA(0xcdebd9).color.cgColor
-        }
-    }
 }
 
 private final class AcctAvatarView: NSView {
