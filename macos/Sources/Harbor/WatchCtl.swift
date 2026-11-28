@@ -156,6 +156,13 @@ enum WatchCtl {
                defaultOn(isSSH: false) ? L("开启") : L("关闭"),
                WatchSettings.bool_("watch_idle", false) ? L("开启") : L("关闭"))
     }
+    static func signalDescription(on: Bool, signals: UInt32) -> String {
+        guard on else { return L("关") }
+        let names: [(UInt32, String)] = [(SIG_EOF, "EOF"), (SIG_OSC133, "OSC133"),
+            (SIG_RULES, L("输出规则")), (SIG_IDLE, L("空闲兜底")), (SIG_TERMNOTIFY, L("终端通知"))]
+        let enabled = names.filter { signals & $0.0 != 0 }.map { $0.1 }
+        return enabled.isEmpty ? L("无启用信号") : enabled.joined(separator: " + ")
+    }
 
     /// 构建 cfg（调用方用完须 hb_watch_cfg_free_swift）。
     static func buildCfg(hostId: String?,

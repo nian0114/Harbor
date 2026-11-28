@@ -6362,3 +6362,15 @@ msgstr " — Inferred idle (low confidence); check the task status"
 #: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
 msgid " — 请确认会话状态"
 msgstr " — Check the session status"
+
+#: macos/Sources/Harbor/WatchCtl.swift
+msgid "空闲兜底"
+msgstr "Idle fallback"
+
+#: macos/Sources/Harbor/WatchCtl.swift
+msgid "无启用信号"
+msgstr "No signals enabled"
+
+#: macos/Sources/Harbor/WatchCtl.swift
+msgid "输出规则"
+msgstr "Output rules"

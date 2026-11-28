@@ -200,6 +200,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         if b.state == .on { leaf.watchSignals |= bit }
         else { leaf.watchSignals &= ~bit }
         leaf.applyWatch()
+        refreshEye()
     }
 
     // -- 规则文本：合法 → 存 strv + 重挂；非法 → 行号报错不存 --
