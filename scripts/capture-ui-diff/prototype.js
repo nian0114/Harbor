@@ -61,6 +61,9 @@ async ({ id, mode, advance, findLines }) => {
     fill('[data-filt="find"]', query);
   };
   const steps = {
+    // Internal supplemental references; the published matrix remains 135 scenes.
+    146: connect,
+    147: async () => { await connect(); A.connHideLog(tab().id); },
     1: () => section("hosts"),
     2: () => section("hosts"),
     3: () => section("hosts"),
