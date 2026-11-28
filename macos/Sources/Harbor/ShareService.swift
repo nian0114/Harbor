@@ -227,8 +227,13 @@ final class ShareService {
         }
         // 一个 session 同时只允许一个 owner ctx（重复 start 复用既有
         // share；否则旧 ctx 失联，tab 关闭时按 sess 反查只剩最后一个）。
-        if let existing = bySess[ObjectIdentifier(sess)] {
-            cb?(existing, nil); return
+        if let existing = bySess[ObjectIdentifier(sess)], let pending = owners[existing] {
+            if pending.active { cb?(existing, nil) }
+            else if let cb {
+                let previous = pending.cb
+                pending.cb = { id, error in previous?(id, error); cb(id, error) }
+            }
+            return
         }
         var vk = [UInt8](repeating: 0, count: 32)
         guard account.copyKey(&vk) else {

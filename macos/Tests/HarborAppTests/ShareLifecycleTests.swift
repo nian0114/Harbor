@@ -61,12 +61,18 @@ final class ShareLifecycleTests: XCTestCase {
             XCTAssertNil(sid); XCTAssertNotNil(error); startErrors += 1
         }
         let id = try XCTUnwrap(service.shareForSession(session))
+        var duplicateResults = 0
+        service.start(sess: session, title: "Duplicate", host: "localhost", mode: HB_SHARE_COLLAB) { sid, error in
+            XCTAssertNil(sid); XCTAssertNotNil(error); duplicateResults += 1
+        }
+        XCTAssertEqual(duplicateResults, 0)
         XCTAssertFalse(service.sessionShared(session))
         XCTAssertEqual(requests.map { $0.0 }, ["POST"])
         service.stop(id) { stopResults.append($0) }
         service.stop(id) { stopResults.append($0) }
         XCTAssertNil(service.shareForSession(session))
         XCTAssertEqual(startErrors, 1)
+        XCTAssertEqual(duplicateResults, 1)
         XCTAssertTrue(stopResults.isEmpty)
         XCTAssertEqual(requests.map { $0.0 }, ["POST"])
         requests[0].2?(200, nil)
