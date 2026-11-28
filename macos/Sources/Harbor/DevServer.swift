@@ -1031,6 +1031,13 @@ final class DevServer {
                 }
                 item["marginRect"] = NSStringFromRect(pane.superview?.bounds ?? .zero)
             }
+            if let row = view as? ForwardTableRow {
+                item["header"] = row.isHeader; item["last"] = row.isLast
+                item["columns"] = row.cells.map { NSStringFromRect($0.frame) }
+                item["contentFrames"] = row.contents.map { NSStringFromRect($0.convert($0.bounds, to: nil)) }
+                item["actionWidth"] = ForwardTableRow.actionWidth
+            }
+            if let toggle = view as? NSSwitch { item["on"] = toggle.state == .on }
             if let surface = view as? RdFrameSurface {
                 item["focused"] = surface.focused
                 item["cornerRadius"] = surface.layer?.cornerRadius ?? 0

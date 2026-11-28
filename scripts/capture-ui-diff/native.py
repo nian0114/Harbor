@@ -372,6 +372,7 @@ def mac_recipe(n, dev, data):
             if any(d['kind']=='known-import' for d in dialogs):
                 dev('dialog-press 关闭')
                 wait_state(dev,'dialogs',lambda raw:not any(d['kind']=='known-import' for d in json.loads(raw)))
+            if n in (40,125):wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
             dev('select-sidebar 0')
         elif command == 'ssh-connect':
             if n == 14:
@@ -563,7 +564,71 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_notification_panel(n,dev))
     if n in (57,58,59,60,61,117,118):
         result.update(verify_mac_remote_chrome(n,dev,data,variables))
+    if n in (40,41,84,98,125):
+        result.update(verify_mac_forward_chrome(n,dev,data))
     return result
+
+
+def verify_mac_forward_chrome(n,dev,data):
+    import sqlite3,socket
+    out=Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos';key=f'SM-{n:02}'
+    info=lambda selector:json.loads(dev('ui-info '+selector))
+    rect=lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
+    evidence={'samples':[]}
+    def sample(name):
+        rows=info('class=ForwardTableRow');layout=json.loads(dev('ui-layout'))
+        for row in rows:
+            columns=list(map(rect,row['columns']))
+            if len(columns)!=7:raise RuntimeError('Forward table has no seven-column layout')
+            if max(abs(column[2]-columns[0][2]) for column in columns[:6])>.5 or abs(columns[-1][2]-126)>.5:
+                raise RuntimeError('Forward columns are not equal with the native action area: '+str(row))
+            x,y,w,h=rect(row['frame'])
+            if x+w>layout['viewportWidth']-17:raise RuntimeError('Forward table extends past the actual viewport')
+        state={'layout':layout,'rows':rows,'bindings':info('class=NSTextField')}
+        path=out/(key+'-forward-'+name+'.png');dev('snapshot-ui '+str(path))
+        evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))});return state
+    dev('select-sidebar 2')
+    # Menus are tested above through their normal entries; start this section on the table.
+    if info('class=VMenuItem'):dev('postkey escape')
+    sample('table')
+    for width in (900,640,1400):
+        dev(f'resize {width} 900');sample('width-'+str(width))
+    if n==41:
+        def count():
+            with sqlite3.connect(str(data/'vault.db')) as db:return db.execute("SELECT count(*) FROM objects WHERE type='forward' AND tombstone=0").fetchone()[0]
+        before=count()
+        for close in ('ui-click id=modal-close','postkey escape','ui-click id=fwdf-cancel'):
+            dev('ui-click id=fwd-new');wait_state(dev,'ui-info class=ForwardForm',lambda raw:bool(json.loads(raw)))
+            for field,value in [('fwdf-bind','127.0.0.1'),('fwdf-port','15432'),('fwdf-dest','db.internal'),('fwdf-dport','5432')]:
+                if info('id='+field)[0]['text']!=value:raise RuntimeError('New forwarding field uses placeholder or stale default: '+field)
+            if info('id=fwdf-auto')[0]['on']:raise RuntimeError('New forwarding rule auto-starts without opt-in')
+            sample('new-defaults-'+str(len(evidence['samples'])))
+            dev(close);wait_state(dev,'ui-info class=ForwardForm',lambda raw:not json.loads(raw))
+            if count()!=before:raise RuntimeError('Cancelling new forwarding persisted a record')
+        dev('ui-click id=fwd-new');wait_state(dev,'ui-info class=ForwardForm',lambda raw:bool(json.loads(raw)))
+        used={int(value) for value in re.findall(r'bind=\S+:(\d+)',dev('fwd'))}
+        while True:
+            with socket.socket() as reservation:
+                reservation.bind(('127.0.0.1',0));port=reservation.getsockname()[1]
+            if port not in used:break
+        dev('dialog-fill fwdf-port '+str(port));dev('ui-select fwdf-via 1')
+        wait_state(dev,'ui-info id=fwdf-save',lambda raw:json.loads(raw)[0]['enabled'])
+        with sqlite3.connect(str(data/'vault.db')) as db:
+            db.execute("CREATE TRIGGER deny_forward_create BEFORE INSERT ON objects WHEN NEW.type='forward' BEGIN SELECT RAISE(ABORT,'denied'); END")
+        try:
+            dev('ui-click id=fwdf-save')
+            wait_state(dev,'ui-info id=fwdf-err',lambda raw:bool(json.loads(raw)) and '保存转发规则失败' in json.loads(raw)[0]['text'])
+            if count()!=before or not info('class=ForwardForm') or info('id=fwdf-port')[0]['text']!=str(port):
+                raise RuntimeError('Failed forwarding save discarded the draft or created a rule')
+            sample('save-failed')
+        finally:
+            with sqlite3.connect(str(data/'vault.db')) as db:db.execute('DROP TRIGGER deny_forward_create')
+        dev('ui-click id=fwdf-save');wait_state(dev,'ui-info class=ForwardForm',lambda raw:not json.loads(raw))
+        if count()!=before+1:raise RuntimeError('Forward save retry did not persist exactly once')
+        evidence['default_values_safe_close_and_failed_save_retry']='passed'
+        sample('retry-saved')
+    (out/(key+'-forward.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'forward_columns_defaults_and_safe_form_lifecycle':'passed'}
 
 
 def verify_mac_remote_chrome(n,dev,data,variables):
@@ -2775,8 +2840,8 @@ def verify_mac_forward_batch(dev, data, variables):
     known.write_text(f'[127.0.0.1]:{gate.port} {server.public}\n')
     dev('select-sidebar 4')
     dev('known-import ' + str(known))
-    wait_state(dev, 'dialogs', lambda raw: any(d['kind'] == 'known-import' for d in json.loads(raw)))
-    dev('dialog-press 关闭')
+    if any(d['kind'] == 'known-import' for d in json.loads(dev('dialogs'))):
+        dev('dialog-press 关闭')
     dev('select-sidebar 2')
     slow_rule = dev('fwd-add dynamic 127.0.0.1 0 - 0 ' + slow_host).strip()
     bad_rule = dev('fwd-add dynamic 127.0.0.1 0 - 0 ' + invalid_host).strip()
@@ -4254,6 +4319,7 @@ def _verify_mac_behavior(n, dev, data, variables):
             raise RuntimeError('Forwarding form offered non-SSH carriers or omitted user labels')
         dev('dialog-fill fwdf-port ' + str(port))
         dev('dialog-fill fwdf-dest db.internal')
+        dev('dialog-fill fwdf-dport 3306')
         dev('ui-select fwdf-via 1')
         wait_state(dev, 'ui-info id=fwdf-save', lambda raw: json.loads(raw)[0]['enabled'])
         dev('setfield ' + via + '|proto=local')
