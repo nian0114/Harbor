@@ -507,6 +507,14 @@ final class DevServer {
             if let w = selTab as? WsTab,
                let g = w.badgeGlyph { return "badge=\(g.0)" }
             return "badge=\(selTab?.watchBadge ?? "none")"
+        case "watch-state":
+            guard let leaf = devActiveLeaf() ?? selTab else { return "ERR no terminal" }
+            let state: [String: Any] = ["enabled": leaf.watchOn, "signals": leaf.watchSignals,
+                "badge": leaf.watchBadge ?? "", "badgeRevision": leaf.watchBadgeRevision,
+                "ssh": leaf.isSSHLeaf, "defaultSSH": WatchCtl.defaultOn(isSSH: true),
+                "defaultLocal": WatchCtl.defaultOn(isSSH: false), "policy": WatchCtl.defaultPolicyDescription,
+                "globalRules": WatchSettings.strv("watch_rules")]
+            return (try? JSONSerialization.data(withJSONObject: state)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         case "watch-test": return cmdWatchTest(arg)
         case "watch-install":
             // 本地 OSC133 集成安装；$HOME 由进程环境决定（测试可换临时 HOME）
@@ -933,6 +941,10 @@ final class DevServer {
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if let button = view as? NSButton, view.accessibilityIdentifier().hasPrefix("watch-") {
+                item["state"] = button.state.rawValue
+                item["enabled"] = button.isEnabled
+            }
             if view.accessibilityIdentifier().hasPrefix("sftp-") || view is HostItem || view is TransferQueueDock {
                 item["backgroundColor"] = colorHex(view.layer?.backgroundColor)
                 item["cornerRadius"] = view.layer?.cornerRadius ?? 0
