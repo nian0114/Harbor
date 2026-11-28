@@ -375,7 +375,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
 
     let container = NSView()
     private let selectView = NSView()
-    private let connView = NSView()
+    private let connView = SftpConnectionPage()
     private let browseView = NSView()
 
     // select
@@ -386,13 +386,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     var ctl: ConnCtl?
     var connHostId: String?
     private var connHead: [NSView] = []
-    private var logBox: NSStackView?
-    private var logScroll: NSScrollView?
-    private var logWrap: NSView?
     private var hideLogBtn: HBtn?
     private var logHidden = false
-    private var logTop: NSLayoutConstraint?
-    private var logHeight: NSLayoutConstraint?
     private var hadError = false
     private var editBtn: HBtn?
     var transferUser: String {
@@ -624,11 +619,13 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     // ---------- conn（prototype sftpConnectPanel） ----------
     private func buildConn() {
         connView.wantsLayer = true
-        connView.layer?.hbBg = "card"
+        connView.layer?.hbBg = "content"
         // head：os tile + name + sub + 隐藏日志（居中 max 430）
-        let head = NSView()
-        head.translatesAutoresizingMaskIntoConstraints = false
-        connView.addSubview(head)
+        let head = connView.header
+        head.setAccessibilityIdentifier("sftp-conn-head-\(side)")
+        connView.setAccessibilityIdentifier("sftp-conn-scroll-\(side)")
+        connView.logCard.setAccessibilityIdentifier("sftp-conn-log-\(side)")
+        connView.actions.setAccessibilityIdentifier("sftp-conn-actions-\(side)")
         connHead.append(head)
         let hb = HBtn(L("隐藏日志"), style: .gray, sm: true)
         hb.target = self
@@ -639,61 +636,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         head.addSubview(hb)
         sizeBtn(hb, sm: true)
         NSLayoutConstraint.activate([
-            head.topAnchor.constraint(equalTo: connView.topAnchor,
-                                      constant: 40),
-            head.centerXAnchor.constraint(equalTo: connView.centerXAnchor),
-            head.heightAnchor.constraint(equalToConstant: 34),
             hb.trailingAnchor.constraint(equalTo: head.trailingAnchor),
             hb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
         ])
-        pinCenterWidth(head, in: connView)
-        // log：灰底圆角盒（prototype connect-log）
-        let wrap = NSView()
-        wrap.wantsLayer = true
-        wrap.layer?.hbBg = "subtle"
-        wrap.layer?.cornerRadius = 10
-        wrap.translatesAutoresizingMaskIntoConstraints = false
-        connView.addSubview(wrap)
-        logWrap = wrap
-        let scr = NSScrollView()
-        scr.translatesAutoresizingMaskIntoConstraints = false
-        scr.hasVerticalScroller = false
-        scr.drawsBackground = false
-        scr.contentView.drawsBackground = false
-        scr.scrollerStyle = .overlay
-        wrap.addSubview(scr)
-        logScroll = scr
-        let lb = FlippedStack()
-        lb.orientation = .vertical
-        lb.alignment = .leading
-        lb.spacing = 6
-        lb.edgeInsets = NSEdgeInsets(top: 16, left: 18,
-                                     bottom: 16, right: 18)
-        lb.translatesAutoresizingMaskIntoConstraints = false
-        scr.documentView = lb
-        logBox = lb
-        let top = wrap.topAnchor.constraint(equalTo: head.bottomAnchor,
-                                            constant: 30)
-        let h = wrap.heightAnchor.constraint(equalToConstant: 200)
-        logTop = top
-        logHeight = h
-        NSLayoutConstraint.activate([
-            top, h,
-            wrap.centerXAnchor.constraint(equalTo: connView.centerXAnchor),
-            scr.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
-            scr.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
-            scr.topAnchor.constraint(equalTo: wrap.topAnchor),
-            scr.bottomAnchor.constraint(equalTo: wrap.bottomAnchor),
-            lb.leadingAnchor.constraint(equalTo: scr.leadingAnchor),
-            lb.trailingAnchor.constraint(equalTo: scr.trailingAnchor),
-            lb.topAnchor.constraint(equalTo: scr.topAnchor),
-            lb.widthAnchor.constraint(equalTo: scr.widthAnchor),
-        ])
-        pinCenterWidth(wrap, in: connView)
-        // 按钮行：关闭 …（编辑主机）… 重新开始
-        let foot = NSView()
-        foot.translatesAutoresizingMaskIntoConstraints = false
-        connView.addSubview(foot)
+        let foot = connView.actions
         let cb = HBtn(L("关闭"), style: .gray)
         cb.target = self
         cb.action = #selector(connClose)
@@ -718,12 +664,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         foot.addSubview(rb)
         sizeBtn(rb, sm: false)
         NSLayoutConstraint.activate([
-            foot.topAnchor.constraint(equalTo: scr.bottomAnchor,
-                                      constant: 18),
-            foot.centerXAnchor.constraint(equalTo: connView.centerXAnchor),
-            foot.heightAnchor.constraint(equalToConstant: 32),
-            foot.bottomAnchor.constraint(
-                lessThanOrEqualTo: connView.bottomAnchor, constant: -12),
             cb.leadingAnchor.constraint(equalTo: foot.leadingAnchor),
             cb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
             eb.leadingAnchor.constraint(equalTo: cb.trailingAnchor,
@@ -731,20 +671,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             eb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
             rb.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
             rb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
-        ])
-        pinCenterWidth(foot, in: connView)
-    }
-    /// prototype max-width:430 居中列：宽 430，窄 pane 时随 pane 收缩。
-    private func pinCenterWidth(_ v: NSView, in parent: NSView) {
-        let w = v.widthAnchor.constraint(equalToConstant: 430)
-        // AppKit includes even hidden connection cards in the window's
-        // automatic minimum size. This is a preference, not a 916pt minimum
-        // for the two selection panes (2 * (430 + 28)).
-        w.priority = .init(249)
-        NSLayoutConstraint.activate([
-            w,
-            v.widthAnchor.constraint(lessThanOrEqualTo: parent.widthAnchor,
-                                     constant: -28),
         ])
     }
     private func sizeBtn(_ b: HBtn, sm: Bool) {
@@ -756,17 +682,12 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private func connReset() {
         hadError = false
         editBtn?.isHidden = connHostId == nil
-        logBox?.arrangedSubviews.forEach {
-            logBox?.removeArrangedSubview($0); $0.removeFromSuperview()
-        }
+        connView.reset()
         logHidden = false
         setLogHidden(false)
     }
     private func setLogHidden(_ h: Bool) {
-        logScroll?.isHidden = h
-        logWrap?.isHidden = h
-        logTop?.constant = h ? 0 : 30
-        logHeight?.constant = h ? 0 : 200
+        connView.setLogsHidden(h)
         hideLogBtn?.titleText = h ? L("显示日志") : L("隐藏日志")
     }
     @objc private func toggleLog() {
@@ -798,25 +719,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         appendLog(line, err: mark == "e")
     }
     private func appendLog(_ line: String, err: Bool) {
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.spacing = 6
-        let ic = NSImageView(image: hbIcon(err ? "x" : "user",
-                            size: 11,
-                            tint: err ? Theme.red.color
-                                      : Theme.dyn("text2")))
-        let l = NSTextField(wrappingLabelWithString: line)
-        l.font = .systemFont(ofSize: 12.5)
-        l.hbText = err ? "red" : "text"
-        l.maximumNumberOfLines = 4
-        l.preferredMaxLayoutWidth = 370
-        row.addArrangedSubview(ic); row.addArrangedSubview(l)
-        logBox?.addArrangedSubview(row)
-        if let sv = logScroll {
-            sv.layoutSubtreeIfNeeded()
-            sv.documentView?.scroll(
-                NSPoint(x: 0, y: sv.documentView!.bounds.maxY))
-        }
+        connView.append(line, error: err)
     }
     func connSession(_ c: ConnCtl, _ s: Session) {
         sess = s
@@ -944,7 +847,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let head = connHead[0]
         head.subviews.filter { $0 !== hideLogBtn }
             .forEach { $0.removeFromSuperview() }
-        let tile = Palette.osTileView(osKey, size: 30)
+        let tile = Palette.osTileView(osKey, size: 38)
         tile.translatesAutoresizingMaskIntoConstraints = false
         head.addSubview(tile)
         let col = NSStackView()
@@ -952,7 +855,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         col.spacing = 1
         col.alignment = .leading
         let t = NSTextField(labelWithString: name)
-        t.font = .systemFont(ofSize: 13, weight: .bold)
+        t.font = .systemFont(ofSize: 14, weight: .bold)
+        t.lineBreakMode = .byTruncatingTail
         let s = NSTextField(labelWithString: sub)
         s.font = .systemFont(ofSize: 12)
         s.hbText = "text3"
@@ -965,6 +869,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             col.leadingAnchor.constraint(equalTo: tile.trailingAnchor,
                                          constant: 12),
             col.centerYAnchor.constraint(equalTo: head.centerYAnchor),
+            col.trailingAnchor.constraint(lessThanOrEqualTo: hideLogBtn!.leadingAnchor, constant: -8),
         ])
     }
 

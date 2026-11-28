@@ -6314,3 +6314,7 @@ msgstr "TOTP two-factor authentication is on"
 #: macos/Sources/Harbor/SSHConnectionProgress.swift
 msgid "等待"
 msgstr "Pending"
+
+#: macos/Sources/Harbor/SftpConnectionPage.swift
+msgid "正在建立 SFTP 会话…"
+msgstr "Establishing SFTP session…"
