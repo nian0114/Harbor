@@ -1031,6 +1031,19 @@ final class DevServer {
                 }
                 item["marginRect"] = NSStringFromRect(pane.superview?.bounds ?? .zero)
             }
+            if let surface = view as? RdFrameSurface {
+                item["focused"] = surface.focused
+                item["cornerRadius"] = surface.layer?.cornerRadius ?? 0
+                item["shadowRadius"] = surface.shadow?.shadowBlurRadius ?? 0
+                item["shadowOffsetY"] = surface.shadow?.shadowOffset.height ?? 0
+                item["shadowAlpha"] = (surface.shadow?.shadowColor as? NSColor)?.alphaComponent ?? 0
+                item["animations"] = surface.layer?.animationKeys() ?? []
+                item["masksToBounds"] = surface.layer?.masksToBounds ?? true
+            }
+            if let canvas = view as? RdCanvasView {
+                let rect = canvas.drawRect()
+                item["imageFrame"] = NSStringFromRect(canvas.convert(NSRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h), to: nil))
+            }
             if let terminal = view as? TerminalView { item.merge(terminal.appearanceInfo) { _, new in new } }
             if let button = view as? AppearanceThemeButton {
                 item["selected"] = button.state == .on

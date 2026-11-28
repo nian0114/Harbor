@@ -308,6 +308,7 @@ def mac_recipe(n, dev, data):
             dev('setsecret '+variables['rdp_host']+'|password|capture')
             dev('select-sidebar 0')
         elif command == 'rdp-connect':
+            wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
             dev('host-sel '+variables['rdp_host']);dev('ui-click id=drawer-connect')
         elif command == 'wait-rdp-connecting':
             wait_state(dev,'rd',lambda raw:json.loads(raw).get('useTunnel') and not json.loads(raw).get('connected'))
@@ -560,7 +561,111 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_tool_pages(n,dev,data,variables))
     if n in (18,69,70,133):
         result.update(verify_mac_notification_panel(n,dev))
+    if n in (57,58,59,60,61,117,118):
+        result.update(verify_mac_remote_chrome(n,dev,data,variables))
     return result
+
+
+def verify_mac_remote_chrome(n,dev,data,variables):
+    import io,sqlite3
+    from PIL import Image,ImageCms
+    out=Path(__file__).resolve().parents[2]/'.shots/ui-fixes-macos/macos'
+    key=f'SM-{n:02}';info=lambda sel:json.loads(dev('ui-info '+sel))
+    rect=lambda text:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',text)))
+    evidence={'samples':[]}
+    def inspect():
+        state={'layout':json.loads(dev('ui-layout')),'rd':json.loads(dev('rd'))}
+        if n==57:
+            state['log']=info('id=rd-stage-log')[0]
+            return state
+        state.update({'surface':info('class=RdFrameSurface')[0],'canvas':info('class=RdCanvasView')[0],
+                      'capabilities':info('id=rd-sec')[0],'quality':info('id=rd-quality')[0]})
+        surface=state['surface'];focused=surface['focused']
+        x,y,w,h=rect(state['canvas']['imageFrame']);sx,sy,sw,sh=rect(surface['frame'])
+        spread=2 if focused else 0
+        if max(abs(sx-x+spread),abs(sy-y+spread),abs(sw-w-spread*2),abs(sh-h-spread*2))>.5:
+            raise RuntimeError('Local remote frame no longer follows the actual framebuffer: '+str(state))
+        if surface['cornerRadius']!=(10 if focused else 8) or surface['shadowRadius']!=20 or surface['shadowOffsetY']!=-10 or abs(surface['shadowAlpha']-.5)>.001 or surface['animations'] or surface['masksToBounds']:
+            raise RuntimeError('Remote frame local radius/shadow/instant focus differs: '+str(surface))
+        if state['capabilities']['fontSize']!=12 or state['capabilities']['textColor']!='#7db8f2':
+            raise RuntimeError('Remote capability text lacks readable 12pt blue contrast')
+        if any(word in state['capabilities']['text'] for word in ('NLA','VncAuth','Tight','TLS')):
+            raise RuntimeError('The UI advertises a fixed backend description as negotiated capability')
+        return state
+    def sample(name):
+        state=inspect();path=out/(key+'-remote-'+name+'.png');dev('snapshot-ui '+str(path))
+        evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))});return state
+    evidence['initial']=inspect()
+    if n==57:
+        width=evidence['initial']['log']['alignmentWidth']
+        # Text field draws inside 18pt padding on each side of the 430pt card.
+        if abs(width-394)>1:raise RuntimeError('Connecting log is not inside the 430pt stage card: '+str(evidence['initial']['log']))
+    else:
+        sample('initial')
+        if n in (61,117):
+            state=evidence['initial']['rd']
+            if state['quality']!=2 or state['activeQuality']!=1 or '下次连接生效' not in state['qualityHint']:
+                raise RuntimeError('RDP quality incorrectly claims to reconfigure the current connection')
+        if n==59:
+            server=variables['vnc_server'];before=len(server.encoding_requests)
+            dev('ui-select rd-quality 2')
+            wait_state(dev,'rd',lambda raw:len(server.encoding_requests)>before)
+            enc=server.encoding_requests[-1]
+            if not all(code in enc for code in (16,5,0)) or 7 in enc:
+                raise RuntimeError('High VNC preset did not reach the actual RFB peer: '+str(enc))
+            if '已发送 VNC' not in json.loads(dev('rd'))['qualityHint']:raise RuntimeError('VNC has no request feedback')
+            evidence['vnc_high_actual_set_encodings']=enc
+            sample('vnc-quality-request')
+            dev('pal-open');wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('id')=='pal-field');sample('unfocused')
+            dev('postkey escape');wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('class')=='RdCanvasView')
+            focused=sample('focused')
+            path=out/(key+'-remote-native.png');window=dev.capture_native_window(path)
+            source=Image.open(path);profile=source.info.get('icc_profile');srgb=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+            original=ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+            image=ImageCms.profileToProfile(source.convert('RGB'),original,srgb,outputMode='RGB').resize((1400,900),Image.Resampling.LANCZOS)
+            dest=out/(key+'-remote-srgb.png');image.save(dest,icc_profile=srgb.tobytes())
+            x,y,w,h=rect(focused['canvas']['imageFrame']);point=(round(x-1),round(900-y-h/2));pixel=image.getpixel(point)
+            if max(abs(a-b) for a,b in zip(pixel,(47,124,246)))>3:raise RuntimeError('Actual WindowServer focus spread is absent: '+str((point,pixel)))
+            shade=image.getpixel((round(x-6),point[1]));evidence['system_pixels']={'focus':pixel,'shadow':shade,'native':str(path.relative_to(out.parents[2])),'srgb':str(dest.relative_to(out.parents[2])),'profile':ImageCms.getProfileDescription(original).strip()}
+            if sum(shade)>=sum((16,20,31))-2:raise RuntimeError('Remote shadow is absent outside the real frame: '+str(shade))
+            server.close()
+            wait_state(dev,'rd',lambda raw:not json.loads(raw)['connected'])
+            if '已连接' in json.loads(dev('rd'))['capabilities']:raise RuntimeError('Disconnected VNC retains a connected capability label')
+            sample('vnc-disconnected')
+        if n==117:
+            host=variables['rdp_host']
+            with sqlite3.connect(str(data/'vault.db')) as db:
+                db.execute(f"CREATE TRIGGER deny_remote_quality BEFORE UPDATE ON objects WHEN OLD.id='{host}' BEGIN SELECT RAISE(ABORT,'denied'); END")
+            try:
+                dev('ui-select rd-quality 0')
+                state=json.loads(dev('rd'))
+                if state['quality']!=2 or info('id=rd-quality')[0]['selected']!=2:raise RuntimeError('Failed quality save changed the live selection')
+                if not any('无法保存画质' in row['body'] for row in json.loads(dev('toast-state'))):raise RuntimeError('Quality save failure has no visible error')
+                sample('quality-save-failed')
+            finally:
+                with sqlite3.connect(str(data/'vault.db')) as db:db.execute('DROP TRIGGER deny_remote_quality')
+            for index in (0,1,2):
+                dev('ui-select rd-quality '+str(index));state=json.loads(dev('rd'))
+                if state['activeQuality']!=1:raise RuntimeError('RDP current preset changed before reconnect')
+            sample('quality-three-presets')
+            previous=json.loads(dev('state'));dev('tab-close '+str(previous['sel']))
+            wait_state(dev,'dialogs',lambda raw:any(d['kind']=='close-tab' for d in json.loads(raw)))
+            dev('postkey escape');wait_state(dev,'dialogs',lambda raw:not json.loads(raw))
+            cancelled=json.loads(dev('state'))
+            if [t['id'] for t in cancelled['tabs']] != [t['id'] for t in previous['tabs']] or not json.loads(dev('rd'))['connected']:
+                raise RuntimeError('Cancelling disconnect changed the live remote target')
+            evidence['native_disconnect_escape_preserves_actual_session']='passed'
+            dev('tab-close '+str(previous['sel']))
+            wait_state(dev,'dialogs',lambda raw:any(d['kind']=='close-tab' for d in json.loads(raw)));dev('dialog-press 关闭')
+            wait_state(dev,'state',lambda raw:len(json.loads(raw)['tabs'])==len(previous['tabs'])-1)
+            dev('connect '+host)
+            wait_state(dev,'rd',lambda raw:json.loads(raw).get('connected'))
+            state=json.loads(dev('rd'))
+            if state['quality']!=2 or state['activeQuality']!=2:raise RuntimeError('Saved RDP preset did not reach the new connection')
+            sample('rdp-reconnected-preset')
+            evidence['rdp_quality_failure_retry_and_next_connection']='passed'
+    (out/(key+'-remote.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'remote_local_chrome_and_protocol_quality_feedback':'passed'}
 
 
 def verify_mac_workspace_chrome(n, dev, data):

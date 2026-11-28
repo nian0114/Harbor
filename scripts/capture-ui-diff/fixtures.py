@@ -136,6 +136,7 @@ class VNC:
         self.listener=socket.socket();self.listener.bind(('127.0.0.1',0));self.listener.listen()
         self.listener.settimeout(.2);self.port=self.listener.getsockname()[1]
         self.sockets=[];self.width,self.height=1024,640
+        self.encoding_requests=[]
         threading.Thread(target=self.accept,daemon=True).start()
 
     def accept(self):
@@ -167,7 +168,8 @@ class VNC:
                 if kind==0:
                     read(3);pixel=read(16)
                 elif kind==2:
-                    read(1);read(struct.unpack('>H',read(2))[0]*4)
+                    read(1);count=struct.unpack('>H',read(2))[0]
+                    self.encoding_requests.append(list(struct.unpack('>'+str(count)+'i',read(count*4))))
                 elif kind==3:
                     read(9)
                     from PIL import Image,ImageDraw
