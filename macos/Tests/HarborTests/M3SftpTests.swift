@@ -3,6 +3,14 @@ import HarborKit
 
 /// M3 SFTP 纯逻辑：面包屑/路径拆分、RENAME 冲突名、mode 串、目录优先排序。
 final class M3SftpTests: XCTestCase {
+    func testFileKindUsesExtensionsButPreservesRealDirectoriesAndLinks() {
+        for (name, expected) in [("notes.md", "text"), ("app.TGZ", "archive"), ("compose.yml", "yaml"),
+                                 ("Makefile", "text"), ("unknown.blob", "file")] {
+            XCTAssertEqual(SftpKit.fileKind(name: name, isDirectory: false, isLink: false), expected)
+            XCTAssertEqual(SftpKit.fileKind(name: name, isDirectory: true, isLink: false), "folder")
+            XCTAssertEqual(SftpKit.fileKind(name: name, isDirectory: false, isLink: true), "link")
+        }
+    }
     // ---------- crumbs / parentDir ----------
     func testCrumbs() {
         XCTAssertEqual(SftpKit.crumbs("/").map(\.label), ["/"])

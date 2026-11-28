@@ -412,7 +412,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private var fwd: [String] = []
     private var items: [FsEntry] = []
     var shown: [FsEntry] = []
-    private var showHidden = false
+    private var showHidden = true
     private var loading = false
     private var listGen: UInt = 0
     private var gen: UInt = 0
@@ -469,7 +469,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     // ---------- select ----------
     private func buildSelect() {
         selectView.wantsLayer = true
-        selectView.layer?.hbBg = "card"
+        selectView.layer?.hbBg = "content"
         let head = NSTextField(labelWithString:
             L("选择主机") + " · " + (side == 0 ? L("左栏") : L("右栏")))
         head.font = .systemFont(ofSize: 13.5, weight: .bold)
@@ -579,31 +579,33 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             let row = NSStackView()
             row.orientation = .horizontal
             row.spacing = 12
-            row.edgeInsets = NSEdgeInsets(top: 10, left: 12,
-                                        bottom: 10, right: 12)
+            row.edgeInsets = .init()
             let tile = Palette.osTileView(
-                os.isEmpty || os == "auto" ? "generic" : os, size: 30)
+                os.isEmpty || os == "auto" ? "generic" : os, size: 38)
             tile.translatesAutoresizingMaskIntoConstraints = false
             row.addArrangedSubview(tile)
             let col = NSStackView()
             col.orientation = .vertical
-            col.spacing = 1
+            col.spacing = 0
             col.alignment = .leading
             let t = NSTextField(labelWithString: label)
-            t.font = .systemFont(ofSize: 13, weight: .medium)
+            t.font = .systemFont(ofSize: 14)
+            t.hbText = "text"
+            t.lineBreakMode = .byTruncatingTail
             let s = NSTextField(labelWithString: "ssh, \(us)")
-            s.font = .systemFont(ofSize: 11)
-            s.hbText = "text3"
+            s.font = .systemFont(ofSize: 14)
+            s.hbText = "text"
+            s.lineBreakMode = .byTruncatingTail
             col.addArrangedSubview(t); col.addArrangedSubview(s)
             row.addArrangedSubview(col)
             row.translatesAutoresizingMaskIntoConstraints = false
             b.addSubview(row)
             b.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                row.leadingAnchor.constraint(equalTo: b.leadingAnchor),
-                row.trailingAnchor.constraint(equalTo: b.trailingAnchor),
-                row.topAnchor.constraint(equalTo: b.topAnchor),
-                row.bottomAnchor.constraint(equalTo: b.bottomAnchor),
+                row.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 12),
+                row.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
+                row.topAnchor.constraint(equalTo: b.topAnchor, constant: 10),
+                row.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -10),
             ])
             b.identifier = .init(hb_obj_id(o).str)  // 存 host id
             selHostBtns.append(b)
@@ -969,11 +971,12 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     // ---------- browse 构建 ----------
     private func buildBrowse() {
         browseView.wantsLayer = true
-        browseView.layer?.hbBg = "card"
+        browseView.layer?.hbBg = "content"
         // head：tile + title + Filter + Actions▾（prototype sftp-head）
         let head = NSView()
         head.translatesAutoresizingMaskIntoConstraints = false
         browseView.addSubview(head)
+        head.setAccessibilityIdentifier("sftp-browse-head-\(side)")
         let tile = Palette.osTileView("generic", size: 30)
         tile.translatesAutoresizingMaskIntoConstraints = false
         headTile = tile
@@ -981,6 +984,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let t = NSTextField(labelWithString: "")
         t.font = .systemFont(ofSize: 13.5, weight: .bold)
         t.translatesAutoresizingMaskIntoConstraints = false
+        t.lineBreakMode = .byTruncatingTail
+        t.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        t.setAccessibilityIdentifier("sftp-title-\(side)")
         titleL = t
         head.addSubview(t)
         let fb = HBtn(L("Filter"), style: .ghost, sm: true, icon: "search")
@@ -1010,6 +1016,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             t.leadingAnchor.constraint(equalTo: tile.trailingAnchor,
                                        constant: 10),
             t.centerYAnchor.constraint(equalTo: head.centerYAnchor),
+            t.trailingAnchor.constraint(lessThanOrEqualTo: fb.leadingAnchor, constant: -10),
             mb.trailingAnchor.constraint(equalTo: head.trailingAnchor),
             mb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             fb.trailingAnchor.constraint(equalTo: mb.leadingAnchor,
@@ -1031,7 +1038,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         filterHeight = fr.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             fr.topAnchor.constraint(equalTo: head.bottomAnchor,
-                                    constant: 4),
+                                    constant: 12),
             fr.leadingAnchor.constraint(equalTo: browseView.leadingAnchor,
                                         constant: 14),
             fr.trailingAnchor.constraint(
@@ -1053,8 +1060,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             b.target = self
             b.action = sel
             b.translatesAutoresizingMaskIntoConstraints = false
-            b.widthAnchor.constraint(equalToConstant: 26).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            b.widthAnchor.constraint(equalToConstant: b.intrinsicContentSize.width).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 23).isActive = true
             b.setAccessibilityIdentifier(id)
             nav.addArrangedSubview(b)
             return b
@@ -1067,24 +1074,32 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         cb.spacing = 6
         cb.translatesAutoresizingMaskIntoConstraints = false
         crumbsBox = cb
-        nav.addArrangedSubview(cb)
+        let crumbScroll = SftpCrumbScroll(stack: cb)
+        crumbScroll.setAccessibilityIdentifier("sftp-crumb-scroll-\(side)")
+        crumbScroll.translatesAutoresizingMaskIntoConstraints = false
+        nav.addArrangedSubview(crumbScroll)
         NSLayoutConstraint.activate([
-            nav.topAnchor.constraint(equalTo: fr.bottomAnchor, constant: 4),
+            nav.topAnchor.constraint(equalTo: fr.bottomAnchor),
             nav.leadingAnchor.constraint(equalTo: browseView.leadingAnchor,
                                          constant: 16),
             nav.trailingAnchor.constraint(
-                lessThanOrEqualTo: browseView.trailingAnchor, constant: -16),
-            nav.heightAnchor.constraint(equalToConstant: 26),
+                equalTo: browseView.trailingAnchor, constant: -16),
+            nav.heightAnchor.constraint(equalToConstant: 23),
         ])
         // table
         let scr = NSScrollView()
         scr.translatesAutoresizingMaskIntoConstraints = false
         scr.hasVerticalScroller = true
+        scr.hasHorizontalScroller = true
+        scr.autohidesScrollers = true
+        scr.drawsBackground = true
+        scr.backgroundColor = Theme.dyn("content")
         scr.scrollerStyle = .overlay
+        scr.setAccessibilityIdentifier("sftp-files-scroll-\(side)")
         tableScroll = scr
         let cols: [(String, String, CGFloat, Bool)] = [
             ("name", L("Name"), 220, true),
-            ("mtime", L("修改时间"), 130, false),
+            ("mtime", L("修改时间"), 135, false),
             ("size", L("大小"), 85, false),
             ("kind", L("类型"), 75, false),
             ("mode", L("权限"), 105, false),
@@ -1108,7 +1123,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         table.rowHeight = SftpFileCell.rowHeight
         table.intercellSpacing = .zero
         table.selectionHighlightStyle = .none
-        table.backgroundColor = Theme.dyn("card")
+        table.backgroundColor = Theme.dyn("content")
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
         table.doubleAction = #selector(rowActivated)
@@ -1322,9 +1337,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             b.widthAnchor.constraint(
                 equalToConstant: b.intrinsicContentSize.width + 20)
                 .isActive = true
-            b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 23).isActive = true
             crumbsBox.addArrangedSubview(b)
         }
+        crumbsBox.enclosingScrollView?.needsLayout = true
         titleL?.stringValue = isLocal
             ? "Local · \(cwd ?? NSHomeDirectory())" : hname
         syncHeadTile()
@@ -1612,8 +1628,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                             dim: false)
         case "kind":
             return textCell(t, cid,
-                            e.isDir ? "folder" : e.isLink ? "link"
-                                  : "file",
+                            SftpKit.fileKind(name: e.name, isDirectory: e.isDir, isLink: e.isLink),
                             dim: true)
         case "mode":
             return textCell(t, cid, SftpKit.modeString(e.mode),
@@ -2015,13 +2030,13 @@ final class HostItem: NSButton {
 }
 
 /// prototype .navbtn：无底glyph按钮，hover 灰底，禁用半透明。
-private final class NavGlyph: NSButton {
+final class NavGlyph: NSButton {
     private var hovered = false
     init(_ glyph: String) {
         super.init(frame: .zero)
         title = glyph
         isBordered = false
-        font = .systemFont(ofSize: 15)
+        font = NSFont(name: "Arial", size: 15) ?? .systemFont(ofSize: 15)
         contentTintColor = Theme.dyn("text2")
         wantsLayer = true
         layer?.cornerRadius = 6
@@ -2030,6 +2045,10 @@ private final class NavGlyph: NSButton {
                                    .activeAlways, .inVisibleRect],
             owner: self, userInfo: nil))
         restyle()
+    }
+    override var intrinsicContentSize: NSSize {
+        let size = (title as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 15)])
+        return NSSize(width: ceil(size.width) + 14, height: 23)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isEnabled: Bool {
@@ -2050,7 +2069,7 @@ private final class NavGlyph: NSButton {
 }
 
 /// prototype .crumb：灰底圆角chip + folder 图标，hover 加深。
-private final class CrumbChip: NSButton {
+final class CrumbChip: NSButton {
     private var hovered = false
     init(_ label: String) {
         super.init(frame: .zero)
@@ -2271,6 +2290,7 @@ final class SftpView: NSView {
             wrap.translatesAutoresizingMaskIntoConstraints = false
             if k == 0 {
                 let sep = NSView()
+                sep.setAccessibilityIdentifier("sftp-divider")
                 sep.wantsLayer = true
                 sep.layer?.hbBg = "line"
                 sep.translatesAutoresizingMaskIntoConstraints = false
@@ -2290,7 +2310,7 @@ final class SftpView: NSView {
                 p.container.leadingAnchor.constraint(
                     equalTo: wrap.leadingAnchor),
                 p.container.trailingAnchor.constraint(
-                    equalTo: wrap.trailingAnchor),
+                    equalTo: wrap.trailingAnchor, constant: k == 0 ? -1 : 0),
                 p.container.topAnchor.constraint(equalTo: wrap.topAnchor),
                 p.container.bottomAnchor.constraint(
                     equalTo: wrap.bottomAnchor),
