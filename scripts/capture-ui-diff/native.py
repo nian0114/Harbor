@@ -505,6 +505,7 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
+    terminal_style_evidence = verify_mac_terminal_style(n,dev,data) if n in (15,16,22,25,26,63,64,65) else {}
     modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 12, 13, 33, 36, 39, 41) else {}
     component_evidence = verify_mac_vault_components(n, dev) if n in (13, 38, 40, 62) else {}
     color_evidence = verify_mac_colors(n, dev) if n in (1, 16, 63, 64, 65) else {}
@@ -516,6 +517,7 @@ def verify_mac_behavior(n, dev, data, variables):
     workspace_evidence = verify_mac_workspace_chrome(n, dev, data) if n in (27, 28, 29, 30, 31, 32) else {}
     share_evidence = verify_mac_share_lifecycle(n, dev) if n in (33, 36) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
+    result.update(terminal_style_evidence)
     result.update(share_evidence)
     result.update(workspace_evidence)
     result.update(component_evidence)
@@ -570,6 +572,108 @@ def verify_mac_behavior(n, dev, data, variables):
     if n in (40,41,84,98,125):
         result.update(verify_mac_forward_chrome(n,dev,data))
     return result
+
+
+def verify_mac_terminal_style(n, dev, data):
+    """Real PTY/VT rows and native chrome; keep demo output out of acceptance."""
+    import math
+    import shlex
+    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    key = f'SM-{n:02}'
+    info = lambda selector: json.loads(dev('ui-info '+selector))
+    terms = info('class=TerminalView')
+    if not terms: raise RuntimeError('No real terminal or VT preview found')
+    for terminal in terms:
+        if terminal['fontSize'] != 13 or terminal['lineHeight'] != 1.5:
+            raise RuntimeError('Startup terminal defaults differ from 13/1.5')
+        if terminal['cellHeight'] != math.ceil(terminal['naturalFontHeight']*1.5):
+            raise RuntimeError('Terminal stopped following actual native font metrics')
+    evidence = {'metrics': terms, 'samples': [],
+                'scope': 'real terminal defaults, ANSI colors and VT-row overlays; semantic demo dim is not SGR2'}
+    if n == 63:
+        evidence['preview_only'] = True
+        (out/(key+'-terminal-style.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+        return {'terminal_native_metrics_reverified':'passed','terminal_style_scope':'Paper Light settings preview; live Paper Light additionally exercised in SM-16'}
+    status = {name:info('id=terminal-status-'+name)[0] for name in ('state','term','encoding','watch','scrollback')}
+    if any(row['fontSize'] != 11.5 for row in status.values()): raise RuntimeError('Status text is not 11.5pt')
+    if status['term']['text'] != 'xterm-256color' or status['encoding']['text'] != 'UTF-8':
+        raise RuntimeError('Status no longer describes the real terminal encoding')
+    rect = lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
+    if rect(info('id=terminal-status')[0]['frame'])[3] != 25: raise RuntimeError('Native status bar height changed')
+    evidence['status'] = status
+    evidence['initial_style'] = json.loads(dev('terminal-style'))
+    if (evidence['initial_style']['paddingX'],evidence['initial_style']['paddingY']) != (16,14):
+        raise RuntimeError('Real terminal insets are not 14x16')
+    if n == 22 and '会话已结束' not in status['state']['text']: raise RuntimeError('Ended terminal status falsely reports connected')
+    if n in (16,64,65):
+        script = data/'terminal-style.py'
+        payload = '\x1b[?25l'+''.join(f'VTSTYLE {i:03d} history\r\n' for i in range(90))
+        payload += ('\x1b[31mVTSTYLE red\x1b[0m\r\n'
+                    '\x1b[38;2;12;34;56mVTSTYLE truecolor\x1b[0m\r\n'
+                    '\x1b[2mVTSTYLE dim\x1b[0m\r\n'
+                    'VTSTYLE same VTSTYLE twice\r\nVTSTYLE unicode 中文🙂e\u0301\r\nVTSTYLE END\r\n')
+        script.write_text('import sys\nsys.stdout.write('+repr(payload)+')\nsys.stdout.flush()\n')
+        dev('type python3 '+shlex.quote(str(script))+r'\n')
+        wait_state(dev,'gridinfo',lambda raw:'VTSTYLE END' in raw)
+        def sample(suffix):
+            style = json.loads(dev('terminal-style'))
+            path = out/(key+'-terminal-style-'+suffix+'.png');dev('snapshot-ui '+str(path))
+            evidence['samples'].append({'name':suffix,'style':style,'path':str(path.relative_to(out.parents[2]))})
+            return style
+        base = sample('ansi-base')
+        if base['scrollback'] <= 0 or rect(base['thumbSlot'])[2] != 9 or rect(base['thumbPaint'])[2] != 5:
+            raise RuntimeError('History thumb lost 9pt slot/5pt painted content')
+        red = next(row for row in base['renderedRuns'] if 'VTSTYLE red' in row['text'])
+        rgb = next(row for row in base['renderedRuns'] if 'VTSTYLE truecolor' in row['text'])
+        ansi_red = {'harbor':'ff7b72', 'ubuntu':'cc0000', 'solarized':'dc322f'}[{16:'harbor',64:'ubuntu',65:'solarized'}[n]]
+        if any(abs(value-expected/255)>1e-7 for value,expected in zip(red['foreground'][:3],bytes.fromhex(ansi_red))):
+            raise RuntimeError('Search/terminal theme lost explicit ANSI red')
+        if any(abs(value-expected/255)>1e-7 for value,expected in zip(rgb['foreground'][:3],(12,34,56))):
+            raise RuntimeError('Terminal lost truecolor output')
+        dev('find-open');dev('find-type VTSTYLE')
+        wait_state(dev,'find-count',lambda raw:raw=='1/96')
+        first = sample('find-first')
+        if first['findCount'] != 96 or len([row for row in first['matchingRows'] if row['state']==2]) != 1:
+            raise RuntimeError('Find count/current row does not use actual VT rows')
+        dev('find-next');wait_state(dev,'find-count',lambda raw:raw=='2/96');sample('find-next')
+        dev('find-prev');dev('find-prev');wait_state(dev,'find-count',lambda raw:raw=='96/96');last=sample('find-last')
+        if last['scrollOffset'] >= first['scrollOffset']: raise RuntimeError('Current search row did not scroll toward real history tail')
+        if n == 16:
+            import io
+            from PIL import Image, ImageCms
+            native = out/(key+'-terminal-style-screen-native.png')
+            window = dev.capture_native_window(native)
+            source = Image.open(native)
+            profile = source.info.get('icc_profile')
+            srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+            original = ImageCms.ImageCmsProfile(io.BytesIO(profile)) if profile else srgb
+            converted = ImageCms.profileToProfile(source.convert('RGB'),original,srgb,outputMode='RGB').resize((1400,900),Image.Resampling.LANCZOS)
+            converted.save(out/(key+'-terminal-style-screen-srgb.png'),icc_profile=srgb.tobytes())
+            frame = rect(info('class=TerminalView')[0]['frame'])
+            samples = []
+            for state, alpha in ((1,.16),(2,.42)):
+                row = next(row for row in last['matchingRows'] if row['state']==state)
+                x,y,w,h = rect(row['rect'])
+                point = [round(frame[0]+x+w-20),round(900-frame[1]-frame[3]+y+h/2)]
+                actual = converted.getpixel(tuple(point))
+                expected = [round(fg*alpha+bg*(1-alpha)) for fg,bg in zip((240,161,58),(10,15,30))]
+                samples.append({'state':state,'point':point,'expected_srgb':expected,'native_srgb':actual})
+                if any(abs(a-b)>3 for a,b in zip(actual,expected)):
+                    raise RuntimeError('Native window row highlight differs from CSS alpha: '+str(samples[-1]))
+            evidence['native_window'] = {'window':window,'profile':ImageCms.getProfileDescription(original).strip(),'samples':samples}
+        dev('find-close');sample('find-cleared')
+        if n == 16:
+            dev('set theme light');dev('find-open');dev('find-type VTSTYLE');dev('find-prev')
+            wait_state(dev,'find-count',lambda raw:raw=='96/96');sample('paper-light-find')
+            dev('find-close');dev('set theme harbor')
+        evidence['ansi_dim_scope'] = 'Current native core returns no HB_ATTR_DIM for SGR2; semantic dim token is not claimed validated'
+    elif n in (25,26):
+        style = evidence['initial_style']
+        if style['findCount'] <= 0 or not style['matchingRows']: raise RuntimeError('Find scene has no actual highlighted VT rows')
+    (out/(key+'-terminal-style.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'terminal_native_metrics_status_and_vt_row_style':'passed',
+            'terminal_style_samples':len(evidence['samples']),
+            'ansi_dim_boundary':'core does not expose SGR2; no fake dim applied'}
 
 
 def verify_mac_share_lifecycle(n, dev):

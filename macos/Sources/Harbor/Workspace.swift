@@ -290,8 +290,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         rightStack.orientation = .horizontal
         rightStack.spacing = 8
         rightStack.alignment = .centerY
-        for l in [stOk, stTerm, stEnc, stWatch, stShare, stSb] {
-            l.font = .systemFont(ofSize: 11.5)
+        statusView.setAccessibilityIdentifier("terminal-status")
+        for (label,id) in [(stOk,"state"),(stTerm,"term"),(stEnc,"encoding"),(stWatch,"watch"),(stShare,"share"),(stSb,"scrollback")] {
+            label.font = .systemFont(ofSize: 11.5)
+            label.setAccessibilityIdentifier("terminal-status-"+id)
         }
         stShare.textColor = Theme.RGBA(0x6cb8ff).color
         leftStack.orientation = .horizontal

@@ -340,6 +340,10 @@ final class DevServer {
         case "state":  return cmdState()
         case "tab-strip": return win?.strip.devState ?? "{}"
         case "gridinfo": return cmdGridInfo()
+        case "terminal-style":
+            guard let term = selTab?.term else { return "ERR no-terminal" }
+            let data = (try? JSONSerialization.data(withJSONObject: term.visualInfo)) ?? Data()
+            return String(data:data,encoding:.utf8) ?? "{}"
         case "hier":    return cmdHier(arg)
         case "dialogs": return DialogRegistry.shared.json
         case "dialog-fill":
