@@ -15,14 +15,10 @@ final class SSHTab: TermTab, ConnDelegate {
     let conn: ConnCtl
     private var stageView: NSView?
     private var stageLines = ""
-    private var logLabel: NSTextField?
-    private var logAttr = NSMutableAttributedString()
+    private var stagePage: SSHConnectionPage?
     private var logCard: NSView?
     private var hideBtn: NSButton?
     private var stageFoot: [NSButton] = []
-    private var dots: [NSTextField] = []
-    private static let stages = [L("解析"), "TCP", L("密钥交换"),
-                                 L("认证"), "shell"]
     private var statusBar: NSView?
     private var ended = false
     private var failed = false
@@ -62,9 +58,8 @@ final class SSHTab: TermTab, ConnDelegate {
 
     // ---------- 连接进度视图 ----------
     private func buildStageView() {
-        let v = NSView()
-        v.wantsLayer = true
-        v.layer?.hbBg = "page"
+        let v = SSHConnectionPage()
+        stagePage = v
         v.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(v)
         NSLayoutConstraint.activate([
@@ -73,6 +68,7 @@ final class SSHTab: TermTab, ConnDelegate {
             v.topAnchor.constraint(equalTo: view.topAnchor),
             v.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        let header = v.header
         // 头部：OS 图标瓦片 + 名称 + 地址（对齐 Linux hb-connect-view）
         let tile = osTile(conn.hostOS)
         let icon = NSView()
@@ -92,49 +88,27 @@ final class SSHTab: TermTab, ConnDelegate {
         ])
         let nameL = NSTextField(labelWithString: title)
         nameL.font = .boldSystemFont(ofSize: 15)
+        nameL.lineBreakMode = .byTruncatingTail
+        nameL.hbText = "text"
         nameL.translatesAutoresizingMaskIntoConstraints = false
         // 副标题 "SSH host:port"（对齐 Linux 头部）
         let sub = NSTextField(labelWithString: "SSH \(conn.targetDesc)")
         sub.font = .systemFont(ofSize: 12)
-        sub.textColor = .secondaryLabelColor
+        sub.hbText = "text3"
+        sub.lineBreakMode = .byTruncatingTail
         sub.translatesAutoresizingMaskIntoConstraints = false
         let hideB = HBtn("Hide logs", style: .gray, sm: true)
         hideB.target = self; hideB.action = #selector(toggleLog)
         hideB.translatesAutoresizingMaskIntoConstraints = false
         hideB.setAccessibilityIdentifier("conn-hidelog")
-        v.addSubview(icon); v.addSubview(nameL); v.addSubview(sub)
-        v.addSubview(hideB)
-        // 步骤节点行
-        let steps = NSView()
-        steps.translatesAutoresizingMaskIntoConstraints = false
-        v.addSubview(steps)
-        dots = []
-        for (i, s) in SSHTab.stages.enumerated() {
-            let d = NSTextField(labelWithString: "○\n" + s)
-            d.alignment = .center
-            d.font = .systemFont(ofSize: 10.5)
-            d.setAccessibilityIdentifier("stage-\(i)")
-            steps.addSubview(d); dots.append(d)
-        }
-        // 日志卡片（prototype .connect-log：#f4f6f8, radius 10）
-        let card = NSView()
-        card.wantsLayer = true
-        card.layer?.cornerRadius = 10
-        card.layer?.hbBg = "subtle"
-        card.translatesAutoresizingMaskIntoConstraints = false
-        v.addSubview(card)
-        let l = NSTextField(wrappingLabelWithString: "")
-        l.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        l.hbText = "text"
-        l.translatesAutoresizingMaskIntoConstraints = false
-        l.setAccessibilityIdentifier("stage-log")
-        card.addSubview(l)
-        logLabel = l
-        logCard = card
+        header.addSubview(icon); header.addSubview(nameL); header.addSubview(sub)
+        header.addSubview(hideB)
+        logCard = v.logCard
         hideBtn = hideB
         // 底部按钮
         let close = HBtn("Close", style: .gray)
         close.target = self; close.action = #selector(closeSelf)
+        close.setAccessibilityIdentifier("conn-stage-close")
         let over = HBtn("Start over", style: .primary)
         over.target = self; over.action = #selector(retry)
         over.setAccessibilityIdentifier("conn-restart")
@@ -145,70 +119,41 @@ final class SSHTab: TermTab, ConnDelegate {
         stageFoot = [close, edit, over]
         stageFoot.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
-            v.addSubview($0)
+            v.actions.addSubview($0)
         }
         NSLayoutConstraint.activate([
-            card.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            card.widthAnchor.constraint(equalToConstant: 430),
-            card.heightAnchor.constraint(equalToConstant: 180),
-            icon.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-            icon.topAnchor.constraint(equalTo: v.topAnchor, constant: 40),
+            icon.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            icon.topAnchor.constraint(equalTo: header.topAnchor),
             icon.widthAnchor.constraint(equalToConstant: 38),
             icon.heightAnchor.constraint(equalToConstant: 38),
-            nameL.leadingAnchor.constraint(equalTo: icon.trailingAnchor,
-                                           constant: 12),
-            nameL.centerYAnchor.constraint(equalTo: icon.centerYAnchor,
-                                           constant: -8),
+            nameL.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
+            nameL.centerYAnchor.constraint(equalTo: icon.centerYAnchor, constant: -8),
+            nameL.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
             sub.leadingAnchor.constraint(equalTo: nameL.leadingAnchor),
-            sub.topAnchor.constraint(equalTo: nameL.bottomAnchor,
-                                     constant: 2),
-            hideB.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            sub.topAnchor.constraint(equalTo: nameL.bottomAnchor, constant: 2),
+            sub.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
+            hideB.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             hideB.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
             hideB.widthAnchor.constraint(equalToConstant: 86),
             hideB.heightAnchor.constraint(equalToConstant: 26),
-            steps.topAnchor.constraint(equalTo: icon.bottomAnchor,
-                                       constant: 16),
-            steps.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            steps.widthAnchor.constraint(equalToConstant: 430),
-            steps.heightAnchor.constraint(equalToConstant: 36),
-            card.topAnchor.constraint(equalTo: steps.bottomAnchor,
-                                      constant: 14),
-            l.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
-            l.leadingAnchor.constraint(equalTo: card.leadingAnchor,
-                                       constant: 16),
-            l.trailingAnchor.constraint(equalTo: card.trailingAnchor,
-                                        constant: -16),
-            close.topAnchor.constraint(equalTo: card.bottomAnchor,
-                                       constant: 18),
-            close.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            close.topAnchor.constraint(equalTo: v.actions.topAnchor),
+            close.leadingAnchor.constraint(equalTo: v.actions.leadingAnchor),
             close.widthAnchor.constraint(equalToConstant: 76),
             close.heightAnchor.constraint(equalToConstant: 32),
             edit.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 9),
             edit.centerYAnchor.constraint(equalTo: close.centerYAnchor),
             edit.widthAnchor.constraint(equalToConstant: 108),
             edit.heightAnchor.constraint(equalToConstant: 32),
-            over.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            over.trailingAnchor.constraint(equalTo: v.actions.trailingAnchor),
             over.centerYAnchor.constraint(equalTo: close.centerYAnchor),
             over.widthAnchor.constraint(equalToConstant: 98),
             over.heightAnchor.constraint(equalToConstant: 32),
         ])
-        var x: CGFloat = 0
-        for (i, d) in dots.enumerated() {
-            d.frame = NSRect(x: x, y: 0, width: 80, height: 36)
-            if i > 0 {
-                let ln = NSView()
-                ln.wantsLayer = true
-                ln.layer?.hbBg = "blue"
-                ln.frame = NSRect(x: x - 14, y: 24, width: 10, height: 2)
-                steps.addSubview(ln)
-            }
-            x += 84
-        }
         stageView = v
     }
     @objc private func toggleLog() {
         let hide = !(logCard?.isHidden ?? false)
-        logCard?.isHidden = hide
+        stagePage?.setLogsHidden(hide)
         if let b = hideBtn as? HBtn {
             b.titleText = hide ? "Show logs" : "Hide logs"
         }
@@ -217,6 +162,7 @@ final class SSHTab: TermTab, ConnDelegate {
         guard let det = errDet else { return }
         det.isHidden.toggle()
         errDetH?.isActive = det.isHidden
+        stagePage?.needsLayout = true
     }
     @objc private func toggleErrDetails(_ b: NSButton) {
         flipErrDetails()
@@ -236,21 +182,9 @@ final class SSHTab: TermTab, ConnDelegate {
     // ---------- ConnDelegate ----------
     func conn(_ c: ConnCtl, stage idx: Int, line: String, mark: Character) {
         stageLines += line + "\n"
-        // 错误行标红（对齐 Linux add_log_line 的 hb-red）
-        logAttr.append(NSAttributedString(
-            string: line + "\n",
-            attributes: [
-                .font: NSFont.monospacedSystemFont(ofSize: 11,
-                                                   weight: .regular),
-                .foregroundColor: mark == "e"
-                    ? NSColor.systemRed : NSColor.labelColor,
-            ]))
-        logLabel?.attributedStringValue = logAttr
-        if idx >= 0 && idx < dots.count {
-            for i in 0...idx {
-                dots[i].stringValue = "●\n" + SSHTab.stages[i]
-            }
-        }
+        stagePage?.append(line, error: mark == "e")
+        if mark == "e" { stagePage?.progress.stop() }
+        else { stagePage?.progress.advance(to: idx) }
     }
     func connSession(_ c: ConnCtl, _ s: Session) {
         session = s
@@ -283,7 +217,7 @@ final class SSHTab: TermTab, ConnDelegate {
         ended = false; failed = false
         resetExit()
         statusDot = Theme.dotOk
-        stageView?.removeFromSuperview(); stageView = nil
+        stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
         term?.poke()
@@ -304,23 +238,20 @@ final class SSHTab: TermTab, ConnDelegate {
         card.wantsLayer = true
         card.layer?.cornerRadius = 8
         card.layer?.hbBg = "dangerBg"
-        card.translatesAutoresizingMaskIntoConstraints = false
-        let host = stageView ?? view   // stageView 在 → 卡其下；否则叠底
-        host.addSubview(card)
-        if let lc = logCard, host === stageView {
-            NSLayoutConstraint.activate([
-                card.topAnchor.constraint(equalTo: lc.bottomAnchor,
-                                          constant: 12),
-            ])
+        card.translatesAutoresizingMaskIntoConstraints = stagePage != nil
+        stagePage?.progress.stop()
+        if let page = stagePage {
+            page.showError(card)
         } else {
+            // A reconnect can fail after the terminal has already replaced the
+            // initial stage page. Keep that recovery card reachable as before.
+            view.addSubview(card)
             NSLayoutConstraint.activate([
-                card.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+                card.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                card.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+                card.widthAnchor.constraint(equalToConstant: 430),
             ])
         }
-        NSLayoutConstraint.activate([
-            card.centerXAnchor.constraint(equalTo: host.centerXAnchor),
-            card.widthAnchor.constraint(equalToConstant: 430),
-        ])
         let tl = NSTextField(labelWithString: t)
         tl.font = .boldSystemFont(ofSize: 13)
         tl.translatesAutoresizingMaskIntoConstraints = false
@@ -535,13 +466,12 @@ final class SSHTab: TermTab, ConnDelegate {
         return conn.hostId
     }
     @objc private func retry() {
-        stageView?.removeFromSuperview(); stageView = nil
+        stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         resetExit()
         ended = false
         failed = false
         stageLines = ""
-        logAttr = NSMutableAttributedString()
         buildStageView()
         conn.reconnectNow()
     }
