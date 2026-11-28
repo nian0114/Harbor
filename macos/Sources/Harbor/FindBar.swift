@@ -172,10 +172,10 @@ final class FindBar: NSView, NSTextFieldDelegate {
     /// Enter/⇧Enter/Esc —— NSTextField 走 control(_:textView:doCommandBy:)
     func control(_ control: NSControl, textView: NSTextView,
                  doCommandBy sel: Selector) -> Bool {
-        if sel == #selector(NSResponder.insertNewline(_:)) {
-            if NSApp.currentEvent?.modifierFlags
-                .contains(.shift) == true { step(-1) }
-            else { step(1) }
+        if [#selector(NSResponder.insertNewline(_:)),#selector(NSResponder.insertLineBreak(_:)),#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))].contains(sel) {
+            if textView.hasMarkedText() { return false }
+            let previous = sel == #selector(NSResponder.insertLineBreak(_:)) || NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+            step(previous ? -1 : 1)
             return true
         }
         if sel == #selector(NSResponder.cancelOperation(_:)) {
