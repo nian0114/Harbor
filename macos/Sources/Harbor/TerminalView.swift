@@ -559,11 +559,21 @@ final class TerminalView: NSView, NSTextInputClient {
         let state = findRowState(visRow)
         if state != 0 {
             let rect = findRowRect(visRow)
-            (state == 2 ? TerminalFindStyle.current : TerminalFindStyle.all).color.setFill()
-            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 3, cornerHeight: 3, transform: nil))
-            ctx.fillPath()
+            let overlay = state == 2 ? TerminalFindStyle.current : TerminalFindStyle.all
+            let path = CGPath(roundedRect:rect,cornerWidth:3,cornerHeight:3,transform:nil)
+            TerminalFindStyle.composite(overlay,over:theme.bg).color.setFill()
+            ctx.addPath(path); ctx.fillPath()
+            // Keep explicit SGR/selection backgrounds under the same row tint.
+            // Opaque sRGB results avoid monitor-dependent alpha blending.
+            ctx.saveGState(); ctx.addPath(path); ctx.clip()
+            for run in lay.runs where run.hasBG {
+                let background = TerminalFindStyle.composite(run.bgColor,over:theme.bg)
+                TerminalFindStyle.composite(overlay,over:background).color.setFill()
+                ctx.fill(run.bgRect)
+            }
+            ctx.restoreGState()
             if state == 2 {
-                TerminalFindStyle.outline.color.setStroke(); ctx.setLineWidth(1)
+                TerminalFindStyle.composite(TerminalFindStyle.outline,over:theme.bg).color.setStroke(); ctx.setLineWidth(1)
                 ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: -0.5, dy: -0.5), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
                 ctx.strokePath()
             }

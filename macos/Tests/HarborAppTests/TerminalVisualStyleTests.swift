@@ -65,7 +65,7 @@ final class TerminalVisualStyleTests: XCTestCase {
         let vt = try XCTUnwrap(hb_vt_new(4,80,0)); defer { hb_vt_free(vt) }
         let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
         term.frame = NSRect(x:0,y:0,width:640,height:300)
-        feed("\u{1b}[?25lHarbor\r\nsecond Harbor\r\nplain",vt)
+        feed("\u{1b}[?25lHarbor\r\n\u{1b}[44msecond Harbor       \u{1b}[0m\r\nplain",vt)
         for theme in TermTheme.all {
             term.theme = theme; XCTAssertEqual(term.findSet("Harbor"),2)
             let height = term.cellSizePx().height
@@ -73,6 +73,7 @@ final class TerminalVisualStyleTests: XCTestCase {
             let bitmap = try image(term,name:"component-terminal-find-"+theme.id)
             try pixel(bitmap,NSPoint(x:600,y:currentY),equals:TerminalFindStyle.current,over:theme.bg)
             try pixel(bitmap,NSPoint(x:600,y:otherY),equals:TerminalFindStyle.all,over:theme.bg)
+            try pixel(bitmap,NSPoint(x:145,y:otherY),equals:TerminalFindStyle.all,over:theme.ansi[4])
             try pixel(bitmap,NSPoint(x:term.padX-1,y:currentY),equals:TerminalFindStyle.outline,over:theme.bg)
             try pixel(bitmap,NSPoint(x:term.padX-1,y:otherY),equals:theme.bg)
             try pixel(bitmap,NSPoint(x:600,y:otherY+height),equals:theme.bg)
@@ -84,6 +85,7 @@ final class TerminalVisualStyleTests: XCTestCase {
             let next = try image(term,name:"component-terminal-find-next-"+theme.id)
             try pixel(next,NSPoint(x:600,y:currentY),equals:TerminalFindStyle.all,over:theme.bg)
             try pixel(next,NSPoint(x:600,y:otherY),equals:TerminalFindStyle.current,over:theme.bg)
+            try pixel(next,NSPoint(x:145,y:otherY),equals:TerminalFindStyle.current,over:theme.ansi[4])
             term.findClear()
             let cleared = try image(term,name:"component-terminal-find-clear-"+theme.id)
             try pixel(cleared,NSPoint(x:600,y:currentY),equals:theme.bg)
