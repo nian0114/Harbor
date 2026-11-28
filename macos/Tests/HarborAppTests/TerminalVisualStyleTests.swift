@@ -89,6 +89,24 @@ final class TerminalVisualStyleTests: XCTestCase {
         XCTAssertEqual((info["matchingRows"] as? [[String:Any]])?.first?["state"] as? Int,2)
         XCTAssertTrue((term.accessibilityValue() as? String)?.contains("Needle oldest") ?? false)
     }
+    func testThumbUsesThemeBorderInsideNinePointSlotAndTwoPointTransparentInsets() throws {
+        let vt = try XCTUnwrap(hb_vt_new(8,70,100)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:640,height:28+term.cellSizePx().height*8)
+        feed("\u{1b}[?25l"+(0..<80).map { "history \($0)" }.joined(separator:"\r\n"),vt)
+        for theme in TermTheme.all {
+            term.theme = theme
+            let info = term.visualInfo
+            let slot = NSRectFromString(try XCTUnwrap(info["thumbSlot"] as? String))
+            let paint = NSRectFromString(try XCTUnwrap(info["thumbPaint"] as? String))
+            XCTAssertEqual(slot.width,9); XCTAssertEqual(paint.width,5)
+            XCTAssertEqual(paint.minX-slot.minX,2); XCTAssertEqual(slot.maxX-paint.maxX,2)
+            let bitmap = try image(term,name:"component-terminal-thumb-"+theme.id)
+            try pixel(bitmap,NSPoint(x:paint.midX,y:paint.midY),equals:theme.border)
+            try pixel(bitmap,NSPoint(x:slot.minX,y:slot.midY),equals:theme.bg)
+            try pixel(bitmap,NSPoint(x:slot.maxX-1,y:slot.midY),equals:theme.bg)
+        }
+    }
     func testDefaultAndExplicitForegroundFollowActualCoreAttributes() throws {
         let vt = try XCTUnwrap(hb_vt_new(2,80,0)); defer { hb_vt_free(vt) }
         let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
