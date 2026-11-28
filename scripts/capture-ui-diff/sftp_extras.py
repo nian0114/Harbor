@@ -62,6 +62,11 @@ def verify_sftp_chrome(n, dev, data, variables):
         dev('ui-click id=sftp-hidelog-0');sample('connection-restored')
         dev('resize 640 480');sample('connection-short');dev('resize 1400 900')
         gate.release();wait_state(dev,'sftp',lambda raw:'pane0: state=browse' in raw)
+        # The fixture sshd runs as the desktop user. Do not archive its default
+        # home listing: show only files created under this disposable scene.
+        ready=data/'connection-ready';ready.mkdir();(ready/'connected.txt').write_text('real SFTP connection ready\n')
+        dev('sftp-cd 0 '+str(ready))
+        wait_state(dev,'sftp-entries 0',lambda raw:len(json.loads(raw))==1 and json.loads(raw)[0]['path']==str(ready/'connected.txt'))
         sample('connection-ready')
     elif n==49:
         left=data/'left'
