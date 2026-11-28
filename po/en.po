@@ -6172,3 +6172,30 @@ msgstr "Query too long"
 #. macOS terminal actual session exit status
 msgid "退出码: %d"
 msgstr "Exit code: %d"
+
+msgid "RDP 已连接"
+msgstr "RDP connected"
+
+msgid "VNC 已连接"
+msgstr "VNC connected"
+
+msgid "认证方式与编码未提供协商结果"
+msgstr "Negotiated authentication and encoding details are unavailable"
+
+msgid "无法保存画质设置，请重试"
+msgstr "Unable to save quality settings. Please try again."
+
+msgid "已发送 VNC 编码调整请求；实际编码取决于服务器"
+msgstr "VNC encoding change requested; actual encoding depends on the server"
+
+msgid "已保存；下次连接生效，当前连接画质保持不变"
+msgstr "Saved for the next connection; the current connection quality is unchanged"
+
+msgid "画质：%@ · %@"
+msgstr "Quality: %@ · %@"
+
+msgid "画质在下次连接时生效"
+msgstr "Quality changes apply on the next connection"
+
+msgid "画质调整将发送至服务器"
+msgstr "Quality changes are sent to the server"
