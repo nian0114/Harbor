@@ -114,6 +114,24 @@ final class AccountLayoutTests: XCTestCase {
             try snapshot(banner,"component-e2ee-\(Int(value))")
         }
     }
+    func testRecoverySheetRetainsItsControllerUntilConfirmation() throws {
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:640,height:480),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let words = words()
+        var dialog:RecoveryWordsDialog? = RecoveryWordsDialog(words:words)
+        weak var lifetime = dialog
+        var completed = false
+        dialog?.present(in:window) { completed = true }
+        dialog = nil
+        XCTAssertNotNil(lifetime,"Removing the source page must not discard unconfirmed recovery words")
+        lifetime?.beginConfirmation()
+        if let current = lifetime {
+            for (entry,index) in zip(current.entries,current.positions) { entry.stringValue = words[index] }
+        }
+        lifetime?.check()
+        XCTAssertTrue(completed)
+        XCTAssertNil(lifetime,"The sheet must release its controller after confirmation")
+    }
     func testRecoveryBoxRetainsMenloAndLineMetricsWhenClearedAndRefilled() throws {
         let box = RecoveryWordBox(frame:NSRect(x:0,y:0,width:476,height:124))
         let words = words(); box.setWords(words)
