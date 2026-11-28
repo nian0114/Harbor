@@ -237,7 +237,12 @@ class TermTab: NSObject {
     lazy var watchOn: Bool = WatchCtl.defaultOn(isSSH: isSSHLeaf)
     lazy var watchSignals: UInt32 = WatchCtl.leafSignals()
     /// 角标："ok"✓绿 / "err"×红 / "pending"●琥珀（对齐 watch dot）。
-    var watchBadge: String? { didSet { onChange?() } }
+    private(set) var watchBadgeRevision: UInt64 = 0
+    var watchBadge: String? { didSet { watchBadgeRevision &+= 1; onChange?() } }
+    func clearWatchBadge(ifRevision revision: UInt64) {
+        guard watchBadgeRevision == revision else { return }
+        watchBadge = nil
+    }
     /// 挂/摘引擎（session 建立后调用）。
     func applyWatch() {
         WatchCtl.apply(session?.sess, on: watchOn,
