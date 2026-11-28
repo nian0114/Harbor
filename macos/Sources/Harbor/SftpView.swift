@@ -1669,7 +1669,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         guard let fs, let directory = cwd else { return }
         let generation = transferGeneration
         promptSheet(title: L("新建文件夹"), field: L("名称"),
-                    initial: "", accId: "sftp-mkdir") { [weak self] name in
+                    initial: "new-folder", accId: "sftp-mkdir") { [weak self] name in
             guard let self, let name else { return }
             guard self.operationContextMatches(fs: fs, directory: directory, generation: generation) else {
                 self.v.toast(L("原目录或连接已变化，操作已取消")); return
@@ -1774,23 +1774,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private func promptSheet(title: String, field: String,
                              initial: String, accId: String,
                              done: @escaping (String?) -> Void) {
-        let a = NSAlert()
-        a.messageText = title
-        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 22))
-        f.stringValue = initial
-        f.placeholderString = field
-        f.setAccessibilityLabel(field)
-        f.setAccessibilityIdentifier(accId)
-        a.accessoryView = f
-        a.addButton(withTitle: L("确定"))
-        a.addButton(withTitle: L("取消"))
-        f.cell?.sendsActionOnEndEditing = false
-        f.target = a.buttons[0]
-        f.action = #selector(NSButton.performClick(_:))
-        DialogRegistry.shared.present(alert: a, kind: accId,
-                                      in: container.window) { ok in
-            done(ok ? f.stringValue : nil)
-        }
+        SftpPrompt.present(title: title, label: field, initial: initial,
+                           id: accId, in: container.window, done: done)
     }
 
     // ---------- key / misc ----------
