@@ -25,7 +25,7 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 ## macOS APP
 
-`SM-15/16/22/25/26/63/64/65` 复验终端13pt/1.5默认、原生字体实际格高、14×16内距、11.5pt状态文字和连接/结束状态。`SM-16/64/65` 另由真实PTY执行隔离Python输出96个匹配VT行（含同一行两次关键词、ANSI红、RGB真彩、Unicode与SGR2），验证按VT行计数/跳转/整行琥珀底/当前描边/清除、9pt滚动条槽与2pt透明边后的5pt着色内容。`SM-16` 再验证实际Paper Light终端，并保留主窗系统原PNG、ICC转sRGB后的PNG与填色采样；不捕获其他应用窗口。只读DEBUG命令`terminal-style`报告实际布局/颜色/命中与绘制run，配合原生状态栏AX标识取证。当前Core不暴露SGR2的DIM属性，不能把弱化Token或UI衰减分支当作真实SGR2验收；普通前景与显式ANSI输出保持终端语义，不注入演示MOTD。
+`SM-15/16/22/25/26/63/64/65` 复验终端13pt/1.5默认、原生字体实际格高、14×16内距、11.5pt状态文字和连接/结束状态。`SM-16/64/65` 另由真实PTY执行隔离Python输出96个匹配VT行（含同一行两次关键词、ANSI红、RGB真彩、Unicode与SGR2），验证按VT行计数/跳转/整行琥珀底/当前描边/清除、9pt滚动条槽与2pt透明边后的5pt着色内容。`SM-16` 再验证实际Paper Light终端，并保留主窗系统原PNG、ICC转sRGB后的PNG与填色采样；不捕获其他应用窗口；仅主窗采样使用screencapture -a排除输入法/tooltip附属窗，避免家族截图越出主窗边界，不裁剪或缩放伪造主窗尺寸。只读DEBUG命令`terminal-style`报告实际布局/颜色/命中与绘制run，配合原生状态栏AX标识取证。当前Core不暴露SGR2的DIM属性，不能把弱化Token或UI衰减分支当作真实SGR2验收；普通前景与显式ANSI输出保持终端语义，不注入演示MOTD。
 
 `SM-80` 另存 `MAC-ACCOUNT-LOGIN-01` 与 `MAC-RECOVERY-01…07` 补充取证：真实空邮箱登录表单、一次性随机 BIP39 恢复词、关闭保护、命名剪贴板实际写入比对、640×480 窄窗、随机三词错误/正确确认与关闭清理；不改系统通用剪贴板。恢复词填入命令在 manifest 中脱敏。`MAC-RECOVERY-01-screen.png` 单独保留系统窗口图，以便区分 AppKit 缓存与实际圆角。优先 ScreenCaptureKit，Harbor 缺权限时使用已授权桌面会话的现有主窗/子窗 ID 隔离捕获；两者均失败时仅将此附加系统图记为 blocked，不把基础900pt场景误标为失败。桌面分窗捕获不包含外部投影，不据此宣称阴影验收。原型补图通过原型现有恢复码函数和未登录状态获取 mac 模式、1400×900 画布（内部配方136/137），不扩展135行截图矩阵、不复用Android SM-79，也不替代仍缺服务的 SM-103/106/107/108。
 
