@@ -269,6 +269,7 @@ enum WatchRoute {
         // ---- 角标（tab + pane-head） ----
         let dot = notice.badge
         leaf.watchBadge = dot
+        let badgeRevision = leaf.watchBadgeRevision
         leaf.onChange?()
 #if DEBUG
         let focused = devForceFocused
@@ -281,10 +282,7 @@ enum WatchRoute {
             // 正在看的 tab：4s 后清角标（对齐 linux dot_clear_cb）
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                 [weak leaf] in
-                if leaf?.watchBadge == dot {
-                    leaf?.watchBadge = nil
-                    leaf?.onChange?()
-                }
+                leaf?.clearWatchBadge(ifRevision: badgeRevision)
             }
         }
 
