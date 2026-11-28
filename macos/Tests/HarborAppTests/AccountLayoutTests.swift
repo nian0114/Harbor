@@ -19,6 +19,50 @@ final class AccountLayoutTests: XCTestCase {
         XCTAssertEqual(hb_bip39_encode(&entropy, &buffer, buffer.count), 0)
         return SyncKit.splitWords(String(cString: buffer))
     }
+    func testLongDeviceNamesKeepBadgeAndRevokeTargetVisible() throws {
+        let name = String(repeating: "Long device ", count: 15)
+        let json = try JSONSerialization.data(withJSONObject: ["devices": [
+            ["id":"one", "name":name, "platform":"macos", "current":true],
+            ["id":"two", "name":name, "platform":"android", "last_seen":1760000000000]]])
+        let devices = SyncKit.parseDevices(String(decoding: json, as: UTF8.self))
+        var calls = 0
+        for device in devices {
+            let row = AccountDeviceRow(device: device, last: false) { calls += 1 }
+            for width: CGFloat in [560,280] {
+                row.frame = NSRect(x:0,y:0,width:width,height:55); row.layoutSubtreeIfNeeded()
+                XCTAssertEqual(row.icon.frame.size, NSSize(width:19,height:19))
+                let nameFrame = row.nameLabel.alignmentRect(forFrame: row.nameLabel.frame)
+                XCTAssertEqual(nameFrame.minX-row.icon.frame.maxX,11,accuracy:0.5)
+                XCTAssertEqual(row.nameLabel.font?.pointSize,13)
+                XCTAssertEqual(row.detailLabel.font?.pointSize,11.5)
+                XCTAssertEqual(row.nameLabel.toolTip,name)
+                if let tag = row.currentTag { XCTAssertGreaterThanOrEqual(tag.frame.minX-nameFrame.maxX,5.5) }
+                if let button = row.revoke {
+                    XCTAssertEqual(button.frame.maxX,width,accuracy:0.5)
+                    XCTAssertGreaterThanOrEqual(button.frame.minX-nameFrame.maxX,10.5)
+                    button.performClick(nil)
+                }
+                try snapshot(row,"component-device-\(device.id)-\(Int(width))")
+            }
+        }
+        XCTAssertEqual(calls,2)
+        XCTAssertEqual(Theme.light["accountRowLine"],Theme.RGBA(0xf0f3f6))
+    }
+    func testScopesKeepTheActualStateAndUnsupportedHistoryDisabled() throws {
+        var calls = 0
+        let row = AccountScopeRow(title:L("主机"),key:"hosts",on:true,last:false) { _ in calls += 1 }
+        row.frame = NSRect(x:0,y:0,width:280,height:39); row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(row.toggle.frame,NSRect(x:242,y:9,width:38,height:22))
+        XCTAssertEqual(row.label.font?.pointSize,13)
+        XCTAssertTrue(row.toggle.isOn)
+        let history = AccountScopeRow(title:L("终端历史（仅本机）"),key:"history",on:false,enabled:false,last:true) { _ in XCTFail("Unsupported scope enabled") }
+        XCTAssertEqual(history.intrinsicContentSize.height,38)
+        XCTAssertFalse(history.toggle.isEnabled); XCTAssertFalse(history.toggle.isOn)
+        XCTAssertFalse(SyncService.shared.setScope("unsupported-history-fixture",true))
+        XCTAssertFalse(SyncService.shared.scopeGet("unsupported-history-fixture"))
+        XCTAssertEqual(calls,0)
+        try snapshot(row,"component-scope")
+    }
     func testRecoveryCopyUsesTheActualPasteboardResultAndThreeDistinctWordsGateDismissal() throws {
         let words = words(); XCTAssertEqual(words.count,24)
         let pb = NSPasteboard(name:.init("HarborRecoveryTest-"+UUID().uuidString))
@@ -50,7 +94,26 @@ final class AccountLayoutTests: XCTestCase {
         let malformed = RecoveryWordsDialog(words:["invalid"])
         malformed.beginConfirmation(); XCTAssertTrue(malformed.positions.isEmpty)
     }
-
+    func testE2eeSubtitleWrapsAtEighteenPointsWithoutClippingTheAction() throws {
+        let target = NSResponder()
+        let banner = E2eeBannerView(title:L("端到端加密同步已开启 — 服务端零知识"), subtitle:String(repeating:"Actual encryption detail ",count:10), actionTitle:L("恢复码"),target:target,action:#selector(NSResponder.cancelOperation(_:)))
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:560,height:300),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        banner.translatesAutoresizingMaskIntoConstraints = false; window.contentView!.addSubview(banner)
+        let width = banner.widthAnchor.constraint(equalToConstant:560)
+        NSLayoutConstraint.activate([width,banner.leadingAnchor.constraint(equalTo:window.contentView!.leadingAnchor),banner.topAnchor.constraint(equalTo:window.contentView!.topAnchor)])
+        func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap { descendants($0) } }
+        for value:CGFloat in [560,320] {
+            width.constant = value
+            for _ in 0..<8 { window.contentView!.layoutSubtreeIfNeeded() }
+            let label = try XCTUnwrap(descendants(banner).compactMap { $0 as? VWrappingLabel }.first { $0.font?.pointSize == 12 })
+            let style = try XCTUnwrap(label.attributedStringValue.attribute(.paragraphStyle,at:0,effectiveRange:nil) as? NSParagraphStyle)
+            XCTAssertEqual(style.minimumLineHeight,18); XCTAssertEqual(style.maximumLineHeight,18)
+            XCTAssertGreaterThan(label.bounds.height,18)
+            XCTAssertLessThanOrEqual(label.convert(label.bounds,to:banner).maxX,value-18)
+            try snapshot(banner,"component-e2ee-\(Int(value))")
+        }
+    }
     func testRecoveryBoxRetainsMenloAndLineMetricsWhenClearedAndRefilled() throws {
         let box = RecoveryWordBox(frame:NSRect(x:0,y:0,width:476,height:124))
         let words = words(); box.setWords(words)
