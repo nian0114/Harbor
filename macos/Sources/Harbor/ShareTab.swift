@@ -7,8 +7,8 @@ import HarborKit
 /// 权限 pill · 端到端加密 · 离开）+ 只读提示（rate-limit 3s）+ ended
 /// overlay（保留最后一帧 + 原因 + 关闭）。
 final class ShareTab: TermTab {
-    override var sessionListState: SessionListState { ended ? .ended : .ready }
-    override var sessionListDetail: String { ended ? L("已结束") : L("共享会话") }
+    override var sessionListState: SessionListState { ended ? .ended : hasSnapshot ? .ready : .connecting }
+    override var sessionListDetail: String { ended ? L("已结束") : hasSnapshot ? L("共享会话") : L("正在连接共享会话…") }
     override var sessionListIcon: String { "generic" }
     /// 共享查看页不计在线（linux 无对应 tab 类型），也不做唤醒重连
     /// （restart() 会错误地起本地 shell）。
@@ -19,7 +19,9 @@ final class ShareTab: TermTab {
     private(set) var ended = false
     private(set) var endText = ""
 
-    private var permLbl: NSTextField!
+    private var banner: SharePeerBanner!
+    private var hasSnapshot = false
+    private var noticeHeight: NSLayoutConstraint!
     private var noticeLbl: NSTextField!
     private var endBox: NSView!
     private var endReasonLbl: NSTextField!
@@ -43,34 +45,8 @@ final class ShareTab: TermTab {
     // ---------------- view ----------------
 
     private func buildView(_ ctx: ShareService.PeerCtx) {
-        // banner：broadcast + 正在观看 <title> + pill + 端到端加密 + 离开
-        let banner = NSView()
-        banner.wantsLayer = true
-        banner.layer?.hbBg = "subtle"
-        let ic = NSImageView(image: hbIcon("broadcast", size: 14,
-                                           tint: Theme.dyn("termDim")))
-        let watch = NSTextField(labelWithString:
-            L("正在观看 ") +
-            (ctx.peerTitle?.isEmpty == false
-             ? ctx.peerTitle! : L("共享会话")))
-        watch.font = .systemFont(ofSize: 12, weight: .semibold)
-        watch.hbText = "text"
-        permLbl = NSTextField(labelWithString: L("只读"))
-        permLbl.font = .systemFont(ofSize: 11)
-        permLbl.hbText = "termDim"
-        let e2e = NSTextField(labelWithString: L("端到端加密"))
-        e2e.font = .systemFont(ofSize: 11)
-        e2e.hbText = "termDim"
-        let leave = NSButton(title: L("离开"), target: self,
-                             action: #selector(onLeave))
-        leave.bezelStyle = .texturedRounded
-        leave.font = .systemFont(ofSize: 11.5)
-        leave.setAccessibilityIdentifier("share-leave")
-        [banner, ic, watch, permLbl, e2e, leave].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false }
-        banner.addSubview(ic); banner.addSubview(watch)
-        banner.addSubview(permLbl); banner.addSubview(e2e)
-        banner.addSubview(leave)
+        banner = SharePeerBanner { [weak self] in self?.onLeave() }
+        banner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(banner)
 
         // 只读提示（banner 下小条，rate-limited）
@@ -100,29 +76,11 @@ final class ShareTab: TermTab {
             banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             banner.topAnchor.constraint(equalTo: view.topAnchor),
-            banner.heightAnchor.constraint(equalToConstant: 30),
-            ic.leadingAnchor.constraint(equalTo: banner.leadingAnchor,
-                                        constant: 12),
-            ic.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
-            watch.leadingAnchor.constraint(
-                equalTo: ic.trailingAnchor, constant: 8),
-            watch.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
-            permLbl.leadingAnchor.constraint(
-                equalTo: watch.trailingAnchor, constant: 8),
-            permLbl.centerYAnchor.constraint(
-                equalTo: banner.centerYAnchor),
-            leave.trailingAnchor.constraint(
-                equalTo: banner.trailingAnchor, constant: -10),
-            leave.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
-            e2e.trailingAnchor.constraint(
-                equalTo: leave.leadingAnchor, constant: -10),
-            e2e.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
-            noticeLbl.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor, constant: 14),
-            noticeLbl.topAnchor.constraint(
-                equalTo: banner.bottomAnchor, constant: 2),
-            body.topAnchor.constraint(
-                equalTo: noticeLbl.bottomAnchor, constant: 4),
+            banner.heightAnchor.constraint(equalToConstant: banner.intrinsicContentSize.height),
+            noticeLbl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            noticeLbl.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -14),
+            noticeLbl.topAnchor.constraint(equalTo: banner.bottomAnchor),
+            body.topAnchor.constraint(equalTo: noticeLbl.bottomAnchor),
             body.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             body.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             body.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -130,6 +88,9 @@ final class ShareTab: TermTab {
             term.centerYAnchor.constraint(equalTo: body.centerYAnchor),
             tw, th,
         ])
+
+        noticeHeight = noticeLbl.heightAnchor.constraint(equalToConstant: 0)
+        noticeHeight.isActive = true
 
         // ended overlay：保留最后一帧 + 原因 + 关闭
         endBox = NSView()
@@ -195,8 +156,13 @@ final class ShareTab: TermTab {
 
     private func onPeerEv(_ ev: ShareService.ShareEv) {
         switch ev.type {
-        case HB_SH_EV_SNAPSHOT, HB_SH_EV_RESIZE:
+        case HB_SH_EV_SNAPSHOT:
+            hasSnapshot = true
+            updatePerm(); fitTerm(); term?.poke()
+        case HB_SH_EV_RESIZE:
             fitTerm(); term?.poke()
+        case HB_SH_EV_PAKE_OK:
+            updatePerm()
         case HB_SH_EV_PERM:
             updatePerm()
         case HB_SH_EV_NOTICE:
@@ -220,10 +186,9 @@ final class ShareTab: TermTab {
     private func updatePerm() {
         guard let ctx else { return }
         let collab = ctx.perm == HB_SHARE_COLLAB
-        permLbl.stringValue = ShareKit.permName(collab)
-        permLbl.textColor = collab ? Theme.green.color
-                                   : Theme.termDim.color
-        term?.extWritable = collab
+        banner.update(title: ctx.peerTitle, collab: collab, ready: hasSnapshot)
+        if let actual = ctx.peerTitle, !actual.isEmpty, actual != title { title = actual }
+        term?.extWritable = collab && !ended
     }
 
     /// vt rows×cols → letterbox 尺寸约束（对齐 fit_term）。
@@ -244,10 +209,12 @@ final class ShareTab: TermTab {
         lastNotice = now
         noticeLbl.stringValue = txt
         noticeLbl.isHidden = false
+        noticeHeight.constant = 20
         noticeTimer?.invalidate()
         noticeTimer = Timer.scheduledTimer(withTimeInterval: 3,
             repeats: false) { [weak self] _ in
             self?.noticeLbl.isHidden = true
+            self?.noticeHeight.constant = 0
         }
     }
 
@@ -257,6 +224,7 @@ final class ShareTab: TermTab {
         endText = ShareKit.endReason(reason)
         endReasonLbl.stringValue = endText
         endBox.isHidden = false
+        term?.extWritable = false
         statusDot = Theme.dotErr
     }
 
