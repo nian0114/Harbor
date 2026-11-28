@@ -1,0 +1,87 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class SftpBrowserChromeTests: XCTestCase {
+    private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
+    private func settle(_ view: NSView, until: () -> Bool = { true }) {
+        let end = Date(timeIntervalSinceNow: 4)
+        repeat {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            for _ in 0..<4 { view.layoutSubtreeIfNeeded() }
+        } while !until() && Date() < end
+    }
+    private func mount(_ view: NSView, width: CGFloat = 1400, height: CGFloat = 700) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        view.frame = window.contentView!.bounds; view.autoresizingMask = [.width, .height]
+        window.contentView!.addSubview(view); settle(view)
+        return window
+    }
+    func testDividerCannotBeCoveredByEitherPaneAndWindowCanShrink() throws {
+        let view = SftpView(); let window = mount(view); defer { window.close() }
+        let divider = try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == "sftp-divider" })
+        for width: CGFloat in [1400, 640, 900] {
+            window.setContentSize(NSSize(width: width, height: 480)); settle(view)
+            XCTAssertEqual(view.bounds.width, width)
+            let line = divider.convert(divider.bounds, to: view)
+            let left = view.panes[0].container.convert(view.panes[0].container.bounds, to: view)
+            let right = view.panes[1].container.convert(view.panes[1].container.bounds, to: view)
+            XCTAssertEqual(line.width, 1); XCTAssertEqual(left.maxX, line.minX); XCTAssertEqual(right.minX, line.maxX)
+        }
+    }
+
+    func testHostPickerUsesEffectiveThirtyEightPointTilesAndFourteenPointText() throws {
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        for (key, value) in ["name": "chrome fixture", "address": "fixture.invalid", "proto": "ssh", "user": "tester"] { hb_obj_set_str(object, key, value) }
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault, object), HB_OK)
+        let id = String(cString: hb_obj_id(object)); defer { _ = hb_vault_delete(Vault.shared.vault, id) }
+        let view = SftpView(); let window = mount(view); defer { window.close() }
+        let row = try XCTUnwrap(descendants(view).compactMap { $0 as? HostItem }.first { $0.identifier?.rawValue == id })
+        let labels = descendants(row).compactMap { $0 as? NSTextField }
+        XCTAssertEqual(labels.count, 2); XCTAssertTrue(labels.allSatisfy { $0.font?.pointSize == 14 })
+        XCTAssertEqual(row.frame.height, 58, accuracy: 0.5)
+        XCTAssertTrue(descendants(row).contains { $0.frame.size == NSSize(width: 38, height: 38) })
+    }
+
+    func testLongBreadcrumbsScrollWithoutImposingAWindowMinimumOrResettingManualScroll() {
+        let stack = NSStackView(); stack.orientation = .horizontal; stack.spacing = 6
+        for i in 0..<8 {
+            let chip = CrumbChip("directory-\(i)"); chip.identifier = .init("/\(i)")
+            chip.translatesAutoresizingMaskIntoConstraints = false
+            chip.widthAnchor.constraint(equalToConstant: 100).isActive = true
+            chip.heightAnchor.constraint(equalToConstant: 23).isActive = true; stack.addArrangedSubview(chip)
+        }
+        let scroll = SftpCrumbScroll(stack: stack)
+        let window = mount(scroll, width: 200, height: 23); defer { window.close() }
+        XCTAssertEqual(scroll.bounds.width, 200)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minX, 0)
+        scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView)
+        scroll.needsLayout = true; settle(scroll)
+        XCTAssertEqual(scroll.contentView.bounds.minX, 0)
+        XCTAssertEqual(NavGlyph("‹").intrinsicContentSize, NSSize(width: 19, height: 23))
+    }
+
+    func testActualFilesPreserveHiddenAndMultiselectionAndExposePermissionColumn() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for name in [".hidden", "notes.md", "other.txt"] { try Data(name.utf8).write(to: dir.appendingPathComponent(name)) }
+        let view = SftpView(); let window = mount(view, width: 640); defer { view.teardown(); window.close() }
+        let pane = view.panes[0]; pane.pick(nil); settle(view) { pane.state == .browse }
+        pane.browseTo(dir.path, nav: true); settle(view) { pane.shown.count == 3 }
+        XCTAssertEqual(pane.shown.count, 3); XCTAssertTrue(pane.devState.contains("hidden=true"))
+        XCTAssertTrue(pane.table.allowsMultipleSelection)
+        pane.table.selectRowIndexes(IndexSet([0, 2]), byExtendingSelection: false)
+        XCTAssertEqual(pane.table.numberOfSelectedRows, 2)
+        pane.actRefresh(); settle(view) { pane.table.numberOfSelectedRows == 2 }
+        XCTAssertEqual(pane.table.numberOfSelectedRows, 2)
+        XCTAssertEqual(pane.table.tableColumns.map { $0.identifier.rawValue }, ["name", "mtime", "size", "kind", "mode"])
+        XCTAssertTrue(pane.table.enclosingScrollView?.hasHorizontalScroller == true)
+        XCTAssertEqual(window.contentView?.frame.width, 640)
+        pane.actHidden(); settle(view) { pane.shown.count == 2 }; XCTAssertEqual(pane.shown.count, 2)
+        pane.actHidden(); settle(view) { pane.shown.count == 3 }; XCTAssertEqual(pane.shown.count, 3)
+    }
+}

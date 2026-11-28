@@ -106,6 +106,19 @@ public enum SftpKit {
         return C.f.string(from: Date(timeIntervalSince1970: TimeInterval(t)))
     }
 
+    /// Display hint derived from the name; filesystem metadata still determines
+    /// directories and links, and operations always use the original entry.
+    public static func fileKind(name: String, isDirectory: Bool, isLink: Bool) -> String {
+        if isDirectory { return "folder" }
+        if isLink { return "link" }
+        let suffix = (name as NSString).pathExtension.lowercased()
+        if ["zip", "gz", "tgz", "bz2", "xz", "tar", "7z"].contains(suffix) { return "archive" }
+        if ["yaml", "yml"].contains(suffix) { return "yaml" }
+        if ["txt", "md", "log", "conf", "json", "c", "h", "swift", "sh", "py"].contains(suffix)
+            || ["Makefile", ".bashrc", ".zshrc"].contains(name) { return "text" }
+        return "file"
+    }
+
     /// 目录优先比较器（linux dirfirst_cmp + 列排序组合；kind 列同
     /// linux 按 name_cmp）。
     public enum SortKey { case name, mtime, size, kind, mode }
