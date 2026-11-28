@@ -136,6 +136,8 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         let aRow = NSStackView()
         aRow.orientation = .horizontal
         aRow.spacing = 8
+        autoSw.setAccessibilityIdentifier("fwdf-auto")
+        autoSw.setAccessibilityLabel(L("随主机连接自动启动"))
         aRow.addArrangedSubview(autoSw)
         let al = label(L("随主机连接自动启动"))
         aRow.addArrangedSubview(al)
@@ -381,6 +383,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     }
 
     // ---------- 保存 ----------
+    func reportSaveFailure() { errL.stringValue = L("保存转发规则失败，请重试") }
     private func doSave(_ start: Bool) {
         probeTimer?.invalidate(); probeTimer = nil
         doProbe()                       /* 保存时复查（linux 同） */
