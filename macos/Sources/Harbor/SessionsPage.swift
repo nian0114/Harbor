@@ -112,6 +112,7 @@ private final class SessionCard: NSButton {
     var onClose: (() -> Void)?
     private let entry: SessionListItem
     private let close = VIconBtn(icon: "x")
+    private let sharedDot = SharingStatusDot()
     private var hovering = false
     override var isFlipped: Bool { true }
     init(entry: SessionListItem) {
@@ -122,6 +123,10 @@ private final class SessionCard: NSButton {
         target = self; action = #selector(activate)
         setAccessibilityIdentifier("session-open-" + entry.id.uuidString)
         setAccessibilityLabel(entry.title + " · " + entry.detail)
+        sharedDot.frame = NSRect(x: 51, y: 17, width: 8, height: 8)
+        sharedDot.isHidden = !entry.shared
+        sharedDot.pulsing = entry.shared
+        addSubview(sharedDot)
         close.setAccessibilityIdentifier("session-close-" + entry.id.uuidString)
         close.toolTip = L("关闭会话")
         close.onTap = { [weak self] in self?.onClose?() }
@@ -149,8 +154,10 @@ private final class SessionCard: NSButton {
         NSBezierPath(roundedRect: NSRect(x: 18, y: 20, width: 38, height: 38), xRadius: 9, yRadius: 9).fill()
         hbIcon(tile.icon, size: 22, tint: .white).draw(in: NSRect(x: 26, y: 28, width: 22, height: 22),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        (entry.shared ? Theme.blue : entry.state.color).color.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 51, y: 17, width: 8, height: 8)).fill()
+        if !entry.shared {
+            entry.state.color.color.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 51, y: 17, width: 8, height: 8)).fill()
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         (entry.title as NSString).draw(in: NSRect(x: 70, y: 22, width: max(0, bounds.width - 116), height: 22),
