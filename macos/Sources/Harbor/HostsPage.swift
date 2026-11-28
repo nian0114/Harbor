@@ -1092,26 +1092,16 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         return it
     }
 
-    // MARK: 详情抽屉（400px + scrim，右滑入；覆盖整窗，对齐 prototype）
+    // MARK: 详情抽屉（400px / max92%，40px 淡入；覆盖整窗）
     private func showDrawer(_ h: HostRec) {
         closeDrawer()
         guard let cv = window?.contentView else { return }
         if let window { drawerFocus = FocusBookmark(window: window) }
         drawerHost = h
-        let sc = NSView(frame: cv.bounds)
-        sc.autoresizingMask = [.width, .height]
-        sc.wantsLayer = true
-        sc.layer?.backgroundColor =
-            Theme.RGBA(0x0f1626, 0.32).color.cgColor
-        let tap = NSClickGestureRecognizer(target: self,
-                                           action: #selector(closeDrawer))
-        sc.addGestureRecognizer(tap)
-        cv.addSubview(sc)
-        scrim = sc
         let d = HostDrawer(host: h, store: store,
-                           frame: NSRect(x: cv.bounds.width, y: 0,
-                                         width: 400, height: cv.bounds.height))
-        d.autoresizingMask = [.minXMargin, .height]
+                           frame: NSRect(x: 0, y: 0, width: 400, height: cv.bounds.height))
+        let overlay = HostDrawerOverlay(drawer: d, frame: cv.bounds)
+        overlay.onClose = { [weak self] in self?.closeDrawer() }
         d.onClose = { [weak self] in self?.closeDrawer() }
         d.onConnect = { [weak self] hh in
             self?.closeDrawer(); self?.onConnect?(hh)
@@ -1127,17 +1117,14 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             self.drawerHost = hh
             self.ctxDel()
         }
-        cv.addSubview(d)
+        cv.addSubview(overlay)
+        scrim = overlay
         drawer = d
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.22
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            d.animator().setFrameOrigin(
-                NSPoint(x: cv.bounds.width - 400, y: 0))
-        }
+        d.startEntrance()
     }
     @objc func closeDrawer() {
         let owner = drawer?.window
+        drawer?.stopEntrance()
         scrim?.removeFromSuperview(); scrim = nil
         drawer?.removeFromSuperview(); drawer = nil
         drawerHost = nil

@@ -179,6 +179,33 @@ final class HostDrawer: NSView {
     }
     required init?(coder: NSCoder) { nil }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+    func startEntrance(reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+        stopEntrance()
+        guard !reduceMotion, let layer, window != nil else { return }
+        let movement = CABasicAnimation(keyPath: "transform.translation.x")
+        movement.fromValue = 40; movement.toValue = 0; movement.duration = 0.22
+        movement.timingFunction = CAMediaTimingFunction(name: .linear)
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.5; opacity.toValue = 1; opacity.duration = 0.22
+        opacity.timingFunction = CAMediaTimingFunction(name: .linear)
+        let entrance = CAAnimationGroup()
+        entrance.animations = [movement, opacity]; entrance.duration = 0.22
+        entrance.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+        // Start at commit, after AppKit has laid out/drawn the new drawer. An
+        // explicit wall-clock beginTime spends the 220ms budget on first layout.
+        layer.add(entrance, forKey: "drawer-entrance")
+    }
+    func stopEntrance() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.removeAnimation(forKey: "drawer-entrance")
+        layer?.opacity = 1; layer?.transform = CATransform3DIdentity
+        CATransaction.commit()
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopEntrance() }
+    }
+    override func viewDidHide() { super.viewDidHide(); stopEntrance() }
     private func recentConnectionText() -> String {
         guard let vault=Vault.shared.vault,let recent=ConnectionLog.latest(for: host.id,in: vault) else { return L("尚无本地连接记录") }
         return LogFormat.date(recent.timestamp)+" · "+LogFormat.result(recent.result,durationS: recent.duration).0
