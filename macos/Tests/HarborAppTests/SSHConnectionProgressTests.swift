@@ -136,6 +136,7 @@ final class SSHConnectionProgressTests: XCTestCase {
         page.layoutSubtreeIfNeeded()
         let card = try XCTUnwrap(page.errorCard); let collapsed = card.frame.height
         XCTAssertGreaterThan(collapsed, 60)
+        XCTAssertEqual(card.frame.width, page.logCard.frame.width)
         let expand = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "conn-error-exp" })
         expand.performClick(nil); page.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(card.frame.height, collapsed)
@@ -144,6 +145,10 @@ final class SSHConnectionProgressTests: XCTestCase {
         page.content.scrollToVisible(retry.convert(retry.bounds, to: page.content))
         XCTAssertTrue(page.contentView.bounds.contains(retry.convert(retry.bounds, to: page.content)))
         XCTAssertTrue(page.progress.failed)
+        window.setContentSize(NSSize(width: 360, height: 200))
+        window.contentView!.layoutSubtreeIfNeeded()
+        XCTAssertEqual(card.frame.width, page.logCard.frame.width)
+        XCTAssertLessThanOrEqual(card.frame.width, page.contentSize.width - 36)
         for id in ["conn-close", "conn-edit-host", "conn-retry"] {
             let button = try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == id } as? HBtn)
             XCTAssertEqual(button.frame.height, 32)

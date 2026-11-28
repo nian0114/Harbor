@@ -88,6 +88,7 @@ final class SSHConnectionPage: NSScrollView {
     let logLabel = NSTextField(wrappingLabelWithString: "")
     let actions = NSView()
     private(set) var errorCard: NSView?
+    private var errorWidth: NSLayoutConstraint?
     private var lines = NSMutableAttributedString()
 
     override init(frame: NSRect) {
@@ -122,9 +123,12 @@ final class SSHConnectionPage: NSScrollView {
     }
     func setLogsHidden(_ hidden: Bool) { logCard.isHidden = hidden; needsLayout = true }
     func showError(_ card: NSView) {
+        errorWidth?.isActive = false
         errorCard?.removeFromSuperview(); errorCard = card
         actions.isHidden = true
         content.addSubview(card); needsLayout = true
+        let width = card.widthAnchor.constraint(equalToConstant: min(430, max(1, contentSize.width - 36)))
+        width.isActive = true; errorWidth = width
     }
     override func layout() {
         super.layout()
@@ -144,6 +148,7 @@ final class SSHConnectionPage: NSScrollView {
         }
         if let errorCard {
             // Its own constraints determine the expanded/collapsed detail height.
+            errorWidth?.constant = column
             errorCard.setFrameSize(NSSize(width: column, height: errorCard.frame.height))
             errorCard.layoutSubtreeIfNeeded()
             let height = errorCard.fittingSize.height
