@@ -571,7 +571,114 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_remote_chrome(n,dev,data,variables))
     if n in (40,41,84,98,125):
         result.update(verify_mac_forward_chrome(n,dev,data))
+    if n == 25:
+        result.update(verify_mac_find_bar(dev,data))
     return result
+
+
+def verify_mac_find_bar(dev, data):
+    import shlex
+    from find_extras import capture_prototype_find
+    root = Path(__file__).resolve().parents[2]
+    out = root/'.shots/ui-fixes-macos/macos'
+    info = lambda selector:json.loads(dev('ui-info '+selector))
+    rect = lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
+    state = json.loads(dev('state'))
+    index = next(i for i,t in enumerate(state['tabs']) if t['running'] and t.get('cols',0)>0)
+    dev('tab-sel '+str(index));dev('resize 1400 900');dev('activate')
+    wait_state(dev,'state',lambda raw:json.loads(raw)['appActive'])
+    # Existing overlay regressions may finish on the Vault tab. Return to the real PTY.
+    if info('id=find-field'):dev('find-close')
+    lines = json.loads((root/'scripts/capture-ui-diff/fixtures/find-lines.json').read_text())
+    script = data/'find-lines.py'
+    script.write_text('import sys\nsys.stdout.write('+repr('\x1b[3J\x1b[2J\x1b[H'+'\r\n'.join(lines)+'\r\n')+')\nsys.stdout.flush()\n')
+    dev('type python3 '+shlex.quote(str(script))+r'\n')
+    wait_state(dev,'gridinfo',lambda raw:'Harbor Charlie' in raw)
+    ready,received = data/'find-key-ready',data/'find-key-received'
+    reader = data/'find-await.py'
+    append_flag,reset_flag = data/'find-append',data/'find-reset'
+    updates = [(str(append_flag),'Harbor Delta\r\n'),(str(reset_flag),'\x1b[3J\x1b[2J\x1b[H'+'\r\n'.join(lines)+'\r\n')]
+    reader.write_text('import os,tty,termios,sys,time,threading\nold=termios.tcgetattr(0)\ntty.setraw(0)\n'
+        +'def output_updates():\n'
+        +'    for flag,text in '+repr(updates)+':\n'
+        +'        while not os.path.exists(flag): time.sleep(.01)\n'
+        +'        sys.stdout.write(text);sys.stdout.flush()\n'
+        +'threading.Thread(target=output_updates,daemon=True).start()\n'
+        +'open('+repr(str(ready))+',"w").write("ready")\n'
+        +'value=os.read(0,1)\ntermios.tcsetattr(0,termios.TCSADRAIN,old)\n'
+        +'open('+repr(str(received))+',"wb").write(value)\n')
+    dev('type python3 '+shlex.quote(str(reader))+r'\n');wait_state(dev,'state',lambda _:ready.exists())
+    number = next(w['number'] for w in json.loads(dev('ui-windows')) if w['class']=='MainWindow' and w['visible'])
+    key = lambda name:dev('postkey '+name+' --window '+str(number))
+    def focus(selector):
+        dev('ui-focus '+selector)
+        wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('id')==selector.removeprefix('id='))
+    def count(value):wait_state(dev,'find-count',lambda raw:raw==value)
+    def sample(name):
+        box = info('id=find-input-box')[0]
+        path = out/('MAC-FIND-'+name+'.png');dev('snapshot-ui '+str(path))
+        row={'name':name,'path':str(path.relative_to(root)),'box':box,
+             'bar':info('id=find-bar')[0],'field':info('id=find-field')[0],
+             'count':info('id=find-count')[0],'buttons':info('class=FindIconButton')}
+        evidence['samples'].append(row);return row
+    evidence={'fixture':lines,'samples':[],'keyboard':[],'scope':'real PTY with shared four-line fixture'}
+    key('cmd+f');wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('id')=='find-field')
+    for char in '  harbor  ':key('space' if char==' ' else char)
+    count('1/3')
+    for theme in ('harbor','ubuntu','solarized','light'):
+        dev('set theme '+theme);focus('id=find-field')
+        suffix = 'focused' if theme=='harbor' else theme
+        row=sample(suffix)
+        if row['box']['borderColor']!='#2f7cf6' or row['box']['shadowOpacity']!=0 or row['box']['animationKeys']:
+            raise RuntimeError('Find focus lacks an immediate blue border without a halo')
+        if rect(row['bar']['frame'])[3]!=42 or rect(row['box']['frame'])[2:]!=[340,27]:
+            raise RuntimeError('Find bar/input does not use actual 42/340x27 geometry')
+        if row['field']['fontSize']!=12.5 or row['count']['fontSize']!=11.5 or row['count']['text']!='1/3':
+            raise RuntimeError('Shared fixture count or find text size differs')
+        dev('ui-focus class=TerminalView')
+        wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('class')=='TerminalView')
+        blurred=sample('blurred' if theme=='harbor' else theme+'-blurred')
+        expected={'harbor':'#242f4a','ubuntu':'#632653','solarized':'#11525f','light':'#d4dae3'}[theme]
+        if blurred['box']['borderColor']!=expected:raise RuntimeError('Blur did not restore active theme border')
+        for button in (('find-prev','find-next','find-close') if theme=='harbor' else ('find-next',)):
+            dev('ui-hover id='+button)
+            hovered=sample('hover-'+button.removeprefix('find-') if theme=='harbor' else theme+'-hover-next')
+            line={'harbor':'#1a2338','ubuntu':'#4d1a3f','solarized':'#0a4552','light':'#e2e7ee'}[theme]
+            actual=next(v for v in hovered['buttons'] if v['id']==button)
+            if actual['backgroundColor']!=line or actual['animationKeys']:raise RuntimeError('Find icon hover is not immediate theme-line paint')
+            dev('ui-hover id='+button+' --leave')
+        focus('id=find-field')
+    dev('set theme harbor')
+    append_flag.write_text('append');count('1/4');sample('live-output')
+    reset_flag.write_text('reset');count('1/3');sample('live-reset')
+    evidence['live_count_transitions']=['1/3','1/4','1/3']
+    key('return');count('2/3');evidence['keyboard'].append('Enter:2/3')
+    key('shift+return');count('1/3');evidence['keyboard'].append('Shift-Enter:1/3')
+    key('shift+return');count('3/3');sample('keyboard-wrap')
+    key('return');count('1/3');evidence['keyboard'].append('wrap:3/3→1/3')
+    for name,query,expected in [('no-match','no-match-fixture','0/0'),('whitespace','   ','0/0'),('long-query','a'*257,'查询过长')]:
+        dev('dialog-fill find-field '+query);count(expected);sample(name)
+    dev('dialog-fill find-field   harbor  ');count('1/3')
+    # Every close must consume its key before the real raw PTY reads it.
+    for close in ('escape','button','button-focus-escape'):
+        if close=='button':dev('ui-click id=find-close')
+        elif close=='button-focus-escape':
+            focus('id=find-next');key('space');count('2/3');key('escape')
+        else:key('escape')
+        wait_state(dev,'ui-info id=find-field',lambda raw:not json.loads(raw))
+        wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('class')=='TerminalView')
+        if received.exists():raise RuntimeError('Find navigation/close leaked a byte into the raw PTY')
+        evidence['keyboard'].append(close+':closed and terminal focused')
+        if close!='button-focus-escape':
+            key('cmd+f');wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('id')=='find-field')
+            dev('dialog-fill find-field harbor');count('1/3')
+    path=out/'MAC-FIND-closed-focus.png';dev('snapshot-ui '+str(path));evidence['closed_screenshot']=str(path.relative_to(root))
+    key('1');wait_state(dev,'state',lambda _:received.exists())
+    if received.read_bytes()!=b'1':raise RuntimeError('First post-close key did not reach the real PTY')
+    evidence['first_post_close_byte']='31 hex (digit 1)'
+    evidence['prototype']=capture_prototype_find(out.parent/'proto')
+    (out/'MAC-FIND-evidence.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    return {'find_bar_real_keyboard_focus_theme_hover_and_shared_row_counts':'passed','find_bar_extra_images':len(evidence['samples'])+1}
 
 
 def verify_mac_terminal_style(n, dev, data):

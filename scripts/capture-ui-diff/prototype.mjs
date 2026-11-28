@@ -78,6 +78,7 @@ const clockScript = `(() => {
   }time=end;};
 })();`;
 const recipes = fs.readFileSync(new URL('./prototype.js', import.meta.url), 'utf8');
+const findLines = JSON.parse(fs.readFileSync(new URL('./fixtures/find-lines.json', import.meta.url), 'utf8'));
 const finishAnimations = `(() => {
   for (const animation of document.getAnimations()) {
     animation.pause();
@@ -127,12 +128,25 @@ try {
         }
         if(!loaded)throw Error('narrow prototype iframe did not load');
       }
-      await evaluate(`(${recipes})({id:${request.id},mode:${JSON.stringify(request.mode)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      await evaluate(`(${recipes})({id:${request.id},mode:${JSON.stringify(request.mode)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      if (request.inspectFind) {
+        await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
+        if (request.blurFind) await evaluate(`document.querySelector('[data-filt="find"]').blur()`,frameContext);
+        if (Number.isInteger(request.hoverFind)) {
+          const box = await evaluate(`(() => { const r=document.querySelectorAll('.find-bar .icon-btn')[${request.hoverFind}].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`,frameContext);
+          await call('Input.dispatchMouseEvent',{type:'mouseMoved',...box});
+        }
+      }
       await evaluate('document.fonts.ready',frameContext);
       await evaluate(finishAnimations,frameContext);
       const {data}=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
       fs.writeFileSync(request.output,Buffer.from(data,'base64'));
-      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers'});
+      const find = request.inspectFind ? await evaluate(`(() => {
+        const root=document.querySelector('.find-bar');
+        const describe=el=>{const c=getComputedStyle(el),r=el.getBoundingClientRect();return {frame:[r.x,r.y,r.width,r.height],font:c.fontFamily,size:c.fontSize,lineHeight:c.lineHeight,color:c.color,background:c.backgroundColor,border:c.borderColor,radius:c.borderRadius,padding:c.padding,gap:c.gap,focused:el===document.activeElement};};
+        return {bar:describe(root),input:describe(root.querySelector('input')),count:describe(root.querySelector('.f-count')),countText:root.querySelector('.f-count').textContent,buttons:[...root.querySelectorAll('button')].map(describe)};
+      })()`,frameContext) : undefined;
+      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}

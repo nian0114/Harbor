@@ -1079,6 +1079,21 @@ final class DevServer {
                 let rect = canvas.drawRect()
                 item["imageFrame"] = NSStringFromRect(canvas.convert(NSRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h), to: nil))
             }
+            if let box = view as? FindFieldBox {
+                box.refreshFocus()
+                item["focused"] = box.isInputFocused
+                item["borderColor"] = colorHex(box.layer?.borderColor)
+                item["backgroundColor"] = colorHex(box.layer?.backgroundColor)
+                item["cornerRadius"] = box.layer?.cornerRadius ?? 0
+                item["animationKeys"] = box.layer?.animationKeys() ?? []
+                item["shadowOpacity"] = box.layer?.shadowOpacity ?? 0
+            }
+            if let button = view as? FindIconButton {
+                item["hovered"] = button.hovering
+                item["backgroundColor"] = colorHex(button.layer?.backgroundColor) ?? "transparent"
+                item["cornerRadius"] = button.layer?.cornerRadius ?? 0
+                item["animationKeys"] = button.layer?.animationKeys() ?? []
+            }
             if let terminal = view as? TerminalView { item.merge(terminal.appearanceInfo) { _, new in new } }
             if let button = view as? AppearanceThemeButton {
                 item["selected"] = button.state == .on
@@ -1697,14 +1712,19 @@ final class DevServer {
         let keys: [String: (UInt16, String)] = [
             "return": (36, "\r"), "enter": (36, "\r"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
             "up": (126, "\u{f700}"), "down": (125, "\u{f701}"),
-            "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " "),
+            "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " "), "tab": (48, "\t"),
+            "h": (4,"h"), "a": (0,"a"), "r": (15,"r"), "b": (11,"b"), "o": (31,"o"),
             "1": (18, "1"), "2": (19, "2"), "3": (20, "3"), "4": (21, "4"), "5": (23, "5"),
             "6": (22, "6"), "7": (26, "7"), "8": (28, "8"), "9": (25, "9"), "0": (29, "0")]
-        let commandK = key == "cmd+k"
-        guard let (code, chars) = commandK ? (UInt16(40), "k") : keys[key] else { return "ERR unsupported key" }
+        let shortcuts:[String:(UInt16,String,NSEvent.ModifierFlags)] = [
+            "cmd+k":(40,"k",.command), "cmd+f":(3,"f",.command),
+            "shift+return":(36,"\r",.shift), "shift+enter":(36,"\r",.shift),
+            "shift+tab":(48,"\t",.shift),
+        ]
+        guard let (code,chars,flags) = shortcuts[key] ?? keys[key].map({ ($0.0,$0.1,[]) }) else { return "ERR unsupported key" }
         for t in [NSEvent.EventType.keyDown, NSEvent.EventType.keyUp] {
             guard let e = NSEvent.keyEvent(
-                with: t, location: .zero, modifierFlags: commandK ? [.command] : [],
+                with: t, location: .zero, modifierFlags: flags,
                 timestamp: 0, windowNumber: number, context: nil,
                 characters: chars, charactersIgnoringModifiers: chars,
                 isARepeat: false, keyCode: code)

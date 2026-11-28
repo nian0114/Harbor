@@ -1,4 +1,4 @@
-async ({ id, mode, advance }) => {
+async ({ id, mode, advance, findLines }) => {
   const tab = () => tabById(S.activeTab);
   const sess = () => tab().sess || tab().panes[tab().focused];
   const section = (name) => A.section(name);
@@ -53,6 +53,13 @@ async ({ id, mode, advance }) => {
   const fwdMenu = () => { fwd(); menu("fwdMenu"); };
   const snipMenu = () => { section("snippets"); menu("snipMenu"); };
 
+  const findSample = (themeName = "harbor", query = "  harbor  ") => {
+    local();
+    sess().lines = findLines.map(text => ({ text, cls: "white" }));
+    A.setPref("theme", themeName);
+    A.openFind(tab().id);
+    fill('[data-filt="find"]', query);
+  };
   const steps = {
     1: () => section("hosts"),
     2: () => section("hosts"),
@@ -194,6 +201,14 @@ async ({ id, mode, advance }) => {
     // Supplemental macOS account references; not part of the 135-scene matrix.
     136: () => { section("account"); recoveryModal(); },
     137: () => { S.loggedOut = true; section("account"); },
+    138: () => findSample(),
+    139: () => findSample(),
+    140: () => findSample(),
+    141: () => findSample("ubuntu"),
+    142: () => findSample("solarized"),
+    143: () => findSample("light"),
+    144: () => findSample("harbor", "no-match-fixture"),
+    145: () => findSample("harbor", "   "),
   };
 
   $(`#modeSwitch [data-mode="${mode}"]`).click();
