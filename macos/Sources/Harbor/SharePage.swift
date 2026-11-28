@@ -182,6 +182,7 @@ final class SharePage: NSView {
 
     private func joinCb(ctx: ShareService.PeerCtx?, err: String?) {
         if let err {
+            OperationFeedback.show(SftpToast(text: err, title: L("加入失败"), kind: .err), from: self)
             NotifyCenter.shared.post(kind: "err",
                 title: L("加入失败"), body: err, targetID: nil)
             return
@@ -255,7 +256,7 @@ final class SharePage: NSView {
         m.addBody(box(code, "482913", "join-code"))
         m.addBody(vHintBox(L("配对码仅在本地通过 PAKE 协商 E2EE 密钥，服务端无法解密画面。")))
         m.addFootBtn(L("取消"), style: .gray, accept: false)
-        m.addFootBtn(L("加入"), style: .primary, accept: true)
+        m.addFootBtn(L("加入"), style: .primary, accept: true, id: "share-join-confirm")
         m.present(kind: "share-join", in: window) { [weak self] ok in
             guard ok, let self else { return }
             let l = link.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)

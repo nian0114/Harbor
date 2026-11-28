@@ -6223,3 +6223,24 @@ msgstr "Sharing has ended; the permission update was not confirmed."
 
 msgid "本机权限已更新；共享目录更新失败，远端生效状态尚未确认。"
 msgstr "Local permissions updated; the shared directory update failed. Remote application has not been confirmed."
+
+msgid "本机权限已更新，共享目录已确认；参与者生效状态以连接为准。"
+msgstr "Local permissions updated and the shared directory confirmed. Participant application depends on their connection."
+
+msgid "等待设备加入…可在同账号设备发现此会话，或使用链接和配对码加入。"
+msgstr "Waiting for devices… Find this session on a device using the same account, or join with the link and pairing code."
+
+msgid "开启后可在 Android / 其它 Mac 上实时观看或协作本会话。画面与输入全程端到端加密。"
+msgstr "Enable sharing to watch or collaborate live from Android or another Mac. Screen content and input are end-to-end encrypted."
+
+msgid "所有者关闭 App 或断线后共享会结束（断线检测最长约 10 秒）；Tab 蓝点表示共享连接已建立。完成或关闭此窗口不会停止共享。"
+msgstr "Sharing ends when the owner closes the app or disconnects (disconnect detection may take up to about 10 seconds). A blue tab dot indicates an established sharing connection. Done or closing this window does not stop sharing."
+
+msgid "正在停止…"
+msgstr "Stopping…"
+
+msgid "参与者 (%d)"
+msgstr "Participants (%d)"
+
+msgid "仅观看（只读）"
+msgstr "View only (read-only)"
