@@ -6374,3 +6374,15 @@ msgstr "No signals enabled"
 #: macos/Sources/Harbor/WatchCtl.swift
 msgid "输出规则"
 msgstr "Output rules"
+
+#: macos/Sources/Harbor/ClipboardCopy.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "复制失败，请手动选择复制"
+msgstr "Copy failed; select the text and copy it manually"
+
+#: macos/Sources/Harbor/ClipboardCopy.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "已复制 ✓"
+msgstr "Copied ✓"
+
+#: macos/Sources/Harbor/ClipboardCopy.swift macos/Sources/Harbor/KeychainPage.swift
+msgid "公钥不可用，请先导入或生成密钥"
+msgstr "Public key unavailable; import or generate a key first"

@@ -29,7 +29,7 @@ final class ShareDialog: NSObject {
     private var enableRow: ShareEnableRow!
     private var modePop: NSPopUpButton!
     private var bodyBox: NSStackView!
-    private var linkLbl: NSTextField!
+    private var linkField: ShareLinkField!
     private var codeLbl: SharePairingCodeLabel!
     private var plist: NSStackView!
     private var emptyLbl: NSTextField!
@@ -136,24 +136,12 @@ final class ShareDialog: NSObject {
             return view
         }
         bodyBox.addArrangedSubview(rowLabel(L("共享链接"), bold: true))
-        let lrow = codeSurface()
-        linkLbl = NSTextField(labelWithString: "")
-        linkLbl.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-        linkLbl.hbText = "text"
-        linkLbl.lineBreakMode = .byTruncatingMiddle
-        linkLbl.setAccessibilityIdentifier("share-link")
-        let cp = NSButton(image: hbIcon("copy", size: 13, tint: Theme.dyn("text2")), target: self, action: #selector(onCopy))
-        cp.isBordered = false; cp.toolTip = L("复制")
-        cp.setAccessibilityIdentifier("share-copy")
-        [linkLbl, cp].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; lrow.addSubview($0) }
-        NSLayoutConstraint.activate([
-            linkLbl.leadingAnchor.constraint(equalTo: lrow.leadingAnchor, constant: 13),
-            linkLbl.trailingAnchor.constraint(equalTo: cp.leadingAnchor, constant: -8),
-            linkLbl.centerYAnchor.constraint(equalTo: lrow.centerYAnchor),
-            cp.trailingAnchor.constraint(equalTo: lrow.trailingAnchor, constant: -13),
-            cp.centerYAnchor.constraint(equalTo: lrow.centerYAnchor), cp.widthAnchor.constraint(equalToConstant: 22),
-            lrow.heightAnchor.constraint(equalToConstant: 42),
-        ])
+        let lrow = ShareLinkField(value: { [weak self] in
+            guard let self, !self.stopping, let sid = self.shareId,
+                  !ShareService.shared.starting(sid) else { return nil }
+            return ShareService.shared.link(sid)
+        })
+        linkField = lrow
         bodyBox.addArrangedSubview(lrow)
         lrow.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
 
@@ -324,13 +312,6 @@ final class ShareDialog: NSObject {
         refresh()
     }
 
-    @objc private func onCopy() {
-        guard let sid = shareId,
-              let l = ShareService.shared.link(sid) else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(l, forType: .string)
-    }
-
     @objc private func onRegen() {
         guard let sid = shareId else { return }
         ShareService.shared.regen(sid)
@@ -392,12 +373,12 @@ final class ShareDialog: NSObject {
         }
         defer { updating = false }
         guard let sid = shareId, active else {
-            parts = []; linkLbl.stringValue = ""; codeLbl.setCode(""); refreshPlist()
+            parts = []; linkField.link = nil; codeLbl.setCode(""); refreshPlist()
             return
         }
         parts = svc.participants(sid)
         refreshPlist()
-        linkLbl.stringValue = svc.link(sid) ?? ""
+        linkField.link = svc.link(sid)
         codeLbl.setCode(svc.code(sid) ?? "")
         modePop.selectItem(at: svc.mode(sid) == HB_SHARE_COLLAB ? 1 : 0)
     }
