@@ -144,5 +144,11 @@ final class SSHConnectionProgressTests: XCTestCase {
         page.content.scrollToVisible(retry.convert(retry.bounds, to: page.content))
         XCTAssertTrue(page.contentView.bounds.contains(retry.convert(retry.bounds, to: page.content)))
         XCTAssertTrue(page.progress.failed)
+        for id in ["conn-close", "conn-edit-host", "conn-retry"] {
+            let button = try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == id } as? HBtn)
+            XCTAssertEqual(button.frame.height, 32)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 68)
+            XCTAssertTrue(button.usesMeasuredContent)
+        }
     }
 }
