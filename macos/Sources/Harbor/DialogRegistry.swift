@@ -28,7 +28,10 @@ final class DialogRegistry {
         // editor or the underlying terminal can consume them.
         var cancelKeys: Any?
         let explicitCancellation = requiresExplicitAction && alert.buttons.count >= 2
-        let cancelIndex = alert.buttons.firstIndex { $0.title == L("取消") || $0.title == L("关闭") }
+        // Close may be the destructive first action (for example closing a
+        // live session). Prefer the explicit Cancel button before a dismiss-only Close.
+        let cancelIndex = alert.buttons.firstIndex { $0.title == L("取消") }
+            ?? alert.buttons.firstIndex { $0.title == L("关闭") }
         if explicitCancellation || cancelIndex != nil ||
             (dismissOnEscape && !alert.buttons.isEmpty) {
             if explicitCancellation {
