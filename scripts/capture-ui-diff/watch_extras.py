@@ -1,6 +1,7 @@
 """Monitor evidence from real PTY bytes and native controls; no hit injection."""
 import datetime
 import json
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -22,7 +23,7 @@ def verify_watch(n, dev, data):
         item={'name':name,'path':str(path.relative_to(root)),'watch':state(),'notifications':notes(),
               'system_calls':dev('sysnotifs'),'focus':json.loads(dev('ui-focus-info')),
               'windows':json.loads(dev('ui-windows')),'policy':info('id=watch-default-policy'),
-              'status':info('id=terminal-status-watch'),'test_result':info('id=watch-test-result'),'rules_error':info('id=watch-rules-error')}
+              'editors':info('id=watch-rules')+info('id=watch-test-text'),'status':info('id=terminal-status-watch'),'test_result':info('id=watch-test-result'),'rules_error':info('id=watch-rules-error')}
         evidence['samples'].append(item);save();return item
     def emit(command):dev('type '+command+r'\n')
     def wait_dialog(kind):wait_state(dev,'dialogs',lambda raw:any(row['kind']==kind for row in json.loads(raw)))
@@ -155,6 +156,11 @@ def verify_watch(n, dev, data):
         for name,text,expected in [('rule-match','HARBOR_WATCH_DONE','fixture'),('rule-miss','ordinary output','未命中'),('preset-failure','=== 2 failed in 0.3s ===','err')]:
             dev('dialog-fill watch-test-text '+text);dev('ui-click id=watch-test-run')
             wait_state(dev,'ui-info id=watch-test-result',lambda raw:bool(json.loads(raw)) and expected in json.loads(raw)[0]['text'])
+            editor=info('id=watch-test-text')[0]
+            document=list(map(float,re.findall(r'-?\d+(?:\.\d+)?',editor['documentSize'])))
+            visible=list(map(float,re.findall(r'-?\d+(?:\.\d+)?',editor['visibleRect'])))
+            if editor['text']!=text or document[0]<400 or abs(document[0]-visible[2])>1 or abs(visible[0])>1:
+                raise RuntimeError('Actual rule sample is not in the visible fitted text document: '+str(editor))
             sample(name)
         close_dialog();wait_state(dev,'dialogs',lambda raw:not any(row['kind']=='watch-tester' for row in json.loads(raw)))
         set_control('watch-signal-4',False);dev('ui-click id=watch-tester');wait_dialog('watch-tester')

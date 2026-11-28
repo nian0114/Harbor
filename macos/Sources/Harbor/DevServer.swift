@@ -945,6 +945,11 @@ final class DevServer {
                 item["state"] = button.state.rawValue
                 item["enabled"] = button.isEnabled
             }
+            if let editor = view as? NSTextView, view.accessibilityIdentifier().hasPrefix("watch-") {
+                item["text"] = editor.string
+                item["documentSize"] = NSStringFromSize(editor.frame.size)
+                item["visibleRect"] = NSStringFromRect(editor.visibleRect)
+            }
             if view.accessibilityIdentifier().hasPrefix("sftp-") || view is HostItem || view is TransferQueueDock {
                 item["backgroundColor"] = colorHex(view.layer?.backgroundColor)
                 item["cornerRadius"] = view.layer?.cornerRadius ?? 0
