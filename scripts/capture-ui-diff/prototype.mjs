@@ -129,6 +129,7 @@ try {
         if(!loaded)throw Error('narrow prototype iframe did not load');
       }
       await evaluate(`(${recipes})({id:${request.id},mode:${JSON.stringify(request.mode)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      if (request.openNotifications) await evaluate(`document.querySelector("#bellBtn").click()`,frameContext);
       if (request.inspectFind) {
         await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
         if (request.blurFind) await evaluate(`document.querySelector('[data-filt="find"]').blur()`,frameContext);
@@ -156,7 +157,11 @@ try {
         const selectors=['.sftp-head','.select-host-list','.select-host-item','.select-host-item .os-ico','.select-host-item .h-name','.select-host-item .h-sub','.connect-head','.connect-head .h-name','.connect-head .h-sub','.connect-log','.crumbs','.crumb','.navbtn','.filetable th','#xferBar','.xfer-head','.xfer','.x-name','.x-dir','.x-pct','.x-track','.modal','.modal .field label','.modal input'];
         return Object.fromEntries(selectors.map(key=>[key,[...document.querySelectorAll(key)].map(describe)]));
       })()`,frameContext) : undefined;
-      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {})});
+      const watch = request.inspectWatch ? await evaluate(`(() => {
+        const describe=el=>{const c=getComputedStyle(el),r=el.getBoundingClientRect();return {text:el.textContent.trim(),frame:[r.x,r.y,r.width,r.height],size:c.fontSize,weight:c.fontWeight,color:c.color,background:c.backgroundColor};};
+        return Object.fromEntries(['.modal','.check-row','.cr-sub','#notifPanel','.n-title','.n-body','.n-ico'].map(key=>[key,[...document.querySelectorAll(key)].map(describe)]));
+      })()`,frameContext) : undefined;
+      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}

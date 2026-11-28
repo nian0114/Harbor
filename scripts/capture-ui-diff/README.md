@@ -154,3 +154,7 @@ SFTP 浏览与队列回归：`SM-47/48/49/55` 另存 `MAC-SFTP-*.png` 与逐场�
 这些回归使用只读 `sftp-entries <side>`、`ui-info` 的表格/连接/队列几何；`ui-scroll --edge left|right` 走原生 clip 滚动，`ui-pointer-click --modifiers command,shift,option,control` 和 `postkey cmd+a` 派发原生事件。原型补充参考同时记录真实 computed style。所用 DEBUG 接口不注入传输结果、选择结果或模拟连接阶段，不代表其它服务器、系统输入法或 VoiceOver 已验收。
 
 共享组件回归：`SM-13/38/40/62` 在业务回归前读取实际警告/代码文本、状态Pill、卡片和面板的只读几何/样式，另存`*-components.json`。核对TOFU三色、12pt/19.2pt提示、12.5pt逐字符代码、真实指纹列字号、6px当前色圆点、内层裁剪与外层阴影、标题后12pt间距。`SM-62`额外保留本实例系统窗口的原profile截图和sRGB转换图，采样真实面板边缘外的像素，验证轻阴影确实向下可见；不能只凭shadow参数非零判定。诊断在失败时也保留，以区分状态刷新错误、坐标方向和驱动问题。
+
+监控回归：`SM-17/18/20/23/24/116` 另存 `MAC-WATCH-<场景>-*.png` 和 evidence JSON。实际 PTY 验证 idle 低置信度、EOF 非零退出、OSC133 命令/信号/退出码/耗时、连续同色角标从最新命中计 4 秒、真实 focus/quiet 抑制系统投递和仅主机名脱敏。普通控件验证当前会话开关不改新 Local 默认，以及非法正则不保存、真实规则引擎命中/未命中/失败样例和禁用后的未命中；样例并非真实执行 pytest。只读 `watch-state` 返回实际 mask、角标版本、保存默认与规则；`ui-info` 返回监控原生 checkbox 的真实 state。系统通知调用记录不等同于已拍到系统横幅。
+
+OSC133 补证区分分阶段交互与同批输出：现有 Core session 在 VT 标记回调前先消费整块 watch 输出，同一个 read 内 B/命令回显/C 可能缺 command。主图保留该真实结果，不从 VT 文本猜补；命令可得的附图用 B→真实回显→C→实际 sleep/退出的分阶段 PTY 写入验证。这个 Core 分包边界仍未修复。原型额外打开真实通知中心并保存计算样式，保留 mock ai-task 与实际进程结果的区别；不注入 APP watch hit 或固定成功反馈。

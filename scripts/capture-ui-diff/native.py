@@ -224,7 +224,11 @@ def mac_recipe(n, dev, data):
             wait_state(dev, 'toast-state', lambda raw: not json.loads(raw), timeout=12)
         elif command in ('task-ok', 'task-fail'):
             status = '0' if command == 'task-ok' else '1'
-            emit_terminal(r"printf '\033]133;A\007\033]133;B\007\033]133;C\007'; sleep 5.3; printf '\033]133;D;" + status + r"\007'")
+            command = 'sleep 5.3' if status == '0' else "sh -c 'sleep 5.3; exit 1'"
+            import shlex
+            markers=r"\033]133;A\007\033]133;B\007"+command+r"\033]133;C\007"
+            finish = r'''; hb_watch_exit=$?; printf '\033]133;D;%s\007' "$hb_watch_exit"'''
+            emit_terminal("printf "+shlex.quote(markers)+"; "+command+finish)
         elif command == 'wait-badge':
             wait_state(dev, 'watch-badge', lambda raw: 'none' not in raw)
         elif command == 'task-with-watch-off':
@@ -581,6 +585,9 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_ssh_connection(dev,data,variables))
     if n == 25:
         result.update(verify_mac_find_bar(dev,data))
+    if n in (17,18,20,23,24,116):
+        from watch_extras import verify_watch
+        result.update(verify_watch(n, dev, data))
     return result
 
 
