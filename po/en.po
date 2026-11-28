@@ -6332,6 +6332,10 @@ msgid "清除已完成和已取消的传输，保留失败项以便重试"
 msgstr "Clear completed and cancelled transfers; keep failed jobs available for retry"
 
 #: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid "新会话默认：SSH %@，Local %@，空闲兜底%@。当前开关只作用于本会话。"
+msgstr "New session defaults: SSH %@, Local %@, idle fallback %@. The current switches affect only this session."
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
 msgid "会话可能已空闲"
 msgstr "Session may be idle"
 
