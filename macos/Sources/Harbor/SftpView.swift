@@ -2741,20 +2741,18 @@ final class SftpView: NSView {
             x.pct?.toolTip = t
         case .done:
             let el = Date().timeIntervalSince(x.t0)
-            if el > 0.05 && x.acc > 0 {
-                x.pct?.stringValue = L("已完成") + " · "
-                    + SftpKit.fmtSpeed(Double(x.acc) / el)
-            } else {
-                x.pct?.stringValue = L("已完成")
+            x.pct?.stringValue = x.skipped ? L("已跳过") : L("完成")
+            x.pct?.toolTip = x.pct?.stringValue
+            if !x.skipped && el > 0.05 && x.acc > 0 {
+                x.pct?.toolTip = L("完成") + " · " + SftpKit.fmtSpeed(Double(x.acc) / el)
             }
-            if x.skipped { x.pct?.stringValue = L("已跳过") }
         case .fail:
             x.pct?.stringValue = L("失败") + ": "
                 + (x.err ?? L("未知错误"))
         case .cancel:
             x.pct?.stringValue = L("已取消")
         }
-        if x.state != .run { x.pct?.toolTip = x.pct?.stringValue }
+        if x.state != .run && x.state != .done { x.pct?.toolTip = x.pct?.stringValue }
     }
 
     private func xheadSync() {
