@@ -10,99 +10,68 @@ final class FindBar: NSView, NSTextFieldDelegate {
     var onClose: (() -> Void)?
     var onChange: ((Int, Int) -> Void)?   // dev hook 用
 
-    private let fieldWrap = NSView()
-    private let searchIco = NSImageView()
-    private let field = NSTextField()
-    private let count = NSTextField(labelWithString: "0/0")
-    private var iconBtns: [NSButton] = []
+    static let height:CGFloat = 42 // 29pt buttons + 6pt above/below + 1pt bottom rule.
+    let fieldWrap = FindFieldBox()
+    let searchIco = NSImageView()
+    let field = NSTextField()
+    let count = NSTextField(labelWithString: "0/0")
+    private let bottomRule = NSView()
+    private(set) var iconBtns: [FindIconButton] = []
     private var themeObserver:NSObjectProtocol?
     private var findObserver:NSObjectProtocol?
 
-    override init(frame f: NSRect) {
-        super.init(frame: f)
-        wantsLayer = true
-        fieldWrap.wantsLayer = true
-        fieldWrap.layer?.cornerRadius = 7
-        fieldWrap.layer?.borderWidth = 1
+    override init(frame f:NSRect) {
+        super.init(frame:f)
+        wantsLayer = true; bottomRule.wantsLayer = true
+        setAccessibilityIdentifier("find-bar")
         field.placeholderString = L("在 scrollback 中搜索…")
-        field.font = .systemFont(ofSize: 12.5)
-        field.focusRingType = .none
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.delegate = self
+        field.font = .systemFont(ofSize:12.5); field.focusRingType = .none
+        field.isBezeled = false; field.drawsBackground = false; field.delegate = self
         field.setAccessibilityIdentifier("find-field")
-        count.font = .systemFont(ofSize: 11.5)
-        count.alignment = .center
-        count.setAccessibilityIdentifier("find-count")
-        func iconBtn(_ icon: String, _ act: Selector, _ aid: String,
-                     _ tip: String) -> NSButton {
-            let b = NSButton()
-            b.bezelStyle = .texturedRounded
-            b.isBordered = false
-            b.target = self; b.action = act
-            b.toolTip = tip
-            b.identifier = NSUserInterfaceItemIdentifier("fb-\(icon)")
-            b.setAccessibilityIdentifier(aid)
-            return b
-        }
-        let pv = iconBtn("chevron-u", #selector(onPrev),
-                         "find-prev", L("上一个 (⇧Enter)"))
-        let nx = iconBtn("chevron-d", #selector(onNext),
-                         "find-next", L("下一个 (Enter)"))
-        let cl = iconBtn("x", #selector(onCloseBtn),
-                         "find-close", L("关闭 (Esc)"))
-        iconBtns = [pv, nx, cl]
-        [fieldWrap, searchIco, field, count, pv, nx, cl].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-        }
-        addSubview(fieldWrap); addSubview(count); addSubview(pv); addSubview(nx); addSubview(cl)
-        fieldWrap.addSubview(searchIco); fieldWrap.addSubview(field)
-        NSLayoutConstraint.activate([
-            fieldWrap.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            fieldWrap.centerYAnchor.constraint(equalTo: centerYAnchor),
-            fieldWrap.heightAnchor.constraint(equalToConstant: 26),
-            fieldWrap.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
-            fieldWrap.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
-            searchIco.leadingAnchor.constraint(equalTo: fieldWrap.leadingAnchor, constant: 8),
-            searchIco.centerYAnchor.constraint(equalTo: fieldWrap.centerYAnchor),
-            searchIco.widthAnchor.constraint(equalToConstant: 13),
-            searchIco.heightAnchor.constraint(equalToConstant: 13),
-            field.leadingAnchor.constraint(equalTo: searchIco.trailingAnchor, constant: 6),
-            field.trailingAnchor.constraint(equalTo: fieldWrap.trailingAnchor, constant: -8),
-            field.centerYAnchor.constraint(equalTo: fieldWrap.centerYAnchor),
-            count.leadingAnchor.constraint(greaterThanOrEqualTo: fieldWrap.trailingAnchor, constant: 8),
-            count.trailingAnchor.constraint(equalTo: pv.leadingAnchor, constant: -6),
-            count.centerYAnchor.constraint(equalTo: centerYAnchor),
-            count.widthAnchor.constraint(greaterThanOrEqualToConstant: 38),
-            cl.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            cl.centerYAnchor.constraint(equalTo: centerYAnchor),
-            cl.widthAnchor.constraint(equalToConstant: 22),
-            nx.trailingAnchor.constraint(equalTo: cl.leadingAnchor, constant: -4),
-            nx.centerYAnchor.constraint(equalTo: centerYAnchor),
-            nx.widthAnchor.constraint(equalToConstant: 22),
-            pv.trailingAnchor.constraint(equalTo: nx.leadingAnchor, constant: -4),
-            pv.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pv.widthAnchor.constraint(equalToConstant: 22),
-        ])
+        field.setAccessibilityLabel(L("在 scrollback 中搜索…"))
+        fieldWrap.input = field; fieldWrap.addSubview(field)
+        count.font = .monospacedSystemFont(ofSize:11.5,weight:.regular)
+        count.alignment = .center; count.setAccessibilityIdentifier("find-count")
+        iconBtns = [
+            FindIconButton(icon:"up",label:L("上一个 (⇧Enter)"),target:self,action:#selector(onPrev),id:"find-prev"),
+            FindIconButton(icon:"down",label:L("下一个 (Enter)"),target:self,action:#selector(onNext),id:"find-next"),
+            FindIconButton(icon:"x",label:L("关闭 (Esc)"),target:self,action:#selector(onCloseBtn),id:"find-close"),
+        ]
+        [searchIco,fieldWrap,count,bottomRule].forEach { addSubview($0) }
+        iconBtns.forEach { addSubview($0) }
+        applyTermTheme(.for("harbor"))
     }
-    required init?(coder: NSCoder) { fatalError() }
-
-    private func applyTermTheme(_ t: TermTheme) {
-        layer?.backgroundColor = t.bar.color.cgColor
-        layer?.borderColor = t.line.color.cgColor
-        layer?.borderWidth = 1
-        fieldWrap.layer?.backgroundColor = t.line.color.cgColor
-        fieldWrap.layer?.borderColor = t.border.color.cgColor
-        searchIco.image = hbIcon("search", size: 13, tint: t.dim.color)
-        field.textColor = t.fg.color
-        field.placeholderAttributedString = NSAttributedString(
-            string: L("在 scrollback 中搜索…"),
-            attributes: [.foregroundColor: t.muted.color])
-        count.textColor = t.dim.color
-        for b in iconBtns {
-            let ic = b.identifier?.rawValue.dropFirst(3) ?? ""
-            b.image = hbIcon(String(ic), size: 12, tint: t.title.color)
+    required init?(coder:NSCoder) { nil }
+    override var intrinsicContentSize:NSSize { NSSize(width:NSView.noIntrinsicMetric,height:Self.height) }
+    override func layout() {
+        super.layout()
+        let center = CGFloat(1+6)+29/2
+        searchIco.frame = NSRect(x:12,y:center-6.5,width:13,height:13)
+        let labelSize = count.alignmentRect(forFrame:NSRect(origin:.zero,size:count.intrinsicContentSize)).size
+        let countWidth = max(38,ceil(labelSize.width))
+        let fieldWidth = max(0,min(340,bounds.width-24-13-5*7-countWidth-76))
+        fieldWrap.frame = NSRect(x:32,y:center-13.5,width:fieldWidth,height:27)
+        field.frame = field.frame(forAlignmentRect:NSRect(x:11,y:6,width:max(0,fieldWidth-22),height:15))
+        count.frame = count.frame(forAlignmentRect:NSRect(x:fieldWrap.frame.maxX+7,y:center-7,width:countWidth,height:14))
+        var x = fieldWrap.frame.maxX+7+countWidth+7
+        for button in iconBtns {
+            button.frame = NSRect(x:x,y:7,width:button.intrinsicContentSize.width,height:29)
+            x += button.frame.width+7
         }
+        bottomRule.frame = NSRect(x:0,y:0,width:bounds.width,height:1)
+        fieldWrap.refreshFocus()
+    }
+    private func applyTermTheme(_ t:TermTheme) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.backgroundColor = t.bar.color.cgColor
+        bottomRule.layer?.backgroundColor = t.line.color.cgColor
+        fieldWrap.applyTheme(t)
+        searchIco.image = hbIcon("search",size:13,tint:t.title.color)
+        field.textColor = t.fg.color
+        field.placeholderAttributedString = NSAttributedString(string:L("在 scrollback 中搜索…"),attributes:[.foregroundColor:t.muted.color])
+        count.textColor = t.dim.color
+        iconBtns.forEach { $0.applyTheme(t) }
+        CATransaction.commit()
     }
 
     // ---- 生命周期 ----
@@ -146,6 +115,7 @@ final class FindBar: NSView, NSTextFieldDelegate {
         count.stringValue = term?.findError == nil ? "\(c)/\(n)" : L("查询过长")
         count.toolTip = term?.findError
         count.setAccessibilityHelp(term?.findError)
+        needsLayout = true
         onChange?(c, n)
     }
     /// dev hook：当前计数文本
@@ -159,6 +129,11 @@ final class FindBar: NSView, NSTextFieldDelegate {
     func devStep(_ dir: Int) { step(dir) }
 
     // ---- 输入 ----
+    func controlTextDidBeginEditing(_ notification:Notification) { fieldWrap.refreshFocus() }
+    func controlTextDidEndEditing(_ notification:Notification) {
+        fieldWrap.refreshFocus()
+        DispatchQueue.main.async { [weak self] in self?.fieldWrap.refreshFocus() }
+    }
     func controlTextDidChange(_ n: Notification) {
         guard let t = term else { return }
         let total = t.findSet(field.stringValue)

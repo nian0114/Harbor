@@ -15,6 +15,7 @@ final class FindBarBindingTests:XCTestCase {
         first.theme = .for("light")
         XCTAssertEqual(notifications,1)
         XCTAssertEqual(bar.layer?.backgroundColor,second.theme.bar.color.cgColor)
+        XCTAssertEqual(bar.count.textColor,second.theme.dim.color)
     }
     func testCounterUpdatesOnRealOutputAndIgnoresAnOldBinding() throws {
         let first = TerminalView(), second = TerminalView(), bar = FindBar()

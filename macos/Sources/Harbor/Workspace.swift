@@ -474,7 +474,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                 v.bottomAnchor.constraint(equalTo: findHost.bottomAnchor),
             ])
         }
-        findH?.constant = v == nil ? 0 : 32
+        findH?.constant = v == nil ? 0 : FindBar.height
     }
 
     // ---------------- 叶子管理 ----------------
