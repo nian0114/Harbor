@@ -246,7 +246,7 @@ enum WatchRoute {
     }
 
     /// leaf：命中的 pane；hit：HB_SESS_EV_WATCH 的 watch 载荷。
-    static func route(leaf: TermTab, hit: hb_watch_hit) {
+    static func route(leaf: TermTab, hit: hb_watch_hit, center: NotifyCenter = .shared) {
         // 未选中 tab 的 leaf.view 已出窗 —— 经 ws.tab 反查，不依赖视图层级
         let win = (leaf.view.window as? MainWindow)
                   ?? NSApp.windows.compactMap({ $0 as? MainWindow }).first
@@ -254,54 +254,20 @@ enum WatchRoute {
         let tabIdx = win?.tabs.firstIndex {
             $0 === wsTab || $0 === leaf
         } ?? -1
-        let host = leaf.wsTitle
-        let termnotify = hit.signal == HB_WATCH_SIG_TERMNOTIFY
-        let isBEL = termnotify && (hit.rule?.str ?? "") == "BEL"
-        let hostOnly = WatchSettings.str("notify_body") == "host"
+        let notice = WatchNotice(hit: hit, host: leaf.wsTitle,
+                                 hostOnly: WatchSettings.str("notify_body") == "host")
         let fdnd = WatchSettings.bool_("watch_focus_dnd", true)
         let snd = WatchSettings.bool_("watch_sound", false)
         let dnd = WatchSettings.str("watch_dnd")
 
-        // ---- 分类 + 文案 ----
-        let kind: String
-        if termnotify { kind = isBEL ? "ok" : "info" }
-        else { kind = hit.ok ? "ok" : "err" }
-        let title: String
-        var body = ""
-        if hostOnly {
-            title = termnotify
-                ? "\(L("终端通知")) · \(host)"
-                : "\(hit.ok ? L("会话任务完成") : L("任务失败")) · \(host)"
-            body = String(format: L("%@ 上的任务%@"), host,
-                          termnotify ? L("有新通知")
-                          : (hit.ok ? L("已完成") : L("失败")))
-        } else if termnotify {
-            let tt = (hit.title?.str).flatMap { $0.isEmpty ? nil : $0 }
-                     ?? L("终端通知")
-            title = "\(tt) · \(host)"
-            body = hit.line?.str ?? ""
-        } else {
-            title = "\(hit.ok ? L("会话任务完成") : L("任务失败")) · \(host)"
-            var b = (hit.command?.str).flatMap { $0.isEmpty ? nil : $0 }
-                    ?? hit.rule?.str ?? ""
-            if !hit.ok && hit.exit_code >= 0 {
-                b += " · exit \(hit.exit_code)"
-            }
-            let dur = fmtDuration(hit.duration_ms)
-            if !dur.isEmpty { b += " · \(dur)" }
-            b += L(" — 可以进行下一步了")
-            body = b
-        }
-
         // ---- 通知中心 ----
-        let notificationID = NotifyCenter.shared.post(kind: kind, title: title, body: body,
+        let notificationID = center.post(kind: notice.kind, title: notice.title, body: notice.body,
                                                        targetID: leaf.id)
         NotificationCenter.default.post(name: .init("hb-notif-changed"),
                                         object: nil)
 
         // ---- 角标（tab + pane-head） ----
-        let dot = termnotify ? (isBEL ? "ok" : "pending")
-                             : (hit.ok ? "ok" : "err")
+        let dot = notice.badge
         leaf.watchBadge = dot
         leaf.onChange?()
 #if DEBUG
@@ -322,12 +288,12 @@ enum WatchRoute {
             }
         }
 
-        // ---- 系统通知（M8 接缝；当前 no-op） ----
+        // ---- 系统通知：仅在聚焦/免打扰策略允许时投递 ----
         if !((focused && fdnd) || inQuietWindow(dnd)) {
-            NotifyCenter.shared.system.post(
-                title: title, body: body,
+            center.system.post(
+                title: notice.title, body: notice.body,
                 notificationID: notificationID, targetID: leaf.id,
-                priorityHigh: !hit.ok)
+                priorityHigh: notice.priorityHigh)
         }
         if snd { NSSound.beep() }
     }

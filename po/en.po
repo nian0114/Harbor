@@ -6330,3 +6330,31 @@ msgstr "Clear failed"
 #: macos/Sources/Harbor/SftpView.swift
 msgid "清除已完成和已取消的传输，保留失败项以便重试"
 msgstr "Clear completed and cancelled transfers; keep failed jobs available for retry"
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid "会话可能已空闲"
+msgstr "Session may be idle"
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid "可能已空闲"
+msgstr "may be idle"
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid "已结束，退出状态未知"
+msgstr "has ended; exit status unknown"
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid "信号：%@"
+msgstr "Signal: %@"
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid "命中规则：%@"
+msgstr "Matched rule: %@"
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid " — 空闲推断（低置信度），请确认任务状态"
+msgstr " — Inferred idle (low confidence); check the task status"
+
+#: macos/Sources/Harbor/WatchCtl.swift macos/Sources/Harbor/WatchNotice.swift
+msgid " — 请确认会话状态"
+msgstr " — Check the session status"
