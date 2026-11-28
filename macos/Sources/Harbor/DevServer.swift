@@ -910,6 +910,10 @@ final class DevServer {
                 item["alignmentWidth"] = field.alignmentRect(forFrame: field.frame).width
                 item["drawingWidth"] = field.cell?.drawingRect(forBounds: field.bounds).width ?? field.bounds.width
                 item["fontSize"] = font.pointSize
+                if let editor = field.currentEditor() as? NSTextView {
+                    item["editorFontSize"] = (editor.typingAttributes[.font] as? NSFont)?.pointSize ?? 0
+                    item["editorKern"] = editor.typingAttributes[.kern] as? NSNumber ?? 0
+                }
                 item["fontName"] = font.fontName
                 item["monospace"] = font.fontDescriptor.symbolicTraits.contains(.monoSpace)
                 item["fontWeight"] = (font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] ?? 0
@@ -1659,7 +1663,9 @@ final class DevServer {
         let keys: [String: (UInt16, String)] = [
             "return": (36, "\r"), "enter": (36, "\r"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
             "up": (126, "\u{f700}"), "down": (125, "\u{f701}"),
-            "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " ")]
+            "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " "),
+            "1": (18, "1"), "2": (19, "2"), "3": (20, "3"), "4": (21, "4"), "5": (23, "5"),
+            "6": (22, "6"), "7": (26, "7"), "8": (28, "8"), "9": (25, "9"), "0": (29, "0")]
         let commandK = key == "cmd+k"
         guard let (code, chars) = commandK ? (UInt16(40), "k") : keys[key] else { return "ERR unsupported key" }
         for t in [NSEvent.EventType.keyDown, NSEvent.EventType.keyUp] {
