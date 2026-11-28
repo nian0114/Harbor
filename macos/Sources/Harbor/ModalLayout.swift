@@ -40,7 +40,7 @@ class ModalWindow: NSWindow {
         }
         refit()
     }
-    @objc private func refit() {
+    @objc func refit() {
         guard let contentHeight else { return }
         let screenSize = (sizingParent?.screen ?? screen ?? NSScreen.main)?.visibleFrame.size
             ?? NSSize(width: 1400, height: 900)

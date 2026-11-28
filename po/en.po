@@ -6280,3 +6280,18 @@ msgstr "Two-factor authentication (confirm status)"
 
 msgid "请重新登录以确认两步验证状态，再管理两步验证。"
 msgstr "Sign in again to confirm your two-factor status before managing it."
+
+msgid "请先离线保存恢复码，并完成三词确认。"
+msgstr "Save your recovery words offline, then confirm the three requested words."
+
+msgid "忘记密码时，恢复码是找回 Vault 的唯一途径（服务端零知识，无法帮你重置）。请离线抄写保存。"
+msgstr "If you forget your password, recovery words are the only way to recover your Vault. The server has zero knowledge and cannot reset it. Write them down and keep them offline."
+
+msgid "恢复码格式无效，请勿关闭账号恢复流程。"
+msgstr "Invalid recovery word format. Keep the account recovery flow open."
+
+msgid "恢复码已复制到剪贴板，请离线妥善保存。"
+msgstr "Recovery words copied. Keep a safe offline copy."
+
+msgid "复制失败，请离线抄写恢复码。"
+msgstr "Copy failed. Write down your recovery words offline."

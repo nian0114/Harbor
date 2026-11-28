@@ -594,6 +594,8 @@ final class HModal: NSView {
     private weak var parentWin: NSWindow?
     private var onDismiss: ((Bool) -> Void)?
     private var dismissed = false
+    /// Recovery secrets must be acknowledged before the sheet can be discarded.
+    var permitsDismissal: ((Bool) -> Bool)?
     private var afterClose: (() -> Void)?
 
     init(title: String, icon: String? = nil, iconTint: NSColor? = nil,
@@ -704,6 +706,7 @@ final class HModal: NSView {
 
     func dismiss(_ accepted: Bool, afterDismiss: (() -> Void)? = nil) {
         guard !dismissed else { return }
+        guard permitsDismissal?(accepted) ?? true else { return }
         dismissed = true
         afterClose = afterDismiss
         if let s = sheetWin {
