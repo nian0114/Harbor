@@ -49,6 +49,8 @@ final class SftpQueueTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: right.appendingPathComponent(entry.name)), Data("real copy \(entry.name.dropFirst(5).prefix(1))".utf8))
         }
         XCTAssertEqual(view.xers.count, 3)
+        XCTAssertTrue(view.xers.allSatisfy { $0.pct?.stringValue == L("完成") })
+        XCTAssertTrue(view.xers.allSatisfy { $0.pct?.toolTip?.hasPrefix(L("完成")) == true })
         let dock = try XCTUnwrap(descendants(view).compactMap { $0 as? TransferQueueDock }.first)
         XCTAssertEqual(dock.frame.height, 132, accuracy: 0.5)
         try FileManager.default.removeItem(at: right)
