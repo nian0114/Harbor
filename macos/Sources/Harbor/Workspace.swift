@@ -408,7 +408,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         }
         stWatch.stringValue = String(
             format: L("监控: %@"),
-            (leaf?.watchOn ?? false) ? L("EOF + OSC133 + AI 预设") : L("关"))
+            WatchCtl.signalDescription(on: leaf?.watchOn ?? false, signals: leaf?.watchSignals ?? 0))
         if dead, let summary = leaf?.terminalExitSummary { stWatch.stringValue = summary }
         stWatch.toolTip = leaf?.terminalExitSummary
         let wTitle = (leaf?.watchOn ?? false) ? L("监控 开") : L("监控 关")
