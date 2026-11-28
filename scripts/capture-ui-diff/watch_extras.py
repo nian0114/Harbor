@@ -3,6 +3,7 @@ import datetime
 import json
 from pathlib import Path
 import shlex
+import subprocess
 import time
 
 
@@ -47,8 +48,23 @@ def verify_watch(n, dev, data):
         button=info('id='+identifier)[0]
         if bool(button['state'])!=on:dev('ui-click id='+identifier)
         if bool(info('id='+identifier)[0]['state'])!=on:raise RuntimeError('Native monitor switch did not change: '+identifier)
+    def focus():
+        # NSApp.activate can race LaunchServices or sheet dismissal. Bring this
+        # exact bundle forward through the desktop session, then require real
+        # active/key state rather than using the devForceFocused override.
+        expected=json.loads(dev('state'))
+        for attempt in range(16):
+            dev('activate')
+            actual=json.loads(dev('ui-focus-info'))
+            if actual.get('keyWindow') and actual.get('appActive'):return
+            if attempt==2:
+                bundle=Path(expected['bundlePath'])
+                if bundle.suffix!='.app' or not bundle.is_dir():raise RuntimeError('Cannot activate captured app bundle')
+                subprocess.run(['/usr/bin/open','-a',str(bundle)],check=True,timeout=10)
+            time.sleep(.3)
+        raise RuntimeError('Captured app did not become active/key: '+dev('ui-focus-info'))
     def osc_task(command):
-        dev('activate');wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('keyWindow') and json.loads(raw).get('appActive'))
+        focus()
         count=len(notes())
         # A normal interactive shell emits B before the user echo and C before
         # execution. Keep these actual PTY writes separate; batched markers in
@@ -71,7 +87,7 @@ def verify_watch(n, dev, data):
         for bit in (1,2,4,16):set_control('watch-signal-'+str(bit),False)
         set_control('watch-signal-8',True);close_all();clear()
         dev('set watch_dnd 00:00-00:00');dev('setbool watch_focus_dnd 1')
-        calls=dev('sysnotifs')
+        focus();calls=dev('sysnotifs')
         emit(r'''for hb_watch_i in {1..12}; do printf 'working %s\n' "$hb_watch_i"; sleep 1; done; printf '$ ' ''')
         wait_state(dev,'notifs',lambda raw:bool(json.loads(raw)),timeout=22)
         item=notes()[0]
@@ -89,7 +105,7 @@ def verify_watch(n, dev, data):
     elif n in (18,20):
         close_all();clear();dev('set watch_dnd 00:00-00:00');dev('setbool watch_focus_dnd 1')
         command='sleep 5.3' if n==18 else "sh -c 'sleep 5.3; exit 1'"
-        dev('activate');wait_state(dev,'ui-focus-info',lambda raw:json.loads(raw).get('keyWindow') and json.loads(raw).get('appActive'))
+        focus()
         calls=dev('sysnotifs');evidence['before_osc']={'focus':json.loads(dev('ui-focus-info')),'system_calls':calls};save()
         osc_task(command);item=notes()[0]
         evidence['after_osc']={'focus':json.loads(dev('ui-focus-info')),'system_calls':dev('sysnotifs'),'notice':item};save()
