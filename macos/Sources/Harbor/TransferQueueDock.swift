@@ -51,6 +51,10 @@ final class TransferQueueDock: NSView {
         line.frame = NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
         scroll.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - 1))
         scroll.layoutSubtreeIfNeeded()
+        // The document height can reveal a legacy scroller and reduce the clip
+        // width. Tile after publishing that height before sizing the rows.
+        document.setFrameSize(NSSize(width: scroll.contentSize.width, height: headerHeight + rowsHeight))
+        scroll.tile()
         let width = scroll.contentSize.width
         header.frame = NSRect(x: 0, y: 0, width: width, height: headerHeight)
         list.frame = NSRect(x: 0, y: headerHeight, width: width, height: rowsHeight)

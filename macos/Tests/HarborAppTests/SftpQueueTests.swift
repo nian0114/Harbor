@@ -66,6 +66,7 @@ final class SftpQueueTests: XCTestCase {
 
     func testDockCapsAtOneHundredEightyAndIncludesHeaderInScrollDocument() {
         let dock = TransferQueueDock(); dock.headerHeight = 41; dock.rowsHeight = 360
+        dock.scroll.scrollerStyle = .legacy
         let window = mount(dock, width: 640, height: 180); defer { window.close() }
         XCTAssertEqual(dock.scroll.documentView?.frame.size, NSSize(width: dock.scroll.contentSize.width, height: 401))
         dock.scroll.contentView.scroll(to: NSPoint(x: 0, y: 222))
