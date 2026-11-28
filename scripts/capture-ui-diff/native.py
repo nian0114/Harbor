@@ -52,10 +52,10 @@ MAC = {
     54: (*SFTP, "ssh-fixture-target", "seed-target-options", "tab-sel 1", "local-pane 0 left",
          "select-note", "sftp-op 0 copy", "wait-dialog sftp-target", "sheet"),
     50: (*SFTP, "local-pane 0 left", "sftp-hidden 0 off", "filter-ui"),
-    51: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
-    52: (*SFTP, "local-pane 0 left", "sftp-sel 0 0"),
+    51: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 rename", "sheet"),
+    52: (*SFTP, "local-pane 0 left", "select-note"),
     53: ("seed-hosts", *SFTP, "local-pane 0 left", "wait-view HostItem", f"sftp-filter 0 {NO_MATCH}"),
-    56: (*SFTP, "local-pane 0 left", "local-pane 1 right", "sftp-sel 0 0", "sftp-op 0 copy", "wait-transfer"),
+    56: (*SFTP, "local-pane 0 left", "local-pane 1 right", "select-note", "sftp-op 0 copy", "wait-transfer"),
     62: section(7),
     63: ("set theme light", *section(7)),
     64: (*LOCAL, "set theme ubuntu"),
@@ -67,9 +67,9 @@ MAC = {
     72: (*WORKSPACE, "newtab", "wait-local", "select-sidebar 9"),
     80: ("seed-hosts", "resize 900 900"),
     81: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-new-tab-invalids", "click tab-new", "wait-native-menu"),
-    92: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 rename", "sheet"),
+    92: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 rename", "sheet"),
     93: (*SFTP, "local-pane 0 left", "sftp-op 0 mkdir", "sheet"),
-    94: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 chmod", "sheet"),
+    94: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 chmod", "sheet"),
     95: (*SFTP, "local-pane 0 left", "sftp-sel 0 0", "sftp-op 0 delete", "sheet"),
     96: (*SFTP, "local-pane 0 left", "sftp-op 0 selectall"),
     97: section(1, "seed-key", f"dialog-fill kc-search {NO_MATCH}"),
@@ -259,9 +259,10 @@ def mac_recipe(n, dev, data):
             variables['known'] = object_id(dev('mkobj known|host=capture.invalid|keytype=ssh-ed25519|fingerprint=SHA256:ui-capture'))
             dev('select-sidebar 4')
         elif command == 'select-note':
-            # Restrict the list to the single known fixture before selecting it.
-            dev('sftp-filter 0 notes.md')
-            dev('sftp-sel 0 0')
+            # Resolve the actual path instead of assuming dot-file visibility or row zero.
+            entries=json.loads(dev('sftp-entries 0'))
+            index=next(row['index'] for row in entries if row['name']=='notes.md')
+            dev('sftp-sel 0 '+str(index))
         elif command == 'wait-system-banner':
             status=dev('notif-auth')
             if 'notDetermined' in status:
@@ -387,7 +388,7 @@ def mac_recipe(n, dev, data):
         elif command == 'ssh-motd':
             emit_terminal("printf 'Harbor isolated SSH fixture\\nAuthenticated over loopback OpenSSH\\n'")
         elif command == 'ssh-sftp':
-            if n == 114:wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
+            if n in (48,114):wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
             dev('sftp-pick 0 '+variables['ssh_host'])
         elif command == 'wait-sftp-connection':
             wait_state(dev,'sftp',lambda raw:'state=conn' in raw)
@@ -572,6 +573,9 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_remote_chrome(n,dev,data,variables))
     if n in (40,41,84,98,125):
         result.update(verify_mac_forward_chrome(n,dev,data))
+    if n in (47,48,49,55):
+        from sftp_extras import verify_sftp_chrome
+        result.update(verify_sftp_chrome(n,dev,data,variables))
     if n == 14:
         from connection_extras import verify_mac_ssh_connection
         result.update(verify_mac_ssh_connection(dev,data,variables))
@@ -4950,6 +4954,10 @@ def _verify_mac_behavior(n, dev, data, variables):
         dev('dialog-press 覆盖')
         state = wait_state(dev, 'sftp', lambda raw: ':cancel.bin:run:' in raw)
         identifier = re.search(r'(\d+):cancel.bin:run:', state)[1]
+        def transferred_before_cancel(raw):
+            match=re.search(identifier+r':cancel.bin:run:(\d+)/(\d+)',raw)
+            return bool(match and int(match[2])>0 and int(match[1])>=int(match[2])*.03)
+        wait_state(dev,'sftp',transferred_before_cancel,timeout=30)
         dev('sftp-xfer ' + identifier)
         wait_state(dev, 'sftp', lambda raw: ':cancel.bin:cancel:' in raw)
         if cancel_target.read_bytes() != b'keep existing remote destination\n':
