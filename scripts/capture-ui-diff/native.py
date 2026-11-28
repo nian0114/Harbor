@@ -548,7 +548,7 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_action_affordances(n, dev, data))
     if n == 80:
         result.update(verify_mac_responsive_layout(dev, data))
-        result.update(verify_mac_account_extras(dev))
+        result.update(verify_mac_account_extras(dev, data))
     if n in (31, 32, 62, 63, 64, 65, 66, 130):
         result.update(verify_mac_appearance(n, dev, data))
     if n in (6, 47, 53, 70, 97, 98, 99, 100, 101, 102):
@@ -1931,7 +1931,7 @@ def verify_mac_appearance(n, dev, data):
             **({'native_slider_keyboard_all_tabs_reset_and_failure':'passed'} if n==130 else {})}
 
 
-def verify_mac_account_extras(dev):
+def verify_mac_account_extras(dev, data):
     """Signed-out account and disposable recovery evidence, never a fake login."""
     from account_extras import capture_prototype_account
     from PIL import Image
@@ -1970,9 +1970,23 @@ def verify_mac_account_extras(dev):
     evidence['word_metrics'] = {key:field[key] for key in ('fontSize','fontName','minimumLineHeight','maximumLineHeight')}
     sample('MAC-RECOVERY-01')
     screen = out/'MAC-RECOVERY-01-screen.png'
-    dev('snapshot-screen '+str(screen))
-    wait_state(dev,'snapshot-screen-state',lambda raw:raw.startswith(('captured','ERR')),timeout=30)
-    evidence['native_screen'] = str(screen.relative_to(root))
+    try:
+        dev('snapshot-screen '+str(screen))
+        wait_state(dev,'snapshot-screen-state',lambda raw:raw.startswith(('captured','ERR')),timeout=30)
+        evidence['native_screen'] = {'status':'captured','path':str(screen.relative_to(root)), 'method':'ScreenCaptureKit'}
+    except Exception as error:
+        if 'screen-recording-permission-required' not in str(error): raise
+        # Use the existing desktop-authorized, own-window-only capture path.
+        # Failure here limits this auxiliary evidence, not the baseline viewport scene.
+        from capture import capture_native_overlays_from_desktop, app_env
+        try:
+            capture_native_overlays_from_desktop(dev,screen,app_env(data),('HModalWindow',),'recovery sheet')
+            evidence['native_screen'] = {'status':'captured','path':str(screen.relative_to(root)),
+                                        'method':'desktop screencapture of isolated Harbor main and HModalWindow IDs',
+                                        'ScreenCaptureKit_reason':str(error)}
+        except Exception as desktop_error:
+            screen.unlink(missing_ok=True)
+            evidence['native_screen'] = {'status':'blocked','reason':str(desktop_error),'ScreenCaptureKit_reason':str(error)}
     for command in ('ui-click id=modal-close','postkey escape'):
         dev(command)
         wait_state(dev,'ui-info id=recovery-feedback',lambda raw:bool(json.loads(raw)) and '三词确认' in json.loads(raw)[0]['text'])
