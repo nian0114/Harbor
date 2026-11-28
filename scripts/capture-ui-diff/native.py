@@ -375,7 +375,7 @@ def mac_recipe(n, dev, data):
             if n in (40,125):wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
             dev('select-sidebar 0')
         elif command == 'ssh-connect':
-            if n == 14:
+            if n in (14, 15):
                 # Fixture preparation feedback must expire before the timed
                 # handshake starts, so it cannot obscure connection chrome.
                 wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
@@ -387,6 +387,7 @@ def mac_recipe(n, dev, data):
         elif command == 'ssh-motd':
             emit_terminal("printf 'Harbor isolated SSH fixture\\nAuthenticated over loopback OpenSSH\\n'")
         elif command == 'ssh-sftp':
+            if n == 114:wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
             dev('sftp-pick 0 '+variables['ssh_host'])
         elif command == 'wait-sftp-connection':
             wait_state(dev,'sftp',lambda raw:'state=conn' in raw)
@@ -571,6 +572,9 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_remote_chrome(n,dev,data,variables))
     if n in (40,41,84,98,125):
         result.update(verify_mac_forward_chrome(n,dev,data))
+    if n == 14:
+        from connection_extras import verify_mac_ssh_connection
+        result.update(verify_mac_ssh_connection(dev,data,variables))
     if n == 25:
         result.update(verify_mac_find_bar(dev,data))
     return result

@@ -91,9 +91,11 @@ LogLevel ERROR
 
 class Gate:
     """Real TCP relay: delay handshake or throttle SFTP to expose transient states."""
-    def __init__(self, target, delay=0, interval=0):
+    def __init__(self, target, delay=0, interval=0, hold=False):
         self.target, self.delay, self.interval = target, delay, interval
         self.stop = threading.Event()
+        self.released = threading.Event()
+        if not hold:self.released.set()
         self.listener = socket.socket()
         self.listener.bind(('127.0.0.1',0));self.listener.listen();self.listener.settimeout(.2)
         self.port = self.listener.getsockname()[1]
@@ -112,6 +114,8 @@ class Gate:
             upstream=socket.create_connection(('127.0.0.1',self.target),timeout=3)
             upstream.settimeout(None);self.sockets.append(upstream)
             if self.stop.wait(self.delay):return
+            while not self.released.wait(.05):
+                if self.stop.is_set():return
             while not self.stop.is_set():
                 ready,_,_=select.select([client,upstream],[],[],.2)
                 for source in ready:
@@ -127,6 +131,10 @@ class Gate:
         self.stop.set();self.listener.close()
         for s in self.sockets:
             with contextlib.suppress(OSError):s.shutdown(socket.SHUT_RDWR);s.close()
+
+    def release(self):
+        """Resume actual bytes; never synthesize an SSH or application event."""
+        self.released.set()
 
 
 class VNC:

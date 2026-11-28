@@ -146,7 +146,12 @@ try {
         const describe=el=>{const c=getComputedStyle(el),r=el.getBoundingClientRect();return {frame:[r.x,r.y,r.width,r.height],font:c.fontFamily,size:c.fontSize,lineHeight:c.lineHeight,color:c.color,background:c.backgroundColor,border:c.borderColor,radius:c.borderRadius,padding:c.padding,gap:c.gap,focused:el===document.activeElement};};
         return {bar:describe(root),input:describe(root.querySelector('input')),count:describe(root.querySelector('.f-count')),countText:root.querySelector('.f-count').textContent,buttons:[...root.querySelectorAll('button')].map(describe)};
       })()`,frameContext) : undefined;
-      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {})});
+      const connection = request.inspectConnection ? await evaluate(`(() => {
+        const root=document.querySelector('.connect-wrap');
+        const describe=el=>{if(!el)return null;const c=getComputedStyle(el),r=el.getBoundingClientRect();return {frame:[r.x,r.y,r.width,r.height],font:c.fontFamily,size:c.fontSize,lineHeight:c.lineHeight,color:c.color,background:c.backgroundColor,radius:c.borderRadius,padding:c.padding,margin:c.margin,gap:c.gap,overflowY:c.overflowY};};
+        return {wrap:describe(root),header:describe(root.querySelector('.connect-head')),title:describe(root.querySelector('.connect-head .h-name')),subtitle:describe(root.querySelector('.connect-head .h-sub')),tile:describe(root.querySelector('.connect-head .os-ico')),track:describe(root.querySelector('.progress-track')),nodes:[...root.querySelectorAll('.node')].map(describe),bars:[...root.querySelectorAll('.bar')].map(describe),log:describe(root.querySelector('.connect-log')),actions:describe(root.lastElementChild)};
+      })()`,frameContext) : undefined;
+      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}

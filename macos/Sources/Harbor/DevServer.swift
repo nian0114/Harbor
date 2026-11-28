@@ -922,6 +922,24 @@ final class DevServer {
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if let progress = view as? SSHConnectionProgress {
+                item["current"] = progress.current ?? -1; item["failed"] = progress.failed
+                let describe: (NSView) -> [String: Any] = { part in
+                    ["frame": NSStringFromRect(part.frame), "color": colorHex(part.layer?.backgroundColor) ?? "",
+                     "radius": part.layer?.cornerRadius ?? 0, "animations": part.layer?.animationKeys() ?? []]
+                }
+                item["nodes"] = progress.nodes.map(describe); item["bars"] = progress.bars.map(describe)
+            }
+            if let page = view as? SSHConnectionPage {
+                item["documentSize"] = NSStringFromSize(page.content.frame.size)
+                item["clipBounds"] = NSStringFromRect(page.contentView.bounds)
+                item["logsHidden"] = page.logCard.isHidden
+                item["logFrame"] = NSStringFromRect(page.logCard.frame)
+                item["actionsFrame"] = NSStringFromRect(page.actions.frame)
+                item["cardColor"] = colorHex(page.logCard.layer?.backgroundColor)
+                item["cardRadius"] = page.logCard.layer?.cornerRadius ?? 0
+                item["logAlignmentRect"] = NSStringFromRect(page.logLabel.alignmentRect(forFrame: page.logLabel.frame))
+            }
             if let text = view as? NSTextView, text.accessibilityIdentifier() == "snip-body",
                let container = text.textContainer, let manager = text.layoutManager {
                 manager.ensureLayout(for: container)
