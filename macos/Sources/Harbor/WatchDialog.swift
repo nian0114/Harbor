@@ -49,11 +49,17 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         col.addArrangedSubview(switchRow(
             L("启用完成监控"),
             L("命中完成信号 → Tab 角标 + 通知中心 + 系统通知"),
-            on: leaf.watchOn) { [weak self, weak leaf] on in
+            on: leaf.watchOn, id: "watch-enabled") { [weak self, weak leaf] on in
                 leaf?.watchOn = on
                 leaf?.applyWatch()
                 self?.refreshEye()
             })
+        let policy = NSTextField(wrappingLabelWithString: WatchCtl.defaultPolicyDescription)
+        policy.font = .systemFont(ofSize: 11)
+        policy.hbText = "termDim"
+        policy.setAccessibilityIdentifier("watch-default-policy")
+        col.addArrangedSubview(policy)
+        policy.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
 
         let gl = NSTextField(labelWithString:
             L("完成信号（任一命中即提醒）"))
@@ -75,7 +81,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         ]
         for (bit, t, sub) in rows {
             let (row, btn) = switchRowBtn(
-                t, sub, on: (leaf.watchSignals & bit) != 0)
+                t, sub, on: (leaf.watchSignals & bit) != 0, id: "watch-signal-\(bit)")
             sigBtns.append((bit, btn))
             btn.action = #selector(sigToggle(_:))
             btn.target = self
@@ -115,6 +121,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         rulesErr = NSTextField(wrappingLabelWithString: "")
         rulesErr.font = .systemFont(ofSize: 10)
         rulesErr.hbText = "red"
+        rulesErr.setAccessibilityIdentifier("watch-rules-error")
         rulesErr.isHidden = true
         col.addArrangedSubview(rulesErr)
 
@@ -122,13 +129,13 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         col.addArrangedSubview(switchRow(
             L("聚焦本 Tab 时免打扰"),
             L("仅更新角标，不弹系统通知"),
-            on: WatchSettings.bool_("watch_focus_dnd", true)) { on in
+            on: WatchSettings.bool_("watch_focus_dnd", true), id: "watch-focus-dnd") { on in
                 WatchSettings.save("watch_focus_dnd", bool: on)
             })
         col.addArrangedSubview(switchRow(
             L("通知正文仅显示主机名"),
             L("隐藏命令与输出内容，防敏感外显"),
-            on: WatchSettings.str("notify_body") == "host") { on in
+            on: WatchSettings.str("notify_body") == "host", id: "watch-host-only") { on in
                 WatchSettings.save("notify_body",
                                    str: on ? "host" : "full")
             })
@@ -219,7 +226,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
 
     // ---- 行构造 ----
     private func switchRowBtn(_ t: String, _ sub: String,
-                              on: Bool) -> (NSView, NSButton) {
+                              on: Bool, id: String) -> (NSView, NSButton) {
         let row = NSStackView()
         row.orientation = .horizontal
         row.spacing = 8
@@ -240,14 +247,16 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         let sw = NSButton(checkboxWithTitle: "", target: nil,
                           action: nil)
         sw.state = on ? .on : .off
+        sw.setAccessibilityLabel(t)
+        sw.setAccessibilityIdentifier(id)
         sw.setContentHuggingPriority(.required, for: .horizontal)
         row.addArrangedSubview(v)
         row.addArrangedSubview(sw)
         return (row, sw)
     }
-    private func switchRow(_ t: String, _ sub: String, on: Bool,
+    private func switchRow(_ t: String, _ sub: String, on: Bool, id: String,
                            apply: @escaping (Bool) -> Void) -> NSView {
-        let (row, sw) = switchRowBtn(t, sub, on: on)
+        let (row, sw) = switchRowBtn(t, sub, on: on, id: id)
         sw.target = self
         sw.action = #selector(swChanged(_:))
         objc_setAssociatedObject(sw, &AssocKey.apply,
