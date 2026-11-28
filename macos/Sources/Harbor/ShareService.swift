@@ -58,6 +58,7 @@ final class ShareService {
     // ---------------- ctx ----------------
 
     private var owners: [String: OwnerCtx] = [:]
+    private var pendingStops: [String: ShareStopOperation] = [:]
     private(set) var peers: [PeerCtx] = []
     /// Session 对象 → share_id（对齐 by_sess）。
     private var bySess: [ObjectIdentifier: String] = [:]
@@ -75,6 +76,7 @@ final class ShareService {
         var fdSrc: DispatchSourceRead?
         var tickWork: DispatchWorkItem?
         var pingTimer: Timer?
+        var created = false
         var active = false
         var stopping = false
         var parts: [UInt32: Part] = [:]
@@ -125,14 +127,32 @@ final class ShareService {
         }
     }
 
-    private init() {}
+    /// Narrow dependencies keep lifecycle regressions independent of a live account.
+    struct Account {
+        var signedIn: () -> Bool
+        var server: () -> String?
+        var token: () -> String?
+        var copyKey: (inout [UInt8]) -> Bool
+        var deviceId: () -> String?
+        var deviceName: () -> String
+        static var live: Account {
+            Account(signedIn: { SyncService.shared.state != .signedOut },
+                server: { SyncService.shared.server }, token: { SyncService.shared.tokenString() },
+                copyKey: { SyncService.shared.vkCopy(&$0) },
+                deviceId: { SyncService.shared.deviceId }, deviceName: { SyncService.shared.deviceName })
+        }
+    }
+    typealias Request = (String, String, String?, Bool, ((Int, String?) -> Void)?) -> Void
+    private let account: Account
+    private let request: Request?
+    init(account: Account = .live, request: Request? = nil) {
+        self.account = account; self.request = request
+    }
 
     // ---------------- helpers ----------------
 
-    private var sync: SyncService { SyncService.shared }
-
     private var signedIn: Bool {
-        sync.state != .signedOut && sync.tokenString() != nil
+        account.signedIn() && account.token() != nil
     }
 
     /// http(s):// → ws(s)://（对齐 ws_url()，实现在 ShareKit）。
@@ -143,13 +163,14 @@ final class ShareService {
     /// 带 Bearer 的 JSON REST（对齐 http()）。cb 在主线程。
     private func http(_ method: String, _ path: String, _ json: String?,
                       auth: Bool, cb: ((Int, String?) -> Void)?) {
-        guard let server = sync.server,
+        if let request { request(method, path, json, auth, cb); return }
+        guard let server = account.server(),
               let url = URL(string: server + path)
         else { cb?(0, nil); return }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = Self.reqTimeout
-        if auth, let t = sync.tokenString() {
+        if auth, let t = account.token() {
             req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
         }
         if let json {
@@ -210,7 +231,7 @@ final class ShareService {
             cb?(existing, nil); return
         }
         var vk = [UInt8](repeating: 0, count: 32)
-        guard sync.vkCopy(&vk) else {
+        guard account.copyKey(&vk) else {
             cb?(nil, L("账号密钥不可用")); return
         }
         let uuid = UUID().uuidString.lowercased()
@@ -230,13 +251,22 @@ final class ShareService {
         owners[uuid] = c
         bySess[ObjectIdentifier(sess)] = uuid
 
-        let meta = hb_share_owner_meta(eng, title, host, sync.deviceName)
+        let meta = hb_share_owner_meta(eng, title, host, account.deviceName())
         let metaStr = meta.map { String(cString: $0) } ?? ""
         free(meta)
         let body = "{\"share_id\":\"\(uuid)\",\"meta\":\"\(metaStr)\"}"
+        postChanged(uuid)
         http("POST", "/v1/shares", body, auth: true) {
-            [weak self, weak c] st, _ in
-            guard let self, let c, !c.dead else { return }
+            [weak self, c] st, _ in
+            guard let self else { return }
+            c.created = st == 200
+            // Closing a session can cancel creation before POST completes.
+            // Do not race DELETE ahead of POST or leave a late-created share behind.
+            if c.dead {
+                if c.created { self.deleteStoppedShare(c.shareId) }
+                else { self.finishStop(c.shareId, status: 0) }
+                return
+            }
             self.ownerPostDone(c, st)
         }
     }
@@ -247,7 +277,7 @@ final class ShareService {
             ownerDrop(c, delete: false)
             return
         }
-        guard let server = sync.server else {
+        guard let server = account.server() else {
             c.cb?(nil, "no server"); c.cb = nil
             ownerDrop(c, delete: true); return
         }
@@ -258,7 +288,7 @@ final class ShareService {
             ownerDrop(c, delete: true); return
         }
         var req = URLRequest(url: u)
-        if let t = sync.tokenString() {
+        if let t = account.token() {
             req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
         }
         let ws = session.webSocketTask(with: req)
@@ -277,6 +307,7 @@ final class ShareService {
                         repeats: true) { [weak c] _ in
                             c?.ws?.sendPing { _ in } }
                     self.ownerReady(c)
+                    guard !c.dead else { return }
                     self.ownerHandleMsg(c, m)
                     self.ownerReceive(c)
                 case .failure:
@@ -345,6 +376,7 @@ final class ShareService {
             bySess.removeValue(forKey: ObjectIdentifier(s))
         }
         ownerCtxFree(c)
+        postChanged(c.shareId)
     }
 
     private func ownerDrain(_ c: OwnerCtx) {
@@ -427,20 +459,35 @@ final class ShareService {
         if let eng = c.eng { hb_share_owner_free(eng); c.eng = nil }
     }
 
-    /// DELETE + close WS + free engine。幂等。
-    func stop(_ shareId: String?) {
-        guard let shareId, let c = owners[shareId] else { return }
+    /// Revoke local access immediately, then report the actual DELETE result.
+    /// Repeated calls while the request is pending join the same operation.
+    func stop(_ shareId: String?, completion: ((ShareStopOperation.Result) -> Void)? = nil) {
+        guard let shareId else { completion?(.alreadyStopped); return }
+        if let pending = pendingStops[shareId] { pending.observe(completion); return }
+        guard let c = owners[shareId] else { completion?(.alreadyStopped); return }
         c.stopping = true
-        if c.active {
-            http("DELETE", "/v1/shares/\(shareId)", nil,
-                 auth: true, cb: nil)
-        }
-        if let s = c.sess {
-            bySess.removeValue(forKey: ObjectIdentifier(s))
-        }
+        let pending = ShareStopOperation()
+        pending.observe(completion)
+        pendingStops[shareId] = pending
+        if let s = c.sess { bySess.removeValue(forKey: ObjectIdentifier(s)) }
         owners.removeValue(forKey: shareId)
+        let startCallback = c.cb; c.cb = nil
         ownerCtxFree(c)
         postChanged(shareId)
+        startCallback?(nil, L("共享已取消"))
+        if c.created { deleteStoppedShare(shareId) }
+        // Otherwise the in-flight POST owns the eventual DELETE/completion.
+    }
+
+    private func deleteStoppedShare(_ shareId: String) {
+        http("DELETE", "/v1/shares/\(shareId)", nil, auth: true) { [weak self] status, _ in
+            self?.finishStop(shareId, status: status)
+        }
+    }
+
+    private func finishStop(_ shareId: String, status: Int) {
+        let pending = pendingStops.removeValue(forKey: shareId)
+        pending?.finish(status: status)
     }
 
     /// session 退出/页关闭时按 sess 反查停止（对齐 stop_session）。
@@ -453,7 +500,7 @@ final class ShareService {
     }
 
     func sessionShared(_ s: Session) -> Bool {
-        bySess[ObjectIdentifier(s)] != nil
+        bySess[ObjectIdentifier(s)].flatMap { owners[$0] }?.active == true
     }
 
     func starting(_ id: String) -> Bool {
@@ -466,7 +513,7 @@ final class ShareService {
     }
 
     func link(_ id: String) -> String? {
-        guard let c = ownCtx(id), let server = sync.server,
+        guard let c = ownCtx(id), let server = account.server(),
               let eng = c.eng else { return nil }
         return hb_share_owner_link(eng, server).map {
             let s = String(cString: $0); free($0); return s }
@@ -494,21 +541,26 @@ final class ShareService {
             $0.id < $1.id } } ?? []
     }
 
-    func setMode(_ id: String, _ m: Int) {
-        guard let c = ownCtx(id), let eng = c.eng else { return }
+    func setMode(_ id: String, _ m: Int, completion: ((String?) -> Void)? = nil) {
+        guard let c = ownCtx(id), let eng = c.eng else {
+            completion?(L("共享已结束，未更改权限。")); return
+        }
         hb_share_owner_set_mode(eng, Int32(m))
-        putMeta(c)
         ownerDrain(c); ownerEmit(c); ownerArmTick(c)
+        putMeta(c) { [weak c] status, _ in
+            guard let c, !c.dead else { completion?(L("共享已结束，未确认权限更新。")); return }
+            completion?(status == 200 ? nil : L("本机权限已更新；共享目录更新失败，远端生效状态尚未确认。"))
+        }
     }
 
-    private func putMeta(_ c: OwnerCtx) {
-        guard let eng = c.eng else { return }
+    private func putMeta(_ c: OwnerCtx, completion: ((Int, String?) -> Void)? = nil) {
+        guard let eng = c.eng else { completion?(0, nil); return }
         let meta = hb_share_owner_meta(eng, c.title, c.host,
-                                       sync.deviceName)
+                                       account.deviceName())
         let m = meta.map { String(cString: $0) } ?? ""
         free(meta)
         http("PUT", "/v1/shares/\(c.shareId)",
-             "{\"meta\":\"\(m)\"}", auth: true, cb: nil)
+             "{\"meta\":\"\(m)\"}", auth: true, cb: completion)
     }
 
     /// 重新生成配对码/link secret → POST /shares/{id}/guest（解锁 PAKE）。
@@ -571,16 +623,16 @@ final class ShareService {
             cb?(nil, L("未登录或参数缺失")); return
         }
         var vk = [UInt8](repeating: 0, count: 32)
-        guard sync.vkCopy(&vk) else {
+        guard account.copyKey(&vk) else {
             cb?(nil, L("账号密钥不可用")); return
         }
         var err = HB_OK
-        let devId = sync.deviceId ?? ""
+        let devId = account.deviceId() ?? ""
         var engOpt: OpaquePointer?
         shareId.withCString { sid in
             metaB64.withCString { mb in
                 devId.withCString { did in
-                    sync.deviceName.withCString { dn in
+                    account.deviceName().withCString { dn in
                         engOpt = vk.withUnsafeBufferPointer { p in
                             hb_share_peer_new_member(
                                 sid, p.baseAddress, mb, did, dn, &err)
@@ -596,7 +648,7 @@ final class ShareService {
         }
         let c = PeerCtx(id: shareId, role: "member", eng: eng, cb: cb)
         peers.append(c)
-        peerConnect(c, sync.server)
+        peerConnect(c, account.server())
     }
 
     /// guest：完整 link + 6 位配对码。
@@ -621,7 +673,7 @@ final class ShareService {
         peers.append(c)
         var server = hb_share_peer_server(eng).map {
             String(cString: $0) }
-        if server == nil { server = sync.server }
+        if server == nil { server = account.server() }
         peerConnect(c, server)
     }
 
@@ -637,7 +689,7 @@ final class ShareService {
             releasePeer(c); return
         }
         var req = URLRequest(url: u)
-        if c.role == "member", let t = sync.tokenString() {
+        if c.role == "member", let t = account.token() {
             req.setValue("Bearer \(t)",
                          forHTTPHeaderField: "Authorization")
         }
