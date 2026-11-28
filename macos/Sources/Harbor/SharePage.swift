@@ -107,10 +107,10 @@ final class SharePage: NSView {
         let svc = ShareService.shared
         let cards = svc.ownShares().sorted { $0.shareId < $1.shareId }.enumerated().map { i, info in
             let n = svc.participants(info.shareId).count
-            let sub = String(format: L("%d 个参与者 · E2EE"), n)
+            let sub = String(format: L("%d 个参与者 · E2EE · Relay 零知识"), n)
             return ShareCard(
                 title: info.title.isEmpty ? L("共享") : info.title,
-                subtitle: sub, badge: info.mode == HB_SHARE_COLLAB ? L("可协作输入") : L("仅观看"),
+                subtitle: sub, badge: ShareKit.permName(info.mode == HB_SHARE_COLLAB),
                 local: true, aid: "share-own-\(i)") { [weak self, weak tab = info.tab] in
                     guard let w = self?.window as? MainWindow,
                           let tab else { return }
@@ -225,14 +225,14 @@ final class SharePage: NSView {
     // ---------------- join 对话框 ----------------
 
     @objc private func onJoinBtn() {
-        let m = HModal(title: L("通过配对码加入"), icon: "link", width: 460)
+        let m = HModal(title: L("加入共享会话"), icon: "link")
         func box(_ tf: NSTextField, _ ph: String, _ aid: String) -> NSView {
             tf.isBordered = false; tf.drawsBackground = false; tf.focusRingType = .none
             tf.font = .systemFont(ofSize: 13); tf.hbText = "text"
-            tf.placeholderString = ph
+            if !(tf is SharePairingCodeField) { tf.placeholderString = ph }
             tf.setAccessibilityIdentifier(aid)
             tf.translatesAutoresizingMaskIntoConstraints = false
-            let b = NSView()
+            let b = ModalFieldBox(frame: .zero)
             b.wantsLayer = true; b.layer?.cornerRadius = 8; b.layer?.borderWidth = 1
             b.layer?.hbBg = "tableHead"; b.layer?.hbBorder = "line"
             b.addSubview(tf)
@@ -249,11 +249,12 @@ final class SharePage: NSView {
         m.addBody(l1)
         let link = NSTextField()
         m.addBody(box(link, "harbor://share/...", "join-link"))
-        let l2 = NSTextField(labelWithString: L("6 位配对码"))
+        let l2 = NSTextField(labelWithString: L("配对码"))
         l2.font = .systemFont(ofSize: 12, weight: .semibold); l2.hbText = "text2"
         m.addBody(l2)
-        let code = NSTextField()
-        m.addBody(box(code, "482913", "join-code"))
+        let code = SharePairingCodeField()
+        m.addBody(box(code, "482 913", "join-code"))
+        code.applyTextStyle()
         m.addBody(vHintBox(L("配对码仅在本地通过 PAKE 协商 E2EE 密钥，服务端无法解密画面。")))
         m.addFootBtn(L("取消"), style: .gray, accept: false)
         m.addFootBtn(L("加入"), style: .primary, accept: true, id: "share-join-confirm")

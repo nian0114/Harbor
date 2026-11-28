@@ -6244,3 +6244,24 @@ msgstr "Participants (%d)"
 
 msgid "仅观看（只读）"
 msgstr "View only (read-only)"
+
+msgid "经 Relay 端到端加密转发，服务端无法解密画面（零知识）"
+msgstr "End-to-end encrypted via Relay. The server cannot decrypt screen content (zero knowledge)."
+
+msgid "移除参与者 %@"
+msgstr "Remove participant %@"
+
+msgid "正在连接共享会话…"
+msgstr "Connecting to shared session…"
+
+msgid "配对码（30 分钟内有效）"
+msgstr "Pairing code (valid for 30 minutes)"
+
+msgid "E2EE 密钥经配对码 PAKE 交换"
+msgstr "E2EE keys are exchanged via PAKE using the pairing code"
+
+msgid "%d 个参与者 · E2EE · Relay 零知识"
+msgstr "%d participants · E2EE · zero-knowledge Relay"
+
+msgid "加入共享会话"
+msgstr "Join shared session"

@@ -25,11 +25,12 @@ final class ShareDialog: NSObject {
     private var hintActive = false
     private var participantsTitle: NSTextField!
 
-    private var sw: NSButton!
+    private var sw: NSSwitch!
+    private var enableRow: ShareEnableRow!
     private var modePop: NSPopUpButton!
     private var bodyBox: NSStackView!
     private var linkLbl: NSTextField!
-    private var codeLbl: NSTextField!
+    private var codeLbl: SharePairingCodeLabel!
     private var plist: NSStackView!
     private var emptyLbl: NSTextField!
     private var signedOut: NSView!
@@ -38,6 +39,8 @@ final class ShareDialog: NSObject {
     /// 引擎无参与者枚举 API → 跟随事件/快照维护（对齐 dialog 的
     /// parts 表 + service participants() 种子）。
     private var parts: [ShareService.Part] = []
+    private var renderedParts: [ShareService.Part]?
+    private var participantRows: [UInt32: ShareParticipantRow] = [:]
 
     private init(sess: Session, title: String, host: String,
                  window: NSWindow?) {
@@ -94,12 +97,11 @@ final class ShareDialog: NSObject {
         ])
 
         // 开启云端共享 + 参与权限
-        sw = NSButton(checkboxWithTitle: L("开启云端共享"),
-                      target: self, action: #selector(onSwitch))
-        sw.setButtonType(.switch)
-        sw.setAccessibilityIdentifier("share-enable")
+        enableRow = ShareEnableRow(target: self, action: #selector(onSwitch))
+        sw = enableRow.toggle
         modePop = NSPopUpButton()
         modePop.addItems(withTitles: [L("仅观看（只读）"), L("可协作输入")])
+        modePop.font = .systemFont(ofSize: 12)
         modePop.target = self; modePop.action = #selector(onMode)
         modePop.setAccessibilityIdentifier("share-mode")
         let mrow = NSView()
@@ -119,8 +121,7 @@ final class ShareDialog: NSObject {
             modePop.centerYAnchor.constraint(equalTo: mrow.centerYAnchor),
             mrow.heightAnchor.constraint(equalToConstant: 26),
         ])
-        let swRow = NSStackView(views: [sw])
-        swRow.orientation = .horizontal
+        let swRow = enableRow!
 
         // 共享信息区
         bodyBox = NSStackView()
@@ -128,75 +129,60 @@ final class ShareDialog: NSObject {
         bodyBox.alignment = .leading
         bodyBox.spacing = 6
 
-        let lrow = NSView()
-        let llbl = rowLabel(L("共享链接"))
+        func codeSurface() -> NSView {
+            let view = NSView()
+            view.wantsLayer = true; view.layer?.cornerRadius = 9; view.layer?.borderWidth = 1
+            view.layer?.hbBg = "subtle"; view.layer?.hbBorder = "line"
+            return view
+        }
+        bodyBox.addArrangedSubview(rowLabel(L("共享链接"), bold: true))
+        let lrow = codeSurface()
         linkLbl = NSTextField(labelWithString: "")
-        linkLbl.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        linkLbl.hbText = "termDim"
+        linkLbl.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        linkLbl.hbText = "text"
         linkLbl.lineBreakMode = .byTruncatingMiddle
         linkLbl.setAccessibilityIdentifier("share-link")
-        let cp = NSButton(image: hbIcon("copy", size: 13,
-                                        tint: Theme.dyn("termDim")),
-                          target: self, action: #selector(onCopy))
-        cp.isBordered = false
-        cp.toolTip = L("复制")
+        let cp = NSButton(image: hbIcon("copy", size: 13, tint: Theme.dyn("text2")), target: self, action: #selector(onCopy))
+        cp.isBordered = false; cp.toolTip = L("复制")
         cp.setAccessibilityIdentifier("share-copy")
-        [llbl, linkLbl, cp].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            lrow.addSubview($0)
-        }
+        [linkLbl, cp].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; lrow.addSubview($0) }
         NSLayoutConstraint.activate([
-            llbl.leadingAnchor.constraint(equalTo: lrow.leadingAnchor),
-            llbl.centerYAnchor.constraint(equalTo: lrow.centerYAnchor),
-            linkLbl.leadingAnchor.constraint(
-                equalTo: llbl.trailingAnchor, constant: 8),
+            linkLbl.leadingAnchor.constraint(equalTo: lrow.leadingAnchor, constant: 13),
+            linkLbl.trailingAnchor.constraint(equalTo: cp.leadingAnchor, constant: -8),
             linkLbl.centerYAnchor.constraint(equalTo: lrow.centerYAnchor),
-            linkLbl.trailingAnchor.constraint(lessThanOrEqualTo: cp.leadingAnchor, constant: -8),
-            cp.trailingAnchor.constraint(equalTo: lrow.trailingAnchor),
-            cp.centerYAnchor.constraint(equalTo: lrow.centerYAnchor),
-            cp.widthAnchor.constraint(equalToConstant: 22),
-            lrow.heightAnchor.constraint(equalToConstant: 24),
+            cp.trailingAnchor.constraint(equalTo: lrow.trailingAnchor, constant: -13),
+            cp.centerYAnchor.constraint(equalTo: lrow.centerYAnchor), cp.widthAnchor.constraint(equalToConstant: 22),
+            lrow.heightAnchor.constraint(equalToConstant: 42),
         ])
         bodyBox.addArrangedSubview(lrow)
         lrow.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
 
-        let crow = NSView()
-        let clbl = rowLabel(L("配对码"))
-        codeLbl = NSTextField(labelWithString: "")
-        codeLbl.font = .monospacedSystemFont(ofSize: 14, weight: .semibold)
-        codeLbl.hbText = "blue"
-        codeLbl.setAccessibilityIdentifier("share-code")
-        let ttl = rowLabel(L("30 分钟内有效"), size: 11)
-        ttl.hbText = "termDim"
-        let rg = NSButton(title: L("重新生成"), target: self,
-                          action: #selector(onRegen))
-        rg.bezelStyle = .texturedRounded
-        rg.font = .systemFont(ofSize: 11.5)
+        bodyBox.addArrangedSubview(rowLabel(L("配对码（30 分钟内有效）"), bold: true))
+        let crow = codeSurface()
+        codeLbl = SharePairingCodeLabel()
+        let rg = HBtn(L("重新生成"), sm: true)
+        rg.onTap = { [weak self] in self?.onRegen() }
         rg.setAccessibilityIdentifier("share-regen")
-        [clbl, codeLbl, ttl, rg].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            crow.addSubview($0)
-        }
+        [codeLbl!, rg].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; crow.addSubview($0) }
         NSLayoutConstraint.activate([
-            clbl.leadingAnchor.constraint(equalTo: crow.leadingAnchor),
-            clbl.centerYAnchor.constraint(equalTo: crow.centerYAnchor),
-            codeLbl.leadingAnchor.constraint(
-                equalTo: clbl.trailingAnchor, constant: 8),
+            codeLbl.leadingAnchor.constraint(equalTo: crow.leadingAnchor, constant: 13),
             codeLbl.centerYAnchor.constraint(equalTo: crow.centerYAnchor),
-            ttl.leadingAnchor.constraint(
-                equalTo: codeLbl.trailingAnchor, constant: 8),
-            ttl.centerYAnchor.constraint(equalTo: crow.centerYAnchor),
-            rg.trailingAnchor.constraint(equalTo: crow.trailingAnchor),
+            codeLbl.trailingAnchor.constraint(lessThanOrEqualTo: rg.leadingAnchor, constant: -10),
+            rg.trailingAnchor.constraint(equalTo: crow.trailingAnchor, constant: -13),
             rg.centerYAnchor.constraint(equalTo: crow.centerYAnchor),
-            crow.heightAnchor.constraint(equalToConstant: 26),
+            rg.widthAnchor.constraint(equalToConstant: rg.intrinsicContentSize.width+20), rg.heightAnchor.constraint(equalToConstant: 27),
+            crow.heightAnchor.constraint(equalToConstant: 47),
         ])
         bodyBox.addArrangedSubview(crow)
         crow.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
+        let pake = vWrappedLabel(L("E2EE 密钥经配对码 PAKE 交换"), font: .systemFont(ofSize: 11), token: "text3", lineHeight: 16)
+        bodyBox.addArrangedSubview(pake)
+        pake.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
 
         participantsTitle = rowLabel("", bold: true)
         participantsTitle.setAccessibilityIdentifier("share-participants-title")
         bodyBox.addArrangedSubview(participantsTitle)
-        emptyLbl = rowLabel(L("等待设备加入…可在同账号设备发现此会话，或使用链接和配对码加入。"), size: 11)
+        emptyLbl = rowLabel(L("等待设备加入…可在同账号设备发现此会话，或使用链接和配对码加入。"), size: 12.5)
         emptyLbl.lineBreakMode = .byWordWrapping
         emptyLbl.maximumNumberOfLines = 0
         emptyLbl.setAccessibilityIdentifier("share-participants-empty")
@@ -257,81 +243,44 @@ final class ShareDialog: NSObject {
     // ---------------- 参与者 ----------------
 
     private func refreshPlist() {
-        plist.arrangedSubviews.forEach { plist.removeArrangedSubview($0)
-            $0.removeFromSuperview() }
-        let svc = ShareService.shared
-        let mode = shareId.map { svc.mode($0) } ?? 0
-        for p in parts {
-            let row = NSView()
-            let nm = rowLabel(p.name +
-                (p.device.isEmpty ? "" : " · \(p.device)"))
-            let pill = rowLabel(ShareKit.partPermName(
-                mode == HB_SHARE_COLLAB), size: 11)
-            pill.textColor = mode == HB_SHARE_COLLAB
-                ? Theme.green.color : Theme.termDim.color
-            let rm = NSButton(title: L("移除"), target: self,
-                              action: #selector(onKick(_:)))
-            rm.bezelStyle = .texturedRounded
-            rm.font = .systemFont(ofSize: 11)
-            rm.tag = Int(p.id)
-            rm.setAccessibilityIdentifier(
-                "share-kick-\(p.id)")
-            [nm, pill, rm].forEach {
-                $0.translatesAutoresizingMaskIntoConstraints = false
-                row.addSubview($0)
+        guard renderedParts != parts else { return }
+        renderedParts = parts
+        let ids = Set(parts.map(\.id))
+        for id in Array(participantRows.keys) where !ids.contains(id) {
+            if let row = participantRows.removeValue(forKey: id) {
+                plist.removeArrangedSubview(row); row.removeFromSuperview()
             }
-            row.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                nm.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-                nm.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                rm.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-                rm.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                pill.trailingAnchor.constraint(
-                    equalTo: rm.leadingAnchor, constant: -8),
-                pill.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                row.heightAnchor.constraint(equalToConstant: 24),
-            ])
-            plist.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: plist.widthAnchor).isActive = true
+        }
+        plist.spacing = 0
+        for (index, part) in parts.enumerated() {
+            let last = index == parts.count-1
+            let row: ShareParticipantRow
+            if let existing = participantRows[part.id] {
+                row = existing; row.update(part: part, last: last)
+            } else {
+                row = ShareParticipantRow(part: part, last: last) { [weak self] in
+                    guard let sid = self?.shareId else { return }
+                    ShareService.shared.kick(sid, part.id)
+                }
+                participantRows[part.id] = row
+                row.translatesAutoresizingMaskIntoConstraints = false
+                plist.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: plist.widthAnchor).isActive = true
+            }
+            if plist.arrangedSubviews[index] !== row {
+                plist.removeArrangedSubview(row); plist.insertArrangedSubview(row, at: index)
+            }
         }
         emptyLbl.isHidden = !parts.isEmpty
         participantsTitle.stringValue = String(format: L("参与者 (%d)"), parts.count)
     }
 
-    private func addPart(id: UInt32, name: String, device: String,
-                         guest: Bool) {
-        if let i = parts.firstIndex(where: { $0.id == id }) {
-            parts[i].name = name; parts[i].device = device
-            parts[i].guest = guest
-        } else {
-            parts.append(ShareService.Part(
-                id: id, name: name.isEmpty ? "guest" : name,
-                device: device, guest: guest))
-        }
-        refreshPlist()
-    }
-
-    private func delPart(_ id: UInt32) {
-        parts.removeAll { $0.id == id }
-        refreshPlist()
-    }
-
-    // ---------------- service 事件 ----------------
-
+    // The service applies owner events before publishing them. Reuse that
+    // snapshot so PAKE guests never inherit the owner's collaborative mode.
     private func onOwnerEv(_ ev: ShareService.ShareEv) {
-        switch ev.type {
-        case HB_SH_EV_JOINED:
-            addPart(id: ev.id,
-                    name: ev.name.isEmpty ? "guest" : ev.name,
-                    device: ev.device, guest: ev.device.isEmpty)
-        case HB_SH_EV_PAKE_OK:
-            addPart(id: ev.id,
-                    name: ev.name.isEmpty ? "guest" : ev.name,
-                    device: "", guest: true)
-        case HB_SH_EV_LEFT:
-            delPart(ev.id)
-        default: break
-        }
+        guard let shareId else { return }
+        parts = ShareService.shared.participants(shareId)
+        refreshPlist()
     }
 
     // ---------------- 动作 ----------------
@@ -422,7 +371,7 @@ final class ShareDialog: NSObject {
         signedOut.isHidden = inAcct
         let pendingStart = starting || (shareId.map { svc.starting($0) } ?? false)
         sw.isEnabled = inAcct && !pendingStart && !stopping
-        sw.title = stopping ? L("正在停止…") : pendingStart ? L("正在开启…") : L("开启云端共享")
+        enableRow.titleLabel.stringValue = stopping ? L("正在停止…") : pendingStart ? L("正在开启…") : L("开启云端共享")
         updating = true
         sw.state = active || pendingStart ? .on : .off
         modeRow.isHidden = !active
@@ -443,13 +392,13 @@ final class ShareDialog: NSObject {
         }
         defer { updating = false }
         guard let sid = shareId, active else {
-            parts = []; linkLbl.stringValue = ""; codeLbl.stringValue = ""; refreshPlist()
+            parts = []; linkLbl.stringValue = ""; codeLbl.setCode(""); refreshPlist()
             return
         }
         parts = svc.participants(sid)
         refreshPlist()
         linkLbl.stringValue = svc.link(sid) ?? ""
-        codeLbl.stringValue = svc.code(sid).map { ShareKit.codeFmt($0) } ?? ""
+        codeLbl.setCode(svc.code(sid) ?? "")
         modePop.selectItem(at: svc.mode(sid) == HB_SHARE_COLLAB ? 1 : 0)
     }
 }
