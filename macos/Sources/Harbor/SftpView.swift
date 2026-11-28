@@ -995,7 +995,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             nav.heightAnchor.constraint(equalToConstant: 23),
         ])
         // table
-        let scr = NSScrollView()
+        let scr = SftpFilesScroll()
         scr.translatesAutoresizingMaskIntoConstraints = false
         scr.hasVerticalScroller = true
         scr.hasHorizontalScroller = true
@@ -1023,8 +1023,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             table.addTableColumn(c)
         }
         // name 列随宽度伸展（linux expand=TRUE）
-        table.columnAutoresizingStyle =
-            .firstColumnOnlyAutoresizingStyle
+        table.columnAutoresizingStyle = .noColumnAutoresizing
+        table.style = .plain
         table.headerView = SftpHeaderView(frame: NSRect(x: 0, y: 0, width: 600, height: 32))
         table.dataSource = self
         table.delegate = self
@@ -2087,9 +2087,31 @@ private final class SftpHeaderView: NSTableHeaderView {
     }
 }
 
+/// Keep metadata at its user-selected width and let only Name fill spare space.
+/// The document must remain wider than a narrow clip so permissions are reachable.
+final class SftpFilesScroll: NSScrollView {
+    private var sizingColumns = false
+    override func tile() {
+        super.tile()
+        guard !sizingColumns, let table = documentView as? SftpTable,
+              let name = table.tableColumns.first else { return }
+        sizingColumns = true
+        defer { sizingColumns = false }
+        let metadata = table.tableColumns.dropFirst().reduce(CGFloat.zero) { $0 + $1.width }
+        name.width = max(name.minWidth, contentView.bounds.width - metadata)
+        table.setFrameSize(NSSize(width: name.width + metadata, height: table.frame.height))
+    }
+}
+
 /// 行快捷键：F5 刷新 / F2 重命名 / ⌫ 删除 / ⌥↑ 上级 / ⌘A 全选。
 final class SftpTable: NSTableView {
     weak var pane: SftpPane?
+    override func setFrameSize(_ newSize: NSSize) {
+        // AppKit otherwise fits the document to the clip even after the first
+        // column reaches its minimum, leaving trailing metadata unreachable.
+        let minimum = tableColumns.reduce(CGFloat.zero) { $0 + $1.width }
+        super.setFrameSize(NSSize(width: max(newSize.width, minimum), height: newSize.height))
+    }
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         super.mouseDown(with: event)
