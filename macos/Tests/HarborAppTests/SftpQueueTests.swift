@@ -1,0 +1,72 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class SftpQueueTests: XCTestCase {
+    private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
+    private func settle(_ view: NSView, until: () -> Bool = { true }) {
+        let end = Date(timeIntervalSinceNow: 4)
+        repeat {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            for _ in 0..<4 { view.layoutSubtreeIfNeeded() }
+        } while !until() && Date() < end
+    }
+    private func mount(_ view: NSView, width: CGFloat = 1400, height: CGFloat = 700) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        view.frame = window.contentView!.bounds; view.autoresizingMask = [.width, .height]
+        window.contentView!.addSubview(view); settle(view)
+        return window
+    }
+    func testRetentionKeepsAllFailuresAndRunsAndOnlyThreeLatestCompletedResults() {
+        let jobs = (0..<10).map { i -> Xfer in
+            let job = Xfer(); job.id = i; job.state = i == 0 ? .run : i == 1 ? .fail : .done
+            job.finishedSequence = 10 - i; return job
+        }
+        let retained = TransferQueueRetention.retained(jobs)
+        XCTAssertEqual(retained.map(\.id), [0, 1, 2, 3, 4])
+        jobs[2].state = .cancel
+        XCTAssertEqual(TransferQueueRetention.retained(jobs).map(\.id), [0, 1, 2, 3, 4])
+    }
+
+    func testRealCopiesKeepThreeResultsAndFailureClearDoesNotRemoveOtherHistory() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let left = dir.appendingPathComponent("left"), right = dir.appendingPathComponent("right")
+        for path in [left, right] { try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true) }
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for i in 0..<6 { try Data("real copy \(i)".utf8).write(to: left.appendingPathComponent("file-\(i).txt")) }
+        let view = SftpView(notifications: NotifyCenter(system: NoopSystemNotifier())); let window = mount(view); defer { view.teardown(); window.close() }
+        for pane in view.panes { pane.pick(nil) }; settle(view) { view.panes.allSatisfy { $0.state == .browse } }
+        view.panes[0].browseTo(left.path, nav: true); view.panes[1].browseTo(right.path, nav: true)
+        settle(view) { view.panes[0].shown.count == 6 && view.panes[1].cwd == right.path }
+        let entries = view.panes[0].shown
+        for entry in entries {
+            view.xferEnqueue(sp: view.panes[0], items: [entry], dp: view.panes[1])
+            view.xers.forEach { $0.notifyResult = false }
+            settle(view) { view.xers.allSatisfy { $0.state != .run } }
+            XCTAssertEqual(try Data(contentsOf: right.appendingPathComponent(entry.name)), Data("real copy \(entry.name.dropFirst(5).prefix(1))".utf8))
+        }
+        XCTAssertEqual(view.xers.count, 3)
+        let dock = try XCTUnwrap(descendants(view).compactMap { $0 as? TransferQueueDock }.first)
+        XCTAssertEqual(dock.frame.height, 132, accuracy: 0.5)
+        try FileManager.default.removeItem(at: right)
+        view.xferEnqueue(sp: view.panes[0], items: [try XCTUnwrap(entries.first)], dp: view.panes[1])
+        view.xers.forEach { $0.notifyResult = false }
+        settle(view) { view.xers.contains { $0.state == .fail } }
+        XCTAssertEqual(view.xers.filter { $0.state == .fail }.count, 1)
+        view.devClearDone(); XCTAssertEqual(view.xers.count, 1)
+        let clear = try XCTUnwrap(descendants(view).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "xers-clear-failed" })
+        clear.performClick(nil); settle(view)
+        XCTAssertTrue(view.xers.isEmpty); XCTAssertEqual(dock.frame.height, 0)
+    }
+
+    func testDockCapsAtOneHundredEightyAndIncludesHeaderInScrollDocument() {
+        let dock = TransferQueueDock(); dock.headerHeight = 41; dock.rowsHeight = 360
+        let window = mount(dock, width: 640, height: 180); defer { window.close() }
+        XCTAssertEqual(dock.scroll.documentView?.frame.size, NSSize(width: dock.scroll.contentSize.width, height: 401))
+        dock.scroll.contentView.scroll(to: NSPoint(x: 0, y: 222))
+        XCTAssertGreaterThan(dock.scroll.contentView.bounds.minY, dock.headerHeight)
+    }
+}

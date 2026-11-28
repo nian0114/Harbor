@@ -57,6 +57,9 @@ final class Xfer {
     var kind: XKind = .up
     var state: XState = .run
     var skipped = false
+    var finishedSequence = 0
+    var rowHeight: NSLayoutConstraint?
+    var buttonWidth: NSLayoutConstraint?
     weak var sp: SftpPane?
     weak var dp: SftpPane?
     var name = "", srcPath = "", dstDir = ""
@@ -2131,7 +2134,9 @@ final class SftpView: NSView {
     unowned var tab: SFTPTab?
     var panes: [SftpPane] = []
     private(set) var xers: [Xfer] = []
+    private let notifications: NotifyCenter?
     private var nextXid = 0
+    private var nextFinishedSequence = 0
     private let transferClaims = TransferClaims()
     private final class DestinationRequest {
         let source: SftpPane?, destination: SftpPane, items: [FsEntry]
@@ -2156,11 +2161,13 @@ final class SftpView: NSView {
     private var xlist: NSStackView!
     private var xhead: NSTextField!
     private var xclear: NSButton!
-    private var xwrap: NSView!
+    private var xwrap: TransferQueueDock!
+    private var xclearFailed: HBtn!
     private var xwrapZeroH: NSLayoutConstraint!
     private var toastBox: NSView!
 
-    override init(frame: NSRect) {
+    init(frame: NSRect = .zero, notifications: NotifyCenter? = nil) {
+        self.notifications = notifications
         super.init(frame: frame)
         conc = Int(Vault.shared.settingsInt("sftp_concurrency", 3))
         conc = min(8, max(1, conc))
@@ -2208,48 +2215,32 @@ final class SftpView: NSView {
             cols.addArrangedSubview(wrap)
         }
         // 队列 dock（常驻）
-        xwrap = NSView()
+        xwrap = TransferQueueDock()
         xwrap.translatesAutoresizingMaskIntoConstraints = false
-        xwrap.wantsLayer = true
-        xwrap.layer?.hbBg = "card"
-        xwrap.layer?.borderWidth = 1
-        xwrap.layer?.hbBorder = "line"
         addSubview(xwrap)
-        let h = NSStackView()
-        h.orientation = .horizontal
-        h.spacing = 8
-        h.edgeInsets = NSEdgeInsets(top: 4, left: 10,
-                                    bottom: 4, right: 10)
-        h.translatesAutoresizingMaskIntoConstraints = false
-        let ic = NSImageView(image: hbIcon("fwd", size: 12,
-                                           tint: Theme.dyn("text")))
+        let h = xwrap.header
+        let ic = NSImageView(image: hbIcon("fwd", size: 13, tint: Theme.dyn("text2")))
         h.addArrangedSubview(ic)
         xhead = NSTextField(labelWithString: L("传输队列 · 0 进行中"))
-        xhead.font = .systemFont(ofSize: 11.5)
-        h.addArrangedSubview(xhead)
-        let sp = NSView()
-        h.addArrangedSubview(sp)
-        xclear = NSButton(title: L("清空已完成"), target: self,
-                          action: #selector(clearDone))
-        xclear.bezelStyle = .rounded
-        xclear.font = .systemFont(ofSize: 11.5)
-        xclear.isHidden = true
-        xclear.setAccessibilityIdentifier("xers-clear")
-        h.addArrangedSubview(xclear)
-        xwrap.addSubview(h)
-        let scr = NSScrollView()
-        scr.translatesAutoresizingMaskIntoConstraints = false
-        scr.hasVerticalScroller = true
-        xlist = FlippedStack()
-        xlist.orientation = .vertical
-        xlist.spacing = 0
-        xlist.edgeInsets = NSEdgeInsets(top: 0, left: 16,
-                                        bottom: 6, right: 16)
-        xlist.translatesAutoresizingMaskIntoConstraints = false
-        scr.documentView = xlist
-        xwrap.addSubview(scr)
-        let scrHug = scr.heightAnchor.constraint(equalTo: xlist.heightAnchor)
-        scrHug.priority = .defaultLow
+        xhead.font = .systemFont(ofSize: 12, weight: .bold); xhead.hbText = "text2"
+        xhead.setAccessibilityIdentifier("xfer-heading")
+        h.addArrangedSubview(xhead); h.addArrangedSubview(NSView())
+        let clear = HBtn(L("清除已完成"), style: .gray, sm: true)
+        clear.target = self; clear.action = #selector(clearDone)
+        clear.toolTip = L("清除已完成和已取消的传输，保留失败项以便重试")
+        clear.setAccessibilityIdentifier("xers-clear")
+        xclear = clear
+        let failed = HBtn(L("清除失败"), style: .gray, sm: true)
+        failed.target = self; failed.action = #selector(clearFailed)
+        failed.setAccessibilityIdentifier("xers-clear-failed")
+        xclearFailed = failed
+        for button in [clear, failed] {
+            button.usesMeasuredContent = true; button.translatesAutoresizingMaskIntoConstraints = false
+            button.widthAnchor.constraint(equalToConstant: button.paddedContentSize.width).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 27).isActive = true
+            h.addArrangedSubview(button)
+        }
+        xlist = xwrap.list
         NSLayoutConstraint.activate([
             cols.leadingAnchor.constraint(equalTo: leadingAnchor),
             cols.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -2258,28 +2249,10 @@ final class SftpView: NSView {
             xwrap.leadingAnchor.constraint(equalTo: leadingAnchor),
             xwrap.trailingAnchor.constraint(equalTo: trailingAnchor),
             xwrap.bottomAnchor.constraint(equalTo: bottomAnchor),
-            xwrap.heightAnchor.constraint(lessThanOrEqualToConstant: 160),
-            h.leadingAnchor.constraint(equalTo: xwrap.leadingAnchor),
-            h.trailingAnchor.constraint(equalTo: xwrap.trailingAnchor),
-            h.topAnchor.constraint(equalTo: xwrap.topAnchor),
-            h.heightAnchor.constraint(equalToConstant: 26),
-            scr.topAnchor.constraint(equalTo: h.bottomAnchor),
-            scr.leadingAnchor.constraint(equalTo: xwrap.leadingAnchor),
-            scr.trailingAnchor.constraint(equalTo: xwrap.trailingAnchor),
-            scr.bottomAnchor.constraint(equalTo: xwrap.bottomAnchor),
-            scr.heightAnchor.constraint(lessThanOrEqualToConstant: 130),
-            /* xwrap 仅有 ≤160 上限——无驱动则 scr 塌成 0、队列入不可见。
-             * 低优先级跟随内容高度：短内容贴高，长内容被 ≤130 截断出滚动条。 */
-            xlist.leadingAnchor.constraint(equalTo: scr.leadingAnchor),
-            xlist.trailingAnchor.constraint(equalTo: scr.trailingAnchor),
-            xlist.topAnchor.constraint(equalTo: scr.topAnchor),
-            xlist.widthAnchor.constraint(equalTo: scr.widthAnchor),
-            scrHug,
-            sp.widthAnchor.constraint(greaterThanOrEqualToConstant: 0),
         ])
         cleanOpenCache()
         xwrapZeroH = xwrap.heightAnchor.constraint(equalToConstant: 0)
-        xwrapZeroH.priority = .required
+        xwrapZeroH.isActive = true
         xheadSync()
     }
     required init?(coder: NSCoder) { nil }
@@ -2651,13 +2624,13 @@ final class SftpView: NSView {
 
     // ---------------- row UI ----------------
     private func buildXferRow(_ x: Xfer) {
-        let row = NSStackView()
+        let row = TransferQueueRow()
         row.orientation = .horizontal
         row.distribution = .fill
         row.alignment = .centerY
         row.spacing = 10
-        row.edgeInsets = NSEdgeInsets(top: 6, left: 0,
-                                      bottom: 6, right: 0)
+        row.edgeInsets = NSEdgeInsets(top: 7, left: 16,
+                                      bottom: 6, right: 16)
         let ic = NSImageView(image: hbIcon(
             "refresh",
             size: 13, tint: Theme.dyn("blue")))
@@ -2712,17 +2685,23 @@ final class SftpView: NSView {
         x.pct = pct
         let xb = NSButton(title: "×", target: self,
                           action: #selector(xferBtn(_:)))
-        xb.bezelStyle = .rounded
-        xb.font = .systemFont(ofSize: 12)
+        xb.bezelStyle = .regularSquare; xb.isBordered = false
+        xb.font = NSFont(name: "Arial", size: 15) ?? .systemFont(ofSize: 15)
+        xb.contentTintColor = Theme.dyn("text3")
         xb.translatesAutoresizingMaskIntoConstraints = false
         xb.tag = x.id
+        let actionWidth = xb.widthAnchor.constraint(equalToConstant: 23)
+        actionWidth.isActive = true; x.buttonWidth = actionWidth
+        xb.heightAnchor.constraint(equalToConstant: 23).isActive = true
         xb.setAccessibilityIdentifier("xfer-btn")
         row.addArrangedSubview(xb)
         x.xbtn = xb
         x.row = row
         row.translatesAutoresizingMaskIntoConstraints = false
         xlist.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: xlist.widthAnchor, constant: -32).isActive = true
+        row.widthAnchor.constraint(equalTo: xlist.widthAnchor).isActive = true
+        let height = row.heightAnchor.constraint(equalToConstant: 36)
+        height.isActive = true; x.rowHeight = height
     }
 
     private func xferByReq(_ req: UInt32, _ s: Session?) -> Xfer? {
@@ -2775,14 +2754,21 @@ final class SftpView: NSView {
     }
 
     private func xheadSync() {
-        var act = 0, term = 0
-        for x in xers { x.state == .run ? (act += 1) : (term += 1) }
-        xhead.stringValue = String(
-            format: L("传输队列 · %d 进行中"), act)
-        xclear.isHidden = term == 0
+        let kept = TransferQueueRetention.retained(xers)
+        for job in xers where !kept.contains(where: { $0 === job }) {
+            if let row = job.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
+        }
+        xers = kept
+        let active = xers.filter { $0.state == .run }.count
+        xhead.stringValue = String(format: L("传输队列 · %d 进行中"), active)
+        xclear.isHidden = !xers.contains { $0.state == .done || $0.state == .cancel }
+        xclearFailed.isHidden = !xers.contains { $0.state == .fail }
         let empty = xers.isEmpty
         xwrap.isHidden = empty
-        xwrapZeroH?.isActive = empty
+        xwrap.headerHeight = xclear.isHidden && xclearFailed.isHidden ? 31 : 41
+        xwrap.rowsHeight = xers.reduce(0) { $0 + (($1.state == .run || $1.state == .fail) ? 36 : 30) }
+        xwrapZeroH.constant = empty ? 0 : min(180, 1 + xwrap.headerHeight + xwrap.rowsHeight)
+        xwrap.needsLayout = true
     }
 
     func cleanupTmp(_ x: Xfer) {
@@ -2791,24 +2777,25 @@ final class SftpView: NSView {
     }
 
     private func notifyXfer(_ x: Xfer, _ st: XState) {
+        let center = notifications ?? NotifyCenter.shared
         let ok = st == .done
         let kind = ok ? (x.skipped ? "info" : "ok") : st == .cancel ? "info" : "err"
         let verb = ok ? (x.skipped ? L("已跳过") : L("传输完成"))
                  : st == .cancel ? L("传输已取消") : L("传输失败")
         let t = "\(verb) · \(x.name)"
         let b = "\(x.srcLabel) → \(x.dstLabel)"
-        let notificationID = NotifyCenter.shared.post(kind: kind, title: t, body: b,
+        let notificationID = center.post(kind: kind, title: t, body: b,
                                                        targetID: tab?.id)
         if v_tabFocused() {
             let target = tab?.id
             let owner = window as? MainWindow
             showToast(SftpToast(text: b, title: t, kind: ToastKind(rawValue: kind) ?? .info,
                 onBody: { [weak owner] in
-                    NotifyCenter.shared.markRead(notificationID)
+                    center.markRead(notificationID)
                     if let target { owner?.selectNotificationTarget(target) }
                 }))
         } else {
-            NotifyCenter.shared.system.post(
+            center.system.post(
                 title: t, body: b, notificationID: notificationID, targetID: tab?.id,
                 priorityHigh: !ok)
         }
@@ -2822,6 +2809,8 @@ final class SftpView: NSView {
         guard x.state == .run, st != .run else { return }
         if let owner = x.claimOwner { transferClaims.release(owner); x.claimOwner = nil }
         x.state = st
+        nextFinishedSequence += 1; x.finishedSequence = nextFinishedSequence
+        x.rowHeight?.constant = st == .fail ? 36 : 30
         x.req = 0
         x.sess = nil
         if let err { x.err = err }
@@ -2841,7 +2830,7 @@ final class SftpView: NSView {
             cleanupTmp(x)
             if x.lcop != nil { x.lcop = nil }
             x.xbtn?.isHidden = st != .fail
-            if st == .fail { x.xbtn?.title = L("重试") }
+            if st == .fail { x.xbtn?.title = L("重试"); x.buttonWidth?.constant = 46 }
             if x.notifyResult { notifyXfer(x, st) }
         }
         updateRow(x)
@@ -2984,17 +2973,24 @@ final class SftpView: NSView {
                 toast(L("原传输连接已变化，请重新选择文件")); return
             }
             xers.removeAll { $0 === x }
-            x.row?.removeFromSuperview()
+            if let row = x.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
             xheadSync()
             queueTransfer([entry], route: route, policy: x.policy)
         }
     }
     @objc private func clearDone() {
         for x in xers where x.state == .done || x.state == .cancel {
-            x.row?.removeFromSuperview()
+            if let row = x.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
         }
         xers.removeAll { $0.state == .done || $0.state == .cancel }
         xheadSync()
+    }
+
+    @objc private func clearFailed() {
+        for job in xers where job.state == .fail {
+            if let row = job.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
+        }
+        xers.removeAll { $0.state == .fail }; xheadSync()
     }
 
     // ---------------- 断开/释放 ----------------
@@ -3052,8 +3048,6 @@ final class SftpView: NSView {
         }
         xers.removeAll()
         cleanOpenCache()
-        xwrapZeroH = xwrap.heightAnchor.constraint(equalToConstant: 0)
-        xwrapZeroH.priority = .required
         xheadSync()
     }
 

@@ -6318,3 +6318,15 @@ msgstr "Pending"
 #: macos/Sources/Harbor/SftpConnectionPage.swift
 msgid "正在建立 SFTP 会话…"
 msgstr "Establishing SFTP session…"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "清除已完成"
+msgstr "Clear completed"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "清除失败"
+msgstr "Clear failed"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "清除已完成和已取消的传输，保留失败项以便重试"
+msgstr "Clear completed and cancelled transfers; keep failed jobs available for retry"
