@@ -890,6 +890,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private func showDisc(_ text: String) {
         discLbl.stringValue = text
         discOv.isHidden = false; dim.isHidden = false
+        secLbl?.stringValue = L("连接中断")
     }
     private func hideDisc() {
         discOv.isHidden = true; dim.isHidden = true
@@ -1029,6 +1030,11 @@ final class DesktopTab: TermTab, ConnDelegate {
         bannerLbl.toolTip = bannerLbl.stringValue
     }
     private func refreshCapabilities(_ modifiers: NSEvent.ModifierFlags = []) {
+        guard connected else {
+            secLbl?.stringValue = sessionListState.label
+            secLbl?.textColor = Theme.dyn("rdBannerFg")
+            return
+        }
         let held = [(NSEvent.ModifierFlags.control, "CTRL"), (.option, "ALT")]
             .filter { modifiers.contains($0.0) }.map { $0.1 }
         secLbl?.stringValue = held.isEmpty
