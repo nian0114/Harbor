@@ -28,7 +28,8 @@ final class SyncService {
     private var statusTxt: String?
     private var lastErrorStr: String?
     private(set) var lastSyncTime: Int64 = 0
-    private(set) var totpEnabled = false
+    private(set) var totpStatus: Bool?
+    var totpEnabled: Bool { totpStatus ?? false }
     private(set) var mergePending = false
     private var busy = false          // 一轮同步进行中
     private var kickPending = false
@@ -759,8 +760,8 @@ final class SyncService {
                 o.result(true, nil, nil, 0); o.end(); return
             }
             if st == 200 {
-                if o.what == 1 { self.totpEnabled = true }
-                if o.what == 2 { self.totpEnabled = false }
+                if o.what == 1 { self.totpStatus = true }
+                if o.what == 2 { self.totpStatus = false }
                 o.result(true, nil, nil, 0); o.end(); return
             }
             let code = self.jstr(obj, "error")
@@ -854,7 +855,7 @@ final class SyncService {
                                         sv, o.devId)
             }
         }
-        totpEnabled = o.totpEnabled
+        totpStatus = o.kind == .login ? o.totpEnabled : o.kind == .registerOp ? false : nil
         credsSave()
         statusTxt = nil
         setState(.idle)
@@ -1168,7 +1169,7 @@ final class SyncService {
         if let v = vk { _ = memset_s(v, 32, 0, 32); free(v); vk = nil }
         hasVk = false
         gen += 1
-        totpEnabled = false
+        totpStatus = nil
         if let s = sync { hb_sync_clear_vk(s) }
         lastErrorStr = why
         statusTxt = nil

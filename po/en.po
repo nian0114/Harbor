@@ -6265,3 +6265,18 @@ msgstr "%d participants · E2EE · zero-knowledge Relay"
 
 msgid "加入共享会话"
 msgstr "Join shared session"
+
+msgid "TOTP 两步验证状态待确认"
+msgstr "TOTP two-factor status needs confirmation"
+
+msgid "TOTP 两步验证未开启"
+msgstr "TOTP two-factor authentication is off"
+
+msgid "TOTP 两步验证已开启"
+msgstr "TOTP two-factor authentication is on"
+
+msgid "两步验证（需确认状态）"
+msgstr "Two-factor authentication (confirm status)"
+
+msgid "请重新登录以确认两步验证状态，再管理两步验证。"
+msgstr "Sign in again to confirm your two-factor status before managing it."
