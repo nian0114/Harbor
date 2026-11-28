@@ -7,7 +7,10 @@ import HarborKit
 final class Session {
     let inputIdentity = UUID()
     private(set) var sess: OpaquePointer!
-    var vt: OpaquePointer? { sess.map { hb_session_vt($0) } ?? nil }
+    var vt: OpaquePointer? {
+        guard let sess else { return nil }
+        return hb_session_vt(sess)
+    }
     private var source: DispatchSourceRead?
     var onEvent: ((hb_sess_event) -> Void)?
     var exited = false
@@ -78,7 +81,10 @@ final class Session {
     }
 
     func stealVt() -> OpaquePointer? {
-        sess.map { hb_session_steal_vt($0) }
+        // Core deliberately returns NULL until EXIT. Optional.map infers its
+        // nonoptional result from the outer optional and traps on that C IUO.
+        guard let sess else { return nil }
+        return hb_session_steal_vt(sess)
     }
     func close() { sess.map { hb_session_close($0) } }
     /// 主线程摘除事件源（先于后台 free_，保证无在途 drain 碰 sess）。
