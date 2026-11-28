@@ -195,13 +195,17 @@ final class DevServer {
             return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-scroll":
             let parts = arg.components(separatedBy: " --edge ")
-            guard parts.count == 2, ["top", "bottom"].contains(parts[1]),
+            guard parts.count == 2, ["top", "bottom", "left", "right"].contains(parts[1]),
                   let scroll = captureViews(parts[0]).first as? NSScrollView,
-                  let document = scroll.documentView else { return "ERR expected scroll view and top/bottom" }
-            let bottom = parts[1] == "bottom"
-            let y: CGFloat = bottom == document.isFlipped
-                ? max(0, document.bounds.height-scroll.contentView.bounds.height) : 0
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+                  let document = scroll.documentView else { return "ERR expected scroll view and edge" }
+            var point = scroll.contentView.bounds.origin
+            if parts[1] == "left" || parts[1] == "right" {
+                point.x = parts[1] == "right" ? max(0, document.bounds.width-scroll.contentView.bounds.width) : 0
+            } else {
+                let bottom = parts[1] == "bottom"
+                point.y = bottom == document.isFlipped ? max(0, document.bounds.height-scroll.contentView.bounds.height) : 0
+            }
+            scroll.contentView.scroll(to: point)
             scroll.reflectScrolledClipView(scroll.contentView)
             return "OK"
         case "ui-layout":
@@ -630,6 +634,13 @@ final class DevServer {
             w.closeTab(index)
             return "OK"
         case "sftp":     return win?.sftpTab.devState ?? "ERR"
+        case "sftp-entries":
+            guard let index = Int(arg), let pane = sftpPane(index) else { return "ERR pane" }
+            let rows = pane.shown.enumerated().map { index, entry -> [String: Any] in
+                ["index": index, "name": entry.name, "path": entry.path, "directory": entry.isDir,
+                 "link": entry.isLink, "selected": pane.table.selectedRowIndexes.contains(index)]
+            }
+            return (try? JSONSerialization.data(withJSONObject: rows)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         case "sftp-pick":                        // <i> local|<host_id>
             let kv = arg.split(separator: " ", maxSplits: 1)
             guard kv.count == 2, let i = Int(kv[0]),
@@ -922,6 +933,32 @@ final class DevServer {
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if view.accessibilityIdentifier().hasPrefix("sftp-") || view is HostItem || view is TransferQueueDock {
+                item["backgroundColor"] = colorHex(view.layer?.backgroundColor)
+                item["cornerRadius"] = view.layer?.cornerRadius ?? 0
+            }
+            if let page = view as? SftpConnectionPage {
+                item["lines"] = page.lines; item["logsHidden"] = page.logCard.isHidden
+                item["logFrame"] = NSStringFromRect(page.logCard.frame)
+                item["actionsFrame"] = NSStringFromRect(page.actions.frame)
+                item["documentSize"] = NSStringFromSize(page.content.frame.size)
+            }
+            if let queue = view as? TransferQueueDock {
+                item["headerHeight"] = queue.headerHeight; item["rowsHeight"] = queue.rowsHeight
+                item["documentSize"] = NSStringFromSize(queue.scroll.documentView?.frame.size ?? .zero)
+                item["clipBounds"] = NSStringFromRect(queue.scroll.contentView.bounds)
+            }
+            if let table = view as? SftpTable {
+                item["documentBounds"] = NSStringFromRect(table.bounds)
+                item["clipBounds"] = NSStringFromRect(table.enclosingScrollView?.contentView.bounds ?? .zero)
+                item["permissionRect"] = NSStringFromRect(table.rect(ofColumn: 4))
+                if let header = table.headerView {
+                    item["permissionHeaderWindowRect"] = NSStringFromRect(header.convert(header.headerRect(ofColumn: 4), to: nil))
+                    item["permissionCellWindowRect"] = NSStringFromRect(table.convert(table.rect(ofColumn: 4), to: nil))
+                }
+                item["columns"] = table.tableColumns.map { ["id": $0.identifier.rawValue, "width": $0.width] as [String: Any] }
+                item["rowFrames"] = (0..<table.numberOfRows).map { NSStringFromRect(table.rect(ofRow: $0)) }
+            }
             if let progress = view as? SSHConnectionProgress {
                 item["current"] = progress.current ?? -1; item["failed"] = progress.failed
                 let describe: (NSView) -> [String: Any] = { part in
@@ -1279,8 +1316,23 @@ final class DevServer {
     /// gesture recognizers. Queue mouseUp first because AppKit controls may
     /// synchronously track until release. No global input or AX automation.
     private func cmdUIPointerClick(_ argument: String) -> String {
-        let double=argument.hasSuffix(" --double")
-        let selector=double ? String(argument.dropLast(9)) : argument
+        let options = argument.components(separatedBy: " --modifiers ")
+        guard options.count <= 2 else { return "ERR modifiers" }
+        var modifiers: NSEvent.ModifierFlags = []
+        if options.count == 2 {
+            for flag in options[1].split(separator: ",") {
+                switch flag {
+                case "command": modifiers.insert(.command)
+                case "shift": modifiers.insert(.shift)
+                case "option": modifiers.insert(.option)
+                case "control": modifiers.insert(.control)
+                default: return "ERR modifier"
+                }
+            }
+        }
+        let eventFlags = modifiers
+        let double=options[0].hasSuffix(" --double")
+        let selector=double ? String(options[0].dropLast(9)) : options[0]
         let parts=selector.components(separatedBy: " --at ")
         guard let view=captureViews(parts[0]).first,let window=view.window else { return "ERR no visible view" }
         var local=NSPoint(x: view.bounds.midX,y: view.bounds.midY)
@@ -1295,9 +1347,9 @@ final class DevServer {
             window.makeKeyAndOrderFront(nil)
             for count in 1...(double ? 2 : 1) {
                 let time=ProcessInfo.processInfo.systemUptime
-                guard let down=NSEvent.mouseEvent(with: .leftMouseDown,location: point,modifierFlags: [],timestamp: time,
+                guard let down=NSEvent.mouseEvent(with: .leftMouseDown,location: point,modifierFlags: eventFlags,timestamp: time,
                     windowNumber: window.windowNumber,context: nil,eventNumber: count,clickCount: count,pressure: 1),
-                    let up=NSEvent.mouseEvent(with: .leftMouseUp,location: point,modifierFlags: [],timestamp: time+0.001,
+                    let up=NSEvent.mouseEvent(with: .leftMouseUp,location: point,modifierFlags: eventFlags,timestamp: time+0.001,
                     windowNumber: window.windowNumber,context: nil,eventNumber: count,clickCount: count,pressure: 0) else { return }
                 NSApp.postEvent(up,atStart: true)
                 window.sendEvent(down)
@@ -1735,7 +1787,7 @@ final class DevServer {
             "1": (18, "1"), "2": (19, "2"), "3": (20, "3"), "4": (21, "4"), "5": (23, "5"),
             "6": (22, "6"), "7": (26, "7"), "8": (28, "8"), "9": (25, "9"), "0": (29, "0")]
         let shortcuts:[String:(UInt16,String,NSEvent.ModifierFlags)] = [
-            "cmd+k":(40,"k",.command), "cmd+f":(3,"f",.command),
+            "cmd+k":(40,"k",.command), "cmd+f":(3,"f",.command), "cmd+a":(0,"a",.command),
             "shift+return":(36,"\r",.shift), "shift+enter":(36,"\r",.shift),
             "shift+tab":(48,"\t",.shift),
         ]

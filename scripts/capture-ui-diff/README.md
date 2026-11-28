@@ -149,4 +149,8 @@ DEBUG 命令 `export-file <hosts|snippets|forwards|public|known|csv|logs> <path>
 
 `seed-hosts` 夹具现按真实OS字段分别创建Ubuntu、generic、RDP、VNC与Local，不再将所有演示主机标为Ubuntu；主机集合仍仅存在当前隔离Vault中。登录设备的laptop接线已改，账号服务缺失仍按既定范围保留未验收。
 
+SFTP 浏览与队列回归：`SM-47/48/49/55` 另存 `MAC-SFTP-*.png` 与逐场景 evidence JSON。通过真实 AppKit 普通/⌘点击和 `⌘A` 验证多选、真实隐藏文件及 640×480 长路径/权限列横滚；权限列必须实际落入 clip 可见范围才通过，不能仅检查滚动条已启用。连接日志通过暂停/释放真实 loopback SSH 字节验证显隐、滚动与成功。队列通过实际文件复制、ENOENT 和恢复原目录后重试，验证保留所有运行/失败项、只留最近三条完成/取消项、分别清理及 max180。`SM-55` 等待真实上传达到至少 3% 再取消，并核对旧目标字节与取消日志；截图等待操作提示自然到期。补图保存在独立修复目录，不改原审计图。
+
+这些回归使用只读 `sftp-entries <side>`、`ui-info` 的表格/连接/队列几何；`ui-scroll --edge left|right` 走原生 clip 滚动，`ui-pointer-click --modifiers command,shift,option,control` 和 `postkey cmd+a` 派发原生事件。原型补充参考同时记录真实 computed style。所用 DEBUG 接口不注入传输结果、选择结果或模拟连接阶段，不代表其它服务器、系统输入法或 VoiceOver 已验收。
+
 共享组件回归：`SM-13/38/40/62` 在业务回归前读取实际警告/代码文本、状态Pill、卡片和面板的只读几何/样式，另存`*-components.json`。核对TOFU三色、12pt/19.2pt提示、12.5pt逐字符代码、真实指纹列字号、6px当前色圆点、内层裁剪与外层阴影、标题后12pt间距。`SM-62`额外保留本实例系统窗口的原profile截图和sRGB转换图，采样真实面板边缘外的像素，验证轻阴影确实向下可见；不能只凭shadow参数非零判定。诊断在失败时也保留，以区分状态刷新错误、坐标方向和驱动问题。
