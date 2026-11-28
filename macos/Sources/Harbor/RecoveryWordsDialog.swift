@@ -37,8 +37,9 @@ final class RecoveryWordsDialog {
     }
     func present(in window: NSWindow, completion: @escaping () -> Void) {
         self.completion = completion
-        modal.present(kind: "recovery-words", in: window) { [weak self] _ in
-            guard let self else { return }
+        // The sheet must outlive its originating page until its unique words are confirmed.
+        // HModal clears this callback on dismissal, breaking the temporary ownership cycle.
+        modal.present(kind: "recovery-words", in: window) { [self] _ in
             self.wipe()
             let done = self.completion; self.completion = nil; done?()
         }
