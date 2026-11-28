@@ -1592,16 +1592,26 @@ final class DevServer {
                 replacementRange: NSRange()) }
         return "OK"
     }
+    static func captureScreenFrame(current:NSRect?,available:[NSRect],size:NSSize) -> NSRect? {
+        func fits(_ area:NSRect) -> Bool { area.width >= size.width && area.height >= size.height }
+        if let current, fits(current) { return current }
+        return available.filter(fits).max { $0.width*$0.height < $1.width*$1.height }
+    }
     private func cmdResize(_ arg: String) -> String {
         let ps = arg.split(separator: " ")
         guard ps.count == 2, let w = Double(ps[0]), let h = Double(ps[1]),
+              w.isFinite, h.isFinite, w > 0, h > 0,
               let win else { return "ERR" }
         var f = win.frame
         f.size = NSSize(width: w, height: h)
-        if let area = win.screen?.visibleFrame {
-            f.origin.x = max(area.minX, min(f.minX, area.maxX-f.width))
-            f.origin.y = max(area.minY, min(f.minY, area.maxY-f.height))
+        // A fresh GUI session may place the app on a smaller primary screen.
+        // Select a real fitting display instead of accepting AppKit's silent clamp.
+        guard let area = Self.captureScreenFrame(current:win.screen?.visibleFrame,
+            available:NSScreen.screens.map(\.visibleFrame),size:f.size) else {
+            return "ERR no-screen-fits-requested-viewport"
         }
+        f.origin.x = max(area.minX, min(f.minX, area.maxX-f.width))
+        f.origin.y = max(area.minY, min(f.minY, area.maxY-f.height))
         win.setFrame(f, display: true)
         return "OK"
     }
