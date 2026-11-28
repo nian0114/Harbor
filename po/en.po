@@ -6310,3 +6310,7 @@ msgstr "On"
 
 msgid "TOTP 两步验证已开启"
 msgstr "TOTP two-factor authentication is on"
+
+#: macos/Sources/Harbor/SSHConnectionProgress.swift
+msgid "等待"
+msgstr "Pending"
