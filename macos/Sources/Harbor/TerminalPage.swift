@@ -71,7 +71,7 @@ class TermTab: NSObject {
         guard session != nil else { setShareOn(false); return }
         wireShare()
         let sid = shareId
-        setShareOn(sid != nil)
+        setShareOn(session.map { ShareService.shared.sessionShared($0) } ?? false)
         // bind_tab：视图卡片点击 → 切到本叶所在 tab
         if let sid, let t = wsLeaf?.tab {
             ShareService.shared.bindTab(sid, t)

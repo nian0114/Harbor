@@ -6202,3 +6202,24 @@ msgstr "Quality changes are sent to the server"
 
 msgid "保存转发规则失败，请重试"
 msgstr "Unable to save the forwarding rule. Please try again."
+
+msgid "共享已停止，服务端已确认结束。"
+msgstr "Sharing stopped; the server confirmed it has ended."
+
+msgid "本机已停止共享；服务端尚未确认结束，请检查网络或账号状态。"
+msgstr "Sharing stopped on this device; the server has not confirmed it has ended. Check your network or account status."
+
+msgid "本机已无此共享；未重新确认服务端状态。"
+msgstr "This device is no longer sharing this session; the server status has not been reconfirmed."
+
+msgid "共享已取消"
+msgstr "Sharing cancelled"
+
+msgid "共享已结束，未更改权限。"
+msgstr "Sharing has ended; permissions were not changed."
+
+msgid "共享已结束，未确认权限更新。"
+msgstr "Sharing has ended; the permission update was not confirmed."
+
+msgid "本机权限已更新；共享目录更新失败，远端生效状态尚未确认。"
+msgstr "Local permissions updated; the shared directory update failed. Remote application has not been confirmed."
