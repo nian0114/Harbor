@@ -48,6 +48,7 @@ final class TerminalView: NSView, NSTextInputClient {
     var onThemeChange: (() -> Void)?
     /// 主题变更广播（Workspace chrome 等多观察者用）。
     static let nTheme = Notification.Name("hb.term.theme")
+    static let nFind = Notification.Name("hb.term.find")
     var padX: CGFloat = 16, padY: CGFloat = 14
     var optionIsMeta = false
     var session: Session?
@@ -285,6 +286,7 @@ final class TerminalView: NSView, NSTextInputClient {
     // ---- vt 快照（锁内只做 memcpy）----
     private func snapshot() {
         guard let vt = self.vt else { return }
+        let oldFindCounts = findCounts()
         let t0 = ProcessInfo.processInfo.systemUptime
         hb_vt_lock(vt)
         var vr: Int32 = 0, vc: Int32 = 0
@@ -331,6 +333,14 @@ final class TerminalView: NSView, NSTextInputClient {
             grid.append(line)
         }
         hb_vt_unlock(vt)
+        if findCounts() != oldFindCounts {
+            // The VT may gain/lose matching rows without another field edit.
+            // Notify after painting, outside the VT lock and current draw pass.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                NotificationCenter.default.post(name:Self.nFind,object:self)
+            }
+        }
         _ = t0
     }
 

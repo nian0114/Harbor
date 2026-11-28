@@ -15,6 +15,8 @@ final class FindBar: NSView, NSTextFieldDelegate {
     private let field = NSTextField()
     private let count = NSTextField(labelWithString: "0/0")
     private var iconBtns: [NSButton] = []
+    private var themeObserver:NSObjectProtocol?
+    private var findObserver:NSObjectProtocol?
 
     override init(frame f: NSRect) {
         super.init(frame: f)
@@ -105,14 +107,24 @@ final class FindBar: NSView, NSTextFieldDelegate {
 
     // ---- 生命周期 ----
     func bind(_ t: TerminalView) {
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let findObserver { NotificationCenter.default.removeObserver(findObserver) }
         term = t
         applyTermTheme(t.theme)
-        // 主题切换时重取色（linux CSS var 自动跟随）
-        t.onThemeChange = { [weak self, weak t] in
-            guard let t else { return }
-            self?.applyTermTheme(t.theme)
+        themeObserver = NotificationCenter.default.addObserver(forName:TerminalView.nTheme,object:t,queue:.main) { [weak self,weak t] _ in
+            guard let self,let t, self.term === t else { return }
+            self.applyTermTheme(t.theme)
+        }
+        findObserver = NotificationCenter.default.addObserver(forName:TerminalView.nFind,object:t,queue:.main) { [weak self,weak t] _ in
+            guard let self,let t,self.term === t else { return }
+            self.refresh()
         }
     }
+    deinit {
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let findObserver { NotificationCenter.default.removeObserver(findObserver) }
+    }
+
     func open() {
         field.stringValue = ""
         updateCount(0, 0)
