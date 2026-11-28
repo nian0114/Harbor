@@ -3,6 +3,15 @@ import CHarbor
 import HarborKit
 import ServiceManagement
 
+/// Menu key equivalents run before a table's keyDown. Respect the actual field
+/// editor/table before falling back to terminal-specific selection behavior.
+@discardableResult
+func selectAllInNativeEditor(_ window: NSWindow?) -> Bool {
+    guard let responder = window?.firstResponder,
+          responder is NSTextView || responder is NSTableView else { return false }
+    return responder.tryToPerform(#selector(NSText.selectAll(_:)), with: nil)
+}
+
 // ---------- AppDelegate + 菜单 ----------
 final class App: NSObject, NSApplicationDelegate {
     var win: MainWindow!
@@ -284,7 +293,10 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func closeTab() { win.closeTab(win.selTab) }
     @objc func copySel() { win.tabs[win.selTab].term?.copySelection() }
     @objc func paste() { win.tabs[win.selTab].term?.paste() }
-    @objc func selectAll() { win.tabs[win.selTab].term?.selectAll(nil) }
+    @objc func selectAll() {
+        if selectAllInNativeEditor(NSApp.keyWindow ?? win.attachedSheet ?? win) { return }
+        win.tabs[win.selTab].term?.selectAll(nil)
+    }
     @objc func prevTab() { win.select((win.selTab + win.tabs.count - 1)
                                       % max(win.tabs.count, 1)) }
     @objc func nextTab() { win.select((win.selTab + 1)
