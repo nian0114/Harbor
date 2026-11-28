@@ -19,6 +19,9 @@ final class TabStrip: NSView {
     private var hoverIdx: Int?
     private var hoverClose = false
     private var tracking: NSTrackingArea?
+    private let pinnedDots = SharingDotsOverlay()
+    private let scrollingDots = SharingDotsOverlay()
+    private(set) var sharingDots: [UUID: SharingStatusDot] = [:]
 
     override var isFlipped: Bool { true }
 
@@ -52,6 +55,7 @@ final class TabStrip: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityIdentifier("tab-strip")
+        addSubview(pinnedDots); addSubview(scrollingDots)
         for (button, icon, identifier, label, action) in [
             (newButton, "plus", "tab-new", L("新建标签页"), #selector(newTab)),
             (overflowButton, "chevron-d", "tab-overflow", L("所有会话标签页"), #selector(showOverflow))
@@ -81,6 +85,7 @@ final class TabStrip: NSView {
     func reloadMetadata() { revealSelected() }
     private func revealSelected() {
         scrollOffset = geometry.offsetRevealing(selected)
+        refreshSharingDots()
         needsLayout = true; needsDisplay = true
     }
     override func setFrameSize(_ newSize: NSSize) {
@@ -94,6 +99,26 @@ final class TabStrip: NSView {
         newButton.frame = geometry.plus
         overflowButton.frame = geometry.overflow ?? .zero
         overflowButton.isHidden = geometry.overflow == nil
+        refreshSharingDots()
+    }
+    private func refreshSharingDots() {
+        let g = geometry
+        pinnedDots.frame = NSRect(x: 0, y: 0, width: min(bounds.width, g.viewport.minX), height: bounds.height)
+        scrollingDots.frame = g.viewport
+        let sharedIDs = Set(tabs.filter(\.shareOn).map(\.id))
+        for id in Array(sharingDots.keys) where !sharedIDs.contains(id) {
+            sharingDots.removeValue(forKey: id)?.removeFromSuperview()
+        }
+        for (i, tab) in tabs.enumerated() where tab.shareOn {
+            guard let rect = contentLayout(i, rect: g.rects[i]).dot else { continue }
+            let dot = sharingDots[tab.id] ?? SharingStatusDot()
+            sharingDots[tab.id] = dot
+            let parent = i < g.pinnedCount ? pinnedDots : scrollingDots
+            if dot.superview !== parent { parent.addSubview(dot) }
+            dot.frame = rect.offsetBy(dx: -parent.frame.minX, dy: 0)
+            dot.isHidden = !parent.bounds.intersects(dot.frame)
+            dot.pulsing = true
+        }
     }
     @objc private func newTab() { onNew?() }
     @objc private func showOverflow() {
@@ -211,7 +236,7 @@ final class TabStrip: NSView {
             (t.title as NSString).draw(in: item.title,
                 withAttributes: [.font: TabStrip.titleFont,.foregroundColor: fg,.paragraphStyle: para])
             // 瞬时点（共享蓝 / watch 绿红琥珀）
-            if let d = dot(t), let dr = item.dot {
+            if !t.shareOn, let d = dot(t), let dr = item.dot {
                 let sh = NSShadow()
                 sh.shadowColor = d.color
                 sh.shadowBlurRadius = 6

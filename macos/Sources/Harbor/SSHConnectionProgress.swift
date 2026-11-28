@@ -15,7 +15,7 @@ final class SSHConnectionProgress: NSView {
         super.init(frame: frame)
         setAccessibilityIdentifier("conn-progress")
         for (index, title) in Self.titles.enumerated() {
-            let node = NSView()
+            let node = StatusPulseView(period: 1)
             node.wantsLayer = true; node.layer?.cornerRadius = 11
             node.setAccessibilityIdentifier("stage-\(index)")
             node.setAccessibilityElement(true); node.setAccessibilityRole(.image)
@@ -52,14 +52,7 @@ final class SSHConnectionProgress: NSView {
         for (i, node) in nodes.enumerated() {
             let reached = current.map { i <= $0 } ?? false
             node.layer?.backgroundColor = (reached ? Theme.blue.color : Theme.RGBA(0xcfd6de).color).cgColor
-            node.layer?.removeAnimation(forKey: "current-stage")
-            if current == i && !failed && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let pulse = CAKeyframeAnimation(keyPath: "opacity")
-                pulse.values = [1, 0.45, 1]; pulse.keyTimes = [0, 0.5, 1]
-                pulse.duration = 1; pulse.repeatCount = .infinity
-                pulse.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeInEaseOut)]
-                node.layer?.add(pulse, forKey: "current-stage")
-            }
+            (node as? StatusPulseView)?.pulsing = current == i && !failed
             node.setAccessibilityValue(reached ? (current == i ? (failed ? L("连接失败") : L("连接中")) : L("已完成")) : L("等待"))
         }
         for (i, bar) in bars.enumerated() {
