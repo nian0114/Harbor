@@ -102,13 +102,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         rulesText.setAccessibilityIdentifier("watch-rules")
         rulesText.string = WatchSettings.strv("watch_rules")
             .joined(separator: "\n")
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .lineBorder
-        scroll.documentView = rulesText
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.heightAnchor.constraint(equalToConstant: 76)
-            .isActive = true
+        let scroll = WatchTextEditor.scroll(editor: rulesText, width: 470, height: 76)
         col.addArrangedSubview(scroll)
         scroll.widthAnchor.constraint(equalTo: col.widthAnchor)
             .isActive = true
@@ -313,11 +307,7 @@ final class WatchTester: NSObject {
                                            weight: .regular)
         textV.isRichText = false
         textV.setAccessibilityIdentifier("watch-test-text")
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .lineBorder
-        scroll.documentView = textV
-        scroll.translatesAutoresizingMaskIntoConstraints = false
+        let scroll = WatchTextEditor.scroll(editor: textV, width: 430, height: 140)
         result = NSTextField(wrappingLabelWithString: "")
         result.font = .monospacedSystemFont(ofSize: 11,
                                             weight: .regular)
@@ -336,7 +326,6 @@ final class WatchTester: NSObject {
             scroll.trailingAnchor.constraint(
                 equalTo: acc.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: acc.topAnchor),
-            scroll.heightAnchor.constraint(equalToConstant: 140),
             run.topAnchor.constraint(equalTo: scroll.bottomAnchor,
                                      constant: 8),
             run.trailingAnchor.constraint(
