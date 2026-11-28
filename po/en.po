@@ -6199,3 +6199,6 @@ msgstr "Quality changes apply on the next connection"
 
 msgid "画质调整将发送至服务器"
 msgstr "Quality changes are sent to the server"
+
+msgid "保存转发规则失败，请重试"
+msgstr "Unable to save the forwarding rule. Please try again."

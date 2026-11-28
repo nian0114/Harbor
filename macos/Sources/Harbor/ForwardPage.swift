@@ -370,15 +370,15 @@ final class ForwardPage: NSView {
         let form = ForwardForm(frame: .zero)
         form.install(in: modal)
         if let obj { form.fill(obj) }
-        form.onDone = { [weak modal] start, out in
-            if let out {
-                Vault.shared.put(out)
-                if start {
-                    ForwardMgr.shared.start(hb_obj_id(out).str)
-                }
-                hb_obj_free(out)
+        form.onDone = { [weak modal, weak form] start, out in
+            guard let out else { modal?.dismiss(false); return }
+            defer { hb_obj_free(out) }
+            guard let vault = Vault.shared.vault, hb_vault_put(vault, out) == HB_OK else {
+                form?.reportSaveFailure()
+                return
             }
-            modal?.dismiss(out != nil)
+            if start { ForwardMgr.shared.start(hb_obj_id(out).str) }
+            modal?.dismiss(true)
         }
         modal.present(kind: "forward-form", in: w) { _ in }
     }
