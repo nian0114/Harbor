@@ -202,7 +202,7 @@ class TermTab: NSObject {
                 b.trailingAnchor.constraint(
                     equalTo: view.trailingAnchor),
                 b.topAnchor.constraint(equalTo: view.topAnchor),
-                b.heightAnchor.constraint(equalToConstant: 32),
+                b.heightAnchor.constraint(equalToConstant: FindBar.height),
             ])
         }
         singleFindTerm?.findClear()
