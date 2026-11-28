@@ -505,7 +505,7 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
-    modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 12, 13, 33, 39, 41) else {}
+    modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 12, 13, 33, 36, 39, 41) else {}
     component_evidence = verify_mac_vault_components(n, dev) if n in (13, 38, 40, 62) else {}
     color_evidence = verify_mac_colors(n, dev) if n in (1, 16, 63, 64, 65) else {}
     toast_evidence = verify_mac_toast_presentation(n, dev)
@@ -578,6 +578,18 @@ def verify_mac_share_lifecycle(n, dev):
     evidence = {'samples': [], 'scope': 'signed-out/off only; no owner/viewer success is fabricated'}
     if n == 36:
         before = len(json.loads(dev('state'))['tabs'])
+        field = info('id=join-code')[0]
+        if field['fontSize'] != 16 or info('id=modal-title')[0]['text'] != '加入共享会话':
+            raise RuntimeError('Sharing join lost its baseline title or sixteen-point code field')
+        dev('ui-focus id=join-code')
+        dev('dialog-fill join-code 123 456')
+        field = info('id=join-code')[0]
+        if field['text'] != '123 456' or field['fontSize'] != 16:
+            raise RuntimeError('Pairing code editing changed the text or font')
+        sample = out / 'SM-36-share-code-focus.png'; dev('snapshot-ui ' + str(sample))
+        evidence['pairing_field'] = field
+        evidence['pairing_screenshot'] = str(sample.relative_to(out.parents[2]))
+        dev('dialog-fill join-code ')
         dev('ui-click id=share-join-confirm')
         wait_state(dev, 'dialogs', lambda raw: not json.loads(raw))
         raw = wait_state(dev, 'toast-state', lambda raw: any(row['kind'] == 'err' and row['title'] == '加入失败' for row in json.loads(raw)))
