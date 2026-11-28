@@ -111,6 +111,21 @@ final class SSHConnectionProgressTests: XCTestCase {
         XCTAssertEqual(page.actions.frame.minY, 132)
         XCTAssertEqual(page.content.frame.height, 200)
     }
+    func testHeaderUsesEffectivePrototypeTypeAndTheInheritedContentSurface() throws {
+        let tab = SSHTab(hostId: nil, quickTarget: "127.0.0.1:2222", window: nil, title: "Long fixture host")
+        let window = mount(tab.view); defer { window.close() }
+        let page = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? SSHConnectionPage }.first)
+        let labels = descendants(page.header).compactMap { $0 as? NSTextField }
+        let name = try XCTUnwrap(labels.first { $0.accessibilityIdentifier() == "conn-stage-name" })
+        let address = try XCTUnwrap(labels.first { $0.accessibilityIdentifier() == "conn-stage-address" })
+        XCTAssertEqual(name.font?.pointSize, 14)
+        XCTAssertEqual(address.font?.pointSize, 12)
+        XCTAssertTrue(address.stringValue.contains("127.0.0.1"))
+        XCTAssertEqual(color(page.content), "edf1f4")
+        XCTAssertEqual(page.header.frame.width, 430)
+        XCTAssertEqual(name.frame.minX, 48) // NSTextField optical margin adds 2pt to the visible 50pt start.
+        XCTAssertEqual(name.frame.minY, 18) // Unflipped header: 38 - 3 - 17.
+    }
     func testFailureDetailsAndRecoveryControlsRemainInScrollableDocument() throws {
         let tab = SSHTab(hostId: nil, quickTarget: nil, window: nil, title: "fixture")
         let window = mount(tab.view, height: 200); defer { window.close() }
