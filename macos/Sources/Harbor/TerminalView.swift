@@ -213,8 +213,8 @@ final class TerminalView: NSView, NSTextInputClient {
                 "semanticDim":color(theme.dim),"ansiDimFactor":0.55,
                 "scrollback":sbCount,"scrollOffset":scrollOff,
                 "thumbSlot":thumb.map { NSStringFromRect($0) } ?? "",
-                "thumbPaint":thumb.map { NSStringFromRect($0) } ?? "",
-                "thumbColor":[theme.dim.r,theme.dim.g,theme.dim.b,0.4],"thumbOuterRadius":5,"thumbInnerRadius":5,
+                "thumbPaint":thumb.map { NSStringFromRect($0.insetBy(dx:2,dy:2)) } ?? "",
+                "thumbColor":color(theme.border),"thumbOuterRadius":5,"thumbInnerRadius":3,
                 "findCount":findMs.count,"findCurrent":findCur+1,
                 "findAll":color(TerminalFindStyle.all),"findCurrentColor":color(TerminalFindStyle.current),
                 "findOutline":color(TerminalFindStyle.outline),"findOutlineWidth":1,"findRadius":3,
@@ -680,8 +680,10 @@ final class TerminalView: NSView, NSTextInputClient {
     private func drawScroller(ctx: CGContext) {
         guard let thumb = Self.scrollThumbRect(in: bounds, padding: padY,
             visibleRows: min(gridRows, rows()), scrollback: sbCount, offset: scrollOff) else { return }
-        theme.dim.color.withAlphaComponent(0.4).setFill()
-        ctx.addPath(CGPath(roundedRect: thumb, cornerWidth: 5, cornerHeight: 5, transform: nil))
+        // Final CSS: 9pt border box, r5, with a 2pt transparent border.
+        // Its painted content is 5pt wide and uses the active theme border.
+        theme.border.color.setFill()
+        ctx.addPath(CGPath(roundedRect: thumb.insetBy(dx: 2, dy: 2), cornerWidth: 3, cornerHeight: 3, transform: nil))
         ctx.fillPath()
     }
 
