@@ -548,6 +548,7 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_action_affordances(n, dev, data))
     if n == 80:
         result.update(verify_mac_responsive_layout(dev, data))
+        result.update(verify_mac_account_extras(dev))
     if n in (31, 32, 62, 63, 64, 65, 66, 130):
         result.update(verify_mac_appearance(n, dev, data))
     if n in (6, 47, 53, 70, 97, 98, 99, 100, 101, 102):
@@ -1928,6 +1929,88 @@ def verify_mac_appearance(n, dev, data):
     (out/(key+'-appearance.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
     return {'terminal_appearance_defaults_cards_metrics_and_controls':'passed',
             **({'native_slider_keyboard_all_tabs_reset_and_failure':'passed'} if n==130 else {})}
+
+
+def verify_mac_account_extras(dev):
+    """Signed-out account and disposable recovery evidence, never a fake login."""
+    from account_extras import capture_prototype_account
+    from PIL import Image
+    root = Path(__file__).resolve().parents[2]
+    out = root / '.shots/ui-fixes-macos/macos'
+    evidence = {'scope': 'signed-out form and fresh disposable BIP39 words; no account service', 'samples': []}
+    info = lambda selector: json.loads(dev('ui-info '+selector))
+    def sample(name):
+        path = out / (name+'.png')
+        dev('snapshot-ui '+str(path))
+        with Image.open(path) as source:
+            image = source.convert('RGB')
+            size = json.loads(dev('ui-layout'))
+            width, height = size['viewportWidth'], size['viewportHeight']
+            if source.size not in ((width,height),(width*2,height*2)):
+                raise RuntimeError('Supplementary PNG differs from real viewport')
+            if image.size != (width,height): image = image.resize((width,height),Image.Resampling.LANCZOS)
+        image.save(path)
+        evidence['samples'].append({'path': str(path.relative_to(root)), 'viewport': [width,height]})
+    for _ in range(30):
+        if not json.loads(dev('toast-state')): break
+        dev('ui-click id=operation-toast')
+    else: raise RuntimeError('Could not clear earlier responsive feedback')
+    dev('resize 1400 900'); dev('select-sidebar 8')
+    wait_state(dev,'ui-info class=AccountPage',lambda raw:bool(json.loads(raw)))
+    if info('id=account-email')[0]['text'] != '': raise RuntimeError('Login was seeded with a fake account')
+    sample('MAC-ACCOUNT-LOGIN-01')
+    response = dev('dev-words-random')
+    if response.strip() != 'disposable recovery fixture': raise RuntimeError(response)
+    wait_state(dev,'dialogs',lambda raw:any(row['kind']=='recovery-words' for row in json.loads(raw)))
+    field = info('id=recovery-words')[0]
+    words = field['text'].split()
+    if len(words) != 24 or field['fontSize'] != 12.5 or field.get('minimumLineHeight') != 25 or field.get('maximumLineHeight') != 25:
+        raise RuntimeError('Recovery words lost real count or 12.5/25 metrics')
+    # Do not persist plaintext words to the JSON transcript. Images use disposable words.
+    evidence['word_metrics'] = {key:field[key] for key in ('fontSize','fontName','minimumLineHeight','maximumLineHeight')}
+    sample('MAC-RECOVERY-01')
+    screen = out/'MAC-RECOVERY-01-screen.png'
+    dev('snapshot-screen '+str(screen))
+    wait_state(dev,'snapshot-screen-state',lambda raw:raw.startswith(('captured','ERR')),timeout=30)
+    evidence['native_screen'] = str(screen.relative_to(root))
+    for command in ('ui-click id=modal-close','postkey escape'):
+        dev(command)
+        wait_state(dev,'ui-info id=recovery-feedback',lambda raw:bool(json.loads(raw)) and '三词确认' in json.loads(raw)[0]['text'])
+        if not json.loads(dev('dialogs')): raise RuntimeError('Recovery dismissed before acknowledgement')
+    sample('MAC-RECOVERY-02-close-guard')
+    dev('ui-click id=recovery-copy')
+    wait_state(dev,'ui-info id=recovery-feedback',lambda raw:'已复制到剪贴板' in json.loads(raw)[0]['text'])
+    if dev('dev-recovery-copy-check').strip() != 'clipboard matched 24 disposable words':
+        raise RuntimeError('Actual named pasteboard does not contain displayed recovery words')
+    sample('MAC-RECOVERY-03-copied')
+    dev('resize 640 480')
+    wait_state(dev,'ui-layout',lambda raw:json.loads(raw)['viewportWidth']==640 and json.loads(raw)['viewportHeight']==480)
+    sample('MAC-RECOVERY-04-narrow')
+    dev('ui-click id=recovery-saved')
+    wait_state(dev,'ui-info id=recovery-confirm',lambda raw:bool(json.loads(raw)))
+    fields = [row for row in info('class=NSTextField') if (row.get('id') or '').startswith('recovery-word-')]
+    if len(fields)!=3 or len({row['id'] for row in fields})!=3:
+        raise RuntimeError('Recovery challenge must ask three different positions')
+    if info('id=recovery-words'): raise RuntimeError('Recovery words still visible during challenge')
+    sample('MAC-RECOVERY-05-challenge')
+    for row in fields: dev('dialog-fill '+row['id']+' incorrect-fixture')
+    dev('ui-click id=recovery-confirm')
+    wait_state(dev,'ui-info id=recovery-feedback',lambda raw:'词不匹配' in json.loads(raw)[0]['text'])
+    sample('MAC-RECOVERY-06-mismatch')
+    for row in fields:
+        index = int(row['id'].removeprefix('recovery-word-'))-1
+        dev('dialog-fill '+row['id']+' '+words[index])
+    dev('ui-click id=recovery-confirm')
+    wait_state(dev,'dialogs',lambda raw:not json.loads(raw))
+    if info('id=recovery-word-') or info('id=recovery-words'):
+        raise RuntimeError('Recovery UI survived confirmation')
+    dev('resize 1400 900'); sample('MAC-RECOVERY-07-confirmed')
+    evidence['prototype'] = capture_prototype_account(out.parent/'proto')
+    evidence['copy'] = 'actual named pasteboard matched; general clipboard untouched'
+    evidence['challenge'] = 'three distinct random indices, wrong rejected, correct accepted and sheet removed'
+    (out/'MAC-ACCOUNT-evidence.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+    dev('select-sidebar 0'); dev('resize 900 900')
+    return {'signed_out_account_and_disposable_recovery_copy_challenge': 'passed', 'account_supplementary_images':len(evidence['samples'])}
 
 
 def verify_mac_responsive_layout(dev, data):

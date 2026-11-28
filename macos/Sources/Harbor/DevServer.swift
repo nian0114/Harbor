@@ -28,6 +28,8 @@ final class DevServer {
         }
     }()
     private var screenShotState = "idle"
+    private var recoveryClipboard: NSPasteboard?
+    private var recoveryExpected: String?
     private var trackedMenu: NSMenu?
     private var menuObservers: [NSObjectProtocol] = []
     weak var win: MainWindow?
@@ -747,6 +749,24 @@ final class DevServer {
                     _ = hb_sync_conflict_keep_local(s, $0) }
             }
             return "RESOLVE-RESULT id=\(kv[0]) mode=\(kv[1])"
+        case "dev-words-random":
+            guard let account = win?.vaultTab.accountRef else { return "ERR account page required" }
+            var entropy = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
+            defer { entropy.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
+            var output = [CChar](repeating: 0, count: 512)
+            defer { output.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
+            guard hb_bip39_encode(&entropy, &output, output.count) == 0 else { return "ERR recovery fixture" }
+            recoveryClipboard?.releaseGlobally()
+            let pasteboard = NSPasteboard(name: .init("HarborRecoveryFixture-"+UUID().uuidString))
+            recoveryClipboard = pasteboard
+            let words = String(cString: output)
+            recoveryExpected = words
+            account.devWords(words, pasteboard: pasteboard)
+            return "OK disposable recovery fixture"
+        case "dev-recovery-copy-check":
+            let matches = recoveryExpected != nil && recoveryClipboard?.string(forType: .string) == recoveryExpected
+            recoveryClipboard?.releaseGlobally(); recoveryClipboard = nil; recoveryExpected = nil
+            return matches ? "OK clipboard matched 24 disposable words" : "ERR clipboard mismatch"
         case "dev-words":                        // <24 words> → 恢复码网格
             win?.vaultTab.accountRef?.devWords(arg)
             return "OK"

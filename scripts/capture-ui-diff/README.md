@@ -25,6 +25,8 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 ## macOS APP
 
+`SM-80` 另存 `MAC-ACCOUNT-LOGIN-01` 与 `MAC-RECOVERY-01…07` 补充取证：真实空邮箱登录表单、一次性随机 BIP39 恢复词、关闭保护、命名剪贴板实际写入比对、640×480 窄窗、随机三词错误/正确确认与关闭清理；不改系统通用剪贴板。恢复词填入命令在 manifest 中脱敏。`MAC-RECOVERY-01-screen.png` 单独保留 ScreenCaptureKit 系统窗口图，以便区分 AppKit 缓存与实际圆角/阴影。原型补图通过原型现有恢复码函数和未登录状态获取 mac 模式、1400×900 画布（内部配方136/137），不扩展135行截图矩阵、不复用Android SM-79，也不替代仍缺服务的 SM-103/106/107/108。
+
 `SM-31/32/62–66/130` 记录实际终端字体、字体度量/VT格高、主题卡和300pt预览。`SM-130` 通过公开“恢复默认”按钮取主图，并用方向键逐刻度验证两个滑杆、三个真实PTY即时同步、四主题单选、设置写入失败原样保留及重试、关闭补全和光标两个真实相位。客户区激活后才投递按键，按 Tab/Session UUID 核对终端未被替换。脚本合成鼠标拖动未获有效结果，失败入口已撤去，物理拖动仍未自动验收；不把按键或写设置当成拖动通过。只读 `appearance-state` 包含隐藏Tab终端，`ui-info` 提供卡片halo、slider范围/刻度和实际字体网格。数值型与旧字符串型偏好均兼容读取，不迁移覆盖用户值。
 
 `SM-80` 使用真实 900×900pt 窗口，主 PNG 将其按原尺寸居中放在 1400×900 画布中，与原型的 900px iframe 取证口径相同。驱动读取实际客户区尺寸，并额外验证 Hosts、设置双栏和 Assist 的 900/901pt 往返、640pt 窄窗、480pt 矮窗滚动到底，以及长 Snippet 的空格/换行保真。附图和 `SM-80-responsive.json` 保存在 `.shots/ui-fixes-macos/macos/`；请求尺寸与实际窗口或 PNG 不符时记为 blocked。已登录账号仍需既定本地测试服务，设置页组件通过不代替账号实图验收。Linux 的 SM-80 驱动保持原状态。
