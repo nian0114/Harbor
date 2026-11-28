@@ -77,7 +77,7 @@ final class SSHTab: TermTab, ConnDelegate {
         icon.layer?.backgroundColor = tile.bg.color.cgColor
         icon.translatesAutoresizingMaskIntoConstraints = false
         iconTile = icon
-        let img = NSImageView(image: hbIcon(tile.icon, size: 20,
+        let img = NSImageView(image: hbIcon(tile.icon, size: 18,
                                             tint: .white))
         img.translatesAutoresizingMaskIntoConstraints = false
         icon.addSubview(img)
@@ -87,12 +87,14 @@ final class SSHTab: TermTab, ConnDelegate {
             img.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
         let nameL = NSTextField(labelWithString: title)
-        nameL.font = .boldSystemFont(ofSize: 15)
+        nameL.font = .boldSystemFont(ofSize: 14)
+        nameL.setAccessibilityIdentifier("conn-stage-name")
         nameL.lineBreakMode = .byTruncatingTail
         nameL.hbText = "text"
         nameL.translatesAutoresizingMaskIntoConstraints = false
         // 副标题 "SSH host:port"（对齐 Linux 头部）
         let sub = NSTextField(labelWithString: "SSH \(conn.targetDesc)")
+        sub.setAccessibilityIdentifier("conn-stage-address")
         sub.font = .systemFont(ofSize: 12)
         sub.hbText = "text3"
         sub.lineBreakMode = .byTruncatingTail
@@ -127,10 +129,10 @@ final class SSHTab: TermTab, ConnDelegate {
             icon.widthAnchor.constraint(equalToConstant: 38),
             icon.heightAnchor.constraint(equalToConstant: 38),
             nameL.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
-            nameL.centerYAnchor.constraint(equalTo: icon.centerYAnchor, constant: -8),
+            nameL.topAnchor.constraint(equalTo: header.topAnchor, constant: 3),
             nameL.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
             sub.leadingAnchor.constraint(equalTo: nameL.leadingAnchor),
-            sub.topAnchor.constraint(equalTo: nameL.bottomAnchor, constant: 2),
+            sub.topAnchor.constraint(equalTo: nameL.bottomAnchor),
             sub.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
             hideB.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             hideB.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
@@ -395,7 +397,7 @@ final class SSHTab: TermTab, ConnDelegate {
         if !id.isEmpty {
             let t = osTile(id)
             iconTile?.layer?.backgroundColor = t.bg.color.cgColor
-            iconImg?.image = hbIcon(t.icon, size: 20, tint: .white)
+            iconImg?.image = hbIcon(t.icon, size: 18, tint: .white)
         }
         guard !id.isEmpty, let hostId = conn.hostId,
               let o = Vault.shared.get(hostId) else { return }

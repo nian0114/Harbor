@@ -94,8 +94,10 @@ final class SSHConnectionPage: NSScrollView {
         super.init(frame: frame)
         setAccessibilityIdentifier("conn-scroll")
         drawsBackground = false; hasVerticalScroller = true; autohidesScrollers = true
-        content.wantsLayer = true; content.layer?.hbBg = "page"
+        content.wantsLayer = true; content.layer?.hbBg = "content"
         documentView = content
+        header.frame = NSRect(x: 0, y: 40, width: 430, height: 38)
+        actions.frame = NSRect(x: 0, y: 132, width: 430, height: 32)
         [header, progress, logCard, actions].forEach { content.addSubview($0) }
         logCard.wantsLayer = true; logCard.layer?.hbBg = "subtle"; logCard.layer?.cornerRadius = 10
         logCard.setAccessibilityIdentifier("conn-log-card")
