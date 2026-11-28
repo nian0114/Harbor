@@ -5,6 +5,9 @@ import XCTest
 @testable import Harbor
 
 final class ClipboardCopyTests: XCTestCase {
+    private final class FixtureSurface: NSView {
+        override func draw(_ dirtyRect: NSRect) { Theme.dyn("content").setFill(); bounds.fill() }
+    }
     func testShareComponentShowsRealCopyResetAndInjectedFailureInANativeWindow() throws {
         let board = NSPasteboard(name: .init("HarborCopyComponent-" + UUID().uuidString))
         defer { board.releaseGlobally() }
@@ -13,6 +16,7 @@ final class ClipboardCopyTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { OperationFeedback.dismissAll(in: window); window.close() }
+        window.contentView = FixtureSurface(frame: NSRect(x: 0, y: 0, width: 520, height: 300))
         let caption = NSTextField(labelWithString: "Isolated share-link component; no live share service")
         caption.frame = NSRect(x: 22, y: 260, width: 476, height: 20)
         window.contentView!.addSubview(caption)
@@ -74,10 +78,13 @@ final class ClipboardCopyTests: XCTestCase {
         weak var weakFeedback: CopyButtonFeedback?
         autoreleasepool {
             let button = CopyButtonFeedback.button(id: "copy-test")
-            let feedback = CopyButtonFeedback(button: button, duration: 1.4, value: { nil }, write: { _ in
-                XCTFail("Unavailable data reached the pasteboard"); return true
+            var value: String?, writes = 0
+            let feedback = CopyButtonFeedback(button: button, duration: 1.4, value: { value }, write: { _ in
+                writes += 1; return true
             }, failure: {})
             XCTAssertFalse(feedback.perform()); XCTAssertEqual(button.titleText, L("复制"))
+            XCTAssertEqual(writes, 0)
+            value = "fixture"; XCTAssertTrue(feedback.perform()); XCTAssertEqual(writes, 1)
             weakFeedback = feedback
         }
         XCTAssertNil(weakFeedback)

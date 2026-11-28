@@ -5,7 +5,7 @@ import time
 
 
 NO_MATCH = "no-match-ui-capture"
-MAC_NATIVE_EQUIVALENTS = {54, 72}  # macOS equivalents retain the original Android reference in provenance.
+MAC_NATIVE_EQUIVALENTS = {54, 72, 79}  # macOS equivalents retain the original Android reference in provenance.
 
 
 def section(index, *commands, sheet=False):
@@ -65,6 +65,7 @@ MAC = {
     68: ("pal-open", f"pal-type {NO_MATCH}"),
     70: ("seed-hosts", "click bell"),
     72: (*WORKSPACE, "newtab", "wait-local", "select-sidebar 9"),
+    79: (*section(8), "recovery-fixture", "wait-dialog recovery-words", "sheet"),
     80: ("seed-hosts", "resize 900 900"),
     81: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-new-tab-invalids", "click tab-new", "wait-native-menu"),
     92: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 rename", "sheet"),
@@ -157,6 +158,9 @@ MAC_BLOCKED = dict.fromkeys(
 def fixture_provenance(n):
     steps = MAC[n]
     fixtures = []
+    if n == 79:
+        fixtures.append({'platform_variant':'macOS recovery sheet at 1400x900; SM-79 remains an Android prototype reference',
+                         'scope':'disposable BIP39 words and an isolated named pasteboard; no authenticated account service'})
     if n == 72:
         fixtures.append({'platform_variant': 'macOS Sessions list, approved for this version',
                          'prototype_reference': 'SM-72 is an Android reference; macOS now has its own public Sessions navigation'})
@@ -210,7 +214,9 @@ def mac_recipe(n, dev, data):
             wait_state(dev, 'ui-windows', lambda raw: any(
                 window.get('visible') and window.get('sheet') for window in json.loads(raw)))
             return "sheet"
-        if command == "watch-local":
+        if command == "recovery-fixture":
+            if dev("dev-words-random").strip() != "disposable recovery fixture":raise RuntimeError("Recovery fixture was not created")
+        elif command == "watch-local":
             dev('setbool watch_default_local 1')
             dev('setbool watch_focus_dnd 1')
             dev('force-focus on')
@@ -511,6 +517,10 @@ def mac_recipe(n, dev, data):
 
 
 def verify_mac_behavior(n, dev, data, variables):
+    clipboard_evidence = {}
+    if n == 13:
+        from clipboard_extras import verify_fingerprint_copy
+        clipboard_evidence = verify_fingerprint_copy(dev)
     terminal_style_evidence = verify_mac_terminal_style(n,dev,data) if n in (15,16,22,25,26,63,64,65) else {}
     modal_evidence = verify_mac_modal_geometry(n, dev) if n in (11, 12, 13, 33, 36, 39, 41) else {}
     component_evidence = verify_mac_vault_components(n, dev) if n in (13, 38, 40, 62) else {}
@@ -524,6 +534,7 @@ def verify_mac_behavior(n, dev, data, variables):
     share_evidence = verify_mac_share_lifecycle(n, dev) if n in (33, 36) else {}
     result = _verify_mac_behavior(n, dev, data, variables)
     result.update(terminal_style_evidence)
+    result.update(clipboard_evidence)
     result.update(share_evidence)
     result.update(workspace_evidence)
     result.update(component_evidence)
@@ -585,6 +596,9 @@ def verify_mac_behavior(n, dev, data, variables):
         result.update(verify_mac_ssh_connection(dev,data,variables))
     if n == 25:
         result.update(verify_mac_find_bar(dev,data))
+    if n in (38,79):
+        from clipboard_extras import verify_copy_extras
+        result.update(verify_copy_extras(n,dev,data,variables))
     if n in (17,18,20,23,24,116):
         from watch_extras import verify_watch
         result.update(verify_watch(n, dev, data))
