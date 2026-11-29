@@ -35,6 +35,8 @@ typedef struct {
 } pen_t;
 
 typedef enum { SCAN_TEXT, SCAN_ESC, SCAN_CSI, SCAN_PRIV } scan_state;
+typedef enum { FAINT_TEXT, FAINT_ESC, FAINT_CSI, FAINT_STRING,
+               FAINT_ST, FAINT_INTERMED } faint_scan;
 
 struct hb_vt {
     VTerm      *vt;
@@ -81,6 +83,13 @@ struct hb_vt {
     /* A valid UTF-8 suffix awaiting the next feed (never a whole codepoint). */
     unsigned char utf8_tail[3];
     size_t utf8_tail_len;
+
+    /* libvterm 0.3 has no faint pen attribute. Track its missing bit without
+     * changing the library's ownership of rendering or other SGR attributes. */
+    faint_scan faint_scan;
+    char faint_csi[256];
+    size_t faint_len;
+    bool faint_bad, faint_saved;
 
     /* OSC 分片累积 */
     int    osc_cmd;
@@ -1286,6 +1295,120 @@ static void vt_write_stream(hb_vt *v, const char *bytes, size_t len)
         vt_write_complete(v, bytes, len);
 }
 
+enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE };
+
+static int faint_csi_action(hb_vt *v, unsigned char final)
+{
+    unsigned values[64];
+    bool sub[64];
+    size_t n = 0, p = 0;
+    bool private = v->faint_len && v->faint_csi[0] == '?';
+    if (private) p++;
+    do {
+        unsigned value = 0;
+        bool colon = false;
+        if (n == sizeof values / sizeof *values) return 0;
+        while (p < v->faint_len && v->faint_csi[p] != ';') {
+            unsigned char c = (unsigned char)v->faint_csi[p++];
+            if (c == ':') colon = true;
+            else if (c < '0' || c > '9') return 0; /* leader/intermediate */
+            else if (!colon && value <= 1000000) value = value * 10 + c - '0';
+        }
+        values[n] = value;
+        sub[n++] = colon;
+    } while (p++ < v->faint_len);
+    if (private && (final == 'h' || final == 'l')) {
+        for (size_t i = 0; i < n; i++)
+            if (!sub[i] && (values[i] == 1048 || values[i] == 1049))
+                return final == 'h' ? FAINT_SAVE : FAINT_RESTORE;
+        return 0;
+    }
+    if (private || final != 'm') return 0;
+    int action = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (values[i] == 0 || values[i] == 22) action = FAINT_OFF;
+        else if (values[i] == 2) action = FAINT_ON;
+        else if (!sub[i] && (values[i] == 38 || values[i] == 48 || values[i] == 58)) {
+            /* Semicolon colours consume mode plus channels. Colon colours
+             * already occupy one group; 4:2 is underline, not faint. */
+            if (i + 1 < n) {
+                unsigned mode = values[i + 1];
+                i += mode == 2 ? 4 : mode == 5 ? 2 : 1;
+            }
+        }
+    }
+    return action;
+}
+
+static int faint_byte(hb_vt *v, unsigned char c)
+{
+    if (c == 0x18 || c == 0x1a) { v->faint_scan = FAINT_TEXT; return 0; }
+    if (c == 0 || c == 0x7f) return 0;
+    if (v->faint_scan == FAINT_STRING || v->faint_scan == FAINT_ST) {
+        if (c == '\a' || (v->faint_scan == FAINT_ST && c == '\\')) {
+            v->faint_scan = FAINT_TEXT;
+            return 0;
+        }
+        if (c == 0x1b) { v->faint_scan = FAINT_ST; return 0; }
+        if (v->faint_scan == FAINT_STRING || c < 0x20) return 0;
+        /* A non-ST escape cancels a control string in libvterm. */
+        v->faint_scan = FAINT_ESC;
+    } else if (c == 0x1b) { v->faint_scan = FAINT_ESC; return 0; }
+    if (c < 0x20) return 0;
+    switch (v->faint_scan) {
+    case FAINT_ESC:
+        v->faint_scan = FAINT_TEXT;
+        if (c == '[') {
+            v->faint_scan = FAINT_CSI;
+            v->faint_len = 0; v->faint_bad = false;
+        } else if (c == ']' || c == 'P' || c == 'X' || c == '^' || c == '_')
+            v->faint_scan = FAINT_STRING;
+        else if (c >= 0x20 && c <= 0x2f) v->faint_scan = FAINT_INTERMED;
+        else if (c == '7') return FAINT_SAVE;
+        else if (c == '8') return FAINT_RESTORE;
+        return 0;
+    case FAINT_CSI:
+        if (c >= 0x40 && c <= 0x7e) {
+            v->faint_scan = FAINT_TEXT;
+            return v->faint_bad ? 0 : faint_csi_action(v, c);
+        }
+        if (v->faint_len < sizeof v->faint_csi)
+            v->faint_csi[v->faint_len++] = (char)c;
+        else v->faint_bad = true;
+        return 0;
+    case FAINT_INTERMED:
+        if (c >= 0x30) v->faint_scan = FAINT_TEXT;
+        return 0;
+    default: return 0;
+    }
+}
+
+static void vt_write_styled(hb_vt *v, const char *bytes, size_t len)
+{
+    size_t off = 0, i = 0;
+    while (i < len) {
+        if (v->faint_scan == FAINT_TEXT) {
+            const char *esc = memchr(bytes + i, 0x1b, len - i);
+            if (!esc) break; /* ordinary output stays batched */
+            i = (size_t)(esc - bytes);
+        }
+        int action = faint_byte(v, (unsigned char)bytes[i++]);
+        if (!action) continue;
+        /* A library-only control sequence can clear faint (reset), but cannot
+         * turn this missing attribute on. Keep the usual SGR 0 fast path. */
+        if (action == FAINT_OFF && !(v->pen.attrs & HB_ATTR_DIM)) continue;
+        /* Apply only after the preceding glyphs/control sequence reached VT,
+         * and before any following glyph: never pre-scan a batch into its pen. */
+        vt_write_stream(v, bytes + off, i - off);
+        off = i;
+        if (action == FAINT_SAVE) v->faint_saved = !!(v->pen.attrs & HB_ATTR_DIM);
+        else if (action == FAINT_ON || (action == FAINT_RESTORE && v->faint_saved))
+            v->pen.attrs |= HB_ATTR_DIM;
+        else v->pen.attrs &= (uint16_t)~HB_ATTR_DIM;
+    }
+    if (off < len) vt_write_stream(v, bytes + off, len - off);
+}
+
 void hb_vt_feed(hb_vt *v, const char *bytes, size_t len)
 {
     const unsigned char *p = (const unsigned char *)bytes;
@@ -1339,7 +1462,7 @@ void hb_vt_feed(hb_vt *v, const char *bytes, size_t len)
             p = q < end ? q + 1 : end;
         }
     }
-    vt_write_stream(v, bytes, len);
+    vt_write_styled(v, bytes, len);
     unlock(v);
 }
 
@@ -1772,6 +1895,8 @@ void hb_vt_hard_reset(hb_vt *v)
         return;
     lock(v);
     v->utf8_tail_len = 0;
+    v->faint_scan = FAINT_TEXT;
+    v->faint_saved = false;
     vterm_state_reset(v->state, 1);
     for (i = 0; i < v->rows; i++) {
         row_blank(v, v->prim[i]);

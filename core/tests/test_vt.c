@@ -125,6 +125,89 @@ static void test_text_and_sgr(void)
     hb_vt_free(v);
 }
 
+static void test_faint_sgr(void)
+{
+    const char *stream = "A\033[2mB\033[1mC\033[22mD\033[1;2mE\033[0mF"
+        "\033[38;2;2;22;0mG\033[38:2::2:22:0;2mH\033[22mI"
+        "\033[4:2mJ\033[;2mK\033[mL\033[2;0;2mM"
+        "\033[0;38;2;0;22;2mN\033[2;48;2;2;22;0mO"
+        "\033[0;38;5;2mP\033[2;48;5;0mQ\033[22;4:2mR";
+    const bool faint[] = {0,1,1,0,1,0,0,1,0,0,1,0,1,0,1,0,1,0};
+    const bool bold[] = {0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0};
+    size_t len = strlen(stream);
+    for (size_t split = 0; split <= len; split++) {
+        hb_vt *v = mkvt(3, 40, 10);
+        if (split == len) {
+            for (size_t i = 0; i < len; i++) hb_vt_feed(v, stream + i, 1);
+        } else {
+            hb_vt_feed(v, stream, split);
+            hb_vt_feed(v, stream + split, len - split);
+        }
+        for (int i = 0; i < 18; i++) {
+            hb_cell cell;
+            CHECK(hb_vt_get_cell(v, 0, i, &cell));
+            CHECK_EQ_INT(cell.chars[0], 'A' + i);
+            CHECK(!!(cell.attrs & HB_ATTR_DIM) == faint[i]);
+            CHECK(!!(cell.attrs & HB_ATTR_BOLD) == bold[i]);
+        }
+        char *snapshot; size_t n;
+        hb_vt_snapshot_ansi(v, 10, &snapshot, &n);
+        hb_vt *replayed = mkvt(3, 40, 10);
+        hb_vt_feed(replayed, snapshot, n);
+        for (int i = 0; i < 18; i++) {
+            hb_cell cell;
+            CHECK(hb_vt_get_cell(replayed, 0, i, &cell));
+            CHECK_EQ_INT(cell.chars[0], 'A' + i);
+            CHECK(!!(cell.attrs & HB_ATTR_DIM) == faint[i]);
+        }
+        free(snapshot);
+        hb_vt_free(replayed);
+        hb_vt_free(v);
+    }
+}
+
+static void test_faint_controls_and_saved_pen(void)
+{
+    hb_vt *v = mkvt(3, 40, 10);
+    const char *s = "\033]2;[2m\aA\033P[2m\033\\B"
+        "\033[2mC\0337\033[0m\0338D\033[22mE"
+        "\033[2m\033[?1048h\033[22m\033[?1048lF"
+        "\033[2\030mG\033[!pH";
+    hb_vt_feed(v, s, strlen(s));
+    for (int i = 0; i < 9; i++) {
+        hb_cell cell;
+        CHECK(hb_vt_get_cell(v, 0, i, &cell));
+        CHECK_EQ_INT(cell.chars[0], "ABCDEFmGH"[i]);
+        /* The cancelled CSI's literal 'm' is at col 6. */
+        CHECK(!!(cell.attrs & HB_ATTR_DIM) == (i == 2 || i == 3 || i == 5 || i == 6 || i == 7));
+    }
+    hb_vt_hard_reset(v);
+    hb_vt_feed(v, "Z", 1);
+    hb_cell cell;
+    CHECK(hb_vt_get_cell(v, 0, 0, &cell));
+    CHECK(!(cell.attrs & HB_ATTR_DIM));
+    hb_vt_free(v);
+
+    v = mkvt(3, 40, 10);
+    s = "\033[2mA\033[?1049h\033[0mB\033[?1049lC"
+        "\033[!p\033[2mD";
+    hb_vt_feed(v, s, strlen(s));
+    for (int i = 0; i < 3; i++) {
+        CHECK(hb_vt_get_cell(v, 0, i, &cell));
+        CHECK_EQ_INT(cell.chars[0], "ACD"[i]);
+        CHECK(cell.attrs & HB_ATTR_DIM);
+    }
+    s = "\033cE\0337\033[2m\0338F";
+    hb_vt_feed(v, s, strlen(s));
+    CHECK(hb_vt_get_cell(v, 0, 0, &cell));
+    CHECK_EQ_INT(cell.chars[0], 'E');
+    CHECK(!(cell.attrs & HB_ATTR_DIM));
+    CHECK(hb_vt_get_cell(v, 0, 1, &cell));
+    CHECK_EQ_INT(cell.chars[0], 'F');
+    CHECK(!(cell.attrs & HB_ATTR_DIM));
+    hb_vt_free(v);
+}
+
 static void test_wide_and_wrap(void)
 {
     hb_vt *v = mkvt(5, 10, 50);
@@ -779,6 +862,8 @@ int main(void)
 
 {
     test_text_and_sgr();
+    test_faint_sgr();
+    test_faint_controls_and_saved_pen();
     test_wide_and_wrap();
     test_extract_unicode();
     test_non_bmp_text_roundtrip();
