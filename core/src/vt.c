@@ -1852,20 +1852,26 @@ static size_t append_line(hb_vt *v, int row, int c0, int c1,
         while (e > c0) {
             if (!hb_vt_get_cell(v, row, e - 1, &c))
                 break;
-            if (cell_cp(&c) != ' ')
+            if (c.width && (cell_cp(&c) != ' ' || c.chars[1]))
                 break;
             e--;
         }
     }
     for (int i = c0; i < e; i++) {
-        uint32_t cp = ' ';
-        char enc[4];
-        size_t n;
-        if (hb_vt_get_cell(v, row, i, &c) && c.width > 0)
-            cp = cell_cp(&c);
-        n = utf8_encode(cp, enc);
-        memcpy(buf + len, enc, n);
-        len += n;
+        if (!hb_vt_get_cell(v, row, i, &c) || (c.width && !c.chars[0])) {
+            buf[len++] = ' ';
+            continue;
+        }
+        /* A wide glyph's trailing cell has no text of its own. Preserve all
+         * stored combining codepoints on the leading cell when copying. */
+        if (!c.width)
+            continue;
+        for (int j = 0; j < HB_VT_MAX_CHARS && c.chars[j]; j++) {
+            char enc[4];
+            size_t n = utf8_encode(c.chars[j], enc);
+            memcpy(buf + len, enc, n);
+            len += n;
+        }
     }
     return len;
 }
@@ -1877,12 +1883,12 @@ char *hb_vt_get_text(hb_vt *v, int r0, int c0, int r1, int c1, bool block)
     int r;
 
     lock(v);
-    /* 上限估算：每 cell 4 字节 + 每行 1 换行 */
+    /* 每 cell 最多 HB_VT_MAX_CHARS 个码点，各占最多 4 UTF-8 字节。 */
     {
         int lines = (r1 - r0) + 1;
         if (lines < 1)
             lines = 1;
-        buf = malloc(((size_t)v->cols * 4 + 2) * (size_t)lines + 1);
+        buf = malloc(((size_t)v->cols * HB_VT_MAX_CHARS * 4 + 2) * (size_t)lines + 1);
     }
     if (!buf) {
         unlock(v);
