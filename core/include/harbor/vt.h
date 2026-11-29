@@ -73,6 +73,9 @@ void hb_vt_set_output_fn(hb_vt *v, hb_vt_output_fn fn, void *ud);
 void hb_vt_set_event_fn(hb_vt *v, hb_vt_event_fn fn, void *ud);
 void hb_vt_set_osc52_allowed(hb_vt *v, bool allowed);   /* default false */
 
+/* Accepts arbitrary transport chunks. Up to three trailing bytes of an
+ * incomplete valid UTF-8 codepoint wait for the next feed; hard_reset discards
+ * that suffix along with the previous terminal state. */
 void hb_vt_feed(hb_vt *v, const char *bytes, size_t len);
 /* 回到出厂态：清两屏、scrollback、模式与光标（FR-12：重放快照前复位） */
 void hb_vt_hard_reset(hb_vt *v);

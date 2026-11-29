@@ -210,6 +210,86 @@ static void test_non_bmp_text_roundtrip(void)
     hb_vt_free(v);
 }
 
+static void test_utf8_feed_boundaries(void)
+{
+    const char *stream =
+        "ascii caf\xc3\xa9 中文 \xf0\x9f\x98\x80 e\xcc\x81\r\n"
+        "\033[31mmix \xce\xb1 \xf0\x90\x90\x80 end\033[0m\r\n"
+        "\033(0lqk\033(B"
+        "\033]2;titre caf\xc3\xa9 中文\033\\"
+        "\033]777;notify;titre 中文;body \xf0\x9f\x98\x80\033\\";
+    size_t len = strlen(stream), reference_len;
+    char *reference;
+    hb_vt *whole = mkvt(4, 40, 10);
+    hb_vt_feed(whole, stream, len);
+    hb_vt_snapshot_ansi(whole, 10, &reference, &reference_len);
+    hb_vt_free(whole);
+    for (size_t split = 0; split <= len; split++) {
+        hb_vt *v = mkvt(4, 40, 10);
+        reset();
+        if (split == len) {
+            for (size_t i = 0; i < len; i++) hb_vt_feed(v, stream + i, 1);
+        } else {
+            hb_vt_feed(v, stream, split);
+            hb_vt_feed(v, stream + split, len - split);
+        }
+        check_text(v, 0, 0, 0, 40, false, "ascii caf\xc3\xa9 中文 \xf0\x9f\x98\x80 e\xcc\x81");
+        check_text(v, 1, 0, 1, 40, false, "mix \xce\xb1 \xf0\x90\x90\x80 end");
+        check_text(v, 2, 0, 2, 40, false, "┌─┐");
+        CHECK_EQ_STR(hb_vt_title(v), "titre caf\xc3\xa9 中文");
+        CHECK_EQ_INT(count_ev(HB_VT_EV_NOTIFY), 1);
+        const hb_vt_event *e = find_ev(HB_VT_EV_NOTIFY, 0);
+        if (e) {
+            CHECK_EQ_STR(e->text, "titre 中文");
+            CHECK_EQ_STR(e->text2, "body \xf0\x9f\x98\x80");
+        }
+        char *actual; size_t actual_len;
+        hb_vt_snapshot_ansi(v, 10, &actual, &actual_len);
+        CHECK_EQ_INT(actual_len, reference_len);
+        CHECK_EQ_STR(actual, reference);
+        free(actual);
+        hb_vt_free(v);
+    }
+    free(reference);
+}
+
+static void test_utf8_pending_reset(void)
+{
+    static const char *partial[] = {
+        "x\xc3", "x\xe4", "x\xe4\xb8", "x\xf0", "x\xf0\x9f", "x\xf0\x9f\x98"
+    };
+    for (size_t i = 0; i < sizeof partial / sizeof *partial; i++) {
+        hb_vt *v = mkvt(3, 20, 10);
+        hb_vt_feed(v, partial[i], strlen(partial[i]));
+        check_text(v, 0, 0, 0, 20, false, "x");
+        hb_vt_hard_reset(v);
+        const char *text = "中文 caf\xc3\xa9";
+        hb_vt_feed(v, text, strlen(text));
+        check_text(v, 0, 0, 0, 20, false, text);
+        hb_vt_free(v);
+    }
+}
+
+static void test_utf8_buffer_preserves_osc_bytes(void)
+{
+    /* OSC payloads are raw strings. Deferring a possible UTF-8 suffix must not
+     * rewrite malformed payload bytes, swallow their terminator or delay BEL. */
+    const char *body = "bytes \xc3Z \xed\xa0 \xf4\x90 \xe4\xb8";
+    char stream[128];
+    int len = snprintf(stream, sizeof stream, "\033]777;notify;t;%s\a\a", body);
+    for (int split = 0; split <= len; split++) {
+        hb_vt *v = mkvt(3, 20, 10);
+        reset();
+        hb_vt_feed(v, stream, (size_t)split);
+        hb_vt_feed(v, stream + split, (size_t)(len - split));
+        CHECK_EQ_INT(count_ev(HB_VT_EV_NOTIFY), 1);
+        CHECK_EQ_INT(count_ev(HB_VT_EV_BELL), 1);
+        const hb_vt_event *e = find_ev(HB_VT_EV_NOTIFY, 0);
+        if (e) CHECK_EQ_STR(e->text2, body);
+        hb_vt_free(v);
+    }
+}
+
 static void test_scrollback(void)
 {
     hb_vt *v = mkvt(10, 20, 20);
@@ -702,6 +782,9 @@ int main(void)
     test_wide_and_wrap();
     test_extract_unicode();
     test_non_bmp_text_roundtrip();
+    test_utf8_feed_boundaries();
+    test_utf8_pending_reset();
+    test_utf8_buffer_preserves_osc_bytes();
     test_scrollback();
     test_search();
     test_total_pushed();
