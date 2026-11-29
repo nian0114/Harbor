@@ -105,6 +105,31 @@ final class VaultDeletionTests: XCTestCase {
         XCTAssertThrowsError(try deletion.undo())
         XCTAssertTrue(deleted(id))
     }
+    func testDeferredWindowStartsAtThePresentedDeadlineAfterSlowRefresh() throws {
+        let id = create("snippet", ["title": "deferred fixture"])
+        let deletion = try VaultDeletion(vault: vault, id: id, type: "snippet", deferUndoWindow: true, clock: { self.now })
+        now = 104
+        deletion.beginUndoWindow(endingAt: 113)
+        now = 112.999
+        try deletion.undo()
+        XCTAssertFalse(deleted(id)); XCTAssertEqual(field(id, "title"), "deferred fixture")
+    }
+    func testDeferredWindowCannotBeUsedUnarmedRearmedOrForMoreThanNineSeconds() throws {
+        let unarmedID = create("snippet")
+        let unarmed = try VaultDeletion(vault: vault, id: unarmedID, type: "snippet", deferUndoWindow: true, clock: { self.now })
+        XCTAssertThrowsError(try unarmed.undo()); XCTAssertTrue(deleted(unarmedID))
+        now = 200
+        let id = create("snippet")
+        let deletion = try VaultDeletion(vault: vault, id: id, type: "snippet", deferUndoWindow: true, clock: { self.now })
+        deletion.beginUndoWindow(endingAt: 209)
+        now = 204; deletion.beginUndoWindow(endingAt: 1000)
+        now = 209; XCTAssertThrowsError(try deletion.undo()); XCTAssertTrue(deleted(id))
+        now = 300
+        let longID = create("snippet")
+        let bounded = try VaultDeletion(vault: vault, id: longID, type: "snippet", deferUndoWindow: true, clock: { self.now })
+        bounded.beginUndoWindow(endingAt: 1000)
+        now = 309; XCTAssertThrowsError(try bounded.undo()); XCTAssertTrue(deleted(longID))
+    }
 
     func testChangedTombstoneCannotBeRestoredByAnOlderUndo() throws {
         let id = create("host")

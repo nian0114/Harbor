@@ -9,16 +9,17 @@ public final class VaultDeletion {
     private let id: String
     private let type: String
     private let clock: () -> TimeInterval
-    private let deadline: TimeInterval
+    private var deadline: TimeInterval?
     private var tombstoneRevision: String?
     private var refs: UnsafeMutablePointer<hb_key_ref>?
     private var count = 0
     private var finished = false
 
     public init(vault: OpaquePointer, id: String, type: String,
+                deferUndoWindow: Bool = false,
                 clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
         self.vault = vault; self.id = id; self.type = type; self.clock = clock
-        deadline = clock() + 9
+        deadline = deferUndoWindow ? nil : clock() + 9
         var object: OpaquePointer?
         let read = hb_vault_get(vault, id, &object)
         guard read == HB_OK, let object else { throw Failure.database(read) }
@@ -36,8 +37,17 @@ public final class VaultDeletion {
         }
     }
 
+    /// A window-owned feedback card may arm this capability once, when it is
+    /// presented. Its authoritative deadline cannot grant more than nine seconds.
+    /// An unarmed capability cannot undo, and subsequent calls cannot extend it.
+    public func beginUndoWindow(endingAt deadline: TimeInterval) {
+        guard !finished, self.deadline == nil else { return }
+        guard deadline.isFinite else { expire(); return }
+        self.deadline = min(deadline, clock() + 9)
+    }
+
     public func undo() throws {
-        guard !finished, clock() < deadline else { expire(); throw Failure.expired }
+        guard !finished, let deadline, clock() < deadline else { expire(); throw Failure.expired }
         var object: OpaquePointer?
         let read = hb_vault_get(vault, id, &object)
         guard read == HB_OK, let object else { throw Failure.database(read) }
