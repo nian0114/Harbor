@@ -15,7 +15,7 @@ final class AppearancePanel: NSView {
     private let previewWatchL = NSTextField(labelWithString: L("监控 开"))
     private let previewStatusL = NSTextField(labelWithString: "● " + L("已连接"))
     private let previewTermL = NSTextField(labelWithString: "xterm-256color")
-    private let previewScrollL = NSTextField(labelWithString: L("scrollback 10,000 行"))
+    private let previewScrollL = NSTextField(labelWithString: L("回滚 10,000 行"))
     private let settings = AppearanceSettingsView()
     private let fontSize = appearanceSlider(value: 13, min: 10, max: 20)
     private let lineHeight = appearanceSlider(value: 1.5, min: 1.2, max: 2)
@@ -96,7 +96,7 @@ final class AppearancePanel: NSView {
         let autoTxt = NSStackView()
         autoTxt.orientation = .vertical; autoTxt.spacing = 2; autoTxt.alignment = .leading
         autoTxt.translatesAutoresizingMaskIntoConstraints = false
-        let autoTitle = vLabel("Autocomplete")
+        let autoTitle = vLabel(L("自动补全"))
         autoTitle.font = .systemFont(ofSize: 13)
         let beta = NSView()
         beta.wantsLayer = true; beta.layer?.cornerRadius = 4
@@ -112,7 +112,7 @@ final class AppearancePanel: NSView {
         ])
         let titleRow = NSStackView(views: [autoTitle, beta]); titleRow.spacing = 6
         titleRow.alignment = .centerY
-        let autoSub = vWrappedLabel(L("基于 Shell History 的本地补全，历史不出设备"),
+        let autoSub = vWrappedLabel(L("基于 Shell 历史的本地补全，历史不出设备"),
             font: .systemFont(ofSize: 11.5), token: "text3")
         autoTxt.setClippingResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -341,11 +341,30 @@ final class AppearancePanel: NSView {
         row(L("界面主题"), uiTheme)
         let lang = NSPopUpButton()
         lang.tag = 4
+        lang.setAccessibilityIdentifier("appearance-language")
         lang.addItems(withTitles: [L("跟随系统"), "简体中文", "English"])
-        lang.selectItem(at: ["","zh","en"]
-            .firstIndex(of: v.setting("language") ?? "") ?? 0)
+        let currentLang = Lang.Choice.parse(v.setting("language"))
+        lang.selectItem(at: Lang.Choice.allCases.firstIndex(of: currentLang) ?? 0)
         lang.target = self; lang.action = #selector(changed)
         row(L("语言"), lang)
+        langPop = lang
+        langRestartRow = NSView(frame: NSRect(x: 170, y: y - 6, width: 320, height: 26))
+        langRestartRow.setAccessibilityIdentifier("appearance-language-restart-row")
+        let langRestartLbl = NSTextField(labelWithString: L("重启 Harbor 后生效"))
+        langRestartLbl.font = .systemFont(ofSize: 11.5)
+        langRestartLbl.hbText = "amber"
+        langRestartLbl.frame = NSRect(x: 0, y: 4, width: 210, height: 18)
+        let langRestartBtn = NSButton(title: L("重启"), target: self,
+                                      action: #selector(restartApp))
+        langRestartBtn.bezelStyle = .rounded
+        langRestartBtn.controlSize = .small
+        langRestartBtn.setAccessibilityIdentifier("appearance-language-restart")
+        langRestartBtn.frame = NSRect(x: 218, y: 1, width: 76, height: 22)
+        langRestartRow.addSubview(langRestartLbl)
+        langRestartRow.addSubview(langRestartBtn)
+        settings.addSubview(langRestartRow)
+        updateLangRestartVisibility()
+        y += 28
 
         let fonts = NSPopUpButton()
         fonts.addItems(withTitles: ["Menlo", "Monaco", "SF Mono", "Courier New"])
@@ -485,6 +504,12 @@ final class AppearancePanel: NSView {
     private var login: NSButton!
     private var loginNote: NSTextField!
     private var scHint: NSTextField!
+    private var langPop: NSPopUpButton!
+    private var langRestartRow: NSView!
+    private func updateLangRestartVisibility() {
+        let selected = Lang.Choice.parse(v.setting("language"))
+        langRestartRow?.isHidden = (selected == Lang.appliedChoice)
+    }
     @objc private func resetOne(_ b: NSButton) {
         ShortcutKit.shared.apply(b.tag, accel: nil)
         refreshShortcutButtons()
@@ -535,14 +560,19 @@ final class AppearancePanel: NSView {
                 v.setSetting("ui_theme", th)
                 (NSApp.delegate as? App)?.applyTheme()
             case 4:
-                let lg = ["","zh","en"][max(0, p.indexOfSelectedItem)]
-                if lg != (v.setting("language") ?? "") {
-                    v.setSetting("language", lg)
-                    // 镜像到 UserDefaults：下次启动在主窗口创建前
-                    // 装表（启动期不能碰 Vault）。
-                    UserDefaults.standard.set(lg,
-                        forKey: "harbor.language")
-                    offerRestart()
+                let choices = Lang.Choice.allCases
+                let idx = max(0, min(choices.count - 1, p.indexOfSelectedItem))
+                let choice = choices[idx]
+                let prev = Lang.Choice.parse(v.setting("language"))
+                if choice != prev || v.setting("language") != choice.rawValue {
+                    v.setSetting("language", choice.rawValue)
+                    // 镜像到 dataDir（及非隔离下的 UserDefaults）：下次启动在
+                    // 主窗口创建前装表（启动期不能碰 Vault）。
+                    Lang.persistSetting(choice.rawValue)
+                    updateLangRestartVisibility()
+                    if choice != Lang.appliedChoice {
+                        offerRestart()
+                    }
                 }
             default:
                 if let t = p.titleOfSelectedItem {
@@ -576,12 +606,27 @@ final class AppearancePanel: NSView {
         a.addButton(withTitle: L("重启"))
         a.addButton(withTitle: L("取消"))
         DialogRegistry.shared.present(alert: a, kind: "restart",
-                                      in: window) { ok in
+                                      in: window) { [weak self] ok in
             guard ok else { return }
-            let cfg = NSWorkspace.OpenConfiguration()
-            NSWorkspace.shared.openApplication(
-                at: Bundle.main.bundleURL,
-                configuration: cfg) { _, _ in NSApp.terminate(nil) }
+            self?.restartApp()
+        }
+    }
+
+    @objc private func restartApp() {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.createsNewApplicationInstance = true
+        var env: [String: String] = [:]
+        for key in ["HARBOR_DATA_DIR", "HARBOR_DEK_FILE", "HARBOR_DEV_ACTIONS"] {
+            if let val = ProcessInfo.processInfo.environment[key] {
+                env[key] = val
+            }
+        }
+        if !env.isEmpty { cfg.environment = env }
+        NSWorkspace.shared.openApplication(
+            at: Bundle.main.bundleURL,
+            configuration: cfg) { _, err in
+            guard err == nil else { return }
+            DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }
 }

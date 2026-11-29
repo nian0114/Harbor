@@ -191,7 +191,7 @@ AdwDialog *hb_dialog_tofu(GtkWindow *parent, const char *host_port,
     }
 
     gtk_box_append(GTK_BOX(body), hint_box("check",
-        _("信任后写入 Known Hosts 并经 E2EE 同步。之后指纹若变更将红色告警并阻断连接。"),
+        _("信任后写入已知主机并经 E2EE 同步。之后指纹若变更将红色告警并阻断连接。"),
         "plain"));
 
     f = footer_new(_("取消"), _("信任并继续"), "primary", &ok);

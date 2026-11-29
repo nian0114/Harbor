@@ -36,6 +36,7 @@
 
 #include <harbor/ssh.h>
 #include <string.h>
+#include <libintl.h>
 #include <locale.h>
 #include <glib/gi18n.h>
 
@@ -872,12 +873,29 @@ static gboolean want_close_to_tray(void)
     return v;
 }
 
+/* 按系统首选语言顺序决定默认界面语言（与 macOS Lang.systemLanguage 一致）：
+ * 首个命中的支持语言（zh* → zh_CN，en* → en）；未命中（含 C/POSIX）回退 en。 */
+static const char *resolve_system_language(void)
+{
+    const char *const *names = g_get_language_names();
+    size_t i;
+    if (!names)
+        return "en";
+    for (i = 0; names[i]; i++) {
+        if (!g_ascii_strncasecmp(names[i], "zh", 2))
+            return "zh_CN";
+        if (!g_ascii_strncasecmp(names[i], "en", 2))
+            return "en";
+    }
+    return "en";
+}
+
 /* settings.language（device-local）→ gettext 语言选择。
- * en：走 en 目录翻译；zh_CN：强制回中文（msgid 即中文，英文系统下
- * 也回落到原文）；system：不动环境。
+ * en：走 en 目录翻译；zh/zh_CN：强制回简体中文（msgid 即简体中文，英文
+ * 系统下也回落到原文）；system/""：按系统首选语言顺序解析（默认跟随系统）。
  * 注意：glibc 只在 LC_MESSAGES 为真实 locale（非 C/POSIX，C.UTF-8
  * 也算 C 家族，已实测）时才查 .mo 目录；LANGUAGE=en 在 C 家族下
- * 被整体忽略。所以显式 en 遇到 C locale 时要先切到一个真实英文
+ * 被整体忽略。所以生效 en 遇到 C locale 时要先切到一个真实英文
  * locale——en_US.UTF-8 不存在则依次尝试常见英文 locale。 */
 static void apply_language_setting(void)
 {
@@ -887,7 +905,8 @@ static void apply_language_setting(void)
         "en_SG.UTF-8", "en_US", "en_GB",
     };
     hb_obj *o = NULL;
-    char lang[16] = "system";
+    char lang[32] = "system";
+    const char *eff;
     const char *cur;
     size_t i;
 
@@ -898,7 +917,18 @@ static void apply_language_setting(void)
             g_strlcpy(lang, l, sizeof lang);
         hb_obj_free(o);
     }
-    if (!strcmp(lang, "en")) {
+    if (!g_ascii_strcasecmp(lang, "en") ||
+        !g_ascii_strncasecmp(lang, "en_", 3) ||
+        !g_ascii_strncasecmp(lang, "en-", 3)) {
+        eff = "en";
+    } else if (!g_ascii_strcasecmp(lang, "zh") ||
+               !g_ascii_strncasecmp(lang, "zh_", 3) ||
+               !g_ascii_strncasecmp(lang, "zh-", 3)) {
+        eff = "zh_CN";
+    } else {
+        eff = resolve_system_language();
+    }
+    if (!strcmp(eff, "en")) {
         cur = setlocale(LC_MESSAGES, NULL);
         if (!cur || !strcmp(cur, "C") || !strcmp(cur, "POSIX")
                 || !strncmp(cur, "C.", 2) || !strncmp(cur, "C_", 2)) {
@@ -909,9 +939,13 @@ static void apply_language_setting(void)
                 setlocale(LC_MESSAGES, "C.UTF-8");
         }
         g_setenv("LANGUAGE", "en", TRUE);
-    } else if (!strcmp(lang, "zh_CN")) {
+    } else {
         g_setenv("LANGUAGE", "zh_CN", TRUE);
     }
+    /* 刷新 gettext 目录缓存，避免 adw_init 期间缓存旧语言。 */
+    bindtextdomain("harbor", HB_LOCALEDIR);
+    bind_textdomain_codeset("harbor", "UTF-8");
+    textdomain("harbor");
 }
 
 /* 关窗 → 托盘可用时隐窗保活，一次性通知提示。返回 TRUE 吞掉关闭。 */
@@ -1484,7 +1518,7 @@ static void hb_application_activate(GApplication *app)
     win = hb_window_new(GTK_APPLICATION(app));
 
     vp = hb_vault_page_new();
-    hb_window_add_tab(win, "vault", _("Vault"), "server", vp, FALSE, FALSE);
+    hb_window_add_tab(win, "vault", _("保险库"), "server", vp, FALSE, FALSE);
     hb_window_set_vault_page(win, vp);
     {
         GtkWidget *sv = hb_sftp_view_new(hb_store_default());

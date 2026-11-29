@@ -99,7 +99,7 @@ final class SSHTab: TermTab, ConnDelegate {
         sub.hbText = "text3"
         sub.lineBreakMode = .byTruncatingTail
         sub.translatesAutoresizingMaskIntoConstraints = false
-        let hideB = HBtn("Hide logs", style: .gray, sm: true)
+        let hideB = HBtn(L("隐藏日志"), style: .gray, sm: true)
         hideB.target = self; hideB.action = #selector(toggleLog)
         hideB.translatesAutoresizingMaskIntoConstraints = false
         hideB.setAccessibilityIdentifier("conn-hidelog")
@@ -108,10 +108,10 @@ final class SSHTab: TermTab, ConnDelegate {
         logCard = v.logCard
         hideBtn = hideB
         // 底部按钮
-        let close = HBtn("Close", style: .gray)
+        let close = HBtn(L("关闭"), style: .gray)
         close.target = self; close.action = #selector(closeSelf)
         close.setAccessibilityIdentifier("conn-stage-close")
-        let over = HBtn("Start over", style: .primary)
+        let over = HBtn(L("重新连接"), style: .primary)
         over.target = self; over.action = #selector(retry)
         over.setAccessibilityIdentifier("conn-restart")
         let edit = HBtn(L("编辑主机"), style: .gray)
@@ -157,7 +157,7 @@ final class SSHTab: TermTab, ConnDelegate {
         let hide = !(logCard?.isHidden ?? false)
         stagePage?.setLogsHidden(hide)
         if let b = hideBtn as? HBtn {
-            b.titleText = hide ? "Show logs" : "Hide logs"
+            b.titleText = hide ? L("显示日志") : L("隐藏日志")
         }
     }
     private func flipErrDetails() {

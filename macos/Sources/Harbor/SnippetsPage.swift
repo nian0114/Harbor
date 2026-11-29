@@ -101,10 +101,10 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             x += w + 8
         }
         if mode == .snips {
-            let split = VSplit(L("New snippet"), icon: "plus")
+            let split = VSplit(L("新建代码片段"), icon: "plus")
             split.main.onTap = { [weak self] in self?.newSnip() }
             split.entries = [
-                VMenuEntry(L("新建 Snippet")) { [weak self] in
+                VMenuEntry(L("新建代码片段")) { [weak self] in
                     self?.newSnip()
                 },
                 VMenuEntry(L("导入 JSON…")) { [weak self] in
@@ -118,12 +118,12 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             split.main.setAccessibilityIdentifier("snip-new")
             split.dd.setAccessibilityIdentifier("snip-menu")
             place(split, w: split.frame.width)
-            let hb = HBtn(L("Shell History"), style: .ghost, icon: "clock")
+            let hb = HBtn(L("Shell 历史"), style: .ghost, icon: "clock")
             hb.onTap = { [weak self] in self?.showHist() }
             hb.setAccessibilityIdentifier("snip-hist")
             place(hb, w: hb.intrinsicContentSize.width + 28)
         } else {
-            let back = HBtn("‹ " + L("Snippets"))
+            let back = HBtn("‹ " + L("代码片段"))
             back.onTap = { [weak self] in self?.showSnips() }
             back.setAccessibilityIdentifier("hist-back")
             place(back, w: back.intrinsicContentSize.width + 28)
@@ -155,7 +155,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         }
         let oldQ = search?.stringValue ?? ""
         search = VField(placeholder: mode == .snips
-                        ? L("搜索 Snippets…") : L("搜索历史…"), width: 220)
+                        ? L("搜索代码片段…") : L("搜索历史…"), width: 220)
         search.stringValue = oldQ
         search.frame.origin = NSPoint(x: bounds.width - 238,
                                       y: bounds.height - 45)
@@ -260,7 +260,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             applySnipFilter()
             let rows = snipFiltered ?? items
             if rows.isEmpty {
-                let empty = vEmptyState(icon: "search", title: L("无匹配 Snippet"),
+                let empty = vEmptyState(icon: "search", title: L("无匹配代码片段"),
                     padding: NSEdgeInsets(top: 30, left: 0, bottom: 30, right: 0))
                 addContent(empty)
             } else {
@@ -353,7 +353,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         acts.orientation = .horizontal
         acts.spacing = 2
         let sb = VIconBtn(icon: "list")
-        sb.toolTip = L("存为 Snippet")
+        sb.toolTip = L("存为代码片段")
         sb.onTap = { [weak self] in
             self?.openEditor(existing: nil, prefillBody: e.cmd)
         }
@@ -425,7 +425,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
     private func clearHist() {
         let a = NSAlert()
         a.messageText = L("清空命令历史")
-        a.informativeText = L("确定删除全部 Shell History？此操作不可撤销。")
+        a.informativeText = L("确定删除全部 Shell 历史？此操作不可撤销。")
         a.addButton(withTitle: L("清空"))
         a.addButton(withTitle: L("取消"))
         DialogRegistry.shared.present(alert: a, kind: "hist-clear",
@@ -445,7 +445,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         guard let o = snipObj(id: id) else { return }
         let t = hb_obj_get_str(o, "title").str
         let a = NSAlert()
-        a.messageText = L("删除 Snippet")
+        a.messageText = L("删除代码片段")
         a.informativeText = String(format: L("确定删除 %@？删除后 9 秒内可撤销。"), t)
         a.alertStyle = .warning
         a.addButton(withTitle: L("删除")); a.addButton(withTitle: L("取消"))
@@ -549,7 +549,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             scopeHelp.bottomAnchor.constraint(equalTo: acc.bottomAnchor),
         ])
         let a = NSAlert()
-        a.messageText = isEdit ? L("编辑 Snippet") : L("New snippet")
+        a.messageText = isEdit ? L("编辑代码片段") : L("新建代码片段")
         a.addButton(withTitle: L("保存"))
         a.addButton(withTitle: L("取消"))
         a.accessoryView = acc
@@ -579,11 +579,11 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             guard save() else {
                 // NSAlert has already closed; reuse the same fields for retry.
                 // No success receipt or list reload may discard the draft.
-                alert.informativeText = L("保存 Snippet 失败，请重试。输入内容已保留。")
+                alert.informativeText = L("保存代码片段失败，请重试。输入内容已保留。")
                 self.presentEditor(alert, save: save)
                 return
             }
-            OperationFeedback.info(L("Snippet 已保存"), in: self)
+            OperationFeedback.info(L("代码片段已保存"), in: self)
             self.reload()
         }
     }

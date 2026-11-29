@@ -16,6 +16,7 @@ void     hb_application_apply_theme(void);   /* ui_theme 设置 → 立即生效
 
 void     hb_app_note_sessions(void);   /* 会话数可能变了 → 刷托盘 */
 extern int hb_opt_background;
+extern int hb_opt_restart;
 
 G_END_DECLS
 

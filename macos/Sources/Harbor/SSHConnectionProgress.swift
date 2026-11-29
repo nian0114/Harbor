@@ -4,7 +4,7 @@ import HarborKit
 /// One node per real Core stage. Advancing an event completes earlier stages;
 /// another hop can start its own resolution/handshake using the same indices.
 final class SSHConnectionProgress: NSView {
-    static let titles = [L("解析"), "TCP", L("密钥交换"), L("认证"), "shell"]
+    static var titles: [String] { [L("解析"), "TCP", L("密钥交换"), L("认证"), "Shell"] }
     private(set) var current: Int?
     private(set) var failed = false
     private(set) var nodes: [NSView] = []

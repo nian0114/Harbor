@@ -165,7 +165,7 @@ static void open_edit_dialog(HbSnippetsView *v, hb_obj *obj,
     char want_host[64] = "", want_group[128] = "";
 
     e->v = v;
-    e->dlg = hb_modal_new(obj ? _("编辑 Snippet") : _("新建 Snippet"),
+    e->dlg = hb_modal_new(obj ? _("编辑代码片段") : _("新建代码片段"),
                           &body, &foot);
     if (obj)
         e->edit_id = g_strdup(hb_obj_id(obj));
@@ -340,7 +340,7 @@ static void del_done(gboolean ok, gpointer ud)
     char *msg;
     if (!ok) { snip_undo_free(d); return; }
     hb_vault_delete(hb_store_vault(d->v->store), d->id);
-    msg = g_strdup_printf(_("已删除 Snippet「%s」"),
+    msg = g_strdup_printf(_("已删除代码片段「%s」"),
                           d->title ? d->title : "");
     hb_toast_undo_destroy(GTK_WIDGET(d->v), msg,
                           snip_undo_cb, snip_undo_free, d);
@@ -362,7 +362,7 @@ static void on_del_snip(GtkButton *b, gpointer ud)
     d->title = g_strdup(title);
     msg = g_strdup_printf(_("确定删除 <b>%s</b>？删除后 9 秒内可撤销。"),
                           title ? title : "");
-    hb_dialog_confirm(GTK_WIDGET(v), _("删除 Snippet"), msg, _("删除"), TRUE,
+    hb_dialog_confirm(GTK_WIDGET(v), _("删除代码片段"), msg, _("删除"), TRUE,
                       del_done, d);
     g_free(msg);
 }
@@ -408,7 +408,7 @@ static GtkWidget *snip_card(HbSnippetsView *v, hb_obj *s)
     card = gtk_button_new();
     gtk_widget_add_css_class(card, "snip-card");
 
-    r1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
+    r1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     t = gtk_label_new(title && *title ? title : _("未命名"));
     gtk_widget_add_css_class(t, "snip-title");
     gtk_label_set_xalign(GTK_LABEL(t), 0);
@@ -453,6 +453,7 @@ static GtkWidget *snip_card(HbSnippetsView *v, hb_obj *s)
 
     db = gtk_button_new();
     gtk_widget_add_css_class(db, "hb-iconbtn");
+    gtk_widget_add_css_class(db, "del");
     gtk_button_set_child(GTK_BUTTON(db), hb_icon_new("trash", 13));
     gtk_widget_set_tooltip_text(db, _("删除"));
     g_object_set_data_full(G_OBJECT(db), "sid",
@@ -464,7 +465,7 @@ static GtkWidget *snip_card(HbSnippetsView *v, hb_obj *s)
 
     /* card 本体 = 垂直盒：标题行 + 代码预览 */
     {
-        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_append(GTK_BOX(box), r1);
         bl = gtk_label_new(body ? body : "");
         gtk_widget_add_css_class(bl, "mono");
@@ -514,11 +515,32 @@ static void fill_snips(HbSnippetsView *v)
     }
     if (objs) hb_obj_list_free(objs, n);
     if (!shown) {
-        GtkWidget *l = gtk_label_new(q && *q ?
-            _("无匹配 Snippet") : _("暂无 Snippet — 新建一个开始"));
-        gtk_widget_add_css_class(l, "hb-e-sub");
-        gtk_widget_set_margin_top(l, 30);
-        gtk_box_append(GTK_BOX(v->list), l);
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        GtkWidget *ico = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        GtkWidget *ic = hb_icon_new("snippet", 22);
+        GtkWidget *t;
+        gtk_widget_add_css_class(box, "hb-empty");
+        gtk_widget_set_halign(box, GTK_ALIGN_CENTER);
+        gtk_widget_set_margin_top(box, 40);
+        gtk_widget_set_margin_bottom(box, 40);
+        gtk_widget_add_css_class(ico, "hb-e-ico");
+        gtk_widget_set_size_request(ico, 58, 58);
+        gtk_widget_set_halign(ico, GTK_ALIGN_CENTER);
+        gtk_widget_set_halign(ic, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(ic, GTK_ALIGN_CENTER);
+        gtk_widget_set_hexpand(ic, TRUE);
+        gtk_box_append(GTK_BOX(ico), ic);
+        gtk_box_append(GTK_BOX(box), ico);
+        t = gtk_label_new(q && *q ?
+            _("无匹配代码片段") : _("暂无代码片段"));
+        gtk_widget_add_css_class(t, "hb-e-title");
+        gtk_box_append(GTK_BOX(box), t);
+        t = gtk_label_new(q && *q ?
+            _("试试其他关键词，或清除筛选") :
+            _("新建一个代码片段，把常用命令一键发送到终端"));
+        gtk_widget_add_css_class(t, "hb-e-sub");
+        gtk_box_append(GTK_BOX(box), t);
+        gtk_box_append(GTK_BOX(v->list), box);
     }
 }
 
@@ -546,7 +568,7 @@ static void imp_done(GObject *src, GAsyncResult *res, gpointer ud)
         return;
     }
     hb_vault_import_json(hb_store_vault(v->store), "snippet", data, &n);
-    msg = g_strdup_printf(_("已导入 %zu 条 Snippet"), n);
+    msg = g_strdup_printf(_("已导入 %zu 条代码片段"), n);
     hb_toast(GTK_WIDGET(v), msg);
     g_free(msg);
     g_free(data);
@@ -559,7 +581,7 @@ static void on_import(GtkButton *b, gpointer ud)
     GtkFileDialog *d;
     (void)b;
     d = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(d, _("导入 Snippets JSON"));
+    gtk_file_dialog_set_title(d, _("导入代码片段 JSON"));
     gtk_file_dialog_open(d, NULL, NULL, imp_done, v);
     g_object_unref(d);
 }
@@ -579,7 +601,7 @@ static void exp_done(GObject *src, GAsyncResult *res, gpointer ud)
         hb_toast(GTK_WIDGET(v), _("导出失败"));
         if (err) g_error_free(err);
     } else {
-        hb_toast(GTK_WIDGET(v), _("Snippets 已导出"));
+        hb_toast(GTK_WIDGET(v), _("代码片段已导出"));
     }
     g_free(out);
     g_object_unref(gf);
@@ -591,7 +613,7 @@ static void on_export(GtkButton *b, gpointer ud)
     GtkFileDialog *d;
     (void)b;
     d = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(d, _("导出 Snippets"));
+    gtk_file_dialog_set_title(d, _("导出代码片段"));
     gtk_file_dialog_set_initial_name(d, "harbor-snippets.json");
     gtk_file_dialog_save(d, NULL, NULL, exp_done, v);
     g_object_unref(d);
@@ -636,7 +658,7 @@ typedef struct {
 static const char *host_disp(HistFill *hf, const char *host_id)
 {
     const char *nm;
-    if (!host_id || !*host_id) return _("Local");
+    if (!host_id || !*host_id) return _("本地");
     nm = g_hash_table_lookup(hf->names, host_id);
     if (nm) return nm;
     {
@@ -721,7 +743,7 @@ static bool hist_row_cb(const hb_history_entry *e, void *ud)
     b1 = gtk_button_new();
     gtk_widget_add_css_class(b1, "hb-iconbtn");
     gtk_button_set_child(GTK_BUTTON(b1), hb_icon_new("snippet", 13));
-    gtk_widget_set_tooltip_text(b1, _("转为 Snippet"));
+    gtk_widget_set_tooltip_text(b1, _("存为代码片段"));
     g_object_set_data_full(G_OBJECT(b1), "cmd",
                          g_strdup(e->cmd ? e->cmd : ""), g_free);
     g_signal_connect(b1, "clicked", G_CALLBACK(on_hist_to_snip), v);
@@ -738,6 +760,7 @@ static bool hist_row_cb(const hb_history_entry *e, void *ud)
 
     b3 = gtk_button_new();
     gtk_widget_add_css_class(b3, "hb-iconbtn");
+    gtk_widget_add_css_class(b3, "del");
     gtk_button_set_child(GTK_BUTTON(b3), hb_icon_new("trash", 13));
     gtk_widget_set_tooltip_text(b3, _("删除"));
     g_object_set_data(G_OBJECT(b3), "hid", (gpointer)(intptr_t)e->id);
@@ -777,7 +800,7 @@ static void rebuild_host_dropdown(HbSnippetsView *v)
     g_ptr_array_add(ids, NULL);                /* 全部 */
     g_ptr_array_add(ids, g_strdup(""));        /* Local */
     gtk_string_list_append(sm, _("全部主机"));
-    gtk_string_list_append(sm, _("Local"));
+    gtk_string_list_append(sm, _("本地"));
     if (prev && *prev) newsel = GTK_INVALID_LIST_POSITION;
 
     hosts = hb_store_list(v->store, "host", &nh);
@@ -858,7 +881,7 @@ static void on_clear_hist(GtkButton *b, gpointer ud)
     HbSnippetsView *v = ud;
     (void)b;
     hb_dialog_confirm(GTK_WIDGET(v), _("清空命令历史"),
-                      _("确定删除全部 Shell History？此操作不可撤销。"),
+                      _("确定删除全部 Shell 历史？此操作不可撤销。"),
                       _("清空"), TRUE, clear_done, v);
 }
 
@@ -914,7 +937,7 @@ static GtkWidget *build_snips_page(HbSnippetsView *v)
     /* New snippet split ▾ */
     split = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(split, "linked");
-    newb = gtk_button_new_with_label(_("New snippet"));
+    newb = gtk_button_new_with_label(_("新建代码片段"));
     gtk_widget_add_css_class(newb, "hb-btn");
     gtk_widget_add_css_class(newb, "primary");
     g_signal_connect(newb, "clicked", G_CALLBACK(on_new_snip), v);
@@ -925,7 +948,7 @@ static GtkWidget *build_snips_page(HbSnippetsView *v)
     gtk_widget_add_css_class(menub, "primary");
     {
         GMenu *m = g_menu_new();
-        g_menu_append(m, _("新建 Snippet"), "snip.new");
+        g_menu_append(m, _("新建代码片段"), "snip.new");
         g_menu_append(m, _("导入 JSON…"), "snip.import");
         g_menu_append(m, _("导出 JSON"), "snip.export");
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menub),
@@ -962,7 +985,7 @@ static GtkWidget *build_snips_page(HbSnippetsView *v)
     gtk_widget_add_css_class(hb, "ghost");
     hb_r = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
     gtk_box_append(GTK_BOX(hb_r), hb_icon_new("clock", 13));
-    gtk_box_append(GTK_BOX(hb_r), gtk_label_new(_("Shell History")));
+    gtk_box_append(GTK_BOX(hb_r), gtk_label_new(_("Shell 历史")));
     gtk_button_set_child(GTK_BUTTON(hb), hb_r);
     g_signal_connect(hb, "clicked", G_CALLBACK(on_show_hist), v);
     gtk_box_append(GTK_BOX(bar), hb);
@@ -973,7 +996,7 @@ static GtkWidget *build_snips_page(HbSnippetsView *v)
 
     v->search = gtk_search_entry_new();
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(v->search),
-                                          _("搜索 Snippets…"));
+                                          _("搜索代码片段…"));
     gtk_widget_set_size_request(v->search, 220, -1);
     gtk_widget_set_valign(v->search, GTK_ALIGN_CENTER);
     g_signal_connect(v->search, "search-changed",
@@ -985,10 +1008,12 @@ static GtkWidget *build_snips_page(HbSnippetsView *v)
 
     sw = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(sw, TRUE);
-    v->list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    v->list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_widget_add_css_class(v->list, "snip-list");
     gtk_widget_set_margin_start(v->list, 18);
     gtk_widget_set_margin_end(v->list, 18);
+    gtk_widget_set_margin_top(v->list, 4);
+    gtk_widget_set_margin_bottom(v->list, 20);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), v->list);
     gtk_box_append(GTK_BOX(page), sw);
     return page;
@@ -1008,7 +1033,7 @@ static GtkWidget *build_hist_page(HbSnippetsView *v)
     gtk_widget_add_css_class(back, "ghost");
     br = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
     gtk_box_append(GTK_BOX(br), hb_icon_new("back", 13));
-    gtk_box_append(GTK_BOX(br), gtk_label_new(_("Snippets")));
+    gtk_box_append(GTK_BOX(br), gtk_label_new(_("代码片段")));
     gtk_button_set_child(GTK_BUTTON(back), br);
     g_signal_connect(back, "clicked", G_CALLBACK(on_show_hist), v);
     gtk_box_append(GTK_BOX(bar), back);

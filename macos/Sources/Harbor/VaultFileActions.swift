@@ -8,7 +8,7 @@ enum VaultFileActions {
         let feedback = source.window?.contentView ?? source
         let load: (URL) -> Void = { url in
             guard let vault = Vault.shared.vault else {
-                OperationFeedback.info(L("Vault 尚未就绪，无法导入"), in: feedback, kind: .err); return
+                OperationFeedback.info(L("保险库尚未就绪，无法导入"), in: feedback, kind: .err); return
             }
             let report = VaultImport(vault: vault, kind: kind, url: url)
             reload()
@@ -36,7 +36,7 @@ enum VaultFileActions {
             case .invalidFormat: body = String(format: L("导入格式无效：%@"), report.filename)
             case .invalidSSHConfig: body = String(format: L("无法读取或解析 SSH 配置：%@"), report.filename)
             case .persistence:
-                body = String(format: L("导入未完成：%@\n已写入 %d 条，跳过 %d 条。保存到 Vault 失败。"), report.filename,
+                body = String(format: L("导入未完成：%@\n已写入 %d 条，跳过 %d 条。保存到保险库失败。"), report.filename,
                               report.created + report.jumps, report.skipped)
             }
         } else if report.created + report.jumps == 0 && (report.skipped == 0 || report.skipped == report.invalidRows.count) {
@@ -47,9 +47,9 @@ enum VaultFileActions {
                 body = String(format: L("已导入 %d 台主机，新增 %d 台跳板，跳过 %d 台。\n%@"),
                               report.created, report.jumps, report.skipped, report.filename)
             case .snippets:
-                body = String(format: L("已导入 %d 条 Snippet，跳过 %d 条。\n%@"), report.created, report.skipped, report.filename)
+                body = String(format: L("已导入 %d 条代码片段，跳过 %d 条。\n%@"), report.created, report.skipped, report.filename)
             case .knownHosts:
-                body = String(format: L("已导入 %d 条 Known Host，跳过 %d 条。\n%@"), report.created, report.skipped, report.filename)
+                body = String(format: L("已导入 %d 条已知主机，跳过 %d 条。\n%@"), report.created, report.skipped, report.filename)
             }
         }
         if !warnings.isEmpty {
@@ -117,15 +117,15 @@ enum VaultFileActions {
     private static func receipt(_ file: VaultExport, filename: String) -> String {
         switch file.kind {
         case .hosts:
-            return String(format: L("已导出 %d 台主机到 %@（不含私钥、密码和 Local 主机）"), file.count, filename)
+            return String(format: L("已导出 %d 台主机到 %@（不含私钥、密码和本地主机）"), file.count, filename)
         case .snippets:
-            return String(format: L("已导出 %d 条 Snippet 到 %@"), file.count, filename)
+            return String(format: L("已导出 %d 条代码片段到 %@"), file.count, filename)
         case .forwards:
             return String(format: L("已导出 %d 条转发规则到 %@"), file.count, filename)
         case .publicKeys:
             return String(format: L("已导出 %d 条公钥到 %@（私钥永不导出）"), file.count, filename)
         case .knownHosts:
-            return String(format: L("已导出 %d 条 Known Host 到 %@"), file.count, filename)
+            return String(format: L("已导出 %d 条已知主机到 %@"), file.count, filename)
         case .logsCSV, .logsJSON:
             return String(format: L("已导出 %d 条日志到 %@（全部记录）"), file.count, filename)
         }

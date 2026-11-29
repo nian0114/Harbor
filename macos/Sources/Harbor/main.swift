@@ -6,16 +6,16 @@ import HarborKit
 struct Section { let id: String; let icon: String; let title: String }
 // 与 linux/src/hb-vault-page.c 同 msgid：同一概念同一翻译源。
 var kSections: [Section] { [
-    .init(id: "hosts",      icon: "grid",      title: "Hosts"),
-    .init(id: "keychain",   icon: "key",       title: "Keychain"),
-    .init(id: "fwd",        icon: "fwd",       title: "Port Forwarding"),
-    .init(id: "snippets",   icon: "braces",    title: "Snippets"),
-    .init(id: "knownhosts", icon: "shield",    title: "Known Hosts"),
-    .init(id: "logs",       icon: "clock",     title: "Logs"),
+    .init(id: "hosts",      icon: "grid",      title: L("主机")),
+    .init(id: "keychain",   icon: "key",       title: L("密钥链")),
+    .init(id: "fwd",        icon: "fwd",       title: L("端口转发")),
+    .init(id: "snippets",   icon: "braces",    title: L("代码片段")),
+    .init(id: "knownhosts", icon: "shield",    title: L("已知主机")),
+    .init(id: "logs",       icon: "clock",     title: L("日志")),
     .init(id: "shared",     icon: "broadcast", title: L("共享会话")),
     .init(id: "appearance", icon: "palette",   title: L("外观与终端")),
     .init(id: "account",    icon: "cloud",     title: L("账号与同步")),
-    .init(id: "sessions",   icon: "terminal",  title: "Sessions"),
+    .init(id: "sessions",   icon: "terminal",  title: L("会话")),
 ] }
 
 let app = NSApplication.shared

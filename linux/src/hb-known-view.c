@@ -120,7 +120,7 @@ static void exp_done(GObject *src, GAsyncResult *res, gpointer ud)
         hb_toast(GTK_WIDGET(v), _("导出失败"));
         if (err) g_error_free(err);
     } else {
-        hb_toast(GTK_WIDGET(v), _("Known hosts 已导出"));
+        hb_toast(GTK_WIDGET(v), _("已知主机已导出"));
     }
     g_free(out);
     g_object_unref(gf);
@@ -290,7 +290,7 @@ static void on_write_known(GtkButton *b, gpointer ud)
     HbKnownView *v = ud;
     (void)b;
     hb_dialog_confirm(GTK_WIDGET(v), _("写入 ~/.ssh/known_hosts"),
-                      _("将把 Vault 中尚未出现的指纹追加到 "
+                      _("将把保险库中尚未出现的指纹追加到 "
                       "<tt>~/.ssh/known_hosts</tt>；"
                       "原文件先备份为 <tt>known_hosts.harbor-bak</tt>。"),
                       _("写入"), FALSE, write_known_done, v);
@@ -379,7 +379,7 @@ static char *host_disp(const char *host)
 {
     if (host && !strncmp(host, "|1|", 3)) {
         char *pre = g_strndup(host, 12);
-        char *out = g_strdup_printf(_("（hashed）%s…"), pre);
+        char *out = g_strdup_printf(_("（已哈希）%s…"), pre);
         g_free(pre);
         return out;
     }
@@ -457,6 +457,7 @@ static GtkWidget *known_row(HbKnownView *v, hb_obj *o)
     /* 删除 */
     db = gtk_button_new();
     gtk_widget_add_css_class(db, "hb-iconbtn");
+    gtk_widget_add_css_class(db, "del");
     gtk_button_set_child(GTK_BUTTON(db), hb_icon_new("trash", 13));
     gtk_widget_set_tooltip_text(db, _("删除"));
     gtk_widget_set_margin_start(db, 14);
@@ -607,7 +608,7 @@ static void build(HbKnownView *v)
     gtk_widget_set_margin_start(sc, 18);
     gtk_widget_set_margin_end(sc, 18);
     gtk_widget_set_margin_top(sc, 4);
-    gtk_widget_set_margin_bottom(sc, 14);
+    gtk_widget_set_margin_bottom(sc, 20);
 
     v->table = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(v->table, "hb-table");
@@ -628,7 +629,7 @@ static void build(HbKnownView *v)
         gtk_label_set_wrap(GTK_LABEL(txt), TRUE);
         gtk_label_set_xalign(GTK_LABEL(txt), 0);
         gtk_box_append(GTK_BOX(hb2), txt);
-        gtk_widget_set_margin_top(hb2, 12);
+        gtk_widget_set_margin_top(hb2, 14);
         gtk_box_append(GTK_BOX(sc), hb2);
     }
 

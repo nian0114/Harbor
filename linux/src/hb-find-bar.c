@@ -165,7 +165,7 @@ static void hb_find_bar_init(HbFindBar *b)
     b->entry = gtk_entry_new();
     gtk_widget_set_hexpand(b->entry, TRUE);
     g_object_set(b->entry, "placeholder-text",
-                 _("在 scrollback 中搜索…"), NULL);
+                 _("在回滚历史中搜索…"), NULL);
     g_signal_connect(b->entry, "changed",
                      G_CALLBACK(on_search_changed), b);
     /* capture：entry 内部会先吃 Return/Escape，bubble 等不到 */

@@ -150,7 +150,7 @@ final class HostDrawer: NSView {
         rows.last?.valueLabel.setAccessibilityIdentifier("drawer-recent-connection")
         if host.proto=="ssh" || host.proto.isEmpty {
             let fingerprints=HostDetailPresentation.fingerprints(host,in: Vault.shared.vault)
-            let text=fingerprints.isEmpty ? L("尚未验证主机指纹；首次连接时请核对，已保存指纹详见 Known Hosts。") : L("已保存的主机指纹：")+"\n"+fingerprints.joined(separator: "\n")+"\n"+L("指纹来源：本机 Known Hosts。")
+            let text=fingerprints.isEmpty ? L("尚未验证主机指纹；首次连接时请核对，已保存指纹详见已知主机。") : L("已保存的主机指纹：")+"\n"+fingerprints.joined(separator: "\n")+"\n"+L("指纹来源：本机已知主机。")
             let hint=vHintBox(text);hint.setAccessibilityIdentifier("drawer-fingerprint-hint");body.addSubview(hint);self.hint=hint
             let sftp=HBtn("SFTP",sm: true,icon: "folder");sftp.usesMeasuredContent=true;sftp.target=self;sftp.action=#selector(hitSftp);sftp.setAccessibilityIdentifier("drawer-sftp")
             body.addSubview(sftp);self.sftp=sftp

@@ -342,7 +342,7 @@ final class ShareDialog: NSObject {
     // ---------------- refresh ----------------
 
     static var offHint: String { L("开启后可在 Android / 其它 Mac 上实时观看或协作本会话。画面与输入全程端到端加密。") }
-    static var onHint: String { L("所有者关闭 App 或断线后共享会结束（断线检测最长约 10 秒）；Tab 蓝点表示共享连接已建立。完成或关闭此窗口不会停止共享。") }
+    static var onHint: String { L("所有者关闭应用或断线后共享会结束（断线检测最长约 10 秒）；标签页蓝点表示共享连接已建立。完成或关闭此窗口不会停止共享。") }
 
     private func refresh() {
         let svc = ShareService.shared

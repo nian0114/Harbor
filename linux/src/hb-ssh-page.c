@@ -713,7 +713,7 @@ static void apply_settings(HbSshPage *p)
             num[j++] = raw[i++];
         }
         num[j] = 0;
-        txt = g_strdup_printf(_("scrollback %s 行"), num);
+        txt = g_strdup_printf(_("回滚 %s 行"), num);
         gtk_label_set_label(GTK_LABEL(p->st_sb), txt);
         g_free(txt);
     }
@@ -775,7 +775,7 @@ static GtkWidget *build_term_view(HbSshPage *p)
     {
         GtkWidget *fb = gtk_button_new();
         gtk_widget_add_css_class(fb, "tbtn");
-        gtk_widget_set_tooltip_text(fb, _("在 scrollback 中搜索 (Ctrl+Shift+F)"));
+        gtk_widget_set_tooltip_text(fb, _("在回滚历史中搜索 (Ctrl+Shift+F)"));
         gtk_button_set_child(GTK_BUTTON(fb), hb_icon_new("search", 13));
         g_signal_connect(fb, "clicked",
                          G_CALLBACK(on_find_btn), p);

@@ -17,7 +17,7 @@ final class AssistPanel: NSView {
     private var tabBtns: [String: TBtn] = [:]
     private let searchRow = NSView()
     private let searchLbl = NSTextField(
-        labelWithString: L("Search terminal · ⌘F"))
+        labelWithString: L("搜索终端 · ⌘F"))
     private let searchKeys = NSTextField(labelWithString: "⌃ ⌄")
     private let scroll = NSScrollView()
     private let stack = FlippedStack()
@@ -180,7 +180,7 @@ final class AssistPanel: NSView {
         case "auto":
             let row = NSView()
             row.translatesAutoresizingMaskIntoConstraints = false
-            let lbl = NSTextField(labelWithString: "Autocomplete")
+            let lbl = NSTextField(labelWithString: L("自动补全"))
             lbl.font = .systemFont(ofSize: 12)
             lbl.textColor = theme.fg.color
             lbl.setAccessibilityIdentifier("assist-autocomplete-label")
@@ -221,9 +221,9 @@ final class AssistPanel: NSView {
             ])
             addFull(row)
             addFull(muted(
-                L("基于 Shell History 与 OSC 133 上下文的本地补全候选；默认关闭，历史不出设备（隐私）")))
+                L("基于 Shell 历史与 OSC 133 上下文的本地补全候选；默认关闭，历史不出设备（隐私）")))
         default:
-            addFull(muted(L("Snippets 快捷发送：")))
+            addFull(muted(L("代码片段快捷发送：")))
             items = Vault.shared.list("snippet")
             for o in items {
                 let id = String(cString: hb_obj_id(o))

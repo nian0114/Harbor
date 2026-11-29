@@ -24,11 +24,11 @@ final class FindBar: NSView, NSTextFieldDelegate {
         super.init(frame:f)
         wantsLayer = true; bottomRule.wantsLayer = true
         setAccessibilityIdentifier("find-bar")
-        field.placeholderString = L("在 scrollback 中搜索…")
+        field.placeholderString = L("在回滚历史中搜索…")
         field.font = .systemFont(ofSize:12.5); field.focusRingType = .none
         field.isBezeled = false; field.drawsBackground = false; field.delegate = self
         field.setAccessibilityIdentifier("find-field")
-        field.setAccessibilityLabel(L("在 scrollback 中搜索…"))
+        field.setAccessibilityLabel(L("在回滚历史中搜索…"))
         fieldWrap.input = field; fieldWrap.addSubview(field)
         count.font = .monospacedSystemFont(ofSize:11.5,weight:.regular)
         count.alignment = .center; count.setAccessibilityIdentifier("find-count")
@@ -68,7 +68,7 @@ final class FindBar: NSView, NSTextFieldDelegate {
         fieldWrap.applyTheme(t)
         searchIco.image = hbIcon("search",size:13,tint:t.title.color)
         field.textColor = t.fg.color
-        field.placeholderAttributedString = NSAttributedString(string:L("在 scrollback 中搜索…"),attributes:[.foregroundColor:t.muted.color])
+        field.placeholderAttributedString = NSAttributedString(string:L("在回滚历史中搜索…"),attributes:[.foregroundColor:t.muted.color])
         count.textColor = t.dim.color
         iconBtns.forEach { $0.applyTheme(t) }
         CATransaction.commit()

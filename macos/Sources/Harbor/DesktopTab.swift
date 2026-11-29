@@ -435,8 +435,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var errTitleL: NSTextField?
     private var errDetailL: NSTextField?
     private var subLbl: NSTextField?
-    private static let stages = [L("解析"), "TCP", L("密钥交换"),
-                                 L("认证"), L("隧道"), L("桌面")]
+    private static var stages: [String] { [L("解析"), "TCP", L("密钥交换"),
+                                           L("认证"), L("隧道"), L("桌面")] }
 
     init(hostId: String, title: String) {
         self.hostId = hostId
@@ -599,7 +599,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             boundPort = Int(st.bound_port)
             let dest = viaSame ? "127.0.0.1" : haddr
             stage(4, String(format:
-                L("开通 Local 转发 127.0.0.1:%d → %@:%d"),
+                L("开通本地转发 127.0.0.1:%d → %@:%d"),
                 boundPort, dest, hport), " ")
             bannerRefresh()
             stage(5, String(format: L("%@ 握手中…"),
@@ -777,7 +777,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         let userF = NSTextField(frame: .zero)
         let pwF = NSSecureTextField(frame: .zero)
         let domF = NSTextField(frame: .zero)
-        let saveCk = NSButton(checkboxWithTitle: L("保存到 Vault"),
+        let saveCk = NSButton(checkboxWithTitle: L("保存到保险库"),
                               target: nil, action: nil)
         let stack = NSStackView()
         stack.orientation = .vertical; stack.spacing = 6

@@ -29,8 +29,8 @@ struct TransferRoute {
         sourceLocal = sp?.isLocal ?? true; targetLocal = dp.isLocal
         sourceStorage = sourceLocal ? .local : .remote(sp!.hostId!)
         targetStorage = targetLocal ? .local : .remote(dp.hostId!)
-        sourceLabel = sourceLocal ? L("Local") : sp!.hname
-        targetLabel = targetLocal ? L("Local") : dp.hname
+        sourceLabel = sourceLocal ? L("本地") : sp!.hname
+        targetLabel = targetLocal ? L("本地") : dp.hname
         logHostID = targetLocal ? (sourceLocal ? nil : sp?.hostId) : dp.hostId
         logUser = targetLocal ? (sp?.transferUser ?? NSUserName()) : dp.transferUser
         destinationDirectory = cwd
@@ -473,7 +473,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         head.font = .systemFont(ofSize: 13.5, weight: .bold)
         head.translatesAutoresizingMaskIntoConstraints = false
         selectView.addSubview(head)
-        let lb = HBtn(L("Local"), style: .primary, sm: true, icon: "laptop")
+        let lb = HBtn(L("本地"), style: .primary, sm: true, icon: "laptop")
         lb.target = self
         lb.action = #selector(pickLocal)
         lb.translatesAutoresizingMaskIntoConstraints = false
@@ -811,7 +811,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         back.removeAll(); fwd.removeAll()
         guard let hid else {
             isLocal = true
-            hname = L("Local"); osKey = "local"
+            hname = L("本地"); osKey = "local"
             fs = LocalFs()
             fs?.realpath(nil) { [weak self] r in
                 guard let self else { return }
@@ -897,14 +897,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         t.setAccessibilityIdentifier("sftp-title-\(side)")
         titleL = t
         head.addSubview(t)
-        let fb = HBtn(L("Filter"), style: .ghost, sm: true, icon: "search")
+        let fb = HBtn(L("筛选"), style: .ghost, sm: true, icon: "search")
         fb.target = self
         fb.action = #selector(toggleFilter)
         fb.translatesAutoresizingMaskIntoConstraints = false
         fb.setAccessibilityIdentifier("sftp-filter-\(side)")
         head.addSubview(fb)
         sizeBtn(fb, sm: true)
-        let mb = HBtn(L("Actions ▾"), style: .ghost, sm: true)
+        let mb = HBtn(L("操作 ▾"), style: .ghost, sm: true)
         mb.target = self
         mb.action = #selector(showActions(_:))
         mb.translatesAutoresizingMaskIntoConstraints = false
@@ -1006,7 +1006,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         scr.setAccessibilityIdentifier("sftp-files-scroll-\(side)")
         tableScroll = scr
         let cols: [(String, String, CGFloat, Bool)] = [
-            ("name", L("Name"), 220, true),
+            ("name", L("名称"), 220, true),
             ("mtime", L("修改时间"), 135, false),
             ("size", L("大小"), 85, false),
             ("kind", L("类型"), 75, false),
@@ -1250,7 +1250,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         }
         crumbsBox.enclosingScrollView?.needsLayout = true
         titleL?.stringValue = isLocal
-            ? "Local · \(cwd ?? NSHomeDirectory())" : hname
+            ? "\(L("本地")) · \(cwd ?? NSHomeDirectory())" : hname
         syncHeadTile()
     }
     private func syncHeadTile() {

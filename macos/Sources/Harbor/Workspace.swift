@@ -282,10 +282,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         searchBtn = mk("", "search", #selector(onSearchBtn), "ws-find")
         searchBtn.toolTip = L("终端内搜索 ⌘F")
         reconnBtn = mk(L("重连"), "refresh", #selector(onReconnBtn), "ws-reconn")
-        bcastBtn = mk(L("Broadcast 关"), "broadcast",
+        bcastBtn = mk(L("广播 关"), "broadcast",
                       #selector(toggleBroadcast), "ws-broadcast")
         assistBtn = mk(L("助手栏"), "panel", #selector(toggleAssist), "ws-assist")
-        focusBtn = mk(L("Focus"), "focus",
+        focusBtn = mk(L("专注"), "focus",
                       #selector(toggleFocusMode), "ws-focus")
         rightStack.orientation = .horizontal
         rightStack.spacing = 8
@@ -429,7 +429,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         f.numberStyle = .decimal
         f.groupingSeparator = ","
         stSb.stringValue = String(
-            format: L("scrollback %@ 行"),
+            format: L("回滚 %@ 行"),
             f.string(from: NSNumber(value: sb)) ?? "\(sb)")
     }
 
@@ -734,8 +734,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         leavesList.forEach { applyMirror($0) }
         applyBorders()
         bcastBtn.setContent(broadcast
-            ? String(format: L("Broadcast 开 · %d"), broadcastScope?.contexts.count ?? 0)
-            : L("Broadcast 关"), icon: "broadcast")
+            ? String(format: L("广播 开 · %d"), broadcastScope?.contexts.count ?? 0)
+            : L("广播 关"), icon: "broadcast")
         bcastBtn.mode = broadcast ? .on : .plain
         bcastBtn.toolTip = broadcastScope.map { scope in
             scope.contexts.compactMap { pages[$0.pane].map { inputTargetTitle($0) } }.joined(separator: "\n")
@@ -1220,7 +1220,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     private func updateTitle() {
         if model.leafCount > 1 {
-            ttLabel.stringValue = String(format: L("Workspace · %d 分屏"), model.leafCount)
+            ttLabel.stringValue = String(format: L("工作区 · %d 分屏"), model.leafCount)
             ttIcon.image = hbIcon("cols", size: 15,
                                   tint: chromeTheme.title.color)
         } else if let f = focusedLeaf {
@@ -1228,7 +1228,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             ttIcon.image = hbIcon(f.wsIconName, size: 15,
                                   tint: chromeTheme.title.color)
         } else {
-            ttLabel.stringValue = L("Workspace")
+            ttLabel.stringValue = L("工作区")
         }
     }
 

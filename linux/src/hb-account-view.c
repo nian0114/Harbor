@@ -232,7 +232,7 @@ static void ask_merge(HbAccountView *v)
     m->v = v;
     m->dlg = d;
     gtk_box_append(GTK_BOX(body),
-        psub(_("本机 Vault 中已有数据。合并后将上传加密副本并与云端保持一致；"
+        psub(_("本机保险库中已有数据。合并后将上传加密副本并与云端保持一致；"
              "丢弃则以云端内容覆盖本机同步范围内的数据。")));
     mb = btn(_("合并本机数据到账号"), "primary");
     db = btn(_("丢弃本机数据，使用云端"), "danger");
@@ -455,7 +455,7 @@ static void show_words_dialog(HbAccountView *v, const char *words)
     w->warr = split_words(words, NULL);
     w->dlg = d = hb_modal_new(_("恢复码（请离线抄写）"), &body, &foot);
     gtk_box_append(GTK_BOX(body),
-        hint(_("忘记密码时，24 词恢复码是找回 Vault 的唯一途径——"
+        hint(_("忘记密码时，24 词恢复码是找回保险库的唯一途径——"
              "服务端零知识，无法帮你重置。请离线抄写并妥善保存。"),
              "amber"));
     gtk_box_append(GTK_BOX(body), words_grid(words));
@@ -816,7 +816,7 @@ static void open_logout(HbAccountView *v)
     o->v = v;
     o->dlg = hb_modal_new(_("退出账号"), &body, &foot);
     gtk_box_append(GTK_BOX(body),
-        psub(_("退出后停止同步，云端密文保留。本地 Vault 可选择保留或擦除。")));
+        psub(_("退出后停止同步，云端密文保留。本地保险库可选择保留或擦除。")));
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     {
         GtkWidget *kb = btn(_("保留本地退出"), NULL);
@@ -1139,9 +1139,9 @@ static GtkWidget *conflict_card(HbAccountView *v, hb_sync_conflict *c)
 static const struct { const char *scope, *label; } SCOPES_UI[] = {
     { "hosts",    N_("主机与分组") },
     { "keys",     N_("密钥与凭据（E2EE）") },
-    { "snippets", N_("Snippets") },
+    { "snippets", N_("代码片段") },
     { "forwards", N_("端口转发规则") },
-    { "known",    N_("Known Hosts") },
+    { "known",    N_("已知主机") },
     { "settings", N_("外观与设置") },
 };
 
@@ -1182,7 +1182,7 @@ static GtkWidget *scope_panel(HbAccountView *v)
     /* Shell History：暂不支持 */
     {
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        GtkWidget *l = gtk_label_new(_("Shell History（暂不支持）"));
+        GtkWidget *l = gtk_label_new(_("Shell 历史（暂不支持）"));
         GtkWidget *sw = gtk_switch_new();
         gtk_widget_add_css_class(row, "acct-row");
         gtk_label_set_xalign(GTK_LABEL(l), 0);
@@ -1207,7 +1207,7 @@ static GtkWidget *build_signed_out(HbAccountView *v)
     gtk_widget_set_margin_top(p, 26);
     gtk_box_append(GTK_BOX(p), h4(_("登录 Harbor 账号")));
     gtk_box_append(GTK_BOX(p),
-        psub(_("登录后从云端拉取密文并在本地解密，恢复全部 Vault 与同步。")));
+        psub(_("登录后从云端拉取密文并在本地解密，恢复全部保险库与同步。")));
     gtk_box_append(GTK_BOX(p), field(_("服务器"), FALSE, &v->srv_e));
     gtk_editable_set_text(GTK_EDITABLE(v->srv_e), DEFAULT_SERVER);
     gtk_box_append(GTK_BOX(p), field(_("邮箱"), FALSE, &v->em_e));
@@ -1235,7 +1235,7 @@ static GtkWidget *build_signed_out(HbAccountView *v)
     }
     gtk_box_append(GTK_BOX(p), row);
     gtk_box_append(GTK_BOX(p),
-        hint(_("零知识架构：密码错误则无法解密 Vault，服务端不能帮你重置。"),
+        hint(_("零知识架构：密码错误则无法解密保险库，服务端不能帮你重置。"),
              "plain"));
     gtk_box_append(GTK_BOX(wrap), p);
     return wrap;
@@ -1252,7 +1252,7 @@ static GtkWidget *e2ee_banner(HbAccountView *v)
     gtk_widget_add_css_class(t1, "e2ee-t1");
     gtk_label_set_xalign(GTK_LABEL(t1), 0);
     gtk_box_append(GTK_BOX(vb), t1);
-    t2 = gtk_label_new(_("主密钥由密码经 Argon2id 派生；Vault 数据在设备端用 "
+    t2 = gtk_label_new(_("主密钥由密码经 Argon2id 派生；保险库数据在设备端用 "
                        "XChaCha20-Poly1305 加密后才上传。服务端仅存密文。"));
     gtk_widget_add_css_class(t2, "e2ee-t2");
     gtk_label_set_xalign(GTK_LABEL(t2), 0);

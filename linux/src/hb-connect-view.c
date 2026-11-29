@@ -145,7 +145,7 @@ void hb_connect_view_error(HbConnectView *v, const char *msg,
     foot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_halign(foot, GTK_ALIGN_END);
     {
-        GtkWidget *c = gtk_button_new_with_label(_("Close"));
+        GtkWidget *c = gtk_button_new_with_label(_("关闭"));
         gtk_widget_add_css_class(c, "hb-btn");
         g_signal_connect(c, "clicked", G_CALLBACK(on_err_close), v);
         gtk_box_append(GTK_BOX(foot), c);
@@ -225,7 +225,7 @@ static void on_hide_log(GtkButton *b, gpointer ud)
 {
     HbConnectView *v = ud;
     v->hide_log = !v->hide_log;
-    gtk_button_set_label(b, v->hide_log ? _("Show logs") : _("Hide logs"));
+    gtk_button_set_label(b, v->hide_log ? _("显示日志") : _("隐藏日志"));
     gtk_widget_set_visible(v->log_scroll, !v->hide_log);
 }
 
@@ -266,7 +266,7 @@ static void hb_connect_view_init(HbConnectView *v)
         gtk_widget_set_hexpand(sp, TRUE);
         gtk_box_append(GTK_BOX(head), sp);
     }
-    v->hide_btn = gtk_button_new_with_label(_("Hide logs"));
+    v->hide_btn = gtk_button_new_with_label(_("隐藏日志"));
     gtk_widget_add_css_class(v->hide_btn, "hb-btn");
     gtk_widget_add_css_class(v->hide_btn, "sm");
     gtk_widget_set_valign(v->hide_btn, GTK_ALIGN_CENTER);
@@ -322,13 +322,13 @@ static void hb_connect_view_init(HbConnectView *v)
     gtk_widget_set_halign(foot, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_top(foot, 18);
     {
-        GtkWidget *c = gtk_button_new_with_label(_("Close"));
+        GtkWidget *c = gtk_button_new_with_label(_("关闭"));
         gtk_widget_add_css_class(c, "hb-btn");
         g_signal_connect(c, "clicked", G_CALLBACK(on_foot_close), v);
         gtk_box_append(GTK_BOX(foot), c);
     }
     {
-        GtkWidget *r = gtk_button_new_with_label(_("Start over"));
+        GtkWidget *r = gtk_button_new_with_label(_("重新连接"));
         gtk_widget_add_css_class(r, "hb-btn");
         gtk_widget_add_css_class(r, "primary");
         g_signal_connect(r, "clicked", G_CALLBACK(on_foot_retry), v);

@@ -414,7 +414,7 @@ static void key_rebuild(HostForm *f, const char *select_id)
     sl = gtk_string_list_new(NULL);
     ks = hb_store_list(f->st, "key", &n);
     if (n == 0)
-        gtk_string_list_append(sl, _("Keychain 中暂无密钥"));
+        gtk_string_list_append(sl, _("密钥链中暂无密钥"));
     for (i = 0; i < n; i++) {
         const char *nm = hb_obj_get_str(ks[i], "name");
         const char *fp = hb_obj_get_str(ks[i], "fingerprint");
@@ -1041,7 +1041,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
     strcpy(f->proto, proto);
     f->prev_proto = (int)find_idx(kProtos, 3, proto, 0);
 
-    dlg = GTK_WIDGET(hb_modal_new(f->host_id ? _("编辑主机") : "New host",
+    dlg = GTK_WIDGET(hb_modal_new(f->host_id ? _("编辑主机") : _("新建主机"),
                                   &body, &foot));
     f->dlg = ADW_DIALOG(dlg);
     f->body = body;
@@ -1054,7 +1054,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
         for (i = 0; i < 3; i++)
             gtk_string_list_append(sl, kProtoLbl[i]);
         if (f->is_local)
-            gtk_string_list_append(sl, _("Local"));
+            gtk_string_list_append(sl, _("本地"));
         f->type_dd = GTK_WIDGET(gtk_drop_down_new(G_LIST_MODEL(sl), NULL));
         gtk_drop_down_set_selected(GTK_DROP_DOWN(f->type_dd),
             f->is_local ? 3 : (guint)f->prev_proto);
@@ -1201,7 +1201,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
     gtk_widget_add_css_class(f->fwd_btn, "hb-btn");
     gtk_widget_set_halign(f->fwd_btn, GTK_ALIGN_START);
     gtk_widget_set_tooltip_text(f->fwd_btn,
-        _("创建本机端口 → 此主机端口的 Local 转发，经所选 SSH 主机"));
+        _("创建本机端口 → 此主机端口的本地转发，经所选 SSH 主机"));
     g_signal_connect(f->fwd_btn, "clicked", G_CALLBACK(on_gen_fwd), f);
     gtk_widget_set_sensitive(f->fwd_btn, FALSE);
     gtk_box_append(GTK_BOX(b), f->fwd_btn);

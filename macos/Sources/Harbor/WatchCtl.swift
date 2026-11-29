@@ -151,7 +151,7 @@ enum WatchCtl {
                                   : "watch_default_local", isSSH)
     }
     static var defaultPolicyDescription: String {
-        String(format: L("新会话默认：SSH %@，Local %@，空闲兜底%@。当前开关只作用于本会话。"),
+        String(format: L("新会话默认：SSH %@，本地 %@，空闲兜底%@。当前开关只作用于本会话。"),
                defaultOn(isSSH: true) ? L("开启") : L("关闭"),
                defaultOn(isSSH: false) ? L("开启") : L("关闭"),
                WatchSettings.bool_("watch_idle", false) ? L("开启") : L("关闭"))

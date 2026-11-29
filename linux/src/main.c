@@ -1,7 +1,10 @@
 #include <adwaita.h>
 #include <libintl.h>
 #include <locale.h>
+#include <unistd.h>
 #include "hb-application.h"
+
+int hb_opt_restart = 0;
 
 /* dev/截图选项（hb-application.c 读取） */
 extern char *hb_opt_screenshot;
@@ -72,5 +75,13 @@ int main(int argc, char **argv)
     app = hb_application_new();
     status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
+    if (hb_opt_restart) {
+        char *exe = g_file_read_link("/proc/self/exe", NULL);
+        if (exe) {
+            char *rargv[] = { exe, NULL };
+            execv(exe, rargv);
+            g_free(exe);
+        }
+    }
     return status;
 }

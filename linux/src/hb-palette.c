@@ -92,11 +92,11 @@ static const char *host_avatar(const hb_obj *h)
 
 /* Vault sections —— 与 hb-vault-page.c SECTIONS 保持一致 */
 static const struct { const char *id, *label, *icon; } PAL_SECTIONS[] = {
-    { "hosts",       N_("Hosts"),          "grid"      },
-    { "keys",        N_("Keychain"),       "key"       },
-    { "fwd",         N_("Port Forwarding"),"fwd"       },
-    { "snippets",    N_("Snippets"),       "snippet"   },
-    { "known_hosts", N_("Known Hosts"),    "shield"    },
+    { "hosts",       N_("主机"),            "grid"      },
+    { "keys",        N_("密钥链"),          "key"       },
+    { "fwd",         N_("端口转发"),        "fwd"       },
+    { "snippets",    N_("代码片段"),        "snippet"   },
+    { "known_hosts", N_("已知主机"),        "shield"    },
     { "logs",        "Logs",           "clock"     },
     { "share",       N_("共享会话"),        "broadcast" },
     { "appearance",  N_("外观与终端"),      "palette"   },
@@ -176,7 +176,7 @@ static void collect_items(PalCtx *c, GPtrArray *out)
                                    PAL_SECTIONS[i].id);
         g_ptr_array_add(out, item_new(PAL_SECTION,
             PAL_SECTIONS[i].icon, NULL, _(PAL_SECTIONS[i].label),
-            _("Vault 页面"), kw, PAL_SECTIONS[i].id, ord++));
+            _("保险库页面"), kw, PAL_SECTIONS[i].id, ord++));
         g_free(kw);
     }
 
@@ -213,7 +213,7 @@ static void collect_items(PalCtx *c, GPtrArray *out)
                                  body ? body : "");
             g_ptr_array_add(out, item_new(PAL_SNIPPET, "snippet", NULL,
                 title && *title ? title : "snippet",
-                _("发送 Snippet"), kw, id, ord++));
+                _("发送代码片段"), kw, id, ord++));
             g_free(kw);
         }
         if (objs) hb_obj_list_free(objs, n);
@@ -221,7 +221,7 @@ static void collect_items(PalCtx *c, GPtrArray *out)
 
     /* 4. commands */
     g_ptr_array_add(out, item_new(PAL_CMD, "terminal", NULL,
-        _("Local 终端"), _("命令"), _("Local 终端 local terminal"),
+        _("本地终端"), _("命令"), _("本地终端 local terminal"),
         "local", ord++));
     g_ptr_array_add(out, item_new(PAL_CMD, "clock", NULL,
         _("导出连接日志 CSV"), _("命令"), _("导出连接日志 CSV export logs csv"),
@@ -230,7 +230,7 @@ static void collect_items(PalCtx *c, GPtrArray *out)
         _("外观与终端"), _("命令"), _("外观与终端 appearance settings theme"),
         "appearance", ord++));
     g_ptr_array_add(out, item_new(PAL_CMD, "cols", NULL,
-        _("Workspace 分屏"), _("命令"), _("Workspace 分屏 workspace split panes"),
+        _("工作区分屏"), _("命令"), _("工作区分屏 workspace split panes"),
         "workspace", ord++));
 }
 
@@ -614,7 +614,7 @@ void hb_palette_open(HbWindow *win)
     gtk_widget_add_css_class(c->entry, "pal-entry");
     gtk_widget_set_hexpand(c->entry, TRUE);
     g_object_set(c->entry, "placeholder-text",
-        _("搜索主机、页面、Snippet 或命令…"), NULL);
+        _("搜索主机、页面、代码片段或命令…"), NULL);
     g_signal_connect(c->entry, "changed", G_CALLBACK(on_changed), c);
     gtk_box_append(GTK_BOX(input_row), c->entry);
     g_object_set_data(G_OBJECT(scrim), "pal-entry", c->entry);

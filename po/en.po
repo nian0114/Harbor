@@ -3351,7 +3351,8 @@ msgstr "Cannot create temp directory"
 #, c-format
 msgid "「%s」已存在 — 将合并目录，按所选方式处理同名文件"
 msgstr ""
-"\"%s\" exists — the folders will merge and同名 files follow the chosen rule"
+"\"%s\" exists — the folders will merge and same-name files follow the chosen "
+"rule"
 
 #: linux/src/hb-sftp-view.c:1803
 #, c-format
@@ -5253,7 +5254,7 @@ msgid "过滤…"
 msgstr "Filter…"
 
 msgid "还没有转发规则。点击「＋ 新建转发」创建第一条。"
-msgstr "No forward rules yet. Click “＋ New Forward” to create the first one."
+msgstr "No forward rules yet. Click “+ New Forward” to create the first one."
 
 msgid "进程已退出"
 msgstr "Process exited"
@@ -5322,7 +5323,7 @@ msgid "（无）"
 msgstr "(none)"
 
 msgid "＋ 新建转发"
-msgstr "＋ New Forward"
+msgstr "+ New Forward"
 
 msgid "Actions"
 msgstr "Actions"
@@ -6386,3 +6387,441 @@ msgstr "Copied ✓"
 #: macos/Sources/Harbor/ClipboardCopy.swift macos/Sources/Harbor/KeychainPage.swift
 msgid "公钥不可用，请先导入或生成密钥"
 msgstr "Public key unavailable; import or generate a key first"
+
+msgid "保险库"
+msgstr "Vault"
+
+msgid "密钥链"
+msgstr "Keychain"
+
+msgid "代码片段"
+msgstr "Snippets"
+
+msgid "工作区"
+msgstr "Workspace"
+
+msgid "串口"
+msgstr "Serial"
+
+msgid "证书"
+msgstr "Certificate"
+
+msgid "日期"
+msgstr "Date"
+
+msgid "已保存"
+msgstr "Saved"
+
+msgid "筛选"
+msgstr "Filter"
+
+msgid "操作 ▾"
+msgstr "Actions ▾"
+
+msgid "远程"
+msgstr "Remote"
+
+msgid "动态"
+msgstr "Dynamic"
+
+msgid "广播"
+msgstr "Broadcast"
+
+msgid "广播 开"
+msgstr "Broadcast On"
+
+msgid "广播 关"
+msgstr "Broadcast Off"
+
+msgid "广播 开 · %d"
+msgstr "Broadcast On · %d"
+
+msgid "广播已开启"
+msgstr "Broadcast Enabled"
+
+msgid "专注"
+msgstr "Focus"
+
+msgid "专注模式"
+msgstr "Focus Mode"
+
+msgid "专注模式：只看焦点窗格 (Ctrl+Shift+M)"
+msgstr "Focus mode: show only the active pane (Ctrl+Shift+M)"
+
+msgid "红"
+msgstr "Red"
+
+msgid "橙"
+msgstr "Orange"
+
+msgid "琥珀"
+msgstr "Amber"
+
+msgid "绿"
+msgstr "Green"
+
+msgid "蓝"
+msgstr "Blue"
+
+msgid "粉"
+msgstr "Pink"
+
+msgid "紫"
+msgstr "Purple"
+
+msgid "主机 · %d"
+msgstr "Hosts · %d"
+
+msgid "%s · %u"
+msgstr "%s · %u"
+
+msgid "搜索主机或输入 ssh user@hostname…"
+msgstr "Find a host or ssh user@hostname…"
+
+msgid "本地转发 (-L)"
+msgstr "Local (-L)"
+
+msgid "远程转发 (-R)"
+msgstr "Remote (-R)"
+
+msgid "动态 SOCKS5 (-D)"
+msgstr "Dynamic SOCKS5 (-D)"
+
+msgid "本地 / 远程 / 动态 SOCKS5 三种隧道，一键建立、自动重连"
+msgstr "Local, Remote, and Dynamic SOCKS5 tunnels with one-click start and auto-reconnect"
+
+msgid "新建代码片段"
+msgstr "New Snippet"
+
+msgid "编辑代码片段"
+msgstr "Edit Snippet"
+
+msgid "删除代码片段"
+msgstr "Delete Snippet"
+
+msgid "发送代码片段"
+msgstr "Send Snippet"
+
+msgid "存为代码片段"
+msgstr "Save as Snippet"
+
+msgid "搜索代码片段…"
+msgstr "Search snippets…"
+
+msgid "无匹配代码片段"
+msgstr "No matching snippets"
+
+msgid "暂无代码片段"
+msgstr "No snippets yet"
+
+msgid "暂无匹配代码片段"
+msgstr "No matching snippets"
+
+msgid "新建一个代码片段，把常用命令一键发送到终端"
+msgstr "Create a snippet to send frequent commands to your terminal in one click"
+
+msgid "代码片段已保存"
+msgstr "Snippet saved"
+
+msgid "保存代码片段失败，请重试。输入内容已保留。"
+msgstr "Failed to save snippet. Please try again; your input has been kept."
+
+msgid "代码片段不存在"
+msgstr "Snippet does not exist"
+
+msgid "已删除代码片段「%s」"
+msgstr "Deleted snippet “%s”"
+
+msgid "已导入 %zu 条代码片段"
+msgstr "Imported %zu snippets"
+
+msgid "导入代码片段 JSON"
+msgstr "Import Snippets JSON"
+
+msgid "代码片段已导出"
+msgstr "Snippets exported"
+
+msgid "导出代码片段"
+msgstr "Export Snippets"
+
+msgid "代码片段快捷发送："
+msgstr "Quick-send snippets:"
+
+msgid "Shell 历史"
+msgstr "Shell History"
+
+msgid "Shell 历史（暂不支持同步）"
+msgstr "Shell History (sync not supported yet)"
+
+msgid "Shell 历史（暂不支持）"
+msgstr "Shell History (not supported yet)"
+
+msgid "确定删除全部 Shell 历史？此操作不可撤销。"
+msgstr "Delete all shell history? This cannot be undone."
+
+msgid "基于 Shell 历史的本地补全，历史不出设备"
+msgstr "Local completion based on shell history; history stays on this device"
+
+msgid "基于 Shell 历史与 OSC 133 上下文的本地补全候选；默认关闭，历史不出设备（隐私）"
+msgstr "Local completion suggestions from shell history and OSC 133 context; off by default, history never leaves this device"
+
+msgid "仅看已保存"
+msgstr "Saved only"
+
+msgid "标记为已保存"
+msgstr "Bookmark"
+
+msgid "取消已保存"
+msgstr "Remove bookmark"
+
+msgid "串口（P2，暂不支持）"
+msgstr "Serial (P2, not supported yet)"
+
+msgid "已知主机详情"
+msgstr "Known Host Details"
+
+msgid "删除已知主机"
+msgstr "Delete Known Host"
+
+msgid "已知主机已导出"
+msgstr "Known hosts exported"
+
+msgid "（已哈希）"
+msgstr "(hashed)"
+
+msgid "（已哈希）%s…"
+msgstr "(hashed) %s…"
+
+msgid "指纹已保存到已知主机"
+msgstr "Fingerprint saved to Known Hosts"
+
+msgid "信任后保存到本地已知主机；同步取决于账号与同步范围设置"
+msgstr "Trusting saves to local Known Hosts; syncing depends on your account and sync scope settings"
+
+msgid "信任后写入已知主机并经 E2EE 同步。之后指纹若变更将红色告警并阻断连接。"
+msgstr "Trusting writes to Known Hosts and syncs via E2EE. Future fingerprint changes will trigger a red alert and block the connection."
+
+msgid "尚未验证主机指纹；首次连接时请核对，已保存指纹详见已知主机。"
+msgstr "Host fingerprint not yet verified; verify on first connection. Saved fingerprints are listed in Known Hosts."
+
+msgid "指纹来源：本机已知主机。"
+msgstr "Fingerprint source: local Known Hosts."
+
+msgid "将把保险库中的 %d 条已知主机写入 %@（原文件备份为 .harbor-bak）。继续？"
+msgstr "Write %d known hosts from Vault to %@ (original backed up as .harbor-bak). Continue?"
+
+msgid "将把保险库中尚未出现的指纹追加到 <tt>~/.ssh/known_hosts</tt>；原文件先备份为 <tt>known_hosts.harbor-bak</tt>。"
+msgstr "Append fingerprints from Vault that are not yet in <tt>~/.ssh/known_hosts</tt>; the original file will be backed up as <tt>known_hosts.harbor-bak</tt>."
+
+msgid "保险库页面"
+msgstr "Vault page"
+
+msgid "保存到保险库"
+msgstr "Save to Vault"
+
+msgid "保险库尚未就绪，无法导入"
+msgstr "Vault is not ready; unable to import"
+
+msgid "保险库尚未就绪，无法保存密钥"
+msgstr "Vault is not ready; unable to save key"
+
+msgid "密钥「%@」已导入本地保险库"
+msgstr "Key “%@” imported into local Vault"
+
+msgid "密钥「%@」已生成并保存到本地保险库"
+msgstr "Key “%@” generated and saved to local Vault"
+
+msgid "密钥未保存：无法写入保险库，请检查可用空间或权限后重试。"
+msgstr "Key not saved: unable to write to Vault. Check disk space or permissions and try again."
+
+msgid "密钥链中暂无密钥"
+msgstr "No keys in Keychain"
+
+msgid "密钥链中还没有密钥"
+msgstr "No keys in Keychain yet"
+
+msgid "私钥以 XChaCha20-Poly1305 加密存于本机保险库，数据密钥由系统密钥环（libsecret）保护；明文仅在连接时进入锁定内存并随即擦除。"
+msgstr "Private keys are encrypted with XChaCha20-Poly1305 in the local Vault, with the data key protected by the system keyring (libsecret); plaintext is kept only in locked memory during connection and wiped immediately."
+
+msgid "Keychain 和密钥文件都无法写入，保险库密钥无法持久保存。"
+msgstr "Unable to write to both Keychain and the key file; the Vault key cannot be saved persistently."
+
+msgid "找到 vault.db 但读不到解密密钥（Keychain 和 vault.key 均无）。为避免数据损毁，已停止启动。"
+msgstr "Found vault.db but could not read its decryption key (missing from both Keychain and vault.key). Startup halted to avoid data corruption."
+
+msgid "登录后从云端拉取密文并在本地解密，恢复全部保险库与同步。"
+msgstr "After signing in, encrypted data is fetched from the cloud and decrypted locally to restore your full Vault and sync."
+
+msgid "零知识架构：密码错误则无法解密保险库，服务端不能帮你重置。"
+msgstr "Zero-knowledge architecture: the wrong password cannot decrypt your Vault, and the server cannot reset it for you."
+
+msgid "主密钥由密码经 Argon2id 派生；保险库数据在设备端用 XChaCha20-Poly1305 加密后才上传。服务端仅存密文，无法解密任何凭据。"
+msgstr "The master key is derived from your password via Argon2id; Vault data is encrypted on-device with XChaCha20-Poly1305 before upload. The server stores only ciphertext and cannot decrypt any credentials."
+
+msgid "主密钥由密码经 Argon2id 派生；保险库数据在设备端用 XChaCha20-Poly1305 加密后才上传。服务端仅存密文。"
+msgstr "The master key is derived from your password via Argon2id; Vault data is encrypted on-device with XChaCha20-Poly1305 before upload. The server stores only ciphertext."
+
+msgid "本机保险库中已有数据。合并后将上传加密副本并与云端保持一致；丢弃则以云端内容覆盖本机同步范围内的数据。"
+msgstr "Your local Vault already contains data. Merging uploads encrypted copies to stay in sync with the cloud; discarding overwrites local data within the sync scope with cloud data."
+
+msgid "退出后停止同步，云端密文保留。擦除会清除全部本地保险库数据（含已关闭同步的范围），并关闭所有会话。"
+msgstr "Signing out stops sync while keeping cloud ciphertext. Wiping erases all local Vault data (including disabled sync scopes) and closes all sessions."
+
+msgid "退出后停止同步，云端密文保留。本地保险库可选择保留或擦除。"
+msgstr "Signing out stops sync while keeping cloud ciphertext. You can choose to keep or wipe your local Vault."
+
+msgid "忘记密码时，恢复码是找回保险库的唯一途径（服务端零知识，无法帮你重置）。请离线抄写保存。"
+msgstr "If you forget your password, the recovery phrase is the only way to recover your Vault (the server is zero-knowledge and cannot reset it). Write it down offline and store it safely."
+
+msgid "忘记密码时，24 词恢复码是找回保险库的唯一途径——服务端零知识，无法帮你重置。请离线抄写并妥善保存。"
+msgstr "If you forget your password, the 24-word recovery phrase is the only way to recover your Vault — the server is zero-knowledge and cannot reset it. Write it down offline and keep it safe."
+
+msgid "设置保存在本机保险库；账号同步上线后随 E2EE 同步到其它设备。"
+msgstr "Settings are saved in your local Vault and sync to other devices via E2EE once account sync is enabled."
+
+msgid "导入未完成：%@\n已写入 %d 条，跳过 %d 条。保存到保险库失败。"
+msgstr "Import incomplete: %@\nWrote %d items, skipped %d. Failed to save to Vault."
+
+msgid "已导入 %d 条代码片段，跳过 %d 条。\n%@"
+msgstr "Imported %d snippets, skipped %d.\n%@"
+
+msgid "已导入 %d 条已知主机，跳过 %d 条。\n%@"
+msgstr "Imported %d known hosts, skipped %d.\n%@"
+
+msgid "已导出 %d 台主机到 %@（不含私钥、密码和本地主机）"
+msgstr "Exported %d hosts to %@ (excluding private keys, passwords, and local hosts)"
+
+msgid "已导出 %d 条代码片段到 %@"
+msgstr "Exported %d snippets to %@"
+
+msgid "已导出 %d 条已知主机到 %@"
+msgstr "Exported %d known hosts to %@"
+
+msgid "新建工作区"
+msgstr "New Workspace"
+
+msgid "新建工作区…"
+msgstr "New Workspace…"
+
+msgid "创建工作区"
+msgstr "Create Workspace"
+
+msgid "工作区分屏"
+msgstr "Workspace Split"
+
+msgid "工作区分屏…"
+msgstr "Workspace Split…"
+
+msgid "工作区 · %d 分屏"
+msgstr "Workspace · %d Panes"
+
+msgid "工作区目标已变更，请重新选择"
+msgstr "Workspace target has changed; please choose again"
+
+msgid "关闭当前窗格"
+msgstr "Close Current Pane"
+
+msgid "焦点移到左侧窗格"
+msgstr "Focus Left Pane"
+
+msgid "焦点移到右侧窗格"
+msgstr "Focus Right Pane"
+
+msgid "焦点移到上方窗格"
+msgstr "Focus Upper Pane"
+
+msgid "焦点移到下方窗格"
+msgstr "Focus Lower Pane"
+
+msgid "跳到标签页 N（1=保险库）"
+msgstr "Jump to Tab N (1 = Vault)"
+
+msgid "本地 · 本地终端"
+msgstr "Local · Local Terminal"
+
+msgid "本地 · 本地终端 1"
+msgstr "Local · Local Terminal 1"
+
+msgid "本地 · 本地终端 2"
+msgstr "Local · Local Terminal 2"
+
+msgid "从主机页建立连接，或新建本地终端 / 工作区分屏。"
+msgstr "Connect from Hosts, or open a local terminal or split workspace."
+
+msgid "终端通知 · 本地"
+msgstr "Terminal Notification · Local"
+
+msgid "本地终端上的任务有新通知"
+msgstr "A task in the local terminal posted a notification"
+
+msgid "命中完成信号 → 标签页角标 + 通知中心 + 系统通知"
+msgstr "On completion signal → tab badge + notification center + system notification"
+
+msgid "聚焦本标签页时免打扰"
+msgstr "Do not disturb while this tab is focused"
+
+msgid "在任意终端标签页的工具栏点击「共享」即可开启多端同屏（FR-12）。同账号其它设备会自动发现。"
+msgstr "Click “Share” in any terminal tab toolbar to share the session across devices (FR-12). Other devices on the same account will discover it automatically."
+
+msgid "所有者关闭应用或断线后共享会结束（断线检测最长约 10 秒）；标签页蓝点表示共享连接已建立。完成或关闭此窗口不会停止共享。"
+msgstr "Sharing ends if the owner closes the app or disconnects (disconnect detection takes up to ~10 seconds); the blue tab dot indicates an active share connection. Clicking Done or closing this window does not stop sharing."
+
+msgid "回滚 10,000 行"
+msgstr "10,000-line scrollback"
+
+msgid "回滚 %@ 行"
+msgstr "%@-line scrollback"
+
+msgid "回滚 %s 行"
+msgstr "%s-line scrollback"
+
+msgid "在回滚历史中搜索"
+msgstr "Search scrollback"
+
+msgid "在回滚历史中搜索…"
+msgstr "Search scrollback…"
+
+msgid "在回滚历史中搜索 (Ctrl+Shift+F)"
+msgstr "Search scrollback (Ctrl+Shift+F)"
+
+msgid "搜索终端 · ⌘F"
+msgstr "Search terminal · ⌘F"
+
+msgid "搜索主机、页面、代码片段或命令…"
+msgstr "Search hosts, pages, snippets, or commands…"
+
+msgid "本地终端 local terminal"
+msgstr "Local terminal"
+
+msgid "工作区分屏 workspace split panes"
+msgstr "Workspace split panes"
+
+msgid "专注模式 focus mode 专注"
+msgstr "Focus mode"
+
+msgid "创建本机端口 → 此主机端口的本地转发，经所选 SSH 主机"
+msgstr "Create a local port forward from this machine to this host port via the selected SSH host"
+
+msgid "目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"
+msgstr "When the target only listens on 127.0.0.1, automatically create a local forward via the SSH host above"
+
+msgid "开通本地转发 127.0.0.1:%d → %@:%d"
+msgstr "Opened local forward 127.0.0.1:%d → %@:%d"
+
+msgid "开通本地转发 127.0.0.1:%d → %s:%d"
+msgstr "Opened local forward 127.0.0.1:%d → %s:%d"
+
+msgid "VNC / RDP 主机勾选「SSH 隧道」后会自动创建临时本地规则：本机随机端口 → 服务器回环 127.0.0.1:3389/5901，桌面会话关闭即拆除（FR-07）。"
+msgstr "Enabling “SSH Tunnel” on a VNC/RDP host automatically creates a temporary local rule from a random local port to server loopback 127.0.0.1:3389/5901 and tears it down when the desktop session closes (FR-07)."
+
+msgid "新会话默认：SSH %@，本地 %@，空闲兜底%@。当前开关只作用于本会话。"
+msgstr "New session defaults: SSH %@, Local %@, idle fallback %@. This toggle only affects the current session."
+
+msgid "备份文件校验通过，包含 %d 个对象。同 id 对象与密钥将被覆盖，此操作不可撤销。"
+msgstr "Backup verified with %d objects. Existing objects and keys with matching IDs will be overwritten. This cannot be undone."
+
+msgid "经由 %@@%@ SSH 隧道 · 127.0.0.1:%d → 目标 %@:%d · 目标服务未暴露公网"
+msgstr "Via %@@%@ SSH tunnel · 127.0.0.1:%d → target %@:%d · target service not exposed publicly"
+
+msgid "将在远端执行以下命令，请确认远端处于 shell 提示符：\n\n"
+msgstr "The following command will run on the remote host. Make sure the remote terminal is at a shell prompt:\n\n"

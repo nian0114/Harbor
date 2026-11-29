@@ -430,7 +430,7 @@ static void pane_pick(Pane *p, const char *host_id)
     if (!host_id) {
         /* Local */
         p->is_local = TRUE;
-        g_free(p->hname); p->hname = g_strdup(_("Local"));
+        g_free(p->hname); p->hname = g_strdup(_("本地"));
         g_free(p->os_key); p->os_key = g_strdup("local");
         p->fs = hb_fs_local_new();
         hb_fs_realpath(p->fs, NULL, rp_cb, p, NULL);
@@ -582,7 +582,7 @@ static GtkWidget *build_select(Pane *p)
     {
         GtkWidget *r = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
         gtk_box_append(GTK_BOX(r), hb_icon_new("laptop", 13));
-        gtk_box_append(GTK_BOX(r), gtk_label_new(_("Local")));
+        gtk_box_append(GTK_BOX(r), gtk_label_new(_("本地")));
         gtk_button_set_child(GTK_BUTTON(b), r);
     }
     g_signal_connect(b, "clicked", G_CALLBACK(select_local), p);
@@ -882,7 +882,7 @@ static void nav_sync(Pane *p)
     gtk_label_set_label(
         GTK_LABEL(g_object_get_data(G_OBJECT(p->browse_box),
                                     "title")),
-        p->is_local ? _("Local") : p->hname);
+        p->is_local ? _("本地") : p->hname);
 }
 
 /* 进入目录；nav=TRUE 时把旧 cwd 压入 back 并清 fwd */
@@ -1625,8 +1625,8 @@ static void enq_one(ConfCtx *cc, HbFileItem *i,
     x->src_path = g_strdup(i->path);
     x->dst_dir = g_strdup(cc->dp->cwd);
     x->src_label = g_strdup(!cc->sp || cc->sp->is_local
-                            ? _("Local") : cc->sp->hname);
-    x->dst_label = g_strdup(cc->dp->is_local ? _("Local") : cc->dp->hname);
+                            ? _("本地") : cc->sp->hname);
+    x->dst_label = g_strdup(cc->dp->is_local ? _("本地") : cc->dp->hname);
     x->policy = pol;
     if (cc->sp && !cc->sp->is_local && !cc->dp->is_local)
         x->kind = X_RELAY;
@@ -2745,7 +2745,7 @@ static GtkWidget *build_browser(Pane *p)
         gtk_widget_add_css_class(fb, "ghost");
         gtk_widget_add_css_class(fb, "sm");
         gtk_box_append(GTK_BOX(r), hb_icon_new("search", 13));
-        gtk_box_append(GTK_BOX(r), gtk_label_new(_("Filter")));
+        gtk_box_append(GTK_BOX(r), gtk_label_new(_("筛选")));
         gtk_button_set_child(GTK_BUTTON(fb), r);
         g_signal_connect(fb, "clicked",
                          G_CALLBACK(on_filter_toggle), p);
@@ -2756,7 +2756,7 @@ static GtkWidget *build_browser(Pane *p)
         gtk_widget_add_css_class(mb, "hb-btn");
         gtk_widget_add_css_class(mb, "ghost");
         gtk_widget_add_css_class(mb, "sm");
-        gtk_menu_button_set_label(GTK_MENU_BUTTON(mb), "Actions ▾");
+        gtk_menu_button_set_label(GTK_MENU_BUTTON(mb), _("操作 ▾"));
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(mb),
                                      G_MENU_MODEL(build_pane_menu(p)));
         gtk_box_append(GTK_BOX(head), mb);
@@ -2842,7 +2842,7 @@ static GtkWidget *build_browser(Pane *p)
             GTK_COLUMN_VIEW(p->colview), col);                  \
         g_object_unref(col);                                    \
     } while (0)
-    ADDCOL(_("Name"), fac_setup, fac_bind_name, name_cmp);
+    ADDCOL(_("名称"), fac_setup, fac_bind_name, name_cmp);
     ADDCOL(_("修改时间"), fac_setup, fac_bind_mtime, mtime_cmp);
     ADDCOL(_("大小"), fac_setup, fac_bind_size, size_cmp);
     ADDCOL(_("类型"), fac_setup, fac_bind_kind, name_cmp);

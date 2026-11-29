@@ -35,10 +35,10 @@ final class App: NSObject, NSApplicationDelegate {
         // FR-15 语言：装 en 表 + 给 core 装翻译钩子（会话线程也会
         // 调 HB_TR；表不可变、无锁查询）。必须在任何 UI 构建之前，
         // 否则视图创建期已固化的文案会与新语言混杂。language 是设备
-        // 本地设置，镜像存 UserDefaults —— 此处不能碰 Vault（首次
-        // 触库会弹 DEK runModal，阻塞 launch）。重启后生效。
-        Lang.apply(UserDefaults.standard
-            .string(forKey: "harbor.language"))
+        // 本地设置，启动期读 dataDir 镜像（兼容旧 UserDefaults），
+        // 不碰 Vault（首次触库会弹 DEK runModal，阻塞 launch）。
+        let startupLang = Lang.loadStartupSetting()
+        Lang.apply(startupLang.rawValue)
         hb_set_translator { Lang.cTranslate($0) }
         win = MainWindow()
         buildMenus()
@@ -198,10 +198,10 @@ final class App: NSObject, NSApplicationDelegate {
         let fm = NSMenu(title: L("文件"))
         fm.addItem(item(L("新建本地标签页"), #selector(newTab), "t", id: "new-local-tab"))
         fm.addItem(item(L("命令面板"), #selector(openPalette), "k", id: "palette"))
-        fm.addItem(item(L("新建 Workspace…"), #selector(openWorkspacePicker),
+        fm.addItem(item(L("新建工作区…"), #selector(openWorkspacePicker),
                         "w", [.command, .option], id: "new-workspace"))
         fm.addItem(item(L("关闭标签页"), #selector(closeTab), "w", id: "close-tab"))
-        fm.addItem(item(L("关闭当前 Pane"), #selector(closePane), "w",
+        fm.addItem(item(L("关闭当前窗格"), #selector(closePane), "w",
                         [.command, .shift], id: "close-pane"))
         file.submenu = fm
 
@@ -224,16 +224,16 @@ final class App: NSObject, NSApplicationDelegate {
                         [.command, .shift], id: "split-down"))
         sm.addItem(item(L("输入广播"), #selector(toggleBroadcast), "b",
                         [.command, .shift], id: "broadcast"))
-        sm.addItem(item(L("Focus 模式"), #selector(toggleFocusMode), "m",
+        sm.addItem(item(L("专注模式"), #selector(toggleFocusMode), "m",
                         [.command, .shift], id: "focus-mode"))
         sm.addItem(.separator())
-        sm.addItem(item(L("焦点移到左侧 Pane"), #selector(moveLeft),
+        sm.addItem(item(L("焦点移到左侧窗格"), #selector(moveLeft),
                         "", [.command, .option], id: "pane-left"))
-        sm.addItem(item(L("焦点移到右侧 Pane"), #selector(moveRight),
+        sm.addItem(item(L("焦点移到右侧窗格"), #selector(moveRight),
                         "", [.command, .option], id: "pane-right"))
-        sm.addItem(item(L("焦点移到上方 Pane"), #selector(moveUp),
+        sm.addItem(item(L("焦点移到上方窗格"), #selector(moveUp),
                         "", [.command, .option], id: "pane-up"))
-        sm.addItem(item(L("焦点移到下方 Pane"), #selector(moveDown),
+        sm.addItem(item(L("焦点移到下方窗格"), #selector(moveDown),
                         "", [.command, .option], id: "pane-down"))
         sess.submenu = sm
         // ⌘⌥←→↑↓：keyEquivalent 用 unicode arrow
