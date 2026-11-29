@@ -10,6 +10,7 @@ final class TransferProgressView: NSView {
     private let fill = TransferFillView()
     private var style = "blue"
     private var fillWidth: NSLayoutConstraint!
+    private var trackSize: NSSize = .zero
     private(set) var fraction: CGFloat = 0
     var filledWidth: CGFloat { fill.frame.width }
     var gradientVisible: Bool { (fill.layer as? CAGradientLayer)?.colors != nil }
@@ -36,9 +37,24 @@ final class TransferProgressView: NSView {
             fill.bottomAnchor.constraint(equalTo: bottomAnchor), fillWidth,
         ])
         setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        trackSize = bounds.size
     }
     required init?(coder: NSCoder) { fatalError() }
     override var intrinsicContentSize: NSSize { NSSize(width: 60, height: 5) }
+    override func layout() {
+        super.layout()
+        if trackSize != bounds.size {
+            // A width animation still targets the old viewport. Snap to the
+            // constraint's real fraction when the track itself changes size.
+            fill.layer?.removeAllAnimations()
+            trackSize = bounds.size
+        }
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { fill.layer?.removeAllAnimations() }
+    }
+    override func viewDidHide() { super.viewDidHide(); fill.layer?.removeAllAnimations() }
 
     private func resolveFill() -> CGColor {
         let color = style == "cancelled" ? Theme.RGBA(0xcfd6de).color : Theme.c(style).color
@@ -51,6 +67,8 @@ final class TransferProgressView: NSView {
 
     func update(percent: Double, color: String) {
         style = color
+        let running = color == "blue"
+        if !running { fill.layer?.removeAllAnimations() }
         // Reapply the resolver even when the percentage has not changed:
         // completion/cancellation must remove the running gradient immediately.
         fill.layer?.backgroundColor = resolveFill()
@@ -62,10 +80,11 @@ final class TransferProgressView: NSView {
         fillWidth = fill.widthAnchor.constraint(equalTo: widthAnchor, multiplier: value)
         fillWidth.isActive = true
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.12 : 0
+            context.duration = running && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.12 : 0
             context.timingFunction = CAMediaTimingFunction(name: .linear)
             context.allowsImplicitAnimation = true
             layoutSubtreeIfNeeded()
         }
+        if !running { fill.layer?.removeAllAnimations() }
     }
 }
