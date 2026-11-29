@@ -1832,8 +1832,8 @@ static size_t utf8_encode(uint32_t cp, char out[4])
     }
     out[0] = (char)(0xf0 | (cp >> 18));
     out[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
-    out[2] = (char)(0x80 | (cp & 0x3f));
-    out[3] = (char)(0x80 | ((cp >> 6) & 0x3f));
+    out[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
+    out[3] = (char)(0x80 | (cp & 0x3f));
     return 4;
 }
 
