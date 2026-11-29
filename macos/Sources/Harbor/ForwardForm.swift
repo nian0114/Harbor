@@ -2,10 +2,8 @@ import AppKit
 import CHarbor
 import HarborKit
 
-/// FR-06 转发规则表单 —— 对齐 linux/src/hb-forward-form.c：
-/// 类型卡 + 说明、绑定/目标字段（dynamic 隐藏目标）、经由主机下拉、
-/// ssh 等效命令预览、随主机连接自动启动、绑定冲突行内红字阻止保存
-/// （300ms 防抖 + 保存时复查）。footer：取消 / 保存 / 保存并启动。
+/// FR-06：原型 .field/.field-row 布局，保留实际转发校验和保存动作。
+/// Dynamic 隐藏目标；等效命令可展开；冲突预检仍为300ms防抖及保存时复查。
 final class ForwardForm: NSView, NSTextFieldDelegate {
     /// (start, obj)：保存交出 vault 对象（未 put）；取消 obj=nil。
     var onDone: ((Bool, OpaquePointer?) -> Void)?
@@ -15,7 +13,8 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     private var probeTimer: Timer?
     private var viaIds: [String] = []
 
-    private let seg = NSSegmentedControl()
+    private let kindDD = NSPopUpButton()
+    private let col = VFlippedStack()
     private let explain = NSTextField(wrappingLabelWithString: "")
     private let bindE = NSTextField()
     private let portE = NSTextField()
@@ -25,18 +24,20 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     private let viaDD = NSPopUpButton()
     private let hintL = NSTextField(wrappingLabelWithString: "")
     private let cmdL = NSTextField(wrappingLabelWithString: "")
-    private let autoSw = NSSwitch()
+    private let autoSw = VSwitch(frame: .zero)
     private let errL = NSTextField(wrappingLabelWithString: "")
-    private var saveBtn: NSButton!
-    private var saveStartBtn: NSButton!
+    private var saveBtn: HBtn!
+    private var saveStartBtn: HBtn!
     private let footer = NSStackView()
+    private let commandDetails = VFlippedStack()
+    private let commandToggle = HBtn(L("等效命令"), style: .ghost, sm: true, icon: "chevron-r")
 
     override init(frame f: NSRect) {
         super.init(frame: f)
-        let col = VFlippedStack()
         col.orientation = .vertical
         col.alignment = .leading
         col.spacing = ModalLayout.bodySpacing
+        col.detachesHiddenViews = true
         col.translatesAutoresizingMaskIntoConstraints = false
         addSubview(col)
         NSLayoutConstraint.activate([
@@ -46,143 +47,147 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
             col.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
-        // 类型
-        seg.segmentCount = 3
-        seg.segmentStyle = .rounded
-        seg.setLabel(FwdKit.Kind.local.label, forSegment: 0)
-        seg.setLabel(FwdKit.Kind.remote.label, forSegment: 1)
-        seg.setLabel(FwdKit.Kind.dynamic.label, forSegment: 2)
-        seg.target = self
-        seg.action = #selector(onKind)
-        seg.selectedSegment = 0
-        seg.setAccessibilityIdentifier("fwdf-kind")
-        col.addArrangedSubview(seg)
-        explain.font = .systemFont(ofSize: 11.5)
-        explain.textColor = .secondaryLabelColor
-        col.addArrangedSubview(explain)
+        func append(_ view: NSView) {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            col.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+        }
+        func field(_ title: String, _ control: NSControl, id: String,
+                   placeholder: String? = nil) -> NSView {
+            control.setAccessibilityIdentifier(id)
+            control.setAccessibilityLabel(title)
+            if let text = control as? NSTextField { text.delegate = self }
+            let stack = VFlippedStack()
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 5
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 12, weight: .semibold)
+            label.hbText = "text2"
+            label.setAccessibilityIdentifier(id + "-label")
+            stack.addArrangedSubview(label)
+            let box = formField(control, placeholder: placeholder)
+            box.translatesAutoresizingMaskIntoConstraints = false
+            stack.addArrangedSubview(box)
+            box.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            return stack
+        }
+        func pair(_ left: NSView, _ right: NSView) -> NSStackView {
+            let row = NSStackView(views: [left, right])
+            row.orientation = .horizontal
+            row.alignment = .top
+            row.distribution = .fillEqually
+            row.spacing = 12
+            return row
+        }
 
-        func field(_ t: NSTextField, _ ph: String, _ w: CGFloat)
-            -> NSView {
-            t.delegate = self
-            let box = formField(t, placeholder: ph)
-            box.widthAnchor.constraint(equalToConstant: w).isActive = true
-            return box
-        }
-        func label(_ s: String) -> NSTextField {
-            let l = NSTextField(labelWithString: s)
-            l.font = .systemFont(ofSize: 12, weight: .semibold)
-            return l
-        }
-        // 绑定行
-        let bindRow = NSStackView()
-        bindRow.orientation = .horizontal
-        bindRow.spacing = 8
-        bindRow.addArrangedSubview(label(L("绑定")))
-        bindRow.addArrangedSubview(field(bindE, "127.0.0.1", 150))
-        bindRow.addArrangedSubview(label(":"))
-        bindRow.addArrangedSubview(field(portE, "15432", 70))
-        bindE.setAccessibilityIdentifier("fwdf-bind")
-        portE.setAccessibilityIdentifier("fwdf-port")
-        col.addArrangedSubview(bindRow)
+        kindDD.addItems(withTitles: [FwdKit.Kind.local.label, FwdKit.Kind.remote.label,
+                                     FwdKit.Kind.dynamic.label])
+        kindDD.target = self
+        kindDD.action = #selector(onKind)
+        append(field(L("类型"), kindDD, id: "fwdf-kind"))
+        append(pair(field(L("绑定地址"), bindE, id: "fwdf-bind", placeholder: "127.0.0.1"),
+                    field(L("端口"), portE, id: "fwdf-port", placeholder: "15432")))
+        destRow = pair(field(L("目标地址"), destE, id: "fwdf-dest", placeholder: "db.internal"),
+                       field(L("目标端口"), dportE, id: "fwdf-dport", placeholder: "5432"))
+        append(destRow)
         bindE.stringValue = "127.0.0.1"
         portE.stringValue = "15432"
-        // 目标行
-        destRow = NSStackView()
-        destRow.orientation = .horizontal
-        destRow.spacing = 8
-        destRow.addArrangedSubview(label(L("目标")))
-        destRow.addArrangedSubview(field(destE, "db.internal", 150))
-        destRow.addArrangedSubview(label(":"))
-        destRow.addArrangedSubview(field(dportE, "5432", 70))
-        col.addArrangedSubview(destRow)
         destE.stringValue = "db.internal"
         dportE.stringValue = "5432"
-        destE.setAccessibilityIdentifier("fwdf-dest")
-        dportE.setAccessibilityIdentifier("fwdf-dport")
-        // 经由主机
-        let viaRow = NSStackView()
-        viaRow.orientation = .horizontal
-        viaRow.spacing = 8
-        viaRow.addArrangedSubview(label(L("经由 SSH 主机")))
-        viaDD.setAccessibilityIdentifier("fwdf-via")
-        viaRow.addArrangedSubview(formField(viaDD))
-        col.addArrangedSubview(viaRow)
+        append(field(L("经由 SSH 主机"), viaDD, id: "fwdf-via"))
         reloadHosts()
         viaDD.target = self
         viaDD.action = #selector(onVia)
-        // 提示（黄）/ 冲突错误（红）
-        hintL.font = .systemFont(ofSize: 11)
+
+        hintL.font = .systemFont(ofSize: 11.5)
         hintL.hbText = "amber"
-        col.addArrangedSubview(hintL)
-        errL.font = .systemFont(ofSize: 11)
+        hintL.isHidden = true
+        append(hintL)
+        errL.font = .systemFont(ofSize: 11.5)
         errL.hbText = "pillErrFg"
         errL.setAccessibilityIdentifier("fwdf-err")
-        col.addArrangedSubview(errL)
-        // 命令预览
-        let cmdBox = NSStackView()
-        cmdBox.orientation = .vertical
-        cmdBox.alignment = .leading
-        cmdBox.spacing = 4
-        let cmdT = label(L("等效命令"))
-        cmdT.textColor = .secondaryLabelColor
-        cmdBox.addArrangedSubview(cmdT)
-        cmdL.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        cmdL.textColor = .secondaryLabelColor
-        cmdL.isSelectable = true
-        cmdL.setAccessibilityIdentifier("fwdf-cmd")
-        cmdBox.addArrangedSubview(cmdL)
-        col.addArrangedSubview(cmdBox)
-        // autostart
-        let aRow = NSStackView()
-        aRow.orientation = .horizontal
-        aRow.spacing = 8
+        errL.isHidden = true
+        append(errL)
+
+        let autoLabel = NSTextField(labelWithString: L("随主机连接自动启动"))
+        autoLabel.font = .systemFont(ofSize: 13)
+        autoLabel.hbText = "text"
+        autoLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         autoSw.setAccessibilityIdentifier("fwdf-auto")
         autoSw.setAccessibilityLabel(L("随主机连接自动启动"))
-        aRow.addArrangedSubview(autoSw)
-        let al = label(L("随主机连接自动启动"))
-        aRow.addArrangedSubview(al)
-        let ah = label(L("该 SSH 主机连上时自动拉起此规则"))
-        ah.font = .systemFont(ofSize: 10.5)
-        ah.textColor = .secondaryLabelColor
-        aRow.addArrangedSubview(ah)
-        col.addArrangedSubview(aRow)
-        // footer
-        let foot = footer
-        foot.orientation = .horizontal
-        foot.spacing = 10
-        foot.distribution = .gravityAreas
-        let spacer = NSView()
-        foot.addArrangedSubview(spacer)
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let cancel = NSButton(title: L("取消"), target: self,
-                              action: #selector(onCancel))
-        cancel.setAccessibilityIdentifier("fwdf-cancel")
-        cancel.bezelStyle = .rounded
-        saveBtn = NSButton(title: L("保存"), target: self,
-                           action: #selector(onSave))
-        saveBtn.bezelStyle = .rounded
-        saveStartBtn = NSButton(title: L("保存并启动"), target: self,
-                                action: #selector(onSaveStart))
-        saveStartBtn.bezelStyle = .rounded
+        autoSw.toolTip = L("该 SSH 主机连上时自动拉起此规则")
+        let autoRow = NSStackView(views: [autoLabel, NSView(), autoSw])
+        autoRow.orientation = .horizontal
+        autoRow.alignment = .centerY
+        autoRow.spacing = 10
+        autoSw.widthAnchor.constraint(equalToConstant: 38).isActive = true
+        autoSw.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        append(autoRow)
+
+        // Keep the real command/explanation available without competing with
+        // the primary fields. Expanding never resets the draft or validation.
+        commandToggle.setAccessibilityIdentifier("fwdf-command-toggle")
+        commandToggle.onTap = { [weak self] in self?.toggleCommand() }
+        commandToggle.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        col.addArrangedSubview(commandToggle)
+        commandDetails.orientation = .vertical
+        commandDetails.alignment = .leading
+        commandDetails.spacing = 6
+        commandDetails.isHidden = true
+        explain.font = .systemFont(ofSize: 11.5)
+        explain.hbText = "text3"
+        cmdL.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        cmdL.hbText = "text2"
+        cmdL.isSelectable = true
+        cmdL.setAccessibilityIdentifier("fwdf-cmd")
+        for label in [explain, cmdL] {
+            label.translatesAutoresizingMaskIntoConstraints = false
+            commandDetails.addArrangedSubview(label)
+            label.widthAnchor.constraint(equalTo: commandDetails.widthAnchor).isActive = true
+        }
+        append(commandDetails)
+
+        footer.orientation = .horizontal
+        footer.spacing = 9
+        func button(_ title: String, id: String, action: Selector,
+                    style: HBtn.Style = .gray) -> HBtn {
+            let button = HBtn(title, style: style)
+            button.target = self
+            button.action = action
+            button.setAccessibilityIdentifier(id)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width + 28)).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            footer.addArrangedSubview(button)
+            return button
+        }
+        _ = button(L("取消"), id: "fwdf-cancel", action: #selector(onCancel))
+        saveBtn = button(L("保存"), id: "fwdf-save", action: #selector(onSave))
+        saveStartBtn = button(L("保存并启动"), id: "fwdf-savestart", action: #selector(onSaveStart), style: .primary)
         saveStartBtn.keyEquivalent = "\r"
-        saveStartBtn.setAccessibilityIdentifier("fwdf-savestart")
-        saveBtn.setAccessibilityIdentifier("fwdf-save")
-        foot.addArrangedSubview(cancel)
-        foot.addArrangedSubview(saveBtn)
-        foot.addArrangedSubview(saveStartBtn)
+        saveStartBtn.keyEquivalentModifierMask = []
         onKind()
         NotificationCenter.default.addObserver(self, selector: #selector(hostsChanged(_:)),
             name: .hbVaultChanged, object: nil)
     }
-    /// Keep existing validation and save actions; the shared modal owns only
-    /// the viewport, title/close chrome, and the fixed footer placement.
+    /// The shared modal owns the title, scrolling viewport and fixed footer.
     func install(in modal: HModal) {
         modal.addBody(self)
-        for button in footer.arrangedSubviews.compactMap({ $0 as? NSButton }) {
-            footer.removeArrangedSubview(button); button.removeFromSuperview()
+        for button in footer.arrangedSubviews.compactMap({ $0 as? HBtn }) {
+            footer.removeArrangedSubview(button)
+            button.removeFromSuperview()
             modal.foot.addArrangedSubview(button)
-            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
         }
+    }
+    private func reflow() {
+        needsLayout = true
+        (window as? ModalWindow)?.refit()
+    }
+    private func toggleCommand() {
+        commandDetails.isHidden.toggle()
+        commandToggle.icon = commandDetails.isHidden ? "chevron-r" : "chevron-d"
+        reflow()
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { probeTimer?.invalidate() }
@@ -222,7 +227,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         objectID = hb_obj_id(o).str
         let ks = hb_obj_get_str(o, "kind").str
         kind = FwdKit.Kind(rawValue: ks) ?? .local
-        seg.selectedSegment = kind == .local ? 0 : kind == .remote ? 1 : 2
+        kindDD.selectItem(at: kind == .local ? 0 : kind == .remote ? 1 : 2)
         bindE.stringValue = hb_obj_get_str(o, "bind_addr").str
         let bp = hb_obj_get_int(o, "bind_port", 0)
         portE.stringValue = bp > 0 ? "\(bp)" : ""
@@ -233,7 +238,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         if let i = viaIds.firstIndex(of: vid) {
             viaDD.selectItem(at: i)
         }
-        autoSw.state = hb_obj_get_bool(o, "autostart", false) ? .on : .off
+        autoSw.setOn(hb_obj_get_bool(o, "autostart", false))
         onKind()
     }
 
@@ -260,13 +265,14 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
 
     // ---------- 刷新 ----------
     @objc private func onKind() {
-        kind = seg.selectedSegment == 0 ? .local :
-               seg.selectedSegment == 1 ? .remote : .dynamic
+        kind = kindDD.indexOfSelectedItem == 0 ? .local :
+               kindDD.indexOfSelectedItem == 1 ? .remote : .dynamic
         explain.stringValue = kind.explain
         destRow.isHidden = kind == .dynamic
         scheduleProbe()
         refreshCmd()
         refreshHints()
+        reflow()
     }
     @objc private func onVia() { refreshCmd(); doProbe() }
     func controlTextDidChange(_ n: Notification) {
@@ -277,6 +283,8 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     private func refreshHints() {
         hintL.stringValue = FwdKit.hint(kind: kind,
             bindAddr: bindAddr(), bindPort: bindPort()) ?? ""
+        hintL.isHidden = hintL.stringValue.isEmpty
+        reflow()
     }
     private func refreshCmd() {
         var user: String?, addr: String?, port = 22, jumps: String?
@@ -320,7 +328,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     // ---------- 冲突预检（linux do_probe + rule_conflict）----------
     private func setPortErr(_ msg: String?) {
         let carrier = carrierError()
-        errL.stringValue = msg ?? carrier ?? ""
+        showError(msg ?? carrier ?? "")
         conflict = msg != nil
         saveBtn.isEnabled = !conflict && carrier == nil
         saveStartBtn.isEnabled = !conflict && carrier == nil
@@ -383,27 +391,32 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     }
 
     // ---------- 保存 ----------
-    func reportSaveFailure() { errL.stringValue = L("保存转发规则失败，请重试") }
+    private func showError(_ message: String) {
+        errL.stringValue = message
+        errL.isHidden = message.isEmpty
+        reflow()
+    }
+    func reportSaveFailure() { showError(L("保存转发规则失败，请重试")) }
     private func doSave(_ start: Bool) {
         probeTimer?.invalidate(); probeTimer = nil
         doProbe()                       /* 保存时复查（linux 同） */
         if conflict { return }          /* 行内红字已给出 */
-        if let error = carrierError() { errL.stringValue = error; return }
+        if let error = carrierError() { showError(error); return }
         if let msg = FwdKit.validate(kind: kind, bindAddr: bindAddr(),
             bindPort: bindPort(), destAddr: destAddr(),
             destPort: destPort(), viaSet: viaId() != nil) {
-            errL.stringValue = msg      /* 显示但不冻结保存键 */
+            showError(msg)              /* 显示但不冻结保存键 */
             return
         }
         guard let onDone else { return }
         let o: OpaquePointer
         if let objectID {
             guard let current = Vault.shared.get(objectID) else {
-                errL.stringValue = L("转发规则不存在或已删除"); return
+                showError(L("转发规则不存在或已删除")); return
             }
             guard !hb_obj_tombstone(current) else {
                 hb_obj_free(current)
-                errL.stringValue = L("转发规则不存在或已删除"); return
+                showError(L("转发规则不存在或已删除")); return
             }
             o = current
         } else {
@@ -429,7 +442,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         } else {
             hb_obj_set_str(o, "via", nil as UnsafePointer<CChar>?)
         }
-        hb_obj_set_bool(o, "autostart", autoSw.state == .on)
+        hb_obj_set_bool(o, "autostart", autoSw.isOn)
         onDone(start, o)
     }
     @objc private func onSave() { doSave(false) }
