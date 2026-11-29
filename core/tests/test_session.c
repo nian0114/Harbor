@@ -339,7 +339,7 @@ typedef struct {
 
 static void ordered_collect(hb_sess_event *ev, ordered_events *got)
 {
-    static const char *commands[] = { "printf 'one\\two'", "echo second" };
+    static const char *commands[] = { "printf 'one\\two'", "echo caf\xc3\xa9 \xe4\xb8\xad\xe6\x96\x87 \xf0\x9f\x98\x80 e\xcc\x81" };
     static const char marks[] = "ABCDABCDAB";
     if (ev->type == HB_SESS_EV_COMMAND) {
         CHECK(got->commands < 2);
@@ -396,7 +396,7 @@ static void test_watch_chunk_order(void)
     static const char bytes[] =
         "\033]133;A\a$ \033]133;B\a\033[32mprintf 'one\\two'\033[0m\r\n"
         "\033]133;C\adone\r\n\033]133;D;0\a"
-        "\033]133;A\033\\$ \033]133;B\033\\echo second\r\n"
+        "\033]133;A\033\\$ \033]133;B\033\\echo caf\xc3\xa9 \xe4\xb8\xad\xe6\x96\x87 \xf0\x9f\x98\x80 e\xcc\x81\r\n"
         "\033]133;C\033\\error\r\n\033]133;D;7\033\\"
         "\033]777;notify;title;body\033\\\a\033]133;A\a$ \033]133;B\a";
     size_t len = sizeof bytes - 1, split;

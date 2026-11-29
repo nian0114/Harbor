@@ -78,6 +78,10 @@ struct hb_vt {
     bool       scan_have;
     unsigned   scan_pend;  /* 已见参数位掩码：bit0=?1, bit1=?2004 */
 
+    /* A valid UTF-8 suffix awaiting the next feed (never a whole codepoint). */
+    unsigned char utf8_tail[3];
+    size_t utf8_tail_len;
+
     /* OSC 分片累积 */
     int    osc_cmd;
     char  *osc_buf;
@@ -1222,6 +1226,66 @@ void hb_vt_set_osc52_allowed(hb_vt *v, bool allowed)
 
 /* ------------------------- feed/resize ------------------------- */
 
+/* libvterm 0.3 chooses separate GL/UTF-8 decoders from the first text byte.
+ * If an ASCII-led fragment ends inside a codepoint, its continuation can enter
+ * the other decoder on the next write. Keep only valid incomplete suffixes so
+ * neither decoder receives half a UTF-8 codepoint across our write boundary.
+ * This is independent of OSC parsing and requires no allocation or full scan. */
+static size_t utf8_partial_tail(const unsigned char *bytes, size_t len)
+{
+    size_t start, have;
+    unsigned char lead;
+    unsigned need;
+    if (!len || bytes[len - 1] < 0x80)
+        return 0;
+    start = len - 1;
+    while (start && (bytes[start] & 0xc0) == 0x80 && len - start < 4)
+        start--;
+    lead = bytes[start];
+    need = lead >= 0xc2 && lead <= 0xdf ? 2 :
+           lead >= 0xe0 && lead <= 0xef ? 3 :
+           lead >= 0xf0 && lead <= 0xf4 ? 4 : 0;
+    have = len - start;
+    if (!need || have >= need)
+        return 0;
+    if (have > 1 && ((lead == 0xe0 && bytes[start + 1] < 0xa0) ||
+                     (lead == 0xed && bytes[start + 1] > 0x9f) ||
+                     (lead == 0xf0 && bytes[start + 1] < 0x90) ||
+                     (lead == 0xf4 && bytes[start + 1] > 0x8f)))
+        return 0;
+    return have;
+}
+
+static void vt_write_complete(hb_vt *v, const char *bytes, size_t len)
+{
+    size_t tail = utf8_partial_tail((const unsigned char *)bytes, len);
+    if (tail)
+        memcpy(v->utf8_tail, bytes + len - tail, tail);
+    v->utf8_tail_len = tail;
+    if (len > tail)
+        vterm_input_write(v->vt, bytes, len - tail);
+}
+
+static void vt_write_stream(hb_vt *v, const char *bytes, size_t len)
+{
+    while (v->utf8_tail_len && len) {
+        char prefix[4];
+        size_t saved = v->utf8_tail_len;
+        unsigned char lead = v->utf8_tail[0];
+        size_t need = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+        size_t take = need - saved;
+        if (take > len)
+            take = len;
+        memcpy(prefix, v->utf8_tail, saved);
+        memcpy(prefix + saved, bytes, take);
+        vt_write_complete(v, prefix, saved + take);
+        bytes += take;
+        len -= take;
+    }
+    if (len)
+        vt_write_complete(v, bytes, len);
+}
+
 void hb_vt_feed(hb_vt *v, const char *bytes, size_t len)
 {
     const unsigned char *p = (const unsigned char *)bytes;
@@ -1275,7 +1339,7 @@ void hb_vt_feed(hb_vt *v, const char *bytes, size_t len)
             p = q < end ? q + 1 : end;
         }
     }
-    vterm_input_write(v->vt, bytes, len);
+    vt_write_stream(v, bytes, len);
     unlock(v);
 }
 
@@ -1707,6 +1771,7 @@ void hb_vt_hard_reset(hb_vt *v)
     if (!v)
         return;
     lock(v);
+    v->utf8_tail_len = 0;
     vterm_state_reset(v->state, 1);
     for (i = 0; i < v->rows; i++) {
         row_blank(v, v->prim[i]);
