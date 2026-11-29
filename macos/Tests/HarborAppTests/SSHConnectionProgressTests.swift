@@ -86,11 +86,11 @@ final class SSHConnectionProgressTests: XCTestCase {
         page.layoutSubtreeIfNeeded(); let before = page.actions.frame.minY
         let button = descendants(tab.view).compactMap { $0 as? HBtn }.first { $0.accessibilityIdentifier() == "conn-hidelog" }!
         button.performClick(nil); page.layoutSubtreeIfNeeded()
-        XCTAssertTrue(page.logCard.isHidden); XCTAssertEqual(button.titleText, "Show logs")
+        XCTAssertTrue(page.logCard.isHidden); XCTAssertEqual(button.titleText, L("显示日志"))
         XCTAssertEqual(page.actions.frame.minY, 132); XCTAssertLessThan(page.actions.frame.minY, before)
         tab.conn(tab.conn, stage: 3, line: "authentication", mark: " ")
         button.performClick(nil); page.layoutSubtreeIfNeeded()
-        XCTAssertFalse(page.logCard.isHidden); XCTAssertEqual(button.titleText, "Hide logs")
+        XCTAssertFalse(page.logCard.isHidden); XCTAssertEqual(button.titleText, L("隐藏日志"))
         XCTAssertTrue(page.logLabel.stringValue.contains("authentication"))
         XCTAssertEqual(page.progress.current, 3)
         XCTAssertTrue((page.logCard.layer?.animationKeys() ?? []).isEmpty)

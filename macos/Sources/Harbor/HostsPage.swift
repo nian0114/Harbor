@@ -452,7 +452,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.focusRingType = .none
         search.font = .systemFont(ofSize: 13.5)
         search.hbText = "text"
-        search.placeholderAttributedString = NSAttributedString(string: "Find a host or ssh user@hostname…",attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
+        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机或输入 ssh user@hostname…"),attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
         search.delegate = self
         search.cell?.sendsActionOnEndEditing = false
         search.target = self; search.action = #selector(connectSel)
@@ -464,7 +464,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         kk.frame = NSRect(x: qw - 134, y: 9, width: 36, height: 22)
         kk.autoresizingMask = [.minXMargin]
         quickBar.addSubview(kk)
-        let cb = HBtn("Connect", sm: true)
+        let cb = HBtn(L("连接"), sm: true)
         cb.usesMeasuredContent=true
         cb.target = self; cb.action = #selector(connectSel)
         cb.frame = NSRect(x: qw - 90, y: 6, width: 82, height: 28)
@@ -479,7 +479,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         bar2.autoresizingMask = [.width, .minYMargin]
         addSubview(bar2)
         let tw = bar2.frame.width
-        let nb = HBtn("New host", style: .gray, icon: "plus")
+        let nb = HBtn(L("新建主机"), style: .gray, icon: "plus")
         nb.usesMeasuredContent=true
         nb.target = self; nb.action = #selector(newHost)
         nb.frame = NSRect(x: 0, y: 1, width: 110, height: 30)
@@ -500,7 +500,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         divider.layer?.backgroundColor =
             NSColor.black.withAlphaComponent(0.08).cgColor
         bar2.addSubview(divider)
-        let serial = HBtn("Serial", style: .ghost, icon: "plug")
+        let serial = HBtn(L("串口"), style: .ghost, icon: "plug")
         serial.usesMeasuredContent=true
         serial.target = self; serial.action = #selector(serialInfo)
         serial.setAccessibilityIdentifier("hosts-serial")
@@ -673,7 +673,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let clear = HBtn(L("清除筛选"), sm: true)
         clear.target = self; clear.action = #selector(clearFilters)
         clear.setAccessibilityIdentifier("hosts-empty-clear")
-        let create = HBtn("New host", style: .primary, sm: true)
+        let create = HBtn(L("新建主机"), style: .primary, sm: true)
         create.target = self; create.action = #selector(newHost)
         create.setAccessibilityIdentifier("hosts-empty-new")
         for button in [clear, create] {
@@ -795,7 +795,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             $0.label.localizedCompare($1.label) == .orderedAscending }
         }
         filtered = hs
-        countL.stringValue = "Hosts · \(hs.count)"
+        countL.stringValue = String(format: L("主机 · %d"), hs.count)
         rebuildChips()
         table.reloadData()
         grid.reloadData()
@@ -924,7 +924,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     // MARK: 上下文菜单
     private func ctxMenu() -> NSMenu {
         let m = NSMenu()
-        m.addItem(withTitle: "Connect", action: #selector(ctxConnect), keyEquivalent: "")
+        m.addItem(withTitle: L("连接"), action: #selector(ctxConnect), keyEquivalent: "")
         m.addItem(withTitle: "SFTP", action: #selector(ctxSftp),
                   keyEquivalent: "")
         m.addItem(withTitle: L("编辑"), action: #selector(ctxEdit), keyEquivalent: "")
@@ -1147,7 +1147,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         sheet.hasShadow = true
         sheet.isReleasedWhenClosed = false
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640),
-                            title: h == nil ? "New host" : L("编辑主机"))
+                            title: h == nil ? L("新建主机") : L("编辑主机"))
         if let h { form.fill(h) }
         form.onSave = { [weak self, weak form] rec, pw in
             guard let self else { return }

@@ -91,7 +91,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func buildBar() {
-        let imp = HBtn("Import", icon: "plus")
+        let imp = HBtn(L("导入"), icon: "plus")
         imp.onTap = { [weak self] in self?.importBtn() }
         imp.setAccessibilityIdentifier("known-import")
         imp.frame = NSRect(x: 18, y: bounds.height - 45,
@@ -209,7 +209,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let added = hb_obj_get_int(o, "added", 0)
         let line = hb_obj_get_str(o, "line").str
         let a = NSAlert()
-        a.messageText = L("Known host 详情")
+        a.messageText = L("已知主机详情")
         var txt = "\(L("主机")): \(host)\n\(L("端口")): \(port)"
             + "\n\(L("密钥类型")): \(kt)\n\(L("指纹 (SHA256)")): \(fp)"
         if added > 0 {
@@ -228,7 +228,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard let o = items.first(where: {
             String(cString: hb_obj_id($0)) == id }) else { return }
         let host = KnownFormat.hostDisp(hb_obj_get_str(o, "host").str)
-        let m = HModal(title: L("删除 Known Host"), width: 420)
+        let m = HModal(title: L("删除已知主机"), width: 420)
         let msg = NSTextField(wrappingLabelWithString: String(format: L("确定删除 %@ 的指纹记录？下次连接将重新弹出指纹确认（TOFU）。删除后 9 秒内可撤销。"), host))
         msg.font = .systemFont(ofSize: 13); msg.hbText = "text2"
         m.addBody(msg)
@@ -257,7 +257,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let a = NSAlert()
         a.messageText = L("写回 known_hosts")
         a.informativeText = String(format:
-            L("将把 Vault 中的 %d 条 known hosts 写入 %@（原文件备份为 .harbor-bak）。继续？"),
+            L("将把保险库中的 %d 条已知主机写入 %@（原文件备份为 .harbor-bak）。继续？"),
             items.count, dst)
         a.addButton(withTitle: L("写入"))
         a.addButton(withTitle: L("取消"))

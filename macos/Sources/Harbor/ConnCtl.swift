@@ -430,7 +430,7 @@ final class ConnCtl {
         if !changed {
             let cr = NSStackView()
             cr.orientation = .vertical; cr.spacing = 2; cr.alignment = .leading
-            let t1 = NSTextField(labelWithString: L("信任后保存到本地 Known Hosts；同步取决于账号与同步范围设置"))
+            let t1 = NSTextField(labelWithString: L("信任后保存到本地已知主机；同步取决于账号与同步范围设置"))
             t1.font = .systemFont(ofSize: 13); t1.hbText = "text"
             let t2 = NSTextField(labelWithString: L("之后指纹若变更将红色告警并阻断连接"))
             t2.font = .systemFont(ofSize: 11.5); t2.hbText = "text3"
@@ -457,7 +457,7 @@ final class ConnCtl {
             hb_session_hostkey_reply(s, accepted && persisted == HB_OK)
             if accepted, let root = self.window?.contentView {
                 OperationFeedback.info(persisted == HB_OK
-                    ? L("指纹已保存到 Known Hosts")
+                    ? L("指纹已保存到已知主机")
                     : L("指纹保存失败，连接已取消；请修复后重试"),
                     in: root, kind: persisted == HB_OK ? .info : .err)
             }

@@ -26,10 +26,10 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let saved: Bool
     }
     /// retention 选项（与 Linux RET_CHOICES 一致）。
-    private static let retChoices: [(String, Int)] = [
+    private static var retChoices: [(String, Int)] { [
         (L("30 天"), 30), (L("90 天"), 90), (L("180 天"), 180),
         (L("365 天"), 365), (L("永久"), 0),
-    ]
+    ] }
 
     override init(frame f: NSRect) {
         super.init(frame: f)
@@ -59,8 +59,8 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         box.addArrangedSubview(card)
         card.widthAnchor.constraint(
             equalTo: box.widthAnchor, constant: -36).isActive = true
-        let titles = ["Date ↓", L("User"), L("Host"), L("协议"),
-                      L("结果"), L("时长"), "Saved"]
+        let titles = [L("日期") + " ↓", L("用户"), L("主机"), L("协议"),
+                      L("结果"), L("时长"), L("已保存")]
         for (i, cid) in colIDs.enumerated() {
             let c = NSTableColumn(identifier: .init(cid))
             c.title = titles[i]
@@ -127,7 +127,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         retPop.action = #selector(retChanged(_:))
         retPop.setAccessibilityIdentifier("logs-retention")
         placeRight(retPop, w: 96, h: 26)
-        savedBtn = HBtn(L("仅看 Saved"), style: .ghost)
+        savedBtn = HBtn(L("仅看已保存"), style: .ghost)
         savedBtn.onTap = { [weak self] in self?.savedToggled() }
         savedBtn.setAccessibilityIdentifier("logs-saved")
         placeRight(savedBtn, w: savedBtn.intrinsicContentSize.width + 28)
@@ -187,7 +187,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let wrap = NSView()
             let b = VIconBtn(icon: "bookmark", kind: .bm)
             b.bmOn = e.saved
-            b.toolTip = e.saved ? L("取消 Saved") : L("标记 Saved")
+            b.toolTip = e.saved ? L("取消已保存") : L("标记为已保存")
             b.onTap = { [weak self] in self?.toggleSaved(id: e.id) }
             b.setAccessibilityIdentifier("log-saved")
             b.translatesAutoresizingMaskIntoConstraints = false
@@ -241,7 +241,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private func sortToggled() {
         desc.toggle()
         card.table.tableColumns[0].headerCell.stringValue =
-            desc ? "Date ↓" : "Date ↑"
+            L("日期") + (desc ? " ↓" : " ↑")
         card.table.headerView?.needsDisplay = true
         reload()
     }

@@ -105,7 +105,7 @@ final class Palette: NSView, NSTextFieldDelegate {
                                            tint: Theme.dyn("text3")))
         ic.translatesAutoresizingMaskIntoConstraints = false
         field.placeholderString =
-            L("搜索主机、页面、Snippet 或命令…")
+            L("搜索主机、页面、代码片段或命令…")
         field.font = .systemFont(ofSize: 14.5)
         field.isBezeled = false
         field.drawsBackground = false
@@ -208,7 +208,7 @@ final class Palette: NSView, NSTextFieldDelegate {
         for (i, sec) in kSections.enumerated() {
             let label = sec.title
             out.append(PalItem(kind: .section, icon: sec.icon,
-                title: label, sub: L("Vault 页面"),
+                title: label, sub: L("保险库页面"),
                 kw: "\(label) \(sec.id)", id: "\(i)", ord: ord))
             ord += 1
         }
@@ -228,24 +228,24 @@ final class Palette: NSView, NSTextFieldDelegate {
             let body = hb_obj_get_str(s, "body").str
             out.append(PalItem(kind: .snippet, icon: "braces",
                 title: title.isEmpty ? "snippet" : title,
-                sub: L("发送 Snippet"), kw: "\(title) \(body)",
+                sub: L("发送代码片段"), kw: "\(title) \(body)",
                 id: hb_obj_id(s).str, ord: ord))
             ord += 1
         }
         // 4. commands（对齐 linux PAL_CMD 组 + workspace 子命令）
         let cmds: [(String, String, String, String, String)] = [
-            ("terminal", L("Local 终端"), L("命令"),
-             L("Local 终端 local terminal"), "local"),
-            ("cols", L("Workspace 分屏…"), L("命令"),
-             L("Workspace 分屏 workspace split panes"), "workspace"),
+            ("terminal", L("本地终端"), L("命令"),
+             L("本地终端 local terminal"), "local"),
+            ("cols", L("工作区分屏…"), L("命令"),
+             L("工作区分屏 workspace split panes"), "workspace"),
             ("clock", L("导出连接日志 CSV"), L("命令"),
              L("导出连接日志 CSV export logs csv"), "export-logs"),
             ("palette", L("外观与终端"), L("命令"),
              L("外观与终端 appearance settings theme"), "appearance"),
             ("broadcast", L("切换输入广播"), L("命令"),
              L("切换输入广播 broadcast input 广播"), "broadcast"),
-            ("focus", L("Focus 模式"), L("命令"),
-             L("Focus 模式 focus mode 专注"), "focus"),
+            ("focus", L("专注模式"), L("命令"),
+             L("专注模式 focus mode 专注"), "focus"),
         ]
         for c in cmds {
             out.append(PalItem(kind: .cmd, icon: c.0, title: c.1,

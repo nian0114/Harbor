@@ -16,10 +16,12 @@ ALLOWLIST = [
      'secret-prompt detection keyword, matched against terminal text'),
     ('core/src/session.c', '"口令"',
      'secret-prompt detection keyword, matched against terminal text'),
-    ('linux/src/hb-settings-view.c', '"中文"',
+    ('linux/src/hb-settings-view.c', '"简体中文"',
      'language autonym, shown untranslated like "English"'),
     ('macos/Sources/Harbor/AppearancePanel.swift', '"简体中文"',
      'language autonym, shown untranslated like "English"'),
+    ('macos/Tests/HarborAppTests/LanguageSettingsTests.swift', '"简体中文"',
+     'language autonym assertion mirroring AppearancePanel language menu'),
     ('core/src/ssh.c', '"密码"',
      'kbi password-prompt detection keyword, matched against server text'),
     ('macos/Sources/HarborKit/PaletteRank.swift', '"全局"',
@@ -73,11 +75,10 @@ def scan(src):
 WRAP_MACROS = ('_', 'N_', 'HB_TR', 'HB_N_', 'ngettext',
                'Q_', 'C_', 'g_dgettext', 'dgettext', 'gettext',
                'L',)  # L() = macOS Swift NSLocalizedString 封装
+C_CATALOG_MACROS = ('_', 'N_', 'HB_TR', 'HB_N_', 'ngettext')
 
-def wrapped(src, s):
-    """True if chain start s sits inside a wrap-macro call: walk back to
-    the '(' that opens the enclosing call at paren depth 0 and check the
-    identifier before it."""
+def enclosing_macro(src, s):
+    """Return the enclosing call macro name at paren depth 0, or None."""
     j, depth = s - 1, 0
     while j >= 0:
         c = src[j]
@@ -91,10 +92,14 @@ def wrapped(src, s):
                 e = k + 1
                 while k >= 0 and (src[k].isalnum() or src[k] == '_'):
                     k -= 1
-                return src[k+1:e] in WRAP_MACROS
+                return src[k+1:e]
             depth -= 1
         j -= 1
-    return False
+    return None
+
+def wrapped(src, s):
+    """True if chain start s sits inside a wrap-macro call."""
+    return enclosing_macro(src, s) in WRAP_MACROS
 
 def chains(src, spans):
     out, cur = [], []
@@ -160,38 +165,63 @@ def main():
 # en.strings generation in build-macos-app.sh.
 
 L_CALL = re.compile(r'\bL\(')
-L_LIT  = re.compile(r'\bL\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
+L_LIT  = re.compile(
+    r'\bL\(\s*("(?:[^"\\]|\\.)*"(?:\s*\+\s*"(?:[^"\\]|\\.)*")*)\s*\)')
+LIT_PART = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+def unquote_c(t):
+    return re.sub(
+        r'\\(.)',
+        lambda m: {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}.get(
+            m.group(1), m.group(1)),
+        t[1:-1])
 
 def enpo_msgstrs(path):
-    """Parse po/en.po → {msgid: msgstr} honouring continuation lines."""
+    """Parse po/en.po → {msgid: msgstr} honouring continuation lines,
+    and return all translated msgstr values for CJK-leak checks."""
     out = {}
+    all_strs = []
     cur_key = cur_val = None
+    cur_all = []
     field = None
-    def unq(t):
-        return re.sub(r'\\(.)', lambda m: {'n':'\n','t':'\t','"':'"','\\':'\\'}.get(m.group(1), m.group(1)), t[1:-1])
+    def flush():
+        nonlocal cur_key, cur_val, cur_all
+        if cur_key is not None:
+            out[cur_key] = cur_val
+            for v in cur_all:
+                if cur_key:
+                    all_strs.append((cur_key, v))
+        cur_key = cur_val = None
+        cur_all = []
     for line in path.read_text().splitlines():
         if line.startswith('msgid_plural'):
             field = 'plural'
         elif line.startswith('msgid '):
-            if cur_key is not None:
-                out[cur_key] = cur_val
-            cur_key, cur_val = unq(line[6:].strip()), None
+            flush()
+            cur_key, cur_val = unquote_c(line[6:].strip()), None
             field = 'id'
         elif line.startswith('msgstr['):
+            v = unquote_c(line[line.index(']') + 1:].strip())
             if cur_val is None:
-                cur_val = unq(line[line.index(']') + 1:].strip())
+                cur_val = v
+            cur_all.append(v)
             field = 'str'
         elif line.startswith('msgstr '):
-            cur_val = unq(line[7:].strip()); field = 'str'
+            v = unquote_c(line[7:].strip())
+            cur_val = v
+            cur_all.append(v)
+            field = 'str'
         elif line.startswith('"') and field == 'str':
-            cur_val = (cur_val or '') + unq(line.strip())
+            piece = unquote_c(line.strip())
+            cur_val = (cur_val or '') + piece
+            if cur_all:
+                cur_all[-1] += piece
         elif line.startswith('"') and field == 'id':
-            cur_key += unq(line.strip())
+            cur_key += unquote_c(line.strip())
         elif not line.startswith('#') and line.strip():
             field = None
-    if cur_key is not None:
-        out[cur_key] = cur_val
-    return out
+    flush()
+    return out, all_strs
 
 def check_macos_catalog(root):
     bad = []
@@ -214,16 +244,17 @@ def check_macos_catalog(root):
         rel = str(p.relative_to(root))
         src = p.read_text()
         for m in L_LIT.finditer(src):
-            lit = m.group(1)
-            if '\\(' in lit:
+            parts = LIT_PART.findall(m.group(1))
+            if any('\\(' in part for part in parts):
                 bad.append((rel, lineno(src, m.start()),
                             'L() argument contains \\(...) interpolation — '
                             'use String(format: L("…"), …)'))
                 continue
+            lit = ''.join(parts)
             msgids.add((rel, lineno(src, m.start()),
                         lit.replace('\\"', '"').replace('\\\\', '\\')
                            .replace('\\n', '\n')))
-    en = enpo_msgstrs(root / 'po' / 'en.po')
+    en, all_strs = enpo_msgstrs(root / 'po' / 'en.po')
     seen = set()
     for rel, ln, mid in sorted(msgids):
         if mid in seen:
@@ -232,12 +263,35 @@ def check_macos_catalog(root):
         if mid not in en or not en[mid]:
             bad.append((rel, ln,
                         f'macOS msgid untranslated in po/en.po: {mid!r}'))
+    # C (linux/src + core/src) gettext catalog check
+    c_seen = set()
+    for sub in ('linux/src', 'core/src'):
+        for p in sorted((root / sub).glob('*.c')):
+            rel = str(p.relative_to(root))
+            src = p.read_text()
+            for ch in chains(src, list(scan(src))):
+                s0 = ch[0][0]
+                if enclosing_macro(src, s0) not in C_CATALOG_MACROS:
+                    continue
+                mid = ''.join(unquote_c(src[a:b]) for a, b in ch)
+                if mid in c_seen:
+                    continue
+                c_seen.add(mid)
+                if mid not in en or not en[mid]:
+                    bad.append((rel, lineno(src, s0),
+                                f'C msgid untranslated in po/en.po: {mid!r}'))
+    # English catalog must not leak CJK characters
+    for mid, val in all_strs:
+        if CJK.search(val):
+            bad.append(('po/en.po', 0,
+                        f'CJK character in English msgstr for {mid!r}: {val!r}'))
     for rel, ln, text in bad:
         print(f'{rel}:{ln}: {text}')
     if bad:
-        print(f'{len(bad)} macOS i18n problem(s)', file=sys.stderr)
+        print(f'{len(bad)} catalog i18n problem(s)', file=sys.stderr)
         return 1
     print(f'macOS catalog: {len(seen)} L() msgids all translated in en.po')
+    print(f'C catalog: {len(c_seen)} gettext msgids all translated in en.po')
     return 0
 
 if __name__ == '__main__':

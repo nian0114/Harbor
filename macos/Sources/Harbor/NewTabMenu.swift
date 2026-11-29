@@ -10,8 +10,8 @@ final class NewTabMenu: NSObject {
         self.window = window
         super.init()
         menu.autoenablesItems = false
-        add(L("Local 终端"), id: "new-tab-local", action: #selector(local))
-        add(L("新建 Workspace…"), id: "new-tab-workspace", action: #selector(workspace))
+        add(L("本地终端"), id: "new-tab-local", action: #selector(local))
+        add(L("新建工作区…"), id: "new-tab-workspace", action: #selector(workspace))
         menu.addItem(.separator())
         let store = HostStore(); store.reload()
         let hosts = store.hosts.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
@@ -41,7 +41,7 @@ final class NewTabMenu: NSObject {
             menu.addItem(parent)
         }
         menu.addItem(.separator())
-        let serial = NSMenuItem(title: L("Serial（P2，暂不支持）"), action: nil, keyEquivalent: "")
+        let serial = NSMenuItem(title: L("串口（P2，暂不支持）"), action: nil, keyEquivalent: "")
         serial.isEnabled = false
         serial.identifier = NSUserInterfaceItemIdentifier("new-tab-serial")
         menu.addItem(serial)

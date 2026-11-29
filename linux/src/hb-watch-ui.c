@@ -1052,7 +1052,7 @@ void hb_watch_ui_open(const HbWatchUiOps *ops)
                                   (gpointer)&d->ops.apply_ud);
 
     title = g_strdup_printf(_("会话监控 · %s"),
-                            ops->is_ssh ? "SSH" : _("Local"));
+                            ops->is_ssh ? "SSH" : _("本地"));
     dlg = hb_modal_new(title, &body, &foot);
     g_free(title);
     d->dlg = dlg;
@@ -1063,7 +1063,7 @@ void hb_watch_ui_open(const HbWatchUiOps *ops)
         GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         GtkWidget *t = gtk_label_new(NULL);
         GtkWidget *s = gtk_label_new(
-            _("命中完成信号 → Tab 角标 + 通知中心 + 系统通知"));
+            _("命中完成信号 → 标签页角标 + 通知中心 + 系统通知"));
         GtkWidget *sw = gtk_switch_new();
         gtk_label_set_markup(GTK_LABEL(t), _("<b>启用完成监控</b>"));
         gtk_label_set_xalign(GTK_LABEL(t), 0);
@@ -1165,7 +1165,7 @@ void hb_watch_ui_open(const HbWatchUiOps *ops)
             hb_obj_free(o);
         }
         gtk_box_append(GTK_BOX(body),
-            switch_row(_("聚焦本 Tab 时免打扰"),
+            switch_row(_("聚焦本标签页时免打扰"),
                        _("仅更新角标，不弹系统通知"), &sw1));
         gtk_switch_set_active(GTK_SWITCH(sw1), fdnd);
         g_signal_connect(sw1, "notify::active",

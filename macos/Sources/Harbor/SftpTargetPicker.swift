@@ -58,7 +58,7 @@ final class SftpTargetPicker {
             }
             document.addSubview(button)
         }
-        row("Local · " + NSHomeDirectory(), subtitle: L("本机文件系统"), os: "local", target: .local, index: 0)
+        row(L("本地") + " · " + NSHomeDirectory(), subtitle: L("本机文件系统"), os: "local", target: .local, index: 0)
         for (index, host) in hosts.enumerated() {
             row(host.label, subtitle: L("SSH · SFTP 子系统"), os: host.os.isEmpty ? "generic" : host.os,
                 target: .ssh(host.id), index: index + 1)

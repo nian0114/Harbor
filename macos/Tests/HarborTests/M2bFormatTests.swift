@@ -129,8 +129,8 @@ final class M2bFormatTests: XCTestCase {
         XCTAssertEqual(KnownFormat.hostDisp("example.com"), "example.com")
         let h = "|1|salt==|hash=="
         let d = KnownFormat.hostDisp(h)
-        XCTAssertTrue(d.hasPrefix(L("（hashed）") + "|1|"))
+        XCTAssertTrue(d.hasPrefix(L("（已哈希）") + "|1|"))
         XCTAssertTrue(d.hasSuffix("…"))
-        XCTAssertEqual(d, L("（hashed）") + String(h.prefix(12)) + "…")
+        XCTAssertEqual(d, L("（已哈希）") + String(h.prefix(12)) + "…")
     }
 }

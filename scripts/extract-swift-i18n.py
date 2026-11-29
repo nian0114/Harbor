@@ -10,7 +10,9 @@ interpolation/non-literals are reported on stderr and exit non-zero.
 import re, sys, pathlib
 
 L_CALL = re.compile(r'\bL\(')
-L_LIT = re.compile(r'\bL\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
+L_LIT = re.compile(
+    r'\bL\(\s*("(?:[^"\\]|\\.)*"(?:\s*\+\s*"(?:[^"\\]|\\.)*")*)\s*\)')
+LIT_PART = re.compile(r'"((?:[^"\\]|\\.)*)"')
 
 def main():
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '.')
@@ -25,11 +27,12 @@ def main():
                 errs.append(f'{rel}:{src.count(chr(10),0,m.start())+1}: '
                             'L() argument is not a string literal')
         for m in L_LIT.finditer(src):
-            lit = m.group(1)
+            parts = LIT_PART.findall(m.group(1))
             ln = src.count('\n', 0, m.start()) + 1
-            if '\\(' in lit:
+            if any('\\(' in part for part in parts):
                 errs.append(f'{rel}:{ln}: L() contains interpolation')
                 continue
+            lit = ''.join(parts)
             found.setdefault(lit, f'{rel}:{ln}')
     for e in errs:
         print(e, file=sys.stderr)

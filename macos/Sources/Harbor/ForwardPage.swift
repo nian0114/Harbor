@@ -49,7 +49,7 @@ final class ForwardPage: NSView {
         rowsBox.addArrangedSubview(card)
         card.widthAnchor.constraint(
             equalTo: rowsBox.widthAnchor, constant: -36).isActive = true
-        let hint = vHintBox(L("VNC / RDP 主机勾选「SSH 隧道」后会自动创建临时 Local 规则：本机随机端口 → 服务器回环 127.0.0.1:3389/5901，桌面会话关闭即拆除（FR-07）。"))
+        let hint = vHintBox(L("VNC / RDP 主机勾选「SSH 隧道」后会自动创建临时本地规则：本机随机端口 → 服务器回环 127.0.0.1:3389/5901，桌面会话关闭即拆除（FR-07）。"))
         hint.translatesAutoresizingMaskIntoConstraints = false
         rowsBox.addArrangedSubview(hint)
         hint.widthAnchor.constraint(
@@ -79,7 +79,7 @@ final class ForwardPage: NSView {
 
     // ---------- 工具栏 ----------
     private func buildBar() {
-        let split = VSplit("New forwarding", icon: "plus")
+        let split = VSplit(L("新建转发"), icon: "plus")
         split.main.onTap = { [weak self] in self?.onNew() }
         split.entries = [
             VMenuEntry(L("新建规则")) { [weak self] in self?.onNew() },
@@ -366,7 +366,7 @@ final class ForwardPage: NSView {
     }
     private func openForm(obj: OpaquePointer?) {
         guard let w = window else { return }
-        let modal = HModal(title: obj == nil ? L("New forwarding") : L("Edit forwarding"))
+        let modal = HModal(title: obj == nil ? L("新建转发") : L("编辑转发"))
         let form = ForwardForm(frame: .zero)
         form.install(in: modal)
         if let obj { form.fill(obj) }

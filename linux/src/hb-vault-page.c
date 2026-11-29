@@ -16,12 +16,12 @@
 
 /* 与 prototype SECTIONS 顺序/标签一致；icon 为 P 表键，"{ }" 走 mono glyph */
 static const struct { const char *id, *label, *icon, *fr; } SECTIONS[] = {
-    { "hosts",       N_("Hosts"),          "grid",      NULL     },
-    { "keys",        N_("Keychain"),       "key",       "FR-04"  },
-    { "fwd",         N_("Port Forwarding"),"fwd",       "FR-11"  },
-    { "snippets",    N_("Snippets"),       "{ }",       "FR-17"  },
-    { "known_hosts", N_("Known Hosts"),    "shield",    "FR-05"  },
-    { "logs",        N_("Logs"),           "clock",     "FR-16"  },
+    { "hosts",       N_("主机"),            "grid",      NULL     },
+    { "keys",        N_("密钥链"),          "key",       "FR-04"  },
+    { "fwd",         N_("端口转发"),        "fwd",       "FR-11"  },
+    { "snippets",    N_("代码片段"),        "{ }",       "FR-17"  },
+    { "known_hosts", N_("已知主机"),        "shield",    "FR-05"  },
+    { "logs",        N_("日志"),            "clock",     "FR-16"  },
     { "share",       N_("共享会话"),        "broadcast", "FR-14"  },
     { "appearance",  N_("外观与终端"),      "palette",   "FR-13"  },
     { "account",     N_("账号与同步"),      "cloud",     "FR-19"  },
@@ -122,7 +122,7 @@ GtkWidget *hb_vault_page_hosts_view(HbVaultPage *vp)
 
 static GtkWidget *build_sidebar(HbVaultPage *vp)
 {
-    GtkWidget *sb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    GtkWidget *sb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     size_t i;
     GtkWidget *sep, *chip, *av, *vb, *n, *s;
 

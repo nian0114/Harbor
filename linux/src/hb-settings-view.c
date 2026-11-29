@@ -236,23 +236,27 @@ static const char *cur_lang(const HbSettingsView *v)
     return s < G_N_ELEMENTS(LANG_IDS) ? LANG_IDS[s] : "system";
 }
 
+static const char *normalize_lang(const char *lang)
+{
+    if (!lang || !*lang || !g_ascii_strcasecmp(lang, "system"))
+        return "system";
+    if (!g_ascii_strcasecmp(lang, "en") ||
+        !g_ascii_strncasecmp(lang, "en_", 3) ||
+        !g_ascii_strncasecmp(lang, "en-", 3))
+        return "en";
+    if (!g_ascii_strcasecmp(lang, "zh") ||
+        !g_ascii_strncasecmp(lang, "zh_", 3) ||
+        !g_ascii_strncasecmp(lang, "zh-", 3))
+        return "zh_CN";
+    return "system";
+}
+
 static void on_restart_clicked(GtkButton *b, gpointer ud)
 {
-    HbSettingsView *v = ud;
-    char *exe = g_file_read_link("/proc/self/exe", NULL);
     (void)b;
-    if (exe) {
-        char *argv[] = { exe, NULL };
-        GError *err = NULL;
-        if (g_spawn_async(NULL, argv, NULL, G_SPAWN_DEFAULT,
-                          NULL, NULL, NULL, &err)) {
-            g_application_quit(g_application_get_default());
-        } else {
-            hb_toast(GTK_WIDGET(v), err->message);
-            g_clear_error(&err);
-        }
-        g_free(exe);
-    }
+    (void)ud;
+    hb_opt_restart = 1;
+    g_application_quit(g_application_get_default());
 }
 
 static void on_lang_dd(GtkDropDown *dd, GParamSpec *ps, gpointer ud)
@@ -269,8 +273,9 @@ static void on_lang_dd(GtkDropDown *dd, GParamSpec *ps, gpointer ud)
 void hb_settings_view_lang_dev(HbSettingsView *v, const char *id)
 {
     size_t i;
+    const char *norm = normalize_lang(id);
     for (i = 0; i < G_N_ELEMENTS(LANG_IDS); i++)
-        if (!strcmp(LANG_IDS[i], id))
+        if (!strcmp(LANG_IDS[i], norm))
             gtk_drop_down_set_selected(GTK_DROP_DOWN(v->lang_dd),
                                      (guint)i);
 }
@@ -435,7 +440,7 @@ static void refresh(HbSettingsView *v)
         lang = hb_obj_get_str(o, "language");
     }
     if (!uit || !*uit) uit = "light";
-    if (!lang || !*lang) lang = "system";
+    lang = normalize_lang(lang);
     if (!theme || !*theme) theme = "harbor";
     if (!family || !*family) family = "Monospace";
 
@@ -713,7 +718,7 @@ static GtkWidget *build_preview(HbSettingsView *v)
         gtk_widget_set_hexpand(sp2, TRUE);
         gtk_box_append(GTK_BOX(st), sp2);
     }
-    mt = gtk_label_new(_("scrollback 10,000 行"));
+    mt = gtk_label_new(_("回滚 10,000 行"));
     gtk_box_append(GTK_BOX(st), mt);
     gtk_box_append(GTK_BOX(view), st);
 
@@ -1079,7 +1084,7 @@ static void hb_settings_view_init(HbSettingsView *v)
                          G_CALLBACK(on_dd_changed), v);
         row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-        t = gtk_label_new(_("Scrollback"));
+        t = gtk_label_new(_("回滚行数"));
         gtk_label_set_xalign(GTK_LABEL(t), 0);
         gtk_widget_add_css_class(t, "sl-title");
         gtk_box_append(GTK_BOX(col), t);
@@ -1131,7 +1136,7 @@ static void hb_settings_view_init(HbSettingsView *v)
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         GtkWidget *trow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-        GtkWidget *t = gtk_label_new(_("Autocomplete"));
+        GtkWidget *t = gtk_label_new(_("自动补全"));
         GtkWidget *beta = gtk_label_new("BETA");
         GtkWidget *s = gtk_label_new(_("即将推出"));
         GtkWidget *sw = gtk_switch_new();
@@ -1185,7 +1190,7 @@ static void hb_settings_view_init(HbSettingsView *v)
         gtk_widget_add_css_class(hint, "plain");
         gtk_box_append(GTK_BOX(hint), hb_icon_new("info", 14));
         txt = gtk_label_new(
-            _("设置保存在本机 Vault；账号同步上线后随 E2EE 同步到其它设备。"));
+            _("设置保存在本机保险库；账号同步上线后随 E2EE 同步到其它设备。"));
         gtk_label_set_wrap(GTK_LABEL(txt), TRUE);
         gtk_label_set_xalign(GTK_LABEL(txt), 0);
         gtk_box_append(GTK_BOX(hint), txt);
@@ -1231,7 +1236,7 @@ static void hb_settings_view_init(HbSettingsView *v)
         gtk_widget_set_hexpand(col, TRUE);
         gtk_box_append(GTK_BOX(row), col);
         {
-            const char *lbls[] = { _("跟随系统"), "中文", "English", NULL };
+            const char *lbls[] = { _("跟随系统"), "简体中文", "English", NULL };
             v->lang_dd = gtk_drop_down_new_from_strings(
                 (const char * const *)lbls);
         }

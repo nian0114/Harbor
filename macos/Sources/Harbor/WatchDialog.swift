@@ -27,7 +27,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         guard let leaf else { release(); return }
         let a = NSAlert()
         a.messageText = L("会话监控 · ") + (leaf.isSSHLeaf ? "SSH"
-                                                         : L("Local"))
+                                                         : L("本地"))
         a.addButton(withTitle: L("完成"))
         let acc = NSView()
         acc.translatesAutoresizingMaskIntoConstraints = false
@@ -48,7 +48,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
         // -- 启用开关 --
         col.addArrangedSubview(switchRow(
             L("启用完成监控"),
-            L("命中完成信号 → Tab 角标 + 通知中心 + 系统通知"),
+            L("命中完成信号 → 标签页角标 + 通知中心 + 系统通知"),
             on: leaf.watchOn, id: "watch-enabled") { [weak self, weak leaf] on in
                 leaf?.watchOn = on
                 leaf?.applyWatch()
@@ -121,7 +121,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate {
 
         // -- 全局开关 --
         col.addArrangedSubview(switchRow(
-            L("聚焦本 Tab 时免打扰"),
+            L("聚焦本标签页时免打扰"),
             L("仅更新角标，不弹系统通知"),
             on: WatchSettings.bool_("watch_focus_dnd", true), id: "watch-focus-dnd") { on in
                 WatchSettings.save("watch_focus_dnd", bool: on)

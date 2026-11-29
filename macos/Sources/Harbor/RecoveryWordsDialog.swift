@@ -24,7 +24,7 @@ final class RecoveryWordsDialog {
             self.feedback.stringValue = L("请先离线保存恢复码，并完成三词确认。")
             return false
         }
-        modal.addBody(vHintBox(L("忘记密码时，恢复码是找回 Vault 的唯一途径（服务端零知识，无法帮你重置）。请离线抄写保存。")))
+        modal.addBody(vHintBox(L("忘记密码时，恢复码是找回保险库的唯一途径（服务端零知识，无法帮你重置）。请离线抄写保存。")))
         wordBox.setWords(words); modal.addBody(wordBox)
         feedback.setAccessibilityIdentifier("recovery-feedback")
         modal.addBody(feedback)

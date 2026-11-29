@@ -123,8 +123,8 @@ static void on_notify(HbTerminal *t, const char *title, const char *body,
             hb_obj_free(o);
         }
         if (host_only)
-            hb_notify_post("info", _("终端通知 · Local"),
-                           _("Local 上的任务有新通知"), NULL);
+            hb_notify_post("info", _("终端通知 · 本地"),
+                           _("本地终端上的任务有新通知"), NULL);
         else
             hb_notify_post("info", title, body ? body : "", NULL);
     }
@@ -204,7 +204,7 @@ static void on_share_btn(GtkButton *b, gpointer ud)
     (void)b;
     if (!p->sess) return;
     hb_share_dialog_present(GTK_WIDGET(p), p->sess,
-                            p->disp_title ? p->disp_title : _("Local"),
+                            p->disp_title ? p->disp_title : _("本地"),
                             "localhost");
 }
 
@@ -232,7 +232,7 @@ static void on_session_ev(HbTerminal *t, const hb_sess_event *ev,
     HbTermPage *p = ud;
     (void)t;
     if (ev->type == HB_SESS_EV_WATCH && ev->watch && p->tab_id)
-        hb_watch_route(GTK_WIDGET(p), p->tab_id, _("Local"), ev->watch);
+        hb_watch_route(GTK_WIDGET(p), p->tab_id, _("本地"), ev->watch);
     else if (ev->type == HB_SESS_EV_COMMAND && ev->text && *ev->text)
         /* FR-08 shell history：host_id NULL = 本地（密码已被会话过滤） */
         hb_vault_history_add(hb_store_vault(p->store), NULL, ev->text);
@@ -334,7 +334,7 @@ static void apply_settings(HbTermPage *p)
             num[j++] = raw[i++];
         }
         num[j] = 0;
-        txt = g_strdup_printf(_("scrollback %s 行"), num);
+        txt = g_strdup_printf(_("回滚 %s 行"), num);
         gtk_label_set_label(GTK_LABEL(p->st_sb), txt);
         g_free(txt);
     }
@@ -378,7 +378,7 @@ static GtkWidget *build_toolbar(HbTermPage *p)
     {
         GtkWidget *fb = gtk_button_new();
         gtk_widget_add_css_class(fb, "tbtn");
-        gtk_widget_set_tooltip_text(fb, _("在 scrollback 中搜索 (Ctrl+Shift+F)"));
+        gtk_widget_set_tooltip_text(fb, _("在回滚历史中搜索 (Ctrl+Shift+F)"));
         gtk_button_set_child(GTK_BUTTON(fb), hb_icon_new("search", 13));
         g_signal_connect(fb, "clicked",
                          G_CALLBACK(on_find_btn), p);
@@ -634,7 +634,7 @@ static HbTerminal *sp_terminal(HbSessionPage *sp)
 static const char *sp_title(HbSessionPage *sp)
 {
     HbTermPage *p = HB_TERM_PAGE(sp);
-    return p->disp_title ? p->disp_title : _("Local");
+    return p->disp_title ? p->disp_title : _("本地");
 }
 
 static const char *sp_icon(HbSessionPage *sp)

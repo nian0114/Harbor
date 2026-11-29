@@ -24,13 +24,13 @@ public let SC_M_CTRL: UInt = 8
 public enum ShortcutTable {
     /// 默认表。tab-n（⌘1…9）家族固定不可改（同 linux）。每 id 的首行
     /// 是菜单展示绑定；其余行走隐藏菜单项，同样可改。
-    public static let rows: [ShortcutRow] = [
+    public static var rows: [ShortcutRow] { [
         ShortcutRow("palette",    "k",     SC_M_CMD, L("命令面板")),
         ShortcutRow("find",       "f",     SC_M_CMD, L("在终端中查找…")),
         ShortcutRow("new-local",  "t",     SC_M_CMD, L("新建本地标签页")),
         ShortcutRow("close-tab",  "w",     SC_M_CMD, L("关闭标签页")),
-        ShortcutRow("close-pane", "w",     SC_M_CMD|SC_M_SHIFT, L("关闭当前 Pane")),
-        ShortcutRow("new-workspace", "w",  SC_M_CMD|SC_M_OPT, L("新建 Workspace…")),
+        ShortcutRow("close-pane", "w",     SC_M_CMD|SC_M_SHIFT, L("关闭当前窗格")),
+        ShortcutRow("new-workspace", "w",  SC_M_CMD|SC_M_OPT, L("新建工作区…")),
         ShortcutRow("tab-next",   "]",     SC_M_CMD|SC_M_SHIFT, L("下一个标签页")),
         ShortcutRow("tab-prev",   "[",     SC_M_CMD|SC_M_SHIFT, L("上一个标签页")),
         ShortcutRow("tab-next",   "tab",   SC_M_CTRL, L("下一个标签页")),
@@ -38,16 +38,16 @@ public enum ShortcutTable {
         ShortcutRow("split-right","d",     SC_M_CMD|SC_M_SHIFT, L("向右分屏")),
         ShortcutRow("split-down", "e",     SC_M_CMD|SC_M_SHIFT, L("向下分屏")),
         ShortcutRow("broadcast",  "b",     SC_M_CMD|SC_M_SHIFT, L("输入广播")),
-        ShortcutRow("focus-mode", "m",     SC_M_CMD|SC_M_SHIFT, L("Focus 模式")),
-        ShortcutRow("pane-left",  "left",  SC_M_CMD|SC_M_OPT, L("焦点移到左侧 Pane")),
-        ShortcutRow("pane-right", "right", SC_M_CMD|SC_M_OPT, L("焦点移到右侧 Pane")),
-        ShortcutRow("pane-up",    "up",    SC_M_CMD|SC_M_OPT, L("焦点移到上方 Pane")),
-        ShortcutRow("pane-down",  "down",  SC_M_CMD|SC_M_OPT, L("焦点移到下方 Pane")),
+        ShortcutRow("focus-mode", "m",     SC_M_CMD|SC_M_SHIFT, L("专注模式")),
+        ShortcutRow("pane-left",  "left",  SC_M_CMD|SC_M_OPT, L("焦点移到左侧窗格")),
+        ShortcutRow("pane-right", "right", SC_M_CMD|SC_M_OPT, L("焦点移到右侧窗格")),
+        ShortcutRow("pane-up",    "up",    SC_M_CMD|SC_M_OPT, L("焦点移到上方窗格")),
+        ShortcutRow("pane-down",  "down",  SC_M_CMD|SC_M_OPT, L("焦点移到下方窗格")),
         ShortcutRow("font-plus",  "=",     SC_M_CMD, L("放大字体")),
         ShortcutRow("font-minus", "-",     SC_M_CMD, L("缩小字体")),
         ShortcutRow("font-reset", "0",     SC_M_CMD, L("实际大小")),
-        ShortcutRow("tab-n",      "1",     SC_M_CMD, L("跳到标签 N（1=Vault）")),
-    ]
+        ShortcutRow("tab-n",      "1",     SC_M_CMD, L("跳到标签页 N（1=保险库）")),
+    ] }
 
     public static func editable(_ idx: Int) -> Bool {
         idx >= 0 && idx < rows.count && rows[idx].id != "tab-n"

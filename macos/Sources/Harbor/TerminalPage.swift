@@ -129,7 +129,7 @@ class TermTab: NSObject {
     var wsBarTitle: String {
         let sh = (ProcessInfo.processInfo.environment["SHELL"]
             as NSString?)?.lastPathComponent ?? "zsh"
-        return "Local · \(sh)"
+        return "\(L("本地")) · \(sh)"
     }
     /// pane-head 文案（prototype：name · ssh, user）。
     var wsHeadTitle: String { wsBarTitle }
@@ -376,7 +376,7 @@ final class WsTab: TermTab {
     }
     override var sessionListDetail: String {
         if ws.paneCount == 1 { return ws.focusedLeaf?.sessionListDetail ?? sessionListState.label }
-        let mode = ws.broadcast ? L("Broadcast 开") : L("独立输入")
+        let mode = ws.broadcast ? L("广播 开") : L("独立输入")
         return String(format: L("%d 分屏 · %@"), ws.paneCount, mode) + " · " + sessionListState.label
     }
     override var sessionListIcon: String { ws.focusedLeaf?.sessionListIcon ?? "local" }
@@ -403,7 +403,7 @@ final class WsTab: TermTab {
                        frac: 1.0 / Float(leaves.count - i + 1))
         }
         if let first = ws.leafById(leaves[0].wsLeafId) { ws.focus(first, grab: false) }
-        super.init(title: L("Workspace"), view: ws.view)
+        super.init(title: L("工作区"), view: ws.view)
         ws.tab = self
         iconName = leaves.count > 1 ? "cols" : nil
         syncFromWorkspace()
@@ -456,7 +456,7 @@ final class WsTab: TermTab {
         session = f?.session
         statusDot = f?.statusDot ?? Theme.dotPend
         if ws.paneCount > 1 {
-            title = L("Workspace")
+            title = L("工作区")
             iconName = "cols"
         } else {
             title = f?.title ?? title

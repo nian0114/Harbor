@@ -57,7 +57,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let syncHint = vHintBox(L("保存后凭据将经 E2EE 同步到你的所有设备（FR-11）。"))
     private var chromeBuilt = false
 
-    init(frame: NSRect, title: String = "New host") {
+    init(frame: NSRect, title: String = L("新建主机")) {
         self.modalTitle = title
         super.init(frame: frame)
         portF.stringValue = "22"
@@ -284,7 +284,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         // 第 1 行：类型 | 别名
         let prevSel = protoP.indexOfSelectedItem
         protoP.removeAllItems()
-        protoP.addItems(withTitles: protocols.map { $0 == "local" ? "Local" : $0.uppercased() })
+        protoP.addItems(withTitles: protocols.map { $0 == "local" ? L("本地") : $0.uppercased() })
         protoP.selectItem(at: max(0, prevSel))
         protoP.target = self; protoP.action = #selector(protoChanged)
         protoP.setAccessibilityIdentifier("hf-proto")
@@ -455,8 +455,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private func buildColorAndTags() {
         let previous = colorP.indexOfSelectedItem
         colorP.removeAllItems()
-        colorP.addItems(withTitles: [L("无"), "red", "orange", "amber",
-                                     "green", "blue", "pink", "purple"])
+        colorP.addItems(withTitles: [L("无"), L("红"), L("橙"), L("琥珀"),
+                                     L("绿"), L("蓝"), L("粉"), L("紫")])
         colorP.selectItem(at: max(0, previous))
         colorP.setAccessibilityIdentifier("hf-color")
         tagsF.setAccessibilityIdentifier("hf-tags")
@@ -479,7 +479,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         viaBox.frame = NSRect(x: pad, y: y, width: w - 134, height: 36)
         content.addSubview(viaBox)
         fwdBtn.target = self; fwdBtn.action = #selector(genFwd)
-        fwdBtn.toolTip = L("创建本机端口 → 此主机端口的 Local 转发，经所选 SSH 主机")
+        fwdBtn.toolTip = L("创建本机端口 → 此主机端口的本地转发，经所选 SSH 主机")
         fwdBtn.frame = NSRect(x: contentW - pad - 126, y: y + 2, width: 126, height: 32)
         fwdBtn.setAccessibilityIdentifier("hf-genfwd")
         content.addSubview(fwdBtn)
@@ -496,7 +496,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let title = vWrappedLabel(L("通过 SSH 隧道连接（回环穿透）"),
             font: .systemFont(ofSize: 13, weight: .bold), token: "text")
         title.setAccessibilityIdentifier("hf-tunnel-title")
-        let sub = vWrappedLabel(L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立 Local 转发"),
+        let sub = vWrappedLabel(L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"),
             font: .systemFont(ofSize: 11.5), token: "text3")
         sub.setAccessibilityIdentifier("hf-tunnel-subtitle")
         labels.addArrangedSubview(title); labels.addArrangedSubview(sub)

@@ -37,7 +37,7 @@ typedef struct {
     HbForwardView *v;
     char          *id;
     GtkWidget     *row;
-    GtkWidget     *bind_l, *traffic_l, *pill;
+    GtkWidget     *bind_l, *traffic_l, *pill, *pill_l;
     GtkWidget     *sw;
     gboolean       sw_hold;    /* 程序化 set_active 期间屏蔽回调 */
 } FwdRow;
@@ -54,10 +54,10 @@ static char *fmt_kind(hb_obj *o, const char **tag_class)
     const char *k = hb_obj_get_str(o, "kind");
     *tag_class = "hb-tag";
     if (k && !strcmp(k, "remote"))
-        return g_strdup(_("Remote"));
+        return g_strdup(_("远程"));
     if (k && !strcmp(k, "dynamic"))
-        return g_strdup(_("Dynamic"));
-    return g_strdup(_("Local"));
+        return g_strdup(_("动态"));
+    return g_strdup(_("本地"));
 }
 
 /* 监听列：local/dynamic "addr:port"；remote "服务器 addr:port"，
@@ -134,7 +134,7 @@ static void set_pill(FwdRow *r, const char *cls, const char *text)
     gtk_widget_remove_css_class(r->pill, "err");
     gtk_widget_remove_css_class(r->pill, "wait");
     gtk_widget_add_css_class(r->pill, cls);
-    gtk_label_set_text(GTK_LABEL(r->pill), text);
+    gtk_label_set_text(GTK_LABEL(r->pill_l), text);
 }
 
 static void update_row(FwdRow *r)
@@ -218,7 +218,7 @@ static gboolean tick_cb(gpointer ud)
             char buf[48];
             snprintf(buf, sizeof buf, _("断开 · %ds 后重连"),
                      st.retry_in_s);
-            gtk_label_set_text(GTK_LABEL(r->pill), buf);
+            gtk_label_set_text(GTK_LABEL(r->pill_l), buf);
             any = TRUE;
         }
     }
@@ -529,6 +529,7 @@ static GtkWidget *build_row(HbForwardView *v, hb_obj *o)
     r->bind_l = gtk_label_new(s);
     gtk_widget_add_css_class(r->bind_l, "mono");
     gtk_label_set_xalign(GTK_LABEL(r->bind_l), 0);
+    gtk_widget_set_margin_start(r->bind_l, 14);
     gtk_widget_set_hexpand(r->bind_l, TRUE);
     gtk_box_append(GTK_BOX(row), r->bind_l);
     add_dclick(r->bind_l, r);
@@ -539,6 +540,7 @@ static GtkWidget *build_row(HbForwardView *v, hb_obj *o)
     l = gtk_label_new(s);
     gtk_widget_add_css_class(l, "mono");
     gtk_label_set_xalign(GTK_LABEL(l), 0);
+    gtk_widget_set_margin_start(l, 14);
     gtk_widget_set_hexpand(l, TRUE);
     gtk_box_append(GTK_BOX(row), l);
     add_dclick(l, r);
@@ -548,6 +550,7 @@ static GtkWidget *build_row(HbForwardView *v, hb_obj *o)
     s = fmt_via(v, o);
     l = gtk_label_new(s);
     gtk_label_set_xalign(GTK_LABEL(l), 0);
+    gtk_widget_set_margin_start(l, 14);
     gtk_widget_set_size_request(l, 150, -1);
     gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_END);
     gtk_box_append(GTK_BOX(row), l);
@@ -558,22 +561,40 @@ static GtkWidget *build_row(HbForwardView *v, hb_obj *o)
     r->traffic_l = gtk_label_new("—");
     gtk_widget_add_css_class(r->traffic_l, "mono");
     gtk_label_set_xalign(GTK_LABEL(r->traffic_l), 0);
+    gtk_widget_set_margin_start(r->traffic_l, 14);
     gtk_widget_set_size_request(r->traffic_l, 170, -1);
     gtk_box_append(GTK_BOX(row), r->traffic_l);
     add_dclick(r->traffic_l, r);
 
-    /* 状态 pill */
-    r->pill = gtk_label_new(_("已停止"));
+    /* 状态 pill（原型：圆点 + 文字，底色包裹内容） */
+    r->pill = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(r->pill, "pill");
     gtk_widget_add_css_class(r->pill, "off");
-    gtk_widget_set_size_request(r->pill, 120, -1);
     gtk_widget_set_halign(r->pill, GTK_ALIGN_START);
-    gtk_box_append(GTK_BOX(row), r->pill);
+    gtk_widget_set_valign(r->pill, GTK_ALIGN_CENTER);
+    {
+        GtkWidget *dot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_add_css_class(dot, "pill-dot");
+        gtk_widget_set_valign(dot, GTK_ALIGN_CENTER);
+        gtk_box_append(GTK_BOX(r->pill), dot);
+    }
+    r->pill_l = gtk_label_new(_("已停止"));
+    gtk_widget_add_css_class(r->pill_l, "pill-txt");
+    gtk_box_append(GTK_BOX(r->pill), r->pill_l);
+    {
+        GtkWidget *cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_size_request(cell, 120, -1);
+        gtk_widget_set_margin_start(cell, 14);
+        gtk_box_append(GTK_BOX(cell), r->pill);
+        gtk_box_append(GTK_BOX(row), cell);
+    }
     add_dclick(r->pill, r);
 
     /* 动作：switch / edit / delete */
     r->sw = gtk_switch_new();
+    gtk_widget_add_css_class(r->sw, "green");
     gtk_widget_set_valign(r->sw, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_start(r->sw, 14);
     g_signal_connect(r->sw, "notify::active", G_CALLBACK(on_sw), r);
     gtk_box_append(GTK_BOX(row), r->sw);
 
@@ -588,6 +609,7 @@ static GtkWidget *build_row(HbForwardView *v, hb_obj *o)
 
     db = gtk_button_new();
     gtk_widget_add_css_class(db, "hb-iconbtn");
+    gtk_widget_add_css_class(db, "del");
     gtk_button_set_child(GTK_BUTTON(db), hb_icon_new("trash", 13));
     gtk_widget_set_tooltip_text(db, _("删除规则"));
     g_object_set_data_full(G_OBJECT(db), "rid",
@@ -623,7 +645,7 @@ static GtkWidget *build_head(void)
     for (i = 0; i < 7; i++) {
         GtkWidget *l = gtk_label_new(cols[i].t);
         gtk_label_set_xalign(GTK_LABEL(l), 0);
-        gtk_widget_set_margin_start(l, i == 0 ? 14 : 0);
+        gtk_widget_set_margin_start(l, 14);
         if (cols[i].grow) gtk_widget_set_hexpand(l, TRUE);
         if (cols[i].w > 0)
             gtk_widget_set_size_request(l, cols[i].w, -1);
@@ -752,7 +774,7 @@ GtkWidget *hb_forward_view_new(HbStore *st)
     {
         GtkWidget *rr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
         gtk_box_append(GTK_BOX(rr), hb_icon_new("plus", 13));
-        gtk_box_append(GTK_BOX(rr), gtk_label_new(_("New forwarding")));
+        gtk_box_append(GTK_BOX(rr), gtk_label_new(_("新建转发")));
         gtk_button_set_child(GTK_BUTTON(newb), rr);
     }
     g_signal_connect(newb, "clicked", G_CALLBACK(on_new), v);
@@ -805,9 +827,6 @@ GtkWidget *hb_forward_view_new(HbStore *st)
     g_signal_connect(v->search, "search-changed",
                      G_CALLBACK(on_search), v);
     gtk_box_append(GTK_BOX(toolbar), v->search);
-    gtk_widget_set_margin_start(toolbar, 16);
-    gtk_widget_set_margin_end(toolbar, 16);
-    gtk_widget_set_margin_top(toolbar, 14);
     gtk_box_append(GTK_BOX(v), toolbar);
 
     /* ---- 表 ---- */
@@ -815,9 +834,9 @@ GtkWidget *hb_forward_view_new(HbStore *st)
     gtk_stack_set_transition_type(GTK_STACK(v->body),
                                   GTK_STACK_TRANSITION_TYPE_NONE);
     gtk_widget_set_vexpand(v->body, TRUE);
-    gtk_widget_set_margin_start(v->body, 16);
-    gtk_widget_set_margin_end(v->body, 16);
-    gtk_widget_set_margin_top(v->body, 10);
+    gtk_widget_set_margin_start(v->body, 18);
+    gtk_widget_set_margin_end(v->body, 18);
+    gtk_widget_set_margin_top(v->body, 4);
 
     table = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(table, "hb-table");
@@ -850,7 +869,7 @@ GtkWidget *hb_forward_view_new(HbStore *st)
         GtkWidget *t = gtk_label_new(_("还没有端口转发规则"));
         gtk_widget_add_css_class(t, "hb-e-title");
         gtk_box_append(GTK_BOX(empty), t);
-        t = gtk_label_new(_("Local / Remote / Dynamic SOCKS5 三种隧道，"
+        t = gtk_label_new(_("本地 / 远程 / 动态 SOCKS5 三种隧道，"
                           "一键建立、自动重连"));
         gtk_widget_add_css_class(t, "hb-e-sub");
         gtk_box_append(GTK_BOX(empty), t);
@@ -873,7 +892,7 @@ GtkWidget *hb_forward_view_new(HbStore *st)
     gtk_widget_add_css_class(hint, "hintbox");
     gtk_widget_add_css_class(hint, "plain");
     hl = gtk_label_new(
-        _("VNC / RDP 主机勾选「SSH 隧道」后会自动创建临时 Local 规则："
+        _("VNC / RDP 主机勾选「SSH 隧道」后会自动创建临时本地规则："
         "本机随机端口 → 服务器回环 127.0.0.1:3389/5901，"
         "桌面会话关闭即拆除（FR-07）。"));
     gtk_label_set_wrap(GTK_LABEL(hl), TRUE);
@@ -881,10 +900,10 @@ GtkWidget *hb_forward_view_new(HbStore *st)
     gtk_widget_set_hexpand(hl, TRUE);
     gtk_box_append(GTK_BOX(hint), hb_icon_new("info", 15));
     gtk_box_append(GTK_BOX(hint), hl);
-    gtk_widget_set_margin_start(hint, 16);
-    gtk_widget_set_margin_end(hint, 16);
-    gtk_widget_set_margin_top(hint, 6);
-    gtk_widget_set_margin_bottom(hint, 14);
+    gtk_widget_set_margin_start(hint, 18);
+    gtk_widget_set_margin_end(hint, 18);
+    gtk_widget_set_margin_top(hint, 14);
+    gtk_widget_set_margin_bottom(hint, 20);
     gtk_box_append(GTK_BOX(v), hint);
 
     /* 信号 */

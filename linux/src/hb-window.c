@@ -623,7 +623,7 @@ void hb_window_open_local(HbWindow *win, GtkWidget **page_out)
 
     page = hb_term_page_new_local(hb_store_default());
     g_snprintf(id, sizeof id, "term-local-%d", ++seq);
-    hb_window_add_tab(win, id, _("Local"), "terminal", page, TRUE, TRUE);
+    hb_window_add_tab(win, id, _("本地"), "terminal", page, TRUE, TRUE);
     hb_term_page_attach_tab(HB_TERM_PAGE(page), GTK_WIDGET(win), id);
     if (page_out)
         *page_out = page;
@@ -669,7 +669,7 @@ void hb_window_split_active(HbWindow *win, GtkOrientation o)
     hb_workspace_seed(HB_WORKSPACE(ws), page);
     g_object_unref(page);
     hb_workspace_split_focused(HB_WORKSPACE(ws), o); /* 不会失败：<6 */
-    hb_window_set_tab_title(win, t->id, _("Workspace"));
+    hb_window_set_tab_title(win, t->id, _("工作区"));
     hb_window_set_tab_icon(win, t->id, "cols");
     refresh_active(win);
 }
@@ -761,7 +761,7 @@ void hb_window_open_workspace(HbWindow *win, GList *pages)
             hb_workspace_add_pane(HB_WORKSPACE(ws), l->data,
                 GTK_ORIENTATION_HORIZONTAL, 1.0 / (n - i + 1));
     }
-    hb_window_add_tab(win, id, _("Workspace"), "cols", ws, TRUE, TRUE);
+    hb_window_add_tab(win, id, _("工作区"), "cols", ws, TRUE, TRUE);
     hb_workspace_attach_tab(HB_WORKSPACE(ws), GTK_WIDGET(win), id);
 }
 
@@ -794,7 +794,7 @@ static GtkWidget *build_plus(HbWindow *win)
     {
         GtkWidget *kbd = gtk_label_new("Ctrl+Shift+T");
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
-        GtkWidget *name = gtk_label_new(_("Local 终端"));
+        GtkWidget *name = gtk_label_new(_("本地终端"));
         GtkWidget *btn;
         gtk_label_set_xalign(GTK_LABEL(name), 0);
         gtk_widget_set_hexpand(name, TRUE);
@@ -809,7 +809,7 @@ static GtkWidget *build_plus(HbWindow *win)
     }
     {
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
-        GtkWidget *name = gtk_label_new(_("Workspace 分屏…"));
+        GtkWidget *name = gtk_label_new(_("工作区分屏…"));
         GtkWidget *btn;
         gtk_label_set_xalign(GTK_LABEL(name), 0);
         gtk_widget_set_hexpand(name, TRUE);

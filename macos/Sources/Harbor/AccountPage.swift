@@ -179,7 +179,7 @@ final class AccountPage: NSView {
         let p = VPanel()
         p.append(vPanelTitle(L("登录 Harbor 账号"), icon: "cloud"))
         p.append(vPanelSubtitle(L(
-            "登录后从云端拉取密文并在本地解密，恢复全部 Vault 与同步。")))
+            "登录后从云端拉取密文并在本地解密，恢复全部保险库与同步。")))
         srvE.stringValue = svc.server ?? Self.defaultServer
         p.append(loginField(L("服务器"), srvE, placeholder: Self.defaultServer))
         p.append(loginField(L("邮箱"), emE, placeholder: "nian@harbor.dev"))
@@ -201,7 +201,7 @@ final class AccountPage: NSView {
         row.addArrangedSubview(hbtn(L("用恢复码恢复"), act: #selector(openRecover)))
         p.append(row)
         p.append(vHintBox(L(
-            "零知识架构：密码错误则无法解密 Vault，服务端不能帮你重置。")))
+            "零知识架构：密码错误则无法解密保险库，服务端不能帮你重置。")))
         return p
     }
 
@@ -248,7 +248,7 @@ final class AccountPage: NSView {
 
         let banner = E2eeBannerView(
             title: L("端到端加密同步已开启 — 服务端零知识"),
-            subtitle: L("主密钥由密码经 Argon2id 派生；Vault 数据在设备端用 XChaCha20-Poly1305 加密后才上传。服务端仅存密文，无法解密任何凭据。"),
+            subtitle: L("主密钥由密码经 Argon2id 派生；保险库数据在设备端用 XChaCha20-Poly1305 加密后才上传。服务端仅存密文，无法解密任何凭据。"),
             actionTitle: L("轮换恢复码"),
             target: self, action: #selector(openRotate))
         append(banner)
@@ -325,9 +325,9 @@ final class AccountPage: NSView {
         let scopes: [(String, String)] = [
             ("hosts",    L("主机与分组")),
             ("keys",     L("密钥与凭据（E2EE）")),
-            ("snippets", L("Snippets")),
+            ("snippets", L("代码片段")),
             ("forwards", L("端口转发规则")),
-            ("known",    L("Known Hosts")),
+            ("known",    L("已知主机")),
             ("settings", L("外观与设置")),
         ]
         let scopeRows = VFlippedStack()
@@ -338,7 +338,7 @@ final class AccountPage: NSView {
             scopeRows.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: scopeRows.widthAnchor).isActive = true
         }
-        let history = AccountScopeRow(title: L("Shell History（暂不支持同步）"), key: "history", on: false, enabled: false, last: true) { _ in }
+        let history = AccountScopeRow(title: L("Shell 历史（暂不支持同步）"), key: "history", on: false, enabled: false, last: true) { _ in }
         history.toggle.toolTip = L("仅在本地记录，暂不参与账号同步")
         history.translatesAutoresizingMaskIntoConstraints = false
         scopeRows.addArrangedSubview(history)
@@ -469,7 +469,7 @@ final class AccountPage: NSView {
     private func askMerge() {
         let col = dlgColumn(440)
         col.addArrangedSubview(psub(L(
-            "本机 Vault 中已有数据。合并后将上传加密副本并与云端保持一致；" +
+            "本机保险库中已有数据。合并后将上传加密副本并与云端保持一致；" +
             "丢弃则以云端内容覆盖本机同步范围内的数据。")))
         let row = NSStackView()
         row.orientation = .horizontal; row.spacing = 8
@@ -813,7 +813,7 @@ final class AccountPage: NSView {
     // ---- 退出 ----
     @objc private func openLogout() {
         let m = HModal(title: L("退出账号"), icon: "user", width: 520)
-        m.addBody(vHintBox(L("退出后停止同步，云端密文保留。擦除会清除全部本地 Vault 数据（含已关闭同步的范围），并关闭所有会话。")))
+        m.addBody(vHintBox(L("退出后停止同步，云端密文保留。擦除会清除全部本地保险库数据（含已关闭同步的范围），并关闭所有会话。")))
         let error = hint("", color: .systemRed)
         m.addBody(error)
         let cancel = m.addFootBtn(L("取消"), style: .gray, accept: false,

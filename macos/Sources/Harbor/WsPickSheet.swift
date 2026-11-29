@@ -18,14 +18,14 @@ final class WsPickSheet: NSObject {
     func present() {
         WsPickSheet.live.append(self)
         let a = NSAlert()
-        a.messageText = L("新建 Workspace")
+        a.messageText = L("新建工作区")
         a.informativeText = L("选择 2–4 个分屏目标（并排一行）")
-        a.addButton(withTitle: L("创建 Workspace"))
+        a.addButton(withTitle: L("创建工作区"))
         a.addButton(withTitle: L("取消"))
         let acc = NSView()
         acc.translatesAutoresizingMaskIntoConstraints = false
-        addRow(acc, L("Local · 本地终端 1"), "local", "local")
-        addRow(acc, L("Local · 本地终端 2"), "local-2", "local")
+        addRow(acc, L("本地 · 本地终端 1"), "local", "local")
+        addRow(acc, L("本地 · 本地终端 2"), "local-2", "local")
         let store = HostStore(); store.reload()
         for host in store.hosts where HostRoutes.isSSH(host)
             && HostRoutes.validate([host.id], targetID: nil, hosts: store.hosts) == nil {
@@ -87,7 +87,7 @@ final class WsPickSheet: NSObject {
             kind == "local" || (store.hosts.contains { $0.id == kind && HostRoutes.isSSH($0) }
                 && HostRoutes.validate([kind], targetID: nil, hosts: store.hosts) == nil)
         }) else {
-            terminalInputFeedback(L("Workspace 目标已变更，请重新选择"), in: w.content)
+            terminalInputFeedback(L("工作区目标已变更，请重新选择"), in: w.content)
             return
         }
         let leaves = selected.compactMap { kind -> TermTab? in

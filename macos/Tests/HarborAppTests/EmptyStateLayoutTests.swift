@@ -148,6 +148,6 @@ final class EmptyStateLayoutTests: XCTestCase {
         let textRect = label.alignmentRect(forFrame: label.frame)
         XCTAssertEqual(empty.bounds.height-textRect.maxY, 40, accuracy: 0.5)
         XCTAssertLessThanOrEqual(textRect.width, 380)
-        XCTAssertTrue(label.stringValue.contains("Tab"))
+        XCTAssertTrue(label.stringValue.contains(L("标签页")))
     }
 }

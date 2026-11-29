@@ -41,7 +41,7 @@ typedef struct {
 } FwdForm;
 
 static const char *kKindLbl[] = {
-    "Local (-L)", "Remote (-R)", "Dynamic SOCKS5 (-D)"
+    N_("本地转发 (-L)"), N_("远程转发 (-R)"), N_("动态 SOCKS5 (-D)")
 };
 static const char *kKindKey[] = { "local", "remote", "dynamic" };
 
@@ -526,14 +526,14 @@ void hb_forward_form_open(GtkWidget *parent, HbStore *st, hb_obj *obj)
     if (obj)
         f->obj = hb_obj_copy(obj);   /* 深拷贝：编辑期间不受外部变更影响 */
 
-    f->dlg = hb_modal_new(obj ? _("Edit forwarding") : _("New forwarding"),
+    f->dlg = hb_modal_new(obj ? _("编辑转发") : _("新建转发"),
                           &body, &foot);
 
     /* 类型 */
     field_label(body, _("类型"));
     sm = gtk_string_list_new(NULL);
     for (i = 0; i < 3; i++)
-        gtk_string_list_append(sm, kKindLbl[i]);
+        gtk_string_list_append(sm, _(kKindLbl[i]));
     f->kind_dd = gtk_drop_down_new(G_LIST_MODEL(sm), NULL);
     gtk_box_append(GTK_BOX(body), f->kind_dd);
     f->kind_sub = gtk_label_new("");

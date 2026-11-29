@@ -141,7 +141,7 @@ public enum LogFormat {
 public enum KnownFormat {
     public static func hostDisp(_ host: String) -> String {
         if host.hasPrefix("|1|") {
-            return L("（hashed）") + String(host.prefix(12)) + "…"
+            return L("（已哈希）") + String(host.prefix(12)) + "…"
         }
         return host
     }

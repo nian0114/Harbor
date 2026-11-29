@@ -128,14 +128,30 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
     gtk_widget_set_margin_start(fp, 14);
     gtk_box_append(GTK_BOX(row), fp);
 
-    pill = gtk_label_new(conf ? _("开") : _("关"));
+    /* 使用确认 pill（原型：开=绿底+圆点，关=灰底无点） */
+    pill = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(pill, "pill");
     gtk_widget_add_css_class(pill, conf ? "on" : "off");
-    gtk_widget_set_size_request(pill, COL_CONF_W, -1);
     gtk_widget_set_halign(pill, GTK_ALIGN_START);
     gtk_widget_set_valign(pill, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_start(pill, 14);
-    gtk_box_append(GTK_BOX(row), pill);
+    if (conf) {
+        GtkWidget *dot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_add_css_class(dot, "pill-dot");
+        gtk_widget_set_valign(dot, GTK_ALIGN_CENTER);
+        gtk_box_append(GTK_BOX(pill), dot);
+    }
+    {
+        GtkWidget *pl = gtk_label_new(conf ? _("开") : _("关"));
+        gtk_widget_add_css_class(pl, "pill-txt");
+        gtk_box_append(GTK_BOX(pill), pl);
+    }
+    {
+        GtkWidget *cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_size_request(cell, COL_CONF_W, -1);
+        gtk_widget_set_margin_start(cell, 14);
+        gtk_box_append(GTK_BOX(cell), pill);
+        gtk_box_append(GTK_BOX(row), cell);
+    }
 
     g_snprintf(rbuf, sizeof rbuf, ngettext("%d 台主机", "%d 台主机", refs), (int)refs);
     ref = gtk_label_new(rbuf);
@@ -161,6 +177,7 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
     gtk_box_append(GTK_BOX(act), bc);
     bd = gtk_button_new();
     gtk_widget_add_css_class(bd, "hb-iconbtn");
+    gtk_widget_add_css_class(bd, "del");
     gtk_button_set_child(GTK_BUTTON(bd), hb_icon_new("trash", 13));
     gtk_widget_set_tooltip_text(bd, _("删除密钥"));
     g_object_set_data_full(G_OBJECT(bd), "kid",
@@ -582,7 +599,7 @@ void hb_keychain_generate_dialog(GtkWidget *parent, HbStore *st,
     d->st = st;
     d->cb = done_cb;
     d->ud = ud;
-    d->dlg = hb_modal_new(_("New key"), &body, &foot);
+    d->dlg = hb_modal_new(_("新建密钥"), &body, &foot);
 
     /* 名称 */
     l = gtk_label_new(_("名称"));
@@ -1537,7 +1554,7 @@ static GtkWidget *build_toolbar(HbKeychainView *v)
         GtkWidget *newb, *menub;
         GMenu *m = g_menu_new();
         gtk_widget_add_css_class(split, "linked");
-        newb = gtk_button_new_with_label(_("New key"));
+        newb = gtk_button_new_with_label(_("新建密钥"));
         gtk_widget_add_css_class(newb, "hb-btn");
         gtk_widget_add_css_class(newb, "primary");
         g_signal_connect(newb, "clicked", G_CALLBACK(on_newkey_click), v);
@@ -1558,7 +1575,7 @@ static GtkWidget *build_toolbar(HbKeychainView *v)
 
     /* ghost：Certificate / FIDO2（后续版本） */
     {
-        const char *txt[] = { _("Certificate"), _("FIDO2") };
+        const char *txt[] = { _("证书"), _("FIDO2") };
         const char *ico[] = { "cert", "fido" };
         int i;
         for (i = 0; i < 2; i++) {
@@ -1636,7 +1653,7 @@ static GtkWidget *build_empty(HbKeychainView *v, gboolean nomatch)
     gtk_box_append(GTK_BOX(ico), ic);
     gtk_box_append(GTK_BOX(box), ico);
 
-    t = gtk_label_new(nomatch ? _("无匹配密钥") : _("Keychain 中还没有密钥"));
+    t = gtk_label_new(nomatch ? _("无匹配密钥") : _("密钥链中还没有密钥"));
     gtk_widget_add_css_class(t, "hb-e-title");
     gtk_box_append(GTK_BOX(box), t);
     s = gtk_label_new(nomatch ? _("试试其他关键词，或清除筛选")
@@ -1702,18 +1719,15 @@ GtkWidget *hb_keychain_view_new(HbStore *st)
     v->store = st;
 
     toolbar = build_toolbar(v);
-    gtk_widget_set_margin_start(toolbar, 16);
-    gtk_widget_set_margin_end(toolbar, 16);
-    gtk_widget_set_margin_top(toolbar, 14);
     gtk_box_append(GTK_BOX(v), toolbar);
 
     v->body = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(v->body),
                                   GTK_STACK_TRANSITION_TYPE_NONE);
     gtk_widget_set_vexpand(v->body, TRUE);
-    gtk_widget_set_margin_start(v->body, 16);
-    gtk_widget_set_margin_end(v->body, 16);
-    gtk_widget_set_margin_top(v->body, 10);
+    gtk_widget_set_margin_start(v->body, 18);
+    gtk_widget_set_margin_end(v->body, 18);
+    gtk_widget_set_margin_top(v->body, 4);
 
     /* 表 */
     table = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -1741,7 +1755,7 @@ GtkWidget *hb_keychain_view_new(HbStore *st)
         gtk_widget_add_css_class(hint, "hintbox");
         gtk_widget_add_css_class(hint, "plain");
         hl = gtk_label_new(
-            _("私钥以 XChaCha20-Poly1305 加密存于本机 Vault，数据密钥由"
+            _("私钥以 XChaCha20-Poly1305 加密存于本机保险库，数据密钥由"
             "系统密钥环（libsecret）保护；明文仅在连接时进入锁定内存"
             "并随即擦除。"));
     }
@@ -1750,10 +1764,10 @@ GtkWidget *hb_keychain_view_new(HbStore *st)
     gtk_label_set_xalign(GTK_LABEL(hl), 0);
     gtk_widget_set_hexpand(hl, TRUE);
     gtk_box_append(GTK_BOX(hint), hl);
-    gtk_widget_set_margin_start(hint, 16);
-    gtk_widget_set_margin_end(hint, 16);
-    gtk_widget_set_margin_top(hint, 6);
-    gtk_widget_set_margin_bottom(hint, 14);
+    gtk_widget_set_margin_start(hint, 18);
+    gtk_widget_set_margin_end(hint, 18);
+    gtk_widget_set_margin_top(hint, 14);
+    gtk_widget_set_margin_bottom(hint, 20);
     gtk_box_append(GTK_BOX(v), hint);
 
     add_view_actions(v);

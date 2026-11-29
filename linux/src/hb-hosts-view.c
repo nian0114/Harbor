@@ -728,7 +728,7 @@ static void update_body_and_title(HbHostsView *hv)
     guint n = g_list_model_get_n_items(G_LIST_MODEL(hv->filtered));
     guint pending = gtk_filter_list_model_get_pending(hv->filtered);
     char buf[64];
-    snprintf(buf, sizeof buf, "Hosts · %u", n);
+    snprintf(buf, sizeof buf, _("%s · %u"), _("主机"), n);
     gtk_label_set_label(GTK_LABEL(hv->title_lbl), buf);
     /* incremental 过滤未结束时 n 会短暂到 0，pending>0 时别闪切空页 */
     if (!n && !pending) {
@@ -1804,7 +1804,7 @@ static GtkWidget *build_quickbar(HbHostsView *hv)
         GTK_SEARCH_ENTRY(hv->search), 0);
     gtk_widget_set_hexpand(hv->search, TRUE);
     g_object_set(hv->search, "placeholder-text",
-        "Find a host or ssh user@hostname…", NULL);
+        _("搜索主机或输入 ssh user@hostname…"), NULL);
     g_signal_connect(hv->search, "search-changed",
                      G_CALLBACK(on_search_changed), hv);
     g_signal_connect(hv->search, "activate",
@@ -1823,7 +1823,7 @@ static GtkWidget *build_quickbar(HbHostsView *hv)
         gtk_box_append(GTK_BOX(bar), kb);
     }
 
-    conn = gtk_button_new_with_label(_("Connect"));
+    conn = gtk_button_new_with_label(_("连接"));
     gtk_widget_add_css_class(conn, "hb-btn");
     gtk_widget_add_css_class(conn, "primary");
     g_signal_connect(conn, "clicked", G_CALLBACK(on_connect_clicked), hv);
@@ -1852,7 +1852,7 @@ static GtkWidget *build_toolbar(HbHostsView *hv)
         GtkWidget *menub = gtk_menu_button_new();
         GMenu *m = g_menu_new();
         gtk_widget_add_css_class(split, "linked");
-        newb = gtk_button_new_with_label(_("New host"));
+        newb = gtk_button_new_with_label(_("新建主机"));
         gtk_widget_add_css_class(newb, "hb-btn");
         gtk_widget_add_css_class(newb, "primary");
         g_signal_connect(newb, "clicked", G_CALLBACK(on_new_click), hv);
@@ -2061,7 +2061,11 @@ GtkWidget *hb_hosts_view_new(HbStore *st)
         gtk_box_append(GTK_BOX(hv->body_root), sc);
     }
 
-    hv->title_lbl = gtk_label_new("Hosts · 0");
+    {
+        char buf[64];
+        snprintf(buf, sizeof buf, _("%s · %u"), _("主机"), 0u);
+        hv->title_lbl = gtk_label_new(buf);
+    }
     gtk_widget_add_css_class(hv->title_lbl, "hb-section-title");
     gtk_label_set_xalign(GTK_LABEL(hv->title_lbl), 0);
     gtk_widget_set_margin_start(hv->title_lbl, 20);

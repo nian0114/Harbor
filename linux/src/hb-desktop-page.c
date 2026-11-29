@@ -715,7 +715,7 @@ static void show_prompt(HbDesktopPage *p, int code, const char *text)
             gtk_editable_set_text(GTK_EDITABLE(d->dom_e), p->hdomain);
         gtk_box_append(GTK_BOX(body), d->dom_e);
     }
-    d->save_ck = gtk_check_button_new_with_label(_("保存到 Vault"));
+    d->save_ck = gtk_check_button_new_with_label(_("保存到保险库"));
     gtk_widget_add_css_class(d->save_ck, "check-row");
     gtk_widget_set_halign(d->save_ck, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(body), d->save_ck);
@@ -1100,7 +1100,7 @@ static gboolean tun_ev_cb(int fd, GIOCondition cond, gpointer ud)
                                                 : p->haddr;
                 p->bound_port = ev.pf->bound_port;
                 line = g_strdup_printf(
-                    _("开通 Local 转发 127.0.0.1:%d → %s:%d"),
+                    _("开通本地转发 127.0.0.1:%d → %s:%d"),
                     p->bound_port, dest, p->hport);
                 hb_connect_view_stage(HB_CONNECT_VIEW(p->conn_view),
                                       3, line, ' ');

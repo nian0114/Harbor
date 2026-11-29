@@ -202,9 +202,10 @@ static bool log_row_cb(const hb_log *l, void *ud)
     /* Saved 书签 */
     bm = gtk_button_new();
     gtk_widget_add_css_class(bm, "hb-iconbtn");
+    gtk_widget_add_css_class(bm, "bm");
     if (l->saved) gtk_widget_add_css_class(bm, "saved");
     gtk_button_set_child(GTK_BUTTON(bm), hb_icon_new("bookmark", 13));
-    gtk_widget_set_tooltip_text(bm, l->saved ? _("取消 Saved") : _("标记 Saved"));
+    gtk_widget_set_tooltip_text(bm, l->saved ? _("取消已保存") : _("标记为已保存"));
     gtk_widget_set_margin_start(bm, 14);
     gtk_widget_set_size_request(bm, 50, -1);
     gtk_widget_set_valign(bm, GTK_ALIGN_CENTER);
@@ -222,14 +223,14 @@ static GtkWidget *row_head(void)
 {
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     struct { const char *txt; int w; gboolean grow; } cols[] = {
-        { _("Date"),   140, FALSE },
-        { _("User"),    90, FALSE },
-        { _("Host"),   130, TRUE  },
+        { _("日期"),   140, FALSE },
+        { _("用户"),    90, FALSE },
+        { _("主机"),   130, TRUE  },
         { _("协议"),    70, FALSE },
         { _("结果"),    80, FALSE },
         { _("原因"),   130, TRUE  },
         { _("时长"),    80, FALSE },
-        { _("Saved"),   50, FALSE },
+        { _("已保存"),  50, FALSE },
     };
     int i;
     gtk_widget_add_css_class(row, "hb-table-head");
@@ -285,7 +286,7 @@ static void on_sort(GtkButton *b, gpointer ud)
     char *lbl;
     (void)b;
     v->desc = !v->desc;
-    lbl = g_strdup_printf("Date %s", v->desc ? "↓" : "↑");
+    lbl = g_strdup_printf("%s %s", _("日期"), v->desc ? "↓" : "↑");
     gtk_button_set_label(GTK_BUTTON(v->sort_btn), lbl);
     g_free(lbl);
     fill_rows(v);
@@ -411,7 +412,7 @@ static void build(HbLogsView *v)
     gtk_box_append(GTK_BOX(bar), v->search);
 
     /* 仅看 Saved */
-    v->saved_btn = gtk_toggle_button_new_with_label(_("仅看 Saved"));
+    v->saved_btn = gtk_toggle_button_new_with_label(_("仅看已保存"));
     gtk_widget_add_css_class(v->saved_btn, "hb-btn");
     gtk_widget_add_css_class(v->saved_btn, "ghost");
     g_signal_connect(v->saved_btn, "toggled",
@@ -419,7 +420,11 @@ static void build(HbLogsView *v)
     gtk_box_append(GTK_BOX(bar), v->saved_btn);
 
     /* Date 排序 */
-    v->sort_btn = gtk_button_new_with_label("Date ↓");
+    {
+        char *dlbl = g_strdup_printf("%s ↓", _("日期"));
+        v->sort_btn = gtk_button_new_with_label(dlbl);
+        g_free(dlbl);
+    }
     gtk_widget_add_css_class(v->sort_btn, "hb-btn");
     gtk_widget_add_css_class(v->sort_btn, "ghost");
     g_signal_connect(v->sort_btn, "clicked", G_CALLBACK(on_sort), v);
@@ -487,7 +492,7 @@ static void build(HbLogsView *v)
     gtk_widget_set_margin_start(sc, 18);
     gtk_widget_set_margin_end(sc, 18);
     gtk_widget_set_margin_top(sc, 4);
-    gtk_widget_set_margin_bottom(sc, 14);
+    gtk_widget_set_margin_bottom(sc, 20);
     table = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(table, "hb-table");
     gtk_box_append(GTK_BOX(table), row_head());

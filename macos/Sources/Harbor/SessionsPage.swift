@@ -8,8 +8,8 @@ final class SessionsPage: NSView {
     private let scroll = NSScrollView()
     private let document = FlippedView()
     private let heading = NSTextField(labelWithString: L("会话"))
-    private let local = HBtn(L("Local 终端"), style: .gray, icon: "terminal")
-    private let workspace = HBtn("Workspace", style: .gray, icon: "cols")
+    private let local = HBtn(L("本地终端"), style: .gray, icon: "terminal")
+    private let workspace = HBtn(L("工作区"), style: .gray, icon: "cols")
     private var entries: [SessionListItem] = []
     private var cards: [SessionCard] = []
     private var empty: NSView?
@@ -68,7 +68,7 @@ final class SessionsPage: NSView {
         empty = nil
         if entries.isEmpty {
             let placeholder = vEmptyState(icon: "terminal", title: L("暂无会话"),
-                sub: L("从 Hosts 建立连接，或新建 Local 终端 / Workspace 分屏。"))
+                sub: L("从主机页建立连接，或新建本地终端 / 工作区分屏。"))
             placeholder.setAccessibilityIdentifier("sessions-empty")
             document.addSubview(placeholder)
             empty = placeholder

@@ -104,7 +104,7 @@ final class HostFormLayoutTests: XCTestCase {
         let wide = row.frame.height
         let before = try XCTUnwrap(via.superview)
         XCTAssertEqual(row.frame.minY-before.frame.maxY, 13, accuracy: 0.5)
-        XCTAssertEqual(sub.stringValue, L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立 Local 转发"))
+        XCTAssertEqual(sub.stringValue, L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"))
         let toggle = try XCTUnwrap(descendants(row).compactMap { $0 as? NSSwitch }.first)
         toggle.state = .on
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(toggle.action), to: toggle.target, from: toggle))

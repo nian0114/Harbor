@@ -38,7 +38,7 @@ final class VaultTab: TermTab {
 
     init() {
         let root = ViewportContentView()
-        super.init(title: L("Vault"), view: root)
+        super.init(title: L("保险库"), view: root)
         closable = false
         iconName = "server"
         let v = view

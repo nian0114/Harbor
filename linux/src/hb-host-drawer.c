@@ -205,7 +205,7 @@ static const char *proto_text(const char *p)
     if (!p) return "SSH";
     if (!strcmp(p, "rdp")) return "RDP";
     if (!strcmp(p, "vnc")) return "VNC";
-    if (!strcmp(p, "local")) return _("Local");
+    if (!strcmp(p, "local")) return _("本地");
     return "SSH";
 }
 

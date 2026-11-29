@@ -78,7 +78,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func buildBar() {
-        let split = VSplit("New key", icon: "plus")
+        let split = VSplit(L("新建密钥"), icon: "plus")
         split.main.onTap = { [weak self] in self?.genKey() }
         split.entries = [
             VMenuEntry(L("生成新密钥")) { [weak self] in
@@ -102,7 +102,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         addSubview(split)
         var x = 18 + split.frame.width + 8
         for (t, ic, msg) in [
-            (L("Certificate"), "cert", L("证书导入（P1）")),
+            (L("证书"), "cert", L("证书导入（P1）")),
             (L("Touch ID"), "fingerprint",
              L("Touch ID / 生物识别解锁已在 macOS 生效")),
             (L("FIDO2"), "fido", L("FIDO2 安全密钥（P1，libfido2）")),
@@ -182,7 +182,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     // MARK: 生成
     @objc private func genKey() {
-        let m = HModal(title: "New key", icon: "key")
+        let m = HModal(title: L("新建密钥"), icon: "key")
         func box(_ control: NSControl) -> NSView { formField(control) }
         func lbl(_ s: String) -> NSTextField {
             let l = NSTextField(labelWithString: s)
@@ -491,7 +491,7 @@ enum KeyOps {
     static func generate(type: hb_key_type, bits: Int, name: String, pass: String,
                          confirm: Bool = false, source: NSView? = nil) -> String? {
         guard let vault = Vault.shared.vault else {
-            if let source { OperationFeedback.info(L("Vault 尚未就绪，无法保存密钥"), in: source, kind: .err) }
+            if let source { OperationFeedback.info(L("保险库尚未就绪，无法保存密钥"), in: source, kind: .err) }
             return nil
         }
         return report(KeyStorage.generate(vault: vault, type: type, bits: bits,
@@ -501,7 +501,7 @@ enum KeyOps {
     static func doImport(path: String, pass: String, window: NSWindow?) -> String? {
         guard let vault = Vault.shared.vault else {
             if let source = window?.contentView {
-                OperationFeedback.info(L("Vault 尚未就绪，无法保存密钥"), in: source, kind: .err)
+                OperationFeedback.info(L("保险库尚未就绪，无法保存密钥"), in: source, kind: .err)
             }
             return nil
         }
@@ -514,7 +514,7 @@ enum KeyOps {
         case .success(let saved):
             if let source {
                 var text = String(format: importing
-                    ? L("密钥「%@」已导入本地 Vault") : L("密钥「%@」已生成并保存到本地 Vault"), saved.name)
+                    ? L("密钥「%@」已导入本地保险库") : L("密钥「%@」已生成并保存到本地保险库"), saved.name)
                 if importing && saved.sourceEncrypted {
                     text += "\n" + L("源口令不会保存，使用时按需询问并验证。")
                 }
@@ -527,7 +527,7 @@ enum KeyOps {
             case .generation: text = L("密钥生成失败，请重试或更换算法。")
             case .inspection(let code):
                 text = code == HB_ERR_PASSPHRASE ? L("口令错误或需要口令") : L("无法识别或读取私钥文件")
-            case .persistence: text = L("密钥未保存：无法写入 Vault，请检查可用空间或权限后重试。")
+            case .persistence: text = L("密钥未保存：无法写入保险库，请检查可用空间或权限后重试。")
             }
             if let source { OperationFeedback.info(text, in: source, kind: .err) }
             return nil

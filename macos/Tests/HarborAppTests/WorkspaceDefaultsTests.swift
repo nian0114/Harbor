@@ -1,4 +1,5 @@
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
@@ -13,7 +14,7 @@ final class WorkspaceDefaultsTests: XCTestCase {
         let first = CloneLeaf(title: "one", view: NSView())
         let second = CloneLeaf(title: "two", view: NSView())
         let tab = WsTab(leaves: [first, second])
-        XCTAssertEqual(tab.title, "Workspace")
+        XCTAssertEqual(tab.title, L("工作区"))
         XCTAssertTrue(tab.ws.focusedLeaf === first)
         XCTAssertTrue(tab.ws.assistOn)
         tab.ws.setAssist(false)

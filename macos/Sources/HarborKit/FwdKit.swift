@@ -9,17 +9,17 @@ public enum FwdKit {
         /// form 下拉标签（linux kKindLbl）。
         public var label: String {
             switch self {
-            case .local:   return "Local (-L)"
-            case .remote:  return "Remote (-R)"
-            case .dynamic: return "Dynamic SOCKS5 (-D)"
+            case .local:   return L("本地转发 (-L)")
+            case .remote:  return L("远程转发 (-R)")
+            case .dynamic: return L("动态 SOCKS5 (-D)")
             }
         }
         /// 表格类型列（linux fmt_kind）。
         public var tag: String {
             switch self {
-            case .local:   return "Local"
-            case .remote:  return "Remote"
-            case .dynamic: return "Dynamic"
+            case .local:   return L("本地")
+            case .remote:  return L("远程")
+            case .dynamic: return L("动态")
             }
         }
         /// 表单类型说明（linux subs[]）。

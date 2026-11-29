@@ -765,10 +765,10 @@ static void on_bcast(GtkButton *b, gpointer ud)
     ws->broadcast = !ws->broadcast;
     apply_broadcast(ws);
     if (ws->broadcast) {
-        gtk_button_set_label(b, _("Broadcast 开"));
+        gtk_button_set_label(b, _("广播 开"));
         gtk_widget_add_css_class(GTK_WIDGET(b), "on");
     } else {
-        gtk_button_set_label(b, _("Broadcast"));
+        gtk_button_set_label(b, _("广播"));
         gtk_widget_remove_css_class(GTK_WIDGET(b), "on");
     }
 }
@@ -885,7 +885,7 @@ static void fill_snippets(HbWorkspace *ws)
     }
     if (objs) hb_obj_list_free(objs, n);
     if (!shown) {
-        GtkWidget *l = gtk_label_new(_("暂无匹配 Snippet"));
+        GtkWidget *l = gtk_label_new(_("暂无匹配代码片段"));
         gtk_widget_add_css_class(l, "assist-item-sub");
         gtk_box_append(GTK_BOX(ws->snip_list), l);
     }
@@ -930,7 +930,7 @@ static GtkWidget *build_assist(HbWorkspace *ws)
         GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     ws->snip_list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scr), ws->snip_list);
-    gtk_stack_add_titled(GTK_STACK(stack), scr, "snip", _("Snippets"));
+    gtk_stack_add_titled(GTK_STACK(stack), scr, "snip", _("代码片段"));
 
     /* 主题 */
     {
@@ -1030,7 +1030,7 @@ static void hb_workspace_init(HbWorkspace *ws)
     ic = hb_icon_new("cols", 15);
     gtk_widget_add_css_class(ic, "hb-term-tt");
     gtk_box_append(GTK_BOX(bar), ic);
-    ws->tt_label = gtk_label_new(_("Workspace"));
+    ws->tt_label = gtk_label_new(_("工作区"));
     gtk_widget_add_css_class(ws->tt_label, "hb-term-tt");
     gtk_label_set_xalign(GTK_LABEL(ws->tt_label), 0);
     gtk_box_append(GTK_BOX(bar), ws->tt_label);
@@ -1040,12 +1040,12 @@ static void hb_workspace_init(HbWorkspace *ws)
 
     sb = gtk_button_new();
     gtk_widget_add_css_class(sb, "tbtn");
-    gtk_widget_set_tooltip_text(sb, _("在 scrollback 中搜索 (Ctrl+Shift+F)"));
+    gtk_widget_set_tooltip_text(sb, _("在回滚历史中搜索 (Ctrl+Shift+F)"));
     gtk_button_set_child(GTK_BUTTON(sb), hb_icon_new("search", 13));
     g_signal_connect(sb, "clicked", G_CALLBACK(on_search_btn), ws);
     gtk_box_append(GTK_BOX(bar), sb);
 
-    ws->bcast_btn = gtk_button_new_with_label(_("Broadcast"));
+    ws->bcast_btn = gtk_button_new_with_label(_("广播"));
     gtk_widget_add_css_class(ws->bcast_btn, "tbtn");
     gtk_widget_set_tooltip_text(ws->bcast_btn,
         _("向所有 pane 广播输入（各 pane 按自己的终端模式编码）"));
@@ -1061,11 +1061,11 @@ static void hb_workspace_init(HbWorkspace *ws)
     ws->focus_btn = gtk_button_new();
     gtk_widget_add_css_class(ws->focus_btn, "tbtn");
     gtk_widget_set_tooltip_text(ws->focus_btn,
-        _("Focus 模式：只看焦点 pane (Ctrl+Shift+M)"));
+        _("专注模式：只看焦点窗格 (Ctrl+Shift+M)"));
     {
         GtkWidget *r = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
         gtk_box_append(GTK_BOX(r), hb_icon_new("focus", 13));
-        gtk_box_append(GTK_BOX(r), gtk_label_new(_("Focus")));
+        gtk_box_append(GTK_BOX(r), gtk_label_new(_("专注")));
         gtk_button_set_child(GTK_BUTTON(ws->focus_btn), r);
     }
     g_signal_connect(ws->focus_btn, "clicked",
@@ -1228,7 +1228,7 @@ void hb_workspace_pick_targets(GtkWidget *win, HbStore *st)
 
     c->win = win;
     c->st = st;
-    dlg = hb_modal_new(_("新建 Workspace"), &box, &foot);
+    dlg = hb_modal_new(_("新建工作区"), &box, &foot);
     c->dlg = dlg;
 
     l = gtk_label_new(_("选择 2–4 个分屏目标（并排一行）"));
@@ -1241,7 +1241,7 @@ void hb_workspace_pick_targets(GtkWidget *win, HbStore *st)
 
     /* Local */
     {
-        GtkWidget *ck = gtk_check_button_new_with_label(_("Local · 本地终端"));
+        GtkWidget *ck = gtk_check_button_new_with_label(_("本地 · 本地终端"));
         gtk_widget_add_css_class(ck, "pick-row");
         g_object_set_data_full(G_OBJECT(ck), "kind",
                                g_strdup("local"), g_free);
@@ -1273,7 +1273,7 @@ void hb_workspace_pick_targets(GtkWidget *win, HbStore *st)
     g_signal_connect_swapped(row, "clicked",
         G_CALLBACK(adw_dialog_close), dlg);
     gtk_box_append(GTK_BOX(foot), row);
-    c->create = gtk_button_new_with_label(_("创建 Workspace"));
+    c->create = gtk_button_new_with_label(_("创建工作区"));
     gtk_widget_add_css_class(c->create, "hb-btn");
     gtk_widget_add_css_class(c->create, "primary");
     gtk_widget_set_sensitive(c->create, FALSE);

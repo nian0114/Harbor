@@ -90,7 +90,7 @@ static void maybe_send(SendCtx *c)
 {
     if (c->ws) {
         char *msg = g_strdup_printf(ngettext("将发送到 %u 个分屏", "将发送到 %u 个分屏", c->npanes), c->npanes);
-        hb_dialog_confirm(c->win, _("Broadcast 已开启"), msg, _("发送"), FALSE,
+        hb_dialog_confirm(c->win, _("广播已开启"), msg, _("发送"), FALSE,
                           bc_confirmed, c);
         g_free(msg);
         return;
@@ -231,7 +231,7 @@ static void send_common(GtkWidget *win, hb_session *sess, HbWorkspace *ws,
 
     if (hb_vault_get(hb_store_vault(store), snippet_id, &snip) != HB_OK ||
         !snip) {
-        hb_toast(win, _("Snippet 不存在"));
+        hb_toast(win, _("代码片段不存在"));
         if (snip) hb_obj_free(snip);
         return;
     }

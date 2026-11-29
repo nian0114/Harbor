@@ -1555,9 +1555,10 @@ final class DevServer {
         win?.applySettings()
         if kv[0] == "ui_theme" { (NSApp.delegate as? App)?.applyTheme() }
         if kv[0] == "language" {
-            Lang.apply(String(kv[1]))
-            UserDefaults.standard.set(String(kv[1]),
-                                      forKey: "harbor.language")
+            let choice = Lang.Choice.parse(String(kv[1]))
+            Vault.shared.setSetting("language", choice.rawValue)
+            Lang.apply(choice.rawValue)
+            Lang.persistSetting(choice.rawValue)
         }
         return "OK"
     }

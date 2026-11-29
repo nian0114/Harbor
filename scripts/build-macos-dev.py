@@ -128,7 +128,8 @@ def build(args, build_dir, env, arch):
             "LSApplicationCategoryType": "public.app-category.utilities",
             "NSHumanReadableCopyright": "Copyright © 2026 Harbor contributors",
             "NSHighResolutionCapable": True,
-            "CFBundleDevelopmentRegion": "zh_CN",
+            "CFBundleDevelopmentRegion": "zh-Hans",
+            "CFBundleLocalizations": ["zh-Hans", "en"],
         }
         (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
         run([tools["plutil"], "-lint", contents / "Info.plist", resources / "en.strings"], env)
