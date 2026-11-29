@@ -488,86 +488,106 @@ final class AccountPage: NSView {
         if let s = mergeSheet { window?.endSheet(s); mergeSheet = nil }
     }
 
+    // Business editors share the same field and modal chrome as host/forward
+    // forms. Each callback retains only its own draft, not the presenting page.
+    private func editorField(_ title: String, _ control: NSTextField,
+                             id: String, in modal: HModal) {
+        control.setAccessibilityIdentifier(id)
+        control.setAccessibilityLabel(title)
+        let caption = NSTextField(labelWithString: title)
+        caption.font = .systemFont(ofSize: 12, weight: .semibold)
+        caption.hbText = "text2"
+        let group = VFlippedStack()
+        group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
+        let input = formField(control)
+        for view in [caption as NSView, input] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            group.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+        }
+        modal.addBody(group)
+    }
+    private func editorError(in modal: HModal) -> NSTextField {
+        let error = NSTextField(wrappingLabelWithString: "")
+        error.font = .systemFont(ofSize: 11.5); error.hbText = "red"
+        error.setAccessibilityIdentifier("account-editor-error")
+        error.isHidden = true
+        modal.addBody(error)
+        return error
+    }
+    private func editorSubmit(_ title: String, id: String, action: Selector,
+                              in modal: HModal) -> HBtn {
+        modal.addFootBtn(L("取消"), accept: false, id: "account-editor-cancel")
+        let submit = modal.addFootBtn(title, style: .primary, id: id)
+        submit.target = self; submit.action = action
+        submit.keyEquivalent = "\r"
+        return submit
+    }
+
     // ---- 注册 ----
     @objc private func openRegister() {
+        guard let parent = window else { return }
         guard let nsrv = SyncKit.checkServer(srvE.stringValue) else {
             showErr(L("服务器地址仅支持 https:// 或回环 http://")); return
         }
-        let col = dlgColumn(430)
-        col.addArrangedSubview(hint(L(
-            "零知识：Harbor 服务器只存加密数据，无法帮你找回或重置密码。" +
-            "忘记密码且没有 24 词恢复码或其他已登录设备时，数据不可恢复。"),
-            color: .systemOrange))
-        let em = NSTextField(), pw = NSSecureTextField(),
-            pw2 = NSSecureTextField()
-        col.addArrangedSubview(field(L("邮箱"), em))
-        col.addArrangedSubview(field(L("主密码"), pw))
-        col.addArrangedSubview(field(L("确认密码"), pw2))
-        let err = NSTextField(wrappingLabelWithString: "")
-        err.textColor = .systemRed
-        col.addArrangedSubview(err)
-        let row = NSStackView()
-        row.orientation = .horizontal; row.spacing = 8
-        let s = sheet(L("注册新账号"), col, 430, 300)
-        let cb = btn(L("取消"), act: #selector(closeSheet(_:)))
-        cb.identifier = .init("s")
-        let ob = btn(L("注册"), primary: true,
-                     act: #selector(regGo(_:)))
-        cb.target = self; ob.target = self
-        objc_setAssociatedObject(ob, &AccountActionKey.context,
-            RegCtx(sheet: s, em: em, pw: pw, pw2: pw2, err: err,
-                   server: nsrv), .OBJC_ASSOCIATION_RETAIN)
-        row.addArrangedSubview(cb); row.addArrangedSubview(ob)
-        col.addArrangedSubview(row)
-        window?.beginSheet(s) { _ in }
+        let modal = HModal(title: L("注册新账号"))
+        modal.addBody(vHintBox(L("零知识：Harbor 服务器只存加密数据，无法帮你找回或重置密码。忘记密码且没有 24 词恢复码或其他已登录设备时，数据不可恢复。"), style: .amber))
+        let email = NSTextField(), password = NSSecureTextField(), confirmation = NSSecureTextField()
+        editorField(L("邮箱"), email, id: "register-email", in: modal)
+        editorField(L("主密码"), password, id: "register-password", in: modal)
+        editorField(L("确认密码"), confirmation, id: "register-confirm", in: modal)
+        let error = editorError(in: modal)
+        let submit = editorSubmit(L("注册"), id: "register-submit", action: #selector(regGo(_:)), in: modal)
+        objc_setAssociatedObject(submit, &AccountActionKey.context,
+            RegCtx(modal: modal, em: email, pw: password, pw2: confirmation, err: error, server: nsrv),
+            .OBJC_ASSOCIATION_RETAIN)
+        modal.present(kind: "account-register", in: parent) { _ in
+            [email, password, confirmation].forEach { $0.stringValue = "" }
+        }
     }
 
     private final class RegCtx: NSObject {
-        weak var sheet: NSWindow?
+        weak var modal: HModal?
         let em: NSTextField, pw: NSSecureTextField, pw2: NSSecureTextField
         let err: NSTextField, server: String
-        init(sheet: NSWindow, em: NSTextField, pw: NSSecureTextField,
+        init(modal: HModal, em: NSTextField, pw: NSSecureTextField,
              pw2: NSSecureTextField, err: NSTextField, server: String) {
-            self.sheet = sheet; self.em = em; self.pw = pw
+            self.modal = modal; self.em = em; self.pw = pw
             self.pw2 = pw2; self.err = err; self.server = server
+        }
+        func showError(_ message: String) {
+            err.stringValue = message; err.isHidden = message.isEmpty
+            (modal?.window as? ModalWindow)?.refit()
         }
     }
 
     @objc private func regGo(_ b: NSButton) {
-        guard let c = objc_getAssociatedObject(b, &AccountActionKey.context) as? RegCtx
-        else { return }
+        guard let c = objc_getAssociatedObject(b, &AccountActionKey.context) as? RegCtx else { return }
         let em = c.em.stringValue, pw = c.pw.stringValue
-        if em.isEmpty { c.err.stringValue = L("请填写邮箱"); return }
-        if pw.count < 8 { c.err.stringValue = L("密码至少 8 位"); return }
-        if pw != c.pw2.stringValue {
-            c.err.stringValue = L("两次密码不一致"); return
-        }
-        c.err.stringValue = ""
+        if em.isEmpty { c.showError(L("请填写邮箱")); return }
+        if pw.count < 8 { c.showError(L("密码至少 8 位")); return }
+        if pw != c.pw2.stringValue { c.showError(L("两次密码不一致")); return }
+        c.showError("")
         b.isEnabled = false
-        svc.register(server: c.server, email: em, password: pw) {
-            [weak self, weak c] r in
+        svc.register(server: c.server, email: em, password: pw) { [weak self, weak c] r in
             guard let self, let c else { return }
             if !r.ok {
-                c.err.stringValue = r.code == "rate_limited"
-                    && r.retryAfter > 0
-                    ? SyncKit.retryMsg(r.retryAfter)
-                    : (r.message ?? L("注册失败"))
-                b.isEnabled = true
-                return
+                c.showError(r.code == "rate_limited" && r.retryAfter > 0
+                    ? SyncKit.retryMsg(r.retryAfter) : (r.message ?? L("注册失败")))
+                b.isEnabled = true; return
             }
-            if let s = c.sheet { self.window?.endSheet(s) }
-            if let w = r.words { self.showWords(w) }
+            let showWords = { [weak self] in
+                if let words = r.words { self?.showWords(words) }
+            }
+            if let modal = c.modal, modal.window?.sheetParent != nil {
+                modal.dismiss(true, afterDismiss: showWords)
+            } else {
+                // Preserve the recovery acknowledgement if the service has
+                // already completed after the editor was dismissed.
+                showWords()
+            }
         }
         c.pw.stringValue = ""; c.pw2.stringValue = ""
-    }
-
-    @objc private func closeSheet(_ b: NSButton) {
-        // The action belongs to this exact sheet even if the account page was
-        // rebuilt or detached while it was open. Do not retain the sheet from
-        // its own Cancel button, which would also create an ownership cycle.
-        guard let sheet = b.window else { return }
-        sheet.sheetParent?.endSheet(sheet)
-        sheet.orderOut(nil)
     }
 
     // ---- 恢复码展示 + 3 词确认 ----
@@ -581,111 +601,88 @@ final class AccountPage: NSView {
 
     // ---- 恢复 ----
     @objc private func openRecover() {
+        guard let parent = window else { return }
         guard let nsrv = SyncKit.checkServer(srvE.stringValue) else {
             showErr(L("服务器地址仅支持 https:// 或回环 http://")); return
         }
-        let col = dlgColumn(460)
-        col.addArrangedSubview(hint(L(
-            "没有恢复码、也没有其他已登录设备时，数据无法恢复（零知识）。"),
-            color: .systemRed))
-        let em = NSTextField()
-        let wd = NSTextField()
-        wd.placeholderString = L("word1 word2 … word24")
-        let pw = NSSecureTextField(), pw2 = NSSecureTextField()
-        col.addArrangedSubview(field(L("邮箱"), em))
-        col.addArrangedSubview(field(L("24 词恢复码（空格分隔）"), wd))
-        col.addArrangedSubview(field(L("新密码"), pw))
-        col.addArrangedSubview(field(L("确认新密码"), pw2))
-        let err = NSTextField(wrappingLabelWithString: "")
-        err.textColor = .systemRed
-        col.addArrangedSubview(err)
-        let s = sheet(L("用恢复码恢复"), col, 460, 330)
-        let row = NSStackView()
-        row.orientation = .horizontal; row.spacing = 8
-        let cb = btn(L("取消"), act: #selector(closeSheet(_:)))
-        let ob = btn(L("恢复"), primary: true, act: #selector(recGo(_:)))
-        objc_setAssociatedObject(ob, &AccountActionKey.context,
-            RegCtx(sheet: s, em: em, pw: pw, pw2: pw2, err: err,
-                   server: nsrv), .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, &AccountActionKey.words, wd, .OBJC_ASSOCIATION_RETAIN)
-        row.addArrangedSubview(cb); row.addArrangedSubview(ob)
-        col.addArrangedSubview(row)
-        window?.beginSheet(s) { _ in }
+        let modal = HModal(title: L("用恢复码恢复"))
+        modal.addBody(vHintBox(L("没有恢复码、也没有其他已登录设备时，数据无法恢复（零知识）。"), style: .red))
+        let email = NSTextField(), words = NSTextField()
+        words.placeholderString = L("word1 word2 … word24")
+        let password = NSSecureTextField(), confirmation = NSSecureTextField()
+        editorField(L("邮箱"), email, id: "recover-email", in: modal)
+        editorField(L("24 词恢复码（空格分隔）"), words, id: "recover-words", in: modal)
+        editorField(L("新密码"), password, id: "recover-password", in: modal)
+        editorField(L("确认新密码"), confirmation, id: "recover-confirm", in: modal)
+        let error = editorError(in: modal)
+        let submit = editorSubmit(L("恢复"), id: "recover-submit", action: #selector(recGo(_:)), in: modal)
+        objc_setAssociatedObject(submit, &AccountActionKey.context,
+            RegCtx(modal: modal, em: email, pw: password, pw2: confirmation, err: error, server: nsrv),
+            .OBJC_ASSOCIATION_RETAIN)
+        objc_setAssociatedObject(submit, &AccountActionKey.words, words, .OBJC_ASSOCIATION_RETAIN)
+        modal.present(kind: "account-recover", in: parent) { _ in
+            [email, words, password, confirmation].forEach { $0.stringValue = "" }
+        }
     }
 
     @objc private func recGo(_ b: NSButton) {
         guard let c = objc_getAssociatedObject(b, &AccountActionKey.context) as? RegCtx,
-              let wd = objc_getAssociatedObject(b, &AccountActionKey.words) as? NSTextField
-        else { return }
+              let wd = objc_getAssociatedObject(b, &AccountActionKey.words) as? NSTextField else { return }
         let words = wd.stringValue
-        if SyncKit.splitWords(words).count != 24 {
-            c.err.stringValue = L("请输入全部 24 个词"); return
-        }
+        if SyncKit.splitWords(words).count != 24 { c.showError(L("请输入全部 24 个词")); return }
         let pw = c.pw.stringValue
-        if pw.count < 8 { c.err.stringValue = L("新密码至少 8 位"); return }
-        if pw != c.pw2.stringValue {
-            c.err.stringValue = L("两次密码不一致"); return
-        }
+        if pw.count < 8 { c.showError(L("密码至少 8 位")); return }
+        if pw != c.pw2.stringValue { c.showError(L("两次密码不一致")); return }
+        c.showError("")
         b.isEnabled = false
         svc.recover(server: c.server, email: c.em.stringValue,
-                    words: words, newPassword: pw) { [weak self, weak c] r in
-            guard let self, let c else { return }
+                    words: words, newPassword: pw) { [weak c] r in
+            guard let c else { return }
             if !r.ok {
-                c.err.stringValue = r.message ?? L("恢复失败")
-                b.isEnabled = true; return
+                c.showError(r.message ?? L("恢复失败")); b.isEnabled = true; return
             }
-            if let s = c.sheet { self.window?.endSheet(s) }
-            // need_merge 由 rebuild/askMerge 处理
+            c.modal?.dismiss(true)
+            // need_merge remains owned by rebuild/askMerge.
         }
         c.pw.stringValue = ""; c.pw2.stringValue = ""
     }
 
     // ---- 修改密码 ----
     @objc private func openChangePw() {
-        let col = dlgColumn(400)
-        let o = NSSecureTextField(), n = NSSecureTextField(),
-            n2 = NSSecureTextField()
-        col.addArrangedSubview(field(L("当前密码"), o))
-        col.addArrangedSubview(field(L("新密码"), n))
-        col.addArrangedSubview(field(L("确认新密码"), n2))
-        let err = NSTextField(wrappingLabelWithString: "")
-        err.textColor = .systemRed
-        col.addArrangedSubview(err)
-        let s = sheet(L("修改密码"), col, 400, 240)
-        let row = NSStackView()
-        row.orientation = .horizontal; row.spacing = 8
-        let cb = btn(L("取消"), act: #selector(closeSheet(_:)))
-        let ob = btn(L("修改"), primary: true, act: #selector(pwGo(_:)))
-        objc_setAssociatedObject(ob, &AccountActionKey.context,
-            RegCtx(sheet: s, em: NSTextField(), pw: n, pw2: n2, err: err,
-                   server: ""), .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, &AccountActionKey.oldPassword, o, .OBJC_ASSOCIATION_RETAIN)
-        row.addArrangedSubview(cb); row.addArrangedSubview(ob)
-        col.addArrangedSubview(row)
-        window?.beginSheet(s) { _ in }
+        guard let parent = window else { return }
+        let modal = HModal(title: L("修改密码"))
+        let old = NSSecureTextField(), password = NSSecureTextField(), confirmation = NSSecureTextField()
+        editorField(L("当前密码"), old, id: "password-old", in: modal)
+        editorField(L("新密码"), password, id: "password-new", in: modal)
+        editorField(L("确认新密码"), confirmation, id: "password-confirm", in: modal)
+        let error = editorError(in: modal)
+        let submit = editorSubmit(L("修改"), id: "password-submit", action: #selector(pwGo(_:)), in: modal)
+        objc_setAssociatedObject(submit, &AccountActionKey.context,
+            RegCtx(modal: modal, em: NSTextField(), pw: password, pw2: confirmation, err: error, server: ""),
+            .OBJC_ASSOCIATION_RETAIN)
+        objc_setAssociatedObject(submit, &AccountActionKey.oldPassword, old, .OBJC_ASSOCIATION_RETAIN)
+        modal.present(kind: "account-password", in: parent) { _ in
+            [old, password, confirmation].forEach { $0.stringValue = "" }
+        }
     }
 
     @objc private func pwGo(_ b: NSButton) {
         guard let c = objc_getAssociatedObject(b, &AccountActionKey.context) as? RegCtx,
-              let o = objc_getAssociatedObject(b, &AccountActionKey.oldPassword) as? NSSecureTextField
-        else { return }
-        let np = c.pw.stringValue
-        if np.count < 8 { c.err.stringValue = L("新密码至少 8 位"); return }
-        if np != c.pw2.stringValue {
-            c.err.stringValue = L("两次密码不一致"); return
-        }
+              let old = objc_getAssociatedObject(b, &AccountActionKey.oldPassword) as? NSSecureTextField else { return }
+        let pw = c.pw.stringValue
+        if pw.count < 8 { c.showError(L("新密码至少 8 位")); return }
+        if pw != c.pw2.stringValue { c.showError(L("两次密码不一致")); return }
+        c.showError("")
         b.isEnabled = false
-        svc.changePassword(old: o.stringValue, new: np) {
-            [weak self, weak c] r in
+        svc.changePassword(old: old.stringValue, new: pw) { [weak self, weak c] r in
             guard let self, let c else { return }
             if !r.ok {
-                c.err.stringValue = r.message ?? L("修改失败")
-                b.isEnabled = true; return
+                c.showError(r.message ?? L("修改失败")); b.isEnabled = true; return
             }
             self.toast(L("密码已修改"))
-            if let s = c.sheet { self.window?.endSheet(s) }
+            c.modal?.dismiss(true)
         }
-        o.stringValue = ""; c.pw.stringValue = ""; c.pw2.stringValue = ""
+        old.stringValue = ""; c.pw.stringValue = ""; c.pw2.stringValue = ""
     }
 
     // ---- 恢复码轮换 ----
