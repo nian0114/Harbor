@@ -29,6 +29,7 @@ final class SftpToast: NSView {
     private var onAction: (() -> Void)?
     private var onDismiss: (() -> Void)?
     private var onBody: (() -> Void)?
+    private var onStart: ((TimeInterval) -> Void)?
     private let backdrop = ToastBackdrop()
     private let surface = PassView()
     private let icon = PassView()
@@ -43,9 +44,11 @@ final class SftpToast: NSView {
          action: String? = nil, ttl: TimeInterval? = nil,
          onAction: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil,
          onBody: (() -> Void)? = nil,
+         onStart: ((TimeInterval) -> Void)? = nil,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.clock = clock; self.kind = kind
         self.onAction = onAction; self.onDismiss = onDismiss; self.onBody = onBody
+        self.onStart = onStart
         self.ttl = ttl ?? (action != nil && onAction != nil ? 9 : 6)
         titleLabel = ToastLabel(wrappingLabelWithString: title)
         bodyLabel = ToastLabel(wrappingLabelWithString: text)
@@ -151,6 +154,8 @@ final class SftpToast: NSView {
     func start() {
         guard phase == .pending else { return }
         phase = .visible; startedAt = clock()
+        let callback = onStart; onStart = nil; callback?(startedAt + ttl)
+        guard phase == .visible else { return }
         animate(entering: true)
         schedule(after: ttl)
     }
@@ -192,6 +197,7 @@ final class SftpToast: NSView {
     private func finishDismissal() {
         timer?.invalidate(); timer = nil
         onAction = nil; onBody = nil
+        onStart = nil
         let callback = onDismiss; onDismiss = nil
         removeFromSuperview()
         let removed = onRemove; onRemove = nil
