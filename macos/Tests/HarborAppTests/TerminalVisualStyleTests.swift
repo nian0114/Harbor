@@ -5,6 +5,9 @@ import XCTest
 @testable import Harbor
 
 final class TerminalVisualStyleTests: XCTestCase {
+    private func faint(_ fg:Theme.RGBA, over bg:Theme.RGBA) -> Theme.RGBA {
+        Theme.RGBA(r:bg.r+(fg.r-bg.r)*0.55,g:bg.g+(fg.g-bg.g)*0.55,b:bg.b+(fg.b-bg.b)*0.55)
+    }
     private func feed(_ text:String, _ vt:OpaquePointer) {
         text.withCString { hb_vt_feed(vt,$0,text.utf8.count) }
     }
@@ -135,7 +138,7 @@ final class TerminalVisualStyleTests: XCTestCase {
             var actual = hb_cell()
             XCTAssertTrue(hb_vt_get_cell(vt,0,6,&actual))
             XCTAssertNotEqual(actual.attrs & UInt16(HB_ATTR_DIM),0,"Real SGR2 must reach the renderer")
-            let expected = Theme.RGBA(r:theme.fg.r*0.55,g:theme.fg.g*0.55,b:theme.fg.b*0.55)
+            let expected = faint(theme.fg,over:theme.bg)
             XCTAssertEqual(row.runs.first { $0.text.string.contains("dim") }?.color,expected)
             XCTAssertEqual(row.runs.first { $0.text.string.contains("red") }?.color,theme.ansi[1])
         }
@@ -147,12 +150,16 @@ final class TerminalVisualStyleTests: XCTestCase {
         feed("\u{1b}[?25lMMMMMMMM\r\n\u{1b}[2mMMMMMMMM\r\n\u{1b}[31mindexed\r\n\u{1b}[38;2;12;34;56mrgb\u{1b}[22m normal",vt)
         for theme in TermTheme.all {
             term.theme = theme
-            let faint = Theme.RGBA(r:theme.fg.r*0.55,g:theme.fg.g*0.55,b:theme.fg.b*0.55)
+            let faint = faint(theme.fg,over:theme.bg)
             XCTAssertEqual(term.renderedRow(0)?.runs.first?.color,theme.fg)
             XCTAssertEqual(term.renderedRow(1)?.runs.first?.color,faint)
+            let actual = try XCTUnwrap(term.renderedRow(1)?.runs.first?.color)
+            for (a,b,c) in [(actual.r,theme.fg.r,theme.bg.r),(actual.g,theme.fg.g,theme.bg.g),(actual.b,theme.fg.b,theme.bg.b)] {
+                XCTAssertLessThanOrEqual(abs(a-c),abs(b-c)*0.55+0.000001)
+            }
             let red = theme.ansi[1]
-            XCTAssertEqual(term.renderedRow(2)?.runs.first?.color,Theme.RGBA(r:red.r*0.55,g:red.g*0.55,b:red.b*0.55))
-            XCTAssertEqual(term.renderedRow(3)?.runs.first?.color,Theme.RGBA(r:12.0/255*0.55,g:34.0/255*0.55,b:56.0/255*0.55))
+            XCTAssertEqual(term.renderedRow(2)?.runs.first?.color,self.faint(red,over:theme.bg))
+            XCTAssertEqual(term.renderedRow(3)?.runs.first?.color,self.faint(Theme.RGBA(r:12.0/255,g:34.0/255,b:56.0/255),over:theme.bg))
             XCTAssertEqual(term.renderedRow(3)?.runs.first { $0.text.string.contains("normal") }?.color,Theme.RGBA(r:12.0/255,g:34.0/255,b:56.0/255))
             let bitmap = try image(term,name:"component-terminal-sgr2-"+theme.id,scale:2)
             let h = term.cellSizePx().height
@@ -165,5 +172,18 @@ final class TerminalVisualStyleTests: XCTestCase {
             }
             XCTAssertLessThanOrEqual(closest,2.0/255,"Actual faint glyph pixels: \(theme.id)")
         }
+    }
+    func testFaintReducesContrastAgainstExplicitAndReversedBackgrounds() throws {
+        let vt = try XCTUnwrap(hb_vt_new(3,60,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:640,height:200)
+        feed("\u{1b}[2;38;2;210;120;40;48;2;10;40;90mnormal\u{1b}[7mreverse",vt)
+        let fg = Theme.RGBA(r:210.0/255,g:120.0/255,b:40.0/255)
+        let bg = Theme.RGBA(r:10.0/255,g:40.0/255,b:90.0/255)
+        let row = try XCTUnwrap(term.renderedRow(0))
+        let normal = try XCTUnwrap(row.runs.first { $0.text.string.contains("normal") })
+        let reversed = try XCTUnwrap(row.runs.first { $0.text.string.contains("reverse") })
+        XCTAssertEqual(normal.color,faint(fg,over:bg)); XCTAssertEqual(normal.bgColor,bg)
+        XCTAssertEqual(reversed.color,faint(bg,over:fg)); XCTAssertEqual(reversed.bgColor,fg)
     }
 }
