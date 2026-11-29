@@ -90,7 +90,7 @@ final class Xfer {
     // row UI
     var row: NSView?
     var progress: TransferProgressView?
-    var statusIcon: NSImageView?
+    var statusIcon: TransferStatusIcon?
     var pct: NSTextField?
     var xbtn: NSButton?
 }
@@ -2665,20 +2665,13 @@ final class SftpView: NSView {
         row.spacing = 10
         row.edgeInsets = NSEdgeInsets(top: 7, left: 16,
                                       bottom: 6, right: 16)
-        let ic = NSImageView(image: hbIcon(
-            "refresh",
-            size: 13, tint: Theme.dyn("blue")))
-        ic.wantsLayer = true
+        let ic = TransferStatusIcon()
+        ic.setAccessibilityIdentifier("xfer-status-\(x.id)")
         ic.translatesAutoresizingMaskIntoConstraints = false
         ic.widthAnchor.constraint(equalToConstant: 13).isActive = true
         ic.heightAnchor.constraint(equalToConstant: 13).isActive = true
         x.statusIcon = ic
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-            spin.byValue = Double.pi * 2
-            spin.duration = 1.2; spin.repeatCount = .infinity
-            ic.layer?.add(spin, forKey: "transfer-running")
-        }
+        ic.update(state: x.state, skipped: x.skipped)
         row.addArrangedSubview(ic)
         let nm = NSTextField(labelWithString: x.name)
         nm.lineBreakMode = .byTruncatingTail
@@ -2751,12 +2744,7 @@ final class SftpView: NSView {
         let color = x.state == .done ? (x.skipped ? "line" : "green") : x.state == .fail ? "red"
             : x.state == .cancel ? "cancelled" : "blue"
         x.progress?.update(percent: pct, color: color)
-        if x.state != .run {
-            x.statusIcon?.layer?.removeAnimation(forKey: "transfer-running")
-            let icon = x.state == .done && !x.skipped ? "check" : x.skipped ? "chevron-r" : "x"
-            let tint = x.state == .done && !x.skipped ? "green" : x.state == .fail ? "red" : "text3"
-            x.statusIcon?.image = hbIcon(icon, size: 13, tint: Theme.dyn(tint))
-        }
+        x.statusIcon?.update(state: x.state, skipped: x.skipped)
         switch x.state {
         case .run:
             var t = "\(Int(pct))%"
