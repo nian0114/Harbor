@@ -134,7 +134,7 @@ MAC.update({
     124: section(2, "seed-forward", "click fwd-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-3", "wait-save-panel"),
     125: ("ssh-fixture", "trust-fixture", "select-sidebar 2", "seed-forward-real", "click fwd-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-forward-listening"),
     126: section(1, "ui-click text=Certificate", "wait-view SftpToast"),
-    134: ("watch-local", "force-focus off", "setbool watch_focus_dnd 0", "terminal-notification", "wait-system-banner"),
+    134: ("watch-local", "force-focus auto", "setbool watch_focus_dnd 0", "terminal-notification", "wait-system-banner"),
 })
 
 MAC.update({
