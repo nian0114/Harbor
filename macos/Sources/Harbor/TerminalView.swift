@@ -513,7 +513,11 @@ final class TerminalView: NSView, NSTextInputClient {
             var fg = cell.fg, bgc = cell.bg
             if cell.attrs & UInt16(HB_ATTR_REVERSE) != 0 { swap(&fg, &bgc) }
             if cell.attrs & UInt16(HB_ATTR_DIM) != 0 {
-                fg = Theme.RGBA(r: fg.r*0.55, g: fg.g*0.55, b: fg.b*0.55)
+                // Retain 55% of foreground contrast against this cell's
+                // background. Multiplying RGB darkens light-theme text.
+                fg = Theme.RGBA(r: bgc.r+(fg.r-bgc.r)*0.55,
+                                g: bgc.g+(fg.g-bgc.g)*0.55,
+                                b: bgc.b+(fg.b-bgc.b)*0.55)
             }
             if cell.attrs & UInt16(HB_ATTR_CONCEAL) != 0 { s = " " }
             let w = cell.width == 2 ? 2 : 1
