@@ -710,6 +710,24 @@ def verify_mac_find_bar(dev, data):
     return {'find_bar_real_keyboard_focus_theme_hover_and_shared_row_counts':'passed','find_bar_extra_images':len(evidence['samples'])+1}
 
 
+def verify_live_ansi_faint(style):
+    """Require the real Core bit and rendered foreground, not a declared token."""
+    if style.get('dimCells', 0) <= 0:
+        raise RuntimeError('Real SGR2 output has no Core DIM cells')
+    run = next((row for row in style['renderedRuns'] if 'VTSTYLE dim' in row['text']), None)
+    if run is None:
+        raise RuntimeError('Real SGR2 fixture is not visible in rendered terminal rows')
+    fg = style['defaultForeground'][:3]
+    bg = run['background'][:3]
+    expected = [b+(f-b)*.55 for f,b in zip(fg,bg)]
+    actual = run['foreground'][:3]
+    if len(actual) != 3 or len(expected) != 3 or any(abs(a-e)>1e-7 for a,e in zip(actual,expected)):
+        raise RuntimeError('Actual ANSI faint foreground lost background-relative contrast: '+str(run))
+    return {'status':'passed', 'dimCells':style['dimCells'], 'foreground':actual,
+            'expected':expected, 'background':bg, 'retainedContrast':.55,
+            'semanticDim':style['semanticDim'], 'scope':'actual SGR2; semantic token equality is not asserted'}
+
+
 def verify_mac_terminal_style(n, dev, data):
     """Real PTY/VT rows and native chrome; keep demo output out of acceptance."""
     import math
@@ -757,6 +775,7 @@ def verify_mac_terminal_style(n, dev, data):
             evidence['samples'].append({'name':suffix,'style':style,'path':str(path.relative_to(out.parents[2]))})
             return style
         base = sample('ansi-base')
+        evidence['ansi_faint'] = {'initial_theme':verify_live_ansi_faint(base)}
         if base['scrollback'] <= 0 or rect(base['thumbSlot'])[2] != 9 or rect(base['thumbPaint'])[2] != 5:
             raise RuntimeError('History thumb lost 9pt slot/5pt painted content')
         red = next(row for row in base['renderedRuns'] if 'VTSTYLE red' in row['text'])
@@ -800,16 +819,18 @@ def verify_mac_terminal_style(n, dev, data):
         dev('find-close');sample('find-cleared')
         if n == 16:
             dev('set theme light');dev('find-open');dev('find-type VTSTYLE');dev('find-prev')
-            wait_state(dev,'find-count',lambda raw:raw=='96/96');sample('paper-light-find')
+            wait_state(dev,'find-count',lambda raw:raw=='96/96');paper=sample('paper-light-find')
+            evidence['ansi_faint']['paper_light'] = verify_live_ansi_faint(paper)
             dev('find-close');dev('set theme harbor')
-        evidence['ansi_dim_scope'] = 'Current native core returns no HB_ATTR_DIM for SGR2; semantic dim token is not claimed validated'
+        evidence['ansi_dim_scope'] = 'Real Core DIM and 55% foreground/background contrast verified; semantic token equality is not asserted'
     elif n in (25,26):
         style = evidence['initial_style']
         if style['findCount'] <= 0 or not style['matchingRows']: raise RuntimeError('Find scene has no actual highlighted VT rows')
     (out/(key+'-terminal-style.json')).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
     return {'terminal_native_metrics_status_and_vt_row_style':'passed',
             'terminal_style_samples':len(evidence['samples']),
-            'ansi_dim_boundary':'core does not expose SGR2; no fake dim applied'}
+            'ansi_faint':evidence.get('ansi_faint',{'status':'not exercised by this scene'}),
+            'ansi_dim_boundary':'fixed semantic dim tokens remain distinct from ANSI faint'}
 
 
 def verify_mac_share_lifecycle(n, dev):
