@@ -250,10 +250,20 @@ def ensure_mac_foreground(bundle, read_focus, reactivate, env):
     raise Blocked('Harbor did not become the actual active/key application: ' + json.dumps(focus))
 
 
+def verify_mac_bundle_signature(bundle, env):
+    if bundle.suffix == '.app':
+        try:
+            run(['/usr/bin/codesign','--verify','--deep','--strict',str(bundle)],env)
+        except Blocked as error:
+            raise Blocked('Invalid macOS app bundle signature; re-sign the complete bundle after replacing its executable: '+str(error)) from error
+
+
 def capture_mac(n, binary, data, output, foreground=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
+    bundle = binary.parent.parent.parent
+    verify_mac_bundle_signature(bundle, env)
     commands = []
     resources = ExitStack()
     application_pid = None
@@ -284,7 +294,6 @@ def capture_mac(n, binary, data, output, foreground=False):
         arguments = ["-harbor.language", "zh_CN", "-NSNavLastRootDirectory", str(data),
                      "-NSNavLastCurrentDirectory", str(data)]
         command = [str(binary), *arguments]
-        bundle = binary.parent.parent.parent
         launch_services = (foreground or n == 134) and bundle.suffix == '.app'
         if launch_services:
             # Use the normal desktop activation path for foreground keyboard
