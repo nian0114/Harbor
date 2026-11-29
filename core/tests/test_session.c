@@ -2,7 +2,9 @@
 
 #include "harbor/session.h"
 #include "harbor/watch.h"
+#include "../src/session_priv.h"
 
+#include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -309,6 +311,177 @@ static void test_watch_off(void)
     hb_session_free(s);
 }
 
+/* An atomic pipe write deterministically reaches the same session read batch.
+ * Wait for OUTPUT between writes to exercise every possible transport split,
+ * including inside OSC, ST and SGR, without shell scheduling guesses. */
+typedef struct {
+    int pipe[2];
+    int taps;
+    size_t bytes;
+} ordered_output;
+
+static int ordered_fd(void *ctx) { return ((ordered_output *)ctx)->pipe[0]; }
+static ssize_t ordered_read(void *ctx, char *buf, size_t len)
+{ return read(ordered_fd(ctx), buf, len); }
+static ssize_t ordered_write(void *ctx, const char *buf, size_t len)
+{ (void)ctx; (void)buf; return (ssize_t)len; }
+static void ordered_tap(hb_session *s, const char *buf, size_t len, void *ctx)
+{
+    ordered_output *o = ctx;
+    (void)s; (void)buf;
+    o->taps++;
+    o->bytes += len;
+}
+
+typedef struct {
+    int commands, watches, marks, notifications, bells;
+} ordered_events;
+
+static void ordered_collect(hb_sess_event *ev, ordered_events *got)
+{
+    static const char *commands[] = { "printf 'one\\two'", "echo second" };
+    static const char marks[] = "ABCDABCDAB";
+    if (ev->type == HB_SESS_EV_COMMAND) {
+        CHECK(got->commands < 2);
+        if (got->commands < 2) CHECK_EQ_STR(ev->text, commands[got->commands]);
+        got->commands++;
+    } else if (ev->type == HB_SESS_EV_OSC133) {
+        CHECK(got->marks < (int)strlen(marks));
+        if (got->marks < (int)strlen(marks)) CHECK(ev->mark == marks[got->marks]);
+        got->marks++;
+    } else if (ev->type == HB_SESS_EV_WATCH) {
+        CHECK(ev->watch != NULL);
+        if (ev->watch) {
+            if (got->watches < 2) {
+                CHECK(ev->watch->signal == HB_WATCH_SIG_OSC133);
+                CHECK_EQ_STR(ev->watch->command, commands[got->watches]);
+                CHECK_EQ_INT(ev->watch->exit_code, got->watches ? 7 : 0);
+                CHECK(ev->watch->ok == (got->watches == 0));
+            } else if (got->watches == 2) {
+                CHECK(ev->watch->signal == HB_WATCH_SIG_TERMNOTIFY);
+                CHECK_EQ_STR(ev->watch->title, "title");
+                CHECK_EQ_STR(ev->watch->line, "body");
+            } else if (got->watches == 3) {
+                CHECK(ev->watch->signal == HB_WATCH_SIG_TERMNOTIFY);
+                CHECK_EQ_STR(ev->watch->rule, "BEL");
+            } else CHECK(false);
+        }
+        got->watches++;
+    } else if (ev->type == HB_SESS_EV_NOTIFY) {
+        CHECK_EQ_STR(ev->text, "title");
+        CHECK_EQ_STR(ev->text2, "body");
+        got->notifications++;
+    } else if (ev->type == HB_SESS_EV_BELL) got->bells++;
+}
+
+static bool ordered_wait(hb_session *s, hb_sess_ev_type type, ordered_events *got)
+{
+    int64_t end = hb_now_ms() + 3000;
+    while (hb_now_ms() < end) {
+        hb_sess_event ev;
+        while (hb_session_next_event(s, &ev)) {
+            bool found = ev.type == type;
+            ordered_collect(&ev, got);
+            hb_sess_event_clear(&ev);
+            if (found) return true;
+        }
+        struct pollfd p = { .fd = hb_session_event_fd(s), .events = POLLIN };
+        poll(&p, 1, 20);
+    }
+    return false;
+}
+
+static void test_watch_chunk_order(void)
+{
+    static const char bytes[] =
+        "\033]133;A\a$ \033]133;B\a\033[32mprintf 'one\\two'\033[0m\r\n"
+        "\033]133;C\adone\r\n\033]133;D;0\a"
+        "\033]133;A\033\\$ \033]133;B\033\\echo second\r\n"
+        "\033]133;C\033\\error\r\n\033]133;D;7\033\\"
+        "\033]777;notify;title;body\033\\\a\033]133;A\a$ \033]133;B\a";
+    size_t len = sizeof bytes - 1, split;
+    /* split==0: one batch; 1..len-1: all two-way splits; len: bytewise. */
+    for (split = 0; split <= len; split++) {
+        ordered_output out = {0};
+        ordered_events got = {0};
+        hb_watch_cfg cfg;
+        hb_session_transport tr = { .ctx = &out, .fd = ordered_fd,
+            .read = ordered_read, .write = ordered_write };
+        int result = pipe(out.pipe);
+        CHECK_EQ_INT(result, 0);
+        if (result) return;
+        CHECK_EQ_INT(fcntl(out.pipe[0], F_SETFL, O_NONBLOCK), 0);
+        hb_session *s = hb_session_new_transport(&tr, 24, 80, 100, NULL);
+        CHECK(s != NULL);
+        if (!s) { close(out.pipe[0]); close(out.pipe[1]); return; }
+        hb_watch_cfg_defaults(&cfg);
+        cfg.signals = HB_WATCH_SIG_OSC133 | HB_WATCH_SIG_TERMNOTIFY;
+        cfg.presets = false;
+        cfg.min_duration_ms = 0;
+        hb_session_set_watch(s, &cfg);
+        hb_session_set_history(s, true);
+        hb_session_set_tap(s, ordered_tap, &out);
+        size_t off = 0;
+        int packets = 0;
+        while (off < len) {
+            size_t n = split == len ? 1 : off == 0 && split ? split : len - off;
+            CHECK_EQ_INT(write(out.pipe[1], bytes + off, n), n);
+            CHECK(ordered_wait(s, HB_SESS_EV_OUTPUT, &got));
+            off += n;
+            packets++;
+        }
+        close(out.pipe[1]);
+        CHECK(ordered_wait(s, HB_SESS_EV_EXIT, &got));
+        hb_session_free(s);  /* joins before inspecting the tap's counters */
+        close(out.pipe[0]);
+        CHECK_EQ_INT(out.taps, packets);
+        CHECK_EQ_INT(out.bytes, len);
+        CHECK_EQ_INT(got.commands, 2);
+        CHECK_EQ_INT(got.watches, 4);
+        CHECK_EQ_INT(got.marks, 10);
+        CHECK_EQ_INT(got.notifications, 1);
+        CHECK_EQ_INT(got.bells, 1);
+    }
+}
+
+static void test_watch_same_batch_rules(void)
+{
+    static const char bytes[] = "\033]133;B\aecho task\r\n\033]133;C\a"
+        "Tokens: 1k sent, 1k received.\r\n";
+    ordered_output out = {0};
+    hb_session_transport tr = { .ctx = &out, .fd = ordered_fd,
+        .read = ordered_read, .write = ordered_write };
+    hb_watch_cfg cfg;
+    hb_sess_event evs[32];
+    int hits = 0;
+    int result = pipe(out.pipe);
+    CHECK_EQ_INT(result, 0);
+    if (result) return;
+    CHECK_EQ_INT(fcntl(out.pipe[0], F_SETFL, O_NONBLOCK), 0);
+    hb_session *s = hb_session_new_transport(&tr, 24, 80, 100, NULL);
+    CHECK(s != NULL);
+    if (!s) { close(out.pipe[0]); close(out.pipe[1]); return; }
+    hb_watch_cfg_defaults(&cfg);
+    cfg.signals = HB_WATCH_SIG_RULES;
+    cfg.min_duration_ms = 0;
+    cfg.confirm_quiet_ms = 0;
+    hb_session_set_watch(s, &cfg);
+    CHECK_EQ_INT(write(out.pipe[1], bytes, sizeof bytes - 1), sizeof bytes - 1);
+    close(out.pipe[1]);
+    int n = drain_events(s, evs, 32, 3000);
+    for (int i = 0; i < n; i++) {
+        if (evs[i].type == HB_SESS_EV_WATCH && evs[i].watch) {
+            CHECK(evs[i].watch->signal == HB_WATCH_SIG_RULES);
+            CHECK_EQ_STR(evs[i].watch->rule, "aider");
+            hits++;
+        }
+        hb_sess_event_clear(&evs[i]);
+    }
+    CHECK_EQ_INT(hits, 1);
+    hb_session_free(s);
+    close(out.pipe[0]);
+}
+
 /* ------------------------------ Shell History（FR-08） ------------------------------ */
 
 /* 逐字符走 hb_session_unichar + ENTER（同终端真实输入路径） */
@@ -596,6 +769,8 @@ int main(void)
     test_vt_reuse();
     test_watch_session();
     test_watch_off();
+    test_watch_chunk_order();
+    test_watch_same_batch_rules();
     test_history_heuristic();
     test_history_osc133();
     test_input_context();

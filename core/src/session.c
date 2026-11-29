@@ -512,6 +512,38 @@ static void watch_feed(hb_session *s, const char *bytes, size_t len)
     pthread_mutex_unlock(&s->mu);
 }
 
+/* Keep raw output and synchronous VT events in byte order. Feeding the whole
+ * batch to watch first loses B..C echoes (and can feed task output before C
+ * arms its rules). OSC events end at BEL or ST: flush through each possible
+ * terminator before feeding any following text. A leading '\\' may complete
+ * an ESC from the previous read. We leave OSC parsing to VT and keep ordinary
+ * text/SGR batched, rather than feeding VT one byte at a time. */
+static void sess_feed_output(hb_session *s, const char *bytes, size_t len)
+{
+    size_t off = 0, i;
+    /* The common text/SGR batch has no candidate terminator. Use libc's
+     * vectorized search instead of adding a bytewise pass to that path. */
+    if (!memchr(bytes, '\a', len) && !memchr(bytes, '\\', len)) {
+        watch_feed(s, bytes, len);
+        hb_vt_feed(s->vt, bytes, len);
+        hist_after_feed(s);
+        return;
+    }
+    for (i = 0; i < len; i++) {
+        bool terminator = bytes[i] == '\a' ||
+            (bytes[i] == '\\' && (i == 0 || bytes[i - 1] == '\033'));
+        if (terminator || i + 1 == len) {
+            size_t n = i + 1 - off;
+            watch_feed(s, bytes + off, n);
+            hb_vt_feed(s->vt, bytes + off, n);
+            /* Extract each C interval before a later command or screen clear
+             * in this same batch can overwrite its positions/content. */
+            hist_after_feed(s);
+            off = i + 1;
+        }
+    }
+}
+
 static void watch_input(hb_session *s)
 {
     pthread_mutex_lock(&s->mu);
@@ -959,9 +991,7 @@ static void *sess_thread(void *arg)
                 pthread_mutex_unlock(&s->mu);
                 if (tf)
                     tf(s, buf, len, td);
-                watch_feed(s, buf, len);
-                hb_vt_feed(s->vt, buf, len);
-                hist_after_feed(s);
+                sess_feed_output(s, buf, len);
                 out_dirty = true;
             }
         }

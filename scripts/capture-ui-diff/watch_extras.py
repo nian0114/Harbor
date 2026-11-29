@@ -67,14 +67,14 @@ def verify_watch(n, dev, data):
     def osc_task(command):
         focus()
         count=len(notes())
-        # A normal interactive shell emits B before the user echo and C before
-        # execution. Keep these actual PTY writes separate; batched markers in
-        # one read lose the command in the existing Core session tap ordering.
+        # Exercise coalesced B/echo/C output as well as ordinary shell events.
+        # The Core must preserve stream order without artificial inter-write
+        # delays; %s keeps the echoed command out of printf's escape syntax.
         begin=r"\033]133;A\007\033]133;B\007"
         run=r"\033]133;C\007"
         finish=r''' ; hb_watch_exit=$?; printf '\033]133;D;%s\007' "$hb_watch_exit"'''
-        emit('printf '+shlex.quote(begin)+"; sleep .2; printf '%s' "+shlex.quote(command)+
-             '; sleep .2; printf '+shlex.quote(run)+'; '+command+finish)
+        emit("printf '%b%s%b' "+shlex.quote(begin)+' '+shlex.quote(command)+' '+
+             shlex.quote(run)+'; '+command+finish)
         wait_state(dev,'notifs',lambda raw:len(json.loads(raw))>count,timeout=10)
     dev('force-focus auto')
     if n==17:
