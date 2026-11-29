@@ -50,6 +50,14 @@ final class SftpQueueTests: XCTestCase {
         }
         XCTAssertEqual(view.xers.count, 3)
         XCTAssertTrue(view.xers.allSatisfy { $0.pct?.stringValue == L("完成") })
+        XCTAssertTrue(view.xers.allSatisfy { $0.statusIcon?.iconName == "check" })
+        XCTAssertTrue(view.xers.allSatisfy { job in
+            job.statusIcon?.layer?.sublayers?.first?.animation(forKey: "transfer-running") == nil
+        })
+        XCTAssertTrue(view.xers.allSatisfy { job in
+            guard let progress = job.progress else { return false }
+            return abs(progress.filledWidth - progress.bounds.width) < 0.5
+        })
         XCTAssertTrue(view.xers.allSatisfy { $0.pct?.toolTip?.hasPrefix(L("完成")) == true })
         let dock = try XCTUnwrap(descendants(view).compactMap { $0 as? TransferQueueDock }.first)
         XCTAssertEqual(dock.frame.height, 132, accuracy: 0.5)
@@ -58,6 +66,7 @@ final class SftpQueueTests: XCTestCase {
         view.xers.forEach { $0.notifyResult = false }
         settle(view) { view.xers.contains { $0.state == .fail } }
         XCTAssertEqual(view.xers.filter { $0.state == .fail }.count, 1)
+        XCTAssertEqual(view.xers.first { $0.state == .fail }?.statusIcon?.iconName, "x")
         view.devClearDone(); XCTAssertEqual(view.xers.count, 1)
         let clear = try XCTUnwrap(descendants(view).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "xers-clear-failed" })
         clear.performClick(nil); settle(view)
