@@ -8,6 +8,20 @@ import subprocess
 import time
 
 
+def wait_foreground_notice(dev, count, samples, timeout=10):
+    """Keep the real foreground precondition during the asynchronous PTY task."""
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        dev('activate')
+        focus=json.loads(dev('ui-focus-info'))
+        samples.append(focus)
+        if not focus.get('appActive') or not focus.get('keyWindow'):
+            raise RuntimeError('Actual foreground/key condition was lost during the task')
+        if len(json.loads(dev('notifs')))>count:return
+        time.sleep(.08)
+    raise RuntimeError('Foreground task did not produce its actual notification')
+
+
 def verify_watch(n, dev, data):
     from native import wait_state
     root=Path(__file__).resolve().parents[2];out=root/'.shots/ui-fixes-macos/macos'
@@ -43,8 +57,9 @@ def verify_watch(n, dev, data):
         if not info('id=notification-panel'):dev('ui-click id=bell')
         result=sample(name);dev('ui-click id=bell');return result
     def terminal_notice(title,body):
+        focus()
         count=len(notes());emit('printf '+shlex.quote(r'\033]777;notify;'+title+';'+body+r'\007'))
-        wait_state(dev,'notifs',lambda raw:len(json.loads(raw))>count)
+        wait_foreground_notice(dev,count,evidence.setdefault('foreground_samples',[]))
     def set_control(identifier,on):
         button=info('id='+identifier)[0]
         if bool(button['state'])!=on:dev('ui-click id='+identifier)
@@ -75,7 +90,7 @@ def verify_watch(n, dev, data):
         finish=r''' ; hb_watch_exit=$?; printf '\033]133;D;%s\007' "$hb_watch_exit"'''
         emit("printf '%b%s%b' "+shlex.quote(begin)+' '+shlex.quote(command)+' '+
              shlex.quote(run)+'; '+command+finish)
-        wait_state(dev,'notifs',lambda raw:len(json.loads(raw))>count,timeout=10)
+        wait_foreground_notice(dev,count,evidence.setdefault('foreground_samples',[]))
     dev('force-focus auto')
     if n==17:
         # Start another actual Local PTY, preserving the main running-task PNG.
