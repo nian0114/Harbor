@@ -134,11 +134,36 @@ final class TerminalVisualStyleTests: XCTestCase {
             XCTAssertEqual(row.runs.first?.color,theme.fg)
             var actual = hb_cell()
             XCTAssertTrue(hb_vt_get_cell(vt,0,6,&actual))
-            let dim = actual.attrs & UInt16(HB_ATTR_DIM) != 0
-            let expected = dim ? Theme.RGBA(r:theme.fg.r*0.55,g:theme.fg.g*0.55,b:theme.fg.b*0.55) : theme.fg
-            // Existing native core does not expose SGR2/DIM. Do not fake it in UI.
+            XCTAssertNotEqual(actual.attrs & UInt16(HB_ATTR_DIM),0,"Real SGR2 must reach the renderer")
+            let expected = Theme.RGBA(r:theme.fg.r*0.55,g:theme.fg.g*0.55,b:theme.fg.b*0.55)
             XCTAssertEqual(row.runs.first { $0.text.string.contains("dim") }?.color,expected)
             XCTAssertEqual(row.runs.first { $0.text.string.contains("red") }?.color,theme.ansi[1])
+        }
+    }
+    func testFaintPixelsAndExplicitColorsComeFromCoreAcrossThemes() throws {
+        let vt = try XCTUnwrap(hb_vt_new(5,60,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:640,height:200)
+        feed("\u{1b}[?25lMMMMMMMM\r\n\u{1b}[2mMMMMMMMM\r\n\u{1b}[31mindexed\r\n\u{1b}[38;2;12;34;56mrgb\u{1b}[22m normal",vt)
+        for theme in TermTheme.all {
+            term.theme = theme
+            let faint = Theme.RGBA(r:theme.fg.r*0.55,g:theme.fg.g*0.55,b:theme.fg.b*0.55)
+            XCTAssertEqual(term.renderedRow(0)?.runs.first?.color,theme.fg)
+            XCTAssertEqual(term.renderedRow(1)?.runs.first?.color,faint)
+            let red = theme.ansi[1]
+            XCTAssertEqual(term.renderedRow(2)?.runs.first?.color,Theme.RGBA(r:red.r*0.55,g:red.g*0.55,b:red.b*0.55))
+            XCTAssertEqual(term.renderedRow(3)?.runs.first?.color,Theme.RGBA(r:12.0/255*0.55,g:34.0/255*0.55,b:56.0/255*0.55))
+            XCTAssertEqual(term.renderedRow(3)?.runs.first { $0.text.string.contains("normal") }?.color,Theme.RGBA(r:12.0/255,g:34.0/255,b:56.0/255))
+            let bitmap = try image(term,name:"component-terminal-sgr2-"+theme.id,scale:2)
+            let h = term.cellSizePx().height
+            var closest = Double.infinity, bytes = [Int](repeating:0,count:4)
+            for y in Int((term.padY+h)*2)..<Int((term.padY+2*h)*2) {
+                for x in Int(term.padX*2)..<Int((term.padX+8*term.cellSizePx().width)*2) {
+                    bitmap.getPixel(&bytes,atX:x,y:y)
+                    closest = min(closest,max(abs(Double(bytes[0])/255-faint.r),abs(Double(bytes[1])/255-faint.g),abs(Double(bytes[2])/255-faint.b)))
+                }
+            }
+            XCTAssertLessThanOrEqual(closest,2.0/255,"Actual faint glyph pixels: \(theme.id)")
         }
     }
 }
