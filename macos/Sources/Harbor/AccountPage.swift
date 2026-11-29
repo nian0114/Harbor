@@ -100,27 +100,8 @@ final class AccountPage: NSView {
                             placeholder: String = "") -> NSStackView {
         let caption = vLabel(title, head: true)
         entry.setAccessibilityLabel(title)
-        entry.isBordered = false
-        entry.drawsBackground = false
-        entry.focusRingType = .none
-        entry.font = .systemFont(ofSize: 13)
-        entry.hbText = "text"
-        if !placeholder.isEmpty { entry.placeholderString = placeholder }
-        entry.translatesAutoresizingMaskIntoConstraints = false
-        let box = NSView()
-        box.wantsLayer = true
-        box.layer?.cornerRadius = 8
-        box.layer?.borderWidth = 1
-        box.layer?.hbBg = "tableHead"
-        box.layer?.hbBorder = "line"
+        let box = formField(entry, placeholder: placeholder)
         box.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(entry)
-        NSLayoutConstraint.activate([
-            box.heightAnchor.constraint(equalToConstant: 36),
-            entry.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12),
-            entry.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12),
-            entry.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-        ])
         let row = VFlippedStack()
         row.orientation = .vertical
         row.alignment = .leading
@@ -191,6 +172,9 @@ final class AccountPage: NSView {
         p.append(vPanelTitle(L("登录 Harbor 账号"), icon: "cloud"))
         p.append(vPanelSubtitle(L(
             "登录后从云端拉取密文并在本地解密，恢复全部保险库与同步。")))
+        srvE.setAccessibilityIdentifier("account-server")
+        pwE.setAccessibilityIdentifier("account-password")
+        totpE.setAccessibilityIdentifier("account-totp")
         srvE.stringValue = svc.server ?? Self.defaultServer
         p.append(loginField(L("服务器"), srvE, placeholder: Self.defaultServer))
         p.append(loginField(L("邮箱"), emE, placeholder: "nian@harbor.dev"))
