@@ -3396,6 +3396,10 @@ def verify_mac_public_key_copy(dev, data, variables):
     return {'public_key_copy_matches_actual_vault_public_data': 'passed'}
 
 
+def sftp_file_visible(entries, path):
+    return any(row.get('path') == str(path) and row.get('directory') is False for row in entries)
+
+
 def verify_mac_toast_presentation(n, dev):
     if n not in (56, 113, 126, 135):
         return {}
@@ -5204,7 +5208,7 @@ def _verify_mac_behavior(n, dev, data, variables):
         if source.read_bytes() != expected:
             raise RuntimeError('Deferred deletion changed the file before Undo expired')
         dev('ui-click id=toast-action')
-        wait_state(dev, 'sftp', lambda raw: 'shown=1' in raw.split('pane1:')[0])
+        wait_state(dev, 'sftp-entries 0', lambda raw: sftp_file_visible(json.loads(raw), source))
         time.sleep(9.2)
         if source.read_bytes() != expected:
             raise RuntimeError('Undo did not preserve the original file past the deletion deadline')
