@@ -21,12 +21,22 @@ def helpers(dev, scene):
     return info,evidence,sample,save
 
 
+def actual_tofu_fingerprint(fields, buttons):
+    if not buttons:raise RuntimeError('TOFU copy control is not visible')
+    window = buttons[0]['window']
+    candidates = {row['text'] for row in fields
+                  if row.get('window') == window and row.get('text','').startswith('SHA256:')}
+    if len(candidates)!=1:raise RuntimeError('Cannot identify the actual TOFU fingerprint in its copy-control window')
+    return next(iter(candidates))
+
+
 def verify_fingerprint_copy(dev):
     from native import wait_state
     info,evidence,sample,save=helpers(dev,13)
-    fingerprints=[row['text'] for row in info('class=NSTextField') if row.get('text','').startswith('SHA256:')]
-    if len(fingerprints)!=1:raise RuntimeError('Cannot identify the actual TOFU fingerprint')
-    fingerprint=fingerprints[0];initial=info('id=tofu-copy')[0]
+    fields=info('class=NSTextField');buttons=info('id=tofu-copy')
+    evidence['fingerprint_fields']=[row for row in fields if row.get('text','').startswith('SHA256:')]
+    evidence['copy_controls']=buttons;save()
+    fingerprint=actual_tofu_fingerprint(fields,buttons);initial=buttons[0]
     sample('before')
     first=time.monotonic();dev('ui-click id=tofu-copy')
     wait_state(dev,'ui-info id=tofu-copy',lambda raw:'已复制 ✓' in json.loads(raw)[0]['text'])
