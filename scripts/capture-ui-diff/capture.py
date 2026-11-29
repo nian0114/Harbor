@@ -234,6 +234,22 @@ def compose_narrow_mac_capture(output):
         canvas.save(output)
 
 
+def ensure_mac_foreground(bundle, read_focus, reactivate, env):
+    """Confirm actual AppKit state; NSApp.activate alone can be refused."""
+    focus = {}
+    for attempt in range(12):
+        focus = read_focus()
+        if focus.get('appActive') and focus.get('keyWindow'):
+            return
+        if attempt == 11:
+            break
+        if attempt == 0 and bundle.suffix == '.app' and bundle.is_dir():
+            run(['/usr/bin/open', '-a', str(bundle)], env)
+        reactivate()
+        time.sleep(.15)
+    raise Blocked('Harbor did not become the actual active/key application: ' + json.dumps(focus))
+
+
 def capture_mac(n, binary, data, output, foreground=False):
     from native import mac_recipe, fixture_provenance
 
@@ -255,6 +271,10 @@ def capture_mac(n, binary, data, output, foreground=False):
             raise Blocked(f"macOS {command}: {result or 'dev.sock 没有响应'}")
         if verb in ('ui-click','ui-menu'):
             time.sleep(.15)
+        if verb == 'activate':
+            ensure_mac_foreground(bundle,
+                lambda: json.loads(dev('ui-focus-info')),
+                lambda: run([str(ROOT / 'scripts/dev-mac.sh'), 'activate'], env), env)
         return result.removeprefix("OK ")
 
     dev.resources = resources
