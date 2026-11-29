@@ -276,40 +276,25 @@ private final class FlippedStack: NSStackView {
 
 /// prototype .switch.green：38x22 轨道 + 18 圆钮，on=绿。
 final class GSwitch: NSControl {
-    var isOn = false { didSet { lay() } }
+    var isOn = false { didSet { if isOn != oldValue { motion?.update(on: isOn, green: true, animated: true) } } }
     var onChange: ((Bool) -> Void)?
-    private let track = CALayer()
-    private let knob = CALayer()
+    private var motion: SwitchMotion!
 
     override init(frame f: NSRect) {
         super.init(frame: f)
         wantsLayer = true
-        track.cornerRadius = 11
-        knob.cornerRadius = 9
-        knob.backgroundColor = NSColor.white.cgColor
-        knob.shadowColor = NSColor.black.cgColor
-        knob.shadowOpacity = 0.25
-        knob.shadowRadius = 1.5
-        knob.shadowOffset = CGSize(width: 0, height: 1)
-        layer?.addSublayer(track)
-        layer?.addSublayer(knob)
+        motion = SwitchMotion(in: self)
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: 38).isActive = true
         heightAnchor.constraint(equalToConstant: 22).isActive = true
-        lay()
+        motion.update(on: isOn, green: true, animated: false)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func lay() {
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.18)
-        track.frame = bounds
-        track.backgroundColor = (isOn ? Theme.green.color
-                                 : Theme.RGBA(0xcfd6de).color).cgColor
-        knob.frame = CGRect(x: isOn ? 18 : 2, y: 2, width: 18, height: 18)
-        CATransaction.commit()
-    }
-    override func layout() { super.layout(); lay() }
+    override var intrinsicContentSize: NSSize { NSSize(width: 38, height: 22) }
+    override func layout() { super.layout(); motion?.layout() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); motion?.windowChanged() }
+    override func viewDidHide() { super.viewDidHide(); motion?.finish() }
     override func mouseDown(with event: NSEvent) {
         isOn.toggle()
         onChange?(isOn)
