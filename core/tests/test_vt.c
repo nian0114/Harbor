@@ -190,6 +190,26 @@ static void test_extract_unicode(void)
     hb_vt_free(v);
 }
 
+static void test_non_bmp_text_roundtrip(void)
+{
+    hb_vt *v = mkvt(3, 30, 10);
+    const char *text = "emoji \xf0\x9f\x98\x80 \xf0\x90\x90\x80";
+    hb_vt_feed(v, text, strlen(text));
+    CHECK_EQ_INT(cp_at(v, 0, 6), 0x1f600);
+    CHECK_EQ_INT(cp_at(v, 0, 9), 0x10400);
+    check_text(v, 0, 0, 0, 30, false, text);
+    char *snapshot; size_t len;
+    hb_vt_snapshot_ansi(v, 10, &snapshot, &len);
+    hb_vt *replayed = mkvt(3, 30, 10);
+    hb_vt_feed(replayed, snapshot, len);
+    CHECK_EQ_INT(cp_at(replayed, 0, 6), 0x1f600);
+    CHECK_EQ_INT(cp_at(replayed, 0, 9), 0x10400);
+    check_text(replayed, 0, 0, 0, 30, false, text);
+    free(snapshot);
+    hb_vt_free(replayed);
+    hb_vt_free(v);
+}
+
 static void test_scrollback(void)
 {
     hb_vt *v = mkvt(10, 20, 20);
@@ -681,6 +701,7 @@ int main(void)
     test_text_and_sgr();
     test_wide_and_wrap();
     test_extract_unicode();
+    test_non_bmp_text_roundtrip();
     test_scrollback();
     test_search();
     test_total_pushed();
