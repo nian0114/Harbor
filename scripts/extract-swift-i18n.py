@@ -19,6 +19,8 @@ def main():
         rel = str(p.relative_to(root))
         src = p.read_text()
         for m in L_CALL.finditer(src):
+            if src[max(0, m.start() - 5):m.start()] == 'func ':
+                continue  # declaration, as in the catalog coverage gate
             if not src[m.end():].lstrip().startswith('"'):
                 errs.append(f'{rel}:{src.count(chr(10),0,m.start())+1}: '
                             'L() argument is not a string literal')
