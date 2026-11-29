@@ -164,6 +164,7 @@ final class SftpToast: NSView {
         phase = .visible; startedAt = clock()
         let callback = onStart; onStart = nil; callback?(startedAt + ttl)
         guard phase == .visible else { return }
+        window?.invalidateCursorRects(for: self)
         animate(entering: true)
         schedule(after: ttl)
     }
@@ -177,6 +178,7 @@ final class SftpToast: NSView {
     func tick() {
         if phase == .visible, clock() >= startedAt + ttl {
             phase = .exiting; exitingAt = clock()
+            window?.invalidateCursorRects(for: self)
             onAction = nil; onBody = nil; actionButton?.isEnabled = false
             let callback = onDismiss; onDismiss = nil; callback?()
             guard phase == .exiting else { return }
@@ -204,6 +206,7 @@ final class SftpToast: NSView {
         finishDismissal()
     }
     private func finishDismissal() {
+        window?.invalidateCursorRects(for: self)
         timer?.invalidate(); timer = nil
         onAction = nil; onBody = nil
         onStart = nil
@@ -221,6 +224,10 @@ final class SftpToast: NSView {
         // already at rest during entry; match the moving button's presentation.
         let translation = layer?.presentation()?.transform.m41 ?? 0
         return super.hitTest(NSPoint(x: point.x - translation, y: point.y))
+    }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if phase == .visible, clock() < startedAt + ttl { addCursorRect(bounds, cursor: .pointingHand) }
     }
     override func mouseDown(with event: NSEvent) {
         tick()
