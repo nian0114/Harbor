@@ -169,6 +169,55 @@ def capture_native_menu_from_desktop(dev, output, env):
     return capture_native_overlays_from_desktop(dev, output, env, ('NSPopupMenuWindow',), 'popup menu')
 
 
+def prepare_notification_probe(env):
+    source = HERE / 'notification-windows.swift'
+    cache = ROOT / '.cache/capture-ui-diff'
+    cache.mkdir(parents=True, exist_ok=True)
+    binary = cache / ('notification-windows-' + hashlib.sha256(source.read_bytes()).hexdigest()[:16])
+    if not binary.exists():
+        run(['/usr/bin/swiftc', '-module-cache-path', str(cache/'swift-modules'), str(source), '-o', str(binary)], env, timeout=60)
+    return binary
+
+
+def capture_native_notification_from_desktop(dev, output, env, probe):
+    """Capture actual OS windows via the desktop parent's existing consent."""
+    from PIL import Image
+    windows = json.loads(dev('ui-windows'))
+    main = next((w for w in windows if w['class']=='MainWindow' and w['visible']), None)
+    if main is None:raise Blocked('No visible Harbor main window for notification capture')
+    deadline = time.monotonic()+8
+    while True:
+        rows = json.loads(run([str(probe), str(main['number'])], env))
+        parent = next((w for w in rows if w['role']=='main'), None)
+        # Notification Center also owns desktop widgets and full-display
+        # surfaces. Those must never stand in for the expected OS banner.
+        banners = [w for w in rows if w['role']=='notification' and w.get('layer',0)>=0 and 280<=w['frame'][2]<=800 and 30<=w['frame'][3]<=400]
+        if parent is not None and len(banners)==1:break
+        if time.monotonic()>=deadline:break
+        time.sleep(.1)
+    evidence = ROOT/'.shots/ui-fixes-macos/macos/SM-134-system-windows.json'
+    evidence.parent.mkdir(parents=True,exist_ok=True)
+    evidence.write_text(json.dumps({'coordinate_system':'Quartz global points','windows':rows,
+        'authorization':dev('notif-auth'),'system_post_calls':dev('sysnotifs')},indent=2)+'\n')
+    if parent is None or len(banners)!=1:raise Blocked('Actual Notification Center banner is not visible or is ambiguous: '+json.dumps(rows))
+    mx,my,mw,mh = parent['frame'];bx,by,bw,bh = banners[0]['frame']
+    if bx<mx or by<my or bx+bw>mx+mw or by+bh>my+mh:
+        raise Blocked('Actual system banner lies outside the Harbor capture frame: '+json.dumps(rows))
+    canvas = None; profile = None
+    for index,window in enumerate([parent,banners[0]]):
+        number=window['number']
+        if not isinstance(number,int) or not 0<number<2**32:raise Blocked('Invalid native notification window ID')
+        path=output.parent/f'notification-window-{index}.png'
+        run(['/usr/sbin/screencapture','-x','-o','-a','-l',str(number),str(path)],env)
+        x,y,w,h=window['frame'];size=(round(w),round(h));actual=png_size(path)
+        if actual not in (size,tuple(v*2 for v in size)):raise Blocked('Native notification window size mismatch')
+        with Image.open(path) as source:
+            image=source.convert('RGBA').resize(size,Image.Resampling.LANCZOS)
+            if index==0:canvas=image;profile=source.info.get('icc_profile')
+            else:canvas.alpha_composite(image,(round(x-mx),round(y-my)))
+    canvas.save(output,**({'icc_profile':profile} if profile else {}))
+
+
 def capture_native_overlays_from_desktop(dev, output, env, classes, description):
     """Use the desktop parent's existing capture consent, for these windows only.
 
@@ -264,6 +313,7 @@ def capture_mac(n, binary, data, output, foreground=False):
     env = app_env(data)
     bundle = binary.parent.parent.parent
     verify_mac_bundle_signature(bundle, env)
+    notification_probe = prepare_notification_probe(env) if n == 134 and foreground else None
     commands = []
     resources = ExitStack()
     application_pid = None
@@ -355,7 +405,10 @@ def capture_mac(n, binary, data, output, foreground=False):
             capture_method = "AppKit view tree and actual child-window frames"
             composite = dev(f"snapshot-ui {output}")
             overlays = int(composite.split('overlays=')[-1])
-            if (extra in ("sheet", "window") and overlays == 0) or extra in ("menu", "screen", "notification"):
+            if extra == 'notification' and foreground:
+                capture_native_notification_from_desktop(dev, output, env, notification_probe)
+                capture_method = 'macOS desktop screencapture of isolated Harbor and actual Notification Center window IDs at their actual frames'
+            elif (extra in ("sheet", "window") and overlays == 0) or extra in ("menu", "screen", "notification"):
                 capture_method = "ScreenCaptureKit isolated Harbor windows within the main frame"
                 screen_command = "snapshot-screen-notification" if extra == "notification" else "snapshot-screen"
                 try:
