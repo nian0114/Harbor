@@ -33,7 +33,9 @@ def actual_tofu_fingerprint(fields, buttons):
 def verify_fingerprint_copy(dev):
     from native import wait_state
     info,evidence,sample,save=helpers(dev,13)
-    fields=info('class=NSTextField');buttons=info('id=tofu-copy')
+    # Code boxes use the production wrapping NSTextField subclass. Exact
+    # class selectors do not include subclasses in the generic dev protocol.
+    fields=info('class=NSTextField')+info('class=VWrappingLabel');buttons=info('id=tofu-copy')
     evidence['fingerprint_fields']=[row for row in fields if row.get('text','').startswith('SHA256:')]
     evidence['copy_controls']=buttons;save()
     fingerprint=actual_tofu_fingerprint(fields,buttons);initial=buttons[0]
