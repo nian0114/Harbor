@@ -149,6 +149,47 @@ static void test_wide_and_wrap(void)
     hb_vt_free(v);
 }
 
+static void check_text(hb_vt *v, int r0, int c0, int r1, int c1,
+                       bool block, const char *expected)
+{
+    char *text = hb_vt_get_text(v, r0, c0, r1, c1, block);
+    CHECK_EQ_STR(text, expected);
+    free(text);
+}
+
+static void test_extract_unicode(void)
+{
+    hb_vt *v = mkvt(3, 20, 10);
+    const char *text = "中文 a\xcc\x81  b";
+    hb_vt_feed(v, text, strlen(text));
+    check_text(v, 0, 0, 0, 20, false, text);
+    check_text(v, 0, 0, 0, 20, true, text);
+    check_text(v, 0, 0, 0, 1, false, "中");
+    check_text(v, 0, 0, 0, 2, false, "中");
+    check_text(v, 0, 1, 0, 2, false, ""); /* wide continuation is not a space */
+    check_text(v, 0, 1, 0, 4, false, "文");
+    hb_vt_free(v);
+
+    v = mkvt(2, 4, 10);
+    text = "中文abc\r\nz";
+    hb_vt_feed(v, text, strlen(text));
+    CHECK_EQ_INT(hb_vt_scrollback_count(v), 1);
+    check_text(v, -1, 0, 0, 3, false, "中文abc");
+    check_text(v, -1, 0, 0, 4, true, "中文\nabc");
+    hb_vt_free(v);
+
+    /* Six stored codepoints can exceed four UTF-8 bytes per cell. */
+    v = mkvt(2, 1, 10);
+    text = "a\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81";
+    hb_vt_feed(v, text, strlen(text));
+    check_text(v, 0, 0, 0, 1, false, text);
+    hb_vt_hard_reset(v);
+    text = " \xcc\x81";
+    hb_vt_feed(v, text, strlen(text));
+    check_text(v, 0, 0, 0, 1, false, text); /* marked space is not padding */
+    hb_vt_free(v);
+}
+
 static void test_scrollback(void)
 {
     hb_vt *v = mkvt(10, 20, 20);
@@ -639,6 +680,7 @@ int main(void)
 {
     test_text_and_sgr();
     test_wide_and_wrap();
+    test_extract_unicode();
     test_scrollback();
     test_search();
     test_total_pushed();
