@@ -2,6 +2,17 @@ import AppKit
 import CHarbor
 import HarborKit
 
+// Objective-C association keys are pointer identities, not string values.
+// A temporary UTF-8 pointer from a String literal is not a stable key.
+private enum AccountActionKey {
+    static var context: UInt8 = 0
+    static var words: UInt8 = 0
+    static var oldPassword: UInt8 = 0
+    static var text: UInt8 = 0
+    static var code: UInt8 = 0
+    static var sheet: UInt8 = 0
+}
+
 /// M6 账户页（FR-11）——对齐 linux/src/hb-account-view.c。
 /// 未登录：登录卡（服务器/邮箱/密码/TOTP/错误行 + 注册/恢复）；
 /// 已登录：E2EE 横幅 + 账号卡 + 设备卡 + 同步范围卡 + 冲突卡列表。
@@ -519,10 +530,9 @@ final class AccountPage: NSView {
         let ob = btn(L("注册"), primary: true,
                      act: #selector(regGo(_:)))
         cb.target = self; ob.target = self
-        objc_setAssociatedObject(ob, "ctx",
+        objc_setAssociatedObject(ob, &AccountActionKey.context,
             RegCtx(sheet: s, em: em, pw: pw, pw2: pw2, err: err,
                    server: nsrv), .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(cb, "sheet", s, .OBJC_ASSOCIATION_RETAIN)
         row.addArrangedSubview(cb); row.addArrangedSubview(ob)
         col.addArrangedSubview(row)
         window?.beginSheet(s) { _ in }
@@ -540,7 +550,7 @@ final class AccountPage: NSView {
     }
 
     @objc private func regGo(_ b: NSButton) {
-        guard let c = objc_getAssociatedObject(b, "ctx") as? RegCtx
+        guard let c = objc_getAssociatedObject(b, &AccountActionKey.context) as? RegCtx
         else { return }
         let em = c.em.stringValue, pw = c.pw.stringValue
         if em.isEmpty { c.err.stringValue = L("请填写邮箱"); return }
@@ -568,9 +578,12 @@ final class AccountPage: NSView {
     }
 
     @objc private func closeSheet(_ b: NSButton) {
-        if let s = objc_getAssociatedObject(b, "sheet") as? NSWindow {
-            window?.endSheet(s)
-        }
+        // The action belongs to this exact sheet even if the account page was
+        // rebuilt or detached while it was open. Do not retain the sheet from
+        // its own Cancel button, which would also create an ownership cycle.
+        guard let sheet = b.window else { return }
+        sheet.sheetParent?.endSheet(sheet)
+        sheet.orderOut(nil)
     }
 
     // ---- 恢复码展示 + 3 词确认 ----
@@ -607,19 +620,18 @@ final class AccountPage: NSView {
         row.orientation = .horizontal; row.spacing = 8
         let cb = btn(L("取消"), act: #selector(closeSheet(_:)))
         let ob = btn(L("恢复"), primary: true, act: #selector(recGo(_:)))
-        objc_setAssociatedObject(cb, "sheet", s, .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "ctx",
+        objc_setAssociatedObject(ob, &AccountActionKey.context,
             RegCtx(sheet: s, em: em, pw: pw, pw2: pw2, err: err,
                    server: nsrv), .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "wd", wd, .OBJC_ASSOCIATION_RETAIN)
+        objc_setAssociatedObject(ob, &AccountActionKey.words, wd, .OBJC_ASSOCIATION_RETAIN)
         row.addArrangedSubview(cb); row.addArrangedSubview(ob)
         col.addArrangedSubview(row)
         window?.beginSheet(s) { _ in }
     }
 
     @objc private func recGo(_ b: NSButton) {
-        guard let c = objc_getAssociatedObject(b, "ctx") as? RegCtx,
-              let wd = objc_getAssociatedObject(b, "wd") as? NSTextField
+        guard let c = objc_getAssociatedObject(b, &AccountActionKey.context) as? RegCtx,
+              let wd = objc_getAssociatedObject(b, &AccountActionKey.words) as? NSTextField
         else { return }
         let words = wd.stringValue
         if SyncKit.splitWords(words).count != 24 {
@@ -660,19 +672,18 @@ final class AccountPage: NSView {
         row.orientation = .horizontal; row.spacing = 8
         let cb = btn(L("取消"), act: #selector(closeSheet(_:)))
         let ob = btn(L("修改"), primary: true, act: #selector(pwGo(_:)))
-        objc_setAssociatedObject(cb, "sheet", s, .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "ctx",
+        objc_setAssociatedObject(ob, &AccountActionKey.context,
             RegCtx(sheet: s, em: NSTextField(), pw: n, pw2: n2, err: err,
                    server: ""), .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "old", o, .OBJC_ASSOCIATION_RETAIN)
+        objc_setAssociatedObject(ob, &AccountActionKey.oldPassword, o, .OBJC_ASSOCIATION_RETAIN)
         row.addArrangedSubview(cb); row.addArrangedSubview(ob)
         col.addArrangedSubview(row)
         window?.beginSheet(s) { _ in }
     }
 
     @objc private func pwGo(_ b: NSButton) {
-        guard let c = objc_getAssociatedObject(b, "ctx") as? RegCtx,
-              let o = objc_getAssociatedObject(b, "old") as? NSSecureTextField
+        guard let c = objc_getAssociatedObject(b, &AccountActionKey.context) as? RegCtx,
+              let o = objc_getAssociatedObject(b, &AccountActionKey.oldPassword) as? NSSecureTextField
         else { return }
         let np = c.pw.stringValue
         if np.count < 8 { c.err.stringValue = L("新密码至少 8 位"); return }
@@ -766,7 +777,7 @@ final class AccountPage: NSView {
         sl.isSelectable = true
         sl.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let cp = btn(L("复制"), act: #selector(copyText(_:)))
-        objc_setAssociatedObject(cp, "txt", secret as NSString,
+        objc_setAssociatedObject(cp, &AccountActionKey.text, secret as NSString,
                                  .OBJC_ASSOCIATION_RETAIN)
         srow.addArrangedSubview(sl); srow.addArrangedSubview(cp)
         col.addArrangedSubview(srow)
@@ -782,9 +793,9 @@ final class AccountPage: NSView {
         row.orientation = .horizontal; row.spacing = 8
         let ob = btn(L("启用"), primary: true,
                      act: #selector(totpEnableGo(_:)))
-        objc_setAssociatedObject(ob, "code", code,
+        objc_setAssociatedObject(ob, &AccountActionKey.code, code,
                                  .OBJC_ASSOCIATION_RETAIN)
-        objc_setAssociatedObject(ob, "sheet", s,
+        objc_setAssociatedObject(ob, &AccountActionKey.sheet, s,
                                  .OBJC_ASSOCIATION_RETAIN)
         row.addArrangedSubview(ob)
         col.addArrangedSubview(row)
@@ -792,19 +803,19 @@ final class AccountPage: NSView {
     }
 
     @objc private func totpEnableGo(_ b: NSButton) {
-        let code = (objc_getAssociatedObject(b, "code") as? NSTextField)?
+        let code = (objc_getAssociatedObject(b, &AccountActionKey.code) as? NSTextField)?
             .stringValue ?? ""
         svc.totpEnable(code) { [weak self] r in
             self?.toast(r.ok ? L("两步验证已开启")
                              : (r.message ?? L("两步验证启用失败")))
         }
-        if let s = objc_getAssociatedObject(b, "sheet") as? NSWindow {
+        if let s = objc_getAssociatedObject(b, &AccountActionKey.sheet) as? NSWindow {
             window?.endSheet(s)
         }
     }
 
     @objc private func copyText(_ b: NSButton) {
-        if let t = objc_getAssociatedObject(b, "txt") as? String {
+        if let t = objc_getAssociatedObject(b, &AccountActionKey.text) as? String {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(t, forType: .string)
         }
