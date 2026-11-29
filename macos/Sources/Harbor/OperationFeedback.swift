@@ -23,6 +23,8 @@ final class SftpToast: NSView {
     weak var source: NSView?
     var onRemove: (() -> Void)?
     private let clock: () -> TimeInterval
+    private let reduceMotion: () -> Bool
+    private var motionObserver: NSObjectProtocol?
     private var startedAt: TimeInterval = 0
     private var exitingAt: TimeInterval = 0
     private var timer: Timer?
@@ -45,8 +47,9 @@ final class SftpToast: NSView {
          onAction: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil,
          onBody: (() -> Void)? = nil,
          onStart: ((TimeInterval) -> Void)? = nil,
+         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
-        self.clock = clock; self.kind = kind
+        self.clock = clock; self.kind = kind; self.reduceMotion = reduceMotion
         self.onAction = onAction; self.onDismiss = onDismiss; self.onBody = onBody
         self.onStart = onStart
         self.ttl = ttl ?? (action != nil && onAction != nil ? 9 : 6)
@@ -119,6 +122,11 @@ final class SftpToast: NSView {
             addSubview(button)
             actionButton = button
         }
+        motionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil, queue: .main) { [weak self] _ in
+                if self?.reduceMotion() == true { self?.stopAnimations() }
+            }
     }
     required init?(coder: NSCoder) { nil }
 
@@ -171,6 +179,7 @@ final class SftpToast: NSView {
             phase = .exiting; exitingAt = clock()
             onAction = nil; onBody = nil; actionButton?.isEnabled = false
             let callback = onDismiss; onDismiss = nil; callback?()
+            guard phase == .exiting else { return }
             animate(entering: false)
             schedule(after: Self.removalDelay)
         }
@@ -198,6 +207,7 @@ final class SftpToast: NSView {
         timer?.invalidate(); timer = nil
         onAction = nil; onBody = nil
         onStart = nil
+        stopAnimations()
         let callback = onDismiss; onDismiss = nil
         removeFromSuperview()
         let removed = onRemove; onRemove = nil
@@ -205,8 +215,12 @@ final class SftpToast: NSView {
         callback?()
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
+        tick()
         guard phase == .visible else { return nil }
-        return super.hitTest(point)
+        // NSView hit-test points are in the parent's coordinates. The model is
+        // already at rest during entry; match the moving button's presentation.
+        let translation = layer?.presentation()?.transform.m41 ?? 0
+        return super.hitTest(NSPoint(x: point.x - translation, y: point.y))
     }
     override func mouseDown(with event: NSEvent) {
         tick()
@@ -226,12 +240,25 @@ final class SftpToast: NSView {
         opacity.toValue = entering ? 1 : 0
         opacity.duration = duration; opacity.timingFunction = timing
         CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.removeAnimation(forKey: "toast-movement")
+        layer?.removeAnimation(forKey: "toast-opacity")
         layer?.transform = CATransform3DMakeTranslation(entering ? 0 : 40, 0, 0)
         layer?.opacity = entering ? 1 : 0
+        if !reduceMotion() {
+            layer?.add(movement, forKey: "toast-movement")
+            layer?.add(opacity, forKey: "toast-opacity")
+        }
         CATransaction.commit()
-        layer?.add(movement, forKey: "toast-movement")
-        layer?.add(opacity, forKey: "toast-opacity")
     }
+    private func stopAnimations() {
+        layer?.removeAnimation(forKey: "toast-movement")
+        layer?.removeAnimation(forKey: "toast-opacity")
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil, phase != .pending, phase != .removed { dismiss() }
+    }
+    override func viewDidHide() { super.viewDidHide(); stopAnimations() }
     #if DEBUG
     var devState: [String: Any] {
         ["phase": phase.rawValue, "ttl": ttl, "age": max(0, clock() - startedAt),
@@ -243,7 +270,10 @@ final class SftpToast: NSView {
          "translationX": layer?.presentation()?.transform.m41 ?? layer?.transform.m41 ?? 0]
     }
     #endif
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
+    }
 }
 
 /// A transparent host passes clicks through the space between cards.
