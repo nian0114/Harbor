@@ -71,4 +71,28 @@ final class DesktopChromeTests: XCTestCase {
         XCTAssertEqual(hb_obj_get_str(saved, "rd_quality").str, "balanced")
     }
 
+    func testRetainedFramebufferFitsAfterResizeWithoutReceivingAnotherFrame() throws {
+        let tab = DesktopTab(hostId: UUID().uuidString, title: "retained framebuffer")
+        let canvas = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? RdCanvasView }.first)
+        let scroll = try XCTUnwrap(canvas.enclosingScrollView)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 700), styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = tab.view
+        defer { tab.kill(); window.close() }
+        scroll.superview?.superview?.isHidden = false
+        window.contentView!.layoutSubtreeIfNeeded()
+        canvas.setSize(1024, 640)
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        XCTAssertEqual(canvas.frame.width, scroll.contentSize.width, accuracy: 0.5)
+        window.setContentSize(NSSize(width: 640, height: 400))
+        for _ in 0..<4 { window.contentView!.layoutSubtreeIfNeeded() }
+        XCTAssertEqual(canvas.frame.origin, .zero)
+        XCTAssertEqual(canvas.frame.width, scroll.contentSize.width, accuracy: 0.5)
+        XCTAssertEqual(canvas.frame.height, scroll.contentSize.height, accuracy: 0.5)
+        XCTAssertEqual(scroll.contentView.bounds.origin, .zero)
+        let r = canvas.drawRect()
+        XCTAssertGreaterThanOrEqual(r.x, 0); XCTAssertGreaterThanOrEqual(r.y, 0)
+        XCTAssertLessThanOrEqual(r.x+r.w, scroll.contentSize.width+0.5)
+        XCTAssertLessThanOrEqual(r.y+r.h, scroll.contentSize.height+0.5)
+    }
+
 }
