@@ -167,7 +167,7 @@ try {
       })()`,frameContext) : undefined;
       const known = request.inspectKnown ? await evaluate(`(() => {
         const describe=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return {text:e.textContent.trim(),frame:[r.x,r.y,r.width,r.height],fontSize:c.fontSize,fontWeight:c.fontWeight,color:c.color,background:c.backgroundColor,gap:c.gap,padding:c.padding,margin:c.margin};};
-        return Object.fromEntries(['.known-toolbar','.known-scroll','.known-title','.known-card','.known-name','.known-ico','.known-search','.dr-row'].map(s=>[s,[...document.querySelectorAll(s)].map(describe)]));
+        return Object.fromEntries(['.known-toolbar','.known-scroll','.known-title','.known-card','.known-name','.known-ico','.known-search','.known-table tr','.known-table th','.known-table td','.known-scroll .empty','.known-scroll .e-ico','.modal','.modal input','.dr-row'].map(s=>[s,[...document.querySelectorAll(s)].map(describe)]));
       })()`,frameContext) : undefined;
       emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
