@@ -878,9 +878,18 @@ final class DevServer {
     private func captureViews(_ selector: String) -> [NSView] {
         var matches: [NSView] = []
         var visited = Set<ObjectIdentifier>()
-        let parts = selector.split(separator: "=", maxSplits: 1).map(String.init)
+        // Parent and child modals share field/scroll identifiers. Allow callers
+        // to target the actual owning window instead of the first parent match.
+        let selection = selector.components(separatedBy: " --window ")
+        guard selection.count <= 2 else { return [] }
+        let windowNumber: Int?
+        if selection.count == 2 {
+            guard let number = Int(selection[1]), number > 0 else { return [] }
+            windowNumber = number
+        } else { windowNumber = nil }
+        let parts = selection[0].split(separator: "=", maxSplits: 1).map(String.init)
         let kind = parts.count == 2 ? parts[0] : "id"
-        let value = parts.count == 2 ? parts[1] : selector
+        let value = parts.count == 2 ? parts[1] : selection[0]
         func walk(_ view: NSView) {
             guard !view.isHiddenOrHasHiddenAncestor,
                   visited.insert(ObjectIdentifier(view)).inserted else { return }
@@ -902,7 +911,7 @@ final class DevServer {
         if let modal = NSApp.modalWindow, !windows.contains(where: { $0 === modal }) { windows.insert(modal, at: 0) }
         if let w = win, !windows.contains(where: { $0 === w }) { windows.append(w) }
         if let sheet = win?.attachedSheet { windows.insert(sheet, at: 0) }
-        for window in windows where window.isVisible {
+        for window in windows where window.isVisible && (windowNumber == nil || window.windowNumber == windowNumber) {
             if let root = window.contentView { walk(root) }
         }
         return matches
