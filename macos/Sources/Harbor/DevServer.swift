@@ -193,6 +193,16 @@ final class DevServer {
             }
             let data = (try? JSONSerialization.data(withJSONObject: items)) ?? Data()
             return String(data: data, encoding: .utf8) ?? "[]"
+        case "ui-reveal":
+            guard let view = captureViews(arg).first, let scroll = view.enclosingScrollView,
+                  let document = scroll.documentView else { return "ERR expected view inside a scroll view" }
+            document.layoutSubtreeIfNeeded()
+            let rect = document.convert(view.bounds, from: view)
+            var point = scroll.contentView.bounds.origin
+            let limit = max(0, document.bounds.height-scroll.contentView.bounds.height)
+            point.y = min(limit, max(0, document.isFlipped ? rect.minY-16 : rect.maxY-scroll.contentView.bounds.height+16))
+            scroll.contentView.scroll(to: point); scroll.reflectScrolledClipView(scroll.contentView)
+            return "OK"
         case "ui-scroll":
             let parts = arg.components(separatedBy: " --edge ")
             guard parts.count == 2, ["top", "bottom", "left", "right"].contains(parts[1]),
@@ -332,6 +342,12 @@ final class DevServer {
         case "set":    return cmdSet(arg)
         case "backup-export": return cmdBackupExport(arg)
         case "backup-import": return cmdBackupImport(arg)
+        case "backup-export-prompt", "backup-import-prompt":
+            guard arg.hasPrefix("/"), let panel = page(AppearancePanel.self) else { return "ERR backup path or page" }
+            let url = URL(fileURLWithPath: arg)
+            if cmd == "backup-export-prompt" { panel.beginBackupExport(to: url) }
+            else { panel.beginBackupImport(from: url) }
+            return "OK"
         case "setbool":
             // setbool <key> <0|1> —— bool 型设置（settingsBool 读的
             // 是 cJSON bool，"1" 字符串读不出）。
@@ -1810,6 +1826,7 @@ final class DevServer {
             "return": (36, "\r"), "enter": (36, "\r"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
             "up": (126, "\u{f700}"), "down": (125, "\u{f701}"),
             "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "space": (49, " "), "tab": (48, "\t"),
+            "delete": (51, "\u{8}"), "backspace": (51, "\u{8}"),
             "h": (4,"h"), "a": (0,"a"), "r": (15,"r"), "b": (11,"b"), "o": (31,"o"),
             "1": (18, "1"), "2": (19, "2"), "3": (20, "3"), "4": (21, "4"), "5": (23, "5"),
             "6": (22, "6"), "7": (26, "7"), "8": (28, "8"), "9": (25, "9"), "0": (29, "0")]
