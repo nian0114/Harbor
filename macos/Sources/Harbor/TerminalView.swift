@@ -854,6 +854,13 @@ final class TerminalView: NSView, NSTextInputClient {
     // ---- 键盘 ----
     override func keyDown(with e: NSEvent) {
         guard acceptsInput else { handleKey(e); return }
+        // Text services turn Return/Tab/arrows into editor commands and may
+        // consume them without inserting text. Outside an IME composition,
+        // these are terminal keys and must retain their physical modifiers.
+        if !hasMarkedText(), KeyMap.specialKey(e.keyCode) != nil {
+            handleKey(e)
+            return
+        }
         if inputContext?.handleEvent(e) == true { return }
         handleKey(e)
     }
@@ -1134,7 +1141,13 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     override func doCommand(by selector: Selector) {
         guard acceptsInput else { return }
-        if selector == #selector(cancelOperation(_:)) {
+        if selector == #selector(insertNewline(_:)) || selector == #selector(insertLineBreak(_:)) ||
+           selector == #selector(insertNewlineIgnoringFieldEditor(_:)) {
+            // Accepting an IME candidate must not also execute a shell command.
+            guard !hasMarkedText() else { return }
+            mirrorInput(.key(KeyMap.HB_KEY_ENTER, 0))
+            sendSpecial(KeyMap.HB_KEY_ENTER, 0)
+        } else if selector == #selector(cancelOperation(_:)) {
             if (window as? MainWindow)?.dismissTopOverlay() == true { return }
             mirrorInput(.key(4, 0))
             sendSpecial(4, 0)
