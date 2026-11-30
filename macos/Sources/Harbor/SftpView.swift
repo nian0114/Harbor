@@ -468,24 +468,29 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private func buildSelect() {
         selectView.wantsLayer = true
         selectView.layer?.hbBg = "content"
-        let head = NSTextField(labelWithString:
-            L("选择主机") + " · " + (side == 0 ? L("左栏") : L("右栏")))
-        head.font = .systemFont(ofSize: 13.5, weight: .bold)
+        let head = NSView()
         head.translatesAutoresizingMaskIntoConstraints = false
         selectView.addSubview(head)
+        let title = NSTextField(labelWithString:
+            L("选择主机") + " · " + (side == 0 ? L("左栏") : L("右栏")))
+        title.font = .systemFont(ofSize: 13.5, weight: .bold)
+        title.textColor = Theme.dyn("text")
+        title.translatesAutoresizingMaskIntoConstraints = false
+        head.addSubview(title)
         let lb = HBtn(L("本地"), style: .primary, sm: true, icon: "laptop")
         lb.target = self
         lb.action = #selector(pickLocal)
         lb.translatesAutoresizingMaskIntoConstraints = false
         lb.setAccessibilityIdentifier("sftp-local-\(side)")
-        selectView.addSubview(lb)
+        head.addSubview(lb)
         sizeBtn(lb, sm: true)
-        selFilter.placeholderString = L("过滤…")
-        selFilter.translatesAutoresizingMaskIntoConstraints = false
+        let filterBox = SftpFilterBox(entry: selFilter, placeholder: L("过滤…"))
+        filterBox.setAccessibilityIdentifier("sftp-selfilterbox-\(side)")
         selFilter.target = self
         selFilter.action = #selector(rebuildHosts)
+        selFilter.delegate = self
         selFilter.setAccessibilityIdentifier("sftp-selfilter-\(side)")
-        selectView.addSubview(selFilter)
+        selectView.addSubview(filterBox)
         let scr = NSScrollView()
         scr.translatesAutoresizingMaskIntoConstraints = false
         scr.hasVerticalScroller = true
@@ -529,17 +534,19 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                                       constant: 12),
             head.leadingAnchor.constraint(equalTo: selectView.leadingAnchor,
                                           constant: 16),
+            head.trailingAnchor.constraint(equalTo: selectView.trailingAnchor, constant: -16),
+            head.heightAnchor.constraint(equalToConstant: 30),
+            title.leadingAnchor.constraint(equalTo: head.leadingAnchor),
+            title.centerYAnchor.constraint(equalTo: head.centerYAnchor),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: lb.leadingAnchor, constant: -10),
             lb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            lb.trailingAnchor.constraint(equalTo: selectView.trailingAnchor,
-                                         constant: -16),
-            selFilter.topAnchor.constraint(equalTo: head.bottomAnchor,
-                                           constant: 8),
-            selFilter.leadingAnchor.constraint(
+            lb.trailingAnchor.constraint(equalTo: head.trailingAnchor),
+            filterBox.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 12),
+            filterBox.leadingAnchor.constraint(
                 equalTo: selectView.leadingAnchor, constant: 16),
-            selFilter.trailingAnchor.constraint(
+            filterBox.trailingAnchor.constraint(
                 equalTo: selectView.trailingAnchor, constant: -16),
-            scr.topAnchor.constraint(equalTo: selFilter.bottomAnchor,
-                                     constant: 6),
+            scr.topAnchor.constraint(equalTo: filterBox.bottomAnchor, constant: 8),
             scr.leadingAnchor.constraint(equalTo: selectView.leadingAnchor),
             scr.trailingAnchor.constraint(equalTo: selectView.trailingAnchor),
             scr.bottomAnchor.constraint(equalTo: selectView.bottomAnchor),
@@ -938,24 +945,13 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         fr.translatesAutoresizingMaskIntoConstraints = false
         browseView.addSubview(fr)
         filterRow = fr
-        let box = ModalFieldBox()
-        box.translatesAutoresizingMaskIntoConstraints = false
+        let box = SftpFilterBox(entry: filterEntry, placeholder: L("过滤文件名…"))
         box.setAccessibilityIdentifier("sftp-filterbox-\(side)")
         fr.addSubview(box)
-        filterEntry.isBordered = false
-        filterEntry.drawsBackground = false
-        filterEntry.focusRingType = .none
-        filterEntry.font = .systemFont(ofSize: 13)
-        filterEntry.textColor = Theme.dyn("text")
-        filterEntry.placeholderString = L("过滤文件名…")
-        filterEntry.placeholderAttributedString = NSAttributedString(
-            string: L("过滤文件名…"), attributes: [.foregroundColor: Theme.dyn("text3")])
-        filterEntry.translatesAutoresizingMaskIntoConstraints = false
         filterEntry.target = self
         filterEntry.action = #selector(filterChanged)
         filterEntry.delegate = self
         filterEntry.setAccessibilityIdentifier("sftp-filterfield-\(side)")
-        box.addSubview(filterEntry)
         filterHeight = fr.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             fr.topAnchor.constraint(equalTo: head.bottomAnchor,
@@ -968,11 +964,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             box.topAnchor.constraint(equalTo: fr.topAnchor),
             box.leadingAnchor.constraint(equalTo: fr.leadingAnchor),
             box.trailingAnchor.constraint(equalTo: fr.trailingAnchor),
-            box.heightAnchor.constraint(equalToConstant: 36),
-            filterEntry.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12),
-            filterEntry.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12),
-            filterEntry.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-            filterEntry.heightAnchor.constraint(equalToConstant: 18),
         ])
         fr.isHidden = true
         // nav row：‹ › ↑ + crumbs（prototype navbtn / crumb）
@@ -1015,6 +1006,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         // table
         let scr = SftpFilesScroll()
         scr.translatesAutoresizingMaskIntoConstraints = false
+        scr.verticalScroller = SftpScroller()
+        scr.horizontalScroller = SftpScroller()
         scr.hasVerticalScroller = true
         scr.hasHorizontalScroller = true
         scr.autohidesScrollers = true
@@ -1044,6 +1037,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.style = .plain
         table.headerView = SftpHeaderView(frame: NSRect(x: 0, y: 0, width: 600, height: 32))
+        table.cornerView = SftpHeaderCorner()
         table.dataSource = self
         table.delegate = self
         table.rowHeight = SftpFileCell.rowHeight
@@ -1467,8 +1461,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         filterHeight.constant = visible ? 44 : 0
     }
     func controlTextDidChange(_ notification: Notification) {
-        guard notification.object as? NSTextField === filterEntry else { return }
-        filterChanged()
+        if notification.object as? NSTextField === selFilter { rebuildHosts() }
+        else if notification.object as? NSTextField === filterEntry { filterChanged() }
     }
     @objc private func filterChanged() { applyShown() }
 
@@ -2088,6 +2082,58 @@ private final class SftpRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {}
 }
 
+/// Share the .field metrics across the host picker and the file browser.
+private final class SftpFilterBox: ModalFieldBox {
+    init(entry: NSTextField, placeholder: String) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        entry.isBordered = false
+        entry.drawsBackground = false
+        entry.focusRingType = .none
+        entry.font = .systemFont(ofSize: 13)
+        entry.textColor = Theme.dyn("text")
+        entry.placeholderAttributedString = NSAttributedString(
+            string: placeholder, attributes: [.foregroundColor: Theme.dyn("text3")])
+        entry.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(entry)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 36),
+            entry.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            entry.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            entry.centerYAnchor.constraint(equalTo: centerYAnchor),
+            entry.heightAnchor.constraint(equalToConstant: 18),
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
+}
+
+private func drawSftpHeaderSurface(_ bounds: NSRect) {
+    (Theme.isDark ? Theme.tableHead : Theme.RGBA(0xf6f8fa)).color.setFill()
+    bounds.fill()
+    Theme.line.color.setFill()
+    NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: 1).fill()
+    NSRect(x: bounds.minX, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+}
+
+private final class SftpHeaderCorner: NSView {
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) { drawSftpHeaderSurface(bounds) }
+}
+
+/// Keep AppKit's native knob and input behavior, with the file surface behind it
+/// when the system preference makes scrollbars persistent instead of overlaid.
+private final class SftpScroller: NSScroller {
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
+        if scrollerStyle == .legacy {
+            Theme.dyn("content").setFill()
+            bounds.fill()
+        } else {
+            super.drawKnobSlot(in: slotRect, highlight: flag)
+        }
+    }
+}
+
 /// prototype .filetable th：浅灰底 + 上下描边，12px semibold text2。
 private final class SftpHeaderView: NSTableHeaderView {
     override var isFlipped: Bool { true }
@@ -2095,13 +2141,7 @@ private final class SftpHeaderView: NSTableHeaderView {
         NSSize(width: NSView.noIntrinsicMetric, height: 32)
     }
     override func draw(_ dirtyRect: NSRect) {
-        (Theme.isDark ? Theme.tableHead : Theme.RGBA(0xf6f8fa))
-            .color.setFill()
-        bounds.fill()
-        Theme.line.color.setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
-        NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1)
-            .fill()
+        drawSftpHeaderSurface(bounds)
         guard let tv = tableView else { return }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
