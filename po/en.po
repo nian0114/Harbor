@@ -6837,3 +6837,11 @@ msgstr "Enter a group name for this snippet."
 #: macos/Sources/Harbor/WatchDialog.swift
 msgid "终端输出样例"
 msgstr "Sample terminal output"
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "请输入 1–8 之间的整数"
+msgstr "Enter an integer between 1 and 8."
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "回滚行数必须为非负整数"
+msgstr "Scrollback lines must be a nonnegative integer."

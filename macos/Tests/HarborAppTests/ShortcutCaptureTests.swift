@@ -68,4 +68,18 @@ final class ShortcutCaptureTests: XCTestCase {
         try key(53, "\u{1b}", in: window)
         XCTAssertEqual(buttons[0].title, "⌘K")
     }
+    func testDisableRiskWarningAndTheSharedResetActionsReflectTheActualBindings() throws {
+        let (window, page, buttons) = mount(); defer { window.close() }
+        begin(buttons[0]); try key(4, "h", in: window)
+        XCTAssertEqual(buttons[0].title, "H")
+        let hint = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "appearance-shortcut-hint" } as? NSTextField)
+        XCTAssertFalse(hint.isHidden); XCTAssertFalse(hint.stringValue.isEmpty)
+        begin(buttons[0]); try key(51, "\u{8}", in: window)
+        XCTAssertEqual(buttons[0].title, L("已禁用")); XCTAssertEqual(ShortcutKit.shared.rows[0].key, "")
+        try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "shortcut-reset-0" } as? HBtn).performClick(nil)
+        XCTAssertEqual(buttons[0].title, "⌘K"); XCTAssertTrue(hint.isHidden)
+        begin(buttons[1]); try key(51, "\u{8}", in: window)
+        try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "appearance-shortcuts-reset" } as? HBtn).performClick(nil)
+        XCTAssertEqual(buttons[1].title, "⌘F"); XCTAssertTrue(WatchSettings.strv("shortcuts_macos").isEmpty)
+    }
 }

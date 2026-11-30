@@ -3,7 +3,7 @@ import CHarbor
 import HarborKit
 
 // ---------- 外观与终端 设置页 ----------
-final class AppearancePanel: NSView {
+final class AppearancePanel: NSView, NSTextFieldDelegate {
     override var isFlipped: Bool { true }
     private let v = Vault.shared
     private let terminal = TerminalView(preview: true)
@@ -237,7 +237,6 @@ final class AppearancePanel: NSView {
         let more = VPanel()
         more.append(vPanelTitle(L("外观与终端"), icon: "palette"))
         buildSettings()
-        settings.heightAnchor.constraint(equalToConstant: settings.frame.height).isActive = true
         more.append(settings)
         for section in [panels, more] {
             section.translatesAutoresizingMaskIntoConstraints = false
@@ -322,202 +321,143 @@ final class AppearancePanel: NSView {
     }
 
     private func buildSettings() {
-        var y: CGFloat = 14
-        func row(_ label: String, _ ctrl: NSView) {
-            let l = NSTextField(labelWithString: label)
-            l.font = .systemFont(ofSize: 12)
-            l.frame = NSRect(x: 24, y: y + 2, width: 140, height: 20)
-            ctrl.frame = NSRect(x: 170, y: y, width: 200, height: 24)
-            settings.addSubview(l); settings.addSubview(ctrl)
-            y += 34
+        func group(_ title: String, _ control: NSControl) -> NSStackView {
+            control.setAccessibilityLabel(title)
+            let column = VFlippedStack()
+            column.orientation = .vertical; column.alignment = .leading; column.spacing = 5
+            column.setAccessibilityIdentifier(control.accessibilityIdentifier()+"-field")
+            column.addArrangedSubview(vWrappedLabel(title, font: .systemFont(ofSize: 12, weight: .semibold), token: "text2"))
+            let surface = formField(control)
+            column.addArrangedSubview(surface); surface.translatesAutoresizingMaskIntoConstraints = false
+            surface.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+            return column
         }
-        // ---- 界面（主题/语言；主题同步、语言设备本地）----
-        let uiTheme = NSPopUpButton()
-        uiTheme.tag = 3
+        func action(_ title: String, id: String, run: @escaping () -> Void) -> HBtn {
+            let button = HBtn(title)
+            button.setAccessibilityIdentifier(id); button.onTap = run
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width+28)).isActive = true
+            return button
+        }
+        func toggle(_ title: String, key: String, on: Bool, action: Selector) -> VSwitch {
+            let label = vWrappedLabel(title, font: .systemFont(ofSize: 13), token: "text")
+            let control = VSwitch(frame: .zero); control.setOn(on)
+            control.setAccessibilityIdentifier("appearance-"+key); control.setAccessibilityLabel(title)
+            control.target = self; control.action = action
+            let row = NSStackView(views: [label, control]); row.spacing = 10; row.alignment = .centerY
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -48).isActive = true
+            control.translatesAutoresizingMaskIntoConstraints = false
+            control.widthAnchor.constraint(equalToConstant: 38).isActive = true
+            control.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            settings.append(row); return control
+        }
+        let uiTheme = NSPopUpButton(); uiTheme.tag = 3
+        uiTheme.setAccessibilityIdentifier("appearance-ui-theme")
         uiTheme.addItems(withTitles: [L("浅色"), L("深色"), L("跟随系统")])
-        uiTheme.selectItem(at: ["light","dark","system"]
-            .firstIndex(of: v.setting("ui_theme") ?? "light") ?? 0)
+        uiTheme.selectItem(at: ["light", "dark", "system"].firstIndex(of: v.setting("ui_theme") ?? "light") ?? 0)
         uiTheme.target = self; uiTheme.action = #selector(changed)
-        row(L("界面主题"), uiTheme)
-        let lang = NSPopUpButton()
-        lang.tag = 4
+        let lang = NSPopUpButton(); lang.tag = 4
         lang.setAccessibilityIdentifier("appearance-language")
         lang.addItems(withTitles: [L("跟随系统"), "简体中文", "English"])
-        let currentLang = Lang.Choice.parse(v.setting("language"))
-        lang.selectItem(at: Lang.Choice.allCases.firstIndex(of: currentLang) ?? 0)
+        lang.selectItem(at: Lang.Choice.allCases.firstIndex(of: Lang.Choice.parse(v.setting("language"))) ?? 0)
         lang.target = self; lang.action = #selector(changed)
-        row(L("语言"), lang)
-        langPop = lang
-        langRestartRow = NSView(frame: NSRect(x: 170, y: y - 6, width: 320, height: 26))
-        langRestartRow.setAccessibilityIdentifier("appearance-language-restart-row")
-        let langRestartLbl = NSTextField(labelWithString: L("重启 Harbor 后生效"))
-        langRestartLbl.font = .systemFont(ofSize: 11.5)
-        langRestartLbl.hbText = "amber"
-        langRestartLbl.frame = NSRect(x: 0, y: 4, width: 210, height: 18)
-        let langRestartBtn = NSButton(title: L("重启"), target: self,
-                                      action: #selector(restartApp))
-        langRestartBtn.bezelStyle = .rounded
-        langRestartBtn.controlSize = .small
-        langRestartBtn.setAccessibilityIdentifier("appearance-language-restart")
-        langRestartBtn.frame = NSRect(x: 218, y: 1, width: 76, height: 22)
-        langRestartRow.addSubview(langRestartLbl)
-        langRestartRow.addSubview(langRestartBtn)
-        settings.addSubview(langRestartRow)
+        let language = group(L("语言"), lang)
+        let restartLabel = vWrappedLabel(L("重启 Harbor 后生效"), font: .systemFont(ofSize: 11.5), token: "amber")
+        let restart = action(L("重启"), id: "appearance-language-restart") { [weak self] in self?.restartApp() }
+        let restartRow = NSStackView(views: [restartLabel, NSView(), restart]); restartRow.spacing = 10; restartRow.alignment = .centerY
+        restartLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        langRestartRow = restartRow; restartRow.setAccessibilityIdentifier("appearance-language-restart-row")
+        language.addArrangedSubview(restartRow); restartRow.translatesAutoresizingMaskIntoConstraints = false
+        restartRow.widthAnchor.constraint(equalTo: language.widthAnchor).isActive = true
         updateLangRestartVisibility()
-        y += 28
+        settings.append(VPanelColumns(left: group(L("界面主题"), uiTheme), right: language))
 
-        let fonts = NSPopUpButton()
+        let fonts = NSPopUpButton(); fonts.setAccessibilityIdentifier("appearance-font-family")
         fonts.addItems(withTitles: ["Menlo", "Monaco", "SF Mono", "Courier New"])
-        let currentFont = TerminalPreferences(setting: v.setting).fontName
-        if !fonts.itemTitles.contains(currentFont) { fonts.addItem(withTitle: currentFont) }
-        fonts.selectItem(withTitle: currentFont)
-        fonts.target = self; fonts.action = #selector(changed)
-        row(L("终端字体"), fonts)
-        let sb = NSTextField()
-        sb.stringValue = v.setting("scrollback") ?? "10000"
-        sb.tag = 6
-        sb.target = self; sb.action = #selector(changed)
-        row(L("回滚行数"), sb)
-        let cursor = NSPopUpButton()
-        cursor.tag = 2
+        let font = TerminalPreferences(setting: v.setting).fontName
+        if !fonts.itemTitles.contains(font) { fonts.addItem(withTitle: font) }
+        fonts.selectItem(withTitle: font); fonts.target = self; fonts.action = #selector(changed)
+        let scrollback = NSTextField(); scrollback.tag = 6; scrollback.delegate = self
+        scrollback.target = self; scrollback.action = #selector(changed)
+        scrollback.cell?.sendsActionOnEndEditing = false
+        scrollback.setAccessibilityIdentifier("appearance-scrollback")
+        scrollback.stringValue = v.setting("scrollback") ?? "10000"
+        let scrollbackGroup = group(L("回滚行数"), scrollback)
+        let scrollError = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
+        scrollError.setAccessibilityIdentifier("appearance-scrollback-error"); scrollError.isHidden = true
+        scrollbackGroup.addArrangedSubview(scrollError); numericErrors[6] = scrollError
+        settings.append(VPanelColumns(left: group(L("终端字体"), fonts), right: scrollbackGroup))
+        let cursor = NSPopUpButton(); cursor.tag = 2
+        cursor.setAccessibilityIdentifier("appearance-cursor-style")
         cursor.addItems(withTitles: [L("块"), L("下划线"), L("竖线")])
         cursor.selectItem(at: Int(v.setting("cursor_style") ?? "0") ?? 0)
         cursor.target = self; cursor.action = #selector(changed)
-        row(L("光标样式"), cursor)
-        let meta = NSButton(checkboxWithTitle: L("⌥ 键作为 Meta"),
-                            target: self, action: #selector(changed))
-        meta.state = (v.setting("option_meta") ?? "0") == "1"
-            ? .on : .off
-        meta.frame = NSRect(x: 24, y: y, width: 220, height: 22)
-        settings.addSubview(meta)
-        y += 30
-        let conc = NSTextField()
-        conc.stringValue = v.setting("sftp_concurrency") ?? "3"
-        conc.target = self; conc.action = #selector(changed)
-        conc.tag = 5
-        row(L("SFTP 并发传输数"), conc)
-        y += 6
+        let concurrency = NSTextField(); concurrency.tag = 5; concurrency.delegate = self
+        concurrency.target = self; concurrency.action = #selector(changed)
+        concurrency.cell?.sendsActionOnEndEditing = false
+        concurrency.setAccessibilityIdentifier("appearance-sftp-concurrency")
+        concurrency.stringValue = v.setting("sftp_concurrency") ?? "3"
+        let concurrencyGroup = group(L("SFTP 并发传输数"), concurrency)
+        let concurrencyError = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
+        concurrencyError.setAccessibilityIdentifier("appearance-sftp-concurrency-error"); concurrencyError.isHidden = true
+        concurrencyGroup.addArrangedSubview(concurrencyError); numericErrors[5] = concurrencyError
+        settings.append(VPanelColumns(left: group(L("光标样式"), cursor), right: concurrencyGroup))
+        _ = toggle(L("⌥ 键作为 Meta"), key: "option-meta", on: v.setting("option_meta") == "1", action: #selector(changed))
 
-        // ---- 系统集成（设备本地，不同步）----
-        let sect = NSTextField(labelWithString: L("系统集成"))
-        sect.font = .systemFont(ofSize: 12, weight: .semibold)
-        sect.hbText = "termDim"
-        sect.frame = NSRect(x: 24, y: y, width: 200, height: 20)
-        settings.addSubview(sect)
-        y += 28
-        let tray = NSButton(checkboxWithTitle:
-            L("关闭窗口时留在菜单栏（会话保持运行）"),
-            target: self, action: #selector(trayChanged))
-        tray.state = v.settingsBool("close_to_tray", true) ? .on : .off
-        tray.frame = NSRect(x: 24, y: y, width: 380, height: 22)
-        settings.addSubview(tray)
-        y += 30
-        login = NSButton(checkboxWithTitle: L("登录时启动 Harbor"),
-                         target: self, action: #selector(loginChanged))
-        login.state = v.settingsBool("start_at_login", false)
-            ? .on : .off
-        login.frame = NSRect(x: 24, y: y, width: 380, height: 22)
-        settings.addSubview(login)
-        y += 24
-        loginNote = NSTextField(wrappingLabelWithString: "")
-        loginNote.font = .systemFont(ofSize: 11)
-        loginNote.hbText = "amber"
-        loginNote.frame = NSRect(x: 44, y: y, width: 400, height: 30)
-        settings.addSubview(loginNote)
-        y += 36
-        let keep = NSButton(checkboxWithTitle:
-            L("保持连接（防止休眠断言）"),
-            target: self, action: #selector(keepChanged))
-        keep.state = v.settingsBool("keep_connected", false) ? .on : .off
-        keep.frame = NSRect(x: 24, y: y, width: 380, height: 22)
-        settings.addSubview(keep)
-        y += 34
+        settings.append(vSectionTitle(L("系统集成")))
+        _ = toggle(L("关闭窗口时留在菜单栏（会话保持运行）"), key: "close-to-tray", on: v.settingsBool("close_to_tray", true), action: #selector(trayChanged))
+        login = toggle(L("登录时启动 Harbor"), key: "start-at-login", on: v.settingsBool("start_at_login", false), action: #selector(loginChanged))
+        loginNote = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "amber")
+        loginNote.setAccessibilityIdentifier("appearance-login-note"); loginNote.isHidden = true; settings.append(loginNote)
+        _ = toggle(L("保持连接（防止休眠断言）"), key: "keep-connected", on: v.settingsBool("keep_connected", false), action: #selector(keepChanged))
 
-        // ---- 快捷键（shortcuts_macos 覆盖，随 E2EE 同步到其它 Mac）----
-        y += 8
-        let sc = NSTextField(labelWithString: L("快捷键"))
-        sc.font = .systemFont(ofSize: 12, weight: .semibold)
-        sc.hbText = "termDim"
-        sc.frame = NSRect(x: 24, y: y, width: 200, height: 20)
-        settings.addSubview(sc)
-        let rstAll = NSButton(title: L("全部恢复默认"), target: self,
-                              action: #selector(resetAllShortcuts))
-        rstAll.bezelStyle = .rounded
-        rstAll.controlSize = .small
-        rstAll.frame = NSRect(x: 300, y: y - 2, width: 120, height: 22)
-        settings.addSubview(rstAll)
-        y += 26
-        scHint = NSTextField(wrappingLabelWithString: "")
-        scHint.font = .systemFont(ofSize: 11)
-        scHint.hbText = "amber"
-        scHint.frame = NSRect(x: 24, y: y, width: 430, height: 16)
-        settings.addSubview(scHint)
-        y += 20
-        ShortcutKit.shared.onToast = { [weak scHint] t in
-            scHint?.stringValue = t
+        let resetAll = action(L("全部恢复默认"), id: "appearance-shortcuts-reset") { [weak self] in self?.resetAllShortcuts() }
+        let header = NSStackView(views: [vSectionTitle(L("快捷键")), NSView(), resetAll])
+        header.spacing = 10; header.alignment = .centerY; settings.append(header)
+        scHint = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "amber")
+        scHint.setAccessibilityIdentifier("appearance-shortcut-hint"); scHint.isHidden = true; settings.append(scHint)
+        ShortcutKit.shared.onToast = { [weak self] text in
+            self?.scHint.stringValue = text; self?.scHint.isHidden = text.isEmpty
         }
-        for i in 0..<ShortcutTable.rows.count
-            where ShortcutTable.editable(i) {
-            let r = ShortcutKit.shared.rows[i]
-            let l = NSTextField(labelWithString: r.label)
-            l.font = .systemFont(ofSize: 12)
-            l.frame = NSRect(x: 24, y: y + 2, width: 200, height: 20)
-            settings.addSubview(l)
-            let b = ShortcutCapButton(idx: i)
-            b.frame = NSRect(x: 230, y: y, width: 150, height: 24)
-            b.bezelStyle = .rounded
-            settings.addSubview(b)
-            let rst = NSButton(title: L("恢复默认"), target: self,
-                               action: #selector(resetOne(_:)))
-            rst.tag = i
-            rst.bezelStyle = .rounded
-            rst.controlSize = .small
-            rst.frame = NSRect(x: 388, y: y, width: 80, height: 24)
-            settings.addSubview(rst)
-            y += 30
+        for index in ShortcutTable.rows.indices where ShortcutTable.editable(index) {
+            let label = vWrappedLabel(ShortcutKit.shared.rows[index].label, font: .systemFont(ofSize: 13), token: "text")
+            let capture = ShortcutCapButton(idx: index)
+            let reset = action(L("恢复默认"), id: "shortcut-reset-\(index)") { [weak self] in
+                ShortcutKit.shared.apply(index, accel: nil); self?.refreshShortcuts()
+                self?.scHint.stringValue = ""; self?.scHint.isHidden = true
+            }
+            let row = NSStackView(views: [label, capture, reset]); row.spacing = 10; row.alignment = .centerY
+            capture.translatesAutoresizingMaskIntoConstraints = false
+            let width = capture.intrinsicContentSize.width
+            capture.widthAnchor.constraint(equalToConstant: width).isActive = true
+            capture.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            let resetWidth = max(72, reset.intrinsicContentSize.width+28)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -width-resetWidth-20).isActive = true
+            settings.append(row)
         }
-        y += 14
-
-        // ---- 数据备份（.harbor-backup 加密导出/导入）----
-        let bk = NSTextField(labelWithString: L("数据备份"))
-        bk.font = .systemFont(ofSize: 12, weight: .semibold)
-        bk.hbText = "termDim"
-        bk.frame = NSRect(x: 24, y: y, width: 200, height: 20)
-        settings.addSubview(bk)
-        y += 26
-        let ex = NSButton(title: L("导出加密备份…"), target: self,
-                          action: #selector(exportBackup))
-        ex.bezelStyle = .rounded
-        ex.frame = NSRect(x: 24, y: y, width: 150, height: 24)
-        ex.setAccessibilityIdentifier("bk-export")
-        settings.addSubview(ex)
-        let im = NSButton(title: L("导入加密备份…"), target: self,
-                          action: #selector(importBackup))
-        im.bezelStyle = .rounded
-        im.frame = NSRect(x: 184, y: y, width: 150, height: 24)
-        im.setAccessibilityIdentifier("bk-import")
-        settings.addSubview(im)
-        y += 40
-        settings.frame.size.height = y
+        settings.append(vSectionTitle(L("数据备份")))
+        let export = action(L("导出加密备份…"), id: "bk-export") { [weak self] in self?.exportBackup() }
+        let importButton = action(L("导入加密备份…"), id: "bk-import") { [weak self] in self?.importBackup() }
+        let backupRow = NSStackView(views: [export, importButton, NSView()]); backupRow.spacing = 10
+        settings.append(backupRow)
     }
     required init?(coder: NSCoder) { nil }
-    private var login: NSButton!
+    private var numericErrors: [Int: NSTextField] = [:]
+    private var login: VSwitch!
     private var loginNote: NSTextField!
     private var scHint: NSTextField!
-    private var langPop: NSPopUpButton!
     private var langRestartRow: NSView!
     private func updateLangRestartVisibility() {
         let selected = Lang.Choice.parse(v.setting("language"))
         langRestartRow?.isHidden = (selected == Lang.appliedChoice)
     }
-    @objc private func resetOne(_ b: NSButton) {
-        ShortcutKit.shared.apply(b.tag, accel: nil)
-        refreshShortcutButtons()
-    }
     @objc private func resetAllShortcuts() {
         ShortcutKit.shared.resetAll()
         refreshShortcutButtons()
-        scHint.stringValue = ""
+        scHint.stringValue = ""; scHint.isHidden = true
     }
     private func refreshShortcutButtons() { refreshShortcuts() }
     func refreshShortcuts() {
@@ -527,28 +467,36 @@ final class AppearancePanel: NSView {
         }
         refresh(settings)
     }
-    @objc private func trayChanged(_ b: NSButton) {
-        v.setSettingsBool("close_to_tray", b.state == .on)
+    @objc private func trayChanged(_ b: VSwitch) {
+        v.setSettingsBool("close_to_tray", b.isOn)
     }
-    @objc private func loginChanged(_ b: NSButton) {
-        v.setSettingsBool("start_at_login", b.state == .on)
+    @objc private func loginChanged(_ b: VSwitch) {
+        v.setSettingsBool("start_at_login", b.isOn)
         if let err = (NSApp.delegate as? App)?.applyLoginItem() {
             // 注册被系统拒绝（如签名不被接受）→ 回退开关 + 说明
             v.setSettingsBool("start_at_login", false)
-            b.state = .off
+            b.setOn(false)
             loginNote.stringValue = String(
                 format: L("无法注册登录项：%@"), err)
-        } else if b.state == .on,
+        } else if b.isOn,
                   (NSApp.delegate as? App)?.devLoginStatus == "2" {
             loginNote.stringValue = L(
                 "需在「系统设置 › 通用 › 登录项」里批准一次 Harbor。")
         } else {
             loginNote.stringValue = ""
         }
+        loginNote.isHidden = loginNote.stringValue.isEmpty
     }
-    @objc private func keepChanged(_ b: NSButton) {
-        v.setSettingsBool("keep_connected", b.state == .on)
+    @objc private func keepChanged(_ b: VSwitch) {
+        v.setSettingsBool("keep_connected", b.isOn)
         SleepPolicy.shared.refreshAssertion()
+    }
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField, [5, 6].contains(field.tag) else { return }
+        // Return already invokes the field action. Re-validating its restored
+        // value here would immediately hide the invalid-input error.
+        guard notification.userInfo?["NSTextMovement"] as? Int != NSTextMovement.return.rawValue else { return }
+        changed(field)
     }
     @objc private func changed(_ s: NSControl) {
         if let p = s as? NSPopUpButton {
@@ -581,18 +529,26 @@ final class AppearancePanel: NSView {
                     v.setSetting("font_family", t)
                 }
             }
-        } else if let b = s as? NSButton {
-            v.setSetting("option_meta", b.state == .on ? "1" : "0")
+        } else if let b = s as? VSwitch {
+            v.setSetting("option_meta", b.isOn ? "1" : "0")
         } else if let t = s as? NSTextField {
             if t.tag == 5 {
                 if let n = Int(t.stringValue), (1...8).contains(n) {
                     v.setSetting("sftp_concurrency", String(n))
+                    numericErrors[5]?.isHidden = true
+                } else {
+                    t.stringValue = v.setting("sftp_concurrency") ?? "3"
+                    numericErrors[5]?.stringValue = L("请输入 1–8 之间的整数")
+                    numericErrors[5]?.isHidden = false
                 }
             } else {
                 if let n = Int(t.stringValue), n >= 0 {
                     v.setSetting("scrollback", t.stringValue)
+                    numericErrors[6]?.isHidden = true
                 } else {
                     t.stringValue = v.setting("scrollback") ?? "10000"
+                    numericErrors[6]?.stringValue = L("回滚行数必须为非负整数")
+                    numericErrors[6]?.isHidden = false
                 }
             }
         }
@@ -633,23 +589,50 @@ final class AppearancePanel: NSView {
     }
 }
 
-private final class AppearanceSettingsView: NSView {
+private final class AppearanceSettingsView: NSStackView {
     override var isFlipped: Bool { true }
+    init() {
+        super.init(frame: .zero)
+        orientation = .vertical; alignment = .leading; spacing = 14
+        setAccessibilityIdentifier("appearance-settings")
+    }
+    required init?(coder: NSCoder) { nil }
+    func append(_ view: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    }
 }
 
 // ---------- 快捷键捕获按钮 ----------
 /// 点击进入捕获态：按新组合提交；Esc 取消；Backspace/Delete 禁用
 /// （同 linux hb-shortcuts.c 语义）。修饰键顺序 ⌃⌥⇧⌘。
-final class ShortcutCapButton: NSButton {
+final class ShortcutCapButton: NSView {
     private static weak var capturing: ShortcutCapButton?
     let idx: Int
+    private let button = HBtn("")
+    var title: String {
+        get { button.titleText }
+        set { button.titleText = newValue }
+    }
+    override var intrinsicContentSize: NSSize {
+        let prompt = (L("按下新的快捷键…") as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width
+        return NSSize(width: max(164, ceil(prompt)+28), height: 32)
+    }
     private var monitor: Any?
     private var windowObservers: [NSObjectProtocol] = []
     init(idx: Int) {
         self.idx = idx
         super.init(frame: .zero)
-        target = self; action = #selector(beginCapture)
-        setAccessibilityIdentifier("shortcut-capture-\(idx)")
+        setAccessibilityIdentifier("shortcut-control-\(idx)")
+        button.setAccessibilityIdentifier("shortcut-capture-\(idx)")
+        button.toolTip = L("按下新的快捷键…（Esc 取消，Backspace 禁用）")
+        button.onTap = { [weak self] in self?.beginCapture() }
+        button.translatesAutoresizingMaskIntoConstraints = false; addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: leadingAnchor), button.trailingAnchor.constraint(equalTo: trailingAnchor),
+            button.topAnchor.constraint(equalTo: topAnchor), button.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
         refreshTitle()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -673,7 +656,7 @@ final class ShortcutCapButton: NSButton {
         Self.capturing?.endCapture()
         guard let window, !isHiddenOrHasHiddenAncestor else { return }
         Self.capturing = self
-        title = L("按下新的快捷键…")
+        title = L("按下新的快捷键…"); button.style = .primary
         for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
             windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window,
                 queue: .main) { [weak self] _ in self?.endCapture() })
@@ -721,6 +704,7 @@ final class ShortcutCapButton: NSButton {
         windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
         windowObservers = []
         if Self.capturing === self { Self.capturing = nil }
+        button.style = .gray
         // 冲突解绑可能影响其它行 → 全量刷新标题
         refreshTitle()
         var ancestor = superview
@@ -750,6 +734,9 @@ extension AppearancePanel {
         let sp = NSSavePanel()
         sp.nameFieldStringValue = "harbor.harbor-backup"
         guard sp.runModal() == .OK, let url = sp.url else { return }
+        beginBackupExport(to: url)
+    }
+    func beginBackupExport(to url: URL) {
         askBackupPassword(confirm: true) { [weak self] pw in
             guard let self, var pw else { return }
             DispatchQueue.global().async {
@@ -781,7 +768,11 @@ extension AppearancePanel {
     @objc func importBackup() {
         let op = NSOpenPanel()
         guard op.runModal() == .OK else { return }
-        guard let u = op.url, let data = try? Data(contentsOf: u) else {
+        guard let url = op.url else { return }
+        beginBackupImport(from: url)
+    }
+    func beginBackupImport(from url: URL) {
+        guard let data = try? Data(contentsOf: url) else {
             bkAlert(L("无法读取备份文件")); return
         }
         askBackupPassword(confirm: false) { [weak self] pw in
@@ -790,9 +781,10 @@ extension AppearancePanel {
                 var st = hb_backup_stat()
                 var perr = HB_ERR_INVALID
                 data.withUnsafeBytes { raw in
+                    guard let base = raw.baseAddress else { return }
                     pw.withUnsafeMutableBufferPointer { bp in
                         perr = hb_backup_preview(
-                            raw.baseAddress!.assumingMemoryBound(
+                            base.assumingMemoryBound(
                                 to: UInt8.self),
                             raw.count, bp.baseAddress, &st)
                     }
@@ -812,89 +804,93 @@ extension AppearancePanel {
         }
     }
 
-    /// [CChar] 所有权盒：让数组存储唯一持有，清零才真写回原内存。
-    final class PWBox { var buf: [CChar]; init(_ b: [CChar]) { buf = b } }
-    private func confirmImport(data: Data,
-                               pw box: PWBox, total: Int) {
-        let a = NSAlert()
-        a.messageText = L("导入加密备份")
-        a.informativeText = String(format:
-            L("备份文件校验通过，包含 %d 个对象。"
-              + "同 id 对象与密钥将被覆盖，此操作不可撤销。"), total)
-        a.addButton(withTitle: L("导入"))
-        a.addButton(withTitle: L("取消"))
-        DialogRegistry.shared.present(alert: a, kind: "bk-import",
-                                      in: window) { [weak self] ok in
-            guard let self else { return }
-            defer { for i in box.buf.indices { box.buf[i] = 0 } }
-            guard ok else { return }
-            var st = hb_backup_stat()
-            var err = HB_ERR_INVALID
-            data.withUnsafeBytes { raw in
-                box.buf.withUnsafeMutableBufferPointer { bp in
-                    if let v = self.v.vault {
-                        err = hb_backup_import(v,
-                            raw.baseAddress!.assumingMemoryBound(
-                                to: UInt8.self),
-                            raw.count, bp.baseAddress, &st)
+    /// Own the password until confirmation finishes, including cancellation.
+    final class PWBox {
+        var buf: [CChar]
+        init(_ buffer: [CChar]) { buf = buffer }
+        func clear() { for i in buf.indices { buf[i] = 0 } }
+        deinit { clear() }
+    }
+    func confirmImport(data: Data, pw box: PWBox, total: Int) {
+        let modal = HModal(title: L("导入加密备份"))
+        modal.addBody(vWrappedLabel(String(format:
+            L("备份文件校验通过，包含 %d 个对象。" + "同 id 对象与密钥将被覆盖，此操作不可撤销。"), total),
+            font: .systemFont(ofSize: 13), token: "text"))
+        let cancel = modal.addFootBtn(L("取消"), accept: false, id: "bk-import-cancel")
+        cancel.keyEquivalent = "\r"
+        var submitted = false
+        modal.addFootBtn(L("导入"), style: .primary, id: "bk-import-submit") { [weak self, weak modal] in
+            guard !submitted, let modal, modal.window?.sheetParent != nil else { return }
+            submitted = true
+            modal.dismiss(true, afterDismiss: { [weak self] in
+                defer { box.clear() }
+                guard let self else { return }
+                var stat = hb_backup_stat(), error = HB_ERR_INVALID
+                data.withUnsafeBytes { raw in
+                    guard let base = raw.baseAddress else { return }
+                    box.buf.withUnsafeMutableBufferPointer { password in
+                        if let vault = self.v.vault {
+                            error = hb_backup_import(vault, base.assumingMemoryBound(to: UInt8.self),
+                                raw.count, password.baseAddress, &stat)
+                        }
                     }
                 }
-            }
-            self.bkAlert(err == HB_OK
-                ? String(format: L("已导入：新增 %d，覆盖 %d"),
-                         st.created, st.overwritten)
-                : L("口令错误或文件已损坏"))
+                self.bkAlert(error == HB_OK
+                    ? String(format: L("已导入：新增 %d，覆盖 %d"), stat.created, stat.overwritten)
+                    : L("口令错误或文件已损坏"))
+            })
+        }
+        modal.present(kind: "bk-import", in: window) { accepted in
+            if !accepted { box.clear() }
         }
     }
 
-    /// 口令对话框：导出=新口令+确认，导入=解密口令。
-    /// 完成回调给 [CChar]（含 NUL 结尾），用毕由调用方清零。
-    private func askBackupPassword(confirm: Bool,
-                                   cb: @escaping ([CChar]?) -> Void) {
-        let a = NSAlert()
-        a.messageText = confirm ? L("导出加密备份") : L("导入加密备份")
-        a.informativeText = confirm ? L("设置备份密码")
-                                      : L("输入该备份的导出密码：")
-        a.addButton(withTitle: L("确定")); a.addButton(withTitle: L("取消"))
-        let p1 = NSSecureTextField(frame: NSRect(x: 0, y: 28,
-                                               width: 240, height: 22))
-        p1.placeholderString = L("备份密码")
-        p1.setAccessibilityIdentifier("bk-pw")
-        let vv = NSView(frame: NSRect(x: 0, y: 0, width: 240,
-                                      height: confirm ? 56 : 30))
-        var p2: NSSecureTextField?
-        if confirm {
-            let f = NSSecureTextField(frame: NSRect(x: 0, y: 0,
-                                                    width: 240, height: 22))
-            f.placeholderString = L("确认备份密码")
-            f.setAccessibilityIdentifier("bk-pw2")
-            p2 = f; vv.addSubview(f)
+    /// Passwords leave the form only after its sheet has detached.
+    func askBackupPassword(confirm: Bool, cb: @escaping ([CChar]?) -> Void) {
+        let modal = HModal(title: confirm ? L("导出加密备份") : L("导入加密备份"))
+        modal.addBody(vWrappedLabel(confirm ? L("设置备份密码") : L("输入该备份的导出密码："),
+            font: .systemFont(ofSize: 13), token: "text2"))
+        func field(_ title: String, id: String) -> NSSecureTextField {
+            let input = NSSecureTextField()
+            input.setAccessibilityIdentifier(id); input.setAccessibilityLabel(title)
+            let column = VFlippedStack()
+            column.orientation = .vertical; column.alignment = .leading; column.spacing = 5
+            column.addArrangedSubview(vWrappedLabel(title, font: .systemFont(ofSize: 12, weight: .semibold), token: "text2"))
+            let surface = formField(input, placeholder: title)
+            column.addArrangedSubview(surface); surface.translatesAutoresizingMaskIntoConstraints = false
+            surface.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+            modal.addBody(column); return input
         }
-        vv.addSubview(p1)
-        a.accessoryView = vv
-        DialogRegistry.shared.present(alert: a, kind: "bk-pw",
-                                      in: window) { ok in
-            defer { p1.stringValue = ""; p2?.stringValue = "" }
-            guard ok else { cb(nil); return }
-            let s1 = p1.stringValue
-            guard !s1.isEmpty,
-                  p2 == nil || p2!.stringValue == s1 else {
-                if p2 != nil {
-                    let b = NSAlert()
-                    b.messageText = L("两次输入的密码不一致")
-                    DialogRegistry.shared.present(alert: b, kind: "bk-err",
-                                                  in: self.window) { _ in }
-                }
-                cb(nil); return
-            }
-            cb(Array(s1.utf8CString))
+        let first = field(L("备份密码"), id: "bk-pw")
+        let second = confirm ? field(L("确认备份密码"), id: "bk-pw2") : nil
+        let error = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
+        error.setAccessibilityIdentifier("bk-pw-error"); error.isHidden = true; modal.addBody(error)
+        modal.addFootBtn(L("取消"), accept: false, id: "bk-pw-cancel")
+        var submitted = false
+        let submit = modal.addFootBtn(L("确定"), style: .primary, id: "bk-pw-submit") { [weak modal] in
+            guard !submitted, let modal, modal.window?.sheetParent != nil else { return }
+            let message: String
+            if first.stringValue.isEmpty { message = L("请输入备份密码") }
+            else if let second, second.stringValue != first.stringValue { message = L("两次输入的密码不一致") }
+            else { message = "" }
+            error.stringValue = message; error.isHidden = message.isEmpty
+            (modal.window as? ModalWindow)?.refit()
+            guard message.isEmpty else { return }
+            submitted = true
+            let password = Array(first.stringValue.utf8CString)
+            modal.dismiss(true, afterDismiss: { cb(password) })
+        }
+        submit.keyEquivalent = "\r"; submit.keyEquivalentModifierMask = []
+        modal.present(kind: "bk-pw", in: window) { accepted in
+            first.stringValue = ""; second?.stringValue = ""
+            if !accepted { cb(nil) }
         }
     }
 
-    private func bkAlert(_ t: String) {
-        let a = NSAlert()
-        a.messageText = t
-        DialogRegistry.shared.present(alert: a, kind: "bk-toast",
-                                      in: window) { _ in }
+    private func bkAlert(_ text: String) {
+        let modal = HModal(title: L("数据备份"))
+        modal.addBody(vWrappedLabel(text, font: .systemFont(ofSize: 13), token: "text"))
+        modal.addFootBtn(L("关闭"), style: .primary, accept: false, id: "bk-close")
+        modal.present(kind: "bk-toast", in: window) { _ in }
     }
 }
