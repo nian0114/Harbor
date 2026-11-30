@@ -2,285 +2,332 @@ import AppKit
 import CHarbor
 import HarborKit
 
-// ---------- 标签条（自绘，对齐 prototype .tabstrip/.tab）----------
-// 内容定宽 tab：icon14 + 标题13 + 瞬时点 + 13pt关闭图；h34/r8/gap6。
-// 会话 tab 激活 = 绿（term.active），Vault/SFTP = 灰蓝；hover 白 6%。
+/// Adaptive native tabs. Stable cells own their keyboard/AX controls; only their
+/// frames animate, so resizing never rebuilds sessions or loses button focus.
 final class TabStrip: NSView {
     var tabs: [TermTab] = [] { didSet { revealSelected() } }
-    var selected: Int = 0 { didSet { revealSelected() } }
+    var selected = 0 { didSet { revealSelected() } }
+    var displayMode: TabDisplayMode = .auto { didSet { if displayMode != oldValue { revealSelected() } } }
     var onSelect: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
     var onNew: (() -> Void)?
     var onReorder: ((Int, Int) -> Void)?
     let newButton = TitlebarIconButton()
     private let overflowButton = TitlebarIconButton()
+    private let pinned = TabClip(), scrolling = TabClip()
+    private var cells: [UUID: TabCell] = [:]
     private var scrollOffset: CGFloat = 0
     private var dragID: UUID?
     private var hoverIdx: Int?
     private var hoverClose = false
-    private var tracking: NSTrackingArea?
-    private let pinnedDots = SharingDotsOverlay()
-    private let scrollingDots = SharingDotsOverlay()
+    private var observer: NSObjectProtocol?
+    private var animateLayout = false
+    private var previousIDs = Set<UUID>()
     private(set) var sharingDots: [UUID: SharingStatusDot] = [:]
-
     override var isFlipped: Bool { true }
-
-    private static let titleFont = NSFont.systemFont(ofSize: 13)
-
-    /// 会话页（term/workspace/connect）激活走绿色；pinned/远程桌面/共享观看走灰蓝。
-    private func termStyle(_ t: TermTab) -> Bool {
-        t.closable && !(t is ShareTab) && !(t is DesktopTab)
+    static let titleFont = NSFont.systemFont(ofSize: 13)
+    private func isTerminal(_ tab: TermTab) -> Bool { tab is WsTab || tab is SSHTab }
+    private func actions(_ index: Int) -> [String] {
+        guard index == selected, let workspace = tabs[index] as? WsTab,
+              workspace.ws.paneCount == 1, let leaf = workspace.ws.focusedLeaf, leaf.session != nil else { return [] }
+        return (leaf.wsDead ? ["reconnect"] : []) + ["watch", "share"]
     }
-    /// tab 图标：会话页 iconName 缺省回退叶图标（terminal/os tile）。
-    private func icon(_ t: TermTab) -> String {
-        t.iconName ?? t.wsIconName
+    private func dot(_ index: Int) -> Theme.RGBA? {
+        let tab = tabs[index]
+        // An active single terminal expresses sharing/watch through its action
+        // state and status bar. Inactive tabs retain their persistent blue dot.
+        if index == selected, let ws = tab as? WsTab, ws.ws.paneCount == 1 { return nil }
+        if tab.shareOn { return Theme.dotShare }
+        guard let ws = tab as? WsTab, let badge = ws.badgeGlyph else { return nil }
+        return badge.0 == "×" ? Theme.dotErr : badge.0 == "✓" ? Theme.dotOk : Theme.dotPend
     }
-    /// 瞬时点：共享蓝点优先，其次 watch 角标（4s 自动清）。
-    private func dot(_ t: TermTab) -> Theme.RGBA? {
-        if t.shareOn { return Theme.dotShare }
-        guard let w = t as? WsTab, let b = w.badgeGlyph else { return nil }
-        switch b.0 {
-        case "×": return Theme.dotErr
-        case "✓": return Theme.dotOk
-        default:  return Theme.dotPend
+    private func titleWidth(_ tab: TermTab) -> CGFloat { (tab.title as NSString).size(withAttributes: [.font: Self.titleFont]).width }
+    private var naturalWidths: [CGFloat] {
+        tabs.enumerated().map { index, tab in
+            max(index == selected ? 156 : 0, TabItemLayout.idealWidth(titleWidth: min(180, titleWidth(tab)),
+                hasDot: dot(index) != nil, closable: tab.closable, actions: actions(index).count))
         }
     }
-    private func titleW(_ t: TermTab) -> CGFloat {
-        (t.title as NSString).size(withAttributes:
-            [.font: TabStrip.titleFont]).width
+    private var collapsed: Set<Int> {
+        displayMode.collapsed(widths: naturalWidths, available: bounds.width-36, selected: selected,
+                              pinned: tabs.prefix { !$0.closable }.count)
     }
-    private func idealW(_ t: TermTab) -> CGFloat {
-        TabItemLayout.idealWidth(titleWidth: titleW(t),hasDot: dot(t) != nil,closable: t.closable)
+    private var geometry: TabStripLayout {
+        let compact = collapsed
+        return TabStripLayout(width: bounds.width, height: bounds.height,
+            idealWidths: naturalWidths.enumerated().map { compact.contains($0.offset) ? 34 : $0.element },
+            pinnedCount: tabs.prefix { !$0.closable }.count, offset: scrollOffset, compress: false)
     }
     override init(frame: NSRect) {
         super.init(frame: frame)
+        wantsLayer = true; layer?.hbBg = "titlebar"
         setAccessibilityIdentifier("tab-strip")
-        addSubview(pinnedDots); addSubview(scrollingDots)
-        for (button, icon, identifier, label, action) in [
+        addSubview(pinned); addSubview(scrolling)
+        for (button, icon, id, label, action) in [
             (newButton, "plus", "tab-new", L("新建标签页"), #selector(newTab)),
-            (overflowButton, "chevron-d", "tab-overflow", L("所有会话标签页"), #selector(showOverflow))
-        ] {
-            button.isBordered = false
+            (overflowButton, "chevron-d", "tab-overflow", L("所有会话标签页"), #selector(showOverflow))] {
             button.image = hbIcon(icon, size: 17, tint: Theme.titlebarText.color)
             button.imagePosition = .imageOnly
-            button.setAccessibilityIdentifier(identifier)
-            button.setAccessibilityLabel(label)
-            button.toolTip = label
-            button.target = self; button.action = action
-            addSubview(button)
+            button.setAccessibilityIdentifier(id); button.setAccessibilityLabel(label); button.toolTip = label
+            button.target = self; button.action = action; addSubview(button)
         }
-        newButton.image = nil
-        newButton.title = "+"
-        newButton.font = NSFont(name: "Arial",size: 19) ?? .systemFont(ofSize: 19)
-        newButton.contentTintColor = Theme.titlebarText.color
-        newButton.imagePosition = .noImage
+        newButton.image = nil; newButton.title = "+"
+        newButton.font = NSFont(name: "Arial", size: 19) ?? .systemFont(ofSize: 19)
+        newButton.contentTintColor = Theme.titlebarText.color; newButton.imagePosition = .noImage
         overflowButton.isHidden = true
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, note.object as? NSWindow === self.window else { return }
+            self.cells.values.forEach { $0.refreshActions() }
+        }
     }
     required init?(coder: NSCoder) { nil }
-    private var geometry: TabStripLayout {
-        TabStripLayout(width: bounds.width, height: bounds.height,
-            idealWidths: tabs.map { idealW($0) }, pinnedCount: tabs.prefix { !$0.closable }.count,
-            offset: scrollOffset)
-    }
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
     func reloadMetadata() { revealSelected() }
     private func revealSelected() {
         scrollOffset = geometry.offsetRevealing(selected)
-        refreshSharingDots()
-        needsLayout = true; needsDisplay = true
+        animateLayout = true; needsLayout = true; needsDisplay = true
     }
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        revealSelected()
-    }
+    override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); scrollOffset = geometry.offsetRevealing(selected); needsLayout = true }
     override func layout() {
         super.layout()
-        let geometry = self.geometry
-        scrollOffset = geometry.offset
-        newButton.frame = geometry.plus
-        overflowButton.frame = geometry.overflow ?? .zero
-        overflowButton.isHidden = geometry.overflow == nil
-        refreshSharingDots()
-    }
-    private func refreshSharingDots() {
-        let g = geometry
-        pinnedDots.frame = NSRect(x: 0, y: 0, width: min(bounds.width, g.viewport.minX), height: bounds.height)
-        scrollingDots.frame = g.viewport
-        let sharedIDs = Set(tabs.filter(\.shareOn).map(\.id))
-        for id in Array(sharingDots.keys) where !sharedIDs.contains(id) {
-            sharingDots.removeValue(forKey: id)?.removeFromSuperview()
+        let g = geometry, compact = collapsed
+        scrollOffset = g.offset
+        pinned.frame = NSRect(x: 0, y: 0, width: g.viewport.minX, height: bounds.height)
+        scrolling.frame = g.viewport
+        let ids = Set(tabs.map(\.id)), entering = ids.subtracting(previousIDs)
+        for id in cells.keys.filter({ !ids.contains($0) }) { cells.removeValue(forKey: id)?.removeFromSuperview() }
+        let animate = animateLayout && window?.isVisible == true && !ViewEntrance.reduceMotion
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate ? (entering.isEmpty ? 0.24 : 0.3) : 0
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            if animate { newButton.animator().frame = g.plus } else { newButton.frame = g.plus }
+            for (index, tab) in tabs.enumerated() {
+                let cell = cells[tab.id] ?? TabCell(tab: tab, strip: self)
+                cells[tab.id] = cell
+                let parent = index < g.pinnedCount ? pinned : scrolling
+                if cell.superview !== parent { parent.addSubview(cell) }
+                cell.configure(tab:tab,selected: index == selected, collapsed: compact.contains(index), terminal: isTerminal(tab),
+                               dot: dot(index), actions: actions(index))
+                let target = g.rects[index].offsetBy(dx: -parent.frame.minX, dy: 0)
+                cell.isHidden = !target.intersects(parent.bounds)
+                if animate {
+                    if entering.contains(tab.id) { cell.frame = NSRect(x: target.minX-6, y: target.minY, width: 0, height: target.height); cell.alphaValue = 0 }
+                    cell.animator().frame = target; cell.animator().alphaValue = 1
+                } else { cell.frame = target; cell.alphaValue = 1 }
+                cell.needsLayout = true; cell.needsDisplay = true
+            }
         }
-        for (i, tab) in tabs.enumerated() where tab.shareOn {
-            guard let rect = contentLayout(i, rect: g.rects[i]).dot else { continue }
-            let dot = sharingDots[tab.id] ?? SharingStatusDot()
-            sharingDots[tab.id] = dot
-            let parent = i < g.pinnedCount ? pinnedDots : scrollingDots
-            if dot.superview !== parent { parent.addSubview(dot) }
-            dot.frame = rect.offsetBy(dx: -parent.frame.minX, dy: 0)
-            dot.isHidden = !parent.bounds.intersects(dot.frame)
-            dot.pulsing = true
+        overflowButton.frame = g.overflow ?? .zero; overflowButton.isHidden = g.overflow == nil
+        sharingDots = cells.compactMapValues { $0.sharingDot }
+        previousIDs = ids; animateLayout = false
+    }
+    fileprivate func select(_ id: UUID) { if let index = tabs.firstIndex(where: { $0.id == id }) { onSelect?(index) } }
+    fileprivate func beginDrag(_ id:UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if tabs[index].closable { dragID = id }
+        onSelect?(index)
+    }
+    fileprivate func close(_ id: UUID) { if let index = tabs.firstIndex(where: { $0.id == id }) { onClose?(index) } }
+    fileprivate func perform(_ action: String, for id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }), index == selected,
+              let ws = tabs[index] as? WsTab, ws.ws.paneCount == 1, let leaf = ws.ws.focusedLeaf else { return }
+        switch action {
+        case "watch": leaf.openWatch()
+        case "share":
+            guard let session = leaf.session else { return }
+            ShareDialog.present(sess: session, title: leaf.shareTitle, host: leaf.shareHost, in: window as? MainWindow)
+        case "reconnect": leaf.wsReconnect()
+        default: break
         }
     }
     @objc private func newTab() { onNew?() }
     @objc private func showOverflow() {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
+        let menu = NSMenu(); menu.autoenablesItems = false
         for tab in tabs where tab.closable {
             let item = NSMenuItem(title: tab.title, action: #selector(selectOverflow(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = tab.id
-            item.identifier = NSUserInterfaceItemIdentifier("tab-select-" + tab.id.uuidString)
+            item.target = self; item.representedObject = tab.id
+            item.identifier = .init("tab-select-" + tab.id.uuidString)
             item.state = tabs.indices.contains(selected) && tabs[selected].id == tab.id ? .on : .off
             menu.addItem(item)
         }
         menu.popUp(positioning: nil, at: .zero, in: overflowButton)
     }
-    @objc private func selectOverflow(_ item: NSMenuItem) {
-        guard let id = item.representedObject as? UUID,
-              let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        onSelect?(index)
-    }
+    @objc private func selectOverflow(_ item: NSMenuItem) { if let id = item.representedObject as? UUID { select(id) } }
     override func scrollWheel(with event: NSEvent) {
         guard geometry.maximumOffset > 0 else { super.scrollWheel(with: event); return }
-        let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
-            ? event.scrollingDeltaX : event.scrollingDeltaY
-        scrollOffset = min(geometry.maximumOffset, max(0, scrollOffset - delta * (event.hasPreciseScrollingDeltas ? 1 : 20)))
-        hoverIdx = nil; hoverClose = false
-        needsLayout = true; needsDisplay = true
+        let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+        scrollOffset = min(geometry.maximumOffset, max(0, scrollOffset-delta*(event.hasPreciseScrollingDeltas ? 1 : 20)))
+        needsLayout = true
+    }
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil); hoverIdx = geometry.hit(point)
+        hoverClose = hoverIdx.flatMap { layoutFor($0).close }?.contains(point) ?? false
+    }
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let index = geometry.hit(point) else { return }
+        if layoutFor(index).close?.contains(point) == true { onClose?(index); return }
+        onSelect?(index); if tabs[index].closable { dragID = tabs[index].id }
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard let id = dragID, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let point = convert(event.locationInWindow, from: nil), g = geometry
+        if point.x < g.viewport.minX+18 { scrollOffset = max(0, scrollOffset-14) }
+        else if point.x > g.viewport.maxX-18 { scrollOffset = min(g.maximumOffset, scrollOffset+14) }
+        needsLayout = true
+        if let to = geometry.hit(point), to != from, tabs[to].closable { onReorder?(from,to) }
+    }
+    override func mouseUp(with event: NSEvent) { dragID = nil }
+    private func layoutFor(_ index: Int) -> TabItemLayout {
+        TabItemLayout(rect: geometry.rects[index], hasDot: dot(index) != nil, closable: tabs[index].closable,
+                      collapsed: collapsed.contains(index), actionsCount: actions(index).count)
     }
     #if DEBUG
     var devState: String {
         let g = geometry
-        let data: [String: Any] = ["offset": g.offset, "maximumOffset": g.maximumOffset,
-            "plus": NSStringFromRect(g.plus), "viewport": NSStringFromRect(g.viewport),
-            "overflow": g.overflow != nil,
-            "tabs": tabs.enumerated().map { i, tab in
-                let item = contentLayout(i,rect: g.rects[i])
-                return ["id": tab.id.uuidString, "index": i, "rect": NSStringFromRect(g.rects[i]),
-                 "visible": g.isFullyVisible(i), "pinned": !tab.closable,
-                 "title": tab.title, "titleWidth": titleW(tab), "iconRect": NSStringFromRect(item.icon),
-                 "titleRect": NSStringFromRect(item.title), "closeRect": item.close.map(NSStringFromRect) ?? "",
-                 "dotRect": item.dot.map(NSStringFromRect) ?? "", "selected": selected == i,
-                 "closeHovered": hoverIdx == i && hoverClose,
-                 "dotColor": dot(tab).map { d in String(format: "#%02x%02x%02x",
-                    Int((d.r*255).rounded()),Int((d.g*255).rounded()),Int((d.b*255).rounded())) } ?? ""] as [String: Any]
+        let data: [String: Any] = ["mode": displayMode.rawValue, "offset": g.offset, "maximumOffset": g.maximumOffset,
+            "plus": NSStringFromRect(g.plus), "viewport": NSStringFromRect(g.viewport), "overflow": g.overflow != nil,
+            "tabs": tabs.enumerated().map { index, tab -> [String: Any] in
+                let item = layoutFor(index)
+                return ["id":tab.id.uuidString,"index":index,"rect":NSStringFromRect(g.rects[index]),"visible":g.isFullyVisible(index),
+                        "pinned":!tab.closable,"collapsed":collapsed.contains(index),"title":tab.title,"titleWidth":titleWidth(tab),
+                        "iconRect":NSStringFromRect(item.icon),"titleRect":NSStringFromRect(item.title),"closeRect":item.close.map(NSStringFromRect) ?? "",
+                        "dotRect":item.dot.map(NSStringFromRect) ?? "","selected":index==selected,"closeHovered":hoverIdx==index && hoverClose,
+                        "actions":actions(index),"actionsVisible":cells[tab.id]?.actionsVisible ?? false,
+                        "dotColor":dot(index).map { String(format:"#%02x%02x%02x",Int(($0.r*255).rounded()),Int(($0.g*255).rounded()),Int(($0.b*255).rounded())) } ?? ""]
             }]
-        let json = try? JSONSerialization.data(withJSONObject: data)
-        return json.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return (try? JSONSerialization.data(withJSONObject:data)).flatMap { String(data:$0,encoding:.utf8) } ?? "{}"
     }
     #endif
+}
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let t = tracking { removeTrackingArea(t) }
-        let t = NSTrackingArea(rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited,
-                      .activeAlways, .inVisibleRect],
-            owner: self, userInfo: nil)
-        addTrackingArea(t)
-        tracking = t
+private final class TabClip: NSView {
+    override init(frame:NSRect) { super.init(frame:frame); wantsLayer = true; layer?.masksToBounds = true }
+    required init?(coder:NSCoder) { nil }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard bounds.contains(convert(point, from: superview)) else { return nil }
+        return super.hitTest(point)
     }
-    private func refreshHover(_ p: NSPoint) {
-        let layout = geometry
-        let idx = layout.hit(p)
-        let close = idx.flatMap { contentLayout($0,rect: layout.rects[$0]).close }?.contains(p) ?? false
-        if idx != hoverIdx || close != hoverClose {
-            hoverIdx = idx; hoverClose = close; needsDisplay = true
+}
+
+private final class TabCell: NSButton {
+    private weak var strip: TabStrip?
+    private var tab: TermTab
+    private var selected = false, collapsed = false, terminal = false, hovering = false
+    private var color: Theme.RGBA?
+    private var actionNames: [String] = []
+    private var actionButtons: [SessionTabButton] = []
+    private(set) var sharingDot: SharingStatusDot?
+    private(set) var actionsVisible = false
+    override var isFlipped: Bool { true }
+    init(tab: TermTab, strip: TabStrip) {
+        self.tab = tab; self.strip = strip
+        super.init(frame: .zero)
+        wantsLayer = true; isBordered = false; title = ""; target = self; action = #selector(activate)
+        setAccessibilityIdentifier("tab-" + tab.id.uuidString)
+        addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+    }
+    required init?(coder: NSCoder) { nil }
+    @objc private func activate() { strip?.select(tab.id) }
+    func configure(tab:TermTab,selected: Bool, collapsed: Bool, terminal: Bool, dot: Theme.RGBA?, actions: [String]) {
+        self.tab = tab
+        self.selected = selected; self.collapsed = collapsed; self.terminal = terminal; color = dot
+        setAccessibilityLabel(tab.title); toolTip = tab.title
+        if actionNames != actions {
+            actionButtons.forEach { $0.removeFromSuperview() }; actionButtons = []; actionNames = actions
+            for name in actions {
+                let label = name == "watch" ? L("会话监控") : name == "share" ? L("共享 Console") : L("重新连接")
+                let button = SessionTabButton(icon: name == "watch" ? "eye" : name == "share" ? "broadcast" : "refresh", label: label)
+                button.setAccessibilityIdentifier("tab-"+name+"-"+tab.id.uuidString)
+                button.fire = { [weak self] in guard let self else { return }; self.strip?.perform(name,for:self.tab.id) }
+                addSubview(button); actionButtons.append(button)
+            }
+        }
+        for (name, button) in zip(actionNames,actionButtons) {
+            let leaf = (tab as? WsTab)?.ws.focusedLeaf
+            button.on = name == "watch" && leaf?.watchOn == true
+            button.shared = name == "share" && leaf?.shareOn == true
+        }
+        if tab.shareOn && dot != nil && !collapsed {
+            if sharingDot == nil { let dot = SharingStatusDot(); sharingDot = dot; addSubview(dot) }
+            sharingDot?.pulsing = true
+        } else { sharingDot?.removeFromSuperview(); sharingDot = nil }
+        refreshActions(); needsLayout = true; needsDisplay = true
+    }
+    func refreshActions() {
+        let focus = window?.firstResponder as? NSView
+        let visible = hovering || focus === self || focus?.isDescendant(of:self) == true
+        guard visible != actionsVisible else { return }
+        actionsVisible = visible
+        if window?.isVisible == true,!ViewEntrance.reduceMotion {
+            for button in actionButtons {
+                let motion = CABasicAnimation(keyPath:"transform")
+                let hidden = CATransform3DScale(CATransform3DMakeTranslation(0,3,0),0.96,0.96,1)
+                motion.fromValue = visible ? hidden : CATransform3DIdentity; motion.toValue = visible ? CATransform3DIdentity : hidden
+                motion.duration = 0.18; motion.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
+                if let layer = button.layer { ViewEntrance.add(motion,to:layer,key:"harbor-actions") }
+            }
+        }
+        let animate = window?.isVisible == true && !ViewEntrance.reduceMotion
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate ? 0.18 : 0
+            actionButtons.forEach { if animate { $0.animator().alphaValue = visible ? 1 : 0 } else { $0.alphaValue = visible ? 1 : 0 } }
         }
     }
-    override func mouseMoved(with e: NSEvent) {
-        refreshHover(convert(e.locationInWindow, from: nil))
+    override func layout() {
+        super.layout()
+        let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
+        for (button,rect) in zip(actionButtons,item.actions) { button.frame = rect; button.alphaValue = actionsVisible ? 1 : 0 }
+        sharingDot?.frame = item.dot ?? .zero
     }
-    override func mouseExited(with e: NSEvent) {
-        hoverIdx = nil; hoverClose = false
-        needsDisplay = true
-    }
-
-    override func draw(_ r: NSRect) {
-        Theme.titlebar.color.setFill(); NSBezierPath.fill(bounds)
-        let layout = geometry
-        for (i, t) in tabs.enumerated() {
-            let rc = layout.rects[i]
-            let scrolling = i >= layout.pinnedCount
-            if scrolling && !rc.intersects(layout.viewport) { continue }
-            NSGraphicsContext.saveGraphicsState()
-            if scrolling { NSBezierPath(rect: layout.viewport).addClip() }
-            let sel = i == selected
-            let term = termStyle(t)
-            // 底 + 边框
-            let bg: NSColor
-            let border: NSColor
-            if sel && term {
-                bg = Theme.tabTermBg.color
-                border = Theme.tabTermLine.color
-            } else if sel {
-                bg = Theme.titlebarTab.color
-                border = NSColor.white.withAlphaComponent(0.08)
-            } else if i == hoverIdx {
-                bg = NSColor.white.withAlphaComponent(0.06)
-                border = .clear
-            } else {
-                bg = .clear; border = .clear
-            }
-            let path = NSBezierPath(roundedRect: rc.insetBy(dx: 0.5, dy: 0.5),
-                                    xRadius: 8, yRadius: 8)
-            bg.setFill(); path.fill()
-            if border != .clear {
-                border.setStroke(); path.lineWidth = 1; path.stroke()
-            }
-            let fg = (sel && term) ? Theme.tabTermFg.color
-                                   : Theme.titlebarText.color
-            let item = contentLayout(i,rect: rc)
-            hbIcon(icon(t),size: 14,tint: fg.withAlphaComponent(0.9)).draw(in: item.icon)
-            let para = NSMutableParagraphStyle()
-            para.lineBreakMode = .byTruncatingTail
-            (t.title as NSString).draw(in: item.title,
-                withAttributes: [.font: TabStrip.titleFont,.foregroundColor: fg,.paragraphStyle: para])
-            // 瞬时点（共享蓝 / watch 绿红琥珀）
-            if !t.shareOn, let d = dot(t), let dr = item.dot {
-                let sh = NSShadow()
-                sh.shadowColor = d.color
-                sh.shadowBlurRadius = 6
-                sh.shadowOffset = .zero
-                NSGraphicsContext.saveGraphicsState()
-                sh.set()
-                d.color.setFill()
-                NSBezierPath(ovalIn: dr).fill()
-                NSGraphicsContext.restoreGraphicsState()
-            }
-            // 关闭 ×
-            if let close = item.close {
-                if i == hoverIdx && hoverClose {
-                    NSColor.white.withAlphaComponent(0.12).setFill()
-                    NSBezierPath(roundedRect: close,xRadius: 4,yRadius: 4).fill()
-                }
-                hbIcon("x",size: 13,tint: fg.withAlphaComponent(
-                    i == hoverIdx && hoverClose ? 1 : 0.5)).draw(in: close.insetBy(dx: 2,dy: 2))
-            }
-            NSGraphicsContext.restoreGraphicsState()
-        }
-    }
-    private func contentLayout(_ index: Int,rect: NSRect) -> TabItemLayout {
-        TabItemLayout(rect: rect,hasDot: dot(tabs[index]) != nil,closable: tabs[index].closable)
-    }
+    override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
+    override func mouseEntered(with event: NSEvent) { hovering = true; refreshActions(); needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; refreshActions(); needsDisplay = true }
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        let layout = geometry
-        guard let index = layout.hit(point) else { return }
-        let tab = tabs[index]
-        if contentLayout(index,rect: layout.rects[index]).close?.contains(point) == true { onClose?(index); return }
-        onSelect?(index)
-        if tab.closable { dragID = tab.id }
+        let point = convert(event.locationInWindow,from:nil)
+        let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
+        if item.close?.contains(point) == true { strip?.close(tab.id) }
+        else { strip?.beginDrag(tab.id) }
     }
-    override func mouseDragged(with event: NSEvent) {
-        guard let id = dragID, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let layout = geometry
-        if point.x < layout.viewport.minX + 18 { scrollOffset = max(0, scrollOffset - 14) }
-        else if point.x > layout.viewport.maxX - 18 { scrollOffset = min(layout.maximumOffset, scrollOffset + 14) }
-        needsLayout = true; needsDisplay = true
-        if let destination = geometry.hit(point), destination != from, tabs[destination].closable {
-            onReorder?(from, destination)
+    override func mouseDragged(with event: NSEvent) { strip?.mouseDragged(with:event) }
+    override func mouseUp(with event: NSEvent) { strip?.mouseUp(with:event) }
+    override func draw(_ dirtyRect: NSRect) {
+        let bg = selected ? (terminal ? Theme.tabTermBg.color : Theme.titlebarTab.color) : hovering ? NSColor.white.withAlphaComponent(0.06) : .clear
+        bg.setFill(); let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8); path.fill()
+        if selected && !terminal { NSColor.white.withAlphaComponent(0.08).setStroke(); path.lineWidth = 1; path.stroke() }
+        let fg = selected && terminal ? Theme.tabTermFg.color : Theme.titlebarText.color
+        let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
+        hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:fg.withAlphaComponent(0.9)).draw(in:item.icon)
+        if !collapsed {
+            let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
+            (tab.title as NSString).draw(in:item.title,withAttributes:[.font:TabStrip.titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
+            if let rect = item.close { hbIcon("x",size:13,tint:fg.withAlphaComponent(0.5)).draw(in:rect.insetBy(dx:2,dy:2)) }
+            if !tab.shareOn, let color, let dot = item.dot { color.color.setFill(); NSBezierPath(ovalIn:dot).fill() }
         }
     }
-    override func mouseUp(with event: NSEvent) { dragID = nil }
+}
+
+private final class SessionTabButton: NSButton {
+    var fire: (() -> Void)?
+    var on = false { didSet { needsDisplay = true } }
+    var shared = false { didSet { needsDisplay = true } }
+    private let glyph: String
+    private var hovering = false
+    init(icon: String, label: String) {
+        glyph = icon; super.init(frame:.zero)
+        title = ""; isBordered = false; wantsLayer = true; target = self; action = #selector(activate)
+        toolTip = label; setAccessibilityLabel(label)
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+    }
+    required init?(coder: NSCoder) { nil }
+    @objc private func activate() { fire?() }
+    override func mouseEntered(with event:NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event:NSEvent) { hovering = false; needsDisplay = true }
+    override func draw(_ dirtyRect:NSRect) {
+        let background = shared ? Theme.RGBA(0x1d4d7d,0.55).color : on ? Theme.RGBA(0x1f5c33,0.55).color : hovering ? NSColor.white.withAlphaComponent(0.1) : .clear
+        background.setFill(); NSBezierPath(roundedRect:bounds,xRadius:5,yRadius:5).fill()
+        let color = shared ? Theme.RGBA(0x6cb8ff).color : on ? Theme.RGBA(0x7fe0a3).color : Theme.tabTermFg.color.withAlphaComponent(hovering ? 1 : 0.72)
+        hbIcon(glyph,size:14,tint:color).draw(in:bounds.insetBy(dx:5,dy:5))
+    }
 }

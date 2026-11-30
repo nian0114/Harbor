@@ -36,15 +36,15 @@ final class ShortcutCaptureTests: XCTestCase {
     func testEscapeAndConflictRefreshTheActualNestedRows() throws {
         let (window, page, buttons) = mount(); defer { window.close() }
         let palette = try XCTUnwrap(buttons.first { $0.idx == 0 })
-        let find = try XCTUnwrap(buttons.first { $0.idx == 1 })
+        let newTab = try XCTUnwrap(buttons.first { $0.idx == 1 })
         begin(palette); try key(53, "\u{1b}", in: window)
         XCTAssertEqual(palette.title, "⌘K")
-        begin(palette); try key(3, "f", in: window, flags: .command)
-        XCTAssertEqual(palette.title, "⌘F")
-        XCTAssertEqual(find.title, L("已禁用"))
-        XCTAssertEqual(ShortcutKit.shared.rows[0].key, "f")
+        begin(palette); try key(17, "t", in: window, flags: .command)
+        XCTAssertEqual(palette.title, "⌘T")
+        XCTAssertEqual(newTab.title, L("已禁用"))
+        XCTAssertEqual(ShortcutKit.shared.rows[0].key, "t")
         XCTAssertEqual(ShortcutKit.shared.rows[1].key, "")
-        XCTAssertTrue(descendants(page).compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(L("在终端中查找…")) })
+        XCTAssertTrue(descendants(page).compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(L("新建标签页")) })
     }
     func testOnlyOneButtonCapturesAndHiddenControlsDoNotStealFurtherKeys() throws {
         let (window, _, buttons) = mount(); defer { window.close() }
@@ -52,7 +52,7 @@ final class ShortcutCaptureTests: XCTestCase {
         begin(first); begin(second)
         XCTAssertEqual(first.title, "⌘K")
         try key(53, "\u{1b}", in: window)
-        XCTAssertEqual(second.title, "⌘F")
+        XCTAssertEqual(second.title, "⌘T")
         begin(first); first.isHidden = true
         try key(0, "a", in: window, flags: .command)
         XCTAssertEqual(ShortcutKit.shared.rows[0].key, "k")
@@ -80,6 +80,6 @@ final class ShortcutCaptureTests: XCTestCase {
         XCTAssertEqual(buttons[0].title, "⌘K"); XCTAssertTrue(hint.isHidden)
         begin(buttons[1]); try key(51, "\u{8}", in: window)
         try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "appearance-shortcuts-reset" } as? HBtn).performClick(nil)
-        XCTAssertEqual(buttons[1].title, "⌘F"); XCTAssertTrue(WatchSettings.strv("shortcuts_macos").isEmpty)
+        XCTAssertEqual(buttons[1].title, "⌘T"); XCTAssertTrue(WatchSettings.strv("shortcuts_macos").isEmpty)
     }
 }

@@ -55,14 +55,18 @@ class StatusPulseView: NSView {
             stopMotion(); return
         }
         guard let layer, layer.animation(forKey: Self.animationKey) == nil else { return }
+        let pulse = makeAnimation()
+        pulse.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+        layer.add(pulse, forKey: Self.animationKey)
+    }
+    func makeAnimation() -> CAAnimation {
         let pulse = CAKeyframeAnimation(keyPath: "opacity")
         pulse.values = [1, 0.45, 1]; pulse.keyTimes = [0, 0.5, 1]
         pulse.duration = period; pulse.repeatCount = .infinity
         // CSS `ease`, applied independently between the 0/50/100% keyframes.
         let ease = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
         pulse.timingFunctions = [ease, ease]
-        pulse.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
-        layer.add(pulse, forKey: Self.animationKey)
+        return pulse
     }
     private func stopMotion() {
         CATransaction.begin(); CATransaction.setDisableActions(true)

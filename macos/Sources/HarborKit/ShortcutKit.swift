@@ -26,8 +26,7 @@ public enum ShortcutTable {
     /// 是菜单展示绑定；其余行走隐藏菜单项，同样可改。
     public static var rows: [ShortcutRow] { [
         ShortcutRow("palette",    "k",     SC_M_CMD, L("命令面板")),
-        ShortcutRow("find",       "f",     SC_M_CMD, L("在终端中查找…")),
-        ShortcutRow("new-local",  "t",     SC_M_CMD, L("新建本地标签页")),
+        ShortcutRow("new-local",  "t",     SC_M_CMD, L("新建标签页")),
         ShortcutRow("close-tab",  "w",     SC_M_CMD, L("关闭标签页")),
         ShortcutRow("close-pane", "w",     SC_M_CMD|SC_M_SHIFT, L("关闭当前窗格")),
         ShortcutRow("new-workspace", "w",  SC_M_CMD|SC_M_OPT, L("新建工作区…")),
@@ -38,7 +37,6 @@ public enum ShortcutTable {
         ShortcutRow("split-right","d",     SC_M_CMD|SC_M_SHIFT, L("向右分屏")),
         ShortcutRow("split-down", "e",     SC_M_CMD|SC_M_SHIFT, L("向下分屏")),
         ShortcutRow("broadcast",  "b",     SC_M_CMD|SC_M_SHIFT, L("输入广播")),
-        ShortcutRow("focus-mode", "m",     SC_M_CMD|SC_M_SHIFT, L("专注模式")),
         ShortcutRow("pane-left",  "left",  SC_M_CMD|SC_M_OPT, L("焦点移到左侧窗格")),
         ShortcutRow("pane-right", "right", SC_M_CMD|SC_M_OPT, L("焦点移到右侧窗格")),
         ShortcutRow("pane-up",    "up",    SC_M_CMD|SC_M_OPT, L("焦点移到上方窗格")),
@@ -120,10 +118,19 @@ public enum ShortcutTable {
     // ---- 覆盖表（"id@idx=accel" strv）----
 
     /// 默认表 + 覆盖 → 有效表。非法/脏覆盖忽略回落默认。
+    // Keep persisted id@index keys stable when retiring visible rows. In
+    // particular the two tab-next bindings must not exchange their overrides.
+    private static let storageIDs = ["palette","find","new-local","close-tab","close-pane","new-workspace","tab-next","tab-prev","tab-next","tab-prev","split-right","split-down","broadcast","focus-mode","pane-left","pane-right","pane-up","pane-down","font-plus","font-minus","font-reset","tab-n"]
+    private static func storageIndex(_ index: Int) -> Int {
+        let id = rows[index].id
+        let ordinal = rows.prefix(index+1).filter { $0.id == id }.count-1
+        let matches = storageIDs.indices.filter { storageIDs[$0] == id }
+        return matches.indices.contains(ordinal) ? matches[ordinal] : index
+    }
     public static func effective(_ overrides: [String]) -> [ShortcutRow] {
         var t = rows
         for (i, r) in rows.enumerated() {
-            let p = "\(r.id)@\(i)="
+            let p = "\(r.id)@\(storageIndex(i))="
             guard let o = overrides.first(where: { $0.hasPrefix(p) })
             else { continue }
             if let (k, m) = parse(String(o.dropFirst(p.count))) {
@@ -146,7 +153,7 @@ public enum ShortcutTable {
     public static func setOverride(_ overrides: inout [String],
                                    idx: Int, accel: String?) {
         guard idx >= 0 && idx < rows.count else { return }
-        let p = "\(rows[idx].id)@\(idx)="
+        let p = "\(rows[idx].id)@\(storageIndex(idx))="
         overrides.removeAll { $0.hasPrefix(p) }
         if let accel { overrides.append(p + accel) }
     }

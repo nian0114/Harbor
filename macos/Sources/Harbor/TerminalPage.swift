@@ -4,7 +4,11 @@ import HarborKit
 
 // ---------- Tab ----------
 class TermTab: NSObject {
-    let id = UUID()
+    private(set) var id = UUID()
+    func adoptEmptyTabIdentity(_ id: UUID) {
+        precondition(allSessions.isEmpty)
+        self.id = id
+    }
     var notificationTargetIDs: [UUID] { [id] }
     /// 工作区叶 id（对齐 Linux WsNode.page）——会话页在 Workspace 里的身份。
     let wsLeafId = UUID()
@@ -466,7 +470,7 @@ final class WsTab: TermTab {
             iconName = "cols"
         } else {
             title = f?.title ?? title
-            iconName = nil
+            iconName = f?.wsIconName
         }
     }
 }

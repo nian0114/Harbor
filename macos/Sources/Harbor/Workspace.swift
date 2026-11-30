@@ -2,12 +2,9 @@ import AppKit
 import CHarbor
 import HarborKit
 
-/// 分屏容器（对齐 linux hb-workspace.c）：
-///   视图 = [工具栏][find bar][分屏树]；每个会话 tab 恒挂一个 Workspace
-///   （n=1 时隐藏 pane-head，外观与原单页一致）。
-///   叶子 = TermTab（Local）/ SSHTab；内节点 = NSSplitView（可拖分隔条）。
-///   broadcast 开 → 所有 pane 绿框 + 输入镜像；focused → 蓝框；
-///   focus 模式 → 焦点 pane 独占 bodyHost，再按一次还原原槽位。
+/// Live terminal chrome from prototype 99ea8d6: pane tree and status bar.
+/// A single pane has no header; multiple panes expose controls on hover/focus.
+/// Broadcast keeps the existing target scope, busy confirmation and input routing.
 
 /// 输入镜像事件（对齐 hb_terminal_mirror_event）：
 /// 源 pane 的键/字符/粘贴/裸字节 → 广播期转发给其它 pane 的 session。
@@ -20,12 +17,16 @@ enum MirrorEv {
 
 /// 分隔条厚度（对齐 linux .ws-paned separator 5px）。
 private final class WsSplitView: NSSplitView {
-    override var dividerThickness: CGFloat { 5 }
+    override var dividerThickness: CGFloat { 0 }
 }
 
 /// A stroke inside the pane border, without changing layout or input hit testing.
 final class WorkspacePaneView: NSView {
     private let broadcastInset = CAShapeLayer()
+    private let focusPulse = CAShapeLayer()
+    private var hovering = false
+    private var windowObserver: NSObjectProtocol?
+    weak var actionGroup: NSStackView? { didSet { actionGroup?.alphaValue = 0; updateActions() } }
     var isBroadcastTarget = false { didSet { needsLayout = true } }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -33,8 +34,48 @@ final class WorkspacePaneView: NSView {
         broadcastInset.fillColor = nil
         broadcastInset.strokeColor = Theme.RGBA(0x2ea043, 0.2).color.cgColor
         broadcastInset.lineWidth = 1
+        focusPulse.fillColor = nil; focusPulse.lineWidth = 1; focusPulse.opacity = 0
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self,userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) } }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
+        if let window {
+            windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { [weak self] _ in self?.updateActions() }
+        }
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true; updateActions() }
+    override func mouseExited(with event: NSEvent) { hovering = false; updateActions() }
+    private func updateActions() {
+        guard let group = actionGroup else { return }
+        let focused = (window?.firstResponder as? NSView).map { $0.isDescendant(of: group) } ?? false
+        let visible = hovering || focused
+        guard group.alphaValue != (visible ? 1 : 0) else { return }
+        if let layer = group.layer,window?.isVisible == true,!ViewEntrance.reduceMotion {
+            let motion = CABasicAnimation(keyPath:"transform.translation.x")
+            motion.fromValue = visible ? 3 : 0; motion.toValue = visible ? 0 : 3; motion.duration = 0.16
+            motion.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(motion,to:layer,key:"harbor-actions")
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = window?.isVisible == true && !ViewEntrance.reduceMotion ? 0.16 : 0
+            group.animator().alphaValue = visible ? 1 : 0
+        }
+    }
+    func pulseFocus() {
+        guard window?.isVisible == true, !ViewEntrance.reduceMotion else { return }
+        focusPulse.strokeColor = Theme.RGBA(0x3fd97f).color.cgColor
+        focusPulse.shadowColor = Theme.RGBA(0x3fd97f,0.24).color.cgColor
+        focusPulse.shadowOpacity = 1; focusPulse.shadowRadius = 18; focusPulse.shadowOffset = .zero
+        let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 0.75; fade.toValue = 0
+        fade.duration = 0.42; fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let shadow = CABasicAnimation(keyPath:"shadowRadius"); shadow.fromValue = 12; shadow.toValue = 18
+        let pulse = CAAnimationGroup(); pulse.animations = [fade,shadow]; pulse.duration = 0.42
+        pulse.timingFunction = CAMediaTimingFunction(name:.easeOut)
+        ViewEntrance.add(pulse,to:focusPulse,key:"harbor-focus")
+    }
     override func layout() {
         super.layout()
         CATransaction.begin()
@@ -45,6 +86,8 @@ final class WorkspacePaneView: NSView {
         broadcastInset.path = CGPath(roundedRect: bounds.insetBy(dx: 2, dy: 2),
                                     cornerWidth: 6, cornerHeight: 6, transform: nil)
         broadcastInset.isHidden = !isBroadcastTarget
+        focusPulse.removeFromSuperlayer(); layer?.addSublayer(focusPulse)
+        focusPulse.frame = bounds; focusPulse.path = broadcastInset.path; focusPulse.shadowPath = focusPulse.path
         CATransaction.commit()
     }
 }
@@ -265,132 +308,44 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     private func buildChrome() {
         view.wantsLayer = true
-        bar.wantsLayer = true
-        barSep.wantsLayer = true
-        statusView.wantsLayer = true
-        statusSep.wantsLayer = true
-        ttLabel.font = .systemFont(ofSize: 12.5)
-        ttLabel.lineBreakMode = .byTruncatingTail
-        func mk(_ title: String, _ icon: String?, _ act: Selector,
-                _ aid: String) -> TBtn {
-            let b = TBtn(title, icon: icon, target: self, action: act)
-            b.setAccessibilityIdentifier(aid)
-            return b
-        }
-        watchBtn = mk(L("监控 关"), "eye", #selector(onWatchBtn), "ws-watch")
-        shareBtn = mk(L("共享"), "broadcast", #selector(onShareBtn), "ws-share")
-        searchBtn = mk("", "search", #selector(onSearchBtn), "ws-find")
-        searchBtn.toolTip = L("终端内搜索 ⌘F")
-        reconnBtn = mk(L("重连"), "refresh", #selector(onReconnBtn), "ws-reconn")
-        bcastBtn = mk(L("广播 关"), "broadcast",
-                      #selector(toggleBroadcast), "ws-broadcast")
-        assistBtn = mk(L("助手栏"), "panel", #selector(toggleAssist), "ws-assist")
-        focusBtn = mk(L("专注"), "focus",
-                      #selector(toggleFocusMode), "ws-focus")
-        rightStack.orientation = .horizontal
-        rightStack.spacing = 8
-        rightStack.alignment = .centerY
+        // Retired chrome controls remain detached for old internal callers;
+        // the live page consists solely of the panes and the status bar.
+        func button(_ label: String, _ icon: String?) -> TBtn { TBtn(label, icon: icon) }
+        watchBtn = button(L("监控 关"), "eye"); shareBtn = button(L("共享"), "broadcast")
+        searchBtn = button("", "search"); reconnBtn = button(L("重连"), "refresh")
+        bcastBtn = button(L("广播 关"), "broadcast"); assistBtn = button(L("助手栏"), "panel"); focusBtn = button(L("专注"), "focus")
+        statusView.wantsLayer = true; statusSep.wantsLayer = true
         statusView.setAccessibilityIdentifier("terminal-status")
         for (label,id) in [(stOk,"state"),(stTerm,"term"),(stEnc,"encoding"),(stWatch,"watch"),(stShare,"share"),(stSb,"scrollback")] {
-            label.font = .systemFont(ofSize: 11.5)
-            label.setAccessibilityIdentifier("terminal-status-"+id)
+            label.font = .systemFont(ofSize: 11.5); label.setAccessibilityIdentifier("terminal-status-"+id)
         }
         stShare.textColor = Theme.RGBA(0x6cb8ff).color
-        leftStack.orientation = .horizontal
-        leftStack.spacing = 14
-        leftStack.alignment = .centerY
-        [bar, barSep, ttIcon, ttLabel, rightStack, statusView, statusSep,
-         leftStack, stSb, bodyHost, findHost, assistHost].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false }
-        view.addSubview(bar)
-        bar.addSubview(barSep); bar.addSubview(ttIcon); bar.addSubview(ttLabel)
-        bar.addSubview(rightStack)
-        view.addSubview(findHost); view.addSubview(bodyHost)
-        view.addSubview(assistHost)
-        view.addSubview(statusView)
-        statusView.addSubview(statusSep); statusView.addSubview(leftStack)
-        statusView.addSubview(stSb)
-        stShareIcon.image = hbIcon("broadcast", size: 13, tint: Theme.RGBA(0x6cb8ff).color)
-        stShareGroup.orientation = .horizontal
-        stShareGroup.alignment = .centerY
-        stShareGroup.spacing = 4
-        stShareGroup.addArrangedSubview(stShareIcon)
-        stShareGroup.addArrangedSubview(stShare)
-        [stOk, stTerm, stEnc, stWatch, stShareGroup].forEach {
-            leftStack.addArrangedSubview($0) }
-        assistW = assistHost.widthAnchor.constraint(equalToConstant: 0)
-        findH = findHost.heightAnchor.constraint(equalToConstant: 0)
-        findH?.isActive = true
+        stShareIcon.image = hbIcon("broadcast",size:13,tint:Theme.RGBA(0x6cb8ff).color)
+        stShareGroup.orientation = .horizontal; stShareGroup.alignment = .centerY; stShareGroup.spacing = 4
+        stShareGroup.addArrangedSubview(stShareIcon); stShareGroup.addArrangedSubview(stShare)
+        leftStack.orientation = .horizontal; leftStack.spacing = 14; leftStack.alignment = .centerY
+        [stOk,stTerm,stEnc,stWatch,stShareGroup].forEach { leftStack.addArrangedSubview($0) }
+        [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+        view.addSubview(bodyHost); view.addSubview(statusView)
+        statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
         NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bar.topAnchor.constraint(equalTo: view.topAnchor),
-            bar.heightAnchor.constraint(equalToConstant: bcastBtn.intrinsicContentSize.height + 17),
-            barSep.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-            barSep.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            barSep.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
-            barSep.heightAnchor.constraint(equalToConstant: 1),
-            ttIcon.leadingAnchor.constraint(equalTo: bar.leadingAnchor,
-                                            constant: 14),
-            ttIcon.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            ttIcon.widthAnchor.constraint(equalToConstant: 15),
-            ttIcon.heightAnchor.constraint(equalToConstant: 15),
-            ttLabel.leadingAnchor.constraint(
-                equalTo: ttIcon.trailingAnchor, constant: 8),
-            ttLabel.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            ttLabel.trailingAnchor.constraint(lessThanOrEqualTo:
-                rightStack.leadingAnchor, constant: -8),
-            rightStack.trailingAnchor.constraint(
-                equalTo: bar.trailingAnchor, constant: -14),
-            rightStack.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            findHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            findHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            findHost.topAnchor.constraint(equalTo: bar.bottomAnchor),
-            statusView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            statusView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            statusView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            statusView.heightAnchor.constraint(equalToConstant: 25),
-            statusSep.leadingAnchor.constraint(equalTo: statusView.leadingAnchor),
-            statusSep.trailingAnchor.constraint(equalTo: statusView.trailingAnchor),
-            statusSep.topAnchor.constraint(equalTo: statusView.topAnchor),
-            statusSep.heightAnchor.constraint(equalToConstant: 1),
-            leftStack.leadingAnchor.constraint(
-                equalTo: statusView.leadingAnchor, constant: 14),
-            leftStack.centerYAnchor.constraint(equalTo: statusView.centerYAnchor),
-            leftStack.trailingAnchor.constraint(lessThanOrEqualTo:
-                stSb.leadingAnchor, constant: -14),
-            stSb.trailingAnchor.constraint(
-                equalTo: statusView.trailingAnchor, constant: -14),
-            stSb.centerYAnchor.constraint(equalTo: statusView.centerYAnchor),
-            bodyHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bodyHost.trailingAnchor.constraint(
-                equalTo: assistHost.leadingAnchor),
-            bodyHost.topAnchor.constraint(equalTo: findHost.bottomAnchor),
-            bodyHost.bottomAnchor.constraint(equalTo: statusView.topAnchor),
-            assistHost.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor),
-            assistHost.topAnchor.constraint(equalTo: findHost.bottomAnchor),
-            assistHost.bottomAnchor.constraint(equalTo: statusView.topAnchor),
+            bodyHost.leadingAnchor.constraint(equalTo:view.leadingAnchor), bodyHost.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            bodyHost.topAnchor.constraint(equalTo:view.topAnchor), bodyHost.bottomAnchor.constraint(equalTo:statusView.topAnchor),
+            statusView.leadingAnchor.constraint(equalTo:view.leadingAnchor),statusView.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            statusView.bottomAnchor.constraint(equalTo:view.bottomAnchor),statusView.heightAnchor.constraint(equalToConstant:25),
+            statusSep.leadingAnchor.constraint(equalTo:statusView.leadingAnchor),statusSep.trailingAnchor.constraint(equalTo:statusView.trailingAnchor),
+            statusSep.topAnchor.constraint(equalTo:statusView.topAnchor),statusSep.heightAnchor.constraint(equalToConstant:1),
+            leftStack.leadingAnchor.constraint(equalTo:statusView.leadingAnchor,constant:14),leftStack.centerYAnchor.constraint(equalTo:statusView.centerYAnchor),
+            leftStack.trailingAnchor.constraint(lessThanOrEqualTo:stSb.leadingAnchor,constant:-14),
+            stSb.trailingAnchor.constraint(equalTo:statusView.trailingAnchor,constant:-14),stSb.centerYAnchor.constraint(equalTo:statusView.centerYAnchor),
         ])
-        assistW?.isActive = true
-        syncBarButtons()
     }
 
     /// 单叶 = termToolbar（监控/共享/search/重连）；
     /// 多叶 = workspaceView toolbar（Broadcast/助手栏/Focus）。
     private var barKey = ""
     private func syncBarButtons() {
-        let dead = paneCount == 1 && focusedLeaf?.wsDead == true
-        let key = "\(paneCount)-\(dead)"
-        guard key != barKey else { return }
-        barKey = key
-        var btns: [TBtn] = paneCount == 1
-            ? [watchBtn, shareBtn, searchBtn]
-            : [bcastBtn, assistBtn, focusBtn]
-        if dead { btns.append(reconnBtn) }
-        rightStack.arrangedSubviews.forEach {
-            rightStack.removeArrangedSubview($0); $0.removeFromSuperview() }
-        btns.forEach { rightStack.addArrangedSubview($0) }
+        // 99ea8d6: actions live in the active Tab or the corresponding pane header.
     }
 
     /// term-status 内容（焦点叶状态/监控/共享 + scrollback 设置）。
@@ -461,20 +416,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     /// find bar 展开/收起（find 补丁调用）
     func setFindBar(_ v: NSView?) {
-        findHost.subviews.forEach { $0.removeFromSuperview() }
-        if let v {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            findHost.addSubview(v)
-            NSLayoutConstraint.activate([
-                v.leadingAnchor.constraint(
-                    equalTo: findHost.leadingAnchor),
-                v.trailingAnchor.constraint(
-                    equalTo: findHost.trailingAnchor),
-                v.topAnchor.constraint(equalTo: findHost.topAnchor),
-                v.bottomAnchor.constraint(equalTo: findHost.bottomAnchor),
-            ])
-        }
-        findH?.constant = v == nil ? 0 : FindBar.height
+        // Retired by 99ea8d6; never attach a find bar to a live terminal.
     }
 
     // ---------------- 叶子管理 ----------------
@@ -525,13 +467,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     var anyRunning: Bool { leavesList.contains { $0.running } }
 
     func focus(_ n: WsModel.Node, grab: Bool) {
-        if model.focused.leafId != n.leafId { focusRevision &+= 1 }
+        let changed = model.focused.leafId != n.leafId
+        if changed { focusRevision &+= 1 }
         if broadcast, let id = n.leafId,
            broadcastScope?.contexts.contains(where: { $0.pane == id }) != true {
             stopBroadcast(changed: true)
         }
         model.setFocus(n)
         applyBorders()
+        if changed, let id = n.leafId { (boxes[id] as? WorkspacePaneView)?.pulseFocus() }
         if let id = n.leafId, let leaf = pages[id] {
             if grab { view.window?.makeFirstResponder(leaf.term) }
             leafMeta(id)
@@ -541,6 +485,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     /// 布局定稿：求解约束并应用 split frac —— 之后叶子 term
     /// 持有真实 frame，startSession() 读到有效 rows/cols。
+    func startPaneEntrance() {
+        guard view.window?.isVisible == true, paneCount > 1 else { return }
+        for (index,leaf) in leavesList.enumerated() {
+            if let box = boxes[leaf.wsLeafId] { ViewEntrance.show(box,duration:0.38,offset:8,scale:0.995,delay:Double(index)*0.07) }
+        }
+    }
+    func splitView(_ splitView:NSSplitView, effectiveRect proposed:NSRect, forDrawnRect drawn:NSRect, ofDividerAt index:Int) -> NSRect {
+        splitView.isVertical ? drawn.insetBy(dx:-3,dy:0) : drawn.insetBy(dx:0,dy:-3)
+    }
     func layoutNow() {
         view.layoutSubtreeIfNeeded()
         applyFractions()
@@ -811,82 +764,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         applyAssist(on)
     }
     private func applyAssist(_ on: Bool) {
-        assistOn = on
-        if on && assistPanel == nil {
-            let p = AssistPanel()
-            p.onSend = { [weak self] id in
-                (self?.view.window as? MainWindow)?.sendSnippet(id: id)
-            }
-            p.onSearch = { [weak self] in self?.openFind() }
-            p.onReturnToTerminal = { [weak self] in self?.restoreTerminalFocus() }
-            p.applyTheme(chromeTheme)
-            p.translatesAutoresizingMaskIntoConstraints = false
-            assistHost.addSubview(p)
-            NSLayoutConstraint.activate([
-                p.leadingAnchor.constraint(equalTo: assistHost.leadingAnchor),
-                // A collapsed host must not inherit its hidden content's
-                // minimum width, or Auto Layout prevents narrow windows.
-                p.widthAnchor.constraint(equalToConstant: 250),
-                p.topAnchor.constraint(equalTo: assistHost.topAnchor),
-                p.bottomAnchor.constraint(equalTo: assistHost.bottomAnchor),
-            ])
-            assistPanel = p
-        }
-        if on { assistPanel?.reload() }
-        applyAssistViewport()
-        view.layoutSubtreeIfNeeded()
+        assistOn = false; assistPanel?.removeFromSuperview(); assistPanel = nil
     }
 
     private func applyAssistViewport() {
-        let visible = assistVisible
-        let width: CGFloat = visible ? 250 : 0
-        if assistW?.constant != width { assistW?.constant = width }
-        assistBtn?.mode = visible ? .on : .plain
-        if !visible, let responder = view.window?.firstResponder as? NSView,
-           let panel = assistPanel, responder.isDescendant(of: panel) {
-            view.window?.makeFirstResponder(focusedLeaf?.term)
-        }
-        // Keep the user's intent and the selected Assist tab across resizes.
-        assistPanel?.isHidden = !visible
+        assistHost.isHidden = true
     }
 
     @objc func toggleFocusMode() {
-        if !focusMode && paneCount < 2 { return }
-        focusMode.toggle()
-        if focusMode {
-            guard let fid = model.focused.leafId,
-                  let box = boxes[fid], let mv = margins[fid] else {
-                focusMode = false; return
-            }
-            // 记槽位（splitView + 子序号 + frac）→ 摘出 → 独占 bodyHost
-            let pn = model.focused.parent
-            let sv = pn.flatMap { splitOf[ObjectIdentifier($0)]?.sv }
-            let idx = sv?.arrangedSubviews.firstIndex(of: mv) ?? 0
-            fmSlot = pn.map { ($0, idx, $0.frac) }
-            fmMargin = mv
-            mv.removeFromSuperview()
-            treeView?.isHidden = true
-            bodyHost.addSubview(mv)
-            fmCons = pinBox(mv, in: bodyHost, inset: 0)
-            fmBox = box
-        } else {
-            guard fmBox != nil, let mv = fmMargin, let slot = fmSlot,
-                  let sv = splitOf[ObjectIdentifier(slot.node)]?.sv
-            else { focusMode = false; return }
-            fmCons?.forEach { $0.isActive = false }
-            fmCons = nil
-            mv.removeFromSuperview()
-            sv.insertArrangedSubview(mv, at:
-                min(slot.index, sv.arrangedSubviews.count))
-            slot.node.frac = slot.frac
-            applyFrac(sv, node: slot.node)
-            treeView?.isHidden = false
-            fmBox = nil; fmMargin = nil; fmSlot = nil
-        }
-        focusBtn.mode = focusMode ? .on : .plain
-        view.layoutSubtreeIfNeeded()
-        restoreTerminalFocus()
-        tab?.syncFromWorkspace()
+        focusMode = false
     }
 
     // ---------------- 渲染 ----------------
@@ -925,6 +811,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         mv.translatesAutoresizingMaskIntoConstraints = false
         mv.addSubview(box)
         mCons[id] = pinBox(box, in: mv, inset: paneCount == 1 ? 0 : 6)
+        box.actionGroup = head.subviews.compactMap { $0 as? NSStackView }.first
         boxes[id] = box
         margins[id] = mv
         heads[id] = head
@@ -965,7 +852,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // watch 命中角标（对齐 hb_window_set_watch_dot）
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
-        let actions = NSStackView(views: [shr, eye, reconn, x])
+        let actions = NSStackView(views: [shr, eye, reconn])
+        actions.setAccessibilityIdentifier("pane-actions-"+id.uuidString.prefix(8))
         actions.orientation = .horizontal
         actions.alignment = .centerY
         actions.spacing = 8
@@ -1059,13 +947,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     var isFindOpen: Bool { findTerm != nil }
 
     func openFind() {
-        guard let t = focusedLeaf?.term else { return }
-        findTerm?.findClear(); findTerm?.onFindClose = nil
-        findTerm = t
-        findBar.bind(t)
-        setFindBar(findBar)
-        findBar.open()
-        t.onFindClose = { [weak self] in self?.closeFind() }
+        // Terminal find is retired; Cmd-F remains available to the remote shell.
     }
     func closeFind() {
         findTerm?.findClear()
@@ -1078,11 +960,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     var findCountText: String { findTerm == nil ? "" : findBar.countText }
     /// dev hook：设 find needle
     func devFindSet(_ s: String) {
-        if findTerm == nil { openFind() }
-        findBar.devSet(s)
+        // Retired screenshot state.
     }
     /// dev hook：find 上/下一条
-    func devFindStep(_ dir: Int) { findBar.devStep(dir) }
+    func devFindStep(_ dir: Int) {
+        // Retired screenshot state.
+    }
     /// dev hook：聚焦第 i 个 pane
     func devFocusPane(_ i: Int) {
         let ls = model.leaves
@@ -1160,10 +1043,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // head 仅多 pane 时显示（对齐 Linux：单页无 pane-head）；
         // 高度一并归零 —— 隐藏视图仍占布局高度，会露出空白条。
         let single = model.leafCount == 1
-        if !single && !assistChoiceMade && !assistOn { applyAssist(true) }
         for (id, h) in heads {
             h.isHidden = single
             headH[id]?.constant = single ? 0 : 31
+            if !single, let box = boxes[id] { ViewEntrance.show(box,duration:0.38,offset:8,scale:0.995,delay:Double(model.leaves.firstIndex(where: { $0.leafId == id }) ?? 0)*0.07) }
             for (index, constraint) in (mCons[id] ?? []).enumerated() {
                 constraint.constant = single ? 0 : (index % 2 == 0 ? 6 : -6)
             }
@@ -1209,11 +1092,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             b.layer?.hbBorderResolver = { [weak self] in
                 guard let self, !single else { return nil }
                 if self.broadcastScope?.contexts.contains(where: { $0.pane == id }) == true {
-                    return Theme.RGBA(0x2ea043).color.cgColor
+                    return self.chromeTheme.cursor.color.cgColor
                 }
                 return (self.model.focused.leafId == id
-                    ? Theme.RGBA(0x1f8a4c).color.cgColor
-                    : NSColor.clear.cgColor)
+                    ? self.chromeTheme.cursor.color.cgColor
+                    : self.chromeTheme.border.color.cgColor)
             }
         }
     }

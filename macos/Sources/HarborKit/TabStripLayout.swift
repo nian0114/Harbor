@@ -10,7 +10,7 @@ public struct TabStripLayout {
     public let offset, maximumOffset: CGFloat
 
     public init(width: CGFloat, height: CGFloat, idealWidths: [CGFloat], pinnedCount: Int,
-                offset: CGFloat) {
+                offset: CGFloat, compress: Bool = true) {
         let gap: CGFloat = 6, control: CGFloat = 30
         let width = max(0, width)
         let count = idealWidths.count
@@ -21,7 +21,7 @@ public struct TabStripLayout {
         let available = max(0, width - control - gap)
         let pinnedWidth = widths.prefix(pinned).reduce(0, +)
         let flexible = widths.dropFirst(pinned).reduce(0, +)
-        if widths.reduce(0, +) + gaps > available, flexible > 0 {
+        if compress, widths.reduce(0, +) + gaps > available, flexible > 0 {
             let factor = max(0, available - pinnedWidth - gaps) / flexible
             for i in pinned..<count { widths[i] = max(84, widths[i] * factor) }
         }

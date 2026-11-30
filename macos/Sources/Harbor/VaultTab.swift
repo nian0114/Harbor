@@ -226,6 +226,13 @@ final class VaultTab: TermTab {
             DialogRegistry.shared.present(alert: alert, kind: "host-missing", in: w) { _ in }
             return
         }
+        presentHostEditor(h, store: store, in: w)
+    }
+    func newHost(in parent: NSWindow) {
+        let store = HostStore(); store.reload()
+        presentHostEditor(nil, store: store, in: DialogRegistry.sheetParent(for: parent))
+    }
+    private func presentHostEditor(_ h: HostRec?, store: HostStore, in w: NSWindow) {
         let sheet = HostEditorWindow(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
             styleMask: [.borderless], backing: .buffered, defer: false)
@@ -234,8 +241,8 @@ final class VaultTab: TermTab {
         sheet.hasShadow = true
         sheet.isReleasedWhenClosed = false
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640),
-                            title: L("编辑主机"))
-        form.fill(h)
+                            title: h == nil ? L("新建主机") : L("编辑主机"))
+        if let h { form.fill(h) }
         form.onSave = { [weak form] rec, pw in
             guard let object = store.apply(rec) else {
                 form?.restorePasswordForRetry(pw)
@@ -251,7 +258,7 @@ final class VaultTab: TermTab {
                 return
             }
             w.endSheet(sheet)
-            if let root = w.contentView { OperationFeedback.info(L("主机已更新"), in: root) }
+            if let root = w.contentView { OperationFeedback.info(h == nil ? L("主机已创建") : L("主机已更新"), in: root) }
         }
         form.onCancel = { w.endSheet(sheet) }
         sheet.contentView = form
