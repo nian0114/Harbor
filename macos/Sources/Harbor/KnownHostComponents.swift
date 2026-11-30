@@ -12,6 +12,29 @@ final class KnownImportTextView: NSTextView {
     }
 }
 
+/// Plain NSTableView styles do not reliably call drawSeparator(in:).
+final class KnownHostTableRowView: NSTableRowView {
+    var hasBottomSeparator = true
+    private var hovering = false
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+    required init?(coder: NSCoder) { nil }
+    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+    override func drawBackground(in dirtyRect: NSRect) {
+        (hovering ? Theme.RGBA(0xf6f9fc).color : Theme.dyn("card")).setFill(); dirtyRect.fill()
+    }
+    override func drawSelection(in dirtyRect: NSRect) {}
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard hasBottomSeparator else { return }
+        Theme.rowLine.color.setFill()
+        NSRect(x: 0, y: isFlipped ? bounds.maxY-1 : bounds.minY, width: bounds.width, height: 1).fill()
+    }
+}
+
 final class KnownToolButton: NSButton {
     var iconName: String { didSet { restyle() } }
     var selected = false { didSet { restyle() } }
