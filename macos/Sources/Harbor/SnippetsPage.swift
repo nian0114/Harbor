@@ -457,135 +457,31 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         }
     }
 
-    // MARK: 编辑器（NSAlert accessory：title/body/scope/run）
-    private func openEditor(existing o: OpaquePointer?,
-                            prefillBody: String?) {
-        // `o` belongs to `items`, which reload() may free while the sheet is open.
-        // Only stable IDs may cross the asynchronous dialog boundary.
-        let existingID = o.map { String(cString: hb_obj_id($0)) }
-        let isEdit = existingID != nil
-        let acc = NSView()
-        acc.translatesAutoresizingMaskIntoConstraints = false
-        let title = NSTextField()
-        title.placeholderString = L("标题")
-        title.setAccessibilityIdentifier("snip-title")
-        let bodySV = SnippetBodyEditor()
-        let body = bodySV.editor
-        let scopePop = NSPopUpButton()
-        scopePop.addItems(withTitles: [L("全局"), L("指定主机"), L("指定分组")])
-        scopePop.setAccessibilityIdentifier("snip-scope")
-        let hostPop = NSPopUpButton()
-        hostPop.setAccessibilityIdentifier("snip-host")
-        var hostIDs: [String] = []
-        for h in Vault.shared.list("host") {
-            defer { hb_obj_free(h) }
-            let id = String(cString: hb_obj_id(h))
-            hostIDs.append(id)
-            hostPop.addItem(withTitle: hostLabel(id))
+    // MARK: 共享表单编辑器
+    private func openEditor(existing object: OpaquePointer?, prefillBody: String?) {
+        guard let parent = window else { return }
+        // Copy values before returning to the runloop: reload() frees items.
+        let draft = SnippetDraft(id: object.map { hb_obj_id($0).str },
+            title: object.map { hb_obj_get_str($0, "title").str } ?? String((prefillBody ?? "").prefix(24)),
+            body: prefillBody ?? object.map { hb_obj_get_str($0, "body").str } ?? "",
+            scope: object.map { hb_obj_get_str($0, "scope").str } ?? "global",
+            run: object.map { hb_obj_get_bool($0, "run", false) } ?? false)
+        let hosts = Vault.shared.list("host").map { host -> (id: String, label: String) in
+            defer { hb_obj_free(host) }
+            let id = hb_obj_id(host).str
+            return (id, hostLabel(id))
         }
-        let groupF = NSTextField()
-        groupF.placeholderString = L("分组名")
-        groupF.setAccessibilityIdentifier("snip-group")
-        let run = NSButton(checkboxWithTitle: L("发送后回车运行"),
-                           target: nil, action: nil)
-        run.setAccessibilityIdentifier("snip-run")
-        let scopeHelp = NSTextField(labelWithString:
-            L("变量形如 {{name}} 或 {{name=默认}}"))
-        scopeHelp.font = .systemFont(ofSize: 10.5)
-        scopeHelp.hbText = "termDim"
-
-        if let o {
-            title.stringValue = hb_obj_get_str(o, "title").str
-            body.string = prefillBody ?? hb_obj_get_str(o, "body").str
-            let sc = hb_obj_get_str(o, "scope").str
-            if sc.hasPrefix("host:") {
-                scopePop.selectItem(at: 1)
-                let hid = String(sc.dropFirst(5))
-                let idx = hostIDs.firstIndex(of: hid)
-                if let idx { hostPop.selectItem(at: idx) }
-            } else if sc.hasPrefix("group:") {
-                scopePop.selectItem(at: 2)
-                groupF.stringValue = String(sc.dropFirst(6))
-            }
-            run.state = hb_obj_get_bool(o, "run", false) ? .on : .off
-        } else if let prefillBody {
-            body.string = prefillBody
-            title.stringValue = String(prefillBody.prefix(24))
-        }
-
-        for v: NSView in [title, bodySV, scopePop, hostPop, groupF,
-                          run, scopeHelp] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            acc.addSubview(v)
-        }
-        NSLayoutConstraint.activate([
-            acc.widthAnchor.constraint(equalToConstant: 380),
-            title.topAnchor.constraint(equalTo: acc.topAnchor),
-            title.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            title.trailingAnchor.constraint(equalTo: acc.trailingAnchor),
-            bodySV.topAnchor.constraint(equalTo: title.bottomAnchor,
-                                        constant: 8),
-            bodySV.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            bodySV.trailingAnchor.constraint(equalTo: acc.trailingAnchor),
-            bodySV.heightAnchor.constraint(equalToConstant: 120),
-            scopePop.topAnchor.constraint(equalTo: bodySV.bottomAnchor,
-                                          constant: 8),
-            scopePop.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            hostPop.centerYAnchor.constraint(equalTo: scopePop.centerYAnchor),
-            hostPop.leadingAnchor.constraint(
-                equalTo: scopePop.trailingAnchor, constant: 8),
-            hostPop.widthAnchor.constraint(equalToConstant: 160),
-            groupF.centerYAnchor.constraint(
-                equalTo: scopePop.centerYAnchor),
-            groupF.leadingAnchor.constraint(
-                equalTo: scopePop.trailingAnchor, constant: 8),
-            groupF.trailingAnchor.constraint(equalTo: acc.trailingAnchor),
-            run.topAnchor.constraint(equalTo: scopePop.bottomAnchor,
-                                     constant: 8),
-            run.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            scopeHelp.topAnchor.constraint(equalTo: run.bottomAnchor,
-                                           constant: 6),
-            scopeHelp.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            scopeHelp.bottomAnchor.constraint(equalTo: acc.bottomAnchor),
-        ])
-        let a = NSAlert()
-        a.messageText = isEdit ? L("编辑代码片段") : L("新建代码片段")
-        a.addButton(withTitle: L("保存"))
-        a.addButton(withTitle: L("取消"))
-        a.accessoryView = acc
-        presentEditor(a) {
-            var scope = "global"
-            switch scopePop.indexOfSelectedItem {
-            case 1:
-                let i = hostPop.indexOfSelectedItem
-                if i >= 0 && i < hostIDs.count {
-                    scope = "host:" + hostIDs[i]
-                }
-            case 2:
-                if !groupF.stringValue.isEmpty {
-                    scope = "group:" + groupF.stringValue
-                }
-            default: break
-            }
-            return SnippetWrite.save(in: Vault.shared.vault, id: existingID,
-                title: title.stringValue, body: body.string, scope: scope, run: run.state == .on)
-        }
-    }
-
-    private func presentEditor(_ alert: NSAlert, save: @escaping () -> Bool) {
-        DialogRegistry.shared.present(alert: alert, kind: "snip-edit", in: window,
-                                      waitForDismissal: true) { [weak self] confirmed in
-            guard confirmed, let self else { return }
-            guard save() else {
-                // NSAlert has already closed; reuse the same fields for retry.
-                // No success receipt or list reload may discard the draft.
-                alert.informativeText = L("保存代码片段失败，请重试。输入内容已保留。")
-                self.presentEditor(alert, save: save)
-                return
-            }
+        let modal = HModal(title: draft.id == nil ? L("新建代码片段") : L("编辑代码片段"))
+        let form = SnippetEditor(draft: draft, hosts: hosts, save: { value in
+            SnippetWrite.save(in: Vault.shared.vault, id: value.id, title: value.title,
+                              body: value.body, scope: value.scope, run: value.run)
+        }, didSave: { [weak self] in
+            guard let self else { return }
             OperationFeedback.info(L("代码片段已保存"), in: self)
             self.reload()
-        }
+        })
+        form.install(in: modal)
+        modal.present(kind: "snip-edit", in: parent) { _ in }
     }
 
     // MARK: 导入导出

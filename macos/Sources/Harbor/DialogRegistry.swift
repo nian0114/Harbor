@@ -207,7 +207,9 @@ final class DialogRegistry {
             return true
         }
         guard let c = fields[id] else { return false }
-        if let b = c as? NSButton {
+        if let toggle = c as? VSwitch {
+            toggle.setOn(text == "1" || text == "true", notify: true)
+        } else if let b = c as? NSButton {
             b.state = (text == "1" || text == "true") ? .on : .off
         } else {
             c.stringValue = text
