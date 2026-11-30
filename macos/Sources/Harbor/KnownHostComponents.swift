@@ -1,6 +1,17 @@
 import AppKit
 import HarborKit
 
+/// Match the compact prototype prompt while preserving multiline paste.
+final class KnownImportTextView: NSTextView {
+    var onSubmit: (() -> Void)?
+    override func insertNewline(_ sender: Any?) {
+        guard let onSubmit, !hasMarkedText(), NSApp.currentEvent?.modifierFlags.contains(.shift) != true else {
+            super.insertNewline(sender); return
+        }
+        onSubmit()
+    }
+}
+
 final class KnownToolButton: NSButton {
     var iconName: String { didSet { restyle() } }
     var selected = false { didSet { restyle() } }
