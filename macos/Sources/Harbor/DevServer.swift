@@ -840,6 +840,11 @@ final class DevServer {
             return cmdShareState()
         case "share-dialog":                     // 打开 owner 对话框
             return cmdShareDialog()
+        case "dev-local-share-end":             // local engine only, no Relay
+            guard let win else { return "ERR no-window" }
+            return ShareService.shared.devLocalEndedPeer(reason: arg) {
+                win.openViewer($0, title: "Local engine fixture")
+            } ? "OK local engine ended" : "ERR local engine fixture"
         case "objcount":                         // <type> → 范围内对象数
             return "OK \(Vault.shared.list(arg).count)"
         case "mkobj":                            // type|k=v|k=v…（#i=int）

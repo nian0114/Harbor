@@ -311,14 +311,16 @@ class TermTab: NSObject {
     func showExit(code: Int32) {
         guard recordExit(code: code), wsLeaf == nil, let term, exitBar == nil else { return }
         let bar = NSView()
+        bar.setAccessibilityIdentifier("term-exit-bar")
         bar.wantsLayer = true
         bar.layer?.hbBg = "subtle"
         let lbl = NSTextField(labelWithString:
             L("已结束") + " (\(code))")
         lbl.font = .systemFont(ofSize: 12)
-        let btn = NSButton(title: L("重新启动"), target: self,
-                           action: #selector(restart))
-        btn.bezelStyle = .rounded
+        lbl.hbText = "text"
+        let btn = HBtn(L("重新启动"), style: .primary)
+        btn.target = self; btn.action = #selector(restart)
+        btn.setAccessibilityIdentifier("term-restart")
         bar.translatesAutoresizingMaskIntoConstraints = false
         lbl.translatesAutoresizingMaskIntoConstraints = false
         btn.translatesAutoresizingMaskIntoConstraints = false
@@ -328,13 +330,16 @@ class TermTab: NSObject {
             bar.leadingAnchor.constraint(equalTo: term.superview!.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: term.superview!.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: term.superview!.bottomAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 32),
+            bar.heightAnchor.constraint(equalToConstant: 48),
             lbl.leadingAnchor.constraint(equalTo: bar.leadingAnchor,
                                          constant: 12),
             lbl.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            lbl.trailingAnchor.constraint(lessThanOrEqualTo: btn.leadingAnchor, constant: -12),
             btn.trailingAnchor.constraint(equalTo: bar.trailingAnchor,
-                                          constant: -8),
+                                          constant: -12),
             btn.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            btn.heightAnchor.constraint(equalToConstant: 32),
+            btn.widthAnchor.constraint(equalToConstant: max(72, btn.intrinsicContentSize.width + 28)),
         ])
         exitBar = bar
     }

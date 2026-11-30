@@ -884,4 +884,28 @@ final class ShareService {
         }
         if let eng = c.eng { hb_share_peer_free(eng); c.eng = nil }
     }
+
+    #if DEBUG
+    /// Disposable local engine event fixture. No account, Relay, or network
+    /// success is simulated: feed the real parser and reuse normal peer events.
+    @discardableResult
+    func devLocalEndedPeer(reason: String, open: (PeerCtx) -> Void) -> Bool {
+        guard ["stopped", "kicked", "owner_gone", "expired", "locked"].contains(reason) else { return false }
+        let id = UUID().uuidString
+        var key = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
+        defer { key.withUnsafeMutableBufferPointer { $0.initialize(repeating: 0) } }
+        guard let owner = key.withUnsafeBufferPointer({ hb_share_owner_new(id, $0.baseAddress, Int32(HB_SHARE_VIEW)) }) else { return false }
+        defer { hb_share_owner_free(owner) }
+        guard let meta = hb_share_owner_meta(owner, "Local engine fixture", "localhost", "Fixture") else { return false }
+        defer { free(meta) }
+        var error = HB_OK
+        guard let engine = key.withUnsafeBufferPointer({ hb_share_peer_new_member(id, $0.baseAddress, meta, "fixture", "Fixture", &error) }) else { return false }
+        let context = PeerCtx(id: id, role: "member", eng: engine, cb: nil)
+        peers.append(context)
+        wirePeerVtInput(context)
+        open(context)
+        peerHandleMsg(context, .string("{\"t\":\"ended\",\"reason\":\"\(reason)\"}"))
+        return context.ended
+    }
+    #endif
 }

@@ -94,6 +94,7 @@ final class ShareTab: TermTab {
 
         // ended overlay：保留最后一帧 + 原因 + 关闭
         endBox = NSView()
+        endBox.setAccessibilityIdentifier("share-ended-overlay")
         endBox.wantsLayer = true
         endBox.layer?.backgroundColor =
             Theme.card.color.withAlphaComponent(0.92).cgColor
@@ -102,13 +103,15 @@ final class ShareTab: TermTab {
         endBox.translatesAutoresizingMaskIntoConstraints = false
         let eic = NSImageView(image: hbIcon("broadcast", size: 28,
                                             tint: Theme.dyn("termDim")))
-        endReasonLbl = NSTextField(labelWithString: L("共享已结束"))
+        endReasonLbl = NSTextField(wrappingLabelWithString: L("共享已结束"))
+        endReasonLbl.setAccessibilityIdentifier("share-end-reason")
         endReasonLbl.font = .systemFont(ofSize: 13)
         endReasonLbl.hbText = "text"
-        let closeB = NSButton(title: L("关闭"), target: self,
-                              action: #selector(onLeave))
-        closeB.bezelStyle = .rounded
+        endReasonLbl.alignment = .center
+        let closeB = HBtn(L("关闭"))
+        closeB.target = self; closeB.action = #selector(onLeave)
         closeB.keyEquivalent = "\r"
+        closeB.keyEquivalentModifierMask = []
         closeB.setAccessibilityIdentifier("share-end-close")
         [eic, endReasonLbl, closeB].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -118,21 +121,23 @@ final class ShareTab: TermTab {
         NSLayoutConstraint.activate([
             endBox.centerXAnchor.constraint(equalTo: body.centerXAnchor),
             endBox.centerYAnchor.constraint(equalTo: body.centerYAnchor),
-            endBox.widthAnchor.constraint(equalToConstant: 240),
+            endBox.widthAnchor.constraint(equalToConstant: 320),
             eic.topAnchor.constraint(equalTo: endBox.topAnchor,
                                      constant: 18),
             eic.centerXAnchor.constraint(
                 equalTo: endBox.centerXAnchor),
             endReasonLbl.topAnchor.constraint(
                 equalTo: eic.bottomAnchor, constant: 10),
-            endReasonLbl.centerXAnchor.constraint(
-                equalTo: endBox.centerXAnchor),
+            endReasonLbl.leadingAnchor.constraint(equalTo: endBox.leadingAnchor, constant: 16),
+            endReasonLbl.trailingAnchor.constraint(equalTo: endBox.trailingAnchor, constant: -16),
             closeB.topAnchor.constraint(
                 equalTo: endReasonLbl.bottomAnchor, constant: 14),
             closeB.centerXAnchor.constraint(
                 equalTo: endBox.centerXAnchor),
             closeB.bottomAnchor.constraint(
                 equalTo: endBox.bottomAnchor, constant: -16),
+            closeB.heightAnchor.constraint(equalToConstant: 32),
+            closeB.widthAnchor.constraint(equalToConstant: max(72, closeB.intrinsicContentSize.width + 28)),
         ])
     }
 

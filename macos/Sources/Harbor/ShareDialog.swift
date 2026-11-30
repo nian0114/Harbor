@@ -74,10 +74,11 @@ final class ShareDialog: NSObject {
 
         // 未登录提示
         signedOut = NSView()
-        let so1 = rowLabel(L("共享需要登录 Harbor 账号"), bold: true)
-        let goBtn = NSButton(title: L("前往账号登录"), target: self,
-                             action: #selector(onGotoAccount))
-        goBtn.bezelStyle = .rounded
+        let so1 = vWrappedLabel(L("共享需要登录 Harbor 账号"),
+            font: .systemFont(ofSize: 13, weight: .semibold), token: "text", lineHeight: 20)
+        so1.alignment = .center
+        let goBtn = HBtn(L("前往账号登录"), style: .primary)
+        goBtn.target = self; goBtn.action = #selector(onGotoAccount)
         goBtn.setAccessibilityIdentifier("share-goto-account")
         [so1, goBtn].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -86,14 +87,16 @@ final class ShareDialog: NSObject {
         NSLayoutConstraint.activate([
             so1.topAnchor.constraint(equalTo: signedOut.topAnchor,
                                      constant: 4),
-            so1.centerXAnchor.constraint(
-                equalTo: signedOut.centerXAnchor),
+            so1.leadingAnchor.constraint(equalTo: signedOut.leadingAnchor),
+            so1.trailingAnchor.constraint(equalTo: signedOut.trailingAnchor),
             goBtn.topAnchor.constraint(equalTo: so1.bottomAnchor,
-                                       constant: 8),
+                                       constant: 12),
             goBtn.centerXAnchor.constraint(
                 equalTo: signedOut.centerXAnchor),
             goBtn.bottomAnchor.constraint(
                 equalTo: signedOut.bottomAnchor, constant: -4),
+            goBtn.heightAnchor.constraint(equalToConstant: 32),
+            goBtn.widthAnchor.constraint(equalToConstant: max(72, goBtn.intrinsicContentSize.width + 28)),
         ])
 
         // 开启云端共享 + 参与权限
@@ -274,8 +277,9 @@ final class ShareDialog: NSObject {
     // ---------------- 动作 ----------------
 
     @objc private func onGotoAccount() {
-        (window as? MainWindow)?.showSectionByName("account")
-        modal.dismiss(false)
+        modal.dismiss(false) { [weak window] in
+            (window as? MainWindow)?.showSectionByName("account")
+        }
     }
 
     @objc private func onSwitch() {
