@@ -25,6 +25,8 @@ final class ShareTab: TermTab {
     private var noticeLbl: NSTextField!
     private var endBox: NSView!
     private var endReasonLbl: NSTextField!
+    private var endClose: HBtn?
+    override var stateDefaultAction: NSButton? { ended ? endClose : nil }
     private var termW: NSLayoutConstraint?
     private var termH: NSLayoutConstraint?
     private var noticeTimer: Timer?
@@ -109,6 +111,7 @@ final class ShareTab: TermTab {
         endReasonLbl.hbText = "text"
         endReasonLbl.alignment = .center
         let closeB = HBtn(L("关闭"))
+        endClose = closeB
         closeB.target = self; closeB.action = #selector(onLeave)
         closeB.keyEquivalent = "\r"
         closeB.keyEquivalentModifierMask = []

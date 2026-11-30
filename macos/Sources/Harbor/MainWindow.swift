@@ -477,6 +477,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if event.type == .keyDown, event.keyCode == 53,
            event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
            dismissTopOverlay() { return }
+        if tabs.indices.contains(selTab), SessionStateAction.handle(event, in: self, tab: tabs[selTab],
+            overlaysOpen: tabs[selTab].isFindOpen || Palette.isOpen(in: self) || VMenu.isOpen(in: self) || notifPanel != nil) { return }
         super.sendEvent(event)
     }
 
