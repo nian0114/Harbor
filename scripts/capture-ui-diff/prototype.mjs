@@ -165,7 +165,11 @@ try {
         const describe=el=>{const c=getComputedStyle(el),r=el.getBoundingClientRect();return {text:el.textContent.trim(),frame:[r.x,r.y,r.width,r.height],size:c.fontSize,weight:c.fontWeight,color:c.color,background:c.backgroundColor};};
         return Object.fromEntries(['.modal','.check-row','.cr-sub','#notifPanel','.n-title','.n-body','.n-ico'].map(key=>[key,[...document.querySelectorAll(key)].map(describe)]));
       })()`,frameContext) : undefined;
-      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {})});
+      const known = request.inspectKnown ? await evaluate(`(() => {
+        const describe=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return {text:e.textContent.trim(),frame:[r.x,r.y,r.width,r.height],fontSize:c.fontSize,fontWeight:c.fontWeight,color:c.color,background:c.backgroundColor,gap:c.gap,padding:c.padding,margin:c.margin};};
+        return Object.fromEntries(['.known-toolbar','.known-scroll','.known-title','.known-card','.known-name','.known-ico','.known-search','.dr-row'].map(s=>[s,[...document.querySelectorAll(s)].map(describe)]));
+      })()`,frameContext) : undefined;
+      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}
