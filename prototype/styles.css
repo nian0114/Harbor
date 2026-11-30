@@ -550,6 +550,25 @@ body[data-term-theme="light"] .term-view .tbtn.on { background: #e6f6ee; color: 
 .pal-kbd { cursor: pointer; flex-shrink: 0; font-family: inherit; }
 .pal-kbd:hover { color: var(--blue); border-color: var(--blue); }
 
+/* ============ Known Hosts ============ */
+.known-toolbar { padding-bottom: 4px; }
+.known-search { width: 260px; }
+.known-tools { gap: 4px; margin-left: 4px; }
+.known-tools .icon-btn { color: var(--text-2); padding: 7px; }
+.known-tools .icon-btn:hover { background: var(--btn); }
+.known-tools .icon-btn.on { background: var(--btn); color: var(--text); }
+.known-title { font-size: 15px; margin: 14px 2px 16px; }
+.known-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.known-card { min-height: 66px; padding: 10px 14px; gap: 14px; border: 1px solid #e3e8ef; border-radius: 12px; }
+.known-ico { width: 42px; height: 42px; border-radius: 11px; background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.known-ico .ic { width: 23px; height: 23px; }
+.known-name { font-size: 14.5px; font-weight: 600; }
+.known-del { margin-left: auto; color: var(--text-3); opacity: 0; transition: opacity .18s ease, background .18s ease, color .18s ease; }
+.known-card:hover .known-del, .known-card:focus-within .known-del { opacity: 1; }
+.known-del:hover { color: var(--red); background: #fbe9ea; }
+.known-list-ico { width: 26px; height: 26px; margin-right: 8px; border-radius: 7px; background: var(--blue); color: #fff; display: inline-flex; align-items: center; justify-content: center; vertical-align: -7px; }
+.known-table .icon-btn { color: var(--text-2); }
+
 /* ============ SFTP transfer queue ============ */
 .sftp-col { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 #xferBar { flex-shrink: 0; border-top: 1px solid var(--line); background: #f6f8fa; max-height: 180px; overflow-y: auto; }

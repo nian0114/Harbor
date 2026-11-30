@@ -8,6 +8,7 @@ const P = {
   fwd: '<path d="M4 7.5h13.5l-3.2-3.2M20 16.5H6.5l3.2 3.2"/>',
   fingerprint: '<path d="M6.5 11a5.5 5.5 0 0 1 11 0v3.5M9.2 11a2.8 2.8 0 0 1 5.6 0v4a7 7 0 0 1-1 3.6M12 11v5.2a10 10 0 0 1-1.4 4.6M6.5 14.5a13 13 0 0 1-.7 3.7M17.5 17a12 12 0 0 1-.6 2.6M4 8.5A8.5 8.5 0 0 1 12 4a8.4 8.4 0 0 1 6.6 3.2"/>',
   clock: '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.2v4.8l3.1 2"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17M7.5 13h2M14.5 13h2M7.5 17h2"/>',
   broadcast: '<circle cx="12" cy="12" r="2"/><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.8 5.8a8.8 8.8 0 0 0 0 12.4M18.2 5.8a8.8 8.8 0 0 1 0 12.4"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 1 1 .7-8.95A6 6 0 0 1 19.2 10.6 3.8 3.8 0 0 1 18.3 18H7z"/>',
   bell: '<path d="M18 9.5a6 6 0 1 0-12 0c0 5.5-2.3 6.8-2.3 6.8h16.6S18 15 18 9.5M10.4 19.8a1.9 1.9 0 0 0 3.2 0"/>',
@@ -83,6 +84,9 @@ const S = {
   hostSort: "name",
   hostView: "grid",
   hostTag: "all",
+  knownView: "grid",
+  knownSearchOpen: false,
+  knownDateSort: "",
   groups: ["prod", "lab", "local"],
   logDesc: true,
   transfers: [],
@@ -104,9 +108,10 @@ const S = {
     { id: "s3", title: "跟踪日志", body: "tail -f {{path}}", scope: "全局" },
   ],
   known: [
-    { id: "n1", host: "10.10.21.84", kt: "ssh-ed25519", fp: "SHA256:aa41…9dQf", added: "2026-10-02" },
-    { id: "n2", host: "10.88.2.11", kt: "ssh-ed25519", fp: "SHA256:bb17…k2Mw", added: "2026-10-14" },
-    { id: "n3", host: "10.87.102.179", kt: "ecdsa-sha2-nistp256", fp: "SHA256:cc92…p0Xs", added: "2026-11-01" },
+    { id: "n1", host: "10.10.21.82", kt: "ssh-ed25519", fp: "SHA256:7c31…a8Bd", added: "2026-09-18" },
+    { id: "n2", host: "10.10.21.84", kt: "ssh-ed25519", fp: "SHA256:aa41…9dQf", added: "2026-10-02" },
+    { id: "n3", host: "10.88.2.11", kt: "ssh-ed25519", fp: "SHA256:bb17…k2Mw", added: "2026-10-14" },
+    { id: "n4", host: "10.87.102.179", kt: "ecdsa-sha2-nistp256", fp: "SHA256:cc92…p0Xs", added: "2026-11-01" },
   ],
   logs: [
     { date: "2026-11-17 22:50", user: "nian", host: "10.88.2.11", proto: "SSH", result: "成功", dur: "2h 14m", saved: true },
@@ -578,7 +583,7 @@ function focusTerminal() {
 /* ---------- vault ---------- */
 const SECTIONS = [
   ["hosts", I("grid"), "Hosts"], ["keychain", I("key"), "Keychain"], ["forwarding", I("fwd"), "Port Forwarding"],
-  ["snippets", BRACES, "Snippets"], ["known", I("shield"), "Known Hosts"], ["logs", I("clock"), "Logs"],
+  ["snippets", BRACES, "Snippets"], ["known", I("fingerprint"), "Known Hosts"], ["logs", I("clock"), "Logs"],
   ["shared", I("broadcast"), "共享会话"], ["settings", I("palette"), "外观与终端"], ["account", I("cloud"), "账号与同步"],
 ];
 
@@ -737,6 +742,10 @@ function snippetsView() {
 }
 
 function knownView() {
+  return isAndroid() ? knownMobileView() : knownDesktopView();
+}
+
+function knownMobileView() {
   const q = S.filters.known.trim().toLowerCase();
   const rows = S.known.filter((k) => !q || `${k.host} ${k.kt} ${k.fp}`.toLowerCase().includes(q));
   return `<div class="toolbar"><button class="btn" onclick="A.importKnown()">${I("plus")} Import</button>
@@ -748,6 +757,41 @@ function knownView() {
         <td><button class="icon-btn del" title="删除条目" onclick="A.delKnown('${k.id}')">${I("trash", "sm")}</button></td></tr>`).join("")}
     </table>
     <div class="hintbox" style="margin-top:14px">首次连接未知主机时会弹出指纹确认（TOFU）；指纹变更会红色告警并阻断连接，防中间人（FR-04）。</div></div>`;
+}
+
+function filteredKnownHosts() {
+  const q = S.filters.known.trim().toLowerCase();
+  const rows = S.known.filter((k) => !q || `${k.host} ${k.kt} ${k.fp} ${k.added}`.toLowerCase().includes(q));
+  if (S.knownDateSort) rows.sort((a, b) => a.added.localeCompare(b.added) * (S.knownDateSort === "desc" ? -1 : 1));
+  return rows;
+}
+
+function knownDesktopView() {
+  const rows = filteredKnownHosts();
+  const sortTitle = S.knownDateSort === "desc" ? "日期：最新优先" : S.knownDateSort === "asc" ? "日期：最早优先" : "按添加日期排序";
+  return `<div class="toolbar known-toolbar"><button class="btn" onclick="A.importKnown()">Import</button>
+      <div class="spacer"></div>
+      ${S.knownSearchOpen ? `<div class="field known-search"><input id="knownSearch" type="text" data-filt="known" placeholder="搜索主机 / 指纹…" value="${esc(S.filters.known)}" oninput="A.filt('known',this.value)" onkeydown="A.knownSearchKey(event)"></div>` : ""}
+      <div class="viewtoggle known-tools">
+        <button class="icon-btn ${S.knownSearchOpen ? "on" : ""}" title="${S.knownSearchOpen ? "关闭搜索" : "搜索"}" aria-label="${S.knownSearchOpen ? "关闭搜索" : "搜索"}" onclick="A.knownSearchToggle()">${I("search")}</button>
+        <button class="icon-btn ${S.knownView === "grid" ? "on" : ""}" title="${S.knownView === "grid" ? "切换列表视图" : "切换卡片视图"}" aria-label="${S.knownView === "grid" ? "切换列表视图" : "切换卡片视图"}" onclick="A.knownViewToggle()">${I(S.knownView === "grid" ? "grid" : "list")}</button>
+        <button class="icon-btn ${S.knownDateSort ? "on" : ""}" title="${sortTitle}" aria-label="${sortTitle}" onclick="A.knownDateSort()">${I("calendar")}</button>
+      </div></div>
+    <div class="scroll known-scroll"><div class="section-title known-title">Known Hosts</div>
+      ${rows.length === 0 ? `<div class="empty" style="padding:36px 0"><div class="e-ico">${I("search", "xl")}</div><div class="e-title">无匹配条目</div>
+        <div class="e-sub">换个主机名或指纹关键词试试。</div><button class="btn sm" onclick="A.knownClearFilters()">清除筛选</button></div>`
+      : S.knownView === "grid" ? `<div class="card-grid known-grid">
+        ${rows.map((k) => `<div class="host-card known-card" onclick="A.knownDetail('${k.id}')" title="查看指纹详情">
+          <div class="known-ico">${I("fingerprint")}</div><div class="h-name known-name">${esc(k.host)}</div>
+          <button class="icon-btn known-del" title="删除条目" aria-label="删除 ${esc(k.host)}" onclick="event.stopPropagation();A.delKnown('${k.id}')">${I("trash", "sm")}</button>
+        </div>`).join("")}
+      </div>` : `<table class="table known-table">
+        <tr><th style="width:28%">主机</th><th>密钥类型</th><th>指纹 (SHA256)</th><th>添加时间</th><th style="width:92px"></th></tr>
+        ${rows.map((k) => `<tr class="rowlink" onclick="A.knownDetail('${k.id}')"><td><b><span class="known-list-ico">${I("fingerprint", "sm")}</span>${esc(k.host)}</b></td>
+          <td class="mono">${k.kt}</td><td class="mono">${k.fp}</td><td>${k.added}</td>
+          <td><button class="icon-btn" title="复制指纹" onclick="event.stopPropagation();A.copyText('${k.fp}',this)">${I("link", "sm")}</button><button class="icon-btn del" title="删除条目" onclick="event.stopPropagation();A.delKnown('${k.id}')">${I("trash", "sm")}</button></td></tr>`).join("")}
+      </table>`}
+    </div>`;
 }
 
 function logsView() {
@@ -2073,6 +2117,22 @@ Object.assign(A, {
   hostSortSet(v) { S.hostSort = v; renderKeepFocus(); },
   hostViewSet(v) { S.hostView = v; render(); },
   hostTagSet(v) { S.hostTag = v; renderKeepFocus(); },
+  knownViewToggle() { S.knownView = S.knownView === "grid" ? "list" : "grid"; render(); },
+  knownSearchToggle() {
+    S.knownSearchOpen = !S.knownSearchOpen;
+    if (!S.knownSearchOpen) S.filters.known = "";
+    render();
+    if (S.knownSearchOpen) { const input = $("#knownSearch"); if (input) input.focus(); }
+  },
+  knownSearchKey(ev) {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    S.knownSearchOpen = false;
+    S.filters.known = "";
+    render();
+  },
+  knownDateSort() { S.knownDateSort = S.knownDateSort === "" ? "desc" : S.knownDateSort === "desc" ? "asc" : ""; render(); },
+  knownClearFilters() { S.filters.known = ""; S.knownDateSort = ""; render(); },
   logSort() { S.logDesc = !S.logDesc; renderKeepFocus(); },
   logSaved(i) { S.logs[i].saved = !S.logs[i].saved; render(); },
   /* hosts CRUD */
@@ -2186,6 +2246,20 @@ Object.assign(A, {
       render();
       undoToast(`已删除 Snippet「${s.title}」`, () => { S.snippets.splice(Math.min(idx, S.snippets.length), 0, s); render(); });
     });
+  },
+  knownDetail(id) {
+    const k = S.known.find((x) => x.id === id);
+    if (!k) return;
+    modal(`<div class="modal"><div class="modal-head"><h3>${I("fingerprint", "md")} Known Host</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+      <div class="modal-body"><div class="drawer-rows">
+        <div class="dr-row"><span class="dr-k">主机</span><span class="dr-v"><b>${esc(k.host)}</b></span></div>
+        <div class="dr-row"><span class="dr-k">状态</span><span class="dr-v"><span class="pill on"><span class="dot"></span>已信任</span></span></div>
+        <div class="dr-row"><span class="dr-k">密钥类型</span><span class="dr-v mono">${esc(k.kt)}</span></div>
+        <div class="dr-row"><span class="dr-k">指纹 (SHA256)</span><span class="dr-v mono">${esc(k.fp)}</span></div>
+        <div class="dr-row"><span class="dr-k">添加时间</span><span class="dr-v">${k.added}</span></div>
+        <div class="dr-row"><span class="dr-k">云同步</span><span class="dr-v">${S.sync.known ? "已开启 · E2EE" : "未开启"}</span></div>
+      </div><div class="hintbox" style="margin-top:14px">指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。</div></div>
+      <div class="modal-foot"><button class="btn danger" onclick="A.delKnown('${k.id}')">${I("trash", "sm")} 删除</button><div class="spacer"></div><button class="btn" onclick="A.copyText('${esc(k.fp)}',this)">复制指纹</button><button class="btn primary" onclick="A.closeModal()">完成</button></div></div>`);
   },
   importKnown() {
     promptModal("导入 known_hosts", "每行：host keytype base64…", "", (v) => {
