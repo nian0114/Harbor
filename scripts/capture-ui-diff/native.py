@@ -44,7 +44,7 @@ MAC = {
     40: section(2, "seed-forward", "fwd-sw 0 on"),
     41: section(2, "click fwd-new", "wait-view ForwardForm", sheet=True),
     42: section(3, "seed-snippet", "dialog-fill snip-search Harbor"),
-    43: section(3, "click snip-new", "wait-dialog snip-edit", sheet=True),
+    43: section(3, "seed-snippet", "click snip-edit-{snippet}", "wait-dialog snip-edit", sheet=True),
     44: section(4, "click known-import", "wait-open-panel"),
     46: (*SSH_LOG, "verify-log-export", "click logs-csv", "wait-save-panel"),
     47: ("seed-hosts", "tab-sel 1", "wait-view HostItem"),
@@ -450,7 +450,11 @@ def mac_recipe(n, dev, data):
             dev("select-sidebar 0")
         elif command in {"seed-snippet", "seed-variable"}:
             body = "tail -f {{path}}" if command == "seed-variable" else "printf 'Harbor demo\\n'"
-            response = dev(f"mkobj snippet|title=Harbor Demo|body={body}|scope=global")
+            title = "Harbor Demo"
+            if n == 43:
+                # Pair the real edit route with the prototype's existing item.
+                title, body = "更新系统", "sudo apt update && sudo apt upgrade -y"
+            response = dev(f"mkobj snippet|title={title}|body={body}|scope=global")
             variables["snippet"] = re.search(r"\bid=(\S+)", response)[1]
         elif command == "seed-key":
             variables['key'] = dev("kc-gen ed25519 harbor-demo").strip()
@@ -5258,7 +5262,7 @@ def _verify_mac_behavior(n, dev, data, variables):
         try:
             dev('dialog-press 保存')
             wait_state(dev, 'ui-info class=NSTextField', lambda raw: any(
-                '保存 Snippet 失败' in row.get('text', '') for row in json.loads(raw)))
+                '保存代码片段失败' in row.get('text', '') for row in json.loads(raw)))
             if stored() != saved or json.loads(dev('ui-info id=snip-title'))[0]['text'] != 'Retained rejected draft':
                 raise RuntimeError('Rejected snippet save changed the object or discarded the draft')
             body_info=json.loads(dev('ui-info id=snip-body'))[0]

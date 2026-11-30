@@ -1806,6 +1806,7 @@ final class DevServer {
             "6": (22, "6"), "7": (26, "7"), "8": (28, "8"), "9": (25, "9"), "0": (29, "0")]
         let shortcuts:[String:(UInt16,String,NSEvent.ModifierFlags)] = [
             "cmd+k":(40,"k",.command), "cmd+f":(3,"f",.command), "cmd+a":(0,"a",.command),
+            "cmd+return":(36,"\r",.command), "cmd+enter":(36,"\r",.command),
             "shift+return":(36,"\r",.shift), "shift+enter":(36,"\r",.shift),
             "shift+tab":(48,"\t",.shift),
         ]

@@ -6825,3 +6825,11 @@ msgstr "Via %@@%@ SSH tunnel · 127.0.0.1:%d → target %@:%d · target service 
 
 msgid "将在远端执行以下命令，请确认远端处于 shell 提示符：\n\n"
 msgstr "The following command will run on the remote host. Make sure the remote terminal is at a shell prompt:\n\n"
+
+#: macos/Sources/Harbor/SnippetEditor.swift
+msgid "请选择代码片段的目标主机"
+msgstr "Select a host for this snippet."
+
+#: macos/Sources/Harbor/SnippetEditor.swift
+msgid "请输入代码片段的分组名"
+msgstr "Enter a group name for this snippet."
