@@ -10,7 +10,7 @@ var kSections: [Section] { [
     .init(id: "keychain",   icon: "key",       title: L("密钥链")),
     .init(id: "fwd",        icon: "fwd",       title: L("端口转发")),
     .init(id: "snippets",   icon: "braces",    title: L("代码片段")),
-    .init(id: "knownhosts", icon: "shield",    title: L("已知主机")),
+    .init(id: "knownhosts", icon: "fingerprint",    title: L("已知主机")),
     .init(id: "logs",       icon: "clock",     title: L("日志")),
     .init(id: "shared",     icon: "broadcast", title: L("共享会话")),
     .init(id: "appearance", icon: "palette",   title: L("外观与终端")),
