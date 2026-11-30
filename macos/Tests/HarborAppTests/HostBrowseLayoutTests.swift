@@ -19,6 +19,42 @@ final class HostBrowseLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(available-actual,columns/2+0.01)
         XCTAssertEqual(layout.itemSize.height,66)
     }
+    func testSparseGridUsesAdjacentLeadingColumnsOnFirstDisplayAndResize() throws {
+        let store=HostStore(), prefix="Sparse-grid-"+UUID().uuidString
+        var ids: [String]=[]
+        defer { ids.forEach { Vault.shared.delete($0) } }
+        for index in 0..<2 {
+            var host=HostRec(id: "");host.name=prefix+String(index);host.proto="local";host.os="local"
+            let object=try XCTUnwrap(store.apply(host));ids.append(String(cString:hb_obj_id(object)))
+        }
+        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1200,height:818),styleMask:[.borderless,.resizable],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false
+        let page=HostsPage(frame:window.contentView!.bounds);page.autoresizingMask=[.width,.height]
+        window.contentView=page;page.devSearch(prefix)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        for width:CGFloat in [1200,900,640,1200] {
+            window.setContentSize(NSSize(width:width,height:818));settle(page)
+            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.03));settle(page)
+            let grid=try XCTUnwrap(all(page).compactMap { $0 as? NSCollectionView }.first)
+            grid.layoutSubtreeIfNeeded()
+            let layout=try XCTUnwrap(grid.collectionViewLayout)
+            let first=try XCTUnwrap(layout.layoutAttributesForItem(at:IndexPath(item:0,section:0))).frame
+            let second=try XCTUnwrap(layout.layoutAttributesForItem(at:IndexPath(item:1,section:0))).frame
+            let available=try XCTUnwrap(grid.enclosingScrollView).contentView.bounds.width-36
+            let columns=max(1,Int((available+12)/312))
+            let expected=NSRect(x:columns>1 ? first.maxX+12 : 18,
+                y:columns>1 ? first.minY : first.maxY+12,width:first.width,height:66)
+            XCTAssertEqual(first.minX,18,accuracy:0.5)
+            XCTAssertEqual(second.minX,expected.minX,accuracy:0.5,"Sparse row must not stretch its gap")
+            XCTAssertEqual(second.minY,expected.minY,accuracy:0.5)
+            let actualCard=try XCTUnwrap(grid.item(at:IndexPath(item:1,section:0))).view
+            let actualFrame=actualCard.convert(actualCard.bounds,to:grid)
+            XCTAssertEqual(actualFrame.minX,expected.minX,accuracy:0.5,"Rendered cards must agree with layout attributes")
+            let visible=layout.layoutAttributesForElements(in:expected.insetBy(dx:1,dy:1))
+            XCTAssertTrue(visible.contains { $0.indexPath==IndexPath(item:1,section:0) },"A partial redraw must find the card at its actual leading position")
+        }
+    }
     func testNarrowListColumnsFitTheirRealClipWidth() throws {
         let page=HostsPage(frame: NSRect(x: 0,y: 0,width: 578,height: 600));page.devMode(list: true);settle(page)
         let table=try XCTUnwrap(all(page).compactMap { $0 as? NSTableView }.first)
@@ -26,6 +62,34 @@ final class HostBrowseLayoutTests: XCTestCase {
         XCTAssertEqual(table.tableColumns.reduce(0) { $0+$1.width },available,accuracy: 0.5)
         XCTAssertEqual(table.tableColumns[0].width,available*0.34,accuracy: 0.5)
         XCTAssertEqual(table.tableColumns.last?.width,86)
+    }
+    func testGridReflowsWhenTheScrollbarAppearsAndTheCollectionShrinks() throws {
+        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1200,height:480),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false
+        let page=HostsPage(frame:window.contentView!.bounds);window.contentView=page
+        let prefix="Scroll-grid-"+UUID().uuidString
+        var ids: [String]=[]
+        defer { ids.forEach { Vault.shared.delete($0) };window.close() }
+        for index in 0..<60 {
+            var host=HostRec(id: "");host.name=prefix+String(index);host.proto="local";host.os="local"
+            let object=try XCTUnwrap(page.store.apply(host));ids.append(String(cString:hb_obj_id(object)))
+        }
+        page.reload();page.devSearch(prefix);window.makeKeyAndOrderFront(nil)
+        for count in [60,2] {
+            if count==2 { for id in ids.dropFirst(2) { Vault.shared.delete(id) };page.reload() }
+            for _ in 0..<5 { settle(page);RunLoop.current.run(until:Date(timeIntervalSinceNow:0.01)) }
+            let grid=try XCTUnwrap(all(page).compactMap { $0 as? NSCollectionView }.first)
+            let scroll=try XCTUnwrap(grid.enclosingScrollView)
+            XCTAssertEqual(grid.bounds.width,scroll.contentView.bounds.width,accuracy:0.01)
+            XCTAssertTrue(scroll.autohidesScrollers)
+            let layout=try XCTUnwrap(grid.collectionViewLayout as? NSCollectionViewFlowLayout)
+            let columns=max(1,Int((scroll.contentView.bounds.width-36+12)/312))
+            for index in 0..<count {
+                let frame=try XCTUnwrap(layout.layoutAttributesForItem(at:IndexPath(item:index,section:0))).frame
+                XCTAssertEqual(frame.minX,18+CGFloat(index%columns)*(layout.itemSize.width+12),accuracy:0.5)
+                XCTAssertEqual(frame.minY,4+CGFloat(index/columns)*78,accuracy:0.5)
+            }
+        }
     }
     func testSelectionDoesNotStickHoverAndLongNameKeepsLocalBadgeVisible() throws {
         let card=HostCard(frame: NSRect(x: 0,y: 0,width: 300,height: 66))

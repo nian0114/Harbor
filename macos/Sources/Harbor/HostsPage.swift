@@ -397,7 +397,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private let gridScroll = NSScrollView()
     private var sortSel: SortSel!
     private var modeBtns: [HostModeButton] = []
-    private var gridBoundsObserver: NSObjectProtocol?
+    private var gridSizeObservers: [NSObjectProtocol] = []
+    private var sizingGrid = false
+    private var gridClipWidth: CGFloat = -1
     private var emptyView: NSView!
     private var scrim: NSView?
     private var drawer: HostDrawer?
@@ -418,7 +420,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         super.setFrameSize(newSize)
         needsLayout = true
     }
-    deinit { if let gridBoundsObserver { NotificationCenter.default.removeObserver(gridBoundsObserver) } }
+    deinit { gridSizeObservers.forEach(NotificationCenter.default.removeObserver) }
     override func layout() {
         super.layout()
         layoutGroupSection(); sizeGrid(); sizeColumns()
@@ -546,7 +548,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
         // ── 卡片网格 ──
         let cy = H - 168
-        let lay = NSCollectionViewFlowLayout()
+        let lay = HostGridFlowLayout()
         lay.minimumInteritemSpacing = 12
         lay.minimumLineSpacing = 12
         lay.sectionInset = NSEdgeInsets(top: 4, left: 18,
@@ -565,6 +567,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         grid.addGestureRecognizer(dbl)
         gridScroll.documentView = grid
         gridScroll.hasVerticalScroller = true
+        gridScroll.autohidesScrollers = true
         gridScroll.drawsBackground = false
         gridScroll.frame = NSRect(x: 0, y: 0, width: W, height: cy)
         gridScroll.autoresizingMask = [.width, .height]
@@ -618,7 +621,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         gridScroll.setAccessibilityIdentifier("hosts-grid-scroll")
         listScroll.setAccessibilityIdentifier("hosts-list-scroll")
         gridScroll.contentView.postsBoundsChangedNotifications = true
-        gridBoundsObserver=NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,object: gridScroll.contentView,queue: .main) { [weak self] _ in self?.sizeGrid() }
+        gridScroll.contentView.postsFrameChangedNotifications = true
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            gridSizeObservers.append(NotificationCenter.default.addObserver(forName: name,object: gridScroll.contentView,queue: .main) { [weak self] _ in self?.sizeGrid() })
+        }
         sizeColumns()
 
         buildEmpty()
@@ -693,14 +699,20 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     private func sizeGrid() {
-        guard let grid,let layout=grid.collectionViewLayout as? NSCollectionViewFlowLayout else { return }
+        guard !sizingGrid, let grid,let layout=grid.collectionViewLayout as? NSCollectionViewFlowLayout else { return }
+        sizingGrid = true; defer { sizingGrid = false }
         gridScroll.tile()
-        let usable=max(0,gridScroll.contentView.bounds.width-36)
+        let clipWidth=gridScroll.contentView.bounds.width
+        if grid.frame.width != clipWidth { grid.setFrameSize(NSSize(width: clipWidth,height: grid.frame.height)) }
+        let usable=max(0,clipWidth-36)
         let columns=max(1,Int((usable+12)/312))
         let scale=window?.backingScaleFactor ?? 2
         let width=floor(max(0,(usable-CGFloat(columns-1)*12)/CGFloat(columns))*scale)/scale
         let size=NSSize(width: width,height: 66)
+        let viewportChanged = gridClipWidth != clipWidth
+        gridClipWidth = clipWidth
         if layout.itemSize != size { layout.itemSize=size }
+        else if viewportChanged { layout.invalidateLayout() }
     }
     private func sizeColumns() {
         guard table.tableColumns.count==6 else { return }
