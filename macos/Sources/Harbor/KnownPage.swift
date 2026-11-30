@@ -284,11 +284,11 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         m.addFootBtn(L("取消"), accept: false)
         let submit = m.addFootBtn(L("确定"), style: .primary, id: "known-import-submit") { [weak self, weak m] in
             guard let self, let vault = Vault.shared.vault else { return }
-            guard text.string.utf8.count <= 8*1024*1024 else { error.stringValue = L("输入内容过长"); error.isHidden = false; return }
+            guard text.string.utf8.count <= 8*1024*1024 else { error.stringValue = L("输入内容过长"); error.isHidden = false; m?.refitToContent(); return }
             var report = hb_import_result(); defer { hb_import_result_free(&report) }
             let status = text.string.withCString { hb_known_import_text(vault, $0, &report) }
             self.reload()
-            guard status == HB_OK else { error.stringValue = String(format: L("导入未完成，已写入 %d 条；保存到保险库失败，请重试。"), report.created); error.isHidden = false; return }
+            guard status == HB_OK else { error.stringValue = String(format: L("导入未完成，已写入 %d 条；保存到保险库失败，请重试。"), report.created); error.isHidden = false; m?.refitToContent(); return }
             let message = report.created > 0 ? String(format: L("已导入 %d 条 known_hosts 记录"), report.created) : L("未识别到新条目（已存在的会跳过）")
             m?.dismiss(true) { [weak self] in guard let self else { return }; OperationFeedback.info(message, in: self) }
         }

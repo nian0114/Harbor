@@ -135,6 +135,12 @@ final class KnownBrowserTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(db,"CREATE TRIGGER known_browser_deny BEFORE INSERT ON objects BEGIN SELECT RAISE(ABORT,'test denied'); END",nil,nil,nil),SQLITE_OK)
         editor.insertNewline(nil)
         XCTAssertTrue(w.attachedSheet?.contentView === modal);XCTAssertTrue(editor.string.contains("new-import.invalid"))
+        settle(modal)
+        let error=try XCTUnwrap(views(modal).first { $0.accessibilityIdentifier()=="known-import-error" })
+        let clip=try XCTUnwrap(views(modal).first { $0.accessibilityIdentifier()=="modal-body-scroll" } as? NSScrollView).contentView
+        let visible=error.convert(error.bounds,to:clip)
+        XCTAssertGreaterThanOrEqual(visible.minY,clip.bounds.minY)
+        XCTAssertLessThanOrEqual(visible.maxY,clip.bounds.maxY)
         XCTAssertEqual(sqlite3_exec(db,"DROP TRIGGER known_browser_deny",nil,nil,nil),SQLITE_OK)
         editor.insertNewline(nil)
         let rows=try state(p);let added=try XCTUnwrap(rows.first { $0["host"] as? String == "new-import.invalid" }?["id"] as? String);ids.append(added)
