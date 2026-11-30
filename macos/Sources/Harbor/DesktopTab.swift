@@ -2,6 +2,13 @@ import AppKit
 import CHarbor
 import HarborKit
 
+/// The framebuffer may stop producing events while disconnected. Fit it after
+/// the viewport's final layout, rather than waiting for another remote frame.
+final class RdViewportScrollView: NSScrollView {
+    var onLayout: (() -> Void)?
+    override func layout() { super.layout(); onLayout?() }
+}
+
 /// 帧缓冲画布（linux RdCanvas）：BGRX 位图上下文 + 损坏区增量拷贝，
 /// fit=缩放适应 / orig=1:1（超出可滚）。呈现由 AppKit 按显示率合并。
 final class RdCanvasView: NSView {
@@ -1436,7 +1443,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         wrap.layer?.masksToBounds = true
         frameSurface = RdFrameSurface()
         wrap.addSubview(frameSurface)
-        scroll = NSScrollView()
+        let viewport = RdViewportScrollView()
+        viewport.onLayout = { [weak self] in self?.layoutCanvas() }
+        scroll = viewport
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
@@ -1560,6 +1569,10 @@ final class DesktopTab: TermTab, ConnDelegate {
                 height: max(clip.height, CGFloat(canvas?.fbH ?? 0)))
         } else {
             canvas.frame = NSRect(origin: .zero, size: clip)
+            if scroll.contentView.bounds.origin != .zero {
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
         }
         canvas.needsDisplay = true
         updateFrameSurface()
