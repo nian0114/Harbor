@@ -6937,3 +6937,7 @@ msgstr "Imported %d known_hosts entries"
 #. Known Hosts desktop browser
 msgid "未识别到新条目（已存在的会跳过）"
 msgstr "No new entries found (existing entries are skipped)"
+
+#. Known Hosts import partial failure
+msgid "导入未完成，已写入 %d 条；保存到保险库失败，请重试。"
+msgstr "Import incomplete: %d entries saved; saving to the Vault failed. Please retry."

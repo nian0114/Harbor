@@ -287,7 +287,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             var report = hb_import_result(); defer { hb_import_result_free(&report) }
             let status = text.string.withCString { hb_known_import_text(vault, $0, &report) }
             self.reload()
-            guard status == HB_OK else { error.stringValue = L("导入未完成，保存到保险库失败，请重试。"); error.isHidden = false; return }
+            guard status == HB_OK else { error.stringValue = String(format: L("导入未完成，已写入 %d 条；保存到保险库失败，请重试。"), report.created); error.isHidden = false; return }
             let message = report.created > 0 ? String(format: L("已导入 %d 条 known_hosts 记录"), report.created) : L("未识别到新条目（已存在的会跳过）")
             m?.dismiss(true) { [weak self] in guard let self else { return }; OperationFeedback.info(message, in: self) }
         }
