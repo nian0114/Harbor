@@ -177,7 +177,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.table.reloadData(); card.setRows(filtered.count, emptyText: L("无匹配条目")); layoutBrowser()
     }
     func numberOfRows(in tableView: NSTableView) -> Int { filtered.count }
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { let r = VTableRowView(); r.hasBottomSeparator = row < filtered.count-1; return r }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { let r = KnownHostTableRowView(); r.hasBottomSeparator = row < filtered.count-1; return r }
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let object = filtered[row], id = hb_obj_id(object).str
         switch column?.identifier.rawValue {
