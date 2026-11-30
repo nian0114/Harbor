@@ -26,6 +26,7 @@
 typedef struct {
     hb_vault *v;
     hb_import_result *r;
+    hb_err error;
     char **dk;  size_t ndk;   /* 去重键 "host\fport\fkeytype\fkey"（已有+新导入） */
     char **ck;  size_t nck;   /* 冲突键 "host\fport\fkeytype" */
 } imp_t;
@@ -112,10 +113,9 @@ static void load_existing(imp_t *im)
 {
     hb_obj **objs = NULL;
     size_t n = 0, i;
-    if (hb_vault_list(im->v, "known", &objs, &n) != HB_OK) {
-        warn(im->r, HB_TR("无法读取现有 known 记录，按空处理"));
+    im->error = hb_vault_list(im->v, "known", &objs, &n);
+    if (im->error != HB_OK)
         return;
-    }
     for (i = 0; i < n; i++) {
         const char *h = hb_obj_get_str(objs[i], "host");
         const char *kt = hb_obj_get_str(objs[i], "keytype");
@@ -205,6 +205,7 @@ static void import_one(imp_t *im, const char *host, int port,
     dk = dup_key(host, port, keytype, b64);
     ck = ck_key(host, port, keytype);
     if (!dk || !ck) {
+        im->error = HB_ERR_NOMEM;
         free(dk); free(ck);
         return;
     }
@@ -224,6 +225,7 @@ static void import_one(imp_t *im, const char *host, int port,
     line = make_line(host, port, keytype, b64);
     o = hb_obj_new("known");
     if (!o || !line) {
+        im->error = HB_ERR_NOMEM;
         free(dk); free(ck); free(line);
         if (o) hb_obj_free(o);
         return;
@@ -235,7 +237,8 @@ static void import_one(imp_t *im, const char *host, int port,
     hb_obj_set_str(o, "fingerprint", fp ? fp : "");
     hb_obj_set_int(o, "added", hb_now_ms());
     hb_obj_set_str(o, "line", line);
-    if (hb_vault_put(im->v, o) == HB_OK) {
+    im->error = hb_vault_put(im->v, o);
+    if (im->error == HB_OK) {
         im->r->created++;
         r_id(im->r, hb_obj_id(o));
         strv_push(&im->dk, &im->ndk, dk);
@@ -293,6 +296,8 @@ static void import_line(imp_t *im, char *line, int lineno)
         if (parse_name(p, &host, &port, im->r, lineno)) {
             import_one(im, host, port, keytype, b64, fp, lineno);
             free(host);
+            if (im->error != HB_OK)
+                break;
         }
     }
     free(fp);
@@ -311,18 +316,25 @@ hb_err hb_known_import_text(hb_vault *v, const char *text,
     im.v = v;
     im.r = r;
     load_existing(&im);
+    if (im.error != HB_OK)
+        goto done;
     copy = strdup(text);
-    if (!copy)
-        return HB_ERR_NOMEM;
+    if (!copy) {
+        im.error = HB_ERR_NOMEM;
+        goto done;
+    }
     for (line = strtok_r(copy, "\n", &save); line;
          line = strtok_r(NULL, "\n", &save)) {
         lineno++;
         import_line(&im, line, lineno);
+        if (im.error != HB_OK)
+            break;
     }
     free(copy);
+done:
     strv_free(im.dk, im.ndk);
     strv_free(im.ck, im.nck);
-    return HB_OK;
+    return im.error;
 }
 
 hb_err hb_known_import_file(hb_vault *v, const char *path,
