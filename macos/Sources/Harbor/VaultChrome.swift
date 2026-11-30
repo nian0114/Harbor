@@ -106,6 +106,11 @@ func vPanelTitle(_ title: String, icon: String) -> NSView {
 final class VField: ModalFieldBox, NSTextFieldDelegate {
     let entry = NSTextField()
     var onChange: (() -> Void)?
+    var onCancel: (() -> Void)?
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:)), let onCancel else { return false }
+        onCancel(); return true
+    }
     init(placeholder: String, width: CGFloat) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 34))
         entry.frame = NSRect(x: 12, y: 8, width: width - 24, height: 18)

@@ -1,0 +1,127 @@
+import AppKit
+import CHarbor
+import HarborKit
+import SQLite3
+import XCTest
+@testable import Harbor
+
+final class KnownBrowserTests: XCTestCase {
+    private var ids: [String] = []
+    private var key = ""
+    override func setUpWithError() throws {
+        let blob = Data([0,0,0,11])+Data("ssh-ed25519".utf8)+Data([0,0,0,32])+Data(repeating: 7, count: 32)
+        key = blob.base64EncodedString()
+        for (i, host) in ["10.10.21.82", "10.10.21.84", "10.88.2.11", "10.87.102.179"].enumerated() {
+            let o = try XCTUnwrap(Vault.shared.newObj("known")); defer { hb_obj_free(o) }
+            hb_obj_set_str(o, "host", host); hb_obj_set_str(o, "keytype", "ssh-ed25519")
+            hb_obj_set_str(o, "fingerprint", "SHA256:fixture-\(i)"); hb_obj_set_str(o, "key", key)
+            hb_obj_set_int(o, "added", Int64(1790000000000+i*86400000)); hb_obj_set_int(o, "port", 22)
+            XCTAssertEqual(hb_vault_put(Vault.shared.vault,o),HB_OK); ids.append(hb_obj_id(o).str)
+        }
+    }
+    override func tearDown() { ids.forEach { Vault.shared.delete($0) }; ids=[] }
+    private func views(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(views) }
+    private func open(width: CGFloat = 1200) -> (NSWindow, KnownPage) {
+        let w = NSWindow(contentRect: NSRect(x: 0,y: 0,width: width,height: 800),styleMask: [.borderless,.resizable],backing: .buffered,defer: false)
+        w.isReleasedWhenClosed=false
+        let p=KnownPage(frame:w.contentView!.bounds); w.contentView=p
+        settle(p); return (w,p)
+    }
+    private func settle(_ v: NSView) { for _ in 0..<5 { v.needsLayout=true;v.layoutSubtreeIfNeeded() } }
+    private func button(_ id: String, in view: NSView) throws -> NSButton { try XCTUnwrap(views(view).first { $0.accessibilityIdentifier()==id } as? NSButton) }
+    private func state(_ p: KnownPage) throws -> [[String:Any]] { try XCTUnwrap(try JSONSerialization.jsonObject(with:Data(p.devState.utf8)) as? [[String:Any]]) }
+    private func cards(_ p: KnownPage) -> [KnownHostCard] { views(p).compactMap { $0 as? KnownHostCard } }
+    private func close(_ w: NSWindow) {
+        if let m=w.attachedSheet?.contentView as? HModal { m.dismiss(false) }
+        w.close()
+    }
+    func testDefaultCardsReflowWithoutResizingTheirParentWindow() throws {
+        let (w,p)=open();defer { close(w) }
+        let c=cards(p);XCTAssertEqual(c.count,4)
+        XCTAssertEqual(Set(c.map { $0.frame.minY }).count,2)
+        XCTAssertEqual(c[0].frame.height,66);XCTAssertEqual(c[0].tile.frame.size,NSSize(width:42,height:42))
+        XCTAssertTrue(views(p).first { $0.accessibilityIdentifier()=="known-table" }!.isHiddenOrHasHiddenAncestor)
+        for width:CGFloat in [640,440,1200] {
+            w.setContentSize(NSSize(width:width,height:480));settle(p)
+            XCTAssertEqual(w.frame.width,width,accuracy:0.5);XCTAssertEqual(w.frame.height,480,accuracy:0.5)
+            for card in cards(p) { XCTAssertGreaterThanOrEqual(card.frame.minX,18);XCTAssertLessThanOrEqual(card.frame.maxX,p.bounds.width-18+0.5) }
+        }
+    }
+    func testSearchIncludesKeyTypeAndDateAndEscapeClearsOnlyTheFilter() throws {
+        let (w,p)=open();defer { close(w) }
+        try button("known-search-toggle",in:p).performClick(nil);settle(p)
+        let field=try XCTUnwrap(views(p).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="known-search" })
+        field.stringValue=" 10.88 \n";NotificationCenter.default.post(name:NSControl.textDidChangeNotification,object:field)
+        XCTAssertEqual(try state(p).map { $0["host"] as! String },["10.88.2.11"]);XCTAssertEqual(field.stringValue," 10.88 \n")
+        field.stringValue=" SSH-ED25519 ";NotificationCenter.default.post(name:NSControl.textDidChangeNotification,object:field);XCTAssertEqual(try state(p).count,4)
+        field.stringValue=LogFormat.dateOnly(1790000000000);NotificationCenter.default.post(name:NSControl.textDidChangeNotification,object:field);XCTAssertEqual(try state(p).count,1)
+        let container=try XCTUnwrap(views(p).compactMap { $0 as? VField }.first)
+        XCTAssertTrue(container.control(field,textView:NSTextView(),doCommandBy:#selector(NSResponder.cancelOperation(_:))))
+        XCTAssertEqual(field.stringValue,"");XCTAssertTrue(container.isHidden);XCTAssertEqual(try state(p).count,4)
+    }
+    func testViewAndThreeWayDateSortKeepTheSameRecords() throws {
+        let (w,p)=open();defer { close(w) }
+        let initial=try state(p).map { $0["id"] as! String }
+        try button("known-sort",in:p).performClick(nil)
+        XCTAssertEqual(try state(p).map { $0["id"] as! String },Array(ids.reversed()))
+        try button("known-sort",in:p).performClick(nil);XCTAssertEqual(try state(p).map { $0["id"] as! String },ids)
+        try button("known-sort",in:p).performClick(nil);XCTAssertEqual(try state(p).map { $0["id"] as! String },initial)
+        try button("known-view-toggle",in:p).performClick(nil);settle(p)
+        XCTAssertFalse(views(p).first { $0.accessibilityIdentifier()=="known-table" }!.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(cards(p).allSatisfy(\.isHidden));XCTAssertEqual(Set(try state(p).map { $0["id"] as! String }),Set(initial))
+    }
+    func testEmptyClearReturnsToTheWholeCollection() throws {
+        let (w,p)=open();defer { close(w) }
+        let field=try XCTUnwrap(views(p).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="known-search" })
+        field.stringValue="no-such-host";NotificationCenter.default.post(name:NSControl.textDidChangeNotification,object:field);settle(p)
+        XCTAssertTrue(try state(p).isEmpty);XCTAssertFalse(views(p).first { $0.accessibilityIdentifier()=="known-empty" }!.isHidden)
+        try button("known-clear",in:p).performClick(nil);XCTAssertEqual(try state(p).count,4);XCTAssertEqual(field.stringValue,"")
+    }
+    func testDetailCopiesTheExactFingerprintAndUsesActualAccountState() throws {
+        let (w,p)=open();defer { close(w) }
+        let pb=NSPasteboard(name:.init("KnownBrowserTests-"+UUID().uuidString));defer { pb.releaseGlobally() }
+        p.copyFingerprint={ ClipboardCopy.write($0,to:pb) };p.showDetails(id:ids[2])
+        let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal);settle(modal)
+        XCTAssertEqual(w.attachedSheet?.frame.width,520)
+        let text=views(modal).compactMap { ($0 as? NSTextField)?.stringValue }
+        XCTAssertTrue(text.contains("10.88.2.11"));XCTAssertTrue(text.contains(L("已信任")));XCTAssertTrue(text.contains(L("未登录，未同步")))
+        let copy=try button("known-detail-copy",in:modal);copy.performClick(nil)
+        XCTAssertEqual(pb.string(forType:.string),"SHA256:fixture-2");XCTAssertEqual((copy as? HBtn)?.titleText,L("已复制 ✓"))
+    }
+    func testDetailFailedCopyDoesNotShowSuccess() throws {
+        let (w,p)=open();defer { close(w) };p.copyFingerprint={ _ in false };p.showDetails(id:ids[0])
+        let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal)
+        let b=try button("known-detail-copy",in:modal);b.performClick(nil);XCTAssertEqual((b as? HBtn)?.titleText,L("复制指纹"))
+    }
+    func testCardKeyboardAndAccessibilityOpenDetailWhileDeleteCancellationKeepsTrust() throws {
+        let (w,p)=open();defer { close(w) }
+        let card=try XCTUnwrap(cards(p).first);XCTAssertEqual(card.deleteButton.alphaValue,0)
+        w.makeFirstResponder(card);XCTAssertEqual(card.deleteButton.alphaValue,1)
+        XCTAssertTrue(card.accessibilityPerformPress());XCTAssertNotNil(w.attachedSheet)
+        let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal);modal.dismiss(false)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03))
+        card.deleteButton.performClick(nil)
+        let confirm=try XCTUnwrap(w.attachedSheet?.contentView as? HModal);confirm.dismiss(false)
+        XCTAssertEqual(try state(p).count,4);XCTAssertNotNil(Vault.shared.get(ids[0]))
+    }
+    func testPasteImportSkipsDuplicateAndKeepsDraftOnActualDatabaseFailure() throws {
+        let (w,p)=open();defer { close(w) }
+        try button("known-import",in:p).performClick(nil)
+        let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal)
+        let editor=try XCTUnwrap(views(modal).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier()=="known-import-text" })
+        editor.string="new-import.invalid ssh-ed25519 "+key
+        var db:OpaquePointer?;XCTAssertEqual(sqlite3_open(Vault.shared.dataDir.appendingPathComponent("vault.db").path,&db),SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db,"CREATE TRIGGER known_browser_deny BEFORE INSERT ON objects BEGIN SELECT RAISE(ABORT,'test denied'); END",nil,nil,nil),SQLITE_OK)
+        try button("known-import-submit",in:modal).performClick(nil)
+        XCTAssertTrue(w.attachedSheet?.contentView === modal);XCTAssertTrue(editor.string.contains("new-import.invalid"))
+        XCTAssertEqual(sqlite3_exec(db,"DROP TRIGGER known_browser_deny",nil,nil,nil),SQLITE_OK)
+        try button("known-import-submit",in:modal).performClick(nil)
+        let rows=try state(p);let added=try XCTUnwrap(rows.first { $0["host"] as? String == "new-import.invalid" }?["id"] as? String);ids.append(added)
+        XCTAssertEqual(rows.count,5)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03));try button("known-import",in:p).performClick(nil)
+        let duplicate=try XCTUnwrap(w.attachedSheet?.contentView as? HModal)
+        let input=try XCTUnwrap(views(duplicate).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier()=="known-import-text" });input.string=editor.string
+        try button("known-import-submit",in:duplicate).performClick(nil);XCTAssertEqual(try state(p).count,5)
+    }
+}

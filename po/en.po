@@ -6845,3 +6845,95 @@ msgstr "Enter an integer between 1 and 8."
 #: macos/Sources/Harbor/AppearancePanel.swift
 msgid "回滚行数必须为非负整数"
 msgstr "Scrollback lines must be a nonnegative integer."
+
+#. Known Hosts desktop browser
+msgid "查看指纹详情"
+msgstr "View fingerprint details"
+
+#. Known Hosts desktop browser
+msgid "删除 %@"
+msgstr "Delete %@"
+
+#. Known Hosts desktop browser
+msgid "更多"
+msgstr "More"
+
+#. Known Hosts desktop browser
+msgid "搜索"
+msgstr "Search"
+
+#. Known Hosts desktop browser
+msgid "切换列表视图"
+msgstr "Switch to list view"
+
+#. Known Hosts desktop browser
+msgid "按添加日期排序"
+msgstr "Sort by date added"
+
+#. Known Hosts desktop browser
+msgid "换个主机名或指纹关键词试试。"
+msgstr "Try another host name or fingerprint."
+
+#. Known Hosts desktop browser
+msgid "关闭搜索"
+msgstr "Close search"
+
+#. Known Hosts desktop browser
+msgid "切换卡片视图"
+msgstr "Switch to card view"
+
+#. Known Hosts desktop browser
+msgid "日期：最新优先"
+msgstr "Date: newest first"
+
+#. Known Hosts desktop browser
+msgid "日期：最早优先"
+msgstr "Date: oldest first"
+
+#. Known Hosts desktop browser
+msgid "从文件导入…"
+msgstr "Import from file…"
+
+#. Known Hosts desktop browser
+msgid "复制指纹"
+msgstr "Copy fingerprint"
+
+#. Known Hosts desktop browser
+msgid "已信任"
+msgstr "Trusted"
+
+#. Known Hosts desktop browser
+msgid "云同步"
+msgstr "Cloud sync"
+
+#. Known Hosts desktop browser
+msgid "已开启 · E2EE"
+msgstr "Enabled · E2EE"
+
+#. Known Hosts desktop browser
+msgid "未登录，未同步"
+msgstr "Signed out; not syncing"
+
+#. Known Hosts desktop browser
+msgid "指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。"
+msgstr "A changed fingerprint triggers a security warning and blocks the connection. After deletion, the next connection requires TOFU confirmation."
+
+#. Known Hosts desktop browser
+msgid "每行：host keytype base64…"
+msgstr "One per line: host keytype base64…"
+
+#. Known Hosts desktop browser
+msgid "输入内容过长"
+msgstr "The input is too long"
+
+#. Known Hosts desktop browser
+msgid "导入未完成，保存到保险库失败，请重试。"
+msgstr "Import incomplete: saving to the Vault failed. Please retry."
+
+#. Known Hosts desktop browser
+msgid "已导入 %d 条 known_hosts 记录"
+msgstr "Imported %d known_hosts entries"
+
+#. Known Hosts desktop browser
+msgid "未识别到新条目（已存在的会跳过）"
+msgstr "No new entries found (existing entries are skipped)"

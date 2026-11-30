@@ -29,15 +29,16 @@ final class CopyButtonFeedback {
     private let write: (String) -> Bool
     private let failure: () -> Void
     let duration: TimeInterval
+    private let idleTitle: String
     private var revision: UInt64 = 0
     private let schedule: (TimeInterval, @escaping () -> Void) -> Void
 
-    init(button: HBtn, duration: TimeInterval, value: @escaping () -> String?,
+    init(button: HBtn, duration: TimeInterval, idleTitle: String = L("复制"), value: @escaping () -> String?,
          write: @escaping (String) -> Bool = { ClipboardCopy.write($0) },
          schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, action in
              DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
          }, failure: @escaping () -> Void) {
-        self.button = button; self.duration = duration; self.value = value
+        self.button = button; self.duration = duration; self.idleTitle = idleTitle; self.value = value
         self.write = write; self.schedule = schedule; self.failure = failure
         button.onTap = { [self] in perform() }
     }
@@ -53,7 +54,7 @@ final class CopyButtonFeedback {
         }
         return true
     }
-    func reset() { revision &+= 1; button?.titleText = L("复制") }
+    func reset() { revision &+= 1; button?.titleText = idleTitle }
 
     static func button(id: String, height: CGFloat = 27) -> HBtn {
         let button = HBtn(L("复制"), style: .gray, sm: true)

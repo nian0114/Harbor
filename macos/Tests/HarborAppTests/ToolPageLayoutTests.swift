@@ -15,8 +15,14 @@ final class ToolPageLayoutTests: XCTestCase {
                 let table=try XCTUnwrap(all(page).compactMap { $0 as? NSTableView }.first)
                 let clip=try XCTUnwrap(table.enclosingScrollView).contentView.bounds.width
                 XCTAssertEqual(table.tableColumns.reduce(0) { $0+$1.width },clip,accuracy: 0.5,"\(type(of:page))")
-                let expected=(clip-(page is KeychainPage ? 114 : page is KnownPage ? 60 : 0))/CGFloat(table.tableColumns.count-(page is LogsPage ? 0 : 1))
-                for col in table.tableColumns.dropLast(page is LogsPage ? 0 : 1) { XCTAssertEqual(col.width,expected,accuracy: 0.5) }
+                if page is KnownPage {
+                    XCTAssertEqual(table.tableColumns[0].width,clip*0.28,accuracy:0.5)
+                    XCTAssertEqual(table.tableColumns[4].width,92,accuracy:0.5)
+                    for col in table.tableColumns[1...3] { XCTAssertEqual(col.width,(clip-92-clip*0.28)/3,accuracy:0.5) }
+                } else {
+                    let expected=(clip-(page is KeychainPage ? 114 : 0))/CGFloat(table.tableColumns.count-(page is LogsPage ? 0 : 1))
+                    for col in table.tableColumns.dropLast(page is LogsPage ? 0 : 1) { XCTAssertEqual(col.width,expected,accuracy: 0.5) }
+                }
                 withExtendedLifetime(window) {}
             }
         }
