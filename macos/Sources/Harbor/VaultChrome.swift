@@ -582,7 +582,7 @@ final class HModal: NSView {
     let headRow = NSStackView()
     private let bodyScroll = NSScrollView()
     private let modalW: CGFloat
-    private weak var sheetWin: NSWindow?
+    private weak var sheetWin: HModalWindow?
     private weak var parentWin: NSWindow?
     private var onDismiss: ((Bool) -> Void)?
     private var dismissed = false
@@ -696,6 +696,17 @@ final class HModal: NSView {
     override func cancelOperation(_ sender: Any?) { dismiss(false) }
     @objc private func hitCancel() { dismiss(false) }
 
+    /// Reveal validation feedback without placing it below a fixed body clip.
+    func refitToContent() {
+        guard let sheetWin else { return }
+        sheetWin.fitToParent(parentWin, preferredWidth: modalW) { [weak self] width in
+            guard let self else { return 140 }
+            self.frame.size.width = width
+            for _ in 0..<3 { self.layoutSubtreeIfNeeded() }
+            return max(140, 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + 32 + 20)
+        }
+    }
+
     func dismiss(_ accepted: Bool, afterDismiss: (() -> Void)? = nil) {
         guard !dismissed else { return }
         guard permitsDismissal?(accepted) ?? true else { return }
@@ -734,12 +745,7 @@ final class HModal: NSView {
         let w = (window ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)
             .map { DialogRegistry.sheetParent(for: $0) }
         parentWin = w
-        s.fitToParent(w, preferredWidth: modalW) { [weak self] width in
-            guard let self else { return 140 }
-            self.frame.size.width = width
-            for _ in 0..<3 { self.layoutSubtreeIfNeeded() }
-            return max(140, 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + 32 + 20)
-        }
+        refitToContent()
         DialogRegistry.shared.track(window: s, kind: kind)
         if let w {
             w.beginSheet(s) { [weak self] _ in
