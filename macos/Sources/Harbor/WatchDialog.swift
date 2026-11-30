@@ -2,366 +2,247 @@ import AppKit
 import CHarbor
 import HarborKit
 
-/// 会话监控设置对话框（对齐 hb_watch_ui_open）：
-///   启用开关 + 5 信号开关 + 自定义规则 + 聚焦免打扰/仅主机名 +
-///   免打扰时段 + [规则测试器] [安装 shell 集成…]。
-/// NSAlert + accessoryView 承载 → DialogRegistry 可驱动。
-final class WatchDialog: NSObject, NSTextViewDelegate {
+private enum WatchForm {
+    static func label(_ text: String) -> NSTextField {
+        vWrappedLabel(text, font: .systemFont(ofSize: 12, weight: .semibold), token: "text2")
+    }
+    static func field(_ text: String, input: NSView) -> NSView {
+        let stack = VFlippedStack()
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 5
+        stack.addArrangedSubview(label(text)); stack.addArrangedSubview(input)
+        input.translatesAutoresizingMaskIntoConstraints = false
+        input.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return stack
+    }
+    static func toggle(_ title: String, _ subtitle: String, on: Bool,
+                       id: String, separated: Bool = false, primary: Bool = false) -> (NSView, VSwitch) {
+        let row = VFlippedStack()
+        row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 10
+        let labels = VFlippedStack()
+        labels.orientation = .vertical; labels.alignment = .leading; labels.spacing = 2
+        let titleLabel = vWrappedLabel(title, font: .systemFont(ofSize: 13, weight: primary ? .semibold : .regular), token: "text")
+        let subtitleLabel = vWrappedLabel(subtitle, font: .systemFont(ofSize: 11.5), token: "text3")
+        labels.addArrangedSubview(titleLabel); labels.addArrangedSubview(subtitleLabel)
+        for label in [titleLabel, subtitleLabel] {
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
+        }
+        let toggle = VSwitch(frame: .zero)
+        toggle.green = !primary; toggle.setOn(on)
+        toggle.setAccessibilityIdentifier(id); toggle.setAccessibilityLabel(title)
+        toggle.translatesAutoresizingMaskIntoConstraints = false
+        toggle.widthAnchor.constraint(equalToConstant: 38).isActive = true
+        toggle.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        row.addArrangedSubview(labels); row.addArrangedSubview(toggle)
+        labels.translatesAutoresizingMaskIntoConstraints = false
+        labels.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -48).isActive = true
+        guard separated else { return (row, toggle) }
+        let box = NSView()
+        box.setAccessibilityIdentifier(id + "-row")
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let line = NSView(); line.wantsLayer = true; line.layer?.hbBg = "rowLine"
+        line.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(row); box.addSubview(line)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+            row.topAnchor.constraint(equalTo: box.topAnchor, constant: 7),
+            row.bottomAnchor.constraint(equalTo: line.topAnchor, constant: -7),
+            line.heightAnchor.constraint(equalToConstant: 1),
+            line.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+            line.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+        ])
+        return (box, toggle)
+    }
+}
+
+/// Session switches apply immediately; only valid rules replace saved rules.
+final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     private static var live: [WatchDialog] = []
     private weak var leaf: TermTab?
+    private weak var modal: HModal?
     private var rulesText: NSTextView!
     private var rulesErr: NSTextField!
-    private var sigBtns: [(UInt32, NSButton)] = []
+    private var dndInput: NSTextField!
+    private var switchActions: [(VSwitch, (Bool) -> Void)] = []
 
     static func present(leaf: TermTab) {
-        let d = WatchDialog()
-        d.leaf = leaf
-        live.append(d)
-        d.show()
+        let dialog = WatchDialog(); dialog.leaf = leaf
+        live.append(dialog); dialog.show()
     }
-    private func release() {
-        WatchDialog.live.removeAll { $0 === self }
+    private func release() { Self.live.removeAll { $0 === self } }
+    private func toggle(_ title: String, _ subtitle: String, on: Bool, id: String,
+                        primary: Bool = false, separated: Bool = false,
+                        apply: @escaping (Bool) -> Void) -> NSView {
+        let (row, control) = WatchForm.toggle(title, subtitle, on: on, id: id,
+                                             separated: separated, primary: primary)
+        control.target = self; control.action = #selector(swChanged(_:))
+        switchActions.append((control, apply)); return row
     }
-
+    @objc private func swChanged(_ control: VSwitch) {
+        switchActions.first { $0.0 === control }?.1(control.isOn)
+    }
     private func show() {
-        guard let leaf else { release(); return }
-        let a = NSAlert()
-        a.messageText = L("会话监控 · ") + (leaf.isSSHLeaf ? "SSH"
-                                                         : L("本地"))
-        a.addButton(withTitle: L("完成"))
-        let acc = NSView()
-        acc.translatesAutoresizingMaskIntoConstraints = false
-        let col = NSStackView()
-        col.orientation = .vertical
-        col.alignment = .leading
-        col.spacing = 7
-        col.translatesAutoresizingMaskIntoConstraints = false
-        acc.addSubview(col)
-        NSLayoutConstraint.activate([
-            col.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            col.trailingAnchor.constraint(equalTo: acc.trailingAnchor),
-            col.topAnchor.constraint(equalTo: acc.topAnchor),
-            col.bottomAnchor.constraint(equalTo: acc.bottomAnchor),
-            acc.widthAnchor.constraint(equalToConstant: 470),
-        ])
-
-        // -- 启用开关 --
-        col.addArrangedSubview(switchRow(
-            L("启用完成监控"),
+        guard let leaf, let parent = leaf.view.window else { release(); return }
+        let modal = HModal(title: L("会话监控 · ") + (leaf.isSSHLeaf ? "SSH" : L("本地")))
+        self.modal = modal
+        modal.permitsDismissal = { [weak modal] _ in modal?.window?.attachedSheet == nil }
+        modal.addBody(toggle(L("启用完成监控"),
             L("命中完成信号 → 标签页角标 + 通知中心 + 系统通知"),
-            on: leaf.watchOn, id: "watch-enabled") { [weak self, weak leaf] on in
-                leaf?.watchOn = on
-                leaf?.applyWatch()
-                self?.refreshEye()
+            on: leaf.watchOn, id: "watch-enabled", primary: true) { [weak self, weak leaf] on in
+                leaf?.watchOn = on; leaf?.applyWatch(); self?.refreshEye()
             })
-        let policy = NSTextField(wrappingLabelWithString: WatchCtl.defaultPolicyDescription)
-        policy.font = .systemFont(ofSize: 11)
-        policy.hbText = "termDim"
-        policy.setAccessibilityIdentifier("watch-default-policy")
-        col.addArrangedSubview(policy)
-        policy.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
-
-        let gl = NSTextField(labelWithString:
-            L("完成信号（任一命中即提醒）"))
-        gl.font = .systemFont(ofSize: 11, weight: .semibold)
-        gl.hbText = "termDim"
-        col.addArrangedSubview(gl)
-
-        // -- 信号开关组（对齐 rows[]） --
+        let policy = vWrappedLabel(WatchCtl.defaultPolicyDescription,
+            font: .systemFont(ofSize: 11.5), token: "text3")
+        policy.setAccessibilityIdentifier("watch-default-policy"); modal.addBody(policy)
+        let signals = VFlippedStack()
+        signals.orientation = .vertical; signals.alignment = .leading; signals.spacing = 0
         let rows: [(UInt32, String, String)] = [
             (WatchCtl.SIG_EOF, L("会话/进程结束（EOF）"), L("最强信号")),
-            (WatchCtl.SIG_OSC133, L("OSC 133 shell 集成"),
-             L("含退出码，可区分成败")),
-            (WatchCtl.SIG_RULES, L("AI CLI 输出预设"),
-             L("aider / 编译 / pytest / 下载等")),
-            (WatchCtl.SIG_IDLE, L("空闲启发式（输出≥10s 后静默≥5s）"),
-             L("兜底信号，置信度低")),
-            (WatchCtl.SIG_TERMNOTIFY, L("终端通知（BEL · OSC 9/777）"),
-             L("应用主动请求的通知")),
+            (WatchCtl.SIG_OSC133, L("OSC 133 shell 集成"), L("含退出码，可区分成败")),
+            (WatchCtl.SIG_RULES, L("AI CLI 输出预设"), L("aider / 编译 / pytest / 下载等")),
+            (WatchCtl.SIG_IDLE, L("空闲启发式（输出≥10s 后静默≥5s）"), L("兜底信号，置信度低")),
+            (WatchCtl.SIG_TERMNOTIFY, L("终端通知（BEL · OSC 9/777）"), L("应用主动请求的通知")),
         ]
-        for (bit, t, sub) in rows {
-            let (row, btn) = switchRowBtn(
-                t, sub, on: (leaf.watchSignals & bit) != 0, id: "watch-signal-\(bit)")
-            sigBtns.append((bit, btn))
-            btn.action = #selector(sigToggle(_:))
-            btn.target = self
-            col.addArrangedSubview(row)
+        for (bit, title, subtitle) in rows {
+            let row = toggle(title, subtitle, on: leaf.watchSignals & bit != 0,
+                             id: "watch-signal-\(bit)", separated: true) { [weak self, weak leaf] on in
+                guard let leaf else { return }
+                if on { leaf.watchSignals |= bit } else { leaf.watchSignals &= ~bit }
+                leaf.applyWatch(); self?.refreshEye()
+            }
+            signals.addArrangedSubview(row); row.translatesAutoresizingMaskIntoConstraints = false
+            row.widthAnchor.constraint(equalTo: signals.widthAnchor).isActive = true
         }
-
-        // -- 自定义规则 --
-        let rl = NSTextField(labelWithString:
-            L("自定义规则（正则，命中后需安静片刻确认）"))
-        rl.font = .systemFont(ofSize: 11, weight: .semibold)
-        rl.hbText = "termDim"
-        col.addArrangedSubview(rl)
-        rulesText = NSTextView()
-        rulesText.font = .monospacedSystemFont(ofSize: 11,
-                                               weight: .regular)
-        rulesText.isRichText = false
-        rulesText.delegate = self
+        modal.addBody(WatchForm.field(L("完成信号（任一命中即提醒）"), input: signals))
+        rulesText = NSTextView(); rulesText.delegate = self
         rulesText.setAccessibilityIdentifier("watch-rules")
-        rulesText.string = WatchSettings.strv("watch_rules")
-            .joined(separator: "\n")
-        let scroll = WatchTextEditor.scroll(editor: rulesText, width: 470, height: 76)
-        col.addArrangedSubview(scroll)
-        scroll.widthAnchor.constraint(equalTo: col.widthAnchor)
-            .isActive = true
-        let hint = NSTextField(labelWithString:
-            L("每行一条：name: 正则 = 成功 · !name: 正则 = 失败 · " +
-              "# 开头为注释"))
-        hint.font = .systemFont(ofSize: 10)
-        hint.hbText = "termDim"
-        col.addArrangedSubview(hint)
-        rulesErr = NSTextField(wrappingLabelWithString: "")
-        rulesErr.font = .systemFont(ofSize: 10)
-        rulesErr.hbText = "red"
-        rulesErr.setAccessibilityIdentifier("watch-rules-error")
-        rulesErr.isHidden = true
-        col.addArrangedSubview(rulesErr)
-
-        // -- 全局开关 --
-        col.addArrangedSubview(switchRow(
-            L("聚焦本标签页时免打扰"),
-            L("仅更新角标，不弹系统通知"),
+        rulesText.setAccessibilityLabel(L("自定义规则（正则，命中后需安静片刻确认）"))
+        rulesText.string = WatchSettings.strv("watch_rules").joined(separator: "\n")
+        modal.addBody(WatchForm.field(L("自定义规则（正则，命中后需安静片刻确认）"),
+            input: WatchTextEditor.surface(editor: rulesText, height: 76)))
+        modal.addBody(vWrappedLabel(L("每行一条：name: 正则 = 成功 · !name: 正则 = 失败 · " + "# 开头为注释"),
+            font: .systemFont(ofSize: 11.5), token: "text3"))
+        rulesErr = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
+        rulesErr.setAccessibilityIdentifier("watch-rules-error"); rulesErr.isHidden = true
+        modal.addBody(rulesErr)
+        modal.addBody(toggle(L("聚焦本标签页时免打扰"), L("仅更新角标，不弹系统通知"),
             on: WatchSettings.bool_("watch_focus_dnd", true), id: "watch-focus-dnd") { on in
                 WatchSettings.save("watch_focus_dnd", bool: on)
             })
-        col.addArrangedSubview(switchRow(
-            L("通知正文仅显示主机名"),
-            L("隐藏命令与输出内容，防敏感外显"),
+        modal.addBody(toggle(L("通知正文仅显示主机名"), L("隐藏命令与输出内容，防敏感外显"),
             on: WatchSettings.str("notify_body") == "host", id: "watch-host-only") { on in
-                WatchSettings.save("notify_body",
-                                   str: on ? "host" : "full")
+                WatchSettings.save("notify_body", str: on ? "host" : "full")
             })
-
-        // -- 免打扰时段 --
-        let dndRow = NSStackView()
-        dndRow.orientation = .horizontal
-        dndRow.spacing = 8
-        let dl = NSTextField(labelWithString: L("免打扰时段"))
-        dl.font = .systemFont(ofSize: 12)
-        let df = NSTextField()
-        df.placeholderString = "22:00-08:00"
-        df.stringValue = WatchSettings.str("watch_dnd") ?? ""
-        df.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        df.setAccessibilityIdentifier("watch-dnd")
-        let dh = NSTextField(labelWithString:
-            L("HH:MM-HH:MM · 空=关"))
-        dh.font = .systemFont(ofSize: 10)
-        dh.hbText = "termDim"
-        [dl, df, dh].forEach { dndRow.addArrangedSubview($0) }
-        df.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        col.addArrangedSubview(dndRow)
-        NotificationCenter.default.addObserver(
-            forName: NSControl.textDidEndEditingNotification,
-            object: df, queue: .main) { n in
-                let v = (n.object as? NSTextField)?
-                    .stringValue.trimmingCharacters(in: .whitespaces) ?? ""
-                WatchSettings.save("watch_dnd", str: v)
-            }
-
-        // -- footer：测试器 + 安装器 --
-        let foot = NSStackView()
-        foot.orientation = .horizontal
-        foot.spacing = 8
-        let tb = NSButton(title: L("规则测试器"), target: self,
-                          action: #selector(openTester))
-        tb.bezelStyle = .rounded
-        tb.setAccessibilityIdentifier("watch-tester")
-        let ib = NSButton(title: L("安装 shell 集成…"), target: self,
-                          action: #selector(openInstaller))
-        ib.bezelStyle = .rounded
-        ib.setAccessibilityIdentifier("watch-installer")
-        foot.addArrangedSubview(tb)
-        foot.addArrangedSubview(ib)
-        col.addArrangedSubview(foot)
-
-        a.accessoryView = acc
-        DialogRegistry.shared.present(alert: a, kind: "watch",
-                                      in: leaf.view.window
-                                          as? MainWindow, dismissOnEscape: true) { [weak self] _ in
-            guard let s = self else { return }
-            WatchDialog.live.removeAll { $0 === s }
+        dndInput = NSTextField(); dndInput.delegate = self
+        dndInput.stringValue = WatchSettings.str("watch_dnd") ?? ""
+        dndInput.setAccessibilityIdentifier("watch-dnd"); dndInput.setAccessibilityLabel(L("免打扰时段"))
+        let dndSurface = formField(dndInput, placeholder: "22:00-08:00")
+        dndInput.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        modal.addBody(WatchForm.field(L("免打扰时段"), input: dndSurface))
+        modal.addBody(vWrappedLabel(L("HH:MM-HH:MM · 空=关"), font: .systemFont(ofSize: 11.5), token: "text3"))
+        let installer = HBtn(L("安装 shell 集成…"), style: .gray)
+        installer.setAccessibilityIdentifier("watch-installer")
+        installer.onTap = { [weak self] in self?.openInstaller() }
+        installer.translatesAutoresizingMaskIntoConstraints = false
+        installer.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        installer.widthAnchor.constraint(equalToConstant: max(180, installer.intrinsicContentSize.width+28)).isActive = true
+        let installerRow = NSStackView(views: [installer, NSView()])
+        installerRow.orientation = .horizontal; modal.addBody(installerRow)
+        modal.addFootBtn(L("规则测试器"), id: "watch-tester") { [weak self] in self?.openTester() }
+        let done = modal.addFootBtn(L("完成"), style: .primary, accept: true, id: "watch-done")
+        done.keyEquivalentModifierMask = .command
+        done.toolTip = L("完成") + " (⌘↩)"
+        modal.present(kind: "watch", in: parent) { [weak self] _ in
+            self?.saveDnd(); self?.release()
+        }
+        // The DND field is the only single-line input. Do not let the generic
+        // first-field focus scroll past all the monitoring switches on open.
+        modal.window?.makeFirstResponder(switchActions.first?.0)
+        if let scroll = modal.body.enclosingScrollView {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
-    private func refreshEye() {
-        leaf?.onChange?()
-    }
-    @objc private func sigToggle(_ b: NSButton) {
-        guard let leaf,
-              let bit = sigBtns.first(where: { $0.1 === b })?.0
-        else { return }
-        if b.state == .on { leaf.watchSignals |= bit }
-        else { leaf.watchSignals &= ~bit }
-        leaf.applyWatch()
-        refreshEye()
-    }
-
-    // -- 规则文本：合法 → 存 strv + 重挂；非法 → 行号报错不存 --
-    func textDidChange(_ n: Notification) {
-        guard let tv = n.object as? NSTextView, tv === rulesText
-        else { return }
-        let text = tv.string
-        let (rules, bad) = WatchRules.parseText(text)
+    private func refreshEye() { leaf?.onChange?() }
+    private func reflow() { (modal?.window as? ModalWindow)?.refit() }
+    func textDidChange(_ notification: Notification) {
+        guard let text = notification.object as? NSTextView, text === rulesText else { return }
+        let (_, bad) = WatchRules.parseText(text.string)
         if bad != 0 {
-            rulesErr.stringValue = String(format:
-                L("第 %d 行不是合法的 \"名称: 正则\"，或正则无法编译 —— " +
-                  "未保存"), bad)
-            rulesErr.isHidden = false
-            return
+            rulesErr.stringValue = String(format: L("第 %d 行不是合法的 \"名称: 正则\"，或正则无法编译 —— " + "未保存"), bad)
+            rulesErr.isHidden = false; reflow(); return
         }
-        _ = rules
-        rulesErr.isHidden = true
-        WatchSettings.save("watch_rules",
-            strv: text.components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty })
+        rulesErr.isHidden = true; reflow()
+        WatchSettings.save("watch_rules", strv: text.string.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
         leaf?.applyWatch()
     }
-
-    // ---- 行构造 ----
-    private func switchRowBtn(_ t: String, _ sub: String,
-                              on: Bool, id: String) -> (NSView, NSButton) {
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.spacing = 8
-        let v = NSStackView()
-        v.orientation = .vertical
-        v.alignment = .leading
-        v.spacing = 1
-        let tl = NSTextField(labelWithString: t)
-        tl.font = .systemFont(ofSize: 12)
-        v.addArrangedSubview(tl)
-        if !sub.isEmpty {
-            let sl = NSTextField(wrappingLabelWithString: sub)
-            sl.font = .systemFont(ofSize: 10)
-            sl.hbText = "termDim"
-            sl.maximumNumberOfLines = 2
-            v.addArrangedSubview(sl)
-        }
-        let sw = NSButton(checkboxWithTitle: "", target: nil,
-                          action: nil)
-        sw.state = on ? .on : .off
-        sw.setAccessibilityLabel(t)
-        sw.setAccessibilityIdentifier(id)
-        sw.setContentHuggingPriority(.required, for: .horizontal)
-        row.addArrangedSubview(v)
-        row.addArrangedSubview(sw)
-        return (row, sw)
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard notification.object as? NSTextField === dndInput else { return }
+        saveDnd()
     }
-    private func switchRow(_ t: String, _ sub: String, on: Bool, id: String,
-                           apply: @escaping (Bool) -> Void) -> NSView {
-        let (row, sw) = switchRowBtn(t, sub, on: on, id: id)
-        sw.target = self
-        sw.action = #selector(swChanged(_:))
-        objc_setAssociatedObject(sw, &AssocKey.apply,
-                                 apply as AnyObject, .OBJC_ASSOCIATION_RETAIN)
-        return row
+    private func saveDnd() {
+        guard let dndInput else { return }
+        let text = dndInput.stringValue.trimmingCharacters(in: .whitespaces)
+        if text != (WatchSettings.str("watch_dnd") ?? "") { WatchSettings.save("watch_dnd", str: text) }
     }
-    private struct AssocKey { static var apply = 0 }
-    @objc private func swChanged(_ b: NSButton) {
-        if let f = objc_getAssociatedObject(b, &AssocKey.apply)
-            as? (Bool) -> Void {
-            f(b.state == .on)
-        }
-    }
-
-    // ---- 规则测试器（对齐 on_tester_run/open_tester） ----
-    @objc private func openTester() {
-        guard let leaf else { return }
+    private func openTester() {
+        guard let leaf, modal?.window?.attachedSheet == nil else { return }
         WatchTester.present(leaf: leaf, signals: leaf.watchSignals)
     }
-    // ---- shell 集成安装器 ----
-    @objc private func openInstaller() {
-        guard let leaf else { return }
+    private func openInstaller() {
+        guard let leaf, modal?.window?.attachedSheet == nil else { return }
         WatchInstaller.present(leaf: leaf)
     }
 }
 
-/// 规则测试器（对齐 open_tester + on_tester_run）：
-///   粘贴样例 → hb_watch_test_text → 命中规则/未命中。
+/// Real rule engine preview; the monitor remains underneath with its draft.
 final class WatchTester: NSObject {
     private static var live: [WatchTester] = []
     private weak var leaf: TermTab?
+    private weak var modal: HModal?
     private var signals: UInt32 = 0
     private var textV: NSTextView!
     private var result: NSTextField!
 
     static func present(leaf: TermTab, signals: UInt32) {
-        let t = WatchTester()
-        t.leaf = leaf
-        t.signals = signals
-        live.append(t)
-        t.show()
+        let tester = WatchTester(); tester.leaf = leaf; tester.signals = signals
+        live.append(tester); tester.show()
     }
     private func show() {
-        let a = NSAlert()
-        a.messageText = L("规则测试器")
-        a.informativeText =
-            L("粘贴一段终端输出样例，用当前信号与规则跑一遍引擎。")
-        a.addButton(withTitle: L("关闭"))
-        let acc = NSView()
-        acc.translatesAutoresizingMaskIntoConstraints = false
-        textV = NSTextView()
-        textV.font = .monospacedSystemFont(ofSize: 11,
-                                           weight: .regular)
-        textV.isRichText = false
-        textV.setAccessibilityIdentifier("watch-test-text")
-        let scroll = WatchTextEditor.scroll(editor: textV, width: 430, height: 140)
-        result = NSTextField(wrappingLabelWithString: "")
-        result.font = .monospacedSystemFont(ofSize: 11,
-                                            weight: .regular)
-        result.setAccessibilityIdentifier("watch-test-result")
-        let run = NSButton(title: L("测试"), target: self,
-                           action: #selector(onRun))
-        run.setAccessibilityIdentifier("watch-test-run")
-        [scroll, result, run].forEach {
-            acc.addSubview($0)
+        guard let parent = leaf?.view.window else { Self.live.removeAll { $0 === self }; return }
+        let modal = HModal(title: L("规则测试器")); self.modal = modal
+        modal.addBody(vWrappedLabel(L("粘贴一段终端输出样例，用当前信号与规则跑一遍引擎。"),
+                                   font: .systemFont(ofSize: 13), token: "text2"))
+        textV = NSTextView(); textV.setAccessibilityIdentifier("watch-test-text")
+        textV.setAccessibilityLabel(L("终端输出样例"))
+        modal.addBody(WatchForm.field(L("终端输出样例"), input: WatchTextEditor.surface(editor: textV, height: 140)))
+        result = vWrappedLabel("", font: .monospacedSystemFont(ofSize: 12, weight: .regular), token: "text2")
+        result.isSelectable = true; result.isHidden = true
+        result.setAccessibilityIdentifier("watch-test-result"); modal.addBody(result)
+        modal.addFootBtn(L("关闭"), accept: false, id: "watch-test-close")
+        let run = modal.addFootBtn(L("测试"), style: .primary, id: "watch-test-run") { [weak self] in self?.onRun() }
+        run.keyEquivalent = "\r"; run.keyEquivalentModifierMask = .command
+        run.toolTip = L("测试") + " (⌘↩)"
+        modal.present(kind: "watch-tester", in: parent) { [weak self] _ in
+            if let self { Self.live.removeAll { $0 === self } }
         }
-        result.translatesAutoresizingMaskIntoConstraints = false
-        run.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            acc.widthAnchor.constraint(equalToConstant: 430),
-            scroll.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            scroll.trailingAnchor.constraint(
-                equalTo: acc.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: acc.topAnchor),
-            run.topAnchor.constraint(equalTo: scroll.bottomAnchor,
-                                     constant: 8),
-            run.trailingAnchor.constraint(
-                equalTo: acc.trailingAnchor),
-            result.leadingAnchor.constraint(equalTo: acc.leadingAnchor),
-            result.trailingAnchor.constraint(equalTo: run.leadingAnchor,
-                                             constant: -8),
-            result.centerYAnchor.constraint(
-                equalTo: run.centerYAnchor),
-            result.bottomAnchor.constraint(equalTo: acc.bottomAnchor),
-        ])
-        a.accessoryView = acc
-        DialogRegistry.shared.present(alert: a, kind: "watch-tester",
-                                      in: leaf?.view.window
-                                          as? MainWindow, dismissOnEscape: true) { [weak self] _ in
-            guard let s = self else { return }
-            WatchTester.live.removeAll { $0 === s }
-        }
+        modal.window?.makeFirstResponder(textV)
     }
-    @objc private func onRun() {
-        guard let leaf,
-              let cfg = WatchCtl.buildCfg(hostId: leaf.wsHostId,
-                                          signals: signals)
-        else { return }
+    private func onRun() {
+        guard let leaf, let cfg = WatchCtl.buildCfg(hostId: leaf.wsHostId, signals: signals) else { return }
         defer { WatchCtl.freeCfg(cfg) }
         var hit = hb_watch_hit()
-        let hit_ = hb_watch_test_text(cfg, textV.string, &hit)
-        if hit_ {
+        if hb_watch_test_text(cfg, textV.string, &hit) {
+            defer { hb_watch_hit_clear(&hit) }
             result.stringValue = String(format: L("命中：%@ (%@) — %@"),
-                hit.rule?.str ?? "?",
-                hit.ok ? "ok" : "err",
-                hit.line?.str ?? "")
-            hb_watch_hit_clear(&hit)
-        } else {
-            result.stringValue = L("未命中")
-        }
+                hit.rule?.str ?? "?", hit.ok ? "ok" : "err", hit.line?.str ?? "")
+            result.hbText = hit.ok ? "green" : "red"
+        } else { result.stringValue = L("未命中"); result.hbText = "text2" }
+        result.isHidden = false
+        (modal?.window as? ModalWindow)?.refit()
     }
 }
 

@@ -6833,3 +6833,7 @@ msgstr "Select a host for this snippet."
 #: macos/Sources/Harbor/SnippetEditor.swift
 msgid "请输入代码片段的分组名"
 msgstr "Enter a group name for this snippet."
+
+#: macos/Sources/Harbor/WatchDialog.swift
+msgid "终端输出样例"
+msgstr "Sample terminal output"
