@@ -119,9 +119,10 @@ final class SharePeerBanner: NSView {
     }
     required init?(coder: NSCoder) { nil }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 40) }
-    func update(title: String?, collab: Bool, ready: Bool) {
+    func update(title: String?, collab: Bool, ready: Bool, ended: Bool = false) {
         let actual = title?.isEmpty == false ? title! : L("共享会话")
-        titleLabel.stringValue = ready ? L("正在观看 ") + actual : L("正在连接共享会话…")
+        titleLabel.stringValue = ended ? L("共享已结束") + " · " + actual
+            : ready ? L("正在观看 ") + actual : L("正在连接共享会话…")
         titleLabel.toolTip = titleLabel.stringValue
         statusLabel.stringValue = "· " + ShareKit.permName(collab) + " · E2EE Relay"
         needsLayout = true

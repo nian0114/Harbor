@@ -29,10 +29,13 @@ final class ShareViewerStateTests: XCTestCase {
         tab.term?.extWritable = true
         tab.showEnded("owner_gone")
         XCTAssertEqual(tab.sessionListState, .ended)
+        XCTAssertTrue(banner.titleLabel.stringValue.contains(L("共享已结束")))
+        XCTAssertTrue(banner.titleLabel.stringValue.contains("Actual metadata title"))
         XCTAssertFalse(tab.term?.extWritable ?? true)
         NotificationCenter.default.post(name: ShareService.nPeerEvent, object: context,
             userInfo: ["ev": ShareService.ShareEv(type: HB_SH_EV_PERM)])
         XCTAssertFalse(tab.term?.extWritable ?? true)
+        XCTAssertTrue(banner.titleLabel.stringValue.contains(L("共享已结束")))
     }
 
     func testLockedReasonWrapsAboveSharedCloseAction() throws {

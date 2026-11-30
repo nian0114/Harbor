@@ -194,7 +194,7 @@ final class ShareTab: TermTab {
     private func updatePerm() {
         guard let ctx else { return }
         let collab = ctx.perm == HB_SHARE_COLLAB
-        banner.update(title: ctx.peerTitle, collab: collab, ready: hasSnapshot)
+        banner.update(title: ctx.peerTitle, collab: collab, ready: hasSnapshot, ended: ended)
         if let actual = ctx.peerTitle, !actual.isEmpty, actual != title { title = actual }
         term?.extWritable = collab && !ended
     }
@@ -232,7 +232,7 @@ final class ShareTab: TermTab {
         endText = ShareKit.endReason(reason)
         endReasonLbl.stringValue = endText
         endBox.isHidden = false
-        term?.extWritable = false
+        updatePerm()
         statusDot = Theme.dotErr
     }
 
