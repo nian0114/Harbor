@@ -15,6 +15,7 @@ ROOT = HERE.parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app', type=Path, default=Path.home() / 'harbor-build/Harbor.app')
+    parser.add_argument('--baseline', type=Path, default=ROOT / 'docs/dev/ui-baseline.md')
     parser.add_argument('--out', type=Path, default=ROOT / '.shots')
     parser.add_argument('--idle-minutes', type=int, default=45)
     args = parser.parse_args()
@@ -51,12 +52,12 @@ def main():
                     if not isinstance(job, dict):
                         raise ValueError('Job must be an object containing scene IDs')
                     ids = job.get('ids', [])
-                    if not isinstance(ids, list) or any(not isinstance(x, str) or x not in {f'SM-{i:02d}' for i in range(1,136)} for x in ids):
+                    if not isinstance(ids, list) or any(not isinstance(x, str) or x not in {f'SM-{i:02d}' for i in range(1,160)} for x in ids):
                         raise ValueError('Invalid scene IDs')
                     if set(job) - {'ids'}:
                         raise ValueError('Only the ids field is supported')
                     command = [sys.executable, str(HERE / 'capture.py'), 'app', '--foreground',
-                               '--app', str(args.app), '--out', str(args.out), *ids]
+                               '--app', str(args.app), '--out', str(args.out), '--baseline', str(args.baseline), *ids]
                     with result_path.with_suffix('.log').open('w') as log:
                         process = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
                     result = {'exit_code': process.returncode, 'ids': ids}

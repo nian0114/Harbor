@@ -61,9 +61,9 @@ async ({ id, mode, advance, findLines }) => {
     fill('[data-filt="find"]', query);
   };
   const steps = {
-    // Internal supplemental references; the published matrix remains 135 scenes.
-    146: connect,
-    147: async () => { await connect(); A.connHideLog(tab().id); },
+    // Namespaced supplemental references never occupy published scene IDs.
+    'extra-connect-shown': connect,
+    'extra-connect-hidden': async () => { await connect(); A.connHideLog(tab().id); },
     1: () => section("hosts"),
     2: () => section("hosts"),
     3: () => section("hosts"),
@@ -201,21 +201,30 @@ async ({ id, mode, advance, findLines }) => {
     133: () => { notice(); A.readAll(); notice("Build completed"); notifications(); },
     134: async () => { local(); command("ai-task"); section("hosts"); await advance(6100); await advance(5950); },
     135: async () => { await fileAction("Delete…"); A.confirmOk(); },
-    // Supplemental macOS account references; not part of the 135-scene matrix.
-    136: () => { section("account"); recoveryModal(); },
-    137: () => { S.loggedOut = true; section("account"); },
-    138: () => findSample(),
-    139: () => findSample(),
-    140: () => findSample(),
-    141: () => findSample("ubuntu"),
-    142: () => findSample("solarized"),
-    143: () => findSample("light"),
-    144: () => findSample("harbor", "no-match-fixture"),
-    145: () => findSample("harbor", "   "),
+    // Supplemental macOS references, separate from the published scene matrix.
+    'extra-account-recovery': () => { section("account"); recoveryModal(); },
+    'extra-account-login': () => { S.loggedOut = true; section("account"); },
+    'extra-find-focused': () => findSample(),
+    'extra-find-blurred': () => findSample(),
+    'extra-find-hover': () => findSample(),
+    'extra-find-ubuntu': () => findSample("ubuntu"),
+    'extra-find-solarized': () => findSample("solarized"),
+    'extra-find-light': () => findSample("light"),
+    'extra-find-empty': () => findSample("harbor", "no-match-fixture"),
+    'extra-find-whitespace': () => findSample("harbor", "   "),
   };
 
   $(`#modeSwitch [data-mode="${mode}"]`).click();
-  await steps[id]();
+  if (Number.isInteger(id) && id >= 136 && id <= 159) {
+    section("known");
+    const action = Math.floor((id-136)/2);
+    if (action === 1 || action === 5) { A.knownSearchToggle(); fill("#knownSearch", action === 1 ? "10.88" : "no-such-host"); }
+    if (action === 2) A.knownViewToggle();
+    if (action === 3 || action === 4) { A.knownDateSort(); if (action === 4) A.knownDateSort(); }
+    if (action === 6) A.knownDetail("n3");
+    if (action === 7 || action === 8) { A.delKnown("n3"); if (action === 8) A.confirmOk(); }
+    if (action === 9 || action === 11) { A.importKnown(); if (action === 11) { fill("#pmVal", "10.88.2.11 ssh-ed25519 duplicate-fixture"); document.querySelector('#modalRoot .btn.primary').click(); } }
+  } else { await steps[id](); }
   await advance(id === 134 ? 30 : 320);
   const expected = {
     5: [".table"], 6: [".empty"], 9: ["#modalRoot .drawer"], 10: ["#modalRoot .drawer"],

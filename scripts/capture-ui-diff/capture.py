@@ -57,8 +57,10 @@ def read_matrix(path):
         rows.append((key, title, cells[1]))
         details[key] = {"baseline_viewport": cells[2], "theme": cells[3], "source": cells[4]}
     expected = [f"SM-{n:02d}" for n in range(1, 136)]
+    if len(rows) == 159:
+        expected = [f"SM-{n:02d}" for n in range(1, 160)]
     if [row[0] for row in rows] != expected:
-        raise ValueError(f"{path}: expected the ordered SM-01 through SM-135 matrix")
+        raise ValueError(f"{path}: expected an ordered SM-01–135 or SM-01–159 matrix")
     return {key: {"title": title.strip(), "trigger": trigger.strip(), **details[key]} for key, title, trigger in rows}
 
 
@@ -99,7 +101,7 @@ class Prototype:
         return json.loads(line)
 
     def capture(self, n, output):
-        mode = "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
+        mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 159 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
         self.process.stdin.write(json.dumps(dict(id=n, mode=mode, output=str(output))) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
@@ -510,6 +512,10 @@ fi
 def app_blocker(n, target):
     from native import MAC, MAC_BLOCKED, MAC_NATIVE_EQUIVALENTS, LINUX, LINUX_ACTIONS
 
+    if 136 <= n <= 159:
+        if target == "macos":
+            return None if n % 2 == 0 else "基线指定 Linux；本轮仅执行 macOS 场景"
+        return "Known Hosts Linux 新场景本轮未执行"
     if n in ANDROID and not (target == "macos" and n in MAC_NATIVE_EQUIVALENTS):
         return "基线要求 Android 原生界面，当前为桌面 APP"
     if (n, target) in {(1, "linux"), (2, "macos")}:

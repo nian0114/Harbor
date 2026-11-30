@@ -1,10 +1,23 @@
+# Known Hosts 新版切片（6fd4c4b）
+
+读取新版基线时，SM-136–159 为 Known Hosts 专用场景；偶数为 macOS、奇数为 Linux。本版只执行12个 macOS 场景。旧账号/查找/SSH补充参考改用 `extra-account-*`、`extra-find-*`、`extra-connect-*`，避免编号冲突。不会把源仓库的开发文档和截图复制入 Git。
+
+```sh
+python3 scripts/capture-ui-diff/capture.py all --foreground \
+  --baseline /Users/nian/Documents/Qoder/2026-11-17/adf6368b/docs/dev/ui-baseline.md \
+  --app .cache/macos-dev/Harbor.app --out .shots/known-hosts-6fd4c4b \
+  SM-136 SM-138 SM-140 SM-142 SM-144 SM-146 SM-148 SM-150 SM-152 SM-154 SM-156 SM-158
+```
+
+APP使用隔离Vault、真实known_hosts解析器与有效测试公钥；指纹由Core计算，云同步显示实际账号状态，均不伪装为原型的模拟数据。删除后截图与Undo恢复分别验收；其它历史场景不因此自动通过。
+
 # 批量截取 UI 基线
 
-`SM-14` 的额外回归使用可暂停、释放真实字节的 loopback OpenSSH 中继，验证五个真实阶段的 22pt 节点、3pt 灰蓝连接线、13pt/26pt 日志及 Hide/Show 空间折叠。另存 `MAC-SSH-*.png` 与 JSON，覆盖 640×480、连接中 Start over、后台成功不切 Tab、真实远端启动输出、终端焦点、退出重连及失败操作区滚动。Core 合法拒绝活动会话的 VT 转移也有独立 PTY 回归。原型内部配方 146/147 只提供 Chrome 实际 CSS 参考（原型三节点模拟进度），不扩展 135 场景矩阵、不注入 APP 握手/MOTD。SM-114 仍是 SFTP 隐藏日志，SM-115 仍是 Local 重连，不能用它们代替 SSH 路径通过。
+`SM-14` 的额外回归使用可暂停、释放真实字节的 loopback OpenSSH 中继，验证五个真实阶段的 22pt 节点、3pt 灰蓝连接线、13pt/26pt 日志及 Hide/Show 空间折叠。另存 `MAC-SSH-*.png` 与 JSON，覆盖 640×480、连接中 Start over、后台成功不切 Tab、真实远端启动输出、终端焦点、退出重连及失败操作区滚动。Core 合法拒绝活动会话的 VT 转移也有独立 PTY 回归。原型内部配方 `extra-connect-shown/hidden` 只提供 Chrome 实际 CSS 参考（原型三节点模拟进度），不扩展 135 场景矩阵、不注入 APP 握手/MOTD。SM-114 仍是 SFTP 隐藏日志，SM-115 仍是 Local 重连，不能用它们代替 SSH 路径通过。
 
 密钥与 SFTP 补充回归：`SM-39/109` 注入实际 SQLite secret 拒写，验证失败不留下半成品密钥、重试后才发布成功卡；生成缓存口令与导入不缓存源口令分别检查。`SM-49/55/56` 验证逐格 8×14px 内距、长文件名尾省略和完整 tooltip、最小宽度窄窗（请求900px，APP按内容限制实际宽度，以记录的窗口frame和PNG尺寸为准）、150/130/110px 传输文字区域及运行/完成进度样式。文字宽度与内距按原生 alignment rect 度量，不用含光学边距的 NSTextField 外 frame 替代。运行主图等待真实传输至少达到 3%，不伪造进度；只读 `ui-info` 报告字体、alignmentWidth、单元格内距和 gradientVisible。
 
-统一入口为 `capture.py proto|app|all`。它读取 `docs/dev/ui-baseline.md` 的截图矩阵，校验完整且有序的 `SM-01` 至 `SM-135`。不会修改业务代码，也不进行视觉审计。
+统一入口为 `capture.py proto|app|all`。它读取 `docs/dev/ui-baseline.md` 的截图矩阵，校验完整且有序的135项或159项场景表；新版表通过 `--baseline` 指定。不会修改业务代码，也不进行视觉审计。
 
 需要 Python 3.9+、Node.js 18+ 和 Chrome/Chromium；不需要安装 npm 包或 Playwright。原型通过 `prototype.mjs` 的 Chrome DevTools Protocol 管道执行 `prototype.js` 中的场景配方。APP 使用当前平台的 Harbor DEBUG 构建及现有调试接口。
 
@@ -27,11 +40,11 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 ## macOS APP
 
-`SM-25` 追加查找栏验收：实际⌘F/逐键查询/Enter/Shift-Enter循环、原生按钮Space、Esc/关闭按钮/按钮焦点Escape回焦，以及关闭后首键到真实raw PTY（关闭与导航不得泄漏输入）。四主题验证42pt栏、外置13pt搜索图、340×27输入/5×10内距、7pt组距、mono11.5计数、蓝焦点边和三个按钮即时hover。`fixtures/find-lines.json`为原型和实际PTY共同的四行夹具；同一行重复词按行计3，另验证空白/无命中/过长查询与真实新输出1/3→1/4→1/3自动刷新。`MAC-FIND-*`补图与原型内部配方138…145独立于135场景矩阵，原型同时记录实际CSS几何/焦点/hover，避免拿不同输出样本比较1/3或1/4。
+`SM-25` 追加查找栏验收：实际⌘F/逐键查询/Enter/Shift-Enter循环、原生按钮Space、Esc/关闭按钮/按钮焦点Escape回焦，以及关闭后首键到真实raw PTY（关闭与导航不得泄漏输入）。四主题验证42pt栏、外置13pt搜索图、340×27输入/5×10内距、7pt组距、mono11.5计数、蓝焦点边和三个按钮即时hover。`fixtures/find-lines.json`为原型和实际PTY共同的四行夹具；同一行重复词按行计3，另验证空白/无命中/过长查询与真实新输出1/3→1/4→1/3自动刷新。`MAC-FIND-*`补图与原型内部配方 `extra-find-*`独立于135场景矩阵，原型同时记录实际CSS几何/焦点/hover，避免拿不同输出样本比较1/3或1/4。
 
 `SM-15/16/22/25/26/63/64/65` 复验终端13pt/1.5默认、原生字体实际格高、14×16内距、11.5pt状态文字和连接/结束状态。`SM-16/64/65` 另由真实PTY执行隔离Python输出96个匹配VT行（含同一行两次关键词、ANSI红、RGB真彩、Unicode与SGR2），验证按VT行计数/跳转/整行琥珀底/当前描边/清除、9pt滚动条槽与2pt透明边后的5pt着色内容。`SM-16` 再验证实际Paper Light终端，并保留主窗系统原PNG、ICC转sRGB后的PNG与填色采样；不捕获其他应用窗口；仅主窗采样使用screencapture -a排除输入法/tooltip附属窗，避免家族截图越出主窗边界，不裁剪或缩放伪造主窗尺寸。只读DEBUG命令`terminal-style`报告实际布局/颜色/命中与绘制run，配合原生状态栏AX标识取证。Core已提供SGR2的DIM属性；真实PTY夹具必须检出DIM字符，并核对bg+(fg-bg)×0.55的实际绘制色。固定语义dim Token与ANSI弱化仍分别取证；普通前景与显式ANSI输出保持终端语义，不注入演示MOTD。
 
-`SM-80` 另存 `MAC-ACCOUNT-LOGIN-01` 与 `MAC-RECOVERY-01…07` 补充取证：真实空邮箱登录表单、一次性随机 BIP39 恢复词、关闭保护、命名剪贴板实际写入比对、640×480 窄窗、随机三词错误/正确确认与关闭清理；不改系统通用剪贴板。恢复词填入命令在 manifest 中脱敏。`MAC-RECOVERY-01-screen.png` 单独保留系统窗口图，以便区分 AppKit 缓存与实际圆角。优先 ScreenCaptureKit，Harbor 缺权限时使用已授权桌面会话的现有主窗/子窗 ID 隔离捕获；两者均失败时仅将此附加系统图记为 blocked，不把基础900pt场景误标为失败。桌面分窗捕获不包含外部投影，不据此宣称阴影验收。原型补图通过原型现有恢复码函数和未登录状态获取 mac 模式、1400×900 画布（内部配方136/137），不扩展135行截图矩阵、不复用Android SM-79，也不替代仍缺服务的 SM-103/106/107/108。
+`SM-80` 另存 `MAC-ACCOUNT-LOGIN-01` 与 `MAC-RECOVERY-01…07` 补充取证：真实空邮箱登录表单、一次性随机 BIP39 恢复词、关闭保护、命名剪贴板实际写入比对、640×480 窄窗、随机三词错误/正确确认与关闭清理；不改系统通用剪贴板。恢复词填入命令在 manifest 中脱敏。`MAC-RECOVERY-01-screen.png` 单独保留系统窗口图，以便区分 AppKit 缓存与实际圆角。优先 ScreenCaptureKit，Harbor 缺权限时使用已授权桌面会话的现有主窗/子窗 ID 隔离捕获；两者均失败时仅将此附加系统图记为 blocked，不把基础900pt场景误标为失败。桌面分窗捕获不包含外部投影，不据此宣称阴影验收。原型补图通过原型现有恢复码函数和未登录状态获取 mac 模式、1400×900 画布（内部配方 `extra-account-recovery/login`），不扩展135行截图矩阵、不复用Android SM-79，也不替代仍缺服务的 SM-103/106/107/108。
 
 `SM-31/32/62–66/130` 记录实际终端字体、字体度量/VT格高、主题卡和300pt预览。`SM-130` 通过公开“恢复默认”按钮取主图，并用方向键逐刻度验证两个滑杆、三个真实PTY即时同步、四主题单选、设置写入失败原样保留及重试、关闭补全和光标两个真实相位。客户区激活后才投递按键，按 Tab/Session UUID 核对终端未被替换。脚本合成鼠标拖动未获有效结果，失败入口已撤去，物理拖动仍未自动验收；不把按键或写设置当成拖动通过。只读 `appearance-state` 包含隐藏Tab终端，`ui-info` 提供卡片halo、slider范围/刻度和实际字体网格。数值型与旧字符串型偏好均兼容读取，不迁移覆盖用户值。
 
