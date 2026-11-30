@@ -2,251 +2,277 @@ import AppKit
 import CHarbor
 import HarborKit
 
-/// FR-09 Vault「已知主机」页 —— 对齐 prototype knownView：
-/// toolbar（Import + 搜索），白卡片表格 = 主机 | 密钥类型 |
-/// 指纹 (SHA256) | 添加时间 | 删除；表下 hintbox（TOFU，FR-04）。
-/// 保留 mac 侧导出/写回/双击详情能力。
+/// FR-09 desktop browser; trust, import parsing, export and Undo remain real Vault operations.
 final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let card = VTableCard()
+    private var tableWidth: NSLayoutConstraint!
+    private let scroll = NSScrollView()
+    private let document = FlippedView()
+    private let titleLabel = vLabel("Known Hosts", bold: true)
+    private let empty = NSStackView()
+    private let importButton = HBtn(L("导入"))
+    private let moreButton = KnownToolButton(icon: "dots", title: L("更多"))
+    private let searchButton = KnownToolButton(icon: "search", title: L("搜索"))
+    private let viewButton = KnownToolButton(icon: "grid", title: L("切换列表视图"))
+    private let sortButton = KnownToolButton(icon: "calendar", title: L("按添加日期排序"))
     private var search: VField!
-    private var items: [OpaquePointer] = []     // "known" obj
-    private var filtered: [OpaquePointer]?
-    private var vaultObs: NSObjectProtocol?
-    private var trailingButtons: [NSView] = []
+    private var items: [OpaquePointer] = []
+    private var filtered: [OpaquePointer] = []
+    private var cards: [KnownHostCard] = []
+    private var observers: [NSObjectProtocol] = []
+    private var grid = true
+    private var searchOpen = false
+    private var dateSort = 0 // original / newest / oldest
+    var copyFingerprint: (String) -> Bool = { ClipboardCopy.write($0) }
+    private var layingOut = false
     private let colIDs = ["host", "keytype", "fp", "added", "del"]
 
     override init(frame f: NSRect) {
         super.init(frame: f)
-        wantsLayer = true
-        layer?.hbBg = "content"
+        wantsLayer = true; layer?.hbBg = "content"
         buildBar()
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
-        scroll.wantsLayer = true
-        scroll.layer?.hbBg = "content"
-        scroll.frame = NSRect(x: 0, y: 0, width: f.width,
-                              height: f.height - 56)
-        scroll.autoresizingMask = [.width, .height]
-        let box = VFlippedStack()
-        box.orientation = .vertical
-        box.spacing = 14
-        box.alignment = .centerX
-        box.edgeInsets = NSEdgeInsets(top: 4, left: 18,
-                                      bottom: 20, right: 18)
-        box.translatesAutoresizingMaskIntoConstraints = false
-        scroll.documentView = box
-        box.widthAnchor.constraint(
-            equalTo: scroll.contentView.widthAnchor).isActive = true
-        addSubview(scroll)
+        scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+        scroll.setAccessibilityIdentifier("known-scroll")
+        scroll.documentView = document; addSubview(scroll)
+        titleLabel.font = .systemFont(ofSize: 15, weight: .bold)
+        titleLabel.setAccessibilityIdentifier("known-title")
+        document.addSubview(titleLabel); document.addSubview(card)
         card.translatesAutoresizingMaskIntoConstraints = false
-        box.addArrangedSubview(card)
-        card.widthAnchor.constraint(
-            equalTo: box.widthAnchor, constant: -36).isActive = true
-        let hint = vHintBox(L("首次连接未知主机时会弹出指纹确认（TOFU）；指纹变更会红色告警并阻断连接，防中间人（FR-04）。"))
-        hint.translatesAutoresizingMaskIntoConstraints = false
-        box.addArrangedSubview(hint)
-        hint.widthAnchor.constraint(
-            equalTo: box.widthAnchor, constant: -36).isActive = true
-        let titles = [L("主机"), L("密钥类型"),
-                      L("指纹 (SHA256)"), L("添加时间"), ""]
-        for (i, cid) in colIDs.enumerated() {
-            let c = NSTableColumn(identifier: .init(cid))
-            c.title = titles[i]
-            c.headerCell = TableHeadCell(textCell: titles[i])
-            c.resizingMask = []
-            c.minWidth = 0
-            card.table.addTableColumn(c)
+        tableWidth = card.widthAnchor.constraint(equalToConstant: max(1, f.width-36))
+        NSLayoutConstraint.activate([tableWidth, card.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 18), card.topAnchor.constraint(equalTo: document.topAnchor, constant: 56)])
+        let icon = NSImageView(image: hbIcon("search", size: 48, tint: Theme.dyn("text2")))
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.widthAnchor.constraint(equalToConstant: 48).isActive = true; icon.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        let heading = vLabel(L("无匹配条目"), bold: true)
+        heading.font = .systemFont(ofSize: 15, weight: .semibold)
+        let detail = vLabel(L("换个主机名或指纹关键词试试。"), dim: true)
+        let clear = HBtn(L("清除筛选"), sm: true)
+        clear.setAccessibilityIdentifier("known-clear"); clear.onTap = { [weak self] in self?.clearFilters() }
+        clear.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
+        clear.heightAnchor.constraint(equalToConstant: 27).isActive = true
+        empty.orientation = .vertical; empty.alignment = .centerX; empty.spacing = 10
+        empty.setAccessibilityIdentifier("known-empty")
+        [icon, heading, detail, clear].forEach { empty.addArrangedSubview($0) }
+        document.addSubview(empty)
+        let titles = [L("主机"), L("密钥类型"), L("指纹 (SHA256)"), L("添加时间"), ""]
+        for (i, id) in colIDs.enumerated() {
+            let col = NSTableColumn(identifier: .init(id)); col.title = titles[i]
+            col.headerCell = TableHeadCell(textCell: titles[i]); col.minWidth = 0; col.resizingMask = []
+            card.table.addTableColumn(col)
         }
-        card.table.dataSource = self
-        card.table.delegate = self
-        card.table.target = self
-        card.table.doubleAction = #selector(rowDetails)
+        card.table.dataSource = self; card.table.delegate = self
+        card.table.target = self; card.table.action = #selector(rowDetails)
         card.table.setAccessibilityIdentifier("known-table")
-        reload()
         card.sizeColumns = { [weak self] width in
-            guard let cols = self?.card.table.tableColumns else { return }
-            vSizeToolColumns(cols, width: width, actionWidth: 60)
+            guard let self else { return }
+            let action = min(92, width), host = max(0, width*0.28)
+            let rest = max(0, (width-action-host)/3)
+            for (i, col) in self.card.table.tableColumns.enumerated() { col.width = i == 0 ? host : i == 4 ? action : rest }
         }
-        vaultObs = NotificationCenter.default.addObserver(
-            forName: .hbVaultChanged, object: nil, queue: .main)
-        { [weak self] n in
-            guard (n.userInfo?["type"] as? String) == "known"
-            else { return }
-            self?.reload()
-        }
+        observers.append(NotificationCenter.default.addObserver(forName: .hbVaultChanged, object: nil, queue: .main) { [weak self] n in
+            if n.userInfo?["type"] as? String == "known" { self?.reload() }
+        })
+        scroll.contentView.postsFrameChangedNotifications = true
+        observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in self?.layoutBrowser() })
+        reload()
     }
-
-    deinit {
-        if let o = vaultObs { NotificationCenter.default.removeObserver(o) }
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layout() {
-        super.layout()
-        let reserved = trailingButtons.reduce(CGFloat(0)) { $0 + $1.frame.width + 8 }
-        search.frame.size.width = min(300, max(24, bounds.width-search.frame.minX-reserved-18))
-        var x = search.frame.maxX+8
-        for button in trailingButtons { button.frame.origin.x=x; x += button.frame.width+8 }
-    }
+    required init?(coder: NSCoder) { nil }
+    deinit { observers.forEach(NotificationCenter.default.removeObserver); items.forEach(hb_obj_free) }
 
     private func buildBar() {
-        let imp = HBtn(L("导入"), icon: "plus")
-        imp.onTap = { [weak self] in self?.importBtn() }
-        imp.setAccessibilityIdentifier("known-import")
-        imp.frame = NSRect(x: 18, y: bounds.height - 45,
-                           width: imp.intrinsicContentSize.width + 28,
-                           height: 33)
-        imp.autoresizingMask = [.minYMargin]
-        addSubview(imp)
-        search = VField(placeholder: L("搜索主机 / 指纹…"), width: 300)
-        search.frame.origin = NSPoint(x: imp.frame.maxX + 8,
-                                      y: bounds.height - 45)
-        search.autoresizingMask = [.minYMargin]
-        search.onChange = { [weak self] in self?.searchChanged() }
+        viewButton.selected = true
+        importButton.setAccessibilityIdentifier("known-import")
+        importButton.onTap = { [weak self] in self?.importPrompt() }; addSubview(importButton)
+        search = VField(placeholder: L("搜索主机 / 指纹…"), width: 260)
         search.entry.setAccessibilityIdentifier("known-search")
+        search.onChange = { [weak self] in self?.applyFilter() }
+        search.onCancel = { [weak self] in self?.setSearch(false) }
         addSubview(search)
-        var x = search.frame.maxX + 8
-        for (t, aid, act) in [
-            (L("导出"), "known-export", #selector(exportBtn)),
-            (L("写回 ~/.ssh/known_hosts"), "known-write",
-             #selector(writeBackBtn)),
-        ] {
-            let b = HBtn(t, style: .ghost)
-            b.target = self
-            b.action = act
-            b.setAccessibilityIdentifier(aid)
-            b.frame = NSRect(x: x, y: bounds.height - 45,
-                             width: b.intrinsicContentSize.width + 28,
-                             height: 33)
-            b.autoresizingMask = [.minYMargin]
-            addSubview(b)
-            trailingButtons.append(b)
-            x += b.frame.width + 8
+        for (button, id, action) in [(searchButton, "known-search-toggle", #selector(toggleSearch)), (viewButton, "known-view-toggle", #selector(toggleView)), (sortButton, "known-sort", #selector(toggleSort)), (moreButton, "known-more", #selector(more))] {
+            button.setAccessibilityIdentifier(id); button.target = self; button.action = action; addSubview(button)
         }
     }
-
-    // MARK: 数据
+    override func layout() {
+        super.layout()
+        let top = bounds.height-46
+        importButton.frame = NSRect(x: 18, y: top, width: max(72, importButton.paddedContentSize.width), height: 34)
+        var x = bounds.width-18-30
+        for button in [moreButton, sortButton, viewButton, searchButton] {
+            button.frame = NSRect(x: x, y: top+2, width: 30, height: 30); x -= 34
+        }
+        search.isHidden = !searchOpen
+        search.frame = NSRect(x: max(importButton.frame.maxX+8, x+26-min(260, max(40, x+18-importButton.frame.maxX))), y: top,
+                              width: min(260, max(40, searchButton.frame.minX-8-importButton.frame.maxX-8)), height: 34)
+        search.frame.origin.x = searchButton.frame.minX-8-search.frame.width
+        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height-54))
+        layoutBrowser()
+    }
+    private func layoutBrowser() {
+        guard !layingOut else { return }; layingOut = true; defer { layingOut = false }
+        let width = max(1, scroll.contentSize.width), available = max(0, width-36)
+        titleLabel.frame = NSRect(x: 20, y: 18, width: available, height: 22)
+        let y: CGFloat = 56
+        card.isHidden = grid || filtered.isEmpty
+        empty.isHidden = !filtered.isEmpty
+        if filtered.isEmpty {
+            empty.frame = NSRect(x: 18, y: y+36, width: available, height: 180)
+        }
+        let columns = max(1, Int((available+14)/314)), cardWidth = max(0, (available-CGFloat(columns-1)*14)/CGFloat(columns))
+        for (i, card) in cards.enumerated() {
+            card.isHidden = !grid
+            card.frame = NSRect(x: 18+CGFloat(i%columns)*(cardWidth+14), y: y+CGFloat(i/columns)*80, width: cardWidth, height: 66)
+            card.needsLayout = true
+        }
+        tableWidth.constant = available
+        document.layoutSubtreeIfNeeded()
+        let tableHeight = max(37, card.fittingSize.height)
+        card.needsLayout = true; card.layoutSubtreeIfNeeded()
+        let bottom = filtered.isEmpty ? y+216 : grid ? y+CGFloat((cards.count+columns-1)/columns)*80-14 : y+tableHeight
+        document.setFrameSize(NSSize(width: width, height: max(scroll.contentSize.height, bottom+20)))
+    }
+    @objc private func toggleSearch() { setSearch(!searchOpen) }
+    private func setSearch(_ open: Bool) {
+        searchOpen = open; searchButton.selected = open
+        let caption = open ? L("关闭搜索") : L("搜索")
+        searchButton.toolTip = caption; searchButton.setAccessibilityLabel(caption)
+        if !open { search.stringValue = ""; applyFilter() }
+        needsLayout = true; layoutSubtreeIfNeeded()
+        window?.makeFirstResponder(open ? search.entry : searchButton)
+    }
+    @objc private func toggleView() {
+        grid.toggle(); viewButton.iconName = grid ? "grid" : "list"; viewButton.selected = grid
+        let caption = grid ? L("切换列表视图") : L("切换卡片视图")
+        viewButton.toolTip = caption; viewButton.setAccessibilityLabel(caption)
+        layoutBrowser()
+    }
+    @objc private func toggleSort() {
+        dateSort = (dateSort+1)%3; sortButton.selected = dateSort != 0
+        let caption = dateSort == 1 ? L("日期：最新优先") : dateSort == 2 ? L("日期：最早优先") : L("按添加日期排序")
+        sortButton.toolTip = caption; sortButton.setAccessibilityLabel(caption); applyFilter()
+    }
+    private func clearFilters() { search.stringValue = ""; dateSort = 0; sortButton.selected = false; sortButton.toolTip = L("按添加日期排序"); applyFilter() }
+    @objc private func more() {
+        VMenu.show(anchor: moreButton, entries: [VMenuEntry(L("从文件导入…")) { [weak self] in self?.importFile(path: nil) },
+            VMenuEntry(L("导出")) { [weak self] in self?.exportFile(path: nil) },
+            VMenuEntry(L("写回 ~/.ssh/known_hosts")) { [weak self] in self?.writeBackBtn() }])
+    }
     func reload() {
-        for o in items { hb_obj_free(o) }
-        items = Vault.shared.list("known")
-        applyFilter()
-        card.table.reloadData()
-        card.setRows((filtered ?? items).count, emptyText: L("无匹配条目"))
+        items.forEach(hb_obj_free); items = Vault.shared.list("known"); applyFilter()
     }
     private func applyFilter() {
-        let q = (search?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        filtered = q.isEmpty ? nil : items.filter {
-            hb_obj_get_str($0, "host").str.lowercased().contains(q)
-                || hb_obj_get_str($0, "keytype").str.lowercased().contains(q)
-                || hb_obj_get_str($0, "fingerprint").str
-                    .lowercased().contains(q)
+        let query = (search?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let keys: [String] = ["host", "keytype", "fingerprint"]
+        filtered = items.filter { object in
+            let date = hb_obj_get_int(object, "added", 0)
+            return query.isEmpty || keys.contains(where: { hb_obj_get_str(object, $0).str.lowercased().contains(query) })
+                || (date > 0 && LogFormat.dateOnly(date).contains(query))
         }
+        if dateSort != 0 {
+            filtered = filtered.enumerated().sorted { a,b in
+                let lhs = hb_obj_get_int(a.element, "added", 0), rhs = hb_obj_get_int(b.element, "added", 0)
+                return lhs == rhs ? a.offset < b.offset : dateSort == 1 ? lhs > rhs : lhs < rhs
+            }.map(\.element)
+        }
+        cards.forEach { $0.removeFromSuperview() }
+        cards = filtered.map { object in
+            let id = hb_obj_id(object).str
+            let c = KnownHostCard(id: id, host: KnownFormat.hostDisp(hb_obj_get_str(object, "host").str)) { [weak self] in self?.delEntry(id: id) }
+            c.onOpen = { [weak self] in self?.showDetails(id: id) }; document.addSubview(c); return c
+        }
+        card.table.reloadData(); card.setRows(filtered.count, emptyText: L("无匹配条目")); layoutBrowser()
     }
-    private func at(_ r: Int) -> OpaquePointer { (filtered ?? items)[r] }
-
-    // MARK: 行
-    func numberOfRows(in t: NSTableView) -> Int {
-        (filtered ?? items).count
-    }
-    func tableView(_ t: NSTableView, rowViewForRow row: Int)
-        -> NSTableRowView? { let view = VTableRowView(); view.hasBottomSeparator = row < numberOfRows(in: t)-1; return view }
-    func tableView(_ t: NSTableView, viewFor c: NSTableColumn?,
-                   row: Int) -> NSView? {
-        let o = at(row)
-        guard let cid = c?.identifier.rawValue else { return nil }
-        if cid == "del" {
+    func numberOfRows(in tableView: NSTableView) -> Int { filtered.count }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { let r = VTableRowView(); r.hasBottomSeparator = row < filtered.count-1; return r }
+    func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+        let object = filtered[row], id = hb_obj_id(object).str
+        switch column?.identifier.rawValue {
+        case "del":
             let wrap = NSView()
-            let b = VIconBtn(icon: "trash", kind: .del)
-            b.toolTip = L("删除条目")
-            let id = String(cString: hb_obj_id(o))
-            b.onTap = { [weak self] in self?.delEntry(id: id) }
-            b.setAccessibilityIdentifier("known-del")
-            b.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addSubview(b)
-            NSLayoutConstraint.activate([
-                b.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 14),
-                b.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
-            ])
-            return wrap
-        }
-        switch cid {
-        case "host":
-            let h = hb_obj_get_str(o, "host").str
-            let l = vToolLabel(KnownFormat.hostDisp(h), bold: true)
-            l.lineBreakMode = .byTruncatingMiddle
-            l.toolTip = h
-            return l
-        case "keytype":
-            return vToolLabel(hb_obj_get_str(o, "keytype").str, mono: true)
-        case "fp":
-            let fp = hb_obj_get_str(o, "fingerprint").str
-            let l = vToolLabel(fp, mono: true)
-            l.lineBreakMode = .byTruncatingMiddle
-            l.toolTip = fp
-            return l
-        default:
-            let a = hb_obj_get_int(o, "added", 0)
-            return vToolLabel(a > 0 ? LogFormat.dateOnly(a) : "—")
+            let copy = VIconBtn(icon: "link", kind: .plain); copy.toolTip = L("复制指纹")
+            copy.setAccessibilityIdentifier("known-copy-"+id)
+            let fingerprint = hb_obj_get_str(object, "fingerprint").str
+            copy.onTap = { [weak self] in guard let self else { return }; ClipboardCopy.publish(fingerprint, success: L("已复制 ✓"), from: self, write: self.copyFingerprint) }
+            let del = VIconBtn(icon: "trash", kind: .del); del.setAccessibilityIdentifier("known-del")
+            del.toolTip = L("删除条目"); del.onTap = { [weak self] in self?.delEntry(id: id) }
+            copy.frame = NSRect(x: 10, y: 6, width: 28, height: 28); del.frame = NSRect(x: 42, y: 6, width: 28, height: 28)
+            wrap.addSubview(copy); wrap.addSubview(del); return wrap
+        case "host": return KnownHostListCell(host: KnownFormat.hostDisp(hb_obj_get_str(object, "host").str))
+        case "keytype": return vToolLabel(hb_obj_get_str(object, "keytype").str, mono: true)
+        case "fp": let label = vToolLabel(hb_obj_get_str(object, "fingerprint").str, mono: true); label.toolTip = label.stringValue; return label
+        default: let added = hb_obj_get_int(object, "added", 0); return vToolLabel(added > 0 ? LogFormat.dateOnly(added) : "—")
         }
     }
-
-    // MARK: 动作
-    private func searchChanged() {
-        applyFilter()
-        card.table.reloadData()
-        card.setRows((filtered ?? items).count, emptyText: L("无匹配条目"))
-    }
-
     @objc private func rowDetails() {
-        let r = card.table.clickedRow
-        guard r >= 0, r < numberOfRows(in: card.table) else { return }
-        let o = at(r)
-        let host = hb_obj_get_str(o, "host").str
-        let port = hb_obj_get_int(o, "port", 22)
-        let kt = hb_obj_get_str(o, "keytype").str
-        let fp = hb_obj_get_str(o, "fingerprint").str
-        let added = hb_obj_get_int(o, "added", 0)
-        let line = hb_obj_get_str(o, "line").str
-        let a = NSAlert()
-        a.messageText = L("已知主机详情")
-        var txt = "\(L("主机")): \(host)\n\(L("端口")): \(port)"
-            + "\n\(L("密钥类型")): \(kt)\n\(L("指纹 (SHA256)")): \(fp)"
-        if added > 0 {
-            txt += "\n\(L("添加时间")): \(LogFormat.date(added))"
-        }
-        if !line.isEmpty && line != host {
-            txt += "\n\(L("原始行")): \(line.prefix(200))"
-        }
-        a.informativeText = txt
-        a.addButton(withTitle: L("关闭"))
-        DialogRegistry.shared.present(alert: a, kind: "known-detail",
-                                      in: window) { _ in }
+        let row = card.table.clickedRow
+        guard filtered.indices.contains(row) else { return }; showDetails(id: hb_obj_id(filtered[row]).str)
     }
-
+    func showDetails(id: String) {
+        guard let object = items.first(where: { hb_obj_id($0).str == id }) else { return }
+        let host = KnownFormat.hostDisp(hb_obj_get_str(object, "host").str), fp = hb_obj_get_str(object, "fingerprint").str
+        let m = HModal(title: "Known Host", icon: "fingerprint")
+        func row(_ key: String, value: NSView) {
+            let r = NSView(), label = vLabel(key, dim: true)
+            [label, value].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; r.addSubview($0) }
+            NSLayoutConstraint.activate([label.leadingAnchor.constraint(equalTo: r.leadingAnchor), label.topAnchor.constraint(equalTo: r.topAnchor), label.widthAnchor.constraint(equalToConstant: 90), value.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12), value.trailingAnchor.constraint(lessThanOrEqualTo: r.trailingAnchor), value.topAnchor.constraint(equalTo: r.topAnchor), value.bottomAnchor.constraint(equalTo: r.bottomAnchor), r.heightAnchor.constraint(greaterThanOrEqualToConstant: 28)])
+            if let pill = value as? VPill { pill.widthAnchor.constraint(equalToConstant: pill.intrinsicContentSize.width).isActive = true }
+            else { value.trailingAnchor.constraint(equalTo: r.trailingAnchor).isActive = true }
+            m.addBody(r)
+        }
+        row(L("主机"), value: vWrappedLabel(host, font: .systemFont(ofSize: 13, weight: .semibold), token: "text"))
+        row(L("状态"), value: VPill(L("已信任"), kind: .on, dot: true))
+        row(L("密钥类型"), value: vLabel(hb_obj_get_str(object, "keytype").str, mono: true))
+        let fingerprint = vWrappedLabel(fp, font: .monospacedSystemFont(ofSize: 12.5, weight: .regular), token: "text")
+        fingerprint.isSelectable = true; fingerprint.setAccessibilityIdentifier("known-detail-fingerprint")
+        row(L("指纹 (SHA256)"), value: fingerprint)
+        let added = hb_obj_get_int(object, "added", 0)
+        row(L("添加时间"), value: vLabel(added > 0 ? LogFormat.dateOnly(added) : "—"))
+        let sync = SyncService.shared
+        row(L("云同步"), value: vLabel(sync.state == .signedOut ? L("未登录，未同步") : sync.scopeGet("known") ? L("已开启 · E2EE") : L("未开启")))
+        m.addBody(vHintBox(L("指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。")))
+        m.addFootBtn(L("删除"), style: .danger, icon: "trash", id: "known-detail-delete") { [weak self, weak m] in
+            m?.dismiss(false) { [weak self] in self?.delEntry(id: id) }
+        }
+        let copy = m.addFootBtn(L("复制指纹"), id: "known-detail-copy")
+        _ = CopyButtonFeedback(button: copy, duration: 1.4, idleTitle: L("复制指纹"), value: { fp }, write: copyFingerprint) { [weak self] in
+            guard let self else { return }; OperationFeedback.info(ClipboardCopy.failureMessage, in: self, kind: .err)
+        }
+        m.addFootBtn(L("完成"), style: .primary, accept: true, id: "known-detail-done")
+        m.present(kind: "known-detail", in: window) { _ in }
+    }
     private func delEntry(id: String) {
-        guard let o = items.first(where: {
-            String(cString: hb_obj_id($0)) == id }) else { return }
-        let host = KnownFormat.hostDisp(hb_obj_get_str(o, "host").str)
+        guard let object = items.first(where: { hb_obj_id($0).str == id }) else { return }
+        let host = KnownFormat.hostDisp(hb_obj_get_str(object, "host").str)
         let m = HModal(title: L("删除已知主机"), width: 420)
-        let msg = NSTextField(wrappingLabelWithString: String(format: L("确定删除 %@ 的指纹记录？下次连接将重新弹出指纹确认（TOFU）。删除后 9 秒内可撤销。"), host))
-        msg.font = .systemFont(ofSize: 13); msg.hbText = "text2"
-        m.addBody(msg)
-        m.addFootBtn(L("取消"), style: .gray, accept: false)
-        m.addFootBtn(L("删除"), style: .danger, accept: true)
+        m.addBody(vWrappedLabel(String(format: L("确定删除 %@ 的指纹记录？下次连接将重新弹出指纹确认（TOFU）。删除后 9 秒内可撤销。"), host), font: .systemFont(ofSize: 13), token: "text2"))
+        m.addFootBtn(L("取消"), accept: false); m.addFootBtn(L("删除"), style: .danger, accept: true)
         m.present(kind: "known-del", in: window) { [weak self] ok in
             guard ok, let self else { return }
-            DeletionFeedback.delete(id: id, type: "known", title: host, from: self,
-                didChange: { [weak self] in self?.reload() })
+            DeletionFeedback.delete(id: id, type: "known", title: host, from: self, didChange: { [weak self] in self?.reload() })
         }
     }
-
-    private func importBtn() { importFile(path: nil) }
-    /// path != nil → 直接导入（dev 钩子；测试只传生成文件，绝不碰真实 ~/.ssh）。
+    private func importPrompt() {
+        let m = HModal(title: L("导入 known_hosts"))
+        let label = vLabel(L("每行：host keytype base64…"))
+        let text = NSTextView(); text.setAccessibilityIdentifier("known-import-text")
+        m.addBody(label); m.addBody(WatchTextEditor.surface(editor: text, height: 110))
+        let error = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
+        error.setAccessibilityIdentifier("known-import-error"); error.isHidden = true; m.addBody(error)
+        m.addFootBtn(L("取消"), accept: false)
+        m.addFootBtn(L("确定"), style: .primary, id: "known-import-submit") { [weak self, weak m] in
+            guard let self, let vault = Vault.shared.vault else { return }
+            guard text.string.utf8.count <= 8*1024*1024 else { error.stringValue = L("输入内容过长"); error.isHidden = false; return }
+            var report = hb_import_result(); defer { hb_import_result_free(&report) }
+            let status = text.string.withCString { hb_known_import_text(vault, $0, &report) }
+            self.reload()
+            guard status == HB_OK else { error.stringValue = L("导入未完成，保存到保险库失败，请重试。"); error.isHidden = false; return }
+            let message = report.created > 0 ? String(format: L("已导入 %d 条 known_hosts 记录"), report.created) : L("未识别到新条目（已存在的会跳过）")
+            m?.dismiss(true) { [weak self] in guard let self else { return }; OperationFeedback.info(message, in: self) }
+        }
+        m.present(kind: "known-import", in: window) { _ in }
+    }
     func importFile(path: String?) {
         VaultFileActions.importFile(.knownHosts, from: self, path: path) { [weak self] in self?.reload() }
     }
-
     @objc private func exportBtn() { exportFile(path: nil) }
     func exportFile(path: String?) {
         VaultFileActions.export(.knownHosts, from: self, path: path)
@@ -312,13 +338,14 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     // MARK: dev
     var devState: String {
         var arr: [[String: Any]] = []
-        for o in filtered ?? items {
+        for o in filtered {
             arr.append([
                 "id": String(cString: hb_obj_id(o)),
                 "host": hb_obj_get_str(o, "host").str,
                 "port": hb_obj_get_int(o, "port", 22),
                 "keytype": hb_obj_get_str(o, "keytype").str,
-                "fp": hb_obj_get_str(o, "fingerprint").str])
+                "fp": hb_obj_get_str(o, "fingerprint").str,
+                "added": hb_obj_get_int(o, "added", 0)])
         }
         let d = try? JSONSerialization.data(withJSONObject: arr)
         return d.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
