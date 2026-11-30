@@ -227,17 +227,41 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         m.addBody(row)
 
         let bio = Biometric.canEvaluate()
-        let confirm = NSButton(checkboxWithTitle: L("签名需 Touch ID"),
-                               target: nil, action: nil)
+        let bioRow = NSView()
+        bioRow.setAccessibilityIdentifier("kgen-confirm-row")
+        let confirm = VSwitch(frame: .zero)
+        confirm.green = false
         confirm.setAccessibilityIdentifier("kgen-confirm")
-        confirm.state = bio ? .on : .off
+        confirm.setAccessibilityRole(.checkBox)
+        confirm.setAccessibilityLabel(L("签名需 Touch ID"))
+        confirm.setOn(bio)
         confirm.isEnabled = bio
-        m.addBody(confirm)
-        let help = NSTextField(wrappingLabelWithString: bio
-            ? "macOS Touch ID" : Biometric.unavailableReason())
-        help.font = .systemFont(ofSize: 11)
-        help.hbText = "text3"
-        m.addBody(help)
+        confirm.alphaValue = bio ? 1 : 0.45
+        let bioTitle = vLabel(L("签名需 Touch ID"))
+        bioTitle.font = .systemFont(ofSize: 13)
+        let help = vWrappedLabel(bio ? "macOS Touch ID" : Biometric.unavailableReason(),
+            font: .systemFont(ofSize: 11.5), token: "text3", lineHeight: 16.675)
+        help.setAccessibilityIdentifier("kgen-confirm-detail")
+        confirm.setAccessibilityHelp(help.stringValue)
+        let bioLabels = NSStackView(views: [bioTitle, help])
+        bioLabels.orientation = .vertical; bioLabels.alignment = .leading; bioLabels.spacing = 2
+        [bioLabels, confirm].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            bioRow.addSubview($0)
+        }
+        NSLayoutConstraint.activate([
+            bioLabels.leadingAnchor.constraint(equalTo: bioRow.leadingAnchor),
+            bioLabels.trailingAnchor.constraint(equalTo: confirm.leadingAnchor, constant: -12),
+            bioLabels.topAnchor.constraint(equalTo: bioRow.topAnchor),
+            bioLabels.bottomAnchor.constraint(equalTo: bioRow.bottomAnchor),
+            help.widthAnchor.constraint(equalTo: bioLabels.widthAnchor),
+            confirm.trailingAnchor.constraint(equalTo: bioRow.trailingAnchor),
+            confirm.centerYAnchor.constraint(equalTo: bioRow.centerYAnchor),
+            confirm.widthAnchor.constraint(equalToConstant: 38),
+            confirm.heightAnchor.constraint(equalToConstant: 22),
+            bioRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 22),
+        ])
+        m.addBody(bioRow)
         let skHelp = NSTextField(wrappingLabelWithString:
             L("当前版本不支持生成 FIDO2 密钥。"))
         skHelp.font = .systemFont(ofSize: 11)
@@ -260,7 +284,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
             self.generate(type: t, bits: bits,
                           name: name.stringValue, pass: pp.stringValue,
-                          confirm: bio && confirm.state == .on)
+                          confirm: bio && confirm.isOn)
         }
     }
     func generate(type t: hb_key_type, bits: Int,
