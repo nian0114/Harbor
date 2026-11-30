@@ -1144,7 +1144,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private func buildStageView() {
         let stageScroll = NSScrollView()
         stageScroll.setAccessibilityIdentifier("rd-stage-scroll")
-        stageScroll.drawsBackground = false
+        stageScroll.drawsBackground = true
+        stageScroll.backgroundColor = Theme.dyn("page")
         stageScroll.hasVerticalScroller = true
         stageScroll.autohidesScrollers = true
         stageScroll.translatesAutoresizingMaskIntoConstraints = false
@@ -1162,7 +1163,6 @@ final class DesktopTab: TermTab, ConnDelegate {
             v.leadingAnchor.constraint(equalTo: stageScroll.contentView.leadingAnchor),
             v.topAnchor.constraint(equalTo: stageScroll.contentView.topAnchor),
             v.widthAnchor.constraint(equalTo: stageScroll.contentView.widthAnchor),
-            v.heightAnchor.constraint(greaterThanOrEqualTo: stageScroll.contentView.heightAnchor),
         ])
         let tile = NSView()
         tile.wantsLayer = true
@@ -1302,10 +1302,9 @@ final class DesktopTab: TermTab, ConnDelegate {
             closeB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
                                            constant: -16),
         ])
-        // Prefer the natural document height, while allowing a short log to
-        // fill the viewport. Long diagnostics expand the document, not clip it.
+        // The document owns its natural height; tying it to the clip height
+        // lets AppKit propagate document fitting back into the parent window.
         let documentBottom = v.bottomAnchor.constraint(equalTo: err.bottomAnchor, constant: 24)
-        documentBottom.priority = .defaultHigh
         documentBottom.isActive = true
         for (i, d) in dots.enumerated() {
             d.translatesAutoresizingMaskIntoConstraints = false
@@ -1559,6 +1558,10 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     /// 画布尺寸跟随可视区（fit）或远端尺寸（orig）。
     private func layoutCanvas() {
+        // Fit mode has no scrollable extent. Leaving legacy scrollers enabled
+        // makes their auto-hide resize the clip again after fitting the canvas.
+        if scroll.hasVerticalScroller != origSize { scroll.hasVerticalScroller = origSize }
+        if scroll.hasHorizontalScroller != origSize { scroll.hasHorizontalScroller = origSize }
         var clip = scroll.contentView.bounds.size
         if clip.width < 2 || clip.height < 2 {
             clip = scroll.frame.size

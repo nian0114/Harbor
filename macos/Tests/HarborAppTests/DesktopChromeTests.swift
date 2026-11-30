@@ -95,4 +95,20 @@ final class DesktopChromeTests: XCTestCase {
         XCTAssertLessThanOrEqual(r.y+r.h, scroll.contentSize.height+0.5)
     }
 
+    func testMountingDesktopFailureDoesNotResizeItsParentWindow() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 820), styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let tab = DesktopTab(hostId: UUID().uuidString, title: "failure window size")
+        defer { tab.kill(); window.close() }
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 1400, height: 768))
+        content.autoresizingMask = [.width, .height]
+        window.contentView!.addSubview(content)
+        tab.view.frame = content.bounds; tab.view.autoresizingMask = [.width, .height]
+        content.addSubview(tab.view)
+        tab.startSession()
+        for _ in 0..<5 { window.contentView!.layoutSubtreeIfNeeded() }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+        XCTAssertEqual(window.frame.size, NSSize(width: 1400, height: 820))
+    }
+
 }
