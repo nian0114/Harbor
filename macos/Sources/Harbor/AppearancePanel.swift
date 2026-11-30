@@ -780,8 +780,8 @@ extension AppearancePanel {
 
     @objc func importBackup() {
         let op = NSOpenPanel()
-        guard op.runModal() == .OK, let u = op.url,
-              let data = try? Data(contentsOf: u) else {
+        guard op.runModal() == .OK else { return }
+        guard let u = op.url, let data = try? Data(contentsOf: u) else {
             bkAlert(L("无法读取备份文件")); return
         }
         askBackupPassword(confirm: false) { [weak self] pw in
