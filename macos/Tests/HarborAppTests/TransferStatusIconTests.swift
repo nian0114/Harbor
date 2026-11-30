@@ -64,9 +64,25 @@ final class TransferStatusIconTests: XCTestCase {
         for (state, skipped, name) in [(XState.done, false, "check"), (.cancel, false, "x"), (.fail, false, "x"), (.done, true, "chevron-r")] {
             icon.update(state: .run); XCTAssertNotNil(layer.animation(forKey: "transfer-running"))
             icon.update(state: state, skipped: skipped)
-            XCTAssertEqual(icon.iconName, name); XCTAssertTrue((layer.animationKeys() ?? []).isEmpty)
+            XCTAssertEqual(icon.iconName, name); XCTAssertTrue((layer.animationKeys() ?? []).isEmpty, "Remaining animations: \(layer.animationKeys() ?? [])")
             XCTAssertEqual(layer.transform.m11, 1); XCTAssertEqual(layer.transform.m12, 0)
         }
+    }
+    func testBackingScaleChangesCannotLeaveAnImplicitAnimationOnAFinishedGlyph() throws {
+        let icon = TransferStatusIcon(reduceMotion: { false })
+        icon.frame = NSRect(x: 20, y: 40, width: 13, height: 13)
+        let window = mount(icon); defer { window.close() }
+        let layer = try glyph(icon)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer.contentsScale = window.backingScaleFactor == 1 ? 2 : 1
+        CATransaction.commit(); layer.removeAllAnimations()
+        CATransaction.begin(); CATransaction.setDisableActions(false); CATransaction.setAnimationDuration(1)
+        icon.viewDidChangeBackingProperties()
+        icon.update(state: .done)
+        CATransaction.commit(); CATransaction.flush()
+        XCTAssertEqual(layer.contentsScale, window.backingScaleFactor)
+        XCTAssertEqual(icon.iconName, "check")
+        XCTAssertTrue((layer.animationKeys() ?? []).isEmpty, "Remaining animations: \(layer.animationKeys() ?? [])")
     }
     func testReducedMotionHiddenAndClosedWindowsDetachAndReleaseTheCycle() throws {
         weak var lifetime: TransferStatusIcon?

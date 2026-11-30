@@ -4,7 +4,13 @@ import HarborKit
 private final class TransferGlyphLayer: CALayer {
     var iconName = "refresh"
     var tint = "blue"
-    override init() { super.init(); needsDisplayOnBoundsChange = true }
+    override init() {
+        super.init(); needsDisplayOnBoundsChange = true
+        // A glyph changes immediately with its transfer state. Backing-scale
+        // and raster updates must not add fades beside the explicit run cycle.
+        actions = ["contents": NSNull(), "contentsScale": NSNull(),
+                   "bounds": NSNull(), "position": NSNull(), "transform": NSNull()]
+    }
     override init(layer: Any) {
         super.init(layer: layer)
         if let original = layer as? TransferGlyphLayer {
