@@ -103,6 +103,7 @@ try {
     if (request.quit) break;
     try {
       await call('Page.bringToFront');
+      await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:[190,191].includes(request.id)?'reduce':'no-preference'}]});
       await call('Page.navigate',{url:pathToFileURL(path.join(root,'prototype/index.html')).href});
       let ready=false;
       for(let i=0;i<100;i++) {
@@ -129,6 +130,17 @@ try {
         if(!loaded)throw Error('narrow prototype iframe did not load');
       }
       await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      if ([174,175,178,179,180,181].includes(request.id)) {
+        const selector = [174,175].includes(request.id) ? '.tab.active' : '.pane';
+        const index = [180,181].includes(request.id) ? 1 : 0;
+        const point = await evaluate(`(() => {const r=document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect();return {x:r.x+20,y:r.y+12};})()`,frameContext);
+        await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+        if(selector === '.pane') {
+          await call('DOM.enable');await call('CSS.enable');
+          const {root:doc}=await call('DOM.getDocument');const {nodeIds}=await call('DOM.querySelectorAll',{nodeId:doc.nodeId,selector});
+          await call('CSS.forcePseudoState',{nodeId:nodeIds[index],forcedPseudoClasses:['hover']});
+        }
+      } else if (request.id >= 160) await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
       if (request.openNotifications) await evaluate(`document.querySelector("#bellBtn").click()`,frameContext);
       if (request.inspectFind) {
         await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
@@ -143,7 +155,10 @@ try {
         await call('Input.dispatchMouseEvent',{type:'mouseMoved',...box});
       }
       await evaluate('document.fonts.ready',frameContext);
-      await evaluate(finishAnimations,frameContext);
+      if (request.id >= 182 && request.id <= 189) {
+        await evaluate(`(() => {for(const a of document.getAnimations()){a.pause();const target=a.effect.target;const duration=a.effect.getComputedTiming().endTime;
+          a.currentTime=target?.matches('.pane.focus-pulse')?90:target?.matches('.workspace-enter .pane')?100:target?.matches('.view-layer-out,.term-view.view-enter')?80:target?.matches('.connect-progress-fill,.connect-node-end')?1450:Number.isFinite(duration)?duration:450;}})()`,frameContext);
+      } else await evaluate(finishAnimations,frameContext);
       const {data}=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
       fs.writeFileSync(request.output,Buffer.from(data,'base64'));
       const find = request.inspectFind ? await evaluate(`(() => {
@@ -169,7 +184,11 @@ try {
         const describe=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return {text:e.textContent.trim(),frame:[r.x,r.y,r.width,r.height],fontSize:c.fontSize,fontWeight:c.fontWeight,color:c.color,background:c.backgroundColor,gap:c.gap,padding:c.padding,margin:c.margin};};
         return Object.fromEntries(['.known-toolbar','.known-scroll','.known-title','.known-card','.known-name','.known-ico','.known-search','.known-table tr','.known-table th','.known-table td','.known-scroll .empty','.known-scroll .e-ico','.modal','.modal input','.dr-row'].map(s=>[s,[...document.querySelectorAll(s)].map(describe)]));
       })()`,frameContext) : undefined;
-      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {})});
+      const workspace = request.id >= 160 ? await evaluate(`(() => {
+        const describe=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return {text:e.textContent.trim().slice(0,120),frame:[r.x,r.y,r.width,r.height],font:c.fontSize,color:c.color,background:c.backgroundColor,opacity:c.opacity,visibility:c.visibility,animation:c.animationName};};
+        return Object.fromEntries(['.newtab-view','.newtab-search','.newtab-action','.newtab-host','.newtab-empty','.tab','.tab-actions','.tab-action','#tabMode','.term-toolbar','.assist','.pane','.pane-head .tbtn','.connect-panel','.connect-progress','.connect-node','.connect-log','.view-layer-out'].map(s=>[s,[...document.querySelectorAll(s)].map(describe)]));
+      })()`,frameContext) : undefined;
+      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}

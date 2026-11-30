@@ -1,3 +1,18 @@
+# Workspace / Tab 新版切片（99ea8d6）
+
+统一入口支持有序的 135、159 或 191 项截图矩阵。SM-160–191 的偶数为 macOS，奇数为 Linux；本版只执行 16 个 macOS 场景。原型和 APP 输出保存在独立版本目录，历史截图不覆盖。
+
+```sh
+python3 scripts/capture-ui-diff/capture.py all --foreground \
+  --app .cache/prototype-99ea8d6/Harbor.app --out .shots/prototype-99ea8d6 \
+  SM-160 SM-162 SM-164 SM-166 SM-168 SM-170 SM-172 SM-174 \
+  SM-176 SM-178 SM-180 SM-182 SM-184 SM-186 SM-188 SM-190
+```
+
+配方覆盖 New Tab、搜索空态、标签显示三档、设置、单终端和分屏操作显隐、聚焦脉冲、真实 SSH 连接过渡、pane 入场及减少动效。使用隔离 Local / OpenSSH 会话；New Tab 取消、UUID 槽位复用与真实 Return 执行另有行为核验。动态帧使用当前隔离 APP 的系统窗口截图，并记录捕获方式；Reduce Motion 仅通过 DEBUG 进程内开关验证，不修改系统设置。系统已开启减少动效时不会强行覆盖该设置。
+
+本版本 SM-81 改为完整 New Tab 页；旧 Find / Assist / Focus / 顶部工具栏对应的 SM-25/26/28/30/31/32/119 已退役，APP 明确记录原因，不恢复旧入口。下文有关这些入口、旧新建菜单与五节点 SSH 视觉的描述属于历史版本验收记录，不是新版验收规则。外观页静态主题预览仍保留工具栏。
+
 # Known Hosts 新版切片（6fd4c4b）
 
 读取新版基线时，SM-136–159 为 Known Hosts 专用场景；偶数为 macOS、奇数为 Linux。本版只执行12个 macOS 场景。旧账号/查找/SSH补充参考改用 `extra-account-*`、`extra-find-*`、`extra-connect-*`，避免编号冲突。不会把源仓库的开发文档和截图复制入 Git。

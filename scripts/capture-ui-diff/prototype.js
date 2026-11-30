@@ -215,6 +215,20 @@ async ({ id, mode, advance, findLines }) => {
   };
 
   $(`#modeSwitch [data-mode="${mode}"]`).click();
+  if ([25,26,28,30,31,32,119].includes(id) || String(id).startsWith('extra-find-')) throw Error('Scene retired by prototype 99ea8d6');
+  if (id >= 160 && id <= 191) {
+    const action = Math.floor((id-160)/2);
+    if (action <= 1) { A.openNewTab(); if (action === 1) fill('#newTabSearch','no-such-host'); }
+    else if (action <= 4) { for (let i=0;i<5;i++) A.openNewTab(); A.setTabMode(['auto','always','never'][action-2]); }
+    else if (action === 5) section('settings');
+    else if (action <= 7) local();
+    else if (action >= 8 && action <= 11 || action >= 14) { ws(); if (action === 11) A.focusPane(tab().id,1); }
+    else if (action === 12) { A.openHost('h2'); await advance(1450); return; }
+    else if (action === 13) { A.openHost('h2'); await advance(2330); return; }
+    await advance(action === 11 ? 90 : action === 14 ? 100 : 540);
+    return;
+  }
+
   if (Number.isInteger(id) && id >= 136 && id <= 159) {
     section("known");
     const action = Math.floor((id-136)/2);
@@ -233,7 +247,7 @@ async ({ id, mode, advance, findLines }) => {
     27: [".workspace .pane"], 29: [".pane.broadcast"], 36: ["#modalRoot input"],
     55: [".xfer.run"], 56: [".xfer.done"], 60: [".start-menu"], 67: [".pal-box"],
     68: [".pal-empty"], 69: ["#notifPanel"], 70: ["#notifPanel"],
-    81: ["#ctxMenu"], 82: ["#ctxMenu"], 83: ["#ctxMenu"], 84: ["#ctxMenu"],
+    81: [".newtab-view"], 82: ["#ctxMenu"], 83: ["#ctxMenu"], 84: ["#ctxMenu"],
     85: ["#ctxMenu"], 86: ["#ctxMenu"], 92: ["#pmVal"], 93: ["#pmVal"], 94: ["#pmVal"],
     109: ["#pmVal"], 110: ["#pmVal"], 111: ["#pmVal"], 132: ["#ctxMenu"],
     134: [".toast.out"], 135: [".toast"],

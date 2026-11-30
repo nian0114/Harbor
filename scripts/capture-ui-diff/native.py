@@ -67,7 +67,7 @@ MAC = {
     72: (*WORKSPACE, "newtab", "wait-local", "select-sidebar 9"),
     79: (*section(8), "recovery-fixture", "wait-dialog recovery-words", "sheet"),
     80: ("seed-hosts", "resize 900 900"),
-    81: ("rdp-fixture", "trust-fixture", "vnc-fixture", "seed-new-tab-invalids", "click tab-new", "wait-native-menu"),
+    81: ("new-tab-page", "wait-view NewTabPage"),
     92: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 rename", "sheet"),
     93: (*SFTP, "local-pane 0 left", "sftp-op 0 mkdir", "sheet"),
     94: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 chmod", "sheet"),
@@ -156,6 +156,8 @@ MAC_BLOCKED = dict.fromkeys(
 
 
 def fixture_provenance(n):
+    if 160 <= n <= 191:
+        return [{"scope":"99ea8d6 native Workspace/Tab; disposable Local/OpenSSH sessions; real controls and motion"}]
     if 136 <= n <= 159:
         return [{"scope":"Known Hosts desktop redesign; isolated real Vault records and import parser; no sync service"}]
     steps = MAC[n]
@@ -196,6 +198,9 @@ def wait_state(dev, command, predicate, timeout=6):
 
 
 def mac_recipe(n, dev, data):
+    if n == 81 or 160 <= n <= 191:
+        from workspace_extras import prepare_workspace_scene
+        return prepare_workspace_scene(n,dev,data)
     if 136 <= n <= 159:
         from known_extras import prepare_known_scene
         return prepare_known_scene(n, dev, data)
@@ -397,7 +402,7 @@ def mac_recipe(n, dev, data):
                 wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=10)
             dev('connect '+variables['ssh_host'])
         elif command == 'wait-connection':
-            wait_state(dev,'ui-info id=stage-log',lambda raw:bool(json.loads(raw)))
+            wait_state(dev,'ui-info class=SSHConnectionPage',lambda raw:bool(json.loads(raw)))
         elif command == 'wait-ssh':
             wait_state(dev,'gridinfo',lambda raw:bool(re.search(r'nonblank=[1-9]',raw)))
         elif command == 'ssh-motd':
