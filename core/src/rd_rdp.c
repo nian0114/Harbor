@@ -15,7 +15,9 @@
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/client/disp.h>
 #include <freerdp/client/drdynvc.h>
+#include <freerdp/client/rdpgfx.h>
 #include <freerdp/gdi/gdi.h>
+#include <freerdp/gdi/gfx.h>
 #include <freerdp/gdi/region.h>
 #include <freerdp/input.h>
 #include <freerdp/locale/keyboard.h>
@@ -79,6 +81,7 @@ typedef struct {
     pthread_mutex_t mu;
     CliprdrClientContext *clip;
     DispClientContext *disp;
+    RdpgfxClientContext *gfx;
     char *clip_text;         /* 本地剪贴板缓存 UTF-8，供 ServerFormatDataRequest 用 */
     pthread_mutex_t clip_mu;
     unsigned prev_buttons;
@@ -367,15 +370,51 @@ static UINT clip_client_data_response(CliprdrClientContext *c,
     return CHANNEL_RC_OK;
 }
 
-/* drdynvc → disp 接口捕获 */
-
-static UINT drdynvc_connected(DrdynvcClientContext *ctx, const char *name,
-                              void *pInterface)
+/* Interfaces are unavailable in PreConnect. Subscribe before LoadChannels and
+ * bind them when FreeRDP publishes their actual connection lifecycle events. */
+static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs *event)
 {
-    rd_rdp *be = ctx->custom;
-    if (strcmp(name, "disp") == 0)
-        be->disp = (DispClientContext *)pInterface;
-    return CHANNEL_RC_OK;
+    rdpContext *c = context;
+    hb_rd *rd = ctx_rd(c);
+    if (!rd || !event->pInterface)
+        return;
+    rd_rdp *be = bep(rd);
+    if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        be->clip = event->pInterface;
+        be->clip->custom = be;
+        be->clip->MonitorReady = clip_monitor_ready;
+        be->clip->ServerFormatList = clip_server_format_list;
+        be->clip->ServerFormatDataRequest = clip_server_data_request;
+        be->clip->ClientFormatDataResponse = clip_client_data_response;
+    } else if (strcmp(event->name, DISP_DVC_CHANNEL_NAME) == 0) {
+        be->disp = event->pInterface;
+    } else if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
+        if (!gdi_graphics_pipeline_init(c->gdi, event->pInterface)) {
+            setChannelError(c, ERROR_INTERNAL_ERROR, "RDP graphics pipeline initialization failed");
+            return;
+        }
+        be->gfx = event->pInterface;
+    }
+}
+
+static void rdp_channel_disconnected(void *context, const ChannelDisconnectedEventArgs *event)
+{
+    rdpContext *c = context;
+    hb_rd *rd = ctx_rd(c);
+    if (!rd)
+        return;
+    rd_rdp *be = bep(rd);
+    if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        if (be->clip)
+            be->clip->custom = NULL;
+        be->clip = NULL;
+    } else if (strcmp(event->name, DISP_DVC_CHANNEL_NAME) == 0) {
+        be->disp = NULL;
+    } else if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0 &&
+               be->gfx == event->pInterface) {
+        gdi_graphics_pipeline_uninit(c->gdi, be->gfx);
+        be->gfx = NULL;
+    }
 }
 
 /* 显示更新 → FRAME */
@@ -411,8 +450,11 @@ static BOOL rdp_desktop_resize(rdpContext *context)
     rdpGdi *gdi = context->gdi;
     if (!gdi)
         return TRUE;
-    if (gdi->width != rd->fb_w || gdi->height != rd->fb_h)
-        hb__rd_resize(rd, gdi->width, gdi->height);
+    int width = (int)freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopWidth);
+    int height = (int)freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopHeight);
+    if (width <= 0 || height <= 0 || !gdi_resize(gdi, width, height))
+        return FALSE;
+    hb__rd_resize(rd, width, height);
     return TRUE;
 }
 
@@ -421,7 +463,7 @@ static BOOL rdp_desktop_resize(rdpContext *context)
    DeviceRedirection（NetworkAutoDetect/Heartbeat/Multitransport 默认开）
    → 强拉编译时未包含的 rdpdr/rdpsnd → 整段失败；关掉这些特性又会让
    对端发到 message channel 0。这里直接挂静态通道入口，只加载用到的
-   cliprdr + drdynvc(disp)。 */
+   cliprdr + drdynvc(disp/rdpgfx)。 */
 static BOOL hb_rdp_load_channels(freerdp *instance)
 {
     rdpContext *context = instance->context;
@@ -475,25 +517,11 @@ static BOOL rdp_pre_connect(freerdp *instance)
     freerdp_settings_set_bool(s, FreeRDP_FastPathInput, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_FrameMarkerCommandEnabled, TRUE);
 
-    if (!hb_rdp_load_channels(instance))
-        return FALSE;
-
-    rd_rdp *be = bep(rd);
-    be->clip = freerdp_channels_get_static_channel_interface(context->channels,
-                                                           "cliprdr");
-    if (be->clip) {
-        be->clip->custom = be;
-        be->clip->MonitorReady = clip_monitor_ready;
-        be->clip->ServerFormatList = clip_server_format_list;
-        be->clip->ServerFormatDataRequest = clip_server_data_request;
-        be->clip->ClientFormatDataResponse = clip_client_data_response;
-    }
-    DrdynvcClientContext *dvc =
-        freerdp_channels_get_static_channel_interface(context->channels, "drdynvc");
-    if (dvc) {
-        dvc->custom = be;
-        dvc->OnChannelConnected = drdynvc_connected;
-    }
+    /* GFX requires 32bpp even when the low-bandwidth preset requests 16bpp. */
+    if (freerdp_settings_get_bool(s, FreeRDP_SupportGraphicsPipeline))
+        freerdp_settings_set_uint32(s, FreeRDP_ColorDepth, 32);
+    PubSub_SubscribeChannelConnected(context->pubSub, rdp_channel_connected);
+    PubSub_SubscribeChannelDisconnected(context->pubSub, rdp_channel_disconnected);
     hb__rd_stage(rd, HB_TR("RDP 协商 / 认证…"));
     return TRUE;
 }
@@ -522,9 +550,12 @@ static void rdp_post_disconnect(freerdp *instance)
 {
     rdpContext *context = instance->context;
     rd_rdp *be = bep(ctx_rd(context));
+    PubSub_UnsubscribeChannelConnected(context->pubSub, rdp_channel_connected);
+    PubSub_UnsubscribeChannelDisconnected(context->pubSub, rdp_channel_disconnected);
     gdi_free(instance);
     be->clip = NULL;
     be->disp = NULL;
+    be->gfx = NULL;
 }
 
 /* entry points */
@@ -826,6 +857,11 @@ void hb__rd_rdp_run(hb_rd *rd)
     freerdp_settings_set_bool(s, FreeRDP_RdpSecurity, FALSE);
     freerdp_settings_set_bool(s, FreeRDP_RedirectClipboard, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_SupportDisplayControl, TRUE);
+    /* GNOME Remote Desktop requires the graphics pipeline. The bundled SDK
+     * decodes RemoteFX Progressive; do not advertise unavailable H.264 codecs. */
+    freerdp_settings_set_bool(s, FreeRDP_SupportGraphicsPipeline, TRUE);
+    freerdp_settings_set_bool(s, FreeRDP_GfxProgressive, TRUE);
+    freerdp_settings_set_bool(s, FreeRDP_SupportDynamicChannels, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_AutoReconnectionEnabled, FALSE);
     freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, FALSE);
     freerdp_settings_set_uint32(s, FreeRDP_AuthenticationLevel, 2);
@@ -837,6 +873,7 @@ void hb__rd_rdp_run(hb_rd *rd)
                                     rd->o.tls_hostname);
     freerdp_client_add_static_channel(s, 1, (const char *[]){ "cliprdr" });
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "disp" });
+    freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
 
     HANDLE wake = CreateFileDescriptorEventA(NULL, FALSE, FALSE,
                                              rd->cmd_r, WINPR_FD_READ);
