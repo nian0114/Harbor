@@ -66,7 +66,6 @@ const S = {
   aPrev: "account",
   activeTab: "vault",
   vaultSection: "hosts",
-  sidebarHidden: false,
   tabs: [
     { id: "vault", type: "vault", title: "Vault", icon: I("server") },
     { id: "sftp", type: "sftp", title: "SFTP", icon: I("folder") },
@@ -79,8 +78,9 @@ const S = {
     { id: "h5", name: "home-win (RDP)", user: "nian", port: 3389, type: "rdp", os: "rdp", addr: "127.0.0.1", via: "h3", group: "lab", sub: "rdp · 经由 10.87.102.179 隧道" },
     { id: "h6", name: "lab-vnc (VNC)", user: "", port: 5901, type: "vnc", os: "vnc", addr: "127.0.0.1", via: "h1", group: "lab", sub: "vnc · 经由 10.10.21.84 隧道" },
   ],
-  prefs: { theme: "harbor", fs: 13, lh: 1.5, autocomplete: false },
+  prefs: { theme: "harbor", fs: 13, lh: 1.5, autocomplete: false, tabMode: "auto" },
   filters: { hosts: "", keys: "", fwd: "", snip: "", known: "", logs: "" },
+  newQuery: "",
   hostSort: "name",
   hostView: "grid",
   hostTag: "all",
@@ -90,7 +90,6 @@ const S = {
   groups: ["prod", "lab", "local"],
   logDesc: true,
   transfers: [],
-  find: null,
   pal: null,
   loggedOut: false,
   keys: [
@@ -186,6 +185,10 @@ function closeTab(id, ev) {
   (t.stageTimers || []).forEach(clearTimeout);
   (t.panes || [t.sess]).forEach((s) => s && s.timers && s.timers.forEach(clearTimeout));
   S.tabs.splice(i, 1);
+  if (!S.tabs.length) S.tabs = [
+    { id: "vault", type: "vault", title: "Vault", icon: I("server") },
+    { id: "sftp", type: "sftp", title: "SFTP", icon: I("folder") },
+  ];
   if (S.activeTab === id) {
     if (isAndroid()) { S.activeTab = "vault"; S.vaultSection = "sessions"; }
     else S.activeTab = S.tabs[Math.max(0, i - 1)].id;
@@ -209,7 +212,7 @@ function setMode(m) {
     ? 'Harbor Android 原型 · 底部导航切换 主机/会话/凭据/我的 · 点主机卡片连接 · 终端输入 <code>ai-task</code> 后切到别的页体验 heads-up 提醒 · 辅助键条 <code>Ctrl</code>+<code>C</code> 可中断任务'
     : m === "linux"
     ? 'Harbor Linux 原型（GTK4 / libadwaita 风格窗控）· 功能与 macOS 版一致 · 终端输入 <code>ai-task</code> 体验会话完成监控'
-    : 'Harbor 交互原型 · 演示提示：在终端输入 <code>ai-task</code> 体验会话完成监控；点击主机卡片建立连接；点击终端工具栏「共享」体验多端 Console。';
+    : 'Harbor 交互原型 · 演示提示：在终端输入 <code>ai-task</code> 体验会话完成监控；点击主机卡片建立连接；悬停活动终端标签页或 Workspace pane 体验共享与监控。';
   render();
   focusTerminal();
 }
@@ -390,6 +393,7 @@ function endSession(sess) {
   const st = document.querySelector(`[data-status="${sess.id}"]`);
   if (st) st.innerHTML = `<span class="warn">● 会话已结束</span><span>监控信号: channel EOF</span>`;
   watchTrigger(sess, { ok: true, cmd: "exit", rule: "会话结束（EOF）", dur: "" });
+  if (S.activeTab === sess.tabId) render();
 }
 
 function setInputVisible(sess, vis) {
@@ -404,18 +408,78 @@ function setInputVisible(sess, vis) {
 function openHost(hostId) {
   const host = hostById(hostId);
   if (!host) return;
-  if (host.type === "local") return openLocal();
-  if (host.type === "vnc" || host.type === "rdp") return openRemote(host);
+  const morph = tabById(S.activeTab)?.type === "new";
+  if (host.type === "local") return openLocal(morph);
+  if (host.type === "vnc" || host.type === "rdp") return openRemote(host, morph);
   openSSH(host);
 }
 
-function openLocal() {
+function openLocal(morph = false) {
   const host = hostById("h4");
-  const tab = { id: nid("t"), type: "term", title: "Local", icon: osIco.local, local: true };
+  const current = tabById(S.activeTab);
+  const fromNewTab = morph && current?.type === "new";
+  const tab = fromNewTab ? current : { id: nid("t"), type: "term", title: "Local", icon: osIco.local, local: true };
+  let previous = null;
+  if (fromNewTab) {
+    previous = captureViewLayer();
+    Object.assign(tab, { type: "term", title: "Local", icon: osIco.local, local: true, justAdded: false });
+  }
   tab.sess = newSession(tab.id, { host, local: true });
   appendSeed(tab.sess, [["Harbor local shell — zsh (login)", "dim"], ["提示: 输入 help 查看演示命令", "dim"]]);
+  if (!fromNewTab) S.tabs.push(tab);
+  switchTab(tab.id);
+  restoreViewLayer(previous);
+}
+
+function openNewTab() {
+  const previous = captureViewLayer();
+  S.newQuery = "";
+  const tab = { id: nid("t"), type: "new", title: "New Tab", icon: I("plus", "sm"), justAdded: true };
   S.tabs.push(tab);
   switchTab(tab.id);
+  restoreViewLayer(previous);
+  requestAnimationFrame(() => $("#newTabSearch")?.focus());
+}
+
+const TAB_MODE_LABELS = { always: "始终精简", auto: "按需精简", never: "保持展开" };
+function setTabMode(mode) {
+  if (!TAB_MODE_LABELS[mode]) return;
+  S.prefs.tabMode = mode;
+  render();
+}
+
+function captureViewLayer() {
+  if (isAndroid()) return null;
+  const content = $("#appBody .content") || $("#appBody");
+  const previous = document.createElement("div");
+  previous.className = "view-layer view-layer-out";
+  previous.setAttribute("aria-hidden", "true");
+  previous.innerHTML = content.innerHTML;
+  return { previous, content };
+}
+
+function restoreViewLayer(layer) {
+  if (!layer) return;
+  layer.content.prepend(layer.previous);
+  setTimeout(() => layer.previous.remove(), 300);
+}
+
+function newTabView() {
+  const query = S.newQuery.trim().toLowerCase();
+  const recents = S.hosts.filter((host) => !query || [host.name, host.user, host.group, host.type, host.sub || ""].join(" ").toLowerCase().includes(query));
+  return `<div class="newtab-view">
+    <div class="newtab-search">${I("search", "lg")}<input id="newTabSearch" type="text" name="field" placeholder="搜索主机，或输入 ssh user@host" value="${esc(S.newQuery)}" oninput="A.newTabSearch(this.value)" onkeydown="A.newTabKey(event)" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
+    <div class="newtab-section"><div class="newtab-heading">快速开始</div><div class="newtab-actions">
+      <button class="newtab-action" onclick="A.openLocal(true)"><span class="newtab-action-ico">${I("terminal", "lg")}</span><span><b>Local 终端</b><small>在本机打开 zsh</small></span></button>
+      <button class="newtab-action" onclick="A.openWorkspace(true)"><span class="newtab-action-ico">${I("cols", "lg")}</span><span><b>Workspace</b><small>并排连接两台主机</small></span></button>
+      <button class="newtab-action" onclick="A.newHostModal()"><span class="newtab-action-ico">${I("plus", "lg")}</span><span><b>新建主机</b><small>添加 SSH、VNC 或 RDP</small></span></button>
+    </div></div>
+    <div class="newtab-section"><div class="newtab-heading">${query ? `搜索结果 · ${recents.length}` : "最近连接"}</div>
+      ${recents.length ? `<div class="newtab-recents">${recents.map((host) => `<button class="newtab-host" onclick="A.openHost('${host.id}')">
+        <span class="os-ico ${host.os}">${osIco[host.os]}</span><span class="newtab-host-meta"><b>${esc(host.name)}</b><small>${esc(host.sub || `${host.user}@${host.name}:${host.port}`)}</small></span>
+        ${host.via ? '<span class="tag tun">隧道</span>' : ""}<span class="newtab-host-arrow">${I("chev", "sm")}</span></button>`).join("")}</div>` : `<div class="newtab-empty">${I("search", "xl")}<b>没有匹配的主机</b><span>试试 IP、用户名或主机分组</span><button class="btn sm" onclick="A.clearNewTabSearch()">清除搜索</button></div>`}
+    </div>
+  </div>`;
 }
 
 function appendSeed(sess, lines) { lines.forEach(([t, c]) => sess.lines.push({ text: t, cls: c })); }
@@ -444,9 +508,18 @@ function tofuModal(host) {
 }
 
 function startSSH(host, isNew) {
-  const tab = { id: nid("t"), type: "connect", title: host.name, icon: osIco[host.os], host };
-  S.tabs.push(tab);
+  const current = tabById(S.activeTab);
+  const fromNewTab = current?.type === "new";
+  const tab = fromNewTab ? current : { id: nid("t"), type: "connect", title: host.name, icon: osIco[host.os], host, hideLog: true, justAdded: true };
+  let previous = null;
+  if (fromNewTab) {
+    previous = captureViewLayer();
+    Object.assign(tab, { type: "connect", title: host.name, icon: osIco[host.os], host, hideLog: true, justAdded: false });
+  } else {
+    S.tabs.push(tab);
+  }
   switchTab(tab.id);
+  restoreViewLayer(previous);
   runStages(tab, host, isNew);
 }
 
@@ -466,33 +539,73 @@ function runStages(tab, host, isNew) {
   tab.stageTimers = [];
   stages.forEach((line, i) => tab.stageTimers.push(setTimeout(() => {
     tab.connLines.push(line);
-    if (S.activeTab === tab.id) render();
+    if (S.activeTab === tab.id && !tab.hideLog) updateConnectLog(tab);
     if (i === stages.length - 1) tab.stageTimers.push(setTimeout(() => {
       tab.type = "term";
       tab.sess = newSession(tab.id, { host, local: false });
       appendSeed(tab.sess, MOTD.map((t) => [t, ""]));
       S.logs.unshift({ date: "2026-11-17 " + now(), user: host.user, host: host.name, proto: "SSH", result: "成功", dur: "进行中", saved: false });
-      if (S.activeTab === tab.id) { render(); focusTerminal(); } else if (!isAndroid()) renderTabstrip();
-    }, 450));
-  }, 320 * (i + 1))));
+      if (S.activeTab === tab.id) {
+        if (isAndroid()) { render(); focusTerminal(); }
+        else { renderTerminalTransition(tab); focusTerminal(); }
+      } else if (!isAndroid()) renderTabstrip();
+    }, 250));
+  }, 250 * (i + 1))));
 }
 
-function openRemote(host) {
+function renderTerminalTransition(tab) {
+  const body = $("#appBody");
+  const content = body.querySelector(".content") || body;
+  const previous = document.createElement("div");
+  previous.className = "view-layer view-layer-out";
+  previous.setAttribute("aria-hidden", "true");
+  previous.innerHTML = content.innerHTML;
+  [".connect-enter", ".connect-progress-fill", ".connect-node-start .ic", ".connect-node-end", ".connect-log"].forEach((selector) => {
+    content.querySelectorAll(selector).forEach((source, index) => {
+      const target = previous.querySelectorAll(selector)[index];
+      if (!target) return;
+      const computed = getComputedStyle(source);
+      ["opacity", "transform", "backgroundColor", "color"].forEach((property) => { target.style[property] = computed[property]; });
+      target.style.animation = "none";
+      target.style.transition = "none";
+    });
+  });
+  tab.termEnter = true;
+  render();
+  (body.querySelector(".content") || body).prepend(previous);
+  setTimeout(() => previous.remove(), 460);
+}
+
+function openRemote(host, morph = false) {
   const via = hostById(host.via);
   const localPort = host.type === "rdp" ? 53389 : 55901;
-  const tab = { id: nid("t"), type: "remote", title: host.name, icon: osIco[host.os], host, via, localPort, tunnelReady: false };
-  S.tabs.push(tab);
+  const current = tabById(S.activeTab);
+  const fromNewTab = morph && current?.type === "new";
+  const tab = fromNewTab ? current : { id: nid("t"), type: "remote", title: host.name, icon: osIco[host.os], host, via, localPort, tunnelReady: false };
+  let previous = null;
+  if (fromNewTab) {
+    previous = captureViewLayer();
+    Object.assign(tab, { type: "remote", title: host.name, icon: osIco[host.os], host, via, localPort, tunnelReady: false, justAdded: false });
+  } else S.tabs.push(tab);
   switchTab(tab.id);
+  restoreViewLayer(previous);
   setTimeout(() => { tab.tunnelReady = true; S.logs.unshift({ date: "2026-11-17 " + now(), user: host.user || "—", host: host.name, proto: host.type.toUpperCase() + "/Tunnel", result: "成功", dur: "进行中", saved: false }); if (S.activeTab === tab.id) render(); }, 1400);
 }
 
-function openWorkspace() {
-  const tab = { id: nid("t"), type: "workspace", title: "Workspace", icon: I("cols"), focused: 0, broadcast: false, assist: true };
+function openWorkspace(morph = false) {
+  const current = tabById(S.activeTab);
+  const fromNewTab = morph && current?.type === "new";
+  const tab = fromNewTab ? current : { id: nid("t"), type: "workspace", title: "Workspace", icon: I("cols"), focused: 0, broadcast: false, workspaceEnter: true };
+  let previous = null;
+  if (fromNewTab) {
+    previous = captureViewLayer();
+    Object.assign(tab, { type: "workspace", title: "Workspace", icon: I("cols"), focused: 0, broadcast: false, workspaceEnter: true, justAdded: false });
+  } else S.tabs.push(tab);
   const h1 = hostById("h2"), h2 = hostById("h3");
   tab.panes = [newSession(tab.id, { host: h1, local: false }), newSession(tab.id, { host: h2, local: false })];
   tab.panes.forEach((p) => appendSeed(p, MOTD.map((t) => [t, ""])));
-  S.tabs.push(tab);
   switchTab(tab.id);
+  restoreViewLayer(previous);
 }
 
 /* ---------- share (FR-12) ---------- */
@@ -541,17 +654,80 @@ function findSess(sid) {
 function renderTabstrip() {
   if (isAndroid()) return;
   const strip = $("#tabstrip");
+  const animationToken = String((Number(strip.dataset.animationToken) || 0) + 1);
+  strip.dataset.animationToken = animationToken;
+  const previous = new Map([...strip.querySelectorAll(".tab")].map((el) => {
+    const style = getComputedStyle(el);
+    return [el.dataset.tabId, { width: el.getBoundingClientRect().width, paddingLeft: style.paddingLeft, paddingRight: style.paddingRight, gap: style.gap }];
+  }));
   strip.innerHTML = S.tabs.map((t) => {
+    const active = S.activeTab === t.id;
     const isTerm = t.type === "term" || t.type === "workspace" || t.type === "connect";
     const sess = t.sess || (t.panes && t.panes[0]);
     const sharing = sess && sess.shared || (t.panes && t.panes.some((p) => p.shared));
     const dot = sharing ? "share" : t.dot;
-    return `<div class="tab ${isTerm ? "term" : ""} ${S.activeTab === t.id ? "active" : ""}" onclick="A.switchTab('${t.id}')">
-      <span class="t-ico">${t.icon || I("server")}</span><span>${esc(t.title)}</span>
-      ${dot ? `<span class="t-dot ${dot}"></span>` : ""}
+    const actions = active && t.type === "term" && sess ? `<span class="tab-actions">
+      ${sess.ended ? `<button class="tab-action" type="button" title="重新连接" aria-label="重新连接" onclick="event.stopPropagation();A.reconnect('${t.id}')">${I("refresh", "sm")}</button>` : ""}
+      <button class="tab-action ${sess.watch ? "on" : ""}" type="button" title="会话监控" aria-label="会话监控" onclick="event.stopPropagation();A.watchModal('${sess.id}','${t.id}')">${I("eye", "sm")}</button>
+      <button class="tab-action ${sess.shared ? "share-on" : ""}" type="button" title="共享 Console" aria-label="共享 Console" onclick="event.stopPropagation();A.openShareModal('${t.id}')">${I("broadcast", "sm")}</button>
+    </span>` : "";
+    return `<div class="tab ${isTerm ? "term" : ""} ${active ? "active" : ""}" data-tab-id="${t.id}" tabindex="0" onclick="A.switchTab('${t.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();A.switchTab('${t.id}')}">
+      <span class="t-ico">${t.icon || I("server")}</span><span class="tab-label">${esc(t.title)}</span>
+      ${dot && !(active && t.type === "term") ? `<span class="t-dot ${dot}"></span>` : ""}
+      ${actions}
       ${t.id !== "vault" && t.id !== "sftp" ? `<span class="t-close" onclick="A.closeTab('${t.id}',event)">${I("x", "sm")}</span>` : ""}
     </div>`;
   }).join("");
+  const tabEls = [...strip.querySelectorAll(".tab")];
+  const hoveredTabId = strip.dataset.hoveredTab || "";
+  tabEls.forEach((el) => {
+    el.classList.toggle("actions-visible", el.dataset.tabId === hoveredTabId);
+    el.addEventListener("pointerenter", () => {
+      strip.dataset.hoveredTab = el.dataset.tabId;
+      el.classList.add("actions-visible");
+    });
+    el.addEventListener("pointerleave", () => {
+      if (strip.dataset.hoveredTab === el.dataset.tabId) delete strip.dataset.hoveredTab;
+      el.classList.remove("actions-visible");
+    });
+  });
+  const naturalWidth = tabEls.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + Math.max(0, tabEls.length - 1) * 6;
+  const add = $("#tabAdd");
+  const reservedWidth = add.getBoundingClientRect().width + 30;
+  const availableWidth = $(".titlebar-right").getBoundingClientRect().left - 10 - strip.getBoundingClientRect().left - reservedWidth;
+  const overflow = naturalWidth > availableWidth;
+  tabEls.forEach((el) => {
+    const tab = tabById(el.dataset.tabId);
+    const pinned = tab.id === "vault" || tab.id === "sftp";
+    const collapsed = !el.classList.contains("active") && (S.prefs.tabMode === "always" || (pinned && S.tabs.length > 2) || (S.prefs.tabMode === "auto" && overflow));
+    el.classList.toggle("collapsed", collapsed);
+  });
+  strip.classList.toggle("compact", tabEls.some((el) => el.classList.contains("collapsed")));
+  const entering = S.tabs.find((t) => t.justAdded);
+  const enteringId = entering?.id;
+  const enteringNew = !!entering?.justAdded;
+  if (entering) entering.justAdded = false;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const animations = [];
+  strip.querySelectorAll(".tab").forEach((el) => {
+    const old = previous.get(el.dataset.tabId);
+    const isNew = el.dataset.tabId === enteringId && enteringNew;
+    const from = old?.width ?? 0;
+    const target = el.getBoundingClientRect().width;
+    if (!isNew && old && Math.abs(old.width - target) < 1) return;
+    const style = getComputedStyle(el);
+    el.style.width = `${target}px`;
+    el.style.overflow = "hidden";
+    animations.push(el.animate([
+      { width: `${from}px`, paddingLeft: isNew ? "0px" : old?.paddingLeft || style.paddingLeft, paddingRight: isNew ? "0px" : old?.paddingRight || style.paddingRight, gap: isNew ? "0px" : old?.gap || style.gap, opacity: isNew ? 0 : 1, transform: isNew ? "translateX(-6px)" : "translateX(0)" },
+      { width: `${target}px`, paddingLeft: style.paddingLeft, paddingRight: style.paddingRight, gap: style.gap, opacity: 1, transform: "translateX(0)" },
+    ], { duration: isNew ? 300 : 240, easing: "cubic-bezier(.22, 1, .36, 1)" }));
+  });
+  if (!animations.length) return;
+  Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+    if (strip.dataset.animationToken !== animationToken) return;
+    strip.querySelectorAll(".tab").forEach((el) => { el.style.width = ""; el.style.overflow = ""; });
+  });
 }
 
 /* ---------- render: body ---------- */
@@ -563,12 +739,22 @@ function render() {
   S.activeTab = tab.id;
   if (tab.type === "vault") body.innerHTML = vaultView();
   else if (tab.type === "sftp") body.innerHTML = sftpView();
+  else if (tab.type === "new") body.innerHTML = newTabView();
   else if (tab.type === "connect") body.innerHTML = connectView(tab);
-  else if (tab.type === "term") { body.innerHTML = termView(tab); mountSession(tab.sess); }
-  else if (tab.type === "workspace") { body.innerHTML = workspaceView(tab); tab.panes.forEach(mountSession); }
+  else if (tab.type === "term") {
+    const entering = !!tab.termEnter;
+    tab.termEnter = false;
+    body.innerHTML = termView(tab, entering);
+    mountSession(tab.sess);
+  }
+  else if (tab.type === "workspace") {
+    const entering = !!tab.workspaceEnter;
+    tab.workspaceEnter = false;
+    body.innerHTML = workspaceView(tab, entering);
+    tab.panes.forEach(mountSession);
+  }
   else if (tab.type === "remote") { body.innerHTML = remoteView(tab); scrollDw(); }
   updateBell();
-  applyFind(false);
 }
 
 function focusTerminal() {
@@ -580,6 +766,27 @@ function focusTerminal() {
   if (wrap) { const inp = wrap.querySelector(".term-input"); if (inp && !sess.ended && !sess.busy) inp.focus(); }
 }
 
+function setWorkspacePaneFocus(tab, i) {
+  if (tab.focused === i) return false;
+  tab.focused = i;
+  if (isAndroid()) return true;
+  const workspace = $("#appBody .workspace");
+  if (!workspace) return true;
+  const panes = [...workspace.querySelectorAll(".pane")];
+  panes.forEach((pane, index) => pane.classList.toggle("focused", index === i));
+  const status = workspace.parentElement.querySelector(".term-status");
+  if (status) status.outerHTML = termStatus(tab.panes[i]);
+  clearTimeout(tab.focusPulseTimer);
+  panes.forEach((pane) => pane.classList.remove("focus-pulse"));
+  const pane = panes[i];
+  if (pane && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    void pane.offsetWidth;
+    pane.classList.add("focus-pulse");
+    tab.focusPulseTimer = setTimeout(() => pane.classList.remove("focus-pulse"), 420);
+  }
+  return true;
+}
+
 /* ---------- vault ---------- */
 const SECTIONS = [
   ["hosts", I("grid"), "Hosts"], ["keychain", I("key"), "Keychain"], ["forwarding", I("fwd"), "Port Forwarding"],
@@ -589,12 +796,12 @@ const SECTIONS = [
 
 function vaultView() {
   const sec = S.vaultSection;
-  return `${S.sidebarHidden ? "" : `<div class="sidebar">
+  return `<div class="sidebar">
     ${SECTIONS.map(([id, ico, lbl]) => `<button class="side-item ${sec === id ? "active" : ""}" onclick="A.section('${id}')"><span class="s-ico">${ico}</span><span class="lbl s-lbl">${lbl}</span></button>`).join("")}
     <div class="side-bottom"><div class="side-sep"></div>
       <button class="account-chip" onclick="A.section('account')"><span class="avatar">N</span>
         <span class="a-meta"><div class="a-name">nian@harbor.dev</div><div class="a-sub" style="${S.loggedOut ? "color:var(--text-3)" : ""}">${S.loggedOut ? "未登录 · 点击登录" : "● E2EE 同步已开启"}</div></span></button>
-    </div></div>`}
+    </div></div>
   <div class="content">${vaultSectionView(sec)}</div>`;
 }
 
@@ -817,7 +1024,7 @@ function sharedView() {
     <div class="scroll">
       <div class="section-title">本机正在共享的会话</div>
       ${shared.length === 0 ? `<div class="empty" style="padding:40px 0"><div class="e-ico">${I("broadcast", "xl")}</div><div class="e-title">暂无共享会话</div>
-        <div class="e-sub">在任意终端 Tab 的工具栏点击「共享」即可开启多端同屏（FR-12）。同账号其它设备会自动发现。</div></div>`
+        <div class="e-sub">悬停活动终端 Tab 或 Workspace pane，点击「共享」即可开启多端同屏（FR-12）。同账号其它设备会自动发现。</div></div>`
       : `<div class="card-grid">${shared.map(({ t, s }) => `<div class="host-card" onclick="A.switchTab('${t.id}')">
           <div class="os-ico ubuntu">${I("broadcast")}</div><div><div class="h-name">${esc(t.title)} <span class="tag share-tag">${s.shareMode === "collab" ? "可协作" : "只读"}</span></div>
           <div class="h-sub">${s.participants.length} 个参与者 · E2EE · Relay 零知识</div></div></div>`).join("")}</div>`}
@@ -863,45 +1070,39 @@ function accountView() {
 /* ---------- connect view ---------- */
 function connectView(tab) {
   const lines = tab.connLines || [];
-  const done = lines.length;
-  const nodeIcos = [I("link", "sm"), I("shield", "sm"), I("terminal", "sm")];
-  const nodes = [0, 1, 2].map((i) => {
-    const active = done > i * 3, cur = done >= i * 3 && done < (i + 1) * 3;
-    return `<div class="node ${active ? "" : "pending"} ${cur ? "spin" : ""}">${nodeIcos[i]}</div>${i < 2 ? `<div class="bar ${done > (i + 1) * 3 ? "" : "pending"}"></div>` : ""}`;
-  }).join("");
   return `<div class="connect-wrap">
-    <div class="connect-head"><div class="os-ico ${tab.host.os}">${osIco[tab.host.os]}</div>
-      <div><div class="h-name" style="font-weight:700">${esc(tab.host.name)}</div><div class="h-sub" style="color:var(--text-3);font-size:12px">SSH ${esc(tab.host.name)}:${tab.host.port}</div></div>
-      <div style="margin-left:auto"><button class="btn sm" onclick="A.connHideLog('${tab.id}')">${tab.hideLog ? "Show logs" : "Hide logs"}</button></div></div>
-    <div class="progress-track">${nodes}</div>
-    ${tab.hideLog ? "" : `<div class="connect-log">${lines.map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("")}</div>`}
-    <div style="max-width:430px;margin:18px auto;display:flex;gap:9px"><button class="btn" onclick="A.closeTab('${tab.id}')">Close</button>
-      <button class="btn" onclick="A.editHostModal('${tab.host.id}')">Edit host</button><div style="flex:1"></div><button class="btn primary" onclick="A.connRestart('${tab.id}')">Start over</button></div>
+    <div class="connect-panel">
+      <div class="connect-head connect-enter">
+        <div class="os-ico ${tab.host.os}">${osIco[tab.host.os]}</div>
+        <div class="connect-identity">
+          <div class="h-name">${esc(tab.host.name)}</div>
+          <div class="h-sub">SSH ${esc(tab.host.name)}:${tab.host.port}</div>
+        </div>
+        <button class="btn sm conn-log-toggle" id="connLogToggle" onclick="A.connHideLog('${tab.id}')">${tab.hideLog ? "Show logs" : "Hide logs"}</button>
+      </div>
+      <div class="connect-progress connect-enter" style="--enter-delay:.06s">
+        <div class="connect-line"><div class="connect-progress-fill"></div></div>
+        <div class="connect-node connect-node-start" title="正在建立连接">${I("refresh", "sm")}</div>
+        <div class="connect-node connect-node-end" title="SSH 终端">${I("terminal", "sm")}</div>
+      </div>
+      <div class="connect-actions connect-enter" style="--enter-delay:.12s">
+        <button class="btn" onclick="A.closeTab('${tab.id}')">Close</button>
+      </div>
+      <div class="connect-log" id="connectLog" ${tab.hideLog ? "hidden" : ""}>${lines.map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("")}</div>
+    </div>
   </div>`;
+}
+
+function updateConnectLog(tab) {
+  const log = $("#connectLog");
+  const toggle = $("#connLogToggle");
+  if (toggle) toggle.textContent = tab.hideLog ? "Show logs" : "Hide logs";
+  if (!log) return;
+  log.hidden = tab.hideLog;
+  if (!tab.hideLog) log.innerHTML = (tab.connLines || []).map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("");
 }
 
 /* ---------- terminal view ---------- */
-function termToolbar(tab, sess) {
-  return `<div class="term-toolbar">
-    <span class="tt-title">${sess.local ? '<span class="mono-ico">&gt;_</span> Local · zsh' : `${I("ubuntu")} ssh ${esc(sess.host.user)}@${esc(sess.host.name)}`}</span>
-    <div class="spacer"></div>
-    <button class="tbtn ${sess.watch ? "on" : ""}" onclick="A.watchModal('${sess.id}','${tab.id}')">${I("eye")} 监控 ${sess.watch ? "开" : "关"}</button>
-    <button class="tbtn ${sess.shared ? "share-on" : ""}" onclick="A.openShareModal('${tab.id}')">${I("broadcast")} 共享${sess.shared ? "中" : ""}</button>
-    <button class="tbtn" onclick="A.openFind('${tab.id}')" title="终端内搜索 ⌘F">${I("search")}</button>
-    ${sess.ended ? `<button class="tbtn" onclick="A.reconnect('${tab.id}')">${I("refresh")} 重连</button>` : ""}
-  </div>`;
-}
-
-function findBar(sess) {
-  if (!S.find || S.find.sid !== sess.id) return "";
-  return `<div class="find-bar"><span>${I("search", "sm")}</span>
-    <input data-filt="find" placeholder="在 scrollback 中搜索…" value="${esc(S.find.q)}" oninput="A.findInput(this.value)" onkeydown="A.findKey(event)">
-    <span class="f-count mono" id="findCount">0/0</span>
-    <button class="icon-btn" title="上一个" onclick="A.findNext(-1)">↑</button>
-    <button class="icon-btn" title="下一个" onclick="A.findNext(1)">↓</button>
-    <button class="icon-btn" title="关闭" onclick="A.closeFind()">${I("x", "sm")}</button></div>`;
-}
-
 function termBody(sess) {
   return `<div class="term-scroll" data-sess="${sess.id}" onclick="A.termClick(event,'${sess.id}')">
     ${sess.lines.map((l) => `<div class="term-line ${l.cls}">${esc(l.text)}</div>`).join("")}
@@ -919,38 +1120,20 @@ function termStatus(sess) {
     <span style="margin-left:auto">scrollback 10,000 行</span></div>`;
 }
 
-function termView(tab) {
+function termView(tab, entering = false) {
   const peer = tab.peer ? `<div class="peer-banner">${I("phone", "sm")} 正在观看 Pixel 8 的会话 · 只读 · E2EE Relay<span class="spacer"></span><button class="tbtn" onclick="A.closeTab('${tab.id}')">离开</button></div>` : "";
-  return `<div class="term-view">${peer}${termToolbar(tab, tab.sess)}${findBar(tab.sess)}${termBody(tab.sess)}${termStatus(tab.sess)}</div>`;
+  return `<div class="term-view ${entering ? "view-enter" : ""}">${peer}${termBody(tab.sess)}${termStatus(tab.sess)}</div>`;
 }
 
-function workspaceView(tab) {
-  const at = tab.assistTab || "snip";
-  const assistBody = at === "snip"
-    ? `<div style="color:#64718c;font-size:11.5px;line-height:1.7;margin-top:6px">Snippets 快捷发送：<br>${S.snippets.map((s) => `<div style="margin-top:6px"><button class="tbtn" style="width:100%;justify-content:flex-start" onclick="A.sendSnippet('${s.id}')">${BRACES} ${esc(s.title)}</button></div>`).join("")}</div>`
-    : at === "theme"
-    ? `<div style="color:#64718c;font-size:11.5px;margin-top:6px">终端主题（实时生效）：</div>${THEMES.map(([id, lbl]) => `<button class="tbtn ${S.prefs.theme === id ? "on" : ""}" style="width:100%;justify-content:flex-start;margin-top:6px" onclick="A.setPref('theme','${id}')"><span class="sw-dot" style="background:${swatch(id)}"></span>${lbl}</button>`).join("")}`
-    : `<div class="a-row" style="margin-top:8px"><span>Autocomplete <span class="beta">BETA</span></span>
-        <label class="switch green"><input type="checkbox" name="opt" ${S.prefs.autocomplete ? "checked" : ""} onchange="A.setPref('autocomplete',this.checked)"><span class="sl"></span></label></div>
-       <div style="color:#64718c;font-size:11.5px;line-height:1.7;margin-top:8px">基于 Shell History 与 OSC 133 上下文的本地补全候选；默认关闭，历史不出设备（隐私）。</div>`;
+function workspaceView(tab, entering = false) {
   return `<div class="term-view">
-    <div class="term-toolbar"><span class="tt-title">${I("cols")} Workspace · 2 分屏</span><div class="spacer"></div>
-      <button class="tbtn ${tab.broadcast ? "on" : ""}" onclick="A.toggleBroadcast('${tab.id}')">${I("broadcast")} Broadcast ${tab.broadcast ? "开" : "关"}</button>
-      <button class="tbtn ${tab.assist ? "on" : ""}" onclick="A.toggleAssist('${tab.id}')">${I("panel")} 助手栏</button>
-      <button class="tbtn ${tab.focusMode ? "on" : ""}" onclick="A.toggleFocus('${tab.id}')">${I("focus")} Focus</button></div>
-    ${findBar(tab.panes[tab.focused])}
-    <div class="workspace ${tab.focusMode ? "focusmode" : ""}">
-      ${tab.panes.map((p, i) => `<div class="pane ${tab.focused === i ? "focused" : ""} ${tab.broadcast ? "broadcast" : ""}" onclick="A.focusPane('${tab.id}',${i})">
+    <div class="workspace ${entering ? "workspace-enter" : ""}">
+      ${tab.panes.map((p, i) => `<div class="pane ${tab.focused === i ? "focused" : ""} ${tab.broadcast ? "broadcast" : ""}" style="--pane-index:${i}" onclick="A.focusPane('${tab.id}',${i})">
         <div class="pane-head"><span>${I("ubuntu", "sm")} ${esc(p.host.name)} · ssh, ${esc(p.host.user)}</span><span class="spacer"></span>
-          <button class="tbtn ${p.shared ? "share-on" : ""}" style="padding:2px 8px" onclick="event.stopPropagation();A.openShareModal('${tab.id}')">${I("broadcast", "sm")}</button>
-          <button class="tbtn ${p.watch ? "on" : ""}" style="padding:2px 8px" onclick="event.stopPropagation();A.watchModal('${p.id}','${tab.id}')">${I("eye", "sm")}</button>
-          ${p.ended ? `<button class="tbtn" style="padding:2px 8px" onclick="event.stopPropagation();A.reconnectPane('${tab.id}',${i})">${I("refresh", "sm")}</button>` : ""}</div>
+          <button class="tbtn ${p.shared ? "share-on" : ""}" style="padding:2px 8px" title="共享 Console" aria-label="共享 Console" onclick="event.stopPropagation();A.openShareModal('${tab.id}')">${I("broadcast", "sm")}</button>
+          <button class="tbtn ${p.watch ? "on" : ""}" style="padding:2px 8px" title="会话监控" aria-label="会话监控" onclick="event.stopPropagation();A.watchModal('${p.id}','${tab.id}')">${I("eye", "sm")}</button>
+          ${p.ended ? `<button class="tbtn" style="padding:2px 8px" title="重新连接" aria-label="重新连接" onclick="event.stopPropagation();A.reconnectPane('${tab.id}',${i})">${I("refresh", "sm")}</button>` : ""}</div>
         ${termBody(p)}</div>`).join("")}
-      ${tab.assist ? `<div class="assist">
-        <div class="a-tabs"><button class="tbtn ${at === "snip" ? "on" : ""}" onclick="A.assistTab('${tab.id}','snip')" title="Snippets">${BRACES}</button><button class="tbtn ${at === "theme" ? "on" : ""}" onclick="A.assistTab('${tab.id}','theme')" title="主题">${I("palette")}</button><button class="tbtn ${at === "auto" ? "on" : ""}" onclick="A.assistTab('${tab.id}','auto')" title="Autocomplete">${I("wand")}</button></div>
-        <div class="a-search" style="cursor:pointer" onclick="A.openFind('${tab.id}')"><span>${I("search", "sm")} Search terminal · ⌘F</span><span>⌃ ⌄</span></div>
-        ${assistBody}
-      </div>` : ""}
     </div>${termStatus(tab.panes[tab.focused])}</div>`;
 }
 
@@ -1229,13 +1412,17 @@ function renderAndroid() {
       : S.sftp.left ? sftpBrowser(S.sftp.left, "left") : sftpSelectHost("left");
     body.innerHTML = aBar("SFTP", { back: true, actions: bellAction() }) +
       `<div class="a-scroll" style="padding:0;display:flex;flex-direction:column">${pane}<div id="xferBar">${xferBarHTML()}</div></div>`;
+  } else if (tab.type === "new") {
+    body.innerHTML = aBar("新标签页", { actions: bellAction() }) + `<div class="a-scroll" style="padding:0">${newTabView()}</div>`;
   } else if (tab.type === "connect") {
     body.innerHTML = aBar(esc(tab.host.name), { back: true, actions: bellAction() }) +
       `<div class="a-scroll" style="padding:0">${connectView(tab)}</div>`;
   } else if (tab.type === "term") {
     body.innerHTML = aTerm(tab); mountSession(tab.sess);
   } else if (tab.type === "workspace") {
-    body.innerHTML = aWorkspace(tab); tab.panes.forEach(mountSession);
+    const entering = !!tab.workspaceEnter;
+    tab.workspaceEnter = false;
+    body.innerHTML = aWorkspace(tab, entering); tab.panes.forEach(mountSession);
   } else if (tab.type === "remote") {
     body.innerHTML = aBar(esc(tab.host.name), { back: true, actions: bellAction() }) +
       `<div class="a-scroll" style="padding:0;background:#10141f">${remoteView(tab)}</div>`;
@@ -1243,14 +1430,13 @@ function renderAndroid() {
   }
   renderPhoneNav();
   updateBell();
-  applyFind(false);
 }
 
 function renderPhoneNav() {
   const items = [["hosts", "server", "主机"], ["sessions", "terminal", "会话"], ["keychain", "key", "凭据"], ["account", "user", "我的"]];
   const tab = tabById(S.activeTab);
   let cur = tab && tab.type === "vault" ? S.vaultSection : null;
-  if (tab && ["term", "workspace", "connect", "remote"].includes(tab.type)) cur = "sessions";
+  if (tab && ["term", "workspace", "connect", "remote", "new"].includes(tab.type)) cur = "sessions";
   $("#phoneNav").innerHTML = items.map(([id, ico, lbl]) =>
     `<button class="${cur === id ? "active" : ""}" onclick="A.section('${id}')">${I(ico)}<span>${lbl}</span></button>`).join("");
 }
@@ -1276,7 +1462,7 @@ function aHosts() {
 
 function aSessions() {
   const list = sessionTabs();
-  return `${aBar("会话", { actions: bellAction() })}
+  return `${aBar("会话", { actions: bellAction() + `<button class="icon-btn" onclick="A.openNewTab()" title="新建标签页">${I("plus", "md")}</button>` })}
     <div class="a-scroll">
       <div class="a-newrow" style="margin-top:4px">
         <button class="btn" onclick="A.openLocal()">${I("terminal")} Local 终端</button>
@@ -1373,16 +1559,16 @@ function aTerm(tab) {
     <button class="icon-btn" onclick="A.openShareModal('${tab.id}')" title="共享 Console">${I("broadcast", "md")}</button>
     ${bellAction()}
     <button class="icon-btn" onclick="A.termMore(event,'${tab.id}')" title="更多">${I("more", "md")}</button>` })}
-    <div class="term-view">${findBar(s)}${termBody(s)}${aKeysBar(s)}${termStatus(s)}</div>`;
+    <div class="term-view">${termBody(s)}${aKeysBar(s)}${termStatus(s)}</div>`;
 }
 
-function aWorkspace(tab) {
+function aWorkspace(tab, entering = false) {
   return `${aBar("Workspace · 2 分屏", {
     back: true, dark: true, actions: `
-    <button class="icon-btn" onclick="A.toggleBroadcast('${tab.id}')" title="Broadcast" style="${tab.broadcast ? "color:#6fe09c" : ""}">${I("broadcast", "md")}</button>
+    <button class="icon-btn" onclick="A.toggleBroadcast('${tab.id}')" title="Broadcast" aria-label="Broadcast" aria-pressed="${tab.broadcast}" style="${tab.broadcast ? "color:#6fe09c" : ""}">${I("broadcast", "md")}</button>
     ${bellAction()}` })}
-    <div class="term-view">${findBar(tab.panes[tab.focused])}<div class="workspace">
-      ${tab.panes.map((p, i) => `<div class="pane ${tab.focused === i ? "focused" : ""} ${tab.broadcast ? "broadcast" : ""}" onclick="A.focusPane('${tab.id}',${i})">
+    <div class="term-view"><div class="workspace ${entering ? "workspace-enter" : ""}">
+      ${tab.panes.map((p, i) => `<div class="pane ${tab.focused === i ? "focused" : ""} ${tab.broadcast ? "broadcast" : ""}" style="--pane-index:${i}" onclick="A.focusPane('${tab.id}',${i})">
         <div class="pane-head"><span>${I("ubuntu", "sm")} ${esc(p.host.name)} · ${esc(p.host.user)}</span></div>
         ${termBody(p)}</div>`).join("")}
     </div>${aKeysBar(tab.panes[tab.focused])}${termStatus(tab.panes[tab.focused])}</div>`;
@@ -1452,8 +1638,12 @@ function toastInfo(msg) {
 /* ---------- global actions ---------- */
 const SUB_SECTIONS = ["forwarding", "snippets", "known", "logs", "shared", "settings"];
 window.A = {
-  switchTab, closeTab, closeModal, toastInfo, openHost, openLocal, openWorkspace, setMode,
+  switchTab, closeTab, closeModal, toastInfo, openHost, openLocal, openWorkspace, openNewTab, setTabMode, setMode,
   section(id) {
+    if (!tabById("vault")) S.tabs = [
+      { id: "vault", type: "vault", title: "Vault", icon: I("server") },
+      { id: "sftp", type: "sftp", title: "SFTP", icon: I("folder") },
+    ];
     if (isAndroid()) {
       const t = tabById(S.activeTab);
       if (SUB_SECTIONS.includes(id)) S.aPrev = t && t.type === "vault" ? S.vaultSection : "sessions";
@@ -1463,6 +1653,10 @@ window.A = {
     render();
   },
   aBack() {
+    if (!tabById("vault")) S.tabs = [
+      { id: "vault", type: "vault", title: "Vault", icon: I("server") },
+      { id: "sftp", type: "sftp", title: "SFTP", icon: I("folder") },
+    ];
     const t = tabById(S.activeTab);
     if (t && t.type === "vault") S.vaultSection = S.aPrev || "account";
     else { S.activeTab = "vault"; S.vaultSection = "sessions"; }
@@ -1493,7 +1687,6 @@ window.A = {
     const t = tabById(tid);
     const s = t.sess || (t.panes && t.panes[t.focused]);
     showMenu(ev.clientX, ev.clientY, [
-      ["终端内搜索 ⌘F", () => A.openFind(tid)],
       ["会话监控设置", () => watchModal(s.id, tid)],
       ["共享 Console", () => openShareModal(tid)],
       ["外观与终端", () => A.section("settings")],
@@ -1669,13 +1862,21 @@ window.A = {
   setWatchCfg(sid, k, on) { findSess(sid).watchCfg[k] = on; },
   testRule() { toastInfo("规则测试：样例「✔ Task completed」命中 ✓；流式 token 行不命中 ✓"); },
   /* workspace */
-  toggleBroadcast(tid) { const t = tabById(tid); t.broadcast = !t.broadcast; render(); focusTerminal(); },
-  toggleAssist(tid) { const t = tabById(tid); t.assist = !t.assist; render(); focusTerminal(); },
-  focusPane(tid, i) { const t = tabById(tid); if (t.focused !== i) { t.focused = i; render(); } focusTerminal(); },
+  toggleBroadcast(tid) {
+    const t = tabById(tid);
+    t.broadcast = !t.broadcast;
+    if (isAndroid()) render();
+    else {
+      renderTabstrip();
+      if (S.activeTab === tid) $("#appBody .workspace")?.querySelectorAll(".pane").forEach((pane) => pane.classList.toggle("broadcast", t.broadcast));
+    }
+    focusTerminal();
+  },
+  focusPane(tid, i) { const t = tabById(tid); const changed = setWorkspacePaneFocus(t, i); if (changed && isAndroid()) render(); focusTerminal(); },
   termClick(ev, sid) {
     const s = findSess(sid);
     const tab = tabById(s.tabId);
-    if (tab.type === "workspace") { const i = tab.panes.indexOf(s); if (tab.focused !== i) { tab.focused = i; render(); } }
+    if (tab.type === "workspace") { A.focusPane(tab.id, tab.panes.indexOf(s)); return; }
     focusTerminal();
   },
   reconnect(tid) {
@@ -1884,33 +2085,17 @@ document.addEventListener("click", (e) => {
   p.hidden = !p.hidden;
   if (!p.hidden) renderNotifPanel();
 });
-$("#sidebarToggle").innerHTML = I("panel", "md");
 $("#bellBtn").insertAdjacentHTML("afterbegin", I("bell", "md"));
-$("#sidebarToggle").addEventListener("click", () => {
-  const t = tabById(S.activeTab);
-  if (t && t.type === "vault") { S.sidebarHidden = !S.sidebarHidden; render(); }
-});
 $("#tabAdd").addEventListener("click", (e) => {
   e.stopPropagation();
-  showMenu(e.clientX, e.clientY, [
-    ["Local 终端", openLocal],
-    ["Workspace（2 分屏）", openWorkspace],
-    ["连接 10.88.2.11 (ssh)", () => openSSH(hostById("h2"))],
-    ["home-win (RDP 隧道)", () => openRemote(hostById("h5"))],
-    ["Serial（P2）", () => toastInfo("串口终端为 P2 功能"), true],
-  ]);
+  openNewTab();
 });
 document.querySelectorAll("#modeSwitch button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 $("#modalRoot").addEventListener("click", (e) => { if (e.target === $("#modalRoot")) closeModal(); });
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (S.pal) closeModal(); else palette(); return; }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-    const t = tabById(S.activeTab);
-    if (t && (t.type === "term" || t.type === "workspace")) { e.preventDefault(); A.openFind(t.id); }
-    return;
-  }
-  if ((e.metaKey || e.ctrlKey) && e.key === "t" && !isAndroid()) { e.preventDefault(); openLocal(); }
-  if (e.key === "Escape") { if (S.find) { A.closeFind(); return; } closeModal(); closeNotifPanel(); closeMenu(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "t" && !isAndroid()) { e.preventDefault(); openNewTab(); }
+  if (e.key === "Escape") { closeModal(); closeNotifPanel(); closeMenu(); }
 });
 
 /* ---------- appearance & terminal settings (FR-21) ---------- */
@@ -1939,6 +2124,9 @@ function settingsView() {
             <span class="theme-prev" style="background:${m.bg}"><span style="color:${m.fg}">nian@host:~$ ai-task</span><span style="color:${m.dim}">✔ Task completed (6.1s)</span></span>
             <span class="tc-name">${lbl} ${p.theme === id ? I("check", "sm") : ""}</span></button>`; }).join("")}
         </div>
+        <div class="field" style="margin-top:16px"><label for="tabMode">标签栏显示</label>
+          <select id="tabMode" name="tabMode" aria-describedby="tabModeHint" onchange="A.setTabMode(this.value)">${Object.entries(TAB_MODE_LABELS).map(([mode, label]) => `<option value="${mode}" ${p.tabMode === mode ? "selected" : ""}>${label}</option>`).join("")}</select>
+          <div class="cr-sub" id="tabModeHint" style="margin-top:6px">Vault / SFTP 在多标签时始终缩为图标，其余标签按此策略显示。</div></div>
         <div class="slider-row"><label>字号 <b id="fsVal">${p.fs} px</b></label>
           <input type="range" name="fs" min="10" max="20" step="1" value="${p.fs}" oninput="A.setPref('fs',+this.value)"></div>
         <div class="slider-row"><label>行距 <b id="lhVal">${(+p.lh).toFixed(1)}</b></label>
@@ -2091,23 +2279,6 @@ function renderPalList() {
   el.innerHTML = items.length
     ? items.map((it, i) => `<div class="pal-item ${i === S.pal.idx ? "on" : ""}" onclick="A.palRun(${i})" onmousemove="A.palHover(${i})"><span class="pi-ico">${it.ico}</span><span class="pi-title">${esc(it.title)}</span><span class="pi-sub">${esc(it.sub)}</span>${i === S.pal.idx ? '<span class="kbd">⏎</span>' : ""}</div>`).join("")
     : `<div class="pal-empty">无匹配结果 — 试试主机名或「日志」</div>`;
-}
-
-/* ---------- terminal find (FR-20) ---------- */
-function applyFind(scroll) {
-  if (!S.find) return;
-  const wrap = document.querySelector(`[data-sess="${S.find.sid}"]`);
-  if (!wrap) return;
-  const q = S.find.q.trim().toLowerCase();
-  const lines = [...wrap.querySelectorAll(".term-line")];
-  lines.forEach((l) => l.classList.remove("hit", "hit-cur"));
-  const hits = q ? lines.filter((l) => l.textContent.toLowerCase().includes(q)) : [];
-  S.find.n = hits.length;
-  if (S.find.idx >= hits.length) S.find.idx = 0;
-  hits.forEach((l, i) => { l.classList.add("hit"); if (i === S.find.idx) l.classList.add("hit-cur"); });
-  const c = $("#findCount");
-  if (c) c.textContent = hits.length ? `${S.find.idx + 1}/${hits.length}` : "0/0";
-  if (scroll && hits.length) hits[S.find.idx].scrollIntoView({ block: "center" });
 }
 
 /* ---------- extended actions ---------- */
@@ -2290,19 +2461,33 @@ Object.assign(A, {
     download("harbor-logs.csv", csv, "text/csv");
     toastInfo(`已导出 ${S.logs.length} 条连接日志（CSV）`);
   },
-  /* connect view */
-  connHideLog(tid) { const t = tabById(tid); if (t) { t.hideLog = !t.hideLog; render(); } },
-  connRestart(tid) {
-    const t = tabById(tid);
-    if (!t || !t.host) return;
-    t.type = "connect";
-    t.sess = null;
+  /* new tab */
+  newTabSearch(value) { S.newQuery = value; renderKeepFocus(); },
+  clearNewTabSearch() {
+    S.newQuery = "";
     render();
-    runStages(t, t.host, false);
+    requestAnimationFrame(() => $("#newTabSearch")?.focus());
+  },
+  newTabKey(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      A.clearNewTabSearch();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const query = S.newQuery.trim().toLowerCase();
+      const host = S.hosts.find((item) => [item.name, item.user, item.group, item.type, item.sub || ""].join(" ").toLowerCase().includes(query));
+      if (host) A.openHost(host.id);
+    }
+  },
+  /* connect view */
+  connHideLog(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "connect") return;
+    t.hideLog = !t.hideLog;
+    if (S.activeTab === tid) updateConnectLog(t);
   },
   /* workspace */
-  toggleFocus(tid) { const t = tabById(tid); t.focusMode = !t.focusMode; render(); focusTerminal(); },
-  assistTab(tid, at) { const t = tabById(tid); t.assistTab = at; render(); focusTerminal(); },
   reconnectPane(tid, i) {
     const t = tabById(tid);
     const old = t.panes[i];
@@ -2321,27 +2506,10 @@ Object.assign(A, {
     renderKeepFocus();
   },
   resetPrefs() {
-    S.prefs = { theme: "harbor", fs: 13, lh: 1.5, autocomplete: false };
+    S.prefs = { theme: "harbor", fs: 13, lh: 1.5, autocomplete: false, tabMode: "auto" };
     applyPrefs(); render();
     toastInfo("外观已恢复默认");
   },
-  /* find */
-  openFind(tid) {
-    const t = tabById(tid);
-    const sess = t && (t.sess || (t.panes && t.panes[t.focused]));
-    if (!sess) return;
-    S.find = { sid: sess.id, tid, q: "", idx: 0, n: 0 };
-    render();
-    const i = document.querySelector('[data-filt="find"]');
-    if (i) i.focus();
-  },
-  findInput(v) { if (!S.find) return; S.find.q = v; S.find.idx = 0; applyFind(true); },
-  findNext(d) { if (!S.find || !S.find.n) return; S.find.idx = (S.find.idx + d + S.find.n) % S.find.n; applyFind(true); },
-  findKey(e) {
-    if (e.key === "Enter") { e.preventDefault(); A.findNext(e.shiftKey ? -1 : 1); }
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); A.closeFind(); }
-  },
-  closeFind() { S.find = null; render(); focusTerminal(); },
   /* palette */
   palette,
   palInput(v) { if (!S.pal) return; S.pal.q = v; S.pal.idx = 0; renderPalList(); },
