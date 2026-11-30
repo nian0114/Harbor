@@ -57,10 +57,10 @@ def read_matrix(path):
         rows.append((key, title, cells[1]))
         details[key] = {"baseline_viewport": cells[2], "theme": cells[3], "source": cells[4]}
     expected = [f"SM-{n:02d}" for n in range(1, 136)]
-    if len(rows) == 159:
-        expected = [f"SM-{n:02d}" for n in range(1, 160)]
+    if len(rows) in (159,191):
+        expected = [f"SM-{n:02d}" for n in range(1,len(rows)+1)]
     if [row[0] for row in rows] != expected:
-        raise ValueError(f"{path}: expected an ordered SM-01–135 or SM-01–159 matrix")
+        raise ValueError(f"{path}: expected an ordered SM-01–135, SM-01–159 or SM-01–191 matrix")
     return {key: {"title": title.strip(), "trigger": trigger.strip(), **details[key]} for key, title, trigger in rows}
 
 
@@ -101,7 +101,7 @@ class Prototype:
         return json.loads(line)
 
     def capture(self, n, output):
-        mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 159 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
+        mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 191 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
         self.process.stdin.write(json.dumps(dict(id=n, mode=mode, output=str(output))) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
@@ -339,6 +339,7 @@ def capture_mac(n, binary, data, output, foreground=False):
                 lambda: run([str(ROOT / 'scripts/dev-mac.sh'), 'activate'], env), env)
         return result.removeprefix("OK ")
 
+    dev.capture_output = output
     dev.resources = resources
     dev.capture_native_panel = lambda destination: capture_native_panel_from_desktop(dev, destination, env)
     dev.capture_native_window = lambda destination: capture_native_window_from_desktop(dev, destination, env)
@@ -442,6 +443,8 @@ def capture_mac(n, binary, data, output, foreground=False):
             elif actual == tuple(pixels * 2 for pixels in SIZE):
                 run(["sips", "-z", "900", "1400", str(output)])
             verification = dev.after_capture()
+            if isinstance(verification, dict) and verification.get('transient_frame'):
+                capture_method = verification['capture_method']
         except Exception as error:
             evidence = {"commands": commands.copy()}
             for name in ("state", "dialogs", "sftp", "rd", "ui-menu-info", "ui-windows", "hier 18"):
@@ -512,10 +515,12 @@ fi
 def app_blocker(n, target):
     from native import MAC, MAC_BLOCKED, MAC_NATIVE_EQUIVALENTS, LINUX, LINUX_ACTIONS
 
-    if 136 <= n <= 159:
+    if n in (25,26,28,30,31,32,119):
+        return "99ea8d6 已明确退役此界面，不再截图旧入口"
+    if 136 <= n <= 191:
         if target == "macos":
             return None if n % 2 == 0 else "基线指定 Linux；本轮仅执行 macOS 场景"
-        return "Known Hosts Linux 新场景本轮未执行"
+        return "Linux 新场景本轮未执行"
     if n in ANDROID and not (target == "macos" and n in MAC_NATIVE_EQUIVALENTS):
         return "基线要求 Android 原生界面，当前为桌面 APP"
     if (n, target) in {(1, "linux"), (2, "macos")}:
