@@ -97,6 +97,8 @@
 
 **需求详情**
 - 完整 VT 终端仿真（C 实现）：xterm-256color/truecolor、备用屏、鼠标上报、bracketed paste、OSC 8 超链接、OSC 52 剪贴板（可开关）、Unicode/emoji/CJK 宽字符、连字字体可选。
+- **三端终端网格契约（macOS / Linux / Android，Local / SSH / 共享观看端共用）**：文字横向位置必须由共享 VT 的列号与单元格宽度确定，不能把整行交给文本排版器后用字体自然 advance 累加定位。ASCII 占 1 格，CJK 等宽字符按 VT 占 2 格，组合附加符留在原单元格，宽字符的续格不重复绘制；emoji/字体回退、粗体/斜体及可选连字不得改变后续列、光标、选择和鼠标命中的网格位置。回退字形在分配格宽内适配，不能挤动或覆盖相邻列。
+- Tab（HT）由 VT 按当前制表位推进（初始每 8 列，支持应用修改），渲染层保留其跳过的空格，不自行按像素/段落 Tab 排版。绝对列定位、空格补齐、字号变化、分屏缩放及 Retina/普通屏切换均遵循同一网格；本地工具收到的 PTY 行列数应与实际可见网格一致。不得为修复显示而改写 shell 输出、替换 Tab、强制 `ls` 列数或覆盖用户 locale。
 - 多 Tab；Tab 内可水平/垂直分屏成 **Workspace**（对应截图 12/13/14）；分屏支持 **Broadcast** 输入广播（带醒目边框标识）。Workspace Tab 本身不显示 Broadcast/监控操作；桌面端对应 pane header 提供共享、监控、重连按钮，默认隐藏，仅在该 pane hover 或其内部按钮键盘 `focus-visible` 时显示；Android Workspace 保留顶部 Broadcast 按钮，pane header 不显示这些按钮。
 - 滚动回看（默认 10,000 行可配）、字体/字号/主题（内置暗色如截图、亮色、Solarized 等）、透明度。
 - 命令自动补全（Beta，基于历史与远端 PATH 提示，默认关闭）；入口位于“外观与终端”设置页，不恢复终端右侧助手栏。
@@ -117,6 +119,7 @@
 5. 标签栏三种模式与设置值一致，Vault/SFTP 多标签始终图标化；点击 `+` 进入完整 New Tab 页面。
 6. 桌面 Workspace pane header 的共享/监控/重连按钮默认不可见，仅对应 pane hover 或内部按钮键盘 `focus-visible` 时可见；Android Workspace 顶部保留 Broadcast，pane header 不显示这些按钮。
 7. 标签宽度/间距动画时长为 240–300ms，Tab 操作组仅 hover 显示；开启 reduced-motion 后不播放非必要动画。
+8. 三端以相同 PTY 列数、locale 和文件集合执行 `ls -C`（包含中英文、带空格文件名），各行同列起点必须对齐；不同窗口宽度导致列数或排列改变属于正常行为。另用 `printf 'a\t\t|\r\n沙箱检测流量\t|\r\n中文ab\t\t|\r\né\t\t|\r\n'` 等价的 UTF-8 字节夹具验证四行 `|` 都落在第 17 个单元格（零起始列 16），并覆盖 emoji、组合字符、SGR 样式切换、非默认制表位、绝对列定位、字号 10/13/20 与 1×/2× 渲染。每个平台须同时验证 VT 列坐标和实际字形像素，不能只检查字符串内容；输入、光标、选择/复制不因排版修复而改变。
 
 ### FR-04 本地终端（Local）P0
 

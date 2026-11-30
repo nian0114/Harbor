@@ -21,9 +21,17 @@ struct VCell {
 
 /// 一行的已布局内容：背景 run 矩形 + 文本 run（CTLine）。
 struct RowLayout {
+    struct TextSpan {
+        var text: String
+        var column: Int
+        var cells: Int
+        var line: CTLine
+        var x: CGFloat
+        var scaleX: CGFloat
+    }
     struct Run {
         var x: CGFloat
-        var line: CTLine
+        var spans: [TextSpan]
         var text: NSAttributedString
         var underline: Int   // 0 none 1 single 2 double 3 curly
         var strike: Bool
@@ -223,7 +231,8 @@ final class TerminalView: NSView, NSTextInputClient {
                 "renderedRuns":(0..<visible).flatMap { row -> [[String:Any]] in
                     guard grid.indices.contains(row) else { return [] }
                     return layoutRow(grid[row],visRow:row,hash:0).runs.filter { !$0.text.string.trimmingCharacters(in:.whitespaces).isEmpty }.map {
-                        ["row":row,"text":$0.text.string,"foreground":color($0.color),"background":color($0.bgColor)]
+                        ["row":row,"text":$0.text.string,"foreground":color($0.color),"background":color($0.bgColor),
+                         "spans":$0.spans.map { ["text":$0.text,"column":$0.column,"cells":$0.cells,"x":$0.x,"scaleX":$0.scaleX] as [String:Any] }]
                     }
                 },
                 "findTransitionMs":0,"matchingRows":(0..<visible).compactMap { row -> [String:Any]? in
@@ -474,6 +483,7 @@ final class TerminalView: NSView, NSTextInputClient {
         var runs: [RowLayout.Run] = []
         var col = 0
         var runText = ""
+        var runCells: [(text: String, column: Int, width: Int)] = []
         var runStart = 0
         var runKey: (UInt16, Theme.RGBA, Theme.RGBA) = (0, .init(0), .init(0))
         var inRun = false
@@ -494,17 +504,46 @@ final class TerminalView: NSView, NSTextInputClient {
             else if a & UInt16(HB_ATTR_CURLY) != 0 { ul = 3 }
             let strike = a & UInt16(HB_ATTR_STRIKE) != 0
             let attr: [NSAttributedString.Key: Any] =
-                [.font: f, .foregroundColor: fg.color]
+                [.font: f, .foregroundColor: fg.color, .kern: 0, .ligature: 0]
             let ns = NSAttributedString(string: runText, attributes: attr)
+            var spans: [RowLayout.TextSpan] = []
+            func appendSpan(_ text: String, column: Int, cells: Int) {
+                let shaped = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attr))
+                let advance = CGFloat(CTLineGetTypographicBounds(shaped, nil, nil, nil))
+                let reserved = CGFloat(cells) * geom.cellW
+                let scale = advance > reserved && advance > 0 ? reserved / advance : 1
+                spans.append(.init(text: text, column: column, cells: cells, line: shaped,
+                    x: geom.padX + CGFloat(column) * geom.cellW + max(0, (reserved - advance * scale) / 2), scaleX: scale))
+            }
+            // Keep the common fixed-pitch ASCII path batched. Shape fallback
+            // graphemes separately and anchor the next span to its VT column;
+            // CoreText's natural CJK/emoji advances cannot move later cells.
+            var ascii = "", asciiStart = 0
+            func flushASCII() {
+                guard !ascii.isEmpty else { return }
+                appendSpan(ascii, column: asciiStart, cells: ascii.utf8.count)
+                ascii = ""
+            }
+            for cell in runCells {
+                if f.isFixedPitch, cell.width == 1, cell.text.utf8.count == 1,
+                   let byte = cell.text.utf8.first, (32...126).contains(byte) {
+                    if ascii.isEmpty { asciiStart = cell.column }
+                    ascii += cell.text
+                } else {
+                    flushASCII()
+                    appendSpan(cell.text, column: cell.column, cells: cell.width)
+                }
+            }
+            flushASCII()
             let bgRect = geom.cellRect(row: visRow, col: runStart,
                                        width: wCells)
             runs.append(RowLayout.Run(
-                x: x, line: CTLineCreateWithAttributedString(ns),
+                x: x, spans: spans,
                 text: ns,
                 underline: ul, strike: strike, color: fg,
                 bgRect: bgRect, hasBG: hasBG || selCovered(runStart, wCells, visRow),
                 bgColor: bgc))
-            runText = ""; inRun = false
+            runText = ""; runCells = []; inRun = false
         }
         while col < line.count {
             let cell = line[col]
@@ -526,6 +565,7 @@ final class TerminalView: NSView, NSTextInputClient {
             if inRun && (key != runKey) { flush() }
             if !inRun { runStart = col; runKey = key; inRun = true }
             runText += s
+            runCells.append((s, col, w))
             col += w
         }
         flush()
@@ -593,13 +633,16 @@ final class TerminalView: NSView, NSTextInputClient {
             }
         }
         for run in lay.runs {
-            ctx.saveGState()
-            ctx.translateBy(x: run.x, y: geom.baselineY(row: visRow))
-            ctx.scaleBy(x: 1, y: -1)
-            ctx.textMatrix = .identity
-            ctx.textPosition = .zero
-            CTLineDraw(run.line, ctx)
-            ctx.restoreGState()
+            for span in run.spans {
+                ctx.saveGState()
+                ctx.clip(to: geom.cellRect(row: visRow, col: span.column, width: span.cells))
+                ctx.translateBy(x: span.x, y: geom.baselineY(row: visRow))
+                ctx.scaleBy(x: span.scaleX, y: -1)
+                ctx.textMatrix = .identity
+                ctx.textPosition = .zero
+                CTLineDraw(span.line, ctx)
+                ctx.restoreGState()
+            }
             if run.underline > 0 || run.strike {
                 run.color.color.setStroke()
                 let r = run.bgRect

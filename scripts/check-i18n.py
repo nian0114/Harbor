@@ -12,6 +12,10 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/TerminalGridAlignmentTests.swift', '沙箱检测流量',
+     'raw UTF-8 VT fixture; translating filenames would change terminal columns'),
+    ('macos/Tests/HarborAppTests/TerminalGridAlignmentTests.swift', '中文🙂',
+     'raw CJK/emoji VT fixture for font fallback and application tab stops'),
     ('core/src/session.c', '"密码"',
      'secret-prompt detection keyword, matched against terminal text'),
     ('core/src/session.c', '"口令"',

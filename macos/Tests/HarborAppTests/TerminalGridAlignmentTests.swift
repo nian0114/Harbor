@@ -1,0 +1,88 @@
+import AppKit
+import CHarbor
+import XCTest
+@testable import Harbor
+
+final class TerminalGridAlignmentTests: XCTestCase {
+    private func feed(_ text: String, to vt: OpaquePointer) {
+        text.withCString { hb_vt_feed(vt,$0,text.utf8.count) }
+    }
+    private func bitmap(_ term: TerminalView, scale: Int) throws -> NSBitmapImageRep {
+        let ctx = try XCTUnwrap(CGContext(data:nil,width:Int(term.bounds.width)*scale,
+            height:Int(term.bounds.height)*scale,bitsPerComponent:8,bytesPerRow:0,
+            space:try XCTUnwrap(CGColorSpace(name:CGColorSpace.sRGB)),
+            bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.translateBy(x:0,y:term.bounds.height*CGFloat(scale)); ctx.scaleBy(x:CGFloat(scale),y:-CGFloat(scale))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext:ctx,flipped:true)
+        term.draw(term.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        let result = NSBitmapImageRep(cgImage:try XCTUnwrap(ctx.makeImage()))
+        if let path = ProcessInfo.processInfo.environment["HARBOR_COMPONENT_SHOTS"] {
+            try FileManager.default.createDirectory(atPath:path,withIntermediateDirectories:true)
+            try result.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:path).appendingPathComponent("grid-\(Int(term.fontSize))-\(scale)x.png"))
+        }
+        return result
+    }
+    func testTabsAfterCJKAndCombiningTextKeepTheSameColumn() throws {
+        let vt = try XCTUnwrap(hb_vt_new(6,80,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:800,height:240)
+        let text = "a\t|next\r\n沙箱检测流量\t\t|next\r\n中文ab\t|next\r\ne\u{301}\t|next"
+        text.withCString { hb_vt_feed(vt,$0,text.utf8.count) }
+        for row in 0..<4 {
+            let layout = try XCTUnwrap(term.renderedRow(row))
+            let span = try XCTUnwrap(layout.runs.flatMap(\.spans).first { $0.text.contains("|") })
+            let index = (span.text as NSString).range(of:"|").location
+            let actual = span.x + CTLineGetOffsetForStringIndex(span.line,index,nil) * span.scaleX
+            let column = row == 1 ? 24 : 8
+            XCTAssertEqual(actual,term.padX+CGFloat(column)*term.cellSizePx().width,accuracy:0.01,"VT column must determine the marker position on row \(row)")
+        }
+    }
+    func testMixedFilenameColumnsHaveIdenticalMarkerPixelsAtEverySizeAndScale() throws {
+        let vt = try XCTUnwrap(hb_vt_new(6,80,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:1000,height:360)
+        feed("\u{1b}[?25la\t\t|\r\n沙箱检测流量\t|\r\n中文ab\t\t|\r\ne\u{301}\t\t|\r\n🙂\t\t|",to:vt)
+        for size: CGFloat in [10,13,20] {
+            term.fontSize = size
+            for scale in [1,2] {
+                let image = try bitmap(term,scale:scale), cell = term.cellSizePx()
+                let x0 = Int(floor((term.padX+16*cell.width)*CGFloat(scale)))
+                let x1 = Int(ceil((term.padX+17*cell.width)*CGFloat(scale)))
+                func pixels(_ row:Int) -> [Int] {
+                    var values: [Int] = [], pixel = [Int](repeating:0,count:4)
+                    let y0 = Int((term.padY+CGFloat(row)*cell.height)*CGFloat(scale))
+                    for y in y0..<(y0+Int(cell.height)*scale) {
+                        for x in x0..<x1 { image.getPixel(&pixel,atX:x,y:y); values += pixel }
+                    }
+                    return values
+                }
+                let reference = pixels(0)
+                XCTAssertGreaterThan(Set(reference).count,4,"The reference must contain visible marker ink")
+                for row in 1..<5 { XCTAssertEqual(pixels(row),reference,"Actual marker pixels drift at size \(size), scale \(scale), row \(row)") }
+            }
+        }
+    }
+    func testStylesFallbackFontsAndApplicationTabStopsDoNotMoveFollowingCells() throws {
+        let vt = try XCTUnwrap(hb_vt_new(6,80,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:900,height:300)
+        feed("\u{1b}[3g\u{1b}[6G\u{1b}H\r中\t|\r\n\u{1b}[1;3m中文🙂e\u{301}\u{1b}[0m\u{1b}[25G|",to:vt)
+        let generation = hb_vt_generation(vt)
+        for font in ["SF Mono","Menlo","Helvetica"] {
+            term.fontName = font
+            for (row,column) in [(0,5),(1,24)] {
+                let spans = try XCTUnwrap(term.renderedRow(row)).runs.flatMap(\.spans)
+                let marker = try XCTUnwrap(spans.first { $0.text.contains("|") })
+                let offset = (marker.text as NSString).range(of:"|").location
+                XCTAssertEqual(marker.column+offset,column)
+                XCTAssertGreaterThanOrEqual(marker.x,term.padX+CGFloat(marker.column)*term.cellSizePx().width-0.01)
+                XCTAssertLessThanOrEqual(CGFloat(CTLineGetTypographicBounds(marker.line,nil,nil,nil))*marker.scaleX,CGFloat(marker.cells)*term.cellSizePx().width+0.01)
+            }
+        }
+        var cell = hb_cell(); XCTAssertTrue(hb_vt_get_cell(vt,0,0,&cell)); XCTAssertEqual(cell.width,2)
+        XCTAssertTrue(hb_vt_get_cell(vt,0,1,&cell)); XCTAssertEqual(cell.width,0)
+        XCTAssertEqual(hb_vt_generation(vt),generation,"Rendering must not rewrite VT content or cursor state")
+    }
+}
