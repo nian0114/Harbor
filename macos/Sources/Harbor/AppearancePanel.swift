@@ -521,9 +521,11 @@ final class AppearancePanel: NSView {
     }
     private func refreshShortcutButtons() { refreshShortcuts() }
     func refreshShortcuts() {
-        for s in settings.subviews.compactMap({ $0 as? ShortcutCapButton }) {
-            s.refreshTitle()
+        func refresh(_ view: NSView) {
+            (view as? ShortcutCapButton)?.refreshTitle()
+            view.subviews.forEach(refresh)
         }
+        refresh(settings)
     }
     @objc private func trayChanged(_ b: NSButton) {
         v.setSettingsBool("close_to_tray", b.state == .on)
@@ -639,16 +641,20 @@ private final class AppearanceSettingsView: NSView {
 /// 点击进入捕获态：按新组合提交；Esc 取消；Backspace/Delete 禁用
 /// （同 linux hb-shortcuts.c 语义）。修饰键顺序 ⌃⌥⇧⌘。
 final class ShortcutCapButton: NSButton {
+    private static weak var capturing: ShortcutCapButton?
     let idx: Int
     private var monitor: Any?
+    private var windowObservers: [NSObjectProtocol] = []
     init(idx: Int) {
         self.idx = idx
         super.init(frame: .zero)
         target = self; action = #selector(beginCapture)
+        setAccessibilityIdentifier("shortcut-capture-\(idx)")
         refreshTitle()
     }
     required init?(coder: NSCoder) { fatalError() }
     func refreshTitle() {
+        guard monitor == nil else { return }
         let r = ShortcutKit.shared.rows[idx]
         title = ShortcutTable.label(key: r.key, mods: r.mods)
     }
@@ -664,10 +670,22 @@ final class ShortcutCapButton: NSButton {
         90: "f20",
     ]
     @objc private func beginCapture() {
+        Self.capturing?.endCapture()
+        guard let window, !isHiddenOrHasHiddenAncestor else { return }
+        Self.capturing = self
         title = L("按下新的快捷键…")
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window,
+                queue: .main) { [weak self] _ in self?.endCapture() })
+        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) {
             [weak self] e in
             guard let self else { return e }
+            guard !self.isHiddenOrHasHiddenAncestor, self.window != nil else {
+                self.endCapture(); return e
+            }
+            guard e.window === self.window || (e.window == nil && NSApp.keyWindow === self.window) else { return e }
+            guard e.type == .keyDown else { self.endCapture(); return e }
             let mods = e.modifierFlags.intersection(
                 [.command, .shift, .option, .control])
             var m: UInt = 0
@@ -697,11 +715,28 @@ final class ShortcutCapButton: NSButton {
         }
     }
     private func endCapture() {
+        guard monitor != nil else { return }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        windowObservers = []
+        if Self.capturing === self { Self.capturing = nil }
         // 冲突解绑可能影响其它行 → 全量刷新标题
-        (superview as? AppearancePanel)?.refreshShortcuts()
-        if superview == nil { refreshTitle() }
+        refreshTitle()
+        var ancestor = superview
+        while let view = ancestor {
+            if let panel = view as? AppearancePanel { panel.refreshShortcuts(); break }
+            ancestor = view.superview
+        }
+    }
+    override func viewDidHide() { super.viewDidHide(); endCapture() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { endCapture() }
+    }
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 }
 

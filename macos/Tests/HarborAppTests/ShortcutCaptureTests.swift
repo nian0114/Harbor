@@ -1,0 +1,71 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class ShortcutCaptureTests: XCTestCase {
+    private var saved: [String] = []
+    override func setUp() {
+        _ = NSApplication.shared
+        saved = WatchSettings.strv("shortcuts_macos")
+        ShortcutKit.shared.resetAll()
+    }
+    override func tearDown() {
+        WatchSettings.save("shortcuts_macos", strv: saved); ShortcutKit.shared.reload()
+    }
+    private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    private func mount() -> (NSWindow, AppearancePanel, [ShortcutCapButton]) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let page = AppearancePanel(); window.contentView = page
+        window.makeKeyAndOrderFront(nil)
+        return (window, page, descendants(page).compactMap { $0 as? ShortcutCapButton })
+    }
+    private func begin(_ button: ShortcutCapButton) {
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("beginCapture"), to: button, from: nil))
+    }
+    private func key(_ code: UInt16, _ text: String, in window: NSWindow,
+                     flags: NSEvent.ModifierFlags = []) throws {
+        NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: text,
+            charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
+    }
+    func testEscapeAndConflictRefreshTheActualNestedRows() throws {
+        let (window, page, buttons) = mount(); defer { window.close() }
+        let palette = try XCTUnwrap(buttons.first { $0.idx == 0 })
+        let find = try XCTUnwrap(buttons.first { $0.idx == 1 })
+        begin(palette); try key(53, "\u{1b}", in: window)
+        XCTAssertEqual(palette.title, "⌘K")
+        begin(palette); try key(3, "f", in: window, flags: .command)
+        XCTAssertEqual(palette.title, "⌘F")
+        XCTAssertEqual(find.title, L("已禁用"))
+        XCTAssertEqual(ShortcutKit.shared.rows[0].key, "f")
+        XCTAssertEqual(ShortcutKit.shared.rows[1].key, "")
+        XCTAssertTrue(descendants(page).compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(L("在终端中查找…")) })
+    }
+    func testOnlyOneButtonCapturesAndHiddenControlsDoNotStealFurtherKeys() throws {
+        let (window, _, buttons) = mount(); defer { window.close() }
+        let first = buttons[0], second = buttons[1]
+        begin(first); begin(second)
+        XCTAssertEqual(first.title, "⌘K")
+        try key(53, "\u{1b}", in: window)
+        XCTAssertEqual(second.title, "⌘F")
+        begin(first); first.isHidden = true
+        try key(0, "a", in: window, flags: .command)
+        XCTAssertEqual(ShortcutKit.shared.rows[0].key, "k")
+        first.isHidden = false; XCTAssertEqual(first.title, "⌘K")
+    }
+    func testCaptureDoesNotApplyKeysFromAnotherWindow() throws {
+        let (window, _, buttons) = mount(); defer { window.close() }
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false; defer { other.close() }
+        begin(buttons[0]); try key(0, "a", in: other, flags: .command)
+        XCTAssertEqual(ShortcutKit.shared.rows[0].key, "k")
+        try key(53, "\u{1b}", in: window)
+        XCTAssertEqual(buttons[0].title, "⌘K")
+    }
+}
