@@ -131,7 +131,7 @@ def capture_prototype_connection(out):
     root = Path(__file__).resolve().parents[2]
     out = Path(out);out.mkdir(parents=True,exist_ok=True)
     requests = [{'id':number, 'mode':'mac','output':str(out/('MAC-SSH-'+name+'.png')), 'inspectConnection':True}
-                for number,name in ((146,'shown'),(147,'hidden'))]
+                for number,name in (('extra-connect-shown','shown'),('extra-connect-hidden','hidden'))]
     process = subprocess.run(['node',str(root/'scripts/capture-ui-diff/prototype.mjs'),
         '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',str(root),'headless'],
         input='\n'.join(json.dumps(r) for r in requests+[{'quit':True}])+'\n',capture_output=True,text=True,timeout=60)

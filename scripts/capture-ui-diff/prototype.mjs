@@ -128,7 +128,7 @@ try {
         }
         if(!loaded)throw Error('narrow prototype iframe did not load');
       }
-      await evaluate(`(${recipes})({id:${request.id},mode:${JSON.stringify(request.mode)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
       if (request.openNotifications) await evaluate(`document.querySelector("#bellBtn").click()`,frameContext);
       if (request.inspectFind) {
         await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
@@ -137,6 +137,10 @@ try {
           const box = await evaluate(`(() => { const r=document.querySelectorAll('.find-bar .icon-btn')[${request.hoverFind}].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`,frameContext);
           await call('Input.dispatchMouseEvent',{type:'mouseMoved',...box});
         }
+      }
+      if ([156,157].includes(request.id)) {
+        const box=await evaluate(`(() => {const c=[...document.querySelectorAll('.known-card')].find(x=>x.textContent.includes('10.88.2.11'));const r=c.getBoundingClientRect();return {x:r.x+80,y:r.y+r.height/2};})()`,frameContext);
+        await call('Input.dispatchMouseEvent',{type:'mouseMoved',...box});
       }
       await evaluate('document.fonts.ready',frameContext);
       await evaluate(finishAnimations,frameContext);

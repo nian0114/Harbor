@@ -45,7 +45,7 @@ MAC = {
     41: section(2, "click fwd-new", "wait-view ForwardForm", sheet=True),
     42: section(3, "seed-snippet", "dialog-fill snip-search Harbor"),
     43: section(3, "seed-snippet", "click snip-edit-{snippet}", "wait-dialog snip-edit", sheet=True),
-    44: section(4, "click known-import", "wait-open-panel"),
+    44: section(4, "ui-click id=known-more", "ui-click text=从文件导入…", "wait-open-panel"),
     46: (*SSH_LOG, "verify-log-export", "click logs-csv", "wait-save-panel"),
     47: ("seed-hosts", "tab-sel 1", "wait-view HostItem"),
     49: (*SFTP, "local-pane 0 left", "local-pane 1 right"),
@@ -76,7 +76,7 @@ MAC = {
     97: section(1, "seed-key", f"dialog-fill kc-search {NO_MATCH}"),
     98: section(2, "seed-forward", f"dialog-fill fwd-search {NO_MATCH}"),
     99: section(3, "seed-snippet", f"dialog-fill snip-search {NO_MATCH}"),
-    100: section(4, f"dialog-fill known-search {NO_MATCH}", "wait-toast-idle"),
+    100: section(4, "ui-click id=known-search-toggle", f"dialog-fill known-search {NO_MATCH}", "wait-toast-idle"),
     101: (*SSH_LOG, f"dialog-fill logs-search {NO_MATCH}", "wait-toast-idle"),
     102: section(6),
     112: (*LOCAL, "seed-variable", "snip-send {snippet}", "sheet"),
@@ -102,7 +102,7 @@ MAC.update({
     89: ("ssh-fixture", "trust-fixture", "select-sidebar 2", "seed-forward-real", "fwd-sw 0 on",
          "wait-forward-listening", "delete-forward", "wait-dialog fwd-del", "sheet"),
     90: (*section(3), "seed-snippet", "delete-snippet", "wait-dialog snip-del", "sheet"),
-    91: (*section(4), "seed-known", "click known-del", "wait-dialog known-del", "sheet"),
+    91: (*section(4), "seed-known", "ui-click id=known-view-toggle", "click known-del", "wait-dialog known-del", "sheet"),
     95: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 delete", "wait-dialog sftp-deldir", "sheet"),
     113: (*section(1), "seed-key", "copy-key", "wait-view SftpToast"),
     116: (*LOCAL, "task-with-watch-off", "verify-no-notification"),
@@ -128,7 +128,7 @@ MAC.update({
     82: ("click hosts-import", "wait-native-menu"),
     109: section(1, "click kc-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
     110: section(3, "click snip-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
-    111: section(4, "click known-import", "wait-open-panel"),
+    111: section(4, "ui-click id=known-import", "wait-dialog known-import"),
     122: ("click hosts-import", "wait-native-menu", "menu-pick 导出 JSON…", "wait-save-panel"),
     123: section(1, "seed-key", "click kc-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-2", "wait-save-panel"),
     124: section(2, "seed-forward", "click fwd-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-3", "wait-save-panel"),
@@ -156,6 +156,8 @@ MAC_BLOCKED = dict.fromkeys(
 
 
 def fixture_provenance(n):
+    if 136 <= n <= 159:
+        return [{"scope":"Known Hosts desktop redesign; isolated real Vault records and import parser; no sync service"}]
     steps = MAC[n]
     fixtures = []
     if n == 79:
@@ -194,6 +196,9 @@ def wait_state(dev, command, predicate, timeout=6):
 
 
 def mac_recipe(n, dev, data):
+    if 136 <= n <= 159:
+        from known_extras import prepare_known_scene
+        return prepare_known_scene(n, dev, data)
     variables = {}
     dev.after_capture = lambda: verify_mac_behavior(n, dev, data, variables)
     def object_id(raw):

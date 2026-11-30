@@ -9,8 +9,8 @@ def capture_prototype_account(out):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     requests = [
-        {'id': 136, 'mode': 'mac', 'output': str(out / 'MAC-RECOVERY-01.png')},
-        {'id': 137, 'mode': 'mac', 'output': str(out / 'MAC-ACCOUNT-LOGIN-01.png')},
+        {'id': 'extra-account-recovery', 'mode': 'mac', 'output': str(out / 'MAC-RECOVERY-01.png')},
+        {'id': 'extra-account-login', 'mode': 'mac', 'output': str(out / 'MAC-ACCOUNT-LOGIN-01.png')},
     ]
     process = subprocess.run([
         'node', str(root / 'scripts/capture-ui-diff/prototype.mjs'),
