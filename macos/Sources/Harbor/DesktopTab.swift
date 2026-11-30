@@ -1124,19 +1124,34 @@ final class DesktopTab: TermTab, ConnDelegate {
         for (i, s) in DesktopTab.stages.enumerated() {
             dots[i].stringValue = "○\n" + s
         }
+        if let scroll = stageView as? NSScrollView {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
     }
 
     private func buildStageView() {
-        let v = NSView()
+        let stageScroll = NSScrollView()
+        stageScroll.setAccessibilityIdentifier("rd-stage-scroll")
+        stageScroll.drawsBackground = false
+        stageScroll.hasVerticalScroller = true
+        stageScroll.autohidesScrollers = true
+        stageScroll.translatesAutoresizingMaskIntoConstraints = false
+        let v = FlippedView()
         v.wantsLayer = true
         v.layer?.hbBg = "page"
         v.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(v)
+        stageScroll.documentView = v
+        view.addSubview(stageScroll)
         NSLayoutConstraint.activate([
-            v.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            v.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            v.topAnchor.constraint(equalTo: view.topAnchor),
-            v.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stageScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            stageScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stageScroll.topAnchor.constraint(equalTo: view.topAnchor),
+            stageScroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            v.leadingAnchor.constraint(equalTo: stageScroll.contentView.leadingAnchor),
+            v.topAnchor.constraint(equalTo: stageScroll.contentView.topAnchor),
+            v.widthAnchor.constraint(equalTo: stageScroll.contentView.widthAnchor),
+            v.heightAnchor.constraint(greaterThanOrEqualTo: stageScroll.contentView.heightAnchor),
         ])
         let tile = NSView()
         tile.wantsLayer = true
@@ -1198,21 +1213,22 @@ final class DesktopTab: TermTab, ConnDelegate {
         ed.textColor = .secondaryLabelColor
         ed.translatesAutoresizingMaskIntoConstraints = false
         ed.setAccessibilityIdentifier("rd-err-details")
-        let retryB = NSButton(title: L("重试"), target: self,
-                              action: #selector(retry))
-        retryB.bezelStyle = .rounded
+        let retryB = HBtn(L("重试"), style: .primary)
+        retryB.target = self; retryB.action = #selector(retry)
         retryB.translatesAutoresizingMaskIntoConstraints = false
         retryB.setAccessibilityIdentifier("rd-retry")
-        let editB = NSButton(title: L("编辑主机"), target: self,
-                             action: #selector(editHost))
-        editB.bezelStyle = .rounded
+        let editB = HBtn(L("编辑主机"))
+        editB.target = self; editB.action = #selector(editHost)
         editB.translatesAutoresizingMaskIntoConstraints = false
         editB.setAccessibilityIdentifier("rd-edit-host")
-        let closeB = NSButton(title: L("关闭"), target: self,
-                              action: #selector(closeSelf))
-        closeB.bezelStyle = .rounded
+        let closeB = HBtn(L("关闭"))
+        closeB.target = self; closeB.action = #selector(closeSelf)
         closeB.translatesAutoresizingMaskIntoConstraints = false
         closeB.setAccessibilityIdentifier("rd-close")
+        for button in [retryB, editB, closeB] {
+            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width + 28)).isActive = true
+        }
         [et, ed, retryB, editB, closeB].forEach { err.addSubview($0) }
         errTitleL = et; errDetailL = ed; stageErrCard = err
         [tile, nameL, sub, steps, card, err].forEach { v.addSubview($0) }
@@ -1221,6 +1237,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             tile.topAnchor.constraint(equalTo: v.topAnchor, constant: 40),
             nameL.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
             nameL.topAnchor.constraint(equalTo: tile.topAnchor, constant: 3),
+            nameL.trailingAnchor.constraint(lessThanOrEqualTo: tile.leadingAnchor, constant: 430),
             sub.leadingAnchor.constraint(equalTo: nameL.leadingAnchor),
             sub.topAnchor.constraint(equalTo: nameL.bottomAnchor,
                                      constant: 2),
@@ -1247,10 +1264,10 @@ final class DesktopTab: TermTab, ConnDelegate {
             err.topAnchor.constraint(equalTo: card.bottomAnchor,
                                      constant: 10),
             err.widthAnchor.constraint(equalToConstant: 430),
-            err.heightAnchor.constraint(equalToConstant: 120),
+            err.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
             err.bottomAnchor.constraint(lessThanOrEqualTo:
-                v.bottomAnchor, constant: -10),
-            et.topAnchor.constraint(equalTo: err.topAnchor, constant: 10),
+                v.bottomAnchor, constant: -24),
+            et.topAnchor.constraint(equalTo: err.topAnchor, constant: 16),
             et.leadingAnchor.constraint(equalTo: err.leadingAnchor,
                                         constant: 12),
             et.trailingAnchor.constraint(equalTo: err.trailingAnchor,
@@ -1260,19 +1277,25 @@ final class DesktopTab: TermTab, ConnDelegate {
                                         constant: 12),
             ed.trailingAnchor.constraint(equalTo: err.trailingAnchor,
                                          constant: -12),
-            ed.heightAnchor.constraint(lessThanOrEqualToConstant: 40),
+            ed.bottomAnchor.constraint(equalTo: retryB.topAnchor, constant: -16),
             retryB.leadingAnchor.constraint(equalTo: ed.leadingAnchor),
             retryB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
-                                           constant: -8),
+                                           constant: -16),
             editB.leadingAnchor.constraint(equalTo:
                 retryB.trailingAnchor, constant: 8),
             editB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
-                                          constant: -8),
+                                          constant: -16),
+            editB.trailingAnchor.constraint(lessThanOrEqualTo: closeB.leadingAnchor, constant: -8),
             closeB.trailingAnchor.constraint(equalTo: err.trailingAnchor,
                                              constant: -12),
             closeB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
-                                           constant: -8),
+                                           constant: -16),
         ])
+        // Prefer the natural document height, while allowing a short log to
+        // fill the viewport. Long diagnostics expand the document, not clip it.
+        let documentBottom = v.bottomAnchor.constraint(equalTo: err.bottomAnchor, constant: 24)
+        documentBottom.priority = .defaultHigh
+        documentBottom.isActive = true
         for (i, d) in dots.enumerated() {
             d.translatesAutoresizingMaskIntoConstraints = false
             d.centerXAnchor.constraint(equalTo: steps.leadingAnchor,
@@ -1281,7 +1304,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             d.centerYAnchor.constraint(equalTo: steps.centerYAnchor)
                 .isActive = true
         }
-        stageView = v
+        stageView = stageScroll
     }
 
     private func buildDesktop() {
@@ -1436,23 +1459,29 @@ final class DesktopTab: TermTab, ConnDelegate {
         discOv.layer?.cornerRadius = 8
         discOv.translatesAutoresizingMaskIntoConstraints = false
         discOv.isHidden = true
-        discLbl = NSTextField(labelWithString: L("连接中断"))
+        discLbl = NSTextField(wrappingLabelWithString: L("连接中断"))
+        discLbl.alignment = .center
         discLbl.textColor = .white
         discLbl.font = .systemFont(ofSize: 13)
         discLbl.translatesAutoresizingMaskIntoConstraints = false
         discLbl.setAccessibilityIdentifier("rd-disc")
-        let reB = NSButton(title: L("立即重连"), target: self,
-                           action: #selector(discReconnect))
-        reB.bezelStyle = .rounded
+        let reB = HBtn(L("立即重连"), style: .primary)
+        reB.target = self; reB.action = #selector(discReconnect)
         reB.keyEquivalent = "\r"
+        reB.keyEquivalentModifierMask = []
         reB.translatesAutoresizingMaskIntoConstraints = false
         reB.setAccessibilityIdentifier("rd-reconnect")
-        let clB = NSButton(title: L("关闭"), target: self,
-                           action: #selector(discClose))
-        clB.bezelStyle = .rounded
+        let clB = HBtn(L("关闭"))
+        clB.target = self; clB.action = #selector(discClose)
         clB.translatesAutoresizingMaskIntoConstraints = false
         clB.setAccessibilityIdentifier("rd-disc-close")
-        [discLbl, reB, clB].forEach { discOv.addSubview($0) }
+        for button in [reB, clB] {
+            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width + 28)).isActive = true
+        }
+        let discActions = NSStackView(views: [reB, clB])
+        discActions.spacing = 8; discActions.translatesAutoresizingMaskIntoConstraints = false
+        [discLbl, discActions].forEach { discOv.addSubview($0) }
         wrap.addSubview(discOv)
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: dv.leadingAnchor),
@@ -1495,19 +1524,15 @@ final class DesktopTab: TermTab, ConnDelegate {
             dim.bottomAnchor.constraint(equalTo: wrap.bottomAnchor),
             discOv.centerXAnchor.constraint(equalTo: wrap.centerXAnchor),
             discOv.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
-            discOv.widthAnchor.constraint(equalToConstant: 260),
-            discOv.heightAnchor.constraint(equalToConstant: 100),
-            discLbl.centerXAnchor.constraint(equalTo: discOv.centerXAnchor),
+            discOv.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
+            discLbl.leadingAnchor.constraint(equalTo: discOv.leadingAnchor, constant: 16),
+            discLbl.trailingAnchor.constraint(equalTo: discOv.trailingAnchor, constant: -16),
             discLbl.topAnchor.constraint(equalTo: discOv.topAnchor,
-                                         constant: 14),
-            reB.leadingAnchor.constraint(equalTo: discOv.leadingAnchor,
-                                         constant: 40),
-            reB.bottomAnchor.constraint(equalTo: discOv.bottomAnchor,
-                                        constant: -14),
-            clB.trailingAnchor.constraint(equalTo: discOv.trailingAnchor,
-                                          constant: -40),
-            clB.bottomAnchor.constraint(equalTo: discOv.bottomAnchor,
-                                        constant: -14),
+                                         constant: 18),
+            discActions.topAnchor.constraint(equalTo: discLbl.bottomAnchor, constant: 14),
+            discActions.centerXAnchor.constraint(equalTo: discOv.centerXAnchor),
+            discActions.leadingAnchor.constraint(greaterThanOrEqualTo: discOv.leadingAnchor, constant: 16),
+            discActions.bottomAnchor.constraint(equalTo: discOv.bottomAnchor, constant: -16),
         ])
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
