@@ -887,6 +887,10 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     // ---------- 断线/重连（linux backoff 段） ----------
     private func stopBackoff() { boTimer?.invalidate(); boTimer = nil }
+    private var reconnectButton: HBtn?
+    override var stateDefaultAction: NSButton? {
+        discOv?.isHidden == false && desktopView?.isHidden == false ? reconnectButton : nil
+    }
     private func showDisc(_ text: String) {
         discLbl.stringValue = text
         discOv.isHidden = false; dim.isHidden = false
@@ -1466,6 +1470,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         discLbl.translatesAutoresizingMaskIntoConstraints = false
         discLbl.setAccessibilityIdentifier("rd-disc")
         let reB = HBtn(L("立即重连"), style: .primary)
+        reconnectButton = reB
         reB.target = self; reB.action = #selector(discReconnect)
         reB.keyEquivalent = "\r"
         reB.keyEquivalentModifierMask = []

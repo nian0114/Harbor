@@ -27,6 +27,7 @@ class TermTab: NSObject {
         }
     }
     var term: TerminalView?
+    var stateDefaultAction: NSButton? { nil }
     var onChange: (() -> Void)?
     var onExit: ((Int32) -> Void)?
     private var exitBar: NSView?
