@@ -31,6 +31,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         super.init(frame: f)
         wantsLayer = true; layer?.hbBg = "content"
         buildBar()
+        scroll.frame = NSRect(x: 0, y: 0, width: f.width, height: max(0, f.height-47))
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.setAccessibilityIdentifier("known-scroll")
         scroll.documentView = document; addSubview(scroll)
@@ -39,7 +40,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         document.addSubview(titleLabel); document.addSubview(card)
         card.translatesAutoresizingMaskIntoConstraints = false
         tableWidth = card.widthAnchor.constraint(equalToConstant: max(1, f.width-36))
-        NSLayoutConstraint.activate([tableWidth, card.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 18), card.topAnchor.constraint(equalTo: document.topAnchor, constant: 56)])
+        NSLayoutConstraint.activate([tableWidth, card.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 18), card.topAnchor.constraint(equalTo: document.topAnchor, constant: 52)])
         let icon = NSImageView(image: hbIcon("search", size: 48, tint: Theme.dyn("text2")))
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.widthAnchor.constraint(equalToConstant: 48).isActive = true; icon.heightAnchor.constraint(equalToConstant: 48).isActive = true
@@ -53,6 +54,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         empty.orientation = .vertical; empty.alignment = .centerX; empty.spacing = 10
         empty.setAccessibilityIdentifier("known-empty")
         [icon, heading, detail, clear].forEach { empty.addArrangedSubview($0) }
+        empty.frame = NSRect(x: 18, y: 92, width: max(160, f.width-36), height: 180)
         document.addSubview(empty)
         let titles = [L("主机"), L("密钥类型"), L("指纹 (SHA256)"), L("添加时间"), ""]
         for (i, id) in colIDs.enumerated() {
@@ -94,8 +96,8 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     override func layout() {
         super.layout()
-        let top = bounds.height-46
-        importButton.frame = NSRect(x: 18, y: top, width: max(72, importButton.paddedContentSize.width), height: 34)
+        let top = bounds.height-44
+        importButton.frame = NSRect(x: 18, y: top, width: max(72, importButton.paddedContentSize.width), height: 32)
         var x = bounds.width-18-30
         for button in [moreButton, sortButton, viewButton, searchButton] {
             button.frame = NSRect(x: x, y: top+2, width: 30, height: 30); x -= 34
@@ -104,19 +106,17 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         search.frame = NSRect(x: max(importButton.frame.maxX+8, x+26-min(260, max(40, x+18-importButton.frame.maxX))), y: top,
                               width: min(260, max(40, searchButton.frame.minX-8-importButton.frame.maxX-8)), height: 34)
         search.frame.origin.x = searchButton.frame.minX-8-search.frame.width
-        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height-54))
+        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height-47))
         layoutBrowser()
     }
     private func layoutBrowser() {
-        guard !layingOut else { return }; layingOut = true; defer { layingOut = false }
+        guard !layingOut, scroll.contentSize.width >= 36 else { return }; layingOut = true; defer { layingOut = false }
         let width = max(1, scroll.contentSize.width), available = max(0, width-36)
-        titleLabel.frame = NSRect(x: 20, y: 18, width: available, height: 22)
-        let y: CGFloat = 56
+        titleLabel.frame = NSRect(x: 20, y: 18, width: available, height: 18)
+        let y: CGFloat = 52
         card.isHidden = grid || filtered.isEmpty
         empty.isHidden = !filtered.isEmpty
-        if filtered.isEmpty {
-            empty.frame = NSRect(x: 18, y: y+36, width: available, height: 180)
-        }
+        empty.frame = NSRect(x: 18, y: y+36, width: max(160, available), height: 180)
         let columns = max(1, Int((available+14)/314)), cardWidth = max(0, (available-CGFloat(columns-1)*14)/CGFloat(columns))
         for (i, card) in cards.enumerated() {
             card.isHidden = !grid
@@ -150,7 +150,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let caption = dateSort == 1 ? L("日期：最新优先") : dateSort == 2 ? L("日期：最早优先") : L("按添加日期排序")
         sortButton.toolTip = caption; sortButton.setAccessibilityLabel(caption); applyFilter()
     }
-    private func clearFilters() { search.stringValue = ""; dateSort = 0; sortButton.selected = false; sortButton.toolTip = L("按添加日期排序"); applyFilter() }
+    private func clearFilters() { search.stringValue = ""; dateSort = 0; sortButton.selected = false; sortButton.toolTip = L("按添加日期排序"); sortButton.setAccessibilityLabel(L("按添加日期排序")); applyFilter() }
     @objc private func more() {
         VMenu.show(anchor: moreButton, entries: [VMenuEntry(L("从文件导入…")) { [weak self] in self?.importFile(path: nil) },
             VMenuEntry(L("导出")) { [weak self] in self?.exportFile(path: nil) },
@@ -210,24 +210,47 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard let object = items.first(where: { hb_obj_id($0).str == id }) else { return }
         let host = KnownFormat.hostDisp(hb_obj_get_str(object, "host").str), fp = hb_obj_get_str(object, "fingerprint").str
         let m = HModal(title: "Known Host", icon: "fingerprint")
+        let rows = VFlippedStack()
+        rows.orientation = .vertical; rows.alignment = .leading; rows.spacing = 0
+        m.addBody(rows)
+        var separators: [NSView] = []
         func row(_ key: String, value: NSView) {
-            let r = NSView(), label = vLabel(key, dim: true)
-            [label, value].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; r.addSubview($0) }
-            NSLayoutConstraint.activate([label.leadingAnchor.constraint(equalTo: r.leadingAnchor), label.topAnchor.constraint(equalTo: r.topAnchor), label.widthAnchor.constraint(equalToConstant: 90), value.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12), value.trailingAnchor.constraint(lessThanOrEqualTo: r.trailingAnchor), value.topAnchor.constraint(equalTo: r.topAnchor), value.bottomAnchor.constraint(equalTo: r.bottomAnchor), r.heightAnchor.constraint(greaterThanOrEqualToConstant: 28)])
-            if let pill = value as? VPill { pill.widthAnchor.constraint(equalToConstant: pill.intrinsicContentSize.width).isActive = true }
-            else { value.trailingAnchor.constraint(equalTo: r.trailingAnchor).isActive = true }
-            m.addBody(r)
+            let r = NSView(), label = vLabel(key), line = NSView()
+            label.font = .systemFont(ofSize: 12.5); label.hbText = "text3"
+            if let text = value as? NSTextField { text.alignment = .right }
+            line.wantsLayer = true; line.layer?.hbBg = "rowLine"
+            [label, value, line].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; r.addSubview($0) }
+            r.translatesAutoresizingMaskIntoConstraints = false; rows.addArrangedSubview(r)
+            NSLayoutConstraint.activate([
+                r.widthAnchor.constraint(equalTo: rows.widthAnchor), r.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+                label.leadingAnchor.constraint(equalTo: r.leadingAnchor), label.widthAnchor.constraint(equalToConstant: 90), label.centerYAnchor.constraint(equalTo: r.centerYAnchor),
+                value.trailingAnchor.constraint(equalTo: r.trailingAnchor), value.topAnchor.constraint(equalTo: r.topAnchor, constant: 9), value.bottomAnchor.constraint(equalTo: r.bottomAnchor, constant: -9),
+                line.leadingAnchor.constraint(equalTo: r.leadingAnchor), line.trailingAnchor.constraint(equalTo: r.trailingAnchor), line.bottomAnchor.constraint(equalTo: r.bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)])
+            if let pill = value as? VPill {
+                pill.widthAnchor.constraint(equalToConstant: pill.intrinsicContentSize.width).isActive = true
+                value.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 12).isActive = true
+            } else { value.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12).isActive = true }
+            separators.append(line)
         }
-        row(L("主机"), value: vWrappedLabel(host, font: .systemFont(ofSize: 13, weight: .semibold), token: "text"))
+        func text(_ value: String, mono: Bool = false, bold: Bool = false) -> NSTextField {
+            let field = NSTextField(wrappingLabelWithString: value)
+            field.font = mono ? .monospacedSystemFont(ofSize: 12.5, weight: .regular) : .systemFont(ofSize: 12.5, weight: bold ? .semibold : .regular)
+            field.hbText = "text"; field.alignment = .right
+            return field
+        }
+        row(L("主机"), value: text(host, bold: true))
+        let port = hb_obj_get_int(object, "port", 22)
+        if port != 22 { row(L("端口"), value: text(String(port))) }
         row(L("状态"), value: VPill(L("已信任"), kind: .on, dot: true))
-        row(L("密钥类型"), value: vLabel(hb_obj_get_str(object, "keytype").str, mono: true))
-        let fingerprint = vWrappedLabel(fp, font: .monospacedSystemFont(ofSize: 12.5, weight: .regular), token: "text")
+        row(L("密钥类型"), value: text(hb_obj_get_str(object, "keytype").str, mono: true))
+        let fingerprint = text(fp, mono: true)
         fingerprint.isSelectable = true; fingerprint.setAccessibilityIdentifier("known-detail-fingerprint")
         row(L("指纹 (SHA256)"), value: fingerprint)
         let added = hb_obj_get_int(object, "added", 0)
-        row(L("添加时间"), value: vLabel(added > 0 ? LogFormat.dateOnly(added) : "—"))
+        row(L("添加时间"), value: text(added > 0 ? LogFormat.dateOnly(added) : "—"))
         let sync = SyncService.shared
-        row(L("云同步"), value: vLabel(sync.state == .signedOut ? L("未登录，未同步") : sync.scopeGet("known") ? L("已开启 · E2EE") : L("未开启")))
+        row(L("云同步"), value: text(sync.state == .signedOut ? L("未登录，未同步") : sync.scopeGet("known") ? L("已开启 · E2EE") : L("未开启")))
+        separators.last?.isHidden = true
         m.addBody(vHintBox(L("指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。")))
         m.addFootBtn(L("删除"), style: .danger, icon: "trash", id: "known-detail-delete") { [weak self, weak m] in
             m?.dismiss(false) { [weak self] in self?.delEntry(id: id) }

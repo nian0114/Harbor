@@ -47,6 +47,15 @@ final class KnownBrowserTests: XCTestCase {
             for card in cards(p) { XCTAssertGreaterThanOrEqual(card.frame.minX,18);XCTAssertLessThanOrEqual(card.frame.maxX,p.bounds.width-18+0.5) }
         }
     }
+    func testZeroSizedConstructionWaitsForAnAttachedViewport() {
+        let page=KnownPage(frame:.zero)
+        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1200,height:800),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;window.contentView=page;defer { close(window) }
+        settle(page)
+        XCTAssertEqual(window.frame.size,NSSize(width:1200,height:800))
+        XCTAssertEqual(cards(page).count,4)
+        XCTAssertTrue(cards(page).allSatisfy { $0.frame.width > 300 && $0.frame.height == 66 })
+    }
     func testSearchIncludesKeyTypeAndDateAndEscapeClearsOnlyTheFilter() throws {
         let (w,p)=open();defer { close(w) }
         try button("known-search-toggle",in:p).performClick(nil);settle(p)

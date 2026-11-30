@@ -48,7 +48,7 @@ final class KnownHostCard: NSControl {
         setAccessibilityElement(true); setAccessibilityRole(.button)
         setAccessibilityIdentifier("known-card-" + id); setAccessibilityLabel(host)
         setAccessibilityHelp(L("查看指纹详情")); toolTip = L("查看指纹详情")
-        nameLabel.stringValue = host; nameLabel.font = .systemFont(ofSize: 14.5, weight: .semibold)
+        nameLabel.stringValue = host; nameLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
         nameLabel.lineBreakMode = .byTruncatingMiddle; nameLabel.toolTip = host
         tile.wantsLayer = true; tile.layer?.cornerRadius = 11; tile.layer?.hbBg = "blue"
         let icon = NSImageView(image: hbIcon("fingerprint", size: 23, tint: .white))
