@@ -443,7 +443,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     // ---------- 状态 ----------
     func setState(_ s: State) {
         state = s
-        closeActions()
+        closeActions(restoreFocus: false)
         selectView.isHidden = s != .select
         connView.isHidden = s != .conn
         browseView.isHidden = s != .browse
@@ -771,6 +771,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
 
     // ---------- 生命周期 ----------
     func teardownConn() {
+        closeActions(restoreFocus: false)
         v.cancelPendingTransfers(in: self)
         v.xferFailSession(sess, L("连接已断开"))
         transferGeneration = UUID()
@@ -905,6 +906,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         head.addSubview(fb)
         sizeBtn(fb, sm: true)
         let mb = HBtn(L("操作 ▾"), style: .ghost, sm: true)
+        mb.focusRingType = .none
         mb.target = self
         mb.action = #selector(showActions(_:))
         mb.translatesAutoresizingMaskIntoConstraints = false
@@ -936,25 +938,41 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         fr.translatesAutoresizingMaskIntoConstraints = false
         browseView.addSubview(fr)
         filterRow = fr
+        let box = ModalFieldBox()
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.setAccessibilityIdentifier("sftp-filterbox-\(side)")
+        fr.addSubview(box)
+        filterEntry.isBordered = false
+        filterEntry.drawsBackground = false
+        filterEntry.focusRingType = .none
+        filterEntry.font = .systemFont(ofSize: 13)
+        filterEntry.textColor = Theme.dyn("text")
         filterEntry.placeholderString = L("过滤文件名…")
+        filterEntry.placeholderAttributedString = NSAttributedString(
+            string: L("过滤文件名…"), attributes: [.foregroundColor: Theme.dyn("text3")])
         filterEntry.translatesAutoresizingMaskIntoConstraints = false
         filterEntry.target = self
         filterEntry.action = #selector(filterChanged)
         filterEntry.delegate = self
         filterEntry.setAccessibilityIdentifier("sftp-filterfield-\(side)")
-        fr.addSubview(filterEntry)
+        box.addSubview(filterEntry)
         filterHeight = fr.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             fr.topAnchor.constraint(equalTo: head.bottomAnchor,
                                     constant: 12),
             fr.leadingAnchor.constraint(equalTo: browseView.leadingAnchor,
-                                        constant: 14),
+                                        constant: 16),
             fr.trailingAnchor.constraint(
-                equalTo: browseView.trailingAnchor, constant: -14),
+                equalTo: browseView.trailingAnchor, constant: -16),
             filterHeight,
-            filterEntry.leadingAnchor.constraint(equalTo: fr.leadingAnchor),
-            filterEntry.trailingAnchor.constraint(equalTo: fr.trailingAnchor),
-            filterEntry.centerYAnchor.constraint(equalTo: fr.centerYAnchor),
+            box.topAnchor.constraint(equalTo: fr.topAnchor),
+            box.leadingAnchor.constraint(equalTo: fr.leadingAnchor),
+            box.trailingAnchor.constraint(equalTo: fr.trailingAnchor),
+            box.heightAnchor.constraint(equalToConstant: 36),
+            filterEntry.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12),
+            filterEntry.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12),
+            filterEntry.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+            filterEntry.heightAnchor.constraint(equalToConstant: 18),
         ])
         fr.isHidden = true
         // nav row：‹ › ↑ + crumbs（prototype navbtn / crumb）
@@ -1299,9 +1317,16 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     // ---------- Actions 下拉（prototype .menu） ----------
     private var menuPanel: NSView?
     private var menuMonitor: Any?
+    private var menuObservers: [NSObjectProtocol] = []
+    private var menuFocus: FocusBookmark?
     @objc private func showActions(_ b: NSButton) {
         closeActions()
-        guard let cv = container.window?.contentView else { return }
+        guard let window = container.window, let cv = window.contentView else { return }
+        // AppKit's shared field editor can draw above a sibling overlay. End
+        // editing before attaching the menu, retaining the query and selection
+        // for Escape without leaving a native focus ring across the first row.
+        menuFocus = FocusBookmark(window: window)
+        if !window.makeFirstResponder(b) { window.makeFirstResponder(nil) }
         let hasSel = !selItems().isEmpty
         let rows: [(String, Selector?, Bool, Bool)] = [
             (L("打开"), #selector(actOpen), hasSel, false),
@@ -1361,7 +1386,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             }
             let it = MenuItem(r.0, red: r.3, enabled: r.2)
             it.fire = { [weak self] in
-                self?.closeActions()
+                self?.closeActions(restoreFocus: false)
                 if let s = r.1 { self?.perform(s) }
             }
             it.setAccessibilityIdentifier("sftp-menuitem-\(side)-\(i)")
@@ -1374,16 +1399,23 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         panel.frame = NSRect(x: 0, y: 0, width: 210, height: h)
         stack.frame = panel.bounds
         stack.autoresizingMask = [.width, .height]
-        let r = b.convert(b.bounds, to: cv)
-        var x = r.maxX - 210
-        x = max(8, min(x, cv.bounds.width - 218))
-        let below = cv.isFlipped ? r.maxY : cv.bounds.height - r.minY
-        let top = max(8, min(below + 4, cv.bounds.height - h - 8))
-        let oy = cv.isFlipped ? top : cv.bounds.height - top - h
-        panel.frame.origin = NSPoint(x: x, y: oy)
         panel.setAccessibilityIdentifier("sftp-menu-\(side)")
         cv.addSubview(panel)
         menuPanel = panel
+        func position() {
+            cv.layoutSubtreeIfNeeded()
+            let r = b.convert(b.bounds, to: cv)
+            let x = max(cv.bounds.minX + 8, min(r.maxX - 210, cv.bounds.maxX - 218))
+            let below = cv.isFlipped ? r.maxY - cv.bounds.minY : cv.bounds.maxY - r.minY
+            let top = max(8, min(below + 4, cv.bounds.height - h - 8))
+            let y = cv.isFlipped ? cv.bounds.minY + top : cv.bounds.maxY - top - h
+            panel.frame.origin = NSPoint(x: x, y: y)
+        }
+        position()
+        menuObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
+            object: window, queue: .main) { _ in position() })
+        menuObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
+            object: window, queue: .main) { [weak self] _ in self?.closeActions(restoreFocus: false) })
         menuMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .keyDown]) {
             [weak self] ev in
@@ -1399,17 +1431,23 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 return ev
             }
             let pt = p.convert(ev.locationInWindow, from: nil)
-            if !p.bounds.contains(pt) { self.closeActions() }
+            if !p.bounds.contains(pt) { self.closeActions(restoreFocus: false) }
             return ev
         }
     }
-    func closeActions() {
+    func closeActions(restoreFocus: Bool = true) {
+        let window = menuPanel?.window
+        let focus = menuFocus
+        menuFocus = nil
         menuPanel?.removeFromSuperview()
         menuPanel = nil
         if let m = menuMonitor {
             NSEvent.removeMonitor(m)
             menuMonitor = nil
         }
+        menuObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        menuObservers.removeAll()
+        if restoreFocus, let window { focus?.restore(in: window, within: v) }
     }
     var isMenuOpen: Bool { menuPanel != nil }
     @objc private func actClosePane() {
@@ -1424,8 +1462,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         else { filterEntry.stringValue = ""; filterChanged() }
     }
     private func setFilterVisible(_ visible: Bool) {
+        if !visible, isFilterFocused { container.window?.makeFirstResponder(table) }
         filterRow.isHidden = !visible
-        filterHeight.constant = visible ? 22 : 0
+        filterHeight.constant = visible ? 44 : 0
     }
     func controlTextDidChange(_ notification: Notification) {
         guard notification.object as? NSTextField === filterEntry else { return }
