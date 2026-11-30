@@ -21,6 +21,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let lineHeight = appearanceSlider(value: 1.5, min: 1.2, max: 2)
     private let sizeLabel = vLabel("")
     private let heightLabel = vLabel("")
+    private let tabMode = NSPopUpButton()
     private let autoSw = VSwitch(frame: .zero)
     private var themes: [NSButton] = []
     var onChange: (() -> Void)?
@@ -66,6 +67,14 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             if #available(macOS 14, *) { row.clipsToBounds = false }
             choices.append(row)
         }
+        let tabLabel = vLabel(L("标签栏显示"), head: true)
+        tabMode.addItems(withTitles: [L("始终精简"), L("按需精简"), L("保持展开")])
+        tabMode.setAccessibilityIdentifier("appearance-tab-mode")
+        tabMode.target = self; tabMode.action = #selector(changeTabMode)
+        tabMode.translatesAutoresizingMaskIntoConstraints = false
+        tabMode.selectItem(at: TabDisplayMode.allCases.firstIndex(of: TabDisplayMode(setting: v.setting("tab_mode"))) ?? 1)
+        choices.append(tabLabel); choices.append(formField(tabMode))
+        choices.append(vWrappedLabel(L("Vault / SFTP 在多标签时始终缩为图标，其余标签按此策略显示。"), font: .systemFont(ofSize: 11.5), token: "text3"))
         fontSize.numberOfTickMarks = 11
         fontSize.allowsTickMarkValuesOnly = true
         lineHeight.numberOfTickMarks = 9
@@ -268,6 +277,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     }
 
     private func refreshPreview() {
+        tabMode.selectItem(at: TabDisplayMode.allCases.firstIndex(of: TabDisplayMode(setting: v.setting("tab_mode"))) ?? 1)
         let theme = TermTheme.for(v.setting("theme"))
         let preferences = TerminalPreferences(setting: v.setting)
         terminal.fontName = preferences.fontName
@@ -304,6 +314,11 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         onChange?()
     }
 
+    @objc private func changeTabMode() {
+        guard TabDisplayMode.allCases.indices.contains(tabMode.indexOfSelectedItem) else { return }
+        v.setSetting("tab_mode", TabDisplayMode.allCases[tabMode.indexOfSelectedItem].rawValue)
+        onChange?()
+    }
     @objc private func selectTheme(_ button: NSButton) {
         v.setSetting("theme", TermTheme.all[button.tag].id)
         refreshPreview()

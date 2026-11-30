@@ -47,12 +47,11 @@ final class WindowChromeTests: XCTestCase {
         let bar = WindowChromeBar(strip: strip,sidebar: side,bell: bell)
         for width: CGFloat in [1400,900,640,1400] {
             bar.frame.size = NSSize(width: width,height: 52); settle(bar)
-            XCTAssertEqual(side.frame.size,NSSize(width: 33,height: 30))
+            XCTAssertTrue(side.isHidden); XCTAssertNil(side.superview)
             XCTAssertEqual(bell.frame.size,NSSize(width: 33,height: 30))
             XCTAssertEqual(bell.frame.midY,26)
             XCTAssertEqual(width-bell.frame.maxX,14)
-            XCTAssertEqual(bell.frame.minX-side.frame.maxX,6)
-            XCTAssertEqual(side.frame.minX-strip.frame.maxX,10)
+            XCTAssertEqual(bell.frame.minX-strip.frame.maxX,10)
             XCTAssertEqual(strip.frame.minX,84)
             XCTAssertGreaterThanOrEqual(strip.frame.width,0)
         }

@@ -1,0 +1,53 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class NewTabPageTests: XCTestCase {
+    private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    private func settle(_ view:NSView) { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03)); view.layoutSubtreeIfNeeded() }
+    func testRealSearchUpdatesWithoutReturnAndRejectsADeletedRow() throws {
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        for (key,value) in ["name":"New Tab fixture","address":"fixture.invalid","proto":"ssh","user":"tester","group":"newtab-group"] { hb_obj_set_str(object,key,value) }
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let id = String(cString:hb_obj_id(object)); defer { _ = hb_vault_delete(Vault.shared.vault,id) }
+        let page = NewTabPage()
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:[.borderless,.resizable],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = page; defer { window.close() }
+        settle(page); window.makeFirstResponder(page.search)
+        let editor = try XCTUnwrap(page.search.currentEditor() as? NSTextView)
+        editor.insertText("newtab-group",replacementRange:NSRange(location:0,length:0)); settle(page)
+        XCTAssertEqual(page.visibleHosts.map(\.id),[id])
+        let row = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-recent-"+id } as? NSButton)
+        XCTAssertEqual(row.frame.height,64); XCTAssertFalse(row.isFlipped)
+        var opened = false; page.onConnect = { _ in opened = true }
+        XCTAssertEqual(hb_vault_delete(Vault.shared.vault,id),HB_OK)
+        row.performClick(nil); XCTAssertFalse(opened)
+        page.clearSearch(); XCTAssertEqual(page.search.stringValue,"")
+        XCTAssertTrue(window.firstResponder is NSTextView)
+    }
+    func testEmptyTabIdentityCanBeReusedWithoutListingTheEmptyPageAsASession() {
+        let empty = NewTab()
+        XCTAssertTrue(SessionListItem.collect([empty]).isEmpty)
+        let terminal = WsTab(leaf:TermTab.local(rows:24,cols:80))
+        terminal.adoptEmptyTabIdentity(empty.id)
+        XCTAssertEqual(terminal.id,empty.id)
+        XCTAssertEqual(SessionListItem.collect([terminal]).map(\.id),[empty.id])
+    }
+    func testNoMatchClearAndThreeQuickActionsRemainReachableAtNarrowWidth() throws {
+        let page = NewTabPage()
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:640,height:420),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = page; defer { window.close() }
+        page.search.stringValue = "no-such-new-tab-fixture"; page.reload(); settle(page)
+        XCTAssertNotNil(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-empty" })
+        let clear = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-clear" } as? NSButton)
+        clear.performClick(nil); XCTAssertEqual(page.search.stringValue,"")
+        var calls = 0; page.onLocal = { calls+=1 }; page.onWorkspace = { calls+=1 }; page.onNewHost = { calls+=1 }
+        for id in ["new-tab-local","new-tab-workspace","new-tab-host"] {
+            let button = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == id } as? NSButton)
+            XCTAssertGreaterThan(button.bounds.width,100); button.performClick(nil)
+        }
+        XCTAssertEqual(calls,3)
+    }
+}

@@ -55,12 +55,12 @@ final class ShortcutKit {
     /// 菜单项 identifier → 行 id（首行展示绑定）。非菜单行（如
     /// ⌃Tab 次绑定）用隐藏菜单项承接。
     static let menuIds: [String: String] = [
-        "palette": "palette", "find": "find", "new-local-tab": "new-local",
+        "palette": "palette", "new-local-tab": "new-local",
         "close-tab": "close-tab", "close-pane": "close-pane",
         "new-workspace": "new-workspace", "next-tab": "tab-next",
         "prev-tab": "tab-prev", "split-right": "split-right",
         "split-down": "split-down", "broadcast": "broadcast",
-        "focus-mode": "focus-mode", "pane-left": "pane-left",
+        "pane-left": "pane-left",
         "pane-right": "pane-right", "pane-up": "pane-up",
         "pane-down": "pane-down", "font-plus": "font-plus",
         "font-minus": "font-minus", "font-reset": "font-reset",
@@ -139,7 +139,6 @@ final class ShortcutKit {
         case "tab-next": return #selector(App.nextTab)
         case "tab-prev": return #selector(App.prevTab)
         case "palette": return #selector(App.openPalette)
-        case "find":    return #selector(App.openFind)
         case "new-local": return #selector(App.newTab)
         case "close-tab": return #selector(App.closeTab)
         case "close-pane": return #selector(App.closePane)
@@ -147,7 +146,6 @@ final class ShortcutKit {
         case "split-right": return #selector(App.splitRight)
         case "split-down": return #selector(App.splitDown)
         case "broadcast": return #selector(App.toggleBroadcast)
-        case "focus-mode": return #selector(App.toggleFocusMode)
         case "pane-left": return #selector(App.moveLeft)
         case "pane-right": return #selector(App.moveRight)
         case "pane-up": return #selector(App.moveUp)

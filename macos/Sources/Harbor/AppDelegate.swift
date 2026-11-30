@@ -196,7 +196,7 @@ final class App: NSObject, NSApplicationDelegate {
         let file = NSMenuItem()
         main.addItem(file)
         let fm = NSMenu(title: L("文件"))
-        fm.addItem(item(L("新建本地标签页"), #selector(newTab), "t", id: "new-local-tab"))
+        fm.addItem(item(L("新建标签页"), #selector(newTab), "t", id: "new-local-tab"))
         fm.addItem(item(L("命令面板"), #selector(openPalette), "k", id: "palette"))
         fm.addItem(item(L("新建工作区…"), #selector(openWorkspacePicker),
                         "w", [.command, .option], id: "new-workspace"))
@@ -212,7 +212,6 @@ final class App: NSObject, NSApplicationDelegate {
         em.addItem(item(L("粘贴"), #selector(paste), "v", id: "paste"))
         em.addItem(item(L("全选"), #selector(selectAll), "a", id: "select-all"))
         em.addItem(.separator())
-        em.addItem(item(L("在终端中查找…"), #selector(openFind), "f", id: "find"))
         edit.submenu = em
 
         let sess = NSMenuItem()
@@ -224,8 +223,6 @@ final class App: NSObject, NSApplicationDelegate {
                         [.command, .shift], id: "split-down"))
         sm.addItem(item(L("输入广播"), #selector(toggleBroadcast), "b",
                         [.command, .shift], id: "broadcast"))
-        sm.addItem(item(L("专注模式"), #selector(toggleFocusMode), "m",
-                        [.command, .shift], id: "focus-mode"))
         sm.addItem(.separator())
         sm.addItem(item(L("焦点移到左侧窗格"), #selector(moveLeft),
                         "", [.command, .option], id: "pane-left"))
@@ -277,7 +274,7 @@ final class App: NSObject, NSApplicationDelegate {
 
         NSApp.mainMenu = main
     }
-    @objc func newTab() { win.newLocalTab() }
+    @objc func newTab() { win.newTabPage() }
     @objc func openPalette() { win.openPalette() }
     @objc func openWorkspacePicker() { win.openWorkspacePicker() }
     @objc func closePane() { win.wsClosePane() }

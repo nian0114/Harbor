@@ -97,53 +97,49 @@ final class StatusPulseTests: XCTestCase {
         }
         XCTAssertNil(weakDot)
     }
-    func testRealStageAdvancementRepeatedLogsFailureAndRemovalGateOneCycle() throws {
-        let progress = SSHConnectionProgress(frame: NSRect(x: 0, y: 70, width: 430, height: 22))
+    func testRealStageEventsDriveOneSpinnerAndFailureOrRemovalStopsIt() throws {
+        let progress = SSHConnectionProgress(frame:NSRect(x:0,y:70,width:430,height:34))
         let window = mount(progress); defer { window.close() }
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        XCTAssertTrue(progress.nodes.allSatisfy { animation($0) == nil })
-        for index in 0..<5 {
-            progress.advance(to: index)
-            let current = try XCTUnwrap(progress.nodes[index] as? StatusPulseView)
-            XCTAssertTrue(current.pulsing); XCTAssertEqual(current.period, 1)
-            let firstTime = animation(current)?.beginTime
-            spin(); progress.advance(to: index)
-            XCTAssertEqual(animation(current)?.beginTime, firstTime)
-            XCTAssertEqual(progress.nodes.filter { animation($0) != nil }.count, reduced ? 0 : 1)
-            XCTAssertTrue(progress.bars.allSatisfy { ($0.layer?.animationKeys() ?? []).isEmpty })
+        let spinner = try XCTUnwrap(progress.nodes.first?.subviews.first as? StatusPulseView)
+        for index in 0..<4 {
+            progress.advance(to:index)
+            XCTAssertTrue(spinner.pulsing); XCTAssertEqual(spinner.period,1)
+            let start = animation(spinner)?.beginTime
+            progress.advance(to:index)
+            XCTAssertEqual(animation(spinner)?.beginTime,start)
         }
-        progress.stop(); XCTAssertTrue(progress.nodes.allSatisfy { animation($0) == nil })
-        progress.advance(to: 0)
-        XCTAssertEqual(progress.nodes.filter { animation($0) != nil }.count, reduced ? 0 : 1)
-        progress.removeFromSuperview(); XCTAssertTrue(progress.nodes.allSatisfy { animation($0) == nil })
+        progress.advance(to:4); XCTAssertFalse(spinner.pulsing); XCTAssertNil(animation(spinner))
+        progress.advance(to:0); progress.stop(); XCTAssertNil(animation(spinner))
+        progress.advance(to:0); progress.removeFromSuperview(); XCTAssertNil(animation(spinner))
     }
     func testSharedDotsTrackTabUUIDsViewportAndMetadataWithoutBlockingClicks() throws {
         let strip = TabStrip(frame: NSRect(x: 0, y: 60, width: 360, height: 52))
         let pin = TermTab(title: "Vault", view: NSView()); pin.closable = false
         let tabs = (0..<5).map { TermTab(title: "session-\($0)", view: NSView()) }
         tabs[0].shareOn = true; tabs[4].shareOn = true
+        strip.displayMode = .never
         strip.tabs = [pin] + tabs
         let window = mount(strip); defer { window.close() }
         strip.layoutSubtreeIfNeeded()
         let first = try XCTUnwrap(strip.sharingDots[tabs[0].id])
         XCTAssertEqual(first.frame.size, NSSize(width: 8, height: 8))
         XCTAssertEqual(first.layer?.shadowRadius, 6); XCTAssertEqual(first.period, 1.6)
-        XCTAssertNil(first.hitTest(.zero)); XCTAssertNil(first.superview?.hitTest(.zero))
+        XCTAssertNil(first.hitTest(.zero))
         let begin = animation(first)?.beginTime
         strip.reloadMetadata(); strip.layoutSubtreeIfNeeded()
         XCTAssertTrue(first === strip.sharingDots[tabs[0].id])
         XCTAssertEqual(animation(first)?.beginTime, begin)
         strip.selected = 5; strip.layoutSubtreeIfNeeded()
-        XCTAssertTrue(first.isHidden); XCTAssertNil(animation(first))
+        XCTAssertTrue(first.superview?.frame.intersects(first.superview?.superview?.bounds ?? .zero) == false)
         let last = try XCTUnwrap(strip.sharingDots[tabs[4].id])
         XCTAssertFalse(last.isHidden)
-        XCTAssertEqual(last.superview?.layer?.masksToBounds, true)
+        XCTAssertEqual(last.superview?.superview?.layer?.masksToBounds, true)
         strip.tabs = [pin] + tabs.reversed(); strip.layoutSubtreeIfNeeded()
         XCTAssertTrue(last === strip.sharingDots[tabs[4].id])
-        tabs[4].shareOn = false; strip.reloadMetadata()
+        tabs[4].shareOn = false; strip.reloadMetadata(); strip.layoutSubtreeIfNeeded()
         XCTAssertNil(strip.sharingDots[tabs[4].id]); XCTAssertNil(animation(last))
         XCTAssertNil(last.superview)
-        strip.tabs = [pin]; XCTAssertTrue(strip.sharingDots.isEmpty)
+        strip.tabs = [pin]; strip.layoutSubtreeIfNeeded(); XCTAssertTrue(strip.sharingDots.isEmpty)
     }
     func testProductionTabAndStageComponentLayoutsWithExplicitIsolatedCaption() throws {
         let root = FixtureSurface(frame: NSRect(x: 0, y: 0, width: 600, height: 180))
@@ -155,7 +151,7 @@ final class StatusPulseTests: XCTestCase {
         root.addSubview(strip)
         let progress = SSHConnectionProgress(frame: NSRect(x: 60, y: 42, width: 430, height: 22))
         root.addSubview(progress); progress.advance(to: 2)
-        let label = NSTextField(labelWithString: "Real five-stage view; stage callback injected only in this test")
+        let label = NSTextField(labelWithString: "Real two-endpoint view; stage callback injected only in this test")
         label.frame = NSRect(x: 18, y: 10, width: 564, height: 20); root.addSubview(label)
         let window = mount(root); defer { window.close() }
         func snapshot(_ name: String) throws {
@@ -168,7 +164,7 @@ final class StatusPulseTests: XCTestCase {
                 to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
         }
         try snapshot("pulse-components-active-layout")
-        shared.shareOn = false; strip.reloadMetadata(); progress.stop()
+        shared.shareOn = false; strip.reloadMetadata(); strip.layoutSubtreeIfNeeded(); progress.stop()
         try snapshot("pulse-components-stopped-layout")
         XCTAssertTrue(strip.sharingDots.isEmpty)
         XCTAssertTrue(progress.nodes.allSatisfy { animation($0) == nil })

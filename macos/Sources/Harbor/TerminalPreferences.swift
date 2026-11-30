@@ -42,6 +42,7 @@ struct TerminalPreferences {
         hb_obj_set_int(object, "font_size", 13)
         hb_obj_set_double(object, "line_height", 1.5)
         hb_obj_set_bool(object, "autocomplete", false)
+        hb_obj_set_str(object, "tab_mode", "auto")
         return hb_vault_put(vault, object) == HB_OK
     }
 }

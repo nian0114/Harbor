@@ -42,6 +42,7 @@ final class TabStripControlsTests: XCTestCase {
     }
     func testTitleChangesRefreshOverflowAndKeepNewControlInsideTheStrip() throws {
         let strip = TabStrip(frame: NSRect(x: 0, y: 0, width: 600, height: 52))
+        strip.displayMode = .never
         let pins = ["Vault", "SFTP"].map { title -> TermTab in
             let tab = TermTab(title: title, view: NSView()); tab.closable = false; return tab
         }
@@ -62,4 +63,18 @@ final class TabStripControlsTests: XCTestCase {
         XCTAssertEqual(tabs.last?["visible"] as? Bool, true)
         sessions[3].onChange = nil
     }
+    func testReplacingEmptyTabKeepsItsCellButRefreshesTheDisplayedModel() throws {
+        let strip = TabStrip(frame:NSRect(x:0,y:0,width:600,height:52))
+        let empty = NewTab(); strip.tabs = [empty]; strip.layoutSubtreeIfNeeded()
+        func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+        let id = "tab-"+empty.id.uuidString
+        let original = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier() == id })
+        let replacement = WsTab(leaf:TermTab(title:"Replaced local session",view:NSView()))
+        replacement.adoptEmptyTabIdentity(empty.id)
+        strip.tabs = [replacement]; strip.layoutSubtreeIfNeeded()
+        let current = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier() == id })
+        XCTAssertTrue(current === original)
+        XCTAssertEqual(current.accessibilityLabel(),"Replaced local session")
+    }
+
 }

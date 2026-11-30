@@ -392,7 +392,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private var hideLogBtn: HBtn?
     private var logHidden = false
     private var hadError = false
-    private var editBtn: HBtn?
     var transferUser: String {
         let user = ctl?.sshUser ?? ""
         return user.isEmpty ? NSUserName() : user
@@ -657,15 +656,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         cb.setAccessibilityIdentifier("sftp-close-\(side)")
         foot.addSubview(cb)
         sizeBtn(cb, sm: false)
-        let eb = HBtn(L("编辑主机"), style: .gray)
-        eb.target = self
-        eb.action = #selector(editHost)
-        eb.translatesAutoresizingMaskIntoConstraints = false
-        eb.isHidden = connHostId == nil
-        eb.setAccessibilityIdentifier("sftp-edit-host-\(side)")
-        editBtn = eb
-        foot.addSubview(eb)
-        sizeBtn(eb, sm: false)
         let rb = HBtn(L("重新开始"), style: .primary)
         rb.target = self
         rb.action = #selector(connRetry)
@@ -676,9 +666,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         NSLayoutConstraint.activate([
             cb.leadingAnchor.constraint(equalTo: foot.leadingAnchor),
             cb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
-            eb.leadingAnchor.constraint(equalTo: cb.trailingAnchor,
-                                        constant: 9),
-            eb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
             rb.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
             rb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
         ])
@@ -691,7 +678,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
     private func connReset() {
         hadError = false
-        editBtn?.isHidden = connHostId == nil
         connView.reset()
         logHidden = false
         setLogHidden(false)
@@ -715,7 +701,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private func connError(_ title: String, details: String?, code: Int) {
         v.transferDestinationFailed(self)
         hadError = true
-        editBtn?.isHidden = false
         appendLog(title.isEmpty ? L("连接失败") : title, err: true)
         if let d = details, !d.isEmpty { appendLog(d, err: true) }
     }

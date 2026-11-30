@@ -6941,3 +6941,61 @@ msgstr "No new entries found (existing entries are skipped)"
 #. Known Hosts import partial failure
 msgid "导入未完成，已写入 %d 条；保存到保险库失败，请重试。"
 msgstr "Import incomplete: %d entries saved; saving to the Vault failed. Please retry."
+
+# Prototype 99ea8d6: native New Tab, adaptive tabs and terminal controls.
+msgid "标签栏显示"
+msgstr "Tab display"
+
+msgid "保持展开"
+msgstr "Keep expanded"
+
+msgid "始终精简"
+msgstr "Always compact"
+
+msgid "按需精简"
+msgstr "Compact when needed"
+
+msgid "Vault / SFTP 在多标签时始终缩为图标，其余标签按此策略显示。"
+msgstr "Vault and SFTP use icons when multiple tabs are open. Other tabs follow this setting."
+
+msgid "快速开始"
+msgstr "Quick start"
+
+msgid "搜索主机，或输入 ssh user@host"
+msgstr "Search hosts, or enter ssh user@host"
+
+msgid "在本机打开 %@"
+msgstr "Open %@ on this Mac"
+
+msgid "并排连接两台主机"
+msgstr "Connect two hosts side by side"
+
+msgid "添加 SSH、VNC 或 RDP"
+msgstr "Add SSH, VNC or RDP"
+
+msgid "搜索结果 · %d"
+msgstr "Search results · %d"
+
+msgid "本机 Shell · %@"
+msgstr "Local shell · %@"
+
+msgid "经由 %@ 隧道"
+msgstr "Tunnel via %@"
+
+msgid "清除搜索"
+msgstr "Clear search"
+
+msgid "试试 IP、用户名或主机分组"
+msgstr "Try an IP address, username or host group"
+
+msgid "SSH 终端"
+msgstr "SSH terminal"
+
+msgid "正在建立连接"
+msgstr "Establishing connection"
+
+msgid "会话监控"
+msgstr "Session monitoring"
+
+msgid "共享 Console"
+msgstr "Share console"

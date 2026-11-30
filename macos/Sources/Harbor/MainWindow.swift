@@ -12,7 +12,6 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private var selectionRevision: UInt64 = 0
     var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1 } } }
     private var contentCard: NSView?
-    private var tabCreationMenu: NewTabMenu?
     private var tabFocus: [UUID: FocusBookmark] = [:]
     var maxRunloopStall: TimeInterval = 0
     private var stallTimer: Timer?
@@ -37,7 +36,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         delegate = self
         minSize = NSSize(width: 640, height: 420)
 
-        // titlebar row: strip + sidebar toggle + bell（prototype 52px）
+        // titlebar row: adaptive strip + notification bell (prototype 52px)
         let side = TitlebarIconButton()
         let bar = WindowChromeBar(strip: strip,sidebar: side,bell: bell)
         bar.frame.origin.y = 818
@@ -75,7 +74,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
 
         strip.onSelect = { [weak self] i in self?.select(i) }
         strip.onClose  = { [weak self] i in self?.closeTab(i) }
-        strip.onNew    = { [weak self] in self?.showNewTabMenu() }
+        strip.onNew    = { [weak self] in self?.newTabPage() }
         strip.onReorder = { [weak self] a, b in
             guard let self else { return }
             let t = self.tabs.remove(at: a)
@@ -130,10 +129,44 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         applySettings()
     }
 
-    private func showNewTabMenu() {
-        let menu = NewTabMenu(window: self)
-        tabCreationMenu = menu
-        menu.present(relativeTo: strip.newButton)
+    func newTabPage() {
+        let tab = NewTab()
+        tab.page.onLocal = { [weak self, weak tab] in
+            guard let self, let tab, self.tabs[self.selTab] === tab else { return }
+            self.newLocalTab()
+        }
+        tab.page.onWorkspace = { [weak self, weak tab] in
+            guard let self, let tab, self.tabs[self.selTab] === tab else { return }
+            self.openWorkspacePicker()
+        }
+        tab.page.onNewHost = { [weak self] in
+            guard let self else { return }
+            self.vaultTab.newHost(in: self)
+        }
+        tab.page.onConnect = { [weak self, weak tab] intent in
+            guard let self, let tab, self.tabs[self.selTab] === tab else { return }
+            switch intent {
+            case .saved(let id):
+                let store = HostStore(); store.reload()
+                guard let host = store.hosts.first(where: { $0.id == id }) else { return }
+                self.openSSH(hostId: id, quickTarget: nil, title: host.label)
+            case .quick(let target): self.openSSH(hostId: nil, quickTarget: target, title: target)
+            }
+        }
+        tabs.append(tab); strip.tabs = tabs; select(tabs.count - 1)
+        ViewEntrance.show(tab.view, duration: 0.3, offset: 6)
+    }
+    private func installSessionTab(_ tab: TermTab) {
+        let previous = tabs.indices.contains(selTab) && tabs[selTab] is NewTab ? contentCard.flatMap { ViewEntrance.snapshot(of:$0,in:content) } : nil
+        if tabs.indices.contains(selTab), let old = tabs[selTab] as? NewTab {
+            tab.adoptEmptyTabIdentity(old.id)
+            tabs[selTab] = tab
+        } else { tabs.append(tab); selTab = tabs.count - 1 }
+        tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
+        strip.tabs = tabs; select(selTab)
+        ViewEntrance.show(tab.view, duration: 0.3)
+        ViewEntrance.fadePrevious(previous,in:content,duration:0.3)
+        (tab as? WsTab)?.ws.startPaneEntrance()
     }
     func ownsFeedbackSource(_ source: NSView) -> Bool {
         tabs.contains { source === $0.view || source.isDescendant(of: $0.view) }
@@ -144,10 +177,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         let leaf = TermTab.local(rows: 24, cols: 80)
         leaf.originatingHostID = hostID
         let t = WsTab(leaf: leaf)
-        tabs.append(t)
-        t.onChange = { [weak self] in self?.strip.reloadMetadata() }
-        strip.tabs = tabs
-        select(tabs.count - 1)
+        installSessionTab(t)
         applySettings()
         t.ws.layoutNow()          // term 真实 frame → 正确 rows/cols
         leaf.startSession()
@@ -349,10 +379,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     /// 桌面页无终端，不进 Workspace（linux 同样是独立 page 类型）。
     func openDesktop(hostId: String, title: String) {
         let leaf = DesktopTab(hostId: hostId, title: title)
-        tabs.append(leaf)
-        leaf.onChange = { [weak self] in self?.strip.reloadMetadata() }
-        strip.tabs = tabs
-        select(tabs.count - 1)
+        installSessionTab(leaf)
         applySettings()
         leaf.startSession()     // view 已入 content、尺寸定稿
     }
@@ -373,10 +400,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         let leaf = SSHTab(hostId: hostId, quickTarget: quickTarget,
                           window: self, title: title)
         let t = WsTab(leaf: leaf)
-        tabs.append(t)
-        t.onChange = { [weak self] in self?.strip.reloadMetadata() }
-        strip.tabs = tabs
-        select(tabs.count - 1)
+        installSessionTab(t)
         applySettings()
         t.ws.layoutNow()
         leaf.startSession()
@@ -390,10 +414,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func openWorkspace(leaves: [TermTab]) {
         guard !leaves.isEmpty else { return }
         let t = WsTab(leaves: leaves)
-        tabs.append(t)
-        t.onChange = { [weak self] in self?.strip.reloadMetadata() }
-        strip.tabs = tabs
-        select(tabs.count - 1)
+        installSessionTab(t)
         applySettings()
         t.ws.layoutNow()
         for l in leaves { l.startSession() }
@@ -444,6 +465,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if Palette.focus(in: self) { return }
         guard tabs.indices.contains(selTab) else { return }
         let tab = tabs[selTab]
+        if let tab = tab as? NewTab { makeFirstResponder(tab.page.search); return }
         if tabFocus[tab.id]?.restore(in: self, within: tab.view) == true { return }
         makeFirstResponder(tab.term)
     }
@@ -726,6 +748,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func refreshHosts() { vaultTab.refreshHosts() }
     func applySettings() {
         let v = Vault.shared
+        strip.displayMode = TabDisplayMode(setting: v.setting("tab_mode"))
         let preferences = TerminalPreferences(setting: v.setting)
         for t in tabs {
             for term in t.allTerms {

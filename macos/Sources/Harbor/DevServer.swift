@@ -330,6 +330,13 @@ final class DevServer {
         case "ime-commit": return cmdIme(arg, commit: true)
         case "resize":  return cmdResize(arg)
         case "newtab":  win?.newLocalTab(); return "OK"
+        case "new-tab-page": win?.newTabPage(); return "OK"
+        case "motion-reduce":
+            guard ["on","off"].contains(arg) else { return "ERR expected on/off" }
+            ViewEntrance.devReduceMotion = arg == "on"
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+            win?.strip.needsLayout = true
+            return "OK"
         case "closetab":
             win?.closeTab(win?.selTab ?? 0); return "OK"
         case "select-sidebar":
@@ -970,6 +977,7 @@ final class DevServer {
              "text": (view as? NSButton)?.attributedTitle.string
                 ?? (view as? NSTextField)?.stringValue ?? "",
              "window": view.window?.windowNumber ?? 0,
+             "alpha": view.alphaValue, "animations": view.layer?.animationKeys() ?? [],
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
             if let button = view as? NSButton, view.accessibilityIdentifier().hasPrefix("watch-") {
                 item["state"] = button.state.rawValue

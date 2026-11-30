@@ -4,7 +4,7 @@ import HarborKit
 
 /// SSH 标签页：连接进度 → 终端；断线 → 状态条+自动重连；结束 → 重连条。
 /// 布局对齐 linux hb-connect-view.c：头部图标+名称、步骤节点行、
-/// 日志卡片、关闭/重新开始按钮；失败时红色卡片（标题/详情/编辑主机/重试）。
+/// 可收起的真实日志、关闭按钮，以及保留技术详情的错误卡片。
 final class SSHTab: TermTab, ConnDelegate {
     override var sessionListState: SessionListState {
         if conn.reconnectPending { return .reconnecting }
@@ -50,6 +50,11 @@ final class SSHTab: TermTab, ConnDelegate {
     }
 
     func connect() {
+        if let page = stagePage {
+            ViewEntrance.show(page.header,duration:0.42,offset:8)
+            ViewEntrance.show(page.progress,duration:0.42,offset:8,delay:0.06)
+            ViewEntrance.show(page.actions,duration:0.42,offset:8,delay:0.12)
+        }
         resetExit()
         statusDot = Theme.dotPend
         guard let term else { return }
@@ -73,7 +78,7 @@ final class SSHTab: TermTab, ConnDelegate {
         let tile = osTile(conn.hostOS)
         let icon = NSView()
         icon.wantsLayer = true
-        icon.layer?.cornerRadius = 10
+        icon.layer?.cornerRadius = 12
         icon.layer?.backgroundColor = tile.bg.color.cgColor
         icon.translatesAutoresizingMaskIntoConstraints = false
         iconTile = icon
@@ -87,7 +92,7 @@ final class SSHTab: TermTab, ConnDelegate {
             img.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
         let nameL = NSTextField(labelWithString: title)
-        nameL.font = .boldSystemFont(ofSize: 14)
+        nameL.font = .boldSystemFont(ofSize: 15)
         nameL.setAccessibilityIdentifier("conn-stage-name")
         nameL.lineBreakMode = .byTruncatingTail
         nameL.hbText = "text"
@@ -99,7 +104,7 @@ final class SSHTab: TermTab, ConnDelegate {
         sub.hbText = "text3"
         sub.lineBreakMode = .byTruncatingTail
         sub.translatesAutoresizingMaskIntoConstraints = false
-        let hideB = HBtn(L("隐藏日志"), style: .gray, sm: true)
+        let hideB = HBtn(L("显示日志"), style: .gray, sm: true)
         hideB.target = self; hideB.action = #selector(toggleLog)
         hideB.translatesAutoresizingMaskIntoConstraints = false
         hideB.setAccessibilityIdentifier("conn-hidelog")
@@ -107,18 +112,11 @@ final class SSHTab: TermTab, ConnDelegate {
         header.addSubview(hideB)
         logCard = v.logCard
         hideBtn = hideB
-        // 底部按钮
+        // 99ea8d6: Close is the only connection-page action.
         let close = HBtn(L("关闭"), style: .gray)
         close.target = self; close.action = #selector(closeSelf)
         close.setAccessibilityIdentifier("conn-stage-close")
-        let over = HBtn(L("重新连接"), style: .primary)
-        over.target = self; over.action = #selector(retry)
-        over.setAccessibilityIdentifier("conn-restart")
-        let edit = HBtn(L("编辑主机"), style: .gray)
-        edit.target = self; edit.action = #selector(editHost)
-        edit.setAccessibilityIdentifier("conn-stage-edit-host")
-        edit.isEnabled = conn.hostId != nil
-        stageFoot = [close, edit, over]
+        stageFoot = [close]
         stageFoot.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             v.actions.addSubview($0)
@@ -126,8 +124,8 @@ final class SSHTab: TermTab, ConnDelegate {
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             icon.topAnchor.constraint(equalTo: header.topAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 38),
-            icon.heightAnchor.constraint(equalToConstant: 38),
+            icon.widthAnchor.constraint(equalToConstant: 42),
+            icon.heightAnchor.constraint(equalToConstant: 42),
             nameL.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
             nameL.topAnchor.constraint(equalTo: header.topAnchor, constant: 3),
             nameL.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
@@ -142,20 +140,18 @@ final class SSHTab: TermTab, ConnDelegate {
             close.leadingAnchor.constraint(equalTo: v.actions.leadingAnchor),
             close.widthAnchor.constraint(equalToConstant: 76),
             close.heightAnchor.constraint(equalToConstant: 32),
-            edit.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 9),
-            edit.centerYAnchor.constraint(equalTo: close.centerYAnchor),
-            edit.widthAnchor.constraint(equalToConstant: 108),
-            edit.heightAnchor.constraint(equalToConstant: 32),
-            over.trailingAnchor.constraint(equalTo: v.actions.trailingAnchor),
-            over.centerYAnchor.constraint(equalTo: close.centerYAnchor),
-            over.widthAnchor.constraint(equalToConstant: 98),
-            over.heightAnchor.constraint(equalToConstant: 32),
+
         ])
+        v.setLogsHidden(true)
         stageView = v
+        ViewEntrance.show(header,duration:0.42,offset:8)
+        ViewEntrance.show(v.progress,duration:0.42,offset:8,delay:0.06)
+        ViewEntrance.show(v.actions,duration:0.42,offset:8,delay:0.12)
     }
     @objc private func toggleLog() {
         let hide = !(logCard?.isHidden ?? false)
         stagePage?.setLogsHidden(hide)
+        if !hide, let logCard { ViewEntrance.show(logCard,duration:0.32,offset:8) }
         if let b = hideBtn as? HBtn {
             b.titleText = hide ? L("显示日志") : L("隐藏日志")
         }
@@ -219,9 +215,12 @@ final class SSHTab: TermTab, ConnDelegate {
         ended = false; failed = false
         resetExit()
         statusDot = Theme.dotOk
+        let previous = stageView.flatMap { ViewEntrance.snapshot(of:$0,in:view) }
         stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
+        if let term { ViewEntrance.show(term,duration:0.42) }
+        ViewEntrance.fadePrevious(previous,in:view,duration:0.42)
         term?.poke()
         if wsLeaf == nil || (wsLeaf?.focusedLeaf === self && wsLeaf?.isFindOpen != true) {
             if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(term) }
@@ -232,10 +231,8 @@ final class SSHTab: TermTab, ConnDelegate {
         failed = true
         statusDot = Theme.dotErr
         statusBar?.removeFromSuperview(); statusBar = nil
-        // Linux 对齐：整个连接视图（头部+步骤+日志）保留，错误卡片插到
-        // 日志卡片之下；隐藏 隐藏日志 与底部 关闭/重新开始 行。
-        hideBtn?.isHidden = true
-        stageFoot.forEach { $0.isHidden = true }
+        // Keep the real progress/log and Close reachable alongside the failure details.
+        hideBtn?.isHidden = false
         let card = NSView()
         card.wantsLayer = true
         card.layer?.cornerRadius = 8
@@ -329,25 +326,7 @@ final class SSHTab: TermTab, ConnDelegate {
         let detH = det.heightAnchor.constraint(equalToConstant: 0)
         detH.isActive = true
         errDet = det; errDetH = detH
-        let close = HBtn(L("关闭"), style: .gray)
-        close.target = self; close.action = #selector(closeSelf)
-        let edit = HBtn(L("编辑主机"), style: .gray)
-        edit.target = self; edit.action = #selector(editHost)
-        edit.isEnabled = conn.hostId != nil
-        let retry = HBtn(L("重试"), style: .primary)
-        retry.target = self; retry.action = #selector(SSHTab.retry)
-        [close, edit, retry].forEach {
-            $0.usesMeasuredContent = true
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            card.addSubview($0)
-            $0.widthAnchor.constraint(equalToConstant: max(68, $0.paddedContentSize.width)).isActive = true
-            $0.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        }
-        retry.keyEquivalent = "\r"
         card.addSubview(det)
-        close.setAccessibilityIdentifier("conn-close")
-        edit.setAccessibilityIdentifier("conn-edit-host")
-        retry.setAccessibilityIdentifier("conn-retry")
         NSLayoutConstraint.activate([
             tl.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
             tl.leadingAnchor.constraint(equalTo: card.leadingAnchor,
@@ -360,18 +339,7 @@ final class SSHTab: TermTab, ConnDelegate {
             det.leadingAnchor.constraint(equalTo: tl.leadingAnchor),
             det.trailingAnchor.constraint(equalTo: card.trailingAnchor,
                                           constant: -16),
-            retry.trailingAnchor.constraint(equalTo: card.trailingAnchor,
-                                            constant: -16),
-            retry.bottomAnchor.constraint(equalTo: card.bottomAnchor,
-                                          constant: -14),
-            retry.topAnchor.constraint(equalTo: det.bottomAnchor,
-                                       constant: 12),
-            edit.trailingAnchor.constraint(equalTo: retry.leadingAnchor,
-                                           constant: -8),
-            edit.centerYAnchor.constraint(equalTo: retry.centerYAnchor),
-            close.trailingAnchor.constraint(equalTo: edit.leadingAnchor,
-                                            constant: -8),
-            close.centerYAnchor.constraint(equalTo: retry.centerYAnchor),
+            det.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
         ])
     }
     func connDisconnected(_ c: ConnCtl) {

@@ -31,7 +31,7 @@ struct SessionListItem: Equatable {
     let state: SessionListState
     let shared: Bool
     static func collect(_ tabs: [TermTab]) -> [SessionListItem] {
-        tabs.filter(\.closable).map {
+        tabs.filter { $0.closable && !($0 is NewTab) }.map {
             SessionListItem(id: $0.id, title: $0.title, detail: $0.sessionListDetail,
                             icon: $0.sessionListIcon, state: $0.sessionListState,
                             shared: $0.sessionListShared)

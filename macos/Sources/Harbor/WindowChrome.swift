@@ -82,7 +82,8 @@ final class WindowChromeBar: NSView {
         super.init(frame: NSRect(x: 0,y: 0,width: 1400,height: 52))
         setAccessibilityIdentifier("window-chrome")
         wantsLayer = true; layer?.hbBg = "titlebar"
-        for view in [strip,sidebar,bell] { addSubview(view) }
+        for view in [strip,bell] { addSubview(view) }
+        sidebar.isHidden = true
         needsLayout = true; layoutSubtreeIfNeeded()
     }
     required init?(coder: NSCoder) { nil }
@@ -91,8 +92,8 @@ final class WindowChromeBar: NSView {
         super.layout()
         let y = (bounds.height-30)/2
         bell.frame = NSRect(x: bounds.maxX-14-33,y: y,width: 33,height: 30)
-        sidebar.frame = NSRect(x: bell.frame.minX-6-33,y: y,width: 33,height: 30)
+        sidebar.frame = .zero
         // 84 preserves the native traffic-light slot (14 + 52 + 8 + 10 in CSS).
-        strip.frame = NSRect(x: 84,y: 0,width: max(0,sidebar.frame.minX-10-84),height: bounds.height)
+        strip.frame = NSRect(x: 84,y: 0,width: max(0,bell.frame.minX-10-84),height: bounds.height)
     }
 }

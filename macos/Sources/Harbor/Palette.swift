@@ -244,8 +244,6 @@ final class Palette: NSView, NSTextFieldDelegate {
              L("外观与终端 appearance settings theme"), "appearance"),
             ("broadcast", L("切换输入广播"), L("命令"),
              L("切换输入广播 broadcast input 广播"), "broadcast"),
-            ("focus", L("专注模式"), L("命令"),
-             L("专注模式 focus mode 专注"), "focus"),
         ]
         for c in cmds {
             out.append(PalItem(kind: .cmd, icon: c.0, title: c.1,
