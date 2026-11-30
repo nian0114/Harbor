@@ -26,15 +26,15 @@ private final class EmptyStateTile: NSView {
 /// `.empty` defaults; inline page padding deliberately replaces bottom:60.
 func vEmptyState(icon: String, title: String, sub: String? = nil,
                  padding: NSEdgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 60, right: 0),
-                 actions: NSView? = nil) -> NSView {
+                 actions: NSView? = nil, iconSize: CGFloat = 24, actionSpacing: CGFloat = 14) -> NSView {
     let stack = VFlippedStack()
     stack.orientation = .vertical; stack.alignment = .centerX; stack.spacing = 8
     stack.edgeInsets = padding
     stack.setAccessibilityIdentifier("empty-state")
     let tile = EmptyStateTile(frame: NSRect(x: 0, y: 0, width: 58, height: 58))
     tile.setAccessibilityIdentifier("empty-state-tile")
-    let image = NSImageView(frame: NSRect(x: 17, y: 17, width: 24, height: 24))
-    image.image = hbIcon(icon, size: 24, tint: Theme.dyn("text2"))
+    let image = NSImageView(frame: NSRect(x: (58-iconSize)/2, y: (58-iconSize)/2, width: iconSize, height: iconSize))
+    image.image = hbIcon(icon, size: iconSize, tint: Theme.dyn("text2"))
     tile.addSubview(image)
     tile.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([tile.widthAnchor.constraint(equalToConstant: 58),
@@ -57,7 +57,7 @@ func vEmptyState(icon: String, title: String, sub: String? = nil,
                 constant: -padding.left-padding.right), preferredWidth])
     }
     if let actions {
-        if let previous = stack.arrangedSubviews.last { stack.setCustomSpacing(14, after: previous) }
+        if let previous = stack.arrangedSubviews.last { stack.setCustomSpacing(actionSpacing, after: previous) }
         stack.addArrangedSubview(actions)
     }
     return stack

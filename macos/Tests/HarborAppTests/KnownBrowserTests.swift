@@ -76,6 +76,9 @@ final class KnownBrowserTests: XCTestCase {
         try button("known-sort",in:p).performClick(nil);XCTAssertEqual(try state(p).map { $0["id"] as! String },ids)
         try button("known-sort",in:p).performClick(nil);XCTAssertEqual(try state(p).map { $0["id"] as! String },initial)
         try button("known-view-toggle",in:p).performClick(nil);settle(p)
+        let table=try XCTUnwrap(views(p).first { $0.accessibilityIdentifier()=="known-table" } as? NSTableView)
+        XCTAssertEqual(table.rowHeight,52);XCTAssertEqual(table.headerView?.frame.height,39.5)
+        XCTAssertEqual(try XCTUnwrap(table.enclosingScrollView?.superview?.superview).frame.height,247.5,accuracy:0.5)
         XCTAssertFalse(views(p).first { $0.accessibilityIdentifier()=="known-table" }!.isHiddenOrHasHiddenAncestor)
         XCTAssertTrue(cards(p).allSatisfy(\.isHidden));XCTAssertEqual(Set(try state(p).map { $0["id"] as! String }),Set(initial))
     }
@@ -84,6 +87,9 @@ final class KnownBrowserTests: XCTestCase {
         let field=try XCTUnwrap(views(p).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="known-search" })
         field.stringValue="no-such-host";NotificationCenter.default.post(name:NSControl.textDidChangeNotification,object:field);settle(p)
         XCTAssertTrue(try state(p).isEmpty);XCTAssertFalse(views(p).first { $0.accessibilityIdentifier()=="known-empty" }!.isHidden)
+        let tile=try XCTUnwrap(views(p).first { $0.accessibilityIdentifier()=="empty-state-tile" })
+        XCTAssertEqual(tile.frame.size,NSSize(width:58,height:58))
+        XCTAssertEqual(tile.subviews.first?.frame.size,NSSize(width:26,height:26))
         try button("known-clear",in:p).performClick(nil);XCTAssertEqual(try state(p).count,4);XCTAssertEqual(field.stringValue,"")
     }
     func testDetailCopiesTheExactFingerprintAndUsesActualAccountState() throws {
@@ -118,14 +124,19 @@ final class KnownBrowserTests: XCTestCase {
         try button("known-import",in:p).performClick(nil)
         let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal)
         let editor=try XCTUnwrap(views(modal).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier()=="known-import-text" })
+        settle(modal)
+        XCTAssertEqual(w.attachedSheet?.frame.width,420)
+        XCTAssertTrue(w.attachedSheet?.firstResponder === editor)
+        let field=try XCTUnwrap(views(modal).first { $0.accessibilityIdentifier()=="known-import-text-box" })
+        XCTAssertEqual(field.frame.height,36)
         editor.string="new-import.invalid ssh-ed25519 "+key
         var db:OpaquePointer?;XCTAssertEqual(sqlite3_open(Vault.shared.dataDir.appendingPathComponent("vault.db").path,&db),SQLITE_OK)
         defer { sqlite3_close(db) }
         XCTAssertEqual(sqlite3_exec(db,"CREATE TRIGGER known_browser_deny BEFORE INSERT ON objects BEGIN SELECT RAISE(ABORT,'test denied'); END",nil,nil,nil),SQLITE_OK)
-        try button("known-import-submit",in:modal).performClick(nil)
+        editor.insertNewline(nil)
         XCTAssertTrue(w.attachedSheet?.contentView === modal);XCTAssertTrue(editor.string.contains("new-import.invalid"))
         XCTAssertEqual(sqlite3_exec(db,"DROP TRIGGER known_browser_deny",nil,nil,nil),SQLITE_OK)
-        try button("known-import-submit",in:modal).performClick(nil)
+        editor.insertNewline(nil)
         let rows=try state(p);let added=try XCTUnwrap(rows.first { $0["host"] as? String == "new-import.invalid" }?["id"] as? String);ids.append(added)
         XCTAssertEqual(rows.count,5)
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03));try button("known-import",in:p).performClick(nil)

@@ -817,6 +817,8 @@ final class VTableCard: VCardSurface {
     var sizeColumns: ((CGFloat) -> Void)? { didSet { needsLayout = true } }
     private var clipObserver: NSObjectProtocol?
     private var hc: NSLayoutConstraint!
+    private var headerHeight: CGFloat = 37
+    private var emptyTop: NSLayoutConstraint!
     private let emptyL = NSTextField(labelWithString: "")
     override init(frame f: NSRect) {
         super.init(frame: f)
@@ -854,10 +856,10 @@ final class VTableCard: VCardSurface {
         emptyL.alignment = .center
         emptyL.translatesAutoresizingMaskIntoConstraints = false
         contentSurface.addSubview(emptyL)
+        emptyTop = emptyL.topAnchor.constraint(equalTo: contentSurface.topAnchor, constant: headerHeight + 26)
         NSLayoutConstraint.activate([
             emptyL.centerXAnchor.constraint(equalTo: contentSurface.centerXAnchor),
-            emptyL.topAnchor.constraint(equalTo: contentSurface.topAnchor,
-                                        constant: 37 + 26),
+            emptyTop,
         ])
         hc = heightAnchor.constraint(equalToConstant: 102)
         hc.isActive = true
@@ -869,9 +871,14 @@ final class VTableCard: VCardSurface {
         sizeColumns?(scroll.contentSize.width)
         table.tile()
     }
+    func setHeaderHeight(_ height: CGFloat) {
+        headerHeight = height
+        table.headerView?.frame.size.height = height
+        emptyTop.constant = height + 26
+    }
     func setRows(_ n: Int, emptyText: String) {
         emptyL.stringValue = emptyText
-        hc.constant = 37 + (n == 0 ? ceil(emptyL.intrinsicContentSize.height) + 52 : CGFloat(n) * table.rowHeight)
+        hc.constant = headerHeight + (n == 0 ? ceil(emptyL.intrinsicContentSize.height) + 52 : CGFloat(n) * table.rowHeight)
         emptyL.isHidden = n != 0
     }
 }

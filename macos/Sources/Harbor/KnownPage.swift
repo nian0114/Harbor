@@ -9,7 +9,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let scroll = NSScrollView()
     private let document = FlippedView()
     private let titleLabel = vLabel("Known Hosts", bold: true)
-    private let empty = NSStackView()
+    private var empty: NSView!
     private let importButton = HBtn(L("导入"))
     private let moreButton = KnownToolButton(icon: "dots", title: L("更多"))
     private let searchButton = KnownToolButton(icon: "search", title: L("搜索"))
@@ -41,20 +41,14 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.translatesAutoresizingMaskIntoConstraints = false
         tableWidth = card.widthAnchor.constraint(equalToConstant: max(1, f.width-36))
         NSLayoutConstraint.activate([tableWidth, card.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 18), card.topAnchor.constraint(equalTo: document.topAnchor, constant: 52)])
-        let icon = NSImageView(image: hbIcon("search", size: 48, tint: Theme.dyn("text2")))
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.widthAnchor.constraint(equalToConstant: 48).isActive = true; icon.heightAnchor.constraint(equalToConstant: 48).isActive = true
-        let heading = vLabel(L("无匹配条目"), bold: true)
-        heading.font = .systemFont(ofSize: 15, weight: .semibold)
-        let detail = vLabel(L("换个主机名或指纹关键词试试。"), dim: true)
         let clear = HBtn(L("清除筛选"), sm: true)
         clear.setAccessibilityIdentifier("known-clear"); clear.onTap = { [weak self] in self?.clearFilters() }
         clear.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
         clear.heightAnchor.constraint(equalToConstant: 27).isActive = true
-        empty.orientation = .vertical; empty.alignment = .centerX; empty.spacing = 10
+        empty = vEmptyState(icon: "search", title: L("无匹配条目"), sub: L("换个主机名或指纹关键词试试。"),
+            padding: NSEdgeInsets(top: 36, left: 0, bottom: 36, right: 0), actions: clear, iconSize: 26, actionSpacing: 8)
         empty.setAccessibilityIdentifier("known-empty")
-        [icon, heading, detail, clear].forEach { empty.addArrangedSubview($0) }
-        empty.frame = NSRect(x: 18, y: 92, width: max(160, f.width-36), height: 180)
+        empty.frame = NSRect(x: 18, y: 57, width: max(160, f.width-36), height: 230)
         document.addSubview(empty)
         let titles = [L("主机"), L("密钥类型"), L("指纹 (SHA256)"), L("添加时间"), ""]
         for (i, id) in colIDs.enumerated() {
@@ -62,6 +56,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             col.headerCell = TableHeadCell(textCell: titles[i]); col.minWidth = 0; col.resizingMask = []
             card.table.addTableColumn(col)
         }
+        card.setHeaderHeight(39.5); card.table.rowHeight = 52
         card.table.dataSource = self; card.table.delegate = self
         card.table.target = self; card.table.action = #selector(rowDetails)
         card.table.setAccessibilityIdentifier("known-table")
@@ -116,7 +111,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let y: CGFloat = 52
         card.isHidden = grid || filtered.isEmpty
         empty.isHidden = !filtered.isEmpty
-        empty.frame = NSRect(x: 18, y: y+36, width: max(160, available), height: 180)
+        empty.frame = NSRect(x: 18, y: y+5, width: max(160, available), height: 230)
         let columns = max(1, Int((available+14)/314)), cardWidth = max(0, (available-CGFloat(columns-1)*14)/CGFloat(columns))
         for (i, card) in cards.enumerated() {
             card.isHidden = !grid
@@ -127,7 +122,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         document.layoutSubtreeIfNeeded()
         let tableHeight = max(37, card.fittingSize.height)
         card.needsLayout = true; card.layoutSubtreeIfNeeded()
-        let bottom = filtered.isEmpty ? y+216 : grid ? y+CGFloat((cards.count+columns-1)/columns)*80-14 : y+tableHeight
+        let bottom = filtered.isEmpty ? empty.frame.maxY : grid ? y+CGFloat((cards.count+columns-1)/columns)*80-14 : y+tableHeight
         document.setFrameSize(NSSize(width: width, height: max(scroll.contentSize.height, bottom+20)))
     }
     @objc private func toggleSearch() { setSearch(!searchOpen) }
@@ -194,7 +189,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             copy.onTap = { [weak self] in guard let self else { return }; ClipboardCopy.publish(fingerprint, success: L("已复制 ✓"), from: self, write: self.copyFingerprint) }
             let del = VIconBtn(icon: "trash", kind: .del); del.setAccessibilityIdentifier("known-del")
             del.toolTip = L("删除条目"); del.onTap = { [weak self] in self?.delEntry(id: id) }
-            copy.frame = NSRect(x: 10, y: 6, width: 28, height: 28); del.frame = NSRect(x: 42, y: 6, width: 28, height: 28)
+            copy.frame = NSRect(x: 10, y: 12, width: 28, height: 28); del.frame = NSRect(x: 42, y: 12, width: 28, height: 28)
             wrap.addSubview(copy); wrap.addSubview(del); return wrap
         case "host": return KnownHostListCell(host: KnownFormat.hostDisp(hb_obj_get_str(object, "host").str))
         case "keytype": return vToolLabel(hb_obj_get_str(object, "keytype").str, mono: true)
@@ -274,14 +269,20 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
     private func importPrompt() {
-        let m = HModal(title: L("导入 known_hosts"))
+        let m = HModal(title: L("导入 known_hosts"), width: 420)
         let label = vLabel(L("每行：host keytype base64…"))
-        let text = NSTextView(); text.setAccessibilityIdentifier("known-import-text")
-        m.addBody(label); m.addBody(WatchTextEditor.surface(editor: text, height: 110))
+        label.font = .systemFont(ofSize: 12, weight: .semibold); label.hbText = "text2"
+        let text = KnownImportTextView(); text.setAccessibilityIdentifier("known-import-text")
+        let field = WatchTextEditor.surface(editor: text, height: 36)
+        text.font = .systemFont(ofSize: 13)
+        let group = VFlippedStack(); group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
+        group.addArrangedSubview(label); group.addArrangedSubview(field)
+        field.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+        m.addBody(group)
         let error = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
         error.setAccessibilityIdentifier("known-import-error"); error.isHidden = true; m.addBody(error)
         m.addFootBtn(L("取消"), accept: false)
-        m.addFootBtn(L("确定"), style: .primary, id: "known-import-submit") { [weak self, weak m] in
+        let submit = m.addFootBtn(L("确定"), style: .primary, id: "known-import-submit") { [weak self, weak m] in
             guard let self, let vault = Vault.shared.vault else { return }
             guard text.string.utf8.count <= 8*1024*1024 else { error.stringValue = L("输入内容过长"); error.isHidden = false; return }
             var report = hb_import_result(); defer { hb_import_result_free(&report) }
@@ -291,7 +292,9 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let message = report.created > 0 ? String(format: L("已导入 %d 条 known_hosts 记录"), report.created) : L("未识别到新条目（已存在的会跳过）")
             m?.dismiss(true) { [weak self] in guard let self else { return }; OperationFeedback.info(message, in: self) }
         }
+        text.onSubmit = { [weak submit] in submit?.performClick(nil) }
         m.present(kind: "known-import", in: window) { _ in }
+        m.window?.makeFirstResponder(text)
     }
     func importFile(path: String?) {
         VaultFileActions.importFile(.knownHosts, from: self, path: path) { [weak self] in self?.reload() }
