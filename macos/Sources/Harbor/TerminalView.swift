@@ -517,10 +517,10 @@ final class TerminalView: NSView, NSTextInputClient {
                 if wideText, advance > 0 {
                     let ink = CTLineGetBoundsWithOptions(shaped,.useGlyphPathBounds)
                     if !ink.isEmpty {
-                        // A fallback CJK font's em can be narrower than two Latin
-                        // cells. Fit its actual glyph uniformly instead of leaving
-                        // extra side padding or horizontally stretching the letter.
-                        scale = min(reserved/advance,max(1,geom.cellH-2)/ink.height)
+                        // Two cells reserve cursor/selection space, not a target
+                        // font size. Keep native CJK glyphs at the selected size;
+                        // only shrink uniformly if actual ink would overflow.
+                        scale = min(1,reserved/advance,max(1,geom.cellH-2)/ink.height)
                         scaleY = scale
                         let baseline = min(max(geom.baseline,ink.maxY*scale+1),geom.cellH+ink.minY*scale-1)
                         baselineOffset = baseline-geom.baseline

@@ -4,8 +4,8 @@ import CHarbor
 /// Shared startup/preview defaults. Reading preferences must not migrate or
 /// overwrite an existing font choice or a legacy line-height value.
 struct TerminalPreferences {
-    static let defaultFont = "SF Mono"
     static let systemFont = "system"
+    static let defaultFont = systemFont
     static let defaultSize: CGFloat = 13
     static let defaultLineHeight: CGFloat = 1.5
     let fontName: String
@@ -13,8 +13,10 @@ struct TerminalPreferences {
     let lineHeight: CGFloat
 
     static func resolvedFont(_ name: String, size: CGFloat) -> NSFont {
-        if name == systemFont { return .monospacedSystemFont(ofSize:size,weight:.regular) }
-        return NSFont(name:name,size:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)
+        let system = NSFont.userFixedPitchFont(ofSize:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)
+        if name == systemFont { return system }
+        if name == "SF Mono" { return .monospacedSystemFont(ofSize:size,weight:.regular) }
+        return NSFont(name:name,size:size) ?? system
     }
 
     init(setting: (String) -> String?) {
