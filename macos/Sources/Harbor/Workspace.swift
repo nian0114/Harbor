@@ -106,11 +106,12 @@ final class TBtn: NSButton {
     private var text: String
     private var icon: String?
     private let sm: Bool
+    private let remoteToolbar: Bool
     private var hovering = false
 
-    init(_ text: String, icon: String? = nil, sm: Bool = false,
+    init(_ text: String, icon: String? = nil, sm: Bool = false, remoteToolbar: Bool = false,
          target: AnyObject? = nil, action: Selector? = nil) {
-        self.text = text; self.icon = icon; self.sm = sm
+        self.text = text; self.icon = icon; self.sm = sm; self.remoteToolbar = remoteToolbar
         super.init(frame: .zero)
         self.target = target; self.action = action
         isBordered = false
@@ -141,21 +142,24 @@ final class TBtn: NSButton {
     func applyTheme(_ t: TermTheme) { theme = t; restyle() }
 
     var contentFont: NSFont {
-        mono ? .monospacedSystemFont(ofSize: 12, weight: .semibold) : .systemFont(ofSize: 12)
+        mono ? .monospacedSystemFont(ofSize: 12, weight: .semibold) : .systemFont(ofSize: remoteToolbar ? 11.5 : 12)
     }
+    // The remote banner overrides .tbtn padding; pane-head's small controls do not.
+    private var horizontalInset: CGFloat { remoteToolbar ? 10 : sm ? 9 : 12 }
+    private var verticalInsets: CGFloat { remoteToolbar ? 10 : sm ? 6 : 12 }
     var contentIconSize: CGFloat { leadingImage?.size.width ?? (icon == nil ? 0 : (sm ? 13 : 16)) }
     private var textSize: NSSize {
         (text as NSString).size(withAttributes: [.font: contentFont])
     }
     override var intrinsicContentSize: NSSize {
         let gap: CGFloat = contentIconSize > 0 && !text.isEmpty ? 6 : 0
-        return NSSize(width: ceil(textSize.width) + contentIconSize + gap + (sm ? 18 : 24),
-                      height: max(text.isEmpty ? 0 : ceil(textSize.height), contentIconSize) + (sm ? 6 : 12))
+        return NSSize(width: ceil(textSize.width) + contentIconSize + gap + horizontalInset * 2,
+                      height: max(text.isEmpty ? 0 : ceil(textSize.height), contentIconSize) + verticalInsets)
     }
     override func draw(_ dirtyRect: NSRect) {
         let color = colors().fg.color
         let iconWidth = contentIconSize
-        var x: CGFloat = sm ? 9 : 12
+        var x: CGFloat = horizontalInset
         if let img = leadingImage ?? icon.map({ hbIcon($0, size: iconWidth, tint: color) }) {
             img.draw(in: NSRect(x: x, y: (bounds.height-iconWidth)/2, width: iconWidth, height: iconWidth))
             x += iconWidth + (text.isEmpty ? 0 : 6)
@@ -164,7 +168,7 @@ final class TBtn: NSButton {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             (text as NSString).draw(in: NSRect(x: x, y: (bounds.height-ceil(textSize.height))/2,
-                width: max(0, bounds.width-x-(sm ? 9 : 12)), height: ceil(textSize.height)),
+                width: max(0, bounds.width-x-horizontalInset), height: ceil(textSize.height)),
                 withAttributes: [.font: contentFont, .foregroundColor: color, .paragraphStyle: paragraph])
         }
     }
