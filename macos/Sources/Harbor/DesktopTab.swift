@@ -435,6 +435,9 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var remoteBar: NSView!
     private var barLabels: NSStackView!, barActions: NSStackView!, barLine: NSView!
     private let fullscreenName = NSTextField(labelWithString: "")
+    private let fullscreenHost = NSStackView(),fullscreenSeparator = NSView()
+    private weak var routeLock: NSImageView?
+    private var barHeight: NSLayoutConstraint!,labelInset: NSLayoutConstraint!,actionInset: NSLayoutConstraint!
     private var floatingToolbar: RdFloatingToolbar?
     private let remoteStatusBadge = RdStatusBadge()
     private var barInsets: [NSLayoutConstraint] = []
@@ -1410,6 +1413,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         bar.addSubview(barLine)
         let lockI = NSImageView(image: hbIcon("lock", size: 13,
                                               tint: Theme.dyn("rdBannerFg")))
+        routeLock = lockI
         lockI.translatesAutoresizingMaskIntoConstraints = false
         bannerLbl = NSTextField(labelWithString: "")
         bannerLbl.font = .systemFont(ofSize: 12)
@@ -1492,9 +1496,24 @@ final class DesktopTab: TermTab, ConnDelegate {
         let actions = NSStackView(views: controls+[moreB,discB]); actions.spacing = 7; actions.alignment = .centerY
         barActions = actions
         actions.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(actions)
-        fullscreenName.font = .systemFont(ofSize:12); fullscreenName.textColor = Theme.RGBA(0xe8eefc).color
-        fullscreenName.stringValue = hname; fullscreenName.isHidden = true
-        let labels = NSStackView(views: [lockI, fullscreenName, bannerLbl, passHint, roPill, secLbl])
+        fullscreenName.font = .boldSystemFont(ofSize:12); fullscreenName.textColor = Theme.RGBA(0xe8eefc).color
+        fullscreenName.stringValue = hname
+        var hostOS = proto == "vnc" ? "vnc" : "rdp"
+        if let object = Vault.shared.get(hostId) {
+            let saved = hb_obj_get_str(object,"os").str; if !saved.isEmpty { hostOS = saved }; hb_obj_free(object)
+        }
+        let hostIcon = NSImageView(image:hbIcon(osTile(hostOS).icon,size:16,tint:Theme.RGBA(0xe8eefc).color))
+        hostIcon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([hostIcon.widthAnchor.constraint(equalToConstant:16),hostIcon.heightAnchor.constraint(equalToConstant:16)])
+        fullscreenHost.addArrangedSubview(hostIcon);fullscreenHost.addArrangedSubview(fullscreenName)
+        fullscreenHost.spacing = 6;fullscreenHost.alignment = .centerY
+        fullscreenHost.edgeInsets = NSEdgeInsets(top:0,left:4,bottom:0,right:4)
+        fullscreenHost.setAccessibilityIdentifier("rd-fullscreen-host");fullscreenHost.isHidden = true
+        fullscreenSeparator.wantsLayer = true;fullscreenSeparator.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        fullscreenSeparator.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([fullscreenSeparator.widthAnchor.constraint(equalToConstant:1),fullscreenSeparator.heightAnchor.constraint(equalToConstant:18)])
+        fullscreenSeparator.setAccessibilityIdentifier("rd-fullscreen-separator");fullscreenSeparator.isHidden = true
+        let labels = NSStackView(views: [lockI, fullscreenHost, fullscreenSeparator, bannerLbl, passHint, roPill, secLbl])
         barLabels = labels
         labels.orientation = .horizontal; labels.alignment = .centerY; labels.spacing = 7
         labels.translatesAutoresizingMaskIntoConstraints = false
@@ -1574,17 +1593,20 @@ final class DesktopTab: TermTab, ConnDelegate {
         fullscreenWrapTop = wrap.topAnchor.constraint(equalTo:dv.topAnchor)
         scrollInsets = [scroll.leadingAnchor.constraint(equalTo:wrap.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:wrap.trailingAnchor),scroll.topAnchor.constraint(equalTo:wrap.topAnchor),scroll.bottomAnchor.constraint(equalTo:wrap.bottomAnchor)]
         NSLayoutConstraint.activate(barInsets + scrollInsets + [normalWrapTop])
+        barHeight = bar.heightAnchor.constraint(equalToConstant:40)
+        labelInset = labels.leadingAnchor.constraint(equalTo:bar.leadingAnchor,constant:14)
+        actionInset = actions.trailingAnchor.constraint(equalTo:bar.trailingAnchor,constant:-14)
         NSLayoutConstraint.activate([
-            bar.heightAnchor.constraint(equalToConstant: 40),
+            barHeight,
             barLine.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             barLine.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             barLine.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             barLine.heightAnchor.constraint(equalToConstant: 1),
-            labels.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
+            labelInset,
             labels.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             labels.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -8),
             bannerLbl.widthAnchor.constraint(greaterThanOrEqualToConstant: 0),
-            actions.trailingAnchor.constraint(equalTo:bar.trailingAnchor,constant:-14),
+            actionInset,
             actions.centerYAnchor.constraint(equalTo:bar.centerYAnchor),
             moreB.widthAnchor.constraint(equalToConstant:30),
 
@@ -1664,7 +1686,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     private func layoutFloatingToolbar() {
         guard let floatingToolbar else { return }
-        floatingToolbar.fit(in:desktopView.bounds,preferredWidth:barLabels.fittingSize.width+barActions.fittingSize.width+36)
+        floatingToolbar.fit(in:desktopView.bounds,preferredWidth:barLabels.fittingSize.width+barActions.fittingSize.width+28,preferredHeight:barHeight.constant)
     }
     /// 布局定稿后开始一轮连接（对齐 SSHTab.startSession 时机）。
     override func startSession() { startAttempt(false) }
@@ -1787,7 +1809,11 @@ extension DesktopTab {
         audioButton.toolTip = proto == "vnc" ? L("VNC 不支持音频转发") : L("声音转发")
         clipboardButton.setContent(remoteSettings.clipboard.short,icon:"clipboard"); clipboardButton.mode = remoteSettings.clipboard == .none ? .plain : .share
         clipboardButton.toolTip = remoteSettings.clipboard.label
-        fullscreenButton.setContent(popoutWindow == nil ? L("全屏") : L("退出全屏"),icon:popoutWindow == nil ? "focus" : "shrink")
+        let floating = popoutWindow != nil
+        for button in barActions.arrangedSubviews.compactMap({ $0 as? TBtn }) { button.usesFloatingMetrics = floating }
+        fullscreenButton.setContent(floating ? L("退出全屏")+" (Esc)" : L("全屏"),icon:floating ? "shrink" : "focus")
+        fullscreenButton.mode = floating ? .fullscreenExit : .plain
+        barHeight.constant = floating ? ceil(max(barLabels.fittingSize.height,barActions.fittingSize.height))+12 : 40
         settingsButton.toolTip = L("远程桌面显示与转发")
         layoutFloatingToolbar()
         if canvas != nil { updateFrameSurface() }
@@ -1875,7 +1901,9 @@ extension DesktopTab {
         desktopView.translatesAutoresizingMaskIntoConstraints = true; desktopView.autoresizingMask = [.width,.height]
         normalWrapTop.isActive = false; fullscreenWrapTop.isActive = true
         NSLayoutConstraint.deactivate(barInsets); remoteBar.removeFromSuperview()
-        bannerLbl.isHidden = true; secLbl.isHidden = true; fullscreenName.isHidden = false
+        bannerLbl.isHidden = true;secLbl.isHidden = true;routeLock?.isHidden = true
+        fullscreenHost.isHidden = false;fullscreenSeparator.isHidden = false
+        barLabels.spacing = 8;barActions.spacing = 8;labelInset.constant = 10;actionInset.constant = -10
         barLine.isHidden = true; remoteBar.layer?.hbBgResolver = { NSColor.clear.cgColor }
         let floating = RdFloatingToolbar(content:remoteBar); floatingToolbar = floating
         desktopView.addSubview(floating,positioned:.above,relativeTo:canvasWrap)
@@ -1905,7 +1933,9 @@ extension DesktopTab {
         floatingToolbar?.detachContent(); floatingToolbar = nil
         remoteBar.translatesAutoresizingMaskIntoConstraints = false; desktopView.addSubview(remoteBar)
         NSLayoutConstraint.activate(barInsets)
-        bannerLbl.isHidden = false; secLbl.isHidden = false; fullscreenName.isHidden = true
+        bannerLbl.isHidden = false;secLbl.isHidden = false;routeLock?.isHidden = false
+        fullscreenHost.isHidden = true;fullscreenSeparator.isHidden = true
+        barLabels.spacing = 7;barActions.spacing = 7;labelInset.constant = 14;actionInset.constant = -14
         barLine.isHidden = false; remoteBar.layer?.hbBgResolver = nil; remoteBar.layer?.hbBg = "rdBanner"
         popoutWindow = nil; window.close(); refreshRemoteControls(); layoutCanvas()
         if activate {

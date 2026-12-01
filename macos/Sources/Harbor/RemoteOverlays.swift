@@ -55,10 +55,11 @@ final class RdFloatingToolbar: NSView {
         [material,tint,scroll].forEach { addSubview($0) }
     }
     required init?(coder:NSCoder) { nil }
-    func fit(in available:NSRect, preferredWidth:CGFloat) {
-        let natural = max(1,ceil(preferredWidth)), width = min(natural,max(0,available.width-24))
-        frame = NSRect(x:available.midX-width/2,y:available.maxY-50,width:width,height:40)
-        content?.frame = NSRect(x:0,y:0,width:natural,height:40)
+    func fit(in available:NSRect, preferredWidth:CGFloat, preferredHeight:CGFloat = 40) {
+        let natural = max(1,ceil(preferredWidth)), width = min(natural+2,max(0,available.width-24))
+        let height = max(1,preferredHeight)+2
+        frame = NSRect(x:available.midX-width/2,y:available.maxY-10-height,width:width,height:height)
+        content?.frame = NSRect(x:0,y:0,width:natural,height:height-2)
         needsLayout = true; layoutSubtreeIfNeeded()
         var origin = scroll.contentView.bounds.origin
         origin.x = min(max(0,origin.x),max(0,natural-scroll.contentSize.width)); origin.y = 0

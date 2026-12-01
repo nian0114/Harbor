@@ -155,9 +155,10 @@ final class WorkspacePaneView: NSView {
 /// fg t-title，radius 7，padding 5x11；on=绿、share-on=蓝；sm=pane-head
 /// 的 padding 2x8）。颜色随终端主题（light 主题 on 态换浅绿）。
 final class TBtn: NSButton {
-    enum Mode { case plain, on, share }
+    enum Mode { case plain, on, share, fullscreenExit }
     var mode: Mode = .plain { didSet { if mode != oldValue { restyle() } } }
     var mono = false { didSet { rebuildTitle() } }
+    var usesFloatingMetrics = false { didSet { if usesFloatingMetrics != oldValue { rebuildTitle() } } }
     private var heightConstraint: NSLayoutConstraint?
     /// 自定义前导图（assist 主题页的 sw-dot）；优先于 icon 名。
     var leadingImage: NSImage? { didSet { rebuildTitle() } }
@@ -201,11 +202,11 @@ final class TBtn: NSButton {
     func applyTheme(_ t: TermTheme) { theme = t; restyle() }
 
     var contentFont: NSFont {
-        mono ? .monospacedSystemFont(ofSize: 12, weight: .semibold) : .systemFont(ofSize: remoteToolbar ? 11.5 : 12)
+        mono ? .monospacedSystemFont(ofSize: 12, weight: .semibold) : .systemFont(ofSize: remoteToolbar && !usesFloatingMetrics ? 11.5 : 12)
     }
     // The remote banner overrides .tbtn padding; pane-head's small controls do not.
-    private var horizontalInset: CGFloat { remoteToolbar ? 10 : sm ? 9 : 12 }
-    private var verticalInsets: CGFloat { remoteToolbar ? 10 : sm ? 6 : 12 }
+    private var horizontalInset: CGFloat { usesFloatingMetrics ? 12 : remoteToolbar ? 10 : sm ? 9 : 12 }
+    private var verticalInsets: CGFloat { usesFloatingMetrics ? 12 : remoteToolbar ? 10 : sm ? 6 : 12 }
     var contentIconSize: CGFloat { leadingImage?.size.width ?? (icon == nil ? 0 : (sm ? 13 : 16)) }
     private var textSize: NSSize {
         (text as NSString).size(withAttributes: [.font: contentFont])
@@ -240,6 +241,8 @@ final class TBtn: NSButton {
                 : (.init(0x12351f), .init(0x6fe09c), .init(0x1f5c33))
         case .share:
             return (.init(0x10304f), .init(0x6cb8ff), .init(0x1d4d7d))
+        case .fullscreenExit:
+            return (.init(0xe5484d,hovering ? 0.3 : 0.18),.init(0xff9c9f),.init(0xe5484d,0.42))
         case .plain:
             return (hovering ? theme.border : theme.line,
                     theme.title, theme.border)
