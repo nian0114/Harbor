@@ -175,6 +175,7 @@ final class SSHFloatingField: ModalFieldBox {
         motion.onUpdate = { [weak self] in self?.paintFocus() }; return motion
     }()
     private let captionLabel = NSTextField(labelWithString:"")
+    var hasError = false { didSet { refreshFocus(animated:true) } }
     private(set) var isRevealed = false
     var caption: String { didSet { captionLabel.stringValue = caption; needsLayout = true } }
     init(_ caption: String, control: NSControl, secure: Bool = false) {
@@ -226,8 +227,8 @@ final class SSHFloatingField: ModalFieldBox {
     override func focusDidChange(_ focused:Bool) { refreshFocus(animated:true) }
     private func refreshFocus(animated:Bool) {
         focusMotion.set([
-            isInputFocused ? Theme.blue.color : (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xcfd6df).color),
-            isInputFocused ? Theme.blue.color : (Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x8c95a4).color),
+            isInputFocused ? Theme.blue.color : (hasError ? Theme.RGBA(0xe5484d).color.withAlphaComponent(0.65) : (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xcfd6df).color)),
+            hasError ? Theme.RGBA(0xe5484d).color : (isInputFocused ? Theme.blue.color : (Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x8c95a4).color)),
             Theme.blue.color.withAlphaComponent(isInputFocused ? 0.12 : 0)
         ],animated:animated)
     }
@@ -249,64 +250,5 @@ final class SSHFloatingField: ModalFieldBox {
         else { control.frame = NSRect(x:area.minX,y:(bounds.height-24)/2,width:area.width,height:24) }
         if let revealed { layoutSingleLineField(revealed,in:area); eye.frame = NSRect(x:bounds.width-36,y:(bounds.height-28)/2,width:28,height:28) }
 
-    }
-}
-
-final class SSHOnboardingProgress: NSView {
-    private(set) var nodes: [NSView] = []
-    private let track = NSView(), fill = NSView()
-    private var count = 0
-    private(set) var current: Int?
-    private var failed = false
-    override var isFlipped: Bool { true }
-    init() {
-        super.init(frame:.zero); wantsLayer = true
-        track.wantsLayer = true; track.layer?.cornerRadius = 1.5; track.layer?.backgroundColor = Theme.RGBA(0x555c6e).color.cgColor
-        fill.wantsLayer = true; fill.layer?.hbBg = "blue"; track.addSubview(fill); addSubview(track)
-        setAccessibilityIdentifier("ssh-onboarding-progress")
-    }
-    required init?(coder:NSCoder) { nil }
-    func update(count: Int, current: Int?, failed: Bool = false) {
-        self.current = current; self.failed = failed
-        if self.count != count {
-            self.count = count; nodes.forEach { $0.removeFromSuperview() }; nodes.removeAll()
-            let glyphs = count == 2 ? ["user","terminal"] : ["plug","fingerprint","passdots","terminal"]
-            for (index,glyph) in glyphs.enumerated() {
-                let node = NSView(); node.wantsLayer = true; node.layer?.cornerRadius = 13
-                node.addSubview(NSImageView(image:hbIcon(glyph,size:14,tint:.white)))
-                node.setAccessibilityIdentifier("ssh-onboarding-node-\(index)")
-                addSubview(node); nodes.append(node)
-            }
-        }
-        for (index,node) in nodes.enumerated() {
-            guard let layer = node.layer else { continue }
-            let color = (failed && index == current ? Theme.red : current.map { index <= $0 } == true ? Theme.blue : Theme.RGBA(0x555c6e)).color.cgColor
-            guard layer.backgroundColor != color else { continue }
-            let prior = (layer.presentation() ?? layer).backgroundColor
-            CATransaction.begin(); CATransaction.setDisableActions(true); layer.backgroundColor = color; CATransaction.commit()
-            if window?.isVisible == true, !isHiddenOrHasHiddenAncestor, !ViewEntrance.reduceMotion, prior != nil {
-                let change = CABasicAnimation(keyPath:"backgroundColor"); change.fromValue = prior; change.toValue = color
-                change.duration = 0.22; change.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
-                ViewEntrance.add(change,to:layer,key:"harbor-auth-node",owner:self)
-            } else { layer.removeAnimation(forKey:"harbor-auth-node") }
-        }
-        needsLayout = true
-    }
-    override func layout() {
-        super.layout()
-        track.frame = NSRect(x:14,y:12.5,width:max(0,bounds.width-28),height:3)
-        let prior = fill.layer?.presentation()?.bounds.width ?? fill.frame.width
-        let ratio = count == 4 ? CGFloat(current ?? 0)/3 : 0
-        fill.frame = NSRect(x:0,y:0,width:track.bounds.width*ratio,height:3)
-        if window?.isVisible == true, abs(prior-fill.frame.width)>0.5, !ViewEntrance.reduceMotion, let layer = fill.layer {
-            layer.anchorPoint = NSPoint(x:0,y:0.5); layer.position = NSPoint(x:0,y:1.5)
-            let animation = CABasicAnimation(keyPath:"bounds.size.width"); animation.fromValue = prior; animation.toValue = fill.frame.width
-            animation.duration = 0.55; animation.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
-            ViewEntrance.add(animation,to:layer,key:"ssh-auth-progress")
-        }
-        for (index,node) in nodes.enumerated() {
-            node.frame = NSRect(x:CGFloat(index)*max(0,bounds.width-26)/CGFloat(max(1,count-1)),y:1,width:26,height:26)
-            node.subviews.first?.frame = NSRect(x:6,y:6,width:14,height:14)
-        }
     }
 }

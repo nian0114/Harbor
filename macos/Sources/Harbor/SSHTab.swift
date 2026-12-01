@@ -3,8 +3,8 @@ import CHarbor
 import HarborKit
 
 /// SSH 标签页：连接进度 → 终端；断线 → 状态条+自动重连；结束 → 重连条。
-/// 布局对齐 linux hb-connect-view.c：头部图标+名称、步骤节点行、
-/// 可收起的真实日志、关闭按钮，以及保留技术详情的错误卡片。
+/// All valid SSH targets share the inline handshake flow and stable stepper.
+/// Real session events drive trust, authentication, retries and the VT handoff.
 final class SSHTab: TermTab, ConnDelegate {
     override var sessionListState: SessionListState {
         if conn.reconnectPending { return .reconnecting }
@@ -23,6 +23,7 @@ final class SSHTab: TermTab, ConnDelegate {
     private var statusBar: NSView?
     private var ended = false
     private var failed = false
+    private var flowHost: HostRec?
     private var hostColorIdx = 0
     private var iconTile: NSView?
     private var iconImg: NSImageView?
@@ -47,46 +48,52 @@ final class SSHTab: TermTab, ConnDelegate {
         ])
         term.isHidden = true
         self.term = term
-        buildStageView()
         let initialHost:HostRec? = {
             if let hostId {
                 let store = HostStore(); store.reload()
-                return store.hosts.first { $0.id == hostId && HostCredentialPolicy.needsOnboarding($0) }
+                return store.hosts.first { $0.id == hostId }
             }
             return quickTarget.flatMap(SSHQuickTarget.init)?.host
         }()
-        if let initialHost {
-            let page = SSHOnboardingPage(host:initialHost)
-            onboarding = page; page.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(page)
-            NSLayoutConstraint.activate([
-                page.leadingAnchor.constraint(equalTo:view.leadingAnchor), page.trailingAnchor.constraint(equalTo:view.trailingAnchor),
-                page.topAnchor.constraint(equalTo:view.topAnchor), page.bottomAnchor.constraint(equalTo:view.bottomAnchor),
-            ])
-            stageView?.isHidden = true
-            page.onConnect = { [weak self] host,password in self?.startQuick(host,password:password) }
-            page.onClose = { [weak self] in self?.closeSelf() }
-            page.onAdvancedSaved = { [weak self] host,password in
-                guard let self else { return }
-                if host.proto != "ssh", let window = self.view.window as? MainWindow {
-                    let owner = window.tabs.first { ($0 as? WsTab)?.ws.leavesList.contains(where: { $0 === self }) == true }
-                    window.openSSH(hostId:host.id,quickTarget:nil,title:host.label)
-                    if let owner { window.closeTab(id:owner.id) }
-                    return
-                }
-                self.onboarding?.invalidate(); self.onboarding?.removeFromSuperview(); self.onboarding = nil
-                self.conn.inlineHostKey = nil; self.conn.inlineSecret = nil
-                self.stageView?.isHidden = false
-                self.startQuick(host,password:password)
+        if let initialHost { installFlow(initialHost) } else { buildStageView() }
+    }
+    private func installFlow(_ host: HostRec) {
+        flowHost = host
+        onboarding?.invalidate(); onboarding?.removeFromSuperview()
+        let page = SSHOnboardingPage(host:host)
+        onboarding = page; page.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(page)
+        NSLayoutConstraint.activate([
+            page.leadingAnchor.constraint(equalTo:view.leadingAnchor), page.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            page.topAnchor.constraint(equalTo:view.topAnchor), page.bottomAnchor.constraint(equalTo:view.bottomAnchor),
+        ])
+        stageView?.isHidden = true
+        page.onConnect = { [weak self] host,password in self?.startQuick(host,password:password) }
+        page.onClose = { [weak self] in self?.closeSelf() }
+        page.onAdvancedSaved = { [weak self] host,password in
+            guard let self else { return }
+            if host.proto != "ssh", let window = self.view.window as? MainWindow {
+                let owner = window.tabs.first { ($0 as? WsTab)?.ws.leavesList.contains(where: { $0 === self }) == true }
+                window.openSSH(hostId:host.id,quickTarget:nil,title:host.label)
+                if let owner { window.closeTab(id:owner.id) } else { self.closeSelf() }
+                return
             }
-            conn.inlineHostKey = { [weak page] challenge,reply in page?.askHostKey(challenge,reply:reply) }
-            conn.inlineSecret = { [weak page] passphrase,title,reply in page?.askSecret(passphrase:passphrase,title:title,reply:reply) }
+            self.closeSelf()
+        }
+        page.onReset = { [weak self] in self?.conn.resetTemporaryTrust() }
+        conn.inlineHostKey = { [weak page] challenge,reply in
+            guard let page else { reply(.reject); return }; page.askHostKey(challenge,reply:reply)
+        }
+        conn.inlineSecret = { [weak page] challenge,reply in
+            guard let page else { reply(nil); return }; page.askSecret(challenge,reply:reply)
         }
     }
 
     func connect() {
         if let onboarding {
-            onboarding.animateEntrance(); onboarding.focusInitial(); return
+            onboarding.animateEntrance(); onboarding.focusInitial()
+            if onboarding.phase == .connecting { onboarding.beginConnection() }
+            return
         }
         if let page = stagePage {
             ViewEntrance.show(page.header,duration:0.26,offset:8)
@@ -101,6 +108,7 @@ final class SSHTab: TermTab, ConnDelegate {
     private func startQuick(_ host: HostRec, password: String?) {
         session?.onEvent = nil
         conn.join(); session = nil; term?.session = nil
+        flowHost = onboarding?.host ?? host
         conn.prepareQuickConnection(host,password:password)
         ended = false; failed = false; resetExit(); statusDot = Theme.dotPend
         guard let term else { return }
@@ -267,6 +275,19 @@ final class SSHTab: TermTab, ConnDelegate {
         ended = false; failed = false
         resetExit()
         statusDot = Theme.dotOk
+        if let onboarding, onboarding.phase != .connected {
+            let savedID = onboarding.connected { [weak self, weak onboarding] in
+                guard let self, let onboarding, self.onboarding === onboarding else { return }
+                self.revealConnectedTerminal()
+            }
+            if let savedID { conn.hostId = savedID }
+            flowHost = onboarding.host
+            if onboarding.savedConnection { conn.useSavedHostAfterConnect(onboarding.host.id) }
+            return
+        }
+        revealConnectedTerminal()
+    }
+    private func revealConnectedTerminal() {
         let previous = (onboarding as NSView? ?? stageView).flatMap { ViewEntrance.snapshot(of:$0,in:view) }
         onboarding?.invalidate(); onboarding?.removeFromSuperview(); onboarding = nil
         conn.inlineHostKey = nil; conn.inlineSecret = nil
@@ -400,10 +421,16 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     func connDisconnected(_ c: ConnCtl) {
         statusDot = Theme.dotPend
+        if let flowHost { installFlow(flowHost); term?.isHidden = true }
         showStatus(L("连接已断开，正在自动重连…"))
     }
     func connExited(_ c: ConnCtl, code: Int, reason: String) {
-        if onboarding != nil { return }
+        if let onboarding {
+            guard onboarding.phase == .connected else { return }
+            // Short-lived shells may EXIT during the visual completion. Flush
+            // the handoff now so output and the reconnect action remain visible.
+            revealConnectedTerminal()
+        }
         statusDot = Theme.dotErr
         if failed { return }              // 失败卡片已覆盖
         if c.reconnectPending { return }  // 自动重连条已显示
@@ -486,14 +513,16 @@ final class SSHTab: TermTab, ConnDelegate {
         return conn.hostId
     }
     @objc private func retry() {
+        if let onboarding {
+            onboarding.startOver(); return
+        }
         stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
-        resetExit()
-        ended = false
-        failed = false
-        stageLines = ""
-        buildStageView()
-        conn.reconnectNow()
+        resetExit(); ended = false; failed = false; stageLines = ""
+        if let flowHost {
+            conn.resetTemporaryTrust(); installFlow(flowHost); term?.isHidden = true
+            onboarding?.beginConnection()
+        } else { buildStageView(); conn.reconnectNow() }
     }
 
     override var running: Bool { session?.alive ?? false }

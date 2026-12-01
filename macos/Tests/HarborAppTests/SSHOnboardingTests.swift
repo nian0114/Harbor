@@ -14,37 +14,90 @@ final class SSHOnboardingTests: XCTestCase {
     private func button(_ id:String,in page:NSView) throws -> NSButton {
         try XCTUnwrap(all(page).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier()=="ssh-onboarding-"+id })
     }
-    func testUsernameIsAnInlineStepAndOnlyFinalContinueCanConnect() throws {
+    private func challenge(_ page: SSHOnboardingPage, attempt: Int = 1, reply: @escaping (String?) -> Void = {_ in}) {
+        page.askSecret(.init(passphrase:false,target:true,password:true,title:"Password:",attempt:attempt),reply:reply)
+        page.layoutSubtreeIfNeeded()
+    }
+    func testUsernameStartsRealHandshakeBeforeRequestingCredentialsAndNeverSavesEarly() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("example.invalid:2222")),persistence:QuickSSHHostStore(vault:nil))
         let window = mount(page); defer { page.invalidate(); window.close() }
         var targets:[HostRec] = []
-        page.onConnect = { host,password in targets.append(host); XCTAssertEqual(password,"one-shot") }
+        page.onConnect = { host,password in targets.append(host); XCTAssertNil(password) }
         XCTAssertEqual(page.phase,.username); XCTAssertEqual(page.progress.nodes.count,2)
         page.submit(save:true); XCTAssertEqual(page.phase,.username); XCTAssertTrue(targets.isEmpty)
         page.username.stringValue = "deploy"; page.submit(save:true)
-        XCTAssertEqual(page.phase,.authentication); XCTAssertEqual(page.progress.nodes.count,4)
-        XCTAssertTrue(page.host.id.isEmpty); XCTAssertTrue(targets.isEmpty)
-        XCTAssertNil(page.progress.current)
-        page.passwordBox.stringValue = "one-shot"
-        page.submit(save:false); page.submit(save:false)
+        XCTAssertEqual(page.phase,.connecting); XCTAssertTrue(page.busy)
         XCTAssertEqual(targets.count,1); XCTAssertTrue(targets[0].id.isEmpty)
         XCTAssertEqual(targets[0].user,"deploy"); XCTAssertEqual(targets[0].port,2222)
+        var answers:[String?] = []; challenge(page) { answers.append($0) }
+        page.passwordBox.stringValue = "one-shot"; page.submit(save:false); page.submit(save:false)
+        XCTAssertEqual(answers,["one-shot"]); XCTAssertEqual(targets.count,1)
         XCTAssertEqual(page.passwordBox.stringValue,""); XCTAssertTrue(page.busy)
         page.invalidate(); page.submit(save:false); XCTAssertEqual(targets.count,1)
     }
-    func testFailedSaveDoesNotStartConnectionAndKeepsSecretForRetry() throws {
+    func testFailedConnectionCannotPersistRequestedHostAndPassword() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")),persistence:QuickSSHHostStore(vault:nil))
         let window = mount(page); defer { page.invalidate(); window.close() }
-        var calls = 0; page.onConnect = { _,_ in calls += 1 }
-        page.passwordBox.stringValue = "retry me"; page.submit(save:true)
-        XCTAssertEqual(calls,0); XCTAssertEqual(page.phase,.authentication)
-        XCTAssertEqual(page.passwordBox.stringValue,"retry me"); XCTAssertFalse(page.busy)
-        XCTAssertTrue(all(page).contains { $0.accessibilityIdentifier()=="ssh-onboarding-error" && !$0.isHidden })
-        page.submit(save:false); XCTAssertEqual(calls,1)
+        var received:String?; challenge(page) { received = $0 }
+        page.passwordBox.stringValue = "never-save-wrong"; page.submit(save:true)
+        XCTAssertEqual(received,"never-save-wrong"); XCTAssertEqual(page.phase,.connecting)
+        XCTAssertTrue(page.host.id.isEmpty); XCTAssertEqual(page.passwordBox.stringValue,"")
+        page.failed("Rejected",details:"actual server reason")
+        XCTAssertEqual(page.phase,.failed); XCTAssertFalse(page.busy); XCTAssertTrue(page.host.id.isEmpty)
+        var calls = 0; page.onConnect = { _,_ in calls += 1 }; page.startOver()
+        XCTAssertEqual(calls,1); XCTAssertEqual(page.authAttempt,0); XCTAssertEqual(page.phase,.connecting)
+    }
+    func testRetriesInsertStableNodesAndOtpDoesNotBecomeAnotherPasswordAttempt() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
+        let window = mount(page); defer { page.invalidate(); window.close() }
+        challenge(page); let plug = page.progress.nodes[0], term = page.progress.nodes.last!
+        for count in 1...3 {
+            if count > 1 { challenge(page,attempt:count) }
+            XCTAssertEqual(page.authAttempt,count); XCTAssertEqual(page.progress.model.map(\.key),["plug"]+(1...count).map { "auth-\($0)" }+["term"])
+            XCTAssertTrue(page.progress.nodes.first === plug); XCTAssertTrue(page.progress.nodes.last === term)
+            page.passwordBox.stringValue = "rejected"; page.submit(save:false)
+        }
+        page.askSecret(.init(passphrase:false,target:true,password:false,title:"Verification code:",attempt:3)) { _ in }
+        XCTAssertEqual(page.phase,.secret); XCTAssertEqual(page.authAttempt,3)
+        XCTAssertFalse(page.passwordBox.hasError)
+        page.failed("Actual authentication failure",details:nil); page.layoutSubtreeIfNeeded()
+        XCTAssertEqual(page.progress.fraction,1); XCTAssertEqual(page.progress.model.last?.icon,"stepFail")
+        XCTAssertFalse(try button("restart",in:page).isHidden)
+        XCTAssertFalse(try button("edit",in:page).isHidden)
+    }
+    func testOtpBeforePasswordDoesNotInventRejectedPasswordAttempts() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
+        let window = mount(page); defer { page.invalidate(); window.close() }
+        page.askSecret(.init(passphrase:false,target:true,password:false,title:"Verification code:",attempt:1)) { _ in }
+        page.passwordBox.stringValue = "123456"; page.submit(save:false)
+        challenge(page,attempt:2)
+        XCTAssertEqual(page.authAttempt,1)
+        XCTAssertFalse(page.passwordBox.hasError)
+        XCTAssertEqual(page.progress.model.filter { $0.key.hasPrefix("auth-") }.count,1)
+    }
+    func testTcpFailureCannotInventACompletedAuthenticationNode() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@127.0.0.1:1")))
+        let window = mount(page); defer { page.invalidate(); window.close() }
+        page.failed("Connection refused",details:"actual transport error"); page.layoutSubtreeIfNeeded()
+        XCTAssertEqual(page.progress.model.map(\.key),["plug","term"])
+        XCTAssertEqual(page.progress.model.last?.icon,"stepFail")
+    }
+    func testTrustChoicesAndChangedKeyBlockAreDistinctAndSingleUse() throws {
+        for choice in ["trust-once","trust"] {
+            let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
+            let window = mount(page); defer { page.invalidate(); window.close() }
+            var answers:[ConnCtl.HostKeyDecision] = []
+            page.askHostKey(.init(changed:false,host:"example.invalid:22",fingerprint:"SHA256:fixture",line:"example.invalid ssh-ed25519 TEST")) { answers.append($0) }
+            page.layoutSubtreeIfNeeded(); XCTAssertEqual(page.progress.model.map(\.key),["plug","tofu","term"])
+            try button(choice,in:page).performClick(nil); try button(choice,in:page).performClick(nil)
+            XCTAssertEqual(answers,[choice == "trust" ? .save : .once])
+            challenge(page); XCTAssertEqual(page.progress.model.map(\.key),["plug","tofu","auth-1","term"])
+        }
     }
     func testEyePreservesNativeEditorSelectionFontAndCenterline() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
         let window = mount(page); defer { page.invalidate(); window.close() }
+        challenge(page)
         page.passwordBox.stringValue = "secret123"; window.makeFirstResponder(page.password)
         let secure = try XCTUnwrap(page.password.currentEditor() as? NSTextView)
         secure.setSelectedRange(NSRange(location:2,length:3))
@@ -102,20 +155,20 @@ final class SSHOnboardingTests: XCTestCase {
     func testClosingInlineChallengeRejectsExactlyOnceAndNeverTrustsByDefault() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
         let window = mount(page); defer { page.invalidate(); window.close() }
-        var responses:[Bool] = []
+        var responses:[ConnCtl.HostKeyDecision] = []
         page.askHostKey(.init(changed:true,host:"example.invalid:22",fingerprint:"SHA256:fixture",line:"")) { responses.append($0) }
         XCTAssertEqual(page.phase,.hostKey)
         XCTAssertTrue(window.firstResponder === (try button("close",in:page)))
         try button("close",in:page).performClick(nil)
         page.invalidate(); try button("trust",in:page).performClick(nil)
-        XCTAssertEqual(responses,[false])
+        XCTAssertEqual(responses,[.reject])
     }
-    func testUnsavedTabCannotStartNetworkingBeforeCredentialsAreSubmitted() {
-        for raw in ["example.invalid","user@example.invalid"] {
-            let tab = SSHTab(hostId:nil,quickTarget:raw,window:nil,title:raw)
-            tab.startSession(); XCTAssertNil(tab.session); XCTAssertNil(tab.conn.sess)
-            XCTAssertNotNil(tab.onboarding); tab.kill()
-        }
+    func testMissingUsernameNeverStartsNetworkButKnownUsernameBeginsHandshake() {
+        let tab = SSHTab(hostId:nil,quickTarget:"example.invalid",window:nil,title:"fixture")
+        tab.startSession(); XCTAssertNil(tab.session); XCTAssertNil(tab.conn.sess)
+        XCTAssertEqual(tab.onboarding?.phase,.username); tab.kill()
+        let known = SSHTab(hostId:nil,quickTarget:"user@127.0.0.1:1",window:nil,title:"fixture")
+        known.startSession(); XCTAssertNotNil(known.conn.sess); XCTAssertTrue(known.onboarding?.phase == .connecting || known.onboarding?.phase == .failed); known.kill()
     }
     func testDeletedKeyCannotSilentlySelectAnotherCredential() throws {
         let first = try XCTUnwrap(hb_obj_new("key")), second = try XCTUnwrap(hb_obj_new("key"))
@@ -128,6 +181,7 @@ final class SSHOnboardingTests: XCTestCase {
         defer { ids.forEach { _ = hb_vault_delete(Vault.shared.vault,$0) } }
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
         let window = mount(page); defer { page.invalidate(); window.close() }
+        challenge(page)
         try button("key-mode",in:page).performClick(nil)
         let item = try XCTUnwrap(page.keyPicker.itemArray.first { $0.representedObject as? String == ids[0] })
         page.keyPicker.select(item)

@@ -5,7 +5,7 @@ import HarborKit
 /// Native inline onboarding. Only the final explicit save path writes a host;
 /// connection events, host-key challenges and secret prompts drive later steps.
 final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
-    enum Phase { case username, authentication, connecting, hostKey, secret }
+    enum Phase { case username, authentication, connecting, hostKey, secret, failed, connected }
     private(set) var phase: Phase
     private(set) var host: HostRec
     private(set) var busy = false
@@ -35,7 +35,19 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let continueButton = SSHFlowButton(L("仅本次继续"),kind:.menu)
     private let splitMenu = SSHFlowMenuSurface()
     private let trustText = NSTextField(wrappingLabelWithString:""), trustBox = NSView()
-    private let trustButton = SSHFlowButton(L("信任并继续"),kind:.primary)
+    private let trustButton = SSHFlowButton(L("添加并继续"),kind:.primary)
+    private let trustOnce = SSHFlowButton(L("继续"))
+    private let restartButton = SSHFlowButton(L("重新开始"),kind:.primary)
+    private let trustTitle = NSTextField(labelWithString:"")
+    private let trustDesc = NSTextField(wrappingLabelWithString:"")
+    private let fingerprintBox = NSView()
+    private(set) var authAttempt = 0
+    private var passwordAnswers = 0
+    private var hadTofu = false, authenticatedStage = false, changedKey = false
+    private var saveRequested = false, stagedPassword: String?, automaticPassword: String?
+    private var completion = UUID(), started = false
+    private(set) var savedConnection = false
+    var onReset: (() -> Void)?
     private let errorLabel = NSTextField(wrappingLabelWithString:"")
     private let detailsButton = SSHFlowButton(L("技术详情"),kind:.ghost,glyph:"chevron-r")
     private let detailsLabel = NSTextField(wrappingLabelWithString:"")
@@ -45,7 +57,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private var keySelectionReady = false
     private var logHidden = true, menuOpen = false, detailsOpen = false
     private var networkStage: Int?, failure = false, active = true
-    private var pendingTrust: ((Bool) -> Void)?, pendingSecret: ((String?) -> Void)?
+    private var pendingTrust: ((ConnCtl.HostKeyDecision) -> Void)?, pendingSecret: ((String?) -> Void)?
     private var observer: NSObjectProtocol?, keyObserver: NSObjectProtocol?, menuMonitor: Any?
     private weak var editorWindow: NSWindow?
 
@@ -53,14 +65,20 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         self.init(host:target.host,persistence:persistence)
     }
     init(host:HostRec,persistence:QuickSSHHostStore = QuickSSHHostStore()) {
-        self.host = host; phase = host.user.isEmpty ? .username : .authentication
+        self.host = host; phase = host.user.isEmpty ? .username : .connecting
         savedHostID = host.id.isEmpty ? nil : host.id
         preferNoSave = !host.id.isEmpty && (host.auth == "ask" || host.user.isEmpty)
-        if host.auth == "key" {
+        if !["password","ask"].contains(host.auth) {
             method = "key"; selectedKey = host.keyId
             if host.keyId.isEmpty,!host.identityFile.isEmpty { identityFileChoice = host.identityFile; selectedKey = "$identity-file" }
         }
 
+        if !host.id.isEmpty && host.auth == "password" {
+            let store = HostStore(); store.reload()
+            if let stored = store.hosts.first(where: { $0.id == host.id }), stored.user == host.user, stored.auth == host.auth, stored.address == host.address, stored.port == host.port {
+                automaticPassword = Vault.shared.secret(host.id,"password"); savedConnection = true
+            }
+        } else { savedConnection = !host.id.isEmpty && host.auth != "ask" && !host.user.isEmpty }
         self.persistence = persistence
         userBox = SSHFloatingField(L("用户名"),control:username)
         passwordBox = SSHFloatingField(L("密码"),control:password,secure:true)
@@ -71,7 +89,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         content.wantsLayer = true; content.layer?.hbBg = "content"; documentView = content
         [header,progress,userBox,segments,passwordBox,keyBox,actions,trustBox,errorLabel,detailsButton,detailsLabel,logBox,splitMenu].forEach { content.addSubview($0) }
         tile.wantsLayer = true; tile.layer?.cornerRadius = 12; tile.layer?.backgroundColor = Theme.RGBA(0x0b4a80).color.cgColor
-        glyph.image = hbIcon("server",size:20,tint:.white); tile.addSubview(glyph)
+        let os = osTile(host.os)
+        if !host.id.isEmpty { tile.layer?.backgroundColor = os.bg.color.cgColor }
+        glyph.image = hbIcon(host.id.isEmpty ? "server" : os.icon,size:20,tint:.white); tile.addSubview(glyph)
         header.addSubview(tile); header.addSubview(nameLabel); header.addSubview(addressLabel); header.addSubview(logToggle)
         nameLabel.font = .systemFont(ofSize:15,weight:.bold); nameLabel.hbText = "text"; nameLabel.lineBreakMode = .byTruncatingTail
         addressLabel.font = .systemFont(ofSize:12); addressLabel.hbText = "text3"; addressLabel.lineBreakMode = .byTruncatingTail
@@ -79,7 +99,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         segments.wantsLayer = true; segments.layer?.cornerRadius = 10
         segments.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xe3e7ed)).color.cgColor }
         segments.addSubview(passwordButton); segments.addSubview(keyButton)
-        [closeButton,editButton,split].forEach { actions.addSubview($0) }
+        [closeButton,editButton,split,trustButton,trustOnce,restartButton].forEach { actions.addSubview($0) }
         split.wantsLayer = true; split.layer?.cornerRadius = 9; split.layer?.masksToBounds = false
         if #available(macOS 14, *) { split.clipsToBounds = false }
         let splitShadow = NSShadow(); splitShadow.shadowColor = Theme.blue.color.withAlphaComponent(0.24)
@@ -91,15 +111,19 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         divider.wantsLayer = true; divider.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.28).cgColor; splitSurface.addSubview(divider)
         moreButton.text = ""; moreButton.setAccessibilityLabel(L("更多连接选项")); moreButton.toolTip = L("更多连接选项")
         splitMenu.addSubview(continueButton); splitMenu.isHidden = true
-        trustBox.wantsLayer = true; trustBox.layer?.cornerRadius = 10; trustBox.layer?.hbBg = "tableHead"
-        trustText.font = .systemFont(ofSize:12); trustText.hbText = "text"; trustText.isSelectable = true
-        trustBox.addSubview(trustText); trustBox.addSubview(trustButton)
-        errorLabel.font = .systemFont(ofSize:12); errorLabel.hbText = "red"
+        trustTitle.font = .systemFont(ofSize:15,weight:.bold); trustTitle.hbText = "text"
+        trustDesc.font = .systemFont(ofSize:12.5); trustDesc.hbText = "text2"
+        trustText.font = .monospacedSystemFont(ofSize:12,weight:.regular); trustText.hbText = "text"; trustText.isSelectable = true
+        fingerprintBox.wantsLayer = true; fingerprintBox.layer?.cornerRadius = 8; fingerprintBox.layer?.hbBg = "tableHead"
+        fingerprintBox.layer?.borderWidth = 1; fingerprintBox.layer?.hbBorder = "line"
+        fingerprintBox.addSubview(trustText)
+        [trustTitle,trustDesc,fingerprintBox].forEach { trustBox.addSubview($0) }
+        errorLabel.font = .systemFont(ofSize:13.5,weight:.semibold); errorLabel.hbText = "red"
         detailsLabel.font = .systemFont(ofSize:11); detailsLabel.hbText = "text3"; detailsLabel.isSelectable = true
         logBox.wantsLayer = true; logBox.layer?.cornerRadius = 10; logBox.layer?.hbBg = "subtle"
         logBox.layer?.borderWidth = 1; logBox.layer?.hbBorder = "line"
         logLabel.setAccessibilityIdentifier("ssh-onboarding-log-rows"); logBox.addSubview(logLabel)
-        for (view,id) in [(username as NSView,"username"),(password,"password"),(passwordBox.revealed!,"password-visible"),(passwordBox.eye,"password-eye"),(keyPicker,"key"),(passwordButton,"password-mode"),(keyButton,"key-mode"),(closeButton,"close"),(editButton,"edit"),(submitButton,"submit"),(moreButton,"more"),(continueButton,"continue"),(splitMenu,"menu"),(logToggle,"logs"),(logBox,"log-card"),(errorLabel,"error"),(detailsButton,"details"),(trustText,"fingerprint"),(trustButton,"trust")] {
+        for (view,id) in [(username as NSView,"username"),(password,"password"),(passwordBox.revealed!,"password-visible"),(passwordBox.eye,"password-eye"),(keyPicker,"key"),(passwordButton,"password-mode"),(keyButton,"key-mode"),(closeButton,"close"),(editButton,"edit"),(submitButton,"submit"),(moreButton,"more"),(continueButton,"continue"),(splitMenu,"menu"),(logToggle,"logs"),(logBox,"log-card"),(errorLabel,"error"),(detailsButton,"details"),(trustText,"fingerprint"),(trustButton,"trust"),(trustOnce,"trust-once"),(restartButton,"restart")] {
             view.setAccessibilityIdentifier("ssh-onboarding-"+id)
         }
         username.delegate = self; password.delegate = self; passwordBox.revealed?.delegate = self
@@ -122,6 +146,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             }
         }
         detailsButton.fire = { [weak self] in guard let self else { return }; self.detailsOpen.toggle(); self.refresh() }
+        restartButton.fire = { [weak self] in self?.startOver() }
         keyPicker.target = self; keyPicker.action = #selector(keySelected)
         keyObserver = NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] note in
             if note.userInfo?["type"] as? String == "key" { self?.reloadKeys() }
@@ -212,8 +237,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             guard !user.isEmpty, !user.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespaces.contains($0) }) else {
                 showError(L("请输入用户名")); focusInitial(); return
             }
-            host.user = user; preferNoSave = !save; phase = .authentication; errorLabel.stringValue = ""
-            refresh(); animateEntrance(); focusInitial(); return
+            host.user = user; preferNoSave = !save
+            beginConnection(); return
         }
         if phase == .secret {
             let secret = passwordBox.stringValue
@@ -222,6 +247,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             phase = .connecting; busy = true; refresh(); window?.makeFirstResponder(closeButton); reply?(secret); return
         }
         guard phase == .authentication else { return }
+        guard persistence.matchesTarget(host) else {
+            showError(L("主机已更改或删除，请重新打开连接")); return
+        }
         let secret = method == "password" ? passwordBox.stringValue : nil
         if method == "password" && secret?.isEmpty != false { showError(L("请输入密码")); focusInitial(); return }
         if method == "key" {
@@ -234,55 +262,160 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         }
         host.auth = method; host.keyId = method == "key" && selectedKey != "$identity-file" ? selectedKey : ""
         host.identityFile = method == "key" && selectedKey == "$identity-file" ? identityFileChoice ?? "" : ""
-        if save {
-            switch persistence.save(host,password:secret,credentialsOnly:savedHostID != nil) {
-            case .success(let record): host = record
+        saveRequested = save; stagedPassword = secret; savedConnection = false
+        busy = true; phase = .connecting; failure = false; errorLabel.stringValue = ""
+        passwordBox.stringValue = ""; passwordBox.hasError = false; refresh()
+        window?.makeFirstResponder(closeButton)
+        if method == "password", let reply = pendingSecret {
+            passwordAnswers += 1; pendingSecret = nil; reply(secret)
+        } else {
+            // A key changes libssh2's authentication configuration. Close the
+            // waiting password handshake before reconnecting with that identity.
+            pendingSecret = nil; onConnect?(host,secret)
+        }
+    }
+    func beginConnection() {
+        guard active, !started, phase == .connecting || phase == .username else { return }
+        guard persistence.matchesTarget(host) else { failed(L("主机已更改或删除，请重新打开连接"),details:nil); return }
+        started = true
+        phase = .connecting; busy = true; failure = false; errorLabel.stringValue = ""
+        var connectionHost = host
+        if host.auth == "ask" || host.auth == "password" { connectionHost.auth = "password" }
+        refresh(); onConnect?(connectionHost,nil)
+    }
+    func startOver() {
+        guard active, phase == .failed else { return }
+        completion = UUID(); pendingTrust = nil; pendingSecret = nil
+        saveRequested = false; stagedPassword = nil; automaticPassword = nil
+        started = false; authAttempt = 0; passwordAnswers = 0; hadTofu = false; authenticatedStage = false; networkStage = nil; changedKey = false
+        failure = false; detailsLabel.stringValue = ""; detailsOpen = false; logLabel.clear(); logHidden = true
+        passwordBox.stringValue = ""; passwordBox.hasError = false
+        phase = host.user.isEmpty ? .username : .connecting
+        onReset?(); refresh(); if phase == .connecting { beginConnection() } else { focusInitial() }
+    }
+    /// Commit only a successful, explicitly requested credential. Failed/OTP/
+    /// passphrase answers never overwrite a host's saved password.
+    @discardableResult
+    func connected(ready: @escaping () -> Void = {}) -> String? {
+        guard active, phase != .connected else { return nil }
+        phase = .connected; busy = true; failure = false
+        if saveRequested {
+            switch persistence.save(host,password:stagedPassword,credentialsOnly:savedHostID != nil) {
+            case .success(let saved): host = saved; savedHostID = saved.id; savedConnection = true
             case .failure(let reason):
-                if let id = persistence.savedID { host.id = id }
-                showError(reason == .password ? L("主机字段已保存，但密码未保存，请重新输入后重试") : L("保存主机失败，请重试")); return
+                OperationFeedback.info(reason == .password ? L("连接成功，但密码未保存，请在主机设置中重试") : L("连接成功，但主机未保存，请在主机设置中重试"),in:self,kind:.err)
             }
         }
-        busy = true; phase = .connecting; networkStage = nil; failure = false
-        errorLabel.stringValue = ""; detailsLabel.stringValue = ""; detailsOpen = false; logLabel.clear()
-        passwordBox.stringValue = ""; refresh()
-        window?.makeFirstResponder(closeButton)
-        onConnect?(host,secret)
+        saveRequested = false; stagedPassword = nil; automaticPassword = nil; pendingSecret = nil; pendingTrust = nil
+        refresh(); layoutSubtreeIfNeeded()
+        let generation = UUID(); completion = generation
+        if ViewEntrance.reduceMotion || window?.isVisible != true { ready() }
+        else {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.42) { [weak self] in
+                guard let self, self.active, self.completion == generation else { return }; ready()
+            }
+        }
+        return host.id.isEmpty ? nil : host.id
     }
     private func showError(_ text: String) { errorLabel.stringValue = text; refresh() }
     func append(_ line: String, stage: Int, error: Bool) {
+        guard active else { return }
         logLabel.append(line,error:error)
-        if !error, (0...4).contains(stage) { networkStage = [0,0,1,2,3][stage] }
-        failure = failure || error; refresh()
+        if !error, (0...4).contains(stage) {
+            networkStage = stage
+            if stage >= 3 { authenticatedStage = true; authAttempt = max(1,authAttempt) }
+        }
+        refresh()
     }
     func failed(_ message: String, details: String?) {
         guard active else { return }
-        failure = true; busy = false; phase = .authentication
-        pendingTrust = nil; pendingSecret = nil; passwordBox.stringValue = ""; passwordBox.caption = L("密码")
-        errorLabel.stringValue = message; detailsLabel.stringValue = details ?? ""
+        completion = UUID(); failure = true; busy = false; phase = .failed
+        pendingTrust = nil; pendingSecret = nil; stagedPassword = nil; automaticPassword = nil; saveRequested = false
+        passwordBox.stringValue = ""; passwordBox.caption = L("密码"); passwordBox.hasError = false
+        errorLabel.stringValue = message; detailsLabel.stringValue = details ?? ""; logHidden = false
         refresh(); focusInitial()
     }
-    func askHostKey(_ challenge: ConnCtl.HostKeyChallenge, reply: @escaping (Bool) -> Void) {
-        guard active else { reply(false); return }
-        pendingTrust = reply; phase = .hostKey; busy = true
-        trustText.stringValue = (challenge.changed ? L("主机密钥已变更") : L("首次连接 · 验证主机指纹")) + "\n\n" + challenge.host + "\n" + challenge.fingerprint + "\n\n"
-            + L("请通过带外渠道核对指纹后再信任，防止中间人攻击。")
-        trustButton.text = challenge.changed ? L("仍然连接") : L("信任并继续")
-        trustButton.fire = { [weak self] in
-            guard let self, self.active, let response = self.pendingTrust else { return }
-            self.pendingTrust = nil; self.phase = .connecting; self.refresh(); response(true)
-        }
-        refresh(); focusInitial()
+    func askHostKey(_ challenge: ConnCtl.HostKeyChallenge, reply: @escaping (ConnCtl.HostKeyDecision) -> Void) {
+        guard active else { reply(.reject); return }
+        pendingTrust = reply; phase = .hostKey; busy = true; hadTofu = true; changedKey = challenge.changed
+        let algorithm = challenge.line.split(separator:" ").dropFirst().first.map(String.init) ?? "SSH"
+        trustTitle.stringValue = challenge.changed ? L("主机密钥已变更，已阻断连接") : L("首次连接 · 验证主机指纹")
+        trustDesc.stringValue = challenge.host + " · " + algorithm + "\n" + L("请通过电话 / 控制台等带外渠道核对指纹后再信任，防止中间人攻击。")
+        trustText.stringValue = challenge.fingerprint.split(separator:" ").last.map(String.init) ?? challenge.fingerprint
+        trustButton.fire = { [weak self] in self?.answerTrust(.save) }
+        trustOnce.fire = { [weak self] in self?.answerTrust(.once) }
+        refresh(); focusInitial(); animateBody()
     }
-    func askSecret(passphrase: Bool, title: String, reply: @escaping (String?) -> Void) {
+    private func answerTrust(_ decision: ConnCtl.HostKeyDecision) {
+        guard active, !changedKey, let response = pendingTrust else { return }
+        pendingTrust = nil; phase = .connecting; refresh(); response(decision)
+    }
+    func askSecret(_ challenge: ConnCtl.SecretChallenge, reply: @escaping (String?) -> Void) {
         guard active else { reply(nil); return }
-        pendingSecret = reply; phase = .secret; busy = false
-        passwordBox.caption = passphrase ? L("私钥口令") : title.isEmpty ? L("密码") : title
-        passwordBox.stringValue = ""; refresh(); focusInitial()
+        if challenge.target && !persistence.matchesTarget(host) {
+            reply(nil); failed(L("主机已更改或删除，请重新打开连接"),details:nil); return
+        }
+        pendingSecret = reply; busy = false
+        if challenge.target && (challenge.password || challenge.identitySelection) {
+            authenticatedStage = true
+            let retry = passwordAnswers > 0
+            authAttempt = min(3,passwordAnswers+1)
+            method = "password"; phase = .authentication
+            if !retry, !challenge.identitySelection, let automaticPassword {
+                self.automaticPassword = nil; phase = .connecting; busy = true; passwordAnswers += 1
+                stagedPassword = nil; pendingSecret = nil; refresh(); reply(automaticPassword); return
+            }
+            stagedPassword = nil; saveRequested = false
+            passwordBox.caption = retry ? String(format:L("密码错误，请重试（%d/3）"),authAttempt) : L("密码")
+            passwordBox.hasError = retry
+            errorLabel.stringValue = ""
+            if retry { logLabel.append(L("服务器拒绝了上一次密码，等待重新输入"),error:true) }
+            passwordBox.stringValue = ""; refresh(); focusInitial(); animateBody()
+            if retry { shakePassword() }
+        } else {
+            // A jump-host/OTP/passphrase prompt is not a rejected target password.
+            phase = .secret
+            passwordBox.caption = challenge.passphrase ? L("私钥口令") : challenge.title
+            passwordBox.hasError = false; passwordBox.stringValue = ""; refresh(); focusInitial(); animateBody()
+        }
+    }
+    private func animateBody() {
+        for view in [segments,userBox,passwordBox,keyBox,trustBox,actions] where !view.isHidden {
+            ViewEntrance.show(view,duration:0.20,offset:8,key:"ssh-flow-body")
+        }
+    }
+    private func shakePassword() {
+        guard !ViewEntrance.reduceMotion, let layer = passwordBox.layer else { return }
+        let shake = CAKeyframeAnimation(keyPath:"transform.translation.x")
+        shake.values = [0,-6,6,-4,4,0]; shake.keyTimes = [0,0.2,0.4,0.6,0.8,1]
+        shake.duration = 0.36; shake.timingFunction = CAMediaTimingFunction(controlPoints:0.36,0.07,0.19,0.97)
+        ViewEntrance.add(shake,to:layer,key:"ssh-password-shake",owner:passwordBox)
+    }
+    private func updateProgress() {
+        typealias Node = SSHOnboardingProgress.Node
+        let model: [Node]; let ratio: CGFloat
+        if phase == .username {
+            model = [.init(key:"user",icon:"stepUser",done:true),.init(key:"term",icon:"stepTerm")]; ratio = 0
+        } else if !authenticatedStage && phase != .connected {
+            var list: [Node] = [.init(key:"plug",icon:"stepPlug",done:true,pulse:phase == .connecting)]
+            if hadTofu { list.append(.init(key:"tofu",icon:"stepFingerprint",done:true,pulse:phase == .hostKey)) }
+            list.append(.init(key:"term",icon:phase == .failed ? "stepFail" : "stepTerm")); model = list
+            ratio = phase == .failed ? 1 : hadTofu ? 0.5 : 0.18
+        } else {
+            var list: [Node] = [.init(key:"plug",icon:"stepPlug",done:true)]
+            if hadTofu { list.append(.init(key:"tofu",icon:"stepFingerprint",done:true)) }
+            for attempt in 1...max(1,authAttempt) {
+                list.append(.init(key:"auth-\(attempt)",icon:method == "key" ? "stepKey" : "stepPass",done:true,pulse:attempt == max(1,authAttempt) && phase == .connecting))
+            }
+            list.append(.init(key:"term",icon:phase == .failed ? "stepFail" : "stepTerm",done:phase == .connected))
+            model = list; ratio = phase == .failed || phase == .connected ? 1 : CGFloat(list.count-2)/CGFloat(list.count-1)
+        }
+        progress.update(model,fraction:ratio,failed:phase == .failed || changedKey,working:phase == .connecting,complete:phase == .connected)
     }
     func invalidate() {
-        active = false; setMenuOpen(false)
+        active = false; completion = UUID(); stagedPassword = nil; automaticPassword = nil; progress.stop(); setMenuOpen(false)
         let trust = pendingTrust, secret = pendingSecret; pendingTrust = nil; pendingSecret = nil
-        trust?(false); secret?(nil); passwordBox.stringValue = ""
+        trust?(.reject); secret?(nil); passwordBox.stringValue = ""
         if let editorWindow { editorWindow.sheetParent?.endSheet(editorWindow) }
     }
     private func requestClose() { invalidate(); onClose?() }
@@ -295,7 +428,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         else { requestClose() }
     }
     private func editHost() {
-        guard active, phase == .username, let root = window else { return }
+        guard active, phase == .username || phase == .failed, let root = window else { return }
         let parent = DialogRegistry.sheetParent(for:root)
         let sheet = HostEditorWindow(contentRect:NSRect(x:0,y:0,width:520,height:640),styleMask:[.borderless],backing:.buffered,defer:false)
         sheet.isOpaque = false; sheet.backgroundColor = .clear; sheet.hasShadow = true; sheet.isReleasedWhenClosed = false
@@ -311,16 +444,15 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
                 form?.restorePasswordForRetry(password)
                 OperationFeedback.info(reason == .password ? L("主机字段已保存，但密码未保存，请重新输入后重试") : L("保存主机失败，请重试"),in:self,kind:.err)
             case .success(let saved):
-                self.host = saved; self.savedHostID = saved.id; self.preferNoSave = saved.auth == "ask" || saved.user.isEmpty; parent.endSheet(sheet)
-                if saved.proto != "ssh" || (!["password","key","ask"].contains(saved.auth) && !saved.user.isEmpty) {
+                self.host = saved; self.username.stringValue = saved.user; self.savedHostID = saved.id; self.preferNoSave = saved.auth == "ask" || saved.user.isEmpty; parent.endSheet(sheet)
+                if saved.proto != "ssh" {
                     self.onAdvancedSaved?(saved,password); return
                 }
-                self.phase = saved.user.isEmpty ? .username : .authentication
                 self.method = saved.auth == "key" ? "key" : "password"; self.selectedKey = saved.keyId
                 self.identityFileChoice = saved.auth == "key" && saved.keyId.isEmpty && !saved.identityFile.isEmpty ? saved.identityFile : nil
                 if self.identityFileChoice != nil { self.selectedKey = "$identity-file" }
-                self.reloadKeys()
-                self.passwordBox.stringValue = password ?? ""; self.refresh(); self.focusInitial()
+                self.reloadKeys(); self.phase = .failed; self.startOver()
+
             }
         }
         sheet.contentView = form; sheet.initialFirstResponder = form.initialField
@@ -328,18 +460,23 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         editorWindow = sheet; sheet.makeKey(); sheet.makeFirstResponder(form.initialField)
     }
     private func refresh() {
+        nameLabel.stringValue = host.label; addressLabel.stringValue = "SSH \(host.address):\(host.port)"
         let usernameStep = phase == .username, auth = phase == .authentication, secret = phase == .secret
-        userBox.isHidden = !usernameStep; segments.isHidden = !auth
+        userBox.isHidden = !usernameStep; segments.isHidden = !auth || authAttempt > 1
         passwordBox.isHidden = !(secret || (auth && method == "password")); keyBox.isHidden = !(auth && method == "key")
         passwordButton.selected = method == "password"; keyButton.selected = method == "key"
         logToggle.isHidden = usernameStep; logToggle.text = logHidden ? L("显示日志") : L("隐藏日志")
-        editButton.isHidden = !usernameStep; split.isHidden = !(usernameStep || auth || secret)
+        editButton.isHidden = !(usernameStep || phase == .failed); editButton.text = phase == .failed ? L("编辑主机") : L("编辑"); split.isHidden = !(usernameStep || auth || secret)
         submitButton.text = secret || preferNoSave ? L("继续") : L("继续并保存")
         continueButton.text = preferNoSave ? L("继续并保存") : L("仅本次继续")
         moreButton.isHidden = secret; divider.isHidden = secret
         trustBox.isHidden = phase != .hostKey
-        progress.update(count:usernameStep ? 2 : 4,current:usernameStep ? 0 : networkStage,failed:failure)
+        trustButton.isHidden = phase != .hostKey || changedKey; trustOnce.isHidden = trustButton.isHidden
+        restartButton.isHidden = phase != .failed
+        closeButton.isHidden = phase == .connected
+        updateProgress()
         errorLabel.isHidden = errorLabel.stringValue.isEmpty
+        errorLabel.alignment = phase == .failed ? .center : .left
         detailsButton.isHidden = detailsLabel.stringValue.isEmpty
         detailsLabel.isHidden = !detailsOpen || detailsLabel.stringValue.isEmpty
         logBox.isHidden = logHidden || usernameStep
@@ -350,15 +487,15 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     }
     override func layout() {
         super.layout()
-        let width = max(1,contentSize.width), column = min(380,max(1,width-48)), x = (width-column)/2
+        let width = max(1,contentSize.width), column = min(410,max(1,width-48)), x = (width-column)/2
         header.frame = NSRect(x:x,y:128,width:column,height:42)
         tile.frame = NSRect(x:0,y:0,width:42,height:42); glyph.frame = NSRect(x:11,y:11,width:20,height:20)
         let identityWidth = max(0,column-54-(logToggle.isHidden ? 0 : 90))
         layoutSingleLineField(nameLabel,in:NSRect(x:54,y:22,width:identityWidth,height:18))
         layoutSingleLineField(addressLabel,in:NSRect(x:54,y:3,width:identityWidth,height:16))
         logToggle.frame = NSRect(x:column-86,y:8,width:86,height:26)
-        progress.frame = NSRect(x:x,y:198,width:column,height:28)
-        var bottom: CGFloat = 226
+        progress.frame = NSRect(x:x,y:198,width:column,height:36)
+        var bottom: CGFloat = 234
         if !userBox.isHidden { userBox.frame = NSRect(x:x,y:bottom+22,width:column,height:42); bottom = userBox.frame.maxY }
         if !segments.isHidden {
             segments.frame = NSRect(x:x,y:bottom+24,width:column,height:40)
@@ -369,11 +506,19 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         }
         for field in [passwordBox,keyBox] where !field.isHidden { field.frame = NSRect(x:x,y:bottom+22,width:column,height:42); bottom = field.frame.maxY }
         if !trustBox.isHidden {
-            let height = textHeight(trustText,width:column-32)
-            trustBox.frame = NSRect(x:x,y:bottom+22,width:column,height:height+84)
-            trustText.frame = trustText.frame(forAlignmentRect:NSRect(x:16,y:68,width:column-32,height:height))
-            trustButton.frame = NSRect(x:column-16-trustButton.measuredWidth,y:16,width:trustButton.measuredWidth,height:36)
+            let descHeight = textHeight(trustDesc,width:column)
+            let fpHeight = textHeight(trustText,width:column-22)
+            let height = 20+10+descHeight+12+fpHeight+16
+            trustBox.frame = NSRect(x:x,y:bottom+22,width:column,height:height)
+            trustTitle.frame = trustTitle.frame(forAlignmentRect:NSRect(x:0,y:height-20,width:column,height:20))
+            trustDesc.frame = trustDesc.frame(forAlignmentRect:NSRect(x:0,y:fpHeight+28,width:column,height:descHeight))
+            fingerprintBox.frame = NSRect(x:0,y:0,width:column,height:fpHeight+16)
+            trustText.frame = trustText.frame(forAlignmentRect:NSRect(x:11,y:8,width:column-22,height:fpHeight))
             bottom = trustBox.frame.maxY
+        }
+        if phase == .failed && !errorLabel.isHidden {
+            let height = textHeight(errorLabel,width:column)
+            errorLabel.frame = errorLabel.frame(forAlignmentRect:NSRect(x:x,y:bottom+20,width:column,height:height)); bottom += 20+height
         }
         let splitWidth = submitButton.measuredWidth+(moreButton.isHidden ? 0 : 32)
         let required = closeButton.measuredWidth+10+splitWidth+(editButton.isHidden ? 0 : editButton.measuredWidth+10)
@@ -388,8 +533,23 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         divider.frame = NSRect(x:submitButton.measuredWidth,y:0,width:1,height:36)
         editButton.frame = NSRect(x:wrapped ? column-editButton.measuredWidth : split.frame.minX-10-editButton.measuredWidth,
             y:wrapped ? 46 : 0,width:editButton.measuredWidth,height:36)
+        if phase == .hostKey {
+            let total = closeButton.measuredWidth+10+trustOnce.measuredWidth+10+trustButton.measuredWidth
+            let wrap = total > column
+            actions.frame.size.height = wrap ? 82 : 36
+            closeButton.frame.origin.y = wrap ? 46 : 0
+            trustButton.frame = NSRect(x:max(0,column-trustButton.measuredWidth),y:0,width:trustButton.measuredWidth,height:36)
+            trustOnce.frame = NSRect(x:max(0,trustButton.frame.minX-10-trustOnce.measuredWidth),y:0,width:trustOnce.measuredWidth,height:36)
+        } else if phase == .failed {
+            let total = closeButton.measuredWidth+editButton.measuredWidth+restartButton.measuredWidth+20
+            let wrap = total > column
+            actions.frame.size.height = wrap ? 82 : 36
+            closeButton.frame.origin.y = wrap ? 46 : 0
+            restartButton.frame = NSRect(x:max(0,column-restartButton.measuredWidth),y:0,width:restartButton.measuredWidth,height:36)
+            editButton.frame = NSRect(x:wrap ? 0 : closeButton.measuredWidth+10,y:0,width:editButton.measuredWidth,height:36)
+        }
         bottom = actions.frame.maxY
-        for label in [errorLabel] where !label.isHidden {
+        for label in [errorLabel] where !label.isHidden && phase != .failed {
             let height = textHeight(label,width:column); label.frame = label.frame(forAlignmentRect:NSRect(x:x,y:bottom+12,width:column,height:height)); bottom += 12+height
         }
         if !detailsButton.isHidden { detailsButton.frame = NSRect(x:x,y:bottom+4,width:detailsButton.measuredWidth,height:28); bottom += 32 }

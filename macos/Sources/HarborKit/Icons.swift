@@ -3,6 +3,13 @@ import Foundation
 /// 图标数据 —— 与 linux/src/hb-icons.c ICON_PATHS 同源（prototype/app.js）。
 public enum Icons {
     public static let table: [String: String] = [
+        "stepUser": "<circle cx=\"12\" cy=\"8.2\" r=\"3.6\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M5.2 19.6c.7-3.4 3.4-5.4 6.8-5.4s6.1 2 6.8 5.4a1 1 0 0 1-1 1.2H6.2a1 1 0 0 1-1-1.2z\" fill=\"currentColor\" stroke=\"none\"/>",
+        "stepPlug": "<path d=\"M14.5 6.5 17.5 3.5M17.5 9.5 20.5 6.5\" stroke-width=\"2.2\"/><path d=\"M9.6 8.2 15.8 14.4l-2.3 2.3a4.2 4.2 0 0 1-6 0l-.2-.2a4.2 4.2 0 0 1 0-6l2.3-2.3z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M7.5 16.5 4.2 19.8\" stroke-width=\"2.2\"/>",
+        "stepFingerprint": "<path d=\"M5.5 11.4a6.5 6.5 0 0 1 13 0v1.6c0 2.3-.5 4.3-1.3 5.8M8.8 11.4a3.2 3.2 0 0 1 6.4 0v2c0 2-.4 3.8-1.2 5.4M12 11.4v4.6c0 1.2-.3 2.4-.8 3.3M5.8 15.5c.2-.9.3-1.8.3-2.7\" stroke-width=\"2\"/>",
+        "stepPass": "<circle cx=\"5.8\" cy=\"12\" r=\"1.7\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"10.2\" cy=\"12\" r=\"1.7\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"14.6\" cy=\"12\" r=\"1.7\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M18.6 7.4v9.2\" stroke-width=\"2.2\"/>",
+        "stepKey": "<circle cx=\"8\" cy=\"15.2\" r=\"3.6\" stroke-width=\"2.1\"/><path d=\"M10.7 12.5 19.2 4M15.8 7.4l2.5 2.5M18.4 4.8l1.9 1.9\" stroke-width=\"2.1\"/>",
+        "stepTerm": "<path d=\"m6.5 8.2 4.4 3.8-4.4 3.8M12.6 16h5.2\" stroke-width=\"2.3\"/>",
+        "stepFail": "<path d=\"M7.2 7.2 16.8 16.8M16.8 7.2 7.2 16.8\" stroke-width=\"2.4\"/>",
         "server": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"7\" rx=\"2\"/><rect x=\"3\" y=\"13\" width=\"18\" height=\"7\" rx=\"2\"/><path d=\"M7 7.5h.01M7 16.5h.01\"/>",
         "folder": "<path d=\"M3 7a2 2 0 0 1 2-2h4.2l2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z\"/>",
         "key": "<circle cx=\"7.5\" cy=\"15.5\" r=\"4\"/><path d=\"M10.4 12.6 19.5 3.5M15.8 7.2l2.6 2.6M18.6 4.4l2 2\"/>",

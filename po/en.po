@@ -7303,3 +7303,36 @@ msgstr "Clipboard"
 #: macos/Sources/Harbor/DesktopTab.swift
 msgid "声音开"
 msgstr "Audio on"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "添加并继续"
+msgstr "Add and continue"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "密码错误，请重试（%d/3）"
+msgstr "Incorrect password, try again (%d/3)"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "服务器拒绝了上一次密码，等待重新输入"
+msgstr "The server rejected the last password; waiting for another attempt"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "主机密钥已变更，已阻断连接"
+msgstr "Host key changed; connection blocked"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "连接成功，但密码未保存，请在主机设置中重试"
+msgstr "Connected, but the password was not saved. Try again in host settings."
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "连接成功，但主机未保存，请在主机设置中重试"
+msgstr "Connected, but the host was not saved. Try again in host settings."
+
+msgid "请通过电话 / 控制台等带外渠道核对指纹后再信任，防止中间人攻击。"
+msgstr "Verify the fingerprint through an out-of-band channel such as a phone call or console before trusting it, to prevent man-in-the-middle attacks."
+
+msgid "请选择认证方式"
+msgstr "Choose an authentication method"
+
+msgid "主机已更改或删除，请重新打开连接"
+msgstr "The host was changed or deleted. Open a new connection."
