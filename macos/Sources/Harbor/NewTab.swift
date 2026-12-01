@@ -150,7 +150,13 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     }
     @objc private func submit() {
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return }
+        if query.isEmpty {
+            // The first displayed recent is the empty-search keyboard target.
+            // Refresh first: another window may have removed or invalidated it.
+            reload()
+            if let host = visibleHosts.first { connectSaved(host.id) }
+            return
+        }
         guard let intent = HostConnectIntent.resolve(search.stringValue, hosts: store.hosts, visible: visibleHosts) else {
             OperationFeedback.info(L("格式：user@host[:port] 或 ssh user@host[:port]"), in: self); return
         }
