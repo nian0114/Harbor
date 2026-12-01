@@ -5,7 +5,7 @@ func vApplySurfaceShadow(_ view: NSView) {
     // NSView.shadow survives AppKit updating its backing layer on attachment.
     let shadow = NSShadow()
     shadow.shadowColor = Theme.RGBA(0x19233c, 0.05).color
-    shadow.shadowBlurRadius = 2
+    shadow.shadowBlurRadius = 1 // CSS blur2 maps to a one-point Gaussian radius.
     // NSShadow uses the view's coordinate direction: a flipped stack needs
     // positive Y for the same one-point downward offset as a normal card.
     shadow.shadowOffset = NSSize(width: 0, height: view.isFlipped ? 1 : -1)
