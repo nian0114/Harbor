@@ -82,6 +82,63 @@ final class KnownBrowserTests: XCTestCase {
         XCTAssertFalse(views(p).first { $0.accessibilityIdentifier()=="known-table" }!.isHiddenOrHasHiddenAncestor)
         XCTAssertTrue(cards(p).allSatisfy(\.isHidden));XCTAssertEqual(Set(try state(p).map { $0["id"] as! String }),Set(initial))
     }
+    func testVaultNavigationRetainsKnownBrowserStateAndWipeResetsIt() throws {
+        let window = NSWindow(contentRect: NSRect(x:0,y:0,width:1400,height:900),
+                              styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        let vault = VaultTab(); window.contentView = vault.view
+        defer { close(window) }
+        settle(vault.view); vault.showSection(4)
+        let initial = try XCTUnwrap(vault.knownRef)
+        try button("known-view-toggle",in:initial).performClick(nil)
+        try button("known-search-toggle",in:initial).performClick(nil)
+        let field = try XCTUnwrap(views(initial).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="known-search" })
+        field.stringValue = " 10.88 \n"
+        NotificationCenter.default.post(name:NSControl.textDidChangeNotification,object:field)
+        try button("known-sort",in:initial).performClick(nil)
+        XCTAssertEqual(try state(initial).map { $0["id"] as! String },[ids[2]])
+
+        vault.showSection(0); vault.showSection(4)
+        let restored = try XCTUnwrap(vault.knownRef); settle(restored)
+        XCTAssertFalse(restored === initial)
+        let query = try XCTUnwrap(views(restored).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="known-search" })
+        XCTAssertEqual(query.stringValue," 10.88 \n"); XCTAssertFalse(query.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(try state(restored).map { $0["id"] as! String },[ids[2]])
+        XCTAssertFalse(try XCTUnwrap(views(restored).first { $0.accessibilityIdentifier()=="known-table" }).isHiddenOrHasHiddenAncestor)
+        let viewButton = try XCTUnwrap(try button("known-view-toggle",in:restored) as? KnownToolButton)
+        XCTAssertEqual(viewButton.iconName,"list"); XCTAssertFalse(viewButton.selected)
+        XCTAssertEqual(viewButton.accessibilityLabel(),L("切换卡片视图"))
+        let sort = try XCTUnwrap(try button("known-sort",in:restored) as? KnownToolButton)
+        XCTAssertTrue(sort.selected); XCTAssertEqual(sort.toolTip,L("日期：最新优先"))
+        XCTAssertEqual(try button("known-search-toggle",in:restored).accessibilityLabel(),L("关闭搜索"))
+
+        // A separate VaultTab owns a separate state, even in the same process.
+        let other = VaultTab()
+        let otherWindow = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:[.borderless],backing:.buffered,defer:false)
+        otherWindow.isReleasedWhenClosed=false; otherWindow.contentView=other.view
+        defer { close(otherWindow) }
+        settle(other.view); other.showSection(4)
+        let fresh = try XCTUnwrap(other.knownRef); settle(fresh)
+        XCTAssertEqual(try state(fresh).count,4)
+        XCTAssertTrue(try XCTUnwrap(views(fresh).first { $0.accessibilityIdentifier()=="known-table" }).isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(try XCTUnwrap(views(fresh).first { $0.accessibilityIdentifier()=="known-search" }).isHiddenOrHasHiddenAncestor)
+
+        try button("known-clear",in:restored).performClick(nil)
+        vault.showSection(0); vault.showSection(4)
+        let cleared = try XCTUnwrap(vault.knownRef); settle(cleared)
+        XCTAssertEqual(try state(cleared).count,4)
+        XCTAssertFalse(try XCTUnwrap(views(cleared).first { $0.accessibilityIdentifier()=="known-table" }).isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(try XCTUnwrap(views(cleared).first { $0.accessibilityIdentifier()=="known-search" }).isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(try XCTUnwrap(try button("known-sort",in:cleared) as? KnownToolButton).selected)
+
+        vault.resetBrowserStateAfterVaultWipe(); vault.showSection(4)
+        let reset = try XCTUnwrap(vault.knownRef); settle(reset)
+        XCTAssertTrue(try XCTUnwrap(views(reset).first { $0.accessibilityIdentifier()=="known-table" }).isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(try XCTUnwrap(views(reset).first { $0.accessibilityIdentifier()=="known-search" }).isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(try XCTUnwrap(try button("known-sort",in:reset) as? KnownToolButton).selected)
+        // Merely browsing must not alter or replace trusted records.
+        XCTAssertEqual(Set(try state(reset).map { $0["id"] as! String }),Set(ids))
+    }
     func testEmptyClearReturnsToTheWholeCollection() throws {
         let (w,p)=open();defer { close(w) }
         let field=try XCTUnwrap(views(p).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="known-search" })

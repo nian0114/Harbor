@@ -128,6 +128,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         OperationFeedback.dismissAll(in: self)
         ForwardMgr.shared.stopAll()
         NotifyCenter.shared.clear()
+        vaultTab.resetBrowserStateAfterVaultWipe()
         tabs = [vaultTab, sftpTab]
         strip.tabs = tabs
         showSection(8)

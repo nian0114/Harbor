@@ -26,6 +26,8 @@ final class VaultTab: TermTab {
     private var appearancePanel: AppearancePanel?
     private var snippetsPage: SnippetsPage?
     private var knownPage: KnownPage?
+    private let knownBrowserState = KnownBrowserState()
+    func resetBrowserStateAfterVaultWipe() { knownBrowserState.reset() }
     private var logsPage: LogsPage?
     private var forwardPage: ForwardPage?
     private var sharePage: SharePage?
@@ -165,7 +167,7 @@ final class VaultTab: TermTab {
             return
         }
         if sec == "knownhosts" {
-            let p = KnownPage(frame: area.bounds)
+            let p = KnownPage(frame: area.bounds, browserState: knownBrowserState)
             p.autoresizingMask = [.width, .height]
             area.addSubview(p)
             knownPage = p
