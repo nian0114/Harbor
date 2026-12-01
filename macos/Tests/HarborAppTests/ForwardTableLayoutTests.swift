@@ -6,7 +6,7 @@ import XCTest
 
 final class ForwardTableLayoutTests: XCTestCase {
     private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
-    func testHeadersAndEndpointsKeepEqualColumnsThroughRealWindowResizing() throws {
+    func testHeadersEndpointsAndActionsUseProportionedColumnsThroughRealWindowResizing() throws {
         let vault = try XCTUnwrap(Vault.shared.vault)
         let rule = try XCTUnwrap(hb_obj_new("forward")); defer { hb_obj_free(rule) }
         hb_obj_set_str(rule, "kind", "local"); hb_obj_set_str(rule, "bind_addr", "127.0.0.1")
@@ -25,7 +25,18 @@ final class ForwardTableLayoutTests: XCTestCase {
             let titles = [L("类型"), L("监听"), L("目标"), L("经由 SSH 主机"), L("流量"), L("状态")]
             let headers = try titles.map { text in try XCTUnwrap(fields.first { $0.stringValue == text }) }
             let widths = headers.map { $0.alignmentRect(forFrame: $0.frame).width }
-            for value in widths { XCTAssertEqual(value, widths[0], accuracy: 0.5) }
+            let table = try XCTUnwrap(descendants(page).compactMap { $0 as? ForwardTableRow }.first { $0.isHeader })
+            let expected = ForwardTableRow.columnWidths(table.bounds.width)
+            for (value,column) in zip(widths,expected) { XCTAssertEqual(value,max(0,column-28),accuracy:0.5) }
+            XCTAssertGreaterThan(widths[2],widths[0])
+            let dataRow = try XCTUnwrap(descendants(page).compactMap { $0 as? ForwardTableRow }.first { !$0.isHeader && $0.contents.count == 7 })
+            XCTAssertFalse(dataRow.cells[6].layer?.masksToBounds ?? true)
+            let actions = descendants(dataRow.cells[6]).compactMap { $0 as? NSControl }
+            XCTAssertEqual(actions.count,3)
+            for action in actions {
+                let rect = action.convert(action.bounds,to:dataRow.cells[6])
+                XCTAssertTrue(dataRow.cells[6].bounds.contains(rect))
+            }
             let bind = try XCTUnwrap(fields.first { $0.stringValue == "127.0.0.1:23456" })
             XCTAssertEqual(bind.font?.pointSize, 13)
             XCTAssertEqual(bind.alignmentRect(forFrame: bind.frame).width, widths[1], accuracy: 0.5)

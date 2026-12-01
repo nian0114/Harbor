@@ -4,9 +4,17 @@ import HarborKit
 /// Fixed-layout forwarding cells share geometry between the header and every
 /// row. Text may truncate without imposing its natural width on the window.
 final class ForwardTableRow: NSView {
-    // Keep all three native actions: 38 switch + two 26 targets + two 4 gaps,
+    // Keep all three native actions: 38 switch + two 26 targets + two 6 gaps,
     // with the same 14pt cell padding as the other columns.
-    static let actionWidth: CGFloat = 126
+    static let actionWidth: CGFloat = 130
+    static func columnWidths(_ width:CGFloat) -> [CGFloat] {
+        let width = max(0,width), action = min(actionWidth,width)
+        let fixed = min(182,max(0,width-action))
+        var leading:[CGFloat] = [82,width*0.20,width*0.22,max(76,width-394-width*0.42)]
+        let available = max(0,width-action-fixed), total = leading.reduce(0,+)
+        if total > 0 { leading = leading.map { $0*available/total } }
+        return leading + [fixed*88/182,fixed*94/182,action]
+    }
     private(set) var cells: [NSView] = []
     private(set) var contents: [NSView] = []
     let isHeader: Bool
@@ -39,11 +47,13 @@ final class ForwardTableRow: NSView {
     override func layout() {
         super.layout()
         guard cells.count == 7 else { return }
-        let action = min(Self.actionWidth, bounds.width)
-        let width = max(0, bounds.width-action)/6
+        let widths = Self.columnWidths(bounds.width)
+        var x:CGFloat = 0
         for (index, cell) in cells.enumerated() {
-            let cellWidth = index == 6 ? action : width
-            cell.frame = NSRect(x: CGFloat(index)*width, y: 0, width: cellWidth, height: bounds.height)
+            let cellWidth = widths[index]
+            cell.layer?.masksToBounds = index != 6
+            cell.frame = NSRect(x: x, y: 0, width: cellWidth, height: bounds.height)
+            x += cellWidth
             let content = contents[index], available = max(0, cellWidth-28)
             if let text = content as? NSTextField, !(text is HostTagLabel) {
                 let height = ceil(text.intrinsicContentSize.height)
@@ -53,7 +63,7 @@ final class ForwardTableRow: NSView {
             } else {
                 let fitting = content.fittingSize
                 let height = min(bounds.height, max(0, fitting.height))
-                content.frame = NSRect(x: 14, y: (bounds.height-height)/2,
+                content.frame = NSRect(x: index == 6 ? max(0,cellWidth-14-fitting.width) : 14, y: (bounds.height-height)/2,
                                        width: min(available, max(0, fitting.width)), height: height)
             }
         }
