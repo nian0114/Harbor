@@ -155,7 +155,7 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
 final class SftpPickerSearch: ModalFieldBox {
     weak var entry: NSTextField?
     let count = NSTextField(labelWithString: "")
-    let clear = NavGlyph("×")
+    let clear = SftpPickerClearButton()
     private let icon = NSImageView()
     private let countBox = NSView()
     private let line = NSView()
@@ -176,6 +176,7 @@ final class SftpPickerSearch: ModalFieldBox {
         super.layout()
         layer?.hbBg = isInputFocused ? "card" : "content"
         line.layer?.hbBg = isInputFocused ? "blue" : "line"
+        icon.image = hbIcon("search",size:18,tint:Theme.dyn(isInputFocused ? "blue" : "text3"))
         line.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 1)
         icon.frame = NSRect(x: 16, y: 11, width: 18, height: 18)
         let trailing: CGFloat = clear.isHidden ? 16 : 46
@@ -184,6 +185,34 @@ final class SftpPickerSearch: ModalFieldBox {
         layoutSingleLineField(count, in: countBox.bounds)
         clear.frame = NSRect(x: bounds.width-38, y: 9, width: 22, height: 22)
         if let entry { layoutSingleLineField(entry, in: NSRect(x: 42, y: 0, width: max(0,countBox.frame.minX-50), height: bounds.height)) }
+    }
+}
+
+/// The picker clear action has a different glyph and color role from navigation.
+final class SftpPickerClearButton: NSButton, TactileTarget {
+    var tactileStyle: TactileStyle { .icon }
+    private var hovered = false
+    private lazy var colors = ControlColorMotion(in:self)
+    init() {
+        super.init(frame:.zero)
+        title = ""; isBordered = false; wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+        restyle(animated:false)
+    }
+    required init?(coder:NSCoder) { nil }
+    override func mouseEntered(with event:NSEvent) { hovered = true; restyle(animated:true) }
+    override func mouseExited(with event:NSEvent) { hovered = false; restyle(animated:true) }
+    private func restyle(animated:Bool) {
+        let over = hovered && isEnabled
+        colors.set([over ? Theme.btn.color : .clear,Theme.dyn(over ? "text" : "text3")],animated:animated)
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        let palette = colors.colors
+        guard palette.count == 2 else { return }
+        palette[0].setFill(); NSBezierPath(roundedRect:bounds,xRadius:6,yRadius:6).fill()
+        hbIcon("x",size:13,tint:palette[1]).draw(in:NSRect(x:(bounds.width-13)/2,y:(bounds.height-13)/2,width:13,height:13))
     }
 }
 
@@ -202,8 +231,9 @@ final class SftpHostRow: NSButton {
     private let groupBadge = NSTextField(labelWithString: "")
     private let tile = NSView()
     private let tagBox = NSView()
-    private let arrow = NSImageView()
+    private var arrowFrame = NSRect.zero
     private var hovered = false
+    private lazy var colors = ControlColorMotion(in:self)
     override var isFlipped: Bool { true }
     init(_ target: SftpHostPicker.Target) {
         super.init(frame: .zero)
@@ -214,6 +244,7 @@ final class SftpHostRow: NSButton {
         title = ""; isBordered = false; wantsLayer = true; focusRingType = .exterior
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         name.stringValue = target.name; subtitle.stringValue = target.subtitle; groupBadge.stringValue = target.group
         name.font = .systemFont(ofSize:12.5,weight:.semibold); name.hbText = "text"
         subtitle.font = .systemFont(ofSize:11); subtitle.hbText = "text3"
@@ -222,10 +253,10 @@ final class SftpHostRow: NSButton {
         groupBadge.textColor = Theme.blue.color; tagBox.wantsLayer = true; tagBox.layer?.cornerRadius = 6
         tagBox.layer?.hbBgResolver = { Theme.isDark ? Theme.dyn("subtle").cgColor : Theme.RGBA(0xe8f0fe).color.cgColor }
         tagBox.isHidden = target.group.isEmpty; tagBox.addSubview(groupBadge)
-        arrow.image = hbIcon("chev",size:13,tint:Theme.dyn("text3"))
-        [tile,name,subtitle,tagBox,arrow].forEach { addSubview($0) }
+        [tile,name,subtitle,tagBox].forEach { addSubview($0) }
         setAccessibilityLabel([target.name,target.subtitle,target.group].filter { !$0.isEmpty }.joined(separator:" · "))
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+        restyle(animated:false)
     }
     required init?(coder: NSCoder) { nil }
     override func keyDown(with event: NSEvent) {
@@ -235,11 +266,12 @@ final class SftpHostRow: NSButton {
     override func layout() {
         super.layout()
         tile.frame = NSRect(x:8,y:6,width:18,height:18)
-        arrow.frame = NSRect(x:bounds.width-21,y:8.5,width:13,height:13)
+        arrowFrame = NSRect(x:bounds.width-21,y:8.5,width:13,height:13)
+        layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:7,cornerHeight:7,transform:nil)
         let tagWidth = tagBox.isHidden ? 0 : min(bounds.width*0.24,groupBadge.intrinsicContentSize.width+14)
-        tagBox.frame = NSRect(x:arrow.frame.minX-8-tagWidth,y:6,width:tagWidth,height:18)
+        tagBox.frame = NSRect(x:arrowFrame.minX-8-tagWidth,y:6,width:tagWidth,height:18)
         layoutSingleLineField(groupBadge,in:NSRect(x:7,y:0,width:max(0,tagBox.bounds.width-14),height:tagBox.bounds.height))
-        let end = tagBox.isHidden ? arrow.frame.minX-8 : tagBox.frame.minX-8
+        let end = tagBox.isHidden ? arrowFrame.minX-8 : tagBox.frame.minX-8
         let metaWidth = max(0,end-34)
         let nameWidth = min(name.intrinsicContentSize.width,metaWidth*0.62)
         layoutSingleLineField(name,in:NSRect(x:34,y:0,width:nameWidth,height:30))
@@ -250,21 +282,36 @@ final class SftpHostRow: NSButton {
             width:max(0,metaWidth-nameWidth-8),height:subHeight))
     }
     override func mouseEntered(with event:NSEvent) {
-        hovered = true
-        arrow.image = hbIcon("chev",size:13,tint:Theme.blue.color)
-        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x19233c,0.08).color
-        shadow.shadowBlurRadius = 5; shadow.shadowOffset = NSSize(width:0,height:-1)
-        self.shadow = shadow; needsDisplay = true
+        hovered = true; restyle(animated:true)
     }
     override func mouseExited(with event:NSEvent) {
-        hovered = false; shadow = nil
-        arrow.image = hbIcon("chev",size:13,tint:Theme.dyn("text3")); needsDisplay = true
+        hovered = false; restyle(animated:true)
+    }
+    private func restyle(animated:Bool) {
+        colors.set([hovered ? Theme.dyn("card") : .clear,
+                    hovered ? (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xc9d4e2).color) : .clear,
+                    Theme.dyn(hovered ? "blue" : "text3")],animated:animated)
+        guard let layer else { return }
+        let from = (layer.presentation() ?? layer).shadowColor
+        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x19233c,hovered ? 0.08 : 0).color
+        shadow.shadowBlurRadius = 2.5; shadow.shadowOffset = NSSize(width:0,height:-1)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        self.shadow = shadow
+        layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor
+        layer.shadowOpacity = 1; layer.shadowRadius = 2.5; layer.shadowOffset = CGSize(width:0,height:-1)
+        CATransaction.commit()
+        if animated,window?.isVisible == true,!ViewEntrance.reduceMotion {
+            let fade = CABasicAnimation(keyPath:"shadowColor"); fade.fromValue = from; fade.toValue = layer.shadowColor
+            fade.duration = 0.2; fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(fade,to:layer,key:"harbor-sftp-target-shadow")
+        } else { layer.removeAnimation(forKey:"harbor-sftp-target-shadow") }
+        needsDisplay = true
     }
     override func draw(_ dirtyRect:NSRect) {
         let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:7,yRadius:7)
-        if hovered {
-            Theme.dyn("card").setFill(); path.fill()
-            (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xc9d4e2).color).setStroke(); path.stroke()
-        }
+        let palette = colors.colors
+        guard palette.count == 3 else { return }
+        palette[0].setFill(); path.fill(); palette[1].setStroke(); path.stroke()
+        hbIcon("chev",size:13,tint:palette[2]).draw(in:arrowFrame)
     }
 }
