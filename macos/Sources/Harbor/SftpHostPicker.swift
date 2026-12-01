@@ -43,7 +43,9 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         heading.lineBreakMode = .byTruncatingTail
         [slot, heading, searchBox, columns, scroll, hintBox].forEach { addSubview($0) }
         for label in [hostLabel, groupLabel] {
-            label.font = .systemFont(ofSize: 11, weight: .semibold); label.hbText = "text3"
+            label.font = .systemFont(ofSize: 11, weight: .init(rawValue:0.35))
+            label.attributedStringValue = NSAttributedString(string:label.stringValue, attributes:[
+                .font:label.font!, .kern:0.22, .foregroundColor:Theme.dyn("text3")])
             columns.addSubview(label)
         }
         columns.setAccessibilityIdentifier("sftp-picker-columns-\(side)")
@@ -63,7 +65,7 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         scroll.documentView = document; document.setAccessibilityIdentifier("sftp-hostlist-\(side)")
         emptyTitle.font = .systemFont(ofSize: 12); emptyTitle.hbText = "text3"; emptyTitle.alignment = .center
         emptyDetail.font = .systemFont(ofSize: 11.5); emptyDetail.hbText = "text3"; emptyDetail.alignment = .center
-        emptyIcon.image = hbIcon("search", size: 16, tint: Theme.dyn("text3"))
+        emptyIcon.image = hbIcon("search", size: 13, tint: Theme.dyn("text3"))
         empty.wantsLayer = true; emptyOutline.fillColor = nil; emptyOutline.lineWidth = 1
         emptyOutline.lineDashPattern = [4,3]; empty.layer?.addSublayer(emptyOutline)
         [emptyIcon,emptyTitle,emptyDetail,clearEmpty].forEach { empty.addSubview($0) }
@@ -75,7 +77,8 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         hint.font = .systemFont(ofSize: 11.5); hint.hbText = "text3"
         hint.lineBreakMode = .byTruncatingTail; hint.toolTip = hint.stringValue
         hint.setAccessibilityIdentifier("sftp-selection-hint-\(side)")
-        hintBox.wantsLayer = true; hintBox.layer?.hbBg = "tableHead"
+        hintBox.wantsLayer = true
+        hintBox.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xf6f8fa)).color.cgColor }
         hintIcon.image = hbIcon("info", size: 14, tint: Theme.dyn("text3"))
         hintLine.wantsLayer = true; hintLine.layer?.hbBg = "line"
         hintBox.addSubview(hintIcon); hintBox.addSubview(hint); hintBox.addSubview(hintLine)
@@ -125,24 +128,27 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         layoutSingleLineField(hostLabel, in: NSRect(x: 16, y: 0, width: 100, height: 25))
         let groupWidth = groupLabel.intrinsicContentSize.width
         layoutSingleLineField(groupLabel, in: NSRect(x: bounds.width-38-groupWidth, y: 0, width: groupWidth, height: 25))
-        let footerHeight: CGFloat = 35
+        let footerHeight: CGFloat = 37
         hintBox.frame = NSRect(x: 0, y: max(119, bounds.height-footerHeight), width: bounds.width, height: footerHeight)
-        hintLine.frame = NSRect(x:0,y:34,width:bounds.width,height:1)
-        hintIcon.frame = NSRect(x: 16, y: 12, width: 14, height: 14)
-        layoutSingleLineField(hint, in: NSRect(x: 36, y: 2, width: max(0, bounds.width-52), height: 33))
+        hintLine.frame = NSRect(x:0,y:footerHeight-1,width:bounds.width,height:1)
+        hintIcon.frame = NSRect(x: 16, y: 13, width: 14, height: 14)
+        layoutSingleLineField(hint, in: NSRect(x: 36, y: 12, width: max(0, bounds.width-52), height: 16))
         scroll.frame = NSRect(x: 0, y: 119, width: bounds.width, height: max(0, hintBox.frame.minY-119))
         scroll.tile()
         let width = scroll.contentSize.width
-        document.frame = NSRect(x: 0, y: 0, width: width, height: rows.isEmpty ? 148 : max(0, CGFloat(rows.count)*32-2+8))
+        let titleHeight = ceil(emptyTitle.intrinsicContentSize.height), detailHeight = ceil(emptyDetail.intrinsicContentSize.height)
+        let buttonSize = clearEmpty.paddedContentSize
+        let emptyHeight = 46+13+titleHeight+detailHeight+buttonSize.height+18
+        document.frame = NSRect(x: 0, y: 0, width: width, height: rows.isEmpty ? emptyHeight+16 : max(0, CGFloat(rows.count)*32-2+8))
         for (index,row) in rows.enumerated() { row.frame = NSRect(x: 6, y: CGFloat(index)*32, width: max(0,width-12), height: 30) }
-        empty.frame = NSRect(x: 12, y: 4, width: max(0,width-24), height: 132)
+        empty.frame = NSRect(x: 12, y: 4, width: max(0,width-24), height: emptyHeight)
         emptyOutline.path = empty.bounds.width > 1 ? CGPath(roundedRect: empty.bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:10,cornerHeight:10,transform:nil) : nil
-        emptyOutline.strokeColor = Theme.dyn("line").cgColor
-        emptyIcon.frame = NSRect(x:empty.bounds.midX-8,y:22,width:16,height:16)
-        layoutSingleLineField(emptyTitle,in:NSRect(x:12,y:43,width:max(0,empty.bounds.width-24),height:16))
-        layoutSingleLineField(emptyDetail,in:NSRect(x:12,y:65,width:max(0,empty.bounds.width-24),height:14))
-        clearEmpty.frame = NSRect(x:(empty.bounds.width-clearEmpty.paddedContentSize.width)/2,y:85,
-            width:clearEmpty.paddedContentSize.width,height:28)
+        emptyOutline.strokeColor = (Theme.isDark ? Theme.line.color : Theme.RGBA(0xcfd6df).color).cgColor
+        var y:CGFloat = 23
+        emptyIcon.frame = NSRect(x:empty.bounds.midX-6.5,y:y,width:13,height:13); y += 19
+        layoutSingleLineField(emptyTitle,in:NSRect(x:13,y:y,width:max(0,empty.bounds.width-26),height:titleHeight)); y += titleHeight+6
+        layoutSingleLineField(emptyDetail,in:NSRect(x:13,y:y,width:max(0,empty.bounds.width-26),height:detailHeight)); y += detailHeight+6
+        clearEmpty.frame = NSRect(x:(empty.bounds.width-buttonSize.width)/2,y:y,width:buttonSize.width,height:buttonSize.height)
     }
 }
 
