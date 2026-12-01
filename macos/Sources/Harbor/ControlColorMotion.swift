@@ -7,12 +7,14 @@ final class ControlColorMotion {
     private var start: [NSColor] = [], target: [NSColor] = []
     private var began: TimeInterval = 0
     private var timer: Timer?
+    private let duration: TimeInterval
+    var onUpdate: (() -> Void)?
     private(set) var isAnimating = false
-    init(in owner:NSView) { self.owner = owner }
+    init(in owner:NSView, duration:TimeInterval = 0.16) { self.owner = owner; self.duration = max(0.001,duration) }
     deinit { timer?.invalidate() }
     var colors: [NSColor] {
         guard isAnimating else { return target }
-        let progress = min(1,max(0,(ProcessInfo.processInfo.systemUptime-began)/0.16))
+        let progress = min(1,max(0,(ProcessInfo.processInfo.systemUptime-began)/duration))
         func cubic(_ t:Double,_ a:Double,_ b:Double) -> Double { 3*(1-t)*(1-t)*t*a+3*(1-t)*t*t*b+t*t*t }
         var lo = 0.0, hi = 1.0
         for _ in 0..<16 { let t = (lo+hi)/2; if cubic(t,0.25,0.25)<progress { lo = t } else { hi = t } }
@@ -40,13 +42,13 @@ final class ControlColorMotion {
         let timer = Timer(timeInterval:1.0/60,repeats:true) { [weak self] _ in
             guard let self else { return }
             guard let owner = self.owner, owner.window?.isVisible == true, !owner.isHiddenOrHasHiddenAncestor,
-                  !ViewEntrance.reduceMotion, ProcessInfo.processInfo.systemUptime-self.began < 0.16 else { self.finish(); return }
-            owner.needsDisplay = true
+                  !ViewEntrance.reduceMotion, ProcessInfo.processInfo.systemUptime-self.began < self.duration else { self.finish(); return }
+            owner.needsDisplay = true; self.onUpdate?()
         }
         self.timer = timer; RunLoop.main.add(timer,forMode:.common); owner.needsDisplay = true
     }
     private func finish() {
         timer?.invalidate(); timer = nil; isAnimating = false; start = target
-        owner?.needsDisplay = true
+        owner?.needsDisplay = true; onUpdate?()
     }
 }

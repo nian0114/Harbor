@@ -160,7 +160,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         splitMenu.isHidden = !menuOpen
         if let menuMonitor { NSEvent.removeMonitor(menuMonitor); self.menuMonitor = nil }
         if menuOpen {
-            ViewEntrance.show(splitMenu,duration:0.15,offset:-5,scale:0.97,origin:CGPoint(x:0,y:1),key:"harbor-menu-entry")
+            ViewEntrance.show(splitMenu,duration:0.16,offset:8,key:"harbor-menu-entry",
+                timingFunction:CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1))
             menuMonitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.keyDown]) { [weak self] event in
                 guard let self, event.window === self.window else { return event }
                 if event.type == .keyDown && event.keyCode == 53 {

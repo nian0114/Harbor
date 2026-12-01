@@ -80,10 +80,14 @@ class ModalFieldBox: NSView {
         guard focused != isInputFocused else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         isInputFocused = focused
-        layer?.hbBorder = focused ? "blue" : "line"
-        halo.isHidden = !focused
+        focusDidChange(focused)
         needsLayout = true
         CATransaction.commit()
+    }
+    /// Subclasses may paint their own focus appearance without taking over editing.
+    func focusDidChange(_ focused:Bool) {
+        layer?.hbBorder = focused ? "blue" : "line"
+        halo.isHidden = !focused
     }
     deinit {
         if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
