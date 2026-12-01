@@ -121,7 +121,7 @@ final class EmptyStateLayoutTests: XCTestCase {
             let empty = try XCTUnwrap(tile.superview)
             let scroll = try XCTUnwrap(empty.enclosingScrollView)
             XCTAssertFalse(scroll.isHidden)
-            XCTAssertEqual(tile.frame.minY, 0, accuracy: 0.5)
+            XCTAssertEqual(tile.frame.minY, 36, accuracy: 0.5)
             XCTAssertEqual(empty.frame.width, scroll.contentSize.width, accuracy: 0.5)
             let clear = try XCTUnwrap(descendants(empty).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hosts-empty-clear" })
             let create = try XCTUnwrap(descendants(empty).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hosts-empty-new" })
@@ -130,10 +130,7 @@ final class EmptyStateLayoutTests: XCTestCase {
                 XCTAssertEqual(button.frame.width-ceil(button.attributedTitle.size().width), 20, accuracy: 0.5)
             }
             let buttonRect = empty.convert(create.bounds, from: create)
-            XCTAssertLessThanOrEqual(buttonRect.maxY, empty.bounds.height-60)
-            let document = try XCTUnwrap(scroll.documentView)
-            XCTAssertGreaterThanOrEqual(document.bounds.height, scroll.contentSize.height)
-            XCTAssertEqual(empty.frame.midY, document.bounds.midY, accuracy:0.5)
+            XCTAssertLessThanOrEqual(buttonRect.maxY, empty.bounds.height-36)
             if size.height == 280 { XCTAssertGreaterThan(empty.bounds.height, scroll.contentSize.height) }
         }
         let clear = try XCTUnwrap(descendants(page).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hosts-empty-clear" })

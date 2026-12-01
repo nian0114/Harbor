@@ -879,21 +879,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
         let empty = vEmptyState(icon: "search", title: L("没有匹配的主机"),
             sub: L("换个关键词或分组试试，也可以直接新建一台。"),
-            padding: NSEdgeInsets(top: 0, left: 18, bottom: 60, right: 18), actions: actions)
+            padding: NSEdgeInsets(top: 36, left: 18, bottom: 36, right: 18), actions: actions)
         empty.translatesAutoresizingMaskIntoConstraints = false
-        let document = FlippedView()
-        document.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(empty); scroll.documentView = document
-        let naturalHeight = document.heightAnchor.constraint(equalTo:empty.heightAnchor)
-        naturalHeight.priority = .defaultLow
-        NSLayoutConstraint.activate([
-            document.widthAnchor.constraint(equalTo:scroll.contentView.widthAnchor),
-            document.heightAnchor.constraint(greaterThanOrEqualTo:scroll.contentView.heightAnchor),
-            document.heightAnchor.constraint(greaterThanOrEqualTo:empty.heightAnchor), naturalHeight,
-            empty.widthAnchor.constraint(equalTo:document.widthAnchor),
-            empty.centerXAnchor.constraint(equalTo:document.centerXAnchor),
-            empty.centerYAnchor.constraint(equalTo:document.centerYAnchor),
-        ])
+        scroll.documentView = empty
+        empty.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
         addSubview(scroll)
         emptyView = scroll
         scroll.isHidden = true
