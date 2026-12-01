@@ -22,10 +22,47 @@ final class WorkspaceTabActionsTests: XCTestCase {
         panes[0].mouseEntered(with:event(window)); XCTAssertEqual(left.alphaValue,1); XCTAssertEqual(right.alphaValue,0)
         panes[0].mouseExited(with:event(window)); XCTAssertEqual(left.alphaValue,0)
         let watch = try XCTUnwrap(descendants(right).first { $0.accessibilityIdentifier() == "pane-watch" })
+        XCTAssertTrue(right.isHidden)
+        XCTAssertTrue(window.makeFirstResponder(right.superview))
+        NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+        XCTAssertFalse(right.isHidden)
         XCTAssertTrue(window.makeFirstResponder(watch)); window.update()
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
         XCTAssertEqual(right.alphaValue,1); XCTAssertEqual(left.alphaValue,0)
         XCTAssertFalse(descendants(tab.view).contains { ["pane-close","ws-watch","ws-broadcast","ws-find"].contains($0.accessibilityIdentifier()) })
+    }
+    func testPaneActionsBlockInputDuringFadeAndRapidReentryCancelsDelayedHide() throws {
+        let tab = WsTab(leaves:[TermTab(title:"left",view:NSView()),TermTab(title:"right",view:NSView())])
+        let window = mount(tab.view); window.orderFrontRegardless(); defer { window.close() }
+        let pane = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? WorkspacePaneView }.first)
+        let group = try XCTUnwrap(pane.actionGroup)
+        let watch = try XCTUnwrap(descendants(group).first { $0.accessibilityIdentifier() == "pane-watch" } as? NSButton)
+        window.makeFirstResponder(nil); pane.mouseExited(with:event(window))
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
+        XCTAssertFalse(watch.isEnabled); XCTAssertTrue(group.isHidden)
+        pane.mouseEntered(with:event(window)); XCTAssertTrue(watch.isEnabled)
+        pane.mouseExited(with:event(window)); XCTAssertFalse(watch.isEnabled)
+        XCTAssertNil(group.hitTest(group.frame.origin))
+        XCTAssertFalse(group.isHidden)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04))
+        pane.mouseEntered(with:event(window))
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
+        XCTAssertFalse(group.isHidden); XCTAssertTrue(watch.isEnabled)
+        pane.mouseExited(with:event(window))
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
+        XCTAssertTrue(group.isHidden); XCTAssertFalse(watch.isEnabled)
+        XCTAssertTrue(window.makeFirstResponder(group.superview))
+        NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+        XCTAssertFalse(group.isHidden); XCTAssertTrue(watch.isEnabled)
+    }
+    func testPaneFocusPulseIsRemovedWhenItsWindowDisappears() throws {
+        let pane = WorkspacePaneView(frame:NSRect(x:0,y:0,width:300,height:200))
+        let window = mount(pane); window.orderFrontRegardless(); defer { window.close() }
+        pane.layoutSubtreeIfNeeded(); pane.pulseFocus()
+        let pulse = try XCTUnwrap(pane.layer?.sublayers?.first { $0.animation(forKey:"harbor-focus") != nil })
+        window.orderOut(nil)
+        NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+        XCTAssertNil(pulse.animation(forKey:"harbor-focus"))
     }
     func testActiveSingleTabControlsRevealOnKeyboardFocusAndRemainAbsentForWorkspaces() throws {
         let session = Session(shell:"/bin/sh",rows:24,cols:80,scrollback:100); defer { session.close() }

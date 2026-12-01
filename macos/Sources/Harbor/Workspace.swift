@@ -20,74 +20,133 @@ private final class WsSplitView: NSSplitView {
     override var dividerThickness: CGFloat { 0 }
 }
 
+/// The header is a keyboard entry point even while its actions are hidden.
+private final class WorkspacePaneHeader: NSView {
+    var onFocus: (() -> Void)?
+    override var acceptsFirstResponder: Bool { !isHiddenOrHasHiddenAncestor }
+    override func becomeFirstResponder() -> Bool { onFocus?(); return true }
+}
+
+private final class WorkspacePaneActions: NSStackView {
+    var allowsInteraction = false
+    override func hitTest(_ point:NSPoint) -> NSView? { allowsInteraction ? super.hitTest(point) : nil }
+}
+
 /// A stroke inside the pane border, without changing layout or input hit testing.
 final class WorkspacePaneView: NSView {
     private let broadcastInset = CAShapeLayer()
     private let focusPulse = CAShapeLayer()
     private var hovering = false
     private var windowObserver: NSObjectProtocol?
-    weak var actionGroup: NSStackView? { didSet { actionGroup?.alphaValue = 0; updateActions() } }
-    var isBroadcastTarget = false { didSet { needsLayout = true } }
+    private var pendingActionsHide: DispatchWorkItem?
+    private var actionsVisible = false
+    private var borderColor = NSColor.clear
+    private lazy var borderMotion: ControlColorMotion = {
+        let motion = ControlColorMotion(in:self,duration:0.18)
+        motion.onUpdate = { [weak self] in self?.paintBorder() }; return motion
+    }()
+    weak var actionGroup: NSStackView? {
+        didSet {
+            actionGroup?.wantsLayer = true; actionGroup?.alphaValue = 0; actionGroup?.isHidden = true
+            actionGroup?.layer?.transform = CATransform3DMakeTranslation(3,0,0)
+            gateActions(false); updateActions()
+        }
+    }
+    var isBroadcastTarget = false { didSet { if isBroadcastTarget != oldValue { updateBorder(); needsLayout = true } } }
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        broadcastInset.fillColor = nil
-        broadcastInset.strokeColor = Theme.RGBA(0x2ea043, 0.2).color.cgColor
-        broadcastInset.lineWidth = 1
+        broadcastInset.fillColor = nil; broadcastInset.lineWidth = 1
         focusPulse.fillColor = nil; focusPulse.lineWidth = 1; focusPulse.opacity = 0
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self,userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit { if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) } }
+    deinit { pendingActionsHide?.cancel(); if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) } }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
+        if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }; windowObserver = nil
         if let window {
             windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { [weak self] _ in self?.updateActions() }
-        }
+        } else { hovering = false; updateActions(); ViewEntrance.cancel(in:self) }
     }
+    override func viewDidHide() { super.viewDidHide(); hovering = false; updateActions(); ViewEntrance.cancel(in:self) }
     override func mouseEntered(with event: NSEvent) { hovering = true; updateActions() }
     override func mouseExited(with event: NSEvent) { hovering = false; updateActions() }
-    private func updateActions() {
+    private func gateActions(_ enabled:Bool) {
+        (actionGroup as? WorkspacePaneActions)?.allowsInteraction = enabled
+        actionGroup?.arrangedSubviews.compactMap { $0 as? NSButton }.forEach { $0.isEnabled = enabled }
+    }
+    func updateActions() {
         guard let group = actionGroup else { return }
-        let focused = (window?.firstResponder as? NSView).map { $0.isDescendant(of: group) } ?? false
-        let visible = hovering || focused
-        guard group.alphaValue != (visible ? 1 : 0) else { return }
-        if let layer = group.layer,window?.isVisible == true,!ViewEntrance.reduceMotion {
-            let motion = CABasicAnimation(keyPath:"transform.translation.x")
-            motion.fromValue = visible ? 3 : 0; motion.toValue = visible ? 0 : 3; motion.duration = 0.16
-            motion.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
-            ViewEntrance.add(motion,to:layer,key:"harbor-actions")
+        let responder = window?.firstResponder as? NSView
+        let focused = responder === group.superview || responder?.isDescendant(of:group) == true
+        let visible = !isHiddenOrHasHiddenAncestor && (hovering || focused)
+        guard visible != actionsVisible else { return }
+        actionsVisible = visible; pendingActionsHide?.cancel(); pendingActionsHide = nil
+        gateActions(visible)
+        if visible { group.isHidden = false }
+        let animate = window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !ViewEntrance.reduceMotion
+        if let layer = group.layer {
+            let alpha = layer.presentation()?.opacity ?? layer.opacity
+            let transform = layer.presentation()?.transform ?? layer.transform
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            group.alphaValue = visible ? 1 : 0
+            layer.transform = CATransform3DMakeTranslation(visible ? 0 : 3,0,0)
+            CATransaction.commit()
+            if animate {
+                let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = alpha; fade.toValue = layer.opacity
+                let movement = CABasicAnimation(keyPath:"transform"); movement.fromValue = transform; movement.toValue = layer.transform
+                let transition = CAAnimationGroup(); transition.animations = [fade,movement]; transition.duration = 0.16
+                transition.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+                ViewEntrance.add(transition,to:layer,key:"harbor-actions",owner:self)
+            } else { layer.removeAnimation(forKey:"harbor-actions") }
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = window?.isVisible == true && !ViewEntrance.reduceMotion ? 0.16 : 0
-            group.animator().alphaValue = visible ? 1 : 0
+        if !visible {
+            if animate {
+                let hide = DispatchWorkItem { [weak self,weak group] in
+                    guard let self,!self.actionsVisible else { return }; group?.isHidden = true; self.pendingActionsHide = nil
+                }
+                pendingActionsHide = hide; DispatchQueue.main.asyncAfter(deadline:.now()+0.16,execute:hide)
+            } else { group.isHidden = true }
         }
     }
+    func setBorderColor(_ color:NSColor) { borderColor = color; updateBorder() }
+    private func updateBorder() {
+        borderMotion.set([borderColor,Theme.RGBA(0x3fd97f,isBroadcastTarget ? 0.18 : 0).color],animated:true)
+    }
+    private func paintBorder() {
+        let colors = borderMotion.colors; guard colors.count == 2 else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.borderColor = colors[0].cgColor; broadcastInset.strokeColor = colors[1].cgColor
+        CATransaction.commit()
+    }
     func pulseFocus() {
-        guard window?.isVisible == true, !ViewEntrance.reduceMotion else { return }
+        guard window?.isVisible == true, !isHiddenOrHasHiddenAncestor, !ViewEntrance.reduceMotion else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
         focusPulse.strokeColor = Theme.RGBA(0x3fd97f).color.cgColor
-        focusPulse.shadowColor = Theme.RGBA(0x3fd97f,0.24).color.cgColor
-        focusPulse.shadowOpacity = 1; focusPulse.shadowRadius = 18; focusPulse.shadowOffset = .zero
+        focusPulse.shadowColor = Theme.RGBA(0x3fd97f,0).color.cgColor
+        focusPulse.shadowOpacity = 1; focusPulse.shadowRadius = 9; focusPulse.shadowOffset = .zero
+        CATransaction.commit()
         let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 0.75; fade.toValue = 0
-        fade.duration = 0.42; fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        let shadow = CABasicAnimation(keyPath:"shadowRadius"); shadow.fromValue = 12; shadow.toValue = 18
-        let pulse = CAAnimationGroup(); pulse.animations = [fade,shadow]; pulse.duration = 0.42
+        let shadow = CABasicAnimation(keyPath:"shadowRadius"); shadow.fromValue = 6; shadow.toValue = 9
+        let color = CABasicAnimation(keyPath:"shadowColor"); color.fromValue = Theme.RGBA(0x3fd97f,0.24).color.cgColor; color.toValue = focusPulse.shadowColor
+        let pulse = CAAnimationGroup(); pulse.animations = [fade,shadow,color]; pulse.duration = 0.42
         pulse.timingFunction = CAMediaTimingFunction(name:.easeOut)
-        ViewEntrance.add(pulse,to:focusPulse,key:"harbor-focus")
+        ViewEntrance.add(pulse,to:focusPulse,key:"harbor-focus",owner:self)
     }
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        broadcastInset.removeFromSuperlayer()
-        layer?.addSublayer(broadcastInset)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        broadcastInset.removeFromSuperlayer(); layer?.addSublayer(broadcastInset)
         broadcastInset.frame = bounds
-        broadcastInset.path = CGPath(roundedRect: bounds.insetBy(dx: 2, dy: 2),
-                                    cornerWidth: 6, cornerHeight: 6, transform: nil)
-        broadcastInset.isHidden = !isBroadcastTarget
+        // CSS inset shadow lies just inside the padding edge, after the border.
+        let inset = (layer?.borderWidth ?? 1.5)+0.5
+        broadcastInset.path = CGPath(roundedRect:bounds.insetBy(dx:inset,dy:inset),
+            cornerWidth:max(0,(layer?.cornerRadius ?? 8)-inset),cornerHeight:max(0,(layer?.cornerRadius ?? 8)-inset),transform:nil)
         focusPulse.removeFromSuperlayer(); layer?.addSublayer(focusPulse)
-        focusPulse.frame = bounds; focusPulse.path = broadcastInset.path; focusPulse.shadowPath = focusPulse.path
+        focusPulse.frame = bounds
+        focusPulse.path = CGPath(roundedRect:bounds.insetBy(dx:2,dy:2),cornerWidth:6,cornerHeight:6,transform:nil)
+        focusPulse.shadowPath = focusPulse.path
         CATransaction.commit()
     }
 }
@@ -418,6 +477,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             hb.reconn.applyTheme(t); hb.close.applyTheme(t)
         }
         assistPanel?.applyTheme(t)
+        applyBorders()
         updateTitle()
         updateStatus()
     }
@@ -820,6 +880,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         mv.addSubview(box)
         mCons[id] = pinBox(box, in: mv, inset: paneCount == 1 ? 0 : 6)
         box.actionGroup = head.subviews.compactMap { $0 as? NSStackView }.first
+        (head as? WorkspacePaneHeader)?.onFocus = { [weak box] in box?.updateActions() }
         boxes[id] = box
         margins[id] = mv
         heads[id] = head
@@ -828,7 +889,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func buildHead(id: UUID, leaf: TermTab) -> NSView {
-        let h = NSView()
+        let h = WorkspacePaneHeader()
         h.wantsLayer = true
         let ic = NSImageView(image: hbIcon(leaf.wsIconName, size: 13,
                                            tint: chromeTheme.title.color))
@@ -860,7 +921,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // watch 命中角标（对齐 hb_window_set_watch_dot）
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
-        let actions = NSStackView(views: [shr, eye, reconn])
+        let actions = WorkspacePaneActions(views: [shr, eye, reconn])
         actions.setAccessibilityIdentifier("pane-actions-"+id.uuidString.prefix(8))
         actions.orientation = .horizontal
         actions.alignment = .centerY
@@ -1097,15 +1158,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for (id, b) in boxes {
             (b as? WorkspacePaneView)?.isBroadcastTarget = !single &&
                 broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
-            b.layer?.hbBorderResolver = { [weak self] in
-                guard let self, !single else { return nil }
-                if self.broadcastScope?.contexts.contains(where: { $0.pane == id }) == true {
-                    return self.chromeTheme.cursor.color.cgColor
-                }
-                return (self.model.focused.leafId == id
-                    ? self.chromeTheme.cursor.color.cgColor
-                    : self.chromeTheme.border.color.cgColor)
-            }
+            let highlighted = self.model.focused.leafId == id ||
+                self.broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
+            (b as? WorkspacePaneView)?.setBorderColor(single ? .clear : (highlighted ? chromeTheme.cursor : chromeTheme.border).color)
         }
     }
 
