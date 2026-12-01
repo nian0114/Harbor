@@ -12,6 +12,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let previewStatus = NSView()
     private let previewTitleL = NSTextField(labelWithString: "ssh nian@10.88.2.11")
     private let previewWatchBtn = NSView()
+    private let previewWatchIcon = NSImageView()
     private let previewWatchL = NSTextField(labelWithString: L("监控 开"))
     private let previewStatusL = NSTextField(labelWithString: "● " + L("已连接"))
     private let previewTermL = NSTextField(labelWithString: "xterm-256color")
@@ -177,9 +178,8 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         previewWatchBtn.wantsLayer = true
         previewWatchBtn.layer?.cornerRadius = 6
         previewWatchBtn.layer?.borderWidth = 1
-        let wico = NSImageView(image: hbIcon("eye", size: 12, tint: Theme.green.color))
         previewWatchL.font = .systemFont(ofSize: 11.5, weight: .medium)
-        let wstack = NSStackView(views: [wico, previewWatchL])
+        let wstack = NSStackView(views: [previewWatchIcon, previewWatchL])
         wstack.spacing = 4; wstack.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
         wstack.translatesAutoresizingMaskIntoConstraints = false
         previewWatchBtn.addSubview(wstack)
@@ -204,19 +204,19 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         ])
 
         previewStatus.wantsLayer = true
-        previewStatusL.font = .systemFont(ofSize: 11)
-        previewTermL.font = .systemFont(ofSize: 11)
-        previewScrollL.font = .systemFont(ofSize: 11)
+        previewStatusL.font = .systemFont(ofSize: 11.5)
+        previewTermL.font = .systemFont(ofSize: 11.5)
+        previewScrollL.font = .systemFont(ofSize: 11.5)
         let stRow = NSStackView(views: [previewStatusL, previewTermL, NSView(), previewScrollL])
-        stRow.spacing = 12; stRow.alignment = .centerY
+        stRow.spacing = 14; stRow.alignment = .centerY
         stRow.setClippingResistancePriority(.defaultLow, for: .horizontal)
         previewScrollL.lineBreakMode = .byTruncatingTail
         previewScrollL.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         stRow.translatesAutoresizingMaskIntoConstraints = false
         previewStatus.addSubview(stRow)
         NSLayoutConstraint.activate([
-            stRow.leadingAnchor.constraint(equalTo: previewStatus.leadingAnchor, constant: 12),
-            stRow.trailingAnchor.constraint(equalTo: previewStatus.trailingAnchor, constant: -12),
+            stRow.leadingAnchor.constraint(equalTo: previewStatus.leadingAnchor, constant: 14),
+            stRow.trailingAnchor.constraint(equalTo: previewStatus.trailingAnchor, constant: -14),
             stRow.topAnchor.constraint(equalTo: previewStatus.topAnchor, constant: 5),
             stRow.bottomAnchor.constraint(equalTo: previewStatus.bottomAnchor, constant: -5),
         ])
@@ -296,8 +296,9 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         previewWatchBtn.layer?.backgroundColor =
             (isLight ? Theme.greenPillBg.color : Theme.tabTermBg.color).cgColor
         previewWatchBtn.layer?.borderColor =
-            (isLight ? Theme.green.color.withAlphaComponent(0.35) : Theme.tabTermLine.color).cgColor
-        previewWatchL.textColor = isLight ? Theme.green.color : Theme.tabTermFg.color
+            (isLight ? Theme.RGBA(0xbfe6d2).color : Theme.tabTermLine.color).cgColor
+        previewWatchL.textColor = Theme.RGBA(isLight ? 0x1a7f4b : 0x6fe09c).color
+        previewWatchIcon.image = hbIcon("eye", size:12, tint:previewWatchL.textColor!)
         autoSw.isOn = v.settingsBool("autocomplete", false)
         fontSize.doubleValue = Double(terminal.fontSize)
         lineHeight.doubleValue = Double(terminal.lineHeight)
