@@ -39,8 +39,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let errorLabel = NSTextField(wrappingLabelWithString:"")
     private let detailsButton = SSHFlowButton(L("技术详情"),kind:.ghost,glyph:"chevron-r")
     private let detailsLabel = NSTextField(wrappingLabelWithString:"")
-    private let logBox = NSView(), logLabel = NSTextField(wrappingLabelWithString:"")
-    private var logs = NSMutableAttributedString()
+    private let logBox = NSView(), logLabel = SSHLogView(frame:.zero)
     private var method = "password", selectedKey = ""
     private var identityFileChoice:String?
     private var keySelectionReady = false
@@ -99,7 +98,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         detailsLabel.font = .systemFont(ofSize:11); detailsLabel.hbText = "text3"; detailsLabel.isSelectable = true
         logBox.wantsLayer = true; logBox.layer?.cornerRadius = 10; logBox.layer?.hbBg = "subtle"
         logBox.layer?.borderWidth = 1; logBox.layer?.hbBorder = "line"
-        logLabel.font = .systemFont(ofSize:12); logLabel.hbText = "text"; logLabel.isSelectable = true; logBox.addSubview(logLabel)
+        logLabel.setAccessibilityIdentifier("ssh-onboarding-log-rows"); logBox.addSubview(logLabel)
         for (view,id) in [(username as NSView,"username"),(password,"password"),(passwordBox.revealed!,"password-visible"),(passwordBox.eye,"password-eye"),(keyPicker,"key"),(passwordButton,"password-mode"),(keyButton,"key-mode"),(closeButton,"close"),(editButton,"edit"),(submitButton,"submit"),(moreButton,"more"),(continueButton,"continue"),(splitMenu,"menu"),(logToggle,"logs"),(logBox,"log-card"),(errorLabel,"error"),(detailsButton,"details"),(trustText,"fingerprint"),(trustButton,"trust")] {
             view.setAccessibilityIdentifier("ssh-onboarding-"+id)
         }
@@ -244,16 +243,14 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             }
         }
         busy = true; phase = .connecting; networkStage = nil; failure = false
-        errorLabel.stringValue = ""; detailsLabel.stringValue = ""; detailsOpen = false; logs = NSMutableAttributedString()
+        errorLabel.stringValue = ""; detailsLabel.stringValue = ""; detailsOpen = false; logLabel.clear()
         passwordBox.stringValue = ""; refresh()
         window?.makeFirstResponder(closeButton)
         onConnect?(host,secret)
     }
     private func showError(_ text: String) { errorLabel.stringValue = text; refresh() }
     func append(_ line: String, stage: Int, error: Bool) {
-        let paragraph = NSMutableParagraphStyle(); paragraph.minimumLineHeight = 22.8; paragraph.maximumLineHeight = 22.8
-        logs.append(NSAttributedString(string:(logs.length == 0 ? "" : "\n")+line,attributes:[.font:NSFont.systemFont(ofSize:12),.foregroundColor:error ? Theme.dyn("red") : Theme.dyn("text"),.paragraphStyle:paragraph]))
-        logLabel.attributedStringValue = logs
+        logLabel.append(line,error:error)
         if !error, (0...4).contains(stage) { networkStage = [0,0,1,2,3][stage] }
         failure = failure || error; refresh()
     }
@@ -398,9 +395,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if !detailsButton.isHidden { detailsButton.frame = NSRect(x:x,y:bottom+4,width:detailsButton.measuredWidth,height:28); bottom += 32 }
         if !detailsLabel.isHidden { let height = textHeight(detailsLabel,width:column); detailsLabel.frame = detailsLabel.frame(forAlignmentRect:NSRect(x:x,y:bottom+4,width:column,height:height)); bottom += height+4 }
         if !logBox.isHidden {
-            let height = textHeight(logLabel,width:column-34)
+            let height = logLabel.contentHeight(for:column-34)
             logBox.frame = NSRect(x:x,y:bottom+26,width:column,height:height+30)
-            logLabel.frame = logLabel.frame(forAlignmentRect:NSRect(x:17,y:15,width:column-34,height:height)); bottom = logBox.frame.maxY
+            logLabel.frame = NSRect(x:17,y:15,width:column-34,height:height); bottom = logBox.frame.maxY
         }
         let menuWidth = max(112,continueButton.measuredWidth+12), menuHeight = continueButton.menuHeight
         splitMenu.frame = NSRect(x:x+column-menuWidth,y:actions.frame.maxY+6,width:menuWidth,height:menuHeight+12)
