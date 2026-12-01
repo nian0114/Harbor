@@ -11,6 +11,7 @@ public struct IconPath {
         public var stroke: Bool = true
         public var dash: [CGFloat] = []
         public var dashOffset: CGFloat = 0
+        public var strokeWidth: CGFloat?
     }
     public var subs: [Sub] = []
     public init(svgFragment: String) {
@@ -53,6 +54,7 @@ public struct IconPath {
             }
         }
         sub.dashOffset = number("stroke-dashoffset")
+        if let width = attr("stroke-width").flatMap(Double.init), width.isFinite, width > 0 { sub.strokeWidth = CGFloat(width) }
         subs.append(sub)
     }
 
@@ -65,6 +67,7 @@ public struct IconPath {
         for sub in subs {
             if sub.fill { context.addPath(sub.path); context.fillPath() }
             if sub.stroke {
+                context.setLineWidth(sub.strokeWidth ?? strokeWidth)
                 context.setLineDash(phase: sub.dashOffset, lengths: sub.dash)
                 context.addPath(sub.path); context.strokePath()
             }
