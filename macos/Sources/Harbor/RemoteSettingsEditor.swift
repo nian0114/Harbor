@@ -36,8 +36,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         widthField.delegate = self; heightField.delegate = self
         if session {
             for (index,policy) in RemoteDesktopSettings.Clipboard.allCases.enumerated() {
-                let button = SSHFlowButton(policy.label,kind:.segment)
-                button.wantsLayer = true; button.layer?.cornerRadius = 8; button.layer?.borderWidth = 1
+                let button = SSHFlowButton(policy.label,kind:.clipboard)
                 button.setAccessibilityIdentifier("rd-clip-"+policy.rawValue)
                 button.fire = { [weak self] in self?.clipboard.selectItem(at:index); self?.changed() }
                 clipButtons.append(button); addSubview(button)
@@ -50,7 +49,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     }
     required init?(coder:NSCoder) { nil }
     var custom: Bool { resolution.indexOfSelectedItem == 5 }
-    var requiredHeight: CGFloat { (sessionStyle ? (custom ? 376 : 306) : (custom ? 216 : 146)) + (error.stringValue.isEmpty ? 0 : 32) }
+    var requiredHeight: CGFloat { (sessionStyle ? (custom ? 380 : 310) : (custom ? 216 : 146)) + (error.stringValue.isEmpty ? 0 : 32) }
     var value: RemoteDesktopSettings? {
         var s = RemoteDesktopSettings()
         s.resolution = RemoteDesktopSettings.resolutions[max(0,resolution.indexOfSelectedItem)]
@@ -106,12 +105,12 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
             labels[5].frame = NSRect(x:0,y:y+82,width:max(1,bounds.width-56),height:17)
             boxes[5].isHidden = true; audioSwitch.frame = NSRect(x:bounds.width-38,y:y+80,width:38,height:22)
             labels[4].frame = NSRect(x:0,y:y+126,width:bounds.width,height:17); boxes[4].isHidden = true
+            let clipWidth = max(1,(bounds.width-8)/2)
             for (index,button) in clipButtons.enumerated() {
-                button.frame = NSRect(x:CGFloat(index%2)*(col+gap),y:y+150+CGFloat(index/2)*42,width:col,height:34)
+                button.frame = NSRect(x:CGFloat(index%2)*(clipWidth+8),y:y+150+CGFloat(index/2)*44,width:clipWidth,height:36)
                 button.selected = index == clipboard.indexOfSelectedItem
-                button.layer?.hbBorder = button.selected ? "blue" : "line"
             }
-            error.frame = NSRect(x:0,y:y+232,width:bounds.width,height:32); error.isHidden = error.stringValue.isEmpty
+            error.frame = NSRect(x:0,y:y+236,width:bounds.width,height:32); error.isHidden = error.stringValue.isEmpty
             return
         }
         for i in 0..<6 {

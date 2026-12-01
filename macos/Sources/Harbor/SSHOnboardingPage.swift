@@ -32,8 +32,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let split = NSView(), divider = NSView()
     private let submitButton = SSHFlowButton(L("继续并保存"),kind:.primary)
     private let moreButton = SSHFlowButton(L("更多连接选项"),kind:.primary,glyph:"chevron-d")
-    private let continueButton = SSHFlowButton(L("仅本次继续"),kind:.ghost)
-    private let splitMenu = NSView()
+    private let continueButton = SSHFlowButton(L("仅本次继续"),kind:.menu)
+    private let splitMenu = SSHFlowMenuSurface()
     private let trustText = NSTextField(wrappingLabelWithString:""), trustBox = NSView()
     private let trustButton = SSHFlowButton(L("信任并继续"),kind:.primary)
     private let errorLabel = NSTextField(wrappingLabelWithString:"")
@@ -85,8 +85,6 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         split.addSubview(submitButton); split.addSubview(moreButton)
         divider.wantsLayer = true; divider.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.28).cgColor; split.addSubview(divider)
         moreButton.text = ""; moreButton.setAccessibilityLabel(L("更多连接选项")); moreButton.toolTip = L("更多连接选项")
-        splitMenu.wantsLayer = true; splitMenu.layer?.cornerRadius = 10; splitMenu.layer?.hbBg = "card"
-        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x141e37,0.16).color; shadow.shadowBlurRadius = 28; shadow.shadowOffset = NSSize(width:0,height:-10); splitMenu.shadow = shadow
         splitMenu.addSubview(continueButton); splitMenu.isHidden = true
         trustBox.wantsLayer = true; trustBox.layer?.cornerRadius = 10; trustBox.layer?.hbBg = "tableHead"
         trustText.font = .systemFont(ofSize:12); trustText.hbText = "text"; trustText.isSelectable = true
@@ -143,7 +141,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     }
     override func viewDidHide() { super.viewDidHide(); setMenuOpen(false) }
     func animateEntrance() {
-        for (view,delay) in [(header,0.0),(progress,0.05),(segments,0.08),(userBox,0.09),(passwordBox,0.11),(keyBox,0.11),(actions,0.14)] where !view.isHidden {
+        for (view,delay) in [(header,0.0),(progress,0.05),(segments,0.08),(userBox,0.09),(passwordBox,0.11),(keyBox,0.11),(actions,phase == .username ? 0.13 : 0.14)] where !view.isHidden {
             ViewEntrance.show(view,duration:0.26,offset:8,delay:delay)
         }
     }
@@ -392,9 +390,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             logBox.frame = NSRect(x:x,y:bottom+26,width:column,height:height+28)
             logLabel.frame = logLabel.frame(forAlignmentRect:NSRect(x:16,y:14,width:column-32,height:height)); bottom = logBox.frame.maxY
         }
-        let menuWidth = max(112,continueButton.measuredWidth)
-        splitMenu.frame = NSRect(x:x+column-menuWidth,y:actions.frame.maxY+6,width:menuWidth,height:48)
-        continueButton.frame = NSRect(x:6,y:6,width:menuWidth-12,height:36)
+        let menuWidth = max(112,continueButton.measuredWidth+12), menuHeight = continueButton.menuHeight
+        splitMenu.frame = NSRect(x:x+column-menuWidth,y:actions.frame.maxY+6,width:menuWidth,height:menuHeight+12)
+        continueButton.frame = NSRect(x:6,y:6,width:menuWidth-12,height:menuHeight)
         content.frame = NSRect(x:0,y:0,width:width,height:max(contentSize.height,max(bottom,menuOpen ? splitMenu.frame.maxY : 0)+32))
     }
 }

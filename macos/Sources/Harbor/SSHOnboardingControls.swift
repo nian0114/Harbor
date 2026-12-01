@@ -1,8 +1,33 @@
 import AppKit
 import HarborKit
 
+/// Preserve the split menu's separate broad and contact shadows.
+final class SSHFlowMenuSurface: NSView {
+    private let surface = CALayer()
+    override init(frame:NSRect) {
+        super.init(frame:frame); wantsLayer = true
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
+        let broad = NSShadow(); broad.shadowColor = Theme.RGBA(0x141e37,0.16).color
+        broad.shadowBlurRadius = 14; broad.shadowOffset = NSSize(width:0,height:-10); shadow = broad
+        surface.cornerRadius = 10; surface.hbBg = "card"
+        surface.shadowColor = Theme.RGBA(0x141e37,0.08).color.cgColor
+        surface.shadowOpacity = 1; surface.shadowRadius = 1.5; surface.shadowOffset = CGSize(width:0,height:-1)
+        layer?.addSublayer(surface)
+    }
+    required init?(coder:NSCoder) { nil }
+    override func layout() {
+        super.layout()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        surface.frame = bounds
+        surface.shadowPath = CGPath(roundedRect:bounds,cornerWidth:10,cornerHeight:10,transform:nil)
+        layer?.shadowPath = surface.shadowPath
+        CATransaction.commit()
+    }
+}
+
 final class SSHFlowButton: NSButton {
-    enum Kind { case plain, primary, ghost, segment }
+    enum Kind { case plain, primary, ghost, segment, menu, clipboard }
     var kind: Kind = .plain
     var text: String { didSet { title = text; setAccessibilityLabel(text); needsDisplay = true } }
     var glyph: String? { didSet { needsDisplay = true } }
@@ -19,7 +44,10 @@ final class SSHFlowButton: NSButton {
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
     }
     required init?(coder:NSCoder) { nil }
-    var measuredWidth: CGFloat { ceil((text as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.semibold)]).width) + (glyph == nil ? 0 : text.isEmpty ? 16 : 22) + 30 }
+    var contentFont: NSFont { .systemFont(ofSize:kind == .clipboard ? 12.5 : 13,
+        weight:kind == .primary || kind == .segment || kind == .clipboard ? .semibold : .medium) }
+    var measuredWidth: CGFloat { ceil((text as NSString).size(withAttributes:[.font:contentFont]).width) + (glyph == nil ? 0 : text.isEmpty ? 16 : 22) + (kind == .menu ? 24 : 30) }
+    var menuHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for:contentFont)) + 16 }
     @objc private func activate() { fire?() }
     override func keyDown(with event:NSEvent) {
         guard event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { super.keyDown(with:event); return }
@@ -37,13 +65,20 @@ final class SSHFlowButton: NSButton {
         case .ghost: foreground = Theme.dyn("text2"); background = hovering ? Theme.btn.color : .clear
         case .plain: foreground = Theme.dyn("text"); background = hovering ? Theme.btnHover.color : Theme.btn.color
         case .segment: foreground = selected ? Theme.blue.color : Theme.dyn("text3"); background = selected ? Theme.dyn("card") : .clear
+        case .menu: foreground = Theme.dyn("text"); background = hovering ? (Theme.isDark ? Theme.hover.color : Theme.RGBA(0xedf2f8).color) : .clear
+        case .clipboard:
+            foreground = selected ? Theme.blue.color : Theme.dyn("text")
+            background = Theme.isDark ? Theme.color(selected ? "bluePillBg" : "subtle") : Theme.RGBA(selected ? 0xebf3ff : 0xf8fafc).color
         }
-        let radius: CGFloat = kind == .primary && superview?.layer?.masksToBounds == true ? 0 : 8
-        background.setFill(); NSBezierPath(roundedRect:bounds,xRadius:radius,yRadius:radius).fill()
-        let font = NSFont.systemFont(ofSize:13,weight:.semibold)
+        let radius: CGFloat = kind == .menu ? 7 : kind == .primary && superview?.layer?.masksToBounds == true ? 0 : 8
+        let surface = NSBezierPath(roundedRect:kind == .clipboard ? bounds.insetBy(dx:0.75,dy:0.75) : bounds,
+            xRadius:kind == .clipboard ? 7.25 : radius,yRadius:kind == .clipboard ? 7.25 : radius)
+        background.setFill(); surface.fill()
+        if kind == .clipboard { (selected ? Theme.blue.color : Theme.line.color).setStroke(); surface.lineWidth = 1.5; surface.stroke() }
+        let font = contentFont
         let size = (text as NSString).size(withAttributes:[.font:font])
         let imageWidth: CGFloat = glyph == nil ? 0 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
-        let x = (bounds.width-size.width-imageWidth-gap)/2
+        let x = kind == .menu ? 12 : (bounds.width-size.width-imageWidth-gap)/2
         if let glyph { hbIcon(glyph,size:16,tint:foreground).draw(in:NSRect(x:x,y:(bounds.height-16)/2,width:16,height:16)) }
         (text as NSString).draw(at:NSPoint(x:x+imageWidth+gap,y:(bounds.height-size.height)/2),withAttributes:[.font:font,.foregroundColor:foreground])
     }
@@ -107,7 +142,7 @@ final class SSHFloatingField: ModalFieldBox {
         super.layout()
         outline.path = bounds.width > 1.5 ? CGPath(roundedRect:bounds.insetBy(dx:0.75,dy:0.75),cornerWidth:10,cornerHeight:10,transform:nil) : nil
         outline.strokeColor = isInputFocused ? Theme.blue.color.cgColor : (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xcfd6df).color).cgColor
-        captionLabel.textColor = isInputFocused ? Theme.blue.color : Theme.dyn("text3")
+        captionLabel.textColor = isInputFocused ? Theme.blue.color : Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x8c95a4).color
         captionSurface.frame = NSRect(x:12,y:bounds.height-8,width:min(max(0,bounds.width-24),captionLabel.intrinsicContentSize.width+10),height:16)
         layoutSingleLineField(captionLabel,in:NSRect(x:5,y:0,width:max(0,captionSurface.bounds.width-10),height:16))
         let area = NSRect(x:14,y:0,width:max(0,bounds.width-(revealed == nil ? 28 : 54)),height:bounds.height)
@@ -153,7 +188,7 @@ final class SSHOnboardingProgress: NSView {
     }
     override func layout() {
         super.layout()
-        track.frame = NSRect(x:13,y:12.5,width:max(0,bounds.width-26),height:3)
+        track.frame = NSRect(x:14,y:12.5,width:max(0,bounds.width-28),height:3)
         let prior = fill.layer?.presentation()?.bounds.width ?? fill.frame.width
         let ratio = count == 4 ? CGFloat(current ?? 0)/3 : 0
         fill.frame = NSRect(x:0,y:0,width:track.bounds.width*ratio,height:3)
