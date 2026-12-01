@@ -67,7 +67,6 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             c.headerCell = TableHeadCell(textCell: titles[i])
             c.resizingMask = []
             c.minWidth = 0
-            if cid == "saved" { (c.headerCell as? TableHeadCell)?.trailingIcon = "bookmark" }
             card.table.addTableColumn(c)
         }
         let hv = LogsHeaderView(frame: NSRect(x: 0, y: 0,
@@ -81,7 +80,9 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         reload()
         card.sizeColumns = { [weak self] width in
             guard let columns = self?.card.table.tableColumns else { return }
-            vSizeToolColumns(columns, width: width)
+            let unit = max(0,width)*0.55/432
+            let widths:[CGFloat] = [168*unit,width*0.10,width*0.22,width*0.13,92*unit,88*unit,84*unit]
+            for (column,value) in zip(columns,widths) { column.width = max(0,value) }
         }
     }
     required init?(coder: NSCoder) { fatalError() }

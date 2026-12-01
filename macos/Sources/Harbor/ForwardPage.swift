@@ -153,7 +153,7 @@ final class ForwardPage: NSView {
         r.via.stringValue = viaText(hb_obj_get_str(o, "via").str)
         let act = NSStackView()
         act.orientation = .horizontal
-        act.spacing = 4
+        act.spacing = 6
         r.sw.target = self
         r.sw.action = #selector(onSw(_:))
         r.sw.setAccessibilityIdentifier("fwd-sw-\(id)")
@@ -173,7 +173,7 @@ final class ForwardPage: NSView {
         db.onTap = { [weak self] in self?.delRule(id) }
         db.setAccessibilityIdentifier("fwd-del-\(id)")
         act.addArrangedSubview(db)
-        act.widthAnchor.constraint(equalToConstant: 98).isActive = true
+        act.widthAnchor.constraint(equalToConstant: 102).isActive = true
         act.heightAnchor.constraint(equalToConstant: 26).isActive = true
         r.sw.widthAnchor.constraint(equalToConstant: 38).isActive = true
         r.sw.heightAnchor.constraint(equalToConstant: 22).isActive = true
