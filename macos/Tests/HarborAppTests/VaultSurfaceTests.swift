@@ -36,7 +36,7 @@ final class VaultSurfaceTests: XCTestCase {
         root.addSubview(panel)
         panel.needsLayout = true; root.layoutSubtreeIfNeeded()
         let shadow = try XCTUnwrap(panel.shadow)
-        XCTAssertEqual(shadow.shadowBlurRadius, 2)
+        XCTAssertEqual(shadow.shadowBlurRadius, 1)
         XCTAssertEqual(shadow.shadowOffset, NSSize(width: 0, height: 1))
         let color = try XCTUnwrap((shadow.shadowColor as? NSColor)?.usingColorSpace(.sRGB))
         XCTAssertEqual(color.alphaComponent, 0.05, accuracy: 0.0001)
