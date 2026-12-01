@@ -4,6 +4,30 @@ import XCTest
 
 final class TabStripControlsTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testHoverColorReversesWithoutMovingOrReplacingTheTab() throws {
+        let reduced = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = reduced }
+        let strip = TabStrip(frame:NSRect(x:0,y:0,width:600,height:52))
+        let tabs = [TermTab(title:"First",view:NSView()),TermTab(title:"Second",view:NSView())]
+        strip.tabs = tabs; strip.selected = 1
+        let window = NSWindow(contentRect:strip.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = strip; window.orderFrontRegardless()
+        defer { window.close() }; strip.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.34)) // Let the separate tab entrance settle.
+        let cell = try XCTUnwrap(descendants(strip).compactMap { $0 as? TabCell }.first { $0.accessibilityIdentifier()=="tab-"+tabs[0].id.uuidString })
+        let frame = cell.frame
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,
+            windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        cell.mouseEntered(with:event)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05))
+        let alpha = cell.displayedColors[0].alphaComponent
+        XCTAssertGreaterThan(alpha,0); XCTAssertLessThan(alpha,0.06)
+        cell.mouseExited(with:event)
+        XCTAssertEqual(cell.displayedColors[0].alphaComponent,alpha,accuracy:0.01)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
+        XCTAssertEqual(cell.displayedColors[0].alphaComponent,0)
+        XCTAssertEqual(cell.frame,frame); XCTAssertEqual(strip.tabs.map(\.id),tabs.map(\.id))
+    }
     func testFocusedTabAcceptsReturnKeypadEnterAndSpaceOnce() throws {
         let strip = TabStrip(frame:NSRect(x:0,y:0,width:600,height:52))
         let tabs = [TermTab(title:"First",view:NSView()),TermTab(title:"Second",view:NSView())]

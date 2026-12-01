@@ -236,7 +236,7 @@ private final class TabClip: NSView {
     }
 }
 
-private final class TabCell: NSButton, TactileTarget {
+final class TabCell: NSButton, TactileTarget {
     var tactileStyle:TactileStyle { .navigation }
     private weak var strip: TabStrip?
     private var tab: TermTab
@@ -244,6 +244,24 @@ private final class TabCell: NSButton, TactileTarget {
     private var color: Theme.RGBA?
     private var actionNames: [String] = []
     private var actionButtons: [SessionTabButton] = []
+    private lazy var colorMotion = ControlColorMotion(in:self)
+    private var restingBackground: NSColor {
+        selected ? (terminal ? Theme.tabTermBg.color : Theme.titlebarTab.color)
+            : hovering ? NSColor.white.withAlphaComponent(0.06) : .clear
+    }
+    private var restingForeground: NSColor {
+        selected && terminal ? Theme.tabTermFg.color : Theme.titlebarText.color
+    }
+    private var restingBorder: NSColor {
+        selected && !terminal ? NSColor.white.withAlphaComponent(0.08) : .clear
+    }
+    var displayedColors: [NSColor] {
+        colorMotion.colors.isEmpty ? [restingBackground,restingForeground,restingBorder] : colorMotion.colors
+    }
+    private func restyle(animated: Bool) {
+        colorMotion.set([restingBackground,restingForeground,restingBorder],animated:animated)
+        needsDisplay = true
+    }
     private var pendingActionsHide: DispatchWorkItem?
     private(set) var sharingDot: SharingStatusDot?
     private(set) var actionsVisible = false
@@ -253,6 +271,7 @@ private final class TabCell: NSButton, TactileTarget {
         self.tab = tab; self.strip = strip
         super.init(frame: .zero)
         wantsLayer = true; isBordered = false; title = ""; target = self; action = #selector(activate)
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         setAccessibilityIdentifier("tab-" + tab.id.uuidString)
         addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
     }
@@ -290,7 +309,7 @@ private final class TabCell: NSButton, TactileTarget {
             if sharingDot == nil { let dot = SharingStatusDot(); sharingDot = dot; addSubview(dot) }
             sharingDot?.pulsing = true
         } else { sharingDot?.removeFromSuperview(); sharingDot = nil }
-        refreshActions(); needsLayout = true; needsDisplay = true
+        refreshActions(); restyle(animated:true); needsLayout = true
     }
     func refreshActions() {
         let focus = window?.firstResponder as? NSView
@@ -343,8 +362,10 @@ private final class TabCell: NSButton, TactileTarget {
         sharingDot?.frame = item.dot ?? .zero
     }
     override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
-    override func mouseEntered(with event: NSEvent) { hovering = true; mouseMoved(with:event); refreshActions(); needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; closeHovered = false; refreshActions(); needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) { hovering = true; mouseMoved(with:event); refreshActions(); restyle(animated:true) }
+    override func mouseExited(with event: NSEvent) { hovering = false; closeHovered = false; refreshActions(); restyle(animated:true) }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); restyle(animated:false) }
+    override func viewDidHide() { super.viewDidHide(); hovering = false; restyle(animated:false) }
     override func mouseMoved(with event:NSEvent) {
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         closeHovered = item.close?.contains(convert(event.locationInWindow,from:nil)) == true
@@ -358,10 +379,10 @@ private final class TabCell: NSButton, TactileTarget {
     override func mouseDragged(with event: NSEvent) { strip?.mouseDragged(with:event) }
     override func mouseUp(with event: NSEvent) { strip?.mouseUp(with:event) }
     override func draw(_ dirtyRect: NSRect) {
-        let bg = selected ? (terminal ? Theme.tabTermBg.color : Theme.titlebarTab.color) : hovering ? NSColor.white.withAlphaComponent(0.06) : .clear
+        let colors = displayedColors, bg = colors[0]
         bg.setFill(); let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8); path.fill()
-        if selected && !terminal { NSColor.white.withAlphaComponent(0.08).setStroke(); path.lineWidth = 1; path.stroke() }
-        let fg = selected && terminal ? Theme.tabTermFg.color : Theme.titlebarText.color
+        colors[2].setStroke(); path.lineWidth = 1; path.stroke()
+        let fg = colors[1]
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:fg.withAlphaComponent(0.9)).draw(in:item.icon)
         if !collapsed {
