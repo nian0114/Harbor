@@ -39,8 +39,9 @@ enum ViewEntrance {
         if view is TransitionSnapshot { view.removeFromSuperview() }
         hosts.removeObject(forKey:view)
     }
-    static func add(_ animation:CAAnimation,to layer:CALayer,key:String) {
+    static func add(_ animation:CAAnimation,to layer:CALayer,key:String,owner:NSView? = nil) {
         _ = observers
+        if let owner, let window = owner.window { hosts.setObject(window,forKey:owner) }
         guard !reduceMotion else { layer.removeAnimation(forKey:key); return }
         let layers = managed[key] ?? NSHashTable<CALayer>.weakObjects()
         layers.add(layer); managed[key] = layers

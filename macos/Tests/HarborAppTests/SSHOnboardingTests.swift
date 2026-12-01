@@ -59,6 +59,46 @@ final class SSHOnboardingTests: XCTestCase {
         try button("password-eye",in:page).performClick(nil)
         XCTAssertFalse(page.passwordBox.isRevealed); XCTAssertEqual(page.passwordBox.stringValue,"secret123")
     }
+    func testFocusMotionKeepsEditorAndSelectionWhileReversingAndReducingMotion() throws {
+        let field = NSTextField()
+        let box = SSHFloatingField("Username",control:field)
+        let window = mount(box); window.orderFrontRegardless()
+        let previous = ViewEntrance.devReduceMotion
+        defer { ViewEntrance.devReduceMotion = previous; window.close() }
+        window.makeFirstResponder(nil); box.layoutSubtreeIfNeeded()
+        let outline = try XCTUnwrap(box.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+        let idle = outline.strokeColor
+        field.stringValue = "deploy"; window.makeFirstResponder(field); box.layoutSubtreeIfNeeded()
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.setSelectedRange(NSRange(location:1,length:3))
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04))
+        XCTAssertNotEqual(outline.strokeColor,idle)
+        XCTAssertTrue(field.currentEditor() === editor)
+        XCTAssertEqual(editor.selectedRange(),NSRange(location:1,length:3))
+        window.makeFirstResponder(nil); box.needsLayout = true; box.layoutSubtreeIfNeeded()
+        ViewEntrance.devReduceMotion = true
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04))
+        XCTAssertEqual(outline.strokeColor,idle)
+        XCTAssertEqual(field.stringValue,"deploy")
+    }
+    func testMenuArrowReversalKeepsFinalStateAndCleansUpOnReducedMotionAndDetach() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("example.invalid")))
+        let window = mount(page); window.orderFrontRegardless()
+        let previous = ViewEntrance.devReduceMotion
+        defer { ViewEntrance.devReduceMotion = previous; page.invalidate(); window.close() }
+        let more = try XCTUnwrap(try button("more",in:page) as? SSHFlowButton)
+        more.performClick(nil)
+        XCTAssertTrue(more.glyphRotated)
+        let chevron = try XCTUnwrap(more.layer?.sublayers?.first { $0.animation(forKey:"harbor-auth-chevron") != nil })
+        more.performClick(nil)
+        XCTAssertFalse(more.glyphRotated)
+        XCTAssertEqual(chevron.value(forKeyPath:"transform.rotation.z") as? Double,0)
+        more.performClick(nil); ViewEntrance.devReduceMotion = true
+        XCTAssertNil(chevron.animation(forKey:"harbor-auth-chevron"))
+        ViewEntrance.devReduceMotion = false; more.performClick(nil)
+        page.removeFromSuperview()
+        XCTAssertNil(chevron.animation(forKey:"harbor-auth-chevron"))
+    }
     func testClosingInlineChallengeRejectsExactlyOnceAndNeverTrustsByDefault() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
         let window = mount(page); defer { page.invalidate(); window.close() }
