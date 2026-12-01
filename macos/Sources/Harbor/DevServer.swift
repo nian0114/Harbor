@@ -277,6 +277,15 @@ final class DevServer {
             return String(data: data, encoding: .utf8) ?? "[]"
         case "ui-click": return cmdUIClick(arg)
         case "ui-pointer-click": return cmdUIPointerClick(arg)
+        case "ui-pointer-phase":
+            let parts=arg.split(separator:" ").map(String.init)
+            guard parts.count >= 4,let number=Int(parts[1]),let x=Double(parts[2]),let y=Double(parts[3]),
+                  let window=NSApp.windows.first(where: { $0.windowNumber == number && $0.isVisible }) else { return "ERR expected phase window x y [clicks]" }
+            let types:[String:NSEvent.EventType] = ["down":.leftMouseDown,"drag":.leftMouseDragged,"up":.leftMouseUp]
+            guard let type=types[parts[0]],let event=NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:y),modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:number,context:nil,eventNumber:0,
+                clickCount:parts.count > 4 ? Int(parts[4]) ?? 1 : 1,pressure:type == .leftMouseUp ? 0 : 1) else { return "ERR phase" }
+            NSApp.postEvent(event,atStart:false);return "OK"
         case "ui-hover": return cmdUIHover(arg)
         case "ui-focus":
             guard let view = captureViews(arg).first, let window = view.window
@@ -1088,6 +1097,7 @@ final class DevServer {
                     item["maximumLineHeight"] = paragraph.maximumLineHeight
                 }
             }
+            if let page=view as? HostsPage { item["previewHostIDs"]=page.previewHostIDs;item["sortMode"]=page.hostSortMode }
             if let collection=view as? NSCollectionView,let layout=collection.collectionViewLayout as? NSCollectionViewFlowLayout {
                 item["itemSize"]=NSStringFromSize(layout.itemSize)
                 item["clipWidth"]=collection.enclosingScrollView?.contentView.bounds.width ?? 0
@@ -1103,7 +1113,7 @@ final class DevServer {
                 item["headerHeight"]=table.headerView?.bounds.height ?? 0
                 item["clipWidth"]=table.enclosingScrollView?.contentView.bounds.width ?? 0
                 item["columns"]=table.tableColumns.map { ["id":$0.identifier.rawValue,"width":$0.width] as [String: Any] }
-                item["rows"]=(0..<table.numberOfRows).map { ["index":$0,"frame":NSStringFromRect(table.rect(ofRow: $0))] as [String: Any] }
+                item["rows"]=(0..<table.numberOfRows).map { ["index":$0,"frame":NSStringFromRect(table.rect(ofRow: $0)),"windowFrame":NSStringFromRect(table.convert(table.rect(ofRow:$0),to:nil))] as [String: Any] }
             }
             if let row = view as? VTableRowView { item["hasBottomSeparator"] = row.hasBottomSeparator }
             if let card = view as? SnippetCard {

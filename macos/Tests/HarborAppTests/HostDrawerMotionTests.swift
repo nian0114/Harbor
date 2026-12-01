@@ -179,7 +179,7 @@ final class HostDrawerMotionTests: XCTestCase {
                     context: nil, eventNumber: 1, clickCount: count, pressure: 1))
                 card.mouseDown(with: event)
             }
-            try click(1); XCTAssertTrue(page.isDrawerOpen); XCTAssertTrue(connections.isEmpty)
+            try click(1); XCTAssertFalse(page.isDrawerOpen); spin(max(0.22,NSEvent.doubleClickInterval)+0.05); XCTAssertTrue(page.isDrawerOpen); XCTAssertTrue(connections.isEmpty)
             page.closeDrawer(); try click(2); XCTAssertEqual(connections, [id])
         }
     }

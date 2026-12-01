@@ -114,7 +114,7 @@ final class HostDrawer: NSView {
         self.host=host
         super.init(frame: frame)
         setAccessibilityIdentifier("host-drawer");wantsLayer=true;layer?.hbBg="card"
-        layer?.cornerRadius=14;layer?.maskedCorners=[.layerMinXMinYCorner,.layerMinXMaxYCorner]
+        layer?.cornerRadius=12;layer?.maskedCorners=[.layerMinXMinYCorner]
         layer?.shadowColor=NSColor.black.cgColor;layer?.shadowOpacity=0.18;layer?.shadowRadius=24;layer?.shadowOffset=CGSize(width: -6,height: 0)
         let tile=NSView(frame: NSRect(x: 22,y: 18,width: 32,height: 32));tile.wantsLayer=true;tile.layer?.cornerRadius=9
         let os=osTile(host.os);tile.layer?.backgroundColor=os.bg.color.cgColor

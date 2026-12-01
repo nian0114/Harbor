@@ -182,6 +182,7 @@ function switchTab(id) {
   S.activeTab = id;
   const t = tabById(id);
   if (t && t.dot && t.dot !== "share") t.dot = null;
+  if ($("#modalRoot")?.classList.contains("drawer-mode")) closeModal();
   closeNotifPanel();
   render();
   focusTerminal();
@@ -1044,18 +1045,19 @@ function hostsView() {
       <button class="btn ghost" onclick="A.toastInfo('串口终端为 P2 功能（FR-14）')">${I("plug")} Serial</button>
       <div class="spacer"></div>
       <select class="sortsel" name="sort" onchange="A.hostSortSet(this.value)" title="排序">
+        <option value="manual" ${S.hostSort === "manual" ? "selected" : ""}>自定义顺序</option>
         <option value="name" ${S.hostSort === "name" ? "selected" : ""}>按名称</option>
         <option value="recent" ${S.hostSort === "recent" ? "selected" : ""}>按最近连接</option>
         <option value="type" ${S.hostSort === "type" ? "selected" : ""}>按协议</option></select>
       <div class="viewtoggle"><button class="icon-btn ${S.hostView === "grid" ? "on" : ""}" title="卡片视图" onclick="A.hostViewSet('grid')">${I("grid")}</button><button class="icon-btn ${S.hostView === "list" ? "on" : ""}" title="列表视图" onclick="A.hostViewSet('list')">${I("list")}</button></div>
     </div>
-    <div class="chiprow">${tags.map(([id, lbl]) => `<button class="chip ${S.hostTag === id ? "on" : ""}" onclick="A.hostTagSet('${id}')">${lbl}</button>`).join("")}</div>
-    <div class="scroll"><div class="section-title">Hosts · ${list.length}</div>
+    <div class="chiprow">${tags.map(([id, lbl]) => `<button class="chip ${S.hostTag === id ? "on" : ""}" ${id !== "tun" ? `data-group-drop="${esc(id)}"` : ""} onclick="A.hostTagSet('${id}')">${lbl}</button>`).join("")}</div>
+    <div class="scroll"><div class="section-title">Hosts · ${list.length}<span class="host-hint">单击看详情 · 双击连接 · 长按拖动排序或移入/移出分组</span></div>
     ${list.length === 0 ? `<div class="empty" style="padding:36px 0"><div class="e-ico">${I("search", "xl")}</div><div class="e-title">没有匹配的主机</div>
       <div class="e-sub">换个关键词或分组试试，也可以直接新建一台。</div>
       <div style="display:flex;gap:8px;margin-top:6px"><button class="btn sm" onclick="A.filt('hosts','');A.hostTagSet('all')">清除筛选</button><button class="btn sm primary" onclick="A.newHostModal()">New host</button></div></div>`
     : S.hostView === "grid" ? `<div class="card-grid">
-      ${list.map((h) => `<div class="host-card" ondblclick="A.openHost('${h.id}')" onclick="A.hostDrawer('${h.id}')" title="单击查看详情 · 双击连接">
+      ${list.map((h) => `<div class="host-card" data-host-id="${h.id}" ondblclick="A.hostCardDblClick('${h.id}')" onclick="A.hostCardClick('${h.id}')" title="单击查看详情 · 双击连接 · 长按拖动">
         <div class="os-ico ${h.os}">${osIco[h.os]}</div>
         <div style="min-width:0"><div class="h-name">${esc(h.name)}
           ${h.via ? '<span class="tag tun">SSH 隧道</span>' : ""}
@@ -1065,7 +1067,7 @@ function hostsView() {
       </div>`).join("")}
     </div>` : `<table class="table">
       <tr><th style="width:34%">名称</th><th>用户</th><th>端口</th><th>协议</th><th>分组</th><th style="width:86px"></th></tr>
-      ${list.map((h) => `<tr class="rowlink" onclick="A.hostDrawer('${h.id}')">
+      ${list.map((h) => `<tr class="rowlink host-row" data-host-id="${h.id}" ondblclick="A.hostCardDblClick('${h.id}')" onclick="A.hostCardClick('${h.id}')">
         <td><b><span class="os-ico ${h.os}" style="width:22px;height:22px;border-radius:6px;display:inline-flex;vertical-align:-6px;margin-right:8px">${osIco[h.os]}</span>${esc(h.name)}</b></td>
         <td>${esc(h.user || "—")}</td><td class="mono">${h.port || "—"}</td><td>${h.type.toUpperCase()}</td><td>${h.group ? `<span class="tag">${esc(h.group)}</span>` : "—"}</td>
         <td><button class="btn sm" onclick="event.stopPropagation();A.openHost('${h.id}')">连接</button></td></tr>`).join("")}
@@ -2765,6 +2767,176 @@ function copyText(text, btn) {
   else fallback();
 }
 
+/* ---------- host click/dblclick & long-press drag reorder/group ---------- */
+let _hostClickTimer = null;
+let _hostDragSuppress = false;
+let _hostDrag = null;
+
+function clearHostDragIndicators() {
+  document.querySelectorAll(".chip.drop-hover").forEach((el) => el.classList.remove("drop-hover"));
+  document.querySelectorAll(".drag-over-before, .drag-over-after").forEach((el) => el.classList.remove("drag-over-before", "drag-over-after"));
+}
+
+function flipMoveHostSlot(container, dragEl, refNode) {
+  if (!container || !dragEl) return false;
+  if (dragEl === refNode || dragEl.nextSibling === refNode) return false;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const items = [...container.children].filter((el) => el.dataset && el.dataset.hostId);
+  const firstRects = reduced ? null : new Map(items.map((el) => [el, el.getBoundingClientRect()]));
+  container.insertBefore(dragEl, refNode);
+  if (!reduced) {
+    items.forEach((el) => {
+      if (el === dragEl) return;
+      const first = firstRects.get(el);
+      const last = el.getBoundingClientRect();
+      const dx = first.left - last.left;
+      const dy = first.top - last.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      el.style.transition = "none";
+      el.style.transform = `translate(${dx}px, ${dy}px)`;
+      el.getBoundingClientRect();
+      el.style.transition = "transform .2s cubic-bezier(.22, 1, .36, 1)";
+      el.style.transform = "";
+      setTimeout(() => { el.style.transition = ""; }, 220);
+    });
+  }
+  return true;
+}
+
+function finishHostDrag(commit) {
+  const d = _hostDrag;
+  if (!d) return;
+  _hostDrag = null;
+  clearTimeout(d.timer);
+  window.removeEventListener("pointermove", onHostDragMove);
+  window.removeEventListener("pointerup", onHostDragUp);
+  window.removeEventListener("pointercancel", onHostDragCancel);
+  clearHostDragIndicators();
+  document.body.classList.remove("host-dragging");
+  if (d.el) d.el.classList.remove("dragging");
+  if (d.ghost) d.ghost.remove();
+  if (!d.active) return;
+  setTimeout(() => { _hostDragSuppress = false; }, 120);
+  if (!commit) {
+    if (d.reordered) render();
+    return;
+  }
+  const h = hostById(d.id);
+  if (!h) return;
+  if (d.dropChip) {
+    if (d.dropChip === "all") {
+      if (h.group) {
+        const old = h.group;
+        h.group = undefined;
+        render();
+        toastInfo(`已将 ${h.name} 移出分组「${old}」（解除分组）`);
+        return;
+      }
+    } else if (h.group !== d.dropChip) {
+      h.group = d.dropChip;
+      render();
+      toastInfo(`已将 ${h.name} 移入分组「${d.dropChip}」`);
+      return;
+    }
+    if (d.reordered) render();
+    return;
+  }
+  if (d.reordered && d.container) {
+    const newIds = [...d.container.querySelectorAll("[data-host-id]")].map((el) => el.dataset.hostId);
+    const changed = newIds.some((id, idx) => id !== d.origOrder[idx]);
+    if (changed) {
+      const idSet = new Set(newIds);
+      const ordered = newIds.map((id) => hostById(id)).filter(Boolean);
+      const rest = S.hosts.filter((x) => !idSet.has(x.id));
+      S.hosts = [...ordered, ...rest];
+      S.hostSort = "manual";
+      render();
+      toastInfo(`已调整 ${h.name} 的顺序`);
+    }
+  }
+}
+
+function onHostDragMove(e) {
+  const d = _hostDrag;
+  if (!d) return;
+  if (!d.active) {
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 8) finishHostDrag(false);
+    return;
+  }
+  d.ghost.style.left = (e.clientX + 12) + "px";
+  d.ghost.style.top = (e.clientY - 18) + "px";
+  clearHostDragIndicators();
+  d.dropChip = null;
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  const chip = hit && hit.closest(".chip[data-group-drop]");
+  const badge = d.ghost.querySelector(".ghost-hint");
+  if (chip) {
+    const g = chip.dataset.groupDrop;
+    d.dropChip = g;
+    chip.classList.add("drop-hover");
+    const h = hostById(d.id);
+    if (badge) {
+      if (g === "all") badge.textContent = h && h.group ? `移出分组「${h.group}」（解除分组）` : "当前未分组";
+      else badge.textContent = h && h.group === g ? `已在分组「${g}」` : `移入分组「${g}」`;
+    }
+    return;
+  }
+  const target = hit && hit.closest("[data-host-id]");
+  if (target && target !== d.el && target.parentElement === d.container) {
+    if (Date.now() - (d.lastFlipAt || 0) >= 160) {
+      const rect = target.getBoundingClientRect();
+      const isRow = target.classList.contains("host-row");
+      const after = isRow ? e.clientY > rect.top + rect.height / 2 : e.clientX > rect.left + rect.width / 2;
+      const refNode = after ? target.nextSibling : target;
+      if (flipMoveHostSlot(d.container, d.el, refNode)) {
+        d.reordered = true;
+        d.lastFlipAt = Date.now();
+      }
+    }
+    if (badge) badge.textContent = "已实时预览新位置 · 松开确认";
+    return;
+  }
+  if (badge) badge.textContent = d.reordered ? "松开确认当前位置" : "拖到主机排序 · 拖到分组归类";
+}
+
+function onHostDragUp() { finishHostDrag(true); }
+function onHostDragCancel() { finishHostDrag(false); }
+
+document.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || isAndroid()) return;
+  if (e.target.closest(".card-go, button, input, select")) return;
+  const card = e.target.closest("[data-host-id]");
+  if (!card) return;
+  const id = card.dataset.hostId;
+  const h = hostById(id);
+  if (!h) return;
+  const container = card.parentElement;
+  const origOrder = [...container.querySelectorAll("[data-host-id]")].map((el) => el.dataset.hostId);
+  const startX = e.clientX, startY = e.clientY;
+  const d = { id, el: card, container, origOrder, startX, startY, active: false, reordered: false, ghost: null, dropChip: null, timer: null };
+  d.timer = setTimeout(() => {
+    if (_hostDrag !== d) return;
+    d.active = true;
+    _hostDragSuppress = true;
+    clearTimeout(_hostClickTimer);
+    _hostClickTimer = null;
+    document.body.classList.add("host-dragging");
+    card.classList.add("dragging");
+    const g = document.createElement("div");
+    g.className = "host-drag-ghost";
+    g.innerHTML = `<div class="os-ico ${h.os}" style="width:26px;height:26px;border-radius:7px">${osIco[h.os]}</div>
+      <div><div class="ghost-name">${esc(h.name)}</div><div class="ghost-hint">拖到主机排序 · 拖到分组归类</div></div>`;
+    g.style.left = (startX + 12) + "px";
+    g.style.top = (startY - 18) + "px";
+    document.body.appendChild(g);
+    d.ghost = g;
+  }, 250);
+  _hostDrag = d;
+  window.addEventListener("pointermove", onHostDragMove);
+  window.addEventListener("pointerup", onHostDragUp);
+  window.addEventListener("pointercancel", onHostDragCancel);
+});
+
 /* ---------- host detail drawer (FR-18) ---------- */
 function hostDrawer(id) {
   const h = hostById(id);
@@ -2860,6 +3032,17 @@ Object.assign(A, {
   logSaved(i) { S.logs[i].saved = !S.logs[i].saved; render(); },
   /* hosts CRUD */
   hostDrawer,
+  hostCardClick(id) {
+    if (_hostDragSuppress) { _hostDragSuppress = false; return; }
+    clearTimeout(_hostClickTimer);
+    _hostClickTimer = setTimeout(() => { _hostClickTimer = null; hostDrawer(id); }, 220);
+  },
+  hostCardDblClick(id) {
+    clearTimeout(_hostClickTimer);
+    _hostClickTimer = null;
+    if (_hostDragSuppress) { _hostDragSuppress = false; return; }
+    openHost(id);
+  },
   editHostModal(id) { const h = hostById(id); if (h) hostForm(h); },
   duplicateHost(id) {
     const h = hostById(id);
