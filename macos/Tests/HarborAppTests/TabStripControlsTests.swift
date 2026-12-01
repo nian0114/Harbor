@@ -3,6 +3,63 @@ import XCTest
 @testable import Harbor
 
 final class TabStripControlsTests: XCTestCase {
+    private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testCollapsedSftpActionGetsItsOwnSpaceOnHoverAndKeyboardFocus() throws {
+        let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
+        defer { ViewEntrance.devReduceMotion = previous }
+        let strip = TabStrip(frame:NSRect(x:0,y:0,width:900,height:52))
+        let vault = TermTab(title:"Vault",view:NSView()); vault.closable = false
+        let sftp = SFTPTab(), session = TermTab(title:"Session",view:NSView())
+        strip.tabs = [vault,sftp,session]; strip.selected = 2; strip.displayMode = .always
+        let window = NSWindow(contentRect:strip.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = strip; defer { window.close() }
+        strip.layoutSubtreeIfNeeded()
+        let cell = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+sftp.id.uuidString })
+        let next = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+session.id.uuidString })
+        let action = try XCTUnwrap(descendants(cell).compactMap { $0 as? NSButton }.first { $0 !== cell })
+        XCTAssertEqual(cell.frame.width,34)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:cell.convert(.zero,to:nil),modifierFlags:[],timestamp:0,
+            windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        cell.mouseEntered(with:event); strip.layoutSubtreeIfNeeded(); cell.layoutSubtreeIfNeeded()
+        XCTAssertEqual(cell.frame.width,62)
+        XCTAssertFalse(action.isHidden); XCTAssertTrue(action.isEnabled)
+        XCTAssertEqual(action.frame.size,NSSize(width:24,height:24))
+        XCTAssertLessThanOrEqual(action.frame.maxX,cell.bounds.maxX-10)
+        XCTAssertGreaterThanOrEqual(next.convert(.zero,to:strip).x,cell.convert(NSPoint(x:cell.bounds.maxX,y:0),to:strip).x+6)
+        cell.mouseExited(with:event); strip.layoutSubtreeIfNeeded(); cell.layoutSubtreeIfNeeded()
+        XCTAssertFalse(action.isEnabled); XCTAssertTrue(action.isHidden)
+        XCTAssertEqual(cell.frame.width,34)
+        XCTAssertTrue(window.makeFirstResponder(cell)); window.update()
+        NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+        strip.layoutSubtreeIfNeeded(); cell.layoutSubtreeIfNeeded()
+        XCTAssertEqual(cell.frame.width,62); XCTAssertTrue(action.isEnabled)
+        XCTAssertTrue(window.makeFirstResponder(action))
+        NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+        XCTAssertTrue(action.isEnabled)
+    }
+    func testFadingTabActionsStopReceivingClicksBeforeTheirFadeCompletes() throws {
+        let strip = TabStrip(frame:NSRect(x:0,y:0,width:900,height:52))
+        let sftp = SFTPTab(); strip.tabs = [sftp]
+        let window = NSWindow(contentRect:strip.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = strip; window.orderFrontRegardless()
+        defer { window.close() }
+        strip.layoutSubtreeIfNeeded()
+        let cell = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+sftp.id.uuidString })
+        let action = try XCTUnwrap(descendants(cell).compactMap { $0 as? NSButton }.first { $0 !== cell })
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,
+            windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        cell.mouseEntered(with:event); cell.layoutSubtreeIfNeeded()
+        cell.mouseExited(with:event)
+        XCTAssertFalse(action.isEnabled)
+        XCTAssertFalse(action.acceptsFirstResponder)
+        XCTAssertNil(action.hitTest(NSPoint(x:action.frame.midX,y:action.frame.midY)))
+        let fade = try XCTUnwrap(action.layer?.animation(forKey:"harbor-actions-opacity") as? CABasicAnimation)
+        XCTAssertEqual(fade.duration,0.18)
+        // A rapid re-entry must cancel the delayed hide from the preceding fade.
+        cell.mouseEntered(with:event)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.22))
+        XCTAssertFalse(action.isHidden); XCTAssertTrue(action.isEnabled)
+    }
     func testPlusKeepsItsMeasuredTargetAndNativeMenuAction() {
         let strip = TabStrip(frame: NSRect(x: 0,y: 0,width: 500,height: 52))
         strip.layoutSubtreeIfNeeded()
