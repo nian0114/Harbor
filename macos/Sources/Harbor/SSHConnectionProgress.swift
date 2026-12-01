@@ -100,11 +100,10 @@ final class SSHConnectionPage: NSScrollView {
     let header = NSView()
     let progress = SSHConnectionProgress()
     let logCard = NSView()
-    let logLabel = NSTextField(wrappingLabelWithString: "")
+    let logLabel = SSHLogView(frame:.zero)
     let actions = NSView()
     private(set) var errorCard: NSView?
     private var errorWidth: NSLayoutConstraint?
-    private var lines = NSMutableAttributedString()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -120,21 +119,13 @@ final class SSHConnectionPage: NSScrollView {
         logCard.setAccessibilityIdentifier("conn-log-card")
         actions.setAccessibilityIdentifier("conn-actions")
         header.setAccessibilityIdentifier("conn-header")
-        logLabel.font = .systemFont(ofSize: 12); logLabel.hbText = "text"
         logLabel.setAccessibilityIdentifier("stage-log")
         logCard.addSubview(logLabel)
     }
     required init?(coder: NSCoder) { nil }
 
     func append(_ line: String, error: Bool) {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = 22.8; paragraph.maximumLineHeight = 22.8
-        let text = (lines.length > 0 ? "\n" : "") + line
-        lines.append(NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph,
-            .foregroundColor: error ? Theme.red.color : Theme.text.color,
-        ]))
-        logLabel.attributedStringValue = lines
+        logLabel.append(line,error:error)
         needsLayout = true
     }
     func setLogsHidden(_ hidden: Bool) { logCard.isHidden = hidden; needsLayout = true }
@@ -156,9 +147,9 @@ final class SSHConnectionPage: NSScrollView {
         var bottom: CGFloat = actions.frame.maxY
         if !logCard.isHidden {
             let textWidth = max(1,column-34)
-            let height = lines.length == 0 ? 0 : ceil(lines.boundingRect(with:NSSize(width:textWidth,height:.greatestFiniteMagnitude),options:[.usesLineFragmentOrigin,.usesFontLeading]).height)
+            let height = logLabel.contentHeight(for:textWidth)
             logCard.frame = NSRect(x:x,y:bottom+26,width:column,height:height+30)
-            logLabel.frame = logLabel.frame(forAlignmentRect:NSRect(x:17,y:15,width:textWidth,height:height))
+            logLabel.frame = NSRect(x:17,y:15,width:textWidth,height:height)
             bottom = logCard.frame.maxY
         }
         if let errorCard {

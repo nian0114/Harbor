@@ -62,4 +62,38 @@ final class SSHConnectionProgressTests: XCTestCase {
         XCTAssertFalse(ids.contains("conn-retry")); XCTAssertFalse(ids.contains("conn-edit-host"))
         XCTAssertTrue(page.progress.failed)
     }
+    func testLogRowsWrapWithoutMovingTextColumnsAndCopyPlainEventsAcrossRows() throws {
+        let page = SSHConnectionPage()
+        let window = mount(page,width:700,height:500); defer { window.close() }
+        let long = String(repeating:"long real handshake event ",count:12)
+        page.append(long,error:false); page.append("authentication rejected",error:true)
+        page.layoutSubtreeIfNeeded()
+        let log = page.logLabel; log.layoutSubtreeIfNeeded()
+        XCTAssertEqual(log.iconFrames.count,2)
+        XCTAssertGreaterThan(log.iconFrames[1].minY,log.iconFrames[0].maxY)
+        XCTAssertEqual(log.textView.frame.minX-log.iconFrames[0].maxX,7)
+        let editor = log.textView
+        window.makeFirstResponder(editor)
+        let selection = NSRange(location:4,length:long.count)
+        editor.setSelectedRange(selection)
+        let copied = (log.stringValue as NSString).substring(with:selection)
+        let pasteboard = NSPasteboard.withUniqueName(); defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(editor.writeSelection(to:pasteboard,types:editor.writablePasteboardTypes),
+                      "selection=\(editor.selectedRange()), types=\(editor.writablePasteboardTypes)")
+        XCTAssertEqual(pasteboard.string(forType:.string),copied)
+        let oldHeight = log.frame.height
+        window.setContentSize(NSSize(width:360,height:220))
+        page.needsLayout = true; page.layoutSubtreeIfNeeded(); log.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(log.frame.height,oldHeight)
+        XCTAssertEqual(editor.selectedRange(),selection)
+        XCTAssertTrue(log.textView === editor)
+        page.append("next event",error:false); page.layoutSubtreeIfNeeded(); log.layoutSubtreeIfNeeded()
+        XCTAssertEqual(editor.selectedRange(),selection)
+        XCTAssertEqual(log.stringValue,long+"\nauthentication rejected\nnext event")
+        XCTAssertEqual(log.iconFrames.count,3)
+        XCTAssertGreaterThan(page.content.bounds.height,page.contentSize.height)
+        log.clear(); log.layoutSubtreeIfNeeded()
+        XCTAssertEqual(log.stringValue,""); XCTAssertTrue(log.iconFrames.isEmpty)
+        XCTAssertEqual(editor.selectedRange(),NSRange(location:0,length:0))
+    }
 }

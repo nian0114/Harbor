@@ -1058,6 +1058,13 @@ final class DevServer {
                 }
                 item["nodes"] = progress.nodes.map(describe); item["bars"] = progress.bars.map(describe)
             }
+            if let log = view as? SSHLogView {
+                item["text"] = log.stringValue; item["fontSize"] = 12
+                item["minimumLineHeight"] = 22.8; item["maximumLineHeight"] = 22.8
+                item["iconFrames"] = log.iconFrames.map(NSStringFromRect)
+                item["textFrame"] = NSStringFromRect(log.textView.frame)
+                item["selection"] = log.textView.selectedRanges.map { NSStringFromRange($0.rangeValue) }
+            }
             if let page = view as? SSHConnectionPage {
                 item["documentSize"] = NSStringFromSize(page.content.frame.size)
                 item["clipBounds"] = NSStringFromRect(page.contentView.bounds)
