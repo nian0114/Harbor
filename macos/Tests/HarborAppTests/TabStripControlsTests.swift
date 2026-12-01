@@ -4,6 +4,25 @@ import XCTest
 
 final class TabStripControlsTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testFocusedTabAcceptsReturnKeypadEnterAndSpaceOnce() throws {
+        let strip = TabStrip(frame:NSRect(x:0,y:0,width:600,height:52))
+        let tabs = [TermTab(title:"First",view:NSView()),TermTab(title:"Second",view:NSView())]
+        strip.tabs = tabs; strip.selected = 1
+        let window = NSWindow(contentRect:strip.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = strip; defer { window.close() }
+        strip.layoutSubtreeIfNeeded()
+        let cell = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+tabs[0].id.uuidString })
+        XCTAssertTrue(window.makeFirstResponder(cell))
+        var selected:[Int] = []; strip.onSelect = { selected.append($0) }
+        for (code,chars) in [(UInt16(36),"\r"),(76,"\r"),(49," ")] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,
+                windowNumber:window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code))
+            cell.keyDown(with:event)
+        }
+        XCTAssertEqual(selected,[0,0,0])
+        XCTAssertEqual(strip.tabs.map(\.id),tabs.map(\.id))
+        XCTAssertTrue(window.firstResponder === cell)
+    }
     func testCollapsedSftpActionGetsItsOwnSpaceOnHoverAndKeyboardFocus() throws {
         let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
         defer { ViewEntrance.devReduceMotion = previous }
