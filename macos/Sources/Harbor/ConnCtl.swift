@@ -26,6 +26,8 @@ final class ConnCtl {
     private var quickHost: HostRec?
     private var quickPassword: UnsafeMutablePointer<CChar>?
     private var attempt = UUID()
+    private var usernames:[String:String] = [:]
+    private weak var usernameModal:HModal?
     let mode: ConnMode
     var hostId: String?
     private(set) var quickTarget: String?     // "user@host:port"
@@ -78,24 +80,25 @@ final class ConnCtl {
         return UnsafePointer(p)
     }
 
-    private func hostToHop(_ h: OpaquePointer, _ hop: inout hb_ssh_hop) {
+    private func hostToHop(_ h: OpaquePointer, _ hop: inout hb_ssh_hop, isTarget:Bool = false) {
         let hid = hb_obj_id(h).str
         hop.host = hb_obj_get_str(h, "address")
         hop.port = Int32(hb_obj_get_int(h, "port", 22))
         if hop.port <= 0 { hop.port = 22 }
         hop.user = hb_obj_get_str(h, "user")
-        if hop.user == nil || hop.user!.str.isEmpty {
-            let u = NSUserName().withCString { strdup($0) }!
-            allocs.append(u); hop.user = UnsafePointer(u)
+        if let user = usernames[isTarget ? (hostId ?? "$target") : hid] {
+            let value = strdup(user)!; allocs.append(value); hop.user = UnsafePointer(value)
         }
         hop.label = hb_obj_get_str(h, "name")
         let auth = hb_obj_get_str(h, "auth").str
         let kid = hb_obj_get_str(h, "key_id").str
         hop.auth = HB_SSH_AUTH_AUTO
         switch auth {
+        case "ask":
+            hop.auth = HB_SSH_AUTH_PASSWORD
         case "password":
             hop.auth = HB_SSH_AUTH_PASSWORD
-            hop.password = sec(v.secretC(hid, "password"))
+            hop.password = isTarget && quickHost != nil ? nil : sec(v.secretC(hid, "password"))
         case "key":
             hop.auth = HB_SSH_AUTH_KEY
             if kid.isEmpty {
@@ -137,6 +140,11 @@ final class ConnCtl {
             hb_obj_set_int(object,"port",Int64(host.port)); hb_obj_set_str(object,"user",host.user)
             hb_obj_set_str(object,"proto","ssh"); hb_obj_set_str(object,"auth",host.auth)
             hb_obj_set_str(object,"key_id",host.keyId)
+            hb_obj_set_str(object,"identity_file",host.identityFile)
+            hb_obj_set_int(object,"keepalive",Int64(host.keepalive))
+            let jumps = host.jumps.map { strdup($0) }
+            hb_obj_set_strv(object,"jump",jumps.map { UnsafePointer($0) },jumps.count)
+            jumps.forEach { free($0) }
             huser = host.user
             return object
         }
@@ -186,15 +194,18 @@ final class ConnCtl {
         quickPassword = password.flatMap { hb_secret_strdup($0) }
     }
     func start(rows: Int32, cols: Int32) {
-        guard !stopped else { return }
+        guard !stopped,usernameModal == nil else { return }
         attempt = UUID()
         missingJump = nil
         hname = quickTarget ?? ""
-        if let hid = hostId, let h = v.get(hid) {
+        if let quickHost { hname = quickHost.label; huser = quickHost.user }
+        else if let hid = hostId, let h = v.get(hid) {
             hname = hb_obj_get_str(h, "name").str
             huser = hb_obj_get_str(h, "user").str
             hb_obj_free(h)
         }
+        if requestUsernameIfNeeded(rows:rows,cols:cols) { return }
+        if let user = usernames[hostId ?? "$target"] { huser = user }
         /* 重连/重试替换旧 session：被 free 的会话其 EXIT 事件随队列
          * 排空而丢失 —— 先收尾旧日志行（linux 靠 orphan sweep 兜
          * 底，mac 在替换点直接收尾）。 */
@@ -204,6 +215,49 @@ final class ConnCtl {
         let confirm = collectConfirmKeys()
         if confirm.isEmpty { continueConnect(rows: rows, cols: cols) }
         else { confirmKeys(confirm, rows: rows, cols: cols) }
+    }
+
+    /// SFTP, forward and jump-host flows also collect a missing username,
+    /// without writing it into a saved object or substituting the local account.
+    private func requestUsernameIfNeeded(rows:Int32,cols:Int32) -> Bool {
+        guard let target = targetHostObj() else { return false }
+        defer { hb_obj_free(target) }
+        var candidates:[(String,String,String)] = []
+        var ids:UnsafeMutablePointer<UnsafePointer<CChar>?>?
+        let count = hb_obj_get_strv(target,"jump",&ids)
+        defer { free(ids) }
+        for index in 0..<count {
+            if let id = ids?[index].str,let object = v.get(id) {
+                candidates.append((id,hb_obj_get_str(object,"name").str,hb_obj_get_str(object,"user").str)); hb_obj_free(object)
+            }
+        }
+        candidates.append((hostId ?? "$target",hb_obj_get_str(target,"name").str,hb_obj_get_str(target,"user").str))
+        guard let missing = candidates.first(where: { $0.2.isEmpty && usernames[$0.0] == nil }) else { return false }
+        guard let window else {
+            delegate?.connFailed(self,code:0,title:L("请输入用户名"),details:missing.1); return true
+        }
+        let generation = attempt
+        let modal = HModal(title:L("连接时输入用户名"),icon:"user",width:440)
+        modal.addBody(vWrappedLabel(missing.1,font:.systemFont(ofSize:13),token:"text"))
+        let field = NSTextField(); field.setAccessibilityIdentifier("ssh-prompt-username")
+        modal.addBody(formField(field,placeholder:L("用户名")))
+        let error = vWrappedLabel(L("请输入用户名"),font:.systemFont(ofSize:12),token:"red"); error.isHidden = true; error.hbText = "red"; modal.addBody(error)
+        modal.addFootBtn(L("取消"),accept:false); modal.addFootBtn(L("继续"),style:.primary,accept:true)
+        modal.permitsDismissal = { [weak modal] accepting in
+            guard accepting else { return true }
+            let valid = HostCredentialPolicy.validUsername(field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines))
+            if !valid { error.isHidden = false; modal?.refitToContent() }
+            return valid
+        }
+        usernameModal = modal
+        modal.present(kind:"ssh-username",in:window) { [weak self] accepted in
+            guard let self,!self.stopped,self.attempt == generation else { return }
+            self.usernameModal = nil
+            guard accepted else { self.delegate?.connFailed(self,code:0,title:L("连接已取消"),details:nil); return }
+            self.usernames[missing.0] = field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+            self.start(rows:rows,cols:cols)
+        }
+        return true
     }
 
     private func collectConfirmKeys() -> [String] {
@@ -281,8 +335,10 @@ final class ConnCtl {
             return
         }
         keepObjs.append(h)
-        hostToHop(h, &target)
-        if quickHost?.auth == "password", let quickPassword { target.password = UnsafePointer(quickPassword) }
+        hostToHop(h, &target, isTarget:true)
+        if quickHost?.auth == "password" {
+            target.password = quickPassword.map { UnsafePointer($0) }
+        }
         var jv: UnsafeMutablePointer<UnsafePointer<CChar>?>?
         let nj = hb_obj_get_strv(h, "jump", &jv)
         for i in 0..<nj {
@@ -523,7 +579,9 @@ final class ConnCtl {
         let hopHost = (idx >= 0 && idx < hopIds.count
                        ? hopIds[idx] : nil) ?? hostId
         var targetId = hopHost
+        var mayRemember = true
         if let hh = hopHost, let h = v.get(hh) {
+            mayRemember = hb_obj_get_str(h,"auth").str != "ask"
             let kid = hb_obj_get_str(h, "key_id").str
             if isPass && !kid.isEmpty { targetId = kid }
             hb_obj_free(h)
@@ -567,6 +625,7 @@ final class ConnCtl {
         let remLbl = NSTextField(labelWithString: L("记住（加密）"))
         remLbl.font = .systemFont(ofSize: 13); remLbl.hbText = "text"
         let rem = VSwitch(frame: .zero)
+        rem.isEnabled = mayRemember
         rem.setAccessibilityIdentifier("prompt-remember")
         rem.translatesAutoresizingMaskIntoConstraints = false
         rem.widthAnchor.constraint(equalToConstant: 38).isActive = true
@@ -584,7 +643,7 @@ final class ConnCtl {
             self.awaitingReply = false
             let secStr = self.promptField?.stringValue ?? ""
             self.promptField?.stringValue = ""     // 清空对话框中的明文
-            let remember = self.rememberSw?.isOn ?? false
+            let remember = self.rememberSw?.isEnabled == true && self.rememberSw?.isOn == true
             self.promptField = nil; self.rememberSw = nil
             if ok {
                 let buf = secStr.withCString { strdup($0) }
@@ -689,6 +748,7 @@ final class ConnCtl {
         if let quickPassword { hb_secret_free(quickPassword); self.quickPassword = nil }
         logFinish(wasConnected ? "ok" : "cancelled", nil)
         stopped = true
+        usernames.removeAll(); usernameModal?.dismiss(false); usernameModal = nil
         reconnectPending = false
         reconnectTimer?.invalidate()
         if awaitingReply { awaitingReply = false }

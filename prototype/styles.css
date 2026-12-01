@@ -348,7 +348,7 @@ body {
 .split-btn-wrap.open .split-toggle .ic { transform: rotate(180deg); }
 .split-menu { display: none; position: absolute; top: calc(100% + 6px); right: 0; min-width: 112px; padding: 6px; border-radius: 10px; background: #fff; box-shadow: 0 10px 28px rgba(20, 30, 55, .16), 0 1px 3px rgba(20, 30, 55, .08); z-index: 30; animation: connect-rise .16s ease both; }
 .split-btn-wrap.open .split-menu { display: block; }
-.split-item { width: 100%; padding: 8px 12px; border: none; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
+.split-item { width: 100%; padding: 8px 12px; border: none; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px; font-weight: 500; text-align: left; white-space: nowrap; cursor: pointer; }
 .split-item:hover { background: #edf2f8; }
 .connect-enter { animation: connect-rise .26s cubic-bezier(.22, 1, .36, 1) both; animation-delay: var(--enter-delay, 0s); }
 .view-layer { position: absolute; inset: 0; z-index: 20; background: var(--content); }

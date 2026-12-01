@@ -7210,3 +7210,45 @@ msgstr "Custom resolution"
 
 msgid "自适应（当前窗口最大）"
 msgstr "Adaptive (window maximum)"
+
+msgid "每次连接时输入（不保存）"
+msgstr "Ask on every connection (do not save)"
+
+msgid "SSH 密钥认证（从密钥库选择）"
+msgstr "SSH key authentication (choose from Keychain)"
+
+msgid "保存密码（加密同步）"
+msgstr "Save password (encrypted sync)"
+
+msgid "自动（兼容现有配置）"
+msgstr "Automatic (legacy configuration)"
+
+msgid "用户名（可选）"
+msgstr "Username (optional)"
+
+msgid "留空则连接时输入"
+msgstr "Leave blank to enter when connecting"
+
+msgid "密码（可选，留空仍可在连接时输入）"
+msgstr "Password (optional; leave blank to enter when connecting)"
+
+msgid "选择 SSH 密钥"
+msgstr "Choose SSH key"
+
+msgid "用户名不能包含空格或控制字符"
+msgstr "Username cannot contain spaces or control characters"
+
+msgid "主机字段已保存，但旧密码未能清除，请重试"
+msgstr "Host fields were saved, but the old password could not be cleared. Please retry."
+
+msgid "连接时输入（未保存）"
+msgstr "Enter when connecting (not saved)"
+
+msgid "连接时输入"
+msgstr "Enter when connecting"
+
+msgid "连接时输入用户名"
+msgstr "Enter username for this connection"
+
+msgid "密钥文件 · %@"
+msgstr "Key file · %@"

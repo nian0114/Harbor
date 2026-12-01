@@ -87,7 +87,7 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         targets = [.init(id: nil, name: "Local · " + NSHomeDirectory(), subtitle: L("本机文件系统"), group: L("本地"), os: "local")]
         targets += store.hosts.filter { HostRoutes.isSSH($0) }.map {
             .init(id: $0.id, name: $0.label,
-                  subtitle: "ssh · \($0.user.isEmpty ? NSUserName() : $0.user)@\($0.address):\($0.port > 0 ? $0.port : 22)",
+                  subtitle: "ssh · \($0.user.isEmpty ? "" : $0.user + "@")\($0.address):\($0.port > 0 ? $0.port : 22)" + ($0.user.isEmpty ? " · " + L("连接时输入") : ""),
                   group: $0.group, os: $0.os.isEmpty || $0.os == "auto" ? "generic" : $0.os)
         }
         filterChanged()

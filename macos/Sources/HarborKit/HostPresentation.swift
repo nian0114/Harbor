@@ -27,7 +27,7 @@ public enum HostPresentation {
             if let viaName, !viaName.isEmpty {
                 base = String(format: L("%@ · 经由 %@ 隧道"), host.proto, viaName)
             } else { base = host.proto + " · " + L("经由 SSH 隧道") }
-        } else { base = host.proto + ", " + (host.user.isEmpty ? "—" : host.user) }
+        } else { base = host.user.isEmpty ? host.proto + " · " + L("连接时输入") : host.proto + ", " + host.user }
         return host.group.isEmpty ? base : base + " · " + host.group
     }
 }

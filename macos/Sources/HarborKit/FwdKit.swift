@@ -124,8 +124,9 @@ public enum FwdKit {
         if let jumps, !jumps.isEmpty { s += " -J \(jumps)" }
         if let hostAddr {
             if hostPort != 22 { s += String(format: " -p %d", hostPort) }
-            /* 空 user → 本机用户名（linux g_get_user_name 同） */
-            s += " \(user?.isEmpty == false ? user! : NSUserName())@" +
+            // A missing remote account is collected at connection time. Show
+            // an explicit placeholder rather than inventing a local username.
+            s += " \(user?.isEmpty == false ? user! : "<" + L("用户名") + ">")@" +
                  "\(hostAddr)"
         } else {
             s += " user@host"

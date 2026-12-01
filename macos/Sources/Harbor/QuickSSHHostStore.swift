@@ -12,12 +12,21 @@ final class QuickSSHHostStore {
     init(vault: OpaquePointer? = Vault.shared.vault) {
         self.vault = vault; store = HostStore(vault:vault)
     }
-    func save(_ value: HostRec, password: String?) -> Result<HostRec,Failure> {
+    func save(_ value: HostRec, password: String?, credentialsOnly:Bool = false) -> Result<HostRec,Failure> {
         var host = value
         if host.id.isEmpty, let savedID { host.id = savedID }
+        if credentialsOnly,!host.id.isEmpty {
+            store.reload()
+            guard var current = store.hosts.first(where: { $0.id == host.id && $0.proto == "ssh" }) else { return .failure(.host) }
+            guard current.address == host.address,current.port == host.port,current.jumps == host.jumps else { return .failure(.host) }
+            current.user = host.user; current.auth = host.auth; current.keyId = host.keyId; current.identityFile = host.identityFile
+            host = current
+        }
         guard let object = store.apply(host) else { return .failure(.host) }
         host.id = hb_obj_id(object).str; savedID = host.id
-        if let password {
+        if host.auth == "ask" {
+            guard let vault,hb_vault_set_secret(vault,host.id,"password",nil) == HB_OK else { return .failure(.password) }
+        } else if let password {
             guard let vault, hb_vault_set_secret(vault,host.id,"password",password) == HB_OK else {
                 return .failure(.password)
             }
