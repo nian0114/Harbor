@@ -1,0 +1,22 @@
+# Remote desktop display and forwarding
+
+Host objects with `proto=rdp` or `proto=vnc` store these ordinary encrypted Vault fields. They use the existing host synchronization protocol; they are neither credentials nor a new plaintext side channel.
+
+| Field | Type | Default | Allowed values |
+| --- | --- | --- | --- |
+| `rd_resolution` | string | `auto` | `auto`, `1280x720`, `1440x900`, `1920x1080`, `2560x1440`, `custom` |
+| `rd_custom_width` | integer | 1600 | 640–5120 |
+| `rd_custom_height` | integer | 900 | 480–2880 |
+| `rd_color_depth` | integer | 32 | 32, 24, 16, 8 |
+| `rd_audio` | boolean | true | RDP playback enabled/disabled; retained but unsupported for standard VNC |
+| `rd_clipboard` | string | `both` | `both`, `a2b` (local to remote), `b2a` (remote to local), `none` |
+
+Missing fields preserve legacy compatibility through these defaults. Invalid synchronized fields fall back to safe defaults before creating a connection. A live session owns a copy: runtime changes do not modify the host unless the user explicitly saves defaults. Persistence failure leaves the current session configuration intact and reports failure. Fullscreen state is local presentation and is never synchronized.
+
+`hb_rd_opts.color_depth=0` preserves the legacy quality preset; explicit depth selects protocol negotiation. `hb_rd_set_clipboard_policy` revokes both worker transmissions and late server requests/responses, independently of UI polling. `hb_rd_set_audio` mutes native output immediately; `hb_rd_audio_bytes` counts PCM bytes accepted by the native output queue, which is diagnostic evidence rather than proof of audibility.
+
+RDP resolution changes require Display Control; VNC requires ExtendedDesktopSize. Unsupported/rejected requests leave the actual framebuffer unchanged and displayed at its true aspect ratio. The client requests a new size after a 150ms viewport debounce. Color-depth changes reconnect the desktop using the current session configuration; servers may negotiate their supported formats. VNC 24/32 selections use 24 RGB bits in a 32-bit wire pixel, whereas 8/16 selections change the wire pixel format. The public framebuffer remains BGRX32 for all modes.
+
+On macOS, the RDPSND channel advertises only validated PCM mono/stereo, 8/16-bit formats (8–192kHz). Packet/fragment sizes and format indexes are bounded before native output. Muting stops new sample submission and sets output volume to zero. Stream shutdown disposes the queue. No local audio input is opened. Standard VNC audio is explicitly unavailable in this version.
+
+Pop-out fullscreen reparents the existing canvas and controls into an independent native window; it does not create another remote connection or tunnel. Escape is reserved for returning to the original tab in that window. Returning, disconnecting, and closing a tab release remote key/button state and clean up the presentation window. Only the active session may exchange the system clipboard, subject to its direction policy.

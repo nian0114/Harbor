@@ -82,6 +82,7 @@ def build(args, build_dir, env, arch):
                 token = str(archive)
         link.append(token)
     link.append("-lsqlite3")
+    link += ["-framework", "AudioToolbox"]
     (build_dir / "link-args.json").write_text(json.dumps(link, indent=2) + "\n")
     swift = ["--package-path", str(ROOT / "macos"),
              "--scratch-path", str(build_dir / "swift"),

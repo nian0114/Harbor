@@ -31,6 +31,7 @@ extern "C" {
 
 typedef enum { HB_RD_VNC, HB_RD_RDP } hb_rd_proto;
 typedef enum { HB_RD_Q_FAST, HB_RD_Q_BALANCED, HB_RD_Q_HIGH } hb_rd_quality; /* 流畅/均衡/高清 */
+typedef enum { HB_RD_CLIP_BOTH, HB_RD_CLIP_SEND, HB_RD_CLIP_RECEIVE, HB_RD_CLIP_NONE } hb_rd_clipboard_policy;
 
 typedef enum {
     HB_RD_ERR_REFUSED = 1,   /* 连接被拒 */
@@ -79,6 +80,9 @@ typedef struct {
     const char *tls_hostname;              /* RDP：证书 UI 中显示的真实主机名（隧道下是 127.0.0.1） */
     const char *freerdp_config_dir;        /* RDP：FreeRDP_ConfigPath（私有 0700 目录）；NULL = 默认 */
     int connect_timeout_s;                 /* 0 → 15 */
+    int color_depth;                       /* 0 legacy quality; explicit 8/16/24/32 */
+    bool audio;                            /* RDP PCM playback; VNC unsupported */
+    hb_rd_clipboard_policy clipboard;
 } hb_rd_opts;
 
 typedef struct hb_rd hb_rd;
@@ -106,10 +110,16 @@ void hb_rd_pointer(hb_rd *rd, int x, int y, unsigned buttons);
 /* VNC 发 keysym；RDP 用 freerdp 键盘表把 x11_keycode 映射为 scancode（含扩展键）。 */
 void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down);
 void hb_rd_clipboard(hb_rd *rd, const char *utf8);
-/* RDP：Display Control 通道调整远端分辨率（服务端不支持则无操作）；VNC 无操作。 */
+/* RDP Display Control / VNC ExtendedDesktopSize；服务器未支持时保持实际帧缓冲。
+ * 尺寸须为200–5120 × 200–2880；仅发送请求，RESIZE事件才代表服务端已调整。 */
 void hb_rd_request_size(hb_rd *rd, int w, int h);
 /* VNC 即时重新协商编码/画质；RDP 存下、下次连接生效。 */
 void hb_rd_set_quality(hb_rd *rd, hb_rd_quality q);
+/* Direction revocation also gates queued data and late server requests. */
+void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy);
+void hb_rd_set_audio(hb_rd *rd, bool enabled);
+/* PCM bytes successfully queued to the native output (not a claim of audibility). */
+uint64_t hb_rd_audio_bytes(hb_rd *rd);
 
 /* 异步关闭：置位后 worker 尽快退出并发 EXIT；hb_rd_free 有界等待线程汇合。 */
 void hb_rd_close(hb_rd *rd);

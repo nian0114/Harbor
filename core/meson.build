@@ -30,6 +30,9 @@ freerdp_deps = [dependency('freerdp-client3', include_type: 'system',
                            static: dep_static),
                 dependency('winpr3', include_type: 'system',
                            static: dep_static)]
+if host_machine.system() == 'darwin'
+    freerdp_deps += dependency('appleframeworks', modules: ['AudioToolbox'])
+endif
 
 # vendored cJSON：第三方代码，单独 target 关闭警告
 cjson_lib = static_library('harbor-cjson',
@@ -57,6 +60,7 @@ harbor_core_lib = static_library('harbor-core',
     'src/rd.c',
     'src/rd_vnc.c',
     'src/rd_rdp.c',
+    'src/rd_audio.c',
     'src/sync.c',
     'src/backup.c',
     'src/share.c',

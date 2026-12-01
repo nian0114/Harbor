@@ -22,6 +22,7 @@ public struct HostRec {
     public var keepalive = -1     // -1=默认30 0=关
     public var snippetId = ""
     public var lastConnected: Int64 = 0
+    public var remote = RemoteDesktopSettings()
 
     public init(id: String) { self.id = id }
 

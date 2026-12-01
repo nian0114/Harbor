@@ -193,7 +193,7 @@ class VNC:
                         raw=image.tobytes('raw','XRGB' if bigend else 'BGRX')
                     else:
                         import array
-                        values=array.array('H' if bpp==16 else 'I',(((r*rmax//255)<<rshift)|((g*gmax//255)<<gshift)|((b*bmax//255)<<bshift) for r,g,b in image.getdata()))
+                        values=array.array('B' if bpp==8 else 'H' if bpp==16 else 'I',(((r*rmax//255)<<rshift)|((g*gmax//255)<<gshift)|((b*bmax//255)<<bshift) for r,g,b in image.getdata()))
                         if bool(bigend)==(os.sys.byteorder=='little'):values.byteswap()
                         raw=values.tobytes()
                     s.sendall(b'\x00\x00\x00\x01'+struct.pack('>HHHHi',0,0,self.width,self.height,0)+raw)

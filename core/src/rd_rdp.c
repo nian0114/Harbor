@@ -95,6 +95,7 @@ typedef struct {
 
 static rd_rdp *bep(hb_rd *rd) { return rd->be; }
 static hb_rd *ctx_rd(const rdpContext *c) { return rdp_map_get(c); }
+hb_rd *hb__rd_rdp_context(const rdpContext *c) { return ctx_rd(c); }
 
 /* ---------- 指纹 ---------- */
 
@@ -273,6 +274,7 @@ static void clip_send_format_list(rd_rdp *be, BOOL have_text)
 {
     if (!be->clip)
         return;
+    have_text = have_text && hb__rd_clip_send(be->rd);
     CLIPRDR_FORMAT fmt = { 0 };
     fmt.formatId = CF_UNICODETEXT;
     CLIPRDR_FORMAT_LIST l = { 0 };
@@ -308,6 +310,7 @@ static UINT clip_server_format_list(CliprdrClientContext *c,
     r.common.msgType = CB_FORMAT_LIST_RESPONSE;
     r.common.msgFlags = CB_RESPONSE_OK;
     c->ClientFormatListResponse(c, &r);
+    if (!hb__rd_clip_receive(be->rd)) return CHANNEL_RC_OK;
     for (UINT32 i = 0; i < fl->numFormats; i++) {
         if (fl->formats[i].formatId == CF_UNICODETEXT) {
             CLIPRDR_FORMAT_DATA_REQUEST rq = { 0 };
@@ -327,7 +330,7 @@ static UINT clip_server_data_request(CliprdrClientContext *c,
     rd_rdp *be = c->custom;
     CLIPRDR_FORMAT_DATA_RESPONSE r = { 0 };
     r.common.msgType = CB_FORMAT_DATA_RESPONSE;
-    if (rq->requestedFormatId != CF_UNICODETEXT) {
+    if (!hb__rd_clip_send(be->rd) || rq->requestedFormatId != CF_UNICODETEXT) {
         r.common.msgFlags = CB_RESPONSE_FAIL;
         return c->ClientFormatDataResponse(c, &r);
     }
@@ -470,6 +473,8 @@ static BOOL hb_rdp_load_channels(freerdp *instance)
     rdpSettings *s = context->settings;
     extern BOOL cliprdr_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX, PVOID);
     extern BOOL drdynvc_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX, PVOID);
+    extern BOOL hb_rdpsnd_entry(PCHANNEL_ENTRY_POINTS_EX, PVOID);
+    if (freerdp_channels_client_load_ex(context->channels,s,hb_rdpsnd_entry,s) != CHANNEL_RC_OK) return FALSE;
     return freerdp_channels_client_load_ex(context->channels, s,
                                            cliprdr_VirtualChannelEntryEx,
                                            s) == CHANNEL_RC_OK &&
@@ -513,6 +518,7 @@ static BOOL rdp_pre_connect(freerdp *instance)
         freerdp_settings_set_bool(s, FreeRDP_AllowFontSmoothing, TRUE);
         break;
     }
+    if (rd->o.color_depth) freerdp_settings_set_uint32(s, FreeRDP_ColorDepth, rd->o.color_depth);
     freerdp_settings_set_bool(s, FreeRDP_FastPathOutput, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_FastPathInput, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_FrameMarkerCommandEnabled, TRUE);
@@ -725,6 +731,7 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
         break;
     }
     case RD_IN_CLIPBOARD: {
+        if (!hb__rd_clip_send(rd)) { free(in->text); break; }
         pthread_mutex_lock(&be->clip_mu);
         free(be->clip_text);
         be->clip_text = strdup(in->text);
@@ -859,11 +866,15 @@ void hb__rd_rdp_run(hb_rd *rd)
     freerdp_settings_set_bool(s, FreeRDP_SupportDisplayControl, TRUE);
     /* GNOME Remote Desktop requires the graphics pipeline. The bundled SDK
      * decodes RemoteFX Progressive; do not advertise unavailable H.264 codecs. */
-    freerdp_settings_set_bool(s, FreeRDP_SupportGraphicsPipeline, TRUE);
+    freerdp_settings_set_bool(s, FreeRDP_SupportGraphicsPipeline, !rd->o.color_depth || rd->o.color_depth == 32);
     freerdp_settings_set_bool(s, FreeRDP_GfxProgressive, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_SupportDynamicChannels, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_AutoReconnectionEnabled, FALSE);
-    freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, FALSE);
+#ifdef __APPLE__
+    freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, TRUE);
+#else
+    freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, rd->o.audio);
+#endif
     freerdp_settings_set_uint32(s, FreeRDP_AuthenticationLevel, 2);
     if (rd->o.freerdp_config_dir)
         freerdp_settings_set_string(s, FreeRDP_ConfigPath,
@@ -872,6 +883,9 @@ void hb__rd_rdp_run(hb_rd *rd)
         freerdp_settings_set_string(s, FreeRDP_CertificateName,
                                     rd->o.tls_hostname);
     freerdp_client_add_static_channel(s, 1, (const char *[]){ "cliprdr" });
+#ifdef __APPLE__
+    freerdp_client_add_static_channel(s, 1, (const char *[]){ "rdpsnd" });
+#endif
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "disp" });
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
 
