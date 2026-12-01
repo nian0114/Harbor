@@ -17,7 +17,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     var onWorkspace: (() -> Void)?
     var onNewHost: (() -> Void)?
     var onConnect: ((HostConnectIntent) -> Void)?
-    private let store = HostStore()
+    private let store: HostStore
     private let scroll = NSScrollView()
     private let document = FlippedView()
     private let searchBox = ModalFieldBox()
@@ -34,7 +34,8 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     private(set) var visibleHosts: [HostRec] = []
     override var isFlipped: Bool { true }
 
-    init() {
+    init(store: HostStore = HostStore()) {
+        self.store = store
         super.init(frame: .zero)
         setAccessibilityIdentifier("new-tab-page")
         wantsLayer = true; layer?.hbBg = "content"

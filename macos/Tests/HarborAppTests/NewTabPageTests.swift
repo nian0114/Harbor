@@ -32,7 +32,7 @@ final class NewTabPageTests: XCTestCase {
         XCTAssertEqual(page.visibleHosts.first?.id,next)
     }
     func testEmptyLibraryReturnDoesNotInventAQuickConnection() {
-        let page = NewTabPage()
+        let page = NewTabPage(store:HostStore(vault:nil))
         XCTAssertTrue(page.visibleHosts.isEmpty)
         var opened: [HostConnectIntent] = []; page.onConnect = { opened.append($0) }
         XCTAssertTrue(page.control(page.search,textView:NSTextView(),doCommandBy:#selector(NSResponder.insertNewline(_:))))
