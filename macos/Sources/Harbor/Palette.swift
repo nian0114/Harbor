@@ -426,7 +426,7 @@ final class PalRow: NSView {
         iconText.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
         iconBox.addSubview(iconImage); iconBox.addSubview(iconText)
         let title = NSTextField(labelWithString: item.title)
-        title.font = .systemFont(ofSize: 13)
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.hbText = "text"
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
