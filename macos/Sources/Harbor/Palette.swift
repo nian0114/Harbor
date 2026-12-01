@@ -146,7 +146,7 @@ final class Palette: NSView, NSTextFieldDelegate {
             row.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             row.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             row.topAnchor.constraint(equalTo: panel.topAnchor),
-            row.heightAnchor.constraint(equalToConstant: 48),
+            row.heightAnchor.constraint(equalToConstant: 47),
             rowLine.leadingAnchor.constraint(equalTo: row.leadingAnchor),
             rowLine.trailingAnchor.constraint(equalTo: row.trailingAnchor),
             rowLine.bottomAnchor.constraint(equalTo: row.bottomAnchor),
@@ -426,7 +426,7 @@ final class PalRow: NSView {
         iconText.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
         iconBox.addSubview(iconImage); iconBox.addSubview(iconText)
         let title = NSTextField(labelWithString: item.title)
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.font = .systemFont(ofSize: 13)
         title.hbText = "text"
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
