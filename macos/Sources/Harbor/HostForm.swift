@@ -23,6 +23,18 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private var groupNames: [String] = [""]
     private let tagsF = NSTextField()
     private let authP = NSPopUpButton()
+    private var authMode = "ask"
+    private var selectedKeyID = "", keyChoiceInitialized = false
+    private var authValues:[String] { isDesktop ? ["ask","password","auto"] : ["ask","key","password","auto","agent","none"] }
+    private func buildAuthSelector() {
+        if !authValues.contains(authMode) { authMode = "ask" }
+        authP.removeAllItems()
+        let titles:[String:String] = ["ask":L("每次连接时输入（不保存）"),"key":L("SSH 密钥认证（从密钥库选择）"),"password":L("保存密码（加密同步）"),"auto":L("自动（兼容现有配置）"),"agent":L("Agent"),"none":L("无")]
+        authP.addItems(withTitles:authValues.map { titles[$0]! })
+        authP.selectItem(at:authValues.firstIndex(of:authMode) ?? 0)
+        authP.target = self; authP.action = #selector(authChanged); authP.setAccessibilityIdentifier("hf-auth")
+        field(L("认证方式"),styleSelect(authP))
+    }
     private let pwF = NSSecureTextField()
     private let keyP = NSPopUpButton()
     private let idFileF = NSTextField()
@@ -312,12 +324,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
             reloadGroups()
             groupP.setAccessibilityIdentifier("hf-group")
             fieldRow(
-                (L("用户名"), styleInput(userF, placeholder: selProto == "ssh" ? NSUserName() : ""), 1, nil),
+                (L("用户名（可选）"), styleInput(userF, placeholder:L("留空则连接时输入")), 1, "user"),
                 (L("分组"), styleSelect(groupP), 1, nil)
             )
-            userF.toolTip = selProto == "ssh"
-                ? String(format: L("留空使用本机用户名：%@"), NSUserName())
-                : L("留空时在连接过程中询问")
+            userF.toolTip = L("留空则连接时输入")
         } else {
             reloadGroups()
             groupP.setAccessibilityIdentifier("hf-group")
@@ -393,22 +403,16 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         // 认证
         heading(L("认证"))
-        let previousAuth = authP.indexOfSelectedItem
-        authP.removeAllItems()
-        authP.addItems(withTitles: [L("自动"), L("密码"), L("密钥"),
-                                    L("Agent"), L("无")])
-        authP.selectItem(at: max(0, previousAuth))
-        authP.target = self; authP.action = #selector(authChanged)
-        authP.setAccessibilityIdentifier("hf-auth")
-        pwF.setAccessibilityIdentifier("hf-password")
-        fieldRow(
-            (L("认证方式"), styleSelect(authP), 1, nil),
-            (L("密码"), styleInput(pwF, placeholder: L("连接密码（加密保存）")), 1, nil)
-        )
-
+        buildAuthSelector()
+        if authMode == "password" {
+            pwF.setAccessibilityIdentifier("hf-password")
+            field(L("密码（可选，留空仍可在连接时输入）"),styleInput(pwF,placeholder:L("连接密码（加密保存）")))
+        }
+        guard authMode == "key" || authMode == "auto" else { return }
         reloadKeys()
         keyP.setAccessibilityIdentifier("hf-key")
-        let keyLabel = makeLabel(L("密钥"))
+        keyP.target = self; keyP.action = #selector(keySelected)
+        let keyLabel = makeLabel(L("选择 SSH 密钥"))
         keyLabel.frame = NSRect(x: pad, y: y, width: w, height: 16)
         content.addSubview(keyLabel); y += 21
         let keyBox = styleSelect(keyP)
@@ -425,6 +429,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
         imp.setAccessibilityIdentifier("hf-keyimport")
         content.addSubview(imp)
         y += 48
+        let keyError = NSTextField(labelWithString:"")
+        keyError.textColor = Theme.red.color; keyError.font = .systemFont(ofSize:10.5)
+        keyError.frame = NSRect(x:pad,y:y,width:w,height:14); keyError.isHidden = !errShown.contains("key")
+        content.addSubview(keyError); errFor["key"] = keyError
+        if !keyError.isHidden { y += 16 }
 
         idFileF.setAccessibilityIdentifier("hf-idfile")
         let idLabel = makeLabel(L("密钥文件"))
@@ -531,23 +540,27 @@ final class HostForm: NSView, NSTextFieldDelegate {
         errFor["via"] = tunnelHint
         y += tunnelHint.frame.height + 6
 
+        buildAuthSelector()
         heading(L("桌面认证"))
-        dpwF.setAccessibilityIdentifier("hf-dpassword")
-        dpwClearB.target = self; dpwClearB.action = #selector(dpwClear)
-        dpwClearB.setAccessibilityIdentifier("hf-dpw-clear")
-        dpwClearB.isHidden = !hadDsecret || dpwCleared
-        let pwW = dpwClearB.isHidden ? w : (w - 118)
-        let pwLabel = makeLabel(L("密码"))
-        pwLabel.frame = NSRect(x: pad, y: y, width: w, height: 16)
-        content.addSubview(pwLabel); y += 21
-        let dpwBox = styleInput(dpwF, placeholder: L("密码（可空，连接时询问）"))
-        dpwBox.frame = NSRect(x: pad, y: y, width: pwW, height: 36)
-        content.addSubview(dpwBox)
-        if !dpwClearB.isHidden {
-            dpwClearB.frame = NSRect(x: contentW - pad - 110, y: y + 2, width: 110, height: 32)
-            content.addSubview(dpwClearB)
+        if authMode != "ask" {
+            dpwF.isEnabled = authMode != "ask"
+            dpwF.setAccessibilityIdentifier("hf-dpassword")
+            dpwClearB.target = self; dpwClearB.action = #selector(dpwClear)
+            dpwClearB.setAccessibilityIdentifier("hf-dpw-clear")
+            dpwClearB.isHidden = !hadDsecret || dpwCleared
+            let pwW = dpwClearB.isHidden ? w : (w - 118)
+            let pwLabel = makeLabel(L("密码"))
+            pwLabel.frame = NSRect(x: pad, y: y, width: w, height: 16)
+            content.addSubview(pwLabel); y += 21
+            let dpwBox = styleInput(dpwF, placeholder: L("密码（可空，连接时询问）"))
+            dpwBox.frame = NSRect(x: pad, y: y, width: pwW, height: 36)
+            content.addSubview(dpwBox)
+            if !dpwClearB.isHidden {
+                dpwClearB.frame = NSRect(x: contentW - pad - 110, y: y + 2, width: 110, height: 32)
+                content.addSubview(dpwClearB)
+            }
+            y += 48
         }
-        y += 48
 
         if selProto == "rdp" {
             domF.setAccessibilityIdentifier("hf-domain")
@@ -671,24 +684,33 @@ final class HostForm: NSView, NSTextFieldDelegate {
     func controlTextDidChange(_ n: Notification) { validate() }
     @objc private func dependencyChanged(_ notification: Notification) {
         let type = notification.userInfo?["type"] as? String
-        guard type == "host" || type == "group" else { return }
+        guard type == "host" || type == "group" || type == "key" else { return }
+        if type == "key" { reloadKeys() }
         if type == "host" { reloadHostChoices() }
         reloadGroups()
         validate()
     }
 
     private func reloadKeys() {
-        let sel = keyP.indexOfSelectedItem >= 0
-            ? keyIds[safe: keyP.indexOfSelectedItem] ?? "" : ""
-        keyP.removeAllItems()
-        keyP.addItem(withTitle: L("（无）"))
-        keyIds = [""]
-        for o in Vault.shared.list("key") {
-            keyP.addItem(withTitle: hb_obj_get_str(o, "name").str)
-            keyIds.append(hb_obj_id(o).str)
-            hb_obj_free(o)
+        let objects = Vault.shared.list("key")
+        defer { objects.forEach { hb_obj_free($0) } }
+        if !keyChoiceInitialized,authMode == "key" {
+            selectedKeyID = objects.first.map { hb_obj_id($0).str } ?? ""
+            keyChoiceInitialized = true
         }
-        if let i = keyIds.firstIndex(of: sel) { keyP.selectItem(at: i) }
+        keyP.removeAllItems(); keyIds = [""]
+        keyP.addItem(withTitle:objects.isEmpty ? L("暂无可用密钥，请先导入或生成") : L("请选择一个密钥"))
+        for object in objects {
+            let name = hb_obj_get_str(object,"name").str, type = hb_obj_get_str(object,"keytype").str
+            let id = hb_obj_id(object).str
+            keyP.addItem(withTitle:(name.isEmpty ? id : name)+" · "+type+(hb_obj_get_bool(object,"confirm",false) ? " · "+L("每次使用需确认") : ""))
+            keyIds.append(id)
+        }
+        keyP.selectItem(at:keyIds.firstIndex(of:selectedKeyID) ?? 0)
+        keyP.isEnabled = !objects.isEmpty
+    }
+    @objc private func keySelected() {
+        selectedKeyID = keyIds[safe:keyP.indexOfSelectedItem] ?? ""; keyChoiceInitialized = true; validate()
     }
     private func reloadGroups() {
         let selected = groupNames[safe: groupP.indexOfSelectedItem] ?? orig?.group ?? ""
@@ -710,11 +732,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
 
     @objc private func authChanged() {
-        let i = max(0, authP.indexOfSelectedItem)
-        let a = ["auto", "password", "key", "agent", "none"][i]
-        pwF.isEnabled = (a == "password")
-        keyP.isEnabled = (a == "key" || a == "auto")
-        idFileF.isEnabled = (a == "key" || a == "auto")
+        let mode = authValues[safe:authP.indexOfSelectedItem] ?? authMode
+        guard mode != authMode else { return }
+        authMode = mode
+        rebuild(); validate()
     }
 
     // MARK: 跳板
@@ -784,8 +805,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         store.reload()
         routeHosts = store.hosts
         hostChoices = routeHosts.filter { HostRoutes.isSSH($0) }.map {
-            let user = $0.user.isEmpty ? NSUserName() : $0.user
-            return ($0.id, user + "@" + $0.label)
+            return ($0.id, $0.user.isEmpty ? $0.label + " · " + L("连接时输入") : $0.user + "@" + $0.label)
         }
     }
     private func routeError(_ issue: HostRoutes.Issue) -> String {
@@ -843,7 +863,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
                                       pass: pp.stringValue, source: self)
             self.reloadKeys()
             if let kid, let i = self.keyIds.firstIndex(of: kid) {
-                self.keyP.selectItem(at: i)
+                self.keyP.selectItem(at: i); self.keySelected()
             }
         }
     }
@@ -865,7 +885,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
                                       window: self.window)
             self.reloadKeys()
             if let kid, let i = self.keyIds.firstIndex(of: kid) {
-                self.keyP.selectItem(at: i)
+                self.keyP.selectItem(at: i); self.keySelected()
             }
         }
     }
@@ -881,6 +901,19 @@ final class HostForm: NSView, NSTextFieldDelegate {
             } else if !(1...65535).contains(Int(portF.stringValue)!) {
                 errs["port"] = L("端口须为 1–65535")
             }
+        }
+        let user = userF.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !isLocal,!user.isEmpty,!HostCredentialPolicy.validUsername(user) { errs["user"] = L("用户名不能包含空格或控制字符") }
+        if !isLocal,!isDesktop,authMode == "key" {
+            let key = keyIds[safe:keyP.indexOfSelectedItem] ?? ""
+            if key.isEmpty,!selectedKeyID.isEmpty { errs["key"] = L("请选择一个密钥") }
+            if !key.isEmpty {
+                if let object = Vault.shared.get(key) {
+                    if hb_obj_type(object).str != "key" || hb_obj_tombstone(object) { errs["key"] = L("请选择一个密钥") }
+                    hb_obj_free(object)
+                } else { errs["key"] = L("请选择一个密钥") }
+            }
+            if key.isEmpty && idFileF.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { errs["key"] = L("请选择一个密钥") }
         }
         if !isLocal, !isDesktop, !keepF.stringValue.isEmpty,
            (Int(keepF.stringValue) ?? -1) < 0 {
@@ -907,6 +940,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     func fill(_ h: HostRec) {
         orig = h
+        authMode = h.auth.isEmpty ? "auto" : h.auth
+        selectedKeyID = h.keyId; keyChoiceInitialized = true
         remoteEditor.fill(h.remote,vnc:h.proto == "vnc")
         rebuild()
         protoP.selectItem(at: protocols
@@ -928,10 +963,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tagsF.stringValue = h.tags.joined(separator: ",")
         idFileF.stringValue = h.identityFile
         keepF.stringValue = h.keepalive >= 0 ? "\(h.keepalive)" : ""
-        authP.selectItem(at: ["auto", "password", "key", "agent", "none"]
-            .firstIndex(of: h.auth) ?? 0)
         reloadKeys()
-        if let i = keyIds.firstIndex(of: h.keyId) { keyP.selectItem(at: i) }
         if let i = snippetP.itemTitles.firstIndex(of: h.snippetId) {
             snippetP.selectItem(at: i)
         }
@@ -949,7 +981,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         h.name = aliasF.stringValue
         h.address = addrF.stringValue
         h.port = Int(portF.stringValue) ?? 22
-        h.user = userF.stringValue
+        h.user = userF.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
         h.group = groupNames[safe: groupP.indexOfSelectedItem] ?? ""
         h.tags = tagsF.stringValue.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -965,11 +997,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
             local.proto = "local"; local.port = 0; local.os = "local"
             return local
         }
-        let ai = max(0, authP.indexOfSelectedItem)
-        h.auth = ["auto", "password", "key", "agent", "none"][ai]
+        h.auth = authMode
         h.keyId = keyIds.indices.contains(keyP.indexOfSelectedItem)
             ? keyIds[keyP.indexOfSelectedItem] : ""
-        h.identityFile = idFileF.stringValue
+        h.identityFile = ["auto","key"].contains(authMode) ? idFileF.stringValue : ""
+        if !["auto","key"].contains(authMode) { h.keyId = "" }
         h.jumps = jumpIds
         h.snippetId = snippetP.indexOfSelectedItem > 0
             ? snippetP.selectedItem?.title ?? "" : ""
@@ -985,7 +1017,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             h.tunnel = tunnelSw.isOn ? "ssh" : ""
             h.via = tunnelSw.isOn
                 ? (viaIds[safe: viaP.indexOfSelectedItem] ?? nil) ?? "" : ""
-            h.auth = "auto"; h.keyId = ""; h.identityFile = ""
+            h.auth = authMode; h.keyId = ""; h.identityFile = ""
             h.jumps = []; h.snippetId = ""; h.keepalive = -1
         } else {
             h.domain = ""; h.tunnel = ""; h.via = ""
@@ -1002,7 +1034,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             pwF.stringValue = ""; dpwF.stringValue = ""
             onSave?(h, nil)
         } else if isDesktop {
-            let pw = dpwF.stringValue.isEmpty ? nil : dpwF.stringValue
+            let pw = authMode == "ask" || dpwF.stringValue.isEmpty ? nil : dpwF.stringValue
             dpwF.stringValue = ""
             if dpwCleared, !h.id.isEmpty {
                 guard let vault = Vault.shared.vault,
@@ -1013,7 +1045,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             }
             onSave?(h, pw)
         } else {
-            let pw = pwF.stringValue.isEmpty ? nil : pwF.stringValue
+            let pw = authMode != "password" || pwF.stringValue.isEmpty ? nil : pwF.stringValue
             pwF.stringValue = ""
             onSave?(h, pw)
         }

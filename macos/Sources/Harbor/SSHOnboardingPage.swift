@@ -17,6 +17,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     let keyPicker = NSPopUpButton()
     let progress = SSHOnboardingProgress()
     private let persistence: QuickSSHHostStore
+    private(set) var preferNoSave = false
+    private var savedHostID:String?
     private let content = FlippedView(), header = NSView(), segments = NSView(), actions = NSView()
     private let tile = NSView(), glyph = NSImageView()
     private let nameLabel = NSTextField(labelWithString:""), addressLabel = NSTextField(labelWithString:"")
@@ -40,6 +42,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let logBox = NSView(), logLabel = NSTextField(wrappingLabelWithString:"")
     private var logs = NSMutableAttributedString()
     private var method = "password", selectedKey = ""
+    private var identityFileChoice:String?
     private var keySelectionReady = false
     private var logHidden = true, menuOpen = false, detailsOpen = false
     private var networkStage: Int?, failure = false, active = true
@@ -47,8 +50,18 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private var observer: NSObjectProtocol?, keyObserver: NSObjectProtocol?, menuMonitor: Any?
     private weak var editorWindow: NSWindow?
 
-    init(target: SSHQuickTarget, persistence: QuickSSHHostStore = QuickSSHHostStore()) {
-        host = target.host; phase = target.user.isEmpty ? .username : .authentication
+    convenience init(target:SSHQuickTarget,persistence:QuickSSHHostStore = QuickSSHHostStore()) {
+        self.init(host:target.host,persistence:persistence)
+    }
+    init(host:HostRec,persistence:QuickSSHHostStore = QuickSSHHostStore()) {
+        self.host = host; phase = host.user.isEmpty ? .username : .authentication
+        savedHostID = host.id.isEmpty ? nil : host.id
+        preferNoSave = !host.id.isEmpty && (host.auth == "ask" || host.user.isEmpty)
+        if host.auth == "key" {
+            method = "key"; selectedKey = host.keyId
+            if host.keyId.isEmpty,!host.identityFile.isEmpty { identityFileChoice = host.identityFile; selectedKey = "$identity-file" }
+        }
+
         self.persistence = persistence
         userBox = SSHFloatingField(L("用户名"),control:username)
         passwordBox = SSHFloatingField(L("密码"),control:password,secure:true)
@@ -63,7 +76,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         header.addSubview(tile); header.addSubview(nameLabel); header.addSubview(addressLabel); header.addSubview(logToggle)
         nameLabel.font = .systemFont(ofSize:15,weight:.bold); nameLabel.hbText = "text"; nameLabel.lineBreakMode = .byTruncatingTail
         addressLabel.font = .systemFont(ofSize:12); addressLabel.hbText = "text3"; addressLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.stringValue = host.address; addressLabel.stringValue = "SSH \(host.address):\(host.port)"
+        nameLabel.stringValue = host.label; addressLabel.stringValue = "SSH \(host.address):\(host.port)"
         segments.wantsLayer = true; segments.layer?.cornerRadius = 10
         segments.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xe3e7ed)).color.cgColor }
         segments.addSubview(passwordButton); segments.addSubview(keyButton)
@@ -90,8 +103,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         username.stringValue = host.user
         closeButton.fire = { [weak self] in self?.requestClose() }
         editButton.fire = { [weak self] in self?.editHost() }
-        submitButton.fire = { [weak self] in self?.submit(save:true) }
-        continueButton.fire = { [weak self] in self?.submit(save:false) }
+        submitButton.fire = { [weak self] in self?.submit(save:!(self?.preferNoSave ?? false)) }
+        continueButton.fire = { [weak self] in self?.submit(save:self?.preferNoSave ?? false) }
         moreButton.fire = { [weak self] in self?.setMenuOpen(!(self?.menuOpen ?? false)) }
         moreButton.onArrow = { [weak self] in self?.setMenuOpen(true); self?.window?.makeFirstResponder(self?.continueButton) }
         passwordButton.fire = { [weak self] in self?.setMethod("password") }
@@ -170,10 +183,14 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             let label = (name.isEmpty ? id : name) + " · " + type + (hb_obj_get_bool(key,"confirm",false) ? " · "+L("每次使用需确认") : "")
             keyPicker.addItem(withTitle:label); keyPicker.lastItem?.representedObject = id
         }
+        if let file = identityFileChoice {
+            keyPicker.insertItem(withTitle:String(format:L("密钥文件 · %@"),file),at:0)
+            keyPicker.item(at:0)?.representedObject = "$identity-file"
+        }
         let available = keyPicker.numberOfItems > 0
         if !available { keyPicker.addItem(withTitle:L("暂无可用密钥，请先导入或生成")) }
         else if let item = keyPicker.itemArray.first(where: { $0.representedObject as? String == prior }) { keyPicker.select(item) }
-        else if keySelectionReady {
+        else if keySelectionReady || !prior.isEmpty {
             keyPicker.insertItem(withTitle:L("请选择一个密钥"),at:0); keyPicker.selectItem(at:0)
         }
         keySelectionReady = true
@@ -188,7 +205,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             guard !user.isEmpty, !user.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespaces.contains($0) }) else {
                 showError(L("请输入用户名")); focusInitial(); return
             }
-            host.user = user; phase = .authentication; errorLabel.stringValue = ""
+            host.user = user; preferNoSave = !save; phase = .authentication; errorLabel.stringValue = ""
             refresh(); animateEntrance(); focusInitial(); return
         }
         if phase == .secret {
@@ -202,12 +219,16 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if method == "password" && secret?.isEmpty != false { showError(L("请输入密码")); focusInitial(); return }
         if method == "key" {
             reloadKeys()
-            guard !selectedKey.isEmpty, let key = Vault.shared.get(selectedKey) else { showError(L("请选择一个密钥")); return }
-            hb_obj_free(key)
+            if selectedKey != "$identity-file" {
+                guard !selectedKey.isEmpty, let key = Vault.shared.get(selectedKey) else { showError(L("请选择一个密钥")); return }
+                guard hb_obj_type(key).str == "key",!hb_obj_tombstone(key) else { hb_obj_free(key); showError(L("请选择一个密钥")); return }
+                hb_obj_free(key)
+            }
         }
-        host.auth = method; host.keyId = method == "key" ? selectedKey : ""
+        host.auth = method; host.keyId = method == "key" && selectedKey != "$identity-file" ? selectedKey : ""
+        host.identityFile = method == "key" && selectedKey == "$identity-file" ? identityFileChoice ?? "" : ""
         if save {
-            switch persistence.save(host,password:secret) {
+            switch persistence.save(host,password:secret,credentialsOnly:savedHostID != nil) {
             case .success(let record): host = record
             case .failure(let reason):
                 if let id = persistence.savedID { host.id = id }
@@ -261,7 +282,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     }
     private func requestClose() { invalidate(); onClose?() }
     func control(_ control:NSControl,textView:NSTextView,doCommandBy selector:Selector) -> Bool {
-        if selector == #selector(NSResponder.insertNewline(_:)) { submit(save:true); return true }
+        if selector == #selector(NSResponder.insertNewline(_:)) { submit(save:!preferNoSave); return true }
         return false
     }
     override func cancelOperation(_ sender:Any?) {
@@ -273,7 +294,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         let parent = DialogRegistry.sheetParent(for:root)
         let sheet = HostEditorWindow(contentRect:NSRect(x:0,y:0,width:520,height:640),styleMask:[.borderless],backing:.buffered,defer:false)
         sheet.isOpaque = false; sheet.backgroundColor = .clear; sheet.hasShadow = true; sheet.isReleasedWhenClosed = false
-        let form = HostForm(frame:NSRect(x:0,y:0,width:520,height:640),title:L("新建主机"))
+        let form = HostForm(frame:NSRect(x:0,y:0,width:520,height:640),title:savedHostID == nil ? L("新建主机") : L("编辑主机"))
         var record = host; record.user = username.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
         form.fill(record)
         form.onCancel = { [weak self] in parent.endSheet(sheet); self?.focusInitial() }
@@ -285,12 +306,15 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
                 form?.restorePasswordForRetry(password)
                 OperationFeedback.info(reason == .password ? L("主机字段已保存，但密码未保存，请重新输入后重试") : L("保存主机失败，请重试"),in:self,kind:.err)
             case .success(let saved):
-                self.host = saved; parent.endSheet(sheet)
-                if saved.proto != "ssh" || !["password","key"].contains(saved.auth) {
+                self.host = saved; self.savedHostID = saved.id; self.preferNoSave = saved.auth == "ask" || saved.user.isEmpty; parent.endSheet(sheet)
+                if saved.proto != "ssh" || (!["password","key","ask"].contains(saved.auth) && !saved.user.isEmpty) {
                     self.onAdvancedSaved?(saved,password); return
                 }
                 self.phase = saved.user.isEmpty ? .username : .authentication
-                self.method = saved.auth; self.selectedKey = saved.keyId; self.reloadKeys()
+                self.method = saved.auth == "key" ? "key" : "password"; self.selectedKey = saved.keyId
+                self.identityFileChoice = saved.auth == "key" && saved.keyId.isEmpty && !saved.identityFile.isEmpty ? saved.identityFile : nil
+                if self.identityFileChoice != nil { self.selectedKey = "$identity-file" }
+                self.reloadKeys()
                 self.passwordBox.stringValue = password ?? ""; self.refresh(); self.focusInitial()
             }
         }
@@ -305,7 +329,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         passwordButton.selected = method == "password"; keyButton.selected = method == "key"
         logToggle.isHidden = usernameStep; logToggle.text = logHidden ? L("显示日志") : L("隐藏日志")
         editButton.isHidden = !usernameStep; split.isHidden = !(usernameStep || auth || secret)
-        submitButton.text = secret ? L("继续") : L("继续并保存")
+        submitButton.text = secret || preferNoSave ? L("继续") : L("继续并保存")
+        continueButton.text = preferNoSave ? L("继续并保存") : L("仅本次继续")
         moreButton.isHidden = secret; divider.isHidden = secret
         trustBox.isHidden = phase != .hostKey
         progress.update(count:usernameStep ? 2 : 4,current:usernameStep ? 0 : networkStage,failed:failure)

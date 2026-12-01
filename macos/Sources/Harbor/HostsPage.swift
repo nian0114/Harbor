@@ -1165,18 +1165,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         if let h { form.fill(h) }
         form.onSave = { [weak self, weak form] rec, pw in
             guard let self else { return }
-            guard let object = self.store.apply(rec) else {
+            let persistence = QuickSSHHostStore()
+            if case .failure(let reason) = persistence.save(rec,password:pw) {
+                if let id = persistence.savedID { var saved = rec; saved.id = id; form?.fill(saved); self.reload() }
                 form?.restorePasswordForRetry(pw)
-                OperationFeedback.info(L("保存主机失败，请重试"), in: self, kind: .err); return
-            }
-            if let pw, let vault = Vault.shared.vault,
-               hb_vault_set_secret(vault, hb_obj_id(object), "password", pw) != HB_OK {
-                var saved = rec; saved.id = hb_obj_id(object).str
-                form?.fill(saved)
-                form?.restorePasswordForRetry(pw)
-                self.reload()
-                OperationFeedback.info(L("主机字段已保存，但密码未保存，请重新输入后重试"), in: self, kind: .err)
-                return
+                let message = reason == .host ? L("保存主机失败，请重试") : rec.auth == "ask" ? L("主机字段已保存，但旧密码未能清除，请重试") : L("主机字段已保存，但密码未保存，请重新输入后重试")
+                OperationFeedback.info(message,in:self,kind:.err); return
             }
             self.reload()
             w.endSheet(sheet)

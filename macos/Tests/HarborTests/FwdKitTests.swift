@@ -61,6 +61,14 @@ final class FwdKitTests: XCTestCase {
             jumps: nil)
         XCTAssertEqual(c, "ssh -L 127.0.0.1:1:d:2 user@host")
     }
+    func testPreviewMissingRemoteAccountUsesAnExplicitPlaceholder() {
+        for user in [nil, ""] as [String?] {
+            let command = FwdKit.cmdPreview(kind:.dynamic,bindAddr:"",bindPort:1080,
+                destAddr:"",destPort:0,user:user,hostAddr:"fixture.invalid",hostPort:22,jumps:nil)
+            XCTAssertEqual(command,"ssh -D 127.0.0.1:1080 <" + L("用户名") + ">@fixture.invalid")
+            XCTAssertFalse(command.contains(NSUserName() + "@"))
+        }
+    }
     func testPreviewRemoteDestDefault() {
         /* remote 空目标 → 127.0.0.1 占位（linux 同） */
         let c = FwdKit.cmdPreview(kind: .remote,

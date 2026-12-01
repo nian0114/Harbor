@@ -43,4 +43,38 @@ final class QuickSSHHostStoreTests: XCTestCase {
         XCTAssertNil(store.savedID)
         let records = HostStore(vault:vault); records.reload(); XCTAssertTrue(records.hosts.isEmpty)
     }
+    func testCredentialSaveUpdatesExistingIDAndPreservesConcurrentNonCredentialEdits() throws {
+        let persistence = QuickSSHHostStore(vault:vault), records = HostStore(vault:vault)
+        var original = try XCTUnwrap(SSHQuickTarget("fixture@example.invalid:2222")).host
+        let object = try XCTUnwrap(records.apply(original)); original.id = hb_obj_id(object).str
+        var changed = original; changed.name = "Renamed in another editor"; changed.group = "Production"; changed.tags = ["retained"]
+        XCTAssertNotNil(records.apply(changed))
+        original.user = "new-account"; original.auth = "password"
+        guard case .success(let saved) = persistence.save(original,password:"encrypted update",credentialsOnly:true) else { return XCTFail("Existing update failed") }
+        XCTAssertEqual(saved.id,original.id); records.reload(); XCTAssertEqual(records.hosts.count,1)
+        XCTAssertEqual(records.hosts[0].name,changed.name); XCTAssertEqual(records.hosts[0].group,changed.group)
+        XCTAssertEqual(records.hosts[0].tags,changed.tags); XCTAssertEqual(records.hosts[0].user,"new-account")
+    }
+    func testAskSaveClearsOldPasswordAndNeverStoresAHiddenPassword() throws {
+        let persistence = QuickSSHHostStore(vault:vault)
+        let value = try XCTUnwrap(SSHQuickTarget("fixture@example.invalid")).host
+        guard case .success(var saved) = persistence.save(value,password:"old credential") else { return XCTFail("Setup failed") }
+        saved.auth = "ask"; saved.user = ""
+        guard case .success(let updated) = persistence.save(saved,password:"hidden field must be ignored") else { return XCTFail("Ask update failed") }
+        XCTAssertEqual(updated.id,saved.id); XCTAssertNil(hb_vault_get_secret(vault,saved.id,"password"))
+        let records = HostStore(vault:vault); records.reload()
+        XCTAssertEqual(records.hosts.count,1); XCTAssertEqual(records.hosts[0].user,""); XCTAssertEqual(records.hosts[0].auth,"ask")
+    }
+    func testCredentialSaveCannotResurrectDeletedHostOrConnectToAnExternallyChangedEndpoint() throws {
+        let persistence = QuickSSHHostStore(vault:vault), records = HostStore(vault:vault)
+        var original = try XCTUnwrap(SSHQuickTarget("fixture@example.invalid")).host
+        original.id = hb_obj_id(try XCTUnwrap(records.apply(original))).str
+        var changed = original; changed.address = "changed.invalid"; XCTAssertNotNil(records.apply(changed))
+        if case .failure(.host) = persistence.save(original,password:"must not be saved",credentialsOnly:true) {} else { XCTFail("Stale endpoint accepted") }
+        XCTAssertNil(hb_vault_get_secret(vault,original.id,"password"))
+        XCTAssertEqual(hb_vault_delete(vault,original.id),HB_OK)
+        if case .failure(.host) = persistence.save(original,password:"must not resurrect",credentialsOnly:true) {} else { XCTFail("Deleted host resurrected") }
+        records.reload(); XCTAssertTrue(records.hosts.isEmpty)
+    }
+
 }

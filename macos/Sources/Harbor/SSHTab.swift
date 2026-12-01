@@ -48,8 +48,15 @@ final class SSHTab: TermTab, ConnDelegate {
         term.isHidden = true
         self.term = term
         buildStageView()
-        if hostId == nil, let quickTarget, let target = SSHQuickTarget(quickTarget) {
-            let page = SSHOnboardingPage(target:target)
+        let initialHost:HostRec? = {
+            if let hostId {
+                let store = HostStore(); store.reload()
+                return store.hosts.first { $0.id == hostId && HostCredentialPolicy.needsOnboarding($0) }
+            }
+            return quickTarget.flatMap(SSHQuickTarget.init)?.host
+        }()
+        if let initialHost {
+            let page = SSHOnboardingPage(host:initialHost)
             onboarding = page; page.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(page)
             NSLayoutConstraint.activate([

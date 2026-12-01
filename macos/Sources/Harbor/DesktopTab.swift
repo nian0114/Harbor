@@ -546,6 +546,11 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
 
     // ---------- rd 启动（linux start_rd） ----------
+    private var asksForCredentials:Bool {
+        guard let object = Vault.shared.get(hostId) else { return false }
+        defer { hb_obj_free(object) }
+        return hb_obj_get_str(object,"auth").str == "ask"
+    }
     private func startRd(_ host: String, _ port: Int) {
         var o = hb_rd_opts()
         var allocs: [UnsafeMutablePointer<CChar>] = []
@@ -554,7 +559,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             let p = strdup(s)!; allocs.append(p)
             return UnsafePointer(p)
         }
-        let sec = Vault.shared.secretC(hostId, "password")
+        let sec = asksForCredentials ? nil : Vault.shared.secretC(hostId, "password")
         o.proto = proto == "rdp" ? HB_RD_RDP : HB_RD_VNC
         o.host = cs(host)
         o.port = Int32(port)
@@ -848,6 +853,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             domF.setAccessibilityIdentifier("rd-prompt-dom")
             stack.addArrangedSubview(domF)
         }
+        saveCk.isEnabled = !asksForCredentials
         saveCk.setAccessibilityIdentifier("rd-prompt-save")
         stack.addArrangedSubview(saveCk)
         a.accessoryView = stack
@@ -865,7 +871,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             else { return }
             if ok {
                 rd.promptReply(user: u, password: p, domain: d)
-                if saveCk.state == .on, !p.isEmpty {
+                if saveCk.isEnabled, saveCk.state == .on, !p.isEmpty {
                     let v = Vault.shared
                     v.setSecret(self.hostId, "password", p)
                     if let h = v.get(self.hostId) {

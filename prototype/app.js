@@ -513,6 +513,7 @@ function newTabView() {
 function appendSeed(sess, lines) { lines.forEach(([t, c]) => sess.lines.push({ text: t, cls: c })); }
 
 function openSSH(host) {
+  if (!host.user || host.auth === "ask") return startSSHPrompt(host);
   if (!S.known.some((k) => k.host === host.name)) return tofuModal(host);
   startSSH(host, false);
 }
@@ -554,34 +555,29 @@ function focusConnectInput(tab) {
   if (el) el.focus();
 }
 
-function startUnsavedSSH(parsed) {
-  const host = {
-    id: nid("h"),
-    name: parsed.host,
-    user: parsed.user || "",
-    port: parsed.port || 22,
-    type: "ssh",
-    os: "unsaved",
-    unsaved: true,
-  };
+function startSSHPrompt(hostObj) {
+  const isSaved = !hostObj.unsaved && !!hostById(hostObj.id);
+  const sessionHost = { ...hostObj };
   const current = tabById(S.activeTab);
   const fromNewTab = current?.type === "new";
-  const initialStep = host.user ? "auth" : "username";
+  const initialStep = sessionHost.user ? "auth" : "username";
   const state = {
     type: "connect",
-    title: host.name,
-    icon: osIco.unsaved,
-    host,
+    title: sessionHost.name,
+    icon: osIco[sessionHost.os] || osIco.unsaved,
+    host: sessionHost,
+    savedHostId: isSaved ? hostObj.id : null,
+    preferNoSave: isSaved && (hostObj.auth === "ask" || !hostObj.user),
     hideLog: true,
     justAdded: !fromNewTab,
     authStep: initialStep,
     authMethod: "password",
-    authUser: host.user || "",
+    authUser: sessionHost.user || "",
     authPass: "",
     authPassVisible: false,
     authKeyId: S.keys[0] ? S.keys[0].id : "",
     splitOpen: false,
-    connLines: initialStep === "auth" ? buildPreAuthLines(host) : [],
+    connLines: initialStep === "auth" ? buildPreAuthLines(sessionHost) : [],
   };
   const tab = fromNewTab ? current : { id: nid("t"), ...state };
   let previous = null;
@@ -594,6 +590,18 @@ function startUnsavedSSH(parsed) {
   switchTab(tab.id);
   restoreViewLayer(previous);
   requestAnimationFrame(() => focusConnectInput(tab));
+}
+
+function startUnsavedSSH(parsed) {
+  startSSHPrompt({
+    id: nid("h"),
+    name: parsed.host,
+    user: parsed.user || "",
+    port: parsed.port || 22,
+    type: "ssh",
+    os: "unsaved",
+    unsaved: true,
+  });
 }
 
 function runPostAuthStages(tab) {
@@ -643,13 +651,18 @@ function startSSH(host, isNew) {
 
 function runStages(tab, host, isNew) {
   (tab.stageTimers || []).forEach(clearTimeout);
+  const keyObj = (host.keyId && S.keys.find((k) => k.id === host.keyId)) || S.keys[0];
+  const authLine = host.auth === "password"
+    ? "Authenticating using saved password (E2EE)…"
+    : `Authenticating using publickey (${keyObj ? keyObj.name : "id_ed25519"}${keyObj && keyObj.bio ? " · Touch ID ✓" : ""})`;
+  const authOk = host.auth === "password" ? "Authentication succeeded (password)" : "Authentication succeeded (publickey)";
   const stages = [
     `Resolving ${host.name}…`,
     `Connecting to ${host.name}:${host.port}…`,
     isNew ? `Host key trusted & added to known_hosts (${fakeFP(host.name)})` : "Host key verified (known_hosts ✓)",
     "Authentication that can continue: publickey,keyboard-interactive,password",
-    `Authenticating using publickey (id_ed25519${S.keys[0] && S.keys[0].bio ? " · Touch ID ✓" : ""})`,
-    "Authentication succeeded (publickey)",
+    authLine,
+    authOk,
     `Authenticated to "${host.name}":"${host.port}"`,
     "Requesting shell / PTY (xterm-256color)…",
   ];
@@ -1047,7 +1060,7 @@ function hostsView() {
         <div style="min-width:0"><div class="h-name">${esc(h.name)}
           ${h.via ? '<span class="tag tun">SSH 隧道</span>' : ""}
           ${h.type === "local" ? '<span class="tag">本地</span>' : ""}</div>
-        <div class="h-sub">${esc(h.sub || `${h.type}, ${h.user}`)}${h.group ? ` · ${esc(h.group)}` : ""}</div></div>
+        <div class="h-sub">${esc(h.sub || (h.user ? `${h.type}, ${h.user}` : `${h.type} · 连接时输入`))}${h.group ? ` · ${esc(h.group)}` : ""}</div></div>
         <span class="card-go" onclick="event.stopPropagation();A.openHost('${h.id}')" title="连接">${I("plug", "sm")}</span>
       </div>`).join("")}
     </div>` : `<table class="table">
@@ -1257,13 +1270,18 @@ function accountView() {
 /* ---------- connect view ---------- */
 function connectSplitBtn(tab, submitFn) {
   const open = !!tab.splitOpen;
+  const noSavePrimary = !!tab.preferNoSave;
+  const mainLabel = noSavePrimary ? "Continue" : "Continue &amp; Save";
+  const mainSave = noSavePrimary ? "false" : "true";
+  const altLabel = noSavePrimary ? "Continue &amp; Save" : "Continue";
+  const altSave = noSavePrimary ? "true" : "false";
   return `<div class="split-btn-wrap ${open ? "open" : ""}" data-split-tab="${tab.id}">
     <div class="split-btn">
-      <button class="split-main" type="button" onclick="${submitFn}('${tab.id}',true)">Continue &amp; Save</button>
+      <button class="split-main" type="button" onclick="${submitFn}('${tab.id}',${mainSave})">${mainLabel}</button>
       <button class="split-toggle" type="button" aria-haspopup="menu" aria-expanded="${open}" title="更多连接选项" onclick="event.stopPropagation();A.connToggleSplit('${tab.id}')">${I("chevDown", "sm")}</button>
     </div>
     <div class="split-menu" role="menu">
-      <button class="split-item" type="button" role="menuitem" onclick="event.stopPropagation();${submitFn}('${tab.id}',false)">Continue</button>
+      <button class="split-item" type="button" role="menuitem" onclick="event.stopPropagation();${submitFn}('${tab.id}',${altSave})">${altLabel}</button>
     </div>
   </div>`;
 }
@@ -1296,7 +1314,7 @@ function connectView(tab) {
         </div>
         <div class="float-field connect-enter" style="--enter-delay:.09s">
           <label for="connUserInput">Username</label>
-          <input id="connUserInput" type="text" name="username" autocomplete="off" spellcheck="false" value="${esc(tab.authUser || "")}" oninput="A.connSetUser('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitUser('${tab.id}',true)}">
+          <input id="connUserInput" type="text" name="username" autocomplete="off" spellcheck="false" value="${esc(tab.authUser || "")}" oninput="A.connSetUser('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitUser('${tab.id}',${!tab.preferNoSave})}">
         </div>
         <div class="connect-auth-actions connect-enter" style="--enter-delay:.13s">
           <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
@@ -1336,7 +1354,7 @@ function connectView(tab) {
         </div>
         ${isPass ? `<div class="float-field has-eye connect-enter" style="--enter-delay:.11s">
           <label for="connPassInput">Password:</label>
-          <input id="connPassInput" type="${tab.authPassVisible ? "text" : "password"}" name="password" autocomplete="current-password" value="${esc(tab.authPass || "")}" oninput="A.connSetPass('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitAuth('${tab.id}',true)}">
+          <input id="connPassInput" type="${tab.authPassVisible ? "text" : "password"}" name="password" autocomplete="current-password" value="${esc(tab.authPass || "")}" oninput="A.connSetPass('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitAuth('${tab.id}',${!tab.preferNoSave})}">
           <button class="float-eye" type="button" aria-label="${tab.authPassVisible ? "隐藏密码" : "显示密码"}" onclick="A.connTogglePass('${tab.id}')">${I(tab.authPassVisible ? "eye" : "eyeOff", "sm")}</button>
         </div>` : `<div class="float-field connect-enter" style="--enter-delay:.11s">
           <label for="connKeySelect">Public Key:</label>
@@ -1858,7 +1876,7 @@ function aHosts() {
         <div class="os-ico ${h.os}">${osIco[h.os]}</div>
         <div style="min-width:0"><div class="h-name">${esc(h.name)}
           ${h.via ? '<span class="tag tun">隧道</span>' : ""}${h.type === "local" ? '<span class="tag">本地</span>' : ""}</div>
-        <div class="h-sub">${esc(h.sub || `${h.type}, ${h.user}`)}${h.group ? ` · ${esc(h.group)}` : ""}</div></div>
+        <div class="h-sub">${esc(h.sub || (h.user ? `${h.type}, ${h.user}` : `${h.type} · 连接时输入`))}${h.group ? ` · ${esc(h.group)}` : ""}</div></div>
         <button class="icon-btn" style="margin-left:auto;color:var(--text-3)" title="主机详情" onclick="event.stopPropagation();A.hostDrawer('${h.id}')">${I("info", "md")}</button></div>`).join("")}
     </div>
     <button class="a-fab" onclick="A.newHostModal()" title="新建主机">${I("plus")}</button>`;
@@ -1987,6 +2005,8 @@ function newHostModal() { hostForm(null); }
 function hostForm(h) {
   const t = h ? h.type : "ssh";
   const rc = defaultRemoteCfg(h);
+  const authVal = h ? (h.auth || (t === "ssh" ? "key" : "ask")) : "ask";
+  const selectedKeyId = (h && h.keyId) || (S.keys[0] ? S.keys[0].id : "");
   modal(`<div class="modal"><div class="modal-head"><h3>${h ? "编辑主机" : "New host"}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
     <div class="modal-body">
       <input type="hidden" id="nhId" value="${h ? h.id : ""}">
@@ -1996,9 +2016,22 @@ function hostForm(h) {
         <div class="field"><label>别名</label><input type="text" id="nhAlias" name="field" placeholder="my-server" value="${h ? esc(h.name) : ""}"></div></div>
       <div class="field-row"><div class="field" style="flex:2"><label>地址</label><input type="text" id="nhAddr" name="field" placeholder="10.0.0.5" value="${h ? esc(h.addr || (h.type === "ssh" ? h.name : "")) : ""}"></div>
         <div class="field"><label>端口</label><input type="number" id="nhPort" name="num" value="${h ? h.port : 22}"></div></div>
-      <div class="field-row"><div class="field"><label>用户名</label><input type="text" id="nhUser" name="field" placeholder="root" value="${h ? esc(h.user) : ""}"></div>
+      <div class="field-row"><div class="field"><label>用户名（可选）</label><input type="text" id="nhUser" name="field" placeholder="留空则连接时输入" value="${h ? esc(h.user) : ""}"></div>
         <div class="field"><label>分组</label><select id="nhGroup" name="opt"><option value="">未分组</option>${S.groups.map((g) => `<option ${h && h.group === g ? "selected" : ""}>${g}</option>`).join("")}</select></div></div>
-      <div class="field"><label>跳板机 (ProxyJump / 隧道)</label><select id="nhJump" name="opt"><option value="无">无</option>${S.hosts.filter((x) => x.type === "ssh" && (!h || x.id !== h.id)).map((x) => `<option value="${x.id}" ${h && h.via === x.id ? "selected" : ""}>${x.user}@${x.name}</option>`).join("")}</select></div>
+      <div id="nhAuthRow" style="display:${t === "local" ? "none" : "block"}">
+        <div class="field"><label>认证方式</label><select id="nhAuth" name="opt" onchange="A.nhAuthChange()">
+          <option value="ask" ${authVal === "ask" ? "selected" : ""}>每次连接时输入（不保存）</option>
+          <option value="key" ${authVal === "key" ? "selected" : ""} ${t !== "ssh" ? "hidden" : ""}>SSH 密钥认证（从密钥库选择）</option>
+          <option value="password" ${authVal === "password" ? "selected" : ""}>保存密码（加密同步）</option>
+        </select></div>
+        <div class="field" id="nhKeyField" style="display:${t === "ssh" && authVal === "key" ? "block" : "none"}"><label>选择 SSH 密钥</label>
+          <select id="nhKey" name="opt">
+            ${S.keys.length ? S.keys.map((k) => `<option value="${k.id}" ${selectedKeyId === k.id ? "selected" : ""}>${esc(k.name)} · ${esc(k.type)}${k.bio ? " (生物识别)" : ""}</option>`).join("") : '<option value="">密钥库暂无密钥（请先在 Keychain 创建或导入）</option>'}
+          </select>
+        </div>
+        <div class="field" id="nhPassField" style="display:${authVal === "password" ? "block" : "none"}"><label>密码（可选，留空仍可在连接时输入）</label><input type="password" id="nhPass" name="password" placeholder="••••••••"></div>
+      </div>
+      <div class="field"><label>跳板机 (ProxyJump / 隧道)</label><select id="nhJump" name="opt"><option value="无">无</option>${S.hosts.filter((x) => x.type === "ssh" && (!h || x.id !== h.id)).map((x) => `<option value="${x.id}" ${h && h.via === x.id ? "selected" : ""}>${x.user ? x.user + "@" : ""}${x.name}</option>`).join("")}</select></div>
       <div id="nhTunnel" style="display:${t === "rdp" || t === "vnc" ? "block" : "none"}"><div class="check-row"><div class="cr-label"><b>通过 SSH 隧道连接（回环穿透）</b>
         <span class="cr-sub">目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立 Local 转发</span></div>
         <label class="switch"><input type="checkbox" name="opt" id="nhTunOn" checked><span class="sl"></span></label></div>
@@ -2164,9 +2197,20 @@ window.A = {
       ["导出主机 JSON", () => { download("harbor-hosts.json", JSON.stringify(S.hosts, null, 2), "application/json"); toastInfo("主机清单已导出（不含私钥）"); }],
     ]);
   },
+  nhAuthChange() {
+    const t = $("#nhType")?.value || "ssh";
+    const a = $("#nhAuth")?.value || "ask";
+    if ($("#nhKeyField")) $("#nhKeyField").style.display = t === "ssh" && a === "key" ? "block" : "none";
+    if ($("#nhPassField")) $("#nhPassField").style.display = a === "password" ? "block" : "none";
+  },
   nhTypeChange() {
     const t = $("#nhType").value;
     $("#nhTunnel").style.display = t === "rdp" || t === "vnc" ? "block" : "none";
+    if ($("#nhAuthRow")) $("#nhAuthRow").style.display = t === "local" ? "none" : "block";
+    const keyOpt = $("#nhAuth")?.querySelector('option[value="key"]');
+    if (keyOpt) keyOpt.hidden = t !== "ssh";
+    if (t !== "ssh" && $("#nhAuth")?.value === "key") $("#nhAuth").value = "ask";
+    A.nhAuthChange();
     $("#nhPort").value = t === "rdp" ? 3389 : t === "vnc" ? 5901 : t === "local" ? 0 : 22;
     if (t === "rdp" || t === "vnc") $("#nhAddr").value = "127.0.0.1";
   },
@@ -2176,7 +2220,9 @@ window.A = {
     const alias = $("#nhAlias").value.trim();
     const addr = $("#nhAddr").value.trim() || (t === "ssh" ? "10.0.0.5" : "127.0.0.1");
     const port = +$("#nhPort").value || (t === "rdp" ? 3389 : t === "vnc" ? 5901 : 22);
-    const user = $("#nhUser").value.trim() || (t === "vnc" ? "" : "root");
+    const user = $("#nhUser").value.trim();
+    const auth = t === "local" ? undefined : ($("#nhAuth")?.value || "ask");
+    const keyId = t === "ssh" && auth === "key" ? ($("#nhKey")?.value || undefined) : undefined;
     const group = $("#nhGroup").value;
     const jump = $("#nhJump").value;
     const tun = (t === "rdp" || t === "vnc") && $("#nhTunOn").checked && jump !== "无";
@@ -2189,16 +2235,16 @@ window.A = {
       clipboard: $("#nhClip")?.value || "both",
     } : undefined;
     const name = alias || addr;
-    const sub = t === "local" ? "本机 shell · zsh" : tun ? `${t} · 经由 ${hostById(jump).name} 隧道` : t !== "ssh" ? `${t}, ${user}` : undefined;
+    const sub = t === "local" ? "本机 shell · zsh" : tun ? `${t} · 经由 ${hostById(jump).name} 隧道` : t !== "ssh" ? (user ? `${t}, ${user}` : `${t} · 连接时输入`) : undefined;
     if (id && hostById(id)) {
       const h = hostById(id);
-      Object.assign(h, { name, user, port, type: t, group: group || undefined, via: tun ? jump : undefined, sub, remoteCfg });
+      Object.assign(h, { name, user, port, type: t, auth, keyId, group: group || undefined, via: tun ? jump : undefined, sub, remoteCfg });
       h.addr = t === "ssh" || t === "local" ? undefined : addr;
       h.os = t === "ssh" ? (h.os === "ubuntu" ? "ubuntu" : "generic") : t;
       closeModal(); render();
       toastInfo(`主机已更新，变更 5s 内经 E2EE 同步到其它设备`);
     } else {
-      const h = { id: nid("h"), name, user, port, type: t, os: t === "ssh" ? "generic" : t, group: group || undefined };
+      const h = { id: nid("h"), name, user, port, type: t, auth, keyId, os: t === "ssh" ? "generic" : t, group: group || undefined };
       if (t !== "ssh" && t !== "local") h.addr = addr;
       if (tun) h.via = jump;
       if (sub) h.sub = sub;
@@ -2725,12 +2771,13 @@ function hostDrawer(id) {
   if (!h) return;
   const last = S.logs.find((l) => l.host === h.name);
   const via = h.via ? hostById(h.via) : null;
+  const keyObj = (h.keyId && S.keys.find((k) => k.id === h.keyId)) || S.keys[0];
   const rows = [
     ["协议", h.type.toUpperCase()],
     ["地址", h.addr || h.name],
     ["端口", h.port || "—"],
-    ["用户名", h.user || "—"],
-    ["认证", h.type === "ssh" ? "密钥 id_ed25519 · Touch ID" : h.type === "local" ? "本机用户" : "NLA / 密码"],
+    ["用户名", h.user || "连接时输入（未保存）"],
+    ["认证", h.auth === "ask" ? "每次连接时输入（不保存）" : h.auth === "password" ? "保存密码（加密同步）" : h.type === "ssh" ? `SSH 密钥 · ${keyObj ? keyObj.name : "id_ed25519"}${keyObj && keyObj.bio ? " · 生物识别" : ""}` : h.type === "local" ? "本机用户" : "NLA / 密码"],
     ["分组", h.group || "未分组"],
     ["跳板 / 隧道", via ? `${via.user}@${via.name} → 127.0.0.1:${h.port}` : "直连"],
     ["最近连接", last ? `${last.date} · ${last.result}` : "尚未连接"],
@@ -3037,6 +3084,7 @@ Object.assign(A, {
     t.host.user = u;
     t.authUser = u;
     t.saveRequested = !!save;
+    t.preferNoSave = !save;
     t.splitOpen = false;
     t.authStep = "auth";
     t.connLines = buildPreAuthLines(t.host);
@@ -3056,16 +3104,23 @@ Object.assign(A, {
       return;
     }
     t.splitOpen = false;
-    if (save && t.host.unsaved) {
-      t.host.unsaved = false;
-      t.host.os = "generic";
-      t.host.auth = t.authMethod;
-      if (!hostById(t.host.id)) S.hosts.push(t.host);
-      if (!S.known.some((k) => k.host === t.host.name)) {
-        S.known.push({ id: nid("n"), host: t.host.name, kt: "ssh-ed25519", fp: fakeFP(t.host.name), added: "2026-12-01" });
+    if (save) {
+      const existing = t.savedHostId ? hostById(t.savedHostId) : null;
+      if (existing) {
+        existing.user = t.host.user;
+        existing.auth = t.authMethod;
+        toastInfo(`已更新主机 ${existing.name} 账号与认证方式并经 E2EE 同步`);
+      } else if (t.host.unsaved) {
+        t.host.unsaved = false;
+        t.host.os = "generic";
+        t.host.auth = t.authMethod;
+        if (!hostById(t.host.id)) S.hosts.push(t.host);
+        if (!S.known.some((k) => k.host === t.host.name)) {
+          S.known.push({ id: nid("n"), host: t.host.name, kt: "ssh-ed25519", fp: fakeFP(t.host.name), added: "2026-12-01" });
+        }
+        t.icon = osIco.generic;
+        toastInfo(`已保存主机 ${t.host.name} 并经 E2EE 同步`);
       }
-      t.icon = osIco.generic;
-      toastInfo(`已保存主机 ${t.host.name} 并经 E2EE 同步`);
     }
     t.authStep = "finishing";
     render();

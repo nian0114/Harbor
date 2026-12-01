@@ -202,8 +202,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         let store = HostStore()
         store.reload()
         for host in store.hosts where HostRoutes.isSSH(host) {
-            let user = host.user.isEmpty ? NSUserName() : host.user
-            viaDD.addItem(withTitle: user + "@" + host.label)
+            viaDD.addItem(withTitle: host.user.isEmpty ? host.label + " · " + L("连接时输入") : host.user + "@" + host.label)
             viaIds.append(host.id)
         }
         if let selected, let index = viaIds.firstIndex(of: selected) { viaDD.selectItem(at: index) }

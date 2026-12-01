@@ -5,13 +5,14 @@ import HarborKit
 /// Read actual connection metadata; prototype credentials/fingerprints are examples.
 enum HostDetailPresentation {
     static func authentication(_ host: HostRec,keyName: String?=nil,confirm: Bool=false,biometric: Bool=false) -> String {
+        if host.auth == "ask",host.proto != "local" { return L("每次连接时输入（不保存）") }
         switch host.proto {
         case "local":return L("本机用户")
         case "rdp":return L("NLA / 密码（由服务端协商）")
         case "vnc":return L("VNC 认证（由服务端协商）")
         default:
             switch host.auth {
-            case "password":return L("密码")
+            case "password":return L("保存密码（加密同步）")
             case "agent":return "SSH Agent"
             case "none":return L("无认证")
             case "key":
@@ -140,7 +141,7 @@ final class HostDrawer: NSView {
         let values: [(String,String,String)]=[(L("协议"),host.proto.uppercased(),"protocol"),
             (L("地址"),host.address.isEmpty ? host.label : host.address,"address"),
             (L("端口"),host.port>0 ? String(host.port) : "—","port"),
-            (L("用户名"),host.user.isEmpty ? "—" : host.user,"user"),
+            (L("用户名"),host.user.isEmpty && host.proto != "local" ? L("连接时输入（未保存）") : host.user,"user"),
             (L("认证"),HostDetailPresentation.authentication(host,keyName: keyName,confirm: confirms,biometric: Biometric.canEvaluate()),"authentication"),
             (L("分组"),host.group.isEmpty ? L("未分组") : host.group,"group"),
             (L("跳板 / 隧道"),HostDetailPresentation.route(host,hosts: store.hosts),"route"),
