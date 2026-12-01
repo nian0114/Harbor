@@ -36,6 +36,9 @@ const P = {
   info: '<circle cx="12" cy="12" r="8.6"/><path d="M12 11v5M12 7.8h.01"/>',
   user: '<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c1.4-3.8 4.2-5.7 7.5-5.7s6.1 1.9 7.5 5.7"/>',
   eye: '<path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/>',
+  eyeOff: '<path d="M3 3l18 18M10.6 10.6a2.9 2.9 0 0 0 4 4M9.9 5.9A9.3 9.3 0 0 1 12 5.8c5.8 0 9.2 6.2 9.2 6.2a16.5 16.5 0 0 1-3.1 3.9M6.6 7.4A16.7 16.7 0 0 0 2.8 12s3.4 6.2 9.2 6.2c1.4 0 2.7-.3 3.8-.8"/>',
+  chevDown: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
+  passdots: '<circle cx="6.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="10.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><path d="M18 7.5v9"/>',
   focus: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
   wand: '<path d="M4.5 19.5 15 9M15.5 3.5v4M13.5 5.5h4M19 11.5v3M17.5 13h3"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18h1.6a2 2 0 0 0 1.4-3.4c-.8-.8-.2-2.1 1-2.1h1.9A3.6 3.6 0 0 0 21 11.6 9 9 0 0 0 12 3z"/><circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.3" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="10" r="1.1" fill="currentColor" stroke="none"/>',
@@ -166,7 +169,7 @@ const hostById = (id) => S.hosts.find((h) => h.id === id);
 const tabById = (id) => S.tabs.find((t) => t.id === id);
 const now = () => new Date().toTimeString().slice(0, 5);
 const isAndroid = () => S.mode === "android";
-const osIco = { ubuntu: I("ubuntu"), generic: I("asterisk"), local: '<span class="mono-ico">&gt;_</span>', vnc: I("monitor"), rdp: I("win") };
+const osIco = { ubuntu: I("ubuntu"), generic: I("asterisk"), unsaved: I("server"), local: '<span class="mono-ico">&gt;_</span>', vnc: I("monitor"), rdp: I("win") };
 
 function switchTab(id) {
   S.activeTab = id;
@@ -464,9 +467,19 @@ function restoreViewLayer(layer) {
   setTimeout(() => layer.previous.remove(), 300);
 }
 
+function parseQuickSSH(raw) {
+  const s = (raw || "").trim().replace(/^ssh\s+/i, "");
+  const m = s.match(/^(?:([\w.\-]+)@)?([a-zA-Z0-9.\-]+)(?::(\d{1,5}))?$/);
+  if (!m) return null;
+  const port = m[3] ? +m[3] : 22;
+  if (port < 1 || port > 65535) return null;
+  return { user: m[1] || "", host: m[2], port };
+}
+
 function newTabView() {
   const query = S.newQuery.trim().toLowerCase();
   const recents = S.hosts.filter((host) => !query || [host.name, host.user, host.group, host.type, host.sub || ""].join(" ").toLowerCase().includes(query));
+  const quickTarget = query && !recents.length ? parseQuickSSH(S.newQuery) : null;
   return `<div class="newtab-view">
     <div class="newtab-search">${I("search", "lg")}<input id="newTabSearch" type="text" name="field" placeholder="搜索主机，或输入 ssh user@host" value="${esc(S.newQuery)}" oninput="A.newTabSearch(this.value)" onkeydown="A.newTabKey(event)" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
     <div class="newtab-section"><div class="newtab-heading">快速开始</div><div class="newtab-actions">
@@ -474,10 +487,14 @@ function newTabView() {
       <button class="newtab-action" onclick="A.openWorkspace(true)"><span class="newtab-action-ico">${I("cols", "lg")}</span><span><b>Workspace</b><small>并排连接两台主机</small></span></button>
       <button class="newtab-action" onclick="A.newHostModal()"><span class="newtab-action-ico">${I("plus", "lg")}</span><span><b>新建主机</b><small>添加 SSH、VNC 或 RDP</small></span></button>
     </div></div>
-    <div class="newtab-section"><div class="newtab-heading">${query ? `搜索结果 · ${recents.length}` : "最近连接"}</div>
+    <div class="newtab-section"><div class="newtab-heading">${query ? (quickTarget ? "快速连接未保存主机" : `搜索结果 · ${recents.length}`) : "最近连接"}</div>
       ${recents.length ? `<div class="newtab-recents">${recents.map((host) => `<button class="newtab-host" onclick="A.openHost('${host.id}')">
         <span class="os-ico ${host.os}">${osIco[host.os]}</span><span class="newtab-host-meta"><b>${esc(host.name)}</b><small>${esc(host.sub || `${host.user}@${host.name}:${host.port}`)}</small></span>
-        ${host.via ? '<span class="tag tun">隧道</span>' : ""}<span class="newtab-host-arrow">${I("chev", "sm")}</span></button>`).join("")}</div>` : `<div class="newtab-empty">${I("search", "xl")}<b>没有匹配的主机</b><span>试试 IP、用户名或主机分组</span><button class="btn sm" onclick="A.clearNewTabSearch()">清除搜索</button></div>`}
+        ${host.via ? '<span class="tag tun">隧道</span>' : ""}<span class="newtab-host-arrow">${I("chev", "sm")}</span></button>`).join("")}</div>`
+        : quickTarget ? `<div class="newtab-recents"><button class="newtab-host" onclick="A.quickConnectUnsaved('${esc(S.newQuery.trim())}')">
+        <span class="os-ico unsaved">${osIco.unsaved}</span><span class="newtab-host-meta"><b>${esc(quickTarget.host)}</b><small>SSH ${quickTarget.user ? esc(quickTarget.user) + "@" : ""}${esc(quickTarget.host)}:${quickTarget.port} · 输入账号密码连接</small></span>
+        <span class="newtab-host-arrow">${I("chev", "sm")}</span></button></div>`
+        : `<div class="newtab-empty">${I("search", "xl")}<b>没有匹配的主机</b><span>试试 IP、用户名或主机分组</span><button class="btn sm" onclick="A.clearNewTabSearch()">清除搜索</button></div>`}
     </div>
   </div>`;
 }
@@ -505,6 +522,96 @@ function tofuModal(host) {
       <div class="check-row"><div class="cr-label"><span>信任后写入 known_hosts 并经 E2EE 同步</span><span class="cr-sub">之后指纹若变更将红色告警并阻断连接</span></div></div>
     </div>
     <div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.trustHost('${host.id}')">信任并继续</button></div></div>`);
+}
+
+function buildPreAuthLines(host) {
+  const known = S.known.some((k) => k.host === host.name);
+  return [
+    `Resolving ${host.name}…`,
+    `Connecting to ${host.name}:${host.port}…`,
+    known ? "Host key verified (known_hosts ✓)" : `Host key fingerprint received (${fakeFP(host.name)})`,
+    `Authentication that can continue: password,publickey (user: ${host.user})`,
+  ];
+}
+
+function focusConnectInput(tab) {
+  if (!tab || S.activeTab !== tab.id || tab.type !== "connect") return;
+  const scope = isAndroid() ? $("#phone") : $("#window");
+  const sel = tab.authStep === "username" ? "#connUserInput" : tab.authStep === "auth" && tab.authMethod === "password" ? "#connPassInput" : null;
+  if (!sel) return;
+  const el = scope?.querySelector(sel) || $(sel);
+  if (el) el.focus();
+}
+
+function startUnsavedSSH(parsed) {
+  const host = {
+    id: nid("h"),
+    name: parsed.host,
+    user: parsed.user || "",
+    port: parsed.port || 22,
+    type: "ssh",
+    os: "unsaved",
+    unsaved: true,
+  };
+  const current = tabById(S.activeTab);
+  const fromNewTab = current?.type === "new";
+  const initialStep = host.user ? "auth" : "username";
+  const state = {
+    type: "connect",
+    title: host.name,
+    icon: osIco.unsaved,
+    host,
+    hideLog: true,
+    justAdded: !fromNewTab,
+    authStep: initialStep,
+    authMethod: "password",
+    authUser: host.user || "",
+    authPass: "",
+    authPassVisible: false,
+    authKeyId: S.keys[0] ? S.keys[0].id : "",
+    splitOpen: false,
+    connLines: initialStep === "auth" ? buildPreAuthLines(host) : [],
+  };
+  const tab = fromNewTab ? current : { id: nid("t"), ...state };
+  let previous = null;
+  if (fromNewTab) {
+    previous = captureViewLayer();
+    Object.assign(tab, state, { justAdded: false });
+  } else {
+    S.tabs.push(tab);
+  }
+  switchTab(tab.id);
+  restoreViewLayer(previous);
+  requestAnimationFrame(() => focusConnectInput(tab));
+}
+
+function runPostAuthStages(tab) {
+  (tab.stageTimers || []).forEach(clearTimeout);
+  const host = tab.host;
+  const keyObj = S.keys.find((k) => k.id === tab.authKeyId);
+  const methodLabel = tab.authMethod === "key" ? `publickey (${keyObj ? keyObj.name : "id_ed25519"}${keyObj && keyObj.bio ? " · Touch ID ✓" : ""})` : "password";
+  const stages = [
+    `Authenticating using ${methodLabel}…`,
+    `Authentication succeeded (${tab.authMethod === "key" ? "publickey" : "password"})`,
+    `Authenticated to "${host.name}":"${host.port}"`,
+    "Requesting shell / PTY (xterm-256color)…",
+  ];
+  tab.stageTimers = [];
+  stages.forEach((line, i) => tab.stageTimers.push(setTimeout(() => {
+    tab.connLines.push(line);
+    if (S.activeTab === tab.id && !tab.hideLog) updateConnectLog(tab);
+    if (i === stages.length - 1) tab.stageTimers.push(setTimeout(() => {
+      tab.type = "term";
+      tab.authStep = null;
+      tab.sess = newSession(tab.id, { host, local: false });
+      appendSeed(tab.sess, MOTD.map((t) => [t, ""]));
+      S.logs.unshift({ date: "2026-11-17 " + now(), user: host.user, host: host.name, proto: "SSH", result: "成功", dur: "进行中", saved: !host.unsaved });
+      if (S.activeTab === tab.id) {
+        if (isAndroid()) { render(); focusTerminal(); }
+        else { renderTerminalTransition(tab); focusTerminal(); }
+      } else if (!isAndroid()) renderTabstrip();
+    }, 260));
+  }, 220 * (i + 1))));
 }
 
 function startSSH(host, isNew) {
@@ -1070,8 +1177,105 @@ function accountView() {
 }
 
 /* ---------- connect view ---------- */
+function connectSplitBtn(tab, submitFn) {
+  const open = !!tab.splitOpen;
+  return `<div class="split-btn-wrap ${open ? "open" : ""}" data-split-tab="${tab.id}">
+    <div class="split-btn">
+      <button class="split-main" type="button" onclick="${submitFn}('${tab.id}',true)">Continue &amp; Save</button>
+      <button class="split-toggle" type="button" aria-haspopup="menu" aria-expanded="${open}" title="更多连接选项" onclick="event.stopPropagation();A.connToggleSplit('${tab.id}')">${I("chevDown", "sm")}</button>
+    </div>
+    <div class="split-menu" role="menu">
+      <button class="split-item" type="button" role="menuitem" onclick="event.stopPropagation();${submitFn}('${tab.id}',false)">Continue</button>
+    </div>
+  </div>`;
+}
+
+function syncSplitMenu(tab) {
+  if (!tab) return;
+  document.querySelectorAll(`.split-btn-wrap[data-split-tab="${tab.id}"]`).forEach((wrap) => {
+    wrap.classList.toggle("open", !!tab.splitOpen);
+    const btn = wrap.querySelector(".split-toggle");
+    if (btn) btn.setAttribute("aria-expanded", String(!!tab.splitOpen));
+  });
+}
+
 function connectView(tab) {
   const lines = tab.connLines || [];
+  if (tab.authStep === "username") {
+    return `<div class="connect-wrap">
+      <div class="connect-panel connect-auth-panel">
+        <div class="connect-head connect-enter">
+          <div class="os-ico ${tab.host.os}">${osIco[tab.host.os]}</div>
+          <div class="connect-identity">
+            <div class="h-name">${esc(tab.host.name)}</div>
+            <div class="h-sub">SSH ${esc(tab.host.name)}:${tab.host.port}</div>
+          </div>
+        </div>
+        <div class="connect-stepper connect-stepper-2 connect-enter" style="--enter-delay:.05s">
+          <div class="connect-stepper-track"></div>
+          <div class="connect-step-node active" title="输入用户名">${I("user", "sm")}</div>
+          <div class="connect-step-node pending" title="SSH 终端">${I("terminal", "sm")}</div>
+        </div>
+        <div class="float-field connect-enter" style="--enter-delay:.09s">
+          <label for="connUserInput">Username</label>
+          <input id="connUserInput" type="text" name="username" autocomplete="off" spellcheck="false" value="${esc(tab.authUser || "")}" oninput="A.connSetUser('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitUser('${tab.id}',true)}">
+        </div>
+        <div class="connect-auth-actions connect-enter" style="--enter-delay:.13s">
+          <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+          <div class="connect-auth-right">
+            <button class="btn" type="button" onclick="A.connEditHost('${tab.id}')">Edit</button>
+            ${connectSplitBtn(tab, "A.connSubmitUser")}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (tab.authStep === "auth" || tab.authStep === "finishing") {
+    const finishing = tab.authStep === "finishing";
+    const isPass = tab.authMethod !== "key";
+    return `<div class="connect-wrap">
+      <div class="connect-panel connect-auth-panel">
+        <div class="connect-head connect-enter">
+          <div class="os-ico ${tab.host.os}">${osIco[tab.host.os]}</div>
+          <div class="connect-identity">
+            <div class="h-name">${esc(tab.host.name)}</div>
+            <div class="h-sub">SSH ${esc(tab.host.name)}:${tab.host.port}</div>
+          </div>
+          <button class="btn sm conn-log-toggle" id="connLogToggle" type="button" onclick="A.connHideLog('${tab.id}')">${tab.hideLog ? "Show logs" : "Hide logs"}</button>
+        </div>
+        <div class="connect-stepper connect-stepper-4 ${finishing ? "finishing" : ""} connect-enter" style="--enter-delay:.05s">
+          <div class="connect-stepper-track"><div class="connect-stepper-fill"></div></div>
+          <div class="connect-step-node active" title="已建立 TCP 连接">${I("plug", "sm")}</div>
+          <div class="connect-step-node active" title="主机指纹已核验">${I("fingerprint", "sm")}</div>
+          <div class="connect-step-node active" title="身份认证">${I("passdots", "sm")}</div>
+          <div class="connect-step-node ${finishing ? "active" : "pending"}" title="SSH 终端">${I("terminal", "sm")}</div>
+        </div>
+        ${finishing ? `<div class="connect-actions connect-enter" style="--enter-delay:.09s">
+          <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+        </div>` : `<div class="auth-seg connect-enter" style="--enter-delay:.08s" role="tablist" aria-label="认证方式">
+          <button class="auth-seg-btn ${isPass ? "active" : ""}" type="button" role="tab" aria-selected="${isPass}" onclick="A.connSetMethod('${tab.id}','password')">${I("lock", "sm")} Password</button>
+          <button class="auth-seg-btn ${!isPass ? "active" : ""}" type="button" role="tab" aria-selected="${!isPass}" onclick="A.connSetMethod('${tab.id}','key')">${I("key", "sm")} Public Key</button>
+        </div>
+        ${isPass ? `<div class="float-field has-eye connect-enter" style="--enter-delay:.11s">
+          <label for="connPassInput">Password:</label>
+          <input id="connPassInput" type="${tab.authPassVisible ? "text" : "password"}" name="password" autocomplete="current-password" value="${esc(tab.authPass || "")}" oninput="A.connSetPass('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitAuth('${tab.id}',true)}">
+          <button class="float-eye" type="button" aria-label="${tab.authPassVisible ? "隐藏密码" : "显示密码"}" onclick="A.connTogglePass('${tab.id}')">${I(tab.authPassVisible ? "eye" : "eyeOff", "sm")}</button>
+        </div>` : `<div class="float-field connect-enter" style="--enter-delay:.11s">
+          <label for="connKeySelect">Public Key:</label>
+          <select id="connKeySelect" name="key" onchange="A.connSetKey('${tab.id}',this.value)">
+            ${S.keys.map((k) => `<option value="${k.id}" ${tab.authKeyId === k.id ? "selected" : ""}>${esc(k.name)} · ${esc(k.type)}${k.bio ? " (Touch ID)" : ""}</option>`).join("")}
+          </select>
+        </div>`}
+        <div class="connect-auth-actions connect-enter" style="--enter-delay:.14s">
+          <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+          <div class="connect-auth-right">
+            ${connectSplitBtn(tab, "A.connSubmitAuth")}
+          </div>
+        </div>`}
+        <div class="connect-log" id="connectLog" ${tab.hideLog ? "hidden" : ""}>${lines.map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("")}</div>
+      </div>
+    </div>`;
+  }
   return `<div class="connect-wrap">
     <div class="connect-panel">
       <div class="connect-head connect-enter">
@@ -1714,15 +1918,28 @@ window.A = {
     if (ev.key !== "Enter") return;
     const v = ev.target.value.trim();
     if (!v) return;
-    const m = v.match(/^(?:(\w+)@)?([\w.\-]+)(?::(\d+))?$/);
-    const found = S.hosts.find((h) => h.name.includes(v));
-    if (found) { ev.target.value = ""; return openHost(found.id); }
-    if (m) {
-      const h = { id: nid("h"), name: m[2], user: m[1] || "root", port: +(m[3] || 22), type: "ssh", os: "generic" };
-      S.hosts.push(h); ev.target.value = ""; openHost(h.id);
-    } else toastInfo("格式：user@hostname[:port]");
+    const lower = v.toLowerCase();
+    const hasExplicitTarget = v.includes("@") || v.includes(":") || /^ssh\s+/i.test(v);
+    const found = S.hosts.find((h) => h.name.toLowerCase() === lower || (!hasExplicitTarget && h.name.toLowerCase().includes(lower)));
+    if (found) {
+      ev.target.value = "";
+      S.filters.hosts = "";
+      return openHost(found.id);
+    }
+    const parsed = parseQuickSSH(v);
+    if (parsed) {
+      ev.target.value = "";
+      S.filters.hosts = "";
+      startUnsavedSSH(parsed);
+    } else toastInfo("格式：[ssh ]user@hostname[:port] 或 hostname[:port]");
   },
   quickConnectBtn() { const i = $("#quickInput"); A.quickConnect({ key: "Enter", target: i }); },
+  quickConnectUnsaved(raw) {
+    const parsed = parseQuickSSH(raw);
+    if (!parsed) return;
+    S.newQuery = "";
+    startUnsavedSSH(parsed);
+  },
   newHostModal, newHostMenu(ev) {
     ev.stopPropagation();
     showMenu(ev.clientX, ev.clientY, [
@@ -1761,9 +1978,8 @@ window.A = {
     const tun = (t === "rdp" || t === "vnc") && $("#nhTunOn").checked && jump !== "无";
     const name = alias || addr;
     const sub = t === "local" ? "本机 shell · zsh" : tun ? `${t} · 经由 ${hostById(jump).name} 隧道` : t !== "ssh" ? `${t}, ${user}` : undefined;
-    if (id) {
+    if (id && hostById(id)) {
       const h = hostById(id);
-      if (!h) return closeModal();
       Object.assign(h, { name, user, port, type: t, group: group || undefined, via: tun ? jump : undefined, sub });
       h.addr = t === "ssh" || t === "local" ? undefined : addr;
       h.os = t === "ssh" ? (h.os === "ubuntu" ? "ubuntu" : "generic") : t;
@@ -1775,7 +1991,25 @@ window.A = {
       if (tun) h.via = jump;
       if (sub) h.sub = sub;
       S.hosts.push(h);
-      closeModal(); render();
+      const editTid = A._editingConnectTab;
+      A._editingConnectTab = null;
+      closeModal();
+      if (editTid) {
+        const tab = tabById(editTid);
+        if (tab && tab.type === "connect") {
+          tab.host = h;
+          tab.title = h.name;
+          tab.icon = osIco[h.os];
+          tab.authUser = h.user;
+          tab.authStep = "auth";
+          tab.connLines = buildPreAuthLines(h);
+          render();
+          requestAnimationFrame(() => focusConnectInput(tab));
+          toastInfo(`主机已保存并经 E2EE 同步到 ${Math.max(1, S.devices.length - 1)} 台其它设备`);
+          return;
+        }
+      }
+      render();
       toastInfo(`主机已保存并经 E2EE 同步到 ${Math.max(1, S.devices.length - 1)} 台其它设备`);
     }
   },
@@ -2111,6 +2345,10 @@ function closeMenu() { const m = $("#ctxMenu"); if (m) m.remove(); }
 
 /* ---------- static wiring ---------- */
 document.addEventListener("click", (e) => {
+  if (!e.target.closest(".split-btn-wrap")) {
+    const cur = tabById(S.activeTab);
+    if (cur && cur.splitOpen) { cur.splitOpen = false; syncSplitMenu(cur); }
+  }
   const b = e.target.closest("[data-bell]");
   if (!b) return;
   e.stopPropagation();
@@ -2128,7 +2366,11 @@ $("#modalRoot").addEventListener("click", (e) => { if (e.target === $("#modalRoo
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (S.pal) closeModal(); else palette(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "t" && !isAndroid()) { e.preventDefault(); openNewTab(); }
-  if (e.key === "Escape") { closeModal(); closeNotifPanel(); closeMenu(); }
+  if (e.key === "Escape") {
+    const cur = tabById(S.activeTab);
+    if (cur && cur.splitOpen) { cur.splitOpen = false; syncSplitMenu(cur); }
+    closeModal(); closeNotifPanel(); closeMenu();
+  }
 });
 
 /* ---------- appearance & terminal settings (FR-21) ---------- */
@@ -2511,7 +2753,9 @@ Object.assign(A, {
       event.preventDefault();
       const query = S.newQuery.trim().toLowerCase();
       const host = S.hosts.find((item) => [item.name, item.user, item.group, item.type, item.sub || ""].join(" ").toLowerCase().includes(query));
-      if (host) A.openHost(host.id);
+      if (host) return A.openHost(host.id);
+      const parsed = parseQuickSSH(S.newQuery);
+      if (parsed) { S.newQuery = ""; startUnsavedSSH(parsed); }
     }
   },
   /* connect view */
@@ -2520,6 +2764,83 @@ Object.assign(A, {
     if (!t || t.type !== "connect") return;
     t.hideLog = !t.hideLog;
     if (S.activeTab === tid) updateConnectLog(t);
+  },
+  connSetUser(tid, v) { const t = tabById(tid); if (t) t.authUser = v; },
+  connSetPass(tid, v) { const t = tabById(tid); if (t) t.authPass = v; },
+  connSetKey(tid, v) { const t = tabById(tid); if (t) t.authKeyId = v; },
+  connTogglePass(tid) {
+    const t = tabById(tid);
+    if (!t) return;
+    t.authPassVisible = !t.authPassVisible;
+    render();
+    requestAnimationFrame(() => focusConnectInput(t));
+  },
+  connToggleSplit(tid) {
+    const t = tabById(tid);
+    if (!t) return;
+    t.splitOpen = !t.splitOpen;
+    syncSplitMenu(t);
+  },
+  connSetMethod(tid, m) {
+    const t = tabById(tid);
+    if (!t || t.authMethod === m) return;
+    t.authMethod = m;
+    t.splitOpen = false;
+    render();
+    requestAnimationFrame(() => focusConnectInput(t));
+  },
+  connEditHost(tid) {
+    const t = tabById(tid);
+    if (!t) return;
+    t.splitOpen = false;
+    A._editingConnectTab = tid;
+    hostForm({ ...t.host, id: "", user: (t.authUser || "").trim() });
+  },
+  connSubmitUser(tid, save) {
+    const t = tabById(tid);
+    if (!t || t.type !== "connect") return;
+    const u = (t.authUser || "").trim();
+    if (!u) {
+      toastInfo("请输入用户名");
+      focusConnectInput(t);
+      return;
+    }
+    t.host.user = u;
+    t.authUser = u;
+    t.saveRequested = !!save;
+    t.splitOpen = false;
+    t.authStep = "auth";
+    t.connLines = buildPreAuthLines(t.host);
+    render();
+    requestAnimationFrame(() => focusConnectInput(t));
+  },
+  connSubmitAuth(tid, save) {
+    const t = tabById(tid);
+    if (!t || t.type !== "connect") return;
+    if (t.authMethod !== "key" && !t.authPass) {
+      toastInfo("请输入密码");
+      focusConnectInput(t);
+      return;
+    }
+    if (t.authMethod === "key" && !t.authKeyId) {
+      toastInfo("请选择一个密钥");
+      return;
+    }
+    t.splitOpen = false;
+    if (save && t.host.unsaved) {
+      t.host.unsaved = false;
+      t.host.os = "generic";
+      t.host.auth = t.authMethod;
+      if (!hostById(t.host.id)) S.hosts.push(t.host);
+      if (!S.known.some((k) => k.host === t.host.name)) {
+        S.known.push({ id: nid("n"), host: t.host.name, kt: "ssh-ed25519", fp: fakeFP(t.host.name), added: "2026-12-01" });
+      }
+      t.icon = osIco.generic;
+      toastInfo(`已保存主机 ${t.host.name} 并经 E2EE 同步`);
+    }
+    t.authStep = "finishing";
+    render();
+    runPostAuthStages(t);
   },
   /* workspace */
   reconnectPane(tid, i) {

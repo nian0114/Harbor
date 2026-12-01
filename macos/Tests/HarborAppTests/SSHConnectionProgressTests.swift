@@ -23,7 +23,7 @@ final class SSHConnectionProgressTests: XCTestCase {
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03)); XCTAssertEqual(progress.current,0)
     }
     func testHeaderProgressActionsAndOptionalLogFollowTheUpdatedColumn() throws {
-        let tab = SSHTab(hostId:nil,quickTarget:"127.0.0.1:22",window:nil,title:"fixture")
+        let tab = SSHTab(hostId:"saved-layout-fixture",quickTarget:nil,window:nil,title:"fixture")
         let window = mount(tab.view); defer { tab.kill(); window.close() }
         let page = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? SSHConnectionPage }.first)
         XCTAssertTrue(page.logCard.isHidden)
@@ -47,7 +47,7 @@ final class SSHConnectionProgressTests: XCTestCase {
         XCTAssertTrue(page.logCard.isHidden); XCTAssertEqual(page.actions.frame.minY,256)
     }
     func testLongLogsAndFailureRemainScrollableWithoutRetiredRecoveryButtons() throws {
-        let tab = SSHTab(hostId:nil,quickTarget:"127.0.0.1:22",window:nil,title:"fixture")
+        let tab = SSHTab(hostId:"saved-layout-fixture",quickTarget:nil,window:nil,title:"fixture")
         let window = mount(tab.view,width:360,height:220); defer { tab.kill(); window.close() }
         let page = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? SSHConnectionPage }.first)
         page.setLogsHidden(false)

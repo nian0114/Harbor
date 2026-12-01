@@ -13,6 +13,7 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     override var sessionListIcon: String { conn.hostOS.isEmpty ? "generic" : conn.hostOS }
     let conn: ConnCtl
+    private(set) var onboarding: SSHOnboardingPage?
     private var stageView: NSView?
     private var stageLines = ""
     private var stagePage: SSHConnectionPage?
@@ -47,9 +48,39 @@ final class SSHTab: TermTab, ConnDelegate {
         term.isHidden = true
         self.term = term
         buildStageView()
+        if hostId == nil, let quickTarget, let target = SSHQuickTarget(quickTarget) {
+            let page = SSHOnboardingPage(target:target)
+            onboarding = page; page.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(page)
+            NSLayoutConstraint.activate([
+                page.leadingAnchor.constraint(equalTo:view.leadingAnchor), page.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+                page.topAnchor.constraint(equalTo:view.topAnchor), page.bottomAnchor.constraint(equalTo:view.bottomAnchor),
+            ])
+            stageView?.isHidden = true
+            page.onConnect = { [weak self] host,password in self?.startQuick(host,password:password) }
+            page.onClose = { [weak self] in self?.closeSelf() }
+            page.onAdvancedSaved = { [weak self] host,password in
+                guard let self else { return }
+                if host.proto != "ssh", let window = self.view.window as? MainWindow {
+                    let owner = window.tabs.first { ($0 as? WsTab)?.ws.leavesList.contains(where: { $0 === self }) == true }
+                    window.openSSH(hostId:host.id,quickTarget:nil,title:host.label)
+                    if let owner { window.closeTab(id:owner.id) }
+                    return
+                }
+                self.onboarding?.invalidate(); self.onboarding?.removeFromSuperview(); self.onboarding = nil
+                self.conn.inlineHostKey = nil; self.conn.inlineSecret = nil
+                self.stageView?.isHidden = false
+                self.startQuick(host,password:password)
+            }
+            conn.inlineHostKey = { [weak page] challenge,reply in page?.askHostKey(challenge,reply:reply) }
+            conn.inlineSecret = { [weak page] passphrase,title,reply in page?.askSecret(passphrase:passphrase,title:title,reply:reply) }
+        }
     }
 
     func connect() {
+        if let onboarding {
+            onboarding.animateEntrance(); onboarding.focusInitial(); return
+        }
         if let page = stagePage {
             ViewEntrance.show(page.header,duration:0.42,offset:8)
             ViewEntrance.show(page.progress,duration:0.42,offset:8,delay:0.06)
@@ -59,6 +90,14 @@ final class SSHTab: TermTab, ConnDelegate {
         statusDot = Theme.dotPend
         guard let term else { return }
         conn.start(rows: Int32(term.rows()), cols: Int32(term.cols()))
+    }
+    private func startQuick(_ host: HostRec, password: String?) {
+        session?.onEvent = nil
+        conn.join(); session = nil; term?.session = nil
+        conn.prepareQuickConnection(host,password:password)
+        ended = false; failed = false; resetExit(); statusDot = Theme.dotPend
+        guard let term else { return }
+        conn.start(rows:Int32(term.rows()),cols:Int32(term.cols()))
     }
 
     // ---------- 连接进度视图 ----------
@@ -173,12 +212,15 @@ final class SSHTab: TermTab, ConnDelegate {
     @objc private func closeSelf() {
         // 关闭当前 tab（经窗口）
         if let w = view.window as? MainWindow {
-            w.closeTab(w.selTab)
+            if let owner = w.tabs.first(where: { $0 === self || ($0 as? WsTab)?.ws.leavesList.contains(where: { $0 === self }) == true }) {
+                w.closeTab(id:owner.id)
+            }
         }
     }
 
     // ---------- ConnDelegate ----------
     func conn(_ c: ConnCtl, stage idx: Int, line: String, mark: Character) {
+        if let onboarding { onboarding.append(line,stage:idx,error:mark == "e"); return }
         stageLines += line + "\n"
         stagePage?.append(line, error: mark == "e")
         if mark == "e" { stagePage?.progress.stop() }
@@ -186,8 +228,8 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     func connSession(_ c: ConnCtl, _ s: Session) {
         session = s
-        s.onEvent = { [weak self, weak term = self.term] ev in
-            guard let self else { return }
+        s.onEvent = { [weak self, weak s, weak term = self.term] ev in
+            guard let self, let s, self.session === s else { return }
             var e = ev
             if self.conn.handleEvent(&e) { return }
             switch ev.type {
@@ -215,10 +257,13 @@ final class SSHTab: TermTab, ConnDelegate {
         ended = false; failed = false
         resetExit()
         statusDot = Theme.dotOk
-        let previous = stageView.flatMap { ViewEntrance.snapshot(of:$0,in:view) }
+        let previous = (onboarding as NSView? ?? stageView).flatMap { ViewEntrance.snapshot(of:$0,in:view) }
+        onboarding?.invalidate(); onboarding?.removeFromSuperview(); onboarding = nil
+        conn.inlineHostKey = nil; conn.inlineSecret = nil
         stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
+        onChange?()
         if let term { ViewEntrance.show(term,duration:0.42) }
         ViewEntrance.fadePrevious(previous,in:view,duration:0.42)
         term?.poke()
@@ -230,6 +275,7 @@ final class SSHTab: TermTab, ConnDelegate {
                     details: String?) {
         failed = true
         statusDot = Theme.dotErr
+        if let onboarding { onboarding.failed(t,details:details); return }
         statusBar?.removeFromSuperview(); statusBar = nil
         // Keep the real progress/log and Close reachable alongside the failure details.
         hideBtn?.isHidden = false
@@ -347,6 +393,7 @@ final class SSHTab: TermTab, ConnDelegate {
         showStatus(L("连接已断开，正在自动重连…"))
     }
     func connExited(_ c: ConnCtl, code: Int, reason: String) {
+        if onboarding != nil { return }
         statusDot = Theme.dotErr
         if failed { return }              // 失败卡片已覆盖
         if c.reconnectPending { return }  // 自动重连条已显示
@@ -442,6 +489,7 @@ final class SSHTab: TermTab, ConnDelegate {
     override var running: Bool { session?.alive ?? false }
     @objc override func restart() { retry() }
     override func kill() {
+        onboarding?.invalidate()
         conn.cancel()
         conn.join()
         super.kill()
@@ -449,7 +497,7 @@ final class SSHTab: TermTab, ConnDelegate {
 
     // ---- Workspace 叶钩子 ----
     override var isSSHLeaf: Bool { true }
-    override var wsIconName: String { osTile(conn.hostOS).icon }
+    override var wsIconName: String { onboarding != nil ? "server" : osTile(conn.hostOS).icon }
     override var wsBarTitle: String {
         conn.shareHost.isEmpty ? title
             : "ssh \(conn.sshUser)@\(conn.shareHost)"

@@ -7044,3 +7044,63 @@ msgstr "Reset SFTP: return both panes to host selection"
 #: macos/Sources/Harbor/SftpHostPicker.swift
 msgid "试试 IP、用户名或分组"
 msgstr "Try an IP address, username or group"
+
+#: macos/Sources/Harbor/NewTab.swift
+msgid "快速连接未保存主机"
+msgstr "Quick connect to an unsaved host"
+
+#: macos/Sources/Harbor/NewTab.swift
+msgid "输入凭据连接"
+msgstr "Enter credentials to connect"
+
+#: macos/Sources/Harbor/SSHOnboardingControls.swift
+msgid "显示密码"
+msgstr "Show password"
+
+#: macos/Sources/Harbor/SSHOnboardingControls.swift
+msgid "隐藏密码"
+msgstr "Hide password"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "继续并保存"
+msgstr "Continue & Save"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "更多连接选项"
+msgstr "More connection options"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "仅本次继续"
+msgstr "Continue"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "每次使用需确认"
+msgstr "Confirm each use"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "暂无可用密钥，请先导入或生成"
+msgstr "No keys available; import or generate a key first"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "请输入用户名"
+msgstr "Enter a username"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "请输入密码或私钥口令"
+msgstr "Enter a password or key passphrase"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "请输入密码"
+msgstr "Enter a password"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "请选择一个密钥"
+msgstr "Select a key"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "请通过带外渠道核对指纹后再信任，防止中间人攻击。"
+msgstr "Verify this fingerprint through a separate trusted channel before accepting it to prevent impersonation."
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "继续"
+msgstr "Continue"

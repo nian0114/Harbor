@@ -1,0 +1,171 @@
+import AppKit
+import HarborKit
+
+final class SSHFlowButton: NSButton {
+    enum Kind { case plain, primary, ghost, segment }
+    var kind: Kind = .plain
+    var text: String { didSet { title = text; setAccessibilityLabel(text); needsDisplay = true } }
+    var glyph: String? { didSet { needsDisplay = true } }
+    var selected = false { didSet { needsDisplay = true } }
+    var fire: (() -> Void)?
+    var onArrow: (() -> Void)?
+    private var hovering = false
+    init(_ text: String, kind: Kind = .plain, glyph: String? = nil) {
+        self.text = text; self.kind = kind; self.glyph = glyph
+        super.init(frame:.zero)
+        title = text; isBordered = false; wantsLayer = true
+        target = self; action = #selector(activate); focusRingType = .exterior
+        setAccessibilityLabel(text)
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+    }
+    required init?(coder:NSCoder) { nil }
+    var measuredWidth: CGFloat { ceil((text as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.semibold)]).width) + (glyph == nil ? 0 : text.isEmpty ? 16 : 22) + 30 }
+    @objc private func activate() { fire?() }
+    override func keyDown(with event:NSEvent) {
+        guard event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { super.keyDown(with:event); return }
+        if [36,76,49].contains(event.keyCode) { performClick(nil) }
+        else if [123,124,125].contains(event.keyCode), let onArrow { onArrow() }
+        else { super.keyDown(with:event) }
+    }
+    override func mouseEntered(with event:NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event:NSEvent) { hovering = false; needsDisplay = true }
+    override func draw(_ dirtyRect:NSRect) {
+        let foreground: NSColor
+        let background: NSColor
+        switch kind {
+        case .primary: foreground = .white; background = hovering ? Theme.primaryHover.color : Theme.blue.color
+        case .ghost: foreground = Theme.dyn("text2"); background = hovering ? Theme.btn.color : .clear
+        case .plain: foreground = Theme.dyn("text"); background = hovering ? Theme.btnHover.color : Theme.btn.color
+        case .segment: foreground = selected ? Theme.blue.color : Theme.dyn("text3"); background = selected ? Theme.dyn("card") : .clear
+        }
+        let radius: CGFloat = kind == .primary && superview?.layer?.masksToBounds == true ? 0 : 8
+        background.setFill(); NSBezierPath(roundedRect:bounds,xRadius:radius,yRadius:radius).fill()
+        let font = NSFont.systemFont(ofSize:13,weight:.semibold)
+        let size = (text as NSString).size(withAttributes:[.font:font])
+        let imageWidth: CGFloat = glyph == nil ? 0 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
+        let x = (bounds.width-size.width-imageWidth-gap)/2
+        if let glyph { hbIcon(glyph,size:16,tint:foreground).draw(in:NSRect(x:x,y:(bounds.height-16)/2,width:16,height:16)) }
+        (text as NSString).draw(at:NSPoint(x:x+imageWidth+gap,y:(bounds.height-size.height)/2),withAttributes:[.font:font,.foregroundColor:foreground])
+    }
+}
+
+/// A floating caption covers the border; both secure and revealed editors use
+/// native single-line metrics so the eye toggle cannot move the baseline.
+final class SSHFloatingField: ModalFieldBox {
+    let control: NSControl
+    let revealed: NSTextField?
+    let eye = SSHFlowButton(L("显示密码"),kind:.ghost,glyph:"eyeOff")
+    private let captionSurface = NSView()
+    private let outline = CAShapeLayer()
+    private let captionLabel = NSTextField(labelWithString:"")
+    private(set) var isRevealed = false
+    var caption: String { didSet { captionLabel.stringValue = caption; needsLayout = true } }
+    init(_ caption: String, control: NSControl, secure: Bool = false) {
+        self.caption = caption; self.control = control
+        revealed = secure ? NSTextField() : nil
+        super.init(frame:.zero)
+        focusCornerRadius = 10; focusRingAlpha = 0.12; layer?.borderWidth = 0; layer?.hbBg = "content"
+        outline.fillColor = nil; outline.lineWidth = 1.5; layer?.insertSublayer(outline,at:0)
+        control.font = .systemFont(ofSize:13.5); control.focusRingType = .none
+        if let field = control as? NSTextField { field.isBordered = false; field.drawsBackground = false; field.hbText = "text" }
+        if let popup = control as? NSPopUpButton { popup.isBordered = false }
+        addSubview(control)
+        if let revealed {
+            revealed.font = control.font; revealed.isBordered = false; revealed.drawsBackground = false
+            revealed.focusRingType = .none; revealed.hbText = "text"; revealed.isHidden = true
+            addSubview(revealed); addSubview(eye)
+            eye.text = ""; eye.setAccessibilityLabel(L("显示密码")); eye.toolTip = L("显示密码")
+            eye.fire = { [weak self] in self?.toggleVisibility() }
+        }
+        captionLabel.font = .systemFont(ofSize:11.5,weight:.medium)
+        captionLabel.stringValue = caption
+        captionSurface.wantsLayer = true; captionSurface.layer?.hbBg = "content"
+        captionSurface.addSubview(captionLabel); addSubview(captionSurface)
+    }
+    required init?(coder:NSCoder) { nil }
+    var activeField: NSTextField? { isRevealed ? revealed : control as? NSTextField }
+    var stringValue: String {
+        get { activeField?.currentEditor()?.string ?? activeField?.stringValue ?? "" }
+        set { (control as? NSTextField)?.stringValue = newValue; revealed?.stringValue = newValue }
+    }
+    func toggleVisibility() {
+        let editor = activeField?.currentEditor() as? NSTextView
+        guard editor?.hasMarkedText() != true else { return }
+        let value = stringValue, selection = editor?.selectedRange()
+        window?.makeFirstResponder(nil)
+        stringValue = value; isRevealed.toggle()
+        control.isHidden = isRevealed; revealed?.isHidden = !isRevealed
+        eye.glyph = isRevealed ? "eye" : "eyeOff"
+        let label = isRevealed ? L("隐藏密码") : L("显示密码")
+        eye.setAccessibilityLabel(label); eye.toolTip = label
+        if let field = activeField {
+            window?.makeFirstResponder(field)
+            if let selection { (field.currentEditor() as? NSTextView)?.setSelectedRange(selection) }
+        }
+    }
+    override func layout() {
+        super.layout()
+        outline.path = bounds.width > 1.5 ? CGPath(roundedRect:bounds.insetBy(dx:0.75,dy:0.75),cornerWidth:10,cornerHeight:10,transform:nil) : nil
+        outline.strokeColor = isInputFocused ? Theme.blue.color.cgColor : (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xcfd6df).color).cgColor
+        captionLabel.textColor = isInputFocused ? Theme.blue.color : Theme.dyn("text3")
+        captionSurface.frame = NSRect(x:12,y:bounds.height-8,width:min(max(0,bounds.width-24),captionLabel.intrinsicContentSize.width+10),height:16)
+        layoutSingleLineField(captionLabel,in:NSRect(x:5,y:0,width:max(0,captionSurface.bounds.width-10),height:16))
+        let area = NSRect(x:14,y:0,width:max(0,bounds.width-(revealed == nil ? 28 : 54)),height:bounds.height)
+        if let field = control as? NSTextField { layoutSingleLineField(field,in:area) }
+        else { control.frame = NSRect(x:area.minX,y:(bounds.height-24)/2,width:area.width,height:24) }
+        if let revealed { layoutSingleLineField(revealed,in:area); eye.frame = NSRect(x:bounds.width-36,y:(bounds.height-28)/2,width:28,height:28) }
+        if let halo = layer?.sublayers?.first(where: { $0.borderWidth == 3 || $0.borderWidth == 2 }) {
+            halo.borderWidth = 2; halo.cornerRadius = 12; halo.frame = bounds.insetBy(dx:-2,dy:-2)
+        }
+    }
+}
+
+final class SSHOnboardingProgress: NSView {
+    private(set) var nodes: [NSView] = []
+    private let track = NSView(), fill = NSView()
+    private var count = 0
+    private(set) var current: Int?
+    private var failed = false
+    override var isFlipped: Bool { true }
+    init() {
+        super.init(frame:.zero); wantsLayer = true
+        track.wantsLayer = true; track.layer?.cornerRadius = 1.5; track.layer?.backgroundColor = Theme.RGBA(0x555c6e).color.cgColor
+        fill.wantsLayer = true; fill.layer?.hbBg = "blue"; track.addSubview(fill); addSubview(track)
+        setAccessibilityIdentifier("ssh-onboarding-progress")
+    }
+    required init?(coder:NSCoder) { nil }
+    func update(count: Int, current: Int?, failed: Bool = false) {
+        self.current = current; self.failed = failed
+        if self.count != count {
+            self.count = count; nodes.forEach { $0.removeFromSuperview() }; nodes.removeAll()
+            let glyphs = count == 2 ? ["user","terminal"] : ["plug","fingerprint","passdots","terminal"]
+            for (index,glyph) in glyphs.enumerated() {
+                let node = NSView(); node.wantsLayer = true; node.layer?.cornerRadius = 13
+                node.addSubview(NSImageView(image:hbIcon(glyph,size:14,tint:.white)))
+                node.setAccessibilityIdentifier("ssh-onboarding-node-\(index)")
+                addSubview(node); nodes.append(node)
+            }
+        }
+        for (index,node) in nodes.enumerated() {
+            node.layer?.backgroundColor = (failed && index == current ? Theme.red : current.map { index <= $0 } == true ? Theme.blue : Theme.RGBA(0x555c6e)).color.cgColor
+        }
+        needsLayout = true
+    }
+    override func layout() {
+        super.layout()
+        track.frame = NSRect(x:13,y:12.5,width:max(0,bounds.width-26),height:3)
+        let prior = fill.layer?.presentation()?.bounds.width ?? fill.frame.width
+        let ratio = count == 4 ? CGFloat(current ?? 0)/3 : 0
+        fill.frame = NSRect(x:0,y:0,width:track.bounds.width*ratio,height:3)
+        if window?.isVisible == true, abs(prior-fill.frame.width)>0.5, !ViewEntrance.reduceMotion, let layer = fill.layer {
+            layer.anchorPoint = NSPoint(x:0,y:0.5); layer.position = NSPoint(x:0,y:1.5)
+            let animation = CABasicAnimation(keyPath:"bounds.size.width"); animation.fromValue = prior; animation.toValue = fill.frame.width
+            animation.duration = 0.55; animation.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
+            ViewEntrance.add(animation,to:layer,key:"ssh-auth-progress")
+        }
+        for (index,node) in nodes.enumerated() {
+            node.frame = NSRect(x:CGFloat(index)*max(0,bounds.width-26)/CGFloat(max(1,count-1)),y:1,width:26,height:26)
+            node.subviews.first?.frame = NSRect(x:6,y:6,width:14,height:14)
+        }
+    }
+}

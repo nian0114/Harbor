@@ -218,7 +218,7 @@ async ({ id, mode, advance, findLines }) => {
   if ([25,26,28,30,31,32,119].includes(id) || String(id).startsWith('extra-find-')) throw Error('Scene retired by prototype 99ea8d6');
   if (id >= 160 && id <= 191) {
     const action = Math.floor((id-160)/2);
-    if (action <= 1) { A.openNewTab(); if (action === 1) fill('#newTabSearch','no-such-host'); }
+    if (action <= 1) { A.openNewTab(); if (action === 1) fill('#newTabSearch','no matching host'); }
     else if (action <= 4) { for (let i=0;i<5;i++) A.openNewTab(); A.setTabMode(['auto','always','never'][action-2]); }
     else if (action === 5) section('settings');
     else if (action <= 7) local();

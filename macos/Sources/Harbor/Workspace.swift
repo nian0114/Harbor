@@ -241,6 +241,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var assistBtn: TBtn!
     // term-status（prototype .term-status）
     private let statusView = NSView()
+    private var statusHeight: NSLayoutConstraint!
     private let statusSep = NSView()
     private let stOk = NSTextField(labelWithString: "")
     private let stTerm = NSTextField(labelWithString: "xterm-256color")
@@ -328,11 +329,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         view.addSubview(bodyHost); view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
+        statusHeight = statusView.heightAnchor.constraint(equalToConstant:25)
         NSLayoutConstraint.activate([
             bodyHost.leadingAnchor.constraint(equalTo:view.leadingAnchor), bodyHost.trailingAnchor.constraint(equalTo:view.trailingAnchor),
             bodyHost.topAnchor.constraint(equalTo:view.topAnchor), bodyHost.bottomAnchor.constraint(equalTo:statusView.topAnchor),
             statusView.leadingAnchor.constraint(equalTo:view.leadingAnchor),statusView.trailingAnchor.constraint(equalTo:view.trailingAnchor),
-            statusView.bottomAnchor.constraint(equalTo:view.bottomAnchor),statusView.heightAnchor.constraint(equalToConstant:25),
+            statusView.bottomAnchor.constraint(equalTo:view.bottomAnchor),statusHeight,
             statusSep.leadingAnchor.constraint(equalTo:statusView.leadingAnchor),statusSep.trailingAnchor.constraint(equalTo:statusView.trailingAnchor),
             statusSep.topAnchor.constraint(equalTo:statusView.topAnchor),statusSep.heightAnchor.constraint(equalToConstant:1),
             leftStack.leadingAnchor.constraint(equalTo:statusView.leadingAnchor,constant:14),leftStack.centerYAnchor.constraint(equalTo:statusView.centerYAnchor),
@@ -351,6 +353,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// term-status 内容（焦点叶状态/监控/共享 + scrollback 设置）。
     private func updateStatus() {
         let leaf = focusedLeaf
+        let onboarding = paneCount == 1 && (leaf as? SSHTab)?.onboarding != nil
+        statusView.isHidden = onboarding; statusHeight.constant = onboarding ? 0 : 25
         let dead = leaf?.wsDead ?? false
         let state = leaf?.sessionListState ?? .connecting
         switch state {

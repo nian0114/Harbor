@@ -202,6 +202,7 @@ body {
 .os-ico { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #fff; flex-shrink: 0; }
 .os-ico.ubuntu { background: var(--ubuntu); }
 .os-ico.generic { background: var(--amber); }
+.os-ico.unsaved { background: #0b4a80; color: #fff; }
 .os-ico.local { background: #3b4559; }
 .os-ico.vnc { background: #3f8cff; }
 .os-ico.rdp { background: #0f6cbd; }
@@ -284,6 +285,40 @@ body {
 .connect-node-start .ic { animation: connect-spin 1s linear infinite; }
 .connect-node-end { margin-left: auto; background: #d5dbe3; color: #687486; animation: connect-end .18s ease 2s both; }
 .connect-actions { margin-top: 18px; }
+.connect-auth-panel { width: min(380px, calc(100% - 48px)); }
+.connect-stepper { position: relative; display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 28px; }
+.connect-stepper-track { position: absolute; left: 14px; right: 14px; height: 3px; border-radius: 3px; background: #555c6e; overflow: hidden; }
+.connect-stepper-fill { height: 100%; width: 66.67%; background: var(--blue); transition: width .55s cubic-bezier(.22, 1, .36, 1); }
+.connect-stepper-4.finishing .connect-stepper-fill { width: 100%; }
+.connect-step-node { position: relative; z-index: 1; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color .22s ease, color .22s ease; }
+.connect-step-node .ic { width: 14px; height: 14px; }
+.connect-step-node.active { background: var(--blue); color: #fff; }
+.connect-step-node.pending { background: #555c6e; color: #fff; }
+.auth-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 10px; background: #e3e7ed; margin-top: 24px; }
+.auth-seg-btn { height: 34px; border: none; border-radius: 8px; background: transparent; color: #7c8594; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease; }
+.auth-seg-btn:hover:not(.active) { color: var(--text-2); }
+.auth-seg-btn.active { background: #fff; color: var(--blue); box-shadow: 0 1px 3px rgba(20, 30, 55, .1); }
+.float-field { position: relative; margin-top: 22px; }
+.float-field label { position: absolute; top: -8px; left: 12px; padding: 0 5px; background: var(--content); font-size: 11.5px; font-weight: 500; color: #8c95a4; line-height: 16px; pointer-events: none; transition: color .15s ease; }
+.float-field:focus-within label { color: var(--blue); }
+.float-field input, .float-field select { width: 100%; height: 42px; padding: 0 14px; border-radius: 10px; border: 1.5px solid #cfd6df; background: transparent; font-size: 13.5px; color: var(--text); outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
+.float-field.has-eye input { padding-right: 40px; }
+.float-field input:focus, .float-field select:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(47, 124, 246, .12); }
+.float-eye { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border: none; border-radius: 6px; background: transparent; color: #7c8594; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.float-eye:hover { background: rgba(28, 35, 51, .06); color: var(--text); }
+.connect-auth-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 24px; }
+.connect-auth-right { display: flex; align-items: center; gap: 10px; }
+.split-btn-wrap { position: relative; display: inline-flex; }
+.split-btn { display: inline-flex; align-items: stretch; border-radius: 9px; overflow: hidden; background: var(--blue); box-shadow: 0 1px 2px rgba(47, 124, 246, .24); }
+.split-main { height: 36px; padding: 0 15px; border: none; background: transparent; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background-color .14s ease; }
+.split-toggle { width: 32px; height: 36px; padding: 0; border: none; border-left: 1px solid rgba(255, 255, 255, .28); background: transparent; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color .14s ease; }
+.split-main:hover, .split-toggle:hover { background: rgba(0, 0, 0, .08); }
+.split-toggle .ic { transition: transform .16s ease; }
+.split-btn-wrap.open .split-toggle .ic { transform: rotate(180deg); }
+.split-menu { display: none; position: absolute; top: calc(100% + 6px); right: 0; min-width: 112px; padding: 6px; border-radius: 10px; background: #fff; box-shadow: 0 10px 28px rgba(20, 30, 55, .16), 0 1px 3px rgba(20, 30, 55, .08); z-index: 30; animation: connect-rise .16s ease both; }
+.split-btn-wrap.open .split-menu { display: block; }
+.split-item { width: 100%; padding: 8px 12px; border: none; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
+.split-item:hover { background: #edf2f8; }
 .connect-enter { animation: connect-rise .42s cubic-bezier(.22, 1, .36, 1) both; animation-delay: var(--enter-delay, 0s); }
 .view-layer { position: absolute; inset: 0; z-index: 20; background: var(--content); }
 .view-layer-out { pointer-events: none; animation: view-layer-out .42s cubic-bezier(.4, 0, .2, 1) forwards; }
@@ -577,6 +612,8 @@ body {
 .phone .term-status { font-size: 10.5px; gap: 10px; flex-wrap: nowrap; overflow: hidden; }
 .phone .term-status span:nth-child(2), .phone .term-status span:nth-child(3), .phone .term-status span:last-child { display: none; }
 .phone .connect-panel { width: auto; margin: 40px 14px 24px; }
+.phone .connect-auth-actions { flex-wrap: wrap; }
+.phone .split-main { padding: 0 12px; font-size: 12.5px; }
 .phone .connect-log { font-size: 12px; }
 .phone .newtab-view { padding: 28px 14px 32px; }
 .phone .newtab-search { height: 46px; }
@@ -799,4 +836,5 @@ body:not(.mode-android) .virtual-keys { display: none; }
   [data-sftp-reset].spin svg { animation: none; }
   .pane-head .tbtn { transition: none; }
   .sftp-target { transition: none; }
+  .connect-stepper-fill, .connect-step-node, .split-toggle .ic, .split-menu { transition: none; animation: none; }
 }
