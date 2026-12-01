@@ -2633,11 +2633,7 @@ final class SftpView: NSView {
         row.addArrangedSubview(pct)
         pct.setAccessibilityIdentifier("xfer-stats-\(x.id)")
         x.pct = pct
-        let xb = NSButton(title: "×", target: self,
-                          action: #selector(xferBtn(_:)))
-        xb.bezelStyle = .regularSquare; xb.isBordered = false
-        xb.font = NSFont(name: "Arial", size: 15) ?? .systemFont(ofSize: 15)
-        xb.contentTintColor = Theme.dyn("text3")
+        let xb = TransferActionButton(target:self,action:#selector(xferBtn(_:)))
         xb.translatesAutoresizingMaskIntoConstraints = false
         xb.tag = x.id
         let actionWidth = xb.widthAnchor.constraint(equalToConstant: 23)
@@ -2773,7 +2769,7 @@ final class SftpView: NSView {
             cleanupTmp(x)
             if x.lcop != nil { x.lcop = nil }
             x.xbtn?.isHidden = st != .fail
-            if st == .fail { x.xbtn?.title = L("重试"); x.buttonWidth?.constant = 46 }
+            if st == .fail { (x.xbtn as? TransferActionButton)?.showRetry(); x.buttonWidth?.constant = 46 }
             if x.notifyResult { notifyXfer(x, st) }
         }
         updateRow(x)
