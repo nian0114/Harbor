@@ -2,7 +2,7 @@ import AppKit
 import HarborKit
 
 final class ShareEnableRow: NSView {
-    let toggle = NSSwitch()
+    let toggle = VSwitch()
     let titleLabel = vLabel(L("开启云端共享"), bold: true)
     let detail = vWrappedLabel(L("经 Relay 端到端加密转发，服务端无法解密画面（零知识）"),
         font: .systemFont(ofSize: 11.5), token: "text3", lineHeight: 16.675)

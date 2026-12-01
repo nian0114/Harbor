@@ -567,7 +567,6 @@ final class ConnCtl {
         let remLbl = NSTextField(labelWithString: L("记住（加密）"))
         remLbl.font = .systemFont(ofSize: 13); remLbl.hbText = "text"
         let rem = VSwitch(frame: .zero)
-        rem.green = false
         rem.setAccessibilityIdentifier("prompt-remember")
         rem.translatesAutoresizingMaskIntoConstraints = false
         rem.widthAnchor.constraint(equalToConstant: 38).isActive = true

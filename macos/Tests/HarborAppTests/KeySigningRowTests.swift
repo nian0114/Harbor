@@ -29,7 +29,6 @@ final class KeySigningRowTests: XCTestCase {
         let toggle = try XCTUnwrap(all.first { $0.accessibilityIdentifier() == "kgen-confirm" } as? VSwitch)
         XCTAssertEqual(toggle.isOn, available)
         XCTAssertEqual(toggle.isEnabled, available)
-        XCTAssertFalse(toggle.green)
         XCTAssertEqual(toggle.bounds.size, NSSize(width: 38, height: 22))
         let row = try XCTUnwrap(toggle.superview)
         XCTAssertEqual(toggle.frame.maxX, row.bounds.maxX, accuracy: 0.5)

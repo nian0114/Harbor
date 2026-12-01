@@ -230,7 +230,6 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let bioRow = NSView()
         bioRow.setAccessibilityIdentifier("kgen-confirm-row")
         let confirm = VSwitch(frame: .zero)
-        confirm.green = false
         confirm.setAccessibilityIdentifier("kgen-confirm")
         confirm.setAccessibilityRole(.checkBox)
         confirm.setAccessibilityLabel(L("签名需 Touch ID"))

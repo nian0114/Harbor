@@ -274,29 +274,19 @@ private final class FlippedStack: NSStackView {
     override var isFlipped: Bool { true }
 }
 
-/// prototype .switch.green：38x22 轨道 + 18 圆钮，on=绿。
-final class GSwitch: NSControl {
-    var isOn = false { didSet { if isOn != oldValue { motion?.update(on: isOn, green: true, animated: true) } } }
+/// Assistant callback adapter; shares the same tactile blue control and inputs.
+final class GSwitch: VSwitch {
     var onChange: ((Bool) -> Void)?
-    private var motion: SwitchMotion!
-
     override init(frame f: NSRect) {
-        super.init(frame: f)
-        wantsLayer = true
-        motion = SwitchMotion(in: self)
+        super.init(frame:f)
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 38).isActive = true
-        heightAnchor.constraint(equalToConstant: 22).isActive = true
-        motion.update(on: isOn, green: true, animated: false)
+        widthAnchor.constraint(equalToConstant:38).isActive = true
+        heightAnchor.constraint(equalToConstant:22).isActive = true
     }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: NSSize { NSSize(width: 38, height: 22) }
-    override func layout() { super.layout(); motion?.layout() }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); motion?.windowChanged() }
-    override func viewDidHide() { super.viewDidHide(); motion?.finish() }
-    override func mouseDown(with event: NSEvent) {
-        isOn.toggle()
+    required init?(coder:NSCoder) { fatalError() }
+    override func activate() {
+        guard isEnabled else { return }
+        setOn(!isOn)
         onChange?(isOn)
     }
 }

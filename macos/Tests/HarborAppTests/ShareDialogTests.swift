@@ -15,6 +15,10 @@ final class ShareDialogTests: XCTestCase {
         let root = try XCTUnwrap(dialog.modal)
         for _ in 0..<4 { root.layoutSubtreeIfNeeded() }
         let all = views(root)
+        let toggle = try XCTUnwrap(all.first { $0.accessibilityIdentifier() == "share-enable" } as? VSwitch)
+        XCTAssertFalse(toggle.isOn)
+        XCTAssertFalse(toggle.isEnabled)
+        XCTAssertFalse(toggle.accessibilityPerformPress())
         let hint = try XCTUnwrap(all.first { $0.accessibilityIdentifier() == "share-lifecycle-hint" })
         XCTAssertFalse(hint.isHiddenOrHasHiddenAncestor)
         XCTAssertEqual(hint.layer?.borderWidth, 1)
