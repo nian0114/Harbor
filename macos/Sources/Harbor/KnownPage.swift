@@ -46,7 +46,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         clear.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
         clear.heightAnchor.constraint(equalToConstant: 27).isActive = true
         empty = vEmptyState(icon: "search", title: L("无匹配条目"), sub: L("换个主机名或指纹关键词试试。"),
-            padding: NSEdgeInsets(top: 36, left: 0, bottom: 36, right: 0), actions: clear, iconSize: 26, actionSpacing: 8)
+            padding: NSEdgeInsets(top: 36, left: 0, bottom: 36, right: 0), actions: clear, iconSize: 24, actionSpacing: 8)
         empty.setAccessibilityIdentifier("known-empty")
         empty.frame = NSRect(x: 18, y: 57, width: max(160, f.width-36), height: 230)
         document.addSubview(empty)
