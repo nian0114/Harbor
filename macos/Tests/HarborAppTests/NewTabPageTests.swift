@@ -7,6 +7,37 @@ import XCTest
 final class NewTabPageTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
     private func settle(_ view:NSView) { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03)); view.layoutSubtreeIfNeeded() }
+    func testEmptyReturnRefreshesTheFirstLegalRecentTargetBeforeConnecting() throws {
+        var ids: [String] = []
+        defer { ids.forEach { _ = hb_vault_delete(Vault.shared.vault, $0) } }
+        func host(_ name: String, proto: String, last: Int64) throws -> String {
+            let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+            hb_obj_set_str(object,"name",name); hb_obj_set_str(object,"proto",proto)
+            hb_obj_set_int(object,"last_connected",last)
+            XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+            let id = String(cString:hb_obj_id(object)); ids.append(id); return id
+        }
+        let first = try host("Recent Local",proto:"local",last:4_000_000_002_000)
+        let next = try host("Next Local",proto:"local",last:4_000_000_001_000)
+        let invalid = try host("Unsupported serial",proto:"serial",last:4_000_000_003_000)
+        let page = NewTabPage()
+        XCTAssertEqual(page.visibleHosts.first?.id,first)
+        XCTAssertFalse(page.visibleHosts.contains { $0.id == invalid })
+        var opened: [HostConnectIntent] = []; page.onConnect = { opened.append($0) }
+        // Leave the visible page stale, as when another window removes a host.
+        XCTAssertEqual(hb_vault_delete(Vault.shared.vault,first),HB_OK)
+        page.search.stringValue = " \t "
+        XCTAssertTrue(page.control(page.search,textView:NSTextView(),doCommandBy:#selector(NSResponder.insertNewline(_:))))
+        XCTAssertEqual(opened,[.saved(next)])
+        XCTAssertEqual(page.visibleHosts.first?.id,next)
+    }
+    func testEmptyLibraryReturnDoesNotInventAQuickConnection() {
+        let page = NewTabPage()
+        XCTAssertTrue(page.visibleHosts.isEmpty)
+        var opened: [HostConnectIntent] = []; page.onConnect = { opened.append($0) }
+        XCTAssertTrue(page.control(page.search,textView:NSTextView(),doCommandBy:#selector(NSResponder.insertNewline(_:))))
+        XCTAssertTrue(opened.isEmpty)
+    }
     func testRealSearchUpdatesWithoutReturnAndRejectsADeletedRow() throws {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         for (key,value) in ["name":"New Tab fixture","address":"fixture.invalid","proto":"ssh","user":"tester","group":"newtab-group"] { hb_obj_set_str(object,key,value) }
