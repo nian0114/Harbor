@@ -378,10 +378,11 @@ private final class TabCell: NSButton, TactileTarget {
 private final class SessionTabButton: NSButton, TactileTarget {
     var tactileStyle:TactileStyle { .icon }
     var fire: (() -> Void)?
-    var on = false { didSet { needsDisplay = true } }
-    var shared = false { didSet { needsDisplay = true } }
+    var on = false { didSet { restyle(animated:true) } }
+    var shared = false { didSet { restyle(animated:true) } }
     private let glyph: String
     private let resetGlyph = CALayer()
+    private lazy var colorMotion = ControlColorMotion(in:self)
     var allowsInteraction = false { didSet { isEnabled = allowsInteraction } }
     override func hitTest(_ point:NSPoint) -> NSView? { allowsInteraction ? super.hitTest(point) : nil }
     override var acceptsFirstResponder: Bool { allowsInteraction && super.acceptsFirstResponder }
@@ -393,6 +394,7 @@ private final class SessionTabButton: NSButton, TactileTarget {
         resetGlyph.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
         resetGlyph.isHidden = true; layer?.addSublayer(resetGlyph)
         toolTip = label; setAccessibilityLabel(label)
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
     }
     required init?(coder: NSCoder) { nil }
@@ -417,14 +419,19 @@ private final class SessionTabButton: NSButton, TactileTarget {
         resetGlyph.position = NSPoint(x: bounds.midX, y: bounds.midY)
         resetGlyph.contentsScale = window?.backingScaleFactor ?? 1
     }
-    override func mouseEntered(with event:NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event:NSEvent) { hovering = false; needsDisplay = true }
-    override func draw(_ dirtyRect:NSRect) {
+    override func mouseEntered(with event:NSEvent) { hovering = true; restyle(animated:true) }
+    override func mouseExited(with event:NSEvent) { hovering = false; restyle(animated:true) }
+    private func restyle(animated:Bool) {
         let background = shared ? Theme.RGBA(0x1d4d7d,0.55).color : on ? Theme.RGBA(0x1f5c33,0.55).color : hovering ? NSColor.white.withAlphaComponent(0.1) : .clear
-        background.setFill(); NSBezierPath(roundedRect:bounds,xRadius:5,yRadius:5).fill()
         let base = accessibilityIdentifier().hasPrefix("tab-sftp-reset-") ? Theme.titlebarText : Theme.tabTermFg
         let color = shared ? Theme.RGBA(0x6cb8ff).color : on ? Theme.RGBA(0x7fe0a3).color : base.color.withAlphaComponent(hovering ? 1 : 0.72)
-        let image = hbIcon(glyph,size:14,tint:color)
+        colorMotion.set([background,color],animated:animated); needsDisplay = true
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        let colors = colorMotion.colors
+        guard colors.count == 2 else { return }
+        colors[0].setFill(); NSBezierPath(roundedRect:bounds,xRadius:5,yRadius:5).fill()
+        let image = hbIcon(glyph,size:14,tint:colors[1])
         if accessibilityIdentifier().hasPrefix("tab-sftp-reset-") {
             resetGlyph.isHidden = false
             resetGlyph.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
