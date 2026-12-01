@@ -36,6 +36,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private var titleL: NSTextField!
     // 桌面（rdp/vnc）字段：桌面认证 + SSH 隧道
     private let dpwF = NSSecureTextField()
+    private let remoteEditor = RemoteSettingsEditor()
     private let dpwClearB = HBtn(L("清除已保存密码"), style: .gray, sm: true)
     private var dpwCleared = false
     private let domF = NSTextField()
@@ -62,6 +63,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
         portF.stringValue = "22"
         build()
+        remoteEditor.onChange = { [weak self] _ in self?.validate() }
+        remoteEditor.onResize = { [weak self] in self?.rebuild() }
         validate()
         NotificationCenter.default.addObserver(self, selector: #selector(dependencyChanged(_:)),
             name: .hbVaultChanged, object: nil)
@@ -328,6 +331,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         if isDesktop {
             buildDesktopSections()
+            remoteEditor.setVNC(selProto == "vnc")
+            field("",remoteEditor,h:remoteEditor.requiredHeight)
         } else if !isLocal {
             buildSshSections()
         }
@@ -886,6 +891,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             errs["jump"] = routeError(issue)
         }
         if isDesktop, tunnelSw.state == .on, let issue = desktopRouteIssue() { errs["via"] = issue }
+        if isDesktop, remoteEditor.value == nil { errs["remote"] = L("请检查自定义分辨率") }
         tunnelHint.textColor = errs["via"] == nil ? Theme.green.color : Theme.red.color
         for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
         saveBtn.isEnabled = errs.isEmpty
@@ -901,6 +907,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     func fill(_ h: HostRec) {
         orig = h
+        remoteEditor.fill(h.remote,vnc:h.proto == "vnc")
         rebuild()
         protoP.selectItem(at: protocols
             .firstIndex(of: h.proto) ?? 0)
@@ -973,6 +980,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         h.port = dport ?? (selProto == "rdp" ? 3389
                            : selProto == "vnc" ? 5901 : 22)
         if isDesktop {
+            if let settings = remoteEditor.value { h.remote = settings }
             h.domain = selProto == "rdp" ? domF.stringValue : ""
             h.tunnel = tunnelSw.state == .on ? "ssh" : ""
             h.via = tunnelSw.state == .on

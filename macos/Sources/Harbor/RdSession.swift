@@ -1,5 +1,6 @@
 import Foundation
 import CHarbor
+import HarborKit
 import Dispatch
 
 /// 一个远程桌面会话：event_fd → DispatchSourceRead 主队列消费
@@ -78,6 +79,8 @@ final class RdSession {
         guard rd != nil else { return }
         hb_rd_set_quality(rd, hb_rd_quality(UInt32(q)))
     }
+    func setClipboard(_ policy: RemoteDesktopSettings.Clipboard) { if rd != nil { hb_rd_set_clipboard_policy(rd,policy.core) } }
+    func setAudio(_ enabled:Bool) { if rd != nil { hb_rd_set_audio(rd,enabled) } }
     func close() { if rd != nil { hb_rd_close(rd) } }
 
     /// 主线程摘除事件源——cancel 后不再有 drain 入队，之后

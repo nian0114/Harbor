@@ -479,15 +479,38 @@ body {
 
 /* ---------- VNC / RDP ---------- */
 .remote-view { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #10141f; }
-.tunnel-banner { display: flex; align-items: center; gap: 9px; background: #10233c; color: #7db8f2; font-size: 12px; padding: 7px 14px; border-bottom: 1px solid #1c3a5e; flex-shrink: 0; }
-.tunnel-banner .spacer { flex: 1; }
-.desktop-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 18px; min-height: 0; }
+.tunnel-banner { display: flex; align-items: center; gap: 7px; background: #10233c; color: #7db8f2; font-size: 12px; padding: 7px 14px; border-bottom: 1px solid #1c3a5e; flex-shrink: 0; flex-wrap: nowrap; min-width: 0; }
+.tunnel-banner .tb-route { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tunnel-banner .spacer { flex: 1; min-width: 8px; }
+.tunnel-banner .tbtn { flex-shrink: 0; white-space: nowrap; padding: 4px 9px; font-size: 11.5px; }
+.desktop-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 14px; min-height: 0; overflow: hidden; }
+.desktop-wrap.fit-max { padding: 0; }
 .desktop {
-  height: 100%; max-width: 100%; aspect-ratio: 16/9.5; border-radius: 8px; overflow: hidden; position: relative;
+  height: 100%; max-width: 100%; max-height: 100%; aspect-ratio: 16/9.5; border-radius: 8px; overflow: hidden; position: relative;
   background: linear-gradient(135deg, #1b3a6b 0%, #2b6cb0 45%, #4f9bd9 100%);
   box-shadow: 0 10px 40px rgba(0,0,0,.5); display: flex; flex-direction: column;
 }
+.desktop.fit-max { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
 .desktop.vnc { background: linear-gradient(135deg, #3a1b6b 0%, #6b2bb0 50%, #9b4fd9 100%); }
+.desktop[data-depth="24"] { filter: contrast(1.01); }
+.desktop[data-depth="16"] { filter: saturate(.82) contrast(1.05); }
+.desktop[data-depth="8"] { filter: saturate(.46) contrast(1.14); }
+.desk-res-badge { position: absolute; right: 12px; top: 10px; z-index: 2; background: rgba(10, 15, 30, .64); backdrop-filter: blur(6px); color: #dbe6fa; font-size: 11px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); pointer-events: none; }
+.remote-fs-root { position: fixed; inset: 0; z-index: 100; background: #0a0e18; display: flex; flex-direction: column; }
+.remote-fs-root[hidden] { display: none; }
+.remote-fs-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.remote-fs-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: rgba(13, 20, 38, .86); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 12px 32px rgba(0,0,0,.45); color: #e8eefc; font-size: 12px; width: max-content; max-width: calc(100vw - 24px); overflow-x: auto; }
+.remote-fs-bar .tbtn { white-space: nowrap; flex-shrink: 0; }
+.remote-fs-bar .rfs-host { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; white-space: nowrap; flex-shrink: 0; }
+.remote-fs-bar .rfs-sep { width: 1px; height: 18px; background: rgba(255,255,255,.14); }
+.remote-fs-bar .rfs-exit { background: rgba(229, 72, 77, .18); border-color: rgba(229, 72, 77, .42); color: #ff9c9f; }
+.remote-fs-bar .rfs-exit:hover { background: rgba(229, 72, 77, .3); }
+body.remote-fs-open .modal-root { position: fixed; z-index: 120; }
+body.remote-fs-open .toast-stack { position: fixed; z-index: 130; }
+.clip-dir-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.clip-dir-btn { height: 36px; border-radius: 8px; border: 1.5px solid var(--line); background: #f8fafc; color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: border-color .15s ease, background-color .15s ease, color .15s ease; }
+.clip-dir-btn:hover { border-color: #b7c4d6; color: var(--text); }
+.clip-dir-btn.active { border-color: var(--blue); background: #ebf3ff; color: var(--blue); }
 .desk-area { flex: 1; position: relative; }
 .desk-icon { position: absolute; width: 76px; text-align: center; color: #fff; font-size: 11px; text-shadow: 0 1px 3px rgba(0,0,0,.6); cursor: pointer; padding: 6px 2px; border-radius: 6px; }
 .desk-icon:hover { background: rgba(255,255,255,.14); }

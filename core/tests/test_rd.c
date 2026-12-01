@@ -1061,6 +1061,42 @@ static void t_rdp(void)
 
 /* ======================= main ======================= */
 
+
+/* Explicit wire depth must still satisfy the common 32-bit BGRX framebuffer.
+ * Changing clipboard policy must gate both directions, including late replies. */
+static void t_vnc_display_and_clipboard_policy(void)
+{
+    printf("  t_vnc_display_and_clipboard_policy\n");
+    const int depths[] = {8,16,24,32};
+    for (size_t i=0;i<4;i++) {
+        vnc_fx fx; CHECK(fx_start(&fx,320,240)==0); if (!fx.scr) return;
+        hb_rd_opts o={0};o.proto=HB_RD_VNC;o.host="127.0.0.1";o.port=fx.port;
+        o.password=VNC_PASS;o.quality=HB_RD_Q_HIGH;o.color_depth=depths[i];o.clipboard=HB_RD_CLIP_NONE;
+        hb_rd *rd=hb_rd_new(&o);rdw w;rdw_init(&w);
+        CHECK(rd_wait(rd,&w,p_conn,8000));CHECK(rd_wait(rd,&w,p_frame,8000));
+        uint32_t pixel=rd_px(rd,96,128);
+        int tolerance=depths[i]==8?85:depths[i]==16?9:0;
+        CHECK(abs((int)(pixel&255)-224)<=tolerance);
+        CHECK(abs((int)((pixel>>8)&255)-128)<=tolerance);
+        CHECK(abs((int)((pixel>>16)&255)-96)<=tolerance);
+        CHECK(!hb__rd_clip_send(rd));CHECK(!hb__rd_clip_receive(rd));
+        hb_rd_clipboard(rd,"denied");rfbSendServerCutText(fx.scr,"denied",6);
+        usleep(100000);rd_pump(rd,&w);CHECK(w.n_clip==0);
+        pthread_mutex_lock(&fx.mu);CHECK(fx.cutlen==0);pthread_mutex_unlock(&fx.mu);
+        hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_SEND);
+        CHECK(hb__rd_clip_send(rd));CHECK(!hb__rd_clip_receive(rd));
+        hb_rd_clipboard(rd,"allowed");
+        for (int j=0;j<100;j++) { pthread_mutex_lock(&fx.mu);int n=fx.cutlen;pthread_mutex_unlock(&fx.mu);if(n)break;usleep(10000); }
+        pthread_mutex_lock(&fx.mu);CHECK_EQ_STR(fx.cut,"allowed");pthread_mutex_unlock(&fx.mu);
+        hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_RECEIVE);
+        CHECK(!hb__rd_clip_send(rd));CHECK(hb__rd_clip_receive(rd));
+        rfbSendServerCutText(fx.scr,"received",8);CHECK(rd_wait(rd,&w,p_clip,5000));CHECK_EQ_STR(w.clip,"received");
+        hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_NONE);
+        hb__rd_clipboard(rd,"late");rd_pump(rd,&w);CHECK_EQ_STR(w.clip,"received");
+        hb_rd_free(rd);fx_stop(&fx);
+    }
+}
+
 int main(void)
 {
     hb_core_init();
@@ -1082,6 +1118,7 @@ int main(void)
     t_vnc_input_latency();
     t_vnc_input_queue();
     t_vnc_clipboard();
+    t_vnc_display_and_clipboard_policy();
     t_vnc_auth();
     t_vnc_resize();
     t_vnc_tunnel();

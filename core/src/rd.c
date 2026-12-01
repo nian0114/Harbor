@@ -38,6 +38,12 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     rd->o.view_only = o->view_only;
     rd->o.width = o->width;
     rd->o.height = o->height;
+    rd->o.color_depth = o->color_depth;
+    rd->o.audio = o->audio;
+    rd->o.clipboard = o->clipboard;
+    atomic_init(&rd->clipboard_policy,o->clipboard);
+    atomic_init(&rd->audio_enabled,o->audio);
+    atomic_init(&rd->audio_bytes,0);
     rd->o.connect_timeout_s = o->connect_timeout_s > 0 ? o->connect_timeout_s : 15;
     rd->o.host = xstrdup(o->host);
     rd->o.user = xstrdup(o->user);
@@ -164,6 +170,7 @@ void hb__rd_frame(hb_rd *rd, int x, int y, int w, int h)
 
 void hb__rd_clipboard(hb_rd *rd, const char *utf8)
 {
+    if (!hb__rd_clip_receive(rd)) return;
     hb_rd_event ev = { .type = HB_RD_EV_CLIPBOARD, .text = (char *)utf8 };
     hb__rd_push(rd, &ev);
 }
@@ -381,7 +388,7 @@ void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down)
 
 void hb_rd_clipboard(hb_rd *rd, const char *utf8)
 {
-    if (rd->o.view_only || !utf8)
+    if (rd->o.view_only || !utf8 || !hb__rd_clip_send(rd))
         return;
     rd_in in = { .t = RD_IN_CLIPBOARD, .text = strdup(utf8) };
     in_enqueue(rd, &in);
@@ -389,7 +396,7 @@ void hb_rd_clipboard(hb_rd *rd, const char *utf8)
 
 void hb_rd_request_size(hb_rd *rd, int w, int h)
 {
-    if (rd->o.view_only || w <= 0 || h <= 0)
+    if (w < 200 || h < 200 || w > 5120 || h > 2880)
         return;
     rd_in in = { .t = RD_IN_SIZE, .w = w, .h = h };
     in_enqueue(rd, &in);
@@ -401,6 +408,25 @@ void hb_rd_set_quality(hb_rd *rd, hb_rd_quality q)
     rd_in in = { .t = RD_IN_QUALITY, .x = q };
     in_enqueue(rd, &in);
 }
+
+bool hb__rd_clip_send(hb_rd *rd) {
+    int p = atomic_load(&rd->clipboard_policy);
+    return !rd->o.view_only && (p == HB_RD_CLIP_BOTH || p == HB_RD_CLIP_SEND);
+}
+bool hb__rd_clip_receive(hb_rd *rd) {
+    int p = atomic_load(&rd->clipboard_policy);
+    return p == HB_RD_CLIP_BOTH || p == HB_RD_CLIP_RECEIVE;
+}
+void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy) {
+    atomic_store(&rd->clipboard_policy,policy >= HB_RD_CLIP_BOTH && policy <= HB_RD_CLIP_NONE ? policy : HB_RD_CLIP_NONE);
+}
+void hb_rd_set_audio(hb_rd *rd, bool enabled) {
+    atomic_store(&rd->audio_enabled,enabled);
+#ifdef __APPLE__
+    pthread_mutex_lock(&rd->in_mu); hb__rd_audio_volume(rd); pthread_mutex_unlock(&rd->in_mu);
+#endif
+}
+uint64_t hb_rd_audio_bytes(hb_rd *rd) { return atomic_load(&rd->audio_bytes); }
 
 /* ---------- CERT / PROMPT 答复 ---------- */
 

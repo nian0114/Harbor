@@ -1,0 +1,72 @@
+import AppKit
+import CHarbor
+import HarborKit
+import SQLite3
+import XCTest
+@testable import Harbor
+
+final class RemoteDesktopControlsTests: XCTestCase {
+    private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testCustomDimensionsRejectBadInputWithoutChangingLiveSettings() throws {
+        let editor = RemoteSettingsEditor()
+        editor.resolution.selectItem(at:5)
+        editor.widthField.stringValue = "639"
+        var updates:[RemoteDesktopSettings?] = []; editor.onChange = { updates.append($0) }
+        editor.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:editor.widthField))
+        XCTAssertNil(editor.value); XCTAssertNil(updates.last!)
+        editor.widthField.stringValue = "1920"; editor.heightField.stringValue = "1080"
+        editor.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:editor.widthField))
+        XCTAssertEqual(editor.value?.customWidth,1920)
+        editor.setVNC(true); XCTAssertFalse(editor.audio.isEnabled)
+        editor.setVNC(false); XCTAssertTrue(editor.audio.isEnabled)
+    }
+    func testLiveOptionsAreTransientUntilSaveAndFailedSaveDoesNotOverwriteDefaults() throws {
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"proto","rdp"); hb_obj_set_str(object,"address","fixture.invalid")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let id = hb_obj_id(object).str; defer { Vault.shared.delete(id) }
+        let tab = DesktopTab(hostId:id,title:"fixture"); defer { tab.kill() }
+        var settings = tab.remoteSettings; settings.resolution = "1280x720"; settings.clipboard = .none; settings.audio = false
+        XCTAssertTrue(tab.applyRemoteSettings(settings))
+        let before = try XCTUnwrap(Vault.shared.get(id)); defer { hb_obj_free(before) }
+        XCTAssertEqual(RemoteDesktopSettings.read(before),RemoteDesktopSettings())
+        var db:OpaquePointer?; XCTAssertEqual(sqlite3_open(Vault.shared.dataDir.appendingPathComponent("vault.db").path,&db),SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db,"CREATE TRIGGER deny_remote BEFORE UPDATE ON objects BEGIN SELECT RAISE(ABORT,'denied'); END",nil,nil,nil),SQLITE_OK)
+        XCTAssertFalse(tab.saveRemoteDefaults()); XCTAssertEqual(tab.remoteSettings,settings)
+        XCTAssertEqual(sqlite3_exec(db,"DROP TRIGGER deny_remote",nil,nil,nil),SQLITE_OK)
+        XCTAssertTrue(tab.saveRemoteDefaults())
+        let after = try XCTUnwrap(Vault.shared.get(id)); defer { hb_obj_free(after) }
+        XCTAssertEqual(RemoteDesktopSettings.read(after),settings)
+    }
+    func testPopoutMovesOneCanvasAndReturningOrKillingRestoresOriginalView() throws {
+        let tab = DesktopTab(hostId:UUID().uuidString,title:"fixture")
+        let canvas = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? RdCanvasView }.first)
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = tab.view
+        defer { tab.kill(); window.close() }
+        tab.moveToPopout(present:false)
+        XCTAssertTrue(canvas.window === tab.popoutWindow)
+        XCTAssertFalse(canvas.isDescendant(of:tab.view))
+        tab.restoreFromPopout(activate:false)
+        XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
+        XCTAssertTrue(canvas.isDescendant(of:tab.view))
+        tab.moveToPopout(present:false)
+        tab.connFailed(ConnCtl(mode:.forward,window:nil),code:0,title:"fixture failure",details:nil)
+        XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
+        XCTAssertTrue(descendants(tab.view).contains { $0.accessibilityIdentifier() == "rd-error-settings" && !$0.isHiddenOrHasHiddenAncestor })
+        tab.moveToPopout(present:false); tab.kill()
+        XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
+    }
+    func testHostFormPreservesRemoteConfigurationAcrossProtocolAndLayoutChanges() throws {
+        var host = HostRec(id:""); host.proto = "rdp"; host.address = "fixture.invalid"; host.port = 3389
+        host.remote.resolution = "custom"; host.remote.customWidth = 1920; host.remote.customHeight = 1080; host.remote.colorDepth = 16; host.remote.clipboard = .b2a
+        let form = HostForm(frame:NSRect(x:0,y:0,width:520,height:640)); form.fill(host)
+        form.setFrameSize(NSSize(width:420,height:500))
+        let editor = try XCTUnwrap(descendants(form).compactMap { $0 as? RemoteSettingsEditor }.first)
+        XCTAssertEqual(editor.value,host.remote)
+        var saved:HostRec?; form.onSave = { value,_ in saved = value }
+        let save = try XCTUnwrap(descendants(form).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hf-save" })
+        save.performClick(nil); XCTAssertEqual(saved?.remote,host.remote)
+    }
+}

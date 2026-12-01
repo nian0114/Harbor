@@ -29,6 +29,8 @@ final class RdCanvasView: NSView {
     var onMove: ((NSPoint) -> Void)?
     var onPresentationChange: (() -> Void)?
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
+    var onEscape: (() -> Bool)?
+    private var localEscape = false
     private var lastPos = NSPoint.zero
     private var havePos = false
 
@@ -252,6 +254,9 @@ final class RdCanvasView: NSView {
     private var downSyms: [UInt16: UInt32] = [:]
 
     override func keyDown(with e: NSEvent) {
+        if e.keyCode == 53, e.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty, onEscape?() == true {
+            localEscape = true; return
+        }
         /* passthrough 关：⌘ 组合留给 macOS 菜单（不吃掉） */
         if !passthrough && e.modifierFlags.contains(.command) {
             super.keyDown(with: e); return
@@ -262,6 +267,7 @@ final class RdCanvasView: NSView {
                  RdKit.keyInfo(e.keyCode)?.x11kc ?? 0, down: true))
     }
     override func keyUp(with e: NSEvent) {
+        if e.keyCode == 53, localEscape { localEscape = false; return }
         if !passthrough && e.modifierFlags.contains(.command) {
             super.keyUp(with: e); return
         }
@@ -318,6 +324,12 @@ final class RdCanvasView: NSView {
                                    .capsLock])
     }
     override func resignFirstResponder() -> Bool {
+        for (code,sym) in downSyms { emit(.key(keysym:sym,kc:RdKit.keyInfo(code)?.x11kc ?? 0,down:false)) }
+        downSyms.removeAll()
+        for (flag,code) in [(NSEvent.ModifierFlags.control,UInt16(0x3B)),(.shift,0x38),(.option,0x3A),(.command,0x37)] where modsDown.contains(flag) {
+            if let info = RdKit.keyInfo(code), flag != .command || passthrough { emit(.key(keysym:info.keysym,kc:info.x11kc,down:false)) }
+        }
+        modsDown = []
         needsDisplay = true
         DispatchQueue.main.async { [weak self] in self?.onPresentationChange?() }
         onModifiersChanged?([])
@@ -407,6 +419,25 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var quality: Int = 1       // HB_RD_Q_BALANCED
     private var viewOnly = false, passthrough = false
     private var origSize = false
+    private(set) var remoteSettings = RemoteDesktopSettings()
+    private var settingsLoaded = false
+    private(set) var popoutWindow: RemoteDesktopWindow?
+    private weak var popoutOwner: MainWindow?
+    private var desktopConstraints: [NSLayoutConstraint] = []
+    private var remotePlaceholder: NSView?
+    private var settingsModal: HModal?
+    private var resizeWork: DispatchWorkItem?
+    private var requestedSize: (Int,Int)?
+    private var remoteBar: NSView!
+    private var barInsets: [NSLayoutConstraint] = []
+    private var normalWrapTop: NSLayoutConstraint!, fullscreenWrapTop: NSLayoutConstraint!
+    private var scrollInsets: [NSLayoutConstraint] = []
+    private let resolutionButton = TBtn("",icon:"monitor",sm:true)
+    private let depthButton = TBtn("",sm:true)
+    private let audioButton = TBtn("",icon:"volume",sm:true)
+    private let clipboardButton = TBtn("",icon:"clipboard",sm:true)
+    private let fullscreenButton = TBtn("",icon:"focus",sm:true)
+    private let settingsButton = TBtn("",icon:"sliders",sm:true)
 
     private var rd: RdSession?
     private var ctl: ConnCtl?
@@ -476,6 +507,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         hport = Int(hb_obj_get_int(h, "port",
                                    Int64(proto == "rdp" ? 3389 : 5900)))
         quality = RdKit.qualityOf(hb_obj_get_str(h, "rd_quality").str)
+        if !settingsLoaded { remoteSettings = RemoteDesktopSettings.read(h); settingsLoaded = true }
+        refreshRemoteControls()
         let via = hb_obj_get_str(h, "via").str
         useTunnel = !via.isEmpty
             && hb_obj_get_str(h, "tunnel").str == "ssh"
@@ -532,6 +565,16 @@ final class DesktopTab: TermTab, ConnDelegate {
         o.quality = hb_rd_quality(rawValue: UInt32(quality))
         o.view_only = viewOnly
         o.connect_timeout_s = 15
+        o.color_depth = Int32(remoteSettings.colorDepth)
+        o.audio = remoteSettings.audio && proto == "rdp"
+        o.clipboard = remoteSettings.clipboard.core
+        // Hidden connection chrome has not laid out its scroll view yet.
+        // Negotiate against the mounted tab, never an accidental 200×200 fallback.
+        let initialWidth = scroll.contentSize.width >= 200 ? scroll.contentSize.width : max(view.bounds.width,view.window?.contentView?.bounds.width ?? 0)
+        let initialHeight = scroll.contentSize.height >= 200 ? scroll.contentSize.height : max(200,view.bounds.height-40)
+        let dimensions = remoteSettings.dimensions(width:Int(initialWidth),height:Int(initialHeight))
+        o.width = Int32(dimensions.0); o.height = Int32(dimensions.1)
+        requestedSize = nil
         if o.proto == HB_RD_RDP {
             o.tls_hostname = cs(haddr)
             let dir = Vault.shared.dataDir
@@ -541,11 +584,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                 attributes: [.posixPermissions: 0o700])
             chmod(dir, 0o700)
             o.freerdp_config_dir = cs(dir)
-            let cw = Int(desktopView?.bounds.width ?? 0)
-            let ch = Int(desktopView?.bounds.height ?? 0) - 30
-            if cw > 0 && ch > 0 {
-                o.width = Int32(cw & ~1); o.height = Int32(ch & ~1)
-            }
+
             if let h = Vault.shared.get(hostId) {
                 o.cert_fp = cs(hb_obj_get_str(h, "rdp_cert_fp").str)
                 hb_obj_free(h)
@@ -559,7 +598,8 @@ final class DesktopTab: TermTab, ConnDelegate {
             return
         }
         rd = r
-        r.onEvent = { [weak self] ev in self?.rdEv(ev) }
+        r.setAudio(remoteSettings.audio && proto == "rdp")
+        r.onEvent = { [weak self,weak r] ev in guard let self, let r, self.rd === r, !self.dead else { return }; self.rdEv(ev) }
         canvas?.sess = r
         canvas?.frame(damaged: nil)
     }
@@ -568,12 +608,12 @@ final class DesktopTab: TermTab, ConnDelegate {
     private func startTunnel() {
         if ctl == nil {
             let c = ConnCtl(mode: .forward, hostId: viaId,
-                            window: view.window)
+                            window: popoutWindow ?? view.window)
             c.delegate = self
             ctl = c
         } else {
             ctl?.hostId = viaId
-            ctl?.window = view.window
+            ctl?.window = popoutWindow ?? view.window
         }
         ctl?.setForward(HB_PF_LOCAL,
             bindAddr: "127.0.0.1", bindPort: 0,
@@ -715,7 +755,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                 }
             }
         case HB_RD_EV_CLIPBOARD:
-            if let t = ev.text {
+            if remoteSettings.clipboard.receives, clipboardIsActive, let t = ev.text {
                 lastRemoteClip = t.str
                 let pb = NSPasteboard.general
                 pb.clearContents()
@@ -814,7 +854,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         openAlert = a
         let g = gen
         DialogRegistry.shared.present(alert: a, kind: "rd-prompt",
-                                      in: view.window) { [weak self] ok in
+                                      in: popoutWindow ?? view.window) { [weak self] ok in
             guard let self else { return }
             let u = code == 1 ? userF.stringValue : nil
             let p = pwF.stringValue
@@ -877,7 +917,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         let g = gen
         DialogRegistry.shared.present(alert: a,
             kind: changed ? "rd-cert-changed" : "rd-cert",
-            in: view.window) { [weak self] ok in
+            in: popoutWindow ?? view.window) { [weak self] ok in
             guard let self else { return }
             self.openAlert = nil
             guard self.gen == g, let rd = self.rd, !self.dead
@@ -946,6 +986,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         tunSess = nil
         let s = ctl?.stealSession()
         ctl?.cancel()
+        ctl?.delegate = nil; ctl = nil
         s?.onEvent = nil; s?.stopSource()
         if r != nil || s != nil {
             DispatchQueue.global(qos: .userInitiated).async {
@@ -957,6 +998,10 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     // ---------- 错误卡（linux show_error → connect view error） ----------
     private func showError(_ t: String, _ detail: String?) {
+        if popoutWindow != nil {
+            settingsModal?.dismiss(false); settingsModal = nil
+            restoreFromPopout()
+        }
         stopBackoff()
         dlogFinish("error", detail?.isEmpty == false ? detail : t)
         hideDisc()
@@ -990,12 +1035,8 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     // ---------- 剪贴板（linux maybe_send_clipboard） ----------
     private func maybeSendClipboard() {
-        guard let rd, connected, !viewOnly else { return }
+        guard let rd, connected, !viewOnly, remoteSettings.clipboard.sends, clipboardIsActive else { return }
         /* linux is_active：仅活动 tab 上传本地剪贴板 */
-        guard let w = view.window as? MainWindow,
-              w.selTab >= 0, w.selTab < w.tabs.count,
-              w.tabs[w.selTab] === self
-        else { return }
         let pb = NSPasteboard.general
         guard let txt = pb.string(forType: .string),
               txt != lastRemoteClip else { return }
@@ -1098,7 +1139,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     @objc private func discReconnect() { reconnectNow() }
     @objc private func discClose() { closeSelf() }
     @objc private func closeSelf() {
-        guard let w = view.window as? MainWindow,
+        guard let w = popoutOwner ?? view.window as? MainWindow,
               let i = w.tabs.firstIndex(where: { $0 === self })
         else { return }
         w.closeTab(i)
@@ -1236,11 +1277,17 @@ final class DesktopTab: TermTab, ConnDelegate {
         closeB.target = self; closeB.action = #selector(closeSelf)
         closeB.translatesAutoresizingMaskIntoConstraints = false
         closeB.setAccessibilityIdentifier("rd-close")
+        let settingsB = HBtn(L("远程桌面显示与转发"))
+        settingsB.target = self; settingsB.action = #selector(showRemoteSettings)
+        settingsB.translatesAutoresizingMaskIntoConstraints = false
+        settingsB.setAccessibilityIdentifier("rd-error-settings")
+        settingsB.heightAnchor.constraint(equalToConstant:32).isActive = true
+        settingsB.widthAnchor.constraint(equalToConstant:settingsB.intrinsicContentSize.width+28).isActive = true
         for button in [retryB, editB, closeB] {
             button.heightAnchor.constraint(equalToConstant: 32).isActive = true
             button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width + 28)).isActive = true
         }
-        [et, ed, retryB, editB, closeB].forEach { err.addSubview($0) }
+        [et, ed, settingsB, retryB, editB, closeB].forEach { err.addSubview($0) }
         errTitleL = et; errDetailL = ed; stageErrCard = err
         [tile, nameL, sub, steps, card, err].forEach { v.addSubview($0) }
         NSLayoutConstraint.activate([
@@ -1288,7 +1335,9 @@ final class DesktopTab: TermTab, ConnDelegate {
                                         constant: 12),
             ed.trailingAnchor.constraint(equalTo: err.trailingAnchor,
                                          constant: -12),
-            ed.bottomAnchor.constraint(equalTo: retryB.topAnchor, constant: -16),
+            ed.bottomAnchor.constraint(equalTo: settingsB.topAnchor, constant: -16),
+            settingsB.leadingAnchor.constraint(equalTo:ed.leadingAnchor),
+            settingsB.bottomAnchor.constraint(equalTo:retryB.topAnchor,constant:-8),
             retryB.leadingAnchor.constraint(equalTo: ed.leadingAnchor),
             retryB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
                                            constant: -16),
@@ -1321,18 +1370,20 @@ final class DesktopTab: TermTab, ConnDelegate {
         let dv = NSView()
         dv.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(dv)
-        NSLayoutConstraint.activate([
+        desktopConstraints = [
             dv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             dv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             dv.topAnchor.constraint(equalTo: view.topAnchor),
             dv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
+        ]
+        NSLayoutConstraint.activate(desktopConstraints)
         desktopView = dv
         dv.isHidden = true
         buildStageView()
 
         // 横幅（prototype .tunnel-banner：#10233c 底 + #1c3a5e 底边 + #7db8f2 文字）
         let bar = NSView()
+        remoteBar = bar
         bar.wantsLayer = true
         bar.layer?.hbBg = "rdBanner"
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -1427,11 +1478,20 @@ final class DesktopTab: TermTab, ConnDelegate {
                 .foregroundColor: Theme.RGBA(0xaebad4).color])
         discB.translatesAutoresizingMaskIntoConstraints = false
         discB.setAccessibilityIdentifier("rd-disconnect")
+        qPop.isHidden = true
+        let controls = [resolutionButton,depthButton,audioButton,clipboardButton,settingsButton,fullscreenButton]
+        for button in controls { button.applyTheme(TermTheme.for("harbor")) }
+        for button in [resolutionButton,depthButton,clipboardButton,settingsButton] { button.target = self; button.action = #selector(showRemoteSettings) }
+        audioButton.target = self; audioButton.action = #selector(toggleRemoteAudio)
+        fullscreenButton.target = self; fullscreenButton.action = #selector(toggleRemoteFullscreen)
+        for (button,id) in zip(controls,["rd-open-resolution","rd-open-color","rd-toggle-audio","rd-open-clipboard","rd-settings","rd-fullscreen"]) { button.setAccessibilityIdentifier(id) }
+        let actions = NSStackView(views: controls+[moreB,discB]); actions.spacing = 6; actions.alignment = .centerY
+        actions.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(actions)
         let labels = NSStackView(views: [lockI, bannerLbl, passHint, roPill, secLbl])
         labels.orientation = .horizontal; labels.alignment = .centerY; labels.spacing = 9
         labels.translatesAutoresizingMaskIntoConstraints = false
         bar.addSubview(labels)
-        [qPop, moreB, discB].forEach { bar.addSubview($0) }
+        bar.addSubview(qPop)
         // 画布区（prototype .desktop-wrap：#10141f + 18px 内边距）
         let wrap = NSView()
         wrap.wantsLayer = true
@@ -1454,6 +1514,10 @@ final class DesktopTab: TermTab, ConnDelegate {
         canvas = RdCanvasView()
         canvas.onPresentationChange = { [weak self] in self?.updateFrameSurface() }
         canvas.onModifiersChanged = { [weak self] flags in self?.refreshCapabilities(flags) }
+        canvas.onEscape = { [weak self] in
+            guard let window = self?.popoutWindow, window.attachedSheet == nil else { return false }
+            window.returnToTab(); return true
+        }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }
         scroll.documentView = canvas
@@ -1496,10 +1560,12 @@ final class DesktopTab: TermTab, ConnDelegate {
         discActions.spacing = 8; discActions.translatesAutoresizingMaskIntoConstraints = false
         [discLbl, discActions].forEach { discOv.addSubview($0) }
         wrap.addSubview(discOv)
+        barInsets = [bar.leadingAnchor.constraint(equalTo:dv.leadingAnchor),bar.trailingAnchor.constraint(equalTo:dv.trailingAnchor),bar.topAnchor.constraint(equalTo:dv.topAnchor)]
+        normalWrapTop = wrap.topAnchor.constraint(equalTo:bar.bottomAnchor)
+        fullscreenWrapTop = wrap.topAnchor.constraint(equalTo:dv.topAnchor)
+        scrollInsets = [scroll.leadingAnchor.constraint(equalTo:wrap.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:wrap.trailingAnchor),scroll.topAnchor.constraint(equalTo:wrap.topAnchor),scroll.bottomAnchor.constraint(equalTo:wrap.bottomAnchor)]
+        NSLayoutConstraint.activate(barInsets + scrollInsets + [normalWrapTop])
         NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: dv.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: dv.trailingAnchor),
-            bar.topAnchor.constraint(equalTo: dv.topAnchor),
             bar.heightAnchor.constraint(equalToConstant: 40),
             barLine.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             barLine.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
@@ -1507,30 +1573,17 @@ final class DesktopTab: TermTab, ConnDelegate {
             barLine.heightAnchor.constraint(equalToConstant: 1),
             labels.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
             labels.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            labels.trailingAnchor.constraint(equalTo: qPop.leadingAnchor, constant: -9),
-            discB.trailingAnchor.constraint(equalTo: bar.trailingAnchor,
-                                            constant: -14),
-            discB.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            discB.widthAnchor.constraint(equalToConstant: 52),
-            discB.heightAnchor.constraint(equalToConstant: 24),
-            moreB.trailingAnchor.constraint(equalTo:
-                discB.leadingAnchor, constant: -9),
-            moreB.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            moreB.widthAnchor.constraint(equalToConstant: 30),
-            qPop.trailingAnchor.constraint(equalTo:
-                moreB.leadingAnchor, constant: -9),
-            qPop.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            qPop.widthAnchor.constraint(equalToConstant: 80),
-            qPop.heightAnchor.constraint(equalToConstant: 25),
+            labels.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -9),
+            bannerLbl.widthAnchor.constraint(greaterThanOrEqualToConstant: 0),
+            actions.trailingAnchor.constraint(equalTo:bar.trailingAnchor,constant:-14),
+            actions.centerYAnchor.constraint(equalTo:bar.centerYAnchor),
+            moreB.widthAnchor.constraint(equalToConstant:30),
+            discB.widthAnchor.constraint(equalToConstant:52),
+            discB.heightAnchor.constraint(equalToConstant:24),
 
             wrap.leadingAnchor.constraint(equalTo: dv.leadingAnchor),
             wrap.trailingAnchor.constraint(equalTo: dv.trailingAnchor),
-            wrap.topAnchor.constraint(equalTo: bar.bottomAnchor),
             wrap.bottomAnchor.constraint(equalTo: dv.bottomAnchor),
-            scroll.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 18),
-            scroll.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -18),
-            scroll.topAnchor.constraint(equalTo: wrap.topAnchor, constant: 18),
-            scroll.bottomAnchor.constraint(equalTo: wrap.bottomAnchor, constant: -18),
             dim.leadingAnchor.constraint(equalTo: wrap.leadingAnchor),
             dim.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
             dim.topAnchor.constraint(equalTo: wrap.topAnchor),
@@ -1579,6 +1632,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
         canvas.needsDisplay = true
         updateFrameSurface()
+        scheduleRemoteResize()
     }
     private func updateFrameSurface() {
         guard let canvas, let canvasWrap, let frameSurface else { return }
@@ -1599,6 +1653,11 @@ final class DesktopTab: TermTab, ConnDelegate {
     var devState: String {
         let o: [String: Any] = [
             "proto": proto, "connected": connected,
+            "resolution": remoteSettings.resolution, "colorDepth": remoteSettings.colorDepth,
+            "audioBytes": rd?.rd.map { hb_rd_audio_bytes($0) } ?? 0,
+            "audio": remoteSettings.audio, "clipboard": remoteSettings.clipboard.rawValue,
+            "popout": popoutWindow != nil, "session": rd?.rd.map { String(describing:$0) } ?? "",
+            "requestedWidth": requestedSize?.0 ?? 0, "requestedHeight": requestedSize?.1 ?? 0,
             "boundPort": boundPort, "useTunnel": useTunnel,
             "via": viaName, "quality": quality, "activeQuality": activeQuality ?? -1,
             "qualityHint": qualityHint, "capabilities": secLbl?.stringValue ?? "",
@@ -1662,6 +1721,9 @@ final class DesktopTab: TermTab, ConnDelegate {
     override func kill() {
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
+        resizeWork?.cancel(); resizeWork = nil
+        settingsModal?.dismiss(false); settingsModal = nil
+        restoreFromPopout(activate:false)
         gen += 1
         stopBackoff()
         forceCloseOwnAlert()
@@ -1684,5 +1746,132 @@ final class DesktopTab: TermTab, ConnDelegate {
             }
         }
         super.kill()
+    }
+}
+
+extension DesktopTab {
+    private var clipboardIsActive: Bool {
+        if let popoutWindow { return popoutWindow.isKeyWindow && popoutWindow.attachedSheet == nil }
+        guard let window = view.window as? MainWindow, window.isKeyWindow,
+              window.tabs.indices.contains(window.selTab), window.tabs[window.selTab] === self else { return false }
+        return window.attachedSheet == nil
+    }
+    private func refreshRemoteControls() {
+        resolutionButton.setContent(remoteSettings.resolution == "auto" ? L("窗口最大") : remoteSettings.resolution == "custom" ? "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" : remoteSettings.resolution.replacingOccurrences(of:"x",with:"×"),icon:"monitor")
+        depthButton.setContent("\(remoteSettings.colorDepth)-bit")
+        audioButton.setContent(proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音") : L("静音"),icon:remoteSettings.audio && proto == "rdp" ? "volume" : "volumeOff")
+        audioButton.isEnabled = proto == "rdp"; audioButton.mode = remoteSettings.audio && proto == "rdp" ? .on : .plain
+        audioButton.toolTip = proto == "vnc" ? L("VNC 不支持音频转发") : L("声音转发")
+        clipboardButton.setContent(remoteSettings.clipboard.short,icon:"clipboard"); clipboardButton.mode = remoteSettings.clipboard == .none ? .plain : .share
+        clipboardButton.toolTip = remoteSettings.clipboard.label
+        fullscreenButton.setContent(popoutWindow == nil ? L("全屏") : L("退出全屏"),icon:popoutWindow == nil ? "focus" : "shrink")
+        settingsButton.toolTip = L("远程桌面显示与转发")
+    }
+    @discardableResult
+    func applyRemoteSettings(_ settings:RemoteDesktopSettings) -> Bool {
+        guard !dead, settings.isValid else { return false }
+        let reconnect = remoteSettings.colorDepth != settings.colorDepth && (connected || everConnected || stageErrCard?.isHidden == false)
+        let upload = !remoteSettings.clipboard.sends && settings.clipboard.sends
+        remoteSettings = settings; settingsLoaded = true
+        rd?.setClipboard(settings.clipboard); rd?.setAudio(settings.audio && proto == "rdp")
+        for (index,inset) in scrollInsets.enumerated() { inset.constant = settings.resolution == "auto" ? 0 : index%2 == 0 ? 18 : -18 }
+        refreshRemoteControls()
+        if reconnect {
+            stage(5,L("正在重新连接以应用色深设置")," ")
+            reconnectNow()
+        } else { scheduleRemoteResize() }
+        if upload { lastRemoteClip = ""; maybeSendClipboard() }
+        return true
+    }
+    @discardableResult
+    func saveRemoteDefaults() -> Bool {
+        guard !dead, let vault = Vault.shared.vault, let object = Vault.shared.get(hostId) else { return false }
+        defer { hb_obj_free(object) }
+        guard !hb_obj_tombstone(object), remoteSettings.isValid else { return false }
+        remoteSettings.write(object)
+        return hb_vault_put(vault,object) == HB_OK
+    }
+    private func scheduleRemoteResize() {
+        guard connected, !dead, let scroll else { return }
+        let size = remoteSettings.dimensions(width:Int(scroll.contentSize.width),height:Int(scroll.contentSize.height))
+        guard requestedSize?.0 != size.0 || requestedSize?.1 != size.1 else { return }
+        resizeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.dead, self.connected else { return }
+            self.requestedSize = size; self.rd?.requestSize(size.0,size.1)
+        }
+        resizeWork = work; DispatchQueue.main.asyncAfter(deadline:.now()+0.15,execute:work)
+    }
+    @objc private func toggleRemoteAudio() {
+        guard proto == "rdp" else { return }
+        var settings = remoteSettings; settings.audio.toggle(); _ = applyRemoteSettings(settings)
+    }
+    @objc private func showRemoteSettings() {
+        guard !dead, settingsModal == nil else { return }
+        let modal = HModal(title:String(format:L("远程桌面显示与转发 · %@"),hname),icon:"sliders")
+        let editor = RemoteSettingsEditor(session:true); editor.fill(remoteSettings,vnc:proto == "vnc")
+        modal.addBody(editor)
+        let height = editor.heightAnchor.constraint(equalToConstant:editor.requiredHeight); height.isActive = true
+        modal.addBody(vHintBox(L("设置应用于当前会话；色深调整会重新连接。分辨率需服务器支持，未支持时保留原画面并缩放适应。保存为主机默认后沿用正常 E2EE 同步。")))
+        let save = modal.addFootBtn(L("保存为主机默认"),id:"rd-save-defaults",onClick: { [weak self,weak modal] in
+            guard let self else { return }
+            if self.saveRemoteDefaults() { modal?.dismiss(true) }
+            else if let modal { OperationFeedback.info(L("无法保存远程桌面设置，请重试"),in:modal,kind:.err) }
+        })
+        let done = modal.addFootBtn(L("完成"),style:.primary,accept:true,id:"rd-settings-done")
+        editor.onChange = { [weak self,weak save,weak done] value in
+            save?.isEnabled = value != nil; done?.isEnabled = value != nil
+            if let value { _ = self?.applyRemoteSettings(value) }
+        }
+        editor.onResize = { [weak editor,weak modal] in height.constant = editor?.requiredHeight ?? 146; modal?.refitToContent() }
+        settingsModal = modal
+        modal.present(kind:"rd-settings",in:popoutWindow ?? view.window) { [weak self] _ in
+            self?.settingsModal = nil
+            if let self { self.canvas.window?.makeFirstResponder(self.canvas) }
+        }
+    }
+    @objc private func toggleRemoteFullscreen() {
+        if let popoutWindow { popoutWindow.returnToTab() }
+        else if connected { moveToPopout() }
+    }
+    func moveToPopout(present:Bool = true) {
+        guard !dead, popoutWindow == nil, connected || !present, settingsModal == nil else { return }
+        let window = RemoteDesktopWindow(screen:view.window?.screen ?? NSScreen.main,title:hname)
+        popoutOwner = view.window as? MainWindow
+        let placeholder = NSView(); placeholder.translatesAutoresizingMaskIntoConstraints = false
+        placeholder.wantsLayer = true; placeholder.layer?.hbBg = "rdBg"; view.addSubview(placeholder)
+        NSLayoutConstraint.activate([placeholder.leadingAnchor.constraint(equalTo:view.leadingAnchor),placeholder.trailingAnchor.constraint(equalTo:view.trailingAnchor),placeholder.topAnchor.constraint(equalTo:view.topAnchor),placeholder.bottomAnchor.constraint(equalTo:view.bottomAnchor)])
+        let label = NSTextField(labelWithString:L("当前会话已跳出全屏显示")); label.textColor = .white; label.font = .systemFont(ofSize:17,weight:.semibold)
+        let back = HBtn(L("返回窗口内显示"),style:.primary); back.setAccessibilityIdentifier("rd-return-to-tab")
+        back.onTap = { [weak window] in window?.returnToTab() }
+        let stack = NSStackView(views:[label,back]); stack.orientation = .vertical; stack.spacing = 16; stack.translatesAutoresizingMaskIntoConstraints = false; placeholder.addSubview(stack)
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo:placeholder.centerXAnchor),stack.centerYAnchor.constraint(equalTo:placeholder.centerYAnchor)])
+        remotePlaceholder = placeholder
+        NSLayoutConstraint.deactivate(desktopConstraints); desktopView.removeFromSuperview()
+        desktopView.translatesAutoresizingMaskIntoConstraints = true; desktopView.autoresizingMask = [.width,.height]
+        normalWrapTop.isActive = false; fullscreenWrapTop.isActive = true
+        for (index,inset) in barInsets.enumerated() { inset.constant = [14.0,-14.0,12.0][index] }
+        remoteBar.layer?.cornerRadius = 12
+        desktopView.addSubview(remoteBar,positioned:.above,relativeTo:canvasWrap)
+        window.contentView = desktopView; popoutWindow = window
+        window.onReturn = { [weak self] in self?.restoreFromPopout() }
+        refreshRemoteControls()
+        if present { window.makeKeyAndOrderFront(nil); window.makeFirstResponder(canvas); window.toggleFullScreen(nil) }
+    }
+    func restoreFromPopout(activate:Bool = true) {
+        guard let window = popoutWindow else { return }
+        let owner = popoutOwner ?? view.window as? MainWindow
+        popoutOwner = nil
+        window.onReturn = nil; window.delegate = nil; window.contentView = NSView()
+        desktopView.removeFromSuperview(); desktopView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(desktopView); NSLayoutConstraint.activate(desktopConstraints)
+        remotePlaceholder?.removeFromSuperview(); remotePlaceholder = nil
+        fullscreenWrapTop.isActive = false; normalWrapTop.isActive = true
+        barInsets.forEach { $0.constant = 0 }; remoteBar.layer?.cornerRadius = 0
+        popoutWindow = nil; window.close(); refreshRemoteControls(); layoutCanvas()
+        if activate {
+            owner?.selectTab(self)
+            view.window?.makeKeyAndOrderFront(nil); view.window?.makeFirstResponder(canvas)
+        }
     }
 }

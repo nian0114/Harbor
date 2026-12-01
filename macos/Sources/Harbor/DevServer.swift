@@ -1458,7 +1458,7 @@ final class DevServer {
     }
     private func cmdSnapshotScreen(_ path: String, notifications: Bool = false) -> String {
         guard #available(macOS 14.0, *) else { return "ERR macOS 14 required" }
-        guard let window = win, !path.isEmpty else { return "ERR no window" }
+        guard let window = (NSApp.keyWindow as? RemoteDesktopWindow) ?? win, !path.isEmpty else { return "ERR no window" }
         guard CGPreflightScreenCaptureAccess() else {
             _ = CGRequestScreenCaptureAccess()
             return "ERR screen-recording-permission-required"

@@ -1,0 +1,28 @@
+import XCTest
+import CHarbor
+@testable import HarborKit
+
+final class RemoteDesktopSettingsTests: XCTestCase {
+    func testLegacyDefaultsAndInvalidSyncedValuesRemainSafe() throws {
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        XCTAssertEqual(RemoteDesktopSettings.read(object),RemoteDesktopSettings())
+        hb_obj_set_str(object,"rd_resolution","invalid"); hb_obj_set_int(object,"rd_color_depth",123)
+        hb_obj_set_int(object,"rd_custom_width",Int64.max); hb_obj_set_int(object,"rd_custom_height",0)
+        hb_obj_set_str(object,"rd_clipboard","invalid")
+        XCTAssertEqual(RemoteDesktopSettings.read(object),RemoteDesktopSettings())
+    }
+    func testEveryClipboardDirectionAndCustomDisplayRoundTrips() throws {
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        for policy in RemoteDesktopSettings.Clipboard.allCases {
+            var value = RemoteDesktopSettings(); value.resolution = "custom"; value.customWidth = 1921; value.customHeight = 1081
+            value.colorDepth = 16; value.audio = false; value.clipboard = policy
+            value.write(object); XCTAssertEqual(RemoteDesktopSettings.read(object),value)
+            XCTAssertEqual(value.dimensions(width:1,height:1).0,1921)
+        }
+        XCTAssertTrue(RemoteDesktopSettings.Clipboard.a2b.sends); XCTAssertFalse(RemoteDesktopSettings.Clipboard.a2b.receives)
+        XCTAssertFalse(RemoteDesktopSettings.Clipboard.b2a.sends); XCTAssertTrue(RemoteDesktopSettings.Clipboard.b2a.receives)
+        XCTAssertFalse(RemoteDesktopSettings.Clipboard.none.sends); XCTAssertFalse(RemoteDesktopSettings.Clipboard.none.receives)
+        let auto = RemoteDesktopSettings().dimensions(width:1399,height:859)
+        XCTAssertEqual(auto.0,1398); XCTAssertEqual(auto.1,858)
+    }
+}

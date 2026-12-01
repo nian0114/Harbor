@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdatomic.h>
 
 typedef enum {
     RD_IN_POINTER,   /* x,y,buttons */
@@ -74,6 +75,10 @@ struct hb_rd {
 
     /* 后端私有 */
     void *be;
+    atomic_int clipboard_policy;
+    atomic_bool audio_enabled;
+    atomic_uint_fast64_t audio_bytes;
+    void *audio_queue; /* protected by in_mu; macOS AudioQueue */
 };
 
 /* rd.c 通用工具（worker 线程内调用） */
@@ -122,5 +127,10 @@ void hb__rd_rdp_destroy(hb_rd *rd);
 /* opts 深拷贝/释放 */
 bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o);
 void hb__rd_opts_free(hb_rd *rd);
+bool hb__rd_clip_send(hb_rd *rd);
+bool hb__rd_clip_receive(hb_rd *rd);
+#ifdef __APPLE__
+void hb__rd_audio_volume(hb_rd *rd); /* caller owns in_mu */
+#endif
 
 #endif

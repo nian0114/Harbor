@@ -55,6 +55,11 @@ const P = {
   battery: '<rect x="2.5" y="8" width="16.5" height="8" rx="2"/><path d="M21.8 10.8v2.4"/><rect x="5" y="10.4" width="9.5" height="3.2" rx=".8" fill="currentColor" stroke="none"/>',
   shield: '<path d="M12 3l7.8 2.9v5.9c0 4.8-3.3 7.7-7.8 8.9-4.5-1.2-7.8-4.1-7.8-8.9V5.9L12 3z"/><path d="m9 11.8 2.1 2.1 4-4.4"/>',
   plus: '<path d="M12 5.5v13M5.5 12h13"/>',
+  volume: '<path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>',
+  volumeOff: '<path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 6 6M22 9l-6 6"/>',
+  clipboard: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3.8A1.8 1.8 0 0 1 10.8 2h2.4A1.8 1.8 0 0 1 15 3.8V5M9 5h6"/>',
+  sliders: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/>',
+  shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
 };
 const I = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ""}</svg>`;
 const BRACES = '<span class="mono-ico">{ }</span>';
@@ -185,6 +190,10 @@ function closeTab(id, ev) {
   const i = S.tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
   const t = S.tabs[i];
+  if (t.remote && t.remote.fullscreen) {
+    t.remote.fullscreen = false;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  }
   (t.stageTimers || []).forEach(clearTimeout);
   (t.panes || [t.sess]).forEach((s) => s && s.timers && s.timers.forEach(clearTimeout));
   S.tabs.splice(i, 1);
@@ -683,20 +692,80 @@ function renderTerminalTransition(tab) {
   setTimeout(() => previous.remove(), 460);
 }
 
+const REMOTE_RES_OPTS = [
+  ["auto", "自适应（当前窗口最大）"],
+  ["1280x720", "1280 × 720 (HD)"],
+  ["1440x900", "1440 × 900"],
+  ["1920x1080", "1920 × 1080 (FHD)"],
+  ["2560x1440", "2560 × 1440 (2K)"],
+  ["custom", "自定义分辨率"],
+];
+const REMOTE_COLOR_OPTS = [
+  ["32", "真彩色 (32-bit)"],
+  ["24", "增强色 (24-bit)"],
+  ["16", "高彩色 (16-bit)"],
+  ["8", "低带宽 (8-bit)"],
+];
+const REMOTE_CLIP_OPTS = [
+  ["both", "双向转发 (A↔B)", "A↔B"],
+  ["a2b", "本地 → 远端 (A→B)", "A→B"],
+  ["b2a", "远端 → 本地 (B→A)", "B→A"],
+  ["none", "不转发", "关"],
+];
+
+function defaultRemoteCfg(host) {
+  const c = (host && host.remoteCfg) || {};
+  return {
+    resolution: c.resolution || "auto",
+    customW: +c.customW || 1600,
+    customH: +c.customH || 900,
+    colorDepth: String(c.colorDepth || "32"),
+    audio: c.audio !== undefined ? !!c.audio : true,
+    clipboard: c.clipboard || "both",
+    fullscreen: false,
+  };
+}
+
+function ensureRemoteCfg(tab) {
+  if (!tab.remote) tab.remote = defaultRemoteCfg(tab.host);
+  return tab.remote;
+}
+
+function remoteClipShort(v) {
+  const item = REMOTE_CLIP_OPTS.find((x) => x[0] === v);
+  return item ? item[2] : "A↔B";
+}
+
+function remoteClipFull(v) {
+  const item = REMOTE_CLIP_OPTS.find((x) => x[0] === v);
+  return item ? item[1] : "双向转发 (A↔B)";
+}
+
+function remoteResText(cfg, isFs) {
+  if (cfg.resolution === "auto") {
+    const w = isFs ? window.innerWidth : Math.max(800, Math.round((($("#appBody")?.clientWidth) || 960)));
+    const h = isFs ? window.innerHeight : Math.max(480, Math.round((($("#appBody")?.clientHeight) || 600) - 42));
+    return `${isFs ? "全屏最大" : "窗口最大"} (${w}×${h})`;
+  }
+  if (cfg.resolution === "custom") return `${cfg.customW}×${cfg.customH}`;
+  return cfg.resolution.replace("x", "×");
+}
+
 function openRemote(host, morph = false) {
   const via = hostById(host.via);
   const localPort = host.type === "rdp" ? 53389 : 55901;
   const current = tabById(S.activeTab);
   const fromNewTab = morph && current?.type === "new";
-  const tab = fromNewTab ? current : { id: nid("t"), type: "remote", title: host.name, icon: osIco[host.os], host, via, localPort, tunnelReady: false };
+  const remote = defaultRemoteCfg(host);
+  const tab = fromNewTab ? current : { id: nid("t"), type: "remote", title: host.name, icon: osIco[host.os], host, via, localPort, tunnelReady: false, remote };
   let previous = null;
   if (fromNewTab) {
     previous = captureViewLayer();
-    Object.assign(tab, { type: "remote", title: host.name, icon: osIco[host.os], host, via, localPort, tunnelReady: false, justAdded: false });
+    Object.assign(tab, { type: "remote", title: host.name, icon: osIco[host.os], host, via, localPort, tunnelReady: false, remote, justAdded: false });
   } else S.tabs.push(tab);
   switchTab(tab.id);
   restoreViewLayer(previous);
-  setTimeout(() => { tab.tunnelReady = true; S.logs.unshift({ date: "2026-11-17 " + now(), user: host.user || "—", host: host.name, proto: host.type.toUpperCase() + "/Tunnel", result: "成功", dur: "进行中", saved: false }); if (S.activeTab === tab.id) render(); }, 1400);
+  setTimeout(() => { tab.tunnelReady = true; S.logs.unshift({ date: "2026-11-17 " + now(), user: host.user || "—", host: host.name, proto: host.type.toUpperCase() + (via ? "/Tunnel" : ""), result: "成功", dur: "进行中", saved: false }); if (S.activeTab === tab.id) render(); }, 1400);
 }
 
 function openWorkspace(morph = false) {
@@ -864,6 +933,7 @@ function render() {
   }
   else if (tab.type === "remote") { body.innerHTML = remoteView(tab); scrollDw(); }
   updateBell();
+  renderRemoteFullscreen();
 }
 
 function focusTerminal() {
@@ -1376,14 +1446,43 @@ function mountSession(sess) {
 }
 
 /* ---------- remote (VNC/RDP) ---------- */
+function remoteDesktopCanvas(tab, isFs) {
+  const h = tab.host;
+  const isRdp = h.type === "rdp";
+  const cfg = ensureRemoteCfg(tab);
+  const prompt = isRdp ? "PS C:\\Users\\nian> " : "nian@lab:~$ ";
+  const bodyHtml = tab.rout.map((l) => esc(l)).join("<br>") + (tab.rout.length ? "<br>" : "") +
+    esc(prompt) + esc(tab.rbuf.slice(0, tab.rpos)) + '<span class="rcur">█</span>' + esc(tab.rbuf.slice(tab.rpos));
+  let resStyle = "";
+  let fitMax = cfg.resolution === "auto";
+  if (!fitMax) {
+    const [rw, rh] = cfg.resolution === "custom" ? [cfg.customW, cfg.customH] : cfg.resolution.split("x").map(Number);
+    resStyle = `style="aspect-ratio:${rw}/${rh}"`;
+  }
+  return `<div class="desktop-wrap ${fitMax ? "fit-max" : ""}" tabindex="0" onkeydown="A.remoteKey(event,'${tab.id}')" title="点击桌面后可直接键入命令">
+    <div class="desktop ${isRdp ? "" : "vnc"} ${fitMax ? "fit-max" : ""}" data-depth="${esc(cfg.colorDepth)}" ${resStyle}>
+      <div class="desk-area">
+        <div class="desk-res-badge">${esc(remoteResText(cfg, isFs))} · ${esc(cfg.colorDepth)}-bit · ${cfg.audio ? "声音开" : "静音"} · 剪贴板 ${esc(remoteClipShort(cfg.clipboard))}</div>
+        <div class="desk-icon" style="left:3%;top:5%" ondblclick="A.toastInfo('回收站已打开（演示）')"><span class="di">${I("trash", "lg")}</span>回收站</div>
+        <div class="desk-icon" style="left:3%;top:26%" ondblclick="A.toastInfo('projects 已打开（演示）')"><span class="di">${I("folder", "lg")}</span>projects</div>
+        <div class="desk-icon" style="left:3%;top:47%" ondblclick="A.toastInfo('此电脑已打开（演示）')"><span class="di">${I("monitor", "lg")}</span>此电脑</div>
+        <div class="desk-win"><div class="dw-head">${isRdp ? `${I("win", "sm")} Windows PowerShell` : `${I("terminal", "sm")} xterm — lab`}<span style="margin-left:auto">— ▢ ✕</span></div>
+          <div class="dw-body" id="${isFs ? "dwBodyFs" : "dwBody"}">${bodyHtml}</div></div>
+        ${tab.startMenu ? `<div class="start-menu">${[["电源", I("plug")], ["设置", I("wand")], ["文件资源管理器", I("folder")], [isRdp ? "PowerShell" : "xterm", I("terminal")]].map(([n, ic]) => `<button onclick="A.toastInfo('${n} 已打开（演示）');A.remoteKeyBtn('${tab.id}','esc')">${ic} ${n}</button>`).join("")}</div>` : ""}
+      </div>
+      <div class="desk-taskbar"><span class="tb-start" style="cursor:pointer" onclick="A.remoteKeyBtn('${tab.id}','win')">${isRdp ? I("win") : I("asterisk")}</span><span>${I("search")}</span><span>${I("folder")}</span><span>${I("globe")}</span><span class="spacer"></span><span>ENG</span><span>${I(cfg.audio ? "volume" : "volumeOff", "sm")}</span><span>${I("wifi")} ${I("battery")}</span><span>${now()}</span></div>
+    </div>
+  </div>`;
+}
+
 function remoteView(tab) {
   const h = tab.host;
   if (!tab.tunnelReady) {
-    return `<div class="connect-wrap"><div class="connect-head"><div class="os-ico ${h.os}">${osIco[h.os]}</div>
-      <div><div style="font-weight:700">${esc(h.name)}</div><div style="color:var(--text-3);font-size:12px">${h.type.toUpperCase()} · 经由 SSH 隧道</div></div></div>
-      <div class="connect-log"><div>${I("link", "sm")} 建立 SSH 连接 ${esc(tab.via.name)}…</div><div>${I("key", "sm")} publickey 认证成功</div>
-      <div>${I("fwd", "sm")} 开通 Local 转发 127.0.0.1:${tab.localPort} → 127.0.0.1:${h.port}（目标回环）…</div>
-      <div>${I("monitor", "sm")} ${h.type.toUpperCase()} 握手中…</div></div></div>`;
+    return `<div class="connect-wrap"><div class="connect-panel"><div class="connect-head"><div class="os-ico ${h.os}">${osIco[h.os]}</div>
+      <div class="connect-identity"><div class="h-name">${esc(h.name)}</div><div class="h-sub">${h.type.toUpperCase()} · ${tab.via ? "经由 SSH 隧道" : `${esc(h.addr || h.name)}:${h.port}`}</div></div></div>
+      <div class="connect-log">${tab.via ? `<div>${I("link", "sm")} 建立 SSH 连接 ${esc(tab.via.name)}…</div><div>${I("key", "sm")} publickey 认证成功</div>
+      <div>${I("fwd", "sm")} 开通 Local 转发 127.0.0.1:${tab.localPort} → 127.0.0.1:${h.port}（目标回环）…</div>` : `<div>${I("link", "sm")} 直连 ${esc(h.addr || h.name)}:${h.port}…</div>`}
+      <div>${I("monitor", "sm")} ${h.type.toUpperCase()} 握手中…</div></div></div></div>`;
   }
   const isRdp = h.type === "rdp";
   if (!tab.rout) {
@@ -1392,33 +1491,97 @@ function remoteView(tab) {
       : ["nian@lab:~$ systemctl status vncserver", "● vncserver@:1.service - TigerVNC", "   Active: active (running)", "   Listen: 127.0.0.1:5901 (loopback only)"];
     tab.rbuf = ""; tab.rpos = 0; tab.rhist = []; tab.rhi = 0; tab.rmod = null; tab.startMenu = false;
   }
-  if (!tab.quality) tab.quality = "均衡";
-  const prompt = isRdp ? "PS C:\\Users\\nian> " : "nian@lab:~$ ";
-  const bodyHtml = tab.rout.map((l) => esc(l)).join("<br>") + (tab.rout.length ? "<br>" : "") +
-    esc(prompt) + esc(tab.rbuf.slice(0, tab.rpos)) + '<span class="rcur">█</span>' + esc(tab.rbuf.slice(tab.rpos));
+  const cfg = ensureRemoteCfg(tab);
+  if (cfg.fullscreen) {
+    return `<div class="remote-view remote-popout-placeholder">
+      <div class="empty" style="color:#9fb0cc"><div class="e-ico" style="background:#1a2338;color:#6cb8ff">${I("monitor", "lg")}</div>
+      <div class="e-title" style="color:#e8eefc">${esc(h.name)} 已跳出全屏显示</div>
+      <div class="e-sub" style="color:#8b96ad">当前会话正在独立全屏窗口中运行（${esc(remoteResText(cfg, true))} · ${esc(cfg.colorDepth)}-bit）</div>
+      <button class="btn primary" style="margin-top:8px" onclick="A.remoteToggleFullscreen('${tab.id}')">${I("shrink", "sm")} 返回窗口内显示</button></div>
+    </div>`;
+  }
   return `<div class="remote-view">
-    <div class="tunnel-banner">${I("lock", "sm")} 经由 <b>&nbsp;${esc(tab.via.user)}@${esc(tab.via.name)}&nbsp;</b> SSH 隧道 · 127.0.0.1:${tab.localPort} → 目标 127.0.0.1:${h.port} · 目标服务未暴露公网
+    <div class="tunnel-banner">${I("lock", "sm")} <span class="tb-route">${tab.via ? `经由 <b>${esc(tab.via.user)}@${esc(tab.via.name)}</b> 隧道 · 127.0.0.1:${tab.localPort} → 127.0.0.1:${h.port}` : `${h.type.toUpperCase()} · ${esc(h.addr || h.name)}:${h.port}`}</span>
       <span class="spacer"></span>
-      ${tab.rmod ? `<span class="pill on"><span class="dot"></span>${tab.rmod.toUpperCase()}</span>` : `<span>${isRdp ? "NLA ✓ · 剪贴板双向 ✓" : "Tight 编码"}</span>`}
-      <select class="qsel" name="opt" title="画质档位" onchange="A.rdpQuality('${tab.id}',this.value)">
-        ${["流畅", "均衡", "高清"].map((q) => `<option ${tab.quality === q ? "selected" : ""}>${q}</option>`).join("")}</select>
-      <button class="tbtn" onclick="A.closeTab('${tab.id}')">断开</button></div>
-    <div class="desktop-wrap" tabindex="0" onkeydown="A.remoteKey(event,'${tab.id}')" title="点击桌面后可直接键入命令">
-      <div class="desktop ${isRdp ? "" : "vnc"}">
-      <div class="desk-area">
-        <div class="desk-icon" style="left:3%;top:5%" ondblclick="A.toastInfo('回收站已打开（演示）')"><span class="di">${I("trash", "lg")}</span>回收站</div>
-        <div class="desk-icon" style="left:3%;top:26%" ondblclick="A.toastInfo('projects 已打开（演示）')"><span class="di">${I("folder", "lg")}</span>projects</div>
-        <div class="desk-icon" style="left:3%;top:47%" ondblclick="A.toastInfo('此电脑已打开（演示）')"><span class="di">${I("monitor", "lg")}</span>此电脑</div>
-        <div class="desk-win"><div class="dw-head">${isRdp ? `${I("win", "sm")} Windows PowerShell` : `${I("terminal", "sm")} xterm — lab`}<span style="margin-left:auto">— ▢ ✕</span></div>
-          <div class="dw-body" id="dwBody">${bodyHtml}</div></div>
-        ${tab.startMenu ? `<div class="start-menu">${[["电源", I("plug")], ["设置", I("wand")], ["文件资源管理器", I("folder")], [isRdp ? "PowerShell" : "xterm", I("terminal")]].map(([n, ic]) => `<button onclick="A.toastInfo('${n} 已打开（演示）');A.remoteKeyBtn('${tab.id}','esc')">${ic} ${n}</button>`).join("")}</div>` : ""}
-      </div>
-      <div class="desk-taskbar"><span class="tb-start" style="cursor:pointer" onclick="A.remoteKeyBtn('${tab.id}','win')">${isRdp ? I("win") : I("asterisk")}</span><span>${I("search")}</span><span>${I("folder")}</span><span>${I("globe")}</span><span class="spacer"></span><span>ENG</span><span>${I("wifi")} ${I("battery")}</span><span>${now()}</span></div>
-    </div></div>
+      ${tab.rmod ? `<span class="pill on"><span class="dot"></span>${tab.rmod.toUpperCase()}</span>` : ""}
+      <button class="tbtn" type="button" title="分辨率与显示设置" onclick="A.remoteSettings('${tab.id}')">${I("monitor", "sm")} ${cfg.resolution === "auto" ? "窗口最大" : esc(cfg.resolution === "custom" ? `${cfg.customW}×${cfg.customH}` : cfg.resolution.replace("x", "×"))}</button>
+      <button class="tbtn" type="button" title="颜色质量" onclick="A.remoteSettings('${tab.id}')">${esc(cfg.colorDepth)}-bit</button>
+      <button class="tbtn ${cfg.audio ? "on" : ""}" type="button" title="${cfg.audio ? "声音转发已开启，点击静音" : "声音未转发，点击开启"}" onclick="A.remoteToggleAudio('${tab.id}')">${I(cfg.audio ? "volume" : "volumeOff", "sm")} ${cfg.audio ? "声音" : "静音"}</button>
+      <button class="tbtn ${cfg.clipboard !== "none" ? "share-on" : ""}" type="button" title="剪贴板策略：${esc(remoteClipFull(cfg.clipboard))}" onclick="A.remoteSettings('${tab.id}')">${I("clipboard", "sm")} ${esc(remoteClipShort(cfg.clipboard))}</button>
+      <button class="tbtn" type="button" title="跳出当前窗口全屏" onclick="A.remoteToggleFullscreen('${tab.id}')">${I("focus", "sm")} 全屏</button>
+      <button class="tbtn" type="button" onclick="A.closeTab('${tab.id}')">断开</button></div>
+    ${remoteDesktopCanvas(tab, false)}
     <div class="virtual-keys"><span class="vk-label">辅助键：</span>
       ${[["esc", "Esc"], ["ctrl", "Ctrl"], ["alt", "Alt"], ["win", "⊞ Win"], ["tab", "Tab"], ["back", "⌫"], ["up", "↑"], ["down", "↓"], ["left", "←"], ["right", "→"], ["enter", "⏎"]].map(([k, l]) => `<button class="vk ${tab.rmod === k ? "on" : ""}" onclick="A.remoteKeyBtn('${tab.id}','${k}')">${l}</button>`).join("")}
       <span style="color:#64718c;font-size:11px;margin-left:auto">单指=移动/点击 · 双指=缩放 · 长按=右键</span></div>
   </div>`;
+}
+
+function renderRemoteFullscreen() {
+  let root = $("#remoteFullscreenRoot");
+  const fsTab = S.tabs.find((t) => t.type === "remote" && t.tunnelReady && t.remote && t.remote.fullscreen);
+  document.body.classList.toggle("remote-fs-open", !!fsTab);
+  if (!fsTab) {
+    if (root) { root.hidden = true; root.innerHTML = ""; }
+    return;
+  }
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "remoteFullscreenRoot";
+    root.className = "remote-fs-root";
+    document.body.appendChild(root);
+  }
+  const cfg = ensureRemoteCfg(fsTab);
+  root.hidden = false;
+  root.innerHTML = `<div class="remote-fs-shell">
+    <div class="remote-fs-bar">
+      <span class="rfs-host">${osIco[fsTab.host.os]} <b>${esc(fsTab.host.name)}</b></span>
+      <span class="rfs-sep"></span>
+      <button class="tbtn" type="button" onclick="A.remoteSettings('${fsTab.id}')">${I("sliders", "sm")} ${esc(remoteResText(cfg, true))} · ${esc(cfg.colorDepth)}-bit</button>
+      <button class="tbtn ${cfg.audio ? "on" : ""}" type="button" onclick="A.remoteToggleAudio('${fsTab.id}')">${I(cfg.audio ? "volume" : "volumeOff", "sm")} ${cfg.audio ? "声音开" : "不转发"}</button>
+      <button class="tbtn ${cfg.clipboard !== "none" ? "share-on" : ""}" type="button" onclick="A.remoteSettings('${fsTab.id}')">${I("clipboard", "sm")} ${esc(remoteClipShort(cfg.clipboard))}</button>
+      <button class="tbtn rfs-exit" type="button" onclick="A.remoteToggleFullscreen('${fsTab.id}')">${I("shrink", "sm")} 退出全屏 (Esc)</button>
+    </div>
+    ${remoteDesktopCanvas(fsTab, true)}
+  </div>`;
+  const dw = $("#dwBodyFs");
+  if (dw) dw.scrollTop = dw.scrollHeight;
+}
+
+function remoteSettingsModal(tid) {
+  const tab = tabById(tid);
+  if (!tab || tab.type !== "remote") return;
+  const cfg = ensureRemoteCfg(tab);
+  modal(`<div class="modal"><div class="modal-head"><h3>${I("sliders")} 远程桌面显示与转发 · ${esc(tab.host.name)}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+    <div class="modal-body">
+      <div class="field"><label>分辨率（默认当前窗口最大）</label>
+        <select id="rmRes" name="opt" onchange="A.remoteSetOpt('${tid}','resolution',this.value)">
+          ${REMOTE_RES_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.resolution === v ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+      </div>
+      <div id="rmCustomRow" class="field-row" style="display:${cfg.resolution === "custom" ? "flex" : "none"}">
+        <div class="field"><label>宽度 (px)</label><input type="number" id="rmCustomW" min="640" max="5120" value="${cfg.customW}" onchange="A.remoteSetCustomRes('${tid}')"></div>
+        <div class="field"><label>高度 (px)</label><input type="number" id="rmCustomH" min="480" max="2880" value="${cfg.customH}" onchange="A.remoteSetCustomRes('${tid}')"></div>
+      </div>
+      <div class="field"><label>颜色质量</label>
+        <select id="rmColor" name="opt" onchange="A.remoteSetOpt('${tid}','colorDepth',this.value)">
+          ${REMOTE_COLOR_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.colorDepth === v ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+      </div>
+      <div class="check-row"><div class="cr-label"><b>声音转发</b><span class="cr-sub">开启后将远端桌面音频实时转发到本机播放</span></div>
+        <label class="switch green"><input type="checkbox" name="opt" ${cfg.audio ? "checked" : ""} onchange="A.remoteSetOpt('${tid}','audio',this.checked)"><span class="sl"></span></label>
+      </div>
+      <div class="field"><label>剪贴板转发方向</label>
+        <div class="clip-dir-grid" role="radiogroup" aria-label="剪贴板转发方向">
+          ${REMOTE_CLIP_OPTS.map(([v, l]) => `<button type="button" class="clip-dir-btn ${cfg.clipboard === v ? "active" : ""}" onclick="A.remoteSetOpt('${tid}','clipboard','${v}')">${l}</button>`).join("")}
+        </div>
+      </div>
+      <div class="hintbox">以上设置即时生效于当前会话；点击下方“保存为主机默认”可随账号经 E2EE 同步。</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="A.remoteSaveDefaults('${tid}')">保存为主机默认</button>
+      <button class="btn primary" type="button" onclick="A.closeModal()">完成</button>
+    </div></div>`);
 }
 
 function scrollDw() { const dw = $("#dwBody"); if (dw) dw.scrollTop = dw.scrollHeight; }
@@ -1644,12 +1807,13 @@ function renderAndroid() {
     tab.workspaceEnter = false;
     body.innerHTML = aWorkspace(tab, entering); tab.panes.forEach(mountSession);
   } else if (tab.type === "remote") {
-    body.innerHTML = aBar(esc(tab.host.name), { back: true, actions: bellAction() }) +
+    body.innerHTML = aBar(esc(tab.host.name), { back: true, actions: `<button class="icon-btn" onclick="A.remoteSettings('${tab.id}')" title="显示与转发设置">${I("sliders", "md")}</button>` + bellAction() }) +
       `<div class="a-scroll" style="padding:0;background:#10141f">${remoteView(tab)}</div>`;
     scrollDw();
   }
   renderPhoneNav();
   updateBell();
+  renderRemoteFullscreen();
 }
 
 function renderPhoneNav() {
@@ -1802,6 +1966,7 @@ function newHostModal() { hostForm(null); }
 
 function hostForm(h) {
   const t = h ? h.type : "ssh";
+  const rc = defaultRemoteCfg(h);
   modal(`<div class="modal"><div class="modal-head"><h3>${h ? "编辑主机" : "New host"}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
     <div class="modal-body">
       <input type="hidden" id="nhId" value="${h ? h.id : ""}">
@@ -1816,7 +1981,24 @@ function hostForm(h) {
       <div class="field"><label>跳板机 (ProxyJump / 隧道)</label><select id="nhJump" name="opt"><option value="无">无</option>${S.hosts.filter((x) => x.type === "ssh" && (!h || x.id !== h.id)).map((x) => `<option value="${x.id}" ${h && h.via === x.id ? "selected" : ""}>${x.user}@${x.name}</option>`).join("")}</select></div>
       <div id="nhTunnel" style="display:${t === "rdp" || t === "vnc" ? "block" : "none"}"><div class="check-row"><div class="cr-label"><b>通过 SSH 隧道连接（回环穿透）</b>
         <span class="cr-sub">目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立 Local 转发</span></div>
-        <label class="switch"><input type="checkbox" name="opt" id="nhTunOn" checked><span class="sl"></span></label></div></div>
+        <label class="switch"><input type="checkbox" name="opt" id="nhTunOn" checked><span class="sl"></span></label></div>
+        <div class="field-row" style="margin-top:8px">
+          <div class="field"><label>默认分辨率</label><select id="nhRes" name="opt" onchange="$('#nhCustomResRow').style.display=this.value==='custom'?'flex':'none'">
+            ${REMOTE_RES_OPTS.map(([v, l]) => `<option value="${v}" ${rc.resolution === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <div class="field"><label>颜色质量</label><select id="nhColor" name="opt">
+            ${REMOTE_COLOR_OPTS.map(([v, l]) => `<option value="${v}" ${rc.colorDepth === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        </div>
+        <div id="nhCustomResRow" class="field-row" style="display:${rc.resolution === "custom" ? "flex" : "none"}">
+          <div class="field"><label>自定义宽度 (px)</label><input type="number" id="nhCustomW" min="640" max="5120" value="${rc.customW}"></div>
+          <div class="field"><label>自定义高度 (px)</label><input type="number" id="nhCustomH" min="480" max="2880" value="${rc.customH}"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>剪贴板转发</label><select id="nhClip" name="opt">
+            ${REMOTE_CLIP_OPTS.map(([v, l]) => `<option value="${v}" ${rc.clipboard === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <div class="field"><label>声音转发</label><select id="nhAudio" name="opt">
+            <option value="on" ${rc.audio ? "selected" : ""}>转发声音</option><option value="off" ${!rc.audio ? "selected" : ""}>不转发</option></select></div>
+        </div>
+      </div>
       <div class="hintbox">保存后凭据将经 E2EE 同步到你的所有设备（FR-11）。</div>
     </div>
     <div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.saveHost()">保存</button></div></div>`);
@@ -1976,11 +2158,19 @@ window.A = {
     const group = $("#nhGroup").value;
     const jump = $("#nhJump").value;
     const tun = (t === "rdp" || t === "vnc") && $("#nhTunOn").checked && jump !== "无";
+    const remoteCfg = (t === "rdp" || t === "vnc") ? {
+      resolution: $("#nhRes")?.value || "auto",
+      customW: Math.max(640, +($("#nhCustomW")?.value || 1600)),
+      customH: Math.max(480, +($("#nhCustomH")?.value || 900)),
+      colorDepth: $("#nhColor")?.value || "32",
+      audio: ($("#nhAudio")?.value || "on") === "on",
+      clipboard: $("#nhClip")?.value || "both",
+    } : undefined;
     const name = alias || addr;
     const sub = t === "local" ? "本机 shell · zsh" : tun ? `${t} · 经由 ${hostById(jump).name} 隧道` : t !== "ssh" ? `${t}, ${user}` : undefined;
     if (id && hostById(id)) {
       const h = hostById(id);
-      Object.assign(h, { name, user, port, type: t, group: group || undefined, via: tun ? jump : undefined, sub });
+      Object.assign(h, { name, user, port, type: t, group: group || undefined, via: tun ? jump : undefined, sub, remoteCfg });
       h.addr = t === "ssh" || t === "local" ? undefined : addr;
       h.os = t === "ssh" ? (h.os === "ubuntu" ? "ubuntu" : "generic") : t;
       closeModal(); render();
@@ -1990,6 +2180,7 @@ window.A = {
       if (t !== "ssh" && t !== "local") h.addr = addr;
       if (tun) h.via = jump;
       if (sub) h.sub = sub;
+      if (remoteCfg) h.remoteCfg = remoteCfg;
       S.hosts.push(h);
       const editTid = A._editingConnectTab;
       A._editingConnectTab = null;
@@ -2367,9 +2558,20 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (S.pal) closeModal(); else palette(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "t" && !isAndroid()) { e.preventDefault(); openNewTab(); }
   if (e.key === "Escape") {
+    const fsTab = S.tabs.find((t) => t.type === "remote" && t.remote && t.remote.fullscreen);
+    if (fsTab && $("#modalRoot").hidden) {
+      A.remoteToggleFullscreen(fsTab.id);
+      return;
+    }
     const cur = tabById(S.activeTab);
     if (cur && cur.splitOpen) { cur.splitOpen = false; syncSplitMenu(cur); }
     closeModal(); closeNotifPanel(); closeMenu();
+  }
+});
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) {
+    const fsTab = S.tabs.find((t) => t.type === "remote" && t.remote && t.remote.fullscreen);
+    if (fsTab) { fsTab.remote.fullscreen = false; render(); }
   }
 });
 
@@ -2879,6 +3081,74 @@ Object.assign(A, {
   },
   palRun(i) { const it = palItems()[i]; closeModal(); if (it) it.fn(); },
   /* remote desktop */
+  remoteSettings(tid) { remoteSettingsModal(tid); },
+  remoteSetOpt(tid, k, v) {
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const cfg = ensureRemoteCfg(t);
+    cfg[k] = v;
+    if (k === "resolution") {
+      const row = $("#rmCustomRow");
+      if (row) row.style.display = v === "custom" ? "flex" : "none";
+      toastInfo(`分辨率已切换：${remoteResText(cfg, cfg.fullscreen)}`);
+    } else if (k === "colorDepth") {
+      const label = REMOTE_COLOR_OPTS.find((x) => x[0] === v)?.[1] || `${v}-bit`;
+      toastInfo(`颜色质量已切换：${label}`);
+    } else if (k === "audio") {
+      toastInfo(v ? "声音转发已开启" : "声音转发已关闭（不转发）");
+    } else if (k === "clipboard") {
+      toastInfo(`剪贴板转发：${remoteClipFull(v)}`);
+      document.querySelectorAll(".clip-dir-btn").forEach((b, idx) => b.classList.toggle("active", REMOTE_CLIP_OPTS[idx]?.[0] === v));
+    }
+    render();
+  },
+  remoteSetCustomRes(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const cfg = ensureRemoteCfg(t);
+    cfg.customW = Math.min(5120, Math.max(640, +($("#rmCustomW")?.value || 1600)));
+    cfg.customH = Math.min(2880, Math.max(480, +($("#rmCustomH")?.value || 900)));
+    render();
+    toastInfo(`自定义分辨率已应用：${cfg.customW}×${cfg.customH}`);
+  },
+  remoteToggleAudio(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const cfg = ensureRemoteCfg(t);
+    cfg.audio = !cfg.audio;
+    render();
+    toastInfo(cfg.audio ? "声音转发已开启" : "声音转发已关闭（不转发）");
+  },
+  remoteToggleFullscreen(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const cfg = ensureRemoteCfg(t);
+    cfg.fullscreen = !cfg.fullscreen;
+    render();
+    if (cfg.fullscreen) {
+      const root = $("#remoteFullscreenRoot");
+      if (root && root.requestFullscreen) root.requestFullscreen().catch(() => {});
+      toastInfo("已跳出窗口全屏 · 按 Esc 或点击顶部按钮退出");
+    } else {
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      toastInfo("已退出全屏，返回标签页视图");
+    }
+  },
+  remoteSaveDefaults(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const cfg = ensureRemoteCfg(t);
+    t.host.remoteCfg = {
+      resolution: cfg.resolution,
+      customW: cfg.customW,
+      customH: cfg.customH,
+      colorDepth: cfg.colorDepth,
+      audio: cfg.audio,
+      clipboard: cfg.clipboard,
+    };
+    closeModal();
+    toastInfo(`已将当前显示与转发配置保存为 ${t.host.name} 默认值（E2EE 同步）`);
+  },
   rdpQuality(tid, v) {
     const t = tabById(tid);
     if (!t) return;

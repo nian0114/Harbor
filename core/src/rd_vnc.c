@@ -119,7 +119,7 @@ static rfbBool vnc_malloc_fb(rfbClient *client)
     hb_rd *rd = rfbClientGetClientData(client, (void *)vnc_get_password);
     rd_vnc *be = beptr(rd);
     uint8_t *nb = realloc(client->frameBuffer,
-                          (size_t)client->width * client->height * 4);
+                          (size_t)client->width * client->height * (client->format.bitsPerPixel / 8));
     if (!nb)
         return FALSE;
     client->frameBuffer = nb;
@@ -131,8 +131,24 @@ static rfbBool vnc_malloc_fb(rfbClient *client)
 static void vnc_got_update(rfbClient *client, int x, int y, int w, int h)
 {
     hb_rd *rd = rfbClientGetClientData(client, (void *)vnc_get_password);
-    hb__rd_fb_update(rd, client->frameBuffer, client->width * 4,
-                     client->width, client->height, x, y, w, h);
+    if (client->format.bitsPerPixel == 32) {
+        hb__rd_fb_update(rd, client->frameBuffer, client->width * 4,
+                         client->width, client->height, x, y, w, h);
+        return;
+    }
+    size_t count = (size_t)client->width * client->height;
+    uint8_t *pixels = calloc(count,4);
+    if (!pixels) return;
+    int bpp = client->format.bitsPerPixel / 8;
+    for (size_t i = 0; i < count; i++) {
+        unsigned value = client->frameBuffer[i*bpp];
+        if (bpp == 2) value |= (unsigned)client->frameBuffer[i*bpp+1] << 8;
+        pixels[i*4] = ((value >> client->format.blueShift) & client->format.blueMax)*255/client->format.blueMax;
+        pixels[i*4+1] = ((value >> client->format.greenShift) & client->format.greenMax)*255/client->format.greenMax;
+        pixels[i*4+2] = ((value >> client->format.redShift) & client->format.redMax)*255/client->format.redMax;
+    }
+    hb__rd_fb_update(rd,pixels,client->width*4,client->width,client->height,x,y,w,h);
+    free(pixels);
 }
 
 static void vnc_got_cut(rfbClient *client, const char *text, int len)
@@ -311,6 +327,15 @@ void hb__rd_vnc_run(hb_rd *rd)
     cl->format.redShift = 16;
     cl->format.greenShift = 8;
     cl->format.blueShift = 0;
+    if (rd->o.color_depth == 8 || rd->o.color_depth == 16) {
+        bool low = rd->o.color_depth == 8;
+        cl->format.bitsPerPixel = low ? 8 : 16;
+        cl->format.depth = low ? 8 : 16;
+        cl->format.bigEndian = FALSE;
+        cl->format.trueColour = TRUE;
+        cl->format.redMax = low ? 7 : 31; cl->format.greenMax = low ? 7 : 63; cl->format.blueMax = low ? 3 : 31;
+        cl->format.redShift = low ? 5 : 11; cl->format.greenShift = low ? 2 : 5; cl->format.blueShift = 0;
+    }
     cl->programName = "harbor";
     cl->serverHost = strdup(rd->o.host);
     cl->serverPort = rd->o.port;
@@ -403,6 +428,7 @@ void hb__rd_vnc_run(hb_rd *rd)
                 SendKeyEvent(cl, in[k].keysym, in[k].down ? TRUE : FALSE);
                 break;
             case RD_IN_CLIPBOARD: {
+                if (!hb__rd_clip_send(rd)) { free(in[k].text); break; }
                 int l1len = 0;
                 char *l1 = utf8_to_latin1(in[k].text, &l1len);
                 if (l1) {
@@ -417,7 +443,9 @@ void hb__rd_vnc_run(hb_rd *rd)
                 SetFormatAndEncodings(cl);
                 break;
             case RD_IN_SIZE:
-                break; /* VNC 无客户端请求 resize 的标准机制 */
+                if (cl->supportedMessages.client2server[rfbSetDesktopSize/8] & (1 << (rfbSetDesktopSize%8)))
+                    SendExtDesktopSize(cl,(uint16_t)in[k].w,(uint16_t)in[k].h);
+                break; /* Without the extension, retain the server framebuffer. */
             }
         }
         hb__rd_in_drain_fd(rd);

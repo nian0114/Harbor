@@ -7104,3 +7104,109 @@ msgstr "Verify this fingerprint through a separate trusted channel before accept
 #: macos/Sources/Harbor/SSHOnboardingPage.swift
 msgid "继续"
 msgstr "Continue"
+
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "窗口最大"
+msgstr "Window maximum"
+
+msgid "不支持音频"
+msgstr "Audio unavailable"
+
+msgid "声音"
+msgstr "Audio"
+
+msgid "静音"
+msgstr "Mute"
+
+msgid "VNC 不支持音频转发"
+msgstr "VNC does not support audio forwarding"
+
+msgid "声音转发"
+msgstr "Audio forwarding"
+
+msgid "全屏"
+msgstr "Full screen"
+
+msgid "退出全屏"
+msgstr "Exit full screen"
+
+msgid "远程桌面显示与转发"
+msgstr "Remote display and forwarding"
+
+msgid "正在重新连接以应用色深设置"
+msgstr "Reconnecting to apply color depth"
+
+msgid "远程桌面显示与转发 · %@"
+msgstr "Remote display and forwarding · %@"
+
+msgid "设置应用于当前会话；色深调整会重新连接。分辨率需服务器支持，未支持时保留原画面并缩放适应。保存为主机默认后沿用正常 E2EE 同步。"
+msgstr "Settings apply to this session; changing color depth reconnects. Resolution changes require server support; otherwise the current desktop is scaled to fit. Saved host defaults use normal E2EE sync."
+
+msgid "保存为主机默认"
+msgstr "Save as host defaults"
+
+msgid "无法保存远程桌面设置，请重试"
+msgstr "Could not save remote desktop settings. Please retry."
+
+msgid "当前会话已跳出全屏显示"
+msgstr "This session is displayed in a separate full-screen window"
+
+msgid "返回窗口内显示"
+msgstr "Return to tab"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "请检查自定义分辨率"
+msgstr "Check the custom resolution"
+
+#: macos/Sources/Harbor/RemoteSettingsEditor.swift
+msgid "低带宽 (8-bit)"
+msgstr "Low bandwidth (8-bit)"
+
+msgid "增强色 (24-bit)"
+msgstr "Enhanced color (24-bit)"
+
+msgid "真彩色 (32-bit)"
+msgstr "True color (32-bit)"
+
+msgid "高彩色 (16-bit)"
+msgstr "High color (16-bit)"
+
+msgid "不转发"
+msgstr "Disabled"
+
+msgid "转发声音"
+msgstr "Forward audio"
+
+msgid "剪贴板转发方向"
+msgstr "Clipboard direction"
+
+msgid "自定义宽度 (px)"
+msgstr "Custom width (px)"
+
+msgid "自定义高度 (px)"
+msgstr "Custom height (px)"
+
+msgid "颜色质量"
+msgstr "Color quality"
+
+msgid "默认分辨率"
+msgstr "Default resolution"
+
+msgid "宽度须为 640–5120，高度须为 480–2880 的整数"
+msgstr "Width must be an integer from 640 to 5120 and height from 480 to 2880"
+
+#: macos/Sources/HarborKit/RemoteDesktopSettings.swift
+msgid "双向转发 (A↔B)"
+msgstr "Bidirectional (A↔B)"
+
+msgid "本地 → 远端 (A→B)"
+msgstr "Local → remote (A→B)"
+
+msgid "远端 → 本地 (B→A)"
+msgstr "Remote → local (B→A)"
+
+msgid "自定义分辨率"
+msgstr "Custom resolution"
+
+msgid "自适应（当前窗口最大）"
+msgstr "Adaptive (window maximum)"
