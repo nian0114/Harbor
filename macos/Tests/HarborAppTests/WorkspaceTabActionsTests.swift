@@ -79,6 +79,37 @@ final class WorkspaceTabActionsTests: XCTestCase {
         tab.ws.addPane(TermTab(title:"second",view:NSView())); strip.reloadMetadata(); strip.layoutSubtreeIfNeeded()
         XCTAssertFalse(descendants(strip).contains { $0.accessibilityIdentifier() == "tab-watch-"+tab.id.uuidString })
     }
+    func testActualSessionTabButtonsUseTheirOwnEaseTimingWithoutMovingHitRects() throws {
+        let reduced = ViewEntrance.devReduceMotion
+        ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = reduced; TactileFeedback.finishAll() }
+        let session = Session(shell:"/bin/sh",rows:24,cols:80,scrollback:100)
+        defer { session.close() }
+        let leaf = TermTab(title:"timing fixture",view:NSView()); leaf.session = session
+        let tab = WsTab(leaf:leaf), strip = TabStrip(); strip.tabs = [tab]
+        let window = mount(strip); window.orderFrontRegardless(); defer { window.close() }
+        strip.layoutSubtreeIfNeeded()
+        let cell = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+tab.id.uuidString })
+        XCTAssertTrue(window.makeFirstResponder(cell))
+        NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+        let watch = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-watch-"+tab.id.uuidString } as? NSButton)
+        let feedback = try XCTUnwrap(TactileFeedback.forView(watch)), original = watch.frame
+        for pressed in [true,false] {
+            feedback.update(hovered:true,pressed:pressed)
+            let animation = try XCTUnwrap(watch.layer?.animation(forKey:"harbor-tactile-transform"))
+            XCTAssertEqual(animation.duration,0.12)
+            var first:[Float] = [0,0], second:[Float] = [0,0]
+            animation.timingFunction?.getControlPoint(at:1,values:&first)
+            animation.timingFunction?.getControlPoint(at:2,values:&second)
+            XCTAssertEqual(first,[0.25,0.1]); XCTAssertEqual(second,[0.25,1])
+            XCTAssertEqual(watch.layer?.transform.m11 ?? 0,pressed ? 0.9 : 1,accuracy:0.0001)
+            XCTAssertEqual(watch.frame,original); XCTAssertTrue(watch.isEnabled)
+        }
+        ViewEntrance.devReduceMotion = true
+        feedback.update(hovered:true,pressed:true)
+        XCTAssertNil(watch.layer?.animation(forKey:"harbor-tactile-transform"))
+        XCTAssertEqual(watch.layer?.transform.m11 ?? 0,0.9,accuracy:0.0001)
+    }
     func testReducedMotionSuppressesPaneEntranceAndFocusPulse() {
         let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
         defer { ViewEntrance.devReduceMotion = previous }
