@@ -21,6 +21,50 @@ enum ClipboardCopy {
     }
 }
 
+/// Compact copy actions keep their hit area while acknowledging a real write.
+/// As with text buttons, the latest successful click owns the expiry timer.
+final class IconCopyFeedback {
+    private weak var button: VIconBtn?
+    private let value: () -> String?
+    private let write: (String) -> Bool
+    private let failure: () -> Void
+    private let schedule: (TimeInterval, @escaping () -> Void) -> Void
+    private let idleLabel: String
+    private var revision: UInt64 = 0
+
+    init(button: VIconBtn, value: @escaping () -> String?,
+         write: @escaping (String) -> Bool = { ClipboardCopy.write($0) },
+         schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, action in
+             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
+         }, failure: @escaping () -> Void) {
+        self.button = button; self.value = value; self.write = write
+        self.failure = failure; self.schedule = schedule
+        idleLabel = button.toolTip ?? L("复制指纹")
+        button.setAccessibilityLabel(idleLabel)
+        button.onTap = { [self] in perform() }
+    }
+    @discardableResult
+    func perform() -> Bool {
+        reset()
+        guard let text = value(), !text.isEmpty, write(text) else { failure(); return false }
+        button?.showsCopySuccess = true
+        button?.toolTip = L("已复制 ✓")
+        button?.setAccessibilityLabel(L("已复制 ✓"))
+        let current = revision
+        schedule(1.4) { [weak self] in
+            guard let self, self.revision == current else { return }
+            self.reset()
+        }
+        return true
+    }
+    private func reset() {
+        revision &+= 1
+        button?.showsCopySuccess = false
+        button?.toolTip = idleLabel
+        button?.setAccessibilityLabel(idleLabel)
+    }
+}
+
 /// The button owns its controller through onTap; the controller holds the button
 /// weakly, and pending resets cannot keep a dismissed sheet or secret alive.
 final class CopyButtonFeedback {

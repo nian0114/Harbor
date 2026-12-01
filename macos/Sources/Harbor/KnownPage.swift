@@ -186,7 +186,12 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let copy = VIconBtn(icon: "link", kind: .plain); copy.toolTip = L("复制指纹")
             copy.setAccessibilityIdentifier("known-copy-"+id)
             let fingerprint = hb_obj_get_str(object, "fingerprint").str
-            copy.onTap = { [weak self] in guard let self else { return }; ClipboardCopy.publish(fingerprint, success: L("已复制 ✓"), from: self, write: self.copyFingerprint) }
+            _ = IconCopyFeedback(button: copy, value: { fingerprint }, write: { [weak self] text in
+                self?.copyFingerprint(text) ?? false
+            }) { [weak self] in
+                guard let self else { return }
+                OperationFeedback.info(ClipboardCopy.failureMessage, in: self, kind: .err)
+            }
             let del = VIconBtn(icon: "trash", kind: .del); del.setAccessibilityIdentifier("known-del")
             del.toolTip = L("删除条目"); del.onTap = { [weak self] in self?.delEntry(id: id) }
             copy.frame = NSRect(x: 10, y: 12, width: 28, height: 28); del.frame = NSRect(x: 42, y: 12, width: 28, height: 28)
