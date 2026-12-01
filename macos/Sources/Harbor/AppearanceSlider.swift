@@ -46,7 +46,8 @@ final class AppearanceSliderCell: NSSliderCell {
         let path = NSBezierPath(ovalIn: knobRect.insetBy(dx: 1, dy: 1))
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x141e37, 0.25).color
-        shadow.shadowBlurRadius = 4; shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.shadowBlurRadius = 2 // CSS blur4 maps to a 2pt Gaussian radius.
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.set()
         NSColor.white.setFill(); path.fill()
         NSGraphicsContext.restoreGraphicsState()
