@@ -263,6 +263,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             + "nian@10.88.2.11:~$ ai-task\r\n"
             + "\u{1b}[2m⠸ Applying edits to src/server.c …\u{1b}[0m\r\n"
             + "\u{1b}[32m✔ Task completed — 3 files changed, tests green.\u{1b}[0m\r\n"
+            + "Unicode: \u{4e2d}\u{6587} / \u{65e5}\u{672c}\u{8a9e} / \u{d55c}\u{ad6d}\u{c5b4} / e\u{301} 🙂\r\n"
             + "\u{1b}[32mnian@10.88.2.11:~$ \u{1b}[0m\u{1b}[1 q"
         sample.withCString { hb_vt_feed(vt, $0, sample.utf8.count) }
         terminal.extVt = vt
@@ -390,10 +391,16 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         settings.append(VPanelColumns(left: group(L("界面主题"), uiTheme), right: language))
 
         let fonts = NSPopUpButton(); fonts.setAccessibilityIdentifier("appearance-font-family")
+        fonts.addItem(withTitle:L("系统默认（等宽）"))
+        fonts.lastItem?.representedObject = TerminalPreferences.systemFont
         fonts.addItems(withTitles: ["Menlo", "Monaco", "SF Mono", "Courier New"])
+        for item in fonts.itemArray.dropFirst() { item.representedObject = item.title }
         let font = TerminalPreferences(setting: v.setting).fontName
-        if !fonts.itemTitles.contains(font) { fonts.addItem(withTitle: font) }
-        fonts.selectItem(withTitle: font); fonts.target = self; fonts.action = #selector(changed)
+        if !fonts.itemArray.contains(where: { $0.representedObject as? String == font }) {
+            fonts.addItem(withTitle:font);fonts.lastItem?.representedObject = font
+        }
+        fonts.selectItem(at:fonts.itemArray.firstIndex { $0.representedObject as? String == font } ?? 0)
+        fonts.target = self; fonts.action = #selector(changed)
         let scrollback = NSTextField(); scrollback.tag = 6; scrollback.delegate = self
         scrollback.target = self; scrollback.action = #selector(changed)
         scrollback.cell?.sendsActionOnEndEditing = false
@@ -540,7 +547,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
                     }
                 }
             default:
-                if let t = p.titleOfSelectedItem {
+                if let t = p.selectedItem?.representedObject as? String ?? p.titleOfSelectedItem {
                     v.setSetting("font_family", t)
                 }
             }

@@ -169,8 +169,7 @@ final class TerminalView: NSView, NSTextInputClient {
     deinit { blinkTimer?.invalidate(); redrawTimer?.invalidate(); accessibilityTimer?.invalidate() }
 
     private func rebuildFont() {
-        font = NSFont(name: fontName, size: fontSize)
-            ?? .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        font = TerminalPreferences.resolvedFont(fontName,size:fontSize)
         let fd = font.fontDescriptor
         boldFont = NSFont(descriptor: fd.withSymbolicTraits(.bold),
                           size: fontSize) ?? font
