@@ -454,7 +454,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.focusRingType = .none
         search.font = .systemFont(ofSize: 13.5)
         search.hbText = "text"
-        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机或输入 ssh user@hostname…"),attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
+        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host[:port]"),attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
         search.delegate = self
         search.cell?.sendsActionOnEndEditing = false
         search.target = self; search.action = #selector(connectSel)
@@ -877,7 +877,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         // fall back to a stale drawer/row selection.
         guard let intent = HostConnectIntent.resolve(search.stringValue,
                     hosts: store.hosts, visible: filtered, selectedID: selHost()?.id) else {
-            OperationFeedback.info(L("格式：user@hostname[:port]"), in: self)
+            OperationFeedback.info(L("格式：user@host[:port] 或 ssh user@host[:port]"), in: self)
             return
         }
         switch intent {

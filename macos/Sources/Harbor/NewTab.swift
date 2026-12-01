@@ -48,7 +48,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         searchBox.addSubview(searchIcon)
         search.isBordered = false; search.drawsBackground = false; search.focusRingType = .none
         search.font = .systemFont(ofSize: 14); search.textColor = Theme.dyn("text")
-        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 ssh user@host"),
+        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host[:port]"),
             attributes: [.foregroundColor: Theme.dyn("text3")])
         search.delegate = self; search.target = self; search.action = #selector(submit)
         search.setAccessibilityIdentifier("new-tab-search")
@@ -132,12 +132,11 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         onConnect?(.saved(host.id))
     }
     @objc private func submit() {
-        var query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if query.hasPrefix("ssh ") { query = String(query.dropFirst(4)).trimmingCharacters(in: .whitespaces) }
-        if let first = visibleHosts.first, !query.isEmpty, !query.contains("@"), !query.hasPrefix("[") {
-            connectSaved(first.id); return
+        let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        guard let intent = HostConnectIntent.resolve(search.stringValue, hosts: store.hosts, visible: visibleHosts) else {
+            OperationFeedback.info(L("格式：user@host[:port] 或 ssh user@host[:port]"), in: self); return
         }
-        guard !query.isEmpty, let intent = HostConnectIntent.resolve(query, hosts: store.hosts, visible: visibleHosts) else { return }
         if case .saved(let id) = intent { connectSaved(id) } else { onConnect?(intent) }
     }
     func clearSearch() { search.stringValue = ""; reload(); window?.makeFirstResponder(search) }
