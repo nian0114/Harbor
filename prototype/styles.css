@@ -115,10 +115,13 @@ body {
 .side-item {
   display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px;
   cursor: pointer; color: var(--text); font-size: 13.5px; border: none; background: none; text-align: left; width: 100%;
+  transition: background-color .14s ease, color .14s ease;
 }
 .side-item:hover { background: #eef1f5; }
-.side-item.active { background: var(--sidebar-active); font-weight: 600; }
-.side-item .s-ico { width: 18px; text-align: center; font-size: 13px; color: var(--text-2); }
+.side-item.active { background: var(--sidebar-active); font-weight: 600; color: var(--text); }
+.side-item .s-ico { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #6b7688; transition: color .14s ease; }
+.side-item:hover .s-ico { color: var(--text); }
+.side-item.active .s-ico { color: var(--blue); }
 .side-sep { height: 1px; background: var(--line); margin: 10px 6px; }
 .side-bottom { margin-top: auto; }
 .account-chip {
@@ -554,12 +557,12 @@ body.remote-fs-open .toast-stack { position: fixed; z-index: 130; }
 .ic.xl { width: 26px; height: 26px; }
 .ic.sm { width: 13px; height: 13px; vertical-align: -2px; }
 .os-ico .ic { width: 20px; height: 20px; }
-.side-item .s-ico .ic { width: 16px; height: 16px; }
+.side-item .s-ico .ic { width: 17px; height: 17px; stroke-width: 1.85; vertical-align: 0; }
 .titlebar .icon-btn .ic { width: 17px; height: 17px; }
 .tab .t-ico .ic { width: 14px; height: 14px; vertical-align: -2px; }
 .e-ico .ic { width: 24px; height: 24px; color: var(--text-2); }
 .n-ico .ic { width: 15px; height: 15px; }
-.mono-ico { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-weight: 600; font-size: 12px; letter-spacing: -.5px; }
+.mono-ico { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-weight: 600; font-size: 12px; letter-spacing: -.5px; white-space: nowrap; }
 
 /* ============ Platform mode switcher ============ */
 .mode-switch { display: flex; gap: 4px; background: #dce2e9; padding: 4px; border-radius: 11px; }

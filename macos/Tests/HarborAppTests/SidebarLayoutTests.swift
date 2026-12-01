@@ -58,11 +58,53 @@ final class SidebarLayoutTests: XCTestCase {
         func ink(_ range: Range<Int>) -> Int {
             range.reduce(0) { sum,x in sum+(0..<bitmap.pixelsHigh).filter { y in
                 guard let color=bitmap.colorAt(x: x,y: y)?.usingColorSpace(.sRGB) else { return false }
-                return color.alphaComponent>0.5 && abs(color.redComponent-Theme.text2.r)<0.08
-                    && abs(color.greenComponent-Theme.text2.g)<0.08 && abs(color.blueComponent-Theme.text2.b)<0.08
+                let expected = Theme.RGBA(0x6b7688)
+                return color.alphaComponent>0.5 && abs(color.redComponent-expected.r)<0.08
+                    && abs(color.greenComponent-expected.g)<0.08 && abs(color.blueComponent-expected.b)<0.08
             }.count }
         }
         XCTAssertGreaterThan(ink(10..<20),2)
         XCTAssertGreaterThan(ink(23..<34),2)
+    }
+    func testSidebarStatesUseTheSharedVectorSlotAndSelectedBlueWinsHover() throws {
+        let old = Theme.mode; defer { Theme.mode=old; Theme.reapply() }
+        Theme.mode = .light; Theme.reapply()
+        let row = SideItem(index:3,icon:"braces",title:"Snippet")
+        row.frame = NSRect(x:0,y:0,width:180,height:SideItem.rowHeight)
+        XCTAssertEqual(row.iconSlot.size,NSSize(width:20,height:20))
+        XCTAssertEqual(row.iconRect.size,NSSize(width:17,height:17))
+        XCTAssertEqual(row.titleRect.minX-row.iconSlot.maxX,10)
+        XCTAssertEqual(row.iconRect.midY,row.bounds.midY)
+        XCTAssertEqual(row.iconColor,Theme.RGBA(0x6b7688).color)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        row.mouseEntered(with:event); XCTAssertEqual(row.iconColor,Theme.text.color)
+        row.isOn = true; XCTAssertEqual(row.iconColor,Theme.blue.color)
+        XCTAssertEqual(row.backgroundColor,Theme.sidebarAct.color)
+        row.mouseExited(with:event); XCTAssertEqual(row.iconColor,Theme.blue.color)
+        row.isOn = false; XCTAssertEqual(row.iconColor,Theme.RGBA(0x6b7688).color)
+        var routed:[Int] = []; row.onTap = { routed.append($0) }
+        XCTAssertTrue(row.accessibilityPerformPress()); XCTAssertEqual(routed,[3])
+    }
+    func testColorTransitionRetargetsContinuouslyAndReducedMotionUsesTheFinalColor() throws {
+        let old = Theme.mode, reduced = ViewEntrance.devReduceMotion
+        defer { Theme.mode=old; Theme.reapply(); ViewEntrance.devReduceMotion = reduced }
+        Theme.mode = .light; Theme.reapply(); ViewEntrance.devReduceMotion = false
+        let row = SideItem(index:2,icon:"fwd",title:"Forward")
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:180,height:38),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = row; window.orderFront(nil)
+        defer { window.close() }
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        row.mouseEntered(with:event)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04))
+        let background = try XCTUnwrap(row.displayedColors.background.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(background.redComponent,0.9)
+        let before = try XCTUnwrap(row.displayedColors.icon.usingColorSpace(.sRGB))
+        row.isOn = true
+        let after = try XCTUnwrap(row.displayedColors.icon.usingColorSpace(.sRGB))
+        XCTAssertEqual(before.redComponent,after.redComponent,accuracy:0.025)
+        XCTAssertEqual(before.greenComponent,after.greenComponent,accuracy:0.025)
+        ViewEntrance.devReduceMotion = true
+        XCTAssertEqual(row.displayedColors.icon,Theme.blue.color)
+        row.isHidden = true; XCTAssertEqual(row.displayedColors.background,Theme.sidebarAct.color)
     }
 }

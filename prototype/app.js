@@ -4,17 +4,18 @@
 /* ---------- unified SVG icon system (PRD §6.1) ---------- */
 const P = {
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
-  key: '<circle cx="8" cy="15.5" r="4"/><path d="M10.9 12.6 20 3.5M15 8.5l3 3M18 5.5l2 2"/>',
-  fwd: '<path d="M4 7.5h13.5l-3.2-3.2M20 16.5H6.5l3.2 3.2"/>',
-  fingerprint: '<path d="M6.5 11a5.5 5.5 0 0 1 11 0v3.5M9.2 11a2.8 2.8 0 0 1 5.6 0v4a7 7 0 0 1-1 3.6M12 11v5.2a10 10 0 0 1-1.4 4.6M6.5 14.5a13 13 0 0 1-.7 3.7M17.5 17a12 12 0 0 1-.6 2.6M4 8.5A8.5 8.5 0 0 1 12 4a8.4 8.4 0 0 1 6.6 3.2"/>',
-  clock: '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.2v4.8l3.1 2"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4"/><path d="M10.4 12.6 19.5 3.5M15.8 7.2l2.6 2.6M18.6 4.4l2 2"/>',
+  fwd: '<path d="M16 4l4 4-4 4M4 8h16M8 20l-4-4 4-4M20 16H4"/>',
+  fingerprint: '<path d="M5 11.5a7 7 0 0 1 14 0v1.5c0 2.4-.5 4.5-1.4 6.2M8.5 11.5a3.5 3.5 0 0 1 7 0v2c0 2.1-.5 4-1.3 5.7M12 11.5v4.8c0 1.3-.3 2.5-.8 3.5M5.3 15.8c.2-.9.3-1.8.3-2.8"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.5l3 1.8"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17M7.5 13h2M14.5 13h2M7.5 17h2"/>',
-  broadcast: '<circle cx="12" cy="12" r="2"/><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.8 5.8a8.8 8.8 0 0 0 0 12.4M18.2 5.8a8.8 8.8 0 0 1 0 12.4"/>',
-  cloud: '<path d="M7 18a4.5 4.5 0 1 1 .7-8.95A6 6 0 0 1 19.2 10.6 3.8 3.8 0 0 1 18.3 18H7z"/>',
+  broadcast: '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4"/>',
+  cloud: '<path d="M6.8 18h10.8a4 4 0 0 0 .8-7.9A5.8 5.8 0 0 0 7.2 8.4 4.4 4.4 0 0 0 6.8 18z"/>',
   bell: '<path d="M18 9.5a6 6 0 1 0-12 0c0 5.5-2.3 6.8-2.3 6.8h16.6S18 15 18 9.5M10.4 19.8a1.9 1.9 0 0 0 3.2 0"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/>',
   search: '<circle cx="11" cy="11" r="6.8"/><path d="m20.3 20.3-4.4-4.4"/>',
-  grid: '<rect x="4" y="4" width="7" height="7" rx="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.8"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  braces: '<path d="M8.2 4.5H6.8a2 2 0 0 0-2 2v3.1a2 2 0 0 1-1.6 2v.8a2 2 0 0 1 1.6 2v3.1a2 2 0 0 0 2 2h1.4M15.8 4.5h1.4a2 2 0 0 1 2 2v3.1a2 2 0 0 0 1.6 2v.8a2 2 0 0 0-1.6 2v3.1a2 2 0 0 1-2 2h-1.4"/>',
   tag: '<path d="M3.5 10.8V4.5a1 1 0 0 1 1-1h6.3L20.5 13l-7.5 7.5L3.5 10.8z"/><circle cx="8" cy="8" r="1.4"/>',
   list: '<path d="M8.5 6h12M8.5 12h12M8.5 18h12M3.8 6h.01M3.8 12h.01M3.8 18h.01"/>',
   plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4"/>',
@@ -41,7 +42,7 @@ const P = {
   passdots: '<circle cx="6.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="10.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><path d="M18 7.5v9"/>',
   focus: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
   wand: '<path d="M4.5 19.5 15 9M15.5 3.5v4M13.5 5.5h4M19 11.5v3M17.5 13h3"/>',
-  palette: '<path d="M12 3a9 9 0 1 0 0 18h1.6a2 2 0 0 0 1.4-3.4c-.8-.8-.2-2.1 1-2.1h1.9A3.6 3.6 0 0 0 21 11.6 9 9 0 0 0 12 3z"/><circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.3" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="10" r="1.1" fill="currentColor" stroke="none"/>',
+  palette: '<path d="M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 1.5-3.3c-.7-.8-.2-2 1-2h1.8A3.2 3.2 0 0 0 21 12.5 9 9 0 0 0 12 3z"/><circle cx="7.8" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="11.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.8" cy="10" r="1.2" fill="currentColor" stroke="none"/>',
   refresh: '<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6M20.5 3.5V8H16"/>',
   bookmark: '<path d="M6.5 3.5h11V20.5l-5.5-3.8-5.5 3.8V3.5z"/>',
   link: '<path d="M10.2 13.8a4.3 4.3 0 0 0 6.1 0l2.9-2.9a4.3 4.3 0 0 0-6.1-6.1l-1.4 1.4M13.8 10.2a4.3 4.3 0 0 0-6.1 0l-2.9 2.9a4.3 4.3 0 0 0 6.1 6.1l1.4-1.4"/>',
@@ -62,7 +63,7 @@ const P = {
   shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
 };
 const I = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ""}</svg>`;
-const BRACES = '<span class="mono-ico">{ }</span>';
+const BRACES = I("braces");
 
 /* ---------- state ---------- */
 let _id = 100;
