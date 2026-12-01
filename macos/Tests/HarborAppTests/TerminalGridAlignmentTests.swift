@@ -85,4 +85,45 @@ final class TerminalGridAlignmentTests: XCTestCase {
         XCTAssertTrue(hb_vt_get_cell(vt,0,1,&cell)); XCTAssertEqual(cell.width,0)
         XCTAssertEqual(hb_vt_generation(vt),generation,"Rendering must not rewrite VT content or cursor state")
     }
+    func testCJKFallbackUsesTheAllocatedWidthInsteadOfAddingSidePadding() throws {
+        let vt = try XCTUnwrap(hb_vt_new(3,80,0)); defer { hb_vt_free(vt) }
+        let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:900,height:300)
+        feed("\u{4e2d}\u{6587}\u{65e5}\u{672c}\u{8a9e}\u{d55c}\u{ad6d}\u{c5b4}\t|",to:vt)
+        for font in ["system","SF Mono","Menlo"] {
+            term.fontName = font
+            let spans = try XCTUnwrap(term.renderedRow(0)).runs.flatMap(\.spans)
+            for span in spans where span.cells==2 {
+                let width = CGFloat(CTLineGetTypographicBounds(span.line,nil,nil,nil))*span.scaleX
+                XCTAssertEqual(width,2*term.cellSizePx().width,accuracy:0.01,"Avoid extra CJK padding with \(font)")
+                XCTAssertEqual(span.scaleX,span.scaleY,accuracy:0.001,"Keep native glyph proportions")
+            }
+        }
+    }
+    func testWideFallbackInkFitsTightRowsAndDoesNotChangeVTOrSelection() throws {
+        let vt = try XCTUnwrap(hb_vt_new(3,80,0));defer { hb_vt_free(vt) }
+        let term = TerminalView();term.extVt = vt;defer { term.extVt = nil }
+        term.frame = NSRect(x:0,y:0,width:900,height:300)
+        feed("\u{1b}[1;3m\u{4e2d}\u{6587}\u{d55c}\u{ad6d}\u{c5b4}\u{1b}[0m\t|",to:vt)
+        term.setAccessibilitySelectedTextRange(NSRange(location:0,length:2))
+        let selection = term.accessibilitySelectedText()
+        let generation = hb_vt_generation(vt),before = term.accessibilityValue() as? String
+        for size:CGFloat in [10,13,20] {
+            for height:CGFloat in [1.2,1.5] {
+                term.fontSize = size;term.lineHeight = height
+                let spans = try XCTUnwrap(term.renderedRow(0)).runs.flatMap(\.spans)
+                for span in spans where span.cells==2 {
+                    let ink = CTLineGetBoundsWithOptions(span.line,.useGlyphPathBounds)
+                    let baseline = term.cellSizePx().height/2 + TerminalPreferences.resolvedFont(term.fontName,size:size).ascender/2
+                        + TerminalPreferences.resolvedFont(term.fontName,size:size).descender/2 + span.baselineOffset
+                    XCTAssertGreaterThanOrEqual(baseline-ink.maxY*span.scaleY,-0.01)
+                    XCTAssertLessThanOrEqual(baseline-ink.minY*span.scaleY,term.cellSizePx().height+0.01)
+                    XCTAssertLessThanOrEqual(CGFloat(CTLineGetTypographicBounds(span.line,nil,nil,nil))*span.scaleX,2*term.cellSizePx().width+0.01)
+                }
+            }
+        }
+        XCTAssertEqual(term.accessibilityValue() as? String,before)
+        XCTAssertEqual(term.accessibilitySelectedText(),selection)
+        XCTAssertEqual(hb_vt_generation(vt),generation)
+    }
 }

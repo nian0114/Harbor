@@ -28,6 +28,8 @@ struct RowLayout {
         var line: CTLine
         var x: CGFloat
         var scaleX: CGFloat
+        var scaleY: CGFloat
+        var baselineOffset: CGFloat
     }
     struct Run {
         var x: CGFloat
@@ -231,7 +233,7 @@ final class TerminalView: NSView, NSTextInputClient {
                     guard grid.indices.contains(row) else { return [] }
                     return layoutRow(grid[row],visRow:row,hash:0).runs.filter { !$0.text.string.trimmingCharacters(in:.whitespaces).isEmpty }.map {
                         ["row":row,"text":$0.text.string,"foreground":color($0.color),"background":color($0.bgColor),
-                         "spans":$0.spans.map { ["text":$0.text,"column":$0.column,"cells":$0.cells,"x":$0.x,"scaleX":$0.scaleX] as [String:Any] }]
+                         "spans":$0.spans.map { ["text":$0.text,"column":$0.column,"cells":$0.cells,"x":$0.x,"scaleX":$0.scaleX,"scaleY":$0.scaleY,"baselineOffset":$0.baselineOffset] as [String:Any] }]
                     }
                 },
                 "findTransitionMs":0,"matchingRows":(0..<visible).compactMap { row -> [String:Any]? in
@@ -506,13 +508,27 @@ final class TerminalView: NSView, NSTextInputClient {
                 [.font: f, .foregroundColor: fg.color, .kern: 0, .ligature: 0]
             let ns = NSAttributedString(string: runText, attributes: attr)
             var spans: [RowLayout.TextSpan] = []
-            func appendSpan(_ text: String, column: Int, cells: Int) {
+            func appendSpan(_ text: String, column: Int, cells: Int, wideText: Bool = false) {
                 let shaped = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attr))
                 let advance = CGFloat(CTLineGetTypographicBounds(shaped, nil, nil, nil))
                 let reserved = CGFloat(cells) * geom.cellW
-                let scale = advance > reserved && advance > 0 ? reserved / advance : 1
+                var scale = advance > reserved && advance > 0 ? reserved / advance : 1
+                var scaleY: CGFloat = 1, baselineOffset: CGFloat = 0
+                if wideText, advance > 0 {
+                    let ink = CTLineGetBoundsWithOptions(shaped,.useGlyphPathBounds)
+                    if !ink.isEmpty {
+                        // A fallback CJK font's em can be narrower than two Latin
+                        // cells. Fit its actual glyph uniformly instead of leaving
+                        // extra side padding or horizontally stretching the letter.
+                        scale = min(reserved/advance,max(1,geom.cellH-2)/ink.height)
+                        scaleY = scale
+                        let baseline = min(max(geom.baseline,ink.maxY*scale+1),geom.cellH+ink.minY*scale-1)
+                        baselineOffset = baseline-geom.baseline
+                    }
+                }
                 spans.append(.init(text: text, column: column, cells: cells, line: shaped,
-                    x: geom.padX + CGFloat(column) * geom.cellW + max(0, (reserved - advance * scale) / 2), scaleX: scale))
+                    x: geom.padX + CGFloat(column) * geom.cellW + max(0, (reserved - advance * scale) / 2),
+                    scaleX: scale, scaleY: scaleY, baselineOffset: baselineOffset))
             }
             // Keep the common fixed-pitch ASCII path batched. Shape fallback
             // graphemes separately and anchor the next span to its VT column;
@@ -530,7 +546,8 @@ final class TerminalView: NSView, NSTextInputClient {
                     ascii += cell.text
                 } else {
                     flushASCII()
-                    appendSpan(cell.text, column: cell.column, cells: cell.width)
+                    let wideText = cell.width == 2 && !cell.text.unicodeScalars.contains { $0.properties.isEmoji }
+                    appendSpan(cell.text, column: cell.column, cells: cell.width, wideText:wideText)
                 }
             }
             flushASCII()
@@ -635,8 +652,8 @@ final class TerminalView: NSView, NSTextInputClient {
             for span in run.spans {
                 ctx.saveGState()
                 ctx.clip(to: geom.cellRect(row: visRow, col: span.column, width: span.cells))
-                ctx.translateBy(x: span.x, y: geom.baselineY(row: visRow))
-                ctx.scaleBy(x: span.scaleX, y: -1)
+                ctx.translateBy(x: span.x, y: geom.baselineY(row: visRow)+span.baselineOffset)
+                ctx.scaleBy(x: span.scaleX, y: -span.scaleY)
                 ctx.textMatrix = .identity
                 ctx.textPosition = .zero
                 CTLineDraw(span.line, ctx)
