@@ -23,6 +23,41 @@ final class SnippetEditorStateTests: XCTestCase {
     private func cleanup(_ parent: NSWindow, _ modal: HModal) {
         modal.dismiss(false); parent.close()
     }
+    func testEmptyCommandHintsNeverEnterTheDraftOrClipboardAndReturnAfterClearing() throws {
+        var drafts: [SnippetDraft] = []
+        let (parent, modal, form) = mount(
+            SnippetDraft(id:nil,title:"",body:"",scope:"global",run:false),
+            save: { drafts.append($0); return false })
+        defer { cleanup(parent,modal) }
+        let title = try control("snip-title",in:form,as:NSTextField.self)
+        let text = try control("snip-body",in:form,as:SnippetCommandTextView.self)
+        XCTAssertEqual(title.placeholderString,L("重启服务"))
+        XCTAssertEqual(text.placeholder,"sudo systemctl restart {{service}}")
+        XCTAssertTrue(text.showsPlaceholder); XCTAssertEqual(text.textStorage?.string,"")
+        let save = try control("snip-save",in:modal,as:HBtn.self)
+        save.performClick(nil)
+        XCTAssertEqual(drafts.last?.title,""); XCTAssertEqual(drafts.last?.body,"")
+        XCTAssertFalse(try XCTUnwrap(drafts.last).run)
+        let window = try XCTUnwrap(modal.window)
+        XCTAssertTrue(window.makeFirstResponder(text))
+        let command = "printf 'retained \u{7ec8}\u{7aef}'\n\t echo second"
+        text.insertText(command,replacementRange:NSRange(location:0,length:0))
+        XCTAssertFalse(text.showsPlaceholder); XCTAssertEqual(text.string,command)
+        text.setSelectedRange(NSRange(location:0,length:command.utf16.count))
+        let board = NSPasteboard(name:.init("SnippetPlaceholderTests-"+UUID().uuidString))
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(text.writeSelection(to:board,types:text.writablePasteboardTypes),
+                      "selection=\(text.selectedRange()) types=\(text.writablePasteboardTypes)")
+        XCTAssertEqual(board.string(forType:.string),command)
+        save.performClick(nil); XCTAssertEqual(drafts.last?.body,command)
+        text.insertText("",replacementRange:NSRange(location:0,length:text.string.utf16.count))
+        XCTAssertTrue(text.showsPlaceholder); XCTAssertEqual(text.string,"")
+        text.setMarkedText("\u{4e2d}",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:0,length:0))
+        XCTAssertFalse(text.showsPlaceholder); XCTAssertTrue(text.hasMarkedText())
+        text.unmarkText(); text.string = ""
+        XCTAssertTrue(text.showsPlaceholder)
+        save.performClick(nil); XCTAssertEqual(drafts.last?.body,"")
+    }
     func testScopeSwitchesShowOnlyTheirOwnFieldAndRetainBothDrafts() throws {
         var saved: SnippetDraft?
         let (parent, modal, form) = mount(
