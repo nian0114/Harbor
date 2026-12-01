@@ -18,8 +18,11 @@ final class TabStrip: NSView {
     private var cells: [UUID: TabCell] = [:]
     private var scrollOffset: CGFloat = 0
     private var dragID: UUID?
-    private var hoverIdx: Int?
-    private var hoverClose = false
+    private var hoverIdx: Int? { didSet { refreshCloseHover() } }
+    private var hoverClose = false { didSet { refreshCloseHover() } }
+    private func refreshCloseHover() {
+        for (index,tab) in tabs.enumerated() { cells[tab.id]?.closeHovered = hoverIdx == index && hoverClose }
+    }
     private var observer: NSObjectProtocol?
     private var animateLayout = false
     private var previousIDs = Set<UUID>()
@@ -128,6 +131,7 @@ final class TabStrip: NSView {
         overflowButton.frame = g.overflow ?? .zero; overflowButton.isHidden = g.overflow == nil
         sharingDots = cells.compactMapValues { $0.sharingDot }
         previousIDs = ids; animateLayout = false
+        refreshCloseHover()
     }
     fileprivate func select(_ id: UUID) { if let index = tabs.firstIndex(where: { $0.id == id }) { onSelect?(index) } }
     fileprivate func beginDrag(_ id:UUID) {
@@ -233,13 +237,14 @@ private final class TabCell: NSButton, TactileTarget {
     private var actionButtons: [SessionTabButton] = []
     private(set) var sharingDot: SharingStatusDot?
     private(set) var actionsVisible = false
+    var closeHovered = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
     init(tab: TermTab, strip: TabStrip) {
         self.tab = tab; self.strip = strip
         super.init(frame: .zero)
         wantsLayer = true; isBordered = false; title = ""; target = self; action = #selector(activate)
         setAccessibilityIdentifier("tab-" + tab.id.uuidString)
-        addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+        addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
     }
     required init?(coder: NSCoder) { nil }
     @objc private func activate() { strip?.select(tab.id) }
@@ -296,8 +301,12 @@ private final class TabCell: NSButton, TactileTarget {
         sharingDot?.frame = item.dot ?? .zero
     }
     override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
-    override func mouseEntered(with event: NSEvent) { hovering = true; refreshActions(); needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; refreshActions(); needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) { hovering = true; mouseMoved(with:event); refreshActions(); needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; closeHovered = false; refreshActions(); needsDisplay = true }
+    override func mouseMoved(with event:NSEvent) {
+        let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
+        closeHovered = item.close?.contains(convert(event.locationInWindow,from:nil)) == true
+    }
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow,from:nil)
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
@@ -316,8 +325,16 @@ private final class TabCell: NSButton, TactileTarget {
         if !collapsed {
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
             (tab.title as NSString).draw(in:item.title,withAttributes:[.font:TabStrip.titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
-            if let rect = item.close { hbIcon("x",size:13,tint:fg.withAlphaComponent(0.5)).draw(in:rect.insetBy(dx:2,dy:2)) }
-            if !tab.shareOn, let color, let dot = item.dot { color.color.setFill(); NSBezierPath(ovalIn:dot).fill() }
+            if let rect = item.close {
+                if closeHovered { NSColor.white.withAlphaComponent(0.12).setFill(); NSBezierPath(roundedRect:rect,xRadius:4,yRadius:4).fill() }
+                hbIcon("x",size:13,tint:fg.withAlphaComponent(closeHovered ? 1 : 0.5)).draw(in:rect.insetBy(dx:2,dy:2))
+            }
+            if !tab.shareOn, let color, let dot = item.dot {
+                NSGraphicsContext.saveGraphicsState()
+                let glow = NSShadow(); glow.shadowColor = color.color; glow.shadowBlurRadius = 3; glow.shadowOffset = .zero; glow.set()
+                color.color.setFill(); NSBezierPath(ovalIn:dot).fill()
+                NSGraphicsContext.restoreGraphicsState()
+            }
         }
     }
 }
