@@ -82,6 +82,13 @@ final class TabStrip: NSView {
     }
     required init?(coder: NSCoder) { nil }
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        // Let the titlebar own whitespace, while actual tab cells and controls
+        // retain selection, reordering and their native button actions.
+        if hit === self || hit === pinned || hit === scrolling { return nil }
+        return hit
+    }
     func reloadMetadata() { revealSelected() }
     private func revealSelected() {
         scrollOffset = geometry.offsetRevealing(selected)

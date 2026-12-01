@@ -32,7 +32,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         titleVisibility = .hidden
         toolbar = NSToolbar(identifier: "main")
         toolbarStyle = .unifiedCompact
-        isMovableByWindowBackground = true
+        // Content drags belong to text selection, tables and terminal input.
+        // WindowChromeBar explicitly owns dragging from titlebar whitespace.
+        isMovableByWindowBackground = false
         delegate = self
         minSize = NSSize(width: 640, height: 420)
 
