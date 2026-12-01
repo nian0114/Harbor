@@ -38,6 +38,8 @@ public enum Icons {
         "shield": "<path d=\"M12 3l7.8 2.9v5.9c0 4.8-3.3 7.7-7.8 8.9-4.5-1.2-7.8-4.1-7.8-8.9V5.9L12 3z\"/><path d=\"m9 11.8 2.1 2.1 4-4.4\"/>",
         "lock": "<rect x=\"5\" y=\"10\" width=\"14\" height=\"10\" rx=\"2.5\"/><path d=\"M8.2 10V7.2a3.8 3.8 0 0 1 7.6 0V10M12 14v2.6\"/>",
         "chevron-d": "<path d=\"m6 9 6 6 6-6\"/>",
+        "chevDown": "<path d=\"m6.5 9.5 5.5 5.5 5.5-5.5\"/>",
+        "chev": "<path d=\"m9.5 5.5 6.5 6.5-6.5 6.5\"/>",
         "chevron-r": "<path d=\"m9 6 6 6-6 6\"/>",
         "chevron-u": "<path d=\"m6 15 6-6 6 6\"/>",
         "chevron-l": "<path d=\"m15 6-6 6 6 6\"/>",
