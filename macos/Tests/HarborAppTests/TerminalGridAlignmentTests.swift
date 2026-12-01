@@ -7,7 +7,7 @@ final class TerminalGridAlignmentTests: XCTestCase {
     private func feed(_ text: String, to vt: OpaquePointer) {
         text.withCString { hb_vt_feed(vt,$0,text.utf8.count) }
     }
-    private func bitmap(_ term: TerminalView, scale: Int) throws -> NSBitmapImageRep {
+    private func bitmap(_ term: TerminalView, scale: Int, name: String = "grid") throws -> NSBitmapImageRep {
         let ctx = try XCTUnwrap(CGContext(data:nil,width:Int(term.bounds.width)*scale,
             height:Int(term.bounds.height)*scale,bitsPerComponent:8,bytesPerRow:0,
             space:try XCTUnwrap(CGColorSpace(name:CGColorSpace.sRGB)),
@@ -20,7 +20,7 @@ final class TerminalGridAlignmentTests: XCTestCase {
         let result = NSBitmapImageRep(cgImage:try XCTUnwrap(ctx.makeImage()))
         if let path = ProcessInfo.processInfo.environment["HARBOR_COMPONENT_SHOTS"] {
             try FileManager.default.createDirectory(atPath:path,withIntermediateDirectories:true)
-            try result.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:path).appendingPathComponent("grid-\(Int(term.fontSize))-\(scale)x.png"))
+            try result.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:path).appendingPathComponent("\(name)-\(Int(term.fontSize))-\(scale)x.png"))
         }
         return result
     }
@@ -85,7 +85,7 @@ final class TerminalGridAlignmentTests: XCTestCase {
         XCTAssertTrue(hb_vt_get_cell(vt,0,1,&cell)); XCTAssertEqual(cell.width,0)
         XCTAssertEqual(hb_vt_generation(vt),generation,"Rendering must not rewrite VT content or cursor state")
     }
-    func testCJKFallbackUsesTheAllocatedWidthInsteadOfAddingSidePadding() throws {
+    func testCJKFallbackKeepsNativeSizeInsteadOfGrowingToFillTwoCells() throws {
         let vt = try XCTUnwrap(hb_vt_new(3,80,0)); defer { hb_vt_free(vt) }
         let term = TerminalView(); term.extVt = vt; defer { term.extVt = nil }
         term.frame = NSRect(x:0,y:0,width:900,height:300)
@@ -95,8 +95,14 @@ final class TerminalGridAlignmentTests: XCTestCase {
             let spans = try XCTUnwrap(term.renderedRow(0)).runs.flatMap(\.spans)
             for span in spans where span.cells==2 {
                 let width = CGFloat(CTLineGetTypographicBounds(span.line,nil,nil,nil))*span.scaleX
-                XCTAssertEqual(width,2*term.cellSizePx().width,accuracy:0.01,"Avoid extra CJK padding with \(font)")
+                XCTAssertEqual(span.scaleX,1,accuracy:0.001,"Do not enlarge native CJK glyphs with \(font)")
+                XCTAssertLessThanOrEqual(width,2*term.cellSizePx().width+0.01)
                 XCTAssertEqual(span.scaleX,span.scaleY,accuracy:0.001,"Keep native glyph proportions")
+                for run in CTLineGetGlyphRuns(span.line) as! [CTRun] {
+                    let attributes = CTRunGetAttributes(run) as NSDictionary
+                    let actualFont = try XCTUnwrap(attributes[kCTFontAttributeName]) as! CTFont
+                    XCTAssertEqual(CTFontGetSize(actualFont),term.fontSize,accuracy:0.01)
+                }
             }
         }
     }
@@ -125,5 +131,38 @@ final class TerminalGridAlignmentTests: XCTestCase {
         XCTAssertEqual(term.accessibilityValue() as? String,before)
         XCTAssertEqual(term.accessibilitySelectedText(),selection)
         XCTAssertEqual(hb_vt_generation(vt),generation)
+    }
+    func testCJKSizingAndStrokePixelsMatchNativeCoreTextAtTheSelectedSize() throws {
+        let vt = try XCTUnwrap(hb_vt_new(3,40,0));defer { hb_vt_free(vt) }
+        let term = TerminalView();term.extVt = vt;defer { term.extVt = nil }
+        term.fontName = "system";term.frame = NSRect(x:0,y:0,width:400,height:180)
+        feed("\u{1b}[?25l\u{4e2d}",to:vt)
+        for size:CGFloat in [12,13] {
+            term.fontSize = size
+            let font = TerminalPreferences.resolvedFont("system",size:size)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string:"\u{4e2d}",attributes:[.font:font,.foregroundColor:term.theme.fg.color,.kern:0,.ligature:0]))
+            let advance = CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil)),cell = term.cellSizePx()
+            for scale in [1,2] {
+                let actual = try bitmap(term,scale:scale,name:"native-cjk")
+                let ctx = try XCTUnwrap(CGContext(data:nil,width:400*scale,height:180*scale,bitsPerComponent:8,bytesPerRow:0,
+                    space:try XCTUnwrap(CGColorSpace(name:CGColorSpace.sRGB)),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                ctx.translateBy(x:0,y:CGFloat(180*scale));ctx.scaleBy(x:CGFloat(scale),y:-CGFloat(scale))
+                ctx.setFillColor(term.theme.bg.color.cgColor);ctx.fill(term.bounds)
+                // Reference: a native CoreText glyph at the requested point
+                // size. No cell-fill scaling or synthetic weight adjustment.
+                let baseline = term.padY+font.ascender+(cell.height-(font.ascender-font.descender))/2
+                ctx.translateBy(x:term.padX+(2*cell.width-advance)/2,y:baseline);ctx.scaleBy(x:1,y:-1)
+                ctx.textMatrix = .identity;ctx.textPosition = .zero;CTLineDraw(line,ctx)
+                let reference = NSBitmapImageRep(cgImage:try XCTUnwrap(ctx.makeImage()))
+                var different = 0,a = [Int](repeating:0,count:4),b = a
+                for y in Int(term.padY*CGFloat(scale))..<Int((term.padY+cell.height)*CGFloat(scale)) {
+                    for x in Int(floor(term.padX*CGFloat(scale)))..<Int(ceil((term.padX+2*cell.width)*CGFloat(scale))) {
+                        actual.getPixel(&a,atX:x,y:y);reference.getPixel(&b,atX:x,y:y)
+                        if zip(a,b).contains(where:{ abs($0-$1)>1 }) { different += 1 }
+                    }
+                }
+                XCTAssertEqual(different,0,"CJK glyphs must retain native size and stroke weight at \(size)pt / \(scale)x")
+            }
+        }
     }
 }

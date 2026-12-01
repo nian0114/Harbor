@@ -9,13 +9,13 @@ final class TerminalPreferencesTests: XCTestCase {
             let preferences = TerminalPreferences { stored[$0] }
             XCTAssertEqual(preferences.fontSize, 13)
             XCTAssertEqual(preferences.lineHeight, 1.5)
-            XCTAssertEqual(preferences.fontName, "SF Mono")
+            XCTAssertEqual(preferences.fontName, "system")
         }
         let terminal = TerminalView()
-        XCTAssertEqual(TerminalPreferences { $0 == "font_family" ? "Monospace" : nil }.fontName, "SF Mono")
+        XCTAssertEqual(TerminalPreferences { $0 == "font_family" ? "Monospace" : nil }.fontName, "system")
         XCTAssertEqual(terminal.fontSize, 13)
         XCTAssertEqual(terminal.lineHeight, 1.5)
-        let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let font = NSFont.userFixedPitchFont(ofSize:13) ?? NSFont.monospacedSystemFont(ofSize:13,weight:.regular)
         XCTAssertEqual(terminal.cellSizePx().height, ceil((font.ascender-font.descender+font.leading)*1.5))
         XCTAssertGreaterThan(terminal.cellSizePx().width, 0)
     }
@@ -41,6 +41,7 @@ final class TerminalPreferencesTests: XCTestCase {
     func testFontChangesRecomputeAndNotifyRealGridSize() {
         let terminal = TerminalView()
         terminal.frame = NSRect(x: 0, y: 0, width: 800, height: 400)
+        terminal.fontName = "SF Mono"
         var last: (Int, Int)?
         terminal.onSizeChange = { last = ($0, $1) }
         terminal.fontName = "Courier New"
@@ -51,7 +52,9 @@ final class TerminalPreferencesTests: XCTestCase {
         let preferences = TerminalPreferences { $0 == "font_family" ? "system" : nil }
         XCTAssertEqual(preferences.fontName,"system")
         let terminal = TerminalView();terminal.fontName = preferences.fontName
-        XCTAssertEqual(terminal.appearanceInfo["resolvedFont"] as? String,NSFont.monospacedSystemFont(ofSize:13,weight:.regular).fontName)
+        XCTAssertEqual(terminal.appearanceInfo["resolvedFont"] as? String,(NSFont.userFixedPitchFont(ofSize:13) ?? NSFont.monospacedSystemFont(ofSize:13,weight:.regular)).fontName)
         XCTAssertEqual(TerminalPreferences.resolvedFont("Menlo",size:17).fontName,NSFont(name:"Menlo",size:17)?.fontName)
+        XCTAssertEqual(TerminalPreferences { $0 == "font_family" ? "SF Mono" : nil }.fontName,"SF Mono")
+        XCTAssertEqual(TerminalPreferences.resolvedFont("SF Mono",size:13).fontName,NSFont.monospacedSystemFont(ofSize:13,weight:.regular).fontName)
     }
 }
