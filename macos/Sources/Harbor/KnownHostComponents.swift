@@ -93,6 +93,9 @@ final class KnownHostCard: NSControl {
         [tile, nameLabel, deleteButton].forEach { addSubview($0) }
         deleteButton.alphaValue = 0
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+        vApplySurfaceShadow(self)
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
         restyle(animated: false)
     }
     required init?(coder: NSCoder) { nil }
@@ -130,13 +133,6 @@ final class KnownHostCard: NSControl {
         layer?.hbBorderResolver = { [weak self] in
             Theme.RGBA(self?.hovering == true ? 0xc9d4e2 : 0xe3e8ef).color.cgColor
         }
-        let shadow = NSShadow()
-        shadow.shadowColor = Theme.RGBA(0x19233c, hovering ? 0.09 : 0.05).color
-        shadow.shadowBlurRadius = hovering ? 14 : 2
-        shadow.shadowOffset = NSSize(width: 0, height: hovering ? 4 : 1)
-        self.shadow = shadow
-        if #available(macOS 14, *) { clipsToBounds = false }
-        layer?.masksToBounds = false
         if animated, window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18; context.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)

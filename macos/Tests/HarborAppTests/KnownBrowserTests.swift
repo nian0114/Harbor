@@ -89,7 +89,7 @@ final class KnownBrowserTests: XCTestCase {
         XCTAssertTrue(try state(p).isEmpty);XCTAssertFalse(views(p).first { $0.accessibilityIdentifier()=="known-empty" }!.isHidden)
         let tile=try XCTUnwrap(views(p).first { $0.accessibilityIdentifier()=="empty-state-tile" })
         XCTAssertEqual(tile.frame.size,NSSize(width:58,height:58))
-        XCTAssertEqual(tile.subviews.first?.frame.size,NSSize(width:26,height:26))
+        XCTAssertEqual(tile.subviews.first?.frame.size,NSSize(width:24,height:24))
         try button("known-clear",in:p).performClick(nil);XCTAssertEqual(try state(p).count,4);XCTAssertEqual(field.stringValue,"")
     }
     func testDetailCopiesTheExactFingerprintAndUsesActualAccountState() throws {
@@ -118,6 +118,28 @@ final class KnownBrowserTests: XCTestCase {
         card.deleteButton.performClick(nil)
         let confirm=try XCTUnwrap(w.attachedSheet?.contentView as? HModal);confirm.dismiss(false)
         XCTAssertEqual(try state(p).count,4);XCTAssertNotNil(Vault.shared.get(ids[0]))
+    }
+    func testCardFeedbackDoesNotMoveItsHitRectsOrInvokeActionsAndRestoresOnClose() throws {
+        let (window,page)=open();window.orderFrontRegardless()
+        defer { TactileFeedback.finishAll();close(window) }
+        TactileFeedback.install()
+        let card=try XCTUnwrap(cards(page).first),frame=try XCTUnwrap(cards(page).first?.frame)
+        var opens=0;card.onOpen={ opens += 1 }
+        let feedback=try XCTUnwrap(TactileFeedback.forView(card)),idle=card.shadow?.shadowBlurRadius
+        feedback.update(hovered:true,pressed:false)
+        XCTAssertEqual(card.frame,frame);XCTAssertEqual(opens,0)
+        XCTAssertEqual(card.layer?.transform.m42 ?? 0,-1.5,accuracy:0.01)
+        feedback.update(hovered:true,pressed:true)
+        XCTAssertEqual(card.frame,frame);XCTAssertEqual(opens,0)
+        XCTAssertTrue(window.makeFirstResponder(card))
+        feedback.update(hovered:false,pressed:false)
+        XCTAssertEqual(card.shadow?.shadowBlurRadius,idle)
+        XCTAssertTrue(window.firstResponder === card)
+        XCTAssertTrue(card.accessibilityPerformPress());XCTAssertEqual(opens,1)
+        feedback.update(hovered:true,pressed:false)
+        window.close()
+        XCTAssertTrue(CATransform3DIsIdentity(card.layer!.transform))
+        XCTAssertEqual(card.shadow?.shadowBlurRadius,idle)
     }
     func testPasteImportSkipsDuplicateAndKeepsDraftOnActualDatabaseFailure() throws {
         let (w,p)=open();defer { close(w) }

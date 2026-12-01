@@ -208,6 +208,7 @@ extension TBtn:TactileTarget {}
 extension VIconBtn:TactileTarget { var tactileStyle:TactileStyle { .icon } }
 extension SideItem:TactileTarget { var tactileStyle:TactileStyle { .navigation } }
 extension SidebarAccountChip:TactileTarget { var tactileStyle:TactileStyle { .navigation } }
+extension KnownHostCard:TactileTarget { var tactileStyle:TactileStyle { .hostCard } }
 extension HostCard:TactileTarget { var tactileStyle:TactileStyle { .hostCard } }
 extension SnippetCard:TactileTarget { var tactileStyle:TactileStyle { .snippetCard } }
 extension HostGroupChip:TactileTarget {}
