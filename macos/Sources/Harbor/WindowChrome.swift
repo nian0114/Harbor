@@ -87,6 +87,11 @@ final class WindowChromeBar: NSView {
         needsLayout = true; layoutSubtreeIfNeeded()
     }
     required init?(coder: NSCoder) { nil }
+    override func mouseDown(with event: NSEvent) {
+        guard event.type == .leftMouseDown, let window, let superview,
+              hitTest(superview.convert(event.locationInWindow,from:nil)) === self else { return }
+        window.performDrag(with:event)
+    }
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); needsLayout = true }
     override func layout() {
         super.layout()

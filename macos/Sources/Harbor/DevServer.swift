@@ -226,6 +226,7 @@ final class DevServer {
             let info: [String: Any] = [
                 "viewportWidth": root.bounds.width, "viewportHeight": root.bounds.height,
                 "windowFrame": NSStringFromRect(window.frame),
+                "backgroundDraggable": window.isMovableByWindowBackground,
                 "sidebarVisible": window.selTab == 0 && window.vaultTab.sidebarVisible,
                 "sidebarWidth": window.vaultTab.sidebar.bounds.width,
                 "sidebarCompact": window.vaultTab.sidebar.compact,
