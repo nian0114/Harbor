@@ -19,6 +19,7 @@ final class RdCanvasView: NSView {
     private var buf: UnsafeMutableRawPointer?
     private var bufSize = 0
     var orig = false { didSet { needsDisplay = true } }
+    var frameCornerRadius: CGFloat = 8 { didSet { if frameCornerRadius != oldValue { needsDisplay = true } } }
     /// 远端光标（CURSOR 事件生成）
     var remoteCursor: NSCursor? {
         didSet { window?.invalidateCursorRects(for: self) }
@@ -155,7 +156,7 @@ final class RdCanvasView: NSView {
         // outer shadow and focus spread, beyond the scroll view's clip bounds.
         c.saveGState()
         defer { c.restoreGState() }
-        NSBezierPath(roundedRect: frame, xRadius: 8, yRadius: 8).addClip()
+        NSBezierPath(roundedRect: frame, xRadius: frameCornerRadius, yRadius: frameCornerRadius).addClip()
         NSColor.black.setFill(); frame.fill()
         guard let img = ctx?.makeImage() else { return }
         c.interpolationQuality = .medium
@@ -364,17 +365,17 @@ final class RdQualityPopup: NSPopUpButton {
 /// Sibling of the scroll view: its shadow/focus spread can extend beyond the
 /// remote image while the pixels remain clipped at the true image boundary.
 final class RdFrameSurface: NSView {
-    var focused = false { didSet { restyle() } }
+    var focused = false { didSet { if focused != oldValue { restyle() } } }
+    var maximized = false { didSet { if maximized != oldValue { restyle() } } }
+    private let frameShadow = NSShadow()
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.masksToBounds = false
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-        shadow.shadowBlurRadius = 20
-        shadow.shadowOffset = NSSize(width: 0, height: -10)
-        self.shadow = shadow
+        frameShadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
+        frameShadow.shadowBlurRadius = 20
+        frameShadow.shadowOffset = NSSize(width: 0, height: -10)
         setAccessibilityIdentifier("rd-frame-surface")
         restyle()
     }
@@ -382,10 +383,13 @@ final class RdFrameSurface: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     private func restyle() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.cornerRadius = focused ? 10 : 8
+        let radius: CGFloat = maximized ? (focused ? 2 : 0) : (focused ? 10 : 8)
+        // Final CSS restores the shadow together with the keyboard-focus halo.
+        shadow = !maximized || focused ? frameShadow : nil
+        layer?.cornerRadius = radius
         layer?.backgroundColor = (focused ? Theme.blue.color : NSColor.black).cgColor
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: focused ? 10 : 8,
-                                   cornerHeight: focused ? 10 : 8, transform: nil)
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius,
+                                   cornerHeight: radius, transform: nil)
         CATransaction.commit()
     }
     override func layout() { super.layout(); restyle() }
@@ -1640,6 +1644,13 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     private func updateFrameSurface() {
         guard let canvas, let canvasWrap, let frameSurface else { return }
+        let maximized = remoteSettings.resolution == "auto"
+        for (index,inset) in scrollInsets.enumerated() {
+            let value: CGFloat = maximized ? 0 : index%2 == 0 ? 14 : -14
+            if inset.constant != value { inset.constant = value }
+        }
+        canvas.frameCornerRadius = maximized ? 0 : 8
+        frameSurface.maximized = maximized
         let r = canvas.drawRect()
         let rect = canvas.convert(NSRect(x: r.x, y: r.y, width: r.w, height: r.h), to: canvasWrap)
         frameSurface.focused = canvas.focusRingVisible
@@ -1788,7 +1799,6 @@ extension DesktopTab {
         let upload = !remoteSettings.clipboard.sends && settings.clipboard.sends
         remoteSettings = settings; settingsLoaded = true
         rd?.setClipboard(settings.clipboard); rd?.setAudio(settings.audio && proto == "rdp")
-        for (index,inset) in scrollInsets.enumerated() { inset.constant = settings.resolution == "auto" ? 0 : index%2 == 0 ? 18 : -18 }
         refreshRemoteControls()
         if reconnect {
             stage(5,L("正在重新连接以应用色深设置")," ")

@@ -21,6 +21,8 @@ final class DesktopChromeTests: XCTestCase {
     }
     func testFrameSurfaceTracksNativeFocusAndResizeOutsideScrollClip() throws {
         let tab = DesktopTab(hostId: UUID().uuidString, title: "frame fixture")
+        var settings = tab.remoteSettings; settings.resolution = "1280x720"
+        XCTAssertTrue(tab.applyRemoteSettings(settings))
         let canvas = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? RdCanvasView }.first)
         let surface = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? RdFrameSurface }.first)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
@@ -48,6 +50,38 @@ final class DesktopChromeTests: XCTestCase {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
         XCTAssertFalse(surface.focused)
         XCTAssertEqual(surface.layer?.cornerRadius, 8)
+    }
+    func testResolutionPresentationRoundTripKeepsTheCanvasAndInputMapping() throws {
+        let tab = DesktopTab(hostId:UUID().uuidString,title:"presentation fixture")
+        let canvas = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? RdCanvasView }.first)
+        let surface = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? RdFrameSurface }.first)
+        let scroll = try XCTUnwrap(canvas.enclosingScrollView)
+        let wrap = try XCTUnwrap(scroll.superview)
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1000,height:700),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = tab.view
+        defer { tab.kill(); window.close() }
+        wrap.superview?.isHidden = false
+        canvas.setSize(1024,640)
+        for resolution in ["auto","1280x720","auto"] {
+            var settings = tab.remoteSettings; settings.resolution = resolution
+            XCTAssertTrue(tab.applyRemoteSettings(settings))
+            window.makeFirstResponder(window.contentView)
+            for _ in 0..<4 { window.contentView!.layoutSubtreeIfNeeded() }
+            let rect = scroll.convert(scroll.bounds,to:wrap)
+            XCTAssertEqual(rect.minX,resolution == "auto" ? 0 : 14,accuracy:0.5)
+            XCTAssertEqual(wrap.bounds.maxX-rect.maxX,resolution == "auto" ? 0 : 14,accuracy:0.5)
+            XCTAssertEqual(canvas.frameCornerRadius,resolution == "auto" ? 0 : 8)
+            XCTAssertEqual(surface.layer?.cornerRadius,resolution == "auto" ? 0 : 8)
+            XCTAssertEqual(surface.shadow == nil,resolution == "auto")
+            let image = canvas.drawRect()
+            let point = try XCTUnwrap(canvas.fbPoint(NSPoint(x:image.x+image.w/2,y:image.y+image.h/2)))
+            XCTAssertEqual(point.0,512); XCTAssertEqual(point.1,320)
+            window.makeFirstResponder(canvas)
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01))
+            XCTAssertTrue(surface.focused)
+            XCTAssertEqual(surface.layer?.cornerRadius,resolution == "auto" ? 2 : 10)
+            XCTAssertNotNil(surface.shadow)
+        }
     }
     func testQualitySaveFailureRetainsSelectionAndPersistedValue() throws {
         let vault = try XCTUnwrap(Vault.shared.vault)
