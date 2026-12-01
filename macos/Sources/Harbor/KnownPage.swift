@@ -2,8 +2,21 @@ import AppKit
 import CHarbor
 import HarborKit
 
+/// Window-local browsing state, never part of the Vault or synced preferences.
+final class KnownBrowserState {
+    var grid = true
+    var searchOpen = false
+    var query = ""
+    var dateSort = 0 // original / newest / oldest
+
+    func reset() {
+        grid = true; searchOpen = false; query = ""; dateSort = 0
+    }
+}
+
 /// FR-09 desktop browser; trust, import parsing, export and Undo remain real Vault operations.
 final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
+    private let browserState: KnownBrowserState
     private let card = VTableCard()
     private var tableWidth: NSLayoutConstraint!
     private let scroll = NSScrollView()
@@ -20,14 +33,18 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var filtered: [OpaquePointer] = []
     private var cards: [KnownHostCard] = []
     private var observers: [NSObjectProtocol] = []
-    private var grid = true
-    private var searchOpen = false
-    private var dateSort = 0 // original / newest / oldest
+    private var grid: Bool { get { browserState.grid } set { browserState.grid = newValue } }
+    private var searchOpen: Bool { get { browserState.searchOpen } set { browserState.searchOpen = newValue } }
+    private var dateSort: Int { get { browserState.dateSort } set { browserState.dateSort = newValue } }
     var copyFingerprint: (String) -> Bool = { ClipboardCopy.write($0) }
     private var layingOut = false
     private let colIDs = ["host", "keytype", "fp", "added", "del"]
 
-    override init(frame f: NSRect) {
+    convenience override init(frame f: NSRect) {
+        self.init(frame: f, browserState: KnownBrowserState())
+    }
+    init(frame f: NSRect, browserState: KnownBrowserState) {
+        self.browserState = browserState
         super.init(frame: f)
         wantsLayer = true; layer?.hbBg = "content"
         buildBar()
@@ -77,10 +94,11 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     deinit { observers.forEach(NotificationCenter.default.removeObserver); items.forEach(hb_obj_free) }
 
     private func buildBar() {
-        viewButton.selected = true
         importButton.setAccessibilityIdentifier("known-import")
         importButton.onTap = { [weak self] in self?.importPrompt() }; addSubview(importButton)
         search = VField(placeholder: L("搜索主机 / 指纹…"), width: 260)
+        search.stringValue = browserState.query
+        search.isHidden = !searchOpen
         search.entry.setAccessibilityIdentifier("known-search")
         search.onChange = { [weak self] in self?.applyFilter() }
         search.onCancel = { [weak self] in self?.setSearch(false) }
@@ -88,6 +106,18 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         for (button, id, action) in [(searchButton, "known-search-toggle", #selector(toggleSearch)), (viewButton, "known-view-toggle", #selector(toggleView)), (sortButton, "known-sort", #selector(toggleSort)), (moreButton, "known-more", #selector(more))] {
             button.setAccessibilityIdentifier(id); button.target = self; button.action = action; addSubview(button)
         }
+        updateBrowserControls()
+    }
+    private func updateBrowserControls() {
+        searchButton.selected = searchOpen
+        let searchCaption = searchOpen ? L("关闭搜索") : L("搜索")
+        searchButton.toolTip = searchCaption; searchButton.setAccessibilityLabel(searchCaption)
+        viewButton.iconName = grid ? "grid" : "list"; viewButton.selected = grid
+        let viewCaption = grid ? L("切换列表视图") : L("切换卡片视图")
+        viewButton.toolTip = viewCaption; viewButton.setAccessibilityLabel(viewCaption)
+        sortButton.selected = dateSort != 0
+        let sortCaption = dateSort == 1 ? L("日期：最新优先") : dateSort == 2 ? L("日期：最早优先") : L("按添加日期排序")
+        sortButton.toolTip = sortCaption; sortButton.setAccessibilityLabel(sortCaption)
     }
     override func layout() {
         super.layout()
@@ -127,25 +157,19 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     @objc private func toggleSearch() { setSearch(!searchOpen) }
     private func setSearch(_ open: Bool) {
-        searchOpen = open; searchButton.selected = open
-        let caption = open ? L("关闭搜索") : L("搜索")
-        searchButton.toolTip = caption; searchButton.setAccessibilityLabel(caption)
+        searchOpen = open; updateBrowserControls()
         if !open { search.stringValue = ""; applyFilter() }
         needsLayout = true; layoutSubtreeIfNeeded()
         window?.makeFirstResponder(open ? search.entry : searchButton)
     }
     @objc private func toggleView() {
-        grid.toggle(); viewButton.iconName = grid ? "grid" : "list"; viewButton.selected = grid
-        let caption = grid ? L("切换列表视图") : L("切换卡片视图")
-        viewButton.toolTip = caption; viewButton.setAccessibilityLabel(caption)
+        grid.toggle(); updateBrowserControls()
         layoutBrowser()
     }
     @objc private func toggleSort() {
-        dateSort = (dateSort+1)%3; sortButton.selected = dateSort != 0
-        let caption = dateSort == 1 ? L("日期：最新优先") : dateSort == 2 ? L("日期：最早优先") : L("按添加日期排序")
-        sortButton.toolTip = caption; sortButton.setAccessibilityLabel(caption); applyFilter()
+        dateSort = (dateSort+1)%3; updateBrowserControls(); applyFilter()
     }
-    private func clearFilters() { search.stringValue = ""; dateSort = 0; sortButton.selected = false; sortButton.toolTip = L("按添加日期排序"); sortButton.setAccessibilityLabel(L("按添加日期排序")); applyFilter() }
+    private func clearFilters() { search.stringValue = ""; dateSort = 0; updateBrowserControls(); applyFilter() }
     @objc private func more() {
         VMenu.show(anchor: moreButton, entries: [VMenuEntry(L("从文件导入…")) { [weak self] in self?.importFile(path: nil) },
             VMenuEntry(L("导出")) { [weak self] in self?.exportFile(path: nil) },
@@ -155,6 +179,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         items.forEach(hb_obj_free); items = Vault.shared.list("known"); applyFilter()
     }
     private func applyFilter() {
+        browserState.query = search?.stringValue ?? ""
         let query = (search?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let keys: [String] = ["host", "keytype", "fingerprint"]
         filtered = items.filter { object in
