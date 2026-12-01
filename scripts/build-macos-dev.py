@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -90,6 +91,21 @@ def build(args, build_dir, env, arch):
              "--config-path", str(build_dir / "swift-config"),
              "--security-path", str(build_dir / "swift-security"),
              "-c", "debug"]
+    # SwiftPM does not track archives supplied via -Xlinker, and Xcode-backed
+    # incremental builds can reuse Swift objects importing a previous C layout.
+    # Invalidate compiled Swift products whenever the native ABI or archive
+    # changes; otherwise a successful build can still contain the old core.
+    native_hash = hashlib.sha256()
+    for path in [core / "core/libharbor-core.a", *sorted((ROOT / "core/include").rglob("*.h")),
+                 ROOT / "macos/Sources/CHarbor/shim.h", ROOT / "macos/Sources/CHarbor/module.modulemap"]:
+        native_hash.update(str(path).encode())
+        native_hash.update(path.read_bytes())
+    fingerprint = native_hash.hexdigest() + "\n"
+    stamp = build_dir / "swift-native-inputs.sha256"
+    if not stamp.is_file() or stamp.read_text() != fingerprint:
+        run([tools["swift"], "package", "--package-path", ROOT / "macos",
+             "--scratch-path", build_dir / "swift", "clean"], env)
+        stamp.write_text(fingerprint)
     linker = [arg for token in link for arg in ("-Xlinker", token)]
     if args.test:
         # Real user Vault and Keychain must never be test fixtures.
