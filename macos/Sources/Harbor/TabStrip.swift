@@ -258,6 +258,12 @@ private final class TabCell: NSButton, TactileTarget {
     }
     required init?(coder: NSCoder) { nil }
     @objc private func activate() { strip?.select(tab.id) }
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty,
+           [36,76,49].contains(event.keyCode), !event.isARepeat {
+            performClick(nil)
+        } else { super.keyDown(with:event) }
+    }
     func configure(tab:TermTab,selected: Bool, collapsed: Bool, terminal: Bool, dot: Theme.RGBA?, actions: [String]) {
         self.tab = tab
         self.selected = selected; self.collapsed = collapsed; self.terminal = terminal; color = dot
