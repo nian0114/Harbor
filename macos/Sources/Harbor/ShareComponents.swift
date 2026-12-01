@@ -118,20 +118,24 @@ final class SharePeerBanner: NSView {
         [icon, titleLabel, statusLabel, leave, line].forEach { addSubview($0) }
     }
     required init?(coder: NSCoder) { nil }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 40) }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width:NSView.noIntrinsicMetric, height:max(14, titleLabel.intrinsicContentSize.height,
+            statusLabel.intrinsicContentSize.height, leave.paddedContentSize.height)+13)
+    }
     func update(title: String?, collab: Bool, ready: Bool, ended: Bool = false) {
         let actual = title?.isEmpty == false ? title! : L("共享会话")
         titleLabel.stringValue = ended ? L("共享已结束") + " · " + actual
             : ready ? L("正在观看 ") + actual : L("正在连接共享会话…")
         titleLabel.toolTip = titleLabel.stringValue
         statusLabel.stringValue = "· " + ShareKit.permName(collab) + " · E2EE Relay"
-        needsLayout = true
+        invalidateIntrinsicContentSize(); needsLayout = true
     }
     override func layout() {
         super.layout()
         let center = (bounds.height+1)/2
         let width = ceil(leave.intrinsicContentSize.width)+20
-        leave.frame = NSRect(x: bounds.maxX-14-width, y: center-13.5, width: width, height: 27)
+        let height = leave.paddedContentSize.height
+        leave.frame = NSRect(x: bounds.maxX-14-width, y: center-height/2, width: width, height: height)
         let statusWidth = ceil(statusLabel.intrinsicContentSize.width)
         statusLabel.frame = statusLabel.frame(forAlignmentRect: NSRect(x: leave.frame.minX-8-statusWidth, y: center-8, width: statusWidth, height: 16))
         icon.frame = NSRect(x: 14, y: center-7, width: 14, height: 14)
