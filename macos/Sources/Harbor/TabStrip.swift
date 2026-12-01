@@ -403,7 +403,7 @@ final class TabCell: NSButton, TactileTarget {
 }
 
 private final class SessionTabButton: NSButton, TactileTarget {
-    var tactileStyle:TactileStyle { .icon }
+    var tactileStyle:TactileStyle { .tabAction }
     var fire: (() -> Void)?
     var on = false { didSet { restyle(animated:true) } }
     var shared = false { didSet { restyle(animated:true) } }
