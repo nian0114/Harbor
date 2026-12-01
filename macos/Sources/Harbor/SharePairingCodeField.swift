@@ -7,10 +7,10 @@ final class SharePairingCodeField: NSTextField {
     init() {
         super.init(frame: .zero)
         setAccessibilityIdentifier("join-code")
-        font = .systemFont(ofSize: 16)
+        font = .systemFont(ofSize: 17)
         allowsEditingTextAttributes = true
         placeholderAttributedString = NSAttributedString(string: "482 913", attributes: [
-            .font: font!, .kern: 4, .foregroundColor: Theme.dyn("text3")])
+            .font: font!, .kern: 5, .foregroundColor: Theme.dyn("text3")])
         applyTextStyle()
     }
     required init?(coder: NSCoder) { nil }
@@ -21,9 +21,9 @@ final class SharePairingCodeField: NSTextField {
         super.textDidChange(notification); applyTextStyle()
     }
     func applyTextStyle() {
-        font = .systemFont(ofSize: 16)
+        font = .systemFont(ofSize: 17)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: font!, .kern: 4, .foregroundColor: Theme.dyn("text")]
+            .font: font!, .kern: 5, .foregroundColor: Theme.dyn("text")]
         if let editor = currentEditor() as? NSTextView {
             guard !editor.hasMarkedText() else { return }
             let selection = editor.selectedRanges
