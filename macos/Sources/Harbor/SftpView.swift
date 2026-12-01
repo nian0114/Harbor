@@ -1095,7 +1095,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             b.identifier = .init(c.path)
             b.translatesAutoresizingMaskIntoConstraints = false
             b.widthAnchor.constraint(
-                equalToConstant: b.intrinsicContentSize.width + 20)
+                equalToConstant: b.intrinsicContentSize.width)
                 .isActive = true
             b.heightAnchor.constraint(equalToConstant: 23).isActive = true
             crumbsBox.addArrangedSubview(b)
@@ -1862,6 +1862,10 @@ final class CrumbChip: NSButton {
         restyle()
     }
     required init?(coder: NSCoder) { fatalError() }
+    override var intrinsicContentSize: NSSize {
+        let content = attributedTitle.size()
+        return NSSize(width:ceil(content.width)+20,height:ceil(content.height)+8)
+    }
     private func restyle() {
         layer?.hbBgResolver = { [weak self] in
             guard let self else { return nil }
