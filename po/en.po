@@ -7291,3 +7291,11 @@ msgstr "Could not save host order. Please try again."
 
 msgid "自定义顺序"
 msgstr "Custom order"
+
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "%d×%d · 请求 %d-bit"
+msgstr "%d×%d · requested %d-bit"
+
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "剪贴板"
+msgstr "Clipboard"

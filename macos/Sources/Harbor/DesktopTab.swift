@@ -429,6 +429,10 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var resizeWork: DispatchWorkItem?
     private var requestedSize: (Int,Int)?
     private var remoteBar: NSView!
+    private var barLabels: NSStackView!, barActions: NSStackView!, barLine: NSView!
+    private let fullscreenName = NSTextField(labelWithString: "")
+    private var floatingToolbar: RdFloatingToolbar?
+    private let remoteStatusBadge = RdStatusBadge()
     private var barInsets: [NSLayoutConstraint] = []
     private var normalWrapTop: NSLayoutConstraint!, fullscreenWrapTop: NSLayoutConstraint!
     private var scrollInsets: [NSLayoutConstraint] = []
@@ -442,7 +446,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var rd: RdSession?
     private var ctl: ConnCtl?
     private var tunSess: Session?
-    private var connected = false, everConnected = false
+    private var connected = false { didSet { remoteStatusBadge.isHidden = !connected } }
+    private var everConnected = false
     private var gen = 1
     private var boK = 0, countdown = 0
     private var boTimer: Timer?
@@ -1394,7 +1399,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         bar.layer?.hbBg = "rdBanner"
         bar.translatesAutoresizingMaskIntoConstraints = false
         dv.addSubview(bar)
-        let barLine = NSView()
+        let barLine = NSView(); self.barLine = barLine
         barLine.wantsLayer = true
         barLine.layer?.hbBg = "rdLine"
         barLine.translatesAutoresizingMaskIntoConstraints = false
@@ -1403,7 +1408,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                                               tint: Theme.dyn("rdBannerFg")))
         lockI.translatesAutoresizingMaskIntoConstraints = false
         bannerLbl = NSTextField(labelWithString: "")
-        bannerLbl.font = .systemFont(ofSize: 12)
+        bannerLbl.font = .systemFont(ofSize: 11.5)
         bannerLbl.hbText = "rdBannerFg"
         bannerLbl.lineBreakMode = .byTruncatingMiddle
         bannerLbl.translatesAutoresizingMaskIntoConstraints = false
@@ -1491,10 +1496,14 @@ final class DesktopTab: TermTab, ConnDelegate {
         audioButton.target = self; audioButton.action = #selector(toggleRemoteAudio)
         fullscreenButton.target = self; fullscreenButton.action = #selector(toggleRemoteFullscreen)
         for (button,id) in zip(controls,["rd-open-resolution","rd-open-color","rd-toggle-audio","rd-open-clipboard","rd-settings","rd-fullscreen"]) { button.setAccessibilityIdentifier(id) }
-        let actions = NSStackView(views: controls+[moreB,discB]); actions.spacing = 6; actions.alignment = .centerY
+        let actions = NSStackView(views: controls+[moreB,discB]); actions.spacing = 7; actions.alignment = .centerY
+        barActions = actions
         actions.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(actions)
-        let labels = NSStackView(views: [lockI, bannerLbl, passHint, roPill, secLbl])
-        labels.orientation = .horizontal; labels.alignment = .centerY; labels.spacing = 9
+        fullscreenName.font = .systemFont(ofSize:12); fullscreenName.textColor = Theme.RGBA(0xe8eefc).color
+        fullscreenName.stringValue = hname; fullscreenName.isHidden = true
+        let labels = NSStackView(views: [lockI, fullscreenName, bannerLbl, passHint, roPill, secLbl])
+        barLabels = labels
+        labels.orientation = .horizontal; labels.alignment = .centerY; labels.spacing = 7
         labels.translatesAutoresizingMaskIntoConstraints = false
         bar.addSubview(labels)
         bar.addSubview(qPop)
@@ -1566,6 +1575,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         discActions.spacing = 8; discActions.translatesAutoresizingMaskIntoConstraints = false
         [discLbl, discActions].forEach { discOv.addSubview($0) }
         wrap.addSubview(discOv)
+        remoteStatusBadge.isHidden = true; wrap.addSubview(remoteStatusBadge)
         barInsets = [bar.leadingAnchor.constraint(equalTo:dv.leadingAnchor),bar.trailingAnchor.constraint(equalTo:dv.trailingAnchor),bar.topAnchor.constraint(equalTo:dv.topAnchor)]
         normalWrapTop = wrap.topAnchor.constraint(equalTo:bar.bottomAnchor)
         fullscreenWrapTop = wrap.topAnchor.constraint(equalTo:dv.topAnchor)
@@ -1579,7 +1589,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             barLine.heightAnchor.constraint(equalToConstant: 1),
             labels.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
             labels.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            labels.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -9),
+            labels.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -8),
             bannerLbl.widthAnchor.constraint(greaterThanOrEqualToConstant: 0),
             actions.trailingAnchor.constraint(equalTo:bar.trailingAnchor,constant:-14),
             actions.centerYAnchor.constraint(equalTo:bar.centerYAnchor),
@@ -1637,6 +1647,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             }
         }
         canvas.needsDisplay = true
+        layoutFloatingToolbar()
         updateFrameSurface()
         scheduleRemoteResize()
     }
@@ -1648,6 +1659,14 @@ final class DesktopTab: TermTab, ConnDelegate {
         frameSurface.frame = rect.insetBy(dx: canvas.focusRingVisible ? -2 : 0, dy: canvas.focusRingVisible ? -2 : 0)
         frameSurface.isHidden = r.w <= 0 || r.h <= 0
         frameSurface.needsLayout = true
+        remoteStatusBadge.isHidden = !connected || canvas.fbW < 1 || canvas.fbH < 1
+        let size = String(format:L("%d×%d · 请求 %d-bit"),canvas.fbW,canvas.fbH,remoteSettings.colorDepth)
+        let audio = proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音开") : L("静音")
+        remoteStatusBadge.fit(in:canvasWrap.bounds,text:size+" · "+audio+" · "+L("剪贴板")+" "+remoteSettings.clipboard.short)
+    }
+    private func layoutFloatingToolbar() {
+        guard let floatingToolbar else { return }
+        floatingToolbar.fit(in:desktopView.bounds,preferredWidth:barLabels.fittingSize.width+barActions.fittingSize.width+36)
     }
     /// 布局定稿后开始一轮连接（对齐 SSHTab.startSession 时机）。
     override func startSession() { startAttempt(false) }
@@ -1772,6 +1791,8 @@ extension DesktopTab {
         clipboardButton.toolTip = remoteSettings.clipboard.label
         fullscreenButton.setContent(popoutWindow == nil ? L("全屏") : L("退出全屏"),icon:popoutWindow == nil ? "focus" : "shrink")
         settingsButton.toolTip = L("远程桌面显示与转发")
+        layoutFloatingToolbar()
+        if canvas != nil { updateFrameSurface() }
     }
     @discardableResult
     func applyRemoteSettings(_ settings:RemoteDesktopSettings) -> Bool {
@@ -1856,15 +1877,17 @@ extension DesktopTab {
         NSLayoutConstraint.deactivate(desktopConstraints); desktopView.removeFromSuperview()
         desktopView.translatesAutoresizingMaskIntoConstraints = true; desktopView.autoresizingMask = [.width,.height]
         normalWrapTop.isActive = false; fullscreenWrapTop.isActive = true
-        for (index,inset) in barInsets.enumerated() { inset.constant = [14.0,-14.0,12.0][index] }
-        remoteBar.layer?.cornerRadius = 12
-        desktopView.addSubview(remoteBar,positioned:.above,relativeTo:canvasWrap)
+        NSLayoutConstraint.deactivate(barInsets); remoteBar.removeFromSuperview()
+        bannerLbl.isHidden = true; secLbl.isHidden = true; fullscreenName.isHidden = false
+        barLine.isHidden = true; remoteBar.layer?.hbBgResolver = { NSColor.clear.cgColor }
+        let floating = RdFloatingToolbar(content:remoteBar); floatingToolbar = floating
+        desktopView.addSubview(floating,positioned:.above,relativeTo:canvasWrap)
         window.contentView = desktopView; popoutWindow = window
         window.onReturn = { [weak self] in self?.restoreFromPopout() }
         window.onEnterFullscreen = { [weak self] in
             guard let self,self.popoutWindow != nil else { return }
             ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,key:"harbor-remote-fullscreen")
-            ViewEntrance.show(self.remoteBar,duration:0.28,offset:-12,delay:0.04,key:"harbor-remote-bar")
+            if let floating = self.floatingToolbar { ViewEntrance.show(floating,duration:0.28,offset:-12,delay:0.04,key:"harbor-remote-bar") }
         }
         refreshRemoteControls()
         if present {
@@ -1882,7 +1905,11 @@ extension DesktopTab {
         view.addSubview(desktopView); NSLayoutConstraint.activate(desktopConstraints)
         remotePlaceholder?.removeFromSuperview(); remotePlaceholder = nil
         fullscreenWrapTop.isActive = false; normalWrapTop.isActive = true
-        barInsets.forEach { $0.constant = 0 }; remoteBar.layer?.cornerRadius = 0
+        floatingToolbar?.detachContent(); floatingToolbar = nil
+        remoteBar.translatesAutoresizingMaskIntoConstraints = false; desktopView.addSubview(remoteBar)
+        NSLayoutConstraint.activate(barInsets)
+        bannerLbl.isHidden = false; secLbl.isHidden = false; fullscreenName.isHidden = true
+        barLine.isHidden = false; remoteBar.layer?.hbBgResolver = nil; remoteBar.layer?.hbBg = "rdBanner"
         popoutWindow = nil; window.close(); refreshRemoteControls(); layoutCanvas()
         if activate {
             owner?.selectTab(self)
