@@ -50,6 +50,26 @@ final class ShareLayoutTests: XCTestCase {
         XCTAssertTrue(row.nameLabel.toolTip!.contains("Updated actual name"))
         XCTAssertEqual(row.intrinsicContentSize.height, 45)
     }
+    func testShortParticipantPermissionFollowsNameWhileNameGrowthPreservesRemoveAndFocus() throws {
+        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:500,height:100),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;defer { window.close() }
+        var part=ShareService.Part(id:9,name:"Guest",device:"",guest:true,permission:HB_SHARE_VIEW)
+        var removes=0
+        let row=ShareParticipantRow(part:part,last:true) { removes += 1 }
+        row.frame=NSRect(x:0,y:0,width:476,height:row.intrinsicContentSize.height)
+        window.contentView!.addSubview(row);row.layoutSubtreeIfNeeded()
+        let button=row.removeButton,buttonFrame=button.frame
+        let name=row.nameLabel.alignmentRect(forFrame:row.nameLabel.frame)
+        XCTAssertEqual(row.pill.frame.minX-name.maxX,10,accuracy:0.5)
+        XCTAssertGreaterThan(button.frame.minX-row.pill.frame.maxX,100)
+        XCTAssertTrue(window.makeFirstResponder(button))
+        part.name=String(repeating:"Long participant ",count:14);part.applyMode(HB_SHARE_COLLAB)
+        row.update(part:part,last:false);row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(button.frame.minX,buttonFrame.minX,accuracy:0.5)
+        XCTAssertGreaterThanOrEqual(button.frame.minX-row.pill.frame.maxX,9.5)
+        XCTAssertTrue(window.firstResponder === button)
+        button.performClick(nil);XCTAssertEqual(removes,1)
+    }
     func testPeerBannerUsesFixedPaletteAndKeepsLeaveVisibleWithLongRealTitle() throws {
         let banner = SharePeerBanner {}
         banner.update(title: "A long session title " + String(repeating: "remote ", count: 20), collab: false, ready: true)

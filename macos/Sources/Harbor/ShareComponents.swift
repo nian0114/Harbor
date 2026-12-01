@@ -86,10 +86,13 @@ final class ShareParticipantRow: NSView {
         let buttonWidth = ceil(removeButton.intrinsicContentSize.width)+20
         removeButton.frame = NSRect(x: bounds.maxX-buttonWidth, y: center-13.5, width: buttonWidth, height: 27)
         let size = pill.intrinsicContentSize
-        pill.frame = NSRect(x: removeButton.frame.minX-10-size.width, y: center-size.height/2, width: size.width, height: size.height)
         icon.frame = NSRect(x: 0, y: center-8, width: 16, height: 16)
-        let nameWidth = max(0, pill.frame.minX-10-26)
+        let available = max(0,removeButton.frame.minX-10-size.width-10-26)
+        let nameWidth = min(ceil(nameLabel.intrinsicContentSize.width),available)
         nameLabel.frame = nameLabel.frame(forAlignmentRect: NSRect(x: 26, y: center-8, width: nameWidth, height: 16))
+        // The permission belongs to the participant's identity. Only the gap
+        // after the pill expands; the remove button retains its own width.
+        pill.frame = NSRect(x:26+nameWidth+10,y:center-size.height/2,width:size.width,height:size.height)
     }
     override func draw(_ dirtyRect: NSRect) {
         guard !last else { return }
