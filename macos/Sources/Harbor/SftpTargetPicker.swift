@@ -15,20 +15,19 @@ final class SftpTargetPicker {
         let store = HostStore(); store.reload()
         let hosts = store.hosts.filter { $0.id != sourceHostID && HostRoutes.isSSH($0)
             && HostRoutes.validate([$0.id], targetID: nil, hosts: store.hosts) == nil }
-        let scroll = NSScrollView()
+        let scroll = SftpTargetScroll()
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = false
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
-        scroll.heightAnchor.constraint(equalToConstant: min(320, CGFloat(hosts.count + 1) * 68 + 20)).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: min(320, CGFloat(hosts.count + 1) * 68 + 10)).isActive = true
         let document = FlippedView(frame: NSRect(x: 0, y: 0, width: 476,
-            height: CGFloat(hosts.count + 1) * 68 + 20))
-        document.autoresizingMask = [.width]
+            height: CGFloat(hosts.count + 1) * 68 + 10))
         scroll.documentView = document
         func row(_ title: String, subtitle: String, os: String,
                  target: TransferTargetIntent.Target, index: Int) {
             let button = HostItem()
             button.frame = NSRect(x: 14, y: 10 + CGFloat(index) * 68, width: 448, height: 58)
-            button.autoresizingMask = [.width]
             button.setAccessibilityIdentifier(target == .local ? "sftp-target-local" : "sftp-target-" + hosts[index - 1].id)
             button.setAccessibilityLabel(title + " · " + subtitle)
             button.onTap = { [weak self] in
@@ -69,4 +68,18 @@ final class SftpTargetPicker {
         }
     }
     func dismiss() { modal.dismiss(false) }
+}
+
+/// A sheet starts at zero width. Size from its settled clip viewport instead of
+/// adding the first autoresize delta to the document's provisional 476pt width.
+final class SftpTargetScroll: NSScrollView {
+    override func layout() {
+        super.layout()
+        guard let document = documentView else { return }
+        let width = contentSize.width
+        document.setFrameSize(NSSize(width:width,height:document.frame.height))
+        for row in document.subviews {
+            row.setFrameSize(NSSize(width:max(0,width-28),height:row.frame.height))
+        }
+    }
 }
