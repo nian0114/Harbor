@@ -1,6 +1,48 @@
 import AppKit
 import HarborKit
 
+/// Keep the native target/action and task tag while drawing the canonical
+/// cancel glyph. The same control becomes a text retry action after failure.
+final class TransferActionButton: NSButton, TactileTarget {
+    var tactileStyle: TactileStyle { .icon }
+    private(set) var isRetry = false
+    private var hovering = false
+    private lazy var colors = ControlColorMotion(in:self)
+    override var isEnabled: Bool { didSet { restyle(animated:false) } }
+    init(target:AnyObject?,action:Selector) {
+        super.init(frame:.zero)
+        self.target = target;self.action = action;title = ""
+        isBordered = false;bezelStyle = .regularSquare;focusRingType = .exterior
+        font = .systemFont(ofSize:12.5);wantsLayer = true
+        setAccessibilityLabel(L("取消传输"));toolTip = L("取消传输")
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false);return NSColor.clear.cgColor }
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+        restyle(animated:false)
+    }
+    required init?(coder:NSCoder) { nil }
+    func showRetry() {
+        isRetry = true;title = L("重试");setAccessibilityLabel(L("重试"));toolTip = L("重试")
+        needsDisplay = true
+    }
+    override func mouseEntered(with event:NSEvent) { hovering = true;restyle(animated:true) }
+    override func mouseExited(with event:NSEvent) { hovering = false;restyle(animated:true) }
+    private func restyle(animated:Bool) {
+        colors.set([hovering && isEnabled ? Theme.btn.color : .clear,
+                    Theme.dyn("text3").withAlphaComponent(isEnabled ? 1 : 0.45)],animated:animated)
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        let palette = colors.colors;guard palette.count == 2 else { return }
+        palette[0].setFill();NSBezierPath(roundedRect:bounds,xRadius:7,yRadius:7).fill()
+        if isRetry {
+            let attributes: [NSAttributedString.Key:Any] = [.font:font!,.foregroundColor:palette[1]]
+            let size = (title as NSString).size(withAttributes:attributes)
+            (title as NSString).draw(at:NSPoint(x:bounds.midX-size.width/2,y:bounds.midY-size.height/2),withAttributes:attributes)
+        } else {
+            hbIcon("x",size:13,tint:palette[1]).draw(in:NSRect(x:bounds.midX-6.5,y:bounds.midY-6.5,width:13,height:13))
+        }
+    }
+}
+
 /// Only the newest three completed/cancelled jobs consume queue space. Failed
 /// jobs retain their retry action until explicitly cleared; logs are separate.
 enum TransferQueueRetention {
