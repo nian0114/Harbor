@@ -4,6 +4,7 @@ import AppKit
 /// the desktop, recreate the tunnel, or close a different selected tab.
 final class RemoteDesktopWindow: NSWindow, NSWindowDelegate {
     var onReturn: (() -> Void)?
+    var onEnterFullscreen: (() -> Void)?
     private var returning = false
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -21,6 +22,7 @@ final class RemoteDesktopWindow: NSWindow, NSWindowDelegate {
         else { onReturn?() }
     }
     func windowDidExitFullScreen(_ notification:Notification) { onReturn?() }
+    func windowDidEnterFullScreen(_ notification:Notification) { onEnterFullscreen?() }
     func windowDidFailToEnterFullScreen(_ window:NSWindow) { onReturn?() }
     func windowShouldClose(_ sender:NSWindow) -> Bool { returnToTab(); return false }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {

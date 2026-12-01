@@ -739,6 +739,7 @@ final class HModal: NSView {
     func dismiss(_ accepted: Bool, afterDismiss: (() -> Void)? = nil) {
         guard !dismissed else { return }
         guard permitsDismissal?(accepted) ?? true else { return }
+        ViewEntrance.cancel(in:self)
         dismissed = true
         afterClose = afterDismiss
         if let s = sheetWin {
@@ -788,6 +789,7 @@ final class HModal: NSView {
             s.center()
             s.makeKeyAndOrderFront(nil)
         }
+        ViewEntrance.show(self,duration:0.22,offset:10,scale:0.96,key:"harbor-modal-entry")
     }
 }
 

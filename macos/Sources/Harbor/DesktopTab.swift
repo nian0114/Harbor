@@ -1855,14 +1855,23 @@ extension DesktopTab {
         desktopView.addSubview(remoteBar,positioned:.above,relativeTo:canvasWrap)
         window.contentView = desktopView; popoutWindow = window
         window.onReturn = { [weak self] in self?.restoreFromPopout() }
+        window.onEnterFullscreen = { [weak self] in
+            guard let self,self.popoutWindow != nil else { return }
+            ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,key:"harbor-remote-fullscreen")
+            ViewEntrance.show(self.remoteBar,duration:0.28,offset:-12,delay:0.04,key:"harbor-remote-bar")
+        }
         refreshRemoteControls()
-        if present { window.makeKeyAndOrderFront(nil); window.makeFirstResponder(canvas); window.toggleFullScreen(nil) }
+        if present {
+            window.makeKeyAndOrderFront(nil); window.makeFirstResponder(canvas)
+            window.toggleFullScreen(nil)
+        }
     }
     func restoreFromPopout(activate:Bool = true) {
         guard let window = popoutWindow else { return }
         let owner = popoutOwner ?? view.window as? MainWindow
         popoutOwner = nil
-        window.onReturn = nil; window.delegate = nil; window.contentView = NSView()
+        ViewEntrance.cancel(in:desktopView)
+        window.onReturn = nil; window.onEnterFullscreen = nil; window.delegate = nil; window.contentView = NSView()
         desktopView.removeFromSuperview(); desktopView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(desktopView); NSLayoutConstraint.activate(desktopConstraints)
         remotePlaceholder?.removeFromSuperview(); remotePlaceholder = nil

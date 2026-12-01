@@ -82,9 +82,9 @@ final class SSHTab: TermTab, ConnDelegate {
             onboarding.animateEntrance(); onboarding.focusInitial(); return
         }
         if let page = stagePage {
-            ViewEntrance.show(page.header,duration:0.42,offset:8)
-            ViewEntrance.show(page.progress,duration:0.42,offset:8,delay:0.06)
-            ViewEntrance.show(page.actions,duration:0.42,offset:8,delay:0.12)
+            ViewEntrance.show(page.header,duration:0.26,offset:8)
+            ViewEntrance.show(page.progress,duration:0.26,offset:8,delay:0.06)
+            ViewEntrance.show(page.actions,duration:0.26,offset:8,delay:0.12)
         }
         resetExit()
         statusDot = Theme.dotPend
@@ -183,9 +183,9 @@ final class SSHTab: TermTab, ConnDelegate {
         ])
         v.setLogsHidden(true)
         stageView = v
-        ViewEntrance.show(header,duration:0.42,offset:8)
-        ViewEntrance.show(v.progress,duration:0.42,offset:8,delay:0.06)
-        ViewEntrance.show(v.actions,duration:0.42,offset:8,delay:0.12)
+        ViewEntrance.show(header,duration:0.26,offset:8)
+        ViewEntrance.show(v.progress,duration:0.26,offset:8,delay:0.06)
+        ViewEntrance.show(v.actions,duration:0.26,offset:8,delay:0.12)
     }
     @objc private func toggleLog() {
         let hide = !(logCard?.isHidden ?? false)
@@ -264,8 +264,8 @@ final class SSHTab: TermTab, ConnDelegate {
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
         onChange?()
-        if let term { ViewEntrance.show(term,duration:0.42) }
-        ViewEntrance.fadePrevious(previous,in:view,duration:0.42)
+        if let term { ViewEntrance.show(term,duration:0.24,offset:3,delay:0.05,fromOpacity:0.4) }
+        ViewEntrance.fadePrevious(previous,in:view)
         term?.poke()
         if wsLeaf == nil || (wsLeaf?.focusedLeaf === self && wsLeaf?.isFindOpen != true) {
             if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(term) }

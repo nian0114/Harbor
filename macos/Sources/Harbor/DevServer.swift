@@ -972,6 +972,17 @@ final class DevServer {
             return String(format: "#%02x%02x%02x", Int((color.redComponent*255).rounded()),
                           Int((color.greenComponent*255).rounded()), Int((color.blueComponent*255).rounded()))
         }
+        func animationInfo(_ animation:CAAnimation) -> [String:Any] {
+            var result:[String:Any] = ["duration":animation.duration,"beginTime":animation.beginTime]
+            if let timing = animation.timingFunction {
+                var a:[Float] = [0,0],b:[Float] = [0,0]
+                timing.getControlPoint(at:1,values:&a); timing.getControlPoint(at:2,values:&b)
+                result["curve"] = a+b
+            }
+            if let basic = animation as? CABasicAnimation { result["property"] = basic.keyPath ?? "" }
+            if let group = animation as? CAAnimationGroup { result["children"] = (group.animations ?? []).map(animationInfo) }
+            return result
+        }
         let info: [[String: Any]] = captureViews(selector).map { view in
             var item: [String: Any] = ["id": view.accessibilityIdentifier(),
              "class": String(describing: type(of: view)),
@@ -980,6 +991,21 @@ final class DevServer {
              "window": view.window?.windowNumber ?? 0,
              "alpha": view.alphaValue, "animations": view.layer?.animationKeys() ?? [],
              "frame": NSStringFromRect(view.convert(view.bounds, to: nil))]
+            if let layer = view.layer {
+                item["animationDetails"] = Dictionary(uniqueKeysWithValues:(layer.animationKeys() ?? []).compactMap { key in layer.animation(forKey:key).map { (key,animationInfo($0)) } })
+                let presented = layer.presentation() ?? layer
+                item["modelScale"] = layer.transform.m11; item["presentedScale"] = presented.transform.m11
+                item["presentedOpacity"] = presented.opacity
+                item["presentedTranslation"] = [presented.transform.m41,presented.transform.m42]
+            }
+            if let target = view as? TactileTarget,let feedback = TactileFeedback.forView(view) {
+                item["tactileStyle"] = String(describing:target.tactileStyle)
+                item["tactileHovered"] = feedback.hovered; item["tactilePressed"] = feedback.pressed
+            }
+            if let row = view as? ForwardTableRow {
+                item["columnWidths"] = row.cells.map { $0.frame.width }
+                item["actionClipped"] = row.cells.last?.layer?.masksToBounds ?? false
+            }
             if let button = view as? NSButton, view.accessibilityIdentifier().hasPrefix("watch-") {
                 item["state"] = button.state.rawValue
                 item["enabled"] = button.isEnabled
@@ -1375,6 +1401,7 @@ final class DevServer {
             windowNumber: window.windowNumber, context: nil, eventNumber: 0,
             clickCount: 0, pressure: 0) else { return "ERR no-event" }
         // Normal view handlers, without setting application selection state.
+        TactileFeedback.forView(view)?.update(hovered:!leaving,pressed:false)
         if leaving { view.mouseExited(with: event); return "OK" }
         view.mouseEntered(with: event)
         view.mouseMoved(with: event)
@@ -1420,10 +1447,10 @@ final class DevServer {
                     let up=NSEvent.mouseEvent(with: .leftMouseUp,location: point,modifierFlags: eventFlags,timestamp: time+0.001,
                     windowNumber: window.windowNumber,context: nil,eventNumber: count,clickCount: count,pressure: 0) else { return }
                 NSApp.postEvent(up,atStart: true)
-                window.sendEvent(down)
+                NSApp.sendEvent(down)
                 // Views that do not enter a tracking loop leave the release
                 // queued. Drain that exact release before the next click.
-                if let release=NSApp.nextEvent(matching: .leftMouseUp,until: Date(),inMode: .default,dequeue: true) { window.sendEvent(release) }
+                if let release=NSApp.nextEvent(matching: .leftMouseUp,until: Date(),inMode: .default,dequeue: true) { NSApp.sendEvent(release) }
             }
         }
         return "OK"

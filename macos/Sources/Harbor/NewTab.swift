@@ -180,7 +180,8 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     }
 }
 
-private final class NewTabCard: NSButton {
+private final class NewTabCard: NSButton, TactileTarget {
+    var tactileStyle:TactileStyle { .card }
     var fire: (() -> Void)?
     var tunnel = false
     var separator = false

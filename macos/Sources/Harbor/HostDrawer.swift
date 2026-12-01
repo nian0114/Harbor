@@ -179,21 +179,21 @@ final class HostDrawer: NSView {
     }
     required init?(coder: NSCoder) { nil }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
-    func startEntrance(reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+    func startEntrance(reduceMotion: Bool = ViewEntrance.reduceMotion) {
         stopEntrance()
         guard !reduceMotion, let layer, window != nil else { return }
         let movement = CABasicAnimation(keyPath: "transform.translation.x")
-        movement.fromValue = 40; movement.toValue = 0; movement.duration = 0.22
+        movement.fromValue = 30; movement.toValue = 0; movement.duration = 0.24
         movement.timingFunction = CAMediaTimingFunction(name: .linear)
         let opacity = CABasicAnimation(keyPath: "opacity")
-        opacity.fromValue = 0.5; opacity.toValue = 1; opacity.duration = 0.22
+        opacity.fromValue = 0; opacity.toValue = 1; opacity.duration = 0.24
         opacity.timingFunction = CAMediaTimingFunction(name: .linear)
         let entrance = CAAnimationGroup()
-        entrance.animations = [movement, opacity]; entrance.duration = 0.22
-        entrance.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+        entrance.animations = [movement, opacity]; entrance.duration = 0.24
+        entrance.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
         // Start at commit, after AppKit has laid out/drawn the new drawer. An
-        // explicit wall-clock beginTime spends the 220ms budget on first layout.
-        layer.add(entrance, forKey: "drawer-entrance")
+        // explicit wall-clock beginTime spends the 240ms budget on first layout.
+        ViewEntrance.add(entrance,to:layer,key:"drawer-entrance")
     }
     func stopEntrance() {
         CATransaction.begin(); CATransaction.setDisableActions(true)

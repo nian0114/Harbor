@@ -223,7 +223,8 @@ private final class TabClip: NSView {
     }
 }
 
-private final class TabCell: NSButton {
+private final class TabCell: NSButton, TactileTarget {
+    var tactileStyle:TactileStyle { .navigation }
     private weak var strip: TabStrip?
     private var tab: TermTab
     private var selected = false, collapsed = false, terminal = false, hovering = false
@@ -321,7 +322,8 @@ private final class TabCell: NSButton {
     }
 }
 
-private final class SessionTabButton: NSButton {
+private final class SessionTabButton: NSButton, TactileTarget {
+    var tactileStyle:TactileStyle { .icon }
     var fire: (() -> Void)?
     var on = false { didSet { needsDisplay = true } }
     var shared = false { didSet { needsDisplay = true } }

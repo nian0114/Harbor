@@ -36,6 +36,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         // WindowChromeBar explicitly owns dragging from titlebar whitespace.
         isMovableByWindowBackground = false
         delegate = self
+        acceptsMouseMovedEvents = true
+        TactileFeedback.install()
         minSize = NSSize(width: 640, height: 420)
 
         // titlebar row: adaptive strip + notification bell (prototype 52px)
@@ -72,6 +74,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         content.autoresizingMask = [.width, .height]
         content.wantsLayer = true
         content.layer?.hbBg = "content"
+        content.layer?.masksToBounds = true
         contentView?.addSubview(content)
 
         strip.onSelect = { [weak self] i in self?.select(i) }
@@ -156,6 +159,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             }
         }
         tabs.append(tab); strip.tabs = tabs; select(tabs.count - 1)
+        tab.view.layer?.removeAnimation(forKey:"harbor-tab-scene")
         ViewEntrance.show(tab.view, duration: 0.3, offset: 6)
     }
     private func installSessionTab(_ tab: TermTab) {
@@ -166,8 +170,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         } else { tabs.append(tab); selTab = tabs.count - 1 }
         tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs; select(selTab)
-        ViewEntrance.show(tab.view, duration: 0.3)
-        ViewEntrance.fadePrevious(previous,in:content,duration:0.3)
+        ViewEntrance.fadePrevious(previous,in:content)
         (tab as? WsTab)?.ws.startPaneEntrance()
     }
     func ownsFeedbackSource(_ source: NSView) -> Bool {
@@ -187,6 +190,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     func select(_ i: Int) {
         guard i >= 0 && i < tabs.count else { return }
+        let changing = contentCard !== tabs[i].view
         // Every route (mouse, shortcut, notification and dev action) uses this
         // cleanup. Do not rely on an outside mouse click to dismiss overlays.
         Palette.close(in: self, restoreFocus: false)
@@ -199,12 +203,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         selTab = i
         strip.selected = i
+        if let contentCard { ViewEntrance.cancel(in:contentCard) }
         contentCard?.removeFromSuperview()
         let card = tabs[i].view
         card.frame = content.bounds
         card.autoresizingMask = [.width, .height]
         content.addSubview(card)
         contentCard = card
+        if changing { ViewEntrance.show(card,duration:0.22,offset:4,key:"harbor-tab-scene") }
         restoreFocusToTab()
         tabFocus = tabFocus.filter { key, _ in tabs.contains { $0.id == key } }
         // 切到该 tab → 清 watch 角标（对齐 linux refresh_active 清 dot）
@@ -341,6 +347,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         positionNotifs(p)
         contentView?.addSubview(p)
         notifPanel = p
+        ViewEntrance.show(p,duration:0.18,offset:-5,scale:0.97,origin:CGPoint(x:1,y:1),key:"harbor-notification-entry")
     }
     private func positionNotifs(_ panel: NotifyPanel) {
         guard let root = contentView else { return }
@@ -352,6 +359,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     private func closeNotifs(_ p: NotifyPanel?, restoreFocus: Bool = true) {
         guard let p, p === notifPanel else { return }
+        ViewEntrance.cancel(in:p)
         p.removeFromSuperview()
         notifPanel = nil
         let bookmark = notificationFocus
@@ -743,12 +751,15 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     /// 侧栏选区 → 切到 Vault tab 并展示分区（dev select-sidebar 同路）。
     func showSection(_ i: Int) {
         guard i >= 0 && i < kSections.count else { return }
+        let sectionChanging = vaultTab.currentSection != i
         Palette.closeCurrent()
         if selTab != 0 { select(0) }
+        if sectionChanging { vaultTab.view.layer?.removeAnimation(forKey:"harbor-tab-scene") }
         vaultTab.showSection(i)
     }
     func refreshHosts() { vaultTab.refreshHosts() }
     func applySettings() {
+        TactileFeedback.finishAll()
         let v = Vault.shared
         strip.displayMode = TabDisplayMode(setting: v.setting("tab_mode"))
         let preferences = TerminalPreferences(setting: v.setting)

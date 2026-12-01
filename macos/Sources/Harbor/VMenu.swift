@@ -9,6 +9,7 @@ enum VMenu {
     private static var observers: [NSObjectProtocol] = []
     static func isOpen(in window: NSWindow) -> Bool { panel?.window === window }
     static func close() {
+        if let panel { ViewEntrance.cancel(in:panel) }
         panel?.removeFromSuperview(); panel = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
@@ -21,6 +22,7 @@ enum VMenu {
         let menu = VMenuPanel(entries: entries)
         root.addSubview(menu); panel = menu
         menu.fit(anchor: anchor, in: root)
+        ViewEntrance.show(menu,duration:0.15,offset:-5,scale:0.97,origin:CGPoint(x:0,y:1),key:"harbor-menu-entry")
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
             object: window, queue: .main) { [weak anchor, weak root, weak menu] _ in
                 guard let anchor, let root, let menu, anchor.window === window else { close(); return }
