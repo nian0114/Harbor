@@ -20,7 +20,7 @@ final class NewTabPageTests: XCTestCase {
         editor.insertText("newtab-group",replacementRange:NSRange(location:0,length:0)); settle(page)
         XCTAssertEqual(page.visibleHosts.map(\.id),[id])
         let row = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-recent-"+id } as? NSButton)
-        XCTAssertEqual(row.frame.height,64); XCTAssertFalse(row.isFlipped)
+        XCTAssertEqual(row.frame.height,62); XCTAssertFalse(row.isFlipped)
         var opened = false; page.onConnect = { _ in opened = true }
         XCTAssertEqual(hb_vault_delete(Vault.shared.vault,id),HB_OK)
         row.performClick(nil); XCTAssertFalse(opened)
@@ -42,6 +42,15 @@ final class NewTabPageTests: XCTestCase {
         page.search.stringValue = "no matching new tab fixture"; page.reload(); settle(page)
         XCTAssertNotNil(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-empty" })
         let clear = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-clear" } as? NSButton)
+        let empty = try XCTUnwrap(clear.superview)
+        empty.layoutSubtreeIfNeeded()
+        XCTAssertEqual(clear.frame.size,try XCTUnwrap(clear as? HBtn).paddedContentSize)
+        XCTAssertGreaterThanOrEqual(empty.bounds.height-clear.frame.maxY,34)
+        let scroll = try XCTUnwrap(empty.enclosingScrollView)
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThanOrEqual(document.bounds.height,empty.frame.maxY+48)
+        scroll.contentView.scroll(to:NSPoint(x:0,y:max(0,document.bounds.height-scroll.contentSize.height)))
+        XCTAssertTrue(clear.convert(clear.bounds,to:document).intersects(scroll.contentView.bounds))
         clear.performClick(nil); XCTAssertEqual(page.search.stringValue,"")
         var calls = 0; page.onLocal = { calls+=1 }; page.onWorkspace = { calls+=1 }; page.onNewHost = { calls+=1 }
         for id in ["new-tab-local","new-tab-workspace","new-tab-host"] {

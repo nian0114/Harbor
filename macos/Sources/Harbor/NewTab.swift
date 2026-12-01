@@ -29,7 +29,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     private let recents = NSView()
     private var quick: [NewTabCard] = []
     private var rows: [NewTabCard] = []
-    private var empty: NSView?
+    private var empty: NewTabEmpty?
     private var observer: NSObjectProtocol?
     private(set) var visibleHosts: [HostRec] = []
     override var isFlipped: Bool { true }
@@ -43,6 +43,11 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         scroll.documentView = document; addSubview(scroll)
         searchBox.focusCornerRadius = 13
         searchBox.layer?.hbBg = "card"
+        let searchShadow = NSShadow()
+        searchShadow.shadowColor = Theme.RGBA(0x19233c,0.05).color
+        searchShadow.shadowBlurRadius = 10
+        searchShadow.shadowOffset = NSSize(width:0,height:-5)
+        searchBox.shadow = searchShadow
         searchBox.setAccessibilityIdentifier("new-tab-search-box")
         document.addSubview(searchBox)
         searchIcon.image = hbIcon("search", size: 20, tint: Theme.dyn("text3"))
@@ -164,6 +169,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         let width = max(1, min(720, scroll.contentSize.width - 80))
         let x = (scroll.contentSize.width - width) / 2
         searchBox.frame = NSRect(x: x, y: 72, width: width, height: 50)
+        searchBox.layer?.shadowPath = CGPath(roundedRect:searchBox.bounds,cornerWidth:13,cornerHeight:13,transform:nil)
         searchIcon.frame = NSRect(x: 14, y: 15, width: 20, height: 20)
         escape.frame = NSRect(x: width - 45, y: 15, width: 30, height: 20)
         layoutSingleLineField(escapeText, in: escape.bounds)
@@ -172,11 +178,17 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         let cardWidth = (width - 20) / 3
         for (index, button) in quick.enumerated() { button.frame = NSRect(x: x + CGFloat(index) * (cardWidth + 10), y: 183, width: cardWidth, height: 68) }
         recentTitle.frame = NSRect(x: x + 2, y: 285, width: width - 4, height: 15)
-        recents.frame = NSRect(x: x, y: 312, width: width, height: CGFloat(rows.count) * 64 + 2)
-        for (index, row) in rows.enumerated() { row.frame = NSRect(x: 1, y: CGFloat(rows.count - index - 1) * 64 + 1, width: width - 2, height: 64) }
-        empty?.frame = NSRect(x: x, y: 312, width: width, height: 190)
+        let rowsHeight = rows.reduce(CGFloat(0)) { $0+$1.rowHeight }
+        recents.frame = NSRect(x: x, y: 312, width: width, height: rowsHeight+2)
+        var top = rowsHeight+1
+        for row in rows {
+            top -= row.rowHeight
+            row.frame = NSRect(x:1,y:top,width:width-2,height:row.rowHeight)
+        }
+        let emptyHeight = empty?.naturalHeight ?? 0
+        empty?.frame = NSRect(x: x, y: 312, width: width, height: emptyHeight)
         document.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width,
-            height: max(scroll.contentSize.height, 312 + max(rows.isEmpty ? 190 : CGFloat(rows.count) * 64 + 2, 0) + 48))
+            height: max(scroll.contentSize.height, 312+(rows.isEmpty ? emptyHeight : rowsHeight+2)+48))
     }
 }
 
@@ -184,36 +196,68 @@ private final class NewTabCard: NSButton, TactileTarget {
     var tactileStyle:TactileStyle { .card }
     var fire: (() -> Void)?
     var tunnel = false
-    var separator = false
+    var separator = false { didSet { needsDisplay = true } }
     private let heading, detail, glyph: String
     private let quick: Bool
     private var hovering = false
+    private lazy var colorMotion = ControlColorMotion(in:self)
+    var rowHeight: CGFloat { quick ? 68 : separator ? 63 : 62 }
     override var isFlipped: Bool { false }
     init(title: String, subtitle: String, icon: String, quick: Bool) {
         heading = title; detail = subtitle; glyph = icon; self.quick = quick
         super.init(frame: .zero)
         self.title = title; isBordered = false; wantsLayer = true; focusRingType = .exterior
         target = self; action = #selector(activate)
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         setAccessibilityLabel(title + " · " + subtitle)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { nil }
     @objc private func activate() { fire?() }
-    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) { hovering = true; restyle(animated:true) }
+    override func mouseExited(with event: NSEvent) { hovering = false; restyle(animated:true) }
+    override func layout() {
+        super.layout(); layer?.masksToBounds = false
+        layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:12,cornerHeight:12,transform:nil)
+    }
+    private func restyle(animated:Bool) {
+        let background = hovering && !quick ? (Theme.isDark ? Theme.dyn("rowHover") : Theme.RGBA(0xf6f9fc).color) : Theme.dyn("card")
+        colorMotion.set([background,hovering ? Theme.RGBA(0xb9c7dc).color : Theme.dyn("line")],animated:animated)
+        if quick, let layer {
+            let old = layer.presentation() ?? layer, from = old.shadowColor
+            let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x19233c,hovering ? 0.07 : 0).color
+            shadow.shadowBlurRadius = 7; shadow.shadowOffset = NSSize(width:0,height:-4)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            self.shadow = shadow
+            layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor
+            layer.shadowOpacity = 1; layer.shadowRadius = 7; layer.shadowOffset = CGSize(width:0,height:-4)
+            CATransaction.commit()
+            if animated, window?.isVisible == true, !ViewEntrance.reduceMotion {
+                let fade = CABasicAnimation(keyPath:"shadowColor"); fade.fromValue = from; fade.toValue = layer.shadowColor
+                fade.duration = 0.2; fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+                ViewEntrance.add(fade,to:layer,key:"harbor-newtab-shadow")
+            } else { layer.removeAnimation(forKey:"harbor-newtab-shadow") }
+        }
+        needsDisplay = true
+    }
     override func draw(_ dirtyRect: NSRect) {
         let surface = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: quick ? 12 : 0, yRadius: quick ? 12 : 0)
-        (hovering && !quick ? (Theme.isDark ? Theme.dyn("rowHover") : Theme.RGBA(0xf6f9fc).color) : Theme.dyn("card")).setFill(); surface.fill()
-        if quick { (hovering ? Theme.RGBA(0xb9c7dc).color : Theme.dyn("line")).setStroke(); surface.lineWidth = 1; surface.stroke() }
-        let iconRect = NSRect(x: quick ? 14 : 15, y: (bounds.height - 36) / 2, width: 36, height: 36)
+        let colors = colorMotion.colors
+        guard colors.count == 2 else { return }
+        colors[0].setFill(); surface.fill()
+        if quick { colors[1].setStroke(); surface.lineWidth = 1; surface.stroke() }
+        let iconSize: CGFloat = quick ? 36 : 38
+        let iconRect = NSRect(x: quick ? 14 : 15, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
         let tile = glyph == "unsaved" ? (icon:"server",bg:Theme.RGBA(0x0b4a80)) : osTile(glyph)
         (quick ? Theme.RGBA(0xedf3fd).color : tile.bg.color).setFill()
         NSBezierPath(roundedRect: iconRect, xRadius: 10, yRadius: 10).fill()
-        hbIcon(quick ? glyph : tile.icon, size: 20, tint: quick ? Theme.blue.color : .white).draw(in: iconRect.insetBy(dx: 8, dy: 8))
+        hbIcon(quick ? glyph : tile.icon, size: 20, tint: quick ? Theme.blue.color : .white).draw(in: iconRect.insetBy(dx: (iconSize-20)/2, dy: (iconSize-20)/2))
         let start = iconRect.maxX + (quick ? 11 : 12)
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
         (heading as NSString).draw(in: NSRect(x: start, y: bounds.midY + 1, width: max(1, bounds.width - start - (quick ? 13 : tunnel ? 90 : 42)), height: 17),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: Theme.dyn("text"), .paragraphStyle: paragraph])
+            withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .init(rawValue:0.35)), .foregroundColor: Theme.dyn("text"), .paragraphStyle: paragraph])
         (detail as NSString).draw(in: NSRect(x: start, y: bounds.midY - 16, width: max(1, bounds.width - start - (quick ? 13 : tunnel ? 90 : 42)), height: 14),
             withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: Theme.dyn("text3"), .paragraphStyle: paragraph])
         if !quick { hbIcon("chev", size: 13, tint: Theme.dyn("text3")).draw(in: NSRect(x: bounds.width - 28, y: bounds.midY - 6.5, width: 13, height: 13)) }
@@ -222,7 +266,7 @@ private final class NewTabCard: NSButton, TactileTarget {
             NSBezierPath(roundedRect:NSRect(x:bounds.width-74,y:bounds.midY-9,width:36,height:18),xRadius:5,yRadius:5).fill()
             (L("隧道") as NSString).draw(at:NSPoint(x:bounds.width-68,y:bounds.midY-6),withAttributes:[.font:NSFont.systemFont(ofSize:10),.foregroundColor:Theme.green.color])
         }
-        if separator { Theme.dyn("line").setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill() }
+        if separator { (Theme.isDark ? Theme.line.color : Theme.RGBA(0xedf0f4).color).setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill() }
     }
 }
 
@@ -231,6 +275,10 @@ private final class NewTabEmpty: NSView {
     private let icon = NSImageView(image:hbIcon("search",size:26,tint:Theme.dyn("text3")))
     private let heading = NSTextField(labelWithString:L("没有匹配的主机"))
     private let detail = NSTextField(labelWithString:L("试试 IP、用户名或主机分组"))
+    override var isFlipped: Bool { true }
+    private var titleHeight:CGFloat { ceil(heading.intrinsicContentSize.height) }
+    private var detailHeight:CGFloat { ceil(detail.intrinsicContentSize.height) }
+    var naturalHeight:CGFloat { 70+26+titleHeight+detailHeight+clear.paddedContentSize.height+30 }
     override init(frame:NSRect) {
         super.init(frame:frame)
         heading.font = .systemFont(ofSize:13,weight:.bold); heading.textColor = Theme.dyn("text2")
@@ -242,13 +290,16 @@ private final class NewTabEmpty: NSView {
     required init?(coder:NSCoder) { nil }
     override func layout() {
         super.layout()
-        icon.frame = NSRect(x:bounds.midX-13,y:bounds.maxY-60,width:26,height:26)
-        heading.frame = NSRect(x:16,y:bounds.maxY-86,width:max(1,bounds.width-32),height:18)
-        detail.frame = NSRect(x:16,y:bounds.maxY-110,width:max(1,bounds.width-32),height:16)
-        clear.frame = NSRect(x:bounds.midX-46,y:34,width:92,height:26)
+        var y:CGFloat = 35 // border1 + padding34
+        icon.frame = NSRect(x:bounds.midX-13,y:y,width:26,height:26); y += 34
+        layoutSingleLineField(heading,in:NSRect(x:17,y:y,width:max(1,bounds.width-34),height:titleHeight)); y += titleHeight+8
+        layoutSingleLineField(detail,in:NSRect(x:17,y:y,width:max(1,bounds.width-34),height:detailHeight)); y += detailHeight+14
+        let button = clear.paddedContentSize
+        clear.frame = NSRect(x:bounds.midX-button.width/2,y:y,width:button.width,height:button.height)
     }
     override func draw(_ dirtyRect:NSRect) {
         let border = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:13,yRadius:13)
-        border.setLineDash([4,3],count:2,phase:0); Theme.dyn("line").setStroke(); border.stroke()
+        border.setLineDash([4,3],count:2,phase:0)
+        (Theme.isDark ? Theme.line.color : Theme.RGBA(0xcfd6df).color).setStroke(); border.stroke()
     }
 }
