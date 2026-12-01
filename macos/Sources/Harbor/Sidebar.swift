@@ -110,6 +110,7 @@ final class SideItem: NSView {
     static var rowHeight: CGFloat { max(20,lineHeight)+18 }
     static let iconSize: CGFloat = 17, iconStroke: CGFloat = 1.85
     static let transitionDuration: TimeInterval = 0.16
+    static let iconTransitionDuration: TimeInterval = 0.14
     var backgroundColor: NSColor? { isOn ? Theme.sidebarAct.color : hovered ? Theme.hover.color : nil }
     var iconColor: NSColor { isOn ? Theme.blue.color : hovered ? Theme.text.color : Theme.isDark ? Theme.text2.color : Theme.RGBA(0x6b7688).color }
     var iconSlot: NSRect { NSRect(x: compact ? bounds.midX-10 : 12,y: bounds.midY-10,width: 20,height: 20) }
@@ -166,19 +167,27 @@ final class SideItem: NSView {
     var displayedColors: (background:NSColor,icon:NSColor) {
         guard initialized else { return (backgroundColor ?? .clear,iconColor) }
         guard colorTimer != nil, !ViewEntrance.reduceMotion else { return (toBackground,toIcon) }
-        let progress = min(1,max(0,(ProcessInfo.processInfo.systemUptime-colorStart)/Self.transitionDuration))
+        return transitionColors(at: ProcessInfo.processInfo.systemUptime-colorStart)
+    }
+    /// Both properties retarget together, but the icon has its own CSS duration.
+    func transitionColors(at elapsed: TimeInterval) -> (background:NSColor,icon:NSColor) {
         // CSS ease: solve x(t) for cubic-bezier(.25,.1,.25,1).
         func cubic(_ t:Double,_ a:Double,_ b:Double) -> Double { 3*(1-t)*(1-t)*t*a+3*(1-t)*t*t*b+t*t*t }
-        var low = 0.0, high = 1.0
-        for _ in 0..<16 { let t = (low+high)/2; if cubic(t,0.25,0.25)<progress { low = t } else { high = t } }
-        let fraction = CGFloat(cubic((low+high)/2,0.1,1))
+        func fraction(_ duration: TimeInterval) -> CGFloat {
+            guard elapsed > 0 else { return 0 }
+            guard elapsed < duration else { return 1 }
+            let progress = elapsed/duration
+            var low = 0.0, high = 1.0
+            for _ in 0..<16 { let t = (low+high)/2; if cubic(t,0.25,0.25)<progress { low = t } else { high = t } }
+            return CGFloat(cubic((low+high)/2,0.1,1))
+        }
         // CSS interpolates transparent backgrounds with premultiplied alpha.
         // Keep the endpoint's RGB when fading clear, rather than flashing gray
         // through an intermediate transparent black.
         let start = fromBackground.alphaComponent == 0 ? toBackground.withAlphaComponent(0) : fromBackground
         let end = toBackground.alphaComponent == 0 ? fromBackground.withAlphaComponent(0) : toBackground
-        return (start.blended(withFraction:fraction,of:end) ?? toBackground,
-                fromIcon.blended(withFraction:fraction,of:toIcon) ?? toIcon)
+        return (start.blended(withFraction:fraction(Self.transitionDuration),of:end) ?? toBackground,
+                fromIcon.blended(withFraction:fraction(Self.iconTransitionDuration),of:toIcon) ?? toIcon)
     }
     override func isAccessibilitySelected() -> Bool { isOn }
     override func accessibilityPerformPress() -> Bool { onTap?(index); return true }
