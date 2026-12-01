@@ -12,6 +12,10 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/SingleLineFieldAlignmentTests.swift', '主机 Search 123',
+     'mixed CJK/Latin editor fixture testing native line metrics and selection'),
+    ('macos/Tests/HarborAppTests/SingleLineFieldAlignmentTests.swift', '搜索 Search',
+     'mixed CJK/Latin placeholder fixture testing native single-line alignment'),
     ('macos/Tests/HarborAppTests/TerminalGridAlignmentTests.swift', '沙箱检测流量',
      'raw UTF-8 VT fixture; translating filenames would change terminal columns'),
     ('macos/Tests/HarborAppTests/TerminalGridAlignmentTests.swift', '中文🙂',

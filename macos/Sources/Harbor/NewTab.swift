@@ -22,7 +22,8 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     private let document = FlippedView()
     private let searchBox = ModalFieldBox()
     private let searchIcon = NSImageView()
-    private let escape = NSTextField(labelWithString: "esc")
+    private let escape = NSView()
+    private let escapeText = NSTextField(labelWithString: "esc")
     private let quickTitle = NSTextField(labelWithString: L("快速开始"))
     private let recentTitle = NSTextField(labelWithString: L("最近连接"))
     private let recents = NSView()
@@ -49,14 +50,15 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         search.isBordered = false; search.drawsBackground = false; search.focusRingType = .none
         search.font = .systemFont(ofSize: 14); search.textColor = Theme.dyn("text")
         search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host[:port]"),
-            attributes: [.foregroundColor: Theme.dyn("text3")])
+            attributes: [.font: search.font!, .foregroundColor: Theme.dyn("text3")])
         search.delegate = self; search.target = self; search.action = #selector(submit)
         search.setAccessibilityIdentifier("new-tab-search")
         searchBox.addSubview(search)
-        escape.font = .systemFont(ofSize: 10); escape.textColor = Theme.dyn("text3")
-        escape.alignment = .center; escape.wantsLayer = true
-        escape.layer?.cornerRadius = 5; escape.layer?.borderWidth = 1
-        escape.layer?.hbBorder = "line"; escape.layer?.hbBg = "sidebar"
+        escape.setAccessibilityIdentifier("new-tab-escape")
+        escape.wantsLayer = true; escape.layer?.cornerRadius = 5
+        escape.layer?.borderWidth = 1; escape.layer?.hbBorder = "line"; escape.layer?.hbBg = "sidebar"
+        escapeText.font = .systemFont(ofSize: 10); escapeText.textColor = Theme.dyn("text3")
+        escapeText.alignment = .center; escape.addSubview(escapeText)
         searchBox.addSubview(escape)
         for label in [quickTitle, recentTitle] {
             label.font = .systemFont(ofSize: 12, weight: .bold); label.textColor = Theme.dyn("text2")
@@ -154,7 +156,8 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         searchBox.frame = NSRect(x: x, y: 72, width: width, height: 50)
         searchIcon.frame = NSRect(x: 14, y: 15, width: 20, height: 20)
         escape.frame = NSRect(x: width - 45, y: 15, width: 30, height: 20)
-        search.frame = NSRect(x: 46, y: 15, width: max(1, width - 103), height: 20)
+        layoutSingleLineField(escapeText, in: escape.bounds)
+        layoutSingleLineField(search, in: NSRect(x: 46, y: 0, width: max(1, width - 103), height: searchBox.bounds.height))
         quickTitle.frame = NSRect(x: x + 2, y: 156, width: width - 4, height: 15)
         let cardWidth = (width - 20) / 3
         for (index, button) in quick.enumerated() { button.frame = NSRect(x: x + CGFloat(index) * (cardWidth + 10), y: 183, width: cardWidth, height: 68) }

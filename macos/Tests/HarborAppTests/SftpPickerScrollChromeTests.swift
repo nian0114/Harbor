@@ -57,6 +57,10 @@ final class SftpPickerScrollChromeTests: XCTestCase {
             XCTAssertFalse(field.isBordered); XCTAssertFalse(field.drawsBackground)
             XCTAssertEqual(field.focusRingType, .none)
             XCTAssertEqual(field.font?.pointSize, 13)
+            XCTAssertEqual((field.placeholderAttributedString?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 13)
+            let alignment = field.alignmentRect(forFrame: field.frame)
+            XCTAssertEqual(alignment.height, field.intrinsicContentSize.height, accuracy: 0.5)
+            XCTAssertEqual(alignment.midY, field.superview!.bounds.midY, accuracy: 0.5)
         }
         for box in [pickerBox, browserBox] {
             XCTAssertEqual(box.bounds.height, 36, accuracy: 0.5)
@@ -69,6 +73,10 @@ final class SftpPickerScrollChromeTests: XCTestCase {
         window.makeFirstResponder(picker)
         let editor = try XCTUnwrap(picker.currentEditor() as? NSTextView)
         editor.selectAll(nil); editor.insertText("unmatched-picker-query", replacementRange: editor.selectedRange()); settle(view)
+        let container = try XCTUnwrap(editor.textContainer), manager = try XCTUnwrap(editor.layoutManager)
+        manager.ensureLayout(for: container)
+        let renderedLine = editor.convert(manager.usedRect(for: container).offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y), to: pickerBox)
+        XCTAssertEqual(renderedLine.midY, pickerBox.bounds.midY, accuracy: 0.5)
         XCTAssertTrue(descendants(view).compactMap { $0 as? HostItem }.filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty)
         editor.selectAll(nil); editor.insertText("picker-query-fixture", replacementRange: editor.selectedRange()); settle(view)
         XCTAssertEqual(descendants(view).compactMap { $0 as? HostItem }.filter { !$0.isHiddenOrHasHiddenAncestor }.count, 1)

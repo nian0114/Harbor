@@ -447,7 +447,6 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
                                            height: 16))
         si.image = hbIcon("search", size: 16, tint: Theme.dyn("text3"))
         quickBar.addSubview(si)
-        search.frame = NSRect(x: 38, y: 10, width: qw - 38 - 142, height: 20)
         search.autoresizingMask = [.width]
         search.isBordered = false
         search.drawsBackground = false
@@ -455,6 +454,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.font = .systemFont(ofSize: 13.5)
         search.hbText = "text"
         search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host[:port]"),attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
+        layoutSingleLineField(search, in: NSRect(x: 38, y: 0, width: qw - 38 - 142, height: quickBar.bounds.height))
         search.delegate = self
         search.cell?.sendsActionOnEndEditing = false
         search.target = self; search.action = #selector(connectSel)
@@ -650,7 +650,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             connect.frame=NSRect(x: quickBar.bounds.width-7-size.width,y: (40-size.height)/2,width: size.width,height: size.height)
             if let key=quickBar.subviews.first(where: {$0.accessibilityIdentifier()=="hosts-palette"}) {
                 key.frame.origin.x=connect.frame.minX-8-key.frame.width
-                search.frame.size.width=max(0,key.frame.minX-8-search.frame.minX)
+                layoutSingleLineField(search, in: NSRect(x: 38, y: 0, width: key.frame.minX-8-38, height: quickBar.bounds.height))
             }
         }
         let chipHeight=chipsRow.height(for: width)

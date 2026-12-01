@@ -113,7 +113,6 @@ final class VField: ModalFieldBox, NSTextFieldDelegate {
     }
     init(placeholder: String, width: CGFloat) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 34))
-        entry.frame = NSRect(x: 12, y: 8, width: width - 24, height: 18)
         entry.autoresizingMask = [.width]
         entry.isBordered = false
         entry.drawsBackground = false
@@ -127,11 +126,12 @@ final class VField: ModalFieldBox, NSTextFieldDelegate {
                 .foregroundColor: Theme.dyn("text3")])
         entry.delegate = self
         addSubview(entry)
+        layoutSingleLineField(entry, in: bounds.insetBy(dx: 12, dy: 0))
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
         super.layout()
-        entry.frame = NSRect(x: 12, y: 8, width: max(0, bounds.width - 24), height: 18)
+        layoutSingleLineField(entry, in: bounds.insetBy(dx: 12, dy: 0))
     }
     var stringValue: String {
         get { entry.stringValue }

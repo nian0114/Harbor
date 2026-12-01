@@ -1,6 +1,16 @@
 import AppKit
 import HarborKit
 
+/// A tall borderless NSTextField draws its single line at the top, rather than
+/// centering it. Center its native line height, keeping AppKit's field editor
+/// and alignment-rect side bearings intact (including fractional point sizes).
+func layoutSingleLineField(_ field: NSTextField, in rect: NSRect) {
+    let height = field.intrinsicContentSize.height
+    field.frame = field.frame(forAlignmentRect: NSRect(
+        x: rect.minX, y: rect.midY - height / 2,
+        width: max(0, rect.width), height: height))
+}
+
 private func setFormControlHeight(_ control: NSControl, _ height: CGFloat) {
     if let constraint = control.constraints.first(where: { $0.identifier == "form-control-height" }) {
         constraint.constant = height
