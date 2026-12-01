@@ -11,9 +11,8 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let previewBar = NSView()
     private let previewStatus = NSView()
     private let previewTitleL = NSTextField(labelWithString: "ssh nian@10.88.2.11")
-    private let previewWatchBtn = NSView()
-    private let previewWatchIcon = NSImageView()
-    private let previewWatchL = NSTextField(labelWithString: L("监控 开"))
+    private let previewWatchBtn = TBtn(L("监控 开"), icon: "eye")
+    private let previewBarLine = NSView()
     private let previewStatusL = NSTextField(labelWithString: "● " + L("已连接"))
     private let previewTermL = NSTextField(labelWithString: "xterm-256color")
     private let previewScrollL = NSTextField(labelWithString: L("回滚 10,000 行"))
@@ -173,34 +172,31 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         previewWrap.layer?.hbBorder = "line"
         previewWrap.layer?.masksToBounds = true
         previewBar.wantsLayer = true
-        let uico = NSImageView(image: hbIcon("ubuntu", size: 13, tint: Theme.ubuntu.color))
-        previewTitleL.font = .systemFont(ofSize: 12)
-        previewWatchBtn.wantsLayer = true
-        previewWatchBtn.layer?.cornerRadius = 6
-        previewWatchBtn.layer?.borderWidth = 1
-        previewWatchL.font = .systemFont(ofSize: 11.5, weight: .medium)
-        let wstack = NSStackView(views: [previewWatchIcon, previewWatchL])
-        wstack.spacing = 4; wstack.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
-        wstack.translatesAutoresizingMaskIntoConstraints = false
-        previewWatchBtn.addSubview(wstack)
+        let uico = NSImageView(image: hbIcon("ubuntu", size: 16, tint: Theme.ubuntu.color))
+        previewTitleL.font = .systemFont(ofSize: 12.5)
+        previewWatchBtn.mode = .on
+        previewWatchBtn.setAccessibilityIdentifier("appearance-preview-watch")
+        previewBarLine.wantsLayer = true
+        previewBarLine.translatesAutoresizingMaskIntoConstraints = false
+        previewBar.addSubview(previewBarLine)
         NSLayoutConstraint.activate([
-            wstack.leadingAnchor.constraint(equalTo: previewWatchBtn.leadingAnchor),
-            wstack.trailingAnchor.constraint(equalTo: previewWatchBtn.trailingAnchor),
-            wstack.topAnchor.constraint(equalTo: previewWatchBtn.topAnchor),
-            wstack.bottomAnchor.constraint(equalTo: previewWatchBtn.bottomAnchor),
+            previewBarLine.leadingAnchor.constraint(equalTo: previewBar.leadingAnchor),
+            previewBarLine.trailingAnchor.constraint(equalTo: previewBar.trailingAnchor),
+            previewBarLine.bottomAnchor.constraint(equalTo: previewBar.bottomAnchor),
+            previewBarLine.heightAnchor.constraint(equalToConstant: 1),
         ])
         let barRow = NSStackView(views: [uico, previewTitleL, NSView(), previewWatchBtn])
-        barRow.spacing = 6; barRow.alignment = .centerY
+        barRow.spacing = 8; barRow.alignment = .centerY
         barRow.setClippingResistancePriority(.defaultLow, for: .horizontal)
         previewTitleL.lineBreakMode = .byTruncatingTail
         previewTitleL.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         barRow.translatesAutoresizingMaskIntoConstraints = false
         previewBar.addSubview(barRow)
         NSLayoutConstraint.activate([
-            barRow.leadingAnchor.constraint(equalTo: previewBar.leadingAnchor, constant: 12),
-            barRow.trailingAnchor.constraint(equalTo: previewBar.trailingAnchor, constant: -12),
-            barRow.topAnchor.constraint(equalTo: previewBar.topAnchor, constant: 6),
-            barRow.bottomAnchor.constraint(equalTo: previewBar.bottomAnchor, constant: -6),
+            barRow.leadingAnchor.constraint(equalTo: previewBar.leadingAnchor, constant: 14),
+            barRow.trailingAnchor.constraint(equalTo: previewBar.trailingAnchor, constant: -14),
+            barRow.topAnchor.constraint(equalTo: previewBar.topAnchor, constant: 8),
+            barRow.bottomAnchor.constraint(equalTo: previewBar.bottomAnchor, constant: -9),
         ])
 
         previewStatus.wantsLayer = true
@@ -223,7 +219,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
 
         previewWrap.setAccessibilityIdentifier("appearance-preview")
         previewWrap.heightAnchor.constraint(equalToConstant: 300).isActive = true
-        previewBar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        previewBar.heightAnchor.constraint(equalToConstant: previewWatchBtn.intrinsicContentSize.height + 17).isActive = true
         previewStatus.heightAnchor.constraint(equalToConstant: 25).isActive = true
         terminal.setAccessibilityLabel(L("实时预览"))
         terminal.onSizeChange = { [weak self] _, _ in self?.refreshPreviewGrid() }
@@ -292,13 +288,8 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         previewTermL.textColor = theme.muted.color
         previewScrollL.textColor = theme.muted.color
         previewStatusL.textColor = theme.cursor.color
-        let isLight = theme.id == "light"
-        previewWatchBtn.layer?.backgroundColor =
-            (isLight ? Theme.greenPillBg.color : Theme.tabTermBg.color).cgColor
-        previewWatchBtn.layer?.borderColor =
-            (isLight ? Theme.RGBA(0xbfe6d2).color : Theme.tabTermLine.color).cgColor
-        previewWatchL.textColor = Theme.RGBA(isLight ? 0x1a7f4b : 0x6fe09c).color
-        previewWatchIcon.image = hbIcon("eye", size:12, tint:previewWatchL.textColor!)
+        previewBarLine.layer?.backgroundColor = theme.line.color.cgColor
+        previewWatchBtn.applyTheme(theme)
         autoSw.isOn = v.settingsBool("autocomplete", false)
         fontSize.doubleValue = Double(terminal.fontSize)
         lineHeight.doubleValue = Double(terminal.lineHeight)
