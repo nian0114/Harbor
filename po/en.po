@@ -6999,3 +6999,9 @@ msgstr "Session monitoring"
 
 msgid "共享 Console"
 msgstr "Share console"
+
+msgid "搜索主机，或输入 user@host[:port] / ssh user@host[:port]"
+msgstr "Find a host, or enter user@host[:port] / ssh user@host[:port]"
+
+msgid "格式：user@host[:port] 或 ssh user@host[:port]"
+msgstr "Format: user@host[:port] or ssh user@host[:port]"

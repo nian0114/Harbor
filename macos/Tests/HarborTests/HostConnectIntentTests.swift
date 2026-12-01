@@ -32,9 +32,18 @@ final class HostConnectIntentTests: XCTestCase {
             XCTAssertEqual(HostConnectIntent.resolve(query, hosts: []), .quick(query))
         }
     }
+    func testOptionalSSHPrefixProducesTheSameValidatedTarget() {
+        for query in ["root@10.10.21.10", "deploy@example.com:2222", "user@[::1]:2200", "[fe80::1]", "fe80::1"] {
+            for prefix in ["ssh ", "  ssh   ", "ssh\t"] {
+                XCTAssertEqual(HostConnectIntent.resolve(prefix+query+"  ", hosts: []), .quick(query))
+            }
+        }
+        let saved = host("one", "web-01")
+        XCTAssertEqual(HostConnectIntent.resolve("ssh web-01", hosts:[saved]), .saved(saved.id))
+    }
     func testInvalidQueriesNeverFallBackToSelection() {
         let old = host("old", "database")
-        for query in ["@host", "user@", "host:abc", "host:0", "host:65536", "[::1", "user@@host", "bad host", "ssh user@host", "host/path"] {
+        for query in ["@host", "user@", "host:abc", "host:0", "host:65536", "[::1", "user@@host", "bad host", "host/path", "ssh ", "ssh -p 2222 user@host", "ssh user@host command", "ssh user@host:0", "ssh user@@host", "ssh user@host\ncommand"] {
             XCTAssertNil(HostConnectIntent.resolve(query, hosts: [old], visible: [], selectedID: old.id), query)
         }
     }
