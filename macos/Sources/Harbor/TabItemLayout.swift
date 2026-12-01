@@ -11,6 +11,9 @@ struct TabItemLayout {
     static let iconSize: CGFloat = 14
     static let closeSize: CGFloat = 17
     static let gap: CGFloat = 7
+    static func collapsedWidth(actions: Int) -> CGFloat {
+        34 + (actions > 0 ? 4+CGFloat(actions)*26-2 : 0)
+    }
     static func idealWidth(titleWidth: CGFloat, hasDot: Bool, closable: Bool, actions: Int = 0) -> CGFloat {
         ceil(horizontalInset*2+iconSize+gap+titleWidth
              + (hasDot ? 8+gap : 0)+(closable ? closeSize+gap : 0)
@@ -18,8 +21,12 @@ struct TabItemLayout {
     }
     init(rect: CGRect, hasDot: Bool, closable: Bool, collapsed: Bool = false, actionsCount: Int = 0) {
         if collapsed {
-            icon = CGRect(x: rect.midX-7, y: rect.midY-7, width: 14, height: 14)
-            title = .zero; dot = nil; close = nil; actions = []; return
+            icon = CGRect(x: rect.minX+10, y: rect.midY-7, width: 14, height: 14)
+            title = .zero; dot = nil; close = nil
+            let start = icon.maxX+4
+            actions = (0..<actionsCount).map { CGRect(x:start+CGFloat($0)*26,
+                y:rect.midY-12,width:24,height:24) }
+            return
         }
         icon = CGRect(x: rect.minX+Self.horizontalInset,y: rect.midY-7,width: 14,height: 14)
         var end = rect.maxX-Self.horizontalInset

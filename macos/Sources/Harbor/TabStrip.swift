@@ -16,6 +16,7 @@ final class TabStrip: NSView {
     private let overflowButton = TitlebarIconButton()
     private let pinned = TabClip(), scrolling = TabClip()
     private var cells: [UUID: TabCell] = [:]
+    private var exposedActions = Set<UUID>()
     private var scrollOffset: CGFloat = 0
     private var dragID: UUID?
     private var hoverIdx: Int? { didSet { refreshCloseHover() } }
@@ -59,7 +60,8 @@ final class TabStrip: NSView {
     private var geometry: TabStripLayout {
         let compact = collapsed
         return TabStripLayout(width: bounds.width, height: bounds.height,
-            idealWidths: naturalWidths.enumerated().map { compact.contains($0.offset) ? 34 : $0.element },
+            idealWidths: naturalWidths.enumerated().map { compact.contains($0.offset)
+                ? TabItemLayout.collapsedWidth(actions:exposedActions.contains(tabs[$0.offset].id) ? actions($0.offset).count : 0) : $0.element },
             pinnedCount: tabs.prefix { !$0.closable }.count, offset: scrollOffset, compress: false)
     }
     override init(frame: NSRect) {
@@ -106,6 +108,7 @@ final class TabStrip: NSView {
         pinned.frame = NSRect(x: 0, y: 0, width: g.viewport.minX, height: bounds.height)
         scrolling.frame = g.viewport
         let ids = Set(tabs.map(\.id)), entering = ids.subtracting(previousIDs)
+        exposedActions.formIntersection(ids)
         for id in cells.keys.filter({ !ids.contains($0) }) { cells.removeValue(forKey: id)?.removeFromSuperview() }
         let animate = animateLayout && window?.isVisible == true && !ViewEntrance.reduceMotion
         NSAnimationContext.runAnimationGroup { context in
@@ -134,6 +137,12 @@ final class TabStrip: NSView {
         refreshCloseHover()
     }
     fileprivate func select(_ id: UUID) { if let index = tabs.firstIndex(where: { $0.id == id }) { onSelect?(index) } }
+    fileprivate func actionsChanged(_ id: UUID, visible: Bool) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }), !actions(index).isEmpty else { return }
+        if visible { exposedActions.insert(id) } else { exposedActions.remove(id) }
+        scrollOffset = geometry.offsetRevealing(selected)
+        animateLayout = true; needsLayout = true
+    }
     fileprivate func beginDrag(_ id:UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         if tabs[index].closable { dragID = id }
@@ -196,7 +205,7 @@ final class TabStrip: NSView {
     override func mouseUp(with event: NSEvent) { dragID = nil }
     private func layoutFor(_ index: Int) -> TabItemLayout {
         TabItemLayout(rect: geometry.rects[index], hasDot: dot(index) != nil, closable: tabs[index].closable,
-                      collapsed: collapsed.contains(index), actionsCount: actions(index).count)
+                      collapsed: collapsed.contains(index), actionsCount: !collapsed.contains(index) || exposedActions.contains(tabs[index].id) ? actions(index).count : 0)
     }
     #if DEBUG
     var devState: String {
@@ -235,6 +244,7 @@ private final class TabCell: NSButton, TactileTarget {
     private var color: Theme.RGBA?
     private var actionNames: [String] = []
     private var actionButtons: [SessionTabButton] = []
+    private var pendingActionsHide: DispatchWorkItem?
     private(set) var sharingDot: SharingStatusDot?
     private(set) var actionsVisible = false
     var closeHovered = false { didSet { needsDisplay = true } }
@@ -267,6 +277,8 @@ private final class TabCell: NSButton, TactileTarget {
             let leaf = (tab as? WsTab)?.ws.focusedLeaf
             button.on = name == "watch" && leaf?.watchOn == true
             button.shared = name == "share" && leaf?.shareOn == true
+            button.allowsInteraction = actionsVisible
+            if pendingActionsHide == nil { button.isHidden = !actionsVisible }
         }
         if tab.shareOn && dot != nil && !collapsed {
             if sharingDot == nil { let dot = SharingStatusDot(); sharingDot = dot; addSubview(dot) }
@@ -279,25 +291,49 @@ private final class TabCell: NSButton, TactileTarget {
         let visible = hovering || focus === self || focus?.isDescendant(of:self) == true
         guard visible != actionsVisible else { return }
         actionsVisible = visible
-        if window?.isVisible == true,!ViewEntrance.reduceMotion {
-            for button in actionButtons {
+        pendingActionsHide?.cancel(); pendingActionsHide = nil
+        strip?.actionsChanged(tab.id,visible:visible)
+        let animate = window?.isVisible == true && !ViewEntrance.reduceMotion
+        for button in actionButtons {
+            button.allowsInteraction = visible
+            if visible { button.isHidden = false }
+            if let layer = button.layer {
+                let start = layer.presentation()?.opacity ?? layer.opacity
+                button.alphaValue = visible ? 1 : 0
+                let opacity = CABasicAnimation(keyPath:"opacity")
+                opacity.fromValue = start; opacity.toValue = visible ? 1 : 0; opacity.duration = 0.18
+                opacity.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
                 let motion = CABasicAnimation(keyPath:"transform")
                 let hidden = CATransform3DScale(CATransform3DMakeTranslation(0,3,0),0.96,0.96,1)
-                motion.fromValue = visible ? hidden : CATransform3DIdentity; motion.toValue = visible ? CATransform3DIdentity : hidden
+                motion.fromValue = layer.presentation()?.transform ?? (visible ? hidden : CATransform3DIdentity)
+                motion.toValue = visible ? CATransform3DIdentity : hidden
                 motion.duration = 0.18; motion.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
-                if let layer = button.layer { ViewEntrance.add(motion,to:layer,key:"harbor-actions") }
+                if animate {
+                    ViewEntrance.add(opacity,to:layer,key:"harbor-actions-opacity")
+                    ViewEntrance.add(motion,to:layer,key:"harbor-actions")
+                } else {
+                    layer.removeAnimation(forKey:"harbor-actions-opacity"); layer.removeAnimation(forKey:"harbor-actions")
+                }
             }
         }
-        let animate = window?.isVisible == true && !ViewEntrance.reduceMotion
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animate ? 0.18 : 0
-            actionButtons.forEach { if animate { $0.animator().alphaValue = visible ? 1 : 0 } else { $0.alphaValue = visible ? 1 : 0 } }
+        if !visible {
+            if animate {
+                let hide = DispatchWorkItem { [weak self] in
+                    guard let self, !self.actionsVisible else { return }
+                    self.actionButtons.forEach { $0.isHidden = true }; self.pendingActionsHide = nil
+                }
+                pendingActionsHide = hide; DispatchQueue.main.asyncAfter(deadline:.now()+0.18,execute:hide)
+            } else { actionButtons.forEach { $0.isHidden = true } }
         }
+        needsLayout = true
     }
     override func layout() {
         super.layout()
-        let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
-        for (button,rect) in zip(actionButtons,item.actions) { button.frame = rect; button.alphaValue = actionsVisible ? 1 : 0 }
+        let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:!collapsed || actionsVisible ? actionButtons.count : 0)
+        for (index,button) in actionButtons.enumerated() {
+            button.frame = item.actions.indices.contains(index) ? item.actions[index] : .zero
+            button.alphaValue = actionsVisible ? 1 : 0
+        }
         sharingDot?.frame = item.dot ?? .zero
     }
     override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
@@ -346,6 +382,9 @@ private final class SessionTabButton: NSButton, TactileTarget {
     var shared = false { didSet { needsDisplay = true } }
     private let glyph: String
     private let resetGlyph = CALayer()
+    var allowsInteraction = false { didSet { isEnabled = allowsInteraction } }
+    override func hitTest(_ point:NSPoint) -> NSView? { allowsInteraction ? super.hitTest(point) : nil }
+    override var acceptsFirstResponder: Bool { allowsInteraction && super.acceptsFirstResponder }
     private var hovering = false
     init(icon: String, label: String) {
         glyph = icon; super.init(frame:.zero)
@@ -363,6 +402,7 @@ private final class SessionTabButton: NSButton, TactileTarget {
         else { super.keyDown(with: event) }
     }
     @objc private func activate() {
+        guard allowsInteraction else { return }
         fire?()
         if accessibilityIdentifier().hasPrefix("tab-sftp-reset-"), !ViewEntrance.reduceMotion {
             let spin = CABasicAnimation(keyPath: "transform.rotation.z")
