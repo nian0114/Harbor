@@ -40,6 +40,13 @@ const P = {
   eyeOff: '<path d="M3 3l18 18M10.6 10.6a2.9 2.9 0 0 0 4 4M9.9 5.9A9.3 9.3 0 0 1 12 5.8c5.8 0 9.2 6.2 9.2 6.2a16.5 16.5 0 0 1-3.1 3.9M6.6 7.4A16.7 16.7 0 0 0 2.8 12s3.4 6.2 9.2 6.2c1.4 0 2.7-.3 3.8-.8"/>',
   chevDown: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
   passdots: '<circle cx="6.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="10.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><path d="M18 7.5v9"/>',
+  stepUser: '<circle cx="12" cy="8.2" r="3.6" fill="currentColor" stroke="none"/><path d="M5.2 19.6c.7-3.4 3.4-5.4 6.8-5.4s6.1 2 6.8 5.4a1 1 0 0 1-1 1.2H6.2a1 1 0 0 1-1-1.2z" fill="currentColor" stroke="none"/>',
+  stepPlug: '<path d="M14.5 6.5 17.5 3.5M17.5 9.5 20.5 6.5" stroke-width="2.2"/><path d="M9.6 8.2 15.8 14.4l-2.3 2.3a4.2 4.2 0 0 1-6 0l-.2-.2a4.2 4.2 0 0 1 0-6l2.3-2.3z" fill="currentColor" stroke="none"/><path d="M7.5 16.5 4.2 19.8" stroke-width="2.2"/>',
+  stepFingerprint: '<path d="M5.5 11.4a6.5 6.5 0 0 1 13 0v1.6c0 2.3-.5 4.3-1.3 5.8M8.8 11.4a3.2 3.2 0 0 1 6.4 0v2c0 2-.4 3.8-1.2 5.4M12 11.4v4.6c0 1.2-.3 2.4-.8 3.3M5.8 15.5c.2-.9.3-1.8.3-2.7" stroke-width="2"/>',
+  stepPass: '<circle cx="5.8" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="10.2" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="14.6" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M18.6 7.4v9.2" stroke-width="2.2"/>',
+  stepKey: '<circle cx="8" cy="15.2" r="3.6" stroke-width="2.1"/><path d="M10.7 12.5 19.2 4M15.8 7.4l2.5 2.5M18.4 4.8l1.9 1.9" stroke-width="2.1"/>',
+  stepTerm: '<path d="m6.5 8.2 4.4 3.8-4.4 3.8M12.6 16h5.2" stroke-width="2.3"/>',
+  stepFail: '<path d="M7.2 7.2 16.8 16.8M16.8 7.2 7.2 16.8" stroke-width="2.4"/>',
   focus: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
   wand: '<path d="M4.5 19.5 15 9M15.5 3.5v4M13.5 5.5h4M19 11.5v3M17.5 13h3"/>',
   palette: '<path d="M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 1.5-3.3c-.7-.8-.2-2 1-2h1.8A3.2 3.2 0 0 0 21 12.5 9 9 0 0 0 12 3z"/><circle cx="7.8" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="11.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.8" cy="10" r="1.2" fill="currentColor" stroke="none"/>',
@@ -514,9 +521,7 @@ function newTabView() {
 function appendSeed(sess, lines) { lines.forEach(([t, c]) => sess.lines.push({ text: t, cls: c })); }
 
 function openSSH(host) {
-  if (!host.user || host.auth === "ask") return startSSHPrompt(host);
-  if (!S.known.some((k) => k.host === host.name)) return tofuModal(host);
-  startSSH(host, false);
+  startSSHFlow(host);
 }
 
 function fakeFP(name) {
@@ -525,26 +530,14 @@ function fakeFP(name) {
   return "SHA256:" + h.toString(36).padStart(8, "0").slice(0, 8) + "…";
 }
 
-function tofuModal(host) {
-  const fp = fakeFP(host.name);
-  modal(`<div class="modal"><div class="modal-head"><h3>${I("shield")} 首次连接 · 验证主机指纹</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
-    <div class="modal-body">
-      <div class="hintbox" style="background:#fff7e8;border-color:#f3ddb0;color:#8a6116">该主机不在 known_hosts 中。请通过电话 / 控制台等带外渠道核对指纹后再信任，防止中间人攻击。</div>
-      <div class="codebox"><span>${esc(host.name)}:${host.port}</span><span class="tag">ssh-ed25519</span></div>
-      <div class="field"><label>主机公钥指纹 (SHA256)</label><div class="codebox"><span>${fp}</span><button class="btn sm" onclick="A.copyText('${fp}',this)">复制</button></div></div>
-      <div class="check-row"><div class="cr-label"><span>信任后写入 known_hosts 并经 E2EE 同步</span><span class="cr-sub">之后指纹若变更将红色告警并阻断连接</span></div></div>
-    </div>
-    <div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.trustHost('${host.id}')">信任并继续</button></div></div>`);
-}
-
-function buildPreAuthLines(host) {
-  const known = S.known.some((k) => k.host === host.name);
-  return [
-    `Resolving ${host.name}…`,
-    `Connecting to ${host.name}:${host.port}…`,
-    known ? "Host key verified (known_hosts ✓)" : `Host key fingerprint received (${fakeFP(host.name)})`,
-    `Authentication that can continue: password,publickey (user: ${host.user})`,
-  ];
+function fakeFullFP(name) {
+  let h1 = 2166136261, h2 = 1315423911;
+  for (const c of name) {
+    h1 = Math.imul(h1 ^ c.charCodeAt(0), 16777619) >>> 0;
+    h2 = Math.imul(h2 ^ (c.charCodeAt(0) + 7), 2246822519) >>> 0;
+  }
+  const b = (h1.toString(36) + h2.toString(36) + (h1 ^ h2).toString(36) + (h1 + h2).toString(36)).replace(/[^a-z0-9]/gi, "");
+  return (b + "K9mP4xQ7vL2nR8wT5yB1cF6jH3dS0zA").slice(0, 43);
 }
 
 function focusConnectInput(tab) {
@@ -556,45 +549,278 @@ function focusConnectInput(tab) {
   if (el) el.focus();
 }
 
-function startSSHPrompt(hostObj) {
+function computeConnectStepper(tab) {
+  const step = tab.authStep || "tcp";
+  if (step === "username") {
+    return {
+      error: false,
+      working: false,
+      fillPct: 0,
+      nodes: [
+        { key: "user", icon: "stepUser", state: "active", pulse: false, title: "输入用户名" },
+        { key: "term", icon: "stepTerm", state: "pending", pulse: false, title: "SSH 终端" },
+      ],
+    };
+  }
+  if (step === "tcp") {
+    return {
+      error: false,
+      working: true,
+      fillPct: 18,
+      nodes: [
+        { key: "plug", icon: "stepPlug", state: "active", pulse: true, title: "建立 TCP 连接" },
+        { key: "term", icon: "stepTerm", state: "pending", pulse: false, title: "SSH 终端" },
+      ],
+    };
+  }
+  if (step === "tofu") {
+    return {
+      error: false,
+      working: false,
+      fillPct: 50,
+      nodes: [
+        { key: "plug", icon: "stepPlug", state: "done", pulse: false, title: "TCP 已连接" },
+        { key: "tofu", icon: "stepFingerprint", state: "active", pulse: true, title: "核验主机指纹" },
+        { key: "term", icon: "stepTerm", state: "pending", pulse: false, title: "SSH 终端" },
+      ],
+    };
+  }
+  const nodes = [{ key: "plug", icon: "stepPlug", state: "done", pulse: false, title: "TCP 已连接" }];
+  if (tab.hadTofu) nodes.push({ key: "tofu", icon: "stepFingerprint", state: "done", pulse: false, title: "主机指纹已确认" });
+  const authIcon = tab.needsAuth ? (tab.authMethod === "key" ? "stepKey" : "stepPass") : (tab.host.auth === "password" ? "stepPass" : "stepKey");
+  const attempts = Math.max(1, tab.authAttempt || 1);
+  for (let i = 1; i <= attempts; i++) {
+    const isLastAttempt = i === attempts;
+    const isWorkingNode = isLastAttempt && (step === "verifying" || step === "auto_auth");
+    const state = step === "failed" ? "error" : isLastAttempt && step !== "connected" ? "active" : "done";
+    nodes.push({ key: `auth-${i}`, icon: authIcon, state, pulse: isWorkingNode, title: `身份认证${attempts > 1 ? ` #${i}` : ""}` });
+  }
+  if (step === "failed") {
+    nodes.forEach((n) => { n.state = "error"; n.pulse = false; });
+    nodes.push({ key: "term", icon: "stepFail", state: "error", pulse: false, title: "认证失败" });
+    return { error: true, working: false, fillPct: 100, nodes };
+  }
+  if (step === "connected") {
+    nodes.forEach((n) => { n.state = "done"; n.pulse = false; });
+    nodes.push({ key: "term", icon: "stepTerm", state: "done", pulse: false, pop: true, title: "SSH 终端就绪" });
+    return { error: false, working: false, fillPct: 100, nodes };
+  }
+  nodes.push({ key: "term", icon: "stepTerm", state: "pending", pulse: false, title: "SSH 终端" });
+  const fillPct = ((nodes.length - 2) / (nodes.length - 1)) * 100;
+  return { error: false, working: step === "verifying" || step === "auto_auth", fillPct, nodes };
+}
+
+function patchConnectView(tab) {
+  if (!tab || S.activeTab !== tab.id || tab.type !== "connect") return;
+  const scope = isAndroid() ? $("#phone") : $("#window");
+  const panel = scope?.querySelector(".connect-panel");
+  if (!panel) return render();
+  const stepperEl = panel.querySelector("#connectStepper");
+  const bodyEl = panel.querySelector("#connectBody");
+  const toggleBtn = panel.querySelector("#connLogToggle");
+  const logEl = panel.querySelector("#connectLog");
+  if (!stepperEl || !bodyEl) return render();
+
+  const showLogBtn = tab.authStep !== "username";
+  if (toggleBtn) {
+    toggleBtn.hidden = !showLogBtn;
+    toggleBtn.textContent = tab.hideLog ? "Show logs" : "Hide logs";
+  }
+
+  const model = computeConnectStepper(tab);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const oldMap = new Map();
+  const oldRects = new Map();
+  stepperEl.querySelectorAll(".connect-step-node[data-node-key]").forEach((el) => {
+    oldMap.set(el.dataset.nodeKey, el);
+    if (!reduced) oldRects.set(el.dataset.nodeKey, el.getBoundingClientRect());
+  });
+
+  stepperEl.classList.toggle("is-error", model.error);
+  stepperEl.classList.toggle("is-working", model.working);
+  stepperEl.dataset.nodeCount = String(model.nodes.length);
+  const fillEl = stepperEl.querySelector(".connect-stepper-fill");
+  if (fillEl) fillEl.style.width = model.fillPct + "%";
+
+  const nextKeys = new Set(model.nodes.map((n) => n.key));
+  oldMap.forEach((el, k) => { if (!nextKeys.has(k)) el.remove(); });
+
+  const newEls = [];
+  model.nodes.forEach((n, idx) => {
+    let el = oldMap.get(n.key);
+    const isFresh = !el;
+    if (!el) {
+      el = document.createElement("div");
+      el.dataset.nodeKey = n.key;
+    }
+    el.style.setProperty("--err-delay", `${idx * 45}ms`);
+    el.className = `connect-step-node ${n.state}${n.pulse ? " pulsing" : ""}${isFresh || n.pop ? " node-pop" : ""}`;
+    el.title = n.title;
+    if (el.dataset.icon !== n.icon) {
+      el.dataset.icon = n.icon;
+      el.innerHTML = I(n.icon, "sm");
+    }
+    stepperEl.appendChild(el);
+    newEls.push({ el, key: n.key, isFresh });
+  });
+
+  if (!reduced) {
+    newEls.forEach(({ el, key, isFresh }) => {
+      if (isFresh) return;
+      const first = oldRects.get(key);
+      if (!first) return;
+      const last = el.getBoundingClientRect();
+      const dx = first.left - last.left;
+      if (Math.abs(dx) < 1) return;
+      el.style.transition = "none";
+      el.style.transform = `translateX(${dx}px)`;
+      el.getBoundingClientRect();
+      el.style.transition = "transform .3s cubic-bezier(.22, 1, .36, 1), background-color .28s ease var(--err-delay, 0ms), box-shadow .28s ease";
+      el.style.transform = "";
+      setTimeout(() => { el.style.transition = ""; }, 320);
+    });
+  }
+
+  bodyEl.innerHTML = connectBodyHTML(tab);
+  if (logEl) {
+    logEl.hidden = tab.hideLog || tab.authStep === "username";
+    if (!logEl.hidden) {
+      logEl.innerHTML = (tab.connLines || []).map((l) => `<div>${I(l.ico || "user", "sm")} <span>${esc(l.text || l)}</span></div>`).join("");
+    }
+  }
+  requestAnimationFrame(() => focusConnectInput(tab));
+}
+
+function pushConnLog(tab, text, ico = "user") {
+  if (!tab.connLines) tab.connLines = [];
+  tab.connLines.push({ text, ico });
+  if (S.activeTab === tab.id && !tab.hideLog) updateConnectLog(tab);
+}
+
+function startSSHFlow(hostObj, existingTab = null) {
   const isSaved = !hostObj.unsaved && !!hostById(hostObj.id);
   const sessionHost = { ...hostObj };
-  const current = tabById(S.activeTab);
-  const fromNewTab = current?.type === "new";
-  const initialStep = sessionHost.user ? "auth" : "username";
+  const needsAuth = !!hostObj.unsaved || !sessionHost.user || sessionHost.auth === "ask";
+  const initialStep = !sessionHost.user ? "username" : "tcp";
+  const current = existingTab || tabById(S.activeTab);
+  const fromNewTab = !existingTab && current?.type === "new";
   const state = {
     type: "connect",
     title: sessionHost.name,
     icon: osIco[sessionHost.os] || osIco.unsaved,
     host: sessionHost,
     savedHostId: isSaved ? hostObj.id : null,
+    needsAuth,
     preferNoSave: isSaved && (hostObj.auth === "ask" || !hostObj.user),
     hideLog: true,
-    justAdded: !fromNewTab,
+    justAdded: !fromNewTab && !existingTab,
     authStep: initialStep,
     authMethod: "password",
     authUser: sessionHost.user || "",
     authPass: "",
     authPassVisible: false,
-    authKeyId: S.keys[0] ? S.keys[0].id : "",
+    authKeyId: sessionHost.keyId || (S.keys[0] ? S.keys[0].id : ""),
+    authAttempt: 1,
+    authRetryShake: false,
+    hadTofu: false,
     splitOpen: false,
-    connLines: initialStep === "auth" ? buildPreAuthLines(sessionHost) : [],
+    connLines: [],
+    stageTimers: [],
   };
-  const tab = fromNewTab ? current : { id: nid("t"), ...state };
+  let tab = existingTab;
   let previous = null;
-  if (fromNewTab) {
+  if (existingTab) {
+    (existingTab.stageTimers || []).forEach(clearTimeout);
+    Object.assign(existingTab, state, { justAdded: false });
+  } else if (fromNewTab) {
     previous = captureViewLayer();
+    tab = current;
     Object.assign(tab, state, { justAdded: false });
   } else {
+    tab = { id: nid("t"), ...state };
     S.tabs.push(tab);
   }
-  switchTab(tab.id);
-  restoreViewLayer(previous);
-  requestAnimationFrame(() => focusConnectInput(tab));
+  if (!existingTab) {
+    switchTab(tab.id);
+    restoreViewLayer(previous);
+  } else {
+    render();
+  }
+  if (initialStep === "username") {
+    requestAnimationFrame(() => focusConnectInput(tab));
+  } else {
+    beginTCPConnect(tab);
+  }
+}
+
+function beginTCPConnect(tab) {
+  (tab.stageTimers || []).forEach(clearTimeout);
+  tab.stageTimers = [];
+  tab.authStep = "tcp";
+  tab.connLines = [];
+  patchConnectView(tab);
+  pushConnLog(tab, `Resolving ${tab.host.name}…`, "globe");
+  tab.stageTimers.push(setTimeout(() => {
+    pushConnLog(tab, `Connecting to ${tab.host.name}:${tab.host.port}…`, "plug");
+  }, 180));
+  tab.stageTimers.push(setTimeout(() => {
+    const known = S.known.some((k) => k.host === tab.host.name);
+    if (!known) {
+      tab.hadTofu = true;
+      tab.authStep = "tofu";
+      pushConnLog(tab, `Host key fingerprint received (SHA256:${fakeFullFP(tab.host.name).slice(0, 14)}…)`, "fingerprint");
+      patchConnectView(tab);
+      return;
+    }
+    pushConnLog(tab, "Host key verified (known_hosts ✓)", "shield");
+    proceedAfterHostKey(tab);
+  }, 520));
+}
+
+function proceedAfterHostKey(tab) {
+  if (tab.needsAuth) {
+    tab.authStep = "auth";
+    tab.authAttempt = 1;
+    tab.authRetryShake = false;
+    pushConnLog(tab, `Authentication that can continue: publickey,keyboard-interactive,password`, "info");
+    patchConnectView(tab);
+    return;
+  }
+  tab.authStep = "auto_auth";
+  const keyObj = (tab.host.keyId && S.keys.find((k) => k.id === tab.host.keyId)) || S.keys[0];
+  const authLine = tab.host.auth === "password"
+    ? "Authenticating using saved password (E2EE)…"
+    : `Authenticating using publickey (${keyObj ? keyObj.name : "id_ed25519"}${keyObj && keyObj.bio ? " · Touch ID ✓" : ""})`;
+  pushConnLog(tab, "Authentication that can continue: publickey,keyboard-interactive,password", "info");
+  pushConnLog(tab, authLine, "key");
+  patchConnectView(tab);
+  tab.stageTimers.push(setTimeout(() => {
+    pushConnLog(tab, tab.host.auth === "password" ? "Authentication succeeded (password)" : "Authentication succeeded (publickey)", "check");
+    completeSSHToTerminal(tab);
+  }, 620));
+}
+
+function completeSSHToTerminal(tab) {
+  const host = tab.host;
+  pushConnLog(tab, `Authenticated to "${host.name}":"${host.port}"`, "check");
+  pushConnLog(tab, "Requesting shell / PTY (xterm-256color)…", "terminal");
+  tab.authStep = "connected";
+  patchConnectView(tab);
+  tab.stageTimers.push(setTimeout(() => {
+    tab.type = "term";
+    tab.authStep = null;
+    tab.sess = newSession(tab.id, { host, local: false });
+    appendSeed(tab.sess, MOTD.map((t) => [t, ""]));
+    S.logs.unshift({ date: "2026-12-01 " + now(), user: host.user, host: host.name, proto: "SSH", result: "成功", dur: "进行中", saved: !host.unsaved });
+    if (S.activeTab === tab.id) {
+      if (isAndroid()) { render(); focusTerminal(); }
+      else { renderTerminalTransition(tab); focusTerminal(); }
+    } else if (!isAndroid()) renderTabstrip();
+  }, 320));
 }
 
 function startUnsavedSSH(parsed) {
-  startSSHPrompt({
+  startSSHFlow({
     id: nid("h"),
     name: parsed.host,
     user: parsed.user || "",
@@ -605,85 +831,7 @@ function startUnsavedSSH(parsed) {
   });
 }
 
-function runPostAuthStages(tab) {
-  (tab.stageTimers || []).forEach(clearTimeout);
-  const host = tab.host;
-  const keyObj = S.keys.find((k) => k.id === tab.authKeyId);
-  const methodLabel = tab.authMethod === "key" ? `publickey (${keyObj ? keyObj.name : "id_ed25519"}${keyObj && keyObj.bio ? " · Touch ID ✓" : ""})` : "password";
-  const stages = [
-    `Authenticating using ${methodLabel}…`,
-    `Authentication succeeded (${tab.authMethod === "key" ? "publickey" : "password"})`,
-    `Authenticated to "${host.name}":"${host.port}"`,
-    "Requesting shell / PTY (xterm-256color)…",
-  ];
-  tab.stageTimers = [];
-  stages.forEach((line, i) => tab.stageTimers.push(setTimeout(() => {
-    tab.connLines.push(line);
-    if (S.activeTab === tab.id && !tab.hideLog) updateConnectLog(tab);
-    if (i === stages.length - 1) tab.stageTimers.push(setTimeout(() => {
-      tab.type = "term";
-      tab.authStep = null;
-      tab.sess = newSession(tab.id, { host, local: false });
-      appendSeed(tab.sess, MOTD.map((t) => [t, ""]));
-      S.logs.unshift({ date: "2026-11-17 " + now(), user: host.user, host: host.name, proto: "SSH", result: "成功", dur: "进行中", saved: !host.unsaved });
-      if (S.activeTab === tab.id) {
-        if (isAndroid()) { render(); focusTerminal(); }
-        else { renderTerminalTransition(tab); focusTerminal(); }
-      } else if (!isAndroid()) renderTabstrip();
-    }, 260));
-  }, 220 * (i + 1))));
-}
-
-function startSSH(host, isNew) {
-  const current = tabById(S.activeTab);
-  const fromNewTab = current?.type === "new";
-  const tab = fromNewTab ? current : { id: nid("t"), type: "connect", title: host.name, icon: osIco[host.os], host, hideLog: true, justAdded: true };
-  let previous = null;
-  if (fromNewTab) {
-    previous = captureViewLayer();
-    Object.assign(tab, { type: "connect", title: host.name, icon: osIco[host.os], host, hideLog: true, justAdded: false });
-  } else {
-    S.tabs.push(tab);
-  }
-  switchTab(tab.id);
-  restoreViewLayer(previous);
-  runStages(tab, host, isNew);
-}
-
-function runStages(tab, host, isNew) {
-  (tab.stageTimers || []).forEach(clearTimeout);
-  const keyObj = (host.keyId && S.keys.find((k) => k.id === host.keyId)) || S.keys[0];
-  const authLine = host.auth === "password"
-    ? "Authenticating using saved password (E2EE)…"
-    : `Authenticating using publickey (${keyObj ? keyObj.name : "id_ed25519"}${keyObj && keyObj.bio ? " · Touch ID ✓" : ""})`;
-  const authOk = host.auth === "password" ? "Authentication succeeded (password)" : "Authentication succeeded (publickey)";
-  const stages = [
-    `Resolving ${host.name}…`,
-    `Connecting to ${host.name}:${host.port}…`,
-    isNew ? `Host key trusted & added to known_hosts (${fakeFP(host.name)})` : "Host key verified (known_hosts ✓)",
-    "Authentication that can continue: publickey,keyboard-interactive,password",
-    authLine,
-    authOk,
-    `Authenticated to "${host.name}":"${host.port}"`,
-    "Requesting shell / PTY (xterm-256color)…",
-  ];
-  tab.connLines = [];
-  tab.stageTimers = [];
-  stages.forEach((line, i) => tab.stageTimers.push(setTimeout(() => {
-    tab.connLines.push(line);
-    if (S.activeTab === tab.id && !tab.hideLog) updateConnectLog(tab);
-    if (i === stages.length - 1) tab.stageTimers.push(setTimeout(() => {
-      tab.type = "term";
-      tab.sess = newSession(tab.id, { host, local: false });
-      appendSeed(tab.sess, MOTD.map((t) => [t, ""]));
-      S.logs.unshift({ date: "2026-11-17 " + now(), user: host.user, host: host.name, proto: "SSH", result: "成功", dur: "进行中", saved: false });
-      if (S.activeTab === tab.id) {
-        if (isAndroid()) { render(); focusTerminal(); }
-        else { renderTerminalTransition(tab); focusTerminal(); }
-      } else if (!isAndroid()) renderTabstrip();
-    }, 250));
-  }, 250 * (i + 1))));
-}
+function startSSH(host) { startSSHFlow(host); }
 
 function renderTerminalTransition(tab) {
   const body = $("#appBody");
@@ -1297,102 +1445,105 @@ function syncSplitMenu(tab) {
   });
 }
 
+function connectBodyHTML(tab) {
+  const step = tab.authStep || "tcp";
+  if (step === "username") {
+    return `<div class="connect-body-in">
+      <div class="float-field">
+        <label for="connUserInput">Username</label>
+        <input id="connUserInput" type="text" name="username" autocomplete="off" spellcheck="false" value="${esc(tab.authUser || "")}" oninput="A.connSetUser('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitUser('${tab.id}',${!tab.preferNoSave})}">
+      </div>
+      <div class="connect-auth-actions">
+        <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+        <div class="connect-auth-right">
+          <button class="btn" type="button" onclick="A.connEditHost('${tab.id}')">Edit</button>
+          ${connectSplitBtn(tab, "A.connSubmitUser")}
+        </div>
+      </div>
+    </div>`;
+  }
+  if (step === "tofu") {
+    const fp = fakeFullFP(tab.host.name);
+    return `<div class="connect-body-in connect-tofu">
+      <div class="tofu-title">Are you sure you want to connect?</div>
+      <div class="tofu-desc">The authenticity of <b>${esc(tab.host.name)}</b> can't be established.<br>ECDSA fingerprint is SHA256:</div>
+      <div class="tofu-fp mono">${esc(fp)}</div>
+      <div class="tofu-desc">Do you want to add it to the list of known hosts?</div>
+      <div class="connect-auth-actions">
+        <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+        <div class="connect-auth-right">
+          <button class="btn" type="button" onclick="A.connTofuDecision('${tab.id}',false)">Continue</button>
+          <button class="btn primary" type="button" onclick="A.connTofuDecision('${tab.id}',true)">Add and continue</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (step === "auth") {
+    const isPass = tab.authMethod !== "key";
+    const isRetry = (tab.authAttempt || 1) > 1;
+    const shakeCls = tab.authRetryShake ? "field-shake" : "";
+    tab.authRetryShake = false;
+    return `<div class="connect-body-in">
+      ${!isRetry ? `<div class="auth-seg" role="tablist" aria-label="认证方式">
+        <button class="auth-seg-btn ${isPass ? "active" : ""}" type="button" role="tab" aria-selected="${isPass}" onclick="A.connSetMethod('${tab.id}','password')">${I("lock", "sm")} Password</button>
+        <button class="auth-seg-btn ${!isPass ? "active" : ""}" type="button" role="tab" aria-selected="${!isPass}" onclick="A.connSetMethod('${tab.id}','key')">${I("key", "sm")} Public Key</button>
+      </div>` : ""}
+      ${isPass ? `<div class="float-field has-eye ${shakeCls} ${isRetry ? "is-retry" : ""}">
+        <label for="connPassInput">Password:</label>
+        <input id="connPassInput" type="${tab.authPassVisible ? "text" : "password"}" name="password" autocomplete="current-password" placeholder="${isRetry ? `密码错误，请重试（第 ${tab.authAttempt}/3 次）` : "输入密码（输入 wrong 可测试重试动画）"}" value="${esc(tab.authPass || "")}" oninput="A.connSetPass('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitAuth('${tab.id}',${!tab.preferNoSave})}">
+        <button class="float-eye" type="button" aria-label="${tab.authPassVisible ? "隐藏密码" : "显示密码"}" onclick="A.connTogglePass('${tab.id}')">${I(tab.authPassVisible ? "eye" : "eyeOff", "sm")}</button>
+      </div>` : `<div class="float-field">
+        <label for="connKeySelect">Public Key:</label>
+        <select id="connKeySelect" name="key" onchange="A.connSetKey('${tab.id}',this.value)">
+          ${S.keys.map((k) => `<option value="${k.id}" ${tab.authKeyId === k.id ? "selected" : ""}>${esc(k.name)} · ${esc(k.type)}${k.bio ? " (生物识别)" : ""}</option>`).join("")}
+        </select>
+      </div>`}
+      <div class="connect-auth-actions">
+        <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+        <div class="connect-auth-right">
+          ${connectSplitBtn(tab, "A.connSubmitAuth")}
+        </div>
+      </div>
+    </div>`;
+  }
+  if (step === "failed") {
+    return `<div class="connect-body-in">
+      <div class="conn-err-title">Connection failed with connection msg</div>
+      <div class="connect-auth-actions" style="margin-top:16px">
+        <div class="connect-auth-right">
+          <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+          <button class="btn" type="button" onclick="A.connEditHost('${tab.id}')">Edit host</button>
+        </div>
+        <button class="btn primary" type="button" onclick="A.connStartOver('${tab.id}')">Start over</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="connect-actions">
+    <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
+  </div>`;
+}
+
 function connectView(tab) {
   const lines = tab.connLines || [];
-  if (tab.authStep === "username") {
-    return `<div class="connect-wrap">
-      <div class="connect-panel connect-auth-panel">
-        <div class="connect-head connect-enter">
-          <div class="os-ico ${tab.host.os}">${osIco[tab.host.os]}</div>
-          <div class="connect-identity">
-            <div class="h-name">${esc(tab.host.name)}</div>
-            <div class="h-sub">SSH ${esc(tab.host.name)}:${tab.host.port}</div>
-          </div>
-        </div>
-        <div class="connect-stepper connect-stepper-2 connect-enter" style="--enter-delay:.05s">
-          <div class="connect-stepper-track"></div>
-          <div class="connect-step-node active" title="输入用户名">${I("user", "sm")}</div>
-          <div class="connect-step-node pending" title="SSH 终端">${I("terminal", "sm")}</div>
-        </div>
-        <div class="float-field connect-enter" style="--enter-delay:.09s">
-          <label for="connUserInput">Username</label>
-          <input id="connUserInput" type="text" name="username" autocomplete="off" spellcheck="false" value="${esc(tab.authUser || "")}" oninput="A.connSetUser('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitUser('${tab.id}',${!tab.preferNoSave})}">
-        </div>
-        <div class="connect-auth-actions connect-enter" style="--enter-delay:.13s">
-          <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
-          <div class="connect-auth-right">
-            <button class="btn" type="button" onclick="A.connEditHost('${tab.id}')">Edit</button>
-            ${connectSplitBtn(tab, "A.connSubmitUser")}
-          </div>
-        </div>
-      </div>
-    </div>`;
-  }
-  if (tab.authStep === "auth" || tab.authStep === "finishing") {
-    const finishing = tab.authStep === "finishing";
-    const isPass = tab.authMethod !== "key";
-    return `<div class="connect-wrap">
-      <div class="connect-panel connect-auth-panel">
-        <div class="connect-head connect-enter">
-          <div class="os-ico ${tab.host.os}">${osIco[tab.host.os]}</div>
-          <div class="connect-identity">
-            <div class="h-name">${esc(tab.host.name)}</div>
-            <div class="h-sub">SSH ${esc(tab.host.name)}:${tab.host.port}</div>
-          </div>
-          <button class="btn sm conn-log-toggle" id="connLogToggle" type="button" onclick="A.connHideLog('${tab.id}')">${tab.hideLog ? "Show logs" : "Hide logs"}</button>
-        </div>
-        <div class="connect-stepper connect-stepper-4 ${finishing ? "finishing" : ""} connect-enter" style="--enter-delay:.05s">
-          <div class="connect-stepper-track"><div class="connect-stepper-fill"></div></div>
-          <div class="connect-step-node active" title="已建立 TCP 连接">${I("plug", "sm")}</div>
-          <div class="connect-step-node active" title="主机指纹已核验">${I("fingerprint", "sm")}</div>
-          <div class="connect-step-node active" title="身份认证">${I("passdots", "sm")}</div>
-          <div class="connect-step-node ${finishing ? "active" : "pending"}" title="SSH 终端">${I("terminal", "sm")}</div>
-        </div>
-        ${finishing ? `<div class="connect-actions connect-enter" style="--enter-delay:.09s">
-          <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
-        </div>` : `<div class="auth-seg connect-enter" style="--enter-delay:.08s" role="tablist" aria-label="认证方式">
-          <button class="auth-seg-btn ${isPass ? "active" : ""}" type="button" role="tab" aria-selected="${isPass}" onclick="A.connSetMethod('${tab.id}','password')">${I("lock", "sm")} Password</button>
-          <button class="auth-seg-btn ${!isPass ? "active" : ""}" type="button" role="tab" aria-selected="${!isPass}" onclick="A.connSetMethod('${tab.id}','key')">${I("key", "sm")} Public Key</button>
-        </div>
-        ${isPass ? `<div class="float-field has-eye connect-enter" style="--enter-delay:.11s">
-          <label for="connPassInput">Password:</label>
-          <input id="connPassInput" type="${tab.authPassVisible ? "text" : "password"}" name="password" autocomplete="current-password" value="${esc(tab.authPass || "")}" oninput="A.connSetPass('${tab.id}',this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();A.connSubmitAuth('${tab.id}',${!tab.preferNoSave})}">
-          <button class="float-eye" type="button" aria-label="${tab.authPassVisible ? "隐藏密码" : "显示密码"}" onclick="A.connTogglePass('${tab.id}')">${I(tab.authPassVisible ? "eye" : "eyeOff", "sm")}</button>
-        </div>` : `<div class="float-field connect-enter" style="--enter-delay:.11s">
-          <label for="connKeySelect">Public Key:</label>
-          <select id="connKeySelect" name="key" onchange="A.connSetKey('${tab.id}',this.value)">
-            ${S.keys.map((k) => `<option value="${k.id}" ${tab.authKeyId === k.id ? "selected" : ""}>${esc(k.name)} · ${esc(k.type)}${k.bio ? " (Touch ID)" : ""}</option>`).join("")}
-          </select>
-        </div>`}
-        <div class="connect-auth-actions connect-enter" style="--enter-delay:.14s">
-          <button class="btn" type="button" onclick="A.closeTab('${tab.id}')">Close</button>
-          <div class="connect-auth-right">
-            ${connectSplitBtn(tab, "A.connSubmitAuth")}
-          </div>
-        </div>`}
-        <div class="connect-log" id="connectLog" ${tab.hideLog ? "hidden" : ""}>${lines.map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("")}</div>
-      </div>
-    </div>`;
-  }
+  const model = computeConnectStepper(tab);
+  const showLogBtn = tab.authStep !== "username";
+  const logHidden = tab.hideLog || !showLogBtn;
   return `<div class="connect-wrap">
-    <div class="connect-panel">
+    <div class="connect-panel connect-auth-panel">
       <div class="connect-head connect-enter">
-        <div class="os-ico ${tab.host.os}">${osIco[tab.host.os]}</div>
+        <div class="os-ico ${tab.host.os}">${osIco[tab.host.os] || osIco.unsaved}</div>
         <div class="connect-identity">
           <div class="h-name">${esc(tab.host.name)}</div>
           <div class="h-sub">SSH ${esc(tab.host.name)}:${tab.host.port}</div>
         </div>
-        <button class="btn sm conn-log-toggle" id="connLogToggle" onclick="A.connHideLog('${tab.id}')">${tab.hideLog ? "Show logs" : "Hide logs"}</button>
+        <button class="btn sm conn-log-toggle" id="connLogToggle" type="button" ${showLogBtn ? "" : "hidden"} onclick="A.connHideLog('${tab.id}')">${tab.hideLog ? "Show logs" : "Hide logs"}</button>
       </div>
-      <div class="connect-progress connect-enter" style="--enter-delay:.06s">
-        <div class="connect-line"><div class="connect-progress-fill"></div></div>
-        <div class="connect-node connect-node-start" title="正在建立连接">${I("refresh", "sm")}</div>
-        <div class="connect-node connect-node-end" title="SSH 终端">${I("terminal", "sm")}</div>
+      <div class="connect-stepper ${model.error ? "is-error" : ""} ${model.working ? "is-working" : ""} connect-enter" id="connectStepper" data-node-count="${model.nodes.length}" style="--enter-delay:.04s">
+        <div class="connect-stepper-track"><div class="connect-stepper-fill" style="width:${model.fillPct}%"></div></div>
+        ${model.nodes.map((n, idx) => `<div class="connect-step-node ${n.state}${n.pulse ? " pulsing" : ""}${n.pop ? " node-pop" : ""}" data-node-key="${n.key}" data-icon="${n.icon}" style="--err-delay:${idx * 45}ms" title="${esc(n.title)}">${I(n.icon, "sm")}</div>`).join("")}
       </div>
-      <div class="connect-actions connect-enter" style="--enter-delay:.12s">
-        <button class="btn" onclick="A.closeTab('${tab.id}')">Close</button>
-      </div>
-      <div class="connect-log" id="connectLog" ${tab.hideLog ? "hidden" : ""}>${lines.map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("")}</div>
+      <div id="connectBody">${connectBodyHTML(tab)}</div>
+      <div class="connect-log" id="connectLog" ${logHidden ? "hidden" : ""}>${lines.map((l) => `<div>${I(l.ico || "user", "sm")} <span>${esc(l.text || l)}</span></div>`).join("")}</div>
     </div>
   </div>`;
 }
@@ -1402,8 +1553,8 @@ function updateConnectLog(tab) {
   const toggle = $("#connLogToggle");
   if (toggle) toggle.textContent = tab.hideLog ? "Show logs" : "Hide logs";
   if (!log) return;
-  log.hidden = tab.hideLog;
-  if (!tab.hideLog) log.innerHTML = (tab.connLines || []).map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("");
+  log.hidden = tab.hideLog || tab.authStep === "username";
+  if (!log.hidden) log.innerHTML = (tab.connLines || []).map((l) => `<div>${I(l.ico || "user", "sm")} <span>${esc(l.text || l)}</span></div>`).join("");
 }
 
 /* ---------- terminal view ---------- */
@@ -2258,14 +2409,7 @@ window.A = {
       if (editTid) {
         const tab = tabById(editTid);
         if (tab && tab.type === "connect") {
-          tab.host = h;
-          tab.title = h.name;
-          tab.icon = osIco[h.os];
-          tab.authUser = h.user;
-          tab.authStep = "auth";
-          tab.connLines = buildPreAuthLines(h);
-          render();
-          requestAnimationFrame(() => focusConnectInput(tab));
+          startSSHFlow(h, tab);
           toastInfo(`主机已保存并经 E2EE 同步到 ${Math.max(1, S.devices.length - 1)} 台其它设备`);
           return;
         }
@@ -3231,8 +3375,7 @@ Object.assign(A, {
     const t = tabById(tid);
     if (!t) return;
     t.authPassVisible = !t.authPassVisible;
-    render();
-    requestAnimationFrame(() => focusConnectInput(t));
+    patchConnectView(t);
   },
   connToggleSplit(tid) {
     const t = tabById(tid);
@@ -3245,15 +3388,14 @@ Object.assign(A, {
     if (!t || t.authMethod === m) return;
     t.authMethod = m;
     t.splitOpen = false;
-    render();
-    requestAnimationFrame(() => focusConnectInput(t));
+    patchConnectView(t);
   },
   connEditHost(tid) {
     const t = tabById(tid);
     if (!t) return;
     t.splitOpen = false;
     A._editingConnectTab = tid;
-    hostForm({ ...t.host, id: "", user: (t.authUser || "").trim() });
+    hostForm({ ...t.host, id: t.savedHostId || "", user: (t.authUser || t.host.user || "").trim() });
   },
   connSubmitUser(tid, save) {
     const t = tabById(tid);
@@ -3269,10 +3411,24 @@ Object.assign(A, {
     t.saveRequested = !!save;
     t.preferNoSave = !save;
     t.splitOpen = false;
-    t.authStep = "auth";
-    t.connLines = buildPreAuthLines(t.host);
-    render();
-    requestAnimationFrame(() => focusConnectInput(t));
+    beginTCPConnect(t);
+  },
+  connTofuDecision(tid, add) {
+    const t = tabById(tid);
+    if (!t || t.type !== "connect") return;
+    if (add && !S.known.some((k) => k.host === t.host.name)) {
+      S.known.push({ id: nid("n"), host: t.host.name, kt: "ecdsa-sha2-nistp256", fp: `SHA256:${fakeFullFP(t.host.name).slice(0, 12)}…`, added: "2026-12-01" });
+      pushConnLog(t, `Host key added to known_hosts (${t.host.name})`, "shield");
+      toastInfo("主机指纹已加入 Known Hosts 并经 E2EE 同步");
+    } else {
+      pushConnLog(t, "Host key accepted for this session only", "shield");
+    }
+    proceedAfterHostKey(t);
+  },
+  connStartOver(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "connect") return;
+    startSSHFlow({ ...t.host }, t);
   },
   connSubmitAuth(tid, save) {
     const t = tabById(tid);
@@ -3287,27 +3443,56 @@ Object.assign(A, {
       return;
     }
     t.splitOpen = false;
-    if (save) {
-      const existing = t.savedHostId ? hostById(t.savedHostId) : null;
-      if (existing) {
-        existing.user = t.host.user;
-        existing.auth = t.authMethod;
-        toastInfo(`已更新主机 ${existing.name} 账号与认证方式并经 E2EE 同步`);
-      } else if (t.host.unsaved) {
-        t.host.unsaved = false;
-        t.host.os = "generic";
-        t.host.auth = t.authMethod;
-        if (!hostById(t.host.id)) S.hosts.push(t.host);
-        if (!S.known.some((k) => k.host === t.host.name)) {
-          S.known.push({ id: nid("n"), host: t.host.name, kt: "ssh-ed25519", fp: fakeFP(t.host.name), added: "2026-12-01" });
+    t.authStep = "verifying";
+    const keyObj = S.keys.find((k) => k.id === t.authKeyId);
+    const methodLabel = t.authMethod === "key" ? `publickey (${keyObj ? keyObj.name : "id_ed25519"})` : "password method";
+    pushConnLog(t, `Authenticating using ${methodLabel}`, t.authMethod === "key" ? "key" : "user");
+    patchConnectView(t);
+
+    const isWrong = t.authMethod !== "key" && ["wrong", "err", "error", "111", "000"].includes(t.authPass.trim().toLowerCase());
+    t.stageTimers.push(setTimeout(() => {
+      if (isWrong) {
+        pushConnLog(t, "Authentication failed (password)", "x");
+        pushConnLog(t, "Partial success: no", "info");
+        if ((t.authAttempt || 1) < 3) {
+          t.authAttempt = (t.authAttempt || 1) + 1;
+          t.authPass = "";
+          t.authRetryShake = true;
+          t.authStep = "auth";
+          patchConnectView(t);
+        } else {
+          pushConnLog(t, "Authentication that can continue: gssapi-with-mic,publickey,password", "info");
+          pushConnLog(t, "No more authentication methods to try", "x");
+          t.authStep = "failed";
+          t.hideLog = false;
+          S.logs.unshift({ date: "2026-12-01 " + now(), user: t.host.user, host: t.host.name, proto: "SSH", result: "失败", dur: "0s", saved: false });
+          patchConnectView(t);
         }
-        t.icon = osIco.generic;
-        toastInfo(`已保存主机 ${t.host.name} 并经 E2EE 同步`);
+        return;
       }
-    }
-    t.authStep = "finishing";
-    render();
-    runPostAuthStages(t);
+      if (save) {
+        const existing = t.savedHostId ? hostById(t.savedHostId) : null;
+        if (existing) {
+          existing.user = t.host.user;
+          existing.auth = t.authMethod;
+          if (t.authMethod === "key") existing.keyId = t.authKeyId;
+          toastInfo(`已更新主机 ${existing.name} 账号与认证方式并经 E2EE 同步`);
+        } else if (t.host.unsaved) {
+          t.host.unsaved = false;
+          t.host.os = "generic";
+          t.host.auth = t.authMethod;
+          if (t.authMethod === "key") t.host.keyId = t.authKeyId;
+          if (!hostById(t.host.id)) S.hosts.push(t.host);
+          if (!S.known.some((k) => k.host === t.host.name)) {
+            S.known.push({ id: nid("n"), host: t.host.name, kt: "ssh-ed25519", fp: fakeFP(t.host.name), added: "2026-12-01" });
+          }
+          t.icon = osIco.generic;
+          toastInfo(`已保存主机 ${t.host.name} 并经 E2EE 同步`);
+        }
+      }
+      pushConnLog(t, `Authentication succeeded (${t.authMethod === "key" ? "publickey" : "password"})`, "check");
+      completeSSHToTerminal(t);
+    }, 720));
   },
   /* workspace */
   reconnectPane(tid, i) {

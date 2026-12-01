@@ -55,12 +55,13 @@ final class OptionalCredentialsTests:XCTestCase {
         XCTAssertFalse(try control("hf-save",form,as:NSButton.self).isEnabled)
         XCTAssertNotEqual(saved?.keyId,first)
     }
-    func testSavedAskAndMissingPasswordEnterOnboardingBeforeAnyNetwork() throws {
+    func testSavedHostsBeginHandshakeAfterUsernameIsAvailable() throws {
         for value in [try host(),try host(auth:"ask",user:"deploy"),try host(auth:"password",user:"deploy")] {
             let tab = SSHTab(hostId:value.id,quickTarget:nil,window:nil,title:value.label)
-            tab.startSession(); XCTAssertNil(tab.conn.sess)
+            tab.startSession(); if value.user.isEmpty { XCTAssertNil(tab.conn.sess) } else { XCTAssertNotNil(tab.conn.sess) }
             let page = try XCTUnwrap(tab.onboarding)
-            XCTAssertEqual(page.phase,value.user.isEmpty ? .username : .authentication)
+            if value.user.isEmpty { XCTAssertEqual(page.phase,.username) }
+            else { XCTAssertTrue(page.phase == .connecting || page.phase == .failed) }
             XCTAssertEqual(page.host.id,value.id)
             if value.auth == "ask" { XCTAssertTrue(page.preferNoSave) }
             tab.kill()
@@ -93,12 +94,13 @@ final class OptionalCredentialsTests:XCTestCase {
         page.username.stringValue = "one-shot-user"
         let editor = NSTextView()
         XCTAssertTrue(page.control(page.username,textView:editor,doCommandBy:#selector(NSResponder.insertNewline(_:))))
-        XCTAssertTrue(page.preferNoSave); XCTAssertEqual(page.phase,.authentication)
+        XCTAssertTrue(page.preferNoSave); XCTAssertEqual(page.phase,.connecting)
         XCTAssertEqual(try control("ssh-onboarding-submit",page,as:SSHFlowButton.self).text,L("继续"))
-        var connected:HostRec?; page.onConnect = { host,password in connected = host; XCTAssertEqual(password,"transient password") }
+        var answer:String?
+        page.askSecret(.init(passphrase:false,target:true,password:true,title:"Password:",attempt:1)) { answer = $0 }
         page.passwordBox.stringValue = "transient password"
         XCTAssertTrue(page.control(page.password,textView:editor,doCommandBy:#selector(NSResponder.insertNewline(_:))))
-        XCTAssertEqual(connected?.id,value.id); XCTAssertEqual(connected?.user,"one-shot-user")
+        XCTAssertEqual(answer,"transient password"); XCTAssertEqual(page.host.id,value.id); XCTAssertEqual(page.host.user,"one-shot-user")
         let stored = try read(value.id)
         XCTAssertEqual(stored.user,""); XCTAssertEqual(stored.auth,"ask")
         XCTAssertEqual(Vault.shared.secret(value.id,"password"),"old encrypted password")
@@ -108,15 +110,32 @@ final class OptionalCredentialsTests:XCTestCase {
         let page = SSHOnboardingPage(host:value); defer { page.invalidate() }
         page.username.stringValue = "saved-user"; page.submit(save:false)
         XCTAssertTrue(page.preferNoSave)
+        page.askSecret(.init(passphrase:false,target:true,password:true,title:"Password:",attempt:1)) { _ in }
         page.passwordBox.stringValue = "saved password"
         try control("ssh-onboarding-more",page,as:NSButton.self).performClick(nil)
         let alternate = try control("ssh-onboarding-continue",page,as:SSHFlowButton.self)
         XCTAssertEqual(alternate.text,L("继续并保存"))
         alternate.performClick(nil)
+        XCTAssertEqual(try read(value.id).user,"")
+        XCTAssertNil(Vault.shared.secret(value.id,"password"))
+        page.connected()
         let stored = try read(value.id)
         XCTAssertEqual(stored.user,"saved-user"); XCTAssertEqual(stored.auth,"password")
         XCTAssertEqual(Vault.shared.secret(value.id,"password"),"saved password")
         XCTAssertEqual(page.host.id,value.id)
+    }
+    func testChangedTargetCannotConsumeAnAlreadyOpenPasswordPrompt() throws {
+        let value = try host(auth:"ask",user:"deploy")
+        let page = SSHOnboardingPage(host:value); defer { page.invalidate() }
+        var replies = 0
+        page.askSecret(.init(passphrase:false,target:true,password:true,title:"Password:",attempt:1)) { _ in replies += 1 }
+        page.passwordBox.stringValue = "never-send-after-edit"
+        let object = try XCTUnwrap(Vault.shared.get(value.id)); defer { hb_obj_free(object) }
+        hb_obj_set_int(object,"port",2223); Vault.shared.put(object)
+        page.submit(save:true)
+        XCTAssertEqual(replies,0); XCTAssertEqual(page.phase,.authentication)
+        XCTAssertEqual(page.passwordBox.stringValue,"never-send-after-edit")
+        XCTAssertNil(Vault.shared.secret(value.id,"password"))
     }
     func testNonShellUsernamePromptDoesNotConnectOrPersistAndCancelCannotResume() throws {
         let value = try host(auth:"key")

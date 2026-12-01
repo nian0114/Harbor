@@ -29,6 +29,7 @@ typedef struct {
     char       *user;
     hb_ssh_auth auth;
     char       *password;      /* sodium */
+    bool        prompt_identity;
     char       *privkey;       /* sodium */
     char       *identity_file;
     char       *passphrase;    /* sodium */

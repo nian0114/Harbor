@@ -44,6 +44,9 @@ typedef enum {
      *   text  提示语
      *   mark  'J' 跳板跳 / 'T' 目标；text2 = hop 下标（"0"…njumps 为目标）
      * 连接线程挂起等 hb_session_prompt_reply（NULL = 取消）。 */
+    /* extra: ASCII "password:N", "passphrase:N", "identity:N" or "challenge:N".
+     * N is the 1-based core attempt, never infer retries from localized text.
+     * challenge covers keyboard-interactive/OTP; do not persist as password. */
     HB_SESS_EV_PROMPT,
     /* 目标主机 OS 探测（hb_ssh_opts.detect_os；非致命）：
      *   text  /etc/os-release 的 ID（"ubuntu"/"debian"/…）
@@ -68,7 +71,7 @@ typedef struct {
     char   mark;            /* 0 / 'J' 跳板跳 / 'T' 目标 */
     int    code;
     char  *text, *text2;    /* owned；hb_sess_event_clear 释放 */
-    char  *extra;           /* owned；HOSTKEY 的 known_hosts 行 + randomart */
+    char  *extra;           /* owned；HOSTKEY: known_hosts 行 + randomart；PROMPT: kind:N */
     hb_watch_hit *watch;    /* owned；仅 HB_SESS_EV_WATCH */
     struct hb_sftp_result *sftp;    /* owned；仅 HB_SESS_EV_SFTP */
     struct hb_pf_status *pf;        /* owned；仅 HB_SESS_EV_FORWARD */

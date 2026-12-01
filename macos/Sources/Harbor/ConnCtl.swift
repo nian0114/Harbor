@@ -21,8 +21,20 @@ final class ConnCtl {
     struct HostKeyChallenge {
         let changed: Bool, host: String, fingerprint: String, line: String
     }
-    var inlineHostKey: ((HostKeyChallenge, @escaping (Bool) -> Void) -> Void)?
-    var inlineSecret: ((Bool, String, @escaping (String?) -> Void) -> Void)?
+    enum HostKeyDecision { case reject, once, save }
+    struct SecretChallenge {
+        let passphrase: Bool, target: Bool, password: Bool
+        let title: String
+        let attempt: Int
+        var identitySelection = false
+    }
+    var inlineHostKey: ((HostKeyChallenge, @escaping (HostKeyDecision) -> Void) -> Void)?
+    var inlineSecret: ((SecretChallenge, @escaping (String?) -> Void) -> Void)?
+    // Trust lasts for this Tab's connection flow, including identity re-handshake.
+    // It never enters the Vault/sync path and is cleared by Start over/cancel.
+    private var trustedOnce: [String] = []
+    func resetTemporaryTrust() { trustedOnce.removeAll() }
+
     private var quickHost: HostRec?
     private var quickPassword: UnsafeMutablePointer<CChar>?
     private var attempt = UUID()
@@ -121,8 +133,9 @@ final class ConnCtl {
     private func collectKnown() -> (UnsafeMutablePointer<UnsafePointer<CChar>?>?, Int) {
         let objs = v.list("known")
         defer { objs.forEach { hb_obj_free($0) } }
-        let lines = objs.compactMap { hb_obj_get_str($0, "line") }
+        var lines = objs.compactMap { hb_obj_get_str($0, "line") }
             .filter { $0.pointee != 0 }.map { strdup($0)! }
+        lines += trustedOnce.map { strdup($0)! }
         let arr = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(
             capacity: lines.count + 1)
         for (i, l) in lines.enumerated() { arr[i] = UnsafePointer(l) }
@@ -186,6 +199,11 @@ final class ConnCtl {
     }
 
     // ---------- 入口 ----------
+    func useSavedHostAfterConnect(_ id: String) {
+        guard !id.isEmpty else { return }
+        hostId = id; quickHost = nil
+        if let quickPassword { hb_secret_free(quickPassword); self.quickPassword = nil }
+    }
     func prepareQuickConnection(_ host: HostRec, password: String?) {
         quickHost = host; hostId = host.id.isEmpty ? nil : host.id
         quickTarget = (host.user.isEmpty ? "" : host.user+"@")
@@ -336,6 +354,7 @@ final class ConnCtl {
         }
         keepObjs.append(h)
         hostToHop(h, &target, isTarget:true)
+        target.prompt_identity = mode == .shell && inlineSecret != nil
         if quickHost?.auth == "password" {
             target.password = quickPassword.map { UnsafePointer($0) }
         }
@@ -479,13 +498,20 @@ final class ConnCtl {
         if let inlineHostKey, let session = sess {
             let generation = attempt
             var answered = false
-            inlineHostKey(.init(changed:changed,host:hostPort,fingerprint:fp,line:line)) { [weak self, weak session] accepted in
+            inlineHostKey(.init(changed:changed,host:hostPort,fingerprint:fp,line:line)) { [weak self, weak session] decision in
                 guard let self, let session, !self.stopped, self.attempt == generation,
                       self.sess === session, !answered else { return }
                 answered = true; self.awaitingReply = false
-                let result = accepted ? self.v.vault.map { KnownHostTrust.save(vault:$0,line:line,fingerprint:fp) } : nil
-                hb_session_hostkey_reply(session.sess, accepted && result == HB_OK)
-                if accepted && result != HB_OK {
+                // A changed key never inherits a one-time or implicit trust action.
+                let accepted = !changed && decision != .reject
+                var persisted = true
+                if accepted && decision == .save {
+                    persisted = self.v.vault.map { KnownHostTrust.save(vault:$0,line:line,fingerprint:fp) } == HB_OK
+                } else if accepted && !line.isEmpty && !self.trustedOnce.contains(line) {
+                    self.trustedOnce.append(line)
+                }
+                hb_session_hostkey_reply(session.sess, accepted && persisted)
+                if accepted && !persisted {
                     self.logFinish("hostkey_save_failed","could not persist trusted host key")
                     self.delegate?.connFailed(self,code:0,title:L("指纹保存失败，连接已取消；请修复后重试"),details:nil)
                 }
@@ -591,7 +617,11 @@ final class ConnCtl {
         if let inlineSecret, let session = sess {
             let generation = attempt
             var answered = false
-            inlineSecret(isPass,title) { [weak self, weak session] value in
+            let metadata = ev.pointee.extra.str.split(separator:":",maxSplits:1)
+            let kind = metadata.first.map(String.init) ?? "challenge"
+            let number = metadata.count == 2 ? Int(metadata[1]) ?? 1 : 1
+            inlineSecret(.init(passphrase:isPass,target:idx == hopIds.count-1,
+                               password:kind == "password",title:title,attempt:number,identitySelection:kind == "identity")) { [weak self, weak session] value in
                 guard let self, let session, !self.stopped, self.attempt == generation,
                       self.sess === session, !answered else { return }
                 answered = true; self.awaitingReply = false
@@ -744,7 +774,7 @@ final class ConnCtl {
 
     func cancel() {
         attempt = UUID()
-        inlineHostKey = nil; inlineSecret = nil
+        inlineHostKey = nil; inlineSecret = nil; resetTemporaryTrust()
         if let quickPassword { hb_secret_free(quickPassword); self.quickPassword = nil }
         logFinish(wasConnected ? "ok" : "cancelled", nil)
         stopped = true

@@ -316,15 +316,84 @@ body {
 .connect-node-start .ic { animation: connect-spin 1s linear infinite; }
 .connect-node-end { margin-left: auto; background: #d5dbe3; color: #687486; animation: connect-end .18s ease 2s both; }
 .connect-actions { margin-top: 18px; }
-.connect-auth-panel { width: min(380px, calc(100% - 48px)); }
-.connect-stepper { position: relative; display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 28px; }
-.connect-stepper-track { position: absolute; left: 14px; right: 14px; height: 3px; border-radius: 3px; background: #555c6e; overflow: hidden; }
-.connect-stepper-fill { height: 100%; width: 66.67%; background: var(--blue); transition: width .55s cubic-bezier(.22, 1, .36, 1); }
-.connect-stepper-4.finishing .connect-stepper-fill { width: 100%; }
-.connect-step-node { position: relative; z-index: 1; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color .22s ease, color .22s ease; }
-.connect-step-node .ic { width: 14px; height: 14px; }
-.connect-step-node.active { background: var(--blue); color: #fff; }
-.connect-step-node.pending { background: #555c6e; color: #fff; }
+.connect-auth-panel { width: min(410px, calc(100% - 48px)); }
+.connect-stepper { position: relative; display: flex; align-items: center; justify-content: space-between; height: 36px; margin-top: 28px; }
+.connect-stepper-track { position: absolute; left: 15px; right: 15px; height: 3px; border-radius: 3px; background: #5a6375; overflow: hidden; }
+.connect-stepper-fill {
+  position: relative; height: 100%; width: 0%; border-radius: 3px;
+  background: linear-gradient(90deg, #2570eb 0%, #3b8bff 100%);
+  transition: width .42s cubic-bezier(.22, 1, .36, 1), background .28s ease;
+  overflow: hidden;
+}
+.connect-stepper.is-working .connect-stepper-fill::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.55) 50%, transparent 100%);
+  animation: stepper-shimmer 1.15s ease-in-out infinite;
+}
+.connect-stepper.is-error .connect-stepper-track { background: rgba(229, 72, 77, .24); }
+.connect-stepper.is-error .connect-stepper-fill { background: linear-gradient(90deg, #dc3b42 0%, #ef5358 100%); }
+.connect-step-node {
+  position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  transition: background-color .28s ease var(--err-delay, 0ms), box-shadow .28s ease var(--err-delay, 0ms), transform .26s cubic-bezier(.34, 1.4, .64, 1);
+}
+.connect-step-node .ic { width: 15px; height: 15px; position: relative; z-index: 1; }
+.connect-step-node.done, .connect-step-node.active {
+  background: #2f7cf6; color: #fff;
+  box-shadow: 0 2px 6px rgba(47, 124, 246, .28), inset 0 1px 0 rgba(255, 255, 255, .24);
+}
+.connect-step-node.pending {
+  background: #555e70; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
+}
+.connect-step-node.error {
+  background: var(--red); color: #fff;
+  box-shadow: 0 2px 8px rgba(229, 72, 77, .3), 0 0 0 3px rgba(229, 72, 77, .14);
+}
+.connect-step-node.pulsing {
+  transform: scale(1.06);
+  box-shadow: 0 2px 10px rgba(47, 124, 246, .34), 0 0 0 4px rgba(47, 124, 246, .16);
+}
+.connect-step-node.pulsing::before {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  border: 1.5px solid rgba(47, 124, 246, .45); opacity: 0; pointer-events: none;
+  animation: node-pulse-ring 1.5s cubic-bezier(.22, 1, .36, 1) infinite;
+}
+.connect-step-node.pulsing::after {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%;
+  border: 2px solid transparent; border-top-color: var(--blue); border-right-color: rgba(47, 124, 246, .45);
+  pointer-events: none; animation: orbit-spin .85s linear infinite;
+}
+.connect-step-node.node-pop { animation: node-pop-in .32s cubic-bezier(.34, 1.56, .64, 1) both; }
+.connect-body-in { animation: connect-rise .2s cubic-bezier(.22, 1, .36, 1) both; }
+.connect-tofu { margin-top: 22px; }
+.tofu-title { font-size: 15px; font-weight: 700; color: var(--text); }
+.tofu-desc { font-size: 12.5px; color: var(--text-2); line-height: 1.65; margin-top: 9px; }
+.tofu-fp { margin-top: 8px; font-size: 12px; color: var(--text); word-break: break-all; background: rgba(28, 35, 51, .04); padding: 8px 11px; border-radius: 8px; border: 1px solid var(--line); }
+.conn-err-title { margin-top: 20px; text-align: center; color: var(--red); font-size: 13.5px; font-weight: 600; }
+.float-field.is-retry input:not(:focus) { border-color: rgba(229, 72, 77, .65); }
+.float-field.is-retry label { color: var(--red); }
+.float-field.field-shake { animation: field-shake .36s cubic-bezier(.36, .07, .19, .97) both; }
+@keyframes orbit-spin { to { transform: rotate(360deg); } }
+@keyframes stepper-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@keyframes node-pulse-ring {
+  0% { transform: scale(1); opacity: .55; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+@keyframes node-pop-in {
+  0% { transform: scale(.45); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes field-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
 .auth-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 10px; background: #e3e7ed; margin-top: 24px; }
 .auth-seg-btn { height: 34px; border: none; border-radius: 8px; background: transparent; color: #7c8594; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease; }
 .auth-seg-btn:hover:not(.active) { color: var(--text-2); }
@@ -980,6 +1049,7 @@ body.mode-android .modal, body.mode-android .drawer { animation: sheet-up-in .24
 
 @media (prefers-reduced-motion: reduce) {
   .connect-enter, .connect-log, .connect-node-start .ic, .connect-progress-fill, .connect-node-end, .view-layer-out, .term-view.view-enter .term-scroll, .newtab-view, .workspace-enter .pane, .pane.focus-pulse::after,
+  .connect-step-node.pulsing::before, .connect-step-node.pulsing::after, .connect-stepper.is-working .connect-stepper-fill::after, .connect-step-node.node-pop, .connect-body-in, .float-field.field-shake,
   .view-swap-enter, .sec-enter, .remote-fs-root.rfs-enter, .remote-fs-root.rfs-enter .remote-fs-bar, .modal-root, .modal, .drawer, .pal-box, .notif-panel, .menu, .start-menu, .toast { animation: none !important; }
   .connect-progress-fill { transform: scaleX(1); }
   .connect-node-end { background: var(--blue); color: #fff; }

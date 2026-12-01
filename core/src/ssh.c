@@ -864,13 +864,16 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
     return w;
 }
 
-static char *prompt_secret(hb_ssh *h, hop *hp, int code, const char *msg)
+static char *prompt_secret(hb_ssh *h, hop *hp, int code, const char *msg,
+                           const char *kind, int attempt)
 {
     char *got = NULL;
     char idx[8];   /* text2 = hop 下标：UI 凭它归属"记住口令"到正确的跳/目标 */
     hb__session_reply_reset(h->s, HB__REPLY_PROMPT);
     snprintf(idx, sizeof idx, "%d", (int)(hp - h->hops));
-    hb__session_emit(h->s, HB_SESS_EV_PROMPT, hp->mark, code, msg, idx);
+    char meta[40];
+    snprintf(meta, sizeof meta, "%s:%d", kind, attempt);
+    hb__session_emit_ex(h->s, HB_SESS_EV_PROMPT, hp->mark, code, msg, idx, meta);
     if (hb__session_reply_wait(h->s, NULL, &got) <= 0) {
         hb_secret_free(got);
         return NULL;
@@ -916,7 +919,7 @@ static int auth_key_source(hb_ssh *h, hop *hp, const char *priv_text,
             else
                 snprintf(msg, sizeof msg, "%s", HB_TR("私钥口令"));
             hb_secret_free(got);
-            got = prompt_secret(h, hp, 1, msg);
+            got = prompt_secret(h, hp, 1, msg, "passphrase", tries + 1);
             if (!got) {
                 hb__ssh_emit_error(h, HB_SSH_ERR_CANCELLED, HB_TR("连接已取消"));
                 return -HB_SSH_ERR_CANCELLED;
@@ -1041,7 +1044,11 @@ static void kbi_cb(const char *name, int name_len,
         else
             snprintf(msg, sizeof msg, "%.*s",
                      (int)prompts[0].length, prompts[0].text);
-        g = prompt_secret(kx->h, kx->hp, 0, msg);
+        int password_prompt = num_prompts == 1 && !prompts[0].echo &&
+            hb__ssh_kbi_is_pw_prompt((const char *)prompts[0].text, prompts[0].length);
+        g = prompt_secret(kx->h, kx->hp, 0, msg,
+                          password_prompt ? "password" : "challenge",
+                          *kx->tries + 1);
         if (!g) {
             kx->cancelled = 1;
             return;
@@ -1071,6 +1078,17 @@ static int auth_password(hb_ssh *h, hop *hp, const char *methods, int64_t *dl)
     bool allow_pw = !methods || strstr(methods, "password");
 
     if (!allow_pw && !allow_kbi) {
+        if (hp->cfg.prompt_identity) {
+            /* Native inline flow may switch to a key by cancelling this
+             * handshake and restarting with that identity. Never send the
+             * returned secret via a method the server does not offer. */
+            got = prompt_secret(h, hp, 0, HB_TR("请选择认证方式"), "identity", 1);
+            if (!got) {
+                hb__ssh_emit_error(h, HB_SSH_ERR_CANCELLED, HB_TR("连接已取消"));
+                return -HB_SSH_ERR_CANCELLED;
+            }
+            hb_secret_free(got);
+        }
         hb__ssh_set_err(h, "server does not offer password/keyboard-interactive");
         return -HB_SSH_ERR_AUTH;
     }
@@ -1139,7 +1157,7 @@ static int auth_password(hb_ssh *h, hop *hp, const char *methods, int64_t *dl)
                 snprintf(msg, sizeof msg, HB_TR("%s@%s:%d 的密码"),
                          hp->cfg.user, hp->cfg.host, hp->cfg.port);
             hb_secret_free(got);
-            got = prompt_secret(h, hp, 0, msg);
+            got = prompt_secret(h, hp, 0, msg, "password", tries + 1);
             if (!got) {
                 hb__ssh_emit_error(h, HB_SSH_ERR_CANCELLED, HB_TR("连接已取消"));
                 return -HB_SSH_ERR_CANCELLED;
@@ -2175,6 +2193,7 @@ static bool hop_cfg_copy(c_hop *dst, const hb_ssh_hop *src)
     dst->user = xstrdup(src->user);
     dst->auth = src->auth;
     dst->password = hb_secret_strdup(src->password);
+    dst->prompt_identity = src->prompt_identity;
     dst->privkey = hb_secret_strdup(src->privkey);
     dst->identity_file = xstrdup(src->identity_file);
     dst->passphrase = hb_secret_strdup(src->passphrase);

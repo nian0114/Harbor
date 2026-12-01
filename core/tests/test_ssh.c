@@ -325,6 +325,7 @@ typedef struct {
     char hk_text[300], hk_text2[300];
     char hk_extra[8192];
     int  prompt_n, prompt_codes[8];
+    char prompt_metadata[8][40];
     int  err_code;
     char err_text[300], err_text2[400];
     int  exit_code;
@@ -367,6 +368,7 @@ static void drv_take(drv *d, hb_session *s, hb_sess_event *ev)
         if (d->prompt_n < 8) {
             const char *r = NULL;
             d->prompt_codes[d->prompt_n] = ev->code;
+            snprintf(d->prompt_metadata[d->prompt_n],40,"%s",ev->extra ? ev->extra : "");
             if (d->prompt_n < d->n_prompts_set)
                 r = d->prompt_replies[d->prompt_n];
             d->prompt_n++;
@@ -891,6 +893,12 @@ static void test_password_retry(void)
         CHECK(d.prompt_n >= 2);
         if (d.prompt_n >= 1)
             CHECK_EQ_INT(d.prompt_codes[0], 0);
+        CHECK_EQ_INT(d.prompt_n, 3);
+        for (int i = 0; i < d.prompt_n && i < 3; i++) {
+            char expected[40];
+            snprintf(expected,sizeof expected,"password:%d",i + 1);
+            CHECK(strcmp(d.prompt_metadata[i],expected) == 0);
+        }
         /* 耗尽 → AUTH（不是 TIMEOUT/CONNECT 类） */
         CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
         CHECK_EQ_INT(d.connected, 0);
@@ -898,6 +906,32 @@ static void test_password_retry(void)
     }
     kill(pw, SIGTERM);
     waitpid(pw, NULL, 0);
+}
+
+/* Inline method choice must remain available on a key-only server, while
+ * callers which did not opt in retain immediate unsupported-method failure. */
+static void test_inline_identity_choice(void)
+{
+    for (int enabled = 0; enabled <= 1; enabled++) {
+        hb_ssh_opts o = base_opts();
+        drv d;
+        drv_init(&d);
+        d.hk_reply = 1;
+        o.target.auth = HB_SSH_AUTH_PASSWORD;
+        o.target.privkey = NULL;
+        o.target.prompt_identity = enabled != 0;
+        hb_session *s = hb_session_new_ssh(&o, 24, 80, 200);
+        CHECK(s != NULL);
+        if (!s) continue;
+        CHECK(drv_run(s, &d, 10000));
+        CHECK_EQ_INT(d.prompt_n, enabled);
+        CHECK_EQ_INT(d.connected, 0);
+        if (enabled) {
+            CHECK(strcmp(d.prompt_metadata[0], "identity:1") == 0);
+            CHECK_EQ_INT(d.err_code, HB_SSH_ERR_CANCELLED);
+        } else { CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH); }
+        hb_session_free(s);
+    }
 }
 
 /* 密码提示取消 → CANCELLED（不是超时） */
@@ -1579,6 +1613,7 @@ int main(void)
     test_pem_enc_auth();
     test_auth_failed();
     test_password_retry();
+    test_inline_identity_choice();
     test_password_cancel();
     test_password_kbi_fallback();
     test_kbi_pw_prompt();
