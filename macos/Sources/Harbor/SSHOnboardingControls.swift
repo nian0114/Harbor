@@ -67,14 +67,17 @@ final class SSHFlowButton: NSButton {
         case .segment: foreground = selected ? Theme.blue.color : Theme.dyn("text3"); background = selected ? Theme.dyn("card") : .clear
         case .menu: foreground = Theme.dyn("text"); background = hovering ? (Theme.isDark ? Theme.hover.color : Theme.RGBA(0xedf2f8).color) : .clear
         case .clipboard:
-            foreground = selected ? Theme.blue.color : Theme.dyn("text")
+            foreground = selected ? Theme.blue.color : Theme.dyn(hovering ? "text" : "text2")
             background = Theme.isDark ? Theme.color(selected ? "bluePillBg" : "subtle") : Theme.RGBA(selected ? 0xebf3ff : 0xf8fafc).color
         }
         let radius: CGFloat = kind == .menu ? 7 : kind == .primary && superview?.layer?.masksToBounds == true ? 0 : 8
         let surface = NSBezierPath(roundedRect:kind == .clipboard ? bounds.insetBy(dx:0.75,dy:0.75) : bounds,
             xRadius:kind == .clipboard ? 7.25 : radius,yRadius:kind == .clipboard ? 7.25 : radius)
         background.setFill(); surface.fill()
-        if kind == .clipboard { (selected ? Theme.blue.color : Theme.line.color).setStroke(); surface.lineWidth = 1.5; surface.stroke() }
+        if kind == .clipboard {
+            (selected ? Theme.blue.color : hovering && !Theme.isDark ? Theme.RGBA(0xb7c4d6).color : Theme.line.color).setStroke()
+            surface.lineWidth = 1.5; surface.stroke()
+        }
         let font = contentFont
         let size = (text as NSString).size(withAttributes:[.font:font])
         let imageWidth: CGFloat = glyph == nil ? 0 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
