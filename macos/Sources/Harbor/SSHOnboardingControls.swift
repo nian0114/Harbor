@@ -27,61 +27,98 @@ final class SSHFlowMenuSurface: NSView {
 }
 
 final class SSHFlowButton: NSButton {
-    enum Kind { case plain, primary, ghost, segment, menu, clipboard }
-    var kind: Kind = .plain
+    enum Kind { case plain, primary, ghost, segment, menu, clipboard, eye }
+    var kind: Kind = .plain { didSet { restyle(animated:false) } }
     var text: String { didSet { title = text; setAccessibilityLabel(text); needsDisplay = true } }
     var glyph: String? { didSet { needsDisplay = true } }
     var glyphRotated = false { didSet { needsDisplay = true } }
-    var selected = false { didSet { needsDisplay = true } }
+    var selected = false { didSet { if selected != oldValue { restyle(animated:true) } } }
+    var joinsSplit = false { didSet { restyle(animated:false) } }
     var fire: (() -> Void)?
     var onArrow: (() -> Void)?
     private var hovering = false
+    private lazy var colorMotion = ControlColorMotion(in:self)
     init(_ text: String, kind: Kind = .plain, glyph: String? = nil) {
         self.text = text; self.kind = kind; self.glyph = glyph
         super.init(frame:.zero)
         title = text; isBordered = false; wantsLayer = true
         target = self; action = #selector(activate); focusRingType = .exterior
         setAccessibilityLabel(text)
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+        restyle(animated:false)
     }
     required init?(coder:NSCoder) { nil }
     var contentFont: NSFont { .systemFont(ofSize:kind == .clipboard ? 12.5 : 13,
         weight:kind == .primary || kind == .segment || kind == .clipboard ? .semibold : .medium) }
     var measuredWidth: CGFloat { ceil((text as NSString).size(withAttributes:[.font:contentFont]).width) + (glyph == nil ? 0 : text.isEmpty ? 16 : 22) + (kind == .menu ? 24 : 30) }
     var menuHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for:contentFont)) + 16 }
-    @objc private func activate() { fire?() }
+    @objc private func activate() { guard isEnabled else { return }; fire?() }
     override func keyDown(with event:NSEvent) {
         guard event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { super.keyDown(with:event); return }
         if [36,76,49].contains(event.keyCode) { performClick(nil) }
         else if [123,124,125].contains(event.keyCode), let onArrow { onArrow() }
         else { super.keyDown(with:event) }
     }
-    override func mouseEntered(with event:NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event:NSEvent) { hovering = false; needsDisplay = true }
-    override func draw(_ dirtyRect:NSRect) {
+    override func mouseEntered(with event:NSEvent) { hovering = true; restyle(animated:true) }
+    override func mouseExited(with event:NSEvent) { hovering = false; restyle(animated:true) }
+    private func restyle(animated:Bool) {
         let foreground: NSColor
         let background: NSColor
+        let hovering = self.hovering && isEnabled
         switch kind {
-        case .primary: foreground = .white; background = hovering ? Theme.primaryHover.color : Theme.blue.color
+        case .primary:
+            foreground = .white
+            let base = Theme.blue
+            background = hovering ? joinsSplit ? Theme.RGBA(r:base.r*0.92,g:base.g*0.92,b:base.b*0.92).color : Theme.primaryHover.color : base.color
         case .ghost: foreground = Theme.dyn("text2"); background = hovering ? Theme.btn.color : .clear
         case .plain: foreground = Theme.dyn("text"); background = hovering ? Theme.btnHover.color : Theme.btn.color
-        case .segment: foreground = selected ? Theme.blue.color : Theme.dyn("text3"); background = selected ? Theme.dyn("card") : .clear
+        case .segment:
+            foreground = selected ? Theme.blue.color : hovering ? Theme.dyn("text2") : Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x7c8594).color
+            background = selected ? Theme.dyn("card") : .clear
+        case .eye:
+            foreground = hovering ? Theme.dyn("text") : Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x7c8594).color
+            background = hovering ? Theme.dyn("text").withAlphaComponent(0.06) : .clear
         case .menu: foreground = Theme.dyn("text"); background = hovering ? (Theme.isDark ? Theme.hover.color : Theme.RGBA(0xedf2f8).color) : .clear
         case .clipboard:
             foreground = selected ? Theme.blue.color : Theme.dyn(hovering ? "text" : "text2")
             background = Theme.isDark ? Theme.color(selected ? "bluePillBg" : "subtle") : Theme.RGBA(selected ? 0xebf3ff : 0xf8fafc).color
         }
-        let radius: CGFloat = kind == .menu ? 7 : kind == .primary && superview?.layer?.masksToBounds == true ? 0 : 8
+        colorMotion.set([background,foreground,
+                         kind == .clipboard ? (selected ? Theme.blue.color : hovering && !Theme.isDark ? Theme.RGBA(0xb7c4d6).color : Theme.line.color) : .clear],animated:animated)
+        if kind == .segment, let layer {
+            let from = (layer.presentation() ?? layer).shadowColor
+            let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x141e37,selected ? 0.1 : 0).color
+            shadow.shadowBlurRadius = 1.5; shadow.shadowOffset = NSSize(width:0,height:-1)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            self.shadow = shadow
+            layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor
+            layer.shadowOpacity = 1; layer.shadowRadius = 1.5; layer.shadowOffset = CGSize(width:0,height:-1)
+            CATransaction.commit()
+            if animated,window?.isVisible == true,!ViewEntrance.reduceMotion {
+                let fade = CABasicAnimation(keyPath:"shadowColor"); fade.fromValue = from; fade.toValue = layer.shadowColor
+                fade.duration = 0.18; fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+                ViewEntrance.add(fade,to:layer,key:"harbor-auth-segment-shadow")
+            } else { layer.removeAnimation(forKey:"harbor-auth-segment-shadow") }
+        }
+        needsDisplay = true
+    }
+    override func layout() {
+        super.layout()
+        if kind == .segment { layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:8,cornerHeight:8,transform:nil) }
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        let palette = colorMotion.colors
+        guard palette.count == 3 else { return }
+        let foreground = palette[1]
+        let radius: CGFloat = kind == .menu ? 7 : kind == .eye ? 6 : kind == .primary && joinsSplit ? 0 : 8
         let surface = NSBezierPath(roundedRect:kind == .clipboard ? bounds.insetBy(dx:0.75,dy:0.75) : bounds,
             xRadius:kind == .clipboard ? 7.25 : radius,yRadius:kind == .clipboard ? 7.25 : radius)
-        background.setFill(); surface.fill()
-        if kind == .clipboard {
-            (selected ? Theme.blue.color : hovering && !Theme.isDark ? Theme.RGBA(0xb7c4d6).color : Theme.line.color).setStroke()
-            surface.lineWidth = 1.5; surface.stroke()
-        }
+        palette[0].setFill(); surface.fill()
+        if kind == .clipboard { palette[2].setStroke(); surface.lineWidth = 1.5; surface.stroke() }
         let font = contentFont
         let size = (text as NSString).size(withAttributes:[.font:font])
-        let imageWidth: CGFloat = glyph == nil ? 0 : glyph == "chevDown" ? 13 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
+        let imageWidth: CGFloat = glyph == nil ? 0 : glyph == "chevDown" || kind == .eye ? 13 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
         let x = kind == .menu ? 12 : (bounds.width-size.width-imageWidth-gap)/2
         if let glyph {
             let rect = NSRect(x:x,y:(bounds.height-imageWidth)/2,width:imageWidth,height:imageWidth)
@@ -103,7 +140,7 @@ final class SSHFlowButton: NSButton {
 final class SSHFloatingField: ModalFieldBox {
     let control: NSControl
     let revealed: NSTextField?
-    let eye = SSHFlowButton(L("显示密码"),kind:.ghost,glyph:"eyeOff")
+    let eye = SSHFlowButton(L("显示密码"),kind:.eye,glyph:"eyeOff")
     private let captionSurface = NSView()
     private let outline = CAShapeLayer()
     private let captionLabel = NSTextField(labelWithString:"")
