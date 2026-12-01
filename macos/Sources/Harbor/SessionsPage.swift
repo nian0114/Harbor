@@ -5,6 +5,7 @@ import HarborKit
 /// resolve UUIDs at execution time so a reorder cannot redirect either action.
 final class SessionsPage: NSView {
     private weak var owner: MainWindow?
+    private let entrySource: (() -> [SessionListItem])?
     private let scroll = NSScrollView()
     private let document = FlippedView()
     private let heading = NSTextField(labelWithString: L("会话"))
@@ -17,8 +18,9 @@ final class SessionsPage: NSView {
     private var timer: Timer?
     override var isFlipped: Bool { true }
 
-    init(frame: NSRect, owner: MainWindow?) {
+    init(frame: NSRect, owner: MainWindow?, entries: (() -> [SessionListItem])? = nil) {
         self.owner = owner
+        self.entrySource = entries
         super.init(frame: frame)
         setAccessibilityIdentifier("sessions-page")
         local.setAccessibilityIdentifier("sessions-new-local")
@@ -37,7 +39,7 @@ final class SessionsPage: NSView {
             workspace.leadingAnchor.constraint(equalTo: local.trailingAnchor, constant: 8),
             workspace.centerYAnchor.constraint(equalTo: local.centerYAnchor),
         ])
-        heading.font = .systemFont(ofSize: 16, weight: .semibold)
+        heading.font = .systemFont(ofSize: 13, weight: .bold)
         heading.hbText = "text"
         addSubview(heading)
         scroll.drawsBackground = false
@@ -60,7 +62,7 @@ final class SessionsPage: NSView {
         if let window = window as? MainWindow { owner = window; reload() }
     }
     private func reload() {
-        let current = SessionListItem.collect(owner?.tabs ?? [])
+        let current = entrySource?() ?? SessionListItem.collect(owner?.tabs ?? [])
         guard !rendered || current != entries else { return }
         rendered = true; entries = current
         document.subviews.forEach { $0.removeFromSuperview() }
@@ -88,18 +90,18 @@ final class SessionsPage: NSView {
     }
     override func layout() {
         super.layout()
-        heading.frame = NSRect(x: 18, y: 66, width: max(0, bounds.width - 36), height: 24)
+        heading.frame = NSRect(x: 20, y: 72, width: max(0, bounds.width - 40), height: 18)
         scroll.frame = NSRect(x: 0, y: 100, width: bounds.width, height: max(0, bounds.height - 100))
         let width = scroll.contentSize.width
-        let columns = max(1, Int((width - 24) / 332))
+        let columns = max(1, Int((width - 24) / 312))
         let cardWidth = max(1, (width - 36 - CGFloat(columns - 1) * 12) / CGFloat(columns))
         for (index, card) in cards.enumerated() {
             card.frame = NSRect(x: 18 + CGFloat(index % columns) * (cardWidth + 12),
-                                y: CGFloat(index / columns) * 124, width: cardWidth, height: 112)
+                                y: CGFloat(index / columns) * 78, width: cardWidth, height: 66)
         }
         let rows = (cards.count + columns - 1) / columns
         document.frame = NSRect(x: 0, y: 0, width: width,
-            height: max(scroll.contentSize.height, CGFloat(rows) * 124 + 18))
+            height: max(scroll.contentSize.height, max(0, CGFloat(rows) * 78 - 12) + 20))
         if let empty {
             let height = max(180, empty.fittingSize.height)
             empty.frame = NSRect(x: 18, y: 40, width: max(1, width - 36), height: height)
@@ -107,23 +109,33 @@ final class SessionsPage: NSView {
     }
 }
 
-private final class SessionCard: NSButton {
+final class SessionCard: NSButton, TactileTarget {
+    var tactileStyle: TactileStyle { .hostCard }
     var onActivate: (() -> Void)?
     var onClose: (() -> Void)?
     private let entry: SessionListItem
     private let close = VIconBtn(icon: "x")
     private let sharedDot = SharingStatusDot()
     private var hovering = false
+    private lazy var colorMotion = ControlColorMotion(in: self)
     override var isFlipped: Bool { true }
     init(entry: SessionListItem) {
         self.entry = entry
         super.init(frame: .zero)
         title = entry.title
-        isBordered = false
+        isBordered = false; wantsLayer = true
+        focusRingType = .exterior
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
+        let shadow = NSShadow()
+        shadow.shadowColor = Theme.RGBA(0x19233c,0.05).color
+        shadow.shadowBlurRadius = 1; shadow.shadowOffset = NSSize(width:0,height:-1)
+        self.shadow = shadow
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         target = self; action = #selector(activate)
         setAccessibilityIdentifier("session-open-" + entry.id.uuidString)
         setAccessibilityLabel(entry.title + " · " + entry.detail)
-        sharedDot.frame = NSRect(x: 51, y: 17, width: 8, height: 8)
+        sharedDot.frame = NSRect(x: 49, y: 11, width: 8, height: 8)
         sharedDot.isHidden = !entry.shared
         sharedDot.pulsing = entry.shared
         addSubview(sharedDot)
@@ -133,42 +145,69 @@ private final class SessionCard: NSButton {
         addSubview(close)
         close.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            close.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            close.centerYAnchor.constraint(equalTo: centerYAnchor),
             close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            close.widthAnchor.constraint(equalToConstant: 26),
+            close.heightAnchor.constraint(equalToConstant: 26),
         ])
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { nil }
     @objc private func activate() { onActivate?() }
-    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+    override func keyDown(with event: NSEvent) {
+        if [36,76,49].contains(event.keyCode),
+           event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty { performClick(nil) }
+        else { super.keyDown(with:event) }
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true; restyle(animated:true) }
+    override func mouseExited(with event: NSEvent) { hovering = false; restyle(animated:true) }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance(); restyle(animated:false)
+    }
+    override func layout() {
+        super.layout()
+        layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:10,cornerHeight:10,transform:nil)
+    }
+    private func restyle(animated:Bool) {
+        colorMotion.set([Theme.card.color,hovering ? Theme.cardHover.color : NSColor.clear],animated:animated)
+        needsDisplay = true
+    }
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let border = NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12)
-        Theme.card.color.setFill(); border.fill()
-        (hovering ? Theme.cardHover : Theme.line).color.setStroke()
+        let border = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
+        let colors = colorMotion.colors
+        guard colors.count == 2 else { return }
+        colors[0].setFill(); border.fill()
+        colors[1].setStroke()
         border.lineWidth = 1; border.stroke()
         let tile = osTile(entry.icon)
         tile.bg.color.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 18, y: 20, width: 38, height: 38), xRadius: 9, yRadius: 9).fill()
-        hbIcon(tile.icon, size: 22, tint: .white).draw(in: NSRect(x: 26, y: 28, width: 22, height: 22),
+        NSBezierPath(roundedRect: NSRect(x: 16, y: 14, width: 38, height: 38), xRadius: 10, yRadius: 10).fill()
+        hbIcon(tile.icon, size: 22, tint: .white).draw(in: NSRect(x: 24, y: 22, width: 22, height: 22),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         if !entry.shared {
             entry.state.color.color.setFill()
-            NSBezierPath(ovalIn: NSRect(x: 51, y: 17, width: 8, height: 8)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 49, y: 11, width: 8, height: 8)).fill()
         }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        (entry.title as NSString).draw(in: NSRect(x: 70, y: 22, width: max(0, bounds.width - 116), height: 22),
+        let sharedFont = NSFont.systemFont(ofSize:10.5,weight:.semibold)
+        let sharedWidth = entry.shared ? ceil((L("共享中") as NSString).size(withAttributes:[.font:sharedFont]).width)+14 : 0
+        let nameWidth = max(0,bounds.width-110-(entry.shared ? sharedWidth+7 : 0))
+        (entry.title as NSString).draw(in: NSRect(x: 66, y: 15.5, width: nameWidth, height: 17),
             withAttributes: [.font: NSFont.systemFont(ofSize: 13.5, weight: .semibold),
                              .foregroundColor: Theme.text.color, .paragraphStyle: paragraph])
-        (entry.detail as NSString).draw(in: NSRect(x: 70, y: 49, width: max(0, bounds.width - 88), height: 36),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text2.color,
+        (entry.detail as NSString).draw(in: NSRect(x: 66, y: 33.5, width: max(0, bounds.width - 110), height: 17),
+            withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text3.color,
                              .paragraphStyle: paragraph])
         if entry.shared {
-            (L("共享中") as NSString).draw(at: NSPoint(x: 70, y: 84),
-                withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: Theme.blue.color])
+            let natural = ceil((entry.title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13.5,weight:.semibold)]).width)
+            let tag = NSRect(x:66+min(nameWidth,natural)+7,y:15,width:sharedWidth,height:18)
+            Theme.bluePillBg.color.setFill()
+            NSBezierPath(roundedRect:tag,xRadius:6,yRadius:6).fill()
+            (L("共享中") as NSString).draw(in:tag.insetBy(dx:7,dy:2),
+                withAttributes:[.font:sharedFont,.foregroundColor:Theme.blue.color])
         }
     }
 }
