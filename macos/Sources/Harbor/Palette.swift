@@ -483,7 +483,7 @@ final class PalRow: NSView {
         layer?.hbBg = selected ? "bluePillBg" : "card"
         iconBox.layer?.hbBg = selected ? "card" : "chip"
         let color = Theme.dyn(selected ? "blue" : "text2")
-        let text = item.icon == "braces" ? "{ }" : item.kind == .host && item.avatar == "local" ? ">_" : ""
+        let text = item.kind == .host && item.avatar == "local" ? ">_" : ""
         iconText.stringValue = text
         iconText.textColor = color
         if !text.isEmpty {

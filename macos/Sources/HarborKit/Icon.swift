@@ -57,10 +57,10 @@ public struct IconPath {
     }
 
     /// Draw in SVG's 24-unit coordinate space; the caller selects tint/transform.
-    public func draw(in context: CGContext) {
+    public func draw(in context: CGContext, strokeWidth: CGFloat = IconMetrics.strokeWidth) {
         context.saveGState()
         defer { context.restoreGState() }
-        context.setLineWidth(IconMetrics.strokeWidth)
+        context.setLineWidth(strokeWidth)
         context.setLineCap(.round); context.setLineJoin(.round)
         for sub in subs {
             if sub.fill { context.addPath(sub.path); context.fillPath() }

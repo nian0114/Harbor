@@ -93,25 +93,93 @@ final class SidebarView: NSView {
 
 final class SideItem: NSView {
     var onTap: ((Int) -> Void)?
-    var isOn = false { didSet { needsDisplay = true } }
+    var isOn = false { didSet { if oldValue != isOn { restyle(animated:true) } } }
     var compact = false { didSet { needsDisplay = true } }
     let index: Int
     let iconName, title: String
     private(set) var hovered = false
     private var tracking: NSTrackingArea?
+    private var colorTimer: Timer?
+    private var motionObserver: NSObjectProtocol?, closeObserver: NSObjectProtocol?
+    private var colorStart: TimeInterval = 0
+    private var fromBackground = NSColor.clear, fromIcon = NSColor.clear
+    private var toBackground = NSColor.clear, toIcon = NSColor.clear
+    private var initialized = false
     static let font = NSFont.systemFont(ofSize: 13.5)
     static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
-    static var rowHeight: CGFloat { max(16,lineHeight)+18 }
+    static var rowHeight: CGFloat { max(20,lineHeight)+18 }
+    static let iconSize: CGFloat = 17, iconStroke: CGFloat = 1.85
+    static let transitionDuration: TimeInterval = 0.14
     var backgroundColor: NSColor? { isOn ? Theme.sidebarAct.color : hovered ? Theme.hover.color : nil }
-    var iconSlot: NSRect { NSRect(x: compact ? bounds.midX-9 : 12,y: bounds.midY-8,width: 18,height: 16) }
-    var titleRect: NSRect { NSRect(x: 40,y: (bounds.height-Self.lineHeight)/2,width: max(0,bounds.width-52),height: Self.lineHeight) }
+    var iconColor: NSColor { isOn ? Theme.blue.color : hovered ? Theme.text.color : Theme.isDark ? Theme.text2.color : Theme.RGBA(0x6b7688).color }
+    var iconSlot: NSRect { NSRect(x: compact ? bounds.midX-10 : 12,y: bounds.midY-10,width: 20,height: 20) }
+    var iconRect: NSRect { NSRect(x:iconSlot.midX-8.5,y:iconSlot.midY-8.5,width:17,height:17) }
+    var titleRect: NSRect { NSRect(x: 42,y: (bounds.height-Self.lineHeight)/2,width: max(0,bounds.width-54),height: Self.lineHeight) }
     init(index: Int,icon: String,title: String) {
         self.index = index; self.iconName = icon; self.title = title
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
+        motionObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { [weak self] _ in
+            if ViewEntrance.reduceMotion { self?.restyle(animated:false) }
+        }
         toolTip = title; setAccessibilityIdentifier("sidebar-section-\(index)")
         setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(title)
     }
     required init?(coder: NSCoder) { nil }
+    deinit {
+        colorTimer?.invalidate()
+        if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver); self.closeObserver = nil }
+        if let window {
+            closeObserver = NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main) { [weak self] _ in self?.restyle(animated:false) }
+        } else { hovered = false }
+        restyle(animated:false)
+    }
+    override func viewDidHide() { super.viewDidHide(); hovered = false; restyle(animated:false) }
+    /// Restart from the current rendered colors, so quick pointer/selection
+    /// changes never jump through an obsolete endpoint. The timer owns no state
+    /// transitions or navigation, only a brief vector redraw at display cadence.
+    private func restyle(animated:Bool) {
+        let current = displayedColors
+        colorTimer?.invalidate(); colorTimer = nil
+        fromBackground = current.background; fromIcon = current.icon
+        toBackground = backgroundColor ?? .clear; toIcon = iconColor
+        let visible = window?.isVisible == true && !isHiddenOrHasHiddenAncestor
+        if initialized, animated, visible, !ViewEntrance.reduceMotion,
+           fromBackground != toBackground || fromIcon != toIcon {
+            colorStart = ProcessInfo.processInfo.systemUptime
+            let timer = Timer(timeInterval:1.0/60,repeats:true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                if ViewEntrance.reduceMotion || self.window?.isVisible != true || self.isHiddenOrHasHiddenAncestor || ProcessInfo.processInfo.systemUptime-self.colorStart >= Self.transitionDuration {
+                    self.restyle(animated:false)
+                } else { self.needsDisplay = true }
+            }
+            colorTimer = timer; RunLoop.main.add(timer,forMode:.common)
+        }
+        initialized = true; needsDisplay = true
+    }
+    var displayedColors: (background:NSColor,icon:NSColor) {
+        guard initialized else { return (backgroundColor ?? .clear,iconColor) }
+        guard colorTimer != nil, !ViewEntrance.reduceMotion else { return (toBackground,toIcon) }
+        let progress = min(1,max(0,(ProcessInfo.processInfo.systemUptime-colorStart)/Self.transitionDuration))
+        // CSS ease: solve x(t) for cubic-bezier(.25,.1,.25,1).
+        func cubic(_ t:Double,_ a:Double,_ b:Double) -> Double { 3*(1-t)*(1-t)*t*a+3*(1-t)*t*t*b+t*t*t }
+        var low = 0.0, high = 1.0
+        for _ in 0..<16 { let t = (low+high)/2; if cubic(t,0.25,0.25)<progress { low = t } else { high = t } }
+        let fraction = CGFloat(cubic((low+high)/2,0.1,1))
+        // CSS interpolates transparent backgrounds with premultiplied alpha.
+        // Keep the endpoint's RGB when fading clear, rather than flashing gray
+        // through an intermediate transparent black.
+        let start = fromBackground.alphaComponent == 0 ? toBackground.withAlphaComponent(0) : fromBackground
+        let end = toBackground.alphaComponent == 0 ? fromBackground.withAlphaComponent(0) : toBackground
+        return (start.blended(withFraction:fraction,of:end) ?? toBackground,
+                fromIcon.blended(withFraction:fraction,of:toIcon) ?? toIcon)
+    }
     override func isAccessibilitySelected() -> Bool { isOn }
     override func accessibilityPerformPress() -> Bool { onTap?(index); return true }
     override var isFlipped: Bool { true }
@@ -122,24 +190,16 @@ final class SideItem: NSView {
             options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner: self,userInfo: nil)
         addTrackingArea(area); tracking = area
     }
-    override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) { hovered = true; restyle(animated:true) }
+    override func mouseExited(with event: NSEvent) { hovered = false; restyle(animated:true) }
     override func mouseDown(with event: NSEvent) { onTap?(index) }
     override func draw(_ dirty: NSRect) {
-        if let backgroundColor {
-            backgroundColor.setFill()
+        let colors = displayedColors
+        if colors.background.alphaComponent > 0 {
+            colors.background.setFill()
             NSBezierPath(roundedRect: bounds,xRadius: 8,yRadius: 8).fill()
         }
-        let slot = iconSlot
-        if iconName == "braces" {
-            let attrs = hbMonoIconAttributes(tint: Theme.text2.color)
-            let text = "{ }" as NSString, size = ("{ }" as NSString).size(withAttributes: attrs)
-            // Draw the measured glyphs as one line. An 18pt slot may be
-            // narrower than the text; a wrapping draw(in:) clips the last brace.
-            text.draw(at: NSPoint(x: slot.midX-size.width/2,y: bounds.midY-size.height/2),withAttributes: attrs)
-        } else {
-            hbIcon(iconName,size: 16,tint: Theme.text2.color).draw(in: NSRect(x: slot.midX-8,y: slot.midY-8,width: 16,height: 16))
-        }
+        hbIcon(iconName,size:Self.iconSize,tint:colors.icon,strokeWidth:Self.iconStroke).draw(in:iconRect)
         guard !compact else { return }
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
         (title as NSString).draw(in: titleRect,withAttributes: [

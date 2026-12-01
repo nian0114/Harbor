@@ -26,7 +26,7 @@ private final class LiveIconImage: NSImage {
 }
 
 /// Lazy rendering keeps dynamic tints responsive to the effective appearance.
-func hbIcon(_ name: String, size: CGFloat, tint: NSColor) -> NSImage {
+func hbIcon(_ name: String, size: CGFloat, tint: NSColor, strokeWidth: CGFloat = IconMetrics.strokeWidth) -> NSImage {
     let image = LiveIconImage(size: NSSize(width: size, height: size))
     let representation = NSCustomImageRep(size: image.size, flipped: false) { rect in
         guard let context = NSGraphicsContext.current?.cgContext else { return false }
@@ -42,7 +42,7 @@ func hbIcon(_ name: String, size: CGFloat, tint: NSColor) -> NSImage {
         }
         context.translateBy(x: rect.minX, y: rect.maxY)
         context.scaleBy(x: rect.width / IconMetrics.viewBox, y: -rect.height / IconMetrics.viewBox)
-        Icons.icon(name).draw(in: context)
+        Icons.icon(name).draw(in: context,strokeWidth:strokeWidth)
         return true
     }
     image.addRepresentation(representation)

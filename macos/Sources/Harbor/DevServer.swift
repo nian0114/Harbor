@@ -1115,7 +1115,12 @@ final class DevServer {
                 item["icon"] = row.iconName; item["iconSlot"] = NSStringFromRect(row.iconSlot)
                 item["textRect"] = NSStringFromRect(row.titleRect)
                 item["fontSize"] = SideItem.font.pointSize
-                item["iconColor"] = colorHex(Theme.text2.color.cgColor)
+                item["iconColor"] = colorHex(row.iconColor.cgColor)
+                item["iconRect"] = NSStringFromRect(row.iconRect)
+                item["iconStrokeWidth"] = SideItem.iconStroke
+                item["displayedIconColor"] = colorHex(row.displayedColors.icon.cgColor)
+                item["displayedBackgroundColor"] = colorHex(row.displayedColors.background.cgColor)
+                item["colorTransitionDuration"] = SideItem.transitionDuration
                 item["backgroundColor"] = colorHex(row.backgroundColor?.cgColor)
             }
             if let chip = view as? SidebarAccountChip {
