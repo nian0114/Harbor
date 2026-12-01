@@ -108,6 +108,39 @@ final class KnownBrowserTests: XCTestCase {
         let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal)
         let b=try button("known-detail-copy",in:modal);b.performClick(nil);XCTAssertEqual((b as? HBtn)?.titleText,L("复制指纹"))
     }
+    func testListCopyAcknowledgesTheRealWriteWithoutMovingDeleteOrOpeningDetail() throws {
+        let (w,p)=open(width:1400);defer { close(w) }
+        w.setContentSize(NSSize(width:1400,height:900));settle(p)
+        func snapshot(_ name:String) throws {
+            guard let folder=ProcessInfo.processInfo.environment["HARBOR_COMPONENT_SHOTS"] else { return }
+            try FileManager.default.createDirectory(atPath:folder,withIntermediateDirectories:true)
+            let bitmap=try XCTUnwrap(UICaptureBitmap(width:1400,height:900))
+            bitmap.paint(p,in:p.bounds)
+            try XCTUnwrap(bitmap.png).write(to:URL(fileURLWithPath:folder).appendingPathComponent(name+".png"))
+        }
+        let pb=NSPasteboard(name:.init("KnownListCopyTests-"+UUID().uuidString));defer { pb.releaseGlobally() }
+        p.copyFingerprint={ ClipboardCopy.write($0,to:pb) }
+        try button("known-view-toggle",in:p).performClick(nil);settle(p)
+        let copy=try XCTUnwrap(views(p).first { $0.accessibilityIdentifier()=="known-copy-"+ids[0] } as? VIconBtn)
+        let row=try XCTUnwrap(copy.superview),rowFrame=row.frame,copyFrame=copy.frame
+        let delete=try XCTUnwrap(row.subviews.first { $0.accessibilityIdentifier()=="known-del" }),deleteFrame=delete.frame
+        try snapshot("known-list-copy-initial")
+        copy.performClick(nil)
+        XCTAssertEqual(pb.string(forType:.string),"SHA256:fixture-0")
+        XCTAssertTrue(copy.showsCopySuccess);XCTAssertEqual(copy.toolTip,L("已复制 ✓"))
+        XCTAssertNil(w.attachedSheet);XCTAssertEqual(copy.frame,copyFrame)
+        XCTAssertEqual(row.frame,rowFrame);XCTAssertEqual(delete.frame,deleteFrame)
+        try snapshot("known-list-copy-success")
+        let until=Date(timeIntervalSinceNow:2)
+        while copy.showsCopySuccess && Date()<until { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02)) }
+        XCTAssertFalse(copy.showsCopySuccess)
+        try snapshot("known-list-copy-reset")
+        copy.performClick(nil);XCTAssertTrue(copy.showsCopySuccess)
+        p.copyFingerprint={ _ in false };copy.performClick(nil)
+        XCTAssertFalse(copy.showsCopySuccess);XCTAssertEqual(copy.toolTip,L("复制指纹"))
+        XCTAssertEqual(delete.frame,deleteFrame)
+        try snapshot("known-list-copy-write-rejected")
+    }
     func testCardKeyboardAndAccessibilityOpenDetailWhileDeleteCancellationKeepsTrust() throws {
         let (w,p)=open();defer { close(w) }
         let card=try XCTUnwrap(cards(p).first);XCTAssertEqual(card.deleteButton.alphaValue,0)

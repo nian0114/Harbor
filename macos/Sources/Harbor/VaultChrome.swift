@@ -401,6 +401,7 @@ final class VIconBtn: NSButton {
     private let kind: Kind
     private let icon: String
     var bmOn = false { didSet { restyle() } }
+    var showsCopySuccess = false { didSet { restyle() } }
     private var hovered = false
     init(icon: String, kind: Kind = .plain) {
         self.kind = kind; self.icon = icon
@@ -432,7 +433,8 @@ final class VIconBtn: NSButton {
         case .del: tint = hovered ? Theme.dyn("red") : Theme.dyn("text2")
         case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text2")
         }
-        image = hbIcon(icon, size: 15, tint: tint)
+        image = hbIcon(showsCopySuccess ? "check" : icon, size: 15,
+                       tint: showsCopySuccess ? Theme.dyn("green") : tint)
         imagePosition = .imageOnly
         layer?.hbBgResolver = { [weak self] in
             guard let self, self.hovered else { return nil }
