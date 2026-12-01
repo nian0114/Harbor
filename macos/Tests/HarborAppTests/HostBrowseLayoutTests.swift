@@ -95,7 +95,7 @@ final class HostBrowseLayoutTests: XCTestCase {
         let card=HostCard(frame: NSRect(x: 0,y: 0,width: 300,height: 66))
         var host=HostRec(id: "long-host");host.proto="local";host.os="local";host.name=String(repeating: "long-",count: 20)
         card.host=host;card.selected=true;settle(card)
-        XCTAssertEqual(card.shadow?.shadowBlurRadius,2)
+        XCTAssertEqual(card.shadow?.shadowBlurRadius,1)
         let badge=try XCTUnwrap(all(card).compactMap { $0 as? NSTextField }.first { $0.stringValue==L("本地") })
         XCTAssertFalse(badge.isHidden)
         let name=try XCTUnwrap(all(card).compactMap { $0 as? NSTextField }.first { $0.stringValue==host.name })
