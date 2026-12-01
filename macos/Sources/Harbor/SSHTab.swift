@@ -176,7 +176,7 @@ final class SSHTab: TermTab, ConnDelegate {
             nameL.topAnchor.constraint(equalTo: header.topAnchor, constant: 3),
             nameL.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
             sub.leadingAnchor.constraint(equalTo: nameL.leadingAnchor),
-            sub.topAnchor.constraint(equalTo: nameL.bottomAnchor),
+            sub.topAnchor.constraint(equalTo: nameL.bottomAnchor, constant: 3),
             sub.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
             hideB.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             hideB.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
@@ -197,7 +197,10 @@ final class SSHTab: TermTab, ConnDelegate {
     @objc private func toggleLog() {
         let hide = !(logCard?.isHidden ?? false)
         stagePage?.setLogsHidden(hide)
-        if !hide, let logCard { ViewEntrance.show(logCard,duration:0.32,offset:8) }
+        if !hide, let logCard {
+            ViewEntrance.show(logCard,duration:0.32,offset:8,
+                              timingFunction:CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1))
+        }
         if let b = hideBtn as? HBtn {
             b.titleText = hide ? L("显示日志") : L("隐藏日志")
         }
