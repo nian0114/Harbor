@@ -18,7 +18,7 @@ final class SftpEmptyLayoutTests: XCTestCase {
             XCTAssertEqual(view.bounds.width, width, accuracy: 0.5)
         }
     }
-    func testSelectionHintFollowsTheHostListAndWrapsInsideTheScrollDocument() throws {
+    func testSelectionHintRemainsBelowTheScrollableTargetList() throws {
         let view = SftpView(frame: NSRect(x: 0, y: 0, width: 1400, height: 900))
         for size in [NSSize(width: 1400, height: 900), NSSize(width: 640, height: 300), NSSize(width: 1400, height: 900)] {
             view.setFrameSize(size)
@@ -27,18 +27,14 @@ final class SftpEmptyLayoutTests: XCTestCase {
                 let hint = try XCTUnwrap(descendants(view).compactMap { $0 as? NSTextField }.first {
                     $0.accessibilityIdentifier() == "sftp-selection-hint-\(side)" })
                 let list = try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == "sftp-hostlist-\(side)" })
-                let scroll = try XCTUnwrap(hint.enclosingScrollView)
-                let doc = try XCTUnwrap(scroll.documentView)
-                XCTAssertTrue(list.enclosingScrollView === scroll)
-                let text = doc.convert(hint.alignmentRect(forFrame: hint.frame), from: hint.superview)
-                let hosts = doc.convert(list.bounds, from: list)
-                XCTAssertEqual(text.minY-hosts.maxY, 20, accuracy: 0.5)
-                XCTAssertEqual(doc.bounds.height-text.maxY, 20, accuracy: 0.5)
-                XCTAssertEqual(text.width, doc.bounds.width-40, accuracy: 0.5)
-                XCTAssertEqual(hint.font?.pointSize, 14)
-                let required = hint.attributedStringValue.boundingRect(with: NSSize(width: text.width,
-                    height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
-                XCTAssertGreaterThanOrEqual(hint.frame.height, ceil(required)-1)
+                let scroll = try XCTUnwrap(list.enclosingScrollView)
+                let picker = try XCTUnwrap(descendants(view).compactMap { $0 as? SftpHostPicker }.first { $0.search.accessibilityIdentifier() == "sftp-selfilter-\(side)" })
+                let text = picker.convert(hint.bounds, from: hint)
+                let viewport = picker.convert(scroll.bounds, from: scroll)
+                XCTAssertGreaterThanOrEqual(text.minY, viewport.maxY)
+                XCTAssertLessThanOrEqual(text.maxX, picker.bounds.maxX)
+                XCTAssertEqual(hint.font?.pointSize, 11.5)
+                XCTAssertEqual(text.midY, picker.bounds.height-17.5, accuracy: 1)
                 let local = try XCTUnwrap(descendants(view).compactMap { $0 as? NSButton }.first {
                     $0.accessibilityIdentifier() == "sftp-local-\(side)" })
                 XCTAssertNotNil(local.target); XCTAssertNotNil(local.action)
@@ -89,8 +85,8 @@ final class SftpEmptyLayoutTests: XCTestCase {
         XCTAssertEqual(filter.stringValue, "hidden")
         for button in buttons() {
             let list = try XCTUnwrap(button.superview)
-            XCTAssertEqual(button.frame.minX, 14, accuracy: 0.5)
-            XCTAssertEqual(list.bounds.width-button.frame.maxX, 14, accuracy: 0.5)
+            XCTAssertEqual(button.frame.minX, 6, accuracy: 0.5)
+            XCTAssertEqual(list.bounds.width-button.frame.maxX, 6, accuracy: 0.5)
             XCTAssertNotNil(button.target); XCTAssertNotNil(button.action)
         }
         hb_obj_set_str(host, "proto", "vnc")

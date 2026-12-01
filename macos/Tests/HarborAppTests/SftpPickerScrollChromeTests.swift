@@ -39,7 +39,7 @@ final class SftpPickerScrollChromeTests: XCTestCase {
         XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.01, file: file, line: line)
     }
 
-    func testPickerAndBrowserFiltersShareMetricsAndPickerFiltersWithoutReturn() throws {
+    func testPickerSearchUsesFullWidthSlotsAndFiltersWithoutReturn() throws {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         for (key, value) in ["name": "picker-query-fixture", "address": "fixture.invalid", "proto": "ssh", "user": "tester"] {
             hb_obj_set_str(object, key, value)
@@ -62,14 +62,12 @@ final class SftpPickerScrollChromeTests: XCTestCase {
             XCTAssertEqual(alignment.height, field.intrinsicContentSize.height, accuracy: 0.5)
             XCTAssertEqual(alignment.midY, field.superview!.bounds.midY, accuracy: 0.5)
         }
-        for box in [pickerBox, browserBox] {
-            XCTAssertEqual(box.bounds.height, 36, accuracy: 0.5)
-            XCTAssertEqual(box.layer?.cornerRadius, 8)
-            XCTAssertEqual(box.layer?.borderWidth, 1)
-        }
-        XCTAssertEqual(pickerBox.convert(pickerBox.bounds, to: view).minY,
-                       browserBox.convert(browserBox.bounds, to: view).minY, accuracy: 0.5)
-        XCTAssertEqual(pickerBox.convert(pickerBox.bounds, to: view.panes[0].container).minX, 16, accuracy: 0.5)
+        XCTAssertEqual(pickerBox.bounds.height, 40, accuracy: 0.5)
+        XCTAssertEqual(pickerBox.layer?.cornerRadius, 0)
+        XCTAssertEqual(pickerBox.layer?.borderWidth, 0)
+        XCTAssertEqual(browserBox.bounds.height, 36, accuracy: 0.5)
+        XCTAssertEqual(browserBox.layer?.cornerRadius, 8)
+        XCTAssertEqual(pickerBox.convert(pickerBox.bounds, to: view.panes[0].container).minX, 0, accuracy: 0.5)
         window.makeFirstResponder(picker)
         let editor = try XCTUnwrap(picker.currentEditor() as? NSTextView)
         editor.selectAll(nil); editor.insertText("unmatched-picker-query", replacementRange: editor.selectedRange()); settle(view)
@@ -77,9 +75,9 @@ final class SftpPickerScrollChromeTests: XCTestCase {
         manager.ensureLayout(for: container)
         let renderedLine = editor.convert(manager.usedRect(for: container).offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y), to: pickerBox)
         XCTAssertEqual(renderedLine.midY, pickerBox.bounds.midY, accuracy: 0.5)
-        XCTAssertTrue(descendants(view).compactMap { $0 as? HostItem }.filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty)
+        XCTAssertTrue(descendants(view).compactMap { $0 as? SftpHostRow }.filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty)
         editor.selectAll(nil); editor.insertText("picker-query-fixture", replacementRange: editor.selectedRange()); settle(view)
-        XCTAssertEqual(descendants(view).compactMap { $0 as? HostItem }.filter { !$0.isHiddenOrHasHiddenAncestor }.count, 1)
+        XCTAssertEqual(descendants(view).compactMap { $0 as? SftpHostRow }.filter { !$0.isHiddenOrHasHiddenAncestor }.count, 1)
     }
 
     func testHeaderCornerAndPersistentScrollerUseTheTableSurfacesInBothThemes() throws {

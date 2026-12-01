@@ -33,17 +33,23 @@ final class SftpBrowserChromeTests: XCTestCase {
         }
     }
 
-    func testHostPickerUsesEffectiveThirtyEightPointTilesAndFourteenPointText() throws {
+    func testHostPickerUsesCompactSingleLineTargets() throws {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         for (key, value) in ["name": "chrome fixture", "address": "fixture.invalid", "proto": "ssh", "user": "tester"] { hb_obj_set_str(object, key, value) }
         XCTAssertEqual(hb_vault_put(Vault.shared.vault, object), HB_OK)
         let id = String(cString: hb_obj_id(object)); defer { _ = hb_vault_delete(Vault.shared.vault, id) }
         let view = SftpView(); let window = mount(view); defer { window.close() }
-        let row = try XCTUnwrap(descendants(view).compactMap { $0 as? HostItem }.first { $0.identifier?.rawValue == id })
-        let labels = descendants(row).compactMap { $0 as? NSTextField }
-        XCTAssertEqual(labels.count, 2); XCTAssertTrue(labels.allSatisfy { $0.font?.pointSize == 14 })
-        XCTAssertEqual(row.frame.height, 58, accuracy: 0.5)
-        XCTAssertTrue(descendants(row).contains { $0.frame.size == NSSize(width: 38, height: 38) })
+        let row = try XCTUnwrap(descendants(view).compactMap { $0 as? SftpHostRow }.first { $0.identifier?.rawValue == id })
+        XCTAssertEqual(row.name.font?.pointSize, 12.5)
+        XCTAssertEqual(row.subtitle.font?.pointSize, 11)
+        XCTAssertEqual(row.subtitle.stringValue, "ssh · tester@fixture.invalid:22")
+        XCTAssertEqual(row.frame.height, 30, accuracy: 0.5)
+        XCTAssertTrue(descendants(row).contains { $0.frame.size == NSSize(width: 18, height: 18) })
+        let title = row.name.alignmentRect(forFrame: row.name.frame)
+        let sub = row.subtitle.alignmentRect(forFrame: row.subtitle.frame)
+        XCTAssertEqual(title.minY+row.name.firstBaselineOffsetFromTop,
+                       sub.minY+row.subtitle.firstBaselineOffsetFromTop, accuracy: 0.5)
+
     }
 
     func testLongBreadcrumbsScrollWithoutImposingAWindowMinimumOrResettingManualScroll() {

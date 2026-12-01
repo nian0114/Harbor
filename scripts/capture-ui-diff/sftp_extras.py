@@ -8,7 +8,11 @@ import subprocess
 def verify_sftp_chrome(n, dev, data, variables):
     from native import wait_state
     root = Path(__file__).resolve().parents[2]
-    out = root/'.shots/ui-fixes-macos/macos';out.mkdir(parents=True,exist_ok=True)
+    out = root/'.shots/ui-fixes-macos/macos'
+    destination = getattr(dev, 'capture_output', None)
+    if destination is not None and Path(destination).resolve().is_relative_to(root/'.shots'):
+        out = Path(destination).parent
+    out.mkdir(parents=True,exist_ok=True)
     info = lambda q:json.loads(dev('ui-info '+q))
     rect = lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
     entries = lambda side:json.loads(dev('sftp-entries '+str(side)))
@@ -35,14 +39,23 @@ def verify_sftp_chrome(n, dev, data, variables):
     if n==47:
         sample('hosts')
         dev('ui-hover id=sftp-host-0');sample('host-hover')
-        rows=info('class=HostItem')
-        if not any(r.get('backgroundColor')=='#e9eef4' for r in rows):raise RuntimeError('Host hover is not #e9eef4')
-        if any(rect(r['frame'])[3]!=58 for r in rows):raise RuntimeError('Host picker row lost its 10pt vertical padding')
+        rows=info('class=SftpHostRow')
+        if any(rect(r['frame'])[3]!=30 for r in rows):raise RuntimeError('Compact host picker row must stay 30pt with a 32pt pitch')
+        for side in (0,1):
+            origins=sorted(rect(r['frame'])[1] for r in rows if r['id'].endswith('-'+str(side)))
+            if any(abs(right-left-32)>0.5 for left,right in zip(origins,origins[1:])):
+                raise RuntimeError('Compact host picker row pitch must match the 32pt file table')
+        from PIL import Image
+        hovered=rect(info('id=sftp-host-0')[0]['frame'])
+        with Image.open(out/'MAC-SFTP-host-hover.png') as shot:
+            scale=shot.width/1400
+            color=shot.convert('RGB').getpixel((round((hovered[0]+3)*scale),round((900-hovered[1]-hovered[3]/2)*scale)))
+            if min(color)<250:raise RuntimeError('Compact target hover must use the white card surface: '+str(color))
         evidence['host_rows']=rows
         dev('ui-hover id=sftp-host-0 --leave')
         dev('set ui_theme dark');dev('ui-hover id=sftp-host-0');sample('host-hover-dark')
         dev('ui-hover id=sftp-host-0 --leave');dev('set ui_theme light')
-        evidence['prototype']=prototype_references(root/'.shots/ui-fixes-macos/proto')
+        evidence['prototype']=prototype_references(out.parent/'proto')
     elif n==48:
         from fixtures import Gate
         server=variables['ssh_server'];gate=Gate(server.port,hold=True);dev.resources.callback(gate.close)

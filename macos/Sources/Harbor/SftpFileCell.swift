@@ -3,7 +3,7 @@ import HarborKit
 
 /// Match each file-table cell's padding without borrowing inter-column gaps.
 final class SftpFileCell: NSView {
-    static let rowHeight: CGFloat = 33 // 16pt native label + 8/8 padding + 1pt separator
+    static let rowHeight: CGFloat = 32 // 15pt native line + 8/8 padding + 1pt separator
     let ic = NSImageView()
     let l = NSTextField(labelWithString: "")
     let showsIcon: Bool
