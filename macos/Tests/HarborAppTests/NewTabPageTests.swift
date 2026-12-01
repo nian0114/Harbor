@@ -39,7 +39,7 @@ final class NewTabPageTests: XCTestCase {
         let page = NewTabPage()
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:640,height:420),styleMask:[.borderless],backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false; window.contentView = page; defer { window.close() }
-        page.search.stringValue = "no-such-new-tab-fixture"; page.reload(); settle(page)
+        page.search.stringValue = "no matching new tab fixture"; page.reload(); settle(page)
         XCTAssertNotNil(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-empty" })
         let clear = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-clear" } as? NSButton)
         clear.performClick(nil); XCTAssertEqual(page.search.stringValue,"")

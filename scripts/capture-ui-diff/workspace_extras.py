@@ -38,7 +38,7 @@ def prepare_workspace_scene(number, dev, data):
     if action <= 4:
         mac_recipe(1,dev,data)
         for _ in range(5 if action >= 2 else 1):select_page()
-        if action == 1:dev('dialog-fill new-tab-search no-such-host')
+        if action == 1:dev('dialog-fill new-tab-search no matching host')
         if action >= 2:dev('set tab_mode '+['auto','always','never'][action-2])
         time.sleep(.35)
     elif action == 5:

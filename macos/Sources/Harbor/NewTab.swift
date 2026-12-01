@@ -94,7 +94,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         let recent = Vault.shared.vault.map { ConnectionLog.latestByHost(in: $0) } ?? [:]
         visibleHosts = store.hosts.filter { host in
             let legal = host.proto == "local" || NewTabTargets.kind(of: host, hosts: store.hosts) != nil
-            return legal && (query.isEmpty || [host.label, host.address, host.user, host.group, host.proto].joined(separator: " ").lowercased().contains(query))
+            return legal && (query.isEmpty || host.match(query))
         }.sorted {
             let left = recent[$0.id]?.timestamp ?? $0.lastConnected, right = recent[$1.id]?.timestamp ?? $1.lastConnected
             return left == right ? ($0.label, $0.id) < ($1.label, $1.id) : left > right
@@ -114,6 +114,16 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
             row.tunnel = host.tunnel == "ssh"; row.separator = host.id != visibleHosts.last?.id
             row.setAccessibilityIdentifier("new-tab-recent-" + host.id)
             row.fire = { [weak self] in self?.connectSaved(host.id) }
+            recents.addSubview(row); rows.append(row)
+        }
+        if visibleHosts.isEmpty, case .quick(let raw) = HostConnectIntent.resolve(search.stringValue,hosts:store.hosts,visible:visibleHosts),
+           let target = SSHQuickTarget(raw) {
+            recentTitle.stringValue = L("快速连接未保存主机")
+            let row = NewTabCard(title:target.address,
+                subtitle:"SSH " + (target.user.isEmpty ? "" : target.user+"@") + target.address + ":\(target.port) · " + L("输入凭据连接"),
+                icon:"unsaved",quick:false)
+            row.setAccessibilityIdentifier("new-tab-quick-connect")
+            row.fire = { [weak self] in self?.submit() }
             recents.addSubview(row); rows.append(row)
         }
         recents.isHidden = rows.isEmpty
@@ -195,7 +205,7 @@ private final class NewTabCard: NSButton {
         (hovering && !quick ? (Theme.isDark ? Theme.dyn("rowHover") : Theme.RGBA(0xf6f9fc).color) : Theme.dyn("card")).setFill(); surface.fill()
         if quick { (hovering ? Theme.RGBA(0xb9c7dc).color : Theme.dyn("line")).setStroke(); surface.lineWidth = 1; surface.stroke() }
         let iconRect = NSRect(x: quick ? 14 : 15, y: (bounds.height - 36) / 2, width: 36, height: 36)
-        let tile = osTile(glyph)
+        let tile = glyph == "unsaved" ? (icon:"server",bg:Theme.RGBA(0x0b4a80)) : osTile(glyph)
         (quick ? Theme.RGBA(0xedf3fd).color : tile.bg.color).setFill()
         NSBezierPath(roundedRect: iconRect, xRadius: 10, yRadius: 10).fill()
         hbIcon(quick ? glyph : tile.icon, size: 20, tint: quick ? Theme.blue.color : .white).draw(in: iconRect.insetBy(dx: 8, dy: 8))

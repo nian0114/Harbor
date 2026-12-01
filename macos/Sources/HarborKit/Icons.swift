@@ -19,6 +19,8 @@ public enum Icons {
         "bell": "<path d=\"M18 9.5a6 6 0 1 0-12 0c0 5.5-2.3 6.8-2.3 6.8h16.6S18 15 18 9.5M10.4 19.8a1.9 1.9 0 0 0 3.2 0\"/>",
         "panel": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.5\"/><path d=\"M9.5 4v16\"/>",
         "search": "<circle cx=\"11\" cy=\"11\" r=\"6.8\"/><path d=\"m20.3 20.3-4.4-4.4\"/>",
+        "eyeOff": "<path d=\"M3 3l18 18M10.6 10.6a2.9 2.9 0 0 0 4 4M9.9 5.9A9.3 9.3 0 0 1 12 5.8c5.8 0 9.2 6.2 9.2 6.2a16.5 16.5 0 0 1-3.1 3.9M6.6 7.4A16.7 16.7 0 0 0 2.8 12s3.4 6.2 9.2 6.2c1.4 0 2.7-.3 3.8-.8\"/>",
+        "passdots": "<circle cx=\"6.5\" cy=\"12\" r=\"1.3\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"10.5\" cy=\"12\" r=\"1.3\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"14.5\" cy=\"12\" r=\"1.3\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M18 7.5v9\"/>",
         "eye": "<path d=\"M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z\"/><circle cx=\"12\" cy=\"12\" r=\"2.9\"/>",
         "grid": "<rect x=\"4\" y=\"4\" width=\"7\" height=\"7\" rx=\"1.8\"/><rect x=\"13\" y=\"4\" width=\"7\" height=\"7\" rx=\"1.8\"/><rect x=\"4\" y=\"13\" width=\"7\" height=\"7\" rx=\"1.8\"/><rect x=\"13\" y=\"13\" width=\"7\" height=\"7\" rx=\"1.8\"/>",
         "tag": "<path d=\"M3.5 10.8V4.5a1 1 0 0 1 1-1h6.3L20.5 13l-7.5 7.5L3.5 10.8z\"/><circle cx=\"8\" cy=\"8\" r=\"1.4\"/>",

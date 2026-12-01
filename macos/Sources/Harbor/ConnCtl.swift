@@ -18,6 +18,14 @@ protocol ConnDelegate: AnyObject {
 
 /// host_id 连接或 quick-connect（target 字符串）皆可。
 final class ConnCtl {
+    struct HostKeyChallenge {
+        let changed: Bool, host: String, fingerprint: String, line: String
+    }
+    var inlineHostKey: ((HostKeyChallenge, @escaping (Bool) -> Void) -> Void)?
+    var inlineSecret: ((Bool, String, @escaping (String?) -> Void) -> Void)?
+    private var quickHost: HostRec?
+    private var quickPassword: UnsafeMutablePointer<CChar>?
+    private var attempt = UUID()
     let mode: ConnMode
     var hostId: String?
     private(set) var quickTarget: String?     // "user@host:port"
@@ -123,6 +131,15 @@ final class ConnCtl {
 
     /// 无需 host 对象时用 quickTarget 建临时对象。
     private func targetHostObj() -> OpaquePointer? {
+        if let host = quickHost {
+            guard let object = host.id.isEmpty ? hb_obj_new("host") : v.get(host.id) else { return nil }
+            hb_obj_set_str(object,"name",host.name); hb_obj_set_str(object,"address",host.address)
+            hb_obj_set_int(object,"port",Int64(host.port)); hb_obj_set_str(object,"user",host.user)
+            hb_obj_set_str(object,"proto","ssh"); hb_obj_set_str(object,"auth",host.auth)
+            hb_obj_set_str(object,"key_id",host.keyId)
+            huser = host.user
+            return object
+        }
         if let hid = hostId { return v.get(hid) }
         guard let qt = quickTarget else { return nil }
         var user: UnsafeMutablePointer<CChar>?
@@ -161,7 +178,16 @@ final class ConnCtl {
     }
 
     // ---------- 入口 ----------
+    func prepareQuickConnection(_ host: HostRec, password: String?) {
+        quickHost = host; hostId = host.id.isEmpty ? nil : host.id
+        quickTarget = (host.user.isEmpty ? "" : host.user+"@")
+            + (host.address.contains(":") ? "["+host.address+"]" : host.address) + ":\(host.port)"
+        if let quickPassword { hb_secret_free(quickPassword) }
+        quickPassword = password.flatMap { hb_secret_strdup($0) }
+    }
     func start(rows: Int32, cols: Int32) {
+        guard !stopped else { return }
+        attempt = UUID()
         missingJump = nil
         hname = quickTarget ?? ""
         if let hid = hostId, let h = v.get(hid) {
@@ -181,7 +207,7 @@ final class ConnCtl {
     }
 
     private func collectConfirmKeys() -> [String] {
-        guard let hid = hostId, let h = v.get(hid) else { return [] }
+        guard let h = targetHostObj() else { return [] }
         defer { hb_obj_free(h) }
         var jv: UnsafeMutablePointer<UnsafePointer<CChar>?>?
         let nj = hb_obj_get_strv(h, "jump", &jv)
@@ -208,12 +234,13 @@ final class ConnCtl {
     }
 
     private func confirmKeys(_ lines: [String], rows: Int32, cols: Int32) {
+        let generation = attempt
         // FR-02：有生物识别 → 签名需 Touch ID（LAContext 评估，拒绝即
         // 中止、secret 不出 Vault）；无 → 回退确认对话框（同 Linux）。
         if Biometric.canEvaluate() {
             Biometric.evaluate(lines.joined(separator: "\n")) {
                 [weak self] ok in
-                guard let self else { return }
+                guard let self, !self.stopped, self.attempt == generation else { return }
                 if ok { self.continueConnect(rows: rows, cols: cols) }
                 else {
                     self.logFinish("cancelled", "key confirm denied")
@@ -230,7 +257,7 @@ final class ConnCtl {
         a.addButton(withTitle: L("取消"))
         DialogRegistry.shared.present(alert: a, kind: "key-confirm",
                                       in: window) { [weak self] ok in
-            guard let self else { return }
+            guard let self, !self.stopped, self.attempt == generation else { return }
             if ok { self.continueConnect(rows: rows, cols: cols) }
             else {
                 self.logFinish("cancelled", "key confirm denied")
@@ -255,6 +282,7 @@ final class ConnCtl {
         }
         keepObjs.append(h)
         hostToHop(h, &target)
+        if quickHost?.auth == "password", let quickPassword { target.password = UnsafePointer(quickPassword) }
         var jv: UnsafeMutablePointer<UnsafePointer<CChar>?>?
         let nj = hb_obj_get_strv(h, "jump", &jv)
         for i in 0..<nj {
@@ -392,6 +420,22 @@ final class ConnCtl {
                                                maxSplits: 1,
                                                omittingEmptySubsequences: false)
         let line = parts.first.map(String.init) ?? ""
+        if let inlineHostKey, let session = sess {
+            let generation = attempt
+            var answered = false
+            inlineHostKey(.init(changed:changed,host:hostPort,fingerprint:fp,line:line)) { [weak self, weak session] accepted in
+                guard let self, let session, !self.stopped, self.attempt == generation,
+                      self.sess === session, !answered else { return }
+                answered = true; self.awaitingReply = false
+                let result = accepted ? self.v.vault.map { KnownHostTrust.save(vault:$0,line:line,fingerprint:fp) } : nil
+                hb_session_hostkey_reply(session.sess, accepted && result == HB_OK)
+                if accepted && result != HB_OK {
+                    self.logFinish("hostkey_save_failed","could not persist trusted host key")
+                    self.delegate?.connFailed(self,code:0,title:L("指纹保存失败，连接已取消；请修复后重试"),details:nil)
+                }
+            }
+            return
+        }
         let art = parts.count > 1 ? String(parts[1]) : ""
         let lineParts = line.split(separator: " ")
         let keytype = lineParts.count >= 2 ? String(lineParts[1]) : "ssh-ed25519"
@@ -486,6 +530,21 @@ final class ConnCtl {
         }
         pendKeyId = targetId; pendIsPass = isPass
         let title = ev.pointee.text.str.isEmpty ? "Password:" : ev.pointee.text.str
+        if let inlineSecret, let session = sess {
+            let generation = attempt
+            var answered = false
+            inlineSecret(isPass,title) { [weak self, weak session] value in
+                guard let self, let session, !self.stopped, self.attempt == generation,
+                      self.sess === session, !answered else { return }
+                answered = true; self.awaitingReply = false
+                let secret = value.flatMap { hb_secret_strdup($0) }
+                hb_session_prompt_reply(session.sess,secret)
+                if let secret { hb_secret_free(secret) }
+                self.pendKeyId = nil
+                if value == nil { self.logFinish("cancelled","prompt cancelled") }
+            }
+            return
+        }
         let m = HModal(title: title, icon: "key", width: 440)
         let lbl = NSTextField(labelWithString: isPass ? L("私钥口令") : L("密码"))
         lbl.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -626,6 +685,9 @@ final class ConnCtl {
     }
 
     func cancel() {
+        attempt = UUID()
+        inlineHostKey = nil; inlineSecret = nil
+        if let quickPassword { hb_secret_free(quickPassword); self.quickPassword = nil }
         logFinish(wasConnected ? "ok" : "cancelled", nil)
         stopped = true
         reconnectPending = false
@@ -640,7 +702,7 @@ final class ConnCtl {
         sess?.free_(); sess = nil
     }
 
-    deinit { join() }
+    deinit { join(); if let quickPassword { hb_secret_free(quickPassword) } }
 
     // ---------- vault 日志 ----------
     private func logStart() {
