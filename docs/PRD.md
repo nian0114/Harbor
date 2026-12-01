@@ -118,7 +118,7 @@
 - 断线自动重连（指数退避），重连后提示会话已丢失/恢复（若远端在 tmux 内给出 attach 建议）。
 - 桌面 SSH 连接页的主机名称15px、地址说明12px，两行间隔3px；连接面板顶部128px、底部至少32px留白。日志卡采用1px分隔色边框、10px圆角、边框内上下14px/左右16px内距，展开以320ms CSS ease 从 Y8/透明进入终态。进度只由真实网络事件推进，只有 Shell 成功后终点变蓝/图标变白；失败或重连立即恢复对应状态，不按演示定时器制造成功。
 - 标签栏支持三种精简模式：始终精简（`always`，标签仅显示图标）、按需精简（`auto`，空间不足时收起为图标）、保持展开（`never`，始终显示标签文字）；Vault/SFTP 多标签时始终缩成图标。点击 `+` 打开完整 New Tab 页面，不使用下拉菜单。
-- 标签宽度/间距变化采用 240–300ms 动画，Tab 操作组默认隐藏并在 Tab hover 时显示；真实终端与 Workspace 提供入场、pane 聚焦脉冲和 hover 控件反馈，并支持 `prefers-reduced-motion`。
+- 标签宽度/间距变化采用 240–300ms 动画，Tab 操作组默认隐藏并在 Tab hover 时显示；真实终端与 Workspace 提供入场、pane 聚焦脉冲和 hover 控件反馈，并支持 `prefers-reduced-motion`。Workspace pane边色与广播内侧1px影以180ms CSS ease过渡，广播内影`#3FD97F`18%，与焦点脉冲分开。Pane操作组160ms CSS ease、X3px/alpha0↔终态；淡出立即停止鼠标/键盘激活，160ms后隐藏，快速重入取消过期隐藏；macOS pane标题提供键盘进入路径，随后可Tab到共享/监控/重连。焦点脉冲420ms ease-out，opacity .75→0，CSS blur12→18px（macOS Gaussian6→9）、`#3FD97F`24%→0；隐藏、关窗、移除及减少动态效果时清理。
 - 快捷键体系与 Termius 对齐：⌘T 新 Tab、⌘K 命令面板等，可自定义。
 
 **预期目标**：作为日常主力终端无功能短板；vim/htop/tmux 等全屏应用显示与交互正确。
