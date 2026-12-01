@@ -411,12 +411,21 @@ final class PalRow: NSView {
     private let item: PalItem
     private var subToHint: NSLayoutConstraint!
     private var subToEdge: NSLayoutConstraint!
+    private lazy var backgroundMotion = ControlColorMotion(in:self)
+    var displayedBackground: NSColor {
+        backgroundMotion.colors.first ?? (selected ? Theme.bluePillBg : Theme.card).color
+    }
+    private func updateBackground(animated:Bool) {
+        backgroundMotion.set([(selected ? Theme.bluePillBg : Theme.card).color],animated:animated)
+        needsDisplay = true
+    }
 
     init(item: PalItem, on: Bool) {
         self.item = item; self.selected = on
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 9
+        layer?.hbBgResolver = { [weak self] in self?.updateBackground(animated:false); return NSColor.clear.cgColor }
         iconBox.wantsLayer = true
         iconBox.layer?.cornerRadius = 7
         iconBox.translatesAutoresizingMaskIntoConstraints = false
@@ -466,11 +475,11 @@ final class PalRow: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(item.title + ", " + item.sub)
-        restyle()
+        restyle(animated:false)
     }
     required init?(coder: NSCoder) { nil }
-    private func restyle() {
-        layer?.hbBg = selected ? "bluePillBg" : "card"
+    private func restyle(animated:Bool = true) {
+        updateBackground(animated:animated)
         iconBox.layer?.hbBg = selected ? "card" : "chip"
         let color = Theme.dyn(selected ? "blue" : "text2")
         let text = item.kind == .host && item.avatar == "local" ? ">_" : ""
@@ -487,6 +496,12 @@ final class PalRow: NSView {
         NSLayoutConstraint.deactivate([subToHint, subToEdge])
         (selected ? subToHint : subToEdge)?.isActive = true
         setAccessibilitySelected(selected)
+    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateBackground(animated:false) }
+    override func viewDidHide() { super.viewDidHide(); updateBackground(animated:false) }
+    override func draw(_ dirtyRect:NSRect) {
+        displayedBackground.setFill()
+        NSBezierPath(roundedRect:bounds,xRadius:9,yRadius:9).fill()
     }
     override func mouseEntered(with event: NSEvent) { onHover?() }
     override func mouseMoved(with event: NSEvent) { onHover?() }

@@ -6,6 +6,7 @@ import HarborKit
 final class AppearanceThemeButton: NSButton {
     let theme: TermTheme
     private let halo = CAShapeLayer()
+    private lazy var colorMotion = ControlColorMotion(in:self)
     private var heightConstraint: NSLayoutConstraint!
     private var previewHeight: CGFloat = 52
     private let lines = ["nian@host:~$ ai-task", "✔ Task completed (6.1s)"]
@@ -16,7 +17,14 @@ final class AppearanceThemeButton: NSButton {
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: 136, height: previewHeight+44) }
     override var state: NSControl.StateValue {
-        didSet { updateHalo(); needsDisplay = true }
+        didSet { updateSelection(animated:true) }
+    }
+    var displayedColors: [NSColor] {
+        colorMotion.colors.isEmpty ? selectionColors : colorMotion.colors
+    }
+    private var selectionColors: [NSColor] {
+        [(state == .on ? Theme.blue : Theme.line).color,
+         (state == .on ? Theme.blue : Theme.text).color]
     }
     init(theme: TermTheme) {
         self.theme = theme
@@ -29,6 +37,7 @@ final class AppearanceThemeButton: NSButton {
         toolTip = ([theme.name] + lines).joined(separator: "\n")
         wantsLayer = true
         layer?.masksToBounds = false
+        layer?.hbBgResolver = { [weak self] in self?.updateSelection(animated:false); return NSColor.clear.cgColor }
         if #available(macOS 14, *) { clipsToBounds = false }
         halo.fillColor = nil
         halo.lineWidth = 3
@@ -36,7 +45,7 @@ final class AppearanceThemeButton: NSButton {
         layer?.addSublayer(halo)
         heightConstraint = heightAnchor.constraint(equalToConstant: Self.height)
         heightConstraint.isActive = true
-        updateHalo()
+        updateSelection(animated:false)
     }
     required init?(coder: NSCoder) { nil }
     override func layout() {
@@ -55,7 +64,25 @@ final class AppearanceThemeButton: NSButton {
         halo.path = CGPath(roundedRect: bounds.insetBy(dx: -1.5, dy: -1.5),
             cornerWidth: 12.5, cornerHeight: 12.5, transform: nil)
     }
-    private func updateHalo() { halo.isHidden = state != .on }
+    private func updateSelection(animated:Bool) {
+        colorMotion.set(selectionColors,animated:animated)
+        let target:Float = state == .on ? 1 : 0
+        let current = halo.presentation()?.opacity ?? halo.opacity
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        halo.opacity = target; halo.removeAnimation(forKey:"harbor-theme-halo")
+        if animated, window?.isVisible == true, !isHiddenOrHasHiddenAncestor,
+           !ViewEntrance.reduceMotion, abs(current-target)>0.001 {
+            let fade = CABasicAnimation(keyPath:"opacity")
+            fade.fromValue = current; fade.toValue = target; fade.duration = 0.2
+            fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(fade,to:halo,key:"harbor-theme-halo",owner:self)
+        }
+        CATransaction.commit(); needsDisplay = true
+    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateSelection(animated:false) }
+    override func viewDidHide() {
+        super.viewDidHide(); ViewEntrance.cancel(in:self); updateSelection(animated:false)
+    }
     private var previewParagraph: NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byWordWrapping
         return paragraph
@@ -69,12 +96,12 @@ final class AppearanceThemeButton: NSButton {
         }
     }
     override func draw(_ dirtyRect: NSRect) {
-        let selected = state == .on
+        let selected = state == .on, colors = displayedColors
         let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75),
                                    xRadius: 10.25, yRadius: 10.25)
         Theme.card.color.setFill(); outline.fill()
         outline.lineWidth = 1.5
-        (selected ? Theme.blue : Theme.line).color.setStroke(); outline.stroke()
+        colors[0].setStroke(); outline.stroke()
         let sample = previewRect
         theme.bg.color.setFill()
         NSBezierPath(roundedRect: sample, xRadius: 8, yRadius: 8).fill()
@@ -91,7 +118,7 @@ final class AppearanceThemeButton: NSButton {
         }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: (selected ? Theme.blue : Theme.text).color]
+            .foregroundColor: colors[1]]
         let nameOrigin = NSPoint(x: sample.minX+3, y: sample.maxY+8)
         let nameWidth = (theme.name as NSString).size(withAttributes: attributes).width
         (theme.name as NSString).draw(at: nameOrigin, withAttributes: attributes)
