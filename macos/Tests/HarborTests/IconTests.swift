@@ -25,6 +25,18 @@ final class IconTests: XCTestCase {
         let b = ic2.subs[0].path.boundingBox
         XCTAssertEqual(b.width, 16, accuracy: 0.01)
     }
+    func testPerPathStrokeWidthResetsToCallerDefaultForFollowingPath() throws {
+        let icon = IconPath(svgFragment:"<path d=\"M6 3v18\" stroke-width=\"4\"/><path d=\"M18 3v18\"/>")
+        let context = try XCTUnwrap(CGContext(data:nil,width:24,height:24,bitsPerComponent:8,bytesPerRow:96,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setStrokeColor(CGColor(gray:1,alpha:1)); context.setShouldAntialias(false)
+        icon.draw(in:context,strokeWidth:1)
+        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to:UInt8.self)
+        func coverage(_ range:Range<Int>) -> Int { range.filter { bytes[12*96+$0*4+3]>0 }.count }
+        XCTAssertEqual(coverage(2..<10),4)
+        XCTAssertEqual(coverage(14..<22),1)
+        let malformed = IconPath(svgFragment:"<path d=\"M1 1h3\" stroke-width=\"nan\"/>")
+        XCTAssertNil(malformed.subs.first?.strokeWidth)
+    }
     func testAllIconsParse() {
         for (name, frag) in Icons.table {
             XCTAssertFalse(IconPath(svgFragment: frag).subs.isEmpty, name)
