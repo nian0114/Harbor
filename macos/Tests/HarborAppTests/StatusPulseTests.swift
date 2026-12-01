@@ -123,7 +123,7 @@ final class StatusPulseTests: XCTestCase {
         strip.layoutSubtreeIfNeeded()
         let first = try XCTUnwrap(strip.sharingDots[tabs[0].id])
         XCTAssertEqual(first.frame.size, NSSize(width: 8, height: 8))
-        XCTAssertEqual(first.layer?.shadowRadius, 6); XCTAssertEqual(first.period, 1.6)
+        XCTAssertEqual(first.layer?.shadowRadius, 3); XCTAssertEqual(first.period, 1.6)
         XCTAssertNil(first.hitTest(.zero))
         let begin = animation(first)?.beginTime
         strip.reloadMetadata(); strip.layoutSubtreeIfNeeded()

@@ -82,7 +82,7 @@ final class SharingStatusDot: StatusPulseView {
         layer?.backgroundColor = Theme.dotShare.color.cgColor
         layer?.cornerRadius = 4
         layer?.shadowColor = Theme.dotShare.color.cgColor
-        layer?.shadowOpacity = 1; layer?.shadowRadius = 6
+        layer?.shadowOpacity = 1; layer?.shadowRadius = 3 // CSS blur6 uses a Gaussian radius of 3.
         layer?.shadowOffset = .zero
         setAccessibilityElement(false)
     }
