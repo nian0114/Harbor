@@ -436,12 +436,12 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var barInsets: [NSLayoutConstraint] = []
     private var normalWrapTop: NSLayoutConstraint!, fullscreenWrapTop: NSLayoutConstraint!
     private var scrollInsets: [NSLayoutConstraint] = []
-    private let resolutionButton = TBtn("",icon:"monitor",sm:true)
-    private let depthButton = TBtn("",sm:true)
-    private let audioButton = TBtn("",icon:"volume",sm:true)
-    private let clipboardButton = TBtn("",icon:"clipboard",sm:true)
-    private let fullscreenButton = TBtn("",icon:"focus",sm:true)
-    private let settingsButton = TBtn("",icon:"sliders",sm:true)
+    private let resolutionButton = TBtn("",icon:"monitor",sm:true,remoteToolbar:true)
+    private let depthButton = TBtn("",sm:true,remoteToolbar:true)
+    private let audioButton = TBtn("",icon:"volume",sm:true,remoteToolbar:true)
+    private let clipboardButton = TBtn("",icon:"clipboard",sm:true,remoteToolbar:true)
+    private let fullscreenButton = TBtn("",icon:"focus",sm:true,remoteToolbar:true)
+    private let settingsButton = TBtn("",icon:"sliders",sm:true,remoteToolbar:true)
 
     private var rd: RdSession?
     private var ctl: ConnCtl?
@@ -1408,7 +1408,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                                               tint: Theme.dyn("rdBannerFg")))
         lockI.translatesAutoresizingMaskIntoConstraints = false
         bannerLbl = NSTextField(labelWithString: "")
-        bannerLbl.font = .systemFont(ofSize: 11.5)
+        bannerLbl.font = .systemFont(ofSize: 12)
         bannerLbl.hbText = "rdBannerFg"
         bannerLbl.lineBreakMode = .byTruncatingMiddle
         bannerLbl.translatesAutoresizingMaskIntoConstraints = false
@@ -1475,19 +1475,8 @@ final class DesktopTab: TermTab, ConnDelegate {
                 action: #selector(passToggle(_:)), keyEquivalent: "")
         passI.target = self
         moreB.menu = menu
-        let discB = NSButton(title: L("断开"), target: self,
-                             action: #selector(discClose))
-        discB.isBordered = false
-        discB.wantsLayer = true
-        discB.layer?.cornerRadius = 7
-        discB.layer?.borderWidth = 1
-        discB.layer?.backgroundColor = Theme.RGBA(0x1a2338).color.cgColor
-        discB.layer?.borderColor = Theme.RGBA(0x242f4a).color.cgColor
-        discB.attributedTitle = NSAttributedString(
-            string: L("断开"), attributes: [
-                .font: NSFont.systemFont(ofSize: 12),
-                .foregroundColor: Theme.RGBA(0xaebad4).color])
-        discB.translatesAutoresizingMaskIntoConstraints = false
+        let discB = TBtn(L("断开"), sm: true, remoteToolbar: true,
+                        target: self, action: #selector(discClose))
         discB.setAccessibilityIdentifier("rd-disconnect")
         qPop.isHidden = true
         let controls = [resolutionButton,depthButton,audioButton,clipboardButton,settingsButton,fullscreenButton]
@@ -1594,8 +1583,6 @@ final class DesktopTab: TermTab, ConnDelegate {
             actions.trailingAnchor.constraint(equalTo:bar.trailingAnchor,constant:-14),
             actions.centerYAnchor.constraint(equalTo:bar.centerYAnchor),
             moreB.widthAnchor.constraint(equalToConstant:30),
-            discB.widthAnchor.constraint(equalToConstant:52),
-            discB.heightAnchor.constraint(equalToConstant:24),
 
             wrap.leadingAnchor.constraint(equalTo: dv.leadingAnchor),
             wrap.trailingAnchor.constraint(equalTo: dv.trailingAnchor),
