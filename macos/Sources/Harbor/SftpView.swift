@@ -2078,7 +2078,7 @@ private final class SftpFilterBox: ModalFieldBox {
         entry.font = .systemFont(ofSize: 13)
         entry.textColor = Theme.dyn("text")
         entry.placeholderAttributedString = NSAttributedString(
-            string: placeholder, attributes: [.foregroundColor: Theme.dyn("text3")])
+            string: placeholder, attributes: [.font: entry.font!, .foregroundColor: Theme.dyn("text3")])
         entry.translatesAutoresizingMaskIntoConstraints = false
         addSubview(entry)
         NSLayoutConstraint.activate([
@@ -2086,7 +2086,6 @@ private final class SftpFilterBox: ModalFieldBox {
             entry.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             entry.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             entry.centerYAnchor.constraint(equalTo: centerYAnchor),
-            entry.heightAnchor.constraint(equalToConstant: 18),
         ])
     }
     required init?(coder: NSCoder) { nil }
