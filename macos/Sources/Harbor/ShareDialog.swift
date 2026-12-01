@@ -25,7 +25,7 @@ final class ShareDialog: NSObject {
     private var hintActive = false
     private var participantsTitle: NSTextField!
 
-    private var sw: NSSwitch!
+    private var sw: VSwitch!
     private var enableRow: ShareEnableRow!
     private var modePop: NSPopUpButton!
     private var bodyBox: NSStackView!
@@ -285,7 +285,7 @@ final class ShareDialog: NSObject {
     @objc private func onSwitch() {
         guard !updating, !starting, !stopping, let sess else { return }
         let svc = ShareService.shared
-        if sw.state == .on && shareId == nil {
+        if sw.isOn && shareId == nil {
             starting = true
             refresh()
             svc.start(sess: sess, title: title, host: host, mode: HB_SHARE_VIEW) { [weak self, weak window] sid, err in
@@ -295,7 +295,7 @@ final class ShareDialog: NSObject {
                 self.shareId = sid
                 self.refresh()
             }
-        } else if sw.state == .off, shareId != nil {
+        } else if !sw.isOn, shareId != nil {
             stop(close: false)
         }
     }
@@ -358,7 +358,7 @@ final class ShareDialog: NSObject {
         sw.isEnabled = inAcct && !pendingStart && !stopping
         enableRow.titleLabel.stringValue = stopping ? L("正在停止…") : pendingStart ? L("正在开启…") : L("开启云端共享")
         updating = true
-        sw.state = active || pendingStart ? .on : .off
+        sw.setOn(active || pendingStart)
         modeRow.isHidden = !active
         modePop.isEnabled = active && !modeUpdating && !stopping
         bodyBox.isHidden = !active

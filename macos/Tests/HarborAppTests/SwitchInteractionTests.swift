@@ -21,7 +21,7 @@ final class SwitchInteractionTests: XCTestCase {
         control.target = receiver; control.action = #selector(Receiver.changed(_:))
         control.isEnabled = false
         XCTAssertFalse(control.acceptsFirstResponder)
-        control.mouseDown(with: mouse())
+        control.mouseDown(with: mouse()); control.mouseUp(with: mouse())
         control.keyDown(with: key())
         XCTAssertFalse(control.accessibilityPerformPress())
         XCTAssertFalse(control.isOn)
@@ -43,7 +43,7 @@ final class SwitchInteractionTests: XCTestCase {
         _ = NSApplication.shared
         let control = VSwitch(frame: .zero), receiver = Receiver()
         control.target = receiver; control.action = #selector(Receiver.changed(_:))
-        control.mouseDown(with: mouse())
+        control.mouseDown(with: mouse()); control.mouseUp(with: mouse())
         XCTAssertEqual(receiver.count, 1)
         control.setOn(false)
         XCTAssertFalse(control.isOn)

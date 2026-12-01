@@ -229,14 +229,42 @@ body {
 .pill.err { background: #fbe9ea; color: var(--red); }
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
-/* ---------- Switch ---------- */
-.switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; vertical-align: middle; }
-.switch input { opacity: 0; width: 0; height: 0; }
-.switch .sl { position: absolute; inset: 0; background: #cfd6de; border-radius: 22px; transition: .18s; }
-.switch .sl::before { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: .18s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-.switch input:checked + .sl { background: var(--blue); }
-.switch input:checked + .sl::before { transform: translateX(16px); }
-.switch.green input:checked + .sl { background: var(--green); }
+/* ---------- Switch (macOS tactile style) ---------- */
+.switch {
+  position: relative; display: inline-block; width: 38px; height: 20px;
+  flex-shrink: 0; cursor: pointer; vertical-align: middle; user-select: none;
+}
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch .sl {
+  position: absolute; inset: 0; border-radius: 999px;
+  background: linear-gradient(180deg, #cdd5e0 0%, #dbe2eb 100%);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .14), inset 0 0 0 1px rgba(15, 23, 42, .06);
+  transition: background .22s ease, box-shadow .22s ease;
+}
+.switch:hover .sl {
+  background: linear-gradient(180deg, #c0cad8 0%, #cfd8e4 100%);
+}
+.switch .sl::before {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, #f3f6fa 100%);
+  box-shadow: 0 1.5px 3px rgba(15, 23, 42, .22), 0 0.5px 1px rgba(15, 23, 42, .12), inset 0 1px 0 #fff;
+  transition: transform .24s cubic-bezier(.34, 1.32, .64, 1), width .16s ease, box-shadow .18s ease;
+}
+.switch:active .sl::before { width: 20px; }
+.switch input:checked + .sl, .switch.green input:checked + .sl {
+  background: linear-gradient(180deg, #3c8aff 0%, #2470eb 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .24), inset 0 0 0 1px rgba(16, 68, 162, .28), 0 1px 3px rgba(47, 124, 246, .22);
+}
+.switch:hover input:checked + .sl, .switch.green:hover input:checked + .sl {
+  background: linear-gradient(180deg, #4b94ff 0%, #1f68e0 100%);
+}
+.switch input:checked + .sl::before { transform: translateX(18px); }
+.switch:active input:checked + .sl::before { transform: translateX(14px); }
+.switch input:focus-visible + .sl {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(47, 124, 246, .24), inset 0 0 0 1px rgba(16, 68, 162, .25);
+}
 
 /* ---------- Empty state ---------- */
 .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); padding-bottom: 60px; }

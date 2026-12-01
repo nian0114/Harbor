@@ -28,7 +28,7 @@ private enum WatchForm {
             label.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
         }
         let toggle = VSwitch(frame: .zero)
-        toggle.green = !primary; toggle.setOn(on)
+        toggle.setOn(on)
         toggle.setAccessibilityIdentifier(id); toggle.setAccessibilityLabel(title)
         toggle.translatesAutoresizingMaskIntoConstraints = false
         toggle.widthAnchor.constraint(equalToConstant: 38).isActive = true

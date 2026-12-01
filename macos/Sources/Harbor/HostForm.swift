@@ -40,7 +40,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let dpwClearB = HBtn(L("清除已保存密码"), style: .gray, sm: true)
     private var dpwCleared = false
     private let domF = NSTextField()
-    private let tunnelSw = NSSwitch()
+    private let tunnelSw = VSwitch()
     private let viaP = NSPopUpButton()
     private var viaIds: [String?] = []
     private let fwdBtn = HBtn(L("生成配套转发规则"), style: .gray, sm: true)
@@ -490,7 +490,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         content.addSubview(fwdBtn)
         y += 36 + ModalLayout.bodySpacing
 
-        // The prototype's <b> is 700; keep the native switch and wrap both
+        // The prototype's <b> is 700; use the shared tactile switch and wrap both
         // text lines to the actual remaining width with a 10pt switch gap.
         let row = VFlippedStack()
         row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 10
@@ -510,11 +510,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tunnelSw.setAccessibilityIdentifier("hf-tunnel")
         row.addArrangedSubview(tunnelSw)
         NSLayoutConstraint.activate([
-            labels.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -52),
+            labels.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -48),
             title.widthAnchor.constraint(equalTo: labels.widthAnchor),
             sub.widthAnchor.constraint(equalTo: labels.widthAnchor),
-            tunnelSw.widthAnchor.constraint(equalToConstant: 42),
-            tunnelSw.heightAnchor.constraint(equalToConstant: 24),
+            tunnelSw.widthAnchor.constraint(equalToConstant: 38),
+            tunnelSw.heightAnchor.constraint(equalToConstant: 22),
         ])
         content.addSubview(row)
         for _ in 0..<4 { row.layoutSubtreeIfNeeded() }
@@ -573,8 +573,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
     @objc private func tunnelChanged() { fwdBtnRefresh(); validate() }
     private func fwdBtnRefresh() {
-        viaP.isEnabled = tunnelSw.state == .on
-        fwdBtn.isEnabled = tunnelSw.state == .on
+        viaP.isEnabled = tunnelSw.isOn
+        fwdBtn.isEnabled = tunnelSw.isOn
             && desktopRouteIssue() == nil
     }
     private func reloadVia() {
@@ -594,7 +594,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     /// 「生成配套转发规则」：10000+dest_port 起向上找空闲端口建 local 规则。
     @objc private func genFwd() {
         reloadHostChoices()
-        guard isDesktop, tunnelSw.state == .on, desktopRouteIssue() == nil else {
+        guard isDesktop, tunnelSw.isOn, desktopRouteIssue() == nil else {
             validate(); return
         }
         let vi = viaP.indexOfSelectedItem
@@ -890,7 +890,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
            let issue = HostRoutes.validate(jumpIds, targetID: orig?.id, hosts: routeHosts) {
             errs["jump"] = routeError(issue)
         }
-        if isDesktop, tunnelSw.state == .on, let issue = desktopRouteIssue() { errs["via"] = issue }
+        if isDesktop, tunnelSw.isOn, let issue = desktopRouteIssue() { errs["via"] = issue }
         if isDesktop, remoteEditor.value == nil { errs["remote"] = L("请检查自定义分辨率") }
         tunnelHint.textColor = errs["via"] == nil ? Theme.green.color : Theme.red.color
         for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
@@ -915,7 +915,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         hadDsecret = Vault.shared.secret(h.id, "password") != nil
         dpwClearB.isHidden = !hadDsecret || dpwCleared
         domF.stringValue = h.domain
-        tunnelSw.state = h.tunnel == "ssh" ? .on : .off
+        tunnelSw.setOn(h.tunnel == "ssh")
         if let i = viaIds.firstIndex(where: { $0 == h.via }) {
             viaP.selectItem(at: i)
         }
@@ -982,8 +982,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         if isDesktop {
             if let settings = remoteEditor.value { h.remote = settings }
             h.domain = selProto == "rdp" ? domF.stringValue : ""
-            h.tunnel = tunnelSw.state == .on ? "ssh" : ""
-            h.via = tunnelSw.state == .on
+            h.tunnel = tunnelSw.isOn ? "ssh" : ""
+            h.via = tunnelSw.isOn
                 ? (viaIds[safe: viaP.indexOfSelectedItem] ?? nil) ?? "" : ""
             h.auth = "auto"; h.keyId = ""; h.identityFile = ""
             h.jumps = []; h.snippetId = ""; h.keepalive = -1

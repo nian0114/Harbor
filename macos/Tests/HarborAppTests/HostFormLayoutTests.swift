@@ -105,16 +105,16 @@ final class HostFormLayoutTests: XCTestCase {
         let before = try XCTUnwrap(via.superview)
         XCTAssertEqual(row.frame.minY-before.frame.maxY, 13, accuracy: 0.5)
         XCTAssertEqual(sub.stringValue, L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"))
-        let toggle = try XCTUnwrap(descendants(row).compactMap { $0 as? NSSwitch }.first)
-        toggle.state = .on
+        let toggle = try XCTUnwrap(descendants(row).compactMap { $0 as? VSwitch }.first)
+        toggle.setOn(true)
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(toggle.action), to: toggle.target, from: toggle))
         XCTAssertTrue(via.isEnabled)
         form.setFrameSize(NSSize(width: 320, height: 412)); settle(form)
         let narrowRow = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-tunnel-row" })
         let narrowSub = try XCTUnwrap(descendants(narrowRow).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "hf-tunnel-subtitle" })
-        let narrowSwitch = try XCTUnwrap(descendants(narrowRow).compactMap { $0 as? NSSwitch }.first)
+        let narrowSwitch = try XCTUnwrap(descendants(narrowRow).compactMap { $0 as? VSwitch }.first)
         XCTAssertGreaterThan(narrowRow.frame.height, wide)
-        XCTAssertEqual(narrowSwitch.state, .on)
+        XCTAssertEqual(narrowSwitch.isOn, true)
         let required = narrowSub.attributedStringValue.boundingRect(with: NSSize(width: narrowSub.alignmentRect(forFrame: narrowSub.frame).width,
             height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         XCTAssertGreaterThanOrEqual(narrowSub.frame.height, ceil(required)-1)

@@ -1225,8 +1225,15 @@ final class DevServer {
                 item["ticks"] = slider.numberOfTickMarks; item["continuous"] = slider.isContinuous
                 item["discrete"] = slider.allowsTickMarkValuesOnly
             }
-            if let toggle = view as? VSwitch { item["on"] = toggle.isOn }
-            if let toggle = view as? GSwitch { item["on"] = toggle.isOn }
+            if let toggle = view as? VSwitch {
+                item["on"] = toggle.isOn; item["hovered"] = toggle.hovered; item["pressed"] = toggle.pressed
+                if let track = toggle.layer?.sublayers?.first as? CAGradientLayer,
+                   let knob = toggle.layer?.sublayers?.last as? CAGradientLayer {
+                    item["trackRect"] = NSStringFromRect(track.frame); item["knobRect"] = NSStringFromRect(knob.frame)
+                    item["trackColors"] = (track.colors as? [CGColor] ?? []).compactMap { colorHex($0) }
+                    item["opacity"] = track.opacity
+                }
+            }
             if let scroll = view as? NSScrollView, let document = scroll.documentView {
                 item["documentHeight"] = document.bounds.height
                 item["documentVisibleRect"] = NSStringFromRect(document.visibleRect)
@@ -1429,6 +1436,7 @@ final class DevServer {
         // next socket command can inspect/select the menu in that runloop mode.
         DispatchQueue.main.async {
             if let button = view as? NSButton { button.performClick(nil); return }
+            if let toggle = view as? VSwitch { _ = toggle.accessibilityPerformPress(); return }
             if let control = view as? NSControl, !(control is VSwitch), control.action != nil {
                 control.sendAction(control.action, to: control.target); return
             }
@@ -1895,6 +1903,8 @@ final class DevServer {
             if let c = s as? NSControl, c.accessibilityIdentifier() == id {
                 if let b = c as? NSButton {
                     b.state = (text == "1" || text == "true") ? .on : .off
+                } else if let sw = c as? VSwitch {
+                    sw.setOn(text == "1" || text == "true", notify:true)
                 } else if let sw = c as? NSSwitch {
                     sw.state = (text == "1" || text == "true") ? .on : .off
                     sw.sendAction(sw.action, to: sw.target)
@@ -1921,7 +1931,9 @@ final class DevServer {
         guard let v else { return false }
         for s in v.subviews {
             if let c = s as? NSControl, c.accessibilityIdentifier() == id {
-                if let sw = c as? NSSwitch {
+                if let sw = c as? VSwitch {
+                    _ = sw.accessibilityPerformPress()
+                } else if let sw = c as? NSSwitch {
                     // NSSwitch 非 NSButton：performClick 不切 state
                     sw.state = sw.state == .on ? .off : .on
                     sw.sendAction(sw.action, to: sw.target)

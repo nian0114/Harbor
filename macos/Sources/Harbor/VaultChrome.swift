@@ -444,10 +444,14 @@ final class VIconBtn: NSButton {
     }
 }
 
-/// .switch.green：38x22，轨道 pending→green，白色圆钮滑动。
-final class VSwitch: NSControl {
+/// Shared desktop switch. Legacy 22pt layout envelopes center a 20pt track.
+class VSwitch: NSControl {
     private var suppressAction = false
-    var green = true { didSet { place(animated: false) } }
+    private var tracking: NSTrackingArea?
+    private(set) var hovered = false, pressed = false
+    private var mouseArmed = false
+    private var focusVisible = false
+    override var isEnabled: Bool { didSet { if !isEnabled { mouseArmed = false; pressed = false }; place(animated:false) } }
     var isOn = false {
         didSet {
             guard isOn != oldValue else { return }
@@ -461,6 +465,7 @@ final class VSwitch: NSControl {
                                  width: 38, height: 22))
         wantsLayer = true
         motion = SwitchMotion(in: self)
+        setAccessibilityElement(true); setAccessibilityRole(.checkBox)
         place(animated: false)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -474,18 +479,41 @@ final class VSwitch: NSControl {
     override var acceptsFirstResponder: Bool { isEnabled }
     override func mouseDown(with e: NSEvent) {
         guard isEnabled else { return }
-        isOn.toggle()
+        window?.makeFirstResponder(self)
+        focusVisible = false
+        mouseArmed = true; pressed = true; place(animated:true)
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard mouseArmed else { return }
+        pressed = bounds.contains(convert(event.locationInWindow,from:nil)); place(animated:true)
+    }
+    override func mouseUp(with event: NSEvent) {
+        let commit = mouseArmed && isEnabled && bounds.contains(convert(event.locationInWindow,from:nil))
+        mouseArmed = false; pressed = false
+        if commit { activate() } else { place(animated:true) }
     }
     override func keyDown(with event: NSEvent) {
         guard isEnabled else { return }
-        if event.keyCode == 49 { isOn.toggle() }
+        if event.keyCode == 49 { focusVisible = true; if !event.isARepeat { activate() }; place(animated:true) }
         else { super.keyDown(with: event) }
     }
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
-        isOn.toggle()
+        activate()
         return true
     }
+    func activate() { guard isEnabled else { return }; isOn.toggle() }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil)
+        addTrackingArea(area); tracking = area
+    }
+    override func mouseEntered(with event:NSEvent) { hovered = true; place(animated:true) }
+    override func mouseExited(with event:NSEvent) { hovered = false; place(animated:true) }
+    override func becomeFirstResponder() -> Bool { let result = super.becomeFirstResponder(); focusVisible = result; place(animated:false); return result }
+    override func resignFirstResponder() -> Bool { let result = super.resignFirstResponder(); focusVisible = false; place(animated:false); return result }
+    override var focusRingType: NSFocusRingType { get { .none } set {} }
     override func accessibilityValue() -> Any? { isOn ? 1 : 0 }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -493,10 +521,11 @@ final class VSwitch: NSControl {
     }
     override var intrinsicContentSize: NSSize { NSSize(width: 38, height: 22) }
     override func layout() { super.layout(); motion?.layout() }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); motion?.windowChanged() }
-    override func viewDidHide() { super.viewDidHide(); motion?.finish() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); mouseArmed = false; pressed = false; motion?.windowChanged() }
+    override func viewDidHide() { super.viewDidHide(); mouseArmed = false; pressed = false; hovered = false; place(animated:false) }
     private func place(animated: Bool) {
-        motion?.update(on: isOn, green: green, animated: animated)
+        motion?.update(on: isOn, hovered: hovered, pressed: pressed, enabled: isEnabled,
+                       focused: focusVisible && window?.firstResponder === self, animated: animated)
     }
 }
 
