@@ -31,7 +31,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let closeButton = SSHFlowButton(L("关闭")), editButton = SSHFlowButton(L("编辑"))
     private let split = NSView(), divider = NSView()
     private let submitButton = SSHFlowButton(L("继续并保存"),kind:.primary)
-    private let moreButton = SSHFlowButton(L("更多连接选项"),kind:.primary,glyph:"chevron-d")
+    private let moreButton = SSHFlowButton(L("更多连接选项"),kind:.primary,glyph:"chevDown")
     private let continueButton = SSHFlowButton(L("仅本次继续"),kind:.menu)
     private let splitMenu = SSHFlowMenuSurface()
     private let trustText = NSTextField(wrappingLabelWithString:""), trustBox = NSView()
@@ -147,7 +147,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     }
     private func setMenuOpen(_ open: Bool) {
         menuOpen = open && !busy && (phase == .username || phase == .authentication)
-        moreButton.glyph = menuOpen ? "chevron-u" : "chevron-d"
+        moreButton.glyphRotated = menuOpen
         splitMenu.isHidden = !menuOpen
         if let menuMonitor { NSEvent.removeMonitor(menuMonitor); self.menuMonitor = nil }
         if menuOpen {

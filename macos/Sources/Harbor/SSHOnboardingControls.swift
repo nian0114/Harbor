@@ -31,6 +31,7 @@ final class SSHFlowButton: NSButton {
     var kind: Kind = .plain
     var text: String { didSet { title = text; setAccessibilityLabel(text); needsDisplay = true } }
     var glyph: String? { didSet { needsDisplay = true } }
+    var glyphRotated = false { didSet { needsDisplay = true } }
     var selected = false { didSet { needsDisplay = true } }
     var fire: (() -> Void)?
     var onArrow: (() -> Void)?
@@ -80,9 +81,19 @@ final class SSHFlowButton: NSButton {
         }
         let font = contentFont
         let size = (text as NSString).size(withAttributes:[.font:font])
-        let imageWidth: CGFloat = glyph == nil ? 0 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
+        let imageWidth: CGFloat = glyph == nil ? 0 : glyph == "chevDown" ? 13 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
         let x = kind == .menu ? 12 : (bounds.width-size.width-imageWidth-gap)/2
-        if let glyph { hbIcon(glyph,size:16,tint:foreground).draw(in:NSRect(x:x,y:(bounds.height-16)/2,width:16,height:16)) }
+        if let glyph {
+            let rect = NSRect(x:x,y:(bounds.height-imageWidth)/2,width:imageWidth,height:imageWidth)
+            NSGraphicsContext.saveGraphicsState()
+            if glyphRotated {
+                let rotation = NSAffineTransform()
+                rotation.translateX(by:rect.midX,yBy:rect.midY); rotation.rotate(byDegrees:180)
+                rotation.translateX(by:-rect.midX,yBy:-rect.midY); rotation.concat()
+            }
+            hbIcon(glyph,size:imageWidth,tint:foreground).draw(in:rect)
+            NSGraphicsContext.restoreGraphicsState()
+        }
         (text as NSString).draw(at:NSPoint(x:x+imageWidth+gap,y:(bounds.height-size.height)/2),withAttributes:[.font:font,.foregroundColor:foreground])
     }
 }

@@ -222,7 +222,7 @@ final class SftpHostRow: NSButton {
         groupBadge.textColor = Theme.blue.color; tagBox.wantsLayer = true; tagBox.layer?.cornerRadius = 6
         tagBox.layer?.hbBgResolver = { Theme.isDark ? Theme.dyn("subtle").cgColor : Theme.RGBA(0xe8f0fe).color.cgColor }
         tagBox.isHidden = target.group.isEmpty; tagBox.addSubview(groupBadge)
-        arrow.image = hbIcon("chevron-r",size:14,tint:Theme.dyn("text3"))
+        arrow.image = hbIcon("chev",size:13,tint:Theme.dyn("text3"))
         [tile,name,subtitle,tagBox,arrow].forEach { addSubview($0) }
         setAccessibilityLabel([target.name,target.subtitle,target.group].filter { !$0.isEmpty }.joined(separator:" · "))
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
@@ -235,7 +235,7 @@ final class SftpHostRow: NSButton {
     override func layout() {
         super.layout()
         tile.frame = NSRect(x:8,y:6,width:18,height:18)
-        arrow.frame = NSRect(x:bounds.width-22,y:8,width:14,height:14)
+        arrow.frame = NSRect(x:bounds.width-21,y:8.5,width:13,height:13)
         let tagWidth = tagBox.isHidden ? 0 : min(bounds.width*0.24,groupBadge.intrinsicContentSize.width+14)
         tagBox.frame = NSRect(x:arrow.frame.minX-8-tagWidth,y:6,width:tagWidth,height:18)
         layoutSingleLineField(groupBadge,in:NSRect(x:7,y:0,width:max(0,tagBox.bounds.width-14),height:tagBox.bounds.height))
@@ -251,14 +251,14 @@ final class SftpHostRow: NSButton {
     }
     override func mouseEntered(with event:NSEvent) {
         hovered = true
-        arrow.image = hbIcon("chevron-r",size:14,tint:Theme.blue.color)
+        arrow.image = hbIcon("chev",size:13,tint:Theme.blue.color)
         let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x19233c,0.08).color
         shadow.shadowBlurRadius = 5; shadow.shadowOffset = NSSize(width:0,height:-1)
         self.shadow = shadow; needsDisplay = true
     }
     override func mouseExited(with event:NSEvent) {
         hovered = false; shadow = nil
-        arrow.image = hbIcon("chevron-r",size:14,tint:Theme.dyn("text3")); needsDisplay = true
+        arrow.image = hbIcon("chev",size:13,tint:Theme.dyn("text3")); needsDisplay = true
     }
     override func draw(_ dirtyRect:NSRect) {
         let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:7,yRadius:7)
