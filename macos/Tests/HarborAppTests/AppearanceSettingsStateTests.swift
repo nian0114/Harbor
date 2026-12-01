@@ -38,7 +38,7 @@ final class AppearanceSettingsStateTests: XCTestCase {
     }
     func testRestyledPopupsAndSwitchesStillWriteTheirOriginalPreferences() throws {
         let page = AppearancePanel()
-        for (id, key, index, value) in [("appearance-font-family", "font_family", 1, "Monaco"),
+        for (id, key, index, value) in [("appearance-font-family", "font_family", 2, "Monaco"),
                                         ("appearance-cursor-style", "cursor_style", 2, "2")] {
             let popup = try control(id, in: page, as: NSPopUpButton.self)
             popup.selectItem(at: index); popup.sendAction(popup.action, to: popup.target)
@@ -50,6 +50,25 @@ final class AppearanceSettingsStateTests: XCTestCase {
         let tray = try control("appearance-close-to-tray", in: page, as: VSwitch.self)
         let previous = tray.isOn; XCTAssertTrue(tray.accessibilityPerformPress())
         XCTAssertEqual(Vault.shared.settingsBool("close_to_tray", true), !previous)
+    }
+    func testSystemFontSelectionPersistsItsIdentifierAndUpdatesTheUnicodePreview() throws {
+        Vault.shared.setSetting("font_family","Menlo")
+        let page = AppearancePanel()
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false;window.contentView = page;defer { window.close() }
+        for _ in 0..<5 { page.layoutSubtreeIfNeeded() }
+        let fonts = try control("appearance-font-family",in:page,as:NSPopUpButton.self)
+        XCTAssertEqual(fonts.titleOfSelectedItem,"Menlo","Opening settings must preserve the user's explicit font")
+        XCTAssertEqual(fonts.item(at:0)?.representedObject as? String,"system")
+        var changes = 0;page.onChange = { changes += 1 }
+        fonts.selectItem(at:0);fonts.sendAction(fonts.action,to:fonts.target)
+        XCTAssertEqual(Vault.shared.setting("font_family"),"system")
+        let preview = try XCTUnwrap(descendants(page).compactMap { $0 as? TerminalView }.first)
+        XCTAssertEqual(preview.fontName,"system")
+        XCTAssertTrue((preview.accessibilityValue() as? String)?.contains("\u{4e2d}\u{6587}")==true)
+        XCTAssertEqual(changes,1)
+        let reopened = AppearancePanel()
+        XCTAssertEqual(try control("appearance-font-family",in:reopened,as:NSPopUpButton.self).selectedItem?.representedObject as? String,"system")
     }
     func testNumbersCommitFromTheRealFieldEditorOnReturnAndFocusLoss() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),

@@ -47,4 +47,11 @@ final class TerminalPreferencesTests: XCTestCase {
         XCTAssertEqual(last?.0, terminal.rows())
         XCTAssertEqual(last?.1, terminal.cols())
     }
+    func testSystemFontIsAStableSettingResolvedByTheCurrentOperatingSystem() {
+        let preferences = TerminalPreferences { $0 == "font_family" ? "system" : nil }
+        XCTAssertEqual(preferences.fontName,"system")
+        let terminal = TerminalView();terminal.fontName = preferences.fontName
+        XCTAssertEqual(terminal.appearanceInfo["resolvedFont"] as? String,NSFont.monospacedSystemFont(ofSize:13,weight:.regular).fontName)
+        XCTAssertEqual(TerminalPreferences.resolvedFont("Menlo",size:17).fontName,NSFont(name:"Menlo",size:17)?.fontName)
+    }
 }

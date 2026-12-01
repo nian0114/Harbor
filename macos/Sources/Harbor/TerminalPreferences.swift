@@ -5,11 +5,17 @@ import CHarbor
 /// overwrite an existing font choice or a legacy line-height value.
 struct TerminalPreferences {
     static let defaultFont = "SF Mono"
+    static let systemFont = "system"
     static let defaultSize: CGFloat = 13
     static let defaultLineHeight: CGFloat = 1.5
     let fontName: String
     let fontSize: CGFloat
     let lineHeight: CGFloat
+
+    static func resolvedFont(_ name: String, size: CGFloat) -> NSFont {
+        if name == systemFont { return .monospacedSystemFont(ofSize:size,weight:.regular) }
+        return NSFont(name:name,size:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)
+    }
 
     init(setting: (String) -> String?) {
         let storedFont = setting("font_family") ?? Self.defaultFont
