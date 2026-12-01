@@ -184,7 +184,7 @@ final class TactileFeedback {
         let hot = hovered && !pressed
         let alpha = pressed ? (style == .hostCard ? 0.08 : 0.06) : hot ? (style == .hostCard ? 0.09 : 0.08) : 0.05
         shadow.shadowColor = Theme.RGBA(hot || pressed ? 0x141e37 : 0x19233c,alpha).color
-        shadow.shadowBlurRadius = pressed ? 1.5 : hot ? (style == .hostCard ? 9 : 7) : 2
+        shadow.shadowBlurRadius = pressed ? 1.5 : hot ? (style == .hostCard ? 9 : 7) : 1
         shadow.shadowOffset = NSSize(width:0,height:(owner.isFlipped ? 1 : -1)*(hot ? (style == .hostCard ? 6 : 4) : 1))
         CATransaction.begin(); CATransaction.setDisableActions(true)
         owner.shadow = shadow
