@@ -1189,6 +1189,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         w.beginSheet(sheet) { _ in }
         sheet.makeKey()
         sheet.makeFirstResponder(form.initialField)
+        ViewEntrance.show(form,duration:0.22,offset:10,scale:0.96,key:"harbor-modal-entry")
     }
 }
 
@@ -1322,8 +1323,8 @@ final class HostCard: NSView {
         layer?.hbBorderResolver={ [weak self] in (self?.hovered == true ? Theme.cardHover : Theme.RGBA(0,0)).color.cgColor }
         let shadow=NSShadow()
         shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
-        shadow.shadowBlurRadius=hot ? 14 : 2
-        shadow.shadowOffset=NSSize(width: 0,height: hot ? 4 : 1)
+        shadow.shadowBlurRadius=hot ? 9 : 2
+        shadow.shadowOffset=NSSize(width: 0,height: hot ? 6 : 1)
         self.shadow=shadow
         if #available(macOS 14,*) { clipsToBounds=false }
         layer?.masksToBounds=false

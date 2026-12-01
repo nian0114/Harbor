@@ -13,7 +13,7 @@ final class HostCardShadowTests: XCTestCase {
         XCTAssertEqual(normal.shadowBlurRadius,2);XCTAssertEqual(normal.shadowOffset,NSSize(width: 0,height: 1))
         let event=try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved,location: .zero,modifierFlags: [],timestamp: 0,windowNumber: window.windowNumber,context: nil,eventNumber: 0,clickCount: 0,pressure: 0))
         card.mouseEntered(with: event)
-        XCTAssertEqual(card.shadow?.shadowBlurRadius,14);XCTAssertEqual(card.shadow?.shadowOffset,NSSize(width: 0,height: 4))
+        XCTAssertEqual(card.shadow?.shadowBlurRadius,9);XCTAssertEqual(card.shadow?.shadowOffset,NSSize(width: 0,height: 6))
         card.selected=true;card.mouseExited(with: event)
         XCTAssertEqual(card.shadow?.shadowBlurRadius,2)
         let color=try XCTUnwrap((card.shadow?.shadowColor as? NSColor)?.usingColorSpace(.sRGB))

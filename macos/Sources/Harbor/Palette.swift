@@ -307,22 +307,12 @@ final class Palette: NSView, NSTextFieldDelegate {
         if reveal { rows[index].scrollToVisible(rows[index].bounds) }
     }
     private func animateEntry() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let motion = CABasicAnimation(keyPath: "transform.translation.y")
-        // AppKit's positive Y is upwards, the equivalent of CSS translateY(-12px).
-        motion.fromValue = 12; motion.toValue = 0
-        let opacity = CABasicAnimation(keyPath: "opacity")
-        opacity.fromValue = 0.5; opacity.toValue = 1
-        for animation in [motion, opacity] {
-            animation.duration = 0.16
-            animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
-        }
-        panel.layer?.add(motion, forKey: "palette-entry-motion")
-        panel.layer?.add(opacity, forKey: "palette-entry-opacity")
+        ViewEntrance.show(panel,duration:0.18,offset:-10,scale:0.98,key:"harbor-palette-entry")
     }
 
     func close(restoreFocus: Bool = true) {
         let owner = window
+        ViewEntrance.cancel(in:self)
         removeFromSuperview()
         if Self.current === self { Self.current = nil }
         if restoreFocus, let owner, previousFocus?.restore(in: owner) != true {

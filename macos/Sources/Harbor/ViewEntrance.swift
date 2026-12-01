@@ -1,9 +1,10 @@
 import AppKit
 import QuartzCore
 
+/// Presentation-only scene motion. Model geometry and input remain final.
 enum ViewEntrance {
     #if DEBUG
-    static var devReduceMotion = false
+    static var devReduceMotion = false { didSet { if reduceMotion { finishAll(); TactileFeedback.snapAll() } } }
     #endif
     static var reduceMotion: Bool {
         #if DEBUG
@@ -12,29 +13,68 @@ enum ViewEntrance {
         return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
     private static var managed: [String:NSHashTable<CALayer>] = [:]
-    private static let observer = NSWorkspace.shared.notificationCenter.addObserver(
-        forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { _ in
-            if reduceMotion { for (key,layers) in managed { layers.allObjects.forEach { $0.removeAnimation(forKey:key) } } }
+    private static let hosts = NSMapTable<NSView,NSWindow>.weakToWeakObjects()
+    private static let observers: [NSObjectProtocol] = [
+        NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { _ in
+            if reduceMotion { finishAll() }
+        },
+        NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:nil,queue:.main) { note in
+            for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where hosts.object(forKey:view) === (note.object as? NSWindow) { cancel(in:view) }
+        },
+        NotificationCenter.default.addObserver(forName:NSWindow.didUpdateNotification,object:nil,queue:.main) { _ in
+            for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where view.window == nil || view.isHiddenOrHasHiddenAncestor || view.window?.isVisible != true { cancel(in:view) }
         }
+    ]
+    static func finishAll() {
+        for (key,layers) in managed { layers.allObjects.forEach { $0.removeAnimation(forKey:key) } }
+        for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where view is TransitionSnapshot { view.removeFromSuperview() }
+    }
+    static func cancel(in view:NSView) {
+        func clear(_ layer:CALayer) {
+            for key in managed.keys { layer.removeAnimation(forKey:key) }
+            layer.sublayers?.forEach(clear)
+        }
+        if let layer = view.layer { clear(layer) }
+        for child in view.subviews { cancel(in:child) }
+        if view is TransitionSnapshot { view.removeFromSuperview() }
+        hosts.removeObject(forKey:view)
+    }
     static func add(_ animation:CAAnimation,to layer:CALayer,key:String) {
-        _ = observer
-        guard !reduceMotion else { return }
+        _ = observers
+        guard !reduceMotion else { layer.removeAnimation(forKey:key); return }
         let layers = managed[key] ?? NSHashTable<CALayer>.weakObjects()
         layers.add(layer); managed[key] = layers
         layer.add(animation,forKey:key)
     }
-    static func show(_ view:NSView,duration:TimeInterval,offset:CGFloat=0,scale:CGFloat=1,delay:TimeInterval=0) {
-        guard view.window?.isVisible == true,!reduceMotion else { return }
+    /// Scale about a visual origin without changing a backing layer's anchor or
+    /// NSView frame (AppKit uses different anchors for different view classes).
+    static func transform(for layer:CALayer,scale:CGFloat,offset:CGPoint = .zero,origin:CGPoint = CGPoint(x:0.5,y:0.5)) -> CATransform3D {
+        let x = (origin.x-layer.anchorPoint.x)*layer.bounds.width*(1-scale)+offset.x
+        let y = (origin.y-layer.anchorPoint.y)*layer.bounds.height*(1-scale)+offset.y
+        return CATransform3DScale(CATransform3DMakeTranslation(x,y,0),scale,scale,1)
+    }
+    static func show(_ view:NSView,duration:TimeInterval,offset:CGFloat = 0,scale:CGFloat = 1,delay:TimeInterval = 0,
+                     fromOpacity:Float = 0,origin:CGPoint = CGPoint(x:0.5,y:0.5),key:String = "harbor-entrance") {
+        view.layer?.removeAnimation(forKey:key)
+        guard let window = view.window,window.isVisible,!view.isHiddenOrHasHiddenAncestor,!reduceMotion else { return }
         view.wantsLayer = true
         guard let layer = view.layer else { return }
-        let opacity = CABasicAnimation(keyPath:"opacity"); opacity.fromValue = 0; opacity.toValue = 1
-        let transform = CABasicAnimation(keyPath:"transform")
-        transform.fromValue = CATransform3DScale(CATransform3DMakeTranslation(0,-offset,0),scale,scale,1)
-        transform.toValue = CATransform3DIdentity
-        let group = CAAnimationGroup(); group.animations = [opacity,transform]
-        group.duration = duration; group.beginTime = CACurrentMediaTime()+delay; group.fillMode = .backwards
+        hosts.setObject(window,forKey:view)
+        let opacity = CABasicAnimation(keyPath:"opacity"); opacity.fromValue = fromOpacity; opacity.toValue = 1
+        let movement = CABasicAnimation(keyPath:"transform")
+        movement.fromValue = transform(for:layer,scale:scale,offset:CGPoint(x:0,y:view.isFlipped ? offset : -offset),origin:origin)
+        movement.toValue = CATransform3DIdentity
+        let group = CAAnimationGroup(); group.animations = [opacity,movement]
+        group.duration = duration; group.fillMode = .backwards
         group.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
-        add(group,to:layer,key:"harbor-entrance")
+        if delay > 0 {
+            // Relative group time starts at transaction commit. First layout
+            // must not spend the entrance budget before a frame is rendered.
+            group.beginTime = delay
+            let delayed = CAAnimationGroup(); delayed.animations = [group]
+            delayed.duration = duration+delay; delayed.fillMode = .backwards
+            add(delayed,to:layer,key:key)
+        } else { add(group,to:layer,key:key) }
     }
     static func snapshot(of view:NSView,in host:NSView) -> NSView? {
         guard !reduceMotion,host.window?.isVisible == true,view.bounds.width>0,view.bounds.height>0,
@@ -46,14 +86,21 @@ enum ViewEntrance {
         snapshot.wantsLayer = true; snapshot.setAccessibilityElement(false)
         return snapshot
     }
-    static func fadePrevious(_ snapshot:NSView?,in host:NSView,duration:TimeInterval=0.42) {
-        guard let snapshot,!reduceMotion else { return }
-        host.addSubview(snapshot,positioned:.above,relativeTo:nil)
-        snapshot.layer?.opacity = 0
-        let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = 1; fade.toValue = 0; fade.duration = duration
-        fade.timingFunction = CAMediaTimingFunction(controlPoints:0.4,0,0.2,1)
-        if let layer = snapshot.layer { add(fade,to:layer,key:"harbor-transition") }
-        DispatchQueue.main.asyncAfter(deadline:.now()+duration) { [weak snapshot] in snapshot?.removeFromSuperview() }
+    static func fadePrevious(_ snapshot:NSView?,in host:NSView,duration:TimeInterval = 0.20) {
+        guard let snapshot,!reduceMotion,let window = host.window,window.isVisible else { return }
+        // At most one outgoing layer: rapid scene changes cannot accumulate
+        // full-window bitmaps or cover the live terminal's click regions.
+        host.subviews.filter { $0 is TransitionSnapshot }.forEach { $0.removeFromSuperview() }
+        host.addSubview(snapshot,positioned:.above,relativeTo:nil); hosts.setObject(window,forKey:snapshot)
+        guard let layer = snapshot.layer else { snapshot.removeFromSuperview(); return }
+        layer.opacity = 0
+        let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = 1; fade.toValue = 0
+        let scale = CABasicAnimation(keyPath:"transform"); scale.fromValue = CATransform3DIdentity
+        scale.toValue = transform(for:layer,scale:1.012)
+        let group = CAAnimationGroup(); group.animations = [fade,scale]; group.duration = duration
+        group.timingFunction = CAMediaTimingFunction(controlPoints:0.4,0,1,1)
+        add(group,to:layer,key:"harbor-transition")
+        DispatchQueue.main.asyncAfter(deadline:.now()+duration+0.02) { [weak snapshot] in snapshot?.removeFromSuperview() }
     }
 }
 private final class TransitionSnapshot: NSImageView {

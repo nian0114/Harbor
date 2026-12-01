@@ -37,4 +37,29 @@ final class SftpConnectionPageTests: XCTestCase {
         XCTAssertEqual(label.font?.pointSize, 13); XCTAssertEqual(label.maximumNumberOfLines, 0)
         page.reset(); settle(page); XCTAssertEqual(page.lines, [])
     }
+    func testConcurrentLocalOpensSinglePaneCloseRetryAndStaleCallbacksStayIndependent() throws {
+        let view = SftpView(notifications:NotifyCenter(system:NoopSystemNotifier()))
+        let window = mount(view); defer { view.teardown(); window.close() }
+        let left = view.panes[0],right = view.panes[1]
+        left.pick(nil); right.pick(nil)
+        // Cancel before main-loop delivery of the left realpath callback.
+        left.devCancel()
+        settle(view) { right.state == .browse }
+        XCTAssertEqual(left.state,.select); XCTAssertEqual(right.state,.browse)
+        let rightFs = right.fs, generation = right.transferGeneration, directory = right.cwd
+        left.pick(nil); settle(view) { left.state == .browse }
+        XCTAssertTrue(right.fs === rightFs); XCTAssertEqual(right.transferGeneration,generation)
+        let retry = try XCTUnwrap(descendants(left.container).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "sftp-retry-0" })
+        retry.performClick(nil); settle(view) { left.state == .browse }
+        XCTAssertTrue(left.isLocal); XCTAssertNil(left.connHostId)
+        XCTAssertTrue(right.fs === rightFs); XCTAssertEqual(right.cwd,directory)
+        let stale = ConnCtl(mode:.sftp,hostId:"stale-never-started",window:window)
+        left.devCancel(); left.connFailed(stale,code:1,title:"late completion",details:nil)
+        left.connDisconnected(stale)
+        settle(view)
+        XCTAssertEqual(left.state,.select); XCTAssertTrue(right.fs === rightFs)
+        view.reset(); settle(view)
+        XCTAssertTrue(view.panes.allSatisfy { $0.state == .select })
+    }
+
 }

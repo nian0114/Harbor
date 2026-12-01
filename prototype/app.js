@@ -178,6 +178,7 @@ const isAndroid = () => S.mode === "android";
 const osIco = { ubuntu: I("ubuntu"), generic: I("asterisk"), unsaved: I("server"), local: '<span class="mono-ico">&gt;_</span>', vnc: I("monitor"), rdp: I("win") };
 
 function switchTab(id) {
+  if (S.activeTab !== id) S._animTab = true;
   S.activeTab = id;
   const t = tabById(id);
   if (t && t.dot && t.dot !== "share") t.dot = null;
@@ -474,7 +475,7 @@ function captureViewLayer() {
 function restoreViewLayer(layer) {
   if (!layer) return;
   layer.content.prepend(layer.previous);
-  setTimeout(() => layer.previous.remove(), 300);
+  setTimeout(() => layer.previous.remove(), 220);
 }
 
 function parseQuickSSH(raw) {
@@ -690,7 +691,7 @@ function renderTerminalTransition(tab) {
   tab.termEnter = true;
   render();
   (body.querySelector(".content") || body).prepend(previous);
-  setTimeout(() => previous.remove(), 460);
+  setTimeout(() => previous.remove(), 220);
 }
 
 const REMOTE_RES_OPTS = [
@@ -933,6 +934,12 @@ function render() {
     tab.panes.forEach(mountSession);
   }
   else if (tab.type === "remote") { body.innerHTML = remoteView(tab); scrollDw(); }
+  S._animTab = false;
+  if (S._animSection) {
+    S._animSection = false;
+    const content = body.querySelector(".content");
+    if (content) content.classList.add("sec-enter");
+  }
   updateBell();
   renderRemoteFullscreen();
 }
@@ -1104,11 +1111,11 @@ function forwardingView() {
   return `<div class="toolbar"><span class="btn-split"><button class="btn" onclick="A.newForwardModal()">${I("plus")} New forwarding</button><button class="btn" onclick="A.fwdMenu(event)">▾</button></span>
       <div class="spacer"></div><div class="field" style="width:240px"><input type="text" name="field" placeholder="搜索监听 / 目标 / 主机…" value="${esc(S.filters.fwd)}" oninput="A.filt('fwd',this.value)"></div></div>
     <div class="scroll"><table class="table">
-      <tr><th>类型</th><th>监听</th><th>目标</th><th>经由 SSH 主机</th><th>流量</th><th>状态</th><th style="width:92px"></th></tr>
+      <tr><th style="width:82px">类型</th><th style="width:20%">监听</th><th style="width:22%">目标</th><th>经由 SSH 主机</th><th style="width:88px">流量</th><th style="width:94px">状态</th><th style="width:104px"></th></tr>
       ${rows.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:26px">无匹配规则</td></tr>` : rows.map((f) => `<tr><td><span class="tag">${f.kind}</span></td><td class="mono">${f.bind}</td><td class="mono">${f.dest}</td>
         <td>${f.via}</td><td>${f.traffic}</td>
         <td><span class="pill ${f.on ? "on" : "off"}"><span class="dot"></span>${f.on ? "监听中" : "已停止"}</span></td>
-        <td><label class="switch green"><input type="checkbox" name="opt" ${f.on ? "checked" : ""} onchange="A.toggleForward('${f.id}',this.checked)"><span class="sl"></span></label><button class="icon-btn del" title="删除规则" onclick="A.delForward('${f.id}')">${I("trash", "sm")}</button></td></tr>`).join("")}
+        <td style="overflow:visible"><div style="display:flex;align-items:center;justify-content:flex-end;gap:6px"><label class="switch"><input type="checkbox" name="opt" ${f.on ? "checked" : ""} onchange="A.toggleForward('${f.id}',this.checked)"><span class="sl"></span></label><button class="icon-btn del" title="删除规则" onclick="A.delForward('${f.id}')">${I("trash", "sm")}</button></div></td></tr>`).join("")}
     </table>
     <div class="hintbox" style="margin-top:14px">VNC / RDP 主机勾选「SSH 隧道」后会自动创建临时 Local 规则：本机随机端口 → 服务器回环 127.0.0.1:3389/5901，桌面会话关闭即拆除（FR-07）。</div></div>`;
 }
@@ -1188,7 +1195,7 @@ function logsView() {
   return `<div class="toolbar"><div class="field" style="flex:1;max-width:420px"><input type="text" name="field" placeholder="按主机 / 用户 / 结果筛选…" value="${esc(S.filters.logs)}" oninput="A.filt('logs',this.value)"></div>
       <div class="spacer"></div><button class="btn" onclick="A.exportLogs()">${I("bookmark")} 导出 CSV</button></div>
     <div class="scroll"><table class="table">
-      <tr><th><button class="th-sort" onclick="A.logSort()">Date ${S.logDesc ? "↓" : "↑"}</button></th><th>User</th><th>Host</th><th>协议</th><th>结果</th><th>时长</th><th>Saved ${I("bookmark", "sm")}</th></tr>
+      <tr><th style="width:168px"><button class="th-sort" onclick="A.logSort()">Date ${S.logDesc ? "↓" : "↑"}</button></th><th style="width:10%">User</th><th style="width:22%">Host</th><th style="width:13%">协议</th><th style="width:92px">结果</th><th style="width:88px">时长</th><th style="width:84px">Saved</th></tr>
       ${rows.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:26px">无匹配记录</td></tr>` : rows.map(({ l, i }) => `<tr><td class="mono">${l.date}</td><td>${l.user}</td><td><b>${l.host}</b></td><td>${l.proto}</td>
         <td><span class="pill ${l.result === "成功" ? "on" : "err"}">${l.result}</span></td><td>${l.dur}</td>
         <td><button class="icon-btn bm ${l.saved ? "on" : ""}" title="${l.saved ? "取消 Saved" : "标记 Saved"}" onclick="A.logSaved(${i})">${I("bookmark", "sm")}</button></td></tr>`).join("")}
@@ -1526,6 +1533,7 @@ function renderRemoteFullscreen() {
     if (root) { root.hidden = true; root.innerHTML = ""; }
     return;
   }
+  const wasHidden = !root || root.hidden;
   if (!root) {
     root = document.createElement("div");
     root.id = "remoteFullscreenRoot";
@@ -1534,6 +1542,7 @@ function renderRemoteFullscreen() {
   }
   const cfg = ensureRemoteCfg(fsTab);
   root.hidden = false;
+  root.classList.toggle("rfs-enter", wasHidden);
   root.innerHTML = `<div class="remote-fs-shell">
     <div class="remote-fs-bar">
       <span class="rfs-host">${osIco[fsTab.host.os]} <b>${esc(fsTab.host.name)}</b></span>
@@ -1615,6 +1624,9 @@ const SUBFILES = [
 
 function ensureSftp() {
   if (!S.sftp.pickFilter) S.sftp.pickFilter = { left: "", right: "" };
+  if (!S.sftp.pending || typeof S.sftp.pending !== "object" || "side" in S.sftp.pending) {
+    S.sftp.pending = { left: null, right: null };
+  }
   if (S.sftp.files) return;
   S.sftp.files = { left: FILES.map((f) => f.slice()), right: FILES.map((f) => f.slice()) };
   S.sftp.sub = { left: SUBFILES.map((f) => f.slice()), right: SUBFILES.map((f) => f.slice()) };
@@ -1704,7 +1716,7 @@ function startTransfer(from, name) {
 
 function sftpView() {
   ensureSftp();
-  const pane = (side) => S.sftp.pending && S.sftp.pending.side === side ? sftpConnectPanel(S.sftp.pending)
+  const pane = (side) => S.sftp.pending[side] ? sftpConnectPanel(S.sftp.pending[side])
     : S.sftp[side] ? sftpBrowser(S.sftp[side], side) : sftpSelectHost(side);
   return `<div class="sftp-col"><div class="sftp-view">
     <div class="sftp-pane">${pane("left")}</div>
@@ -1723,8 +1735,8 @@ function sftpConnectPanel(p) {
       <div style="margin-left:auto"><button class="btn sm" onclick="A.sftpHideLog()">${S.sftp.showLog ? "Hide logs" : "Show logs"}</button></div></div>
     ${S.sftp.showLog ? `<div class="connect-log">${lines.map((l) => `<div>${I("user", "sm")} ${esc(l)}</div>`).join("") || `<div>${I("info", "sm")} 正在建立 SFTP 会话…</div>`}</div>` : ""}
     <div style="max-width:430px;margin:18px auto;display:flex;gap:9px">
-      <button class="btn" onclick="A.sftpCancelPending()">Close</button><div style="flex:1"></div>
-      <button class="btn primary" onclick="A.sftpCancelPending();A.sftpPick('${p.side}','${p.host}')">Start over</button></div></div>`;
+      <button class="btn" onclick="A.sftpCancelPending('${p.side}')">Close</button><div style="flex:1"></div>
+      <button class="btn primary" onclick="A.sftpStartOver('${p.side}','${p.host}')">Start over</button></div></div>`;
 }
 
 function sftpSelectHost(side) {
@@ -1792,7 +1804,8 @@ function renderAndroid() {
     else if (sec === "account") body.innerHTML = aMe();
     else body.innerHTML = aSubPage(sec);
   } else if (tab.type === "sftp") {
-    const pane = S.sftp.pending && S.sftp.pending.side === "left" ? sftpConnectPanel(S.sftp.pending)
+    ensureSftp();
+    const pane = S.sftp.pending.left ? sftpConnectPanel(S.sftp.pending.left)
       : S.sftp.left ? sftpBrowser(S.sftp.left, "left") : sftpSelectHost("left");
     body.innerHTML = aBar("SFTP", { back: true, actions: `<button class="icon-btn" data-sftp-reset onclick="A.sftpReset()" title="重置 SFTP">${I("refresh", "md")}</button>` + bellAction() }) +
       `<div class="a-scroll" style="padding:0;display:flex;flex-direction:column">${pane}<div id="xferBar">${xferBarHTML()}</div></div>`;
@@ -1811,6 +1824,12 @@ function renderAndroid() {
     body.innerHTML = aBar(esc(tab.host.name), { back: true, actions: `<button class="icon-btn" onclick="A.remoteSettings('${tab.id}')" title="显示与转发设置">${I("sliders", "md")}</button>` + bellAction() }) +
       `<div class="a-scroll" style="padding:0;background:#10141f">${remoteView(tab)}</div>`;
     scrollDw();
+  }
+  if (S._animTab || S._animSection) {
+    S._animTab = false;
+    S._animSection = false;
+    const sc = body.querySelector(".a-scroll");
+    if (sc) sc.classList.add("sec-enter");
   }
   renderPhoneNav();
   updateBell();
@@ -2051,6 +2070,7 @@ window.A = {
       const t = tabById(S.activeTab);
       if (SUB_SECTIONS.includes(id)) S.aPrev = t && t.type === "vault" ? S.vaultSection : "sessions";
     }
+    if (S.activeTab !== "vault" || S.vaultSection !== id) S._animSection = true;
     S.activeTab = "vault";
     S.vaultSection = id;
     render();
@@ -2060,6 +2080,7 @@ window.A = {
       { id: "vault", type: "vault", title: "Vault", icon: I("server") },
       { id: "sftp", type: "sftp", title: "SFTP", icon: I("folder") },
     ];
+    S._animSection = true;
     const t = tabById(S.activeTab);
     if (t && t.type === "vault") S.vaultSection = S.aPrev || "account";
     else { S.activeTab = "vault"; S.vaultSection = "sessions"; }
@@ -2353,11 +2374,11 @@ window.A = {
   },
   sftpPick(side, hostId) {
     ensureSftp();
-    if (S.sftp.pending) S.sftp.pending.timers.forEach(clearTimeout);
+    if (S.sftp.pending[side]) S.sftp.pending[side].timers.forEach(clearTimeout);
     const isLocal = hostId === "local";
     const h = isLocal ? null : hostById(hostId);
     const p = { side, host: hostId, lines: [], timers: [] };
-    S.sftp.pending = p;
+    S.sftp.pending[side] = p;
     S.sftp.selected = null;
     render();
     const stages = isLocal
@@ -2367,24 +2388,29 @@ window.A = {
       p.lines.push(line);
       if (S.activeTab === "sftp") render();
       if (i === stages.length - 1) p.timers.push(setTimeout(() => {
-        if (S.sftp.pending !== p) return;
-        S.sftp.pending = null;
+        if (S.sftp.pending[side] !== p) return;
+        S.sftp.pending[side] = null;
         S.sftp[side] = hostId;
         render();
       }, 420));
     }, 260 * (i + 1))));
   },
-  sftpCancelPending() {
-    if (S.sftp.pending) S.sftp.pending.timers.forEach(clearTimeout);
-    S.sftp.pending = null;
+  sftpCancelPending(side) {
+    ensureSftp();
+    const sides = side ? [side] : ["left", "right"];
+    sides.forEach((s) => {
+      if (S.sftp.pending[s]) S.sftp.pending[s].timers.forEach(clearTimeout);
+      S.sftp.pending[s] = null;
+    });
     render();
   },
   sftpReset() {
-    if (S.sftp.pending) S.sftp.pending.timers.forEach(clearTimeout);
+    ensureSftp();
+    ["left", "right"].forEach((s) => { if (S.sftp.pending[s]) S.sftp.pending[s].timers.forEach(clearTimeout); });
     const running = S.transfers.some((t) => t.state === "run");
     S.transfers.forEach((t) => clearInterval(t.timer));
     S.transfers = [];
-    S.sftp = { left: null, right: null, selected: null, pending: null, showLog: true };
+    S.sftp = { left: null, right: null, selected: null, pending: { left: null, right: null }, showLog: true };
     ensureSftp();
     renderXfer();
     render();
@@ -2396,7 +2422,7 @@ window.A = {
     toastInfo(running ? "SFTP 已重置：双栏回到选择主机，进行中传输已取消" : "SFTP 已重置：双栏回到选择主机");
   },
   sftpHideLog() { S.sftp.showLog = !S.sftp.showLog; render(); },
-  sftpStartOver() { A.sftpCancelPending(); A.sftpPick("left", "h2"); },
+  sftpStartOver(side = "left", hostId = "h2") { A.sftpCancelPending(side); A.sftpPick(side, hostId); },
   sftpSelect(key) {
     S.sftp.selected = S.sftp.selected === key ? null : key;
     S.sftp.all = { left: false, right: false };

@@ -20,6 +20,7 @@ final class VaultTab: TermTab {
     private var sectionWithoutSidebar: NSLayoutConstraint!
     private(set) var sidebarVisible = true
     private var lastSection = -1
+    var currentSection:Int { lastSection }
     private var hostsPage: HostsPage?
     private var keychainPage: KeychainPage?
     private var appearancePanel: AppearancePanel?
@@ -81,6 +82,7 @@ final class VaultTab: TermTab {
 
     func showSection(_ i: Int) {
         guard i >= 0 && i < kSections.count else { return }
+        let changing = lastSection != i
         dismissOverlays()
         sidebar.select(i)
         lastSection = i
@@ -97,6 +99,10 @@ final class VaultTab: TermTab {
             return
         }
         let sec = kSections[i].id
+        ViewEntrance.cancel(in:area)
+        defer {
+            if changing, let page = area.subviews.last { ViewEntrance.show(page,duration:0.15,offset:3,fromOpacity:0.4,key:"harbor-section-scene") }
+        }
         appearancePanel?.removeFromSuperview(); appearancePanel = nil
         hostsPage?.removeFromSuperview(); hostsPage = nil
         keychainPage?.removeFromSuperview(); keychainPage = nil

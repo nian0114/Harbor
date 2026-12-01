@@ -131,7 +131,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     override func viewDidHide() { super.viewDidHide(); setMenuOpen(false) }
     func animateEntrance() {
         for (view,delay) in [(header,0.0),(progress,0.05),(segments,0.08),(userBox,0.09),(passwordBox,0.11),(keyBox,0.11),(actions,0.14)] where !view.isHidden {
-            ViewEntrance.show(view,duration:0.42,offset:8,delay:delay)
+            ViewEntrance.show(view,duration:0.26,offset:8,delay:delay)
         }
     }
     private func setMenuOpen(_ open: Bool) {
@@ -140,7 +140,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         splitMenu.isHidden = !menuOpen
         if let menuMonitor { NSEvent.removeMonitor(menuMonitor); self.menuMonitor = nil }
         if menuOpen {
-            ViewEntrance.show(splitMenu,duration:0.16,offset:4)
+            ViewEntrance.show(splitMenu,duration:0.15,offset:-5,scale:0.97,origin:CGPoint(x:0,y:1),key:"harbor-menu-entry")
             menuMonitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.keyDown]) { [weak self] event in
                 guard let self, event.window === self.window else { return event }
                 if event.type == .keyDown && event.keyCode == 53 {

@@ -38,7 +38,7 @@ final class HostDrawerMotionTests: XCTestCase {
         defer { page.closeDrawer(); window.close() }
         try body(window, page, id)
     }
-    func testEntranceUsesFortyPointAndHalfOpacityWithFinalModelGeometry() throws {
+    func testEntranceUsesThirtyPointAndZeroOpacityWithFinalModelGeometry() throws {
         try withPage { window, page, id in
             XCTAssertTrue(page.devSelect(id: id))
             let drawer = try XCTUnwrap(descendants(window.contentView!).compactMap { $0 as? HostDrawer }.first)
@@ -46,13 +46,13 @@ final class HostDrawerMotionTests: XCTestCase {
             XCTAssertEqual(drawer.frame.height, window.contentView!.bounds.height)
             guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
             let group = try XCTUnwrap(drawer.layer?.animation(forKey: "drawer-entrance") as? CAAnimationGroup)
-            XCTAssertEqual(group.duration, 0.22)
+            XCTAssertEqual(group.duration, 0.24)
             let animations = try XCTUnwrap(group.animations as? [CABasicAnimation])
             let motion = try XCTUnwrap(animations.first { $0.keyPath == "transform.translation.x" })
             let opacity = try XCTUnwrap(animations.first { $0.keyPath == "opacity" })
-            XCTAssertEqual((motion.fromValue as? NSNumber)?.doubleValue, 40)
+            XCTAssertEqual((motion.fromValue as? NSNumber)?.doubleValue, 30)
             XCTAssertEqual((motion.toValue as? NSNumber)?.doubleValue, 0)
-            XCTAssertEqual((opacity.fromValue as? NSNumber)?.doubleValue, 0.5)
+            XCTAssertEqual((opacity.fromValue as? NSNumber)?.doubleValue, 0)
             XCTAssertEqual((opacity.toValue as? NSNumber)?.doubleValue, 1)
         }
     }
@@ -81,8 +81,8 @@ final class HostDrawerMotionTests: XCTestCase {
             let group = try XCTUnwrap(drawer.layer?.animation(forKey: "drawer-entrance") as? CAAnimationGroup)
             var point: [Float] = [0, 0]
             let timing = try XCTUnwrap(group.timingFunction)
-            timing.getControlPoint(at: 1, values: &point); XCTAssertEqual(point, [0.25, 0.1])
-            timing.getControlPoint(at: 2, values: &point); XCTAssertEqual(point, [0.25, 1])
+            timing.getControlPoint(at: 1, values: &point); XCTAssertEqual(point, [0.22, 1])
+            timing.getControlPoint(at: 2, values: &point); XCTAssertEqual(point, [0.36, 1])
             CATransaction.flush()
             var samples: [[String: Double]] = []
             let start = CACurrentMediaTime()
@@ -94,13 +94,13 @@ final class HostDrawerMotionTests: XCTestCase {
                 spin(0.008)
             }
             XCTAssertGreaterThan(samples.count, 12)
-            XCTAssertGreaterThan(try XCTUnwrap(samples.first?["x"]), 25)
-            XCTAssertLessThan(try XCTUnwrap(samples.first?["opacity"]), 0.7)
+            XCTAssertGreaterThan(try XCTUnwrap(samples.first?["x"]), 20)
+            XCTAssertLessThan(try XCTUnwrap(samples.first?["opacity"]), 0.4)
             XCTAssertTrue(samples.contains { ($0["x"] ?? 0) > 2 && ($0["x"] ?? 40) < 30 })
             for sample in samples {
                 let x = sample["x"]!, opacity = sample["opacity"]!
-                XCTAssertGreaterThanOrEqual(x, -0.01); XCTAssertLessThanOrEqual(x, 40.01)
-                XCTAssertEqual(opacity, 1 - x / 80, accuracy: 0.015)
+                XCTAssertGreaterThanOrEqual(x, -0.01); XCTAssertLessThanOrEqual(x, 30.01)
+                XCTAssertEqual(opacity, 1 - x / 30, accuracy: 0.015)
             }
             XCTAssertEqual(try XCTUnwrap(samples.last?["x"]), 0, accuracy: 0.01)
             XCTAssertEqual(try XCTUnwrap(samples.last?["opacity"]), 1, accuracy: 0.01)

@@ -107,7 +107,7 @@ body {
 }
 
 /* ---------- App body / sidebar ---------- */
-.app-body { flex: 1; display: flex; min-height: 0; }
+.app-body { flex: 1; display: flex; min-height: 0; position: relative; overflow: hidden; }
 .sidebar {
   width: 200px; background: var(--sidebar); border-right: 1px solid var(--line);
   padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0;
@@ -350,15 +350,15 @@ body {
 .split-btn-wrap.open .split-menu { display: block; }
 .split-item { width: 100%; padding: 8px 12px; border: none; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
 .split-item:hover { background: #edf2f8; }
-.connect-enter { animation: connect-rise .42s cubic-bezier(.22, 1, .36, 1) both; animation-delay: var(--enter-delay, 0s); }
+.connect-enter { animation: connect-rise .26s cubic-bezier(.22, 1, .36, 1) both; animation-delay: var(--enter-delay, 0s); }
 .view-layer { position: absolute; inset: 0; z-index: 20; background: var(--content); }
-.view-layer-out { pointer-events: none; animation: view-layer-out .42s cubic-bezier(.4, 0, .2, 1) forwards; }
-.term-view.view-enter { animation: view-in .42s cubic-bezier(.4, 0, .2, 1) both; }
+.view-layer-out { pointer-events: none; animation: view-layer-out .2s cubic-bezier(.4, 0, 1, 1) forwards; }
+.term-view.view-enter .term-scroll { animation: sec-rise-in .24s cubic-bezier(.22, 1, .36, 1) .05s both; }
 @keyframes connect-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes connect-spin { to { transform: rotate(360deg); } }
 @keyframes connect-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes connect-end { to { background: var(--blue); color: #fff; } }
-@keyframes view-layer-out { to { opacity: 0; } }
+@keyframes view-layer-out { to { opacity: 0; transform: scale(1.012); } }
 @keyframes view-in { from { opacity: 0; } to { opacity: 1; } }
 /* ---------- Workspace ---------- */
 .workspace { flex: 1; display: flex; min-height: 0; background: var(--term-bg); gap: 0; }
@@ -880,15 +880,90 @@ body:not(.mode-android) .virtual-keys { display: none; }
 .scroll, .a-scroll, .modal-body, .notif-panel, .pal-list, #xferBar { scrollbar-width: thin; scrollbar-color: #c3ccd8 transparent; }
 .dw-body { scrollbar-width: thin; scrollbar-color: #2a3454 transparent; }
 
+/* ============ Motion & Scene Transitions ============ */
+.view-swap-enter { animation: view-swap-in .22s cubic-bezier(.22, 1, .36, 1) both; }
+.sec-enter { animation: sec-rise-in .15s cubic-bezier(.22, 1, .36, 1) both; }
+.remote-fs-root.rfs-enter { animation: rfs-in .24s cubic-bezier(.22, 1, .36, 1) both; }
+.remote-fs-root.rfs-enter .remote-fs-bar { animation: rfs-bar-in .28s cubic-bezier(.22, 1, .36, 1) .04s both; }
+.modal-root:not([hidden]) { animation: modal-bg-in .18s ease both; }
+.modal { animation: modal-pop-in .22s cubic-bezier(.22, 1, .36, 1) both; }
+.drawer { animation: drawer-slide-in .24s cubic-bezier(.22, 1, .36, 1) both; }
+.pal-box { animation: pal-drop-in .18s cubic-bezier(.22, 1, .36, 1) both; }
+body.mode-android .modal, body.mode-android .drawer { animation: sheet-up-in .24s cubic-bezier(.22, 1, .36, 1) both; }
+.notif-panel:not([hidden]) { transform-origin: top right; animation: menu-pop-in .18s cubic-bezier(.22, 1, .36, 1) both; }
+.menu { transform-origin: top left; animation: menu-pop-in .15s cubic-bezier(.22, 1, .36, 1) both; }
+.start-menu { transform-origin: bottom left; animation: start-pop-in .16s cubic-bezier(.22, 1, .36, 1) both; }
+
+/* Tactile ergonomic press & spring-release micro-interactions */
+.btn, .tbtn, .chip, .mode-switch button, .auth-seg-btn, .clip-dir-btn, .split-main, .split-toggle,
+.side-item, .account-chip, .tab, .tab-add, .icon-btn, .modal-x, .sftp-pick-clear, .float-eye, .vk, .p-nav button, .a-fab {
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, filter .14s ease, transform .22s cubic-bezier(.34, 1.42, .64, 1);
+  will-change: transform;
+}
+.host-card, .snippet-card, .newtab-action, .newtab-host, .sftp-target, .a-host, .theme-card, .menu button, .split-item, .notif-item, .pal-item {
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .2s ease, transform .24s cubic-bezier(.34, 1.36, .64, 1);
+}
+
+/* Fast physical press-down (65ms), springy release via base transition (220-240ms) */
+.btn:active, .tbtn:active, .chip:active, .mode-switch button:active, .auth-seg-btn:active, .clip-dir-btn:active, .vk:active, .p-nav button:active {
+  transform: translateY(.5px) scale(.962);
+  transition-duration: .065s;
+  transition-timing-function: cubic-bezier(.2, 0, .4, 1);
+}
+.btn.primary:active, .split-main:active, .split-toggle:active {
+  filter: brightness(.94);
+  transform: translateY(.5px) scale(.968);
+  transition-duration: .065s;
+  transition-timing-function: cubic-bezier(.2, 0, .4, 1);
+}
+.side-item:active, .account-chip:active, .tab:active {
+  transform: scale(.976);
+  transition-duration: .065s;
+  transition-timing-function: cubic-bezier(.2, 0, .4, 1);
+}
+.icon-btn:active, .tab-add:active, .modal-x:active, .sftp-pick-clear:active, .float-eye:active, .a-fab:active {
+  transform: scale(.9);
+  transition-duration: .06s;
+  transition-timing-function: cubic-bezier(.2, 0, .4, 1);
+}
+
+/* Cards & rows: gentle lift on hover, physical depress into surface on press, spring back on release */
+.host-card:hover { transform: translateY(-1.5px); box-shadow: 0 6px 18px rgba(20, 30, 55, .09); }
+.host-card:active { transform: translateY(.5px) scale(.986); box-shadow: 0 1px 3px rgba(20, 30, 55, .08); transition-duration: .07s; transition-timing-function: cubic-bezier(.2, 0, .4, 1); }
+.snippet-card:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(20, 30, 55, .08); }
+.snippet-card:active { transform: translateY(.5px) scale(.988); box-shadow: 0 1px 3px rgba(20, 30, 55, .06); transition-duration: .07s; transition-timing-function: cubic-bezier(.2, 0, .4, 1); }
+.newtab-action:hover, .newtab-host:hover, .theme-card:hover { transform: translateY(-1px); }
+.newtab-action:active, .newtab-host:active, .theme-card:active, .a-host:active, .sftp-target:active {
+  transform: translateY(.5px) scale(.986);
+  transition-duration: .07s;
+  transition-timing-function: cubic-bezier(.2, 0, .4, 1);
+}
+.menu button:active, .split-item:active, .notif-item:active, .pal-item:active {
+  transform: scale(.984);
+  transition-duration: .06s;
+  transition-timing-function: cubic-bezier(.2, 0, .4, 1);
+}
+
+@keyframes view-swap-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes sec-rise-in { from { opacity: .4; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes modal-bg-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modal-pop-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes drawer-slide-in { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes sheet-up-in { from { opacity: 0; transform: translateY(34px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pal-drop-in { from { opacity: 0; transform: translateY(-10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes menu-pop-in { from { opacity: 0; transform: translateY(-5px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes start-pop-in { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes rfs-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: scale(1); } }
+@keyframes rfs-bar-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
 @media (prefers-reduced-motion: reduce) {
-  .connect-enter, .connect-log, .connect-node-start .ic, .connect-progress-fill, .connect-node-end, .view-layer-out, .term-view.view-enter, .newtab-view, .workspace-enter .pane, .pane.focus-pulse::after { animation: none; }
+  .connect-enter, .connect-log, .connect-node-start .ic, .connect-progress-fill, .connect-node-end, .view-layer-out, .term-view.view-enter .term-scroll, .newtab-view, .workspace-enter .pane, .pane.focus-pulse::after,
+  .view-swap-enter, .sec-enter, .remote-fs-root.rfs-enter, .remote-fs-root.rfs-enter .remote-fs-bar, .modal-root, .modal, .drawer, .pal-box, .notif-panel, .menu, .start-menu, .toast { animation: none !important; }
   .connect-progress-fill { transform: scaleX(1); }
   .connect-node-end { background: var(--blue); color: #fff; }
   .view-layer-out { display: none; }
-  .pane { transition: none; }
-  .tab-actions { transition: none; }
+  .pane, .tab-actions, .pane-head .tbtn, .sftp-target, .connect-stepper-fill, .connect-step-node, .split-toggle .ic, .split-menu,
+  .btn, .tbtn, .chip, .mode-switch button, .auth-seg-btn, .clip-dir-btn, .split-main, .split-toggle, .side-item, .account-chip, .tab, .tab-add, .icon-btn, .modal-x, .sftp-pick-clear, .float-eye, .vk, .p-nav button, .a-fab,
+  .newtab-action, .newtab-host, .snippet-card, .host-card, .a-host, .theme-card, .menu button, .split-item, .notif-item, .pal-item, .switch .sl, .switch .sl::before { transition: none !important; }
   [data-sftp-reset].spin svg { animation: none; }
-  .pane-head .tbtn { transition: none; }
-  .sftp-target { transition: none; }
-  .connect-stepper-fill, .connect-step-node, .split-toggle .ic, .split-menu { transition: none; animation: none; }
 }

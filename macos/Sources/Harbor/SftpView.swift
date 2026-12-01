@@ -1709,7 +1709,8 @@ extension SftpKit.SortKey {
 }
 
 /// prototype .menu button：左对齐 13px，radius 7 hover，red/disabled 变体。
-private final class MenuItem: NSButton {
+private final class MenuItem: NSButton, TactileTarget {
+    var tactileStyle:TactileStyle { .row }
     var fire: (() -> Void)?
     private var hovered = false
     private let enabled_: Bool
@@ -1762,7 +1763,8 @@ private final class MenuItem: NSButton {
 }
 
 /// prototype .select-host-item：radius 10，hover 浅灰底。
-final class HostItem: NSButton {
+final class HostItem: NSButton, TactileTarget {
+    var tactileStyle:TactileStyle { .target }
     private var hovered = false
     init() {
         super.init(frame: .zero)

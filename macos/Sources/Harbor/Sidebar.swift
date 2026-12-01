@@ -109,7 +109,7 @@ final class SideItem: NSView {
     static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
     static var rowHeight: CGFloat { max(20,lineHeight)+18 }
     static let iconSize: CGFloat = 17, iconStroke: CGFloat = 1.85
-    static let transitionDuration: TimeInterval = 0.14
+    static let transitionDuration: TimeInterval = 0.16
     var backgroundColor: NSColor? { isOn ? Theme.sidebarAct.color : hovered ? Theme.hover.color : nil }
     var iconColor: NSColor { isOn ? Theme.blue.color : hovered ? Theme.text.color : Theme.isDark ? Theme.text2.color : Theme.RGBA(0x6b7688).color }
     var iconSlot: NSRect { NSRect(x: compact ? bounds.midX-10 : 12,y: bounds.midY-10,width: 20,height: 20) }

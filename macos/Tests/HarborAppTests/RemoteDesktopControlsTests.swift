@@ -48,7 +48,21 @@ final class RemoteDesktopControlsTests: XCTestCase {
         tab.moveToPopout(present:false)
         XCTAssertTrue(canvas.window === tab.popoutWindow)
         XCTAssertFalse(canvas.isDescendant(of:tab.view))
+        let popout = try XCTUnwrap(tab.popoutWindow)
+        // A presentation-only fixture has no connected remote desktop. Expose
+        // its content solely to exercise the native fullscreen delegate event.
+        popout.contentView?.isHidden = false
+        popout.orderFrontRegardless()
+        XCTAssertNil(popout.contentView?.layer?.animation(forKey:"harbor-remote-fullscreen"))
+        popout.windowDidEnterFullScreen(Notification(name:NSWindow.didEnterFullScreenNotification,object:popout))
+        let entrance = try XCTUnwrap(popout.contentView?.layer?.animation(forKey:"harbor-remote-fullscreen"))
+        XCTAssertEqual(entrance.duration,0.24)
+        let bar = try XCTUnwrap(descendants(popout.contentView!).first { $0.layer?.animation(forKey:"harbor-remote-bar") != nil })
+        let delayed = try XCTUnwrap(bar.layer?.animation(forKey:"harbor-remote-bar") as? CAAnimationGroup)
+        XCTAssertEqual(delayed.duration,0.32)
+        XCTAssertEqual(delayed.animations?.first?.beginTime,0.04)
         tab.restoreFromPopout(activate:false)
+        XCTAssertNil(popout.onEnterFullscreen)
         XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
         XCTAssertTrue(canvas.isDescendant(of:tab.view))
         tab.moveToPopout(present:false)
