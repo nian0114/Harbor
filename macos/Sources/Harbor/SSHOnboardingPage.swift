@@ -29,7 +29,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let passwordButton = SSHFlowButton(L("密码"),kind:.segment,glyph:"lock")
     private let keyButton = SSHFlowButton(L("公钥"),kind:.segment,glyph:"key")
     private let closeButton = SSHFlowButton(L("关闭")), editButton = SSHFlowButton(L("编辑"))
-    private let split = NSView(), divider = NSView()
+    private let split = NSView(), splitSurface = NSView(), divider = NSView()
     private let submitButton = SSHFlowButton(L("继续并保存"),kind:.primary)
     private let moreButton = SSHFlowButton(L("更多连接选项"),kind:.primary,glyph:"chevDown")
     private let continueButton = SSHFlowButton(L("仅本次继续"),kind:.menu)
@@ -81,9 +81,15 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         segments.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xe3e7ed)).color.cgColor }
         segments.addSubview(passwordButton); segments.addSubview(keyButton)
         [closeButton,editButton,split].forEach { actions.addSubview($0) }
-        split.wantsLayer = true; split.layer?.cornerRadius = 9; split.layer?.masksToBounds = true; split.layer?.hbBg = "blue"
-        split.addSubview(submitButton); split.addSubview(moreButton)
-        divider.wantsLayer = true; divider.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.28).cgColor; split.addSubview(divider)
+        split.wantsLayer = true; split.layer?.cornerRadius = 9; split.layer?.masksToBounds = false
+        if #available(macOS 14, *) { split.clipsToBounds = false }
+        let splitShadow = NSShadow(); splitShadow.shadowColor = Theme.blue.color.withAlphaComponent(0.24)
+        splitShadow.shadowBlurRadius = 1; splitShadow.shadowOffset = NSSize(width:0,height:-1); split.shadow = splitShadow
+        splitSurface.wantsLayer = true; splitSurface.layer?.cornerRadius = 9; splitSurface.layer?.masksToBounds = true; splitSurface.layer?.hbBg = "blue"
+        split.addSubview(splitSurface)
+        submitButton.joinsSplit = true; moreButton.joinsSplit = true
+        splitSurface.addSubview(submitButton); splitSurface.addSubview(moreButton)
+        divider.wantsLayer = true; divider.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.28).cgColor; splitSurface.addSubview(divider)
         moreButton.text = ""; moreButton.setAccessibilityLabel(L("更多连接选项")); moreButton.toolTip = L("更多连接选项")
         splitMenu.addSubview(continueButton); splitMenu.isHidden = true
         trustBox.wantsLayer = true; trustBox.layer?.cornerRadius = 10; trustBox.layer?.hbBg = "tableHead"
@@ -377,6 +383,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         actions.frame = NSRect(x:x,y:bottom+24,width:column,height:wrapped ? 82 : 36)
         closeButton.frame = NSRect(x:0,y:wrapped ? 46 : 0,width:closeButton.measuredWidth,height:36)
         split.frame = NSRect(x:max(0,column-splitWidth),y:0,width:min(column,splitWidth),height:36)
+        splitSurface.frame = split.bounds
+        split.layer?.shadowPath = CGPath(roundedRect:split.bounds,cornerWidth:9,cornerHeight:9,transform:nil)
         submitButton.frame = NSRect(x:0,y:0,width:submitButton.measuredWidth,height:36)
         moreButton.frame = NSRect(x:submitButton.measuredWidth,y:0,width:32,height:36)
         divider.frame = NSRect(x:submitButton.measuredWidth,y:0,width:1,height:36)
