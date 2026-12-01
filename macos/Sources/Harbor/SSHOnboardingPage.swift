@@ -111,7 +111,10 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         keyButton.onArrow = { [weak self] in self?.setMethod("password"); self?.window?.makeFirstResponder(self?.passwordButton) }
         logToggle.fire = { [weak self] in
             guard let self else { return }; self.logHidden.toggle(); self.refresh()
-            if !self.logHidden { ViewEntrance.show(self.logBox,duration:0.32,offset:8) }
+            if !self.logHidden {
+                ViewEntrance.show(self.logBox,duration:0.32,offset:8,
+                                  timingFunction:CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1))
+            }
         }
         detailsButton.fire = { [weak self] in guard let self else { return }; self.detailsOpen.toggle(); self.refresh() }
         keyPicker.target = self; keyPicker.action = #selector(keySelected)
@@ -386,9 +389,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if !detailsButton.isHidden { detailsButton.frame = NSRect(x:x,y:bottom+4,width:detailsButton.measuredWidth,height:28); bottom += 32 }
         if !detailsLabel.isHidden { let height = textHeight(detailsLabel,width:column); detailsLabel.frame = detailsLabel.frame(forAlignmentRect:NSRect(x:x,y:bottom+4,width:column,height:height)); bottom += height+4 }
         if !logBox.isHidden {
-            let height = textHeight(logLabel,width:column-32)
-            logBox.frame = NSRect(x:x,y:bottom+26,width:column,height:height+28)
-            logLabel.frame = logLabel.frame(forAlignmentRect:NSRect(x:16,y:14,width:column-32,height:height)); bottom = logBox.frame.maxY
+            let height = textHeight(logLabel,width:column-34)
+            logBox.frame = NSRect(x:x,y:bottom+26,width:column,height:height+30)
+            logLabel.frame = logLabel.frame(forAlignmentRect:NSRect(x:17,y:15,width:column-34,height:height)); bottom = logBox.frame.maxY
         }
         let menuWidth = max(112,continueButton.measuredWidth+12), menuHeight = continueButton.menuHeight
         splitMenu.frame = NSRect(x:x+column-menuWidth,y:actions.frame.maxY+6,width:menuWidth,height:menuHeight+12)

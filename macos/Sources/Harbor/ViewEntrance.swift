@@ -54,7 +54,8 @@ enum ViewEntrance {
         return CATransform3DScale(CATransform3DMakeTranslation(x,y,0),scale,scale,1)
     }
     static func show(_ view:NSView,duration:TimeInterval,offset:CGFloat = 0,scale:CGFloat = 1,delay:TimeInterval = 0,
-                     fromOpacity:Float = 0,origin:CGPoint = CGPoint(x:0.5,y:0.5),key:String = "harbor-entrance") {
+                     fromOpacity:Float = 0,origin:CGPoint = CGPoint(x:0.5,y:0.5),key:String = "harbor-entrance",
+                     timingFunction:CAMediaTimingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)) {
         view.layer?.removeAnimation(forKey:key)
         guard let window = view.window,window.isVisible,!view.isHiddenOrHasHiddenAncestor,!reduceMotion else { return }
         view.wantsLayer = true
@@ -66,7 +67,7 @@ enum ViewEntrance {
         movement.toValue = CATransform3DIdentity
         let group = CAAnimationGroup(); group.animations = [opacity,movement]
         group.duration = duration; group.fillMode = .backwards
-        group.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
+        group.timingFunction = timingFunction
         if delay > 0 {
             // Relative group time starts at transaction commit. First layout
             // must not spend the entrance budget before a frame is rendered.

@@ -37,6 +37,17 @@ final class SSHConnectionProgress: NSView {
     private func refresh() {
         let oldEndColor = nodes[1].layer?.presentation()?.backgroundColor ?? nodes[1].layer?.backgroundColor
         let complete = current == 4 && !failed
+        nodes[1].layer?.removeAnimation(forKey:"harbor-node")
+        if let image = nodes[1].subviews.first as? NSImageView {
+            image.layer?.removeAnimation(forKey:"harbor-node-glyph")
+            image.wantsLayer = true
+            image.image = hbIcon("terminal",size:17,tint:complete ? .white : Theme.RGBA(0x687486).color)
+            if complete,window?.isVisible == true,!ViewEntrance.reduceMotion {
+                let fade = CATransition(); fade.type = .fade; fade.duration = 0.18
+                fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+                ViewEntrance.add(fade,to:image.layer!,key:"harbor-node-glyph")
+            }
+        }
         nodes[0].layer?.hbBgResolver = { [weak self] in (self?.failed == true ? Theme.red : Theme.blue).color.cgColor }
         nodes[1].layer?.hbBgResolver = { [weak self] in (self?.current == 4 && self?.failed == false ? Theme.blue : Theme.RGBA(0xd5dbe3)).color.cgColor }
         nodes[0].layer?.shadowColor = Theme.blue.color.cgColor
@@ -105,6 +116,7 @@ final class SSHConnectionPage: NSScrollView {
         actions.frame = NSRect(x: 0, y: 132, width: 430, height: 32)
         [header, progress, logCard, actions].forEach { content.addSubview($0) }
         logCard.wantsLayer = true; logCard.layer?.hbBg = "subtle"; logCard.layer?.cornerRadius = 10
+        logCard.layer?.borderWidth = 1; logCard.layer?.hbBorder = "line"
         logCard.setAccessibilityIdentifier("conn-log-card")
         actions.setAccessibilityIdentifier("conn-actions")
         header.setAccessibilityIdentifier("conn-header")
@@ -143,10 +155,10 @@ final class SSHConnectionPage: NSScrollView {
         actions.frame = NSRect(x:x,y:256,width:column,height:32)
         var bottom: CGFloat = actions.frame.maxY
         if !logCard.isHidden {
-            let textWidth = max(1,column-32)
+            let textWidth = max(1,column-34)
             let height = lines.length == 0 ? 0 : ceil(lines.boundingRect(with:NSSize(width:textWidth,height:.greatestFiniteMagnitude),options:[.usesLineFragmentOrigin,.usesFontLeading]).height)
-            logCard.frame = NSRect(x:x,y:bottom+26,width:column,height:height+28)
-            logLabel.frame = logLabel.frame(forAlignmentRect:NSRect(x:16,y:14,width:textWidth,height:height))
+            logCard.frame = NSRect(x:x,y:bottom+26,width:column,height:height+30)
+            logLabel.frame = logLabel.frame(forAlignmentRect:NSRect(x:17,y:15,width:textWidth,height:height))
             bottom = logCard.frame.maxY
         }
         if let errorCard {
@@ -155,6 +167,6 @@ final class SSHConnectionPage: NSScrollView {
             errorCard.frame = NSRect(x:x,y:bottom+12,width:column,height:errorCard.fittingSize.height)
             bottom = errorCard.frame.maxY
         }
-        content.setFrameSize(NSSize(width: width, height: max(contentSize.height, bottom + 18)))
+        content.setFrameSize(NSSize(width: width, height: max(contentSize.height, bottom + 32)))
     }
 }
