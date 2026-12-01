@@ -44,11 +44,8 @@ cp "$BIN" "$APP/Contents/MacOS/Harbor"
 
 # 3.1 图标：同一 linux SVG → icns + 菜单栏模板 PNG（IconGen 纯 AppKit
 # 工具，debug/native 构建即可，不进包体链接）。
-ICONBIN=$(swift build --product IconGen --show-bin-path 2>/dev/null)/IconGen
-if [ ! -x "$ICONBIN" ]; then
-    swift build --product IconGen >/dev/null
-    ICONBIN=$(swift build --product IconGen --show-bin-path)/IconGen
-fi
+swift build --product IconGen >/dev/null
+ICONBIN=$(swift build --product IconGen --show-bin-path)/IconGen
 "$ICONBIN" \
     "$SRC/linux/data/icons/hicolor/scalable/apps/dev.harbor.Harbor.svg" \
     "$APP/Contents/Resources"
