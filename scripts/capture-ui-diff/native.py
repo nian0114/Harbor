@@ -47,14 +47,14 @@ MAC = {
     43: section(3, "seed-snippet", "click snip-edit-{snippet}", "wait-dialog snip-edit", sheet=True),
     44: section(4, "ui-click id=known-more", "ui-click text=从文件导入…", "wait-open-panel"),
     46: (*SSH_LOG, "verify-log-export", "click logs-csv", "wait-save-panel"),
-    47: ("seed-hosts", "tab-sel 1", "wait-view HostItem"),
+    47: ("seed-hosts", "tab-sel 1", "wait-view SftpHostRow"),
     49: (*SFTP, "local-pane 0 left", "local-pane 1 right"),
     54: (*SFTP, "ssh-fixture-target", "seed-target-options", "tab-sel 1", "local-pane 0 left",
          "select-note", "sftp-op 0 copy", "wait-dialog sftp-target", "sheet"),
     50: (*SFTP, "local-pane 0 left", "sftp-hidden 0 off", "filter-ui"),
     51: (*SFTP, "local-pane 0 left", "select-note", "sftp-op 0 rename", "sheet"),
     52: (*SFTP, "local-pane 0 left", "select-note"),
-    53: ("seed-hosts", *SFTP, "local-pane 0 left", "wait-view HostItem", f"sftp-filter 0 {NO_MATCH}"),
+    53: ("seed-hosts", *SFTP, "local-pane 0 left", "wait-view SftpHostRow", f"sftp-filter 0 {NO_MATCH}"),
     56: (*SFTP, "local-pane 0 left", "local-pane 1 right", "select-note", "sftp-op 0 copy", "wait-transfer"),
     62: section(7),
     63: ("set theme light", *section(7)),
@@ -1981,7 +1981,11 @@ def verify_mac_modal_geometry(n, dev):
 def verify_mac_empty_states(n, dev):
     """Inspect real empty views, retaining narrow/theme samples for review."""
     from PIL import Image
-    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    root = Path(__file__).resolve().parents[2]
+    out = root / '.shots/ui-fixes-macos/macos'
+    destination = getattr(dev, 'capture_output', None)
+    if n in (47,53) and destination is not None and Path(destination).resolve().is_relative_to(root/'.shots'):
+        out = Path(destination).parent
     out.mkdir(parents=True, exist_ok=True)
     key = f'SM-{n:02}'
     info = lambda selector: json.loads(dev('ui-info ' + selector))
@@ -2011,9 +2015,9 @@ def verify_mac_empty_states(n, dev):
                 raise RuntimeError('Seeded SSH choices did not refresh in the real selector')
             for hint in hints:
                 side = hint['id'][-1]
-                hosts = rect(info('id=sftp-hostlist-' + side)[0]); text = rect(hint)
-                if hint['fontSize'] != 14 or abs(hosts[1]-text[1]-text[3]-20) > 1:
-                    raise RuntimeError('SFTP hint must follow the list with 20pt padding: ' + str(state))
+                text = rect(hint)
+                if hint['fontSize'] != 11.5 or text[1] < 7 or text[1]+text[3] > 36:
+                    raise RuntimeError('SFTP compact hint must stay in the fixed bottom strip: ' + str(state))
             if not hints: raise RuntimeError('Missing SFTP selection hint')
             if n == 53:
                 state['file_empty'] = info('id=sftp-file-empty-0')
@@ -2048,7 +2052,7 @@ def verify_mac_empty_states(n, dev):
             if image.size != size: image = image.resize(size, Image.Resampling.LANCZOS)
         image.save(path)
         evidence['samples'].append({'name': name, 'state': state,
-            'screenshot': str(path.relative_to(out.parents[2]))})
+            'screenshot': str(path.relative_to(root))})
 
     evidence['initial'] = inspect()
     if n in (6, 47, 70, 102):

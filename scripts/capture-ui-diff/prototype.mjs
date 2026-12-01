@@ -173,7 +173,7 @@ try {
       })()`,frameContext) : undefined;
       const sftp = request.inspectSftp ? await evaluate(`(() => {
         const describe=el=>{const c=getComputedStyle(el),r=el.getBoundingClientRect();return {text:el.textContent.trim().slice(0,180),frame:[r.x,r.y,r.width,r.height],font:c.fontFamily,size:c.fontSize,weight:c.fontWeight,lineHeight:c.lineHeight,color:c.color,background:c.backgroundColor,radius:c.borderRadius,padding:c.padding,gap:c.gap,borderTop:c.borderTopWidth,borderRight:c.borderRightWidth};};
-        const selectors=['.sftp-head','.select-host-list','.select-host-item','.select-host-item .os-ico','.select-host-item .h-name','.select-host-item .h-sub','.connect-head','.connect-head .h-name','.connect-head .h-sub','.connect-log','.crumbs','.crumb','.navbtn','.filetable th','#xferBar','.xfer-head','.xfer','.x-name','.x-dir','.x-pct','.x-track','.modal','.modal .field label','.modal input'];
+        const selectors=['.sftp-pick-search','.sftp-pick-count','.sftp-pick-cols','.sftp-target','.sftp-target-ico','.sftp-target-name','.sftp-target-sub','.sftp-pick-hint','.sftp-head','.select-host-list','.select-host-item','.select-host-item .os-ico','.select-host-item .h-name','.select-host-item .h-sub','.connect-head','.connect-head .h-name','.connect-head .h-sub','.connect-log','.crumbs','.crumb','.navbtn','.filetable th','#xferBar','.xfer-head','.xfer','.x-name','.x-dir','.x-pct','.x-track','.modal','.modal .field label','.modal input'];
         return Object.fromEntries(selectors.map(key=>[key,[...document.querySelectorAll(key)].map(describe)]));
       })()`,frameContext) : undefined;
       const watch = request.inspectWatch ? await evaluate(`(() => {

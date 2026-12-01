@@ -7008,3 +7008,39 @@ msgstr "Format: user@host[:port] or ssh user@host[:port]"
 
 msgid "系统默认（等宽）"
 msgstr "System Default (Monospaced)"
+
+#: macos/Sources/Harbor/SftpHostPicker.swift
+msgid "搜索主机 / 用户 / 分组…"
+msgstr "Search hosts / users / groups…"
+
+#: macos/Sources/Harbor/SftpHostPicker.swift
+msgid "清除过滤"
+msgstr "Clear filter"
+
+#: macos/Sources/Harbor/SftpHostPicker.swift
+msgid "选择两端后可双栏互传 · 双击文件开始传输"
+msgstr "Select both endpoints to transfer between panes · Double-click a file to transfer"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "正在打开本地文件系统…"
+msgstr "Opening local filesystem…"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "SFTP 已重置：双栏回到选择主机，进行中传输已取消"
+msgstr "SFTP reset: both panes returned to host selection; active transfers cancelled"
+
+#: macos/Sources/Harbor/SftpView.swift
+msgid "SFTP 已重置：双栏回到选择主机"
+msgstr "SFTP reset: both panes returned to host selection"
+
+#: macos/Sources/Harbor/TabStrip.swift
+msgid "重置 SFTP"
+msgstr "Reset SFTP"
+
+#: macos/Sources/Harbor/TabStrip.swift
+msgid "重置 SFTP：双栏回到选择主机"
+msgstr "Reset SFTP: return both panes to host selection"
+
+#: macos/Sources/Harbor/SftpHostPicker.swift
+msgid "试试 IP、用户名或分组"
+msgstr "Try an IP address, username or group"

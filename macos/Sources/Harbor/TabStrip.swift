@@ -28,6 +28,7 @@ final class TabStrip: NSView {
     static let titleFont = NSFont.systemFont(ofSize: 13)
     private func isTerminal(_ tab: TermTab) -> Bool { tab is WsTab || tab is SSHTab }
     private func actions(_ index: Int) -> [String] {
+        if tabs[index] is SFTPTab { return ["sftp-reset"] }
         guard index == selected, let workspace = tabs[index] as? WsTab,
               workspace.ws.paneCount == 1, let leaf = workspace.ws.focusedLeaf, leaf.session != nil else { return [] }
         return (leaf.wsDead ? ["reconnect"] : []) + ["watch", "share"]
@@ -136,6 +137,10 @@ final class TabStrip: NSView {
     }
     fileprivate func close(_ id: UUID) { if let index = tabs.firstIndex(where: { $0.id == id }) { onClose?(index) } }
     fileprivate func perform(_ action: String, for id: UUID) {
+        if action == "sftp-reset", let tab = tabs.first(where: { $0.id == id }) as? SFTPTab {
+            tab.sftp.reset(feedbackIn: self)
+            return
+        }
         guard let index = tabs.firstIndex(where: { $0.id == id }), index == selected,
               let ws = tabs[index] as? WsTab, ws.ws.paneCount == 1, let leaf = ws.ws.focusedLeaf else { return }
         switch action {
@@ -244,9 +249,10 @@ private final class TabCell: NSButton {
         if actionNames != actions {
             actionButtons.forEach { $0.removeFromSuperview() }; actionButtons = []; actionNames = actions
             for name in actions {
-                let label = name == "watch" ? L("会话监控") : name == "share" ? L("共享 Console") : L("重新连接")
+                let label = name == "sftp-reset" ? L("重置 SFTP") : name == "watch" ? L("会话监控") : name == "share" ? L("共享 Console") : L("重新连接")
                 let button = SessionTabButton(icon: name == "watch" ? "eye" : name == "share" ? "broadcast" : "refresh", label: label)
                 button.setAccessibilityIdentifier("tab-"+name+"-"+tab.id.uuidString)
+                if name == "sftp-reset" { button.toolTip = L("重置 SFTP：双栏回到选择主机") }
                 button.fire = { [weak self] in guard let self else { return }; self.strip?.perform(name,for:self.tab.id) }
                 addSubview(button); actionButtons.append(button)
             }
@@ -320,21 +326,49 @@ private final class SessionTabButton: NSButton {
     var on = false { didSet { needsDisplay = true } }
     var shared = false { didSet { needsDisplay = true } }
     private let glyph: String
+    private let resetGlyph = CALayer()
     private var hovering = false
     init(icon: String, label: String) {
         glyph = icon; super.init(frame:.zero)
         title = ""; isBordered = false; wantsLayer = true; target = self; action = #selector(activate)
+        resetGlyph.anchorPoint = NSPoint(x: 0.5, y: 0.5)
+        resetGlyph.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        resetGlyph.isHidden = true; layer?.addSublayer(resetGlyph)
         toolTip = label; setAccessibilityLabel(label)
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
     }
     required init?(coder: NSCoder) { nil }
-    @objc private func activate() { fire?() }
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.command,.control,.option]).isEmpty,
+           [36,76,49].contains(event.keyCode) { performClick(nil) }
+        else { super.keyDown(with: event) }
+    }
+    @objc private func activate() {
+        fire?()
+        if accessibilityIdentifier().hasPrefix("tab-sftp-reset-"), !ViewEntrance.reduceMotion {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0; spin.toValue = -2 * Double.pi; spin.duration = 0.45
+            spin.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
+            ViewEntrance.add(spin, to: resetGlyph, key: "sftp-reset-spin")
+        }
+    }
+    override func layout() {
+        super.layout()
+        resetGlyph.bounds = NSRect(x: 0, y: 0, width: 14, height: 14)
+        resetGlyph.position = NSPoint(x: bounds.midX, y: bounds.midY)
+        resetGlyph.contentsScale = window?.backingScaleFactor ?? 1
+    }
     override func mouseEntered(with event:NSEvent) { hovering = true; needsDisplay = true }
     override func mouseExited(with event:NSEvent) { hovering = false; needsDisplay = true }
     override func draw(_ dirtyRect:NSRect) {
         let background = shared ? Theme.RGBA(0x1d4d7d,0.55).color : on ? Theme.RGBA(0x1f5c33,0.55).color : hovering ? NSColor.white.withAlphaComponent(0.1) : .clear
         background.setFill(); NSBezierPath(roundedRect:bounds,xRadius:5,yRadius:5).fill()
-        let color = shared ? Theme.RGBA(0x6cb8ff).color : on ? Theme.RGBA(0x7fe0a3).color : Theme.tabTermFg.color.withAlphaComponent(hovering ? 1 : 0.72)
-        hbIcon(glyph,size:14,tint:color).draw(in:bounds.insetBy(dx:5,dy:5))
+        let base = accessibilityIdentifier().hasPrefix("tab-sftp-reset-") ? Theme.titlebarText : Theme.tabTermFg
+        let color = shared ? Theme.RGBA(0x6cb8ff).color : on ? Theme.RGBA(0x7fe0a3).color : base.color.withAlphaComponent(hovering ? 1 : 0.72)
+        let image = hbIcon(glyph,size:14,tint:color)
+        if accessibilityIdentifier().hasPrefix("tab-sftp-reset-") {
+            resetGlyph.isHidden = false
+            resetGlyph.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        } else { image.draw(in:bounds.insetBy(dx:5,dy:5)) }
     }
 }

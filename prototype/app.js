@@ -670,6 +670,8 @@ function renderTabstrip() {
       ${sess.ended ? `<button class="tab-action" type="button" title="重新连接" aria-label="重新连接" onclick="event.stopPropagation();A.reconnect('${t.id}')">${I("refresh", "sm")}</button>` : ""}
       <button class="tab-action ${sess.watch ? "on" : ""}" type="button" title="会话监控" aria-label="会话监控" onclick="event.stopPropagation();A.watchModal('${sess.id}','${t.id}')">${I("eye", "sm")}</button>
       <button class="tab-action ${sess.shared ? "share-on" : ""}" type="button" title="共享 Console" aria-label="共享 Console" onclick="event.stopPropagation();A.openShareModal('${t.id}')">${I("broadcast", "sm")}</button>
+    </span>` : t.type === "sftp" ? `<span class="tab-actions">
+      <button class="tab-action" type="button" data-sftp-reset title="重置 SFTP：双栏回到选择主机" aria-label="重置 SFTP" onclick="event.stopPropagation();A.sftpReset()">${I("refresh", "sm")}</button>
     </span>` : "";
     return `<div class="tab ${isTerm ? "term" : ""} ${active ? "active" : ""}" data-tab-id="${t.id}" tabindex="0" onclick="A.switchTab('${t.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();A.switchTab('${t.id}')}">
       <span class="t-ico">${t.icon || I("server")}</span><span class="tab-label">${esc(t.title)}</span>
@@ -1244,6 +1246,7 @@ const SUBFILES = [
 ];
 
 function ensureSftp() {
+  if (!S.sftp.pickFilter) S.sftp.pickFilter = { left: "", right: "" };
   if (S.sftp.files) return;
   S.sftp.files = { left: FILES.map((f) => f.slice()), right: FILES.map((f) => f.slice()) };
   S.sftp.sub = { left: SUBFILES.map((f) => f.slice()), right: SUBFILES.map((f) => f.slice()) };
@@ -1357,13 +1360,26 @@ function sftpConnectPanel(p) {
 }
 
 function sftpSelectHost(side) {
-  return `<div class="sftp-head"><b style="font-size:13.5px">Select Host · ${side === "left" ? "左栏" : "右栏"}</b><span class="spacer"></span>
-      <button class="btn primary sm" onclick="A.sftpPick('${side}','local')">${I("laptop", "sm")} Local</button></div>
-    <div class="select-host-list">
-      ${S.hosts.filter((h) => h.type === "ssh").map((h) => `<div class="select-host-item" onclick="A.sftpPick('${side}','${h.id}')">
-        <div class="os-ico ${h.os}">${osIco[h.os]}</div><div><div class="h-name">${h.name}</div><div class="h-sub">ssh, ${h.user}</div></div></div>`).join("")}
+  ensureSftp();
+  const q = S.sftp.pickFilter[side].trim().toLowerCase();
+  const targets = [
+    { id: "local", name: "Local · /Users/nian", sub: "本机文件系统", os: "local", tag: "本地", ico: osIco.local },
+    ...S.hosts.filter((h) => h.type === "ssh").map((h) => ({ id: h.id, name: h.name, sub: `ssh · ${h.user}@${h.name}:${h.port}`, os: h.os, tag: h.group, ico: osIco[h.os] })),
+  ];
+  const visible = targets.filter((t) => !q || `${t.name} ${t.sub} ${t.tag || ""}`.toLowerCase().includes(q));
+  return `<div class="sftp-pick">
+    <div class="sftp-head sftp-pick-head"><div class="sftp-pick-ico">${I("plus", "sm")}</div><b>选择主机 · ${side === "left" ? "左栏" : "右栏"}</b><span class="spacer"></span></div>
+    <div class="sftp-pick-search">${I("search", "md")}<input type="text" name="sftp-pick-${side}" data-filt="sftp-pick-${side}" placeholder="搜索主机 / 用户 / 分组…" value="${esc(S.sftp.pickFilter[side])}" oninput="A.sftpPickFilter('${side}',this.value)"><span class="sftp-pick-count">${visible.length}/${targets.length}</span>${q ? `<button class="sftp-pick-clear" title="清除过滤" onclick="A.sftpPickFilter('${side}','')">${I("x", "sm")}</button>` : ""}</div>
+    <div class="sftp-pick-cols"><span>主机</span><span>分组</span></div>
+    <div class="sftp-target-list">
+      ${visible.map((t) => `<div class="sftp-target" role="button" tabindex="0" onclick="A.sftpPick('${side}','${t.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();A.sftpPick('${side}','${t.id}')}">
+        <div class="os-ico ${t.os} sftp-target-ico">${t.ico}</div>
+        <div class="sftp-target-meta"><span class="sftp-target-name">${esc(t.name)}</span><span class="sftp-target-sub">${esc(t.sub)}</span></div>
+        ${t.tag ? `<span class="tag">${esc(t.tag)}</span>` : ""}<span class="sftp-target-arrow">${I("chev", "sm")}</span></div>`).join("")}
+      ${visible.length === 0 ? `<div class="sftp-pick-empty">${I("search", "sm")} 没有匹配的主机<br><span>试试 IP、用户名或分组</span><button class="btn sm ghost" onclick="A.sftpPickFilter('${side}','')">清除过滤</button></div>` : ""}
     </div>
-    <div class="sftp-empty" style="flex:0;padding:20px"><div class="e-sub">选择两端后可双栏互传（远端↔远端 / 远端↔本地）· 双击文件即开始传输</div></div>`;
+    <div class="sftp-pick-hint">${I("info", "sm")} 选择两端后可双栏互传 · 双击文件开始传输</div>
+  </div>`;
 }
 
 function sftpBrowser(host, side) {
@@ -1410,7 +1426,7 @@ function renderAndroid() {
   } else if (tab.type === "sftp") {
     const pane = S.sftp.pending && S.sftp.pending.side === "left" ? sftpConnectPanel(S.sftp.pending)
       : S.sftp.left ? sftpBrowser(S.sftp.left, "left") : sftpSelectHost("left");
-    body.innerHTML = aBar("SFTP", { back: true, actions: bellAction() }) +
+    body.innerHTML = aBar("SFTP", { back: true, actions: `<button class="icon-btn" data-sftp-reset onclick="A.sftpReset()" title="重置 SFTP">${I("refresh", "md")}</button>` + bellAction() }) +
       `<div class="a-scroll" style="padding:0;display:flex;flex-direction:column">${pane}<div id="xferBar">${xferBarHTML()}</div></div>`;
   } else if (tab.type === "new") {
     body.innerHTML = aBar("新标签页", { actions: bellAction() }) + `<div class="a-scroll" style="padding:0">${newTabView()}</div>`;
@@ -1937,6 +1953,22 @@ window.A = {
     S.sftp.pending = null;
     render();
   },
+  sftpReset() {
+    if (S.sftp.pending) S.sftp.pending.timers.forEach(clearTimeout);
+    const running = S.transfers.some((t) => t.state === "run");
+    S.transfers.forEach((t) => clearInterval(t.timer));
+    S.transfers = [];
+    S.sftp = { left: null, right: null, selected: null, pending: null, showLog: true };
+    ensureSftp();
+    renderXfer();
+    render();
+    const btn = document.querySelector("[data-sftp-reset]");
+    if (btn && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      btn.classList.add("spin");
+      setTimeout(() => btn.classList.remove("spin"), 460);
+    }
+    toastInfo(running ? "SFTP 已重置：双栏回到选择主机，进行中传输已取消" : "SFTP 已重置：双栏回到选择主机");
+  },
   sftpHideLog() { S.sftp.showLog = !S.sftp.showLog; render(); },
   sftpStartOver() { A.sftpCancelPending(); A.sftpPick("left", "h2"); },
   sftpSelect(key) {
@@ -1983,6 +2015,7 @@ window.A = {
     if (i) i.focus();
   },
   sftpFilter(side, v) { S.sftp.filter[side] = v; renderKeepFocus(); },
+  sftpPickFilter(side, v) { ensureSftp(); S.sftp.pickFilter[side] = v; renderKeepFocus(); },
   sftpActions(ev, side) {
     ev.stopPropagation();
     ensureSftp();
@@ -2162,7 +2195,8 @@ function renderKeepFocus() {
   }
   render();
   if (key) {
-    const el = document.querySelector(key);
+    const scope = isAndroid() ? $("#phone") : $("#window");
+    const el = scope?.querySelector(key) || document.querySelector(key);
     if (el) { el.focus(); if (sel && el.setSelectionRange) { try { el.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
   }
 }

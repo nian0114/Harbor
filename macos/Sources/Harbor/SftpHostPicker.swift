@@ -1,0 +1,264 @@
+import AppKit
+import HarborKit
+
+/// The unconnected pane shares the browser's 54/40/25pt header slots and
+/// 32pt row pitch. Filtering rebuilds only rows, never the native field editor.
+final class SftpHostPicker: NSView, NSTextFieldDelegate {
+    struct Target {
+        let id: String?, name: String, subtitle: String, group: String, os: String
+    }
+    let search = NSTextField()
+    let searchBox = SftpPickerSearch()
+    let scroll = NSScrollView()
+    private let document = FlippedView()
+    private let heading: NSTextField
+    private let slot = SftpPickerSlot()
+    private let columns = NSView()
+    private let hostLabel = NSTextField(labelWithString: L("主机"))
+    private let groupLabel = NSTextField(labelWithString: L("分组"))
+    private let hint = NSTextField(labelWithString: L("选择两端后可双栏互传 · 双击文件开始传输"))
+    private let hintIcon = NSImageView()
+    private let hintBox = NSView()
+    private let empty = FlippedView()
+    private let emptyTitle = NSTextField(labelWithString: L("没有匹配的主机"))
+    private let emptyDetail = NSTextField(labelWithString: L("试试 IP、用户名或分组"))
+    private let emptyIcon = NSImageView()
+    private let emptyOutline = CAShapeLayer()
+    private let hintLine = NSView()
+    private let clearEmpty = HBtn(L("清除过滤"), sm: true)
+    private var rows: [SftpHostRow] = []
+    private var targets: [Target] = []
+    private(set) var visibleTargets: [Target] = []
+    private let side: Int
+    var onPick: ((String?) -> Void)?
+    override var isFlipped: Bool { true }
+
+    init(side: Int) {
+        self.side = side
+        heading = NSTextField(labelWithString: L("选择主机") + " · " + (side == 0 ? L("左栏") : L("右栏")))
+        super.init(frame: .zero)
+        setAccessibilityIdentifier("sftp-picker-\(side)")
+        wantsLayer = true; layer?.hbBg = "content"
+        heading.font = .systemFont(ofSize: 13.5, weight: .bold); heading.hbText = "text"
+        heading.lineBreakMode = .byTruncatingTail
+        [slot, heading, searchBox, columns, scroll, hintBox].forEach { addSubview($0) }
+        for label in [hostLabel, groupLabel] {
+            label.font = .systemFont(ofSize: 11, weight: .semibold); label.hbText = "text3"
+            columns.addSubview(label)
+        }
+        columns.setAccessibilityIdentifier("sftp-picker-columns-\(side)")
+        searchBox.setAccessibilityIdentifier("sftp-selfilterbox-\(side)")
+        search.isBordered = false; search.drawsBackground = false; search.focusRingType = .none
+        search.font = .systemFont(ofSize: 13); search.hbText = "text"
+        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机 / 用户 / 分组…"),
+            attributes: [.font: search.font!, .foregroundColor: Theme.dyn("text3")])
+        search.setAccessibilityIdentifier("sftp-selfilter-\(side)")
+        search.delegate = self; search.target = self; search.action = #selector(filterChanged)
+        searchBox.addSubview(search); searchBox.entry = search
+        searchBox.clear.setAccessibilityIdentifier("sftp-picker-clear-\(side)")
+        searchBox.count.setAccessibilityIdentifier("sftp-picker-count-\(side)")
+        searchBox.clear.target = self; searchBox.clear.action = #selector(clearFilter)
+        scroll.drawsBackground = false; scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
+        scroll.documentView = document; document.setAccessibilityIdentifier("sftp-hostlist-\(side)")
+        emptyTitle.font = .systemFont(ofSize: 12); emptyTitle.hbText = "text3"; emptyTitle.alignment = .center
+        emptyDetail.font = .systemFont(ofSize: 11.5); emptyDetail.hbText = "text3"; emptyDetail.alignment = .center
+        emptyIcon.image = hbIcon("search", size: 16, tint: Theme.dyn("text3"))
+        empty.wantsLayer = true; emptyOutline.fillColor = nil; emptyOutline.lineWidth = 1
+        emptyOutline.lineDashPattern = [4,3]; empty.layer?.addSublayer(emptyOutline)
+        [emptyIcon,emptyTitle,emptyDetail,clearEmpty].forEach { empty.addSubview($0) }
+        clearEmpty.style = .ghost; clearEmpty.usesMeasuredContent = true
+        clearEmpty.setAccessibilityIdentifier("sftp-picker-empty-clear-\(side)")
+        empty.setAccessibilityIdentifier("sftp-picker-empty-\(side)")
+        clearEmpty.onTap = { [weak self] in self?.clearFilter() }
+        document.addSubview(empty)
+        hint.font = .systemFont(ofSize: 11.5); hint.hbText = "text3"
+        hint.lineBreakMode = .byTruncatingTail; hint.toolTip = hint.stringValue
+        hint.setAccessibilityIdentifier("sftp-selection-hint-\(side)")
+        hintBox.wantsLayer = true; hintBox.layer?.hbBg = "tableHead"
+        hintIcon.image = hbIcon("info", size: 14, tint: Theme.dyn("text3"))
+        hintLine.wantsLayer = true; hintLine.layer?.hbBg = "line"
+        hintBox.addSubview(hintIcon); hintBox.addSubview(hint); hintBox.addSubview(hintLine)
+        reload()
+    }
+    required init?(coder: NSCoder) { nil }
+    func reload() {
+        let store = HostStore(); store.reload()
+        targets = [.init(id: nil, name: "Local · " + NSHomeDirectory(), subtitle: L("本机文件系统"), group: L("本地"), os: "local")]
+        targets += store.hosts.filter { HostRoutes.isSSH($0) }.map {
+            .init(id: $0.id, name: $0.label,
+                  subtitle: "ssh · \($0.user.isEmpty ? NSUserName() : $0.user)@\($0.address):\($0.port > 0 ? $0.port : 22)",
+                  group: $0.group, os: $0.os.isEmpty || $0.os == "auto" ? "generic" : $0.os)
+        }
+        filterChanged()
+    }
+    func reset() { search.stringValue = ""; reload() }
+    @objc private func clearFilter() {
+        search.stringValue = ""; filterChanged(); window?.makeFirstResponder(search)
+    }
+    @objc private func filterChanged() {
+        let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        visibleTargets = targets.filter { query.isEmpty || ($0.name + " " + $0.subtitle + " " + $0.group)
+            .range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        rows.forEach { $0.removeFromSuperview() }
+        rows = visibleTargets.map { target in
+            let row = SftpHostRow(target)
+            row.setAccessibilityIdentifier(target.id == nil ? "sftp-local-\(side)" : "sftp-host-\(side)")
+            row.identifier = target.id.map { NSUserInterfaceItemIdentifier($0) }
+            row.onTap = { [weak self] in self?.onPick?(target.id) }
+            document.addSubview(row); return row
+        }
+        searchBox.count.stringValue = "\(visibleTargets.count)/\(targets.count)"
+        searchBox.clear.isHidden = query.isEmpty
+        empty.isHidden = !rows.isEmpty
+        scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView)
+        needsLayout = true; searchBox.needsLayout = true
+    }
+    func controlTextDidChange(_ notification: Notification) { filterChanged() }
+    override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); needsLayout = true }
+    override func layout() {
+        super.layout()
+        slot.frame = NSRect(x: 16, y: 12, width: 30, height: 30)
+        layoutSingleLineField(heading, in: NSRect(x: 56, y: 0, width: max(0, bounds.width-72), height: 54))
+        searchBox.frame = NSRect(x: 0, y: 54, width: bounds.width, height: 40)
+        columns.frame = NSRect(x: 0, y: 94, width: bounds.width, height: 25)
+        layoutSingleLineField(hostLabel, in: NSRect(x: 16, y: 0, width: 100, height: 25))
+        let groupWidth = groupLabel.intrinsicContentSize.width
+        layoutSingleLineField(groupLabel, in: NSRect(x: bounds.width-38-groupWidth, y: 0, width: groupWidth, height: 25))
+        let footerHeight: CGFloat = 35
+        hintBox.frame = NSRect(x: 0, y: max(119, bounds.height-footerHeight), width: bounds.width, height: footerHeight)
+        hintLine.frame = NSRect(x:0,y:34,width:bounds.width,height:1)
+        hintIcon.frame = NSRect(x: 16, y: 12, width: 14, height: 14)
+        layoutSingleLineField(hint, in: NSRect(x: 36, y: 2, width: max(0, bounds.width-52), height: 33))
+        scroll.frame = NSRect(x: 0, y: 119, width: bounds.width, height: max(0, hintBox.frame.minY-119))
+        scroll.tile()
+        let width = scroll.contentSize.width
+        document.frame = NSRect(x: 0, y: 0, width: width, height: rows.isEmpty ? 148 : max(0, CGFloat(rows.count)*32-2+8))
+        for (index,row) in rows.enumerated() { row.frame = NSRect(x: 6, y: CGFloat(index)*32, width: max(0,width-12), height: 30) }
+        empty.frame = NSRect(x: 12, y: 4, width: max(0,width-24), height: 132)
+        emptyOutline.path = empty.bounds.width > 1 ? CGPath(roundedRect: empty.bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:10,cornerHeight:10,transform:nil) : nil
+        emptyOutline.strokeColor = Theme.dyn("line").cgColor
+        emptyIcon.frame = NSRect(x:empty.bounds.midX-8,y:22,width:16,height:16)
+        layoutSingleLineField(emptyTitle,in:NSRect(x:12,y:43,width:max(0,empty.bounds.width-24),height:16))
+        layoutSingleLineField(emptyDetail,in:NSRect(x:12,y:65,width:max(0,empty.bounds.width-24),height:14))
+        clearEmpty.frame = NSRect(x:(empty.bounds.width-clearEmpty.paddedContentSize.width)/2,y:85,
+            width:clearEmpty.paddedContentSize.width,height:28)
+    }
+}
+
+final class SftpPickerSearch: ModalFieldBox {
+    weak var entry: NSTextField?
+    let count = NSTextField(labelWithString: "")
+    let clear = NavGlyph("×")
+    private let icon = NSImageView()
+    private let countBox = NSView()
+    private let line = NSView()
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        focusCornerRadius = 0; focusRingAlpha = 0; layer?.borderWidth = 0
+        count.font = .systemFont(ofSize: 11.5, weight: .semibold); count.hbText = "text3"; count.alignment = .center
+        countBox.wantsLayer = true; countBox.layer?.cornerRadius = 10
+        countBox.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xe4e8ed)).color.cgColor }
+        countBox.addSubview(count)
+        clear.toolTip = L("清除过滤"); clear.setAccessibilityLabel(L("清除过滤"))
+        icon.image = hbIcon("search",size:18,tint:Theme.dyn("text3"))
+        line.wantsLayer = true
+        [icon,countBox,clear,line].forEach { addSubview($0) }
+    }
+    required init?(coder: NSCoder) { nil }
+    override func layout() {
+        super.layout()
+        layer?.hbBg = isInputFocused ? "card" : "content"
+        line.layer?.hbBg = isInputFocused ? "blue" : "line"
+        line.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 1)
+        icon.frame = NSRect(x: 16, y: 11, width: 18, height: 18)
+        let trailing: CGFloat = clear.isHidden ? 16 : 46
+        let width = count.intrinsicContentSize.width+16
+        countBox.frame = NSRect(x: bounds.width-trailing-width, y: 10, width: width, height: 20)
+        layoutSingleLineField(count, in: countBox.bounds)
+        clear.frame = NSRect(x: bounds.width-38, y: 9, width: 22, height: 22)
+        if let entry { layoutSingleLineField(entry, in: NSRect(x: 42, y: 0, width: max(0,countBox.frame.minX-50), height: bounds.height)) }
+    }
+}
+
+private final class SftpPickerSlot: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.dyn("tableHead").setFill()
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5,dy: 0.5), xRadius: 8,yRadius: 8)
+        path.fill(); (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xb9c4d2).color).setStroke()
+        path.setLineDash([3,2],count:2,phase:0); path.stroke()
+        hbIcon("plus",size:16,tint:Theme.dyn("text3")).draw(in: bounds.insetBy(dx:7,dy:7))
+    }
+}
+
+final class SftpHostRow: NSButton {
+    let name = NSTextField(labelWithString: ""), subtitle = NSTextField(labelWithString: "")
+    private let groupBadge = NSTextField(labelWithString: "")
+    private let tile = NSView()
+    private let tagBox = NSView()
+    private let arrow = NSImageView()
+    private var hovered = false
+    override var isFlipped: Bool { true }
+    init(_ target: SftpHostPicker.Target) {
+        super.init(frame: .zero)
+        let style = osTile(target.os)
+        tile.wantsLayer = true; tile.layer?.cornerRadius = 5; tile.layer?.backgroundColor = style.bg.color.cgColor
+        let glyph = NSImageView(frame: NSRect(x: 3.5,y: 3.5,width: 11,height: 11))
+        glyph.image = hbIcon(style.icon,size:11,tint:.white); tile.addSubview(glyph)
+        title = ""; isBordered = false; wantsLayer = true; focusRingType = .exterior
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
+        name.stringValue = target.name; subtitle.stringValue = target.subtitle; groupBadge.stringValue = target.group
+        name.font = .systemFont(ofSize:12.5,weight:.semibold); name.hbText = "text"
+        subtitle.font = .systemFont(ofSize:11); subtitle.hbText = "text3"
+        for label in [name,subtitle,groupBadge] { label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines = 1 }
+        groupBadge.font = .systemFont(ofSize:10.5,weight:.semibold); groupBadge.alignment = .center
+        groupBadge.textColor = Theme.blue.color; tagBox.wantsLayer = true; tagBox.layer?.cornerRadius = 6
+        tagBox.layer?.hbBgResolver = { Theme.isDark ? Theme.dyn("subtle").cgColor : Theme.RGBA(0xe8f0fe).color.cgColor }
+        tagBox.isHidden = target.group.isEmpty; tagBox.addSubview(groupBadge)
+        arrow.image = hbIcon("chevron-r",size:14,tint:Theme.dyn("text3"))
+        [tile,name,subtitle,tagBox,arrow].forEach { addSubview($0) }
+        setAccessibilityLabel([target.name,target.subtitle,target.group].filter { !$0.isEmpty }.joined(separator:" · "))
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+    }
+    required init?(coder: NSCoder) { nil }
+    override func keyDown(with event: NSEvent) {
+        if [36,76,49].contains(event.keyCode) { performClick(nil) } else { super.keyDown(with:event) }
+    }
+    override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); needsLayout = true }
+    override func layout() {
+        super.layout()
+        tile.frame = NSRect(x:8,y:6,width:18,height:18)
+        arrow.frame = NSRect(x:bounds.width-22,y:8,width:14,height:14)
+        let tagWidth = tagBox.isHidden ? 0 : min(bounds.width*0.24,groupBadge.intrinsicContentSize.width+14)
+        tagBox.frame = NSRect(x:arrow.frame.minX-8-tagWidth,y:6,width:tagWidth,height:18)
+        layoutSingleLineField(groupBadge,in:NSRect(x:7,y:0,width:max(0,tagBox.bounds.width-14),height:tagBox.bounds.height))
+        let end = tagBox.isHidden ? arrow.frame.minX-8 : tagBox.frame.minX-8
+        let metaWidth = max(0,end-34)
+        let nameWidth = min(name.intrinsicContentSize.width,metaWidth*0.62)
+        layoutSingleLineField(name,in:NSRect(x:34,y:0,width:nameWidth,height:30))
+        let nameRect = name.alignmentRect(forFrame:name.frame)
+        let baseline = nameRect.minY + name.firstBaselineOffsetFromTop
+        let subHeight = subtitle.intrinsicContentSize.height
+        subtitle.frame = subtitle.frame(forAlignmentRect:NSRect(x:34+nameWidth+8,y:baseline-subtitle.firstBaselineOffsetFromTop,
+            width:max(0,metaWidth-nameWidth-8),height:subHeight))
+    }
+    override func mouseEntered(with event:NSEvent) {
+        hovered = true
+        arrow.image = hbIcon("chevron-r",size:14,tint:Theme.blue.color)
+        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x19233c,0.08).color
+        shadow.shadowBlurRadius = 5; shadow.shadowOffset = NSSize(width:0,height:-1)
+        self.shadow = shadow; needsDisplay = true
+    }
+    override func mouseExited(with event:NSEvent) {
+        hovered = false; shadow = nil
+        arrow.image = hbIcon("chevron-r",size:14,tint:Theme.dyn("text3")); needsDisplay = true
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:7,yRadius:7)
+        if hovered {
+            Theme.dyn("card").setFill(); path.fill()
+            (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xc9d4e2).color).setStroke(); path.stroke()
+        }
+    }
+}

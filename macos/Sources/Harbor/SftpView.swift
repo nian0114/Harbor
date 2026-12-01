@@ -377,13 +377,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private(set) var transferGeneration = UUID()
 
     let container = NSView()
-    private let selectView = NSView()
+    private let selectView: SftpHostPicker
     private let connView = SftpConnectionPage()
     private let browseView = NSView()
-
-    // select
-    private var selHostBtns: [NSButton] = []
-    private let selFilter = NSTextField()
 
     // conn
     var ctl: ConnCtl?
@@ -431,6 +427,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
 
     init(v: SftpView, side: Int) {
         self.v = v; self.side = side
+        selectView = SftpHostPicker(side: side)
         super.init()
         build()
         setState(.select)
@@ -465,164 +462,11 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
 
     // ---------- select ----------
     private func buildSelect() {
-        selectView.wantsLayer = true
-        selectView.layer?.hbBg = "content"
-        let head = NSView()
-        head.translatesAutoresizingMaskIntoConstraints = false
-        selectView.addSubview(head)
-        let title = NSTextField(labelWithString:
-            L("选择主机") + " · " + (side == 0 ? L("左栏") : L("右栏")))
-        title.font = .systemFont(ofSize: 13.5, weight: .bold)
-        title.textColor = Theme.dyn("text")
-        title.translatesAutoresizingMaskIntoConstraints = false
-        head.addSubview(title)
-        let lb = HBtn(L("本地"), style: .primary, sm: true, icon: "laptop")
-        lb.target = self
-        lb.action = #selector(pickLocal)
-        lb.translatesAutoresizingMaskIntoConstraints = false
-        lb.setAccessibilityIdentifier("sftp-local-\(side)")
-        head.addSubview(lb)
-        sizeBtn(lb, sm: true)
-        let filterBox = SftpFilterBox(entry: selFilter, placeholder: L("过滤…"))
-        filterBox.setAccessibilityIdentifier("sftp-selfilterbox-\(side)")
-        selFilter.target = self
-        selFilter.action = #selector(rebuildHosts)
-        selFilter.delegate = self
-        selFilter.setAccessibilityIdentifier("sftp-selfilter-\(side)")
-        selectView.addSubview(filterBox)
-        let scr = NSScrollView()
-        scr.translatesAutoresizingMaskIntoConstraints = false
-        scr.hasVerticalScroller = true
-        scr.hasHorizontalScroller = true
-        scr.autohidesScrollers = true
-        scr.scrollerStyle = .overlay
-        scr.drawsBackground = false
-        let box = FlippedStack()
-        box.orientation = .vertical
-        box.alignment = .leading
-        box.spacing = 10
-        box.edgeInsets = NSEdgeInsets(top: 10, left: 14,
-                                      bottom: 10, right: 14)
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.setAccessibilityIdentifier("sftp-hostlist-\(side)")
-        let document = VFlippedStack()
-        document.orientation = .vertical; document.alignment = .centerX; document.spacing = 0
-        document.translatesAutoresizingMaskIntoConstraints = false
-        document.addArrangedSubview(box)
-        let hintWrap = VFlippedStack()
-        hintWrap.orientation = .vertical; hintWrap.alignment = .centerX
-        hintWrap.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        // .sftp-empty is not .empty: its .e-sub inherits the root 14px font.
-        let hint = vWrappedLabel(
-            L("选择两端后可双栏互传（远端↔远端 / 远端↔本地）· 双击文件即开始传输"),
-            font: .systemFont(ofSize: 14), token: "text", alignment: .center)
-        hint.setAccessibilityIdentifier("sftp-selection-hint-\(side)")
-        hint.translatesAutoresizingMaskIntoConstraints = false
-        hintWrap.addArrangedSubview(hint)
-        document.addArrangedSubview(hintWrap)
-        NSLayoutConstraint.activate([
-            box.widthAnchor.constraint(equalTo: document.widthAnchor),
-            hintWrap.widthAnchor.constraint(equalTo: document.widthAnchor),
-            hint.widthAnchor.constraint(equalTo: hintWrap.widthAnchor, constant: -40),
-        ])
-        scr.documentView = document
-        hostBox = box
-        selectView.addSubview(scr)
-        NSLayoutConstraint.activate([
-            head.topAnchor.constraint(equalTo: selectView.topAnchor,
-                                      constant: 12),
-            head.leadingAnchor.constraint(equalTo: selectView.leadingAnchor,
-                                          constant: 16),
-            head.trailingAnchor.constraint(equalTo: selectView.trailingAnchor, constant: -16),
-            head.heightAnchor.constraint(equalToConstant: 30),
-            title.leadingAnchor.constraint(equalTo: head.leadingAnchor),
-            title.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: lb.leadingAnchor, constant: -10),
-            lb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            lb.trailingAnchor.constraint(equalTo: head.trailingAnchor),
-            filterBox.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 12),
-            filterBox.leadingAnchor.constraint(
-                equalTo: selectView.leadingAnchor, constant: 16),
-            filterBox.trailingAnchor.constraint(
-                equalTo: selectView.trailingAnchor, constant: -16),
-            scr.topAnchor.constraint(equalTo: filterBox.bottomAnchor, constant: 8),
-            scr.leadingAnchor.constraint(equalTo: selectView.leadingAnchor),
-            scr.trailingAnchor.constraint(equalTo: selectView.trailingAnchor),
-            scr.bottomAnchor.constraint(equalTo: selectView.bottomAnchor),
-            document.widthAnchor.constraint(equalTo: scr.contentView.widthAnchor),
-        ])
-        rebuildHosts()
+        selectView.onPick = { [weak self] id in self?.pick(id) }
     }
-    private var hostBox: NSStackView!
-
     @objc private func hostRecordsChanged(_ notification: Notification) {
         guard notification.userInfo?["type"] as? String == "host" else { return }
-        rebuildHosts()
-    }
-
-    @objc private func rebuildHosts() {
-        for b in selHostBtns { b.removeFromSuperview() }
-        selHostBtns.removeAll()
-        let q = selFilter.stringValue
-        for o in Vault.shared.list("host") {
-            defer { hb_obj_free(o) }
-            let pr = hb_obj_get_str(o, "proto").str
-            if !pr.isEmpty && pr != "ssh" { continue }
-            let nm = hb_obj_get_str(o, "name").str
-            let us = hb_obj_get_str(o, "user").str
-            let ad = hb_obj_get_str(o, "address").str
-            let os = hb_obj_get_str(o, "os").str
-            let label = nm.isEmpty ? (ad.isEmpty ? "?" : ad) : nm
-            if !q.isEmpty && !label.contains(q) && !us.contains(q) {
-                continue
-            }
-            let b = HostItem()
-            b.target = self
-            b.action = #selector(pickHost(_:))
-            b.setAccessibilityIdentifier("sftp-host-\(side)")
-            let row = NSStackView()
-            row.orientation = .horizontal
-            row.spacing = 12
-            row.edgeInsets = .init()
-            let tile = Palette.osTileView(
-                os.isEmpty || os == "auto" ? "generic" : os, size: 38)
-            tile.translatesAutoresizingMaskIntoConstraints = false
-            row.addArrangedSubview(tile)
-            let col = NSStackView()
-            col.orientation = .vertical
-            col.spacing = 0
-            col.alignment = .leading
-            let t = NSTextField(labelWithString: label)
-            t.font = .systemFont(ofSize: 14)
-            t.hbText = "text"
-            t.lineBreakMode = .byTruncatingTail
-            let s = NSTextField(labelWithString: "ssh, \(us)")
-            s.font = .systemFont(ofSize: 14)
-            s.hbText = "text"
-            s.lineBreakMode = .byTruncatingTail
-            col.addArrangedSubview(t); col.addArrangedSubview(s)
-            row.addArrangedSubview(col)
-            row.translatesAutoresizingMaskIntoConstraints = false
-            b.addSubview(row)
-            b.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                row.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 12),
-                row.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
-                row.topAnchor.constraint(equalTo: b.topAnchor, constant: 10),
-                row.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -10),
-            ])
-            b.identifier = .init(hb_obj_id(o).str)  // 存 host id
-            selHostBtns.append(b)
-            hostBox.addArrangedSubview(b)
-            b.leadingAnchor.constraint(equalTo: hostBox.leadingAnchor, constant: 14)
-                .isActive = true
-            b.trailingAnchor.constraint(equalTo: hostBox.trailingAnchor, constant: -14)
-                .isActive = true
-        }
-    }
-    @objc private func pickLocal() { pick(nil) }
-    @objc private func pickHost(_ b: NSButton) {
-        pick(b.identifier?.rawValue)
+        selectView.reload()
     }
 
     // ---------- conn（prototype sftpConnectPanel） ----------
@@ -711,12 +555,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
 
     // ---------- ConnDelegate ----------
     func conn(_ c: ConnCtl, stage idx: Int, line: String, mark: Character) {
+        guard ctl === c else { return }
         appendLog(line, err: mark == "e")
     }
     private func appendLog(_ line: String, err: Bool) {
         connView.append(line, error: err)
     }
     func connSession(_ c: ConnCtl, _ s: Session) {
+        guard ctl === c else { return }
         sess = s
         hb_sftp_set_concurrency(s.sess, Int32(v.conc))
         s.onEvent = { [weak self] ev in
@@ -736,20 +582,23 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         s.drain()
     }
     func connConnected(_ c: ConnCtl) {
-        guard sess != nil else { return }
+        guard ctl === c, sess != nil else { return }
         fs = RemoteFs(sess: sess!)
+        let generation = transferGeneration
         fs?.realpath(nil) { [weak self] r in
-            guard let self else { return }
+            guard let self, self.ctl === c, self.transferGeneration == generation else { return }
             if !r.ok { self.v.transferDestinationFailed(self) }
             self.browseTo(r.ok ? (r.path ?? "/") : "/", nav: true)
         }
     }
     func connFailed(_ c: ConnCtl, code: Int, title: String,
                     details: String?) {
+        guard ctl === c else { return }
         connError(title, details: details, code: code)
         v.xferFailSession(sess, title.isEmpty ? L("连接失败") : title)
     }
     func connDisconnected(_ c: ConnCtl) {
+        guard ctl === c else { return }
         cancelPendingDeletes()
         setState(.conn)
         connError(L("连接已断开"), details: nil, code: 0)
@@ -776,7 +625,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         // uncommitted deletes before invalidating the original filesystem.
         cancelPendingDeletes()
         fs?.invalidate(); fs = nil
-        if let c = ctl { c.cancel(); c.join(); ctl = nil }
+        if let c = ctl { ctl = nil; c.delegate = nil; c.cancel(); c.join() }
         resetListing()
         cwd = nil
         gen &+= 1
@@ -788,11 +637,11 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         hname = ""; osKey = "generic"; isLocal = false
         back.removeAll(); fwd.removeAll()
         filterEntry.stringValue = ""
+        showHidden = true
         setFilterVisible(false)
-        selFilter.stringValue = ""
+        selectView.reset()
         connReset()
         setConnHead(name: "", sub: "")
-        rebuildHosts()
         setState(.select)
     }
 
@@ -805,10 +654,16 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         guard let hid else {
             isLocal = true
             hname = L("本地"); osKey = "local"
-            fs = LocalFs()
-            fs?.realpath(nil) { [weak self] r in
-                guard let self else { return }
+            connReset()
+            setConnHead(name: hname, sub: L("本机文件系统"))
+            setState(.conn)
+            appendLog(L("正在打开本地文件系统…"), err: false)
+            let local = LocalFs(), generation = transferGeneration
+            fs = local
+            local.realpath(nil) { [weak self, weak local] r in
+                guard let self, let local, self.fs === local, self.transferGeneration == generation else { return }
                 if !r.ok { self.v.transferDestinationFailed(self) }
+                self.appendLog(r.ok ? "SFTP ready · " + (r.path ?? NSHomeDirectory()) : L("连接失败"), err: !r.ok)
                 self.browseTo(r.ok ? (r.path ?? NSHomeDirectory()) : "/",
                               nav: true)
             }
@@ -1446,8 +1301,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         filterHeight.constant = visible ? 44 : 0
     }
     func controlTextDidChange(_ notification: Notification) {
-        if notification.object as? NSTextField === selFilter { rebuildHosts() }
-        else if notification.object as? NSTextField === filterEntry { filterChanged() }
+        if notification.object as? NSTextField === filterEntry { filterChanged() }
     }
     @objc private func filterChanged() { applyShown() }
 
@@ -2888,9 +2742,9 @@ final class SftpView: NSView {
         return w.selTab < w.tabs.count && w.tabs[w.selTab] === tab
     }
 
-    func finishXfer(_ x: Xfer, _ st: XState, _ err: String?) {
+    func finishXfer(_ x: Xfer, _ st: XState, _ err: String?, releaseClaim: Bool = true) {
         guard x.state == .run, st != .run else { return }
-        if let owner = x.claimOwner { transferClaims.release(owner); x.claimOwner = nil }
+        if releaseClaim, let owner = x.claimOwner { transferClaims.release(owner); x.claimOwner = nil }
         x.state = st
         nextFinishedSequence += 1; x.finishedSequence = nextFinishedSequence
         x.rowHeight?.constant = st == .fail ? 36 : 30
@@ -2996,11 +2850,13 @@ final class SftpView: NSView {
         }
         op.run { [weak self, x] in
             guard let self else { return }
+            defer {
+                if let owner = x.claimOwner { self.transferClaims.release(owner); x.claimOwner = nil }
+            }
             x.tick?.invalidate(); x.tick = nil
             self.lcTick(x)
-            if x.state != .run || op.cancelled {
-                op.cleanupPartial()
-            }
+            // LocalCopy cleans its own partial files before this callback.
+            // A reset must not delete an already committed successful copy.
             if x.state != .run {
                 // 已被外部置位（取消/断连）
             } else if let e = op.err {
@@ -3113,6 +2969,36 @@ final class SftpView: NSView {
         }
         OperationFeedback.dismiss(from: self)
         for pane in panes { pane.resetAfterVaultWipe() }
+    }
+    /// End every old route before revealing fresh pickers. Detached local-copy
+    /// workers finish their own cancellation cleanup; late callbacks cannot
+    /// reinsert cleared rows or publish a successful result for the new panes.
+    func reset(feedbackIn source: NSView? = nil) {
+        let running = xers.contains { $0.state == .run }
+        cancelTransferDestination(); cancelConflicts()
+        for job in xers where job.state == .run {
+            job.cancelRequested = true; job.notifyResult = false
+            job.tick?.invalidate(); job.tick = nil
+            if let copy = job.lcop, !copy.cancel() {
+                job.skipped = copy.skipped
+                lcTick(job)
+                finishXfer(job, copy.err == nil ? .done : .fail, copy.err, releaseClaim: false)
+                continue
+            }
+            if job.req != 0, let session = job.sess { hb_sftp_cancel(session.sess, job.req) }
+            // LocalCopy seals its result before worker cleanup ends. Even if
+            // finished is already true, retain its claim until the callback.
+            finishXfer(job, .cancel, nil, releaseClaim: job.lcop == nil)
+        }
+        for pane in panes { pane.resetAfterVaultWipe() }
+        xers.removeAll()
+        for row in xlist.arrangedSubviews { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
+        xheadSync()
+        cleanOpenCache()
+        OperationFeedback.dismiss(from: self)
+        let message = running ? L("SFTP 已重置：双栏回到选择主机，进行中传输已取消") : L("SFTP 已重置：双栏回到选择主机")
+        if let source { OperationFeedback.dismiss(from: source); OperationFeedback.info(message, in: source) }
+        else { toast(message) }
     }
     /// Cancel uncommitted deletes and running transfers before disconnecting.
     func teardown(recordResults: Bool = true) {
