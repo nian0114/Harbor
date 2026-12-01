@@ -45,7 +45,7 @@ final class SnippetEditor: NSView {
         titleInput.stringValue = draft.title
         titleInput.setAccessibilityIdentifier("snip-title")
         titleInput.setAccessibilityLabel(L("标题"))
-        append(field(L("标题"), formField(titleInput, placeholder: L("标题"))))
+        append(field(L("标题"), formField(titleInput, placeholder: L("重启服务"))))
 
         command.editor.string = draft.body
         command.editor.setAccessibilityLabel(L("命令（支持 {{变量}} 占位）"))
