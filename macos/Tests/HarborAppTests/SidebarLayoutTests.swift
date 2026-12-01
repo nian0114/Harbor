@@ -107,4 +107,35 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(row.displayedColors.icon,Theme.blue.color)
         row.isHidden = true; XCTAssertEqual(row.displayedColors.background,Theme.sidebarAct.color)
     }
+    func testIconFinishesBeforeTheBackgroundWithoutChangingSelectionOrHitGeometry() throws {
+        let old = Theme.mode, reduced = ViewEntrance.devReduceMotion
+        Theme.mode = .light; Theme.reapply(); ViewEntrance.devReduceMotion = false
+        defer { Theme.mode=old; Theme.reapply(); ViewEntrance.devReduceMotion=reduced }
+        let row = SideItem(index:3,icon:"braces",title:"Snippet")
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:180,height:SideItem.rowHeight),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false; window.contentView=row; window.orderFrontRegardless()
+        defer { window.close() }
+        let frame=row.frame, icon=row.iconRect
+        var routes:[Int]=[]; row.onTap={ routes.append($0) }
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        row.mouseEntered(with:event)
+        let at140=row.transitionColors(at:0.14), at160=row.transitionColors(at:0.16)
+        let finishedIcon=try XCTUnwrap(at140.icon.usingColorSpace(.sRGB))
+        let expectedIcon=try XCTUnwrap(row.iconColor.usingColorSpace(.sRGB))
+        XCTAssertEqual(finishedIcon.redComponent,expectedIcon.redComponent,accuracy:0.0001)
+        XCTAssertEqual(finishedIcon.greenComponent,expectedIcon.greenComponent,accuracy:0.0001)
+        XCTAssertEqual(finishedIcon.blueComponent,expectedIcon.blueComponent,accuracy:0.0001)
+        XCTAssertLessThan(at140.background.alphaComponent,at160.background.alphaComponent)
+        XCTAssertEqual(at160.background.alphaComponent,row.backgroundColor!.alphaComponent,accuracy:0.0001)
+        XCTAssertEqual(row.frame,frame); XCTAssertEqual(row.iconRect,icon)
+        XCTAssertFalse(row.isOn); XCTAssertTrue(routes.isEmpty)
+        row.isOn=true
+        let selected=try XCTUnwrap(row.transitionColors(at:0.14).icon.usingColorSpace(.sRGB))
+        let blue=try XCTUnwrap(Theme.blue.color.usingColorSpace(.sRGB))
+        XCTAssertEqual(selected.blueComponent,blue.blueComponent,accuracy:0.0001)
+        XCTAssertEqual(selected.redComponent,blue.redComponent,accuracy:0.0001)
+        row.mouseExited(with:event); ViewEntrance.devReduceMotion=true
+        XCTAssertEqual(row.displayedColors.icon,Theme.blue.color)
+        XCTAssertTrue(routes.isEmpty); XCTAssertEqual(row.frame,frame)
+    }
 }
