@@ -65,6 +65,9 @@ final class TactileFeedbackTests:XCTestCase {
             feedback.update(hovered:true,pressed:false)
             let release = try XCTUnwrap(card.layer?.animation(forKey:"harbor-tactile-transform"))
             XCTAssertEqual(release.duration,0.24); XCTAssertEqual(card.frame,frame)
+            feedback.update(hovered:false,pressed:false)
+            XCTAssertEqual(card.shadow?.shadowBlurRadius,shadow)
+            XCTAssertTrue(CATransform3DIsIdentity(card.layer!.transform))
             feedback.finish(); XCTAssertEqual(card.shadow?.shadowBlurRadius,shadow); XCTAssertTrue(CATransform3DIsIdentity(card.layer!.transform))
         }
     }

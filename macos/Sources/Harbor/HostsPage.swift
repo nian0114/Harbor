@@ -1516,7 +1516,7 @@ final class HostCard: NSView {
         layer?.hbBorderResolver={ [weak self] in (self?.hovered == true ? Theme.cardHover : Theme.RGBA(0,0)).color.cgColor }
         let shadow=NSShadow()
         shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
-        shadow.shadowBlurRadius=hot ? 9 : 2
+        shadow.shadowBlurRadius=hot ? 9 : 1
         shadow.shadowOffset=NSSize(width: 0,height: hot ? 6 : 1)
         self.shadow=shadow
         if #available(macOS 14,*) { clipsToBounds=false }

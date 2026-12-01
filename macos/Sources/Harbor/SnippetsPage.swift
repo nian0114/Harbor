@@ -548,8 +548,8 @@ final class SnippetCard: NSView {
         stack.orientation = .vertical
         stack.spacing = 8
         stack.alignment = .leading
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 16,
-                                        bottom: 14, right: 16)
+        stack.edgeInsets = NSEdgeInsets(top: 15, left: 17,
+                                        bottom: 15, right: 17)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -581,7 +581,7 @@ final class SnippetCard: NSView {
         head.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(head)
         head.widthAnchor.constraint(
-            equalTo: stack.widthAnchor, constant: -32).isActive = true
+            equalTo: stack.widthAnchor, constant: -34).isActive = true
         let code = NSView()
         code.setAccessibilityIdentifier("snippet-code-box")
         code.wantsLayer = true
@@ -604,7 +604,7 @@ final class SnippetCard: NSView {
         code.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(code)
         code.widthAnchor.constraint(
-            equalTo: stack.widthAnchor, constant: -32).isActive = true
+            equalTo: stack.widthAnchor, constant: -34).isActive = true
         toolTip = L("点击发送到当前终端")
     }
     required init?(coder: NSCoder) { fatalError() }
