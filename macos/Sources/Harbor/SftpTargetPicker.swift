@@ -45,8 +45,8 @@ final class SftpTargetPicker {
             tile.addSubview(image)
             button.addSubview(tile)
             for (text, y, size, weight, token) in [
-                (title, CGFloat(button.isFlipped ? 10 : 30), CGFloat(13.5), NSFont.Weight.semibold, "text"),
-                (subtitle, CGFloat(button.isFlipped ? 30 : 10), CGFloat(12), NSFont.Weight.regular, "text3")
+                (title, CGFloat(button.isFlipped ? 10 : 30), CGFloat(14), NSFont.Weight.regular, "text"),
+                (subtitle, CGFloat(button.isFlipped ? 28 : 12), CGFloat(14), NSFont.Weight.regular, "text")
             ] {
                 let label = NSTextField(labelWithString: text)
                 label.font = .systemFont(ofSize: size, weight: weight)
