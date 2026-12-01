@@ -801,8 +801,8 @@ body[data-term-theme="light"] .term-view .tbtn.on { background: #e6f6ee; color: 
 .sw-dot { width: 12px; height: 12px; border-radius: 4px; display: inline-block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
 
 /* ============ Host drawer ============ */
-.modal-root.drawer-mode { justify-content: flex-end; align-items: stretch; background: rgba(15,22,38,.32); }
-.modal.drawer { width: 400px; max-width: 92%; height: 100%; max-height: 100%; border-radius: 14px 0 0 14px; display: flex; flex-direction: column; overflow: hidden; animation: drawer-in .22s ease; }
+.modal-root.drawer-mode { top: 52px; justify-content: flex-end; align-items: stretch; background: rgba(15,22,38,.28); }
+.modal.drawer { width: 400px; max-width: 92%; height: 100%; max-height: 100%; border-radius: 12px 0 0 0; display: flex; flex-direction: column; overflow: hidden; animation: drawer-in .22s ease; }
 @keyframes drawer-in { from { transform: translateX(40px); opacity: .5; } }
 .modal.drawer .modal-body { flex: 1; overflow-y: auto; }
 .modal.drawer .modal-head { flex-shrink: 0; border-bottom: 1px solid var(--line); }
@@ -812,7 +812,29 @@ body[data-term-theme="light"] .term-view .tbtn.on { background: #e6f6ee; color: 
 .dr-k { color: var(--text-3); flex-shrink: 0; }
 .dr-v { text-align: right; word-break: break-all; }
 .drawer-foot { border-top: 1px solid var(--line); padding-top: 14px; flex-shrink: 0; align-items: center; }
-body.mode-android .modal-root.drawer-mode { align-items: flex-end; }
+body.mode-android .modal-root.drawer-mode { top: 86px; align-items: flex-end; }
+
+/* ============ Host drag & drop reorder / group ============ */
+.section-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.host-hint { font-size: 11.5px; font-weight: 400; color: var(--text-3); }
+body.host-dragging, body.host-dragging * { user-select: none !important; cursor: grabbing !important; }
+body.host-dragging .chip[data-group-drop] { border: 1.5px dashed #7aaefc; background: #eef5ff; color: var(--blue); }
+.chip.drop-hover { border: 1.5px solid var(--blue) !important; background: var(--blue) !important; color: #fff !important; transform: scale(1.06); box-shadow: 0 4px 14px rgba(47, 124, 246, .35); }
+.host-card.dragging { opacity: 1; background: rgba(47, 124, 246, .06); border: 1.5px dashed #7aaefc; box-shadow: none; }
+.host-card.dragging > * { opacity: .28; }
+.host-row.dragging td { background: #eef5ff; opacity: .55; }
+.host-card.drag-over-before { box-shadow: -3px 0 0 0 var(--blue), 0 4px 14px rgba(47, 124, 246, .16); }
+.host-card.drag-over-after { box-shadow: 3px 0 0 0 var(--blue), 0 4px 14px rgba(47, 124, 246, .16); }
+.host-row.drag-over-before td { box-shadow: inset 0 2px 0 0 var(--blue); }
+.host-row.drag-over-after td { box-shadow: inset 0 -2px 0 0 var(--blue); }
+.host-drag-ghost {
+  position: fixed; z-index: 200; pointer-events: none; display: flex; align-items: center; gap: 9px;
+  padding: 8px 13px; border-radius: 11px; background: rgba(255, 255, 255, .96); backdrop-filter: blur(8px);
+  border: 1.5px solid var(--blue); box-shadow: 0 14px 34px rgba(15, 28, 58, .24);
+  transform: scale(1.02); min-width: 170px;
+}
+.host-drag-ghost .ghost-name { font-size: 13px; font-weight: 700; color: var(--text); }
+.host-drag-ghost .ghost-hint { font-size: 11px; color: var(--blue); margin-top: 1px; font-weight: 500; }
 body.mode-android .modal.drawer { width: 100%; max-width: 100%; height: auto; max-height: 82%; border-radius: 18px 18px 0 0; animation: sheet-in .25s ease; }
 
 /* ============ Command palette ============ */

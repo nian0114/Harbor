@@ -66,6 +66,10 @@ hb_err hb_vault_put(hb_vault *v, hb_obj *o);
 hb_err hb_vault_get(hb_vault *v, const char *id, hb_obj **out);
 /* 非 tombstone，按 int 字段 "order" 升序、再按 "name"/"title" NOCASE 排序。 */
 hb_err hb_vault_list(hb_vault *v, const char *type, hb_obj ***out, size_t *n);
+/* Reorder the given live host IDs within their existing global slots; hidden
+ * hosts retain their slots. Only order fields and settings.hosts_sort change.
+ * Duplicate/missing IDs fail. Atomic rollback and notifications after commit. */
+hb_err hb_vault_reorder_hosts(hb_vault *v, const char *const *ids, size_t n);
 /* tombstone=1 并 bump vv（data+secret 保留，撤销可完整恢复）。 */
 hb_err hb_vault_delete(hb_vault *v, const char *id);
 hb_err hb_vault_undelete(hb_vault *v, const char *id);

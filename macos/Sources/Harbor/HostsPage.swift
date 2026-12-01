@@ -381,7 +381,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private var chipFilter: GroupFilter = .all
     private var chipIds: [GroupFilter] = []
     private var cardMode = true
-    private var sortKey = "name"         // name|last|proto
+    private var sortKey = Vault.shared.setting("hosts_sort") ?? "name" // manual|name|last|proto
 
     var onConnect: ((HostRec) -> Void)?
     var onQuick: ((String) -> Void)?
@@ -393,6 +393,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private let search = NSTextField()
     private let chipsRow = HostGroupChips()
     private let countL = NSTextField(labelWithString: "")
+    private let interactionHint = NSTextField(labelWithString:L("单击看详情 · 双击连接 · 长按拖动排序或移入/移出分组"))
     private let table = NSTableView()
     private var listScroll: NSScrollView { listSurface.scroll }
     private var grid: NSCollectionView!
@@ -408,6 +409,189 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private var drawerFocus: FocusBookmark?
     var isDrawerOpen: Bool { drawer != nil }
     private var drawerHost: HostRec?
+
+    private(set) lazy var hostGesture:HostBrowserGesture = {
+        let gesture = HostBrowserGesture()
+        gesture.hit = { [weak self] in self?.hostAtMouseDown($0) }
+        gesture.onSingle = { [weak self] id in
+            guard let self,!self.isHiddenOrHasHiddenAncestor,let host = self.filtered.first(where: { $0.id == id }) else { return }
+            self.showDrawer(host)
+        }
+        gesture.onDouble = { [weak self] id in
+            guard let self,let host = self.filtered.first(where: { $0.id == id }) else { return }
+            self.connectBrowserHost(host)
+        }
+        gesture.onBegin = { [weak self] id,point in self?.beginHostDrag(id,at:point) }
+        gesture.onMove = { [weak self] point in self?.moveHostDrag(to:point) }
+        gesture.onEnd = { [weak self] commit in self?.finishHostDrag(commit:commit) }
+        return gesture
+    }()
+    private var dragID:String?, dragOriginal:[HostRec] = []
+    private var dragGhost:HostDragGhost?, dragSlot:HostDragSlot?
+    private var dragGroup:String?, lastHostFlip:TimeInterval = 0
+    private var dragPointer = NSPoint.zero,dragScrollTimer:Timer?
+    private var validDragRelease = false
+    var previewHostIDs:[String] { filtered.map(\.id) }
+    var hostSortMode:String { sortKey }
+    func cancelHostInteraction() { hostGesture.cancel() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow(); hostGesture.attach(to:window)
+    }
+    override func viewDidHide() { super.viewDidHide(); closeDrawer() }
+    private func connectBrowserHost(_ host:HostRec) {
+        closeDrawer(); onConnect?(host)
+    }
+    private func hostAtMouseDown(_ event:NSEvent) -> String? {
+        guard !isHiddenOrHasHiddenAncestor,!isDrawerOpen,let root = window?.contentView else { return nil }
+        let point = convert(event.locationInWindow,from:nil)
+        guard bounds.contains(point) else { return nil }
+        var hit = root.hitTest(root.convert(event.locationInWindow,from:nil))
+        guard let initial = hit,initial === self || initial.isDescendant(of:self) else { return nil }
+        while let view = hit,view !== self {
+            if view is NSButton || view is NSPopUpButton || (view as? NSTextField)?.isEditable == true { return nil }
+            if let card = view as? HostCard,card.isQuickConnect(event.locationInWindow) { return nil }
+            hit = view.superview
+        }
+        return browserIndex(at:event.locationInWindow).map { filtered[$0].id }
+    }
+    private func browserIndex(at point:NSPoint) -> Int? {
+        if cardMode {
+            guard gridScroll.contentView.bounds.contains(gridScroll.contentView.convert(point,from:nil)),
+                  let index = grid.indexPathForItem(at:grid.convert(point,from:nil))?.item,filtered.indices.contains(index) else { return nil }
+            return index
+        }
+        let row = table.row(at:table.convert(point,from:nil))
+        return filtered.indices.contains(row) && listScroll.contentView.bounds.contains(listScroll.contentView.convert(point,from:nil)) ? row : nil
+    }
+    private func browserViews() -> [(String,NSView)] {
+        if cardMode { return grid.visibleItems().compactMap { item in
+            guard let card = item.view as? HostCard,let id = card.host?.id else { return nil }; return (id,card)
+        } }
+        return filtered.indices.compactMap { index in table.rowView(atRow:index,makeIfNecessary:false).map { (filtered[index].id,$0) } }
+    }
+    private func beginHostDrag(_ id:String,at point:NSPoint) {
+        guard let host = filtered.first(where: { $0.id == id }) else { hostGesture.cancel(); return }
+        dragID = id; dragOriginal = filtered; lastHostFlip = 0
+        let ghost = HostDragGhost(host:host);dragGhost = ghost
+        ghost.hint.stringValue = L("拖到主机排序 · 拖到分组归类")
+        let slot = HostDragSlot(frame:.zero);dragSlot = slot;addSubview(slot);addSubview(ghost)
+        NSCursor.closedHand.push();updateDragSlot();moveHostDrag(to:point)
+        dragScrollTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.scrollHostDrag() }
+    }
+    private func scrollHostDrag() {
+        guard dragID != nil else { return }
+        let scroll = cardMode ? gridScroll : listScroll,clip = (cardMode ? gridScroll : listScroll).contentView
+        guard let document = scroll.documentView else { return }
+        let point = clip.convert(dragPointer,from:nil),visible = clip.bounds
+        guard point.x >= visible.minX,point.x <= visible.maxX,point.y >= visible.minY,point.y <= visible.maxY else { return }
+        let step:CGFloat = point.y < visible.minY+22 ? -14 : point.y > visible.maxY-22 ? 14 : 0
+        let next = min(max(0,document.bounds.height-visible.height),max(0,visible.minY+step))
+        guard step != 0,abs(next-visible.minY)>0.5 else { return }
+        clip.scroll(to:NSPoint(x:visible.minX,y:next));scroll.reflectScrolledClipView(clip)
+        updateDragSlot();moveHostDrag(to:dragPointer)
+    }
+    private func updateDragSlot() {
+        guard let id = dragID else { return }
+        dragSlot?.isHidden = true
+        let clip = (cardMode ? gridScroll : listScroll).contentView
+        let visible = clip.convert(clip.bounds,to:self)
+        for (host,view) in browserViews() {
+            view.alphaValue = host == id ? 0.28 : 1
+            if host == id {
+                let frame = view.convert(view.bounds,to:self).intersection(visible)
+                dragSlot?.isHidden = frame.isEmpty
+                if !frame.isEmpty { dragSlot?.frame = frame }
+            }
+        }
+    }
+    private func paintDragChips(hover:Int? = nil) {
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        for (i,view) in chipsRow.subviews.enumerated() {
+            guard let button = view as? HostGroupChip,chipIds.indices.contains(i) else { continue }
+            let valid = chipIds[i] != .tunnel,hot = i == hover,selected = chipFilter == chipIds[i]
+            let blue = hot || selected
+            button.layer?.backgroundColor = (blue ? Theme.blue.color : dragID != nil && valid ? Theme.RGBA(0xeef5ff).color : Theme.card.color).cgColor
+            button.layer?.borderColor = (dragID != nil && valid ? Theme.RGBA(0x7aaefc).color : blue ? Theme.blue.color : Theme.line.color).cgColor
+            button.layer?.sublayers?.filter { $0.name == "host-group-drop" }.forEach { $0.removeFromSuperlayer() }
+            button.layer?.borderWidth = dragID != nil && valid ? 0 : 1
+            if dragID != nil && valid {
+                let outline = CAShapeLayer();outline.name="host-group-drop";outline.frame=button.bounds
+                outline.path=CGPath(roundedRect:button.bounds.insetBy(dx:0.75,dy:0.75),cornerWidth:button.bounds.height/2,cornerHeight:button.bounds.height/2,transform:nil)
+                outline.fillColor = nil;outline.strokeColor = (hot ? Theme.blue.color : Theme.RGBA(0x7aaefc).color).cgColor
+                outline.lineWidth=1.5;outline.lineDashPattern=hot ? nil : [4,3];button.layer?.addSublayer(outline)
+            }
+            button.layer?.transform = CATransform3DMakeScale(hot && !ViewEntrance.reduceMotion ? 1.06 : 1,hot && !ViewEntrance.reduceMotion ? 1.06 : 1,1)
+            button.attributedTitle = NSAttributedString(string:button.title,attributes:[.font:NSFont.systemFont(ofSize:12,weight:.semibold),.foregroundColor:blue ? NSColor.white : dragID != nil && valid ? Theme.blue.color : Theme.dyn("text2")])
+        }
+        CATransaction.commit()
+    }
+    private func moveHostDrag(to point:NSPoint) {
+        guard let id = dragID,let ghost = dragGhost,let source = filtered.firstIndex(where: { $0.id == id }) else { return }
+        dragPointer = point
+        let local = convert(point,from:nil);validDragRelease = bounds.contains(local)
+        ghost.frame.origin = NSPoint(x:min(max(8,local.x+12),max(8,bounds.width-ghost.frame.width-8)),
+                                    y:min(max(8,local.y-40),max(8,bounds.height-ghost.frame.height-8)))
+        dragGroup = nil
+        for (i,chip) in chipsRow.subviews.enumerated() where chipIds.indices.contains(i) {
+            if chip.convert(chip.bounds,to:self).contains(local),chipIds[i] != .tunnel {
+                if case .group(let group) = chipIds[i] {
+                    dragGroup = group;ghost.hint.stringValue = String(format:L("移入分组「%@」"),group)
+                } else {
+                    dragGroup = "";let group = filtered[source].group
+                    ghost.hint.stringValue = group.isEmpty ? L("当前未分组") : String(format:L("移出分组「%@」（解除分组）"),group)
+                }
+                paintDragChips(hover:i);return
+            }
+        }
+        paintDragChips()
+        guard let target = browserIndex(at:point),target != source else {
+            ghost.hint.stringValue = previewHostIDs == dragOriginal.map(\.id) ? L("拖到主机排序 · 拖到分组归类") : L("松开确认当前位置")
+            return
+        }
+        guard CACurrentMediaTime()-lastHostFlip >= 0.16 else { return }
+        let targetFrame:NSRect
+        if cardMode,let attributes = grid.collectionViewLayout?.layoutAttributesForItem(at:IndexPath(item:target,section:0)) {
+            targetFrame = grid.convert(attributes.frame,to:self)
+        } else { targetFrame = table.convert(table.rect(ofRow:target),to:self) }
+        let after = cardMode ? local.x > targetFrame.midX : local.y < targetFrame.midY
+        let insertion = target + (after ? 1 : 0)
+        let destination = insertion-(source < insertion ? 1 : 0)
+        guard destination != source else { return }
+        let before = Dictionary(uniqueKeysWithValues:browserViews().map { ($0.0,$0.1.convert($0.1.bounds,to:self)) })
+        let host = filtered.remove(at:source);filtered.insert(host,at:destination)
+        table.reloadData();grid.reloadData();grid.layoutSubtreeIfNeeded();table.layoutSubtreeIfNeeded()
+        for (id,view) in browserViews() {
+            view.layer?.removeAnimation(forKey:"host-reorder")
+            guard !ViewEntrance.reduceMotion,let old = before[id],let parent = view.superview else { continue }
+            let start = parent.convert(old,from:self),end = view.frame
+            let x = CABasicAnimation(keyPath:"transform.translation.x");x.fromValue = start.minX-end.minX;x.toValue = 0
+            let y = CABasicAnimation(keyPath:"transform.translation.y");y.fromValue = start.minY-end.minY;y.toValue = 0
+            let animation = CAAnimationGroup();animation.animations=[x,y];animation.duration=0.2
+            animation.timingFunction=CAMediaTimingFunction(controlPoints:0.22,1,0.36,1);view.layer?.add(animation,forKey:"host-reorder")
+        }
+        lastHostFlip = CACurrentMediaTime();ghost.hint.stringValue = L("已实时预览新位置 · 松开确认");updateDragSlot()
+    }
+    private func finishHostDrag(commit:Bool) {
+        guard let id = dragID else { return }
+        let commit = commit && validDragRelease
+        let oldHost = dragOriginal.first { $0.id == id }
+        let order = previewHostIDs,changed = order != dragOriginal.map(\.id),group = dragGroup
+        dragScrollTimer?.invalidate();dragScrollTimer = nil
+        dragID = nil;dragGroup = nil;dragGhost?.removeFromSuperview();dragGhost = nil
+        dragSlot?.removeFromSuperview();dragSlot = nil;NSCursor.pop()
+        for (_,view) in browserViews() { view.alphaValue = 1;view.layer?.removeAnimation(forKey:"host-reorder") }
+        if commit,let group {
+            if !setHostGroup(id:id,group:group) { OperationFeedback.info(L("移动主机失败，请重试"),in:self,kind:.err) }
+            else if oldHost?.group != group { OperationFeedback.info(group.isEmpty ? L("已解除主机分组") : String(format:L("已移入分组「%@」"),group),in:self) }
+        } else if commit,changed,let vault = Vault.shared.vault {
+            let strings = order.map { strdup($0) };defer { strings.forEach { free($0) } }
+            if hb_vault_reorder_hosts(vault,strings.map { UnsafePointer($0) },strings.count) == HB_OK {
+                sortKey = "manual";sortSel.selected = 0
+                OperationFeedback.info(L("主机顺序已保存"),in:self)
+            } else { OperationFeedback.info(L("保存主机顺序失败，请重试"),in:self,kind:.err) }
+        }
+        store.reload();refilter();dragOriginal = []
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -513,9 +697,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         sortSel = SortSel(frame: NSRect(x: tw - 184, y: 1,
                                         width: 112, height: 30))
         sortSel.autoresizingMask = [.minXMargin]
-        sortSel.items = [L("按名称"), L("按最近连接"), L("按协议")]
+        sortSel.items = [L("自定义顺序"),L("按名称"), L("按最近连接"), L("按协议")]
+        sortSel.selected = ["manual","name","last","proto"].firstIndex(of:sortKey) ?? 1
         sortSel.onPick = { [weak self] i in
-            self?.sortKey = ["name", "last", "proto"][i]
+            self?.cancelHostInteraction()
+            self?.sortKey = ["manual","name", "last", "proto"][i]
+            if let key = self?.sortKey { Vault.shared.setSetting("hosts_sort",key) }
             self?.refilter()
         }
         sortSel.setAccessibilityIdentifier("hosts-sort")
@@ -547,6 +734,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         countL.frame = NSRect(x: 20, y: H - 160, width: 300, height: 18)
         countL.autoresizingMask = [.minYMargin]
         addSubview(countL)
+        interactionHint.font = .systemFont(ofSize:11.5);interactionHint.hbText="text3"
+        interactionHint.lineBreakMode = .byTruncatingTail;interactionHint.toolTip=interactionHint.stringValue
+        interactionHint.alignment = .right;addSubview(interactionHint)
 
         // ── 卡片网格 ──
         let cy = H - 168
@@ -563,10 +753,6 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         grid.register(HostCardItem.self,
                       forItemWithIdentifier: .init("card"))
         grid.dataSource = self; grid.delegate = self
-        let dbl = NSClickGestureRecognizer(target: self,
-                                           action: #selector(gridDbl(_:)))
-        dbl.numberOfClicksRequired = 2
-        grid.addGestureRecognizer(dbl)
         gridScroll.documentView = grid
         gridScroll.hasVerticalScroller = true
         gridScroll.autohidesScrollers = true
@@ -659,6 +845,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         chipsRow.frame=NSRect(x: 18,y: toolbar.frame.minY-12-chipHeight,width: width,height: chipHeight)
         chipsRow.needsLayout=true
         countL.frame.origin.y=chipsRow.frame.minY-4-14-countL.frame.height
+        interactionHint.isHidden = bounds.width < 700
+        interactionHint.frame = NSRect(x:180,y:countL.frame.minY,width:max(0,bounds.width-200),height:18)
         let top=countL.frame.minY-10
         gridScroll.frame=NSRect(x: 0,y: 0,width: bounds.width,height: max(0,top+4))
         let tableHeight=(table.headerView?.frame.height ?? 40)+CGFloat(filtered.count)*table.rowHeight
@@ -757,12 +945,18 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         showDrawer(filtered[ri])
         return true
     }
-    /// dev hook：拖到分组（与 acceptDrop 同一路径）
+    /// Debug and native chip drops share the same fresh-object write path.
     func devSetGroup(id: String, group: String) -> Bool {
-        guard var h = store.hosts.first(where: { $0.id == id })
+        setHostGroup(id:id,group:group)
+    }
+    private func setHostGroup(id: String, group: String) -> Bool {
+        guard let h = store.hosts.first(where: { $0.id == id })
         else { return false }
-        h.group = group
-        guard store.apply(h) != nil else { return false }
+        guard let object = Vault.shared.get(h.id) else { return false }
+        defer { hb_obj_free(object) }
+        guard hb_obj_type(object).str == "host",!hb_obj_tombstone(object) else { return false }
+        hb_obj_set_str(object,"group",group)
+        guard hb_vault_put(Vault.shared.vault,object) == HB_OK else { return false }
         reload()
         return true
     }
@@ -788,6 +982,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     private func refilter() {
+        cancelHostInteraction()
         var hs = store.hosts.filter { h in
             guard h.match(query) else { return false }
             switch chipFilter {
@@ -797,6 +992,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             }
         }
         switch sortKey {
+        case "manual": break // Vault already orders by the persistent order field.
         case "last":
             let recent=Vault.shared.vault.map { ConnectionLog.latestByHost(in: $0) } ?? [:]
             hs.sort {
@@ -898,6 +1094,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
     @objc private func modeHit(_ s: NSButton) { devMode(list: s.tag == 1) }
     func devMode(list: Bool) {
+        cancelHostInteraction()
         cardMode = !list
         refreshModeBtns()
         gridScroll.isHidden = !cardMode || filtered.isEmpty
@@ -911,21 +1108,21 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     @objc private func rowClick() {
         let row=table.clickedRow
         guard filtered.indices.contains(row),drawerHost?.id != filtered[row].id else { return }
-        showDrawer(filtered[row])
+        hostGesture.click(filtered[row].id,count:1)
     }
     func tableViewSelectionDidChange(_ n: Notification) {
         let r = table.selectedRow
-        if r >= 0, r < filtered.count { showDrawer(filtered[r]) }
+        if r >= 0, r < filtered.count,NSApp.currentEvent?.type == .keyDown { hostGesture.click(filtered[r].id,count:1) }
     }
     func collectionView(_ c: NSCollectionView,
                         didSelectItemsAt idx: Set<IndexPath>) {
         guard let i = idx.first, i.item < filtered.count else { return }
-        showDrawer(filtered[i.item])
+        hostGesture.click(filtered[i.item].id,count:1)
     }
     @objc private func doubleClick() {
         let r = table.clickedRow
         guard r >= 0, r < filtered.count else { return }
-        onConnect?(filtered[r])
+        connectBrowserHost(filtered[r])
     }
     @objc private func gridDbl(_ g: NSClickGestureRecognizer) {
         let p = g.location(in: grid)
@@ -1082,7 +1279,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             let button=HBtn(L("连接"),sm: true)
             button.usesMeasuredContent=true
             button.frame=NSRect(origin: NSPoint(x: 14,y: (table.rowHeight-button.paddedContentSize.height)/2),size: button.paddedContentSize)
-            button.onTap={ [weak self] in self?.onConnect?(host) };cell.addSubview(button);return cell
+            button.onTap={ [weak self] in self?.connectBrowserHost(host) };cell.addSubview(button);return cell
         }
     }
 
@@ -1096,17 +1293,16 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let it = c.makeItem(withIdentifier: .init("card"), for: p)
         if let ci = it as? HostCardItem {
             ci.host = filtered[p.item]
-            ci.onGo = { [weak self] h in self?.onConnect?(h) }
+            ci.onGo = { [weak self] h in self?.connectBrowserHost(h) }
             (ci.view as? HostCard)?.onOpen = { [weak self] host in
                 guard let self else { return }
-                self.grid.selectionIndexPaths=[p]
-                if self.drawerHost?.id != host.id { self.showDrawer(host) }
+                self.hostGesture.click(host.id,count:1)
             }
         }
         return it
     }
 
-    // MARK: 详情抽屉（400px / max92%，40px 淡入；覆盖整窗）
+    // MARK: 详情抽屉（400px / max92%，顶栏下方内容区）
     private func showDrawer(_ h: HostRec) {
         closeDrawer()
         guard let cv = window?.contentView else { return }
@@ -1114,7 +1310,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         drawerHost = h
         let d = HostDrawer(host: h, store: store,
                            frame: NSRect(x: 0, y: 0, width: 400, height: cv.bounds.height))
-        let overlay = HostDrawerOverlay(drawer: d, frame: cv.bounds)
+        let container = (window as? MainWindow)?.content ?? cv
+        let overlay = HostDrawerOverlay(drawer: d, frame: container.bounds)
         overlay.onClose = { [weak self] in self?.closeDrawer() }
         d.onClose = { [weak self] in self?.closeDrawer() }
         d.onConnect = { [weak self] hh in
@@ -1131,12 +1328,13 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             self.drawerHost = hh
             self.ctxDel()
         }
-        cv.addSubview(overlay)
+        container.addSubview(overlay)
         scrim = overlay
         drawer = d
         d.startEntrance()
     }
     @objc func closeDrawer() {
+        cancelHostInteraction()
         let owner = drawer?.window
         drawer?.stopEntrance()
         scrim?.removeFromSuperview(); scrim = nil
@@ -1304,6 +1502,7 @@ final class HostCard: NSView {
         let g = go.frame.contains(p)
         if g != goHover { goHover = g; updateGo() }
     }
+    func isQuickConnect(_ point:NSPoint) -> Bool { go.frame.contains(convert(point,from:nil)) }
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
         if go.frame.contains(p), let h = host {

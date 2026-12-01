@@ -7252,3 +7252,42 @@ msgstr "Enter username for this connection"
 
 msgid "密钥文件 · %@"
 msgstr "Key file · %@"
+
+msgid "单击看详情 · 双击连接 · 长按拖动排序或移入/移出分组"
+msgstr "Click for details · Double-click to connect · Hold to reorder or change group"
+
+msgid "拖到主机排序 · 拖到分组归类"
+msgstr "Drag onto a host to reorder or a group to move"
+
+msgid "移入分组「%@」"
+msgstr "Move to group “%@”"
+
+msgid "当前未分组"
+msgstr "Currently ungrouped"
+
+msgid "移出分组「%@」（解除分组）"
+msgstr "Remove from group “%@”"
+
+msgid "松开确认当前位置"
+msgstr "Release to confirm this position"
+
+msgid "已实时预览新位置 · 松开确认"
+msgstr "Previewing the new position · Release to confirm"
+
+msgid "移动主机失败，请重试"
+msgstr "Could not move host. Please try again."
+
+msgid "已移入分组「%@」"
+msgstr "Moved to group “%@”"
+
+msgid "已解除主机分组"
+msgstr "Host removed from group"
+
+msgid "主机顺序已保存"
+msgstr "Host order saved"
+
+msgid "保存主机顺序失败，请重试"
+msgstr "Could not save host order. Please try again."
+
+msgid "自定义顺序"
+msgstr "Custom order"

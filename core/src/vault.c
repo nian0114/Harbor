@@ -698,6 +698,55 @@ static hb_err put_locked(hb_vault *v, hb_obj *o, bool *changed)
     return e;
 }
 
+hb_err hb_vault_reorder_hosts(hb_vault *v, const char *const *ids, size_t n)
+{
+    hb_obj **hosts = NULL, **ordered = NULL, *settings = NULL;
+    size_t count = 0, found = 0;
+    bool *changed = NULL;
+    hb_err e;
+    if (!v || !ids || n < 2) return HB_ERR_INVALID;
+    for (size_t i = 0; i < n; ++i) {
+        if (!ids[i] || !*ids[i]) return HB_ERR_INVALID;
+        for (size_t j = 0; j < i; ++j)
+            if (!strcmp(ids[i], ids[j])) return HB_ERR_INVALID;
+    }
+    if ((e = txn_begin(v)) != HB_OK) return e;
+    if ((e = hb_vault_list(v, "host", &hosts, &count)) != HB_OK) goto done;
+    if (n > count) { e = HB_ERR_NOT_FOUND; goto done; }
+    ordered = calloc(n, sizeof *ordered);
+    changed = calloc(count, sizeof *changed);
+    if (!ordered || !changed) { e = HB_ERR_NOMEM; goto done; }
+    for (size_t i = 0; i < count; ++i)
+        for (size_t j = 0; j < n; ++j)
+            if (!strcmp(hosts[i]->id, ids[j])) { ordered[j] = hosts[i]; ++found; }
+    if (found != n) { e = HB_ERR_NOT_FOUND; goto done; }
+    size_t next = 0;
+    for (size_t i = 0; i < count; ++i) {
+        bool selected = false;
+        for (size_t j = 0; j < n; ++j)
+            if (!strcmp(hosts[i]->id, ids[j])) { selected = true; break; }
+        if (selected) hosts[i] = ordered[next++];
+    }
+    for (size_t i = 0; i < count; ++i) {
+        hb_obj_set_int(hosts[i], "order", (int64_t)i);
+        if ((e = put_locked(v, hosts[i], &changed[i])) != HB_OK) goto done;
+    }
+    if ((e = hb_vault_settings(v, &settings)) != HB_OK) goto done;
+    hb_obj_set_str(settings, "hosts_sort", "manual");
+    if ((e = put_locked(v, settings, NULL)) != HB_OK) goto done;
+    e = txn_commit(v);
+done:
+    if (e != HB_OK) txn_rollback(v);
+    else {
+        for (size_t i = 0; i < count; ++i)
+            if (changed[i]) notify(v, "host", hosts[i]->id);
+        notify(v, "settings", "settings");
+    }
+    hb_obj_list_free(hosts, count); hb_obj_free(settings);
+    free(ordered); free(changed);
+    return e;
+}
+
 hb_err hb_vault_put(hb_vault *v, hb_obj *o)
 {
     hb_err e;

@@ -1,7 +1,7 @@
 import AppKit
 import HarborKit
 
-/// The dimmer covers the window; only the drawer moves. Its model frame stays
+/// The dimmer covers the body below the titlebar; only the drawer moves. Its model frame stays
 /// right-aligned so resizing and early dismissal never inherit an animated x.
 final class HostDrawerOverlay: NSView {
     let drawer: HostDrawer
@@ -17,7 +17,7 @@ final class HostDrawerOverlay: NSView {
         wantsLayer = true; layer?.masksToBounds = true
         scrim.setAccessibilityIdentifier("drawer-scrim")
         scrim.wantsLayer = true
-        scrim.layer?.backgroundColor = Theme.RGBA(0x0f1626, 0.32).color.cgColor
+        scrim.layer?.backgroundColor = Theme.RGBA(0x0f1626, 0.28).color.cgColor
         scrim.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(dismiss)))
         addSubview(scrim); addSubview(drawer)
         positionDrawer()
