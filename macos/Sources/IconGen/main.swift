@@ -15,17 +15,36 @@ struct State {
     var fill: NSColor? = .white
 }
 
-func num(_ tag: String, _ a: String) -> Double? {
-    guard let r = tag.range(of: a + "=\"") else { return nil }
-    let s = r.upperBound
-    guard let e = tag[s...].firstIndex(of: "\"") else { return nil }
-    return Double(tag[s..<e])
-}
 func str(_ tag: String, _ a: String) -> String? {
-    guard let r = tag.range(of: a + "=\"") else { return nil }
-    let s = r.upperBound
-    guard let e = tag[s...].firstIndex(of: "\"") else { return nil }
-    return String(tag[s..<e])
+    let needle = a + "=\""
+    var search = tag.startIndex..<tag.endIndex
+    while let r = tag.range(of: needle, range: search) {
+        if r.lowerBound == tag.startIndex ||
+           tag[tag.index(before: r.lowerBound)].isWhitespace {
+            let s = r.upperBound
+            guard let e = tag[s...].firstIndex(of: "\"") else { return nil }
+            return String(tag[s..<e])
+        }
+        search = r.upperBound..<tag.endIndex
+    }
+    return nil
+}
+func num(_ tag: String, _ a: String) -> Double? {
+    str(tag, a).flatMap(Double.init)
+}
+func parseViewBox(_ svg: String) -> CGRect {
+    if let s = svg.range(of: "<svg"),
+       let e = svg[s.lowerBound...].firstIndex(of: ">") {
+        let tag = String(svg[s.lowerBound..<e])
+        if let vb = str(tag, "viewBox") {
+            let nums = vb.split(whereSeparator: { " ,\t\n\r".contains($0) })
+                .compactMap { Double($0) }
+            if nums.count == 4, nums[2] > 0, nums[3] > 0 {
+                return CGRect(x: nums[0], y: nums[1], width: nums[2], height: nums[3])
+            }
+        }
+    }
+    return CGRect(x: 0, y: 0, width: 128, height: 128)
 }
 func color(_ s: String?) -> NSColor? {
     guard let s, s.hasPrefix("#") else { return nil }
@@ -166,7 +185,7 @@ func arcSegs(from p0: CGPoint, to p1: CGPoint, rx: Double, ry: Double,
                   (-x1p - cxp)/rx, (-y1p - cyp)/ry)
     if !sweep && dth > 0 { dth -= 2 * .pi }
     if sweep && dth < 0 { dth += 2 * .pi }
-    let n = max(4, Int(abs(dth) / 0.15))
+    let n = max(4, Int(abs(dth) / 0.05))
     var out: [CGPoint] = []
     for k in 1...n {
         let a = th + dth * Double(k)/Double(n)
@@ -182,8 +201,16 @@ func arcSegs(from p0: CGPoint, to p1: CGPoint, rx: Double, ry: Double,
 /// template 模式：跳过渐变背景，所有白色件改黑（菜单栏模板图）。
 func render(svg: String, into ctx: CGContext, size: CGFloat,
             template: Bool) {
+    let vb = parseViewBox(svg)
     ctx.translateBy(x: 0, y: size)
-    ctx.scaleBy(x: size/128, y: -size/128)
+    ctx.scaleBy(x: size / vb.width, y: -size / vb.height)
+    ctx.translateBy(x: -vb.minX, y: -vb.minY)
+    if template {
+        let zoom: CGFloat = 1.45
+        ctx.translateBy(x: vb.midX, y: vb.midY)
+        ctx.scaleBy(x: zoom, y: zoom)
+        ctx.translateBy(x: -vb.midX, y: -vb.midY)
+    }
     var grads: [String: Grad] = [:]
     var stack: [State] = [State()]
     var rest = svg[svg.startIndex...]
@@ -245,13 +272,19 @@ func render(svg: String, into ctx: CGContext, size: CGFloat,
         let fillAttr = str(tag, "fill")
         let fillC = color(fillAttr) ?? (fillAttr == nil ? st.fill : nil)
         let w = num(tag, "stroke-width") ?? 1
-        if tag.hasPrefix("rect"), let x = num(tag, "x"), let y = num(tag, "y"),
+        if tag.hasPrefix("rect"),
            let rw = num(tag, "width"), let rh = num(tag, "height") {
+            let x = num(tag, "x") ?? 0
+            let y = num(tag, "y") ?? 0
             let rx = num(tag, "rx") ?? 0
+            let isBg = str(tag, "id") == "bg"
+                || (rw >= vb.width * 0.7 && rh >= vb.height * 0.7)
             let r = CGRect(x: x, y: y, width: rw, height: rh)
             let path = CGPath(roundedRect: r, cornerWidth: rx,
                               cornerHeight: rx, transform: nil)
-            if let f = fillAttr, f.hasPrefix("url(#") {
+            if template && isBg {
+                /* 模板：跳过背景底板 */
+            } else if let f = fillAttr, f.hasPrefix("url(#") {
                 let id = String(f.dropFirst(5).dropLast())
                 if template { /* 模板：跳过渐变底 */ }
                 else if let g = grads[id] {
@@ -270,7 +303,7 @@ func render(svg: String, into ctx: CGContext, size: CGFloat,
                 (template ? NSColor.black : f).setFill()
                 ctx.addPath(path); ctx.fillPath()
             }
-            if let s = strokeC {
+            if !(template && isBg), let s = strokeC {
                 (template ? NSColor.black : s).setStroke()
                 ctx.setLineWidth(w)
                 ctx.addPath(path); ctx.strokePath()
@@ -327,7 +360,7 @@ func png(svg: String, size: Int, template: Bool, out: String) {
 // ---------- main ----------
 let args = CommandLine.arguments
 guard args.count == 3,
-      let svg = try? String(contentsOfFile: args[1]) else {
+      let svg = try? String(contentsOfFile: args[1], encoding: .utf8) else {
     FileHandle.standardError.write("usage: IconGen <svg> <outdir>\n"
         .data(using: .utf8)!)
     exit(2)
