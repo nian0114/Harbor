@@ -7299,3 +7299,7 @@ msgstr "%d×%d · requested %d-bit"
 #: macos/Sources/Harbor/DesktopTab.swift
 msgid "剪贴板"
 msgstr "Clipboard"
+
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "声音开"
+msgstr "Audio on"
