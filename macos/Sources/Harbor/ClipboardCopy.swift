@@ -1,6 +1,15 @@
 import AppKit
 import HarborKit
 
+private func scheduleCopyFeedbackReset(_ delay: TimeInterval, _ action: @escaping () -> Void) {
+    // This is a visible deadline, not background work: dispatch-after can
+    // coalesce it well past the label's 1.4s/1.5s lifetime. Common runloop
+    // modes also keep the reset eligible during AppKit menu tracking.
+    let timer = Timer(timeInterval: delay, repeats: false) { _ in action() }
+    timer.tolerance = 0
+    RunLoop.main.add(timer, forMode: .common)
+}
+
 enum ClipboardCopy {
     static var failureMessage: String { L("复制失败，请手动选择复制") }
 #if DEBUG
@@ -51,9 +60,8 @@ final class IconCopyFeedback {
 
     init(button: VIconBtn, value: @escaping () -> String?,
          write: @escaping (String) -> Bool = { ClipboardCopy.write($0) },
-         schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, action in
-             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
-         }, failure: @escaping () -> Void) {
+         schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = scheduleCopyFeedbackReset,
+         failure: @escaping () -> Void) {
         self.button = button; self.value = value; self.write = write
         self.failure = failure; self.schedule = schedule
         idleLabel = button.toolTip ?? L("复制指纹")
@@ -96,9 +104,8 @@ final class CopyButtonFeedback {
 
     init(button: HBtn, duration: TimeInterval, idleTitle: String = L("复制"), value: @escaping () -> String?,
          write: @escaping (String) -> Bool = { ClipboardCopy.write($0) },
-         schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, action in
-             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
-         }, failure: @escaping () -> Void) {
+         schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = scheduleCopyFeedbackReset,
+         failure: @escaping () -> Void) {
         self.button = button; self.duration = duration; self.idleTitle = idleTitle; self.value = value
         self.write = write; self.schedule = schedule; self.failure = failure
         button.onTap = { [self] in perform() }

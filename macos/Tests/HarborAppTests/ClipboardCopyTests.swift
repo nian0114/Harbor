@@ -5,6 +5,23 @@ import XCTest
 @testable import Harbor
 
 final class ClipboardCopyTests: XCTestCase {
+    func testCopyExpiryContinuesWhileAnAppKitMenuTracksEvents() {
+        let button = CopyButtonFeedback.button(id: "copy-tracking-test")
+        let feedback = CopyButtonFeedback(button: button, duration: 1.4,
+                                          value: { "public fixture" }, write: { _ in true }, failure: {})
+        let port = Port()
+        RunLoop.main.add(port, forMode: .eventTracking)
+        defer { RunLoop.main.remove(port, forMode: .eventTracking); port.invalidate() }
+        XCTAssertTrue(feedback.perform())
+        XCTAssertEqual(button.titleText,L("已复制 ✓"))
+        // Exercise the actual fingerprint deadline with 40ms of scheduling
+        // slack; dispatch coalescing can extend this visible state by ~100ms.
+        let deadline = Date(timeIntervalSinceNow: 1.44)
+        while button.titleText != L("复制") && Date() < deadline {
+            RunLoop.main.run(mode: .eventTracking, before: min(deadline,Date(timeIntervalSinceNow: 0.005)))
+        }
+        XCTAssertEqual(button.titleText,L("复制"),"Tracking a menu must not hold expired copy feedback")
+    }
     func testCaptureBoardReceivesRealDefaultCopyAndExplicitBoardKeepsPrecedence() throws {
         let explicit = NSPasteboard(name: .init("HarborExplicitCopyTest-" + UUID().uuidString))
         defer { ClipboardCopy.endDevCapture(); explicit.releaseGlobally() }
