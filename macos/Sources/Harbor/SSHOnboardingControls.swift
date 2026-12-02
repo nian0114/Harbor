@@ -8,6 +8,7 @@ final class SSHFlowMenuSurface: NSView {
         super.init(frame:frame); wantsLayer = true
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
+        layer?.cornerRadius = 10; layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
         let broad = NSShadow(); broad.shadowColor = Theme.RGBA(0x141e37,0.16).color
         broad.shadowBlurRadius = 14; broad.shadowOffset = NSSize(width:0,height:-10); shadow = broad
         surface.cornerRadius = 10; surface.hbBg = "card"
