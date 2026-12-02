@@ -39,6 +39,62 @@ final class SftpPickerScrollChromeTests: XCTestCase {
         XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.01, file: file, line: line)
     }
 
+    func testFileTableSkinChangesPreserveRowsAndSelectionWhileRepaintingStateColors() throws {
+        let oldID = Theme.appThemeID,oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        for name in ["first.txt","second.txt"] { try Data().write(to:directory.appendingPathComponent(name)) }
+        let view = SftpView(),window = mount(view)
+        defer { view.teardown(); window.close() }
+        let pane = view.panes[0]; pane.pick(nil); settle(view) { pane.state == .browse }
+        pane.browseTo(directory.path,nav:true); settle(view) { pane.shown.count == 2 }
+        let table = pane.table,header = try XCTUnwrap(table.headerView)
+        let row = try XCTUnwrap(table.rowView(atRow:0,makeIfNecessary:true))
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        // Parent cacheDisplay may reuse a row's backing store. Render the real
+        // draw paths into explicit sRGB so state changes and alpha composition
+        // are measured independently of that cache and its display profile.
+        func renderedPixel(_ target:NSView,at point:NSPoint,backgroundOnly:Bool = false) throws -> NSColor {
+            let width = Int(ceil(target.bounds.width)),height = Int(ceil(target.bounds.height))
+            let context = try XCTUnwrap(CGContext(data:nil,width:width,height:height,bitsPerComponent:8,
+                bytesPerRow:width*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(Theme.content.color.cgColor); context.fill(target.bounds)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext:context,flipped:target.isFlipped)
+            if backgroundOnly { (target as? NSTableRowView)?.drawBackground(in:target.bounds) }
+            else { target.draw(target.bounds) }
+            NSGraphicsContext.restoreGraphicsState()
+            let data = try XCTUnwrap(context.data).assumingMemoryBound(to:UInt8.self)
+            let y = height-1-min(height-1,max(0,Int(point.y))) // CGContext bitmap rows run from its upper edge.
+            let index = (y*width+min(width-1,max(0,Int(point.x))))*4
+            return NSColor(srgbRed:CGFloat(data[index])/255,green:CGFloat(data[index+1])/255,blue:CGFloat(data[index+2])/255,alpha:1)
+        }
+        func pixel(_ y:CGFloat) throws -> NSColor {
+            try renderedPixel(row,at:NSPoint(x:row.bounds.maxX-5,y:y),backgroundOnly:true)
+        }
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            descendants(view).forEach { $0.needsDisplay = true }
+            XCTAssertTrue(table.rowView(atRow:0,makeIfNecessary:true) === row)
+            assertColor(try renderedPixel(header,at:NSPoint(x:4,y:header.bounds.midY)),skin.color("surface-2").color)
+            table.deselectAll(nil); row.mouseEntered(with:event)
+            assertColor(try pixel(row.bounds.midY),skin.color("hover-bg").color)
+            assertColor(try pixel(row.bounds.maxY-0.5),skin.color("line-soft").color)
+            table.selectRowIndexes(IndexSet([0,1]),byExtendingSelection:false)
+            XCTAssertTrue(row.isSelected)
+            let selected = skin.color("accent-soft-strong"),background = skin.color("content")
+            let composite = Theme.RGBA(r:selected.r*selected.a+background.r*(1-selected.a),
+                g:selected.g*selected.a+background.g*(1-selected.a),b:selected.b*selected.a+background.b*(1-selected.a))
+            assertColor(try pixel(row.bounds.midY),composite.color)
+            row.mouseExited(with:event)
+            assertColor(try pixel(row.bounds.midY),composite.color)
+            XCTAssertEqual(table.selectedRowIndexes,IndexSet([0,1]))
+            XCTAssertEqual(pane.shown.map(\.name),["first.txt","second.txt"])
+        }
+    }
+
     func testPickerSearchUsesFullWidthSlotsAndFiltersWithoutReturn() throws {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         for (key, value) in ["name": "picker-query-fixture", "address": "fixture.invalid", "proto": "ssh", "user": "tester"] {
