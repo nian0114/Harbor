@@ -49,7 +49,14 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     }
     required init?(coder:NSCoder) { nil }
     var custom: Bool { resolution.indexOfSelectedItem == 5 }
-    var requiredHeight: CGFloat { (sessionStyle ? (custom ? 380 : 310) : (custom ? 216 : 146)) + (error.stringValue.isEmpty ? 0 : 32) }
+    var requiredHeight: CGFloat {
+        if sessionStyle {
+            // End at the clipboard rows; HModal supplies the 13px gap to the
+            // hint below. A visible error needs its own 6px gap and 32px row.
+            return (custom ? 370 : 300) + (error.stringValue.isEmpty ? 0 : 38)
+        }
+        return (custom ? 216 : 146) + (error.stringValue.isEmpty ? 0 : 32)
+    }
     var value: RemoteDesktopSettings? {
         var s = RemoteDesktopSettings()
         s.resolution = RemoteDesktopSettings.resolutions[max(0,resolution.indexOfSelectedItem)]
