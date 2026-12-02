@@ -81,18 +81,6 @@ final class HostBrowserGesture {
     }
 }
 
-final class HostDragSlot:NSView {
-    override func hitTest(_ point:NSPoint) -> NSView? { nil }
-    override init(frame:NSRect) { super.init(frame:frame); wantsLayer = true; setAccessibilityIdentifier("host-drag-slot") }
-    required init?(coder:NSCoder) { nil }
-    override func draw(_ dirtyRect:NSRect) {
-        let path = NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:1),xRadius:10,yRadius:10)
-        NSColor(calibratedRed:47/255,green:124/255,blue:246/255,alpha:0.06).setFill(); path.fill()
-        NSColor(calibratedRed:122/255,green:174/255,blue:252/255,alpha:1).setStroke()
-        path.lineWidth = 1.5; path.setLineDash([5,3],count:2,phase:0); path.stroke()
-    }
-}
-
 final class HostDragGhost:NSView {
     let hint = NSTextField(labelWithString:"")
     private let title = NSTextField(labelWithString:"")

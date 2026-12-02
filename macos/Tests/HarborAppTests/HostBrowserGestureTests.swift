@@ -62,6 +62,16 @@ final class HostBrowserGestureTests:XCTestCase {
                 page.devMode(list:list);page.layoutSubtreeIfNeeded();spin(0.03)
                 page.hostGesture.handle(try event(.leftMouseDown,point(0,in:page,list:list),window:window));spin(0.28)
                 XCTAssertNotNil(all(page).first { $0 is HostDragGhost })
+                if list {
+                    let table = try XCTUnwrap(all(page).compactMap { $0 as? NSTableView }.first)
+                    let row = try XCTUnwrap(table.rowView(atRow:0,makeIfNecessary:false) as? HostRowView)
+                    XCTAssertTrue(row.hostDragging); XCTAssertEqual(row.alphaValue,0.55,accuracy:0.001)
+                } else {
+                    let card = try XCTUnwrap(all(page).compactMap { $0 as? HostCard }.first { $0.host?.id == ids[0] })
+                    XCTAssertTrue(card.hostDragging); XCTAssertEqual(card.alphaValue,1)
+                    XCTAssertTrue(card.subviews.allSatisfy { abs($0.alphaValue-0.28)<0.001 })
+                    XCTAssertEqual(card.layer?.transform.m11 ?? 0,0.986,accuracy:0.001)
+                }
                 let target=try point(2,in:page,list:list,after:true)
                 page.hostGesture.handle(try event(.leftMouseDragged,target,window:window))
                 XCTAssertEqual(page.previewHostIDs,[ids[1],ids[2],ids[0]])
