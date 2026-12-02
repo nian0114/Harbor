@@ -10,6 +10,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let previewWrap = NSView()
     private let previewBar = NSView()
     private let previewStatus = NSView()
+    private let previewStatusLine = NSView()
     private let previewTitleL = NSTextField(labelWithString: "ssh nian@10.88.2.11")
     private let previewWatchBtn = TBtn(L("监控 开"), icon: "eye")
     private let previewBarLine = NSView()
@@ -213,6 +214,9 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         ])
 
         previewStatus.wantsLayer = true
+        previewStatusLine.wantsLayer = true
+        previewStatusLine.translatesAutoresizingMaskIntoConstraints = false
+        previewStatus.addSubview(previewStatusLine)
         previewStatusL.font = .systemFont(ofSize: 11.5)
         previewTermL.font = .systemFont(ofSize: 11.5)
         previewScrollL.font = .systemFont(ofSize: 11.5)
@@ -224,16 +228,20 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         stRow.translatesAutoresizingMaskIntoConstraints = false
         previewStatus.addSubview(stRow)
         NSLayoutConstraint.activate([
+            previewStatusLine.leadingAnchor.constraint(equalTo: previewStatus.leadingAnchor),
+            previewStatusLine.trailingAnchor.constraint(equalTo: previewStatus.trailingAnchor),
+            previewStatusLine.topAnchor.constraint(equalTo: previewStatus.topAnchor),
+            previewStatusLine.heightAnchor.constraint(equalToConstant: 1),
             stRow.leadingAnchor.constraint(equalTo: previewStatus.leadingAnchor, constant: 14),
             stRow.trailingAnchor.constraint(equalTo: previewStatus.trailingAnchor, constant: -14),
-            stRow.topAnchor.constraint(equalTo: previewStatus.topAnchor, constant: 5),
+            stRow.topAnchor.constraint(equalTo: previewStatus.topAnchor, constant: 6),
             stRow.bottomAnchor.constraint(equalTo: previewStatus.bottomAnchor, constant: -5),
         ])
 
         previewWrap.setAccessibilityIdentifier("appearance-preview")
         previewWrap.heightAnchor.constraint(equalToConstant: 300).isActive = true
         previewBar.heightAnchor.constraint(equalToConstant: previewWatchBtn.intrinsicContentSize.height + 17).isActive = true
-        previewStatus.heightAnchor.constraint(equalToConstant: 25).isActive = true
+        previewStatus.heightAnchor.constraint(equalToConstant: Workspace.statusBarHeight).isActive = true
         terminal.setAccessibilityLabel(L("实时预览"))
         terminal.onSizeChange = { [weak self] _, _ in self?.refreshPreviewGrid() }
         terminal.onThemeChange = { [weak self] in self?.refreshPreviewGrid() }
@@ -320,6 +328,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         terminal.theme = theme
         previewBar.layer?.backgroundColor = theme.bar.color.cgColor
         previewStatus.layer?.backgroundColor = theme.bar.color.cgColor
+        previewStatusLine.layer?.backgroundColor = theme.line.color.cgColor
         previewTitleL.textColor = theme.title.color
         previewTermL.textColor = theme.muted.color
         previewScrollL.textColor = theme.muted.color

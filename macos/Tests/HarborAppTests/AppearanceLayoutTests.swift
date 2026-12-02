@@ -53,7 +53,7 @@ final class AppearanceLayoutTests: XCTestCase {
         let watch = try XCTUnwrap(descendants(preview).first { $0.accessibilityIdentifier() == "appearance-preview-watch" } as? TBtn)
         let toolbar = try XCTUnwrap(watch.superview?.superview)
         XCTAssertEqual(toolbar.frame.height, watch.intrinsicContentSize.height + 17, accuracy: 0.5)
-        XCTAssertEqual(terminal.bounds.height, 300 - toolbar.frame.height - 25, accuracy: 0.5)
+        XCTAssertEqual(terminal.bounds.height, 300 - toolbar.frame.height - 27, accuracy: 0.5)
         XCTAssertTrue(terminal.isPreview)
         XCTAssertEqual(terminal.cursorBlinkPeriod, 1.1)
         XCTAssertNil(terminal.session)
