@@ -528,8 +528,8 @@ final class SnippetCard: NSView {
     var onSend: (() -> Void)?
     var onEdit: (() -> Void)?
     var onDelete: (() -> Void)?
-    let editBtn = VIconBtn(icon: "wand")
-    let delBtn = VIconBtn(icon: "trash", kind: .del)
+    let editBtn = VIconBtn(icon: "wand", role: .snippet)
+    let delBtn = VIconBtn(icon: "trash", kind: .del, role: .snippet)
     private var hovered = false
 
     init(title: String, body: String, scope: String) {
