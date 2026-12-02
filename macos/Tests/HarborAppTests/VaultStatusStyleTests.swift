@@ -54,11 +54,15 @@ final class VaultStatusStyleTests: XCTestCase {
         Theme.mode = .dark; Theme.reapply()
         XCTAssertEqual(box.layer?.backgroundColor, Theme.RGBA(0x3d3524).color.cgColor)
     }
-    func testSavedIconUsesTextTwoUntilSelected() throws {
+    func testSavedIconUsesTheMutedRoleWithoutChangingOrdinaryTableActions() throws {
         let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
         Theme.mode = .light
-        let button = VIconBtn(icon: "bookmark", kind: .bm)
-        for selected in [false, true, false] {
+        let bookmark = VIconBtn(icon: "bookmark", kind: .bm)
+        let states: [(VIconBtn,Bool,Theme.RGBA)] = [
+            (bookmark,false,Theme.text3), (bookmark,true,Theme.amber), (bookmark,false,Theme.text3),
+            (VIconBtn(icon:"link"),false,Theme.text2), (VIconBtn(icon:"trash",kind:.del),false,Theme.text2),
+        ]
+        for (button,selected,color) in states {
             button.bmOn = selected
             let context = try XCTUnwrap(CGContext(data: nil, width: 60, height: 60, bitsPerComponent: 8,
                 bytesPerRow: 240, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -70,7 +74,6 @@ final class VaultStatusStyleTests: XCTestCase {
             let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
             let pixel = (0..<3600).max { bytes[$0*4+3] < bytes[$1*4+3] }!
             XCTAssertEqual(bytes[pixel*4+3], 255)
-            let color = selected ? Theme.amber : Theme.text2
             for (channel, expected) in [color.r,color.g,color.b].enumerated() {
                 XCTAssertEqual(Double(bytes[pixel*4+channel]), (expected*255).rounded(), accuracy: 1)
             }
