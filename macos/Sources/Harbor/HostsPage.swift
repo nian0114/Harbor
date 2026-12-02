@@ -339,6 +339,7 @@ class TableHeaderView: NSTableHeaderView {
 /// prototype .rowlink：hover #f6f9fc，行底细线，无系统选中高亮。
 final class HostRowView: NSTableRowView {
     var hasBottomSeparator=true
+    var hostDragging = false { didSet { needsDisplay = true } }
     private var hovered = false { didSet { needsDisplay = true } }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -351,8 +352,8 @@ final class HostRowView: NSTableRowView {
     override func mouseEntered(with e: NSEvent) { hovered = true }
     override func mouseExited(with e: NSEvent) { hovered = false }
     override func drawBackground(in dirtyRect: NSRect) {
-        if hovered {
-            Theme.dyn("rowHover").setFill()
+        if hostDragging || hovered {
+            (hostDragging ? Theme.RGBA(0xeef5ff).color : Theme.dyn("rowHover")).setFill()
             dirtyRect.fill()
         }
     }
@@ -427,7 +428,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         return gesture
     }()
     private var dragID:String?, dragOriginal:[HostRec] = []
-    private var dragGhost:HostDragGhost?, dragSlot:HostDragSlot?
+    private var dragGhost:HostDragGhost?
     private var dragGroup:String?, lastHostFlip:TimeInterval = 0
     private var dragPointer = NSPoint.zero,dragScrollTimer:Timer?
     private var validDragRelease = false
@@ -474,7 +475,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         dragID = id; dragOriginal = filtered; lastHostFlip = 0
         let ghost = HostDragGhost(host:host);dragGhost = ghost
         ghost.setHint(L("拖到主机排序 · 拖到分组归类"))
-        let slot = HostDragSlot(frame:.zero);dragSlot = slot;addSubview(slot);addSubview(ghost)
+        addSubview(ghost)
         NSCursor.closedHand.push();updateDragSlot();moveHostDrag(to:point)
         dragScrollTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.scrollHostDrag() }
     }
@@ -492,16 +493,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
     private func updateDragSlot() {
         guard let id = dragID else { return }
-        dragSlot?.isHidden = true
-        let clip = (cardMode ? gridScroll : listScroll).contentView
-        let visible = clip.convert(clip.bounds,to:self)
         for (host,view) in browserViews() {
-            view.alphaValue = host == id ? 0.28 : 1
-            if host == id {
-                let frame = view.convert(view.bounds,to:self).intersection(visible)
-                dragSlot?.isHidden = frame.isEmpty
-                if !frame.isEmpty { dragSlot?.frame = frame }
-            }
+            let dragging = host == id
+            if let card = view as? HostCard { card.setHostDragging(dragging) }
+            else if let row = view as? HostRowView { row.hostDragging = dragging; row.alphaValue = dragging ? 0.55 : 1 }
         }
     }
     private func paintDragChips(hover:Int? = nil) {
@@ -580,8 +575,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let order = previewHostIDs,changed = order != dragOriginal.map(\.id),group = dragGroup
         dragScrollTimer?.invalidate();dragScrollTimer = nil
         dragID = nil;dragGroup = nil;dragGhost?.removeFromSuperview();dragGhost = nil
-        dragSlot?.removeFromSuperview();dragSlot = nil;NSCursor.pop()
-        for (_,view) in browserViews() { view.alphaValue = 1;view.layer?.removeAnimation(forKey:"host-reorder") }
+        NSCursor.pop()
+        for (_,view) in browserViews() {
+            (view as? HostCard)?.setHostDragging(false); (view as? HostRowView)?.hostDragging = false
+            view.alphaValue = 1; view.layer?.removeAnimation(forKey:"host-reorder")
+        }
         if commit,let group {
             if !setHostGroup(id:id,group:group) { OperationFeedback.info(L("移动主机失败，请重试"),in:self,kind:.err) }
             else if oldHost?.group != group { OperationFeedback.info(group.isEmpty ? L("已解除主机分组") : String(format:L("已移入分组「%@」"),group),in:self) }
@@ -1422,6 +1420,8 @@ final class HostCard: NSView {
     private let go = NSButton()
     private var hovered = false
     private var goHover = false
+    private(set) var hostDragging = false
+    private let dragOutline = CAShapeLayer()
 
     override var isFlipped: Bool { true }
 
@@ -1431,6 +1431,10 @@ final class HostCard: NSView {
         layer?.cornerRadius = 10
         layer?.borderWidth = 1
         layer?.hbBg = "card"
+        dragOutline.fillColor = nil; dragOutline.lineWidth = 1.5
+        dragOutline.strokeColor = Theme.RGBA(0x7aaefc).color.cgColor
+        dragOutline.lineDashPattern = [5,3]; dragOutline.isHidden = true
+        layer?.addSublayer(dragOutline)
         layer?.shadowColor = Theme.RGBA(0x19233c).color.cgColor
         updateStyle()
         tile.wantsLayer = true
@@ -1515,7 +1519,8 @@ final class HostCard: NSView {
     }
     private func updateStyle() {
         let hot=hovered
-        layer?.hbBorderResolver={ [weak self] in (self?.hovered == true ? Theme.cardHover : Theme.RGBA(0,0)).color.cgColor }
+        layer?.hbBgResolver = { [weak self] in self?.hostDragging == true ? Theme.RGBA(0x2f7cf6,0.06).color.cgColor : Theme.dyn("card").cgColor }
+        layer?.hbBorderResolver={ [weak self] in (self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.RGBA(0,0)).color.cgColor }
         let shadow=NSShadow()
         shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
         shadow.shadowBlurRadius=hot ? 9 : 1
@@ -1524,6 +1529,18 @@ final class HostCard: NSView {
         if #available(macOS 14,*) { clipsToBounds=false }
         layer?.masksToBounds=false
         vUpdateSurfaceShadow(self,radius: 10)
+    }
+    func setHostDragging(_ value:Bool) {
+        guard hostDragging != value else { return }
+        hostDragging = value; alphaValue = 1
+        subviews.forEach { $0.alphaValue = value ? 0.28 : 1 }
+        dragOutline.isHidden = !value
+        dragOutline.frame = bounds
+        dragOutline.path = CGPath(roundedRect:bounds.insetBy(dx:0.75,dy:0.75),cornerWidth:9.25,cornerHeight:9.25,transform:nil)
+        updateStyle()
+        // The browser's monitor consumes the original mouse event before the
+        // global tactile observer. Keep the source's :active feedback explicit.
+        TactileFeedback.forView(self)?.update(hovered:hovered,pressed:value)
     }
     override func layout() {
         super.layout()
