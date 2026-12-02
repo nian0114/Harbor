@@ -547,6 +547,8 @@
 
 **状态文字与弱底**：成功Pill/隧道Tag/账号成功状态/E2EE锁图标使用 `green-text`，错误Pill/连接失败提示/危险按钮与菜单及删除Hover使用 `red-text`，不以基础green/red替代文字对比色；在线/错误节点等实心状态图形仍使用基础色。关闭Pill与认证分段底色为 `surface-3`，TOFU指纹框为 `surface-2`；E2EE提示条用 `green-soft → accent-soft` 渐变及1px `green-border`。六套皮肤均遵守这些角色，亮色切到另一亮色也须即时刷新现有控件。后文历史浅色常量示例不得覆盖这些现行语义角色。
 
+**SSH认证输入的换肤与焦点**：认证分段闲置文字text2、Hover文字text、选中blue/card；SSH浮动框caption常态text3、错误未聚焦red-text、聚焦blue（聚焦规则优先于重试错误规则）；其外环为3px `accent-ring`，普通描边为1.5px `line-strong`，密码眼睛Hover使用 `hover-bg`/text。
+
 **图标规范**
 - 全应用 chrome（侧栏、工具栏、Tab、按钮、通知、空状态、导航）**禁止使用 emoji**；统一内置 SVG 图标集：24×24 viewBox、1.7px 描边、圆头圆角、`currentColor` 单色，随文字色自动适配亮/暗主题。
 - 品牌/OS 图形（Ubuntu circle-of-friends、Windows 四格、VNC 显示器、通用发行版星花）只出现在**主机头像**内：白色图形 + 品牌色底（圆角 10px），不得用于功能图标。

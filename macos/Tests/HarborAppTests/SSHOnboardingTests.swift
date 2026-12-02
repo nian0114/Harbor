@@ -5,6 +5,38 @@ import XCTest
 @testable import Harbor
 
 final class SSHOnboardingTests: XCTestCase {
+    func testFloatingFieldSkinAndFocusTakePrecedenceOverRetryCaptionWithoutLosingInput() throws {
+        let oldID = Theme.appThemeID,oldMode = Theme.mode,oldReduced = ViewEntrance.devReduceMotion
+        ViewEntrance.devReduceMotion = true
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; ViewEntrance.devReduceMotion = oldReduced; Theme.reapply() }
+        let field = NSSecureTextField(string:"ephemeral fixture")
+        let box = SSHFloatingField("Password",control:field,secure:true)
+        let window = mount(box); defer { window.close() }
+        func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
+        let caption = try XCTUnwrap(all(box).compactMap { $0 as? NSTextField }.first { $0.stringValue=="Password" })
+        let halo = try XCTUnwrap(box.layer?.sublayers?.first { $0.name=="ssh-field-focus-halo" })
+        for skin in AppTheme.all {
+            window.makeFirstResponder(nil)
+            NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            box.hasError = true
+            XCTAssertEqual(caption.textColor,skin.color("red-text").color)
+            XCTAssertTrue(window.makeFirstResponder(field))
+            NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+            box.layoutSubtreeIfNeeded()
+            XCTAssertTrue(box.isInputFocused)
+            XCTAssertEqual(caption.textColor,skin.color("blue").color)
+            XCTAssertEqual(halo.borderColor,skin.color("accent-ring").color.cgColor)
+            XCTAssertEqual(halo.borderWidth,3)
+            XCTAssertEqual(halo.frame,box.bounds.insetBy(dx:-3,dy:-3))
+            window.makeFirstResponder(nil)
+            NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+            XCTAssertEqual(caption.textColor,skin.color("red-text").color)
+            box.hasError = false
+            XCTAssertEqual(caption.textColor,skin.color("text-3").color)
+            XCTAssertEqual(box.stringValue,"ephemeral fixture")
+        }
+    }
     func testConnectedPauseCanBeClosedAndCannotLaterInstallTheTerminal() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")),persistence:QuickSSHHostStore(vault:nil))
         let window = mount(page); window.orderFrontRegardless()
