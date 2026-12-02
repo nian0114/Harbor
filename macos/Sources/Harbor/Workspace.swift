@@ -267,7 +267,15 @@ final class TBtn: NSButton {
         }
         switch mode {
         case .on:
-            return (theme.cursor.withAlpha(0.14),theme.cursor,theme.cursor.withAlpha(0.3))
+            // CSS color-mix(in srgb) produces opaque colors against the
+            // terminal background/border, not translucent paint over its bar.
+            func mix(over base: Theme.RGBA, amount: Double) -> Theme.RGBA {
+                Theme.RGBA(r: theme.cursor.r*amount+base.r*(1-amount),
+                           g: theme.cursor.g*amount+base.g*(1-amount),
+                           b: theme.cursor.b*amount+base.b*(1-amount))
+            }
+            return (mix(over: theme.bg, amount: 0.16), theme.cursor,
+                    mix(over: theme.border, amount: 0.38))
         case .share:
             return (theme.ansi[4].withAlpha(0.14),theme.ansi[4],theme.ansi[4].withAlpha(0.3))
         case .fullscreenExit:
@@ -301,6 +309,7 @@ final class TBtn: NSButton {
 }
 
 final class Workspace: NSObject, NSSplitViewDelegate {
+    static let statusBarHeight: CGFloat = 27 // 16pt content + 5pt insets + 1pt top rule.
     weak var tab: TermTab?
     let model: WsModel
     /// leafId → 叶子页对象（TermTab/SSHTab）
@@ -434,7 +443,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         view.addSubview(bodyHost); view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
-        statusHeight = statusView.heightAnchor.constraint(equalToConstant:25)
+        statusHeight = statusView.heightAnchor.constraint(equalToConstant: Self.statusBarHeight)
         NSLayoutConstraint.activate([
             bodyHost.leadingAnchor.constraint(equalTo:view.leadingAnchor), bodyHost.trailingAnchor.constraint(equalTo:view.trailingAnchor),
             bodyHost.topAnchor.constraint(equalTo:view.topAnchor), bodyHost.bottomAnchor.constraint(equalTo:statusView.topAnchor),
@@ -442,9 +451,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             statusView.bottomAnchor.constraint(equalTo:view.bottomAnchor),statusHeight,
             statusSep.leadingAnchor.constraint(equalTo:statusView.leadingAnchor),statusSep.trailingAnchor.constraint(equalTo:statusView.trailingAnchor),
             statusSep.topAnchor.constraint(equalTo:statusView.topAnchor),statusSep.heightAnchor.constraint(equalToConstant:1),
-            leftStack.leadingAnchor.constraint(equalTo:statusView.leadingAnchor,constant:14),leftStack.centerYAnchor.constraint(equalTo:statusView.centerYAnchor),
+            leftStack.leadingAnchor.constraint(equalTo:statusView.leadingAnchor,constant:14),leftStack.centerYAnchor.constraint(equalTo:statusView.centerYAnchor,constant:0.5),
             leftStack.trailingAnchor.constraint(lessThanOrEqualTo:stSb.leadingAnchor,constant:-14),
-            stSb.trailingAnchor.constraint(equalTo:statusView.trailingAnchor,constant:-14),stSb.centerYAnchor.constraint(equalTo:statusView.centerYAnchor),
+            stSb.trailingAnchor.constraint(equalTo:statusView.trailingAnchor,constant:-14),stSb.centerYAnchor.constraint(equalTo:statusView.centerYAnchor,constant:0.5),
         ])
     }
 
@@ -464,7 +473,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for view in [stTerm,stEnc,stWatch,stShareGroup] { view.isHidden = paneCount > 1 }
         let leaf = focusedLeaf
         let onboarding = paneCount == 1 && (leaf as? SSHTab)?.onboarding != nil
-        statusView.isHidden = onboarding; statusHeight.constant = onboarding ? 0 : 25
+        statusView.isHidden = onboarding; statusHeight.constant = onboarding ? 0 : Self.statusBarHeight
         let dead = leaf?.wsDead ?? false
         let state = leaf?.sessionListState ?? .connecting
         switch state {
@@ -473,7 +482,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             stOk.textColor = state.color.color
         default:
             stOk.stringValue = dead ? L("● 会话已结束") : L("● 已连接")
-            stOk.textColor = (dead ? Theme.RGBA(0xe8c66a) : chromeTheme.cursor).color
+            stOk.textColor = (dead ? chromeTheme.ansi[3] : chromeTheme.cursor).color
         }
         stWatch.stringValue = String(
             format: L("监控: %@"),
@@ -517,7 +526,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
                   bcastBtn, assistBtn, focusBtn] { b?.applyTheme(t) }
         for (id, h) in heads {
-            h.layer?.backgroundColor = t.bg.color.cgColor
+            h.layer?.backgroundColor = NSColor.clear.cgColor
             (pages[id] as? WorkspacePickerTab)?.applyTheme(t)
             broadcastBadges[id]?.applyTheme(t)
             guard let hb = headBtns[id] else { continue }

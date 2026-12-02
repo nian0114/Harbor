@@ -310,6 +310,6 @@ final class SSHOnboardingTests: XCTestCase {
         XCTAssertTrue(label.isHiddenOrHasHiddenAncestor)
         leaf.connConnected(leaf.conn); workspace.layoutNow()
         XCTAssertNil(leaf.onboarding); XCTAssertFalse(label.isHiddenOrHasHiddenAncestor)
-        XCTAssertEqual(label.superview?.superview?.frame.height,25)
+        XCTAssertEqual(label.superview?.superview?.frame.height,27)
     }
 }
