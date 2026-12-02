@@ -5,6 +5,7 @@ import HarborKit
 /// a 33x30 target. Keep the native action, tooltip and accessibility behavior.
 class TitlebarIconButton: NSButton {
     private var hovered = false
+    var highlightsForegroundOnHover = false { didSet { restyle() } }
     override init(frame: NSRect) {
         super.init(frame: frame)
         title = ""; isBordered = false; wantsLayer = true
@@ -28,6 +29,10 @@ class TitlebarIconButton: NSButton {
     private func restyle() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer?.backgroundColor = hovered && isEnabled ? (Theme.appThemeID == nil ? NSColor.white.withAlphaComponent(0.08) : Theme.c("titlebarHoverStrong").color).cgColor : nil
+        if highlightsForegroundOnHover {
+            contentTintColor = hovered && isEnabled && Theme.appThemeID != nil
+                ? Theme.c("titlebarTabText").color : Theme.titlebarText.color
+        }
         CATransaction.commit()
     }
 }
@@ -78,12 +83,19 @@ final class UnreadBadge: NSView {
 final class WindowChromeBar: NSView {
     let strip: TabStrip
     let sidebar, bell: TitlebarIconButton
+    private let separator = PassView()
     init(strip: TabStrip, sidebar: TitlebarIconButton, bell: TitlebarIconButton) {
         self.strip = strip; self.sidebar = sidebar; self.bell = bell
         super.init(frame: NSRect(x: 0,y: 0,width: 1400,height: 52))
         setAccessibilityIdentifier("window-chrome")
         wantsLayer = true; layer?.hbBg = "titlebar"
         for view in [strip,bell] { addSubview(view) }
+        separator.setAccessibilityIdentifier("titlebar-separator")
+        separator.wantsLayer = true
+        separator.layer?.hbBgResolver = {
+            Theme.appThemeID == nil ? NSColor.clear.cgColor : Theme.c("titlebarBorder").color.cgColor
+        }
+        addSubview(separator)
         sidebar.isHidden = true
         needsLayout = true; layoutSubtreeIfNeeded()
     }
@@ -101,5 +113,6 @@ final class WindowChromeBar: NSView {
         sidebar.frame = .zero
         // 84 preserves the native traffic-light slot (14 + 52 + 8 + 10 in CSS).
         strip.frame = NSRect(x: 84,y: 0,width: max(0,bell.frame.minX-10-84),height: bounds.height)
+        separator.frame = NSRect(x: 0,y: 0,width: bounds.width,height: 1)
     }
 }

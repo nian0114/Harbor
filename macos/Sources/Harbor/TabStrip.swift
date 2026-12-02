@@ -69,10 +69,6 @@ final class TabStrip: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true; layer?.hbBg = "titlebar"
-        layer?.hbBgResolver = { [weak self] in
-            self?.newButton.contentTintColor=Theme.titlebarText.color
-            return Theme.titlebar.color.cgColor
-        }
         setAccessibilityIdentifier("tab-strip")
         addSubview(pinned); addSubview(scrolling)
         for (button, icon, id, label, action) in [
@@ -86,6 +82,7 @@ final class TabStrip: NSView {
         newButton.image = nil; newButton.title = "+"
         newButton.font = NSFont(name: "Arial", size: 19) ?? .systemFont(ofSize: 19)
         newButton.contentTintColor = Theme.dyn("titlebarText"); newButton.imagePosition = .noImage
+        newButton.highlightsForegroundOnHover = true
         overflowButton.isHidden = true
         observer = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, note.object as? NSWindow === self.window else { return }
@@ -285,6 +282,13 @@ final class TabCell: NSButton, TactileTarget {
     }
     private func restyle(animated: Bool) {
         colorMotion.set([restingBackground,restingForeground,restingBorder],animated:animated)
+        if selected, let skin = Theme.resolvedAppTheme {
+            let selectedShadow = NSShadow()
+            selectedShadow.shadowColor = skin.color("titlebar-tab-shadow-color").color
+            selectedShadow.shadowBlurRadius = skin.isDark ? 2 : 1.5
+            selectedShadow.shadowOffset = NSSize(width:0,height:1)
+            shadow = selectedShadow
+        } else { shadow = nil }
         needsDisplay = true
     }
     private var pendingActionsHide: DispatchWorkItem?
@@ -296,6 +300,8 @@ final class TabCell: NSButton, TactileTarget {
         self.tab = tab; self.strip = strip
         super.init(frame: .zero)
         wantsLayer = true; isBordered = false; title = ""; target = self; action = #selector(activate)
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         setAccessibilityIdentifier("tab-" + tab.id.uuidString)
         addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
@@ -380,6 +386,7 @@ final class TabCell: NSButton, TactileTarget {
     override func layout() {
         super.layout()
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:!collapsed || actionsVisible ? actionButtons.count : 0)
+        layer?.shadowPath = shadow == nil ? nil : CGPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:8,cornerHeight:8,transform:nil)
         for (index,button) in actionButtons.enumerated() {
             button.frame = item.actions.indices.contains(index) ? item.actions[index] : .zero
             button.alphaValue = actionsVisible ? 1 : 0
@@ -409,12 +416,16 @@ final class TabCell: NSButton, TactileTarget {
         colors[2].setStroke(); path.lineWidth = 1; path.stroke()
         let fg = colors[1]
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
-        hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:(selected && terminal && Theme.appThemeID != nil ? Theme.c("tabTermIcon").color : fg).withAlphaComponent(0.9)).draw(in:item.icon)
+        let iconOpacity: CGFloat = Theme.appThemeID == nil ? 0.9 : selected ? 1 : 0.88
+        hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:(selected && terminal && Theme.appThemeID != nil ? Theme.c("tabTermIcon").color : fg).withAlphaComponent(iconOpacity)).draw(in:item.icon)
         if !collapsed {
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
             (tab.title as NSString).draw(in:item.title,withAttributes:[.font:TabStrip.titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
             if let rect = item.close {
-                if closeHovered { NSColor.white.withAlphaComponent(0.12).setFill(); NSBezierPath(roundedRect:rect,xRadius:4,yRadius:4).fill() }
+                if closeHovered {
+                    (Theme.appThemeID == nil ? NSColor.white.withAlphaComponent(0.12) : Theme.c("titlebarHoverStrong").color).setFill()
+                    NSBezierPath(roundedRect:rect,xRadius:4,yRadius:4).fill()
+                }
                 hbIcon("x",size:13,tint:fg.withAlphaComponent(closeHovered ? 1 : 0.5)).draw(in:rect.insetBy(dx:2,dy:2))
             }
             if !tab.shareOn, let color, let dot = item.dot {

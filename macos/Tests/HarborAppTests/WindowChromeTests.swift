@@ -5,6 +5,48 @@ import HarborKit
 
 final class WindowChromeTests: XCTestCase {
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testSkinSwitchRefreshesChromeWhilePlusRemainsHovered() throws {
+        let oldID = Theme.appThemeID,oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let strip = TabStrip(frame:NSRect(x:0,y:0,width:600,height:52))
+        let bar = WindowChromeBar(strip:strip,sidebar:TitlebarIconButton(),bell:TitlebarIconButton())
+        let first = TermTab(title:"First",view:NSView()),second = TermTab(title:"Second",view:NSView())
+        strip.tabs = [first,second]
+        let window = NSWindow(contentRect:bar.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = bar
+        defer { window.close() }
+        func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+        strip.newButton.mouseEntered(with:event)
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light
+            Theme.reapply(); settle(bar)
+            let separator = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier()=="titlebar-separator" })
+            XCTAssertEqual(separator.frame,NSRect(x:0,y:0,width:1400,height:1))
+            XCTAssertEqual(separator.layer?.backgroundColor,skin.color("titlebar-border").color.cgColor)
+            XCTAssertNil(separator.hitTest(.zero))
+            XCTAssertEqual(strip.newButton.contentTintColor,skin.color("titlebar-tab-text").color)
+            strip.newButton.isEnabled = false
+            XCTAssertEqual(strip.newButton.contentTintColor,skin.color("titlebar-text").color)
+            XCTAssertNil(strip.newButton.layer?.backgroundColor)
+            strip.newButton.isEnabled = true
+            XCTAssertEqual(strip.newButton.contentTintColor,skin.color("titlebar-tab-text").color)
+            strip.selected = 1; settle(bar)
+            let cells = descendants(strip).compactMap { $0 as? TabCell }
+            let active = try XCTUnwrap(cells.first { $0.accessibilityIdentifier()=="tab-"+second.id.uuidString })
+            let inactive = try XCTUnwrap(cells.first { $0.accessibilityIdentifier()=="tab-"+first.id.uuidString })
+            XCTAssertNotNil(active.shadow); XCTAssertNil(inactive.shadow)
+            XCTAssertEqual(active.shadow?.shadowColor as? NSColor,skin.color("titlebar-tab-shadow-color").color)
+            XCTAssertEqual(active.shadow?.shadowBlurRadius,skin.isDark ? 2 : 1.5)
+            XCTAssertEqual(active.layer?.shadowPath?.boundingBox,active.bounds.insetBy(dx:0.5,dy:0.5))
+            bar.frame.size.width = 900; settle(bar)
+            XCTAssertEqual(separator.frame.width,900)
+            XCTAssertEqual(active.layer?.shadowPath?.boundingBox,active.bounds.insetBy(dx:0.5,dy:0.5))
+            bar.frame.size.width = 1400; settle(bar)
+        }
+        strip.newButton.mouseExited(with:event)
+        XCTAssertEqual(strip.newButton.contentTintColor,Theme.titlebarText.color)
+    }
     func testActualUnreadTransitionsKeepFullCountAndDoNotInterceptBellClicks() throws {
         let center = NotifyCenter(system: NoopSystemNotifier())
         let bell = TitlebarIconButton(frame: NSRect(x: 0,y: 0,width: 33,height: 30))
