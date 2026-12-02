@@ -375,7 +375,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
                 stagedPassword = nil; pendingSecret = nil; refresh(); reply(automaticPassword); return
             }
             stagedPassword = nil; saveRequested = false
-            passwordBox.caption = retry ? String(format:L("密码错误，请重试（%d/3）"),authAttempt) : L("密码")
+            passwordBox.caption = L("密码")
+            let prompt = retry ? String(format:L("密码错误，请重试（%d/3）"),authAttempt) : L("请输入密码")
+            password.placeholderString = prompt; passwordBox.revealed?.placeholderString = prompt
             passwordBox.hasError = retry
             errorLabel.stringValue = ""
             if retry { logLabel.append(L("服务器拒绝了上一次密码，等待重新输入"),error:true) }
@@ -531,7 +533,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         let splitWidth = submitButton.measuredWidth+(moreButton.isHidden ? 0 : 32)
         let required = closeButton.measuredWidth+10+splitWidth+(editButton.isHidden ? 0 : editButton.measuredWidth+10)
         let wrapped = !split.isHidden && required > column
-        actions.frame = NSRect(x:0,y:bottom+24,width:column,height:wrapped ? 82 : 36)
+        actions.frame = NSRect(x:0,y:bottom+(phase == .failed ? 16 : 24),width:column,height:wrapped ? 82 : 36)
         closeButton.frame = NSRect(x:0,y:wrapped ? 46 : 0,width:closeButton.measuredWidth,height:36)
         split.frame = NSRect(x:max(0,column-splitWidth),y:0,width:min(column,splitWidth),height:36)
         splitSurface.frame = split.bounds
