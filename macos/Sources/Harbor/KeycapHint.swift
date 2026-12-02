@@ -43,7 +43,7 @@ final class KeycapHint: NSButton {
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
     private func restyle() {
         let border = hovered && onClick != nil ? "blue" : "line"
-        layer?.hbBg = "kbdBg"
+        layer?.hbBg = "card"
         layer?.hbBorder = border
         bottomEdge.hbBg = border
         attributedTitle = NSAttributedString(string: title, attributes: [
