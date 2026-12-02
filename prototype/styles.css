@@ -281,12 +281,13 @@ body {
 .tbtn:hover { background: #223052; }
 .tbtn.on { background: #12351f; color: #6fe09c; border-color: #1f5c33; }
 .tbtn.share-on { background: #10304f; color: #6cb8ff; border-color: #1d4d7d; }
-.term-scroll { flex: 1; overflow-y: auto; padding: 14px 16px; font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size: var(--term-fs, 13px); line-height: var(--term-lh, 1.5); color: var(--term-text); cursor: text; }
+.term-scroll { flex: 1; overflow-y: auto; padding: 14px 16px; font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size: var(--term-fs, 13px); line-height: var(--term-lh, 1.5); color: var(--t-fg, #dbe4f5); cursor: text; }
 .term-scroll::-webkit-scrollbar { width: 9px; }
 .term-scroll::-webkit-scrollbar-thumb { background: #22304e; border-radius: 5px; }
 .term-line { white-space: pre-wrap; word-break: break-all; }
 .term-line.dim { color: var(--term-dim); }
 .term-line.white { color: #dbe4f5; }
+.term-line.success { color: var(--t-green, var(--term-text)); }
 .term-line.cyan { color: #56c8e8; }
 .term-line.yellow { color: #e8c66a; }
 .term-line.red { color: #ff7b72; }
@@ -795,7 +796,7 @@ body[data-term-theme="light"] .term-view { --t-bg:#f7f9fb; --t-bar:#eef1f5; --t-
 .term-view .tt-title, .term-view .pane-head { color: var(--t-title); }
 .term-view .term-status { color: var(--t-muted); }
 .term-view .term-status .ok { color: var(--t-green); }
-.term-view .term-scroll { color: var(--t-green); }
+.term-view .term-scroll { color: var(--t-fg); }
 .term-view .term-line.dim { color: var(--t-dim); }
 .term-view .term-line.white { color: var(--t-fg); }
 .term-view .term-prompt { color: var(--t-green); }
