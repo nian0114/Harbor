@@ -78,10 +78,13 @@ final class ToolPageLayoutTests: XCTestCase {
                 width.constant = value; settle(root)
                 let edit = card.convert(card.editBtn.bounds, from: card.editBtn)
                 let delete = card.convert(card.delBtn.bounds, from: card.delBtn)
+                let tag = try XCTUnwrap(all(card).compactMap { $0 as? HostTagLabel }.first)
+                let tagBackground = card.convert(tag.bounds, from: tag)
                 XCTAssertEqual(edit.size, NSSize(width: 29, height: 29))
                 XCTAssertEqual(delete.size, edit.size)
                 XCTAssertTrue(card.bounds.contains(edit)); XCTAssertTrue(card.bounds.contains(delete))
                 XCTAssertEqual(delete.minX - edit.maxX, 8, accuracy: 0.5)
+                XCTAssertEqual(edit.minX - tagBackground.maxX, 16, accuracy: 0.5)
                 XCTAssertEqual(edit.midY, delete.midY, accuracy: 0.5)
                 if title == "Fixture" {
                     // Widening the card must leave the actions beside their metadata.
