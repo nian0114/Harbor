@@ -1916,15 +1916,14 @@ private final class SftpRowView: NSTableRowView {
     override func drawBackground(in dirtyRect: NSRect) {
         let c: Theme.RGBA?
         if isSelected {
-            c = Theme.isDark ? Theme.sel : Theme.RGBA(0xddebfc)
+            c = Theme.sel
         } else if hovered {
-            c = Theme.isDark ? Theme.rowHover : Theme.RGBA(0xeef4fb)
+            c = Theme.rowHover
         } else {
             c = nil
         }
         if let c { c.color.setFill(); dirtyRect.fill() }
-        (Theme.isDark ? Theme.rowLine : Theme.RGBA(0xf0f3f6))
-            .color.setFill()
+        Theme.rowLine.color.setFill()
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1)
             .fill()
     }
@@ -1956,7 +1955,7 @@ private final class SftpFilterBox: ModalFieldBox {
 }
 
 private func drawSftpHeaderSurface(_ bounds: NSRect) {
-    (Theme.isDark ? Theme.tableHead : Theme.RGBA(0xf6f8fa)).color.setFill()
+    Theme.tableHead.color.setFill()
     bounds.fill()
     Theme.line.color.setFill()
     NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: 1).fill()
