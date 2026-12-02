@@ -60,4 +60,33 @@ final class ToolPageLayoutTests: XCTestCase {
 
         withExtendedLifetime(window) {}
     }
+
+    func testSnippetActionsRemainUsableBesideShortAndTruncatedTitles() throws {
+        for title in ["Fixture", String(repeating: "Long title ", count: 40)] {
+            let card = SnippetCard(title: title, body: "printf fixture", scope: "Global")
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 800),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let root = try XCTUnwrap(window.contentView)
+            root.addSubview(card); card.translatesAutoresizingMaskIntoConstraints = false
+            let width = card.widthAnchor.constraint(equalToConstant: 1000)
+            NSLayoutConstraint.activate([width, card.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                                         card.topAnchor.constraint(equalTo: root.topAnchor)])
+            for value: CGFloat in [1000, 330, 1000] {
+                width.constant = value; settle(root)
+                let edit = card.convert(card.editBtn.bounds, from: card.editBtn)
+                let delete = card.convert(card.delBtn.bounds, from: card.delBtn)
+                XCTAssertEqual(edit.size, NSSize(width: 29, height: 29))
+                XCTAssertEqual(delete.size, edit.size)
+                XCTAssertTrue(card.bounds.contains(edit)); XCTAssertTrue(card.bounds.contains(delete))
+                XCTAssertEqual(delete.minX - edit.maxX, 8, accuracy: 0.5)
+                XCTAssertEqual(edit.midY, delete.midY, accuracy: 0.5)
+                if title == "Fixture" {
+                    // Widening the card must leave the actions beside their metadata.
+                    XCTAssertLessThan(delete.maxX, 300)
+                }
+            }
+            withExtendedLifetime(window) {}
+        }
+    }
 }
