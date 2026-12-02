@@ -5,6 +5,36 @@ import XCTest
 @testable import Harbor
 
 final class SSHOnboardingTests: XCTestCase {
+    func testConnectedPauseCanBeClosedAndCannotLaterInstallTheTerminal() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")),persistence:QuickSSHHostStore(vault:nil))
+        let window = mount(page); window.orderFrontRegardless()
+        let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = previous; page.invalidate(); window.close() }
+        var ready = false, closed = false
+        page.onClose = { closed = true }
+        page.connected { ready = true }; page.layoutSubtreeIfNeeded()
+        let close = try button("close",in:page)
+        XCTAssertFalse(close.isHiddenOrHasHiddenAncestor); XCTAssertFalse(ready)
+        close.performClick(nil)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.5))
+        XCTAssertTrue(closed); XCTAssertFalse(ready)
+    }
+    func testConnectedPauseCompletesAfterNodePopAndRestartConcealsSecret() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")),persistence:QuickSSHHostStore(vault:nil))
+        let window = mount(page); window.orderFrontRegardless()
+        let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = previous; page.invalidate(); window.close() }
+        challenge(page); page.passwordBox.stringValue = "ephemeral-only"
+        try button("password-eye",in:page).performClick(nil)
+        XCTAssertTrue(page.passwordBox.isRevealed)
+        page.failed("Rejected",details:nil); page.startOver()
+        XCTAssertFalse(page.passwordBox.isRevealed); XCTAssertEqual(page.passwordBox.stringValue,"")
+        challenge(page)
+        XCTAssertTrue(page.passwordBox.activeField === page.password)
+        let complete = expectation(description:"connected node animation completes")
+        page.connected { complete.fulfill() }
+        wait(for:[complete],timeout:1)
+    }
     private func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     private func mount(_ view:NSView) -> NSWindow {
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:900,height:600),styleMask:[.borderless,.resizable],backing:.buffered,defer:false)

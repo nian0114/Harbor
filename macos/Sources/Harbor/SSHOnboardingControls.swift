@@ -209,6 +209,17 @@ final class SSHFloatingField: ModalFieldBox {
         get { activeField?.currentEditor()?.string ?? activeField?.stringValue ?? "" }
         set { (control as? NSTextField)?.stringValue = newValue; revealed?.stringValue = newValue }
     }
+    /// A new connection must never inherit a revealed password editor. Unlike
+    /// the eye action, reset does not move focus or preserve an input selection.
+    func resetSecret() {
+        if let editor = activeField?.currentEditor() as? NSTextView {
+            editor.unmarkText(); window?.makeFirstResponder(nil)
+        }
+        stringValue = ""; isRevealed = false
+        control.isHidden = false; revealed?.isHidden = true
+        eye.glyph = "eyeOff"
+        eye.setAccessibilityLabel(L("显示密码")); eye.toolTip = L("显示密码")
+    }
     func toggleVisibility() {
         let editor = activeField?.currentEditor() as? NSTextView
         guard editor?.hasMarkedText() != true else { return }
