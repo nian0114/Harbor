@@ -42,6 +42,16 @@ final class IconRasterTests: XCTestCase {
             XCTAssertEqual(red(normal, x, y), red(flipped, x, y), "\(x),\(y)")
         } }
     }
+    func testThirteenPointDownSplitHasAVisibleHorizontalDivider() throws {
+        let image = try render(hbIcon("rows", size: 13, tint: .black))
+        // Test the actual small Tab glyph, including its horizontal divider.
+        // An absent catalog entry renders blank; substituting cols draws only
+        // a vertical divider and also fails this span check.
+        let span = (19...20).map { y in (17...23).filter { red(image, $0, y) < 180 }.count }.max()!
+        XCTAssertGreaterThanOrEqual(span, 6)
+        XCTAssertLessThan((15...17).map { red(image, 20, $0) }.min()!, 180)
+        XCTAssertLessThan((23...25).map { red(image, 20, $0) }.min()!, 180)
+    }
     func testReusingImageResolvesTheCurrentDynamicTint() throws {
         let previous = Theme.mode; defer { Theme.mode = previous }
         let icon = hbIcon("plus", size: 20, tint: Theme.dyn("blue"))

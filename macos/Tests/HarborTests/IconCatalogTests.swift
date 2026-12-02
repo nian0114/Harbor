@@ -21,7 +21,7 @@ final class IconCatalogTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(checked, 38)
         XCTAssertNotNil(Icons.table["laptop"])
-        for name in ["chevDown", "chev"] { XCTAssertNotNil(Icons.table[name], name) }
+        for name in ["chevDown", "chev", "rows"] { XCTAssertNotNil(Icons.table[name], name) }
     }
 
     func testStrokeWidthAndDashesReachTheActualRaster() throws {
