@@ -95,20 +95,47 @@ final class HostDragSlot:NSView {
 
 final class HostDragGhost:NSView {
     let hint = NSTextField(labelWithString:"")
+    private let title = NSTextField(labelWithString:"")
+    private let tile = PassView(), surface = PassView()
+    private let backdrop = NSVisualEffectView()
     init(host:HostRec) {
-        super.init(frame:NSRect(x:0,y:0,width:290,height:58))
+        super.init(frame:.zero)
         setAccessibilityIdentifier("host-drag-ghost"); wantsLayer = true
-        layer?.cornerRadius = 11; layer?.hbBg = "card"; layer?.hbBorder = "blue"; layer?.borderWidth = 1.5
-        let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.24)
-        shadow.shadowBlurRadius = 34; shadow.shadowOffset = NSSize(width:0,height:-14); self.shadow = shadow
-        let style=osTile(host.os),tile=NSView(frame:NSRect(x:12,y:16,width:26,height:26))
+        layer?.masksToBounds = false
+        if #available(macOS 14, *) { clipsToBounds = false }
+        backdrop.blendingMode = .withinWindow; backdrop.material = .popover; backdrop.state = .active
+        backdrop.wantsLayer = true; backdrop.layer?.cornerRadius = 11; backdrop.layer?.masksToBounds = true
+        addSubview(backdrop)
+        surface.wantsLayer = true; surface.layer?.cornerRadius = 11
+        surface.layer?.hbBgResolver = { Theme.dyn("card").withAlphaComponent(0.96).cgColor }
+        surface.layer?.hbBorder = "blue"; surface.layer?.borderWidth = 1.5; addSubview(surface)
+        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x0f1c3a,0.24).color
+        shadow.shadowBlurRadius = 17; shadow.shadowOffset = NSSize(width:0,height:-14); self.shadow = shadow
+        let style=osTile(host.os)
         tile.wantsLayer=true;tile.layer?.cornerRadius=7;tile.layer?.backgroundColor=style.bg.color.cgColor
-        let icon=NSImageView(image:hbIcon(style.icon,size:16,tint:.white));icon.frame=NSRect(x:5,y:5,width:16,height:16)
+        let icon=NSImageView(image:hbIcon(style.icon,size:20,tint:.white));icon.frame=NSRect(x:3,y:3,width:20,height:20)
         tile.addSubview(icon);addSubview(tile)
-        let title=NSTextField(labelWithString:host.label);title.font = .systemFont(ofSize:13,weight:.bold);title.hbText="text"
-        title.lineBreakMode = .byTruncatingTail; title.frame=NSRect(x:42,y:31,width:236,height:17);addSubview(title)
+        title.stringValue = host.label;title.font = .systemFont(ofSize:13,weight:.bold);title.hbText="text"
+        title.lineBreakMode = .byTruncatingTail; addSubview(title)
         hint.font = .systemFont(ofSize:11,weight:.medium);hint.hbText="blue";hint.lineBreakMode = .byTruncatingTail
-        hint.frame=NSRect(x:42,y:11,width:236,height:16);addSubview(hint)
+        addSubview(hint); fit()
+    }
+    func setHint(_ text:String) { guard hint.stringValue != text else { return }; hint.stringValue = text; fit() }
+    private func fit() {
+        let titleSize = title.intrinsicContentSize, hintSize = hint.intrinsicContentSize
+        let textWidth = max(titleSize.width,hintSize.width)
+        let textHeight = ceil(titleSize.height)+1+ceil(hintSize.height)
+        let width = max(170,29+26+9+ceil(textWidth)), height = 19+max(26,textHeight)
+        let top = frame.maxY
+        frame = NSRect(x:frame.minX,y:top-height,width:width,height:height)
+        backdrop.frame = bounds; surface.frame = bounds
+        tile.frame = NSRect(x:14.5,y:(height-26)/2,width:26,height:26)
+        let textY = (height-textHeight)/2, x:CGFloat = 49.5
+        hint.frame = hint.frame(forAlignmentRect:NSRect(x:x,y:textY,width:width-x-14.5,height:ceil(hintSize.height)))
+        title.frame = title.frame(forAlignmentRect:NSRect(x:x,y:textY+ceil(hintSize.height)+1,width:width-x-14.5,height:ceil(titleSize.height)))
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if let layer { layer.transform = ViewEntrance.transform(for:layer,scale:1.02) }
+        CATransaction.commit()
     }
     required init?(coder:NSCoder) { nil }
     override func hitTest(_ point:NSPoint) -> NSView? { nil }
