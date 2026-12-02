@@ -7344,3 +7344,6 @@ msgstr "Failed to update the log bookmark. Please try again."
 #. Hosts drag preview, same-group target.
 msgid "已在分组「%@」"
 msgstr "Already in group “%@”"
+
+msgid "退出登录"
+msgstr "Sign out"
