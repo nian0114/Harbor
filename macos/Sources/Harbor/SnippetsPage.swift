@@ -562,23 +562,34 @@ final class SnippetCard: NSView {
         let head = NSStackView()
         head.setAccessibilityIdentifier("snippet-card-heading")
         head.orientation = .horizontal
+        head.alignment = .centerY
         head.spacing = 8
         let tl = vLabel(title, bold: true)
         tl.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        tl.lineBreakMode = .byTruncatingTail
+        tl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         head.addArrangedSubview(tl)
-        head.addArrangedSubview(hbTagLabel(scope))
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        spacer.setContentCompressionResistancePriority(.init(1),
-                                                       for: .horizontal)
-        head.addArrangedSubview(spacer)
+        let tag = hbTagLabel(scope)
+        head.addArrangedSubview(tag)
+        // The reference's empty span contributes two 8pt gaps, no flex width.
+        head.setCustomSpacing(16, after: tag)
         editBtn.toolTip = L("编辑")
         editBtn.onTap = { [weak self] in self?.onEdit?() }
         head.addArrangedSubview(editBtn)
         delBtn.toolTip = L("删除")
         delBtn.onTap = { [weak self] in self?.onDelete?() }
         head.addArrangedSubview(delBtn)
+        for button in [editBtn, delBtn] {
+            button.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                button.widthAnchor.constraint(equalToConstant: 29),
+                button.heightAnchor.constraint(equalToConstant: 29),
+            ])
+        }
+        let trailingSpace = NSView()
+        trailingSpace.setContentHuggingPriority(.init(1), for: .horizontal)
+        trailingSpace.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        head.addArrangedSubview(trailingSpace)
         head.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(head)
         head.widthAnchor.constraint(
