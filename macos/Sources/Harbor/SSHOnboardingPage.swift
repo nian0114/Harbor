@@ -117,7 +117,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         trustTitle.font = .systemFont(ofSize:15,weight:.bold); trustTitle.hbText = "text"
         trustDesc.font = .systemFont(ofSize:12.5); trustDesc.hbText = "text2"
         trustText.font = .monospacedSystemFont(ofSize:12,weight:.regular); trustText.hbText = "text"; trustText.isSelectable = true
-        fingerprintBox.wantsLayer = true; fingerprintBox.layer?.cornerRadius = 8; fingerprintBox.layer?.hbBg = "tableHead"
+        fingerprintBox.wantsLayer = true; fingerprintBox.layer?.cornerRadius = 8
+        fingerprintBox.layer?.hbBgResolver = { Theme.dyn("text").withAlphaComponent(0.04).cgColor }
         fingerprintBox.layer?.borderWidth = 1; fingerprintBox.layer?.hbBorder = "line"
         fingerprintBox.addSubview(trustText)
         [trustTitle,trustDesc,fingerprintBox].forEach { trustBox.addSubview($0) }
@@ -343,7 +344,12 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         pendingTrust = reply; phase = .hostKey; busy = true; hadTofu = true; changedKey = challenge.changed
         let algorithm = challenge.line.split(separator:" ").dropFirst().first.map(String.init) ?? "SSH"
         trustTitle.stringValue = challenge.changed ? L("主机密钥已变更，已阻断连接") : L("首次连接 · 验证主机指纹")
-        trustDesc.stringValue = challenge.host + " · " + algorithm + "\n" + L("请通过电话 / 控制台等带外渠道核对指纹后再信任，防止中间人攻击。")
+        let description = challenge.host + " · " + algorithm + "\n" + L("请通过电话 / 控制台等带外渠道核对指纹后再信任，防止中间人攻击。")
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = 20.625; paragraph.maximumLineHeight = 20.625
+        paragraph.lineBreakMode = .byWordWrapping
+        trustDesc.attributedStringValue = NSAttributedString(string:description,attributes:[
+            .font:NSFont.systemFont(ofSize:12.5), .foregroundColor:Theme.dyn("text2"), .paragraphStyle:paragraph])
         trustText.stringValue = challenge.fingerprint.split(separator:" ").last.map(String.init) ?? challenge.fingerprint
         trustButton.fire = { [weak self] in self?.answerTrust(.save) }
         trustOnce.fire = { [weak self] in self?.answerTrust(.once) }
@@ -509,10 +515,11 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if !trustBox.isHidden {
             let descHeight = textHeight(trustDesc,width:column)
             let fpHeight = textHeight(trustText,width:column-22)
-            let height = 20+10+descHeight+12+fpHeight+16
+            let titleHeight = ceil(trustTitle.intrinsicContentSize.height)
+            let height = titleHeight+9+descHeight+8+fpHeight+16
             trustBox.frame = NSRect(x:0,y:bottom+22,width:column,height:height)
-            trustTitle.frame = trustTitle.frame(forAlignmentRect:NSRect(x:0,y:height-20,width:column,height:20))
-            trustDesc.frame = trustDesc.frame(forAlignmentRect:NSRect(x:0,y:fpHeight+28,width:column,height:descHeight))
+            trustTitle.frame = trustTitle.frame(forAlignmentRect:NSRect(x:0,y:height-titleHeight,width:column,height:titleHeight))
+            trustDesc.frame = trustDesc.frame(forAlignmentRect:NSRect(x:0,y:fpHeight+24,width:column,height:descHeight))
             fingerprintBox.frame = NSRect(x:0,y:0,width:column,height:fpHeight+16)
             trustText.frame = trustText.frame(forAlignmentRect:NSRect(x:11,y:8,width:column-22,height:fpHeight))
             bottom = trustBox.frame.maxY
