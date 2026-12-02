@@ -68,6 +68,10 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         emptyIcon.image = hbIcon("search", size: 13, tint: Theme.dyn("text3"))
         empty.wantsLayer = true; emptyOutline.fillColor = nil; emptyOutline.lineWidth = 1
         emptyOutline.lineDashPattern = [4,3]; empty.layer?.addSublayer(emptyOutline)
+        empty.layer?.hbBgResolver = { [weak self] in
+            self?.emptyOutline.strokeColor = Theme.c("line-strong").color.cgColor
+            return NSColor.clear.cgColor
+        }
         [emptyIcon,emptyTitle,emptyDetail,clearEmpty].forEach { empty.addSubview($0) }
         clearEmpty.style = .ghost; clearEmpty.usesMeasuredContent = true
         clearEmpty.setAccessibilityIdentifier("sftp-picker-empty-clear-\(side)")
@@ -78,7 +82,7 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         hint.lineBreakMode = .byTruncatingTail; hint.toolTip = hint.stringValue
         hint.setAccessibilityIdentifier("sftp-selection-hint-\(side)")
         hintBox.wantsLayer = true
-        hintBox.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xf6f8fa)).color.cgColor }
+        hintBox.layer?.hbBg = "subtle"
         hintIcon.image = hbIcon("info", size: 14, tint: Theme.dyn("text3"))
         hintLine.wantsLayer = true; hintLine.layer?.hbBg = "line"
         hintBox.addSubview(hintIcon); hintBox.addSubview(hint); hintBox.addSubview(hintLine)
@@ -136,14 +140,18 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         scroll.frame = NSRect(x: 0, y: 119, width: bounds.width, height: max(0, hintBox.frame.minY-119))
         scroll.tile()
         let width = scroll.contentSize.width
-        let titleHeight = ceil(emptyTitle.intrinsicContentSize.height), detailHeight = ceil(emptyDetail.intrinsicContentSize.height)
-        let buttonSize = clearEmpty.paddedContentSize
+        // Keep the prototype's 17/16pt CJK line boxes and 27pt small button.
+        // Native glyph bounds alone shorten this empty state by six points.
+        let titleHeight = max(17, ceil(emptyTitle.intrinsicContentSize.height))
+        let detailHeight = max(16, ceil(emptyDetail.intrinsicContentSize.height))
+        var buttonSize = clearEmpty.paddedContentSize
+        buttonSize.height = max(27, buttonSize.height)
         let emptyHeight = 46+13+titleHeight+detailHeight+buttonSize.height+18
         document.frame = NSRect(x: 0, y: 0, width: width, height: rows.isEmpty ? emptyHeight+16 : max(0, CGFloat(rows.count)*32-2+8))
         for (index,row) in rows.enumerated() { row.frame = NSRect(x: 6, y: CGFloat(index)*32, width: max(0,width-12), height: 30) }
         empty.frame = NSRect(x: 12, y: 4, width: max(0,width-24), height: emptyHeight)
         emptyOutline.path = empty.bounds.width > 1 ? CGPath(roundedRect: empty.bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:10,cornerHeight:10,transform:nil) : nil
-        emptyOutline.strokeColor = (Theme.isDark ? Theme.line.color : Theme.RGBA(0xcfd6df).color).cgColor
+        emptyOutline.strokeColor = Theme.c("line-strong").color.cgColor
         var y:CGFloat = 23
         emptyIcon.frame = NSRect(x:empty.bounds.midX-6.5,y:y,width:13,height:13); y += 19
         layoutSingleLineField(emptyTitle,in:NSRect(x:13,y:y,width:max(0,empty.bounds.width-26),height:titleHeight)); y += titleHeight+6
@@ -181,7 +189,9 @@ final class SftpPickerSearch: ModalFieldBox {
         icon.frame = NSRect(x: 16, y: 11, width: 18, height: 18)
         let trailing: CGFloat = clear.isHidden ? 16 : 46
         let width = count.intrinsicContentSize.width+16
-        countBox.frame = NSRect(x: bounds.width-trailing-width, y: 10, width: width, height: 20)
+        // The 11.5pt CSS counter has a 13pt line box and 2pt vertical padding.
+        let countHeight: CGFloat = 17
+        countBox.frame = NSRect(x: bounds.width-trailing-width, y: (bounds.height-countHeight)/2, width: width, height: countHeight)
         layoutSingleLineField(count, in: countBox.bounds)
         clear.frame = NSRect(x: bounds.width-38, y: 9, width: 22, height: 22)
         if let entry { layoutSingleLineField(entry, in: NSRect(x: 42, y: 0, width: max(0,countBox.frame.minX-50), height: bounds.height)) }
@@ -220,7 +230,7 @@ private final class SftpPickerSlot: NSView {
     override func draw(_ dirtyRect: NSRect) {
         Theme.dyn("tableHead").setFill()
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5,dy: 0.5), xRadius: 8,yRadius: 8)
-        path.fill(); (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xb9c4d2).color).setStroke()
+        path.fill(); Theme.c("line-strong").color.setStroke()
         path.setLineDash([3,2],count:2,phase:0); path.stroke()
         hbIcon("plus",size:16,tint:Theme.dyn("text3")).draw(in: bounds.insetBy(dx:7,dy:7))
     }

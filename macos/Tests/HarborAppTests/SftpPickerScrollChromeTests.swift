@@ -136,6 +136,57 @@ final class SftpPickerScrollChromeTests: XCTestCase {
         XCTAssertEqual(descendants(view).compactMap { $0 as? SftpHostRow }.filter { !$0.isHiddenOrHasHiddenAncestor }.count, 1)
     }
 
+    func testPickerSurfacesFollowAllSkinsWithoutRebuildingTheActiveFilterEditor() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let picker = SftpHostPicker(side: 0)
+        let window = mount(picker); window.orderFrontRegardless(); settle(picker)
+        defer { window.close() }
+        picker.search.stringValue = "unmatched-picker-surface-fixture"
+        picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: picker.search))
+        XCTAssertTrue(window.makeFirstResponder(picker.search))
+        let editor = try XCTUnwrap(picker.search.currentEditor() as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 3, length: 4))
+        let empty = try XCTUnwrap(descendants(picker).first { $0.accessibilityIdentifier() == "sftp-picker-empty-0" })
+        let outline = try XCTUnwrap(empty.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+        let hint = try field("sftp-selection-hint-0", in: picker)
+        let slot = try XCTUnwrap(descendants(picker).first { String(describing: type(of: $0)) == "SftpPickerSlot" })
+        let counter = try XCTUnwrap(picker.searchBox.count.superview)
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light
+            Theme.reapply(); picker.needsLayout = true; settle(picker)
+            XCTAssertTrue(picker.search.currentEditor() === editor)
+            XCTAssertEqual(editor.selectedRange(), NSRange(location: 3, length: 4))
+            XCTAssertEqual(editor.string, "unmatched-picker-surface-fixture")
+            XCTAssertTrue(picker.visibleTargets.isEmpty)
+            XCTAssertEqual(empty.bounds.height, 137)
+            let clear = try XCTUnwrap(descendants(empty).first { $0.accessibilityIdentifier() == "sftp-picker-empty-clear-0" })
+            XCTAssertEqual(clear.frame.height, 27)
+            XCTAssertEqual(outline.strokeColor, skin.color("line-strong").color.cgColor)
+            XCTAssertEqual(hint.superview?.layer?.backgroundColor, skin.color("surface-2").color.cgColor)
+            XCTAssertEqual(counter.frame.height, 17)
+            XCTAssertEqual(counter.frame.midY, picker.searchBox.bounds.midY)
+            // Exercise the slot's real drawing path, including dashed edge ink,
+            // instead of checking only a catalog or an unrelated layer color.
+            let context = try XCTUnwrap(CGContext(data: nil, width: 30, height: 30,
+                bitsPerComponent: 8, bytesPerRow: 120, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(Theme.content.color.cgColor); context.fill(slot.bounds)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: slot.isFlipped)
+            slot.draw(slot.bounds)
+            NSGraphicsContext.restoreGraphicsState()
+            let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            let expected = skin.color("line-strong")
+            let rgb = [expected.r, expected.g, expected.b].map { Int(($0 * 255).rounded()) }
+            let edgeInk = (0..<900).filter { i in
+                let x = i % 30, y = i / 30
+                return (x < 3 || x > 26 || y < 3 || y > 26) && (0..<3).allSatisfy { abs(Int(bytes[i*4+$0])-rgb[$0]) <= 3 }
+            }.count
+            XCTAssertGreaterThan(edgeInk, 4, skin.id)
+        }
+    }
+
     func testHeaderCornerAndPersistentScrollerUseTheTableSurfacesInBothThemes() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
