@@ -108,11 +108,16 @@ final class SSHOnboardingProgress: NSView {
 
 private final class SSHStepNode: NSView {
     private let icon = NSImageView(), ring = CAShapeLayer(), orbit = CAShapeLayer(), surface = CALayer()
+    private let insetHighlight = CAShapeLayer(), highlightClip = CAShapeLayer()
     private var wasFailed = false, wasLit = false, wasPulse = false
     override init(frame:NSRect) {
         super.init(frame:frame); wantsLayer = true; layer?.masksToBounds = false
         if #available(macOS 14, *) { clipsToBounds = false }
         surface.cornerRadius = 14
+        surface.name = "ssh-step-surface"
+        insetHighlight.name = "ssh-step-inset-highlight"
+        insetHighlight.fillRule = .evenOdd; insetHighlight.fillColor = NSColor.white.cgColor
+        insetHighlight.mask = highlightClip; surface.addSublayer(insetHighlight)
         ring.fillColor = nil; ring.lineWidth = 2; orbit.fillColor = nil; orbit.lineWidth = 1.5
         orbit.lineCap = .round; orbit.strokeStart = 0; orbit.strokeEnd = 0.28
         layer?.addSublayer(ring); layer?.addSublayer(orbit); layer?.addSublayer(surface); addSubview(icon)
@@ -124,11 +129,19 @@ private final class SSHStepNode: NSView {
         let oldColor = oldSurface.backgroundColor, oldShadowColor = oldSurface.shadowColor
         let oldShadowOpacity = oldSurface.shadowOpacity, oldShadowRadius = oldSurface.shadowRadius
         let oldRingColor = oldRing.strokeColor, oldRingOpacity = oldRing.opacity
+        let oldHighlightOpacity = (insetHighlight.presentation() ?? insetHighlight).opacity
         let lit = model.done || model.pulse
         CATransaction.begin(); CATransaction.setDisableActions(true)
         surface.transform = CATransform3DIdentity
         surface.frame = bounds; surface.backgroundColor = Theme.RGBA(failed ? 0xe5484d : lit ? 0x2f7cf6 : 0x555e70).color.cgColor
-        surface.borderWidth = 0.5; surface.borderColor = NSColor.white.withAlphaComponent(lit ? 0.24 : 0.14).cgColor
+        // CSS inset 0 1px 0 white is the upper inner crescent, not a
+        // translucent outline around the whole node. Layer Y points upward.
+        insetHighlight.frame = bounds; highlightClip.frame = bounds
+        let circle = CGPath(ellipseIn:bounds,transform:nil)
+        let highlight = CGMutablePath(); highlight.addPath(circle)
+        highlight.addEllipse(in:bounds.offsetBy(dx:0,dy:-1))
+        insetHighlight.path = highlight; highlightClip.path = circle
+        insetHighlight.opacity = failed ? 0 : lit ? 0.24 : 0.14
         surface.shadowColor = Theme.RGBA(failed ? 0xe5484d : 0x2f7cf6).color.cgColor
         surface.shadowOpacity = failed ? 0.3 : lit ? 0.28 : 0; surface.shadowRadius = failed ? 4 : 3; surface.shadowOffset = CGSize(width:0,height:2)
         ring.frame = bounds; ring.path = CGPath(ellipseIn:bounds.insetBy(dx:-3,dy:-3),transform:nil)
@@ -170,6 +183,7 @@ private final class SSHStepNode: NSView {
                         ("shadowColor",oldShadowColor,surface.shadowColor),
                         ("shadowOpacity",oldShadowOpacity,surface.shadowOpacity),
                         ("shadowRadius",oldShadowRadius,surface.shadowRadius)],on:surface,key:"ssh-step-color")
+            transition([("opacity",oldHighlightOpacity,insetHighlight.opacity)],on:insetHighlight,key:"ssh-step-highlight")
             if failed || wasFailed {
                 transition([("strokeColor",oldRingColor,ring.strokeColor),("opacity",oldRingOpacity,ring.opacity)],on:ring,key:"ssh-step-error-ring")
             }

@@ -4,6 +4,43 @@ import XCTest
 @testable import Harbor
 
 final class SSHFlowMotionTests: XCTestCase {
+    func testNodeHighlightLightsOnlyTheTopAndFadesWithTheDelayedFailureStyle() throws {
+        let progress = SSHOnboardingProgress()
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:410,height:36),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = progress; window.orderFrontRegardless()
+        let prior = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = prior; progress.stop(); window.close() }
+        var model: [SSHOnboardingProgress.Node] = [.init(key:"plug",icon:"stepPlug"),.init(key:"term",icon:"stepTerm")]
+        progress.update(model,fraction:0,failed:false,working:false); progress.layoutSubtreeIfNeeded()
+        func highlight(_ index:Int) throws -> CAShapeLayer {
+            let surface = try XCTUnwrap(progress.nodes[index].layer?.sublayers?.first { $0.name == "ssh-step-surface" })
+            XCTAssertEqual(surface.borderWidth,0)
+            return try XCTUnwrap(surface.sublayers?.first { $0.name == "ssh-step-inset-highlight" } as? CAShapeLayer)
+        }
+        let light = try highlight(1), path = try XCTUnwrap(light.path)
+        XCTAssertTrue(path.contains(CGPoint(x:14,y:27.5),using:.evenOdd))
+        for point in [CGPoint(x:14,y:0.5),CGPoint(x:0.5,y:14),CGPoint(x:27.5,y:14),CGPoint(x:14,y:14)] {
+            XCTAssertFalse(path.contains(point,using:.evenOdd),"Highlight leaked to \(point)")
+        }
+        XCTAssertEqual(light.opacity,0.14,accuracy:0.001)
+        let clip = try XCTUnwrap((light.mask as? CAShapeLayer)?.path)
+        XCTAssertFalse(clip.contains(CGPoint(x:14,y:-0.5)))
+        model[1].done = true
+        progress.update(model,fraction:1,failed:false,working:false); progress.layoutSubtreeIfNeeded()
+        XCTAssertEqual(light.opacity,0.24,accuracy:0.001)
+        progress.update(model,fraction:1,failed:true,working:false); progress.layoutSubtreeIfNeeded()
+        XCTAssertEqual(light.opacity,0)
+        let delayed = try XCTUnwrap(light.animation(forKey:"ssh-step-highlight") as? CAAnimationGroup)
+        let fade = try XCTUnwrap(delayed.animations?.first as? CAAnimationGroup)
+        XCTAssertEqual(fade.beginTime,0.045,accuracy:0.0001)
+        XCTAssertEqual(fade.duration,0.28,accuracy:0.0001)
+        window.setContentSize(NSSize(width:360,height:36)); progress.layoutSubtreeIfNeeded()
+        XCTAssertNotNil(light.animation(forKey:"ssh-step-highlight"))
+        ViewEntrance.devReduceMotion = true
+        XCTAssertNil(light.animation(forKey:"ssh-step-highlight"))
+        XCTAssertEqual(light.opacity,0)
+        XCTAssertEqual(progress.nodes[1].frame.size,NSSize(width:28,height:28))
+    }
     func testFailureCascadesTheWholeNodeStyleAndRepeatedLayoutPreservesTheDelay() throws {
         let progress = SSHOnboardingProgress()
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:410,height:36),styleMask:.borderless,backing:.buffered,defer:false)
