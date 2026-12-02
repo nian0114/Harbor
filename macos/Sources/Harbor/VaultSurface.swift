@@ -1,6 +1,56 @@
 import AppKit
 import HarborKit
 
+/// CSS shadow-pop has a broad cast and a small contact shadow in light skins.
+/// Keep the latter outside the rounded surface, including translucent Toasts:
+/// adding a second opaque card would hide the native backdrop material.
+func vApplyPopupShadow(_ view: NSView, radius: CGFloat) {
+    view.wantsLayer = true
+    let contact = CALayer()
+    contact.name = "harbor-pop-contact"
+    contact.masksToBounds = false
+    // A silhouette gives Core Animation drawable content for the shadow.
+    // The even-odd mask below removes its entire fill from the final image.
+    contact.backgroundColor = NSColor.black.cgColor
+    contact.cornerRadius = radius
+    contact.mask = CAShapeLayer()
+    view.layer?.insertSublayer(contact, at: 0)
+    view.hbShadowResolver = { [weak view, contact] in
+        guard let view else { return nil }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let color = Theme.c("shadow-pop-color")
+        contact.shadowColor = color.withAlpha(0.08).color.cgColor
+        contact.shadowOpacity = Theme.isDark ? 0 : 1
+        contact.shadowRadius = 2 // CSS blur4.
+        contact.shadowOffset = CGSize(width: 0, height: view.isFlipped ? 1 : -1)
+        let broad = NSShadow()
+        broad.shadowColor = color.color
+        broad.shadowBlurRadius = Theme.isDark ? 30 : 25 // CSS blur60/50.
+        broad.shadowOffset = NSSize(width: 0, height: (view.isFlipped ? 1 : -1) * (Theme.isDark ? 22 : 18))
+        return broad
+    }
+    vUpdatePopupShadow(view, radius: radius)
+}
+
+func vUpdatePopupShadow(_ view: NSView, radius: CGFloat) {
+    CATransaction.begin(); CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    let path = CGPath(roundedRect: view.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    view.layer?.shadowPath = path
+    guard let contact = view.layer?.sublayers?.first(where: { $0.name == "harbor-pop-contact" }),
+          let mask = contact.mask as? CAShapeLayer else { return }
+    contact.frame = view.bounds
+    contact.shadowPath = CGPath(roundedRect: contact.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    // An even-odd hole excludes the interior without painting over its content.
+    let padding: CGFloat = 128
+    mask.frame = contact.bounds.insetBy(dx: -padding, dy: -padding)
+    let outside = CGMutablePath()
+    outside.addRect(mask.bounds)
+    outside.addRoundedRect(in: contact.bounds.offsetBy(dx: padding, dy: padding), cornerWidth: radius, cornerHeight: radius)
+    mask.path = outside; mask.fillRule = .evenOdd
+}
+
 func vSurfaceShadow(hovered: Bool = false, flipped: Bool) -> NSShadow {
     let shadow = NSShadow()
     shadow.shadowColor = Theme.c(hovered ? "shadow-hover-color" : "shadow-card-color").color

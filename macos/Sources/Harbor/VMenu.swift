@@ -60,12 +60,7 @@ final class VMenuPanel: NSView {
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false; layer?.cornerRadius = 10; layer?.hbBg = "card"
         layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
-        // NSView.shadow survives AppKit replacing/updating the backing layer.
-        let shadow = NSShadow()
-        shadow.shadowColor = Theme.RGBA(0x141e37, 0.22).color
-        shadow.shadowBlurRadius = 20 // Gaussian radius; CSS blur40 is a diameter.
-        shadow.shadowOffset = NSSize(width: 0, height: -12)
-        self.shadow = shadow
+        vApplyPopupShadow(self, radius: 10)
         scroll.drawsBackground = false; scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
@@ -117,7 +112,7 @@ final class VMenuPanel: NSView {
     }
     override func layout() {
         super.layout()
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        vUpdatePopupShadow(self, radius: 10)
     }
 }
 

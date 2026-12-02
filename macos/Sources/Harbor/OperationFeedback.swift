@@ -65,11 +65,7 @@ final class SftpToast: NSView {
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
         layer?.cornerRadius = 14
-        layer?.shadowColor = Theme.RGBA(0x141e37).color.cgColor
-        layer?.shadowOpacity = 0.3
-        // CSS's 34px blur corresponds to a 17pt Gaussian radius.
-        layer?.shadowRadius = 17
-        layer?.shadowOffset = CGSize(width: 0, height: -10)
+        vApplyPopupShadow(self, radius: 14)
         backdrop.blendingMode = .withinWindow
         backdrop.material = .popover
         backdrop.state = .active
@@ -168,7 +164,7 @@ final class SftpToast: NSView {
             actionButton.frame = NSRect(x: 55, y: bodyLabel.frame.maxY + 7,
                 width: min(textWidth, max(52, actionButton.intrinsicContentSize.width + 22)), height: 28)
         }
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 14, cornerHeight: 14, transform: nil)
+        vUpdatePopupShadow(self, radius: 14)
     }
 
     func start() {
