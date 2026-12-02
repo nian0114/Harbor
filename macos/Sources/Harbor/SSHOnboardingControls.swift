@@ -1,29 +1,20 @@
 import AppKit
 import HarborKit
 
-/// Preserve the split menu's separate broad and contact shadows.
+/// The split menu uses the same skin-aware shadow as other custom overlays.
 final class SSHFlowMenuSurface: NSView {
-    private let surface = CALayer()
-    override init(frame:NSRect) {
-        super.init(frame:frame); wantsLayer = true
+    override init(frame: NSRect) {
+        super.init(frame: frame); wantsLayer = true
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
         layer?.cornerRadius = 10; layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
-        let broad = NSShadow(); broad.shadowColor = Theme.RGBA(0x141e37,0.16).color
-        broad.shadowBlurRadius = 14; broad.shadowOffset = NSSize(width:0,height:-10); shadow = broad
-        surface.cornerRadius = 10; surface.hbBg = "card"
-        surface.shadowColor = Theme.RGBA(0x141e37,0.08).color.cgColor
-        surface.shadowOpacity = 1; surface.shadowRadius = 1.5; surface.shadowOffset = CGSize(width:0,height:-1)
-        layer?.addSublayer(surface)
+        layer?.hbBg = "card"
+        vApplyPopupShadow(self, radius: 10)
     }
-    required init?(coder:NSCoder) { nil }
+    required init?(coder: NSCoder) { nil }
     override func layout() {
         super.layout()
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        surface.frame = bounds
-        surface.shadowPath = CGPath(roundedRect:bounds,cornerWidth:10,cornerHeight:10,transform:nil)
-        layer?.shadowPath = surface.shadowPath
-        CATransaction.commit()
+        vUpdatePopupShadow(self, radius: 10)
     }
 }
 

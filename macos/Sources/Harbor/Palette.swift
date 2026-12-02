@@ -80,13 +80,7 @@ final class Palette: NSView, NSTextFieldDelegate {
         panel.layer?.borderWidth = 1; panel.layer?.hbBorder = "overlayBorder"
         if #available(macOS 14, *) { panel.clipsToBounds = false }
         panel.layer?.masksToBounds = false
-        // AppKit resets backing-layer shadowOpacity from NSView.shadow when
-        // the view attaches. Set the view shadow so it survives that update.
-        let shadow = NSShadow()
-        shadow.shadowColor = Theme.RGBA(0x0a1428, 0.4).color
-        shadow.shadowBlurRadius = 35
-        shadow.shadowOffset = CGSize(width: 0, height: -24)
-        panel.shadow = shadow
+        vApplyPopupShadow(panel, radius: 14)
         panel.setAccessibilityIdentifier("palette-panel")
         panel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(panel)
@@ -391,8 +385,7 @@ final class Palette: NSView, NSTextFieldDelegate {
 private final class PalettePanel: NSView {
     override func layout() {
         super.layout()
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 14,
-                                   cornerHeight: 14, transform: nil)
+        vUpdatePopupShadow(self, radius: 14)
     }
 }
 

@@ -107,11 +107,7 @@ final class NotifyPanel: NSView {
         layer?.cornerRadius = 12
         layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
         layer?.masksToBounds = false
-        let shadow = NSShadow()
-        shadow.shadowColor = Theme.RGBA(0x141e37, 0.28).color
-        shadow.shadowBlurRadius = 25 // CSS blur50 is the Gaussian diameter.
-        shadow.shadowOffset = NSSize(width: 0, height: -16)
-        self.shadow = shadow
+        vApplyPopupShadow(self, radius: 12)
 
         let head = NSView()
         head.setAccessibilityIdentifier("notif-header")
@@ -183,8 +179,8 @@ final class NotifyPanel: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
         super.layout()
+        vUpdatePopupShadow(self, radius: 12)
         layer?.masksToBounds = false
-        vUpdateSurfaceShadow(self, radius: 12)
     }
 
     @objc private func onReadAll() {

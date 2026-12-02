@@ -558,6 +558,8 @@
 
 **自绘浮层外框**：操作菜单、命令面板、通知中心、SSH分体菜单及自绘Modal内容统一使用1px当前 `overlay-border`，保留各自10/14/12/10/14px圆角及外阴影；主题变化立即刷新已显示浮层，不改变查询文字、焦点、通知记录或动作。该描边应显示在内部内容之上；原生Sheet/Alert的系统窗口框架与外阴影仍由系统绘制。
 
+**自绘浮层投影**：操作菜单、命令面板、通知中心、SSH分体菜单和Toast共用当前 `shadow-pop`。三套浅色为下移18px/blur50px的宽影，加下移1px/blur4px、同RGB/8%的接触影；宽影RGB/透明度分别为Harbor `12,30,40/.22`、Nordic `15,25,48/.20`、Warm `36,24,14/.22`。深色为单层下移22px/blur60px，黑色透明度随皮肤为.58/.62/.60，关闭接触影。macOS Gaussian半径取CSS blur的一半，视图坐标方向不得反转视觉下移方向；缩放/换肤刷新现有浮层和圆角路径，保持输入、焦点、通知状态、Toast生命周期与回调。接触影只画在圆角边外，不给Toast额外叠加实色卡片或重复96%背景，原生窗口/Sheet的系统外影仍由系统负责。
+
 **卡片投影Token**：常态和按下使用当前 `shadow-card`（浅色0/1px/blur2px，深色0/1px/blur3px），Hover使用 `shadow-hover`（浅色0/6px/blur18px，深色0/8px/blur22px）；RGBA由应用皮肤定义，macOS Gaussian半径为CSS blur的一半。主机/片段/Known/会话卡、表格、Panel、认证选中段及New搜索常态均接此角色；New快速卡Hover接shadow-hover，SFTP目标Hover接shadow-card。保留主机−1.5px/片段−1px位移及按下几何，换肤与取消/结束后恢复当前皮肤投影，不恢复缓存的旧皮肤NSShadow。
 
 **拖动源皮肤**：主机卡拖动源的半透明底使用当前 `accent-soft`（不是固定blue的6%），1.5px虚线使用 `accent-border`，保留内容28%透明度和原卡命中几何；取消后恢复当前 `card` 底与完整内容，不触发详情或连接。

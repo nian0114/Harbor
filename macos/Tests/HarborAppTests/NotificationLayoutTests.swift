@@ -119,16 +119,20 @@ final class NotificationLayoutTests: XCTestCase {
         XCTAssertGreaterThan(body.frame.height,30)
     }
     func testNativePanelShadowSurvivesAttachmentAndResizing() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        Theme.appThemeID = "harbor-light"; Theme.mode = .light
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:700,height:500),styleMask:[.borderless],backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false
+        defer { window.close() }
         let panel=NotifyPanel(center:center);window.contentView!.addSubview(panel)
         for width: CGFloat in [380,320,380] {
             panel.frame.size=panel.fittedSize(width:width,maximumHeight:430);panel.needsLayout=true;panel.layoutSubtreeIfNeeded()
             let shadow=try XCTUnwrap(panel.shadow)
             XCTAssertEqual(shadow.shadowBlurRadius,25)
-            XCTAssertEqual(shadow.shadowOffset,NSSize(width:0,height:-16))
+            XCTAssertEqual(shadow.shadowOffset,NSSize(width:0,height:-18))
             let color=try XCTUnwrap((shadow.shadowColor as? NSColor)?.usingColorSpace(.sRGB))
-            XCTAssertEqual(color.redComponent,20.0/255,accuracy:0.0001);XCTAssertEqual(color.alphaComponent,0.28,accuracy:0.0001)
+            XCTAssertEqual(color.redComponent,12.0/255,accuracy:0.0001);XCTAssertEqual(color.alphaComponent,0.22,accuracy:0.0001)
             XCTAssertEqual(panel.layer?.masksToBounds,false)
             XCTAssertEqual(panel.layer?.shadowPath?.boundingBox.width,width)
         }
