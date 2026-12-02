@@ -57,7 +57,7 @@ final class TransferQueueRow: NSStackView {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        (Theme.isDark ? Theme.rowLine : Theme.RGBA(0xeef1f4)).color.setFill()
+        Theme.rowLine.color.setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
     }
 }
@@ -75,7 +75,7 @@ final class TransferQueueDock: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xf6f8fa)).color.cgColor }
+        layer?.hbBg = "subtle"
         setAccessibilityIdentifier("xfer-dock")
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.setAccessibilityIdentifier("xfer-scroll")

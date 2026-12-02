@@ -5,6 +5,29 @@ import XCTest
 @testable import Harbor
 
 final class SftpQueueTests: XCTestCase {
+    func testExistingQueueSurfaceAndDrawnSeparatorFollowEveryApplicationSkin() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let dock = TransferQueueDock()
+        let row = TransferQueueRow(frame: NSRect(x: 0, y: 0, width: 300, height: 32))
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 32,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            XCTAssertEqual(dock.layer?.backgroundColor, skin.color("surface-2").color.cgColor)
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
+            NSColor.clear.setFill(); row.bounds.fill(using: .copy); row.draw(row.bounds)
+            NSGraphicsContext.restoreGraphicsState()
+            let pixel = try XCTUnwrap(bitmap.colorAt(x: 150, y: 31)?.usingColorSpace(.sRGB))
+            let expected = try XCTUnwrap(skin.color("line-soft").color.usingColorSpace(.sRGB))
+            XCTAssertEqual(pixel.redComponent, expected.redComponent, accuracy: 1.0 / 255)
+            XCTAssertEqual(pixel.greenComponent, expected.greenComponent, accuracy: 1.0 / 255)
+            XCTAssertEqual(pixel.blueComponent, expected.blueComponent, accuracy: 1.0 / 255)
+            XCTAssertEqual(pixel.alphaComponent, 1)
+        }
+    }
     private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
     private func settle(_ view: NSView, until: () -> Bool = { true }) {
         let end = Date(timeIntervalSinceNow: 4)
