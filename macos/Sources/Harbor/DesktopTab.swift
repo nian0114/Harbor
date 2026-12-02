@@ -1929,10 +1929,12 @@ extension DesktopTab {
         desktopView.removeFromSuperview(); desktopView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(desktopView); NSLayoutConstraint.activate(desktopConstraints)
         remotePlaceholder?.removeFromSuperview(); remotePlaceholder = nil
-        fullscreenWrapTop.isActive = false; normalWrapTop.isActive = true
+        fullscreenWrapTop.isActive = false
         floatingToolbar?.detachContent(); floatingToolbar = nil
         remoteBar.translatesAutoresizingMaskIntoConstraints = false; desktopView.addSubview(remoteBar)
-        NSLayoutConstraint.activate(barInsets)
+        // Detaching the toolbar removes anchors to views outside its old
+        // superview. Restore the viewport anchor only after that final move.
+        NSLayoutConstraint.activate(barInsets + [normalWrapTop])
         bannerLbl.isHidden = false;secLbl.isHidden = false;routeLock?.isHidden = false
         fullscreenHost.isHidden = true;fullscreenSeparator.isHidden = true
         barLabels.spacing = 7;barActions.spacing = 7;labelInset.constant = 14;actionInset.constant = -14
