@@ -12,6 +12,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     var onResize: (() -> Void)?
     private var vnc = false
     private var audioRequested = true
+    private var lastValidCustomWidth = 1600, lastValidCustomHeight = 900
     private let sessionStyle: Bool
     private var clipButtons: [SSHFlowButton] = []
     private let audioSwitch = VSwitch(frame:.zero)
@@ -63,8 +64,14 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         s.colorDepth = RemoteDesktopSettings.depths[max(0,depth.indexOfSelectedItem)]
         s.clipboard = RemoteDesktopSettings.Clipboard.allCases[max(0,clipboard.indexOfSelectedItem)]
         s.audio = vnc ? audioRequested : audio.indexOfSelectedItem == 0
-        guard let w = Int(widthField.stringValue), let h = Int(heightField.stringValue), (640...5120).contains(w), (480...2880).contains(h) else { return nil }
-        s.customWidth = w; s.customHeight = h
+        if custom {
+            guard let w = Int(widthField.stringValue), let h = Int(heightField.stringValue), (640...5120).contains(w), (480...2880).contains(h) else { return nil }
+            s.customWidth = w; s.customHeight = h
+        } else {
+            // Hidden draft text is not part of the selected resolution. Keep
+            // it editable when Custom returns, but never send/save it now.
+            s.customWidth = lastValidCustomWidth; s.customHeight = lastValidCustomHeight
+        }
         return s
     }
     func fill(_ s:RemoteDesktopSettings,vnc:Bool) {
@@ -73,6 +80,8 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         depth.selectItem(at:RemoteDesktopSettings.depths.firstIndex(of:s.colorDepth) ?? 0)
         clipboard.selectItem(at:RemoteDesktopSettings.Clipboard.allCases.firstIndex(of:s.clipboard) ?? 0)
         audioRequested = s.audio
+        lastValidCustomWidth = (640...5120).contains(s.customWidth) ? s.customWidth : 1600
+        lastValidCustomHeight = (480...2880).contains(s.customHeight) ? s.customHeight : 900
         audio.selectItem(at:s.audio && !vnc ? 0 : 1); audio.isEnabled = !vnc
         audioSwitch.setOn(s.audio && !vnc); audioSwitch.isEnabled = !vnc
         labels[5].stringValue = vnc ? L("VNC 不支持音频转发") : L("声音转发")
@@ -88,9 +97,13 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     @objc private func audioChanged() { audioRequested = audioSwitch.isOn; audio.selectItem(at:audioSwitch.isOn ? 0 : 1); changed() }
     @objc private func changed() {
         let oldHeight = previousHeight
-        error.stringValue = value == nil ? L("宽度须为 640–5120，高度须为 480–2880 的整数") : ""
+        let settings = value
+        if custom, let settings {
+            lastValidCustomWidth = settings.customWidth; lastValidCustomHeight = settings.customHeight
+        }
+        error.stringValue = settings == nil ? L("宽度须为 640–5120，高度须为 480–2880 的整数") : ""
         invalidateIntrinsicContentSize(); needsLayout = true
-        onChange?(value)
+        onChange?(settings)
         previousHeight = requiredHeight
         if oldHeight != requiredHeight { onResize?() }
     }
