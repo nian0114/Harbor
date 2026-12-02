@@ -4,6 +4,53 @@ import HarborKit
 @testable import Harbor
 
 final class VaultSurfaceTests: XCTestCase {
+    func testExistingCardsKeepSemanticBordersThroughSkinHoverDragAndKeyboardFocus() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let host = HostCard(frame: NSRect(x: 20, y: 20, width: 300, height: 66))
+        let snippet = SnippetCard(title: "Fixture", body: "printf fixture", scope: "Global")
+        let known = KnownHostCard(id: "fixture", host: "example.invalid", onDelete: {})
+        let panel = VPanel(), table = VTableCard()
+        for (index, view) in [host, snippet, known, panel, table].enumerated() {
+            view.frame = NSRect(x: 20 + (index % 2) * 400, y: 20 + (index / 2) * 180, width: 300, height: 120)
+            window.contentView!.addSubview(view)
+        }
+        window.contentView!.layoutSubtreeIfNeeded()
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            for layer in [host.layer, snippet.layer, panel.layer] {
+                XCTAssertEqual(layer?.borderWidth, 1)
+                XCTAssertEqual(layer?.borderColor, skin.color("card-border").color.cgColor)
+            }
+            XCTAssertEqual(table.contentSurface.layer?.borderWidth, 1)
+            XCTAssertEqual(table.contentSurface.layer?.borderColor, skin.color("card").color.cgColor)
+            XCTAssertEqual(known.layer?.borderColor, skin.color("line").color.cgColor)
+            host.mouseEntered(with: event); snippet.mouseEntered(with: event); known.mouseEntered(with: event)
+            for next in AppTheme.all {
+                Theme.appThemeID = next.id; Theme.mode = next.isDark ? .dark : .light; Theme.reapply()
+                for layer in [host.layer, snippet.layer, known.layer] {
+                    XCTAssertEqual(layer?.borderColor, next.color("line-strong").color.cgColor)
+                }
+            }
+            host.setHostDragging(true); XCTAssertEqual(host.layer?.borderColor?.alpha, 0)
+            host.setHostDragging(false)
+            host.mouseExited(with: event); snippet.mouseExited(with: event); known.mouseExited(with: event)
+            XCTAssertTrue(window.makeFirstResponder(known))
+            XCTAssertEqual(known.deleteButton.alphaValue, 1)
+            XCTAssertEqual(known.layer?.borderColor, Theme.line.color.cgColor)
+            window.makeFirstResponder(nil)
+            XCTAssertEqual(known.deleteButton.alphaValue, 0)
+            XCTAssertEqual(host.layer?.borderColor, Theme.c("cardBorder").color.cgColor)
+            XCTAssertEqual(snippet.layer?.borderColor, Theme.c("cardBorder").color.cgColor)
+        }
+        XCTAssertEqual(table.contentSurface.layer?.masksToBounds, true)
+        XCTAssertEqual(table.layer?.masksToBounds, false)
+    }
     func testPanelHeadingHasItsOwnSizeAndFollowingGap() throws {
         let panel = VPanel()
         let heading = vPanelTitle("Fixture", icon: "palette")

@@ -21,6 +21,8 @@ final class VPanel: NSStackView {
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.hbBg = "card"
+        layer?.borderWidth = 1
+        layer?.hbBorder = "cardBorder"
         layer?.masksToBounds = false
         vApplySurfaceShadow(self)
     }

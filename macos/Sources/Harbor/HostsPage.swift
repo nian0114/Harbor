@@ -1514,7 +1514,7 @@ final class HostCard: NSView {
     private func updateStyle() {
         let hot=hovered
         layer?.hbBgResolver = { [weak self] in self?.hostDragging == true ? Theme.blue.color.withAlphaComponent(0.06).cgColor : Theme.dyn("card").cgColor }
-        layer?.hbBorderResolver={ [weak self] in (self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.RGBA(0,0)).color.cgColor }
+        layer?.hbBorderResolver={ [weak self] in (self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor }
         let shadow=NSShadow()
         shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
         shadow.shadowBlurRadius=hot ? 9 : 1

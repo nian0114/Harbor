@@ -141,7 +141,7 @@ final class KnownHostCard: NSControl {
     private func restyle() {
         let show = hovering || focused
         layer?.hbBorderResolver = { [weak self] in
-            Theme.RGBA(self?.hovering == true ? 0xc9d4e2 : 0xe3e8ef).color.cgColor
+            Theme.c(self?.hovering == true ? "lineStrong" : "line").color.cgColor
         }
         // The final .icon-btn transition overrides .known-del and excludes
         // opacity. Visibility must match the live hit target immediately.

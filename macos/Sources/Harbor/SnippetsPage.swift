@@ -642,7 +642,7 @@ final class SnippetCard: NSView {
     private func restyleBorder() {
         layer?.hbBorderResolver = { [weak self] in
             guard let self, self.hovered else {
-                return NSColor.clear.cgColor
+                return Theme.c("cardBorder").color.cgColor
             }
             return Theme.cardHover.color.cgColor
         }
