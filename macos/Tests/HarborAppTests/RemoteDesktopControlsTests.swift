@@ -7,6 +7,34 @@ import XCTest
 
 final class RemoteDesktopControlsTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testSessionSettingsEndsAtClipboardRowsAndOnlyAddsSpaceForVisibleErrors() throws {
+        let editor = RemoteSettingsEditor(session:true)
+        for resolution in ["auto","custom"] {
+            var settings = RemoteDesktopSettings(); settings.resolution = resolution
+            editor.fill(settings,vnc:true)
+            func layout() {
+                editor.frame = NSRect(x:0,y:0,width:476,height:editor.requiredHeight)
+                editor.layoutSubtreeIfNeeded()
+            }
+            layout()
+            let lastChoice = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier()=="rd-clip-none" })
+            XCTAssertEqual(editor.requiredHeight,lastChoice.frame.maxY,accuracy:0.1,
+                           "The modal's 13px stack spacing must not include another blank editor tail")
+            editor.resolution.selectItem(at:5)
+            editor.widthField.stringValue = "639"
+            editor.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:editor.widthField))
+            layout()
+            let error = try XCTUnwrap(descendants(editor).compactMap { $0 as? NSTextField }.first { $0.stringValue==L("宽度须为 640–5120，高度须为 480–2880 的整数") })
+            XCTAssertFalse(error.isHidden)
+            XCTAssertGreaterThanOrEqual(error.frame.minY,lastChoice.frame.maxY)
+            XCTAssertLessThanOrEqual(error.frame.maxY,editor.bounds.maxY)
+            editor.widthField.stringValue = "1600"
+            editor.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:editor.widthField))
+            layout()
+            XCTAssertTrue(error.isHidden)
+            XCTAssertEqual(editor.requiredHeight,lastChoice.frame.maxY,accuracy:0.1)
+        }
+    }
     func testPopoutShowsLoadedHostNameAndFallsBackToAddress() throws {
         for name in ["Fullscreen host fixture", ""] {
             let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
