@@ -48,7 +48,10 @@ final class DesktopChromeTests: XCTestCase {
         window.setContentSize(NSSize(width: 800, height: 600))
         window.contentView!.layoutSubtreeIfNeeded()
         XCTAssertTrue(window.makeFirstResponder(nil))
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        XCTAssertFalse(canvas.focusRingVisible)
+        let resigned=expectation(description:"Native responder change reaches the presentation callback")
+        DispatchQueue.main.async { resigned.fulfill() }
+        wait(for:[resigned],timeout:2)
         XCTAssertFalse(surface.focused)
         XCTAssertEqual(surface.layer?.cornerRadius, 8)
     }
