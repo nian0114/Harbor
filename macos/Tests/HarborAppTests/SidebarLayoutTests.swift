@@ -75,15 +75,48 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(row.iconRect.size,NSSize(width:17,height:17))
         XCTAssertEqual(row.titleRect.minX-row.iconSlot.maxX,10)
         XCTAssertEqual(row.iconRect.midY,row.bounds.midY)
-        XCTAssertEqual(row.iconColor,Theme.RGBA(0x6b7688).color)
+        XCTAssertEqual(row.iconColor,Theme.text2.color)
         let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,eventNumber:0,clickCount:0,pressure:0))
         row.mouseEntered(with:event); XCTAssertEqual(row.iconColor,Theme.text.color)
         row.isOn = true; XCTAssertEqual(row.iconColor,Theme.blue.color)
         XCTAssertEqual(row.backgroundColor,Theme.sidebarAct.color)
         row.mouseExited(with:event); XCTAssertEqual(row.iconColor,Theme.blue.color)
-        row.isOn = false; XCTAssertEqual(row.iconColor,Theme.RGBA(0x6b7688).color)
+        row.isOn = false; XCTAssertEqual(row.iconColor,Theme.text2.color)
         var routed:[Int] = []; row.onTap = { routed.append($0) }
         XCTAssertTrue(row.accessibilityPerformPress()); XCTAssertEqual(routed,[3])
+    }
+    func testExistingSidebarIconUpdatesAcrossAllSkinsWithoutChangingItsRouteOrState() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode, reduced = ViewEntrance.devReduceMotion
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; ViewEntrance.devReduceMotion = reduced; Theme.reapply() }
+        ViewEntrance.devReduceMotion = true
+        let row = SideItem(index: 3, icon: "braces", title: "Snippet")
+        row.frame = NSRect(x: 0, y: 0, width: 180, height: SideItem.rowHeight)
+        let frame = row.frame, rect = row.iconRect
+        var routes: [Int] = []; row.onTap = { routes.append($0) }
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            XCTAssertEqual(row.displayedColors.icon, skin.color("text-2").color)
+            row.mouseEntered(with: event)
+            for next in AppTheme.all {
+                Theme.appThemeID = next.id; Theme.mode = next.isDark ? .dark : .light; Theme.reapply()
+                XCTAssertEqual(row.displayedColors.icon, next.color("text").color)
+            }
+            row.isOn = true
+            XCTAssertEqual(row.displayedColors.icon, Theme.blue.color)
+            row.mouseExited(with: event)
+            for next in AppTheme.all {
+                Theme.appThemeID = next.id; Theme.mode = next.isDark ? .dark : .light; Theme.reapply()
+                XCTAssertEqual(row.displayedColors.icon, next.color("blue").color)
+                XCTAssertEqual(row.displayedColors.background, next.color("sidebar-active").color)
+            }
+            row.isOn = false
+            XCTAssertEqual(row.displayedColors.icon, Theme.text2.color)
+            XCTAssertEqual(row.frame, frame); XCTAssertEqual(row.iconRect, rect)
+        }
+        XCTAssertTrue(routes.isEmpty)
+        XCTAssertTrue(row.accessibilityPerformPress()); XCTAssertEqual(routes, [3])
     }
     func testColorTransitionRetargetsContinuouslyAndReducedMotionUsesTheFinalColor() throws {
         let old = Theme.mode, reduced = ViewEntrance.devReduceMotion
