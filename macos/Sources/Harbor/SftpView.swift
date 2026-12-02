@@ -1478,6 +1478,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             items.count, ndir)
         a.addButton(withTitle: L("删除"))
         a.addButton(withTitle: L("取消"))
+        if #available(macOS 11.0, *) { a.buttons[0].hasDestructiveAction = true }
         DialogRegistry.shared.present(alert: a, kind: "sftp-deldir",
                                       in: container.window) { [weak self] ok in
             guard ok, let self, self.fs === originalFS,
