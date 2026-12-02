@@ -804,7 +804,7 @@ final class AccountPage: NSView {
 
     // ---- 退出 ----
     @objc private func openLogout() {
-        let m = HModal(title: L("退出账号"), icon: "user", width: 520)
+        let m = HModal(title: L("退出登录"), width: 440)
         m.addBody(vHintBox(L("退出后停止同步，云端密文保留。擦除会清除全部本地保险库数据（含已关闭同步的范围），并关闭所有会话。")))
         let error = hint("", color: .systemRed)
         m.addBody(error)
@@ -812,7 +812,7 @@ final class AccountPage: NSView {
                                   id: "logout-cancel")
         // Return, Escape and X all preserve the current account and vault.
         cancel.keyEquivalent = "\r"
-        m.addFootBtn(L("保留本地退出"), style: .primary, id: "logout-keep") {
+        m.addFootBtn(L("保留本地退出"), style: .gray, id: "logout-keep") {
             [weak self, weak m] in
             guard let self else { m?.dismiss(false); return }
             guard self.svc.logout(false) else { return }
