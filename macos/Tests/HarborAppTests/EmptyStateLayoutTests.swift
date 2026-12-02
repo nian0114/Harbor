@@ -74,13 +74,15 @@ final class EmptyStateLayoutTests: XCTestCase {
         XCTAssertEqual(first, last, accuracy: 1.5)
         XCTAssertEqual(first, CGFloat(width)/2, accuracy: 2)
     }
-    func testTileGradientRunsTopToBottomAndClipsCornersInBothThemes() throws {
-        let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
+    func testRetainedTileUsesSkinSurfaceButtonGradientAndOnePixelBorder() throws {
+        let previous = Theme.mode, previousSkin = Theme.appThemeID
+        defer { Theme.appThemeID = previousSkin; Theme.mode = previous; Theme.reapply() }
         let empty = vEmptyState(icon: "search", title: "Empty")
         let icon = try XCTUnwrap(descendants(empty).compactMap { $0 as? NSImageView }.first)
         let tile = try XCTUnwrap(icon.superview)
-        for mode: Theme.Mode in [.light, .dark] {
-            Theme.mode = mode; Theme.reapply(); tile.needsDisplay = true
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light
+            Theme.reapply(); tile.needsDisplay = true
             let canvas = try XCTUnwrap(UICaptureBitmap(width: 58, height: 58))
             canvas.paint(tile, in: NSRect(x: 0, y: 0, width: 58, height: 58))
             let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.png)))
@@ -88,10 +90,23 @@ final class EmptyStateLayoutTests: XCTestCase {
                 var rgba = [Int](repeating: 0, count: 4)
                 bitmap.getPixel(&rgba, atX: x, y: y); return rgba
             }
-            let top = pixel(29, 1), bottom = pixel(29, 56)
-            XCTAssertEqual(Double(top[0]), Theme.scroll1.r * 255, accuracy: 2)
-            XCTAssertGreaterThan(top[0], bottom[0])
+            let start = skin.color("surface-2"), end = skin.color("btn"), border = skin.color("line")
+            for y in [1, 56] {
+                let rgba = pixel(29, y), t = (Double(y) + 0.5)/58
+                for (channel, from, to) in [(0, start.r, end.r), (1, start.g, end.g), (2, start.b, end.b)] {
+                    XCTAssertEqual(Double(rgba[channel]), (from*(1-t)+to*t)*255, accuracy: 2, skin.id)
+                }
+                XCTAssertEqual(rgba[3], 255, skin.id)
+            }
+            for (x, y) in [(29, 0), (29, 57), (0, 29), (57, 29)] {
+                let rgba = pixel(x, y)
+                for (channel, value) in [(0, border.r), (1, border.g), (2, border.b)] {
+                    XCTAssertEqual(Double(rgba[channel]), value*255, accuracy: 1.1, skin.id)
+                }
+            }
             XCTAssertEqual(pixel(0, 0)[3], 0)
+            XCTAssertEqual(tile.frame.size, NSSize(width: 58, height: 58))
+            XCTAssertEqual(icon.frame, NSRect(x: 17, y: 17, width: 24, height: 24))
         }
     }
     func testTableEmptyRowClearsTheHeaderAndSurvivesRowChanges() throws {
