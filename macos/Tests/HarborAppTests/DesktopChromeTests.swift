@@ -15,9 +15,10 @@ final class DesktopChromeTests: XCTestCase {
         let color = try XCTUnwrap(sec.textColor?.usingColorSpace(.sRGB))
         XCTAssertEqual(color.redComponent, 125.0/255, accuracy: 0.001)
         XCTAssertEqual(color.greenComponent, 184.0/255, accuracy: 0.001)
-        let log = try XCTUnwrap(fields.first { $0.accessibilityIdentifier() == "rd-stage-log" })
-        let card = try XCTUnwrap(log.superview)
-        XCTAssertTrue(card.constraints.contains { $0.firstAttribute == .width && $0.constant == 430 })
+        let page = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? SSHOnboardingPage }.first)
+        XCTAssertTrue(page === tab.onboarding)
+        XCTAssertTrue(descendants(page).contains { $0 is SSHLogView })
+        XCTAssertEqual(page.progress.model.last?.icon, "stepFail")
     }
     func testFrameSurfaceTracksNativeFocusAndResizeOutsideScrollClip() throws {
         let tab = DesktopTab(hostId: UUID().uuidString, title: "frame fixture")

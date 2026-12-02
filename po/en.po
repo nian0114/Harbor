@@ -7347,3 +7347,15 @@ msgstr "Already in group “%@”"
 
 msgid "退出登录"
 msgstr "Sign out"
+
+msgid "RDP 凭据认证…"
+msgstr "Authenticating RDP credentials…"
+
+msgid "VNC 密码认证…"
+msgstr "Authenticating VNC password…"
+
+msgid "远程桌面已连接"
+msgstr "Remote desktop connected"
+
+msgid "显示与转发"
+msgstr "Display & forwarding"

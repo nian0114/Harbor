@@ -403,7 +403,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override var sessionListState: SessionListState {
         if connected { return .ready }
         if boTimer != nil { return .reconnecting }
-        if stageErrCard?.isHidden == false { return .failed }
+        if onboarding?.phase == .failed { return .failed }
         return .connecting
     }
     override var sessionListDetail: String {
@@ -465,6 +465,7 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     // 视图
     private var stageView: NSView?
+    private var stageConstraints: [NSLayoutConstraint] = []
     private var desktopView: NSView!
     private var canvas: RdCanvasView!
     private var scroll: NSScrollView!
@@ -478,15 +479,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var qPop: NSPopUpButton!
     private var openAlert: NSAlert?           // 自管的 rd prompt/cert
     private var stageLines = ""
-    private var logLabel: NSTextField?
-    private var logAttr = NSMutableAttributedString()
-    private var dots: [NSTextField] = []
-    private var stageErrCard: NSView?
-    private var errTitleL: NSTextField?
-    private var errDetailL: NSTextField?
-    private var subLbl: NSTextField?
-    private static var stages: [String] { [L("解析"), "TCP", L("密钥交换"),
-                                           L("认证"), L("隧道"), L("桌面")] }
+    private(set) var onboarding: SSHOnboardingPage?
+    private var connectionHost: HostRec?
 
     init(hostId: String, title: String) {
         self.hostId = hostId
@@ -561,12 +555,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
 
     // ---------- rd 启动（linux start_rd） ----------
-    private var asksForCredentials:Bool {
-        guard let object = Vault.shared.get(hostId) else { return false }
-        defer { hb_obj_free(object) }
-        return hb_obj_get_str(object,"auth").str == "ask"
-    }
-    private func startRd(_ host: String, _ port: Int) {
+    private func startRd(_ host: String, _ port: Int, password: String? = nil) {
         var o = hb_rd_opts()
         var allocs: [UnsafeMutablePointer<CChar>] = []
         func cs(_ s: String?) -> UnsafePointer<CChar>? {
@@ -574,13 +563,12 @@ final class DesktopTab: TermTab, ConnDelegate {
             let p = strdup(s)!; allocs.append(p)
             return UnsafePointer(p)
         }
-        let sec = asksForCredentials ? nil : Vault.shared.secretC(hostId, "password")
         o.proto = proto == "rdp" ? HB_RD_RDP : HB_RD_VNC
         o.host = cs(host)
         o.port = Int32(port)
         o.user = cs(huser)
         o.domain = cs(hdomain)
-        if let sec, strlen(sec) > 0 { o.password = UnsafePointer(sec) }
+        o.password = cs(password)
         activeQuality = quality
         o.quality = hb_rd_quality(rawValue: UInt32(quality))
         o.view_only = viewOnly
@@ -611,8 +599,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             }
         }
         let r = RdSession(opts: &o)
-        if let sec { memset(sec, 0, strlen(sec)); hb_secret_free(sec) }
-        allocs.forEach { free($0) }
+        allocs.forEach { memset($0,0,strlen($0)); free($0) }
         guard r.rd != nil else {
             showError(L("无法创建远程桌面会话"), nil)
             return
@@ -630,6 +617,15 @@ final class DesktopTab: TermTab, ConnDelegate {
             let c = ConnCtl(mode: .forward, hostId: viaId,
                             window: popoutWindow ?? view.window)
             c.delegate = self
+            c.inlineHostKey = { [weak self] challenge,reply in
+                guard let page = self?.onboarding else { reply(.reject); return }
+                page.askHostKey(challenge,reply:reply)
+            }
+            c.inlineSecret = { [weak self] challenge,reply in
+                guard let page = self?.onboarding else { reply(nil); return }
+                page.askSecret(.init(passphrase:challenge.passphrase,target:false,password:challenge.password,
+                    title:challenge.title,attempt:challenge.attempt),reply:reply)
+            }
             ctl = c
         } else {
             ctl?.hostId = viaId
@@ -664,6 +660,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         switch st.kind {
         case HB_PF_EV_LISTENING:
             boundPort = Int(st.bound_port)
+            onboarding?.remoteTunnel(ready:true)
             let dest = viaSame ? "127.0.0.1" : haddr
             stage(4, String(format:
                 L("开通本地转发 127.0.0.1:%d → %@:%d"),
@@ -677,7 +674,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         default: break
         }
     }
-    func connConnected(_ c: ConnCtl) {}
+    func connConnected(_ c: ConnCtl) { onboarding?.remoteTunnel(ready:false) }
     func connFailed(_ c: ConnCtl, code: Int, title: String,
                     details: String?) {
         showError(title, details?.isEmpty == false ? details
@@ -700,17 +697,18 @@ final class DesktopTab: TermTab, ConnDelegate {
         connected = false
         gen += 1
         forceCloseOwnAlert()
-        if !isReconn { stageReset() }
-        clearErr()
-        let desk = everConnected && isReconn
-        stageView?.isHidden = desk
-        desktopView?.isHidden = !desk
+        if !isReconn { stageLines = "" }
+        stageView?.isHidden = false
+        desktopView?.isHidden = stageView?.superview !== desktopView
         statusDot = Theme.dotPend
         guard loadHost() else { return }
+        if let connectionHost {
+            guard QuickSSHHostStore().matchesTarget(connectionHost) else {
+                showError(L("主机已更改或删除，请重新打开连接"),nil); return
+            }
+            huser = connectionHost.user; hdomain = connectionHost.domain
+        }
         dlogStart()
-        subLbl?.stringValue = useTunnel
-            ? "\(proto.uppercased()) · \(L("经由 SSH 隧道"))"
-            : proto.uppercased()
         if !useTunnel {
             stage(0, String(format: L("正在连接 %@:%d…"),
                             haddr, hport), " ")
@@ -724,18 +722,28 @@ final class DesktopTab: TermTab, ConnDelegate {
     private func rdEv(_ ev: hb_rd_event) {
         switch ev.type {
         case HB_RD_EV_STAGE:
-            stage(5, ev.text.str, " ")
+            let code = Int(ev.code)
+            stageLines += ev.text.str + "\n"
+            onboarding?.remoteStage(ev.text.str,stage:code)
         case HB_RD_EV_CONNECTED:
             connected = true; everConnected = true
+            onboarding?.remoteLog(L("远程桌面已连接"),glyph:"monitor")
             boK = 0; stopBackoff(); hideDisc()
-            stageView?.isHidden = true; desktopView?.isHidden = false
+            let page = onboarding
+            page?.connected { [weak self,weak page] in
+                guard let self, self.onboarding === page, !self.dead, self.connected else { return }
+                let previous = self.stageView.flatMap { ViewEntrance.snapshot(of:$0,in:self.view) }
+                self.stageView?.isHidden = true; self.desktopView?.isHidden = false
+                ViewEntrance.fadePrevious(previous,in:self.view)
+                self.view.window?.makeFirstResponder(self.canvas)
+            }
             refreshCapabilities()
             canvas?.sess = rd
             canvas?.setSize(Int(ev.w), Int(ev.h))
             layoutCanvas()
             connectionLog?.connected()
             statusDot = Theme.dotOk
-            view.window?.makeFirstResponder(canvas)
+            if onboarding == nil { view.window?.makeFirstResponder(canvas) }
         case HB_RD_EV_RESIZE:
             canvas?.setSize(Int(ev.w), Int(ev.h))
             layoutCanvas()
@@ -813,6 +821,18 @@ final class DesktopTab: TermTab, ConnDelegate {
             if everConnected { startBackoff() }
             else { showError(L("连接中断"), nil) }
         case Int(HB_RD_ERR_AUTH.rawValue):
+            if let page = onboarding, page.phase != .connected {
+                stage(-1,text.isEmpty ? L("认证失败：用户名或密码错误") : text,"e")
+                detachRemoteClient()
+                page.remoteAuthentication(rejected:true) { [weak self,weak page] password in
+                    guard let self,let page,self.onboarding === page,!self.dead else { return }
+                    guard let password else { self.showError(L("已取消"),nil); return }
+                    self.dlogStart()
+                    self.startRd(self.useTunnel ? "127.0.0.1" : self.haddr,self.useTunnel ? self.boundPort : self.hport,password:password)
+                }
+                if page.phase == .failed { detachSession() }
+                return
+            }
             showError(L("认证失败：用户名或密码错误"), detail)
         case Int(HB_RD_ERR_CERT_REJECTED.rawValue):
             showError(L("证书被拒绝"), detail)
@@ -833,76 +853,14 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     private func showPrompt(_ code: Int, _ text: String) {
         forceCloseOwnAlert()
-        let rdp = proto == "rdp"
-        let a = NSAlert()
-        a.messageText = rdp ? L("RDP 凭据") : L("VNC 密码")
-        a.informativeText = text.isEmpty
-            ? (rdp ? L("远程桌面需要登录凭据")
-                   : L("服务器要求 VNC 密码")) : text
-        a.addButton(withTitle: L("连接"))
-        a.addButton(withTitle: L("取消"))
-        let userF = NSTextField(frame: .zero)
-        let pwF = NSSecureTextField(frame: .zero)
-        let domF = NSTextField(frame: .zero)
-        let saveCk = NSButton(checkboxWithTitle: L("保存到保险库"),
-                              target: nil, action: nil)
-        let stack = NSStackView()
-        stack.orientation = .vertical; stack.spacing = 6
-        stack.alignment = .left
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.widthAnchor.constraint(equalToConstant: 260).isActive = true
-        if code == 1 {
-            stack.addArrangedSubview(NSTextField(
-                labelWithString: L("用户名")))
-            userF.stringValue = huser
-            userF.setAccessibilityIdentifier("rd-prompt-user")
-            stack.addArrangedSubview(userF)
-        }
-        stack.addArrangedSubview(NSTextField(labelWithString: L("密码")))
-        pwF.setAccessibilityIdentifier("rd-prompt-pass")
-        stack.addArrangedSubview(pwF)
-        if code == 1 {
-            stack.addArrangedSubview(NSTextField(
-                labelWithString: L("域（可空）")))
-            domF.stringValue = hdomain
-            domF.setAccessibilityIdentifier("rd-prompt-dom")
-            stack.addArrangedSubview(domF)
-        }
-        saveCk.isEnabled = !asksForCredentials
-        saveCk.setAccessibilityIdentifier("rd-prompt-save")
-        stack.addArrangedSubview(saveCk)
-        a.accessoryView = stack
-        openAlert = a
-        let g = gen
-        DialogRegistry.shared.present(alert: a, kind: "rd-prompt",
-                                      in: popoutWindow ?? view.window) { [weak self] ok in
-            guard let self else { return }
-            let u = code == 1 ? userF.stringValue : nil
-            let p = pwF.stringValue
-            let d = code == 1 ? domF.stringValue : nil
-            pwF.stringValue = ""          // 抹掉对话框明文
-            self.openAlert = nil
-            guard self.gen == g, let rd = self.rd, !self.dead
-            else { return }
-            if ok {
-                rd.promptReply(user: u, password: p, domain: d)
-                if saveCk.isEnabled, saveCk.state == .on, !p.isEmpty {
-                    let v = Vault.shared
-                    v.setSecret(self.hostId, "password", p)
-                    if let h = v.get(self.hostId) {
-                        if let u, !u.isEmpty {
-                            hb_obj_set_str(h, "user", u)
-                        }
-                        if let d {
-                            hb_obj_set_str(h, "domain",
-                                d.isEmpty ? nil : d)
-                        }
-                        v.put(h); hb_obj_free(h)
-                    }
-                }
-            } else {
-                rd.promptReply(user: nil, password: nil, domain: nil)
-            }
+        guard let page = onboarding, let client = rd else { rd?.promptReply(user:nil,password:nil,domain:nil); return }
+        stageView?.isHidden = false; desktopView?.isHidden = stageView?.superview !== desktopView
+        let generation = gen
+        page.remoteAuthentication { [weak self,weak page,weak client] password in
+            guard let self,let page,let client,self.onboarding === page,self.rd === client,
+                  self.gen == generation,!self.dead else { return }
+            guard let password else { client.promptReply(user:nil,password:nil,domain:nil); return }
+            client.promptReply(user:page.host.user,password:password,domain:page.host.domain)
         }
     }
 
@@ -994,7 +952,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         forceCloseOwnAlert()
         showDisc(L("正在重连…"))
         detachSession()
-        startAttempt(true)
+        installConnectionPage()
+        onboarding?.animateEntrance(); onboarding?.focusInitial()
+        if onboarding?.phase == .connecting { onboarding?.beginConnection() }
     }
 
     // ---------- 会话摘除（linux kill_session_async） ----------
@@ -1006,34 +966,39 @@ final class DesktopTab: TermTab, ConnDelegate {
         if let r { r.onEvent = nil; r.stopSource() }
         tunSess = nil
         let s = ctl?.stealSession()
-        ctl?.cancel()
-        ctl?.delegate = nil; ctl = nil
+        ctl?.delegate = nil; ctl?.cancel(); ctl = nil
         s?.onEvent = nil; s?.stopSource()
         if r != nil || s != nil {
-            DispatchQueue.global(qos: .userInitiated).async {
-                if let r { r.close(); r.free_() }
-                if let s { s.close(); s.free_() }
+            DispatchQueue.main.async {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    if let r { r.close(); r.free_() }
+                    if let s { s.close(); s.free_() }
+                }
             }
         }
     }
 
-    // ---------- 错误卡（linux show_error → connect view error） ----------
-    private func showError(_ t: String, _ detail: String?) {
+    private func showError(_ title: String, _ detail: String?) {
         if popoutWindow != nil {
-            settingsModal?.dismiss(false); settingsModal = nil
-            restoreFromPopout()
+            settingsModal?.dismiss(false); settingsModal = nil; restoreFromPopout()
         }
-        stopBackoff()
-        dlogFinish("error", detail?.isEmpty == false ? detail : t)
-        hideDisc()
-        stageView?.isHidden = false
-        desktopView?.isHidden = true
-        stageErrCard?.isHidden = false
-        errTitleL?.stringValue = t
-        errDetailL?.stringValue = detail ?? stageLines
+        stopBackoff(); hideDisc()
+        dlogFinish("error",detail?.isEmpty == false ? detail : title)
+        stageView?.isHidden = false; desktopView?.isHidden = true
+        if let page = onboarding { mountConnectionPage(page,in:view) }
+        onboarding?.failed(title,details:detail ?? stageLines)
         statusDot = Theme.dotErr
+        detachSession()
     }
-    private func clearErr() { stageErrCard?.isHidden = true }
+    private func detachRemoteClient() {
+        let client = rd; rd = nil; canvas?.detach()
+        client?.onEvent = nil; client?.stopSource()
+        // An ERROR can arrive inside drain(). Finish that main-queue callback
+        // before the worker handle is freed on a background queue.
+        if let client { DispatchQueue.main.async {
+            DispatchQueue.global(qos:.userInitiated).async { client.close(); client.free_() }
+        } }
+    }
 
     // ---------- 输入分发（linux in_*） ----------
     private func onCanvasInput(_ i: RdCanvasView.RdInput) {
@@ -1166,8 +1131,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         w.closeTab(i)
     }
     @objc private func retry() {
-        stageErrCard?.isHidden = true
-        startAttempt(false)
+        if onboarding?.phase == .failed { onboarding?.startOver() }
+        else { reconnectNow() }
     }
     @objc private func editHost() {
         (view.window as? MainWindow)?.editHostById(hostId)
@@ -1175,216 +1140,52 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     // ---------- 视图构建 ----------
     private func stage(_ idx: Int, _ line: String, _ mark: Character) {
-        if !line.isEmpty {
-            let attr = NSAttributedString(string: (mark == "e" ? "✗ " : "")
-                + line + "\n",
-                attributes: [.foregroundColor:
-                    mark == "e" ? NSColor.systemRed
-                                : NSColor.secondaryLabelColor])
-            logAttr.append(attr)
-            stageLines += line + "\n"
+        guard !line.isEmpty else { return }
+        stageLines += line + "\n"
+        onboarding?.remoteLog(line,glyph:idx == 0 ? "globe" : idx == 1 ? "plug" : idx == 4 ? "fwd" : idx == 5 ? "monitor" : "key",error:mark == "e")
+    }
+    private func installConnectionPage() {
+        let store = HostStore(); store.reload()
+        var host = store.hosts.first { $0.id == hostId } ?? HostRec(id:hostId)
+        host.proto = proto
+        if let connectionHost, QuickSSHHostStore().matchesTarget(connectionHost) {
+            host.user = connectionHost.user; host.domain = connectionHost.domain
         }
-        logLabel?.attributedStringValue = logAttr
-        if idx >= 0 && idx < dots.count {
-            for i in 0...idx {
-                dots[i].stringValue = "●\n" + DesktopTab.stages[i]
+        onboarding?.invalidate(); stageView?.removeFromSuperview()
+        let page = SSHOnboardingPage(host:host)
+        onboarding = page; stageView = page
+        page.setAccessibilityIdentifier("rd-stage-scroll")
+        mountConnectionPage(page,in:popoutWindow == nil ? view : desktopView)
+        page.onConnect = { [weak self] host,_ in
+            guard let self,!self.dead else { return }
+            self.connectionHost = host
+            self.detachSession(); self.startAttempt(false)
+        }
+        page.onClose = { [weak self] in self?.closeSelf() }
+        page.onReset = { [weak self] in
+            self?.gen += 1; self?.forceCloseOwnAlert(); self?.detachSession()
+            self?.stageLines = ""; self?.stopBackoff()
+        }
+        page.onRemoteSettings = { [weak self] in self?.showRemoteSettings() }
+        page.onAdvancedSaved = { [weak self] saved,_ in
+            guard let self,!self.dead else { return }
+            if saved.proto == self.proto {
+                self.connectionHost = nil; self.gen += 1; self.detachSession(); self.installConnectionPage()
+                self.onboarding?.focusInitial()
+                if self.onboarding?.phase == .connecting { self.onboarding?.beginConnection() }
+            } else if let window = self.view.window as? MainWindow {
+                window.openSSH(hostId:saved.id,quickTarget:nil,title:saved.label); window.closeTab(id:self.id)
             }
         }
     }
-    private func stageReset() {
-        stageLines = ""; logAttr = NSMutableAttributedString()
-        logLabel?.attributedStringValue = logAttr
-        for (i, s) in DesktopTab.stages.enumerated() {
-            dots[i].stringValue = "○\n" + s
-        }
-        if let scroll = stageView as? NSScrollView {
-            scroll.contentView.scroll(to: .zero)
-            scroll.reflectScrolledClipView(scroll.contentView)
-        }
-    }
-
-    private func buildStageView() {
-        let stageScroll = NSScrollView()
-        stageScroll.setAccessibilityIdentifier("rd-stage-scroll")
-        stageScroll.drawsBackground = true
-        stageScroll.backgroundColor = Theme.dyn("page")
-        stageScroll.hasVerticalScroller = true
-        stageScroll.autohidesScrollers = true
-        stageScroll.translatesAutoresizingMaskIntoConstraints = false
-        let v = FlippedView()
-        v.wantsLayer = true
-        v.layer?.hbBg = "page"
-        v.translatesAutoresizingMaskIntoConstraints = false
-        stageScroll.documentView = v
-        view.addSubview(stageScroll)
-        NSLayoutConstraint.activate([
-            stageScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            stageScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            stageScroll.topAnchor.constraint(equalTo: view.topAnchor),
-            stageScroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            v.leadingAnchor.constraint(equalTo: stageScroll.contentView.leadingAnchor),
-            v.topAnchor.constraint(equalTo: stageScroll.contentView.topAnchor),
-            v.widthAnchor.constraint(equalTo: stageScroll.contentView.widthAnchor),
-        ])
-        let tile = NSView()
-        tile.wantsLayer = true
-        tile.layer?.cornerRadius = 10
-        tile.layer?.backgroundColor = osTile(proto).bg.color.cgColor
-        tile.translatesAutoresizingMaskIntoConstraints = false
-        let img = NSImageView(image: hbIcon(osTile(proto).icon,
-                                            size: 20, tint: .white))
-        img.translatesAutoresizingMaskIntoConstraints = false
-        tile.addSubview(img)
-        NSLayoutConstraint.activate([
-            img.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-            img.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
-            tile.widthAnchor.constraint(equalToConstant: 38),
-            tile.heightAnchor.constraint(equalToConstant: 38),
-        ])
-        let nameL = NSTextField(labelWithString: title)
-        nameL.font = .boldSystemFont(ofSize: 13)
-        nameL.translatesAutoresizingMaskIntoConstraints = false
-        let sub = NSTextField(labelWithString: "")
-        sub.font = .systemFont(ofSize: 12)
-        sub.textColor = .secondaryLabelColor
-        sub.translatesAutoresizingMaskIntoConstraints = false
-        subLbl = sub
-        let steps = NSView()
-        steps.translatesAutoresizingMaskIntoConstraints = false
-        dots = []
-        for (i, s) in DesktopTab.stages.enumerated() {
-            let d = NSTextField(labelWithString: "○\n" + s)
-            d.alignment = .center
-            d.font = .systemFont(ofSize: 10)
-            d.setAccessibilityIdentifier("rd-stage-\(i)")
-            steps.addSubview(d); dots.append(d)
-        }
-        let card = NSView()
-        card.wantsLayer = true
-        card.layer?.cornerRadius = 10
-        card.layer?.hbBg = "card"
-        card.translatesAutoresizingMaskIntoConstraints = false
-        let l = NSTextField(wrappingLabelWithString: "")
-        l.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-        l.translatesAutoresizingMaskIntoConstraints = false
-        l.setAccessibilityIdentifier("rd-stage-log")
-        card.addSubview(l); logLabel = l
-        // 错误卡
-        let err = NSView()
-        err.wantsLayer = true
-        err.layer?.cornerRadius = 8
-        err.layer?.hbBg = "card"
-        err.translatesAutoresizingMaskIntoConstraints = false
-        err.isHidden = true
-        let et = NSTextField(wrappingLabelWithString: "")
-        et.font = .boldSystemFont(ofSize: 13)
-        et.textColor = .systemRed
-        et.translatesAutoresizingMaskIntoConstraints = false
-        et.setAccessibilityIdentifier("rd-err-title")
-        let ed = NSTextField(wrappingLabelWithString: "")
-        ed.font = .systemFont(ofSize: 11)
-        ed.textColor = .secondaryLabelColor
-        ed.translatesAutoresizingMaskIntoConstraints = false
-        ed.setAccessibilityIdentifier("rd-err-details")
-        let retryB = HBtn(L("重试"), style: .primary)
-        retryB.target = self; retryB.action = #selector(retry)
-        retryB.translatesAutoresizingMaskIntoConstraints = false
-        retryB.setAccessibilityIdentifier("rd-retry")
-        let editB = HBtn(L("编辑主机"))
-        editB.target = self; editB.action = #selector(editHost)
-        editB.translatesAutoresizingMaskIntoConstraints = false
-        editB.setAccessibilityIdentifier("rd-edit-host")
-        let closeB = HBtn(L("关闭"))
-        closeB.target = self; closeB.action = #selector(closeSelf)
-        closeB.translatesAutoresizingMaskIntoConstraints = false
-        closeB.setAccessibilityIdentifier("rd-close")
-        let settingsB = HBtn(L("远程桌面显示与转发"))
-        settingsB.target = self; settingsB.action = #selector(showRemoteSettings)
-        settingsB.translatesAutoresizingMaskIntoConstraints = false
-        settingsB.setAccessibilityIdentifier("rd-error-settings")
-        settingsB.heightAnchor.constraint(equalToConstant:32).isActive = true
-        settingsB.widthAnchor.constraint(equalToConstant:settingsB.intrinsicContentSize.width+28).isActive = true
-        for button in [retryB, editB, closeB] {
-            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width + 28)).isActive = true
-        }
-        [et, ed, settingsB, retryB, editB, closeB].forEach { err.addSubview($0) }
-        errTitleL = et; errDetailL = ed; stageErrCard = err
-        [tile, nameL, sub, steps, card, err].forEach { v.addSubview($0) }
-        NSLayoutConstraint.activate([
-            tile.leadingAnchor.constraint(equalTo: v.centerXAnchor, constant: -215),
-            tile.topAnchor.constraint(equalTo: v.topAnchor, constant: 40),
-            nameL.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
-            nameL.topAnchor.constraint(equalTo: tile.topAnchor, constant: 3),
-            nameL.trailingAnchor.constraint(lessThanOrEqualTo: tile.leadingAnchor, constant: 430),
-            sub.leadingAnchor.constraint(equalTo: nameL.leadingAnchor),
-            sub.topAnchor.constraint(equalTo: nameL.bottomAnchor,
-                                     constant: 2),
-            steps.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            steps.topAnchor.constraint(equalTo: tile.bottomAnchor,
-                                       constant: 24),
-            steps.widthAnchor.constraint(equalToConstant: 430),
-            steps.heightAnchor.constraint(equalToConstant: 40),
-            card.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            card.topAnchor.constraint(equalTo: steps.bottomAnchor,
-                                      constant: 16),
-            card.widthAnchor.constraint(equalToConstant: 430),
-            card.heightAnchor.constraint(greaterThanOrEqualToConstant: 80),
-            card.bottomAnchor.constraint(lessThanOrEqualTo:
-                v.bottomAnchor, constant: -20),
-            l.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
-            l.leadingAnchor.constraint(equalTo: card.leadingAnchor,
-                                       constant: 18),
-            l.trailingAnchor.constraint(equalTo: card.trailingAnchor,
-                                        constant: -18),
-            l.bottomAnchor.constraint(equalTo:
-                card.bottomAnchor, constant: -16),
-            err.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            err.topAnchor.constraint(equalTo: card.bottomAnchor,
-                                     constant: 10),
-            err.widthAnchor.constraint(equalToConstant: 430),
-            err.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
-            err.bottomAnchor.constraint(lessThanOrEqualTo:
-                v.bottomAnchor, constant: -24),
-            et.topAnchor.constraint(equalTo: err.topAnchor, constant: 16),
-            et.leadingAnchor.constraint(equalTo: err.leadingAnchor,
-                                        constant: 12),
-            et.trailingAnchor.constraint(equalTo: err.trailingAnchor,
-                                         constant: -12),
-            ed.topAnchor.constraint(equalTo: et.bottomAnchor, constant: 4),
-            ed.leadingAnchor.constraint(equalTo: err.leadingAnchor,
-                                        constant: 12),
-            ed.trailingAnchor.constraint(equalTo: err.trailingAnchor,
-                                         constant: -12),
-            ed.bottomAnchor.constraint(equalTo: settingsB.topAnchor, constant: -16),
-            settingsB.leadingAnchor.constraint(equalTo:ed.leadingAnchor),
-            settingsB.bottomAnchor.constraint(equalTo:retryB.topAnchor,constant:-8),
-            retryB.leadingAnchor.constraint(equalTo: ed.leadingAnchor),
-            retryB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
-                                           constant: -16),
-            editB.leadingAnchor.constraint(equalTo:
-                retryB.trailingAnchor, constant: 8),
-            editB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
-                                          constant: -16),
-            editB.trailingAnchor.constraint(lessThanOrEqualTo: closeB.leadingAnchor, constant: -8),
-            closeB.trailingAnchor.constraint(equalTo: err.trailingAnchor,
-                                             constant: -12),
-            closeB.bottomAnchor.constraint(equalTo: err.bottomAnchor,
-                                           constant: -16),
-        ])
-        // The document owns its natural height; tying it to the clip height
-        // lets AppKit propagate document fitting back into the parent window.
-        let documentBottom = v.bottomAnchor.constraint(equalTo: err.bottomAnchor, constant: 24)
-        documentBottom.isActive = true
-        for (i, d) in dots.enumerated() {
-            d.translatesAutoresizingMaskIntoConstraints = false
-            d.centerXAnchor.constraint(equalTo: steps.leadingAnchor,
-                constant: CGFloat(430) / CGFloat(dots.count)
-                    * (CGFloat(i) + 0.5)).isActive = true
-            d.centerYAnchor.constraint(equalTo: steps.centerYAnchor)
-                .isActive = true
-        }
-        stageView = stageScroll
+    private func mountConnectionPage(_ page: SSHOnboardingPage, in parent: NSView) {
+        NSLayoutConstraint.deactivate(stageConstraints)
+        page.removeFromSuperview(); page.translatesAutoresizingMaskIntoConstraints = false
+        parent.addSubview(page)
+        stageConstraints = [page.leadingAnchor.constraint(equalTo:parent.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo:parent.trailingAnchor),
+            page.topAnchor.constraint(equalTo:parent.topAnchor),page.bottomAnchor.constraint(equalTo:parent.bottomAnchor)]
+        NSLayoutConstraint.activate(stageConstraints)
     }
 
     private func buildDesktop() {
@@ -1400,7 +1201,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         NSLayoutConstraint.activate(desktopConstraints)
         desktopView = dv
         dv.isHidden = true
-        buildStageView()
+        installConnectionPage()
 
         // 横幅（prototype .tunnel-banner：#10233c 底 + #1c3a5e 底边 + #7db8f2 文字）
         let bar = NSView()
@@ -1692,7 +1493,11 @@ final class DesktopTab: TermTab, ConnDelegate {
         floatingToolbar.fit(in:desktopView.bounds,preferredWidth:barLabels.fittingSize.width+barActions.fittingSize.width+28,preferredHeight:barHeight.constant)
     }
     /// 布局定稿后开始一轮连接（对齐 SSHTab.startSession 时机）。
-    override func startSession() { startAttempt(false) }
+    override func startSession() {
+        guard !dead else { return }
+        onboarding?.animateEntrance(); onboarding?.focusInitial()
+        if onboarding?.phase == .connecting { onboarding?.beginConnection() }
+    }
 
     // ---------- dev 钩子（DEBUG only；dev.sock `rd*` 命令） ----------
     #if DEBUG
@@ -1713,7 +1518,10 @@ final class DesktopTab: TermTab, ConnDelegate {
             "fbW": canvas?.fbW ?? 0, "fbH": canvas?.fbH ?? 0,
             "countdown": countdown,
             "desktop": !(desktopView?.isHidden ?? true),
-            "errorShown": !(stageErrCard?.isHidden ?? true),
+            "errorShown": onboarding?.phase == .failed,
+            "connectionPhase": onboarding.map { String(describing:$0.phase) } ?? "",
+            "authAttempt": onboarding?.authAttempt ?? 0,
+            "connectionSteps": onboarding?.progress.model.map(\.key) ?? [],
             "banner": bannerLbl?.stringValue ?? "",
             "disc": !(discOv?.isHidden ?? true),
         ]
@@ -1769,6 +1577,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override func kill() {
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
+        onboarding?.invalidate()
         resizeWork?.cancel(); resizeWork = nil
         settingsModal?.dismiss(false); settingsModal = nil
         restoreFromPopout(activate:false)
@@ -1824,7 +1633,7 @@ extension DesktopTab {
     @discardableResult
     func applyRemoteSettings(_ settings:RemoteDesktopSettings) -> Bool {
         guard !dead, settings.isValid else { return false }
-        let reconnect = remoteSettings.colorDepth != settings.colorDepth && (connected || everConnected || stageErrCard?.isHidden == false)
+        let reconnect = remoteSettings.colorDepth != settings.colorDepth && (connected || everConnected || onboarding?.phase == .failed)
         let upload = !remoteSettings.clipboard.sends && settings.clipboard.sends
         remoteSettings = settings; settingsLoaded = true
         rd?.setClipboard(settings.clipboard); rd?.setAudio(settings.audio && proto == "rdp")

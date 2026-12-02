@@ -12,6 +12,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     var onConnect: ((HostRec,String?) -> Void)?
     var onClose: (() -> Void)?
     var onAdvancedSaved: ((HostRec,String?) -> Void)?
+    var onRemoteSettings: (() -> Void)?
+    var isRemote: Bool { host.proto == "rdp" || host.proto == "vnc" }
     let username = NSTextField()
     let password = NSSecureTextField()
     let keyPicker = NSPopUpButton()
@@ -38,6 +40,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let trustButton = SSHFlowButton(L("添加并继续"),kind:.primary)
     private let trustOnce = SSHFlowButton(L("继续"))
     private let restartButton = SSHFlowButton(L("重新开始"),kind:.primary)
+    private let remoteSettingsButton = SSHFlowButton(L("显示与转发"))
     private let trustTitle = NSTextField(labelWithString:"")
     private let trustDesc = NSTextField(wrappingLabelWithString:"")
     private let fingerprintBox = NSView()
@@ -57,6 +60,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private var keySelectionReady = false
     private var logHidden = true, menuOpen = false, detailsOpen = false
     private var networkStage: Int?, failure = false, active = true
+    private var tunnelStarted = false, tunnelReady = false
     private var pendingTrust: ((ConnCtl.HostKeyDecision) -> Void)?, pendingSecret: ((String?) -> Void)?
     private var observer: NSObjectProtocol?, keyObserver: NSObjectProtocol?, menuMonitor: Any?
     private weak var editorWindow: NSWindow?
@@ -68,14 +72,14 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         self.host = host; phase = host.user.isEmpty ? .username : .connecting
         savedHostID = host.id.isEmpty ? nil : host.id
         preferNoSave = !host.id.isEmpty && (host.auth == "ask" || host.user.isEmpty)
-        if !["password","ask"].contains(host.auth) {
+        if host.proto == "ssh", !["password","ask"].contains(host.auth) {
             method = "key"; selectedKey = host.keyId
             if host.keyId.isEmpty,!host.identityFile.isEmpty { identityFileChoice = host.identityFile; selectedKey = "$identity-file" }
         }
 
-        if !host.id.isEmpty && host.auth == "password" {
+        if !host.id.isEmpty && (host.auth == "password" || (["rdp","vnc"].contains(host.proto) && host.auth != "ask")) {
             let store = HostStore(); store.reload()
-            if let stored = store.hosts.first(where: { $0.id == host.id }), stored.user == host.user, stored.auth == host.auth, stored.address == host.address, stored.port == host.port {
+            if let stored = store.hosts.first(where: { $0.id == host.id && $0.proto == host.proto }), stored.user == host.user, stored.auth == host.auth, stored.address == host.address, stored.port == host.port {
                 automaticPassword = Vault.shared.secret(host.id,"password"); savedConnection = true
             }
         } else { savedConnection = !host.id.isEmpty && host.auth != "ask" && !host.user.isEmpty }
@@ -102,7 +106,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         segments.wantsLayer = true; segments.layer?.cornerRadius = 10
         segments.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xe3e7ed)).color.cgColor }
         segments.addSubview(passwordButton); segments.addSubview(keyButton)
-        [closeButton,editButton,split,trustButton,trustOnce,restartButton].forEach { actions.addSubview($0) }
+        [closeButton,editButton,split,trustButton,trustOnce,restartButton,remoteSettingsButton].forEach { actions.addSubview($0) }
+        remoteSettingsButton.setAccessibilityIdentifier("rd-onboarding-settings")
+        remoteSettingsButton.fire = { [weak self] in self?.onRemoteSettings?() }
         split.wantsLayer = true; split.layer?.cornerRadius = 9; split.layer?.masksToBounds = false
         if #available(macOS 14, *) { split.clipsToBounds = false }
         let splitShadow = NSShadow(); splitShadow.shadowColor = Theme.blue.color.withAlphaComponent(0.24)
@@ -242,6 +248,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
                 showError(L("请输入用户名")); focusInitial(); return
             }
             host.user = user; preferNoSave = !save
+            if isRemote { saveRequested = save }
             beginConnection(); return
         }
         if phase == .secret {
@@ -293,6 +300,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         saveRequested = false; stagedPassword = nil; automaticPassword = nil
         started = false; authAttempt = 0; passwordAnswers = 0; hadTofu = false; authenticatedStage = false; networkStage = nil; changedKey = false
         failure = false; detailsLabel.stringValue = ""; detailsOpen = false; logLabel.clear(); logHidden = true
+        tunnelStarted = false; tunnelReady = false
         passwordBox.resetSecret(); passwordBox.hasError = false
         phase = host.user.isEmpty ? .username : .connecting
         onReset?(); refresh(); if phase == .connecting { beginConnection() } else { focusInitial() }
@@ -322,6 +330,27 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         return host.id.isEmpty ? nil : host.id
     }
     private func showError(_ text: String) { errorLabel.stringValue = text; refresh() }
+    func remoteLog(_ line: String, glyph: String, error: Bool = false) {
+        guard active, isRemote else { return }
+        logLabel.append(line,error:error,glyph:glyph); needsLayout = true
+    }
+    func remoteStage(_ line: String, stage: Int, error: Bool = false) {
+        guard active, isRemote else { return }
+        logLabel.append(line,error:error,stage:stage)
+        if !error { networkStage = stage; if stage == 3 { authenticatedStage = true; authAttempt = max(1,authAttempt) } }
+        refresh()
+    }
+    func remoteTunnel(ready: Bool) {
+        guard active, isRemote else { return }
+        tunnelStarted = true; tunnelReady = ready; refresh()
+    }
+    func remoteAuthentication(rejected: Bool = false, reply: @escaping (String?) -> Void) {
+        guard active, isRemote else { reply(nil); return }
+        if rejected && passwordAnswers >= 3 {
+            failed(L("认证失败：用户名或密码错误"),details:nil); return
+        }
+        askSecret(.init(passphrase:false,target:true,password:true,title:L("密码"),attempt:passwordAnswers+1),reply:reply)
+    }
     func append(_ line: String, stage: Int, error: Bool) {
         guard active else { return }
         logLabel.append(line,error:error,stage:stage)
@@ -403,8 +432,20 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private func updateProgress() {
         typealias Node = SSHOnboardingProgress.Node
         let model: [Node]; let ratio: CGFloat
+        let endIcon = isRemote ? "stepDesktop" : "stepTerm"
         if phase == .username {
-            model = [.init(key:"user",icon:"stepUser",done:true),.init(key:"term",icon:"stepTerm")]; ratio = 0
+            model = [.init(key:"user",icon:"stepUser",done:true),.init(key:"term",icon:endIcon)]; ratio = 0
+        } else if isRemote {
+            var list: [Node] = [.init(key:"plug",icon:"stepPlug",done:true,pulse:phase == .connecting && !authenticatedStage && !tunnelStarted)]
+            if tunnelStarted { list.append(.init(key:"tunnel",icon:"stepTunnel",done:tunnelReady,pulse:!tunnelReady && phase == .connecting)) }
+            if authenticatedStage || phase == .connected {
+                for attempt in 1...max(1,authAttempt) {
+                    list.append(.init(key:"auth-\(attempt)",icon:"stepPass",done:true,pulse:attempt == max(1,authAttempt) && phase == .connecting))
+                }
+            }
+            list.append(.init(key:"term",icon:phase == .failed ? "stepFail" : endIcon,done:phase == .connected))
+            model = list
+            ratio = phase == .failed || phase == .connected ? 1 : authenticatedStage ? CGFloat(list.count-2)/CGFloat(list.count-1) : tunnelStarted ? 0.5 : 0.18
         } else if !authenticatedStage && phase != .connected {
             var list: [Node] = [.init(key:"plug",icon:"stepPlug",done:true,pulse:phase == .connecting)]
             if hadTofu { list.append(.init(key:"tofu",icon:"stepFingerprint",done:true,pulse:phase == .hostKey)) }
@@ -473,9 +514,10 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         editorWindow = sheet; sheet.makeKey(); sheet.makeFirstResponder(form.initialField)
     }
     private func refresh() {
-        nameLabel.stringValue = host.label; addressLabel.stringValue = "SSH \(host.address):\(host.port)"
+        nameLabel.stringValue = host.label
+        addressLabel.stringValue = isRemote ? (host.proto.uppercased()+" · "+(host.tunnel == "ssh" && !host.via.isEmpty ? L("经由 SSH 隧道") : "\(host.address):\(host.port)")) : "SSH \(host.address):\(host.port)"
         let usernameStep = phase == .username, auth = phase == .authentication, secret = phase == .secret
-        userBox.isHidden = !usernameStep; segments.isHidden = !auth || authAttempt > 1
+        userBox.isHidden = !usernameStep; segments.isHidden = !auth || authAttempt > 1 || isRemote
         passwordBox.isHidden = !(secret || (auth && method == "password")); keyBox.isHidden = !(auth && method == "key")
         passwordButton.selected = method == "password"; keyButton.selected = method == "key"
         logToggle.isHidden = usernameStep; logToggle.text = logHidden ? L("显示日志") : L("隐藏日志")
@@ -486,6 +528,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         trustBox.isHidden = phase != .hostKey
         trustButton.isHidden = phase != .hostKey || changedKey; trustOnce.isHidden = trustButton.isHidden
         restartButton.isHidden = phase != .failed
+        remoteSettingsButton.isHidden = !isRemote || phase != .failed
         closeButton.isHidden = false
         updateProgress()
         errorLabel.isHidden = errorLabel.stringValue.isEmpty
@@ -555,12 +598,18 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             trustButton.frame = NSRect(x:max(0,column-trustButton.measuredWidth),y:0,width:trustButton.measuredWidth,height:36)
             trustOnce.frame = NSRect(x:max(0,trustButton.frame.minX-10-trustOnce.measuredWidth),y:0,width:trustOnce.measuredWidth,height:36)
         } else if phase == .failed {
-            let total = closeButton.measuredWidth+editButton.measuredWidth+restartButton.measuredWidth+20
+            let settingsWidth = remoteSettingsButton.isHidden ? 0 : remoteSettingsButton.measuredWidth+10
+            let total = closeButton.measuredWidth+editButton.measuredWidth+restartButton.measuredWidth+20+settingsWidth
             let wrap = total > column
             actions.frame.size.height = wrap ? 82 : 36
             closeButton.frame.origin.y = wrap ? 46 : 0
             restartButton.frame = NSRect(x:max(0,column-restartButton.measuredWidth),y:0,width:restartButton.measuredWidth,height:36)
             editButton.frame = NSRect(x:wrap ? 0 : closeButton.measuredWidth+10,y:0,width:editButton.measuredWidth,height:36)
+            if !remoteSettingsButton.isHidden {
+                editButton.frame.origin.y = wrap ? 46 : 0
+                editButton.frame.origin.x = closeButton.measuredWidth+10
+                remoteSettingsButton.frame = NSRect(x:editButton.frame.maxX+10,y:wrap ? 46 : 0,width:remoteSettingsButton.measuredWidth,height:36)
+            }
         }
         bottom = actions.frame.maxY
         for label in [errorLabel] where !label.isHidden && phase != .failed {

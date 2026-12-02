@@ -238,6 +238,7 @@ static BOOL rdp_authenticate(freerdp *instance, char **username, char **password
     hb_rd *rd = ctx_rd(instance->context);
     rd_rdp *be = bep(rd);
     (void)reason;
+    hb__rd_stage(rd, HB_RD_STAGE_AUTHENTICATION, HB_TR("RDP 凭据认证…"));
     if (rd->password) {
         *username = _strdup(rd->o.user ? rd->o.user : "");
         *password = _strdup(rd->password);
@@ -528,7 +529,7 @@ static BOOL rdp_pre_connect(freerdp *instance)
         freerdp_settings_set_uint32(s, FreeRDP_ColorDepth, 32);
     PubSub_SubscribeChannelConnected(context->pubSub, rdp_channel_connected);
     PubSub_SubscribeChannelDisconnected(context->pubSub, rdp_channel_disconnected);
-    hb__rd_stage(rd, HB_TR("RDP 协商 / 认证…"));
+    hb__rd_stage(rd, HB_RD_STAGE_TRANSPORT, HB_TR("RDP 协商 / 认证…"));
     return TRUE;
 }
 
@@ -822,7 +823,7 @@ void hb__rd_rdp_run(hb_rd *rd)
     static pthread_once_t log_once = PTHREAD_ONCE_INIT;
     pthread_once(&log_once, rdp_init_log);
 
-    hb__rd_stage(rd, HB_TR("正在连接…"));
+    hb__rd_stage(rd, HB_RD_STAGE_TRANSPORT, HB_TR("正在连接…"));
 
     RDP_CLIENT_ENTRY_POINTS ep = { 0 };
     ep.Size = sizeof ep;

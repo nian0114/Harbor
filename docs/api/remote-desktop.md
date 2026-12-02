@@ -20,3 +20,7 @@ RDP resolution changes require Display Control; VNC requires ExtendedDesktopSize
 On macOS, the RDPSND channel advertises only validated PCM mono/stereo, 8/16-bit formats (8–192kHz). Packet/fragment sizes and format indexes are bounded before native output. Muting stops new sample submission and sets output volume to zero. Stream shutdown disposes the queue. No local audio input is opened. Standard VNC audio is explicitly unavailable in this version.
 
 Pop-out fullscreen reparents the existing canvas and controls into an independent native window; it does not create another remote connection or tunnel. Escape is reserved for returning to the original tab in that window. Returning, disconnecting, and closing a tab release remote key/button state and clean up the presentation window. Only the active session may exchange the system clipboard, subject to its direction policy.
+
+### Connection progress events
+
+`HB_RD_EV_STAGE.code` is a stable `hb_rd_stage`: `HB_RD_STAGE_TRANSPORT = 1`, `HB_RD_STAGE_HANDSHAKE = 2`, `HB_RD_STAGE_AUTHENTICATION = 3`. The text remains localized diagnostic output. Consumers must advance progress from these codes and `CONNECTED`/`PROMPT`/`ERROR`, never parse translated text or use a timer to claim network success. VNC emits handshake after its TCP connection; authentication is emitted from the actual password callback. RDP setup remains transport until a real authentication callback or final connection event.
