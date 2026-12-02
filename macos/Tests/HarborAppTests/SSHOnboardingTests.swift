@@ -18,6 +18,23 @@ final class SSHOnboardingTests: XCTestCase {
         page.askSecret(.init(passphrase:false,target:true,password:true,title:"Password:",attempt:attempt),reply:reply)
         page.layoutSubtreeIfNeeded()
     }
+    func testLogGlyphsFollowRealStagesWithoutEnteringCopiedTextOrResettingSelection() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
+        let window = mount(page); defer { page.invalidate(); window.close() }
+        // The text deliberately suggests a different stage: glyphs must use
+        // protocol codes, including when translations or hop prefixes change.
+        page.append("TCP: localized resolver fixture",stage:0,error:false)
+        page.append("解析: localized TCP fixture",stage:1,error:false)
+        let log = try XCTUnwrap(all(page).compactMap { $0 as? SSHLogView }.first)
+        let selection = NSRange(location:0,length:3)
+        log.textView.setSelectedRange(selection)
+        page.append("handshake fixture",stage:2,error:false)
+        page.append("rejected fixture",stage:3,error:true)
+        XCTAssertEqual(log.iconNames,["globe","plug","key","x"])
+        XCTAssertEqual(log.textView.selectedRange(),selection)
+        XCTAssertEqual(log.stringValue,"TCP: localized resolver fixture\n解析: localized TCP fixture\nhandshake fixture\nrejected fixture")
+        XCTAssertFalse(Icons.icon("globe").subs.isEmpty)
+    }
     func testUsernameStartsRealHandshakeBeforeRequestingCredentialsAndNeverSavesEarly() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("example.invalid:2222")),persistence:QuickSSHHostStore(vault:nil))
         let window = mount(page); defer { page.invalidate(); window.close() }

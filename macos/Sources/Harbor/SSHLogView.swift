@@ -5,9 +5,10 @@ import HarborKit
 /// text container, so wrapping aligns with text and copying never adds glyphs.
 final class SSHLogView: NSView {
     let textView = NSTextView()
-    private var events: [(text:String,error:Bool)] = []
+    private var events: [(text:String,error:Bool,icon:String)] = []
     private var ranges: [NSRange] = []
     private(set) var iconFrames: [NSRect] = []
+    var iconNames: [String] { events.map(\.icon) }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     var stringValue: String { textView.string }
@@ -26,7 +27,21 @@ final class SSHLogView: NSView {
         layer?.hbBgResolver = { [weak self] in self?.rebuild(); return NSColor.clear.cgColor }
     }
     required init?(coder:NSCoder) { nil }
-    func append(_ line:String,error:Bool) { events.append((line,error)); rebuild() }
+    func append(_ line:String,error:Bool,stage:Int? = nil) {
+        let icon: String
+        if error { icon = "x" }
+        else {
+            // Core's stage codes survive localization and jump-host prefixes.
+            switch stage {
+            case 0: icon = "globe"
+            case 1: icon = "plug"
+            case 2: icon = "key"
+            case 4: icon = "terminal"
+            default: icon = "user"
+            }
+        }
+        events.append((line,error,icon)); rebuild()
+    }
     func clear() { events.removeAll(); rebuild() }
     private func rebuild() {
         let selection = textView.selectedRanges
@@ -78,7 +93,8 @@ final class SSHLogView: NSView {
         needsDisplay = true
     }
     override func draw(_ dirtyRect:NSRect) {
-        let icon = hbIcon("user",size:13,tint:Theme.dyn("text3"))
-        for rect in iconFrames where rect.intersects(dirtyRect) { icon.draw(in:rect) }
+        for (event,rect) in zip(events,iconFrames) where rect.intersects(dirtyRect) {
+            hbIcon(event.icon,size:13,tint:Theme.dyn("text3")).draw(in:rect)
+        }
     }
 }
