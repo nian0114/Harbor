@@ -1222,7 +1222,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         bannerLbl = NSTextField(labelWithString: "")
         bannerLbl.font = .systemFont(ofSize: 12)
         bannerLbl.hbText = "rdBannerFg"
-        bannerLbl.lineBreakMode = .byTruncatingMiddle
+        bannerLbl.lineBreakMode = .byTruncatingTail
         bannerLbl.translatesAutoresizingMaskIntoConstraints = false
         bannerLbl.setContentCompressionResistancePriority(.defaultLow,
                                                         for: .horizontal)
@@ -1397,7 +1397,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         fullscreenWrapTop = wrap.topAnchor.constraint(equalTo:dv.topAnchor)
         scrollInsets = [scroll.leadingAnchor.constraint(equalTo:wrap.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:wrap.trailingAnchor),scroll.topAnchor.constraint(equalTo:wrap.topAnchor),scroll.bottomAnchor.constraint(equalTo:wrap.bottomAnchor)]
         NSLayoutConstraint.activate(barInsets + scrollInsets + [normalWrapTop])
-        barHeight = bar.heightAnchor.constraint(equalToConstant:40)
+        // Normal banner includes the 1pt bottom rule (26 + 7 + 7 + 1).
+        barHeight = bar.heightAnchor.constraint(equalToConstant:41)
         labelInset = labels.leadingAnchor.constraint(equalTo:bar.leadingAnchor,constant:14)
         actionInset = actions.trailingAnchor.constraint(equalTo:bar.trailingAnchor,constant:-14)
         NSLayoutConstraint.activate([
@@ -1625,7 +1626,7 @@ extension DesktopTab {
         for button in barActions.arrangedSubviews.compactMap({ $0 as? TBtn }) { button.usesFloatingMetrics = floating }
         fullscreenButton.setContent(floating ? L("退出全屏")+" (Esc)" : L("全屏"),icon:floating ? "shrink" : "focus")
         fullscreenButton.mode = floating ? .fullscreenExit : .plain
-        barHeight.constant = floating ? ceil(max(barLabels.fittingSize.height,barActions.fittingSize.height))+12 : 40
+        barHeight.constant = floating ? ceil(max(barLabels.fittingSize.height,barActions.fittingSize.height))+12 : 41
         settingsButton.toolTip = L("远程桌面显示与转发")
         layoutFloatingToolbar()
         if canvas != nil { updateFrameSurface() }
