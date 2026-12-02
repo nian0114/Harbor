@@ -15,17 +15,24 @@ final class QuickSSHHostStore {
     func matchesTarget(_ host: HostRec) -> Bool {
         guard !host.id.isEmpty else { return true }
         store.reload()
-        guard let current = store.hosts.first(where: { $0.id == host.id && $0.proto == "ssh" }) else { return false }
-        return current.address == host.address && current.port == host.port && current.jumps == host.jumps
+        guard let current = store.hosts.first(where: { $0.id == host.id }) else { return false }
+        return Self.sameTarget(current, host)
+    }
+    private static func sameTarget(_ current: HostRec, _ requested: HostRec) -> Bool {
+        guard current.proto == requested.proto, current.address == requested.address,
+              current.port == requested.port else { return false }
+        return current.proto == "ssh" ? current.jumps == requested.jumps
+            : current.via == requested.via && current.tunnel == requested.tunnel
     }
     func save(_ value: HostRec, password: String?, credentialsOnly:Bool = false) -> Result<HostRec,Failure> {
         var host = value
         if host.id.isEmpty, let savedID { host.id = savedID }
         if credentialsOnly,!host.id.isEmpty {
             store.reload()
-            guard var current = store.hosts.first(where: { $0.id == host.id && $0.proto == "ssh" }) else { return .failure(.host) }
-            guard current.address == host.address,current.port == host.port,current.jumps == host.jumps else { return .failure(.host) }
+            guard var current = store.hosts.first(where: { $0.id == host.id }),
+                  Self.sameTarget(current, host) else { return .failure(.host) }
             current.user = host.user; current.auth = host.auth; current.keyId = host.keyId; current.identityFile = host.identityFile
+            current.domain = host.domain
             host = current
         }
         guard let object = store.apply(host) else { return .failure(.host) }

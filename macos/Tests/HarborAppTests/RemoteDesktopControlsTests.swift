@@ -173,7 +173,7 @@ final class RemoteDesktopControlsTests: XCTestCase {
         tab.moveToPopout(present:false)
         tab.connFailed(ConnCtl(mode:.forward,window:nil),code:0,title:"fixture failure",details:nil)
         XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
-        XCTAssertTrue(descendants(tab.view).contains { $0.accessibilityIdentifier() == "rd-error-settings" && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertTrue(descendants(tab.view).contains { $0.accessibilityIdentifier() == "rd-onboarding-settings" && !$0.isHiddenOrHasHiddenAncestor })
         tab.moveToPopout(present:false); tab.kill()
         XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
     }

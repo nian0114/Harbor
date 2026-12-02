@@ -48,7 +48,12 @@ final class SessionEndingActionTests: XCTestCase {
         let w = window(tab.view)
         defer { tab.kill(); w.close() }
         for _ in 0..<4 { tab.view.layoutSubtreeIfNeeded() }
-        for id in ["rd-retry", "rd-edit-host", "rd-close", "rd-reconnect", "rd-disc-close"] {
+        for id in ["ssh-onboarding-restart", "ssh-onboarding-edit", "ssh-onboarding-close", "rd-onboarding-settings"] {
+            let b = try XCTUnwrap(views(tab.view).first { $0.accessibilityIdentifier() == id } as? SSHFlowButton, id)
+            XCTAssertEqual(b.bounds.height, 36, accuracy: 0.5, id)
+            XCTAssertFalse(b.isHiddenOrHasHiddenAncestor)
+        }
+        for id in ["rd-reconnect", "rd-disc-close"] {
             let b = try XCTUnwrap(views(tab.view).first { $0.accessibilityIdentifier() == id } as? HBtn, id)
             XCTAssertEqual(b.bounds.height, 32, accuracy: 0.5, id)
             if id == "rd-reconnect" { XCTAssertEqual(b.keyEquivalent, "\r") }
@@ -58,21 +63,24 @@ final class SessionEndingActionTests: XCTestCase {
         let tab = DesktopTab(hostId: UUID().uuidString, title: "Missing host")
         let w = window(tab.view)
         defer { tab.kill(); w.close() }
-        let fields = views(tab.view).compactMap { $0 as? NSTextField }
-        let detail = try XCTUnwrap(fields.first { $0.accessibilityIdentifier() == "rd-err-details" })
-        let log = try XCTUnwrap(fields.first { $0.accessibilityIdentifier() == "rd-stage-log" })
+        let page = try XCTUnwrap(tab.onboarding)
         let long = Array(repeating: "Connection diagnostic fixture", count: 24).joined(separator: "\n")
-        detail.stringValue = long; log.stringValue = long
+        page.remoteLog(long,glyph:"plug"); page.failed("Connection failed",details:long)
+        let details = try XCTUnwrap(views(page).first { $0.accessibilityIdentifier() == "ssh-onboarding-details" } as? NSButton)
+        details.performClick(nil)
         for _ in 0..<6 { tab.view.layoutSubtreeIfNeeded() }
-        let scroll = try XCTUnwrap(log.enclosingScrollView)
+        let detail = try XCTUnwrap(views(page).compactMap { $0 as? NSTextField }.first { $0.stringValue == long })
+        let log = try XCTUnwrap(views(page).compactMap { $0 as? SSHLogView }.first)
+        let scroll = page
         let document = try XCTUnwrap(scroll.documentView)
         XCTAssertGreaterThan(document.bounds.height, scroll.contentSize.height)
         XCTAssertGreaterThan(detail.bounds.height, 300)
-        let close = try XCTUnwrap(views(tab.view).first { $0.accessibilityIdentifier() == "rd-close" })
+        XCTAssertEqual(log.textView.string,long)
+        XCTAssertTrue(log.textView.isSelectable)
+        let close = try XCTUnwrap(views(tab.view).first { $0.accessibilityIdentifier() == "ssh-onboarding-close" })
         close.scrollToVisible(close.bounds)
         for _ in 0..<3 { tab.view.layoutSubtreeIfNeeded() }
         XCTAssertTrue(close.visibleRect.height >= 31)
-        XCTAssertLessThan(detail.convert(detail.bounds, to: document).maxY,
-                          close.convert(close.bounds, to: document).minY)
+        XCTAssertLessThanOrEqual(log.convert(log.bounds,to:document).maxY,document.bounds.maxY)
     }
 }

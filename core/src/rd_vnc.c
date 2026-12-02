@@ -90,6 +90,7 @@ static char *vnc_get_password(rfbClient *client)
     hb_rd *rd = rfbClientGetClientData(client, (void *)vnc_get_password);
     rd_vnc *be = beptr(rd);
     be->auth_attempted = true;
+    hb__rd_stage(rd, HB_RD_STAGE_AUTHENTICATION, HB_TR("VNC 密码认证…"));
     if (rd->password)
         return strdup(rd->password); /* libvncclient 用后 free() */
     hb__rd_arm_prompt(rd);
@@ -302,7 +303,7 @@ void hb__rd_vnc_run(hb_rd *rd)
     char det[512] = { 0 };
     hb_rd_err err;
 
-    hb__rd_stage(rd, HB_TR("正在连接…"));
+    hb__rd_stage(rd, HB_RD_STAGE_TRANSPORT, HB_TR("正在连接…"));
     int fd = tcp_connect(rd, rd->o.connect_timeout_s, &err, det, sizeof det);
     if (fd < 0) {
         const char *cn = err == HB_RD_ERR_TIMEOUT   ? HB_TR("连接超时")
@@ -315,7 +316,7 @@ void hb__rd_vnc_run(hb_rd *rd)
     be->sock = fd;
     pthread_mutex_unlock(&be->mu);
 
-    hb__rd_stage(rd, HB_TR("RFB 握手…"));
+    hb__rd_stage(rd, HB_RD_STAGE_HANDSHAKE, HB_TR("RFB 握手…"));
     /* 静默 libvncclient 日志（可能含协议细节；口令永不经此路径） */
     rfbClientLog = vnc_log_quiet;
     rfbClientErr = vnc_log_quiet;

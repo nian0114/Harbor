@@ -32,6 +32,11 @@ extern "C" {
 typedef enum { HB_RD_VNC, HB_RD_RDP } hb_rd_proto;
 typedef enum { HB_RD_Q_FAST, HB_RD_Q_BALANCED, HB_RD_Q_HIGH } hb_rd_quality; /* 流畅/均衡/高清 */
 typedef enum { HB_RD_CLIP_BOTH, HB_RD_CLIP_SEND, HB_RD_CLIP_RECEIVE, HB_RD_CLIP_NONE } hb_rd_clipboard_policy;
+typedef enum {
+    HB_RD_STAGE_TRANSPORT = 1,
+    HB_RD_STAGE_HANDSHAKE,
+    HB_RD_STAGE_AUTHENTICATION,
+} hb_rd_stage;
 
 typedef enum {
     HB_RD_ERR_REFUSED = 1,   /* 连接被拒 */
@@ -45,7 +50,7 @@ typedef enum {
 } hb_rd_err;
 
 typedef enum {
-    HB_RD_EV_STAGE,      /* text = 阶段描述（连接中/握手/认证…） */
+    HB_RD_EV_STAGE,      /* code = hb_rd_stage; text = 阶段描述 */
     HB_RD_EV_CONNECTED,  /* w,h = 桌面尺寸；text = 桌面名；text2 = "NLA · TLS" / "VncAuth · ZRLE" */
     HB_RD_EV_RESIZE,     /* w,h = 新尺寸 */
     HB_RD_EV_FRAME,      /* 帧缓冲有更新；x,y,w,h = 自上次 FRAME 以来的损坏并集；队列中至多一条 */

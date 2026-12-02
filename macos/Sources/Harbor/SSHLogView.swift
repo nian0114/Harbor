@@ -27,9 +27,10 @@ final class SSHLogView: NSView {
         layer?.hbBgResolver = { [weak self] in self?.rebuild(); return NSColor.clear.cgColor }
     }
     required init?(coder:NSCoder) { nil }
-    func append(_ line:String,error:Bool,stage:Int? = nil) {
+    func append(_ line:String,error:Bool,stage:Int? = nil,glyph:String? = nil) {
         let icon: String
         if error { icon = "x" }
+        else if let glyph { icon = glyph }
         else {
             // Core's stage codes survive localization and jump-host prefixes.
             switch stage {

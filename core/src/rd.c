@@ -131,9 +131,9 @@ void hb__rd_push(hb_rd *rd, const hb_rd_event *ev)
     hb__rd_push_owned(rd, &c);
 }
 
-void hb__rd_stage(hb_rd *rd, const char *text)
+void hb__rd_stage(hb_rd *rd, hb_rd_stage stage, const char *text)
 {
-    hb_rd_event ev = { .type = HB_RD_EV_STAGE, .text = (char *)text };
+    hb_rd_event ev = { .type = HB_RD_EV_STAGE, .code = stage, .text = (char *)text };
     hb__rd_push(rd, &ev);
 }
 
