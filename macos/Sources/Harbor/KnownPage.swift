@@ -277,9 +277,11 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         row(L("云同步"), value: text(sync.state == .signedOut ? L("未登录，未同步") : sync.scopeGet("known") ? L("已开启 · E2EE") : L("未开启")))
         separators.last?.isHidden = true
         m.addBody(vHintBox(L("指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。")))
-        m.addFootBtn(L("删除"), style: .danger, icon: "trash", id: "known-detail-delete") { [weak self, weak m] in
+        let delete = m.addFootBtn(L("删除"), style: .danger, icon: "trash", id: "known-detail-delete") { [weak self, weak m] in
             m?.dismiss(false) { [weak self] in self?.delEntry(id: id) }
         }
+        // Separate the destructive action from the copy/done group.
+        m.foot.setCustomSpacing(18, after: delete)
         let copy = m.addFootBtn(L("复制指纹"), id: "known-detail-copy")
         _ = CopyButtonFeedback(button: copy, duration: 1.4, idleTitle: L("复制指纹"), value: { fp }, write: copyFingerprint) { [weak self] in
             guard let self else { return }; OperationFeedback.info(ClipboardCopy.failureMessage, in: self, kind: .err)
