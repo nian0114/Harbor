@@ -324,7 +324,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private func showError(_ text: String) { errorLabel.stringValue = text; refresh() }
     func append(_ line: String, stage: Int, error: Bool) {
         guard active else { return }
-        logLabel.append(line,error:error)
+        logLabel.append(line,error:error,stage:stage)
         if !error, (0...4).contains(stage) {
             networkStage = stage
             if stage >= 3 { authenticatedStage = true; authAttempt = max(1,authAttempt) }
