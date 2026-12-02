@@ -76,11 +76,11 @@ final class SSHFlowButton: NSButton {
         case .ghost: foreground = Theme.dyn("text2"); background = hovering ? Theme.btn.color : .clear
         case .plain: foreground = Theme.dyn("text"); background = hovering ? Theme.btnHover.color : Theme.btn.color
         case .segment:
-            foreground = selected ? Theme.blue.color : hovering ? Theme.dyn("text2") : Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x7c8594).color
+            foreground = selected ? Theme.blue.color : Theme.dyn(hovering ? "text" : "text2")
             background = selected ? Theme.dyn("card") : .clear
         case .eye:
-            foreground = hovering ? Theme.dyn("text") : Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x7c8594).color
-            background = hovering ? Theme.dyn("text").withAlphaComponent(0.06) : .clear
+            foreground = Theme.dyn(hovering ? "text" : "text3")
+            background = hovering ? Theme.hover.color : .clear
         case .menu: foreground = Theme.dyn("text"); background = hovering ? (Theme.isDark ? Theme.hover.color : Theme.hover.color) : .clear
         case .clipboard:
             foreground = selected ? Theme.blue.color : Theme.dyn(hovering ? "text" : "text2")
@@ -182,9 +182,10 @@ final class SSHFloatingField: ModalFieldBox {
         self.caption = caption; self.control = control
         revealed = secure ? NSTextField() : nil
         super.init(frame:.zero)
-        focusCornerRadius = 10; focusRingAlpha = 0.12; layer?.borderWidth = 0; layer?.hbBg = "content"
+        focusCornerRadius = 10; layer?.borderWidth = 0; layer?.hbBg = "content"
         outline.fillColor = nil; outline.lineWidth = 1.5; layer?.insertSublayer(outline,at:0)
-        focusHalo.borderWidth = 2; focusHalo.cornerRadius = 12; layer?.insertSublayer(focusHalo,at:0)
+        focusHalo.name = "ssh-field-focus-halo"
+        focusHalo.borderWidth = 3; focusHalo.cornerRadius = 13; layer?.insertSublayer(focusHalo,at:0)
         control.font = .systemFont(ofSize:13.5); control.focusRingType = .none
         if let field = control as? NSTextField { field.isBordered = false; field.drawsBackground = false; field.hbText = "text" }
         if let popup = control as? NSPopUpButton { popup.isBordered = false }
@@ -238,9 +239,9 @@ final class SSHFloatingField: ModalFieldBox {
     override func focusDidChange(_ focused:Bool) { refreshFocus(animated:true) }
     private func refreshFocus(animated:Bool) {
         focusMotion.set([
-            isInputFocused ? Theme.blue.color : (hasError ? Theme.RGBA(0xe5484d).color.withAlphaComponent(0.65) : (Theme.isDark ? Theme.dyn("line") : Theme.c("lineStrong").color)),
-            hasError ? Theme.RGBA(0xe5484d).color : (isInputFocused ? Theme.blue.color : (Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x8c95a4).color)),
-            Theme.blue.color.withAlphaComponent(isInputFocused ? 0.12 : 0)
+            isInputFocused ? Theme.blue.color : (hasError ? Theme.RGBA(0xe5484d).color.withAlphaComponent(0.65) : Theme.c("lineStrong").color),
+            isInputFocused ? Theme.blue.color : (hasError ? Theme.c("pillErrFg").color : Theme.text3.color),
+            Theme.c("accentRing").color.withAlphaComponent(isInputFocused ? Theme.c("accentRing").a : 0)
         ],animated:animated)
     }
     private func paintFocus() {
@@ -253,7 +254,7 @@ final class SSHFloatingField: ModalFieldBox {
     override func layout() {
         super.layout()
         outline.path = bounds.width > 1.5 ? CGPath(roundedRect:bounds.insetBy(dx:0.75,dy:0.75),cornerWidth:10,cornerHeight:10,transform:nil) : nil
-        focusHalo.frame = bounds.insetBy(dx:-2,dy:-2)
+        focusHalo.frame = bounds.insetBy(dx:-3,dy:-3)
         captionSurface.frame = NSRect(x:12,y:bounds.height-8,width:min(max(0,bounds.width-24),captionLabel.intrinsicContentSize.width+10),height:16)
         layoutSingleLineField(captionLabel,in:NSRect(x:5,y:0,width:max(0,captionSurface.bounds.width-10),height:16))
         let area = NSRect(x:14,y:0,width:max(0,bounds.width-(revealed == nil ? 28 : 54)),height:bounds.height)
