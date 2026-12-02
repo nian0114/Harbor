@@ -73,43 +73,46 @@ final class SftpToast: NSView {
         backdrop.blendingMode = .withinWindow
         backdrop.material = .popover
         backdrop.state = .active
-        backdrop.appearance = NSAppearance(named: .aqua)
+        backdrop.appearance = NSAppearance(named: Theme.isDark ? .darkAqua : .aqua)
         backdrop.wantsLayer = true
-        backdrop.layer?.backgroundColor = Theme.RGBA(0xfafbfd, 0.97).color.cgColor
         backdrop.layer?.cornerRadius = 14
         backdrop.layer?.masksToBounds = true
-        backdrop.layer?.borderWidth = 1
-        backdrop.layer?.borderColor = NSColor.black.withAlphaComponent(0.05).cgColor
+        backdrop.setAccessibilityIdentifier("toast-backdrop")
         addSubview(backdrop)
         // NSVisualEffectView owns its backing layer's background. Keep the
-        // prototype's 97% surface in a separate layer above the native blur.
+        // prototype's 96% skin surface in a separate layer above the native blur.
         surface.wantsLayer = true
-        surface.layer?.backgroundColor = Theme.RGBA(0xfafbfd, 0.97).color.cgColor
+        surface.setAccessibilityIdentifier("toast-surface")
+        surface.layer?.hbBgResolver = { [weak self] in
+            self?.backdrop.appearance = NSAppearance(named: Theme.isDark ? .darkAqua : .aqua)
+            self?.refreshBodyColor()
+            return Theme.card.color.withAlphaComponent(0.96).cgColor
+        }
         surface.layer?.cornerRadius = 14
         surface.layer?.borderWidth = 1
-        surface.layer?.borderColor = NSColor.black.withAlphaComponent(0.05).cgColor
+        surface.layer?.hbBorder = "overlayBorder"
         addSubview(surface)
         icon.wantsLayer = true
+        icon.setAccessibilityIdentifier("toast-icon")
         icon.layer?.cornerRadius = 8
-        let color = Theme.light[kind == .ok ? "green" : kind == .err ? "red" : "blue"]!.color
-        icon.layer?.backgroundColor = color.cgColor
+        icon.layer?.hbBg = kind == .ok ? "green" : kind == .err ? "red" : "blue"
         let glyph = NSImageView(image: hbIcon(kind == .ok ? "check" : kind == .err ? "x" : "info",
                                              size: 15, tint: .white))
         glyph.frame = NSRect(x: 7.5, y: 7.5, width: 15, height: 15)
         icon.addSubview(glyph)
         addSubview(icon)
         titleLabel.font = .systemFont(ofSize: 12.5, weight: .bold)
-        titleLabel.textColor = Theme.light["text"]!.color
+        titleLabel.hbText = "text"
         bodyLabel.font = .systemFont(ofSize: 12)
-        bodyLabel.textColor = Theme.light["text2"]!.color
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 16.8; paragraph.maximumLineHeight = 16.8
         paragraph.lineBreakMode = .byWordWrapping
         bodyLabel.attributedStringValue = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.light["text2"]!.color,
+            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text2.color,
             .paragraphStyle: paragraph])
+        bodyLabel.hbText = "text2"
         appLabel.font = .systemFont(ofSize: 10.5)
-        appLabel.textColor = Theme.light["text3"]!.color
+        appLabel.hbText = "text3"
         for (field, id) in [(titleLabel, "toast-title"), (bodyLabel, "toast-body"), (appLabel, "toast-source")] {
             field.setAccessibilityIdentifier(id)
             field.maximumNumberOfLines = 0
@@ -130,6 +133,15 @@ final class SftpToast: NSView {
     }
     required init?(coder: NSCoder) { nil }
 
+    private func refreshBodyColor() {
+        // NSTextField.textColor does not replace an explicit foreground run.
+        // Keep the paragraph metrics while recoloring the displayed content.
+        let text = NSMutableAttributedString(attributedString: bodyLabel.attributedStringValue)
+        if text.length > 0 {
+            text.addAttribute(.foregroundColor, value: Theme.text2.color, range: NSRange(location: 0, length: text.length))
+            bodyLabel.attributedStringValue = text
+        }
+    }
     private func height(_ field: NSTextField, width: CGFloat) -> CGFloat {
         ceil(field.attributedStringValue.boundingRect(
             with: NSSize(width: max(1, width - 4), height: .greatestFiniteMagnitude),
