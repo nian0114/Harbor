@@ -293,7 +293,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         saveRequested = false; stagedPassword = nil; automaticPassword = nil
         started = false; authAttempt = 0; passwordAnswers = 0; hadTofu = false; authenticatedStage = false; networkStage = nil; changedKey = false
         failure = false; detailsLabel.stringValue = ""; detailsOpen = false; logLabel.clear(); logHidden = true
-        passwordBox.stringValue = ""; passwordBox.hasError = false
+        passwordBox.resetSecret(); passwordBox.hasError = false
         phase = host.user.isEmpty ? .username : .connecting
         onReset?(); refresh(); if phase == .connecting { beginConnection() } else { focusInitial() }
     }
@@ -315,7 +315,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         let generation = UUID(); completion = generation
         if ViewEntrance.reduceMotion || window?.isVisible != true { ready() }
         else {
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.42) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.32) { [weak self] in
                 guard let self, self.active, self.completion == generation else { return }; ready()
             }
         }
@@ -480,7 +480,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         trustBox.isHidden = phase != .hostKey
         trustButton.isHidden = phase != .hostKey || changedKey; trustOnce.isHidden = trustButton.isHidden
         restartButton.isHidden = phase != .failed
-        closeButton.isHidden = phase == .connected
+        closeButton.isHidden = false
         updateProgress()
         errorLabel.isHidden = errorLabel.stringValue.isEmpty
         errorLabel.alignment = phase == .failed ? .center : .left
