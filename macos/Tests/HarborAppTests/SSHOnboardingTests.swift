@@ -11,13 +11,39 @@ final class SSHOnboardingTests: XCTestCase {
         let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
         defer { ViewEntrance.devReduceMotion = previous; page.invalidate(); window.close() }
         var ready = false, closed = false
-        page.onClose = { closed = true }
+        page.onClose = { closed = true; page.invalidate() }
         page.connected { ready = true }; page.layoutSubtreeIfNeeded()
         let close = try button("close",in:page)
         XCTAssertFalse(close.isHiddenOrHasHiddenAncestor); XCTAssertFalse(ready)
         close.performClick(nil)
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.5))
         XCTAssertTrue(closed); XCTAssertFalse(ready)
+    }
+    func testDeclinedClosePreservesPendingAuthenticationAndPasswordInput() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")),persistence:QuickSSHHostStore(vault:nil))
+        let window = mount(page); defer { page.invalidate(); window.close() }
+        var answers:[String?] = [], requests = 0
+        challenge(page) { answers.append($0) }
+        page.passwordBox.stringValue = "ephemeral-answer"
+        // The owner keeps its tab when the user cancels the running-session alert.
+        page.onClose = { requests += 1 }
+        try button("close",in:page).performClick(nil)
+        XCTAssertEqual(requests,1); XCTAssertTrue(answers.isEmpty)
+        XCTAssertEqual(page.passwordBox.stringValue,"ephemeral-answer")
+        page.submit(save:false)
+        XCTAssertEqual(answers,["ephemeral-answer"])
+    }
+    func testDeclinedClosePreservesConnectedHandoff() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")),persistence:QuickSSHHostStore(vault:nil))
+        let window = mount(page); window.orderFrontRegardless()
+        let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = previous; page.invalidate(); window.close() }
+        var requests = 0, ready = false
+        page.onClose = { requests += 1 }
+        page.connected { ready = true }; page.layoutSubtreeIfNeeded()
+        try button("close",in:page).performClick(nil)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.5))
+        XCTAssertEqual(requests,1); XCTAssertTrue(ready)
     }
     func testConnectedPauseCompletesAfterNodePopAndRestartConcealsSecret() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")),persistence:QuickSSHHostStore(vault:nil))
