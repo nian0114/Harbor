@@ -24,6 +24,20 @@ final class HostDrawerOverlay: NSView {
     }
     required init?(coder: NSCoder) { nil }
     deinit { if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) } }
+    func startEntrance(reduceMotion: Bool = ViewEntrance.reduceMotion) {
+        stopEntrance()
+        if !reduceMotion {
+            // The modal root fades as a whole, including the moving child.
+            // .modal.drawer wins over the later, less-specific .drawer rule.
+            ViewEntrance.show(self, duration: 0.18, key: "drawer-backdrop",
+                timingFunction: CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1))
+        }
+        drawer.startEntrance(reduceMotion: reduceMotion)
+    }
+    func stopEntrance() {
+        ViewEntrance.cancel(in: self)
+        drawer.stopEntrance()
+    }
     @objc private func dismiss() { onClose?() }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -32,8 +46,8 @@ final class HostDrawerOverlay: NSView {
         if let window {
             closeObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.willCloseNotification, object: window, queue: .main
-            ) { [weak self] _ in self?.drawer.stopEntrance(); self?.onClose?() }
-        } else { drawer.stopEntrance() }
+            ) { [weak self] _ in self?.stopEntrance(); self?.onClose?() }
+        } else { stopEntrance() }
     }
     override func setFrameSize(_ size: NSSize) {
         super.setFrameSize(size); positionDrawer()
