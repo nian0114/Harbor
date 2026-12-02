@@ -7336,3 +7336,7 @@ msgstr "Choose an authentication method"
 
 msgid "主机已更改或删除，请重新打开连接"
 msgstr "The host was changed or deleted. Open a new connection."
+
+#: macos/Sources/Harbor/LogsPage.swift
+msgid "更新日志书签失败，请重试"
+msgstr "Failed to update the log bookmark. Please try again."
