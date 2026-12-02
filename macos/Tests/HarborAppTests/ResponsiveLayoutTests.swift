@@ -104,6 +104,14 @@ final class ResponsiveLayoutTests: XCTestCase {
             let expected = width <= 900 ? columns.bounds.width : (columns.bounds.width-14)/2
             XCTAssertEqual(panels[0].frame.width, expected, accuracy: 1)
             XCTAssertEqual(panels[1].frame.width, expected, accuracy: 1)
+            let preview = try XCTUnwrap(panels[1] as? VPanel)
+            let last = try XCTUnwrap(preview.arrangedSubviews.last)
+            XCTAssertEqual(preview.bounds.height - last.frame.maxY, 18, accuracy: 1,
+                           "The preview panel must end at its content, not stretch to the theme column")
+            if width > 900 {
+                XCTAssertEqual(panels[0].frame.minY, preview.frame.minY, accuracy: 1)
+                XCTAssertLessThan(preview.bounds.height, panels[0].bounds.height)
+            }
             let toggle = try XCTUnwrap(descendants(panels[0]).compactMap { $0 as? VSwitch }.first)
             let toggleRect = toggle.convert(toggle.bounds, to: panels[0])
             XCTAssertEqual(panels[0].bounds.width-toggleRect.maxX, 18, accuracy: 0.5)

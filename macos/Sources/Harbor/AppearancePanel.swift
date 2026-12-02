@@ -252,6 +252,10 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         ])
         preview.append(previewWrap)
         preview.append(vHintBox(L("应用皮肤与终端配色会端到端加密同步；字体、字号和行距仅保存在本机。")))
+        // CSS .set-grid uses align-items:start. Keep each panel around its
+        // content instead of stretching the short preview to the theme list.
+        choices.setHuggingPriority(.defaultHigh, for: .vertical)
+        preview.setHuggingPriority(.defaultHigh, for: .vertical)
         let panels = VPanelColumns(left: choices, right: preview)
         let more = VPanel()
         more.append(vPanelTitle(L("外观与终端"), icon: "palette"))
