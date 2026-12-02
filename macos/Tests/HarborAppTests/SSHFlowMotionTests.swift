@@ -4,6 +4,35 @@ import XCTest
 @testable import Harbor
 
 final class SSHFlowMotionTests: XCTestCase {
+    func testPulseKeepsItsStaticDecorationWhenMotionStopsAndRemovesItOnFailure() throws {
+        let progress = SSHOnboardingProgress()
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:410,height:36),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = progress; window.orderFrontRegardless()
+        let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = previous; progress.stop(); window.close() }
+        let model:[SSHOnboardingProgress.Node] = [.init(key:"plug",icon:"stepPlug",done:true,pulse:true),.init(key:"term",icon:"stepTerm")]
+        progress.update(model,fraction:0.18,failed:false,working:true); progress.layoutSubtreeIfNeeded()
+        let node = try XCTUnwrap(progress.nodes.first), layer = try XCTUnwrap(node.layer)
+        func named(_ name:String) throws -> CALayer { try XCTUnwrap(layer.sublayers?.first { $0.name == name }) }
+        let halo = try named("ssh-step-pulse-halo"), orbit = try named("ssh-step-orbit")
+        let pulse = try named("ssh-step-pulse-ring"), surface = try named("ssh-step-surface")
+        XCTAssertFalse(halo.isHidden); XCTAssertFalse(orbit.isHidden)
+        XCTAssertEqual((orbit as? CAShapeLayer)?.lineWidth,2)
+        XCTAssertEqual((pulse as? CAShapeLayer)?.lineWidth,1.5)
+        XCTAssertEqual(surface.shadowOpacity,0.34,accuracy:0.001); XCTAssertEqual(surface.shadowRadius,5)
+        XCTAssertNotNil(orbit.animation(forKey:"ssh-step-orbit")); XCTAssertNotNil(pulse.animation(forKey:"ssh-step-ring"))
+        XCTAssertEqual(layer.sublayerTransform.m11,1.06,accuracy:0.001)
+        // Freeze rather than erase the rotating border and spread shadow.
+        ViewEntrance.devReduceMotion = true
+        XCTAssertNil(orbit.animation(forKey:"ssh-step-orbit")); XCTAssertNil(pulse.animation(forKey:"ssh-step-ring"))
+        XCTAssertFalse(orbit.isHidden); XCTAssertFalse(halo.isHidden)
+        progress.update(model,fraction:1,failed:true,working:false); progress.layoutSubtreeIfNeeded()
+        XCTAssertTrue(orbit.isHidden); XCTAssertTrue(halo.isHidden)
+        XCTAssertEqual(layer.sublayerTransform.m11,1,accuracy:0.001)
+        XCTAssertEqual(try named("ssh-step-error-halo").opacity,1)
+        progress.stop()
+        XCTAssertTrue((orbit.animationKeys() ?? []).isEmpty)
+    }
     func testNodeHighlightLightsOnlyTheTopAndFadesWithTheDelayedFailureStyle() throws {
         let progress = SSHOnboardingProgress()
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:410,height:36),styleMask:.borderless,backing:.buffered,defer:false)
