@@ -427,7 +427,11 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         trust?(.reject); secret?(nil); passwordBox.stringValue = ""
         if let editorWindow { editorWindow.sheetParent?.endSheet(editorWindow) }
     }
-    private func requestClose() { invalidate(); onClose?() }
+    private func requestClose() {
+        // The tab owner may ask for confirmation. Only its committed removal
+        // (SSHTab.kill) invalidates the flow; cancelling must leave it usable.
+        onClose?()
+    }
     func control(_ control:NSControl,textView:NSTextView,doCommandBy selector:Selector) -> Bool {
         if selector == #selector(NSResponder.insertNewline(_:)) { submit(save:!preferNoSave); return true }
         return false
