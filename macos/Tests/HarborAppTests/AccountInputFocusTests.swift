@@ -30,7 +30,7 @@ final class AccountInputFocusTests: XCTestCase {
             XCTAssertEqual(boxes[i].layer?.borderColor, Theme.blue.color.cgColor)
             let halo = try XCTUnwrap(boxes[i].layer?.sublayers?.first { $0.borderWidth == 3 })
             XCTAssertFalse(halo.isHidden)
-            XCTAssertEqual(halo.borderColor?.alpha ?? 0, 0.13, accuracy: 0.001)
+            XCTAssertEqual(halo.borderColor?.alpha ?? 0, Theme.c("accent-ring").a, accuracy: 0.001)
         }
         window.makeFirstResponder(nil)
         NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: window)

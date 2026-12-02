@@ -607,7 +607,6 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         quickBar.autoresizingMask = [.width, .minYMargin]
         quickBar.wantsLayer = true
         quickBar.focusCornerRadius = 10
-        quickBar.focusRingAlpha = 0.15
         quickBar.setAccessibilityIdentifier("hosts-quickbar")
         quickBar.layer?.borderWidth = 1
         quickBar.layer?.hbBorder = "line"

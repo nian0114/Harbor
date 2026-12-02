@@ -227,7 +227,7 @@ private final class NewTabCard: NSButton, TactileTarget {
     }
     private func restyle(animated:Bool) {
         let background = hovering && !quick ? (Theme.isDark ? Theme.dyn("rowHover") : Theme.RGBA(0xf6f9fc).color) : Theme.dyn("card")
-        colorMotion.set([background,hovering ? Theme.RGBA(0xb9c7dc).color : Theme.dyn("line")],animated:animated)
+        colorMotion.set([background,hovering && quick ? Theme.c("accent-border").color : Theme.dyn("line")],animated:animated)
         if quick, let layer {
             let old = layer.presentation() ?? layer, from = old.shadowColor
             let shadow = vSurfaceShadow(hovered: true, flipped: isFlipped)
@@ -254,7 +254,7 @@ private final class NewTabCard: NSButton, TactileTarget {
         let iconSize: CGFloat = quick ? 36 : 38
         let iconRect = NSRect(x: quick ? 14 : 15, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
         let tile = glyph == "unsaved" ? (icon:"server",bg:Theme.RGBA(0x0b4a80)) : osTile(glyph)
-        (quick ? Theme.RGBA(0xedf3fd).color : tile.bg.color).setFill()
+        (quick ? Theme.c("accent-soft").color : tile.bg.color).setFill()
         NSBezierPath(roundedRect: iconRect, xRadius: 10, yRadius: 10).fill()
         hbIcon(quick ? glyph : tile.icon, size: 20, tint: quick ? Theme.blue.color : .white).draw(in: iconRect.insetBy(dx: (iconSize-20)/2, dy: (iconSize-20)/2))
         let start = iconRect.maxX + (quick ? 11 : 12)

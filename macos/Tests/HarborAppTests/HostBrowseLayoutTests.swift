@@ -111,7 +111,7 @@ final class HostBrowseLayoutTests: XCTestCase {
             XCTAssertTrue(window.makeFirstResponder(control));box.needsLayout=true;settle(box)
             XCTAssertTrue(box.isInputFocused,id)
             let halo=try XCTUnwrap(box.layer?.sublayers?.first { $0.borderWidth==3 })
-            XCTAssertFalse(halo.isHidden);XCTAssertEqual(halo.borderColor?.alpha ?? 0,0.15,accuracy: 0.001)
+            XCTAssertFalse(halo.isHidden);XCTAssertEqual(halo.borderColor?.alpha ?? 0,Theme.c("accent-ring").a,accuracy: 0.001)
             XCTAssertEqual(halo.shadowOpacity,0)
         }
         window.makeFirstResponder(nil);box.needsLayout=true;settle(box);XCTAssertFalse(box.isInputFocused)

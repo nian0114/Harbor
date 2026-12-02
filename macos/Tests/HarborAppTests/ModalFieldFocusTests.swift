@@ -58,7 +58,7 @@ final class ModalFieldFocusTests: XCTestCase {
         let halo = try XCTUnwrap(field.layer?.sublayers?.first { $0.borderWidth == 3 })
         XCTAssertFalse(halo.isHidden)
         XCTAssertEqual(halo.frame, field.bounds.insetBy(dx: -3, dy: -3))
-        XCTAssertEqual(halo.borderColor?.alpha ?? 0, 0.13, accuracy: 0.001)
+        XCTAssertEqual(halo.borderColor?.alpha ?? 0, Theme.c("accent-ring").a, accuracy: 0.001)
         XCTAssertEqual(field.layer?.borderColor, Theme.blue.color.cgColor)
         XCTAssertEqual(field.layer?.shadowOpacity ?? 0, 0)
         window.makeFirstResponder(nil)
