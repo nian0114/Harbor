@@ -8,8 +8,8 @@ final class SidebarAccountTests: XCTestCase {
     func testServicePresentationPreservesRealStatusAndSemanticColorsAcrossThemes() {
         let old=Theme.mode; defer { Theme.mode=old; Theme.reapply() }
         let chip=SidebarAccountChip(frame: NSRect(x: 0,y: 0,width: 179,height: 60))
-        let cases: [(SyncService.State,String,String)] = [(.idle,"Synced fixture","green"),
-            (.syncing,"Working fixture","blue"),(.offline,"Retry fixture","amber"),(.error,"Actual error fixture","red")]
+        let cases: [(SyncService.State,String,String)] = [(.idle,"Synced fixture","greenPillFg"),
+            (.syncing,"Working fixture","blue"),(.offline,"Retry fixture","amber"),(.error,"Actual error fixture","pillErrFg")]
         for (state,status,token) in cases {
             let value=SidebarAccountPresentation(state: state,email: "person@example.invalid",status: status)
             chip.apply(value)

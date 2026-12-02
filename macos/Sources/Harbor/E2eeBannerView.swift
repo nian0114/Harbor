@@ -14,9 +14,12 @@ final class E2eeBannerView: NSView {
         grad.startPoint = CGPoint(x: 0, y: 0.5)
         grad.endPoint = CGPoint(x: 1, y: 0.5)
         layer?.insertSublayer(grad, at: 0)
-        recolor()
+        layer?.hbBgResolver = { [weak self] in
+            self?.recolor()
+            return NSColor.clear.cgColor
+        }
 
-        let ico = NSImageView(image: hbIcon("lock", size: 22, tint: Theme.dyn("green")))
+        let ico = NSImageView(image: hbIcon("lock", size: 22, tint: Theme.dyn("greenPillFg")))
         ico.setContentHuggingPriority(.required, for: .horizontal)
         let t1 = vWrappedLabel(title, font: .systemFont(ofSize: 13.5, weight: .bold), token: "text", lineHeight: 19.575)
         t1.font = .systemFont(ofSize: 13.5, weight: .bold)
@@ -55,12 +58,7 @@ final class E2eeBannerView: NSView {
         recolor()
     }
     private func recolor() {
-        if Theme.isDark {
-            grad.colors = [Theme.greenPillBg.color.cgColor, Theme.hintBlueBg.color.cgColor]
-            layer?.borderColor = Theme.hintBlueLine.color.cgColor
-        } else {
-            grad.colors = [Theme.RGBA(0xe9f8f0).color.cgColor, Theme.RGBA(0xe8f2fe).color.cgColor]
-            layer?.borderColor = Theme.RGBA(0xcdebd9).color.cgColor
-        }
+        grad.colors = [Theme.greenPillBg.color.cgColor, Theme.hintBlueBg.color.cgColor]
+        layer?.borderColor = Theme.c("shareBannerLine").color.cgColor
     }
 }

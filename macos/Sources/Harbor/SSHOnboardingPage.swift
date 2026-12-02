@@ -104,7 +104,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         addressLabel.font = .systemFont(ofSize:12); addressLabel.hbText = "text3"; addressLabel.lineBreakMode = .byTruncatingTail
         nameLabel.stringValue = host.label; addressLabel.stringValue = "SSH \(host.address):\(host.port)"
         segments.wantsLayer = true; segments.layer?.cornerRadius = 10
-        segments.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.btn).color.cgColor }
+        segments.layer?.hbBg = "surface3"
         segments.addSubview(passwordButton); segments.addSubview(keyButton)
         [closeButton,editButton,split,trustButton,trustOnce,restartButton,remoteSettingsButton].forEach { actions.addSubview($0) }
         remoteSettingsButton.setAccessibilityIdentifier("rd-onboarding-settings")
@@ -124,11 +124,11 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         trustDesc.font = .systemFont(ofSize:12.5); trustDesc.hbText = "text2"
         trustText.font = .monospacedSystemFont(ofSize:12,weight:.regular); trustText.hbText = "text"; trustText.isSelectable = true
         fingerprintBox.wantsLayer = true; fingerprintBox.layer?.cornerRadius = 8
-        fingerprintBox.layer?.hbBgResolver = { Theme.dyn("text").withAlphaComponent(0.04).cgColor }
+        fingerprintBox.layer?.hbBg = "subtle"
         fingerprintBox.layer?.borderWidth = 1; fingerprintBox.layer?.hbBorder = "line"
         fingerprintBox.addSubview(trustText)
         [trustTitle,trustDesc,fingerprintBox].forEach { trustBox.addSubview($0) }
-        errorLabel.font = .systemFont(ofSize:13.5,weight:.semibold); errorLabel.hbText = "red"
+        errorLabel.font = .systemFont(ofSize:13.5,weight:.semibold); errorLabel.hbText = "pillErrFg"
         detailsLabel.font = .systemFont(ofSize:11); detailsLabel.hbText = "text3"; detailsLabel.isSelectable = true
         logBox.wantsLayer = true; logBox.layer?.cornerRadius = 10; logBox.layer?.hbBg = "subtle"
         logBox.layer?.borderWidth = 1; logBox.layer?.hbBorder = "line"
