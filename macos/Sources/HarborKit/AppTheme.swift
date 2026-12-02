@@ -32,6 +32,7 @@ public struct AppTheme {
         "card":"card",
         "cardHover":"line-strong",
         "subtle":"surface-2",
+        "surface3":"surface-3",
         "chip":"surface-2",
         "hover":"hover-bg",
         "menuHover":"hover-bg",

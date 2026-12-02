@@ -15,33 +15,37 @@ final class VaultStatusStyleTests: XCTestCase {
         XCTAssertEqual(color.blueComponent, expected.b, accuracy: 0.0001, file: file, line: line)
     }
     func testPillUsesSemanticColorsAtCreationUpdateAndThemeRefresh() throws {
-        let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
-        Theme.mode = .light
-        let pill = VPill("fixture", kind: .on)
+        let oldID = Theme.appThemeID,oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let pill = VPill("fixture",kind:.on)
         let label = try XCTUnwrap(fields(pill).first)
         let dot = try XCTUnwrap((pill.subviews.first as? NSStackView)?.arrangedSubviews.first)
-        try assertColor(label.textColor, .init(0x22a06b))
-        try assertColor(dot.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), .init(0x22a06b))
-        pill.setText("failure", kind: .err)
-        try assertColor(label.textColor, .init(0xe5484d))
-        try assertColor(dot.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), .init(0xe5484d))
-        try assertColor(pill.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), .init(0xfbe9ea))
-        Theme.mode = .dark; Theme.reapply()
-        try assertColor(label.textColor, Theme.red)
-        pill.setText("recovered", kind: .on)
-        try assertColor(label.textColor, Theme.green)
-        try assertColor(dot.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)), Theme.green)
-        Theme.mode = .light; Theme.reapply()
-        try assertColor(label.textColor, .init(0x22a06b))
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            pill.setText("success",kind:.on)
+            try assertColor(label.textColor,skin.color("green-text"))
+            try assertColor(dot.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)),skin.color("green-text"))
+            XCTAssertEqual(pill.layer?.backgroundColor,skin.color("green-soft").color.cgColor)
+            pill.setText("failure",kind:.err)
+            try assertColor(label.textColor,skin.color("red-text"))
+            XCTAssertEqual(pill.layer?.backgroundColor,skin.color("red-soft").color.cgColor)
+            pill.setText("off",kind:.off)
+            try assertColor(label.textColor,skin.color("text-3"))
+            XCTAssertEqual(pill.layer?.backgroundColor,skin.color("surface-3").color.cgColor)
+            try assertColor(hbTagLabel("tunnel",green:true).textColor,skin.color("green-text"))
+        }
     }
-    func testTunnelTagsUseTheCSSGreenWhileOtherPillTokensStaySeparate() throws {
-        let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
-        Theme.mode = .light
-        try assertColor(hbTagLabel("fixture", green: true).textColor, .init(0x22a06b))
-        XCTAssertEqual(Theme.greenPillFg,.init(0x1d7a4f))
-        try assertColor(hbTagLabel("fixture").textColor,.init(0x2b6cd4))
-        Theme.mode = .dark;Theme.reapply()
-        try assertColor(hbTagLabel("fixture",green: true).textColor,Theme.green)
+    func testBannerRecolorsWhenSwitchingBetweenLightSkinsWithoutRelayout() throws {
+        let oldID = Theme.appThemeID,oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let target = NSResponder()
+        let banner = E2eeBannerView(title:"Encryption fixture",subtitle:"Fixture details",actionTitle:"Recovery",target:target,action:#selector(NSResponder.cancelOperation(_:)))
+        let gradient = try XCTUnwrap(banner.layer?.sublayers?.compactMap { $0 as? CAGradientLayer }.first)
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            XCTAssertEqual(gradient.colors as? [CGColor],[skin.color("green-soft").color.cgColor,skin.color("accent-soft").color.cgColor])
+            XCTAssertEqual(banner.layer?.borderColor,skin.color("green-border").color.cgColor)
+        }
     }
     func testTOFUColorsPreserveTheGeneralAmberAndDarkPalette() throws {
         let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }

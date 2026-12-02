@@ -15,10 +15,10 @@ struct SidebarAccountPresentation {
             subtitle = String(format: L("● E2EE · %@"),status)
             letter = email?.first.map { String($0).uppercased() }
             switch state {
-            case .idle: token = "green"
+            case .idle: token = "greenPillFg"
             case .syncing: token = "blue"
             case .offline: token = "amber"
-            case .error: token = "red"
+            case .error: token = "pillErrFg"
             case .signedOut: token = "text3"
             }
         }

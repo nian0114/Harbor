@@ -131,7 +131,7 @@ final class VMenuItem: NSView {
     private static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
     init(_ title: String, red: Bool, enabled: Bool) {
         isDestructive = red; isEnabled = enabled
-        label = vWrappedLabel(title, font: Self.font, token: red ? "red" : enabled ? "text" : "text3",
+        label = vWrappedLabel(title, font: Self.font, token: red ? "pillErrFg" : enabled ? "text" : "text3",
                               lineHeight: Self.lineHeight)
         super.init(frame: .zero)
         wantsLayer = true; layer?.cornerRadius = 7

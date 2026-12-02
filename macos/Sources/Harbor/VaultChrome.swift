@@ -338,9 +338,9 @@ final class VPill: NSView {
     private let hasDot: Bool
     private static func colors(_ kind: Kind) -> (String, String) {
         switch kind {
-        case .on: return ("greenPillBg", "green")
-        case .off: return ("rowLine", "text3")
-        case .err: return ("dangerBg", "red")
+        case .on: return ("greenPillBg", "greenPillFg")
+        case .off: return ("surface3", "text3")
+        case .err: return ("dangerBg", "pillErrFg")
         case .run: return ("pillRunBg", "pillRunFg")
         case .wait: return ("pillWaitBg", "pillWaitFg")
         }
@@ -432,7 +432,7 @@ final class VIconBtn: NSButton {
         let tint: NSColor
         switch kind {
         case .plain: tint = Theme.dyn(iconRole == .snippet ? "titlebarText" : "text2")
-        case .del: tint = hovered ? Theme.dyn("red")
+        case .del: tint = hovered ? Theme.dyn("pillErrFg")
             : Theme.dyn(iconRole == .snippet ? "titlebarText" : "text2")
         case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text3")
         }

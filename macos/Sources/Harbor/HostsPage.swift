@@ -142,7 +142,7 @@ final class HBtn: NSButton {
         let color: NSColor
         switch style {
         case .primary:color = .white
-        case .danger:color=Theme.dyn("red")
+        case .danger:color=Theme.dyn("pillErrFg")
         default:color=Theme.dyn("text")
         }
         let text=(titleText as NSString).size(withAttributes: [.font:contentFont])
@@ -161,7 +161,7 @@ final class HBtn: NSButton {
         let fg: NSColor
         switch style {
         case .primary: fg = .white
-        case .danger: fg = Theme.dyn("red")
+        case .danger: fg = Theme.dyn("pillErrFg")
         default: fg = Theme.dyn("text")
         }
         layer?.hbBgResolver = { [weak self] in
@@ -208,7 +208,7 @@ final class HBtn: NSButton {
 func hbTagLabel(_ t: String, green: Bool = false) -> NSTextField {
     let l = HostTagLabel(labelWithString: t)
     l.font = .systemFont(ofSize: 10.5, weight: .semibold)
-    l.hbText = green ? "green" : "bluePillFg"
+    l.hbText = green ? "greenPillFg" : "bluePillFg"
     l.alignment = .center
     l.wantsLayer = true
     l.layer?.cornerRadius = 6

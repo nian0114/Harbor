@@ -545,6 +545,8 @@
 
 **终端颜色角色**：真实 VT 默认正文与未指定 ANSI 颜色的输入使用主题 `fg`；八主题 Harbor / Nord / Catppuccin / Gruvbox / Everforest / Solarized / 暖羊皮纸 / 晨雾浅灰依次为 `#CAD6DE / #D8DEE9 / #CDD6F4 / #D4BE98 / #D3C6AA / #93A1A1 / #586E75 / #334155`。光标和成功强调色使用各终端主题的 `cursor`（默认 Harbor `#5EC49E`），普通输出不能统一染绿。16 色 ANSI 按各主题语义色渲染，256 色索引与显式 truecolor 保持协议值；提示符颜色只有 shell 显式输出相应 SGR 时才改变，不由客户端猜测命令语义。旧 `ubuntu` ID 作为兼容色板保留但不占八套选择卡片。
 
+**状态文字与弱底**：成功Pill/隧道Tag/账号成功状态/E2EE锁图标使用 `green-text`，错误Pill/连接失败提示/危险按钮与菜单及删除Hover使用 `red-text`，不以基础green/red替代文字对比色；在线/错误节点等实心状态图形仍使用基础色。关闭Pill与认证分段底色为 `surface-3`，TOFU指纹框为 `surface-2`；E2EE提示条用 `green-soft → accent-soft` 渐变及1px `green-border`。六套皮肤均遵守这些角色，亮色切到另一亮色也须即时刷新现有控件。后文历史浅色常量示例不得覆盖这些现行语义角色。
+
 **图标规范**
 - 全应用 chrome（侧栏、工具栏、Tab、按钮、通知、空状态、导航）**禁止使用 emoji**；统一内置 SVG 图标集：24×24 viewBox、1.7px 描边、圆头圆角、`currentColor` 单色，随文字色自动适配亮/暗主题。
 - 品牌/OS 图形（Ubuntu circle-of-friends、Windows 四格、VNC 显示器、通用发行版星花）只出现在**主机头像**内：白色图形 + 品牌色底（圆角 10px），不得用于功能图标。
