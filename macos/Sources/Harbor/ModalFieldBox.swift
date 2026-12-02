@@ -6,7 +6,9 @@ import HarborKit
 class ModalFieldBox: NSView {
     private let halo = CALayer()
     var focusCornerRadius: CGFloat=8 { didSet { layer?.cornerRadius=focusCornerRadius;halo.cornerRadius=focusCornerRadius+3 } }
-    var focusRingAlpha: CGFloat=0.13 { didSet { halo.hbBorderResolver={ [weak self] in Theme.blue.color.withAlphaComponent(self?.focusRingAlpha ?? 0.13).cgColor } } }
+    /// nil follows the skin's accent-ring. Zero suppresses the ring for the
+    /// SFTP search subclass, whose focus is drawn as an underline instead.
+    var focusRingAlpha: CGFloat? { didSet { bindHaloColor() } }
     private var windowObserver: NSObjectProtocol?
     private var editingObservers: [NSObjectProtocol] = []
     private(set) var isInputFocused = false
@@ -23,7 +25,7 @@ class ModalFieldBox: NSView {
         halo.cornerRadius = 11
         halo.borderWidth = 3
         halo.actions = ["borderColor": NSNull(), "hidden": NSNull(), "bounds": NSNull(), "position": NSNull()]
-        halo.hbBorderResolver = { Theme.blue.color.withAlphaComponent(0.13).cgColor }
+        bindHaloColor()
         halo.isHidden = true
         layer?.addSublayer(halo)
         for name in [NSControl.textDidBeginEditingNotification, NSControl.textDidEndEditingNotification] {
@@ -40,6 +42,13 @@ class ModalFieldBox: NSView {
         }
     }
     required init?(coder: NSCoder) { nil }
+    private func bindHaloColor() {
+        halo.hbBorderResolver = { [weak self] in
+            guard let self else { return nil }
+            let color = Theme.c("accent-ring")
+            return (self.focusRingAlpha.map { color.withAlpha(Double($0)) } ?? color).color.cgColor
+        }
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }

@@ -289,7 +289,7 @@ final class SftpHostRow: NSButton {
     }
     private func restyle(animated:Bool) {
         colors.set([hovered ? Theme.dyn("card") : .clear,
-                    hovered ? (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xc9d4e2).color) : .clear,
+                    hovered ? Theme.c("line-strong").color : .clear,
                     Theme.dyn(hovered ? "blue" : "text3")],animated:animated)
         guard let layer else { return }
         let from = (layer.presentation() ?? layer).shadowColor
