@@ -85,6 +85,17 @@ final class RemoteDesktopControlsTests: XCTestCase {
         XCTAssertTrue(host.isHidden);XCTAssertTrue(separator.isHidden)
         XCTAssertEqual(exit.mode,.plain);XCTAssertEqual(exit.contentFont.pointSize,11.5)
         XCTAssertTrue(canvas.isDescendant(of:tab.view))
+        // Returning must restore geometry as well as ownership. Removing the
+        // toolbar from its floating scroll view can remove cross-view anchors.
+        window.contentView?.layoutSubtreeIfNeeded()
+        let viewport = try XCTUnwrap(canvas.enclosingScrollView)
+        XCTAssertEqual(viewport.frame.width,1400,accuracy:1)
+        XCTAssertEqual(viewport.frame.height,860,accuracy:1)
+        XCTAssertEqual(canvas.frame.height,viewport.contentSize.height,accuracy:1)
+        window.setContentSize(NSSize(width:1200,height:800))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(viewport.frame.width,1200,accuracy:1)
+        XCTAssertEqual(viewport.frame.height,760,accuracy:1)
         tab.moveToPopout(present:false)
         tab.connFailed(ConnCtl(mode:.forward,window:nil),code:0,title:"fixture failure",details:nil)
         XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
