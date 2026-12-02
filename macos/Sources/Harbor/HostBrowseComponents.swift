@@ -13,6 +13,11 @@ extension HBtn {
 }
 
 final class HostTagLabel: NSTextField {
+    // Custom drawing already supplies the padding; NSTextField's cell insets
+    // must not enlarge the background or consume an adjacent stack gap.
+    override var alignmentRectInsets: NSEdgeInsets {
+        NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+    }
     override var intrinsicContentSize: NSSize {
         let size=attributedStringValue.size()
         return NSSize(width: ceil(size.width)+14,height: ceil(size.height)+4)
