@@ -276,6 +276,8 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let sync = SyncService.shared
         row(L("云同步"), value: text(sync.state == .signedOut ? L("未登录，未同步") : sync.scopeGet("known") ? L("已开启 · E2EE") : L("未开启")))
         separators.last?.isHidden = true
+        // The detail hint adds a 14pt top margin to the standard 13pt body gap.
+        m.body.setCustomSpacing(27, after: rows)
         m.addBody(vHintBox(L("指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。")))
         let delete = m.addFootBtn(L("删除"), style: .danger, icon: "trash", id: "known-detail-delete") { [weak self, weak m] in
             m?.dismiss(false) { [weak self] in self?.delEntry(id: id) }
