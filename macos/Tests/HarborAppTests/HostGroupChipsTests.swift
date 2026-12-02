@@ -3,6 +3,30 @@ import XCTest
 @testable import Harbor
 
 final class HostGroupChipsTests: XCTestCase {
+    func testSelectedGroupBecomesADropTargetAndReducedMotionKeepsTheHotStyle() throws {
+        let chip = HostGroupChip(title:"Lab",target:nil,action:nil)
+        chip.wantsLayer = true
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:100,height:32),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = chip; window.orderFrontRegardless()
+        let prior = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = prior; window.close() }
+        chip.setHostDrop(valid:true,dragging:true,hot:false,selected:true); chip.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.2))
+        let layer = try XCTUnwrap(chip.layer)
+        let outline = try XCTUnwrap(layer.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+        XCTAssertEqual(outline.lineWidth,1.5); XCTAssertNotNil(outline.lineDashPattern)
+        XCTAssertEqual(NSColor(cgColor:try XCTUnwrap(layer.backgroundColor))?.usingColorSpace(.sRGB)?.redComponent ?? 0,238.0/255,accuracy:0.001)
+        chip.setHostDrop(valid:true,dragging:true,hot:true,selected:true)
+        XCTAssertNil(outline.lineDashPattern)
+        XCTAssertEqual(layer.animation(forKey:"host-drop-scale")?.duration,0.22)
+        XCTAssertEqual(layer.animation(forKey:"host-drop-shadow")?.duration,0.18)
+        ViewEntrance.devReduceMotion = true
+        XCTAssertNil(layer.animation(forKey:"host-drop-scale")); XCTAssertNil(layer.animation(forKey:"host-drop-shadow"))
+        XCTAssertEqual(layer.transform.m11,1.06,accuracy:0.001); XCTAssertEqual(layer.shadowOpacity,0.35,accuracy:0.001)
+        chip.setHostDrop(valid:true,dragging:true,hot:false,selected:true)
+        XCTAssertEqual(layer.transform.m11,1,accuracy:0.001); XCTAssertEqual(layer.shadowOpacity,0)
+        XCTAssertNotNil(outline.lineDashPattern)
+    }
     func testWrapMovesLaterChipsBelowWithoutHorizontalOverflow() {
         let frames = HostGroupChips.frames(width: 200, widths: [80, 80, 80, 500])
         XCTAssertEqual(frames.map(\.minY), [0, 0, 33, 66])

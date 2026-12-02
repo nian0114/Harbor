@@ -53,10 +53,72 @@ final class HostModeButton: NSButton {
 }
 
 final class HostGroupChip: NSButton {
+    private let dropOutline = CAShapeLayer()
+    private var dropState = ""
+    private lazy var dropColors:ControlColorMotion = {
+        let motion = ControlColorMotion(in:self,duration:0.16)
+        motion.onUpdate = { [weak self] in
+            guard let self,self.dropColors.colors.count == 3 else { return }
+            let colors = self.dropColors.colors
+            self.layer?.backgroundColor = colors[0].cgColor
+            self.dropOutline.strokeColor = colors[1].cgColor
+            self.attributedTitle = NSAttributedString(string:self.title,attributes:[
+                .font:NSFont.systemFont(ofSize:12,weight:.semibold),.foregroundColor:colors[2]])
+        }
+        return motion
+    }()
+    func setHostDrop(valid:Bool,dragging:Bool,hot:Bool,selected:Bool) {
+        let state = "\(valid)/\(dragging)/\(hot)/\(selected)"
+        guard state != dropState,let layer else { return }
+        let first = dropState.isEmpty; dropState = state
+        let target = valid && dragging, blue = target ? hot : selected
+        let from = layer.presentation() ?? layer
+        let priorTransform = from.transform, priorOpacity = from.shadowOpacity
+        let priorRadius = from.shadowRadius, priorColor = from.shadowColor, priorOffset = from.shadowOffset
+        if first {
+            dropColors.set([from.backgroundColor.flatMap(NSColor.init(cgColor:)) ?? Theme.card.color,
+                            from.borderColor.flatMap(NSColor.init(cgColor:)) ?? Theme.line.color,
+                            attributedTitle.length > 0 ? attributedTitle.attribute(.foregroundColor,at:0,effectiveRange:nil) as? NSColor ?? Theme.dyn("text2") : Theme.dyn("text2")],animated:false)
+        }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if dropOutline.superlayer == nil {
+            dropOutline.name = "host-group-drop"; dropOutline.fillColor = nil; layer.addSublayer(dropOutline)
+        }
+        dropOutline.lineWidth = target ? 1.5 : 1
+        dropOutline.lineDashPattern = target && !hot ? [4,3] : nil
+        layer.borderWidth = 0
+        layer.shadowColor = Theme.blue.color.cgColor; layer.shadowOpacity = target && hot ? 0.35 : 0
+        layer.shadowRadius = 7; layer.shadowOffset = CGSize(width:0,height:-4)
+        let final = ViewEntrance.transform(for:layer,scale:target && hot ? 1.06 : 1)
+        layer.transform = final
+        CATransaction.commit()
+        dropColors.set([blue ? Theme.blue.color : target ? Theme.RGBA(0xeef5ff).color : Theme.card.color,
+                        target ? hot ? Theme.blue.color : Theme.RGBA(0x7aaefc).color : blue ? Theme.blue.color : Theme.line.color,
+                        blue ? .white : target ? Theme.blue.color : Theme.dyn("text2")],animated:true)
+        if !ViewEntrance.reduceMotion,window?.isVisible == true {
+            let scale = CABasicAnimation(keyPath:"transform"); scale.fromValue = priorTransform; scale.toValue = final
+            scale.duration = 0.22; scale.timingFunction = CAMediaTimingFunction(controlPoints:0.34,1.42,0.64,1)
+            ViewEntrance.add(scale,to:layer,key:"host-drop-scale",owner:self)
+            let shadow = CAAnimationGroup()
+            let changes:[(String,Any?,Any?)] = [("shadowOpacity",priorOpacity,layer.shadowOpacity),
+                                 ("shadowRadius",priorRadius,layer.shadowRadius),
+                                 ("shadowColor",priorColor,layer.shadowColor),
+                                 ("shadowOffset",NSValue(size:priorOffset),NSValue(size:layer.shadowOffset))]
+            shadow.animations = changes.map { path,from,to in
+                let a = CABasicAnimation(keyPath:path); a.fromValue = from; a.toValue = to; a.duration = 0.18; return a
+            }
+            shadow.duration = 0.18; shadow.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(shadow,to:layer,key:"host-drop-shadow",owner:self)
+        }
+        needsLayout = true
+    }
     override var acceptsFirstResponder: Bool { true }
     override func layout() {
         super.layout()
         layer?.cornerRadius=min(20,bounds.height/2)
+        dropOutline.frame = bounds
+        dropOutline.path = CGPath(roundedRect:bounds.insetBy(dx:dropOutline.lineWidth/2,dy:dropOutline.lineWidth/2),cornerWidth:bounds.height/2,cornerHeight:bounds.height/2,transform:nil)
+        layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:bounds.height/2,cornerHeight:bounds.height/2,transform:nil)
     }
 }
 
