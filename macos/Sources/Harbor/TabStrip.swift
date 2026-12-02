@@ -19,6 +19,8 @@ final class TabStrip: NSView {
     private var exposedActions = Set<UUID>()
     private var scrollOffset: CGFloat = 0
     private var dragID: UUID?
+    private var dragStart:NSPoint?
+    private var dragged = false
     private var hoverIdx: Int? { didSet { refreshCloseHover() } }
     private var hoverClose = false { didSet { refreshCloseHover() } }
     private func refreshCloseHover() {
@@ -35,7 +37,7 @@ final class TabStrip: NSView {
         if tabs[index] is SFTPTab { return ["sftp-reset"] }
         guard index == selected, let workspace = tabs[index] as? WsTab,
               workspace.ws.paneCount == 1, let leaf = workspace.ws.focusedLeaf, leaf.session != nil else { return [] }
-        return (leaf.wsDead ? ["reconnect"] : []) + ["watch", "share"]
+        return (leaf.wsDead ? ["reconnect"] : []) + ["split-right", "split-down", "watch", "share"]
     }
     private func dot(_ index: Int) -> Theme.RGBA? {
         let tab = tabs[index]
@@ -143,10 +145,10 @@ final class TabStrip: NSView {
         scrollOffset = geometry.offsetRevealing(selected)
         animateLayout = true; needsLayout = true
     }
-    fileprivate func beginDrag(_ id:UUID) {
+    fileprivate func beginDrag(_ id:UUID,event:NSEvent) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        if tabs[index].closable { dragID = id }
-        onSelect?(index)
+        if tabs[index].closable { dragID = id; dragStart=event.locationInWindow; dragged=false }
+        else { onSelect?(index) }
     }
     fileprivate func close(_ id: UUID) { if let index = tabs.firstIndex(where: { $0.id == id }) { onClose?(index) } }
     fileprivate func perform(_ action: String, for id: UUID) {
@@ -157,6 +159,8 @@ final class TabStrip: NSView {
         guard let index = tabs.firstIndex(where: { $0.id == id }), index == selected,
               let ws = tabs[index] as? WsTab, ws.ws.paneCount == 1, let leaf = ws.ws.focusedLeaf else { return }
         switch action {
+        case "split-right": _ = ws.ws.splitFocused(horizontal:true); reloadMetadata()
+        case "split-down": _ = ws.ws.splitFocused(horizontal:false); reloadMetadata()
         case "watch": leaf.openWatch()
         case "share":
             guard let session = leaf.session else { return }
@@ -192,17 +196,34 @@ final class TabStrip: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard let index = geometry.hit(point) else { return }
         if layoutFor(index).close?.contains(point) == true { onClose?(index); return }
-        onSelect?(index); if tabs[index].closable { dragID = tabs[index].id }
+        beginDrag(tabs[index].id,event:event)
     }
     override func mouseDragged(with event: NSEvent) {
         guard let id = dragID, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if let start=dragStart, hypot(event.locationInWindow.x-start.x,event.locationInWindow.y-start.y) < 10, !dragged { return }
+        dragged=true
+        if (window as? MainWindow)?.dragTerminalTab(id,event:event,ended:false) == true { return }
         let point = convert(event.locationInWindow, from: nil), g = geometry
         if point.x < g.viewport.minX+18 { scrollOffset = max(0, scrollOffset-14) }
         else if point.x > g.viewport.maxX-18 { scrollOffset = min(g.maximumOffset, scrollOffset+14) }
         needsLayout = true
         if let to = geometry.hit(point), to != from, tabs[to].closable { onReorder?(from,to) }
     }
-    override func mouseUp(with event: NSEvent) { dragID = nil }
+    override func mouseUp(with event: NSEvent) {
+        if let id=dragID {
+            if dragged {
+                if (window as? MainWindow)?.dragTerminalTab(id,event:event,ended:true) != true { select(id) }
+            }
+            else { select(id) }
+        }
+        dragID=nil; dragStart=nil; dragged=false
+    }
+    func tabAt(_ windowPoint:NSPoint) -> TermTab? {
+        guard let index=geometry.hit(convert(windowPoint,from:nil)) else { return nil }; return tabs[index]
+    }
+    func rectForTab(_ id:UUID) -> NSRect? {
+        guard let index=tabs.firstIndex(where: { $0.id == id }) else { return nil }; return convert(geometry.rects[index],to:nil)
+    }
     private func layoutFor(_ index: Int) -> TabItemLayout {
         TabItemLayout(rect: geometry.rects[index], hasDot: dot(index) != nil, closable: tabs[index].closable,
                       collapsed: collapsed.contains(index), actionsCount: !collapsed.contains(index) || exposedActions.contains(tabs[index].id) ? actions(index).count : 0)
@@ -290,8 +311,8 @@ final class TabCell: NSButton, TactileTarget {
         if actionNames != actions {
             actionButtons.forEach { $0.removeFromSuperview() }; actionButtons = []; actionNames = actions
             for name in actions {
-                let label = name == "sftp-reset" ? L("重置 SFTP") : name == "watch" ? L("会话监控") : name == "share" ? L("共享 Console") : L("重新连接")
-                let button = SessionTabButton(icon: name == "watch" ? "eye" : name == "share" ? "broadcast" : "refresh", label: label)
+                let label = name == "split-right" ? L("向右分屏") : name == "split-down" ? L("向下分屏") : name == "sftp-reset" ? L("重置 SFTP") : name == "watch" ? L("会话监控") : name == "share" ? L("共享 Console") : L("重新连接")
+                let button = SessionTabButton(icon: name == "split-right" ? "cols" : name == "split-down" ? "rows" : name == "watch" ? "eye" : name == "share" ? "broadcast" : "refresh", label: label)
                 button.setAccessibilityIdentifier("tab-"+name+"-"+tab.id.uuidString)
                 if name == "sftp-reset" { button.toolTip = L("重置 SFTP：双栏回到选择主机") }
                 button.fire = { [weak self] in guard let self else { return }; self.strip?.perform(name,for:self.tab.id) }
@@ -374,7 +395,7 @@ final class TabCell: NSButton, TactileTarget {
         let point = convert(event.locationInWindow,from:nil)
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         if item.close?.contains(point) == true { strip?.close(tab.id) }
-        else { strip?.beginDrag(tab.id) }
+        else { strip?.beginDrag(tab.id,event:event) }
     }
     override func mouseDragged(with event: NSEvent) { strip?.mouseDragged(with:event) }
     override func mouseUp(with event: NSEvent) { strip?.mouseUp(with:event) }

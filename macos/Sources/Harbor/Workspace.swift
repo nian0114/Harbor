@@ -18,11 +18,36 @@ enum MirrorEv {
 /// 分隔条厚度（对齐 linux .ws-paned separator 5px）。
 private final class WsSplitView: NSSplitView {
     override var dividerThickness: CGFloat { 0 }
+    var reset: (() -> Void)?
+    override func mouseDown(with event:NSEvent) {
+        let p = convert(event.locationInWindow,from:nil)
+        if event.clickCount == 2, let first = arrangedSubviews.first,
+           abs((isVertical ? p.x-first.frame.maxX : p.y-first.frame.maxY)) <= 6 { reset?(); return }
+        super.mouseDown(with:event)
+    }
 }
 
 /// The header is a keyboard entry point even while its actions are hidden.
 private final class WorkspacePaneHeader: NSView {
     var onFocus: (() -> Void)?
+    var onSelect: (() -> Void)?
+    var onDrag: ((NSEvent,Bool) -> Void)?
+    private var start:NSPoint?, dragging = false
+    override func mouseDown(with event:NSEvent) { start=event.locationInWindow; dragging=false; onSelect?() }
+    override func mouseDragged(with event:NSEvent) {
+        guard let start else { return }
+        if hypot(event.locationInWindow.x-start.x,event.locationInWindow.y-start.y) >= 10 { dragging=true }
+        if dragging { onDrag?(event,false) }
+    }
+    override func mouseUp(with event:NSEvent) { if dragging { onDrag?(event,true) }; start=nil; dragging=false }
+    override func hitTest(_ point:NSPoint) -> NSView? {
+        guard let hit=super.hitTest(point) else { return nil }
+        var candidate:NSView? = hit
+        while let view=candidate,view !== self {
+            if view is NSButton { return hit }; candidate=view.superview
+        }
+        return self
+    }
     override var acceptsFirstResponder: Bool { !isHiddenOrHasHiddenAncestor }
     override func becomeFirstResponder() -> Bool { onFocus?(); return true }
 }
@@ -157,6 +182,7 @@ final class WorkspacePaneView: NSView {
 final class TBtn: NSButton {
     enum Mode { case plain, on, share, fullscreenExit }
     var mode: Mode = .plain { didSet { if mode != oldValue { restyle() } } }
+    var seamless = false { didSet { restyle() } }
     var mono = false { didSet { rebuildTitle() } }
     var usesFloatingMetrics = false { didSet { if usesFloatingMetrics != oldValue { rebuildTitle() } } }
     private var heightConstraint: NSLayoutConstraint?
@@ -234,6 +260,10 @@ final class TBtn: NSButton {
     }
     private func colors() -> (bg: Theme.RGBA, fg: Theme.RGBA,
                               bd: Theme.RGBA) {
+        if seamless {
+            let fg = mode == .on ? theme.cursor : mode == .share ? Theme.RGBA(0x6cb8ff) : theme.title
+            return (.init(0xffffff,hovering ? 0.08 : 0),fg,.init(0,0))
+        }
         switch mode {
         case .on:
             return theme.id == "light"
@@ -279,6 +309,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var boxes: [UUID: NSView] = [:]        // leafId → pane box
     private var margins: [UUID: NSView] = [:]      // leafId → 5px 容器
     private var heads: [UUID: NSView] = [:]
+    private var broadcastBadges: [UUID:TBtn] = [:]
+    private let presetStack = NSStackView()
     private var headH: [UUID: NSLayoutConstraint] = [:]
     private var headBtns: [UUID: (img: NSImageView, lbl: NSTextField,
                                   reconn: TBtn, watch: TBtn,
@@ -392,6 +424,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         stShareGroup.addArrangedSubview(stShareIcon); stShareGroup.addArrangedSubview(stShare)
         leftStack.orientation = .horizontal; leftStack.spacing = 14; leftStack.alignment = .centerY
         [stOk,stTerm,stEnc,stWatch,stShareGroup].forEach { leftStack.addArrangedSubview($0) }
+        bcastBtn.target = self; bcastBtn.action = #selector(toggleBroadcast); bcastBtn.seamless = true
+        bcastBtn.setAccessibilityIdentifier("workspace-broadcast")
+        for (label,icon,aid,action) in [(L("向右分屏"),"cols","workspace-split-right",#selector(statusSplitRight)),(L("向下分屏"),"rows","workspace-split-down",#selector(statusSplitDown)),("2×2","grid","workspace-grid",#selector(gridPreset))] {
+            let b = TBtn(label,icon:icon,sm:true,target:self,action:action); b.seamless = true
+            b.setAccessibilityIdentifier(aid); presetStack.addArrangedSubview(b)
+        }
+        presetStack.spacing = 6
+        leftStack.addArrangedSubview(bcastBtn); leftStack.addArrangedSubview(presetStack)
         [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         view.addSubview(bodyHost); view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
@@ -417,7 +457,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     /// term-status 内容（焦点叶状态/监控/共享 + scrollback 设置）。
+    @objc private func statusSplitRight() { _ = splitFocused(horizontal:true) }
+    @objc private func statusSplitDown() { _ = splitFocused(horizontal:false) }
     private func updateStatus() {
+        bcastBtn?.isHidden = paneCount < 2; presetStack.isHidden = paneCount < 2
+        // Workspace status prioritizes its own controls over single-session metadata.
+        for view in [stTerm,stEnc,stWatch,stShareGroup] { view.isHidden = paneCount > 1 }
         let leaf = focusedLeaf
         let onboarding = paneCount == 1 && (leaf as? SSHTab)?.onboarding != nil
         statusView.isHidden = onboarding; statusHeight.constant = onboarding ? 0 : 25
@@ -468,10 +513,13 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         statusView.layer?.backgroundColor = t.bar.color.cgColor
         statusSep.layer?.backgroundColor = t.line.color.cgColor
         for l in [stTerm, stEnc, stWatch, stSb] { l.textColor = t.muted.color }
+        presetStack.arrangedSubviews.compactMap { $0 as? TBtn }.forEach { $0.applyTheme(t) }
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
                   bcastBtn, assistBtn, focusBtn] { b?.applyTheme(t) }
         for (id, h) in heads {
-            h.layer?.backgroundColor = t.bar.color.cgColor
+            h.layer?.backgroundColor = t.bg.color.cgColor
+            (pages[id] as? WorkspacePickerTab)?.applyTheme(t)
+            broadcastBadges[id]?.applyTheme(t)
             guard let hb = headBtns[id] else { continue }
             hb.lbl.textColor = t.title.color
             hb.img.image = hbIcon(pages[id]?.wsIconName ?? "terminal",
@@ -540,10 +588,6 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     func focus(_ n: WsModel.Node, grab: Bool) {
         let changed = model.focused.leafId != n.leafId
         if changed { focusRevision &+= 1 }
-        if broadcast, let id = n.leafId,
-           broadcastScope?.contexts.contains(where: { $0.pane == id }) != true {
-            stopBroadcast(changed: true)
-        }
         model.setFocus(n)
         applyBorders()
         if changed, let id = n.leafId { (boxes[id] as? WorkspacePaneView)?.pulseFocus() }
@@ -571,34 +615,70 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         treeView?.layoutSubtreeIfNeeded()
     }
 
-    /// 分屏（对齐 hb_workspace_split_focused）：clone 焦点 pane 插入右侧/下侧。
+    /// Split into an explicit host choice; never clone a live credential/session.
     @discardableResult
     func splitFocused(horizontal: Bool) -> Bool {
-        guard model.canSplit, let leaf = focusedLeaf,
-              let clone = leaf.wsClone() else { return false }
-        let newLeaf = WsModel.Node(leafId: clone.wsLeafId)
-        guard model.split(target: model.focused,
-                          newLeaf: newLeaf,
-                          horizontal: horizontal) != nil else {
-            clone.kill()
-            return false
+        guard model.canSplit else { return false }
+        return insertPane(WorkspacePickerTab(),beside:model.focused.leafId!,zone:horizontal ? .right : .bottom)
+    }
+
+    @discardableResult
+    func insertPane(_ leaf:TermTab, beside target:UUID, zone:WsModel.Dock) -> Bool {
+        guard model.canSplit, pages[leaf.wsLeafId] == nil, let targetNode = model.leaf(target) else { return false }
+        let node = WsModel.Node(leafId:leaf.wsLeafId)
+        guard let inner = model.split(target:targetNode,newLeaf:node,horizontal:zone == .left || zone == .right) else { return false }
+        if zone == .left || zone == .top { inner.a = node; inner.b = targetNode }
+        stopBroadcast(changed:true)
+        leaf.wsLeaf = self; pages[leaf.wsLeafId] = leaf; wireLeaf(leaf)
+        rebuild(); layoutNow(); focus(node,grab:true); return true
+    }
+
+    func replacePicker(_ picker:WorkspacePickerTab, with leaf:TermTab) {
+        let id = picker.wsLeafId
+        guard pages[id] === picker else { return }
+        stopBroadcast(changed:true); picker.wsLeaf = nil; picker.onChange = nil
+        removePaneViews(id); leaf.adoptPaneIdentity(id); leaf.wsLeaf = self
+        pages[id] = leaf; wireLeaf(leaf); rebuild(); layoutNow()
+        (view.window as? MainWindow)?.applySettings()
+        leaf.startSession(); if let node = model.leaf(id) { focus(node,grab:true) }
+    }
+
+    private func removePaneViews(_ id:UUID) {
+        pages[id]?.view.removeFromSuperview()
+        boxes.removeValue(forKey:id)?.removeFromSuperview(); margins.removeValue(forKey:id)?.removeFromSuperview()
+        heads[id] = nil; headH[id] = nil; headBtns[id] = nil; mCons[id] = nil; broadcastBadges[id] = nil
+    }
+
+    /// Transfer ownership without killing, reconnecting or recreating the PTY.
+    func takePane(_ id:UUID) -> TermTab? {
+        guard let leaf = pages[id], let node = model.leaf(id) else { return nil }
+        stopBroadcast(changed:true); closeFind()
+        removePaneViews(id); pages[id] = nil; leaf.wsLeaf = nil; leaf.onChange = nil
+        leaf.term?.inputMirror = nil; leaf.term?.onFocusRequest = nil
+        if paneCount > 1 { _ = model.removeLeaf(node); rebuild(); layoutNow() }
+        return leaf
+    }
+    @discardableResult
+    func dockPane(_ source:UUID, beside target:UUID, zone:WsModel.Dock) -> Bool {
+        guard model.dock(source,beside:target,zone:zone) else { return false }
+        stopBroadcast(changed:true); rebuild(); layoutNow()
+        if let n = model.leaf(source) { focus(n,grab:true) }; return true
+    }
+    @objc func gridPreset() {
+        guard paneCount <= 4 else {
+            // Never silently discard the fifth/sixth live session.
+            model.grid(); stopBroadcast(changed:true); rebuild(); layoutNow(); return
         }
-        stopBroadcast(changed: true)
-        clone.wsLeaf = self
-        pages[clone.wsLeafId] = clone
-        wireLeaf(clone)
-        rebuild()
-        // 布局定稿（约束 + split frac）后再启 session：
-        // 先在 0×0/默认 80 列下 spawn 会让登录横幅按假宽度折行。
-        layoutNow()
-        clone.startSession()
-        focus(newLeaf, grab: true)
-        return true
+        while paneCount < 4 {
+            guard splitFocused(horizontal:true) else { return }
+        }
+        model.grid(); rebuild(); layoutNow()
     }
 
     /// 添加外来 pane（Workspace 选择器）——追加到最后一叶的右侧。
     func addPane(_ leaf: TermTab, horizontal: Bool = true,
                  frac: Float = 0.5) {
+        guard model.canSplit, pages[leaf.wsLeafId] == nil else { return }
         stopBroadcast(changed: true)
         leaf.wsLeaf = self
         pages[leaf.wsLeafId] = leaf
@@ -623,14 +703,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         }
         stopBroadcast(changed: true)
         if focusMode { toggleFocusMode() }   // 先还原布局再摘
-        pages[id]?.kill()
-        pages[id] = nil
-        boxes[id] = nil
-        margins[id] = nil
-        heads[id] = nil
-        headH[id] = nil
-        headBtns[id] = nil
-        mCons[id] = nil
+        pages[id]?.kill(); pages[id]?.wsLeaf = nil
+        removePaneViews(id); pages[id] = nil
         _ = model.removeLeaf(n)
         rebuild()
         if let f = model.leaves.first { focus(f, grab: true) }
@@ -664,7 +738,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
               let terminal = focusedLeaf?.term else { return }
         window.makeFirstResponder(terminal)
     }
-    func setBroadcast(_ on: Bool) {
+    func setBroadcast(_ on: Bool, participants:Set<UUID>? = nil) {
         if !on { stopBroadcast(); restoreTerminalFocus(); return }
         guard !broadcast, broadcastRequest == nil else { return }
         let candidates = leavesList
@@ -695,8 +769,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             let title = inputTargetTitle(leaf) + " · " + context.state.label
                 + (context.pane == source ? " · " + L("当前输入源") : "")
             let choice = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-            choice.state = context.allowed ? .on : .off
-            choice.isEnabled = context.allowed && context.pane != source
+            choice.state = context.allowed && (participants?.contains(context.pane) ?? true) ? .on : .off
+            choice.isEnabled = context.allowed
             choice.setAccessibilityIdentifier("broadcast-target-" + context.pane.uuidString)
             stack.addArrangedSubview(choice)
             choices.append((context, choice))
@@ -758,12 +832,30 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         leavesList.forEach { applyMirror($0) }
         applyBorders()
         bcastBtn.setContent(broadcast
-            ? String(format: L("广播 开 · %d"), broadcastScope?.contexts.count ?? 0)
-            : L("广播 关"), icon: "broadcast")
+            ? String(format:L("键盘广播中 · %d/%d 屏"),broadcastScope?.contexts.count ?? 0,leavesList.filter { $0.session?.alive == true }.count)
+            : L("键盘广播：关"), icon: "broadcast")
+        for (id,badge) in broadcastBadges {
+            badge.isHidden = !broadcast || pages[id]?.session == nil
+            let included = broadcastScope?.contexts.contains { $0.pane == id } == true
+            badge.setContent(included ? L("广播中") : L("已排除"),icon:"broadcast"); badge.mode = included ? .on : .plain
+        }
         bcastBtn.mode = broadcast ? .on : .plain
         bcastBtn.toolTip = broadcastScope.map { scope in
             scope.contexts.compactMap { pages[$0.pane].map { inputTargetTitle($0) } }.joined(separator: "\n")
         } ?? L("选择目标并开启逐键实时镜像")
+    }
+    @objc private func onPaneBroadcast(_ sender:NSButton) {
+        guard validateBroadcast(),let id = leafOfBtn(sender),let scope = broadcastScope else { return }
+        let included = Set(scope.contexts.map(\.pane))
+        if included.contains(id) {
+            let remaining = scope.contexts.filter { $0.pane != id }
+            guard !remaining.isEmpty, let updated = TerminalInputScope(remaining) else { stopBroadcast(); return }
+            broadcastScope = updated; broadcastRevision &+= 1; applyBroadcast()
+        } else {
+            // Adding a target always reconfirms live/busy context and target identity.
+            stopBroadcast(); setBroadcast(true,participants:included.union([id]))
+        }
+        restoreTerminalFocus()
     }
     private func sendInput(_ event: MirrorEv, to session: Session) {
         guard session.alive else { return }
@@ -786,9 +878,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func mirror(_ event: MirrorEv, source: UUID) {
         let targets = broadcastTargets
         guard broadcast else { return }
-        guard targets.contains(where: { $0.wsLeafId == source }) else {
-            stopBroadcast(changed: true); return
-        }
+        guard targets.contains(where: { $0.wsLeafId == source }) else { return }
         for leaf in targets where leaf.wsLeafId != source {
             if let session = leaf.session { sendInput(event, to: session) }
         }
@@ -904,6 +994,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                      _ tip: String) -> TBtn {
             let b = TBtn("", icon: icon, sm: true,
                          target: self, action: act)
+            b.seamless = true
             b.toolTip = tip
             b.identifier = NSUserInterfaceItemIdentifier(
                 "\(aid)-\(id.uuidString.prefix(8))")
@@ -924,12 +1015,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // watch 命中角标（对齐 hb_window_set_watch_dot）
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
-        let actions = WorkspacePaneActions(views: [shr, eye, reconn])
+        let actions = WorkspacePaneActions(views: [shr, eye, reconn, x])
+        let bc = headBtn("broadcast",#selector(onPaneBroadcast(_:)),"pane-broadcast",L("排除或恢复此分屏广播"))
+        bc.seamless = true; broadcastBadges[id] = bc; bc.isHidden = true
         actions.setAccessibilityIdentifier("pane-actions-"+id.uuidString.prefix(8))
         actions.orientation = .horizontal
         actions.alignment = .centerY
         actions.spacing = 8
-        [ic, lbl, badge, actions].forEach {
+        [ic, lbl, bc, badge, actions].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             h.addSubview($0)
         }
@@ -938,7 +1031,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             ic.centerYAnchor.constraint(equalTo: h.centerYAnchor),
             lbl.leadingAnchor.constraint(equalTo: ic.trailingAnchor, constant: 8),
             lbl.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            lbl.trailingAnchor.constraint(lessThanOrEqualTo: badge.leadingAnchor, constant: -4),
+            lbl.trailingAnchor.constraint(lessThanOrEqualTo: bc.leadingAnchor, constant: -4),
+            bc.trailingAnchor.constraint(equalTo: badge.leadingAnchor,constant:-4),
+            bc.centerYAnchor.constraint(equalTo:h.centerYAnchor),
             badge.trailingAnchor.constraint(equalTo: actions.leadingAnchor, constant: -6),
             badge.centerYAnchor.constraint(equalTo: h.centerYAnchor),
             actions.trailingAnchor.constraint(equalTo: h.trailingAnchor, constant: -10),
@@ -947,8 +1042,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // 点击 head 区聚焦该 pane
         h.identifier = NSUserInterfaceItemIdentifier(
             "panehead-\(id.uuidString.prefix(8))")
-        h.addGestureRecognizer(NSClickGestureRecognizer(
-            target: self, action: #selector(onPaneClick(_:))))
+        h.onSelect = { [weak self] in if let self, let n = self.model.leaf(id) { self.focus(n,grab:true) } }
+        h.onDrag = { [weak self] event,ended in
+            guard let self, let window = self.view.window as? MainWindow else { return }
+            window.dragPane(from:self,id:id,event:event,ended:ended)
+        }
         headBtns[id] = (ic, lbl, reconn, eye, shr, badge, x)
         return h
     }
@@ -1079,6 +1177,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if let best { focus(best, grab: true) }
     }
 
+    func paneAt(_ windowPoint:NSPoint) -> (UUID,NSRect)? {
+        for node in model.leaves {
+            guard let id = node.leafId,let box = boxes[id] else { continue }
+            let rect = box.convert(box.bounds,to:nil)
+            if rect.contains(windowPoint) { return (id,rect) }
+        }
+        return nil
+    }
+
     private func render(_ n: WsModel.Node) -> NSView? {
         if n.isLeaf {
             guard let id = n.leafId else { return nil }
@@ -1091,6 +1198,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         sv.isVertical = n.horizontal   // true → 左右排布（split right）
         sv.dividerStyle = .thin
         sv.delegate = self
+        sv.reset = { [weak self,weak sv,weak n] in
+            guard let self,let sv,let n else { return }; n.frac = 0.5; self.applyFrac(sv,node:n)
+        }
         sv.addArrangedSubview(va); sv.addArrangedSubview(vb)
         splitOf[ObjectIdentifier(n)] = (sv, n)
         return sv
@@ -1127,7 +1237,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         applyBorders()
         updateTitle()
         syncBarButtons()
-        applyChrome(chromeTheme)
+        applyChrome(chromeTheme); applyBroadcast(); tab?.syncFromWorkspace()
         // frac 要等 splitView 有 frame 后才能写
         DispatchQueue.main.async { [weak self] in self?.applyFractions() }
     }
@@ -1140,6 +1250,13 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let dim = node.horizontal ? sv.bounds.width : sv.bounds.height
         guard dim > 1 else { return }
         sv.setPosition(dim * CGFloat(node.frac), ofDividerAt: 0)
+    }
+
+    func splitView(_ sv:NSSplitView,constrainMinCoordinate proposed:CGFloat,ofSubviewAt index:Int) -> CGFloat {
+        (sv.isVertical ? sv.bounds.width : sv.bounds.height)*0.18
+    }
+    func splitView(_ sv:NSSplitView,constrainMaxCoordinate proposed:CGFloat,ofSubviewAt index:Int) -> CGFloat {
+        (sv.isVertical ? sv.bounds.width : sv.bounds.height)*0.82
     }
 
     // 拖动 → frac 回写模型

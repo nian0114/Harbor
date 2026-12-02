@@ -51,10 +51,13 @@ public final class WsModel {
     @discardableResult
     public func split(target: Node, newLeaf: Node,
                       horizontal: Bool, frac: Float = 0.5) -> Node? {
-        guard target.isLeaf, leafCount < maxPanes else { return nil }
+        guard target.isLeaf, leaves.contains(where: { $0 === target }),
+              newLeaf.isLeaf, newLeaf.parent == nil,
+              !leaves.contains(where: { $0.leafId == newLeaf.leafId }),
+              leafCount < maxPanes else { return nil }
         let inner = Node(leafId: nil)
         inner.horizontal = horizontal
-        inner.frac = frac
+        inner.frac = min(0.82,max(0.18,frac))
         inner.parent = target.parent
         inner.a = target
         inner.b = newLeaf
@@ -74,7 +77,7 @@ public final class WsModel {
     /// 或 nil（n 非叶/不存在）。
     @discardableResult
     public func removeLeaf(_ n: Node) -> Node? {
-        guard n.isLeaf, let pn = n.parent else { return nil }
+        guard n.isLeaf, leaves.contains(where: { $0 === n }), let pn = n.parent else { return nil }
         let sib = (pn.a === n) ? pn.b : pn.a
         guard let sib else { return nil }
         let gp = pn.parent
@@ -84,12 +87,50 @@ public final class WsModel {
         } else {
             root = sib
         }
+        n.parent = nil; pn.a = nil; pn.b = nil; pn.parent = nil
         leafCount -= 1
         if focused === n, let first = leaves.first { focused = first }
         return sib
     }
 
     public func setFocus(_ n: Node) {
-        if n.isLeaf { focused = n }
+        if n.isLeaf, leaves.contains(where: { $0 === n }) { focused = n }
     }
+    public enum Dock: String, CaseIterable { case left, right, top, bottom, center }
+
+    /// Moves the existing nodes; session and scrollback identities remain unchanged.
+    @discardableResult
+    public func dock(_ source: UUID, beside target: UUID, zone: Dock) -> Bool {
+        guard source != target, let src = leaf(source), let dst = leaf(target) else { return false }
+        let previousFocus = focused.leafId
+        if zone == .center {
+            let sp = src.parent, dp = dst.parent
+            let sa = sp?.a === src, da = dp?.a === dst
+            if sa { sp?.a = dst } else { sp?.b = dst }
+            if da { dp?.a = src } else { dp?.b = src }
+            src.parent = dp; dst.parent = sp
+        } else {
+            guard removeLeaf(src) != nil,
+                  let inner = split(target: dst, newLeaf: src,
+                                    horizontal: zone == .left || zone == .right) else { return false }
+            if zone == .left || zone == .top { inner.a = src; inner.b = dst }
+        }
+        if let previousFocus, let n = leaf(previousFocus) { setFocus(n) }
+        return true
+    }
+
+    /// Reuses every leaf, including panes beyond the first four.
+    public func grid() {
+        guard leafCount >= 4 else { return }
+        let nodes = leaves, focus = focused
+        func pair(_ a: Node, _ b: Node, horizontal: Bool) -> Node {
+            let node = Node(leafId:nil); node.a = a; node.b = b
+            node.horizontal = horizontal; a.parent = node; b.parent = node; return node
+        }
+        root = pair(pair(nodes[0],nodes[1],horizontal:true),
+                    pair(nodes[2],nodes[3],horizontal:true),horizontal:false)
+        for node in nodes.dropFirst(4) { root = pair(root,node,horizontal:true) }
+        root.parent = nil; focused = focus
+    }
+
 }
