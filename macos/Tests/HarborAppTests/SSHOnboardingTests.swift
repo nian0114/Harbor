@@ -101,6 +101,9 @@ final class SSHOnboardingTests: XCTestCase {
         for count in 1...3 {
             if count > 1 { challenge(page,attempt:count) }
             XCTAssertEqual(page.authAttempt,count); XCTAssertEqual(page.progress.model.map(\.key),["plug"]+(1...count).map { "auth-\($0)" }+["term"])
+            XCTAssertEqual(page.passwordBox.caption,L("密码"))
+            XCTAssertEqual(page.password.placeholderString,page.passwordBox.revealed?.placeholderString)
+            XCTAssertEqual(page.password.placeholderString,count == 1 ? L("请输入密码") : String(format:L("密码错误，请重试（%d/3）"),count))
             XCTAssertTrue(page.progress.nodes.first === plug); XCTAssertTrue(page.progress.nodes.last === term)
             page.passwordBox.stringValue = "rejected"; page.submit(save:false)
         }
