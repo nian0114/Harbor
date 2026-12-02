@@ -139,6 +139,27 @@ final class HostBrowseLayoutTests: XCTestCase {
         try click(1);card.selected=true;try click(1);try click(2)
         XCTAssertEqual(opens,2);XCTAssertEqual(connections,1)
     }
+    func testDraggedCardKeepsSemanticSkinSurfaceAndRestoresItsContentWithoutActions() {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let card = HostCard(frame: NSRect(x: 0, y: 0, width: 300, height: 66))
+        var actions = 0; card.onOpen = { _ in actions += 1 }; card.onGo = { _ in actions += 1 }
+        let frame = card.frame
+        card.setHostDragging(true)
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            XCTAssertTrue(card.hostDragging)
+            XCTAssertEqual(card.layer?.backgroundColor, skin.color("accent-soft").color.cgColor)
+            XCTAssertEqual((card.layer?.sublayers?.first { $0.name == "host-drag-outline" } as? CAShapeLayer)?.strokeColor, skin.color("accent-border").color.cgColor)
+            XCTAssertEqual(card.alphaValue, 1)
+            XCTAssertTrue(card.subviews.allSatisfy { $0.alphaValue == 0.28 })
+            XCTAssertEqual(card.frame, frame); XCTAssertEqual(actions, 0)
+        }
+        card.setHostDragging(false)
+        XCTAssertEqual(card.layer?.backgroundColor, Theme.card.color.cgColor)
+        XCTAssertTrue(card.subviews.allSatisfy { $0.alphaValue == 1 })
+        XCTAssertEqual(card.frame, frame); XCTAssertEqual(actions, 0)
+    }
 
     func testAttachedListSurfaceKeepsItsScrollBoundsAcrossModesAndWindowSizes() throws {
         let window=NSWindow(contentRect: NSRect(x: 0,y: 0,width: 1400,height: 900),styleMask: [.borderless,.resizable],backing: .buffered,defer: false)

@@ -1426,7 +1426,7 @@ final class HostCard: NSView {
         layer?.borderWidth = 1
         layer?.hbBg = "card"
         dragOutline.fillColor = nil; dragOutline.lineWidth = 1.5
-        dragOutline.strokeColor = Theme.RGBA(0x7aaefc).color.cgColor
+        dragOutline.name = "host-drag-outline"
         dragOutline.lineDashPattern = [5,3]; dragOutline.isHidden = true
         layer?.addSublayer(dragOutline)
         layer?.shadowColor = Theme.RGBA(0x19233c).color.cgColor
@@ -1513,7 +1513,10 @@ final class HostCard: NSView {
     }
     private func updateStyle() {
         let hot=hovered
-        layer?.hbBgResolver = { [weak self] in self?.hostDragging == true ? Theme.blue.color.withAlphaComponent(0.06).cgColor : Theme.dyn("card").cgColor }
+        layer?.hbBgResolver = { [weak self] in
+            self?.dragOutline.strokeColor = Theme.c("accent-border").color.cgColor
+            return Theme.c(self?.hostDragging == true ? "accentSoft" : "card").color.cgColor
+        }
         layer?.hbBorderResolver={ [weak self] in (self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor }
         let shadow=NSShadow()
         shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
