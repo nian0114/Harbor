@@ -18,7 +18,7 @@ final class TransferProgressView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.hbBgResolver = { (Theme.isDark ? Theme.line : Theme.RGBA(0xe2e7ee)).color.cgColor }
+        layer?.hbBg = "trackBg"
         layer?.cornerRadius = 3
         layer?.masksToBounds = true
         fill.wantsLayer = true
@@ -57,10 +57,10 @@ final class TransferProgressView: NSView {
     override func viewDidHide() { super.viewDidHide(); fill.layer?.removeAllAnimations() }
 
     private func resolveFill() -> CGColor {
-        let color = style == "cancelled" ? Theme.RGBA(0xcfd6de).color : Theme.c(style).color
+        let color = Theme.c(style == "cancelled" ? "pending" : style).color
         CATransaction.begin(); CATransaction.setDisableActions(true)
         (fill.layer as? CAGradientLayer)?.colors = style == "blue"
-            ? [color.cgColor, Theme.RGBA(0x56c8e8).color.cgColor] : nil
+            ? [color.cgColor, Theme.c("grad2").color.cgColor] : nil
         CATransaction.commit()
         return color.cgColor
     }
