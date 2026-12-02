@@ -134,3 +134,32 @@ final class WsModelTests: XCTestCase {
         XCTAssertEqual(m.focused.leafId, b)
     }
 }
+
+extension WsModelTests {
+    func testAllDockZonesPreserveIdentityParentsFocusAndNodeCount() {
+        for zone in WsModel.Dock.allCases {
+            let ids=(0..<6).map { _ in UUID() },m=WsModel(firstId:UUID())
+            let first=m.root.leafId!
+            for id in ids.prefix(5) { _ = m.split(target:m.leaves.last!,newLeaf:.init(leafId:id),horizontal:true) }
+            m.setFocus(m.leaves[2]); let focus=m.focused
+            let initial=Set(m.leaves.map { $0.leafId! })
+            XCTAssertTrue(m.dock(first,beside:ids[3],zone:zone))
+            XCTAssertEqual(Set(m.leaves.map { $0.leafId! }),initial)
+            XCTAssertTrue(m.focused === focus); XCTAssertNil(m.root.parent); XCTAssertEqual(m.leafCount,6)
+            func check(_ n:WsModel.Node) {
+                if !n.isLeaf { XCTAssertTrue(n.a?.parent === n); XCTAssertTrue(n.b?.parent === n); check(n.a!); check(n.b!) }
+            }
+            check(m.root)
+            XCTAssertFalse(m.dock(first,beside:first,zone:zone))
+        }
+    }
+    func testRejectsForeignNodesDuplicatesAndClampsRatio() {
+        let id=UUID(),m=WsModel(firstId:id),other=WsModel(firstId:UUID())
+        XCTAssertNil(m.split(target:other.root,newLeaf:.init(leafId:UUID()),horizontal:true))
+        XCTAssertNil(m.split(target:m.root,newLeaf:.init(leafId:id),horizontal:true))
+        let n=m.split(target:m.root,newLeaf:.init(leafId:UUID()),horizontal:true,frac:1)!
+        XCTAssertEqual(n.frac,0.82,accuracy:0.001)
+        let focus=m.focused; m.setFocus(other.root); XCTAssertTrue(m.focused === focus)
+        XCTAssertNil(m.removeLeaf(other.root)); XCTAssertEqual(m.leafCount,2)
+    }
+}

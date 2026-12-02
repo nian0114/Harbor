@@ -30,6 +30,7 @@ const P = {
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
   terminal: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/>',
   cols: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/>',
+  rows: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 12h18"/>',
   laptop: '<rect x="4.5" y="5" width="15" height="10" rx="1.8"/><path d="M2.5 19h19l-1.8-3.4H4.3L2.5 19z"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M11 17.8h2"/>',
   check: '<path d="m4.8 12.6 4.8 4.8L19.4 6.6"/>',
@@ -186,7 +187,9 @@ const now = () => new Date().toTimeString().slice(0, 5);
 const isAndroid = () => S.mode === "android";
 const osIco = { ubuntu: I("ubuntu"), generic: I("asterisk"), unsaved: I("server"), local: '<span class="mono-ico">&gt;_</span>', vnc: I("monitor"), rdp: I("win") };
 
+let _tabDragSuppress = false;
 function switchTab(id) {
+  if (_tabDragSuppress) { _tabDragSuppress = false; return; }
   if (S.activeTab !== id) S._animTab = true;
   S.activeTab = id;
   const t = tabById(id);
@@ -1056,6 +1059,74 @@ function completeRemoteToDesktop(tab) {
   }, 320));
 }
 
+function ensureWorkspaceLayout(tab) {
+  if (!tab || tab.type !== "workspace") return;
+  if (!tab.panes || !tab.panes.length) return;
+  if (!tab.layout) {
+    if (tab.panes.length === 1) tab.layout = { type: "leaf", paneId: tab.panes[0].id };
+    else tab.layout = { type: "split", dir: "h", ratio: 0.5, a: { type: "leaf", paneId: tab.panes[0].id }, b: { type: "leaf", paneId: tab.panes[1].id } };
+  }
+  if (tab.focused >= tab.panes.length) tab.focused = Math.max(0, tab.panes.length - 1);
+}
+
+function splitTreeInsert(node, targetPaneId, dir, newPaneId, before = false) {
+  if (!node) return node;
+  if (node.type === "leaf") {
+    if (node.paneId !== targetPaneId) return node;
+    const fresh = { type: "leaf", paneId: newPaneId };
+    return {
+      type: "split",
+      id: nid("sp"),
+      dir,
+      ratio: 0.5,
+      a: before ? fresh : node,
+      b: before ? node : fresh,
+    };
+  }
+  return { ...node, a: splitTreeInsert(node.a, targetPaneId, dir, newPaneId, before), b: splitTreeInsert(node.b, targetPaneId, dir, newPaneId, before) };
+}
+
+function splitTreeSwap(node, idA, idB) {
+  if (!node) return node;
+  if (node.type === "leaf") {
+    if (node.paneId === idA) return { ...node, paneId: idB };
+    if (node.paneId === idB) return { ...node, paneId: idA };
+    return node;
+  }
+  return { ...node, a: splitTreeSwap(node.a, idA, idB), b: splitTreeSwap(node.b, idA, idB) };
+}
+
+function demoteWorkspaceIfSingle(tab) {
+  if (!tab || tab.type !== "workspace" || !tab.panes || tab.panes.length !== 1) return;
+  const sole = tab.panes[0];
+  if (sole.picking) return;
+  sole.tabId = tab.id;
+  sole.broadcastMuted = false;
+  tab.type = "term";
+  tab.sess = sole;
+  tab.title = sole.local ? "Local" : sole.host.name;
+  tab.icon = sole.local ? osIco.local : (osIco[sole.host.os] || I("server"));
+  tab.panes = null;
+  tab.layout = null;
+  tab.broadcast = false;
+}
+
+function splitTreeRemove(node, targetPaneId) {
+  if (!node) return null;
+  if (node.type === "leaf") return node.paneId === targetPaneId ? null : node;
+  const a = splitTreeRemove(node.a, targetPaneId);
+  const b = splitTreeRemove(node.b, targetPaneId);
+  if (!a) return b;
+  if (!b) return a;
+  return { ...node, a, b };
+}
+
+function findSplitNode(node, splitId) {
+  if (!node || node.type === "leaf") return null;
+  if (node.id === splitId) return node;
+  return findSplitNode(node.a, splitId) || findSplitNode(node.b, splitId);
+}
+
 function openWorkspace(morph = false) {
   const current = tabById(S.activeTab);
   const fromNewTab = morph && current?.type === "new";
@@ -1066,8 +1137,11 @@ function openWorkspace(morph = false) {
     Object.assign(tab, { type: "workspace", title: "Workspace", icon: I("cols"), focused: 0, broadcast: false, workspaceEnter: true, justAdded: false });
   } else S.tabs.push(tab);
   const h1 = hostById("h2"), h2 = hostById("h3");
-  tab.panes = [newSession(tab.id, { host: h1, local: false }), newSession(tab.id, { host: h2, local: false })];
+  const p1 = newSession(tab.id, { host: h1, local: false });
+  const p2 = newSession(tab.id, { host: h2, local: false });
+  tab.panes = [p1, p2];
   tab.panes.forEach((p) => appendSeed(p, MOTD.map((t) => [t, ""])));
+  tab.layout = { type: "split", id: nid("sp"), dir: "h", ratio: 0.5, a: { type: "leaf", paneId: p1.id }, b: { type: "leaf", paneId: p2.id } };
   switchTab(tab.id);
   restoreViewLayer(previous);
 }
@@ -1131,6 +1205,8 @@ function renderTabstrip() {
     const sharing = sess && sess.shared || (t.panes && t.panes.some((p) => p.shared));
     const dot = sharing ? "share" : t.dot;
     const actions = active && t.type === "term" && sess ? `<span class="tab-actions">
+      <button class="tab-action" type="button" title="向右分屏 (⌘D)" aria-label="向右分屏" onclick="event.stopPropagation();A.splitTermTab('${t.id}','h')">${I("cols", "sm")}</button>
+      <button class="tab-action" type="button" title="向下分屏 (⌘⇧D)" aria-label="向下分屏" onclick="event.stopPropagation();A.splitTermTab('${t.id}','v')">${I("rows", "sm")}</button>
       ${sess.ended ? `<button class="tab-action" type="button" title="重新连接" aria-label="重新连接" onclick="event.stopPropagation();A.reconnect('${t.id}')">${I("refresh", "sm")}</button>` : ""}
       <button class="tab-action ${sess.watch ? "on" : ""}" type="button" title="会话监控" aria-label="会话监控" onclick="event.stopPropagation();A.watchModal('${sess.id}','${t.id}')">${I("eye", "sm")}</button>
       <button class="tab-action ${sess.shared ? "share-on" : ""}" type="button" title="共享 Console" aria-label="共享 Console" onclick="event.stopPropagation();A.openShareModal('${t.id}')">${I("broadcast", "sm")}</button>
@@ -1246,12 +1322,12 @@ function setWorkspacePaneFocus(tab, i) {
   const workspace = $("#appBody .workspace");
   if (!workspace) return true;
   const panes = [...workspace.querySelectorAll(".pane")];
-  panes.forEach((pane, index) => pane.classList.toggle("focused", index === i));
+  panes.forEach((pane) => pane.classList.toggle("focused", Number(pane.dataset.paneIdx) === i));
   const status = workspace.parentElement.querySelector(".term-status");
-  if (status) status.outerHTML = termStatus(tab.panes[i]);
+  if (status) status.outerHTML = workspaceStatus(tab);
   clearTimeout(tab.focusPulseTimer);
   panes.forEach((pane) => pane.classList.remove("focus-pulse"));
-  const pane = panes[i];
+  const pane = panes.find((p) => Number(p.dataset.paneIdx) === i);
   if (pane && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     void pane.offsetWidth;
     pane.classList.add("focus-pulse");
@@ -1708,50 +1784,154 @@ function termStatus(sess) {
 
 function termView(tab, entering = false) {
   const peer = tab.peer ? `<div class="peer-banner">${I("phone", "sm")} 正在观看 Pixel 8 的会话 · 只读 · E2EE Relay<span class="spacer"></span><button class="tbtn" onclick="A.closeTab('${tab.id}')">离开</button></div>` : "";
-  return `<div class="term-view ${entering ? "view-enter" : ""}">${peer}${termBody(tab.sess)}${termStatus(tab.sess)}</div>`;
+  return `<div class="term-view ${entering ? "view-enter" : ""}" data-term-tab="${tab.id}">${peer}${termBody(tab.sess)}${termStatus(tab.sess)}</div>`;
+}
+
+function workspaceBroadcastTargets(tab) {
+  if (!tab || tab.type !== "workspace" || !tab.broadcast) return [];
+  return tab.panes.filter((p) => !p.picking && !p.broadcastMuted && !p.ended);
+}
+
+function paneHostPickerHTML(tab, p, i) {
+  const targets = [
+    { id: "h4", name: "Local · zsh", sub: "本机终端", os: "local", ico: osIco.local },
+    ...S.hosts.filter((h) => h.type === "ssh").map((h) => ({ id: h.id, name: h.name, sub: `ssh · ${h.user || "连接时输入"}`, os: h.os, ico: osIco[h.os] })),
+  ];
+  return `<div class="pane-picker" onclick="event.stopPropagation()">
+    <div class="pp-title">选择要连接到此分屏的主机</div>
+    <div class="pp-list">
+      ${targets.map((t) => `<button type="button" class="pp-item" onclick="A.pickPaneHost('${tab.id}',${i},'${t.id}')">
+        <span class="os-ico ${t.os}" style="width:24px;height:24px;border-radius:6px">${t.ico}</span>
+        <span class="pp-meta"><b>${esc(t.name)}</b><small>${esc(t.sub)}</small></span>
+      </button>`).join("")}
+    </div>
+  </div>`;
+}
+
+function renderWorkspacePane(tab, p, i) {
+  const bcActive = tab.broadcast && !p.picking && !p.broadcastMuted && !p.ended;
+  const bcMuted = tab.broadcast && !p.picking && !!p.broadcastMuted;
+  const hostTitle = p.picking ? "新建分屏 · 选择主机" : (p.local ? "Local · zsh" : `${p.host.name} · ssh, ${p.host.user || "root"}`);
+  const headIcon = p.picking ? I("plus", "sm") : (p.local ? I("terminal", "sm") : I("ubuntu", "sm"));
+  return `<div class="pane ${tab.focused === i ? "focused" : ""} ${bcActive ? "broadcast" : ""} ${bcMuted ? "broadcast-muted" : ""}" data-pane-idx="${i}" data-pane-id="${p.id}" data-ws-tab="${tab.id}" style="--pane-index:${i}" onclick="A.focusPane('${tab.id}',${i})">
+    <div class="pane-head" title="拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab">
+      <span class="ph-title">${headIcon} ${esc(hostTitle)}</span>
+      ${tab.broadcast && !p.picking ? `<button class="bc-pill ${p.broadcastMuted ? "muted" : "on"}" type="button" title="${p.broadcastMuted ? "点击恢复接收键盘广播" : "点击排除此分屏（不接收广播）"}" onclick="event.stopPropagation();A.togglePaneBroadcast('${tab.id}',${i})">${p.broadcastMuted ? "已排除" : "● 广播中"}</button>` : ""}
+      <span class="spacer"></span>
+      <span class="pane-act-group">
+        ${!p.picking ? `<button class="pane-act ${p.shared ? "share-on" : ""}" type="button" title="共享 Console" aria-label="共享 Console" onclick="event.stopPropagation();A.openShareModal('${tab.id}')">${I("broadcast", "sm")}</button>
+        <button class="pane-act ${p.watch ? "on" : ""}" type="button" title="会话监控" aria-label="会话监控" onclick="event.stopPropagation();A.watchModal('${p.id}','${tab.id}')">${I("eye", "sm")}</button>
+        ${p.ended ? `<button class="pane-act" type="button" title="重新连接" aria-label="重新连接" onclick="event.stopPropagation();A.reconnectPane('${tab.id}',${i})">${I("refresh", "sm")}</button>` : ""}` : ""}
+        ${tab.panes.length > 1 ? `<button class="pane-act pane-act-close" type="button" title="关闭此分屏" aria-label="关闭此分屏" onclick="event.stopPropagation();A.closePane('${tab.id}',${i})">${I("x", "sm")}</button>` : ""}
+      </span>
+    </div>
+    ${p.picking ? paneHostPickerHTML(tab, p, i) : termBody(p)}
+  </div>`;
+}
+
+function renderSplitNode(tab, node) {
+  if (!node) return "";
+  if (node.type === "leaf") {
+    const idx = tab.panes.findIndex((p) => p.id === node.paneId);
+    if (idx < 0) return "";
+    return renderWorkspacePane(tab, tab.panes[idx], idx);
+  }
+  const pctA = Math.round((node.ratio || 0.5) * 1000) / 10;
+  const pctB = Math.round((100 - pctA) * 10) / 10;
+  return `<div class="split-group split-${node.dir}" data-split-id="${node.id}">
+    <div class="split-child" style="flex: 0 0 calc(${pctA}% - 3px)">${renderSplitNode(tab, node.a)}</div>
+    <div class="split-resizer ${node.dir}" data-resize-tab="${tab.id}" data-resize-split="${node.id}" data-resize-dir="${node.dir}" title="拖动调整分屏比例 · 双击恢复 50%" ondblclick="A.resetSplitRatio('${tab.id}','${node.id}')"></div>
+    <div class="split-child" style="flex: 0 0 calc(${pctB}% - 3px)">${renderSplitNode(tab, node.b)}</div>
+  </div>`;
+}
+
+function workspaceStatus(tab) {
+  const focused = tab.panes[tab.focused] || tab.panes[0];
+  const liveCount = tab.panes.filter((p) => !p.picking && !p.ended).length;
+  const bcCount = workspaceBroadcastTargets(tab).length;
+  return `<div class="term-status ws-status" data-status="${focused ? focused.id : ""}">
+    <button class="ws-bc-btn ${tab.broadcast ? "on" : ""}" type="button" title="切换键盘输入广播 (⌘⇧B)" onclick="A.toggleBroadcast('${tab.id}')">
+      ${I("broadcast", "sm")} ${tab.broadcast ? `键盘广播中 · ${bcCount}/${liveCount} 屏` : "键盘广播：关"}
+    </button>
+    <span class="ws-sep"></span>
+    <span class="ws-presets">
+      <button class="ws-mini-btn" type="button" title="向右分屏 (⌘D)" onclick="A.splitPane('${tab.id}',${tab.focused},'h')">${I("cols", "sm")} 向右分屏</button>
+      <button class="ws-mini-btn" type="button" title="向下分屏 (⌘⇧D)" onclick="A.splitPane('${tab.id}',${tab.focused},'v')">${I("rows", "sm")} 向下分屏</button>
+      <button class="ws-mini-btn" type="button" title="一键 2×2 四宫格布局" onclick="A.applyWorkspacePreset('${tab.id}','grid4')">${I("grid", "sm")} 2×2</button>
+    </span>
+    <span style="margin-left:auto">${tab.panes.length} 分屏 · ⌘D / ⌘⇧D 分屏 · ⌘⇧B 广播</span>
+  </div>`;
 }
 
 function workspaceView(tab, entering = false) {
+  ensureWorkspaceLayout(tab);
   return `<div class="term-view">
     <div class="workspace ${entering ? "workspace-enter" : ""}">
-      ${tab.panes.map((p, i) => `<div class="pane ${tab.focused === i ? "focused" : ""} ${tab.broadcast ? "broadcast" : ""}" style="--pane-index:${i}" onclick="A.focusPane('${tab.id}',${i})">
-        <div class="pane-head"><span>${I("ubuntu", "sm")} ${esc(p.host.name)} · ssh, ${esc(p.host.user)}</span><span class="spacer"></span>
-          <button class="tbtn ${p.shared ? "share-on" : ""}" style="padding:2px 8px" title="共享 Console" aria-label="共享 Console" onclick="event.stopPropagation();A.openShareModal('${tab.id}')">${I("broadcast", "sm")}</button>
-          <button class="tbtn ${p.watch ? "on" : ""}" style="padding:2px 8px" title="会话监控" aria-label="会话监控" onclick="event.stopPropagation();A.watchModal('${p.id}','${tab.id}')">${I("eye", "sm")}</button>
-          ${p.ended ? `<button class="tbtn" style="padding:2px 8px" title="重新连接" aria-label="重新连接" onclick="event.stopPropagation();A.reconnectPane('${tab.id}',${i})">${I("refresh", "sm")}</button>` : ""}</div>
-        ${termBody(p)}</div>`).join("")}
-    </div>${termStatus(tab.panes[tab.focused])}</div>`;
+      ${renderSplitNode(tab, tab.layout)}
+    </div>${workspaceStatus(tab)}</div>`;
+}
+
+function mirrorBroadcastInput(sess, val) {
+  const tab = tabById(sess.tabId);
+  if (!tab || tab.type !== "workspace" || !tab.broadcast || sess.broadcastMuted) return;
+  workspaceBroadcastTargets(tab).forEach((p) => {
+    if (p === sess || p.busy) return;
+    const otherWrap = sessEl(p);
+    const otherInp = otherWrap && otherWrap.querySelector(".term-input");
+    if (otherInp && otherInp.value !== val) otherInp.value = val;
+  });
 }
 
 function mountSession(sess) {
+  if (!sess || sess.picking) return;
   const wrap = sessEl(sess);
   if (!wrap) return;
   const inp = wrap.querySelector(".term-input");
   wrap.scrollTop = wrap.scrollHeight;
   if (!inp) return;
+  inp.addEventListener("input", () => {
+    mirrorBroadcastInput(sess, inp.value);
+  });
   inp.addEventListener("keydown", (e) => {
+    const tab = tabById(sess.tabId);
+    const isBc = tab && tab.type === "workspace" && tab.broadcast && !sess.broadcastMuted;
+    const targets = isBc ? workspaceBroadcastTargets(tab) : [sess];
     if (isAndroid() && S.aCtrl) {
       S.aCtrl = false; refreshKeybar();
       const k = e.key.toLowerCase();
-      if (k === "c") { e.preventDefault(); if (sess.busy) interruptSession(sess); else appendLine(sess, "^C", "dim"); return; }
-      if (k === "d") { e.preventDefault(); endSession(sess); return; }
-      if (k === "l") { e.preventDefault(); runCommand(sess, "clear"); return; }
+      if (k === "c") { e.preventDefault(); targets.forEach((p) => { if (p.busy) interruptSession(p); else appendLine(p, "^C", "dim"); }); return; }
+      if (k === "d") { e.preventDefault(); targets.forEach((p) => endSession(p)); return; }
+      if (k === "l") { e.preventDefault(); targets.forEach((p) => runCommand(p, "clear")); return; }
     }
-    if (e.key === "c" && e.ctrlKey && sess.busy) { e.preventDefault(); interruptSession(sess); return; }
+    if (e.key === "c" && e.ctrlKey) {
+      if (targets.some((p) => p.busy)) {
+        e.preventDefault();
+        targets.forEach((p) => { if (p.busy) interruptSession(p); else appendLine(p, "^C", "dim"); });
+        return;
+      }
+    }
     if (e.key === "Enter") {
       const v = inp.value; inp.value = "";
-      const tab = tabById(sess.tabId);
-      runCommand(sess, v);
-      if (tab && tab.type === "workspace" && tab.broadcast) {
-        tab.panes.forEach((p) => { if (p !== sess && !p.ended && !p.busy) runCommand(p, v); });
+      if (isBc) {
+        targets.forEach((p) => {
+          const w = sessEl(p);
+          const iEl = w && w.querySelector(".term-input");
+          if (iEl) iEl.value = "";
+          if (!p.ended && !p.busy) runCommand(p, v);
+        });
+      } else {
+        runCommand(sess, v);
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (sess.histIdx > 0) { sess.histIdx--; inp.value = sess.hist[sess.histIdx] || ""; }
+      if (sess.histIdx > 0) { sess.histIdx--; inp.value = sess.hist[sess.histIdx] || ""; mirrorBroadcastInput(sess, inp.value); }
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (sess.histIdx < sess.hist.length) { sess.histIdx++; inp.value = sess.hist[sess.histIdx] || ""; }
-    } else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); runCommand(sess, "clear"); }
+      if (sess.histIdx < sess.hist.length) { sess.histIdx++; inp.value = sess.hist[sess.histIdx] || ""; mirrorBroadcastInput(sess, inp.value); }
+    } else if (e.key === "l" && e.ctrlKey) {
+      e.preventDefault();
+      targets.forEach((p) => { if (!p.ended && !p.busy) runCommand(p, "clear"); });
+    }
   });
 }
 
@@ -2643,15 +2823,213 @@ window.A = {
   setWatchCfg(sid, k, on) { findSess(sid).watchCfg[k] = on; },
   testRule() { toastInfo("规则测试：样例「✔ Task completed」命中 ✓；流式 token 行不命中 ✓"); },
   /* workspace */
+  splitTermTab(tid, dir = "h") {
+    const t = tabById(tid);
+    if (!t || t.type !== "term" || !t.sess) return;
+    const existing = t.sess;
+    const pickerPane = { id: nid("sess"), tabId: t.id, picking: true, lines: [], timers: [] };
+    t.type = "workspace";
+    t.icon = I("cols");
+    t.title = "Workspace";
+    t.sess = null;
+    t.panes = [existing, pickerPane];
+    t.focused = 1;
+    t.broadcast = false;
+    t.layout = { type: "split", id: nid("sp"), dir, ratio: 0.5, a: { type: "leaf", paneId: existing.id }, b: { type: "leaf", paneId: pickerPane.id } };
+    render();
+    toastInfo(`已${dir === "h" ? "向右" : "向下"}分屏 · 请为新分屏选择主机`);
+  },
+  splitPane(tid, idx, dir = "h") {
+    const t = tabById(tid);
+    if (!t || t.type !== "workspace") return;
+    ensureWorkspaceLayout(t);
+    if (t.panes.length >= 6) { toastInfo("原型最多支持 6 个分屏"); return; }
+    const target = t.panes[idx] || t.panes[0];
+    if (!target) return;
+    const pickerPane = { id: nid("sess"), tabId: t.id, picking: true, lines: [], timers: [] };
+    t.panes.push(pickerPane);
+    t.layout = splitTreeInsert(t.layout, target.id, dir, pickerPane.id);
+    t.focused = t.panes.length - 1;
+    render();
+  },
+  pickPaneHost(tid, idx, hostId) {
+    const t = tabById(tid);
+    const h = hostById(hostId);
+    if (!t || t.type !== "workspace" || !h) return;
+    const old = t.panes[idx];
+    if (!old) return;
+    const sess = newSession(t.id, { host: h, local: h.type === "local" });
+    sess.id = old.id;
+    appendSeed(sess, h.type === "local" ? [["Harbor Local Shell — zsh 5.9 (macOS arm64)", "dim"], ["~ %", "dim"]] : MOTD.map((x) => [x, ""]));
+    t.panes[idx] = sess;
+    t.focused = idx;
+    render();
+    focusTerminal();
+    toastInfo(`已在分屏中连接 ${h.name}`);
+  },
+  closePane(tid, idx) {
+    const t = tabById(tid);
+    if (!t || t.type !== "workspace" || t.panes.length <= 1) return;
+    const removed = t.panes[idx];
+    if (!removed) return;
+    (removed.timers || []).forEach(clearTimeout);
+    t.panes.splice(idx, 1);
+    t.layout = splitTreeRemove(t.layout, removed.id);
+    if (t.focused >= t.panes.length) t.focused = t.panes.length - 1;
+    demoteWorkspaceIfSingle(t);
+    render();
+    focusTerminal();
+  },
+  movePaneInWorkspace(tid, fromPaneId, targetPaneId, zone) {
+    const t = tabById(tid);
+    if (!t || t.type !== "workspace" || fromPaneId === targetPaneId) return;
+    ensureWorkspaceLayout(t);
+    if (zone === "center") {
+      t.layout = splitTreeSwap(t.layout, fromPaneId, targetPaneId);
+    } else {
+      const dir = zone === "left" || zone === "right" ? "h" : "v";
+      const before = zone === "left" || zone === "top";
+      t.layout = splitTreeRemove(t.layout, fromPaneId);
+      t.layout = splitTreeInsert(t.layout, targetPaneId, dir, fromPaneId, before);
+    }
+    const idx = t.panes.findIndex((p) => p.id === fromPaneId);
+    if (idx >= 0) t.focused = idx;
+    render();
+    focusTerminal();
+    toastInfo(zone === "center" ? "已交换分屏位置" : "已调整分屏布局位置");
+  },
+  detachPaneToTab(tid, paneId) {
+    const t = tabById(tid);
+    if (!t || t.type !== "workspace") return;
+    const idx = t.panes.findIndex((p) => p.id === paneId);
+    if (idx < 0) return;
+    const pane = t.panes[idx];
+    if (pane.picking) { A.closePane(tid, idx); return; }
+    t.panes.splice(idx, 1);
+    t.layout = splitTreeRemove(t.layout, paneId);
+    if (t.focused >= t.panes.length) t.focused = Math.max(0, t.panes.length - 1);
+    demoteWorkspaceIfSingle(t);
+    const newTabId = nid("t");
+    pane.tabId = newTabId;
+    pane.broadcastMuted = false;
+    const newTab = {
+      id: newTabId,
+      type: "term",
+      title: pane.local ? "Local" : pane.host.name,
+      icon: pane.local ? osIco.local : (osIco[pane.host.os] || I("server")),
+      sess: pane,
+      justAdded: true,
+    };
+    S.tabs.push(newTab);
+    switchTab(newTab.id);
+    toastInfo(`已将 ${newTab.title} 移出 Workspace 为独立标签页`);
+  },
+  mergeTabIntoTab(srcTabId, dstTabId, targetPaneId = null, zone = "right") {
+    const srcTab = tabById(srcTabId);
+    const dstTab = tabById(dstTabId);
+    if (!srcTab || srcTab.type !== "term" || !srcTab.sess || !dstTab || srcTab.id === dstTab.id) return;
+    if (dstTab.type !== "term" && dstTab.type !== "workspace") return;
+    const srcIdx = S.tabs.findIndex((x) => x.id === srcTabId);
+    if (srcIdx < 0) return;
+    const incoming = srcTab.sess;
+    S.tabs.splice(srcIdx, 1);
+    const dir = zone === "left" || zone === "right" ? "h" : "v";
+    const before = zone === "left" || zone === "top";
+    if (dstTab.type === "term" && dstTab.sess) {
+      const existing = dstTab.sess;
+      incoming.tabId = dstTab.id;
+      dstTab.type = "workspace";
+      dstTab.title = "Workspace";
+      dstTab.icon = I("cols");
+      dstTab.sess = null;
+      dstTab.panes = [existing, incoming];
+      dstTab.focused = 1;
+      dstTab.broadcast = false;
+      dstTab.layout = {
+        type: "split",
+        id: nid("sp"),
+        dir,
+        ratio: 0.5,
+        a: { type: "leaf", paneId: before ? incoming.id : existing.id },
+        b: { type: "leaf", paneId: before ? existing.id : incoming.id },
+      };
+      S.activeTab = dstTab.id;
+      render();
+      focusTerminal();
+      toastInfo(`已将 ${srcTab.title} 合并组建 Workspace`);
+      return;
+    }
+    if (dstTab.type === "workspace") {
+      ensureWorkspaceLayout(dstTab);
+      if (dstTab.panes.length >= 6) {
+        S.tabs.splice(srcIdx, 0, srcTab);
+        toastInfo("原型最多支持 6 个分屏");
+        return;
+      }
+      incoming.tabId = dstTab.id;
+      dstTab.panes.push(incoming);
+      const anchorId = targetPaneId || dstTab.panes[0].id;
+      dstTab.layout = splitTreeInsert(dstTab.layout, anchorId, dir, incoming.id, before);
+      dstTab.focused = dstTab.panes.length - 1;
+      S.activeTab = dstTab.id;
+      render();
+      focusTerminal();
+      toastInfo(`已将 ${srcTab.title} 合并加入 Workspace`);
+    }
+  },
+  mergeTabIntoActive(dragTabId, targetPaneId, zone) {
+    A.mergeTabIntoTab(dragTabId, S.activeTab, targetPaneId, zone);
+  },
+  togglePaneBroadcast(tid, idx) {
+    const t = tabById(tid);
+    if (!t || t.type !== "workspace" || !t.panes[idx]) return;
+    const p = t.panes[idx];
+    p.broadcastMuted = !p.broadcastMuted;
+    render();
+    focusTerminal();
+    toastInfo(p.broadcastMuted ? `已排除 ${p.host.name}（不再接收键盘广播）` : `已恢复 ${p.host.name} 接收键盘广播`);
+  },
+  applyWorkspacePreset(tid, preset) {
+    const t = tabById(tid);
+    if (!t || t.type !== "workspace") return;
+    if (preset === "grid4") {
+      const defaults = [hostById("h1"), hostById("h2"), hostById("h3"), hostById("h4")];
+      while (t.panes.length < 4) {
+        const h = defaults[t.panes.length] || hostById("h2");
+        const s = newSession(t.id, { host: h, local: h.type === "local" });
+        appendSeed(s, h.type === "local" ? [["Harbor Local Shell — zsh 5.9 (macOS arm64)", "dim"]] : MOTD.map((x) => [x, ""]));
+        t.panes.push(s);
+      }
+      const [p0, p1, p2, p3] = t.panes;
+      t.panes = [p0, p1, p2, p3];
+      t.layout = {
+        type: "split", id: nid("sp"), dir: "v", ratio: 0.5,
+        a: { type: "split", id: nid("sp"), dir: "h", ratio: 0.5, a: { type: "leaf", paneId: p0.id }, b: { type: "leaf", paneId: p1.id } },
+        b: { type: "split", id: nid("sp"), dir: "h", ratio: 0.5, a: { type: "leaf", paneId: p2.id }, b: { type: "leaf", paneId: p3.id } },
+      };
+      t.focused = 0;
+      render();
+      focusTerminal();
+      toastInfo("已切换为 2×2 四宫格分屏");
+    }
+  },
+  resetSplitRatio(tid, splitId) {
+    const t = tabById(tid);
+    if (!t || t.type !== "workspace") return;
+    const node = findSplitNode(t.layout, splitId);
+    if (!node) return;
+    node.ratio = 0.5;
+    render();
+    focusTerminal();
+  },
   toggleBroadcast(tid) {
     const t = tabById(tid);
+    if (!t || t.type !== "workspace") return;
     t.broadcast = !t.broadcast;
-    if (isAndroid()) render();
-    else {
-      renderTabstrip();
-      if (S.activeTab === tid) $("#appBody .workspace")?.querySelectorAll(".pane").forEach((pane) => pane.classList.toggle("broadcast", t.broadcast));
-    }
+    render();
     focusTerminal();
+    const n = workspaceBroadcastTargets(t).length;
+    toastInfo(t.broadcast ? `键盘输入广播已开启 · 实时同步至 ${n} 个分屏` : "键盘输入广播已关闭 · 仅当前分屏接收输入");
   },
   focusPane(tid, i) { const t = tabById(tid); const changed = setWorkspacePaneFocus(t, i); if (changed && isAndroid()) render(); focusTerminal(); },
   termClick(ev, sid) {
@@ -2899,9 +3277,254 @@ $("#tabAdd").addEventListener("click", (e) => {
 });
 document.querySelectorAll("#modeSwitch button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 $("#modalRoot").addEventListener("click", (e) => { if (e.target === $("#modalRoot")) closeModal(); });
+document.addEventListener("pointerdown", (e) => {
+  const resizer = e.target.closest(".split-resizer");
+  if (!resizer || e.button !== 0) return;
+  e.preventDefault();
+  const tid = resizer.dataset.resizeTab;
+  const splitId = resizer.dataset.resizeSplit;
+  const dir = resizer.dataset.resizeDir;
+  const tab = tabById(tid);
+  const node = tab && findSplitNode(tab.layout, splitId);
+  const group = resizer.closest(".split-group");
+  if (!node || !group) return;
+  const rect = group.getBoundingClientRect();
+  const children = [...group.children].filter((el) => el.classList.contains("split-child"));
+  resizer.classList.add("dragging");
+  document.body.classList.add(dir === "h" ? "resizing-h" : "resizing-v");
+  const onMove = (ev) => {
+    const raw = dir === "h" ? (ev.clientX - rect.left) / rect.width : (ev.clientY - rect.top) / rect.height;
+    node.ratio = Math.min(0.82, Math.max(0.18, raw));
+    const pctA = Math.round(node.ratio * 1000) / 10;
+    const pctB = Math.round((100 - pctA) * 10) / 10;
+    if (children[0]) children[0].style.flex = `0 0 calc(${pctA}% - 3px)`;
+    if (children[1]) children[1].style.flex = `0 0 calc(${pctB}% - 3px)`;
+  };
+  const onUp = () => {
+    resizer.classList.remove("dragging");
+    document.body.classList.remove("resizing-h", "resizing-v");
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+});
+
+/* ---------- Workspace pane drag-dock & Tab <-> Workspace drag merge/detach ---------- */
+function computeDockZone(rect, x, y, allowCenter) {
+  const nx = (x - rect.left) / Math.max(1, rect.width);
+  const ny = (y - rect.top) / Math.max(1, rect.height);
+  if (allowCenter && nx > 0.28 && nx < 0.72 && ny > 0.28 && ny < 0.72) return "center";
+  const dL = nx, dR = 1 - nx, dT = ny, dB = 1 - ny;
+  const m = Math.min(dL, dR, dT, dB);
+  if (m === dL) return "left";
+  if (m === dR) return "right";
+  if (m === dT) return "top";
+  return "bottom";
+}
+
+function showPaneDropOverlay(targetEl, zone) {
+  let ov = $("#paneDropOverlay");
+  if (!targetEl || !zone) {
+    if (ov) ov.remove();
+    return;
+  }
+  if (!ov) {
+    ov = document.createElement("div");
+    ov.id = "paneDropOverlay";
+    ov.className = "pane-drop-overlay";
+    document.body.appendChild(ov);
+  }
+  const r = targetEl.getBoundingClientRect();
+  let l = r.left, t = r.top, w = r.width, h = r.height;
+  if (zone === "left") w = r.width / 2;
+  else if (zone === "right") { l = r.left + r.width / 2; w = r.width / 2; }
+  else if (zone === "top") h = r.height / 2;
+  else if (zone === "bottom") { t = r.top + r.height / 2; h = r.height / 2; }
+  ov.style.left = (l + 3) + "px";
+  ov.style.top = (t + 3) + "px";
+  ov.style.width = Math.max(0, w - 6) + "px";
+  ov.style.height = Math.max(0, h - 6) + "px";
+  ov.dataset.zone = zone;
+}
+
+document.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || isAndroid()) return;
+  // 1) Dragging a workspace pane header -> dock/swap inside workspace OR detach to top tabstrip
+  const paneHead = e.target.closest(".pane-head");
+  if (paneHead && !e.target.closest("button")) {
+    const paneEl = paneHead.closest(".pane[data-pane-id]");
+    if (!paneEl) return;
+    const tid = paneEl.dataset.wsTab;
+    const paneId = paneEl.dataset.paneId;
+    const tab = tabById(tid);
+    const pane = tab && tab.panes && tab.panes.find((p) => p.id === paneId);
+    if (!tab || !pane) return;
+    const startX = e.clientX, startY = e.clientY;
+    let active = false, ghost = null, detachReady = false, targetPaneId = null, dropZone = null;
+    const label = pane.picking ? "空白分屏" : (pane.local ? "Local · zsh" : pane.host.name);
+
+    const onMove = (ev) => {
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
+        active = true;
+        document.body.classList.add("pane-dragging");
+        paneEl.classList.add("pane-src-dragging");
+        ghost = document.createElement("div");
+        ghost.className = "pane-drag-ghost";
+        ghost.innerHTML = `${I("cols", "sm")} <div><b>${esc(label)}</b><small>拖到其他分屏调整位置 · 拖到顶部标签栏移出</small></div>`;
+        document.body.appendChild(ghost);
+      }
+      ghost.style.left = (ev.clientX + 12) + "px";
+      ghost.style.top = (ev.clientY - 16) + "px";
+      const hint = ghost.querySelector("small");
+      const titlebar = $(".titlebar");
+      const tbRect = titlebar ? titlebar.getBoundingClientRect() : null;
+      if (tbRect && ev.clientY <= tbRect.bottom + 8 && ev.clientX >= tbRect.left && ev.clientX <= tbRect.right) {
+        detachReady = true; targetPaneId = null; dropZone = null;
+        showPaneDropOverlay(null, null);
+        titlebar.classList.add("tab-drop-active");
+        if (hint) hint.textContent = "松开移出 Workspace 为独立标签页";
+        return;
+      }
+      detachReady = false;
+      if (titlebar) titlebar.classList.remove("tab-drop-active");
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY);
+      const targetEl = hit && hit.closest(".pane[data-pane-id]");
+      if (targetEl && targetEl.dataset.paneId !== paneId && targetEl.dataset.wsTab === tid) {
+        const zone = computeDockZone(targetEl.getBoundingClientRect(), ev.clientX, ev.clientY, true);
+        targetPaneId = targetEl.dataset.paneId;
+        dropZone = zone;
+        showPaneDropOverlay(targetEl, zone);
+        const zLbl = { left: "停靠到左侧", right: "停靠到右侧", top: "停靠到上方", bottom: "停靠到下方", center: "交换两个分屏位置" }[zone];
+        if (hint) hint.textContent = zLbl;
+      } else {
+        targetPaneId = null; dropZone = null;
+        showPaneDropOverlay(null, null);
+        if (hint) hint.textContent = "拖到其他分屏调整位置 · 拖到顶部标签栏移出";
+      }
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      document.body.classList.remove("pane-dragging");
+      paneEl.classList.remove("pane-src-dragging");
+      $(".titlebar")?.classList.remove("tab-drop-active");
+      showPaneDropOverlay(null, null);
+      if (ghost) ghost.remove();
+    };
+    const onUp = () => {
+      cleanup();
+      if (!active) return;
+      if (detachReady) A.detachPaneToTab(tid, paneId);
+      else if (targetPaneId && dropZone) A.movePaneInWorkspace(tid, paneId, targetPaneId, dropZone);
+    };
+    const onCancel = () => cleanup();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    return;
+  }
+
+  // 2) Dragging any single-host terminal tab -> drop onto another term/workspace tab OR down into active view to merge into Workspace
+  const tabEl = e.target.closest(".tab.term[data-tab-id]");
+  if (tabEl && !e.target.closest(".t-close, .tab-action")) {
+    const srcTabId = tabEl.dataset.tabId;
+    const srcTab = tabById(srcTabId);
+    if (!srcTab || srcTab.type !== "term" || !srcTab.sess) return;
+    const hasMergePeer = S.tabs.some((x) => x.id !== srcTabId && (x.type === "term" || x.type === "workspace"));
+    if (!hasMergePeer) return;
+    const startX = e.clientX, startY = e.clientY;
+    let active = false, ghost = null, mergeTabId = null, targetPaneId = null, dropZone = null;
+
+    const clearTabMergeHover = () => document.querySelectorAll(".tab.tab-merge-hover").forEach((el) => el.classList.remove("tab-merge-hover"));
+
+    const onMove = (ev) => {
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 10) return;
+        active = true;
+        _tabDragSuppress = true;
+        document.body.classList.add("pane-dragging");
+        tabEl.classList.add("tab-src-dragging");
+        ghost = document.createElement("div");
+        ghost.className = "pane-drag-ghost";
+        ghost.innerHTML = `${I("cols", "sm")} <div><b>${esc(srcTab.title)}</b><small>拖到其他终端 Tab 或画面中合并为 Workspace</small></div>`;
+        document.body.appendChild(ghost);
+      }
+      ghost.style.left = (ev.clientX + 12) + "px";
+      ghost.style.top = (ev.clientY - 16) + "px";
+      const hint = ghost.querySelector("small");
+      clearTabMergeHover();
+      mergeTabId = null; targetPaneId = null; dropZone = null;
+
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY);
+      const hoverTabEl = hit && hit.closest(".tab.term[data-tab-id]");
+      if (hoverTabEl && hoverTabEl.dataset.tabId !== srcTabId) {
+        const hoverTab = tabById(hoverTabEl.dataset.tabId);
+        if (hoverTab && (hoverTab.type === "term" || hoverTab.type === "workspace")) {
+          mergeTabId = hoverTab.id;
+          hoverTabEl.classList.add("tab-merge-hover");
+          showPaneDropOverlay(null, null);
+          if (hint) hint.textContent = hoverTab.type === "workspace" ? `松开加入「${hoverTab.title}」` : `松开与「${hoverTab.title}」合并为 Workspace`;
+          return;
+        }
+      }
+
+      const dstTab = tabById(S.activeTab);
+      if (dstTab && srcTabId !== dstTab.id && (dstTab.type === "term" || dstTab.type === "workspace")) {
+        const targetPane = hit && hit.closest(".pane[data-pane-id]");
+        const targetTerm = hit && hit.closest(".term-view[data-term-tab]");
+        const targetEl = targetPane || targetTerm;
+        if (targetEl) {
+          const zone = computeDockZone(targetEl.getBoundingClientRect(), ev.clientX, ev.clientY, false);
+          targetPaneId = targetPane ? targetPane.dataset.paneId : null;
+          dropZone = zone;
+          showPaneDropOverlay(targetEl, zone);
+          const zLbl = { left: "停靠到左侧组建 Workspace", right: "停靠到右侧组建 Workspace", top: "停靠到上方组建 Workspace", bottom: "停靠到下方组建 Workspace" }[zone];
+          if (hint) hint.textContent = zLbl;
+          return;
+        }
+      }
+      showPaneDropOverlay(null, null);
+      if (hint) hint.textContent = "拖到其他终端 Tab 或画面中合并为 Workspace";
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      document.body.classList.remove("pane-dragging");
+      tabEl.classList.remove("tab-src-dragging");
+      clearTabMergeHover();
+      showPaneDropOverlay(null, null);
+      if (ghost) ghost.remove();
+      if (active) setTimeout(() => { _tabDragSuppress = false; }, 120);
+    };
+    const onUp = () => {
+      cleanup();
+      if (!active) return;
+      if (mergeTabId) A.mergeTabIntoTab(srcTabId, mergeTabId, null, "right");
+      else if (dropZone) A.mergeTabIntoActive(srcTabId, targetPaneId, dropZone);
+    };
+    const onCancel = () => cleanup();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  }
+});
+
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (S.pal) closeModal(); else palette(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "t" && !isAndroid()) { e.preventDefault(); openNewTab(); }
+  if (e.metaKey && e.key.toLowerCase() === "d" && !isAndroid()) {
+    const cur = tabById(S.activeTab);
+    if (cur && cur.type === "term") { e.preventDefault(); A.splitTermTab(cur.id, e.shiftKey ? "v" : "h"); return; }
+    if (cur && cur.type === "workspace") { e.preventDefault(); A.splitPane(cur.id, cur.focused, e.shiftKey ? "v" : "h"); return; }
+  }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "b") {
+    const cur = tabById(S.activeTab);
+    if (cur && cur.type === "workspace") { e.preventDefault(); A.toggleBroadcast(cur.id); return; }
+  }
   if (e.key === "Escape") {
     const fsTab = S.tabs.find((t) => t.type === "remote" && t.remote && t.remote.fullscreen);
     if (fsTab && $("#modalRoot").hidden) {

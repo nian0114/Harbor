@@ -5,6 +5,8 @@ import HarborKit
 // ---------- 主窗口 ----------
 final class MainWindow: NSWindow, NSWindowDelegate {
     let strip = TabStrip()
+    let dockPreview = WorkspaceDockPreview()
+    var dockCancelled = false
     let vaultTab = VaultTab()
     let sftpTab = SFTPTab()
     let content = NSView()
@@ -173,6 +175,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         strip.tabs = tabs; select(selTab)
         ViewEntrance.fadePrevious(previous,in:content)
         (tab as? WsTab)?.ws.startPaneEntrance()
+    }
+    func appendTransferredTab(_ tab:WsTab) {
+        tabs.append(tab); tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
+        strip.tabs = tabs; select(tabs.count-1)
     }
     func ownsFeedbackSource(_ source: NSView) -> Bool {
         tabs.contains { source === $0.view || source.isDescendant(of: $0.view) }
@@ -507,6 +513,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown,event.keyCode == 53,dockPreview.superview != nil { cancelDocking(); return }
         if event.type == .keyDown, event.keyCode == 53,
            event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
            dismissTopOverlay() { return }

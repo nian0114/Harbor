@@ -11,7 +11,8 @@ class TermTab: NSObject {
     }
     var notificationTargetIDs: [UUID] { [id] }
     /// 工作区叶 id（对齐 Linux WsNode.page）——会话页在 Workspace 里的身份。
-    let wsLeafId = UUID()
+    private(set) var wsLeafId = UUID()
+    func adoptPaneIdentity(_ id: UUID) { precondition(wsLeaf == nil); wsLeafId = id }
     /// 所属工作区；nil = pinned 页或尚未入区。
     weak var wsLeaf: Workspace?
     /// pinned 页（Vault/SFTP）：不可关、strip 画图标不画 ×。

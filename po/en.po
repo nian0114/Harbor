@@ -7359,3 +7359,27 @@ msgstr "Remote desktop connected"
 
 msgid "显示与转发"
 msgstr "Display & forwarding"
+
+msgid "排除或恢复此分屏广播"
+msgstr "Exclude or rejoin this broadcast pane"
+
+msgid "键盘广播中 · %d/%d 屏"
+msgstr "Keyboard broadcast \u00b7 %d/%d panes"
+
+msgid "键盘广播：关"
+msgstr "Keyboard broadcast: off"
+
+msgid "广播中"
+msgstr "Broadcasting"
+
+msgid "已排除"
+msgstr "Excluded"
+
+msgid "选择要连接到此分屏的主机"
+msgstr "Choose a host for this pane"
+
+msgid "Local · 本机终端"
+msgstr "Local \u00b7 terminal on this Mac"
+
+msgid "新建分屏 · 选择主机"
+msgstr "New pane \u00b7 choose a host"

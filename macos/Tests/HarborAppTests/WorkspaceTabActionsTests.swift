@@ -29,7 +29,8 @@ final class WorkspaceTabActionsTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(watch)); window.update()
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
         XCTAssertEqual(right.alphaValue,1); XCTAssertEqual(left.alphaValue,0)
-        XCTAssertFalse(descendants(tab.view).contains { ["pane-close","ws-watch","ws-broadcast","ws-find"].contains($0.accessibilityIdentifier()) })
+        XCTAssertEqual(descendants(tab.view).filter { $0.accessibilityIdentifier() == "pane-close" }.count,2)
+        XCTAssertFalse(descendants(tab.view).contains { ["ws-watch","ws-broadcast","ws-find"].contains($0.accessibilityIdentifier()) })
     }
     func testPaneActionsBlockInputDuringFadeAndRapidReentryCancelsDelayedHide() throws {
         let tab = WsTab(leaves:[TermTab(title:"left",view:NSView()),TermTab(title:"right",view:NSView())])
