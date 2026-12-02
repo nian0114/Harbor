@@ -3,10 +3,27 @@ import HarborKit
 
 enum ClipboardCopy {
     static var failureMessage: String { L("复制失败，请手动选择复制") }
-    static func write(_ text: String, to pasteboard: NSPasteboard = .general) -> Bool {
+#if DEBUG
+    private(set) static var devCapturePasteboard: NSPasteboard?
+    static func beginDevCapture() {
+        endDevCapture()
+        devCapturePasteboard = NSPasteboard(name: .init("HarborCaptureCopy-" + UUID().uuidString))
+    }
+    static func endDevCapture() {
+        devCapturePasteboard?.releaseGlobally()
+        devCapturePasteboard = nil
+    }
+#endif
+    static func write(_ text: String, to pasteboard: NSPasteboard? = nil) -> Bool {
         guard !text.isEmpty else { return false }
-        pasteboard.clearContents()
-        return pasteboard.setString(text, forType: .string)
+        let destination: NSPasteboard
+#if DEBUG
+        destination = pasteboard ?? devCapturePasteboard ?? .general
+#else
+        destination = pasteboard ?? .general
+#endif
+        destination.clearContents()
+        return destination.setString(text, forType: .string)
     }
     @discardableResult
     static func publish(_ text: String?, success: String, from view: NSView,

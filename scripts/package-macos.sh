@@ -21,7 +21,8 @@ HARBOR_SERVER_FRAME_DUMP HARBOR_PFDBG \
 pal-open pal-type pal-items ws-state ws-focus-pane \
 sysnotifs notif-jump watch-test share-start share-stop \
 share-input share-regen rd-type rd-click rd-fps sleep-sim \
-assert-state tray-menu tray-count login-status devRuns"
+assert-state tray-menu tray-count login-status devRuns \
+dev-copy-fixture HarborCaptureCopy-"
 fail=0
 for s in $DEVSTRINGS; do
     if strings -a "$BIN" | grep -qF "$s"; then

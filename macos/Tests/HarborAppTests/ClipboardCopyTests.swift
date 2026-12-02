@@ -5,6 +5,42 @@ import XCTest
 @testable import Harbor
 
 final class ClipboardCopyTests: XCTestCase {
+    func testCaptureBoardReceivesRealDefaultCopyAndExplicitBoardKeepsPrecedence() throws {
+        let explicit = NSPasteboard(name: .init("HarborExplicitCopyTest-" + UUID().uuidString))
+        defer { ClipboardCopy.endDevCapture(); explicit.releaseGlobally() }
+        explicit.setString("previous explicit value", forType: .string)
+        ClipboardCopy.beginDevCapture()
+        let capture = try XCTUnwrap(ClipboardCopy.devCapturePasteboard)
+        XCTAssertNotEqual(capture.name, explicit.name)
+        XCTAssertTrue(ClipboardCopy.write("public fingerprint fixture"))
+        XCTAssertEqual(capture.string(forType: .string), "public fingerprint fixture")
+        XCTAssertEqual(explicit.string(forType: .string), "previous explicit value")
+        XCTAssertTrue(ClipboardCopy.write("explicit destination", to: explicit))
+        XCTAssertEqual(explicit.string(forType: .string), "explicit destination")
+        XCTAssertEqual(capture.string(forType: .string), "public fingerprint fixture")
+        XCTAssertFalse(ClipboardCopy.write(""))
+        XCTAssertEqual(capture.string(forType: .string), "public fingerprint fixture")
+    }
+    func testCaptureCopyUsesTheRealButtonWriterAndNewFixtureClearsOldState() throws {
+        defer { ClipboardCopy.endDevCapture() }
+        ClipboardCopy.beginDevCapture()
+        let first = try XCTUnwrap(ClipboardCopy.devCapturePasteboard)
+        let button = CopyButtonFeedback.button(id: "capture-copy-test")
+        var expiry: (() -> Void)?
+        _ = CopyButtonFeedback(button: button, duration: 1.4, value: { "SHA256:public-fixture" },
+                              schedule: { _, action in expiry = action },
+                              failure: { XCTFail("Real private pasteboard write failed") })
+        button.performClick(nil)
+        XCTAssertEqual(first.string(forType: .string), "SHA256:public-fixture")
+        XCTAssertEqual(button.titleText, L("已复制 ✓"))
+        expiry?(); XCTAssertEqual(button.titleText, L("复制"))
+        ClipboardCopy.beginDevCapture()
+        let second = try XCTUnwrap(ClipboardCopy.devCapturePasteboard)
+        XCTAssertNotEqual(second.name, first.name)
+        XCTAssertNil(second.string(forType: .string))
+        ClipboardCopy.endDevCapture()
+        XCTAssertNil(ClipboardCopy.devCapturePasteboard)
+    }
     private final class FixtureSurface: NSView {
         override func draw(_ dirtyRect: NSRect) { Theme.dyn("content").setFill(); bounds.fill() }
     }

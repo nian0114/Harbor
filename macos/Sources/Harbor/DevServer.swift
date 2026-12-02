@@ -100,6 +100,7 @@ final class DevServer {
     }
     deinit {
         for observer in menuObservers { NotificationCenter.default.removeObserver(observer) }
+        ClipboardCopy.endDevCapture()
         src?.cancel(); if fd >= 0 { close(fd) }; unlink(path)
     }
 
@@ -805,6 +806,22 @@ final class DevServer {
                     _ = hb_sync_conflict_keep_local(s, $0) }
             }
             return "RESOLVE-RESULT id=\(kv[0]) mode=\(kv[1])"
+        case "dev-copy-fixture":
+            guard ProcessInfo.processInfo.environment["HARBOR_CAPTURE_PANEL_DIR"] != nil
+            else { return "ERR capture-instance-required" }
+            switch arg {
+            case "begin":
+                ClipboardCopy.beginDevCapture()
+                return "OK isolated copy fixture"
+            case "read":
+                guard let board = ClipboardCopy.devCapturePasteboard
+                else { return "ERR no-copy-fixture" }
+                return "OK " + Data((board.string(forType: .string) ?? "").utf8).base64EncodedString()
+            case "end":
+                ClipboardCopy.endDevCapture()
+                return "OK"
+            default: return "ERR expected begin|read|end"
+            }
         case "dev-words-random":
             guard let account = win?.vaultTab.accountRef else { return "ERR account page required" }
             var entropy = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
