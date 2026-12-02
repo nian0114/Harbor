@@ -12,6 +12,10 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/HostGroupChipsTests.swift', '"全部"',
+     'short CJK glyph fixture for measuring chip borders at the wrap boundary'),
+    ('macos/Tests/HarborAppTests/SSHOnboardingTests.swift', '解析: localized TCP fixture',
+     'deliberately misleading protocol text and copied-text assertion; glyphs must follow stage codes'),
     ('macos/Tests/HarborAppTests/SingleLineFieldAlignmentTests.swift', '主机 Search 123',
      'mixed CJK/Latin editor fixture testing native line metrics and selection'),
     ('macos/Tests/HarborAppTests/SingleLineFieldAlignmentTests.swift', '搜索 Search',
