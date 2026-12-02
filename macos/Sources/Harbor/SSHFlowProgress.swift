@@ -108,6 +108,7 @@ final class SSHOnboardingProgress: NSView {
 
 private final class SSHStepNode: NSView {
     private let icon = NSImageView(), ring = CAShapeLayer(), orbit = CAShapeLayer(), surface = CALayer()
+    private let pulseRing = CAShapeLayer(), pulseHalo = CAShapeLayer(), orbitRight = CAShapeLayer()
     private let insetHighlight = CAShapeLayer(), highlightClip = CAShapeLayer()
     private var wasFailed = false, wasLit = false, wasPulse = false
     override init(frame:NSRect) {
@@ -118,9 +119,14 @@ private final class SSHStepNode: NSView {
         insetHighlight.name = "ssh-step-inset-highlight"
         insetHighlight.fillRule = .evenOdd; insetHighlight.fillColor = NSColor.white.cgColor
         insetHighlight.mask = highlightClip; surface.addSublayer(insetHighlight)
-        ring.fillColor = nil; ring.lineWidth = 2; orbit.fillColor = nil; orbit.lineWidth = 1.5
-        orbit.lineCap = .round; orbit.strokeStart = 0; orbit.strokeEnd = 0.28
-        layer?.addSublayer(ring); layer?.addSublayer(orbit); layer?.addSublayer(surface); addSubview(icon)
+        ring.name = "ssh-step-error-halo"; ring.fillColor = nil; ring.lineWidth = 6
+        pulseRing.name = "ssh-step-pulse-ring"; pulseRing.fillColor = nil; pulseRing.lineWidth = 1.5
+        pulseHalo.name = "ssh-step-pulse-halo"
+        orbit.name = "ssh-step-orbit"; orbit.fillColor = nil; orbit.lineWidth = 2
+        orbitRight.name = "ssh-step-orbit-right"; orbitRight.fillColor = nil; orbitRight.lineWidth = 2
+        orbit.addSublayer(orbitRight)
+        layer?.addSublayer(pulseHalo); layer?.addSublayer(ring); layer?.addSublayer(pulseRing)
+        layer?.addSublayer(orbit); layer?.addSublayer(surface); addSubview(icon)
     }
     convenience init() { self.init(frame:.zero) }
     required init?(coder:NSCoder) { nil }
@@ -131,6 +137,7 @@ private final class SSHStepNode: NSView {
         let oldRingColor = oldRing.strokeColor, oldRingOpacity = oldRing.opacity
         let oldHighlightOpacity = (insetHighlight.presentation() ?? insetHighlight).opacity
         let lit = model.done || model.pulse
+        let pulsing = model.pulse && !failed
         CATransaction.begin(); CATransaction.setDisableActions(true)
         surface.transform = CATransform3DIdentity
         surface.frame = bounds; surface.backgroundColor = Theme.RGBA(failed ? 0xe5484d : lit ? 0x2f7cf6 : 0x555e70).color.cgColor
@@ -143,26 +150,43 @@ private final class SSHStepNode: NSView {
         insetHighlight.path = highlight; highlightClip.path = circle
         insetHighlight.opacity = failed ? 0 : lit ? 0.24 : 0.14
         surface.shadowColor = Theme.RGBA(failed ? 0xe5484d : 0x2f7cf6).color.cgColor
-        surface.shadowOpacity = failed ? 0.3 : lit ? 0.28 : 0; surface.shadowRadius = failed ? 4 : 3; surface.shadowOffset = CGSize(width:0,height:2)
-        ring.frame = bounds; ring.path = CGPath(ellipseIn:bounds.insetBy(dx:-3,dy:-3),transform:nil)
-        ring.strokeColor = Theme.RGBA(failed ? 0xe5484d : 0x2f7cf6).color.withAlphaComponent(failed ? 0.14 : 0.55).cgColor
+        surface.shadowOpacity = failed ? 0.3 : pulsing ? 0.34 : lit ? 0.28 : 0
+        surface.shadowRadius = failed ? 4 : pulsing ? 5 : 3; surface.shadowOffset = CGSize(width:0,height:2)
+        // A spread shadow is filled underneath the surface. A 6px stroke
+        // centered on its edge leaves exactly the CSS 3px error halo outside.
+        ring.frame = bounds; ring.path = CGPath(ellipseIn:bounds,transform:nil)
+        ring.strokeColor = Theme.RGBA(0xe5484d,0.14).color.cgColor
         ring.opacity = failed ? 1 : 0
-        orbit.frame = bounds; orbit.path = CGPath(ellipseIn:bounds.insetBy(dx:-4,dy:-4),transform:nil)
-        orbit.strokeColor = Theme.RGBA(0x2f7cf6).color.cgColor; orbit.isHidden = !model.pulse || failed || !animate
+        pulseHalo.frame = bounds; pulseHalo.path = CGPath(ellipseIn:bounds.insetBy(dx:-4,dy:-4),transform:nil)
+        pulseHalo.fillColor = Theme.RGBA(0x2f7cf6,0.16).color.cgColor; pulseHalo.isHidden = !pulsing
+        pulseRing.frame = bounds; pulseRing.path = CGPath(ellipseIn:bounds.insetBy(dx:-2.25,dy:-2.25),transform:nil)
+        pulseRing.strokeColor = Theme.RGBA(0x2f7cf6,0.45).color.cgColor; pulseRing.opacity = 0
+        orbit.frame = bounds; orbitRight.frame = bounds
+        func arc(_ start:CGFloat,_ end:CGFloat) -> CGPath {
+            let path = CGMutablePath()
+            path.addArc(center:CGPoint(x:bounds.midX,y:bounds.midY),radius:bounds.width/2+4,
+                        startAngle:start,endAngle:end,clockwise:false)
+            return path
+        }
+        orbit.path = arc(.pi/4,3 * .pi/4); orbitRight.path = arc(-.pi/4,.pi/4)
+        orbit.strokeColor = Theme.RGBA(0x2f7cf6).color.cgColor
+        orbitRight.strokeColor = Theme.RGBA(0x2f7cf6,0.45).color.cgColor
+        // Reduced motion stops rotation, retaining the static border arcs.
+        orbit.isHidden = !pulsing
         icon.image = hbIcon(model.icon,size:15,tint:.white); icon.frame = NSRect(x:6.5,y:6.5,width:15,height:15)
         CATransaction.commit()
-        if model.pulse && !failed && animate {
+        if pulsing && animate {
             if orbit.animation(forKey:"ssh-step-orbit") == nil {
                 let turn = CABasicAnimation(keyPath:"transform.rotation.z"); turn.fromValue = 0; turn.toValue = Double.pi*2; turn.duration = 0.85; turn.repeatCount = .infinity
                 ViewEntrance.add(turn,to:orbit,key:"ssh-step-orbit",owner:self)
-                let grow = CABasicAnimation(keyPath:"transform"); grow.fromValue = CATransform3DIdentity; grow.toValue = ViewEntrance.transform(for:ring,scale:1.75)
+                let grow = CABasicAnimation(keyPath:"transform"); grow.fromValue = CATransform3DIdentity; grow.toValue = ViewEntrance.transform(for:pulseRing,scale:1.75)
                 let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = 0.55; fade.toValue = 0
                 let pulse = CAAnimationGroup(); pulse.animations = [grow,fade]; pulse.duration = 1.5; pulse.repeatCount = .infinity
                 pulse.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
-                ViewEntrance.add(pulse,to:ring,key:"ssh-step-ring",owner:self)
+                ViewEntrance.add(pulse,to:pulseRing,key:"ssh-step-ring",owner:self)
             }
-        } else { orbit.removeAnimation(forKey:"ssh-step-orbit"); ring.removeAnimation(forKey:"ssh-step-ring") }
-        if animate, oldColor != nil, failed != wasFailed || lit != wasLit {
+        } else { orbit.removeAnimation(forKey:"ssh-step-orbit"); pulseRing.removeAnimation(forKey:"ssh-step-ring") }
+        if animate, oldColor != nil, failed != wasFailed || lit != wasLit || model.pulse != wasPulse {
             // The complete error style waits for its node, not just the fill.
             // Capture presentation values above before cancelling the live pulse.
             let delay = failed ? Double(index)*0.045 : 0
@@ -190,12 +214,14 @@ private final class SSHStepNode: NSView {
         }
         let scale:CGFloat = model.pulse && !failed ? 1.06 : 1
         if animate, wasPulse != model.pulse {
-            let change = CABasicAnimation(keyPath:"transform"); change.fromValue = surface.presentation()?.transform ?? surface.transform
-            change.toValue = ViewEntrance.transform(for:surface,scale:scale); change.duration = 0.26
+            let change = CABasicAnimation(keyPath:"sublayerTransform"); change.fromValue = layer?.presentation()?.sublayerTransform ?? layer?.sublayerTransform
+            change.toValue = layer.map { ViewEntrance.transform(for:$0,scale:scale) }; change.duration = 0.26
             change.timingFunction = CAMediaTimingFunction(controlPoints:0.34,1.4,0.64,1)
-            ViewEntrance.add(change,to:surface,key:"ssh-step-scale",owner:self)
+            if let layer { ViewEntrance.add(change,to:layer,key:"ssh-step-scale",owner:self) }
         }
-        CATransaction.begin(); CATransaction.setDisableActions(true); surface.transform = ViewEntrance.transform(for:surface,scale:scale); CATransaction.commit()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if let layer { layer.sublayerTransform = ViewEntrance.transform(for:layer,scale:scale) }
+        CATransaction.commit()
         wasFailed = failed; wasLit = lit; wasPulse = model.pulse
     }
 }
