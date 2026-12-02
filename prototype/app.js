@@ -97,7 +97,7 @@ const S = {
     { id: "h5", name: "home-win (RDP)", user: "nian", port: 3389, type: "rdp", os: "rdp", addr: "127.0.0.1", via: "h3", group: "lab", sub: "rdp · 经由 10.87.102.179 隧道" },
     { id: "h6", name: "lab-vnc (VNC)", user: "", port: 5901, type: "vnc", os: "vnc", addr: "127.0.0.1", via: "h1", group: "lab", sub: "vnc · 经由 10.10.21.84 隧道" },
   ],
-  prefs: { theme: "harbor", fs: 13, lh: 1.5, autocomplete: false, tabMode: "auto" },
+  prefs: { appTheme: "harbor-light", theme: "harbor", font: "sf", fs: 13, lh: 1.5, autocomplete: false, tabMode: "auto" },
   filters: { hosts: "", keys: "", fwd: "", snip: "", known: "", logs: "" },
   newQuery: "",
   hostSort: "name",
@@ -370,7 +370,7 @@ function aiTask(sess, ok) {
     ? [["⠋ Analyzing repository…", 400], ["⠙ Reading 42 files, building context…", 1300], ["⠹ Planning changes (3 files)…", 2300], ["⠸ Applying edits to src/server.c …", 3400], ["⠼ Running tests: 128 passed, 0 failed", 4700], ["✔ Task completed — 3 files changed, tests green. (6.1s)", 6000]]
     : [["⠋ Building target harbor_core…", 400], ["⠙ CC src/vt.c", 1500], ["⠹ CC src/share.c", 2600], ["src/share.c:212: error: implicit declaration of 'relay_send'", 3800], ["✖ Build failed (exit code 1)", 4800]];
   steps.forEach(([t, ms], i) => later(sess, () => {
-    appendLine(sess, t, i === steps.length - 1 ? (ok ? "" : "red") : "dim");
+    appendLine(sess, t, i === steps.length - 1 ? (ok ? "ok" : "red") : "dim");
     if (i === steps.length - 1) {
       sess.busy = false;
       setInputVisible(sess, true);
@@ -2523,7 +2523,7 @@ function watchModal(sid, tabId) {
         <label class="switch"><input type="checkbox" name="opt" ${sess.watch ? "checked" : ""} onchange="A.setWatch('${sid}',this.checked)"><span class="sl"></span></label></div>
       <div class="field"><label>完成信号（任一命中即提醒）</label>
         ${[["eof", "会话/进程结束（EOF）", "最强信号"], ["osc133", "OSC 133 shell 集成", "含退出码，可区分成败"], ["ai", "AI CLI 输出预设", "Claude Code / Codex / aider / 编译 / pytest"], ["idle", "空闲启发式（输出≥10s 后静默≥5s）", "兜底信号，置信度低，默认关"]].map(([k, t, sub]) =>
-          `<div class="check-row" style="padding:7px 0;border-bottom:1px solid #f0f3f6"><div class="cr-label"><span>${t}</span><span class="cr-sub">${sub}</span></div>
+          `<div class="check-row" style="padding:7px 0;border-bottom:1px solid var(--line-soft)"><div class="cr-label"><span>${t}</span><span class="cr-sub">${sub}</span></div>
            <label class="switch green"><input type="checkbox" name="opt" ${sess.watchCfg[k] ? "checked" : ""} onchange="A.setWatchCfg('${sid}','${k}',this.checked)"><span class="sl"></span></label></div>`).join("")}
       </div>
       <div class="field"><label>自定义规则（正则，命中后需光标处于输入态）</label>
@@ -3543,33 +3543,97 @@ document.addEventListener("fullscreenchange", () => {
   }
 });
 
-/* ---------- appearance & terminal settings (FR-21) ---------- */
-const THEMES = [["harbor", "Harbor Dark"], ["ubuntu", "Ubuntu"], ["solarized", "Solarized Dark"], ["light", "Paper Light"]];
-const THEME_META = {
-  harbor: { bg: "#0a0f1e", fg: "#3fd97f", dim: "#8b96ad" },
-  ubuntu: { bg: "#300a24", fg: "#8ae234", dim: "#c0a3b8" },
-  solarized: { bg: "#002b36", fg: "#859900", dim: "#657b83" },
-  light: { bg: "#f7f9fb", fg: "#1a7f4b", dim: "#8a93a3" },
+/* ---------- appearance & terminal settings (FR-15 / FR-21) ---------- */
+const APP_THEMES = [
+  { id: "harbor-light", name: "Harbor 经典", tag: "默认 · 海港青", bar: "#18272f", tab: "#263a45", termTab: "#1a4050", termBorder: "rgba(64,196,224,.45)", side: "#f7fafb", main: "#eff4f5", card: "#ffffff", accent: "#0d7a9e", txt: "#16242c" },
+  { id: "nordic-mist", name: "极地白霜", tag: "全浅色", bar: "#e3eaf2", tab: "#ffffff", termTab: "#f2f7ff", termBorder: "rgba(37,99,235,.32)", side: "#fafcff", main: "#f3f6fa", card: "#ffffff", accent: "#2563eb", txt: "#141e30" },
+  { id: "warm-sand", name: "暖砂纸韵", tag: "暖浅色", bar: "#2a231f", tab: "#403630", termTab: "#4d3527", termBorder: "rgba(235,134,80,.42)", side: "#faf6f0", main: "#f3ede4", card: "#fffdf9", accent: "#c8622e", txt: "#26201b" },
+  { id: "midnight-slate", name: "午夜深蓝", tag: "暗色", bar: "#0c1220", tab: "#1b2640", termTab: "#172e54", termBorder: "rgba(77,150,255,.45)", side: "#0f1524", main: "#131a2b", card: "#1a2338", accent: "#3b8bff", txt: "#e7eefb" },
+  { id: "graphite-pro", name: "石墨极客", tag: "暗灰", bar: "#111216", tab: "#23252f", termTab: "#252642", termBorder: "rgba(124,131,255,.45)", side: "#131519", main: "#17191e", card: "#20232b", accent: "#6b72ff", txt: "#eceef4" },
+  { id: "forest-night", name: "松林夜色", tag: "护眼暗绿", bar: "#0b1411", tab: "#192b24", termTab: "#143629", termBorder: "rgba(52,211,153,.45)", side: "#0d1713", main: "#111d18", card: "#172720", accent: "#1eb880", txt: "#e4f2ec" },
+];
+const TERM_FONTS = {
+  sf: { label: "SF Mono / JetBrains Mono（默认）", stack: '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace' },
+  menlo: { label: "Menlo / Monaco（经典紧凑）", stack: 'Menlo, Monaco, "Cascadia Mono", Consolas, monospace' },
+  fira: { label: "Fira Code（等宽代码）", stack: '"Fira Code", "SF Mono", ui-monospace, Menlo, monospace' },
+  system: { label: "系统等宽（ui-monospace）", stack: 'ui-monospace, "Cascadia Code", "DejaVu Sans Mono", monospace' },
 };
-const swatch = (id) => THEME_META[id].fg;
+const THEMES = [
+  ["harbor", "Harbor 柔雾", "默认护眼"],
+  ["nord", "Nord 极夜", "低反差"],
+  ["catppuccin", "Catppuccin 摩卡", "柔和粉彩"],
+  ["gruvbox", "Gruvbox 暖棕", "零蓝光"],
+  ["everforest", "Everforest 森雾", "长看护眼"],
+  ["solarized", "Solarized 暗青", "等明度"],
+  ["paper-warm", "暖羊皮纸", "浅色护眼"],
+  ["light", "晨雾浅灰", "柔浅色"],
+];
+const THEME_META = {
+  harbor: { bg: "#162028", fg: "#cad6de", bright: "#e2ecef", green: "#5ec49e", dim: "#7a909e" },
+  nord: { bg: "#2e3440", fg: "#d8dee9", bright: "#eceff4", green: "#a3be8c", dim: "#7b88a1" },
+  catppuccin: { bg: "#1e1e2e", fg: "#cdd6f4", bright: "#e4e9fc", green: "#a6e3a1", dim: "#7f849c" },
+  gruvbox: { bg: "#282828", fg: "#d4be98", bright: "#ebdbb2", green: "#a9b665", dim: "#928374" },
+  everforest: { bg: "#272e33", fg: "#d3c6aa", bright: "#e4dcc8", green: "#a7c080", dim: "#859289" },
+  solarized: { bg: "#002b36", fg: "#93a1a1", bright: "#eee8d5", green: "#859900", dim: "#657b83" },
+  "paper-warm": { bg: "#fdf6e3", fg: "#586e75", bright: "#073642", green: "#5f8700", dim: "#93a1a1" },
+  light: { bg: "#f2f5f7", fg: "#334155", bright: "#0f172a", green: "#1f845a", dim: "#7c8b9c" },
+};
+const swatch = (id) => (THEME_META[id] || THEME_META.harbor).green;
 
 function applyPrefs() {
   document.documentElement.style.setProperty("--term-fs", S.prefs.fs + "px");
   document.documentElement.style.setProperty("--term-lh", String(S.prefs.lh));
+  const f = TERM_FONTS[S.prefs.font] || TERM_FONTS.sf;
+  document.documentElement.style.setProperty("--term-font", f.stack);
   document.body.dataset.termTheme = S.prefs.theme;
+  document.body.dataset.appTheme = S.prefs.appTheme || "harbor-light";
 }
 
 function settingsView() {
   const p = S.prefs;
+  const curApp = p.appTheme || "harbor-light";
   return `<div class="scroll" style="padding-top:14px">
+    <div class="panel" style="margin-bottom:14px"><h4>${I("palette")} 软件外观主题</h4><div class="p-sub">作用于整个应用界面（标题栏、侧栏、卡片、弹窗、SFTP 与移动端），与终端配色相互独立，支持 E2EE 跨端同步。</div>
+      <div class="app-theme-grid">${APP_THEMES.map((t) => `
+        <button class="app-theme-card ${curApp === t.id ? "on" : ""}" type="button" onclick="A.setPref('appTheme','${t.id}')">
+          <span class="atc-win">
+            <span class="atc-bar" style="background:${t.bar}">
+              <span class="atc-dot" style="background:#ff5f57"></span><span class="atc-dot" style="background:#febc2e"></span><span class="atc-dot" style="background:#28c840"></span>
+              <span class="atc-tab" style="background:${t.tab}"></span>
+              <span class="atc-tab-term" style="background:${t.termTab};border-color:${t.termBorder}"></span>
+            </span>
+            <span class="atc-body">
+              <span class="atc-side" style="background:${t.side}">
+                <span class="atc-sline" style="background:${t.accent};width:85%"></span>
+                <span class="atc-sline" style="background:${t.txt};width:70%;opacity:.25"></span>
+                <span class="atc-sline" style="background:${t.txt};width:78%;opacity:.25"></span>
+              </span>
+              <span class="atc-main" style="background:${t.main}">
+                <span class="atc-card" style="background:${t.card}"><span class="atc-ico" style="background:${t.accent}"></span><span class="atc-txt" style="background:${t.txt}"></span></span>
+                <span class="atc-card" style="background:${t.card}"><span class="atc-ico" style="background:#e95420"></span><span class="atc-txt" style="background:${t.txt}"></span></span>
+                <span class="atc-card" style="background:${t.card}"><span class="atc-ico" style="background:#22a06b"></span><span class="atc-txt" style="background:${t.txt}"></span></span>
+                <span class="atc-card" style="background:${t.card}"><span class="atc-ico" style="background:#f0a13a"></span><span class="atc-txt" style="background:${t.txt}"></span></span>
+              </span>
+            </span>
+          </span>
+          <span class="atc-meta"><span class="atc-name">${t.name} ${curApp === t.id ? I("check", "sm") : ""}</span><span class="atc-tag">${t.tag}</span></span>
+        </button>`).join("")}
+      </div>
+    </div>
     <div class="set-grid">
-      <div class="panel"><h4>${I("palette")} 终端主题</h4><div class="p-sub">实时应用到所有会话与分屏，经 E2EE 同步到其它设备。</div>
-        <div class="theme-grid">${THEMES.map(([id, lbl]) => { const m = THEME_META[id]; return `
-          <button class="theme-card ${p.theme === id ? "on" : ""}" onclick="A.setPref('theme','${id}')">
-            <span class="theme-prev" style="background:${m.bg}"><span style="color:${m.fg}">nian@host:~$ ai-task</span><span style="color:${m.dim}">✔ Task completed (6.1s)</span></span>
-            <span class="tc-name">${lbl} ${p.theme === id ? I("check", "sm") : ""}</span></button>`; }).join("")}
+      <div class="panel"><h4>${I("terminal")} 终端主题与排版</h4><div class="p-sub">低反差护眼调色，正文柔和不刺眼；实时应用到所有会话与分屏，经 E2EE 跨端同步。</div>
+        <div class="theme-grid">${THEMES.map(([id, lbl, tag]) => { const m = THEME_META[id]; return `
+          <button class="theme-card ${p.theme === id ? "on" : ""}" type="button" onclick="A.setPref('theme','${id}')">
+            <span class="theme-prev" style="background:${m.bg}">
+              <span><span style="color:${m.green}">nian@host:~$</span> <span style="color:${m.bright}">ai-task</span></span>
+              <span style="color:${m.fg}">Reading 42 files · src/vt.c</span>
+              <span style="color:${m.green}">✔ Task completed (6.1s)</span>
+            </span>
+            <span class="tc-meta"><span class="tc-name">${lbl} ${p.theme === id ? I("check", "sm") : ""}</span><span class="tc-tag">${tag}</span></span></button>`; }).join("")}
         </div>
-        <div class="field" style="margin-top:16px"><label for="tabMode">标签栏显示</label>
+        <div class="field" style="margin-top:16px"><label for="termFont">终端字体</label>
+          <select id="termFont" name="termFont" onchange="A.setPref('font',this.value)">${Object.entries(TERM_FONTS).map(([id, f]) => `<option value="${id}" ${(p.font || "sf") === id ? "selected" : ""}>${f.label}</option>`).join("")}</select></div>
+        <div class="field" style="margin-top:12px"><label for="tabMode">标签栏显示</label>
           <select id="tabMode" name="tabMode" aria-describedby="tabModeHint" onchange="A.setTabMode(this.value)">${Object.entries(TAB_MODE_LABELS).map(([mode, label]) => `<option value="${mode}" ${p.tabMode === mode ? "selected" : ""}>${label}</option>`).join("")}</select>
           <div class="cr-sub" id="tabModeHint" style="margin-top:6px">Vault / SFTP 在多标签时始终缩为图标，其余标签按此策略显示。</div></div>
         <div class="slider-row"><label>字号 <b id="fsVal">${p.fs} px</b></label>
@@ -3580,19 +3644,20 @@ function settingsView() {
           <label class="switch green"><input type="checkbox" name="opt" ${p.autocomplete ? "checked" : ""} onchange="A.setPref('autocomplete',this.checked)"><span class="sl"></span></label></div>
         <div style="margin-top:16px"><button class="btn sm" onclick="A.resetPrefs()">${I("refresh", "sm")} 恢复默认</button></div>
       </div>
-      <div class="panel"><h4>${I("terminal")} 实时预览</h4><div class="p-sub">拖动左侧滑杆 / 切换主题，立即生效。</div>
+      <div class="panel"><h4>${I("terminal")} 实时预览</h4><div class="p-sub">拖动左侧滑杆 / 切换终端主题与字体，立即生效。</div>
         <div class="term-view pref-preview">
           <div class="term-toolbar"><span class="tt-title">${I("ubuntu")} ssh nian@10.88.2.11</span><div class="spacer"></div><button class="tbtn on">${I("eye")} 监控 开</button></div>
           <div class="term-scroll">
-            <div class="term-line dim">Welcome to Ubuntu 24.04.4 LTS</div>
-            <div class="term-line white">nian@10.88.2.11:~$ ai-task</div>
-            <div class="term-line dim">⠸ Applying edits to src/server.c …</div>
-            <div class="term-line">✔ Task completed — 3 files changed, tests green.</div>
-            <div class="term-inputline"><span class="term-prompt">nian@10.88.2.11:~$ </span><span class="rcur" style="color:var(--t-green,#3fd97f)">█</span></div>
+            <div class="term-line dim">Welcome to Ubuntu 24.04.4 LTS (GNU/Linux 7.0.0 x86_64)</div>
+            <div class="term-line"><span class="term-prompt">nian@10.88.2.11:~$ </span><span class="term-line white" style="display:inline">ai-task</span></div>
+            <div class="term-line">projects/  deploy/  src/server.c  docker-compose.yml</div>
+            <div class="term-line dim">⠸ Applying edits to src/server.c · 128 tests passed</div>
+            <div class="term-line ok">✔ Task completed — 3 files changed, tests green. (6.1s)</div>
+            <div class="term-inputline"><span class="term-prompt">nian@10.88.2.11:~$ </span><span class="rcur" style="color:var(--t-green,#5ec49e)">█</span></div>
           </div>
           <div class="term-status"><span class="ok">● 已连接</span><span>xterm-256color</span><span style="margin-left:auto">scrollback 10,000 行</span></div>
         </div>
-        <div class="hintbox" style="margin-top:12px">外观设置属于同步范围「外观与设置」（FR-11）；字号 / 行距 / 主题在 macOS · Linux · Android 三端一致。</div>
+        <div class="hintbox" style="margin-top:12px">外观设置属于同步范围「外观与设置」（FR-11）；字号 / 行距 / 字体 / 主题在 macOS · Linux · Android 三端一致。</div>
       </div>
     </div></div>`;
 }
@@ -4266,7 +4331,7 @@ Object.assign(A, {
     renderKeepFocus();
   },
   resetPrefs() {
-    S.prefs = { theme: "harbor", fs: 13, lh: 1.5, autocomplete: false, tabMode: "auto" };
+    S.prefs = { appTheme: "harbor-light", theme: "harbor", font: "sf", fs: 13, lh: 1.5, autocomplete: false, tabMode: "auto" };
     applyPrefs(); render();
     toastInfo("外观已恢复默认");
   },

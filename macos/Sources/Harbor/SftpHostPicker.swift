@@ -162,9 +162,9 @@ final class SftpPickerSearch: ModalFieldBox {
     override init(frame: NSRect) {
         super.init(frame: frame)
         focusCornerRadius = 0; focusRingAlpha = 0; layer?.borderWidth = 0
-        count.font = .systemFont(ofSize: 11.5, weight: .semibold); count.hbText = "text3"; count.alignment = .center
+        count.font = .systemFont(ofSize: 11.5, weight: .semibold); count.hbText = "text2"; count.alignment = .center
         countBox.wantsLayer = true; countBox.layer?.cornerRadius = 10
-        countBox.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xe4e8ed)).color.cgColor }
+        countBox.layer?.hbBg = "btn"
         countBox.addSubview(count)
         clear.toolTip = L("清除过滤"); clear.setAccessibilityLabel(L("清除过滤"))
         icon.image = hbIcon("search",size:18,tint:Theme.dyn("text3"))
@@ -250,8 +250,8 @@ final class SftpHostRow: NSButton {
         subtitle.font = .systemFont(ofSize:11); subtitle.hbText = "text3"
         for label in [name,subtitle,groupBadge] { label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines = 1 }
         groupBadge.font = .systemFont(ofSize:10.5,weight:.semibold); groupBadge.alignment = .center
-        groupBadge.textColor = Theme.blue.color; tagBox.wantsLayer = true; tagBox.layer?.cornerRadius = 6
-        tagBox.layer?.hbBgResolver = { Theme.isDark ? Theme.dyn("subtle").cgColor : Theme.RGBA(0xe8f0fe).color.cgColor }
+        groupBadge.hbText = "bluePillFg"; tagBox.wantsLayer = true; tagBox.layer?.cornerRadius = 6
+        tagBox.layer?.hbBg = "bluePillBg"
         tagBox.isHidden = target.group.isEmpty; tagBox.addSubview(groupBadge)
         [tile,name,subtitle,tagBox].forEach { addSubview($0) }
         setAccessibilityLabel([target.name,target.subtitle,target.group].filter { !$0.isEmpty }.joined(separator:" · "))

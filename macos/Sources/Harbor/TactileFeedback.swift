@@ -214,6 +214,7 @@ extension HostCard:TactileTarget { var tactileStyle:TactileStyle { .hostCard } }
 extension SnippetCard:TactileTarget { var tactileStyle:TactileStyle { .snippetCard } }
 extension HostGroupChip:TactileTarget {}
 extension HostModeButton:TactileTarget {}
+extension AppearanceAppThemeButton:TactileTarget { var tactileStyle:TactileStyle { .card } }
 extension AppearanceThemeButton:TactileTarget { var tactileStyle:TactileStyle { .card } }
 extension ModalCloseButton:TactileTarget { var tactileStyle:TactileStyle { .icon } }
 extension VMenuItem:TactileTarget { var tactileStyle:TactileStyle { .row } }

@@ -1219,13 +1219,17 @@ static void t_e2e(void)
         hb_obj_set_int(sa_obj, "font_size", 13);
         hb_obj_set_int(sa_obj, "keep_connected", 1);
         hb_obj_set_int(sa_obj, "option_meta", 1);
-        hb_obj_set_str(sa_obj, "theme", "dark");
+        hb_obj_set_str(sa_obj, "theme", "nord");
+        hb_obj_set_str(sa_obj, "app_theme", "forest-night");
+        hb_obj_set_str(sa_obj, "ui_theme", "system");
         CHECK_EQ_INT(hb_vault_put(va, sa_obj), HB_OK);
         sb_obj = hb_obj_new_with_id("settings", "settings");
         hb_obj_set_int(sb_obj, "font_size", 15);
         hb_obj_set_int(sb_obj, "keep_connected", 0);
         hb_obj_set_int(sb_obj, "option_meta", 0);
-        hb_obj_set_str(sb_obj, "theme", "dark");
+        hb_obj_set_str(sb_obj, "theme", "catppuccin");
+        hb_obj_set_str(sb_obj, "app_theme", "nordic-mist");
+        hb_obj_set_str(sb_obj, "ui_theme", "light");
         CHECK_EQ_INT(hb_vault_put(vb, sb_obj), HB_OK);
         converge(sa, sb, &fs);
         /* font_size 各保本地值（不收敛） */
@@ -1240,6 +1244,10 @@ static void t_e2e(void)
         /* theme 同步 */
         CHECK_EQ_STR(fstr(va, "settings", "theme"), fstr(vb, "settings", "theme"));
         CHECK(fstr(va, "settings", "theme")[0] != 0);
+        CHECK_EQ_STR(fstr(va, "settings", "app_theme"), fstr(vb, "settings", "app_theme"));
+        CHECK(fstr(va, "settings", "app_theme")[0] != 0);
+        CHECK_EQ_STR(fstr(va, "settings", "ui_theme"), fstr(vb, "settings", "ui_theme"));
+        CHECK(fstr(va, "settings", "ui_theme")[0] != 0);
         hb_obj_free(sa_obj);
         hb_obj_free(sb_obj);
     }

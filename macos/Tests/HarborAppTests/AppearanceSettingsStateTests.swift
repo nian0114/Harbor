@@ -38,7 +38,7 @@ final class AppearanceSettingsStateTests: XCTestCase {
     }
     func testRestyledPopupsAndSwitchesStillWriteTheirOriginalPreferences() throws {
         let page = AppearancePanel()
-        for (id, key, index, value) in [("appearance-font-family", "font_family", 2, "Monaco"),
+        for (id, key, index, value) in [("appearance-font-family", "font_family", 4, "Monaco"),
                                         ("appearance-cursor-style", "cursor_style", 2, "2")] {
             let popup = try control(id, in: page, as: NSPopUpButton.self)
             popup.selectItem(at: index); popup.sendAction(popup.action, to: popup.target)

@@ -1518,11 +1518,16 @@ hb_err hb_vault_settings(hb_vault *v, hb_obj **out)
         return HB_ERR_NOMEM;
     hb_obj_set_str(o, "theme", "harbor");
     hb_obj_set_str(o, "ui_theme", "light");
+    hb_obj_set_str(o, "app_theme", "harbor-light");
     hb_obj_set_str(o, "language", "system");
     hb_obj_set_int(o, "font_size", 13);
     hb_obj_set_double(o, "line_height", 1.5);
     hb_obj_set_bool(o, "autocomplete", false);
+#ifdef __APPLE__
+    hb_obj_set_str(o, "font_family", "SF Mono");
+#else
     hb_obj_set_str(o, "font_family", "Monospace");
+#endif
     hb_obj_set_int(o, "scrollback", 10000);
     hb_obj_set_bool(o, "close_to_tray", true);
     hb_obj_set_str(o, "notify_body", "full");

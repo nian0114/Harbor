@@ -1666,7 +1666,7 @@ final class DevServer {
         guard kv.count == 2 else { return "ERR set-args" }
         Vault.shared.setSetting(String(kv[0]), String(kv[1]))
         win?.applySettings()
-        if kv[0] == "ui_theme" { (NSApp.delegate as? App)?.applyTheme() }
+        if kv[0] == "ui_theme" || kv[0] == "app_theme" { (NSApp.delegate as? App)?.applyTheme() }
         if kv[0] == "language" {
             let choice = Lang.Choice.parse(String(kv[1]))
             Vault.shared.setSetting("language", choice.rawValue)

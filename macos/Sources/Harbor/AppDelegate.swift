@@ -97,6 +97,7 @@ final class App: NSObject, NSApplicationDelegate {
         defer { applyingAppearance = false }
         let m = Vault.shared.setting("ui_theme") ?? "light"
         Theme.mode = Theme.Mode(rawValue: m) ?? .light
+        Theme.appThemeID = AppTheme.for(Vault.shared.setting("app_theme")).id
         switch Theme.mode {
         case .light:
             if NSApp.appearance?.name != .aqua { NSApp.appearance = NSAppearance(named:.aqua) }
@@ -107,6 +108,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         Theme.reapply()
         for w in NSApp.windows { markDirty(w.contentView) }
+        NotificationCenter.default.post(name:.init("hb.app.theme"),object:nil)
     }
     private func markDirty(_ v: NSView?) {
         guard let v else { return }

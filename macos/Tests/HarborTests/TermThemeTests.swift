@@ -4,7 +4,7 @@ import CoreGraphics
 
 final class TermThemeTests: XCTestCase {
     func testIds() {
-        XCTAssertEqual(TermTheme.all.count, 4)
+        XCTAssertEqual(TermTheme.all.count, 8)
         XCTAssertEqual(TermTheme.for("ubuntu").id, "ubuntu")
         XCTAssertEqual(TermTheme.for("nope").id, "harbor")
         XCTAssertEqual(TermTheme.for(nil).id, "harbor")
@@ -12,7 +12,7 @@ final class TermThemeTests: XCTestCase {
     func testAnsi() {
         let t = TermTheme.for("ubuntu")
         XCTAssertEqual(t.ansi.count, 16)
-        XCTAssertEqual(t.ansi[1], Theme.RGBA(0xcc0000))
+        XCTAssertEqual(t.ansi[1], Theme.RGBA(0xe07676))
     }
     func testIndexed() {
         let t = TermTheme.for("harbor")

@@ -11,6 +11,7 @@ class TitlebarIconButton: NSButton {
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
         layer?.cornerRadius = 7
+        layer?.hbBgResolver = { [weak self] in self?.restyle();return self?.layer?.backgroundColor }
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner: self,userInfo: nil))
     }
@@ -26,7 +27,7 @@ class TitlebarIconButton: NSButton {
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
     private func restyle() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.backgroundColor = hovered && isEnabled ? NSColor.white.withAlphaComponent(0.08).cgColor : nil
+        layer?.backgroundColor = hovered && isEnabled ? (Theme.appThemeID == nil ? NSColor.white.withAlphaComponent(0.08) : Theme.c("titlebarHoverStrong").color).cgColor : nil
         CATransaction.commit()
     }
 }

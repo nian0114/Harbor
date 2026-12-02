@@ -1,11 +1,12 @@
 import AppKit
 import CHarbor
+import HarborKit
 
 /// Shared startup/preview defaults. Reading preferences must not migrate or
 /// overwrite an existing font choice or a legacy line-height value.
 struct TerminalPreferences {
     static let systemFont = "system"
-    static let defaultFont = systemFont
+    static let defaultFont = "SF Mono"
     static let defaultSize: CGFloat = 13
     static let defaultLineHeight: CGFloat = 1.5
     let fontName: String
@@ -21,7 +22,7 @@ struct TerminalPreferences {
 
     init(setting: (String) -> String?) {
         let storedFont = setting("font_family") ?? Self.defaultFont
-        fontName = ["monospace", "ui-monospace"].contains(storedFont.lowercased()) ? Self.defaultFont : storedFont
+        fontName = ["monospace", "ui-monospace"].contains(storedFont.lowercased()) ? Self.systemFont : storedFont
         func positive(_ key: String, fallback: CGFloat) -> CGFloat {
             guard let raw = setting(key), let value = Double(raw), value.isFinite, value > 0 else { return fallback }
             return CGFloat(value)
@@ -39,7 +40,17 @@ struct TerminalPreferences {
         return number.isFinite ? String(number) : nil
     }
 
-    /// Publish all four reset values in one Vault write; a failed write must
+    static func setAppTheme(_ id:String, mode:Theme.Mode, in vault:OpaquePointer?) -> Bool {
+        guard let vault else { return false }
+        var object:OpaquePointer?
+        guard hb_vault_settings(vault,&object) == HB_OK,let object else { return false }
+        defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"app_theme",AppTheme.for(id).id)
+        hb_obj_set_str(object,"ui_theme",mode.rawValue)
+        return hb_vault_put(vault,object) == HB_OK
+    }
+
+    /// Publish all reset values in one Vault write; a failed write must
     /// leave the previous preferences and the live terminal appearance intact.
     static func reset(in vault: OpaquePointer?) -> Bool {
         guard let vault else { return false }
@@ -47,6 +58,9 @@ struct TerminalPreferences {
         guard hb_vault_settings(vault, &object) == HB_OK, let object else { return false }
         defer { hb_obj_free(object) }
         hb_obj_set_str(object, "theme", "harbor")
+        hb_obj_set_str(object, "app_theme", "harbor-light")
+        hb_obj_set_str(object, "ui_theme", "light")
+        hb_obj_set_str(object, "font_family", Self.defaultFont)
         hb_obj_set_int(object, "font_size", 13)
         hb_obj_set_double(object, "line_height", 1.5)
         hb_obj_set_bool(object, "autocomplete", false)

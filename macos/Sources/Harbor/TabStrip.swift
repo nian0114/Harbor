@@ -69,19 +69,23 @@ final class TabStrip: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true; layer?.hbBg = "titlebar"
+        layer?.hbBgResolver = { [weak self] in
+            self?.newButton.contentTintColor=Theme.titlebarText.color
+            return Theme.titlebar.color.cgColor
+        }
         setAccessibilityIdentifier("tab-strip")
         addSubview(pinned); addSubview(scrolling)
         for (button, icon, id, label, action) in [
             (newButton, "plus", "tab-new", L("新建标签页"), #selector(newTab)),
             (overflowButton, "chevron-d", "tab-overflow", L("所有会话标签页"), #selector(showOverflow))] {
-            button.image = hbIcon(icon, size: 17, tint: Theme.titlebarText.color)
+            button.image = hbIcon(icon, size: 17, tint: Theme.dyn("titlebarText"))
             button.imagePosition = .imageOnly
             button.setAccessibilityIdentifier(id); button.setAccessibilityLabel(label); button.toolTip = label
             button.target = self; button.action = action; addSubview(button)
         }
         newButton.image = nil; newButton.title = "+"
         newButton.font = NSFont(name: "Arial", size: 19) ?? .systemFont(ofSize: 19)
-        newButton.contentTintColor = Theme.titlebarText.color; newButton.imagePosition = .noImage
+        newButton.contentTintColor = Theme.dyn("titlebarText"); newButton.imagePosition = .noImage
         overflowButton.isHidden = true
         observer = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, note.object as? NSWindow === self.window else { return }
@@ -268,13 +272,13 @@ final class TabCell: NSButton, TactileTarget {
     private lazy var colorMotion = ControlColorMotion(in:self)
     private var restingBackground: NSColor {
         selected ? (terminal ? Theme.tabTermBg.color : Theme.titlebarTab.color)
-            : hovering ? NSColor.white.withAlphaComponent(0.06) : .clear
+            : hovering ? (Theme.appThemeID == nil ? Theme.RGBA(0xffffff,0.06) : Theme.c("titlebarHover")).color : .clear
     }
     private var restingForeground: NSColor {
-        selected && terminal ? Theme.tabTermFg.color : Theme.titlebarText.color
+        selected ? (terminal ? Theme.tabTermFg.color : (Theme.appThemeID == nil ? Theme.titlebarText : Theme.c("titlebarTabText")).color) : Theme.titlebarText.color
     }
     private var restingBorder: NSColor {
-        selected && !terminal ? NSColor.white.withAlphaComponent(0.08) : .clear
+        selected ? (terminal ? Theme.tabTermLine.color : (Theme.appThemeID == nil ? Theme.RGBA(0xffffff,0.08) : Theme.c("titlebarTabBorder")).color) : .clear
     }
     var displayedColors: [NSColor] {
         colorMotion.colors.isEmpty ? [restingBackground,restingForeground,restingBorder] : colorMotion.colors
@@ -405,7 +409,7 @@ final class TabCell: NSButton, TactileTarget {
         colors[2].setStroke(); path.lineWidth = 1; path.stroke()
         let fg = colors[1]
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
-        hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:fg.withAlphaComponent(0.9)).draw(in:item.icon)
+        hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:(selected && terminal && Theme.appThemeID != nil ? Theme.c("tabTermIcon").color : fg).withAlphaComponent(0.9)).draw(in:item.icon)
         if !collapsed {
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
             (tab.title as NSString).draw(in:item.title,withAttributes:[.font:TabStrip.titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
@@ -470,9 +474,13 @@ private final class SessionTabButton: NSButton, TactileTarget {
     override func mouseEntered(with event:NSEvent) { hovering = true; restyle(animated:true) }
     override func mouseExited(with event:NSEvent) { hovering = false; restyle(animated:true) }
     private func restyle(animated:Bool) {
-        let background = shared ? Theme.RGBA(0x1d4d7d,0.55).color : on ? Theme.RGBA(0x1f5c33,0.55).color : hovering ? NSColor.white.withAlphaComponent(0.1) : .clear
+        let skin=Theme.resolvedAppTheme
+        let background = shared ? (skin?.color("bar-share-bg").color ?? Theme.RGBA(0x1d4d7d,0.55).color)
+            : on ? (skin?.color("bar-ok-bg").color ?? Theme.RGBA(0x1f5c33,0.55).color)
+            : hovering ? (skin?.color("titlebarHoverStrong").color ?? NSColor.white.withAlphaComponent(0.1)) : .clear
         let base = accessibilityIdentifier().hasPrefix("tab-sftp-reset-") ? Theme.titlebarText : Theme.tabTermFg
-        let color = shared ? Theme.RGBA(0x6cb8ff).color : on ? Theme.RGBA(0x7fe0a3).color : base.color.withAlphaComponent(hovering ? 1 : 0.72)
+        let color = shared ? (skin?.color("bar-share-fg").color ?? Theme.RGBA(0x6cb8ff).color)
+            : on ? (skin?.color("bar-ok-fg").color ?? Theme.RGBA(0x7fe0a3).color) : base.color.withAlphaComponent(hovering ? 1 : 0.72)
         colorMotion.set([background,color],animated:animated); needsDisplay = true
     }
     override func draw(_ dirtyRect:NSRect) {

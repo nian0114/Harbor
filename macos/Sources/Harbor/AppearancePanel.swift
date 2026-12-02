@@ -24,12 +24,17 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let tabMode = NSPopUpButton()
     private let autoSw = VSwitch(frame: .zero)
     private var themes: [NSButton] = []
+    private var appThemes:[AppearanceAppThemeButton] = []
+    private var uiThemeControl:NSPopUpButton?
+    private var fontControl:NSPopUpButton?
+    private var appThemeObserver:NSObjectProtocol?
     var onChange: (() -> Void)?
     init() {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.hbBg = "content"
         buildLayout()
+        appThemeObserver=NotificationCenter.default.addObserver(forName:.init("hb.app.theme"),object:nil,queue:.main) { [weak self] _ in self?.refreshPreview() }
     }
 
     private func buildLayout() {
@@ -48,6 +53,16 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         content.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = content
         content.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
+
+        let appPanel = VPanel()
+        appPanel.append(vPanelTitle(L("软件外观主题"),icon:"palette"))
+        appPanel.append(vPanelSubtitle(L("作用于整个应用界面，与终端配色独立，经 E2EE 同步。")))
+        appThemes = AppTheme.all.map { skin in
+            let button=AppearanceAppThemeButton(skin:skin);button.target=self;button.action=#selector(selectAppTheme(_:));return button
+        }
+        appPanel.append(AppearanceAppThemeGrid(buttons:appThemes))
+        appPanel.translatesAutoresizingMaskIntoConstraints=false; content.addArrangedSubview(appPanel)
+        appPanel.widthAnchor.constraint(equalTo:content.widthAnchor,constant:-36).isActive=true
 
         let choices = VPanel()
         choices.append(vPanelTitle(L("终端主题"), icon: "palette"))
@@ -155,6 +170,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
                 OperationFeedback.show(SftpToast(text: L("恢复默认失败，请重试"), kind: .err), from: self)
                 return
             }
+            (NSApp.delegate as? App)?.applyTheme()
             self.refreshPreview()
             self.onChange?()
             OperationFeedback.show(SftpToast(text: L("外观已恢复默认")), from: self)
@@ -237,7 +253,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             previewStatus.widthAnchor.constraint(equalTo: pstack.widthAnchor),
         ])
         preview.append(previewWrap)
-        preview.append(vHintBox(L("外观设置属于同步范围「外观与设置」（FR-11）；字号 / 行距 / 主题在 macOS · Linux · Android 三端一致。")))
+        preview.append(vHintBox(L("应用皮肤与终端配色会端到端加密同步；字体、字号和行距仅保存在本机。")))
         let panels = VPanelColumns(left: choices, right: preview)
         let more = VPanel()
         more.append(vPanelTitle(L("外观与终端"), icon: "palette"))
@@ -267,16 +283,30 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     }
 
     deinit {
+        if let appThemeObserver { NotificationCenter.default.removeObserver(appThemeObserver) }
         if let vt = terminal.extVt {
             terminal.extVt = nil
             hb_vt_free(vt)
         }
     }
 
+    @objc private func selectAppTheme(_ sender:AppearanceAppThemeButton) {
+        let mode:Theme.Mode = sender.skin.isDark ? .dark : .light
+        guard TerminalPreferences.setAppTheme(sender.skin.id,mode:mode,in:v.vault) else {
+            OperationFeedback.show(SftpToast(text:L("保存外观失败，请重试"),kind:.err),from:self);refreshPreview();return
+        }
+        (NSApp.delegate as? App)?.applyTheme();refreshPreview();onChange?()
+    }
     private func refreshPreview() {
+        let mode=Theme.Mode(rawValue:v.setting("ui_theme") ?? "light") ?? .light
+        let skin=AppTheme.for(v.setting("app_theme"))
+        let selected=mode == .system ? (Theme.resolvedAppTheme ?? skin) : skin.variant(dark:mode == .dark)
+        for button in appThemes { button.state=button.skin.id == selected.id ? .on : .off }
+        uiThemeControl?.selectItem(at:[Theme.Mode.light,.dark,.system].firstIndex(of:mode) ?? 0)
         tabMode.selectItem(at: TabDisplayMode.allCases.firstIndex(of: TabDisplayMode(setting: v.setting("tab_mode"))) ?? 1)
         let theme = TermTheme.for(v.setting("theme"))
         let preferences = TerminalPreferences(setting: v.setting)
+        fontControl?.selectItem(at:fontControl?.itemArray.firstIndex { $0.representedObject as? String == preferences.fontName } ?? 0)
         terminal.fontName = preferences.fontName
         terminal.fontSize = preferences.fontSize
         terminal.lineHeight = preferences.lineHeight
@@ -361,7 +391,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             control.heightAnchor.constraint(equalToConstant: 22).isActive = true
             settings.append(row); return control
         }
-        let uiTheme = NSPopUpButton(); uiTheme.tag = 3
+        let uiTheme = NSPopUpButton(); uiTheme.tag = 3; uiThemeControl=uiTheme
         uiTheme.setAccessibilityIdentifier("appearance-ui-theme")
         uiTheme.addItems(withTitles: [L("浅色"), L("深色"), L("跟随系统")])
         uiTheme.selectItem(at: ["light", "dark", "system"].firstIndex(of: v.setting("ui_theme") ?? "light") ?? 0)
@@ -382,10 +412,10 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         updateLangRestartVisibility()
         settings.append(VPanelColumns(left: group(L("界面主题"), uiTheme), right: language))
 
-        let fonts = NSPopUpButton(); fonts.setAccessibilityIdentifier("appearance-font-family")
+        let fonts = NSPopUpButton(); fontControl=fonts; fonts.setAccessibilityIdentifier("appearance-font-family")
         fonts.addItem(withTitle:L("系统默认（等宽）"))
         fonts.lastItem?.representedObject = TerminalPreferences.systemFont
-        fonts.addItems(withTitles: ["Menlo", "Monaco", "SF Mono", "Courier New"])
+        fonts.addItems(withTitles: ["SF Mono", "JetBrains Mono", "Menlo", "Monaco", "Fira Code", "Courier New"])
         for item in fonts.itemArray.dropFirst() { item.representedObject = item.title }
         let font = TerminalPreferences(setting: v.setting).fontName
         if !fonts.itemArray.contains(where: { $0.representedObject as? String == font }) {
@@ -521,8 +551,11 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             case 3:
                 let th = ["light","dark","system"][max(0,
                     p.indexOfSelectedItem)]
-                v.setSetting("ui_theme", th)
-                (NSApp.delegate as? App)?.applyTheme()
+                let mode=Theme.Mode(rawValue:th) ?? .light
+                let skin=AppTheme.for(v.setting("app_theme"))
+                let id=mode == .system ? skin.id : skin.variant(dark:mode == .dark).id
+                guard TerminalPreferences.setAppTheme(id,mode:mode,in:v.vault) else { return }
+                (NSApp.delegate as? App)?.applyTheme(); refreshPreview()
             case 4:
                 let choices = Lang.Choice.allCases
                 let idx = max(0, min(choices.count - 1, p.indexOfSelectedItem))

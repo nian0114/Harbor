@@ -353,7 +353,7 @@ final class HostRowView: NSTableRowView {
     override func mouseExited(with e: NSEvent) { hovered = false }
     override func drawBackground(in dirtyRect: NSRect) {
         if hostDragging || hovered {
-            (hostDragging ? Theme.RGBA(0xeef5ff).color : Theme.dyn("rowHover")).setFill()
+            (hostDragging ? Theme.bluePillBg.color : Theme.dyn("rowHover")).setFill()
             dirtyRect.fill()
         }
     }
@@ -1513,7 +1513,7 @@ final class HostCard: NSView {
     }
     private func updateStyle() {
         let hot=hovered
-        layer?.hbBgResolver = { [weak self] in self?.hostDragging == true ? Theme.RGBA(0x2f7cf6,0.06).color.cgColor : Theme.dyn("card").cgColor }
+        layer?.hbBgResolver = { [weak self] in self?.hostDragging == true ? Theme.blue.color.withAlphaComponent(0.06).cgColor : Theme.dyn("card").cgColor }
         layer?.hbBorderResolver={ [weak self] in (self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.RGBA(0,0)).color.cgColor }
         let shadow=NSShadow()
         shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
