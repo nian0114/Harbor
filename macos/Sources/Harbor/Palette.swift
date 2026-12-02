@@ -77,6 +77,7 @@ final class Palette: NSView, NSTextFieldDelegate {
         panel.wantsLayer = true
         panel.layer?.hbBg = "card"
         panel.layer?.cornerRadius = 14
+        panel.layer?.borderWidth = 1; panel.layer?.hbBorder = "overlayBorder"
         if #available(macOS 14, *) { panel.clipsToBounds = false }
         panel.layer?.masksToBounds = false
         // AppKit resets backing-layer shadowOpacity from NSView.shadow when

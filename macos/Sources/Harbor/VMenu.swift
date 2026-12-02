@@ -59,6 +59,7 @@ final class VMenuPanel: NSView {
         wantsLayer = true
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false; layer?.cornerRadius = 10; layer?.hbBg = "card"
+        layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
         // NSView.shadow survives AppKit replacing/updating the backing layer.
         let shadow = NSShadow()
         shadow.shadowColor = Theme.RGBA(0x141e37, 0.22).color

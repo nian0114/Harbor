@@ -4,6 +4,41 @@ import HarborKit
 @testable import Harbor
 
 final class VMenuLayoutTests: XCTestCase {
+    func testExistingOverlayBordersRefreshAcrossAllSkinsWithoutLosingQueryFocusOrNotifications() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let palette = Palette(frame: window.contentView!.bounds)
+        window.contentView!.addSubview(palette)
+        let field = try XCTUnwrap(descendants(palette).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "pal-field" })
+        field.stringValue = "Retained query"; window.makeFirstResponder(field)
+        let focus = window.firstResponder
+        let box = try XCTUnwrap(descendants(palette).first { $0.accessibilityIdentifier() == "palette-panel" })
+        var actions = 0
+        let menu = VMenuPanel(entries: [VMenuEntry("Fixture", fire: { actions += 1 })])
+        let center = NotifyCenter(system: NoopSystemNotifier())
+        let notice = center.post(kind: "info", title: "Fixture", body: "Retained notification", targetID: nil)
+        let notifications = NotifyPanel(center: center), split = SSHFlowMenuSurface()
+        let modal = HModal(title: "Fixture")
+        for view in [menu as NSView, notifications, split, modal] { window.contentView!.addSubview(view) }
+        window.contentView!.layoutSubtreeIfNeeded()
+        let overlays = [(menu as NSView, CGFloat(10)), (box, CGFloat(14)), (notifications, CGFloat(12)), (split, CGFloat(10)), (modal, CGFloat(14))]
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            for (view, radius) in overlays {
+                XCTAssertEqual(view.layer?.borderWidth, 1)
+                XCTAssertEqual(view.layer?.borderColor, skin.color("overlay-border").color.cgColor)
+                XCTAssertEqual(view.layer?.cornerRadius, radius)
+                XCTAssertEqual(view.layer?.masksToBounds, view === modal)
+            }
+            XCTAssertEqual(field.stringValue, "Retained query")
+            XCTAssertTrue(window.firstResponder === focus)
+            XCTAssertEqual(center.items.map(\.id), [notice]); XCTAssertTrue(center.items[0].unread)
+            XCTAssertEqual(actions, 0)
+        }
+    }
     private final class FlippedRoot: NSView { override var isFlipped: Bool { true } }
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }

@@ -635,6 +635,7 @@ final class HModal: NSView {
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
         layer?.hbBg = "card"
+        layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
 
         // .modal-head
         headRow.orientation = .horizontal

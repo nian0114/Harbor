@@ -105,6 +105,7 @@ final class NotifyPanel: NSView {
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.hbBg = "card"
         layer?.cornerRadius = 12
+        layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
         layer?.masksToBounds = false
         let shadow = NSShadow()
         shadow.shadowColor = Theme.RGBA(0x141e37, 0.28).color
