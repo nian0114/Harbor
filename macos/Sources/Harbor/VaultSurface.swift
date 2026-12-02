@@ -29,6 +29,11 @@ class VCardSurface: NSView {
         contentSurface.layer?.cornerRadius = 10
         contentSurface.layer?.masksToBounds = true
         contentSurface.layer?.hbBg = "card"
+        contentSurface.layer?.borderWidth = 1
+        // The prototype's collapsed table clips its declared outer border;
+        // the visible one-pixel rim is the card background, even above the
+        // tinted header. A card-border stroke would add a darker edge.
+        contentSurface.layer?.hbBorder = "card"
         contentSurface.translatesAutoresizingMaskIntoConstraints = false
         addSubview(contentSurface)
         NSLayoutConstraint.activate([
