@@ -500,25 +500,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
     }
     private func paintDragChips(hover:Int? = nil) {
-        CATransaction.begin();CATransaction.setDisableActions(true)
         for (i,view) in chipsRow.subviews.enumerated() {
             guard let button = view as? HostGroupChip,chipIds.indices.contains(i) else { continue }
-            let valid = chipIds[i] != .tunnel,hot = i == hover,selected = chipFilter == chipIds[i]
-            let blue = hot || selected
-            button.layer?.backgroundColor = (blue ? Theme.blue.color : dragID != nil && valid ? Theme.RGBA(0xeef5ff).color : Theme.card.color).cgColor
-            button.layer?.borderColor = (dragID != nil && valid ? Theme.RGBA(0x7aaefc).color : blue ? Theme.blue.color : Theme.line.color).cgColor
-            button.layer?.sublayers?.filter { $0.name == "host-group-drop" }.forEach { $0.removeFromSuperlayer() }
-            button.layer?.borderWidth = dragID != nil && valid ? 0 : 1
-            if dragID != nil && valid {
-                let outline = CAShapeLayer();outline.name="host-group-drop";outline.frame=button.bounds
-                outline.path=CGPath(roundedRect:button.bounds.insetBy(dx:0.75,dy:0.75),cornerWidth:button.bounds.height/2,cornerHeight:button.bounds.height/2,transform:nil)
-                outline.fillColor = nil;outline.strokeColor = (hot ? Theme.blue.color : Theme.RGBA(0x7aaefc).color).cgColor
-                outline.lineWidth=1.5;outline.lineDashPattern=hot ? nil : [4,3];button.layer?.addSublayer(outline)
-            }
-            button.layer?.transform = CATransform3DMakeScale(hot && !ViewEntrance.reduceMotion ? 1.06 : 1,hot && !ViewEntrance.reduceMotion ? 1.06 : 1,1)
-            button.attributedTitle = NSAttributedString(string:button.title,attributes:[.font:NSFont.systemFont(ofSize:12,weight:.semibold),.foregroundColor:blue ? NSColor.white : dragID != nil && valid ? Theme.blue.color : Theme.dyn("text2")])
+            button.setHostDrop(valid:chipIds[i] != .tunnel,dragging:dragID != nil,hot:i == hover,selected:chipFilter == chipIds[i])
         }
-        CATransaction.commit()
     }
     private func moveHostDrag(to point:NSPoint) {
         guard let id = dragID,let ghost = dragGhost,let source = filtered.firstIndex(where: { $0.id == id }) else { return }
