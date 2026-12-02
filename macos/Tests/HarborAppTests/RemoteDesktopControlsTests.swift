@@ -7,6 +7,31 @@ import XCTest
 
 final class RemoteDesktopControlsTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testHiddenInvalidCustomDraftDoesNotBlockAutoOrPresetAndReturnsWhenShown() throws {
+        for session in [false,true] {
+            for (width,height,preset) in [("639","1080",0),("","1080",1),("1920","0",0),("1920","99999",1)] {
+                let editor = RemoteSettingsEditor(session:session)
+                var saved = RemoteDesktopSettings(); saved.resolution = "custom"
+                saved.customWidth = 1920; saved.customHeight = 1080
+                editor.fill(saved,vnc:false)
+                var latest:RemoteDesktopSettings? = saved
+                editor.onChange = { latest = $0 }
+                editor.widthField.stringValue = width; editor.heightField.stringValue = height
+                editor.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:editor.widthField))
+                XCTAssertNil(editor.value); XCTAssertNil(latest)
+                editor.resolution.selectItem(at:preset)
+                editor.resolution.sendAction(editor.resolution.action,to:editor.resolution.target)
+                XCTAssertEqual(editor.value?.resolution,RemoteDesktopSettings.resolutions[preset])
+                XCTAssertEqual(latest?.customWidth,1920); XCTAssertEqual(latest?.customHeight,1080)
+                XCTAssertEqual(latest?.isValid,true)
+                XCTAssertEqual(editor.widthField.stringValue,width); XCTAssertEqual(editor.heightField.stringValue,height)
+                editor.resolution.selectItem(at:5)
+                editor.resolution.sendAction(editor.resolution.action,to:editor.resolution.target)
+                XCTAssertNil(editor.value); XCTAssertNil(latest)
+                XCTAssertEqual(editor.widthField.stringValue,width); XCTAssertEqual(editor.heightField.stringValue,height)
+            }
+        }
+    }
     func testSessionSettingsEndsAtClipboardRowsAndOnlyAddsSpaceForVisibleErrors() throws {
         let editor = RemoteSettingsEditor(session:true)
         for resolution in ["auto","custom"] {
