@@ -1324,7 +1324,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         container.addSubview(overlay)
         scrim = overlay
         drawer = d
-        d.startEntrance()
+        overlay.startEntrance()
     }
     @objc func closeDrawer() {
         cancelHostInteraction()
