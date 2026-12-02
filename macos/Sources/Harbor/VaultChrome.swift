@@ -431,7 +431,7 @@ final class VIconBtn: NSButton {
         switch kind {
         case .plain: tint = Theme.dyn("text2")
         case .del: tint = hovered ? Theme.dyn("red") : Theme.dyn("text2")
-        case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text2")
+        case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text3")
         }
         image = hbIcon(showsCopySuccess ? "check" : icon, size: 15,
                        tint: showsCopySuccess ? Theme.dyn("green") : tint)
