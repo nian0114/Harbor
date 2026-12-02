@@ -47,7 +47,7 @@ final class DesktopChromeTests: XCTestCase {
         XCTAssertEqual(surface.shadow?.shadowOffset.height, -10)
         window.setContentSize(NSSize(width: 800, height: 600))
         window.contentView!.layoutSubtreeIfNeeded()
-        window.makeFirstResponder(window.contentView)
+        XCTAssertTrue(window.makeFirstResponder(nil))
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
         XCTAssertFalse(surface.focused)
         XCTAssertEqual(surface.layer?.cornerRadius, 8)
