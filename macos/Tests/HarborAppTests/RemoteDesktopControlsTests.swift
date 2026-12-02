@@ -7,6 +7,27 @@ import XCTest
 
 final class RemoteDesktopControlsTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testPopoutShowsLoadedHostNameAndFallsBackToAddress() throws {
+        for name in ["Fullscreen host fixture", ""] {
+            let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+            hb_obj_set_str(object,"proto","vnc"); hb_obj_set_str(object,"name",name)
+            hb_obj_set_str(object,"address","127.0.0.1")
+            XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+            let id = hb_obj_id(object).str; defer { Vault.shared.delete(id) }
+            let tab = DesktopTab(hostId:id,title:"Tab title is not the host name")
+            defer { tab.kill() }
+            tab.moveToPopout(present:false)
+            let content = try XCTUnwrap(tab.popoutWindow?.contentView)
+            let host = try XCTUnwrap(descendants(content).first { $0.accessibilityIdentifier()=="rd-fullscreen-host" } as? NSStackView)
+            let label = try XCTUnwrap(host.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
+            XCTAssertEqual(label.stringValue,name.isEmpty ? "127.0.0.1" : name)
+            XCTAssertEqual(label.font?.pointSize,12)
+            XCTAssertGreaterThan(label.intrinsicContentSize.width,0)
+            tab.restoreFromPopout(activate:false)
+            tab.moveToPopout(present:false)
+            XCTAssertEqual(label.stringValue,name.isEmpty ? "127.0.0.1" : name)
+        }
+    }
     func testCustomDimensionsRejectBadInputWithoutChangingLiveSettings() throws {
         let editor = RemoteSettingsEditor()
         editor.resolution.selectItem(at:5)

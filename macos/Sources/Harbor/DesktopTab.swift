@@ -513,6 +513,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
         hname = hb_obj_get_str(h, "name").str
         if hname.isEmpty { hname = hb_obj_get_str(h, "address").str }
+        // The toolbar is built before the host snapshot is loaded. Refresh its
+        // identity on every load, including reconnects, rather than keeping "".
+        fullscreenName.stringValue = hname
         haddr = hb_obj_get_str(h, "address").str
         huser = hb_obj_get_str(h, "user").str
         hdomain = hb_obj_get_str(h, "domain").str
