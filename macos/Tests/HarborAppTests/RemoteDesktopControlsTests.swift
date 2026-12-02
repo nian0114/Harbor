@@ -7,6 +7,32 @@ import XCTest
 
 final class RemoteDesktopControlsTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testDockedToolbarKeepsItsBorderHeightAndTruncatesRoutesAtTheEnd() throws {
+        let tab = DesktopTab(hostId: UUID().uuidString, title: "fixture")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = tab.view
+        defer { tab.kill(); window.close() }
+        let host = try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == "rd-fullscreen-host" })
+        let labels = try XCTUnwrap(host.superview as? NSStackView)
+        let route = try XCTUnwrap(labels.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
+        let bar = try XCTUnwrap(labels.superview)
+        route.stringValue = String(repeating: "long-route.example.invalid → ", count: 20)
+        XCTAssertEqual(route.lineBreakMode, .byTruncatingTail)
+        for width: CGFloat in [1400, 900, 1400] {
+            window.setContentSize(NSSize(width: width, height: 900)); tab.view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(bar.frame.height, 41, accuracy: 0.01)
+            let settings = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "rd-settings" })
+            let disconnect = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "rd-disconnect" })
+            let settingsRect = bar.convert(settings.bounds, from: settings), disconnectRect = bar.convert(disconnect.bounds, from: disconnect)
+            XCTAssertGreaterThanOrEqual(settingsRect.minX, labels.frame.maxX + 8)
+            XCTAssertLessThanOrEqual(disconnectRect.maxX, bar.bounds.maxX - 14 + 0.01)
+            // Native text metrics vary by label. Keep the actual controls
+            // inside the padded content area, above the bottom border.
+            XCTAssertGreaterThanOrEqual(disconnectRect.minY, 8)
+            XCTAssertLessThanOrEqual(disconnectRect.maxY, bar.bounds.maxY - 7)
+        }
+    }
     func testHiddenInvalidCustomDraftDoesNotBlockAutoOrPresetAndReturnsWhenShown() throws {
         for session in [false,true] {
             for (width,height,preset) in [("639","1080",0),("","1080",1),("1920","0",0),("1920","99999",1)] {
@@ -164,12 +190,12 @@ final class RemoteDesktopControlsTests: XCTestCase {
         window.contentView?.layoutSubtreeIfNeeded()
         let viewport = try XCTUnwrap(canvas.enclosingScrollView)
         XCTAssertEqual(viewport.frame.width,1400,accuracy:1)
-        XCTAssertEqual(viewport.frame.height,860,accuracy:1)
+        XCTAssertEqual(viewport.frame.height,859,accuracy:0.1)
         XCTAssertEqual(canvas.frame.height,viewport.contentSize.height,accuracy:1)
         window.setContentSize(NSSize(width:1200,height:800))
         window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertEqual(viewport.frame.width,1200,accuracy:1)
-        XCTAssertEqual(viewport.frame.height,760,accuracy:1)
+        XCTAssertEqual(viewport.frame.height,759,accuracy:0.1)
         tab.moveToPopout(present:false)
         tab.connFailed(ConnCtl(mode:.forward,window:nil),code:0,title:"fixture failure",details:nil)
         XCTAssertNil(tab.popoutWindow); XCTAssertTrue(canvas.window === window)
