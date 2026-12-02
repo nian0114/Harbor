@@ -4,6 +4,48 @@ import XCTest
 @testable import Harbor
 
 final class SSHFlowMotionTests: XCTestCase {
+    func testSkinChangesRecolorRetainedPulseAndFailureLayersWithoutResettingProgress() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode, reduced = ViewEntrance.devReduceMotion
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; ViewEntrance.devReduceMotion = reduced; Theme.reapply() }
+        ViewEntrance.devReduceMotion = true
+        let progress = SSHOnboardingProgress()
+        progress.frame = NSRect(x: 0, y: 0, width: 410, height: 36)
+        let model: [SSHOnboardingProgress.Node] = [.init(key: "plug", icon: "stepPlug", done: true),
+            .init(key: "auth", icon: "stepPass", done: true, pulse: true), .init(key: "term", icon: "stepTerm")]
+        let page = SSHOnboardingPage(target: try XCTUnwrap(SSHQuickTarget("fixture@example.invalid")), persistence: QuickSSHHostStore(vault: nil))
+        defer { progress.stop(); page.invalidate() }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let submit = try XCTUnwrap(all(page).first { $0.accessibilityIdentifier() == "ssh-onboarding-submit" })
+        let split = try XCTUnwrap(submit.superview?.superview)
+        progress.update(model, fraction: 0.5, failed: false, working: true); progress.layoutSubtreeIfNeeded()
+        let identities = progress.nodes.map(ObjectIdentifier.init)
+        func layer(_ index: Int, _ name: String) throws -> CALayer {
+            try XCTUnwrap(progress.nodes[index].layer?.sublayers?.first { $0.name == name })
+        }
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            progress.update(model, fraction: 0.5, failed: false, working: true); progress.layoutSubtreeIfNeeded()
+            XCTAssertEqual(progress.nodes.map(ObjectIdentifier.init), identities)
+            XCTAssertEqual(progress.fraction, 0.5)
+            XCTAssertEqual(try layer(1, "ssh-step-surface").shadowColor, skin.color("accent-glow").color.cgColor)
+            XCTAssertEqual(try layer(1, "ssh-step-surface").shadowOpacity, 1)
+            XCTAssertEqual((try layer(1, "ssh-step-pulse-halo") as? CAShapeLayer)?.fillColor, skin.color("accent-ring").color.cgColor)
+            XCTAssertEqual((try layer(1, "ssh-step-pulse-ring") as? CAShapeLayer)?.strokeColor, skin.color("accent-border").color.cgColor)
+            let orbit = try layer(1, "ssh-step-orbit")
+            XCTAssertEqual((orbit.sublayers?.first as? CAShapeLayer)?.strokeColor, skin.color("accent-border").color.cgColor)
+            XCTAssertFalse(orbit.isHidden); XCTAssertNil(orbit.animation(forKey: "ssh-step-orbit"))
+            XCTAssertEqual((split.shadow?.shadowColor as? NSColor), skin.color("accent-glow").color)
+            XCTAssertEqual(split.shadow?.shadowBlurRadius, 1.5)
+            progress.update(model, fraction: 1, failed: true, working: false); progress.layoutSubtreeIfNeeded()
+            XCTAssertEqual(progress.layer?.sublayers?.first?.backgroundColor, skin.color("red-soft").color.cgColor)
+            for index in progress.nodes.indices {
+                XCTAssertEqual((try layer(index, "ssh-step-error-halo") as? CAShapeLayer)?.strokeColor, skin.color("red-soft").color.cgColor)
+                XCTAssertEqual(try layer(index, "ssh-step-error-halo").opacity, 1)
+                XCTAssertTrue(try layer(index, "ssh-step-pulse-halo").isHidden)
+                XCTAssertTrue(try layer(index, "ssh-step-orbit").isHidden)
+            }
+        }
+    }
     func testPulseKeepsItsStaticDecorationWhenMotionStopsAndRemovesItOnFailure() throws {
         let progress = SSHOnboardingProgress()
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:410,height:36),styleMask:.borderless,backing:.buffered,defer:false)
@@ -19,7 +61,8 @@ final class SSHFlowMotionTests: XCTestCase {
         XCTAssertFalse(halo.isHidden); XCTAssertFalse(orbit.isHidden)
         XCTAssertEqual((orbit as? CAShapeLayer)?.lineWidth,2)
         XCTAssertEqual((pulse as? CAShapeLayer)?.lineWidth,1.5)
-        XCTAssertEqual(surface.shadowOpacity,0.34,accuracy:0.001); XCTAssertEqual(surface.shadowRadius,5)
+        XCTAssertEqual(surface.shadowOpacity,1); XCTAssertEqual(surface.shadowRadius,5)
+        XCTAssertEqual(surface.shadowColor,Theme.c("accent-glow").color.cgColor)
         XCTAssertNotNil(orbit.animation(forKey:"ssh-step-orbit")); XCTAssertNotNil(pulse.animation(forKey:"ssh-step-ring"))
         XCTAssertEqual(layer.sublayerTransform.m11,1.06,accuracy:0.001)
         // Freeze rather than erase the rotating border and spread shadow.
@@ -82,7 +125,7 @@ final class SSHFlowMotionTests: XCTestCase {
         progress.update(model,fraction:0.8,failed:false,working:true); progress.layoutSubtreeIfNeeded()
         progress.update(model,fraction:1,failed:true,working:false); progress.layoutSubtreeIfNeeded()
         let track = try XCTUnwrap(progress.layer?.sublayers?.first)
-        XCTAssertEqual(NSColor(cgColor:try XCTUnwrap(track.backgroundColor))?.alphaComponent ?? -1,0.24,accuracy:0.001)
+        XCTAssertEqual(track.backgroundColor,Theme.c("red-soft").color.cgColor)
         let fill = try XCTUnwrap(track.sublayers?.first as? CAGradientLayer)
         let colors = try XCTUnwrap(fill.colors as? [CGColor])
         XCTAssertEqual(colors.count,2)

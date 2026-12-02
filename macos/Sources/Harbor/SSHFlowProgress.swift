@@ -55,7 +55,7 @@ final class SSHOnboardingProgress: NSView {
         let oldWidth = fill.presentation()?.bounds.width ?? fill.bounds.width
         CATransaction.begin(); CATransaction.setDisableActions(true)
         track.frame = CGRect(x:15,y:16.5,width:max(0,bounds.width-30),height:3)
-        track.backgroundColor = (failed ? Theme.red.color.withAlphaComponent(0.24) : (Theme.appThemeID == nil ? Theme.RGBA(0x5a6375) : Theme.c("stepperTrack")).color).cgColor
+        track.backgroundColor = (failed ? Theme.c("red-soft").color : (Theme.appThemeID == nil ? Theme.RGBA(0x5a6375) : Theme.c("stepperTrack")).color).cgColor
         let oldColors = fill.presentation()?.colors ?? fill.colors
         fill.anchorPoint = CGPoint(x:0,y:0.5); fill.position = CGPoint(x:0,y:1.5)
         fill.bounds = CGRect(x:0,y:0,width:track.bounds.width*fraction,height:3)
@@ -150,18 +150,18 @@ private final class SSHStepNode: NSView {
         highlight.addEllipse(in:bounds.offsetBy(dx:0,dy:-1))
         insetHighlight.path = highlight; highlightClip.path = circle
         insetHighlight.opacity = failed ? 0 : lit ? 0.24 : 0.14
-        surface.shadowColor = (failed ? Theme.red : Theme.blue).color.cgColor
-        surface.shadowOpacity = failed ? 0.3 : pulsing ? 0.34 : lit ? 0.28 : 0
+        surface.shadowColor = (failed ? Theme.RGBA(0xe5484d,0.3) : Theme.c("accent-glow")).color.cgColor
+        surface.shadowOpacity = failed || lit ? 1 : 0
         surface.shadowRadius = failed ? 4 : pulsing ? 5 : 3; surface.shadowOffset = CGSize(width:0,height:2)
         // A spread shadow is filled underneath the surface. A 6px stroke
         // centered on its edge leaves exactly the CSS 3px error halo outside.
         ring.frame = bounds; ring.path = CGPath(ellipseIn:bounds,transform:nil)
-        ring.strokeColor = Theme.red.color.withAlphaComponent(0.14).cgColor
+        ring.strokeColor = Theme.c("red-soft").color.cgColor
         ring.opacity = failed ? 1 : 0
         pulseHalo.frame = bounds; pulseHalo.path = CGPath(ellipseIn:bounds.insetBy(dx:-4,dy:-4),transform:nil)
-        pulseHalo.fillColor = Theme.blue.color.withAlphaComponent(0.16).cgColor; pulseHalo.isHidden = !pulsing
+        pulseHalo.fillColor = Theme.c("accent-ring").color.cgColor; pulseHalo.isHidden = !pulsing
         pulseRing.frame = bounds; pulseRing.path = CGPath(ellipseIn:bounds.insetBy(dx:-2.25,dy:-2.25),transform:nil)
-        pulseRing.strokeColor = Theme.blue.color.withAlphaComponent(0.45).cgColor; pulseRing.opacity = 0
+        pulseRing.strokeColor = Theme.c("accent-border").color.cgColor; pulseRing.opacity = 0
         orbit.frame = bounds; orbitRight.frame = bounds
         func arc(_ start:CGFloat,_ end:CGFloat) -> CGPath {
             let path = CGMutablePath()
@@ -171,7 +171,7 @@ private final class SSHStepNode: NSView {
         }
         orbit.path = arc(.pi/4,3 * .pi/4); orbitRight.path = arc(-.pi/4,.pi/4)
         orbit.strokeColor = Theme.blue.color.cgColor
-        orbitRight.strokeColor = Theme.blue.color.withAlphaComponent(0.45).cgColor
+        orbitRight.strokeColor = Theme.c("accent-border").color.cgColor
         // Reduced motion stops rotation, retaining the static border arcs.
         orbit.isHidden = !pulsing
         icon.image = hbIcon(model.icon,size:15,tint:.white); icon.frame = NSRect(x:6.5,y:6.5,width:15,height:15)
