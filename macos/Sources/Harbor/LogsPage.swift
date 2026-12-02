@@ -249,8 +249,11 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private func toggleSaved(id: Int64) {
         guard let v = Vault.shared.vault,
               let e = rows.first(where: { $0.id == id }) else { return }
-        _ = hb_vault_log_set_saved(v, e.id, !e.saved)
+        let result = hb_vault_log_set_saved(v, e.id, !e.saved)
         reload()
+        if result != HB_OK {
+            OperationFeedback.info(L("更新日志书签失败，请重试"), in: self, kind: .err)
+        }
     }
     @objc private func retChanged(_ p: NSPopUpButton) {
         let i = p.indexOfSelectedItem
