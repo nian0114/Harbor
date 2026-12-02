@@ -53,14 +53,25 @@ final class TerminalGridAlignmentTests: XCTestCase {
                 func pixels(_ row:Int) -> [Int] {
                     var values: [Int] = [], pixel = [Int](repeating:0,count:4)
                     let y0 = Int((term.padY+CGFloat(row)*cell.height)*CGFloat(scale))
-                    for y in y0..<(y0+Int(cell.height)*scale) {
+                    let height = Int(ceil(cell.height*CGFloat(scale)))
+                    for y in y0..<(y0+height) {
                         for x in x0..<x1 { image.getPixel(&pixel,atX:x,y:y); values += pixel }
                     }
                     return values
                 }
-                let reference = pixels(0)
-                XCTAssertGreaterThan(Set(reference).count,4,"The reference must contain visible marker ink")
-                for row in 1..<5 { XCTAssertEqual(pixels(row),reference,"Actual marker pixels drift at size \(size), scale \(scale), row \(row)") }
+                // Fractional row pitch legitimately changes the glyph's pixel
+                // phase at 1x. Compare equal phases (all rows at 2x for 19.5pt)
+                // without rounding the actual terminal geometry to whole points.
+                var references: [Int: [Int]] = [:]
+                for row in 0..<5 {
+                    let position = CGFloat(row)*cell.height*CGFloat(scale)
+                    let phase = Int(((position-floor(position))*1000).rounded())
+                    let actual = pixels(row)
+                    XCTAssertGreaterThan(Set(actual).count,4,"Every marker must contain visible ink")
+                    if let reference = references[phase] {
+                        XCTAssertEqual(actual,reference,"Actual marker pixels drift at size \(size), scale \(scale), row \(row)")
+                    } else { references[phase] = actual }
+                }
             }
         }
     }

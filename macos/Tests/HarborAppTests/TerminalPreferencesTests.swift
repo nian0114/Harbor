@@ -15,8 +15,7 @@ final class TerminalPreferencesTests: XCTestCase {
         XCTAssertEqual(TerminalPreferences { $0 == "font_family" ? "Monospace" : nil }.fontName, "system")
         XCTAssertEqual(terminal.fontSize, 13)
         XCTAssertEqual(terminal.lineHeight, 1.5)
-        let font = NSFont.monospacedSystemFont(ofSize:13,weight:.regular)
-        XCTAssertEqual(terminal.cellSizePx().height, ceil((font.ascender-font.descender+font.leading)*1.5))
+        XCTAssertEqual(terminal.cellSizePx().height, 19.5)
         XCTAssertGreaterThan(terminal.cellSizePx().width, 0)
     }
     func testSavedPreferencesIncludingLegacyLineHeightAreNotClampedOrRewritten() {

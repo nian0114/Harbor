@@ -181,8 +181,10 @@ final class TerminalView: NSView, NSTextInputClient {
         if w <= 0 {
             w = ("M" as NSString).size(withAttributes: [.font: font]).width
         }
-        let ch = ceil((font.ascender - font.descender + font.leading)
-                      * lineHeight)
+        // Unitless CSS line-height multiplies the requested font size, not
+        // the font's typographic height. Keep fractional pitch so 13×1.5 is
+        // 19.5pt on both displays; all VT hit-testing shares this geometry.
+        let ch = max(1, fontSize * lineHeight)
         geom = CellGeom(cellW: max(1, w), cellH: ch,
                         padX: padX, padY: padY,
                         baseline: font.ascender
