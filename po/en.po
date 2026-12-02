@@ -7440,3 +7440,35 @@ msgstr "Ubuntu"
 
 msgid "应用皮肤与终端配色会端到端加密同步；字体、字号和行距仅保存在本机。"
 msgstr "App and terminal themes sync with end-to-end encryption; font, size and line height stay on this device."
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "默认护眼"
+msgstr "Default comfort"
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "低反差"
+msgstr "Low contrast"
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "柔和粉彩"
+msgstr "Soft pastels"
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "零蓝光"
+msgstr "Zero blue light"
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "长看护眼"
+msgstr "Long-session comfort"
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "等明度"
+msgstr "Even luminance"
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "浅色护眼"
+msgstr "Light comfort"
+
+#: macos/Sources/Harbor/AppearanceThemeButton.swift
+msgid "柔浅色"
+msgstr "Soft light"
