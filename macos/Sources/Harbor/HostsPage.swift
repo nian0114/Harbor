@@ -1167,6 +1167,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         a.informativeText = String(format: L("确定删除 %@？启用主机同步时，删除会同步到其他设备。关联会话将关闭；9 秒内可撤销数据，已关闭的会话不会重新打开。"), h.label)
         a.alertStyle = .warning
         a.addButton(withTitle: L("删除")); a.addButton(withTitle: L("取消"))
+        if #available(macOS 11.0, *) { a.buttons[0].hasDestructiveAction = true }
         DialogRegistry.shared.present(alert: a, kind: "host-del", in: window,
                                       waitForDismissal: true) { [weak self] ok in
             guard ok, let self else { return }

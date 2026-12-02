@@ -449,6 +449,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         a.informativeText = String(format: L("确定删除 %@？删除后 9 秒内可撤销。"), t)
         a.alertStyle = .warning
         a.addButton(withTitle: L("删除")); a.addButton(withTitle: L("取消"))
+        if #available(macOS 11.0, *) { a.buttons[0].hasDestructiveAction = true }
         DialogRegistry.shared.present(alert: a, kind: "snip-del",
                                       in: window) { [weak self] ok in
             guard ok, let self else { return }
