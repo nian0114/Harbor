@@ -75,11 +75,11 @@ final class SSHFlowButton: NSButton {
             background = hovering ? Theme.hover.color : .clear
         case .menu: foreground = Theme.dyn("text"); background = hovering ? (Theme.isDark ? Theme.hover.color : Theme.hover.color) : .clear
         case .clipboard:
-            foreground = selected ? Theme.blue.color : Theme.dyn(hovering ? "text" : "text2")
-            background = Theme.isDark ? Theme.color(selected ? "bluePillBg" : "subtle") : (selected ? Theme.bluePillBg : Theme.subtle).color
+            foreground = Theme.color(selected ? "bluePillFg" : hovering ? "text" : "text2")
+            background = Theme.color(selected ? "bluePillBg" : "subtle")
         }
         colorMotion.set([background,foreground,
-                         kind == .clipboard ? (selected ? Theme.blue.color : hovering && !Theme.isDark ? Theme.RGBA(0xb7c4d6).color : Theme.line.color) : .clear],animated:animated)
+                         kind == .clipboard ? Theme.color(selected ? "blue" : hovering ? "lineStrong" : "line") : .clear],animated:animated)
         if kind == .segment, let layer {
             let from = (layer.presentation() ?? layer).shadowColor
             let shadow = vSurfaceShadow(flipped: isFlipped)
