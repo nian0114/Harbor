@@ -86,17 +86,24 @@ final class App: NSObject, NSApplicationDelegate {
         #endif
     }
     private var appObs: NSKeyValueObservation?
+    private var applyingAppearance = false
 
     /// ui_theme: light→强制亮 / dark→强制暗 / system→NSApp 跟随系统。
     /// Theme.mode 决定 token 解析；reapply 重算注册的 layer/文字色，
     /// 逐 view 标脏重绘（draw 路径按访问时 mode 现取色）。
     func applyTheme() {
+        guard !applyingAppearance else { return }
+        applyingAppearance = true
+        defer { applyingAppearance = false }
         let m = Vault.shared.setting("ui_theme") ?? "light"
         Theme.mode = Theme.Mode(rawValue: m) ?? .light
         switch Theme.mode {
-        case .light:  NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark:   NSApp.appearance = NSAppearance(named: .darkAqua)
-        case .system: NSApp.appearance = nil
+        case .light:
+            if NSApp.appearance?.name != .aqua { NSApp.appearance = NSAppearance(named:.aqua) }
+        case .dark:
+            if NSApp.appearance?.name != .darkAqua { NSApp.appearance = NSAppearance(named:.darkAqua) }
+        case .system:
+            if NSApp.appearance != nil { NSApp.appearance = nil }
         }
         Theme.reapply()
         for w in NSApp.windows { markDirty(w.contentView) }
