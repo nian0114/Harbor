@@ -35,10 +35,13 @@ final class KnownHostTableRowView: NSTableRowView {
     }
 }
 
-final class KnownToolButton: NSButton {
-    var iconName: String { didSet { restyle() } }
-    var selected = false { didSet { restyle() } }
+final class KnownToolButton: NSButton, TactileTarget {
+    var tactileStyle: TactileStyle { .icon }
+    var iconName: String { didSet { restyle(animated:true) } }
+    var selected = false { didSet { restyle(animated:true) } }
+    override var isEnabled: Bool { didSet { restyle(animated:false) } }
     private var hovering = false
+    private lazy var colors = ControlColorMotion(in:self)
     init(icon: String, title: String) {
         iconName = icon
         super.init(frame: .zero)
@@ -46,18 +49,25 @@ final class KnownToolButton: NSButton {
         wantsLayer = true; layer?.cornerRadius = 7
         (cell as? NSButtonCell)?.highlightsBy = []
         toolTip = title; setAccessibilityLabel(title)
+        layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
-        restyle()
+        restyle(animated:false)
     }
     required init?(coder: NSCoder) { nil }
-    override func mouseEntered(with event: NSEvent) { hovering = true; restyle() }
-    override func mouseExited(with event: NSEvent) { hovering = false; restyle() }
-    private func restyle() {
-        layer?.hbBgResolver = { [weak self] in
-            guard let self else { return nil }
-            return (self.selected || self.hovering ? Theme.btn : Theme.RGBA(0, 0)).color.cgColor
-        }
+    override func mouseEntered(with event: NSEvent) { hovering = true; restyle(animated:true) }
+    override func mouseExited(with event: NSEvent) { hovering = false; restyle(animated:true) }
+    private func restyle(animated:Bool) {
+        colors.set([selected || (hovering && isEnabled) ? Theme.btn.color : .clear,
+                    Theme.dyn(selected ? "text" : "text2").withAlphaComponent(isEnabled ? 1 : 0.45)],animated:animated)
+        // Keep the native button's image metadata while draw(_:) uses the
+        // interpolated tint. State changes must not replace target/action.
         image = hbIcon(iconName, size: 16, tint: Theme.dyn(selected ? "text" : "text2"))
+        needsDisplay = true
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        let palette = colors.colors; guard palette.count == 2 else { return }
+        palette[0].setFill(); NSBezierPath(roundedRect:bounds,xRadius:7,yRadius:7).fill()
+        hbIcon(iconName,size:16,tint:palette[1]).draw(in:NSRect(x:bounds.midX-8,y:bounds.midY-8,width:16,height:16))
     }
 }
 
