@@ -40,16 +40,16 @@ final class AppearanceSliderCell: NSSliderCell {
         let bar = NSRect(x: 8.5, y: (controlView.bounds.height-5)/2,
                          width: max(0, controlView.bounds.width-17), height: 5)
         let path = NSBezierPath(roundedRect: bar, xRadius: 3, yRadius: 3)
-        NSGradient(starting: Theme.blue.color, ending: Theme.RGBA(0x56c8e8).color)?.draw(in: path, angle: 0)
+        NSGradient(starting: Theme.blue.color, ending: Theme.c("accent-2").color)?.draw(in: path, angle: 0)
     }
     override func drawKnob(_ knobRect: NSRect) {
         let path = NSBezierPath(ovalIn: knobRect.insetBy(dx: 1, dy: 1))
         NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x141e37, 0.25).color
+        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0, 0.28).color
         shadow.shadowBlurRadius = 2 // CSS blur4 maps to a 2pt Gaussian radius.
         shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.set()
-        NSColor.white.setFill(); path.fill()
+        Theme.card.color.setFill(); path.fill()
         NSGraphicsContext.restoreGraphicsState()
         Theme.blue.color.setStroke(); path.lineWidth = 2; path.stroke()
     }
