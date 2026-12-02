@@ -236,6 +236,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         previewStatus.heightAnchor.constraint(equalToConstant: 25).isActive = true
         terminal.setAccessibilityLabel(L("实时预览"))
         terminal.onSizeChange = { [weak self] _, _ in self?.refreshPreviewGrid() }
+        terminal.onThemeChange = { [weak self] in self?.refreshPreviewGrid() }
         let pstack = VFlippedStack(views: [previewBar, terminal, previewStatus])
         pstack.orientation = .vertical; pstack.spacing = 0; pstack.distribution = .fill
         pstack.translatesAutoresizingMaskIntoConstraints = false
@@ -268,9 +269,13 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         guard terminal.rows() > 0, terminal.cols() > 0 else { return }
         if let previous = terminal.extVt { terminal.extVt = nil; hb_vt_free(previous) }
         guard let vt = hb_vt_new(Int32(terminal.rows()), Int32(terminal.cols()), 100) else { return }
-        let sample = "\u{1b}[2mWelcome to Ubuntu 24.04.4 LTS\u{1b}[0m\r\n"
-            + "nian@10.88.2.11:~$ ai-task\r\n"
-            + "\u{1b}[2m⠸ Applying edits to src/server.c …\u{1b}[0m\r\n"
+        // These are application-owned semantic samples. SGR2 remains ANSI
+        // faint in real shells, rather than an alias for the theme's dim role.
+        let dim = terminal.theme.dim
+        let dimSGR = "\u{1b}[38;2;\(Int((dim.r*255).rounded()));\(Int((dim.g*255).rounded()));\(Int((dim.b*255).rounded()))m"
+        let sample = dimSGR + "Welcome to Ubuntu 24.04.4 LTS\u{1b}[0m\r\n"
+            + "\u{1b}[32mnian@10.88.2.11:~$ \u{1b}[97mai-task\u{1b}[0m\r\n"
+            + dimSGR + "⠸ Applying edits to src/server.c …\u{1b}[0m\r\n"
             + "\u{1b}[32m✔ Task completed — 3 files changed, tests green.\u{1b}[0m\r\n"
             + "Unicode: \u{4e2d}\u{6587} / \u{65e5}\u{672c}\u{8a9e} / \u{d55c}\u{ad6d}\u{c5b4} / e\u{301} 🙂\r\n"
             + "\u{1b}[32mnian@10.88.2.11:~$ \u{1b}[0m\u{1b}[1 q"
