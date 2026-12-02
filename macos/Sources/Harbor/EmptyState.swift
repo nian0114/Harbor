@@ -9,13 +9,20 @@ private final class EmptyStateTile: NSView {
         guard let context = NSGraphicsContext.current?.cgContext,
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let gradient = CGGradient(colorsSpace: space,
-                colors: [Theme.scroll1.color.cgColor, Theme.scroll2.color.cgColor] as CFArray,
+                colors: [Theme.subtle.color.cgColor, Theme.btn.color.cgColor] as CFArray,
                 locations: [0, 1]) else { return }
         context.saveGState()
         context.addPath(CGPath(roundedRect: bounds, cornerWidth: 14, cornerHeight: 14, transform: nil))
         context.clip()
         context.drawLinearGradient(gradient, start: CGPoint(x: bounds.midX, y: bounds.minY),
             end: CGPoint(x: bounds.midX, y: bounds.maxY), options: [])
+        context.restoreGState()
+        context.saveGState()
+        context.addPath(CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+            cornerWidth: 13.5, cornerHeight: 13.5, transform: nil))
+        context.setStrokeColor(Theme.line.color.cgColor)
+        context.setLineWidth(1)
+        context.strokePath()
         context.restoreGState()
     }
     override func viewDidChangeEffectiveAppearance() {
