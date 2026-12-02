@@ -1197,18 +1197,26 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     @objc private func importJSONMenu() { importJSON() }
     @objc private func exportJSONMenu() { exportJSON() }
     @objc private func newGroup() {
-        let modal = HModal(title: L("新建分组"))
+        let modal = HModal(title: L("新建分组"), width: 420)
+        let group = VFlippedStack()
+        group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
         let label = NSTextField(labelWithString: L("分组名称"))
-        label.font = .systemFont(ofSize: 12, weight: .semibold)
-        modal.addBody(label)
-        let input = VField(placeholder: L("分组名称"), width: 476)
-        input.entry.setAccessibilityIdentifier("group-name")
-        modal.addBody(input)
+        label.font = .systemFont(ofSize: 12, weight: .semibold); label.hbText = "text2"
+        let input = NSTextField()
+        input.setAccessibilityIdentifier("group-name")
+        input.setAccessibilityLabel(L("分组名称"))
+        let field = formField(input)
+        for view in [label, field] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            group.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+        }
+        modal.addBody(group)
         modal.addFootBtn(L("取消"), accept: false, id: "group-cancel")
         let save = modal.addFootBtn(L("确定"), style: .primary, accept: true, id: "group-save")
-        input.entry.cell?.sendsActionOnEndEditing = false
-        input.entry.target = save
-        input.entry.action = #selector(NSButton.performClick(_:))
+        input.cell?.sendsActionOnEndEditing = false
+        input.target = save
+        input.action = #selector(NSButton.performClick(_:))
         modal.present(kind: "host-group", in: window) { [weak self] accepted in
             guard accepted, let self, let vault = Vault.shared.vault else { return }
             switch HostGroups.create(input.stringValue, in: vault) {
