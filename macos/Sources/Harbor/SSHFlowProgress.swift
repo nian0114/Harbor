@@ -54,11 +54,11 @@ final class SSHOnboardingProgress: NSView {
         let oldWidth = fill.presentation()?.bounds.width ?? fill.bounds.width
         CATransaction.begin(); CATransaction.setDisableActions(true)
         track.frame = CGRect(x:15,y:16.5,width:max(0,bounds.width-30),height:3)
-        track.backgroundColor = Theme.RGBA(failed ? 0xe5484d : 0x5a6375).color.cgColor
+        track.backgroundColor = (failed ? Theme.RGBA(0xe5484d,0.24) : Theme.RGBA(0x5a6375)).color.cgColor
         let oldColors = fill.presentation()?.colors ?? fill.colors
         fill.anchorPoint = CGPoint(x:0,y:0.5); fill.position = CGPoint(x:0,y:1.5)
         fill.bounds = CGRect(x:0,y:0,width:track.bounds.width*fraction,height:3)
-        fill.colors = failed ? [Theme.RGBA(0xe5484d).color.cgColor,Theme.RGBA(0xe5484d).color.cgColor]
+        fill.colors = failed ? [Theme.RGBA(0xdc3b42).color.cgColor,Theme.RGBA(0xef5358).color.cgColor]
             : [Theme.RGBA(0x2570eb).color.cgColor,Theme.RGBA(0x3b8bff).color.cgColor]
         shimmer.frame = CGRect(x:0,y:0,width:fill.bounds.width,height:3)
         CATransaction.commit()
@@ -69,7 +69,8 @@ final class SSHOnboardingProgress: NSView {
         }
         if animate, let oldColors {
             let color = CABasicAnimation(keyPath:"colors"); color.fromValue = oldColors; color.toValue = fill.colors
-            color.duration = 0.28; ViewEntrance.add(color,to:fill,key:"ssh-step-fill-color",owner:self)
+            color.duration = 0.28; color.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(color,to:fill,key:"ssh-step-fill-color",owner:self)
         }
         for (index,item) in model.enumerated() {
             guard let node = keyed[item.key] else { continue }
@@ -119,7 +120,10 @@ private final class SSHStepNode: NSView {
     convenience init() { self.init(frame:.zero) }
     required init?(coder:NSCoder) { nil }
     func configure(_ model:SSHOnboardingProgress.Node,failed:Bool,index:Int,animate:Bool) {
-        let oldColor = surface.presentation()?.backgroundColor ?? surface.backgroundColor
+        let oldSurface = surface.presentation() ?? surface, oldRing = ring.presentation() ?? ring
+        let oldColor = oldSurface.backgroundColor, oldShadowColor = oldSurface.shadowColor
+        let oldShadowOpacity = oldSurface.shadowOpacity, oldShadowRadius = oldSurface.shadowRadius
+        let oldRingColor = oldRing.strokeColor, oldRingOpacity = oldRing.opacity
         let lit = model.done || model.pulse
         CATransaction.begin(); CATransaction.setDisableActions(true)
         surface.transform = CATransform3DIdentity
@@ -134,15 +138,6 @@ private final class SSHStepNode: NSView {
         orbit.strokeColor = Theme.RGBA(0x2f7cf6).color.cgColor; orbit.isHidden = !model.pulse || failed || !animate
         icon.image = hbIcon(model.icon,size:15,tint:.white); icon.frame = NSRect(x:6.5,y:6.5,width:15,height:15)
         CATransaction.commit()
-        if animate, oldColor != nil, failed != wasFailed || lit != wasLit {
-            let color = CABasicAnimation(keyPath:"backgroundColor"); color.fromValue = oldColor; color.toValue = surface.backgroundColor; color.duration = 0.28
-            color.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut)
-            if failed {
-                color.beginTime = Double(index)*0.045
-                let delayed = CAAnimationGroup(); delayed.animations = [color]; delayed.duration = color.duration+color.beginTime; delayed.fillMode = .backwards
-                ViewEntrance.add(delayed,to:surface,key:"ssh-step-color",owner:self)
-            } else { ViewEntrance.add(color,to:surface,key:"ssh-step-color",owner:self) }
-        }
         if model.pulse && !failed && animate {
             if orbit.animation(forKey:"ssh-step-orbit") == nil {
                 let turn = CABasicAnimation(keyPath:"transform.rotation.z"); turn.fromValue = 0; turn.toValue = Double.pi*2; turn.duration = 0.85; turn.repeatCount = .infinity
@@ -153,7 +148,32 @@ private final class SSHStepNode: NSView {
                 pulse.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
                 ViewEntrance.add(pulse,to:ring,key:"ssh-step-ring",owner:self)
             }
-        } else { orbit.removeAllAnimations(); ring.removeAllAnimations() }
+        } else { orbit.removeAnimation(forKey:"ssh-step-orbit"); ring.removeAnimation(forKey:"ssh-step-ring") }
+        if animate, oldColor != nil, failed != wasFailed || lit != wasLit {
+            // The complete error style waits for its node, not just the fill.
+            // Capture presentation values above before cancelling the live pulse.
+            let delay = failed ? Double(index)*0.045 : 0
+            func transition(_ values:[(String,Any?,Any?)],on layer:CALayer,key:String) {
+                let style = CAAnimationGroup()
+                style.animations = values.map { keyPath,from,to in
+                    let value = CABasicAnimation(keyPath:keyPath); value.fromValue = from; value.toValue = to
+                    value.duration = 0.28; value.timingFunction = CAMediaTimingFunction(name:.linear)
+                    return value
+                }
+                style.duration = 0.28; style.beginTime = delay; style.fillMode = .backwards
+                style.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+                let delayed = CAAnimationGroup(); delayed.animations = [style]
+                delayed.duration = 0.28+delay; delayed.fillMode = .backwards
+                ViewEntrance.add(delayed,to:layer,key:key,owner:self)
+            }
+            transition([("backgroundColor",oldColor,surface.backgroundColor),
+                        ("shadowColor",oldShadowColor,surface.shadowColor),
+                        ("shadowOpacity",oldShadowOpacity,surface.shadowOpacity),
+                        ("shadowRadius",oldShadowRadius,surface.shadowRadius)],on:surface,key:"ssh-step-color")
+            if failed || wasFailed {
+                transition([("strokeColor",oldRingColor,ring.strokeColor),("opacity",oldRingOpacity,ring.opacity)],on:ring,key:"ssh-step-error-ring")
+            }
+        }
         let scale:CGFloat = model.pulse && !failed ? 1.06 : 1
         if animate, wasPulse != model.pulse {
             let change = CABasicAnimation(keyPath:"transform"); change.fromValue = surface.presentation()?.transform ?? surface.transform
