@@ -64,6 +64,8 @@ final class ToolPageLayoutTests: XCTestCase {
     func testSnippetActionsRemainUsableBesideShortAndTruncatedTitles() throws {
         for title in ["Fixture", String(repeating: "Long title ", count: 40)] {
             let card = SnippetCard(title: title, body: "printf fixture", scope: "Global")
+            XCTAssertEqual(card.editBtn.image?.size, NSSize(width: 13, height: 13))
+            XCTAssertEqual(card.delBtn.image?.size, NSSize(width: 13, height: 13))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 800),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

@@ -398,13 +398,15 @@ final class VPill: NSView {
 /// .icon-btn：26x26 radius 6；del hover 红底红字；bm on 琥珀。
 final class VIconBtn: NSButton {
     enum Kind { case plain, del, bm }
+    enum Role { case content, snippet }
     private let kind: Kind
     private let icon: String
+    private let iconRole: Role
     var bmOn = false { didSet { restyle() } }
     var showsCopySuccess = false { didSet { restyle() } }
     private var hovered = false
-    init(icon: String, kind: Kind = .plain) {
-        self.kind = kind; self.icon = icon
+    init(icon: String, kind: Kind = .plain, role: Role = .content) {
+        self.kind = kind; self.icon = icon; self.iconRole = role
         super.init(frame: NSRect(x: 0, y: 0, width: 26, height: 26))
         isBordered = false
         wantsLayer = true
@@ -429,18 +431,20 @@ final class VIconBtn: NSButton {
     private func restyle() {
         let tint: NSColor
         switch kind {
-        case .plain: tint = Theme.dyn("text2")
-        case .del: tint = hovered ? Theme.dyn("red") : Theme.dyn("text2")
+        case .plain: tint = Theme.dyn(iconRole == .snippet ? "titlebarText" : "text2")
+        case .del: tint = hovered ? Theme.dyn("red")
+            : Theme.dyn(iconRole == .snippet ? "titlebarText" : "text2")
         case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text3")
         }
-        image = hbIcon(showsCopySuccess ? "check" : icon, size: 15,
+        image = hbIcon(showsCopySuccess ? "check" : icon, size: iconRole == .snippet ? 13 : 15,
                        tint: showsCopySuccess ? Theme.dyn("green") : tint)
         imagePosition = .imageOnly
         layer?.hbBgResolver = { [weak self] in
             guard let self, self.hovered else { return nil }
             switch self.kind {
             case .del: return Theme.dangerBg.color.cgColor
-            default: return Theme.btn.color.cgColor
+            default: return self.iconRole == .snippet
+                ? NSColor.white.withAlphaComponent(0.08).cgColor : Theme.btn.color.cgColor
             }
         }
     }
