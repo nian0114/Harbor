@@ -4,6 +4,48 @@ import XCTest
 @testable import Harbor
 
 final class SSHFlowMotionTests: XCTestCase {
+    func testFailureCascadesTheWholeNodeStyleAndRepeatedLayoutPreservesTheDelay() throws {
+        let progress = SSHOnboardingProgress()
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:410,height:36),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = progress; window.orderFrontRegardless()
+        let prior = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = prior; progress.stop(); window.close() }
+        let model: [SSHOnboardingProgress.Node] = ["plug","tofu","auth-1","auth-2","auth-3","term"].map {
+            .init(key:$0,icon:"stepPass",done:$0 != "term",pulse:$0 == "auth-3")
+        }
+        progress.update(model,fraction:0.8,failed:false,working:true); progress.layoutSubtreeIfNeeded()
+        progress.update(model,fraction:1,failed:true,working:false); progress.layoutSubtreeIfNeeded()
+        let track = try XCTUnwrap(progress.layer?.sublayers?.first)
+        XCTAssertEqual(NSColor(cgColor:try XCTUnwrap(track.backgroundColor))?.alphaComponent ?? -1,0.24,accuracy:0.001)
+        let fill = try XCTUnwrap(track.sublayers?.first as? CAGradientLayer)
+        let colors = try XCTUnwrap(fill.colors as? [CGColor])
+        XCTAssertEqual(colors.count,2)
+        XCTAssertNotEqual(colors.first,colors.last)
+        for (index,node) in progress.nodes.enumerated() {
+            let surface = try XCTUnwrap(node.layer?.sublayers?.first { $0.animation(forKey:"ssh-step-color") != nil })
+            let ring = try XCTUnwrap(node.layer?.sublayers?.first { $0.animation(forKey:"ssh-step-error-ring") != nil })
+            for (layer,key) in [(surface,"ssh-step-color"),(ring,"ssh-step-error-ring")] {
+                let delayed = try XCTUnwrap(layer.animation(forKey:key) as? CAAnimationGroup)
+                let style = try XCTUnwrap(delayed.animations?.first as? CAAnimationGroup)
+                XCTAssertEqual(style.beginTime,Double(index)*0.045,accuracy:0.0001)
+                XCTAssertEqual(style.duration,0.28,accuracy:0.0001)
+                XCTAssertEqual(style.fillMode,.backwards)
+                XCTAssertTrue(style.animations?.allSatisfy { $0.duration == 0.28 } == true)
+            }
+            let paths = Set((surface.animation(forKey:"ssh-step-color") as? CAAnimationGroup)?.animations?.flatMap {
+                ($0 as? CAAnimationGroup)?.animations?.compactMap { ($0 as? CABasicAnimation)?.keyPath } ?? []
+            } ?? [])
+            XCTAssertTrue(paths.isSuperset(of:["backgroundColor","shadowColor","shadowOpacity","shadowRadius"]))
+        }
+        window.setContentSize(NSSize(width:360,height:36)); progress.layoutSubtreeIfNeeded()
+        XCTAssertTrue(progress.nodes.allSatisfy { node in
+            node.layer?.sublayers?.contains { $0.animation(forKey:"ssh-step-error-ring") != nil } == true
+        })
+        ViewEntrance.devReduceMotion = true
+        func layers(_ layer:CALayer) -> [CALayer] { [layer]+(layer.sublayers ?? []).flatMap(layers) }
+        XCTAssertTrue(layers(try XCTUnwrap(progress.layer)).allSatisfy { ($0.animationKeys() ?? []).isEmpty })
+        XCTAssertEqual(progress.fraction,1)
+    }
     func testBodyEntranceKeepsFieldAndMenuHitGeometryAndKeyboardSubmission() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("example.invalid")),persistence:QuickSSHHostStore(vault:nil))
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
