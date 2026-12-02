@@ -550,6 +550,8 @@
 
 **SSH认证输入的换肤与焦点**：认证分段闲置文字text2、Hover文字text、选中blue/card；SSH浮动框caption常态text3、错误未聚焦red-text、聚焦blue（聚焦规则优先于重试错误规则）；其外环为3px `accent-ring`，普通描边为1.5px `line-strong`，密码眼睛Hover使用 `hover-bg`/text。
 
+**侧栏图标语义色**：导航闲置图标为当前应用皮肤的 `text-2`，Hover为 `text`，选中为 `blue`且优先于Hover；同为浅色的换肤也须刷新已有行，不重建导航或改变当前选中项。
+
 **卡片边框**：主机卡、片段卡和设置Panel常态均为1px当前 `card-border`；主机/片段Hover改为 `line-strong`。Known Hosts卡片常态为1px `line`、Hover为 `line-strong`。切换同为浅色的皮肤时已有卡片须即时重绘，保留原点击、键盘焦点和删除按钮显隐。表格内容圆角裁剪与外部阴影分层；原型 `border-collapse:collapse` 的最外1px实际显示 `card` 底色（覆盖表头色），原生实现按最终渲染结果保留该浅色轮廓，不额外画深色边。
 
 **图标规范**
