@@ -66,7 +66,7 @@ final class SharePage: NSView {
         localEmpty.orientation = .vertical
         localEmpty.alignment = .centerX
         let localHint = vEmptyState(icon: "broadcast", title: L("暂无共享会话"),
-            sub: L("在任意终端标签页的工具栏点击「共享」即可开启多端同屏（FR-12）。同账号其它设备会自动发现。"),
+            sub: L("悬停活动终端标签页或工作区分屏标题栏，点击「共享」即可开启多端同屏（FR-12）；也可用键盘聚焦共享按钮。同账号其它设备会自动发现。"),
             padding: NSEdgeInsets(top: 40, left: 0, bottom: 40, right: 0))
         localHint.translatesAutoresizingMaskIntoConstraints = false
         localEmpty.addArrangedSubview(localHint)

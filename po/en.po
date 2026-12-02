@@ -6760,8 +6760,8 @@ msgstr "On completion signal → tab badge + notification center + system notifi
 msgid "聚焦本标签页时免打扰"
 msgstr "Do not disturb while this tab is focused"
 
-msgid "在任意终端标签页的工具栏点击「共享」即可开启多端同屏（FR-12）。同账号其它设备会自动发现。"
-msgstr "Click “Share” in any terminal tab toolbar to share the session across devices (FR-12). Other devices on the same account will discover it automatically."
+msgid "悬停活动终端标签页或工作区分屏标题栏，点击「共享」即可开启多端同屏（FR-12）；也可用键盘聚焦共享按钮。同账号其它设备会自动发现。"
+msgstr "Hover over the active terminal tab or a workspace pane header and click Share to start a shared session (FR-12); you can also focus the Share button with the keyboard. Other devices on the same account discover it automatically."
 
 msgid "所有者关闭应用或断线后共享会结束（断线检测最长约 10 秒）；标签页蓝点表示共享连接已建立。完成或关闭此窗口不会停止共享。"
 msgstr "Sharing ends if the owner closes the app or disconnects (disconnect detection takes up to ~10 seconds); the blue tab dot indicates an active share connection. Clicking Done or closing this window does not stop sharing."
