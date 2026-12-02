@@ -111,9 +111,13 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         remoteSettingsButton.fire = { [weak self] in self?.onRemoteSettings?() }
         split.wantsLayer = true; split.layer?.cornerRadius = 9; split.layer?.masksToBounds = false
         if #available(macOS 14, *) { split.clipsToBounds = false }
-        let splitShadow = NSShadow(); splitShadow.shadowColor = Theme.blue.color.withAlphaComponent(0.24)
-        splitShadow.shadowBlurRadius = 1; splitShadow.shadowOffset = NSSize(width:0,height:-1); split.shadow = splitShadow
-        splitSurface.wantsLayer = true; splitSurface.layer?.cornerRadius = 9; splitSurface.layer?.masksToBounds = true; splitSurface.layer?.hbBg = "blue"
+        splitSurface.wantsLayer = true; splitSurface.layer?.cornerRadius = 9; splitSurface.layer?.masksToBounds = true
+        splitSurface.layer?.hbBgResolver = { [weak self] in
+            let shadow = NSShadow(); shadow.shadowColor = Theme.c("accent-glow").color
+            shadow.shadowBlurRadius = 1.5; shadow.shadowOffset = NSSize(width:0,height:-1)
+            self?.split.shadow = shadow
+            return Theme.blue.color.cgColor
+        }
         split.addSubview(splitSurface)
         submitButton.joinsSplit = true; moreButton.joinsSplit = true
         splitSurface.addSubview(submitButton); splitSurface.addSubview(moreButton)
