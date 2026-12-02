@@ -1227,8 +1227,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             it.translatesAutoresizingMaskIntoConstraints = false
             stack.addArrangedSubview(it)
             it.widthAnchor.constraint(equalToConstant: 198).isActive = true
-            it.heightAnchor.constraint(equalToConstant: 30).isActive = true
-            h += 30
+            it.heightAnchor.constraint(equalToConstant: it.rowHeight).isActive = true
+            h += it.rowHeight
         }
         panel.frame = NSRect(x: 0, y: 0, width: 210, height: h)
         stack.frame = panel.bounds
@@ -1715,6 +1715,8 @@ private final class MenuItem: NSButton, TactileTarget {
     var fire: (() -> Void)?
     private var hovered = false
     private let enabled_: Bool
+    private let label = NSTextField(labelWithString: "")
+    var rowHeight: CGFloat { ceil(label.intrinsicContentSize.height) + 16 }
     init(_ title: String, red: Bool, enabled: Bool) {
         enabled_ = enabled
         super.init(frame: .zero)
@@ -1723,9 +1725,10 @@ private final class MenuItem: NSButton, TactileTarget {
         isEnabled = enabled
         wantsLayer = true
         layer?.cornerRadius = 7
-        let l = NSTextField(labelWithString: title)
+        let l = label
+        l.stringValue = title
         l.font = .systemFont(ofSize: 13)
-        l.hbText = enabled ? (red ? "red" : "text") : "text3"
+        l.hbText = red ? "red" : enabled ? "text" : "text3"
         l.lineBreakMode = .byTruncatingTail
         l.translatesAutoresizingMaskIntoConstraints = false
         addSubview(l)
