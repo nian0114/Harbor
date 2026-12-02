@@ -12,6 +12,10 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/ModalLayoutTests.swift', '远程桌面显示与转发 · ',
+     'synthetic long modal title fixture exercises mixed-script layout, not a product message'),
+    ('macos/Tests/HarborAppTests/ModalLayoutTests.swift', 'Long remote host 上海可用区 ',
+     'synthetic mixed-script host label fixture must not vary with the test locale'),
     ('macos/Tests/HarborAppTests/HostGroupChipsTests.swift', '"全部"',
      'short CJK glyph fixture for measuring chip borders at the wrap boundary'),
     ('macos/Tests/HarborAppTests/SSHOnboardingTests.swift', '解析: localized TCP fixture',
