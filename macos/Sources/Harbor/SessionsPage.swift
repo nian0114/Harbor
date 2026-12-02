@@ -127,10 +127,7 @@ final class SessionCard: NSButton, TactileTarget {
         focusRingType = .exterior
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
-        let shadow = NSShadow()
-        shadow.shadowColor = Theme.RGBA(0x19233c,0.05).color
-        shadow.shadowBlurRadius = 1; shadow.shadowOffset = NSSize(width:0,height:-1)
-        self.shadow = shadow
+        vApplySurfaceShadow(self)
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         target = self; action = #selector(activate)
         setAccessibilityIdentifier("session-open-" + entry.id.uuidString)

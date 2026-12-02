@@ -44,11 +44,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         scroll.documentView = document; addSubview(scroll)
         searchBox.focusCornerRadius = 13
         searchBox.layer?.hbBg = "card"
-        let searchShadow = NSShadow()
-        searchShadow.shadowColor = Theme.RGBA(0x19233c,0.05).color
-        searchShadow.shadowBlurRadius = 10
-        searchShadow.shadowOffset = NSSize(width:0,height:-5)
-        searchBox.shadow = searchShadow
+        vApplySurfaceShadow(searchBox)
         searchBox.setAccessibilityIdentifier("new-tab-search-box")
         document.addSubview(searchBox)
         searchIcon.image = hbIcon("search", size: 20, tint: Theme.dyn("text3"))
@@ -234,12 +230,12 @@ private final class NewTabCard: NSButton, TactileTarget {
         colorMotion.set([background,hovering ? Theme.RGBA(0xb9c7dc).color : Theme.dyn("line")],animated:animated)
         if quick, let layer {
             let old = layer.presentation() ?? layer, from = old.shadowColor
-            let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x19233c,hovering ? 0.07 : 0).color
-            shadow.shadowBlurRadius = 7; shadow.shadowOffset = NSSize(width:0,height:-4)
+            let shadow = vSurfaceShadow(hovered: true, flipped: isFlipped)
+            if !hovering { shadow.shadowColor = (shadow.shadowColor as? NSColor)?.withAlphaComponent(0) }
             CATransaction.begin(); CATransaction.setDisableActions(true)
             self.shadow = shadow
             layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor
-            layer.shadowOpacity = 1; layer.shadowRadius = 7; layer.shadowOffset = CGSize(width:0,height:-4)
+            layer.shadowOpacity = 1; layer.shadowRadius = shadow.shadowBlurRadius; layer.shadowOffset = shadow.shadowOffset
             CATransaction.commit()
             if animated, window?.isVisible == true, !ViewEntrance.reduceMotion {
                 let fade = CABasicAnimation(keyPath:"shadowColor"); fade.fromValue = from; fade.toValue = layer.shadowColor

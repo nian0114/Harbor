@@ -480,7 +480,20 @@ extension Theme {
         else { m.removeObject(forKey: key as NSString) }
         applyOne(o, key)
     }
+    static func bindShadowResolver(_ view: NSView, _ resolve: (() -> NSShadow?)?) {
+        let map = resolvers.object(forKey: view)
+            ?? NSMapTable<NSString, AnyObject>(keyOptions: .strongMemory, valueOptions: .strongMemory)
+        resolvers.setObject(map, forKey: view)
+        if let resolve { map.setObject(resolve as AnyObject, forKey: "shadow") }
+        else { map.removeObject(forKey: "shadow") }
+        applyOne(view, "shadow")
+    }
     private static func applyOne(_ o: AnyObject, _ key: String) {
+        if let view = o as? NSView, key == "shadow" {
+            let resolve = resolvers.object(forKey: view)?.object(forKey: "shadow") as? () -> NSShadow?
+            view.shadow = resolve?()
+            return
+        }
         let tok = reg.object(forKey: o)?[key] as? String
         if let f = o as? NSTextField, key == "text" {
             if let tok { f.textColor = c(tok).color }
@@ -513,6 +526,14 @@ extension Theme {
                 applyOne(o, k as String)
             }
         }
+    }
+}
+
+extension NSView {
+    /// Resolve the native view shadow again when application appearance changes.
+    public var hbShadowResolver: (() -> NSShadow?)? {
+        get { nil }
+        set { Theme.bindShadowResolver(self, newValue) }
     }
 }
 

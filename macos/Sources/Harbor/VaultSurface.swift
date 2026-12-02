@@ -1,15 +1,21 @@
 import AppKit
 import HarborKit
 
-func vApplySurfaceShadow(_ view: NSView) {
-    // NSView.shadow survives AppKit updating its backing layer on attachment.
+func vSurfaceShadow(hovered: Bool = false, flipped: Bool) -> NSShadow {
     let shadow = NSShadow()
-    shadow.shadowColor = Theme.RGBA(0x19233c, 0.05).color
-    shadow.shadowBlurRadius = 1 // CSS blur2 maps to a one-point Gaussian radius.
-    // NSShadow uses the view's coordinate direction: a flipped stack needs
-    // positive Y for the same one-point downward offset as a normal card.
-    shadow.shadowOffset = NSSize(width: 0, height: view.isFlipped ? 1 : -1)
-    view.shadow = shadow
+    shadow.shadowColor = Theme.c(hovered ? "shadow-hover-color" : "shadow-card-color").color
+    shadow.shadowBlurRadius = hovered ? (Theme.isDark ? 11 : 9) : (Theme.isDark ? 1.5 : 1)
+    shadow.shadowOffset = NSSize(width: 0, height: (flipped ? 1 : -1) * (hovered ? (Theme.isDark ? 8 : 6) : 1))
+    return shadow
+}
+
+func vApplySurfaceShadow(_ view: NSView, hovered: Bool = false) {
+    // Keep the AppKit view shadow so attachment cannot overwrite the layer;
+    // resolve it through the same weak registry as colors on a later skin change.
+    view.hbShadowResolver = { [weak view] in
+        guard let view else { return nil }
+        return vSurfaceShadow(hovered: hovered, flipped: view.isFlipped)
+    }
 }
 
 func vUpdateSurfaceShadow(_ view: NSView, radius: CGFloat) {

@@ -22,14 +22,13 @@ enum TactileStyle {
 final class TactileFeedback {
     private weak var owner:NSView?
     private let style:TactileStyle
-    private let originalShadow:NSShadow?
     private(set) var hovered = false, pressed = false
     private var revision = 0
     private static var association:UInt8 = 0
     private static let live = NSHashTable<TactileFeedback>.weakObjects()
     private static weak var armed:NSView?, hoveredView:NSView?, keyView:NSView?
     private static var monitor:Any?, trackingTimer:Timer?, observers:[NSObjectProtocol] = []
-    private init(_ view:NSView,style:TactileStyle) { owner = view; self.style = style; originalShadow = view.shadow; view.wantsLayer = true; Self.live.add(self) }
+    private init(_ view:NSView,style:TactileStyle) { owner = view; self.style = style; view.wantsLayer = true; Self.live.add(self) }
     static func forView(_ view:NSView) -> TactileFeedback? {
         guard let target = view as? TactileTarget else { return nil }
         if let value = objc_getAssociatedObject(view,&association) as? TactileFeedback { return value }
@@ -132,7 +131,7 @@ final class TactileFeedback {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for key in layer.animationKeys() ?? [] where key.hasPrefix("harbor-tactile") { layer.removeAnimation(forKey:key) }
         layer.transform = CATransform3DIdentity; layer.filters = nil
-        if style == .hostCard || style == .snippetCard { owner?.shadow = originalShadow }
+        if style == .hostCard || style == .snippetCard, let owner { vApplySurfaceShadow(owner) }
         CATransaction.commit()
     }
     func update(hovered:Bool,pressed:Bool) {
@@ -181,14 +180,10 @@ final class TactileFeedback {
         guard style == .hostCard || style == .snippetCard,let owner,let layer = owner.layer else { return }
         let old = layer.presentation() ?? layer
         let fromRadius = old.shadowRadius,fromOffset = old.shadowOffset,fromColor = old.shadowColor
-        let shadow = NSShadow()
         let hot = hovered && !pressed
-        let alpha = pressed ? (style == .hostCard ? 0.08 : 0.06) : hot ? (style == .hostCard ? 0.09 : 0.08) : 0.05
-        shadow.shadowColor = Theme.RGBA(hot || pressed ? 0x141e37 : 0x19233c,alpha).color
-        shadow.shadowBlurRadius = pressed ? 1.5 : hot ? (style == .hostCard ? 9 : 7) : 1
-        shadow.shadowOffset = NSSize(width:0,height:(owner.isFlipped ? 1 : -1)*(hot ? (style == .hostCard ? 6 : 4) : 1))
+        let shadow = vSurfaceShadow(hovered: hot, flipped: owner.isFlipped)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        owner.shadow = shadow
+        vApplySurfaceShadow(owner, hovered: hot)
         layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor; layer.shadowOpacity = 1
         layer.shadowRadius = shadow.shadowBlurRadius; layer.shadowOffset = shadow.shadowOffset
         if !ViewEntrance.reduceMotion {

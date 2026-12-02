@@ -293,12 +293,12 @@ final class SftpHostRow: NSButton {
                     Theme.dyn(hovered ? "blue" : "text3")],animated:animated)
         guard let layer else { return }
         let from = (layer.presentation() ?? layer).shadowColor
-        let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x19233c,hovered ? 0.08 : 0).color
-        shadow.shadowBlurRadius = 2.5; shadow.shadowOffset = NSSize(width:0,height:-1)
+        let shadow = vSurfaceShadow(flipped: isFlipped)
+        if !hovered { shadow.shadowColor = (shadow.shadowColor as? NSColor)?.withAlphaComponent(0) }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         self.shadow = shadow
         layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor
-        layer.shadowOpacity = 1; layer.shadowRadius = 2.5; layer.shadowOffset = CGSize(width:0,height:-1)
+        layer.shadowOpacity = 1; layer.shadowRadius = shadow.shadowBlurRadius; layer.shadowOffset = shadow.shadowOffset
         CATransaction.commit()
         if animated,window?.isVisible == true,!ViewEntrance.reduceMotion {
             let fade = CABasicAnimation(keyPath:"shadowColor"); fade.fromValue = from; fade.toValue = layer.shadowColor
