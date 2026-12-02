@@ -106,7 +106,7 @@ final class KnownHostCard: NSControl {
         vApplySurfaceShadow(self)
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
-        restyle(animated: false)
+        restyle()
     }
     required init?(coder: NSCoder) { nil }
     deinit { if let focusObserver { NotificationCenter.default.removeObserver(focusObserver) } }
@@ -122,12 +122,12 @@ final class KnownHostCard: NSControl {
     private func refreshFocus() {
         let next = (window?.firstResponder as? NSView).map { $0 === self || $0.isDescendant(of: self) } ?? false
         guard focused != next else { return }
-        focused = next; restyle(animated: true)
+        focused = next; restyle()
     }
-    override func becomeFirstResponder() -> Bool { focused = true; restyle(animated: true); return true }
-    override func resignFirstResponder() -> Bool { focused = false; restyle(animated: true); return true }
-    override func mouseEntered(with event: NSEvent) { hovering = true; restyle(animated: true) }
-    override func mouseExited(with event: NSEvent) { hovering = false; refreshFocus(); restyle(animated: true) }
+    override func becomeFirstResponder() -> Bool { focused = true; restyle(); return true }
+    override func resignFirstResponder() -> Bool { focused = false; restyle(); return true }
+    override func mouseEntered(with event: NSEvent) { hovering = true; restyle() }
+    override func mouseExited(with event: NSEvent) { hovering = false; refreshFocus(); restyle() }
     override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self); onOpen?() }
     override func keyDown(with event: NSEvent) {
         if [36, 49, 76].contains(event.keyCode) { onOpen?() } else { super.keyDown(with: event) }
@@ -138,17 +138,17 @@ final class KnownHostCard: NSControl {
         if deleteButton.alphaValue > 0.01, hit === deleteButton || hit.isDescendant(of: deleteButton) { return hit }
         return self
     }
-    private func restyle(animated: Bool) {
+    private func restyle() {
         let show = hovering || focused
         layer?.hbBorderResolver = { [weak self] in
             Theme.RGBA(self?.hovering == true ? 0xc9d4e2 : 0xe3e8ef).color.cgColor
         }
-        if animated, window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18; context.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
-                deleteButton.animator().alphaValue = show ? 1 : 0
-            }
-        } else { deleteButton.alphaValue = show ? 1 : 0 }
+        // The final .icon-btn transition overrides .known-del and excludes
+        // opacity. Visibility must match the live hit target immediately.
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        deleteButton.layer?.removeAnimation(forKey: "opacity")
+        deleteButton.alphaValue = show ? 1 : 0
+        CATransaction.commit()
         deleteButton.setAccessibilityHidden(!show)
     }
     override func layout() {
