@@ -1518,11 +1518,7 @@ final class HostCard: NSView {
             return Theme.c(self?.hostDragging == true ? "accentSoft" : "card").color.cgColor
         }
         layer?.hbBorderResolver={ [weak self] in (self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor }
-        let shadow=NSShadow()
-        shadow.shadowColor=Theme.RGBA(0x19233c,hot ? 0.09 : 0.05).color
-        shadow.shadowBlurRadius=hot ? 9 : 1
-        shadow.shadowOffset=NSSize(width: 0,height: hot ? 6 : 1)
-        self.shadow=shadow
+        vApplySurfaceShadow(self, hovered: hot)
         if #available(macOS 14,*) { clipsToBounds=false }
         layer?.masksToBounds=false
         vUpdateSurfaceShadow(self,radius: 10)

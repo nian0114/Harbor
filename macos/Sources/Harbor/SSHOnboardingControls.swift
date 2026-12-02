@@ -91,12 +91,12 @@ final class SSHFlowButton: NSButton {
                          kind == .clipboard ? (selected ? Theme.blue.color : hovering && !Theme.isDark ? Theme.RGBA(0xb7c4d6).color : Theme.line.color) : .clear],animated:animated)
         if kind == .segment, let layer {
             let from = (layer.presentation() ?? layer).shadowColor
-            let shadow = NSShadow(); shadow.shadowColor = Theme.RGBA(0x141e37,selected ? 0.1 : 0).color
-            shadow.shadowBlurRadius = 1.5; shadow.shadowOffset = NSSize(width:0,height:-1)
+            let shadow = vSurfaceShadow(flipped: isFlipped)
+            if !selected { shadow.shadowColor = (shadow.shadowColor as? NSColor)?.withAlphaComponent(0) }
             CATransaction.begin(); CATransaction.setDisableActions(true)
             self.shadow = shadow
             layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor
-            layer.shadowOpacity = 1; layer.shadowRadius = 1.5; layer.shadowOffset = CGSize(width:0,height:-1)
+            layer.shadowOpacity = 1; layer.shadowRadius = shadow.shadowBlurRadius; layer.shadowOffset = shadow.shadowOffset
             CATransaction.commit()
             if animated,window?.isVisible == true,!ViewEntrance.reduceMotion {
                 let fade = CABasicAnimation(keyPath:"shadowColor"); fade.fromValue = from; fade.toValue = layer.shadowColor
