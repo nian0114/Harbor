@@ -1,8 +1,48 @@
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
 final class SSHFlowMotionTests: XCTestCase {
+    func testBodyEntranceKeepsFieldAndMenuHitGeometryAndKeyboardSubmission() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("example.invalid")),persistence:QuickSSHHostStore(vault:nil))
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = page; window.orderFrontRegardless()
+        let prior = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = prior; page.invalidate(); window.close() }
+        func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
+        func view(_ id:String) throws -> NSView {
+            try XCTUnwrap(all(page).first { $0.accessibilityIdentifier()=="ssh-onboarding-"+id })
+        }
+        page.layoutSubtreeIfNeeded(); page.animateEntrance()
+        let body = try view("body"), header = try view("header")
+        let bodyMotion = try XCTUnwrap(body.layer?.animation(forKey:"ssh-flow-body") as? CAAnimationGroup)
+        XCTAssertEqual(bodyMotion.duration,0.2)
+        XCTAssertNotNil(header.layer?.animation(forKey:"harbor-entrance"))
+        let stepperMotion = try XCTUnwrap(page.progress.layer?.animation(forKey:"harbor-entrance") as? CAAnimationGroup)
+        XCTAssertEqual(stepperMotion.animations?.first?.beginTime ?? -1,0.04,accuracy:0.0001)
+        let field = try XCTUnwrap(page.username.superview)
+        XCTAssertTrue(field.superview === body)
+        XCTAssertNil(field.layer?.animation(forKey:"harbor-entrance"))
+        let fieldFrame = field.convert(field.bounds,to:page.documentView)
+        XCTAssertEqual(fieldFrame.minY,256,accuracy:0.1)
+        XCTAssertEqual(fieldFrame.height,42,accuracy:0.1)
+        let more = try XCTUnwrap(try view("more") as? NSButton)
+        more.performClick(nil); page.layoutSubtreeIfNeeded()
+        let menu = try view("menu"), actions = try XCTUnwrap(more.superview?.superview?.superview)
+        let actionsFrame = actions.convert(actions.bounds,to:page.documentView)
+        XCTAssertEqual(menu.frame.minY,actionsFrame.maxY+6,accuracy:0.1)
+        ViewEntrance.devReduceMotion = true
+        XCTAssertNil(body.layer?.animation(forKey:"ssh-flow-body"))
+        window.setContentSize(NSSize(width:500,height:500)); page.layoutSubtreeIfNeeded()
+        XCTAssertEqual(body.frame.width,410,accuracy:0.1)
+        XCTAssertTrue(body.bounds.contains(field.frame))
+        var submitted:String?
+        page.onConnect = { host,_ in submitted = host.user }
+        page.username.stringValue = "deploy"
+        XCTAssertTrue(page.control(page.username,textView:NSTextView(),doCommandBy:#selector(NSResponder.insertNewline(_:))))
+        XCTAssertEqual(submitted,"deploy"); XCTAssertEqual(page.phase,.connecting)
+    }
     func testInsertedAuthenticationNodesReuseViewsAndFlipOnlyPresentationGeometry() throws {
         let progress = SSHOnboardingProgress()
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:410,height:36),styleMask:.borderless,backing:.buffered,defer:false)

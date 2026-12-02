@@ -19,7 +19,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let persistence: QuickSSHHostStore
     private(set) var preferNoSave = false
     private var savedHostID:String?
-    private let content = FlippedView(), header = NSView(), segments = NSView(), actions = NSView()
+    private let content = FlippedView(), body = FlippedView(), header = NSView(), segments = NSView(), actions = NSView()
     private let tile = NSView(), glyph = NSImageView()
     private let nameLabel = NSTextField(labelWithString:""), addressLabel = NSTextField(labelWithString:"")
     private let logToggle = SSHFlowButton(L("显示日志"))
@@ -87,7 +87,10 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         setAccessibilityIdentifier("ssh-onboarding")
         drawsBackground = false; hasVerticalScroller = true; autohidesScrollers = true
         content.wantsLayer = true; content.layer?.hbBg = "content"; documentView = content
-        [header,progress,userBox,segments,passwordBox,keyBox,actions,trustBox,errorLabel,detailsButton,detailsLabel,logBox,splitMenu].forEach { content.addSubview($0) }
+        [header,progress,body,detailsButton,detailsLabel,logBox,splitMenu].forEach { content.addSubview($0) }
+        [userBox,segments,passwordBox,keyBox,actions,trustBox,errorLabel].forEach { body.addSubview($0) }
+        body.setAccessibilityIdentifier("ssh-onboarding-body")
+        header.setAccessibilityIdentifier("ssh-onboarding-header")
         tile.wantsLayer = true; tile.layer?.cornerRadius = 12; tile.layer?.backgroundColor = Theme.RGBA(0x0b4a80).color.cgColor
         let os = osTile(host.os)
         if !host.id.isEmpty { tile.layer?.backgroundColor = os.bg.color.cgColor }
@@ -174,9 +177,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     }
     override func viewDidHide() { super.viewDidHide(); setMenuOpen(false) }
     func animateEntrance() {
-        for (view,delay) in [(header,0.0),(progress,0.05),(segments,0.08),(userBox,0.09),(passwordBox,0.11),(keyBox,0.11),(actions,phase == .username ? 0.13 : 0.14)] where !view.isHidden {
-            ViewEntrance.show(view,duration:0.26,offset:8,delay:delay)
-        }
+        ViewEntrance.show(header,duration:0.26,offset:8)
+        ViewEntrance.show(progress,duration:0.26,offset:8,delay:0.04)
+        if phase != .connecting && phase != .connected { animateBody() }
     }
     private func setMenuOpen(_ open: Bool) {
         menuOpen = open && !busy && (phase == .username || phase == .authentication)
@@ -333,7 +336,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         pendingTrust = nil; pendingSecret = nil; stagedPassword = nil; automaticPassword = nil; saveRequested = false
         passwordBox.stringValue = ""; passwordBox.caption = L("密码"); passwordBox.hasError = false
         errorLabel.stringValue = message; detailsLabel.stringValue = details ?? ""; logHidden = false
-        refresh(); focusInitial()
+        refresh(); focusInitial(); animateBody()
     }
     func askHostKey(_ challenge: ConnCtl.HostKeyChallenge, reply: @escaping (ConnCtl.HostKeyDecision) -> Void) {
         guard active else { reply(.reject); return }
@@ -380,9 +383,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         }
     }
     private func animateBody() {
-        for view in [segments,userBox,passwordBox,keyBox,trustBox,actions] where !view.isHidden {
-            ViewEntrance.show(view,duration:0.20,offset:8,key:"ssh-flow-body")
-        }
+        ViewEntrance.show(body,duration:0.20,offset:8,key:"ssh-flow-body")
     }
     private func shakePassword() {
         guard !ViewEntrance.reduceMotion, let layer = passwordBox.layer else { return }
@@ -495,21 +496,21 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         layoutSingleLineField(addressLabel,in:NSRect(x:54,y:3,width:identityWidth,height:16))
         logToggle.frame = NSRect(x:column-86,y:8,width:86,height:26)
         progress.frame = NSRect(x:x,y:198,width:column,height:36)
-        var bottom: CGFloat = 234
-        if !userBox.isHidden { userBox.frame = NSRect(x:x,y:bottom+22,width:column,height:42); bottom = userBox.frame.maxY }
+        var bottom: CGFloat = 0
+        if !userBox.isHidden { userBox.frame = NSRect(x:0,y:bottom+22,width:column,height:42); bottom = userBox.frame.maxY }
         if !segments.isHidden {
-            segments.frame = NSRect(x:x,y:bottom+24,width:column,height:40)
+            segments.frame = NSRect(x:0,y:bottom+24,width:column,height:40)
             let segmentWidth = (column-9)/2
             passwordButton.frame = NSRect(x:3,y:3,width:segmentWidth,height:34)
             keyButton.frame = NSRect(x:6+segmentWidth,y:3,width:segmentWidth,height:34)
             bottom = segments.frame.maxY
         }
-        for field in [passwordBox,keyBox] where !field.isHidden { field.frame = NSRect(x:x,y:bottom+22,width:column,height:42); bottom = field.frame.maxY }
+        for field in [passwordBox,keyBox] where !field.isHidden { field.frame = NSRect(x:0,y:bottom+22,width:column,height:42); bottom = field.frame.maxY }
         if !trustBox.isHidden {
             let descHeight = textHeight(trustDesc,width:column)
             let fpHeight = textHeight(trustText,width:column-22)
             let height = 20+10+descHeight+12+fpHeight+16
-            trustBox.frame = NSRect(x:x,y:bottom+22,width:column,height:height)
+            trustBox.frame = NSRect(x:0,y:bottom+22,width:column,height:height)
             trustTitle.frame = trustTitle.frame(forAlignmentRect:NSRect(x:0,y:height-20,width:column,height:20))
             trustDesc.frame = trustDesc.frame(forAlignmentRect:NSRect(x:0,y:fpHeight+28,width:column,height:descHeight))
             fingerprintBox.frame = NSRect(x:0,y:0,width:column,height:fpHeight+16)
@@ -518,12 +519,12 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         }
         if phase == .failed && !errorLabel.isHidden {
             let height = textHeight(errorLabel,width:column)
-            errorLabel.frame = errorLabel.frame(forAlignmentRect:NSRect(x:x,y:bottom+20,width:column,height:height)); bottom += 20+height
+            errorLabel.frame = errorLabel.frame(forAlignmentRect:NSRect(x:0,y:bottom+20,width:column,height:height)); bottom += 20+height
         }
         let splitWidth = submitButton.measuredWidth+(moreButton.isHidden ? 0 : 32)
         let required = closeButton.measuredWidth+10+splitWidth+(editButton.isHidden ? 0 : editButton.measuredWidth+10)
         let wrapped = !split.isHidden && required > column
-        actions.frame = NSRect(x:x,y:bottom+24,width:column,height:wrapped ? 82 : 36)
+        actions.frame = NSRect(x:0,y:bottom+24,width:column,height:wrapped ? 82 : 36)
         closeButton.frame = NSRect(x:0,y:wrapped ? 46 : 0,width:closeButton.measuredWidth,height:36)
         split.frame = NSRect(x:max(0,column-splitWidth),y:0,width:min(column,splitWidth),height:36)
         splitSurface.frame = split.bounds
@@ -550,8 +551,10 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         }
         bottom = actions.frame.maxY
         for label in [errorLabel] where !label.isHidden && phase != .failed {
-            let height = textHeight(label,width:column); label.frame = label.frame(forAlignmentRect:NSRect(x:x,y:bottom+12,width:column,height:height)); bottom += 12+height
+            let height = textHeight(label,width:column); label.frame = label.frame(forAlignmentRect:NSRect(x:0,y:bottom+12,width:column,height:height)); bottom += 12+height
         }
+        body.frame = NSRect(x:x,y:234,width:column,height:bottom)
+        bottom = body.frame.maxY
         if !detailsButton.isHidden { detailsButton.frame = NSRect(x:x,y:bottom+4,width:detailsButton.measuredWidth,height:28); bottom += 32 }
         if !detailsLabel.isHidden { let height = textHeight(detailsLabel,width:column); detailsLabel.frame = detailsLabel.frame(forAlignmentRect:NSRect(x:x,y:bottom+4,width:column,height:height)); bottom += height+4 }
         if !logBox.isHidden {
@@ -560,7 +563,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             logLabel.frame = NSRect(x:17,y:15,width:column-34,height:height); bottom = logBox.frame.maxY
         }
         let menuWidth = max(112,continueButton.measuredWidth+12), menuHeight = continueButton.menuHeight
-        splitMenu.frame = NSRect(x:x+column-menuWidth,y:actions.frame.maxY+6,width:menuWidth,height:menuHeight+12)
+        splitMenu.frame = NSRect(x:x+column-menuWidth,y:body.frame.minY+actions.frame.maxY+6,width:menuWidth,height:menuHeight+12)
         continueButton.frame = NSRect(x:6,y:6,width:menuWidth-12,height:menuHeight)
         content.frame = NSRect(x:0,y:0,width:width,height:max(contentSize.height,max(bottom,menuOpen ? splitMenu.frame.maxY : 0)+32))
     }
