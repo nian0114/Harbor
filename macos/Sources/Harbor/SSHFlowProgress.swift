@@ -152,7 +152,9 @@ private final class SSHStepNode: NSView {
         insetHighlight.opacity = failed ? 0 : lit ? 0.24 : 0.14
         surface.shadowColor = (failed ? Theme.RGBA(0xe5484d,0.3) : Theme.c("accent-glow")).color.cgColor
         surface.shadowOpacity = failed || lit ? 1 : 0
-        surface.shadowRadius = failed ? 4 : pulsing ? 5 : 3; surface.shadowOffset = CGSize(width:0,height:2)
+        surface.shadowRadius = failed ? 4 : pulsing ? 5 : 3
+        // CSS casts 2px downward; this node's nonflipped layer has Y upward.
+        surface.shadowOffset = CGSize(width:0,height:-2)
         // A spread shadow is filled underneath the surface. A 6px stroke
         // centered on its edge leaves exactly the CSS 3px error halo outside.
         ring.frame = bounds; ring.path = CGPath(ellipseIn:bounds,transform:nil)
