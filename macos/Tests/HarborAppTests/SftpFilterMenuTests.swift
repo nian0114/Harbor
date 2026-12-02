@@ -1,4 +1,5 @@
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
@@ -109,6 +110,29 @@ final class SftpFilterMenuTests: XCTestCase {
             XCTAssertEqual(Set(pane.shown.map(\.name)), ["notes.md", "notes-2.md"])
             let field = try control("sftp-filterfield-1", in: view, as: NSTextField.self)
             XCTAssertEqual(field.stringValue, "notes")
+        }
+    }
+
+    func testDisabledDeleteRetainsDangerRoleAndMenuRowsKeepVerticalPadding() throws {
+        try withBrowser { view, _, directory in
+            for side in 0...1 {
+                let pane = view.panes[side]
+                pane.devSelect([])
+                let actions = try control("sftp-actions-\(side)", in: view, as: NSButton.self)
+                actions.performClick(nil); settle(view)
+                let item = try control("sftp-menuitem-\(side)-3", in: view, as: NSButton.self)
+                let label = try XCTUnwrap(item.subviews.compactMap { $0 as? NSTextField }.first)
+                XCTAssertFalse(item.isEnabled)
+                XCTAssertEqual(label.textColor?.usingColorSpace(.sRGB), Theme.red.color.usingColorSpace(.sRGB))
+                XCTAssertGreaterThanOrEqual(label.frame.minY, 8)
+                XCTAssertGreaterThanOrEqual(item.bounds.maxY - label.frame.maxY, 8)
+                item.performClick(nil); settle(view)
+                XCTAssertTrue(pane.isMenuOpen)
+                XCTAssertNil(view.window?.attachedSheet)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("notes.md").path))
+                XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("other.txt").path))
+                pane.closeActions()
+            }
         }
     }
 }
