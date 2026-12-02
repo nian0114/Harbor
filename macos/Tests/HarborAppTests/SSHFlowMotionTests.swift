@@ -4,6 +4,47 @@ import XCTest
 @testable import Harbor
 
 final class SSHFlowMotionTests: XCTestCase {
+    func testCompletedAndFailedNodesCastTheirShadowBelowTheCircleInEverySkin() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode, reduced = ViewEntrance.devReduceMotion
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; ViewEntrance.devReduceMotion = reduced; Theme.reapply() }
+        ViewEntrance.devReduceMotion = true
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light
+            for failed in [false, true] {
+                let root = NSView(frame: NSRect(x: 0, y: 0, width: 450, height: 120))
+                root.wantsLayer = true; root.layer?.backgroundColor = Theme.content.color.cgColor
+                let progress = SSHOnboardingProgress()
+                progress.frame = NSRect(x: 20, y: 40, width: 410, height: 36); root.addSubview(progress)
+                let window = NSWindow(contentRect: root.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false; window.contentView = root; window.orderFrontRegardless()
+                defer { progress.stop(); window.close() }
+                progress.update([.init(key: "plug", icon: "stepPlug", done: true), .init(key: "term", icon: "stepTerm")],
+                                fraction: 0.3, failed: failed, working: false)
+                root.layoutSubtreeIfNeeded(); CATransaction.flush()
+                let node = try XCTUnwrap(progress.nodes.first)
+                let frame = root.convert(node.bounds, from: node)
+                let center = NSPoint(x: frame.midX, y: root.bounds.height-frame.midY)
+                let bitmap = try XCTUnwrap(UICaptureBitmap(width: 450, height: 120))
+                bitmap.paint(root, in: root.bounds)
+                let image = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(bitmap.png)))
+                let background = [Theme.content.r, Theme.content.g, Theme.content.b].map { Int(($0*255).rounded()) }
+                var above = 0, below = 0
+                for y in Int(center.y-28)..<Int(center.y+28) {
+                    for x in Int(center.x-28)..<Int(center.x) {
+                        let distance = hypot(CGFloat(x)+0.5-center.x, CGFloat(y)+0.5-center.y)
+                        // The left outer annulus excludes the opaque node,
+                        // symmetric error halo, glyph and right-hand track.
+                        guard distance > 18, distance < 28 else { continue }
+                        var pixel = [Int](repeating: 0, count: 4); image.getPixel(&pixel, atX: x, y: y)
+                        let ink = zip(pixel.prefix(3), background).reduce(0) { $0 + abs($1.0-$1.1) }
+                        if CGFloat(y)+0.5 < center.y { above += ink } else { below += ink }
+                    }
+                }
+                XCTAssertGreaterThan(below, above, "\(skin.id), failed=\(failed): shadow must fall down in the actual raster")
+            }
+        }
+    }
+
     func testSkinChangesRecolorRetainedPulseAndFailureLayersWithoutResettingProgress() throws {
         let oldID = Theme.appThemeID, oldMode = Theme.mode, reduced = ViewEntrance.devReduceMotion
         defer { Theme.appThemeID = oldID; Theme.mode = oldMode; ViewEntrance.devReduceMotion = reduced; Theme.reapply() }
@@ -62,6 +103,7 @@ final class SSHFlowMotionTests: XCTestCase {
         XCTAssertEqual((orbit as? CAShapeLayer)?.lineWidth,2)
         XCTAssertEqual((pulse as? CAShapeLayer)?.lineWidth,1.5)
         XCTAssertEqual(surface.shadowOpacity,1); XCTAssertEqual(surface.shadowRadius,5)
+        XCTAssertEqual(surface.shadowOffset,CGSize(width:0,height:-2))
         XCTAssertEqual(surface.shadowColor,Theme.c("accent-glow").color.cgColor)
         XCTAssertNotNil(orbit.animation(forKey:"ssh-step-orbit")); XCTAssertNotNil(pulse.animation(forKey:"ssh-step-ring"))
         XCTAssertEqual(layer.sublayerTransform.m11,1.06,accuracy:0.001)
