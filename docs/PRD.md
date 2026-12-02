@@ -512,7 +512,7 @@
 | `accent.red` | `#E5484D` | 失败 / 危险操作 |
 | `brand.ubuntu / brand.generic` | `#E95420 / #F0A13A` | **仅**主机 OS 头像底色 |
 
-**终端颜色角色**：真实 VT 默认正文及未指定 ANSI 颜色的输入使用主题 `fg`，四主题依次为 Harbor `#DBE4F5`、Ubuntu `#EEEEEC`、Solarized `#93A1A1`、Paper Light `#1C2333`；光标与成功/提示符强调色使用主题 `cursor`（分别 `#3FD97F`、`#8AE234`、`#859900`、`#1A7F4B`）。原型演示文本中的绿色成功行不代表所有终端输出默认染绿。保留远端 SGR/ANSI 调色板和应用指定的 truecolor，不通过客户端强制着色覆盖真实输出；主题切换后的正文、输入、光标和成功提示分别验收。
+**终端颜色角色**：真实 VT 默认正文及未指定 ANSI 颜色的输入使用主题 `fg`，四主题依次为 Harbor `#DBE4F5`、Ubuntu `#EEEEEC`、Solarized `#93A1A1`、Paper Light `#1C2333`；光标与成功/提示符强调色使用主题 `cursor`（分别 `#3FD97F`、`#8AE234`、`#859900`、`#1A7F4B`）。原型普通输出同样继承 `fg`，仅显式成功行使用 `success` 语义色，不能让所有输出继承绿色。保留远端 SGR/ANSI 调色板和应用指定的 truecolor，不通过客户端强制着色覆盖真实输出；主题切换后的正文、输入、光标和成功提示分别验收。
 
 **图标规范**
 - 全应用 chrome（侧栏、工具栏、Tab、按钮、通知、空状态、导航）**禁止使用 emoji**；统一内置 SVG 图标集：24×24 viewBox、1.7px 描边、圆头圆角、`currentColor` 单色，随文字色自动适配亮/暗主题。

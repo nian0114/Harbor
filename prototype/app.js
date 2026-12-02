@@ -365,7 +365,7 @@ function aiTask(sess, ok) {
     ? [["⠋ Analyzing repository…", 400], ["⠙ Reading 42 files, building context…", 1300], ["⠹ Planning changes (3 files)…", 2300], ["⠸ Applying edits to src/server.c …", 3400], ["⠼ Running tests: 128 passed, 0 failed", 4700], ["✔ Task completed — 3 files changed, tests green. (6.1s)", 6000]]
     : [["⠋ Building target harbor_core…", 400], ["⠙ CC src/vt.c", 1500], ["⠹ CC src/share.c", 2600], ["src/share.c:212: error: implicit declaration of 'relay_send'", 3800], ["✖ Build failed (exit code 1)", 4800]];
   steps.forEach(([t, ms], i) => later(sess, () => {
-    appendLine(sess, t, i === steps.length - 1 ? (ok ? "" : "red") : "dim");
+    appendLine(sess, t, i === steps.length - 1 ? (ok ? "success" : "red") : "dim");
     if (i === steps.length - 1) {
       sess.busy = false;
       setInputVisible(sess, true);
@@ -2838,7 +2838,7 @@ function settingsView() {
             <div class="term-line dim">Welcome to Ubuntu 24.04.4 LTS</div>
             <div class="term-line white">nian@10.88.2.11:~$ ai-task</div>
             <div class="term-line dim">⠸ Applying edits to src/server.c …</div>
-            <div class="term-line">✔ Task completed — 3 files changed, tests green.</div>
+            <div class="term-line success">✔ Task completed — 3 files changed, tests green.</div>
             <div class="term-inputline"><span class="term-prompt">nian@10.88.2.11:~$ </span><span class="rcur" style="color:var(--t-green,#3fd97f)">█</span></div>
           </div>
           <div class="term-status"><span class="ok">● 已连接</span><span>xterm-256color</span><span style="margin-left:auto">scrollback 10,000 行</span></div>
