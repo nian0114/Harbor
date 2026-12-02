@@ -1,4 +1,5 @@
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
@@ -18,6 +19,48 @@ final class OperationFeedbackTests: XCTestCase {
     override func tearDown() {
         OperationFeedback.dismissAll(in: window)
         window.close(); source = nil; window = nil
+    }
+    func testVisibleFeedbackKeepsItsDeadlineFocusAndActionWhileAllSkinsRefreshItsActualColors() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
+        source.addSubview(field); window.makeFirstResponder(field)
+        let focus = window.firstResponder
+        for kind in [ToastKind.info, .ok, .err] {
+            now = 100; var actions = 0, dismissals = 0
+            let toast = SftpToast(text: "First line\nSecond line", title: "Fixture", kind: kind,
+                action: "Undo", onAction: { actions += 1 }, onDismiss: { dismissals += 1 }, clock: { self.now })
+            OperationFeedback.show(toast, from: source); window.contentView!.layoutSubtreeIfNeeded()
+            func view(_ id: String) throws -> NSView { try XCTUnwrap(toast.subviews.first { $0.accessibilityIdentifier() == id }) }
+            func label(_ id: String) throws -> NSTextField { try XCTUnwrap(try view(id) as? NSTextField) }
+            let surface = try view("toast-surface"), icon = try view("toast-icon")
+            let backdrop = try XCTUnwrap(try view("toast-backdrop") as? NSVisualEffectView)
+            let frame = toast.frame
+            now = 104
+            for skin in AppTheme.all {
+                Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+                XCTAssertEqual(surface.layer?.backgroundColor, skin.color("card").color.withAlphaComponent(0.96).cgColor)
+                XCTAssertEqual(surface.layer?.borderWidth, 1)
+                XCTAssertEqual(surface.layer?.borderColor, skin.color("overlay-border").color.cgColor)
+                XCTAssertEqual(backdrop.layer?.borderWidth, 0)
+                XCTAssertEqual(backdrop.appearance?.name, skin.isDark ? .darkAqua : .aqua)
+                XCTAssertEqual(icon.layer?.backgroundColor, skin.color(kind == .ok ? "green" : kind == .err ? "red" : "blue").color.cgColor)
+                for (id, role) in [("toast-title", "text"), ("toast-body", "text-2"), ("toast-source", "text-3")] {
+                    XCTAssertEqual(try label(id).textColor, skin.color(role).color)
+                }
+                let body = try label("toast-body").attributedStringValue
+                XCTAssertEqual(body.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, skin.color("text-2").color)
+                let paragraph = try XCTUnwrap(body.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+                XCTAssertEqual(paragraph.minimumLineHeight, 16.8); XCTAssertEqual(paragraph.maximumLineHeight, 16.8)
+                XCTAssertEqual(toast.devState["age"] as? Double, 4)
+                XCTAssertEqual(toast.phase, .visible); XCTAssertTrue(toast.actionButton!.isEnabled)
+                XCTAssertTrue(window.firstResponder === focus); XCTAssertEqual(toast.frame, frame)
+                XCTAssertEqual(actions, 0); XCTAssertEqual(dismissals, 0)
+            }
+            toast.actionButton?.performClick(nil); toast.actionButton?.performClick(nil)
+            XCTAssertEqual(actions, 1); XCTAssertEqual(dismissals, 1)
+            XCTAssertEqual(toast.phase, .removed)
+        }
     }
     func testCardsStackWrapAndKeepTheOriginalInputFocus() throws {
         let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
