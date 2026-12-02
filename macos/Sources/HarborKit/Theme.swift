@@ -21,6 +21,7 @@ public struct Theme {
             b = Double(hex & 0xff) / 255
             a = alpha
         }
+        public func withAlpha(_ alpha:Double) -> RGBA { RGBA(r:r,g:g,b:b,a:alpha) }
         #if canImport(AppKit)
         public var color: NSColor {
             // CSS hex values and terminal RGB components are sRGB. Generic
@@ -38,7 +39,14 @@ public struct Theme {
     }
     public static var mode: Mode = .light
 
-    public static var isDark: Bool {
+    /// nil keeps the legacy token tables available to non-application clients.
+    /// The macOS application installs a catalog ID when applying appearance.
+    public static var appThemeID:String?
+    public static var resolvedAppTheme:AppTheme? {
+        guard let appThemeID else { return nil }
+        return AppTheme.for(appThemeID).variant(dark:systemDark)
+    }
+    private static var systemDark:Bool {
         switch mode {
         case .light: return false
         case .dark:  return true
@@ -54,8 +62,12 @@ public struct Theme {
         }
     }
 
+    public static var isDark:Bool { resolvedAppTheme?.isDark ?? systemDark }
+
     public static func c(_ name: String) -> RGBA {
-        (isDark ? dark : light)[name] ?? light[name] ?? RGBA(0xff00ff)
+        if let skin=resolvedAppTheme,let value=skin.colors[AppTheme.roles[name] ?? name] { return value }
+        return (isDark ? dark : light)[name] ?? light[name]
+            ?? AppTheme.for(nil).variant(dark:isDark).colors[AppTheme.roles[name] ?? name] ?? RGBA(0xff00ff)
     }
 #if canImport(AppKit)
     /// 供 draw/绘制路径取色（等价 c(name).color）。

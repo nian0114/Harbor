@@ -81,10 +81,10 @@ final class SSHFlowButton: NSButton {
         case .eye:
             foreground = hovering ? Theme.dyn("text") : Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x7c8594).color
             background = hovering ? Theme.dyn("text").withAlphaComponent(0.06) : .clear
-        case .menu: foreground = Theme.dyn("text"); background = hovering ? (Theme.isDark ? Theme.hover.color : Theme.RGBA(0xedf2f8).color) : .clear
+        case .menu: foreground = Theme.dyn("text"); background = hovering ? (Theme.isDark ? Theme.hover.color : Theme.hover.color) : .clear
         case .clipboard:
             foreground = selected ? Theme.blue.color : Theme.dyn(hovering ? "text" : "text2")
-            background = Theme.isDark ? Theme.color(selected ? "bluePillBg" : "subtle") : Theme.RGBA(selected ? 0xebf3ff : 0xf8fafc).color
+            background = Theme.isDark ? Theme.color(selected ? "bluePillBg" : "subtle") : (selected ? Theme.bluePillBg : Theme.subtle).color
         }
         colorMotion.set([background,foreground,
                          kind == .clipboard ? (selected ? Theme.blue.color : hovering && !Theme.isDark ? Theme.RGBA(0xb7c4d6).color : Theme.line.color) : .clear],animated:animated)
@@ -238,7 +238,7 @@ final class SSHFloatingField: ModalFieldBox {
     override func focusDidChange(_ focused:Bool) { refreshFocus(animated:true) }
     private func refreshFocus(animated:Bool) {
         focusMotion.set([
-            isInputFocused ? Theme.blue.color : (hasError ? Theme.RGBA(0xe5484d).color.withAlphaComponent(0.65) : (Theme.isDark ? Theme.dyn("line") : Theme.RGBA(0xcfd6df).color)),
+            isInputFocused ? Theme.blue.color : (hasError ? Theme.RGBA(0xe5484d).color.withAlphaComponent(0.65) : (Theme.isDark ? Theme.dyn("line") : Theme.c("lineStrong").color)),
             hasError ? Theme.RGBA(0xe5484d).color : (isInputFocused ? Theme.blue.color : (Theme.isDark ? Theme.dyn("text3") : Theme.RGBA(0x8c95a4).color)),
             Theme.blue.color.withAlphaComponent(isInputFocused ? 0.12 : 0)
         ],animated:animated)

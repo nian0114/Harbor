@@ -7383,3 +7383,60 @@ msgstr "Local \u00b7 terminal on this Mac"
 
 msgid "新建分屏 · 选择主机"
 msgstr "New pane \u00b7 choose a host"
+
+msgid "软件外观主题"
+msgstr "Application theme"
+
+msgid "作用于整个应用界面，与终端配色独立，经 E2EE 同步。"
+msgstr "Applies across the app independently of terminal colors, with E2EE sync."
+
+msgid "保存外观失败，请重试"
+msgstr "Could not save appearance. Try again."
+
+msgid "Harbor 经典"
+msgstr "Harbor Classic"
+
+msgid "极地白霜"
+msgstr "Nordic Mist"
+
+msgid "暖砂纸韵"
+msgstr "Warm Sand"
+
+msgid "午夜深蓝"
+msgstr "Midnight Slate"
+
+msgid "石墨极客"
+msgstr "Graphite Pro"
+
+msgid "松林夜色"
+msgstr "Forest Night"
+
+msgid "Harbor 柔雾"
+msgstr "Harbor Mist"
+
+msgid "Nord 极夜"
+msgstr "Nord"
+
+msgid "Catppuccin 摩卡"
+msgstr "Catppuccin Mocha"
+
+msgid "Gruvbox 暖棕"
+msgstr "Gruvbox Material"
+
+msgid "Everforest 森雾"
+msgstr "Everforest"
+
+msgid "Solarized 暗青"
+msgstr "Solarized Dark"
+
+msgid "暖羊皮纸"
+msgstr "Warm Parchment"
+
+msgid "晨雾浅灰"
+msgstr "Mist Light"
+
+msgid "Ubuntu"
+msgstr "Ubuntu"
+
+msgid "应用皮肤与终端配色会端到端加密同步；字体、字号和行距仅保存在本机。"
+msgstr "App and terminal themes sync with end-to-end encryption; font, size and line height stay on this device."

@@ -77,6 +77,7 @@ final class WorkspacePaneView: NSView {
             gateActions(false); updateActions()
         }
     }
+    var signalColor=TermTheme.for("harbor").cursor { didSet { updateBorder() } }
     var isBroadcastTarget = false { didSet { if isBroadcastTarget != oldValue { updateBorder(); needsLayout = true } } }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -137,7 +138,7 @@ final class WorkspacePaneView: NSView {
     }
     func setBorderColor(_ color:NSColor) { borderColor = color; updateBorder() }
     private func updateBorder() {
-        borderMotion.set([borderColor,Theme.RGBA(0x3fd97f,isBroadcastTarget ? 0.18 : 0).color],animated:true)
+        borderMotion.set([borderColor,signalColor.withAlpha(isBroadcastTarget ? 0.18 : 0).color],animated:true)
     }
     private func paintBorder() {
         let colors = borderMotion.colors; guard colors.count == 2 else { return }
@@ -148,13 +149,13 @@ final class WorkspacePaneView: NSView {
     func pulseFocus() {
         guard window?.isVisible == true, !isHiddenOrHasHiddenAncestor, !ViewEntrance.reduceMotion else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        focusPulse.strokeColor = Theme.RGBA(0x3fd97f).color.cgColor
-        focusPulse.shadowColor = Theme.RGBA(0x3fd97f,0).color.cgColor
+        focusPulse.strokeColor = signalColor.color.cgColor
+        focusPulse.shadowColor = signalColor.withAlpha(0).color.cgColor
         focusPulse.shadowOpacity = 1; focusPulse.shadowRadius = 9; focusPulse.shadowOffset = .zero
         CATransaction.commit()
         let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 0.75; fade.toValue = 0
         let shadow = CABasicAnimation(keyPath:"shadowRadius"); shadow.fromValue = 6; shadow.toValue = 9
-        let color = CABasicAnimation(keyPath:"shadowColor"); color.fromValue = Theme.RGBA(0x3fd97f,0.24).color.cgColor; color.toValue = focusPulse.shadowColor
+        let color = CABasicAnimation(keyPath:"shadowColor"); color.fromValue = signalColor.withAlpha(0.24).color.cgColor; color.toValue = focusPulse.shadowColor
         let pulse = CAAnimationGroup(); pulse.animations = [fade,shadow,color]; pulse.duration = 0.42
         pulse.timingFunction = CAMediaTimingFunction(name:.easeOut)
         ViewEntrance.add(pulse,to:focusPulse,key:"harbor-focus",owner:self)
@@ -261,16 +262,14 @@ final class TBtn: NSButton {
     private func colors() -> (bg: Theme.RGBA, fg: Theme.RGBA,
                               bd: Theme.RGBA) {
         if seamless {
-            let fg = mode == .on ? theme.cursor : mode == .share ? Theme.RGBA(0x6cb8ff) : theme.title
+            let fg = mode == .on ? theme.cursor : mode == .share ? theme.ansi[4] : theme.title
             return (.init(0xffffff,hovering ? 0.08 : 0),fg,.init(0,0))
         }
         switch mode {
         case .on:
-            return theme.id == "light"
-                ? (.init(0xe6f6ee), .init(0x1a7f4b), .init(0xbfe6d2))
-                : (.init(0x12351f), .init(0x6fe09c), .init(0x1f5c33))
+            return (theme.cursor.withAlpha(0.14),theme.cursor,theme.cursor.withAlpha(0.3))
         case .share:
-            return (.init(0x10304f), .init(0x6cb8ff), .init(0x1d4d7d))
+            return (theme.ansi[4].withAlpha(0.14),theme.ansi[4],theme.ansi[4].withAlpha(0.3))
         case .fullscreenExit:
             return (.init(0xe5484d,hovering ? 0.3 : 0.18),.init(0xff9c9f),.init(0xe5484d,0.42))
         case .plain:
@@ -506,6 +505,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// 终端主题 → chrome 全量取色（prototype .term-view 的 --t-* 变量）。
     func applyChrome(_ t: TermTheme) {
         chromeTheme = t
+        stShare.textColor=t.ansi[4].color;stShareIcon.image=hbIcon("broadcast",size:13,tint:t.ansi[4].color)
         view.layer?.backgroundColor = t.bg.color.cgColor
         bar.layer?.backgroundColor = t.bar.color.cgColor
         barSep.layer?.backgroundColor = t.line.color.cgColor
@@ -1276,6 +1276,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func applyBorders() {
         let single = model.leafCount == 1
         for (id, b) in boxes {
+            (b as? WorkspacePaneView)?.signalColor = chromeTheme.cursor
             (b as? WorkspacePaneView)?.isBroadcastTarget = !single &&
                 broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
             let highlighted = self.model.focused.leafId == id ||

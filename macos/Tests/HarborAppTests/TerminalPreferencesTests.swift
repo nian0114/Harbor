@@ -9,13 +9,13 @@ final class TerminalPreferencesTests: XCTestCase {
             let preferences = TerminalPreferences { stored[$0] }
             XCTAssertEqual(preferences.fontSize, 13)
             XCTAssertEqual(preferences.lineHeight, 1.5)
-            XCTAssertEqual(preferences.fontName, "system")
+            XCTAssertEqual(preferences.fontName, "SF Mono")
         }
         let terminal = TerminalView()
         XCTAssertEqual(TerminalPreferences { $0 == "font_family" ? "Monospace" : nil }.fontName, "system")
         XCTAssertEqual(terminal.fontSize, 13)
         XCTAssertEqual(terminal.lineHeight, 1.5)
-        let font = NSFont.userFixedPitchFont(ofSize:13) ?? NSFont.monospacedSystemFont(ofSize:13,weight:.regular)
+        let font = NSFont.monospacedSystemFont(ofSize:13,weight:.regular)
         XCTAssertEqual(terminal.cellSizePx().height, ceil((font.ascender-font.descender+font.leading)*1.5))
         XCTAssertGreaterThan(terminal.cellSizePx().width, 0)
     }

@@ -41,7 +41,7 @@ final class AppearanceThemeButton: NSButton {
         if #available(macOS 14, *) { clipsToBounds = false }
         halo.fillColor = nil
         halo.lineWidth = 3
-        halo.strokeColor = Theme.RGBA(0x2f7cf6, 0.14).color.cgColor
+        halo.strokeColor = Theme.blue.color.withAlphaComponent(0.14).cgColor
         layer?.addSublayer(halo)
         heightConstraint = heightAnchor.constraint(equalToConstant: Self.height)
         heightConstraint.isActive = true
@@ -65,6 +65,7 @@ final class AppearanceThemeButton: NSButton {
             cornerWidth: 12.5, cornerHeight: 12.5, transform: nil)
     }
     private func updateSelection(animated:Bool) {
+        halo.strokeColor=Theme.blue.color.withAlphaComponent(0.14).cgColor
         colorMotion.set(selectionColors,animated:animated)
         let target:Float = state == .on ? 1 : 0
         let current = halo.presentation()?.opacity ?? halo.opacity

@@ -80,10 +80,21 @@ final class SwitchMotion {
         let frame = CGRect(x:bounds.midX-19,y:bounds.midY-10,width:38,height:20)
         track.frame = frame
         let over = hovered && enabled
-        track.colors = on ? [Self.color(over ? 0x4b94ff : 0x3c8aff),Self.color(over ? 0x1f68e0 : 0x2470eb)]
-            : [Self.color(over ? 0xc0cad8 : 0xcdd5e0),Self.color(over ? 0xcfd8e4 : 0xdbe2eb)]
-        track.borderColor = focused && enabled ? Self.color(0x1044a2,0.25) : on ? Self.color(0x1044a2,0.28) : Self.color(0x0f172a,0.06)
-        track.shadowColor = Self.color(0x2f7cf6,0.22); track.shadowOpacity = on && !focused ? 1 : 0
+        if let skin=Theme.resolvedAppTheme {
+            let accent=skin.color("blue"),hover=skin.color("primaryHover")
+            let mixed=Theme.RGBA(r:accent.r*0.86+0.14,g:accent.g*0.86+0.14,b:accent.b*0.86+0.14)
+            track.colors=on ? [(over ? accent : mixed).color.cgColor,(over ? hover : accent).color.cgColor]
+                : [skin.color(over ? "switch-off-hover-top" : "switch-off-top").color.cgColor,
+                   skin.color(over ? "switch-off-hover-bottom" : "switch-off-bottom").color.cgColor]
+            track.borderColor=on || focused ? skin.color("accentBorder").color.cgColor : Self.color(0,0.06)
+            track.shadowColor=skin.color("accent-glow").color.cgColor
+        } else {
+            track.colors = on ? [Self.color(over ? 0x4b94ff : 0x3c8aff),Self.color(over ? 0x1f68e0 : 0x2470eb)]
+                : [Self.color(over ? 0xc0cad8 : 0xcdd5e0),Self.color(over ? 0xcfd8e4 : 0xdbe2eb)]
+            track.borderColor = focused && enabled ? Self.color(0x1044a2,0.25) : on ? Self.color(0x1044a2,0.28) : Self.color(0x0f172a,0.06)
+            track.shadowColor=Self.color(0x2f7cf6,0.22)
+        }
+        track.shadowOpacity = on && !focused ? 1 : 0
         track.shadowRadius = 1.5; track.shadowOffset = CGSize(width:0,height:-1)
         track.shadowPath = CGPath(roundedRect:track.bounds,cornerWidth:10,cornerHeight:10,transform:nil)
         // The inset shadow is clipped to the rounded track, without clipping its halo.
@@ -92,7 +103,7 @@ final class SwitchMotion {
         inset.locations = [0,0.15,1]
         let mask = CAShapeLayer(); mask.path = CGPath(roundedRect:inset.bounds,cornerWidth:10,cornerHeight:10,transform:nil); inset.mask = mask
         halo.path = CGPath(roundedRect:track.bounds.insetBy(dx:-1.5,dy:-1.5),cornerWidth:11.5,cornerHeight:11.5,transform:nil)
-        halo.strokeColor = Self.color(0x2f7cf6,0.24); halo.isHidden = !focused || !enabled
+        halo.strokeColor = Theme.resolvedAppTheme?.color("accentRing").color.cgColor ?? Self.color(0x2f7cf6,0.24); halo.isHidden = !focused || !enabled
         let width: CGFloat = pressed && enabled ? 20 : 16
         let x: CGFloat = on ? 36-width : 2
         knob.anchorPoint = CGPoint(x:0,y:0.5)

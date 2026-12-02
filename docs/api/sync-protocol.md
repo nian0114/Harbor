@@ -99,6 +99,8 @@ pt   = UTF-8 JSON:
 | forward | `enabled` |
 | settings | `font_size`、`line_height`、`font_family`、`close_to_tray`、`start_at_login`、`language`、`keep_connected` |
 
+`settings.app_theme`（应用皮肤 ID）、`ui_theme`（`light`/`dark`/`system`）和 `theme`（终端配色 ID）属于可同步的加密设置字段。应用皮肤与终端配色相互独立；未知主题 ID 仅在渲染时回退，不自动重写库中值。字体、字号和行距继续遵循上述 device-local 规则。
+
 ### 4.5 同步范围
 
 本机设置（不同步，存 vault meta）：`hosts`（host+group）、`keys`（key）、`snippets`、

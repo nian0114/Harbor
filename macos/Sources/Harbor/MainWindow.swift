@@ -49,14 +49,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         contentView?.addSubview(bar)
         bar.autoresizingMask = [.width,.minYMargin]
         side.bezelStyle = .texturedRounded
-        side.image = hbIcon("panel", size: IconMetrics.titlebar, tint: Theme.titlebarText.color)
+        side.image = hbIcon("panel", size: IconMetrics.titlebar, tint: Theme.dyn("titlebarText"))
         side.isBordered = false
         side.target = self; side.action = #selector(toggleSidebar)
         side.setAccessibilityIdentifier("sidebar-toggle")
         side.setAccessibilityLabel(L("侧栏"))
         side.toolTip = L("侧栏")
         bell.bezelStyle = .texturedRounded
-        bell.image = hbIcon("bell", size: IconMetrics.titlebar, tint: Theme.titlebarText.color)
+        bell.image = hbIcon("bell", size: IconMetrics.titlebar, tint: Theme.dyn("titlebarText"))
         bell.isBordered = false
         bell.target = self
         bell.action = #selector(toggleNotifs)

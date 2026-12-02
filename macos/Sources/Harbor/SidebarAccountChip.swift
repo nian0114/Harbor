@@ -97,7 +97,7 @@ final class SidebarAvatar: NSView {
         let path = NSBezierPath(ovalIn: bounds)
         if let letter {
             NSGraphicsContext.saveGraphicsState(); path.addClip()
-            NSGradient(colors: [Theme.RGBA(0x4aa3ff).color,Theme.RGBA(0x7b61ff).color])?.draw(
+            NSGradient(colors: [Theme.grad1.color,Theme.grad2.color])?.draw(
                 from: NSPoint(x: bounds.minX,y: bounds.minY),
                 to: NSPoint(x: bounds.maxX,y: bounds.maxY),options: [])
             NSGraphicsContext.restoreGraphicsState()

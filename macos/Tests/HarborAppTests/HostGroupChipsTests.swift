@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import HarborKit
 @testable import Harbor
 
 final class HostGroupChipsTests: XCTestCase {
@@ -15,7 +16,7 @@ final class HostGroupChipsTests: XCTestCase {
         let layer = try XCTUnwrap(chip.layer)
         let outline = try XCTUnwrap(layer.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
         XCTAssertEqual(outline.lineWidth,1.5); XCTAssertNotNil(outline.lineDashPattern)
-        XCTAssertEqual(NSColor(cgColor:try XCTUnwrap(layer.backgroundColor))?.usingColorSpace(.sRGB)?.redComponent ?? 0,238.0/255,accuracy:0.001)
+        XCTAssertEqual(NSColor(cgColor:try XCTUnwrap(layer.backgroundColor))?.usingColorSpace(.sRGB)?.redComponent ?? 0,Theme.bluePillBg.r,accuracy:0.001)
         chip.setHostDrop(valid:true,dragging:true,hot:true,selected:true)
         XCTAssertNil(outline.lineDashPattern)
         XCTAssertEqual(layer.animation(forKey:"host-drop-scale")?.duration,0.22)

@@ -104,7 +104,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         addressLabel.font = .systemFont(ofSize:12); addressLabel.hbText = "text3"; addressLabel.lineBreakMode = .byTruncatingTail
         nameLabel.stringValue = host.label; addressLabel.stringValue = "SSH \(host.address):\(host.port)"
         segments.wantsLayer = true; segments.layer?.cornerRadius = 10
-        segments.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.RGBA(0xe3e7ed)).color.cgColor }
+        segments.layer?.hbBgResolver = { (Theme.isDark ? Theme.subtle : Theme.btn).color.cgColor }
         segments.addSubview(passwordButton); segments.addSubview(keyButton)
         [closeButton,editButton,split,trustButton,trustOnce,restartButton,remoteSettingsButton].forEach { actions.addSubview($0) }
         remoteSettingsButton.setAccessibilityIdentifier("rd-onboarding-settings")

@@ -97,7 +97,7 @@ final class HostGroupChip: NSButton {
         let final = ViewEntrance.transform(for:layer,scale:target && hot ? 1.06 : 1)
         layer.transform = final
         CATransaction.commit()
-        dropColors.set([blue ? Theme.blue.color : target ? Theme.RGBA(0xeef5ff).color : Theme.card.color,
+        dropColors.set([blue ? Theme.blue.color : target ? Theme.bluePillBg.color : Theme.card.color,
                         target ? hot ? Theme.blue.color : Theme.RGBA(0x7aaefc).color : blue ? Theme.blue.color : Theme.line.color,
                         blue ? .white : target ? Theme.blue.color : Theme.dyn("text2")],animated:true)
         if !ViewEntrance.reduceMotion,window?.isVisible == true {

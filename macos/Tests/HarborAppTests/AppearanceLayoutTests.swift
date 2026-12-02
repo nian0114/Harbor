@@ -27,8 +27,8 @@ final class AppearanceLayoutTests: XCTestCase {
     func testThemeSelectionHasAnExternalThreePointHaloAndRemainsSingle() throws {
         let (window, panel) = fixture(); defer { window.close() }
         let buttons = descendants(panel).compactMap { $0 as? AppearanceThemeButton }
-        XCTAssertEqual(buttons.count, 4)
-        XCTAssertEqual(buttons.map { $0.theme.name }.last, "Paper Light")
+        XCTAssertEqual(buttons.count, 8)
+        XCTAssertEqual(buttons.map { $0.theme.name }.last, L("晨雾浅灰"))
         for button in buttons {
             XCTAssertEqual(button.frame.height, 96, accuracy: 0.5)
             XCTAssertEqual(button.previewRect.height, 52)

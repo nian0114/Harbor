@@ -18,7 +18,7 @@ class ModalFieldBox: NSView {
         layer?.masksToBounds = false
         layer?.cornerRadius = 8
         layer?.borderWidth = 1
-        layer?.hbBg = "tableHead"
+        layer?.hbBg = "inputBg"
         layer?.hbBorder = "line"
         halo.cornerRadius = 11
         halo.borderWidth = 3

@@ -535,7 +535,12 @@ static void test_settings(void)
     CHECK(hb_obj_get_double(s, "line_height", 0) > 1.4 &&
           hb_obj_get_double(s, "line_height", 0) < 1.6);
     CHECK_EQ_INT(hb_obj_get_bool(s, "autocomplete", true), false);
+#ifdef __APPLE__
+    CHECK_EQ_STR(hb_obj_get_str(s, "font_family"), "SF Mono");
+#else
     CHECK_EQ_STR(hb_obj_get_str(s, "font_family"), "Monospace");
+#endif
+    CHECK_EQ_STR(hb_obj_get_str(s, "app_theme"), "harbor-light");
     CHECK_EQ_INT(hb_obj_get_int(s, "scrollback", 0), 10000);
     CHECK_EQ_INT(hb_obj_get_bool(s, "close_to_tray", false), true);
     CHECK_EQ_STR(hb_obj_get_str(s, "notify_body"), "full");
