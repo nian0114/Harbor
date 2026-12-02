@@ -646,6 +646,9 @@ final class HModal: NSView {
         tl.font = .systemFont(ofSize: 16, weight: .bold)
         tl.hbText = "text"
         tl.lineBreakMode = .byTruncatingTail
+        // A host name must yield to the fixed sheet width and its actions.
+        // Otherwise AppKit treats the title's intrinsic width as a window minimum.
+        tl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         headRow.addArrangedSubview(tl)
         if let pill { headRow.addArrangedSubview(pill) }
         headRow.addArrangedSubview(NSView())

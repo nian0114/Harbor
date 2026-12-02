@@ -46,6 +46,40 @@ final class ModalLayoutTests: XCTestCase {
         close.mouseExited(with: event)
         XCTAssertNil(close.layer?.backgroundColor)
     }
+    func testLongTitleCannotWidenTheModalOrDisplaceItsActions() throws {
+        let title = "远程桌面显示与转发 · " + String(repeating: "Long remote host 上海可用区 ", count: 12)
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+            styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let modal = HModal(title: title, icon: "sliders")
+        let body = NSView()
+        body.heightAnchor.constraint(equalToConstant: 300).isActive = true
+        modal.addBody(body)
+        let done = modal.addFootBtn("Done", accept: true)
+        modal.present(kind: "long-title-layout-test", in: parent) { _ in }
+        let sheet = try XCTUnwrap(modal.window)
+        defer { modal.dismiss(false); parent.close() }
+        let label = try XCTUnwrap(descendants(modal).compactMap { $0 as? NSTextField }.first {
+            $0.accessibilityIdentifier() == "modal-title" })
+        let close = try XCTUnwrap(descendants(modal).compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "modal-close" })
+        for size in [NSSize(width: 1400, height: 900), NSSize(width: 640, height: 420),
+                     NSSize(width: 1400, height: 900)] {
+            parent.setContentSize(size)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.03)); settle(modal)
+            XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.5)
+            XCTAssertLessThanOrEqual(sheet.frame.height, floor(size.height * 0.86) + 0.5)
+            let closeFrame = modal.convert(close.bounds, from: close)
+            let labelFrame = modal.convert(label.bounds, from: label)
+            XCTAssertEqual(closeFrame.width, 29, accuracy: 0.5)
+            XCTAssertEqual(modal.bounds.maxX - closeFrame.maxX, 22, accuracy: 0.5)
+            XCTAssertLessThanOrEqual(labelFrame.maxX, closeFrame.minX - 8)
+            XCTAssertLessThanOrEqual(labelFrame.width, 410)
+            XCTAssertTrue(modal.bounds.contains(modal.convert(done.bounds, from: done)))
+            XCTAssertEqual(label.stringValue, title)
+            XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
+        }
+    }
     func testTallModalFitsItsParentAndKeepsActionsOutsideTheScrollableBody() throws {
         let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 480),
             styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
