@@ -7340,3 +7340,7 @@ msgstr "The host was changed or deleted. Open a new connection."
 #: macos/Sources/Harbor/LogsPage.swift
 msgid "更新日志书签失败，请重试"
 msgstr "Failed to update the log bookmark. Please try again."
+
+#. Hosts drag preview, same-group target.
+msgid "已在分组「%@」"
+msgstr "Already in group “%@”"

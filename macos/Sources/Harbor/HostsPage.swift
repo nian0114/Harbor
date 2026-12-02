@@ -473,7 +473,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         guard let host = filtered.first(where: { $0.id == id }) else { hostGesture.cancel(); return }
         dragID = id; dragOriginal = filtered; lastHostFlip = 0
         let ghost = HostDragGhost(host:host);dragGhost = ghost
-        ghost.hint.stringValue = L("拖到主机排序 · 拖到分组归类")
+        ghost.setHint(L("拖到主机排序 · 拖到分组归类"))
         let slot = HostDragSlot(frame:.zero);dragSlot = slot;addSubview(slot);addSubview(ghost)
         NSCursor.closedHand.push();updateDragSlot();moveHostDrag(to:point)
         dragScrollTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.scrollHostDrag() }
@@ -530,22 +530,23 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         dragPointer = point
         let local = convert(point,from:nil);validDragRelease = bounds.contains(local)
         ghost.frame.origin = NSPoint(x:min(max(8,local.x+12),max(8,bounds.width-ghost.frame.width-8)),
-                                    y:min(max(8,local.y-40),max(8,bounds.height-ghost.frame.height-8)))
+                                    y:min(max(8,local.y+18-ghost.frame.height),max(8,bounds.height-ghost.frame.height-8)))
         dragGroup = nil
         for (i,chip) in chipsRow.subviews.enumerated() where chipIds.indices.contains(i) {
             if chip.convert(chip.bounds,to:self).contains(local),chipIds[i] != .tunnel {
                 if case .group(let group) = chipIds[i] {
-                    dragGroup = group;ghost.hint.stringValue = String(format:L("移入分组「%@」"),group)
+                    dragGroup = group
+                    ghost.setHint(String(format:filtered[source].group == group ? L("已在分组「%@」") : L("移入分组「%@」"),group))
                 } else {
                     dragGroup = "";let group = filtered[source].group
-                    ghost.hint.stringValue = group.isEmpty ? L("当前未分组") : String(format:L("移出分组「%@」（解除分组）"),group)
+                    ghost.setHint(group.isEmpty ? L("当前未分组") : String(format:L("移出分组「%@」（解除分组）"),group))
                 }
                 paintDragChips(hover:i);return
             }
         }
         paintDragChips()
         guard let target = browserIndex(at:point),target != source else {
-            ghost.hint.stringValue = previewHostIDs == dragOriginal.map(\.id) ? L("拖到主机排序 · 拖到分组归类") : L("松开确认当前位置")
+            ghost.setHint(previewHostIDs == dragOriginal.map(\.id) ? L("拖到主机排序 · 拖到分组归类") : L("松开确认当前位置"))
             return
         }
         guard CACurrentMediaTime()-lastHostFlip >= 0.16 else { return }
@@ -562,14 +563,15 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         table.reloadData();grid.reloadData();grid.layoutSubtreeIfNeeded();table.layoutSubtreeIfNeeded()
         for (id,view) in browserViews() {
             view.layer?.removeAnimation(forKey:"host-reorder")
-            guard !ViewEntrance.reduceMotion,let old = before[id],let parent = view.superview else { continue }
+            guard id != dragID,!ViewEntrance.reduceMotion,let old = before[id],let parent = view.superview else { continue }
             let start = parent.convert(old,from:self),end = view.frame
+            guard abs(start.minX-end.minX) >= 1 || abs(start.minY-end.minY) >= 1 else { continue }
             let x = CABasicAnimation(keyPath:"transform.translation.x");x.fromValue = start.minX-end.minX;x.toValue = 0
             let y = CABasicAnimation(keyPath:"transform.translation.y");y.fromValue = start.minY-end.minY;y.toValue = 0
             let animation = CAAnimationGroup();animation.animations=[x,y];animation.duration=0.2
             animation.timingFunction=CAMediaTimingFunction(controlPoints:0.22,1,0.36,1);view.layer?.add(animation,forKey:"host-reorder")
         }
-        lastHostFlip = CACurrentMediaTime();ghost.hint.stringValue = L("已实时预览新位置 · 松开确认");updateDragSlot()
+        lastHostFlip = CACurrentMediaTime();ghost.setHint(L("已实时预览新位置 · 松开确认"));updateDragSlot()
     }
     private func finishHostDrag(commit:Bool) {
         guard let id = dragID else { return }

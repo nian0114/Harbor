@@ -65,6 +65,10 @@ final class HostBrowserGestureTests:XCTestCase {
                 let target=try point(2,in:page,list:list,after:true)
                 page.hostGesture.handle(try event(.leftMouseDragged,target,window:window))
                 XCTAssertEqual(page.previewHostIDs,[ids[1],ids[2],ids[0]])
+                if !list {
+                    let source = try XCTUnwrap(all(page).compactMap { $0 as? HostCard }.first { $0.host?.id == ids[0] })
+                    XCTAssertNil(source.layer?.animation(forKey:"host-reorder"))
+                }
                 let store=HostStore();store.reload();XCTAssertEqual(store.hosts.filter { ids.contains($0.id) }.map(\.id),ids)
                 page.hostGesture.handle(try event(.leftMouseUp,target,window:window))
                 XCTAssertEqual(page.hostSortMode,"manual");XCTAssertNil(all(page).first { $0 is HostDragGhost })
@@ -114,5 +118,19 @@ final class HostBrowserGestureTests:XCTestCase {
             page.hostGesture.handle(try event(.leftMouseUp,outside,window:window))
             XCTAssertEqual(page.previewHostIDs,ids);XCTAssertFalse(page.isDrawerOpen)
         }
+    }
+    func testGhostResizesForDropHintsWithoutChangingItsTopEdgeOrBecomingClickable() {
+        var host = HostRec(id:""); host.name = "Preview fixture"; host.os = "ubuntu"
+        let ghost = HostDragGhost(host:host)
+        ghost.frame.origin = NSPoint(x:40,y:100)
+        ghost.setHint("Move")
+        let shortWidth = ghost.frame.width, top = ghost.frame.maxY
+        ghost.setHint(String(repeating:"Long target ",count:5))
+        XCTAssertGreaterThan(ghost.frame.width,shortWidth)
+        XCTAssertEqual(ghost.frame.maxY,top,accuracy:0.001)
+        XCTAssertEqual(ghost.layer?.transform.m11 ?? 0,1.02,accuracy:0.001)
+        XCTAssertNil(ghost.hitTest(.zero))
+        ghost.setHint("Move")
+        XCTAssertEqual(ghost.frame.width,shortWidth,accuracy:0.001)
     }
 }
