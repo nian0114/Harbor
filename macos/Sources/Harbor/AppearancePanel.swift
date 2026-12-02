@@ -76,10 +76,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             return button
         }
         for pair in stride(from: 0, to: themes.count, by: 2) {
-            let row = NSStackView(views: Array(themes[pair..<min(pair + 2, themes.count)]))
-            row.distribution = .fillEqually
-            row.spacing = 10
-            if #available(macOS 14, *) { row.clipsToBounds = false }
+            let row = AppearanceThemeRow(buttons: Array(themes[pair..<min(pair + 2, themes.count)]))
             choices.append(row)
         }
         let tabLabel = vLabel(L("标签栏显示"), head: true)
@@ -327,6 +324,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         heightLabel.stringValue = String(format: "%.1f", Double(terminal.lineHeight))
         heightLabel.toolTip = String(format: "%g", Double(terminal.lineHeight))
         for (button, choice) in zip(themes, TermTheme.all) {
+            (button as? AppearanceThemeButton)?.previewFontName = preferences.fontName
             button.state = theme.id == choice.id ? .on : .off
             button.needsDisplay = true
         }

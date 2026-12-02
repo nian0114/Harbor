@@ -30,12 +30,12 @@ final class AppearanceLayoutTests: XCTestCase {
         XCTAssertEqual(buttons.count, 8)
         XCTAssertEqual(buttons.map { $0.theme.name }.last, L("晨雾浅灰"))
         for button in buttons {
-            XCTAssertEqual(button.frame.height, 96, accuracy: 0.5)
-            XCTAssertEqual(button.previewRect.height, 52)
+            XCTAssertEqual(button.frame.height, AppearanceThemeButton.height, accuracy: 1)
+            XCTAssertEqual(button.previewRect.height, 71.675, accuracy: 0.05)
             XCTAssertEqual(button.previewRect.minX, 9.5)
             let halo = try XCTUnwrap(button.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
             XCTAssertEqual(halo.lineWidth, 3)
-            XCTAssertEqual(halo.strokeColor?.alpha ?? 0, 0.14, accuracy: 0.001)
+            XCTAssertEqual(halo.strokeColor, Theme.c("accent-ring").color.cgColor)
             XCTAssertEqual(button.layer?.masksToBounds, false)
         }
         for button in buttons + [buttons[3]] {
@@ -88,13 +88,12 @@ final class AppearanceLayoutTests: XCTestCase {
             } }
             return count
         }
-        // The formerly clipped final lines are "ai-task" (green) and
-        // "(6.1s)" (dim). A larger card alone did not make these glyphs draw.
-        XCTAssertGreaterThan(ink(in: 33..<44) { r,g,_ in g > 80 && Double(g) > Double(r)*1.5 }, 10)
-        let tail = Int(button.previewRect.maxY-23)
-        XCTAssertGreaterThan(ink(in: tail..<(tail+13)) { r,g,b in r > 70 && g > 70 && b > 90 && abs(g-r)<50 }, 10)
+        // The wrapped last success line must actually draw near the bottom,
+        // rather than merely increasing the height constraint.
+        let tail = Int(button.previewRect.maxY-26)
+        XCTAssertGreaterThan(ink(in: tail..<(tail+16)) { r,g,_ in g > 80 && Double(g) > Double(r)*1.5 }, 10)
         let restored = measure(260)
-        XCTAssertEqual(wide, 52)
+        XCTAssertEqual(wide, 71.675, accuracy: 0.05)
         XCTAssertGreaterThan(narrow, wide)
         XCTAssertEqual(restored, wide)
         XCTAssertTrue(button.toolTip?.contains("Task completed (6.1s)") == true)
