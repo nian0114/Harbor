@@ -26,4 +26,26 @@ final class HostGroupChipsTests: XCTestCase {
         for chip in chips { XCTAssertLessThanOrEqual(chip.layer?.cornerRadius ?? 0,chip.bounds.height/2) }
     }
 
+    func testMeasuredBordersParticipateInTheActualWrapBoundary() {
+        let row = HostGroupChips(frame:NSRect(x:0,y:0,width:300,height:100))
+        let chips = ["全部", "production"].map { title -> HostGroupChip in
+            let chip = HostGroupChip(title:title,target:nil,action:nil)
+            chip.attributedTitle = NSAttributedString(string:title,attributes:[.font:NSFont.systemFont(ofSize:12,weight:.semibold)])
+            chip.wantsLayer = true; chip.layer?.borderWidth = 1
+            row.addSubview(chip); return chip
+        }
+        let expected = chips.map { ceil($0.attributedTitle.size().width)+26 }
+        let threshold = expected[0]+7+expected[1]
+        row.frame.size.width = threshold-1; row.needsLayout = true; row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(chips[0].frame.width,expected[0])
+        XCTAssertGreaterThan(chips[1].frame.minY,chips[0].frame.maxY)
+        XCTAssertEqual(row.height(for:threshold-1),chips[1].frame.maxY)
+        row.frame.size.width = threshold; row.needsLayout = true; row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(chips[1].frame.minY,0)
+        XCTAssertEqual(chips[1].frame.minX,chips[0].frame.maxX+7)
+        XCTAssertEqual(chips[1].frame.maxX,threshold)
+        row.frame.size.width = 20; row.needsLayout = true; row.layoutSubtreeIfNeeded()
+        XCTAssertTrue(chips.allSatisfy { $0.frame.width == 20 && $0.frame.minX == 0 })
+    }
+
 }

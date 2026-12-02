@@ -17,7 +17,9 @@ final class HostGroupChips: NSView {
     }
 
     private var widths: [CGFloat] {
-        subviews.map { (($0 as? NSButton)?.attributedTitle.size().width ?? 0) + 24 }
+        // CSS padding is inside the two one-point borders, including when
+        // these natural widths decide which chip wraps onto the next row.
+        subviews.map { ceil(($0 as? NSButton)?.attributedTitle.size().width ?? 0) + 26 }
     }
     private var rowHeight: CGFloat { max(26,subviews.compactMap { ($0 as? NSButton).map { ceil($0.attributedTitle.size().height)+12 } }.max() ?? 26) }
     func height(for width: CGFloat) -> CGFloat {
