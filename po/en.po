@@ -7373,6 +7373,9 @@ msgstr "Keyboard broadcast \u00b7 %d/%d panes"
 msgid "键盘广播：关"
 msgstr "Keyboard broadcast: off"
 
+msgid "%d 分屏 · ⌘D / ⌘⇧D 分屏 · ⌘⇧B 广播"
+msgstr "%d panes · ⌘D / ⌘⇧D Split · ⌘⇧B Broadcast"
+
 msgid "广播中"
 msgstr "Broadcasting"
 
