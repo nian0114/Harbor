@@ -1719,10 +1719,12 @@ private final class MenuItem: NSButton, TactileTarget {
     var fire: (() -> Void)?
     private var hovered = false
     private let enabled_: Bool
+    private let destructive: Bool
     private let label = NSTextField(labelWithString: "")
     var rowHeight: CGFloat { ceil(label.intrinsicContentSize.height) + 16 }
     init(_ title: String, red: Bool, enabled: Bool) {
         enabled_ = enabled
+        destructive = red
         super.init(frame: .zero)
         self.title = ""
         isBordered = false
@@ -1732,7 +1734,7 @@ private final class MenuItem: NSButton, TactileTarget {
         let l = label
         l.stringValue = title
         l.font = .systemFont(ofSize: 13)
-        l.hbText = red ? "red" : enabled ? "text" : "text3"
+        l.hbText = red ? "pillErrFg" : enabled ? "text" : "text3"
         l.lineBreakMode = .byTruncatingTail
         l.translatesAutoresizingMaskIntoConstraints = false
         addSubview(l)
@@ -1758,8 +1760,7 @@ private final class MenuItem: NSButton, TactileTarget {
             guard let self, self.hovered, self.enabled_ else {
                 return Theme.RGBA(0, 0).color.cgColor
             }
-            return (Theme.isDark ? Theme.hover : Theme.RGBA(0xeef2f6))
-                .color.cgColor
+            return Theme.c(self.destructive ? "dangerBg" : "menuHover").color.cgColor
         }
     }
     override func mouseEntered(with e: NSEvent) {

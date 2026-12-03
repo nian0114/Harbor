@@ -180,7 +180,7 @@ final class VMenuItem: NSButton {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer?.hbBgResolver = { [weak self] in
             guard let self, self.hovered, self.isEnabled else { return nil }
-            return Theme.c("menuHover").color.cgColor
+            return Theme.c(self.isDestructive ? "dangerBg" : "menuHover").color.cgColor
         }
         CATransaction.commit()
     }

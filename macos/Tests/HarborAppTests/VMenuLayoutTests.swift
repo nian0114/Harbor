@@ -90,17 +90,19 @@ final class VMenuLayoutTests: XCTestCase {
     }
     func testDangerOverridesDisabledColorButDisabledNeverHoversOrFires() throws {
         let (window,root,anchor) = fixture(); defer { VMenu.close(); window.close() }
-        let previous = Theme.mode; defer { Theme.mode = previous; Theme.reapply() }
-        Theme.mode = .light; Theme.reapply()
+        let previous = Theme.mode,oldID = Theme.appThemeID
+        defer { Theme.appThemeID = oldID;Theme.mode = previous;Theme.reapply() }
+        Theme.appThemeID = nil;Theme.mode = .light;Theme.reapply()
         var calls = 0
         VMenu.show(anchor: anchor, entries: [VMenuEntry("Enabled", fire: { calls += 1 }),
             VMenuEntry("Disabled", enabled: false, fire: { calls += 10 }),
-            VMenuEntry("Danger disabled", red: true, enabled: false, fire: { calls += 100 })]); settle(root)
-        let items = rows(root); XCTAssertEqual(items.count, 3)
+            VMenuEntry("Danger disabled", red: true, enabled: false, fire: { calls += 100 }),
+            VMenuEntry("Danger enabled",red:true,fire:{ calls += 1000 })]); settle(root)
+        let items = rows(root); XCTAssertEqual(items.count, 4)
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: 1, pressure: 1))
-        for row in items.dropFirst() {
+        for row in items[1...2] {
             row.mouseEntered(with: event); row.mouseDown(with: event)
             XCTAssertNil(row.layer?.backgroundColor)
             XCTAssertTrue(VMenu.isOpen(in: window))
@@ -111,6 +113,16 @@ final class VMenuLayoutTests: XCTestCase {
         items[0].mouseEntered(with: event)
         XCTAssertEqual(items[0].layer?.backgroundColor, Theme.RGBA(0xeef2f6).color.cgColor)
         XCTAssertTrue(items[0].layer?.animationKeys()?.isEmpty ?? true)
+        items[3].mouseEntered(with:event)
+        for skin in AppTheme.all {
+            Theme.appThemeID=skin.id;Theme.mode=skin.isDark ? .dark:.light;Theme.reapply()
+            XCTAssertEqual(items[0].layer?.backgroundColor,skin.color("hover-bg").color.cgColor)
+            XCTAssertEqual(items[3].layer?.backgroundColor,skin.color("red-soft").color.cgColor)
+            XCTAssertNil(items[1].layer?.backgroundColor);XCTAssertNil(items[2].layer?.backgroundColor)
+            XCTAssertEqual(calls,0)
+        }
+        items[3].mouseExited(with:event);XCTAssertNil(items[3].layer?.backgroundColor)
+        Theme.appThemeID=nil
         Theme.mode = .dark; Theme.reapply()
         XCTAssertEqual(items[0].layer?.backgroundColor, Theme.c("menuHover").color.cgColor)
         XCTAssertEqual(danger.textColor, Theme.c("pillErrFg").color)
