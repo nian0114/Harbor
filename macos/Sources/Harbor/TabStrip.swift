@@ -6,7 +6,10 @@ import HarborKit
 /// Adaptive native tabs. Stable cells own their keyboard/AX controls; only their
 /// frames animate, so resizing never rebuilds sessions or loses button focus.
 final class TabStrip: NSView {
-    var tabs: [TermTab] = [] { didSet { revealSelected() } }
+    var tabs: [TermTab] = [] { didSet {
+        if let dragID,!tabs.contains(where:{ $0.id == dragID }) { cancelDrag() }
+        revealSelected()
+    } }
     var selected = 0 { didSet { revealSelected() } }
     var displayMode: TabDisplayMode = .auto { didSet { if displayMode != oldValue { revealSelected() } } }
     var onSelect: ((Int) -> Void)?
@@ -22,6 +25,16 @@ final class TabStrip: NSView {
     private var dragID: UUID?
     private var dragStart:NSPoint?
     private var dragged = false
+    func cancelDragTracking() { dragID = nil;dragStart = nil;dragged = false }
+    private func cancelDrag() {
+        if dragID != nil { (window as? MainWindow)?.cancelDocking() }
+        cancelDragTracking()
+    }
+    override var isHidden:Bool { didSet { if isHidden { cancelDrag() } } }
+    override func viewWillMove(toSuperview newSuperview:NSView?) {
+        if newSuperview == nil { cancelDrag() }
+        super.viewWillMove(toSuperview:newSuperview)
+    }
     private var hoverIdx: Int? { didSet { refreshCloseHover() } }
     private var hoverClose = false { didSet { refreshCloseHover() } }
     private func refreshCloseHover() {

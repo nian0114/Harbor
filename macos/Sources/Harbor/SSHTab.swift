@@ -13,6 +13,7 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     override var sessionListIcon: String { conn.hostOS.isEmpty ? "generic" : conn.hostOS }
     let conn: ConnCtl
+    private let connectionTitle:String
     private(set) var onboarding: SSHOnboardingPage?
     private var stageView: NSView?
     private var stageLines = ""
@@ -33,6 +34,7 @@ final class SSHTab: TermTab, ConnDelegate {
 
     init(hostId: String?, quickTarget: String?, window: NSWindow?,
          title: String) {
+        connectionTitle = title
         conn = ConnCtl(mode: .shell, hostId: hostId,
                        quickTarget: quickTarget, window: window)
         super.init(title: title, view: NSView())
@@ -546,6 +548,7 @@ final class SSHTab: TermTab, ConnDelegate {
             : "\(conn.shareHost) · ssh, \(conn.sshUser)"
     }
     override var wsHostId: String? { conn.hostId }
+    override var wsDragTitle:String { flowHost?.label ?? connectionTitle }
     override var wsDead: Bool {
         ended || failed || (session != nil && !session!.alive)
     }
