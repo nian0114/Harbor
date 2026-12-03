@@ -87,6 +87,8 @@ final class App: NSObject, NSApplicationDelegate {
     }
     private var appObs: NSKeyValueObservation?
     private var applyingAppearance = false
+    private var inheritedTextMotion: InheritedTextMotion?
+    private var appliedInitialTheme = false
 
     /// ui_theme: light→强制亮 / dark→强制暗 / system→NSApp 跟随系统。
     /// Theme.mode 决定 token 解析；reapply 重算注册的 layer/文字色，
@@ -95,6 +97,9 @@ final class App: NSObject, NSApplicationDelegate {
         guard !applyingAppearance else { return }
         applyingAppearance = true
         defer { applyingAppearance = false }
+        if inheritedTextMotion == nil, let root = win?.content {
+            inheritedTextMotion = InheritedTextMotion(in: root,initial: Theme.text)
+        }
         let m = Vault.shared.setting("ui_theme") ?? "light"
         Theme.mode = Theme.Mode(rawValue: m) ?? .light
         Theme.appThemeID = AppTheme.for(Vault.shared.setting("app_theme")).id
@@ -106,6 +111,8 @@ final class App: NSObject, NSApplicationDelegate {
         case .system:
             if NSApp.appearance != nil { NSApp.appearance = nil }
         }
+        inheritedTextMotion?.change(to: Theme.text,animated: appliedInitialTheme)
+        appliedInitialTheme = true
         Theme.reapply()
         for w in NSApp.windows { markDirty(w.contentView) }
         NotificationCenter.default.post(name:.init("hb.app.theme"),object:nil)

@@ -136,12 +136,12 @@ final class HostGroupChip: NSButton {
 }
 
 final class HostListCell: NSView {
-    let label=NSTextField(labelWithString: "")
+    let label=InheritingTextField(labelWithString: "")
     private var tile: NSView?
     init(text: String,mono: Bool=false,dim: Bool=false,host: HostRec?=nil) {
         super.init(frame: .zero)
         label.stringValue=text;label.font = mono ? .monospacedSystemFont(ofSize: 12.5,weight: .regular) : .systemFont(ofSize: 13,weight: host == nil ? .regular : .bold)
-        label.hbText=dim ? "text3" : "text";label.lineBreakMode = .byTruncatingTail
+        label.hbText=dim ? "text3" : "inherit";label.lineBreakMode = .byTruncatingTail
         label.toolTip=text;label.setAccessibilityIdentifier("host-cell-text")
         addSubview(label)
         if let host {

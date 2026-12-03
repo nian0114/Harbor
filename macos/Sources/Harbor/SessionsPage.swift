@@ -8,7 +8,7 @@ final class SessionsPage: NSView {
     private let entrySource: (() -> [SessionListItem])?
     private let scroll = NSScrollView()
     private let document = FlippedView()
-    private let heading = NSTextField(labelWithString: L("会话"))
+    private let heading = InheritingTextField(labelWithString: L("会话"))
     private let local = HBtn(L("本地终端"), style: .gray, icon: "terminal")
     private let workspace = HBtn(L("工作区"), style: .gray, icon: "cols")
     private var entries: [SessionListItem] = []
@@ -40,7 +40,7 @@ final class SessionsPage: NSView {
             workspace.centerYAnchor.constraint(equalTo: local.centerYAnchor),
         ])
         heading.font = .systemFont(ofSize: 13, weight: .bold)
-        heading.hbText = "text"
+        heading.hbText = "inherit"
         addSubview(heading)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -122,6 +122,7 @@ final class SessionCard: NSButton, TactileTarget {
     init(entry: SessionListItem) {
         self.entry = entry
         super.init(frame: .zero)
+        Theme.observeInheritedTextDrawing(in: self)
         title = entry.title
         isBordered = false; wantsLayer = true
         focusRingType = .exterior
@@ -194,7 +195,7 @@ final class SessionCard: NSButton, TactileTarget {
         let nameWidth = max(0,bounds.width-110-(entry.shared ? sharedWidth+7 : 0))
         (entry.title as NSString).draw(in: NSRect(x: 66, y: 15.5, width: nameWidth, height: 17),
             withAttributes: [.font: NSFont.systemFont(ofSize: 13.5, weight: .semibold),
-                             .foregroundColor: Theme.text.color, .paragraphStyle: paragraph])
+                             .foregroundColor: Theme.inheritedTextColor(in: self), .paragraphStyle: paragraph])
         (entry.detail as NSString).draw(in: NSRect(x: 66, y: 33.5, width: max(0, bounds.width - 110), height: 17),
             withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text3.color,
                              .paragraphStyle: paragraph])

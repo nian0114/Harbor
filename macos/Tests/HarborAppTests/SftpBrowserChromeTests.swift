@@ -52,6 +52,30 @@ final class SftpBrowserChromeTests: XCTestCase {
 
     }
 
+    func testSelectedFileNameUsesExplicitColorAndDeselectRestoresBodyInheritance() throws {
+        let old=Theme.appThemeID,mode=Theme.mode,reduced=ViewEntrance.devReduceMotion
+        defer { Theme.clearInheritedTextPresentation();Theme.appThemeID=old;Theme.mode=mode;ViewEntrance.devReduceMotion=reduced;Theme.reapply() }
+        Theme.appThemeID="harbor-light";Theme.mode = .light;ViewEntrance.devReduceMotion=false;Theme.reapply()
+        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        for name in ["one.txt","two.txt"] { try Data().write(to:dir.appendingPathComponent(name)) }
+        let view=SftpView(),window=mount(view);window.orderFrontRegardless()
+        defer { view.teardown();window.close() }
+        let pane=view.panes[0];pane.pick(nil);settle(view) { pane.state == .browse }
+        pane.browseTo(dir.path,nav:true);settle(view) { pane.shown.count == 2 }
+        pane.table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+        let selected=try XCTUnwrap(pane.table.view(atColumn:0,row:0,makeIfNecessary:true) as? SftpFileCell)
+        let other=try XCTUnwrap(pane.table.view(atColumn:0,row:1,makeIfNecessary:true) as? SftpFileCell)
+        let motion=InheritedTextMotion(in:view,initial:Theme.text)
+        Theme.appThemeID="midnight-slate";Theme.mode = .dark;motion.change(to:Theme.text,animated:true);Theme.reapply()
+        XCTAssertEqual(selected.l.textColor,Theme.text.color)
+        XCTAssertNotEqual(other.l.textColor,Theme.text.color)
+        pane.table.deselectAll(nil)
+        XCTAssertEqual(selected.l.textColor,other.l.textColor)
+        XCTAssertEqual(selected.l.stringValue,"one.txt");XCTAssertEqual(pane.shown.count,2)
+    }
+
     func testLongBreadcrumbsScrollWithoutImposingAWindowMinimumOrResettingManualScroll() {
         let stack = NSStackView(); stack.orientation = .horizontal; stack.spacing = 6
         for i in 0..<8 {

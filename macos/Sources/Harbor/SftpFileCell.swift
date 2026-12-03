@@ -5,14 +5,14 @@ import HarborKit
 final class SftpFileCell: NSView {
     static let rowHeight: CGFloat = 32 // 15pt native line + 8/8 padding + 1pt separator
     let ic = NSImageView()
-    let l = NSTextField(labelWithString: "")
+    let l = InheritingTextField(labelWithString: "")
     let showsIcon: Bool
     override var isFlipped: Bool { true }
     init(icon: Bool = false) {
         showsIcon = icon
         super.init(frame: .zero)
         l.font = .systemFont(ofSize: 12.5)
-        l.hbText = "text"
+        l.hbText = "inherit"
         l.lineBreakMode = .byTruncatingTail
         l.maximumNumberOfLines = 1
         if icon { addSubview(ic) }

@@ -113,6 +113,7 @@ final class HostDrawer: NSView {
     init(host: HostRec,store: HostStore,frame: NSRect) {
         self.host=host
         super.init(frame: frame)
+        hbForegroundScope="text"
         setAccessibilityIdentifier("host-drawer");wantsLayer=true;layer?.hbBg="card"
         layer?.cornerRadius=12;layer?.maskedCorners=[.layerMinXMinYCorner]
         layer?.shadowColor=NSColor.black.cgColor;layer?.shadowOpacity=0.18;layer?.shadowRadius=24;layer?.shadowOffset=CGSize(width: -6,height: 0)

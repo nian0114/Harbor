@@ -468,6 +468,7 @@ extension Theme {
         let d = reg.object(forKey: l)
             ?? NSMutableDictionary(); reg.setObject(d, forKey: l)
         if let token { d[key] = token } else { d.removeObject(forKey: key) }
+        if let field = l as? NSTextField, key == "text" { trackInheritedText(field,inherited: token == "inherit") }
         applyOne(l, key)
     }
     static func bindResolver(_ o: AnyObject, _ key: String,
@@ -496,7 +497,7 @@ extension Theme {
         }
         let tok = reg.object(forKey: o)?[key] as? String
         if let f = o as? NSTextField, key == "text" {
-            if let tok { f.textColor = c(tok).color }
+            if let tok { f.textColor = tok == "inherit" ? inheritedTextColor(in: f) : c(tok).color }
             return
         }
         let dyn = resolvers.object(forKey: o)?
@@ -526,6 +527,7 @@ extension Theme {
                 applyOne(o, k as String)
             }
         }
+        refreshInheritedText()
     }
 }
 

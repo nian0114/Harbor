@@ -424,7 +424,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private let listSurface = HostListSurface()
     private let search = NSTextField()
     private let chipsRow = HostGroupChips()
-    private let countL = NSTextField(labelWithString: "")
+    private let countL = InheritingTextField(labelWithString: "")
     private let interactionHint = NSTextField(labelWithString:L("单击看详情 · 双击连接 · 长按拖动排序或移入/移出分组"))
     private let table = NSTableView()
     private var listScroll: NSScrollView { listSurface.scroll }
@@ -745,6 +745,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
         // ── Hosts · N ──
         countL.font = .boldSystemFont(ofSize: 13)
+        countL.hbText = "inherit"
         countL.frame = NSRect(x: 20, y: H - 160, width: 300, height: 18)
         countL.autoresizingMask = [.minYMargin]
         addSubview(countL)
@@ -1446,7 +1447,7 @@ final class HostCard: NSView {
     var onOpen: ((HostRec) -> Void)?
     private let tile = PassView()
     private let tileImg = NSImageView()
-    private let nameL = NSTextField(labelWithString: "")
+    private let nameL = InheritingTextField(labelWithString: "")
     private let subL = NSTextField(labelWithString: "")
     private var tags: [NSTextField] = []
     private let go = NSButton()
@@ -1475,7 +1476,7 @@ final class HostCard: NSView {
         tile.addSubview(tileImg)
         addSubview(tile)
         nameL.font = .systemFont(ofSize: 13.5, weight: .semibold)
-        nameL.hbText = "text"
+        nameL.hbText = "inherit"
         nameL.lineBreakMode = .byTruncatingTail
         addSubview(nameL)
         subL.font = .systemFont(ofSize: 12)

@@ -314,17 +314,17 @@ func vEmptyRow(_ text: String) -> NSView {
 // ---------- 标签 / pill / icon-btn / switch ----------
 func vLabel(_ s: String, mono: Bool = false, bold: Bool = false,
             dim: Bool = false, head: Bool = false) -> NSTextField {
-    let l = NSTextField(labelWithString: s)
+    let l = InheritingTextField(labelWithString: s)
     if head {
         l.font = .systemFont(ofSize: 12, weight: .semibold)
         l.hbText = "text2"
     } else if mono {
         l.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-        l.hbText = dim ? "text2" : "text"
+        l.hbText = dim ? "text2" : "inherit"
     } else {
         l.font = .systemFont(ofSize: 13,
                              weight: bold ? .semibold : .regular)
-        l.hbText = dim ? "text3" : "text"
+        l.hbText = dim ? "text3" : "inherit"
     }
     l.lineBreakMode = .byTruncatingTail
     return l
@@ -629,6 +629,7 @@ final class HModal: NSView {
          width: CGFloat = 520, pill: NSView? = nil) {
         self.modalW = width
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 200))
+        hbForegroundScope = "text"
         wantsLayer = true
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
@@ -852,7 +853,7 @@ func vToolLabel(_ text: String, mono: Bool = false, bold: Bool = false) -> NSTex
     label.cell = cell
     label.font = mono ? NSFont(name: "Menlo", size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
         : .systemFont(ofSize: 13, weight: bold ? .semibold : .regular)
-    label.hbText = "text"; label.toolTip = text
+    label.hbText = "inherit"; label.toolTip = text
     return label
 }
 

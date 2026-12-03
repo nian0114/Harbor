@@ -49,6 +49,7 @@ func vEmptyState(icon: String, title: String, sub: String? = nil,
     stack.addArrangedSubview(tile)
     stack.setCustomSpacing(16, after: tile) // gap:8 + icon margin-bottom:8
     let heading = vLabel(title)
+    heading.hbText = "text"
     heading.font = .systemFont(ofSize: 15, weight: .bold)
     stack.addArrangedSubview(heading)
     if let sub {
