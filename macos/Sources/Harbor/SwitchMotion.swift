@@ -22,9 +22,9 @@ final class SwitchMotion {
         }
         track.addSublayer(inset); track.addSublayer(halo)
         halo.fillColor = NSColor.clear.cgColor; halo.lineWidth = 3
-        knob.shadowColor = Self.color(0x0f172a,0.22); knob.shadowOpacity = 1
+        knob.shadowColor = Self.color(0,0.24); knob.shadowOpacity = 1
         knob.shadowRadius = 1.5; knob.shadowOffset = CGSize(width:0,height:-1.5)
-        contact.shadowColor = Self.color(0x0f172a,0.12); contact.shadowOpacity = 1
+        contact.shadowColor = Self.color(0,0.12); contact.shadowOpacity = 1
         contact.shadowRadius = 0.5; contact.shadowOffset = CGSize(width:0,height:-0.5)
         knob.addSublayer(contact); knob.addSublayer(highlight)
         highlight.strokeColor = NSColor.white.cgColor; highlight.fillColor = nil; highlight.lineWidth = 1
@@ -86,12 +86,12 @@ final class SwitchMotion {
             track.colors=on ? [(over ? accent : mixed).color.cgColor,(over ? hover : accent).color.cgColor]
                 : [skin.color(over ? "switch-off-hover-top" : "switch-off-top").color.cgColor,
                    skin.color(over ? "switch-off-hover-bottom" : "switch-off-bottom").color.cgColor]
-            track.borderColor=on || focused ? skin.color("accentBorder").color.cgColor : Self.color(0,0.06)
+            track.borderColor=focused ? skin.color("accentBorder").color.cgColor : Self.color(0,on ? 0.12 : 0.06)
             track.shadowColor=skin.color("accent-glow").color.cgColor
         } else {
             track.colors = on ? [Self.color(over ? 0x4b94ff : 0x3c8aff),Self.color(over ? 0x1f68e0 : 0x2470eb)]
                 : [Self.color(over ? 0xc0cad8 : 0xcdd5e0),Self.color(over ? 0xcfd8e4 : 0xdbe2eb)]
-            track.borderColor = focused && enabled ? Self.color(0x1044a2,0.25) : on ? Self.color(0x1044a2,0.28) : Self.color(0x0f172a,0.06)
+            track.borderColor = focused && enabled ? Self.color(0x1044a2,0.25) : Self.color(0,on ? 0.12 : 0.06)
             track.shadowColor=Self.color(0x2f7cf6,0.22)
         }
         track.shadowOpacity = on && !focused ? 1 : 0
@@ -99,7 +99,7 @@ final class SwitchMotion {
         track.shadowPath = CGPath(roundedRect:track.bounds,cornerWidth:10,cornerHeight:10,transform:nil)
         // The inset shadow is clipped to the rounded track, without clipping its halo.
         inset.frame = track.bounds
-        inset.colors = [Self.color(on ? 0xffffff : 0x0f172a,focused ? 0 : on ? 0.24 : 0.14),Self.color(0x0f172a,0),Self.color(0x0f172a,0)]
+        inset.colors = [Self.color(on ? 0xffffff : 0,focused ? 0 : on ? 0.24 : 0.14),Self.color(0,0),Self.color(0,0)]
         inset.locations = [0,0.15,1]
         let mask = CAShapeLayer(); mask.path = CGPath(roundedRect:inset.bounds,cornerWidth:10,cornerHeight:10,transform:nil); inset.mask = mask
         halo.path = CGPath(roundedRect:track.bounds.insetBy(dx:-1.5,dy:-1.5),cornerWidth:11.5,cornerHeight:11.5,transform:nil)
