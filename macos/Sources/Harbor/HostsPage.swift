@@ -753,6 +753,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
                                   height: H - 184)
         listScroll.autoresizingMask = []
         listScroll.hasVerticalScroller = true
+        listScroll.autohidesScrollers = true
+        listScroll.scrollerStyle = .overlay
         listScroll.drawsBackground = false
         listScroll.wantsLayer = true
         listScroll.layer?.cornerRadius = 10
@@ -776,11 +778,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         table.autoresizingMask = [.width]
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.dataSource = self; table.delegate = self
-        table.rowHeight = max(22,HBtn(L("连接"),sm: true).paddedContentSize.height)+23
+        table.rowHeight = max(27,HBtn(L("连接"),sm: true).paddedContentSize.height)+23
         table.intercellSpacing = .zero
         table.headerView = TableHeaderView(frame: NSRect(x: 0, y: 0,
                                                          width: W - 36,
-                                                         height: ceil((L("名称") as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize: 12,weight: .semibold)]).height)+23))
+                                                         height: max(17,ceil((L("名称") as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize: 12,weight: .semibold)]).height))+23))
         table.backgroundColor = .clear
         table.selectionHighlightStyle = .none
         table.gridStyleMask = []
@@ -835,7 +837,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         interactionHint.frame = NSRect(x:180,y:countL.frame.minY,width:max(0,bounds.width-200),height:18)
         let top=countL.frame.minY-10
         gridScroll.frame=NSRect(x: 0,y: 0,width: bounds.width,height: max(0,top+4))
-        let tableHeight=(table.headerView?.frame.height ?? 40)+CGFloat(filtered.count)*table.rowHeight
+        let tableHeight=(table.headerView?.frame.height ?? 40)+CGFloat(filtered.count)*table.rowHeight+1
         let available=max(0,top-20)
         let shown=min(available,tableHeight)
         listSurface.frame=NSRect(x: 18,y: top-shown,width: width,height: shown)
@@ -897,6 +899,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let name=width*0.34,action=min(86,width-name)
         let middle=max(0,(width-name-action)/4)
         for (column,size) in zip(table.tableColumns,[name,middle,middle,middle,middle,action]) where abs(column.width-size)>0.01 { column.width=size }
+        // AppKit may round columns up or retain an obsolete document extent
+        // while tiling after resize. Fit the same clip width and keep every row
+        // inside the scrollable document, including the last row after reflow.
+        let rowsHeight=table.numberOfRows>0 ? table.rect(ofRow:table.numberOfRows-1).maxY : 0
+        let size=NSSize(width:width,height:max(rowsHeight,listScroll.contentView.bounds.height))
+        if table.frame.size != size { table.setFrameSize(size) }
     }
 
     func reload() {
@@ -1272,6 +1280,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         default:
             let cell=NSView()
             let button=HBtn(L("连接"),sm: true)
+            button.minimumContentHeight=17
             button.usesMeasuredContent=true
             button.frame=NSRect(origin: NSPoint(x: 14,y: (table.rowHeight-button.paddedContentSize.height)/2),size: button.paddedContentSize)
             button.onTap={ [weak self] in self?.connectBrowserHost(host) };cell.addSubview(button);return cell
