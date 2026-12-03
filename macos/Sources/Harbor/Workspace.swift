@@ -329,6 +329,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// 内节点 → 渲染出的 splitView（focus 还原 / frac 回收用）
     private var splitOf: [ObjectIdentifier: (sv: NSSplitView,
                                              node: WsModel.Node)] = [:]
+    private var applyingFractions = false
 
     let view = ViewportContentView()
     private let bodyHost = NSView()
@@ -619,6 +620,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         splitView.isVertical ? drawn.insetBy(dx:-3,dy:0) : drawn.insetBy(dx:0,dy:-3)
     }
     func layoutNow() {
+        let wasApplying = applyingFractions
+        applyingFractions = true
+        defer { applyingFractions = wasApplying }
         view.layoutSubtreeIfNeeded()
         applyFractions()
         treeView?.layoutSubtreeIfNeeded()
@@ -1253,12 +1257,28 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func applyFractions() {
-        for (_, v) in splitOf { applyFrac(v.sv, node: v.node) }
+        let wasApplying = applyingFractions
+        applyingFractions = true
+        defer { applyingFractions = wasApplying }
+        // Parent dimensions must settle before applying a nested ratio. Native
+        // resize notifications during this pass must not replace model intent.
+        func apply(_ node: WsModel.Node) {
+            if let value = splitOf[ObjectIdentifier(node)] {
+                applyFrac(value.sv,node:node)
+                value.sv.layoutSubtreeIfNeeded()
+            }
+            if let a = node.a { apply(a) }
+            if let b = node.b { apply(b) }
+        }
+        apply(model.root)
     }
     private func applyFrac(_ sv: NSSplitView, node: WsModel.Node) {
         guard sv.arrangedSubviews.count == 2 else { return }
         let dim = node.horizontal ? sv.bounds.width : sv.bounds.height
         guard dim > 1 else { return }
+        let wasApplying = applyingFractions
+        applyingFractions = true
+        defer { applyingFractions = wasApplying }
         sv.setPosition(dim * CGFloat(node.frac), ofDividerAt: 0)
     }
 
@@ -1270,8 +1290,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     // 拖动 → frac 回写模型
-    func splitView(_ sv: NSSplitView,
-                   didResizeSubviews subviews: [NSView]) {
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        guard !applyingFractions, let sv = notification.object as? NSSplitView else { return }
         for (_, v) in splitOf where v.sv === sv {
             guard sv.arrangedSubviews.count == 2 else { continue }
             let dim = v.node.horizontal ? sv.bounds.width
