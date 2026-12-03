@@ -53,9 +53,9 @@ extension MainWindow {
     }
     /// True consumes a valid merge target; false leaves ordinary tab reorder available.
     func dragTerminalTab(_ id:UUID,event:NSEvent,ended:Bool) -> Bool {
-        defer { if ended { strip.setTerminalDragSource(nil);tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
+        defer { if ended { strip.setTerminalMergeTarget(nil);strip.setTerminalDragSource(nil);tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled,canDragTerminalTab(id),let source=tabs.first(where: { $0.id == id }) as? WsTab else {
-            strip.setTerminalDragSource(nil)
+            strip.setTerminalMergeTarget(nil);strip.setTerminalDragSource(nil)
             tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();return false
         }
         if !ended { strip.setTerminalDragSource(id) }
@@ -69,10 +69,12 @@ extension MainWindow {
         }
         if let target=strip.tabAt(point),target.id != id,let ws=target as? WsTab,ws.ws.model.canSplit {
             hint = .merge(target.title,workspace:ws.ws.paneCount>1)
+            dockPreview.removeFromSuperview()
             if ended { _ = mergeTerminalTab(id,into:target.id) }
-            else if let rect=strip.rectForTab(target.id) { showDock(rect) }
+            else { strip.setTerminalMergeTarget(target.id) }
             return true
         }
+        strip.setTerminalMergeTarget(nil)
         if tabs.indices.contains(selTab),let target=tabs[selTab] as? WsTab,target.id != id,
            target.ws.model.canSplit,let (pane,rect)=target.ws.paneAt(point) {
             let zone=Self.dockZone(point:point,rect:rect,center:false)

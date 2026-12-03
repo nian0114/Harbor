@@ -27,10 +27,23 @@ final class TabStrip: NSView {
     private var dragStart:NSPoint?
     private var dragged = false
     private(set) var terminalDragSource:UUID?
+    private(set) var terminalMergeTarget:UUID?
+    func setTerminalMergeTarget(_ id:UUID?) {
+        let next = id.flatMap { value -> UUID? in
+            guard value != terminalDragSource,let target = tabs.first(where:{ $0.id == value }) as? WsTab,
+                  target.ws.model.canSplit else { return nil }
+            return value
+        }
+        guard next != terminalMergeTarget else { return }
+        let previous = terminalMergeTarget;terminalMergeTarget = next
+        if let previous { cells[previous]?.setMergeTarget(false,animated:true) }
+        if let next { cells[next]?.setMergeTarget(true,animated:true) }
+    }
     func setTerminalDragSource(_ id:UUID?) {
         let next = id.flatMap { value in tabs.contains(where:{ $0.id == value }) ? value : nil }
         guard terminalDragSource != next else { return }
         let previous = terminalDragSource;terminalDragSource = next
+        if terminalMergeTarget == next { setTerminalMergeTarget(nil) }
         for id in [previous,next].compactMap({ $0 }) {
             if let cell = cells[id] { applyDragOpacity(cell,id:id) }
         }
@@ -42,11 +55,15 @@ final class TabStrip: NSView {
         CATransaction.commit()
     }
     private func validateTerminalDragSource() {
+        if let target = terminalMergeTarget {
+            let valid = (tabs.first(where:{ $0.id == target }) as? WsTab)?.ws.model.canSplit == true
+            if !valid { setTerminalMergeTarget(nil) }
+        }
         guard let id = terminalDragSource else { return }
         if !tabs.contains(where:{ $0.id == id }) { cancelDrag();return }
         if let window = window as? MainWindow,!window.canDragTerminalTab(id) { window.cancelDocking() }
     }
-    func cancelDragTracking() { dragID = nil;dragStart = nil;dragged = false;setTerminalDragSource(nil) }
+    func cancelDragTracking() { dragID = nil;dragStart = nil;dragged = false;setTerminalMergeTarget(nil);setTerminalDragSource(nil) }
     private func cancelDrag() {
         if dragID != nil || terminalDragSource != nil { (window as? MainWindow)?.cancelDocking() }
         cancelDragTracking()
@@ -170,6 +187,7 @@ final class TabStrip: NSView {
                 if cell.superview !== parent { parent.addSubview(cell) }
                 cell.configure(tab:tab,selected: index == selected, collapsed: compact.contains(index), terminal: isTerminal(tab),
                                dot: dot(index), actions: actions(index))
+                cell.setMergeTarget(terminalMergeTarget == tab.id,animated:false)
                 let target = g.rects[index].offsetBy(dx: -parent.frame.minX, dy: 0)
                 cell.isHidden = !target.intersects(parent.bounds)
                 if animate {
@@ -315,13 +333,23 @@ final class TabCell: NSButton, TactileTarget {
     private var color: Theme.RGBA?
     private var actionNames: [String] = []
     private var actionButtons: [SessionTabButton] = []
+    private(set) var isMergeTarget = false
+    // The reference's .tab.term.active is more specific than .tab.tab-merge-hover
+    // for box-shadow (unlike its !important background and text declarations).
+    private var showsMergeShadow:Bool { isMergeTarget && !(selected && terminal) }
+    private lazy var mergeInsetMotion = ControlColorMotion(in:self,duration:0.18)
+    var displayedMergeInset:NSColor { mergeInsetMotion.colors.first ?? Theme.blue.withAlpha(0).color }
     private lazy var colorMotion = ControlColorMotion(in:self)
     private var restingBackground: NSColor {
-        selected ? (terminal ? Theme.tabTermBg.color : Theme.titlebarTab.color)
+        if isMergeTarget {
+            let a = Theme.blue,b = Theme.titlebarTab
+            return Theme.RGBA(r:a.r*0.24+b.r*0.76,g:a.g*0.24+b.g*0.76,b:a.b*0.24+b.b*0.76).color
+        }
+        return selected ? (terminal ? Theme.tabTermBg.color : Theme.titlebarTab.color)
             : hovering ? (Theme.appThemeID == nil ? Theme.RGBA(0xffffff,0.06) : Theme.c("titlebarHover")).color : .clear
     }
     private var restingForeground: NSColor {
-        selected ? (terminal ? Theme.tabTermFg.color : (Theme.appThemeID == nil ? Theme.titlebarText : Theme.c("titlebarTabText")).color) : Theme.titlebarText.color
+        isMergeTarget ? Theme.c("titlebarTabText").color : selected ? (terminal ? Theme.tabTermFg.color : (Theme.appThemeID == nil ? Theme.titlebarText : Theme.c("titlebarTabText")).color) : Theme.titlebarText.color
     }
     private var restingBorder: NSColor {
         selected ? (terminal ? Theme.tabTermLine.color : (Theme.appThemeID == nil ? Theme.RGBA(0xffffff,0.08) : Theme.c("titlebarTabBorder")).color) : .clear
@@ -331,14 +359,54 @@ final class TabCell: NSButton, TactileTarget {
     }
     private func restyle(animated: Bool) {
         colorMotion.set([restingBackground,restingForeground,restingBorder],animated:animated)
-        if selected, let skin = Theme.resolvedAppTheme {
+        mergeInsetMotion.set([Theme.blue.withAlpha(showsMergeShadow ? 1 : 0).color],animated:animated)
+        updateShadow(animated:animated)
+        needsDisplay = true
+    }
+    func setMergeTarget(_ value:Bool,animated:Bool) {
+        guard isMergeTarget != value else { return }
+        isMergeTarget = value;restyle(animated:animated)
+    }
+    private var shadowSignature:[CGFloat] = []
+    private var shadowWasMergeTarget = false
+    private func updateShadow(animated:Bool) {
+        let next:NSShadow?
+        if showsMergeShadow {
+            let glow = NSShadow();glow.shadowColor = Theme.c("accent-glow").color
+            glow.shadowBlurRadius = 6;glow.shadowOffset = .zero;next = glow
+        } else if selected, let skin = Theme.resolvedAppTheme {
             let selectedShadow = NSShadow()
             selectedShadow.shadowColor = skin.color("titlebar-tab-shadow-color").color
             selectedShadow.shadowBlurRadius = skin.isDark ? 2 : 1.5
             selectedShadow.shadowOffset = NSSize(width:0,height:1)
-            shadow = selectedShadow
-        } else { shadow = nil }
-        needsDisplay = true
+            next = selectedShadow
+        } else { next = nil }
+        guard let layer else { return }
+        let c = (next?.shadowColor ?? NSColor.clear).usingColorSpace(.sRGB) ?? .clear
+        let radius = next?.shadowBlurRadius ?? 0,offset = next?.shadowOffset ?? .zero
+        let signature = [c.redComponent,c.greenComponent,c.blueComponent,c.alphaComponent,radius,offset.width,offset.height]
+        guard signature != shadowSignature || !animated else { return }
+        let mergeChange = isMergeTarget || shadowWasMergeTarget;shadowWasMergeTarget = isMergeTarget
+        let prior = layer.presentation() ?? layer
+        let oldColor = prior.shadowColor,oldOpacity = prior.shadowOpacity,oldRadius = prior.shadowRadius,oldOffset = prior.shadowOffset
+        shadowSignature = signature
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        shadow = next
+        layer.shadowColor = c.withAlphaComponent(1).cgColor;layer.shadowOpacity = Float(c.alphaComponent)
+        layer.shadowRadius = radius;layer.shadowOffset = offset
+        layer.shadowPath = next == nil ? nil : CGPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:8,cornerHeight:8,transform:nil)
+        CATransaction.commit()
+        layer.removeAnimation(forKey:"tab-merge-shadow")
+        if animated,mergeChange,window?.isVisible == true,!isHiddenOrHasHiddenAncestor,!ViewEntrance.reduceMotion {
+            let group = CAAnimationGroup()
+            group.animations = [("shadowColor",oldColor as Any?,layer.shadowColor as Any?),
+                ("shadowOpacity",oldOpacity,layer.shadowOpacity),("shadowRadius",oldRadius,layer.shadowRadius),
+                ("shadowOffset",NSValue(size:oldOffset),NSValue(size:layer.shadowOffset))].map { path,from,to in
+                    let a = CABasicAnimation(keyPath:path);a.fromValue = from;a.toValue = to;a.duration = 0.18;return a
+                }
+            group.duration = 0.18;group.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(group,to:layer,key:"tab-merge-shadow",owner:self)
+        }
     }
     private var pendingActionsHide: DispatchWorkItem?
     private(set) var sharingDot: SharingStatusDot?
@@ -446,8 +514,8 @@ final class TabCell: NSButton, TactileTarget {
     override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
     override func mouseEntered(with event: NSEvent) { hovering = true; mouseMoved(with:event); refreshActions(); restyle(animated:true) }
     override func mouseExited(with event: NSEvent) { hovering = false; closeHovered = false; refreshActions(); restyle(animated:true) }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); restyle(animated:false) }
-    override func viewDidHide() { super.viewDidHide(); hovering = false; restyle(animated:false) }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();if window == nil { ViewEntrance.cancel(in:self) };restyle(animated:false) }
+    override func viewDidHide() { super.viewDidHide();hovering = false;ViewEntrance.cancel(in:self);restyle(animated:false) }
     override func mouseMoved(with event:NSEvent) {
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         closeHovered = item.close?.contains(convert(event.locationInWindow,from:nil)) == true
@@ -464,6 +532,13 @@ final class TabCell: NSButton, TactileTarget {
         let colors = displayedColors, bg = colors[0]
         bg.setFill(); let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8); path.fill()
         colors[2].setStroke(); path.lineWidth = 1; path.stroke()
+        // CSS inset shadows begin at the padding edge, inside the existing1px
+        // border. Their1.5px ring must not replace or expand the tab's border.
+        if bounds.width > 3.5,bounds.height > 3.5 {
+            displayedMergeInset.setStroke()
+            let inset = NSBezierPath(roundedRect:bounds.insetBy(dx:1.75,dy:1.75),xRadius:6.25,yRadius:6.25)
+            inset.lineWidth = 1.5;inset.stroke()
+        }
         let fg = colors[1]
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         let iconOpacity: CGFloat = Theme.appThemeID == nil ? 0.9 : selected ? 1 : 0.88
