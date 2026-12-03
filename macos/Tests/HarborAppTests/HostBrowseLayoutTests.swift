@@ -7,6 +7,32 @@ import CHarbor
 final class HostBrowseLayoutTests: XCTestCase {
     private func all(_ view: NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.needsLayout=true; view.layoutSubtreeIfNeeded() } }
+    func testCardPaddingIncludesItsBorderAndKeepsBadgesAwayFromConnect() throws {
+        let card = HostCard(frame: NSRect(x: 0, y: 0, width: 300, height: 66))
+        let tile = try XCTUnwrap(card.subviews.compactMap { $0 as? PassView }.first)
+        let connect = try XCTUnwrap(card.subviews.compactMap { $0 as? NSButton }.first)
+        for proto in ["ssh", "local"] {
+            var host = HostRec(id: "padding-fixture"); host.proto = proto; host.os = proto == "local" ? "local" : "ubuntu"
+            host.name = String(repeating: "Long 主机 ", count: 20); host.tunnel = "ssh"
+            card.host = host
+            let name = try XCTUnwrap(card.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == host.name })
+            let subtitle = try XCTUnwrap(card.subviews.first { $0.accessibilityIdentifier() == "host-subtitle-" + host.id })
+            for width: CGFloat in [300, 380, 640, 300] {
+                card.setFrameSize(NSSize(width: width, height: 66)); settle(card)
+                XCTAssertEqual(tile.frame, NSRect(x: 16, y: 14, width: 38, height: 38))
+                XCTAssertEqual(connect.frame, NSRect(x: width - 46, y: 18, width: 30, height: 30))
+                XCTAssertEqual(name.frame.minX, tile.frame.maxX + 12)
+                XCTAssertEqual(subtitle.frame.minX, name.frame.minX)
+                XCTAssertEqual(subtitle.frame.maxX, connect.frame.minX - 12)
+                XCTAssertEqual(name.frame.union(subtitle.frame).midY, card.bounds.midY)
+                for tag in card.subviews.compactMap({ $0 as? HostTagLabel }) {
+                    XCTAssertFalse(tag.isHidden)
+                    XCTAssertGreaterThanOrEqual(tag.frame.minX, name.frame.maxX + 7)
+                    XCTAssertLessThanOrEqual(tag.frame.maxX, connect.frame.minX - 12)
+                }
+            }
+        }
+    }
     func testGridFillsActualClipWidthWithoutMagicScrollbarOrOnePointLoss() throws {
         let page=HostsPage(frame: NSRect(x: 0,y: 0,width: 1000,height: 800)); settle(page)
         let grid=try XCTUnwrap(all(page).compactMap { $0 as? NSCollectionView }.first)
