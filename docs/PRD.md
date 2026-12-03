@@ -142,6 +142,7 @@
   - 状态条按钮独立于普通终端工具栏：广播按钮22px高/1px t-border边/r6/左右10px，13px图标与11px/600文字相距6px；常态t-line底/t-title字，Hover为t-border底/t-fg字。开启态按sRGB混合t-green18%+t-bg82%底、t-green46%+t-border54%边及t-green字，优先于Hover，不加阴影。mini按钮22px高/r5/左右8px，13px图标距11px普通字4px，常态透明底/透明边/t-muted，Hover为t-line底/t-border边/t-fg。背景/边/文字分别沿150ms（广播）和140ms（mini）CSS ease连续过渡，快速反向从当前颜色继续；没有按压缩放或位移。中文跟随Arial的苹方Semibold/Regular回退，不用放大的系统UI字替代； backing取整的不足半个设备像素不能导致开启计数误省略，真正窄控件仍限制文字范围。按钮保留原生键盘焦点、无障碍单次派发与禁用保护，隐藏/卸载清理Hover和颜色动画，减少动态效果直接终态。Tooltip包含⌘⇧B/⌘D/⌘⇧D及四宫格说明，广播另保留实际目标说明。
   - Workspace Tab 本身不显示 Broadcast/监控操作；桌面端分屏头部采用**无底色、无底边、无按钮外框的沉浸融合样式**（直接融入终端深色画布，广播态下与绿色边框同色联动），仅保留共享、监控、重连与关闭纯图标，默认隐藏，仅在该 pane hover 或其内部按钮键盘 `focus-visible` 时整体浮现；Android Workspace 保留顶部 Broadcast 按钮，pane header 不显示这些按钮。
   - 桌面pane头部动作不得冒泡触发分屏聚焦。共享按当前Workspace焦点解析真实会话及其标题/主机，点击非焦点pane的共享按钮也不改为共享该按钮所属会话；焦点仍在空槽或尚无真实会话时不打开共享，不回退到其它pane。监控和重连按按钮所属pane执行。迟到的已移除pane动作直接忽略，不能重新定位到别的分屏或切换焦点；共享窗口的账号/权限与真实服务校验保持生效。
+  - Pane标题字段独立于普通Tab/连接页：空槽为“新建分屏 · 选择主机”/plus；Local为“Local · 实际shell名”/terminal SVG；SSH为“主机昵称 · ssh, 用户名”，使用原型固定Ubuntu SVG作为pane的SSH标识，独立Tab/主机卡片仍沿各自OS和连接状态映射。连接前即可从选定主机配置显示完整字段，后续优先显示连接确定的用户名，终端OSC标题不能覆盖主机昵称；空昵称沿既有HostRec.label后备地址。空用户名只在标题上使用原型root占位，实际账号仍由认证流程采集，标题显示不得回写用户名或开始连接。名称单行截断，键盘/辅助功能保留完整值，标题tooltip和抓取手势保持。
 - 滚动回看（默认 10,000 行可配）、字体/字号/主题（内置暗色如截图、亮色、Solarized 等）、透明度。
 - 命令自动补全（Beta，基于历史与远端 PATH 提示，默认关闭）；入口位于“外观与终端”设置页，不恢复终端右侧助手栏。
 - macOS 标题条保持 Vault/SFTP 和新建入口可达；过多会话通过横向滚动或溢出入口访问，切换后露出活动 Tab。New Tab 页只连接当前合法的 SSH/RDP/VNC 目标；空主机库也能创建双 Local Workspace。

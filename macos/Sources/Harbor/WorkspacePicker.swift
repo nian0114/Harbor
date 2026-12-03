@@ -5,6 +5,7 @@ import HarborKit
 final class WorkspacePickerTab: TermTab {
     private let picker = WorkspaceHostPicker()
     override var wsIconName: String { "plus" }
+    override var wsHeadIconName:String { "plus" }
     override var wsHeadTitle: String { L("新建分屏 · 选择主机") }
     override var wsDragTitle:String { L("空白分屏") }
     init() {

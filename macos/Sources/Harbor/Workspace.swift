@@ -658,7 +658,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if let hb = headBtns[id], let leaf = pages[id] {
             hb.lbl.stringValue = leaf.wsHeadTitle
             hb.reconn.isHidden = !leaf.wsDead
-            (boxes[id] as? WorkspacePaneView)?.titleGlyph = leaf.wsIconName
+            (boxes[id] as? WorkspacePaneView)?.titleGlyph = leaf.wsHeadIconName
             hb.watch.mode = leaf.watchOn ? .on : .plain
             let bg = leaf.watchBadge
             hb.badge.stringValue =
@@ -1122,7 +1122,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         pinBox(box, in: mv, inset: 0)
         box.actionGroup = head.subviews.compactMap { $0 as? NSStackView }.first
         (head as? WorkspacePaneHeader)?.onFocus = { [weak box] in box?.updateActions() }
-        box.titleGlyph = leaf.wsIconName
+        box.titleGlyph = leaf.wsHeadIconName
         box.titleLabel = headBtns[id]?.lbl; box.titleIcon = headBtns[id]?.img
         boxes[id] = box
         margins[id] = mv
@@ -1134,7 +1134,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func buildHead(id: UUID, leaf: TermTab) -> NSView {
         let h = WorkspacePaneHeader()
         h.wantsLayer = true
-        let ic = NSImageView(image: hbIcon(leaf.wsIconName, size: 13,
+        let ic = NSImageView(image: hbIcon(leaf.wsHeadIconName, size: 13,
                                            tint: chromeTheme.title.color))
         let lbl = WorkspaceChromeLabel(labelWithString: leaf.wsHeadTitle)
         lbl.font = .systemFont(ofSize: 12)
