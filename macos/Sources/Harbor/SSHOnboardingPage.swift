@@ -225,8 +225,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         needsLayout = true
     }
     private func setMethod(_ value: String) {
-        guard phase == .authentication, !busy else { return }
-        method = value; setMenuOpen(false); refresh(); focusInitial()
+        guard phase == .authentication, !busy, method != value else { return }
+        method = value; setMenuOpen(false); refresh(); focusInitial(); animateBody()
     }
     @objc private func keySelected() { selectedKey = keyPicker.selectedItem?.representedObject as? String ?? "" }
     private func reloadKeys() {
@@ -317,7 +317,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         tunnelStarted = false; tunnelReady = false
         passwordBox.resetSecret(); passwordBox.hasError = false
         phase = host.user.isEmpty ? .username : .connecting
-        onReset?(); refresh(); if phase == .connecting { beginConnection() } else { focusInitial() }
+        onReset?(); refresh(); animateEntrance()
+        if phase == .connecting { beginConnection() } else { focusInitial() }
     }
     /// Commit only a successful, explicitly requested credential. Failed/OTP/
     /// passphrase answers never overwrite a host's saved password.
@@ -528,6 +529,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         editorWindow = sheet; sheet.makeKey(); sheet.makeFirstResponder(form.initialField)
     }
     private func refresh() {
+        // These states replace the form with plain actions in the prototype.
+        // A rapid submit/completion must not inherit its previous form motion.
+        if phase == .connecting || phase == .connected { body.layer?.removeAnimation(forKey:"ssh-flow-body") }
         nameLabel.stringValue = host.label
         addressLabel.stringValue = isRemote ? (host.proto.uppercased()+" · "+(host.tunnel == "ssh" && !host.via.isEmpty ? L("经由 SSH 隧道") : "\(host.address):\(host.port)")) : "SSH \(host.address):\(host.port)"
         let usernameStep = phase == .username, auth = phase == .authentication, secret = phase == .secret
