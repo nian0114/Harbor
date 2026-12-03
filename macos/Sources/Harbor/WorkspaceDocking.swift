@@ -44,14 +44,21 @@ extension MainWindow {
         }
     }
 
+    func canDragTerminalTab(_ id:UUID) -> Bool {
+        Self.terminalTabDragIsEligible(id,tabs:tabs)
+    }
+    static func terminalTabDragIsEligible(_ id:UUID,tabs:[TermTab]) -> Bool {
+        guard let source = tabs.first(where:{ $0.id == id }) as? WsTab else { return false }
+        return source.ws.paneCount == 1 && source.ws.focusedLeaf?.session != nil && tabs.contains(where:{ $0.id != id && $0 is WsTab })
+    }
     /// True consumes a valid merge target; false leaves ordinary tab reorder available.
     func dragTerminalTab(_ id:UUID,event:NSEvent,ended:Bool) -> Bool {
-        defer { if ended { tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
-        guard !dockCancelled,let source=tabs.first(where: { $0.id == id }) as? WsTab,
-              source.ws.paneCount == 1, source.ws.focusedLeaf?.session != nil,
-              tabs.contains(where:{ $0.id != id && $0 is WsTab }) else {
+        defer { if ended { strip.setTerminalDragSource(nil);tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
+        guard !dockCancelled,canDragTerminalTab(id),let source=tabs.first(where: { $0.id == id }) as? WsTab else {
+            strip.setTerminalDragSource(nil)
             tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();return false
         }
+        if !ended { strip.setTerminalDragSource(id) }
         let point=event.locationInWindow
         var hint = WorkspaceDragGhost.Hint.tabMove
         defer {
