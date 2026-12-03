@@ -783,6 +783,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         removePaneViews(id); pages[id] = nil
         _ = model.removeLeaf(n)
         rebuild()
+        // Settle the replacement split tree under the fraction write guard.
+        // A later parent layout must not save AppKit's provisional sizes as
+        // new user-selected ratios for surviving ancestor nodes.
+        layoutNow()
         if let f = model.leaves.first { focus(f, grab: true) }
         return true
     }
