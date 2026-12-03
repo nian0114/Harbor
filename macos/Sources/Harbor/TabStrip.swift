@@ -438,7 +438,7 @@ final class TabCell: NSButton, TactileTarget {
                     (Theme.appThemeID == nil ? NSColor.white.withAlphaComponent(0.12) : Theme.c("titlebarHoverStrong").color).setFill()
                     NSBezierPath(roundedRect:rect,xRadius:4,yRadius:4).fill()
                 }
-                hbIcon("x",size:13,tint:fg.withAlphaComponent(closeHovered ? 1 : 0.5)).draw(in:rect.insetBy(dx:2,dy:2))
+                hbIcon("x",size:13,tint:fg.withAlphaComponent(closeHovered ? 1 : 0.52)).draw(in:rect.insetBy(dx:2,dy:2))
             }
             if !tab.shareOn, let color, let dot = item.dot {
                 NSGraphicsContext.saveGraphicsState()
@@ -503,7 +503,7 @@ private final class SessionTabButton: NSButton, TactileTarget {
             : hovering ? (skin?.color("titlebarHoverStrong").color ?? NSColor.white.withAlphaComponent(0.1)) : .clear
         let base = accessibilityIdentifier().hasPrefix("tab-sftp-reset-") ? Theme.titlebarText : Theme.tabTermFg
         let color = shared ? (skin?.color("bar-share-fg").color ?? Theme.RGBA(0x6cb8ff).color)
-            : on ? (skin?.color("bar-ok-fg").color ?? Theme.RGBA(0x7fe0a3).color) : base.color.withAlphaComponent(hovering ? 1 : 0.72)
+            : on ? (skin?.color("bar-ok-fg").color ?? Theme.RGBA(0x7fe0a3).color) : base.color.withAlphaComponent(hovering ? 1 : 0.74)
         colorMotion.set([background,color],animated:animated); needsDisplay = true
     }
     override func draw(_ dirtyRect:NSRect) {
