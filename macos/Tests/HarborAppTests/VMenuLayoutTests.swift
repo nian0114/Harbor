@@ -66,6 +66,9 @@ final class VMenuLayoutTests: XCTestCase {
             if flipped { XCTAssertEqual(panel.frame.minY, anchor.frame.maxY+4) }
             else { XCTAssertEqual(panel.frame.maxY, anchor.frame.minY-4) }
             for row in rows(root) {
+                let rect = panel.convert(row.bounds, from: row)
+                XCTAssertEqual(rect.minX, 7)
+                XCTAssertEqual(panel.bounds.maxX - rect.maxX, 7)
                 let label = try XCTUnwrap(row.subviews.compactMap { $0 as? NSTextField }.first)
                 let text = label.alignmentRect(forFrame: label.frame)
                 XCTAssertEqual(text.minX, 12, accuracy: 0.5)

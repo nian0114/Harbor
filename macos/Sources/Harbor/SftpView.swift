@@ -1185,17 +1185,19 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         panel.wantsLayer = true
         panel.layer?.hbBg = "card"
         panel.layer?.cornerRadius = 10
-        panel.layer?.shadowColor = Theme.RGBA(0x141e37).color.cgColor
-        panel.layer?.shadowOpacity = 0.22
-        panel.layer?.shadowRadius = 20
-        panel.layer?.shadowOffset = NSSize(width: 0, height: -6)
+        if #available(macOS 14, *) { panel.clipsToBounds = false }
+        panel.layer?.masksToBounds = false
+        panel.layer?.borderWidth = 1
+        panel.layer?.hbBorder = "overlayBorder"
+        vApplyPopupShadow(panel, radius: 10)
         let stack = FlippedStack()
         stack.orientation = .vertical
         stack.spacing = 0
-        stack.edgeInsets = NSEdgeInsets(top: 6, left: 6,
-                                      bottom: 6, right: 6)
+        // CSS padding is inside the one-point border: rows begin at seven.
+        stack.edgeInsets = NSEdgeInsets(top: 7, left: 7,
+                                      bottom: 7, right: 7)
         panel.addSubview(stack)
-        var h: CGFloat = 12
+        var h: CGFloat = 14
         for (i, r) in rows.enumerated() {
             if r.1 == nil {
                 let sep = NSView()
@@ -1203,9 +1205,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 stack.addArrangedSubview(sep)
                 sep.heightAnchor.constraint(equalToConstant: 11).isActive = true
                 sep.leadingAnchor.constraint(
-                    equalTo: stack.leadingAnchor).isActive = true
+                    equalTo: stack.leadingAnchor, constant: 7).isActive = true
                 sep.trailingAnchor.constraint(
-                    equalTo: stack.trailingAnchor).isActive = true
+                    equalTo: stack.trailingAnchor, constant: -7).isActive = true
                 let ln = NSView()
                 ln.wantsLayer = true
                 ln.layer?.hbBg = "line"
@@ -1230,7 +1232,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             it.setAccessibilityIdentifier("sftp-menuitem-\(side)-\(i)")
             it.translatesAutoresizingMaskIntoConstraints = false
             stack.addArrangedSubview(it)
-            it.widthAnchor.constraint(equalToConstant: 198).isActive = true
+            it.widthAnchor.constraint(equalToConstant: 196).isActive = true
             it.heightAnchor.constraint(equalToConstant: it.rowHeight).isActive = true
             h += it.rowHeight
         }
@@ -1248,6 +1250,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             let top = max(8, min(below + 4, cv.bounds.height - h - 8))
             let y = cv.isFlipped ? cv.bounds.minY + top : cv.bounds.maxY - top - h
             panel.frame.origin = NSPoint(x: x, y: y)
+            vUpdatePopupShadow(panel, radius: 10)
         }
         position()
         menuObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
