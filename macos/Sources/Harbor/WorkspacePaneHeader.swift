@@ -22,6 +22,15 @@ final class WorkspacePaneHeader: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     override var isHidden: Bool { didSet { if isHidden { clearTracking() } } }
+    private var rowHeight:CGFloat {
+        let actionHeight=actions?.arrangedSubviews.filter { !$0.isHidden }.map { $0.intrinsicContentSize.height }.max() ?? 0
+        let pillHeight=pill?.isHidden == false ? pill?.intrinsicContentSize.height ?? 0 : 0
+        let badgeHeight=badge?.stringValue.isEmpty == false ? badge?.intrinsicContentSize.height ?? 0 : 0
+        // The fixed Chinese picker title has a17pt CSS line box even with no
+        // actions. CoreText's glyph bounds alone omit that normal line leading.
+        return max(17,text?.intrinsicContentSize.height ?? 0,actionHeight,pillHeight,badgeHeight)
+    }
+    var preferredHeight:CGFloat { (superview?.layer?.borderWidth ?? 1.5)+10+rowHeight }
 
     func install(icon:NSImageView,title:WorkspaceChromeLabel,pill:WorkspaceBroadcastPill,badge:NSTextField,actions:NSStackView) {
         glyph = icon; text = title; self.pill = pill; self.badge = badge; self.actions = actions
@@ -43,7 +52,7 @@ final class WorkspacePaneHeader: NSView {
         super.layout()
         guard bounds.height>0,let glyph,let text,let pill,let badge,let actions else { return }
         let border = superview?.layer?.borderWidth ?? 1.5
-        let row = CGRect(x:border+12,y:border+8,width:max(0,bounds.width-2*border-24),height:20)
+        let row = CGRect(x:border+12,y:border+8,width:max(0,bounds.width-2*border-24),height:rowHeight)
         let visible = actions.arrangedSubviews.filter { !$0.isHidden }
         let actionWidth = visible.reduce(CGFloat(0)) { $0+$1.intrinsicContentSize.width }+CGFloat(max(0,visible.count-1))*actions.spacing
         let pillWidth = pill.isHidden ? 0 : pill.intrinsicContentSize.width
@@ -63,7 +72,8 @@ final class WorkspacePaneHeader: NSView {
         } else { badge.frame = .zero }
         let actionX = max(x+16,row.maxX-actionWidth)
         spacer.frame = CGRect(x:x+8,y:row.midY,width:max(0,actionX-x-16),height:0)
-        actions.frame = CGRect(x:actionX,y:row.minY,width:actionWidth,height:20)
+        let actionHeight=visible.map { $0.intrinsicContentSize.height }.max() ?? 0
+        actions.frame = CGRect(x:actionX,y:row.midY-actionHeight/2,width:actionWidth,height:actionHeight)
     }
     override func resetCursorRects() { super.resetCursorRects(); addCursorRect(bounds,cursor:.openHand) }
     private func releasePressCursor() {
