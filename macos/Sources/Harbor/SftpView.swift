@@ -438,11 +438,13 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
 
     // ---------- 状态 ----------
     func setState(_ s: State) {
+        let enteringConnection = state != .conn && s == .conn
         state = s
         closeActions(restoreFocus: false)
         selectView.isHidden = s != .select
         connView.isHidden = s != .conn
         browseView.isHidden = s != .browse
+        if enteringConnection { connView.animateLogEntrance() }
     }
 
     private func build() {
