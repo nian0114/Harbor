@@ -181,9 +181,7 @@ final class VSplit: NSView {
         addSubview(dd)
         let sep = NSView()
         sep.wantsLayer = true
-        sep.layer?.hbBgResolver = {
-            Theme.dyn("text").withAlphaComponent(0.08).cgColor
-        }
+        sep.layer?.hbBg = "lineStrong"
         addSubview(sep)
         self.sep = sep
     }
