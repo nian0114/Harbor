@@ -771,7 +771,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// 关闭指定叶（pane-head × / ⌘⇧W）：free 会话；单叶 → tab 关闭流程。
     @discardableResult
     func closeLeaf(_ id: UUID) -> Bool {
-        guard model.leafCount > 1, let n = model.leaf(id) else {
+        // A delayed pane action must not be interpreted as closing the tab.
+        guard let n = model.leaf(id) else { return false }
+        guard model.leafCount > 1 else {
             if let w = view.window as? MainWindow {
                 w.closeTab(w.selTab)
             }
