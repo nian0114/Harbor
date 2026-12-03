@@ -89,6 +89,7 @@ final class SSHTab: TermTab, ConnDelegate {
         conn.inlineSecret = { [weak page] challenge,reply in
             guard let page else { reply(nil); return }; page.askSecret(challenge,reply:reply)
         }
+        page.animateEntrance()
     }
 
     func connect() {
