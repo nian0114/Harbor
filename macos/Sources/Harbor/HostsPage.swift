@@ -113,13 +113,14 @@ final class HBtn: NSButton {
     var iconSizeOverride: CGFloat? { didSet { restyle() } }
     var titleText = "" { didSet { restyle() } }
     private var hovered = false
+    private var dangerMotion: ControlColorMotion?
     var usesMeasuredContent=false { didSet { needsDisplay=true;(cell as? NSButtonCell)?.highlightsBy=[] } }
     var contentFont: NSFont { .systemFont(ofSize: sm ? 12 : 13,weight: .medium) }
     /// Opt in when a page requires a taller CSS line box than native glyphs.
     var minimumContentHeight: CGFloat = 0
     var contentIconSize: CGFloat { iconSizeOverride ?? (sm ? IconMetrics.small : IconMetrics.regular) }
     override var isEnabled: Bool {
-        didSet { alphaValue = isEnabled ? 1 : 0.45 }
+        didSet { alphaValue = isEnabled ? 1 : 0.45;if !isEnabled { hovered=false };restyle() }
     }
 
     convenience init(_ title: String, style: Style = .gray,
@@ -135,16 +136,21 @@ final class HBtn: NSButton {
             rect: .zero, options: [.mouseEnteredAndExited,
                                    .activeAlways, .inVisibleRect],
             owner: self, userInfo: nil))
-        restyle()
+        layer?.hbBgResolver = { [weak self] in self?.restyle();return self?.layer?.backgroundColor }
     }
-    override func mouseEntered(with e: NSEvent) { hovered = true; restyle() }
-    override func mouseExited(with e: NSEvent) { hovered = false; restyle() }
+    override func mouseEntered(with e: NSEvent) { guard isEnabled else { return };hovered = true; restyle(animated: true) }
+    override func mouseExited(with e: NSEvent) { hovered = false; restyle(animated: true) }
+    override func viewDidHide() { super.viewDidHide();hovered=false;restyle() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovered=false;restyle() }
+    }
     override func draw(_ dirtyRect: NSRect) {
         guard usesMeasuredContent else { super.draw(dirtyRect);return }
         let color: NSColor
         switch style {
         case .primary:color = .white
-        case .danger:color=Theme.dyn("pillErrFg")
+        case .danger:color=dangerMotion?.colors.last ?? Theme.pillErrFg.color
         default:color=Theme.dyn("text")
         }
         let text=(titleText as NSString).size(withAttributes: [.font:contentFont])
@@ -159,28 +165,51 @@ final class HBtn: NSButton {
             (titleText as NSString).draw(at: NSPoint(x: x,y: (bounds.height-ceil(text.height))/2),withAttributes: [.font:contentFont,.foregroundColor:color])
         }
     }
-    private func restyle() {
+    private func restyle(animated: Bool = false) {
+        if style == .danger {
+            if dangerMotion == nil {
+                let motion=ControlColorMotion(in:self,duration:0.14)
+                motion.onUpdate={ [weak self] in self?.applyDangerColors() }
+                dangerMotion=motion
+            }
+            let factor:CGFloat=hovered && isEnabled ? 0.96 : 1
+            let colors=[Theme.dangerBg.color,Theme.pillErrFg.color].map { source -> NSColor in
+                guard let c=source.usingColorSpace(.sRGB) else { return source }
+                return NSColor(srgbRed:c.redComponent*factor,green:c.greenComponent*factor,
+                    blue:c.blueComponent*factor,alpha:c.alphaComponent)
+            }
+            dangerMotion?.set(colors,animated:animated)
+            applyDangerColors()
+            return
+        }
+        dangerMotion?.set([],animated:false)
         let fg: NSColor
         switch style {
         case .primary: fg = .white
         case .danger: fg = Theme.dyn("pillErrFg")
         default: fg = Theme.dyn("text")
         }
-        layer?.hbBgResolver = { [weak self] in
-            guard let self else { return nil }
-            switch self.style {
+        let background: NSColor
+        switch style {
             case .primary:
-                return (self.hovered ? Theme.primaryHover : Theme.blue)
-                    .color.cgColor
-            case .danger: return Theme.dangerBg.color.cgColor
+                background = (hovered ? Theme.primaryHover : Theme.blue).color
+            case .danger: background = Theme.dangerBg.color
             case .ghost:
-                return (self.hovered ? Theme.btn : Theme.RGBA(0, 0))
-                    .color.cgColor
+                background = (hovered ? Theme.btn : Theme.RGBA(0, 0)).color
             case .gray:
-                return (self.hovered ? Theme.btnHover : Theme.btn)
-                    .color.cgColor
-            }
+                background = (hovered ? Theme.btnHover : Theme.btn).color
         }
+        layer?.backgroundColor=background.cgColor
+        updateTitle(foreground:fg)
+    }
+    private func applyDangerColors() {
+        guard style == .danger,let colors=dangerMotion?.colors,colors.count == 2 else { return }
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer?.backgroundColor=colors[0].cgColor
+        updateTitle(foreground:colors[1]);needsDisplay=true
+        CATransaction.commit()
+    }
+    private func updateTitle(foreground fg: NSColor) {
         let font = contentFont
         let s = NSMutableAttributedString()
         if let icon {
