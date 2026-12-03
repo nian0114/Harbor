@@ -379,6 +379,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     let model: WsModel
     /// leafId → 叶子页对象（TermTab/SSHTab）
     private(set) var pages: [UUID: TermTab] = [:]
+    // Prototype panes[] order survives docking and picker replacement. Its
+    // focused index is retained (then clamped) when a pane leaves the tree.
+    private var paneOrder: [UUID] = []
     private var boxes: [UUID: NSView] = [:]        // leafId → pane box
     private var margins: [UUID: NSView] = [:]      // leafId → layout wrapper
     private var heads: [UUID: NSView] = [:]
@@ -450,6 +453,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         view.onViewportChange = { [weak self] in self?.applyAssistViewport() }
         seed.wsLeaf = self
         pages[seed.wsLeafId] = seed
+        paneOrder.append(seed.wsLeafId)
         wireLeaf(seed)
         rebuild()
         focus(model.root, grab: false)
@@ -656,7 +660,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     var anyRunning: Bool { leavesList.contains { $0.running } }
 
     func focus(_ n: WsModel.Node, grab: Bool) {
-        let changed = model.focused.leafId != n.leafId
+        focus(n,grab:grab,changed:model.focused.leafId != n.leafId)
+    }
+
+    private func focus(_ n:WsModel.Node, grab:Bool, changed:Bool) {
         if changed {
             focusRevision &+= 1
             for case let pane as WorkspacePaneView in boxes.values { pane.cancelFocusPulse() }
@@ -706,6 +713,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if zone == .left || zone == .top { inner.a = node; inner.b = targetNode }
         stopBroadcast(changed:true)
         leaf.wsLeaf = self; pages[leaf.wsLeafId] = leaf; wireLeaf(leaf)
+        paneOrder.append(leaf.wsLeafId)
         rebuild(); layoutNow(); focus(node,grab:true); return true
     }
 
@@ -728,11 +736,23 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// Transfer ownership without killing, reconnecting or recreating the PTY.
     func takePane(_ id:UUID) -> TermTab? {
         guard let leaf = pages[id], let node = model.leaf(id) else { return nil }
+        let previousFocus = model.focused.leafId
         stopBroadcast(changed:true); closeFind()
         removePaneViews(id); pages[id] = nil; leaf.wsLeaf = nil; leaf.onChange = nil
         leaf.term?.inputMirror = nil; leaf.term?.onFocusRequest = nil
         if paneCount > 1 { _ = model.removeLeaf(node); rebuild(); layoutNow() }
+        finishPaneRemoval(id,previousFocus:previousFocus,grab:false)
         return leaf
+    }
+
+    private func finishPaneRemoval(_ id:UUID, previousFocus:UUID?, grab:Bool) {
+        let index = paneOrder.firstIndex(where: { $0 == previousFocus }) ?? 0
+        paneOrder.removeAll { $0 == id }
+        guard !paneOrder.isEmpty,
+              let target = model.leaf(paneOrder[min(index,paneOrder.count-1)]) else { return }
+        // removeLeaf may already have assigned its fallback node. Compare the
+        // actual pre-removal focus so revisions and pulses see the real change.
+        focus(target,grab:grab,changed:previousFocus != target.leafId)
     }
     @discardableResult
     func dockPane(_ source:UUID, beside target:UUID, zone:WsModel.Dock) -> Bool {
@@ -763,6 +783,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             let nl = WsModel.Node(leafId: leaf.wsLeafId)
             _ = model.split(target: last, newLeaf: nl,
                             horizontal: horizontal, frac: frac)
+            paneOrder.append(leaf.wsLeafId)
             rebuild()
             focus(nl, grab: true)
         }
@@ -779,6 +800,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             }
             return false
         }
+        let previousFocus = model.focused.leafId
         stopBroadcast(changed: true)
         if focusMode { toggleFocusMode() }   // 先还原布局再摘
         pages[id]?.kill(); pages[id]?.wsLeaf = nil
@@ -789,7 +811,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // A later parent layout must not save AppKit's provisional sizes as
         // new user-selected ratios for surviving ancestor nodes.
         layoutNow()
-        if let f = model.leaves.first { focus(f, grab: true) }
+        finishPaneRemoval(id,previousFocus:previousFocus,grab:true)
         return true
     }
 
