@@ -20,19 +20,23 @@ extension MainWindow {
     }
     func cancelDocking() {
         dockCancelled = true;paneDragFeedback.clear();tabDragGhost.removeFromSuperview()
+        (strip.superview as? WindowChromeBar)?.setPaneDropActive(false)
         strip.cancelDragTracking();dockPreview.removeFromSuperview()
     }
 
     func dragPane(from workspace:Workspace,id:UUID,event:NSEvent,ended:Bool) {
-        defer { if ended { paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false } }
+        let chrome = strip.superview as? WindowChromeBar
+        defer { if ended { chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled, workspace.paneCount > 1,
               tabs.contains(where: { ($0 as? WsTab)?.ws === workspace }),let leaf = workspace.pages[id] else {
-            paneDragFeedback.clear();dockPreview.removeFromSuperview();return
+            chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();return
         }
-        let point=event.locationInWindow, stripRect=strip.convert(strip.bounds,to:nil)
+        let point=event.locationInWindow,detachReady = chrome?.acceptsPaneDetach(at:event.locationInWindow) == true
+        if !ended { chrome?.setPaneDropActive(detachReady) }
         var hint = WorkspaceDragGhost.Hint.move
-        if stripRect.contains(point) {
-            if ended { detachPane(from:workspace,id:id) } else { hint = .detach;showDock(stripRect) }
+        if detachReady {
+            dockPreview.removeFromSuperview()
+            if ended { detachPane(from:workspace,id:id) } else { hint = .detach }
         } else if let (target,rect)=workspace.paneAt(point), target != id {
             let zone=Self.dockZone(point:point,rect:rect,center:true)
             if ended { _ = workspace.dockPane(id,beside:target,zone:zone); strip.reloadMetadata() }

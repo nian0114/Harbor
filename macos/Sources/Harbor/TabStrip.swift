@@ -73,6 +73,12 @@ final class TabStrip: NSView {
         if newSuperview == nil { cancelDrag() }
         super.viewWillMove(toSuperview:newSuperview)
     }
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer?.backgroundColor = (superview is WindowChromeBar ? NSColor.clear : Theme.c("titlebar").color).cgColor
+        CATransaction.commit()
+    }
     private var hoverIdx: Int? { didSet { refreshCloseHover() } }
     private var hoverClose = false { didSet { refreshCloseHover() } }
     private func refreshCloseHover() {
@@ -130,7 +136,10 @@ final class TabStrip: NSView {
     }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true; layer?.hbBg = "titlebar"
+        wantsLayer = true
+        layer?.hbBgResolver = { [weak self] in
+            (self?.superview is WindowChromeBar ? NSColor.clear : Theme.c("titlebar").color).cgColor
+        }
         setAccessibilityIdentifier("tab-strip")
         addSubview(pinned); addSubview(scrolling)
         for (button, icon, id, label, action) in [
