@@ -739,7 +739,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         refreshModeBtns()
 
         // ── 分组 chips ──
-        chipsRow.frame = NSRect(x: 18, y: H - 132, width: W - 36, height: 26)
+        chipsRow.frame = NSRect(x: 18, y: H - 132, width: W - 36, height: 29)
         chipsRow.autoresizingMask = [.width, .minYMargin]
         addSubview(chipsRow)
 

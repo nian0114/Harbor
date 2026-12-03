@@ -4,7 +4,7 @@ import AppKit
 final class HostGroupChips: NSView {
     override var isFlipped: Bool { true }
 
-    static func frames(width: CGFloat, widths: [CGFloat], rowHeight: CGFloat=26) -> [NSRect] {
+    static func frames(width: CGFloat, widths: [CGFloat], rowHeight: CGFloat=29) -> [NSRect] {
         let available = max(0, width)
         var x: CGFloat = 0, y: CGFloat = 0
         return widths.map { natural in
@@ -21,7 +21,14 @@ final class HostGroupChips: NSView {
         // these natural widths decide which chip wraps onto the next row.
         subviews.map { ceil(($0 as? NSButton)?.attributedTitle.size().width ?? 0) + 26 }
     }
-    private var rowHeight: CGFloat { max(26,subviews.compactMap { ($0 as? NSButton).map { ceil($0.attributedTitle.size().height)+12 } }.max() ?? 26) }
+    // CSS normal text occupies a 17pt line box at the default 12pt font.
+    // Native glyphs can be only 15pt high; keep the line box plus 5pt padding
+    // and 1pt border on each edge without enlarging the font itself.
+    private var rowHeight: CGFloat {
+        max(29, subviews.compactMap {
+            ($0 as? NSButton).map { ceil($0.attributedTitle.size().height) + 12 }
+        }.max() ?? 29)
+    }
     func height(for width: CGFloat) -> CGFloat {
         Self.frames(width: width, widths: widths,rowHeight: rowHeight).last?.maxY ?? rowHeight
     }
