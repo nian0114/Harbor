@@ -15,14 +15,68 @@ enum MirrorEv {
     case raw(Data)
 }
 
-/// 分隔条厚度（对齐 linux .ws-paned separator 5px）。
+/// Native dragging keeps terminal selection out of the resize tracking loop.
+/// The visible divider and its hit region are both the reference's 6pt gap.
 private final class WsSplitView: NSSplitView {
-    override var dividerThickness: CGFloat { 0 }
+    override var dividerThickness: CGFloat { 6 }
+    override var dividerColor: NSColor { .clear }
     var reset: (() -> Void)?
+    private var hovering = false, dragging = false
+    private var dividerTracking: NSTrackingArea?
+    private lazy var colorMotion = ControlColorMotion(in:self,duration:0.16)
+    override init(frame:NSRect) {
+        super.init(frame:frame); wantsLayer = true
+        toolTip = L("拖动调整分屏比例 · 双击恢复 50%")
+        layer?.hbBgResolver = { [weak self] in self?.refresh(animated:true); return NSColor.clear.cgColor }
+        refresh(animated:false)
+    }
+    required init?(coder:NSCoder) { nil }
+    private var dividerRect: NSRect {
+        guard let first = arrangedSubviews.first, arrangedSubviews.count == 2 else { return .zero }
+        return isVertical ? NSRect(x:first.frame.maxX,y:0,width:6,height:bounds.height)
+                          : NSRect(x:0,y:first.frame.maxY,width:bounds.width,height:6)
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let dividerTracking { removeTrackingArea(dividerTracking) }
+        let area = NSTrackingArea(rect:dividerRect,options:[.mouseEnteredAndExited,.activeAlways],owner:self,userInfo:nil)
+        dividerTracking = area; addTrackingArea(area)
+    }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(dividerRect,cursor:isVertical ? .resizeLeftRight : .resizeUpDown)
+    }
+    private func refresh(animated:Bool) {
+        colorMotion.set([Theme.blue.color.withAlphaComponent(hovering || dragging ? 1 : 0)],animated:animated)
+        needsDisplay = true
+    }
+    override func drawDivider(in rect:NSRect) {
+        guard let color = colorMotion.colors.first else { return }
+        let active = hovering || dragging
+        let grip = isVertical
+            ? NSRect(x:rect.midX-1,y:rect.midY-(active ? rect.height*0.6 : 34)/2,width:2,height:active ? rect.height*0.6 : 34)
+            : NSRect(x:rect.midX-(active ? rect.width*0.6 : 34)/2,y:rect.midY-1,width:active ? rect.width*0.6 : 34,height:2)
+        // CSS scales the declared 3pt radius down to 1pt on the 2pt axis.
+        let radius = min(3,min(grip.width,grip.height)/2)
+        color.setFill(); NSBezierPath(roundedRect:grip,xRadius:radius,yRadius:radius).fill()
+    }
+    override func mouseEntered(with event:NSEvent) { hovering = true; refresh(animated:true) }
+    override func mouseExited(with event:NSEvent) { hovering = false; refresh(animated:true) }
+    override func viewDidHide() { super.viewDidHide(); hovering = false; dragging = false; refresh(animated:false) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovering = false; dragging = false; refresh(animated:false) }
+    }
     override func mouseDown(with event:NSEvent) {
         let p = convert(event.locationInWindow,from:nil)
-        if event.clickCount == 2, let first = arrangedSubviews.first,
-           abs((isVertical ? p.x-first.frame.maxX : p.y-first.frame.maxY)) <= 6 { reset?(); return }
+        guard dividerRect.contains(p) else { super.mouseDown(with:event); return }
+        if event.clickCount == 2 { reset?(); return }
+        dragging = true; refresh(animated:true)
+        defer {
+            dragging = false
+            hovering = window.map { $0.isVisible && dividerRect.contains(convert($0.mouseLocationOutsideOfEventStream,from:nil)) } ?? false
+            refresh(animated:true)
+        }
         super.mouseDown(with:event)
     }
 }
@@ -315,7 +369,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// leafId → 叶子页对象（TermTab/SSHTab）
     private(set) var pages: [UUID: TermTab] = [:]
     private var boxes: [UUID: NSView] = [:]        // leafId → pane box
-    private var margins: [UUID: NSView] = [:]      // leafId → 5px 容器
+    private var margins: [UUID: NSView] = [:]      // leafId → layout wrapper
     private var heads: [UUID: NSView] = [:]
     private var broadcastBadges: [UUID:TBtn] = [:]
     private let presetStack = NSStackView()
@@ -324,8 +378,6 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                                   reconn: TBtn, watch: TBtn,
                                   share: TBtn,
                                   badge: NSTextField, close: TBtn)] = [:]
-    /// leafId → pane margin 四约束（单叶 0 / 多叶 6，对齐 .pane margin）
-    private var mCons: [UUID: [NSLayoutConstraint]] = [:]
     /// 内节点 → 渲染出的 splitView（focus 还原 / frac 回收用）
     private var splitOf: [ObjectIdentifier: (sv: NSSplitView,
                                              node: WsModel.Node)] = [:]
@@ -617,7 +669,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         }
     }
     func splitView(_ splitView:NSSplitView, effectiveRect proposed:NSRect, forDrawnRect drawn:NSRect, ofDividerAt index:Int) -> NSRect {
-        splitView.isVertical ? drawn.insetBy(dx:-3,dy:0) : drawn.insetBy(dx:0,dy:-3)
+        drawn
     }
     func layoutNow() {
         let wasApplying = applyingFractions
@@ -659,7 +711,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func removePaneViews(_ id:UUID) {
         pages[id]?.view.removeFromSuperview()
         boxes.removeValue(forKey:id)?.removeFromSuperview(); margins.removeValue(forKey:id)?.removeFromSuperview()
-        heads[id] = nil; headH[id] = nil; headBtns[id] = nil; mCons[id] = nil; broadcastBadges[id] = nil
+        heads[id] = nil; headH[id] = nil; headBtns[id] = nil; broadcastBadges[id] = nil
     }
 
     /// Transfer ownership without killing, reconnecting or recreating the PTY.
@@ -954,7 +1006,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         guard let id = n.leafId else { return nil }
         if let b = boxes[id] { return b }
         guard let leaf = pages[id] else { return nil }
-        // pane：head + 内容（margin 6、radius 8、border 1.5，对齐 .pane）
+        // Pane margins belong to the workspace root; nested leaves have none.
         let box = WorkspacePaneView()
         box.wantsLayer = true
         box.layer?.cornerRadius = paneCount == 1 ? 0 : 8
@@ -984,7 +1036,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let mv = NSView()
         mv.translatesAutoresizingMaskIntoConstraints = false
         mv.addSubview(box)
-        mCons[id] = pinBox(box, in: mv, inset: paneCount == 1 ? 0 : 6)
+        pinBox(box, in: mv, inset: 0)
         box.actionGroup = head.subviews.compactMap { $0 as? NSStackView }.first
         (head as? WorkspacePaneHeader)?.onFocus = { [weak box] in box?.updateActions() }
         boxes[id] = box
@@ -1211,8 +1263,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         sv.isVertical = n.horizontal   // true → 左右排布（split right）
         sv.dividerStyle = .thin
         sv.delegate = self
-        sv.reset = { [weak self,weak sv,weak n] in
-            guard let self,let sv,let n else { return }; n.frac = 0.5; self.applyFrac(sv,node:n)
+        sv.reset = { [weak self,weak n] in
+            guard let self,let n else { return }; n.frac = 0.5; self.layoutNow()
         }
         sv.addArrangedSubview(va); sv.addArrangedSubview(vb)
         splitOf[ObjectIdentifier(n)] = (sv, n)
@@ -1225,13 +1277,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let tv = render(model.root)
         tv?.translatesAutoresizingMaskIntoConstraints = false
         if let tv {
+            let inset: CGFloat = paneCount > 1 ? 6 : 0
             bodyHost.addSubview(tv)
             NSLayoutConstraint.activate([
-                tv.leadingAnchor.constraint(equalTo: bodyHost.leadingAnchor),
+                tv.leadingAnchor.constraint(equalTo: bodyHost.leadingAnchor,constant:inset),
                 tv.trailingAnchor.constraint(
-                    equalTo: bodyHost.trailingAnchor),
-                tv.topAnchor.constraint(equalTo: bodyHost.topAnchor),
-                tv.bottomAnchor.constraint(equalTo: bodyHost.bottomAnchor),
+                    equalTo: bodyHost.trailingAnchor,constant:-inset),
+                tv.topAnchor.constraint(equalTo: bodyHost.topAnchor,constant:inset),
+                tv.bottomAnchor.constraint(equalTo: bodyHost.bottomAnchor,constant:-inset),
             ])
         }
         treeView = tv
@@ -1243,9 +1296,6 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             headH[id]?.constant = single ? 0 : 31
             // Layout edits retain the panes' presentation. Only an explicitly
             // installed Workspace plays the staggered startPaneEntrance().
-            for (index, constraint) in (mCons[id] ?? []).enumerated() {
-                constraint.constant = single ? 0 : (index % 2 == 0 ? 6 : -6)
-            }
             boxes[id]?.layer?.cornerRadius = single ? 0 : 8
         }
         applyBorders()
@@ -1279,14 +1329,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let wasApplying = applyingFractions
         applyingFractions = true
         defer { applyingFractions = wasApplying }
-        sv.setPosition(dim * CGFloat(node.frac), ofDividerAt: 0)
+        sv.setPosition(dim * CGFloat(node.frac)-sv.dividerThickness/2, ofDividerAt: 0)
     }
 
     func splitView(_ sv:NSSplitView,constrainMinCoordinate proposed:CGFloat,ofSubviewAt index:Int) -> CGFloat {
-        (sv.isVertical ? sv.bounds.width : sv.bounds.height)*0.18
+        (sv.isVertical ? sv.bounds.width : sv.bounds.height)*0.18-sv.dividerThickness/2
     }
     func splitView(_ sv:NSSplitView,constrainMaxCoordinate proposed:CGFloat,ofSubviewAt index:Int) -> CGFloat {
-        (sv.isVertical ? sv.bounds.width : sv.bounds.height)*0.82
+        (sv.isVertical ? sv.bounds.width : sv.bounds.height)*0.82-sv.dividerThickness/2
     }
 
     // 拖动 → frac 回写模型
@@ -1299,7 +1349,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             let aDim = v.node.horizontal
                 ? sv.arrangedSubviews[0].frame.width
                 : sv.arrangedSubviews[0].frame.height
-            if dim > 1 { v.node.frac = Float(aDim / dim) }
+            if dim > 1 { v.node.frac = Float(min(0.82,max(0.18,(aDim+sv.dividerThickness/2) / dim))) }
         }
     }
 

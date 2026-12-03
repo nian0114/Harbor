@@ -24,7 +24,7 @@ final class WorkspaceDividerStateTests: XCTestCase {
         split.setPosition(split.bounds.width*0.3,ofDividerAt:0)
         XCTAssertGreaterThan(notifications,0)
         let dragged = try XCTUnwrap(split.arrangedSubviews.first).frame.width
-        XCTAssertEqual(workspace.model.root.frac,Float(dragged/split.bounds.width),accuracy:0.001)
+        XCTAssertEqual(workspace.model.root.frac,Float((dragged+split.dividerThickness/2)/split.bounds.width),accuracy:0.001)
         workspace.layoutNow()
         XCTAssertEqual(try XCTUnwrap(split.arrangedSubviews.first).frame.width,dragged,accuracy:1)
     }
@@ -44,9 +44,9 @@ final class WorkspaceDividerStateTests: XCTestCase {
         workspace.layoutNow()
         XCTAssertEqual(try XCTUnwrap(root.arrangedSubviews.first).frame.width,width,accuracy:1)
         XCTAssertEqual(try XCTUnwrap(nested.arrangedSubviews.first).frame.height,height,accuracy:1)
-        XCTAssertEqual(workspace.model.root.frac,Float(width/root.bounds.width),accuracy:0.001)
+        XCTAssertEqual(workspace.model.root.frac,Float((width+root.dividerThickness/2)/root.bounds.width),accuracy:0.001)
         let child = try XCTUnwrap([workspace.model.root.a,workspace.model.root.b].compactMap { $0 }.first { !$0.isLeaf })
-        XCTAssertEqual(child.frac,Float(height/nested.bounds.height),accuracy:0.001)
+        XCTAssertEqual(child.frac,Float((height+nested.dividerThickness/2)/nested.bounds.height),accuracy:0.001)
         XCTAssertNil(a.session); XCTAssertNil(b.session); XCTAssertNil(c.session)
     }
     func testDividerRatioSurvivesWindowResizeAndTreeRebuild() throws {
@@ -59,11 +59,11 @@ final class WorkspaceDividerStateTests: XCTestCase {
         let ratio = workspace.model.root.frac
         window.setContentSize(NSSize(width:1200,height:800)); workspace.layoutNow()
         XCTAssertEqual(workspace.model.root.frac,ratio,accuracy:0.001)
-        XCTAssertEqual(try XCTUnwrap(split.arrangedSubviews.first).frame.width,split.bounds.width*CGFloat(ratio),accuracy:1)
+        XCTAssertEqual(try XCTUnwrap(split.arrangedSubviews.first).frame.width,split.bounds.width*CGFloat(ratio)-split.dividerThickness/2,accuracy:1)
         XCTAssertTrue(workspace.insertPane(c,beside:a.wsLeafId,zone:.right)); workspace.layoutNow()
         XCTAssertEqual(workspace.model.root.frac,ratio,accuracy:0.001)
         let root = try XCTUnwrap(all(workspace.view).compactMap { $0 as? NSSplitView }.max { $0.bounds.width < $1.bounds.width })
-        XCTAssertEqual(try XCTUnwrap(root.arrangedSubviews.first).frame.width,root.bounds.width*CGFloat(ratio),accuracy:1)
+        XCTAssertEqual(try XCTUnwrap(root.arrangedSubviews.first).frame.width,root.bounds.width*CGFloat(ratio)-root.dividerThickness/2,accuracy:1)
     }
 
 }
