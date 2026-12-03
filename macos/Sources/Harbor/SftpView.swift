@@ -781,7 +781,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             mb.trailingAnchor.constraint(equalTo: head.trailingAnchor),
             mb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             fb.trailingAnchor.constraint(equalTo: mb.leadingAnchor,
-                                         constant: -6),
+                                         constant: -10),
             fb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
         ])
         // filter row（默认隐藏）

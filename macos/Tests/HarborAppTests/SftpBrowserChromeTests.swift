@@ -33,6 +33,39 @@ final class SftpBrowserChromeTests: XCTestCase {
         }
     }
 
+    func testBrowserHeaderKeepsTenPointActionGapAndReachableFilterAtNarrowWidths() throws {
+        let view = SftpView(), window = mount(view)
+        defer { view.teardown(); window.close() }
+        let pane = view.panes[0]; pane.pick(nil)
+        settle(view) { pane.state == .browse }
+        XCTAssertEqual(pane.state, .browse)
+        let head = try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == "sftp-browse-head-0" })
+        let filter = try XCTUnwrap(descendants(head).first { $0.accessibilityIdentifier() == "sftp-filter-0" } as? NSButton)
+        let actions = try XCTUnwrap(descendants(head).first { $0.accessibilityIdentifier() == "sftp-actions-0" } as? NSButton)
+        let cwd = pane.cwd
+        for width: CGFloat in [1400, 640, 900] {
+            window.setContentSize(NSSize(width: width, height: 480)); settle(view)
+            for open in [true, false] {
+                filter.performClick(nil); settle(view)
+                let f = head.convert(filter.bounds, from: filter), a = head.convert(actions.bounds, from: actions)
+                XCTAssertEqual(a.minX - f.maxX, 10, accuracy: 0.01)
+                XCTAssertEqual(a.maxX, head.bounds.maxX, accuracy: 0.01)
+                XCTAssertEqual(f.midY, head.bounds.midY, accuracy: 0.01)
+                XCTAssertEqual(a.midY, head.bounds.midY, accuracy: 0.01)
+                XCTAssertGreaterThanOrEqual(f.minX, 0)
+                XCTAssertTrue(head.hitTest(head.convert(NSPoint(x: f.midX, y: f.midY), to: head.superview)) === filter)
+                XCTAssertTrue(head.hitTest(head.convert(NSPoint(x: a.midX, y: a.midY), to: head.superview)) === actions)
+                let field = try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == "sftp-filterfield-0" })
+                XCTAssertEqual(field.isHiddenOrHasHiddenAncestor, !open)
+                XCTAssertEqual(pane.cwd, cwd)
+                if open {
+                    let r = view.convert(field.bounds, from: field), h = view.convert(head.bounds, from: head)
+                    XCTAssertLessThanOrEqual(r.maxY, h.minY, "Filter must remain below the action header")
+                }
+            }
+        }
+    }
+
     func testHostPickerUsesCompactSingleLineTargets() throws {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         for (key, value) in ["name": "chrome fixture", "address": "fixture.invalid", "proto": "ssh", "user": "tester"] { hb_obj_set_str(object, key, value) }
