@@ -2146,46 +2146,10 @@ final class SftpView: NSView {
         wantsLayer = true
         layer?.hbBg = "page"
 
-        let cols = NSStackView()
-        cols.orientation = .horizontal
-        cols.spacing = 0
-        cols.distribution = .fillEqually
+        for k in 0..<2 { panes.append(SftpPane(v: self, side: k)) }
+        let cols = SftpColumns(left: panes[0].container, right: panes[1].container)
         cols.translatesAutoresizingMaskIntoConstraints = false
         addSubview(cols)
-        for k in 0..<2 {
-            let p = SftpPane(v: self, side: k)
-            panes.append(p)
-            let wrap = NSView()
-            wrap.translatesAutoresizingMaskIntoConstraints = false
-            if k == 0 {
-                let sep = NSView()
-                sep.setAccessibilityIdentifier("sftp-divider")
-                sep.wantsLayer = true
-                sep.layer?.hbBg = "line"
-                sep.translatesAutoresizingMaskIntoConstraints = false
-                wrap.addSubview(sep)
-                NSLayoutConstraint.activate([
-                    sep.trailingAnchor.constraint(
-                        equalTo: wrap.trailingAnchor),
-                    sep.topAnchor.constraint(equalTo: wrap.topAnchor),
-                    sep.bottomAnchor.constraint(
-                        equalTo: wrap.bottomAnchor),
-                    sep.widthAnchor.constraint(equalToConstant: 1),
-                ])
-            }
-            p.container.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addSubview(p.container)
-            NSLayoutConstraint.activate([
-                p.container.leadingAnchor.constraint(
-                    equalTo: wrap.leadingAnchor),
-                p.container.trailingAnchor.constraint(
-                    equalTo: wrap.trailingAnchor, constant: k == 0 ? -1 : 0),
-                p.container.topAnchor.constraint(equalTo: wrap.topAnchor),
-                p.container.bottomAnchor.constraint(
-                    equalTo: wrap.bottomAnchor),
-            ])
-            cols.addArrangedSubview(wrap)
-        }
         // 队列 dock（常驻）
         xwrap = TransferQueueDock()
         xwrap.translatesAutoresizingMaskIntoConstraints = false
