@@ -35,11 +35,11 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
 
     init(side: Int) {
         self.side = side
-        heading = NSTextField(labelWithString: L("选择主机") + " · " + (side == 0 ? L("左栏") : L("右栏")))
+        heading = InheritingTextField(labelWithString: L("选择主机") + " · " + (side == 0 ? L("左栏") : L("右栏")))
         super.init(frame: .zero)
         setAccessibilityIdentifier("sftp-picker-\(side)")
         wantsLayer = true; layer?.hbBg = "content"
-        heading.font = .systemFont(ofSize: 13.5, weight: .bold); heading.hbText = "text"
+        heading.font = .systemFont(ofSize: 13.5, weight: .bold); heading.hbText = "inherit"
         heading.lineBreakMode = .byTruncatingTail
         [slot, heading, searchBox, columns, scroll, hintBox].forEach { addSubview($0) }
         for label in [hostLabel, groupLabel] {
@@ -237,7 +237,7 @@ private final class SftpPickerSlot: NSView {
 }
 
 final class SftpHostRow: NSButton {
-    let name = NSTextField(labelWithString: ""), subtitle = NSTextField(labelWithString: "")
+    let name = InheritingTextField(labelWithString: ""), subtitle = NSTextField(labelWithString: "")
     private let groupBadge = NSTextField(labelWithString: "")
     private let tile = NSView()
     private let tagBox = NSView()
@@ -265,7 +265,7 @@ final class SftpHostRow: NSButton {
         layer?.addSublayer(focusHalo)
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         name.stringValue = target.name; subtitle.stringValue = target.subtitle; groupBadge.stringValue = target.group
-        name.font = .systemFont(ofSize:12.5,weight:.semibold); name.hbText = "text"
+        name.font = .systemFont(ofSize:12.5,weight:.semibold); name.hbText = "inherit"
         subtitle.font = .systemFont(ofSize:11); subtitle.hbText = "text3"
         for label in [name,subtitle,groupBadge] { label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines = 1 }
         groupBadge.font = .systemFont(ofSize:10.5,weight:.semibold); groupBadge.alignment = .center

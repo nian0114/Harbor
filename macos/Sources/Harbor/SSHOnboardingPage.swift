@@ -23,7 +23,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private var savedHostID:String?
     private let content = FlippedView(), body = FlippedView(), header = NSView(), segments = NSView(), actions = NSView()
     private let tile = NSView(), glyph = NSImageView()
-    private let nameLabel = NSTextField(labelWithString:""), addressLabel = NSTextField(labelWithString:"")
+    private let nameLabel = InheritingTextField(labelWithString:""), addressLabel = NSTextField(labelWithString:"")
     private let logToggle = SSHFlowButton(L("显示日志"))
     private let userBox: SSHFloatingField
     let passwordBox: SSHFloatingField
@@ -100,7 +100,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if !host.id.isEmpty { tile.layer?.backgroundColor = os.bg.color.cgColor }
         glyph.image = hbIcon(host.id.isEmpty ? "server" : os.icon,size:20,tint:.white); tile.addSubview(glyph)
         header.addSubview(tile); header.addSubview(nameLabel); header.addSubview(addressLabel); header.addSubview(logToggle)
-        nameLabel.font = .systemFont(ofSize:15,weight:.bold); nameLabel.hbText = "text"; nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.font = .systemFont(ofSize:15,weight:.bold); nameLabel.hbText = "inherit"; nameLabel.lineBreakMode = .byTruncatingTail
         addressLabel.font = .systemFont(ofSize:12); addressLabel.hbText = "text3"; addressLabel.lineBreakMode = .byTruncatingTail
         nameLabel.stringValue = host.label; addressLabel.stringValue = "SSH \(host.address):\(host.port)"
         segments.wantsLayer = true; segments.layer?.cornerRadius = 10

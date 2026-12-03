@@ -48,10 +48,10 @@ final class AccountPage: NSView {
     private func label(_ s: String, _ size: CGFloat = 12,
                        bold: Bool = false,
                        dim: Bool = false) -> NSTextField {
-        let l = NSTextField(wrappingLabelWithString: s)
+        let l = InheritingTextField(wrappingLabelWithString: s)
         l.font = bold ? .boldSystemFont(ofSize: size)
                       : .systemFont(ofSize: size)
-        if dim { l.textColor = .secondaryLabelColor }
+        if dim { l.textColor = .secondaryLabelColor } else { l.hbText = "inherit" }
         return l
     }
     private func h4(_ s: String) -> NSTextField { label(s, 14, bold: true) }
@@ -61,7 +61,7 @@ final class AccountPage: NSView {
         return text
     }
     private func hint(_ s: String, color: NSColor) -> NSTextField {
-        let l = label(s, 11.5); l.textColor = color; return l
+        let l = label(s, 11.5); l.hbText = nil; l.textColor = color; return l
     }
     private func btn(_ t: String, primary: Bool = false,
                      danger: Bool = false,
@@ -183,7 +183,7 @@ final class AccountPage: NSView {
         let tr = loginField(L("TOTP 验证码"), totpE, placeholder: "123 456")
         totpRow = tr
         p.append(tr)
-        errL.textColor = .systemRed
+        errL.hbText = nil; errL.textColor = .systemRed
         errL.isHidden = errL.stringValue.isEmpty
         p.append(errL)
         let row = NSStackView()
@@ -764,7 +764,7 @@ final class AccountPage: NSView {
         col.addArrangedSubview(srow)
         let ul = label(uri); ul.font = .monospacedSystemFont(
             ofSize: 10.5, weight: .regular)
-        ul.textColor = .secondaryLabelColor
+        ul.hbText = nil; ul.textColor = .secondaryLabelColor
         ul.isSelectable = true
         col.addArrangedSubview(ul)
         let code = NSTextField()

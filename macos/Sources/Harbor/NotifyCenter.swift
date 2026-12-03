@@ -111,9 +111,9 @@ final class NotifyPanel: NSView {
 
         let head = NSView()
         head.setAccessibilityIdentifier("notif-header")
-        let t = NSTextField(labelWithString: L("通知中心"))
+        let t = InheritingTextField(labelWithString: L("通知中心"))
         t.font = .systemFont(ofSize: 13.5, weight: .bold)
-        t.hbText = "text"
+        t.hbText = "inherit"
         t.setAccessibilityIdentifier("notif-title")
         let read = HBtn(L("全部已读"), style: .ghost, sm: true)
         read.target = self; read.action = #selector(onReadAll)
@@ -268,10 +268,10 @@ final class NotifRow: NSView {
         iv.translatesAutoresizingMaskIntoConstraints = false
         tile.addSubview(iv)
 
-        let t = NSTextField(labelWithString: n.title)
+        let t = InheritingTextField(labelWithString: n.title)
         t.setAccessibilityIdentifier("notif-row-title")
         t.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        t.hbText = "text"
+        t.hbText = "inherit"
         t.lineBreakMode = .byTruncatingTail
         let b = vWrappedLabel(n.body, font: .systemFont(ofSize: 12), token: "text2", lineHeight: 17.4)
         b.setAccessibilityIdentifier("notif-row-body")

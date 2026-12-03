@@ -705,7 +705,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         col.orientation = .vertical
         col.spacing = 1
         col.alignment = .leading
-        let t = NSTextField(labelWithString: name)
+        let t = InheritingTextField(labelWithString: name)
+        t.hbText = "inherit"
         t.font = .systemFont(ofSize: 14, weight: .bold)
         t.lineBreakMode = .byTruncatingTail
         let s = NSTextField(labelWithString: sub)
@@ -737,7 +738,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         tile.translatesAutoresizingMaskIntoConstraints = false
         headTile = tile
         head.addSubview(tile)
-        let t = NSTextField(labelWithString: "")
+        let t = InheritingTextField(labelWithString: "")
+        t.hbText = "inherit"
         t.font = .systemFont(ofSize: 13.5, weight: .bold)
         t.translatesAutoresizingMaskIntoConstraints = false
         t.lineBreakMode = .byTruncatingTail
@@ -1377,7 +1379,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let cell = (t.makeView(withIdentifier: id, owner: self) as? SftpFileCell) ?? SftpFileCell()
         cell.identifier = id
         cell.l.stringValue = s
-        cell.l.hbText = dim ? "text2" : "text"
+        cell.l.hbText = dim ? "text2" : "inherit"
         cell.l.font = mono ? .monospacedSystemFont(ofSize: 12.5, weight: .regular)
                            : .systemFont(ofSize: 12.5)
         cell.toolTip = s
@@ -1904,6 +1906,7 @@ private final class SftpRowView: NSTableRowView {
     override func prepareForReuse() {
         super.prepareForReuse()
         hovered = false
+        hbForegroundScope = isSelected ? "text" : nil
         needsDisplay = true
     }
     override func mouseEntered(with e: NSEvent) {
@@ -1912,7 +1915,7 @@ private final class SftpRowView: NSTableRowView {
     override func mouseExited(with e: NSEvent) {
         hovered = false; needsDisplay = true
     }
-    override var isSelected: Bool { didSet { needsDisplay = true } }
+    override var isSelected: Bool { didSet { hbForegroundScope = isSelected ? "text" : nil; needsDisplay = true } }
     override func drawBackground(in dirtyRect: NSRect) {
         let c: Theme.RGBA?
         if isSelected {
@@ -2599,7 +2602,8 @@ final class SftpView: NSView {
         x.statusIcon = ic
         ic.update(state: x.state, skipped: x.skipped)
         row.addArrangedSubview(ic)
-        let nm = NSTextField(labelWithString: x.name)
+        let nm = InheritingTextField(labelWithString: x.name)
+        nm.hbText = "inherit"
         nm.lineBreakMode = .byTruncatingTail
         nm.font = .monospacedSystemFont(ofSize: 12.5, weight: .semibold)
         nm.translatesAutoresizingMaskIntoConstraints = false

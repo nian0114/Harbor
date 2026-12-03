@@ -145,11 +145,11 @@ final class SSHTab: TermTab, ConnDelegate {
             img.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
             img.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
-        let nameL = NSTextField(labelWithString: title)
+        let nameL = InheritingTextField(labelWithString: title)
         nameL.font = .boldSystemFont(ofSize: 15)
         nameL.setAccessibilityIdentifier("conn-stage-name")
         nameL.lineBreakMode = .byTruncatingTail
-        nameL.hbText = "text"
+        nameL.hbText = "inherit"
         nameL.translatesAutoresizingMaskIntoConstraints = false
         // 副标题 "SSH host:port"（对齐 Linux 头部）
         let sub = NSTextField(labelWithString: "SSH \(conn.targetDesc)")
