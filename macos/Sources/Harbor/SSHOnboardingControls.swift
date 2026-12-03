@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// The split menu uses the same skin-aware shadow as other custom overlays.
@@ -43,10 +44,22 @@ final class SSHFlowButton: NSButton {
         restyle(animated:false)
     }
     required init?(coder:NSCoder) { nil }
-    var contentFont: NSFont { .systemFont(ofSize:kind == .clipboard ? 12.5 : 13,
-        weight:kind == .primary || kind == .segment || kind == .clipboard ? .semibold : .medium) }
+    var contentFont: NSFont {
+        // The reference's native HTML menu button resolves to Arial, whose
+        // Latin line box differs from SF. Other onboarding buttons keep SF.
+        if kind == .menu, let font = NSFont(name:"Arial",size:13) { return font }
+        return .systemFont(ofSize:kind == .clipboard ? 12.5 : 13,
+            weight:kind == .primary || kind == .segment || kind == .clipboard ? .semibold : .medium)
+    }
     var measuredWidth: CGFloat { ceil((text as NSString).size(withAttributes:[.font:contentFont]).width) + (glyph == nil ? 0 : text.isEmpty ? 16 : 22) + (kind == .menu ? 24 : 30) }
-    var menuHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for:contentFont)) + 16 }
+    private var menuLineBox: (height:CGFloat,descent:CGFloat) {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[.font:contentFont]))
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        CTLineGetTypographicBounds(line,&ascent,&descent,nil)
+        // Include the shaped fallback runs: 15pt Latin or 18pt CJK at 13pt.
+        return (ascent.rounded()+descent.rounded(),descent.rounded())
+    }
+    var menuHeight: CGFloat { menuLineBox.height + 16 }
     @objc private func activate() { guard isEnabled else { return }; fire?() }
     override func keyDown(with event:NSEvent) {
         guard event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { super.keyDown(with:event); return }
@@ -162,7 +175,18 @@ final class SSHFlowButton: NSButton {
             hbIcon(glyph,size:imageWidth,tint:foreground).draw(in:rect)
             NSGraphicsContext.restoreGraphicsState()
         }
-        (text as NSString).draw(at:NSPoint(x:x+imageWidth+gap,y:(bounds.height-size.height)/2),withAttributes:[.font:font,.foregroundColor:foreground])
+        if kind == .menu, let context = NSGraphicsContext.current?.cgContext {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[.font:font,.foregroundColor:foreground]))
+            let box = menuLineBox
+            context.saveGState()
+            if isFlipped { context.translateBy(x:0,y:bounds.height); context.scaleBy(x:1,y:-1) }
+            context.textMatrix = .identity
+            context.textPosition = CGPoint(x:x+imageWidth+gap,y:(bounds.height-box.height)/2+box.descent)
+            CTLineDraw(line,context)
+            context.restoreGState()
+        } else {
+            (text as NSString).draw(at:NSPoint(x:x+imageWidth+gap,y:(bounds.height-size.height)/2),withAttributes:[.font:font,.foregroundColor:foreground])
+        }
     }
 }
 
