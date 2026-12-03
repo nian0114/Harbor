@@ -1086,6 +1086,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                         "pane-close", L("关闭分屏"))
         eye.mode = leaf.watchOn ? .on : .plain
         shr.mode = leaf.shareOn ? .share : .plain
+        // Empty slots have no session to share or monitor.
+        shr.isHidden = leaf is WorkspacePickerTab
+        eye.isHidden = leaf is WorkspacePickerTab
         // watch 命中角标（对齐 hb_window_set_watch_dot）
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
