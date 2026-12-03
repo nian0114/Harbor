@@ -12,7 +12,7 @@ final class WorkspaceEntranceTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = tab.view
-        window.orderFrontRegardless(); tab.ws.layoutNow(); return window
+        window.alphaValue=0;window.orderBack(nil);tab.ws.layoutNow();return window
     }
     func testExplicitWorkspaceEntranceUsesEveryPaneIndexWithoutChangingModelGeometry() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("System Reduce Motion disables scene animation") }

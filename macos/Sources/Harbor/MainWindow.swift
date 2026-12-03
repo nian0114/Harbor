@@ -181,7 +181,6 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs; select(selTab)
         ViewEntrance.fadePrevious(previous,in:content)
-        (tab as? WsTab)?.ws.startPaneEntrance()
     }
     func appendTransferredTab(_ tab:WsTab) {
         tabs.append(tab); tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
@@ -442,6 +441,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         installSessionTab(t)
         applySettings()
         t.ws.layoutNow()
+        // Center-based scaling needs the final pane bounds, after settings and
+        // layout. Installing the tab still leaves its child layers at zero size.
+        t.ws.startPaneEntrance()
         for l in leaves { l.startSession() }
     }
 
