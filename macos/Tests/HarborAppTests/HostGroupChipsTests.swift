@@ -30,7 +30,7 @@ final class HostGroupChipsTests: XCTestCase {
     }
     func testWrapMovesLaterChipsBelowWithoutHorizontalOverflow() {
         let frames = HostGroupChips.frames(width: 200, widths: [80, 80, 80, 500])
-        XCTAssertEqual(frames.map(\.minY), [0, 0, 33, 66])
+        XCTAssertEqual(frames.map(\.minY), [0, 0, 36, 72])
         XCTAssertTrue(frames.allSatisfy { $0.minX >= 0 && $0.maxX <= 200 })
         for i in frames.indices {
             for j in frames.indices where i != j { XCTAssertFalse(frames[i].intersects(frames[j])) }
@@ -49,6 +49,23 @@ final class HostGroupChipsTests: XCTestCase {
         let chips=all(page).compactMap { $0 as? HostGroupChip }
         XCTAssertFalse(chips.isEmpty)
         for chip in chips { XCTAssertLessThanOrEqual(chip.layer?.cornerRadius ?? 0,chip.bounds.height/2) }
+    }
+
+    func testNativeGlyphMetricsDoNotShrinkTheCSSChipLineBoxOrWrapPitch() {
+        let row = HostGroupChips(frame: NSRect(x: 0, y: 0, width: 80, height: 100))
+        for title in [L("全部"), L("SSH 隧道")] {
+            let chip = HostGroupChip(title: title, target: nil, action: nil)
+            chip.setHostDrop(valid: false, dragging: false, hot: false, selected: false)
+            row.addSubview(chip)
+        }
+        row.needsLayout = true; row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(row.subviews.map(\.frame.height), [29, 29])
+        XCTAssertEqual(row.subviews.map(\.frame.minY), [0, 36])
+        XCTAssertEqual(row.height(for: 80), 65)
+        row.frame.size.width = 500; row.needsLayout = true; row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(row.subviews.map(\.frame.height), [29, 29])
+        XCTAssertEqual(row.subviews.map(\.frame.minY), [0, 0])
+        XCTAssertEqual(row.height(for: 500), 29)
     }
 
     func testMeasuredBordersParticipateInTheActualWrapBoundary() {
