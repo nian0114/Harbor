@@ -114,7 +114,9 @@ final class SftpFilterMenuTests: XCTestCase {
     }
 
     func testDisabledDeleteRetainsDangerRoleAndMenuRowsKeepVerticalPadding() throws {
-        try withBrowser { view, _, directory in
+        let oldID=Theme.appThemeID,mode=Theme.mode
+        defer { Theme.appThemeID=oldID;Theme.mode=mode;Theme.reapply() }
+        try withBrowser { view, window, directory in
             for side in 0...1 {
                 let pane = view.panes[side]
                 pane.devSelect([])
@@ -123,7 +125,21 @@ final class SftpFilterMenuTests: XCTestCase {
                 let item = try control("sftp-menuitem-\(side)-3", in: view, as: NSButton.self)
                 let label = try XCTUnwrap(item.subviews.compactMap { $0 as? NSTextField }.first)
                 XCTAssertFalse(item.isEnabled)
-                XCTAssertEqual(label.textColor?.usingColorSpace(.sRGB), Theme.red.color.usingColorSpace(.sRGB))
+                let refresh=try control("sftp-menuitem-\(side)-5",in:view,as:NSButton.self)
+                let close=try control("sftp-menuitem-\(side)-11",in:view,as:NSButton.self)
+                let closeLabel=try XCTUnwrap(close.subviews.compactMap { $0 as? NSTextField }.first)
+                let event=try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+                for row in [item,refresh,close] { row.mouseEntered(with:event) }
+                for skin in AppTheme.all {
+                    Theme.appThemeID=skin.id;Theme.mode=skin.isDark ? .dark:.light;Theme.reapply()
+                    XCTAssertEqual(label.textColor?.usingColorSpace(.sRGB),skin.color("red-text").color.usingColorSpace(.sRGB))
+                    XCTAssertEqual(closeLabel.textColor?.usingColorSpace(.sRGB),skin.color("red-text").color.usingColorSpace(.sRGB))
+                    XCTAssertEqual(item.layer?.backgroundColor?.alpha ?? 0,0)
+                    XCTAssertEqual(refresh.layer?.backgroundColor,skin.color("hover-bg").color.cgColor)
+                    XCTAssertEqual(close.layer?.backgroundColor,skin.color("red-soft").color.cgColor)
+                    XCTAssertTrue(pane.isMenuOpen);XCTAssertEqual(pane.state,.browse)
+                }
+                for row in [item,refresh,close] { row.mouseExited(with:event);XCTAssertEqual(row.layer?.backgroundColor?.alpha ?? 0,0) }
                 XCTAssertGreaterThanOrEqual(label.frame.minY, 8)
                 XCTAssertGreaterThanOrEqual(item.bounds.maxY - label.frame.maxY, 8)
                 item.performClick(nil); settle(view)
