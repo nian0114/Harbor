@@ -6,6 +6,8 @@ import HarborKit
 class TitlebarIconButton: NSButton {
     private var hovered = false
     var highlightsForegroundOnHover = false { didSet { restyle() } }
+    /// Custom vector images draw their own tint rather than contentTintColor.
+    var iconName: String? { didSet { restyle() } }
     override init(frame: NSRect) {
         super.init(frame: frame)
         title = ""; isBordered = false; wantsLayer = true
@@ -26,12 +28,22 @@ class TitlebarIconButton: NSButton {
     override var isEnabled: Bool { didSet { restyle() } }
     override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
+    override func viewDidHide() { super.viewDidHide(); hovered = false; restyle() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovered = false; restyle() }
+    }
     private func restyle() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer?.backgroundColor = hovered && isEnabled ? (Theme.appThemeID == nil ? NSColor.white.withAlphaComponent(0.08) : Theme.c("titlebarHoverStrong").color).cgColor : nil
         if highlightsForegroundOnHover {
             contentTintColor = hovered && isEnabled && Theme.appThemeID != nil
                 ? Theme.c("titlebarTabText").color : Theme.titlebarText.color
+        }
+        if let iconName {
+            image = hbIcon(iconName,size: IconMetrics.titlebar,
+                tint: highlightsForegroundOnHover && hovered && isEnabled && Theme.appThemeID != nil
+                    ? Theme.c("titlebarTabText").color : Theme.titlebarText.color)
         }
         CATransaction.commit()
     }

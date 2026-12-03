@@ -56,7 +56,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         side.setAccessibilityLabel(L("侧栏"))
         side.toolTip = L("侧栏")
         bell.bezelStyle = .texturedRounded
-        bell.image = hbIcon("bell", size: IconMetrics.titlebar, tint: Theme.dyn("titlebarText"))
+        bell.iconName = "bell"
+        bell.highlightsForegroundOnHover = true
         bell.isBordered = false
         bell.target = self
         bell.action = #selector(toggleNotifs)
