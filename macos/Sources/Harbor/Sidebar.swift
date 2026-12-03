@@ -105,6 +105,9 @@ final class SideItem: NSView {
     private var fromBackground = NSColor.clear, fromIcon = NSColor.clear
     private var toBackground = NSColor.clear, toIcon = NSColor.clear
     private var initialized = false
+    private var spaceArmed = false
+    private var keyboardFocused = false
+    private var resignObserver: NSObjectProtocol?
     static let font = NSFont.systemFont(ofSize: 13.5)
     static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
     static var rowHeight: CGFloat { max(20,lineHeight)+18 }
@@ -120,6 +123,7 @@ final class SideItem: NSView {
         self.index = index; self.iconName = icon; self.title = title
         super.init(frame: .zero)
         wantsLayer = true
+        focusRingType = .exterior
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         motionObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { [weak self] _ in
             if ViewEntrance.reduceMotion { self?.restyle(animated:false) }
@@ -132,16 +136,54 @@ final class SideItem: NSView {
         colorTimer?.invalidate()
         if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver); self.closeObserver = nil }
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver); self.resignObserver = nil }
         if let window {
-            closeObserver = NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main) { [weak self] _ in self?.restyle(animated:false) }
-        } else { hovered = false }
+            closeObserver = NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main) { [weak self] _ in self?.spaceArmed = false; self?.restyle(animated:false) }
+            resignObserver = NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification,object:window,queue:.main) { [weak self] _ in self?.spaceArmed = false }
+        } else { hovered = false; spaceArmed = false; keyboardFocused = false }
         restyle(animated:false)
     }
-    override func viewDidHide() { super.viewDidHide(); hovered = false; restyle(animated:false) }
+    override func viewDidHide() { super.viewDidHide(); hovered = false; spaceArmed = false; keyboardFocused = false; restyle(animated:false) }
+    override var acceptsFirstResponder: Bool { true }
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted {
+            keyboardFocused = true
+            _ = scrollToVisible(bounds)
+            noteFocusRingMaskChanged()
+        }
+        return accepted
+    }
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { spaceArmed = false; keyboardFocused = false; noteFocusRingMaskChanged() }
+        return accepted
+    }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        guard keyboardFocused, window?.firstResponder === self else { return }
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty,
+              [36,76,49].contains(event.keyCode) else { super.keyDown(with:event); return }
+        guard !event.isARepeat, window?.firstResponder === self, !isHiddenOrHasHiddenAncestor else { return }
+        if event.keyCode == 49 { spaceArmed = true }
+        else { onTap?(index) }
+    }
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 {
+            let activate = spaceArmed && window?.firstResponder === self && !isHiddenOrHasHiddenAncestor
+                && event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty
+            spaceArmed = false
+            if activate { onTap?(index) }
+        } else if ![36,76].contains(event.keyCode) { super.keyUp(with:event) }
+    }
     /// Restart from the current rendered colors, so quick pointer/selection
     /// changes never jump through an obsolete endpoint. The timer owns no state
     /// transitions or navigation, only a brief vector redraw at display cadence.
@@ -190,7 +232,7 @@ final class SideItem: NSView {
                 fromIcon.blended(withFraction:fraction(Self.iconTransitionDuration),of:toIcon) ?? toIcon)
     }
     override func isAccessibilitySelected() -> Bool { isOn }
-    override func accessibilityPerformPress() -> Bool { onTap?(index); return true }
+    override func accessibilityPerformPress() -> Bool { spaceArmed = false; onTap?(index); return true }
     override var isFlipped: Bool { true }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -201,7 +243,12 @@ final class SideItem: NSView {
     }
     override func mouseEntered(with event: NSEvent) { hovered = true; restyle(animated:true) }
     override func mouseExited(with event: NSEvent) { hovered = false; restyle(animated:true) }
-    override func mouseDown(with event: NSEvent) { onTap?(index) }
+    override func mouseDown(with event: NSEvent) {
+        spaceArmed = false
+        window?.makeFirstResponder(self)
+        keyboardFocused = false; noteFocusRingMaskChanged()
+        onTap?(index)
+    }
     override func draw(_ dirty: NSRect) {
         let colors = displayedColors
         if colors.background.alphaComponent > 0 {
