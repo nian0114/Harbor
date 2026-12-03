@@ -7472,3 +7472,27 @@ msgstr "Light comfort"
 #: macos/Sources/Harbor/AppearanceThemeButton.swift
 msgid "柔浅色"
 msgstr "Soft light"
+
+#: macos/Sources/Harbor/AppearanceAppThemeButton.swift
+msgid "默认 · 海港青"
+msgstr "Default · Harbor teal"
+
+#: macos/Sources/Harbor/AppearanceAppThemeButton.swift
+msgid "全浅色"
+msgstr "All light"
+
+#: macos/Sources/Harbor/AppearanceAppThemeButton.swift
+msgid "暖浅色"
+msgstr "Warm light"
+
+#: macos/Sources/Harbor/AppearanceAppThemeButton.swift
+msgid "暗色"
+msgstr "Dark"
+
+#: macos/Sources/Harbor/AppearanceAppThemeButton.swift
+msgid "暗灰"
+msgstr "Dark gray"
+
+#: macos/Sources/Harbor/AppearanceAppThemeButton.swift
+msgid "护眼暗绿"
+msgstr "Comfort dark green"
