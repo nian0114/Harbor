@@ -671,8 +671,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
                                            height: 30))
         divider.setAccessibilityIdentifier("hosts-split-divider")
         divider.wantsLayer = true
-        divider.layer?.backgroundColor =
-            NSColor.black.withAlphaComponent(0.08).cgColor
+        divider.layer?.hbBg = "lineStrong"
         bar2.addSubview(divider)
         let serial = HBtn(L("串口"), style: .ghost, icon: "plug")
         serial.usesMeasuredContent=true
