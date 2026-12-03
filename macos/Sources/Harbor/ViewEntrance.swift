@@ -86,14 +86,19 @@ enum ViewEntrance {
         let image = NSImage(size:view.bounds.size); image.addRepresentation(bitmap)
         let snapshot = TransitionSnapshot(frame:view.convert(view.bounds,to:host))
         snapshot.image = image; snapshot.imageScaling = .scaleAxesIndependently
-        snapshot.wantsLayer = true; snapshot.setAccessibilityElement(false)
+        snapshot.autoresizingMask = [.width,.height]
+        snapshot.wantsLayer = true; snapshot.layer?.hbBg = "content"
+        snapshot.setAccessibilityElement(false)
         return snapshot
+    }
+    static func removePrevious(in host:NSView) {
+        for snapshot in host.subviews where snapshot is TransitionSnapshot { cancel(in:snapshot) }
     }
     static func fadePrevious(_ snapshot:NSView?,in host:NSView,duration:TimeInterval = 0.20) {
         guard let snapshot,!reduceMotion,let window = host.window,window.isVisible else { return }
         // At most one outgoing layer: rapid scene changes cannot accumulate
         // full-window bitmaps or cover the live terminal's click regions.
-        host.subviews.filter { $0 is TransitionSnapshot }.forEach { $0.removeFromSuperview() }
+        removePrevious(in:host)
         host.addSubview(snapshot,positioned:.above,relativeTo:nil); hosts.setObject(window,forKey:snapshot)
         guard let layer = snapshot.layer else { snapshot.removeFromSuperview(); return }
         layer.opacity = 0

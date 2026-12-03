@@ -166,9 +166,11 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             case .quick(let target): self.openSSH(hostId: nil, quickTarget: target, title: target)
             }
         }
+        let previous=contentCard.flatMap { ViewEntrance.snapshot(of:$0,in:content) }
         tabs.append(tab); strip.tabs = tabs; select(tabs.count - 1)
         tab.view.layer?.removeAnimation(forKey:"harbor-tab-scene")
         ViewEntrance.show(tab.view, duration: 0.3, offset: 6)
+        ViewEntrance.fadePrevious(previous,in:content)
     }
     private func installSessionTab(_ tab: TermTab) {
         let previous = tabs.indices.contains(selTab) && tabs[selTab] is NewTab ? contentCard.flatMap { ViewEntrance.snapshot(of:$0,in:content) } : nil
@@ -215,6 +217,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         selTab = i
         strip.selected = i
+        ViewEntrance.removePrevious(in:content)
         if let contentCard { ViewEntrance.cancel(in:contentCard) }
         contentCard?.removeFromSuperview()
         let card = tabs[i].view
