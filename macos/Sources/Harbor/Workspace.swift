@@ -375,6 +375,7 @@ final class TBtn: NSButton {
 
 final class Workspace: NSObject, NSSplitViewDelegate {
     static let statusBarHeight: CGFloat = 27 // 16pt content + 5pt insets + 1pt top rule.
+    static let workspaceStatusBarHeight: CGFloat = 33 // 22pt controls + 5pt insets + 1pt rule.
     weak var tab: TermTab?
     let model: WsModel
     /// leafId → 叶子页对象（TermTab/SSHTab）
@@ -389,6 +390,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var heads: [UUID: NSView] = [:]
     private var broadcastBadges: [UUID:WorkspaceBroadcastPill] = [:]
     private let presetStack = NSStackView()
+    private let workspaceStatusSeparator = NSView()
     private var headH: [UUID: NSLayoutConstraint] = [:]
     private var headBtns: [UUID: (img: NSImageView, lbl: NSTextField,
                                   reconn: WorkspacePaneAction, watch: WorkspacePaneAction,
@@ -512,7 +514,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             b.setAccessibilityIdentifier(aid); presetStack.addArrangedSubview(b)
         }
         presetStack.spacing = 6
-        leftStack.addArrangedSubview(bcastBtn); leftStack.addArrangedSubview(presetStack)
+        workspaceStatusSeparator.wantsLayer = true
+        workspaceStatusSeparator.setAccessibilityIdentifier("workspace-status-separator")
+        workspaceStatusSeparator.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            workspaceStatusSeparator.widthAnchor.constraint(equalToConstant:1),
+            workspaceStatusSeparator.heightAnchor.constraint(equalToConstant:14),
+        ])
+        leftStack.addArrangedSubview(bcastBtn); leftStack.addArrangedSubview(workspaceStatusSeparator)
+        leftStack.addArrangedSubview(presetStack)
         [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         view.addSubview(bodyHost); view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
@@ -541,12 +551,16 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     @objc private func statusSplitRight() { _ = splitFocused(horizontal:true) }
     @objc private func statusSplitDown() { _ = splitFocused(horizontal:false) }
     private func updateStatus() {
-        bcastBtn?.isHidden = paneCount < 2; presetStack.isHidden = paneCount < 2
+        let workspace = paneCount > 1
+        bcastBtn?.isHidden = !workspace; presetStack.isHidden = !workspace
+        workspaceStatusSeparator.isHidden = !workspace
+        leftStack.spacing = workspace ? 10 : 14
         // Workspace status prioritizes its own controls over single-session metadata.
-        for view in [stTerm,stEnc,stWatch,stShareGroup] { view.isHidden = paneCount > 1 }
+        for view in [stOk,stTerm,stEnc,stWatch,stShareGroup] { view.isHidden = workspace }
         let leaf = focusedLeaf
         let onboarding = paneCount == 1 && (leaf as? SSHTab)?.onboarding != nil
-        statusView.isHidden = onboarding; statusHeight.constant = onboarding ? 0 : Self.statusBarHeight
+        statusView.isHidden = onboarding
+        statusHeight.constant = onboarding ? 0 : workspace ? Self.workspaceStatusBarHeight : Self.statusBarHeight
         let dead = leaf?.wsDead ?? false
         let state = leaf?.sessionListState ?? .connecting
         switch state {
@@ -567,7 +581,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             watchBtn.setContent(wTitle, icon: "eye")
         }
         watchBtn.mode = (leaf?.watchOn ?? false) ? .on : .plain
-        if let leaf, leaf.shareOn, let sid = leaf.shareId {
+        if !workspace, let leaf, leaf.shareOn, let sid = leaf.shareId {
             stShareGroup.isHidden = false
             stShare.stringValue = String(
                 format: L("共享中 · %d 人"),
@@ -579,9 +593,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.groupingSeparator = ","
-        stSb.stringValue = String(
-            format: L("回滚 %@ 行"),
-            f.string(from: NSNumber(value: sb)) ?? "\(sb)")
+        stSb.stringValue = workspace
+            ? String(format:L("%d 分屏 · ⌘D / ⌘⇧D 分屏 · ⌘⇧B 广播"),paneCount)
+            : String(format:L("回滚 %@ 行"),f.string(from:NSNumber(value:sb)) ?? "\(sb)")
+        refreshBroadcastTitle()
     }
 
     /// 终端主题 → chrome 全量取色（prototype .term-view 的 --t-* 变量）。
@@ -594,6 +609,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         ttLabel.textColor = t.title.color
         statusView.layer?.backgroundColor = t.bar.color.cgColor
         statusSep.layer?.backgroundColor = t.line.color.cgColor
+        workspaceStatusSeparator.layer?.backgroundColor = t.border.color.cgColor
         for l in [stTerm, stEnc, stWatch, stSb] { l.textColor = t.muted.color }
         presetStack.arrangedSubviews.compactMap { $0 as? TBtn }.forEach { $0.applyTheme(t) }
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
@@ -940,9 +956,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func applyBroadcast() {
         leavesList.forEach { applyMirror($0) }
         applyBorders()
-        bcastBtn.setContent(broadcast
-            ? String(format:L("键盘广播中 · %d/%d 屏"),broadcastScope?.contexts.count ?? 0,leavesList.filter { $0.session?.alive == true }.count)
-            : L("键盘广播：关"), icon: "broadcast")
+        refreshBroadcastTitle()
         for (id,badge) in broadcastBadges {
             badge.isHidden = !broadcast || pages[id]?.session == nil
             let included = broadcastScope?.contexts.contains { $0.pane == id } == true
@@ -952,6 +966,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         bcastBtn.toolTip = broadcastScope.map { scope in
             scope.contexts.compactMap { pages[$0.pane].map { inputTargetTitle($0) } }.joined(separator: "\n")
         } ?? L("选择目标并开启逐键实时镜像")
+    }
+    var broadcastLivePaneCount:Int {
+        leavesList.filter { !($0 is WorkspacePickerTab) && !$0.wsDead }.count
+    }
+    private func refreshBroadcastTitle() {
+        let title = broadcast
+            ? String(format:L("键盘广播中 · %d/%d 屏"),broadcastScope?.contexts.count ?? 0,broadcastLivePaneCount)
+            : L("键盘广播：关")
+        if bcastBtn.titleText != title { bcastBtn.setContent(title,icon:"broadcast") }
     }
     @objc private func onPaneBroadcast(_ sender:NSButton) {
         guard validateBroadcast(),let id = leafOfBtn(sender),let scope = broadcastScope else { return }
