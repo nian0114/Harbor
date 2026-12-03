@@ -113,6 +113,59 @@ final class SftpFilterMenuTests: XCTestCase {
         }
     }
 
+    func testActionsUseBorderBoxInsetsAndSkinAwareSurfaceAndSeparators() throws {
+        let oldID = Theme.appThemeID, mode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = mode; Theme.reapply() }
+        try withBrowser { view, window, _ in
+            for side in 0...1 {
+                let pane = view.panes[side]
+                try control("sftp-actions-\(side)", in: view, as: NSButton.self).performClick(nil)
+                settle(view)
+                let panel = try control("sftp-menu-\(side)", in: view, as: NSView.self)
+                let rows = descendants(panel).filter {
+                    ($0.accessibilityIdentifier() ?? "").hasPrefix("sftp-menuitem-\(side)-")
+                }
+                XCTAssertEqual(rows.count, 10)
+                let first = try XCTUnwrap(rows.first), last = try XCTUnwrap(rows.last)
+                let stack = try XCTUnwrap(first.superview)
+                for row in rows {
+                    let rect = panel.convert(row.bounds, from: row)
+                    XCTAssertEqual(rect.minX, 7)
+                    XCTAssertEqual(panel.bounds.maxX - rect.maxX, 7)
+                }
+                XCTAssertEqual(stack.convert(first.bounds, from: first).minY, 7)
+                XCTAssertEqual(stack.bounds.maxY - stack.convert(last.bounds, from: last).maxY, 7)
+                let lines = descendants(panel).filter { $0.bounds.height == 1 && $0.layer?.backgroundColor == Theme.line.color.cgColor }
+                XCTAssertEqual(lines.count, 2)
+                for line in lines {
+                    let rect = panel.convert(line.bounds, from: line)
+                    XCTAssertEqual(rect.minX, 15)
+                    XCTAssertEqual(panel.bounds.maxX - rect.maxX, 15)
+                    let wrap = try XCTUnwrap(line.superview)
+                    XCTAssertEqual(wrap.bounds.height, 11)
+                    XCTAssertEqual(line.frame.minY, 5)
+                }
+                for skin in AppTheme.all {
+                    Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+                    XCTAssertEqual(panel.layer?.borderWidth, 1)
+                    XCTAssertEqual(panel.layer?.borderColor, skin.color("overlay-border").color.cgColor)
+                    XCTAssertEqual(panel.layer?.backgroundColor, skin.color("card").color.cgColor)
+                    XCTAssertEqual(panel.layer?.cornerRadius, 10)
+                    XCTAssertEqual(panel.shadow?.shadowColor as? NSColor, Theme.c("shadow-pop-color").color)
+                    XCTAssertEqual(panel.shadow?.shadowBlurRadius, skin.isDark ? 30 : 25)
+                    XCTAssertEqual(panel.shadow?.shadowOffset, NSSize(width: 0, height: skin.isDark ? -22 : -18))
+                    XCTAssertEqual(panel.layer?.sublayers?.filter { $0.name == "harbor-pop-contact" }.count, 1)
+                    for line in lines { XCTAssertEqual(line.layer?.backgroundColor, skin.color("line").color.cgColor) }
+                    XCTAssertTrue(pane.isMenuOpen); XCTAssertEqual(pane.shown.count, 2)
+                }
+                window.setContentSize(NSSize(width: 800, height: 600)); settle(view)
+                XCTAssertEqual(panel.layer?.shadowPath?.boundingBox, panel.bounds)
+                pane.closeActions(restoreFocus: false)
+                window.setContentSize(NSSize(width: 1400, height: 900)); settle(view)
+            }
+        }
+    }
+
     func testDisabledDeleteRetainsDangerRoleAndMenuRowsKeepVerticalPadding() throws {
         let oldID=Theme.appThemeID,mode=Theme.mode
         defer { Theme.appThemeID=oldID;Theme.mode=mode;Theme.reapply() }

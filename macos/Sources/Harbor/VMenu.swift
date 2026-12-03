@@ -86,9 +86,9 @@ final class VMenuPanel: NSView {
     func fit(anchor: NSView, in root: NSView) {
         let previous = scroll.contentView.bounds.origin
         let available = root.bounds.insetBy(dx: 8, dy: 8)
-        let naturalWidth = max(210, rows.compactMap { $0 as? VMenuItem }.map { $0.naturalWidth+12 }.max() ?? 0)
+        let naturalWidth = max(210, rows.compactMap { $0 as? VMenuItem }.map { $0.naturalWidth+14 }.max() ?? 0)
         let width = max(1, min(naturalWidth, available.width))
-        let rowWidth = max(1, width-12)
+        let rowWidth = max(1, width-14)
         var y: CGFloat = 0
         for row in rows {
             let height = (row as? VMenuItem)?.height(for: rowWidth) ?? 11
@@ -96,14 +96,14 @@ final class VMenuPanel: NSView {
             if !(row is VMenuItem) { row.subviews.first?.frame = NSRect(x: 8, y: 5, width: max(0,rowWidth-16), height: 1) }
             y += height
         }
-        let height = max(1,min(y+12,available.height))
+        let height = max(1,min(y+14,available.height))
         let trigger = anchor.convert(anchor.bounds, to: root)
         let x = max(available.minX,min(trigger.minX,available.maxX-width))
         let below = root.isFlipped ? trigger.maxY-root.bounds.minY : root.bounds.maxY-trigger.minY
         let top = max(8,min(below+4,root.bounds.height-height-8))
         frame = NSRect(x: x, y: root.isFlipped ? root.bounds.minY+top : root.bounds.maxY-top-height,
                        width: width, height: height)
-        scroll.frame = bounds.insetBy(dx: 6, dy: 6)
+        scroll.frame = bounds.insetBy(dx: 7, dy: 7)
         document.frame = NSRect(x: 0, y: 0, width: rowWidth, height: y)
         for row in rows { row.layoutSubtreeIfNeeded() }
         scroll.contentView.scroll(to: NSPoint(x: 0,y: min(previous.y,max(0,y-scroll.contentView.bounds.height))))
