@@ -119,7 +119,10 @@ final class WorkspacePaneView: NSView {
     private var windowObserver: NSObjectProtocol?
     private var pendingActionsHide: DispatchWorkItem?
     private var actionsVisible = false
-    private var borderColor = NSColor.clear
+    private var appearanceState = (theme:TermTheme.for("harbor"),focused:false,membership:WorkspacePaneAppearance.Membership.none,single:true)
+    weak var titleLabel: NSTextField? { didSet { updateBorder() } }
+    weak var titleIcon: NSImageView? { didSet { updateBorder() } }
+    var titleGlyph = "terminal" { didSet { if titleGlyph != oldValue { updateBorder() } } }
     private lazy var borderMotion: ControlColorMotion = {
         let motion = ControlColorMotion(in:self,duration:0.18)
         motion.onUpdate = { [weak self] in self?.paintBorder() }; return motion
@@ -131,11 +134,12 @@ final class WorkspacePaneView: NSView {
             gateActions(false); updateActions()
         }
     }
-    var signalColor=TermTheme.for("harbor").cursor { didSet { updateBorder() } }
-    var isBroadcastTarget = false { didSet { if isBroadcastTarget != oldValue { updateBorder(); needsLayout = true } } }
+    var signalColor: Theme.RGBA { appearanceState.theme.cursor }
+    var isBroadcastTarget: Bool { !appearanceState.single && appearanceState.membership == .target }
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        layer?.hbBgResolver = { [weak self] in self?.updateBorder(); return NSColor.clear.cgColor }
         broadcastInset.fillColor = nil; broadcastInset.lineWidth = 1
         focusPulse.fillColor = nil; focusPulse.lineWidth = 1; focusPulse.opacity = 0
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self,userInfo: nil))
@@ -190,9 +194,21 @@ final class WorkspacePaneView: NSView {
             } else { group.isHidden = true }
         }
     }
-    func setBorderColor(_ color:NSColor) { borderColor = color; updateBorder() }
+    func configureAppearance(theme:TermTheme,focused:Bool,membership:WorkspacePaneAppearance.Membership,single:Bool) {
+        appearanceState = (theme,focused,membership,single)
+        updateBorder(); needsLayout = true
+    }
     private func updateBorder() {
-        borderMotion.set([borderColor,signalColor.withAlpha(isBroadcastTarget ? 0.18 : 0).color],animated:true)
+        let state = appearanceState
+        let style = WorkspacePaneAppearance.resolve(theme:state.theme,accent:Theme.blue,
+            focused:state.focused,membership:state.membership,single:state.single)
+        borderMotion.set([style.border.color,style.inset.color],animated:true)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        alphaValue = CGFloat(style.opacity)
+        CATransaction.commit()
+        titleLabel?.textColor = style.header.color
+        titleIcon?.image = hbIcon(titleGlyph,size:13,tint:style.header.color)
+        actionGroup?.arrangedSubviews.compactMap { $0 as? TBtn }.forEach { $0.inheritedForeground = style.header }
     }
     private func paintBorder() {
         let colors = borderMotion.colors; guard colors.count == 2 else { return }
@@ -238,6 +254,7 @@ final class TBtn: NSButton {
     enum Mode { case plain, on, share, fullscreenExit }
     var mode: Mode = .plain { didSet { if mode != oldValue { restyle() } } }
     var seamless = false { didSet { restyle() } }
+    var inheritedForeground: Theme.RGBA? { didSet { if inheritedForeground != oldValue { restyle() } } }
     var mono = false { didSet { rebuildTitle() } }
     var usesFloatingMetrics = false { didSet { if usesFloatingMetrics != oldValue { rebuildTitle() } } }
     private var heightConstraint: NSLayoutConstraint?
@@ -316,7 +333,7 @@ final class TBtn: NSButton {
     private func colors() -> (bg: Theme.RGBA, fg: Theme.RGBA,
                               bd: Theme.RGBA) {
         if seamless {
-            let fg = mode == .on ? theme.cursor : mode == .share ? theme.ansi[4] : theme.title
+            let fg = mode == .on ? theme.cursor : mode == .share ? theme.ansi[4] : inheritedForeground ?? theme.title
             return (.init(0xffffff,hovering ? 0.08 : 0),fg,.init(0,0))
         }
         switch mode {
@@ -583,9 +600,6 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             (pages[id] as? WorkspacePickerTab)?.applyTheme(t)
             broadcastBadges[id]?.applyTheme(t)
             guard let hb = headBtns[id] else { continue }
-            hb.lbl.textColor = t.title.color
-            hb.img.image = hbIcon(pages[id]?.wsIconName ?? "terminal",
-                                  size: 13, tint: t.title.color)
             hb.watch.applyTheme(t); hb.share.applyTheme(t)
             hb.reconn.applyTheme(t); hb.close.applyTheme(t)
         }
@@ -618,8 +632,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if let hb = headBtns[id], let leaf = pages[id] {
             hb.lbl.stringValue = leaf.wsHeadTitle
             hb.reconn.isHidden = !leaf.wsDead
-            hb.img.image = hbIcon(leaf.wsIconName, size: 13,
-                                  tint: chromeTheme.title.color)
+            (boxes[id] as? WorkspacePaneView)?.titleGlyph = leaf.wsIconName
             hb.watch.mode = leaf.watchOn ? .on : .plain
             let bg = leaf.watchBadge
             hb.badge.stringValue =
@@ -1039,6 +1052,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         pinBox(box, in: mv, inset: 0)
         box.actionGroup = head.subviews.compactMap { $0 as? NSStackView }.first
         (head as? WorkspacePaneHeader)?.onFocus = { [weak box] in box?.updateActions() }
+        box.titleGlyph = leaf.wsIconName
+        box.titleLabel = headBtns[id]?.lbl; box.titleIcon = headBtns[id]?.img
         boxes[id] = box
         margins[id] = mv
         heads[id] = head
@@ -1356,12 +1371,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func applyBorders() {
         let single = model.leafCount == 1
         for (id, b) in boxes {
-            (b as? WorkspacePaneView)?.signalColor = chromeTheme.cursor
-            (b as? WorkspacePaneView)?.isBroadcastTarget = !single &&
-                broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
-            let highlighted = self.model.focused.leafId == id ||
-                self.broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
-            (b as? WorkspacePaneView)?.setBorderColor(single ? .clear : (highlighted ? chromeTheme.cursor : chromeTheme.border).color)
+            let included = broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
+            let membership: WorkspacePaneAppearance.Membership = included ? .target
+                : broadcast && pages[id]?.session != nil ? .excluded : .none
+            (b as? WorkspacePaneView)?.configureAppearance(theme:chromeTheme,
+                focused:model.focused.leafId == id,membership:membership,single:single)
         }
     }
 
