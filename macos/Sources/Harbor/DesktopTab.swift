@@ -1713,6 +1713,9 @@ extension DesktopTab {
         NSLayoutConstraint.deactivate(desktopConstraints); desktopView.removeFromSuperview()
         desktopView.translatesAutoresizingMaskIntoConstraints = true; desktopView.autoresizingMask = [.width,.height]
         normalWrapTop.isActive = false; fullscreenWrapTop.isActive = true
+        // The fullscreen shell has its own fixed surface, independent of the
+        // normal remote-view background and the selected application skin.
+        canvasWrap.layer?.hbBgResolver = { Theme.RGBA(0x0a0e18).color.cgColor }
         NSLayoutConstraint.deactivate(barInsets); remoteBar.removeFromSuperview()
         bannerLbl.isHidden = true;secLbl.isHidden = true;routeLock?.isHidden = true
         fullscreenHost.isHidden = false;fullscreenSeparator.isHidden = false
@@ -1743,6 +1746,7 @@ extension DesktopTab {
         view.addSubview(desktopView); NSLayoutConstraint.activate(desktopConstraints)
         remotePlaceholder?.removeFromSuperview(); remotePlaceholder = nil
         fullscreenWrapTop.isActive = false
+        canvasWrap.layer?.hbBgResolver = nil; canvasWrap.layer?.hbBg = "rdBg"
         floatingToolbar?.detachContent(); floatingToolbar = nil
         remoteBar.translatesAutoresizingMaskIntoConstraints = false; desktopView.addSubview(remoteBar)
         // Detaching the toolbar removes anchors to views outside its old
