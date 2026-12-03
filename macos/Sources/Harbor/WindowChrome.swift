@@ -96,11 +96,46 @@ final class WindowChromeBar: NSView {
     let strip: TabStrip
     let sidebar, bell: TitlebarIconButton
     private let separator = PassView()
+    private(set) var paneDropActive = false
+    private lazy var dropMotion:ControlColorMotion = {
+        let motion = ControlColorMotion(in:self,duration:0.15)
+        motion.onUpdate = { [weak self] in self?.applyDropColors() }
+        return motion
+    }()
+    var displayedDropColors:[NSColor] { dropMotion.colors }
+    func setPaneDropActive(_ value:Bool) {
+        guard paneDropActive != value else { return }
+        paneDropActive = value
+        // Removing the reference class removes its transition declaration too.
+        // Only entry interpolates; exit restores the resting surface directly.
+        restyleDrop(animated:value)
+    }
+    static func paneDetachHit(_ point:NSPoint,titlebar:NSRect) -> Bool {
+        point.x >= titlebar.minX && point.x <= titlebar.maxX && point.y >= titlebar.minY-8
+    }
+    func acceptsPaneDetach(at point:NSPoint) -> Bool {
+        !isHiddenOrHasHiddenAncestor && Self.paneDetachHit(point,titlebar:convert(bounds,to:nil))
+    }
+    private func restyleDrop(animated:Bool) {
+        let a = Theme.blue,b = Theme.c("titlebar"),amount = paneDropActive ? 0.14 : 0
+        let background = Theme.RGBA(r:a.r*amount+b.r*(1-amount),g:a.g*amount+b.g*(1-amount),b:a.b*amount+b.b*(1-amount))
+        dropMotion.set([background.color,a.withAlpha(paneDropActive ? a.a : 0).color,
+                        Theme.c("accent-border").withAlpha(paneDropActive ? Theme.c("accent-border").a : 0).color],animated:animated)
+        applyDropColors()
+    }
+    private func applyDropColors() {
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer?.backgroundColor = dropMotion.colors.first?.cgColor
+        CATransaction.commit();needsDisplay = true
+    }
     init(strip: TabStrip, sidebar: TitlebarIconButton, bell: TitlebarIconButton) {
         self.strip = strip; self.sidebar = sidebar; self.bell = bell
         super.init(frame: NSRect(x: 0,y: 0,width: 1400,height: 52))
         setAccessibilityIdentifier("window-chrome")
-        wantsLayer = true; layer?.hbBg = "titlebar"
+        wantsLayer = true
+        layer?.hbBgResolver = { [weak self] in
+            self?.restyleDrop(animated:false);return self?.dropMotion.colors.first?.cgColor
+        }
         for view in [strip,bell] { addSubview(view) }
         separator.setAccessibilityIdentifier("titlebar-separator")
         separator.wantsLayer = true
@@ -112,6 +147,29 @@ final class WindowChromeBar: NSView {
         needsLayout = true; layoutSubtreeIfNeeded()
     }
     required init?(coder: NSCoder) { nil }
+    override func viewDidHide() { super.viewDidHide();setPaneDropActive(false) }
+    override func viewWillMove(toSuperview newSuperview:NSView?) {
+        if newSuperview == nil { setPaneDropActive(false) }
+        super.viewWillMove(toSuperview:newSuperview)
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { setPaneDropActive(false) }
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        let colors = displayedDropColors
+        guard colors.count == 3 else { return }
+        // CSS inset shadows live inside the padding box, above its background.
+        // Keep the existing1px bottom border outside both inset shadows.
+        colors[2].setFill()
+        let ring = NSBezierPath(rect:NSRect(x:0,y:1,width:bounds.width,height:max(0,bounds.height-1)))
+        if bounds.width>2,bounds.height>3 {
+            ring.appendRect(NSRect(x:1,y:2,width:bounds.width-2,height:bounds.height-3))
+        }
+        ring.windingRule = .evenOdd;ring.fill()
+        colors[1].setFill()
+        NSRect(x:0,y:1,width:bounds.width,height:2).fill()
+    }
     override func mouseDown(with event: NSEvent) {
         guard event.type == .leftMouseDown, let window, let superview,
               hitTest(superview.convert(event.locationInWindow,from:nil)) === self else { return }
