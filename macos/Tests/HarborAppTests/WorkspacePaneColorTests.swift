@@ -27,7 +27,7 @@ final class WorkspacePaneColorTests: XCTestCase {
         try check(second.layer?.borderColor.flatMap(NSColor.init(cgColor:)),0x283946)
         let heading = try XCTUnwrap(all(second).compactMap { $0 as? NSTextField }.first { $0.stringValue == b.wsHeadTitle })
         try check(heading.textColor,0x6c8290)
-        for button in second.actionGroup?.arrangedSubviews.compactMap({ $0 as? TBtn }) ?? [] {
+        for button in second.actionGroup?.arrangedSubviews.compactMap({ $0 as? WorkspacePaneAction }) ?? [] {
             XCTAssertEqual(button.inheritedForeground,TermTheme.for("harbor").muted)
         }
         XCTAssertNil(a.session); XCTAssertNil(b.session); XCTAssertFalse(window.isVisible)
@@ -52,7 +52,7 @@ final class WorkspacePaneColorTests: XCTestCase {
     func testBroadcastExcludedAndSingleStatesRestoreEveryVisualRole() throws {
         let pane = WorkspacePaneView(frame:NSRect(x:0,y:0,width:300,height:200)), theme = TermTheme.for("harbor")
         pane.layer?.borderWidth = 1.5; pane.layer?.cornerRadius = 8
-        let heading = NSTextField(labelWithString:"fixture"), icon = NSImageView(), button = TBtn("",icon:"eye",sm:true)
+        let heading = NSTextField(labelWithString:"fixture"), icon = NSImageView(), button = WorkspacePaneAction(icon:"eye",target:nil,action:#selector(NSObject.description))
         let group = NSStackView(views:[button]); pane.addSubview(heading); pane.addSubview(icon); pane.addSubview(group)
         pane.titleLabel = heading; pane.titleIcon = icon; pane.actionGroup = group
         pane.configureAppearance(theme:theme,focused:true,membership:.target,single:false); pane.layoutSubtreeIfNeeded()
