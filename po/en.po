@@ -7500,3 +7500,7 @@ msgstr "Dark gray"
 #: macos/Sources/Harbor/AppearanceAppThemeButton.swift
 msgid "护眼暗绿"
 msgstr "Comfort dark green"
+
+#: macos/Sources/Harbor/WorkspacePicker.swift
+msgid "本机终端"
+msgstr "Local terminal"
