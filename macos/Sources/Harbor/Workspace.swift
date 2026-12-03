@@ -1237,7 +1237,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for (id, h) in heads {
             h.isHidden = single
             headH[id]?.constant = single ? 0 : 31
-            if !single, let box = boxes[id] { ViewEntrance.show(box,duration:0.38,offset:8,scale:0.995,delay:Double(model.leaves.firstIndex(where: { $0.leafId == id }) ?? 0)*0.07) }
+            // Layout edits retain the panes' presentation. Only an explicitly
+            // installed Workspace plays the staggered startPaneEntrance().
             for (index, constraint) in (mCons[id] ?? []).enumerated() {
                 constraint.constant = single ? 0 : (index % 2 == 0 ? 6 : -6)
             }
