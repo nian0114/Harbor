@@ -1436,6 +1436,7 @@ final class HostCard: NSView {
         tile.addSubview(tileImg)
         addSubview(tile)
         nameL.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        nameL.hbText = "text"
         nameL.lineBreakMode = .byTruncatingTail
         addSubview(nameL)
         subL.font = .systemFont(ofSize: 12)
