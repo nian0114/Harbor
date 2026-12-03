@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import CHarbor
 import HarborKit
 
@@ -32,6 +33,14 @@ final class TabStrip: NSView {
     private(set) var sharingDots: [UUID: SharingStatusDot] = [:]
     override var isFlipped: Bool { true }
     static let titleFont = NSFont.systemFont(ofSize: 13)
+    private static let selectedTitleFont: NSFont = {
+        // NSFont.Weight rounds intermediate values to named system weights.
+        // Address the variable font axis directly for the reference's CSS 550.
+        let descriptor = titleFont.fontDescriptor.addingAttributes([
+            NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [NSNumber(value: 0x77676874):550]])
+        return NSFont(descriptor: descriptor,size: 13) ?? .systemFont(ofSize: 13,weight: .semibold)
+    }()
+    static func fontForTitle(selected: Bool) -> NSFont { selected ? selectedTitleFont : titleFont }
     private func isTerminal(_ tab: TermTab) -> Bool { tab is WsTab || tab is SSHTab }
     private func actions(_ index: Int) -> [String] {
         if tabs[index] is SFTPTab { return ["sftp-reset"] }
@@ -48,10 +57,12 @@ final class TabStrip: NSView {
         guard let ws = tab as? WsTab, let badge = ws.badgeGlyph else { return nil }
         return badge.0 == "×" ? Theme.dotErr : badge.0 == "✓" ? Theme.dotOk : Theme.dotPend
     }
-    private func titleWidth(_ tab: TermTab) -> CGFloat { (tab.title as NSString).size(withAttributes: [.font: Self.titleFont]).width }
+    private func titleWidth(_ tab: TermTab,selected: Bool) -> CGFloat {
+        (tab.title as NSString).size(withAttributes: [.font: Self.fontForTitle(selected: selected)]).width
+    }
     private var naturalWidths: [CGFloat] {
         tabs.enumerated().map { index, tab in
-            max(index == selected ? 156 : 0, TabItemLayout.idealWidth(titleWidth: min(180, titleWidth(tab)),
+            max(index == selected ? 156 : 0, TabItemLayout.idealWidth(titleWidth: min(180, titleWidth(tab,selected: index == selected)),
                 hasDot: dot(index) != nil, closable: tab.closable, actions: actions(index).count))
         }
     }
@@ -237,7 +248,7 @@ final class TabStrip: NSView {
             "tabs": tabs.enumerated().map { index, tab -> [String: Any] in
                 let item = layoutFor(index)
                 return ["id":tab.id.uuidString,"index":index,"rect":NSStringFromRect(g.rects[index]),"visible":g.isFullyVisible(index),
-                        "pinned":!tab.closable,"collapsed":collapsed.contains(index),"title":tab.title,"titleWidth":titleWidth(tab),
+                        "pinned":!tab.closable,"collapsed":collapsed.contains(index),"title":tab.title,"titleWidth":titleWidth(tab,selected: index == selected),
                         "iconRect":NSStringFromRect(item.icon),"titleRect":NSStringFromRect(item.title),"closeRect":item.close.map(NSStringFromRect) ?? "",
                         "dotRect":item.dot.map(NSStringFromRect) ?? "","selected":index==selected,"closeHovered":hoverIdx==index && hoverClose,
                         "actions":actions(index),"actionsVisible":cells[tab.id]?.actionsVisible ?? false,
@@ -295,6 +306,7 @@ final class TabCell: NSButton, TactileTarget {
     private(set) var sharingDot: SharingStatusDot?
     private(set) var actionsVisible = false
     var closeHovered = false { didSet { needsDisplay = true } }
+    var titleFont: NSFont { TabStrip.fontForTitle(selected: selected) }
     override var isFlipped: Bool { true }
     init(tab: TermTab, strip: TabStrip) {
         self.tab = tab; self.strip = strip
@@ -420,7 +432,7 @@ final class TabCell: NSButton, TactileTarget {
         hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:(selected && terminal && Theme.appThemeID != nil ? Theme.c("tabTermIcon").color : fg).withAlphaComponent(iconOpacity)).draw(in:item.icon)
         if !collapsed {
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
-            (tab.title as NSString).draw(in:item.title,withAttributes:[.font:TabStrip.titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
+            (tab.title as NSString).draw(in:item.title,withAttributes:[.font:titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
             if let rect = item.close {
                 if closeHovered {
                     (Theme.appThemeID == nil ? NSColor.white.withAlphaComponent(0.12) : Theme.c("titlebarHoverStrong").color).setFill()
