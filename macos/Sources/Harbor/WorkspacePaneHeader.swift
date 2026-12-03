@@ -14,6 +14,11 @@ final class WorkspacePaneHeader: NSView {
     private weak var glyph:NSImageView?, text:WorkspaceChromeLabel?, pill:WorkspaceBroadcastPill?, badge:NSTextField?, actions:NSStackView?
     private var gesture = WorkspacePaneDragGesture()
     private var cursorPushed = false
+    private let pressCursor:NSCursor
+    init(frame:NSRect = .zero,cursor:NSCursor = .closedHand) {
+        pressCursor = cursor;super.init(frame:frame)
+    }
+    required init?(coder:NSCoder) { nil }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     override var isHidden: Bool { didSet { if isHidden { clearTracking() } } }
@@ -61,24 +66,30 @@ final class WorkspacePaneHeader: NSView {
         actions.frame = CGRect(x:actionX,y:row.minY,width:actionWidth,height:20)
     }
     override func resetCursorRects() { super.resetCursorRects(); addCursorRect(bounds,cursor:.openHand) }
+    private func releasePressCursor() {
+        if cursorPushed { cursorPushed = false;pressCursor.pop() }
+    }
     private func clearTracking() {
         let active = gesture.isDragging
         gesture.cancel()
-        if cursorPushed { cursorPushed = false; NSCursor.pop() }
+        releasePressCursor()
         if active { onDragCancelled?() }
     }
     func cancelDragTracking() { clearTracking() }
     override func mouseDown(with event:NSEvent) {
         clearTracking(); gesture.begin(at:event.locationInWindow)
-        if window?.isVisible == true { NSCursor.closedHand.push();cursorPushed = true }
+        if window?.isVisible == true { pressCursor.push();cursorPushed = true }
         onSelect?()
     }
     override func mouseDragged(with event:NSEvent) {
         let wasActive = gesture.isDragging
         if gesture.move(to:event.locationInWindow) {
-            if !wasActive { onDragBegin?() }
+            if !wasActive {
+                // Hand off the pressed-header cursor before the window-wide
+                // drag cursor pushes its own entry onto the native stack.
+                releasePressCursor();onDragBegin?()
+            }
             guard gesture.isDragging else { return }
-            if cursorPushed { NSCursor.closedHand.set() }
             onDrag?(event,false)
         }
     }
