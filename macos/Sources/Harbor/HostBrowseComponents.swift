@@ -44,15 +44,23 @@ final class HostModeButton: NSButton {
         restyle()
     }
     required init?(coder: NSCoder) { nil }
-    override func mouseEntered(with event: NSEvent) { hovered=true;restyle() }
+    override var isEnabled: Bool { didSet { if !isEnabled { hovered=false };restyle() } }
+    override func mouseEntered(with event: NSEvent) { guard isEnabled else { return };hovered=true;restyle() }
     override func mouseExited(with event: NSEvent) { hovered=false;restyle() }
+    override func viewDidHide() { super.viewDidHide();hovered=false;restyle() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovered=false;restyle() }
+    }
     private func restyle() {
         CATransaction.begin();CATransaction.setDisableActions(true)
         layer?.hbBgResolver={ [weak self] in
             guard let self else { return nil }
+            // hbIcon draws its own color; NSButton.contentTintColor cannot
+            // retint it. Resolve again for retained controls on skin changes.
+            self.image=hbIcon(self.iconName,size: 16,tint: Theme.c(self.selected ? "blue" : self.hovered ? "text" : "text2").color)
             return (self.selected || self.hovered ? Theme.btn : Theme.RGBA(0,0)).color.cgColor
         }
-        image=hbIcon(iconName,size: 16,tint: selected ? Theme.dyn("blue") : Theme.dyn("text2"))
         CATransaction.commit()
     }
 }
