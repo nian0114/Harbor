@@ -33,6 +33,7 @@ enum ViewEntrance {
         func clear(_ layer:CALayer) {
             for key in managed.keys { layer.removeAnimation(forKey:key) }
             layer.sublayers?.forEach(clear)
+            if let mask = layer.mask { clear(mask) }
         }
         if let layer = view.layer { clear(layer) }
         for child in view.subviews { cancel(in:child) }
