@@ -640,9 +640,10 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             logBox.frame = NSRect(x:x,y:bottom+26,width:column,height:height+30)
             logLabel.frame = NSRect(x:17,y:15,width:column-34,height:height); bottom = logBox.frame.maxY
         }
-        let menuWidth = max(112,continueButton.measuredWidth+12), menuHeight = continueButton.menuHeight
-        splitMenu.frame = NSRect(x:x+column-menuWidth,y:body.frame.minY+actions.frame.maxY+6,width:menuWidth,height:menuHeight+12)
-        continueButton.frame = NSRect(x:6,y:6,width:menuWidth-12,height:menuHeight)
+        let menuInset: CGFloat = 1+6 // Outer border is outside the CSS padding.
+        let menuWidth = max(112,continueButton.measuredWidth+menuInset*2), menuHeight = continueButton.menuHeight
+        splitMenu.frame = NSRect(x:x+column-menuWidth,y:body.frame.minY+actions.frame.maxY+6,width:menuWidth,height:menuHeight+menuInset*2)
+        continueButton.frame = NSRect(x:menuInset,y:menuInset,width:menuWidth-menuInset*2,height:menuHeight)
         content.frame = NSRect(x:0,y:0,width:width,height:max(contentSize.height,max(bottom,menuOpen ? splitMenu.frame.maxY : 0)+32))
     }
 }
