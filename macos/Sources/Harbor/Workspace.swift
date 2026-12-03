@@ -114,7 +114,7 @@ private final class WorkspacePaneActions: NSStackView {
 /// A stroke inside the pane border, without changing layout or input hit testing.
 final class WorkspacePaneView: NSView {
     private let broadcastInset = CAShapeLayer()
-    private let focusPulse = CAShapeLayer()
+    private let focusPulse = WorkspaceFocusPulse()
     private var hovering = false
     private var windowObserver: NSObjectProtocol?
     private var pendingActionsHide: DispatchWorkItem?
@@ -141,7 +141,6 @@ final class WorkspacePaneView: NSView {
         wantsLayer = true
         layer?.hbBgResolver = { [weak self] in self?.updateBorder(); return NSColor.clear.cgColor }
         broadcastInset.fillColor = nil; broadcastInset.lineWidth = 1
-        focusPulse.fillColor = nil; focusPulse.lineWidth = 1; focusPulse.opacity = 0
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self,userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -205,6 +204,7 @@ final class WorkspacePaneView: NSView {
         borderMotion.set([style.border.color,style.inset.color],animated:true)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         alphaValue = CGFloat(style.opacity)
+        focusPulse.strokeColor = state.theme.cursor.color.cgColor
         CATransaction.commit()
         titleLabel?.textColor = style.header.color
         titleIcon?.image = hbIcon(titleGlyph,size:13,tint:style.header.color)
@@ -218,18 +218,9 @@ final class WorkspacePaneView: NSView {
     }
     func pulseFocus() {
         guard window?.isVisible == true, !isHiddenOrHasHiddenAncestor, !ViewEntrance.reduceMotion else { return }
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        focusPulse.strokeColor = signalColor.color.cgColor
-        focusPulse.shadowColor = signalColor.withAlpha(0).color.cgColor
-        focusPulse.shadowOpacity = 1; focusPulse.shadowRadius = 9; focusPulse.shadowOffset = .zero
-        CATransaction.commit()
-        let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 0.75; fade.toValue = 0
-        let shadow = CABasicAnimation(keyPath:"shadowRadius"); shadow.fromValue = 6; shadow.toValue = 9
-        let color = CABasicAnimation(keyPath:"shadowColor"); color.fromValue = signalColor.withAlpha(0.24).color.cgColor; color.toValue = focusPulse.shadowColor
-        let pulse = CAAnimationGroup(); pulse.animations = [fade,shadow,color]; pulse.duration = 0.42
-        pulse.timingFunction = CAMediaTimingFunction(name:.easeOut)
-        ViewEntrance.add(pulse,to:focusPulse,key:"harbor-focus",owner:self)
+        focusPulse.play(in:self)
     }
+    func cancelFocusPulse() { focusPulse.cancel() }
     override func layout() {
         super.layout()
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -240,9 +231,7 @@ final class WorkspacePaneView: NSView {
         broadcastInset.path = CGPath(roundedRect:bounds.insetBy(dx:inset,dy:inset),
             cornerWidth:max(0,(layer?.cornerRadius ?? 8)-inset),cornerHeight:max(0,(layer?.cornerRadius ?? 8)-inset),transform:nil)
         focusPulse.removeFromSuperlayer(); layer?.addSublayer(focusPulse)
-        focusPulse.frame = bounds
-        focusPulse.path = CGPath(roundedRect:bounds.insetBy(dx:2,dy:2),cornerWidth:6,cornerHeight:6,transform:nil)
-        focusPulse.shadowPath = focusPulse.path
+        focusPulse.layout(in:bounds,paneBorderWidth:layer?.borderWidth ?? 1.5)
         CATransaction.commit()
     }
 }
@@ -662,7 +651,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     func focus(_ n: WsModel.Node, grab: Bool) {
         let changed = model.focused.leafId != n.leafId
-        if changed { focusRevision &+= 1 }
+        if changed {
+            focusRevision &+= 1
+            for case let pane as WorkspacePaneView in boxes.values { pane.cancelFocusPulse() }
+        }
         model.setFocus(n)
         applyBorders()
         if changed, let id = n.leafId { (boxes[id] as? WorkspacePaneView)?.pulseFocus() }
