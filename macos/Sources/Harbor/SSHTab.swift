@@ -539,13 +539,17 @@ final class SSHTab: TermTab, ConnDelegate {
     // ---- Workspace 叶钩子 ----
     override var isSSHLeaf: Bool { true }
     override var wsIconName: String { onboarding != nil ? "server" : osTile(conn.hostOS).icon }
+    override var wsHeadIconName:String { "ubuntu" }
     override var wsBarTitle: String {
         conn.shareHost.isEmpty ? title
             : "ssh \(conn.sshUser)@\(conn.shareHost)"
     }
     override var wsHeadTitle: String {
-        conn.shareHost.isEmpty ? title
-            : "\(conn.shareHost) · ssh, \(conn.sshUser)"
+        let host=onboarding?.host ?? flowHost
+        let name=host?.label ?? (conn.shareHost.isEmpty ? connectionTitle : conn.shareHost)
+        let user=conn.sshUser.isEmpty ? host?.user ?? "" : conn.sshUser
+        // root is the prototype's display placeholder, not a login default.
+        return "\(name) · ssh, \(user.isEmpty ? "root" : user)"
     }
     override var wsHostId: String? { conn.hostId }
     override var wsDragTitle:String { flowHost?.label ?? connectionTitle }

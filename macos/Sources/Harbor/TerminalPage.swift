@@ -127,8 +127,10 @@ class TermTab: NSObject {
     var sessionListShared: Bool { shareOn }
 
     // ---- Workspace 叶钩子（对齐 Linux HbSessionPage 的面） ----
-    /// pane-head 图标；Local=terminal，SSH=os tile。
+    /// Standalone tab/legacy toolbar icon retains actual platform routing.
     var wsIconName: String { "local" }
+    /// Pane headers use protocol glyphs independently of standalone OS tiles.
+    var wsHeadIconName:String { "terminal" }
     /// pane-head 标题。
     var wsTitle: String { title }
     /// term-toolbar tt-title（prototype：Local · zsh / ssh user@host）。
@@ -138,7 +140,10 @@ class TermTab: NSObject {
         return "\(L("本地")) · \(sh)"
     }
     /// pane-head 文案（prototype：name · ssh, user）。
-    var wsHeadTitle: String { wsBarTitle }
+    var wsHeadTitle: String {
+        let shell=(ProcessInfo.processInfo.environment["SHELL"] as NSString?)?.lastPathComponent ?? "zsh"
+        return L("Local")+" · "+shell
+    }
     var wsDragTitle: String { wsBarTitle }
     /// 切走 tab 时收起页级浮层（hosts drawer 等）。
     func dismissOverlays() {}
