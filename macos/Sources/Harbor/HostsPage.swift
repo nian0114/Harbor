@@ -1432,7 +1432,6 @@ final class HostCard: NSView {
         updateStyle()
         tile.wantsLayer = true
         tile.layer?.cornerRadius = 10
-        tile.frame = NSRect(x: 15, y: 13, width: 38, height: 38)
         tileImg.frame = NSRect(x: 9, y: 9, width: 20, height: 20)
         tile.addSubview(tileImg)
         addSubview(tile)
@@ -1471,18 +1470,22 @@ final class HostCard: NSView {
     }
     private func layoutCard() {
         let w = bounds.width
-        go.frame = NSRect(x: w - 45, y: 17, width: 30, height: 30)
-        let textW = max(40, w - 65 - 55)
-        nameL.frame = NSRect(x: 65, y: 14, width: textW, height: 18)
-        subL.frame = NSRect(x: 65, y: 34, width: textW, height: 16)
+        // CSS padding is inside the 1pt border: 15 + 1 horizontally,
+        // 13 + 1 vertically in the standard 66pt card.
+        tile.frame = NSRect(x: 16, y: bounds.midY - 19, width: 38, height: 38)
+        go.frame = NSRect(x: w - 46, y: bounds.midY - 15, width: 30, height: 30)
+        let textX = tile.frame.maxX + 12
+        let textW = max(0, go.frame.minX - 12 - textX)
+        nameL.frame = NSRect(x: textX, y: bounds.midY - 18, width: textW, height: 18)
+        subL.frame = NSRect(x: textX, y: bounds.midY + 2, width: textW, height: 16)
         layoutTags()
         vUpdateSurfaceShadow(self,radius: 10)
     }
     private func layoutTags() {
         let total=tags.reduce(CGFloat(0)) { $0+$1.frame.width+7 }
-        nameL.frame.size.width=max(0,go.frame.minX-8-65-total)
+        nameL.frame.size.width=max(0,subL.frame.width-total)
         let measured=(nameL.stringValue as NSString).size(withAttributes: [.font:nameL.font!]).width
-        var x=65+min(ceil(measured),nameL.frame.width)+7
+        var x=nameL.frame.minX+min(ceil(measured),nameL.frame.width)+7
         for tag in tags {
             tag.isHidden=false;tag.frame.origin=NSPoint(x: x,y: nameL.frame.midY-tag.frame.height/2)
             x+=tag.frame.width+7
