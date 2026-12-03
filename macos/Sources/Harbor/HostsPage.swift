@@ -1496,7 +1496,12 @@ final class HostCard: NSView {
         go.setAccessibilityLabel(L("连接"))
         go.isEnabled = false
         addSubview(go)
-        updateGo()
+        // Retained collection items must resolve both the layer and template
+        // image again when the skin changes, even without another mouse event.
+        go.layer?.hbBgResolver = { [weak self] in
+            self?.updateGo()
+            return self?.go.layer?.backgroundColor
+        }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved,
                                    .activeAlways, .inVisibleRect],
@@ -1542,8 +1547,20 @@ final class HostCard: NSView {
     }
     override func mouseMoved(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
-        let g = go.frame.contains(p)
+        let g = go.isEnabled && go.frame.contains(p)
         if g != goHover { goHover = g; updateGo() }
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        clearHover()
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { clearHover() }
+    }
+    private func clearHover() {
+        hovered = false; goHover = false
+        updateStyle(); updateGo()
     }
     func isQuickConnect(_ point:NSPoint) -> Bool { go.frame.contains(convert(point,from:nil)) }
     override func mouseDown(with e: NSEvent) {
@@ -1584,17 +1601,19 @@ final class HostCard: NSView {
         vUpdateSurfaceShadow(self,radius: 10)
     }
     private func updateGo() {
+        let hot = goHover && go.isEnabled
         go.layer?.backgroundColor =
-            (goHover ? Theme.blue : Theme.chip).color.cgColor
+            (hot ? Theme.blue : Theme.chip).color.cgColor
         go.image = hbIcon("plug", size: 13,
-                             tint: goHover ? .white
-                                           : Theme.dyn("text3"))
+                          tint: Theme.dyn(hot ? "onAccent" : "text3"))
     }
     @objc private func connectHost() {
         if let host { onGo?(host) }
     }
     private func fill() {
         go.isEnabled = host != nil
+        if host == nil { goHover = false }
+        updateGo()
         guard let h = host else { return }
         setAccessibilityIdentifier("host-card-\(h.id)")
         go.setAccessibilityIdentifier("host-connect-\(h.id)")
