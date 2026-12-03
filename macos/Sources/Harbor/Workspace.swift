@@ -81,31 +81,6 @@ private final class WsSplitView: NSSplitView {
     }
 }
 
-/// The header is a keyboard entry point even while its actions are hidden.
-private final class WorkspacePaneHeader: NSView {
-    var onFocus: (() -> Void)?
-    var onSelect: (() -> Void)?
-    var onDrag: ((NSEvent,Bool) -> Void)?
-    private var start:NSPoint?, dragging = false
-    override func mouseDown(with event:NSEvent) { start=event.locationInWindow; dragging=false; onSelect?() }
-    override func mouseDragged(with event:NSEvent) {
-        guard let start else { return }
-        if hypot(event.locationInWindow.x-start.x,event.locationInWindow.y-start.y) >= 10 { dragging=true }
-        if dragging { onDrag?(event,false) }
-    }
-    override func mouseUp(with event:NSEvent) { if dragging { onDrag?(event,true) }; start=nil; dragging=false }
-    override func hitTest(_ point:NSPoint) -> NSView? {
-        guard let hit=super.hitTest(point) else { return nil }
-        var candidate:NSView? = hit
-        while let view=candidate,view !== self {
-            if view is NSButton { return hit }; candidate=view.superview
-        }
-        return self
-    }
-    override var acceptsFirstResponder: Bool { !isHiddenOrHasHiddenAncestor }
-    override func becomeFirstResponder() -> Bool { onFocus?(); return true }
-}
-
 private final class WorkspacePaneActions: NSStackView {
     var allowsInteraction = false
     override func hitTest(_ point:NSPoint) -> NSView? { allowsInteraction ? super.hitTest(point) : nil }
@@ -380,7 +355,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var boxes: [UUID: NSView] = [:]        // leafId → pane box
     private var margins: [UUID: NSView] = [:]      // leafId → layout wrapper
     private var heads: [UUID: NSView] = [:]
-    private var broadcastBadges: [UUID:TBtn] = [:]
+    private var broadcastBadges: [UUID:WorkspaceBroadcastPill] = [:]
     private let presetStack = NSStackView()
     private var headH: [UUID: NSLayoutConstraint] = [:]
     private var headBtns: [UUID: (img: NSImageView, lbl: NSTextField,
@@ -635,6 +610,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                 : bg == "pending" ? Theme.amber.color
                 : Theme.green.color
             hb.share.mode = leaf.shareOn ? .share : .plain
+            heads[id]?.needsLayout = true
         }
         updateTitle()
         updateStatus()
@@ -910,7 +886,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for (id,badge) in broadcastBadges {
             badge.isHidden = !broadcast || pages[id]?.session == nil
             let included = broadcastScope?.contexts.contains { $0.pane == id } == true
-            badge.setContent(included ? L("广播中") : L("已排除"),icon:"broadcast"); badge.mode = included ? .on : .plain
+            badge.included = included
         }
         bcastBtn.mode = broadcast ? .on : .plain
         bcastBtn.toolTip = broadcastScope.map { scope in
@@ -1026,7 +1002,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         [head, content].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false }
         box.addSubview(head); box.addSubview(content)
-        let hh = head.heightAnchor.constraint(equalToConstant: 31)
+        let hh = head.heightAnchor.constraint(equalToConstant: WorkspacePaneHeader.height)
         NSLayoutConstraint.activate([
             head.leadingAnchor.constraint(equalTo: box.leadingAnchor),
             head.trailingAnchor.constraint(equalTo: box.trailingAnchor),
@@ -1038,7 +1014,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             content.bottomAnchor.constraint(equalTo: box.bottomAnchor),
         ])
         head.isHidden = paneCount == 1
-        hh.constant = paneCount == 1 ? 0 : 31
+        hh.constant = paneCount == 1 ? 0 : WorkspacePaneHeader.height
         headH[id] = hh
         // margin 容器（splitView arranged 子级）
         let mv = NSView()
@@ -1061,8 +1037,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         h.wantsLayer = true
         let ic = NSImageView(image: hbIcon(leaf.wsIconName, size: 13,
                                            tint: chromeTheme.title.color))
-        let lbl = NSTextField(labelWithString: leaf.wsHeadTitle)
+        let lbl = WorkspaceChromeLabel(labelWithString: leaf.wsHeadTitle)
         lbl.font = .systemFont(ofSize: 12)
+        lbl.usesGrayscaleAntialiasing = true
         lbl.textColor = chromeTheme.title.color
         lbl.lineBreakMode = .byTruncatingTail
         func headBtn(_ icon: String, _ act: Selector, _ aid: String,
@@ -1093,32 +1070,16 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
         let actions = WorkspacePaneActions(views: [shr, eye, reconn, x])
-        let bc = TBtn("",icon:"broadcast",sm:true,target:self,action:#selector(onPaneBroadcast(_:)))
-        bc.toolTip = L("排除或恢复此分屏广播")
+        let bc = WorkspaceBroadcastPill(target:self,action:#selector(onPaneBroadcast(_:)))
         bc.identifier = NSUserInterfaceItemIdentifier("pane-broadcast-\(id.uuidString.prefix(8))")
         bc.setAccessibilityIdentifier("pane-broadcast")
-        bc.seamless = true; broadcastBadges[id] = bc; bc.isHidden = true
+        broadcastBadges[id] = bc; bc.isHidden = true
         actions.setAccessibilityIdentifier("pane-actions-"+id.uuidString.prefix(8))
         actions.orientation = .horizontal
         actions.alignment = .centerY
         actions.spacing = 10
-        [ic, lbl, bc, badge, actions].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            h.addSubview($0)
-        }
-        NSLayoutConstraint.activate([
-            ic.leadingAnchor.constraint(equalTo: h.leadingAnchor, constant: 10),
-            ic.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            lbl.leadingAnchor.constraint(equalTo: ic.trailingAnchor, constant: 8),
-            lbl.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            lbl.trailingAnchor.constraint(lessThanOrEqualTo: bc.leadingAnchor, constant: -4),
-            bc.trailingAnchor.constraint(equalTo: badge.leadingAnchor,constant:-4),
-            bc.centerYAnchor.constraint(equalTo:h.centerYAnchor),
-            badge.trailingAnchor.constraint(equalTo: actions.leadingAnchor, constant: -6),
-            badge.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-            actions.trailingAnchor.constraint(equalTo: h.trailingAnchor, constant: -10),
-            actions.centerYAnchor.constraint(equalTo: h.centerYAnchor),
-        ])
+        h.install(icon:ic,title:lbl,pill:bc,badge:badge,actions:actions)
+        h.toolTip = L("拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab")
         // 点击 head 区聚焦该 pane
         h.identifier = NSUserInterfaceItemIdentifier(
             "panehead-\(id.uuidString.prefix(8))")
@@ -1308,7 +1269,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let single = model.leafCount == 1
         for (id, h) in heads {
             h.isHidden = single
-            headH[id]?.constant = single ? 0 : 31
+            headH[id]?.constant = single ? 0 : WorkspacePaneHeader.height
             // Layout edits retain the panes' presentation. Only an explicitly
             // installed Workspace plays the staggered startPaneEntrance().
             boxes[id]?.layer?.cornerRadius = single ? 0 : 8
