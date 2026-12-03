@@ -152,7 +152,7 @@
 3. `cat` 100MB 文本：macOS 完成渲染 ≤ 2s 且 UI 不冻结；Android ≤ 8s。
 4. 拔网线 30s 后恢复：客户端自动重连并给出明确状态条；期间输入有本地缓冲提示。
 5. 标签栏三种模式与设置值一致，Vault/SFTP 多标签始终图标化；点击 `+` 进入完整 New Tab 页面。
-6. 桌面 Workspace pane header 的共享/监控/重连按钮默认不可见，仅对应 pane hover 或内部按钮键盘 `focus-visible` 时可见；Android Workspace 顶部保留 Broadcast，pane header 不显示这些按钮。
+6. 桌面 Workspace 的空分屏选择器标题仅显示关闭动作，不显示共享/监控/重连，也不因悬停启动连接；选定真实主机后再按会话状态显示相应动作。桌面 Workspace pane header 的共享/监控/重连按钮默认不可见，仅对应 pane hover 或内部按钮键盘 `focus-visible` 时可见；Android Workspace 顶部保留 Broadcast，pane header 不显示这些按钮。
 7. 标签宽度/间距动画时长为 240–300ms，Tab 操作组仅 hover 显示；开启 reduced-motion 后不播放非必要动画。
 8. 拖动 Workspace 分屏标题栏至其他分屏边缘/中心可实时预览并重排/互换位置，拖至顶部标签栏可移出为独立 Tab（仅剩 1 屏自动退回单终端）；拖动任意单终端 Tab（含当前活动 Tab）至其他终端/Workspace Tab 或当前画面中可合并组建 Workspace，会话输出完整保留。
 8. 三端以相同 PTY 列数、locale 和文件集合执行 `ls -C`（包含中英文、带空格文件名），各行同列起点必须对齐；不同窗口宽度导致列数或排列改变属于正常行为。另用 `printf 'a\t\t|\r\n沙箱检测流量\t|\r\n中文ab\t\t|\r\né\t\t|\r\n'` 等价的 UTF-8 字节夹具验证四行 `|` 都落在第 17 个单元格（零起始列 16），并覆盖 emoji、组合字符、SGR 样式切换、非默认制表位、绝对列定位、字号 10/13/20 与 1×/2× 渲染。每个平台须同时验证 VT 列坐标和实际字形像素，不能只检查字符串内容；输入、光标、选择/复制不因排版修复而改变。
