@@ -66,49 +66,97 @@ final class HostModeButton: NSButton {
 }
 
 final class HostGroupChip: NSButton {
+    private struct DropState: Equatable {
+        let valid: Bool, dragging: Bool, hot: Bool, selected: Bool
+        var target: Bool { valid && dragging }
+        var blue: Bool { target ? hot : selected }
+    }
     private let dropOutline = CAShapeLayer()
-    private var dropState = ""
+    private var dropState: DropState?
+    private var hovered = false
+    var hostDropScale: CGFloat { dropState?.target == true && dropState?.hot == true ? 1.06 : 1 }
     private lazy var dropColors:ControlColorMotion = {
         let motion = ControlColorMotion(in:self,duration:0.16)
         motion.onUpdate = { [weak self] in
             guard let self,self.dropColors.colors.count == 3 else { return }
             let colors = self.dropColors.colors
+            CATransaction.begin(); CATransaction.setDisableActions(true)
             self.layer?.backgroundColor = colors[0].cgColor
             self.dropOutline.strokeColor = colors[1].cgColor
             self.attributedTitle = NSAttributedString(string:self.title,attributes:[
                 .font:NSFont.systemFont(ofSize:12,weight:.semibold),.foregroundColor:colors[2]])
+            CATransaction.commit()
         }
         return motion
     }()
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBordered = false; wantsLayer = true
+        (cell as? NSButtonCell)?.highlightsBy = []
+        dropOutline.name = "host-group-drop"; dropOutline.fillColor = nil
+        dropOutline.lineWidth = 1; layer?.addSublayer(dropOutline)
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil))
+        layer?.hbBgResolver = { [weak self] in
+            guard let self else { return nil }
+            self.refreshColors(animated: false)
+            self.layer?.removeAnimation(forKey: "host-drop-shadow")
+            self.updateDropShadow()
+            return self.layer?.backgroundColor
+        }
+    }
+    required init?(coder: NSCoder) { nil }
+
+    private func refreshColors(animated: Bool) {
+        let state = dropState
+        let target = state?.target == true, blue = state?.blue == true
+        let hover = hovered && isEnabled
+        dropColors.set([
+            blue ? Theme.blue.color : target ? Theme.bluePillBg.color : Theme.card.color,
+            blue ? Theme.blue.color : target ? Theme.c("accent-border").color :
+                hover ? Theme.c("line-strong").color : Theme.line.color,
+            blue ? Theme.onAccent.color : target ? Theme.bluePillFg.color :
+                hover ? Theme.text.color : Theme.text2.color
+        ], animated: animated)
+    }
+    private func updateDropShadow() {
+        let glow = Theme.c("accent-glow")
+        layer?.shadowColor = glow.color.withAlphaComponent(1).cgColor
+        layer?.shadowOpacity = dropState?.target == true && dropState?.hot == true ? Float(glow.a) : 0
+    }
+    override var isEnabled: Bool {
+        didSet { if !isEnabled { hovered = false }; refreshColors(animated: false) }
+    }
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled else { return }
+        hovered = true; refreshColors(animated: true)
+    }
+    override func mouseExited(with event: NSEvent) { hovered = false; refreshColors(animated: true) }
+    override func viewDidHide() { super.viewDidHide(); hovered = false; refreshColors(animated: false) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovered = false; refreshColors(animated: false) }
+    }
     func setHostDrop(valid:Bool,dragging:Bool,hot:Bool,selected:Bool) {
-        let state = "\(valid)/\(dragging)/\(hot)/\(selected)"
+        let state = DropState(valid: valid, dragging: dragging, hot: hot, selected: selected)
         guard state != dropState,let layer else { return }
-        let first = dropState.isEmpty; dropState = state
-        let target = valid && dragging, blue = target ? hot : selected
+        let first = dropState == nil; dropState = state
+        let target = state.target
         let from = layer.presentation() ?? layer
         let priorTransform = from.transform, priorOpacity = from.shadowOpacity
         let priorRadius = from.shadowRadius, priorColor = from.shadowColor, priorOffset = from.shadowOffset
-        if first {
-            dropColors.set([from.backgroundColor.flatMap(NSColor.init(cgColor:)) ?? Theme.card.color,
-                            from.borderColor.flatMap(NSColor.init(cgColor:)) ?? Theme.line.color,
-                            attributedTitle.length > 0 ? attributedTitle.attribute(.foregroundColor,at:0,effectiveRange:nil) as? NSColor ?? Theme.dyn("text2") : Theme.dyn("text2")],animated:false)
-        }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        if dropOutline.superlayer == nil {
-            dropOutline.name = "host-group-drop"; dropOutline.fillColor = nil; layer.addSublayer(dropOutline)
-        }
         dropOutline.lineWidth = target ? 1.5 : 1
         dropOutline.lineDashPattern = target && !hot ? [4,3] : nil
         layer.borderWidth = 0
-        layer.shadowColor = Theme.blue.color.cgColor; layer.shadowOpacity = target && hot ? 0.35 : 0
+        updateDropShadow()
         layer.shadowRadius = 7; layer.shadowOffset = CGSize(width:0,height:-4)
         let final = ViewEntrance.transform(for:layer,scale:target && hot ? 1.06 : 1)
         layer.transform = final
         CATransaction.commit()
-        dropColors.set([blue ? Theme.blue.color : target ? Theme.bluePillBg.color : Theme.card.color,
-                        target ? hot ? Theme.blue.color : Theme.RGBA(0x7aaefc).color : blue ? Theme.blue.color : Theme.line.color,
-                        blue ? .white : target ? Theme.blue.color : Theme.dyn("text2")],animated:true)
-        if !ViewEntrance.reduceMotion,window?.isVisible == true {
+        refreshColors(animated: !first)
+        if !first, !ViewEntrance.reduceMotion,window?.isVisible == true {
             let scale = CABasicAnimation(keyPath:"transform"); scale.fromValue = priorTransform; scale.toValue = final
             scale.duration = 0.22; scale.timingFunction = CAMediaTimingFunction(controlPoints:0.34,1.42,0.64,1)
             ViewEntrance.add(scale,to:layer,key:"host-drop-scale",owner:self)

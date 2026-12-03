@@ -23,7 +23,7 @@ final class HostGroupChipsTests: XCTestCase {
         XCTAssertEqual(layer.animation(forKey:"host-drop-shadow")?.duration,0.18)
         ViewEntrance.devReduceMotion = true
         XCTAssertNil(layer.animation(forKey:"host-drop-scale")); XCTAssertNil(layer.animation(forKey:"host-drop-shadow"))
-        XCTAssertEqual(layer.transform.m11,1.06,accuracy:0.001); XCTAssertEqual(layer.shadowOpacity,0.35,accuracy:0.001)
+        XCTAssertEqual(layer.transform.m11,1.06,accuracy:0.001); XCTAssertEqual(layer.shadowOpacity,Float(Theme.c("accent-glow").a),accuracy:0.001)
         chip.setHostDrop(valid:true,dragging:true,hot:false,selected:true)
         XCTAssertEqual(layer.transform.m11,1,accuracy:0.001); XCTAssertEqual(layer.shadowOpacity,0)
         XCTAssertNotNil(outline.lineDashPattern)

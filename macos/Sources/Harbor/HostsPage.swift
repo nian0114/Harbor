@@ -1057,19 +1057,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let b = HostGroupChip(title: t, target: self,
                          action: #selector(chipHit(_:)))
         b.tag = idx
-        b.isBordered = false
-        b.wantsLayer = true
-        b.layer?.cornerRadius = 20
-        b.layer?.borderWidth = 1
-        b.layer?.backgroundColor =
-            (on ? Theme.blue.color : Theme.card.color).cgColor
-        b.layer?.borderColor =
-            (on ? Theme.blue.color : Theme.line.color).cgColor
-        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        b.attributedTitle = NSAttributedString(
-            string: t, attributes: [
-                .foregroundColor: on ? NSColor.white : Theme.dyn("text2"),
-                .font: font])
+        b.setHostDrop(valid: chipIds[idx] != .tunnel, dragging: false, hot: false, selected: on)
         b.setAccessibilityIdentifier("chip-\(t)")
         b.lineBreakMode = .byTruncatingTail
         b.toolTip = t
