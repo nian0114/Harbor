@@ -14,7 +14,13 @@ final class AppearanceAppThemeButton:NSButton {
         return floor(1.5*scale)/scale
     }
     private var contentInset:CGFloat { 8+borderWidth }
-    private var naturalHeight:CGFloat { 2*contentInset+64+7+17 }
+    // The reference metadata line box is 16.5pt, rounded to a backing pixel.
+    // Keep its half point at 2x instead of rounding the whole card to points.
+    private var metadataHeight:CGFloat {
+        let scale=max(1,window?.backingScaleFactor ?? 1)
+        return ceil(16.5*scale)/scale
+    }
+    private var naturalHeight:CGFloat { 2*contentInset+64+7+metadataHeight }
     var previewRect:NSRect {
         NSRect(x:contentInset,y:contentInset,width:max(0,bounds.width-2*contentInset),height:64)
     }
@@ -133,7 +139,7 @@ final class AppearanceAppThemeButton:NSButton {
         NSGraphicsContext.restoreGraphicsState()
         let outline=NSBezierPath(roundedRect:box.insetBy(dx:0.5,dy:0.5),xRadius:6.5,yRadius:6.5)
         NSColor(srgbRed:128/255,green:128/255,blue:128/255,alpha:0.22).setStroke();outline.lineWidth=1;outline.stroke()
-        let meta=NSRect(x:box.minX,y:box.maxY+7,width:box.width,height:17)
+        let meta=NSRect(x:box.minX,y:box.maxY+7,width:box.width,height:metadataHeight)
         let nameFont=NSFont.systemFont(ofSize:12,weight:.semibold),tagFont=NSFont.systemFont(ofSize:10)
         let tagWidth=min(meta.width,ceil((themeTag as NSString).size(withAttributes:[.font:tagFont]).width))
         let checkWidth:CGFloat=state == .on ? 17 : 0
@@ -143,9 +149,9 @@ final class AppearanceAppThemeButton:NSButton {
             let height=ceil((value as NSString).size(withAttributes:[.font:font]).height)
             (value as NSString).draw(in:NSRect(x:rect.minX,y:rect.midY-height/2,width:rect.width,height:height),withAttributes:[.font:font,.foregroundColor:color,.paragraphStyle:paragraph])
         }
-        text(skin.name,font:nameFont,color:current.count>1 ? current[1] : Theme.text.color,rect:NSRect(x:meta.minX,y:meta.minY,width:nameWidth,height:17))
+        text(skin.name,font:nameFont,color:current.count>1 ? current[1] : Theme.text.color,rect:NSRect(x:meta.minX,y:meta.minY,width:nameWidth,height:meta.height))
         if state == .on { hbIcon("check",size:13,tint:Theme.blue.color).draw(in:NSRect(x:meta.minX+nameWidth+4,y:meta.midY-6.5,width:13,height:13)) }
-        text(themeTag,font:tagFont,color:Theme.text3.color,rect:NSRect(x:meta.maxX-tagWidth,y:meta.minY,width:tagWidth,height:17))
+        text(themeTag,font:tagFont,color:Theme.text3.color,rect:NSRect(x:meta.maxX-tagWidth,y:meta.minY,width:tagWidth,height:meta.height))
     }
 }
 

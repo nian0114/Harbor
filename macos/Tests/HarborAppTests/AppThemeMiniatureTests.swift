@@ -82,12 +82,34 @@ final class AppThemeMiniatureTests: XCTestCase {
                                         styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false; window.contentView = card
         defer { window.close() }
-        for (scale,height,inset) in [(CGFloat(1),CGFloat(106),CGFloat(9)),(2,107,9.5),(1,106,9)] {
+        for (scale,height,inset) in [(CGFloat(1),CGFloat(106),CGFloat(9)),(2,106.5,9.5),(1,106,9)] {
             window.scale = scale; card.viewDidChangeBackingProperties()
             XCTAssertEqual(card.intrinsicContentSize.height,height)
             XCTAssertEqual(card.previewRect.height,64)
             XCTAssertEqual(card.previewRect.minX,inset)
             XCTAssertEqual(card.previewRect.width,360-2*inset)
+        }
+    }
+
+    func testBackingScaleChangeReflowsRetainedGridWithFractionalMetadataHeight() throws {
+        let window = BackingScaleWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),
+                                        styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let cards = AppTheme.all.map(AppearanceAppThemeButton.init(skin:))
+        let grid = AppearanceAppThemeGrid(buttons:cards)
+        grid.translatesAutoresizingMaskIntoConstraints = true
+        grid.frame = NSRect(x:20,y:20,width:1120,height:300)
+        window.contentView!.addSubview(grid)
+        let height = try XCTUnwrap(grid.constraints.first { $0.firstAttribute == .height && $0.secondItem == nil })
+        for (scale,rowHeight) in [(CGFloat(1),CGFloat(106)),(2,106.5),(1,106)] {
+            window.scale = scale
+            cards.forEach { $0.viewDidChangeBackingProperties() }
+            grid.layoutSubtreeIfNeeded()
+            XCTAssertEqual(height.constant,2*rowHeight+10)
+            XCTAssertTrue(zip(cards,grid.subviews).allSatisfy { $0 === $1 })
+            XCTAssertTrue(cards.allSatisfy { $0.frame.height == rowHeight })
+            XCTAssertEqual(cards[3].frame.minY,rowHeight+10)
         }
     }
 }
