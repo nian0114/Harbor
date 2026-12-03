@@ -177,21 +177,24 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         escape.frame = NSRect(x: width - 45, y: 15, width: 30, height: 20)
         layoutSingleLineField(escapeText, in: escape.bounds)
         layoutSingleLineField(search, in: NSRect(x: 46, y: 0, width: max(1, width - 103), height: searchBox.bounds.height))
-        quickTitle.frame = NSRect(x: x + 2, y: 156, width: width - 4, height: 15)
+        quickTitle.frame = NSRect(x: x + 2, y: 156, width: width - 4, height: 17)
         let cardWidth = (width - 20) / 3
-        for (index, button) in quick.enumerated() { button.frame = NSRect(x: x + CGFloat(index) * (cardWidth + 10), y: 183, width: cardWidth, height: 68) }
-        recentTitle.frame = NSRect(x: x + 2, y: 285, width: width - 4, height: 15)
+        let quickTop = quickTitle.frame.maxY + 12
+        let quickHeight = quick.map(\.rowHeight).max() ?? 69
+        for (index, button) in quick.enumerated() { button.frame = NSRect(x: x + CGFloat(index) * (cardWidth + 10), y: quickTop, width: cardWidth, height: quickHeight) }
+        recentTitle.frame = NSRect(x: x + 2, y: quickTop + quickHeight + 34, width: width - 4, height: 17)
+        let resultsTop = recentTitle.frame.maxY + 12
         let rowsHeight = rows.reduce(CGFloat(0)) { $0+$1.rowHeight }
-        recents.frame = NSRect(x: x, y: 312, width: width, height: rowsHeight+2)
+        recents.frame = NSRect(x: x, y: resultsTop, width: width, height: rowsHeight+2)
         var top = rowsHeight+1
         for row in rows {
             top -= row.rowHeight
             row.frame = NSRect(x:1,y:top,width:width-2,height:row.rowHeight)
         }
         let emptyHeight = empty?.naturalHeight ?? 0
-        empty?.frame = NSRect(x: x, y: 312, width: width, height: emptyHeight)
+        empty?.frame = NSRect(x: x, y: resultsTop, width: width, height: emptyHeight)
         document.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width,
-            height: max(scroll.contentSize.height, 312+(rows.isEmpty ? emptyHeight : rowsHeight+2)+48))
+            height: max(scroll.contentSize.height, resultsTop+(rows.isEmpty ? emptyHeight : rowsHeight+2)+48))
     }
 }
 
@@ -204,7 +207,7 @@ private final class NewTabCard: NSButton, TactileTarget {
     private let quick: Bool
     private var hovering = false
     private lazy var colorMotion = ControlColorMotion(in:self)
-    var rowHeight: CGFloat { quick ? 68 : separator ? 63 : 62 }
+    var rowHeight: CGFloat { quick ? 69 : separator ? 63 : 62 }
     override var isFlipped: Bool { false }
     init(title: String, subtitle: String, icon: String, quick: Bool) {
         heading = title; detail = subtitle; glyph = icon; self.quick = quick
@@ -226,7 +229,7 @@ private final class NewTabCard: NSButton, TactileTarget {
         layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:12,cornerHeight:12,transform:nil)
     }
     private func restyle(animated:Bool) {
-        let background = hovering && !quick ? (Theme.isDark ? Theme.dyn("rowHover") : Theme.RGBA(0xf6f9fc).color) : Theme.dyn("card")
+        let background = hovering && !quick ? Theme.dyn("rowHover") : Theme.dyn("card")
         colorMotion.set([background,hovering && quick ? Theme.c("accent-border").color : Theme.dyn("line")],animated:animated)
         if quick, let layer {
             let old = layer.presentation() ?? layer, from = old.shadowColor
@@ -279,14 +282,15 @@ private final class NewTabEmpty: NSView {
     private let heading = NSTextField(labelWithString:L("没有匹配的主机"))
     private let detail = NSTextField(labelWithString:L("试试 IP、用户名或主机分组"))
     override var isFlipped: Bool { true }
-    private var titleHeight:CGFloat { ceil(heading.intrinsicContentSize.height) }
-    private var detailHeight:CGFloat { ceil(detail.intrinsicContentSize.height) }
+    private var titleHeight:CGFloat { max(18,ceil(heading.intrinsicContentSize.height)) }
+    private var detailHeight:CGFloat { max(17,ceil(detail.intrinsicContentSize.height)) }
     var naturalHeight:CGFloat { 70+26+titleHeight+detailHeight+clear.paddedContentSize.height+30 }
     override init(frame:NSRect) {
         super.init(frame:frame)
         heading.font = .systemFont(ofSize:13,weight:.bold); heading.textColor = Theme.dyn("text2")
         detail.font = .systemFont(ofSize:12); detail.textColor = Theme.dyn("text3")
         heading.alignment = .center; detail.alignment = .center
+        clear.minimumContentHeight = 17
         clear.setAccessibilityIdentifier("new-tab-clear")
         [icon,heading,detail,clear].forEach { addSubview($0) }
     }
@@ -303,6 +307,6 @@ private final class NewTabEmpty: NSView {
     override func draw(_ dirtyRect:NSRect) {
         let border = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:13,yRadius:13)
         border.setLineDash([4,3],count:2,phase:0)
-        (Theme.isDark ? Theme.line.color : Theme.RGBA(0xcfd6df).color).setStroke(); border.stroke()
+        Theme.c("line-strong").color.setStroke(); border.stroke()
     }
 }

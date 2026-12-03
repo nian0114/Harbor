@@ -8,7 +8,7 @@ extension HBtn {
         let text=titleText.isEmpty ? NSSize.zero : (titleText as NSString).size(withAttributes: [.font:contentFont])
         let image=icon == nil ? 0 : contentIconSize
         let gap=image>0 && !titleText.isEmpty ? CGFloat(6) : 0
-        return NSSize(width: ceil(text.width)+image+gap+(sm ? 20 : 28),height: max(ceil(text.height),image)+(sm ? 10 : 16))
+        return NSSize(width: ceil(text.width)+image+gap+(sm ? 20 : 28),height: max(ceil(text.height),image,minimumContentHeight)+(sm ? 10 : 16))
     }
 }
 

@@ -115,6 +115,8 @@ final class HBtn: NSButton {
     private var hovered = false
     var usesMeasuredContent=false { didSet { needsDisplay=true;(cell as? NSButtonCell)?.highlightsBy=[] } }
     var contentFont: NSFont { .systemFont(ofSize: sm ? 12 : 13,weight: .medium) }
+    /// Opt in when a page requires a taller CSS line box than native glyphs.
+    var minimumContentHeight: CGFloat = 0
     var contentIconSize: CGFloat { iconSizeOverride ?? (sm ? IconMetrics.small : IconMetrics.regular) }
     override var isEnabled: Bool {
         didSet { alphaValue = isEnabled ? 1 : 0.45 }
