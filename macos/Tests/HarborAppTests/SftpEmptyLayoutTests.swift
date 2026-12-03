@@ -36,6 +36,13 @@ final class SftpEmptyLayoutTests: XCTestCase {
                 XCTAssertEqual(hint.font?.pointSize, 11.5)
                 // The footer has 8pt above and 12pt below its 16pt line.
                 XCTAssertEqual(text.midY, picker.bounds.height-20, accuracy: 1)
+                let icon = try XCTUnwrap(hint.superview?.subviews.compactMap { $0 as? NSImageView }.first)
+                let iconRect = picker.convert(icon.bounds,from:icon)
+                let textRect = picker.convert(hint.alignmentRect(forFrame:hint.frame),from:hint.superview)
+                XCTAssertEqual(iconRect.size,NSSize(width:13,height:13))
+                XCTAssertEqual(iconRect.minX,16)
+                XCTAssertEqual(textRect.minX-iconRect.maxX,6)
+                XCTAssertEqual(iconRect.midY,textRect.midY,accuracy:0.01)
                 let local = try XCTUnwrap(descendants(view).compactMap { $0 as? NSButton }.first {
                     $0.accessibilityIdentifier() == "sftp-local-\(side)" })
                 XCTAssertNotNil(local.target); XCTAssertNotNil(local.action)

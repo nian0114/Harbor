@@ -163,6 +163,7 @@ final class SftpPickerScrollChromeTests: XCTestCase {
             let clear = try XCTUnwrap(descendants(empty).first { $0.accessibilityIdentifier() == "sftp-picker-empty-clear-0" })
             XCTAssertEqual(clear.frame.height, 27)
             XCTAssertEqual(outline.strokeColor, skin.color("line-strong").color.cgColor)
+            XCTAssertEqual(outline.lineDashPattern,[3,2],"Match the browser's1pt dashed empty-state edge")
             XCTAssertEqual(hint.superview?.layer?.backgroundColor, skin.color("surface-2").color.cgColor)
             XCTAssertEqual(counter.frame.height, 17)
             XCTAssertEqual(counter.frame.midY, picker.searchBox.bounds.midY)

@@ -68,7 +68,7 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         emptyDetail.font = .systemFont(ofSize: 11.5); emptyDetail.hbText = "text3"; emptyDetail.alignment = .center
         emptyIcon.image = hbIcon("search", size: 13, tint: Theme.dyn("text3"))
         empty.wantsLayer = true; emptyOutline.fillColor = nil; emptyOutline.lineWidth = 1
-        emptyOutline.lineDashPattern = [4,3]; empty.layer?.addSublayer(emptyOutline)
+        emptyOutline.lineDashPattern = [3,2]; empty.layer?.addSublayer(emptyOutline)
         empty.layer?.hbBgResolver = { [weak self] in
             self?.emptyOutline.strokeColor = Theme.c("line-strong").color.cgColor
             return NSColor.clear.cgColor
@@ -84,7 +84,7 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         hint.setAccessibilityIdentifier("sftp-selection-hint-\(side)")
         hintBox.wantsLayer = true
         hintBox.layer?.hbBg = "subtle"
-        hintIcon.image = hbIcon("info", size: 14, tint: Theme.dyn("text3"))
+        hintIcon.image = hbIcon("info", size: 13, tint: Theme.dyn("text3"))
         hintLine.wantsLayer = true; hintLine.layer?.hbBg = "line"
         hintBox.addSubview(hintIcon); hintBox.addSubview(hint); hintBox.addSubview(hintLine)
         reload()
@@ -136,8 +136,8 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         let footerHeight: CGFloat = 37
         hintBox.frame = NSRect(x: 0, y: max(119, bounds.height-footerHeight), width: bounds.width, height: footerHeight)
         hintLine.frame = NSRect(x:0,y:footerHeight-1,width:bounds.width,height:1)
-        hintIcon.frame = NSRect(x: 16, y: 13, width: 14, height: 14)
-        layoutSingleLineField(hint, in: NSRect(x: 36, y: 12, width: max(0, bounds.width-52), height: 16))
+        hintIcon.frame = NSRect(x: 16, y: 13.5, width: 13, height: 13)
+        layoutSingleLineField(hint, in: NSRect(x: 35, y: 12, width: max(0, bounds.width-51), height: 16))
         scroll.frame = NSRect(x: 0, y: 119, width: bounds.width, height: max(0, hintBox.frame.minY-119))
         scroll.tile()
         let width = scroll.contentSize.width
