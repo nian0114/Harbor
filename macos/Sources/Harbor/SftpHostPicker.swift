@@ -130,9 +130,11 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         layoutSingleLineField(heading, in: NSRect(x: 56, y: 0, width: max(0, bounds.width-72), height: 54))
         searchBox.frame = NSRect(x: 0, y: 54, width: bounds.width, height: 40)
         columns.frame = NSRect(x: 0, y: 94, width: bounds.width, height: 25)
-        layoutSingleLineField(hostLabel, in: NSRect(x: 16, y: 0, width: 100, height: 25))
+        // The columns' CSS line box has 6pt above and 5pt below it. This
+        // unflipped container measures its line's origin from the bottom.
+        layoutSingleLineField(hostLabel, in: NSRect(x: 16, y: 5, width: 100, height: 14))
         let groupWidth = groupLabel.intrinsicContentSize.width
-        layoutSingleLineField(groupLabel, in: NSRect(x: bounds.width-38-groupWidth, y: 0, width: groupWidth, height: 25))
+        layoutSingleLineField(groupLabel, in: NSRect(x: bounds.width-38-groupWidth, y: 5, width: groupWidth, height: 14))
         let footerHeight: CGFloat = 37
         hintBox.frame = NSRect(x: 0, y: max(119, bounds.height-footerHeight), width: bounds.width, height: footerHeight)
         hintLine.frame = NSRect(x:0,y:footerHeight-1,width:bounds.width,height:1)
@@ -187,15 +189,25 @@ final class SftpPickerSearch: ModalFieldBox {
         line.layer?.hbBg = isInputFocused ? "blue" : "line"
         icon.image = hbIcon("search",size:18,tint:Theme.dyn(isInputFocused ? "blue" : "text3"))
         line.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 1)
-        icon.frame = NSRect(x: 16, y: 11, width: 18, height: 18)
+        // Exclude the bottom 1pt rule when centering the search contents.
+        // This wrapper is unflipped, so its content begins above y=1.
+        let content = NSRect(x:0,y:1,width:bounds.width,height:max(0,bounds.height-1))
+        icon.frame = NSRect(x: 16, y: content.midY-9, width: 18, height: 18)
         let trailing: CGFloat = clear.isHidden ? 16 : 46
-        let width = count.intrinsicContentSize.width+16
+        let width = count.attributedStringValue.size().width+16
         // The 11.5pt CSS counter has a 13pt line box and 2pt vertical padding.
         let countHeight: CGFloat = 17
-        countBox.frame = NSRect(x: bounds.width-trailing-width, y: (bounds.height-countHeight)/2, width: width, height: countHeight)
+        countBox.frame = NSRect(x: bounds.width-trailing-width, y: content.midY-countHeight/2, width: width, height: countHeight)
         layoutSingleLineField(count, in: countBox.bounds)
-        clear.frame = NSRect(x: bounds.width-38, y: 9, width: 22, height: 22)
-        if let entry { layoutSingleLineField(entry, in: NSRect(x: 42, y: 0, width: max(0,countBox.frame.minX-50), height: bounds.height)) }
+        clear.frame = NSRect(x: bounds.width-38, y: content.midY-11, width: 22, height: 22)
+        if let entry {
+            layoutSingleLineField(entry,in:NSRect(x:42,y:content.minY,width:max(0,countBox.frame.minX-50),height:content.height))
+            // At 1x AppKit expands a fractional field-editor frame to whole
+            // backing pixels. Align both edges to avoid a text baseline jump.
+            let aligned = backingAlignedRect(entry.frame,options:.alignAllEdgesNearest)
+            entry.frame.origin.y = aligned.minY
+            entry.frame.size.height = aligned.height
+        }
     }
 }
 
@@ -233,7 +245,7 @@ private final class SftpPickerSlot: NSView {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5,dy: 0.5), xRadius: 8,yRadius: 8)
         path.fill(); Theme.c("line-strong").color.setStroke()
         path.setLineDash([3,2],count:2,phase:0); path.stroke()
-        hbIcon("plus",size:16,tint:Theme.dyn("text3")).draw(in: bounds.insetBy(dx:7,dy:7))
+        hbIcon("plus",size:13,tint:Theme.dyn("text3")).draw(in:NSRect(x:(bounds.width-13)/2,y:(bounds.height-13)/2,width:13,height:13))
     }
 }
 
