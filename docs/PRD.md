@@ -562,6 +562,8 @@
 
 **状态文字与弱底**：成功Pill/隧道Tag/账号成功状态/E2EE锁图标使用 `green-text`，错误Pill/连接失败提示/危险按钮与菜单及删除Hover使用 `red-text`，不以基础green/red替代文字对比色；在线/错误节点等实心状态图形仍使用基础色。关闭Pill与认证分段底色为 `surface-3`，TOFU指纹框为 `surface-2`；E2EE提示条用 `green-soft → accent-soft` 渐变及1px `green-border`。六套皮肤均遵守这些角色，亮色切到另一亮色也须即时刷新现有控件。后文历史浅色常量示例不得覆盖这些现行语义角色。
 
+状态Pill保持11.5px/600字体、上下3px/左右9px内距；使用实际回退字体的行盒，当前默认Latin为13px行盒/19px总高，中文为16px行盒/22px总高，不因字号相同统一固定总高。6px圆点与文字间5px，二者沿徽标中线对齐，圆角20px按实际高度限制为胶囊。状态或语言更新后重新测量，保留原字号、水平内距、颜色角色和可访问文字；原生标签不能因基准英文字体的较小行高而压缩中文徽标。
+
 **SSH认证输入的换肤与焦点**：认证分段闲置文字text2、Hover文字text、选中blue/card；SSH浮动框caption常态text3、错误未聚焦red-text、聚焦blue（聚焦规则优先于重试错误规则）；其外环为3px `accent-ring`，普通描边为1.5px `line-strong`，密码眼睛Hover使用 `hover-bg`/text。
 
 **SSH连接装饰语义色**：已完成/活动/脉冲节点和分体按钮阴影接当前 `accent-glow`，不额外乘旧透明度；节点静态外晕为 `accent-ring`，扩散圈与旋转右弧为 `accent-border`，失败底轨/3px外晕为 `red-soft`。分体按钮阴影为0/1px/CSS blur3px（macOS Gaussian1.5pt）。换肤重绘现有节点和分体按钮，保留节点身份、实际连接进度、850ms旋转、1500ms扩散及280ms/45ms逐节点失败时序。
