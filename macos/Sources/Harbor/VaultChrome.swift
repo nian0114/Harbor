@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// 原型 Vault 页共享构件：.toolbar / .field / .btn-split / .table 卡片 /
@@ -336,6 +337,7 @@ final class VPill: NSView {
     private let dot = NSView()
     private let label = NSTextField(labelWithString: "")
     private let hasDot: Bool
+    private var lineBoxHeight: CGFloat = 0
     private static func colors(_ kind: Kind) -> (String, String) {
         switch kind {
         case .on: return ("greenPillBg", "greenPillFg")
@@ -355,39 +357,56 @@ final class VPill: NSView {
         label.stringValue = text
         label.font = .systemFont(ofSize: 11.5, weight: .semibold)
         label.hbText = fg
-        let stack = NSStackView()
-        stack.orientation = .horizontal
-        stack.spacing = 5
-        stack.edgeInsets = NSEdgeInsets(top: 3, left: 9,
-                                        bottom: 3, right: 9)
-        stack.translatesAutoresizingMaskIntoConstraints = false
         if hasDot {
             dot.wantsLayer = true
             dot.layer?.cornerRadius = 3
             dot.layer?.hbBg = fg
-            dot.translatesAutoresizingMaskIntoConstraints = false
-            dot.widthAnchor.constraint(equalToConstant: 6).isActive = true
-            dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
-            stack.addArrangedSubview(dot)
+            addSubview(dot)
         }
-        stack.addArrangedSubview(label)
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        addSubview(label)
+        measureLineBox()
     }
     required init?(coder: NSCoder) { fatalError() }
     override var intrinsicContentSize: NSSize {
         let size = label.intrinsicContentSize
         return NSSize(width: ceil(size.width) + (hasDot ? 29 : 18),
-                      height: ceil(size.height) + 6)
+                      height: max(hasDot ? 6 : 0, lineBoxHeight) + 6)
+    }
+    private func measureLineBox() {
+        let font = label.font ?? .systemFont(ofSize: 11.5, weight: .semibold)
+        let line = CTLineCreateWithAttributedString(label.attributedStringValue)
+        var height = font.ascender.rounded() + (-font.descender).rounded()
+        // The abstract system font reports SF's compact metrics even for its
+        // PingFang fallback. Use each shaped run's actual Windows line metrics,
+        // rounding ascent/descent separately as the browser's normal line box
+        // does. This preserves 13pt Latin and 16pt CJK boxes at 11.5pt.
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let value = attributes[kCTFontAttributeName] else { continue }
+            let runFont = value as! CTFont
+            guard let table = CTFontCopyTable(runFont, CTFontTableTag(kCTFontTableOS2), []) else { continue }
+            let bytes = table as Data
+            let units = CGFloat(CTFontGetUnitsPerEm(runFont))
+            guard bytes.count >= 78, units > 0 else { continue }
+            func metric(_ offset: Int) -> CGFloat {
+                CGFloat(Int(bytes[offset]) << 8 | Int(bytes[offset + 1])) * CTFontGetSize(runFont) / units
+            }
+            height = max(height, metric(74).rounded() + metric(76).rounded())
+        }
+        lineBoxHeight = height
+        invalidateIntrinsicContentSize(); needsLayout = true
+    }
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = min(20, bounds.height / 2)
+        if hasDot { dot.frame = NSRect(x: 9, y: bounds.midY - 3, width: 6, height: 6) }
+        let x: CGFloat = hasDot ? 20 : 9
+        layoutSingleLineField(label, in: NSRect(x: x, y: 3,
+            width: max(0, bounds.width - x - 9), height: max(0, bounds.height - 6)))
     }
     func setText(_ t: String, kind: Kind) {
         label.stringValue = t
-        invalidateIntrinsicContentSize()
+        measureLineBox()
         let (bg, fg) = Self.colors(kind)
         layer?.hbBg = bg
         label.hbText = fg
