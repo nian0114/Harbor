@@ -34,6 +34,42 @@ final class SwitchMotionTests: XCTestCase {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
         return window
     }
+    func testSkinShadowsStayNeutralAndFocusOwnsTheTrackBorder() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 80)); root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor.white.cgColor
+        let owner = NSView(frame: NSRect(x: 56, y: 29, width: 38, height: 22)); owner.wantsLayer = true; root.addSubview(owner)
+        let motion = SwitchMotion(in: owner, reduceMotion: { true })
+        let window = NSWindow(contentRect: root.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = root; window.orderFrontRegardless()
+        defer { window.close() }
+        let (track, knob) = try layers(owner), contact = try XCTUnwrap(knob.sublayers?.first)
+        let inset = try XCTUnwrap(track.sublayers?.first as? CAGradientLayer)
+        func expect(_ color: CGColor?, _ expected: [Double], file: StaticString = #filePath, line: UInt = #line) {
+            let actual = rgb(color) + [Double(color?.alpha ?? -1)]
+            XCTAssertEqual(actual.count, 4, file: file, line: line)
+            for (a,b) in zip(actual,expected) { XCTAssertEqual(a,b,accuracy:0.000001,file:file,line:line) }
+        }
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            for on in [false, true] {
+                for focused in [false, true] {
+                    motion.update(on:on,focused:focused,animated:false)
+                    expect(knob.shadowColor,[0,0,0,0.24]); expect(contact.shadowColor,[0,0,0,0.12])
+                    let border = skin.color("accent-border")
+                    expect(track.borderColor,focused ? [Double(border.r),Double(border.g),Double(border.b),Double(border.a)] : [0,0,0,on ? 0.12 : 0.06])
+                    if !focused { expect((inset.colors as? [CGColor])?.first,on ? [1,1,1,0.24] : [0,0,0,0.14]) }
+                }
+            }
+        }
+        // Outside the track, a black thumb shadow on white must remain gray.
+        motion.update(on:false,animated:false)
+        let bitmap = try XCTUnwrap(UICaptureBitmap(width:160,height:80)); bitmap.paint(root,in:root.bounds)
+        let image = try XCTUnwrap(NSBitmapImageRep(data:try XCTUnwrap(bitmap.png)))
+        var pixel = [Int](repeating:0,count:4); image.getPixel(&pixel,atX:62,y:50)
+        XCTAssertLessThan(pixel[0],255); XCTAssertEqual(pixel[0],pixel[1]); XCTAssertEqual(pixel[1],pixel[2])
+    }
     func testTrackAndThumbUseIndependentPrototypeDurationsAndCurves() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let control = VSwitch(frame:.zero); let window = mount(control); defer { window.close() }
