@@ -130,7 +130,10 @@ final class TactileFeedback {
         guard let layer = owner?.layer else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for key in layer.animationKeys() ?? [] where key.hasPrefix("harbor-tactile") { layer.removeAnimation(forKey:key) }
-        layer.transform = CATransform3DIdentity; layer.filters = nil
+        // A host-drop target keeps its semantic scale when settings clear
+        // transient press feedback; it is not a stale mouse-down transform.
+        layer.transform = ViewEntrance.transform(for: layer, scale: (owner as? HostGroupChip)?.hostDropScale ?? 1)
+        layer.filters = nil
         if style == .hostCard || style == .snippetCard, let owner { vApplySurfaceShadow(owner) }
         CATransaction.commit()
     }
@@ -141,7 +144,7 @@ final class TactileFeedback {
         guard (owner as? NSControl)?.isEnabled != false,owner.window?.isVisible == true,!owner.isHiddenOrHasHiddenAncestor else { finish(); return }
         let current = layer.presentation()?.transform ?? layer.transform
         updateShadow()
-        let scale:CGFloat = pressed ? style.scale : 1
+        let scale:CGFloat = pressed ? style.scale : (owner as? HostGroupChip)?.hostDropScale ?? 1
         let y:CGFloat = pressed ? style.down : hovered ? style.lift : 0
         let final = ViewEntrance.transform(for:layer,scale:scale,offset:CGPoint(x:0,y:owner.isFlipped ? y : -y))
         CATransaction.begin(); CATransaction.setDisableActions(true)
