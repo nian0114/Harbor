@@ -7331,6 +7331,10 @@ msgstr "Connected, but the host was not saved. Try again in host settings."
 msgid "请通过电话 / 控制台等带外渠道核对指纹后再信任，防止中间人攻击。"
 msgstr "Verify the fingerprint through an out-of-band channel such as a phone call or console before trusting it, to prevent man-in-the-middle attacks."
 
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "是否将此主机添加到已知主机列表？"
+msgstr "Do you want to add it to the list of known hosts?"
+
 msgid "请选择认证方式"
 msgstr "Choose an authentication method"
 

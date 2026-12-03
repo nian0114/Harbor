@@ -43,6 +43,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let remoteSettingsButton = SSHFlowButton(L("显示与转发"))
     private let trustTitle = NSTextField(labelWithString:"")
     private let trustDesc = NSTextField(wrappingLabelWithString:"")
+    private let trustConfirmation = NSTextField(wrappingLabelWithString:"")
     private let fingerprintBox = NSView()
     private(set) var authAttempt = 0
     private var passwordAnswers = 0
@@ -126,12 +127,19 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         splitMenu.addSubview(continueButton); splitMenu.isHidden = true
         trustTitle.font = .systemFont(ofSize:15,weight:.bold); trustTitle.hbText = "text"
         trustDesc.font = .systemFont(ofSize:12.5); trustDesc.hbText = "text2"
+        trustConfirmation.font = .systemFont(ofSize:12.5); trustConfirmation.hbText = "text2"
+        let confirmationParagraph = NSMutableParagraphStyle()
+        confirmationParagraph.minimumLineHeight = 20.625; confirmationParagraph.maximumLineHeight = 20.625
+        confirmationParagraph.lineBreakMode = .byWordWrapping
+        trustConfirmation.attributedStringValue = NSAttributedString(string:L("是否将此主机添加到已知主机列表？"),attributes:[
+            .font:NSFont.systemFont(ofSize:12.5), .foregroundColor:Theme.dyn("text2"), .paragraphStyle:confirmationParagraph])
+        trustConfirmation.setAccessibilityIdentifier("ssh-onboarding-trust-confirmation")
         trustText.font = .monospacedSystemFont(ofSize:12,weight:.regular); trustText.hbText = "text"; trustText.isSelectable = true
         fingerprintBox.wantsLayer = true; fingerprintBox.layer?.cornerRadius = 8
         fingerprintBox.layer?.hbBg = "subtle"
         fingerprintBox.layer?.borderWidth = 1; fingerprintBox.layer?.hbBorder = "line"
         fingerprintBox.addSubview(trustText)
-        [trustTitle,trustDesc,fingerprintBox].forEach { trustBox.addSubview($0) }
+        [trustTitle,trustDesc,fingerprintBox,trustConfirmation].forEach { trustBox.addSubview($0) }
         errorLabel.font = .systemFont(ofSize:13.5,weight:.semibold); errorLabel.hbText = "pillErrFg"
         detailsLabel.font = .systemFont(ofSize:11); detailsLabel.hbText = "text3"; detailsLabel.isSelectable = true
         logBox.wantsLayer = true; logBox.layer?.cornerRadius = 10; logBox.layer?.hbBg = "subtle"
@@ -530,6 +538,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         continueButton.text = preferNoSave ? L("继续并保存") : L("仅本次继续")
         moreButton.isHidden = secret; divider.isHidden = secret
         trustBox.isHidden = phase != .hostKey
+        trustConfirmation.isHidden = phase != .hostKey || changedKey
         trustButton.isHidden = phase != .hostKey || changedKey; trustOnce.isHidden = trustButton.isHidden
         restartButton.isHidden = phase != .failed
         remoteSettingsButton.isHidden = !isRemote || phase != .failed
@@ -569,12 +578,15 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             let descHeight = textHeight(trustDesc,width:column)
             let fpHeight = textHeight(trustText,width:column-22)
             let titleHeight = ceil(trustTitle.intrinsicContentSize.height)
-            let height = titleHeight+9+descHeight+8+fpHeight+16
+            let confirmationHeight = trustConfirmation.isHidden ? 0 : textHeight(trustConfirmation,width:column)
+            let fingerprintY = trustConfirmation.isHidden ? 0 : confirmationHeight+9
+            let height = titleHeight+9+descHeight+8+fpHeight+16+fingerprintY
             trustBox.frame = NSRect(x:0,y:bottom+22,width:column,height:height)
             trustTitle.frame = trustTitle.frame(forAlignmentRect:NSRect(x:0,y:height-titleHeight,width:column,height:titleHeight))
-            trustDesc.frame = trustDesc.frame(forAlignmentRect:NSRect(x:0,y:fpHeight+24,width:column,height:descHeight))
-            fingerprintBox.frame = NSRect(x:0,y:0,width:column,height:fpHeight+16)
+            trustDesc.frame = trustDesc.frame(forAlignmentRect:NSRect(x:0,y:fingerprintY+fpHeight+24,width:column,height:descHeight))
+            fingerprintBox.frame = NSRect(x:0,y:fingerprintY,width:column,height:fpHeight+16)
             trustText.frame = trustText.frame(forAlignmentRect:NSRect(x:11,y:8,width:column-22,height:fpHeight))
+            trustConfirmation.frame = trustConfirmation.frame(forAlignmentRect:NSRect(x:0,y:0,width:column,height:confirmationHeight))
             bottom = trustBox.frame.maxY
         }
         if phase == .failed && !errorLabel.isHidden {
