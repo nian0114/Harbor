@@ -16,21 +16,22 @@ extension MainWindow {
     func beginPaneDrag(from workspace:Workspace,id:UUID) {
         guard workspace.paneCount>1,tabs.contains(where:{ ($0 as? WsTab)?.ws === workspace }),
               let source = workspace.pages[id]?.view.superview as? WorkspacePaneView else { return }
-        paneDragFeedback.begin(source:source);dockCancelled = false
+        paneDragFeedback.begin(source:source);workspaceDragCursor.begin(in:self);dockCancelled = false
     }
     func cancelDocking() {
-        dockCancelled = true;paneDragFeedback.clear();tabDragGhost.removeFromSuperview()
+        dockCancelled = true;workspaceDragCursor.clear();paneDragFeedback.clear();tabDragGhost.removeFromSuperview()
         (strip.superview as? WindowChromeBar)?.setPaneDropActive(false)
         strip.cancelDragTracking();dockPreview.removeFromSuperview()
     }
 
     func dragPane(from workspace:Workspace,id:UUID,event:NSEvent,ended:Bool) {
         let chrome = strip.superview as? WindowChromeBar
-        defer { if ended { chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false } }
+        defer { if ended { workspaceDragCursor.clear();chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled, workspace.paneCount > 1,
               tabs.contains(where: { ($0 as? WsTab)?.ws === workspace }),let leaf = workspace.pages[id] else {
-            chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();return
+            workspaceDragCursor.clear();chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();return
         }
+        if !ended { workspaceDragCursor.update() }
         let point=event.locationInWindow,detachReady = chrome?.acceptsPaneDetach(at:event.locationInWindow) == true
         if !ended { chrome?.setPaneDropActive(detachReady) }
         var hint = WorkspaceDragGhost.Hint.move
@@ -57,12 +58,12 @@ extension MainWindow {
     }
     /// True consumes a valid merge target; false leaves ordinary tab reorder available.
     func dragTerminalTab(_ id:UUID,event:NSEvent,ended:Bool) -> Bool {
-        defer { if ended { strip.setTerminalMergeTarget(nil);strip.setTerminalDragSource(nil);tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
+        defer { if ended { workspaceDragCursor.clear();strip.setTerminalMergeTarget(nil);strip.setTerminalDragSource(nil);tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled,canDragTerminalTab(id),let source=tabs.first(where: { $0.id == id }) as? WsTab else {
-            strip.setTerminalMergeTarget(nil);strip.setTerminalDragSource(nil)
+            workspaceDragCursor.clear();strip.setTerminalMergeTarget(nil);strip.setTerminalDragSource(nil)
             tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();return false
         }
-        if !ended { strip.setTerminalDragSource(id) }
+        if !ended { strip.setTerminalDragSource(id);workspaceDragCursor.begin(in:self) }
         let point=event.locationInWindow
         var hint = WorkspaceDragGhost.Hint.tabMove
         defer {

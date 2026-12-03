@@ -8,7 +8,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     let dockPreview = WorkspaceDockPreview()
     let paneDragFeedback = WorkspacePaneDragFeedback()
     let tabDragGhost = WorkspaceDragGhost(frame:.zero)
-    var hasWorkspaceDragFeedback:Bool { paneDragFeedback.isActive || tabDragGhost.superview != nil }
+    let workspaceDragCursor = WorkspaceDragCursor()
+    var hasWorkspaceDragFeedback:Bool { paneDragFeedback.isActive || tabDragGhost.superview != nil || workspaceDragCursor.isActive }
     var dockCancelled = false
     let vaultTab = VaultTab()
     let sftpTab = SFTPTab()
