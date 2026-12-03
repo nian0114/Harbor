@@ -8,6 +8,7 @@ import HarborKit
 final class TabStrip: NSView {
     var tabs: [TermTab] = [] { didSet {
         if let dragID,!tabs.contains(where:{ $0.id == dragID }) { cancelDrag() }
+        validateTerminalDragSource()
         revealSelected()
     } }
     var selected = 0 { didSet { revealSelected() } }
@@ -25,9 +26,29 @@ final class TabStrip: NSView {
     private var dragID: UUID?
     private var dragStart:NSPoint?
     private var dragged = false
-    func cancelDragTracking() { dragID = nil;dragStart = nil;dragged = false }
+    private(set) var terminalDragSource:UUID?
+    func setTerminalDragSource(_ id:UUID?) {
+        let next = id.flatMap { value in tabs.contains(where:{ $0.id == value }) ? value : nil }
+        guard terminalDragSource != next else { return }
+        let previous = terminalDragSource;terminalDragSource = next
+        for id in [previous,next].compactMap({ $0 }) {
+            if let cell = cells[id] { applyDragOpacity(cell,id:id) }
+        }
+    }
+    private func applyDragOpacity(_ cell:TabCell,id:UUID) {
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        cell.layer?.removeAnimation(forKey:"opacity")
+        cell.alphaValue = terminalDragSource == id ? 0.45 : 1
+        CATransaction.commit()
+    }
+    private func validateTerminalDragSource() {
+        guard let id = terminalDragSource else { return }
+        if !tabs.contains(where:{ $0.id == id }) { cancelDrag();return }
+        if let window = window as? MainWindow,!window.canDragTerminalTab(id) { window.cancelDocking() }
+    }
+    func cancelDragTracking() { dragID = nil;dragStart = nil;dragged = false;setTerminalDragSource(nil) }
     private func cancelDrag() {
-        if dragID != nil { (window as? MainWindow)?.cancelDocking() }
+        if dragID != nil || terminalDragSource != nil { (window as? MainWindow)?.cancelDocking() }
         cancelDragTracking()
     }
     override var isHidden:Bool { didSet { if isHidden { cancelDrag() } } }
@@ -122,7 +143,7 @@ final class TabStrip: NSView {
         if hit === self || hit === pinned || hit === scrolling { return nil }
         return hit
     }
-    func reloadMetadata() { revealSelected() }
+    func reloadMetadata() { validateTerminalDragSource();revealSelected() }
     private func revealSelected() {
         scrollOffset = geometry.offsetRevealing(selected)
         animateLayout = true; needsLayout = true; needsDisplay = true
@@ -152,9 +173,13 @@ final class TabStrip: NSView {
                 let target = g.rects[index].offsetBy(dx: -parent.frame.minX, dy: 0)
                 cell.isHidden = !target.intersects(parent.bounds)
                 if animate {
-                    if entering.contains(tab.id) { cell.frame = NSRect(x: target.minX-6, y: target.minY, width: 0, height: target.height); cell.alphaValue = 0 }
-                    cell.animator().frame = target; cell.animator().alphaValue = 1
-                } else { cell.frame = target; cell.alphaValue = 1 }
+                    if entering.contains(tab.id) { cell.frame = NSRect(x: target.minX-6, y: target.minY, width: 0, height: target.height);if terminalDragSource != tab.id { cell.alphaValue = 0 } }
+                    cell.animator().frame = target
+                    if terminalDragSource == tab.id { applyDragOpacity(cell,id:tab.id) } else { cell.animator().alphaValue = 1 }
+                } else {
+                    cell.frame = target
+                    if terminalDragSource == tab.id { applyDragOpacity(cell,id:tab.id) } else { cell.alphaValue = 1 }
+                }
                 cell.needsLayout = true; cell.needsDisplay = true
             }
         }
@@ -329,7 +354,7 @@ final class TabCell: NSButton, TactileTarget {
         layer?.masksToBounds = false
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         setAccessibilityIdentifier("tab-" + tab.id.uuidString)
-        addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+        addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect,.enabledDuringMouseDrag],owner:self,userInfo:nil))
     }
     required init?(coder: NSCoder) { nil }
     @objc private func activate() { strip?.select(tab.id) }
