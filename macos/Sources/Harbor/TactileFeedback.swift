@@ -7,13 +7,13 @@ import CoreImage
 protocol TactileTarget: NSView { var tactileStyle: TactileStyle { get } }
 extension TactileTarget { var tactileStyle:TactileStyle { .button } }
 enum TactileStyle {
-    case button, primary, navigation, icon, tabAction, hostCard, snippetCard, card, target, row
+    case button, primary, navigation, icon, tabAction, paneAction, hostCard, snippetCard, card, target, row
     var scale:CGFloat {
         switch self { case .button:return 0.962; case .primary:return 0.968; case .navigation:return 0.976
-        case .icon,.tabAction:return 0.9; case .hostCard,.card,.target:return 0.986; case .snippetCard:return 0.988; case .row:return 0.984 }
+        case .paneAction:return 0.88; case .icon,.tabAction:return 0.9; case .hostCard,.card,.target:return 0.986; case .snippetCard:return 0.988; case .row:return 0.984 }
     }
-    var pressDuration:Double { self == .tabAction ? 0.12 : self == .icon || self == .row ? 0.06 : isCard ? 0.07 : 0.065 }
-    var releaseDuration:Double { self == .tabAction ? 0.12 : isCard || self == .row ? 0.24 : 0.22 }
+    var pressDuration:Double { self == .paneAction ? 0.14 : self == .tabAction ? 0.12 : self == .icon || self == .row ? 0.06 : isCard ? 0.07 : 0.065 }
+    var releaseDuration:Double { self == .paneAction ? 0.14 : self == .tabAction ? 0.12 : isCard || self == .row ? 0.24 : 0.22 }
     var isCard:Bool { self == .card || self == .hostCard || self == .snippetCard || self == .target }
     var lift:CGFloat { self == .hostCard ? -1.5 : self == .snippetCard || self == .card ? -1 : 0 }
     var down:CGFloat { self == .button || self == .primary || isCard ? 0.5 : 0 }
@@ -155,7 +155,7 @@ final class TactileFeedback {
         } else { layer.filters = nil }
         let motion = CABasicAnimation(keyPath:"transform"); motion.fromValue = current; motion.toValue = final
         motion.duration = pressed ? style.pressDuration : style.releaseDuration
-        motion.timingFunction = style == .tabAction ? CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+        motion.timingFunction = style == .tabAction || style == .paneAction ? CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
             : pressed ? CAMediaTimingFunction(controlPoints:0.2,0,0.4,1) : CAMediaTimingFunction(controlPoints:0.34,style.isCard || style == .row ? 1.36 : 1.42,0.64,1)
         if ViewEntrance.reduceMotion { layer.removeAnimation(forKey:"harbor-tactile-transform") }
         else { ViewEntrance.add(motion,to:layer,key:"harbor-tactile-transform") }

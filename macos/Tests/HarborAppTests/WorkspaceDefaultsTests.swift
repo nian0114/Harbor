@@ -45,15 +45,24 @@ final class WorkspaceDefaultsTests: XCTestCase {
         workspace.view.frame = window.contentView!.bounds
         workspace.view.autoresizingMask = [.width, .height]
         window.contentView!.addSubview(workspace.view)
-        func checkInsets(_ expected: CGFloat) {
+        func checkInsets(_ expectedRootInset: CGFloat) {
             workspace.layoutNow()
             for leaf in workspace.leavesList {
                 let box = leaf.view.superview!, margin = box.superview!
-                XCTAssertEqual(box.frame.minX, expected, accuracy: 0.1)
-                XCTAssertEqual(box.frame.minY, expected, accuracy: 0.1)
-                XCTAssertEqual(margin.bounds.width - box.frame.maxX, expected, accuracy: 0.1)
-                XCTAssertEqual(margin.bounds.height - box.frame.maxY, expected, accuracy: 0.1)
+                XCTAssertEqual(box.frame.minX, 0, accuracy: 0.1)
+                XCTAssertEqual(box.frame.minY, 0, accuracy: 0.1)
+                XCTAssertEqual(margin.bounds.width - box.frame.maxX, 0, accuracy: 0.1)
+                XCTAssertEqual(margin.bounds.height - box.frame.maxY, 0, accuracy: 0.1)
             }
+            // The current layout puts6pt padding around the tree, not each
+            // leaf; per-leaf6pt margins would recreate a12pt inner gap.
+            if let tree = descendants(workspace.view).compactMap({ $0 as? NSSplitView }).first,
+               let parent = tree.superview {
+                XCTAssertEqual(tree.frame.minX,expectedRootInset,accuracy:0.1)
+                XCTAssertEqual(tree.frame.minY,expectedRootInset,accuracy:0.1)
+                XCTAssertEqual(parent.bounds.width-tree.frame.maxX,expectedRootInset,accuracy:0.1)
+                XCTAssertEqual(parent.bounds.height-tree.frame.maxY,expectedRootInset,accuracy:0.1)
+            } else { XCTAssertEqual(expectedRootInset,0) }
         }
         checkInsets(0)
         workspace.addPane(CloneLeaf(title: "two", view: NSView()))
@@ -61,7 +70,7 @@ final class WorkspaceDefaultsTests: XCTestCase {
         workspace.toggleFocusMode(); workspace.toggleFocusMode()
         window.setContentSize(NSSize(width: 1100, height: 700))
         checkInsets(6)
-        let controls = descendants(workspace.view).compactMap { $0 as? TBtn }
+        let controls = descendants(workspace.view).compactMap { $0 as? WorkspacePaneAction }
         let reconnect = try XCTUnwrap(controls.first { $0.accessibilityIdentifier() == "pane-reconn" })
         XCTAssertTrue(reconnect.isHidden)
         XCTAssertTrue(reconnect.superview is NSStackView)

@@ -208,7 +208,10 @@ final class WorkspacePaneView: NSView {
         CATransaction.commit()
         titleLabel?.textColor = style.header.color
         titleIcon?.image = hbIcon(titleGlyph,size:13,tint:style.header.color)
-        actionGroup?.arrangedSubviews.compactMap { $0 as? TBtn }.forEach { $0.inheritedForeground = style.header }
+        actionGroup?.arrangedSubviews.compactMap { $0 as? WorkspacePaneAction }.forEach {
+            $0.inheritedForeground = style.header
+            $0.broadcasting = !state.single && state.membership == .target
+        }
     }
     private func paintBorder() {
         let colors = borderMotion.colors; guard colors.count == 2 else { return }
@@ -381,9 +384,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private let presetStack = NSStackView()
     private var headH: [UUID: NSLayoutConstraint] = [:]
     private var headBtns: [UUID: (img: NSImageView, lbl: NSTextField,
-                                  reconn: TBtn, watch: TBtn,
-                                  share: TBtn,
-                                  badge: NSTextField, close: TBtn)] = [:]
+                                  reconn: WorkspacePaneAction, watch: WorkspacePaneAction,
+                                  share: WorkspacePaneAction,
+                                  badge: NSTextField, close: WorkspacePaneAction)] = [:]
     /// 内节点 → 渲染出的 splitView（focus 还原 / frac 回收用）
     private var splitOf: [ObjectIdentifier: (sv: NSSplitView,
                                              node: WsModel.Node)] = [:]
@@ -1063,11 +1066,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         lbl.textColor = chromeTheme.title.color
         lbl.lineBreakMode = .byTruncatingTail
         func headBtn(_ icon: String, _ act: Selector, _ aid: String,
-                     _ tip: String) -> TBtn {
-            let b = TBtn("", icon: icon, sm: true,
-                         target: self, action: act)
-            b.seamless = true
+                     _ tip: String) -> WorkspacePaneAction {
+            let b = WorkspacePaneAction(icon:icon,isClose:aid == "pane-close",target:self,action:act)
             b.toolTip = tip
+            b.setAccessibilityLabel(tip)
             b.identifier = NSUserInterfaceItemIdentifier(
                 "\(aid)-\(id.uuidString.prefix(8))")
             b.setAccessibilityIdentifier(aid)
@@ -1088,12 +1090,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
         let actions = WorkspacePaneActions(views: [shr, eye, reconn, x])
-        let bc = headBtn("broadcast",#selector(onPaneBroadcast(_:)),"pane-broadcast",L("排除或恢复此分屏广播"))
+        let bc = TBtn("",icon:"broadcast",sm:true,target:self,action:#selector(onPaneBroadcast(_:)))
+        bc.toolTip = L("排除或恢复此分屏广播")
+        bc.identifier = NSUserInterfaceItemIdentifier("pane-broadcast-\(id.uuidString.prefix(8))")
+        bc.setAccessibilityIdentifier("pane-broadcast")
         bc.seamless = true; broadcastBadges[id] = bc; bc.isHidden = true
         actions.setAccessibilityIdentifier("pane-actions-"+id.uuidString.prefix(8))
         actions.orientation = .horizontal
         actions.alignment = .centerY
-        actions.spacing = 8
+        actions.spacing = 10
         [ic, lbl, bc, badge, actions].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             h.addSubview($0)

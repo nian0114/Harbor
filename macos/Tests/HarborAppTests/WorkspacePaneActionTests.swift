@@ -1,0 +1,99 @@
+import AppKit
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class WorkspacePaneActionTests: XCTestCase {
+    private final class IdleLeaf: TermTab { override func startSession() {} }
+    private func event() -> NSEvent {
+        NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,eventNumber:0,clickCount:0,pressure:0)!
+    }
+    func testPaneActionGeometryMatchesItsTwentyPointHitRectAndTenPointGaps() throws {
+        let a=IdleLeaf(title:"left",view:NSView()),b=IdleLeaf(title:"right",view:NSView()),ws=Workspace(seed:a)
+        ws.view.frame=NSRect(x:0,y:0,width:1000,height:700);defer { ws.killAll() }
+        XCTAssertTrue(ws.insertPane(b,beside:a.wsLeafId,zone:.right));ws.layoutNow()
+        let pane=try XCTUnwrap(b.view.superview as? WorkspacePaneView),group=try XCTUnwrap(pane.actionGroup)
+        pane.mouseEntered(with:event());pane.layoutSubtreeIfNeeded()
+        let buttons=group.arrangedSubviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+        XCTAssertEqual(group.spacing,10);XCTAssertEqual(buttons.count,3)
+        for button in buttons {
+            XCTAssertEqual(button.frame.size,NSSize(width:20,height:20))
+            XCTAssertEqual(button.layer?.cornerRadius,4)
+            XCTAssertEqual(button.alphaValue,0.78,accuracy:0.0001)
+        }
+        XCTAssertNil(a.session);XCTAssertNil(b.session);XCTAssertNil(ws.view.window)
+    }
+    func testHoverKeepsPaneActionBackgroundTransparent() throws {
+        let a=IdleLeaf(title:"left",view:NSView()),b=IdleLeaf(title:"right",view:NSView()),ws=Workspace(seed:a)
+        ws.view.frame=NSRect(x:0,y:0,width:1000,height:700);defer { ws.killAll() }
+        XCTAssertTrue(ws.insertPane(b,beside:a.wsLeafId,zone:.right));ws.layoutNow()
+        let pane=try XCTUnwrap(b.view.superview as? WorkspacePaneView),group=try XCTUnwrap(pane.actionGroup)
+        pane.mouseEntered(with:event());let button=try XCTUnwrap(group.arrangedSubviews.first as? NSButton)
+        button.mouseEntered(with:event())
+        XCTAssertEqual(try XCTUnwrap(button.layer?.backgroundColor?.alpha),0,accuracy:0.0001)
+        XCTAssertEqual(button.alphaValue,1)
+    }
+    func testThemeHoverSelectedAndBroadcastStatesUseIndependentColorRoles() throws {
+        let button=WorkspacePaneAction(icon:"broadcast",target:nil,action:#selector(NSObject.description))
+        for id in ["harbor","nord","catppuccin","gruvbox","everforest","solarized","paper-warm","light","ubuntu"] {
+            let theme=TermTheme.for(id)
+            button.mouseExited(with:event());button.broadcasting=false;button.mode = .plain
+            button.applyTheme(theme);button.inheritedForeground=theme.title
+            XCTAssertEqual(button.visualStyle.foreground,theme.title);XCTAssertEqual(button.alphaValue,0.78)
+            button.mouseEntered(with:event())
+            XCTAssertEqual(button.visualStyle.foreground,theme.fg);XCTAssertEqual(button.alphaValue,1)
+            button.mode = .share
+            XCTAssertEqual(button.visualStyle.foreground,Theme.RGBA(0x5ca8ff),id)
+            button.broadcasting=true
+            XCTAssertEqual(button.visualStyle.foreground,theme.cursor,"Broadcast hover has higher CSS specificity than share-on")
+            button.broadcasting=false;button.mode = .on
+            XCTAssertEqual(button.visualStyle.foreground,theme.cursor)
+            button.mouseExited(with:event());XCTAssertEqual(button.alphaValue,1)
+        }
+        let close=WorkspacePaneAction(icon:"x",isClose:true,target:nil,action:#selector(NSObject.description))
+        close.broadcasting=true;close.mouseEntered(with:event())
+        XCTAssertEqual(close.visualStyle.foreground,Theme.RGBA(0xff7b72))
+        XCTAssertEqual(close.layer?.backgroundColor?.alpha,0)
+    }
+    func testKeyboardFocusDrawsTheCurrentAccentOutlineAndBlurRestoresBaseOpacity() throws {
+        let old=Theme.appThemeID,mode=Theme.mode
+        defer { Theme.appThemeID=old;Theme.mode=mode;Theme.reapply() }
+        let button=WorkspacePaneAction(icon:"eye",target:nil,action:#selector(NSObject.description)),canvas=NSView(frame:NSRect(x:0,y:0,width:100,height:100))
+        canvas.addSubview(button)
+        let window=NSWindow(contentRect:canvas.bounds,styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;window.contentView=canvas;defer { window.close() }
+        button.frame=NSRect(x:30,y:30,width:20,height:20);button.layoutSubtreeIfNeeded()
+        let outline=try XCTUnwrap(button.layer?.sublayers?.first { $0.name == "pane-action-focus" } as? CAShapeLayer)
+        XCTAssertTrue(window.makeFirstResponder(button));XCTAssertFalse(outline.isHidden);XCTAssertEqual(button.alphaValue,1)
+        XCTAssertEqual(outline.lineWidth,1.5)
+        XCTAssertEqual(outline.path?.boundingBoxOfPath,NSRect(x:-2.75,y:-2.75,width:25.5,height:25.5))
+        for skin in ["harbor-light","nordic-mist","warm-sand","midnight-slate","graphite-pro","forest-night"] {
+            Theme.appThemeID=skin;Theme.mode=AppTheme.for(skin).isDark ? .dark : .light;Theme.reapply()
+            XCTAssertEqual(outline.strokeColor,Theme.blue.color.cgColor)
+        }
+        XCTAssertTrue(window.makeFirstResponder(nil));XCTAssertTrue(outline.isHidden);XCTAssertEqual(button.alphaValue,0.78)
+        XCTAssertFalse(window.isVisible)
+    }
+    func testPaneActionsOptIntoTheirOwnPressScaleAndTimingOnly() {
+        let button=WorkspacePaneAction(icon:"eye",target:nil,action:#selector(NSObject.description))
+        XCTAssertEqual(button.tactileStyle.scale,0.88)
+        XCTAssertEqual(button.tactileStyle.pressDuration,0.14);XCTAssertEqual(button.tactileStyle.releaseDuration,0.14)
+        XCTAssertEqual(button.tactileStyle.down,0);XCTAssertEqual(button.tactileStyle.lift,0)
+        // Ordinary terminal toolbar controls retain their existing tactile contract.
+        let toolbar=TBtn("fixture")
+        XCTAssertEqual(toolbar.tactileStyle.scale,0.962);XCTAssertEqual(toolbar.tactileStyle.pressDuration,0.065)
+    }
+
+    private final class Counter: NSObject {
+        var calls=0
+        @objc func activate(_ sender:Any?) { calls+=1 }
+    }
+    func testNativeButtonDispatchOccursOnceAndRespectsDisabledActions() {
+        let counter=Counter(),button=WorkspacePaneAction(icon:"eye",target:nil,action:#selector(Counter.activate(_:)))
+        button.target=counter;button.setAccessibilityLabel("fixture")
+        XCTAssertEqual(button.accessibilityRole(),.button)
+        button.performClick(nil);XCTAssertEqual(counter.calls,1)
+        button.isEnabled=false;button.performClick(nil);XCTAssertEqual(counter.calls,1)
+    }
+
+}
