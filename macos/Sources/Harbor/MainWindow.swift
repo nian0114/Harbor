@@ -6,6 +6,7 @@ import HarborKit
 final class MainWindow: NSWindow, NSWindowDelegate {
     let strip = TabStrip()
     let dockPreview = WorkspaceDockPreview()
+    let paneDragFeedback = WorkspacePaneDragFeedback()
     var dockCancelled = false
     let vaultTab = VaultTab()
     let sftpTab = SFTPTab()
@@ -514,7 +515,11 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown,event.keyCode == 53,dockPreview.superview != nil { cancelDocking(); return }
+        if event.type == .leftMouseDown {
+            if paneDragFeedback.isActive { cancelDocking() }
+            dockCancelled = false
+        }
+        if event.type == .keyDown,event.keyCode == 53,(dockPreview.superview != nil || paneDragFeedback.isActive) { cancelDocking(); return }
         if event.type == .keyDown, event.keyCode == 53,
            event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
            dismissTopOverlay() { return }
@@ -813,10 +818,15 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if let notifPanel { positionNotifs(notifPanel) }
     }
     func windowDidExitFullScreen(_ n: Notification) { alignTrafficLights() }
+    func windowDidResignKey(_ n:Notification) {
+        if paneDragFeedback.isActive { cancelDocking() }
+    }
     func windowWillClose(_ n: Notification) {
+        if paneDragFeedback.isActive { cancelDocking() }
         for t in tabs { t.kill() }
     }
     func windowShouldClose(_ s: NSWindow) -> Bool {
+        if paneDragFeedback.isActive { cancelDocking() }
         // linux on_close_request：close_to_tray 默认开 → 窗口藏起，
         // 会话与转发继续跑，程序留在菜单栏（一次性提示）。
         let v = Vault.shared

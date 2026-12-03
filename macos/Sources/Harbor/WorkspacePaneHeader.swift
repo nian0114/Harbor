@@ -8,12 +8,15 @@ final class WorkspacePaneHeader: NSView {
     var onFocus: (() -> Void)?
     var onSelect: (() -> Void)?
     var onDrag: ((NSEvent,Bool) -> Void)?
+    var onDragBegin: (() -> Void)?
+    var onDragCancelled: (() -> Void)?
     private let titleHost = NSView(), spacer = NSView()
     private weak var glyph:NSImageView?, text:WorkspaceChromeLabel?, pill:WorkspaceBroadcastPill?, badge:NSTextField?, actions:NSStackView?
     private var gesture = WorkspacePaneDragGesture()
     private var cursorPushed = false
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
+    override var isHidden: Bool { didSet { if isHidden { clearTracking() } } }
 
     func install(icon:NSImageView,title:WorkspaceChromeLabel,pill:WorkspaceBroadcastPill,badge:NSTextField,actions:NSStackView) {
         glyph = icon; text = title; self.pill = pill; self.badge = badge; self.actions = actions
@@ -59,15 +62,25 @@ final class WorkspacePaneHeader: NSView {
     }
     override func resetCursorRects() { super.resetCursorRects(); addCursorRect(bounds,cursor:.openHand) }
     private func clearTracking() {
+        let active = gesture.isDragging
         gesture.cancel()
         if cursorPushed { cursorPushed = false; NSCursor.pop() }
+        if active { onDragCancelled?() }
     }
+    func cancelDragTracking() { clearTracking() }
     override func mouseDown(with event:NSEvent) {
         clearTracking(); gesture.begin(at:event.locationInWindow)
-        NSCursor.closedHand.push(); cursorPushed = true; onSelect?()
+        if window?.isVisible == true { NSCursor.closedHand.push();cursorPushed = true }
+        onSelect?()
     }
     override func mouseDragged(with event:NSEvent) {
-        if gesture.move(to:event.locationInWindow) { onDrag?(event,false) }
+        let wasActive = gesture.isDragging
+        if gesture.move(to:event.locationInWindow) {
+            if !wasActive { onDragBegin?() }
+            guard gesture.isDragging else { return }
+            if cursorPushed { NSCursor.closedHand.set() }
+            onDrag?(event,false)
+        }
     }
     override func mouseUp(with event:NSEvent) {
         let active = gesture.finish()
@@ -75,6 +88,10 @@ final class WorkspacePaneHeader: NSView {
         if active { onDrag?(event,true) }
     }
     override func viewDidHide() { super.viewDidHide(); clearTracking() }
+    override func viewWillMove(toSuperview newSuperview:NSView?) {
+        if newSuperview == nil { clearTracking() }
+        super.viewWillMove(toSuperview:newSuperview)
+    }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { clearTracking() } }
     override func hitTest(_ point:NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }

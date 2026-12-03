@@ -90,6 +90,9 @@ private final class WorkspacePaneActions: NSStackView {
 final class WorkspacePaneView: NSView {
     private let broadcastInset = CAShapeLayer()
     private let focusPulse = WorkspaceFocusPulse()
+    private let dragSourceBorder = CAShapeLayer()
+    private(set) var isDragSource = false
+    override var isHidden: Bool { didSet { if isHidden { cancelDragPresentation() } } }
     private var hovering = false
     private var windowObserver: NSObjectProtocol?
     private var pendingActionsHide: DispatchWorkItem?
@@ -116,6 +119,7 @@ final class WorkspacePaneView: NSView {
         wantsLayer = true
         layer?.hbBgResolver = { [weak self] in self?.updateBorder(); return NSColor.clear.cgColor }
         broadcastInset.fillColor = nil; broadcastInset.lineWidth = 1
+        dragSourceBorder.name = "workspace-drag-source";dragSourceBorder.fillColor = nil;dragSourceBorder.isHidden = true
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self,userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -125,9 +129,17 @@ final class WorkspacePaneView: NSView {
         if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }; windowObserver = nil
         if let window {
             windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { [weak self] _ in self?.updateActions() }
-        } else { hovering = false; updateActions(); ViewEntrance.cancel(in:self) }
+        } else { hovering = false; cancelDragPresentation(); updateActions(); ViewEntrance.cancel(in:self) }
     }
-    override func viewDidHide() { super.viewDidHide(); hovering = false; updateActions(); ViewEntrance.cancel(in:self) }
+    override func viewDidHide() { super.viewDidHide(); hovering = false; cancelDragPresentation(); updateActions(); ViewEntrance.cancel(in:self) }
+    override func viewWillMove(toSuperview newSuperview:NSView?) {
+        if newSuperview == nil { cancelDragPresentation() }
+        super.viewWillMove(toSuperview:newSuperview)
+    }
+    private func cancelDragPresentation() {
+        setDragSource(false)
+        subviews.compactMap { $0 as? WorkspacePaneHeader }.first?.cancelDragTracking()
+    }
     override func mouseEntered(with event: NSEvent) { hovering = true; updateActions() }
     override func mouseExited(with event: NSEvent) { hovering = false; updateActions() }
     private func gateActions(_ enabled:Bool) {
@@ -172,13 +184,18 @@ final class WorkspacePaneView: NSView {
         appearanceState = (theme,focused,membership,single)
         updateBorder(); needsLayout = true
     }
+    func setDragSource(_ value:Bool) {
+        guard isDragSource != value else { return }
+        isDragSource = value;updateBorder();needsLayout = true
+    }
     private func updateBorder() {
         let state = appearanceState
         let style = WorkspacePaneAppearance.resolve(theme:state.theme,accent:Theme.blue,
-            focused:state.focused,membership:state.membership,single:state.single)
+            focused:state.focused,membership:state.membership,single:state.single,dragging:isDragSource)
         borderMotion.set([style.border.color,style.inset.color],animated:true)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         alphaValue = CGFloat(style.opacity)
+        dragSourceBorder.isHidden = !isDragSource || state.single
         focusPulse.strokeColor = state.theme.cursor.color.cgColor
         CATransaction.commit()
         titleLabel?.textColor = style.header.color
@@ -191,7 +208,9 @@ final class WorkspacePaneView: NSView {
     private func paintBorder() {
         let colors = borderMotion.colors; guard colors.count == 2 else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.borderColor = colors[0].cgColor; broadcastInset.strokeColor = colors[1].cgColor
+        layer?.borderColor = isDragSource && !appearanceState.single ? NSColor.clear.cgColor : colors[0].cgColor
+        dragSourceBorder.strokeColor = colors[0].cgColor
+        broadcastInset.strokeColor = colors[1].cgColor
         CATransaction.commit()
     }
     func pulseFocus() {
@@ -210,6 +229,14 @@ final class WorkspacePaneView: NSView {
             cornerWidth:max(0,(layer?.cornerRadius ?? 8)-inset),cornerHeight:max(0,(layer?.cornerRadius ?? 8)-inset),transform:nil)
         focusPulse.removeFromSuperlayer(); layer?.addSublayer(focusPulse)
         focusPulse.layout(in:bounds,paneBorderWidth:layer?.borderWidth ?? 1.5)
+        dragSourceBorder.removeFromSuperlayer();layer?.addSublayer(dragSourceBorder);dragSourceBorder.frame = bounds
+        let width = layer?.borderWidth ?? 1.5
+        dragSourceBorder.lineWidth = width
+        dragSourceBorder.lineDashPattern = [NSNumber(value:Double(width*3)),NSNumber(value:Double(width*3))]
+        if bounds.width>width,bounds.height>width {
+            let radius = max(0,(layer?.cornerRadius ?? 8)-width/2)
+            dragSourceBorder.path = CGPath(roundedRect:bounds.insetBy(dx:width/2,dy:width/2),cornerWidth:radius,cornerHeight:radius,transform:nil)
+        } else { dragSourceBorder.path = nil }
         CATransaction.commit()
     }
 }
@@ -1084,6 +1111,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         h.identifier = NSUserInterfaceItemIdentifier(
             "panehead-\(id.uuidString.prefix(8))")
         h.onSelect = { [weak self] in if let self, let n = self.model.leaf(id) { self.focus(n,grab:true) } }
+        h.onDragBegin = { [weak self,weak h] in
+            guard let self,let window = self.view.window as? MainWindow else { return }
+            h?.onDragCancelled = { [weak window] in window?.cancelDocking() }
+            window.beginPaneDrag(from:self,id:id)
+        }
         h.onDrag = { [weak self] event,ended in
             guard let self, let window = self.view.window as? MainWindow else { return }
             window.dragPane(from:self,id:id,event:event,ended:ended)
