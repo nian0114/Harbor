@@ -2,6 +2,36 @@ import AppKit
 import CHarbor
 import HarborKit
 
+/// The inline marker's CSS padding starts inside its one-point border.
+private final class AppearanceBetaBadge: NSView {
+    private let label = vLabel("BETA")
+    override init(frame:NSRect) {
+        super.init(frame:frame)
+        wantsLayer = true; layer?.cornerRadius = 4
+        layer?.borderWidth = 1; layer?.hbBorder = "line"
+        label.font = .systemFont(ofSize:9.5); label.hbText = "text3"; label.alignment = .center
+        addSubview(label)
+    }
+    required init?(coder:NSCoder) { nil }
+    override var intrinsicContentSize:NSSize {
+        let font = label.font!
+        let lineHeight = font.ascender.rounded()+(-font.descender).rounded()
+        return NSSize(width:label.attributedStringValue.size().width+12,height:lineHeight+4)
+    }
+    override func layout() {
+        super.layout()
+        layoutSingleLineField(label,in:bounds.insetBy(dx:6,dy:2))
+        // Give the native cell its own drawing padding without adding that
+        // padding to the visual border box or truncating the final letters.
+        let textWidth = label.attributedStringValue.size().width
+        let cellWidth = label.cell?.cellSize.width ?? textWidth
+        let cellPadding = max(0,cellWidth-textWidth)
+        let width = max(ceil(cellWidth),ceil(max(0,bounds.width-12)+cellPadding))
+        label.frame.origin.x = (bounds.width-width)/2
+        label.frame.size.width = width
+    }
+}
+
 // ---------- 外观与终端 设置页 ----------
 final class AppearancePanel: NSView, NSTextFieldDelegate {
     override var isFlipped: Bool { true }
@@ -120,18 +150,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         autoTxt.translatesAutoresizingMaskIntoConstraints = false
         let autoTitle = vLabel(L("自动补全"))
         autoTitle.font = .systemFont(ofSize: 13)
-        let beta = NSView()
-        beta.wantsLayer = true; beta.layer?.cornerRadius = 4
-        beta.layer?.borderWidth = 1; beta.layer?.hbBorder = "line"
-        let betaLabel = vLabel("BETA"); betaLabel.font = .systemFont(ofSize: 9.5); betaLabel.hbText = "text3"
-        betaLabel.translatesAutoresizingMaskIntoConstraints = false
-        beta.addSubview(betaLabel)
-        NSLayoutConstraint.activate([
-            betaLabel.leadingAnchor.constraint(equalTo: beta.leadingAnchor, constant: 5),
-            betaLabel.trailingAnchor.constraint(equalTo: beta.trailingAnchor, constant: -5),
-            betaLabel.topAnchor.constraint(equalTo: beta.topAnchor, constant: 1),
-            betaLabel.bottomAnchor.constraint(equalTo: beta.bottomAnchor, constant: -1),
-        ])
+        let beta = AppearanceBetaBadge()
         let titleRow = NSStackView(views: [autoTitle, beta]); titleRow.spacing = 6
         titleRow.alignment = .centerY
         let autoSub = vWrappedLabel(L("基于 Shell 历史的本地补全，历史不出设备"),
