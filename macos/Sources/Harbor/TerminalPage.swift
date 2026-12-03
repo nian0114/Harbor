@@ -139,6 +139,7 @@ class TermTab: NSObject {
     }
     /// pane-head 文案（prototype：name · ssh, user）。
     var wsHeadTitle: String { wsBarTitle }
+    var wsDragTitle: String { wsBarTitle }
     /// 切走 tab 时收起页级浮层（hosts drawer 等）。
     func dismissOverlays() {}
     func dismissDrawer() -> Bool { false }

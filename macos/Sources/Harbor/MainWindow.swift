@@ -7,6 +7,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     let strip = TabStrip()
     let dockPreview = WorkspaceDockPreview()
     let paneDragFeedback = WorkspacePaneDragFeedback()
+    let tabDragGhost = WorkspaceDragGhost(frame:.zero)
+    var hasWorkspaceDragFeedback:Bool { paneDragFeedback.isActive || tabDragGhost.superview != nil }
     var dockCancelled = false
     let vaultTab = VaultTab()
     let sftpTab = SFTPTab()
@@ -516,10 +518,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown {
-            if paneDragFeedback.isActive { cancelDocking() }
+            if hasWorkspaceDragFeedback { cancelDocking() }
             dockCancelled = false
         }
-        if event.type == .keyDown,event.keyCode == 53,(dockPreview.superview != nil || paneDragFeedback.isActive) { cancelDocking(); return }
+        if event.type == .keyDown,event.keyCode == 53,(dockPreview.superview != nil || hasWorkspaceDragFeedback) { cancelDocking(); return }
         if event.type == .keyDown, event.keyCode == 53,
            event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
            dismissTopOverlay() { return }
@@ -819,14 +821,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     func windowDidExitFullScreen(_ n: Notification) { alignTrafficLights() }
     func windowDidResignKey(_ n:Notification) {
-        if paneDragFeedback.isActive { cancelDocking() }
+        if hasWorkspaceDragFeedback { cancelDocking() }
     }
     func windowWillClose(_ n: Notification) {
-        if paneDragFeedback.isActive { cancelDocking() }
+        if hasWorkspaceDragFeedback { cancelDocking() }
         for t in tabs { t.kill() }
     }
     func windowShouldClose(_ s: NSWindow) -> Bool {
-        if paneDragFeedback.isActive { cancelDocking() }
+        if hasWorkspaceDragFeedback { cancelDocking() }
         // linux on_close_request：close_to_tray 默认开 → 窗口藏起，
         // 会话与转发继续跑，程序留在菜单栏（一次性提示）。
         let v = Vault.shared

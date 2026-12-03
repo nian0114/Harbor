@@ -7517,3 +7517,48 @@ msgstr "Click to exclude this pane from keyboard broadcast"
 
 msgid "点击恢复接收键盘广播"
 msgstr "Click to resume receiving keyboard broadcast"
+
+msgid "拖到其他分屏调整位置 · 拖到顶部标签栏移出"
+msgstr "Drag to another pane to rearrange · Drag to the tab bar to detach"
+
+msgid "松开移出 Workspace 为独立标签页"
+msgstr "Release to detach from Workspace as a separate tab"
+
+msgid "停靠到左侧"
+msgstr "Dock to the left"
+
+msgid "停靠到右侧"
+msgstr "Dock to the right"
+
+msgid "停靠到上方"
+msgstr "Dock above"
+
+msgid "停靠到下方"
+msgstr "Dock below"
+
+msgid "交换两个分屏位置"
+msgstr "Swap the two panes"
+
+msgid "空白分屏"
+msgstr "Empty pane"
+
+msgid "拖到其他终端 Tab 或画面中合并为 Workspace"
+msgstr "Drag to another terminal tab or view to merge into a Workspace"
+
+msgid "停靠到左侧组建 Workspace"
+msgstr "Dock left to create a Workspace"
+
+msgid "停靠到右侧组建 Workspace"
+msgstr "Dock right to create a Workspace"
+
+msgid "停靠到上方组建 Workspace"
+msgstr "Dock above to create a Workspace"
+
+msgid "停靠到下方组建 Workspace"
+msgstr "Dock below to create a Workspace"
+
+msgid "松开加入「%@」"
+msgstr "Release to join “%@”"
+
+msgid "松开与「%@」合并为 Workspace"
+msgstr "Release to merge with “%@” into a Workspace"

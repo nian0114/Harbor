@@ -18,33 +18,50 @@ extension MainWindow {
               let source = workspace.pages[id]?.view.superview as? WorkspacePaneView else { return }
         paneDragFeedback.begin(source:source);dockCancelled = false
     }
-    func cancelDocking() { dockCancelled = true;paneDragFeedback.clear();dockPreview.removeFromSuperview() }
+    func cancelDocking() {
+        dockCancelled = true;paneDragFeedback.clear();tabDragGhost.removeFromSuperview()
+        strip.cancelDragTracking();dockPreview.removeFromSuperview()
+    }
 
     func dragPane(from workspace:Workspace,id:UUID,event:NSEvent,ended:Bool) {
         defer { if ended { paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled, workspace.paneCount > 1,
-              tabs.contains(where: { ($0 as? WsTab)?.ws === workspace }) else {
+              tabs.contains(where: { ($0 as? WsTab)?.ws === workspace }),let leaf = workspace.pages[id] else {
             paneDragFeedback.clear();dockPreview.removeFromSuperview();return
         }
         let point=event.locationInWindow, stripRect=strip.convert(strip.bounds,to:nil)
+        var hint = WorkspaceDragGhost.Hint.move
         if stripRect.contains(point) {
-            if ended { detachPane(from:workspace,id:id) } else { showDock(stripRect) }
+            if ended { detachPane(from:workspace,id:id) } else { hint = .detach;showDock(stripRect) }
         } else if let (target,rect)=workspace.paneAt(point), target != id {
             let zone=Self.dockZone(point:point,rect:rect,center:true)
             if ended { _ = workspace.dockPane(id,beside:target,zone:zone); strip.reloadMetadata() }
-            else { showDock(rect,zone:zone) }
+            else { hint = .dock(zone);showDock(rect,zone:zone) }
         } else { dockPreview.removeFromSuperview() }
+        if !ended,let root = contentView {
+            paneDragFeedback.ghost.setContent(title:leaf.wsDragTitle,hint:hint)
+            paneDragFeedback.ghost.present(in:root,at:root.convert(point,from:nil))
+        }
     }
 
     /// True consumes a valid merge target; false leaves ordinary tab reorder available.
     func dragTerminalTab(_ id:UUID,event:NSEvent,ended:Bool) -> Bool {
-        defer { if ended { dockPreview.removeFromSuperview(); dockCancelled = false } }
+        defer { if ended { tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled,let source=tabs.first(where: { $0.id == id }) as? WsTab,
-              source.ws.paneCount == 1, source.ws.focusedLeaf?.session != nil else {
-            dockPreview.removeFromSuperview(); return false
+              source.ws.paneCount == 1, source.ws.focusedLeaf?.session != nil,
+              tabs.contains(where:{ $0.id != id && $0 is WsTab }) else {
+            tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();return false
         }
         let point=event.locationInWindow
+        var hint = WorkspaceDragGhost.Hint.tabMove
+        defer {
+            if !ended,let root = contentView {
+                tabDragGhost.setContent(title:source.title,hint:hint)
+                tabDragGhost.present(in:root,at:root.convert(point,from:nil))
+            }
+        }
         if let target=strip.tabAt(point),target.id != id,let ws=target as? WsTab,ws.ws.model.canSplit {
+            hint = .merge(target.title,workspace:ws.ws.paneCount>1)
             if ended { _ = mergeTerminalTab(id,into:target.id) }
             else if let rect=strip.rectForTab(target.id) { showDock(rect) }
             return true
@@ -52,6 +69,7 @@ extension MainWindow {
         if tabs.indices.contains(selTab),let target=tabs[selTab] as? WsTab,target.id != id,
            target.ws.model.canSplit,let (pane,rect)=target.ws.paneAt(point) {
             let zone=Self.dockZone(point:point,rect:rect,center:false)
+            hint = .tabDock(zone)
             if ended { _ = mergeTerminalTab(id,into:target.id,beside:pane,zone:zone) }
             else { showDock(rect,zone:zone) }
             return true
