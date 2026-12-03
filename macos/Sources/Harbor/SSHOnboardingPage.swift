@@ -162,10 +162,6 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         keyButton.onArrow = { [weak self] in self?.setMethod("password"); self?.window?.makeFirstResponder(self?.passwordButton) }
         logToggle.fire = { [weak self] in
             guard let self else { return }; self.logHidden.toggle(); self.refresh()
-            if !self.logHidden {
-                ViewEntrance.show(self.logBox,duration:0.32,offset:8,
-                                  timingFunction:CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1))
-            }
         }
         detailsButton.fire = { [weak self] in guard let self else { return }; self.detailsOpen.toggle(); self.refresh() }
         restartButton.fire = { [weak self] in self?.startOver() }
@@ -192,9 +188,15 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
         if let window {
             observer = NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification,object:window,queue:.main) { [weak self] _ in self?.setMenuOpen(false) }
-        } else { setMenuOpen(false) }
+            animateLogEntrance()
+        } else { setMenuOpen(false); ViewEntrance.cancel(in:logBox) }
     }
-    override func viewDidHide() { super.viewDidHide(); setMenuOpen(false) }
+    override func viewDidHide() { super.viewDidHide(); setMenuOpen(false); ViewEntrance.cancel(in:logBox) }
+    override func viewDidUnhide() { super.viewDidUnhide(); animateLogEntrance() }
+    private func animateLogEntrance() {
+        ViewEntrance.show(logBox,duration:0.32,offset:8,
+                          timingFunction:CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1))
+    }
     func animateEntrance() {
         ViewEntrance.show(header,duration:0.26,offset:8)
         ViewEntrance.show(progress,duration:0.26,offset:8,delay:0.04)
@@ -548,7 +550,10 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         errorLabel.alignment = phase == .failed ? .center : .left
         detailsButton.isHidden = detailsLabel.stringValue.isEmpty
         detailsLabel.isHidden = !detailsOpen || detailsLabel.stringValue.isEmpty
+        let wasLogHidden = logBox.isHidden
         logBox.isHidden = logHidden || usernameStep
+        if logBox.isHidden { ViewEntrance.cancel(in:logBox) }
+        else if wasLogHidden { animateLogEntrance() }
         needsLayout = true
     }
     private func textHeight(_ label:NSTextField,width:CGFloat) -> CGFloat {
