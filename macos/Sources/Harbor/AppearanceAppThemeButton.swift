@@ -5,6 +5,7 @@ import HarborKit
 final class AppearanceAppThemeButton:NSButton {
     let skin:AppTheme
     private var hovered=false
+    private let halo=CAShapeLayer()
     private lazy var colors=ControlColorMotion(in:self,duration:0.16)
     // CSS snaps border widths to device pixels before resolving the flex box.
     // The 1.5px border is 1pt at 1x and 1.5pt at 2x, including its layout inset.
@@ -35,6 +36,19 @@ final class AppearanceAppThemeButton:NSButton {
     private func restyle(animated:Bool) {
         colors.set([(state == .on || hovered ? Theme.blue : Theme.line).color,
                     (state == .on ? Theme.blue : Theme.text).color],animated:animated)
+        let target:Float=state == .on ? 1 : 0
+        let current=halo.presentation()?.opacity ?? halo.opacity
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        halo.strokeColor=Theme.c("accent-ring").color.cgColor
+        halo.opacity=target;halo.removeAnimation(forKey:"harbor-app-theme-halo")
+        if animated,window?.isVisible == true,!isHiddenOrHasHiddenAncestor,
+           !ViewEntrance.reduceMotion,abs(current-target)>0.001 {
+            let fade=CABasicAnimation(keyPath:"opacity")
+            fade.fromValue=current;fade.toValue=target;fade.duration=0.2
+            fade.timingFunction=CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(fade,to:halo,key:"harbor-app-theme-halo",owner:self)
+        }
+        CATransaction.commit()
         needsDisplay=true
     }
     override var isFlipped:Bool { true }
@@ -46,6 +60,10 @@ final class AppearanceAppThemeButton:NSButton {
         setAccessibilityIdentifier("appearance-app-theme-"+skin.id)
         setAccessibilityLabel(skin.name+" · "+themeTag); toolTip = skin.name+" · "+themeTag
         wantsLayer=true; translatesAutoresizingMaskIntoConstraints=false
+        layer?.masksToBounds=false
+        if #available(macOS 14, *) { clipsToBounds=false }
+        halo.fillColor=nil;halo.lineWidth=2
+        layer?.addSublayer(halo)
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false);return NSColor.clear.cgColor }
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
         restyle(animated:false)
@@ -55,7 +73,18 @@ final class AppearanceAppThemeButton:NSButton {
     override func mouseExited(with event:NSEvent) { hovered=false;restyle(animated:true) }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow(); invalidateIntrinsicContentSize()
+        if window == nil { ViewEntrance.cancel(in:self) }
         superview?.needsLayout = true; restyle(animated:false)
+    }
+    override func viewDidHide() {
+        super.viewDidHide();hovered=false;ViewEntrance.cancel(in:self);restyle(animated:false)
+    }
+    override func layout() {
+        super.layout()
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        halo.frame=bounds;halo.contentsScale=window?.backingScaleFactor ?? 1
+        halo.path=CGPath(roundedRect:bounds.insetBy(dx:-1,dy:-1),cornerWidth:11,cornerHeight:11,transform:nil)
+        CATransaction.commit()
     }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); invalidateIntrinsicContentSize()
@@ -70,10 +99,6 @@ final class AppearanceAppThemeButton:NSButton {
         let width=borderWidth
         let border=NSBezierPath(roundedRect:bounds.insetBy(dx:width/2,dy:width/2),xRadius:10-width/2,yRadius:10-width/2)
         fill(bounds,Theme.card.color,radius:10)
-        if state == .on {
-            let halo=NSBezierPath(roundedRect:bounds.insetBy(dx:0.75,dy:0.75),xRadius:9,yRadius:9)
-            Theme.c("accentRing").color.setStroke();halo.lineWidth=5.5;halo.stroke()
-        }
         (current.first ?? Theme.line.color).setStroke();border.lineWidth=width;border.stroke()
         let box=previewRect, inner=box.insetBy(dx:1,dy:1)
         NSGraphicsContext.saveGraphicsState()
@@ -131,6 +156,8 @@ final class AppearanceAppThemeGrid:NSView {
     override var isFlipped:Bool { true }
     init(buttons:[AppearanceAppThemeButton]) {
         self.buttons=buttons;super.init(frame:.zero)
+        wantsLayer=true;layer?.masksToBounds=false
+        if #available(macOS 14, *) { clipsToBounds=false }
         buttons.forEach { $0.translatesAutoresizingMaskIntoConstraints=true;addSubview($0) }
         height=heightAnchor.constraint(equalToConstant:222);height.isActive=true
     }
