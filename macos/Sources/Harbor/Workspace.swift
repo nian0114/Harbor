@@ -409,7 +409,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private let ttIcon = NSImageView()
     private let ttLabel = NSTextField(labelWithString: "")
     private let rightStack = NSStackView()
-    private var bcastBtn: TBtn!
+    private var bcastBtn: WorkspaceStatusButton!
     private var focusBtn: TBtn!
     private var shareBtn: TBtn!
     private var watchBtn: TBtn!
@@ -495,7 +495,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         func button(_ label: String, _ icon: String?) -> TBtn { TBtn(label, icon: icon) }
         watchBtn = button(L("监控 关"), "eye"); shareBtn = button(L("共享"), "broadcast")
         searchBtn = button("", "search"); reconnBtn = button(L("重连"), "refresh")
-        bcastBtn = button(L("广播 关"), "broadcast"); assistBtn = button(L("助手栏"), "panel"); focusBtn = button(L("专注"), "focus")
+        bcastBtn = WorkspaceStatusButton(L("键盘广播：关"),icon:"broadcast",kind:.broadcast,target:self,action:#selector(toggleBroadcast))
+        assistBtn = button(L("助手栏"), "panel"); focusBtn = button(L("专注"), "focus")
         statusView.wantsLayer = true; statusSep.wantsLayer = true
         statusView.setAccessibilityIdentifier("terminal-status")
         for (label,id) in [(stOk,"state"),(stTerm,"term"),(stEnc,"encoding"),(stWatch,"watch"),(stShare,"share"),(stSb,"scrollback")] {
@@ -507,10 +508,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         stShareGroup.addArrangedSubview(stShareIcon); stShareGroup.addArrangedSubview(stShare)
         leftStack.orientation = .horizontal; leftStack.spacing = 14; leftStack.alignment = .centerY
         [stOk,stTerm,stEnc,stWatch,stShareGroup].forEach { leftStack.addArrangedSubview($0) }
-        bcastBtn.target = self; bcastBtn.action = #selector(toggleBroadcast); bcastBtn.seamless = true
         bcastBtn.setAccessibilityIdentifier("workspace-broadcast")
-        for (label,icon,aid,action) in [(L("向右分屏"),"cols","workspace-split-right",#selector(statusSplitRight)),(L("向下分屏"),"rows","workspace-split-down",#selector(statusSplitDown)),("2×2","grid","workspace-grid",#selector(gridPreset))] {
-            let b = TBtn(label,icon:icon,sm:true,target:self,action:action); b.seamless = true
+        for (label,icon,aid,hint,action) in [(L("向右分屏"),"cols","workspace-split-right",L("向右分屏 (⌘D)"),#selector(statusSplitRight)),(L("向下分屏"),"rows","workspace-split-down",L("向下分屏 (⌘⇧D)"),#selector(statusSplitDown)),("2×2","grid","workspace-grid",L("一键 2×2 四宫格布局"),#selector(gridPreset))] {
+            let b = WorkspaceStatusButton(label,icon:icon,kind:.mini,target:self,action:action)
+            b.toolTip=hint
             b.setAccessibilityIdentifier(aid); presetStack.addArrangedSubview(b)
         }
         presetStack.spacing = 6
@@ -611,9 +612,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         statusSep.layer?.backgroundColor = t.line.color.cgColor
         workspaceStatusSeparator.layer?.backgroundColor = t.border.color.cgColor
         for l in [stTerm, stEnc, stWatch, stSb] { l.textColor = t.muted.color }
-        presetStack.arrangedSubviews.compactMap { $0 as? TBtn }.forEach { $0.applyTheme(t) }
+        presetStack.arrangedSubviews.compactMap { $0 as? WorkspaceStatusButton }.forEach { $0.applyTheme(t) }
+        bcastBtn.applyTheme(t)
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
-                  bcastBtn, assistBtn, focusBtn] { b?.applyTheme(t) }
+                  assistBtn, focusBtn] { b?.applyTheme(t) }
         for (id, h) in heads {
             h.layer?.backgroundColor = NSColor.clear.cgColor
             (pages[id] as? WorkspacePickerTab)?.applyTheme(t)
@@ -962,10 +964,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             let included = broadcastScope?.contexts.contains { $0.pane == id } == true
             badge.included = included
         }
-        bcastBtn.mode = broadcast ? .on : .plain
-        bcastBtn.toolTip = broadcastScope.map { scope in
+        bcastBtn.isOn = broadcast
+        let hint = broadcastScope.map { scope in
             scope.contexts.compactMap { pages[$0.pane].map { inputTargetTitle($0) } }.joined(separator: "\n")
         } ?? L("选择目标并开启逐键实时镜像")
+        bcastBtn.toolTip=L("切换键盘输入广播 (⌘⇧B)")+"\n"+hint
     }
     var broadcastLivePaneCount:Int {
         leavesList.filter { !($0 is WorkspacePickerTab) && !$0.wsDead }.count
@@ -974,7 +977,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let title = broadcast
             ? String(format:L("键盘广播中 · %d/%d 屏"),broadcastScope?.contexts.count ?? 0,broadcastLivePaneCount)
             : L("键盘广播：关")
-        if bcastBtn.titleText != title { bcastBtn.setContent(title,icon:"broadcast") }
+        if bcastBtn.titleText != title { bcastBtn.setContent(title) }
     }
     @objc private func onPaneBroadcast(_ sender:NSButton) {
         guard validateBroadcast(),let id = leafOfBtn(sender),let scope = broadcastScope else { return }
