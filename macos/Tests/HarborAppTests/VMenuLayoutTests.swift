@@ -115,7 +115,9 @@ final class VMenuLayoutTests: XCTestCase {
         XCTAssertEqual(items[0].layer?.backgroundColor, Theme.c("menuHover").color.cgColor)
         XCTAssertEqual(danger.textColor, Theme.c("pillErrFg").color)
         items[0].mouseExited(with: event); XCTAssertNil(items[0].layer?.backgroundColor)
-        items[0].mouseDown(with: event); items[0].mouseDown(with: event)
+        let enabled = try XCTUnwrap(items[0] as? VMenuItem)
+        XCTAssertTrue(enabled.accessibilityPerformPress())
+        XCTAssertFalse(enabled.accessibilityPerformPress())
         XCTAssertEqual(calls, 1); XCTAssertFalse(VMenu.isOpen(in: window))
     }
     func testLongTallMenuRemainsInsideResizedWindowAndKeepsAllRowsReachable() throws {

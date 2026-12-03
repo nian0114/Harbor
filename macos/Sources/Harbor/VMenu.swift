@@ -116,20 +116,22 @@ final class VMenuPanel: NSView {
     }
 }
 
-final class VMenuItem: NSView {
+final class VMenuItem: NSButton {
     var fire: (() -> Void)?
     let label: VWrappingLabel
-    let isEnabled: Bool
     let isDestructive: Bool
     private var hovered = false
     private var activated = false
-    private static let font = NSFont.systemFont(ofSize: 13)
-    private static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
+    private static let textFont = NSFont.systemFont(ofSize: 13)
+    private static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: textFont))
     init(_ title: String, red: Bool, enabled: Bool) {
-        isDestructive = red; isEnabled = enabled
-        label = vWrappedLabel(title, font: Self.font, token: red ? "pillErrFg" : enabled ? "text" : "text3",
+        isDestructive = red
+        label = vWrappedLabel(title, font: Self.textFont, token: red ? "pillErrFg" : enabled ? "text" : "text3",
                               lineHeight: Self.lineHeight)
         super.init(frame: .zero)
+        self.title = ""; isBordered = false; isEnabled = enabled
+        target = self; action = #selector(pressEntry)
+        sendAction(on:.leftMouseUp)
         wantsLayer = true; layer?.cornerRadius = 7
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
@@ -145,7 +147,7 @@ final class VMenuItem: NSView {
         restyle()
     }
     required init?(coder: NSCoder) { nil }
-    var naturalWidth: CGFloat { ceil((label.stringValue as NSString).size(withAttributes: [.font:Self.font]).width)+24 }
+    var naturalWidth: CGFloat { ceil((label.stringValue as NSString).size(withAttributes: [.font:Self.textFont]).width)+24 }
     func height(for width: CGFloat) -> CGFloat {
         let size = NSSize(width: max(1,width-24),height: .greatestFiniteMagnitude)
         let text = label.attributedStringValue.boundingRect(with: size, options: [.usesLineFragmentOrigin,.usesFontLeading])
@@ -158,7 +160,18 @@ final class VMenuItem: NSView {
     }
     override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
-    override func mouseDown(with event: NSEvent) { activate() }
+    override func hitTest(_ point:NSPoint)->NSView? {
+        // Wrapping text is decorative; the whole item tracks one button press.
+        guard super.hitTest(point) != nil else { return nil }
+        return self
+    }
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with:event)
+        // Like the prototype's document click, a canceled release dismisses
+        // the menu, while the native button only sends its action on success.
+        if isEnabled, !activated, window != nil { VMenu.close() }
+    }
+    @objc private func pressEntry() { activate() }
     private func activate() {
         guard isEnabled, !activated, window != nil else { return }
         activated = true; fire?()
