@@ -127,6 +127,7 @@ final class AppearanceAppThemeButton:NSButton {
 final class AppearanceAppThemeGrid:NSView {
     private let buttons:[AppearanceAppThemeButton]
     private var height:NSLayoutConstraint!
+    private var viewportObserver:NSObjectProtocol?
     override var isFlipped:Bool { true }
     init(buttons:[AppearanceAppThemeButton]) {
         self.buttons=buttons;super.init(frame:.zero)
@@ -134,9 +135,21 @@ final class AppearanceAppThemeGrid:NSView {
         height=heightAnchor.constraint(equalToConstant:222);height.isActive=true
     }
     required init?(coder:NSCoder) { nil }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let observer=viewportObserver { NotificationCenter.default.removeObserver(observer) }
+        viewportObserver=window.map { window in
+            NotificationCenter.default.addObserver(forName:NSWindow.didResizeNotification,
+                object:window,queue:.main) { [weak self] _ in self?.needsLayout=true }
+        }
+        needsLayout=true
+    }
+    deinit {
+        if let observer=viewportObserver { NotificationCenter.default.removeObserver(observer) }
+    }
     override func layout() {
         super.layout()
-        let columns=bounds.width < 720 ? 2 : 3,rows=(buttons.count+columns-1)/columns
+        let columns=DesktopViewport.isCompact(self) ? 2 : 3,rows=(buttons.count+columns-1)/columns
         let width=max(0,(bounds.width-CGFloat(columns-1)*10)/CGFloat(columns))
         let rowHeight=buttons.map(\.intrinsicContentSize.height).max() ?? 106
         height.constant=CGFloat(rows)*rowHeight+CGFloat(max(0,rows-1))*10
