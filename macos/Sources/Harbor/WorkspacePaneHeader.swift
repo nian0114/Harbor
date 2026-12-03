@@ -1,0 +1,86 @@
+import AppKit
+
+/// Preserve space for hidden actions, collapse absent pills, and truncate only
+/// the title. Manual child frames also avoid contradictory constraints in tiny
+/// nested panes: fixed controls may be clipped by the pane, never squeezed.
+final class WorkspacePaneHeader: NSView {
+    static let height:CGFloat = 31.5 // Native1.5pt border + CSS30pt header.
+    var onFocus: (() -> Void)?
+    var onSelect: (() -> Void)?
+    var onDrag: ((NSEvent,Bool) -> Void)?
+    private let titleHost = NSView(), spacer = NSView()
+    private weak var glyph:NSImageView?, text:WorkspaceChromeLabel?, pill:WorkspaceBroadcastPill?, badge:NSTextField?, actions:NSStackView?
+    private var start:NSPoint?, dragging = false, cursorPushed = false
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func install(icon:NSImageView,title:WorkspaceChromeLabel,pill:WorkspaceBroadcastPill,badge:NSTextField,actions:NSStackView) {
+        glyph = icon; text = title; self.pill = pill; self.badge = badge; self.actions = actions
+        titleHost.wantsLayer = true; titleHost.layer?.masksToBounds = true
+        [icon,title].forEach { $0.translatesAutoresizingMaskIntoConstraints = true; titleHost.addSubview($0) }
+        // Give the native stack its real size before an autoresizing-mask
+        // constraint can temporarily lock it to0×0 during initial mounting.
+        let visible = actions.arrangedSubviews.filter { !$0.isHidden }
+        let width = visible.reduce(CGFloat(0)) { $0+$1.intrinsicContentSize.width }+CGFloat(max(0,visible.count-1))*actions.spacing
+        actions.frame = CGRect(x:0,y:0,width:width,height:20)
+        [titleHost,pill,badge,spacer,actions].forEach { $0.translatesAutoresizingMaskIntoConstraints = true; addSubview($0) }
+        // The stack owns fixed-size button constraints. Its own geometry is
+        // assigned here; do not generate competing autoresizing constraints.
+        actions.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setAccessibilityElement(false)
+        needsLayout = true
+    }
+    override func layout() {
+        super.layout()
+        guard bounds.height>0,let glyph,let text,let pill,let badge,let actions else { return }
+        let border = superview?.layer?.borderWidth ?? 1.5
+        let row = CGRect(x:border+12,y:border+8,width:max(0,bounds.width-2*border-24),height:20)
+        let visible = actions.arrangedSubviews.filter { !$0.isHidden }
+        let actionWidth = visible.reduce(CGFloat(0)) { $0+$1.intrinsicContentSize.width }+CGFloat(max(0,visible.count-1))*actions.spacing
+        let pillWidth = pill.isHidden ? 0 : pill.intrinsicContentSize.width
+        let badgeWidth = badge.stringValue.isEmpty ? 0 : badge.intrinsicContentSize.width
+        let gaps = CGFloat(2+(pill.isHidden ? 0 : 1)+(badgeWidth>0 ? 1 : 0))*8
+        let titleWidth = min(19+text.naturalWidth,max(0,row.width-actionWidth-pillWidth-badgeWidth-gaps))
+        let titleHeight = max(13,text.intrinsicContentSize.height)
+        titleHost.frame = CGRect(x:row.minX,y:row.midY-titleHeight/2,width:titleWidth,height:titleHeight)
+        glyph.frame = CGRect(x:0,y:(titleHeight-13)/2,width:13,height:13)
+        text.frame = CGRect(x:19,y:(titleHeight-text.intrinsicContentSize.height)/2,width:max(0,titleWidth-19),height:text.intrinsicContentSize.height)
+        var x = titleHost.frame.maxX
+        if !pill.isHidden {
+            x+=8; pill.frame = CGRect(x:x,y:row.midY-pill.intrinsicContentSize.height/2,width:pillWidth,height:pill.intrinsicContentSize.height); x+=pillWidth
+        }
+        if badgeWidth>0 {
+            x+=8; badge.frame = CGRect(x:x,y:row.midY-badge.intrinsicContentSize.height/2,width:badgeWidth,height:badge.intrinsicContentSize.height);x+=badgeWidth
+        } else { badge.frame = .zero }
+        let actionX = max(x+16,row.maxX-actionWidth)
+        spacer.frame = CGRect(x:x+8,y:row.midY,width:max(0,actionX-x-16),height:0)
+        actions.frame = CGRect(x:actionX,y:row.minY,width:actionWidth,height:20)
+    }
+    override func resetCursorRects() { super.resetCursorRects(); addCursorRect(bounds,cursor:.openHand) }
+    private func clearTracking() {
+        start = nil; dragging = false
+        if cursorPushed { cursorPushed = false; NSCursor.pop() }
+    }
+    override func mouseDown(with event:NSEvent) {
+        clearTracking(); start = event.locationInWindow
+        NSCursor.closedHand.push(); cursorPushed = true; onSelect?()
+    }
+    override func mouseDragged(with event:NSEvent) {
+        guard let start else { return }
+        if hypot(event.locationInWindow.x-start.x,event.locationInWindow.y-start.y)>=10 { dragging = true }
+        if dragging { onDrag?(event,false) }
+    }
+    override func mouseUp(with event:NSEvent) { defer { clearTracking() };if dragging { onDrag?(event,true) } }
+    override func viewDidHide() { super.viewDidHide(); clearTracking() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { clearTracking() } }
+    override func hitTest(_ point:NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        var candidate:NSView? = hit
+        while let view = candidate,view !== self {
+            if view is NSButton { return hit };candidate = view.superview
+        }
+        return self
+    }
+    override var acceptsFirstResponder: Bool { !isHiddenOrHasHiddenAncestor }
+    override func becomeFirstResponder() -> Bool { onFocus?();return true }
+}

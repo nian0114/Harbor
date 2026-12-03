@@ -7508,3 +7508,12 @@ msgstr "Local terminal"
 #: macos/Sources/Harbor/Workspace.swift
 msgid "拖动调整分屏比例 · 双击恢复 50%"
 msgstr "Drag to resize panes · Double-click to restore 50%"
+
+msgid "拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab"
+msgstr "Drag the header to rearrange panes, or drag to the top tab bar to detach as a tab"
+
+msgid "点击排除此分屏（不接收广播）"
+msgstr "Click to exclude this pane from keyboard broadcast"
+
+msgid "点击恢复接收键盘广播"
+msgstr "Click to resume receiving keyboard broadcast"

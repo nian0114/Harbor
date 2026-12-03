@@ -1227,6 +1227,13 @@ final class DevServer {
                 item["intrinsicWidth"] = button.intrinsicContentSize.width
                 item["intrinsicHeight"] = button.intrinsicContentSize.height
             }
+            if let pill = view as? WorkspaceBroadcastPill {
+                item["mode"] = pill.included ? "on" : "plain"
+                item["fontSize"] = pill.contentFont.pointSize
+                item["iconWidth"] = 0
+                item["intrinsicWidth"] = pill.intrinsicContentSize.width
+                item["intrinsicHeight"] = pill.intrinsicContentSize.height
+            }
             if let pane = view as? WorkspacePaneView {
                 item["broadcastInsetVisible"] = pane.isBroadcastTarget
                 item["paneLocalFrame"] = NSStringFromRect(pane.frame)
