@@ -1,19 +1,6 @@
 import AppKit
 import HarborKit
 
-/// App-local drag only: no clipboard, session serialization or cross-process pasteboard.
-final class WorkspaceDockPreview: NSView {
-    override func hitTest(_ point:NSPoint) -> NSView? { nil }
-    override init(frame:NSRect) {
-        super.init(frame:frame); wantsLayer = true
-        layer?.backgroundColor = Theme.accentColor.color.withAlphaComponent(0.18).cgColor
-        layer?.borderColor = Theme.accentColor.color.withAlphaComponent(0.75).cgColor
-        layer?.borderWidth = 2; layer?.cornerRadius = 8
-        setAccessibilityIdentifier("workspace-dock-preview")
-    }
-    required init?(coder:NSCoder) { nil }
-}
-
 extension MainWindow {
     static func dockZone(point:NSPoint,rect:NSRect,center:Bool) -> WsModel.Dock {
         let x=(point.x-rect.minX)/max(1,rect.width), y=(point.y-rect.minY)/max(1,rect.height)
@@ -22,16 +9,9 @@ extension MainWindow {
     }
     private func showDock(_ rect:NSRect,zone:WsModel.Dock = .center) {
         guard let root = contentView else { return }
-        var box = rect
-        switch zone {
-        case .left: box.size.width /= 2
-        case .right: box.size.width /= 2; box.origin.x += box.width
-        case .bottom: box.size.height /= 2
-        case .top: box.size.height /= 2; box.origin.y += box.height
-        case .center: break
-        }
-        dockPreview.frame=root.convert(box,from:nil).insetBy(dx:3,dy:3)
-        root.addSubview(dockPreview,positioned:.above,relativeTo:nil)
+        let box = WorkspaceDockPreview.targetFrame(rect,zone:zone)
+        dockPreview.move(to:root.convert(box,from:nil),animated:dockPreview.superview === root)
+        if dockPreview.superview !== root { root.addSubview(dockPreview,positioned:.above,relativeTo:nil) }
     }
     func cancelDocking() { dockCancelled = true; dockPreview.removeFromSuperview() }
 
