@@ -54,7 +54,7 @@ final class SSHLogView: NSView {
             ranges.append(NSRange(location:text.length,length:(event.text as NSString).length))
             text.append(NSAttributedString(string:event.text,attributes:[
                 .font:NSFont.systemFont(ofSize:12),.paragraphStyle:paragraph,
-                .foregroundColor:Theme.dyn(event.error ? "red" : "text")
+                .foregroundColor:Theme.dyn("text")
             ]))
         }
         textView.textStorage?.setAttributedString(text)
