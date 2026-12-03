@@ -382,6 +382,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     // Prototype panes[] order survives docking and picker replacement. Its
     // focused index is retained (then clamped) when a pane leaves the tree.
     private var paneOrder: [UUID] = []
+    typealias SharePresenter = (Session,String,String,MainWindow?) -> Void
+    private let presentShare: SharePresenter
     private var boxes: [UUID: NSView] = [:]        // leafId → pane box
     private var margins: [UUID: NSView] = [:]      // leafId → layout wrapper
     private var heads: [UUID: NSView] = [:]
@@ -446,7 +448,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var fmCons: [NSLayoutConstraint]?
     private var fmSlot: (node: WsModel.Node, index: Int, frac: Float)?
 
-    init(seed: TermTab) {
+    init(seed: TermTab, presentShare: @escaping SharePresenter = { session,title,host,window in
+        ShareDialog.present(sess:session,title:title,host:host,in:window)
+    }) {
+        self.presentShare = presentShare
         model = WsModel(firstId: seed.wsLeafId)
         super.init()
         buildChrome()
@@ -1181,16 +1186,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     @objc private func onShareBtn() {
         guard let leaf = focusedLeaf, let s = leaf.session
         else { return }
-        ShareDialog.present(sess: s, title: leaf.shareTitle,
-                            host: leaf.shareHost,
-                            in: view.window as? MainWindow)
+        presentShare(s,leaf.shareTitle,leaf.shareHost,view.window as? MainWindow)
     }
     @objc private func onHeadShare(_ b: NSButton) {
-        guard let id = leafOfBtn(b), let leaf = pages[id],
-              let s = leaf.session else { return }
-        ShareDialog.present(sess: s, title: leaf.shareTitle,
-                            host: leaf.shareHost,
-                            in: view.window as? MainWindow)
+        guard let id = leafOfBtn(b), let source = pages[id],
+              !(source is WorkspacePickerTab) else { return }
+        // Prototype openShareModal(tabId) resolves the focused session. Unlike
+        // watch/reconnect, a header share action does not select its own pane.
+        onShareBtn()
     }
     /// 叶共享态变化 → bar 按钮文案 + tab 蓝点（对齐 wire_refresh）。
     func syncShareState() {
