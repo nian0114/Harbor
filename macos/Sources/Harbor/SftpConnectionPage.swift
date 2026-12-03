@@ -23,12 +23,16 @@ final class SftpConnectionPage: NSScrollView {
     func reset() {
         lines = []; logCard.subviews.forEach { $0.removeFromSuperview() }; rows = []
         addRow(L("正在建立 SFTP 会话…"), error: false, waiting: true)
-        setLogsHidden(false)
+        logCard.isHidden = false; needsLayout = true
         contentView.scroll(to: .zero)
+        animateLogEntrance()
     }
     func append(_ text: String, error: Bool) {
         if lines.isEmpty { logCard.subviews.forEach { $0.removeFromSuperview() }; rows = [] }
         lines.append(text); addRow(text, error: error)
+        // The prototype replaces its pending panel for each protocol line.
+        // Replay only the log presentation while retaining native diagnostics.
+        animateLogEntrance()
     }
     private func addRow(_ text: String, error: Bool, waiting: Bool = false) {
         let icon = NSImageView(image: hbIcon(error ? "x" : waiting ? "info" : "user", size: 13,
@@ -42,7 +46,23 @@ final class SftpConnectionPage: NSScrollView {
         ])
         logCard.addSubview(icon); logCard.addSubview(label); rows.append((icon, label)); needsLayout = true
     }
-    func setLogsHidden(_ hidden: Bool) { logCard.isHidden = hidden; needsLayout = true }
+    func setLogsHidden(_ hidden: Bool) {
+        let wasHidden = logCard.isHidden
+        logCard.isHidden = hidden; needsLayout = true
+        if hidden { ViewEntrance.cancel(in: logCard) }
+        else if wasHidden { animateLogEntrance() }
+    }
+    func animateLogEntrance() {
+        ViewEntrance.show(logCard, duration: 0.32, offset: 8,
+                          timingFunction: CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1))
+    }
+    override func viewDidUnhide() { super.viewDidUnhide(); animateLogEntrance() }
+    override func viewDidHide() { super.viewDidHide(); ViewEntrance.cancel(in: logCard) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { ViewEntrance.cancel(in: logCard) }
+        else { animateLogEntrance() }
+    }
     override func layout() {
         super.layout()
         let width = max(1, contentSize.width), column = min(430, max(1, width - 28)), x = (width - column) / 2
