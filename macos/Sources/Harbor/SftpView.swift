@@ -1792,8 +1792,7 @@ final class HostItem: NSButton, TactileTarget {
             guard let self, self.hovered else {
                 return Theme.RGBA(0, 0).color.cgColor
             }
-            return (Theme.isDark ? Theme.hover : Theme.RGBA(0xe9eef4))
-                .color.cgColor
+            return Theme.rowHover.color.cgColor
         }
     }
     override func mouseEntered(with e: NSEvent) {
