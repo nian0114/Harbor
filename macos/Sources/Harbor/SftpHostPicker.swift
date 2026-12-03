@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// The unconnected pane shares the browser's 54/40/25pt header slots and
@@ -256,8 +257,10 @@ final class SftpHostRow: NSButton {
         super.init(frame: .zero)
         let style = osTile(target.os)
         tile.wantsLayer = true; tile.layer?.cornerRadius = 5; tile.layer?.backgroundColor = style.bg.color.cgColor
-        let glyph = NSImageView(frame: NSRect(x: 3.5,y: 3.5,width: 11,height: 11))
-        glyph.image = hbIcon(style.icon,size:11,tint:.white); tile.addSubview(glyph)
+        // The later .os-ico .ic rule wins over the compact selector's 11pt
+        // declaration: the effective prototype glyph is 20pt, centered in18pt.
+        let glyph = NSImageView(frame: NSRect(x: -1,y: -1,width: 20,height: 20))
+        glyph.image = hbIcon(style.icon,size:20,tint:.white); tile.addSubview(glyph)
         title = ""; isBordered = false; wantsLayer = true; focusRingType = .none
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
@@ -265,10 +268,12 @@ final class SftpHostRow: NSButton {
         layer?.addSublayer(focusHalo)
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         name.stringValue = target.name; subtitle.stringValue = target.subtitle; groupBadge.stringValue = target.group
+        name.toolTip = target.name; subtitle.toolTip = target.subtitle; groupBadge.toolTip = target.group
         name.font = .systemFont(ofSize:12.5,weight:.semibold); name.hbText = "inherit"
         subtitle.font = .systemFont(ofSize:11); subtitle.hbText = "text3"
         for label in [name,subtitle,groupBadge] { label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines = 1 }
         groupBadge.font = .systemFont(ofSize:10.5,weight:.semibold); groupBadge.alignment = .center
+        groupBadge.attributedStringValue = Self.badgeTitle(target.group, font: groupBadge.font!)
         groupBadge.hbText = "bluePillFg"; tagBox.wantsLayer = true; tagBox.layer?.cornerRadius = 6
         tagBox.layer?.hbBg = "bluePillBg"
         tagBox.isHidden = target.group.isEmpty; tagBox.addSubview(groupBadge)
@@ -278,6 +283,24 @@ final class SftpHostRow: NSButton {
         restyle(animated:false)
     }
     required init?(coder: NSCoder) { nil }
+    private static func badgeTitle(_ text: String, font: NSFont) -> NSAttributedString {
+        let title = NSMutableAttributedString(string: text, attributes: [.font: font])
+        let line = CTLineCreateWithAttributedString(title)
+        for item in CTLineGetGlyphRuns(line) as NSArray {
+            let run = item as! CTRun
+            let attrs = CTRunGetAttributes(run) as NSDictionary
+            let fallback = attrs[kCTFontAttributeName] as! CTFont
+            let name = CTFontCopyPostScriptName(fallback) as String
+            // The prototype names PingFang in its body font stack. AppKit's
+            // compact UI variant uses shorter line metrics for the same text.
+            let named = name.replacingOccurrences(of: ".PingFangUIText", with: "PingFang")
+                .replacingOccurrences(of: ".PingFangUIDisplay", with: "PingFang")
+            guard named != name, let face = NSFont(name: named, size: font.pointSize) else { continue }
+            let range = CTRunGetStringRange(run)
+            title.addAttribute(.font, value: face, range: NSRange(location: range.location, length: range.length))
+        }
+        return title
+    }
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted { inputFocused = true; restyle(animated:true) }
@@ -298,23 +321,37 @@ final class SftpHostRow: NSButton {
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); needsLayout = true }
     override func layout() {
         super.layout()
-        tile.frame = NSRect(x:8,y:6,width:18,height:18)
-        arrowFrame = NSRect(x:bounds.width-21,y:8.5,width:13,height:13)
+        tile.frame = NSRect(x:9,y:6,width:18,height:18)
+        arrowFrame = NSRect(x:bounds.width-22,y:8.5,width:13,height:13)
         layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:7,cornerHeight:7,transform:nil)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         focusHalo.frame = bounds.insetBy(dx:-3,dy:-3)
         CATransaction.commit()
-        let tagWidth = tagBox.isHidden ? 0 : min(bounds.width*0.24,groupBadge.intrinsicContentSize.width+14)
-        tagBox.frame = NSRect(x:arrowFrame.minX-8-tagWidth,y:6,width:tagWidth,height:18)
+        let line = CTLineCreateWithAttributedString(groupBadge.attributedStringValue)
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        let tagHeight = ascent.rounded() + descent.rounded() + 4
+        // Keep a fitting tag at its natural width. Only an extreme value that
+        // exceeds the whole remaining row is clipped; its full text stays in AX.
+        let tagWidth = tagBox.isHidden ? 0 : min(max(0,bounds.width-65),groupBadge.attributedStringValue.size().width+14)
+        tagBox.frame = NSRect(x:arrowFrame.minX-8-tagWidth,y:(bounds.height-tagHeight)/2,width:tagWidth,height:tagHeight)
         layoutSingleLineField(groupBadge,in:NSRect(x:7,y:0,width:max(0,tagBox.bounds.width-14),height:tagBox.bounds.height))
+        // Attributed labels retain NSTextFieldCell's text-container padding in
+        // addition to their alignment-rect bearings. Keep that drawing space
+        // inside the pill, without adding it to the pill's visual width.
+        let textWidth = groupBadge.attributedStringValue.size().width
+        let cellPadding = max(0,(groupBadge.cell?.cellSize.width ?? textWidth)-textWidth)
+        let labelWidth = max(0,tagWidth-14)+cellPadding
+        groupBadge.frame.origin.x = (tagWidth-labelWidth)/2
+        groupBadge.frame.size.width = labelWidth
         let end = tagBox.isHidden ? arrowFrame.minX-8 : tagBox.frame.minX-8
-        let metaWidth = max(0,end-34)
-        let nameWidth = min(name.intrinsicContentSize.width,metaWidth*0.62)
-        layoutSingleLineField(name,in:NSRect(x:34,y:0,width:nameWidth,height:30))
+        let metaWidth = max(0,end-35)
+        let nameWidth = min(name.attributedStringValue.size().width,metaWidth*0.62)
+        layoutSingleLineField(name,in:NSRect(x:35,y:0,width:nameWidth,height:30))
         let nameRect = name.alignmentRect(forFrame:name.frame)
         let baseline = nameRect.minY + name.firstBaselineOffsetFromTop
         let subHeight = subtitle.intrinsicContentSize.height
-        subtitle.frame = subtitle.frame(forAlignmentRect:NSRect(x:34+nameWidth+8,y:baseline-subtitle.firstBaselineOffsetFromTop,
+        subtitle.frame = subtitle.frame(forAlignmentRect:NSRect(x:35+nameWidth+8,y:baseline-subtitle.firstBaselineOffsetFromTop,
             width:max(0,metaWidth-nameWidth-8),height:subHeight))
     }
     override func mouseEntered(with event:NSEvent) {
