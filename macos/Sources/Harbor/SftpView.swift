@@ -1830,6 +1830,12 @@ final class NavGlyph: NSButton {
         didSet { alphaValue = isEnabled ? 1 : 0.45 }
     }
     private func restyle() {
+        let foreground = Theme.dyn(hovered ? "text" : "text2")
+        contentTintColor = foreground
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: font ?? NSFont.systemFont(ofSize: 15),
+            .foregroundColor: foreground,
+        ])
         layer?.hbBgResolver = { [weak self] in
             (self?.hovered == true ? Theme.btn : Theme.RGBA(0, 0))
                 .color.cgColor
@@ -1846,23 +1852,13 @@ final class NavGlyph: NSButton {
 /// prototype .crumb：灰底圆角chip + folder 图标，hover 加深。
 final class CrumbChip: NSButton {
     private var hovered = false
+    private let pathLabel: String
     init(_ label: String) {
+        pathLabel = label
         super.init(frame: .zero)
         isBordered = false
         wantsLayer = true
         layer?.cornerRadius = 6
-        let s = NSMutableAttributedString()
-        let att = NSTextAttachment()
-        att.image = hbIcon("folder", size: 12, tint: Theme.dyn("text2"))
-        let m = NSMutableAttributedString(attachment: att)
-        m.addAttribute(.baselineOffset, value: -2,
-                       range: NSRange(location: 0, length: m.length))
-        s.append(m)
-        s.append(NSAttributedString(string: " " + label))
-        s.addAttributes([.font: NSFont.systemFont(ofSize: 12.5),
-                         .foregroundColor: Theme.dyn("text2")],
-                        range: NSRange(location: 0, length: s.length))
-        attributedTitle = s
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited,
                                    .activeAlways, .inVisibleRect],
@@ -1875,13 +1871,24 @@ final class CrumbChip: NSButton {
         return NSSize(width:ceil(content.width)+20,height:ceil(content.height)+8)
     }
     private func restyle() {
+        // Resolve both text and the lazily drawn folder through the active
+        // skin. Rebuilding this title preserves the chip/action/path identity.
+        let foreground = Theme.dyn(hovered ? "text" : "text2")
+        let s = NSMutableAttributedString()
+        let att = NSTextAttachment()
+        att.image = hbIcon("folder", size: 12, tint: foreground)
+        let m = NSMutableAttributedString(attachment: att)
+        m.addAttribute(.baselineOffset, value: -2,
+                       range: NSRange(location: 0, length: m.length))
+        s.append(m)
+        s.append(NSAttributedString(string: " " + pathLabel))
+        s.addAttributes([.font: NSFont.systemFont(ofSize: 12.5),
+                         .foregroundColor: foreground],
+                        range: NSRange(location: 0, length: s.length))
+        attributedTitle = s
         layer?.hbBgResolver = { [weak self] in
             guard let self else { return nil }
-            if Theme.isDark {
-                return (self.hovered ? Theme.btnHover : Theme.chip)
-                    .color.cgColor
-            }
-            return Theme.RGBA(self.hovered ? 0xdde3ea : 0xe7ecf1)
+            return (self.hovered ? Theme.btnHover : Theme.btn)
                 .color.cgColor
         }
     }
