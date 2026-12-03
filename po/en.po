@@ -7376,6 +7376,18 @@ msgstr "Keyboard broadcast: off"
 msgid "%d 分屏 · ⌘D / ⌘⇧D 分屏 · ⌘⇧B 广播"
 msgstr "%d panes · ⌘D / ⌘⇧D Split · ⌘⇧B Broadcast"
 
+msgid "切换键盘输入广播 (⌘⇧B)"
+msgstr "Toggle keyboard broadcast (⌘⇧B)"
+
+msgid "向右分屏 (⌘D)"
+msgstr "Split right (⌘D)"
+
+msgid "向下分屏 (⌘⇧D)"
+msgstr "Split down (⌘⇧D)"
+
+msgid "一键 2×2 四宫格布局"
+msgstr "Arrange a 2×2 grid"
+
 msgid "广播中"
 msgstr "Broadcasting"
 

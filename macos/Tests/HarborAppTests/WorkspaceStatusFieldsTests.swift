@@ -29,7 +29,7 @@ final class WorkspaceStatusFieldsTests:XCTestCase {
         XCTAssertEqual(summary.stringValue,String(format:L("%d 分屏 · ⌘D / ⌘⇧D 分屏 · ⌘⇧B 广播"),2))
         let broadcast=try control("workspace-broadcast",in:status,as:NSButton.self)
         XCTAssertFalse(broadcast.isHiddenOrHasHiddenAncestor)
-        XCTAssertEqual((broadcast as? TBtn)?.titleText,L("键盘广播：关"))
+        XCTAssertEqual((broadcast as? WorkspaceStatusButton)?.titleText,L("键盘广播：关"))
         XCTAssertEqual((broadcast.superview as? NSStackView)?.spacing,10)
         let separator=try control("workspace-status-separator",in:status,as:NSView.self)
         XCTAssertEqual(separator.frame.size,NSSize(width:1,height:14))
