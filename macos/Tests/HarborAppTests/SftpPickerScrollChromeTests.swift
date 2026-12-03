@@ -116,7 +116,8 @@ final class SftpPickerScrollChromeTests: XCTestCase {
             XCTAssertEqual((field.placeholderAttributedString?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 13)
             let alignment = field.alignmentRect(forFrame: field.frame)
             XCTAssertEqual(alignment.height, field.intrinsicContentSize.height, accuracy: 0.5)
-            XCTAssertEqual(alignment.midY, field.superview!.bounds.midY, accuracy: 0.5)
+            let center=field === picker ? (field.superview!.bounds.height+1)/2 : field.superview!.bounds.midY
+            XCTAssertEqual(alignment.midY,center,accuracy:0.5)
         }
         XCTAssertEqual(pickerBox.bounds.height, 40, accuracy: 0.5)
         XCTAssertEqual(pickerBox.layer?.cornerRadius, 0)
@@ -130,9 +131,13 @@ final class SftpPickerScrollChromeTests: XCTestCase {
         let container = try XCTUnwrap(editor.textContainer), manager = try XCTUnwrap(editor.layoutManager)
         manager.ensureLayout(for: container)
         let renderedLine = editor.convert(manager.usedRect(for: container).offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y), to: pickerBox)
-        XCTAssertEqual(renderedLine.midY, pickerBox.bounds.midY, accuracy: 0.5)
+        XCTAssertEqual(renderedLine.midY,(pickerBox.bounds.height+1)/2,accuracy:0.5)
         XCTAssertTrue(descendants(view).compactMap { $0 as? SftpHostRow }.filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty)
         editor.selectAll(nil); editor.insertText("picker-query-fixture", replacementRange: editor.selectedRange()); settle(view)
+        XCTAssertTrue(picker.currentEditor() === editor)
+        manager.ensureLayout(for:container)
+        let filteredLine=editor.convert(manager.usedRect(for:container).offsetBy(dx:editor.textContainerOrigin.x,dy:editor.textContainerOrigin.y),to:pickerBox)
+        XCTAssertEqual(filteredLine.midY,renderedLine.midY,accuracy:0.01,"Counter updates must not shift the active text baseline")
         XCTAssertEqual(descendants(view).compactMap { $0 as? SftpHostRow }.filter { !$0.isHiddenOrHasHiddenAncestor }.count, 1)
     }
 
@@ -166,7 +171,7 @@ final class SftpPickerScrollChromeTests: XCTestCase {
             XCTAssertEqual(outline.lineDashPattern,[3,2],"Match the browser's1pt dashed empty-state edge")
             XCTAssertEqual(hint.superview?.layer?.backgroundColor, skin.color("surface-2").color.cgColor)
             XCTAssertEqual(counter.frame.height, 17)
-            XCTAssertEqual(counter.frame.midY, picker.searchBox.bounds.midY)
+            XCTAssertEqual(counter.frame.midY,(picker.searchBox.bounds.height+1)/2)
             // Exercise the slot's real drawing path, including dashed edge ink,
             // instead of checking only a catalog or an unrelated layer color.
             let context = try XCTUnwrap(CGContext(data: nil, width: 30, height: 30,
