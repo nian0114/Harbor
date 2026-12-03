@@ -12,6 +12,20 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/AppearancePreviewSemanticTests.swift', '中文 / 日本語 / 한국어',
+     'fixed mixed-script preview fixture tests fallback shaping rather than a product message'),
+    ('macos/Tests/HarborAppTests/HostBrowseLayoutTests.swift', 'Long 主机 ',
+     'synthetic mixed-script host name tests truncation independently of the UI locale'),
+    ('macos/Tests/HarborAppTests/StatusPillLayoutTests.swift', '"关闭"',
+     'fixed CJK status glyphs test fallback line metrics independently of translations'),
+    ('macos/Tests/HarborAppTests/StatusPillLayoutTests.swift', '"认证失败"',
+     'fixed CJK status glyphs test fallback line metrics independently of translations'),
+    ('macos/Tests/HarborAppTests/StatusPillLayoutTests.swift', '"已停止"',
+     'fixed CJK status glyphs test fallback line metrics independently of translations'),
+    ('macos/Tests/HarborAppTests/TerminalLineHeightTests.swift', '中🙂e',
+     'raw CJK/emoji/combining VT fixture tests grid columns and cursor placement'),
+    ('macos/Tests/HarborAppTests/TerminalLineHeightTests.swift', '"中"',
+     'raw CJK glyph lookup tests the terminal grid without locale-dependent substitution'),
     ('macos/Tests/HarborAppTests/ModalLayoutTests.swift', '远程桌面显示与转发 · ',
      'synthetic long modal title fixture exercises mixed-script layout, not a product message'),
     ('macos/Tests/HarborAppTests/ModalLayoutTests.swift', 'Long remote host 上海可用区 ',
