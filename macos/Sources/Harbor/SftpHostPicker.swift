@@ -2,6 +2,21 @@ import AppKit
 import CoreText
 import HarborKit
 
+private enum SftpPickerFonts {
+    static let columns = make(size:11,weight:650)
+    static let counter = make(size:11.5,weight:600)
+    static let name = make(size:12.5,weight:600)
+    static let group = make(size:10.5,weight:600)
+    private static func make(size:CGFloat,weight:Int)->NSFont {
+        // Named system weights round 650 to 700 and Latin semibold to 590.
+        // Use explicit axes so text and CJK fallback retain the CSS weight.
+        let descriptor = NSFont.systemFont(ofSize:size).fontDescriptor.addingAttributes([
+            NSFontDescriptor.AttributeName(rawValue:kCTFontVariationAttribute as String):
+                [NSNumber(value:0x77676874):weight]])
+        return NSFont(descriptor:descriptor,size:size) ?? .systemFont(ofSize:size,weight:.semibold)
+    }
+}
+
 /// The unconnected pane shares the browser's 54/40/25pt header slots and
 /// 32pt row pitch. Filtering rebuilds only rows, never the native field editor.
 final class SftpHostPicker: NSView, NSTextFieldDelegate {
@@ -44,7 +59,7 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         heading.lineBreakMode = .byTruncatingTail
         [slot, heading, searchBox, columns, scroll, hintBox].forEach { addSubview($0) }
         for label in [hostLabel, groupLabel] {
-            label.font = .systemFont(ofSize: 11, weight: .init(rawValue:0.35))
+            label.font = SftpPickerFonts.columns
             label.attributedStringValue = NSAttributedString(string:label.stringValue, attributes:[
                 .font:label.font!, .kern:0.22, .foregroundColor:Theme.dyn("text3")])
             columns.addSubview(label)
@@ -173,7 +188,7 @@ final class SftpPickerSearch: ModalFieldBox {
     override init(frame: NSRect) {
         super.init(frame: frame)
         focusCornerRadius = 0; focusRingAlpha = 0; layer?.borderWidth = 0
-        count.font = .systemFont(ofSize: 11.5, weight: .semibold); count.hbText = "text2"; count.alignment = .center
+        count.font = SftpPickerFonts.counter; count.hbText = "text2"; count.alignment = .center
         countBox.wantsLayer = true; countBox.layer?.cornerRadius = 10
         countBox.layer?.hbBg = "btn"
         countBox.addSubview(count)
@@ -281,10 +296,10 @@ final class SftpHostRow: NSButton {
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         name.stringValue = target.name; subtitle.stringValue = target.subtitle; groupBadge.stringValue = target.group
         name.toolTip = target.name; subtitle.toolTip = target.subtitle; groupBadge.toolTip = target.group
-        name.font = .systemFont(ofSize:12.5,weight:.semibold); name.hbText = "inherit"
+        name.font = SftpPickerFonts.name; name.hbText = "inherit"
         subtitle.font = .systemFont(ofSize:11); subtitle.hbText = "text3"
         for label in [name,subtitle,groupBadge] { label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines = 1 }
-        groupBadge.font = .systemFont(ofSize:10.5,weight:.semibold); groupBadge.alignment = .center
+        groupBadge.font = SftpPickerFonts.group; groupBadge.alignment = .center
         groupBadge.attributedStringValue = Self.badgeTitle(target.group, font: groupBadge.font!)
         groupBadge.hbText = "bluePillFg"; tagBox.wantsLayer = true; tagBox.layer?.cornerRadius = 6
         tagBox.layer?.hbBg = "bluePillBg"

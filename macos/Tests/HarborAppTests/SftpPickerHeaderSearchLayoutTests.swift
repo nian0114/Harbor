@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 import XCTest
 @testable import Harbor
@@ -10,6 +11,7 @@ final class SftpPickerHeaderSearchLayoutTests: AppControllerTestCase {
         for width:CGFloat in [699.5,319.5] {
             picker.frame=NSRect(x:0,y:0,width:width,height:600);picker.layoutSubtreeIfNeeded()
             let box=picker.searchBox
+            XCTAssertEqual((CTFontCopyVariation(box.count.font!) as? [NSNumber:NSNumber])?[NSNumber(value:0x77676874)]?.doubleValue,600)
             let icon=try XCTUnwrap(box.subviews.first { $0 is NSImageView })
             let pill=try XCTUnwrap(box.count.superview)
             for text in ["1/1","10/10","999/1000"] {
@@ -42,6 +44,15 @@ final class SftpPickerHeaderSearchLayoutTests: AppControllerTestCase {
             let text=picker.convert(label.alignmentRect(forFrame:label.frame),from:columns)
             XCTAssertEqual(text.midY,columns.frame.minY+6+7)
             XCTAssertEqual(label.font?.pointSize,11)
+            let axis=NSNumber(value:0x77676874)
+            let font=try XCTUnwrap(label.font)
+            XCTAssertEqual((CTFontCopyVariation(font) as? [NSNumber:NSNumber])?[axis]?.doubleValue,650,"The font API must not round650 up to700")
+            let line=CTLineCreateWithAttributedString(label.attributedStringValue)
+            for value in CTLineGetGlyphRuns(line) as NSArray {
+                let attributes=CTRunGetAttributes(value as! CTRun) as NSDictionary
+                let shaped=attributes[kCTFontAttributeName] as! CTFont
+                XCTAssertEqual((CTFontCopyVariation(shaped) as? [NSNumber:NSNumber])?[axis]?.doubleValue,650,"CJK fallback must retain the requested weight too")
+            }
         }
         let slot=try XCTUnwrap(picker.subviews.first { String(describing:type(of:$0))=="SftpPickerSlot" })
         let context=try XCTUnwrap(CGContext(data:nil,width:30,height:30,bitsPerComponent:8,bytesPerRow:120,

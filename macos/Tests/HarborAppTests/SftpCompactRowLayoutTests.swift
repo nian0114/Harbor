@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 import XCTest
 @testable import Harbor
@@ -35,6 +36,21 @@ final class SftpCompactRowLayoutTests: AppControllerTestCase {
             let row = SftpHostRow(.init(id: "fixture", name: "dev.example.com", subtitle: "ssh · tester@dev.example.com:22", group: group, os: "ubuntu"))
             row.frame = NSRect(x: 0, y: 0, width: 687.5, height: 30); row.layoutSubtreeIfNeeded()
             let (tile,tag,label) = try parts(row)
+            let axis=NSNumber(value:0x77676874)
+            XCTAssertEqual((CTFontCopyVariation(row.name.font!) as? [NSNumber:NSNumber])?[axis]?.doubleValue,600)
+            for value in CTLineGetGlyphRuns(CTLineCreateWithAttributedString(label.attributedStringValue)) as NSArray {
+                let attributes=CTRunGetAttributes(value as! CTRun) as NSDictionary
+                let font=attributes[kCTFontAttributeName] as! CTFont
+                if let weight=(CTFontCopyVariation(font) as? [NSNumber:NSNumber])?[axis]?.doubleValue {
+                    XCTAssertEqual(weight,600)
+                } else {
+                    // Public PingFang Semibold is a static600 face, so it has
+                    // no variation dictionary. Check its actual OS/2 weight.
+                    let table=try XCTUnwrap(CTFontCopyTable(font,CTFontTableTag(kCTFontTableOS2),[])) as Data
+                    XCTAssertGreaterThan(table.count,5)
+                    XCTAssertEqual((Int(table[4])<<8)|Int(table[5]),600)
+                }
+            }
             XCTAssertEqual(tile.frame.minX, 9, "1pt border plus8pt padding")
             XCTAssertEqual(tile.frame.size, NSSize(width: 18,height: 18))
             XCTAssertEqual(tile.subviews.first?.frame,NSRect(x:-1,y:-1,width:20,height:20),"Effective later os-ico rule overrides11pt")
