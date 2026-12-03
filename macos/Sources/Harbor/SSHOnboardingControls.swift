@@ -54,8 +54,14 @@ final class SSHFlowButton: NSButton {
         else if [123,124,125].contains(event.keyCode), let onArrow { onArrow() }
         else { super.keyDown(with:event) }
     }
-    override func mouseEntered(with event:NSEvent) { hovering = true; restyle(animated:true) }
+    override func mouseEntered(with event:NSEvent) {
+        guard isEnabled else { return }
+        hovering = true; restyle(animated:true)
+    }
     override func mouseExited(with event:NSEvent) { hovering = false; restyle(animated:true) }
+    override var isEnabled: Bool {
+        didSet { if !isEnabled { hovering = false }; restyle(animated:false) }
+    }
     private func restyle(animated:Bool) {
         let foreground: NSColor
         let background: NSColor
@@ -63,8 +69,7 @@ final class SSHFlowButton: NSButton {
         switch kind {
         case .primary:
             foreground = .white
-            let base = Theme.blue
-            background = hovering ? joinsSplit ? Theme.RGBA(r:base.r*0.92,g:base.g*0.92,b:base.b*0.92).color : Theme.primaryHover.color : base.color
+            background = hovering ? Theme.primaryHover.color : Theme.blue.color
         case .ghost: foreground = Theme.dyn("text2"); background = hovering ? Theme.btn.color : .clear
         case .plain: foreground = Theme.dyn("text"); background = hovering ? Theme.btnHover.color : Theme.btn.color
         case .segment:
@@ -110,8 +115,16 @@ final class SSHFlowButton: NSButton {
         } else { chevron.removeAnimation(forKey:"harbor-auth-chevron") }
         needsDisplay = true
     }
-    override func viewDidHide() { super.viewDidHide(); ViewEntrance.cancel(in:self) }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { ViewEntrance.cancel(in:self) } }
+    override func viewDidHide() {
+        super.viewDidHide(); hovering = false; restyle(animated:false)
+        ViewEntrance.cancel(in:self)
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            hovering = false; restyle(animated:false); ViewEntrance.cancel(in:self)
+        }
+    }
     override func layout() {
         super.layout()
         if kind == .segment { layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:8,cornerHeight:8,transform:nil) }
