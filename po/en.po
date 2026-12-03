@@ -7504,3 +7504,7 @@ msgstr "Comfort dark green"
 #: macos/Sources/Harbor/WorkspacePicker.swift
 msgid "本机终端"
 msgstr "Local terminal"
+
+#: macos/Sources/Harbor/Workspace.swift
+msgid "拖动调整分屏比例 · 双击恢复 50%"
+msgstr "Drag to resize panes · Double-click to restore 50%"
