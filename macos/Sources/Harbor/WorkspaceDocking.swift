@@ -106,9 +106,16 @@ extension MainWindow {
         if let index=tabs.firstIndex(where: { $0.id == destinationID }) { select(index) }
         applySettings(); dst.ws.layoutNow(); return true
     }
+    /// An empty choice has no terminal to transfer. Use normal pane closure
+    /// so it cannot escape into a new, unconnected top-level session tab.
+    static func takeDetachedPaneTab(from workspace:Workspace,id:UUID) -> WsTab? {
+        guard workspace.paneCount > 1,let leaf=workspace.pages[id] else { return nil }
+        if leaf is WorkspacePickerTab { _ = workspace.closeLeaf(id);return nil }
+        guard let moving=workspace.takePane(id) else { return nil }
+        return WsTab(leaf:moving)
+    }
     func detachPane(from workspace:Workspace,id:UUID) {
-        guard workspace.paneCount > 1,let leaf=workspace.takePane(id) else { return }
-        let tab=WsTab(leaf:leaf)
+        guard let tab=Self.takeDetachedPaneTab(from:workspace,id:id) else { return }
         appendTransferredTab(tab)
         // The source wrapper automatically exposes single-terminal chrome at one leaf.
         applySettings(); tab.ws.layoutNow()
