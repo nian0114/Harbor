@@ -566,7 +566,7 @@
 
 **卡片投影Token**：常态和按下使用当前 `shadow-card`（浅色0/1px/blur2px，深色0/1px/blur3px），Hover使用 `shadow-hover`（浅色0/6px/blur18px，深色0/8px/blur22px）；RGBA由应用皮肤定义，macOS Gaussian半径为CSS blur的一半。主机/片段/Known/会话卡、表格、Panel、认证选中段及New搜索常态均接此角色；New快速卡Hover接shadow-hover，SFTP目标Hover接shadow-card。保留主机−1.5px/片段−1px位移及按下几何，换肤与取消/结束后恢复当前皮肤投影，不恢复缓存的旧皮肤NSShadow。
 
-**输入与轻量入口皮肤**：普通表单、账号输入、主机Quickbar及New搜索的3px焦点环均使用当前 `accent-ring`（Harbor/Nordic/Warm浅色透明度.16/.15/.16，深色.24），不把blue固定改为13%或15%。SFTP选择器搜索仍只画聚焦下边线，不能因此新增外环。New快速卡Hover边为 `accent-border`、36px头像底为 `accent-soft`；SFTP目标Hover边为 `line-strong`。颜色均随现有视图换肤更新，保留已输入文字、原生选区、焦点、回调和尺寸，不以重建控件达成刷新。
+**输入与轻量入口皮肤**：普通表单、账号输入、主机Quickbar及New搜索的3px焦点环均使用当前 `accent-ring`（Harbor/Nordic/Warm浅色透明度.16/.15/.16，深色.24），不把blue固定改为13%或15%。SFTP选择器搜索仍只画聚焦下边线，不能因此新增外环。New快速卡Hover边为 `accent-border`、36px头像底为 `accent-soft`；SFTP目标Hover边为 `line-strong`；目标行键盘聚焦时使用1px当前 `blue` 边及外扩3px `accent-ring`，该光圈取代Hover卡片投影，失焦后移除；搜索框仍仅使用下边线。目标行颜色160ms、投影/光圈200ms CSS ease，减少动态效果时直接到终态。颜色均随现有视图换肤更新，保留已输入文字、原生选区、焦点、回调和尺寸，不以重建控件达成刷新。
 
 **拖动源皮肤**：主机卡拖动源的半透明底使用当前 `accent-soft`（不是固定blue的6%），1.5px虚线使用 `accent-border`，保留内容28%透明度和原卡命中几何；取消后恢复当前 `card` 底与完整内容，不触发详情或连接。
 

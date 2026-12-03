@@ -243,7 +243,14 @@ final class SftpHostRow: NSButton {
     private let tagBox = NSView()
     private var arrowFrame = NSRect.zero
     private var hovered = false
+    private var inputFocused = false
+    private let focusHalo = CALayer()
     private lazy var colors = ControlColorMotion(in:self)
+    private lazy var focusColors: ControlColorMotion = {
+        let motion = ControlColorMotion(in:self,duration:0.2)
+        motion.onUpdate = { [weak self] in self?.paintFocusHalo() }
+        return motion
+    }()
     override var isFlipped: Bool { true }
     init(_ target: SftpHostPicker.Target) {
         super.init(frame: .zero)
@@ -251,9 +258,11 @@ final class SftpHostRow: NSButton {
         tile.wantsLayer = true; tile.layer?.cornerRadius = 5; tile.layer?.backgroundColor = style.bg.color.cgColor
         let glyph = NSImageView(frame: NSRect(x: 3.5,y: 3.5,width: 11,height: 11))
         glyph.image = hbIcon(style.icon,size:11,tint:.white); tile.addSubview(glyph)
-        title = ""; isBordered = false; wantsLayer = true; focusRingType = .exterior
+        title = ""; isBordered = false; wantsLayer = true; focusRingType = .none
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
+        focusHalo.name = "sftp-target-focus-halo"; focusHalo.borderWidth = 3; focusHalo.cornerRadius = 10
+        layer?.addSublayer(focusHalo)
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         name.stringValue = target.name; subtitle.stringValue = target.subtitle; groupBadge.stringValue = target.group
         name.font = .systemFont(ofSize:12.5,weight:.semibold); name.hbText = "text"
@@ -269,6 +278,20 @@ final class SftpHostRow: NSButton {
         restyle(animated:false)
     }
     required init?(coder: NSCoder) { nil }
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { inputFocused = true; restyle(animated:true) }
+        return accepted
+    }
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { inputFocused = false; restyle(animated:true) }
+        return accepted
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { inputFocused = false; restyle(animated:false); ViewEntrance.cancel(in:self) }
+    }
     override func keyDown(with event: NSEvent) {
         if [36,76,49].contains(event.keyCode) { performClick(nil) } else { super.keyDown(with:event) }
     }
@@ -278,6 +301,9 @@ final class SftpHostRow: NSButton {
         tile.frame = NSRect(x:8,y:6,width:18,height:18)
         arrowFrame = NSRect(x:bounds.width-21,y:8.5,width:13,height:13)
         layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:7,cornerHeight:7,transform:nil)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        focusHalo.frame = bounds.insetBy(dx:-3,dy:-3)
+        CATransaction.commit()
         let tagWidth = tagBox.isHidden ? 0 : min(bounds.width*0.24,groupBadge.intrinsicContentSize.width+14)
         tagBox.frame = NSRect(x:arrowFrame.minX-8-tagWidth,y:6,width:tagWidth,height:18)
         layoutSingleLineField(groupBadge,in:NSRect(x:7,y:0,width:max(0,tagBox.bounds.width-14),height:tagBox.bounds.height))
@@ -298,13 +324,17 @@ final class SftpHostRow: NSButton {
         hovered = false; restyle(animated:true)
     }
     private func restyle(animated:Bool) {
+        let focused = inputFocused && isEnabled
         colors.set([hovered ? Theme.dyn("card") : .clear,
-                    hovered ? Theme.c("line-strong").color : .clear,
+                    focused ? Theme.blue.color : hovered ? Theme.c("line-strong").color : .clear,
                     Theme.dyn(hovered ? "blue" : "text3")],animated:animated)
+        let ring = Theme.c("accent-ring")
+        focusColors.set([ring.color.withAlphaComponent(focused ? ring.a : 0)],animated:animated)
+        paintFocusHalo()
         guard let layer else { return }
         let from = (layer.presentation() ?? layer).shadowColor
         let shadow = vSurfaceShadow(flipped: isFlipped)
-        if !hovered { shadow.shadowColor = (shadow.shadowColor as? NSColor)?.withAlphaComponent(0) }
+        if !hovered || focused { shadow.shadowColor = (shadow.shadowColor as? NSColor)?.withAlphaComponent(0) }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         self.shadow = shadow
         layer.shadowColor = (shadow.shadowColor as? NSColor)?.cgColor
@@ -317,8 +347,13 @@ final class SftpHostRow: NSButton {
         } else { layer.removeAnimation(forKey:"harbor-sftp-target-shadow") }
         needsDisplay = true
     }
+    private func paintFocusHalo() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        focusHalo.borderColor = focusColors.colors.first?.cgColor
+        CATransaction.commit()
+    }
     override func draw(_ dirtyRect:NSRect) {
-        let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:7,yRadius:7)
+        let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:6.5,yRadius:6.5)
         let palette = colors.colors
         guard palette.count == 3 else { return }
         palette[0].setFill(); path.fill(); palette[1].setStroke(); path.stroke()
