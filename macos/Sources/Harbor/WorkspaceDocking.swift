@@ -13,12 +13,19 @@ extension MainWindow {
         dockPreview.move(to:root.convert(box,from:nil),animated:dockPreview.superview === root)
         if dockPreview.superview !== root { root.addSubview(dockPreview,positioned:.above,relativeTo:nil) }
     }
-    func cancelDocking() { dockCancelled = true; dockPreview.removeFromSuperview() }
+    func beginPaneDrag(from workspace:Workspace,id:UUID) {
+        guard workspace.paneCount>1,tabs.contains(where:{ ($0 as? WsTab)?.ws === workspace }),
+              let source = workspace.pages[id]?.view.superview as? WorkspacePaneView else { return }
+        paneDragFeedback.begin(source:source);dockCancelled = false
+    }
+    func cancelDocking() { dockCancelled = true;paneDragFeedback.clear();dockPreview.removeFromSuperview() }
 
     func dragPane(from workspace:Workspace,id:UUID,event:NSEvent,ended:Bool) {
-        defer { if ended { dockPreview.removeFromSuperview(); dockCancelled = false } }
+        defer { if ended { paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled, workspace.paneCount > 1,
-              tabs.contains(where: { ($0 as? WsTab)?.ws === workspace }) else { return }
+              tabs.contains(where: { ($0 as? WsTab)?.ws === workspace }) else {
+            paneDragFeedback.clear();dockPreview.removeFromSuperview();return
+        }
         let point=event.locationInWindow, stripRect=strip.convert(strip.bounds,to:nil)
         if stripRect.contains(point) {
             if ended { detachPane(from:workspace,id:id) } else { showDock(stripRect) }

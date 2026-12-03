@@ -10,7 +10,8 @@ struct WorkspacePaneAppearance {
     let opacity: Double
 
     static func resolve(theme:TermTheme,accent:Theme.RGBA,focused:Bool,
-                        membership:Membership,single:Bool) -> Self {
+                        membership:Membership,single:Bool,dragging:Bool = false) -> Self {
+        let source = dragging && !single
         let target = !single && membership == .target
         let excluded = !single && membership == .excluded
         func mix(_ color:Theme.RGBA,amount:Double) -> Theme.RGBA {
@@ -20,12 +21,13 @@ struct WorkspacePaneAppearance {
         }
         let border: Theme.RGBA
         if single { border = .init(0,0) }
+        else if source { border = accent }
         else if excluded { border = theme.border }
         else if target { border = mix(theme.cursor,amount:0.75) }
         else if focused { border = mix(accent,amount:0.62) }
         else { border = theme.border }
         return Self(border:border,inset:theme.cursor.withAlpha(target ? 0.18 : 0),
                     header:target ? theme.cursor : focused ? theme.title : theme.muted,
-                    opacity:excluded ? 0.88 : 1)
+                    opacity:excluded ? 0.88 : source ? 0.42 : 1)
     }
 }
