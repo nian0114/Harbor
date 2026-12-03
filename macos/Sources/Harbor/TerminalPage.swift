@@ -384,10 +384,10 @@ final class WsTab: TermTab {
         if states.allSatisfy({ $0 == .failed || $0 == .ended }) { return .failed }
         if states.allSatisfy({ $0 == .connecting }) { return .connecting }
         if states.contains(.busy) { return .busy }
-        return ws.paneCount == 1 ? ws.focusedLeaf?.sessionListState ?? .connecting : .ready
+        return !ws.isWorkspace ? ws.focusedLeaf?.sessionListState ?? .connecting : .ready
     }
     override var sessionListDetail: String {
-        if ws.paneCount == 1 { return ws.focusedLeaf?.sessionListDetail ?? sessionListState.label }
+        if !ws.isWorkspace { return ws.focusedLeaf?.sessionListDetail ?? sessionListState.label }
         let mode = ws.broadcast ? L("广播 开") : L("独立输入")
         return String(format: L("%d 分屏 · %@"), ws.paneCount, mode) + " · " + sessionListState.label
     }
@@ -467,7 +467,7 @@ final class WsTab: TermTab {
         term = f?.term
         session = f?.session
         statusDot = f?.statusDot ?? Theme.dotPend
-        if ws.paneCount > 1 {
+        if ws.isWorkspace {
             title = L("工作区")
             iconName = "cols"
         } else {

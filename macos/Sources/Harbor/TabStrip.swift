@@ -102,14 +102,14 @@ final class TabStrip: NSView {
     private func actions(_ index: Int) -> [String] {
         if tabs[index] is SFTPTab { return ["sftp-reset"] }
         guard index == selected, let workspace = tabs[index] as? WsTab,
-              workspace.ws.paneCount == 1, let leaf = workspace.ws.focusedLeaf, leaf.session != nil else { return [] }
+              !workspace.ws.isWorkspace, let leaf = workspace.ws.focusedLeaf, leaf.session != nil else { return [] }
         return (leaf.wsDead ? ["reconnect"] : []) + ["split-right", "split-down", "watch", "share"]
     }
     private func dot(_ index: Int) -> Theme.RGBA? {
         let tab = tabs[index]
         // An active single terminal expresses sharing/watch through its action
         // state and status bar. Inactive tabs retain their persistent blue dot.
-        if index == selected, let ws = tab as? WsTab, ws.ws.paneCount == 1 { return nil }
+        if index == selected, let ws = tab as? WsTab, !ws.ws.isWorkspace { return nil }
         if tab.shareOn { return Theme.dotShare }
         guard let ws = tab as? WsTab, let badge = ws.badgeGlyph else { return nil }
         return badge.0 == "×" ? Theme.dotErr : badge.0 == "✓" ? Theme.dotOk : Theme.dotPend
@@ -234,7 +234,7 @@ final class TabStrip: NSView {
             return
         }
         guard let index = tabs.firstIndex(where: { $0.id == id }), index == selected,
-              let ws = tabs[index] as? WsTab, ws.ws.paneCount == 1, let leaf = ws.ws.focusedLeaf else { return }
+              let ws = tabs[index] as? WsTab, !ws.ws.isWorkspace, let leaf = ws.ws.focusedLeaf else { return }
         switch action {
         case "split-right": _ = ws.ws.splitFocused(horizontal:true); reloadMetadata()
         case "split-down": _ = ws.ws.splitFocused(horizontal:false); reloadMetadata()

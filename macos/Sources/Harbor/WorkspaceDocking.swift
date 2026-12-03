@@ -54,7 +54,7 @@ extension MainWindow {
     }
     static func terminalTabDragIsEligible(_ id:UUID,tabs:[TermTab]) -> Bool {
         guard let source = tabs.first(where:{ $0.id == id }) as? WsTab else { return false }
-        return source.ws.paneCount == 1 && source.ws.focusedLeaf?.session != nil && tabs.contains(where:{ $0.id != id && $0 is WsTab })
+        return !source.ws.isWorkspace && source.ws.focusedLeaf?.session != nil && tabs.contains(where:{ $0.id != id && $0 is WsTab })
     }
     /// True consumes a valid merge target; false leaves ordinary tab reorder available.
     func dragTerminalTab(_ id:UUID,event:NSEvent,ended:Bool) -> Bool {
@@ -73,7 +73,7 @@ extension MainWindow {
             }
         }
         if let target=strip.tabAt(point),target.id != id,let ws=target as? WsTab,ws.ws.model.canSplit {
-            hint = .merge(target.title,workspace:ws.ws.paneCount>1)
+            hint = .merge(target.title,workspace:ws.ws.isWorkspace)
             dockPreview.removeFromSuperview()
             if ended { _ = mergeTerminalTab(id,into:target.id) }
             else { strip.setTerminalMergeTarget(target.id) }
@@ -96,7 +96,7 @@ extension MainWindow {
         guard sourceID != destinationID,
               let src=tabs.first(where: { $0.id == sourceID }) as? WsTab,
               let dst=tabs.first(where: { $0.id == destinationID }) as? WsTab,
-              src.ws.paneCount == 1,dst.ws.model.canSplit,
+              !src.ws.isWorkspace,dst.ws.model.canSplit,
               let leaf=src.ws.focusedLeaf, leaf.session != nil,
               let target=pane ?? dst.ws.model.focused.leafId,dst.ws.model.leaf(target) != nil else { return false }
         guard let moving=src.ws.takePane(leaf.wsLeafId) else { return false }
@@ -118,7 +118,7 @@ extension MainWindow {
     func detachPane(from workspace:Workspace,id:UUID) {
         guard let tab=Self.takeDetachedPaneTab(from:workspace,id:id) else { return }
         appendTransferredTab(tab)
-        // The source wrapper automatically exposes single-terminal chrome at one leaf.
+        // Removal demotes a surviving real terminal; a lone picker stays a Workspace.
         applySettings(); tab.ws.layoutNow()
     }
 }

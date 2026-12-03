@@ -3,7 +3,8 @@ import CHarbor
 import HarborKit
 
 /// Live terminal chrome from prototype 99ea8d6: pane tree and status bar.
-/// A single pane has no header; multiple panes expose controls on hover/focus.
+/// Single terminal tabs have no header; Workspaces retain their pane chrome,
+/// including a lone picker and the session later installed in that slot.
 /// Broadcast keeps the existing target scope, busy confirmation and input routing.
 
 /// 输入镜像事件（对齐 hb_terminal_mirror_event）：
@@ -378,6 +379,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     static let workspaceStatusBarHeight: CGFloat = 33 // 22pt controls + 5pt insets + 1pt rule.
     weak var tab: TermTab?
     let model: WsModel
+    /// A lone picker and its later replacement remain a Workspace. Only a
+    /// removal that leaves one real terminal demotes back to single-tab chrome.
+    private(set) var isWorkspace=false
     /// leafId → 叶子页对象（TermTab/SSHTab）
     private(set) var pages: [UUID: TermTab] = [:]
     // Prototype panes[] order survives docking and picker replacement. Its
@@ -455,6 +459,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }) {
         self.presentShare = presentShare
         model = WsModel(firstId: seed.wsLeafId)
+        isWorkspace = seed is WorkspacePickerTab
         super.init()
         buildChrome()
         view.onViewportChange = { [weak self] in self?.applyAssistViewport() }
@@ -552,14 +557,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     @objc private func statusSplitRight() { _ = splitFocused(horizontal:true) }
     @objc private func statusSplitDown() { _ = splitFocused(horizontal:false) }
     private func updateStatus() {
-        let workspace = paneCount > 1
+        let workspace = isWorkspace
         bcastBtn?.isHidden = !workspace; presetStack.isHidden = !workspace
         workspaceStatusSeparator.isHidden = !workspace
         leftStack.spacing = workspace ? 10 : 14
         // Workspace status prioritizes its own controls over single-session metadata.
         for view in [stOk,stTerm,stEnc,stWatch,stShareGroup] { view.isHidden = workspace }
         let leaf = focusedLeaf
-        let onboarding = paneCount == 1 && (leaf as? SSHTab)?.onboarding != nil
+        let onboarding = !isWorkspace && (leaf as? SSHTab)?.onboarding != nil
         statusView.isHidden = onboarding
         statusHeight.constant = onboarding ? 0 : workspace ? Self.workspaceStatusBarHeight : Self.statusBarHeight
         let dead = leaf?.wsDead ?? false
@@ -734,6 +739,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let node = WsModel.Node(leafId:leaf.wsLeafId)
         guard let inner = model.split(target:targetNode,newLeaf:node,horizontal:zone == .left || zone == .right) else { return false }
         if zone == .left || zone == .top { inner.a = node; inner.b = targetNode }
+        isWorkspace=true
         stopBroadcast(changed:true)
         leaf.wsLeaf = self; pages[leaf.wsLeafId] = leaf; wireLeaf(leaf)
         paneOrder.append(leaf.wsLeafId)
@@ -763,7 +769,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         stopBroadcast(changed:true); closeFind()
         removePaneViews(id); pages[id] = nil; leaf.wsLeaf = nil; leaf.onChange = nil
         leaf.term?.inputMirror = nil; leaf.term?.onFocusRequest = nil
-        if paneCount > 1 { _ = model.removeLeaf(node); rebuild(); layoutNow() }
+        if paneCount > 1 {
+            _ = model.removeLeaf(node);demoteAfterRemoval();rebuild();layoutNow()
+        } else { isWorkspace=false }
         finishPaneRemoval(id,previousFocus:previousFocus,grab:false)
         return leaf
     }
@@ -776,6 +784,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // removeLeaf may already have assigned its fallback node. Compare the
         // actual pre-removal focus so revisions and pulses see the real change.
         focus(target,grab:grab,changed:previousFocus != target.leafId)
+    }
+    private func demoteAfterRemoval() {
+        if paneCount == 1, !(leavesList.first is WorkspacePickerTab) { isWorkspace=false }
     }
     @discardableResult
     func dockPane(_ source:UUID, beside target:UUID, zone:WsModel.Dock) -> Bool {
@@ -806,6 +817,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             let nl = WsModel.Node(leafId: leaf.wsLeafId)
             _ = model.split(target: last, newLeaf: nl,
                             horizontal: horizontal, frac: frac)
+            isWorkspace=true
             paneOrder.append(leaf.wsLeafId)
             rebuild()
             focus(nl, grab: true)
@@ -829,6 +841,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         pages[id]?.kill(); pages[id]?.wsLeaf = nil
         removePaneViews(id); pages[id] = nil
         _ = model.removeLeaf(n)
+        demoteAfterRemoval()
         rebuild()
         // Settle the replacement split tree under the fraction write guard.
         // A later parent layout must not save AppKit's provisional sizes as
@@ -1079,7 +1092,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // Pane margins belong to the workspace root; nested leaves have none.
         let box = WorkspacePaneView()
         box.wantsLayer = true
-        box.layer?.cornerRadius = paneCount == 1 ? 0 : 8
+        box.layer?.cornerRadius = isWorkspace ? 8 : 0
         box.layer?.masksToBounds = true
         box.layer?.borderWidth = 1.5
         box.layer?.borderColor = NSColor.clear.cgColor
@@ -1099,8 +1112,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             content.topAnchor.constraint(equalTo: head.bottomAnchor),
             content.bottomAnchor.constraint(equalTo: box.bottomAnchor),
         ])
-        head.isHidden = paneCount == 1
-        hh.constant = paneCount == 1 ? 0 : WorkspacePaneHeader.height
+        head.isHidden = !isWorkspace
+        hh.constant = isWorkspace ? (head as? WorkspacePaneHeader)?.preferredHeight ?? WorkspacePaneHeader.height : 0
         headH[id] = hh
         // margin 容器（splitView arranged 子级）
         let mv = NSView()
@@ -1147,6 +1160,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         reconn.isHidden = !leaf.wsDead
         let x = headBtn("x", #selector(onHeadClose(_:)),
                         "pane-close", L("关闭分屏"))
+        x.isHidden = paneCount < 2
         eye.mode = leaf.watchOn ? .on : .plain
         shr.mode = leaf.shareOn ? .share : .plain
         // Empty slots have no session to share or monitor.
@@ -1206,6 +1220,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         leafOfBtn(b).flatMap { pages[$0] }?.wsReconnect()
     }
     @objc private func onHeadClose(_ b: NSButton) {
+        guard paneCount > 1 else { return }
         leafOfBtn(b).map { _ = closeLeaf($0) }
     }
     @objc private func onSearchBtn() { openFind() }
@@ -1342,7 +1357,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let tv = render(model.root)
         tv?.translatesAutoresizingMaskIntoConstraints = false
         if let tv {
-            let inset: CGFloat = paneCount > 1 ? 6 : 0
+            let inset: CGFloat = isWorkspace ? 6 : 0
             bodyHost.addSubview(tv)
             NSLayoutConstraint.activate([
                 tv.leadingAnchor.constraint(equalTo: bodyHost.leadingAnchor,constant:inset),
@@ -1353,12 +1368,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             ])
         }
         treeView = tv
-        // head 仅多 pane 时显示（对齐 Linux：单页无 pane-head）；
-        // 高度一并归零 —— 隐藏视图仍占布局高度，会露出空白条。
-        let single = model.leafCount == 1
+        let single = !isWorkspace
         for (id, h) in heads {
+            headBtns[id]?.close.isHidden = paneCount < 2
             h.isHidden = single
-            headH[id]?.constant = single ? 0 : WorkspacePaneHeader.height
+            headH[id]?.constant = single ? 0 : (h as? WorkspacePaneHeader)?.preferredHeight ?? WorkspacePaneHeader.height
             // Layout edits retain the panes' presentation. Only an explicitly
             // installed Workspace plays the staggered startPaneEntrance().
             boxes[id]?.layer?.cornerRadius = single ? 0 : 8
@@ -1419,7 +1433,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func applyBorders() {
-        let single = model.leafCount == 1
+        let single = !isWorkspace
         for (id, b) in boxes {
             let included = broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
             let membership: WorkspacePaneAppearance.Membership = included ? .target
@@ -1430,7 +1444,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func updateTitle() {
-        if model.leafCount > 1 {
+        if isWorkspace {
             ttLabel.stringValue = String(format: L("工作区 · %d 分屏"), model.leafCount)
             ttIcon.image = hbIcon("cols", size: 15,
                                   tint: chromeTheme.title.color)
