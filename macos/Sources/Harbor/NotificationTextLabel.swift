@@ -1,0 +1,165 @@
+import AppKit
+import CoreText
+import HarborKit
+
+enum NotificationTextRole {
+    case title, body, time
+    private static let graphicsFont: CGFont? = {
+        let base = NSFont.systemFont(ofSize: 12)
+        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
+              let provider = CGDataProvider(url: url as CFURL) else { return nil }
+        return CGFont(provider)
+    }()
+    private static let titleFont = makeFont(size: 12.5, weight: 600)
+    private static let bodyFont = makeFont(size: 12, weight: 400)
+    private static let timeFont = makeFont(size: 11, weight: 400)
+    private static let titleCJK = NSFont(name: "PingFangSC-Semibold", size: 12.5) ?? titleFont
+    private static let bodyCJK = NSFont(name: "PingFangSC-Regular", size: 12) ?? bodyFont
+    private static let timeCJK = NSFont(name: "PingFangSC-Regular", size: 11) ?? timeFont
+    private static func makeFont(size: CGFloat, weight: Int) -> NSFont {
+        let variation = [NSNumber(value: 0x77676874): weight]
+        // The UI face excludes Latin punctuation and uses a different emoji
+        // fallback. Load the full face behind that same system font descriptor.
+        let descriptor = CTFontDescriptorCreateWithAttributes([
+            kCTFontVariationAttribute: variation] as CFDictionary)
+        if let graphics = Self.graphicsFont {
+            return CTFontCreateWithGraphicsFont(graphics, size, nil, descriptor) as NSFont
+        }
+        return .systemFont(ofSize: size, weight: weight == 600 ? .semibold : .regular)
+    }
+    var font: NSFont { self == .title ? Self.titleFont : self == .body ? Self.bodyFont : Self.timeFont }
+    var cjkFont: NSFont { self == .title ? Self.titleCJK : self == .body ? Self.bodyCJK : Self.timeCJK }
+    var token: String { self == .title ? "inherit" : self == .body ? "text2" : "text3" }
+    func attributed(_ text: String, fromContext: Bool = false) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byWordWrapping
+        if self == .body { paragraph.minimumLineHeight = 17.4; paragraph.maximumLineHeight = 17.4 }
+        let value = NSMutableAttributedString(string: text, attributes: [.font: font, .paragraphStyle: paragraph])
+        // Assign the actual public CJK face per run. A cascade attached to the
+        // hidden UI font can retain its proportional CJK tracking and metrics.
+        var offset = 0
+        for character in text {
+            let string = String(character), length = string.utf16.count
+            if string.unicodeScalars.contains(where: {
+                (0x3400...0x9fff).contains($0.value) || (0xf900...0xfaff).contains($0.value)
+                    || (0x3000...0x303f).contains($0.value) || (0xff00...0xff60).contains($0.value)
+                    || (0x20000...0x2ebef).contains($0.value)
+            }) { value.addAttribute(.font, value: cjkFont, range: NSRange(location: offset, length: length)) }
+            offset += length
+        }
+        // Disable automatic optical sizing for actual emoji fallback runs.
+        // CoreText otherwise expands the 12pt bitmap-font advance to16pt;
+        // the browser's unadjusted public emoji face advances15pt instead.
+        let shaped = CTLineCreateWithAttributedString(value)
+        for run in CTLineGetGlyphRuns(shaped) as! [CTRun] {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let fallback = attributes[kCTFontAttributeName] else { continue }
+            let resolved = fallback as! CTFont
+            guard (CTFontCopyPostScriptName(resolved) as String) == "AppleColorEmoji" else { continue }
+            let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontOpticalSizeAttribute: 0] as CFDictionary)
+            let emoji = CTFontCreateCopyWithAttributes(resolved, font.pointSize, nil, descriptor)
+            let range = CTRunGetStringRange(run)
+            value.addAttribute(.font, value: emoji, range: NSRange(location: range.location, length: range.length))
+        }
+        if fromContext {
+            value.addAttribute(NSAttributedString.Key(rawValue: kCTForegroundColorFromContextAttributeName as String),
+                               value: true, range: NSRange(location: 0, length: value.length))
+        }
+        return value
+    }
+}
+
+struct NotificationTextLayout {
+    struct Line { let value: CTLine; let range: CFRange; let top: CGFloat; let height: CGFloat; let baseline: CGFloat }
+    let text: String
+    let lines: [Line]
+    let height: CGFloat
+    let naturalWidth: CGFloat
+
+    static func normalize(_ text: String) -> String {
+        var result = String.UnicodeScalarView(), space = false
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 9, 10, 12, 13, 32: space = !result.isEmpty
+            default:
+                if space { result.append(" "); space = false }
+                result.append(scalar)
+            }
+        }
+        return String(result)
+    }
+    init(_ source: String, role: NotificationTextRole, width: CGFloat) {
+        text = Self.normalize(source)
+        guard !text.isEmpty else { lines = []; height = 0; naturalWidth = 0; return }
+        let value = role.attributed(text, fromContext: true)
+        let full = CTLineCreateWithAttributedString(value)
+        naturalWidth = ceil(CTLineGetTypographicBounds(full, nil, nil, nil)*64)/64
+        let typesetter = CTTypesetterCreateWithAttributedString(value)
+        var offset = 0, y: CGFloat = 0, result: [Line] = []
+        while offset < value.length {
+            let count = max(1, CTTypesetterSuggestLineBreak(typesetter, offset, Double(max(1, width))))
+            let range = CFRange(location: offset, length: min(count, value.length-offset))
+            let line = CTTypesetterCreateLine(typesetter, range)
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let normal = ascent.rounded()+descent.rounded()
+            let lineHeight = role == .body ? floor(17.4*64)/64 : normal
+            let baseline = ascent.rounded()+floor((lineHeight-normal)/2)
+            result.append(Line(value: line, range: range, top: y, height: lineHeight, baseline: baseline))
+            offset += range.length; y += lineHeight
+        }
+        lines = result; height = y
+    }
+}
+
+/// Native static-text semantics with one fractional layout for fitting/drawing.
+/// Preserve the source string for AX; CSS normal whitespace affects only layout.
+final class NotificationTextLabel: VWrappingLabel {
+    let role: NotificationTextRole
+    private var cached: (String, CGFloat, NotificationTextLayout)?
+    private var cachedNaturalWidth: (String, CGFloat)?
+    init(_ text: String, role: NotificationTextRole) {
+        self.role = role
+        super.init(frame: .zero)
+        isEditable = false; isSelectable = false; isBezeled = false; isBordered = false; drawsBackground = false
+        font = role.font; attributedStringValue = role.attributed(text)
+        lineBreakMode = .byWordWrapping; maximumNumberOfLines = 0
+        hbText = role.token; focusRingType = .none
+        if #available(macOS 14, *) { clipsToBounds = false }
+    }
+    required init?(coder: NSCoder) { nil }
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
+    func textLayout(width: CGFloat) -> NotificationTextLayout {
+        let width = max(1, width)
+        if let cached, cached.0 == stringValue, cached.1 == width { return cached.2 }
+        let result = NotificationTextLayout(stringValue, role: role, width: width)
+        cached = (stringValue, width, result)
+        return result
+    }
+    var naturalTextWidth: CGFloat {
+        if let cachedNaturalWidth, cachedNaturalWidth.0 == stringValue { return cachedNaturalWidth.1 }
+        let width = NotificationTextLayout(stringValue, role: role, width: .greatestFiniteMagnitude).naturalWidth
+        cachedNaturalWidth = (stringValue, width)
+        return width
+    }
+    override var intrinsicContentSize: NSSize {
+        let width = preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : max(1, naturalTextWidth)
+        let layout = textLayout(width: width)
+        return NSSize(width: min(width, layout.naturalWidth), height: layout.height)
+    }
+    override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); refreshInheritance() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); refreshInheritance() }
+    private func refreshInheritance() { if hbText == "inherit" { textColor = Theme.inheritedTextColor(in: self) } }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let layout = textLayout(width: bounds.width)
+        context.saveGState()
+        if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }
+        context.textMatrix = .identity
+        context.setFillColor((textColor ?? Theme.text.color).cgColor)
+        for line in layout.lines {
+            context.textPosition = CGPoint(x: 0, y: bounds.height-line.top-line.baseline)
+            CTLineDraw(line.value, context)
+        }
+        context.restoreGState()
+    }
+}

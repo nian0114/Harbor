@@ -28,7 +28,9 @@ final class NotificationContainerTests: AppControllerTestCase {
             XCTAssertEqual(rect.width, 362)
         }
         XCTAssertEqual(topRect(header, in: panel).minY, 9)
-        XCTAssertEqual(panel.bounds.maxY - topRect(row, in: panel).maxY, 9, accuracy: 0.1)
+        // The native viewport rounds only the popup's outer height upward.
+        let outerRounding = ceil(row.bounds.height) - row.bounds.height
+        XCTAssertEqual(panel.bounds.maxY - topRect(row, in: panel).maxY, 9 + outerRounding, accuracy: 0.1)
     }
     func testOverflowScrollsTheHeaderWithTheRowsAndClearingRestoresTheTop() throws {
         let center = NotifyCenter(system: NoopSystemNotifier())
