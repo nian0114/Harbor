@@ -29,6 +29,17 @@ final class InheritedTextMotion {
 
 /// Resolve inheritance after attachment/reparenting as well as theme frames.
 final class InheritingTextField: NSTextField {
+    /// Opt in for labels whose browser reference uses grayscale antialiasing.
+    var usesGrayscaleText = false { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        guard usesGrayscaleText, let context = NSGraphicsContext.current?.cgContext else {
+            super.draw(dirtyRect); return
+        }
+        context.saveGState()
+        context.setShouldSmoothFonts(false)
+        super.draw(dirtyRect)
+        context.restoreGState()
+    }
     private func refresh() {
         if hbText == "inherit" { textColor = Theme.inheritedTextColor(in: self) }
     }

@@ -58,6 +58,7 @@ final class NotificationHeaderContent: NSView {
         super.init(frame: frame)
         setAccessibilityIdentifier("notif-header")
         titleLabel.font = font
+        titleLabel.usesGrayscaleText = true
         titleLabel.attributedStringValue = text
         titleLabel.hbText = "inherit"
         titleLabel.setAccessibilityIdentifier("notif-title")
@@ -66,6 +67,7 @@ final class NotificationHeaderContent: NSView {
         for button in [readAll, clear] {
             button.usesMeasuredContent = true
             button.contentFontOverride = NotificationTypography.buttonFont
+            button.usesGrayscaleText = true
         }
         [titleLabel, readAll, clear].forEach { addSubview($0) }
     }

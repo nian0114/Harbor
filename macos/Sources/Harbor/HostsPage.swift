@@ -117,6 +117,8 @@ class HBtn: NSButton {
     private var dangerMotion: ControlColorMotion?
     var usesMeasuredContent=false { didSet { needsDisplay=true;(cell as? NSButtonCell)?.highlightsBy=[] } }
     var contentFontOverride: NSFont? { didSet { restyle() } }
+    /// Scoped to explicitly measured web-font text, leaving native cells alone.
+    var usesGrayscaleText = false { didSet { needsDisplay = true } }
     var contentFont: NSFont { contentFontOverride ?? .systemFont(ofSize: sm ? 12 : 13,weight: .medium) }
     /// Custom web fonts use their shaped fallback runs for the line box.
     /// Ordinary controls retain their existing native text measurements.
@@ -183,6 +185,7 @@ class HBtn: NSButton {
                 var descent: CGFloat = 0
                 CTLineGetTypographicBounds(line, nil, &descent, nil)
                 context.saveGState()
+                if usesGrayscaleText { context.setShouldSmoothFonts(false) }
                 if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }
                 context.textMatrix = .identity
                 context.textPosition = CGPoint(x: x, y: (bounds.height-text.height)/2+descent.rounded())
