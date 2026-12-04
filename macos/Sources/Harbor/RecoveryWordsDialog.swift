@@ -100,14 +100,19 @@ final class RecoveryWordBox: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         textAttributes = label.attributedStringValue.attributes(at: 0, effectiveRange: nil)
+        // Center Menlo's normal15px strut in the25px CSS line box. Keeping
+        // this in native text attributes also preserves selectable text.
+        textAttributes[.baselineOffset] = 5
+        label.usesGrayscaleText = true
         wantsLayer = true; layer?.cornerRadius = 9; layer?.hbBg = "subtle"
+        layer?.borderWidth = 1; layer?.hbBorder = "line"
         label.isSelectable = true; label.setAccessibilityIdentifier("recovery-words")
         label.translatesAutoresizingMaskIntoConstraints = false; addSubview(label)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 13),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -13),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 13),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
         ])
     }
     required init?(coder: NSCoder) { nil }

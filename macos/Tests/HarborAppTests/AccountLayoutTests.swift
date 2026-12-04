@@ -133,7 +133,7 @@ final class AccountLayoutTests: XCTestCase {
         XCTAssertNil(lifetime,"The sheet must release its controller after confirmation")
     }
     func testRecoveryBoxRetainsMenloAndLineMetricsWhenClearedAndRefilled() throws {
-        let box = RecoveryWordBox(frame:NSRect(x:0,y:0,width:476,height:124))
+        let box = RecoveryWordBox(frame:NSRect(x:0,y:0,width:476,height:126))
         let words = words(); box.setWords(words)
         XCTAssertEqual(box.label.font?.pointSize,12.5)
         XCTAssertEqual(box.label.font?.familyName,"Menlo")
