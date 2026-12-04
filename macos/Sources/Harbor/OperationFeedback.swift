@@ -357,7 +357,7 @@ enum OperationFeedback {
         else {
             host = OperationToastHost(frame: root.bounds)
             host.autoresizingMask = [.width, .height]
-            root.addSubview(host)
+            WindowOverlay.attach(host, to: root, order: .toast)
             host.attach(to: window)
         }
         card.source = source

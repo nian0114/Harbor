@@ -1240,7 +1240,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         stack.frame = panel.bounds
         stack.autoresizingMask = [.width, .height]
         panel.setAccessibilityIdentifier("sftp-menu-\(side)")
-        cv.addSubview(panel)
+        WindowOverlay.attach(panel, to: cv, order: .menu)
         menuPanel = panel
         func position() {
             cv.layoutSubtreeIfNeeded()
