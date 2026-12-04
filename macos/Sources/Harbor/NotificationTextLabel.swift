@@ -146,6 +146,9 @@ struct NotificationTextLayout {
             var line = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: min(count, value.length-offset)))
             if role.isEmptyText {
                 (count, line) = Self.emptyLine(value, offset: offset, defaultCount: count, width: width)
+            } else if role.isToastText, let extra = Self.hyphenLine(value, typesetter: typesetter,
+                                                                   offset: offset, defaultCount: count, width: width) {
+                (count, line) = extra
             }
             let range = CFRange(location: offset, length: min(count, value.length-offset))
             var ascent: CGFloat = 0, descent: CGFloat = 0
@@ -159,6 +162,25 @@ struct NotificationTextLayout {
             offset += range.length; y += lineHeight
         }
         lines = result; height = y
+    }
+    /// CoreText can group a numeric identifier across visible hyphens. CSS
+    /// allows a break after those hyphens, even when part of the token fits
+    /// after preceding text. Keep the normal break unless one of these extra
+    /// opportunities fills more of the line without overflowing.
+    private static func hyphenLine(_ value: NSAttributedString, typesetter: CTTypesetter,
+                                   offset: Int, defaultCount: Int, width: CGFloat) -> (Int, CTLine)? {
+        let limit = min(value.length, offset + CTTypesetterSuggestClusterBreak(typesetter, offset, Double(max(1, width))))
+        guard limit > offset + defaultCount else { return nil }
+        let source = value.string as NSString
+        // Bound work to the clusters that can fit on this line, rather than
+        // repeatedly shaping all remaining text in a long error message.
+        for index in stride(from: limit-1, through: offset+defaultCount, by: -1) where source.character(at: index) == 0x2d {
+            let count = index+1-offset
+            let line = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: count))
+            let advance = CTLineGetTypographicBounds(line, nil, nil, nil)-CTLineGetTrailingWhitespaceWidth(line)
+            if ceil(advance*64)/64 <= max(1, width) { return (count, line) }
+        }
+        return nil
     }
     /// CSS normal spacing can close up a trailing full-width punctuation cell
     /// before wrapping, and permits a break after a visible hyphen. CoreText's
