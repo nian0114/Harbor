@@ -51,6 +51,7 @@ private final class WorkspacePickerChoice: NSButton {
         identifier = .init(id); setAccessibilityIdentifier("pane-pick-"+id)
         nameLabel.font = NSFont(name:"Arial-BoldMT",size:12.5) ?? .systemFont(ofSize:12.5,weight:.semibold)
         subtitleLabel.font = NSFont(name:"ArialMT",size:11) ?? .systemFont(ofSize:11)
+        nameLabel.usesGrayscaleAntialiasing = true
         tile.wantsLayer = true; tile.layer?.cornerRadius = 6; tile.setAccessibilityIdentifier("pane-pick-icon")
         tile.addSubview(glyphView)
         [tile,nameLabel,subtitleLabel].forEach { content.addSubview($0) }; addSubview(content)
