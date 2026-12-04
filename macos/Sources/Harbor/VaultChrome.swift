@@ -572,17 +572,22 @@ func vHintBox(_ text: String, style: VHintStyle = .blue) -> NSView {
     }
     v.layer?.hbBg = bg
     v.layer?.hbBorder = bd
-    let l = vWrappedLabel(text, font: .systemFont(ofSize: 12), token: fg, lineHeight: 19.2)
+    let l = HintBoxLabel(wrappingLabelWithString: "")
+    l.usesGrayscaleText = true
+    l.font = .systemFont(ofSize: 12)
+    l.lineBreakMode = .byWordWrapping; l.maximumNumberOfLines = 0
+    l.stringValue = text; l.hbText = fg
+    l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     l.translatesAutoresizingMaskIntoConstraints = false
     v.addSubview(l)
     NSLayoutConstraint.activate([
-        l.topAnchor.constraint(equalTo: v.topAnchor, constant: 10),
+        l.topAnchor.constraint(equalTo: v.topAnchor, constant: 11),
         l.leadingAnchor.constraint(equalTo: v.leadingAnchor,
-                                   constant: 13),
+                                   constant: 14),
         l.trailingAnchor.constraint(equalTo: v.trailingAnchor,
-                                    constant: -13),
+                                    constant: -14),
         l.bottomAnchor.constraint(equalTo: v.bottomAnchor,
-                                  constant: -10),
+                                  constant: -11),
     ])
     return v
 }
