@@ -601,8 +601,14 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
     v.layer?.hbBg = "subtle"
     v.layer?.hbBorder = "line"
     v.isCode = true
-    let l = vWrappedLabel(text, font: .monospacedSystemFont(ofSize: 12.5, weight: .regular),
-                         token: "text", breakMode: .byCharWrapping)
+    // Match the CSS public font fallback. AppKit's system UI monospace has
+    // a wider advance and breaks a long fingerprint earlier than the browser.
+    let codeFont = NSFont(name: "SFMono-Regular", size: 12.5)
+        ?? NSFont(name: "SF Mono", size: 12.5)
+        ?? NSFont(name: "Menlo", size: 12.5)
+        ?? .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+    let l = vWrappedLabel(text, font: codeFont, token: "text", breakMode: .byCharWrapping)
+    l.usesGrayscaleText = true
     l.isSelectable = true
     l.translatesAutoresizingMaskIntoConstraints = false
     v.addSubview(l)
@@ -612,22 +618,22 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
         tr.setContentCompressionResistancePriority(.required, for: .horizontal)
         v.addSubview(tr)
         NSLayoutConstraint.activate([
-            l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 13),
-            l.topAnchor.constraint(greaterThanOrEqualTo: v.topAnchor, constant: 10),
-            l.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -10),
+            l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 14),
+            l.topAnchor.constraint(greaterThanOrEqualTo: v.topAnchor, constant: 11),
+            l.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -11),
             l.centerYAnchor.constraint(equalTo: v.centerYAnchor),
             l.trailingAnchor.constraint(equalTo: tr.leadingAnchor, constant: -8),
-            tr.topAnchor.constraint(greaterThanOrEqualTo: v.topAnchor, constant: 10),
-            tr.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -10),
-            tr.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -13),
+            tr.topAnchor.constraint(greaterThanOrEqualTo: v.topAnchor, constant: 11),
+            tr.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -11),
+            tr.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -14),
             tr.centerYAnchor.constraint(equalTo: v.centerYAnchor),
         ])
     } else {
         NSLayoutConstraint.activate([
-            l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 13),
-            l.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -13),
-            l.topAnchor.constraint(equalTo: v.topAnchor, constant: 10),
-            l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -10),
+            l.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 14),
+            l.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -14),
+            l.topAnchor.constraint(equalTo: v.topAnchor, constant: 11),
+            l.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -11),
         ])
     }
     return v
