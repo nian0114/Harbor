@@ -635,7 +635,7 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
     return v
 }
 
-/// 原型 .modal：圆角 14 白底无边框弹窗（.modal-head + .modal-body + .modal-foot）。
+/// 原型 .modal：圆角14、语义1px边框与head/body/foot内容盒。
 private final class HModalWindow: ModalWindow {}
 
 final class HModal: NSView {
@@ -662,7 +662,7 @@ final class HModal: NSView {
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
         layer?.hbBg = "card"
-        layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
+        layer?.borderWidth = ModalLayout.borderWidth; layer?.hbBorder = "overlayBorder"
 
         // .modal-head
         headRow.orientation = .horizontal
@@ -717,17 +717,17 @@ final class HModal: NSView {
         addSubview(foot)
 
         NSLayoutConstraint.activate([
-            headRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
-            headRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
-            headRow.topAnchor.constraint(equalTo: topAnchor, constant: 18),
-            bodyScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bodyScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            headRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.horizontal + ModalLayout.borderWidth),
+            headRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ModalLayout.horizontal - ModalLayout.borderWidth),
+            headRow.topAnchor.constraint(equalTo: topAnchor, constant: ModalLayout.headerTop + ModalLayout.borderWidth),
+            bodyScroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.borderWidth),
+            bodyScroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ModalLayout.borderWidth),
             bodyScroll.topAnchor.constraint(equalTo: headRow.bottomAnchor, constant: 6),
             body.widthAnchor.constraint(equalTo: bodyScroll.contentView.widthAnchor),
-            foot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
-            foot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
+            foot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.horizontal + ModalLayout.borderWidth),
+            foot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ModalLayout.horizontal - ModalLayout.borderWidth),
             foot.topAnchor.constraint(equalTo: bodyScroll.bottomAnchor),
-            foot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20),
+            foot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20 - ModalLayout.borderWidth),
             foot.heightAnchor.constraint(equalToConstant: 32),
         ])
     }
@@ -771,7 +771,7 @@ final class HModal: NSView {
             guard let self else { return 140 }
             self.frame.size.width = width
             for _ in 0..<3 { self.layoutSubtreeIfNeeded() }
-            return max(140, 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + 32 + 20)
+            return max(140, 2 * ModalLayout.borderWidth + 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + 32 + 20)
         }
     }
 
