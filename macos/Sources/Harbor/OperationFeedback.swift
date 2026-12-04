@@ -34,7 +34,7 @@ final class SftpToast: NSView {
     private var onStart: ((TimeInterval) -> Void)?
     private let backdrop = ToastBackdrop()
     private let surface = PassView()
-    private let icon = PassView()
+    private let icon = NotificationIconTile()
     private let titleLabel: NSTextField
     private let bodyLabel: NSTextField
     private let appLabel: NSTextField
@@ -92,10 +92,8 @@ final class SftpToast: NSView {
         icon.setAccessibilityIdentifier("toast-icon")
         icon.layer?.cornerRadius = 8
         icon.layer?.hbBg = kind == .ok ? "green" : kind == .err ? "red" : "blue"
-        let glyph = NSImageView(image: hbIcon(kind == .ok ? "check" : kind == .err ? "x" : "info",
-                                             size: 15, tint: .white))
-        glyph.frame = NSRect(x: 7.5, y: 7.5, width: 15, height: 15)
-        icon.addSubview(glyph)
+        icon.icon = hbIcon(kind == .ok ? "check" : kind == .err ? "x" : "info",
+                           size: 15, tint: .white)
         addSubview(icon)
         titleLabel.font = .systemFont(ofSize: 12.5, weight: .bold)
         titleLabel.hbText = "text"
