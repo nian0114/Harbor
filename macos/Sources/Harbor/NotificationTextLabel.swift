@@ -3,7 +3,7 @@ import CoreText
 import HarborKit
 
 enum NotificationTextRole {
-    case title, body, time
+    case title, body, time, emptyTitle, emptySubtitle
     private static let graphicsFont: CGFont? = {
         let base = NSFont.systemFont(ofSize: 12)
         guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
@@ -13,6 +13,10 @@ enum NotificationTextRole {
     private static let titleFont = makeFont(size: 12.5, weight: 600)
     private static let bodyFont = makeFont(size: 12, weight: 400)
     private static let timeFont = makeFont(size: 11, weight: 400)
+    private static let emptyTitleFont = makeFont(size: 12.5, weight: 400)
+    private static let emptySubtitleFont = makeFont(size: 11.5, weight: 400)
+    private static let emptyTitleCJK = NSFont(name: "PingFangSC-Regular", size: 12.5) ?? emptyTitleFont
+    private static let emptySubtitleCJK = NSFont(name: "PingFangSC-Regular", size: 11.5) ?? emptySubtitleFont
     private static let titleCJK = NSFont(name: "PingFangSC-Semibold", size: 12.5) ?? titleFont
     private static let bodyCJK = NSFont(name: "PingFangSC-Regular", size: 12) ?? bodyFont
     private static let timeCJK = NSFont(name: "PingFangSC-Regular", size: 11) ?? timeFont
@@ -27,8 +31,30 @@ enum NotificationTextRole {
         }
         return .systemFont(ofSize: size, weight: weight == 600 ? .semibold : .regular)
     }
-    var font: NSFont { self == .title ? Self.titleFont : self == .body ? Self.bodyFont : Self.timeFont }
-    var cjkFont: NSFont { self == .title ? Self.titleCJK : self == .body ? Self.bodyCJK : Self.timeCJK }
+    var font: NSFont {
+        switch self {
+        case .title: return Self.titleFont
+        case .body: return Self.bodyFont
+        case .time: return Self.timeFont
+        case .emptyTitle: return Self.emptyTitleFont
+        case .emptySubtitle: return Self.emptySubtitleFont
+        }
+    }
+    var cjkFont: NSFont {
+        switch self {
+        case .title: return Self.titleCJK
+        case .body: return Self.bodyCJK
+        case .time: return Self.timeCJK
+        case .emptyTitle: return Self.emptyTitleCJK
+        case .emptySubtitle: return Self.emptySubtitleCJK
+        }
+    }
+    var isEmptyText: Bool { self == .emptyTitle || self == .emptySubtitle }
+    var inlineStrut: (ascent: CGFloat, descent: CGFloat) {
+        guard isEmptyText else { return (0, 0) }
+        // The smaller inline subtitle shares its parent's12.5px strut.
+        return (CTFontGetAscent(Self.emptyTitleFont).rounded(), CTFontGetDescent(Self.emptyTitleFont).rounded())
+    }
     var token: String { self == .title ? "inherit" : self == .body ? "text2" : "text3" }
     func attributed(_ text: String, fromContext: Bool = false) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byWordWrapping
@@ -96,19 +122,58 @@ struct NotificationTextLayout {
         let typesetter = CTTypesetterCreateWithAttributedString(value)
         var offset = 0, y: CGFloat = 0, result: [Line] = []
         while offset < value.length {
-            let count = max(1, CTTypesetterSuggestLineBreak(typesetter, offset, Double(max(1, width))))
+            var count = max(1, CTTypesetterSuggestLineBreak(typesetter, offset, Double(max(1, width))))
+            var line = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: min(count, value.length-offset)))
+            if role.isEmptyText {
+                (count, line) = Self.emptyLine(value, offset: offset, defaultCount: count, width: width)
+            }
             let range = CFRange(location: offset, length: min(count, value.length-offset))
-            let line = CTTypesetterCreateLine(typesetter, range)
             var ascent: CGFloat = 0, descent: CGFloat = 0
             CTLineGetTypographicBounds(line, &ascent, &descent, nil)
-            let normal = ascent.rounded()+descent.rounded()
+            ascent = max(ascent.rounded(), role.inlineStrut.ascent)
+            descent = max(descent.rounded(), role.inlineStrut.descent)
+            let normal = ascent+descent
             let lineHeight = role == .body ? floor(17.4*64)/64 : normal
-            let baseline = ascent.rounded()+floor((lineHeight-normal)/2)
+            let baseline = ascent+floor((lineHeight-normal)/2)
             result.append(Line(value: line, range: range, top: y, height: lineHeight, baseline: baseline))
             offset += range.length; y += lineHeight
         }
         lines = result; height = y
     }
+    /// CSS normal spacing can close up a trailing full-width punctuation cell
+    /// before wrapping, and permits a break after a visible hyphen. CoreText's
+    /// default word grouping keeps the whole parenthesized token together.
+    private static func emptyLine(_ value: NSAttributedString, offset: Int,
+                                  defaultCount: Int, width: CGFloat) -> (Int, CTLine) {
+        let source = value.string as NSString
+        let closing: Set<UInt16> = [0xff09, 0xff3d, 0xff5d, 0x3001, 0x3002, 0x3009, 0x300b, 0x300d, 0x300f, 0x3011]
+        var ends = Set([min(value.length, offset+defaultCount), value.length])
+        for index in offset..<value.length where source.character(at: index) == 0x2d || closing.contains(source.character(at: index)) {
+            ends.insert(index+1)
+        }
+        for end in ends.sorted(by: >) where end > offset {
+            let range = NSRange(location: offset, length: end-offset)
+            let fragment = NSMutableAttributedString(attributedString: value.attributedSubstring(from: range))
+            var line = CTLineCreateWithAttributedString(fragment)
+            func fits(_ line: CTLine) -> Bool {
+                ceil((CTLineGetTypographicBounds(line, nil, nil, nil)-CTLineGetTrailingWhitespaceWidth(line))*64)/64 <= max(1, width)
+            }
+            if fits(line) { return (range.length, line) }
+            if closing.contains(source.character(at: end-1)),
+               let font = fragment.attribute(.font, at: fragment.length-1, effectiveRange: nil) as? NSFont {
+                let descriptor = CTFontDescriptorCreateWithAttributes([
+                    kCTFontFeatureSettingsAttribute: [[kCTFontOpenTypeFeatureTag: "halt", kCTFontOpenTypeFeatureValue: 1]]
+                ] as CFDictionary)
+                let compact = CTFontCreateCopyWithAttributes(font, font.pointSize, nil, descriptor)
+                fragment.addAttribute(.font, value: compact, range: NSRange(location: fragment.length-1, length: 1))
+                line = CTLineCreateWithAttributedString(fragment)
+                if fits(line) { return (range.length, line) }
+            }
+        }
+        let count = min(max(1, defaultCount), value.length-offset)
+        return (count, CTLineCreateWithAttributedString(value.attributedSubstring(from: NSRange(location: offset, length: count))))
+    }
+
 }
 
 /// Native static-text semantics with one fractional layout for fitting/drawing.
@@ -155,9 +220,12 @@ final class NotificationTextLabel: VWrappingLabel {
         context.saveGState()
         if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }
         context.textMatrix = .identity
+        if role.isEmptyText { context.setShouldSmoothFonts(false) }
         context.setFillColor((textColor ?? Theme.text.color).cgColor)
         for line in layout.lines {
-            context.textPosition = CGPoint(x: 0, y: bounds.height-line.top-line.baseline)
+            let advance = ceil((CTLineGetTypographicBounds(line.value, nil, nil, nil)-CTLineGetTrailingWhitespaceWidth(line.value))*64)/64
+            let x = alignment == .center ? floor(max(0, (bounds.width-advance)/2)*64)/64 : 0
+            context.textPosition = CGPoint(x: x, y: bounds.height-line.top-line.baseline)
             CTLineDraw(line.value, context)
         }
         context.restoreGState()
