@@ -1225,9 +1225,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 continue
             }
             let it = MenuItem(r.0, red: r.3, enabled: r.2)
-            it.fire = { [weak self] in
-                self?.closeActions(restoreFocus: false)
-                if let s = r.1 { self?.perform(s) }
+            it.fire = { [weak self, weak panel] in
+                guard let self, let panel, self.menuPanel === panel else { return }
+                self.closeActions(restoreFocus: false)
+                if let s = r.1 { self.perform(s) }
             }
             it.onCancel = { [weak self, weak panel] in
                 guard let self, let panel, self.menuPanel === panel else { return }
@@ -1728,6 +1729,7 @@ private final class MenuItem: NSButton, TactileTarget {
     private var hovered = false
     private let enabled_: Bool
     private let destructive: Bool
+    private var activated = false
     private let label: VWrappingLabel
     var rowHeight: CGFloat { VMenuTypography.textHeight(label.attributedStringValue, width: 172) + 16 }
     init(_ title: String, red: Bool, enabled: Bool) {
@@ -1775,7 +1777,17 @@ private final class MenuItem: NSButton, TactileTarget {
         super.resetCursorRects()
         addCursorRect(visibleRect, cursor: isEnabled ? .pointingHand : .arrow)
     }
-    @objc private func itemFire() { fire?() }
+    override func isAccessibilityEnabled() -> Bool { isEnabled }
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, !activated, window != nil else { return false }
+        itemFire()
+        return true
+    }
+    @objc private func itemFire() {
+        guard isEnabled, !activated, window != nil else { return }
+        activated = true
+        fire?()
+    }
     private func restyle() {
         layer?.hbBgResolver = { [weak self] in
             guard let self, self.hovered, self.enabled_ else {
