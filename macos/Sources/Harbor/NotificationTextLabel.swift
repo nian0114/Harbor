@@ -263,7 +263,9 @@ final class NotificationTextLabel: VWrappingLabel {
         context.saveGState()
         if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }
         context.textMatrix = .identity
-        if role.isEmptyText || role.isToastText { context.setShouldSmoothFonts(false) }
+        // Native smoothing visibly darkens the browser-matched font faces.
+        // Keep their actual weights and use the same grayscale path as Toast.
+        context.setShouldSmoothFonts(false)
         context.setFillColor((textColor ?? Theme.text.color).cgColor)
         for line in layout.lines {
             let advance = ceil((CTLineGetTypographicBounds(line.value, nil, nil, nil)-CTLineGetTrailingWhitespaceWidth(line.value))*64)/64
