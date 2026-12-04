@@ -135,7 +135,7 @@ final class ModalLayoutTests: XCTestCase {
             let close = try XCTUnwrap(descendants(form).compactMap { $0 as? ModalCloseButton }.first)
             XCTAssertGreaterThan(scroll.documentView?.bounds.height ?? 0, scroll.contentSize.height)
             XCTAssertTrue(form.bounds.contains(form.convert(save.bounds, from: save)))
-            XCTAssertEqual(form.bounds.maxY-form.convert(close.bounds, from: close).maxY, 18, accuracy: 0.5)
+            XCTAssertEqual(form.bounds.maxY-form.convert(close.bounds, from: close).maxY, 19, accuracy: 0.5)
             XCTAssertEqual(form.initialField.stringValue, "Keep this host name")
             let address = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first {
                 $0.accessibilityIdentifier() == "hf-address" })

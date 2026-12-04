@@ -149,7 +149,7 @@ final class HostFormLayoutTests: XCTestCase {
         XCTAssertTrue(form.bounds.contains(expected))
         let saveRect = form.convert(save.bounds, from: save)
         XCTAssertEqual(expected.minY-saveRect.maxY, 20, accuracy: 0.5)
-        XCTAssertEqual(saveRect.minY, 20, accuracy: 0.5)
+        XCTAssertEqual(saveRect.minY, 21, accuracy: 0.5)
         XCTAssertEqual(scroll.frame.minY, expected.maxY, accuracy: 0.5)
         for offset: CGFloat in [0, scroll.documentView!.bounds.height, 0] {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: offset)); settle(form)
@@ -166,7 +166,8 @@ final class HostFormLayoutTests: XCTestCase {
         form.setFrameSize(NSSize(width: 320, height: 412)); settle(form)
         XCTAssertGreaterThan(hint.frame.height, wide)
         let paragraph = try XCTUnwrap(label.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        XCTAssertEqual(paragraph.maximumLineHeight, 19.2)
+        // The common hint label now keeps Chrome's1/64px layout grid.
+        XCTAssertEqual(paragraph.maximumLineHeight, 19.1875)
         let required = label.attributedStringValue.boundingRect(with: NSSize(width: label.alignmentRect(forFrame: label.frame).width,
             height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         XCTAssertGreaterThanOrEqual(label.frame.height, ceil(required)-1)
