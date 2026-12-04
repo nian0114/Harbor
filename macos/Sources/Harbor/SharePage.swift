@@ -359,7 +359,10 @@ private final class ShareCard: NSButton {
         let badgeWidth = (badge?.frame.width ?? 0) + (badge == nil ? 0 : 7)
         let nameWidth = min(name.intrinsicContentSize.width, max(0, textWidth - badgeWidth))
         name.frame = NSRect(x: 65, y: 34, width: nameWidth, height: 18)
-        badge?.frame.origin = NSPoint(x: name.frame.maxX + 7, y: 34)
+        if let badge {
+            badge.frame.size=badge.intrinsicContentSize
+            badge.frame.origin=NSPoint(x:name.frame.maxX+7,y:name.frame.midY-badge.frame.height/2)
+        }
         detail.frame = NSRect(x: 65, y: 15, width: textWidth, height: 16)
     }
 

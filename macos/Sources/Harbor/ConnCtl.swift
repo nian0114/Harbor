@@ -538,7 +538,7 @@ final class ConnCtl {
         let ktTag = hbTagLabel(keytype)
         ktTag.translatesAutoresizingMaskIntoConstraints = false
         ktTag.widthAnchor.constraint(equalToConstant: ktTag.frame.width).isActive = true
-        ktTag.heightAnchor.constraint(equalToConstant: 18).isActive = true
+        ktTag.heightAnchor.constraint(equalToConstant: ktTag.intrinsicContentSize.height).isActive = true
         m.addBody(vCodeBox(hostPort, trailing: ktTag))
 
         let fpLbl = NSTextField(labelWithString: L("主机公钥指纹 (SHA256)"))

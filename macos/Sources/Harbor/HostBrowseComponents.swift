@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// Native text metrics plus the prototype's explicit padding. Callers outside
@@ -15,19 +16,43 @@ extension HBtn {
 }
 
 final class HostTagLabel: NSTextField {
+    // Inline CSS boxes use the declared face's strut; flex items use the
+    // actual fallback line. A CJK inline tag must not grow its surrounding row.
+    var isInline = false { didSet { invalidateIntrinsicContentSize();needsDisplay=true } }
+    static let contentFont: NSFont = {
+        let base=NSFont.systemFont(ofSize:10.5,weight:.semibold)
+        guard let url=CTFontCopyAttribute(base,kCTFontURLAttribute) as? URL,
+              let provider=CGDataProvider(url:url as CFURL),let graphics=CGFont(provider) else { return base }
+        let descriptor=CTFontDescriptorCreateWithAttributes([
+            kCTFontVariationAttribute:[NSNumber(value:0x77676874):600]] as CFDictionary)
+        return CTFontCreateWithGraphicsFont(graphics,10.5,nil,descriptor) as NSFont
+    }()
+    var displayText: NSAttributedString {
+        let base=font ?? Self.contentFont
+        let text=vSystemText(stringValue,font:base,
+            fallbackFont:NSFont(name:"PingFangSC-Semibold",size:base.pointSize) ?? base,
+            lineHeight:isInline ? base.ascender.rounded()+(-base.descender).rounded():nil,
+            breakMode:.byTruncatingTail)
+        let result=NSMutableAttributedString(attributedString:text)
+        if text.length>0,let style=text.attribute(.paragraphStyle,at:0,effectiveRange:nil) as? NSParagraphStyle,
+           let paragraph=style.mutableCopy() as? NSMutableParagraphStyle {
+            paragraph.alignment = .center
+            result.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:result.length))
+        }
+        result.addAttribute(.foregroundColor,value:textColor ?? Theme.text.color,range:NSRange(location:0,length:result.length))
+        return result
+    }
     // Custom drawing already supplies the padding; NSTextField's cell insets
     // must not enlarge the background or consume an adjacent stack gap.
     override var alignmentRectInsets: NSEdgeInsets {
         NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
     }
     override var intrinsicContentSize: NSSize {
-        let size=attributedStringValue.size()
-        return NSSize(width: ceil(size.width)+14,height: ceil(size.height)+4)
+        let size=displayText.size()
+        return NSSize(width: ceil(size.width*64)/64+14,height: ceil(size.height)+4)
     }
     override func draw(_ dirtyRect: NSRect) {
-        let paragraph=NSMutableParagraphStyle();paragraph.alignment = .center;paragraph.lineBreakMode = .byTruncatingTail
-        (stringValue as NSString).draw(in: bounds.insetBy(dx: 7,dy: 2),withAttributes: [
-            .font:font ?? NSFont.systemFont(ofSize: 10.5),.foregroundColor:textColor ?? Theme.text.color,.paragraphStyle:paragraph])
+        displayText.draw(in:bounds.insetBy(dx:7,dy:2))
     }
 }
 

@@ -268,9 +268,10 @@ class HBtn: NSButton {
 }
 
 /// prototype .tag：bluePill / greenPill 小标签。
-func hbTagLabel(_ t: String, green: Bool = false) -> NSTextField {
+func hbTagLabel(_ t: String, green: Bool = false, inline: Bool = false) -> HostTagLabel {
     let l = HostTagLabel(labelWithString: t)
-    l.font = .systemFont(ofSize: 10.5, weight: .semibold)
+    l.font = HostTagLabel.contentFont
+    l.isInline = inline
     l.hbText = green ? "greenPillFg" : "bluePillFg"
     l.alignment = .center
     l.wantsLayer = true
@@ -1360,7 +1361,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         case "proto":return HostListCell(text: host.proto.uppercased())
         case "group":
             let cell=HostListCell(text: "")
-            let tag=hbTagLabel(host.group.isEmpty ? "—" : host.group)
+            let tag=hbTagLabel(host.group.isEmpty ? "—" : host.group,inline:true)
             tag.frame.origin=NSPoint(x: 14,y: (table.rowHeight-tag.frame.height)/2)
             cell.addSubview(tag);return cell
         default:
