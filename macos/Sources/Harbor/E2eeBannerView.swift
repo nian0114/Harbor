@@ -22,20 +22,26 @@ final class E2eeBannerView: NSView {
         // The final .ic.xl rule overrides the lock wrapper's22px font size.
         let ico = NSImageView(image: hbIcon("lock", size: 26, tint: Theme.dyn("greenPillFg")))
         ico.setContentHuggingPriority(.required, for: .horizontal)
-        let t1 = vWrappedLabel(title, font: .systemFont(ofSize: 13.5, weight: .bold), token: "text", lineHeight: 19.575)
-        t1.font = .systemFont(ofSize: 13.5, weight: .bold)
-        t1.hbText = "text"
-        let t2 = vWrappedLabel(subtitle, font: .systemFont(ofSize: 12), token: "text2", lineHeight: 18)
-        t2.font = .systemFont(ofSize: 12)
-        t2.hbText = "text2"
+        let titleFont=NSFont.systemFont(ofSize:13.5,weight:.bold),bodyFont=NSFont.systemFont(ofSize:12)
+        let t1 = vWrappedLabel(title,font:titleFont,token:"text")
+        t1.attributedStringValue = vSystemText(title,font:titleFont,
+            fallbackFont:NSFont(name:"PingFangSC-Semibold",size:13.5) ?? titleFont)
+        let t2 = vWrappedLabel(subtitle,font:bodyFont,token:"text2",lineHeight:18)
+        t2.attributedStringValue = vSystemText(subtitle,font:bodyFont,
+            fallbackFont:NSFont(name:"PingFangSC-Regular",size:12) ?? bodyFont,lineHeight:18)
+        t1.usesGrayscaleText=true;t2.usesGrayscaleText=true
         let txt = NSStackView(views: [t1, t2])
         txt.orientation = .vertical; txt.spacing = 2; txt.alignment = .leading
         txt.setContentHuggingPriority(.defaultLow,for:.horizontal)
         let btn = HBtn(actionTitle, style: .gray, sm: true)
+        // .btn.sm uses the same Arial12 / public CJK Medium as other
+        // measured HTML buttons, with5px/10px padding and no fixed height.
+        btn.contentFontOverride=NotificationTypography.buttonFont
+        btn.usesMeasuredContent=true;btn.usesGrayscaleText=true
         btn.target = target; btn.action = action
         btn.translatesAutoresizingMaskIntoConstraints = false
-        btn.widthAnchor.constraint(equalToConstant: btn.intrinsicContentSize.width + 20).isActive = true
-        btn.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        btn.widthAnchor.constraint(equalToConstant: btn.paddedContentSize.width).isActive = true
+        btn.heightAnchor.constraint(equalToConstant: btn.paddedContentSize.height).isActive = true
         let row = NSStackView(views: [ico, txt, btn])
         row.orientation = .horizontal; row.spacing = 12; row.alignment = .centerY
         // Fill the text column so the action stays at the trailing padding
