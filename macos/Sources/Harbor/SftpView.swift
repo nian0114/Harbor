@@ -1809,7 +1809,7 @@ private final class MenuItem: NSButton, TactileTarget {
 }
 
 /// prototype .select-host-item：radius 10，hover 浅灰底。
-final class HostItem: NSButton, TactileTarget {
+class HostItem: NSButton, TactileTarget {
     var tactileStyle:TactileStyle { .target }
     private var hovered = false
     init() {

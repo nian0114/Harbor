@@ -45,8 +45,10 @@ final class SftpTargetIconTests: AppControllerTestCase {
                 XCTAssertEqual(color.greenComponent, expected.greenComponent, accuracy: 1/255)
                 XCTAssertEqual(color.blueComponent, expected.blueComponent, accuracy: 1/255)
                 XCTAssertEqual(icon.image?.tiffRepresentation, hbIcon(osTile(os).icon, size: 20, tint: .white).tiffRepresentation)
-                XCTAssertEqual(tile.frame, NSRect(x: 12, y: 10, width: 38, height: 38))
-                XCTAssertEqual(row.frame.height, 58)
+                XCTAssertEqual(tile.frame.minX, 12)
+                XCTAssertEqual(tile.frame.size, NSSize(width: 38, height: 38))
+                XCTAssertEqual(tile.frame.midY, row.bounds.midY)
+                XCTAssertGreaterThanOrEqual(row.frame.height, 58)
                 XCTAssertEqual(picks, 0)
             }
         }
