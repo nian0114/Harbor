@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import CHarbor
 import HarborKit
 
@@ -411,6 +412,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private var gen: UInt = 0
     private var backB, fwdB, upB: NSButton!
     private var crumbsBox: NSStackView!
+    private var navigationHeight: NSLayoutConstraint!
     private var filterRow: NSView!
     private var filterHeight: NSLayoutConstraint!
     private let filterEntry = NSTextField()
@@ -839,13 +841,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         crumbScroll.setAccessibilityIdentifier("sftp-crumb-scroll-\(side)")
         crumbScroll.translatesAutoresizingMaskIntoConstraints = false
         nav.addArrangedSubview(crumbScroll)
+        navigationHeight=nav.heightAnchor.constraint(equalToConstant:23)
         NSLayoutConstraint.activate([
             nav.topAnchor.constraint(equalTo: fr.bottomAnchor),
             nav.leadingAnchor.constraint(equalTo: browseView.leadingAnchor,
                                          constant: 16),
             nav.trailingAnchor.constraint(
                 equalTo: browseView.trailingAnchor, constant: -16),
-            nav.heightAnchor.constraint(equalToConstant: 23),
+            navigationHeight,
         ])
         // table
         let scr = SftpFilesScroll()
@@ -1085,6 +1088,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             crumbsBox.removeArrangedSubview(s)
             s.removeFromSuperview()
         }
+        var height:CGFloat=23
         for (i, c) in SftpKit.crumbs(cwd ?? "/").enumerated() {
             if i > 0 {
                 let sep = NSTextField(labelWithString: "›")
@@ -1101,9 +1105,13 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             b.widthAnchor.constraint(
                 equalToConstant: b.intrinsicContentSize.width)
                 .isActive = true
-            b.heightAnchor.constraint(equalToConstant: 23).isActive = true
+            let size=b.intrinsicContentSize
+            b.heightAnchor.constraint(equalToConstant:size.height).isActive = true
+            height=max(height,size.height)
             crumbsBox.addArrangedSubview(b)
         }
+        navigationHeight.constant=height
+        crumbsBox.enclosingScrollView?.invalidateIntrinsicContentSize()
         crumbsBox.enclosingScrollView?.needsLayout = true
         titleL?.stringValue = isLocal
             ? "\(L("本地")) · \(cwd ?? NSHomeDirectory())" : hname
@@ -1900,6 +1908,9 @@ final class NavGlyph: NSButton {
 final class CrumbChip: NSButton {
     private var hovered = false
     private let pathLabel: String
+    private var pathText=NSAttributedString()
+    private var folderImage:NSImage?
+    private var lineHeight:CGFloat=15,ascent:CGFloat=12
     init(_ label: String) {
         pathLabel = label
         super.init(frame: .zero)
@@ -1914,8 +1925,16 @@ final class CrumbChip: NSButton {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var intrinsicContentSize: NSSize {
-        let content = attributedTitle.size()
-        return NSSize(width:ceil(content.width)+20,height:ceil(content.height)+8)
+        let content = pathText.size()
+        return NSSize(width:ceil(content.width*64)/64+33,height:lineHeight+8)
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        // NSTextAttachment adds its own ascent/leading to AppKit's line box.
+        // Draw the final13px SVG at the CSS baseline−2, independently of text.
+        let top=4+ascent-11
+        folderImage?.draw(in:NSRect(x:10,y:isFlipped ? top:bounds.height-top-13,width:13,height:13),
+            from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+        pathText.draw(in:NSRect(x:23,y:4,width:max(0,bounds.width-33),height:max(0,bounds.height-8)))
     }
     private func restyle() {
         // Resolve both text and the lazily drawn folder through the active
@@ -1923,15 +1942,28 @@ final class CrumbChip: NSButton {
         let foreground = Theme.dyn(hovered ? "text" : "text2")
         let s = NSMutableAttributedString()
         let att = NSTextAttachment()
-        att.image = hbIcon("folder", size: 12, tint: foreground)
+        att.image = hbIcon("folder", size: 13, tint: foreground)
+        folderImage=att.image
         let m = NSMutableAttributedString(attachment: att)
         m.addAttribute(.baselineOffset, value: -2,
                        range: NSRange(location: 0, length: m.length))
         s.append(m)
-        s.append(NSAttributedString(string: " " + pathLabel))
-        s.addAttributes([.font: NSFont.systemFont(ofSize: 12.5),
-                         .foregroundColor: foreground],
-                        range: NSRange(location: 0, length: s.length))
+        let font=NSFont.systemFont(ofSize:12.5)
+        let text=NSMutableAttributedString(attributedString:vSystemText(" "+pathLabel,font:font,
+            fallbackFont:NSFont(name:"PingFangSC-Regular",size:12.5) ?? font,
+            breakMode:.byClipping))
+        text.addAttribute(.foregroundColor,value:foreground,range:NSRange(location:0,length:text.length))
+        pathText=text
+        var textAscent:CGFloat=0
+        CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text),&textAscent,nil,nil)
+        ascent=textAscent.rounded()
+        s.append(text)
+        if let paragraph=text.attribute(.paragraphStyle,at:0,effectiveRange:nil) {
+            s.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:s.length))
+            lineHeight=(paragraph as? NSParagraphStyle)?.minimumLineHeight ?? 15
+        }
+        s.addAttributes([.font:font,.foregroundColor:foreground],range:NSRange(location:0,length:1))
+        s.addAttribute(.foregroundColor,value:foreground,range:NSRange(location:0,length:s.length))
         attributedTitle = s
         layer?.hbBgResolver = { [weak self] in
             guard let self else { return nil }

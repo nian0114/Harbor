@@ -14,12 +14,18 @@ final class SftpCrumbScroll: NSScrollView {
         scrollerStyle = .overlay
         stack.translatesAutoresizingMaskIntoConstraints = true
         stack.autoresizingMask = []
-        stack.frame = NSRect(x: 0, y: 0, width: stack.fittingSize.width, height: 23)
+        stack.frame = NSRect(x: 0, y: 0, width: stack.fittingSize.width, height: max(23,stack.fittingSize.height))
         documentView = stack
         setContentHuggingPriority(.init(1), for: .horizontal)
     }
     required init?(coder: NSCoder) { nil }
-    override var intrinsicContentSize: NSSize { NSSize(width: 1, height: 23) }
+    // AppKit's initial preferred-style update can replace the explicitly
+    // requested overlay with a17px legacy gutter, clipping this short row.
+    override var scrollerStyle:NSScroller.Style {
+        get { super.scrollerStyle }
+        set { super.scrollerStyle = .overlay }
+    }
+    override var intrinsicContentSize: NSSize { NSSize(width: 1, height: max(23,stack.fittingSize.height)) }
     override func layout() {
         super.layout()
         let width = max(contentSize.width, stack.fittingSize.width)
