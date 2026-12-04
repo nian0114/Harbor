@@ -10,15 +10,23 @@ final class WorkspacePaneHeader: NSView {
     var onDrag: ((NSEvent,Bool) -> Void)?
     var onDragBegin: (() -> Void)?
     var onDragCancelled: (() -> Void)?
+    /// The Workspace owns the current leaf/header identity and event window.
+    /// Standalone presentation tests may supply their own gesture callbacks.
+    var permitsPointerTracking: ((NSEvent) -> Bool)?
     private let titleHost = NSView(), spacer = NSView()
     private weak var glyph:NSImageView?, text:WorkspaceChromeLabel?, pill:WorkspaceBroadcastPill?, badge:NSTextField?, actions:NSStackView?
     private var gesture = WorkspacePaneDragGesture()
     private var cursorPushed = false
     private let pressCursor:NSCursor
+    private var windowObservers:[NSObjectProtocol] = []
     init(frame:NSRect = .zero,cursor:NSCursor = .closedHand) {
         pressCursor = cursor;super.init(frame:frame)
     }
     required init?(coder:NSCoder) { nil }
+    deinit {
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        releasePressCursor()
+    }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     override var isHidden: Bool { didSet { if isHidden { clearTracking() } } }
@@ -87,11 +95,14 @@ final class WorkspacePaneHeader: NSView {
     }
     func cancelDragTracking() { clearTracking() }
     override func mouseDown(with event:NSEvent) {
-        clearTracking(); gesture.begin(at:event.locationInWindow)
+        clearTracking()
+        guard event.type == .leftMouseDown,permitsPointerTracking?(event) != false else { return }
+        gesture.begin(at:event.locationInWindow)
         if window?.isVisible == true { pressCursor.push();cursorPushed = true }
         onSelect?()
     }
     override func mouseDragged(with event:NSEvent) {
+        guard event.type == .leftMouseDragged,permitsPointerTracking?(event) != false else { clearTracking();return }
         let wasActive = gesture.isDragging
         if gesture.move(to:event.locationInWindow) {
             if !wasActive {
@@ -104,6 +115,7 @@ final class WorkspacePaneHeader: NSView {
         }
     }
     override func mouseUp(with event:NSEvent) {
+        guard event.type == .leftMouseUp,permitsPointerTracking?(event) != false else { clearTracking();return }
         let active = gesture.finish()
         defer { clearTracking() }
         if active { onDrag?(event,true) }
@@ -113,7 +125,16 @@ final class WorkspacePaneHeader: NSView {
         if newSuperview == nil { clearTracking() }
         super.viewWillMove(toSuperview:newSuperview)
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { clearTracking() } }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow();clearTracking()
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) };windowObservers=[]
+        guard let window else { return }
+        // A press below8px has no MainWindow drag feedback yet. It still owns
+        // a pending origin and cursor, so it needs the same cancellation edge.
+        for name in [NSWindow.didResignKeyNotification,NSWindow.willCloseNotification,NSWindow.didMiniaturizeNotification] {
+            windowObservers.append(NotificationCenter.default.addObserver(forName:name,object:window,queue:.main) { [weak self] _ in self?.clearTracking() })
+        }
+    }
     override func hitTest(_ point:NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         var candidate:NSView? = hit

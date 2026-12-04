@@ -1184,6 +1184,17 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         h.identifier = NSUserInterfaceItemIdentifier(
             "panehead-\(id.uuidString.prefix(8))")
         h.onSelect = { [weak self] in if let self, let n = self.model.leaf(id) { self.focus(n,grab:true) } }
+        h.permitsPointerTracking = { [weak self,weak h,weak leaf] event in
+            guard let self,let h,let leaf,let window=self.view.window,
+                  h.window === window,event.window === window,window.isVisible,!window.isMiniaturized,
+                  !h.isHiddenOrHasHiddenAncestor,h.isDescendant(of:self.view),
+                  self.pages[id] === leaf,leaf.wsLeaf === self else { return false }
+            if event.type == .leftMouseDown {
+                guard let root=window.contentView else { return false }
+                return root.hitTest(root.convert(event.locationInWindow,from:nil)) === h
+            }
+            return true
+        }
         h.onDragBegin = { [weak self,weak h] in
             guard let self,let window = self.view.window as? MainWindow else { return }
             h?.onDragCancelled = { [weak window] in window?.cancelDocking() }
