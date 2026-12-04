@@ -36,7 +36,8 @@ final class NotificationLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(panel.bounds.height, 480)
         let scroll = try XCTUnwrap(rows.first?.enclosingScrollView)
         XCTAssertGreaterThan(scroll.documentView?.bounds.height ?? 0, scroll.contentSize.height)
-        for row in rows { XCTAssertEqual(row.bounds.width, scroll.contentSize.width, accuracy: 0.5) }
+        // The whole panel scrolls; eight-point padding is inside its document.
+        for row in rows { XCTAssertEqual(row.bounds.width, scroll.contentSize.width - 16, accuracy: 0.5) }
         // The newest item must be at the visual top, not at the bottom of an
         // unflipped NSScrollView document.
         let title = try XCTUnwrap(descendants(rows[0]).compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("Fixture") })

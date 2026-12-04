@@ -87,16 +87,16 @@ final class NotifyCenter {
     }
 }
 
-/// 铃铛弹层：头部（标题/全部已读/清空）+ 滚动列表。
+/// 铃铛弹层：头部（标题/全部已读/清空）与列表共同滚动。
 /// 由 MainWindow 挂在铃铛下方，点击行 → markRead + onJump(stable target)。
 final class NotifyPanel: NSView {
     var onJump: ((UUID) -> Void)?
     var onClose: (() -> Void)?
     var onSizeChange: (() -> Void)?
     private let listHost = NSScrollView()
+    private let document = FlippedView()
     private let rowsCol = VFlippedStack()
     private let center: NotifyCenter
-    private var headerHeight: CGFloat = 0
 
     init(center: NotifyCenter = .shared) {
         self.center = center
@@ -120,32 +120,34 @@ final class NotifyPanel: NSView {
         let clr = HBtn(L("清空"), style: .ghost, sm: true)
         clr.target = self; clr.action = #selector(onClear)
         read.usesMeasuredContent = true; clr.usesMeasuredContent = true
-        headerHeight = max(t.intrinsicContentSize.height, read.paddedContentSize.height,
+        let headerHeight = max(t.intrinsicContentSize.height, read.paddedContentSize.height,
                            clr.paddedContentSize.height) + 16
         read.setAccessibilityIdentifier("notif-readall")
         clr.setAccessibilityIdentifier("notif-clear")
         [head, t, read, clr, listHost].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false }
         head.addSubview(t); head.addSubview(read); head.addSubview(clr)
-        addSubview(head); addSubview(listHost)
+        addSubview(listHost)
         listHost.hasVerticalScroller = true
         listHost.autohidesScrollers = true
         listHost.scrollerStyle = .overlay
         listHost.borderType = .noBorder
         listHost.drawsBackground = false
+        listHost.automaticallyAdjustsContentInsets = false
+        listHost.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         listHost.setAccessibilityIdentifier("notif-scroll")
         rowsCol.orientation = .vertical
         rowsCol.alignment = .leading
         rowsCol.spacing = 0
         rowsCol.translatesAutoresizingMaskIntoConstraints = false
-        let doc = FlippedView()
+        let doc = document
         doc.translatesAutoresizingMaskIntoConstraints = false
-        doc.addSubview(rowsCol)
+        doc.addSubview(head); doc.addSubview(rowsCol)
         listHost.documentView = doc
         NSLayoutConstraint.activate([
-            head.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            head.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            head.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            head.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 8),
+            head.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -8),
+            head.topAnchor.constraint(equalTo: doc.topAnchor, constant: 8),
             head.heightAnchor.constraint(equalToConstant: headerHeight),
             t.leadingAnchor.constraint(equalTo: head.leadingAnchor,
                                        constant: 10),
@@ -160,15 +162,17 @@ final class NotifyPanel: NSView {
             read.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             read.widthAnchor.constraint(equalToConstant: read.paddedContentSize.width),
             read.heightAnchor.constraint(equalToConstant: read.paddedContentSize.height),
-            listHost.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            listHost.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            listHost.topAnchor.constraint(equalTo: head.bottomAnchor),
-            listHost.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            rowsCol.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
-            rowsCol.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
-            rowsCol.topAnchor.constraint(equalTo: doc.topAnchor),
+            // CSS padding belongs to the scrolling contents. Only the outer
+            // one-point border remains outside the viewport at every offset.
+            listHost.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 1),
+            listHost.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -1),
+            listHost.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+            listHost.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+            rowsCol.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 8),
+            rowsCol.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -8),
+            rowsCol.topAnchor.constraint(equalTo: head.bottomAnchor),
             // 缺此约束 doc 高度塌成 0 → 列表永远空白
-            rowsCol.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+            rowsCol.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -8),
             doc.widthAnchor.constraint(equalTo: listHost.contentView.widthAnchor),
         ])
         rebuild()
@@ -226,9 +230,18 @@ final class NotifyPanel: NSView {
     /// determine height. The window keeps the same top/right anchor on changes.
     func fittedSize(width: CGFloat, maximumHeight: CGFloat) -> NSSize {
         frame.size.width = width
-        for _ in 0..<3 { layoutSubtreeIfNeeded() }
+        // Resolve the actual text widths and their new intrinsic heights in
+        // the same sizing transaction, including before the panel is attached.
+        for _ in 0..<3 {
+            needsLayout = true
+            layoutSubtreeIfNeeded()
+            document.layoutSubtreeIfNeeded()
+        }
+        for row in rowsCol.arrangedSubviews.compactMap({ $0 as? NotifRow }) {
+            row.prepareForWidth(max(1, width - 18))
+        }
         return NSSize(width: width,
-            height: min(maximumHeight, 480, ceil(rowsCol.fittingSize.height) + headerHeight + 16))
+            height: min(maximumHeight, 480, ceil(document.fittingSize.height) + 2))
     }
     /// 面板外点击 → 关闭（由 MainWindow 的 event monitor 调）。
     func outsideClick() { onClose?() }
@@ -238,10 +251,12 @@ final class NotifRow: NSView {
     var onClick: (() -> Void)?
     let notificationID: UUID
     let unread: Bool
+    private let bodyLabel: VWrappingLabel
     private(set) var hovered = false { didSet { restyle() } }
     init(item n: NotifItem) {
         self.notificationID = n.id
         self.unread = n.unread
+        bodyLabel = vWrappedLabel(n.body, font: .systemFont(ofSize: 12), token: "text2", lineHeight: 17.4)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 9
@@ -273,7 +288,7 @@ final class NotifRow: NSView {
         t.font = .systemFont(ofSize: 12.5, weight: .semibold)
         t.hbText = "inherit"
         t.lineBreakMode = .byTruncatingTail
-        let b = vWrappedLabel(n.body, font: .systemFont(ofSize: 12), token: "text2", lineHeight: 17.4)
+        let b = bodyLabel
         b.setAccessibilityIdentifier("notif-row-body")
         let tm = NSTextField(labelWithString: n.time)
         tm.setAccessibilityIdentifier("notif-row-time")
@@ -303,6 +318,13 @@ final class NotifRow: NSView {
         setAccessibilityIdentifier("notif-item")
     }
     required init?(coder: NSCoder) { fatalError() }
+    fileprivate func prepareForWidth(_ width: CGFloat) {
+        // A long single-line title can temporarily win the initial horizontal
+        // fitting pass. Measure the body at its constrained column width now,
+        // before choosing the popup height, rather than after the next runloop.
+        bodyLabel.preferredMaxLayoutWidth = max(1, width - 60)
+        bodyLabel.invalidateIntrinsicContentSize()
+    }
     override func mouseEntered(with e: NSEvent) { hovered = true }
     override func mouseExited(with e: NSEvent) { hovered = false }
     override func mouseDown(with e: NSEvent) { onClick?() }
