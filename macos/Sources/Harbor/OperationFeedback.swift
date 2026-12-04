@@ -3,9 +3,6 @@ import QuartzCore
 import HarborKit
 
 enum ToastKind: String { case info, ok, err }
-private final class ToastLabel: NSTextField {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
 private final class ToastBackdrop: NSVisualEffectView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
@@ -35,9 +32,9 @@ final class SftpToast: NSView {
     private let backdrop = ToastBackdrop()
     private let surface = PassView()
     private let icon = NotificationIconTile()
-    private let titleLabel: NSTextField
-    private let bodyLabel: NSTextField
-    private let appLabel: NSTextField
+    private let titleLabel: NotificationTextLabel
+    private let bodyLabel: NotificationTextLabel
+    private let appLabel: NotificationTextLabel
     private(set) var actionButton: HBtn?
 
     override var isFlipped: Bool { true }
@@ -53,9 +50,9 @@ final class SftpToast: NSView {
         self.onAction = onAction; self.onDismiss = onDismiss; self.onBody = onBody
         self.onStart = onStart
         self.ttl = ttl ?? (action != nil && onAction != nil ? 9 : 6)
-        titleLabel = ToastLabel(wrappingLabelWithString: title)
-        bodyLabel = ToastLabel(wrappingLabelWithString: text)
-        appLabel = ToastLabel(labelWithString: L("Harbor · 现在"))
+        titleLabel = NotificationTextLabel(title, role: .toastTitle)
+        bodyLabel = NotificationTextLabel(text, role: .toastBody)
+        appLabel = NotificationTextLabel(L("Harbor · 现在"), role: .toastSource)
         super.init(frame: .zero)
         setAccessibilityIdentifier("operation-toast")
         setAccessibilityElement(true)
@@ -95,18 +92,6 @@ final class SftpToast: NSView {
         icon.icon = hbIcon(kind == .ok ? "check" : kind == .err ? "x" : "info",
                            size: 15, tint: .white)
         addSubview(icon)
-        titleLabel.font = .systemFont(ofSize: 12.5, weight: .bold)
-        titleLabel.hbText = "text"
-        bodyLabel.font = .systemFont(ofSize: 12)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = 16.8; paragraph.maximumLineHeight = 16.8
-        paragraph.lineBreakMode = .byWordWrapping
-        bodyLabel.attributedStringValue = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text2.color,
-            .paragraphStyle: paragraph])
-        bodyLabel.hbText = "text2"
-        appLabel.font = .systemFont(ofSize: 10.5)
-        appLabel.hbText = "text3"
         for (field, id) in [(titleLabel, "toast-title"), (bodyLabel, "toast-body"), (appLabel, "toast-source")] {
             field.setAccessibilityIdentifier(id)
             field.maximumNumberOfLines = 0
@@ -114,6 +99,8 @@ final class SftpToast: NSView {
         }
         if let action, onAction != nil {
             let button = HBtn(action, style: .primary, sm: true)
+            button.usesMeasuredContent = true
+            button.contentFontOverride = NotificationTypography.buttonFont
             button.setAccessibilityIdentifier("toast-action")
             button.onTap = { [weak self] in self?.fire() }
             addSubview(button)
@@ -136,31 +123,38 @@ final class SftpToast: NSView {
             bodyLabel.attributedStringValue = text
         }
     }
-    private func height(_ field: NSTextField, width: CGFloat) -> CGFloat {
-        ceil(field.attributedStringValue.boundingRect(
-            with: NSSize(width: max(1, width - 4), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading]).height) + 2
+    private func textWidth(for width: CGFloat) -> CGFloat {
+        // Border + horizontal padding + fixed icon + two flex gaps + source.
+        max(1, width - 2 - 28 - 30 - 22 - appLabel.naturalTextWidth)
+    }
+    private func contentHeight(for width: CGFloat) -> CGFloat {
+        let textWidth = textWidth(for: width)
+        let textHeight = titleLabel.textLayout(width: textWidth).height + 2
+            + bodyLabel.textLayout(width: textWidth).height
+            + (actionButton.map { 7 + $0.paddedContentSize.height } ?? 0)
+        return max(30, textHeight, appLabel.textLayout(width: appLabel.naturalTextWidth).height)
     }
     func cardHeight(width: CGFloat) -> CGFloat {
-        let textWidth = max(40, width - 28 - 30 - 22 - appLabel.intrinsicContentSize.width)
-        return 24 + max(30, height(titleLabel, width: textWidth) + 2 +
-            height(bodyLabel, width: textWidth) + (actionButton == nil ? 0 : 7 + 28))
+        26 + contentHeight(for: width)
     }
     override func layout() {
         super.layout()
         backdrop.frame = bounds
         surface.frame = bounds
-        icon.frame = NSRect(x: 14, y: 12, width: 30, height: 30)
-        let sourceWidth = appLabel.intrinsicContentSize.width
-        let textWidth = max(40, bounds.width - 28 - 30 - 22 - sourceWidth)
-        let titleHeight = height(titleLabel, width: textWidth)
-        let bodyHeight = height(bodyLabel, width: textWidth)
-        titleLabel.frame = NSRect(x: 55, y: 12, width: textWidth, height: titleHeight)
-        bodyLabel.frame = NSRect(x: 55, y: titleLabel.frame.maxY + 2, width: textWidth, height: bodyHeight)
-        appLabel.frame = NSRect(x: bounds.width - 14 - sourceWidth, y: 12, width: sourceWidth, height: 15)
+        icon.frame = NSRect(x: 15, y: 13, width: 30, height: 30)
+        let sourceWidth = appLabel.naturalTextWidth
+        let textWidth = textWidth(for: bounds.width)
+        let titleHeight = titleLabel.textLayout(width: textWidth).height
+        let bodyHeight = bodyLabel.textLayout(width: textWidth).height
+        titleLabel.preferredMaxLayoutWidth = textWidth
+        bodyLabel.preferredMaxLayoutWidth = textWidth
+        appLabel.preferredMaxLayoutWidth = sourceWidth
+        titleLabel.frame = NSRect(x: 56, y: 13, width: textWidth, height: titleHeight)
+        bodyLabel.frame = NSRect(x: 56, y: titleLabel.frame.maxY + 2, width: textWidth, height: bodyHeight)
+        appLabel.frame = NSRect(x: bounds.width - 15 - sourceWidth, y: 13, width: sourceWidth, height: contentHeight(for: bounds.width))
         if let actionButton {
-            actionButton.frame = NSRect(x: 55, y: bodyLabel.frame.maxY + 7,
-                width: min(textWidth, max(52, actionButton.intrinsicContentSize.width + 22)), height: 28)
+            actionButton.frame = NSRect(origin: NSPoint(x: 56, y: bodyLabel.frame.maxY + 7),
+                                       size: actionButton.paddedContentSize)
         }
         vUpdatePopupShadow(self, radius: 14)
     }
@@ -229,7 +223,11 @@ final class SftpToast: NSView {
         // NSView hit-test points are in the parent's coordinates. The model is
         // already at rest during entry; match the moving button's presentation.
         let translation = layer?.presentation()?.transform.m41 ?? 0
-        return super.hitTest(NSPoint(x: point.x - translation, y: point.y))
+        guard let hit = super.hitTest(NSPoint(x: point.x - translation, y: point.y)) else { return nil }
+        if let actionButton, hit === actionButton || hit.isDescendant(of: actionButton) { return hit }
+        // Caption and vector subviews are decorative parts of the card.
+        // Their native cells must not intercept the card's dismiss/jump click.
+        return self
     }
     override func resetCursorRects() {
         super.resetCursorRects()

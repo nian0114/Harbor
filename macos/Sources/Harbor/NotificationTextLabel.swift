@@ -3,7 +3,7 @@ import CoreText
 import HarborKit
 
 enum NotificationTextRole {
-    case title, body, time, emptyTitle, emptySubtitle
+    case title, body, time, emptyTitle, emptySubtitle, toastTitle, toastBody, toastSource
     private static let graphicsFont: CGFont? = {
         let base = NSFont.systemFont(ofSize: 12)
         guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
@@ -15,6 +15,9 @@ enum NotificationTextRole {
     private static let timeFont = makeFont(size: 11, weight: 400)
     private static let emptyTitleFont = makeFont(size: 12.5, weight: 400)
     private static let emptySubtitleFont = makeFont(size: 11.5, weight: 400)
+    private static let toastTitleFont = makeFont(size: 12.5, weight: 700)
+    private static let toastSourceFont = makeFont(size: 10.5, weight: 400)
+    private static let toastSourceCJK = NSFont(name: "PingFangSC-Regular", size: 10.5) ?? toastSourceFont
     private static let emptyTitleCJK = NSFont(name: "PingFangSC-Regular", size: 12.5) ?? emptyTitleFont
     private static let emptySubtitleCJK = NSFont(name: "PingFangSC-Regular", size: 11.5) ?? emptySubtitleFont
     private static let titleCJK = NSFont(name: "PingFangSC-Semibold", size: 12.5) ?? titleFont
@@ -29,7 +32,7 @@ enum NotificationTextRole {
         if let graphics = Self.graphicsFont {
             return CTFontCreateWithGraphicsFont(graphics, size, nil, descriptor) as NSFont
         }
-        return .systemFont(ofSize: size, weight: weight == 600 ? .semibold : .regular)
+        return .systemFont(ofSize: size, weight: weight == 700 ? .bold : weight == 600 ? .semibold : .regular)
     }
     var font: NSFont {
         switch self {
@@ -38,6 +41,9 @@ enum NotificationTextRole {
         case .time: return Self.timeFont
         case .emptyTitle: return Self.emptyTitleFont
         case .emptySubtitle: return Self.emptySubtitleFont
+        case .toastTitle: return Self.toastTitleFont
+        case .toastBody: return Self.bodyFont
+        case .toastSource: return Self.toastSourceFont
         }
     }
     var cjkFont: NSFont {
@@ -47,18 +53,32 @@ enum NotificationTextRole {
         case .time: return Self.timeCJK
         case .emptyTitle: return Self.emptyTitleCJK
         case .emptySubtitle: return Self.emptySubtitleCJK
+        case .toastTitle: return Self.titleCJK
+        case .toastBody: return Self.bodyCJK
+        case .toastSource: return Self.toastSourceCJK
         }
     }
     var isEmptyText: Bool { self == .emptyTitle || self == .emptySubtitle }
+    var isToastText: Bool { self == .toastTitle || self == .toastBody || self == .toastSource }
+    var fixedLineHeight: CGFloat? {
+        self == .body ? 17.4 : self == .toastBody ? 16.8 : nil
+    }
     var inlineStrut: (ascent: CGFloat, descent: CGFloat) {
         guard isEmptyText else { return (0, 0) }
         // The smaller inline subtitle shares its parent's12.5px strut.
         return (CTFontGetAscent(Self.emptyTitleFont).rounded(), CTFontGetDescent(Self.emptyTitleFont).rounded())
     }
-    var token: String { self == .title ? "inherit" : self == .body ? "text2" : "text3" }
+    var token: String {
+        switch self {
+        case .title: return "inherit"
+        case .toastTitle: return "text"
+        case .body, .toastBody: return "text2"
+        default: return "text3"
+        }
+    }
     func attributed(_ text: String, fromContext: Bool = false) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byWordWrapping
-        if self == .body { paragraph.minimumLineHeight = 17.4; paragraph.maximumLineHeight = 17.4 }
+        if let height = fixedLineHeight { paragraph.minimumLineHeight = height; paragraph.maximumLineHeight = height }
         let value = NSMutableAttributedString(string: text, attributes: [.font: font, .paragraphStyle: paragraph])
         // Assign the actual public CJK face per run. A cascade attached to the
         // hidden UI font can retain its proportional CJK tracking and metrics.
@@ -133,7 +153,7 @@ struct NotificationTextLayout {
             ascent = max(ascent.rounded(), role.inlineStrut.ascent)
             descent = max(descent.rounded(), role.inlineStrut.descent)
             let normal = ascent+descent
-            let lineHeight = role == .body ? floor(17.4*64)/64 : normal
+            let lineHeight = role.fixedLineHeight.map { floor($0*64)/64 } ?? normal
             let baseline = ascent+floor((lineHeight-normal)/2)
             result.append(Line(value: line, range: range, top: y, height: lineHeight, baseline: baseline))
             offset += range.length; y += lineHeight
@@ -220,7 +240,7 @@ final class NotificationTextLabel: VWrappingLabel {
         context.saveGState()
         if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }
         context.textMatrix = .identity
-        if role.isEmptyText { context.setShouldSmoothFonts(false) }
+        if role.isEmptyText || role.isToastText { context.setShouldSmoothFonts(false) }
         context.setFillColor((textColor ?? Theme.text.color).cgColor)
         for line in layout.lines {
             let advance = ceil((CTLineGetTypographicBounds(line.value, nil, nil, nil)-CTLineGetTrailingWhitespaceWidth(line.value))*64)/64
