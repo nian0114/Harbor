@@ -57,8 +57,9 @@ enum VMenu {
             })
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
             object: window, queue: .main) { _ in close() })
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown,.rightMouseDown,.keyDown]) { event in
-            guard let panel, event.window === panel.window else { return event }
+        let clicks = MenuClickDismissal()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown,.leftMouseUp,.keyDown]) { [weak menu] event in
+            guard let menu, let panel, panel === menu, event.window === panel.window else { return event }
             if event.type == .keyDown {
                 if event.keyCode == 53,
                    event.modifierFlags.intersection([.command,.option,.control]).isEmpty {
@@ -68,7 +69,7 @@ enum VMenu {
                 }
                 return event
             }
-            if !WindowOverlay.containsHit(in: panel, at: event.locationInWindow) { close() }
+            if clicks.shouldDismiss(event, in: panel) { close() }
             return event
         }
     }
