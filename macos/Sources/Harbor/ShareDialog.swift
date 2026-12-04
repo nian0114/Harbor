@@ -132,12 +132,6 @@ final class ShareDialog: NSObject {
         bodyBox.alignment = .leading
         bodyBox.spacing = 6
 
-        func codeSurface() -> NSView {
-            let view = NSView()
-            view.wantsLayer = true; view.layer?.cornerRadius = 9; view.layer?.borderWidth = 1
-            view.layer?.hbBg = "subtle"; view.layer?.hbBorder = "line"
-            return view
-        }
         bodyBox.addArrangedSubview(rowLabel(L("共享链接"), bold: true))
         let lrow = ShareLinkField(value: { [weak self] in
             guard let self, !self.stopping, let sid = self.shareId,
@@ -148,27 +142,22 @@ final class ShareDialog: NSObject {
         bodyBox.addArrangedSubview(lrow)
         lrow.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
 
-        bodyBox.addArrangedSubview(rowLabel(L("配对码（30 分钟内有效）"), bold: true))
-        let crow = codeSurface()
-        codeLbl = SharePairingCodeLabel()
+        let codeHeader = NSStackView(views: [rowLabel(L("配对码（30 分钟内有效）"), bold: true), NSView()])
+        codeHeader.orientation = .horizontal; codeHeader.alignment = .centerY; codeHeader.spacing = 8
         let rg = HBtn(L("重新生成"), sm: true)
         rg.onTap = { [weak self] in self?.onRegen() }
         rg.setAccessibilityIdentifier("share-regen")
-        [codeLbl!, rg].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; crow.addSubview($0) }
+        codeHeader.addArrangedSubview(rg)
+        bodyBox.addArrangedSubview(codeHeader)
+        codeHeader.translatesAutoresizingMaskIntoConstraints = false; rg.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            codeLbl.leadingAnchor.constraint(equalTo: crow.leadingAnchor, constant: 13),
-            codeLbl.centerYAnchor.constraint(equalTo: crow.centerYAnchor),
-            codeLbl.trailingAnchor.constraint(lessThanOrEqualTo: rg.leadingAnchor, constant: -10),
-            rg.trailingAnchor.constraint(equalTo: crow.trailingAnchor, constant: -13),
-            rg.centerYAnchor.constraint(equalTo: crow.centerYAnchor),
+            codeHeader.widthAnchor.constraint(equalTo: bodyBox.widthAnchor),
             rg.widthAnchor.constraint(equalToConstant: rg.intrinsicContentSize.width+20), rg.heightAnchor.constraint(equalToConstant: 27),
-            crow.heightAnchor.constraint(equalToConstant: 47),
         ])
+        let crow = SharePairingCodeBox()
+        codeLbl = crow.codeLabel
         bodyBox.addArrangedSubview(crow)
         crow.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
-        let pake = vWrappedLabel(L("E2EE 密钥经配对码 PAKE 交换"), font: .systemFont(ofSize: 11), token: "text3", lineHeight: 16)
-        bodyBox.addArrangedSubview(pake)
-        pake.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
 
         participantsTitle = rowLabel("", bold: true)
         participantsTitle.setAccessibilityIdentifier("share-participants-title")
