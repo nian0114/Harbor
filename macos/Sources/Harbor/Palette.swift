@@ -20,7 +20,7 @@ final class Palette: NSView, NSTextFieldDelegate {
         let p = Palette(frame: w.contentView!.bounds)
         p.previousFocus = FocusBookmark(window: w)
         p.autoresizingMask = [.width, .height]
-        w.contentView!.addSubview(p)
+        WindowOverlay.attach(p, to: w.contentView!, order: .palette)
         current = p
         p.rebuild()
         w.makeFirstResponder(p.field)

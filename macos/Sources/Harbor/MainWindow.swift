@@ -359,7 +359,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             guard let p else { return }; self?.positionNotifs(p)
         }
         positionNotifs(p)
-        contentView?.addSubview(p)
+        if let root = contentView { WindowOverlay.attach(p, to: root, order: .notification) }
         notifPanel = p
         ViewEntrance.show(p,duration:0.18,offset:-5,scale:0.97,origin:CGPoint(x:1,y:1),key:"harbor-notification-entry")
     }

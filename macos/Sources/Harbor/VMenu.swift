@@ -47,7 +47,7 @@ enum VMenu {
         close()
         guard let window = anchor.window, let root = window.contentView else { return }
         let menu = VMenuPanel(entries: entries)
-        root.addSubview(menu); panel = menu
+        WindowOverlay.attach(menu, to: root, order: .menu); panel = menu
         menu.fit(anchor: anchor, in: root)
         ViewEntrance.show(menu,duration:0.15,offset:-5,scale:0.97,origin:CGPoint(x:0,y:1),key:"harbor-menu-entry")
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
