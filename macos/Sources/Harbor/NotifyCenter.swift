@@ -226,7 +226,7 @@ final class NotifRow: NSView {
     private let titleLabel: NotificationTextLabel
     private let bodyLabel: NotificationTextLabel
     private let timeLabel: NotificationTextLabel
-    private let tile = NSView()
+    private let tile = NotificationIconTile()
     private var textWidth: CGFloat = 1
     private(set) var hovered = false { didSet { restyle() } }
     init(item n: NotifItem) {
@@ -256,18 +256,12 @@ final class NotifRow: NSView {
         tile.wantsLayer = true
         tile.layer?.cornerRadius = 8
         tile.layer?.hbBg = bgToken
-        let iv = NSImageView(image: hbIcon(iconName, size: 15, tint: .white))
-        iv.translatesAutoresizingMaskIntoConstraints = false
-        tile.addSubview(iv)
+        tile.icon = hbIcon(iconName, size: 15, tint: .white)
 
         titleLabel.setAccessibilityIdentifier("notif-row-title")
         bodyLabel.setAccessibilityIdentifier("notif-row-body")
         timeLabel.setAccessibilityIdentifier("notif-row-time")
         [tile, titleLabel, bodyLabel, timeLabel].forEach { addSubview($0) }
-        NSLayoutConstraint.activate([
-            iv.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-            iv.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
-        ])
         setAccessibilityIdentifier("notif-item")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -308,5 +302,20 @@ final class NotifRow: NSView {
             }
             return self.hovered ? Theme.notifHover.color.cgColor : nil
         }
+    }
+}
+
+/// Draw the vector in the tile's backing context. A separate image sublayer at
+/// a half-point origin is resampled again and visibly blurs the thin glyph.
+final class NotificationIconTile: NSView {
+    var icon: NSImage? { didSet { needsDisplay = true } }
+    var iconRect: NSRect {
+        let size = icon?.size ?? .zero
+        return NSRect(x: (bounds.width-size.width)/2, y: (bounds.height-size.height)/2,
+                      width: size.width, height: size.height)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        icon?.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1,
+                   respectFlipped: true, hints: nil)
     }
 }
