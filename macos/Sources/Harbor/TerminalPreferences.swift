@@ -16,7 +16,17 @@ struct TerminalPreferences {
     static func resolvedFont(_ name: String, size: CGFloat) -> NSFont {
         let system = NSFont.userFixedPitchFont(ofSize:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)
         if name == systemFont { return system }
-        if name == "SF Mono" { return .monospacedSystemFont(ofSize:size,weight:.regular) }
+        if name == "SF Mono" {
+            // This is the named prototype font stack, not AppKit's private
+            // UI monospace. Resolve it once for the terminal and all previews
+            // so a missing optional font does not silently change cell pitch.
+            return NSFont(name: "SFMono-Regular", size: size)
+                ?? NSFont(name: "SF Mono", size: size)
+                ?? NSFont(name: "JetBrainsMono-Regular", size: size)
+                ?? NSFont(name: "JetBrains Mono", size: size)
+                ?? NSFont(name: "Menlo", size: size)
+                ?? system
+        }
         return NSFont(name:name,size:size) ?? system
     }
 
