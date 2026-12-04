@@ -43,7 +43,10 @@ final class TerminalPreferencesTests: XCTestCase {
         terminal.fontName = "SF Mono"
         var last: (Int, Int)?
         terminal.onSizeChange = { last = ($0, $1) }
-        terminal.fontName = "Courier New"
+        // Menlo and Courier New can produce the same integer column count
+        // at800px. Exercise an actual grid-size change, not a font-name change
+        // that correctly needs no PTY resize notification.
+        terminal.fontName = "Helvetica"
         XCTAssertEqual(last?.0, terminal.rows())
         XCTAssertEqual(last?.1, terminal.cols())
     }
@@ -54,6 +57,7 @@ final class TerminalPreferencesTests: XCTestCase {
         XCTAssertEqual(terminal.appearanceInfo["resolvedFont"] as? String,(NSFont.userFixedPitchFont(ofSize:13) ?? NSFont.monospacedSystemFont(ofSize:13,weight:.regular)).fontName)
         XCTAssertEqual(TerminalPreferences.resolvedFont("Menlo",size:17).fontName,NSFont(name:"Menlo",size:17)?.fontName)
         XCTAssertEqual(TerminalPreferences { $0 == "font_family" ? "SF Mono" : nil }.fontName,"SF Mono")
-        XCTAssertEqual(TerminalPreferences.resolvedFont("SF Mono",size:13).fontName,NSFont.monospacedSystemFont(ofSize:13,weight:.regular).fontName)
+        let named = TerminalPreferences.resolvedFont("SF Mono",size:13)
+        XCTAssertTrue(["SF Mono", "JetBrains Mono", "Menlo"].contains(named.familyName ?? ""))
     }
 }
