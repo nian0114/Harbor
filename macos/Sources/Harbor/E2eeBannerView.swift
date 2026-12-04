@@ -19,7 +19,8 @@ final class E2eeBannerView: NSView {
             return NSColor.clear.cgColor
         }
 
-        let ico = NSImageView(image: hbIcon("lock", size: 22, tint: Theme.dyn("greenPillFg")))
+        // The final .ic.xl rule overrides the lock wrapper's22px font size.
+        let ico = NSImageView(image: hbIcon("lock", size: 26, tint: Theme.dyn("greenPillFg")))
         ico.setContentHuggingPriority(.required, for: .horizontal)
         let t1 = vWrappedLabel(title, font: .systemFont(ofSize: 13.5, weight: .bold), token: "text", lineHeight: 19.575)
         t1.font = .systemFont(ofSize: 13.5, weight: .bold)
@@ -29,6 +30,7 @@ final class E2eeBannerView: NSView {
         t2.hbText = "text2"
         let txt = NSStackView(views: [t1, t2])
         txt.orientation = .vertical; txt.spacing = 2; txt.alignment = .leading
+        txt.setContentHuggingPriority(.defaultLow,for:.horizontal)
         let btn = HBtn(actionTitle, style: .gray, sm: true)
         btn.target = target; btn.action = action
         btn.translatesAutoresizingMaskIntoConstraints = false
@@ -36,15 +38,18 @@ final class E2eeBannerView: NSView {
         btn.heightAnchor.constraint(equalToConstant: 26).isActive = true
         let row = NSStackView(views: [ico, txt, btn])
         row.orientation = .horizontal; row.spacing = 12; row.alignment = .centerY
+        // Fill the text column so the action stays at the trailing padding
+        // edge and wrapped labels receive the new width when resizing back.
+        row.distribution = .fill
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
-            ico.widthAnchor.constraint(equalToConstant: 22), ico.heightAnchor.constraint(equalToConstant: 22),
+            ico.widthAnchor.constraint(equalToConstant: 26), ico.heightAnchor.constraint(equalToConstant: 26),
             t1.widthAnchor.constraint(equalTo: txt.widthAnchor), t2.widthAnchor.constraint(equalTo: txt.widthAnchor),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 19),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -19),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 15),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -15),
         ])
     }
     required init?(coder: NSCoder) { nil }
