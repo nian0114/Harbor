@@ -1862,6 +1862,7 @@ class HostItem: NSButton, TactileTarget {
 /// prototype .navbtn：无底glyph按钮，hover 灰底，禁用半透明。
 final class NavGlyph: NSButton {
     private var hovered = false
+    override func resetCursorRects() { addCursorRect(bounds,cursor:.pointingHand) }
     init(_ glyph: String) {
         super.init(frame: .zero)
         title = glyph
@@ -1907,6 +1908,7 @@ final class NavGlyph: NSButton {
 /// prototype .crumb：灰底圆角chip + folder 图标，hover 加深。
 final class CrumbChip: NSButton {
     private var hovered = false
+    override func resetCursorRects() { addCursorRect(bounds,cursor:.pointingHand) }
     private let pathLabel: String
     private var pathText=NSAttributedString()
     private var folderImage:NSImage?
