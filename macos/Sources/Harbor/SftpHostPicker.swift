@@ -90,6 +90,8 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         }
         [emptyIcon,emptyTitle,emptyDetail,clearEmpty].forEach { empty.addSubview($0) }
         clearEmpty.style = .ghost; clearEmpty.usesMeasuredContent = true
+        clearEmpty.contentFontOverride = NotificationTypography.buttonFont
+        clearEmpty.usesGrayscaleText = true
         clearEmpty.setAccessibilityIdentifier("sftp-picker-empty-clear-\(side)")
         empty.setAccessibilityIdentifier("sftp-picker-empty-\(side)")
         clearEmpty.onTap = { [weak self] in self?.clearFilter() }
@@ -158,12 +160,11 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         scroll.frame = NSRect(x: 0, y: 119, width: bounds.width, height: max(0, hintBox.frame.minY-119))
         scroll.tile()
         let width = scroll.contentSize.width
-        // Keep the prototype's 17/16pt CJK line boxes and 27pt small button.
-        // Native glyph bounds alone shorten this empty state by six points.
+        // Keep the prototype's 17/16pt CJK text slots. The small button uses
+        // its resolved font's natural line box, including shorter Latin text.
         let titleHeight = max(17, ceil(emptyTitle.intrinsicContentSize.height))
         let detailHeight = max(16, ceil(emptyDetail.intrinsicContentSize.height))
-        var buttonSize = clearEmpty.paddedContentSize
-        buttonSize.height = max(27, buttonSize.height)
+        let buttonSize = clearEmpty.paddedContentSize
         let emptyHeight = 46+13+titleHeight+detailHeight+buttonSize.height+18
         document.frame = NSRect(x: 0, y: 0, width: width, height: rows.isEmpty ? emptyHeight+16 : max(0, CGFloat(rows.count)*32-2+8))
         for (index,row) in rows.enumerated() { row.frame = NSRect(x: 6, y: CGFloat(index)*32, width: max(0,width-12), height: 30) }
