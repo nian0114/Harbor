@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import CHarbor
 import HarborKit
 import ObjectiveC
@@ -115,7 +116,20 @@ final class HBtn: NSButton {
     private var hovered = false
     private var dangerMotion: ControlColorMotion?
     var usesMeasuredContent=false { didSet { needsDisplay=true;(cell as? NSButtonCell)?.highlightsBy=[] } }
-    var contentFont: NSFont { .systemFont(ofSize: sm ? 12 : 13,weight: .medium) }
+    var contentFontOverride: NSFont? { didSet { restyle() } }
+    var contentFont: NSFont { contentFontOverride ?? .systemFont(ofSize: sm ? 12 : 13,weight: .medium) }
+    /// Custom web fonts use their shaped fallback runs for the line box.
+    /// Ordinary controls retain their existing native text measurements.
+    var measuredTextSize: NSSize {
+        guard !titleText.isEmpty else { return .zero }
+        guard contentFontOverride != nil else {
+            return (titleText as NSString).size(withAttributes: [.font: contentFont])
+        }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: titleText, attributes: [.font: contentFont, .kern: 0]))
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        return NSSize(width: width, height: ascent.rounded() + descent.rounded())
+    }
     /// Opt in when a page requires a taller CSS line box than native glyphs.
     var minimumContentHeight: CGFloat = 0
     var contentIconSize: CGFloat { iconSizeOverride ?? (sm ? IconMetrics.small : IconMetrics.regular) }
@@ -153,16 +167,30 @@ final class HBtn: NSButton {
         case .danger:color=dangerMotion?.colors.last ?? Theme.pillErrFg.color
         default:color=Theme.dyn("text")
         }
-        let text=(titleText as NSString).size(withAttributes: [.font:contentFont])
+        let text=measuredTextSize
         let iconWidth=icon == nil ? 0 : contentIconSize
         let gap=iconWidth>0 && !titleText.isEmpty ? CGFloat(6) : 0
-        var x=(bounds.width-ceil(text.width)-iconWidth-gap)/2
+        let textWidth = contentFontOverride == nil ? ceil(text.width) : text.width
+        var x=(bounds.width-textWidth-iconWidth-gap)/2
         if let icon {
             hbIcon(icon,size: iconWidth,tint: color).draw(in: NSRect(x: x,y: (bounds.height-iconWidth)/2,width: iconWidth,height: iconWidth))
             x+=iconWidth+gap
         }
         if !titleText.isEmpty {
-            (titleText as NSString).draw(at: NSPoint(x: x,y: (bounds.height-ceil(text.height))/2),withAttributes: [.font:contentFont,.foregroundColor:color])
+            if contentFontOverride != nil, let context = NSGraphicsContext.current?.cgContext {
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: titleText,
+                    attributes: [.font: contentFont, .foregroundColor: color, .kern: 0]))
+                var descent: CGFloat = 0
+                CTLineGetTypographicBounds(line, nil, &descent, nil)
+                context.saveGState()
+                if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }
+                context.textMatrix = .identity
+                context.textPosition = CGPoint(x: x, y: (bounds.height-text.height)/2+descent.rounded())
+                CTLineDraw(line, context)
+                context.restoreGState()
+            } else {
+                (titleText as NSString).draw(at: NSPoint(x: x,y: (bounds.height-ceil(text.height))/2),withAttributes: [.font:contentFont,.foregroundColor:color])
+            }
         }
     }
     private func restyle(animated: Bool = false) {
@@ -231,6 +259,7 @@ final class HBtn: NSButton {
         s.append(NSAttributedString(string: titleText))
         s.addAttributes([.font: font, .foregroundColor: fg],
                         range: NSRange(location: 0, length: s.length))
+        if contentFontOverride != nil { s.addAttribute(.kern, value: 0, range: NSRange(location: 0, length: s.length)) }
         attributedTitle = s
     }
 }

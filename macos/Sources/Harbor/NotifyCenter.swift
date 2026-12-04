@@ -109,24 +109,13 @@ final class NotifyPanel: NSView {
         layer?.masksToBounds = false
         vApplyPopupShadow(self, radius: 12)
 
-        let head = NSView()
-        head.setAccessibilityIdentifier("notif-header")
-        let t = InheritingTextField(labelWithString: L("通知中心"))
-        t.font = .systemFont(ofSize: 13.5, weight: .bold)
-        t.hbText = "inherit"
-        t.setAccessibilityIdentifier("notif-title")
-        let read = HBtn(L("全部已读"), style: .ghost, sm: true)
+        let head = NotificationHeaderContent()
+        let read = head.readAll
         read.target = self; read.action = #selector(onReadAll)
-        let clr = HBtn(L("清空"), style: .ghost, sm: true)
+        let clr = head.clear
         clr.target = self; clr.action = #selector(onClear)
-        read.usesMeasuredContent = true; clr.usesMeasuredContent = true
-        let headerHeight = max(t.intrinsicContentSize.height, read.paddedContentSize.height,
-                           clr.paddedContentSize.height) + 16
-        read.setAccessibilityIdentifier("notif-readall")
-        clr.setAccessibilityIdentifier("notif-clear")
-        [head, t, read, clr, listHost].forEach {
+        [head, listHost].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false }
-        head.addSubview(t); head.addSubview(read); head.addSubview(clr)
         addSubview(listHost)
         listHost.hasVerticalScroller = true
         listHost.autohidesScrollers = true
@@ -148,20 +137,7 @@ final class NotifyPanel: NSView {
             head.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 8),
             head.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -8),
             head.topAnchor.constraint(equalTo: doc.topAnchor, constant: 8),
-            head.heightAnchor.constraint(equalToConstant: headerHeight),
-            t.leadingAnchor.constraint(equalTo: head.leadingAnchor,
-                                       constant: 10),
-            t.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            clr.trailingAnchor.constraint(equalTo: head.trailingAnchor,
-                                          constant: -10),
-            clr.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            clr.widthAnchor.constraint(equalToConstant: clr.paddedContentSize.width),
-            clr.heightAnchor.constraint(equalToConstant: clr.paddedContentSize.height),
-            read.trailingAnchor.constraint(equalTo: clr.leadingAnchor,
-                                           constant: -4),
-            read.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            read.widthAnchor.constraint(equalToConstant: read.paddedContentSize.width),
-            read.heightAnchor.constraint(equalToConstant: read.paddedContentSize.height),
+            head.heightAnchor.constraint(equalToConstant: head.naturalHeight),
             // CSS padding belongs to the scrolling contents. Only the outer
             // one-point border remains outside the viewport at every offset.
             listHost.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 1),
