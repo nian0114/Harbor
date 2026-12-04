@@ -63,6 +63,57 @@ final class SftpFilterMenuTests: XCTestCase {
         }
     }
 
+    func testDetachedActionsCannotExecuteOrCloseAReplacementMenu() throws {
+        try withBrowser { view, _, _ in
+            for side in 0...1 {
+                let pane = view.panes[side]
+                let actions = try control("sftp-actions-\(side)", in: view, as: NSButton.self)
+                actions.performClick(nil); settle(view)
+                let stale = try control("sftp-menuitem-\(side)-9", in: view, as: NSButton.self)
+                pane.closeActions(restoreFocus: false)
+                actions.performClick(nil); settle(view)
+                let replacement = try control("sftp-menu-\(side)", in: view, as: NSView.self)
+                pane.devSelect([])
+                stale.performClick(nil)
+                XCTAssertFalse(stale.accessibilityPerformPress())
+                XCTAssertEqual(pane.selItems().count, 0)
+                XCTAssertTrue(pane.isMenuOpen)
+                XCTAssertTrue(replacement.window === view.window)
+
+                let current = try control("sftp-menuitem-\(side)-9", in: replacement, as: NSButton.self)
+                XCTAssertTrue(current.accessibilityPerformPress())
+                XCTAssertEqual(pane.selItems().count, 2)
+                XCTAssertFalse(pane.isMenuOpen)
+                actions.performClick(nil); settle(view); pane.devSelect([])
+                current.performClick(nil)
+                XCTAssertFalse(current.accessibilityPerformPress())
+                XCTAssertEqual(pane.selItems().count, 0)
+                XCTAssertTrue(pane.isMenuOpen)
+                pane.closeActions(restoreFocus: false)
+            }
+        }
+    }
+
+    func testDisabledActionRejectsAccessibilityAndDirectActionDispatch() throws {
+        try withBrowser { view, _, directory in
+            for side in 0...1 {
+                let pane = view.panes[side]
+                pane.devSelect([])
+                try control("sftp-actions-\(side)", in: view, as: NSButton.self).performClick(nil)
+                settle(view)
+                // Disabled copy is harmless even if dispatched; no delete or file edit.
+                let copy = try control("sftp-menuitem-\(side)-1", in: view, as: NSButton.self)
+                XCTAssertFalse(copy.isEnabled)
+                XCTAssertFalse(copy.accessibilityPerformPress())
+                NSApp.sendAction(try XCTUnwrap(copy.action), to: copy.target, from: copy)
+                XCTAssertTrue(pane.isMenuOpen)
+                XCTAssertEqual(pane.selItems().count, 0)
+                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), ["notes.md", "other.txt"])
+                pane.closeActions(restoreFocus: false)
+            }
+        }
+    }
+
     func testActionsEndFieldEditorRestoreSelectionAndKeepFirstRowClickableAfterResize() throws {
         try withBrowser { view, window, _ in
             for side in 0...1 {
