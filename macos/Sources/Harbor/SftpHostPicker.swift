@@ -159,7 +159,10 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         layoutSingleLineField(hint, in: NSRect(x: 35, y: 12, width: max(0, bounds.width-51), height: 16))
         scroll.frame = NSRect(x: 0, y: 119, width: bounds.width, height: max(0, hintBox.frame.minY-119))
         scroll.tile()
-        let width = scroll.contentSize.width
+        // The overlay clip aligns its frame/bounds to backing pixels. Its
+        // rounded contentSize must not widen one logical pane and shrink the
+        // other when an even window gives both panes a half-point width.
+        let width = scroll.bounds.width
         // Keep the prototype's 17/16pt CJK text slots. The small button uses
         // its resolved font's natural line box, including shorter Latin text.
         let titleHeight = max(17, ceil(emptyTitle.intrinsicContentSize.height))
