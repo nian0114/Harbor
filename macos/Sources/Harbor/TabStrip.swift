@@ -7,7 +7,7 @@ import HarborKit
 /// frames animate, so resizing never rebuilds sessions or loses button focus.
 final class TabStrip: NSView {
     var tabs: [TermTab] = [] { didSet {
-        if let dragID,!tabs.contains(where:{ $0.id == dragID }) { cancelDrag() }
+        if let dragID,!tabs.contains(where:{ $0.id == dragID && $0 === dragTab }) { cancelDrag() }
         validateTerminalDragSource()
         revealSelected()
     } }
@@ -26,6 +26,7 @@ final class TabStrip: NSView {
     private var dragID: UUID?
     private var dragStart:NSPoint?
     private var dragged = false
+    private weak var dragTab:TermTab?,dragCell:TabCell?,dragWindow:NSWindow?
     private struct ClosePress {
         weak var cell:TabCell?
         weak var tab:TermTab?
@@ -69,7 +70,10 @@ final class TabStrip: NSView {
         if !tabs.contains(where:{ $0.id == id }) { cancelDrag();return }
         if let window = window as? MainWindow,!window.canDragTerminalTab(id) { window.cancelDocking() }
     }
-    func cancelDragTracking() { closePress=nil;dragID = nil;dragStart = nil;dragged = false;setTerminalMergeTarget(nil);setTerminalDragSource(nil) }
+    func cancelDragTracking() {
+        closePress=nil;dragID=nil;dragStart=nil;dragged=false;dragTab=nil;dragCell=nil;dragWindow=nil
+        setTerminalMergeTarget(nil);setTerminalDragSource(nil)
+    }
     private func cancelDrag() {
         if dragID != nil || terminalDragSource != nil { (window as? MainWindow)?.cancelDocking() }
         cancelDragTracking()
@@ -169,7 +173,7 @@ final class TabStrip: NSView {
         for name in [NSWindow.didResignKeyNotification,NSWindow.willCloseNotification,NSWindow.didMiniaturizeNotification] {
             closeObservers.append(NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { [weak self] note in
                 guard let self,note.object as? NSWindow === self.window else { return }
-                self.closePress=nil
+                self.closePress=nil;self.cancelDrag()
             })
         }
     }
@@ -178,7 +182,7 @@ final class TabStrip: NSView {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         closeObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
-    override func viewDidHide() { super.viewDidHide();closePress=nil }
+    override func viewDidHide() { super.viewDidHide();closePress=nil;cancelDrag() }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         // Let the titlebar own whitespace, while actual tab cells and controls
@@ -239,11 +243,28 @@ final class TabStrip: NSView {
         scrollOffset = geometry.offsetRevealing(selected)
         animateLayout = true; needsLayout = true
     }
-    fileprivate func beginDrag(_ id:UUID,event:NSEvent) {
+    private func dragIndex(for event:NSEvent)->Int? {
+        guard let window,window === dragWindow,window.isVisible,!window.isMiniaturized,event.window === window,
+              let tab=dragTab,let cell=dragCell,tab.closable,cell.isEnabled,
+              !isHiddenOrHasHiddenAncestor,!cell.isHiddenOrHasHiddenAncestor,
+              cell.window === window,cell.isDescendant(of:self),cells[tab.id] === cell else { return nil }
+        return tabs.firstIndex { $0 === tab }
+    }
+    fileprivate func beginDrag(_ cell:TabCell,tab:TermTab,event:NSEvent) {
         closePress=nil
-        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        if tabs[index].closable { dragID = id; dragStart=event.locationInWindow; dragged=false }
+        guard event.type == .leftMouseDown,let window,window.isVisible,!window.isMiniaturized,event.window === window,
+              cell.window === window,cell.isEnabled,!cell.isHiddenOrHasHiddenAncestor,!isHiddenOrHasHiddenAncestor,
+              cells[tab.id] === cell,cell.isDescendant(of:self),let index=tabs.firstIndex(where:{ $0 === tab }),
+              let root=window.contentView,root.hitTest(root.convert(event.locationInWindow,from:nil)) === cell else { cancelDrag();return }
+        if tab.closable {
+            dragTab=tab;dragCell=cell;dragWindow=window
+            dragID=tab.id;dragStart=event.locationInWindow;dragged=false
+        }
         else { onSelect?(index) }
+    }
+    fileprivate func cancelPointerTracking(for cell:TabCell) {
+        cancelClose(for:cell)
+        if dragCell === cell { cancelDrag() }
     }
     fileprivate func cancelClose(for cell:TabCell) {
         if closePress?.cell === cell { closePress=nil }
@@ -274,6 +295,7 @@ final class TabStrip: NSView {
             onClose?(index)
             return
         }
+        if let cell,let original=dragCell,cell !== original { cancelDrag();return }
         finishDrag(with:event)
     }
     fileprivate func perform(_ action: String, for id: UUID) {
@@ -325,10 +347,11 @@ final class TabStrip: NSView {
             return
         }
         closePress=nil
-        beginDrag(tabs[index].id,event:event)
+        if let cell=cells[tabs[index].id] { beginDrag(cell,tab:tabs[index],event:event) }
     }
     override func mouseDragged(with event: NSEvent) {
-        guard let id = dragID, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        guard let id=dragID else { return }
+        guard event.type == .leftMouseDragged,let from=dragIndex(for:event) else { cancelDrag();return }
         if let start=dragStart, hypot(event.locationInWindow.x-start.x,event.locationInWindow.y-start.y) < 10, !dragged { return }
         dragged=true
         if (window as? MainWindow)?.dragTerminalTab(id,event:event,ended:false) == true { return }
@@ -342,13 +365,15 @@ final class TabStrip: NSView {
         endPress(from:nil,event:event)
     }
     private func finishDrag(with event:NSEvent) {
+        guard dragID != nil else { return }
+        guard event.type == .leftMouseUp,dragIndex(for:event) != nil else { cancelDrag();return }
         if let id=dragID {
             if dragged {
                 if (window as? MainWindow)?.dragTerminalTab(id,event:event,ended:true) != true { select(id) }
             }
             else { select(id) }
         }
-        dragID=nil; dragStart=nil; dragged=false
+        dragID=nil;dragStart=nil;dragged=false;dragTab=nil;dragCell=nil;dragWindow=nil
     }
     func tabAt(_ windowPoint:NSPoint) -> TermTab? {
         guard let index=geometry.hit(convert(windowPoint,from:nil)) else { return nil }; return tabs[index]
@@ -476,7 +501,7 @@ final class TabCell: NSButton, TactileTarget {
     private(set) var sharingDot: SharingStatusDot?
     private(set) var actionsVisible = false
     var closeHovered = false { didSet { needsDisplay = true } }
-    override var isEnabled:Bool { didSet { if !isEnabled { strip?.cancelClose(for:self) } } }
+    override var isEnabled:Bool { didSet { if !isEnabled { strip?.cancelPointerTracking(for:self) } } }
     var titleFont: NSFont { TabStrip.fontForTitle(selected: selected) }
     override var isFlipped: Bool { true }
     init(tab: TermTab, strip: TabStrip) {
@@ -498,7 +523,8 @@ final class TabCell: NSButton, TactileTarget {
         } else { super.keyDown(with:event) }
     }
     func configure(tab:TermTab,selected: Bool, collapsed: Bool, terminal: Bool, dot: Theme.RGBA?, actions: [String]) {
-        if self.tab !== tab || collapsed || !tab.closable { strip?.cancelClose(for:self) }
+        if self.tab !== tab || !tab.closable { strip?.cancelPointerTracking(for:self) }
+        else if collapsed { strip?.cancelClose(for:self) }
         self.tab = tab
         self.selected = selected; self.collapsed = collapsed; self.terminal = terminal; color = dot
         setAccessibilityLabel(tab.title); toolTip = tab.title
@@ -580,8 +606,8 @@ final class TabCell: NSButton, TactileTarget {
     override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
     override func mouseEntered(with event: NSEvent) { hovering = true; mouseMoved(with:event); refreshActions(); restyle(animated:true) }
     override func mouseExited(with event: NSEvent) { hovering = false; closeHovered = false; refreshActions(); restyle(animated:true) }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();if window == nil { strip?.cancelClose(for:self);ViewEntrance.cancel(in:self) };restyle(animated:false) }
-    override func viewDidHide() { super.viewDidHide();strip?.cancelClose(for:self);hovering = false;ViewEntrance.cancel(in:self);restyle(animated:false) }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();if window == nil { strip?.cancelPointerTracking(for:self);ViewEntrance.cancel(in:self) };restyle(animated:false) }
+    override func viewDidHide() { super.viewDidHide();strip?.cancelPointerTracking(for:self);hovering = false;ViewEntrance.cancel(in:self);restyle(animated:false) }
     override func mouseMoved(with event:NSEvent) {
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         closeHovered = item.close?.contains(convert(event.locationInWindow,from:nil)) == true
@@ -590,7 +616,7 @@ final class TabCell: NSButton, TactileTarget {
         let point = convert(event.locationInWindow,from:nil)
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         if item.close?.contains(point) == true { strip?.beginClose(self,tab:tab,event:event) }
-        else { strip?.beginDrag(tab.id,event:event) }
+        else { strip?.beginDrag(self,tab:tab,event:event) }
     }
     override func mouseDragged(with event: NSEvent) { strip?.mouseDragged(with:event) }
     override func mouseUp(with event: NSEvent) { strip?.endPress(from:self,event:event) }

@@ -108,11 +108,14 @@ final class WorkspaceDragGhostTests:XCTestCase {
         XCTAssertGreaterThan(ghost.titleLabel.naturalWidth,0)
     }
     func testTabGestureCancellationHideAndRemovalNeverSelectOnTheOldRelease() throws {
+        let reduced=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=true
+        defer { ViewEntrance.devReduceMotion=reduced }
         let root=NSView(frame:NSRect(x:0,y:0,width:900,height:400)),strip=TabStrip(frame:NSRect(x:0,y:0,width:800,height:40))
         let first=TermTab(title:"first",view:NSView()),second=TermTab(title:"second",view:NSView())
         root.addSubview(strip);strip.tabs=[first,second]
         let window=OneXWindow(contentRect:root.bounds,styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false;window.contentView=root;defer { strip.onSelect=nil;window.close() }
+        window.alphaValue=0;window.orderBack(nil)
         var selections:[Int]=[]
         strip.onSelect={selections.append($0)}
         for action in 0..<4 {
@@ -137,7 +140,7 @@ final class WorkspaceDragGhostTests:XCTestCase {
             let event=NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:type == .leftMouseUp ? 0 : 1)!
             if type == .leftMouseDown { strip.mouseDown(with:event) } else { strip.mouseUp(with:event) }
         }
-        XCTAssertEqual(selections,[1]);XCTAssertFalse(window.isVisible)
+        XCTAssertEqual(selections,[1]);XCTAssertTrue(window.isVisible)
     }
     func testRightEdgeShrinksToWholeWordsAndWrapsWithEachLinesOwnFontMetrics() {
         let root=NSView(frame:NSRect(x:0,y:0,width:1400,height:900)),ghost=WorkspaceDragGhost(frame:.zero)
