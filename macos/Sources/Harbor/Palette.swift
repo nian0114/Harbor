@@ -64,6 +64,8 @@ final class Palette: NSView, NSTextFieldDelegate {
     private let listHost = PaletteDocument()
     private var listHeight: NSLayoutConstraint!
     private var contentHeight: CGFloat = 0
+    private var emptyContent: PaletteEmptyContent?
+    private var emptyHeight: NSLayoutConstraint?
     private var rows: [PalRow] = []
     private var items: [PalItem] = []
     private var sel = 0
@@ -173,6 +175,7 @@ final class Palette: NSView, NSTextFieldDelegate {
         listScroll.contentView.postsFrameChangedNotifications = true
         viewportObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
             object: listScroll.contentView, queue: .main) { [weak self] _ in
+                self?.fitEmptyContent()
                 self?.revealSelectedRow()
             }
     }
@@ -261,6 +264,7 @@ final class Palette: NSView, NSTextFieldDelegate {
     private func rebuild() {
         items = PaletteRank.filter(collect(), query: field.stringValue)
         if sel >= items.count { sel = max(0, items.count - 1) }
+        emptyContent = nil; emptyHeight = nil
         for child in listHost.arrangedSubviews {
             listHost.removeArrangedSubview(child)
             child.removeFromSuperview()
@@ -284,30 +288,32 @@ final class Palette: NSView, NSTextFieldDelegate {
         }
         contentHeight = CGFloat(rows.count) * 44 + 12
         if items.isEmpty {
-            let empty = NSTextField(wrappingLabelWithString: L("无匹配结果 — 试试主机名或「日志」"))
-            empty.font = .systemFont(ofSize: 12.5)
-            empty.hbText = "text3"
-            empty.alignment = .center
-            empty.setAccessibilityIdentifier("pal-empty")
-            let box = NSView()
+            let box = PaletteEmptyContent()
             box.translatesAutoresizingMaskIntoConstraints = false
-            empty.translatesAutoresizingMaskIntoConstraints = false
-            box.addSubview(empty)
+            emptyContent = box
             listHost.addArrangedSubview(box)
+            let height = box.height(for: max(1, listScroll.contentView.bounds.width-12))
+            let measuredHeight = box.heightAnchor.constraint(equalToConstant: height)
+            emptyHeight = measuredHeight
             NSLayoutConstraint.activate([
                 box.widthAnchor.constraint(equalTo: listHost.widthAnchor, constant: -12),
-                box.heightAnchor.constraint(equalToConstant: 68),
-                empty.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 26),
-                empty.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -26),
-                empty.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+                measuredHeight,
             ])
-            contentHeight = 80
+            contentHeight = height + 12
         }
         listHeight.constant = min(340, contentHeight)
         needsLayout = true
         layoutSubtreeIfNeeded()
         listScroll.contentView.scroll(to: .zero)
         listScroll.reflectScrolledClipView(listScroll.contentView)
+    }
+    private func fitEmptyContent() {
+        guard let emptyContent, let emptyHeight else { return }
+        let height = emptyContent.height(for: max(1, listScroll.contentView.bounds.width-12))
+        guard emptyHeight.constant != height else { return }
+        emptyHeight.constant = height
+        contentHeight = height + 12
+        listHeight.constant = min(340, contentHeight)
     }
     private func select(_ index: Int, reveal: Bool = true) {
         guard items.indices.contains(index) else { return }
