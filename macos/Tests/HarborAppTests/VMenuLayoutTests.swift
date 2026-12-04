@@ -157,6 +157,75 @@ final class VMenuLayoutTests: XCTestCase {
                        "Match the reference's 13px auto-kerning behavior, including the t/A pair")
     }
 
+    func testRenderedMenuGlyphsUseTheReferenceBaselineInBothCoordinateSystems() throws {
+        let theme = Theme.appThemeID, mode = Theme.mode, reduce = ViewEntrance.devReduceMotion
+        defer { Theme.appThemeID = theme; Theme.mode = mode; ViewEntrance.devReduceMotion = reduce; Theme.reapply() }
+        Theme.appThemeID = "harbor-light"; Theme.mode = .light; ViewEntrance.devReduceMotion = true; Theme.reapply()
+        for flipped in [false, true] {
+            let (window, root, anchor) = fixture(flipped: flipped)
+            defer { VMenu.close(); window.close() }
+            root.wantsLayer = true; root.layer?.hbBg = "card"
+            VMenu.show(anchor: anchor, entries: [VMenuEntry("Open"), VMenuEntry("打开")]); settle(root)
+            root.displayIfNeeded(); CATransaction.flush()
+            let bitmap = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds)?.retagging(with: .sRGB))
+            root.cacheDisplay(in: root.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsHigh)/root.bounds.height
+            for (item, expectedTop) in zip(rows(root), [CGFloat(10), 11]) {
+                let rect = root.convert(item.bounds, from: item)
+                let top = root.isFlipped ? rect.minY : root.bounds.maxY-rect.maxY
+                let left = Int((rect.minX+12)*scale), right = Int((rect.maxX-12)*scale)
+                let first = Int((top+1)*scale), last = Int((top+rect.height-1)*scale)
+                var inkTop: Int?
+                for y in first..<last {
+                    for x in left..<right {
+                        let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                        if min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.97 {
+                            inkTop = y; break
+                        }
+                    }
+                    if inkTop != nil { break }
+                }
+                let actual = CGFloat(try XCTUnwrap(inkTop))/scale-top
+                XCTAssertEqual(actual, expectedTop, accuracy: 0.1)
+            }
+        }
+    }
+
+    func testWrappedMenuTextRendersEveryMeasuredLatinAndCJKLine() throws {
+        let theme = Theme.appThemeID, mode = Theme.mode
+        defer { Theme.appThemeID = theme; Theme.mode = mode; Theme.reapply() }
+        Theme.appThemeID = "harbor-light"; Theme.mode = .light; Theme.reapply()
+        let samples = [("Long menu title Long menu title Long menu title", 46, 2, CGFloat(15)),
+                       (String(repeating: "打开", count: 30), 106, 5, CGFloat(18))]
+        for (text, height, count, spacing) in samples {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 196, height: height),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; defer { window.close() }
+            let root = try XCTUnwrap(window.contentView)
+            root.wantsLayer = true; root.layer?.hbBg = "card"
+            let item = VMenuItem(text, red: false, enabled: true)
+            XCTAssertEqual(item.height(for: 196), CGFloat(height))
+            item.frame = root.bounds; root.addSubview(item); settle(root)
+            root.displayIfNeeded(); CATransaction.flush()
+            let bitmap = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds)?.retagging(with: .sRGB))
+            root.cacheDisplay(in: root.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsHigh)/root.bounds.height
+            var starts: [CGFloat] = [], previousInk = false
+            for y in Int(8*scale)..<Int(CGFloat(height-8)*scale) {
+                var ink = false
+                for x in Int(12*scale)..<Int(184*scale) {
+                    let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                    if min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.97 { ink = true; break }
+                }
+                if ink && !previousInk { starts.append(CGFloat(y)/scale) }
+                previousInk = ink
+            }
+            XCTAssertEqual(starts.count, count)
+            for (a, b) in zip(starts, starts.dropFirst()) { XCTAssertEqual(b-a, spacing, accuracy: 0.1) }
+            XCTAssertEqual(item.label.stringValue, text)
+        }
+    }
+
     func testLongTallMenuRemainsInsideResizedWindowAndKeepsAllRowsReachable() throws {
         let (window,root,anchor) = fixture(); defer { VMenu.close(); window.close() }
         anchor.frame.origin = NSPoint(x: 600, y: 1)

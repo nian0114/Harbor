@@ -7,13 +7,22 @@ import HarborKit
 enum VMenuTypography {
     static let font = NSFont(name: "Arial", size: 13) ?? .systemFont(ofSize: 13)
     static func label(_ text: String, token: String) -> VWrappingLabel {
-        let label = vWrappedLabel(text, font: font, token: token, lineHeight: lineHeight(for: text))
+        let label = MenuTextLabel(wrappingLabelWithString: text)
+        label.font = font
+        label.lineBreakMode = .byWordWrapping
+        label.maximumNumberOfLines = 0
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.usesGrayscaleText = true
-        let value = NSMutableAttributedString(attributedString: label.attributedStringValue)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.minimumLineHeight = lineHeight(for: text)
+        paragraph.maximumLineHeight = paragraph.minimumLineHeight
+        let value = NSMutableAttributedString(string: text, attributes: [.font: font, .paragraphStyle: paragraph])
         // Chrome's auto kerning is off for these 13px HTML buttons. Explicit
         // zero disables Core Text pair kerning without adding letter spacing.
         value.addAttribute(.kern, value: 0, range: NSRange(location: 0, length: value.length))
         label.attributedStringValue = value
+        label.hbText = token
         return label
     }
     static func lineHeight(for text: String) -> CGFloat {
@@ -26,6 +35,38 @@ enum VMenuTypography {
         let rect = text.boundingRect(with: NSSize(width: max(1, width), height: .greatestFiniteMagnitude),
                                      options: [.usesLineFragmentOrigin])
         return max(lineHeight(for: text.string), ceil(rect.height))
+    }
+}
+
+/// NSTextFieldCell places fallback CJK one point below its CSS line box.
+/// Draw the same shaped runs at their rounded ascent, retaining native text AX.
+private final class MenuTextLabel: VWrappingLabel {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        let value = NSMutableAttributedString(attributedString: attributedStringValue)
+        guard value.length > 0 else { return }
+        value.addAttribute(.foregroundColor, value: textColor ?? Theme.text.color, range: NSRange(location: 0, length: value.length))
+        let paragraph = value.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        let typesetter = CTTypesetterCreateWithAttributedString(value)
+        context.saveGState()
+        if usesGrayscaleText { context.setShouldSmoothFonts(false) }
+        if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }
+        context.textMatrix = .identity
+        var offset = 0, top = bounds.maxY
+        while offset < value.length {
+            let suggested = CTTypesetterSuggestLineBreak(typesetter, offset, Double(bounds.width))
+            let count = suggested > 0 ? suggested : (value.string as NSString).rangeOfComposedCharacterSequence(at: offset).length
+            let line = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: count))
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let height = max(paragraph?.minimumLineHeight ?? 0, ascent.rounded()+descent.rounded())
+            let leading = (height-ascent.rounded()-descent.rounded())/2
+            context.textPosition = CGPoint(x: bounds.minX, y: top-leading-ascent.rounded())
+            CTLineDraw(line, context)
+            top -= height; offset += count
+        }
+        context.restoreGState()
     }
 }
 
