@@ -84,6 +84,9 @@ final class VaultTab: TermTab {
 
     func showSection(_ i: Int) {
         guard i >= 0 && i < kSections.count else { return }
+        // Keyboard and accessibility navigation do not send the outside click
+        // that normally closes a page's root-level menu before replacing it.
+        if let window = view.window { VMenuSurface.dismissExisting(in: window) }
         let changing = lastSection != i
         dismissOverlays()
         sidebar.select(i)
