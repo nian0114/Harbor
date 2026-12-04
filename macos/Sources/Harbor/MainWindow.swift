@@ -351,8 +351,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         p.setAccessibilityIdentifier("notification-panel")
         p.onJump = { [weak self] target in
             guard let self else { return }
+            // select(_:) closes this panel only after a live target resolves.
             self.selectNotificationTarget(target)
-            self.closeNotifs(self.notifPanel)
         }
         p.onClose = { [weak self] in self?.closeNotifs(self?.notifPanel) }
         p.onSizeChange = { [weak self, weak p] in
