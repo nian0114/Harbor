@@ -182,6 +182,10 @@ final class VMenuItem: NSButton {
     }
     override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(visibleRect, cursor: isEnabled ? .pointingHand : .arrow)
+    }
     override func hitTest(_ point:NSPoint)->NSView? {
         // Wrapping text is decorative; the whole item tracks one button press.
         guard super.hitTest(point) != nil else { return nil }
