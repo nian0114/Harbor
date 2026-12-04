@@ -85,7 +85,7 @@ final class Palette: NSView, NSTextFieldDelegate {
         panel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(panel)
         surface.wantsLayer = true
-        surface.layer?.cornerRadius = 14
+        surface.layer?.cornerRadius = 13
         surface.layer?.masksToBounds = true
         surface.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(surface)
@@ -128,19 +128,19 @@ final class Palette: NSView, NSTextFieldDelegate {
         listHeight.priority = .defaultHigh
         surface.addSubview(row); surface.addSubview(listScroll)
         NSLayoutConstraint.activate([
-            surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
-            surface.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
-            surface.topAnchor.constraint(equalTo: panel.topAnchor),
-            surface.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 1),
+            surface.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -1),
+            surface.topAnchor.constraint(equalTo: panel.topAnchor, constant: 1),
+            surface.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -1),
             panel.centerXAnchor.constraint(equalTo: centerXAnchor),
             panel.topAnchor.constraint(equalTo: topAnchor, constant: 90),
             panel.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
             panel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.92),
             panel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor,
                                           constant: -40),
-            row.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
-            row.topAnchor.constraint(equalTo: panel.topAnchor),
+            row.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            row.topAnchor.constraint(equalTo: surface.topAnchor),
             row.heightAnchor.constraint(equalToConstant: 47),
             rowLine.leadingAnchor.constraint(equalTo: row.leadingAnchor),
             rowLine.trailingAnchor.constraint(equalTo: row.trailingAnchor),
@@ -157,10 +157,10 @@ final class Palette: NSView, NSTextFieldDelegate {
             escWrap.trailingAnchor.constraint(equalTo: row.trailingAnchor,
                                               constant: -16),
             escWrap.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            listScroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
-            listScroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            listScroll.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            listScroll.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             listScroll.topAnchor.constraint(equalTo: row.bottomAnchor),
-            listScroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            listScroll.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
             listScroll.heightAnchor.constraint(lessThanOrEqualToConstant: 340),
             listHeight,
         ])
