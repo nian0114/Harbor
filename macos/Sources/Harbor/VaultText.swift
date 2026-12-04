@@ -3,7 +3,7 @@ import HarborKit
 
 /// Keep AppKit's multiline intrinsic height tied to the real text width after
 /// Auto Layout or a window resize, rather than an unrelated fixed wrap width.
-final class VWrappingLabel: NSTextField {
+class VWrappingLabel: NSTextField {
     private var updatingWidth = false
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)

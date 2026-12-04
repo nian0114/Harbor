@@ -114,7 +114,7 @@ final class NotificationLayoutTests: XCTestCase {
         let timeRect=row.convert(time.alignmentRect(forFrame:time.frame),from:time.superview)
         XCTAssertEqual(row.bounds.maxY-titleRect.maxY,10,accuracy:0.5)
         XCTAssertEqual(timeRect.minY,10,accuracy:0.5)
-        let body=try XCTUnwrap(fields.compactMap { $0 as? VWrappingLabel }.first)
+        let body=try XCTUnwrap(fields.compactMap { $0 as? VWrappingLabel }.first { $0.accessibilityIdentifier() == "notif-row-body" })
         let para=try XCTUnwrap(body.attributedStringValue.attribute(.paragraphStyle,at:0,effectiveRange:nil) as? NSParagraphStyle)
         XCTAssertEqual(para.minimumLineHeight,17.4,accuracy:0.01);XCTAssertEqual(para.maximumLineHeight,17.4,accuracy:0.01)
         XCTAssertGreaterThan(body.frame.height,30)
