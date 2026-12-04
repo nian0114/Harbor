@@ -1723,11 +1723,12 @@ private final class MenuItem: NSButton, TactileTarget {
     private var hovered = false
     private let enabled_: Bool
     private let destructive: Bool
-    private let label = NSTextField(labelWithString: "")
-    var rowHeight: CGFloat { ceil(label.intrinsicContentSize.height) + 16 }
+    private let label: VWrappingLabel
+    var rowHeight: CGFloat { VMenuTypography.textHeight(label.attributedStringValue, width: 172) + 16 }
     init(_ title: String, red: Bool, enabled: Bool) {
         enabled_ = enabled
         destructive = red
+        label = VMenuTypography.label(title, token: red ? "pillErrFg" : enabled ? "text" : "text3")
         super.init(frame: .zero)
         self.title = ""
         isBordered = false
@@ -1735,18 +1736,15 @@ private final class MenuItem: NSButton, TactileTarget {
         wantsLayer = true
         layer?.cornerRadius = 7
         let l = label
-        l.stringValue = title
-        l.font = .systemFont(ofSize: 13)
-        l.hbText = red ? "pillErrFg" : enabled ? "text" : "text3"
-        l.lineBreakMode = .byTruncatingTail
         l.translatesAutoresizingMaskIntoConstraints = false
         addSubview(l)
         NSLayoutConstraint.activate([
             l.leadingAnchor.constraint(equalTo: leadingAnchor,
                                        constant: 12),
-            l.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor,
+            l.trailingAnchor.constraint(equalTo: trailingAnchor,
                                         constant: -12),
-            l.centerYAnchor.constraint(equalTo: centerYAnchor),
+            l.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            l.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
         target = self
         action = #selector(itemFire)
@@ -1757,6 +1755,11 @@ private final class MenuItem: NSButton, TactileTarget {
         restyle()
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Wrapping text is decorative; let the native button track its press.
+        guard super.hitTest(point) != nil else { return nil }
+        return self
+    }
     @objc private func itemFire() { fire?() }
     private func restyle() {
         layer?.hbBgResolver = { [weak self] in

@@ -98,14 +98,29 @@ final class SftpFilterMenuTests: XCTestCase {
     }
 
     func testMenuRefreshWorksWithActiveFilterAndDoesNotLoseQuery() throws {
-        try withBrowser { view, _, directory in
+        try withBrowser { view, window, directory in
             let pane = view.panes[1]
             pane.devFilter("notes"); settle(view)
             try Data().write(to: directory.appendingPathComponent("notes-2.md"))
             let actions = try control("sftp-actions-1", in: view, as: NSButton.self)
             actions.performClick(nil); settle(view)
             let refresh = try control("sftp-menuitem-1-5", in: view, as: NSButton.self)
-            refresh.performClick(nil); settle(view) { pane.shown.count == 2 }
+            // The wrapping label is decoration: an actual press on its text
+            // must reach the same native button as a press on row padding.
+            window.alphaValue = 0; window.orderBack(nil)
+            let label = try XCTUnwrap(refresh.subviews.compactMap { $0 as? NSTextField }.first)
+            let point = label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: view)
+            let hit = view.hitTest(point)
+            XCTAssertTrue(hit === refresh || hit?.isDescendant(of: refresh) == true)
+            let location = view.convert(point, to: nil)
+            func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 1,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            }
+            NSApp.postEvent(try mouse(.leftMouseUp), atStart: true)
+            window.sendEvent(try mouse(.leftMouseDown))
+            while let pending = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) { window.sendEvent(pending) }
+            settle(view) { pane.shown.count == 2 }
             XCTAssertFalse(pane.isMenuOpen)
             XCTAssertEqual(Set(pane.shown.map(\.name)), ["notes.md", "notes-2.md"])
             let field = try control("sftp-filterfield-1", in: view, as: NSTextField.self)
@@ -193,8 +208,13 @@ final class SftpFilterMenuTests: XCTestCase {
                     XCTAssertTrue(pane.isMenuOpen);XCTAssertEqual(pane.state,.browse)
                 }
                 for row in [item,refresh,close] { row.mouseExited(with:event);XCTAssertEqual(row.layer?.backgroundColor?.alpha ?? 0,0) }
-                XCTAssertGreaterThanOrEqual(label.frame.minY, 8)
-                XCTAssertGreaterThanOrEqual(item.bounds.maxY - label.frame.maxY, 8)
+                XCTAssertEqual(label.font?.fontName, "ArialMT")
+                XCTAssertEqual(label.font?.pointSize, 13)
+                XCTAssertEqual(item.bounds.height, 34)
+                let textRect = label.alignmentRect(forFrame: label.frame)
+                XCTAssertEqual(textRect.height, 18, accuracy: 0.01)
+                XCTAssertEqual(textRect.minY, 8, accuracy: 0.01)
+                XCTAssertEqual(item.bounds.maxY - textRect.maxY, 8, accuracy: 0.01)
                 item.performClick(nil); settle(view)
                 XCTAssertTrue(pane.isMenuOpen)
                 XCTAssertNil(view.window?.attachedSheet)

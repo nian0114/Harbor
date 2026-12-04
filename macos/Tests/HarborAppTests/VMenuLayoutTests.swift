@@ -135,6 +135,28 @@ final class VMenuLayoutTests: XCTestCase {
         XCTAssertFalse(enabled.accessibilityPerformPress())
         XCTAssertEqual(calls, 1); XCTAssertFalse(VMenu.isOpen(in: window))
     }
+    func testMenuTypographyUsesReferenceLatinAndCJKLineBoxesAndWrapsWithoutExtraLeading() throws {
+        let (window, root, anchor) = fixture()
+        defer { VMenu.close(); window.close() }
+        VMenu.show(anchor: anchor, entries: [VMenuEntry("Refresh"), VMenuEntry("打开"), VMenuEntry("连接 SSH…")])
+        settle(root)
+        let items = rows(root).compactMap { $0 as? VMenuItem }
+        XCTAssertEqual(items.count, 3)
+        for (item, height) in zip(items, [CGFloat(31), 34, 34]) {
+            XCTAssertEqual(item.label.font?.fontName, "ArialMT")
+            XCTAssertEqual(item.label.font?.pointSize, 13)
+            XCTAssertEqual(item.frame.height, height)
+            let rect = item.label.alignmentRect(forFrame: item.label.frame)
+            XCTAssertEqual(rect.minY, 8, accuracy: 0.01)
+            XCTAssertEqual(rect.height, height - 16, accuracy: 0.01)
+        }
+        let wrapped = VMenuItem("Long menu title Long menu title Long menu title", red: false, enabled: true)
+        XCTAssertEqual(wrapped.height(for: 196), 46, "Two 15px lines plus 8px vertical padding, without adding font leading twice")
+        let pair = VMenuItem("Select All", red: false, enabled: true)
+        XCTAssertEqual(pair.label.attributedStringValue.size().width, 54.18994140625, accuracy: 0.000001,
+                       "Match the reference's 13px auto-kerning behavior, including the t/A pair")
+    }
+
     func testLongTallMenuRemainsInsideResizedWindowAndKeepsAllRowsReachable() throws {
         let (window,root,anchor) = fixture(); defer { VMenu.close(); window.close() }
         anchor.frame.origin = NSPoint(x: 600, y: 1)

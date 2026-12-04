@@ -12,6 +12,10 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/VMenuLayoutTests.swift', '"打开"',
+     'fixed CJK menu glyph fixture tests fallback line metrics independently of translations'),
+    ('macos/Tests/HarborAppTests/VMenuLayoutTests.swift', '"连接 SSH…"',
+     'fixed mixed-script menu glyph fixture tests fallback line metrics independently of translations'),
     ('macos/Tests/HarborAppTests/AppearancePreviewSemanticTests.swift', '中文 / 日本語 / 한국어',
      'fixed mixed-script preview fixture tests fallback shaping rather than a product message'),
     ('macos/Tests/HarborAppTests/HostBrowseLayoutTests.swift', 'Long 主机 ',
