@@ -96,4 +96,70 @@ final class WorkspacePaneActionTests: XCTestCase {
         button.isEnabled=false;button.performClick(nil);XCTAssertEqual(counter.calls,1)
     }
 
+    func testDisablingHoveredActionsClearsFeedbackWhileRetainingOnAndShareState() throws {
+        for mode in [TBtn.Mode.plain, .on, .share] {
+            for close in [false, true] {
+                let button=WorkspacePaneAction(icon:close ? "x" : "eye",isClose:close,target:nil,action:#selector(NSObject.description))
+                let theme=TermTheme.for("harbor")
+                button.inheritedForeground=theme.muted;button.applyTheme(theme);button.mode=mode
+                button.mouseEntered(with:event())
+                XCTAssertEqual(button.alphaValue,1)
+                button.isEnabled=false
+                let expected=mode == .on ? theme.cursor : mode == .share ? Theme.RGBA(0x5ca8ff) : theme.muted
+                XCTAssertEqual(button.visualStyle.foreground,expected)
+                XCTAssertEqual(button.alphaValue,mode == .plain ? 0.78 : 1)
+                button.isEnabled=true
+                XCTAssertEqual(button.visualStyle.foreground,expected,"Re-enabling must not restore stale hover")
+                button.mouseEntered(with:event())
+                XCTAssertEqual(button.visualStyle.foreground,close ? Theme.RGBA(0xff7b72) : mode == .plain ? theme.fg : expected)
+            }
+        }
+    }
+
+    func testDisabledPointerEventsCannotSeedHoverOrDispatchWhenReenabled() {
+        let counter=Counter(),button=WorkspacePaneAction(icon:"x",isClose:true,target:nil,action:#selector(Counter.activate(_:)))
+        button.target=counter
+        for theme in TermTheme.all {
+            button.mouseExited(with:event());button.applyTheme(theme);button.inheritedForeground=theme.title
+            button.isEnabled=false
+            button.mouseEntered(with:event());button.performClick(nil)
+            XCTAssertEqual(button.visualStyle.foreground,theme.title)
+            XCTAssertEqual(button.alphaValue,0.78)
+            button.isEnabled=true
+            XCTAssertEqual(button.visualStyle.foreground,theme.title)
+            XCTAssertEqual(button.alphaValue,0.78)
+        }
+        XCTAssertEqual(counter.calls,0)
+        button.performClick(nil);XCTAssertEqual(counter.calls,1)
+    }
+
+    private final class MotionWindow: NSWindow {
+        var simulatedVisible=false
+        override var isVisible: Bool { simulatedVisible }
+        var desktopVisible: Bool { super.isVisible }
+    }
+    func testDisablingMidHoverImmediatelyRendersIdleColorAndRemovesOpacityMotion() throws {
+        let reduced=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=false
+        defer { ViewEntrance.devReduceMotion=reduced }
+        let canvas=NSView(frame:NSRect(x:0,y:0,width:100,height:40))
+        let window=MotionWindow(contentRect:canvas.bounds,styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;window.contentView=canvas
+        defer { window.simulatedVisible=false;window.close() }
+        let button=WorkspacePaneAction(icon:"x",isClose:true,target:nil,action:#selector(NSObject.description))
+        let idle=WorkspacePaneAction(icon:"x",isClose:true,target:nil,action:#selector(NSObject.description))
+        canvas.addSubview(button);canvas.addSubview(idle)
+        button.frame=NSRect(x:10,y:10,width:20,height:20);idle.frame=NSRect(x:50,y:10,width:20,height:20)
+        canvas.layoutSubtreeIfNeeded();idle.isEnabled=false;window.simulatedVisible=true
+        button.mouseEntered(with:event())
+        XCTAssertNotNil(button.layer?.animation(forKey:"pane-action-opacity"))
+        button.isEnabled=false
+        XCTAssertNil(button.layer?.animation(forKey:"pane-action-opacity"))
+        func pixels(_ view:NSView) throws -> Data {
+            let bitmap=try XCTUnwrap(UICaptureBitmap(width:20,height:20));bitmap.paint(view,in:view.bounds)
+            return try XCTUnwrap(bitmap.png)
+        }
+        XCTAssertEqual(try pixels(button),try pixels(idle),"Disabling must snap the painted icon to idle, not just change the target color")
+        XCTAssertFalse(window.desktopVisible)
+    }
+
 }

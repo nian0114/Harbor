@@ -20,6 +20,7 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
     var tactileStyle: TactileStyle { .paneAction }
     var contentIconSize: CGFloat { 13 }
     override var intrinsicContentSize: NSSize { NSSize(width:20,height:20) }
+    override var isEnabled: Bool { didSet { if !isEnabled { clearFeedback() } } }
 
     init(icon:String,isClose:Bool = false,target:AnyObject?,action:Selector) {
         glyph = icon; self.isClose = isClose
@@ -52,12 +53,12 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
         else { color = inheritedForeground }
         return Appearance(foreground:color,opacity:hovering || keyboardFocus || mode == .on || mode == .share ? 1 : 0.78)
     }
-    private func refresh() {
+    private func refresh(animated:Bool = true) {
         let style = visualStyle
-        colorMotion.set([style.foreground.color],animated:true)
+        colorMotion.set([style.foreground.color],animated:animated)
         let from = layer?.presentation()?.opacity ?? layer?.opacity ?? Float(alphaValue)
         let opacityChanged = abs(Float(alphaValue)-Float(style.opacity)) > 0.0001
-        let animate = window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !ViewEntrance.reduceMotion
+        let animate = animated && window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !ViewEntrance.reduceMotion
         CATransaction.begin(); CATransaction.setDisableActions(true)
         alphaValue = style.opacity
         outline.strokeColor = Theme.blue.color.cgColor; outline.isHidden = !keyboardFocus
@@ -81,7 +82,7 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
         hbIcon(glyph,size:13,tint:color).draw(in:NSRect(x:(bounds.width-13)/2,y:(bounds.height-13)/2,width:13,height:13))
     }
     override func resetCursorRects() { super.resetCursorRects(); addCursorRect(bounds,cursor:.pointingHand) }
-    override func mouseEntered(with event:NSEvent) { hovering = true; refresh() }
+    override func mouseEntered(with event:NSEvent) { guard isEnabled else { return }; hovering = true; refresh() }
     override func mouseExited(with event:NSEvent) { hovering = false; refresh() }
     override var acceptsFirstResponder: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
     override func becomeFirstResponder() -> Bool {
@@ -96,7 +97,7 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
     override func viewDidHide() { super.viewDidHide(); clearFeedback() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { clearFeedback() } }
     private func clearFeedback() {
-        hovering = false; keyboardFocus = false; refresh()
+        hovering = false; keyboardFocus = false; refresh(animated:false)
         layer?.removeAnimation(forKey:"pane-action-opacity"); TactileFeedback.forView(self)?.finish()
     }
 }
