@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// CSS shadow-pop has a broad cast and a small contact shadow in light skins.
@@ -108,10 +109,39 @@ class VCardSurface: NSView {
 }
 
 final class VPanelHeading: NSStackView {
+    private static let titleFont = NSFont.systemFont(ofSize:13.5,weight:.bold)
+    private static let cjkFont = NSFont(name:"PingFangSC-Semibold",size:13.5) ?? titleFont
+    private static func titleText(_ title:String)->NSAttributedString {
+        let text=NSMutableAttributedString(string:title,attributes:[.font:titleFont])
+        // The hidden AppKit CJK fallback has a shorter line box and different
+        // advances. Assign the browser's public face only to its CJK runs,
+        // preserving SF for Latin in mixed titles such as the login heading.
+        var offset=0
+        for character in title {
+            let part=String(character),length=part.utf16.count
+            if part.unicodeScalars.contains(where:{
+                (0x3400...0x9fff).contains($0.value) || (0xf900...0xfaff).contains($0.value)
+                    || (0x3000...0x303f).contains($0.value) || (0xff00...0xff60).contains($0.value)
+                    || (0x20000...0x2ebef).contains($0.value)
+            }) { text.addAttribute(.font,value:cjkFont,range:NSRange(location:offset,length:length)) }
+            offset+=length
+        }
+        let line=CTLineCreateWithAttributedString(text)
+        var ascent:CGFloat=0,descent:CGFloat=0
+        CTLineGetTypographicBounds(line,&ascent,&descent,nil)
+        let paragraph=NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.minimumLineHeight=ascent.rounded()+descent.rounded()
+        paragraph.maximumLineHeight=paragraph.minimumLineHeight
+        text.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:text.length))
+        return text
+    }
     init(_ title: String, icon: String) {
         super.init(frame: .zero)
         let label = vSectionTitle(title)
-        label.font = .systemFont(ofSize: 13.5, weight: .bold)
+        label.font = Self.titleFont
+        label.attributedStringValue = Self.titleText(title)
+        (label as? InheritingTextField)?.usesGrayscaleText = true
         let image = NSImageView(image: hbIcon(icon, size: IconMetrics.regular, tint: Theme.dyn("text2")))
         image.setContentHuggingPriority(.required, for: .horizontal)
         alignment = .centerY
