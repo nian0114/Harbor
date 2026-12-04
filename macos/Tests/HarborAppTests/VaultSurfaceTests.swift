@@ -117,8 +117,8 @@ final class VaultSurfaceTests: XCTestCase {
         let label = try XCTUnwrap((heading as? NSStackView)?.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertEqual(label.font?.pointSize, 13.5)
         XCTAssertEqual(panel.customSpacing(after: heading), 12)
-        XCTAssertEqual(panel.edgeInsets.top, 18)
-        XCTAssertEqual(panel.edgeInsets.left, 18)
+        XCTAssertEqual(panel.edgeInsets.top, 19)
+        XCTAssertEqual(panel.edgeInsets.left, 19)
         // Other section headings keep their separate existing style.
         XCTAssertEqual(vSectionTitle("Other").font?.pointSize, 13)
     }

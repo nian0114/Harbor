@@ -18,7 +18,9 @@ final class VPanel: NSStackView {
         orientation = .vertical
         alignment = .centerX
         spacing = 10
-        edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
+        // CSS padding18 begins inside the one-point border. Stack insets
+        // and child width constraints both describe that same content box.
+        edgeInsets = NSEdgeInsets(top: 19, left: 19, bottom: 19, right: 19)
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.hbBg = "card"
@@ -44,7 +46,7 @@ final class VPanel: NSStackView {
         addArrangedSubview(view)
         if view is VPanelHeading { setCustomSpacing(12, after: view) }
         if view.accessibilityIdentifier() == "panel-subtitle" { setCustomSpacing(12, after: view) }
-        view.widthAnchor.constraint(equalTo: widthAnchor, constant: -36).isActive = true
+        view.widthAnchor.constraint(equalTo: widthAnchor, constant: -38).isActive = true
     }
 }
 
