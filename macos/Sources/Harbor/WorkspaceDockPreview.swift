@@ -65,12 +65,12 @@ final class WorkspaceDockPreview:NSView {
         CATransaction.begin();CATransaction.setDisableActions(true)
         frame = rect;needsLayout = true;layoutSubtreeIfNeeded()
         CATransaction.commit()
-        guard animated,superview != nil,window?.isVisible == true,!isHiddenOrHasHiddenAncestor,!ViewEntrance.reduceMotion,
+        guard animated,superview != nil,window?.isVisible == true,!isHiddenOrHasHiddenAncestor,
               let layer,let oldPosition,let oldBounds,oldBounds.width>0,oldBounds.height>0 else {
             ViewEntrance.cancel(in:self);return
         }
         func add(_ target:CALayer,_ path:String,_ from:Any,_ to:Any) {
-            ViewEntrance.add(Self.geometryMotion(path,from:from,to:to),to:target,key:"harbor-dock-"+path,owner:self)
+            ViewEntrance.add(Self.geometryMotion(path,from:from,to:to),to:target,key:"harbor-dock-"+path,owner:self,reducedMotion:.preserve)
         }
         CATransaction.begin();CATransaction.setDisableActions(true)
         add(layer,"position",NSValue(point:oldPosition),NSValue(point:layer.position))
