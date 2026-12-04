@@ -80,14 +80,26 @@ class StatusPulseView: NSView {
 final class SharingStatusDot: StatusPulseView {
     init(reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
         super.init(period: 1.6, reducedMotion: .preserve, reduceMotion: reduceMotion)
-        layer?.backgroundColor = Theme.dotShare.color.cgColor
+        layer?.hbBgResolver = { [weak self] in
+            self?.needsDisplay = true
+            return NSColor.clear.cgColor
+        }
         layer?.cornerRadius = 4
-        layer?.shadowColor = Theme.dotShare.color.cgColor
-        layer?.shadowOpacity = 1; layer?.shadowRadius = 3 // CSS blur6 uses a Gaussian radius of 3.
-        layer?.shadowOffset = .zero
+        // Let AppKit own its backing-layer shadow so mounting/layout cannot
+        // clear it. Re-resolve the actual application accent on theme changes.
+        hbShadowResolver = {
+            let glow = NSShadow(); glow.shadowColor = Theme.blue.color
+            glow.shadowBlurRadius = 3 // CSS blur6 uses Gaussian radius3.
+            glow.shadowOffset = .zero
+            return glow
+        }
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.blue.color.setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+    }
 }
 
 /// Clip scrolling status dots at the same viewport as TabStrip's custom art.
