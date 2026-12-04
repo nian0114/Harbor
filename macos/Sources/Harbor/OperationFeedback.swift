@@ -110,6 +110,7 @@ final class SftpToast: NSView {
             button.toast = self
             button.usesMeasuredContent = true
             button.contentFontOverride = NotificationTypography.buttonFont
+            button.usesGrayscaleText = true
             button.setAccessibilityIdentifier("toast-action")
             button.onTap = { [weak self] in self?.fire() }
             addSubview(button)
