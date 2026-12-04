@@ -24,7 +24,7 @@ final class KnownHostTableRowView: NSTableRowView {
     override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
     override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
     override func drawBackground(in dirtyRect: NSRect) {
-        (hovering ? Theme.RGBA(0xf6f9fc).color : Theme.dyn("card")).setFill(); dirtyRect.fill()
+        Theme.dyn(hovering ? "hover-bg" : "card").setFill(); dirtyRect.fill()
     }
     override func drawSelection(in dirtyRect: NSRect) {}
     override func draw(_ dirtyRect: NSRect) {
