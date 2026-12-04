@@ -260,6 +260,11 @@ final class Palette: NSView, NSTextFieldDelegate {
         for (index, item) in items.enumerated() {
             let row = PalRow(item: item, on: index == sel)
             row.setAccessibilityIdentifier("pal-row-\(index)")
+            row.isCurrent = { [weak self, weak row] in
+                guard let self, let row else { return false }
+                return Self.current === self && self.rows.indices.contains(index)
+                    && self.rows[index] === row && row.superview === self.listHost
+            }
             row.onClick = { [weak self] in self?.exec(index) }
             row.onHover = { [weak self] in self?.select(index, reveal: false) }
             row.translatesAutoresizingMaskIntoConstraints = false
@@ -394,9 +399,10 @@ private final class PaletteDocument: NSStackView {
 }
 
 /// Stable row views prevent mouse tracking and focus from resetting on selection.
-final class PalRow: NSView {
+final class PalRow: NSButton {
     var onClick: (() -> Void)?
     var onHover: (() -> Void)?
+    var isCurrent: (() -> Bool)?
     var selected: Bool { didSet { if selected != oldValue { restyle() } } }
     private let iconBox = NSView()
     private let iconImage = NSImageView()
@@ -417,6 +423,10 @@ final class PalRow: NSView {
     init(item: PalItem, on: Bool) {
         self.item = item; self.selected = on
         super.init(frame: .zero)
+        title = ""; isBordered = false; setButtonType(.momentaryChange)
+        (cell as? NSButtonCell)?.highlightsBy = []
+        target = self; action = #selector(activateResult)
+        sendAction(on: .leftMouseUp)
         wantsLayer = true
         layer?.cornerRadius = 9
         layer?.hbBgResolver = { [weak self] in self?.updateBackground(animated:false); return NSColor.clear.cgColor }
@@ -491,13 +501,41 @@ final class PalRow: NSView {
         (selected ? subToHint : subToEdge)?.isActive = true
         setAccessibilitySelected(selected)
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateBackground(animated:false) }
-    override func viewDidHide() { super.viewDidHide(); updateBackground(animated:false) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow(); updateBackground(animated:false)
+        if window == nil { TactileFeedback.forView(self)?.finish() }
+    }
+    override func viewDidHide() {
+        super.viewDidHide(); updateBackground(animated:false); TactileFeedback.forView(self)?.finish()
+    }
     override func draw(_ dirtyRect:NSRect) {
         displayedBackground.setFill()
         NSBezierPath(roundedRect:bounds,xRadius:9,yRadius:9).fill()
     }
-    override func mouseEntered(with event: NSEvent) { onHover?() }
-    override func mouseMoved(with event: NSEvent) { onHover?() }
-    override func mouseDown(with event: NSEvent) { onClick?() }
+    // The search field owns palette keyboard navigation throughout a canceled
+    // pointer press; the row only commits through a valid native release.
+    override var acceptsFirstResponder: Bool { false }
+    private var canDispatch: Bool {
+        isEnabled && window?.isVisible == true && !isHiddenOrHasHiddenAncestor
+            && onClick != nil && isCurrent?() != false
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override func mouseEntered(with event: NSEvent) { if canDispatch { onHover?() } }
+    override func mouseMoved(with event: NSEvent) { if canDispatch { onHover?() } }
+    override func mouseDown(with event: NSEvent) {
+        guard event.type == .leftMouseDown, event.window === window, canDispatch else { return }
+        super.mouseDown(with: event)
+    }
+    override func isAccessibilityEnabled() -> Bool { canDispatch }
+    override func accessibilityPerformPress() -> Bool {
+        guard canDispatch else { return false }
+        activateResult(); return true
+    }
+    override func resetCursorRects() { addCursorRect(visibleRect, cursor: canDispatch ? .pointingHand : .arrow) }
+    @objc private func activateResult() {
+        // Filtering can detach or replace a row during native button tracking.
+        // A late release must not execute the new result at its former index.
+        guard canDispatch else { return }
+        onClick?()
+    }
 }
