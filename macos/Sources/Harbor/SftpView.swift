@@ -1160,6 +1160,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     @objc private func showActions(_ b: NSButton) {
         closeActions()
         guard let window = container.window, let cv = window.contentView else { return }
+        VMenuSurface.dismissExisting(in: window)
         // AppKit's shared field editor can draw above a sibling overlay. End
         // editing before attaching the menu, retaining the query and selection
         // for Escape without leaving a native focus ring across the first row.
@@ -1182,6 +1183,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             (L("关闭此栏"), #selector(actClosePane), true, true),
         ]
         let panel = VMenuSurface()
+        panel.dismissMenu = { [weak self, weak panel] in
+            guard let self, let panel, self.menuPanel === panel else { return }
+            self.closeActions(restoreFocus: false)
+        }
         panel.wantsLayer = true
         panel.layer?.hbBg = "card"
         panel.layer?.cornerRadius = 10
