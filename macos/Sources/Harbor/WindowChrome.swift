@@ -98,7 +98,7 @@ final class WindowChromeBar: NSView {
     private let separator = PassView()
     private(set) var paneDropActive = false
     private lazy var dropMotion:ControlColorMotion = {
-        let motion = ControlColorMotion(in:self,duration:0.15,reducedMotion:.preserve)
+        let motion = ControlColorMotion(in:self,duration:0.15,reducedMotion:.preserve,interpolationSpaces:[.oklab])
         motion.onUpdate = { [weak self] in self?.applyDropColors() }
         return motion
     }()
