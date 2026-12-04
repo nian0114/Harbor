@@ -70,6 +70,9 @@ final class WorkspaceDragSourceTests:XCTestCase {
         let first=try XCTUnwrap(a.view.superview as? WorkspacePaneView),second=try XCTUnwrap(b.view.superview as? WorkspacePaneView),head=try XCTUnwrap(second.subviews.first as? WorkspacePaneHeader)
         feedback.begin(source:first);XCTAssertEqual(first.alphaValue,0.42)
         feedback.begin(source:second);XCTAssertEqual(first.alphaValue,1);XCTAssertEqual(second.alphaValue,0.42)
+        // This test injects standalone feedback on a hidden component window;
+        // production identity/window gating has its own MainWindow regression.
+        head.permitsPointerTracking=nil
         head.onDragBegin={feedback.begin(source:second)};head.onDragCancelled={feedback.clear()}
         head.mouseDown(with:event(.leftMouseDown,0));head.mouseDragged(with:event(.leftMouseDragged,8))
         head.isHidden=true

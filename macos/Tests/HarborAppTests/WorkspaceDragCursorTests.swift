@@ -85,4 +85,19 @@ final class WorkspaceDragCursorTests:XCTestCase {
         window.simulatedVisible=true;feedback?.begin(in:window);feedback=nil
         XCTAssertEqual(cursor.pushes,2);XCTAssertEqual(cursor.pops,2);XCTAssertTrue(window.areCursorRectsEnabled)
     }
+    func testPendingHeaderPressReleasesItsCursorOnWindowLifecycleBeforeActivation() {
+        let window=window(),cursor=Cursor("press",log:Calls()),header=WorkspacePaneHeader(frame:NSRect(x:0,y:80,width:180,height:32),cursor:cursor)
+        window.contentView!.addSubview(header)
+        var begins=0,drops=0
+        header.onDragBegin={ begins += 1 };header.onDrag={ _,ended in if ended { drops += 1 } }
+        defer { header.cancelDragTracking();window.close() }
+        for name in [NSWindow.didResignKeyNotification,NSWindow.didMiniaturizeNotification,NSWindow.willCloseNotification] {
+            header.mouseDown(with:event(.leftMouseDown,x:0,window:window))
+            XCTAssertEqual(cursor.pushes,cursor.pops+1)
+            NotificationCenter.default.post(name:name,object:window)
+            XCTAssertEqual(cursor.pushes,cursor.pops)
+            header.mouseDragged(with:event(.leftMouseDragged,x:8,window:window));header.mouseUp(with:event(.leftMouseUp,x:8,window:window))
+        }
+        XCTAssertEqual(begins,0);XCTAssertEqual(drops,0);XCTAssertTrue(window.areCursorRectsEnabled)
+    }
 }
