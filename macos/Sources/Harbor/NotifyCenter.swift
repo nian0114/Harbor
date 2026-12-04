@@ -169,6 +169,10 @@ final class NotifyPanel: NSView {
         }
         for n in items {
             let r = NotifRow(item: n)
+            r.isCurrent = { [weak self, weak r] in
+                guard let self, let r else { return false }
+                return self.rows.contains { $0 === r } && self.center.items.contains { $0.id == n.id }
+            }
             r.onClick = { [weak self] in
                 self?.center.markRead(n.id)
                 if let target = n.targetID { self?.onJump?(target) }
@@ -219,8 +223,9 @@ final class NotifyPanel: NSView {
     func outsideClick() { onClose?() }
 }
 
-final class NotifRow: NSView {
-    var onClick: (() -> Void)?
+final class NotifRow: NSButton {
+    fileprivate var onClick: (() -> Void)?
+    fileprivate var isCurrent: (() -> Bool)?
     let notificationID: UUID
     let unread: Bool
     private let titleLabel: NotificationTextLabel
@@ -236,6 +241,12 @@ final class NotifRow: NSView {
         bodyLabel = NotificationTextLabel(n.body, role: .body)
         timeLabel = NotificationTextLabel(n.time, role: .time)
         super.init(frame: .zero)
+        title = ""; isBordered = false
+        setButtonType(.momentaryChange)
+        target = self; action = #selector(activateNotification)
+        sendAction(on: .leftMouseUp)
+        setAccessibilityElement(true); setAccessibilityLabel(n.title)
+        setAccessibilityHelp(n.body + "\n" + n.time)
         wantsLayer = true
         layer?.cornerRadius = 9
         restyle()
@@ -265,6 +276,9 @@ final class NotifRow: NSView {
         setAccessibilityIdentifier("notif-item")
     }
     required init?(coder: NSCoder) { fatalError() }
+    // Preserve the original row's drawing coordinates; NSButton defaults to
+    // flipped coordinates even though its tracking supports either orientation.
+    override var isFlipped: Bool { false }
     @discardableResult
     fileprivate func prepareForWidth(_ width: CGFloat) -> CGFloat {
         let labels = [titleLabel, bodyLabel, timeLabel]
@@ -292,7 +306,30 @@ final class NotifRow: NSView {
     }
     override func mouseEntered(with e: NSEvent) { hovered = true }
     override func mouseExited(with e: NSEvent) { hovered = false }
-    override func mouseDown(with e: NSEvent) { onClick?() }
+    private var canDispatch: Bool {
+        isEnabled && window?.isVisible == true && !isHiddenOrHasHiddenAncestor
+            && onClick != nil && isCurrent?() == true
+    }
+    override func draw(_ dirtyRect: NSRect) { /* Layers and text subviews provide the appearance. */ }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Static text and the kind tile belong to one native tracking target.
+        super.hitTest(point) == nil ? nil : self
+    }
+    override func mouseDown(with event: NSEvent) {
+        guard event.type == .leftMouseDown, event.window === window, canDispatch else { return }
+        super.mouseDown(with: event)
+    }
+    override func isAccessibilityEnabled() -> Bool { canDispatch }
+    override func accessibilityPerformPress() -> Bool {
+        guard canDispatch else { return false }
+        activateNotification(); return true
+    }
+    @objc private func activateNotification() {
+        // A notification update can detach/rebuild this row while the native
+        // button is still tracking. Revalidate immediately before dispatch.
+        guard canDispatch else { return }
+        onClick?()
+    }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     private func restyle() {
         layer?.hbBgResolver = { [weak self] in

@@ -51,6 +51,12 @@ final class NotificationLayoutTests: XCTestCase {
         let target = UUID()
         let id = center.post(kind: "ok", title: "Target fixture", body: String(repeating: "wrapped text ", count: 10), targetID: target)
         let panel = NotifyPanel(center: center)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 250),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.alphaValue = 0
+        window.isMovableByWindowBackground = false
+        window.contentView!.addSubview(panel); window.orderBack(nil)
+        defer { window.close() }
         var jumped: UUID?
         panel.onJump = { jumped = $0 }
         for i in 0..<10 { center.post(kind: "info", title: "New \(i)", body: "New body", targetID: nil) }
@@ -62,9 +68,15 @@ final class NotificationLayoutTests: XCTestCase {
                 ($0 as? NSTextField)?.stringValue == "Target fixture"
             }
         })
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
-            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        row.mouseDown(with: event)
+        panel.layoutSubtreeIfNeeded()
+        row.scrollToVisible(row.bounds)
+        let point = row.convert(NSPoint(x: 4, y: row.bounds.midY), to: nil)
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
+            modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0))
+        NSApp.postEvent(up, atStart: true)
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+            modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        window.sendEvent(down)
         XCTAssertEqual(jumped, target)
         XCTAssertEqual(center.items.first { $0.id == id }?.unread, false)
         XCTAssertTrue(center.items.filter { $0.id != id }.allSatisfy(\.unread))
