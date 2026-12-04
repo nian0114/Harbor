@@ -19,7 +19,7 @@ final class AccountDeviceRow: NSView {
         detailLabel.font = .systemFont(ofSize: 11.5); detailLabel.hbText = "text3"
         detailLabel.lineBreakMode = .byTruncatingTail; detailLabel.toolTip = detailLabel.stringValue
         icon = NSImageView(image: hbIcon(device.platform.lowercased() == "android" ? "phone" : "laptop", size: 19, tint: Theme.dyn("text2")))
-        currentTag = device.current ? hbTagLabel(L("当前")) : nil
+        currentTag = device.current ? hbTagLabel(L("当前"),inline:true) : nil
         revoke = device.current ? nil : HBtn(L("吊销"), style: .danger, sm: true)
         super.init(frame: .zero)
         setAccessibilityIdentifier("account-device-"+device.id)
@@ -48,7 +48,7 @@ final class AccountDeviceRow: NSView {
         let available = max(0, end-30-(currentTag == nil ? 0 : tagWidth+6))
         let nameWidth = min(available, nameLabel.alignmentRect(forFrame: NSRect(origin: .zero, size: nameLabel.intrinsicContentSize)).width)
         nameLabel.frame = nameLabel.frame(forAlignmentRect: NSRect(x: 30, y: bottom+16, width: nameWidth, height: 18))
-        currentTag?.frame = NSRect(x: 30+nameWidth+6, y: bottom+17, width: tagWidth, height: 18)
+        currentTag?.frame = NSRect(x: 30+nameWidth+6, y: bottom+17, width: tagWidth, height: currentTag?.intrinsicContentSize.height ?? 0)
         detailLabel.frame = detailLabel.frame(forAlignmentRect: NSRect(x: 30, y: bottom, width: max(0, end-30), height: 14))
     }
     override func draw(_ dirtyRect: NSRect) {

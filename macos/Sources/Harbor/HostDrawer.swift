@@ -230,11 +230,18 @@ final class HostDrawer: NSView {
         bodyScroll.frame=NSRect(x: 0,y: 57,width: w,height: max(0,foot.frame.minY-57));bodyScroll.tile()
         let width=bodyScroll.contentView.bounds.width,inner=max(0,width-44)
         var tx: CGFloat=22,y: CGFloat=12,tagHeight: CGFloat=0
+        var tagRow:[NSTextField]=[]
+        func finishTagRow() {
+            for tag in tagRow { tag.frame.size.height=tagHeight }
+            tagRow.removeAll()
+        }
         for tag in tags {
             var size=tag.intrinsicContentSize;size.width=min(size.width,inner)
-            if tx>22,tx+size.width>width-22 { tx=22;y+=tagHeight+6;tagHeight=0 }
+            if tx>22,tx+size.width>width-22 { finishTagRow();tx=22;y+=tagHeight+6;tagHeight=0 }
             tag.frame=NSRect(origin: NSPoint(x: tx,y: y),size: size);tx+=size.width+6;tagHeight=max(tagHeight,size.height)
+            tagRow.append(tag)
         }
+        finishTagRow()
         y+=tagHeight+12
         for row in rows {
             let height=row.height(for: inner);row.frame=NSRect(x: 22,y: y,width: inner,height: height);row.needsLayout=true;y+=height
