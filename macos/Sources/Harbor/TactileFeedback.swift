@@ -222,7 +222,12 @@ extension VMenuItem:TactileTarget { var tactileStyle:TactileStyle { .row } }
 extension PalRow:TactileTarget { var tactileStyle:TactileStyle { .row } }
 extension NotifRow:TactileTarget { var tactileStyle:TactileStyle { .row } }
 extension SftpHostRow:TactileTarget { var tactileStyle:TactileStyle { .target } }
-extension SSHFlowButton:TactileTarget { var tactileStyle:TactileStyle { kind == .primary ? .primary : glyph != nil && text.isEmpty ? .icon : .button } }
+extension SSHFlowButton:TactileTarget {
+    var tactileStyle:TactileStyle {
+        if kind == .menu { return .row }
+        return kind == .primary ? .primary : glyph != nil && text.isEmpty ? .icon : .button
+    }
+}
 extension NavGlyph:TactileTarget { var tactileStyle:TactileStyle { .icon } }
 extension CrumbChip:TactileTarget {}
 extension TitlebarIconButton:TactileTarget { var tactileStyle:TactileStyle { .icon } }
