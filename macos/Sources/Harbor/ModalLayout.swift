@@ -55,6 +55,12 @@ class ModalWindow: NSWindow {
 
 final class ModalCloseButton: NSButton {
     private var hovered = false
+    private lazy var colorMotion:ControlColorMotion = {
+        let motion=ControlColorMotion(in:self,duration:0.16)
+        motion.onUpdate={ [weak self] in self?.applyColors() }
+        return motion
+    }()
+    var displayedColors:[NSColor] { colorMotion.colors }
     init(target: AnyObject?, action: Selector?) {
         super.init(frame: NSRect(origin: .zero, size: ModalLayout.closeSize))
         self.target = target; self.action = action
@@ -63,17 +69,39 @@ final class ModalCloseButton: NSButton {
         keyEquivalent = "\u{1b}"; keyEquivalentModifierMask = []
         setAccessibilityIdentifier("modal-close"); setAccessibilityLabel(L("关闭"))
         wantsLayer = true; layer?.cornerRadius = 6
+        layer?.hbBgResolver = { [weak self] in self?.restyle();return self?.layer?.backgroundColor }
         restyle()
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { nil }
     override var intrinsicContentSize: NSSize { ModalLayout.closeSize }
-    override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
-    override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
-    private func restyle() {
+    override var isEnabled:Bool { didSet { if !isEnabled { hovered=false };restyle() } }
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled,!isHiddenOrHasHiddenAncestor else { return }
+        hovered = true; restyle(animated:true)
+    }
+    override func mouseExited(with event: NSEvent) { hovered = false; restyle(animated:true) }
+    override func viewDidHide() { super.viewDidHide();hovered=false;restyle() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();hovered=false;restyle() }
+    override func viewWillMove(toSuperview newSuperview:NSView?) {
+        if newSuperview == nil { hovered=false;restyle() }
+        super.viewWillMove(toSuperview:newSuperview)
+    }
+    private func restyle(animated:Bool=false) {
+        let active=hovered && isEnabled
+        colorMotion.set([active ? Theme.btn.color : NSColor.clear,
+                         Theme.c(active ? "text":"text3").color],animated:animated)
+        applyColors()
+    }
+    private func applyColors() {
+        let colors=displayedColors
+        guard colors.count==2 else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.hbBgResolver = { [weak self] in self?.hovered == true ? Theme.btn.color.cgColor : nil }
+        layer?.backgroundColor = colors[0].alphaComponent > 0 ? colors[0].cgColor : nil
+        // The non-template vector draws its own foreground. Native tint alone
+        // cannot update it, and color frames must use the same interpolation.
+        image=hbIcon("x",size:13,tint:colors[1])
         CATransaction.commit()
     }
 }
