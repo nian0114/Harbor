@@ -1181,7 +1181,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             ("", nil, false, false),
             (L("关闭此栏"), #selector(actClosePane), true, true),
         ]
-        let panel = NSView()
+        let panel = VMenuSurface()
         panel.wantsLayer = true
         panel.layer?.hbBg = "card"
         panel.layer?.cornerRadius = 10
