@@ -1760,6 +1760,10 @@ private final class MenuItem: NSButton, TactileTarget {
         guard super.hitTest(point) != nil else { return nil }
         return self
     }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(visibleRect, cursor: isEnabled ? .pointingHand : .arrow)
+    }
     @objc private func itemFire() { fire?() }
     private func restyle() {
         layer?.hbBgResolver = { [weak self] in
