@@ -106,7 +106,7 @@ func osTile(_ os: String) -> (icon: String, bg: Theme.RGBA) {
 // MARK: - 通用小件（prototype .btn / .tag）
 
 /// prototype .btn：gray/primary/ghost/danger + sm，hover 换底。
-final class HBtn: NSButton {
+class HBtn: NSButton {
     enum Style { case gray, primary, ghost, danger }
     var style: Style = .gray { didSet { restyle() } }
     var sm = false { didSet { restyle() } }

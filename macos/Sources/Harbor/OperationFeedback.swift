@@ -6,6 +6,13 @@ enum ToastKind: String { case info, ok, err }
 private final class ToastBackdrop: NSVisualEffectView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
+private final class ToastActionButton: HBtn {
+    weak var toast: SftpToast?
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        toast?.trackClick(with: event, startedOnAction: true)
+    }
+}
 
 /// The legacy name is kept for capture selectors. All operation feedback now
 /// uses this window-level card; task notifications retain their own channels.
@@ -29,6 +36,7 @@ final class SftpToast: NSView {
     private var onDismiss: (() -> Void)?
     private var onBody: (() -> Void)?
     private var onStart: ((TimeInterval) -> Void)?
+    private var trackingClick = false
     private let backdrop = ToastBackdrop()
     private let surface = PassView()
     private let icon = NotificationIconTile()
@@ -98,7 +106,8 @@ final class SftpToast: NSView {
             addSubview(field)
         }
         if let action, onAction != nil {
-            let button = HBtn(action, style: .primary, sm: true)
+            let button = ToastActionButton(action, style: .primary, sm: true)
+            button.toast = self
             button.usesMeasuredContent = true
             button.contentFontOverride = NotificationTypography.buttonFont
             button.setAccessibilityIdentifier("toast-action")
@@ -236,10 +245,46 @@ final class SftpToast: NSView {
         if phase == .visible, clock() < startedAt + ttl { addCursorRect(bounds, cursor: .pointingHand) }
     }
     override func mouseDown(with event: NSEvent) {
+        trackClick(with: event, startedOnAction: false)
+    }
+    fileprivate func trackClick(with event: NSEvent, startedOnAction: Bool) {
         tick()
-        guard phase == .visible else { return }
+        guard event.type == .leftMouseDown, let window, event.window === window,
+              canTrack(in: window), !trackingClick else { return }
+        func hit(_ event: NSEvent) -> NSView? {
+            guard let parent = superview else { return nil }
+            return hitTest(parent.convert(event.locationInWindow, from: nil))
+        }
+        func isAction(_ hit: NSView?) -> Bool {
+            guard let hit, let actionButton else { return false }
+            return hit === actionButton || hit.isDescendant(of: actionButton)
+        }
+        let initialHit = hit(event)
+        guard startedOnAction ? isAction(initialHit) && actionButton?.isEnabled == true : initialHit === self else { return }
+        trackingClick = true
+        defer { trackingClick = false }
+        var releasedInside = false, releasedOnAction = false
+        window.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: 0.05, mode: .eventTracking) { [weak self] next, stop in
+            guard let self else { stop.pointee = true; return }
+            self.tick()
+            guard self.canTrack(in: window) else { stop.pointee = true; return }
+            guard let next, next.type == .leftMouseUp else { return }
+            stop.pointee = true
+            guard next.window === window else { return }
+            let target = hit(next)
+            releasedInside = target != nil
+            releasedOnAction = isAction(target)
+        }
+        tick()
+        guard releasedInside, canTrack(in: window) else { return }
+        // A click whose endpoints cross the action and body targets belongs
+        // to their common card ancestor. Only action-to-action invokes Undo.
+        if startedOnAction && releasedOnAction { fire(); return }
         let body = onBody; onBody = nil
         dismiss(); body?()
+    }
+    private func canTrack(in owner: NSWindow) -> Bool {
+        phase == .visible && window === owner && owner.isVisible && !isHiddenOrHasHiddenAncestor
     }
     private func animate(entering: Bool) {
         let timing = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)

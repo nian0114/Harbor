@@ -80,6 +80,7 @@ final class ToastLayoutTests: AppControllerTestCase {
     func testDecorativeTextAndIconStayOneCardTargetWhileUndoKeepsItsOwnHitRegion() throws {
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false;defer { OperationFeedback.dismissAll(in:window);window.close() }
+        window.alphaValue=0;window.orderBack(nil)
         var bodyCalls=0,actions=0
         let card=SftpToast(text:body,title:title,action:undo,onAction:{actions+=1},onBody:{bodyCalls+=1},reduceMotion:{true})
         OperationFeedback.show(card,from:window.contentView!)
@@ -95,7 +96,10 @@ final class ToastLayoutTests: AppControllerTestCase {
         let hit=try XCTUnwrap(card.hitTest(point))
         XCTAssertTrue(hit === button || hit.isDescendant(of:button))
         XCTAssertEqual(actions,0);XCTAssertEqual(bodyCalls,0)
-        let e=try XCTUnwrap(NSEvent.mouseEvent(with:.leftMouseDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1))
+        let location=card.convert(NSPoint(x:4,y:30),to:nil)
+        let up=try XCTUnwrap(NSEvent.mouseEvent(with:.leftMouseUp,location:location,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:0))
+        let e=try XCTUnwrap(NSEvent.mouseEvent(with:.leftMouseDown,location:location,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1))
+        NSApp.postEvent(up,atStart:true)
         card.mouseDown(with:e);card.mouseDown(with:e)
         XCTAssertEqual(bodyCalls,1);XCTAssertEqual(actions,0)
     }
