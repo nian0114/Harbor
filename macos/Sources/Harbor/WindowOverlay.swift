@@ -17,12 +17,11 @@ enum WindowOverlay {
         root.addSubview(view, positioned: higher == nil ? .above : .below, relativeTo: higher)
     }
 
-    static func containsHit(in overlay: NSView, at locationInWindow: NSPoint) -> Bool {
-        guard let root = overlay.window?.contentView else { return false }
+    static func hit(in window: NSWindow, at locationInWindow: NSPoint) -> NSView? {
+        guard let root = window.contentView else { return nil }
         // NSView.hitTest takes a point in its superview's coordinate system,
         // which can differ from a flipped content view's local coordinates.
         let point = root.superview?.convert(locationInWindow, from: nil) ?? locationInWindow
-        guard let hit = root.hitTest(point) else { return false }
-        return hit === overlay || hit.isDescendant(of: overlay)
+        return root.hitTest(point)
     }
 }

@@ -1229,6 +1229,10 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 self?.closeActions(restoreFocus: false)
                 if let s = r.1 { self?.perform(s) }
             }
+            it.onCancel = { [weak self, weak panel] in
+                guard let self, let panel, self.menuPanel === panel else { return }
+                self.closeActions(restoreFocus: false)
+            }
             it.setAccessibilityIdentifier("sftp-menuitem-\(side)-\(i)")
             it.translatesAutoresizingMaskIntoConstraints = false
             stack.addArrangedSubview(it)
@@ -1257,10 +1261,11 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             object: window, queue: .main) { _ in position() })
         menuObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
             object: window, queue: .main) { [weak self] _ in self?.closeActions(restoreFocus: false) })
+        let clicks = MenuClickDismissal()
         menuMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .keyDown]) {
-            [weak self] ev in
-            guard let self, let p = self.menuPanel else { return ev }
+            matching: [.leftMouseDown, .leftMouseUp, .keyDown]) {
+            [weak self, weak panel] ev in
+            guard let self, let panel, let p = self.menuPanel, p === panel else { return ev }
             guard ev.window === p.window else { return ev }
             if ev.type == .keyDown {
                 if ev.keyCode == 53,
@@ -1271,7 +1276,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 }
                 return ev
             }
-            if !WindowOverlay.containsHit(in: p, at: ev.locationInWindow) { self.closeActions(restoreFocus: false) }
+            if clicks.shouldDismiss(ev, in: p) { self.closeActions(restoreFocus: false) }
             return ev
         }
     }
@@ -1719,6 +1724,7 @@ extension SftpKit.SortKey {
 private final class MenuItem: NSButton, TactileTarget {
     var tactileStyle:TactileStyle { .row }
     var fire: (() -> Void)?
+    var onCancel: (() -> Void)?
     private var hovered = false
     private let enabled_: Bool
     private let destructive: Bool
@@ -1754,6 +1760,12 @@ private final class MenuItem: NSButton, TactileTarget {
         restyle()
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        // Native button tracking may consume the release itself. A canceled
+        // press must still dismiss the current popup without running an action.
+        if isEnabled, window != nil { onCancel?() }
+    }
     override func hitTest(_ point: NSPoint) -> NSView? {
         // Wrapping text is decorative; let the native button track its press.
         guard super.hitTest(point) != nil else { return nil }
