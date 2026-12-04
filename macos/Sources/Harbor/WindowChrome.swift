@@ -98,7 +98,7 @@ final class WindowChromeBar: NSView {
     private let separator = PassView()
     private(set) var paneDropActive = false
     private lazy var dropMotion:ControlColorMotion = {
-        let motion = ControlColorMotion(in:self,duration:0.15)
+        let motion = ControlColorMotion(in:self,duration:0.15,reducedMotion:.preserve)
         motion.onUpdate = { [weak self] in self?.applyDropColors() }
         return motion
     }()
@@ -134,7 +134,7 @@ final class WindowChromeBar: NSView {
         setAccessibilityIdentifier("window-chrome")
         wantsLayer = true
         layer?.hbBgResolver = { [weak self] in
-            self?.restyleDrop(animated:false);return self?.dropMotion.colors.first?.cgColor
+            self?.restyleDrop(animated:self?.paneDropActive == true);return self?.dropMotion.colors.first?.cgColor
         }
         for view in [strip,bell] { addSubview(view) }
         separator.setAccessibilityIdentifier("titlebar-separator")

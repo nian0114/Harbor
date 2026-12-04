@@ -43,7 +43,7 @@ private final class WorkspacePickerChoice: NSButton {
     private let nameLabel = WorkspaceChromeLabel(labelWithString:"")
     private let subtitleLabel = WorkspaceChromeLabel(labelWithString:"")
     private var theme = TermTheme.for("harbor"), hovering = false
-    private lazy var colorMotion = ControlColorMotion(in:self,duration:0.14)
+    private lazy var colorMotion = ControlColorMotion(in:self,duration:0.14,reducedMotion:.preserve)
     override var isFlipped: Bool { true }
     init(id:String,name:String,subtitle:String,os:String) {
         super.init(frame:.zero)
@@ -91,10 +91,10 @@ private final class WorkspacePickerChoice: NSButton {
         let prior = (layer?.presentation() ?? layer)?.value(forKeyPath:"transform.translation.y")
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer?.setValue(target,forKeyPath:"transform.translation.y"); CATransaction.commit()
-        if animated, window?.isVisible == true, !ViewEntrance.reduceMotion {
+        if animated, window?.isVisible == true, !isHiddenOrHasHiddenAncestor {
             let motion = CABasicAnimation(keyPath:"transform.translation.y"); motion.fromValue = prior; motion.toValue = target
             motion.duration = 0.14; motion.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
-            ViewEntrance.add(motion,to:layer!,key:"workspace-picker-hover",owner:self)
+            ViewEntrance.add(motion,to:layer!,key:"workspace-picker-hover",owner:self,reducedMotion:.preserve)
         } else { layer?.removeAnimation(forKey:"workspace-picker-hover") }
         needsDisplay = true
     }

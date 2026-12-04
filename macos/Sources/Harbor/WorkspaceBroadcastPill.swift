@@ -7,7 +7,7 @@ final class WorkspaceBroadcastPill: NSButton {
     private let text = WorkspaceChromeLabel(labelWithString:"")
     private var theme = TermTheme.for("harbor"), hovering = false
     private lazy var colorMotion: ControlColorMotion = {
-        let motion = ControlColorMotion(in:self,duration:0.15)
+        let motion = ControlColorMotion(in:self,duration:0.15,reducedMotion:.preserve)
         motion.onUpdate = { [weak self] in self?.paint() }; return motion
     }()
     var included = true { didSet { if included != oldValue { updateText(); refresh() } } }
@@ -44,12 +44,12 @@ final class WorkspaceBroadcastPill: NSButton {
         let opacity:CGFloat = hovering ? 1 : 0.92
         let changed = abs(alphaValue-opacity)>0.0001
         let from = layer?.presentation()?.opacity ?? Float(alphaValue)
-        let animate = window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !ViewEntrance.reduceMotion
+        let animate = window?.isVisible == true && !isHiddenOrHasHiddenAncestor
         CATransaction.begin(); CATransaction.setDisableActions(true); alphaValue = opacity; CATransaction.commit()
         if animate,changed,let layer {
             let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = from; fade.toValue = opacity
             fade.duration = 0.15; fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
-            ViewEntrance.add(fade,to:layer,key:"pane-pill-opacity",owner:self)
+            ViewEntrance.add(fade,to:layer,key:"pane-pill-opacity",owner:self,reducedMotion:.preserve)
         } else if !animate { layer?.removeAnimation(forKey:"pane-pill-opacity") }
         paint()
     }

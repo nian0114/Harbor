@@ -16,7 +16,7 @@ final class WorkspaceStatusButton:NSButton {
     private var theme=TermTheme.for("harbor"),hovering=false
     var isOn=false { didSet { if isOn != oldValue { refresh() } } }
     private lazy var colorMotion:ControlColorMotion = {
-        let motion=ControlColorMotion(in:self,duration:transitionDuration)
+        let motion=ControlColorMotion(in:self,duration:transitionDuration,reducedMotion:.preserve)
         motion.onUpdate = { [weak self] in self?.paint() };return motion
     }()
     var transitionDuration:TimeInterval { kind == .broadcast ? 0.15 : 0.14 }

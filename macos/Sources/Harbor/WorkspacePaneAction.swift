@@ -16,7 +16,7 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
     var broadcasting = false { didSet { if broadcasting != oldValue { refresh() } } }
     private var theme = TermTheme.for("harbor"), hovering = false, keyboardFocus = false
     private let outline = CAShapeLayer()
-    private lazy var colorMotion = ControlColorMotion(in:self,duration:0.14)
+    private lazy var colorMotion = ControlColorMotion(in:self,duration:0.14,reducedMotion:.preserve)
     var tactileStyle: TactileStyle { .paneAction }
     var contentIconSize: CGFloat { 13 }
     override var intrinsicContentSize: NSSize { NSSize(width:20,height:20) }
@@ -58,7 +58,7 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
         colorMotion.set([style.foreground.color],animated:animated)
         let from = layer?.presentation()?.opacity ?? layer?.opacity ?? Float(alphaValue)
         let opacityChanged = abs(Float(alphaValue)-Float(style.opacity)) > 0.0001
-        let animate = animated && window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !ViewEntrance.reduceMotion
+        let animate = animated && window?.isVisible == true && !isHiddenOrHasHiddenAncestor
         CATransaction.begin(); CATransaction.setDisableActions(true)
         alphaValue = style.opacity
         outline.strokeColor = Theme.blue.color.cgColor; outline.isHidden = !keyboardFocus
@@ -66,7 +66,7 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
         if animate, opacityChanged, let layer {
             let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = from; fade.toValue = style.opacity
             fade.duration = 0.14; fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
-            ViewEntrance.add(fade,to:layer,key:"pane-action-opacity",owner:self)
+            ViewEntrance.add(fade,to:layer,key:"pane-action-opacity",owner:self,reducedMotion:.preserve)
         } else if !animate { layer?.removeAnimation(forKey:"pane-action-opacity") }
         needsDisplay = true
     }

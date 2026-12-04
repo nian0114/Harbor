@@ -8,9 +8,14 @@ final class ControlColorMotion {
     private var began: TimeInterval = 0
     private var timer: Timer?
     private let duration: TimeInterval
+    private let reducedMotionPolicy: ViewEntrance.ReducedMotionPolicy
+    private var suppressesMotion: Bool { ViewEntrance.reduceMotion && reducedMotionPolicy == .suppress }
     var onUpdate: (() -> Void)?
     private(set) var isAnimating = false
-    init(in owner:NSView, duration:TimeInterval = 0.16) { self.owner = owner; self.duration = max(0.001,duration) }
+    init(in owner:NSView, duration:TimeInterval = 0.16,
+         reducedMotion:ViewEntrance.ReducedMotionPolicy = .suppress) {
+        self.owner = owner; self.duration = max(0.001,duration); reducedMotionPolicy = reducedMotion
+    }
     deinit { timer?.invalidate() }
     var colors: [NSColor] {
         guard isAnimating else { return target }
@@ -31,18 +36,18 @@ final class ControlColorMotion {
     func set(_ colors:[NSColor], animated:Bool) {
         let resolved = colors.map { $0.usingColorSpace(.sRGB) ?? $0 }
         if resolved == target {
-            if !animated || ViewEntrance.reduceMotion { finish() }
+            if !animated || suppressesMotion { finish() }
             return
         }
         let current = self.colors
         timer?.invalidate(); timer = nil; target = resolved
-        guard animated, !ViewEntrance.reduceMotion, let owner, owner.window?.isVisible == true,
+        guard animated, !suppressesMotion, let owner, owner.window?.isVisible == true,
               !owner.isHiddenOrHasHiddenAncestor, current.count == resolved.count else { finish(); return }
         start = current; began = ProcessInfo.processInfo.systemUptime; isAnimating = true
         let timer = Timer(timeInterval:1.0/60,repeats:true) { [weak self] _ in
             guard let self else { return }
             guard let owner = self.owner, owner.window?.isVisible == true, !owner.isHiddenOrHasHiddenAncestor,
-                  !ViewEntrance.reduceMotion, ProcessInfo.processInfo.systemUptime-self.began < self.duration else { self.finish(); return }
+                  !self.suppressesMotion, ProcessInfo.processInfo.systemUptime-self.began < self.duration else { self.finish(); return }
             owner.needsDisplay = true; self.onUpdate?()
         }
         self.timer = timer; RunLoop.main.add(timer,forMode:.common); owner.needsDisplay = true

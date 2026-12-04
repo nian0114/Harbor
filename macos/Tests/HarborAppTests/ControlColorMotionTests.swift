@@ -3,6 +3,29 @@ import XCTest
 @testable import Harbor
 
 final class ControlColorMotionTests: XCTestCase {
+    private final class VisibleWindow:NSWindow { override var isVisible:Bool { true } }
+    func testPreservedPolicyKeepsReversalAndRepeatedTargetsWhileDefaultPolicyStillSnaps() throws {
+        let reduced=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=true
+        defer { ViewEntrance.devReduceMotion=reduced }
+        let owner=NSView(frame:NSRect(x:0,y:0,width:100,height:30))
+        let window=VisibleWindow(contentRect:owner.bounds,styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;window.contentView=owner;defer { window.close() }
+        let normal=ControlColorMotion(in:owner),preserved=ControlColorMotion(in:owner,duration:0.18,reducedMotion:.preserve)
+        for motion in [normal,preserved] { motion.set([.black],animated:false);motion.set([.white],animated:true) }
+        XCTAssertFalse(normal.isAnimating);XCTAssertTrue(preserved.isAnimating)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04))
+        let current=try XCTUnwrap(preserved.colors.first?.usingColorSpace(.sRGB)).redComponent
+        XCTAssertGreaterThan(current,0);XCTAssertLessThan(current,1)
+        ViewEntrance.devReduceMotion=true;preserved.set([.white],animated:true)
+        XCTAssertTrue(preserved.isAnimating)
+        XCTAssertEqual(try XCTUnwrap(preserved.colors.first?.usingColorSpace(.sRGB)).redComponent,current,accuracy:0.03)
+        preserved.set([.black],animated:true)
+        XCTAssertEqual(try XCTUnwrap(preserved.colors.first?.usingColorSpace(.sRGB)).redComponent,current,accuracy:0.03)
+        owner.isHidden=true;RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04))
+        XCTAssertFalse(preserved.isAnimating);XCTAssertEqual(preserved.colors.first?.usingColorSpace(.sRGB)?.redComponent,0)
+        owner.isHidden=false;owner.removeFromSuperview();preserved.set([.white],animated:true)
+        XCTAssertFalse(preserved.isAnimating);XCTAssertEqual(preserved.colors.first?.usingColorSpace(.sRGB)?.redComponent,1)
+    }
     func testRapidReversalStartsFromTheRenderedColorAndClosingStopsTheTimer() throws {
         let owner = NSView(frame:NSRect(x:0,y:0,width:100,height:30))
         let window = NSWindow(contentRect:owner.bounds,styleMask:[.borderless],backing:.buffered,defer:false)

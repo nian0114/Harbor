@@ -78,8 +78,11 @@ final class InheritedTextMotionTests: XCTestCase {
         XCTAssertEqual(try red(label.textColor),try red(Theme.text.color),accuracy:0.0001)
         XCTAssertTrue(field.entry.currentEditor() === editor);XCTAssertTrue(window.firstResponder === editor)
         XCTAssertEqual(editor.selectedRange(),NSRange(location:2,length:4));XCTAssertEqual(field.entry.stringValue,"Keep selection")
+        let beforeReducedTransition=try red(label.textColor)
         ViewEntrance.devReduceMotion=true;Theme.appThemeID="forest-night";Theme.mode = .dark
         motion.change(to:Theme.text,animated:true);Theme.reapply()
+        XCTAssertEqual(try red(label.textColor),beforeReducedTransition,accuracy:0.02)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.21))
         XCTAssertEqual(try red(label.textColor),try red(Theme.text.color),accuracy:0.0001)
         ViewEntrance.devReduceMotion=false;Theme.appThemeID="warm-sand";Theme.mode = .light;motion.change(to:Theme.text,animated:true);Theme.reapply()
         root.isHidden=true;RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04));root.isHidden=false
