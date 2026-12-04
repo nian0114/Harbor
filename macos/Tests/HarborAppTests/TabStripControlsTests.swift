@@ -122,6 +122,7 @@ final class TabStripControlsTests: XCTestCase {
         window.contentView = strip
         let tab = TermTab(title: "Target",view: NSView())
         strip.tabs = [tab]; strip.layoutSubtreeIfNeeded()
+        window.alphaValue=0;window.orderBack(nil)
         let state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(strip.devState.utf8)) as? [String:Any])
         let tabs = try XCTUnwrap(state["tabs"] as? [[String:Any]])
         let rect = NSRectFromString(try XCTUnwrap(tabs[0]["rect"] as? String))
@@ -131,7 +132,11 @@ final class TabStripControlsTests: XCTestCase {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown,
                 location: strip.convert(local,to: nil), modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            strip.mouseDown(with: event); strip.mouseUp(with: event)
+            strip.mouseDown(with: event)
+            let release = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp,
+                location: event.locationInWindow, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+            strip.mouseUp(with: release)
         }
         try click(NSPoint(x: rect.maxX-3,y: rect.midY))
         XCTAssertEqual(selected, 1); XCTAssertEqual(closed, 0)
