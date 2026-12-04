@@ -109,7 +109,9 @@ final class SftpToast: NSView {
         motionObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
             object: nil, queue: .main) { [weak self] _ in
-                if self?.reduceMotion() == true { self?.stopAnimations() }
+                // The reference disables Toast's entry keyframes, but keeps
+                // the expiry transition, including a preference change mid-exit.
+                if self?.phase == .visible, self?.reduceMotion() == true { self?.stopAnimations() }
             }
     }
     required init?(coder: NSCoder) { nil }
@@ -255,7 +257,7 @@ final class SftpToast: NSView {
         layer?.removeAnimation(forKey: "toast-opacity")
         layer?.transform = CATransform3DMakeTranslation(entering ? 0 : 40, 0, 0)
         layer?.opacity = entering ? 1 : 0
-        if !reduceMotion() {
+        if !entering || !reduceMotion() {
             layer?.add(movement, forKey: "toast-movement")
             layer?.add(opacity, forKey: "toast-opacity")
         }
