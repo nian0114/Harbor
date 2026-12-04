@@ -38,7 +38,11 @@ final class SftpTargetPicker {
             let tile = NSView(frame: NSRect(x: 12, y: 10, width: 38, height: 38))
             tile.wantsLayer = true
             tile.layer?.cornerRadius = 10
-            tile.layer?.backgroundColor = style.bg.color.cgColor
+            // The transfer modal uses .local or .ubuntu containers; the glyph
+            // still comes from the actual OS, including generic SSH targets.
+            tile.layer?.hbBgResolver = {
+                (target == .local ? Theme.RGBA(0x3b4559) : Theme.c("ubuntu")).color.cgColor
+            }
             let image = NSImageView(frame: NSRect(x: 9, y: 9, width: 20, height: 20))
             image.image = hbIcon(style.icon, size: 20, tint: .white)
             tile.addSubview(image)
