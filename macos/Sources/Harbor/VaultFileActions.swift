@@ -78,7 +78,7 @@ enum VaultFileActions {
             DialogRegistry.shared.present(alert: alert, kind: "import-warnings", in: window) { _ in }
         }
         OperationFeedback.show(SftpToast(text: body, kind: report.failure == nil ? .info : .err,
-            action: details == nil ? nil : L("查看警告"), ttl: 6, onAction: details), from: view)
+            action: details == nil ? nil : L("查看警告"), onAction: details), from: view)
     }
 
     static func export(_ kind: VaultExport.Kind, from source: NSView, path: String? = nil) {
