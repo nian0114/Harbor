@@ -70,4 +70,27 @@ final class HintBoxGeometryTests:XCTestCase {
         }
     }
 
+    func testPaintedFirstLineUsesTheBrowserBaselineForLatinAndPublicCJKRuns() throws {
+        let chinese="\u{79c1}\u{94a5}\u{7ecf} Secure Enclave / Android Keystore \u{5305}\u{88c5}\u{52a0}\u{5bc6}\u{5b58}\u{50a8}\u{ff0c}\u{540c}\u{6b65}\u{8d70}\u{7aef}\u{5230}\u{7aef}\u{52a0}\u{5bc6}\u{ff08}FR-11\u{ff09}\u{ff0c}\u{670d}\u{52a1}\u{7aef}\u{96f6}\u{660e}\u{6587}\u{3002}"
+        let skin=Theme.appThemeID,mode=Theme.mode
+        defer { Theme.appThemeID=skin;Theme.mode=mode;Theme.reapply() }
+        Theme.appThemeID="harbor-light";Theme.mode = .light;Theme.reapply()
+        for text in [latin,chinese] {
+            try fixture(text) { box,_,_,root in
+                root.wantsLayer=true;root.layer?.hbBg="content";layout(root)
+                let image=try XCTUnwrap(UICaptureBitmap(width:1400,height:900));image.paint(root,in:root.bounds)
+                image.paint(box,in:NSRect(x:80,y:900-80-box.bounds.height,width:box.bounds.width,height:box.bounds.height))
+                let bitmap=try XCTUnwrap(NSBitmapImageRep(data:try XCTUnwrap(image.png)))
+                var background=[Int](repeating:0,count:bitmap.samplesPerPixel);bitmap.getPixel(&background,atX:300,y:84)
+                var firstInk=111,pixel=background
+                for y in 91..<111 { for x in 94..<528 {
+                    bitmap.getPixel(&pixel,atX:x,y:y)
+                    if zip(pixel.prefix(3),background.prefix(3)).map({abs($0-$1)}).max()!>35 { firstInk=min(firstInk,y) }
+                } }
+                // Independently read from frozen Chrome PNGs at the same box origin.
+                XCTAssertEqual(firstInk,95,"Glyph baseline must not inherit NSTextField paragraph leading")
+            }
+        }
+    }
+
 }
