@@ -1271,8 +1271,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 }
                 return ev
             }
-            let pt = p.convert(ev.locationInWindow, from: nil)
-            if !p.bounds.contains(pt) { self.closeActions(restoreFocus: false) }
+            if !WindowOverlay.containsHit(in: p, at: ev.locationInWindow) { self.closeActions(restoreFocus: false) }
             return ev
         }
     }

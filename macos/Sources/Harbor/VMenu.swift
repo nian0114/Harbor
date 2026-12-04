@@ -68,7 +68,7 @@ enum VMenu {
                 }
                 return event
             }
-            if !panel.bounds.contains(panel.convert(event.locationInWindow, from: nil)) { close() }
+            if !WindowOverlay.containsHit(in: panel, at: event.locationInWindow) { close() }
             return event
         }
     }
