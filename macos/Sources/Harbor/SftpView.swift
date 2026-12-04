@@ -369,7 +369,7 @@ final class LocalCopy {
 // ============================ Pane ============================
 
 final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
-                      NSTableViewDelegate, NSTextFieldDelegate {
+                      NSTableViewDelegate, NSTextFieldDelegate, NSMenuItemValidation {
     enum State { case select, conn, browse }
     unowned let v: SftpView
     let side: Int
@@ -1327,6 +1327,16 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             $0 < shown.count ? shown[$0] : nil
         }
     }
+    func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        guard state == .browse, fs != nil else { return false }
+        switch item.action {
+        case #selector(actOpen), #selector(actCopy), #selector(actRename),
+             #selector(actDelete), #selector(actChmod):
+            return !selItems().isEmpty
+        default:
+            return true
+        }
+    }
     // ---------- DEBUG dev hooks ----------
     func devHidden(_ on: Bool) { showHidden = on; applyShown() }
     func devFilter(_ t: String) {
@@ -2089,6 +2099,17 @@ final class SftpFilesScroll: NSScrollView {
 /// 行快捷键：F5 刷新 / F2 重命名 / ⌫ 删除 / ⌥↑ 上级 / ⌘A 全选。
 final class SftpTable: NSTableView {
     weak var pane: SftpPane?
+    override func menu(for event:NSEvent) -> NSMenu? {
+        guard let window, event.window === window, !isHiddenOrHasHiddenAncestor else { return nil }
+        let clicked=row(at:convert(event.locationInWindow,from:nil))
+        if clicked >= 0 {
+            if !selectedRowIndexes.contains(clicked) {
+                selectRowIndexes(IndexSet(integer:clicked),byExtendingSelection:false)
+            }
+        } else { deselectAll(nil) }
+        window.makeFirstResponder(self)
+        return super.menu(for:event)
+    }
     override func setFrameSize(_ newSize: NSSize) {
         // AppKit otherwise fits the document to the clip even after the first
         // column reaches its minimum, leaving trailing metadata unreachable.
