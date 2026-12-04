@@ -8,6 +8,7 @@ enum VMenuTypography {
     static let font = NSFont(name: "Arial", size: 13) ?? .systemFont(ofSize: 13)
     static func label(_ text: String, token: String) -> VWrappingLabel {
         let label = vWrappedLabel(text, font: font, token: token, lineHeight: lineHeight(for: text))
+        label.usesGrayscaleText = true
         let value = NSMutableAttributedString(attributedString: label.attributedStringValue)
         // Chrome's auto kerning is off for these 13px HTML buttons. Explicit
         // zero disables Core Text pair kerning without adding letter spacing.
