@@ -12,6 +12,8 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/SftpTargetTypographyTests.swift', '"中文目标"',
+     'fixed synthetic CJK host name verifies natural target line metrics independently of the UI locale'),
     ('macos/Tests/HarborAppTests/VMenuLayoutTests.swift', '"打开"',
      'fixed CJK menu glyph fixture tests fallback line metrics independently of translations'),
     ('macos/Tests/HarborAppTests/VMenuLayoutTests.swift', '"连接 SSH…"',
