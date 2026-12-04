@@ -33,14 +33,16 @@ private final class TransferGlyphLayer: CALayer {
 final class TransferStatusIcon: NSView {
     private let glyph = TransferGlyphLayer()
     private let reduceMotion: () -> Bool
+    private let reducedMotionPolicy: ViewEntrance.ReducedMotionPolicy
     private var state: XState = .run
     private var motionObserver: NSObjectProtocol?
     private var visibilityObserver: NSKeyValueObservation?
     private var windowObservers: [NSObjectProtocol] = []
     var iconName: String { glyph.iconName }
 
-    init(reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
-        self.reduceMotion = reduceMotion
+    // The running status cycle is outside the reference reduced-motion selector list.
+    init(reducedMotion: ViewEntrance.ReducedMotionPolicy = .preserve, reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
+        self.reduceMotion = reduceMotion; reducedMotionPolicy = reducedMotion
         super.init(frame: .zero)
         wantsLayer = true
         glyph.name = "transfer-glyph"
@@ -100,7 +102,7 @@ final class TransferStatusIcon: NSView {
     override func viewDidHide() { super.viewDidHide(); refreshMotion() }
     override func viewDidUnhide() { super.viewDidUnhide(); refreshMotion() }
     func refreshMotion() {
-        guard state == .run, !reduceMotion(), !isHiddenOrHasHiddenAncestor,
+        guard state == .run, reducedMotionPolicy == .preserve || !reduceMotion(), !isHiddenOrHasHiddenAncestor,
               let window, window.isVisible, !window.isMiniaturized else { stopMotion(); return }
         guard glyph.animation(forKey: "transfer-running") == nil else { return }
         let spin = CABasicAnimation(keyPath: "transform.rotation.z")
