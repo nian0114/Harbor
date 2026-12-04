@@ -1334,10 +1334,13 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     func paneAt(_ windowPoint:NSPoint) -> (UUID,NSRect)? {
+        guard let window=view.window,window.attachedSheet == nil,
+              let hit=WindowOverlay.hit(in:window,at:windowPoint) else { return nil }
         for node in model.leaves {
             guard let id = node.leafId,let box = boxes[id] else { continue }
             let rect = box.convert(box.bounds,to:nil)
-            if rect.contains(windowPoint) { return (id,rect) }
+            if rect.contains(windowPoint),!box.isHiddenOrHasHiddenAncestor,
+               hit === box || hit.isDescendant(of:box) { return (id,rect) }
         }
         return nil
     }
