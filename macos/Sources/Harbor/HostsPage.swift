@@ -431,13 +431,27 @@ final class HostRowView: NSTableRowView {
 
 // MARK: - 主机页
 
+/// Capture the row before AppKit's nested menu loop resets clickedRow. Blank
+/// table space must not inherit actions for an unrelated selected host.
+final class HostContextTable: NSTableView {
+    var contextMenuForRow: ((Int) -> NSMenu?)?
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let window, event.window === window, !isHiddenOrHasHiddenAncestor else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        guard visibleRect.contains(point) else { return nil }
+        let row = self.row(at: point)
+        guard row >= 0, row < numberOfRows else { return nil }
+        return contextMenuForRow?(row)
+    }
+}
+
 /// 主机页（对齐 prototype hostsView）：
 /// quickbar(搜索+⌘K+Connect)；toolbar(New host▾/Serial/排序/视图)；
 /// 分组 chips；Hosts·N + 卡片网格/表格；400px 详情抽屉。
 final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
                        NSCollectionViewDataSource,
                        NSCollectionViewDelegateFlowLayout,
-                       NSTextFieldDelegate {
+                       NSTextFieldDelegate, NSMenuItemValidation {
     let store = HostStore()
     private var filtered: [HostRec] = []
     private var query = ""
@@ -458,7 +472,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private let chipsRow = HostGroupChips()
     private let countL = InheritingTextField(labelWithString: "")
     private let interactionHint = NSTextField(labelWithString:L("单击看详情 · 双击连接 · 长按拖动排序或移入/移出分组"))
-    private let table = NSTableView()
+    private let table = HostContextTable()
     private var listScroll: NSScrollView { listSurface.scroll }
     private var grid: NSCollectionView!
     private let gridScroll = NSScrollView()
@@ -851,7 +865,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         table.action = #selector(rowClick)
         table.doubleAction = #selector(doubleClick)
         table.target = self
-        table.menu = ctxMenu()
+        table.contextMenuForRow = { [weak self] row in
+            guard let self, self.filtered.indices.contains(row) else { return nil }
+            return self.ctxMenu(for: self.filtered[row].id)
+        }
         table.setAccessibilityIdentifier("hosts-table")
         listScroll.documentView = table
         listSurface.isHidden = true
@@ -1176,7 +1193,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     @objc private func newHost() { editHost(nil) }
 
     // MARK: 上下文菜单
-    private func ctxMenu() -> NSMenu {
+    private func ctxMenu(for hostID: String) -> NSMenu {
         let m = NSMenu()
         m.addItem(withTitle: L("连接"), action: #selector(ctxConnect), keyEquivalent: "")
         m.addItem(withTitle: "SFTP", action: #selector(ctxSftp),
@@ -1184,10 +1201,23 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         m.addItem(withTitle: L("编辑"), action: #selector(ctxEdit), keyEquivalent: "")
         m.addItem(withTitle: L("复制"), action: #selector(ctxDup), keyEquivalent: "")
         m.addItem(.separator())
-        m.addItem(withTitle: L("删除"), action: #selector(ctxDel), keyEquivalent: "")
+        m.addItem(withTitle: L("删除"), action: #selector(ctxDeleteMenu), keyEquivalent: "")
         m.addItem(withTitle: L("详情"), action: #selector(ctxInfo), keyEquivalent: "")
-        m.items.forEach { $0.target = self }
+        m.items.forEach { $0.target = self; $0.representedObject = hostID }
         return m
+    }
+    private func contextHost(_ item: NSMenuItem) -> HostRec? {
+        guard window != nil, !table.isHiddenOrHasHiddenAncestor,
+              let id = item.representedObject as? String else { return nil }
+        return filtered.first { $0.id == id }
+    }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(ctxConnect), #selector(ctxSftp), #selector(ctxEdit),
+             #selector(ctxInfo), #selector(ctxDup), #selector(ctxDeleteMenu):
+            return contextHost(item) != nil
+        default: return true
+        }
     }
     private func selHost() -> HostRec? {
         if let h = drawerHost { return h }
@@ -1200,12 +1230,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         guard r >= 0, r < filtered.count else { return nil }
         return filtered[r]
     }
-    @objc private func ctxConnect() { selHost().map { onConnect?($0) } }
-    @objc private func ctxSftp() { selHost().map { onSftp?($0.id) } }
-    @objc private func ctxEdit() { selHost().map { editHost($0) } }
-    @objc private func ctxInfo() { selHost().map { showDrawer($0) } }
-    @objc private func ctxDup() {
-        guard let h = selHost() else { return }
+    @objc private func ctxConnect(_ item: NSMenuItem) { contextHost(item).map { onConnect?($0) } }
+    @objc private func ctxSftp(_ item: NSMenuItem) { contextHost(item).map { onSftp?($0.id) } }
+    @objc private func ctxEdit(_ item: NSMenuItem) { contextHost(item).map { editHost($0) } }
+    @objc private func ctxInfo(_ item: NSMenuItem) { contextHost(item).map { showDrawer($0) } }
+    @objc private func ctxDup(_ item: NSMenuItem) {
+        guard let h = contextHost(item) else { return }
         duplicateHost(h)
     }
     private func duplicateHost(_ host: HostRec) {
@@ -1220,6 +1250,13 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
     @objc private func ctxDel() {
         guard let h = selHost() else { return }
+        deleteHost(h)
+    }
+    @objc private func ctxDeleteMenu(_ item: NSMenuItem) {
+        guard let h = contextHost(item) else { return }
+        deleteHost(h)
+    }
+    private func deleteHost(_ h: HostRec) {
         let a = NSAlert()
         a.messageText = L("删除主机")
         a.informativeText = String(format: L("确定删除 %@？启用主机同步时，删除会同步到其他设备。关联会话将关闭；9 秒内可撤销数据，已关闭的会话不会重新打开。"), h.label)
