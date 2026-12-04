@@ -217,7 +217,9 @@ final class HostForm: NSView, NSTextFieldDelegate {
         titleL.setAccessibilityIdentifier("modal-title")
         titleL.font = .boldSystemFont(ofSize: 16)
         titleL.hbText = "text"
-        titleL.frame = NSRect(x: pad, y: 8.5, width: frame.width - pad * 2 - 37, height: 22)
+        let titleHeight:CGFloat = 22
+        titleL.frame = NSRect(x: pad, y: 6+ModalLayout.closeSize.height/2-titleHeight/2,
+                             width: frame.width - pad * 2 - 37, height: titleHeight)
         titleL.autoresizingMask = [.width]
         head.addSubview(titleL)
         let closeBtn = ModalCloseButton(target: self, action: #selector(cancel))
