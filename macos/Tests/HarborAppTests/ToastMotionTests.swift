@@ -114,7 +114,40 @@ final class ToastMotionTests: XCTestCase {
         button.performClick(nil); XCTAssertEqual(actions, 1); XCTAssertEqual(card.phase, .removed)
         XCTAssertTrue((card.layer?.animationKeys() ?? []).isEmpty)
     }
-    func testReducedMotionSnapsAnimationsWithoutExtendingTTLAndDetachFinalizesOnce() throws {
+    func testReducedMotionPreservesExpiryExitAndPreferenceChangesCannotTruncateIt() throws {
+        for initiallyReduced in [true,false] {
+            let (window,source)=mount()
+            defer { OperationFeedback.dismissAll(in:window);window.close() }
+            var now:TimeInterval=100,reduced=initiallyReduced,dismissed=0
+            let card=SftpToast(text:"Reduced expiry fixture",onDismiss:{dismissed+=1},reduceMotion:{reduced},clock:{now})
+            OperationFeedback.show(card,from:source)
+            if initiallyReduced { XCTAssertNil(card.layer?.animation(forKey:"toast-movement")) }
+            else { spin(0.32) }
+            now=106;card.tick();CATransaction.flush()
+            let exit=try XCTUnwrap(card.layer?.animation(forKey:"toast-movement") as? CABasicAnimation)
+            XCTAssertEqual(exit.duration,0.3)
+            XCTAssertEqual((exit.fromValue as? NSNumber)?.doubleValue,0)
+            XCTAssertEqual((exit.toValue as? NSNumber)?.doubleValue,40)
+            var point:[Float]=[0,0]
+            exit.timingFunction?.getControlPoint(at:1,values:&point);XCTAssertEqual(point,[0.25,0.1])
+            exit.timingFunction?.getControlPoint(at:2,values:&point);XCTAssertEqual(point,[0.25,1])
+            spin(0.10)
+            let x=try XCTUnwrap(card.layer?.presentation()).transform.m41
+            XCTAssertGreaterThan(x,0);XCTAssertLessThan(x,40)
+            reduced=true
+            NSWorkspace.shared.notificationCenter.post(name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+            XCTAssertNotNil(card.layer?.animation(forKey:"toast-movement"))
+            spin(0.07)
+            let p=try XCTUnwrap(card.layer?.presentation())
+            XCTAssertGreaterThan(p.transform.m41,x);XCTAssertLessThan(p.transform.m41,40)
+            XCTAssertEqual(Double(p.opacity),1-p.transform.m41/40,accuracy:0.015)
+            XCTAssertNil(card.hitTest(NSPoint(x:card.frame.midX,y:card.frame.midY)))
+            now=106.349;card.tick();XCTAssertNotNil(card.superview)
+            now=106.351;card.tick();XCTAssertNil(card.superview)
+            XCTAssertEqual(card.phase,.removed);XCTAssertEqual(dismissed,1)
+        }
+    }
+    func testReducedMotionSnapsEntryButKeepsExitWithoutExtendingTTLAndDetachFinalizesOnce() throws {
         let (window, source) = mount(); defer { OperationFeedback.dismissAll(in: window); window.close() }
         var now: TimeInterval = 100, reduced = false, dismissed = 0
         let card = SftpToast(text: "Reduced motion fixture", onDismiss: { dismissed += 1 }, reduceMotion: { reduced }, clock: { now })
@@ -124,7 +157,8 @@ final class ToastMotionTests: XCTestCase {
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         XCTAssertTrue((card.layer?.animationKeys() ?? []).isEmpty); XCTAssertEqual(card.layer?.opacity, 1)
         now = 106; card.tick(); XCTAssertEqual(card.phase, .exiting)
-        XCTAssertTrue((card.layer?.animationKeys() ?? []).isEmpty); XCTAssertEqual(card.layer?.opacity, 0)
+        XCTAssertNotNil(card.layer?.animation(forKey: "toast-movement"))
+        XCTAssertNotNil(card.layer?.animation(forKey: "toast-opacity")); XCTAssertEqual(card.layer?.opacity, 0)
         now = 106.351; card.tick(); XCTAssertEqual(card.phase, .removed); XCTAssertEqual(dismissed, 1)
         let other = SftpToast(text: "Detach fixture", onDismiss: { dismissed += 1 })
         OperationFeedback.show(other, from: source); other.removeFromSuperview()
