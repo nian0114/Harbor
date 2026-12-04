@@ -390,8 +390,7 @@ final class SftpHostRow: NSButton {
     private func restyle(animated:Bool) {
         let focused = inputFocused && isEnabled
         colors.set([hovered ? Theme.dyn("card") : .clear,
-                    focused ? Theme.blue.color : hovered ? Theme.c("line-strong").color : .clear,
-                    Theme.dyn(hovered ? "blue" : "text3")],animated:animated)
+                    focused ? Theme.blue.color : hovered ? Theme.c("line-strong").color : .clear],animated:animated)
         let ring = Theme.c("accent-ring")
         focusColors.set([ring.color.withAlphaComponent(focused ? ring.a : 0)],animated:animated)
         paintFocusHalo()
@@ -419,8 +418,10 @@ final class SftpHostRow: NSButton {
     override func draw(_ dirtyRect:NSRect) {
         let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:6.5,yRadius:6.5)
         let palette = colors.colors
-        guard palette.count == 3 else { return }
+        guard palette.count == 2 else { return }
         palette[0].setFill(); path.fill(); palette[1].setStroke(); path.stroke()
-        hbIcon("chev",size:13,tint:palette[2]).draw(in:arrowFrame)
+        // The child arrow has no CSS color transition; only its container
+        // interpolates background and border colors.
+        hbIcon("chev",size:13,tint:Theme.dyn(hovered ? "blue" : "text3")).draw(in:arrowFrame)
     }
 }
