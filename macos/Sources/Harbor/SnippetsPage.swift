@@ -599,8 +599,17 @@ final class SnippetCard: NSView {
         code.wantsLayer = true
         code.layer?.cornerRadius = 7
         code.layer?.hbBg = "subtle"
-        let cl = vWrappedLabel(body, font: NSFont(name: "Menlo", size: 12)
-            ?? .monospacedSystemFont(ofSize: 12, weight: .regular), token: "text2")
+        let mono = NSFont(name: "Menlo", size: 12) ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
+        let cl = vWrappedLabel(body, font: mono, token: "text2")
+        let codeText = NSMutableAttributedString(attributedString: vSystemText(body, font: mono,
+            fallbackFont: NSFont(name: "PingFangSC-Regular", size: 12) ?? mono))
+        // Normal line boxes follow each line's actual glyph runs. A CJK run
+        // must not use AppKit's hidden UI fallback or enlarge every Latin line.
+        let codeParagraph = NSMutableParagraphStyle()
+        codeParagraph.lineBreakMode = .byWordWrapping
+        codeText.addAttribute(.paragraphStyle, value: codeParagraph, range: NSRange(location: 0, length: codeText.length))
+        cl.attributedStringValue = codeText
+        cl.hbText = "text2"
         cl.setAccessibilityIdentifier("snippet-code")
         cl.translatesAutoresizingMaskIntoConstraints = false
         code.addSubview(cl)
