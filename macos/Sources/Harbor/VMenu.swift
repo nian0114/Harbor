@@ -1,5 +1,32 @@
 import AppKit
+import CoreText
 import HarborKit
+
+/// HTML menu buttons resolve to Arial, including shaped fallback runs. Keep
+/// the line box independent of AppKit's cell height and extra font leading.
+enum VMenuTypography {
+    static let font = NSFont(name: "Arial", size: 13) ?? .systemFont(ofSize: 13)
+    static func label(_ text: String, token: String) -> VWrappingLabel {
+        let label = vWrappedLabel(text, font: font, token: token, lineHeight: lineHeight(for: text))
+        let value = NSMutableAttributedString(attributedString: label.attributedStringValue)
+        // Chrome's auto kerning is off for these 13px HTML buttons. Explicit
+        // zero disables Core Text pair kerning without adding letter spacing.
+        value.addAttribute(.kern, value: 0, range: NSRange(location: 0, length: value.length))
+        label.attributedStringValue = value
+        return label
+    }
+    static func lineHeight(for text: String) -> CGFloat {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        return ascent.rounded() + descent.rounded()
+    }
+    static func textHeight(_ text: NSAttributedString, width: CGFloat) -> CGFloat {
+        let rect = text.boundingRect(with: NSSize(width: max(1, width), height: .greatestFiniteMagnitude),
+                                     options: [.usesLineFragmentOrigin])
+        return max(lineHeight(for: text.string), ceil(rect.height))
+    }
+}
 
 /// Menus follow their actual trigger and use measured content, not an estimated
 /// item count. Tall/translated menus scroll inside the same eight-point bounds.
@@ -122,12 +149,9 @@ final class VMenuItem: NSButton {
     let isDestructive: Bool
     private var hovered = false
     private var activated = false
-    private static let textFont = NSFont.systemFont(ofSize: 13)
-    private static let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: textFont))
     init(_ title: String, red: Bool, enabled: Bool) {
         isDestructive = red
-        label = vWrappedLabel(title, font: Self.textFont, token: red ? "pillErrFg" : enabled ? "text" : "text3",
-                              lineHeight: Self.lineHeight)
+        label = VMenuTypography.label(title, token: red ? "pillErrFg" : enabled ? "text" : "text3")
         super.init(frame: .zero)
         self.title = ""; isBordered = false; isEnabled = enabled
         target = self; action = #selector(pressEntry)
@@ -147,11 +171,9 @@ final class VMenuItem: NSButton {
         restyle()
     }
     required init?(coder: NSCoder) { nil }
-    var naturalWidth: CGFloat { ceil((label.stringValue as NSString).size(withAttributes: [.font:Self.textFont]).width)+24 }
+    var naturalWidth: CGFloat { ceil(label.attributedStringValue.size().width)+24 }
     func height(for width: CGFloat) -> CGFloat {
-        let size = NSSize(width: max(1,width-24),height: .greatestFiniteMagnitude)
-        let text = label.attributedStringValue.boundingRect(with: size, options: [.usesLineFragmentOrigin,.usesFontLeading])
-        return max(Self.lineHeight,ceil(text.height))+16
+        VMenuTypography.textHeight(label.attributedStringValue, width: width-24)+16
     }
     override func isAccessibilityEnabled() -> Bool { isEnabled }
     override func accessibilityPerformPress() -> Bool {
