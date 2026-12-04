@@ -76,7 +76,7 @@ enum VMenu {
 
 private final class VMenuDocument: NSView { override var isFlipped: Bool { true } }
 
-final class VMenuPanel: NSView {
+final class VMenuPanel: VMenuSurface {
     private let scroll = NSScrollView()
     private let document = VMenuDocument()
     private var rows: [NSView] = []
