@@ -60,6 +60,7 @@ enum NotificationTextRole {
     }
     var isEmptyText: Bool { self == .emptyTitle || self == .emptySubtitle }
     var isToastText: Bool { self == .toastTitle || self == .toastBody || self == .toastSource }
+    var usesVisibleHyphenBreaks: Bool { isToastText || self == .title || self == .body }
     var fixedLineHeight: CGFloat? {
         self == .body ? 17.4 : self == .toastBody ? 16.8 : nil
     }
@@ -146,7 +147,7 @@ struct NotificationTextLayout {
             var line = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: min(count, value.length-offset)))
             if role.isEmptyText {
                 (count, line) = Self.emptyLine(value, offset: offset, defaultCount: count, width: width)
-            } else if role.isToastText, let extra = Self.hyphenLine(value, typesetter: typesetter,
+            } else if role.usesVisibleHyphenBreaks, let extra = Self.hyphenLine(value, typesetter: typesetter,
                                                                    offset: offset, defaultCount: count, width: width) {
                 (count, line) = extra
             }
