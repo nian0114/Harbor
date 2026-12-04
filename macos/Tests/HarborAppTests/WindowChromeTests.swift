@@ -91,7 +91,7 @@ final class WindowChromeTests: XCTestCase {
             bar.frame.size = NSSize(width: width,height: 52); settle(bar)
             XCTAssertTrue(side.isHidden); XCTAssertNil(side.superview)
             XCTAssertEqual(bell.frame.size,NSSize(width: 33,height: 30))
-            XCTAssertEqual(bell.frame.midY,26)
+            XCTAssertEqual(bell.frame.midY,26.5)
             XCTAssertEqual(width-bell.frame.maxX,14)
             XCTAssertEqual(bell.frame.minX-strip.frame.maxX,10)
             XCTAssertEqual(strip.frame.minX,84)

@@ -178,11 +178,14 @@ final class WindowChromeBar: NSView {
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); needsLayout = true }
     override func layout() {
         super.layout()
-        let y = (bounds.height-30)/2
+        // CSS height52 includes its bottom1px border. Center children in
+        // the51px content box above that border, not in the entire surface.
+        let contentHeight = max(0,bounds.height-1)
+        let y = 1+(contentHeight-30)/2
         bell.frame = NSRect(x: bounds.maxX-14-33,y: y,width: 33,height: 30)
         sidebar.frame = .zero
         // 84 preserves the native traffic-light slot (14 + 52 + 8 + 10 in CSS).
-        strip.frame = NSRect(x: 84,y: 0,width: max(0,bell.frame.minX-10-84),height: bounds.height)
+        strip.frame = NSRect(x: 84,y: 1,width: max(0,bell.frame.minX-10-84),height: contentHeight)
         separator.frame = NSRect(x: 0,y: 0,width: bounds.width,height: 1)
     }
 }
