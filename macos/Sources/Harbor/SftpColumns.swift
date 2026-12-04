@@ -1,5 +1,17 @@
 import AppKit
 
+/// Constraints keep every page attached; preserve the pane's logical size
+/// after AppKit aligns constrained descendants to backing pixels.
+final class SftpPaneContainer: NSView {
+    override func layout() {
+        super.layout()
+        for page in subviews where page.frame != bounds {
+            page.frame = bounds
+            page.needsLayout = true
+        }
+    }
+}
+
 /// Match the browser's two flex contents plus the first pane's 1pt border.
 /// NSStackView rounds arranged widths to backing pixels, which can put the
 /// whole rounding remainder on either content instead of on their shared edge.

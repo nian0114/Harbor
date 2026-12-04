@@ -376,7 +376,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private(set) var state: State = .select
     private(set) var transferGeneration = UUID()
 
-    let container = NSView()
+    let container = SftpPaneContainer()
     private let selectView: SftpHostPicker
     private let connView = SftpConnectionPage()
     private let browseView = NSView()
