@@ -206,12 +206,16 @@ final class HostForm: NSView, NSTextFieldDelegate {
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
         layer?.hbBg = "card"
+        layer?.borderWidth = ModalLayout.borderWidth
+        layer?.hbBorder = "overlayBorder"
 
         reloadHostChoices()
 
         // ── .modal-head：标题 + × 关闭 ──
-        let head = NSView(frame: NSRect(x: 0, y: frame.height - ModalLayout.headerHeight,
-                                        width: frame.width, height: ModalLayout.headerHeight))
+        let edge = ModalLayout.borderWidth
+        let innerWidth = max(0, frame.width - 2 * edge)
+        let head = NSView(frame: NSRect(x: edge, y: frame.height - edge - ModalLayout.headerHeight,
+                                        width: innerWidth, height: ModalLayout.headerHeight))
         head.autoresizingMask = [.width, .minYMargin]
         titleL = NSTextField(labelWithString: modalTitle)
         titleL.setAccessibilityIdentifier("modal-title")
@@ -219,18 +223,18 @@ final class HostForm: NSView, NSTextFieldDelegate {
         titleL.hbText = "text"
         let titleHeight:CGFloat = 22
         titleL.frame = NSRect(x: pad, y: 6+ModalLayout.closeSize.height/2-titleHeight/2,
-                             width: frame.width - pad * 2 - 37, height: titleHeight)
+                             width: innerWidth - pad * 2 - 37, height: titleHeight)
         titleL.autoresizingMask = [.width]
         head.addSubview(titleL)
         let closeBtn = ModalCloseButton(target: self, action: #selector(cancel))
-        closeBtn.frame.origin = NSPoint(x: frame.width - pad - ModalLayout.closeSize.width, y: 6)
+        closeBtn.frame.origin = NSPoint(x: innerWidth - pad - ModalLayout.closeSize.width, y: 6)
         closeBtn.autoresizingMask = [.minXMargin]
         head.addSubview(closeBtn)
         addSubview(head)
 
         // ── .modal-foot：右对齐 取消 + 保存 ──
         let foot = footer
-        foot.frame = NSRect(x: 0, y: 0, width: frame.width, height: ModalLayout.footerHeight)
+        foot.frame = NSRect(x: edge, y: edge, width: innerWidth, height: ModalLayout.footerHeight)
         foot.autoresizingMask = [.width]
         foot.wantsLayer = true
         foot.layer?.hbBg = "card"
@@ -238,7 +242,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         saveBtn = HBtn(L("保存"), style: .primary)
         saveBtn.target = self; saveBtn.action = #selector(save)
-        saveBtn.frame = NSRect(x: frame.width - pad - 78, y: 20,
+        saveBtn.frame = NSRect(x: innerWidth - pad - 78, y: 20,
                                width: 78, height: 32)
         saveBtn.autoresizingMask = [.minXMargin]
         saveBtn.keyEquivalent = "\r"
@@ -247,7 +251,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         let cancelBtn = HBtn(L("取消"), style: .gray)
         cancelBtn.target = self; cancelBtn.action = #selector(cancel)
-        cancelBtn.frame = NSRect(x: frame.width - pad - 78 - 9 - 78, y: 20,
+        cancelBtn.frame = NSRect(x: innerWidth - pad - 78 - 9 - 78, y: 20,
                                  width: 78, height: 32)
         cancelBtn.autoresizingMask = [.minXMargin]
         cancelBtn.setAccessibilityIdentifier("hf-cancel")
@@ -273,7 +277,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         scroll.setAccessibilityIdentifier("modal-body-scroll")
         addSubview(scroll)
 
-        content.frame = NSRect(x: 0, y: 0, width: frame.width, height: 10)
+        content.frame = NSRect(x: 0, y: 0, width: innerWidth, height: 10)
         scroll.documentView = content
         chromeBuilt = true
         layoutChrome()
@@ -664,12 +668,15 @@ final class HostForm: NSView, NSTextFieldDelegate {
     /// The sync disclosure stays next to Save even when advanced fields scroll.
     /// Measure its real width so translated or narrow text gets its full height.
     private func layoutChrome() {
-        footer.frame.size.width = bounds.width
+        let edge = ModalLayout.borderWidth
+        let innerWidth = max(0, bounds.width - 2 * edge)
+        footer.frame.size.width = innerWidth
         for _ in 0..<4 { footer.layoutSubtreeIfNeeded() }
         let footerHeight = ModalLayout.footerHeight + 20 + ceil(syncHint.fittingSize.height)
-        footer.frame = NSRect(x: 0, y: 0, width: bounds.width, height: footerHeight)
-        bodyScroll.frame = NSRect(x: 0, y: footerHeight, width: bounds.width,
-            height: max(0, bounds.height - ModalLayout.headerHeight - footerHeight))
+        footer.frame = NSRect(x: edge, y: edge, width: innerWidth, height: footerHeight)
+        bodyScroll.frame = NSRect(x: edge, y: edge + footerHeight, width: innerWidth,
+            height: max(0, bounds.height - 2 * edge - ModalLayout.headerHeight - footerHeight))
+        bodyScroll.tile()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -678,7 +685,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         super.setFrameSize(newSize)
         guard chromeBuilt, changed else { return }
         layoutChrome()
-        content.frame.size.width = newSize.width
+        content.frame.size.width = bodyScroll.contentView.bounds.width
         rebuild()
         if let window { _ = bookmark?.restore(in: window, within: self) }
     }
