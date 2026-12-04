@@ -3,8 +3,9 @@ import QuartzCore
 
 /// Presentation-only scene motion. Model geometry and input remain final.
 enum ViewEntrance {
+    enum ReducedMotionPolicy { case suppress, preserve }
     #if DEBUG
-    static var devReduceMotion = false { didSet { if reduceMotion { finishAll(); TactileFeedback.snapAll() } } }
+    static var devReduceMotion = false { didSet { if reduceMotion { finishAll(preservingReducedMotion:true); TactileFeedback.snapAll() } } }
     #endif
     static var reduceMotion: Bool {
         #if DEBUG
@@ -13,10 +14,11 @@ enum ViewEntrance {
         return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
     private static var managed: [String:NSHashTable<CALayer>] = [:]
+    private static var preserved: [String:NSHashTable<CALayer>] = [:]
     private static let hosts = NSMapTable<NSView,NSWindow>.weakToWeakObjects()
     private static let observers: [NSObjectProtocol] = [
         NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { _ in
-            if reduceMotion { finishAll() }
+            if reduceMotion { finishAll(preservingReducedMotion:true) }
         },
         NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:nil,queue:.main) { note in
             for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where hosts.object(forKey:view) === (note.object as? NSWindow) { cancel(in:view) }
@@ -25,8 +27,12 @@ enum ViewEntrance {
             for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where view.window == nil || view.isHiddenOrHasHiddenAncestor || view.window?.isVisible != true { cancel(in:view) }
         }
     ]
-    static func finishAll() {
-        for (key,layers) in managed { layers.allObjects.forEach { $0.removeAnimation(forKey:key) } }
+    static func finishAll(preservingReducedMotion:Bool = false) {
+        for (key,layers) in managed {
+            for layer in layers.allObjects where !preservingReducedMotion || preserved[key]?.contains(layer) != true {
+                layer.removeAnimation(forKey:key)
+            }
+        }
         for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where view is TransitionSnapshot { view.removeFromSuperview() }
     }
     static func cancel(in view:NSView) {
@@ -40,10 +46,17 @@ enum ViewEntrance {
         if view is TransitionSnapshot { view.removeFromSuperview() }
         hosts.removeObject(forKey:view)
     }
-    static func add(_ animation:CAAnimation,to layer:CALayer,key:String,owner:NSView? = nil) {
+    static func add(_ animation:CAAnimation,to layer:CALayer,key:String,owner:NSView? = nil,
+                    reducedMotion:ReducedMotionPolicy = .suppress) {
         _ = observers
         if let owner, let window = owner.window { hosts.setObject(window,forKey:owner) }
-        guard !reduceMotion else { layer.removeAnimation(forKey:key); return }
+        // CSS keeps a few functional feedback transitions outside its reduced
+        // motion selector. Track the opt-in per layer/key, never by key alone.
+        if reducedMotion == .preserve {
+            let layers=preserved[key] ?? NSHashTable<CALayer>.weakObjects()
+            layers.add(layer);preserved[key]=layers
+        } else { preserved[key]?.remove(layer) }
+        guard !reduceMotion || reducedMotion == .preserve else { layer.removeAnimation(forKey:key); return }
         let layers = managed[key] ?? NSHashTable<CALayer>.weakObjects()
         layers.add(layer); managed[key] = layers
         layer.add(animation,forKey:key)
