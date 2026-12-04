@@ -95,6 +95,10 @@ final class VMenuPanel: VMenuSurface {
         layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
         vApplyPopupShadow(self, radius: 10)
         scroll.drawsBackground = false; scroll.borderType = .noBorder
+        // This is an overlay, not window content beneath a toolbar. AppKit's
+        // full-size titlebar inset otherwise adds 25pt above a tall menu's rows.
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.setAccessibilityIdentifier("vmenu-scroll")
@@ -139,7 +143,7 @@ final class VMenuPanel: VMenuSurface {
         scroll.frame = bounds.insetBy(dx: 7, dy: 7)
         document.frame = NSRect(x: 0, y: 0, width: rowWidth, height: y)
         for row in rows { row.layoutSubtreeIfNeeded() }
-        scroll.contentView.scroll(to: NSPoint(x: 0,y: min(previous.y,max(0,y-scroll.contentView.bounds.height))))
+        scroll.contentView.scroll(to: NSPoint(x: 0,y: max(0,min(previous.y,max(0,y-scroll.contentView.bounds.height)))))
         scroll.reflectScrolledClipView(scroll.contentView)
         needsLayout = true; layoutSubtreeIfNeeded()
     }
