@@ -148,18 +148,25 @@ final class SharePeerBanner: NSView {
     }
 }
 
-final class SharePairingCodeLabel: NSTextField {
+final class SharePairingCodeLabel: VWrappingLabel {
     init() {
         super.init(frame: .zero)
         isEditable = false; isBordered = false; drawsBackground = false
+        isSelectable = true; allowsEditingTextAttributes = true; usesGrayscaleText = true
+        cell?.wraps = true; cell?.usesSingleLineMode = false
+        lineBreakMode = .byCharWrapping; maximumNumberOfLines = 0
         setAccessibilityIdentifier("share-code")
         setCode("")
     }
     required init?(coder: NSCoder) { nil }
     func setCode(_ raw: String) {
-        font = .monospacedSystemFont(ofSize: 17, weight: .regular)
+        font = vCodeFont(size: 17)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byCharWrapping
+        paragraph.minimumLineHeight = 20; paragraph.maximumLineHeight = 20
         attributedStringValue = NSAttributedString(string: ShareKit.codeFmt(raw), attributes: [
-            .font: font!, .kern: 5, .foregroundColor: Theme.dyn("text")])
+            .font: font!, .kern: 5, .foregroundColor: Theme.dyn("text"), .paragraphStyle: paragraph])
         invalidateIntrinsicContentSize()
+        superview?.needsLayout = true
     }
 }
