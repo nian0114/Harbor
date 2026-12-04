@@ -94,6 +94,55 @@ final class SftpFilterMenuTests: XCTestCase {
         }
     }
 
+    func testOpeningActionsReplacesTheOtherPaneMenuWithoutResettingPaneState() throws {
+        try withBrowser { view, _, _ in
+            for pane in view.panes { pane.devFilter("notes"); pane.devSelect([0]) }
+            settle(view)
+            let first = try control("sftp-actions-0", in: view, as: NSButton.self)
+            let second = try control("sftp-actions-1", in: view, as: NSButton.self)
+            first.performClick(nil); settle(view)
+            let oldPanel = try control("sftp-menu-0", in: view, as: NSView.self)
+            second.performClick(nil); settle(view)
+            XCTAssertFalse(view.panes[0].isMenuOpen)
+            XCTAssertTrue(view.panes[1].isMenuOpen)
+            XCTAssertNil(oldPanel.window)
+            XCTAssertEqual(view.subviews.compactMap { $0 as? VMenuSurface }.count, 1)
+            for side in 0...1 {
+                XCTAssertEqual(try control("sftp-filterfield-\(side)", in: view, as: NSTextField.self).stringValue, "notes")
+                XCTAssertEqual(view.panes[side].selItems().map(\.name), ["notes.md"])
+            }
+        }
+    }
+
+    func testGenericAndSftpMenusReplaceEachOtherWithoutClosingNotifications() throws {
+        try withBrowser { view, window, _ in
+            let center = NotifyCenter(system: NoopSystemNotifier())
+            center.post(kind: "info", title: "Fixture", body: "Retained notification", targetID: nil)
+            let notifications = NotifyPanel(center: center)
+            WindowOverlay.attach(notifications, to: view, order: .notification)
+            defer { VMenu.close() }
+            for side in 0...1 {
+                let actions = try control("sftp-actions-\(side)", in: view, as: NSButton.self)
+                actions.performClick(nil); settle(view)
+                VMenu.show(anchor: actions, entries: [VMenuEntry("Fixture")]); settle(view)
+                XCTAssertFalse(view.panes[side].isMenuOpen)
+                XCTAssertTrue(VMenu.isOpen(in: window))
+                XCTAssertEqual(view.subviews.compactMap { $0 as? VMenuSurface }.count, 1)
+                let old = try XCTUnwrap(descendants(view).compactMap { $0 as? VMenuItem }.first)
+                actions.performClick(nil); settle(view)
+                XCTAssertFalse(VMenu.isOpen(in: window))
+                XCTAssertTrue(view.panes[side].isMenuOpen)
+                XCTAssertEqual(view.subviews.compactMap { $0 as? VMenuSurface }.count, 1)
+                XCTAssertFalse(old.accessibilityPerformPress())
+                XCTAssertTrue(view.panes[side].isMenuOpen)
+                XCTAssertTrue(notifications.window === window)
+                XCTAssertEqual(center.items.count, 1)
+                XCTAssertTrue(center.items[0].unread)
+                view.panes[side].closeActions(restoreFocus: false)
+            }
+        }
+    }
+
     func testDisabledActionRejectsAccessibilityAndDirectActionDispatch() throws {
         try withBrowser { view, _, directory in
             for side in 0...1 {
