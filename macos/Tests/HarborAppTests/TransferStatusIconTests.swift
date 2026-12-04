@@ -84,7 +84,7 @@ final class TransferStatusIconTests: XCTestCase {
         XCTAssertEqual(icon.iconName, "check")
         XCTAssertTrue((layer.animationKeys() ?? []).isEmpty, "Remaining animations: \(layer.animationKeys() ?? [])")
     }
-    func testReducedMotionHiddenAndClosedWindowsDetachAndReleaseTheCycle() throws {
+    func testReducedMotionKeepsTheCycleButHiddenAndClosedWindowsDetachAndReleaseIt() throws {
         weak var lifetime: TransferStatusIcon?
         autoreleasepool {
             var reduced = false
@@ -93,9 +93,10 @@ final class TransferStatusIconTests: XCTestCase {
             parent.addSubview(icon); lifetime = icon
             let window = mount(parent); let layer = icon.layer!.sublayers!.first!
             XCTAssertNotNil(layer.animation(forKey: "transfer-running"))
+            let cycle = layer.animation(forKey: "transfer-running")
             reduced = true
             NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
-            XCTAssertNil(layer.animation(forKey: "transfer-running"))
+            XCTAssertEqual(layer.animation(forKey: "transfer-running")?.beginTime, cycle?.beginTime)
             reduced = false
             NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
             XCTAssertNotNil(layer.animation(forKey: "transfer-running"))

@@ -2,20 +2,21 @@ import AppKit
 import HarborKit
 
 /// A status-only opacity cycle. Repainting metadata must not restart its clock.
-/// Detached/hidden views and reduced motion retain the full-opacity status.
+/// Hidden/detached views stop. Reduced-motion suppression is selected per role.
 class StatusPulseView: NSView {
     static let animationKey = "status-pulse"
     let period: TimeInterval
     var pulsing = false { didSet { refreshMotion() } }
     private let reduceMotion: () -> Bool
+    private let reducedMotionPolicy: ViewEntrance.ReducedMotionPolicy
     private var motionObserver: NSObjectProtocol?
     private var windowObservers: [NSObjectProtocol] = []
     private var visibilityObserver: NSKeyValueObservation?
 
-    init(period: TimeInterval, reduceMotion: @escaping () -> Bool = {
+    init(period: TimeInterval, reducedMotion: ViewEntrance.ReducedMotionPolicy = .suppress, reduceMotion: @escaping () -> Bool = {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }) {
-        self.period = period; self.reduceMotion = reduceMotion
+        self.period = period; self.reduceMotion = reduceMotion; reducedMotionPolicy = reducedMotion
         super.init(frame: .zero)
         wantsLayer = true
         motionObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -50,7 +51,7 @@ class StatusPulseView: NSView {
     override func viewDidUnhide() { super.viewDidUnhide(); refreshMotion() }
 
     func refreshMotion() {
-        guard pulsing, !reduceMotion(), !isHiddenOrHasHiddenAncestor,
+        guard pulsing, reducedMotionPolicy == .preserve || !reduceMotion(), !isHiddenOrHasHiddenAncestor,
               let window, window.isVisible, !window.isMiniaturized else {
             stopMotion(); return
         }
@@ -77,8 +78,8 @@ class StatusPulseView: NSView {
 }
 
 final class SharingStatusDot: StatusPulseView {
-    init() {
-        super.init(period: 1.6)
+    init(reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
+        super.init(period: 1.6, reducedMotion: .preserve, reduceMotion: reduceMotion)
         layer?.backgroundColor = Theme.dotShare.color.cgColor
         layer?.cornerRadius = 4
         layer?.shadowColor = Theme.dotShare.color.cgColor
