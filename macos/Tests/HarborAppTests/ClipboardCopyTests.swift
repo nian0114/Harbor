@@ -73,8 +73,13 @@ final class ClipboardCopyTests: XCTestCase {
         let caption = NSTextField(labelWithString: "Isolated share-link component; no live share service")
         caption.frame = NSRect(x: 22, y: 260, width: 476, height: 20)
         window.contentView!.addSubview(caption)
-        field.frame = NSRect(x: 22, y: 40, width: 476, height: 42)
         window.contentView!.addSubview(field)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 22),
+            field.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: 40),
+            field.widthAnchor.constraint(equalToConstant: 476),
+        ])
         field.link = "harbor://share/clipboard-fixture?s=http://127.0.0.1#disposable-component-only"
         func snapshot(_ name: String) throws {
             window.contentView!.layoutSubtreeIfNeeded()

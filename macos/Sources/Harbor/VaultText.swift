@@ -2,6 +2,15 @@ import AppKit
 import CoreText
 import HarborKit
 
+/// Match the prototype's public CSS monospace fallback, rather than the
+/// wider private AppKit UI monospace face.
+func vCodeFont(size: CGFloat = 12.5) -> NSFont {
+    NSFont(name: "SFMono-Regular", size: size)
+        ?? NSFont(name: "SF Mono", size: size)
+        ?? NSFont(name: "Menlo", size: size)
+        ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+}
+
 /// Resolve public CJK fallback runs while preserving the declared Latin face.
 /// Only calibrated UI callers opt in; ordinary native text is unchanged.
 func vSystemText(_ value:String,font:NSFont,fallbackFont:NSFont,lineHeight:CGFloat? = nil,
