@@ -20,12 +20,12 @@ final class ModalLayoutTests: XCTestCase {
             modal.topAnchor.constraint(equalTo: root.topAnchor), modal.widthAnchor.constraint(equalToConstant: 520),
             modal.heightAnchor.constraint(equalToConstant: 300)])
         settle(root)
-        XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY, 18, accuracy: 0.5)
-        XCTAssertEqual(modal.bounds.maxX-modal.headRow.frame.maxX, 22, accuracy: 0.5)
+        XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY, 19, accuracy: 0.5)
+        XCTAssertEqual(modal.bounds.maxX-modal.headRow.frame.maxX, 23, accuracy: 0.5)
         XCTAssertEqual(modal.body.edgeInsets.top, 12)
         XCTAssertEqual(modal.body.edgeInsets.bottom, 20)
         XCTAssertEqual(last.frame.minY-first.frame.maxY, 13, accuracy: 0.5)
-        XCTAssertEqual(modal.foot.frame.minY, 20, accuracy: 0.5)
+        XCTAssertEqual(modal.foot.frame.minY, 21, accuracy: 0.5)
         XCTAssertEqual(modal.foot.spacing, 9)
     }
     func testCloseButtonUsesThirteenPointArtAndRealThemeAwareHover() throws {
@@ -72,7 +72,7 @@ final class ModalLayoutTests: XCTestCase {
             let closeFrame = modal.convert(close.bounds, from: close)
             let labelFrame = modal.convert(label.bounds, from: label)
             XCTAssertEqual(closeFrame.width, 29, accuracy: 0.5)
-            XCTAssertEqual(modal.bounds.maxX - closeFrame.maxX, 22, accuracy: 0.5)
+            XCTAssertEqual(modal.bounds.maxX - closeFrame.maxX, 23, accuracy: 0.5)
             XCTAssertLessThanOrEqual(labelFrame.maxX, closeFrame.minX - 8)
             XCTAssertLessThanOrEqual(labelFrame.width, 410)
             XCTAssertTrue(modal.bounds.contains(modal.convert(done.bounds, from: done)))

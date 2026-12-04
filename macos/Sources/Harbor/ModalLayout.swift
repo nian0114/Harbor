@@ -3,6 +3,7 @@ import HarborKit
 
 /// Effective desktop .modal geometry; native windows keep their own shadow.
 enum ModalLayout {
+    static let borderWidth: CGFloat = 1
     static let width: CGFloat = 520
     static let headerTop: CGFloat = 18
     static let horizontal: CGFloat = 22

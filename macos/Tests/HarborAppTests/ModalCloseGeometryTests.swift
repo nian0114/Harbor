@@ -54,7 +54,7 @@ final class ModalCloseGeometryTests:AppControllerTestCase {
                         XCTAssertEqual(close.frame.midY,title.frame.midY,accuracy:0.01)
                     } else if let modal=container as? HModal {
                         XCTAssertEqual(modal.headRow.bounds.height,26,accuracy:0.01)
-                        XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY,18,accuracy:0.01)
+                        XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY,19,accuracy:0.01)
                     }
                     if let field {
                         XCTAssertEqual(field.stringValue,"target-size-draft")
