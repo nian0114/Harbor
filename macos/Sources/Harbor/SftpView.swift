@@ -2101,6 +2101,7 @@ final class SftpTable: NSTableView {
     weak var pane: SftpPane?
     override func menu(for event:NSEvent) -> NSMenu? {
         guard let window, event.window === window, !isHiddenOrHasHiddenAncestor else { return nil }
+        VMenuSurface.dismissExisting(in:window)
         let clicked=row(at:convert(event.locationInWindow,from:nil))
         if clicked >= 0 {
             if !selectedRowIndexes.contains(clicked) {
