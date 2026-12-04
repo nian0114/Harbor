@@ -51,7 +51,8 @@ final class SftpTargetPicker {
                 (title, CGFloat(button.isFlipped ? 10 : 30), CGFloat(14), NSFont.Weight.regular, "text"),
                 (subtitle, CGFloat(button.isFlipped ? 28 : 12), CGFloat(14), NSFont.Weight.regular, "text")
             ] {
-                let label = NSTextField(labelWithString: text)
+                let label = InheritingTextField(labelWithString: text)
+                label.usesGrayscaleText = true
                 label.font = .systemFont(ofSize: size, weight: weight)
                 label.hbText = token
                 label.lineBreakMode = .byTruncatingTail
