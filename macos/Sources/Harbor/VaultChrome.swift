@@ -603,11 +603,7 @@ func vCodeBox(_ text: String, trailing: NSView? = nil) -> NSView {
     v.isCode = true
     // Match the CSS public font fallback. AppKit's system UI monospace has
     // a wider advance and breaks a long fingerprint earlier than the browser.
-    let codeFont = NSFont(name: "SFMono-Regular", size: 12.5)
-        ?? NSFont(name: "SF Mono", size: 12.5)
-        ?? NSFont(name: "Menlo", size: 12.5)
-        ?? .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-    let l = vWrappedLabel(text, font: codeFont, token: "text", breakMode: .byCharWrapping)
+    let l = vWrappedLabel(text, font: vCodeFont(), token: "text", breakMode: .byCharWrapping)
     l.usesGrayscaleText = true
     l.isSelectable = true
     l.translatesAutoresizingMaskIntoConstraints = false
