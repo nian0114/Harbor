@@ -3,7 +3,7 @@ import CoreText
 import HarborKit
 
 /// Resolve public CJK fallback runs while preserving the declared Latin face.
-/// Only calibrated panel/banner/tag callers opt in; ordinary native text is unchanged.
+/// Only calibrated UI callers opt in; ordinary native text is unchanged.
 func vSystemText(_ value:String,font:NSFont,fallbackFont:NSFont,lineHeight:CGFloat? = nil,
                  breakMode:NSLineBreakMode = .byWordWrapping)->NSAttributedString {
     let text=NSMutableAttributedString(string:value,attributes:[.font:font])
