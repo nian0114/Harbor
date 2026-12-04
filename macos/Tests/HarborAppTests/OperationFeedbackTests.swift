@@ -133,6 +133,46 @@ final class OperationFeedbackTests: XCTestCase {
         OperationFeedback.dismissAll(in: window)
         XCTAssertEqual(second, 1)
     }
+    func testSheetDismissalImmediatelyRemovesItsCardsAndKeepsParentFeedback() throws {
+        window.alphaValue=0;window.orderBack(nil)
+        for accepted in [false,true] {
+            let modal=HModal(title:"Fixture")
+            var completions=0,dismissals=0,actions=0
+            modal.present(kind:"feedback-fixture",in:window) { _ in completions += 1 }
+            let sheet=try XCTUnwrap(window.attachedSheet);sheet.alphaValue=0
+            let parentCard=SftpToast(text:"Parent information",clock:{self.now})
+            let card=SftpToast(text:"Sheet information",action:"Undo",onAction:{actions += 1},
+                onDismiss:{ dismissals += 1;modal.dismiss(false) },clock:{self.now})
+            OperationFeedback.show(parentCard,from:source);OperationFeedback.show(card,from:modal)
+            XCTAssertTrue(card.window === sheet);XCTAssertTrue(parentCard.window === window)
+            modal.dismiss(accepted)
+            XCTAssertEqual(card.phase,.removed)
+            XCTAssertNil(card.superview)
+            XCTAssertEqual(dismissals,1)
+            XCTAssertEqual(completions,1)
+            card.actionButton?.performClick(nil)
+            XCTAssertEqual(actions,0,"A retained callback from a closed sheet must not execute")
+            XCTAssertEqual(parentCard.phase,.visible);XCTAssertNotNil(parentCard.superview)
+            parentCard.dismiss()
+            let deadline=Date(timeIntervalSinceNow:2)
+            while sheet.sheetParent != nil && Date()<deadline { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01)) }
+            XCTAssertNil(sheet.sheetParent)
+        }
+    }
+    func testPreventedSheetDismissalRetainsItsFeedbackUntilDismissalIsAllowed() throws {
+        window.alphaValue=0;window.orderBack(nil)
+        let modal=HModal(title:"Fixture");modal.permitsDismissal={ $0 }
+        modal.present(kind:"feedback-fixture",in:window) { _ in }
+        let sheet=try XCTUnwrap(window.attachedSheet);sheet.alphaValue=0
+        var dismissals=0
+        let card=SftpToast(text:"Sheet information",onDismiss:{dismissals += 1},clock:{self.now})
+        OperationFeedback.show(card,from:modal)
+        modal.dismiss(false)
+        XCTAssertEqual(card.phase,.visible);XCTAssertNotNil(card.superview)
+        XCTAssertTrue(sheet.sheetParent === window);XCTAssertEqual(dismissals,0)
+        modal.dismiss(true)
+        XCTAssertEqual(card.phase,.removed);XCTAssertNil(card.superview);XCTAssertEqual(dismissals,1)
+    }
     func testExportReportsOnlyTheActualFileWriteResult() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hb-export-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -773,6 +773,8 @@ final class HModal: NSView {
         dismissed = true
         afterClose = afterDismiss
         if let s = sheetWin {
+            // endSheet hides the window without a willClose notification.
+            OperationFeedback.dismissAll(in:s)
             DialogRegistry.shared.untrack(s)
             if let p = parentWin {
                 p.endSheet(s)
