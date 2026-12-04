@@ -52,13 +52,67 @@ final class SftpFilterMenuTests: XCTestCase {
                 XCTAssertEqual(rect.minX, 16, accuracy: 0.5)
                 XCTAssertEqual(pane.bounds.maxX - rect.maxX, 16, accuracy: 0.5)
                 XCTAssertNotNil(field.currentEditor())
-                view.panes[side].devFilter("notes"); settle(view)
+                view.panes[side].devFilter("notes")
+                settle(view) { view.panes[side].shown.map(\.name) == ["notes.md"] }
                 XCTAssertEqual(view.panes[side].shown.map(\.name), ["notes.md"])
                 toggle.performClick(nil); settle(view)
                 XCTAssertNil(field.currentEditor())
-                XCTAssertEqual(field.stringValue, "")
-                XCTAssertEqual(view.panes[side].shown.count, 2)
+                XCTAssertEqual(field.stringValue, "notes")
+                XCTAssertEqual(view.panes[side].shown.map(\.name), ["notes.md"])
                 XCTAssertFalse(window.firstResponder === field)
+            }
+        }
+    }
+
+    func testCollapsingFileFilterKeepsQuerySelectionAndOtherPaneIndependent() throws {
+        try withBrowser { view, window, directory in
+            for side in 0...1 {
+                let pane = view.panes[side], other = view.panes[side ^ 1]
+                let field = try control("sftp-filterfield-\(side)", in: view, as: NSTextField.self)
+                let toggle = try control("sftp-filter-\(side)", in: view, as: NSButton.self)
+                let otherField = try control("sftp-filterfield-\(side ^ 1)", in: view, as: NSTextField.self)
+                other.devFilter("other"); settle(view) { other.shown.map(\.name) == ["other.txt"] }
+                other.devSelect([0])
+                pane.devFilter("notes"); settle(view) { pane.shown.map(\.name) == ["notes.md"] }
+                pane.devSelect([0])
+                let cwd = pane.cwd
+                toggle.performClick(nil); settle(view)
+                XCTAssertTrue(field.isHiddenOrHasHiddenAncestor)
+                XCTAssertNil(field.currentEditor())
+                XCTAssertEqual(field.stringValue, "notes")
+                XCTAssertEqual(pane.shown.map(\.name), ["notes.md"])
+                XCTAssertEqual(pane.selItems().map(\.name), ["notes.md"])
+                let added = directory.appendingPathComponent("notes-new.md")
+                try Data().write(to: added)
+                defer { try? FileManager.default.removeItem(at: added) }
+                pane.actRefresh(); settle(view) { pane.shown.count == 2 }
+                XCTAssertEqual(Set(pane.shown.map(\.name)), Set(["notes.md", "notes-new.md"]))
+                XCTAssertEqual(pane.selItems().map(\.name), ["notes.md"])
+                try FileManager.default.removeItem(at: added)
+                pane.actRefresh(); settle(view) { pane.shown.map(\.name) == ["notes.md"] }
+                toggle.performClick(nil); settle(view)
+                XCTAssertFalse(field.isHiddenOrHasHiddenAncestor)
+                let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+                XCTAssertTrue(window.firstResponder === editor)
+                XCTAssertEqual(editor.string, "notes")
+                editor.selectAll(nil); editor.insertText("missing", replacementRange: editor.selectedRange())
+                settle(view) { pane.shown.isEmpty }
+                XCTAssertEqual(field.stringValue, "missing")
+                XCTAssertTrue(pane.shown.isEmpty)
+                toggle.performClick(nil); settle(view)
+                XCTAssertEqual(field.stringValue, "missing")
+                XCTAssertTrue(pane.shown.isEmpty)
+                toggle.performClick(nil); settle(view)
+                let reopened = try XCTUnwrap(field.currentEditor() as? NSTextView)
+                reopened.selectAll(nil); reopened.insertText("", replacementRange: reopened.selectedRange())
+                settle(view) { pane.shown.count == 2 }
+                XCTAssertEqual(pane.shown.count, 2)
+                XCTAssertTrue(pane.selItems().isEmpty)
+                XCTAssertEqual(pane.cwd, cwd)
+                XCTAssertEqual(otherField.stringValue, "other")
+                XCTAssertEqual(other.shown.map(\.name), ["other.txt"])
+                XCTAssertEqual(other.selItems().map(\.name), ["other.txt"])
+                toggle.performClick(nil); settle(view)
             }
         }
     }

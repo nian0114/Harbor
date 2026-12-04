@@ -1310,7 +1310,6 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let on = filterRow.isHidden
         setFilterVisible(on)
         if on { container.window?.makeFirstResponder(filterEntry) }
-        else { filterEntry.stringValue = ""; filterChanged() }
     }
     private func setFilterVisible(_ visible: Bool) {
         if !visible, isFilterFocused { container.window?.makeFirstResponder(table) }
