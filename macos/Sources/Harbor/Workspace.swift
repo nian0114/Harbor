@@ -24,7 +24,7 @@ private final class WsSplitView: NSSplitView {
     var reset: (() -> Void)?
     private var hovering = false, dragging = false
     private var dividerTracking: NSTrackingArea?
-    private lazy var colorMotion = ControlColorMotion(in:self,duration:0.16)
+    private lazy var colorMotion = ControlColorMotion(in:self,duration:0.16,reducedMotion:.preserve)
     override init(frame:NSRect) {
         super.init(frame:frame); wantsLayer = true
         toolTip = L("拖动调整分屏比例 · 双击恢复 50%")
@@ -156,7 +156,7 @@ final class WorkspacePaneView: NSView {
         actionsVisible = visible; pendingActionsHide?.cancel(); pendingActionsHide = nil
         gateActions(visible)
         if visible { group.isHidden = false }
-        let animate = window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !ViewEntrance.reduceMotion
+        let animate = window?.isVisible == true && !isHiddenOrHasHiddenAncestor
         if let layer = group.layer {
             let alpha = layer.presentation()?.opacity ?? layer.opacity
             let transform = layer.presentation()?.transform ?? layer.transform
@@ -169,7 +169,7 @@ final class WorkspacePaneView: NSView {
                 let movement = CABasicAnimation(keyPath:"transform"); movement.fromValue = transform; movement.toValue = layer.transform
                 let transition = CAAnimationGroup(); transition.animations = [fade,movement]; transition.duration = 0.16
                 transition.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
-                ViewEntrance.add(transition,to:layer,key:"harbor-actions",owner:self)
+                ViewEntrance.add(transition,to:layer,key:"harbor-actions",owner:self,reducedMotion:.preserve)
             } else { layer.removeAnimation(forKey:"harbor-actions") }
         }
         if !visible {

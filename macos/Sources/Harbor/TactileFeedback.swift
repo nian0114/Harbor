@@ -51,7 +51,7 @@ final class TactileFeedback {
         monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseUp,.leftMouseDragged,.mouseMoved,.mouseEntered,.mouseExited,.keyDown,.keyUp]) { event in
             observe(event); return event
         }
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { _ in if ViewEntrance.reduceMotion { snapAll() } })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { _ in if ViewEntrance.reduceMotion { snapAll(preservingReducedMotion:true) } })
         for name in [NSWindow.willCloseNotification,NSWindow.didResignKeyNotification,NSWindow.didUpdateNotification] {
             observers.append(NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { note in
                 for feedback in live.allObjects {
@@ -118,8 +118,10 @@ final class TactileFeedback {
         if let view = armed { forView(view)?.update(hovered:hoveredView === view,pressed:false) }
         armed = nil
     }
-    static func snapAll() {
-        for feedback in live.allObjects { if let layer = feedback.owner?.layer { for key in layer.animationKeys() ?? [] where key.hasPrefix("harbor-tactile") { layer.removeAnimation(forKey:key) } } }
+    static func snapAll(preservingReducedMotion:Bool = false) {
+        for feedback in live.allObjects where !preservingReducedMotion || feedback.style != .paneAction {
+            if let layer = feedback.owner?.layer { for key in layer.animationKeys() ?? [] where key.hasPrefix("harbor-tactile") { layer.removeAnimation(forKey:key) } }
+        }
     }
     static func finishAll() {
         release(); hoveredView = nil; keyView = nil
@@ -157,8 +159,8 @@ final class TactileFeedback {
         motion.duration = pressed ? style.pressDuration : style.releaseDuration
         motion.timingFunction = style == .tabAction || style == .paneAction ? CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
             : pressed ? CAMediaTimingFunction(controlPoints:0.2,0,0.4,1) : CAMediaTimingFunction(controlPoints:0.34,style.isCard || style == .row ? 1.36 : 1.42,0.64,1)
-        if ViewEntrance.reduceMotion { layer.removeAnimation(forKey:"harbor-tactile-transform") }
-        else { ViewEntrance.add(motion,to:layer,key:"harbor-tactile-transform") }
+        if ViewEntrance.reduceMotion && style != .paneAction { layer.removeAnimation(forKey:"harbor-tactile-transform") }
+        else { ViewEntrance.add(motion,to:layer,key:"harbor-tactile-transform",owner:owner,reducedMotion:style == .paneAction ? .preserve:.suppress) }
         CATransaction.commit()
     }
     func animateAppearanceAfterEvent() {

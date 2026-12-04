@@ -57,7 +57,7 @@ final class PaneDetachTitlebarTests:XCTestCase {
         XCTAssertEqual(chrome.displayedDropColors[1].alphaComponent,0);XCTAssertEqual(chrome.displayedDropColors[2].alphaComponent,0)
         strip.removeFromSuperview();XCTAssertEqual(strip.layer?.backgroundColor,Theme.c("titlebar").color.cgColor)
     }
-    func testEntryInterpolatesFor150msButExitRestoresImmediatelyAndReduceMotionFinishes() {
+    func testEntryInterpolatesFor150msAndReducedMotionKeepsItWhileExitRestoresImmediately() {
         let old=Theme.appThemeID,mode=Theme.mode,reduced=ViewEntrance.devReduceMotion
         defer { Theme.appThemeID=old;Theme.mode=mode;Theme.reapply();ViewEntrance.devReduceMotion=reduced }
         Theme.appThemeID="harbor-light";Theme.mode = .light;ViewEntrance.devReduceMotion=false
@@ -72,7 +72,9 @@ final class PaneDetachTitlebarTests:XCTestCase {
         chrome.setPaneDropActive(true);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.17))
         XCTAssertEqual(chrome.displayedDropColors[1].alphaComponent,1)
         chrome.setPaneDropActive(false);chrome.setPaneDropActive(true);ViewEntrance.devReduceMotion=true
-        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.025));XCTAssertEqual(chrome.displayedDropColors[1].alphaComponent,1)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.025))
+        XCTAssertGreaterThan(chrome.displayedDropColors[1].alphaComponent,0);XCTAssertLessThan(chrome.displayedDropColors[1].alphaComponent,1)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.16));XCTAssertEqual(chrome.displayedDropColors[1].alphaComponent,1)
         XCTAssertEqual(chrome.frame,frame);XCTAssertEqual(chrome.alphaValue,1)
         XCTAssertTrue(chrome.layer?.animationKeys()?.isEmpty ?? true)
     }

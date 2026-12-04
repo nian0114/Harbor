@@ -102,7 +102,7 @@ final class WorkspaceStatusButtonTests:XCTestCase {
         override var isVisible:Bool { simulatedVisible }
         var desktopVisible:Bool { super.isVisible }
     }
-    func testColorReversalHideDetachAndReducedMotionClearTimersWithoutShowingAWindow() throws {
+    func testColorReversalAndReducedMotionKeepTransitionsButHideDetachStillClearTimers() throws {
         let old=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=false;defer { ViewEntrance.devReduceMotion=old }
         let button=WorkspaceStatusButton(L("键盘广播：关"),icon:"broadcast",kind:.broadcast,target:nil,action:#selector(NSObject.description))
         let canvas=NSView(frame:NSRect(x:0,y:0,width:150,height:50)),window=MotionWindow(contentRect:canvas.bounds,styleMask:.borderless,backing:.buffered,defer:false)
@@ -125,7 +125,8 @@ final class WorkspaceStatusButtonTests:XCTestCase {
         button.removeFromSuperview();XCTAssertFalse(button.isColorAnimating)
         canvas.addSubview(button);button.isOn=true;XCTAssertTrue(button.isColorAnimating)
         ViewEntrance.devReduceMotion=true;button.isOn=false
-        XCTAssertFalse(button.isColorAnimating)
+        XCTAssertTrue(button.isColorAnimating)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18));XCTAssertFalse(button.isColorAnimating)
         XCTAssertEqual(button.layer?.backgroundColor,TermTheme.for("harbor").line.color.cgColor)
         XCTAssertFalse(window.desktopVisible)
     }

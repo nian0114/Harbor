@@ -8,7 +8,7 @@ final class InheritedTextMotion {
     private var target: Theme.RGBA
     init(in root: NSView, initial: Theme.RGBA) {
         target = initial
-        motion = ControlColorMotion(in: root,duration: 0.18)
+        motion = ControlColorMotion(in: root,duration: 0.18,reducedMotion:.preserve)
         motion.onUpdate = { [weak self] in self?.publish() }
         motion.set([initial.color],animated: false)
     }

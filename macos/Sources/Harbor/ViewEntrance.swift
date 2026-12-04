@@ -5,7 +5,7 @@ import QuartzCore
 enum ViewEntrance {
     enum ReducedMotionPolicy { case suppress, preserve }
     #if DEBUG
-    static var devReduceMotion = false { didSet { if reduceMotion { finishAll(preservingReducedMotion:true); TactileFeedback.snapAll() } } }
+    static var devReduceMotion = false { didSet { if reduceMotion { finishAll(preservingReducedMotion:true); TactileFeedback.snapAll(preservingReducedMotion:true) } } }
     #endif
     static var reduceMotion: Bool {
         #if DEBUG
