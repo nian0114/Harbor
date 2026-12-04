@@ -7,8 +7,9 @@ enum ModalLayout {
     static let headerTop: CGFloat = 18
     static let horizontal: CGFloat = 22
     static let headerBottom: CGFloat = 6
-    static let closeSize = NSSize(width: 29, height: 27)
-    static let headerHeight: CGFloat = 51 // 18 + 27 + 6
+    // The HTML button's Arial16 normal line is18pt, plus4pt padding per side.
+    static let closeSize = NSSize(width: 29, height: 26)
+    static let headerHeight: CGFloat = headerTop + closeSize.height + headerBottom
     static let footerHeight: CGFloat = 52 // 32 + 20
     static let bodySpacing: CGFloat = 13
     static let bodyInsets = NSEdgeInsets(top: 12, left: 22, bottom: 20, right: 22)
@@ -53,6 +54,14 @@ class ModalWindow: NSWindow {
     }
 }
 
+private final class ModalCloseCell:NSButtonCell {
+    override func imageRect(forBounds bounds:NSRect)->NSRect {
+        // Arial16's18px inline line box and SVG vertical-align:-2 place
+        // the13px art7px below the top, inside the4px vertical padding.
+        NSRect(x:bounds.midX-6.5,y:controlView?.isFlipped == true ? bounds.minY+7:bounds.maxY-20,width:13,height:13)
+    }
+}
+
 final class ModalCloseButton: NSButton {
     private var hovered = false
     private lazy var colorMotion:ControlColorMotion = {
@@ -63,6 +72,12 @@ final class ModalCloseButton: NSButton {
     var displayedColors:[NSColor] { colorMotion.colors }
     init(target: AnyObject?, action: Selector?) {
         super.init(frame: NSRect(origin: .zero, size: ModalLayout.closeSize))
+        let measured=ModalCloseCell(textCell:"")
+        if let previous=cell as? NSButtonCell {
+            measured.bezelStyle=previous.bezelStyle;measured.highlightsBy=previous.highlightsBy
+            measured.showsStateBy=previous.showsStateBy;measured.imageScaling=previous.imageScaling
+        }
+        cell=measured
         self.target = target; self.action = action
         title = ""; isBordered = false; imagePosition = .imageOnly
         image = hbIcon("x", size: 13, tint: Theme.dyn("text3"))

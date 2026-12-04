@@ -216,7 +216,7 @@ final class HostDrawer: NSView {
     override func layout() {
         super.layout()
         let w=bounds.width
-        close.frame.origin=NSPoint(x: w-22-ModalLayout.closeSize.width,y: 18)
+        close.frame.origin=NSPoint(x: w-22-ModalLayout.closeSize.width,y: 18+(32-ModalLayout.closeSize.height)/2)
         titleLabel.frame=NSRect(x: 64,y: 24,width: max(0,close.frame.minX-12-64),height: 20)
         let footerHeight=(footButtons.map { $0.paddedContentSize.height }.max() ?? 34)+35
         foot.frame=NSRect(x: 0,y: bounds.height-footerHeight,width: w,height: footerHeight)
