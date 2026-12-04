@@ -155,18 +155,9 @@ final class NotifyPanel: NSView {
         rows.removeAll()
         let items = center.items
         if items.isEmpty {
-            let wrap = VFlippedStack()
-            wrap.orientation = .vertical; wrap.spacing = 0; wrap.alignment = .centerX
-            wrap.edgeInsets = NSEdgeInsets(top: 26, left: 26, bottom: 26, right: 26)
-            let e = NSTextField(labelWithString: L("暂无通知"))
-            e.font = .systemFont(ofSize: 12.5)
-            e.hbText = "text3"
-            let sub = vWrappedLabel(L("会话完成提醒会出现在这里（FR-13）"),
-                font: .systemFont(ofSize: 11.5), token: "text3", alignment: .center)
-            wrap.addArrangedSubview(e); wrap.addArrangedSubview(sub)
-            sub.widthAnchor.constraint(equalTo: wrap.widthAnchor, constant: -52).isActive = true
-            appendRow(wrap)
+            appendRow(NotificationEmptyContent())
         }
+
         for n in items {
             let r = NotifRow(item: n)
             r.isCurrent = { [weak self, weak r] in
@@ -197,6 +188,8 @@ final class NotifyPanel: NSView {
             let height: CGFloat
             if let item = row as? NotifRow {
                 height = item.prepareForWidth(contentWidth)
+            } else if let empty = row as? NotificationEmptyContent {
+                height = empty.height(for: contentWidth)
             } else {
                 row.frame.size.width = contentWidth
                 row.layoutSubtreeIfNeeded()
