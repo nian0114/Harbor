@@ -1,5 +1,32 @@
 import AppKit
+import CoreText
 import HarborKit
+
+/// Resolve public CJK fallback runs while preserving the declared Latin face.
+/// Only calibrated panel/banner callers opt in; ordinary native text is unchanged.
+func vSystemText(_ value:String,font:NSFont,fallbackFont:NSFont,lineHeight:CGFloat? = nil,
+                 breakMode:NSLineBreakMode = .byWordWrapping)->NSAttributedString {
+    let text=NSMutableAttributedString(string:value,attributes:[.font:font])
+    var offset=0
+    for character in value {
+        let part=String(character),length=part.utf16.count
+        if part.unicodeScalars.contains(where:{
+            (0x3400...0x9fff).contains($0.value) || (0xf900...0xfaff).contains($0.value)
+                || (0x3000...0x303f).contains($0.value) || (0xff00...0xff60).contains($0.value)
+                || (0x20000...0x2ebef).contains($0.value)
+        }) { text.addAttribute(.font,value:fallbackFont,range:NSRange(location:offset,length:length)) }
+        offset+=length
+    }
+    let line=CTLineCreateWithAttributedString(text)
+    var ascent:CGFloat=0,descent:CGFloat=0
+    CTLineGetTypographicBounds(line,&ascent,&descent,nil)
+    let paragraph=NSMutableParagraphStyle()
+    paragraph.lineBreakMode=breakMode
+    paragraph.minimumLineHeight=lineHeight ?? (ascent.rounded()+descent.rounded())
+    paragraph.maximumLineHeight=paragraph.minimumLineHeight
+    text.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:text.length))
+    return text
+}
 
 /// Keep AppKit's multiline intrinsic height tied to the real text width after
 /// Auto Layout or a window resize, rather than an unrelated fixed wrap width.
