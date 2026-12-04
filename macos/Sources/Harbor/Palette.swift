@@ -68,6 +68,7 @@ final class Palette: NSView, NSTextFieldDelegate {
     private var items: [PalItem] = []
     private var sel = 0
     private var previousFocus: FocusBookmark?
+    private var viewportObserver: NSObjectProtocol?
 
     override init(frame f: NSRect) {
         super.init(frame: f)
@@ -125,7 +126,9 @@ final class Palette: NSView, NSTextFieldDelegate {
         listHost.widthAnchor.constraint(equalTo: listScroll.contentView.widthAnchor).isActive = true
         listScroll.setAccessibilityIdentifier("palette-list")
         listHeight = listScroll.heightAnchor.constraint(equalToConstant: 340)
-        listHeight.priority = .defaultHigh
+        // The list's preferred height must yield to AppKit's window-size stay
+        // priority (500); opening the overlay must not enlarge a short window.
+        listHeight.priority = NSLayoutConstraint.Priority(rawValue: 499)
         surface.addSubview(row); surface.addSubview(listScroll)
         NSLayoutConstraint.activate([
             surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 1),
@@ -167,8 +170,14 @@ final class Palette: NSView, NSTextFieldDelegate {
         let preferredWidth = panel.widthAnchor.constraint(equalToConstant: 560)
         preferredWidth.priority = .defaultHigh
         preferredWidth.isActive = true
+        listScroll.contentView.postsFrameChangedNotifications = true
+        viewportObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+            object: listScroll.contentView, queue: .main) { [weak self] _ in
+                self?.revealSelectedRow()
+            }
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { if let viewportObserver { NotificationCenter.default.removeObserver(viewportObserver) } }
 
     // ---- 收集条目（每次 rebuild 重取，数据量小） ----
     private func collect() -> [PalItem] {
@@ -305,6 +314,10 @@ final class Palette: NSView, NSTextFieldDelegate {
         sel = index
         for (i, row) in rows.enumerated() { row.selected = i == sel }
         if reveal { rows[index].scrollToVisible(rows[index].bounds) }
+    }
+    private func revealSelectedRow() {
+        guard rows.indices.contains(sel), !rows[sel].visibleRect.contains(rows[sel].bounds) else { return }
+        rows[sel].scrollToVisible(rows[sel].bounds)
     }
     private func animateEntry() {
         ViewEntrance.show(panel,duration:0.18,offset:-10,scale:0.98,key:"harbor-palette-entry")
