@@ -11,6 +11,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     let workspaceDragCursor = WorkspaceDragCursor()
     var hasWorkspaceDragFeedback:Bool { paneDragFeedback.isActive || tabDragGhost.superview != nil || workspaceDragCursor.isActive }
     var dockCancelled = false
+    var paneDropCovered = false
     let vaultTab = VaultTab()
     let sftpTab = SFTPTab()
     let content = NSView()

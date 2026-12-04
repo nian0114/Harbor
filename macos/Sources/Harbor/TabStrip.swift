@@ -26,6 +26,7 @@ final class TabStrip: NSView {
     private var dragID: UUID?
     private var dragStart:NSPoint?
     private var dragged = false
+    private var dragPointCovered = false
     private weak var dragTab:TermTab?,dragCell:TabCell?,dragWindow:NSWindow?
     private struct ClosePress {
         weak var cell:TabCell?
@@ -71,7 +72,7 @@ final class TabStrip: NSView {
         if let window = window as? MainWindow,!window.canDragTerminalTab(id) { window.cancelDocking() }
     }
     func cancelDragTracking() {
-        closePress=nil;dragID=nil;dragStart=nil;dragged=false;dragTab=nil;dragCell=nil;dragWindow=nil
+        closePress=nil;dragID=nil;dragStart=nil;dragged=false;dragPointCovered=false;dragTab=nil;dragCell=nil;dragWindow=nil
         setTerminalMergeTarget(nil);setTerminalDragSource(nil)
     }
     private func cancelDrag() {
@@ -258,7 +259,7 @@ final class TabStrip: NSView {
               let root=window.contentView,root.hitTest(root.convert(event.locationInWindow,from:nil)) === cell else { cancelDrag();return }
         if tab.closable {
             dragTab=tab;dragCell=cell;dragWindow=window
-            dragID=tab.id;dragStart=event.locationInWindow;dragged=false
+            dragID=tab.id;dragStart=event.locationInWindow;dragged=false;dragPointCovered=false
         }
         else { onSelect?(index) }
     }
@@ -354,12 +355,15 @@ final class TabStrip: NSView {
         guard event.type == .leftMouseDragged,let from=dragIndex(for:event) else { cancelDrag();return }
         if let start=dragStart, hypot(event.locationInWindow.x-start.x,event.locationInWindow.y-start.y) < 10, !dragged { return }
         dragged=true
+        dragPointCovered = (window as? MainWindow)?.isDockPointCovered(event.locationInWindow) == true
         if (window as? MainWindow)?.dragTerminalTab(id,event:event,ended:false) == true { return }
+        if dragPointCovered { return }
         let point = convert(event.locationInWindow, from: nil), g = geometry
         if point.x < g.viewport.minX+18 { scrollOffset = max(0, scrollOffset-14) }
         else if point.x > g.viewport.maxX-18 { scrollOffset = min(g.maximumOffset, scrollOffset+14) }
         needsLayout = true
-        if let to = geometry.hit(point), to != from, tabs[to].closable { onReorder?(from,to) }
+        if let target=tabAt(event.locationInWindow),let to=tabs.firstIndex(where:{ $0 === target }),
+           to != from,target.closable { onReorder?(from,to) }
     }
     override func mouseUp(with event: NSEvent) {
         endPress(from:nil,event:event)
@@ -367,16 +371,24 @@ final class TabStrip: NSView {
     private func finishDrag(with event:NSEvent) {
         guard dragID != nil else { return }
         guard event.type == .leftMouseUp,dragIndex(for:event) != nil else { cancelDrag();return }
+        if dragged && (dragPointCovered || (window as? MainWindow)?.isDockPointCovered(event.locationInWindow) == true) {
+            cancelDrag();return
+        }
         if let id=dragID {
             if dragged {
                 if (window as? MainWindow)?.dragTerminalTab(id,event:event,ended:true) != true { select(id) }
             }
             else { select(id) }
         }
-        dragID=nil;dragStart=nil;dragged=false;dragTab=nil;dragCell=nil;dragWindow=nil
+        dragID=nil;dragStart=nil;dragged=false;dragPointCovered=false;dragTab=nil;dragCell=nil;dragWindow=nil
     }
     func tabAt(_ windowPoint:NSPoint) -> TermTab? {
-        guard let index=geometry.hit(convert(windowPoint,from:nil)) else { return nil }; return tabs[index]
+        guard let window,window.attachedSheet == nil,!isHiddenOrHasHiddenAncestor,
+              let index=geometry.hit(convert(windowPoint,from:nil)),let cell=cells[tabs[index].id],
+              cell.isEnabled,!cell.isHiddenOrHasHiddenAncestor,
+              let hit=WindowOverlay.hit(in:window,at:windowPoint),
+              hit === cell || hit.isDescendant(of:cell) else { return nil }
+        return tabs[index]
     }
     func rectForTab(_ id:UUID) -> NSRect? {
         guard let index=tabs.firstIndex(where: { $0.id == id }) else { return nil }; return convert(geometry.rects[index],to:nil)

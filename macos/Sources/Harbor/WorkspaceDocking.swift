@@ -2,6 +2,15 @@ import AppKit
 import HarborKit
 
 extension MainWindow {
+    /// Drag guides and transparent overlay gaps pass through normal root hit testing.
+    /// Only the actual covered point blocks docking, not every point in a host's frame.
+    func isDockPointCovered(_ point:NSPoint) -> Bool {
+        if attachedSheet != nil { return true }
+        guard let hit=WindowOverlay.hit(in:self,at:point),let root=contentView else { return false }
+        if hit === root || hit === content || hit.isDescendant(of:content) { return false }
+        if let chrome=strip.superview as? WindowChromeBar,hit === chrome || hit.isDescendant(of:chrome) { return false }
+        return true
+    }
     static func dockZone(point:NSPoint,rect:NSRect,center:Bool) -> WsModel.Dock {
         let x=(point.x-rect.minX)/max(1,rect.width), y=(point.y-rect.minY)/max(1,rect.height)
         if center && x > 0.28 && x < 0.72 && y > 0.28 && y < 0.72 { return .center }
@@ -16,26 +25,34 @@ extension MainWindow {
     func beginPaneDrag(from workspace:Workspace,id:UUID) {
         guard workspace.paneCount>1,tabs.contains(where:{ ($0 as? WsTab)?.ws === workspace }),
               let source = workspace.pages[id]?.view.superview as? WorkspacePaneView else { return }
+        paneDropCovered = false
         paneDragFeedback.begin(source:source);workspaceDragCursor.begin(in:self);dockCancelled = false
     }
     func cancelDocking() {
-        dockCancelled = true;workspaceDragCursor.clear();paneDragFeedback.clear();tabDragGhost.removeFromSuperview()
+        dockCancelled = true;paneDropCovered = false;workspaceDragCursor.clear();paneDragFeedback.clear();tabDragGhost.removeFromSuperview()
         (strip.superview as? WindowChromeBar)?.setPaneDropActive(false)
         strip.cancelDragTracking();dockPreview.removeFromSuperview()
     }
 
     func dragPane(from workspace:Workspace,id:UUID,event:NSEvent,ended:Bool) {
         let chrome = strip.superview as? WindowChromeBar
-        defer { if ended { workspaceDragCursor.clear();chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false } }
+        defer { if ended { workspaceDragCursor.clear();chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();dockCancelled = false;paneDropCovered = false } }
         guard !dockCancelled, workspace.paneCount > 1,
               tabs.contains(where: { ($0 as? WsTab)?.ws === workspace }),let leaf = workspace.pages[id] else {
             workspaceDragCursor.clear();chrome?.setPaneDropActive(false);paneDragFeedback.clear();dockPreview.removeFromSuperview();return
         }
         if !ended { workspaceDragCursor.update() }
         let point=event.locationInWindow,detachReady = chrome?.acceptsPaneDetach(at:event.locationInWindow) == true
-        if !ended { chrome?.setPaneDropActive(detachReady) }
+        // The prototype evaluates the detach strip before body hit testing.
+        // A covered last move must not become a body drop just because its menu closed before mouse-up.
+        let covered = attachedSheet != nil || (!detachReady && isDockPointCovered(point))
+        let blocked = covered || (ended && paneDropCovered)
+        if !ended { paneDropCovered = covered }
+        if !ended { chrome?.setPaneDropActive(detachReady && !blocked) }
         var hint = WorkspaceDragGhost.Hint.move
-        if detachReady {
+        if blocked {
+            dockPreview.removeFromSuperview()
+        } else if detachReady {
             dockPreview.removeFromSuperview()
             if ended { detachPane(from:workspace,id:id) } else { hint = .detach }
         } else if let (target,rect)=workspace.paneAt(point), target != id {
@@ -56,7 +73,7 @@ extension MainWindow {
         guard let source = tabs.first(where:{ $0.id == id }) as? WsTab else { return false }
         return !source.ws.isWorkspace && source.ws.focusedLeaf?.session != nil && tabs.contains(where:{ $0.id != id && $0 is WsTab })
     }
-    /// True consumes a valid merge target; false leaves ordinary tab reorder available.
+    /// True consumes a merge target or a covered point; false leaves ordinary tab reorder available.
     func dragTerminalTab(_ id:UUID,event:NSEvent,ended:Bool) -> Bool {
         defer { if ended { workspaceDragCursor.clear();strip.setTerminalMergeTarget(nil);strip.setTerminalDragSource(nil);tabDragGhost.removeFromSuperview();dockPreview.removeFromSuperview();dockCancelled = false } }
         guard !dockCancelled,canDragTerminalTab(id),let source=tabs.first(where: { $0.id == id }) as? WsTab else {
@@ -71,6 +88,9 @@ extension MainWindow {
                 tabDragGhost.setContent(title:source.title,hint:hint)
                 tabDragGhost.present(in:root,at:root.convert(point,from:nil))
             }
+        }
+        if isDockPointCovered(point) {
+            strip.setTerminalMergeTarget(nil);dockPreview.removeFromSuperview();return true
         }
         if let target=strip.tabAt(point),target.id != id,let ws=target as? WsTab,ws.ws.model.canSplit {
             hint = .merge(target.title,workspace:ws.ws.isWorkspace)
