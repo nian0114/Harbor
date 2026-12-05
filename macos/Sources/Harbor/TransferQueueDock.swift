@@ -8,7 +8,9 @@ final class TransferActionButton: NSButton, TactileTarget {
     private(set) var isRetry = false
     private var hovering = false
     private lazy var colors = ControlColorMotion(in:self)
-    override var isEnabled: Bool { didSet { restyle(animated:false) } }
+    override var isEnabled: Bool {
+        didSet { if !isEnabled { hovering = false }; restyle(animated:false) }
+    }
     init(target:AnyObject?,action:Selector) {
         super.init(frame:.zero)
         self.target = target;self.action = action;title = ""
@@ -24,11 +26,21 @@ final class TransferActionButton: NSButton, TactileTarget {
         isRetry = true;title = L("重试");setAccessibilityLabel(L("重试"));toolTip = L("重试")
         needsDisplay = true
     }
-    override func mouseEntered(with event:NSEvent) { hovering = true;restyle(animated:true) }
+    override func mouseEntered(with event:NSEvent) {
+        guard isEnabled else { return }
+        hovering = true; restyle(animated:true)
+    }
     override func mouseExited(with event:NSEvent) { hovering = false;restyle(animated:true) }
+    override func viewDidHide() {
+        super.viewDidHide(); hovering = false; restyle(animated:false)
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovering = false; restyle(animated:false) }
+    }
     private func restyle(animated:Bool) {
         colors.set([hovering && isEnabled ? Theme.btn.color : .clear,
-                    Theme.dyn("text3").withAlphaComponent(isEnabled ? 1 : 0.45)],animated:animated)
+                    Theme.dyn(hovering && isEnabled ? "text" : "text3").withAlphaComponent(isEnabled ? 1 : 0.45)],animated:animated)
     }
     override func draw(_ dirtyRect:NSRect) {
         let palette = colors.colors;guard palette.count == 2 else { return }
