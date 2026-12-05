@@ -78,7 +78,10 @@ static size_t n_hosts(hb_vault *v)
 static const char *luser(void)
 {
     struct passwd *pw = getpwuid(getuid());
-    return pw && pw->pw_name ? pw->pw_name : "user";
+    const char *user = getenv("USER");
+    /* Restricted test sessions may lack a passwd entry; the parser's public
+     * local-user fallback still uses the login environment before "user". */
+    return pw && pw->pw_name ? pw->pw_name : user && *user ? user : "user";
 }
 
 /* ------------------------------ 1. 基础解析 ------------------------------ */
