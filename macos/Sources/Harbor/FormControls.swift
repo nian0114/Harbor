@@ -34,6 +34,20 @@ func makeFormLabel(_ text: String) -> FormFieldLabel {
     return label
 }
 
+/// A label belongs to its input, not to the modal's13pt inter-field stack.
+/// The input is retained so editing, validation and command targets survive.
+func formLabeledGroup(_ title: String, input: NSView) -> VFlippedStack {
+    let group = VFlippedStack()
+    group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
+    let label = makeFormLabel(title)
+    for view in [label as NSView, input] {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        group.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+    }
+    return group
+}
+
 /// Hand-laid forms must place the text alignment box, rather than adding
 /// NSTextField's cell bearings to the field's existing left padding.
 @discardableResult
