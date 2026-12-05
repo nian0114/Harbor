@@ -79,7 +79,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         guard let leaf, let parent = leaf.view.window else { release(); return }
         let host: String
         if let ssh = leaf as? SSHTab {
-            host = ssh.conn.shareHost.isEmpty ? (ssh.onboarding?.host.label ?? ssh.title) : ssh.conn.shareHost
+            host = ssh.hostDisplayName
         } else { host = L("本地") }
         let modal = HModal(title: L("会话监控 · ") + host)
         self.modal = modal
