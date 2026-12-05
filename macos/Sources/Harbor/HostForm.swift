@@ -113,6 +113,21 @@ final class HostForm: NSView, NSTextFieldDelegate {
         makeFormLabel(t)
     }
 
+    private func placeInput(_ input: NSView, height: CGFloat, actions: [(HBtn, CGFloat)]) -> CGFloat {
+        let sizes = actions.map { button, minimumWidth -> NSSize in
+            let size = button.paddedContentSize
+            return NSSize(width: max(minimumWidth, size.width), height: size.height)
+        }
+        let layout = FormActionLayout.layout(width: contentW-pad*2, inputHeight: height, actions: sizes)
+        input.frame = layout.input.offsetBy(dx: pad, dy: y)
+        content.addSubview(input)
+        for ((button, _), rect) in zip(actions, layout.actions) {
+            button.frame = rect.offsetBy(dx: pad, dy: y)
+            content.addSubview(button)
+        }
+        return layout.height
+    }
+
     private func heading(_ t: String) {
         let sep = NSView(frame: NSRect(x: pad, y: y + 2,
                                        width: contentW - pad * 2, height: 1))
@@ -418,19 +433,13 @@ final class HostForm: NSView, NSTextFieldDelegate {
         content.addSubview(keyLabel)
         let keyBox = styleSelect(keyP)
         let keyHeight = keyBox.fittingSize.height
-        keyBox.frame = NSRect(x: pad, y: y, width: w - 136, height: keyHeight)
-        content.addSubview(keyBox)
         let gen = HBtn(L("生成"), style: .gray, sm: true)
         gen.target = self; gen.action = #selector(genKeyInline)
-        gen.frame = NSRect(x: contentW - pad - 128, y: y + (keyHeight-32)/2, width: 60, height: 32)
         gen.setAccessibilityIdentifier("hf-keygen")
-        content.addSubview(gen)
         let imp = HBtn(L("导入"), style: .gray, sm: true)
         imp.target = self; imp.action = #selector(importKeyInline)
-        imp.frame = NSRect(x: contentW - pad - 60, y: y + (keyHeight-32)/2, width: 60, height: 32)
         imp.setAccessibilityIdentifier("hf-keyimport")
-        content.addSubview(imp)
-        y += keyHeight + 12
+        y += placeInput(keyBox, height: keyHeight, actions: [(gen, 60), (imp, 60)]) + 12
         let keyError = NSTextField(labelWithString:"")
         keyError.textColor = Theme.red.color; keyError.font = .systemFont(ofSize:10.5)
         keyError.frame = NSRect(x:pad,y:y,width:w,height:14); keyError.isHidden = !errShown.contains("key")
@@ -442,13 +451,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
         y += layoutFormLabel(idLabel, x: pad, y: y, width: w) + 5
         content.addSubview(idLabel)
         let idBox = styleInput(idFileF, placeholder: "~/.ssh/id_ed25519")
-        idBox.frame = NSRect(x: pad, y: y, width: w - 82, height: 36)
-        content.addSubview(idBox)
         let fb = HBtn(L("选择…"), style: .gray, sm: true)
         fb.target = self; fb.action = #selector(chooseFile)
-        fb.frame = NSRect(x: contentW - pad - 74, y: y + 2, width: 74, height: 32)
-        content.addSubview(fb)
-        y += 48
+        fb.setAccessibilityIdentifier("hf-idfile-choose")
+        y += placeInput(idBox, height: 36, actions: [(fb, 74)]) + 12
     }
 
     private func buildAdvanced() {
@@ -493,14 +499,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
         content.addSubview(viaLabel)
         let viaBox = styleSelect(viaP)
         let viaHeight = viaBox.fittingSize.height
-        viaBox.frame = NSRect(x: pad, y: y, width: w - 134, height: viaHeight)
-        content.addSubview(viaBox)
         fwdBtn.target = self; fwdBtn.action = #selector(genFwd)
         fwdBtn.toolTip = L("创建本机端口 → 此主机端口的本地转发，经所选 SSH 主机")
-        fwdBtn.frame = NSRect(x: contentW - pad - 126, y: y + (viaHeight-32)/2, width: 126, height: 32)
         fwdBtn.setAccessibilityIdentifier("hf-genfwd")
-        content.addSubview(fwdBtn)
-        y += viaHeight + ModalLayout.bodySpacing
+        y += placeInput(viaBox, height: viaHeight, actions: [(fwdBtn, 126)]) + ModalLayout.bodySpacing
 
         // The prototype's <b> is 700; use the shared tactile switch and wrap both
         // text lines to the actual remaining width with a 10pt switch gap.
@@ -549,18 +551,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
             dpwClearB.target = self; dpwClearB.action = #selector(dpwClear)
             dpwClearB.setAccessibilityIdentifier("hf-dpw-clear")
             dpwClearB.isHidden = !hadDsecret || dpwCleared
-            let pwW = dpwClearB.isHidden ? w : (w - 118)
             let pwLabel = makeLabel(L("密码"))
             y += layoutFormLabel(pwLabel, x: pad, y: y, width: w) + 5
             content.addSubview(pwLabel)
             let dpwBox = styleInput(dpwF, placeholder: L("密码（可空，连接时询问）"))
-            dpwBox.frame = NSRect(x: pad, y: y, width: pwW, height: 36)
-            content.addSubview(dpwBox)
-            if !dpwClearB.isHidden {
-                dpwClearB.frame = NSRect(x: contentW - pad - 110, y: y + 2, width: 110, height: 32)
-                content.addSubview(dpwClearB)
-            }
-            y += 48
+            y += placeInput(dpwBox, height: 36, actions: dpwClearB.isHidden ? [] : [(dpwClearB, 110)]) + 12
         }
 
         if selProto == "rdp" {

@@ -7,6 +7,44 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testLocalizedInlineActionsFitAndKeepTheSameInputThroughNarrowReflow() throws {
+        let choice = Lang.appliedChoice, code = Lang.activeCode, table = Lang.table
+        defer { Lang.apply(choice.rawValue, preferredLanguages: [code], enTable: table) }
+        for locale in ["zh", "en"] {
+            Lang.apply(locale == "zh" ? "zh_CN" : "en", enTable: [
+                "生成": "Generate", "导入": "Import", "选择…": "Choose…",
+                "生成配套转发规则": "Create matching forward rules"])
+            for proto in ["ssh", "rdp"] {
+                let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
+                var host = HostRec(id: ""); host.proto = proto; host.address = "127.0.0.1"
+                host.auth = proto == "ssh" ? "key" : "password"
+                form.fill(host); settle(form)
+                let inputID = proto == "ssh" ? "hf-key" : "hf-via"
+                let original = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == inputID })
+                let buttonIDs = proto == "ssh" ? ["hf-keygen", "hf-keyimport"] : ["hf-genfwd"]
+                for width: CGFloat in [520, 320, 520] {
+                    form.setFrameSize(NSSize(width: width, height: 640)); settle(form)
+                    let control = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == inputID })
+                    XCTAssertTrue(control === original)
+                    let input = try XCTUnwrap(control.superview)
+                    for id in buttonIDs {
+                        let button = try XCTUnwrap(descendants(form).compactMap { $0 as? HBtn }
+                            .first { $0.accessibilityIdentifier() == id })
+                        XCTAssertTrue(button.target === form)
+                        XCTAssertGreaterThanOrEqual(button.frame.width, button.measuredTextSize.width + 20)
+                        XCTAssertFalse(input.frame.intersects(button.frame))
+                        XCTAssertLessThanOrEqual(button.frame.maxX, button.superview!.bounds.width - 22 + 0.5)
+                        if button.frame.minY >= input.frame.maxY {
+                            XCTAssertGreaterThanOrEqual(button.frame.minY-input.frame.maxY, 8-0.5)
+                        } else {
+                            XCTAssertGreaterThanOrEqual(button.frame.minX-input.frame.maxX, 8-0.5)
+                            XCTAssertEqual(button.frame.midY, input.frame.midY, accuracy: 0.5)
+                        }
+                    }
+                }
+            }
+        }
+    }
     func testValidationMessagesSurviveNarrowAndWideReflow() throws {
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640))
         let port = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first {
@@ -103,7 +141,8 @@ final class HostFormLayoutTests: XCTestCase {
         let sub = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "hf-tunnel-subtitle" })
         let wide = row.frame.height
         let before = try XCTUnwrap(via.superview)
-        XCTAssertEqual(row.frame.minY-before.frame.maxY, 13, accuracy: 0.5)
+        let forward = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-genfwd" })
+        XCTAssertEqual(row.frame.minY-max(before.frame.maxY, forward.frame.maxY), 13, accuracy: 0.5)
         XCTAssertEqual(sub.stringValue, L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"))
         let toggle = try XCTUnwrap(descendants(row).compactMap { $0 as? VSwitch }.first)
         toggle.setOn(true)
