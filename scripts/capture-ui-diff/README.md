@@ -13,7 +13,19 @@ python3 scripts/capture-ui-diff/capture.py all --prepare-only \
 
 macOS准备和执行时，新命名空间中视口明确为Android专属或Linux专属的行单列为`platform_out_of_scope`，不计为macOS缺驱动；同时列有“双桌面”和Android的行仍须macOS验收。旧编号已批准的原生平台变体沿用其独立配方。重做准备可更新尚未尝试的blocked原因，但保留实际尝试的时间、失败原因及历史成功图片。
 
-默认Harbor经典浅色场景的组件校验跟随现行PRD：表格等宽列12.5px、提示框实际行盒19.1875px（CSS声明仍为19.2px）、基础卡片Gaussian1及Snippet内容距外框17px（1px边框+16px内距）。保留真实等宽字体、圆角裁切、颜色、状态及像素检查，不以退休的13px/19.2px布局步长/Gaussian2/16px外框距离阻断已修APP；其它主题与物理窗口仍需各自取证。
+macOS默认只执行场景准备与截图，不再在每张图之后自动重复布局、色值、窄窗、主题、导入/删除等补充回归。`captured`只表示该场景PNG已生成，结果明确记录`verification.status=not_run`和`component_checks_not_requested`，不代表功能或像素验收。场景准备失败、缺入口/服务、无效PNG、尺寸错误或必要的真实动效采样帧缺失仍为blocked。动态Workspace/SSH/焦点帧在独立收尾步骤发布，不因关闭补充回归而被静态末帧替代。
+
+只对受影响的代表场景显式启用补充校验，例如：
+
+```sh
+python3 scripts/capture-ui-diff/capture.py app SM-N-009 --foreground \
+  --app .cache/be49-ui-fixes/Harbor.app --out .shots/e4e8c6c-acceptance \
+  --verify-components
+```
+
+桌面运行器也支持`--verify-components`；默认关闭，请按批次选择，避免每条基线重跑。显式启用后补充断言失败仍严格blocked，不伪造passed；未请求时不执行这些会导航/缩窗/修改隔离数据的检查。manifest另记`component_verification_requested`；准备模式无论此开关如何均不执行GUI或校验。历史验收记录保留。
+
+Harbor经典浅色场景的可选组件校验跟随现行PRD：表格等宽列12.5px、提示框实际行盒19.1875px（CSS声明仍为19.2px）、基础卡片Gaussian1及Snippet内容距外框17px（1px边框+16px内距）。保留真实等宽字体、圆角裁切、颜色、状态及像素检查，不以退休的13px/19.2px布局步长/Gaussian2/16px外框距离阻断已修APP；其它主题与物理窗口仍需各自取证。
 
 新版基础场景有明确的桌面状态等价绑定：`SM-N-001 → SM-04`（Hosts初始网格）、`SM-N-002 → SM-05`（Hosts列表）、`SM-N-008 → SM-38`（Keychain正常）、`SM-N-015/016/018 → SM-136/140/138`（Known网格/列表/搜索10.88）、`SM-N-055/061 → SM-07/08`（Hosts prod分组/协议排序）。复用原型/APP已有动作与状态校验，主PNG仍按新版场景ID命名，manifest保存`recipe_binding`来源；不按尾号猜测。运行前核对标题、触发路径、视口和主题，任一变化则blocked并要求重核。仅绑定本轮macOS与mac原型；未执行时仍为`not_attempted`，不等于已截取或视觉一致。
 

@@ -7,6 +7,19 @@ import shutil
 import time
 
 
+def finalize_workspace_frame(early, output):
+    """Publish the actual sampled frame even when supplemental checks are off."""
+    if early is None:
+        return {}
+    from PIL import Image
+    with Image.open(early) as image:
+        if image.size == (2800, 1800):
+            image.resize((1400, 900), Image.Resampling.LANCZOS).save(early, icc_profile=image.info.get('icc_profile'))
+    shutil.copyfile(early, output)
+    return {'transient_frame': True,
+            'capture_method': 'macOS screencapture of isolated Harbor main window ID during a real transition'}
+
+
 def prepare_workspace_scene(number, dev, data):
     from native import mac_recipe, wait_state
     if number != 81 and number % 2:
@@ -130,15 +143,6 @@ def prepare_workspace_scene(number, dev, data):
             wanted = [1,0] if action==9 else [0,1] if action==10 else [0,0]
             if any(abs(row['alpha']-want)>.05 for row,want in zip(alphas,wanted)):raise RuntimeError('Pane actions visibility mismatch: '+str(alphas))
             if action==15 and any(row.get('animations') for row in details['panes']):raise RuntimeError('Reduced motion still animates panes')
-        if early:
-            from PIL import Image
-            image = Image.open(early)
-            if image.size==(2800,1800):image.resize((1400,900),Image.Resampling.LANCZOS).save(early,icc_profile=image.info.get('icc_profile'))
-            shutil.copyfile(early,dev.capture_output)
-            # The standard runner stages images in a disposable directory; the
-            # primary PNG is the durable artifact, not this intermediate path.
-            details['transient_frame'] = True
-            details['capture_method'] = 'macOS screencapture of isolated Harbor main window ID during a real transition'
         # Check the new page's real actions after its reference frame is saved.
         if action==0:
             identity = active['id']; count = len(details['strip']['tabs'])
@@ -172,6 +176,7 @@ def prepare_workspace_scene(number, dev, data):
         details['retired_controls'] = {selector:info('id='+selector) for selector in ('ws-find','ws-assist','ws-focus','ws-broadcast','sidebar-toggle')}
         if any(details['retired_controls'].values()):raise RuntimeError('Retired controls remain in live UI')
         return details
+    dev.finalize_capture = lambda: finalize_workspace_frame(early, dev.capture_output)
     dev.after_capture = verify
     return None
 
