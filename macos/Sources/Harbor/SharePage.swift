@@ -226,34 +226,24 @@ final class SharePage: NSView {
 
     @objc private func onJoinBtn() {
         let m = HModal(title: L("加入共享会话"), icon: "link")
-        func box(_ tf: NSTextField, _ ph: String, _ aid: String) -> NSView {
-            tf.isBordered = false; tf.drawsBackground = false; tf.focusRingType = .none
-            tf.font = .systemFont(ofSize: 13); tf.hbText = "text"
-            if !(tf is SharePairingCodeField) { tf.placeholderString = ph }
-            tf.setAccessibilityIdentifier(aid)
-            tf.translatesAutoresizingMaskIntoConstraints = false
-            let b = ModalFieldBox(frame: .zero)
-            b.wantsLayer = true; b.layer?.cornerRadius = 8; b.layer?.borderWidth = 1
-            b.layer?.hbBg = "tableHead"; b.layer?.hbBorder = "line"
-            b.addSubview(tf)
-            NSLayoutConstraint.activate([
-                b.heightAnchor.constraint(equalToConstant: 36),
-                tf.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 12),
-                tf.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
-                tf.centerYAnchor.constraint(equalTo: b.centerYAnchor),
-            ])
-            return b
-        }
-        let l1 = NSTextField(labelWithString: L("共享链接"))
-        l1.font = .systemFont(ofSize: 12, weight: .semibold); l1.hbText = "text2"
-        m.addBody(l1)
         let link = NSTextField()
-        m.addBody(box(link, "harbor://share/...", "join-link"))
-        let l2 = NSTextField(labelWithString: L("配对码"))
-        l2.font = .systemFont(ofSize: 12, weight: .semibold); l2.hbText = "text2"
-        m.addBody(l2)
+        link.setAccessibilityIdentifier("join-link"); link.setAccessibilityLabel(L("共享链接"))
+        m.addBody(formLabeledGroup(L("共享链接"), input: formField(link, placeholder: "harbor://share/...")))
         let code = SharePairingCodeField()
-        m.addBody(box(code, "482 913", "join-code"))
+        code.setAccessibilityLabel(L("配对码"))
+        code.isBordered = false; code.drawsBackground = false; code.focusRingType = .none
+        code.translatesAutoresizingMaskIntoConstraints = false
+        // Keep the tracked17pt editor's own line box; the ordinary13pt
+        // formField's16pt text strut would clip this existing pairing role.
+        let codeBox = ModalFieldBox(frame: .zero)
+        codeBox.addSubview(code)
+        NSLayoutConstraint.activate([
+            codeBox.heightAnchor.constraint(equalToConstant: 36),
+            code.leadingAnchor.constraint(equalTo: codeBox.leadingAnchor, constant: 13),
+            code.trailingAnchor.constraint(equalTo: codeBox.trailingAnchor, constant: -13),
+            code.centerYAnchor.constraint(equalTo: codeBox.centerYAnchor),
+        ])
+        m.addBody(formLabeledGroup(L("配对码"), input: codeBox))
         code.applyTextStyle()
         m.addBody(vHintBox(L("配对码仅在本地通过 PAKE 协商 E2EE 密钥，服务端无法解密画面。")))
         m.addFootBtn(L("取消"), style: .gray, accept: false)
