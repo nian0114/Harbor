@@ -4,6 +4,9 @@ import HarborKit
 @testable import Harbor
 
 final class VaultTextBoxTests: XCTestCase {
+    // Frozen Chrome Range samples advance from y=93 to y=112.1875;
+    // the computed CSS string is 19.2px, but its used layout stride is 19.1875.
+    private let browserLineStride: CGFloat = 19.1875
     private func label(_ view: NSView) throws -> NSTextField {
         try XCTUnwrap(view.subviews.compactMap { $0 as? NSTextField }.first)
     }
@@ -13,8 +16,8 @@ final class VaultTextBoxTests: XCTestCase {
         let box = vHintBox("first line\nsecond line", style: .amber)
         let text = try label(box)
         let paragraph = try XCTUnwrap(text.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        XCTAssertEqual(paragraph.minimumLineHeight, 19.2)
-        XCTAssertEqual(paragraph.maximumLineHeight, 19.2)
+        XCTAssertEqual(paragraph.minimumLineHeight, browserLineStride)
+        XCTAssertEqual(paragraph.maximumLineHeight, browserLineStride)
 
     }
     func testCodeWrapsByCharacterWithoutMutatingCopyableText() throws {
@@ -74,11 +77,11 @@ final class VaultTextBoxTests: XCTestCase {
         let width = field.alignmentRect(forFrame: field.frame).width
         let required = field.attributedStringValue.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading]).height
-        XCTAssertGreaterThan(required, 19.2 * 3)
+        XCTAssertGreaterThan(required, browserLineStride * 3)
         XCTAssertGreaterThanOrEqual(field.frame.height, ceil(required)-1)
         Theme.mode = .dark; Theme.reapply()
         let paragraph = try XCTUnwrap(field.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        XCTAssertEqual(paragraph.maximumLineHeight, 19.2)
+        XCTAssertEqual(paragraph.maximumLineHeight, browserLineStride)
         XCTAssertEqual(field.textColor, Theme.hintBlueFg.color)
     }
 }
