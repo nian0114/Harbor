@@ -236,7 +236,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         NSLayoutConstraint.activate([
             bioLabels.leadingAnchor.constraint(equalTo: bioRow.leadingAnchor),
-            bioLabels.trailingAnchor.constraint(equalTo: confirm.leadingAnchor, constant: -12),
+            bioLabels.trailingAnchor.constraint(equalTo: confirm.leadingAnchor, constant: -10),
             bioLabels.topAnchor.constraint(equalTo: bioRow.topAnchor),
             bioLabels.bottomAnchor.constraint(equalTo: bioRow.bottomAnchor),
             bioTitle.widthAnchor.constraint(equalTo: bioLabels.widthAnchor),
