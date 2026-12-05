@@ -60,7 +60,7 @@ final class SnippetEditor: NSView {
             command.topAnchor.constraint(equalTo: codeBox.topAnchor, constant: 1),
             command.bottomAnchor.constraint(equalTo: codeBox.bottomAnchor, constant: -1),
         ])
-        append(field(L("命令（支持 {{变量}} 占位）"), codeBox))
+        append(field(L("命令（支持 {{变量}} 占位）"), codeBox, textarea: true))
 
         scopeInput.addItems(withTitles: [L("全局"), L("指定主机"), L("指定分组")])
         scopeInput.setAccessibilityIdentifier("snip-scope")
@@ -114,16 +114,8 @@ final class SnippetEditor: NSView {
         column.addArrangedSubview(view)
         view.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
     }
-    private func field(_ title: String, _ input: NSView) -> NSView {
-        let label = makeFormLabel(title)
-        let group = VFlippedStack()
-        group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
-        group.addArrangedSubview(label)
-        label.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
-        input.translatesAutoresizingMaskIntoConstraints = false
-        group.addArrangedSubview(input)
-        input.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
-        return group
+    private func field(_ title: String, _ input: NSView, textarea: Bool = false) -> NSView {
+        formLabeledGroup(title, input: input, textarea: textarea)
     }
     func install(in modal: HModal) {
         self.modal = modal

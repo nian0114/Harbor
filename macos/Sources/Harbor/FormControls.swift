@@ -6,6 +6,9 @@ import HarborKit
 /// single-line fields do. A cascade keeps new typing and IME text on the same
 /// public Chinese fallback without rewriting the editable text storage.
 enum FormEditorTypography {
+    // The prototype's14px parent strut reserves its rounded descent below an
+    // inline textarea. This belongs to the group, outside the input surface.
+    static let textareaBaselineGap = (-NSFont.systemFont(ofSize: 14).descender).rounded()
     static let font: NSFont = {
         let base = NSFont.systemFont(ofSize: 13)
         let descriptor = base.fontDescriptor.addingAttributes([
@@ -48,14 +51,18 @@ func makeFormLabel(_ text: String) -> FormFieldLabel {
 
 /// A label belongs to its input, not to the modal's13pt inter-field stack.
 /// The input is retained so editing, validation and command targets survive.
-func formLabeledGroup(_ title: String, input: NSView) -> VFlippedStack {
-    formLabeledGroup(caption: makeFormLabel(title), input: input)
+func formLabeledGroup(_ title: String, input: NSView, textarea: Bool = false) -> VFlippedStack {
+    formLabeledGroup(caption: makeFormLabel(title), input: input, textarea: textarea)
 }
 
 /// A caption may include a real action such as pairing-code regeneration.
-func formLabeledGroup(caption: NSView, input: NSView) -> VFlippedStack {
+func formLabeledGroup(caption: NSView, input: NSView, textarea: Bool = false) -> VFlippedStack {
     let group = VFlippedStack()
     group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
+    if textarea {
+        group.edgeInsets = NSEdgeInsets(top: 0, left: 0,
+            bottom: FormEditorTypography.textareaBaselineGap, right: 0)
+    }
     for view in [caption, input] {
         view.translatesAutoresizingMaskIntoConstraints = false
         group.addArrangedSubview(view)

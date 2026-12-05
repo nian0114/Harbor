@@ -3,18 +3,8 @@ import CHarbor
 import HarborKit
 
 private enum WatchForm {
-    static func label(_ text: String) -> NSTextField {
-        makeFormLabel(text)
-    }
-    static func field(_ text: String, input: NSView) -> NSView {
-        let stack = VFlippedStack()
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 5
-        let caption = label(text)
-        stack.addArrangedSubview(caption); stack.addArrangedSubview(input)
-        caption.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        input.translatesAutoresizingMaskIntoConstraints = false
-        input.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        return stack
+    static func field(_ text: String, input: NSView, textarea: Bool = false) -> NSView {
+        formLabeledGroup(text, input: input, textarea: textarea)
     }
     static func toggle(_ title: String, _ subtitle: String, on: Bool,
                        id: String, separated: Bool = false, primary: Bool = false) -> (NSView, VSwitch) {
@@ -123,7 +113,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         rulesText.setAccessibilityLabel(L("自定义规则（正则，命中后需安静片刻确认）"))
         rulesText.string = WatchSettings.strv("watch_rules").joined(separator: "\n")
         modal.addBody(WatchForm.field(L("自定义规则（正则，命中后需安静片刻确认）"),
-            input: WatchTextEditor.surface(editor: rulesText, height: 76)))
+            input: WatchTextEditor.surface(editor: rulesText, height: 76), textarea: true))
         modal.addBody(vWrappedLabel(L("每行一条：name: 正则 = 成功 · !name: 正则 = 失败 · " + "# 开头为注释"),
             font: .systemFont(ofSize: 11.5), token: "text3"))
         rulesErr = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
@@ -220,7 +210,7 @@ final class WatchTester: NSObject {
                                    font: .systemFont(ofSize: 13), token: "text2"))
         textV = NSTextView(); textV.setAccessibilityIdentifier("watch-test-text")
         textV.setAccessibilityLabel(L("终端输出样例"))
-        modal.addBody(WatchForm.field(L("终端输出样例"), input: WatchTextEditor.surface(editor: textV, height: 140)))
+        modal.addBody(WatchForm.field(L("终端输出样例"), input: WatchTextEditor.surface(editor: textV, height: 140), textarea: true))
         result = vWrappedLabel("", font: .monospacedSystemFont(ofSize: 12, weight: .regular), token: "text2")
         result.isSelectable = true; result.isHidden = true
         result.setAccessibilityIdentifier("watch-test-result"); modal.addBody(result)
