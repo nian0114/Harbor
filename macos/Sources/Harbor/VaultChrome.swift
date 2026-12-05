@@ -950,6 +950,7 @@ final class VTableCard: VCardSurface {
     private var clipObserver: NSObjectProtocol?
     private var hc: NSLayoutConstraint!
     private var headerHeight: CGFloat = 37
+    private var rowCount = 0
     private var emptyTop: NSLayoutConstraint!
     private let emptyL = ToolTextLabel("", role: .text, horizontalPadding: 0)
     override init(frame f: NSRect) {
@@ -989,6 +990,7 @@ final class VTableCard: VCardSurface {
             object: scroll.contentView, queue: nil) { [weak self] _ in
                 guard let self else { return }
                 self.sizeColumns?(self.scroll.contentView.bounds.width)
+                self.updateGeometry()
             }
         emptyL.hbText = "text3"
         emptyL.alignment = .center
@@ -1007,17 +1009,25 @@ final class VTableCard: VCardSurface {
     override func layout() {
         super.layout()
         sizeColumns?(scroll.contentSize.width)
+        updateGeometry()
         table.tile()
     }
     func setHeaderHeight(_ height: CGFloat) {
+        guard headerHeight != height else { return }
         headerHeight = height
         table.headerView?.frame.size.height = height
         emptyTop.constant = height + 26
     }
     func setRows(_ n: Int, emptyText: String) {
-        setHeaderHeight(TableHeaderTypography.height(for: table))
+        rowCount = n
         emptyL.stringValue = emptyText
-        hc.constant = headerHeight + (n == 0 ? emptyL.naturalTextHeight + 52 : CGFloat(n) * table.rowHeight)
         emptyL.isHidden = n != 0
+        updateGeometry()
+    }
+    private func updateGeometry() {
+        guard hc != nil else { return }
+        setHeaderHeight(TableHeaderTypography.height(for: table))
+        let height = headerHeight + (rowCount == 0 ? emptyL.naturalTextHeight + 52 : CGFloat(rowCount)*table.rowHeight)
+        if hc.constant != height { hc.constant = height }
     }
 }
