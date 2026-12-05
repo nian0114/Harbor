@@ -193,7 +193,12 @@ final class WorkspacePaneView: NSView {
         let state = appearanceState
         let style = WorkspacePaneAppearance.resolve(theme:state.theme,accent:Theme.blue,
             focused:state.focused,membership:state.membership,single:state.single,dragging:isDragSource)
-        borderMotion.set([style.border.color,style.inset.color],animated:true)
+        let mixedBorder = !state.single && !isDragSource && state.membership != .excluded
+            && (state.focused || state.membership == .target)
+        let mixedInset = !state.single && state.membership == .target
+        borderMotion.set([style.border.color,style.inset.color],animated:true,
+                         interpolationSpaces:[mixedBorder ? .oklab : .sRGB,
+                                              mixedInset ? .oklab : .sRGB])
         CATransaction.begin(); CATransaction.setDisableActions(true)
         alphaValue = CGFloat(style.opacity)
         dragSourceBorder.isHidden = !isDragSource || state.single
