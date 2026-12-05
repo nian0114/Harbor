@@ -68,7 +68,20 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-019": {"driver": 146, "title": "Known空结果", "trigger": "全端：搜索???", "search_query": "???",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-054": {"driver": 7, "title": "Hosts分组 全部", "trigger": "双桌面：Hosts→全部 chip", "host_group": "all",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-055": {"driver": 7, "title": "Hosts分组 prod", "trigger": "双桌面：Hosts→prod chip",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-056": {"driver": 7, "title": "Hosts分组 lab", "trigger": "双桌面：Hosts→lab chip", "host_group": "lab",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-057": {"driver": 7, "title": "Hosts分组 local", "trigger": "双桌面：Hosts→local chip", "host_group": "local",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-058": {"driver": 7, "title": "Hosts分组 SSH 隧道", "trigger": "双桌面：Hosts→SSH 隧道 chip", "host_group": "tun",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-059": {"driver": 8, "title": "Hosts排序 按名称", "trigger": "双桌面：Hosts→排序→按名称", "host_sort": "name",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-060": {"driver": 8, "title": "Hosts排序 按最近连接", "trigger": "双桌面：Hosts→排序→按最近连接", "host_sort": "recent",
+                 "macos_blocker": "capture_fixture_incomplete: Hosts夹具未配置真实连接历史，不能以全部日期为空的排序冒充基线最近连接状态",
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-061": {"driver": 8, "title": "Hosts排序 按协议", "trigger": "双桌面：Hosts→排序→按协议",
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
@@ -156,7 +169,11 @@ def recipe_provenance(scene_id, result):
 
 def recipe_parameters(scene_id):
     binding = SCENE_BINDINGS.get(scene_id, {})
-    return {key: binding[key] for key in ("search_query",) if key in binding}
+    return {key: binding[key] for key in ("search_query", "host_group", "host_sort") if key in binding}
+
+
+def scene_blocker(scene_id, target):
+    return SCENE_BINDINGS.get(scene_id, {}).get('macos_blocker') if target == 'macos' else None
 
 
 def mac_scope_blocker(scene_id, scene):
@@ -179,7 +196,7 @@ def planned_result(scene_id, target, scene=None, prototype_mode="mac"):
             if reason := mac_scope_blocker(scene_id, scene):
                 return {"status": "blocked", "reason": reason}
         number = recipe_number(scene_id, scene, "proto-" + prototype_mode if target == "proto" else target)
-        reason = PROTOTYPE_BLOCKED.get(number) if target == "proto" else app_blocker(number, target)
+        reason = PROTOTYPE_BLOCKED.get(number) if target == "proto" else scene_blocker(scene_id, target) or app_blocker(number, target)
         return recipe_provenance(scene_id, {"status": "blocked", "reason": reason or "not_attempted: 已登记驱动配方，尚未执行截图"})
     except Blocked as error:
         return {"status": "blocked", "reason": str(error)}
@@ -221,11 +238,15 @@ class Prototype:
             raise Blocked("Chrome 调试驱动已退出: " + self.logs.read(2000))
         return json.loads(line)
 
-    def capture(self, n, output, *, search_query=None):
+    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None):
         mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 191 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
         request = dict(id=n, mode=mode, output=str(output))
         if search_query is not None:
             request["searchQuery"] = search_query
+        if host_group is not None:
+            request['hostGroup'] = host_group
+        if host_sort is not None:
+            request['hostSort'] = host_sort
         self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
@@ -448,7 +469,7 @@ def complete_mac_capture(dev, *, verify_components=False):
     return {**verification, **frame}
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, verify_components=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -535,7 +556,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
                         except Blocked:
                             if attempt == 2: raise
                             dev('activate')
-            extra = mac_recipe(n, dev, data, search_query=search_query)
+            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
                 if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
@@ -820,6 +841,8 @@ def main():
                 if reason := mac_scope_blocker(scene_id, matrix[scene_id]):
                     raise Blocked(reason)
             n = recipe_number(scene_id, matrix[scene_id], "proto-" + args.prototype_mode if target == "proto" else target)
+            if reason := scene_blocker(scene_id, target):
+                raise Blocked(reason)
             if target == "proto":
                 if n in PROTOTYPE_BLOCKED:
                     raise Blocked(PROTOTYPE_BLOCKED[n])

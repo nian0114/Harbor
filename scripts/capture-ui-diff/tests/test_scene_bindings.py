@@ -23,13 +23,15 @@ class SceneBindingTests(unittest.TestCase):
                               ('SM-N-003', 6), ('SM-N-009', 97), ('SM-N-012', 98),
                               ('SM-N-014', 99), ('SM-N-019', 146),
                               ('SM-N-015', 136), ('SM-N-016', 140), ('SM-N-018', 138),
-                              ('SM-N-055', 7), ('SM-N-061', 8), ('SM-N-164', 39),
+                              ('SM-N-054', 7), ('SM-N-055', 7), ('SM-N-056', 7),
+                              ('SM-N-057', 7), ('SM-N-058', 7), ('SM-N-059', 8),
+                              ('SM-N-060', 8), ('SM-N-061', 8), ('SM-N-164', 39),
                               ('SM-N-170', 43), ('SM-N-171', 148), ('SM-N-176', 154),
                               ('SM-N-259', 150), ('SM-N-260', 152), ('SM-N-296', 158)]:
             scene = dict(capture.SCENE_BINDINGS[key])
             self.assertEqual(capture.recipe_number(key, scene, 'macos'), expected)
             result = capture.planned_result(key, 'macos', scene)
-            self.assertTrue(result['reason'].startswith('not_attempted:'))
+            self.assertTrue(result['reason'].startswith('capture_fixture_incomplete:' if key == 'SM-N-060' else 'not_attempted:'))
             self.assertEqual(result['recipe_binding']['driver_scene_id'], f'SM-{expected:02d}')
             for field in ['title', 'trigger', 'baseline_viewport', 'theme']:
                 changed = dict(scene, **{field: 'changed contract'})
@@ -45,7 +47,10 @@ class SceneBindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             baseline, output, app = root / 'baseline.md', root / 'shots', root / 'Harbor'
-            keys = ['SM-N-008', 'SM-N-009']
+            cases = {'SM-N-008': (38, {}), 'SM-N-009': (97, {'search_query': '???'}),
+                     'SM-N-058': (7, {'host_group': 'tun'}), 'SM-N-059': (8, {'host_sort': 'name'})}
+            keys = list(cases)
+            expected_parameters = {number: parameters for number, parameters in cases.values()}
             baseline.write_text('## 截图矩阵表\n' + '\n'.join('| ' + ' | '.join([
                 key + ' ' + capture.SCENE_BINDINGS[key]['title'], capture.SCENE_BINDINGS[key]['trigger'],
                 capture.SCENE_BINDINGS[key]['baseline_viewport'], capture.SCENE_BINDINGS[key]['theme'],
@@ -58,14 +63,14 @@ class SceneBindingTests(unittest.TestCase):
             verify_requested = False
 
             def proto(number, destination, **parameters):
-                self.assertIn(number, (38, 97))
-                self.assertEqual(parameters, {'search_query': '???'} if number == 97 else {})
+                self.assertIn(number, expected_parameters)
+                self.assertEqual(parameters, expected_parameters[number])
                 Image.new('RGB', (1400, 900), 'white').save(destination)
                 return {'transport': 'mock CDP for dispatcher regression only'}
 
             def native(number, binary, data, destination, foreground, **parameters):
-                self.assertIn(number, (38, 97))
-                expected = {'search_query': '???'} if number == 97 else {}
+                self.assertIn(number, expected_parameters)
+                expected = dict(expected_parameters[number])
                 if verify_requested:
                     expected['verify_components'] = True
                 self.assertEqual(parameters, expected)
@@ -94,8 +99,37 @@ class SceneBindingTests(unittest.TestCase):
                     self.assertEqual(result['status'], 'captured')
                     self.assertEqual(result['path'], f'{target}/{key}.png')
                     self.assertEqual(result['recipe_binding']['scene_id'], key)
-                    self.assertEqual(result['recipe_binding']['driver_scene_id'], 'SM-38' if key == 'SM-N-008' else 'SM-97')
-                    self.assertEqual(result['recipe_binding']['parameters'], {} if key == 'SM-N-008' else {'search_query': '???'})
+                    self.assertEqual(result['recipe_binding']['driver_scene_id'], f'SM-{cases[key][0]:02d}')
+                    self.assertEqual(result['recipe_binding']['parameters'], cases[key][1])
+
+    @unittest.skipIf(Image is None, 'Pillow is needed for the mock transport PNG')
+    def test_missing_history_is_blocked_before_app_launch_without_hiding_proto(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, output = root / 'baseline.md', root / 'shots'
+            key = 'SM-N-060'
+            scene = capture.SCENE_BINDINGS[key]
+            baseline.write_text('## 截图矩阵表\n| ' + ' | '.join([
+                key + ' ' + scene['title'], scene['trigger'], scene['baseline_viewport'], scene['theme'], 'prototype/app.js']) + ' |\n')
+
+            def proto(number, destination, **parameters):
+                self.assertEqual(number, 8)
+                self.assertEqual(parameters, {'host_sort': 'recent'})
+                Image.new('RGB', (1400, 900), 'white').save(destination)
+                return {'transport': 'mock only'}
+
+            browser = Mock(); browser.capture.side_effect = proto
+            argv = ['capture.py', 'all', '--baseline', str(baseline), '--out', str(output),
+                    '--app', str(root / 'never-launched')]
+            with patch.object(sys, 'argv', argv), patch.object(capture, 'PLATFORM', 'macos'), \
+                    patch.object(capture, 'Prototype', return_value=browser), \
+                    patch.object(capture, 'capture_mac') as native:
+                self.assertEqual(capture.main(), 1)
+                native.assert_not_called()
+            result = json.loads((output / 'manifest.json').read_text())['scenes'][key]
+            self.assertEqual(result['proto']['status'], 'captured')
+            self.assertIn('capture_fixture_incomplete:', result['macos']['reason'])
+            self.assertFalse((output / f'macos/{key}.png').exists())
 
 
 if __name__ == '__main__':

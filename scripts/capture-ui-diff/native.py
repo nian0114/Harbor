@@ -201,10 +201,16 @@ def wait_state(dev, command, predicate, timeout=6):
     raise RuntimeError(f"{command} did not reach the required state; last={state[:1000]}")
 
 
-def mac_recipe(n, dev, data, *, search_query=None):
+def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None):
     if search_query is not None and (n not in (6, 97, 98, 99, 101, 146) or not isinstance(search_query, str)):
         raise ValueError('Search query override is not supported for this capture recipe')
     dev.capture_query = NO_MATCH if search_query is None else search_query
+    group_labels = {'all': '全部', 'prod': 'prod', 'lab': 'lab', 'local': 'local', 'tun': 'SSH 隧道'}
+    sort_labels = {'name': '按名称', 'recent': '按最近连接', 'type': '按协议'}
+    if host_group is not None and (n != 7 or host_group not in group_labels):
+        raise ValueError('Host group override requires a supported Hosts chip recipe')
+    if host_sort is not None and (n != 8 or host_sort not in sort_labels):
+        raise ValueError('Host sort override requires a supported Hosts sort recipe')
     if n == 81 or 160 <= n <= 191:
         from workspace_extras import prepare_workspace_scene
         return prepare_workspace_scene(n,dev,data)
@@ -226,6 +232,10 @@ def mac_recipe(n, dev, data, *, search_query=None):
         wait_state(dev, 'notifs', lambda raw: bool(json.loads(raw)))
 
     for command in MAC[n]:
+        if command == 'click chip-prod' and host_group is not None:
+            command = 'click chip-' + group_labels[host_group]
+        if command == 'menu-pick 按协议' and host_sort is not None:
+            command = 'menu-pick ' + sort_labels[host_sort]
         if command == "sheet":
             # Older native sheets are not registered in the HModal registry.
             wait_state(dev, 'ui-windows', lambda raw: any(
