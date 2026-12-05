@@ -531,6 +531,10 @@ final class SnippetCard: NSView {
     let editBtn = VIconBtn(icon: "wand", role: .snippet)
     let delBtn = VIconBtn(icon: "trash", kind: .del, role: .snippet)
     private var hovered = false
+    private var pressOrigin: NSPoint?
+    private weak var pressWindow: NSWindow?
+    private var spaceArmed = false
+    override var acceptsFirstResponder: Bool { true }
 
     init(title: String, body: String, scope: String) {
         super.init(frame: .zero)
@@ -627,6 +631,9 @@ final class SnippetCard: NSView {
         code.widthAnchor.constraint(
             equalTo: stack.widthAnchor, constant: -34).isActive = true
         toolTip = L("点击发送到当前终端")
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
@@ -640,8 +647,49 @@ final class SnippetCard: NSView {
     override func mouseExited(with e: NSEvent) {
         hovered = false; restyleBorder()
     }
-    override func mouseDown(with e: NSEvent) { onSend?() }
+    override func mouseDown(with e: NSEvent) {
+        guard let window, !isHiddenOrHasHiddenAncestor else { return }
+        window.makeFirstResponder(self)
+        pressOrigin = e.locationInWindow; pressWindow = window
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard let origin = pressOrigin else { return }
+        if hypot(e.locationInWindow.x-origin.x, e.locationInWindow.y-origin.y) > 3 {
+            pressOrigin = nil; pressWindow = nil
+        }
+    }
+    override func mouseUp(with e: NSEvent) {
+        let activate = pressOrigin != nil && pressWindow === window && window != nil
+            && !isHiddenOrHasHiddenAncestor && bounds.contains(convert(e.locationInWindow, from: nil))
+        pressOrigin = nil; pressWindow = nil
+        if activate { onSend?() }
+    }
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              [36, 76, 49].contains(event.keyCode) else { super.keyDown(with: event); return }
+        guard !event.isARepeat, window?.firstResponder === self, !isHiddenOrHasHiddenAncestor else { return }
+        if event.keyCode == 49 { spaceArmed = true }
+        else { onSend?() }
+    }
+    override func keyUp(with event: NSEvent) {
+        guard event.keyCode == 49 else { super.keyUp(with: event); return }
+        let activate = spaceArmed && window?.firstResponder === self && !isHiddenOrHasHiddenAncestor
+            && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        spaceArmed = false
+        if activate { onSend?() }
+    }
+    override func resignFirstResponder() -> Bool {
+        spaceArmed = false
+        return super.resignFirstResponder()
+    }
+    override func viewDidHide() {
+        super.viewDidHide(); pressOrigin = nil; pressWindow = nil; spaceArmed = false
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow(); pressOrigin = nil; pressWindow = nil; spaceArmed = false
+    }
     override func accessibilityPerformPress() -> Bool {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else { return false }
         onSend?(); return true
     }
     override func viewDidChangeEffectiveAppearance() {
