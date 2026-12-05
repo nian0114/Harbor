@@ -41,6 +41,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     rd->o.color_depth = o->color_depth;
     rd->o.audio = o->audio;
     rd->o.clipboard = o->clipboard;
+    atomic_init(&rd->view_only,o->view_only);
     atomic_init(&rd->clipboard_policy,o->clipboard);
     atomic_init(&rd->audio_enabled,o->audio);
     atomic_init(&rd->audio_bytes,0);
@@ -296,6 +297,14 @@ void hb_rd_fb_unlock(hb_rd *rd)
 static void in_enqueue(hb_rd *rd, const rd_in *in)
 {
     pthread_mutex_lock(&rd->in_mu);
+    /* Recheck under the setter's lock: an input caller may have passed its
+     * fast gate immediately before another thread enabled read-only mode. */
+    if (atomic_load(&rd->view_only) &&
+        (in->t == RD_IN_POINTER || in->t == RD_IN_KEY || in->t == RD_IN_CLIPBOARD)) {
+        free(in->text);
+        pthread_mutex_unlock(&rd->in_mu);
+        return;
+    }
     /* 指针移动合并：队尾同为 POINTER 且 buttons 相同 → 只更新坐标。
      * 按钮变化绝不合并（每次按钮转移都必须到达对端）。 */
     if (in->t == RD_IN_POINTER && rd->in_len > 0) {
@@ -372,7 +381,7 @@ size_t hb__rd_in_drain(hb_rd *rd, rd_in *out, size_t cap)
 
 void hb_rd_pointer(hb_rd *rd, int x, int y, unsigned buttons)
 {
-    if (rd->o.view_only)
+    if (atomic_load(&rd->view_only))
         return;
     rd_in in = { .t = RD_IN_POINTER, .x = x, .y = y, .buttons = buttons };
     in_enqueue(rd, &in);
@@ -380,7 +389,7 @@ void hb_rd_pointer(hb_rd *rd, int x, int y, unsigned buttons)
 
 void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down)
 {
-    if (rd->o.view_only)
+    if (atomic_load(&rd->view_only))
         return;
     rd_in in = { .t = RD_IN_KEY, .keysym = keysym, .x11kc = x11_keycode, .down = down };
     in_enqueue(rd, &in);
@@ -388,7 +397,7 @@ void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down)
 
 void hb_rd_clipboard(hb_rd *rd, const char *utf8)
 {
-    if (rd->o.view_only || !utf8 || !hb__rd_clip_send(rd))
+    if (atomic_load(&rd->view_only) || !utf8 || !hb__rd_clip_send(rd))
         return;
     rd_in in = { .t = RD_IN_CLIPBOARD, .text = strdup(utf8) };
     in_enqueue(rd, &in);
@@ -411,7 +420,12 @@ void hb_rd_set_quality(hb_rd *rd, hb_rd_quality q)
 
 bool hb__rd_clip_send(hb_rd *rd) {
     int p = atomic_load(&rd->clipboard_policy);
-    return !rd->o.view_only && (p == HB_RD_CLIP_BOTH || p == HB_RD_CLIP_SEND);
+    return !atomic_load(&rd->view_only) && (p == HB_RD_CLIP_BOTH || p == HB_RD_CLIP_SEND);
+}
+void hb_rd_set_view_only(hb_rd *rd, bool view_only) {
+    pthread_mutex_lock(&rd->in_mu);
+    atomic_store(&rd->view_only,view_only);
+    pthread_mutex_unlock(&rd->in_mu);
 }
 bool hb__rd_clip_receive(hb_rd *rd) {
     int p = atomic_load(&rd->clipboard_policy);

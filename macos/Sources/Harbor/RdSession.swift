@@ -80,6 +80,7 @@ final class RdSession {
         hb_rd_set_quality(rd, hb_rd_quality(UInt32(q)))
     }
     func setClipboard(_ policy: RemoteDesktopSettings.Clipboard) { if rd != nil { hb_rd_set_clipboard_policy(rd,policy.core) } }
+    func setViewOnly(_ enabled: Bool) { if rd != nil { hb_rd_set_view_only(rd,enabled) } }
     func setAudio(_ enabled:Bool) { if rd != nil { hb_rd_set_audio(rd,enabled) } }
     func close() { if rd != nil { hb_rd_close(rd) } }
 

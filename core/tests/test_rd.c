@@ -1097,10 +1097,69 @@ static void t_vnc_display_and_clipboard_policy(void)
     }
 }
 
-int main(void)
+/* Real RFB input, including a connection created read-only. This catches the
+ * old immutable opts.view_only gate, not merely a changed UI menu state. */
+static void t_vnc_dynamic_read_only(void)
+{
+    printf("  t_vnc_dynamic_read_only\n");
+    vnc_fx fx;
+    CHECK(fx_start(&fx,320,240)==0);
+    if (!fx.scr) return;
+    hb_rd_opts o={0};o.proto=HB_RD_VNC;o.host="127.0.0.1";o.port=fx.port;
+    o.password=VNC_PASS;o.view_only=true;o.clipboard=HB_RD_CLIP_BOTH;
+    hb_rd *rd=hb_rd_new(&o);CHECK(rd!=NULL);
+    if (!rd) { fx_stop(&fx);return; }
+    rdw w;rdw_init(&w);CHECK(rd_wait(rd,&w,p_conn,8000));
+    CHECK(!hb__rd_clip_send(rd));CHECK(hb__rd_clip_receive(rd));
+    hb_rd_key(rd,0x61,38,true);hb_rd_pointer(rd,40,50,1);hb_rd_clipboard(rd,"blocked");
+    usleep(100000);
+    pthread_mutex_lock(&fx.mu);
+    CHECK(fx.n_key==0);CHECK(fx.n_ptr==0);CHECK(fx.cutlen==0);
+    pthread_mutex_unlock(&fx.mu);
+
+    for (int cycle=0;cycle<2;cycle++) {
+        hb_rd_set_view_only(rd,false);CHECK(hb__rd_clip_send(rd));
+        hb_rd_key(rd,0x61,38,true);hb_rd_key(rd,0x61,38,false);
+        hb_rd_pointer(rd,40+cycle,50,1);hb_rd_pointer(rd,40+cycle,50,0);
+        hb_rd_clipboard(rd,cycle==0?"editable-one":"editable-two");
+        int64_t deadline=now_ms()+3000;
+        while(now_ms()<deadline) {
+            pthread_mutex_lock(&fx.mu);
+            int done=fx.n_key>=2*(cycle+1) && fx.n_ptr>=2*(cycle+1)
+                && strcmp(fx.cut,cycle==0?"editable-one":"editable-two")==0;
+            pthread_mutex_unlock(&fx.mu);
+            if(done)break;
+            usleep(1000);
+        }
+        pthread_mutex_lock(&fx.mu);
+        CHECK(fx.n_key>=2*(cycle+1));CHECK(fx.n_ptr>=2*(cycle+1));
+        CHECK(fx.key_down==0);CHECK(fx.ptr_mask==0);
+        CHECK_EQ_STR(fx.cut,cycle==0?"editable-one":"editable-two");
+        int key_count=fx.n_key,ptr_count=fx.n_ptr;
+        pthread_mutex_unlock(&fx.mu);
+
+        hb_rd_set_view_only(rd,true);CHECK(!hb__rd_clip_send(rd));
+        hb_rd_key(rd,0x62,56,true);hb_rd_pointer(rd,90,90,1);hb_rd_clipboard(rd,"blocked");
+        usleep(100000);
+        pthread_mutex_lock(&fx.mu);
+        CHECK(fx.n_key==key_count);CHECK(fx.n_ptr==ptr_count);
+        CHECK_EQ_STR(fx.cut,cycle==0?"editable-one":"editable-two");
+        pthread_mutex_unlock(&fx.mu);
+    }
+    hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_NONE);
+    hb_rd_set_view_only(rd,false);
+    CHECK(!hb__rd_clip_send(rd));CHECK(!hb__rd_clip_receive(rd));
+    hb_rd_free(rd);fx_stop(&fx);
+}
+
+int main(int argc, char **argv)
 {
     hb_core_init();
     printf("test_rd\n");
+    if (argc==2 && strcmp(argv[1],"--read-only")==0) {
+        t_vnc_dynamic_read_only();
+        TEST_RETURN();
+    }
 
     /* 9 用例先做（不依赖 fixture 成功） */
     t_vnc_close_during_connect();
@@ -1119,6 +1178,7 @@ int main(void)
     t_vnc_input_queue();
     t_vnc_clipboard();
     t_vnc_display_and_clipboard_policy();
+    t_vnc_dynamic_read_only();
     t_vnc_auth();
     t_vnc_resize();
     t_vnc_tunnel();

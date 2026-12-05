@@ -115,6 +115,11 @@ void hb_rd_pointer(hb_rd *rd, int x, int y, unsigned buttons);
 /* VNC 发 keysym；RDP 用 freerdp 键盘表把 x11_keycode 映射为 scancode（含扩展键）。 */
 void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down);
 void hb_rd_clipboard(hb_rd *rd, const char *utf8);
+/* Change the initial opts.view_only gate without reconnecting. The caller
+ * releases held keys/buttons before enabling it. Previously queued releases
+ * are retained; newly submitted keyboard/pointer/clipboard input is dropped.
+ * Clipboard receive policy is unchanged, and disabling restores send policy. */
+void hb_rd_set_view_only(hb_rd *rd, bool view_only);
 /* RDP Display Control / VNC ExtendedDesktopSize；服务器未支持时保持实际帧缓冲。
  * 尺寸须为200–5120 × 200–2880；仅发送请求，RESIZE事件才代表服务端已调整。 */
 void hb_rd_request_size(hb_rd *rd, int w, int h);

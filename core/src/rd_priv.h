@@ -75,6 +75,7 @@ struct hb_rd {
 
     /* 后端私有 */
     void *be;
+    atomic_bool view_only;
     atomic_int clipboard_policy;
     atomic_bool audio_enabled;
     atomic_uint_fast64_t audio_bytes;
