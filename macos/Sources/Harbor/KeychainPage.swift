@@ -185,9 +185,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let m = HModal(title: L("新建密钥"), icon: "key")
         func box(_ control: NSControl) -> NSView { formField(control) }
         func lbl(_ s: String) -> NSTextField {
-            let l = NSTextField(labelWithString: s)
-            l.font = .systemFont(ofSize: 12, weight: .semibold); l.hbText = "text2"
-            return l
+            makeFormLabel(s)
         }
         m.addBody(lbl(L("名称")))
         let name = NSTextField()

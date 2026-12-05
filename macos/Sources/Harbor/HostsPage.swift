@@ -1313,8 +1313,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let modal = HModal(title: L("新建分组"), width: 420)
         let group = VFlippedStack()
         group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
-        let label = NSTextField(labelWithString: L("分组名称"))
-        label.font = .systemFont(ofSize: 12, weight: .semibold); label.hbText = "text2"
+        let label = makeFormLabel(L("分组名称"))
         let input = NSTextField()
         input.setAccessibilityIdentifier("group-name")
         input.setAccessibilityLabel(L("分组名称"))

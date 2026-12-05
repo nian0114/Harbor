@@ -8,8 +8,7 @@ enum SftpPrompt {
         let modal = HModal(title: title, width: 420)
         let group = VFlippedStack()
         group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
-        let caption = NSTextField(labelWithString: label)
-        caption.font = .systemFont(ofSize: 12, weight: .semibold); caption.hbText = "text2"
+        let caption = makeFormLabel(label)
         let field = NSTextField(string: initial)
         field.setAccessibilityIdentifier(id); field.setAccessibilityLabel(label)
         let input = formField(field)

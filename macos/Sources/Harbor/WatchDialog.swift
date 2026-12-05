@@ -4,12 +4,14 @@ import HarborKit
 
 private enum WatchForm {
     static func label(_ text: String) -> NSTextField {
-        vWrappedLabel(text, font: .systemFont(ofSize: 12, weight: .semibold), token: "text2")
+        makeFormLabel(text)
     }
     static func field(_ text: String, input: NSView) -> NSView {
         let stack = VFlippedStack()
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 5
-        stack.addArrangedSubview(label(text)); stack.addArrangedSubview(input)
+        let caption = label(text)
+        stack.addArrangedSubview(caption); stack.addArrangedSubview(input)
+        caption.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         input.translatesAutoresizingMaskIntoConstraints = false
         input.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
