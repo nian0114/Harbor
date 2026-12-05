@@ -927,6 +927,10 @@ final class VTableCard: VCardSurface {
             scroll.trailingAnchor.constraint(equalTo: contentSurface.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: contentSurface.bottomAnchor),
         ])
+        // Cells and headers already supply the prototype's own padding.
+        // Automatic/full-width styles add AppKit row padding independently of
+        // intercellSpacing, shifting the first and last columns a second time.
+        table.style = .plain
         table.backgroundColor = Theme.dyn("card")
         table.headerView = TableHeaderView(
             frame: NSRect(x: 0, y: 0, width: 600, height: 37))
