@@ -2,6 +2,18 @@ import AppKit
 import CoreText
 import HarborKit
 
+/// Multiline fields inherit the application's proportional UI font, just as
+/// single-line fields do. A cascade keeps new typing and IME text on the same
+/// public Chinese fallback without rewriting the editable text storage.
+enum FormEditorTypography {
+    static let font: NSFont = {
+        let base = NSFont.systemFont(ofSize: 13)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Regular", size: 13)]])
+        return NSFont(descriptor: descriptor, size: 13) ?? base
+    }()
+}
+
 /// The browser resolves CSS600 to the actual weight axis, while AppKit's
 /// named semibold currently resolves to590. CJK uses the public web fallback.
 final class FormFieldLabel: VWrappingLabel {
