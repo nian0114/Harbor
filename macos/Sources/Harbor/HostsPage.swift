@@ -502,14 +502,13 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
         gesture.onBegin = { [weak self] id,point in self?.beginHostDrag(id,at:point) }
         gesture.onMove = { [weak self] point in self?.moveHostDrag(to:point) }
-        gesture.onEnd = { [weak self] commit in self?.finishHostDrag(commit:commit) }
+        gesture.onEnd = { [weak self] commit,point in self?.finishHostDrag(commit:commit,at:point) }
         return gesture
     }()
     private var dragID:String?, dragOriginal:[HostRec] = []
     private var dragGhost:HostDragGhost?
     private var dragGroup:String?, lastHostFlip:TimeInterval = 0
     private var dragPointer = NSPoint.zero,dragScrollTimer:Timer?
-    private var validDragRelease = false
     var previewHostIDs:[String] { filtered.map(\.id) }
     var hostSortMode:String { sortKey }
     func cancelHostInteraction() { hostGesture.cancel() }
@@ -521,10 +520,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         closeDrawer(); onConnect?(host)
     }
     private func hostAtMouseDown(_ event:NSEvent) -> String? {
-        guard !isHiddenOrHasHiddenAncestor,!isDrawerOpen,let root = window?.contentView else { return nil }
+        guard !isHiddenOrHasHiddenAncestor,!isDrawerOpen else { return nil }
         let point = convert(event.locationInWindow,from:nil)
         guard bounds.contains(point) else { return nil }
-        var hit = root.hitTest(root.convert(event.locationInWindow,from:nil))
+        var hit = browserHit(at:event.locationInWindow)
         guard let initial = hit,initial === self || initial.isDescendant(of:self) else { return nil }
         while let view = hit,view !== self {
             if view is NSButton || view is NSPopUpButton || (view as? NSTextField)?.isEditable == true { return nil }
@@ -532,6 +531,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             hit = view.superview
         }
         return browserIndex(at:event.locationInWindow).map { filtered[$0].id }
+    }
+    private func browserHit(at point:NSPoint) -> NSView? {
+        guard let window,window.attachedSheet == nil,
+              let hit=WindowOverlay.hit(in:window,at:point),
+              hit === self || hit.isDescendant(of:self) else { return nil }
+        return hit
     }
     private func browserIndex(at point:NSPoint) -> Int? {
         if cardMode {
@@ -558,7 +563,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         dragScrollTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.scrollHostDrag() }
     }
     private func scrollHostDrag() {
-        guard dragID != nil else { return }
+        guard dragID != nil,browserHit(at:dragPointer) != nil else { return }
         let scroll = cardMode ? gridScroll : listScroll,clip = (cardMode ? gridScroll : listScroll).contentView
         guard let document = scroll.documentView else { return }
         let point = clip.convert(dragPointer,from:nil),visible = clip.bounds
@@ -586,7 +591,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private func moveHostDrag(to point:NSPoint) {
         guard let id = dragID,let ghost = dragGhost,let source = filtered.firstIndex(where: { $0.id == id }) else { return }
         dragPointer = point
-        let local = convert(point,from:nil);validDragRelease = bounds.contains(local)
+        let local = convert(point,from:nil)
         // The fixed ghost belongs to the window root, not the scrolled page.
         // Keep page coordinates for drop targets and root coordinates for it.
         let ghostHost=ghost.superview ?? self,anchor=ghostHost.convert(point,from:nil),limit=ghostHost.bounds
@@ -594,6 +599,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         ghost.frame.origin = NSPoint(x:min(max(limit.minX+8,anchor.x+12),max(limit.minX+8,limit.maxX-ghost.frame.width-8)),
                                     y:min(max(limit.minY+8,top),max(limit.minY+8,limit.maxY-ghost.frame.height-8)))
         dragGroup = nil
+        guard browserHit(at:point) != nil else {
+            paintDragChips()
+            ghost.setHint(previewHostIDs == dragOriginal.map(\.id) ? L("拖到主机排序 · 拖到分组归类") : L("松开确认当前位置"))
+            return
+        }
         for (i,chip) in chipsRow.subviews.enumerated() where chipIds.indices.contains(i) {
             if chip.convert(chip.bounds,to:self).contains(local),chipIds[i] != .tunnel {
                 if case .group(let group) = chipIds[i] {
@@ -635,9 +645,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
         lastHostFlip = CACurrentMediaTime();ghost.setHint(L("已实时预览新位置 · 松开确认"));updateDragSlot()
     }
-    private func finishHostDrag(commit:Bool) {
+    private func finishHostDrag(commit:Bool,at point:NSPoint) {
         guard let id = dragID else { return }
-        let commit = commit && validDragRelease
+        // Release confirms the existing preview; it is not another move that
+        // may discover a formerly obscured target. Keep the outside guard.
+        let commit = commit && bounds.contains(convert(point,from:nil))
         let oldHost = dragOriginal.first { $0.id == id }
         let order = previewHostIDs,changed = order != dragOriginal.map(\.id),group = dragGroup
         dragScrollTimer?.invalidate();dragScrollTimer = nil

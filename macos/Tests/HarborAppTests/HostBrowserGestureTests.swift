@@ -23,7 +23,7 @@ final class HostBrowserGestureTests:XCTestCase {
     func testEarlyMovementCancelsLongPressAndLongPressNeverTriggersClick() throws {
         let gesture=HostBrowserGesture();gesture.hit={ _ in "host" }
         var begun=0,clicks=0,committed:[Bool]=[]
-        gesture.onBegin={ _,_ in begun+=1 };gesture.onSingle={ _ in clicks+=1 };gesture.onEnd={ committed.append($0) }
+        gesture.onBegin={ _,_ in begun+=1 };gesture.onSingle={ _ in clicks+=1 };gesture.onEnd={ commit,_ in committed.append(commit) }
         gesture.handle(try event(.leftMouseDown));gesture.handle(try event(.leftMouseDragged,NSPoint(x:20,y:0)))
         spin(0.28);gesture.handle(try event(.leftMouseUp));XCTAssertEqual(begun,0)
         gesture.handle(try event(.leftMouseDown));spin(0.28);XCTAssertEqual(begun,1)
