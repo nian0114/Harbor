@@ -1147,7 +1147,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         browseTo(p, nav: true)
     }
     @objc private func goUp() {
-        guard let c = cwd, c != "/" else { return }
+        guard let c = cwd else { return }
+        guard c != "/" else { v.toast(L("已到根目录")); return }
         browseTo(SftpKit.parentDir(c), nav: true)
     }
     @objc private func goBack() {
