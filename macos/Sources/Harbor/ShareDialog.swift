@@ -24,6 +24,7 @@ final class ShareDialog: NSObject {
     private var hintBox: NSView!
     private var hintActive = false
     private var participantsTitle: NSTextField!
+    private var activePill: VPill!
 
     private var sw: VSwitch!
     private var enableRow: ShareEnableRow!
@@ -71,7 +72,12 @@ final class ShareDialog: NSObject {
     }
 
     private func show() {
-        modal = HModal(title: L("共享会话"))
+        activePill = VPill(L("共享中"), kind: .on)
+        activePill.setAccessibilityIdentifier("share-active-status")
+        activePill.setContentHuggingPriority(.required, for: .horizontal)
+        activePill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        activePill.isHidden = true
+        modal = HModal(title: L("共享 Console"), pill: activePill)
 
         // 未登录提示
         signedOut = NSView()
@@ -333,6 +339,7 @@ final class ShareDialog: NSObject {
         let inAcct = SyncService.shared.state != .signedOut
         signedOut.isHidden = inAcct
         let pendingStart = starting || (shareId.map { svc.starting($0) } ?? false)
+        activePill.isHidden = !active || pendingStart || stopping
         sw.isEnabled = inAcct && !pendingStart && !stopping
         enableRow.titleLabel.stringValue = stopping ? L("正在停止…") : pendingStart ? L("正在开启…") : L("开启云端共享")
         updating = true
