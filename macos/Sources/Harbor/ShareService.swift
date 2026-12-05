@@ -357,7 +357,7 @@ final class ShareService {
                 p.baseAddress?.assumingMemoryBound(to: UInt8.self),
                 p.count, txt)
         }
-        ownerDrain(c); ownerEmit(c)
+        ownerDrain(c); ownerEmit(c); ownerArmTick(c)
     }
 
     private func ownerReceive(_ c: OwnerCtx) {
@@ -454,7 +454,7 @@ final class ShareService {
         }
         c.tickWork = w
         DispatchQueue.main.asyncAfter(
-            deadline: .now() + .milliseconds(max(Int(ms), 50)),
+            deadline: .now() + .milliseconds(max(Int(ms - hb_now_ms()), 50)),
             execute: w)
     }
 
@@ -847,7 +847,7 @@ final class ShareService {
         }
         c.tickWork = w
         DispatchQueue.main.asyncAfter(
-            deadline: .now() + .milliseconds(max(Int(ms), 50)),
+            deadline: .now() + .milliseconds(max(Int(ms - hb_now_ms()), 50)),
             execute: w)
     }
 
