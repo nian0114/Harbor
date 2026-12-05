@@ -75,7 +75,8 @@ final class Palette: NSView, NSTextFieldDelegate {
     override init(frame f: NSRect) {
         super.init(frame: f)
         wantsLayer = true
-        layer?.hbBg = "palScrim"
+        // The reference fixes this overlay across all six application skins.
+        layer?.backgroundColor = Theme.RGBA(0x0a0f1c,0.42).color.cgColor
         // 顶部面板：宽 560，上缘 ~90（对齐 .pal-box）
         panel.wantsLayer = true
         panel.layer?.hbBg = "card"
