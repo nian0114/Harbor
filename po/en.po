@@ -1031,6 +1031,14 @@ msgstr "Signed-in devices"
 msgid "正在获取设备列表…"
 msgstr "Fetching device list…"
 
+#: macos/Sources/Harbor/AccountPage.swift
+msgid "暂无已登录设备"
+msgstr "No signed-in devices"
+
+#: macos/Sources/Harbor/AccountPage.swift
+msgid "设备列表加载失败，请重试"
+msgstr "Could not load devices. Please retry."
+
 #: linux/src/hb-account-view.c:1381
 msgid "同步冲突"
 msgstr "Sync conflicts"
