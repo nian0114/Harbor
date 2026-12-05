@@ -73,7 +73,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             col.headerCell = TableHeadCell(textCell: titles[i]); col.minWidth = 0; col.resizingMask = []
             card.table.addTableColumn(col)
         }
-        card.setHeaderHeight(39.5); card.table.rowHeight = 52
+        card.table.rowHeight = 52
         card.table.dataSource = self; card.table.delegate = self
         card.table.target = self; card.table.action = #selector(rowDetails)
         card.table.setAccessibilityIdentifier("known-table")

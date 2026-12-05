@@ -365,17 +365,17 @@ final class SortSel: NSView {
 final class TableHeadCell: NSTableHeaderCell {
     var sortHovered = false
     var trailingIcon: String?
+    var textSize: NSSize { TableHeaderTypography.size(stringValue) }
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
         Theme.dyn("tableHead").setFill()
         cellFrame.fill()
         Theme.dyn("line").setFill()
         NSRect(x: cellFrame.minX, y: cellFrame.maxY - 1,
                width: cellFrame.width, height: 1).fill()
-        let s = NSAttributedString(string: stringValue, attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: Theme.dyn(sortHovered ? "blue" : "text2"),
-        ])
-        let sz = s.size()
+        let s = NSMutableAttributedString(attributedString: TableHeaderTypography.text(stringValue))
+        s.addAttribute(.foregroundColor, value: Theme.dyn(sortHovered ? "blue" : "text2"),
+                       range: NSRange(location: 0, length: s.length))
+        let sz = textSize
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: cellFrame).addClip()
         s.draw(at: NSPoint(x: cellFrame.minX + 14,
@@ -874,7 +874,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         table.intercellSpacing = .zero
         table.headerView = TableHeaderView(frame: NSRect(x: 0, y: 0,
                                                          width: W - 36,
-                                                         height: max(17,ceil((L("名称") as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize: 12,weight: .semibold)]).height))+23))
+                                                         height: TableHeaderTypography.height(for: table, border: 1)))
         table.backgroundColor = .clear
         table.selectionHighlightStyle = .none
         table.gridStyleMask = []

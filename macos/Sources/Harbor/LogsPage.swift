@@ -305,8 +305,7 @@ private final class LogsHeaderView: TableHeaderView {
     private var sortTextRect: NSRect {
         guard let dateCell, tableView?.tableColumns.isEmpty == false else { return .zero }
         let rect = headerRect(ofColumn: 0)
-        let size = (dateCell.stringValue as NSString).size(withAttributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
+        let size = dateCell.textSize
         // 14px belongs to the surrounding <th>; .th-sort adds no padding.
         return NSRect(x: rect.minX + 14, y: rect.midY - size.height / 2,
                       width: size.width, height: size.height)
