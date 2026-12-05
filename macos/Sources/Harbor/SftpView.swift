@@ -2197,13 +2197,6 @@ final class OpenCtx {
 
 /// 双栏 + 传输队列 dock（对齐 linux HbSftpView）。
 final class SftpView: NSView {
-    private static let transferNameFont: NSFont = {
-        let base = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .semibold)
-        let descriptor = base.fontDescriptor.addingAttributes([
-            NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String):
-                [NSNumber(value: 0x77676874): 600]])
-        return NSFont(descriptor: descriptor, size: 12.5) ?? base
-    }()
     unowned var tab: SFTPTab?
     var panes: [SftpPane] = []
     private(set) var xers: [Xfer] = []
@@ -2680,18 +2673,15 @@ final class SftpView: NSView {
         x.statusIcon = ic
         ic.update(state: x.state, skipped: x.skipped)
         row.addArrangedSubview(ic)
-        let nm = InheritingTextField(labelWithString: x.name)
+        let nm = TransferQueueLabel(x.name, role: .name)
         nm.hbText = "inherit"
         nm.lineBreakMode = .byTruncatingTail
-        nm.font = Self.transferNameFont
         nm.translatesAutoresizingMaskIntoConstraints = false
         nm.widthAnchor.constraint(equalToConstant: 150).isActive = true
         nm.toolTip = x.name
         nm.setAccessibilityIdentifier("xfer-name-\(x.id)")
         row.addArrangedSubview(nm)
-        let dl = NSTextField(labelWithString:
-                             "\(x.srcLabel) → \(x.dstLabel)")
-        dl.font = .systemFont(ofSize: 12)
+        let dl = TransferQueueLabel("\(x.srcLabel) → \(x.dstLabel)", role: .direction)
         dl.hbText = "text3"
         dl.lineBreakMode = .byTruncatingTail
         dl.translatesAutoresizingMaskIntoConstraints = false
@@ -2708,8 +2698,7 @@ final class SftpView: NSView {
         ])
         x.progress = track
         row.addArrangedSubview(track)
-        let pct = NSTextField(labelWithString: "0%")
-        pct.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        let pct = TransferQueueLabel("0%", role: .stats)
         pct.hbText = "text2"
         pct.alignment = .right
         pct.lineBreakMode = .byTruncatingTail
@@ -2731,7 +2720,7 @@ final class SftpView: NSView {
         row.translatesAutoresizingMaskIntoConstraints = false
         xlist.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: xlist.widthAnchor).isActive = true
-        let height = row.heightAnchor.constraint(equalToConstant: 36)
+        let height = row.heightAnchor.constraint(equalToConstant: row.naturalHeight)
         height.isActive = true; x.rowHeight = height
     }
 
@@ -2775,6 +2764,10 @@ final class SftpView: NSView {
             x.pct?.stringValue = L("已取消")
         }
         if x.state != .run && x.state != .done { x.pct?.toolTip = x.pct?.stringValue }
+        if let row = x.row as? TransferQueueRow, x.rowHeight?.constant != row.naturalHeight {
+            x.rowHeight?.constant = row.naturalHeight
+            xheadSync()
+        }
     }
 
     private func xheadSync() {
@@ -2800,7 +2793,7 @@ final class SftpView: NSView {
         let actionHeight = actions
             .filter { !$0.isHidden }.map { $0.paddedContentSize.height }.max() ?? 0
         xwrap.headerHeight = max(13, titleHeight, actionHeight) + 14
-        xwrap.rowsHeight = xers.reduce(0) { $0 + (($1.state == .run || $1.state == .fail) ? 36 : 30) }
+        xwrap.rowsHeight = xers.reduce(0) { $0 + ($1.rowHeight?.constant ?? 0) }
         xwrapZeroH.constant = empty ? 0 : min(180, 1 + xwrap.headerHeight + xwrap.rowsHeight)
         xwrap.needsLayout = true
     }
@@ -2844,7 +2837,6 @@ final class SftpView: NSView {
         if releaseClaim, let owner = x.claimOwner { transferClaims.release(owner); x.claimOwner = nil }
         x.state = st
         nextFinishedSequence += 1; x.finishedSequence = nextFinishedSequence
-        x.rowHeight?.constant = st == .fail ? 36 : 30
         x.req = 0
         x.sess = nil
         if let err { x.err = err }

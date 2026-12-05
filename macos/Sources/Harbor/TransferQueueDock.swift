@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// Keep the native target/action and task tag while drawing the canonical
@@ -65,8 +66,75 @@ enum TransferQueueRetention {
     }
 }
 
+/// Queue text has one natural line box shared by drawing and row sizing.
+/// Updating progress/status must keep the existing field and its AX identity.
+final class TransferQueueLabel: VWrappingLabel {
+    enum Role { case name, direction, stats }
+    private let role: Role
+    private var updating = false
+    private static let nameFont: NSFont = {
+        let base = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .semibold)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String):
+                [NSNumber(value: 0x77676874): 600]])
+        return NSFont(descriptor: descriptor, size: 12.5) ?? base
+    }()
+    override var stringValue: String { didSet { refresh() } }
+    init(_ value: String, role: Role) {
+        self.role = role
+        super.init(frame: .zero)
+        isEditable = false; isSelectable = false; isBordered = false; drawsBackground = false
+        maximumNumberOfLines = 1; lineBreakMode = .byTruncatingTail
+        usesGrayscaleText = true
+        alignment = role == .stats ? .right : .left
+        stringValue = value; refresh()
+    }
+    required init?(coder: NSCoder) { nil }
+    private func refreshInheritedForeground() {
+        if role == .name, hbText == "inherit" { textColor = Theme.inheritedTextColor(in: self) }
+    }
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview(); refreshInheritedForeground()
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow(); refreshInheritedForeground()
+    }
+    private func refresh() {
+        guard !updating else { return }
+        updating = true
+        let size: CGFloat = role == .direction ? 12 : 12.5
+        let base = role == .name ? Self.nameFont : role == .stats
+            ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular) : NSFont.systemFont(ofSize: size)
+        font = base
+        let fallback = role == .name ? "PingFangSC-Semibold" : "PingFangSC-Regular"
+        let text = NSMutableAttributedString(attributedString: vSystemText(stringValue, font: base,
+            fallbackFont: NSFont(name: fallback, size: size) ?? base, breakMode: .byTruncatingTail))
+        if text.length > 0, let original = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
+            as? NSParagraphStyle, let paragraph = original.mutableCopy() as? NSMutableParagraphStyle {
+            paragraph.alignment = alignment
+            text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+        }
+        attributedStringValue = text
+        invalidateIntrinsicContentSize(); needsDisplay = true
+        updating = false
+    }
+    var naturalTextHeight: CGFloat {
+        guard attributedStringValue.length > 0 else { return 0 }
+        return (attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
+            as? NSParagraphStyle)?.minimumLineHeight ?? 0
+    }
+}
+
 final class TransferQueueRow: NSStackView {
     override var isFlipped: Bool { true }
+    var naturalHeight: CGFloat {
+        let content = arrangedSubviews.filter { !$0.isHidden }.map { view -> CGFloat in
+            if let label = view as? TransferQueueLabel { return label.naturalTextHeight }
+            // The actual cancel/retry target remains 23pt; icons are 13pt.
+            return view is NSButton ? 23 : 13
+        }.max() ?? 13
+        return content + edgeInsets.top + edgeInsets.bottom
+    }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         Theme.rowLine.color.setFill()
