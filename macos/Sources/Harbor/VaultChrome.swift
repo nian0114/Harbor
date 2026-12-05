@@ -675,11 +675,7 @@ final class HModal: NSView {
             iv.setContentHuggingPriority(.required, for: .horizontal)
             headRow.addArrangedSubview(iv)
         }
-        let tl = NSTextField(labelWithString: title)
-        tl.setAccessibilityIdentifier("modal-title")
-        tl.font = .systemFont(ofSize: 16, weight: .bold)
-        tl.hbText = "text"
-        tl.lineBreakMode = .byTruncatingTail
+        let tl = makeModalTitleLabel(title)
         // A host name must yield to the fixed sheet width and its actions.
         // Otherwise AppKit treats the title's intrinsic width as a window minimum.
         tl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

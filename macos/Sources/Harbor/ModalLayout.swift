@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// Effective desktop .modal geometry; native windows keep their own shadow.
@@ -19,6 +20,49 @@ enum ModalLayout {
         NSSize(width: min(preferred.width, floor(available.width * 0.92)),
                height: min(preferred.height, floor(available.height * 0.86)))
     }
+}
+
+private final class ModalTitleTextField: NSTextField {
+    override func draw(_ dirtyRect:NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let rect = alignmentRect(forFrame:bounds)
+        guard rect.width > 0 else { return }
+        let text = NSMutableAttributedString(attributedString:attributedStringValue)
+        text.addAttribute(.foregroundColor,value:textColor ?? Theme.text.color,range:NSRange(location:0,length:text.length))
+        var line = CTLineCreateWithAttributedString(text),ascent:CGFloat = 0
+        let width = CTLineGetTypographicBounds(line,&ascent,nil,nil)
+        if width > Double(rect.width) {
+            let token = NSAttributedString(string:"…",attributes:[.font:font ?? NSFont.systemFont(ofSize:16,weight:.bold),
+                .foregroundColor:textColor ?? Theme.text.color])
+            line = CTLineCreateTruncatedLine(line,Double(rect.width),.end,CTLineCreateWithAttributedString(token)) ?? line
+        }
+        context.saveGState();context.clip(to:bounds)
+        context.setShouldSmoothFonts(false);context.textMatrix = .identity
+        if isFlipped {
+            context.translateBy(x:0,y:bounds.minY+bounds.maxY);context.scaleBy(x:1,y:-1)
+        }
+        // CSS rounds ascent/descent separately for normal line boxes. AppKit's
+        // cell rounds descent upward instead, putting16pt Latin one point high.
+        let top = isFlipped ? bounds.minY+bounds.maxY-rect.minY : rect.maxY
+        context.textPosition = NSPoint(x:rect.minX,y:top-ascent.rounded())
+        CTLineDraw(line,context);context.restoreGState()
+    }
+}
+
+/// CSS h3 keeps the system Latin face but uses public PingFang for Chinese.
+/// Its normal line box is18pt for Latin and22pt with the16pt CJK fallback.
+func makeModalTitleLabel(_ title:String) -> NSTextField {
+    let label = ModalTitleTextField(labelWithString:title)
+    let font = NSFont.systemFont(ofSize:16,weight:.bold)
+    label.font = font
+    label.attributedStringValue = vSystemText(title,font:font,
+        fallbackFont:NSFont(name:"PingFangSC-Semibold",size:16) ?? font,
+        breakMode:.byTruncatingTail)
+    label.lineBreakMode = .byTruncatingTail
+    label.maximumNumberOfLines = 1
+    label.hbText = "text"
+    label.setAccessibilityIdentifier("modal-title")
+    return label
 }
 
 /// Parent resizing must constrain custom sheets too. Use a width-dependent
