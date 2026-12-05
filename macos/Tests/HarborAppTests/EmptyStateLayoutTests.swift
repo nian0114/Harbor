@@ -124,7 +124,7 @@ final class EmptyStateLayoutTests: XCTestCase {
                 XCTAssertEqual(card.bounds.height - rect.maxY, 37+26, accuracy: 0.5)
                 XCTAssertEqual(rect.minY, 26, accuracy: 0.5)
                 XCTAssertEqual(text.font?.pointSize, 13)
-            } else { XCTAssertEqual(card.frame.height, 37+3*40, accuracy: 0.5) }
+            } else { XCTAssertEqual(card.frame.height, 37+3*52, accuracy: 0.5) }
         }
     }
     func testHostsEmptyStartsBelowItsHeadingAndKeepsItsActionsInAScrollDocument() throws {
