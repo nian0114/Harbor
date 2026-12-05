@@ -634,9 +634,7 @@ final class ConnCtl {
             return
         }
         let m = HModal(title: title, icon: "key", width: 440)
-        let lbl = NSTextField(labelWithString: isPass ? L("私钥口令") : L("密码"))
-        lbl.font = .systemFont(ofSize: 12, weight: .semibold)
-        lbl.hbText = "text2"
+        let lbl = makeFormLabel(isPass ? L("私钥口令") : L("密码"))
         m.addBody(lbl)
 
         let f = NSSecureTextField()

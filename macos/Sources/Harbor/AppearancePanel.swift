@@ -110,7 +110,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             let row = AppearanceThemeRow(buttons: Array(themes[pair..<min(pair + 2, themes.count)]))
             choices.append(row)
         }
-        let tabLabel = vLabel(L("标签栏显示"), head: true)
+        let tabLabel = makeFormLabel(L("标签栏显示"))
         tabMode.addItems(withTitles: [L("始终精简"), L("按需精简"), L("保持展开")])
         tabMode.setAccessibilityIdentifier("appearance-tab-mode")
         tabMode.target = self; tabMode.action = #selector(changeTabMode)
@@ -399,7 +399,9 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
             let column = VFlippedStack()
             column.orientation = .vertical; column.alignment = .leading; column.spacing = 5
             column.setAccessibilityIdentifier(control.accessibilityIdentifier()+"-field")
-            column.addArrangedSubview(vWrappedLabel(title, font: .systemFont(ofSize: 12, weight: .semibold), token: "text2"))
+            let caption = makeFormLabel(title)
+            column.addArrangedSubview(caption)
+            caption.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
             let surface = formField(control)
             column.addArrangedSubview(surface); surface.translatesAutoresizingMaskIntoConstraints = false
             surface.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
@@ -937,7 +939,9 @@ extension AppearancePanel {
             input.setAccessibilityIdentifier(id); input.setAccessibilityLabel(title)
             let column = VFlippedStack()
             column.orientation = .vertical; column.alignment = .leading; column.spacing = 5
-            column.addArrangedSubview(vWrappedLabel(title, font: .systemFont(ofSize: 12, weight: .semibold), token: "text2"))
+            let caption = makeFormLabel(title)
+            column.addArrangedSubview(caption)
+            caption.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
             let surface = formField(input, placeholder: title)
             column.addArrangedSubview(surface); surface.translatesAutoresizingMaskIntoConstraints = false
             surface.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true

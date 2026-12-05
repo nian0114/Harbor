@@ -110,10 +110,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
 
     private func makeLabel(_ t: String) -> NSTextField {
-        let l = NSTextField(labelWithString: t)
-        l.font = .systemFont(ofSize: 12, weight: .semibold)
-        l.hbText = "text2"
-        return l
+        makeFormLabel(t)
     }
 
     private func heading(_ t: String) {
@@ -136,9 +133,9 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let w = contentW - pad * 2
         if !t.isEmpty {
             let l = makeLabel(t)
-            l.frame = NSRect(x: pad, y: y, width: w, height: 16)
+            let labelHeight = layoutFormLabel(l, x: pad, y: y, width: w)
             content.addSubview(l)
-            y += 21
+            y += labelHeight + 5
         }
         v.frame = NSRect(x: pad, y: y, width: w, height: h)
         content.addSubview(v)
@@ -171,12 +168,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let rx = pad + lw + gap
 
         let ll = makeLabel(left.label)
-        ll.frame = NSRect(x: pad, y: y, width: lw, height: 16)
+        let lh = layoutFormLabel(ll, x: pad, y: y, width: lw)
         content.addSubview(ll)
         let rl = makeLabel(right.label)
-        rl.frame = NSRect(x: rx, y: y, width: rw, height: 16)
+        let rh = layoutFormLabel(rl, x: rx, y: y, width: rw)
         content.addSubview(rl)
-        y += 21
+        y += max(lh, rh) + 5
 
         left.view.frame = NSRect(x: pad, y: y, width: lw, height: h)
         content.addSubview(left.view)
@@ -375,8 +372,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         // 跳板机 (ProxyJump)
         let w = contentW - pad * 2
         let jl = makeLabel(L("跳板机 (ProxyJump)"))
-        jl.frame = NSRect(x: pad, y: y, width: w, height: 16)
-        content.addSubview(jl); y += 21
+        y += layoutFormLabel(jl, x: pad, y: y, width: w) + 5
+        content.addSubview(jl)
 
         let jh = max(CGFloat(jumpIds.count), 1) * 26 + 4
         jumpList.orientation = .vertical; jumpList.spacing = 4
@@ -415,8 +412,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         keyP.setAccessibilityIdentifier("hf-key")
         keyP.target = self; keyP.action = #selector(keySelected)
         let keyLabel = makeLabel(L("选择 SSH 密钥"))
-        keyLabel.frame = NSRect(x: pad, y: y, width: w, height: 16)
-        content.addSubview(keyLabel); y += 21
+        y += layoutFormLabel(keyLabel, x: pad, y: y, width: w) + 5
+        content.addSubview(keyLabel)
         let keyBox = styleSelect(keyP)
         keyBox.frame = NSRect(x: pad, y: y, width: w - 136, height: 36)
         content.addSubview(keyBox)
@@ -439,8 +436,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         idFileF.setAccessibilityIdentifier("hf-idfile")
         let idLabel = makeLabel(L("密钥文件"))
-        idLabel.frame = NSRect(x: pad, y: y, width: w, height: 16)
-        content.addSubview(idLabel); y += 21
+        y += layoutFormLabel(idLabel, x: pad, y: y, width: w) + 5
+        content.addSubview(idLabel)
         let idBox = styleInput(idFileF, placeholder: "~/.ssh/id_ed25519")
         idBox.frame = NSRect(x: pad, y: y, width: w - 82, height: 36)
         content.addSubview(idBox)
@@ -489,8 +486,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         viaP.setAccessibilityIdentifier("hf-via")
         viaP.target = self; viaP.action = #selector(tunnelChanged)
         let viaLabel = makeLabel(L("经由 SSH 主机"))
-        viaLabel.frame = NSRect(x: pad, y: y, width: w, height: 16)
-        content.addSubview(viaLabel); y += 21
+        y += layoutFormLabel(viaLabel, x: pad, y: y, width: w) + 5
+        content.addSubview(viaLabel)
         let viaBox = styleSelect(viaP)
         viaBox.frame = NSRect(x: pad, y: y, width: w - 134, height: 36)
         content.addSubview(viaBox)
@@ -552,8 +549,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
             dpwClearB.isHidden = !hadDsecret || dpwCleared
             let pwW = dpwClearB.isHidden ? w : (w - 118)
             let pwLabel = makeLabel(L("密码"))
-            pwLabel.frame = NSRect(x: pad, y: y, width: w, height: 16)
-            content.addSubview(pwLabel); y += 21
+            y += layoutFormLabel(pwLabel, x: pad, y: y, width: w) + 5
+            content.addSubview(pwLabel)
             let dpwBox = styleInput(dpwF, placeholder: L("密码（可空，连接时询问）"))
             dpwBox.frame = NSRect(x: pad, y: y, width: pwW, height: 36)
             content.addSubview(dpwBox)

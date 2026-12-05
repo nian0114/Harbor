@@ -62,6 +62,7 @@ final class ShareDialog: NSObject {
 
     private func rowLabel(_ t: String, size: CGFloat = 12,
                           bold: Bool = false) -> NSTextField {
+        if size == 12 { return makeFormLabel(t) }
         let l = NSTextField(labelWithString: t)
         l.font = .systemFont(ofSize: size,
                              weight: bold ? .semibold : .regular)

@@ -115,11 +115,11 @@ final class SnippetEditor: NSView {
         view.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
     }
     private func field(_ title: String, _ input: NSView) -> NSView {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 12, weight: .semibold); label.hbText = "text2"
+        let label = makeFormLabel(title)
         let group = VFlippedStack()
         group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
         group.addArrangedSubview(label)
+        label.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
         input.translatesAutoresizingMaskIntoConstraints = false
         group.addArrangedSubview(input)
         input.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true

@@ -30,7 +30,7 @@ final class AccountEditorLayoutTests: XCTestCase {
             for input in inputs {
                 let box = try XCTUnwrap(input.superview as? ModalFieldBox)
                 XCTAssertEqual(box.frame.height, 36, accuracy: 0.5)
-                XCTAssertEqual(box.frame.width, 476, accuracy: 0.5)
+                XCTAssertEqual(box.frame.width, 474, accuracy: 0.5)
                 XCTAssertEqual(input.font?.pointSize, 13)
             }
             let actions = modal.foot.arrangedSubviews.compactMap { $0 as? HBtn }

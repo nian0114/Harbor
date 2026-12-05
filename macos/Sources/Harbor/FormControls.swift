@@ -1,5 +1,48 @@
 import AppKit
+import CoreText
 import HarborKit
+
+/// The browser resolves CSS600 to the actual weight axis, while AppKit's
+/// named semibold currently resolves to590. CJK uses the public web fallback.
+final class FormFieldLabel: VWrappingLabel {
+    static let contentFont: NSFont = {
+        let base = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
+              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
+        let descriptor = CTFontDescriptorCreateWithAttributes([
+            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
+        return CTFontCreateWithGraphicsFont(graphics, 12, nil, descriptor) as NSFont
+    }()
+    private var updatingTypography = false
+    override var stringValue: String { didSet { refreshTypography() } }
+    func refreshTypography() {
+        guard !updatingTypography else { return }
+        updatingTypography = true
+        font = Self.contentFont
+        attributedStringValue = vSystemText(stringValue, font: Self.contentFont,
+            fallbackFont: NSFont(name: "PingFangSC-Semibold", size: 12) ?? Self.contentFont)
+        usesGrayscaleText = true
+        invalidateIntrinsicContentSize(); needsDisplay = true
+        updatingTypography = false
+    }
+}
+
+func makeFormLabel(_ text: String) -> FormFieldLabel {
+    let label = FormFieldLabel(wrappingLabelWithString: text)
+    label.refreshTypography(); label.hbText = "text2"
+    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return label
+}
+
+/// Hand-laid forms must place the text alignment box, rather than adding
+/// NSTextField's cell bearings to the field's existing left padding.
+@discardableResult
+func layoutFormLabel(_ label: NSTextField, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+    label.preferredMaxLayoutWidth = max(1, width)
+    let height = ceil(label.intrinsicContentSize.height)
+    label.frame = label.frame(forAlignmentRect: NSRect(x: x, y: y, width: width, height: height))
+    return height
+}
 
 /// A tall borderless NSTextField draws its single line at the top, rather than
 /// centering it. Center its native line height, keeping AppKit's field editor

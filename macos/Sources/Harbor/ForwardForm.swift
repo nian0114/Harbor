@@ -61,11 +61,10 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
             stack.orientation = .vertical
             stack.alignment = .leading
             stack.spacing = 5
-            let label = NSTextField(labelWithString: title)
-            label.font = .systemFont(ofSize: 12, weight: .semibold)
-            label.hbText = "text2"
+            let label = makeFormLabel(title)
             label.setAccessibilityIdentifier(id + "-label")
             stack.addArrangedSubview(label)
+            label.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             let box = formField(control, placeholder: placeholder)
             box.translatesAutoresizingMaskIntoConstraints = false
             stack.addArrangedSubview(box)

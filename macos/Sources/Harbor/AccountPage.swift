@@ -98,7 +98,7 @@ final class AccountPage: NSView {
 
     private func loginField(_ title: String, _ entry: NSTextField,
                             placeholder: String = "") -> NSStackView {
-        let caption = vLabel(title, head: true)
+        let caption = makeFormLabel(title)
         entry.setAccessibilityLabel(title)
         let box = formField(entry, placeholder: placeholder)
         box.translatesAutoresizingMaskIntoConstraints = false
@@ -107,6 +107,7 @@ final class AccountPage: NSView {
         row.alignment = .leading
         row.spacing = 5
         row.addArrangedSubview(caption)
+        caption.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
         row.addArrangedSubview(box)
         box.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
         return row
@@ -494,9 +495,7 @@ final class AccountPage: NSView {
                              id: String, in modal: HModal) {
         control.setAccessibilityIdentifier(id)
         control.setAccessibilityLabel(title)
-        let caption = NSTextField(labelWithString: title)
-        caption.font = .systemFont(ofSize: 12, weight: .semibold)
-        caption.hbText = "text2"
+        let caption = makeFormLabel(title)
         let group = VFlippedStack()
         group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
         let input = formField(control)

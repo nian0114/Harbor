@@ -27,7 +27,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         clipboard.addItems(withTitles:RemoteDesktopSettings.Clipboard.allCases.map(\.label))
         let titles = [L("默认分辨率"),L("颜色质量"),L("自定义宽度 (px)"),L("自定义高度 (px)"),L("剪贴板转发方向"),L("声音转发")]
         for (index,control) in ([resolution,depth,widthField,heightField,clipboard,audio] as [NSControl]).enumerated() {
-            let label = NSTextField(labelWithString:titles[index]); label.font = .systemFont(ofSize:12,weight:.semibold); label.hbText = "text2"
+            let label = makeFormLabel(titles[index])
             labels.append(label); addSubview(label)
             let box = control is NSTextField ? formField(control as! NSTextField,height:36) : formField(control as! NSPopUpButton,height:36)
             boxes.append(box); addSubview(box)
@@ -114,17 +114,18 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         let gap:CGFloat = 12, col = max(1,(bounds.width-gap)/2)
         if sessionStyle {
             for i in 0..<6 { labels[i].isHidden = false; boxes[i].isHidden = false }
-            labels[0].frame = NSRect(x:0,y:0,width:bounds.width,height:17); boxes[0].frame = NSRect(x:0,y:22,width:bounds.width,height:36)
+            let firstHeight = layoutFormLabel(labels[0], x: 0, y: 0, width: bounds.width); boxes[0].frame = NSRect(x:0,y:firstHeight+5,width:bounds.width,height:36)
             for i in 2...3 {
                 labels[i].isHidden = !custom; boxes[i].isHidden = !custom
-                labels[i].frame = NSRect(x:CGFloat(i-2)*(col+gap),y:70,width:col,height:17)
-                boxes[i].frame = NSRect(x:CGFloat(i-2)*(col+gap),y:92,width:col,height:36)
+                let height = layoutFormLabel(labels[i], x: CGFloat(i-2)*(col+gap), y: 70, width: col)
+                boxes[i].frame = NSRect(x:CGFloat(i-2)*(col+gap),y:75+height,width:col,height:36)
             }
             let y:CGFloat = custom ? 140 : 70
-            labels[1].frame = NSRect(x:0,y:y,width:bounds.width,height:17); boxes[1].frame = NSRect(x:0,y:y+22,width:bounds.width,height:36)
-            labels[5].frame = NSRect(x:0,y:y+82,width:max(1,bounds.width-56),height:17)
+            let depthHeight = layoutFormLabel(labels[1], x: 0, y: y, width: bounds.width); boxes[1].frame = NSRect(x:0,y:y+depthHeight+5,width:bounds.width,height:36)
+            let audioHeight = labels[5].intrinsicContentSize.height
+            layoutFormLabel(labels[5], x: 0, y: y+91-audioHeight/2, width: max(1,bounds.width-56))
             boxes[5].isHidden = true; audioSwitch.frame = NSRect(x:bounds.width-38,y:y+80,width:38,height:22)
-            labels[4].frame = NSRect(x:0,y:y+126,width:bounds.width,height:17); boxes[4].isHidden = true
+            layoutFormLabel(labels[4], x: 0, y: y+126, width: bounds.width); boxes[4].isHidden = true
             let clipWidth = max(1,(bounds.width-8)/2)
             for (index,button) in clipButtons.enumerated() {
                 button.frame = NSRect(x:CGFloat(index%2)*(clipWidth+8),y:y+150+CGFloat(index/2)*44,width:clipWidth,height:36)
@@ -138,8 +139,8 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
             labels[i].isHidden = hide; boxes[i].isHidden = hide
             let row = i/2 - (!custom && i>=4 ? 1 : 0)
             let x = i%2 == 0 ? 0 : col+gap, y = CGFloat(row)*70
-            labels[i].frame = NSRect(x:x,y:y,width:col,height:17)
-            boxes[i].frame = NSRect(x:x,y:y+22,width:col,height:36)
+            let height = layoutFormLabel(labels[i], x: x, y: y, width: col)
+            boxes[i].frame = NSRect(x:x,y:y+height+5,width:col,height:36)
         }
         error.frame = NSRect(x:0,y:custom ? 210 : 140,width:bounds.width,height:32)
         error.isHidden = error.stringValue.isEmpty
