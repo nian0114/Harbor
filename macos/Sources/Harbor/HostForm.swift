@@ -217,11 +217,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let head = NSView(frame: NSRect(x: edge, y: frame.height - edge - ModalLayout.headerHeight,
                                         width: innerWidth, height: ModalLayout.headerHeight))
         head.autoresizingMask = [.width, .minYMargin]
-        titleL = NSTextField(labelWithString: modalTitle)
-        titleL.setAccessibilityIdentifier("modal-title")
-        titleL.font = .boldSystemFont(ofSize: 16)
-        titleL.hbText = "text"
-        let titleHeight:CGFloat = 22
+        titleL = makeModalTitleLabel(modalTitle)
+        let titleHeight = titleL.intrinsicContentSize.height
         titleL.frame = NSRect(x: pad, y: 6+ModalLayout.closeSize.height/2-titleHeight/2,
                              width: innerWidth - pad * 2 - 37, height: titleHeight)
         titleL.autoresizingMask = [.width]
