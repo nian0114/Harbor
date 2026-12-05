@@ -55,4 +55,30 @@ final class VaultMenuNavigationTests: AppControllerTestCase {
             XCTAssertTrue(VMenu.isOpen(in:other));XCTAssertTrue(marker.window === window)
         }
     }
+
+    func testNavigationClosesOnlyTheNavigatingWindowsPalette() throws {
+        try fixture { window, root in
+            let other = MainWindow(); other.isReleasedWhenClosed = false
+            other.setContentSize(NSSize(width: 1400, height: 900))
+            defer { Palette.close(in: other); other.close() }
+            let otherRoot = try XCTUnwrap(other.contentView)
+            Palette.open(in: other)
+            let palette = try XCTUnwrap(otherRoot.subviews.first { $0 is Palette })
+            Palette.devType("unchanged query")
+
+            // AX and keyboard navigation must not dismiss another owner.
+            try navigate("keychain", in: root, window: window, keyboard: false)
+            try navigate("hosts", in: root, window: window, keyboard: true)
+            XCTAssertTrue(Palette.isOpen(in: other))
+            XCTAssertTrue(palette.superview === otherRoot)
+            let input = try XCTUnwrap(all(palette).compactMap { $0 as? NSTextField }
+                .first { $0.stringValue == "unchanged query" })
+            XCTAssertEqual(input.stringValue, "unchanged query")
+
+            // The same public route still closes its own palette.
+            try navigate("keychain", in: otherRoot, window: other, keyboard: false)
+            XCTAssertFalse(Palette.isOpen(in: other))
+            XCTAssertNil(palette.superview)
+        }
+    }
 }
