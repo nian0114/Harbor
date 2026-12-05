@@ -11,6 +11,8 @@ python3 scripts/capture-ui-diff/capture.py all --prepare-only \
 
 该命令只写manifest和blocked清单；尚未执行的旧配方标记`not_attempted`，没有独立已核验配方的新ID标记`missing_capture_recipe`，不把命名空间尾号映射到旧场景。任一blocked时退出1；不表示已完成截图或APP缺少入口。同一基线哈希下保留既有结果，新基线请使用独立输出目录以保留旧manifest与证据。准备模式不把历史PNG重新宣称为当前构建已验收。
 
+macOS准备和执行时，新命名空间中视口明确为Android专属或Linux专属的行单列为`platform_out_of_scope`，不计为macOS缺驱动；同时列有“双桌面”和Android的行仍须macOS验收。旧编号已批准的原生平台变体沿用其独立配方。重做准备可更新尚未尝试的blocked原因，但保留实际尝试的时间、失败原因及历史成功图片。
+
 以下为旧版驱动与验收记录；有编号配方仅表明可尝试驱动，不代替当前基线的触发路径、主题、尺寸、状态和动画采样验收。新增命名空间场景需接入独立配方后才能截图，不为取得PNG修改业务代码。
 
 # Workspace / Tab 新版切片（99ea8d6）

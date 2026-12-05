@@ -54,6 +54,36 @@ class MatrixInventoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 desktop.request_ids(job, matrix)
 
+    def test_explicit_phone_scope_is_separate_from_missing_mac_driver(self):
+        for viewport in ['Android430×1000', 'Android430×1000；390×844外壳回归']:
+            scene = {'baseline_viewport': viewport}
+            for target in ['proto', 'macos']:
+                result = capture.planned_result('SM-V4-001', target, scene)
+                self.assertIn('platform_out_of_scope', result['reason'])
+            self.assertIsNone(capture.mac_scope_blocker('SM-72', scene))
+        mixed = {'baseline_viewport': '双桌面1400×900；Android430×1000'}
+        self.assertIn('missing_capture_recipe', capture.planned_result('SM-V4-001', 'macos', mixed)['reason'])
+
+    def test_repreparing_refreshes_unattempted_scope_without_relabeling_actual_attempts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, output = root / 'baseline.md', root / 'shots'
+            baseline.write_text('## 截图矩阵表\n| SM-N-006 Phone | Trigger | Android430×1000 | Default | prototype/app.js |')
+            output.mkdir()
+            attempted = {'status': 'blocked', 'reason': 'previous actual capture failure',
+                         'attempted_at': '2026-12-01T00:00:00Z'}
+            (output / 'manifest.json').write_text(json.dumps({
+                'baseline_sha256': hashlib.sha256(baseline.read_bytes()).hexdigest(),
+                'scenes': {'SM-N-006': {
+                    'proto': attempted,
+                    'macos': {'status': 'blocked', 'reason': 'missing_capture_recipe: old planner'}}}}))
+            argv = ['capture.py', 'all', '--prepare-only', '--baseline', str(baseline), '--out', str(output)]
+            with patch.object(sys, 'argv', argv), patch.object(capture, 'PLATFORM', 'macos'):
+                self.assertEqual(capture.main(), 1)
+            result = json.loads((output / 'manifest.json').read_text())['scenes']['SM-N-006']
+            self.assertEqual(result['proto'], attempted)
+            self.assertIn('platform_out_of_scope', result['macos']['reason'])
+
     def test_prepare_only_keeps_existing_evidence_and_never_starts_gui(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

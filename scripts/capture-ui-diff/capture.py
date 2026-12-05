@@ -83,8 +83,25 @@ def recipe_number(scene_id):
     raise Blocked("missing_capture_recipe: 该场景尚无独立且已核验的截图驱动配方；不得复用同尾号的旧场景")
 
 
-def planned_result(scene_id, target):
+def mac_scope_blocker(scene_id, scene):
+    # Approved native variants of old phone references keep their explicit
+    # recipe contract (for example SM-72). Only new independent rows use this
+    # metadata check before deciding whether a driver is missing.
+    if not scene or re.fullmatch(r"SM-\d+", scene_id):
+        return None
+    viewport = scene.get("baseline_viewport", "")
+    if viewport.startswith("Android") and not any(value in viewport for value in ("桌面", "macOS", "Linux")):
+        return "platform_out_of_scope: 基线明确为 Android 专属；本轮 macOS 不验收"
+    if "Linux模式" in viewport and "macOS" not in viewport and "双桌面" not in viewport:
+        return "platform_out_of_scope: 基线明确为 Linux 专属；本轮 macOS 不验收"
+    return None
+
+
+def planned_result(scene_id, target, scene=None, prototype_mode="mac"):
     try:
+        if target == "macos" or target == "proto" and prototype_mode == "mac":
+            if reason := mac_scope_blocker(scene_id, scene):
+                return {"status": "blocked", "reason": reason}
         number = recipe_number(scene_id)
         reason = PROTOTYPE_BLOCKED.get(number) if target == "proto" else app_blocker(number, target)
         return {"status": "blocked", "reason": reason or "not_attempted: 已登记驱动配方，尚未执行截图"}
@@ -702,6 +719,9 @@ def main():
                 startup_errors["proto"] = lines[0] if lines else type(error).__name__
 
         def capture(scene_id, output, data):
+            if target == "macos" or target == "proto" and args.prototype_mode == "mac":
+                if reason := mac_scope_blocker(scene_id, matrix[scene_id]):
+                    raise Blocked(reason)
             n = recipe_number(scene_id)
             if target == "proto":
                 if n in PROTOTYPE_BLOCKED:
@@ -728,7 +748,10 @@ def main():
             if not args.ids or key in args.ids:
                 for target in targets:
                     if args.prepare_only:
-                        scene.setdefault(target, planned_result(key, target))
+                        previous_result = scene.get(target, {})
+                        if not previous_result or (previous_result.get("status") == "blocked" and
+                                                   "attempted_at" not in previous_result):
+                            scene[target] = planned_result(key, target, scene, args.prototype_mode)
                     else:
                         scene[target] = {"status": "blocked", "reason": "run_incomplete: 本次尚未执行完成"}
         def persist():
