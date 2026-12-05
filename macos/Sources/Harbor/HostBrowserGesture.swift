@@ -106,7 +106,7 @@ final class HostDragGhost:NSView {
         tile.addSubview(icon);addSubview(tile)
         title.stringValue = host.label;title.font = .systemFont(ofSize:13,weight:.bold);title.hbText="text"
         title.lineBreakMode = .byTruncatingTail; addSubview(title)
-        hint.font = .systemFont(ofSize:11,weight:.medium);hint.hbText="blue";hint.lineBreakMode = .byTruncatingTail
+        hint.font = .systemFont(ofSize:11,weight:.medium);hint.hbText="accent-text";hint.lineBreakMode = .byTruncatingTail
         addSubview(hint); fit()
     }
     func setHint(_ text:String) { guard hint.stringValue != text else { return }; hint.stringValue = text; fit() }
