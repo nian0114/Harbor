@@ -148,13 +148,11 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         let autoTxt = NSStackView()
         autoTxt.orientation = .vertical; autoTxt.spacing = 2; autoTxt.alignment = .leading
         autoTxt.translatesAutoresizingMaskIntoConstraints = false
-        let autoTitle = vLabel(L("自动补全"))
-        autoTitle.font = .systemFont(ofSize: 13)
+        let autoTitle = CheckRowLabel(L("自动补全"), role: .title)
         let beta = AppearanceBetaBadge()
         let titleRow = NSStackView(views: [autoTitle, beta]); titleRow.spacing = 6
         titleRow.alignment = .centerY
-        let autoSub = vWrappedLabel(L("基于 Shell 历史的本地补全，历史不出设备"),
-            font: .systemFont(ofSize: 11.5), token: "text3")
+        let autoSub = CheckRowLabel(L("基于 Shell 历史的本地补全，历史不出设备"), role: .detail)
         autoTxt.setClippingResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentHuggingPriority(.defaultLow, for: .horizontal)
