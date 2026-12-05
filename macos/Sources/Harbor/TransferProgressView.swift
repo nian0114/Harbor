@@ -80,7 +80,9 @@ final class TransferProgressView: NSView {
         fillWidth = fill.widthAnchor.constraint(equalTo: widthAnchor, multiplier: value)
         fillWidth.isActive = true
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = running && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.12 : 0
+            // Reduced motion does not suppress x-fill in the reference.
+            // Only visible running jobs interpolate; terminal states snap.
+            context.duration = running && window?.isVisible == true && !isHiddenOrHasHiddenAncestor ? 0.12 : 0
             context.timingFunction = CAMediaTimingFunction(name: .linear)
             context.allowsImplicitAnimation = true
             layoutSubtreeIfNeeded()
