@@ -678,7 +678,7 @@ final class HModal: NSView {
     var permitsDismissal: ((Bool) -> Bool)?
     private var afterClose: (() -> Void)?
 
-    init(title: String, icon: String? = nil, iconTint: NSColor? = nil,
+    init(title: String, icon: String? = nil, iconTint: NSColor? = nil, iconSize: CGFloat = 17,
          width: CGFloat = 520, pill: NSView? = nil) {
         self.modalW = width
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 200))
@@ -696,7 +696,7 @@ final class HModal: NSView {
         headRow.translatesAutoresizingMaskIntoConstraints = false
         if let icon {
             let iv = NSImageView(image: hbIcon(
-                icon, size: 17, tint: iconTint ?? Theme.dyn("text")))
+                icon, size: iconSize, tint: iconTint ?? Theme.dyn("text")))
             iv.setContentHuggingPriority(.required, for: .horizontal)
             headRow.addArrangedSubview(iv)
         }

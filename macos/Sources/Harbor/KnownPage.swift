@@ -234,7 +234,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func showDetails(id: String) {
         guard let object = items.first(where: { hb_obj_id($0).str == id }) else { return }
         let host = KnownFormat.hostDisp(hb_obj_get_str(object, "host").str), fp = hb_obj_get_str(object, "fingerprint").str
-        let m = HModal(title: "Known Host", icon: "fingerprint")
+        let m = HModal(title: "Known Host", icon: "fingerprint", iconSize: 18)
         let rows = VFlippedStack()
         rows.orientation = .vertical; rows.alignment = .leading; rows.spacing = 0
         m.addBody(rows)
