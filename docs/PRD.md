@@ -664,6 +664,8 @@ SFTP无匹配空态的“清除过滤”使用小号ghost按钮，字体按HTML�
 
 **卡片边框**：主机卡、片段卡和设置Panel常态均为1px当前 `card-border`；主机/片段Hover改为 `line-strong`。Known Hosts卡片常态为1px `line`、Hover为 `line-strong`。切换同为浅色的皮肤时已有卡片须即时重绘，保留原点击、键盘焦点和删除按钮显隐。表格内容圆角裁剪与外部阴影分层；原型 `border-collapse:collapse` 的最外1px实际显示 `card` 底色（覆盖表头色），原生实现按最终渲染结果保留该浅色轮廓，不额外画深色边。
 
+**桌面表格内容对齐**：Keychain、Known Hosts、Logs 的表头与单元格自行承担列内距；平台表格容器不得再叠加系统默认的首尾行内缩。macOS 使用无附加行内距的 plain 表格样式，保持首列图标、正文及末列动作与指定列框对齐；Linux 按同一内容框规则验收，不通过逐列反向偏移补偿容器内缩。
+
 **图标规范**
 - 全应用 chrome（侧栏、工具栏、Tab、按钮、通知、空状态、导航）**禁止使用 emoji**；统一内置 SVG 图标集：24×24 viewBox、1.7px 描边、圆头圆角、`currentColor` 单色，随文字色自动适配亮/暗主题。
 - 品牌/OS 图形（Ubuntu circle-of-friends、Windows 四格、VNC 显示器、通用发行版星花）只出现在**主机头像**内：白色图形 + 品牌色底（圆角 10px），不得用于功能图标。
