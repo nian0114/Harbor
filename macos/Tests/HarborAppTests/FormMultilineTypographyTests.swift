@@ -22,14 +22,14 @@ final class FormMultilineTypographyTests: XCTestCase {
             let narrow = ("iiii" as NSString).size(withAttributes: [.font: font]).width
             let wide = ("WWWW" as NSString).size(withAttributes: [.font: font]).width
             XCTAssertGreaterThan(wide, narrow * 2)
-            let chinese = "中文，" as CFString
+            let chinese = "\u{4e2d}\u{6587}\u{ff0c}" as CFString
             let resolved = CTFontCreateForString(font, chinese, CFRange(location: 0, length: 3))
             XCTAssertEqual(CTFontCopyPostScriptName(resolved) as String, "PingFangSC-Regular")
         }
     }
 
     func testPlainEditingAndUndoKeepWhitespaceUnicodeAndSelection() throws {
-        let draft = "  printf '\t中文 {{service}}'\n\n  echo done  \n"
+        let draft = "  printf '\t\u{4e2d}\u{6587} {{service}}'\n\n  echo done  \n"
         for editor in editors() {
             editor.allowsUndo = true
             let selected = NSRange(location: 2, length: 6)
