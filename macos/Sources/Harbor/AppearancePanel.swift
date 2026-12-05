@@ -116,8 +116,22 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         tabMode.target = self; tabMode.action = #selector(changeTabMode)
         tabMode.translatesAutoresizingMaskIntoConstraints = false
         tabMode.selectItem(at: TabDisplayMode.allCases.firstIndex(of: TabDisplayMode(setting: v.setting("tab_mode"))) ?? 1)
-        choices.append(tabLabel); choices.append(formField(tabMode))
-        choices.append(vWrappedLabel(L("Vault / SFTP 在多标签时始终缩为图标，其余标签按此策略显示。"), font: .systemFont(ofSize: 11.5), token: "text3"))
+        let tabField = formLabeledGroup(caption: tabLabel, input: formField(tabMode))
+        let tabHint = vWrappedLabel(L("Vault / SFTP 在多标签时始终缩为图标，其余标签按此策略显示。"),
+            font: .systemFont(ofSize: 14), token: "text")
+        tabHint.attributedStringValue = vSystemText(tabHint.stringValue, font: .systemFont(ofSize: 14),
+            fallbackFont: NSFont(name: "PingFangSC-Regular", size: 14) ?? .systemFont(ofSize: 14))
+        tabHint.usesGrayscaleText = true
+        tabHint.setAccessibilityIdentifier("appearance-tab-mode-hint")
+        tabMode.setAccessibilityHelp(tabHint.stringValue)
+        let tabGroup = VFlippedStack()
+        tabGroup.orientation = .vertical; tabGroup.alignment = .leading; tabGroup.spacing = 6
+        for view in [tabField, tabHint] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            tabGroup.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: tabGroup.widthAnchor).isActive = true
+        }
+        choices.append(tabGroup)
         fontSize.numberOfTickMarks = 11
         fontSize.allowsTickMarkValuesOnly = true
         lineHeight.numberOfTickMarks = 9
