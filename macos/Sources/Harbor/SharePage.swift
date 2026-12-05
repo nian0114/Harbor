@@ -225,37 +225,13 @@ final class SharePage: NSView {
     // ---------------- join 对话框 ----------------
 
     @objc private func onJoinBtn() {
-        let m = HModal(title: L("加入共享会话"), icon: "link")
-        let link = NSTextField()
-        link.setAccessibilityIdentifier("join-link"); link.setAccessibilityLabel(L("共享链接"))
-        m.addBody(formLabeledGroup(L("共享链接"), input: formField(link, placeholder: "harbor://share/...")))
-        let code = SharePairingCodeField()
-        code.setAccessibilityLabel(L("配对码"))
-        code.isBordered = false; code.drawsBackground = false; code.focusRingType = .none
-        code.translatesAutoresizingMaskIntoConstraints = false
-        // Keep the tracked17pt editor's own line box; the ordinary13pt
-        // formField's16pt text strut would clip this existing pairing role.
-        let codeBox = ModalFieldBox(frame: .zero)
-        codeBox.addSubview(code)
-        NSLayoutConstraint.activate([
-            codeBox.heightAnchor.constraint(equalToConstant: 36),
-            code.leadingAnchor.constraint(equalTo: codeBox.leadingAnchor, constant: 13),
-            code.trailingAnchor.constraint(equalTo: codeBox.trailingAnchor, constant: -13),
-            code.centerYAnchor.constraint(equalTo: codeBox.centerYAnchor),
-        ])
-        m.addBody(formLabeledGroup(L("配对码"), input: codeBox))
-        code.applyTextStyle()
-        m.addBody(vHintBox(L("配对码仅在本地通过 PAKE 协商 E2EE 密钥，服务端无法解密画面。")))
-        m.addFootBtn(L("取消"), style: .gray, accept: false)
-        m.addFootBtn(L("加入"), style: .primary, accept: true, id: "share-join-confirm")
-        m.present(kind: "share-join", in: window) { [weak self] ok in
-            guard ok, let self else { return }
-            let l = link.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let c = code.stringValue.replacingOccurrences(of: " ", with: "")
-            ShareService.shared.joinGuest(l, c) { [weak self] ctx, err in
-                self?.joinCb(ctx: ctx, err: err)
+        let dialog = ShareJoinDialog { [weak self] context in
+            guard let self, self.window is MainWindow else {
+                ShareService.shared.releasePeer(context); return
             }
+            self.joinCb(ctx: context, err: nil)
         }
+        dialog.present(in: window)
     }
 }
 
