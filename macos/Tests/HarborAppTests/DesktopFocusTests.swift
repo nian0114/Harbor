@@ -70,4 +70,29 @@ final class DesktopFocusTests: XCTestCase {
         XCTAssertEqual(states, [[.control, .option], []])
     }
 
+    func testReadOnlyTransitionReleasesHeldKeysAndModifiersWithoutLosingFocus() throws {
+        let (window, _, canvas) = fixture(); defer { window.close() }
+        XCTAssertTrue(window.makeFirstResponder(canvas))
+        var keys: [(UInt32, Bool)] = [], releases = 0
+        canvas.onInput = {
+            if case let .key(sym, _, down) = $0 { keys.append((sym,down)) }
+            if case .releaseAll = $0 { releases += 1 }
+        }
+        let a = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "a",
+            charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+        canvas.keyDown(with: a)
+        let ctrl = try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: .control,
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+            charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x3b))
+        canvas.flagsChanged(with: ctrl)
+        canvas.releasePressedInput()
+        XCTAssertTrue(window.firstResponder === canvas)
+        XCTAssertEqual(keys.filter { $0.1 }.count, 2)
+        XCTAssertEqual(keys.filter { !$0.1 }.count, 2)
+        XCTAssertEqual(releases, 1)
+        canvas.releasePressedInput()
+        XCTAssertEqual(keys.filter { !$0.1 }.count, 2)
+    }
+
 }

@@ -324,7 +324,9 @@ final class RdCanvasView: NSView {
         modsDown = f.intersection([.shift, .control, .option, .command,
                                    .capsLock])
     }
-    override func resignFirstResponder() -> Bool {
+    /// Release held input before enabling the session's read-only gate, while
+    /// retaining keyboard focus on the canvas for a later editable transition.
+    func releasePressedInput() {
         for (code,sym) in downSyms { emit(.key(keysym:sym,kc:RdKit.keyInfo(code)?.x11kc ?? 0,down:false)) }
         downSyms.removeAll()
         for (flag,code) in [(NSEvent.ModifierFlags.control,UInt16(0x3B)),(.shift,0x38),(.option,0x3A),(.command,0x37)] where modsDown.contains(flag) {
@@ -336,6 +338,9 @@ final class RdCanvasView: NSView {
         onModifiersChanged?([])
         btnMask = 0
         emit(.releaseAll)
+    }
+    override func resignFirstResponder() -> Bool {
+        releasePressedInput()
         return super.resignFirstResponder()
     }
     override func resetCursorRects() {
@@ -1104,7 +1109,10 @@ final class DesktopTab: TermTab, ConnDelegate {
         if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(canvas) }
     }
     @objc private func roToggle(_ s: NSMenuItem) {
-        viewOnly = s.state != .on
+        let next = s.state != .on
+        if next && !viewOnly { canvas.releasePressedInput() }
+        rd?.setViewOnly(next)
+        viewOnly = next
         s.state = viewOnly ? .on : .off
         roPill.isHidden = !viewOnly
     }
