@@ -995,6 +995,7 @@ final class VTableCard: VCardSurface {
         emptyTop.constant = height + 26
     }
     func setRows(_ n: Int, emptyText: String) {
+        setHeaderHeight(TableHeaderTypography.height(for: table))
         emptyL.stringValue = emptyText
         hc.constant = headerHeight + (n == 0 ? ceil(emptyL.intrinsicContentSize.height) + 52 : CGFloat(n) * table.rowHeight)
         emptyL.isHidden = n != 0
