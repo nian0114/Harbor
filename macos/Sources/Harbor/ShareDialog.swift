@@ -105,43 +105,31 @@ final class ShareDialog: NSObject {
         sw = enableRow.toggle
         modePop = NSPopUpButton()
         modePop.addItems(withTitles: [L("仅观看（只读）"), L("可协作输入")])
-        modePop.font = .systemFont(ofSize: 12)
         modePop.target = self; modePop.action = #selector(onMode)
         modePop.setAccessibilityIdentifier("share-mode")
-        let mrow = NSView()
+        let mrow = formLabeledGroup(L("参与权限"), input: formField(modePop))
         modeRow = mrow
         modeRow.setAccessibilityIdentifier("share-mode-row")
-        let mlbl = rowLabel(L("参与权限"))
-        [mlbl, modePop].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            mrow.addSubview($0)
-        }
-        mrow.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            mlbl.leadingAnchor.constraint(equalTo: mrow.leadingAnchor),
-            mlbl.centerYAnchor.constraint(equalTo: mrow.centerYAnchor),
-            modePop.trailingAnchor.constraint(
-                equalTo: mrow.trailingAnchor),
-            modePop.centerYAnchor.constraint(equalTo: mrow.centerYAnchor),
-            mrow.heightAnchor.constraint(equalToConstant: 26),
-        ])
         let swRow = enableRow!
 
         // 共享信息区
         bodyBox = NSStackView()
         bodyBox.orientation = .vertical
         bodyBox.alignment = .leading
-        bodyBox.spacing = 6
+        bodyBox.spacing = 13
 
-        bodyBox.addArrangedSubview(rowLabel(L("共享链接"), bold: true))
         let lrow = ShareLinkField(value: { [weak self] in
             guard let self, !self.stopping, let sid = self.shareId,
                   !ShareService.shared.starting(sid) else { return nil }
             return ShareService.shared.link(sid)
         })
         linkField = lrow
-        bodyBox.addArrangedSubview(lrow)
-        lrow.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
+        func appendField(_ field: NSView) {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            bodyBox.addArrangedSubview(field)
+            field.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
+        }
+        appendField(formLabeledGroup(L("共享链接"), input: lrow))
 
         let codeHeader = NSStackView(views: [rowLabel(L("配对码（30 分钟内有效）"), bold: true), NSView()])
         codeHeader.orientation = .horizontal; codeHeader.alignment = .centerY; codeHeader.spacing = 8
@@ -149,33 +137,33 @@ final class ShareDialog: NSObject {
         rg.onTap = { [weak self] in self?.onRegen() }
         rg.setAccessibilityIdentifier("share-regen")
         codeHeader.addArrangedSubview(rg)
-        bodyBox.addArrangedSubview(codeHeader)
         codeHeader.translatesAutoresizingMaskIntoConstraints = false; rg.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            codeHeader.widthAnchor.constraint(equalTo: bodyBox.widthAnchor),
             rg.widthAnchor.constraint(equalToConstant: rg.intrinsicContentSize.width+20), rg.heightAnchor.constraint(equalToConstant: 27),
         ])
         let crow = SharePairingCodeBox()
         codeLbl = crow.codeLabel
-        bodyBox.addArrangedSubview(crow)
-        crow.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
+        appendField(formLabeledGroup(caption: codeHeader, input: crow))
 
         participantsTitle = rowLabel("", bold: true)
         participantsTitle.setAccessibilityIdentifier("share-participants-title")
-        bodyBox.addArrangedSubview(participantsTitle)
         emptyLbl = rowLabel(L("等待设备加入…可在同账号设备发现此会话，或使用链接和配对码加入。"), size: 12.5)
         emptyLbl.lineBreakMode = .byWordWrapping
         emptyLbl.maximumNumberOfLines = 0
         emptyLbl.setAccessibilityIdentifier("share-participants-empty")
         emptyLbl.hbText = "termDim"
-        bodyBox.addArrangedSubview(emptyLbl)
         plist = NSStackView()
         plist.orientation = .vertical
         plist.alignment = .leading
         plist.spacing = 4
-        bodyBox.addArrangedSubview(plist)
-        plist.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
-        emptyLbl.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
+        let participantContent = VFlippedStack()
+        participantContent.orientation = .vertical; participantContent.alignment = .leading; participantContent.spacing = 0
+        for view in [emptyLbl as NSView, plist!] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            participantContent.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: participantContent.widthAnchor).isActive = true
+        }
+        appendField(formLabeledGroup(caption: participantsTitle, input: participantContent))
 
         // Only shared details collapse. The blue explanation remains visible off/on.
         [signedOut, swRow, mrow, bodyBox].forEach { modal.addBody($0) }
