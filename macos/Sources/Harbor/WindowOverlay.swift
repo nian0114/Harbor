@@ -4,7 +4,7 @@ import ObjectiveC
 /// Keep root overlays in the same display and hit-test order regardless of
 /// which one opened last. A compositor zPosition alone does not route clicks.
 enum WindowOverlay {
-    enum Order: Int { case menu = 60, notification = 70, modal = 80, toast = 90 }
+    enum Order: Int { case menu = 60, notification = 70, modal = 80, toast = 90, hostGhost = 200 }
     private static var orderKey: UInt8 = 0
 
     static func attach(_ view: NSView, to root: NSView, order: Order) {
