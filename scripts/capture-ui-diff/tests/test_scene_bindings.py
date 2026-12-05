@@ -23,7 +23,9 @@ class SceneBindingTests(unittest.TestCase):
                               ('SM-N-003', 6), ('SM-N-009', 97), ('SM-N-012', 98),
                               ('SM-N-014', 99), ('SM-N-019', 146),
                               ('SM-N-015', 136), ('SM-N-016', 140), ('SM-N-018', 138),
-                              ('SM-N-055', 7), ('SM-N-061', 8)]:
+                              ('SM-N-055', 7), ('SM-N-061', 8), ('SM-N-164', 39),
+                              ('SM-N-170', 43), ('SM-N-171', 148), ('SM-N-176', 154),
+                              ('SM-N-259', 150), ('SM-N-260', 152), ('SM-N-296', 158)]:
             scene = dict(capture.SCENE_BINDINGS[key])
             self.assertEqual(capture.recipe_number(key, scene, 'macos'), expected)
             result = capture.planned_result(key, 'macos', scene)
