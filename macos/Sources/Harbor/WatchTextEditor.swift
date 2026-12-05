@@ -17,7 +17,7 @@ enum WatchTextEditor {
         editor.isRichText = false
         editor.drawsBackground = false
         editor.textColor = Theme.dyn("text")
-        editor.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        editor.font = FormEditorTypography.font
         editor.textContainerInset = NSSize(width: 12, height: 9)
         editor.textContainer?.lineFragmentPadding = 0
         editor.isAutomaticQuoteSubstitutionEnabled = false

@@ -15,7 +15,7 @@ final class SnippetCommandTextView: NSTextView {
             width: max(0, bounds.width-origin.x-textContainerInset.width),
             height: max(0, bounds.height-origin.y))
         (placeholder as NSString).draw(in: area, withAttributes: [
-            .font: font ?? .monospacedSystemFont(ofSize: 13, weight: .regular),
+            .font: font ?? FormEditorTypography.font,
             .foregroundColor: Theme.dyn("text3"),
         ])
     }
@@ -35,7 +35,7 @@ final class SnippetBodyEditor: NSScrollView {
         editor.isHorizontallyResizable = false
         editor.isVerticallyResizable = true
         editor.autoresizingMask = [.width]
-        editor.font = NSFont(name: "Menlo", size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+        editor.font = FormEditorTypography.font
         editor.textColor = Theme.dyn("text")
         editor.drawsBackground = false
         editor.isAutomaticQuoteSubstitutionEnabled = false
