@@ -19,8 +19,10 @@ final class VaultTableLayoutTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let card = VTableCard()
-        for name in ["host", "type", "fingerprint", "date", "actions"] {
+        let titles = ["Host", "Key type", "指纹 (SHA256)", "添加时间", ""]
+        for (index, name) in ["host", "type", "fingerprint", "date", "actions"].enumerated() {
             let column = NSTableColumn(identifier: .init(name))
+            column.headerCell = TableHeadCell(textCell: titles[index])
             column.minWidth = 0; column.resizingMask = []
             card.table.addTableColumn(column)
         }
@@ -32,11 +34,17 @@ final class VaultTableLayoutTests: XCTestCase {
             for (column, value) in zip(card.table.tableColumns, widths) { column.width = value }
         }
         window.contentView!.addSubview(card)
+        card.table.reloadData()
         card.setRows(1, emptyText: "")
-        for width: CGFloat in [1164, 804] {
+        card.table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        for width: CGFloat in [1164, 420, 804, 1164] {
             card.frame = NSRect(x: 18, y: 20, width: width, height: 90)
             card.needsLayout = true; window.contentView!.layoutSubtreeIfNeeded()
-            card.table.reloadData(); card.table.tile()
+            card.table.tile()
+            XCTAssertEqual(card.table.selectedRow, 0)
+            let header = try XCTUnwrap(card.table.headerView)
+            if width == 420 { XCTAssertGreaterThan(header.frame.height, 39.5) }
+            else { XCTAssertEqual(header.frame.height, 39.5, accuracy: 0.5) }
             let first = try XCTUnwrap(card.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? KnownHostListCell)
             first.layoutSubtreeIfNeeded()
             let last = try XCTUnwrap(card.table.view(atColumn: 4, row: 0, makeIfNecessary: true))

@@ -383,20 +383,32 @@ final class TableHeadCell: NSTableHeaderCell {
     var sortHovered = false
     var trailingIcon: String?
     var textSize: NSSize { TableHeaderTypography.size(stringValue) }
+    func textLayout(in rect: NSRect) -> TableHeaderTypography.Layout {
+        TableHeaderTypography.layout(stringValue, width: max(1, rect.width-28),
+            color: Theme.dyn(sortHovered ? "blue" : "text2"))
+    }
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
         Theme.dyn("tableHead").setFill()
         cellFrame.fill()
         Theme.dyn("line").setFill()
         NSRect(x: cellFrame.minX, y: cellFrame.maxY - 1,
                width: cellFrame.width, height: 1).fill()
-        let s = NSMutableAttributedString(attributedString: TableHeaderTypography.text(stringValue))
-        s.addAttribute(.foregroundColor, value: Theme.dyn(sortHovered ? "blue" : "text2"),
-                       range: NSRange(location: 0, length: s.length))
-        let sz = textSize
+        let layout = textLayout(in: cellFrame), sz = layout.size
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: cellFrame).addClip()
-        s.draw(at: NSPoint(x: cellFrame.minX + 14,
-                           y: cellFrame.midY - sz.height / 2))
+        if let context = NSGraphicsContext.current?.cgContext {
+            context.setShouldSmoothFonts(false)
+            var top: CGFloat = 0
+            for line in layout.lines {
+                context.saveGState(); context.textMatrix = .identity
+                let baseline = controlView.isFlipped ? cellFrame.midY-sz.height/2+top+line.ascent
+                    : cellFrame.midY+sz.height/2-top-line.ascent
+                context.translateBy(x: cellFrame.minX+14, y: baseline)
+                if controlView.isFlipped { context.scaleBy(x: 1, y: -1) }
+                CTLineDraw(line.text, context); context.restoreGState()
+                top += line.size.height
+            }
+        }
         if let trailingIcon {
             hbIcon(trailingIcon, size: 13, tint: Theme.dyn("text2")).draw(
                 in: NSRect(x: cellFrame.minX+14+sz.width+4, y: cellFrame.midY-6.5, width: 13, height: 13),
@@ -1010,6 +1022,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let name=width*0.34,action=min(86,width-name)
         let middle=max(0,(width-name-action)/4)
         for (column,size) in zip(table.tableColumns,[name,middle,middle,middle,middle,action]) where abs(column.width-size)>0.01 { column.width=size }
+        let headerHeight = TableHeaderTypography.height(for: table, border: 1)
+        if table.headerView?.frame.height != headerHeight {
+            table.headerView?.frame.size.height = headerHeight
+            needsLayout = true
+        }
         // AppKit may round columns up or retain an obsolete document extent
         // while tiling after resize. Fit the same clip width and keep every row
         // inside the scrollable document, including the last row after reflow.
