@@ -19,7 +19,9 @@ except ImportError:
 
 class SceneBindingTests(unittest.TestCase):
     def test_only_explicit_contracts_can_use_a_shared_driver(self):
-        for key, expected in [('SM-N-001', 4), ('SM-N-002', 5), ('SM-N-008', 38)]:
+        for key, expected in [('SM-N-001', 4), ('SM-N-002', 5), ('SM-N-008', 38),
+                              ('SM-N-015', 136), ('SM-N-016', 140), ('SM-N-018', 138),
+                              ('SM-N-055', 7), ('SM-N-061', 8)]:
             scene = dict(capture.SCENE_BINDINGS[key])
             self.assertEqual(capture.recipe_number(key, scene, 'macos'), expected)
             result = capture.planned_result(key, 'macos', scene)
