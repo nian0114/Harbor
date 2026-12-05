@@ -62,8 +62,8 @@ final class TactileFeedback {
         }
     }
     private static func hit(_ event:NSEvent) -> NSView? {
-        guard let window = event.window,let root = window.contentView else { return nil }
-        return target(from:root.hitTest(root.convert(event.locationInWindow,from:nil)))
+        guard let window = event.window else { return nil }
+        return target(from: WindowOverlay.hit(in: window, at: event.locationInWindow))
     }
     private static func hover(_ view:NSView?) {
         guard hoveredView !== view else { return }
