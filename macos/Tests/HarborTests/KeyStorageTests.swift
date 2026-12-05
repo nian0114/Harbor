@@ -60,10 +60,20 @@ final class KeyStorageTests: XCTestCase {
     }
     func testEncryptedOpenSSHImportDoesNotClaimSourcePassphraseValidationOrCacheIt() throws {
         let url = directory.appendingPathComponent("encrypted-key")
-        let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
-        process.arguments = ["-q", "-t", "ed25519", "-N", "source-only-fixture", "-f", url.path]
-        process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
-        try process.run(); process.waitUntilExit(); XCTAssertEqual(process.terminationStatus, 0)
+        // Public test key, encrypted with aes256-ctr/bcrypt (16 rounds) and
+        // "source-only-fixture". A fixed valid key keeps this import regression
+        // independent of ssh-keygen's requirement for a passwd database entry.
+        let fixture = """
+        -----BEGIN OPENSSH PRIVATE KEY-----
+        b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABAAAQIDBA
+        UGBwgJCgsMDQ4PAAAAEAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDJQwHIzMFizilnV
+        bMdH6DfSZDGFuIG6joM3h9/YXK5FAAAAoHM24n2AOXPJFDe3+OErJm3C+eIgSdFjVSjBPe
+        MRuhFbR69KtjtvoQibMwRb8qpCYeT+Hh2xE7IzI5l5ToSdNZlFWUfWoVHxz0lUJUfyoDRC
+        nqcKFvl9npGi7aNLJq0avdwN0n0IAjp52yb63kUrBktjBEisGZI/WDm/S0jOjQ1uhlUinr
+        FnCgQXWLXNhDDmfAfsQLRN2kK7OLh0H7yhRs8=
+        -----END OPENSSH PRIVATE KEY-----
+        """ + "\n"
+        try fixture.write(to: url, atomically: true, encoding: .utf8)
         let saved = try KeyStorage.importKey(vault: vault, path: url.path, pass: "not-validated-at-import").get()
         XCTAssertTrue(saved.sourceEncrypted)
         XCTAssertNil(secret(saved.id, "passphrase"))
