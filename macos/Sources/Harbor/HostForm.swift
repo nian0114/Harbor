@@ -45,6 +45,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let keepF = NSTextField()
     private let colorP = NSPopUpButton()
     private var saveBtn: HBtn!
+    private var cancelBtn: HBtn!
     private var titleL: NSTextField!
     // 桌面（rdp/vnc）字段：桌面认证 + SSH 隧道
     private let dpwF = NSSecureTextField()
@@ -230,28 +231,27 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         // ── .modal-foot：右对齐 取消 + 保存 ──
         let foot = footer
-        foot.frame = NSRect(x: edge, y: edge, width: innerWidth, height: ModalLayout.footerHeight)
+        foot.frame = NSRect(x: edge, y: edge, width: innerWidth, height: 0)
         foot.autoresizingMask = [.width]
         foot.wantsLayer = true
         foot.layer?.hbBg = "card"
         addSubview(foot)
 
-        saveBtn = HBtn(L("保存"), style: .primary)
+        saveBtn = ModalFooterButton(L("保存"), style: .primary)
         saveBtn.target = self; saveBtn.action = #selector(save)
-        saveBtn.frame = NSRect(x: innerWidth - pad - 78, y: 20,
-                               width: 78, height: 32)
         saveBtn.autoresizingMask = [.minXMargin]
         saveBtn.keyEquivalent = "\r"
         saveBtn.setAccessibilityIdentifier("hf-save")
         foot.addSubview(saveBtn)
 
-        let cancelBtn = HBtn(L("取消"), style: .gray)
+        cancelBtn = ModalFooterButton(L("取消"), style: .gray)
         cancelBtn.target = self; cancelBtn.action = #selector(cancel)
-        cancelBtn.frame = NSRect(x: innerWidth - pad - 78 - 9 - 78, y: 20,
-                                 width: 78, height: 32)
         cancelBtn.autoresizingMask = [.minXMargin]
         cancelBtn.setAccessibilityIdentifier("hf-cancel")
         foot.addSubview(cancelBtn)
+        for button in [saveBtn, cancelBtn] {
+            (button as? ModalFooterButton)?.onMetricsChange = { [weak self] in self?.layoutChrome() }
+        }
 
         // ── .modal-body：滚动区 ──
         syncHint.setAccessibilityIdentifier("hf-sync-hint")
@@ -668,7 +668,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let innerWidth = max(0, bounds.width - 2 * edge)
         footer.frame.size.width = innerWidth
         for _ in 0..<4 { footer.layoutSubtreeIfNeeded() }
-        let footerHeight = ModalLayout.footerHeight + 20 + ceil(syncHint.fittingSize.height)
+        let saveSize = saveBtn.intrinsicContentSize, cancelSize = cancelBtn.intrinsicContentSize
+        let actionHeight = max(saveSize.height, cancelSize.height)
+        saveBtn.frame = NSRect(x: innerWidth-22-saveSize.width, y: 20, width: saveSize.width, height: actionHeight)
+        cancelBtn.frame = NSRect(x: saveBtn.frame.minX-9-cancelSize.width, y: 20, width: cancelSize.width, height: actionHeight)
+        let footerHeight = actionHeight + 40 + ceil(syncHint.fittingSize.height)
         footer.frame = NSRect(x: edge, y: edge, width: innerWidth, height: footerHeight)
         bodyScroll.frame = NSRect(x: edge, y: edge + footerHeight, width: innerWidth,
             height: max(0, bounds.height - 2 * edge - ModalLayout.headerHeight - footerHeight))

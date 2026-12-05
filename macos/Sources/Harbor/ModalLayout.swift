@@ -12,13 +12,43 @@ enum ModalLayout {
     // The HTML button's Arial16 normal line is18pt, plus4pt padding per side.
     static let closeSize = NSSize(width: 29, height: 26)
     static let headerHeight: CGFloat = headerTop + closeSize.height + headerBottom
-    static let footerHeight: CGFloat = 52 // 32 + 20
     static let bodySpacing: CGFloat = 13
     static let bodyInsets = NSEdgeInsets(top: 12, left: 22, bottom: 20, right: 22)
 
     static func size(preferred: NSSize, available: NSSize) -> NSSize {
         NSSize(width: min(preferred.width, floor(available.width * 0.92)),
                height: min(preferred.height, floor(available.height * 0.86)))
+    }
+}
+
+/// HTML buttons use Arial plus a public CJK fallback, rather than the
+/// system UI font/cell padding. Keep this calibration scoped to modal actions.
+final class ModalFooterButton: HBtn {
+    var onMetricsChange: (() -> Void)?
+    override var sm: Bool { didSet { updateFont() } }
+    override var titleText: String { didSet { metricsChanged() } }
+    override var icon: String? { didSet { metricsChanged() } }
+    override var iconSizeOverride: CGFloat? { didSet { metricsChanged() } }
+    override var contentFontOverride: NSFont? { didSet { metricsChanged() } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        usesMeasuredContent = true; usesGrayscaleText = true
+        updateFont()
+    }
+    required init?(coder: NSCoder) { nil }
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
+    override var intrinsicContentSize: NSSize { paddedContentSize }
+    private func updateFont() {
+        let size: CGFloat = sm ? 12 : 13
+        let base = NSFont(name: "Arial", size: size) ?? .systemFont(ofSize: size)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Medium", size: size)]])
+        contentFontOverride = NSFont(descriptor: descriptor, size: size) ?? base
+    }
+    private func metricsChanged() {
+        invalidateIntrinsicContentSize(); needsDisplay = true
+        onMetricsChange?()
     }
 }
 
