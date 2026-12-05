@@ -28,6 +28,8 @@ def main():
     parser.add_argument('--baseline', type=Path, default=ROOT / 'docs/dev/ui-baseline.md')
     parser.add_argument('--out', type=Path, default=ROOT / '.shots')
     parser.add_argument('--idle-minutes', type=int, default=45)
+    parser.add_argument('--verify-components', action='store_true',
+                        help='run supplemental component/behavior checks for each selected scene (default: capture scenes only)')
     args = parser.parse_args()
     if sys.platform != 'darwin':
         parser.error('The desktop runner supports macOS only')
@@ -49,7 +51,8 @@ def main():
         fcntl.flock(runner_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         parser.error('A desktop runner already owns this output directory')
-    (control / 'ready.json').write_text(json.dumps({'ready': True, 'app': str(args.app)}))
+    (control / 'ready.json').write_text(json.dumps({'ready': True, 'app': str(args.app),
+                                                 'verify_components': args.verify_components}))
     print('macOS screenshot runner ready. Ctrl-C stops it. No shell commands are accepted.', flush=True)
     deadline = time.monotonic() + args.idle_minutes * 60
     try:
@@ -66,6 +69,8 @@ def main():
                     ids = request_ids(job, matrix)
                     command = [sys.executable, str(HERE / 'capture.py'), 'app', '--foreground',
                                '--app', str(args.app), '--out', str(args.out), '--baseline', str(args.baseline), *ids]
+                    if args.verify_components:
+                        command.append('--verify-components')
                     with result_path.with_suffix('.log').open('w') as log:
                         process = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
                     result = {'exit_code': process.returncode, 'ids': ids}

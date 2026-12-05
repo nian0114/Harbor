@@ -53,6 +53,7 @@ class SceneBindingTests(unittest.TestCase):
             old = output / 'proto/SM-38.png'
             old.write_bytes(b'old evidence')
             old_sha = hashlib.sha256(old.read_bytes()).hexdigest()
+            verify_requested = False
 
             def proto(number, destination, **parameters):
                 self.assertIn(number, (38, 97))
@@ -62,7 +63,10 @@ class SceneBindingTests(unittest.TestCase):
 
             def native(number, binary, data, destination, foreground, **parameters):
                 self.assertIn(number, (38, 97))
-                self.assertEqual(parameters, {'search_query': '???'} if number == 97 else {})
+                expected = {'search_query': '???'} if number == 97 else {}
+                if verify_requested:
+                    expected['verify_components'] = True
+                self.assertEqual(parameters, expected)
                 self.assertEqual(binary, app.resolve())
                 Image.new('RGB', (1400, 900), 'black').save(destination)
                 return {'transport': 'mock native transport for dispatcher regression only'}
@@ -74,8 +78,13 @@ class SceneBindingTests(unittest.TestCase):
                     patch.object(capture, 'capture_mac', side_effect=native):
                 self.assertEqual(capture.main(), 0)
                 factory.assert_called_once()
+                verify_requested = True
+                sys.argv.append('--verify-components')
+                self.assertEqual(capture.main(), 0)
             self.assertEqual(hashlib.sha256(old.read_bytes()).hexdigest(), old_sha)
-            scenes = json.loads((output / 'manifest.json').read_text())['scenes']
+            manifest = json.loads((output / 'manifest.json').read_text())
+            self.assertTrue(manifest['component_verification_requested'])
+            scenes = manifest['scenes']
             self.assertEqual(list(scenes), keys)
             for key in keys:
                 for target in ['proto', 'macos']:

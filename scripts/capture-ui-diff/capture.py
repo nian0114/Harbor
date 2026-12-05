@@ -419,7 +419,22 @@ def verify_mac_bundle_signature(bundle, env):
             raise Blocked('Invalid macOS app bundle signature; re-sign the complete bundle after replacing its executable: '+str(error)) from error
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None):
+def complete_mac_capture(dev, *, verify_components=False):
+    # Finalizing the chosen frame is part of capture (e.g. a saved transition
+    # frame). The broad checks can navigate, resize and mutate the isolated
+    # Vault, so run them only when explicitly requested for a focused batch.
+    finalize = getattr(dev, 'finalize_capture', None)
+    frame = finalize() if finalize else {}
+    if verify_components:
+        checks = dev.after_capture()
+        verification = {**checks, 'status': 'passed'}
+    else:
+        verification = {'status': 'not_run', 'reason': 'component_checks_not_requested',
+                        'note': 'PNG is scene evidence; layout, behavior and visual acceptance remain separate.'}
+    return {**verification, **frame}
+
+
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -552,7 +567,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None)
                 capture_method += '; actual 900x900pt window centered unscaled on 1400x900 canvas'
             elif actual == tuple(pixels * 2 for pixels in SIZE):
                 run(["sips", "-z", "900", "1400", str(output)])
-            verification = dev.after_capture()
+            verification = complete_mac_capture(dev, verify_components=verify_components)
             if isinstance(verification, dict) and verification.get('transient_frame'):
                 capture_method = verification['capture_method']
         except Exception as error:
@@ -732,6 +747,7 @@ def main():
     parser.add_argument("ids", nargs="*", metavar="SM-ID")
     parser.add_argument("--foreground", action="store_true", help="show Chrome and activate the isolated macOS APP")
     parser.add_argument("--prepare-only", action="store_true", help="inventory every requested scene without launching GUI or changing existing screenshots")
+    parser.add_argument("--verify-components", action="store_true", help="macOS only: run the additional component/behavior checks for this selected batch after capturing its scenes")
     parser.add_argument("--baseline", type=Path, default=ROOT / "docs/dev/ui-baseline.md")
     parser.add_argument("--out", type=Path, default=ROOT / ".shots")
     parser.add_argument("--app", type=Path, help="path to the native debug executable or macOS .app bundle")
@@ -740,6 +756,8 @@ def main():
     args = parser.parse_intermixed_args()
     if args.target != "proto" and PLATFORM is None:
         parser.error("native capture requires macOS or Linux")
+    if args.verify_components and (PLATFORM != 'macos' or args.target == 'proto'):
+        parser.error("--verify-components requires a macOS app capture target")
     try:
         matrix = read_matrix(args.baseline)
     except (OSError, ValueError) as error:
@@ -802,7 +820,10 @@ def main():
                 raise Blocked(f"找不到可执行的 {target} APP: {binary}")
             backend = capture_mac if target == "macos" else capture_linux
             try:
-                return backend(n, binary, data, output, args.foreground, **recipe_parameters(scene_id)) if target == "macos" else backend(n, binary, data, output)
+                options = recipe_parameters(scene_id)
+                if args.verify_components:
+                    options['verify_components'] = True
+                return backend(n, binary, data, output, args.foreground, **options) if target == "macos" else backend(n, binary, data, output)
             except AppLaunchBlocked as error:
                 startup_errors[target] = str(error)
                 raise
@@ -826,6 +847,7 @@ def main():
                 "baseline_sha256": hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
                 "viewport": list(SIZE), "foreground": args.foreground,
                 "prepare_only": args.prepare_only,
+                "component_verification_requested": args.verify_components,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "git_revision": revision,
                 "scenes": matrix}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
