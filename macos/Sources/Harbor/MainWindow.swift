@@ -576,21 +576,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
     }
 
-    /// 导出连接日志 CSV（对齐 linux run_export_logs）。
-    func exportLogs() {
-        let sp = NSSavePanel()
-        sp.nameFieldStringValue = "harbor-logs.csv"
-        sp.allowedContentTypes = [.commaSeparatedText]
-        sp.beginSheetModal(for: self) { r in
-            guard r == .OK, let url = sp.url,
-                  let v = Vault.shared.vault else { return }
-            var csv: UnsafeMutablePointer<CChar>?
-            guard hb_vault_log_export_csv(v, &csv) == HB_OK, let csv
-            else { return }
-            defer { free(csv) }
-            try? String(cString: csv)
-                .write(to: url, atomically: true, encoding: .utf8)
-        }
+    /// Palette and Logs page share the same snapshot, write and error receipts.
+    func exportLogs(path: String? = nil) {
+        guard let root = contentView else { return }
+        VaultFileActions.export(.logsCSV, from: root, path: path)
     }
 
     /// Snippet 发送（对齐 hb_snippet_send）：
