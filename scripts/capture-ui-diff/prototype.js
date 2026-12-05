@@ -1,4 +1,8 @@
-async ({ id, mode, advance, findLines }) => {
+async ({ id, mode, advance, findLines, searchQuery = null }) => {
+  if (searchQuery !== null && (![6,97,98,99,101,146].includes(id) || typeof searchQuery !== 'string')) {
+    throw Error('Search query override is not supported for this capture recipe');
+  }
+  const emptyQuery = searchQuery ?? 'no-match-ui-capture';
   const tab = () => tabById(S.activeTab);
   const sess = () => tab().sess || tab().panes[tab().focused];
   const section = (name) => A.section(name);
@@ -39,7 +43,7 @@ async ({ id, mode, advance, findLines }) => {
   const find = () => { A.openFind(tab().id); fill('[data-filt="find"]', "Ubuntu"); };
   const filter = (key) => {
     section(({ keys: "keychain", fwd: "forwarding", snip: "snippets" })[key] || key);
-    A.filt(key, "no-match-ui-capture");
+    A.filt(key, emptyQuery);
   };
   const more = () => menu("termMore");
   const fwd = () => section("forwarding");
@@ -69,7 +73,7 @@ async ({ id, mode, advance, findLines }) => {
     3: () => section("hosts"),
     4: () => A.hostViewSet("grid"),
     5: () => A.hostViewSet("list"),
-    6: () => fill("#quickInput", "no-match-ui-capture"),
+    6: () => fill("#quickInput", emptyQuery),
     7: () => ["lab", "local", "tun", "prod"].forEach(A.hostTagSet),
     8: () => ["name", "recent", "type"].forEach(A.hostSortSet),
     9: () => hostDrawer("h2"),
@@ -232,7 +236,7 @@ async ({ id, mode, advance, findLines }) => {
   if (Number.isInteger(id) && id >= 136 && id <= 159) {
     section("known");
     const action = Math.floor((id-136)/2);
-    if (action === 1 || action === 5) { A.knownSearchToggle(); fill("#knownSearch", action === 1 ? "10.88" : "no-such-host"); }
+    if (action === 1 || action === 5) { A.knownSearchToggle(); fill("#knownSearch", action === 1 ? "10.88" : (searchQuery ?? "no-such-host")); }
     if (action === 2) A.knownViewToggle();
     if (action === 3 || action === 4) { A.knownDateSort(); if (action === 4) A.knownDateSort(); }
     if (action === 6) A.knownDetail("n3");

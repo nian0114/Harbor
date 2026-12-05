@@ -129,7 +129,7 @@ try {
         }
         if(!loaded)throw Error('narrow prototype iframe did not load');
       }
-      await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},searchQuery:${JSON.stringify(request.searchQuery ?? null)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
       if ([174,175,178,179,180,181].includes(request.id)) {
         const selector = [174,175].includes(request.id) ? '.tab.active' : '.pane';
         const index = [180,181].includes(request.id) ? 1 : 0;
