@@ -162,6 +162,10 @@ def fixture_provenance(n):
         return [{"scope":"Known Hosts desktop redesign; isolated real Vault records and import parser; no sync service"}]
     steps = MAC[n]
     fixtures = []
+    if 'seed-hosts' in steps:
+        fixtures.append({'scope': 'six prototype-shaped isolated Vault hosts with real tunnel references',
+                         'endpoints': '127.0.0.1 only; names, users, ports and groups are display fixtures',
+                         'history': 'no successful remote connections or connection history are fabricated'})
     if n == 79:
         fixtures.append({'platform_variant':'macOS recovery sheet at 1400x900; SM-79 remains an Android prototype reference',
                          'scope':'disposable BIP39 words and an isolated named pasteboard; no authenticated account service'})
@@ -449,18 +453,8 @@ def mac_recipe(n, dev, data, *, search_query=None):
         elif command == "seed-palette-local":
             variables['local_host'] = object_id(dev('mkobj host|name=Palette Local fixture|proto=local|os=local'))
         elif command == "seed-hosts":
-            # HARBOR_DEMO currently seeds Linux only. Seed equivalent local vault objects via dev.sock.
-            for name, group, proto, os_key in (("10.10.21.84", "prod", "ssh", "ubuntu"), ("10.88.2.11", "prod", "ssh", "ubuntu"),
-                                               ("10.87.102.179", "lab", "ssh", "generic"), ("home-win", "lab", "rdp", "rdp"),
-                                               ("lab-vnc", "lab", "vnc", "vnc"), ("Local", "local", "local", "local")):
-                response = dev(f"mkobj host|name={name}|address=127.0.0.1|proto={proto}|user=demo|group={group}|os={os_key}")
-                if name == "10.88.2.11":
-                    variables["host"] = re.search(r"\bid=(\S+)", response)[1]
-            # HostsPage does not observe mkobj writes. Re-enter it to reload
-            # HostStore before selecting chips/cards or taking the first shot.
-            dev("select-sidebar 0")
-            dev(f"host-sel {variables['host']}")
-            dev("select-sidebar 0")
+            from hosts_extras import seed_hosts
+            variables.update(seed_hosts(dev))
         elif command in {"seed-snippet", "seed-variable"}:
             body = "tail -f {{path}}" if command == "seed-variable" else "printf 'Harbor demo\\n'"
             title = "Harbor Demo"
