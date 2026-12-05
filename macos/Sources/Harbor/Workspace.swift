@@ -90,6 +90,7 @@ private final class WorkspacePaneActions: NSStackView {
 /// A stroke inside the pane border, without changing layout or input hit testing.
 final class WorkspacePaneView: NSView {
     private let broadcastInset = CAShapeLayer()
+    private var insetSpread: CGFloat = 0
     private let focusPulse = WorkspaceFocusPulse()
     private let dragSourceBorder = CAShapeLayer()
     private(set) var isDragSource = false
@@ -119,7 +120,8 @@ final class WorkspacePaneView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.hbBgResolver = { [weak self] in self?.updateBorder(); return NSColor.clear.cgColor }
-        broadcastInset.fillColor = nil; broadcastInset.lineWidth = 1
+        broadcastInset.name = "workspace-broadcast-inset"
+        broadcastInset.fillColor = nil; broadcastInset.lineWidth = 0
         dragSourceBorder.name = "workspace-drag-source";dragSourceBorder.fillColor = nil;dragSourceBorder.isHidden = true
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self,userInfo: nil))
     }
@@ -217,7 +219,20 @@ final class WorkspacePaneView: NSView {
         layer?.borderColor = isDragSource && !appearanceState.single ? NSColor.clear.cgColor : colors[0].cgColor
         dragSourceBorder.strokeColor = colors[0].cgColor
         broadcastInset.strokeColor = colors[1].cgColor
+        // CSS interpolates both the shadow color and its 0...1pt spread.
+        // The 18% alpha endpoint gives their shared phase, including reversal.
+        insetSpread = min(1,max(0,colors[1].alphaComponent/0.18))
+        layoutBroadcastInset()
         CATransaction.commit()
+    }
+    private func layoutBroadcastInset() {
+        broadcastInset.frame = bounds
+        broadcastInset.lineWidth = insetSpread
+        let inset = (layer?.borderWidth ?? 1.5)+insetSpread/2
+        guard bounds.width>2*inset,bounds.height>2*inset else { broadcastInset.path = nil; return }
+        broadcastInset.path = CGPath(roundedRect:bounds.insetBy(dx:inset,dy:inset),
+            cornerWidth:max(0,(layer?.cornerRadius ?? 8)-inset),
+            cornerHeight:max(0,(layer?.cornerRadius ?? 8)-inset),transform:nil)
     }
     func pulseFocus() {
         guard window?.isVisible == true, !isHiddenOrHasHiddenAncestor, !ViewEntrance.reduceMotion else { return }
@@ -228,11 +243,8 @@ final class WorkspacePaneView: NSView {
         super.layout()
         CATransaction.begin(); CATransaction.setDisableActions(true)
         broadcastInset.removeFromSuperlayer(); layer?.addSublayer(broadcastInset)
-        broadcastInset.frame = bounds
         // CSS inset shadow lies just inside the padding edge, after the border.
-        let inset = (layer?.borderWidth ?? 1.5)+0.5
-        broadcastInset.path = CGPath(roundedRect:bounds.insetBy(dx:inset,dy:inset),
-            cornerWidth:max(0,(layer?.cornerRadius ?? 8)-inset),cornerHeight:max(0,(layer?.cornerRadius ?? 8)-inset),transform:nil)
+        layoutBroadcastInset()
         focusPulse.removeFromSuperlayer(); layer?.addSublayer(focusPulse)
         focusPulse.layout(in:bounds,paneBorderWidth:layer?.borderWidth ?? 1.5)
         dragSourceBorder.removeFromSuperlayer();layer?.addSublayer(dragSourceBorder);dragSourceBorder.frame = bounds
