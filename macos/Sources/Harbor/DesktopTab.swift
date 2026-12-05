@@ -1671,8 +1671,9 @@ extension DesktopTab {
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.dead else { return }
             self.settingsFeedbackWork = nil
-            let source = (self.settingsModal as NSView?) ?? self.desktopView!
-            OperationFeedback.info(L("显示与转发设置已更新；远端效果以协商结果为准"), in: source)
+            // The receipt belongs to the desktop's window. Placing it inside
+            // the520pt sheet covers the fields the user is still editing.
+            OperationFeedback.info(L("显示与转发设置已更新；远端效果以协商结果为准"), in: self.desktopView)
         }
         settingsFeedbackWork = work
         DispatchQueue.main.asyncAfter(deadline: .now()+0.25, execute: work)
