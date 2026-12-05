@@ -77,7 +77,7 @@ final class RdFloatingToolbar: NSView {
 final class RdPopoutPlaceholder: NSView {
     let titleLabel = vWrappedLabel("",font:.systemFont(ofSize:15,weight:.bold),token:"text")
     let detailLabel = vWrappedLabel("",font:.systemFont(ofSize:12.5),token:"text3",lineHeight:20,alignment:.center)
-    let returnButton = HBtn(L("返回窗口内显示"),style:.primary)
+    let returnButton = HBtn(L("返回窗口内显示"),style:.primary,icon:"shrink")
     init(onReturn:@escaping ()->Void) {
         super.init(frame:.zero)
         wantsLayer=true;layer?.hbBg="rdBg"
@@ -85,13 +85,15 @@ final class RdPopoutPlaceholder: NSView {
         let tile=NSView();tile.wantsLayer=true;tile.layer?.cornerRadius=14
         tile.layer?.backgroundColor=Theme.RGBA(0x1a2338).color.cgColor
         tile.layer?.borderWidth=1;tile.layer?.hbBorder="line"
-        let icon=NSImageView(image:hbIcon("monitor",size:20,tint:Theme.RGBA(0x6cb8ff).color))
-        icon.frame=NSRect(x:19,y:19,width:20,height:20);tile.addSubview(icon)
+        // The later .e-ico .ic rule overrides both .lg and the tile's color.
+        let icon=NSImageView(image:hbIcon("monitor",size:24,tint:Theme.dyn("text2")))
+        icon.frame=NSRect(x:17,y:17,width:24,height:24);tile.addSubview(icon)
         let stack=VFlippedStack();stack.orientation = .vertical;stack.alignment = .centerX;stack.spacing=8
         stack.edgeInsets=NSEdgeInsets(top:0,left:0,bottom:60,right:0)
         titleLabel.alignment = .center;titleLabel.hbText=nil;titleLabel.textColor=Theme.RGBA(0xe8eefc).color
         detailLabel.hbText=nil;detailLabel.textColor=Theme.RGBA(0x8b96ad).color
         titleLabel.setAccessibilityIdentifier("rd-popout-title");detailLabel.setAccessibilityIdentifier("rd-popout-detail")
+        returnButton.iconSizeOverride=13
         returnButton.setAccessibilityIdentifier("rd-return-to-tab");returnButton.onTap=onReturn
         for view in [tile,titleLabel,detailLabel,returnButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints=false;stack.addArrangedSubview(view)
