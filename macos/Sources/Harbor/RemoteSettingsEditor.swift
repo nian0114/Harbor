@@ -16,7 +16,8 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     private let sessionStyle: Bool
     private var clipButtons: [SSHFlowButton] = []
     private let audioSwitch = VSwitch(frame:.zero)
-    private var previousHeight: CGFloat = 146
+    private var previousHeight: CGFloat = 0
+    private var preparingLayout = false, notifyingResize = false
     override var isFlipped: Bool { true }
     init(session:Bool = false) {
         sessionStyle = session
@@ -50,13 +51,17 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     }
     required init?(coder:NSCoder) { nil }
     var custom: Bool { resolution.indexOfSelectedItem == 5 }
-    var requiredHeight: CGFloat {
-        if sessionStyle {
-            // End at the clipboard rows; HModal supplies the 13px gap to the
-            // hint below. A visible error needs its own 6px gap and 32px row.
-            return (custom ? 370 : 300) + (error.stringValue.isEmpty ? 0 : 38)
-        }
-        return (custom ? 216 : 146) + (error.stringValue.isEmpty ? 0 : 32)
+    var requiredHeight: CGFloat { geometry(width: bounds.width > 1 ? bounds.width : 474).height }
+
+    /// HostForm places fields manually. Measure at its new content width
+    /// before advancing its cursor, without reentering the parent's rebuild.
+    @discardableResult
+    func prepareLayout(width: CGFloat) -> CGFloat {
+        preparingLayout = true
+        setFrameSize(NSSize(width: width, height: frame.height))
+        preparingLayout = false
+        refreshHeight(notify: false)
+        return requiredHeight
     }
     var value: RemoteDesktopSettings? {
         var s = RemoteDesktopSettings()
@@ -86,63 +91,118 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         audioSwitch.setOn(s.audio && !vnc); audioSwitch.isEnabled = !vnc
         labels[5].stringValue = vnc ? L("VNC 不支持音频转发") : L("声音转发")
         widthField.stringValue = String(s.customWidth); heightField.stringValue = String(s.customHeight)
-        error.stringValue = ""; invalidateIntrinsicContentSize(); needsLayout = true
+        error.stringValue = ""; refreshHeight(notify: false)
     }
-    func setVNC(_ vnc:Bool) {
+    func setVNC(_ vnc:Bool, notifyResize: Bool = true) {
         if !self.vnc { audioRequested = audio.indexOfSelectedItem == 0 }
         self.vnc = vnc; audio.isEnabled = !vnc; audioSwitch.isEnabled = !vnc
         audio.selectItem(at:!vnc && audioRequested ? 0 : 1); audioSwitch.setOn(!vnc && audioRequested)
         labels[5].stringValue = vnc ? L("VNC 不支持音频转发") : L("声音转发")
+        refreshHeight(notify: notifyResize)
     }
     @objc private func audioChanged() { audioRequested = audioSwitch.isOn; audio.selectItem(at:audioSwitch.isOn ? 0 : 1); changed() }
     @objc private func changed() {
-        let oldHeight = previousHeight
         let settings = value
         if custom, let settings {
             lastValidCustomWidth = settings.customWidth; lastValidCustomHeight = settings.customHeight
         }
         error.stringValue = settings == nil ? L("宽度须为 640–5120，高度须为 480–2880 的整数") : ""
-        invalidateIntrinsicContentSize(); needsLayout = true
         onChange?(settings)
-        previousHeight = requiredHeight
-        if oldHeight != requiredHeight { onResize?() }
+        refreshHeight()
     }
     func controlTextDidChange(_ obj:Notification) { changed() }
     override var intrinsicContentSize: NSSize { NSSize(width:NSView.noIntrinsicMetric,height:requiredHeight) }
+    private func refreshHeight(notify: Bool = true) {
+        let height = requiredHeight, changed = abs(height - previousHeight) > 0.01
+        previousHeight = height
+        invalidateIntrinsicContentSize(); needsLayout = true
+        if notify, changed, !notifyingResize {
+            notifyingResize = true; onResize?(); notifyingResize = false
+        }
+    }
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = abs(newSize.width - frame.width) > 0.01
+        super.setFrameSize(newSize)
+        if widthChanged, !preparingLayout, labels.count == 6 { refreshHeight() }
+    }
+
+    private struct Geometry {
+        var labels = Array(repeating: NSRect.zero, count: 6)
+        var boxes = Array(repeating: NSRect.zero, count: 6)
+        var clips: [NSRect] = []
+        var audio = NSRect.zero, error = NSRect.zero
+        var height: CGFloat = 0
+    }
+    private func geometry(width: CGFloat) -> Geometry {
+        let width = max(1, width), gap: CGFloat = 12, col = max(1, (width-gap)/2)
+        var result = Geometry()
+        func caption(_ index: Int, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+            labels[index].preferredMaxLayoutWidth = max(1, width)
+            let height = ceil(labels[index].intrinsicContentSize.height)
+            result.labels[index] = NSRect(x: x, y: y, width: width, height: height)
+            return height
+        }
+        func field(_ index: Int, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+            let h = caption(index, x: x, y: y, width: width)
+            result.boxes[index] = NSRect(x: x, y: y+h+5, width: width, height: boxes[index].fittingSize.height)
+            return result.boxes[index].maxY
+        }
+        func pair(_ left: Int, _ right: Int, y: CGFloat) -> CGFloat {
+            max(field(left, x: 0, y: y, width: col), field(right, x: col+gap, y: y, width: col))
+        }
+        var bottom: CGFloat
+        if sessionStyle {
+            bottom = field(0, x: 0, y: 0, width: width)
+            if custom { bottom = pair(2, 3, y: bottom+ModalLayout.bodySpacing) }
+            bottom = field(1, x: 0, y: bottom+ModalLayout.bodySpacing, width: width)
+            let audioTop = bottom+ModalLayout.bodySpacing
+            let audioHeight = caption(5, x: 0, y: audioTop, width: max(1, width-48))
+            let rowHeight = max(22, audioHeight)
+            result.labels[5].origin.y += (rowHeight-audioHeight)/2
+            result.audio = NSRect(x: width-38, y: audioTop+(rowHeight-22)/2, width: 38, height: 22)
+            let clipTop = audioTop+rowHeight+ModalLayout.bodySpacing
+            let clipHeight = caption(4, x: 0, y: clipTop, width: width)
+            // The block label's5px bottom margin and grid's4px top margin
+            // are both inside this field, separate from the13px body gap.
+            let gridTop = clipTop+clipHeight+5+4, clipWidth = max(1, (width-8)/2)
+            result.clips = (0..<4).map { index in
+                NSRect(x: CGFloat(index%2)*(clipWidth+8), y: gridTop+CGFloat(index/2)*44, width: clipWidth, height: 36)
+            }
+            bottom = result.clips.last!.maxY
+        } else {
+            // These rows are nested in a block inside nhTunnel, rather than
+            // separate modal-body flex items: no13px gap between them.
+            bottom = pair(0, 1, y: 0)
+            if custom { bottom = pair(2, 3, y: bottom) }
+            bottom = pair(4, 5, y: bottom)
+        }
+        if !error.stringValue.isEmpty {
+            error.preferredMaxLayoutWidth = width
+            result.error = NSRect(x: 0, y: bottom+6, width: width, height: max(32, ceil(error.intrinsicContentSize.height)))
+            bottom = result.error.maxY
+        }
+        result.height = bottom
+        return result
+    }
     override func layout() {
         super.layout()
-        let gap:CGFloat = 12, col = max(1,(bounds.width-gap)/2)
-        if sessionStyle {
-            for i in 0..<6 { labels[i].isHidden = false; boxes[i].isHidden = false }
-            let firstHeight = layoutFormLabel(labels[0], x: 0, y: 0, width: bounds.width); boxes[0].frame = NSRect(x:0,y:firstHeight+5,width:bounds.width,height:boxes[0].fittingSize.height)
-            for i in 2...3 {
-                labels[i].isHidden = !custom; boxes[i].isHidden = !custom
-                let height = layoutFormLabel(labels[i], x: CGFloat(i-2)*(col+gap), y: 70, width: col)
-                boxes[i].frame = NSRect(x:CGFloat(i-2)*(col+gap),y:75+height,width:col,height:boxes[i].fittingSize.height)
-            }
-            let y:CGFloat = custom ? 140 : 70
-            let depthHeight = layoutFormLabel(labels[1], x: 0, y: y, width: bounds.width); boxes[1].frame = NSRect(x:0,y:y+depthHeight+5,width:bounds.width,height:boxes[1].fittingSize.height)
-            let audioHeight = labels[5].intrinsicContentSize.height
-            layoutFormLabel(labels[5], x: 0, y: y+91-audioHeight/2, width: max(1,bounds.width-56))
-            boxes[5].isHidden = true; audioSwitch.frame = NSRect(x:bounds.width-38,y:y+80,width:38,height:22)
-            layoutFormLabel(labels[4], x: 0, y: y+126, width: bounds.width); boxes[4].isHidden = true
-            let clipWidth = max(1,(bounds.width-8)/2)
-            for (index,button) in clipButtons.enumerated() {
-                button.frame = NSRect(x:CGFloat(index%2)*(clipWidth+8),y:y+150+CGFloat(index/2)*44,width:clipWidth,height:36)
-                button.selected = index == clipboard.indexOfSelectedItem
-            }
-            error.frame = NSRect(x:0,y:y+236,width:bounds.width,height:32); error.isHidden = error.stringValue.isEmpty
-            return
-        }
+        let geometry = geometry(width: bounds.width)
         for i in 0..<6 {
             let hide = (i == 2 || i == 3) && !custom
-            labels[i].isHidden = hide; boxes[i].isHidden = hide
-            let row = i/2 - (!custom && i>=4 ? 1 : 0)
-            let x = i%2 == 0 ? 0 : col+gap, y = CGFloat(row)*70
-            let height = layoutFormLabel(labels[i], x: x, y: y, width: col)
-            boxes[i].frame = NSRect(x:x,y:y+height+5,width:col,height:boxes[i].fittingSize.height)
+            labels[i].isHidden = hide
+            boxes[i].isHidden = hide || (sessionStyle && i >= 4)
+            if !hide {
+                labels[i].frame = labels[i].frame(forAlignmentRect: geometry.labels[i])
+                if !boxes[i].isHidden { boxes[i].frame = geometry.boxes[i] }
+            }
         }
-        error.frame = NSRect(x:0,y:custom ? 210 : 140,width:bounds.width,height:32)
+        if sessionStyle {
+            audioSwitch.frame = geometry.audio
+            for (index, button) in clipButtons.enumerated() {
+                button.frame = geometry.clips[index]; button.selected = index == clipboard.indexOfSelectedItem
+            }
+        }
+        error.frame = geometry.error
         error.isHidden = error.stringValue.isEmpty
     }
 }
