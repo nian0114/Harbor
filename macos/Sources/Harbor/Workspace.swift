@@ -261,6 +261,11 @@ final class TBtn: NSButton {
     private let sm: Bool
     private let remoteToolbar: Bool
     private var hovering = false
+    private lazy var colorMotion: ControlColorMotion = {
+        let motion = ControlColorMotion(in: self)
+        motion.onUpdate = { [weak self] in self?.paintColors() }
+        return motion
+    }()
 
     init(_ text: String, icon: String? = nil, sm: Bool = false, remoteToolbar: Bool = false,
          target: AnyObject? = nil, action: Selector? = nil) {
@@ -292,7 +297,7 @@ final class TBtn: NSButton {
         invalidateIntrinsicContentSize()
     }
     var titleText: String { text }
-    func applyTheme(_ t: TermTheme) { theme = t; restyle() }
+    func applyTheme(_ t: TermTheme) { theme = t; restyle(animated: false) }
 
     var contentFont: NSFont {
         mono ? .monospacedSystemFont(ofSize: 12, weight: .semibold) : .systemFont(ofSize: remoteToolbar && !usesFloatingMetrics ? 11.5 : 12)
@@ -310,7 +315,7 @@ final class TBtn: NSButton {
                       height: max(text.isEmpty ? 0 : ceil(textSize.height), contentIconSize) + verticalInsets)
     }
     override func draw(_ dirtyRect: NSRect) {
-        let color = colors().fg.color
+        let color = displayedColors[2]
         let iconWidth = contentIconSize
         var x: CGFloat = horizontalInset
         if let img = leadingImage ?? icon.map({ hbIcon($0, size: iconWidth, tint: color) }) {
@@ -360,11 +365,32 @@ final class TBtn: NSButton {
         invalidateIntrinsicContentSize()
         needsDisplay = true
     }
-    private func restyle() {
+    var displayedColors: [NSColor] { colorMotion.colors }
+    private func restyle(animated: Bool = true) {
         let c = colors()
-        layer?.backgroundColor = c.bg.color.cgColor
-        layer?.borderColor = c.bd.color.cgColor
+        // Only the terminal .on surfaces have modern color-mix endpoints.
+        // Foreground, ordinary hover, share and seamless controls stay sRGB.
+        colorMotion.set([c.bg.color, c.bd.color, c.fg.color], animated: animated,
+                        interpolationSpaces: !seamless && mode == .on ? [.oklab, .oklab, .sRGB] : [])
+        paintColors()
         rebuildTitle()
+    }
+    private func paintColors() {
+        let current = displayedColors
+        guard current.count == 3 else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.backgroundColor = current[0].cgColor
+        layer?.borderColor = current[1].cgColor
+        CATransaction.commit()
+        needsDisplay = true
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovering = false }
+        restyle(animated: false)
+    }
+    override func viewDidHide() {
+        super.viewDidHide(); hovering = false; restyle(animated: false)
     }
     override func mouseEntered(with event: NSEvent) {
         hovering = true; restyle()
