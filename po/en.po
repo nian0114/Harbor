@@ -7162,6 +7162,9 @@ msgstr "Save as host defaults"
 msgid "无法保存远程桌面设置，请重试"
 msgstr "Could not save remote desktop settings. Please retry."
 
+msgid "已将当前显示与转发配置保存为 %@ 的默认值"
+msgstr "Saved the current display and forwarding settings as defaults for %@."
+
 msgid "当前会话已跳出全屏显示"
 msgstr "This session is displayed in a separate full-screen window"
 
