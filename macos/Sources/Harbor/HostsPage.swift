@@ -549,11 +549,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         return filtered.indices.compactMap { index in table.rowView(atRow:index,makeIfNecessary:false).map { (filtered[index].id,$0) } }
     }
     private func beginHostDrag(_ id:String,at point:NSPoint) {
-        guard let host = filtered.first(where: { $0.id == id }) else { hostGesture.cancel(); return }
+        guard let host = filtered.first(where: { $0.id == id }),let root=window?.contentView else { hostGesture.cancel(); return }
         dragID = id; dragOriginal = filtered; lastHostFlip = 0
         let ghost = HostDragGhost(host:host);dragGhost = ghost
         ghost.setHint(L("拖到主机排序 · 拖到分组归类"))
-        addSubview(ghost)
+        WindowOverlay.attach(ghost,to:root,order:.hostGhost)
         NSCursor.closedHand.push();updateDragSlot();moveHostDrag(to:point)
         dragScrollTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.scrollHostDrag() }
     }
@@ -587,8 +587,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         guard let id = dragID,let ghost = dragGhost,let source = filtered.firstIndex(where: { $0.id == id }) else { return }
         dragPointer = point
         let local = convert(point,from:nil);validDragRelease = bounds.contains(local)
-        ghost.frame.origin = NSPoint(x:min(max(8,local.x+12),max(8,bounds.width-ghost.frame.width-8)),
-                                    y:min(max(8,local.y+18-ghost.frame.height),max(8,bounds.height-ghost.frame.height-8)))
+        // The fixed ghost belongs to the window root, not the scrolled page.
+        // Keep page coordinates for drop targets and root coordinates for it.
+        let ghostHost=ghost.superview ?? self,anchor=ghostHost.convert(point,from:nil),limit=ghostHost.bounds
+        let top=ghostHost.isFlipped ? anchor.y-18 : anchor.y+18-ghost.frame.height
+        ghost.frame.origin = NSPoint(x:min(max(limit.minX+8,anchor.x+12),max(limit.minX+8,limit.maxX-ghost.frame.width-8)),
+                                    y:min(max(limit.minY+8,top),max(limit.minY+8,limit.maxY-ghost.frame.height-8)))
         dragGroup = nil
         for (i,chip) in chipsRow.subviews.enumerated() where chipIds.indices.contains(i) {
             if chip.convert(chip.bounds,to:self).contains(local),chipIds[i] != .tunnel {

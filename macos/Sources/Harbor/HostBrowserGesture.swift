@@ -89,6 +89,7 @@ final class HostDragGhost:NSView {
     init(host:HostRec) {
         super.init(frame:.zero)
         setAccessibilityIdentifier("host-drag-ghost"); wantsLayer = true
+        layer?.zPosition = 200
         layer?.masksToBounds = false
         if #available(macOS 14, *) { clipsToBounds = false }
         backdrop.blendingMode = .withinWindow; backdrop.material = .popover; backdrop.state = .active
