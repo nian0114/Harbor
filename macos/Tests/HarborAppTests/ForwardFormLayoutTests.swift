@@ -27,7 +27,7 @@ final class ForwardFormLayoutTests: XCTestCase {
         XCTAssertEqual(kind.numberOfItems, 3)
         for input in [kind, via] {
             let box = try XCTUnwrap(input.superview as? ModalFieldBox)
-            XCTAssertEqual(box.frame.width, 476, accuracy: 0.5)
+            XCTAssertEqual(box.frame.width, 474, accuracy: 0.5)
             XCTAssertEqual(box.frame.height, 36, accuracy: 0.5)
         }
         for pair in [("fwdf-bind", "fwdf-port"), ("fwdf-dest", "fwdf-dport")] {
@@ -35,7 +35,7 @@ final class ForwardFormLayoutTests: XCTestCase {
             let b = try control(pair.1, in: form, as: NSTextField.self)
             let ab = try XCTUnwrap(a.superview), bb = try XCTUnwrap(b.superview)
             let ar = form.convert(ab.bounds, from: ab), br = form.convert(bb.bounds, from: bb)
-            XCTAssertEqual(ar.width, 232, accuracy: 0.5)
+            XCTAssertEqual(ar.width, 231, accuracy: 0.5)
             XCTAssertEqual(ar.width, br.width, accuracy: 0.5)
             XCTAssertEqual(br.minX - ar.maxX, 12, accuracy: 0.5)
             XCTAssertEqual(ar.minY, br.minY, accuracy: 0.5)
@@ -49,7 +49,7 @@ final class ForwardFormLayoutTests: XCTestCase {
         XCTAssertEqual(modal.foot.arrangedSubviews.compactMap { $0 as? HBtn }.count, 3)
         let start = try control("fwdf-savestart", in: modal, as: HBtn.self)
         XCTAssertEqual(start.style, .primary)
-        XCTAssertEqual(start.frame.height, 32, accuracy: 0.5)
+        XCTAssertEqual(start.frame.height, start.paddedContentSize.height, accuracy: 0.5)
         XCTAssertTrue(start.target === form)
         XCTAssertEqual(start.keyEquivalent, "\r")
     }

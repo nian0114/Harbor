@@ -151,14 +151,12 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         footer.orientation = .horizontal
         footer.spacing = 9
         func button(_ title: String, id: String, action: Selector,
-                    style: HBtn.Style = .gray) -> HBtn {
-            let button = HBtn(title, style: style)
+                    style: HBtn.Style = .gray) -> ModalFooterButton {
+            let button = ModalFooterButton(title, style: style)
             button.target = self
             button.action = action
             button.setAccessibilityIdentifier(id)
             button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width + 28)).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
             footer.addArrangedSubview(button)
             return button
         }
@@ -174,10 +172,10 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
     /// The shared modal owns the title, scrolling viewport and fixed footer.
     func install(in modal: HModal) {
         modal.addBody(self)
-        for button in footer.arrangedSubviews.compactMap({ $0 as? HBtn }) {
+        for button in footer.arrangedSubviews.compactMap({ $0 as? ModalFooterButton }) {
             footer.removeArrangedSubview(button)
             button.removeFromSuperview()
-            modal.foot.addArrangedSubview(button)
+            modal.attachFootButton(button)
         }
     }
     private func reflow() {

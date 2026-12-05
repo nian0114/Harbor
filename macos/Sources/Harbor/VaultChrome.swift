@@ -649,6 +649,8 @@ final class HModal: NSView {
     private weak var parentWin: NSWindow?
     private var onDismiss: ((Bool) -> Void)?
     private var dismissed = false
+    private var footerHeightConstraint: NSLayoutConstraint!
+    private var footerButtons: [(button: ModalFooterButton, width: NSLayoutConstraint)] = []
     /// Recovery secrets must be acknowledged before the sheet can be discarded.
     var permitsDismissal: ((Bool) -> Bool)?
     private var afterClose: (() -> Void)?
@@ -711,6 +713,7 @@ final class HModal: NSView {
         foot.translatesAutoresizingMaskIntoConstraints = false
         foot.addArrangedSubview(NSView())
         addSubview(foot)
+        footerHeightConstraint = foot.heightAnchor.constraint(equalToConstant: 32)
 
         NSLayoutConstraint.activate([
             headRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.horizontal + ModalLayout.borderWidth),
@@ -724,7 +727,7 @@ final class HModal: NSView {
             foot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ModalLayout.horizontal - ModalLayout.borderWidth),
             foot.topAnchor.constraint(equalTo: bodyScroll.bottomAnchor),
             foot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20 - ModalLayout.borderWidth),
-            foot.heightAnchor.constraint(equalToConstant: 32),
+            footerHeightConstraint,
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -741,11 +744,7 @@ final class HModal: NSView {
                     icon: String? = nil, accept: Bool? = nil,
                     id: String? = nil,
                     onClick: (() -> Void)? = nil) -> HBtn {
-        let b = HBtn(title, style: style, icon: icon)
-        b.translatesAutoresizingMaskIntoConstraints = false
-        let w = max(b.intrinsicContentSize.width + 28, 72)
-        b.widthAnchor.constraint(equalToConstant: w).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        let b = ModalFooterButton(title, style: style, icon: icon)
         if let id { b.setAccessibilityIdentifier(id) }
         b.keyEquivalentModifierMask = []
         if accept == true { b.keyEquivalent = "\r" }
@@ -753,8 +752,26 @@ final class HModal: NSView {
             if let onClick { onClick(); return }
             if let accept { self?.dismiss(accept) }
         }
-        foot.addArrangedSubview(b)
+        attachFootButton(b)
         return b
+    }
+
+    /// Attach existing command targets too (ForwardForm), without replacing
+    /// their actions or Return binding. CSS stretches mixed-size actions to
+    /// the tallest natural line box in the row.
+    func attachFootButton(_ button: ModalFooterButton) {
+        button.translatesAutoresizingMaskIntoConstraints = false
+        foot.addArrangedSubview(button)
+        let width = button.widthAnchor.constraint(equalToConstant: button.intrinsicContentSize.width)
+        NSLayoutConstraint.activate([width, button.heightAnchor.constraint(equalTo: foot.heightAnchor)])
+        footerButtons.append((button, width))
+        button.onMetricsChange = { [weak self] in self?.updateFooterMetrics() }
+        updateFooterMetrics()
+    }
+    private func updateFooterMetrics() {
+        for item in footerButtons { item.width.constant = item.button.intrinsicContentSize.width }
+        footerHeightConstraint.constant = footerButtons.map { $0.button.intrinsicContentSize.height }.max() ?? 32
+        refitToContent()
     }
 
     override func cancelOperation(_ sender: Any?) { dismiss(false) }
@@ -767,7 +784,7 @@ final class HModal: NSView {
             guard let self else { return 140 }
             self.frame.size.width = width
             for _ in 0..<3 { self.layoutSubtreeIfNeeded() }
-            return max(140, 2 * ModalLayout.borderWidth + 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + 32 + 20)
+            return max(140, 2 * ModalLayout.borderWidth + 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + self.footerHeightConstraint.constant + 20)
         }
     }
 
