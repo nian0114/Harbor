@@ -26,8 +26,18 @@ final class SnippetBodyEditorTests: XCTestCase {
     func testToolTextCellKeepsMonoTextCenteredWithFourteenPointGutters() throws {
         let label=vToolLabel("SHA256:real-fingerprint",mono:true)
         let rect=try XCTUnwrap(label.cell).drawingRect(forBounds:NSRect(x:0,y:0,width:200,height:40))
-        XCTAssertEqual(label.font?.pointSize,13);XCTAssertEqual(label.font?.familyName,"Menlo")
+        XCTAssertEqual(label.font?.pointSize,12.5);XCTAssertEqual(label.font?.familyName,"Menlo")
         XCTAssertEqual(rect.midY,20,accuracy:1);XCTAssertGreaterThanOrEqual(rect.minX,14)
         XCTAssertLessThanOrEqual(rect.maxX,186)
+        let cell = try XCTUnwrap(label.cell)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.stringValue = "SHA256:服务器指纹"
+        XCTAssertTrue(label.cell === cell)
+        XCTAssertEqual(label.toolTip, label.stringValue)
+        let paragraph = try XCTUnwrap(label.attributedStringValue.attribute(.paragraphStyle, at: 0,
+            effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(paragraph.lineBreakMode, .byTruncatingMiddle)
+        let updated = cell.drawingRect(forBounds: NSRect(x: 0, y: 0, width: 200, height: 52))
+        XCTAssertEqual(updated.height,17);XCTAssertEqual(updated.midY,26)
     }
 }

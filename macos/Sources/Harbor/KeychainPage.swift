@@ -432,15 +432,16 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         case "c0":
             let s = NSStackView()
             s.orientation = .horizontal
-            s.spacing = 7
+            s.alignment = .centerY
+            s.spacing = TableBodyTypography.size(TableBodyTypography.text(" ", role: .bold)).width
             s.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
             let iv = NSImageView()
-            iv.image = hbIcon("key", size: 13, tint: Theme.dyn("text2"))
+            iv.image = hbIcon("key", size: 16, tint: Theme.dyn("text2"))
             iv.translatesAutoresizingMaskIntoConstraints = false
-            iv.widthAnchor.constraint(equalToConstant: 13).isActive = true
-            iv.heightAnchor.constraint(equalToConstant: 13).isActive = true
+            iv.widthAnchor.constraint(equalToConstant: 16).isActive = true
+            iv.heightAnchor.constraint(equalToConstant: 16).isActive = true
             s.addArrangedSubview(iv)
-            s.addArrangedSubview(vLabel(it.name, bold: true))
+            s.addArrangedSubview(ToolTextLabel(it.name, role: .bold, horizontalPadding: 0))
             return s
         case "c1":
             return vToolLabel(it.meta.lowercased() == "ed25519" ? "ED25519" :
