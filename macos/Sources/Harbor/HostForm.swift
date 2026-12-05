@@ -218,9 +218,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
                                         width: innerWidth, height: ModalLayout.headerHeight))
         head.autoresizingMask = [.width, .minYMargin]
         titleL = makeModalTitleLabel(modalTitle)
-        let titleHeight = titleL.intrinsicContentSize.height
-        titleL.frame = NSRect(x: pad, y: 6+ModalLayout.closeSize.height/2-titleHeight/2,
-                             width: innerWidth - pad * 2 - 37, height: titleHeight)
+        layoutSingleLineField(titleL,in:NSRect(x:pad,y:6,
+            width:innerWidth-pad*2-37,height:ModalLayout.closeSize.height))
         titleL.autoresizingMask = [.width]
         head.addSubview(titleL)
         let closeBtn = ModalCloseButton(target: self, action: #selector(cancel))
