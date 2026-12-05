@@ -10,6 +10,7 @@ final class ControlColorMotion {
     private var timer: Timer?
     private let duration: TimeInterval
     private let interpolationSpaces: [ColorSpace]
+    private var targetSpaces: [ColorSpace] = [], runningSpaces: [ColorSpace] = []
     private let clock: () -> TimeInterval
     private let reducedMotionPolicy: ViewEntrance.ReducedMotionPolicy
     private var suppressesMotion: Bool { ViewEntrance.reduceMotion && reducedMotionPolicy == .suppress }
@@ -32,7 +33,7 @@ final class ControlColorMotion {
         let f = progress <= 0 ? 0 : progress >= 1 ? 1 : CGFloat(cubic((lo+hi)/2,0.1,1))
         return zip(start,target).enumerated().map { index,pair in
             Self.interpolate(pair.0,pair.1,fraction:f,
-                             space:index < interpolationSpaces.count ? interpolationSpaces[index]:.sRGB)
+                             space:index < runningSpaces.count ? runningSpaces[index]:.sRGB)
         }
     }
     static func interpolate(_ first:NSColor,_ last:NSColor,fraction:CGFloat,space:ColorSpace) -> NSColor {
@@ -74,16 +75,26 @@ final class ControlColorMotion {
                            blue:encoded(-0.0041960863*l*l*l-0.7034186147*m*m*m+1.7076147010*s*s*s),alpha:alpha)
         }
     }
-    func set(_ colors:[NSColor], animated:Bool) {
+    func set(_ colors:[NSColor], animated:Bool, interpolationSpaces:[ColorSpace]? = nil) {
         let resolved = colors.map { $0.usingColorSpace(.sRGB) ?? $0 }
+        let requested = interpolationSpaces ?? self.interpolationSpaces
+        let spaces = resolved.indices.map { $0 < requested.count ? requested[$0] : .sRGB }
         if resolved == target {
+            targetSpaces = spaces
             if !animated || suppressesMotion { finish() }
             return
         }
         let current = self.colors
+        // A modern endpoint makes this transition modern. Interrupted modern
+        // interpolation stays modern until it settles at a legacy endpoint.
+        let sourceSpaces = isAnimating && clock()-began < duration ? runningSpaces : targetSpaces
         timer?.invalidate(); timer = nil; target = resolved
+        targetSpaces = spaces
         guard animated, !suppressesMotion, let owner, owner.window?.isVisible == true,
               !owner.isHiddenOrHasHiddenAncestor, current.count == resolved.count else { finish(); return }
+        runningSpaces = spaces.enumerated().map { index,space in
+            space == .oklab || (index < sourceSpaces.count && sourceSpaces[index] == .oklab) ? .oklab : .sRGB
+        }
         start = current; began = clock(); isAnimating = true
         let timer = Timer(timeInterval:1.0/60,repeats:true) { [weak self] _ in
             guard let self else { return }

@@ -76,7 +76,11 @@ final class WorkspaceStatusButton:NSButton {
     }
     private func refresh(animated:Bool=true) {
         let style=visualStyle
-        colorMotion.set([style.background.color,style.border.color,style.foreground.color],animated:animated)
+        // Only .on's two color-mix endpoints are modern. Ordinary hover and
+        // foreground retain legacy sRGB interpolation on the same ease clock.
+        let space:ControlColorMotion.ColorSpace = kind == .broadcast && isOn ? .oklab : .sRGB
+        colorMotion.set([style.background.color,style.border.color,style.foreground.color],animated:animated,
+                        interpolationSpaces:[space,space,.sRGB])
         paint()
     }
     private func paint() {
