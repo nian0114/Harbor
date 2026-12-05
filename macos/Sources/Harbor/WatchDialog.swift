@@ -77,7 +77,11 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     }
     private func show() {
         guard let leaf, let parent = leaf.view.window else { release(); return }
-        let modal = HModal(title: L("会话监控 · ") + (leaf.isSSHLeaf ? "SSH" : L("本地")))
+        let host: String
+        if let ssh = leaf as? SSHTab {
+            host = ssh.conn.shareHost.isEmpty ? (ssh.onboarding?.host.label ?? ssh.title) : ssh.conn.shareHost
+        } else { host = L("本地") }
+        let modal = HModal(title: L("会话监控 · ") + host)
         self.modal = modal
         modal.permitsDismissal = { [weak modal] _ in modal?.window?.attachedSheet == nil }
         modal.addBody(toggle(L("启用完成监控"),
