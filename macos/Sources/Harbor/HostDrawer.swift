@@ -62,8 +62,18 @@ final class HostDrawerRow: NSView {
     init(key: String,value: String,id: String) {
         super.init(frame: .zero)
         setAccessibilityIdentifier("drawer-row-"+id)
-        keyLabel.stringValue=key;keyLabel.font = .systemFont(ofSize: 12.5);keyLabel.hbText="text3"
-        valueLabel.stringValue=value;valueLabel.font = .monospacedSystemFont(ofSize: 12.5,weight: .regular);valueLabel.hbText="text"
+        let font = NSFont.systemFont(ofSize: 12.5)
+        let fallback = NSFont(name: "PingFangSC-Regular", size: 12.5) ?? font
+        keyLabel.font = font; keyLabel.hbText="text3"
+        keyLabel.attributedStringValue = vSystemText(key, font: font, fallbackFont: fallback, breakMode: .byClipping)
+        valueLabel.font = font; valueLabel.hbText="text"
+        let text = NSMutableAttributedString(attributedString: vSystemText(value, font: font,
+            fallbackFont: fallback, breakMode: .byCharWrapping))
+        let attributes = text.length > 0 ? text.attributes(at: 0, effectiveRange: nil) : [:]
+        let paragraph = (attributes[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        paragraph.alignment = .right; paragraph.lineBreakMode = .byCharWrapping
+        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+        valueLabel.attributedStringValue = text
         valueLabel.alignment = .right;valueLabel.lineBreakMode = .byCharWrapping
         valueLabel.maximumNumberOfLines=0;valueLabel.isSelectable=true;valueLabel.toolTip=value
         valueLabel.setAccessibilityIdentifier("drawer-value-"+id)
@@ -74,9 +84,8 @@ final class HostDrawerRow: NSView {
     func height(for width: CGFloat) -> CGFloat {
         let key=ceil(keyLabel.intrinsicContentSize.width)
         let available=max(1,width-key-12)
-        let paragraph=NSMutableParagraphStyle();paragraph.alignment = .right;paragraph.lineBreakMode = .byCharWrapping
-        let value=(valueLabel.stringValue as NSString).boundingRect(with: NSSize(width: available,height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin,.usesFontLeading],attributes: [.font:valueLabel.font!,.paragraphStyle:paragraph])
+        let value=valueLabel.attributedStringValue.boundingRect(with: NSSize(width: available,height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin,.usesFontLeading])
         return max(ceil(keyLabel.intrinsicContentSize.height),ceil(value.height))+18+(last ? 0 : 1)
     }
     override func layout() {

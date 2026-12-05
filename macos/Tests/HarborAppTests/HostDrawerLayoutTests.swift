@@ -14,6 +14,8 @@ final class HostDrawerLayoutTests: XCTestCase {
         XCTAssertEqual(row.valueLabel.stringValue,host.address)
         XCTAssertEqual(row.valueLabel.lineBreakMode,.byCharWrapping)
         XCTAssertEqual(row.valueLabel.font?.pointSize,12.5)
+        XCTAssertFalse(row.valueLabel.font?.isFixedPitch ?? true)
+        XCTAssertTrue(row.valueLabel.isSelectable)
         XCTAssertGreaterThan(row.frame.height,70)
         let scroll=try XCTUnwrap(all(drawer).compactMap { $0 as? NSScrollView }.first)
         let document=try XCTUnwrap(scroll.documentView)
