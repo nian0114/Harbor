@@ -795,14 +795,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if let n = model.leaf(source) { focus(n,grab:true) }; return true
     }
     @objc func gridPreset() {
-        guard paneCount <= 4 else {
-            // Never silently discard the fifth/sixth live session.
-            model.grid(); stopBroadcast(changed:true); rebuild(); layoutNow(); return
-        }
         while paneCount < 4 {
             guard splitFocused(horizontal:true) else { return }
         }
-        model.grid(); rebuild(); layoutNow()
+        // Match panes[] order and focused=0 in the reference, independently
+        // of earlier docking. Never discard the fifth/sixth live session.
+        model.grid(orderedIDs:paneOrder)
+        if paneCount > 4 { stopBroadcast(changed:true) }
+        rebuild(); layoutNow()
+        if let first=paneOrder.first, let node=model.leaf(first) { focus(node,grab:true) }
     }
 
     /// 添加外来 pane（Workspace 选择器）——追加到最后一叶的右侧。

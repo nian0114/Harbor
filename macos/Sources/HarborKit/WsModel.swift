@@ -120,9 +120,17 @@ public final class WsModel {
     }
 
     /// Reuses every leaf, including panes beyond the first four.
-    public func grid() {
+    public func grid(orderedIDs: [UUID]? = nil) {
         guard leafCount >= 4 else { return }
-        let nodes = leaves, focus = focused
+        let existing = leaves, focus = focused
+        let nodes: [Node]
+        if let orderedIDs {
+            // The UI owns creation order independently of the current tree.
+            // Reject incomplete/duplicate input before mutating any parents.
+            let byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.leafId!, $0) })
+            guard orderedIDs.count == leafCount, Set(orderedIDs) == Set(byID.keys) else { return }
+            nodes = orderedIDs.compactMap { byID[$0] }
+        } else { nodes = existing }
         func pair(_ a: Node, _ b: Node, horizontal: Bool) -> Node {
             let node = Node(leafId:nil); node.a = a; node.b = b
             node.horizontal = horizontal; a.parent = node; b.parent = node; return node
