@@ -504,7 +504,7 @@ final class TabCell: NSButton, TactileTarget {
         shadow = next
         layer.shadowColor = c.withAlphaComponent(1).cgColor;layer.shadowOpacity = Float(c.alphaComponent)
         layer.shadowRadius = radius;layer.shadowOffset = offset
-        layer.shadowPath = next == nil ? nil : CGPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:8,cornerHeight:8,transform:nil)
+        updateShadowPath()
         CATransaction.commit()
         layer.removeAnimation(forKey:"tab-merge-shadow")
         if animated,mergeChange,window?.isVisible == true,!isHiddenOrHasHiddenAncestor,!ViewEntrance.reduceMotion {
@@ -522,6 +522,13 @@ final class TabCell: NSButton, TactileTarget {
             group.duration = 0.18;group.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
             ViewEntrance.add(group,to:layer,key:"tab-merge-shadow",owner:self)
         }
+    }
+    private func updateShadowPath() {
+        // CSS casts from the border box even as its paint becomes transparent.
+        // Keep that silhouette during fade-out; opacity alone controls visibility.
+        let rect = bounds.insetBy(dx:0.5,dy:0.5)
+        layer?.shadowPath = rect.width > 0 && rect.height > 0
+            ? CGPath(roundedRect:rect,cornerWidth:8,cornerHeight:8,transform:nil) : nil
     }
     private var pendingActionsHide: DispatchWorkItem?
     private(set) var sharingDot: SharingStatusDot?
@@ -622,7 +629,7 @@ final class TabCell: NSButton, TactileTarget {
     override func layout() {
         super.layout()
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:!collapsed || actionsVisible ? actionButtons.count : 0)
-        layer?.shadowPath = shadow == nil ? nil : CGPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:8,cornerHeight:8,transform:nil)
+        updateShadowPath()
         for (index,button) in actionButtons.enumerated() {
             button.frame = item.actions.indices.contains(index) ? item.actions[index] : .zero
             button.alphaValue = actionsVisible ? 1 : 0
