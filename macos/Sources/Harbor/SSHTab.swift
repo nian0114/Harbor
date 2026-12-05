@@ -165,6 +165,7 @@ final class SSHTab: TermTab, ConnDelegate {
         hideB.target = self; hideB.action = #selector(toggleLog)
         hideB.translatesAutoresizingMaskIntoConstraints = false
         hideB.setAccessibilityIdentifier("conn-hidelog")
+        hideB.constrainToContent(minimumWidth: 86)
         header.addSubview(icon); header.addSubview(nameL); header.addSubview(sub)
         header.addSubview(hideB)
         logCard = v.logCard
@@ -173,6 +174,7 @@ final class SSHTab: TermTab, ConnDelegate {
         let close = HBtn(L("关闭"), style: .gray)
         close.target = self; close.action = #selector(closeSelf)
         close.setAccessibilityIdentifier("conn-stage-close")
+        close.constrainToContent(minimumWidth: 76)
         stageFoot = [close]
         stageFoot.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -191,12 +193,8 @@ final class SSHTab: TermTab, ConnDelegate {
             sub.trailingAnchor.constraint(lessThanOrEqualTo: hideB.leadingAnchor, constant: -8),
             hideB.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             hideB.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
-            hideB.widthAnchor.constraint(equalToConstant: 86),
-            hideB.heightAnchor.constraint(equalToConstant: 26),
             close.topAnchor.constraint(equalTo: v.actions.topAnchor),
             close.leadingAnchor.constraint(equalTo: v.actions.leadingAnchor),
-            close.widthAnchor.constraint(equalToConstant: 76),
-            close.heightAnchor.constraint(equalToConstant: 32),
 
         ])
         v.setLogsHidden(true)

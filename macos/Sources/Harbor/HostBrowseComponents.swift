@@ -2,15 +2,14 @@ import AppKit
 import CoreText
 import HarborKit
 
-/// Native text metrics plus the prototype's explicit padding. Callers outside
-/// Hosts keep their existing layout until their own page is calibrated.
+/// Shaped button content plus the prototype's explicit padding.
 extension HBtn {
     var paddedContentSize: NSSize {
         let text=measuredTextSize
         let image=icon == nil ? 0 : contentIconSize
         let gap=image>0 && !titleText.isEmpty ? CGFloat(6) : 0
         let naturalWidth = text.width+image+gap+(sm ? 20 : 28)
-        let width = contentFontOverride == nil ? ceil(text.width)+image+gap+(sm ? 20 : 28) : ceil(naturalWidth*64)/64
+        let width = ceil(naturalWidth*64)/64
         return NSSize(width: width,height: max(ceil(text.height),image,minimumContentHeight)+(sm ? 10 : 16))
     }
 }

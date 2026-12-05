@@ -108,10 +108,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             (L("FIDO2"), "fido", L("FIDO2 安全密钥（P1，libfido2）")),
         ] {
             let b = HBtn(t, style: .ghost, icon: ic)
-            b.sizeToFit()
-            b.frame = NSRect(x: x, y: bounds.height - 45,
-                             width: b.intrinsicContentSize.width + 28,
-                             height: 33)
+            let size = b.paddedContentSize
+            b.frame = NSRect(x: x, y: bounds.height - 45 + (split.frame.height-size.height)/2,
+                             width: size.width, height: size.height)
             b.autoresizingMask = [.minYMargin]
             b.onTap = { [weak self] in
                 self?.showToast(SftpToast(text: msg))

@@ -143,7 +143,8 @@ final class SSHConnectionPage: NSScrollView {
         let column = min(430, max(1, width - 48)), x = (width - column) / 2
         header.frame = NSRect(x:x,y:128,width:column,height:42)
         progress.frame = NSRect(x:x,y:204,width:column,height:34)
-        actions.frame = NSRect(x:x,y:256,width:column,height:32)
+        let actionHeight = actions.subviews.compactMap { ($0 as? HBtn)?.paddedContentSize.height }.max() ?? 32
+        actions.frame = NSRect(x:x,y:256,width:column,height:actionHeight)
         var bottom: CGFloat = actions.frame.maxY
         if !logCard.isHidden {
             let textWidth = max(1,column-34)

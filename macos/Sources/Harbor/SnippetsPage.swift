@@ -117,16 +117,16 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             split.size()
             split.main.setAccessibilityIdentifier("snip-new")
             split.dd.setAccessibilityIdentifier("snip-menu")
-            place(split, w: split.frame.width)
+            place(split, w: split.frame.width, h: split.frame.height)
             let hb = HBtn(L("Shell 历史"), style: .ghost, icon: "clock")
             hb.onTap = { [weak self] in self?.showHist() }
             hb.setAccessibilityIdentifier("snip-hist")
-            place(hb, w: hb.intrinsicContentSize.width + 28)
+            place(hb, w: hb.paddedContentSize.width, h: hb.paddedContentSize.height)
         } else {
             let back = HBtn("‹ " + L("代码片段"))
             back.onTap = { [weak self] in self?.showSnips() }
             back.setAccessibilityIdentifier("hist-back")
-            place(back, w: back.intrinsicContentSize.width + 28)
+            place(back, w: back.paddedContentSize.width, h: back.paddedContentSize.height)
             let swl = vLabel(L("记录命令历史"))
             place(swl, w: swl.intrinsicContentSize.width, h: 18)
             x -= 4
@@ -144,7 +144,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             let cl = HBtn(L("清空历史"))
             cl.onTap = { [weak self] in self?.clearHist() }
             cl.setAccessibilityIdentifier("hist-clear")
-            place(cl, w: cl.intrinsicContentSize.width + 28)
+            place(cl, w: cl.paddedContentSize.width, h: cl.paddedContentSize.height)
             // 同步开关（M6 之前禁用，对齐 Linux 的 disabled 行）
             let synl = vLabel(L("同步"), dim: true)
             place(synl, w: synl.intrinsicContentSize.width, h: 18)

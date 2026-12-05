@@ -214,11 +214,15 @@ final class HostBrowseLayoutTests: XCTestCase {
         withExtendedLifetime(window) {}
     }
 
-    func testNormalIconButtonKeepsTheMeasuredThirtyTwoPointTarget() {
+    func testHtmlButtonTargetsFollowTheirActualContentAndPadding() {
         let button=HBtn("New host",icon: "plus")
         XCTAssertEqual(button.paddedContentSize.height,32)
         let plain=HBtn("New host")
-        XCTAssertEqual(button.paddedContentSize.height,plain.paddedContentSize.height)
+        XCTAssertEqual(plain.paddedContentSize.height,31)
+        let chinese = HBtn("新建主机", icon: "plus")
+        XCTAssertEqual(chinese.paddedContentSize.height,34)
+        XCTAssertEqual(HBtn("Clear", sm: true).paddedContentSize.height,24)
+        XCTAssertEqual(HBtn("清除", sm: true).paddedContentSize.height,27)
     }
 
 }

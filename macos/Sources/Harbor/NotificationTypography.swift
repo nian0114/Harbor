@@ -4,13 +4,7 @@ import HarborKit
 
 /// Match the browser's actual system-text and HTML-button font resolution.
 enum NotificationTypography {
-    static let buttonFont: NSFont = {
-        let base = NSFont(name: "Arial", size: 12) ?? .systemFont(ofSize: 12)
-        // CSS500 keeps Arial regular for Latin but chooses PingFang Medium.
-        let descriptor = base.fontDescriptor.addingAttributes([
-            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Medium", size: 12)]])
-        return NSFont(descriptor: descriptor, size: 12) ?? base
-    }()
+    static let buttonFont = HTMLButtonTypography.smallFont
     static func headerFont(for text: String) -> NSFont {
         // The supported Chinese title uses the public fallback selected by
         // Chrome; the hidden AppKit UI variant changes both glyphs and advance.

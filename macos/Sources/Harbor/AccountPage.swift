@@ -117,10 +117,7 @@ final class AccountPage: NSView {
         let b = HBtn(t, style: style, sm: sm, icon: icon)
         b.target = self
         b.action = act
-        b.translatesAutoresizingMaskIntoConstraints = false
-        let w = b.intrinsicContentSize.width + (sm ? 20 : 28)
-        b.widthAnchor.constraint(equalToConstant: max(w, sm ? 52 : 76)).isActive = true
-        b.heightAnchor.constraint(equalToConstant: sm ? 26 : 32).isActive = true
+        b.constrainToContent(minimumWidth: sm ? 52 : 76)
         return b
     }
 

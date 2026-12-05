@@ -115,22 +115,34 @@ class HBtn: NSButton {
     var titleText = "" { didSet { restyle() } }
     private var hovered = false
     private var dangerMotion: ControlColorMotion?
-    var usesMeasuredContent=false { didSet { needsDisplay=true;(cell as? NSButtonCell)?.highlightsBy=[] } }
+    var usesMeasuredContent=true { didSet { needsDisplay=true;(cell as? NSButtonCell)?.highlightsBy=[] } }
     var contentFontOverride: NSFont? { didSet { restyle() } }
     /// Scoped to explicitly measured web-font text, leaving native cells alone.
-    var usesGrayscaleText = false { didSet { needsDisplay = true } }
-    var contentFont: NSFont { contentFontOverride ?? .systemFont(ofSize: sm ? 12 : 13,weight: .medium) }
-    /// Custom web fonts use their shaped fallback runs for the line box.
-    /// Ordinary controls retain their existing native text measurements.
+    var usesGrayscaleText = true { didSet { needsDisplay = true } }
+    var contentFont: NSFont { contentFontOverride ?? (sm ? HTMLButtonTypography.smallFont : HTMLButtonTypography.normalFont) }
+    /// Measure the same shaped fallback runs that the button paints.
     var measuredTextSize: NSSize {
-        guard !titleText.isEmpty else { return .zero }
-        guard contentFontOverride != nil else {
-            return (titleText as NSString).size(withAttributes: [.font: contentFont])
+        HTMLButtonTypography.size(of: titleText, font: contentFont)
+    }
+    private var contentWidth: NSLayoutConstraint?
+    private var contentHeight: NSLayoutConstraint?
+    private var minimumWidth: CGFloat = 0
+    func constrainToContent(minimumWidth: CGFloat = 0) {
+        self.minimumWidth = minimumWidth
+        translatesAutoresizingMaskIntoConstraints = false
+        if contentWidth == nil {
+            contentWidth = widthAnchor.constraint(equalToConstant: 0)
+            contentHeight = heightAnchor.constraint(equalToConstant: 0)
+            NSLayoutConstraint.activate([contentWidth!, contentHeight!])
         }
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: titleText, attributes: [.font: contentFont, .kern: 0]))
-        var ascent: CGFloat = 0, descent: CGFloat = 0
-        let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
-        return NSSize(width: width, height: ascent.rounded() + descent.rounded())
+        updateContentSize()
+    }
+    private func updateContentSize() {
+        guard let contentWidth, let contentHeight else { return }
+        let size = paddedContentSize
+        let width = max(minimumWidth, size.width)
+        if contentWidth.constant != width { contentWidth.constant = width }
+        if contentHeight.constant != size.height { contentHeight.constant = size.height }
     }
     /// Opt in when a page requires a taller CSS line box than native glyphs.
     var minimumContentHeight: CGFloat = 0
@@ -146,6 +158,8 @@ class HBtn: NSButton {
         self.icon = icon; titleText = title
         bezelStyle = .shadowlessSquare
         isBordered = false
+        focusRingType = .exterior
+        (cell as? NSButtonCell)?.highlightsBy = []
         wantsLayer = true
         layer?.cornerRadius = 8
         addTrackingArea(NSTrackingArea(
@@ -161,6 +175,10 @@ class HBtn: NSButton {
         super.viewDidMoveToWindow()
         if window == nil { hovered=false;restyle() }
     }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
     override func draw(_ dirtyRect: NSRect) {
         guard usesMeasuredContent else { super.draw(dirtyRect);return }
         let color: NSColor
@@ -172,14 +190,14 @@ class HBtn: NSButton {
         let text=measuredTextSize
         let iconWidth=icon == nil ? 0 : contentIconSize
         let gap=iconWidth>0 && !titleText.isEmpty ? CGFloat(6) : 0
-        let textWidth = contentFontOverride == nil ? ceil(text.width) : text.width
+        let textWidth = text.width
         var x=(bounds.width-textWidth-iconWidth-gap)/2
         if let icon {
             hbIcon(icon,size: iconWidth,tint: color).draw(in: NSRect(x: x,y: (bounds.height-iconWidth)/2,width: iconWidth,height: iconWidth))
             x+=iconWidth+gap
         }
         if !titleText.isEmpty {
-            if contentFontOverride != nil, let context = NSGraphicsContext.current?.cgContext {
+            if let context = NSGraphicsContext.current?.cgContext {
                 let line = CTLineCreateWithAttributedString(NSAttributedString(string: titleText,
                     attributes: [.font: contentFont, .foregroundColor: color, .kern: 0]))
                 var descent: CGFloat = 0
@@ -191,8 +209,6 @@ class HBtn: NSButton {
                 context.textPosition = CGPoint(x: x, y: (bounds.height-text.height)/2+descent.rounded())
                 CTLineDraw(line, context)
                 context.restoreGState()
-            } else {
-                (titleText as NSString).draw(at: NSPoint(x: x,y: (bounds.height-ceil(text.height))/2),withAttributes: [.font:contentFont,.foregroundColor:color])
             }
         }
     }
@@ -262,8 +278,9 @@ class HBtn: NSButton {
         s.append(NSAttributedString(string: titleText))
         s.addAttributes([.font: font, .foregroundColor: fg],
                         range: NSRange(location: 0, length: s.length))
-        if contentFontOverride != nil { s.addAttribute(.kern, value: 0, range: NSRange(location: 0, length: s.length)) }
+        s.addAttribute(.kern, value: 0, range: NSRange(location: 0, length: s.length))
         attributedTitle = s
+        updateContentSize()
     }
 }
 
@@ -957,8 +974,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         create.setAccessibilityIdentifier("hosts-empty-new")
         for button in [clear, create] {
             actions.addArrangedSubview(button)
-            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
-            button.widthAnchor.constraint(equalToConstant: ceil(button.attributedTitle.size().width) + 20).isActive = true
+            button.constrainToContent()
         }
         let empty = vEmptyState(icon: "search", title: L("没有匹配的主机"),
             sub: L("换个关键词或分组试试，也可以直接新建一台。"),

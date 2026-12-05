@@ -127,7 +127,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         // the primary fields. Expanding never resets the draft or validation.
         commandToggle.setAccessibilityIdentifier("fwdf-command-toggle")
         commandToggle.onTap = { [weak self] in self?.toggleCommand() }
-        commandToggle.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        commandToggle.constrainToContent()
         col.addArrangedSubview(commandToggle)
         commandDetails.orientation = .vertical
         commandDetails.alignment = .leading
