@@ -1402,7 +1402,9 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let d = HostDrawer(host: h, store: store,
                            frame: NSRect(x: 0, y: 0, width: 400, height: cv.bounds.height))
         let container = (window as? MainWindow)?.content ?? cv
-        let overlay = HostDrawerOverlay(drawer: d, frame: container.bounds)
+        // Modal80 must cover root menus/notifications while leaving the
+        // titlebar exposed. A page-content child cannot outrank root overlays.
+        let overlay = HostDrawerOverlay(drawer: d, frame: cv.convert(container.bounds,from:container))
         overlay.onClose = { [weak self] in self?.closeDrawer() }
         d.onClose = { [weak self] in self?.closeDrawer() }
         d.onConnect = { [weak self] hh in
@@ -1419,7 +1421,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             self.drawerHost = hh
             self.ctxDel()
         }
-        container.addSubview(overlay)
+        WindowOverlay.attach(overlay,to:cv,order:.modal)
         scrim = overlay
         drawer = d
         overlay.startEntrance()
