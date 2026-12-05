@@ -163,6 +163,7 @@ final class App: NSObject, NSApplicationDelegate {
     // 活动会话存在时，退出也要确认（windowShouldClose 只管点 X，terminate 走这里）
     func applicationShouldTerminate(_ a: NSApplication)
         -> NSApplication.TerminateReply {
+        guard let win else { return .terminateNow }
         if win.tabs.contains(where: { $0.running }) {
             showMainWindow()   // 托盘隐藏的窗口挂不了确认 sheet
             let al = NSAlert()
