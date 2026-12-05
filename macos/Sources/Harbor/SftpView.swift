@@ -2233,7 +2233,7 @@ final class SftpView: NSView {
 
     private var xlist: NSStackView!
     private var xhead: NSTextField!
-    private var xclear: NSButton!
+    private var xclear: HBtn!
     private var xwrap: TransferQueueDock!
     private var xclearFailed: HBtn!
     private var xwrapZeroH: NSLayoutConstraint!
@@ -2258,7 +2258,10 @@ final class SftpView: NSView {
         let h = xwrap.header
         let ic = NSImageView(image: hbIcon("fwd", size: 13, tint: Theme.dyn("text2")))
         h.addArrangedSubview(ic)
-        xhead = NSTextField(labelWithString: L("传输队列 · 0 进行中"))
+        let heading = VWrappingLabel(labelWithString: L("传输队列 · 0 进行中"))
+        heading.usesGrayscaleText = true; heading.usesRoundedTextBaseline = true
+        heading.maximumNumberOfLines = 1; heading.lineBreakMode = .byTruncatingTail
+        xhead = heading
         xhead.font = .systemFont(ofSize: 12, weight: .bold); xhead.hbText = "text2"
         xhead.setAccessibilityIdentifier("xfer-heading")
         h.addArrangedSubview(xhead); h.addArrangedSubview(NSView())
@@ -2272,9 +2275,10 @@ final class SftpView: NSView {
         failed.setAccessibilityIdentifier("xers-clear-failed")
         xclearFailed = failed
         for button in [clear, failed] {
-            button.usesMeasuredContent = true; button.translatesAutoresizingMaskIntoConstraints = false
+            PanelRowAction.configure(button)
+            button.translatesAutoresizingMaskIntoConstraints = false
             button.widthAnchor.constraint(equalToConstant: button.paddedContentSize.width).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 27).isActive = true
+            button.heightAnchor.constraint(equalToConstant: button.paddedContentSize.height).isActive = true
             h.addArrangedSubview(button)
         }
         xlist = xwrap.list
@@ -2780,12 +2784,22 @@ final class SftpView: NSView {
         }
         xers = kept
         let active = xers.filter { $0.state == .run }.count
-        xhead.stringValue = String(format: L("传输队列 · %d 进行中"), active)
+        let title = String(format: L("传输队列 · %d 进行中"), active)
+        let font = NSFont.systemFont(ofSize: 12, weight: .bold)
+        let text = vSystemText(title, font: font,
+            fallbackFont: NSFont(name: "PingFangSC-Semibold", size: 12) ?? font,
+            breakMode: .byTruncatingTail)
+        xhead.attributedStringValue = text
         xclear.isHidden = !xers.contains { $0.state == .done || $0.state == .cancel }
         xclearFailed.isHidden = !xers.contains { $0.state == .fail }
         let empty = xers.isEmpty
         xwrap.isHidden = empty
-        xwrap.headerHeight = xclear.isHidden && xclearFailed.isHidden ? 31 : 41
+        let titleHeight = (text.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
+            as? NSParagraphStyle)?.minimumLineHeight ?? 0
+        let actions: [HBtn] = [xclear, xclearFailed]
+        let actionHeight = actions
+            .filter { !$0.isHidden }.map { $0.paddedContentSize.height }.max() ?? 0
+        xwrap.headerHeight = max(13, titleHeight, actionHeight) + 14
         xwrap.rowsHeight = xers.reduce(0) { $0 + (($1.state == .run || $1.state == .fail) ? 36 : 30) }
         xwrapZeroH.constant = empty ? 0 : min(180, 1 + xwrap.headerHeight + xwrap.rowsHeight)
         xwrap.needsLayout = true
