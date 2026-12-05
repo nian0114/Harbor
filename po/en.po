@@ -7165,6 +7165,10 @@ msgstr "Could not save remote desktop settings. Please retry."
 msgid "当前会话已跳出全屏显示"
 msgstr "This session is displayed in a separate full-screen window"
 
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "显示与转发设置已更新；远端效果以协商结果为准"
+msgstr "Display and forwarding settings updated; remote behavior depends on negotiation."
+
 msgid "返回窗口内显示"
 msgstr "Return to tab"
 

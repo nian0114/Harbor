@@ -435,6 +435,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var desktopConstraints: [NSLayoutConstraint] = []
     private var remotePlaceholder: NSView?
     private var settingsModal: HModal?
+    private var settingsFeedbackWork: DispatchWorkItem?
     private var resizeWork: DispatchWorkItem?
     private var requestedSize: (Int,Int)?
     private var remoteBar: NSView!
@@ -1586,6 +1587,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override func kill() {
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
+        settingsFeedbackWork?.cancel(); settingsFeedbackWork = nil
         onboarding?.invalidate()
         resizeWork?.cancel(); resizeWork = nil
         settingsModal?.dismiss(false); settingsModal = nil
@@ -1640,8 +1642,9 @@ extension DesktopTab {
         if canvas != nil { updateFrameSurface() }
     }
     @discardableResult
-    func applyRemoteSettings(_ settings:RemoteDesktopSettings) -> Bool {
+    func applyRemoteSettings(_ settings:RemoteDesktopSettings, notify: Bool = false) -> Bool {
         guard !dead, settings.isValid else { return false }
+        let changed = remoteSettings != settings
         let reconnect = remoteSettings.colorDepth != settings.colorDepth && (connected || everConnected || onboarding?.phase == .failed)
         let upload = !remoteSettings.clipboard.sends && settings.clipboard.sends
         remoteSettings = settings; settingsLoaded = true
@@ -1652,7 +1655,19 @@ extension DesktopTab {
             reconnectNow()
         } else { scheduleRemoteResize() }
         if upload { lastRemoteClip = ""; maybeSendClipboard() }
+        if changed && notify { scheduleRemoteSettingsFeedback() }
         return true
+    }
+    private func scheduleRemoteSettingsFeedback() {
+        settingsFeedbackWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.dead else { return }
+            self.settingsFeedbackWork = nil
+            let source = (self.settingsModal as NSView?) ?? self.desktopView!
+            OperationFeedback.info(L("显示与转发设置已更新；远端效果以协商结果为准"), in: source)
+        }
+        settingsFeedbackWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now()+0.25, execute: work)
     }
     @discardableResult
     func saveRemoteDefaults() -> Bool {
@@ -1675,7 +1690,7 @@ extension DesktopTab {
     }
     @objc private func toggleRemoteAudio() {
         guard proto == "rdp" else { return }
-        var settings = remoteSettings; settings.audio.toggle(); _ = applyRemoteSettings(settings)
+        var settings = remoteSettings; settings.audio.toggle(); _ = applyRemoteSettings(settings, notify: true)
     }
     @objc private func showRemoteSettings() {
         guard !dead, settingsModal == nil else { return }
@@ -1692,7 +1707,7 @@ extension DesktopTab {
         let done = modal.addFootBtn(L("完成"),style:.primary,accept:true,id:"rd-settings-done")
         editor.onChange = { [weak self,weak save,weak done] value in
             save?.isEnabled = value != nil; done?.isEnabled = value != nil
-            if let value { _ = self?.applyRemoteSettings(value) }
+            if let value { _ = self?.applyRemoteSettings(value, notify: true) }
         }
         editor.onResize = { [weak editor,weak modal] in height.constant = editor?.requiredHeight ?? 146; modal?.refitToContent() }
         settingsModal = modal
