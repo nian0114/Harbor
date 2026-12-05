@@ -436,7 +436,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             s.spacing = TableBodyTypography.size(TableBodyTypography.text(" ", role: .bold)).width
             s.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
             let iv = NSImageView()
-            iv.image = hbIcon("key", size: 16, tint: Theme.dyn("text2"))
+            iv.image = hbInheritedIcon("key", size: 16, in: iv)
             iv.translatesAutoresizingMaskIntoConstraints = false
             iv.widthAnchor.constraint(equalToConstant: 16).isActive = true
             iv.heightAnchor.constraint(equalToConstant: 16).isActive = true

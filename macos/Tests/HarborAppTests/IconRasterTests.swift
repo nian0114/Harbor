@@ -59,4 +59,25 @@ final class IconRasterTests: XCTestCase {
         Theme.mode = .dark; let dark = try render(icon)
         XCTAssertNotEqual(red(light, 20, 20), red(dark, 20, 20))
     }
+    func testInlineIconUsesInheritedPresentationAndExplicitAncestorScope() throws {
+        let previous = Theme.mode
+        defer { Theme.clearInheritedTextPresentation(); Theme.mode = previous }
+        Theme.mode = .light
+        let scope = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+        let owner = NSImageView(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        scope.addSubview(owner)
+        let icon = hbInheritedIcon("plus", size: 20, in: owner)
+        let intermediate = Theme.RGBA(0xc02030)
+        Theme.presentInheritedText(intermediate, toward: Theme.text)
+        let inherited = try render(icon)
+        let expected = try render(hbIcon("plus", size: 20, tint: intermediate.color))
+        XCTAssertEqual(red(inherited, 20, 20), red(expected, 20, 20))
+        scope.hbForegroundScope = "text2"
+        let explicit = try render(icon)
+        let expectedExplicit = try render(hbIcon("plus", size: 20, tint: Theme.text2.color))
+        XCTAssertEqual(red(explicit, 20, 20), red(expectedExplicit, 20, 20))
+        XCTAssertNotEqual(red(inherited, 20, 20), red(explicit, 20, 20))
+        scope.hbForegroundScope = nil
+        XCTAssertEqual(red(try render(icon), 20, 20), red(expected, 20, 20))
+    }
 }
