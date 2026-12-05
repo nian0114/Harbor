@@ -20,7 +20,7 @@ final class AppearanceSettingsLayoutTests: XCTestCase {
                    "appearance-scrollback", "appearance-cursor-style", "appearance-sftp-concurrency"] {
             let input = try XCTUnwrap(descendants(page).compactMap { $0 as? NSControl }.first { $0.accessibilityIdentifier() == id })
             let surface = try XCTUnwrap(input.superview as? ModalFieldBox)
-            XCTAssertEqual(surface.bounds.height, 36, accuracy: 0.5)
+            XCTAssertEqual(surface.bounds.height, input is NSPopUpButton ? 38 : 36, accuracy: 0.5)
             XCTAssertGreaterThan(surface.bounds.width, 400)
             XCTAssertEqual(input.font?.pointSize, 13)
             let rect = surface.convert(surface.bounds, to: page)
