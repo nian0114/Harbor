@@ -116,8 +116,10 @@ final class HostDrawer: NSView {
         hbForegroundScope="text"
         setAccessibilityIdentifier("host-drawer");wantsLayer=true;layer?.hbBg="card"
         layer?.cornerRadius=12;layer?.maskedCorners=[.layerMinXMinYCorner]
+        layer?.borderWidth=ModalLayout.borderWidth;layer?.hbBorder="overlayBorder"
         layer?.shadowColor=NSColor.black.cgColor;layer?.shadowOpacity=0.18;layer?.shadowRadius=24;layer?.shadowOffset=CGSize(width: -6,height: 0)
-        let tile=NSView(frame: NSRect(x: 22,y: 18,width: 32,height: 32));tile.wantsLayer=true;tile.layer?.cornerRadius=9
+        let edge=ModalLayout.borderWidth
+        let tile=NSView(frame: NSRect(x: edge+22,y: edge+18,width: 32,height: 32));tile.wantsLayer=true;tile.layer?.cornerRadius=9
         let os=osTile(host.os);tile.layer?.backgroundColor=os.bg.color.cgColor
         let image=NSImageView(image: hbIcon(os.icon,size: 20,tint: .white));image.frame=NSRect(x: 6,y: 6,width: 20,height: 20)
         tile.addSubview(image);addSubview(tile)
@@ -125,7 +127,7 @@ final class HostDrawer: NSView {
         titleLabel.lineBreakMode = .byTruncatingTail;titleLabel.toolTip=host.label;titleLabel.setAccessibilityIdentifier("drawer-title")
         addSubview(titleLabel)
         close.target=self;close.action=#selector(hitClose);close.setAccessibilityIdentifier("drawer-close");addSubview(close)
-        let headLine=NSView(frame: NSRect(x: 0,y: 56,width: frame.width,height: 1))
+        let headLine=NSView(frame: NSRect(x: edge,y: edge+56,width: max(0,frame.width-2*edge),height: 1))
         headLine.wantsLayer=true;headLine.layer?.hbBg="line";headLine.autoresizingMask=[.width];addSubview(headLine)
         bodyScroll.hasVerticalScroller=true;bodyScroll.drawsBackground=false
         bodyScroll.setAccessibilityIdentifier("drawer-body-scroll");bodyScroll.documentView=body;addSubview(bodyScroll)
@@ -215,19 +217,19 @@ final class HostDrawer: NSView {
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size);needsLayout=true }
     override func layout() {
         super.layout()
-        let w=bounds.width
-        close.frame.origin=NSPoint(x: w-22-ModalLayout.closeSize.width,y: 18+(32-ModalLayout.closeSize.height)/2)
-        titleLabel.frame=NSRect(x: 64,y: 24,width: max(0,close.frame.minX-12-64),height: 20)
+        let w=bounds.width,edge=ModalLayout.borderWidth,innerWidth=max(0,w-2*edge)
+        close.frame.origin=NSPoint(x: w-edge-22-ModalLayout.closeSize.width,y: edge+18+(32-ModalLayout.closeSize.height)/2)
+        titleLabel.frame=NSRect(x: edge+64,y: edge+24,width: max(0,close.frame.minX-12-edge-64),height: 20)
         let footerHeight=(footButtons.map { $0.paddedContentSize.height }.max() ?? 34)+35
-        foot.frame=NSRect(x: 0,y: bounds.height-footerHeight,width: w,height: footerHeight)
-        footerLine.frame=NSRect(x: 0,y: 0,width: w,height: 1)
+        foot.frame=NSRect(x: edge,y: bounds.height-edge-footerHeight,width: innerWidth,height: footerHeight)
+        footerLine.frame=NSRect(x: 0,y: 0,width: innerWidth,height: 1)
         var x: CGFloat=22
         for (index,button) in footButtons.enumerated() {
             let size=button.paddedContentSize
-            button.frame=NSRect(x: index==3 ? w-22-size.width : x,y: 15+(footerHeight-35-size.height)/2,width: size.width,height: size.height)
+            button.frame=NSRect(x: index==3 ? innerWidth-22-size.width : x,y: 15+(footerHeight-35-size.height)/2,width: size.width,height: size.height)
             x+=size.width+9
         }
-        bodyScroll.frame=NSRect(x: 0,y: 57,width: w,height: max(0,foot.frame.minY-57));bodyScroll.tile()
+        bodyScroll.frame=NSRect(x: edge,y: edge+57,width: innerWidth,height: max(0,foot.frame.minY-edge-57));bodyScroll.tile()
         let width=bodyScroll.contentView.bounds.width,inner=max(0,width-44)
         var tx: CGFloat=22,y: CGFloat=12,tagHeight: CGFloat=0
         var tagRow:[NSTextField]=[]

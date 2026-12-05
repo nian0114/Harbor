@@ -19,7 +19,7 @@ final class HostDrawerLayoutTests: XCTestCase {
         let document=try XCTUnwrap(scroll.documentView)
         XCTAssertGreaterThan(document.frame.height,scroll.contentSize.height)
         let footer=try XCTUnwrap(all(drawer).first { $0.accessibilityIdentifier()=="drawer-footer" })
-        XCTAssertEqual(footer.frame.maxY,480,accuracy: 0.5)
+        XCTAssertEqual(footer.frame.maxY,479,accuracy: 0.5)
         XCTAssertEqual(scroll.frame.maxY,footer.frame.minY,accuracy: 0.5)
         XCTAssertEqual(all(drawer).filter { $0.accessibilityIdentifier()=="drawer-row-recent" }.count,1)
         let hint=try XCTUnwrap(all(drawer).first { $0.accessibilityIdentifier()=="drawer-fingerprint-hint" })
