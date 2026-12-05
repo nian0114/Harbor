@@ -17,7 +17,7 @@ final class HostDrawerOverlay: NSView {
         wantsLayer = true; layer?.masksToBounds = true
         scrim.setAccessibilityIdentifier("drawer-scrim")
         scrim.wantsLayer = true
-        scrim.layer?.backgroundColor = Theme.RGBA(0x0f1626, 0.28).color.cgColor
+        scrim.layer?.backgroundColor = Theme.RGBA(0x0a0f1c, 0.32).color.cgColor
         scrim.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(dismiss)))
         addSubview(scrim); addSubview(drawer)
         positionDrawer()
