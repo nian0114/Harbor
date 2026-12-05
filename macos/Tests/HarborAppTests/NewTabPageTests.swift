@@ -7,6 +7,33 @@ import XCTest
 final class NewTabPageTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
     private func settle(_ view:NSView) { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03)); view.layoutSubtreeIfNeeded() }
+    func testQueryMotionKeepsTheEditorAndSelectionAndDoesNotReplayForMetadata() throws {
+        let saved = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
+        defer { ViewEntrance.devReduceMotion = saved }
+        let page = NewTabPage(store:HostStore(vault:nil))
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = page
+        defer { window.close() }
+        window.orderFrontRegardless(); settle(page); window.makeFirstResponder(page.search)
+        let editor = try XCTUnwrap(page.search.currentEditor() as? NSTextView)
+        editor.insertText("fixture",replacementRange:NSRange(location:0,length:0))
+        editor.setSelectedRange(NSRange(location:2,length:3))
+        page.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:page.search))
+        let animation = try XCTUnwrap(page.layer?.animation(forKey:"harbor-newtab-entry") as? CAAnimationGroup)
+        XCTAssertEqual(animation.duration,0.3)
+        XCTAssertTrue(page.search.currentEditor() === editor)
+        XCTAssertEqual(editor.selectedRange(),NSRange(location:2,length:3))
+        XCTAssertEqual(page.search.stringValue,"fixture")
+        page.layer?.removeAnimation(forKey:"harbor-newtab-entry"); page.reload()
+        XCTAssertNil(page.layer?.animation(forKey:"harbor-newtab-entry"))
+        page.clearSearch()
+        XCTAssertEqual(page.search.stringValue,"")
+        XCTAssertTrue(page.search.currentEditor() === editor)
+        XCTAssertNotNil(page.layer?.animation(forKey:"harbor-newtab-entry"))
+        ViewEntrance.devReduceMotion = true
+        page.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:page.search))
+        XCTAssertNil(page.layer?.animation(forKey:"harbor-newtab-entry"))
+    }
     func testEmptyReturnRefreshesTheFirstLegalRecentTargetBeforeConnecting() throws {
         var ids: [String] = []
         defer { ids.forEach { _ = hb_vault_delete(Vault.shared.vault, $0) } }

@@ -169,8 +169,6 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         let previous=contentCard.flatMap { ViewEntrance.snapshot(of:$0,in:content) }
         tabs.append(tab); strip.tabs = tabs; select(tabs.count - 1)
-        tab.view.layer?.removeAnimation(forKey:"harbor-tab-scene")
-        ViewEntrance.show(tab.view, duration: 0.3, offset: 6)
         ViewEntrance.fadePrevious(previous,in:content)
     }
     private func installSessionTab(_ tab: TermTab) {
@@ -225,7 +223,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         card.autoresizingMask = [.width, .height]
         content.addSubview(card)
         contentCard = card
-        if changing { ViewEntrance.show(card,duration:0.22,offset:4,key:"harbor-tab-scene") }
+        if changing {
+            if let tab = tabs[i] as? NewTab { tab.page.animateEntrance() }
+            else { ViewEntrance.show(card,duration:0.22,offset:4,key:"harbor-tab-scene") }
+        }
         restoreFocusToTab()
         tabFocus = tabFocus.filter { key, _ in tabs.contains { $0.id == key } }
         // 切到该 tab → 清 watch 角标（对齐 linux refresh_active 清 dot）
