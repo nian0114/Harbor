@@ -164,6 +164,25 @@ struct VMenuEntry {
 }
 
 
+/// HTML buttons use Arial and its public CJK fallback. Measure both halves
+/// from that same shaped content instead of reserving a fixed arrow width.
+enum SplitButtonMetrics {
+    static let font: NSFont = {
+        let base = NSFont(name: "Arial", size: 13) ?? .systemFont(ofSize: 13)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Medium", size: 13)]])
+        return NSFont(descriptor: descriptor, size: 13) ?? base
+    }()
+    static func configure(_ button: HBtn) {
+        button.contentFontOverride = font
+        button.usesMeasuredContent = true
+    }
+    /// Includes the one-point seam; the arrow's content owns only its padding.
+    static func dropdownWidth(_ button: HBtn) -> CGFloat {
+        ceil((button.measuredTextSize.width + 16) * 64) / 64 + 1
+    }
+}
+
 final class VSplit: NSView {
     let main = HBtn("")
     let dd = HBtn("▾")
@@ -172,6 +191,8 @@ final class VSplit: NSView {
         super.init(frame: .zero)
         main.titleText = title
         main.icon = icon
+        SplitButtonMetrics.configure(main)
+        SplitButtonMetrics.configure(dd)
         main.layer?.maskedCorners = [.layerMinXMinYCorner,
                                      .layerMinXMaxYCorner]
         dd.layer?.maskedCorners = [.layerMaxXMinYCorner,
@@ -191,11 +212,13 @@ final class VSplit: NSView {
     required init?(coder: NSCoder) { fatalError() }
     private weak var sep: NSView?
     func size() {
-        let mw = main.intrinsicContentSize.width + 28
-        main.frame = NSRect(x: 0, y: 0, width: mw, height: 33)
-        sep?.frame = NSRect(x: mw, y: 0, width: 1, height: 33)
-        dd.frame = NSRect(x: mw + 1, y: 0, width: 30, height: 33)
-        frame.size = NSSize(width: mw + 31, height: 33)
+        let mw = main.paddedContentSize.width
+        let dw = SplitButtonMetrics.dropdownWidth(dd)
+        let height = max(main.paddedContentSize.height, dd.paddedContentSize.height)
+        main.frame = NSRect(x: 0, y: 0, width: mw, height: height)
+        sep?.frame = NSRect(x: mw, y: 0, width: 1, height: height)
+        dd.frame = NSRect(x: mw + 1, y: 0, width: dw - 1, height: height)
+        frame.size = NSSize(width: mw + dw, height: height)
     }
 }
 

@@ -746,14 +746,14 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         addSubview(bar2)
         let tw = bar2.frame.width
         let nb = HBtn(L("新建主机"), style: .gray, icon: "plus")
-        nb.usesMeasuredContent=true
+        SplitButtonMetrics.configure(nb)
         nb.target = self; nb.action = #selector(newHost)
         nb.frame = NSRect(x: 0, y: 1, width: 110, height: 30)
         nb.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         nb.setAccessibilityIdentifier("hosts-new")
         bar2.addSubview(nb)
         let imp = HBtn("▾", style: .gray)
-        imp.usesMeasuredContent=true
+        SplitButtonMetrics.configure(imp)
         imp.target = self; imp.action = #selector(importMenu(_:))
         imp.frame = NSRect(x: 110, y: 1, width: 30, height: 30)
         imp.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
@@ -910,8 +910,8 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         toolbar.frame=NSRect(x: 18,y: bounds.height-54-12-height,width: width,height: height)
         let mainWidth=main?.paddedContentSize.width ?? 104
         main?.frame=NSRect(x: 0,y: 0,width: mainWidth,height: height)
-        let dropWidth=ceil(drop?.attributedTitle.size().width ?? 9)+17
-        drop?.frame=NSRect(x: mainWidth,y: 0,width: dropWidth,height: height)
+        let dropWidth=drop.map(SplitButtonMetrics.dropdownWidth) ?? 25.3125
+        drop?.frame=NSRect(x: mainWidth+1,y: 0,width: dropWidth-1,height: height)
         toolbar.subviews.first { $0.accessibilityIdentifier()=="hosts-split-divider" }?.frame=NSRect(x: mainWidth,y: 0,width: 1,height: height)
         serial?.frame=NSRect(x: mainWidth+dropWidth+8,y: 0,width: serial?.paddedContentSize.width ?? 83,height: height)
         sortSel?.frame=NSRect(x: max(0,width-184),y: (height-30)/2,width: 112,height: 30)
