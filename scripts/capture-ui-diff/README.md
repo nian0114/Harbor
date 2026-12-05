@@ -13,6 +13,8 @@ python3 scripts/capture-ui-diff/capture.py all --prepare-only \
 
 macOS准备和执行时，新命名空间中视口明确为Android专属或Linux专属的行单列为`platform_out_of_scope`，不计为macOS缺驱动；同时列有“双桌面”和Android的行仍须macOS验收。旧编号已批准的原生平台变体沿用其独立配方。重做准备可更新尚未尝试的blocked原因，但保留实际尝试的时间、失败原因及历史成功图片。
 
+默认Harbor经典浅色场景的组件校验跟随现行PRD：表格等宽列12.5px、提示框实际行盒19.1875px（CSS声明仍为19.2px）、基础卡片Gaussian1及Snippet内容距外框17px（1px边框+16px内距）。保留真实等宽字体、圆角裁切、颜色、状态及像素检查，不以退休的13px/19.2px布局步长/Gaussian2/16px外框距离阻断已修APP；其它主题与物理窗口仍需各自取证。
+
 以下为旧版驱动与验收记录；有编号配方仅表明可尝试驱动，不代替当前基线的触发路径、主题、尺寸、状态和动画采样验收。新增命名空间场景需接入独立配方后才能截图，不为取得PNG修改业务代码。
 
 # Workspace / Tab 新版切片（99ea8d6）
