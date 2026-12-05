@@ -162,9 +162,9 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
             result.audio = NSRect(x: width-38, y: audioTop+(rowHeight-22)/2, width: 38, height: 22)
             let clipTop = audioTop+rowHeight+ModalLayout.bodySpacing
             let clipHeight = caption(4, x: 0, y: clipTop, width: width)
-            // The block label's5px bottom margin and grid's4px top margin
-            // are both inside this field, separate from the13px body gap.
-            let gridTop = clipTop+clipHeight+5+4, clipWidth = max(1, (width-8)/2)
+            // Adjacent block margins collapse: the label's5px bottom margin
+            // and grid's4px top margin produce5px, separate from the body gap.
+            let gridTop = clipTop+clipHeight+5, clipWidth = max(1, (width-8)/2)
             result.clips = (0..<4).map { index in
                 NSRect(x: CGFloat(index%2)*(clipWidth+8), y: gridTop+CGFloat(index/2)*44, width: clipWidth, height: 36)
             }

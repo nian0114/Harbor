@@ -66,7 +66,9 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
                 let label = try caption(L("剪贴板转发方向"), in: editor)
                 XCTAssertEqual(label.minY - toggle.frame.maxY, 13, accuracy: 0.01)
                 let buttons = all(editor).compactMap { $0 as? SSHFlowButton }
-                XCTAssertEqual(try XCTUnwrap(buttons.map(\.frame.minY).min()) - label.maxY, 9, accuracy: 0.01)
+                // Chrome's actual block flow collapses the adjacent5px label
+                // margin and4px grid margin to5px, rather than adding them.
+                XCTAssertEqual(try XCTUnwrap(buttons.map(\.frame.minY).min()) - label.maxY, 5, accuracy: 0.01)
                 XCTAssertEqual(editor.requiredHeight, try XCTUnwrap(buttons.map(\.frame.maxY).max()), accuracy: 0.01)
             }
         }
