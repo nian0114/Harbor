@@ -3,12 +3,10 @@ import HarborKit
 
 final class ShareEnableRow: NSView {
     let toggle = VSwitch()
-    let titleLabel = vLabel(L("开启云端共享"), bold: true)
-    let detail = vWrappedLabel(L("经 Relay 端到端加密转发，服务端无法解密画面（零知识）"),
-        font: .systemFont(ofSize: 11.5), token: "text3", lineHeight: 16.675)
+    let titleLabel = CheckRowLabel(L("开启云端共享"), role: .boldTitle)
+    let detail = CheckRowLabel(L("经 Relay 端到端加密转发，服务端无法解密画面（零知识）"), role: .detail)
     init(target: AnyObject?, action: Selector?) {
         super.init(frame: .zero)
-        titleLabel.font = .systemFont(ofSize: 13, weight: .bold)
         let labels = NSStackView(views: [titleLabel, detail])
         labels.orientation = .vertical; labels.alignment = .leading; labels.spacing = 2
         toggle.target = target; toggle.action = action
@@ -19,6 +17,7 @@ final class ShareEnableRow: NSView {
             labels.leadingAnchor.constraint(equalTo: leadingAnchor),
             labels.trailingAnchor.constraint(equalTo: toggle.leadingAnchor, constant: -10),
             labels.topAnchor.constraint(equalTo: topAnchor), labels.bottomAnchor.constraint(equalTo: bottomAnchor),
+            titleLabel.widthAnchor.constraint(equalTo: labels.widthAnchor),
             detail.widthAnchor.constraint(equalTo: labels.widthAnchor),
             toggle.trailingAnchor.constraint(equalTo: trailingAnchor), toggle.centerYAnchor.constraint(equalTo: centerYAnchor),
             toggle.widthAnchor.constraint(equalToConstant: 38), toggle.heightAnchor.constraint(equalToConstant: 22),

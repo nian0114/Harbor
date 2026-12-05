@@ -12,8 +12,8 @@ private enum WatchForm {
         row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 10
         let labels = VFlippedStack()
         labels.orientation = .vertical; labels.alignment = .leading; labels.spacing = 2
-        let titleLabel = vWrappedLabel(title, font: .systemFont(ofSize: 13, weight: primary ? .semibold : .regular), token: "text")
-        let subtitleLabel = vWrappedLabel(subtitle, font: .systemFont(ofSize: 11.5), token: "text3")
+        let titleLabel = CheckRowLabel(title, role: primary ? .boldTitle : .title)
+        let subtitleLabel = CheckRowLabel(subtitle, role: .detail)
         labels.addArrangedSubview(titleLabel); labels.addArrangedSubview(subtitleLabel)
         for label in [titleLabel, subtitleLabel] {
             label.translatesAutoresizingMaskIntoConstraints = false

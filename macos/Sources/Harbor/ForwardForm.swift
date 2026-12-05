@@ -109,9 +109,7 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         errL.isHidden = true
         append(errL)
 
-        let autoLabel = NSTextField(labelWithString: L("随主机连接自动启动"))
-        autoLabel.font = .systemFont(ofSize: 13)
-        autoLabel.hbText = "text"
+        let autoLabel = CheckRowLabel(L("随主机连接自动启动"), role: .title)
         autoLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         autoSw.setAccessibilityIdentifier("fwdf-auto")
         autoSw.setAccessibilityLabel(L("随主机连接自动启动"))

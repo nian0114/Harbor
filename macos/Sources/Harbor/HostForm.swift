@@ -510,11 +510,9 @@ final class HostForm: NSView, NSTextFieldDelegate {
         row.setAccessibilityIdentifier("hf-tunnel-row")
         let labels = VFlippedStack()
         labels.orientation = .vertical; labels.alignment = .leading; labels.spacing = 2
-        let title = vWrappedLabel(L("通过 SSH 隧道连接（回环穿透）"),
-            font: .systemFont(ofSize: 13, weight: .bold), token: "text")
+        let title = CheckRowLabel(L("通过 SSH 隧道连接（回环穿透）"), role: .boldTitle)
         title.setAccessibilityIdentifier("hf-tunnel-title")
-        let sub = vWrappedLabel(L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"),
-            font: .systemFont(ofSize: 11.5), token: "text3")
+        let sub = CheckRowLabel(L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"), role: .detail)
         sub.setAccessibilityIdentifier("hf-tunnel-subtitle")
         labels.addArrangedSubview(title); labels.addArrangedSubview(sub)
         row.addArrangedSubview(labels)

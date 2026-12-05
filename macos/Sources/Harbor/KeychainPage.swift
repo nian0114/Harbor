@@ -224,10 +224,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         confirm.setOn(bio)
         confirm.isEnabled = bio
         confirm.alphaValue = bio ? 1 : 0.45
-        let bioTitle = vLabel(L("签名需 Touch ID"))
-        bioTitle.font = .systemFont(ofSize: 13)
-        let help = vWrappedLabel(bio ? "macOS Touch ID" : Biometric.unavailableReason(),
-            font: .systemFont(ofSize: 11.5), token: "text3", lineHeight: 16.675)
+        let bioTitle = CheckRowLabel(L("签名需 Touch ID"), role: .boldTitle)
+        let help = CheckRowLabel(bio ? "macOS Touch ID" : Biometric.unavailableReason(), role: .detail)
         help.setAccessibilityIdentifier("kgen-confirm-detail")
         confirm.setAccessibilityHelp(help.stringValue)
         let bioLabels = NSStackView(views: [bioTitle, help])
@@ -241,6 +239,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             bioLabels.trailingAnchor.constraint(equalTo: confirm.leadingAnchor, constant: -12),
             bioLabels.topAnchor.constraint(equalTo: bioRow.topAnchor),
             bioLabels.bottomAnchor.constraint(equalTo: bioRow.bottomAnchor),
+            bioTitle.widthAnchor.constraint(equalTo: bioLabels.widthAnchor),
             help.widthAnchor.constraint(equalTo: bioLabels.widthAnchor),
             confirm.trailingAnchor.constraint(equalTo: bioRow.trailingAnchor),
             confirm.centerYAnchor.constraint(equalTo: bioRow.centerYAnchor),
