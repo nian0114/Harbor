@@ -17,7 +17,7 @@ final class WorkspacePaneColorSpaceTests: XCTestCase {
         return [c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent]
     }
     private func inset(_ pane: WorkspacePaneView) throws -> CAShapeLayer {
-        try XCTUnwrap(pane.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 1 })
+        try XCTUnwrap(pane.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first { $0.name == "workspace-broadcast-inset" })
     }
     func testActualPaneMixedBordersUseModernInterpolationOnEntryExitAndFocusChanges() throws {
         let saved = ViewEntrance.devReduceMotion, skin = Theme.appThemeID, mode = Theme.mode
