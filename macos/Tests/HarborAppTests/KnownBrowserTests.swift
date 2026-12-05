@@ -201,6 +201,10 @@ final class KnownBrowserTests: XCTestCase {
     func testCardKeyboardAndAccessibilityOpenDetailWhileDeleteCancellationKeepsTrust() throws {
         let (w,p)=open();defer { close(w) }
         let card=try XCTUnwrap(cards(p).first);XCTAssertEqual(card.deleteButton.alphaValue,0)
+        XCTAssertEqual(card.deleteButton.image?.size, NSSize(width: 13, height: 13))
+        XCTAssertEqual(card.nameLabel.font?.pointSize, 13.5)
+        let axis = CTFontCopyVariation(try XCTUnwrap(card.nameLabel.font)) as? [NSNumber: NSNumber]
+        XCTAssertEqual(axis?[NSNumber(value: 0x77676874)]?.doubleValue, 600)
         w.makeFirstResponder(card);XCTAssertEqual(card.deleteButton.alphaValue,1)
         XCTAssertTrue(card.accessibilityPerformPress());XCTAssertNotNil(w.attachedSheet)
         let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal);modal.dismiss(false)
