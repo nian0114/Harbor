@@ -435,7 +435,6 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var desktopConstraints: [NSLayoutConstraint] = []
     private var remotePlaceholder: RdPopoutPlaceholder?
     private var settingsModal: HModal?
-    private var settingsFeedbackWork: DispatchWorkItem?
     private var resizeWork: DispatchWorkItem?
     private var requestedSize: (Int,Int)?
     private var remoteBar: NSView!
@@ -1587,7 +1586,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override func kill() {
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
-        settingsFeedbackWork?.cancel(); settingsFeedbackWork = nil
+        if let desktopView { OperationFeedback.dismiss(from: desktopView) }
         onboarding?.invalidate()
         resizeWork?.cancel(); resizeWork = nil
         settingsModal?.dismiss(false); settingsModal = nil
@@ -1662,20 +1661,14 @@ extension DesktopTab {
             reconnectNow()
         } else { scheduleRemoteResize() }
         if upload { lastRemoteClip = ""; maybeSendClipboard() }
-        if changed && notify { scheduleRemoteSettingsFeedback() }
+        if changed && notify { showRemoteSettingsFeedback() }
         return true
     }
-    private func scheduleRemoteSettingsFeedback() {
-        settingsFeedbackWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.dead else { return }
-            self.settingsFeedbackWork = nil
-            // The receipt belongs to the desktop's window. Placing it inside
-            // the520pt sheet covers the fields the user is still editing.
-            OperationFeedback.info(L("显示与转发设置已更新；远端效果以协商结果为准"), in: self.desktopView)
-        }
-        settingsFeedbackWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now()+0.25, execute: work)
+    private func showRemoteSettingsFeedback() {
+        // Native sheets dim their parent; feedback for an open editor must
+        // belong to that sheet, including when its desktop is popped out.
+        guard let source = (settingsModal as NSView?) ?? desktopView else { return }
+        OperationFeedback.info(L("显示与转发设置已更新；远端效果以协商结果为准"), in: source)
     }
     @discardableResult
     func saveRemoteDefaults() -> Bool {
@@ -1710,7 +1703,6 @@ extension DesktopTab {
         let save = modal.addFootBtn(L("保存为主机默认"),id:"rd-save-defaults",onClick: { [weak self,weak modal] in
             guard let self, let modal else { return }
             if self.saveRemoteDefaults() {
-                self.settingsFeedbackWork?.cancel(); self.settingsFeedbackWork = nil
                 // The success receipt must outlive the sheet and reflect the
                 // actual Vault write, not imply a completed server sync.
                 modal.dismiss(true) { [weak self] in
