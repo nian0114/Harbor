@@ -106,6 +106,10 @@ final class Palette: NSView, NSTextFieldDelegate {
         field.placeholderString =
             L("搜索主机、页面、代码片段或命令…")
         field.font = .systemFont(ofSize: 14.5)
+        field.hbText = "text"
+        field.placeholderAttributedString = NSAttributedString(
+            string: L("搜索主机、页面、代码片段或命令…"),
+            attributes: [.font: field.font!, .foregroundColor: Theme.dyn("text3")])
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
