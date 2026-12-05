@@ -960,7 +960,10 @@ final class VTableCard: VCardSurface {
         table.selectionHighlightStyle = .none
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.intercellSpacing = .zero
-        table.rowHeight = 40
+        // The prototype's inline action-button strut (29pt), vertical cell
+        // padding (22pt), and row separator (1pt) produce 52pt data rows.
+        // A 40pt default compressed Keychain/Logs while Known used 52pt.
+        table.rowHeight = 52
         table.autoresizingMask = [.width, .height]
         scroll.documentView = table
         scroll.contentView.postsFrameChangedNotifications = true
