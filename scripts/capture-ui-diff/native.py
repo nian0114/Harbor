@@ -1320,18 +1320,18 @@ def verify_mac_tool_pages(n, dev, data, variables):
         if state['rows'] and state['rows'][-1].get('hasBottomSeparator'):
             raise RuntimeError('The last tool row still has a bottom rule')
         for card in state['cards']:
-            if card['masksToBounds'] or card['shadowRadius']!=2 or abs(card['shadowAlpha']-.05)>.001:
+            if card['masksToBounds'] or card['shadowRadius']!=1 or abs(card['shadowAlpha']-.05)>.001:
                 raise RuntimeError('Snippet shadow is missing or clipped: '+str(card))
             x,y,w,h=rect(card)
             if abs(x-218)>1 and state['layout']['viewportWidth']==1400:
                 raise RuntimeError('Snippet lost its 18pt outer gutter: '+str(card))
         for card,code_box in zip(state['cards'],state['codeBoxes']):
             x,y,w,h=rect(card);cx,cy,cw,ch=rect(code_box)
-            if abs(cx-x-16)>.5 or abs(cw-w+32)>.5:
-                raise RuntimeError('Snippet content lost its real 16pt inner gutter: '+str((card,code_box)))
+            if abs(cx-x-17)>.5 or abs(cw-w+34)>.5:
+                raise RuntimeError('Snippet content lost its 1pt border plus 16pt inner gutter: '+str((card,code_box)))
         for label in state['text']:
-            if label.get('text','').startswith('SHA256:') and (label['fontSize']!=13 or not label['monospace'] or label['textColor']!='#1c2333'):
-                raise RuntimeError('Tool fingerprint lost its mono13/text styling: '+str(label))
+            if label.get('text','').startswith('SHA256:') and (label['fontSize']!=12.5 or not label['monospace'] or label['textColor']!='#1c2333'):
+                raise RuntimeError('Tool fingerprint lost its mono12.5/text styling: '+str(label))
         return state
 
     def sample(name):
@@ -2415,8 +2415,9 @@ def verify_mac_responsive_layout(dev, data):
             'account_service': evidence['logged_in_account']}
 
 
-def verify_mac_vault_components(n, dev):
-    out = Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+def verify_mac_vault_components(n, dev, out=None):
+    out = Path(out) if out is not None else Path(__file__).resolve().parents[2] / '.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
     key = f'SM-{n:02}'
     def info(cls): return json.loads(dev('ui-info class=' + cls))
     evidence = {'boxes':info('VTextBox'), 'text':info('VWrappingLabel'),
@@ -2428,15 +2429,15 @@ def verify_mac_vault_components(n, dev):
             if row['fontSize'] != 12.5 or row['lineBreakMode'] != 1:
                 raise RuntimeError('Code text lost its 12.5pt character wrapping: ' + str(row))
         elif row['fontSize'] == 12 and not any(abs(row.get('minimumLineHeight', 0)-height) < .01 and
-                     abs(row.get('maximumLineHeight', 0)-height) < .01 for height in (18,19.2)):
+                     abs(row.get('maximumLineHeight', 0)-height) < .01 for height in (18,19.1875)):
             raise RuntimeError('Multiline hint/subtitle has no explicit line height: ' + str(row))
     if n == 13:
         if not any(row.get('backgroundColor') == '#fff7e8' and row.get('borderColor') == '#f3ddb0' for row in evidence['boxes']):
             raise RuntimeError('The actual TOFU hint did not use the warning palette')
-        if not any(row.get('textColor') == '#8a6116' and row.get('maximumLineHeight') == 19.2 for row in evidence['text']):
+        if not any(row.get('textColor') == '#8a6116' and row.get('maximumLineHeight') == 19.1875 for row in evidence['text']):
             raise RuntimeError('TOFU text color/line height differs')
     for surface in evidence['panels'] + evidence['cards']:
-        if surface['masksToBounds'] or surface['shadowRadius'] != 2 or abs(surface['shadowColorAlpha']-.05) > .001 or surface['shadowOpacity'] == 0:
+        if surface['masksToBounds'] or surface['shadowRadius'] != 1 or abs(surface['shadowColorAlpha']-.05) > .001 or surface['shadowOpacity'] == 0:
             raise RuntimeError('Card shadow is clipped or has wrong metrics: ' + str(surface))
         if surface['class'] != 'VPanel' and not surface['contentClipped']:
             raise RuntimeError('Table content lost its rounded clipping')
@@ -2451,8 +2452,8 @@ def verify_mac_vault_components(n, dev):
         raise RuntimeError('The real listening forward did not show an on pill')
     if n == 38:
         fingerprints = [row for row in info('NSTextField') if row.get('text', '').startswith('SHA256:')]
-        if not fingerprints or any(row['fontSize'] != 13 or row['textColor'] != '#1c2333' for row in fingerprints):
-            raise RuntimeError('Actual Keychain fingerprints do not use the tool table 13pt/text mono font')
+        if not fingerprints or any(row['fontSize'] != 12.5 or not row['monospace'] or row['textColor'] != '#1c2333' for row in fingerprints):
+            raise RuntimeError('Actual Keychain fingerprints do not use the tool table 12.5pt/text mono font')
     if n == 62:
         import io
         from PIL import Image, ImageCms
@@ -2767,7 +2768,7 @@ def verify_mac_form_fields(n, dev):
                 rx,ry,rw,rh = rect(root)
                 if abs(hy-sy-sh-20) > 1 or hy+hh > ry+rh or sy < ry:
                     raise RuntimeError('Sync disclosure and Save exceed fixed footer: '+str((hint,save,root)))
-                if text['fontSize'] != 12 or abs(text.get('minimumLineHeight',0)-19.2) > .01:
+                if text['fontSize'] != 12 or abs(text.get('minimumLineHeight',0)-19.1875) > .01:
                     raise RuntimeError('Sync hint text style differs: '+str(text))
                 positions.append((hint['frame'],save['frame']))
                 sample('footer-'+edge, {'hint':hint,'text':text,'save':save,'root':root})
