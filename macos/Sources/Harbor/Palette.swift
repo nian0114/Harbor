@@ -105,7 +105,9 @@ final class Palette: NSView, NSTextFieldDelegate {
         ic.translatesAutoresizingMaskIntoConstraints = false
         field.placeholderString =
             L("搜索主机、页面、代码片段或命令…")
-        field.font = .systemFont(ofSize: 14.5)
+        let inputFont = NSFont.systemFont(ofSize: 14.5)
+        field.font = NSFont(descriptor: inputFont.fontDescriptor.addingAttributes([
+            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Regular", size: 14.5)]]), size: 14.5) ?? inputFont
         field.hbText = "text"
         field.placeholderAttributedString = NSAttributedString(
             string: L("搜索主机、页面、代码片段或命令…"),
