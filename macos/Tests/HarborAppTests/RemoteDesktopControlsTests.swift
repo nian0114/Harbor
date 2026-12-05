@@ -173,6 +173,7 @@ final class RemoteDesktopControlsTests: XCTestCase {
         let exitFrame=exit.frame
         let hover = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:popout.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
         exit.mouseEntered(with:hover)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
         XCTAssertEqual(exit.layer?.backgroundColor?.alpha ?? 0,0.3,accuracy:0.001)
         exit.mouseExited(with:hover)
         XCTAssertEqual(exit.frame,exitFrame)

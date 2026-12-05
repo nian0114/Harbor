@@ -165,8 +165,9 @@ final class TactileFeedback {
     }
     func animateAppearanceAfterEvent() {
         guard let owner,let layer = owner.layer,!ViewEntrance.reduceMotion else { return }
-        // Danger buttons animate their painted foreground and background
-        // together at 140ms. A second layer animation would mask those frames.
+        // These controls already animate painted foreground and surfaces on
+        // one color clock. A second layer animation would mask those frames.
+        if owner is TBtn { return }
         if let button = owner as? HBtn,button.style == .danger { return }
         let old = layer.presentation() ?? layer
         let background = old.backgroundColor,border = old.borderColor
