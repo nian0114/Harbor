@@ -28,7 +28,7 @@ final class ForwardFormLayoutTests: XCTestCase {
         for input in [kind, via] {
             let box = try XCTUnwrap(input.superview as? ModalFieldBox)
             XCTAssertEqual(box.frame.width, 474, accuracy: 0.5)
-            XCTAssertEqual(box.frame.height, 36, accuracy: 0.5)
+            XCTAssertEqual(box.frame.height, 38, accuracy: 0.5)
         }
         for pair in [("fwdf-bind", "fwdf-port"), ("fwdf-dest", "fwdf-dport")] {
             let a = try control(pair.0, in: form, as: NSTextField.self)

@@ -84,13 +84,16 @@ private func setFormControlHeight(_ control: NSControl, _ height: CGFloat) {
 
 /// Keep native editing, secure entry and menu behavior inside the same field
 /// surface. Anchors use alignment rects, including NSTextField's side bearings.
-func formField(_ control: NSControl, placeholder: String? = nil, height: CGFloat = 36) -> ModalFieldBox {
-    let box = ModalFieldBox(frame: NSRect(x: 0, y: 0, width: 100, height: height))
+func formField(_ control: NSControl, placeholder: String? = nil, height: CGFloat? = nil) -> ModalFieldBox {
+    // Chromium's native select has an18pt normal line rather than the16pt
+    // input strut. Include the same9pt padding and1pt border on both sides.
+    let surfaceHeight = height ?? (control is NSPopUpButton ? 38 : 36)
+    let box = ModalFieldBox(frame: NSRect(x: 0, y: 0, width: 100, height: surfaceHeight))
     control.font = .systemFont(ofSize: 13)
     control.focusRingType = .none
     control.translatesAutoresizingMaskIntoConstraints = false
     box.addSubview(control)
-    box.heightAnchor.constraint(equalToConstant: height).isActive = true
+    box.heightAnchor.constraint(equalToConstant: surfaceHeight).isActive = true
     let inset: CGFloat
     if let field = control as? NSTextField {
         field.isBordered = false; field.drawsBackground = false

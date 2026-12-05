@@ -105,7 +105,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         formField(tf, placeholder: placeholder, height: h)
     }
 
-    private func styleSelect(_ pop: NSPopUpButton, h: CGFloat = 36) -> NSView {
+    private func styleSelect(_ pop: NSPopUpButton, h: CGFloat? = nil) -> NSView {
         formField(pop, height: h)
     }
 
@@ -128,7 +128,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
 
     /// 单列字段（标签在上方，可选错误行紧随其下）。
-    private func field(_ t: String, _ v: NSView, h: CGFloat = 36,
+    private func field(_ t: String, _ v: NSView, h: CGFloat? = nil,
                        errKey: String? = nil) {
         let w = contentW - pad * 2
         if !t.isEmpty {
@@ -137,9 +137,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
             content.addSubview(l)
             y += labelHeight + 5
         }
-        v.frame = NSRect(x: pad, y: y, width: w, height: h)
+        let fieldHeight = h ?? v.fittingSize.height
+        v.frame = NSRect(x: pad, y: y, width: w, height: fieldHeight)
         content.addSubview(v)
-        y += h
+        y += fieldHeight
         if let k = errKey {
             let e = NSTextField(labelWithString: "")
             e.textColor = Theme.red.color
@@ -158,7 +159,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private func fieldRow(
         _ left: (label: String, view: NSView, weight: CGFloat, errKey: String?),
         _ right: (label: String, view: NSView, weight: CGFloat, errKey: String?),
-        h: CGFloat = 36
+        h: CGFloat? = nil
     ) {
         let gap: CGFloat = 12
         let totalW = contentW - pad * 2 - gap
@@ -175,11 +176,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
         content.addSubview(rl)
         y += max(lh, rh) + 5
 
-        left.view.frame = NSRect(x: pad, y: y, width: lw, height: h)
+        let leftHeight = h ?? left.view.fittingSize.height, rightHeight = h ?? right.view.fittingSize.height
+        left.view.frame = NSRect(x: pad, y: y, width: lw, height: leftHeight)
         content.addSubview(left.view)
-        right.view.frame = NSRect(x: rx, y: y, width: rw, height: h)
+        right.view.frame = NSRect(x: rx, y: y, width: rw, height: rightHeight)
         content.addSubview(right.view)
-        y += h
+        y += max(leftHeight, rightHeight)
 
         var hasErr = false
         for (item, x, w) in [(left, pad, lw), (right, rx, rw)] {
@@ -415,19 +417,20 @@ final class HostForm: NSView, NSTextFieldDelegate {
         y += layoutFormLabel(keyLabel, x: pad, y: y, width: w) + 5
         content.addSubview(keyLabel)
         let keyBox = styleSelect(keyP)
-        keyBox.frame = NSRect(x: pad, y: y, width: w - 136, height: 36)
+        let keyHeight = keyBox.fittingSize.height
+        keyBox.frame = NSRect(x: pad, y: y, width: w - 136, height: keyHeight)
         content.addSubview(keyBox)
         let gen = HBtn(L("生成"), style: .gray, sm: true)
         gen.target = self; gen.action = #selector(genKeyInline)
-        gen.frame = NSRect(x: contentW - pad - 128, y: y + 2, width: 60, height: 32)
+        gen.frame = NSRect(x: contentW - pad - 128, y: y + (keyHeight-32)/2, width: 60, height: 32)
         gen.setAccessibilityIdentifier("hf-keygen")
         content.addSubview(gen)
         let imp = HBtn(L("导入"), style: .gray, sm: true)
         imp.target = self; imp.action = #selector(importKeyInline)
-        imp.frame = NSRect(x: contentW - pad - 60, y: y + 2, width: 60, height: 32)
+        imp.frame = NSRect(x: contentW - pad - 60, y: y + (keyHeight-32)/2, width: 60, height: 32)
         imp.setAccessibilityIdentifier("hf-keyimport")
         content.addSubview(imp)
-        y += 48
+        y += keyHeight + 12
         let keyError = NSTextField(labelWithString:"")
         keyError.textColor = Theme.red.color; keyError.font = .systemFont(ofSize:10.5)
         keyError.frame = NSRect(x:pad,y:y,width:w,height:14); keyError.isHidden = !errShown.contains("key")
@@ -489,14 +492,15 @@ final class HostForm: NSView, NSTextFieldDelegate {
         y += layoutFormLabel(viaLabel, x: pad, y: y, width: w) + 5
         content.addSubview(viaLabel)
         let viaBox = styleSelect(viaP)
-        viaBox.frame = NSRect(x: pad, y: y, width: w - 134, height: 36)
+        let viaHeight = viaBox.fittingSize.height
+        viaBox.frame = NSRect(x: pad, y: y, width: w - 134, height: viaHeight)
         content.addSubview(viaBox)
         fwdBtn.target = self; fwdBtn.action = #selector(genFwd)
         fwdBtn.toolTip = L("创建本机端口 → 此主机端口的本地转发，经所选 SSH 主机")
-        fwdBtn.frame = NSRect(x: contentW - pad - 126, y: y + 2, width: 126, height: 32)
+        fwdBtn.frame = NSRect(x: contentW - pad - 126, y: y + (viaHeight-32)/2, width: 126, height: 32)
         fwdBtn.setAccessibilityIdentifier("hf-genfwd")
         content.addSubview(fwdBtn)
-        y += 36 + ModalLayout.bodySpacing
+        y += viaHeight + ModalLayout.bodySpacing
 
         // The prototype's <b> is 700; use the shared tactile switch and wrap both
         // text lines to the actual remaining width with a 10pt switch gap.
