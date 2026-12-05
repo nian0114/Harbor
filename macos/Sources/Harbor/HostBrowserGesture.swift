@@ -9,7 +9,7 @@ final class HostBrowserGesture {
     var onDouble: ((String) -> Void)?
     var onBegin: ((String,NSPoint) -> Void)?
     var onMove: ((NSPoint) -> Void)?
-    var onEnd: ((Bool) -> Void)?
+    var onEnd: ((Bool,NSPoint) -> Void)?
     private var monitor: Any?, observers:[NSObjectProtocol] = []
     private var hold: DispatchWorkItem?, single: DispatchWorkItem?
     private var pressed: String?, origin = NSPoint.zero, latest = NSPoint.zero
@@ -44,7 +44,7 @@ final class HostBrowserGesture {
         hold?.cancel(); hold = nil; single?.cancel(); single = nil
         let active = dragging
         pressed = nil; dragging = false; moved = false
-        if active { onEnd?(false) }
+        if active { onEnd?(false,latest) }
     }
     @discardableResult func handle(_ event:NSEvent) -> NSEvent? {
         if event.type == .keyDown {
@@ -73,7 +73,7 @@ final class HostBrowserGesture {
         }
         if event.type == .leftMouseUp {
             hold?.cancel(); hold = nil; pressed = nil
-            if dragging { onMove?(latest); dragging = false; onEnd?(true) }
+            if dragging { dragging = false; onEnd?(true,latest) }
             else if !moved { click(id,count:clicks) }
             return nil
         }
