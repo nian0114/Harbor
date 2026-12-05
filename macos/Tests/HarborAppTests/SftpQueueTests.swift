@@ -83,7 +83,13 @@ final class SftpQueueTests: XCTestCase {
         })
         XCTAssertTrue(view.xers.allSatisfy { $0.pct?.toolTip?.hasPrefix(L("完成")) == true })
         let dock = try XCTUnwrap(descendants(view).compactMap { $0 as? TransferQueueDock }.first)
-        XCTAssertEqual(dock.frame.height, 132, accuracy: 0.5)
+        // The header follows localized natural text/button height. All three
+        // retained results must remain visible without clipping the last row.
+        let lastRow = try XCTUnwrap(view.xers.last?.row)
+        let rowFrame = lastRow.convert(lastRow.bounds, to: dock.scroll.documentView)
+        XCTAssertGreaterThan(rowFrame.height, 0)
+        XCTAssertGreaterThanOrEqual(rowFrame.minY, dock.headerHeight - 0.5)
+        XCTAssertLessThanOrEqual(rowFrame.maxY, dock.scroll.contentView.bounds.maxY + 0.5)
         try FileManager.default.removeItem(at: right)
         view.xferEnqueue(sp: view.panes[0], items: [try XCTUnwrap(entries.first)], dp: view.panes[1])
         view.xers.forEach { $0.notifyResult = false }
