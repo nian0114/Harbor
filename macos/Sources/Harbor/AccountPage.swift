@@ -27,8 +27,7 @@ final class AccountPage: NSView {
     private var totpE = NSTextField()
     private var totpRow: NSStackView?
     private var errL = NSTextField(wrappingLabelWithString: "")
-    private var devices: [SyncKit.DeviceInfo] = []
-    private var devicesRequested = false
+    private let deviceList = AccountDeviceList()
     private var wordsDialog: RecoveryWordsDialog?
 
     static let defaultServer = "http://127.0.0.1:8787"
@@ -127,6 +126,8 @@ final class AccountPage: NSView {
 
     // ---------- 重建 ----------
     private func rebuild() {
+        deviceList.activate(account: svc.state == .signedOut ? nil :
+            (svc.server ?? "") + "\u{0}" + (svc.email ?? ""))
         subviews.forEach { $0.removeFromSuperview() }
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -294,18 +295,25 @@ final class AccountPage: NSView {
         acct.append(actRow)
 
         acct.append(vPanelTitle(L("已登录设备"), icon: "phone"))
-        if devices.isEmpty {
-            acct.append(vPanelSubtitle(L("加载中…")))
-            if !devicesRequested {
-                devicesRequested = true
-                refreshDevices()
-            }
+        switch deviceList.phase {
+        case .idle, .loading:
+            acct.append(vPanelSubtitle(L("正在获取设备列表…")))
+            if deviceList.phase == .idle { refreshDevices() }
+        case .loaded:
+            if deviceList.devices.isEmpty { acct.append(vPanelSubtitle(L("暂无已登录设备"))) }
+        case .failed:
+            let message = vPanelSubtitle(deviceList.error ?? L("设备列表加载失败，请重试"))
+            message.setAccessibilityIdentifier("account-devices-error")
+            acct.append(message)
+            let retry = hbtn(L("重试"), sm: true, act: #selector(retryDevices))
+            retry.setAccessibilityIdentifier("account-devices-retry")
+            acct.append(retry)
         }
         let deviceRows = VFlippedStack()
         deviceRows.orientation = .vertical; deviceRows.alignment = .leading; deviceRows.spacing = 0
-        for (index, device) in devices.enumerated() {
-            let row = AccountDeviceRow(device: device, last: index == devices.count-1) { [weak self] in
-                guard let self, self.devices.contains(where: { $0.id == device.id }) else { return }
+        for (index, device) in deviceList.devices.enumerated() {
+            let row = AccountDeviceRow(device: device, last: index == deviceList.devices.count-1) { [weak self] in
+                guard let self, self.deviceList.devices.contains(where: { $0.id == device.id }) else { return }
                 self.openRevoke(device.id, device.name.isEmpty ? device.id : device.name)
             }
             row.translatesAutoresizingMaskIntoConstraints = false
@@ -428,14 +436,17 @@ final class AccountPage: NSView {
     @objc private func syncNow() { svc.syncNow() }
 
     private func refreshDevices() {
+        guard let request = deviceList.begin() else { return }
         svc.devices { [weak self] r in
             guard let self else { return }
-            self.devicesRequested = false
-            if r.ok, let d = r.devices {
-                self.devices = d
-                self.rebuild()
-            }
+            guard self.deviceList.finish(request, devices: r.ok ? r.devices : nil,
+                error: r.message ?? L("设备列表加载失败，请重试")) else { return }
+            self.rebuild()
         }
+    }
+    @objc private func retryDevices() {
+        deviceList.reload()
+        rebuild()
     }
 
     // ================= 对话框 =================
@@ -866,9 +877,9 @@ final class AccountPage: NSView {
                     self.toast(message)
                     return
                 }
-                self.devices.removeAll { $0.id == devId }
+                self.deviceList.remove(devId)
+                self.deviceList.reload()
                 self.rebuild()
-                self.refreshDevices()
                 m?.dismiss(true)
                 self.toast(L("设备已吊销"))
             }
