@@ -37,10 +37,14 @@ func makeFormLabel(_ text: String) -> FormFieldLabel {
 /// A label belongs to its input, not to the modal's13pt inter-field stack.
 /// The input is retained so editing, validation and command targets survive.
 func formLabeledGroup(_ title: String, input: NSView) -> VFlippedStack {
+    formLabeledGroup(caption: makeFormLabel(title), input: input)
+}
+
+/// A caption may include a real action such as pairing-code regeneration.
+func formLabeledGroup(caption: NSView, input: NSView) -> VFlippedStack {
     let group = VFlippedStack()
     group.orientation = .vertical; group.alignment = .leading; group.spacing = 5
-    let label = makeFormLabel(title)
-    for view in [label as NSView, input] {
+    for view in [caption, input] {
         view.translatesAutoresizingMaskIntoConstraints = false
         group.addArrangedSubview(view)
         view.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
