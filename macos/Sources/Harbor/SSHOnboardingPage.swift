@@ -478,6 +478,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         // Descriptions follow the real stage model on the retained node views.
         let usesJump = isRemote && ((!host.via.isEmpty && host.tunnel == "ssh") || tunnelStarted)
         let tcpConnected = tunnelStarted || hadTofu || authenticatedStage || phase == .connected || (networkStage ?? -1) >= 2
+        let jumpConnected = tunnelStarted || phase == .connected
         let attempts = max(1,authAttempt)
         let described = model.map { item -> Node in
             var node = item
@@ -485,7 +486,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             case "user": node.title = L("输入用户名")
             case "plug":
                 node.title = usesJump
-                    ? (tcpConnected ? L("SSH 跳板已连接") : L("连接 SSH 跳板机"))
+                    ? (jumpConnected ? L("SSH 跳板已连接") : L("连接 SSH 跳板机"))
                     : (tcpConnected ? L("TCP 已连接") : L("建立 TCP 连接"))
             case "tofu":
                 node.title = changedKey ? L("主机密钥已变更，已阻断连接")
