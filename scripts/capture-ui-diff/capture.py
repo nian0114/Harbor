@@ -72,6 +72,20 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-061": {"driver": 8, "title": "Hosts排序 按协议", "trigger": "双桌面：Hosts→排序→按协议",
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-164": {"driver": 39, "title": "New key默认", "trigger": "全端：Keychain/Android凭据→+ New key",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-170": {"driver": 43, "title": "Edit snippet预填", "trigger": "全端：Snippets卡片→wand编辑",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-171": {"driver": 148, "title": "Known详情", "trigger": "双桌面：桌面Known卡/表格行→详情；Android无此入口",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-176": {"driver": 154, "title": "PromptKnown", "trigger": "全端：Known→Import",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-259": {"driver": 150, "title": "KnownHost确认框", "trigger": "全端：Known→垃圾桶→确认框",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-260": {"driver": 152, "title": "KnownHost确认后UndoToast", "trigger": "全端：Known→垃圾桶→确认后UndoToast",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-296": {"driver": 158, "title": "Known导入无新增Toast", "trigger": "全端：Import已存在host行→确定",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
 }
 
 
