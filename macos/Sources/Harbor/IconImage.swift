@@ -50,6 +50,17 @@ func hbIcon(_ name: String, size: CGFloat, tint: NSColor, strokeWidth: CGFloat =
     return image
 }
 
+/// Inline currentColor follows the same inherited presentation as its label,
+/// including explicit ancestor scopes and the root foreground transition.
+func hbInheritedIcon(_ name: String, size: CGFloat, in view: NSView) -> NSImage {
+    Theme.observeInheritedTextDrawing(in: view)
+    let tint = NSColor(name: nil, dynamicProvider: { [weak view] _ in
+        guard let view else { return Theme.text.color }
+        return Theme.inheritedTextColor(in: view)
+    })
+    return hbIcon(name, size: size, tint: tint)
+}
+
 func hbMonoIconAttributes(tint: NSColor, size: CGFloat = 12) -> [NSAttributedString.Key: Any] {
     [.font: NSFont.monospacedSystemFont(ofSize: size, weight: .semibold),
      .foregroundColor: tint, .kern: -0.5]
