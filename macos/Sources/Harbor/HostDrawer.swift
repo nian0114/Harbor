@@ -63,11 +63,12 @@ final class HostDrawerRow: NSView {
         super.init(frame: .zero)
         setAccessibilityIdentifier("drawer-row-"+id)
         let font = NSFont.systemFont(ofSize: 12.5)
+        let valueFont = vCodeFont(size: 12.5)
         let fallback = NSFont(name: "PingFangSC-Regular", size: 12.5) ?? font
         keyLabel.font = font; keyLabel.hbText="text3"
         keyLabel.attributedStringValue = vSystemText(key, font: font, fallbackFont: fallback, breakMode: .byClipping)
-        valueLabel.font = font; valueLabel.hbText="text"
-        let text = NSMutableAttributedString(attributedString: vSystemText(value, font: font,
+        valueLabel.font = valueFont; valueLabel.hbText="text"
+        let text = NSMutableAttributedString(attributedString: vSystemText(value, font: valueFont,
             fallbackFont: fallback, breakMode: .byCharWrapping))
         let attributes = text.length > 0 ? text.attributes(at: 0, effectiveRange: nil) : [:]
         let paragraph = (attributes[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
