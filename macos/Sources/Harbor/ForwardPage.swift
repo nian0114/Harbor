@@ -158,7 +158,7 @@ final class ForwardPage: NSView {
         r.sw.action = #selector(onSw(_:))
         r.sw.setAccessibilityIdentifier("fwd-sw-\(id)")
         act.addArrangedSubview(r.sw)
-        let eb = VIconBtn(icon: "wand")
+        let eb = VIconBtn(icon: "wand", role: .table)
         eb.toolTip = L("编辑")
         eb.onTap = { [weak self] in
             guard let self,
@@ -168,7 +168,7 @@ final class ForwardPage: NSView {
         }
         eb.setAccessibilityIdentifier("fwd-edit-\(id)")
         act.addArrangedSubview(eb)
-        let db = VIconBtn(icon: "trash", kind: .del)
+        let db = VIconBtn(icon: "trash", kind: .del, role: .table)
         db.toolTip = L("删除规则")
         db.onTap = { [weak self] in self?.delRule(id) }
         db.setAccessibilityIdentifier("fwd-del-\(id)")

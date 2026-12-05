@@ -474,18 +474,18 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             s.spacing = 4
             s.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
             if it.kind == "key" {
-                let cb = VIconBtn(icon: "link")
+                let cb = VIconBtn(icon: "link", role: .table)
                 cb.toolTip = L("复制公钥")
                 cb.onTap = { [weak self] in self?.copyPub(id: it.id) }
                 cb.setAccessibilityIdentifier("kc-copy-\(it.id)")
                 s.addArrangedSubview(cb)
-                let eb = VIconBtn(icon: "wand")
+                let eb = VIconBtn(icon: "wand", role: .table)
                 eb.toolTip = L("编辑")
                 eb.onTap = { [weak self] in self?.editKey(id: it.id) }
                 eb.setAccessibilityIdentifier("kc-edit-\(it.id)")
                 s.addArrangedSubview(eb)
             }
-            let db = VIconBtn(icon: "trash", kind: .del)
+            let db = VIconBtn(icon: "trash", kind: .del, role: .table)
             db.toolTip = L("删除密钥")
             db.onTap = { [weak self] in self?.del(id: it.id) }
             db.setAccessibilityIdentifier("kc-del-\(it.id)")

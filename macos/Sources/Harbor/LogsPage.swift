@@ -186,7 +186,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch cid {
         case "saved":
             let wrap = NSView()
-            let b = VIconBtn(icon: "bookmark", kind: .bm)
+            let b = VIconBtn(icon: "bookmark", kind: .bm, role: .table)
             b.bmOn = e.saved
             b.toolTip = e.saved ? L("取消已保存") : L("标记为已保存")
             b.onTap = { [weak self] in self?.toggleSaved(id: e.id) }
