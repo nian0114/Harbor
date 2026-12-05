@@ -1709,9 +1709,16 @@ extension DesktopTab {
         let height = editor.heightAnchor.constraint(equalToConstant:editor.requiredHeight); height.isActive = true
         modal.addBody(vHintBox(L("设置应用于当前会话；色深调整会重新连接。分辨率需服务器支持，未支持时保留原画面并缩放适应。保存为主机默认后沿用正常 E2EE 同步。")))
         let save = modal.addFootBtn(L("保存为主机默认"),id:"rd-save-defaults",onClick: { [weak self,weak modal] in
-            guard let self else { return }
-            if self.saveRemoteDefaults() { modal?.dismiss(true) }
-            else if let modal { OperationFeedback.info(L("无法保存远程桌面设置，请重试"),in:modal,kind:.err) }
+            guard let self, let modal else { return }
+            if self.saveRemoteDefaults() {
+                self.settingsFeedbackWork?.cancel(); self.settingsFeedbackWork = nil
+                // The success receipt must outlive the sheet and reflect the
+                // actual Vault write, not imply a completed server sync.
+                modal.dismiss(true) { [weak self] in
+                    guard let self, !self.dead else { return }
+                    OperationFeedback.info(String(format: L("已将当前显示与转发配置保存为 %@ 的默认值"), self.hname), in: self.desktopView)
+                }
+            } else { OperationFeedback.info(L("无法保存远程桌面设置，请重试"),in:modal,kind:.err) }
         })
         let done = modal.addFootBtn(L("完成"),style:.primary,accept:true,id:"rd-settings-done")
         editor.onChange = { [weak self,weak save,weak done] value in
