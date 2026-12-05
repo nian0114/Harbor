@@ -764,7 +764,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func showSection(_ i: Int) {
         guard i >= 0 && i < kSections.count else { return }
         let sectionChanging = vaultTab.currentSection != i
-        Palette.closeCurrent()
+        Palette.close(in: self)
         if selTab != 0 { select(0) }
         if sectionChanging { vaultTab.view.layer?.removeAnimation(forKey:"harbor-tab-scene") }
         vaultTab.showSection(i)
