@@ -459,7 +459,8 @@ final class TabCell: NSButton, TactileTarget {
         colorMotion.colors.isEmpty ? [restingBackground,restingForeground,restingBorder] : colorMotion.colors
     }
     private func restyle(animated: Bool) {
-        colorMotion.set([restingBackground,restingForeground,restingBorder],animated:animated)
+        colorMotion.set([restingBackground,restingForeground,restingBorder],animated:animated,
+                        interpolationSpaces:[isMergeTarget ? .oklab : .sRGB,.sRGB,.sRGB])
         mergeInsetMotion.set([Theme.blue.withAlpha(showsMergeShadow ? 1 : 0).color],animated:animated)
         updateShadow(animated:animated)
         needsDisplay = true
