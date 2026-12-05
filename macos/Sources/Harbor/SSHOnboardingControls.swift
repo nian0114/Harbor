@@ -21,7 +21,7 @@ final class SSHFlowMenuSurface: NSView {
 
 final class SSHFlowButton: NSButton {
     enum Kind { case plain, primary, ghost, segment, menu, clipboard, eye }
-    var kind: Kind = .plain { didSet { restyle(animated:false) } }
+    var kind: Kind = .plain { didSet { restyle(animated:false); window?.invalidateCursorRects(for: self) } }
     var text: String { didSet { title = text; setAccessibilityLabel(text); needsDisplay = true } }
     var glyph: String? { didSet { needsDisplay = true } }
     var glyphRotated = false { didSet { if glyphRotated != oldValue { rotateChevron() } } }
@@ -48,6 +48,7 @@ final class SSHFlowButton: NSButton {
         // The reference's native HTML menu button resolves to Arial, whose
         // Latin line box differs from SF. Other onboarding buttons keep SF.
         if kind == .menu, let font = NSFont(name:"Arial",size:13) { return font }
+        if kind == .clipboard { return ClipboardButtonTypography.font }
         return .systemFont(ofSize:kind == .clipboard ? 12.5 : 13,
             weight:kind == .primary || kind == .segment || kind == .clipboard ? .semibold : .medium)
     }
@@ -73,7 +74,11 @@ final class SSHFlowButton: NSButton {
     }
     override func mouseExited(with event:NSEvent) { hovering = false; restyle(animated:true) }
     override var isEnabled: Bool {
-        didSet { if !isEnabled { hovering = false }; restyle(animated:false) }
+        didSet { if !isEnabled { hovering = false }; restyle(animated:false); window?.invalidateCursorRects(for: self) }
+    }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if kind == .clipboard, isEnabled { addCursorRect(visibleRect, cursor: .pointingHand) }
     }
     private func restyle(animated:Bool) {
         let foreground: NSColor
@@ -147,10 +152,15 @@ final class SSHFlowButton: NSButton {
         guard palette.count == 3 else { return }
         let foreground = palette[1]
         let radius: CGFloat = kind == .menu ? 7 : kind == .eye ? 6 : kind == .primary && joinsSplit ? 0 : 8
-        let surface = NSBezierPath(roundedRect:kind == .clipboard ? bounds.insetBy(dx:0.75,dy:0.75) : bounds,
-            xRadius:kind == .clipboard ? 7.25 : radius,yRadius:kind == .clipboard ? 7.25 : radius)
+        let border = ClipboardButtonTypography.borderWidth(in: self)
+        let surface = NSBezierPath(roundedRect:kind == .clipboard ? bounds.insetBy(dx:border/2,dy:border/2) : bounds,
+            xRadius:kind == .clipboard ? radius-border/2 : radius,yRadius:kind == .clipboard ? radius-border/2 : radius)
         palette[0].setFill(); surface.fill()
-        if kind == .clipboard { palette[2].setStroke(); surface.lineWidth = 1.5; surface.stroke() }
+        if kind == .clipboard { palette[2].setStroke(); surface.lineWidth = border; surface.stroke() }
+        if kind == .clipboard {
+            ClipboardButtonTypography.draw(text, in: self, color: foreground)
+            return
+        }
         let font = contentFont
         let size = (text as NSString).size(withAttributes:[.font:font])
         let imageWidth: CGFloat = glyph == nil ? 0 : glyph == "chevDown" || kind == .eye ? 13 : 16, gap: CGFloat = glyph != nil && !text.isEmpty ? 6 : 0
