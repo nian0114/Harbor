@@ -22,6 +22,14 @@ final class AppearanceThemeRow: NSStackView {
 /// .theme-card keeps its halo outside the border, so selection never changes
 /// the card's content size or the two-column layout.
 final class AppearanceThemeButton: NSButton {
+    private static let nameFont: NSFont = {
+        let base = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
+              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
+        let descriptor = CTFontDescriptorCreateWithAttributes([
+            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
+        return CTFontCreateWithGraphicsFont(graphics, 12, nil, descriptor) as NSFont
+    }()
     let theme: TermTheme
     private let halo = CAShapeLayer()
     private lazy var colorMotion = ControlColorMotion(in:self)
@@ -127,8 +135,14 @@ final class AppearanceThemeButton: NSButton {
     }
     override func mouseEntered(with event: NSEvent) { hovering = true; updateSelection(animated:true) }
     override func mouseExited(with event: NSEvent) { hovering = false; updateSelection(animated:true) }
-    private func attributed(_ text: String, font: NSFont, color: NSColor) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+    private func attributed(_ text: String, font: NSFont, color: NSColor,
+                            fallback: NSFont? = nil) -> NSAttributedString {
+        guard let fallback else {
+            return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        }
+        let result = NSMutableAttributedString(attributedString: vSystemText(text, font: font, fallbackFont: fallback))
+        result.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: result.length))
+        return result
     }
     /// Use the same typesetter for height measurement and actual drawing. Each
     /// logical CSS flex child may wrap; only children receive the 3pt gap.
@@ -152,12 +166,23 @@ final class AppearanceThemeButton: NSButton {
     private struct Metadata {
         let name: [CTLine], tag: [CTLine]
         let nameWidth: CGFloat, tagWidth: CGFloat
+        let nameLineHeight: CGFloat, tagLineHeight: CGFloat
         let height: CGFloat
     }
+    private func naturalLineHeight(_ lines: [CTLine]) -> CGFloat {
+        lines.map { line in
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            return ascent.rounded() + descent.rounded()
+        }.max() ?? 0
+    }
     private func metaLayout() -> Metadata {
-        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        let name = attributed(theme.name, font: font, color: displayedColors[1])
-        let tag = attributed(themeTag, font: .systemFont(ofSize: 10), color: Theme.dyn("text3"))
+        let font = Self.nameFont
+        let name = attributed(theme.name, font: font, color: displayedColors[1],
+            fallback: NSFont(name: "PingFangSC-Semibold", size: 12) ?? font)
+        let tagFont = NSFont.systemFont(ofSize: 10)
+        let tag = attributed(themeTag, font: tagFont, color: Theme.dyn("text3"),
+            fallback: NSFont(name: "PingFangSC-Regular", size: 10) ?? tagFont)
         let check: CGFloat = state == .on ? 18 : 0 // 5pt gap + 13pt check
         let nameWidth = ceil(name.size().width)+check, tagWidth = ceil(tag.size().width)
         let available = max(1, previewRect.width-4-4) // meta horizontal padding + flex gap
@@ -166,13 +191,18 @@ final class AppearanceThemeButton: NSButton {
         let targetTag = max(1, min(tagWidth, available-targetName))
         let nameLines = wrapped(name, width: max(1, targetName-check))
         let tagLines = wrapped(tag, width: targetTag)
+        let nameLineHeight = max(state == .on ? 13 : 0, naturalLineHeight(nameLines))
+        let tagLineHeight = naturalLineHeight(tagLines)
         return Metadata(name: nameLines, tag: tagLines, nameWidth: targetName, tagWidth: targetTag,
-                        height: max(CGFloat(nameLines.count)*17, CGFloat(tagLines.count)*14))
+                        nameLineHeight: nameLineHeight, tagLineHeight: tagLineHeight,
+                        height: max(CGFloat(nameLines.count)*nameLineHeight, CGFloat(tagLines.count)*tagLineHeight))
     }
-    private func paint(_ lines: [CTLine], at origin: NSPoint, lineHeight: CGFloat, font: NSFont) {
+    private func paint(_ lines: [CTLine], at origin: NSPoint, lineHeight: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let baseline = (lineHeight-(font.ascender-font.descender))/2+font.ascender
         for (index, line) in lines.enumerated() {
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let baseline = (lineHeight-ascent.rounded()-descent.rounded())/2+ascent.rounded()
             context.saveGState()
             context.textMatrix = .identity
             context.translateBy(x: origin.x, y: origin.y+CGFloat(index)*lineHeight+baseline)
@@ -196,18 +226,17 @@ final class AppearanceThemeButton: NSButton {
         border.lineWidth = 1; border.stroke()
         var textY = sample.minY+10
         for lines in previewLines(width: max(1, sample.width-22)) {
-            paint(lines, at: NSPoint(x: sample.minX+11, y: textY), lineHeight: 15.225, font: previewFont)
+            paint(lines, at: NSPoint(x: sample.minX+11, y: textY), lineHeight: 15.225)
             textY += CGFloat(lines.count)*15.225+3
         }
         let metadata = metaLayout(), top = sample.maxY+7
-        let nameFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        let nameTop = top+(metadata.height-CGFloat(metadata.name.count)*17)/2
-        paint(metadata.name, at: NSPoint(x: sample.minX+2, y: nameTop), lineHeight: 17, font: nameFont)
+        let nameTop = top+(metadata.height-CGFloat(metadata.name.count)*metadata.nameLineHeight)/2
+        paint(metadata.name, at: NSPoint(x: sample.minX+2, y: nameTop), lineHeight: metadata.nameLineHeight)
         if selected {
             hbIcon("check", size: 13, tint: colors[1]).draw(in:
                 NSRect(x: sample.minX+2+metadata.nameWidth-13, y: top+(metadata.height-13)/2, width: 13, height: 13))
         }
         paint(metadata.tag, at: NSPoint(x: sample.maxX-2-metadata.tagWidth,
-            y: top+(metadata.height-CGFloat(metadata.tag.count)*14)/2), lineHeight: 14, font: .systemFont(ofSize: 10))
+            y: top+(metadata.height-CGFloat(metadata.tag.count)*metadata.tagLineHeight)/2), lineHeight: metadata.tagLineHeight)
     }
 }
