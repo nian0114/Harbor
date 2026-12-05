@@ -440,6 +440,14 @@ final class TabCell: NSButton, TactileTarget {
     private var showsMergeShadow:Bool { isMergeTarget && !(selected && terminal) }
     private lazy var mergeInsetMotion = ControlColorMotion(in:self,duration:0.18)
     var displayedMergeInset:NSColor { mergeInsetMotion.colors.first ?? Theme.blue.withAlpha(0).color }
+    var displayedMergeInsetPresentation:(color:NSColor,spread:CGFloat,rect:NSRect,radius:CGFloat) {
+        // CSS interpolates the shadow's spread and opaque blue alpha together.
+        // Keep its outer edge at the padding edge throughout the180ms motion.
+        let color = displayedMergeInset,spread = 1.5*color.alphaComponent,inset = 1+spread/2
+        let rect = NSRect(x:bounds.minX+inset,y:bounds.minY+inset,
+                          width:max(0,bounds.width-2*inset),height:max(0,bounds.height-2*inset))
+        return (color,spread,rect,max(0,8-inset))
+    }
     private lazy var colorMotion = ControlColorMotion(in:self)
     private var restingBackground: NSColor {
         if isMergeTarget {
@@ -638,11 +646,12 @@ final class TabCell: NSButton, TactileTarget {
         bg.setFill(); let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8); path.fill()
         colors[2].setStroke(); path.lineWidth = 1; path.stroke()
         // CSS inset shadows begin at the padding edge, inside the existing1px
-        // border. Their1.5px ring must not replace or expand the tab's border.
-        if bounds.width > 3.5,bounds.height > 3.5 {
-            displayedMergeInset.setStroke()
-            let inset = NSBezierPath(roundedRect:bounds.insetBy(dx:1.75,dy:1.75),xRadius:6.25,yRadius:6.25)
-            inset.lineWidth = 1.5;inset.stroke()
+        // border. The0↔1.5px ring must not replace or expand the tab's border.
+        let style = displayedMergeInsetPresentation
+        if style.spread > 0,style.rect.width > 0,style.rect.height > 0 {
+            style.color.setStroke()
+            let inset = NSBezierPath(roundedRect:style.rect,xRadius:style.radius,yRadius:style.radius)
+            inset.lineWidth = style.spread;inset.stroke()
         }
         let fg = colors[1]
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
