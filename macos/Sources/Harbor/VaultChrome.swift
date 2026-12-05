@@ -896,26 +896,49 @@ func vSizeToolColumns(_ columns: [NSTableColumn], width: CGFloat, actionWidth: C
 }
 
 private final class ToolTextCell: NSTextFieldCell {
+    var horizontalPadding: CGFloat = 14
     override func drawingRect(forBounds rect: NSRect) -> NSRect {
-        var drawing = super.drawingRect(forBounds: rect.insetBy(dx: min(14, rect.width/2), dy: 0))
-        let height = min(drawing.height, ceil((stringValue as NSString).size(withAttributes:
-            [.font: font ?? NSFont.systemFont(ofSize: 13)]).height))
+        var drawing = super.drawingRect(forBounds: rect.insetBy(dx: min(horizontalPadding, rect.width/2), dy: 0))
+        let height = min(drawing.height, TableBodyTypography.size(attributedStringValue).height)
         drawing.origin.y += (drawing.height-height)/2
         drawing.size.height = height
         return drawing
     }
 }
 
+final class ToolTextLabel: InheritingTextField {
+    private let role: TableBodyTypography.Role
+    private var updating = false
+    override var stringValue: String { didSet { refresh() } }
+    override var lineBreakMode: NSLineBreakMode { didSet { refresh() } }
+    init(_ value: String, role: TableBodyTypography.Role, horizontalPadding: CGFloat = 14) {
+        self.role = role
+        super.init(frame: .zero)
+        let cell = ToolTextCell(textCell: value)
+        cell.horizontalPadding = horizontalPadding
+        cell.isBordered = false; cell.isEditable = false; cell.drawsBackground = false
+        self.cell = cell
+        isEditable = false; isSelectable = false; isBordered = false; drawsBackground = false
+        maximumNumberOfLines = 1; lineBreakMode = .byTruncatingTail
+        usesGrayscaleText = true; hbText = "inherit"
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        stringValue = value; refresh()
+    }
+    required init?(coder: NSCoder) { nil }
+    private func refresh() {
+        guard !updating, cell != nil else { return }
+        updating = true
+        font = TableBodyTypography.font(for: role)
+        attributedStringValue = TableBodyTypography.text(stringValue, role: role, breakMode: lineBreakMode)
+        toolTip = stringValue
+        invalidateIntrinsicContentSize(); needsDisplay = true
+        updating = false
+    }
+    var naturalTextHeight: CGFloat { TableBodyTypography.size(attributedStringValue).height }
+}
+
 func vToolLabel(_ text: String, mono: Bool = false, bold: Bool = false) -> NSTextField {
-    let label = vLabel(text, bold: bold)
-    let cell = ToolTextCell(textCell: text)
-    cell.isBordered = false; cell.isEditable = false; cell.drawsBackground = false
-    cell.lineBreakMode = .byTruncatingTail
-    label.cell = cell
-    label.font = mono ? vCodeFont()
-        : .systemFont(ofSize: 13, weight: bold ? .semibold : .regular)
-    label.hbText = "inherit"; label.toolTip = text
-    return label
+    ToolTextLabel(text, role: mono ? .code : bold ? .bold : .text)
 }
 
 /// 圆角白卡片包 NSTableView（共享 TableHeaderView），高度随行数；
@@ -928,7 +951,7 @@ final class VTableCard: VCardSurface {
     private var hc: NSLayoutConstraint!
     private var headerHeight: CGFloat = 37
     private var emptyTop: NSLayoutConstraint!
-    private let emptyL = NSTextField(labelWithString: "")
+    private let emptyL = ToolTextLabel("", role: .text, horizontalPadding: 0)
     override init(frame f: NSRect) {
         super.init(frame: f)
         scroll.drawsBackground = false
@@ -967,7 +990,6 @@ final class VTableCard: VCardSurface {
                 guard let self else { return }
                 self.sizeColumns?(self.scroll.contentView.bounds.width)
             }
-        emptyL.font = .systemFont(ofSize: 13)
         emptyL.hbText = "text3"
         emptyL.alignment = .center
         emptyL.translatesAutoresizingMaskIntoConstraints = false
@@ -995,7 +1017,7 @@ final class VTableCard: VCardSurface {
     func setRows(_ n: Int, emptyText: String) {
         setHeaderHeight(TableHeaderTypography.height(for: table))
         emptyL.stringValue = emptyText
-        hc.constant = headerHeight + (n == 0 ? ceil(emptyL.intrinsicContentSize.height) + 52 : CGFloat(n) * table.rowHeight)
+        hc.constant = headerHeight + (n == 0 ? emptyL.naturalTextHeight + 52 : CGFloat(n) * table.rowHeight)
         emptyL.isHidden = n != 0
     }
 }

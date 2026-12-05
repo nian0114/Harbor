@@ -164,9 +164,8 @@ final class KnownHostListCell: NSView {
     private let tile = NSView()
     let label: NSTextField
     init(host: String) {
-        label = vLabel(host, bold: true)
+        label = ToolTextLabel(host, role: .bold, horizontalPadding: 0)
         super.init(frame: .zero)
-        label.font = .systemFont(ofSize: 13, weight: .bold); label.toolTip = host
         tile.wantsLayer = true; tile.layer?.cornerRadius = 7; tile.layer?.hbBg = "blue"
         let icon = NSImageView(image: hbIcon("fingerprint", size: 13, tint: .white))
         icon.frame = NSRect(x: 6.5, y: 6.5, width: 13, height: 13)
@@ -176,6 +175,8 @@ final class KnownHostListCell: NSView {
     override func layout() {
         super.layout()
         tile.frame = NSRect(x: 14, y: (bounds.height-26)/2, width: 26, height: 26)
-        label.frame = label.frame(forAlignmentRect: NSRect(x: 48, y: (bounds.height-16)/2, width: max(0, bounds.width-62), height: 16))
+        let height = TableBodyTypography.size(label.attributedStringValue).height
+        label.frame = label.frame(forAlignmentRect: NSRect(x: 48, y: (bounds.height-height)/2,
+            width: max(0, bounds.width-62), height: height))
     }
 }

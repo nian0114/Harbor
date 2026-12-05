@@ -28,7 +28,7 @@ final class InheritedTextMotion {
 }
 
 /// Resolve inheritance after attachment/reparenting as well as theme frames.
-final class InheritingTextField: NSTextField {
+class InheritingTextField: NSTextField {
     /// Opt in for labels whose browser reference uses grayscale antialiasing.
     var usesGrayscaleText = false { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
