@@ -37,6 +37,8 @@ Known Hosts的SM-136～159导入场景使用固定公开ECDSA夹具，不再为�
 
 Hosts夹具为真实隔离Vault中的6条记录：prod2、lab3、local1，RDP经第三条SSH、VNC经第一条SSH建立真实`tunnel=ssh`/`via`引用，避免把“SSH隧道”误截为空组。名称/用户/端口/分组按原型数据形状固定；所有连接地址均为`127.0.0.1`，不触碰原型示例IP。manifest记录此数据范围，不伪造连接成功或历史；真实历史排序仍需单独验收。夹具修正不代表APP业务已修或实窗已通过。
 
+Hosts分组`SM-N-054/056/057/058`在既有分组驱动上显式传入`host_group=all/lab/local/tun`，APP点击真实chip，原型调用对应分组动作，不再让这些场景全落到prod。排序`SM-N-059/060`显式传入`host_sort=name/recent`；名称排序选择真实原生菜单，旧编号及协议排序默认不变。`SM-N-060`的macOS配方因当前夹具没有连接历史，以`capture_fixture_incomplete`提前blocked，不启动APP；原型仍可独立取证。不能把无历史时的名称平局顺序当成最近连接排序验收，也不将它标成APP入口缺失。主PNG名称和manifest参数仍使用请求的场景ID。
+
 以下为旧版驱动与验收记录；有编号配方仅表明可尝试驱动，不代替当前基线的触发路径、主题、尺寸、状态和动画采样验收。新增命名空间场景需接入独立配方后才能截图，不为取得PNG修改业务代码。
 
 # Workspace / Tab 新版切片（99ea8d6）

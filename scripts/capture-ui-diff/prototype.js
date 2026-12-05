@@ -1,8 +1,14 @@
-async ({ id, mode, advance, findLines, searchQuery = null }) => {
+async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null }) => {
   if (searchQuery !== null && (![6,97,98,99,101,146].includes(id) || typeof searchQuery !== 'string')) {
     throw Error('Search query override is not supported for this capture recipe');
   }
   const emptyQuery = searchQuery ?? 'no-match-ui-capture';
+  if (hostGroup !== null && (id !== 7 || !['all','prod','lab','local','tun'].includes(hostGroup))) {
+    throw Error('Host group override requires a supported Hosts chip recipe');
+  }
+  if (hostSort !== null && (id !== 8 || !['name','recent','type'].includes(hostSort))) {
+    throw Error('Host sort override requires a supported Hosts sort recipe');
+  }
   const tab = () => tabById(S.activeTab);
   const sess = () => tab().sess || tab().panes[tab().focused];
   const section = (name) => A.section(name);
@@ -74,8 +80,8 @@ async ({ id, mode, advance, findLines, searchQuery = null }) => {
     4: () => A.hostViewSet("grid"),
     5: () => A.hostViewSet("list"),
     6: () => fill("#quickInput", emptyQuery),
-    7: () => ["lab", "local", "tun", "prod"].forEach(A.hostTagSet),
-    8: () => ["name", "recent", "type"].forEach(A.hostSortSet),
+    7: () => (hostGroup === null ? ["lab", "local", "tun", "prod"] : [hostGroup]).forEach(A.hostTagSet),
+    8: () => (hostSort === null ? ["name", "recent", "type"] : [hostSort]).forEach(A.hostSortSet),
     9: () => hostDrawer("h2"),
     10: () => hostDrawer("h2"),
     11: () => A.newHostModal(),
