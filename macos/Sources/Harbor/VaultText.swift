@@ -41,14 +41,52 @@ func vSystemText(_ value:String,font:NSFont,fallbackFont:NSFont,lineHeight:CGFlo
 /// Auto Layout or a window resize, rather than an unrelated fixed wrap width.
 class VWrappingLabel: NSTextField {
     var usesGrayscaleText = false { didSet { needsDisplay = true } }
+    /// Opt in only for calibrated, uniformly colored wrapping labels. Keep
+    /// the native cell's measurement and AX text, but use CSS font baselines.
+    var usesRoundedTextBaseline = false { didSet { needsDisplay = true } }
     private var updatingWidth = false
     override func draw(_ dirtyRect: NSRect) {
+        if usesRoundedTextBaseline, let context = NSGraphicsContext.current?.cgContext {
+            drawRoundedText(in: context); return
+        }
         guard usesGrayscaleText, let context = NSGraphicsContext.current?.cgContext else {
             super.draw(dirtyRect); return
         }
         context.saveGState()
         context.setShouldSmoothFonts(false)
         super.draw(dirtyRect)
+        context.restoreGState()
+    }
+    private func drawRoundedText(in context: CGContext) {
+        let rect = alignmentRect(forFrame: bounds)
+        let text = NSMutableAttributedString(attributedString: attributedStringValue)
+        guard rect.width > 0, text.length > 0 else { return }
+        text.addAttribute(.foregroundColor, value: textColor ?? NSColor.labelColor,
+            range: NSRange(location: 0, length: text.length))
+        let whole = CTLineCreateWithAttributedString(text)
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        CTLineGetTypographicBounds(whole, &ascent, &descent, nil)
+        let normalHeight = ascent.rounded()+descent.rounded()
+        let paragraph = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        let specifiedHeight = paragraph?.minimumLineHeight ?? 0
+        let height = max(1, specifiedHeight > 0 ? specifiedHeight : normalHeight)
+        let leading = (height-normalHeight)/2
+        let typesetter = CTTypesetterCreateWithAttributedString(text)
+        context.saveGState(); context.clip(to: bounds); context.textMatrix = .identity
+        if usesGrayscaleText { context.setShouldSmoothFonts(false) }
+        if isFlipped {
+            context.translateBy(x: 0, y: bounds.minY+bounds.maxY); context.scaleBy(x: 1, y: -1)
+        }
+        let top = isFlipped ? bounds.minY+bounds.maxY-rect.minY : rect.maxY
+        var baseline = top-leading-ascent.rounded(), offset = 0
+        while offset < text.length {
+            let count = max(1, CTTypesetterSuggestLineBreak(typesetter, offset, Double(rect.width)))
+            let line = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: count))
+            let flush: CGFloat = paragraph?.alignment == .center ? 0.5 : paragraph?.alignment == .right ? 1 : 0
+            context.textPosition = NSPoint(x: rect.minX+CTLineGetPenOffsetForFlush(line, flush, Double(rect.width)), y: baseline)
+            CTLineDraw(line, context)
+            offset += count; baseline -= height
+        }
         context.restoreGState()
     }
     override func setFrameSize(_ newSize: NSSize) {
