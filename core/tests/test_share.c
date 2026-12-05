@@ -455,6 +455,29 @@ static void t_vt_snapshot(void)
 /* 4. in-memory Relay（§4.1 路由规则）                                   */
 /* ------------------------------------------------------------------ */
 
+static void t_snapshot_wrapped_scrollback_boundary(void)
+{
+    const char *cases[] = { "abcdefghijklm", "abcdefghijklmnopq",
+                            "abcd\r\nabcdefghijklm" };
+    size_t i;
+    for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        hb_vt *owner = hb_vt_new(3, 4, 32);
+        hb_vt *peer = hb_vt_new(3, 4, 32);
+        char *snapshot = NULL;
+        size_t length = 0;
+        hb_vt_feed(owner, cases[i], strlen(cases[i]));
+        hb_vt_snapshot_ansi(owner, 32, &snapshot, &length);
+        CHECK(snapshot != NULL);
+        if (snapshot) {
+            hb_vt_feed(peer, snapshot, length);
+            CHECK(vt_equal(owner, peer, 1));
+        }
+        free(snapshot);
+        hb_vt_free(peer);
+        hb_vt_free(owner);
+    }
+}
+
 #define RMAX 24
 
 typedef struct {
@@ -1230,6 +1253,7 @@ int main(void)
     t_cpace_badpoint();
     t_cpace_vector();
     t_vt_snapshot();
+    t_snapshot_wrapped_scrollback_boundary();
     t_owner_relay();
     t_pake_failures();
     t_e2e();
