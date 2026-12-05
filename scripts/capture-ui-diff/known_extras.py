@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
-import subprocess
 import time
 
 
@@ -22,9 +21,10 @@ def prepare_known_scene(number, dev, data):
     for index, host in enumerate(hosts[:3]):
         blob = b'\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20' + bytes([index+1])*32
         lines.append(host + ' ssh-ed25519 ' + base64.b64encode(blob).decode())
-    key = data/'known-ecdsa'
-    subprocess.run(['/usr/bin/ssh-keygen','-q','-t','ecdsa','-b','256','-N','','-f',str(key)],check=True,capture_output=True)
-    lines.append(hosts[3]+' '+' '.join(Path(str(key)+'.pub').read_text().split()[:2]))
+    # Import-only scenes need no private key or local account lookup. Keep a
+    # valid public key stable so fingerprints and evidence are reproducible.
+    public = (Path(__file__).parent/'fixtures/known-hosts-ecdsa.pub').read_text()
+    lines.append(hosts[3]+' '+' '.join(public.split()[:2]))
     path = data/'known_hosts-fixture';path.write_text('\n'.join(lines)+'\n')
     dev('known-import '+str(path))
     wait_state(dev,'known-state',lambda raw:len(json.loads(raw))==4)
