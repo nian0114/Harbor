@@ -33,21 +33,28 @@ func vApplyPopupShadow(_ view: NSView, radius: CGFloat) {
     vUpdatePopupShadow(view, radius: radius)
 }
 
-func vUpdatePopupShadow(_ view: NSView, radius: CGFloat) {
+func vUpdatePopupShadow(_ view: NSView, radius: CGFloat, outline: CGPath? = nil) {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
-    let path = CGPath(roundedRect: view.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    let path = outline ?? CGPath(roundedRect: view.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     view.layer?.shadowPath = path
     guard let contact = view.layer?.sublayers?.first(where: { $0.name == "harbor-pop-contact" }),
           let mask = contact.mask as? CAShapeLayer else { return }
     contact.frame = view.bounds
-    contact.shadowPath = CGPath(roundedRect: contact.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    let contactPath: CGPath
+    if let outline {
+        var local = CGAffineTransform(translationX: -view.bounds.minX, y: -view.bounds.minY)
+        contactPath = outline.copy(using: &local) ?? path
+    } else {
+        contactPath = CGPath(roundedRect: contact.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+    contact.shadowPath = contactPath
     // An even-odd hole excludes the interior without painting over its content.
     let padding: CGFloat = 128
     mask.frame = contact.bounds.insetBy(dx: -padding, dy: -padding)
     let outside = CGMutablePath()
     outside.addRect(mask.bounds)
-    outside.addRoundedRect(in: contact.bounds.offsetBy(dx: padding, dy: padding), cornerWidth: radius, cornerHeight: radius)
+    outside.addPath(contactPath, transform: CGAffineTransform(translationX: padding, y: padding))
     mask.path = outside; mask.fillRule = .evenOdd
 }
 

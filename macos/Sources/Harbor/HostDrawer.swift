@@ -117,7 +117,7 @@ final class HostDrawer: NSView {
         setAccessibilityIdentifier("host-drawer");wantsLayer=true;layer?.hbBg="card"
         layer?.cornerRadius=12;layer?.maskedCorners=[.layerMinXMinYCorner]
         layer?.borderWidth=ModalLayout.borderWidth;layer?.hbBorder="overlayBorder"
-        layer?.shadowColor=NSColor.black.cgColor;layer?.shadowOpacity=0.18;layer?.shadowRadius=24;layer?.shadowOffset=CGSize(width: -6,height: 0)
+        vApplyPopupShadow(self,radius:12)
         let edge=ModalLayout.borderWidth
         let tile=NSView(frame: NSRect(x: edge+22,y: edge+18,width: 32,height: 32));tile.wantsLayer=true;tile.layer?.cornerRadius=9
         let os=osTile(host.os);tile.layer?.backgroundColor=os.bg.color.cgColor
@@ -130,6 +130,9 @@ final class HostDrawer: NSView {
         let headLine=NSView(frame: NSRect(x: edge,y: edge+56,width: max(0,frame.width-2*edge),height: 1))
         headLine.wantsLayer=true;headLine.layer?.hbBg="line";headLine.autoresizingMask=[.width];addSubview(headLine)
         bodyScroll.hasVerticalScroller=true;bodyScroll.drawsBackground=false
+        // Native shadow/appearance composition must not introduce a legacy
+        // scrollbar gutter and shrink the drawer's established text column.
+        bodyScroll.scrollerStyle = .overlay
         bodyScroll.setAccessibilityIdentifier("drawer-body-scroll");bodyScroll.documentView=body;addSubview(bodyScroll)
         func addTag(_ text: String,green: Bool=false) { let tag=hbTagLabel(text,green: green);tags.append(tag);body.addSubview(tag) }
         if !host.via.isEmpty || host.tunnel=="ssh" { addTag(L("SSH 隧道"),green: true) }
@@ -207,6 +210,7 @@ final class HostDrawer: NSView {
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        vUpdatePopupShadow(self,radius:12,outline:shadowOutline)
         if window == nil { stopEntrance() }
     }
     override func viewDidHide() { super.viewDidHide(); stopEntrance() }
@@ -215,6 +219,22 @@ final class HostDrawer: NSView {
         return LogFormat.date(recent.timestamp)+" · "+LogFormat.result(recent.result,durationS: recent.duration).0
     }
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size);needsLayout=true }
+    /// CSS .modal.drawer rounds only the upper-left corner. The shadow's
+    /// silhouette must not round the three square corners of this sheet.
+    private var shadowOutline: CGPath {
+        let b=bounds,r=max(0,min(12,b.width,b.height)),k:CGFloat=0.5522847498307936
+        let path=CGMutablePath()
+        path.move(to:CGPoint(x:b.minX+r,y:b.minY))
+        path.addLine(to:CGPoint(x:b.maxX,y:b.minY))
+        path.addLine(to:CGPoint(x:b.maxX,y:b.maxY))
+        path.addLine(to:CGPoint(x:b.minX,y:b.maxY))
+        path.addLine(to:CGPoint(x:b.minX,y:b.minY+r))
+        path.addCurve(to:CGPoint(x:b.minX+r,y:b.minY),
+                      control1:CGPoint(x:b.minX,y:b.minY+r*(1-k)),
+                      control2:CGPoint(x:b.minX+r*(1-k),y:b.minY))
+        path.closeSubpath()
+        return path
+    }
     override func layout() {
         super.layout()
         let w=bounds.width,edge=ModalLayout.borderWidth,innerWidth=max(0,w-2*edge)
@@ -255,6 +275,7 @@ final class HostDrawer: NSView {
         }
         if let sftp { y+=12;sftp.frame=NSRect(origin: NSPoint(x: 22,y: y),size: sftp.paddedContentSize);y+=sftp.frame.height }
         body.frame=NSRect(x: 0,y: 0,width: width,height: y+20)
+        vUpdatePopupShadow(self,radius:12,outline:shadowOutline)
     }
     @objc private func hitClose() { onClose?() }
     @objc private func hitConnect() { onConnect?(host) }
