@@ -15,7 +15,7 @@ macOS准备和执行时，新命名空间中视口明确为Android专属或Linux
 
 默认Harbor经典浅色场景的组件校验跟随现行PRD：表格等宽列12.5px、提示框实际行盒19.1875px（CSS声明仍为19.2px）、基础卡片Gaussian1及Snippet内容距外框17px（1px边框+16px内距）。保留真实等宽字体、圆角裁切、颜色、状态及像素检查，不以退休的13px/19.2px布局步长/Gaussian2/16px外框距离阻断已修APP；其它主题与物理窗口仍需各自取证。
 
-首批新版基础场景有明确的桌面状态等价绑定：`SM-N-001 → SM-04`（Hosts初始网格）、`SM-N-002 → SM-05`（Hosts列表）、`SM-N-008 → SM-38`（Keychain正常）。复用原型/APP已有动作与状态校验，主PNG仍按新版场景ID命名，manifest保存`recipe_binding`来源；不按尾号猜测。运行前核对标题、触发路径、视口和主题，任一变化则blocked并要求重核。仅绑定本轮macOS与mac原型；未执行时仍为`not_attempted`，不等于已截取或视觉一致。
+新版基础场景有明确的桌面状态等价绑定：`SM-N-001 → SM-04`（Hosts初始网格）、`SM-N-002 → SM-05`（Hosts列表）、`SM-N-008 → SM-38`（Keychain正常）、`SM-N-015/016/018 → SM-136/140/138`（Known网格/列表/搜索10.88）、`SM-N-055/061 → SM-07/08`（Hosts prod分组/协议排序）。复用原型/APP已有动作与状态校验，主PNG仍按新版场景ID命名，manifest保存`recipe_binding`来源；不按尾号猜测。运行前核对标题、触发路径、视口和主题，任一变化则blocked并要求重核。仅绑定本轮macOS与mac原型；未执行时仍为`not_attempted`，不等于已截取或视觉一致。搜索`???`的独立新场景不直接复用输入不同文本的旧空态配方，Forwarding实际监听仍需SSH服务，Snippets默认页也不能冒用已过滤状态。
 
 Known Hosts的SM-136～159导入场景使用固定公开ECDSA夹具，不再为只读公钥导入生成私钥或调用`ssh-keygen`。四主机、日期和真实core导入/指纹路径保留；重拍指纹可重复，但与原型模拟指纹的差异仍需报告。此项不提供SSH/账号测试服务，也不代表实窗验收通过。
 

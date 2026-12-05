@@ -52,6 +52,16 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-008": {"driver": 38, "title": "Keychain正常", "trigger": "全端：Vault→Keychain / Android凭据",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-015": {"driver": 136, "title": "Known默认网格", "trigger": "双桌面：Vault→Known Hosts",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-016": {"driver": 140, "title": "Known列表", "trigger": "双桌面：Known→切换列表",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-018": {"driver": 138, "title": "Known搜索过滤", "trigger": "全端：搜索10.88",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-055": {"driver": 7, "title": "Hosts分组 prod", "trigger": "双桌面：Hosts→prod chip",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-061": {"driver": 8, "title": "Hosts排序 按协议", "trigger": "双桌面：Hosts→排序→按协议",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
 }
 
 
