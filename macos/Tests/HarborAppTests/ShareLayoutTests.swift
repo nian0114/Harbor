@@ -43,12 +43,14 @@ final class ShareLayoutTests: XCTestCase {
         row.frame = NSRect(x: 0, y: 0, width: 400, height: 46); window.contentView!.addSubview(row)
         let button = row.removeButton
         XCTAssertTrue(window.makeFirstResponder(button))
-        part.name = "Updated actual name"; part.applyMode(HB_SHARE_COLLAB)
-        row.update(part: part, last: true); row.layoutSubtreeIfNeeded()
+        part.name = "Updated actual name · 生产设备"; part.applyMode(HB_SHARE_COLLAB)
+        row.update(part: part, last: true)
+        row.frame.size.height = row.intrinsicContentSize.height; row.layoutSubtreeIfNeeded()
         XCTAssertTrue(row.removeButton === button)
         XCTAssertTrue(window.firstResponder === button)
         XCTAssertTrue(row.nameLabel.toolTip!.contains("Updated actual name"))
-        XCTAssertEqual(row.intrinsicContentSize.height, 45)
+        XCTAssertEqual(button.frame.minY,9,accuracy:0.01)
+        XCTAssertEqual(row.bounds.maxY-button.frame.maxY,9,accuracy:0.01)
     }
     func testShortParticipantPermissionFollowsNameWhileNameGrowthPreservesRemoveAndFocus() throws {
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:500,height:100),styleMask:[.borderless],backing:.buffered,defer:false)
