@@ -140,8 +140,8 @@ final class ForwardPage: NSView {
         let kind = FwdKit.Kind(rawValue: ks) ?? .local
         r.tag.stringValue = kind.tag
         r.view.setAccessibilityIdentifier("fwd-row-" + id)
-        r.bind.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-        r.dest.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        r.bind.font = vCodeFont()
+        r.dest.font = vCodeFont()
         r.bind.setAccessibilityIdentifier("fwd-bind-" + id)
         r.dest.setAccessibilityIdentifier("fwd-dest-" + id)
         r.bind.stringValue = FwdKit.bindText(kind: kind,

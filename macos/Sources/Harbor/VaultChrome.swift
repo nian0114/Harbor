@@ -894,7 +894,7 @@ func vToolLabel(_ text: String, mono: Bool = false, bold: Bool = false) -> NSTex
     cell.isBordered = false; cell.isEditable = false; cell.drawsBackground = false
     cell.lineBreakMode = .byTruncatingTail
     label.cell = cell
-    label.font = mono ? NSFont(name: "Menlo", size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+    label.font = mono ? vCodeFont()
         : .systemFont(ofSize: 13, weight: bold ? .semibold : .regular)
     label.hbText = "inherit"; label.toolTip = text
     return label
