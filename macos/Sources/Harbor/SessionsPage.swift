@@ -28,9 +28,7 @@ final class SessionsPage: NSView {
         local.onTap = { [weak self] in self?.owner?.newLocalTab() }
         workspace.onTap = { [weak self] in self?.owner?.openWorkspacePicker() }
         for button in [local, workspace] {
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            button.widthAnchor.constraint(equalToConstant: max(110, button.intrinsicContentSize.width + 28)).isActive = true
+            button.constrainToContent(minimumWidth: 110)
             addSubview(button)
         }
         NSLayoutConstraint.activate([

@@ -116,6 +116,7 @@ final class ShareTab: TermTab {
         closeB.keyEquivalent = "\r"
         closeB.keyEquivalentModifierMask = []
         closeB.setAccessibilityIdentifier("share-end-close")
+        closeB.constrainToContent(minimumWidth: 72)
         [eic, endReasonLbl, closeB].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             endBox.addSubview($0)
@@ -139,8 +140,6 @@ final class ShareTab: TermTab {
                 equalTo: endBox.centerXAnchor),
             closeB.bottomAnchor.constraint(
                 equalTo: endBox.bottomAnchor, constant: -16),
-            closeB.heightAnchor.constraint(equalToConstant: 32),
-            closeB.widthAnchor.constraint(equalToConstant: max(72, closeB.intrinsicContentSize.width + 28)),
         ])
     }
 

@@ -139,7 +139,7 @@ final class SharePeerBanner: NSView {
     override func layout() {
         super.layout()
         let center = (bounds.height+1)/2
-        let width = ceil(leave.intrinsicContentSize.width)+20
+        let width = leave.paddedContentSize.width
         let height = leave.paddedContentSize.height
         leave.frame = NSRect(x: bounds.maxX-14-width, y: center-height/2, width: width, height: height)
         let statusWidth = ceil(statusLabel.intrinsicContentSize.width)

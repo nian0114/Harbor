@@ -192,6 +192,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         choices.setCustomSpacing(16, after: autoRow)
 
         let reset = HBtn(L("恢复默认"), sm: true, icon: "refresh")
+        reset.constrainToContent()
         reset.setAccessibilityIdentifier("appearance-reset")
         reset.onTap = { [weak self] in
             guard let self else { return }
@@ -423,9 +424,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         func action(_ title: String, id: String, run: @escaping () -> Void) -> HBtn {
             let button = HBtn(title)
             button.setAccessibilityIdentifier(id); button.onTap = run
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width+28)).isActive = true
+            button.constrainToContent(minimumWidth: 72)
             return button
         }
         func toggle(_ title: String, key: String, on: Bool, action: Selector) -> VSwitch {

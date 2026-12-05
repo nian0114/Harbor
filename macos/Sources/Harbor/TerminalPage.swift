@@ -333,6 +333,7 @@ class TermTab: NSObject {
         let btn = HBtn(L("重新启动"), style: .primary)
         btn.target = self; btn.action = #selector(restart)
         btn.setAccessibilityIdentifier("term-restart")
+        btn.constrainToContent(minimumWidth: 72)
         bar.translatesAutoresizingMaskIntoConstraints = false
         lbl.translatesAutoresizingMaskIntoConstraints = false
         btn.translatesAutoresizingMaskIntoConstraints = false
@@ -350,8 +351,6 @@ class TermTab: NSObject {
             btn.trailingAnchor.constraint(equalTo: bar.trailingAnchor,
                                           constant: -12),
             btn.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            btn.heightAnchor.constraint(equalToConstant: 32),
-            btn.widthAnchor.constraint(equalToConstant: max(72, btn.intrinsicContentSize.width + 28)),
         ])
         exitBar = bar
     }

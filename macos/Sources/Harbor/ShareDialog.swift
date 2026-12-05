@@ -87,6 +87,7 @@ final class ShareDialog: NSObject {
         let goBtn = HBtn(L("前往账号登录"), style: .primary)
         goBtn.target = self; goBtn.action = #selector(onGotoAccount)
         goBtn.setAccessibilityIdentifier("share-goto-account")
+        goBtn.constrainToContent(minimumWidth: 72)
         [so1, goBtn].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             signedOut.addSubview($0)
@@ -102,8 +103,6 @@ final class ShareDialog: NSObject {
                 equalTo: signedOut.centerXAnchor),
             goBtn.bottomAnchor.constraint(
                 equalTo: signedOut.bottomAnchor, constant: -4),
-            goBtn.heightAnchor.constraint(equalToConstant: 32),
-            goBtn.widthAnchor.constraint(equalToConstant: max(72, goBtn.intrinsicContentSize.width + 28)),
         ])
 
         // 开启云端共享 + 参与权限
@@ -143,10 +142,8 @@ final class ShareDialog: NSObject {
         rg.onTap = { [weak self] in self?.onRegen() }
         rg.setAccessibilityIdentifier("share-regen")
         codeHeader.addArrangedSubview(rg)
-        codeHeader.translatesAutoresizingMaskIntoConstraints = false; rg.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            rg.widthAnchor.constraint(equalToConstant: rg.intrinsicContentSize.width+20), rg.heightAnchor.constraint(equalToConstant: 27),
-        ])
+        codeHeader.translatesAutoresizingMaskIntoConstraints = false
+        rg.constrainToContent()
         let crow = SharePairingCodeBox()
         codeLbl = crow.codeLabel
         appendField(formLabeledGroup(caption: codeHeader, input: crow))

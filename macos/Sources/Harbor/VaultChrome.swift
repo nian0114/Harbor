@@ -167,12 +167,7 @@ struct VMenuEntry {
 /// HTML buttons use Arial and its public CJK fallback. Measure both halves
 /// from that same shaped content instead of reserving a fixed arrow width.
 enum SplitButtonMetrics {
-    static let font: NSFont = {
-        let base = NSFont(name: "Arial", size: 13) ?? .systemFont(ofSize: 13)
-        let descriptor = base.fontDescriptor.addingAttributes([
-            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Medium", size: 13)]])
-        return NSFont(descriptor: descriptor, size: 13) ?? base
-    }()
+    static let font = HTMLButtonTypography.normalFont
     static func configure(_ button: HBtn) {
         button.contentFontOverride = font
         button.usesMeasuredContent = true

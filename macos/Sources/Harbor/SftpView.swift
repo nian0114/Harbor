@@ -491,7 +491,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         hb.setAccessibilityIdentifier("sftp-hidelog-\(side)")
         hideLogBtn = hb
         head.addSubview(hb)
-        sizeBtn(hb, sm: true)
+        sizeBtn(hb)
         NSLayoutConstraint.activate([
             hb.trailingAnchor.constraint(equalTo: head.trailingAnchor),
             hb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
@@ -503,14 +503,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         cb.translatesAutoresizingMaskIntoConstraints = false
         cb.setAccessibilityIdentifier("sftp-close-\(side)")
         foot.addSubview(cb)
-        sizeBtn(cb, sm: false)
+        sizeBtn(cb)
         let rb = HBtn(L("重新开始"), style: .primary)
         rb.target = self
         rb.action = #selector(connRetry)
         rb.translatesAutoresizingMaskIntoConstraints = false
         rb.setAccessibilityIdentifier("sftp-retry-\(side)")
         foot.addSubview(rb)
-        sizeBtn(rb, sm: false)
+        sizeBtn(rb)
         NSLayoutConstraint.activate([
             cb.leadingAnchor.constraint(equalTo: foot.leadingAnchor),
             cb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
@@ -518,11 +518,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             rb.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
         ])
     }
-    private func sizeBtn(_ b: HBtn, sm: Bool) {
-        b.widthAnchor.constraint(
-            equalToConstant: b.intrinsicContentSize.width + (sm ? 20 : 28))
-            .isActive = true
-        b.heightAnchor.constraint(equalToConstant: sm ? 26 : 32).isActive = true
+    private func sizeBtn(_ b: HBtn) {
+        b.constrainToContent()
     }
     private func connReset() {
         hadError = false
@@ -757,7 +754,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         fb.translatesAutoresizingMaskIntoConstraints = false
         fb.setAccessibilityIdentifier("sftp-filter-\(side)")
         head.addSubview(fb)
-        sizeBtn(fb, sm: true)
+        sizeBtn(fb)
         let mb = HBtn(L("操作 ▾"), style: .ghost, sm: true)
         mb.focusRingType = .none
         mb.target = self
@@ -765,7 +762,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         mb.translatesAutoresizingMaskIntoConstraints = false
         mb.setAccessibilityIdentifier("sftp-actions-\(side)")
         head.addSubview(mb)
-        sizeBtn(mb, sm: true)
+        sizeBtn(mb)
         NSLayoutConstraint.activate([
             head.topAnchor.constraint(equalTo: browseView.topAnchor,
                                       constant: 12),

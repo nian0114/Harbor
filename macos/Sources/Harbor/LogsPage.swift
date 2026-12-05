@@ -113,15 +113,15 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let clear = HBtn(L("清空"), style: .ghost)
         clear.onTap = { [weak self] in self?.clearAll() }
         clear.setAccessibilityIdentifier("logs-clear")
-        placeRight(clear, w: clear.intrinsicContentSize.width + 28)
+        placeRight(clear, w: clear.paddedContentSize.width, h: clear.paddedContentSize.height)
         let json = HBtn(L("导出 JSON"), style: .ghost)
         json.onTap = { [weak self] in self?.exportJSON() }
         json.setAccessibilityIdentifier("logs-json")
-        placeRight(json, w: json.intrinsicContentSize.width + 28)
+        placeRight(json, w: json.paddedContentSize.width, h: json.paddedContentSize.height)
         let csv = HBtn(L("导出 CSV"), icon: "bookmark")
         csv.onTap = { [weak self] in self?.exportCSV() }
         csv.setAccessibilityIdentifier("logs-csv")
-        placeRight(csv, w: csv.intrinsicContentSize.width + 28)
+        placeRight(csv, w: csv.paddedContentSize.width, h: csv.paddedContentSize.height)
         retPop = NSPopUpButton(frame: .zero)
         for (t, _) in Self.retChoices { retPop.addItem(withTitle: t) }
         retPop.target = self
@@ -131,7 +131,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         savedBtn = HBtn(L("仅看已保存"), style: .ghost)
         savedBtn.onTap = { [weak self] in self?.savedToggled() }
         savedBtn.setAccessibilityIdentifier("logs-saved")
-        placeRight(savedBtn, w: savedBtn.intrinsicContentSize.width + 28)
+        placeRight(savedBtn, w: savedBtn.paddedContentSize.width, h: savedBtn.paddedContentSize.height)
         // retention 初值（settings.log_retention_days，默认 90）
         let days = Int(Vault.shared.settingsInt("log_retention_days", 90))
         retPop.selectItem(at: Self.retChoices.firstIndex {

@@ -60,8 +60,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         NSLayoutConstraint.activate([tableWidth, card.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 18), card.topAnchor.constraint(equalTo: document.topAnchor, constant: 52)])
         let clear = HBtn(L("清除筛选"), sm: true)
         clear.setAccessibilityIdentifier("known-clear"); clear.onTap = { [weak self] in self?.clearFilters() }
-        clear.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
-        clear.heightAnchor.constraint(equalToConstant: 27).isActive = true
+        clear.constrainToContent(minimumWidth: 90)
         empty = vEmptyState(icon: "search", title: L("无匹配条目"), sub: L("换个主机名或指纹关键词试试。"),
             padding: NSEdgeInsets(top: 36, left: 0, bottom: 36, right: 0), actions: clear, iconSize: 24, actionSpacing: 8)
         empty.setAccessibilityIdentifier("known-empty")
@@ -121,7 +120,9 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     override func layout() {
         super.layout()
         let top = bounds.height-44
-        importButton.frame = NSRect(x: 18, y: top, width: max(72, importButton.paddedContentSize.width), height: 32)
+        let importSize = importButton.paddedContentSize
+        importButton.frame = NSRect(x: 18, y: top+(34-importSize.height)/2,
+                                   width: max(72, importSize.width), height: importSize.height)
         var x = bounds.width-18-30
         for button in [moreButton, sortButton, viewButton, searchButton] {
             button.frame = NSRect(x: x, y: top+2, width: 30, height: 30); x -= 34

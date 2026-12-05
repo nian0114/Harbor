@@ -1393,8 +1393,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         clB.translatesAutoresizingMaskIntoConstraints = false
         clB.setAccessibilityIdentifier("rd-disc-close")
         for button in [reB, clB] {
-            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            button.widthAnchor.constraint(equalToConstant: max(72, button.intrinsicContentSize.width + 28)).isActive = true
+            button.constrainToContent(minimumWidth: 72)
         }
         let discActions = NSStackView(views: [reB, clB])
         discActions.spacing = 8; discActions.translatesAutoresizingMaskIntoConstraints = false

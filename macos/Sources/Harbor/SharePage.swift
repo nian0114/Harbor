@@ -24,13 +24,11 @@ final class SharePage: NSView {
         let joinBtn = HBtn(L("通过配对码加入"), icon: "link")
         joinBtn.onTap = { [weak self] in self?.onJoinBtn() }
         joinBtn.setAccessibilityIdentifier("share-join-open")
-        joinBtn.translatesAutoresizingMaskIntoConstraints = false
+        joinBtn.constrainToContent()
         addSubview(joinBtn)
         NSLayoutConstraint.activate([
             joinBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
             joinBtn.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            joinBtn.heightAnchor.constraint(equalToConstant: 33),
-            joinBtn.widthAnchor.constraint(equalToConstant: joinBtn.intrinsicContentSize.width + 28),
         ])
 
         // 滚动内容
@@ -61,6 +59,7 @@ final class SharePage: NSView {
         signedOut.spacing = 10
         signedOut.addArrangedSubview(vLabel(L("登录 Harbor 账号后可共享会话或加入共享"), dim: true))
         let account = HBtn(L("前往账号登录"), sm: true)
+        account.constrainToContent()
         account.onTap = { [weak self] in self?.onGotoAccount() }
         signedOut.addArrangedSubview(account)
         localEmpty.orientation = .vertical

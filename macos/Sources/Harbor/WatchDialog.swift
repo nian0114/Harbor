@@ -141,9 +141,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         let installer = HBtn(L("安装 shell 集成…"), style: .gray)
         installer.setAccessibilityIdentifier("watch-installer")
         installer.onTap = { [weak self] in self?.openInstaller() }
-        installer.translatesAutoresizingMaskIntoConstraints = false
-        installer.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        installer.widthAnchor.constraint(equalToConstant: max(180, installer.intrinsicContentSize.width+28)).isActive = true
+        installer.constrainToContent(minimumWidth: 180)
         let installerRow = NSStackView(views: [installer, NSView()])
         installerRow.orientation = .horizontal; modal.addBody(installerRow)
         modal.addFootBtn(L("规则测试器"), id: "watch-tester") { [weak self] in self?.openTester() }

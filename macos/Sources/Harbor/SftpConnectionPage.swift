@@ -88,7 +88,8 @@ final class SftpConnectionPage: NSScrollView {
             logCard.frame = NSRect(x: x, y: 108, width: column, height: height)
             bottom = logCard.frame.maxY
         }
-        actions.frame = NSRect(x: x, y: bottom + (logCard.isHidden ? 18 : 30), width: column, height: 32)
+        let actionHeight = actions.subviews.compactMap { ($0 as? HBtn)?.paddedContentSize.height }.max() ?? 32
+        actions.frame = NSRect(x: x, y: bottom + (logCard.isHidden ? 18 : 30), width: column, height: actionHeight)
         content.setFrameSize(NSSize(width: width, height: max(contentSize.height, actions.frame.maxY + 18)))
     }
 }

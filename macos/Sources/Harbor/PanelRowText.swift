@@ -49,12 +49,7 @@ final class PanelRowLabel: VWrappingLabel {
 }
 
 enum PanelRowAction {
-    private static let font: NSFont = {
-        let base = NSFont(name: "Arial", size: 12) ?? .systemFont(ofSize: 12)
-        let descriptor = base.fontDescriptor.addingAttributes([
-            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Medium", size: 12)]])
-        return NSFont(descriptor: descriptor, size: 12) ?? base
-    }()
+    private static let font = HTMLButtonTypography.smallFont
     static func configure(_ button: HBtn) {
         button.contentFontOverride = font
         button.usesMeasuredContent = true
