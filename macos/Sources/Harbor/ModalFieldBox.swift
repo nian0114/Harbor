@@ -5,7 +5,13 @@ import HarborKit
 /// over the control's delegate, which owns validation and native editing.
 class ModalFieldBox: NSView {
     private let halo = CALayer()
-    var focusCornerRadius: CGFloat=8 { didSet { layer?.cornerRadius=focusCornerRadius;halo.cornerRadius=focusCornerRadius+3 } }
+    var focusCornerRadius: CGFloat=8 {
+        didSet {
+            layer?.cornerRadius=focusCornerRadius
+            halo.cornerRadius=focusCornerRadius+3
+            allowFocusOverflow()
+        }
+    }
     /// nil follows the skin's accent-ring. Zero suppresses the ring for the
     /// SFTP search subclass, whose focus is drawn as an underline instead.
     var focusRingAlpha: CGFloat? { didSet { bindHaloColor() } }
@@ -16,8 +22,6 @@ class ModalFieldBox: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        if #available(macOS 14, *) { clipsToBounds = false }
-        layer?.masksToBounds = false
         layer?.cornerRadius = 8
         layer?.borderWidth = 1
         layer?.hbBg = "inputBg"
@@ -28,6 +32,7 @@ class ModalFieldBox: NSView {
         bindHaloColor()
         halo.isHidden = true
         layer?.addSublayer(halo)
+        allowFocusOverflow()
         for name in [NSControl.textDidBeginEditingNotification, NSControl.textDidEndEditingNotification] {
             editingObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 guard let self, let field = notification.object as? NSView,
@@ -42,6 +47,12 @@ class ModalFieldBox: NSView {
         }
     }
     required init?(coder: NSCoder) { nil }
+    private func allowFocusOverflow() {
+        // AppKit enables view/layer clipping when cornerRadius is assigned.
+        // Restore overflow after corner setup so the3pt spread stays outside.
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
+    }
     private func bindHaloColor() {
         halo.hbBorderResolver = { [weak self] in
             guard let self else { return nil }
