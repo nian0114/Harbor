@@ -231,6 +231,6 @@ extension SSHFlowButton:TactileTarget {
         return kind == .primary ? .primary : glyph != nil && text.isEmpty ? .icon : .button
     }
 }
-extension NavGlyph:TactileTarget { var tactileStyle:TactileStyle { .icon } }
-extension CrumbChip:TactileTarget {}
+// .navbtn and .crumb have immediate hover colors and no active transform.
+// Keeping them out also prevents the generic layer-color hover observer.
 extension TitlebarIconButton:TactileTarget { var tactileStyle:TactileStyle { .icon } }
