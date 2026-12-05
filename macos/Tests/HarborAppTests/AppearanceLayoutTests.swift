@@ -29,8 +29,9 @@ final class AppearanceLayoutTests: XCTestCase {
         let buttons = descendants(panel).compactMap { $0 as? AppearanceThemeButton }
         XCTAssertEqual(buttons.count, 8)
         XCTAssertEqual(buttons.map { $0.theme.name }.last, L("晨雾浅灰"))
-        for button in buttons {
-            XCTAssertEqual(button.frame.height, AppearanceThemeButton.height, accuracy: 1)
+        for (index, button) in buttons.enumerated() {
+            XCTAssertEqual(button.frame.height, buttons[index ^ 1].frame.height, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(button.frame.height - button.previewRect.maxY, 7 + 13 + 1 + 9.5)
             XCTAssertEqual(button.previewRect.height, 71.675, accuracy: 0.05)
             XCTAssertEqual(button.previewRect.minX, 9.5)
             let halo = try XCTUnwrap(button.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
