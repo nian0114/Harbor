@@ -6,7 +6,7 @@ import XCTest
 final class RemoteSettingsFeedbackTests: XCTestCase {
     private func all(_ v:NSView)->[NSView] { [v]+v.subviews.flatMap(all) }
     private func settle() { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.35)) }
-    func testActualClipboardActionsCoalesceFeedbackIntoTheSettingsSheet() throws {
+    func testActualClipboardActionsCoalesceFeedbackOutsideTheSettingsSheet() throws {
         let tab=DesktopTab(hostId:UUID().uuidString,title:"Feedback fixture")
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false;window.contentView=tab.view
@@ -20,11 +20,12 @@ final class RemoteSettingsFeedbackTests: XCTestCase {
         XCTAssertEqual(tab.remoteSettings.clipboard,.b2a)
         XCTAssertTrue(all(modal).compactMap { $0 as? SftpToast }.isEmpty)
         settle()
-        let cards=all(modal).compactMap { $0 as? SftpToast }
+        XCTAssertTrue(all(modal).compactMap { $0 as? SftpToast }.isEmpty)
+        let cards=all(try XCTUnwrap(window.contentView)).compactMap { $0 as? SftpToast }
         XCTAssertEqual(cards.count,1)
         let body=try XCTUnwrap(all(try XCTUnwrap(cards.first)).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="toast-body" })
         XCTAssertEqual(body.stringValue,L("显示与转发设置已更新；远端效果以协商结果为准"))
-        XCTAssertTrue(cards.first?.source === modal)
+        XCTAssertTrue(cards.first?.source?.window === window)
     }
     func testSilentNoOpAndInvalidUpdatesDoNotEmitSuccessAndClosingCancelsPendingFeedback() {
         let tab=DesktopTab(hostId:UUID().uuidString,title:"Feedback lifetime")
