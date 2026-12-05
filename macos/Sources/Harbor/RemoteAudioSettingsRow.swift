@@ -16,6 +16,7 @@ final class RemoteAudioSettingsRow: NSView {
         titleLabel.setAccessibilityIdentifier("rd-audio-title")
         detailLabel.setAccessibilityIdentifier("rd-audio-detail")
         titleLabel.hbText = "text"; detailLabel.hbText = "text3"
+        detailLabel.usesRoundedTextBaseline = true
         for label in [titleLabel, detailLabel] {
             label.usesGrayscaleText = true; label.maximumNumberOfLines = 0
             label.lineBreakMode = .byWordWrapping; addSubview(label)
