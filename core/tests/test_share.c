@@ -1142,7 +1142,12 @@ static void t_e2e(void)
         CHECK(wait_for(o, &r, sess, has_str, &hc, 8000));
         /* member 屏幕最终因 SNAP_REQ → SNAPSHOT 重同步；
          * 新快照也搬运 scrollback → 用完整 vt_equal 核对 */
-        CHECK(wait_for(o, &r, sess, peer_synced, &cm, 10000));
+        /* Recovery must not depend on later terminal output or the 10s
+         * broadcast. A request within the 2s rate window stays scheduled. */
+        int synced = wait_for(o, &r, sess, peer_synced, &cm, 3500);
+        if (!synced)
+            vt_equal(hb_share_peer_vt(m), ov, 1);
+        CHECK(synced);
     }
 
     /* 降级 → member 输入此后被拒 */

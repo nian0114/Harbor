@@ -755,9 +755,14 @@ static void own_snap_cb(hb_session *s, void *ud)
             own_send(o, HB_FR_SNAPSHOT, 0, o->k_out, pl, pl_len);
         for (i = 0; i < o->nparts; i++) {
             part *p = &o->parts[i];
+            if (bcast && p->perm >= 0 && !p->left) {
+                p->last_snap_ms = now;
+                p->want_snap = false;
+            }
             if (p->id < 64 && (tos & (1ULL << p->id))) {
                 own_send(o, HB_FR_SNAPSHOT, p->id, o->k_out, pl, pl_len);
                 p->last_snap_ms = now;
+                p->want_snap = false;
             }
         }
     }
@@ -1201,6 +1206,11 @@ int64_t hb_share_owner_next_ms(hb_share_owner *o)
         if (p->pg == 1 &&
             (nx < 0 || p->pg_deadline < nx))
             nx = p->pg_deadline;
+        if (p->want_snap && p->perm >= 0 && !p->left) {
+            int64_t due = p->last_snap_ms + SNAP_REQ_RATE_MS;
+            if (nx < 0 || due < nx)
+                nx = due;
+        }
     }
     pthread_mutex_unlock(&o->mu);
     return nx;
@@ -1218,6 +1228,11 @@ void hb_share_owner_tick(hb_share_owner *o)
         if (p->pg == 1 && p->pg_deadline <= now) {
             p->pg = 0;            /* 先标记，避免重入再计一次 */
             own_pake_fail(o, p);
+        }
+        if (p->want_snap && p->perm >= 0 && !p->left &&
+            p->last_snap_ms + SNAP_REQ_RATE_MS <= now) {
+            p->want_snap = false;
+            own_want_snap_locked(o, p->id);
         }
     }
     if (o->next_bcast >= 0 && o->next_bcast <= now) {
@@ -1364,10 +1379,16 @@ static void own_frame(hb_share_owner *o, const uint8_t *data, size_t n)
         }
         if (pt) {
             sodium_free(pt);
-            /* 限流：每参与者 2 s 至多一次定向快照 */
-            if (p->perm >= 0 &&
-                hb_now_ms() - p->last_snap_ms >= SNAP_REQ_RATE_MS)
-                own_want_snap_locked(o, p->id);
+            /* Coalesce a rate-limited request instead of losing it: the
+             * terminal may stay silent after the DELTA that exposed a gap. */
+            if (p->perm >= 0) {
+                if (hb_now_ms() - p->last_snap_ms >= SNAP_REQ_RATE_MS) {
+                    p->want_snap = false;
+                    own_want_snap_locked(o, p->id);
+                } else {
+                    p->want_snap = true;
+                }
+            }
         }
         break;
     case HB_FR_INPUT:
