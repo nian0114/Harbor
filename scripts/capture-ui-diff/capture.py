@@ -44,24 +44,52 @@ PROTOTYPE_BLOCKED = {
 
 
 def read_matrix(path):
-    matrix = path.read_text(encoding="utf-8").split("## 截图矩阵表\n", 1)[-1]
+    parts = path.read_text(encoding="utf-8").split("## 截图矩阵表\n", 1)
+    if len(parts) != 2:
+        raise ValueError(f"{path}: missing screenshot matrix section")
+    matrix = parts[1]
     rows = []
     details = {}
     for line in matrix.splitlines():
-        if not re.match(r"^\| SM-\d+ ", line):
+        if not line.lstrip().startswith("| SM-"):
             continue
         cells = re.split(r"\s+\|\s+", line.strip().strip("|").strip())
         if len(cells) != 5:
             raise ValueError(f"{path}: malformed screenshot matrix row: {line}")
         key, title = cells[0].split(" ", 1)
+        if not re.fullmatch(r"SM-(?:\d{2,}|[A-Z][A-Z0-9]*-\d+)", key) or not title.strip():
+            raise ValueError(f"{path}: invalid scene ID or title: {cells[0]}")
+        if key in details:
+            raise ValueError(f"{path}: duplicate screenshot scene ID: {key}")
         rows.append((key, title, cells[1]))
         details[key] = {"baseline_viewport": cells[2], "theme": cells[3], "source": cells[4]}
-    expected = [f"SM-{n:02d}" for n in range(1, 136)]
-    if len(rows) in (159,191):
-        expected = [f"SM-{n:02d}" for n in range(1,len(rows)+1)]
-    if [row[0] for row in rows] != expected:
-        raise ValueError(f"{path}: expected an ordered SM-01–135, SM-01–159 or SM-01–191 matrix")
+    if not rows:
+        raise ValueError(f"{path}: empty screenshot matrix")
+    # Legacy releases published a complete numeric range. New baselines retain
+    # only applicable legacy rows and add independent N/V4 namespaces.
+    if all(re.fullmatch(r"SM-\d+", key) for key, _, _ in rows):
+        maximum = max(int(key[3:]) for key, _, _ in rows)
+        expected = [f"SM-{n:02d}" for n in range(1, maximum+1)]
+        if maximum not in (135, 159, 191) or [row[0] for row in rows] != expected:
+            raise ValueError(f"{path}: expected an ordered legacy SM-01–135, SM-01–159 or SM-01–191 matrix")
     return {key: {"title": title.strip(), "trigger": trigger.strip(), **details[key]} for key, title, trigger in rows}
+
+
+def recipe_number(scene_id):
+    if re.fullmatch(r"SM-\d+", scene_id):
+        number = int(scene_id[3:])
+        if 1 <= number <= 191 and scene_id == f"SM-{number:02d}":
+            return number
+    raise Blocked("missing_capture_recipe: 该场景尚无独立且已核验的截图驱动配方；不得复用同尾号的旧场景")
+
+
+def planned_result(scene_id, target):
+    try:
+        number = recipe_number(scene_id)
+        reason = PROTOTYPE_BLOCKED.get(number) if target == "proto" else app_blocker(number, target)
+        return {"status": "blocked", "reason": reason or "not_attempted: 已登记驱动配方，尚未执行截图"}
+    except Blocked as error:
+        return {"status": "blocked", "reason": str(error)}
 
 
 def png_size(path):
@@ -621,6 +649,7 @@ def main():
     parser.add_argument("target", choices=("all", "proto", "app"))
     parser.add_argument("ids", nargs="*", metavar="SM-ID")
     parser.add_argument("--foreground", action="store_true", help="show Chrome and activate the isolated macOS APP")
+    parser.add_argument("--prepare-only", action="store_true", help="inventory every requested scene without launching GUI or changing existing screenshots")
     parser.add_argument("--baseline", type=Path, default=ROOT / "docs/dev/ui-baseline.md")
     parser.add_argument("--out", type=Path, default=ROOT / ".shots")
     parser.add_argument("--app", type=Path, help="path to the native debug executable or macOS .app bundle")
@@ -650,11 +679,18 @@ def main():
         baseline_sha = hashlib.sha256(args.baseline.read_bytes()).hexdigest()
         scenes = previous.get("scenes", {}) if previous.get("baseline_sha256") == baseline_sha else {}
         for key, entry in matrix.items():
-            entry.update({target: result for target, result in scenes.get(key, {}).items()
-                          if target in ("proto", "macos", "linux")})
+            for target, result in scenes.get(key, {}).items():
+                if target in ("proto", "macos", "linux"):
+                    retained = dict(result)
+                    if retained.get("status") == "captured":
+                        retained.setdefault("git_revision", previous.get("git_revision"))
+                    entry[target] = retained
+        revision = run(["git", "rev-parse", "HEAD"])
         targets = ["proto", PLATFORM] if args.target == "all" else ["proto" if args.target == "proto" else PLATFORM]
         startup_errors = {}
-        if "proto" in targets:
+        requested = [key for key in matrix if not args.ids or key in args.ids]
+        legacy_requested = bool(set(requested) & {f"SM-{n:02d}" for n in range(1, 192)})
+        if "proto" in targets and legacy_requested and not args.prepare_only:
             try:
                 prototype = Prototype(stack, args.chrome, args.prototype_mode, args.foreground)
             except Exception as error:
@@ -665,7 +701,8 @@ def main():
                         break
                 startup_errors["proto"] = lines[0] if lines else type(error).__name__
 
-        def capture(n, output, data):
+        def capture(scene_id, output, data):
+            n = recipe_number(scene_id)
             if target == "proto":
                 if n in PROTOTYPE_BLOCKED:
                     raise Blocked(PROTOTYPE_BLOCKED[n])
@@ -690,28 +727,40 @@ def main():
         for key, scene in matrix.items():
             if not args.ids or key in args.ids:
                 for target in targets:
-                    scene[target] = {"status": "blocked", "reason": "run_incomplete: 本次尚未执行完成"}
+                    if args.prepare_only:
+                        scene.setdefault(target, planned_result(key, target))
+                    else:
+                        scene[target] = {"status": "blocked", "reason": "run_incomplete: 本次尚未执行完成"}
         def persist():
             pending = manifest.with_suffix(".tmp")
             pending.write_text(json.dumps({"schema_version": 1,
                 "baseline": str(args.baseline),
                 "baseline_sha256": hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
                 "viewport": list(SIZE), "foreground": args.foreground,
+                "prepare_only": args.prepare_only,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
-                "git_revision": run(["git", "rev-parse", "HEAD"]),
+                "git_revision": revision,
                 "scenes": matrix}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             pending.replace(manifest)
             write_blocked(out, matrix)
         persist()
         summary = Counter()
+        if args.prepare_only:
+            for key in requested:
+                for target in targets:
+                    summary[target, matrix[key][target]["status"]] += 1
+            for (target, status), count in summary.items():
+                print(f"{target}: {count} {status} (inventory only; no GUI launched)")
+            return int(any(status == "blocked" for _, status in summary))
         for key, scene in matrix.items():
             if args.ids and key not in args.ids:
                 continue
             for target in targets:
                 path = out / target / f"{key}.png"
                 path.parent.mkdir(exist_ok=True)
-                result = capture_one(int(key[3:]), path, capture)
+                result = capture_one(key, path, capture)
                 result["attempted_at"] = datetime.now(timezone.utc).isoformat()
+                result["git_revision"] = revision
                 scene[target] = result
                 summary[target, result["status"]] += 1
                 print(f"{key} {target} {result['status']} {result.get('reason', '')}", flush=True)

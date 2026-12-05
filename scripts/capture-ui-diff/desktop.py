@@ -7,9 +7,19 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from capture import read_matrix
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+
+
+def request_ids(job, matrix):
+    if not isinstance(job, dict) or set(job) - {'ids'}:
+        raise ValueError('Job must contain only the ids field')
+    ids = job.get('ids', [])
+    if not isinstance(ids, list) or any(not isinstance(value, str) or value not in matrix for value in ids):
+        raise ValueError('Invalid scene IDs for the selected baseline')
+    return ids
 
 
 def main():
@@ -28,6 +38,10 @@ def main():
     binary=args.app/'Contents/MacOS/Harbor' if args.app.suffix=='.app' else args.app
     if not binary.is_file():
         parser.error('APP path must be a Harbor executable or .app bundle: '+str(args.app))
+    try:
+        matrix = read_matrix(args.baseline)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     control = args.out.resolve() / 'control'
     control.mkdir(parents=True, exist_ok=True)
     runner_lock = (control / '.desktop.lock').open('a')
@@ -49,13 +63,7 @@ def main():
                 result_path = request.with_name(request.stem.replace('request-', 'result-') + '.json')
                 try:
                     job = json.loads(running.read_text())
-                    if not isinstance(job, dict):
-                        raise ValueError('Job must be an object containing scene IDs')
-                    ids = job.get('ids', [])
-                    if not isinstance(ids, list) or any(not isinstance(x, str) or x not in {f'SM-{i:02d}' for i in range(1,160)} for x in ids):
-                        raise ValueError('Invalid scene IDs')
-                    if set(job) - {'ids'}:
-                        raise ValueError('Only the ids field is supported')
+                    ids = request_ids(job, matrix)
                     command = [sys.executable, str(HERE / 'capture.py'), 'app', '--foreground',
                                '--app', str(args.app), '--out', str(args.out), '--baseline', str(args.baseline), *ids]
                     with result_path.with_suffix('.log').open('w') as log:
