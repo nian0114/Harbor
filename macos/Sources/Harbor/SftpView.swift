@@ -2197,6 +2197,13 @@ final class OpenCtx {
 
 /// 双栏 + 传输队列 dock（对齐 linux HbSftpView）。
 final class SftpView: NSView {
+    private static let transferNameFont: NSFont = {
+        let base = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .semibold)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String):
+                [NSNumber(value: 0x77676874): 600]])
+        return NSFont(descriptor: descriptor, size: 12.5) ?? base
+    }()
     unowned var tab: SFTPTab?
     var panes: [SftpPane] = []
     private(set) var xers: [Xfer] = []
@@ -2672,7 +2679,7 @@ final class SftpView: NSView {
         let nm = InheritingTextField(labelWithString: x.name)
         nm.hbText = "inherit"
         nm.lineBreakMode = .byTruncatingTail
-        nm.font = .monospacedSystemFont(ofSize: 12.5, weight: .semibold)
+        nm.font = Self.transferNameFont
         nm.translatesAutoresizingMaskIntoConstraints = false
         nm.widthAnchor.constraint(equalToConstant: 150).isActive = true
         nm.toolTip = x.name
