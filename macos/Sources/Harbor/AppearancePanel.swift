@@ -316,10 +316,11 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         // faint in real shells, rather than an alias for the theme's dim role.
         let dim = terminal.theme.dim
         let dimSGR = "\u{1b}[38;2;\(Int((dim.r*255).rounded()));\(Int((dim.g*255).rounded()));\(Int((dim.b*255).rounded()))m"
-        let sample = dimSGR + "Welcome to Ubuntu 24.04.4 LTS\u{1b}[0m\r\n"
+        let sample = dimSGR + "Welcome to Ubuntu 24.04.4 LTS (GNU/Linux 7.0.0 x86_64)\u{1b}[0m\r\n"
             + "\u{1b}[32mnian@10.88.2.11:~$ \u{1b}[97mai-task\u{1b}[0m\r\n"
-            + dimSGR + "⠸ Applying edits to src/server.c …\u{1b}[0m\r\n"
-            + "\u{1b}[32m✔ Task completed — 3 files changed, tests green.\u{1b}[0m\r\n"
+            + "projects/  deploy/  src/server.c  docker-compose.yml\r\n"
+            + dimSGR + "⠸ Applying edits to src/server.c · 128 tests passed\u{1b}[0m\r\n"
+            + "\u{1b}[32m✔ Task completed — 3 files changed, tests green. (6.1s)\u{1b}[0m\r\n"
             + "Unicode: \u{4e2d}\u{6587} / \u{65e5}\u{672c}\u{8a9e} / \u{d55c}\u{ad6d}\u{c5b4} / e\u{301} 🙂\r\n"
             + "\u{1b}[32mnian@10.88.2.11:~$ \u{1b}[0m\u{1b}[1 q"
         sample.withCString { hb_vt_feed(vt, $0, sample.utf8.count) }
