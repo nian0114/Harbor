@@ -134,8 +134,31 @@ func vWrappedLabel(_ text: String, font: NSFont, token: String,
     return label
 }
 
+private final class PanelSubtitleLabel: VWrappingLabel {
+    private var updating = false
+    override var stringValue: String { didSet { refresh() } }
+    init(_ text: String) {
+        super.init(frame: .zero)
+        isEditable = false; isSelectable = false; isBordered = false; drawsBackground = false
+        maximumNumberOfLines = 0; lineBreakMode = .byWordWrapping
+        usesGrayscaleText = true; usesRoundedTextBaseline = true
+        hbText = "text3"; setAccessibilityIdentifier("panel-subtitle")
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        stringValue = text; refresh()
+    }
+    required init?(coder: NSCoder) { nil }
+    private func refresh() {
+        guard !updating else { return }
+        updating = true
+        let base = NSFont.systemFont(ofSize: 12)
+        font = base
+        attributedStringValue = vSystemText(stringValue, font: base,
+            fallbackFont: NSFont(name: "PingFangSC-Regular", size: 12) ?? base, lineHeight: 18)
+        invalidateIntrinsicContentSize(); needsDisplay = true
+        updating = false
+    }
+}
+
 func vPanelSubtitle(_ text: String) -> NSTextField {
-    let label = vWrappedLabel(text, font: .systemFont(ofSize: 12), token: "text3", lineHeight: 18)
-    label.setAccessibilityIdentifier("panel-subtitle")
-    return label
+    PanelSubtitleLabel(text)
 }
