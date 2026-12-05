@@ -665,10 +665,11 @@ final class ShareService {
     }
 
     /// guest：完整 link + 6 位配对码。
+    @discardableResult
     func joinGuest(_ link: String, _ code: String,
-                   _ cb: ((PeerCtx?, String?) -> Void)?) {
+                   _ cb: ((PeerCtx?, String?) -> Void)?) -> PeerCtx? {
         guard !link.isEmpty, !code.isEmpty else {
-            cb?(nil, L("需要链接和配对码")); return
+            cb?(nil, L("需要链接和配对码")); return nil
         }
         var err = HB_OK
         var engOpt: OpaquePointer?
@@ -678,7 +679,7 @@ final class ShareService {
             }
         }
         guard let eng = engOpt else {
-            cb?(nil, L("链接或配对码无效")); return
+            cb?(nil, L("链接或配对码无效")); return nil
         }
         let sid = hb_share_peer_share_id(eng).map {
             String(cString: $0) } ?? ""
@@ -688,6 +689,7 @@ final class ShareService {
             String(cString: $0) }
         if server == nil { server = account.server() }
         peerConnect(c, server)
+        return c
     }
 
     private func peerConnect(_ c: PeerCtx, _ server: String?) {
@@ -863,6 +865,7 @@ final class ShareService {
 
     /// viewer/tab 关闭时归还：close + free。
     func releasePeer(_ c: PeerCtx) {
+        c.cb = nil
         closePeer(c)
         peers.removeAll { $0 === c }
         peerCtxFree(c)
