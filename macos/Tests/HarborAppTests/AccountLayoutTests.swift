@@ -23,19 +23,19 @@ final class AccountLayoutTests: XCTestCase {
         let name = String(repeating: "Long device ", count: 15)
         let json = try JSONSerialization.data(withJSONObject: ["devices": [
             ["id":"one", "name":name, "platform":"macos", "current":true],
-            ["id":"two", "name":name, "platform":"android", "last_seen":1760000000000]]])
+            ["id":"two", "name":"生产设备 · "+name, "platform":"android", "last_seen":1760000000000]]])
         let devices = SyncKit.parseDevices(String(decoding: json, as: UTF8.self))
         var calls = 0
         for device in devices {
             let row = AccountDeviceRow(device: device, last: false) { calls += 1 }
             for width: CGFloat in [560,280] {
-                row.frame = NSRect(x:0,y:0,width:width,height:55); row.layoutSubtreeIfNeeded()
-                XCTAssertEqual(row.icon.frame.size, NSSize(width:19,height:19))
+                row.frame = NSRect(x:0,y:0,width:width,height:row.intrinsicContentSize.height); row.layoutSubtreeIfNeeded()
+                XCTAssertEqual(row.icon.frame.size, NSSize(width:20,height:20))
                 let nameFrame = row.nameLabel.alignmentRect(forFrame: row.nameLabel.frame)
                 XCTAssertEqual(nameFrame.minX-row.icon.frame.maxX,11,accuracy:0.5)
                 XCTAssertEqual(row.nameLabel.font?.pointSize,13)
                 XCTAssertEqual(row.detailLabel.font?.pointSize,11.5)
-                XCTAssertEqual(row.nameLabel.toolTip,name)
+                XCTAssertEqual(row.nameLabel.toolTip,device.name)
                 if let tag = row.currentTag { XCTAssertGreaterThanOrEqual(tag.frame.minX-nameFrame.maxX,5.5) }
                 if let button = row.revoke {
                     XCTAssertEqual(button.frame.maxX,width,accuracy:0.5)
