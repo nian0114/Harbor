@@ -342,8 +342,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
         if isDesktop {
             buildDesktopSections()
-            remoteEditor.setVNC(selProto == "vnc")
-            field("",remoteEditor,h:remoteEditor.requiredHeight)
+            remoteEditor.setVNC(selProto == "vnc", notifyResize: false)
+            field("",remoteEditor,h:remoteEditor.prepareLayout(width: contentW - pad * 2))
         } else if !isLocal {
             buildSshSections()
         }
