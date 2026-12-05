@@ -4,6 +4,26 @@ import XCTest
 @testable import Harbor
 
 final class TerminalPreferencesTests: XCTestCase {
+    func testMissingMenloChoosesAnAvailableNamedFallbackBeforeTheGenericFont() throws {
+        let monaco = try XCTUnwrap(NSFont(name:"Courier",size:17))
+        let later = try XCTUnwrap(NSFont(name:"Courier New",size:17))
+        let registry = ["Monaco":monaco,"Consolas":later]
+        let resolved = TerminalPreferences.resolvedFont("Menlo",size:17) { name,size in
+            XCTAssertEqual(size,17); return registry[name]
+        }
+        XCTAssertEqual(resolved.fontName,monaco.fontName)
+        XCTAssertEqual(resolved.pointSize,17)
+    }
+    func testMissingFiraUsesAvailableSFMonoWithoutChangingTheSavedFontChoice() throws {
+        let available = try XCTUnwrap(NSFont(name:"Courier",size:19))
+        let stored = ["font_family":"Fira Code","font_size":"19"]
+        let preferences = TerminalPreferences { stored[$0] }
+        let resolved = TerminalPreferences.resolvedFont(preferences.fontName,size:preferences.fontSize) { name,size in
+            name == "SF Mono" && size == 19 ? available : nil
+        }
+        XCTAssertEqual(resolved.fontName,available.fontName)
+        XCTAssertEqual(preferences.fontName,"Fira Code")
+    }
     func testDefaultsAndInvalidValuesUseThirteenAndOnePointFive() {
         for stored in [[:], ["font_size":"nan", "line_height":"-1"]] {
             let preferences = TerminalPreferences { stored[$0] }

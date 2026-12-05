@@ -13,21 +13,37 @@ struct TerminalPreferences {
     let fontSize: CGFloat
     let lineHeight: CGFloat
 
-    static func resolvedFont(_ name: String, size: CGFloat) -> NSFont {
-        let system = NSFont.userFixedPitchFont(ofSize:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)
+    static func resolvedFont(_ name: String, size: CGFloat,
+                             lookup: (String, CGFloat) -> NSFont? = { NSFont(name: $0, size: $1) }) -> NSFont {
+        let preferredSystem = NSFont.userFixedPitchFont(ofSize:size)
+        let system = preferredSystem ?? .monospacedSystemFont(ofSize:size,weight:.regular)
         if name == systemFont { return system }
         if name == "SF Mono" {
             // This is the named prototype font stack, not AppKit's private
             // UI monospace. Resolve it once for the terminal and all previews
             // so a missing optional font does not silently change cell pitch.
-            return NSFont(name: "SFMono-Regular", size: size)
-                ?? NSFont(name: "SF Mono", size: size)
-                ?? NSFont(name: "JetBrainsMono-Regular", size: size)
-                ?? NSFont(name: "JetBrains Mono", size: size)
-                ?? NSFont(name: "Menlo", size: size)
+            return lookup("SFMono-Regular", size)
+                ?? lookup("SF Mono", size)
+                ?? lookup("JetBrainsMono-Regular", size)
+                ?? lookup("JetBrains Mono", size)
+                ?? lookup("Menlo", size)
                 ?? system
         }
-        return NSFont(name:name,size:size) ?? system
+        if name == "Menlo" {
+            for candidate in ["Menlo", "Monaco", "CascadiaMono-Regular", "Cascadia Mono", "Consolas"] {
+                if let font = lookup(candidate, size) { return font }
+            }
+            return system
+        }
+        if name == "Fira Code" {
+            for candidate in ["FiraCode-Regular", "Fira Code", "SFMono-Regular", "SF Mono"] {
+                if let font = lookup(candidate, size) { return font }
+            }
+            // CSS ui-monospace precedes Menlo in this named stack. Preserve
+            // that native generic role without changing the stored choice.
+            return preferredSystem ?? lookup("Menlo", size) ?? system
+        }
+        return lookup(name, size) ?? system
     }
 
     init(setting: (String) -> String?) {
