@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 import HarborKit
 import XCTest
 @testable import Harbor
@@ -19,6 +20,21 @@ final class WatchDialogStateTests: XCTestCase {
     private func close(_ parent: NSWindow, _ modal: HModal) {
         if let child = modal.window?.attachedSheet?.contentView as? HModal { child.dismiss(false) }
         modal.dismiss(false); parent.close()
+    }
+    func testSSHMonitorUsesHostIdentityAfterTheTerminalTitleChanges() throws {
+        var host = HostRec(id:""); host.name="Monitored host"; host.address="192.0.2.10"
+        let object = try XCTUnwrap(HostStore().apply(host))
+        let id = String(cString:hb_obj_id(object)); defer { Vault.shared.delete(id) }
+        let leaf = SSHTab(hostId:id,quickTarget:nil,window:nil,title:host.label)
+        let parent = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
+        parent.isReleasedWhenClosed=false; parent.contentView=leaf.view
+        leaf.title="vim /tmp/task"
+        WatchDialog.present(leaf:leaf)
+        let modal = try XCTUnwrap(parent.attachedSheet?.contentView as? HModal)
+        defer { leaf.kill(); close(parent,modal) }
+        let title = try XCTUnwrap(descendants(modal.headRow).compactMap { $0 as? NSTextField }.first)
+        XCTAssertEqual(title.stringValue,L("会话监控 · ")+host.name)
+        XCTAssertNil(leaf.session)
     }
     func testEverySwitchUpdatesOnlyItsActualSessionFlagAndDoesNotRewriteDefaults() throws {
         let defaultSSH = WatchSettings.bool_("watch_default_ssh", true)

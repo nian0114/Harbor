@@ -545,9 +545,13 @@ final class SSHTab: TermTab, ConnDelegate {
         conn.shareHost.isEmpty ? title
             : "ssh \(conn.sshUser)@\(conn.shareHost)"
     }
+    var hostDisplayName: String {
+        let host=onboarding?.host ?? flowHost
+        return host?.label ?? (conn.shareHost.isEmpty ? connectionTitle : conn.shareHost)
+    }
     override var wsHeadTitle: String {
         let host=onboarding?.host ?? flowHost
-        let name=host?.label ?? (conn.shareHost.isEmpty ? connectionTitle : conn.shareHost)
+        let name=hostDisplayName
         let user=conn.sshUser.isEmpty ? host?.user ?? "" : conn.sshUser
         // root is the prototype's display placeholder, not a login default.
         return "\(name) · ssh, \(user.isEmpty ? "root" : user)"
