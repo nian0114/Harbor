@@ -114,8 +114,9 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         autoSw.setAccessibilityIdentifier("fwdf-auto")
         autoSw.setAccessibilityLabel(L("随主机连接自动启动"))
         autoSw.toolTip = L("该 SSH 主机连上时自动拉起此规则")
-        let autoRow = NSStackView(views: [autoLabel, NSView(), autoSw])
+        let autoRow = NSStackView(views: [autoLabel, autoSw])
         autoRow.orientation = .horizontal
+        autoRow.distribution = .fill
         autoRow.alignment = .centerY
         autoRow.spacing = 10
         autoSw.widthAnchor.constraint(equalToConstant: 38).isActive = true
