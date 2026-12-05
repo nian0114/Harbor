@@ -1,0 +1,82 @@
+"""Source-equivalent published scenes retain their IDs and driver provenance."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+import capture
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+
+class SceneBindingTests(unittest.TestCase):
+    def test_only_explicit_contracts_can_use_a_shared_driver(self):
+        for key, expected in [('SM-N-001', 4), ('SM-N-002', 5), ('SM-N-008', 38)]:
+            scene = dict(capture.SCENE_BINDINGS[key])
+            self.assertEqual(capture.recipe_number(key, scene, 'macos'), expected)
+            result = capture.planned_result(key, 'macos', scene)
+            self.assertTrue(result['reason'].startswith('not_attempted:'))
+            self.assertEqual(result['recipe_binding']['driver_scene_id'], f'SM-{expected:02d}')
+            for field in ['title', 'trigger', 'baseline_viewport', 'theme']:
+                changed = dict(scene, **{field: 'changed contract'})
+                self.assertIn('capture_recipe_baseline_mismatch', capture.planned_result(key, 'macos', changed)['reason'])
+        self.assertFalse(capture.has_recipe('SM-N-006', {}, 'macos'))
+
+    def test_other_platform_does_not_inherit_a_macos_binding(self):
+        key = 'SM-N-008'
+        self.assertIn('recipe_platform_unverified', capture.planned_result(key, 'linux', capture.SCENE_BINDINGS[key])['reason'])
+
+    @unittest.skipIf(Image is None, 'Pillow is needed for the mock transport PNG')
+    def test_dispatch_initializes_browser_and_keeps_published_png_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, output, app = root / 'baseline.md', root / 'shots', root / 'Harbor'
+            key = 'SM-N-008'
+            scene = capture.SCENE_BINDINGS[key]
+            baseline.write_text('## 截图矩阵表\n| ' + ' | '.join([
+                key + ' ' + scene['title'], scene['trigger'], scene['baseline_viewport'], scene['theme'], 'prototype/app.js']) + ' |\n')
+            app.write_text('mock executable, never launched'); app.chmod(0o700)
+            (output / 'proto').mkdir(parents=True)
+            old = output / 'proto/SM-38.png'
+            old.write_bytes(b'old evidence')
+            old_sha = hashlib.sha256(old.read_bytes()).hexdigest()
+
+            def proto(number, destination):
+                self.assertEqual(number, 38)
+                Image.new('RGB', (1400, 900), 'white').save(destination)
+                return {'transport': 'mock CDP for dispatcher regression only'}
+
+            def native(number, binary, data, destination, foreground):
+                self.assertEqual(number, 38)
+                self.assertEqual(binary, app.resolve())
+                Image.new('RGB', (1400, 900), 'black').save(destination)
+                return {'transport': 'mock native transport for dispatcher regression only'}
+
+            browser = Mock(); browser.capture.side_effect = proto
+            argv = ['capture.py', 'all', '--baseline', str(baseline), '--out', str(output), '--app', str(app)]
+            with patch.object(sys, 'argv', argv), patch.object(capture, 'PLATFORM', 'macos'), \
+                    patch.object(capture, 'Prototype', return_value=browser) as factory, \
+                    patch.object(capture, 'capture_mac', side_effect=native):
+                self.assertEqual(capture.main(), 0)
+                factory.assert_called_once()
+            self.assertEqual(hashlib.sha256(old.read_bytes()).hexdigest(), old_sha)
+            scenes = json.loads((output / 'manifest.json').read_text())['scenes']
+            self.assertEqual(list(scenes), [key])
+            for target in ['proto', 'macos']:
+                result = scenes[key][target]
+                self.assertEqual(result['status'], 'captured')
+                self.assertEqual(result['path'], f'{target}/{key}.png')
+                self.assertEqual(result['recipe_binding']['scene_id'], key)
+                self.assertEqual(result['recipe_binding']['driver_scene_id'], 'SM-38')
+
+
+if __name__ == '__main__':
+    unittest.main()

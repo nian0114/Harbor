@@ -42,6 +42,18 @@ PROTOTYPE_BLOCKED = {
     119: "Android 原型终端辅助键条没有 Snippets、主题和 Autocomplete 入口",
 }
 
+# Explicit desktop-state equivalence, reviewed against the published triggers.
+# These IDs do not inherit a recipe from their numeric suffix. Keep the whole
+# contract so a later baseline edit cannot silently reuse a different state.
+SCENE_BINDINGS = {
+    "SM-N-001": {"driver": 4, "title": "Hosts初始网格", "trigger": "双桌面：刷新→Vault→Hosts",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-002": {"driver": 5, "title": "Hosts列表", "trigger": "双桌面：Hosts→列表图标",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-008": {"driver": 38, "title": "Keychain正常", "trigger": "全端：Vault→Keychain / Android凭据",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+}
+
 
 def read_matrix(path):
     parts = path.read_text(encoding="utf-8").split("## 截图矩阵表\n", 1)
@@ -75,12 +87,36 @@ def read_matrix(path):
     return {key: {"title": title.strip(), "trigger": trigger.strip(), **details[key]} for key, title, trigger in rows}
 
 
-def recipe_number(scene_id):
+def recipe_number(scene_id, scene=None, target=None):
+    if scene_id in SCENE_BINDINGS:
+        binding = SCENE_BINDINGS[scene_id]
+        if target not in (None, "macos", "proto-mac"):
+            raise Blocked("recipe_platform_unverified: 本轮绑定只核对macOS，另一平台仍待接入")
+        if scene is not None and any(scene.get(key) != binding[key]
+                                     for key in ("title", "trigger", "baseline_viewport", "theme")):
+            raise Blocked("capture_recipe_baseline_mismatch: 场景标题、触发路径、视口或主题已变化，需重新核对配方绑定")
+        return binding["driver"]
     if re.fullmatch(r"SM-\d+", scene_id):
         number = int(scene_id[3:])
         if 1 <= number <= 191 and scene_id == f"SM-{number:02d}":
             return number
     raise Blocked("missing_capture_recipe: 该场景尚无独立且已核验的截图驱动配方；不得复用同尾号的旧场景")
+
+
+def has_recipe(scene_id, scene, target):
+    try:
+        recipe_number(scene_id, scene, target)
+        return True
+    except Blocked:
+        return False
+
+
+def recipe_provenance(scene_id, result):
+    if scene_id not in SCENE_BINDINGS:
+        return result
+    return {**result, "recipe_binding": {"scene_id": scene_id,
+            "driver_scene_id": f"SM-{SCENE_BINDINGS[scene_id]['driver']:02d}",
+            "basis": "explicit desktop page-state equivalence; visual audit remains separate"}}
 
 
 def mac_scope_blocker(scene_id, scene):
@@ -102,9 +138,9 @@ def planned_result(scene_id, target, scene=None, prototype_mode="mac"):
         if target == "macos" or target == "proto" and prototype_mode == "mac":
             if reason := mac_scope_blocker(scene_id, scene):
                 return {"status": "blocked", "reason": reason}
-        number = recipe_number(scene_id)
+        number = recipe_number(scene_id, scene, "proto-" + prototype_mode if target == "proto" else target)
         reason = PROTOTYPE_BLOCKED.get(number) if target == "proto" else app_blocker(number, target)
-        return {"status": "blocked", "reason": reason or "not_attempted: 已登记驱动配方，尚未执行截图"}
+        return recipe_provenance(scene_id, {"status": "blocked", "reason": reason or "not_attempted: 已登记驱动配方，尚未执行截图"})
     except Blocked as error:
         return {"status": "blocked", "reason": str(error)}
 
@@ -706,8 +742,8 @@ def main():
         targets = ["proto", PLATFORM] if args.target == "all" else ["proto" if args.target == "proto" else PLATFORM]
         startup_errors = {}
         requested = [key for key in matrix if not args.ids or key in args.ids]
-        legacy_requested = bool(set(requested) & {f"SM-{n:02d}" for n in range(1, 192)})
-        if "proto" in targets and legacy_requested and not args.prepare_only:
+        prototype_requested = any(has_recipe(key, matrix[key], "proto-" + args.prototype_mode) for key in requested)
+        if "proto" in targets and prototype_requested and not args.prepare_only:
             try:
                 prototype = Prototype(stack, args.chrome, args.prototype_mode, args.foreground)
             except Exception as error:
@@ -722,7 +758,7 @@ def main():
             if target == "macos" or target == "proto" and args.prototype_mode == "mac":
                 if reason := mac_scope_blocker(scene_id, matrix[scene_id]):
                     raise Blocked(reason)
-            n = recipe_number(scene_id)
+            n = recipe_number(scene_id, matrix[scene_id], "proto-" + args.prototype_mode if target == "proto" else target)
             if target == "proto":
                 if n in PROTOTYPE_BLOCKED:
                     raise Blocked(PROTOTYPE_BLOCKED[n])
@@ -781,7 +817,7 @@ def main():
             for target in targets:
                 path = out / target / f"{key}.png"
                 path.parent.mkdir(exist_ok=True)
-                result = capture_one(key, path, capture)
+                result = recipe_provenance(key, capture_one(key, path, capture))
                 result["attempted_at"] = datetime.now(timezone.utc).isoformat()
                 result["git_revision"] = revision
                 scene[target] = result
