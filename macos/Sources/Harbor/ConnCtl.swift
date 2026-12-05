@@ -634,8 +634,6 @@ final class ConnCtl {
             return
         }
         let m = HModal(title: title, icon: "key", width: 440)
-        let lbl = makeFormLabel(isPass ? L("私钥口令") : L("密码"))
-        m.addBody(lbl)
 
         let f = NSSecureTextField()
         f.isBordered = false
@@ -646,7 +644,7 @@ final class ConnCtl {
         f.translatesAutoresizingMaskIntoConstraints = false
         f.setAccessibilityIdentifier("prompt-secret")
         let box = formField(f)
-        m.addBody(box)
+        m.addBody(formLabeledGroup(isPass ? L("私钥口令") : L("密码"), input: box))
 
         let remRow = NSStackView()
         remRow.orientation = .horizontal; remRow.spacing = 8; remRow.alignment = .centerY

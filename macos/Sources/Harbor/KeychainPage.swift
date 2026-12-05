@@ -184,21 +184,15 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     @objc private func genKey() {
         let m = HModal(title: L("新建密钥"), icon: "key")
         func box(_ control: NSControl) -> NSView { formField(control) }
-        func lbl(_ s: String) -> NSTextField {
-            makeFormLabel(s)
-        }
-        m.addBody(lbl(L("名称")))
         let name = NSTextField()
         name.isBordered = false; name.drawsBackground = false; name.focusRingType = .none
         name.font = .systemFont(ofSize: 13); name.hbText = "text"
         name.stringValue = "id_ed25519_new"
         name.setAccessibilityIdentifier("kgen-name")
-        m.addBody(box(name))
+        m.addBody(formLabeledGroup(L("名称"), input: box(name)))
 
         let row = NSStackView()
-        row.orientation = .horizontal; row.spacing = 12; row.distribution = .fillEqually
-        let c1 = VFlippedStack(); c1.orientation = .vertical; c1.alignment = .leading; c1.spacing = 5
-        let c2 = VFlippedStack(); c2.orientation = .vertical; c2.alignment = .leading; c2.spacing = 5
+        row.orientation = .horizontal; row.alignment = .top; row.spacing = 12; row.distribution = .fillEqually
         let type = NSPopUpButton()
         type.isBordered = false; type.font = .systemFont(ofSize: 13)
         type.addItems(withTitles: ["ED25519", "ECDSA P-256", "RSA 3072", "RSA 4096",
@@ -209,18 +203,14 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         type.item(at: 4)?.isEnabled = false
         type.item(at: 4)?.toolTip = L("当前版本不支持生成 FIDO2 密钥。")
         type.setAccessibilityIdentifier("kgen-type")
-        let tb = box(type)
-        c1.addArrangedSubview(lbl(L("算法"))); c1.addArrangedSubview(tb)
-        tb.widthAnchor.constraint(equalTo: c1.widthAnchor).isActive = true
+        let c1 = formLabeledGroup(L("算法"), input: box(type))
 
         let pp = NSSecureTextField()
         pp.isBordered = false; pp.drawsBackground = false; pp.focusRingType = .none
         pp.font = .systemFont(ofSize: 13); pp.hbText = "text"
         pp.placeholderString = L("可选")
         pp.setAccessibilityIdentifier("kgen-pass")
-        let pb = box(pp)
-        c2.addArrangedSubview(lbl("Passphrase")); c2.addArrangedSubview(pb)
-        pb.widthAnchor.constraint(equalTo: c2.widthAnchor).isActive = true
+        let c2 = formLabeledGroup("Passphrase", input: box(pp))
         row.addArrangedSubview(c1); row.addArrangedSubview(c2)
         m.addBody(row)
 
