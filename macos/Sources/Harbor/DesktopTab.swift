@@ -1041,12 +1041,12 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
     }
     private func cad() {
-        guard let rd else { return }
+        guard !viewOnly, !dead, connected, let rd else { return }
         for k in RdKit.cad { rd.key(k.keysym, k.kc, true) }
         for k in RdKit.cad.reversed() { rd.key(k.keysym, k.kc, false) }
     }
     private func sendWin() {
-        guard let rd else { return }
+        guard !viewOnly, !dead, connected, let rd else { return }
         rd.key(RdKit.winKey.keysym, RdKit.winKey.kc, true)
         rd.key(RdKit.winKey.keysym, RdKit.winKey.kc, false)
     }
