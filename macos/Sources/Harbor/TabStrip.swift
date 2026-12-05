@@ -508,8 +508,13 @@ final class TabCell: NSButton, TactileTarget {
         CATransaction.commit()
         layer.removeAnimation(forKey:"tab-merge-shadow")
         if animated,mergeChange,window?.isVisible == true,!isHiddenOrHasHiddenAncestor,!ViewEntrance.reduceMotion {
+            // CSS pads a missing shadow with a transparent version of the
+            // visible color. With opacity separate from RGB, fading through
+            // opaque black would darken the hue a second time in mid-transition.
+            let fromColor = oldOpacity > 0 ? (oldColor ?? layer.shadowColor) : layer.shadowColor
+            let toColor = layer.shadowOpacity > 0 ? layer.shadowColor : fromColor
             let group = CAAnimationGroup()
-            group.animations = [("shadowColor",oldColor as Any?,layer.shadowColor as Any?),
+            group.animations = [("shadowColor",fromColor as Any?,toColor as Any?),
                 ("shadowOpacity",oldOpacity,layer.shadowOpacity),("shadowRadius",oldRadius,layer.shadowRadius),
                 ("shadowOffset",NSValue(size:oldOffset),NSValue(size:layer.shadowOffset))].map { path,from,to in
                     let a = CABasicAnimation(keyPath:path);a.fromValue = from;a.toValue = to;a.duration = 0.18;return a
