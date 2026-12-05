@@ -1829,6 +1829,11 @@ void hb_vt_snapshot_ansi(hb_vt *v, int max_scrollback, char **out, size_t *len)
             sb_put(&b, "\r\n", 2);
         }
     }
+    /* A final soft-wrapped history row leaves autowrap pending. Materialize
+     * its continuation before CR/LF filler cancels that pending wrap, or the
+     * replay loses one history row when the visible screen is redrawn. */
+    if (nlines && v->sb[(v->sb_start + v->sb_len - 1) % v->sb_cap].wraps_next)
+        sb_put(&b, " ", 1);
     /* 补 rows-1 个换行：光标从 row0 出发，到行底之前不产生 scroll；
      * 之后每个 \r\n 推一行 → 恰好 nlines 行滚入 scrollback，余下的
      * 空行留在屏上被 2J 清掉。 */
