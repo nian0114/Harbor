@@ -311,8 +311,11 @@ private final class ShareCard: NSButton {
         layer?.hbBg = "card"
         layer?.borderWidth = 1
         layer?.hbBorderResolver = { [weak self] in
-            self?.hovered == true ? Theme.cardHover.color.cgColor : nil
+            (self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor
         }
+        if #available(macOS 14, *) { clipsToBounds = false }
+        layer?.masksToBounds = false
+        vApplySurfaceShadow(self)
         setAccessibilityIdentifier(aid)
         setAccessibilityLabel([title, badge, subtitle].compactMap { $0 }.joined(separator: ", "))
         onTap = action
@@ -338,8 +341,9 @@ private final class ShareCard: NSButton {
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
     private func restyle() {
         layer?.hbBorderResolver = { [weak self] in
-            self?.hovered == true ? Theme.cardHover.color.cgColor : nil
+            (self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor
         }
+        vApplySurfaceShadow(self, hovered: hovered)
     }
 
     override func layout() {
@@ -354,6 +358,7 @@ private final class ShareCard: NSButton {
             badge.frame.origin=NSPoint(x:name.frame.maxX+7,y:name.frame.midY-badge.frame.height/2)
         }
         detail.frame = NSRect(x: 65, y: 15, width: textWidth, height: 16)
+        vUpdateSurfaceShadow(self, radius: 10)
     }
 
     override func resetCursorRects() {
