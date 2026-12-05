@@ -437,7 +437,7 @@ final class VPill: NSView {
 /// .icon-btn：26x26 radius 6；del hover 红底红字；bm on 琥珀。
 final class VIconBtn: NSButton {
     enum Kind { case plain, del, bm }
-    enum Role { case content, snippet }
+    enum Role { case content, table, snippet }
     private let kind: Kind
     private let icon: String
     private let iconRole: Role
@@ -475,7 +475,7 @@ final class VIconBtn: NSButton {
             : Theme.dyn(iconRole == .snippet ? "titlebarText" : "text2")
         case .bm: tint = bmOn ? Theme.dyn("amber") : Theme.dyn("text3")
         }
-        image = hbIcon(showsCopySuccess ? "check" : icon, size: iconRole == .snippet ? 13 : 15,
+        image = hbIcon(showsCopySuccess ? "check" : icon, size: iconRole == .content ? 15 : 13,
                        tint: showsCopySuccess ? Theme.dyn("green") : tint)
         imagePosition = .imageOnly
         layer?.hbBgResolver = { [weak self] in

@@ -208,7 +208,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch column?.identifier.rawValue {
         case "del":
             let wrap = NSView()
-            let copy = VIconBtn(icon: "link", kind: .plain); copy.toolTip = L("复制指纹")
+            let copy = VIconBtn(icon: "link", kind: .plain, role: .table); copy.toolTip = L("复制指纹")
             copy.setAccessibilityIdentifier("known-copy-"+id)
             let fingerprint = hb_obj_get_str(object, "fingerprint").str
             _ = IconCopyFeedback(button: copy, value: { fingerprint }, write: { [weak self] text in
@@ -217,7 +217,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 guard let self else { return }
                 OperationFeedback.info(ClipboardCopy.failureMessage, in: self, kind: .err)
             }
-            let del = VIconBtn(icon: "trash", kind: .del); del.setAccessibilityIdentifier("known-del")
+            let del = VIconBtn(icon: "trash", kind: .del, role: .table); del.setAccessibilityIdentifier("known-del")
             del.toolTip = L("删除条目"); del.onTap = { [weak self] in self?.delEntry(id: id) }
             copy.frame = NSRect(x: 10, y: 12, width: 28, height: 28); del.frame = NSRect(x: 42, y: 12, width: 28, height: 28)
             wrap.addSubview(copy); wrap.addSubview(del); return wrap
