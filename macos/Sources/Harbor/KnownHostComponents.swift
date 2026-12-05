@@ -72,11 +72,19 @@ final class KnownToolButton: NSButton, TactileTarget {
 }
 
 final class KnownHostCard: NSControl {
+    private static let nameFont: NSFont = {
+        let base = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
+              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
+        let descriptor = CTFontDescriptorCreateWithAttributes([
+            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
+        return CTFontCreateWithGraphicsFont(graphics, 13.5, nil, descriptor) as NSFont
+    }()
     let recordID: String
     let host: String
     let nameLabel = vLabel("")
     let tile = NSView()
-    let deleteButton = VIconBtn(icon: "trash", kind: .del)
+    let deleteButton = VIconBtn(icon: "trash", kind: .del, role: .knownCard)
     var onOpen: (() -> Void)?
     private(set) var hovering = false
     private var focusObserver: NSObjectProtocol?
@@ -92,7 +100,11 @@ final class KnownHostCard: NSControl {
         setAccessibilityElement(true); setAccessibilityRole(.button)
         setAccessibilityIdentifier("known-card-" + id); setAccessibilityLabel(host)
         setAccessibilityHelp(L("查看指纹详情")); toolTip = L("查看指纹详情")
-        nameLabel.stringValue = host; nameLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        nameLabel.stringValue = host; nameLabel.font = Self.nameFont
+        (nameLabel as? InheritingTextField)?.usesGrayscaleText = true
+        nameLabel.attributedStringValue = vSystemText(host, font: Self.nameFont,
+            fallbackFont: NSFont(name: "PingFangSC-Semibold", size: 13.5) ?? Self.nameFont,
+            breakMode: .byTruncatingMiddle)
         nameLabel.lineBreakMode = .byTruncatingMiddle; nameLabel.toolTip = host
         tile.wantsLayer = true; tile.layer?.cornerRadius = 11; tile.layer?.hbBg = "blue"
         let icon = NSImageView(image: hbIcon("fingerprint", size: 23, tint: .white))
@@ -155,7 +167,9 @@ final class KnownHostCard: NSControl {
         super.layout()
         tile.frame = NSRect(x: 15, y: (bounds.height-42)/2, width: 42, height: 42)
         deleteButton.frame = NSRect(x: bounds.width-15-28, y: (bounds.height-28)/2, width: 28, height: 28)
-        nameLabel.frame = nameLabel.frame(forAlignmentRect: NSRect(x: 71, y: (bounds.height-18)/2, width: max(0, deleteButton.frame.minX-14-71), height: 18))
+        let nameHeight = TableBodyTypography.size(nameLabel.attributedStringValue).height
+        nameLabel.frame = nameLabel.frame(forAlignmentRect: NSRect(x: 71, y: (bounds.height-nameHeight)/2,
+            width: max(0, deleteButton.frame.minX-14-71), height: nameHeight))
         vUpdateSurfaceShadow(self, radius: 12)
     }
 }
