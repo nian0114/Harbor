@@ -167,21 +167,21 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let lw = totalW * left.weight / sum
         let rw = totalW - lw
         let rx = pad + lw + gap
+        let rowY = y
 
         let ll = makeLabel(left.label)
-        let lh = layoutFormLabel(ll, x: pad, y: y, width: lw)
+        let lh = layoutFormLabel(ll, x: pad, y: rowY, width: lw)
         content.addSubview(ll)
         let rl = makeLabel(right.label)
-        let rh = layoutFormLabel(rl, x: rx, y: y, width: rw)
+        let rh = layoutFormLabel(rl, x: rx, y: rowY, width: rw)
         content.addSubview(rl)
-        y += max(lh, rh) + 5
 
         let leftHeight = h ?? left.view.fittingSize.height, rightHeight = h ?? right.view.fittingSize.height
-        left.view.frame = NSRect(x: pad, y: y, width: lw, height: leftHeight)
+        left.view.frame = NSRect(x: pad, y: rowY + lh + 5, width: lw, height: leftHeight)
         content.addSubview(left.view)
-        right.view.frame = NSRect(x: rx, y: y, width: rw, height: rightHeight)
+        right.view.frame = NSRect(x: rx, y: rowY + rh + 5, width: rw, height: rightHeight)
         content.addSubview(right.view)
-        y += max(leftHeight, rightHeight)
+        y = max(left.view.frame.maxY, right.view.frame.maxY)
 
         var hasErr = false
         for (item, x, w) in [(left, pad, lw), (right, rx, rw)] {
