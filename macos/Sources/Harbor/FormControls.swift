@@ -15,6 +15,37 @@ enum FormEditorTypography {
             .cascadeList: [NSFontDescriptor(name: "PingFangSC-Regular", size: 13)]])
         return NSFont(descriptor: descriptor, size: 13) ?? base
     }()
+    static let paragraphStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        // CSS tab-size defaults to eight spaces. The graphics-font advance
+        // matches Chrome's tab unit; SF's shaped-space width is narrower.
+        let space = CTLineCreateWithAttributedString(NSAttributedString(string: " ", attributes: [.font: font]))
+        let graphics = CTFontCopyGraphicsFont(font, nil)
+        var character: UniChar = 0x20, glyph: CGGlyph = 0, advance: Int32 = 0
+        let unit: CGFloat
+        if CTFontGetGlyphsForCharacters(font, &character, &glyph, 1), graphics.unitsPerEm > 0,
+           graphics.getGlyphAdvances(glyphs: &glyph, count: 1, advances: &advance), advance > 0 {
+            unit = CGFloat(advance) * font.pointSize / CGFloat(graphics.unitsPerEm)
+        } else {
+            unit = CGFloat(CTLineGetTypographicBounds(space, nil, nil, nil))
+        }
+        // Clear AppKit's28pt stops so the interval repeats beyond twelve tabs.
+        style.tabStops = []
+        style.defaultTabInterval = unit * 8
+        return style.copy() as! NSParagraphStyle
+    }()
+    static func apply(to editor: NSTextView) {
+        editor.font = font
+        editor.defaultParagraphStyle = paragraphStyle
+        editor.typingAttributes[.paragraphStyle] = paragraphStyle
+        // Watch loads its saved draft before configuring the editor. Existing
+        // paragraphs can already carry AppKit's28pt stops; update only their
+        // layout metadata, retaining the same storage, characters and selection.
+        if let storage = editor.textStorage, storage.length > 0 {
+            storage.addAttribute(.paragraphStyle, value: paragraphStyle,
+                range: NSRange(location: 0, length: storage.length))
+        }
+    }
 }
 
 /// The browser resolves CSS600 to the actual weight axis, while AppKit's
