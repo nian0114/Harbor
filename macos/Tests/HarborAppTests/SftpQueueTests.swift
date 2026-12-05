@@ -59,7 +59,10 @@ final class SftpQueueTests: XCTestCase {
         let left = dir.appendingPathComponent("left"), right = dir.appendingPathComponent("right")
         for path in [left, right] { try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true) }
         defer { try? FileManager.default.removeItem(at: dir) }
-        for i in 0..<6 { try Data("real copy \(i)".utf8).write(to: left.appendingPathComponent("file-\(i).txt")) }
+        for i in 0..<6 {
+            let name = i.isMultiple(of: 2) ? "file-\(i).txt" : "资料-\(i).txt"
+            try Data("real copy \(name)".utf8).write(to: left.appendingPathComponent(name))
+        }
         let view = SftpView(notifications: NotifyCenter(system: NoopSystemNotifier())); let window = mount(view); defer { view.teardown(); window.close() }
         for pane in view.panes { pane.pick(nil) }; settle(view) { view.panes.allSatisfy { $0.state == .browse } }
         view.panes[0].browseTo(left.path, nav: true); view.panes[1].browseTo(right.path, nav: true)
@@ -69,7 +72,7 @@ final class SftpQueueTests: XCTestCase {
             view.xferEnqueue(sp: view.panes[0], items: [entry], dp: view.panes[1])
             view.xers.forEach { $0.notifyResult = false }
             settle(view) { view.xers.allSatisfy { $0.state != .run } }
-            XCTAssertEqual(try Data(contentsOf: right.appendingPathComponent(entry.name)), Data("real copy \(entry.name.dropFirst(5).prefix(1))".utf8))
+            XCTAssertEqual(try Data(contentsOf: right.appendingPathComponent(entry.name)), Data("real copy \(entry.name)".utf8))
         }
         XCTAssertEqual(view.xers.count, 3)
         XCTAssertTrue(view.xers.allSatisfy { $0.pct?.stringValue == L("完成") })
