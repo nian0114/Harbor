@@ -71,3 +71,63 @@ final class RdFloatingToolbar: NSView {
         layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:12,cornerHeight:12,transform:nil)
     }
 }
+
+/// The original tab remains a useful return target while its existing
+/// framebuffer lives in the independent window. Never imply a new connection.
+final class RdPopoutPlaceholder: NSView {
+    let titleLabel = vWrappedLabel("",font:.systemFont(ofSize:15,weight:.bold),token:"text")
+    let detailLabel = vWrappedLabel("",font:.systemFont(ofSize:12.5),token:"text3",lineHeight:20,alignment:.center)
+    let returnButton = HBtn(L("返回窗口内显示"),style:.primary)
+    init(onReturn:@escaping ()->Void) {
+        super.init(frame:.zero)
+        wantsLayer=true;layer?.hbBg="rdBg"
+        setAccessibilityIdentifier("rd-popout-placeholder")
+        let tile=NSView();tile.wantsLayer=true;tile.layer?.cornerRadius=14
+        tile.layer?.backgroundColor=Theme.RGBA(0x1a2338).color.cgColor
+        tile.layer?.borderWidth=1;tile.layer?.hbBorder="line"
+        let icon=NSImageView(image:hbIcon("monitor",size:20,tint:Theme.RGBA(0x6cb8ff).color))
+        icon.frame=NSRect(x:19,y:19,width:20,height:20);tile.addSubview(icon)
+        let stack=VFlippedStack();stack.orientation = .vertical;stack.alignment = .centerX;stack.spacing=8
+        stack.edgeInsets=NSEdgeInsets(top:0,left:0,bottom:60,right:0)
+        titleLabel.alignment = .center;titleLabel.hbText=nil;titleLabel.textColor=Theme.RGBA(0xe8eefc).color
+        detailLabel.hbText=nil;detailLabel.textColor=Theme.RGBA(0x8b96ad).color
+        titleLabel.setAccessibilityIdentifier("rd-popout-title");detailLabel.setAccessibilityIdentifier("rd-popout-detail")
+        returnButton.setAccessibilityIdentifier("rd-return-to-tab");returnButton.onTap=onReturn
+        for view in [tile,titleLabel,detailLabel,returnButton] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints=false;stack.addArrangedSubview(view)
+        }
+        stack.setCustomSpacing(16,after:tile);stack.setCustomSpacing(16,after:detailLabel)
+        stack.translatesAutoresizingMaskIntoConstraints=false;addSubview(stack)
+        let preferred=detailLabel.widthAnchor.constraint(equalToConstant:380);preferred.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo:centerXAnchor),stack.centerYAnchor.constraint(equalTo:centerYAnchor),
+            stack.widthAnchor.constraint(equalTo:widthAnchor,constant:-36),
+            tile.widthAnchor.constraint(equalToConstant:58),tile.heightAnchor.constraint(equalToConstant:58),
+            titleLabel.widthAnchor.constraint(equalTo:stack.widthAnchor),
+            detailLabel.widthAnchor.constraint(lessThanOrEqualTo:stack.widthAnchor),
+            detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant:380),preferred,
+            returnButton.widthAnchor.constraint(equalToConstant:returnButton.intrinsicContentSize.width+28),
+            returnButton.heightAnchor.constraint(equalToConstant:32),
+        ])
+    }
+    required init?(coder:NSCoder) { nil }
+    func update(host:String,resolution:String,depth:Int) {
+        let heading=String(format:L("%@ 已跳出全屏显示"),host)
+        let title=NSMutableAttributedString(attributedString:vSystemText(heading,font:.systemFont(ofSize:15,weight:.bold),
+            fallbackFont:NSFont(name:"PingFangSC-Semibold",size:15) ?? .systemFont(ofSize:15,weight:.bold)))
+        let headingParagraph=(title.attribute(.paragraphStyle,at:0,effectiveRange:nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        headingParagraph.alignment = .center
+        title.addAttribute(.paragraphStyle,value:headingParagraph,range:NSRange(location:0,length:title.length))
+        titleLabel.attributedStringValue=title
+        let detail=String(format:L("当前会话正在独立全屏窗口中运行（%@ · 请求 %d-bit）"),resolution,depth)
+        detailLabel.attributedStringValue=vSystemText(detail,font:.systemFont(ofSize:12.5),
+            fallbackFont:NSFont(name:"PingFangSC-Regular",size:12.5) ?? .systemFont(ofSize:12.5),lineHeight:20)
+        // Retain the centered paragraph when assigning fresh attributed text.
+        let text=NSMutableAttributedString(attributedString:detailLabel.attributedStringValue)
+        let paragraph=NSMutableParagraphStyle();paragraph.alignment = .center
+        paragraph.minimumLineHeight=20;paragraph.maximumLineHeight=20
+        text.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:text.length))
+        detailLabel.attributedStringValue=text
+        titleLabel.usesGrayscaleText=true;detailLabel.usesGrayscaleText=true
+    }
+}

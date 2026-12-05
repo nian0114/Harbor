@@ -433,7 +433,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private(set) var popoutWindow: RemoteDesktopWindow?
     private weak var popoutOwner: MainWindow?
     private var desktopConstraints: [NSLayoutConstraint] = []
-    private var remotePlaceholder: NSView?
+    private var remotePlaceholder: RdPopoutPlaceholder?
     private var settingsModal: HModal?
     private var settingsFeedbackWork: DispatchWorkItem?
     private var resizeWork: DispatchWorkItem?
@@ -1497,6 +1497,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         let size = String(format:L("%d×%d · 请求 %d-bit"),canvas.fbW,canvas.fbH,remoteSettings.colorDepth)
         let audio = proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音开") : L("静音")
         remoteStatusBadge.fit(in:canvasWrap.bounds,text:size+" · "+audio+" · "+L("剪贴板")+" "+remoteSettings.clipboard.short)
+        refreshPopoutPlaceholder()
     }
     private func layoutFloatingToolbar() {
         guard let floatingToolbar else { return }
@@ -1641,6 +1642,13 @@ extension DesktopTab {
         layoutFloatingToolbar()
         if canvas != nil { updateFrameSurface() }
     }
+    private func refreshPopoutPlaceholder() {
+        let resolution: String
+        if canvas.fbW>0 && canvas.fbH>0 { resolution="\(canvas.fbW)×\(canvas.fbH)" }
+        else if remoteSettings.resolution=="custom" { resolution="\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" }
+        else { resolution=remoteSettings.resolutionLabel }
+        remotePlaceholder?.update(host:hname,resolution:resolution,depth:remoteSettings.colorDepth)
+    }
     @discardableResult
     func applyRemoteSettings(_ settings:RemoteDesktopSettings, notify: Bool = false) -> Bool {
         guard !dead, settings.isValid else { return false }
@@ -1724,15 +1732,11 @@ extension DesktopTab {
         guard !dead, popoutWindow == nil, connected || !present, settingsModal == nil else { return }
         let window = RemoteDesktopWindow(screen:view.window?.screen ?? NSScreen.main,title:hname)
         popoutOwner = view.window as? MainWindow
-        let placeholder = NSView(); placeholder.translatesAutoresizingMaskIntoConstraints = false
-        placeholder.wantsLayer = true; placeholder.layer?.hbBg = "rdBg"; view.addSubview(placeholder)
+        let placeholder = RdPopoutPlaceholder { [weak window] in window?.returnToTab() }
+        placeholder.translatesAutoresizingMaskIntoConstraints = false;view.addSubview(placeholder)
         NSLayoutConstraint.activate([placeholder.leadingAnchor.constraint(equalTo:view.leadingAnchor),placeholder.trailingAnchor.constraint(equalTo:view.trailingAnchor),placeholder.topAnchor.constraint(equalTo:view.topAnchor),placeholder.bottomAnchor.constraint(equalTo:view.bottomAnchor)])
-        let label = NSTextField(labelWithString:L("当前会话已跳出全屏显示")); label.textColor = .white; label.font = .systemFont(ofSize:17,weight:.semibold)
-        let back = HBtn(L("返回窗口内显示"),style:.primary); back.setAccessibilityIdentifier("rd-return-to-tab")
-        back.onTap = { [weak window] in window?.returnToTab() }
-        let stack = NSStackView(views:[label,back]); stack.orientation = .vertical; stack.spacing = 16; stack.translatesAutoresizingMaskIntoConstraints = false; placeholder.addSubview(stack)
-        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo:placeholder.centerXAnchor),stack.centerYAnchor.constraint(equalTo:placeholder.centerYAnchor)])
         remotePlaceholder = placeholder
+        refreshPopoutPlaceholder()
         NSLayoutConstraint.deactivate(desktopConstraints); desktopView.removeFromSuperview()
         desktopView.translatesAutoresizingMaskIntoConstraints = true; desktopView.autoresizingMask = [.width,.height]
         normalWrapTop.isActive = false; fullscreenWrapTop.isActive = true

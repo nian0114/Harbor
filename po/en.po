@@ -7169,6 +7169,14 @@ msgstr "This session is displayed in a separate full-screen window"
 msgid "显示与转发设置已更新；远端效果以协商结果为准"
 msgstr "Display and forwarding settings updated; remote behavior depends on negotiation."
 
+#: macos/Sources/Harbor/RemoteOverlays.swift
+msgid "%@ 已跳出全屏显示"
+msgstr "%@ is displayed in a separate full-screen window"
+
+#: macos/Sources/Harbor/RemoteOverlays.swift
+msgid "当前会话正在独立全屏窗口中运行（%@ · 请求 %d-bit）"
+msgstr "This session is running in a separate full-screen window (%@ · requested %d-bit)."
+
 msgid "返回窗口内显示"
 msgstr "Return to tab"
 
