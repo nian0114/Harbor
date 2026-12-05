@@ -10,6 +10,7 @@ final class SSHOnboardingProgress: NSView {
         var icon: String
         var done = false
         var pulse = false
+        var title = ""
     }
     private(set) var nodes: [NSView] = []
     private(set) var model: [Node] = []
@@ -128,10 +129,15 @@ private final class SSHStepNode: NSView {
         orbit.addSublayer(orbitRight)
         layer?.addSublayer(pulseHalo); layer?.addSublayer(ring); layer?.addSublayer(pulseRing)
         layer?.addSublayer(orbit); layer?.addSublayer(surface); addSubview(icon)
+        icon.setAccessibilityElement(false)
     }
     convenience init() { self.init(frame:.zero) }
     required init?(coder:NSCoder) { nil }
     func configure(_ model:SSHOnboardingProgress.Node,failed:Bool,index:Int,animate:Bool) {
+        toolTip = model.title.isEmpty ? nil : model.title
+        setAccessibilityElement(!model.title.isEmpty)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(model.title)
         let oldSurface = surface.presentation() ?? surface, oldRing = ring.presentation() ?? ring
         let oldColor = oldSurface.backgroundColor, oldShadowColor = oldSurface.shadowColor
         let oldShadowOpacity = oldSurface.shadowOpacity, oldShadowRadius = oldSurface.shadowRadius

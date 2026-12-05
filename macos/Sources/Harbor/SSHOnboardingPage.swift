@@ -475,7 +475,38 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             list.append(.init(key:"term",icon:phase == .failed ? "stepFail" : "stepTerm",done:phase == .connected))
             model = list; ratio = phase == .failed || phase == .connected ? 1 : CGFloat(list.count-2)/CGFloat(list.count-1)
         }
-        progress.update(model,fraction:ratio,failed:phase == .failed || changedKey,working:phase == .connecting,complete:phase == .connected)
+        // Descriptions follow the real stage model on the retained node views.
+        let usesJump = isRemote && ((!host.via.isEmpty && host.tunnel == "ssh") || tunnelStarted)
+        let tcpConnected = tunnelStarted || hadTofu || authenticatedStage || phase == .connected || (networkStage ?? -1) >= 2
+        let attempts = max(1,authAttempt)
+        let described = model.map { item -> Node in
+            var node = item
+            switch node.key {
+            case "user": node.title = L("输入用户名")
+            case "plug":
+                node.title = usesJump
+                    ? (tcpConnected ? L("SSH 跳板已连接") : L("连接 SSH 跳板机"))
+                    : (tcpConnected ? L("TCP 已连接") : L("建立 TCP 连接"))
+            case "tofu":
+                node.title = changedKey ? L("主机密钥已变更，已阻断连接")
+                    : phase == .hostKey ? L("核验主机指纹") : L("主机指纹已确认")
+            case "tunnel": node.title = tunnelReady ? L("SSH 隧道已建立") : L("建立回环转发隧道")
+            case "term":
+                if phase == .failed { node.title = L("连接失败") }
+                else if isRemote {
+                    node.title = String(format:phase == .connected ? L("%@ 远程桌面就绪") : L("%@ 远程桌面"),host.proto.uppercased())
+                } else { node.title = phase == .connected ? L("SSH 终端就绪") : L("SSH 终端") }
+            default:
+                if node.key.hasPrefix("auth-"), let attempt = Int(node.key.dropFirst("auth-".count)) {
+                    if isRemote {
+                        node.title = attempts > 1 ? String(format:L("%@ 认证 #%d"),host.proto.uppercased(),attempt)
+                            : String(format:L("%@ 认证"),host.proto.uppercased())
+                    } else { node.title = attempts > 1 ? String(format:L("身份认证 #%d"),attempt) : L("身份认证") }
+                }
+            }
+            return node
+        }
+        progress.update(described,fraction:ratio,failed:phase == .failed || changedKey,working:phase == .connecting,complete:phase == .connected)
     }
     func invalidate() {
         active = false; completion = UUID(); stagedPassword = nil; automaticPassword = nil; progress.stop(); setMenuOpen(false)

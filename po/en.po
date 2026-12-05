@@ -7603,3 +7603,67 @@ msgstr "Release to join “%@”"
 
 msgid "松开与「%@」合并为 Workspace"
 msgstr "Release to merge with “%@” into a Workspace"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "输入用户名"
+msgstr "Enter username"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "SSH 跳板已连接"
+msgstr "SSH jump host connected"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "连接 SSH 跳板机"
+msgstr "Connect to SSH jump host"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "TCP 已连接"
+msgstr "TCP connected"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "建立 TCP 连接"
+msgstr "Establish TCP connection"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "核验主机指纹"
+msgstr "Verify host fingerprint"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "主机指纹已确认"
+msgstr "Host fingerprint confirmed"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "SSH 隧道已建立"
+msgstr "SSH tunnel established"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "建立回环转发隧道"
+msgstr "Establish loopback forwarding tunnel"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "%@ 远程桌面就绪"
+msgstr "%@ remote desktop ready"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "%@ 远程桌面"
+msgstr "%@ remote desktop"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "SSH 终端就绪"
+msgstr "SSH terminal ready"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "%@ 认证 #%d"
+msgstr "%@ authentication #%d"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "%@ 认证"
+msgstr "%@ authentication"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "身份认证 #%d"
+msgstr "Authentication #%d"
+
+#: macos/Sources/Harbor/SSHOnboardingPage.swift
+msgid "身份认证"
+msgstr "Authentication"
