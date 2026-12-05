@@ -164,7 +164,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let gap: CGFloat = 12
         let totalW = contentW - pad * 2 - gap
         let sum = left.weight + right.weight
-        let lw = floor(totalW * left.weight / sum)
+        let lw = totalW * left.weight / sum
         let rw = totalW - lw
         let rx = pad + lw + gap
 
