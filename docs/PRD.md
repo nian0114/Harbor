@@ -819,6 +819,8 @@ SFTP双栏先从可用宽度扣除唯一的1px分隔线，再等分两栏内容�
 
 设置页的终端预览工具条使用上下8px、左右14px内距及1px底边，图文/主布局间距8px，连接标题12.5px；“监控 开”复用常规终端按钮的12px字体、16px图标、5px/11px内距和7px圆角。工具条高度按按钮自然高度加内距/边线测量，预览整体仍高300px，其余空间交给只读终端网格；八种终端主题沿用相同控件角色，普通终端页不额外添加该预览工具条。
 
+实时预览保留原型的完整五行样本：带GNU/Linux 7.0.0 x86_64的Ubuntu欢迎、ai-task命令、projects/deploy/src/server.c/docker-compose.yml目录行、含128 tests passed的Applying行，以及含6.1s的完成行；随后保留中文/日文/韩文/组合重音/emoji诊断行及第二个提示符。目录行用fg、Welcome/Applying用dim、命令用bright、提示符与完成用green；只向独立只读VT写入演示，不创建真实会话或执行样本命令，主题、字号、行距变化仍即时重建。
+
 实时预览中由应用生成的 Welcome / Applying 弱化行使用当前终端主题的 dim 实色，两个提示符均用 green，ai-task 命令用 bright，正文恢复 fg，成功行用 green；切换主题即使字号与网格尺寸未变也立即重建样例配色，字体与窗口改变后仍保留只读 Unicode 示例。真实 SSH / Local 的 SGR2 继续按 ANSI faint 对实际前景与背景降低对比，不把它全局替换成主题 dim，也不改写远端提示符或命令输出。
 
 外观页字号/行距滑块的5px/r3轨道从当前应用主题blue渐变到accent-2；17px圆钮使用card底、2px blue边，黑色28%投影下移1px、CSS blur4（macOS Gaussian2）。六套皮肤切换后即时重绘，保留原生连续拖动、离散步长、方向键与辅助功能增减操作。

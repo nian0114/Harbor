@@ -40,7 +40,11 @@ final class AppearancePreviewSemanticTests: XCTestCase {
         XCTAssertEqual(first.attrs & UInt16(HB_ATTR_DIM), 0, "Semantic dim must not double-apply ANSI faint", file: file, line: line)
         XCTAssertFalse(term.extWritable, file: file, line: line)
         XCTAssertNil(term.session, file: file, line: line)
-        XCTAssertTrue((term.accessibilityValue() as? String)?.contains("中文 / 日本語 / 한국어 / e\u{301} 🙂") == true, file: file, line: line)
+        let transcript = term.accessibilityValue() as? String ?? ""
+        for sample in ["GNU/Linux 7.0.0 x86_64", "projects/  deploy/  src/server.c  docker-compose.yml",
+                       "128 tests passed", "tests green. (6.1s)", "中文 / 日本語 / 한국어 / e\u{301} 🙂"] {
+            XCTAssertTrue(transcript.contains(sample), sample, file: file, line: line)
+        }
     }
     func testRetainedPreviewRefreshesSemanticColorsOnEveryThemeClickWithoutResizing() throws {
         let (window, page, term) = try fixture(); defer { window.close() }
