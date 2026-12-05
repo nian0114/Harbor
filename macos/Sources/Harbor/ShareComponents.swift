@@ -29,7 +29,7 @@ final class ShareEnableRow: NSView {
 
 /// Preserve permission/action widths and truncate only the participant's name.
 final class ShareParticipantRow: NSView {
-    let nameLabel: NSTextField
+    let nameLabel: PanelRowLabel
     let icon: NSImageView
     let pill: VPill
     let removeButton = HBtn(L("移除"), style: .danger, sm: true)
@@ -49,12 +49,12 @@ final class ShareParticipantRow: NSView {
         iconName = Self.deviceIcon(part.device)
         icon = NSImageView(image: hbIcon(iconName, size: 16, tint: Theme.dyn("text2")))
         let name = [part.name, part.device].filter { !$0.isEmpty }.joined(separator: " · ")
-        nameLabel = vLabel(name)
-        nameLabel.font = .systemFont(ofSize: 13)
+        nameLabel = PanelRowLabel(name, role: .name)
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.toolTip = name
         pill = VPill(ShareKit.partPermName(part.canInput), kind: part.canInput ? .on : .off, dot: false)
         super.init(frame: .zero)
+        PanelRowAction.configure(removeButton)
         setAccessibilityIdentifier("share-participant-\(part.id)")
         nameLabel.setAccessibilityIdentifier("share-participant-name-\(part.id)")
         pill.setAccessibilityIdentifier("share-participant-permission-\(part.id)")
@@ -78,17 +78,21 @@ final class ShareParticipantRow: NSView {
         invalidateIntrinsicContentSize(); needsLayout = true; needsDisplay = true
     }
     required init?(coder: NSCoder) { nil }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 18+27+(last ? 0 : 1)) }
+    override var intrinsicContentSize: NSSize {
+        let content = max(16,nameLabel.naturalTextSize.height,pill.intrinsicContentSize.height,removeButton.paddedContentSize.height)
+        return NSSize(width: NSView.noIntrinsicMetric, height: 18+content+(last ? 0 : 1))
+    }
     override func layout() {
         super.layout()
         let center = bounds.midY + (last ? 0 : 0.5)
-        let buttonWidth = ceil(removeButton.intrinsicContentSize.width)+20
-        removeButton.frame = NSRect(x: bounds.maxX-buttonWidth, y: center-13.5, width: buttonWidth, height: 27)
+        let buttonSize = removeButton.paddedContentSize
+        removeButton.frame = NSRect(x: bounds.maxX-buttonSize.width, y: center-buttonSize.height/2, width: buttonSize.width, height: buttonSize.height)
         let size = pill.intrinsicContentSize
         icon.frame = NSRect(x: 0, y: center-8, width: 16, height: 16)
         let available = max(0,removeButton.frame.minX-10-size.width-10-26)
-        let nameWidth = min(ceil(nameLabel.intrinsicContentSize.width),available)
-        nameLabel.frame = nameLabel.frame(forAlignmentRect: NSRect(x: 26, y: center-8, width: nameWidth, height: 16))
+        let nameSize = nameLabel.naturalTextSize
+        let nameWidth = min(nameSize.width,available)
+        nameLabel.frame = nameLabel.frame(forAlignmentRect: NSRect(x: 26, y: center-nameSize.height/2, width: nameWidth, height: nameSize.height))
         // The permission belongs to the participant's identity. Only the gap
         // after the pill expands; the remove button retains its own width.
         pill.frame = NSRect(x:26+nameWidth+10,y:center-size.height/2,width:size.width,height:size.height)
