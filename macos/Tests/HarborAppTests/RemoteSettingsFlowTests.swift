@@ -61,10 +61,10 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
                     bottom = max(try box(editor.widthField).maxY, try box(editor.heightField).maxY)
                 }
                 XCTAssertEqual(try caption(L("颜色质量"), in: editor).minY - bottom, 13, accuracy: 0.01)
-                let toggle = try XCTUnwrap(all(editor).first { $0.accessibilityIdentifier() == "rd-audio-switch" })
-                XCTAssertEqual(toggle.frame.minY - (try box(editor.depth).maxY), 13, accuracy: 0.01)
+                let row = try XCTUnwrap(all(editor).first { $0.accessibilityIdentifier() == "rd-audio-row" })
+                XCTAssertEqual(row.frame.minY - (try box(editor.depth).maxY), 13, accuracy: 0.01)
                 let label = try caption(L("剪贴板转发方向"), in: editor)
-                XCTAssertEqual(label.minY - toggle.frame.maxY, 13, accuracy: 0.01)
+                XCTAssertEqual(label.minY - row.frame.maxY, 13, accuracy: 0.01)
                 let buttons = all(editor).compactMap { $0 as? SSHFlowButton }
                 // Chrome's actual block flow collapses the adjacent5px label
                 // margin and4px grid margin to5px, rather than adding them.

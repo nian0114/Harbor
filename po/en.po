@@ -7124,6 +7124,12 @@ msgstr "VNC does not support audio forwarding"
 msgid "声音转发"
 msgstr "Audio forwarding"
 
+msgid "开启后将远端桌面音频实时转发到本机播放"
+msgstr "Play remote desktop audio locally in real time when enabled"
+
+msgid "标准 VNC 没有通用音频通道"
+msgstr "Standard VNC has no universal audio channel"
+
 msgid "全屏"
 msgstr "Full screen"
 

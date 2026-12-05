@@ -16,6 +16,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     private let sessionStyle: Bool
     private var clipButtons: [SSHFlowButton] = []
     private let audioSwitch = VSwitch(frame:.zero)
+    private lazy var audioRow = RemoteAudioSettingsRow(toggle: audioSwitch)
     private var previousHeight: CGFloat = 0
     private var preparingLayout = false, notifyingResize = false
     override var isFlipped: Bool { true }
@@ -44,7 +45,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
                 clipButtons.append(button); addSubview(button)
             }
             audioSwitch.target = self; audioSwitch.action = #selector(audioChanged)
-            audioSwitch.setAccessibilityIdentifier("rd-audio-switch"); addSubview(audioSwitch)
+            audioSwitch.setAccessibilityIdentifier("rd-audio-switch"); addSubview(audioRow)
         }
         error.font = .systemFont(ofSize:11); error.hbText = "red"; addSubview(error)
         fill(RemoteDesktopSettings(),vnc:false)
@@ -90,6 +91,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         audio.selectItem(at:s.audio && !vnc ? 0 : 1); audio.isEnabled = !vnc
         audioSwitch.setOn(s.audio && !vnc); audioSwitch.isEnabled = !vnc
         labels[5].stringValue = vnc ? L("VNC 不支持音频转发") : L("声音转发")
+        if sessionStyle { audioRow.configure(vnc: vnc) }
         widthField.stringValue = String(s.customWidth); heightField.stringValue = String(s.customHeight)
         error.stringValue = ""; refreshHeight(notify: false)
     }
@@ -98,6 +100,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         self.vnc = vnc; audio.isEnabled = !vnc; audioSwitch.isEnabled = !vnc
         audio.selectItem(at:!vnc && audioRequested ? 0 : 1); audioSwitch.setOn(!vnc && audioRequested)
         labels[5].stringValue = vnc ? L("VNC 不支持音频转发") : L("声音转发")
+        if sessionStyle { audioRow.configure(vnc: vnc) }
         refreshHeight(notify: notifyResize)
     }
     @objc private func audioChanged() { audioRequested = audioSwitch.isOn; audio.selectItem(at:audioSwitch.isOn ? 0 : 1); changed() }
@@ -156,10 +159,8 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
             if custom { bottom = pair(2, 3, y: bottom+ModalLayout.bodySpacing) }
             bottom = field(1, x: 0, y: bottom+ModalLayout.bodySpacing, width: width)
             let audioTop = bottom+ModalLayout.bodySpacing
-            let audioHeight = caption(5, x: 0, y: audioTop, width: max(1, width-48))
-            let rowHeight = max(22, audioHeight)
-            result.labels[5].origin.y += (rowHeight-audioHeight)/2
-            result.audio = NSRect(x: width-38, y: audioTop+(rowHeight-22)/2, width: 38, height: 22)
+            let rowHeight = audioRow.requiredHeight(width: width)
+            result.audio = NSRect(x: 0, y: audioTop, width: width, height: rowHeight)
             let clipTop = audioTop+rowHeight+ModalLayout.bodySpacing
             let clipHeight = caption(4, x: 0, y: clipTop, width: width)
             // Adjacent block margins collapse: the label's5px bottom margin
@@ -188,7 +189,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         super.layout()
         let geometry = geometry(width: bounds.width)
         for i in 0..<6 {
-            let hide = (i == 2 || i == 3) && !custom
+            let hide = ((i == 2 || i == 3) && !custom) || (sessionStyle && i == 5)
             labels[i].isHidden = hide
             boxes[i].isHidden = hide || (sessionStyle && i >= 4)
             if !hide {
@@ -197,7 +198,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
             }
         }
         if sessionStyle {
-            audioSwitch.frame = geometry.audio
+            audioRow.frame = geometry.audio
             for (index, button) in clipButtons.enumerated() {
                 button.frame = geometry.clips[index]; button.selected = index == clipboard.indexOfSelectedItem
             }
