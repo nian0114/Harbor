@@ -7,9 +7,11 @@ import re
 import time
 
 
-def prepare_known_scene(number, dev, data):
+def prepare_known_scene(number, dev, data, *, search_query=None):
     if number % 2:
         raise RuntimeError('This Known Hosts scene targets Linux; macOS must use the preceding even ID')
+    if search_query is not None and (number != 146 or not isinstance(search_query, str)):
+        raise ValueError('Known Hosts query override requires the desktop empty-state recipe')
     from native import wait_state
     data = Path(data)
     dev('select-sidebar 4')
@@ -38,7 +40,8 @@ def prepare_known_scene(number, dev, data):
     rows = json.loads(dev('known-state'));target = next(row for row in rows if row['host']=='10.88.2.11')
     action = (number-136)//2
     if action in (1,5):
-        dev('ui-click id=known-search-toggle');dev('dialog-fill known-search '+('10.88' if action==1 else 'no-such-host'))
+        query = '10.88' if action==1 else ('no-such-host' if search_query is None else search_query)
+        dev('ui-click id=known-search-toggle');dev('dialog-fill known-search '+query)
         wait_state(dev,'known-state',lambda raw:len(json.loads(raw))==(1 if action==1 else 0))
     elif action==2:dev('ui-click id=known-view-toggle')
     elif action in (3,4):

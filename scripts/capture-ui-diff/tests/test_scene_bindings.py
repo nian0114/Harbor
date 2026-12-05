@@ -20,6 +20,8 @@ except ImportError:
 class SceneBindingTests(unittest.TestCase):
     def test_only_explicit_contracts_can_use_a_shared_driver(self):
         for key, expected in [('SM-N-001', 4), ('SM-N-002', 5), ('SM-N-008', 38),
+                              ('SM-N-003', 6), ('SM-N-009', 97), ('SM-N-012', 98),
+                              ('SM-N-014', 99), ('SM-N-019', 146),
                               ('SM-N-015', 136), ('SM-N-016', 140), ('SM-N-018', 138),
                               ('SM-N-055', 7), ('SM-N-061', 8)]:
             scene = dict(capture.SCENE_BINDINGS[key])
@@ -41,23 +43,26 @@ class SceneBindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             baseline, output, app = root / 'baseline.md', root / 'shots', root / 'Harbor'
-            key = 'SM-N-008'
-            scene = capture.SCENE_BINDINGS[key]
-            baseline.write_text('## 截图矩阵表\n| ' + ' | '.join([
-                key + ' ' + scene['title'], scene['trigger'], scene['baseline_viewport'], scene['theme'], 'prototype/app.js']) + ' |\n')
+            keys = ['SM-N-008', 'SM-N-009']
+            baseline.write_text('## 截图矩阵表\n' + '\n'.join('| ' + ' | '.join([
+                key + ' ' + capture.SCENE_BINDINGS[key]['title'], capture.SCENE_BINDINGS[key]['trigger'],
+                capture.SCENE_BINDINGS[key]['baseline_viewport'], capture.SCENE_BINDINGS[key]['theme'],
+                'prototype/app.js']) + ' |' for key in keys))
             app.write_text('mock executable, never launched'); app.chmod(0o700)
             (output / 'proto').mkdir(parents=True)
             old = output / 'proto/SM-38.png'
             old.write_bytes(b'old evidence')
             old_sha = hashlib.sha256(old.read_bytes()).hexdigest()
 
-            def proto(number, destination):
-                self.assertEqual(number, 38)
+            def proto(number, destination, **parameters):
+                self.assertIn(number, (38, 97))
+                self.assertEqual(parameters, {'search_query': '???'} if number == 97 else {})
                 Image.new('RGB', (1400, 900), 'white').save(destination)
                 return {'transport': 'mock CDP for dispatcher regression only'}
 
-            def native(number, binary, data, destination, foreground):
-                self.assertEqual(number, 38)
+            def native(number, binary, data, destination, foreground, **parameters):
+                self.assertIn(number, (38, 97))
+                self.assertEqual(parameters, {'search_query': '???'} if number == 97 else {})
                 self.assertEqual(binary, app.resolve())
                 Image.new('RGB', (1400, 900), 'black').save(destination)
                 return {'transport': 'mock native transport for dispatcher regression only'}
@@ -71,13 +76,15 @@ class SceneBindingTests(unittest.TestCase):
                 factory.assert_called_once()
             self.assertEqual(hashlib.sha256(old.read_bytes()).hexdigest(), old_sha)
             scenes = json.loads((output / 'manifest.json').read_text())['scenes']
-            self.assertEqual(list(scenes), [key])
-            for target in ['proto', 'macos']:
-                result = scenes[key][target]
-                self.assertEqual(result['status'], 'captured')
-                self.assertEqual(result['path'], f'{target}/{key}.png')
-                self.assertEqual(result['recipe_binding']['scene_id'], key)
-                self.assertEqual(result['recipe_binding']['driver_scene_id'], 'SM-38')
+            self.assertEqual(list(scenes), keys)
+            for key in keys:
+                for target in ['proto', 'macos']:
+                    result = scenes[key][target]
+                    self.assertEqual(result['status'], 'captured')
+                    self.assertEqual(result['path'], f'{target}/{key}.png')
+                    self.assertEqual(result['recipe_binding']['scene_id'], key)
+                    self.assertEqual(result['recipe_binding']['driver_scene_id'], 'SM-38' if key == 'SM-N-008' else 'SM-97')
+                    self.assertEqual(result['recipe_binding']['parameters'], {} if key == 'SM-N-008' else {'search_query': '???'})
 
 
 if __name__ == '__main__':

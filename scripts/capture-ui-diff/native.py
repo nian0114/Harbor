@@ -197,13 +197,16 @@ def wait_state(dev, command, predicate, timeout=6):
     raise RuntimeError(f"{command} did not reach the required state; last={state[:1000]}")
 
 
-def mac_recipe(n, dev, data):
+def mac_recipe(n, dev, data, *, search_query=None):
+    if search_query is not None and (n not in (6, 97, 98, 99, 101, 146) or not isinstance(search_query, str)):
+        raise ValueError('Search query override is not supported for this capture recipe')
+    dev.capture_query = NO_MATCH if search_query is None else search_query
     if n == 81 or 160 <= n <= 191:
         from workspace_extras import prepare_workspace_scene
         return prepare_workspace_scene(n,dev,data)
     if 136 <= n <= 159:
         from known_extras import prepare_known_scene
-        return prepare_known_scene(n, dev, data)
+        return prepare_known_scene(n, dev, data, search_query=search_query)
     variables = {}
     dev.after_capture = lambda: verify_mac_behavior(n, dev, data, variables)
     def object_id(raw):
@@ -525,6 +528,8 @@ def mac_recipe(n, dev, data):
             wait_state(dev, 'toast-state', lambda raw: any('已导入' in row['body'] and config.name in row['body'] for row in json.loads(raw)))
         else:
             actual=command.format(**variables)
+            if search_query is not None:
+                actual = actual.replace(NO_MATCH, search_query)
             if actual.startswith('click '):actual='ui-click id='+actual[6:]
             dev(actual)
     return variables.get('surface')
@@ -2072,7 +2077,7 @@ def verify_mac_empty_states(n, dev):
             if len(info('class=SnippetCard')) != 1:
                 raise RuntimeError('Visible/raw group scope query did not find its snippet')
         sample('scope-query', expect_empty=False)
-        dev('dialog-fill snip-search ' + NO_MATCH)
+        dev('dialog-fill snip-search ' + getattr(dev, 'capture_query', NO_MATCH))
         evidence['search_whitespace_visible_scope_and_raw_scope'] = 'passed'
     evidence['restored'] = inspect()
     # Seeding Known Hosts can leave a real success card over subsequent scenes.

@@ -50,13 +50,23 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-002": {"driver": 5, "title": "Hosts列表", "trigger": "双桌面：Hosts→列表图标",
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-003": {"driver": 6, "title": "Hosts零结果", "trigger": "全端：Hosts搜索输入???", "search_query": "???",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-008": {"driver": 38, "title": "Keychain正常", "trigger": "全端：Vault→Keychain / Android凭据",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-009": {"driver": 97, "title": "Keychain零匹配", "trigger": "双桌面：Keychain搜索???", "search_query": "???",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-012": {"driver": 98, "title": "Forwarding零匹配", "trigger": "全端：Forwarding搜索???", "search_query": "???",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-014": {"driver": 99, "title": "Snippets零匹配", "trigger": "全端：Snippets搜索???", "search_query": "???",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-015": {"driver": 136, "title": "Known默认网格", "trigger": "双桌面：Vault→Known Hosts",
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-016": {"driver": 140, "title": "Known列表", "trigger": "双桌面：Known→切换列表",
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-018": {"driver": 138, "title": "Known搜索过滤", "trigger": "全端：搜索10.88",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-019": {"driver": 146, "title": "Known空结果", "trigger": "全端：搜索???", "search_query": "???",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-055": {"driver": 7, "title": "Hosts分组 prod", "trigger": "双桌面：Hosts→prod chip",
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
@@ -126,7 +136,13 @@ def recipe_provenance(scene_id, result):
         return result
     return {**result, "recipe_binding": {"scene_id": scene_id,
             "driver_scene_id": f"SM-{SCENE_BINDINGS[scene_id]['driver']:02d}",
+            "parameters": recipe_parameters(scene_id),
             "basis": "explicit desktop page-state equivalence; visual audit remains separate"}}
+
+
+def recipe_parameters(scene_id):
+    binding = SCENE_BINDINGS.get(scene_id, {})
+    return {key: binding[key] for key in ("search_query",) if key in binding}
 
 
 def mac_scope_blocker(scene_id, scene):
@@ -191,9 +207,12 @@ class Prototype:
             raise Blocked("Chrome 调试驱动已退出: " + self.logs.read(2000))
         return json.loads(line)
 
-    def capture(self, n, output):
+    def capture(self, n, output, *, search_query=None):
         mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 191 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
-        self.process.stdin.write(json.dumps(dict(id=n, mode=mode, output=str(output))) + "\n")
+        request = dict(id=n, mode=mode, output=str(output))
+        if search_query is not None:
+            request["searchQuery"] = search_query
+        self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
         if not result.get("ok"):
@@ -400,7 +419,7 @@ def verify_mac_bundle_signature(bundle, env):
             raise Blocked('Invalid macOS app bundle signature; re-sign the complete bundle after replacing its executable: '+str(error)) from error
 
 
-def capture_mac(n, binary, data, output, foreground=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -487,7 +506,7 @@ def capture_mac(n, binary, data, output, foreground=False):
                         except Blocked:
                             if attempt == 2: raise
                             dev('activate')
-            extra = mac_recipe(n, dev, data)
+            extra = mac_recipe(n, dev, data, search_query=search_query)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
                 if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
@@ -774,7 +793,7 @@ def main():
                     raise Blocked(PROTOTYPE_BLOCKED[n])
                 if target in startup_errors:
                     raise Blocked(startup_errors[target])
-                return prototype.capture(n, output)
+                return prototype.capture(n, output, **recipe_parameters(scene_id))
             if reason := app_blocker(n, target):
                 raise Blocked(reason)
             if target in startup_errors:
@@ -783,7 +802,7 @@ def main():
                 raise Blocked(f"找不到可执行的 {target} APP: {binary}")
             backend = capture_mac if target == "macos" else capture_linux
             try:
-                return backend(n, binary, data, output, args.foreground) if target == "macos" else backend(n, binary, data, output)
+                return backend(n, binary, data, output, args.foreground, **recipe_parameters(scene_id)) if target == "macos" else backend(n, binary, data, output)
             except AppLaunchBlocked as error:
                 startup_errors[target] = str(error)
                 raise
