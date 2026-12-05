@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// Shared .kbd hint: 11pt text, 1pt border with a 2pt bottom edge.
@@ -31,8 +32,11 @@ final class KeycapHint: NSButton {
     required init?(coder: NSCoder) { nil }
     override var acceptsFirstResponder: Bool { onClick != nil }
     override var intrinsicContentSize: NSSize {
-        let text = attributedTitle.size()
-        return NSSize(width: ceil(text.width) + 14, height: ceil(text.height) + 5)
+        let line = CTLineCreateWithAttributedString(attributedTitle)
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        return NSSize(width: ceil(width * 64) / 64 + 14,
+                      height: ascent.rounded() + descent.rounded() + 5)
     }
     override func layout() {
         super.layout()
@@ -46,8 +50,11 @@ final class KeycapHint: NSButton {
         layer?.hbBg = "card"
         layer?.hbBorder = border
         bottomEdge.hbBg = border
-        attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: Theme.dyn(hovered && onClick != nil ? "blue" : "text3")])
+        let base = NSFont.systemFont(ofSize: 11)
+        let text = NSMutableAttributedString(attributedString: vSystemText(title, font: base,
+            fallbackFont: NSFont(name: "PingFangSC-Regular", size: 11) ?? base))
+        text.addAttribute(.foregroundColor, value: Theme.dyn(hovered && onClick != nil ? "blue" : "text3"),
+                          range: NSRange(location: 0, length: text.length))
+        attributedTitle = text
     }
 }
