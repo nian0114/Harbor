@@ -72,6 +72,8 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-019": {"driver": 146, "title": "Known空结果", "trigger": "全端：搜索???", "search_query": "???",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-021": {"driver": 101, "title": "Logs空结果", "trigger": "全端：Logs搜索???", "search_query": "???",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-022": {"driver": 102, "title": "Shared本机空与固定Pixel", "trigger": "全端：Vault→共享会话 / 我的→共享会话",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-054": {"driver": 7, "title": "Hosts分组 全部", "trigger": "双桌面：Hosts→全部 chip", "host_group": "all",
