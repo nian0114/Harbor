@@ -22,13 +22,14 @@ class ForwardPopupTests(unittest.TestCase):
             if command == 'ui-windows':
                 return json.dumps([{'visible': True, 'sheet': True}] + (
                     [{'class': 'NSPopupMenuWindow', 'visible': True}]
-                    if 'ui-click id=fwdf-kind' in calls else []))
+                    if 'ui-pointer-click id=fwdf-kind' in calls else []))
             if command == 'ui-info id=fwdf-kind': return json.dumps([{'items': expected}])
             if command == 'ui-menu-info': return json.dumps([{'title': title} for title in expected])
             return 'OK'
 
         self.assertEqual(mac_recipe(41, dev, Path('/tmp'), popup_control='fwdf-kind'), 'menu')
-        self.assertLess(calls.index('ui-windows'), calls.index('ui-click id=fwdf-kind'))
+        self.assertLess(calls.index('ui-windows'), calls.index('activate'))
+        self.assertLess(calls.index('activate'), calls.index('ui-pointer-click id=fwdf-kind'))
         self.assertEqual(calls[-2:], ['ui-menu-info', 'ui-windows'])
         self.assertFalse(any(command.startswith(('ui-select ', 'fwd-add ', 'fwd-sw ', 'ui-menu ')) for command in calls))
 

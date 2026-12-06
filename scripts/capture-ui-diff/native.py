@@ -591,7 +591,8 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         if len(controls) != 1 or len(controls[0].get('items', [])) != 3:
             raise RuntimeError('Forwarding type popup did not expose its three choices')
         expected = controls[0]['items']
-        dev('ui-click id=' + popup_control)
+        dev('activate')
+        dev('ui-pointer-click id=' + popup_control)
         wait_state(dev, 'ui-menu-info', lambda raw: [row.get('title') for row in json.loads(raw)] == expected)
         wait_state(dev, 'ui-windows', lambda raw: any(
             row.get('visible') and row.get('class') == 'NSPopupMenuWindow' for row in json.loads(raw)))
