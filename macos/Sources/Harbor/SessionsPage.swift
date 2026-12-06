@@ -14,6 +14,7 @@ final class SessionsPage: NSView {
     private var entries: [SessionListItem] = []
     private var cards: [SessionCard] = []
     private var empty: NSView?
+    private var emptyWidth: NSLayoutConstraint?
     private var rendered = false
     private var timer: Timer?
     override var isFlipped: Bool { true }
@@ -65,12 +66,21 @@ final class SessionsPage: NSView {
         rendered = true; entries = current
         document.subviews.forEach { $0.removeFromSuperview() }
         cards = []
+        emptyWidth?.isActive = false
+        emptyWidth = nil
         empty = nil
         if entries.isEmpty {
             let placeholder = vEmptyState(icon: "terminal", title: L("暂无会话"),
-                sub: L("从主机页建立连接，或新建本地终端 / 工作区分屏。"))
+                sub: L("从主机页建立连接，或新建本地终端 / 工作区分屏。"),
+                padding: NSEdgeInsets(top: 40, left: 0, bottom: 40, right: 0))
             placeholder.setAccessibilityIdentifier("sessions-empty")
+            placeholder.translatesAutoresizingMaskIntoConstraints = false
             document.addSubview(placeholder)
+            let width = placeholder.widthAnchor.constraint(equalToConstant: max(1, bounds.width - 36))
+            emptyWidth = width
+            NSLayoutConstraint.activate([width,
+                placeholder.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 18),
+                placeholder.topAnchor.constraint(equalTo: document.topAnchor)])
             empty = placeholder
         }
         for entry in entries {
@@ -101,8 +111,10 @@ final class SessionsPage: NSView {
         document.frame = NSRect(x: 0, y: 0, width: width,
             height: max(scroll.contentSize.height, max(0, CGFloat(rows) * 78 - 12) + 20))
         if let empty {
-            let height = max(180, empty.fittingSize.height)
-            empty.frame = NSRect(x: 18, y: 40, width: max(1, width - 36), height: height)
+            emptyWidth?.constant = max(1, width - 36)
+            document.layoutSubtreeIfNeeded()
+            document.setFrameSize(NSSize(width: width,
+                height: max(scroll.contentSize.height, empty.frame.maxY + 20)))
         }
     }
 }
