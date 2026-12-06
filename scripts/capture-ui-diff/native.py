@@ -230,7 +230,10 @@ def verify_sessions_empty_capture(dev):
             'scope': 'read-only state check; actual rendering and interaction require image review'}
 
 
-def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None):
+def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None):
+    if new_tab_state is not None and (n != 81 or new_tab_state not in (
+            'initial', 'filtered', 'empty', 'quick-host', 'quick-user', 'focus')):
+        raise ValueError('New Tab state requires its explicit New Tab recipe')
     if session_state is not None and (n != 16 or session_state != 'empty'):
         raise ValueError('Session state requires the Sessions empty-page recipe')
     if snippet_state is not None and (n, snippet_state) not in (
@@ -247,6 +250,9 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         raise ValueError('Host group override requires a supported Hosts chip recipe')
     if host_sort is not None and (n != 8 or host_sort not in sort_labels):
         raise ValueError('Host sort override requires a supported Hosts sort recipe')
+    if new_tab_state is not None:
+        from new_tab_capture import prepare_new_tab
+        return prepare_new_tab(dev, new_tab_state)
     if n == 90 and snippet_state is not None:
         from snippet_deletion import prepare_snippet_deletion
         return prepare_snippet_deletion(dev, snippet_state)
