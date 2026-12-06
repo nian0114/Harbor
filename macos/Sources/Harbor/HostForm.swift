@@ -831,43 +831,49 @@ final class HostForm: NSView, NSTextFieldDelegate {
         }
     }
     @objc private func genKeyInline() {
-        let a = NSAlert()
-        a.messageText = L("生成密钥")
-        a.addButton(withTitle: L("生成")); a.addButton(withTitle: L("取消"))
-        let name = NSTextField(frame: NSRect(x: 0, y: 76,
-                                             width: 240, height: 22))
-        name.placeholderString = L("名称")
+        // The shared modal can refuse acceptance after a failed Vault write;
+        // NSAlert's completion runs only after it has discarded the form.
+        let modal = HModal(title: L("生成密钥"), icon: "key")
+        let name = NSTextField()
         name.setAccessibilityIdentifier("kgen-name")
-        let type = NSPopUpButton(frame: NSRect(x: 0, y: 46,
-                                               width: 240, height: 24))
+        modal.addBody(formLabeledGroup(L("名称"), input: formField(name, placeholder: L("名称"))))
+        let type = NSPopUpButton()
         type.addItems(withTitles: ["Ed25519", "ECDSA", "RSA 3072", "RSA 4096"])
         type.setAccessibilityIdentifier("kgen-type")
-        let pp = NSSecureTextField(frame: NSRect(x: 0, y: 20,
-                                                 width: 240, height: 22))
-        pp.placeholderString = L("口令（可空）")
+        let pp = NSSecureTextField()
         pp.setAccessibilityIdentifier("kgen-pass")
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 104))
-        v.addSubview(name); v.addSubview(type); v.addSubview(pp)
-        a.accessoryView = v
-        DialogRegistry.shared.present(alert: a, kind: "kgen",
-                                      in: window) { [weak self] ok in
-            defer { pp.stringValue = "" }
-            guard ok, let self else { return }
+        let row = NSStackView(views: [
+            formLabeledGroup(L("算法"), input: formField(type)),
+            formLabeledGroup(L("口令（可空）"), input: formField(pp, placeholder: L("口令（可空）"))),
+        ])
+        row.orientation = .horizontal; row.alignment = .top
+        row.spacing = 12; row.distribution = .fillEqually
+        modal.addBody(row)
+        modal.addFootBtn(L("取消"), accept: false)
+        modal.addFootBtn(L("生成"), style: .primary, accept: true)
+        modal.permitsDismissal = { [weak self, weak modal] accepted in
+            guard accepted else { return true }
+            guard let self, let modal else { return false }
             let t: hb_key_type
             var bits = 0
             switch type.indexOfSelectedItem {
             case 1: t = HB_KEY_ECDSA_P256
             case 2: t = HB_KEY_RSA; bits = 3072
             case 3: t = HB_KEY_RSA; bits = 4096
-            default: t = HB_KEY_ED25519
+            case 0: t = HB_KEY_ED25519
+            default: return false
             }
-            let kid = KeyOps.generate(type: t, bits: bits,
-                                      name: name.stringValue,
-                                      pass: pp.stringValue, source: self)
+            guard let kid = KeyOps.generate(type: t, bits: bits,
+                name: name.stringValue, pass: pp.stringValue,
+                source: self, failureSource: modal) else { return false }
             self.reloadKeys()
-            if let kid, let i = self.keyIds.firstIndex(of: kid) {
+            if let i = self.keyIds.firstIndex(of: kid) {
                 self.keyP.selectItem(at: i); self.keySelected()
             }
+            return true
+        }
+        modal.present(kind: "kgen", in: window) { _ in
+            pp.stringValue = ""
         }
     }
     @objc private func importKeyInline() {

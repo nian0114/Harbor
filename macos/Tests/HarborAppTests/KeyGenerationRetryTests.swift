@@ -100,4 +100,57 @@ final class KeyGenerationRetryTests: XCTestCase {
         XCTAssertEqual(pass.stringValue, "")
         XCTAssertEqual(keyIDs(), before)
     }
+
+    func testHostInlineGenerationKeepsTheHostAndKeyDraftsUntilAWriteSucceeds() throws {
+        try requireIsolatedVault()
+        let before = keyIDs()
+        let parent = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 700),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let host = HostForm(frame: parent.contentView!.bounds)
+        parent.contentView = host
+        host.initialField.stringValue = "pending-host-draft"
+        let address = try field("hf-address", in: host, as: NSTextField.self)
+        address.stringValue = "127.0.0.1"
+        let auth = try field("hf-auth", in: host, as: NSPopUpButton.self)
+        auth.selectItem(at: 1); auth.sendAction(auth.action, to: auth.target)
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("genKeyInline"), to: host, from: nil))
+        let sheet = try XCTUnwrap(NSApp.windows.first { $0.sheetParent === parent })
+        let root = try XCTUnwrap(sheet.contentView)
+        defer {
+            (root as? HModal)?.dismiss(false)
+            parent.endSheet(sheet); sheet.close(); parent.close()
+        }
+        let name = try field("kgen-name", in: root, as: NSTextField.self)
+        let pass = try field("kgen-pass", in: root, as: NSSecureTextField.self)
+        let type = try field("kgen-type", in: root, as: NSPopUpButton.self)
+        let button = try XCTUnwrap(views(root).compactMap { $0 as? NSButton }.first { $0.title == L("生成") })
+        let draftName = "inline-retry-" + UUID().uuidString
+        name.stringValue = draftName; pass.stringValue = "inline-only-secret"
+        type.selectItem(at: 1)
+        let selected = type.selectedItem
+        try sql("CREATE TRIGGER deny_inline_key_retry BEFORE UPDATE OF secret ON objects BEGIN SELECT RAISE(ABORT,'denied'); END")
+        defer { try? sql("DROP TRIGGER IF EXISTS deny_inline_key_retry") }
+        button.performClick(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(sheet.sheetParent === parent)
+        XCTAssertEqual(name.stringValue, draftName)
+        XCTAssertEqual(pass.stringValue, "inline-only-secret")
+        XCTAssertTrue(type.selectedItem === selected)
+        XCTAssertEqual(host.initialField.stringValue, "pending-host-draft")
+        XCTAssertEqual(address.stringValue, "127.0.0.1")
+        XCTAssertEqual(keyIDs(), before)
+        try sql("DROP TRIGGER deny_inline_key_retry")
+        button.performClick(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let after = keyIDs()
+        XCTAssertEqual(after.subtracting(before).count, 1)
+        XCTAssertEqual(pass.stringValue, "")
+        let picker = try field("hf-key", in: host, as: NSPopUpButton.self)
+        XCTAssertTrue(picker.title.contains(draftName))
+        XCTAssertEqual(host.initialField.stringValue, "pending-host-draft")
+        button.performClick(nil)
+        XCTAssertEqual(keyIDs(), after)
+        for id in after.subtracting(before) { Vault.shared.delete(id) }
+    }
 }
