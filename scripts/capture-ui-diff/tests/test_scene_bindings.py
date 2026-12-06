@@ -20,7 +20,7 @@ except ImportError:
 class SceneBindingTests(unittest.TestCase):
     def test_only_explicit_contracts_can_use_a_shared_driver(self):
         for key, expected in [('SM-N-001', 4), ('SM-N-002', 5), ('SM-N-008', 38),
-                              ('SM-N-003', 6), ('SM-N-009', 97), ('SM-N-012', 98),
+                              ('SM-N-003', 6), ('SM-N-004', 16), ('SM-N-009', 97), ('SM-N-012', 98),
                               ('SM-N-013', 42), ('SM-N-014', 99), ('SM-N-019', 146),
                               ('SM-N-015', 136), ('SM-N-016', 140), ('SM-N-018', 138),
                               ('SM-N-054', 7), ('SM-N-055', 7), ('SM-N-056', 7),
@@ -77,6 +77,7 @@ class SceneBindingTests(unittest.TestCase):
             cases = {'SM-N-008': (38, {}), 'SM-N-009': (97, {'search_query': '???'}),
                      'SM-N-058': (7, {'host_group': 'tun'}), 'SM-N-059': (8, {'host_sort': 'name'}),
                      'SM-N-167': (41, {}), 'SM-N-267': (84, {}),
+                     'SM-N-004': (16, {'session_state': 'empty'}),
                      'SM-N-013': (42, {'snippet_state': 'default'}),
                      'SM-N-169': (43, {'snippet_state': 'new'}),
                      'SM-N-266': (83, {}), 'SM-N-268': (85, {})}

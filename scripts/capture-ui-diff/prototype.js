@@ -1,4 +1,7 @@
-async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null }) => {
+async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null }) => {
+  if (sessionState !== null && !(id === 16 && sessionState === 'empty')) {
+    throw Error('Session state requires the Sessions empty-page recipe');
+  }
   if (snippetState !== null && !((id === 42 && snippetState === 'default') || (id === 43 && snippetState === 'new'))) {
     throw Error('Snippet state requires its default-page or new-form recipe');
   }
@@ -96,7 +99,7 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     },
     14: connect,
     15: ssh,
-    16: () => { section("sessions"); local(); },
+    16: () => { section("sessions"); if (sessionState !== 'empty') local(); },
     17: async () => { local(); command("ai-task"); await advance(2300); },
     18: async () => { local(); command("ai-task"); await advance(6100); },
     19: async () => { local(); command("ai-task"); section("hosts"); await advance(6300); },
@@ -253,6 +256,9 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     if (action === 9 || action === 11) { A.importKnown(); if (action === 11) { fill("#pmVal", "10.88.2.11 ssh-ed25519 duplicate-fixture"); document.querySelector('#modalRoot .btn.primary').click(); } }
   } else { await steps[id](); }
   await advance(id === 134 ? 30 : 320);
+  if (sessionState === 'empty' && (sessionTabs().length !== 0 || !$(".empty")?.getClientRects().length)) {
+    throw Error('Sessions capture requires the actual empty page');
+  }
   const expected = {
     5: [".table"], 6: [".empty"], 9: ["#modalRoot .drawer"], 10: ["#modalRoot .drawer"],
     11: ["#nhAddr"], 12: ["#nhAddr"], 13: ["#modalRoot .modal"],
