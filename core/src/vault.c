@@ -1190,6 +1190,33 @@ hb_err hb_vault_create_credential(hb_vault *v, const hb_obj *cred, const char *p
     return e;
 }
 
+hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *name, int confirm)
+{
+    hb_err e;
+    hb_obj *key = NULL;
+    bool changed = false;
+    uint64_t counter;
+    if (!v || !id || !*id || !name || confirm < -1 || confirm > 1)
+        return HB_ERR_INVALID;
+    if ((e = txn_begin(v)) != HB_OK) return e;
+    counter = v->counter;
+    e = load_obj(v, id, &key);
+    if (e == HB_OK && key->tombstone) e = HB_ERR_NOT_FOUND;
+    if (e == HB_OK && strcmp(key->type, "key")) e = HB_ERR_INVALID;
+    if (e == HB_OK) {
+        hb_obj_set_str(key, "name", name);
+        if (confirm >= 0) hb_obj_set_bool(key, "confirm", confirm != 0);
+        e = put_locked(v, key, &changed);
+        if (e == HB_OK) e = txn_commit(v);
+    }
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+    } else if (changed) { notify(v, "key", id); }
+    hb_obj_free(key);
+    return e;
+}
+
 char *hb_vault_get_secret(hb_vault *v, const char *id, const char *field)
 {
     char *type = NULL, *ret = NULL;
