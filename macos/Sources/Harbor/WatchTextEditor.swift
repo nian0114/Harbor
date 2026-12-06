@@ -4,6 +4,11 @@ import HarborKit
 /// A real text document must have a width before NSScrollView can show glyphs.
 /// Keep it tracking the clip horizontally and growing with multiline rules.
 enum WatchTextEditor {
+    /// Match the monitor's two-row rules textarea, not the larger test sample.
+    static func rulesSurface(editor: NSTextView) -> ModalFieldBox {
+        surface(editor: editor, height: 52)
+    }
+
     static func scroll(editor: NSTextView, width: CGFloat, height: CGFloat) -> NSScrollView {
         // Give the clip its real initial width before attaching an autoresizing
         // document. Starting the scroll at zero doubles the document width when
