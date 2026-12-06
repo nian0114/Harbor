@@ -340,24 +340,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             p = u.path
         }
         guard let p else { return }
-        askPassphraseOnce { [weak self] pass in
-            guard let pass else { return }
-            self?.doImport(path: p, pass: pass)
-        }
-    }
-    private func askPassphraseOnce(_ cb: @escaping (String?) -> Void) {
-        let a = NSAlert()
-        a.messageText = L("私钥口令（无口令留空）")
-        a.addButton(withTitle: L("导入")); a.addButton(withTitle: L("取消"))
-        let pp = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
-        pp.setAccessibilityIdentifier("kimp-pass")
-        a.accessoryView = pp
-        DialogRegistry.shared.present(alert: a, kind: "kimport",
-                                      in: window) { ok in
-            let pass = ok ? pp.stringValue : nil
-            pp.stringValue = ""
-            cb(pass)
-        }
+        KeyOps.presentImport(path: p, from: self) { [weak self] _ in self?.reload() }
     }
     func doImport(path: String, pass: String) {
         _ = KeyOps.doImport(path: path, pass: pass, window: window)
@@ -532,15 +515,44 @@ enum KeyOps {
             failureSource: failureSource)
     }
     @discardableResult
-    static func doImport(path: String, pass: String, window: NSWindow?) -> String? {
+    static func doImport(path: String, pass: String, window: NSWindow?,
+                         failureSource: NSView? = nil) -> String? {
         guard let vault = Vault.shared.vault else {
-            if let source = window?.contentView {
+            if let source = failureSource ?? window?.contentView {
                 OperationFeedback.info(L("保险库尚未就绪，无法保存密钥"), in: source, kind: .err)
             }
             return nil
         }
         return report(KeyStorage.importKey(vault: vault, path: path, pass: pass),
-                      importing: true, in: window?.contentView)
+                      importing: true, in: window?.contentView, failureSource: failureSource)
+    }
+    /// Both import entry points retain the selected file and native secure
+    /// editor until inspection and atomic persistence have actually succeeded.
+    static func presentImport(path: String, from source: NSView, imported: @escaping (String) -> Void) {
+        guard let owner = source.window else { return }
+        let modal = HModal(title: L("私钥口令（无口令留空）"), icon: "key")
+        let file = vWrappedLabel(URL(fileURLWithPath: path).lastPathComponent,
+            font: .systemFont(ofSize: 13), token: "text2")
+        file.toolTip = path
+        file.setAccessibilityIdentifier("kimp-file")
+        modal.addBody(file)
+        let password = NSSecureTextField()
+        password.setAccessibilityIdentifier("kimp-pass")
+        password.setAccessibilityLabel(L("口令（可空）"))
+        modal.addBody(formLabeledGroup(L("口令（可空）"),
+            input: formField(password, placeholder: L("口令（可空）"))))
+        modal.addFootBtn(L("取消"), accept: false)
+        modal.addFootBtn(L("导入"), style: .primary, accept: true)
+        modal.permitsDismissal = { [weak source, weak modal, weak owner] accepted in
+            guard accepted else { return true }
+            guard let source, let modal, let owner, source.window === owner,
+                  modal.window?.sheetParent != nil else { return false }
+            guard let id = doImport(path: path, pass: password.stringValue,
+                window: owner, failureSource: modal) else { return false }
+            imported(id)
+            return true
+        }
+        modal.present(kind: "kimport", in: owner) { _ in password.stringValue = "" }
     }
     private static func report(_ result: Result<KeyStorage.Saved, KeyStorage.Failure>,
                                importing: Bool, in source: NSView?, failureSource: NSView? = nil) -> String? {
