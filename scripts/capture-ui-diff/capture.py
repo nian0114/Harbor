@@ -161,6 +161,15 @@ for _number, _name, _theme in (
         'app_theme': _theme, 'variant_parameter': 'snippet_state',
         'variants': ['card-hover', 'card-active', 'scope-tag', 'code-block', 'empty-search'],
     }
+    for _offset, _driver, _title, _trigger, _states in (
+            (5, 5, 'Hosts列表状态', '当前应用→Hosts list→整行hover/操作按钮hover/分组tag，分别截；每个列出子态独立取图。', ['row-hover', 'action-hover', 'group-tag']),
+            (4, 4, 'Hosts搜索与空态', '当前应用→搜索框focus/输入无匹配/清除筛选分别截；每个列出子态独立取图。', ['search-focus', 'no-match', 'clear-filter'])):
+        SCENE_BINDINGS[f'SM-V4-{_number-_offset:03d}'] = {
+            'driver': _driver, 'title': _name + ' / ' + _title, 'trigger': _trigger,
+            'baseline_viewport': '双桌面1400×900；Android430×1000',
+            'theme': f'应用 {_name}（{_theme}）+ 终端 Harbor 柔雾（harbor）',
+            'app_theme': _theme, 'variant_parameter': 'host_variant', 'variants': _states,
+        }
 
 
 def read_matrix(path):
@@ -302,7 +311,7 @@ class Prototype:
             raise Blocked("Chrome 调试驱动已退出: " + self.logs.read(2000))
         return json.loads(line)
 
-    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None):
+    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None, host_variant=None):
         mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 191 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
         request = dict(id=n, mode=mode, output=str(output))
         if search_query is not None:
@@ -321,6 +330,8 @@ class Prototype:
             request['appTheme'] = app_theme
         if known_variant is not None:
             request['knownVariant'] = known_variant
+        if host_variant is not None:
+            request['hostVariant'] = host_variant
         self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
@@ -543,7 +554,7 @@ def complete_mac_capture(dev, *, verify_components=False):
     return {**verification, **frame}
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None, native_window=False, verify_components=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None, host_variant=None, native_window=False, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -630,7 +641,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
                         except Blocked:
                             if attempt == 2: raise
                             dev('activate')
-            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control, snippet_state=snippet_state, session_state=session_state, new_tab_state=new_tab_state, app_theme=app_theme, known_variant=known_variant)
+            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control, snippet_state=snippet_state, session_state=session_state, new_tab_state=new_tab_state, app_theme=app_theme, known_variant=known_variant, host_variant=host_variant)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
                 if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
