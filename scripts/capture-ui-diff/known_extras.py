@@ -15,12 +15,10 @@ def prepare_known_scene(number, dev, data, *, search_query=None, app_theme=None,
     from native import wait_state
     data = Path(data)
     if app_theme is not None or known_variant is not None:
-        from variant_capture import APP_THEMES, KNOWN_VARIANTS
+        from variant_capture import APP_THEMES, KNOWN_VARIANTS, select_app_theme
         if number != 136 or app_theme not in APP_THEMES or known_variant not in KNOWN_VARIANTS:
             raise ValueError('Invalid Known Hosts theme state')
-        dev('select-sidebar 7')
-        wait_state(dev, 'ui-info id=appearance-app-theme-' + app_theme, lambda raw: len(json.loads(raw)) == 1)
-        dev('ui-click id=appearance-app-theme-' + app_theme)
+        select_app_theme(dev, app_theme)
     dev('select-sidebar 4')
     if app_theme is not None:
         wait_state(dev, 'ui-info class=KnownPage', lambda raw: len(json.loads(raw)) == 1)

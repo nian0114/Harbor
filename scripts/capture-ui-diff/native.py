@@ -232,15 +232,17 @@ def verify_sessions_empty_capture(dev):
 
 def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None):
     if app_theme is not None or known_variant is not None:
-        from variant_capture import APP_THEMES, KNOWN_VARIANTS
-        if n != 136 or app_theme not in APP_THEMES or known_variant not in KNOWN_VARIANTS:
-            raise ValueError('Theme variants require an explicit Known Hosts compound state')
+        from variant_capture import APP_THEMES, KNOWN_VARIANTS, SNIPPET_VARIANTS
+        if app_theme not in APP_THEMES or not (
+                n == 136 and known_variant in KNOWN_VARIANTS or
+                n == 42 and known_variant is None and snippet_state in SNIPPET_VARIANTS):
+            raise ValueError('Theme variants require an explicit matching compound state')
     if new_tab_state is not None and (n != 81 or new_tab_state not in (
             'initial', 'filtered', 'empty', 'quick-host', 'quick-user', 'focus')):
         raise ValueError('New Tab state requires its explicit New Tab recipe')
     if session_state is not None and (n != 16 or session_state != 'empty'):
         raise ValueError('Session state requires the Sessions empty-page recipe')
-    if snippet_state is not None and (n, snippet_state) not in (
+    if snippet_state is not None and not (app_theme is not None and n == 42) and (n, snippet_state) not in (
             (42, 'default'), (43, 'new'), (90, 'delete-confirm'), (90, 'delete-undo'), (90, 'delete-restored')):
         raise ValueError('Snippet state requires its matching page, form or deletion recipe')
     if popup_control is not None and (n != 41 or popup_control != 'fwdf-kind'):
@@ -254,6 +256,9 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         raise ValueError('Host group override requires a supported Hosts chip recipe')
     if host_sort is not None and (n != 8 or host_sort not in sort_labels):
         raise ValueError('Host sort override requires a supported Hosts sort recipe')
+    if app_theme is not None and n == 42:
+        from snippet_theme_capture import prepare_snippet_theme
+        return prepare_snippet_theme(dev, data, app_theme, snippet_state)
     if new_tab_state is not None:
         from new_tab_capture import prepare_new_tab
         return prepare_new_tab(dev, new_tab_state)

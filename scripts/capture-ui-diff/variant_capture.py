@@ -1,15 +1,26 @@
 """Publish a compound scene only when every required state produced a valid PNG."""
 import hashlib
+import json
 import re
 import shutil
 
 
 KNOWN_VARIANTS = ('grid', 'card-hover', 'list', 'row-hover', 'detail')
+SNIPPET_VARIANTS = ('card-hover', 'card-active', 'scope-tag', 'code-block', 'empty-search')
 APP_THEMES = {
     'harbor-light': ('light', '#eff4f5'), 'nordic-mist': ('light', '#f3f6fa'),
     'warm-sand': ('light', '#f3ede4'), 'midnight-slate': ('dark', '#131a2b'),
     'graphite-pro': ('dark', '#17191e'), 'forest-night': ('dark', '#111d18'),
 }
+
+
+def select_app_theme(dev, theme):
+    from native import wait_state
+    if theme not in APP_THEMES:
+        raise ValueError('Unknown application skin')
+    dev('select-sidebar 7')
+    wait_state(dev, 'ui-info id=appearance-app-theme-' + theme, lambda raw: len(json.loads(raw)) == 1)
+    dev('ui-click id=appearance-app-theme-' + theme)
 
 
 def capture_variants(scene_id, output, variants, capture_one, render):

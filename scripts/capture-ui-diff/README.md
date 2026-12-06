@@ -69,6 +69,8 @@ Known Hosts的六套皮肤组合行`SM-V4-011/044/077/110/143/176`要求五个�
 
 组合行各子态均以新的隔离数据目录执行，文件为`<场景ID>--<子态>.png`，详情原生子窗可能另存`.sheet.png`。manifest的`required_variants`和`variants`列出全部五态、各自状态/路径/哈希/取图方法；任一子态失败则整行`blocked/compound_state_incomplete`，保留已成功子图，不能将默认网格冒充整行覆盖。全部成功后才发布惯例路径`<场景ID>.png`（明确复制自grid），并不增加独立状态数量。重拍前归档旧主图、所有子态和sheet及原manifest，失败的新尝试不残留旧主图。`captured`仍只代表图像产出，不代表实窗或像素审计通过；查看每个子态的实际capture_method，详情可能仍是AppKit合成。
 
+Snippets六皮肤的`SM-V4-010/043/076/109/142/175`分别要求`card-hover/card-active/scope-tag/code-block/empty-search`，同样五态独立取图、任一失败则整行blocked，主图明确复制自首态card-hover。manifest另记`variant_parameter=snippet_state`，不能误传Known参数。两端使用完整三条Snippet与`???`空查询；核对原ID/范围、真实scope标签及完整代码文本。APP选择现有外观卡片，Hover走既有handler，Active走`ui-pointer-phase down`真实应用内事件；只有实际`tactilePressed`生效才截，取帧后通过drag/up到卡片外取消，不发送命令。取帧后校验失败也执行取消，额外组件检查引用已取帧状态，不将取消后的未按住状态冒充按住帧。原型用CDP实际mousePressed验证`:active`，PNG写入后移动到卡片外松开；错误路径同样释放。没有强制CSS伪类、直接修改产品pressed状态或新增业务/dev hook；视觉颜色/阴影/字体度量仍需读图验收。
+
 以下为旧版驱动与验收记录；有编号配方仅表明可尝试驱动，不代替当前基线的触发路径、主题、尺寸、状态和动画采样验收。新增命名空间场景需接入独立配方后才能截图，不为取得PNG修改业务代码。
 
 # Workspace / Tab 新版切片（99ea8d6）

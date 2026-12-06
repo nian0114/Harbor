@@ -1,8 +1,10 @@
 async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null, newTabState = null, appTheme = null, knownVariant = null }) => {
+  const snippetThemeStates = ['card-hover','card-active','scope-tag','code-block','empty-search'];
   if (appTheme !== null || knownVariant !== null) {
-    if (id !== 136 || !['harbor-light','nordic-mist','warm-sand','midnight-slate','graphite-pro','forest-night'].includes(appTheme) ||
-        !['grid','card-hover','list','row-hover','detail'].includes(knownVariant))
-      throw Error('Theme variants require an explicit Known Hosts compound state');
+    if (!['harbor-light','nordic-mist','warm-sand','midnight-slate','graphite-pro','forest-night'].includes(appTheme) ||
+        !(id === 136 && ['grid','card-hover','list','row-hover','detail'].includes(knownVariant) ||
+          id === 42 && knownVariant === null && snippetThemeStates.includes(snippetState)))
+      throw Error('Theme variants require an explicit matching compound state');
   }
   const newTabQueries = {initial:'', filtered:'10.88', empty:'???', 'quick-host':'new-host.example:2222',
     'quick-user':'ssh demo@new-host.example:2222', focus:''};
@@ -12,7 +14,8 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     throw Error('Session state requires the Sessions empty-page recipe');
   }
   if (snippetState !== null && !((id === 42 && snippetState === 'default') || (id === 43 && snippetState === 'new') ||
-      (id === 90 && ['delete-confirm','delete-undo','delete-restored'].includes(snippetState)))) {
+      (id === 90 && ['delete-confirm','delete-undo','delete-restored'].includes(snippetState)) ||
+      (id === 42 && appTheme !== null && snippetThemeStates.includes(snippetState)))) {
     throw Error('Snippet state requires its matching page, form or deletion recipe');
   }
   if (searchQuery !== null && (![6,97,98,99,101,146].includes(id) || typeof searchQuery !== 'string')) {
@@ -245,6 +248,18 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     A.setPref('appTheme', appTheme);
     if (S.prefs.appTheme !== appTheme || document.body.dataset.appTheme !== appTheme)
       throw Error('Prototype application skin was not applied');
+  }
+  if (id === 42 && appTheme !== null) {
+    section('snippets');
+    A.filt('snip', snippetState === 'empty-search' ? '???' : '');
+    await advance(320);
+    const cards = [...document.querySelectorAll('.snippet-card')];
+    if (cards.length !== (snippetState === 'empty-search' ? 0 : 3))
+      throw Error('Snippet theme state has the wrong visible catalog');
+    if (snippetState !== 'empty-search' && (!cards.some(e => e.textContent.includes('group:prod')) ||
+        !cards.some(e => e.textContent.includes('tail -f {{path}}'))))
+      throw Error('Snippet theme state lost its scope or code fixture');
+    return;
   }
   if (newTabState !== null) {
     A.openNewTab();
