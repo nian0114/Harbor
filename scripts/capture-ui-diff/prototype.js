@@ -185,7 +185,7 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     99: () => filter("snip"),
     100: () => filter("known"),
     101: () => filter("logs"),
-    102: () => { A.doLogout(true); section("shared"); },
+    102: () => section("shared"),
     103: () => section("account"),
     104: () => { section("account"); A.logoutModal(); },
     105: () => { section("account"); A.doLogout(true); section("hosts"); },
