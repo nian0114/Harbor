@@ -41,8 +41,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.hbBg = "content"
-        scroll.frame = NSRect(x: 0, y: 0, width: f.width,
-                              height: f.height - 56)
+        scroll.frame = VaultToolbarLayout.scrollFrame(in: bounds)
         scroll.autoresizingMask = [.width, .height]
         let box = VFlippedStack()
         box.orientation = .vertical
@@ -95,7 +94,8 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private func buildBar() {
         search = VField(placeholder: L("按主机 / 用户 / 结果筛选…"),
                         width: 420)
-        search.frame.origin = NSPoint(x: 18, y: bounds.height - 45)
+        search.frame.origin = NSPoint(x: 18,
+            y: VaultToolbarLayout.controlY(height: search.frame.height, in: bounds))
         search.autoresizingMask = [.minYMargin]
         search.onChange = { [weak self] in self?.reload() }
         search.entry.setAccessibilityIdentifier("logs-search")
@@ -104,7 +104,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         var rx = bounds.width - 18
         func placeRight(_ v: NSView, w: CGFloat, h: CGFloat = 33) {
             rx -= w
-            v.frame = NSRect(x: rx, y: bounds.height - 45 + (33 - h) / 2,
+            v.frame = NSRect(x: rx, y: VaultToolbarLayout.controlY(height: h, in: bounds),
                              width: w, height: h)
             v.autoresizingMask = [.minXMargin, .minYMargin]
             addSubview(v)
