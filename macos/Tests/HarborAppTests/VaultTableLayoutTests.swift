@@ -43,6 +43,9 @@ final class VaultTableLayoutTests: XCTestCase {
             card.table.tile()
             XCTAssertEqual(card.table.selectedRow, 0)
             let header = try XCTUnwrap(card.table.headerView)
+            let headerFrame = header.convert(header.bounds, to: card.contentSurface)
+            XCTAssertEqual(card.scroll.frame.height, card.contentSurface.bounds.height, accuracy: 0.5)
+            XCTAssertLessThanOrEqual(headerFrame.maxY, card.contentSurface.bounds.maxY + 0.5)
             if width == 420 { XCTAssertGreaterThan(header.frame.height, 39.5) }
             else { XCTAssertEqual(header.frame.height, 39.5, accuracy: 0.5) }
             let first = try XCTUnwrap(card.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? KnownHostListCell)
