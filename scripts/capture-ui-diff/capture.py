@@ -493,7 +493,7 @@ def complete_mac_capture(dev, *, verify_components=False):
     return {**verification, **frame}
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, verify_components=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, native_window=False, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -592,6 +592,8 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
             capture_method = "AppKit view tree and actual child-window frames"
             composite = dev(f"snapshot-ui {output}")
             overlays = int(composite.split('overlays=')[-1])
+            if native_window and extra is None:
+                extra = 'screen'
             if extra == 'notification' and foreground:
                 capture_native_notification_from_desktop(dev, output, env, notification_probe)
                 capture_method = 'macOS desktop screencapture of isolated Harbor and actual Notification Center window IDs at their actual frames'
@@ -847,6 +849,7 @@ def main():
         revision = run(["git", "rev-parse", "HEAD"])
         paired_reference = args.target == "app" and (out / 'control/include-prototype').is_file()
         targets = ["proto", PLATFORM] if args.target == "all" or paired_reference else ["proto" if args.target == "proto" else PLATFORM]
+        native_window_requested = 'macos' in targets and (out / 'control/native-window').is_file()
         startup_errors = {}
         requested = [key for key in matrix if not args.ids or key in args.ids]
         prototype_requested = any(has_recipe(key, matrix[key], "proto-" + args.prototype_mode)
@@ -886,6 +889,8 @@ def main():
                 options = recipe_parameters(scene_id)
                 if args.verify_components:
                     options['verify_components'] = True
+                if native_window_requested:
+                    options['native_window'] = True
                 return backend(n, binary, data, output, args.foreground, **options) if target == "macos" else backend(n, binary, data, output)
             except AppLaunchBlocked as error:
                 startup_errors[target] = str(error)
@@ -911,6 +916,7 @@ def main():
                 "viewport": list(SIZE), "foreground": args.foreground,
                 "prepare_only": args.prepare_only,
                 "paired_reference_requested": paired_reference,
+                "native_window_requested": native_window_requested,
                 "component_verification_requested": args.verify_components,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "git_revision": revision,
