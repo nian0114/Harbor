@@ -7674,3 +7674,7 @@ msgstr "Authentication"
 #: macos/Sources/Harbor/SftpView.swift
 msgid "已到根目录"
 msgstr "Already at the root directory"
+
+#: macos/Sources/Harbor/AppDelegate.swift
+msgid "重做"
+msgstr "Redo"
