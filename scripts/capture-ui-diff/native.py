@@ -218,7 +218,18 @@ def verify_snippet_capture_state(dev, state):
             'scope': 'read-only capture state checks; no send/save/edit lifecycle exercised'}
 
 
-def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None):
+def verify_sessions_empty_capture(dev):
+    empty = json.loads(dev('ui-info id=sessions-empty'))
+    cards = json.loads(dev('ui-info class=SessionCard'))
+    if len(empty) != 1 or cards:
+        raise RuntimeError('Sessions capture requires the actual empty state and no session cards')
+    return {'actual_sessions_empty_state': 'passed',
+            'scope': 'read-only state check; actual rendering and interaction require image review'}
+
+
+def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None):
+    if session_state is not None and (n != 16 or session_state != 'empty'):
+        raise ValueError('Session state requires the Sessions empty-page recipe')
     if snippet_state is not None and (n, snippet_state) not in ((42, 'default'), (43, 'new')):
         raise ValueError('Snippet state requires its default-page or new-form recipe')
     if popup_control is not None and (n != 41 or popup_control != 'fwdf-kind'):
@@ -239,7 +250,8 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         from known_extras import prepare_known_scene
         return prepare_known_scene(n, dev, data, search_query=search_query)
     variables = {}
-    dev.after_capture = lambda: (verify_snippet_capture_state(dev, snippet_state) if snippet_state is not None
+    dev.after_capture = lambda: (verify_sessions_empty_capture(dev) if session_state is not None else
+                                 verify_snippet_capture_state(dev, snippet_state) if snippet_state is not None
                                  else verify_mac_behavior(n, dev, data, variables))
     def object_id(raw):
         match = re.search(r"\bid=(\S+)", raw)
@@ -258,6 +270,8 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         steps = section(3, 'seed-snippet-catalog')
     elif snippet_state == 'new':
         steps = section(3, 'seed-snippet-catalog', 'click snip-new', 'wait-dialog snip-edit', sheet=True)
+    elif session_state == 'empty':
+        steps = section(9, 'wait-view SessionsPage')
     for command in steps:
         if command == 'click chip-prod' and host_group is not None:
             command = 'click chip-' + group_labels[host_group]
@@ -570,6 +584,8 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
                 actual = actual.replace(NO_MATCH, search_query)
             if actual.startswith('click '):actual='ui-click id='+actual[6:]
             dev(actual)
+    if session_state is not None:
+        verify_sessions_empty_capture(dev)
     if popup_control is not None:
         controls = json.loads(dev('ui-info id=' + popup_control))
         if len(controls) != 1 or len(controls[0].get('items', [])) != 3:

@@ -52,6 +52,8 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-003": {"driver": 6, "title": "Hosts零结果", "trigger": "全端：Hosts搜索输入???", "search_query": "???",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-004": {"driver": 16, "title": "Sessions无会话", "trigger": "全端：Android会话；桌面用Palette后开发工具A.section(\"sessions\")", "session_state": "empty",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-008": {"driver": 38, "title": "Keychain正常", "trigger": "全端：Vault→Keychain / Android凭据",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-009": {"driver": 97, "title": "Keychain零匹配", "trigger": "双桌面：Keychain搜索???", "search_query": "???",
@@ -185,7 +187,7 @@ def recipe_provenance(scene_id, result):
 
 def recipe_parameters(scene_id):
     binding = SCENE_BINDINGS.get(scene_id, {})
-    return {key: binding[key] for key in ("search_query", "host_group", "host_sort", "popup_control", "snippet_state") if key in binding}
+    return {key: binding[key] for key in ("search_query", "host_group", "host_sort", "popup_control", "snippet_state", "session_state") if key in binding}
 
 
 def scene_blocker(scene_id, target):
@@ -254,7 +256,7 @@ class Prototype:
             raise Blocked("Chrome 调试驱动已退出: " + self.logs.read(2000))
         return json.loads(line)
 
-    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None, snippet_state=None):
+    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None, snippet_state=None, session_state=None):
         mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 191 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
         request = dict(id=n, mode=mode, output=str(output))
         if search_query is not None:
@@ -265,6 +267,8 @@ class Prototype:
             request['hostSort'] = host_sort
         if snippet_state is not None:
             request['snippetState'] = snippet_state
+        if session_state is not None:
+            request['sessionState'] = session_state
         self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
@@ -487,7 +491,7 @@ def complete_mac_capture(dev, *, verify_components=False):
     return {**verification, **frame}
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, verify_components=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -574,7 +578,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
                         except Blocked:
                             if attempt == 2: raise
                             dev('activate')
-            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control, snippet_state=snippet_state)
+            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control, snippet_state=snippet_state, session_state=session_state)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
                 if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
