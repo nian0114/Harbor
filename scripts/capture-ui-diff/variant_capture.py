@@ -7,6 +7,8 @@ import shutil
 
 KNOWN_VARIANTS = ('grid', 'card-hover', 'list', 'row-hover', 'detail')
 SNIPPET_VARIANTS = ('card-hover', 'card-active', 'scope-tag', 'code-block', 'empty-search')
+HOST_LIST_VARIANTS = ('row-hover', 'action-hover', 'group-tag')
+HOST_SEARCH_VARIANTS = ('search-focus', 'no-match', 'clear-filter')
 APP_THEMES = {
     'harbor-light': ('light', '#eff4f5'), 'nordic-mist': ('light', '#f3f6fa'),
     'warm-sand': ('light', '#f3ede4'), 'midnight-slate': ('dark', '#131a2b'),

@@ -230,12 +230,14 @@ def verify_sessions_empty_capture(dev):
             'scope': 'read-only state check; actual rendering and interaction require image review'}
 
 
-def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None):
-    if app_theme is not None or known_variant is not None:
-        from variant_capture import APP_THEMES, KNOWN_VARIANTS, SNIPPET_VARIANTS
+def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None, host_variant=None):
+    if app_theme is not None or known_variant is not None or host_variant is not None:
+        from variant_capture import APP_THEMES, KNOWN_VARIANTS, SNIPPET_VARIANTS, HOST_LIST_VARIANTS, HOST_SEARCH_VARIANTS
         if app_theme not in APP_THEMES or not (
-                n == 136 and known_variant in KNOWN_VARIANTS or
-                n == 42 and known_variant is None and snippet_state in SNIPPET_VARIANTS):
+                n == 136 and known_variant in KNOWN_VARIANTS and host_variant is None or
+                n == 42 and known_variant is None and host_variant is None and snippet_state in SNIPPET_VARIANTS or
+                known_variant is None and snippet_state is None and (
+                    n == 4 and host_variant in HOST_SEARCH_VARIANTS or n == 5 and host_variant in HOST_LIST_VARIANTS)):
             raise ValueError('Theme variants require an explicit matching compound state')
     if new_tab_state is not None and (n != 81 or new_tab_state not in (
             'initial', 'filtered', 'empty', 'quick-host', 'quick-user', 'focus')):
@@ -256,6 +258,9 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         raise ValueError('Host group override requires a supported Hosts chip recipe')
     if host_sort is not None and (n != 8 or host_sort not in sort_labels):
         raise ValueError('Host sort override requires a supported Hosts sort recipe')
+    if host_variant is not None:
+        from host_theme_capture import prepare_host_theme
+        return prepare_host_theme(dev, app_theme, host_variant)
     if app_theme is not None and n == 42:
         from snippet_theme_capture import prepare_snippet_theme
         return prepare_snippet_theme(dev, data, app_theme, snippet_state)

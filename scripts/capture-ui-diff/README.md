@@ -71,6 +71,8 @@ Known Hosts的六套皮肤组合行`SM-V4-011/044/077/110/143/176`要求五个�
 
 Snippets六皮肤的`SM-V4-010/043/076/109/142/175`分别要求`card-hover/card-active/scope-tag/code-block/empty-search`，同样五态独立取图、任一失败则整行blocked，主图明确复制自首态card-hover。manifest另记`variant_parameter=snippet_state`，不能误传Known参数。两端使用完整三条Snippet与`???`空查询；核对原ID/范围、真实scope标签及完整代码文本。APP选择现有外观卡片，Hover走既有handler，Active走`ui-pointer-phase down`真实应用内事件；只有实际`tactilePressed`生效才截，取帧后通过drag/up到卡片外取消，不发送命令。取帧后校验失败也执行取消，额外组件检查引用已取帧状态，不将取消后的未按住状态冒充按住帧。原型用CDP实际mousePressed验证`:active`，PNG写入后移动到卡片外松开；错误路径同样释放。没有强制CSS伪类、直接修改产品pressed状态或新增业务/dev hook；视觉颜色/阴影/字体度量仍需读图验收。
 
+Hosts六皮肤列表行`SM-V4-006/039/072/105/138/171`各取`row-hover/action-hover/group-tag`，搜索行`SM-V4-007/040/073/106/139/172`各取`search-focus/no-match/clear-filter`，共12行36态。manifest参数为`host_variant`。APP通过实际视图按钮切网格/列表、原生搜索字段输入`???`、点击真实清除筛选按钮，核对六个原主机ID/分组标签/当前查询/焦点及未创建会话。操作Hover先用指定行和实际按钮window frame定位，再`ui-hover ... --at ... --hit`命中行内HBtn；不能退回按同名文字选中顶部按钮，旧构建缺少该DEBUG选项时明确blocked。原型通过公开页面动作、清除按钮和CDP实际指针触发对应行/按钮:hover。主图是首态的副本，不能替代另外两态；每态仍独立隔离数据和PNG，任何视觉偏差保留给读图判断，不执行连接。
+
 以下为旧版驱动与验收记录；有编号配方仅表明可尝试驱动，不代替当前基线的触发路径、主题、尺寸、状态和动画采样验收。新增命名空间场景需接入独立配方后才能截图，不为取得PNG修改业务代码。
 
 # Workspace / Tab 新版切片（99ea8d6）

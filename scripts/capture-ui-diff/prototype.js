@@ -1,9 +1,11 @@
-async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null, newTabState = null, appTheme = null, knownVariant = null }) => {
+async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null, newTabState = null, appTheme = null, knownVariant = null, hostVariant = null }) => {
   const snippetThemeStates = ['card-hover','card-active','scope-tag','code-block','empty-search'];
-  if (appTheme !== null || knownVariant !== null) {
+  if (appTheme !== null || knownVariant !== null || hostVariant !== null) {
     if (!['harbor-light','nordic-mist','warm-sand','midnight-slate','graphite-pro','forest-night'].includes(appTheme) ||
-        !(id === 136 && ['grid','card-hover','list','row-hover','detail'].includes(knownVariant) ||
-          id === 42 && knownVariant === null && snippetThemeStates.includes(snippetState)))
+        !(id === 136 && hostVariant === null && ['grid','card-hover','list','row-hover','detail'].includes(knownVariant) ||
+          id === 42 && hostVariant === null && knownVariant === null && snippetThemeStates.includes(snippetState) ||
+          knownVariant === null && snippetState === null && (id === 4 && ['search-focus','no-match','clear-filter'].includes(hostVariant) ||
+            id === 5 && ['row-hover','action-hover','group-tag'].includes(hostVariant))))
       throw Error('Theme variants require an explicit matching compound state');
   }
   const newTabQueries = {initial:'', filtered:'10.88', empty:'???', 'quick-host':'new-host.example:2222',
@@ -248,6 +250,29 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     A.setPref('appTheme', appTheme);
     if (S.prefs.appTheme !== appTheme || document.body.dataset.appTheme !== appTheme)
       throw Error('Prototype application skin was not applied');
+  }
+  if (hostVariant !== null) {
+    const tabs = S.tabs.map(t => t.id).join(',');
+    section('hosts'); A.hostTagSet('all'); A.hostViewSet(id === 5 ? 'list' : 'grid'); A.filt('hosts','');
+    if(id === 4) {
+      document.querySelector('#quickInput').focus();
+      if(hostVariant !== 'search-focus') fill('#quickInput','???');
+      if(hostVariant === 'clear-filter') {
+        const button = document.querySelector('.empty button');
+        if(!button)throw Error('Hosts clear-filter action missing');button.click();
+      }
+    }
+    await advance(320);
+    const count=document.querySelectorAll(id === 5 ? 'tr.host-row' : '.host-card[data-host-id]').length;
+    if(count !== (hostVariant === 'no-match' ? 0 : 6) ||
+       document.querySelector('#quickInput').value !== (hostVariant === 'no-match' ? '???' : '') ||
+       S.tabs.map(t=>t.id).join(',') !== tabs)
+      throw Error('Hosts requested query, identities or tabs do not match');
+    if(hostVariant === 'search-focus' && document.activeElement !== document.querySelector('#quickInput'))
+      throw Error('Hosts search is not focused');
+    if(id === 5 && ![...document.querySelectorAll('tr.host-row .tag')].some(e=>e.textContent==='prod'))
+      throw Error('Hosts list group tags are missing');
+    return;
   }
   if (id === 42 && appTheme !== null) {
     section('snippets');
