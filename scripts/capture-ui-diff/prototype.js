@@ -2,8 +2,9 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
   if (sessionState !== null && !(id === 16 && sessionState === 'empty')) {
     throw Error('Session state requires the Sessions empty-page recipe');
   }
-  if (snippetState !== null && !((id === 42 && snippetState === 'default') || (id === 43 && snippetState === 'new'))) {
-    throw Error('Snippet state requires its default-page or new-form recipe');
+  if (snippetState !== null && !((id === 42 && snippetState === 'default') || (id === 43 && snippetState === 'new') ||
+      (id === 90 && ['delete-confirm','delete-undo','delete-restored'].includes(snippetState)))) {
+    throw Error('Snippet state requires its matching page, form or deletion recipe');
   }
   if (searchQuery !== null && (![6,97,98,99,101,146].includes(id) || typeof searchQuery !== 'string')) {
     throw Error('Search query override is not supported for this capture recipe');
@@ -231,6 +232,28 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
   };
 
   $(`#modeSwitch [data-mode="${mode}"]`).click();
+  if (id === 90 && snippetState !== null) {
+    section('snippets');
+    const before = JSON.stringify(S.snippets);
+    const target = S.snippets.find(s => s.id === 's1');
+    if (!target) throw Error('Snippet deletion fixture s1 is missing');
+    A.delSnippet(target.id);
+    if (!document.querySelector('#modalRoot .btn.danger') || JSON.stringify(S.snippets) !== before)
+      throw Error('Snippet confirmation must retain the original catalog');
+    if (snippetState !== 'delete-confirm') {
+      A.confirmOk();
+      if (S.snippets.some(s => s.id === target.id)) throw Error('Snippet was not deleted');
+      const undoButton = document.querySelector('#toastStack .toast-act');
+      if (!undoButton) throw Error('Snippet deletion has no Undo action');
+      if (snippetState === 'delete-restored') {
+        undoButton.click();
+        if (JSON.stringify(S.snippets) !== before || document.querySelector('#toastStack .toast-act'))
+          throw Error('Snippet Undo did not restore the exact catalog and consume its action');
+      }
+    }
+    await advance(320);
+    return;
+  }
   if ([25,26,28,30,31,32,119].includes(id) || String(id).startsWith('extra-find-')) throw Error('Scene retired by prototype 99ea8d6');
   if (id >= 160 && id <= 191) {
     const action = Math.floor((id-160)/2);

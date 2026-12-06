@@ -57,6 +57,8 @@ Known Hosts的SM-136～159导入场景使用固定公开ECDSA夹具，不再为�
 
 同模块的明确状态绑定还包括`SM-N-164 → SM-39`（New key默认）、`SM-N-170 → SM-43`（Edit snippet预填）、`SM-N-171/176/259/260/296 → SM-148/154/150/152/158`（Known详情/导入/删除确认/删除后Undo Toast/导入无新增）。删除后Toast的取证不等于已执行“点击撤销恢复”，后者`SM-N-261`仍需独立配方；开启补充校验才会运行旧Known驱动中的真实撤销检查。其它含多个采样时刻或不同动作的场景不自动继承这些绑定。
 
+`SM-N-256/257/258`分别显式使用`snippet_state=delete-confirm/delete-undo/delete-restored`，不能直接复用旧`SM-90`的代表帧。两端从完整三条Snippet夹具开始：确认框时保留3条；确认删除后为2条且Undo可用；点击真实Undo按钮后以原ID恢复3条并消耗该动作。原型保留完整对象与原顺序检查；macOS以真实Vault对象、原生删除确认和现有撤销按钮执行，在取帧前及取帧后核对ID/标题/范围、对话框和Undo状态。默认不运行旧`SM-90`额外的过期/跨页回归，也不发送命令；`capture_state_checks`只证明请求状态，不代替视觉或物理窗口验收。原生确认框可能仍是AppKit子窗口合成，以manifest的实际`capture_method`为准。
+
 Hosts夹具为真实隔离Vault中的6条记录：prod2、lab3、local1，RDP经第三条SSH、VNC经第一条SSH建立真实`tunnel=ssh`/`via`引用，避免把“SSH隧道”误截为空组。名称/用户/端口/分组按原型数据形状固定；所有连接地址均为`127.0.0.1`，不触碰原型示例IP。manifest记录此数据范围，不伪造连接成功或历史；真实历史排序仍需单独验收。夹具修正不代表APP业务已修或实窗已通过。
 
 Hosts分组`SM-N-054/056/057/058`在既有分组驱动上显式传入`host_group=all/lab/local/tun`，APP点击真实chip，原型调用对应分组动作，不再让这些场景全落到prod。排序`SM-N-059/060`显式传入`host_sort=name/recent`；名称排序选择真实原生菜单，旧编号及协议排序默认不变。`SM-N-060`的macOS配方因当前夹具没有连接历史，以`capture_fixture_incomplete`提前blocked，不启动APP；原型仍可独立取证。不能把无历史时的名称平局顺序当成最近连接排序验收，也不将它标成APP入口缺失。主PNG名称和manifest参数仍使用请求的场景ID。
