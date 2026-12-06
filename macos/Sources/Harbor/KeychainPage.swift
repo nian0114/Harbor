@@ -255,9 +255,11 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
         m.addFootBtn(L("取消"), style: .gray, accept: false)
         m.addFootBtn(L("生成"), style: .primary, accept: true)
-        m.present(kind: "kgen", in: window) { [weak self] ok in
-            defer { pp.stringValue = "" }
-            guard ok, let self else { return }
+        // Persist before accepting dismissal. A rejected Vault write must
+        // leave the same secure editor and selected algorithm ready to retry.
+        m.permitsDismissal = { [weak self, weak m] accepted in
+            guard accepted else { return true }
+            guard let self, let m else { return false }
             let t: hb_key_type
             var bits = 0
             switch type.indexOfSelectedItem {
@@ -265,18 +267,17 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             case 2: t = HB_KEY_RSA; bits = 3072
             case 3: t = HB_KEY_RSA; bits = 4096
             case 0: t = HB_KEY_ED25519
-            default: return
+            default: return false
             }
-            self.generate(type: t, bits: bits,
-                          name: name.stringValue, pass: pp.stringValue,
-                          confirm: bio && confirm.isOn)
+            guard KeyOps.generate(type: t, bits: bits,
+                name: name.stringValue, pass: pp.stringValue,
+                confirm: bio && confirm.isOn, source: self, failureSource: m) != nil else { return false }
+            self.reload()
+            return true
         }
-    }
-    func generate(type t: hb_key_type, bits: Int,
-                  name: String, pass: String, confirm: Bool = false) {
-        _ = KeyOps.generate(type: t, bits: bits, name: name, pass: pass,
-                            confirm: confirm, source: self)
-        reload()
+        m.present(kind: "kgen", in: window) { _ in
+            pp.stringValue = ""
+        }
     }
 
     // MARK: 编辑（名称/确认签名）
@@ -499,13 +500,17 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 enum KeyOps {
     @discardableResult
     static func generate(type: hb_key_type, bits: Int, name: String, pass: String,
-                         confirm: Bool = false, source: NSView? = nil) -> String? {
+                         confirm: Bool = false, source: NSView? = nil,
+                         failureSource: NSView? = nil) -> String? {
         guard let vault = Vault.shared.vault else {
-            if let source { OperationFeedback.info(L("保险库尚未就绪，无法保存密钥"), in: source, kind: .err) }
+            if let source = failureSource ?? source {
+                OperationFeedback.info(L("保险库尚未就绪，无法保存密钥"), in: source, kind: .err)
+            }
             return nil
         }
         return report(KeyStorage.generate(vault: vault, type: type, bits: bits,
-            name: name, pass: pass, confirm: confirm), importing: false, in: source)
+            name: name, pass: pass, confirm: confirm), importing: false, in: source,
+            failureSource: failureSource)
     }
     @discardableResult
     static func doImport(path: String, pass: String, window: NSWindow?) -> String? {
@@ -519,7 +524,7 @@ enum KeyOps {
                       importing: true, in: window?.contentView)
     }
     private static func report(_ result: Result<KeyStorage.Saved, KeyStorage.Failure>,
-                               importing: Bool, in source: NSView?) -> String? {
+                               importing: Bool, in source: NSView?, failureSource: NSView? = nil) -> String? {
         switch result {
         case .success(let saved):
             if let source {
@@ -539,7 +544,7 @@ enum KeyOps {
                 text = code == HB_ERR_PASSPHRASE ? L("口令错误或需要口令") : L("无法识别或读取私钥文件")
             case .persistence: text = L("密钥未保存：无法写入保险库，请检查可用空间或权限后重试。")
             }
-            if let source { OperationFeedback.info(text, in: source, kind: .err) }
+            if let source = failureSource ?? source { OperationFeedback.info(text, in: source, kind: .err) }
             return nil
         }
     }
