@@ -879,21 +879,13 @@ final class HostForm: NSView, NSTextFieldDelegate {
     @objc private func importKeyInline() {
         let op = NSOpenPanel()
         guard op.runModal() == .OK, let u = op.url else { return }
-        let a = NSAlert()
-        a.messageText = L("私钥口令（无口令留空）")
-        a.addButton(withTitle: L("导入")); a.addButton(withTitle: L("取消"))
-        let pp = NSSecureTextField(frame: NSRect(x: 0, y: 0,
-                                                 width: 240, height: 22))
-        pp.setAccessibilityIdentifier("kimp-pass")
-        a.accessoryView = pp
-        DialogRegistry.shared.present(alert: a, kind: "kimport",
-                                      in: window) { [weak self] ok in
-            defer { pp.stringValue = "" }
-            guard ok, let self else { return }
-            let kid = KeyOps.doImport(path: u.path, pass: pp.stringValue,
-                                      window: self.window)
+        importKey(path: u.path)
+    }
+    func importKey(path: String) {
+        KeyOps.presentImport(path: path, from: self) { [weak self] kid in
+            guard let self else { return }
             self.reloadKeys()
-            if let kid, let i = self.keyIds.firstIndex(of: kid) {
+            if let i = self.keyIds.firstIndex(of: kid) {
                 self.keyP.selectItem(at: i); self.keySelected()
             }
         }
