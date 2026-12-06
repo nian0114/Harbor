@@ -4,6 +4,41 @@ import XCTest
 @testable import Harbor
 
 final class FormControlHeightTests: XCTestCase {
+    func testRetainedNativeSelectFollowsSkinTextWithoutReplacingItsMenuOrSelection() throws {
+        let oldSkin = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldSkin; Theme.mode = oldMode; Theme.reapply() }
+        let popup = NSPopUpButton()
+        popup.addItems(withTitles: ["First", "Selected"])
+        popup.selectItem(at: 1)
+        let selected = try XCTUnwrap(popup.selectedItem), menu = try XCTUnwrap(popup.menu)
+        let cell = try XCTUnwrap(popup.cell)
+        selected.representedObject = "actual-target"
+        let surface = formField(popup)
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light
+            Theme.reapply()
+            let tint = try XCTUnwrap(popup.contentTintColor?.usingColorSpace(.sRGB))
+            let expected = skin.color("text")
+            XCTAssertEqual(tint.redComponent, expected.r, accuracy: 0.00001)
+            XCTAssertEqual(tint.greenComponent, expected.g, accuracy: 0.00001)
+            XCTAssertEqual(tint.blueComponent, expected.b, accuracy: 0.00001)
+            XCTAssertTrue(popup.selectedItem === selected)
+            XCTAssertTrue(popup.menu === menu); XCTAssertTrue(popup.cell === cell)
+            XCTAssertTrue(popup.superview === surface)
+            XCTAssertEqual(popup.selectedItem?.representedObject as? String, "actual-target")
+            XCTAssertEqual(surface.fittingSize.height, 38, accuracy: 0.01)
+        }
+        popup.removeAllItems(); popup.addItems(withTitles: ["New item", "Other"])
+        popup.selectItem(at: 1); popup.isEnabled = false
+        Theme.reapply()
+        XCTAssertEqual(popup.title, "Other"); XCTAssertFalse(popup.isEnabled)
+        XCTAssertTrue(popup.menu === menu); XCTAssertTrue(popup.cell === cell)
+        XCTAssertNotNil(popup.contentTintColor)
+        popup.hbContentTint = nil
+        Theme.reapply()
+        XCTAssertNil(popup.contentTintColor)
+    }
+
     private func all(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(all) }
     func testSharedFactoryUsesTheBrowserTextAndSelectHeightsAndPreservesExplicitCompactSizes() throws {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
