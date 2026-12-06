@@ -139,7 +139,7 @@ try {
           document.head.appendChild(style);
         })()`,frameContext);
       }
-      await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},searchQuery:${JSON.stringify(request.searchQuery ?? null)},hostGroup:${JSON.stringify(request.hostGroup ?? null)},hostSort:${JSON.stringify(request.hostSort ?? null)},snippetState:${JSON.stringify(request.snippetState ?? null)},sessionState:${JSON.stringify(request.sessionState ?? null)},newTabState:${JSON.stringify(request.newTabState ?? null)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},searchQuery:${JSON.stringify(request.searchQuery ?? null)},hostGroup:${JSON.stringify(request.hostGroup ?? null)},hostSort:${JSON.stringify(request.hostSort ?? null)},snippetState:${JSON.stringify(request.snippetState ?? null)},sessionState:${JSON.stringify(request.sessionState ?? null)},newTabState:${JSON.stringify(request.newTabState ?? null)},appTheme:${JSON.stringify(request.appTheme ?? null)},knownVariant:${JSON.stringify(request.knownVariant ?? null)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
       if ([174,175,178,179,180,181].includes(request.id)) {
         const selector = [174,175].includes(request.id) ? '.tab.active' : '.pane';
         const index = [180,181].includes(request.id) ? 1 : 0;
@@ -159,6 +159,26 @@ try {
           const box = await evaluate(`(() => { const r=document.querySelectorAll('.find-bar .icon-btn')[${request.hoverFind}].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`,frameContext);
           await call('Input.dispatchMouseEvent',{type:'mouseMoved',...box});
         }
+      }
+      if (request.knownVariant) {
+        await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
+        if (['card-hover','row-hover'].includes(request.knownVariant)) {
+          const box=await evaluate(`(() => {
+            const el=${request.knownVariant === 'card-hover' ? "[...document.querySelectorAll('.known-card')].find(e=>e.textContent.includes('10.88.2.11'))" : "document.querySelector('.known-table tr.rowlink')"};
+            if(!el)throw Error('Known hover target is missing');
+            const r=el.getBoundingClientRect();return {x:r.x+80,y:r.y+r.height/2};
+          })()`,frameContext);
+          await call('Input.dispatchMouseEvent',{type:'mouseMoved',...box});
+        }
+        await evaluate(`(() => {
+          const phase=${JSON.stringify(request.knownVariant)}, list=['list','row-hover'].includes(phase);
+          if(document.querySelectorAll('.known-card').length!==(list?0:4) ||
+              document.querySelectorAll('.known-table tr.rowlink').length!==(list?4:0) ||
+              !!document.querySelector('#modalRoot .drawer-rows')!==(phase==='detail'))
+            throw Error('Known compound state is incomplete');
+          if(phase==='card-hover'&&!document.querySelector('.known-card:hover'))throw Error('Known card is not hovered');
+          if(phase==='row-hover'&&!document.querySelector('.known-table tr.rowlink:hover'))throw Error('Known row is not hovered');
+        })()`,frameContext);
       }
       if ([156,157].includes(request.id)) {
         const box=await evaluate(`(() => {const c=[...document.querySelectorAll('.known-card')].find(x=>x.textContent.includes('10.88.2.11'));const r=c.getBoundingClientRect();return {x:r.x+80,y:r.y+r.height/2};})()`,frameContext);
@@ -203,7 +223,7 @@ try {
         if(r.x!==0||r.y!==0||r.width!==innerWidth||r.height!==innerHeight)throw Error('Prototype application does not fill its capture viewport: '+JSON.stringify([r.x,r.y,r.width,r.height,innerWidth,innerHeight]));
         return {canvas:[1400,900],applicationFrame:[r.x,r.y,r.width,r.height],applicationViewport:[innerWidth,innerHeight],normalizedDesktop:true};
       })()`,frameContext) : undefined;
-      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(viewport ? {viewport} : {}),...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
+      emit({ok:true,mode:request.mode,...(request.knownVariant ? {capture_state_checks:{app_theme:request.appTheme,known_variant:request.knownVariant,scope:'DOM, theme and pointer state checked; visual acceptance remains separate'}} : {}),clock:'fixed date, seeded random, stepped timers',...(viewport ? {viewport} : {}),...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}

@@ -65,6 +65,10 @@ Hosts分组`SM-N-054/056/057/058`在既有分组驱动上显式传入`host_group
 
 New Tab的`SM-N-070…075`在`SM-81`驱动上显式传入`new_tab_state=initial/filtered/empty/quick-host/quick-user/focus`，两端打开真正的空标签页，保留旧编号行为。搜索依次为初始空值、`10.88`、非法主机名`???`、`new-host.example:2222`和`ssh demo@new-host.example:2222`；初始与focus均要求自动聚焦，不能用主动补焦掩盖入口失焦。APP复用六主机隔离夹具，只以名字匹配示例IP，地址全部为loopback，不伪造连接历史。每帧核对原生输入值、保存主机行ID集合、空态/快速目标可见性及账号/端口提示；不点击主机或快速连接、不执行Return、不创建Local或启动连接，也不运行旧New Tab的跨页/会话补充回归。原型输入事件会重建DOM，因此检查当前输入节点和焦点。驱动测试与`capture_state_checks`均不代替实窗或视觉验收。
 
+Known Hosts的六套皮肤组合行`SM-V4-011/044/077/110/143/176`要求五个独立子图：`grid/card-hover/list/row-hover/detail`。原型经已有应用皮肤设置与页面动作进入状态，Hover通过CDP真实指针位置触发；APP从现有外观皮肤卡片选择主题，真实导入四条公开密钥，再走既有网格/列表/详情和本地Hover事件。记录实际背景色、参考色及Hover删除按钮alpha；视觉偏差仍保留截图，不因颜色或alpha与原型不同而阻断取证。原生行Hover只记录实际事件已投递，是否绘制正确需读图。
+
+组合行各子态均以新的隔离数据目录执行，文件为`<场景ID>--<子态>.png`，详情原生子窗可能另存`.sheet.png`。manifest的`required_variants`和`variants`列出全部五态、各自状态/路径/哈希/取图方法；任一子态失败则整行`blocked/compound_state_incomplete`，保留已成功子图，不能将默认网格冒充整行覆盖。全部成功后才发布惯例路径`<场景ID>.png`（明确复制自grid），并不增加独立状态数量。重拍前归档旧主图、所有子态和sheet及原manifest，失败的新尝试不残留旧主图。`captured`仍只代表图像产出，不代表实窗或像素审计通过；查看每个子态的实际capture_method，详情可能仍是AppKit合成。
+
 以下为旧版驱动与验收记录；有编号配方仅表明可尝试驱动，不代替当前基线的触发路径、主题、尺寸、状态和动画采样验收。新增命名空间场景需接入独立配方后才能截图，不为取得PNG修改业务代码。
 
 # Workspace / Tab 新版切片（99ea8d6）

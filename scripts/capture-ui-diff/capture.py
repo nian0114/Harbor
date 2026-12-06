@@ -141,6 +141,19 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
 }
 
+# Each published theme row requires all five independently captured states.
+for _number, _name, _theme in (
+        (11, 'Harbor经典', 'harbor-light'), (44, '极地白霜', 'nordic-mist'),
+        (77, '暖砂纸韵', 'warm-sand'), (110, '午夜深蓝', 'midnight-slate'),
+        (143, '石墨极客', 'graphite-pro'), (176, '松林夜色', 'forest-night')):
+    SCENE_BINDINGS[f'SM-V4-{_number:03d}'] = {
+        'driver': 136, 'title': _name + ' / Known网格列表详情',
+        'trigger': '当前应用→Known grid/card-hover→list/row-hover→detail，逐一截；每个列出子态独立取图。',
+        'baseline_viewport': '双桌面1400×900；Android430×1000',
+        'theme': f'应用 {_name}（{_theme}）+ 终端 Harbor 柔雾（harbor）',
+        'app_theme': _theme, 'variants': ['grid', 'card-hover', 'list', 'row-hover', 'detail'],
+    }
+
 
 def read_matrix(path):
     parts = path.read_text(encoding="utf-8").split("## 截图矩阵表\n", 1)
@@ -204,12 +217,13 @@ def recipe_provenance(scene_id, result):
     return {**result, "recipe_binding": {"scene_id": scene_id,
             "driver_scene_id": f"SM-{SCENE_BINDINGS[scene_id]['driver']:02d}",
             "parameters": recipe_parameters(scene_id),
-            "basis": "explicit desktop page-state equivalence; visual audit remains separate"}}
+            "basis": "explicit desktop page-state equivalence; visual audit remains separate",
+            **({'required_variants': SCENE_BINDINGS[scene_id]['variants']} if 'variants' in SCENE_BINDINGS[scene_id] else {})}}
 
 
 def recipe_parameters(scene_id):
     binding = SCENE_BINDINGS.get(scene_id, {})
-    return {key: binding[key] for key in ("search_query", "host_group", "host_sort", "popup_control", "snippet_state", "session_state", "new_tab_state") if key in binding}
+    return {key: binding[key] for key in ("search_query", "host_group", "host_sort", "popup_control", "snippet_state", "session_state", "new_tab_state", "app_theme") if key in binding}
 
 
 def scene_blocker(scene_id, target):
@@ -278,7 +292,7 @@ class Prototype:
             raise Blocked("Chrome 调试驱动已退出: " + self.logs.read(2000))
         return json.loads(line)
 
-    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None, snippet_state=None, session_state=None, new_tab_state=None):
+    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None):
         mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 191 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
         request = dict(id=n, mode=mode, output=str(output))
         if search_query is not None:
@@ -293,6 +307,10 @@ class Prototype:
             request['sessionState'] = session_state
         if new_tab_state is not None:
             request['newTabState'] = new_tab_state
+        if app_theme is not None:
+            request['appTheme'] = app_theme
+        if known_variant is not None:
+            request['knownVariant'] = known_variant
         self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
@@ -515,7 +533,7 @@ def complete_mac_capture(dev, *, verify_components=False):
     return {**verification, **frame}
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, native_window=False, verify_components=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None, native_window=False, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -602,7 +620,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
                         except Blocked:
                             if attempt == 2: raise
                             dev('activate')
-            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control, snippet_state=snippet_state, session_state=session_state, new_tab_state=new_tab_state)
+            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control, snippet_state=snippet_state, session_state=session_state, new_tab_state=new_tab_state, app_theme=app_theme, known_variant=known_variant)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
                 if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
@@ -882,7 +900,9 @@ def main():
             shutil.copy2(manifest, archive / 'manifest.json')
             for key in requested:
                 for target in targets:
-                    for name in (key + '.png', key + '.png.sheet.png'):
+                    names = [key + '.png', key + '.png.sheet.png']
+                    names.extend(path.name for path in (out / target).glob(key + '--*.png'))
+                    for name in names:
                         source = out / target / name
                         if source.is_file():
                             destination = archive / target / name
@@ -902,19 +922,24 @@ def main():
                         break
                 startup_errors["proto"] = lines[0] if lines else type(error).__name__
 
-        def capture(scene_id, output, data):
+        def capture(scene_id, output, data, *, variant=None):
             if target == "macos" or target == "proto" and args.prototype_mode == "mac":
                 if reason := mac_scope_blocker(scene_id, matrix[scene_id]):
                     raise Blocked(reason)
             n = recipe_number(scene_id, matrix[scene_id], "proto-" + args.prototype_mode if target == "proto" else target)
             if reason := scene_blocker(scene_id, target):
                 raise Blocked(reason)
+            parameters = recipe_parameters(scene_id)
+            if variant is not None:
+                if variant not in SCENE_BINDINGS.get(scene_id, {}).get('variants', []):
+                    raise Blocked('Unknown compound capture state')
+                parameters['known_variant'] = variant
             if target == "proto":
                 if n in PROTOTYPE_BLOCKED:
                     raise Blocked(PROTOTYPE_BLOCKED[n])
                 if target in startup_errors:
                     raise Blocked(startup_errors[target])
-                return prototype.capture(n, output, **recipe_parameters(scene_id))
+                return prototype.capture(n, output, **parameters)
             if reason := app_blocker(n, target):
                 raise Blocked(reason)
             if target in startup_errors:
@@ -923,7 +948,7 @@ def main():
                 raise Blocked(f"找不到可执行的 {target} APP: {binary}")
             backend = capture_mac if target == "macos" else capture_linux
             try:
-                options = recipe_parameters(scene_id)
+                options = parameters
                 if args.verify_components:
                     options['verify_components'] = True
                 if native_window_requested:
@@ -976,7 +1001,13 @@ def main():
             for target in targets:
                 path = out / target / f"{key}.png"
                 path.parent.mkdir(exist_ok=True)
-                result = recipe_provenance(key, capture_one(key, path, capture))
+                variants = SCENE_BINDINGS.get(key, {}).get('variants')
+                if variants:
+                    from variant_capture import capture_variants
+                    result = capture_variants(key, path, variants, capture_one, capture)
+                else:
+                    result = capture_one(key, path, capture)
+                result = recipe_provenance(key, result)
                 result["attempted_at"] = datetime.now(timezone.utc).isoformat()
                 result["git_revision"] = revision
                 scene[target] = result

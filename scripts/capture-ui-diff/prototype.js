@@ -1,4 +1,9 @@
-async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null, newTabState = null }) => {
+async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null, newTabState = null, appTheme = null, knownVariant = null }) => {
+  if (appTheme !== null || knownVariant !== null) {
+    if (id !== 136 || !['harbor-light','nordic-mist','warm-sand','midnight-slate','graphite-pro','forest-night'].includes(appTheme) ||
+        !['grid','card-hover','list','row-hover','detail'].includes(knownVariant))
+      throw Error('Theme variants require an explicit Known Hosts compound state');
+  }
   const newTabQueries = {initial:'', filtered:'10.88', empty:'???', 'quick-host':'new-host.example:2222',
     'quick-user':'ssh demo@new-host.example:2222', focus:''};
   if (newTabState !== null && (id !== 81 || !Object.hasOwn(newTabQueries, newTabState)))
@@ -236,6 +241,11 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
   };
 
   $(`#modeSwitch [data-mode="${mode}"]`).click();
+  if (appTheme !== null) {
+    A.setPref('appTheme', appTheme);
+    if (S.prefs.appTheme !== appTheme || document.body.dataset.appTheme !== appTheme)
+      throw Error('Prototype application skin was not applied');
+  }
   if (newTabState !== null) {
     A.openNewTab();
     await advance(320);
@@ -297,7 +307,8 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
 
   if (Number.isInteger(id) && id >= 136 && id <= 159) {
     section("known");
-    const action = Math.floor((id-136)/2);
+    const action = knownVariant === null ? Math.floor((id-136)/2) :
+      ({grid:0, 'card-hover':10, list:2, 'row-hover':2, detail:6})[knownVariant];
     if (action === 1 || action === 5) { A.knownSearchToggle(); fill("#knownSearch", action === 1 ? "10.88" : (searchQuery ?? "no-such-host")); }
     if (action === 2) A.knownViewToggle();
     if (action === 3 || action === 4) { A.knownDateSort(); if (action === 4) A.knownDateSort(); }
