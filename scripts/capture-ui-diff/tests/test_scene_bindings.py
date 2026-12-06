@@ -25,9 +25,9 @@ class SceneBindingTests(unittest.TestCase):
                               ('SM-N-015', 136), ('SM-N-016', 140), ('SM-N-018', 138),
                               ('SM-N-054', 7), ('SM-N-055', 7), ('SM-N-056', 7),
                               ('SM-N-057', 7), ('SM-N-058', 7), ('SM-N-059', 8),
-                              ('SM-N-060', 8), ('SM-N-061', 8), ('SM-N-164', 39),
+                              ('SM-N-060', 8), ('SM-N-061', 8), ('SM-N-164', 39), ('SM-N-167', 41),
                               ('SM-N-170', 43), ('SM-N-171', 148), ('SM-N-176', 154),
-                              ('SM-N-259', 150), ('SM-N-260', 152), ('SM-N-296', 158)]:
+                              ('SM-N-259', 150), ('SM-N-260', 152), ('SM-N-267', 84), ('SM-N-296', 158)]:
             scene = dict(capture.SCENE_BINDINGS[key])
             self.assertEqual(capture.recipe_number(key, scene, 'macos'), expected)
             result = capture.planned_result(key, 'macos', scene)
@@ -48,7 +48,8 @@ class SceneBindingTests(unittest.TestCase):
             root = Path(directory)
             baseline, output, app = root / 'baseline.md', root / 'shots', root / 'Harbor'
             cases = {'SM-N-008': (38, {}), 'SM-N-009': (97, {'search_query': '???'}),
-                     'SM-N-058': (7, {'host_group': 'tun'}), 'SM-N-059': (8, {'host_sort': 'name'})}
+                     'SM-N-058': (7, {'host_group': 'tun'}), 'SM-N-059': (8, {'host_sort': 'name'}),
+                     'SM-N-167': (41, {}), 'SM-N-267': (84, {})}
             keys = list(cases)
             expected_parameters = {number: parameters for number, parameters in cases.values()}
             baseline.write_text('## 截图矩阵表\n' + '\n'.join('| ' + ' | '.join([
