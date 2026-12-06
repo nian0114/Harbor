@@ -1011,6 +1011,11 @@ final class VTableCard: VCardSurface {
         super.layout()
         sizeColumns?(scroll.contentSize.width)
         updateGeometry()
+        // A view-based reload can leave NSScrollView at an intermediate
+        // document height after the card shrinks, clipping its header outside
+        // contentSurface. Retile against the current constrained surface.
+        scroll.frame = contentSurface.bounds
+        scroll.tile()
         table.tile()
     }
     func setHeaderHeight(_ height: CGFloat) {
