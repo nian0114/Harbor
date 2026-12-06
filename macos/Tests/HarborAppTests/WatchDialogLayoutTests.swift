@@ -39,6 +39,7 @@ final class WatchDialogLayoutTests: XCTestCase {
         var ancestor = text.superview
         while let view = ancestor, !(view is ModalFieldBox) { ancestor = view.superview }
         let surface = try XCTUnwrap(ancestor as? ModalFieldBox)
+        XCTAssertEqual(surface.frame.height, 52, accuracy: 0.5)
         sheet.makeFirstResponder(text)
         NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: sheet)
         XCTAssertTrue(surface.isInputFocused)

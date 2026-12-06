@@ -117,7 +117,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         rulesText.setAccessibilityLabel(L("自定义规则（正则，命中后需安静片刻确认）"))
         rulesText.string = WatchSettings.strv("watch_rules").joined(separator: "\n")
         modal.addBody(WatchForm.field(L("自定义规则（正则，命中后需安静片刻确认）"),
-            input: WatchTextEditor.surface(editor: rulesText, height: 76), textarea: true))
+            input: WatchTextEditor.rulesSurface(editor: rulesText), textarea: true))
         modal.addBody(vWrappedLabel(L("每行一条：name: 正则 = 成功 · !name: 正则 = 失败 · " + "# 开头为注释"),
             font: .systemFont(ofSize: 11.5), token: "text3"))
         rulesErr = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")

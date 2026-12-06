@@ -3,6 +3,54 @@ import XCTest
 @testable import Harbor
 
 final class WatchTextEditorTests: XCTestCase {
+    func testCompactRulesSurfaceKeepsTwoLinesAndScrollsLongDraftAcrossResize() throws {
+        let editor = NSTextView()
+        let twoLines = "ok: ^HARBOR_DONE$\n!bad: ^HARBOR_FAILED$"
+        editor.string = twoLines
+        let storage = try XCTUnwrap(editor.textStorage)
+        let surface = WatchTextEditor.rulesSurface(editor: editor)
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 300))
+        root.addSubview(surface)
+        let width = surface.widthAnchor.constraint(equalToConstant: 474)
+        NSLayoutConstraint.activate([width,
+            surface.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            surface.topAnchor.constraint(equalTo: root.topAnchor)])
+        let scroll = try XCTUnwrap(surface.subviews.first as? NSScrollView)
+        let container = try XCTUnwrap(editor.textContainer)
+        let manager = try XCTUnwrap(editor.layoutManager)
+        func settle() {
+            for _ in 0..<4 { root.needsLayout = true; root.layoutSubtreeIfNeeded(); scroll.tile() }
+            manager.ensureLayout(for: container)
+        }
+        settle()
+        XCTAssertEqual(surface.frame.height, 52, accuracy: 0.01)
+        XCTAssertEqual(scroll.contentSize.height, 50, accuracy: 0.01)
+        XCTAssertLessThanOrEqual(manager.usedRect(for: container).maxY + editor.textContainerInset.height,
+                                 scroll.contentSize.height)
+        XCTAssertTrue(scroll.documentView === editor)
+        XCTAssertTrue(editor.textStorage === storage)
+        XCTAssertEqual(editor.string, twoLines)
+
+        let draft = String(repeating: "rule: ^HARBOR_WATCH_LONG_OUTPUT_WITH_A_SUFFIX$\n", count: 16)
+        editor.string = draft
+        let selection = NSRange(location: 2, length: 4)
+        editor.setSelectedRange(selection)
+        var heights: [CGFloat] = []
+        for value: CGFloat in [474, 234, 474] {
+            width.constant = value; settle()
+            heights.append(manager.usedRect(for: container).height)
+            XCTAssertEqual(surface.frame.height, 52, accuracy: 0.01)
+            XCTAssertGreaterThan(editor.frame.height, scroll.contentSize.height)
+            XCTAssertEqual(editor.frame.width, scroll.contentSize.width, accuracy: 0.5)
+            XCTAssertEqual(editor.string, draft)
+            XCTAssertEqual(editor.selectedRange(), selection)
+            XCTAssertTrue(editor.textStorage === storage)
+        }
+        XCTAssertGreaterThan(heights[1], heights[0])
+        XCTAssertEqual(heights[0], heights[2], accuracy: 0.5)
+    }
+
     func testRulesAndSampleEditorsDrawTheirActualTextAndWrapAtTheClipWidth() throws {
         for (width, height): (CGFloat, CGFloat) in [(470, 76), (430, 140)] {
             let editor = NSTextView(); editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
