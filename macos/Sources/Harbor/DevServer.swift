@@ -1430,29 +1430,42 @@ final class DevServer {
         return String(data: data, encoding: .utf8) ?? "[]"
     }
     private func cmdUIHover(_ argument: String) -> String {
-        let leaving = argument.hasSuffix(" --leave")
-        let selector = leaving ? String(argument.dropLast(" --leave".count)) : argument
+        var selector = argument, leaving = false, hit = false
+        while true {
+            if selector.hasSuffix(" --leave") { leaving = true; selector.removeLast(" --leave".count) }
+            else if selector.hasSuffix(" --hit") { hit = true; selector.removeLast(" --hit".count) }
+            else { break }
+        }
         let parts = selector.components(separatedBy: " --at ")
-        guard parts.count <= 2, let view = captureViews(parts[0]).first,
-              let window = view.window else { return "ERR no visible view" }
+        guard parts.count <= 2, let view = captureViews(parts[0]).first else { return "ERR no visible view" }
         var local = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
         if parts.count == 2 {
             let coordinates = parts[1].split(separator: " ").compactMap { Double($0) }
             guard coordinates.count == 2 else { return "ERR expected x y" }
             local = NSPoint(x: coordinates[0], y: coordinates[1])
         }
+        return Self.dispatchCaptureHover(in: view, at: local, leaving: leaving, hit: hit)
+    }
+    /// Optional descendant targeting uses the same AppKit geometry as normal
+    /// pointer hit testing, scoped to a selected view in this app's own window.
+    static func dispatchCaptureHover(in view: NSView, at local: NSPoint, leaving: Bool, hit: Bool) -> String {
+        guard let window = view.window else { return "ERR no window" }
         guard view.bounds.contains(local) else { return "ERR point outside view" }
+        let target: NSView
+        if hit {
+            guard let found = view.hitTest(view.convert(local, to: view.superview)) else { return "ERR no hit view" }
+            target = found
+        } else { target = view }
         let point = view.convert(local, to: nil)
         guard let event = NSEvent.mouseEvent(with: .mouseMoved, location: point,
             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0,
             clickCount: 0, pressure: 0) else { return "ERR no-event" }
         // Normal view handlers, without setting application selection state.
-        TactileFeedback.forView(view)?.update(hovered:!leaving,pressed:false)
-        if leaving { view.mouseExited(with: event); return "OK" }
-        view.mouseEntered(with: event)
-        view.mouseMoved(with: event)
-        return "OK"
+        TactileFeedback.forView(target)?.update(hovered:!leaving,pressed:false)
+        if leaving { target.mouseExited(with: event) }
+        else { target.mouseEntered(with: event); target.mouseMoved(with: event) }
+        return hit ? "OK target=\(String(describing: type(of: target)))" : "OK"
     }
     /// Send app-local pointer events through the real window hit test and
     /// gesture recognizers. Queue mouseUp first because AppKit controls may
