@@ -233,8 +233,9 @@ def verify_sessions_empty_capture(dev):
 def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None):
     if session_state is not None and (n != 16 or session_state != 'empty'):
         raise ValueError('Session state requires the Sessions empty-page recipe')
-    if snippet_state is not None and (n, snippet_state) not in ((42, 'default'), (43, 'new')):
-        raise ValueError('Snippet state requires its default-page or new-form recipe')
+    if snippet_state is not None and (n, snippet_state) not in (
+            (42, 'default'), (43, 'new'), (90, 'delete-confirm'), (90, 'delete-undo'), (90, 'delete-restored')):
+        raise ValueError('Snippet state requires its matching page, form or deletion recipe')
     if popup_control is not None and (n != 41 or popup_control != 'fwdf-kind'):
         raise ValueError('Popup capture requires the forwarding type control')
     if search_query is not None and (n not in (6, 97, 98, 99, 101, 146) or not isinstance(search_query, str)):
@@ -246,6 +247,9 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         raise ValueError('Host group override requires a supported Hosts chip recipe')
     if host_sort is not None and (n != 8 or host_sort not in sort_labels):
         raise ValueError('Host sort override requires a supported Hosts sort recipe')
+    if n == 90 and snippet_state is not None:
+        from snippet_deletion import prepare_snippet_deletion
+        return prepare_snippet_deletion(dev, snippet_state)
     if n == 81 or 160 <= n <= 191:
         from workspace_extras import prepare_workspace_scene
         return prepare_workspace_scene(n,dev,data)
