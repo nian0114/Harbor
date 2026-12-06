@@ -47,6 +47,8 @@ Harbor经典浅色场景的可选组件校验跟随现行PRD：表格等宽列12
 
 诊断普通主窗口的视图缓存疑点时，可在该输出目录建立`control/native-window`，让后续普通macOS主窗口场景使用现有系统窗口截图路径；manifest记录`native_window_requested`及实际capture_method。已指定的Sheet/菜单/系统面板仍走各自路径。删除标记恢复默认；系统拒绝截图时保留blocked，不将缓存图片冒充物理窗口图。
 
+实际重拍前，脚本自动将上一份manifest及本批目标的已有PNG/Sheet归档到`attempts/before-*`，新manifest记录`previous_attempt_archive`。失败的当前场景仍标blocked并移除当前位置的旧图，历史原图与原判定从归档追溯；仅prepare-only不创建重拍归档。
+
 `SM-N-022`打开真实Shared默认页，用于本机空态组件对照。APP隔离数据为未登录状态；原型固定Pixel卡片是演示内容，manifest明确记录真实账号发现/Peer服务尚未验收。不伪造Peer或登录，不能以本机空态截图声明共享服务场景通过。
 
 Known Hosts的SM-136～159导入场景使用固定公开ECDSA夹具，不再为只读公钥导入生成私钥或调用`ssh-keygen`。四主机、日期和真实core导入/指纹路径保留；重拍指纹可重复，但与原型模拟指纹的差异仍需报告。此项不提供SSH/账号测试服务，也不代表实窗验收通过。

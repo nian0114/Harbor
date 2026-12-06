@@ -43,6 +43,33 @@ class SceneBindingTests(unittest.TestCase):
         key = 'SM-N-008'
         self.assertIn('recipe_platform_unverified', capture.planned_result(key, 'linux', capture.SCENE_BINDINGS[key])['reason'])
 
+    @unittest.skipIf(Image is None, 'Pillow is needed for archived transport fixtures')
+    def test_failed_recapture_archives_previous_images_and_verdict_before_replacing_current_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);baseline=root/'baseline.md';output=root/'shots';app=root/'Harbor'
+            key='SM-N-008';scene=capture.SCENE_BINDINGS[key]
+            baseline.write_text('## 截图矩阵表\n| '+' | '.join([
+                key+' '+scene['title'],scene['trigger'],scene['baseline_viewport'],scene['theme'],'prototype/app.js'])+' |\n')
+            app.write_text('mock executable, never launched');app.chmod(0o700)
+            (output/'macos').mkdir(parents=True)
+            old=output/'macos'/f'{key}.png';Image.new('RGB',(1400,900),'white').save(old)
+            companion=output/'macos'/f'{key}.png.sheet.png';Image.new('RGB',(520,400),'gray').save(companion)
+            expected={file.name:hashlib.sha256(file.read_bytes()).hexdigest() for file in [old,companion]}
+            previous={'status':'captured','path':f'macos/{key}.png','attempted_at':'2026-12-01T00:00:00Z'}
+            (output/'manifest.json').write_text(json.dumps({'baseline_sha256':hashlib.sha256(baseline.read_bytes()).hexdigest(),
+                'scenes':{key:{'macos':previous}}}))
+            argv=['capture.py','app',key,'--baseline',str(baseline),'--out',str(output),'--app',str(app)]
+            with patch.object(sys,'argv',argv),patch.object(capture,'PLATFORM','macos'), \
+                    patch.object(capture,'capture_mac',side_effect=capture.Blocked('capture failed after old evidence existed')):
+                self.assertEqual(capture.main(),1)
+            current=json.loads((output/'manifest.json').read_text())
+            self.assertEqual(current['scenes'][key]['macos']['status'],'blocked')
+            self.assertFalse(old.exists());self.assertFalse(companion.exists())
+            archive=output/current['previous_attempt_archive']
+            archived=json.loads((archive/'manifest.json').read_text())
+            self.assertEqual(archived['scenes'][key]['macos'],previous)
+            for name,sha in expected.items():self.assertEqual(hashlib.sha256((archive/'macos'/name).read_bytes()).hexdigest(),sha)
+
     @unittest.skipIf(Image is None, 'Pillow is needed for mock transport PNGs')
     def test_explicit_reference_marker_pairs_a_desktop_app_job_and_keeps_default_app_only(self):
         with tempfile.TemporaryDirectory() as directory:
