@@ -592,7 +592,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
             capture_method = "AppKit view tree and actual child-window frames"
             composite = dev(f"snapshot-ui {output}")
             overlays = int(composite.split('overlays=')[-1])
-            if native_window and extra is None:
+            if native_window and overlays == 0 and extra not in ('sheet', 'window', 'menu', 'screen', 'notification'):
                 extra = 'screen'
             if extra == 'notification' and foreground:
                 capture_native_notification_from_desktop(dev, output, env, notification_probe)
