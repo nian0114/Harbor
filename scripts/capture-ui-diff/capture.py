@@ -89,6 +89,10 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-167": {"driver": 41, "title": "New forwarding默认", "trigger": "全端：转发→New forwarding",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-168": {"driver": 41, "title": "New forwarding类型列表", "trigger": "全端：新建转发→类型下拉",
+                 "popup_control": "fwdf-kind",
+                 "proto_blocker": "native_popup_capture_unavailable: 原型驱动尚未接入Chrome原生select弹层取证，不能以关闭表单的页面截图冒充展开列表",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-170": {"driver": 43, "title": "Edit snippet预填", "trigger": "全端：Snippets卡片→wand编辑",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-171": {"driver": 148, "title": "Known详情", "trigger": "双桌面：桌面Known卡/表格行→详情；Android无此入口",
@@ -173,11 +177,11 @@ def recipe_provenance(scene_id, result):
 
 def recipe_parameters(scene_id):
     binding = SCENE_BINDINGS.get(scene_id, {})
-    return {key: binding[key] for key in ("search_query", "host_group", "host_sort") if key in binding}
+    return {key: binding[key] for key in ("search_query", "host_group", "host_sort", "popup_control") if key in binding}
 
 
 def scene_blocker(scene_id, target):
-    return SCENE_BINDINGS.get(scene_id, {}).get('macos_blocker') if target == 'macos' else None
+    return SCENE_BINDINGS.get(scene_id, {}).get(target + '_blocker')
 
 
 def mac_scope_blocker(scene_id, scene):
@@ -200,7 +204,7 @@ def planned_result(scene_id, target, scene=None, prototype_mode="mac"):
             if reason := mac_scope_blocker(scene_id, scene):
                 return {"status": "blocked", "reason": reason}
         number = recipe_number(scene_id, scene, "proto-" + prototype_mode if target == "proto" else target)
-        reason = PROTOTYPE_BLOCKED.get(number) if target == "proto" else scene_blocker(scene_id, target) or app_blocker(number, target)
+        reason = scene_blocker(scene_id, target) or (PROTOTYPE_BLOCKED.get(number) if target == "proto" else app_blocker(number, target))
         return recipe_provenance(scene_id, {"status": "blocked", "reason": reason or "not_attempted: 已登记驱动配方，尚未执行截图"})
     except Blocked as error:
         return {"status": "blocked", "reason": str(error)}
@@ -473,7 +477,7 @@ def complete_mac_capture(dev, *, verify_components=False):
     return {**verification, **frame}
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, verify_components=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -560,7 +564,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
                         except Blocked:
                             if attempt == 2: raise
                             dev('activate')
-            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort)
+            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
                 if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
@@ -828,7 +832,8 @@ def main():
         targets = ["proto", PLATFORM] if args.target == "all" else ["proto" if args.target == "proto" else PLATFORM]
         startup_errors = {}
         requested = [key for key in matrix if not args.ids or key in args.ids]
-        prototype_requested = any(has_recipe(key, matrix[key], "proto-" + args.prototype_mode) for key in requested)
+        prototype_requested = any(has_recipe(key, matrix[key], "proto-" + args.prototype_mode)
+                                  and not scene_blocker(key, 'proto') for key in requested)
         if "proto" in targets and prototype_requested and not args.prepare_only:
             try:
                 prototype = Prototype(stack, args.chrome, args.prototype_mode, args.foreground)
