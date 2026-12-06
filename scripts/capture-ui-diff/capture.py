@@ -58,6 +58,8 @@ SCENE_BINDINGS = {
                  "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-012": {"driver": 98, "title": "Forwarding零匹配", "trigger": "全端：Forwarding搜索???", "search_query": "???",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-013": {"driver": 42, "title": "Snippets默认", "trigger": "全端：Vault→Snippets / 我的→Snippets", "snippet_state": "default",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-014": {"driver": 99, "title": "Snippets零匹配", "trigger": "全端：Snippets搜索???", "search_query": "???",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-015": {"driver": 136, "title": "Known默认网格", "trigger": "双桌面：Vault→Known Hosts",
@@ -93,6 +95,8 @@ SCENE_BINDINGS = {
                  "popup_control": "fwdf-kind",
                  "proto_blocker": "native_popup_capture_unavailable: 原型驱动尚未接入Chrome原生select弹层取证，不能以关闭表单的页面截图冒充展开列表",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-169": {"driver": 43, "title": "New snippet空字段", "trigger": "全端：Snippets→New snippet", "snippet_state": "new",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-170": {"driver": 43, "title": "Edit snippet预填", "trigger": "全端：Snippets卡片→wand编辑",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-171": {"driver": 148, "title": "Known详情", "trigger": "双桌面：桌面Known卡/表格行→详情；Android无此入口",
@@ -104,6 +108,10 @@ SCENE_BINDINGS = {
     "SM-N-260": {"driver": 152, "title": "KnownHost确认后UndoToast", "trigger": "全端：Known→垃圾桶→确认后UndoToast",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-267": {"driver": 84, "title": "Forwarding拆分菜单", "trigger": "全端：New forwarding▾",
+                 "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-266": {"driver": 83, "title": "Keychain拆分菜单", "trigger": "双桌面：New key▾",
+                 "baseline_viewport": "双桌面1400×900", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
+    "SM-N-268": {"driver": 85, "title": "Snippet拆分菜单", "trigger": "全端：New snippet▾",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
     "SM-N-296": {"driver": 158, "title": "Known导入无新增Toast", "trigger": "全端：Import已存在host行→确定",
                  "baseline_viewport": "双桌面1400×900；Android430×1000", "theme": "应用 Harbor 经典 + 终端 Harbor 柔雾"},
@@ -177,7 +185,7 @@ def recipe_provenance(scene_id, result):
 
 def recipe_parameters(scene_id):
     binding = SCENE_BINDINGS.get(scene_id, {})
-    return {key: binding[key] for key in ("search_query", "host_group", "host_sort", "popup_control") if key in binding}
+    return {key: binding[key] for key in ("search_query", "host_group", "host_sort", "popup_control", "snippet_state") if key in binding}
 
 
 def scene_blocker(scene_id, target):
@@ -246,7 +254,7 @@ class Prototype:
             raise Blocked("Chrome 调试驱动已退出: " + self.logs.read(2000))
         return json.loads(line)
 
-    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None):
+    def capture(self, n, output, *, search_query=None, host_group=None, host_sort=None, snippet_state=None):
         mode = ("mac" if n % 2 == 0 else "linux") if 136 <= n <= 191 else "android" if n in ANDROID else {1: "mac", 2: "linux"}.get(n, self.mode)
         request = dict(id=n, mode=mode, output=str(output))
         if search_query is not None:
@@ -255,6 +263,8 @@ class Prototype:
             request['hostGroup'] = host_group
         if host_sort is not None:
             request['hostSort'] = host_sort
+        if snippet_state is not None:
+            request['snippetState'] = snippet_state
         self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
         result = self.receive(30)
@@ -477,7 +487,7 @@ def complete_mac_capture(dev, *, verify_components=False):
     return {**verification, **frame}
 
 
-def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, verify_components=False):
+def capture_mac(n, binary, data, output, foreground=False, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, verify_components=False):
     from native import mac_recipe, fixture_provenance
 
     env = app_env(data)
@@ -564,7 +574,7 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
                         except Blocked:
                             if attempt == 2: raise
                             dev('activate')
-            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control)
+            extra = mac_recipe(n, dev, data, search_query=search_query, host_group=host_group, host_sort=host_sort, popup_control=popup_control, snippet_state=snippet_state)
             if n == 80:
                 layout = json.loads(dev('ui-layout'))
                 if layout['viewportWidth'] != 900 or layout['viewportHeight'] != 900:
