@@ -87,6 +87,12 @@ char  *hb_vault_get_secret(hb_vault *v, const char *id, const char *field);
 hb_err hb_vault_create_key(hb_vault *v, const hb_obj *key,
                             const char *private_text, const char *passphrase);
 
+/* Create a new live cred object and its nonempty password secret atomically.
+ * Existing IDs, including tombstones, return EXISTS without overwriting them.
+ * The caller's object is unchanged. Failure rolls back all data and counters;
+ * success emits one cred notification after the complete transaction commits. */
+hb_err hb_vault_create_credential(hb_vault *v, const hb_obj *cred, const char *password);
+
 /* 变更通知：commit 后在调用线程同步回调。 */
 typedef void (*hb_vault_change_cb)(hb_vault *v, const char *type, const char *id, void *ud);
 void hb_vault_set_change_cb(hb_vault *v, hb_vault_change_cb cb, void *ud);

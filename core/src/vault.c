@@ -1162,6 +1162,34 @@ hb_err hb_vault_create_key(hb_vault *v, const hb_obj *key,
     return e;
 }
 
+hb_err hb_vault_create_credential(hb_vault *v, const hb_obj *cred, const char *password)
+{
+    hb_err e;
+    hb_obj *candidate, *existing = NULL;
+    uint64_t counter;
+    if (!v || !cred || !cred->id || !*cred->id || !cred->type ||
+        strcmp(cred->type, "cred") || cred->tombstone || !password || !*password)
+        return HB_ERR_INVALID;
+    candidate = hb_obj_copy(cred);
+    if (!candidate) return HB_ERR_NOMEM;
+    if ((e = txn_begin(v)) != HB_OK) { hb_obj_free(candidate); return e; }
+    counter = v->counter;
+    e = load_obj(v, cred->id, &existing);
+    hb_obj_free(existing);
+    if (e == HB_OK) e = HB_ERR_EXISTS;
+    else if (e == HB_ERR_NOT_FOUND) {
+        e = put_locked(v, candidate, NULL);
+        if (e == HB_OK) e = set_secret_locked(v, cred->id, "password", password, NULL);
+        if (e == HB_OK) e = txn_commit(v);
+    }
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+    } else { notify(v, "cred", cred->id); }
+    hb_obj_free(candidate);
+    return e;
+}
+
 char *hb_vault_get_secret(hb_vault *v, const char *id, const char *field)
 {
     char *type = NULL, *ret = NULL;

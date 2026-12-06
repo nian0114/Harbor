@@ -7678,3 +7678,11 @@ msgstr "Already at the root directory"
 #: macos/Sources/Harbor/AppDelegate.swift
 msgid "重做"
 msgstr "Redo"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "保存密码凭据失败，请重试。"
+msgstr "Could not save the password credential. Please try again."
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "密码凭据已保存到本地保险库"
+msgstr "Password credential saved to the local Vault"
