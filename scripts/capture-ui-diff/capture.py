@@ -852,6 +852,21 @@ def main():
         native_window_requested = 'macos' in targets and (out / 'control/native-window').is_file()
         startup_errors = {}
         requested = [key for key in matrix if not args.ids or key in args.ids]
+        previous_attempt_archive = None
+        if previous and not args.prepare_only:
+            history = out / 'attempts'
+            history.mkdir(exist_ok=True)
+            archive = Path(tempfile.mkdtemp(prefix='before-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S') + '-', dir=history))
+            shutil.copy2(manifest, archive / 'manifest.json')
+            for key in requested:
+                for target in targets:
+                    for name in (key + '.png', key + '.png.sheet.png'):
+                        source = out / target / name
+                        if source.is_file():
+                            destination = archive / target / name
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(source, destination)
+            previous_attempt_archive = str(archive.relative_to(out))
         prototype_requested = any(has_recipe(key, matrix[key], "proto-" + args.prototype_mode)
                                   and not scene_blocker(key, 'proto') for key in requested)
         if "proto" in targets and prototype_requested and not args.prepare_only:
@@ -917,6 +932,7 @@ def main():
                 "prepare_only": args.prepare_only,
                 "paired_reference_requested": paired_reference,
                 "native_window_requested": native_window_requested,
+                "previous_attempt_archive": previous_attempt_archive,
                 "component_verification_requested": args.verify_components,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "git_revision": revision,
