@@ -101,6 +101,14 @@ try {
   for await (const line of readline.createInterface({input:process.stdin, crlfDelay:Infinity})) {
     const request = JSON.parse(line);
     if (request.quit) break;
+    let snippetPressed = false;
+    let snippetStateEvidence;
+    const releaseSnippet = async () => {
+      if (!snippetPressed) return;
+      await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0,buttons:1});
+      await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:0,y:0,button:'left',buttons:0,clickCount:1});
+      snippetPressed = false;
+    };
     try {
       await call('Page.bringToFront');
       await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:[190,191].includes(request.id)?'reduce':'no-preference'}]});
@@ -159,6 +167,29 @@ try {
           const box = await evaluate(`(() => { const r=document.querySelectorAll('.find-bar .icon-btn')[${request.hoverFind}].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`,frameContext);
           await call('Input.dispatchMouseEvent',{type:'mouseMoved',...box});
         }
+      }
+      if (request.appTheme && request.id === 42) {
+        await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
+        if (['card-hover','card-active'].includes(request.snippetState)) {
+          const point=await evaluate(`(() => {
+            const el=[...document.querySelectorAll('.snippet-card')].find(e=>e.textContent.includes('group:prod'));
+            if(!el)throw Error('Snippet pointer target missing');const r=el.getBoundingClientRect();
+            return {x:r.x+r.width/2,y:r.y+r.height/2};
+          })()`,frameContext);
+          await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+          if(request.snippetState==='card-active') {
+            snippetPressed=true;
+            await call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',buttons:1,clickCount:1});
+          }
+        }
+        snippetStateEvidence=await evaluate(`(() => {
+          const phase=${JSON.stringify(request.snippetState)}, card=[...document.querySelectorAll('.snippet-card')].find(e=>e.textContent.includes('group:prod'));
+          if(phase==='card-active'&&!card?.matches(':active'))throw Error('Snippet card is not actually held');
+          if(phase==='card-hover'&&!card?.matches(':hover'))throw Error('Snippet card is not hovered');
+          return {app_theme:${JSON.stringify(request.appTheme)},snippet_state:phase,
+            pressed:!!card?.matches(':active'),hovered:!!card?.matches(':hover'),
+            scope:'Actual DOM/pointer state; visual and physical acceptance remain separate'};
+        })()`,frameContext);
       }
       if (request.knownVariant) {
         await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
@@ -223,8 +254,10 @@ try {
         if(r.x!==0||r.y!==0||r.width!==innerWidth||r.height!==innerHeight)throw Error('Prototype application does not fill its capture viewport: '+JSON.stringify([r.x,r.y,r.width,r.height,innerWidth,innerHeight]));
         return {canvas:[1400,900],applicationFrame:[r.x,r.y,r.width,r.height],applicationViewport:[innerWidth,innerHeight],normalizedDesktop:true};
       })()`,frameContext) : undefined;
-      emit({ok:true,mode:request.mode,...(request.knownVariant ? {capture_state_checks:{app_theme:request.appTheme,known_variant:request.knownVariant,scope:'DOM, theme and pointer state checked; visual acceptance remains separate'}} : {}),clock:'fixed date, seeded random, stepped timers',...(viewport ? {viewport} : {}),...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
-    } catch(error) {emit({ok:false,error:String(error.stack || error)});}
+      await releaseSnippet();
+      if(snippetStateEvidence) await evaluate(`(() => {if(document.querySelector('#toastStack .toast'))throw Error('Snippet hold cancellation activated an action');})()`,frameContext);
+      emit({ok:true,mode:request.mode,...(snippetStateEvidence ? {capture_state_checks:snippetStateEvidence} : {}),...(request.knownVariant ? {capture_state_checks:{app_theme:request.appTheme,known_variant:request.knownVariant,scope:'DOM, theme and pointer state checked; visual acceptance remains separate'}} : {}),clock:'fixed date, seeded random, stepped timers',...(viewport ? {viewport} : {}),...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
+    } catch(error) {await releaseSnippet().catch(()=>{});emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}
 finally {

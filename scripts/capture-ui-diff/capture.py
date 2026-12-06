@@ -153,6 +153,14 @@ for _number, _name, _theme in (
         'theme': f'应用 {_name}（{_theme}）+ 终端 Harbor 柔雾（harbor）',
         'app_theme': _theme, 'variants': ['grid', 'card-hover', 'list', 'row-hover', 'detail'],
     }
+    SCENE_BINDINGS[f'SM-V4-{_number-1:03d}'] = {
+        'driver': 42, 'title': _name + ' / Snippets',
+        'trigger': '当前应用→Snippets，卡hover/active/scope tag/代码块/空搜索分别截；每个列出子态独立取图。',
+        'baseline_viewport': '双桌面1400×900；Android430×1000',
+        'theme': f'应用 {_name}（{_theme}）+ 终端 Harbor 柔雾（harbor）',
+        'app_theme': _theme, 'variant_parameter': 'snippet_state',
+        'variants': ['card-hover', 'card-active', 'scope-tag', 'code-block', 'empty-search'],
+    }
 
 
 def read_matrix(path):
@@ -218,7 +226,9 @@ def recipe_provenance(scene_id, result):
             "driver_scene_id": f"SM-{SCENE_BINDINGS[scene_id]['driver']:02d}",
             "parameters": recipe_parameters(scene_id),
             "basis": "explicit desktop page-state equivalence; visual audit remains separate",
-            **({'required_variants': SCENE_BINDINGS[scene_id]['variants']} if 'variants' in SCENE_BINDINGS[scene_id] else {})}}
+            **({'required_variants': SCENE_BINDINGS[scene_id]['variants'],
+                'variant_parameter': SCENE_BINDINGS[scene_id].get('variant_parameter', 'known_variant')}
+               if 'variants' in SCENE_BINDINGS[scene_id] else {})}}
 
 
 def recipe_parameters(scene_id):
@@ -933,7 +943,7 @@ def main():
             if variant is not None:
                 if variant not in SCENE_BINDINGS.get(scene_id, {}).get('variants', []):
                     raise Blocked('Unknown compound capture state')
-                parameters['known_variant'] = variant
+                parameters[SCENE_BINDINGS[scene_id].get('variant_parameter', 'known_variant')] = variant
             if target == "proto":
                 if n in PROTOTYPE_BLOCKED:
                     raise Blocked(PROTOTYPE_BLOCKED[n])
