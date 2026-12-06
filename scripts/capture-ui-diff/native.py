@@ -230,7 +230,11 @@ def verify_sessions_empty_capture(dev):
             'scope': 'read-only state check; actual rendering and interaction require image review'}
 
 
-def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None):
+def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None, session_state=None, new_tab_state=None, app_theme=None, known_variant=None):
+    if app_theme is not None or known_variant is not None:
+        from variant_capture import APP_THEMES, KNOWN_VARIANTS
+        if n != 136 or app_theme not in APP_THEMES or known_variant not in KNOWN_VARIANTS:
+            raise ValueError('Theme variants require an explicit Known Hosts compound state')
     if new_tab_state is not None and (n != 81 or new_tab_state not in (
             'initial', 'filtered', 'empty', 'quick-host', 'quick-user', 'focus')):
         raise ValueError('New Tab state requires its explicit New Tab recipe')
@@ -261,7 +265,7 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         return prepare_workspace_scene(n,dev,data)
     if 136 <= n <= 159:
         from known_extras import prepare_known_scene
-        return prepare_known_scene(n, dev, data, search_query=search_query)
+        return prepare_known_scene(n, dev, data, search_query=search_query, app_theme=app_theme, known_variant=known_variant)
     variables = {}
     dev.after_capture = lambda: (verify_sessions_empty_capture(dev) if session_state is not None else
                                  verify_snippet_capture_state(dev, snippet_state) if snippet_state is not None
