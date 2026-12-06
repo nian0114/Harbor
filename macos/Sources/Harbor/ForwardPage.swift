@@ -30,8 +30,7 @@ final class ForwardPage: NSView {
         let scroll = NSScrollView()
         vConfigurePageScrolling(scroll)
         scroll.drawsBackground = false
-        scroll.frame = NSRect(x: 0, y: 0, width: f.width,
-                              height: f.height - 56)
+        scroll.frame = VaultToolbarLayout.scrollFrame(in: bounds)
         scroll.autoresizingMask = [.width, .height]
         rowsBox = FlippedStack()
         rowsBox.orientation = .vertical
@@ -94,7 +93,8 @@ final class ForwardPage: NSView {
             },
         ]
         split.size()
-        split.frame.origin = NSPoint(x: 18, y: bounds.height - 45)
+        split.frame.origin = NSPoint(x: 18,
+            y: VaultToolbarLayout.controlY(height: split.frame.height, in: bounds))
         split.autoresizingMask = [.minYMargin]
         split.main.setAccessibilityIdentifier("fwd-new")
         split.dd.setAccessibilityIdentifier("fwd-menu")
@@ -102,7 +102,7 @@ final class ForwardPage: NSView {
         search = VField(placeholder: L("搜索监听 / 目标 / 主机…"),
                         width: 240)
         search.frame.origin = NSPoint(x: bounds.width - 258,
-                                      y: bounds.height - 45)
+            y: VaultToolbarLayout.controlY(height: search.frame.height, in: bounds))
         search.autoresizingMask = [.minXMargin, .minYMargin]
         search.onChange = { [weak self] in self?.fillRows() }
         search.entry.setAccessibilityIdentifier("fwd-search")

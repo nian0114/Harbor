@@ -117,7 +117,7 @@ final class VField: ModalFieldBox, NSTextFieldDelegate {
         onCancel(); return true
     }
     init(placeholder: String, width: CGFloat) {
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 34))
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: VaultToolbarLayout.fieldHeight))
         entry.autoresizingMask = [.width]
         entry.isBordered = false
         entry.drawsBackground = false

@@ -43,8 +43,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.hbBg = "content"
-        scroll.frame = NSRect(x: 0, y: 0, width: f.width,
-                              height: f.height - 56)
+        scroll.frame = VaultToolbarLayout.scrollFrame(in: bounds)
         scroll.autoresizingMask = [.width, .height]
         box.orientation = .vertical
         box.spacing = 10
@@ -94,7 +93,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         histHostPop = nil
         var x: CGFloat = 18
         func place(_ v: NSView, w: CGFloat, h: CGFloat = 33) {
-            v.frame = NSRect(x: x, y: bounds.height - 45 + (33 - h) / 2,
+            v.frame = NSRect(x: x, y: VaultToolbarLayout.controlY(height: h, in: bounds),
                              width: w, height: h)
             v.autoresizingMask = [.minYMargin]
             addSubview(v)
@@ -158,7 +157,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
                         ? L("搜索代码片段…") : L("搜索历史…"), width: 220)
         search.stringValue = oldQ
         search.frame.origin = NSPoint(x: bounds.width - 238,
-                                      y: bounds.height - 45)
+            y: VaultToolbarLayout.controlY(height: search.frame.height, in: bounds))
         search.autoresizingMask = [.minXMargin, .minYMargin]
         search.onChange = { [weak self] in self?.searchChanged() }
         search.entry.setAccessibilityIdentifier(mode == .snips

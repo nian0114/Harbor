@@ -48,7 +48,9 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         super.init(frame: f)
         wantsLayer = true; layer?.hbBg = "content"
         buildBar()
-        scroll.frame = NSRect(x: 0, y: 0, width: f.width, height: max(0, f.height-47))
+        scroll.frame = VaultToolbarLayout.scrollFrame(in: bounds,
+            rowHeight: max(importButton.paddedContentSize.height, searchOpen ? VaultToolbarLayout.fieldHeight : 30),
+            bottomPadding: 4)
         scroll.drawsBackground = false; vConfigurePageScrolling(scroll)
         scroll.setAccessibilityIdentifier("known-scroll")
         scroll.documentView = document; addSubview(scroll)
@@ -119,19 +121,24 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     override func layout() {
         super.layout()
-        let top = bounds.height-44
         let importSize = importButton.paddedContentSize
-        importButton.frame = NSRect(x: 18, y: top+(34-importSize.height)/2,
+        let rowHeight = max(importSize.height, searchOpen ? VaultToolbarLayout.fieldHeight : 30)
+        importButton.frame = NSRect(x: 18,
+                                   y: VaultToolbarLayout.controlY(height: importSize.height, in: bounds, rowHeight: rowHeight),
                                    width: max(72, importSize.width), height: importSize.height)
         var x = bounds.width-18-30
         for button in [moreButton, sortButton, viewButton, searchButton] {
-            button.frame = NSRect(x: x, y: top+2, width: 30, height: 30); x -= 34
+            button.frame = NSRect(x: x,
+                y: VaultToolbarLayout.controlY(height: 30, in: bounds, rowHeight: rowHeight),
+                width: 30, height: 30); x -= 34
         }
         search.isHidden = !searchOpen
-        search.frame = NSRect(x: max(importButton.frame.maxX+8, x+26-min(260, max(40, x+18-importButton.frame.maxX))), y: top,
-                              width: min(260, max(40, searchButton.frame.minX-8-importButton.frame.maxX-8)), height: 34)
+        search.frame = NSRect(x: max(importButton.frame.maxX+8, x+26-min(260, max(40, x+18-importButton.frame.maxX))),
+                              y: VaultToolbarLayout.controlY(height: VaultToolbarLayout.fieldHeight, in: bounds, rowHeight: rowHeight),
+                              width: min(260, max(40, searchButton.frame.minX-8-importButton.frame.maxX-8)),
+                              height: VaultToolbarLayout.fieldHeight)
         search.frame.origin.x = searchButton.frame.minX-8-search.frame.width
-        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height-47))
+        scroll.frame = VaultToolbarLayout.scrollFrame(in: bounds, rowHeight: rowHeight, bottomPadding: 4)
         layoutBrowser()
     }
     private func layoutBrowser() {
@@ -141,7 +148,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let y: CGFloat = 52
         card.isHidden = grid || filtered.isEmpty
         empty.isHidden = !filtered.isEmpty
-        empty.frame = NSRect(x: 18, y: y+5, width: max(160, available), height: 230)
+        empty.frame = NSRect(x: 18, y: y, width: max(160, available), height: 230)
         let columns = max(1, Int((available+14)/314)), cardWidth = max(0, (available-CGFloat(columns-1)*14)/CGFloat(columns))
         for (i, card) in cards.enumerated() {
             card.isHidden = !grid

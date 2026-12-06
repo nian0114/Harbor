@@ -1,6 +1,21 @@
 import AppKit
 import HarborKit
 
+/// `.toolbar`: a standard36pt field determines the row, with12pt padding
+/// above/below. Known Hosts overrides only the bottom padding to4pt.
+enum VaultToolbarLayout {
+    static let fieldHeight: CGFloat = 36
+    static func controlY(height: CGFloat, in bounds: NSRect,
+                         rowHeight: CGFloat = fieldHeight) -> CGFloat {
+        bounds.maxY - 12 - (rowHeight + height) / 2
+    }
+    static func scrollFrame(in bounds: NSRect, rowHeight: CGFloat = fieldHeight,
+                            bottomPadding: CGFloat = 12) -> NSRect {
+        NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
+            height: max(0, bounds.height - 12 - rowHeight - bottomPadding))
+    }
+}
+
 /// Match the desktop prototype's content viewport even when the system's
 /// preferred scroller style would reserve a legacy gutter.
 func vConfigurePageScrolling(_ scroll: NSScrollView) {

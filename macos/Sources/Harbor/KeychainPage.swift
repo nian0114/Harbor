@@ -25,8 +25,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let scroll = NSScrollView()
         vConfigurePageScrolling(scroll)
         scroll.drawsBackground = false
-        scroll.frame = NSRect(x: 0, y: 0, width: f.width,
-                              height: f.height - 56)
+        scroll.frame = VaultToolbarLayout.scrollFrame(in: bounds)
         scroll.autoresizingMask = [.width, .height]
         let box = VFlippedStack()
         box.orientation = .vertical
@@ -74,7 +73,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         super.layout()
         let width = min(220, max(24, bounds.width - searchMinimumX - 18))
         search.frame = NSRect(x: bounds.width - width - 18,
-                              y: bounds.height - 45, width: width, height: 34)
+                              y: VaultToolbarLayout.controlY(height: VaultToolbarLayout.fieldHeight, in: bounds),
+                              width: width, height: VaultToolbarLayout.fieldHeight)
     }
 
     private func buildBar() {
@@ -95,7 +95,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             },
         ]
         split.size()
-        split.frame.origin = NSPoint(x: 18, y: bounds.height - 45)
+        split.frame.origin = NSPoint(x: 18,
+            y: VaultToolbarLayout.controlY(height: split.frame.height, in: bounds))
         split.autoresizingMask = [.minYMargin]
         split.main.setAccessibilityIdentifier("kc-gen")
         split.dd.setAccessibilityIdentifier("kc-menu")
@@ -109,7 +110,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         ] {
             let b = HBtn(t, style: .ghost, icon: ic)
             let size = b.paddedContentSize
-            b.frame = NSRect(x: x, y: bounds.height - 45 + (split.frame.height-size.height)/2,
+            b.frame = NSRect(x: x, y: VaultToolbarLayout.controlY(height: size.height, in: bounds),
                              width: size.width, height: size.height)
             b.autoresizingMask = [.minYMargin]
             b.onTap = { [weak self] in
@@ -121,7 +122,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         searchMinimumX = x
         search = VField(placeholder: L("搜索密钥…"), width: 220)
         search.frame.origin = NSPoint(x: bounds.width - 238,
-                                      y: bounds.height - 45)
+            y: VaultToolbarLayout.controlY(height: search.frame.height, in: bounds))
         search.autoresizingMask = [.minXMargin, .minYMargin]
         search.onChange = { [weak self] in self?.applyFilter() }
         search.entry.setAccessibilityIdentifier("kc-search")
