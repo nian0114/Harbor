@@ -174,7 +174,11 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         for o in items { hb_obj_free(o) }
         items = Vault.shared.list("snippet")
         reloadHist()
-        buildBar()          // host popup 重建也在这
+        // Incoming Vault updates must not detach the active native field editor.
+        // Rebuild the toolbar only when changing between Snippets and History.
+        if let toggle = subviews.first(where: { $0.accessibilityIdentifier() == "hist-enabled" }) as? VSwitch {
+            toggle.isOn = historyEnabled()
+        }
         rebuildHostPop()
         rebuildContent()
     }
@@ -399,8 +403,8 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         items.first { String(cString: hb_obj_id($0)) == id }
     }
 
-    private func showHist() { mode = .hist; reload() }
-    private func showSnips() { mode = .snips; reload() }
+    private func showHist() { mode = .hist; buildBar(); reload() }
+    private func showSnips() { mode = .snips; buildBar(); reload() }
 
     @objc private func histToggled(_ s: VSwitch) {
         Vault.shared.setSettingsBool("history_enabled", s.isOn)
