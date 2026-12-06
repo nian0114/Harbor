@@ -843,7 +843,8 @@ def main():
                         retained.setdefault("git_revision", previous.get("git_revision"))
                     entry[target] = retained
         revision = run(["git", "rev-parse", "HEAD"])
-        targets = ["proto", PLATFORM] if args.target == "all" else ["proto" if args.target == "proto" else PLATFORM]
+        paired_reference = args.target == "app" and (out / 'control/include-prototype').is_file()
+        targets = ["proto", PLATFORM] if args.target == "all" or paired_reference else ["proto" if args.target == "proto" else PLATFORM]
         startup_errors = {}
         requested = [key for key in matrix if not args.ids or key in args.ids]
         prototype_requested = any(has_recipe(key, matrix[key], "proto-" + args.prototype_mode)
@@ -907,6 +908,7 @@ def main():
                 "baseline_sha256": hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
                 "viewport": list(SIZE), "foreground": args.foreground,
                 "prepare_only": args.prepare_only,
+                "paired_reference_requested": paired_reference,
                 "component_verification_requested": args.verify_components,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "git_revision": revision,

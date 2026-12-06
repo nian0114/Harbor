@@ -41,6 +41,8 @@ Harbor经典浅色场景的可选组件校验跟随现行PRD：表格等宽列12
 
 `SM-N-004`显式传`session_state=empty`：原型只进入Sessions、核实sessionTabs为空及空态可见；APP点击已有Sessions导航，要求实际sessions-empty视图存在且没有SessionCard。不会打开Local、清除会话或修改状态来制造空态。旧SM-16保留Local终端行为，不冒用为无会话场景；开启补充校验也只读当前空态。此场景用于实际Sessions页面余白/滚动文档验收，窗口外布局测试不代替其PNG。
 
+桌面Terminal的现有运行器可同时取得原型：在对应输出目录建立空文件`control/include-prototype`后，后续`app`任务会在同一个GUI会话依次截原型和APP，manifest记录`paired_reference_requested=true`；删除该文件恢复只截APP。无需重启已运行的desktop.py，也不改变只接收场景ID的队列格式。此开关用于工具会话无法启动Chrome而桌面会话可正常运行的环境；原型单项blocked仍保留原因，不阻止同场景APP取证。每批重拍前应归档原图和manifest。
+
 Known Hosts的SM-136～159导入场景使用固定公开ECDSA夹具，不再为只读公钥导入生成私钥或调用`ssh-keygen`。四主机、日期和真实core导入/指纹路径保留；重拍指纹可重复，但与原型模拟指纹的差异仍需报告。此项不提供SSH/账号测试服务，也不代表实窗验收通过。
 
 同模块的明确状态绑定还包括`SM-N-164 → SM-39`（New key默认）、`SM-N-170 → SM-43`（Edit snippet预填）、`SM-N-171/176/259/260/296 → SM-148/154/150/152/158`（Known详情/导入/删除确认/删除后Undo Toast/导入无新增）。删除后Toast的取证不等于已执行“点击撤销恢复”，后者`SM-N-261`仍需独立配方；开启补充校验才会运行旧Known驱动中的真实撤销检查。其它含多个采样时刻或不同动作的场景不自动继承这些绑定。

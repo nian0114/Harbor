@@ -43,6 +43,39 @@ class SceneBindingTests(unittest.TestCase):
         key = 'SM-N-008'
         self.assertIn('recipe_platform_unverified', capture.planned_result(key, 'linux', capture.SCENE_BINDINGS[key])['reason'])
 
+    @unittest.skipIf(Image is None, 'Pillow is needed for mock transport PNGs')
+    def test_explicit_reference_marker_pairs_a_desktop_app_job_and_keeps_default_app_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, output, app = root/'baseline.md', root/'shots', root/'Harbor'
+            key='SM-N-004'; scene=capture.SCENE_BINDINGS[key]
+            baseline.write_text('## 截图矩阵表\n| '+' | '.join([
+                key+' '+scene['title'],scene['trigger'],scene['baseline_viewport'],scene['theme'],'prototype/app.js'])+' |\n')
+            app.write_text('mock executable, never launched');app.chmod(0o700)
+            def render(number, destination, **parameters):
+                self.assertEqual(number,16)
+                self.assertEqual(parameters,{'session_state':'empty'})
+                Image.new('RGB',(1400,900),'white').save(destination)
+                return {'transport':'mock; not real GUI acceptance'}
+            def native(number,binary,data,destination,foreground,**parameters):
+                return render(number,destination,**parameters)
+            browser=Mock();browser.capture.side_effect=render
+            argv=['capture.py','app',key,'--baseline',str(baseline),'--out',str(output),'--app',str(app)]
+            with patch.object(sys,'argv',argv),patch.object(capture,'PLATFORM','macos'), \
+                    patch.object(capture,'Prototype',return_value=browser) as factory, \
+                    patch.object(capture,'capture_mac',side_effect=native):
+                self.assertEqual(capture.main(),0)
+                factory.assert_not_called()
+                manifest=json.loads((output/'manifest.json').read_text())
+                self.assertFalse(manifest['paired_reference_requested'])
+                self.assertNotIn('proto',manifest['scenes'][key])
+                marker=output/'control/include-prototype';marker.parent.mkdir();marker.touch()
+                self.assertEqual(capture.main(),0)
+                factory.assert_called_once()
+            manifest=json.loads((output/'manifest.json').read_text())
+            self.assertTrue(manifest['paired_reference_requested'])
+            for target in ['proto','macos']:self.assertEqual(manifest['scenes'][key][target]['status'],'captured')
+
     @unittest.skipIf(Image is None, 'Pillow is needed for the mock transport PNG')
     def test_native_popup_does_not_launch_chrome_or_substitute_the_closed_form(self):
         with tempfile.TemporaryDirectory() as directory:
