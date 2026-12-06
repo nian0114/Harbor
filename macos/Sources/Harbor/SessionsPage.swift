@@ -42,8 +42,7 @@ final class SessionsPage: NSView {
         heading.hbText = "inherit"
         addSubview(heading)
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        vConfigurePageScrolling(scroll)
         scroll.documentView = document
         addSubview(scroll)
         reload()
