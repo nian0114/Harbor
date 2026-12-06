@@ -144,6 +144,8 @@ python3 scripts/capture-ui-diff/capture.py app SM-11 --app ~/harbor-build/Harbor
 
 窗口通过 `scripts/dev-mac.sh resize 1400 900` 固定。当前 DEBUG APP 须包含 `ui-info` / `ui-click` / `ui-menu` / `snapshot-ui` / `snapshot-screen` 调试命令，详见 `docs/dev/ui-debug.md`。AppKit 的精确 2× backing-scale 截图归一为 1400×900；其余错误尺寸均阻塞。当前 macOS 不处理 `HARBOR_DEMO` 主机注入，配方使用现有 `mkobj` 接口在临时 Vault 中补入演示对象。
 
+当多个按钮同名且没有独立ID时，DEBUG `ui-hover <容器选择器> --at <容器内x> <容器内y> --hit`可用AppKit的实际hitTest找到该容器内的子控件，再调用它现有的mouseEntered/mouseMoved；返回`target=<实际类名>`，不发送点击或连接动作。可追加`--leave`执行该命中对象的mouseExited。默认仍直接作用于所选view。坐标按容器bounds解释，内部转换到父坐标后命中，支持翻转父视图；容器外/无窗口/无命中明确报错，不访问其它应用。该入口仅DEBUG且需HARBOR_DEV_ACTIONS=1。
+
 主 PNG 使用 `snapshot-ui` 按实际窗口坐标包含子窗口；部分原生 sheet 另存为 `<ID>.png.sheet.png`。原生菜单和系统文件选择器改用 ScreenCaptureKit 在 Harbor 主窗口边界内仅捕获本实例窗口（macOS 14+，需系统录屏权限）。脚本会排除其他应用窗口；系统权限由用户手动批准，脚本不自动修改。通知横幅另需 Harbor 通知权限。
 
 开发构建的二进制哈希变化可能使 Harbor 的录屏授权失效。前台运行器所在的桌面 Terminal 已获录屏授权时，原生文件面板可改用系统 `screencapture -l <windowID>`：窗口号仅来自本隔离实例的 DEBUG socket，只截主窗及其原生文件面板，按实际坐标合成。远程文件面板的窗口号可能直接返回完整父窗图像，按父窗尺寸处理。此路径需要 Pillow；权限拒绝继续 blocked，不改系统权限，也不降级为截取整块屏幕。
