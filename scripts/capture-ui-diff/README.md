@@ -63,6 +63,8 @@ Hosts夹具为真实隔离Vault中的6条记录：prod2、lab3、local1，RDP经
 
 Hosts分组`SM-N-054/056/057/058`在既有分组驱动上显式传入`host_group=all/lab/local/tun`，APP点击真实chip，原型调用对应分组动作，不再让这些场景全落到prod。排序`SM-N-059/060`显式传入`host_sort=name/recent`；名称排序选择真实原生菜单，旧编号及协议排序默认不变。`SM-N-060`的macOS配方因当前夹具没有连接历史，以`capture_fixture_incomplete`提前blocked，不启动APP；原型仍可独立取证。不能把无历史时的名称平局顺序当成最近连接排序验收，也不将它标成APP入口缺失。主PNG名称和manifest参数仍使用请求的场景ID。
 
+New Tab的`SM-N-070…075`在`SM-81`驱动上显式传入`new_tab_state=initial/filtered/empty/quick-host/quick-user/focus`，两端打开真正的空标签页，保留旧编号行为。搜索依次为初始空值、`10.88`、非法主机名`???`、`new-host.example:2222`和`ssh demo@new-host.example:2222`；初始与focus均要求自动聚焦，不能用主动补焦掩盖入口失焦。APP复用六主机隔离夹具，只以名字匹配示例IP，地址全部为loopback，不伪造连接历史。每帧核对原生输入值、保存主机行ID集合、空态/快速目标可见性及账号/端口提示；不点击主机或快速连接、不执行Return、不创建Local或启动连接，也不运行旧New Tab的跨页/会话补充回归。原型输入事件会重建DOM，因此检查当前输入节点和焦点。驱动测试与`capture_state_checks`均不代替实窗或视觉验收。
+
 以下为旧版驱动与验收记录；有编号配方仅表明可尝试驱动，不代替当前基线的触发路径、主题、尺寸、状态和动画采样验收。新增命名空间场景需接入独立配方后才能截图，不为取得PNG修改业务代码。
 
 # Workspace / Tab 新版切片（99ea8d6）

@@ -1,4 +1,8 @@
-async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null }) => {
+async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null, sessionState = null, newTabState = null }) => {
+  const newTabQueries = {initial:'', filtered:'10.88', empty:'???', 'quick-host':'new-host.example:2222',
+    'quick-user':'ssh demo@new-host.example:2222', focus:''};
+  if (newTabState !== null && (id !== 81 || !Object.hasOwn(newTabQueries, newTabState)))
+    throw Error('New Tab state requires its explicit New Tab recipe');
   if (sessionState !== null && !(id === 16 && sessionState === 'empty')) {
     throw Error('Session state requires the Sessions empty-page recipe');
   }
@@ -232,6 +236,29 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
   };
 
   $(`#modeSwitch [data-mode="${mode}"]`).click();
+  if (newTabState !== null) {
+    A.openNewTab();
+    await advance(320);
+    const input = document.querySelector('#newTabSearch');
+    if (!input || document.activeElement !== input) throw Error('New Tab did not automatically focus search');
+    const query = newTabQueries[newTabState];
+    if (query) fill('#newTabSearch', query);
+    await advance(320);
+    const currentInput = document.querySelector('#newTabSearch');
+    const rows = [...document.querySelectorAll('.newtab-host')];
+    const saved = S.hosts.filter(h => !query || [h.name,h.user,h.group,h.type,h.sub || ''].join(' ').toLowerCase().includes(query.toLowerCase()));
+    const quick = newTabState.startsWith('quick-');
+    const expected = quick ? 1 : newTabState === 'empty' ? 0 : saved.length;
+    if (!currentInput || currentInput.value !== query || document.activeElement !== currentInput || rows.length !== expected ||
+        !!document.querySelector('.newtab-empty') !== (newTabState === 'empty'))
+      throw Error('New Tab query, focus or result state does not match the requested scene');
+    if (newTabState === 'filtered' && (rows.length !== 1 || !rows[0].textContent.includes('10.88')))
+      throw Error('New Tab filtered fixture does not match 10.88');
+    if (quick && (!rows[0].textContent.includes('new-host.example:2222') ||
+        rows[0].textContent.includes('demo@') !== (newTabState === 'quick-user')))
+      throw Error('New Tab quick target has the wrong host, port or username');
+    return;
+  }
   if (id === 90 && snippetState !== null) {
     section('snippets');
     const before = JSON.stringify(S.snippets);
