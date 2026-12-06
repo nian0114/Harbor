@@ -60,7 +60,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         NSLayoutConstraint.activate([tableWidth, card.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 18), card.topAnchor.constraint(equalTo: document.topAnchor, constant: 52)])
         let clear = HBtn(L("清除筛选"), sm: true)
         clear.setAccessibilityIdentifier("known-clear"); clear.onTap = { [weak self] in self?.clearFilters() }
-        clear.constrainToContent(minimumWidth: 90)
+        clear.constrainToContent()
         empty = vEmptyState(icon: "search", title: L("无匹配条目"), sub: L("换个主机名或指纹关键词试试。"),
             padding: NSEdgeInsets(top: 36, left: 0, bottom: 36, right: 0), actions: clear, iconSize: 24, actionSpacing: 8)
         empty.setAccessibilityIdentifier("known-empty")
