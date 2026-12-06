@@ -852,6 +852,58 @@ static void test_create_credential_atomic(void)
     sqlite3_close(db); hb_vault_close(v);
 }
 
+static void test_update_key_metadata(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    hb_obj *key = hb_obj_new("key"), *stored = NULL, *wrong_type = hb_obj_new("cred");
+    struct cb_ctx observer = {0, {0}};
+    sqlite3 *db = NULL;
+    char *counter = NULL, *after_counter = NULL, *secret;
+    hb_obj_set_str(key, "name", "before");
+    hb_obj_set_str(key, "comment", "keep-current-note");
+    hb_obj_set_bool(key, "confirm", true);
+    CHECK_EQ_INT(hb_vault_create_key(v, key, "metadata-private-fixture", NULL), HB_OK);
+    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+    hb_vault_set_change_cb(v, on_change, &observer);
+    CHECK_EQ_INT(hb__vault_meta_get(v, "device_counter", &counter), HB_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,
+        "CREATE TRIGGER deny_metadata BEFORE UPDATE OF data ON objects BEGIN SELECT RAISE(ABORT,'denied'); END",
+        NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(key), "rejected", 0), HB_ERR_DB);
+    CHECK_EQ_INT(observer.calls, 0);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(key), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "name"), "before");
+    CHECK(hb_obj_get_bool(stored, "confirm", false)); hb_obj_free(stored); stored = NULL;
+    CHECK_EQ_INT(hb__vault_meta_get(v, "device_counter", &after_counter), HB_OK);
+    CHECK_EQ_STR(counter, after_counter); free(after_counter); after_counter = NULL;
+    CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER deny_metadata", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(key), "renamed", -1), HB_OK);
+    CHECK_EQ_INT(observer.calls, 1); CHECK_EQ_STR(observer.last_type, "key");
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(key), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "name"), "renamed");
+    CHECK_EQ_STR(hb_obj_get_str(stored, "comment"), "keep-current-note");
+    CHECK(hb_obj_get_bool(stored, "confirm", false)); hb_obj_free(stored); stored = NULL;
+    secret = hb_vault_get_secret(v, hb_obj_id(key), "private");
+    CHECK_EQ_STR(secret, "metadata-private-fixture"); hb_secret_free(secret);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(key), "renamed", -1), HB_OK);
+    CHECK_EQ_INT(observer.calls, 1);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(key), "renamed", 0), HB_OK);
+    CHECK_EQ_INT(observer.calls, 2);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(key), &stored), HB_OK);
+    CHECK(!hb_obj_get_bool(stored, "confirm", true)); hb_obj_free(stored); stored = NULL;
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, "missing", "bad", 1), HB_ERR_NOT_FOUND);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(key), "bad", 2), HB_ERR_INVALID);
+    hb_vault_set_change_cb(v, NULL, NULL);
+    CHECK_EQ_INT(hb_vault_delete(v, hb_obj_id(key)), HB_OK);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(key), "must-not-resurrect", 1), HB_ERR_NOT_FOUND);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(key), &stored), HB_OK);
+    CHECK(hb_obj_tombstone(stored)); hb_obj_free(stored);
+    CHECK_EQ_INT(hb_vault_create_credential(v, wrong_type, "password"), HB_OK);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(wrong_type), "bad", -1), HB_ERR_INVALID);
+    hb_obj_free(key); hb_obj_free(wrong_type); free(counter);
+    sqlite3_close(db); hb_vault_close(v);
+}
+
 int main(void)
 {
     mk_tmp();
@@ -888,6 +940,8 @@ int main(void)
     test_create_key_atomic();   rm_tmp();
     mk_tmp();
     test_create_credential_atomic(); rm_tmp();
+    mk_tmp();
+    test_update_key_metadata(); rm_tmp();
 
     fprintf(stderr, "%d checks, %d failures\n", hb_t_checks, hb_t_failures);
     TEST_RETURN();

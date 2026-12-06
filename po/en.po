@@ -7686,3 +7686,11 @@ msgstr "Could not save the password credential. Please try again."
 #: macos/Sources/Harbor/KeychainPage.swift
 msgid "密码凭据已保存到本地保险库"
 msgstr "Password credential saved to the local Vault"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "密钥不存在或已删除"
+msgstr "The key does not exist or has been deleted"
+
+#: macos/Sources/Harbor/KeychainPage.swift
+msgid "保存密钥失败，请重试。"
+msgstr "Could not save the key. Please try again."

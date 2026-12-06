@@ -93,6 +93,13 @@ hb_err hb_vault_create_key(hb_vault *v, const hb_obj *key,
  * success emits one cred notification after the complete transaction commits. */
 hb_err hb_vault_create_credential(hb_vault *v, const hb_obj *cred, const char *password);
 
+/* Update only name and optionally confirm on the current live key, in one
+ * transaction. confirm is -1 to preserve, 0 to disable, or 1 to enable.
+ * Missing/tombstoned keys return NOT_FOUND; other object types are invalid.
+ * Unrelated fields and encrypted secrets are retained. Failure rolls back;
+ * a changed successful commit emits one key notification, a no-op emits none. */
+hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *name, int confirm);
+
 /* 变更通知：commit 后在调用线程同步回调。 */
 typedef void (*hb_vault_change_cb)(hb_vault *v, const char *type, const char *id, void *ud);
 void hb_vault_set_change_cb(hb_vault *v, hb_vault_change_cb cb, void *ud);

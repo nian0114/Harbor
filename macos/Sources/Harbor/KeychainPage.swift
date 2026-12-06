@@ -285,12 +285,13 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard let it = items.first(where: { $0.id == id }),
               it.kind == "key",
               let o = Vault.shared.get(id) else { return }
-        let a = NSAlert()
-        a.messageText = L("编辑密钥")
-        a.addButton(withTitle: L("保存")); a.addButton(withTitle: L("取消"))
-        let name = NSTextField(frame: NSRect(x: 0, y: 76, width: 240, height: 22))
+        defer { hb_obj_free(o) }
+        let modal = HModal(title: L("编辑密钥"), icon: "key")
+        let name = NSTextField()
         name.stringValue = hb_obj_get_str(o, "name").str
         name.setAccessibilityIdentifier("kedit-name")
+        name.setAccessibilityLabel(L("名称"))
+        modal.addBody(formLabeledGroup(L("名称"), input: formField(name)))
         // FR-02：签名需 Touch ID —— 数据模型上是 key.confirm（Linux 语义
         // "使用前确认"）。有生物识别 → 用 LAContext 评估；没有（VM）→
         // 选项禁用并说明原因，已置位的密钥仍按确认框执行。
@@ -300,27 +301,33 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             target: nil, action: nil)
         conf.state = hb_obj_get_bool(o, "confirm", false) ? .on : .off
         conf.isEnabled = bio
-        conf.frame = NSRect(x: 0, y: 44, width: 260, height: 22)
+        conf.font = .systemFont(ofSize: 13)
+        conf.hbContentTint = "text"
         conf.setAccessibilityIdentifier("kedit-confirm")
-        let note = NSTextField(wrappingLabelWithString:
-            bio ? "" : L("此设备没有可用的 Touch ID，已开启的密钥仍可要求确认。"))
-        note.font = .systemFont(ofSize: 11)
-        note.textColor = .secondaryLabelColor
-        note.frame = NSRect(x: 0, y: 0, width: 260, height: 40)
-        let vv = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 104))
-        vv.addSubview(name); vv.addSubview(conf); vv.addSubview(note)
-        a.accessoryView = vv
-        DialogRegistry.shared.present(alert: a, kind: "kedit",
-                                      in: window) { [weak self] ok in
-            guard ok else { hb_obj_free(o); return }
-            hb_obj_set_str(o, "name", name.stringValue)
-            if bio {
-                hb_obj_set_bool(o, "confirm", conf.state == .on)
-            }
-            Vault.shared.put(o)
-            hb_obj_free(o)
-            self?.reload()
+        modal.addBody(conf)
+        if !bio {
+            modal.addBody(vWrappedLabel(L("此设备没有可用的 Touch ID，已开启的密钥仍可要求确认。"),
+                font: .systemFont(ofSize: 11.5), token: "text3"))
         }
+        modal.addFootBtn(L("取消"), accept: false)
+        modal.addFootBtn(L("保存"), style: .primary, accept: true)
+        modal.permitsDismissal = { [weak self, weak modal] accepted in
+            guard accepted else { return true }
+            guard let self, let modal, let vault = Vault.shared.vault else { return false }
+            // Read and patch under the same Vault transaction. A retained
+            // object snapshot could overwrite concurrent metadata or revive
+            // a key deleted while its editor was open.
+            let result = hb_vault_update_key_metadata(vault, id, name.stringValue,
+                bio ? (conf.state == .on ? 1 : 0) : -1)
+            guard result == HB_OK else {
+                OperationFeedback.info(result == HB_ERR_NOT_FOUND ? L("密钥不存在或已删除")
+                    : L("保存密钥失败，请重试。"), in: modal, kind: .err)
+                return false
+            }
+            self.reload()
+            return true
+        }
+        modal.present(kind: "kedit", in: window) { _ in }
     }
 
     // MARK: 导入
