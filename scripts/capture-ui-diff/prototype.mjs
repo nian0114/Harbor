@@ -129,6 +129,16 @@ try {
         }
         if(!loaded)throw Error('narrow prototype iframe did not load');
       }
+      if (['mac','linux'].includes(request.mode)) {
+        // The demo stage otherwise shrinks the application to96vw by
+        // viewport-minus148px. Match the actual native window dimensions;
+        // retain the application's own chrome, corners and component CSS.
+        await evaluate(`(() => {
+          const style=document.createElement('style');
+          style.textContent='html,body{margin:0!important;width:100%;height:100%;overflow:hidden!important}.stage{display:block!important;padding:0!important;gap:0!important;min-height:0!important;height:100vh!important}.mode-switch,.stage-hint{display:none!important}#window{width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;min-height:0!important;margin:0!important}';
+          document.head.appendChild(style);
+        })()`,frameContext);
+      }
       await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},searchQuery:${JSON.stringify(request.searchQuery ?? null)},hostGroup:${JSON.stringify(request.hostGroup ?? null)},hostSort:${JSON.stringify(request.hostSort ?? null)},snippetState:${JSON.stringify(request.snippetState ?? null)},sessionState:${JSON.stringify(request.sessionState ?? null)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
       if ([174,175,178,179,180,181].includes(request.id)) {
         const selector = [174,175].includes(request.id) ? '.tab.active' : '.pane';
@@ -188,7 +198,12 @@ try {
         const describe=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return {text:e.textContent.trim().slice(0,120),frame:[r.x,r.y,r.width,r.height],font:c.fontSize,color:c.color,background:c.backgroundColor,opacity:c.opacity,visibility:c.visibility,animation:c.animationName};};
         return Object.fromEntries(['.newtab-view','.newtab-search','.newtab-action','.newtab-host','.newtab-empty','.tab','.tab-actions','.tab-action','#tabMode','.term-toolbar','.assist','.pane','.pane-head .tbtn','.connect-panel','.connect-progress','.connect-node','.connect-log','.view-layer-out'].map(s=>[s,[...document.querySelectorAll(s)].map(describe)]));
       })()`,frameContext) : undefined;
-      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
+      const viewport = ['mac','linux'].includes(request.mode) ? await evaluate(`(() => {
+        const r=document.querySelector('#window').getBoundingClientRect();
+        if(r.x!==0||r.y!==0||r.width!==innerWidth||r.height!==innerHeight)throw Error('Prototype application does not fill its capture viewport: '+JSON.stringify([r.x,r.y,r.width,r.height,innerWidth,innerHeight]));
+        return {canvas:[1400,900],applicationFrame:[r.x,r.y,r.width,r.height],applicationViewport:[innerWidth,innerHeight],normalizedDesktop:true};
+      })()`,frameContext) : undefined;
+      emit({ok:true,mode:request.mode,clock:'fixed date, seeded random, stepped timers',...(viewport ? {viewport} : {}),...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
     } catch(error) {emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}
