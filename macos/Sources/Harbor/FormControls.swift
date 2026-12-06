@@ -153,6 +153,7 @@ func formField(_ control: NSControl, placeholder: String? = nil, height: CGFloat
         setFormControlHeight(field, 16)
     } else if let popup = control as? NSPopUpButton {
         popup.isBordered = false
+        popup.hbContentTint = "text"
         inset = 7 // native menu title/arrow retain their own internal insets.
         setFormControlHeight(popup, 24)
     } else { inset = 13 }

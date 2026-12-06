@@ -496,6 +496,11 @@ extension Theme {
             return
         }
         let tok = reg.object(forKey: o)?[key] as? String
+        if let button = o as? NSButton, key == "contentTint" {
+            button.contentTintColor = tok.map { c($0).color }
+            button.needsDisplay = true
+            return
+        }
         if let f = o as? NSTextField, key == "text" {
             if let tok { f.textColor = tok == "inherit" ? inheritedTextColor(in: f) : c(tok).color }
             return
@@ -564,6 +569,14 @@ extension NSTextField {
     public var hbText: String? {
         get { Theme.reg.object(forKey: self)?["text"] as? String }
         set { Theme.bindLayer(self, "text", newValue) }
+    }
+}
+extension NSButton {
+    /// Native borderless button text/templates retain system interactions,
+    /// while re-resolving the tint even between skins with the same appearance.
+    public var hbContentTint: String? {
+        get { Theme.reg.object(forKey: self)?["contentTint"] as? String }
+        set { Theme.bindLayer(self, "contentTint", newValue) }
     }
 }
 #endif
