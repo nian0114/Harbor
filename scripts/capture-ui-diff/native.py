@@ -5,6 +5,9 @@ import time
 
 
 NO_MATCH = "no-match-ui-capture"
+SNIPPET_CATALOG = (('更新系统', 'sudo apt update && sudo apt upgrade -y', 'global'),
+                   ('Docker 清理', 'docker system prune -af --volumes', 'group:prod'),
+                   ('跟踪日志', 'tail -f {{path}}', 'global'))
 MAC_NATIVE_EQUIVALENTS = {54, 72, 79}  # macOS equivalents retain the original Android reference in provenance.
 
 
@@ -201,7 +204,23 @@ def wait_state(dev, command, predicate, timeout=6):
     raise RuntimeError(f"{command} did not reach the required state; last={state[:1000]}")
 
 
-def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None):
+def verify_snippet_capture_state(dev, state):
+    rows = json.loads(dev('snip-state'))
+    if sorted((row.get('title'), row.get('scope')) for row in rows) != sorted(
+            (title, scope) for title, _, scope in SNIPPET_CATALOG):
+        raise RuntimeError('Snippet capture no longer shows the complete fixture catalog')
+    if state == 'new':
+        for field in ('snip-title', 'snip-body'):
+            controls = json.loads(dev('ui-info id=' + field))
+            if len(controls) != 1 or controls[0].get('text') != '':
+                raise RuntimeError('New snippet capture has a nonempty or missing draft field: ' + field)
+    return {'snippet_catalog_and_requested_state': 'passed',
+            'scope': 'read-only capture state checks; no send/save/edit lifecycle exercised'}
+
+
+def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None, snippet_state=None):
+    if snippet_state is not None and (n, snippet_state) not in ((42, 'default'), (43, 'new')):
+        raise ValueError('Snippet state requires its default-page or new-form recipe')
     if popup_control is not None and (n != 41 or popup_control != 'fwdf-kind'):
         raise ValueError('Popup capture requires the forwarding type control')
     if search_query is not None and (n not in (6, 97, 98, 99, 101, 146) or not isinstance(search_query, str)):
@@ -220,7 +239,8 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         from known_extras import prepare_known_scene
         return prepare_known_scene(n, dev, data, search_query=search_query)
     variables = {}
-    dev.after_capture = lambda: verify_mac_behavior(n, dev, data, variables)
+    dev.after_capture = lambda: (verify_snippet_capture_state(dev, snippet_state) if snippet_state is not None
+                                 else verify_mac_behavior(n, dev, data, variables))
     def object_id(raw):
         match = re.search(r"\bid=(\S+)", raw)
         if not match:
@@ -233,7 +253,12 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         emit_terminal(r"printf '\033]777;notify;Harbor capture;Task completed\007'")
         wait_state(dev, 'notifs', lambda raw: bool(json.loads(raw)))
 
-    for command in MAC[n]:
+    steps = MAC[n]
+    if snippet_state == 'default':
+        steps = section(3, 'seed-snippet-catalog')
+    elif snippet_state == 'new':
+        steps = section(3, 'seed-snippet-catalog', 'click snip-new', 'wait-dialog snip-edit', sheet=True)
+    for command in steps:
         if command == 'click chip-prod' and host_group is not None:
             command = 'click chip-' + group_labels[host_group]
         if command == 'menu-pick 按协议' and host_sort is not None:
@@ -470,6 +495,10 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         elif command == "seed-hosts":
             from hosts_extras import seed_hosts
             variables.update(seed_hosts(dev))
+        elif command == 'seed-snippet-catalog':
+            variables['snippets'] = [object_id(dev(f'mkobj snippet|title={title}|body={body}|scope={scope}|order={index}#i'))
+                                    for index, (title, body, scope) in enumerate(SNIPPET_CATALOG)]
+            dev('select-sidebar 3')
         elif command in {"seed-snippet", "seed-variable"}:
             body = "tail -f {{path}}" if command == "seed-variable" else "printf 'Harbor demo\\n'"
             title = "Harbor Demo"

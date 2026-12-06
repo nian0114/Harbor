@@ -1,4 +1,7 @@
-async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null }) => {
+async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hostSort = null, snippetState = null }) => {
+  if (snippetState !== null && !((id === 42 && snippetState === 'default') || (id === 43 && snippetState === 'new'))) {
+    throw Error('Snippet state requires its default-page or new-form recipe');
+  }
   if (searchQuery !== null && (![6,97,98,99,101,146].includes(id) || typeof searchQuery !== 'string')) {
     throw Error('Search query override is not supported for this capture recipe');
   }
@@ -119,8 +122,8 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     39: () => { section("keychain"); A.newKeyModal(); },
     40: () => { fwd(); A.toggleForward("f2", true); },
     41: () => { fwd(); A.newForwardModal(); },
-    42: () => { section("snippets"); A.filt("snip", "Docker"); },
-    43: () => { section("snippets"); A.editSnippet("s1"); },
+    42: () => { section("snippets"); A.filt("snip", snippetState === 'default' ? "" : "Docker"); },
+    43: () => { section("snippets"); snippetState === 'new' ? A.newSnippetModal() : A.editSnippet("s1"); },
     44: () => { section("known"); A.importKnown(); },
     45: () => { section("logs"); A.logSort(); A.logSaved(0); },
     46: () => { section("logs"); A.exportLogs(); },
