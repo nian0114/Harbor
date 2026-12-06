@@ -791,6 +791,67 @@ static void test_create_key_atomic(void)
     sqlite3_close(db); hb_vault_close(v);
 }
 
+static void on_credential_commit(hb_vault *v, const char *type, const char *id, void *ud)
+{
+    key_commit_observer *observer = ud;
+    sqlite3_stmt *st = NULL;
+    char *secret;
+    CHECK_EQ_STR(type, "cred");
+    CHECK_EQ_INT(sqlite3_prepare_v2(observer->db,
+        "SELECT count(*) FROM objects WHERE id=?1 AND secret IS NOT NULL", -1, &st, NULL), SQLITE_OK);
+    sqlite3_bind_text(st, 1, id, -1, SQLITE_TRANSIENT);
+    CHECK_EQ_INT(sqlite3_step(st), SQLITE_ROW);
+    CHECK_EQ_INT(sqlite3_column_int(st, 0), 1);
+    sqlite3_finalize(st);
+    secret = hb_vault_get_secret(v, id, "password");
+    CHECK_EQ_STR(secret, "atomic-credential-secret-fixture"); hb_secret_free(secret);
+    observer->calls++;
+}
+
+static void test_create_credential_atomic(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    hb_obj *cred = hb_obj_new("cred"), *found = NULL, *wrong_type = hb_obj_new("key");
+    sqlite3 *db = NULL;
+    key_commit_observer observer = {0};
+    char *before, *after, *counter = NULL, *new_counter = NULL;
+    const char *triggers[] = {
+        "CREATE TRIGGER deny_cred BEFORE INSERT ON objects BEGIN SELECT RAISE(ABORT,'object denied'); END",
+        "CREATE TRIGGER deny_cred BEFORE UPDATE OF secret ON objects BEGIN SELECT RAISE(ABORT,'password denied'); END"
+    };
+    hb_obj_set_str(cred, "name", "atomic-credential");
+    before = hb_obj_to_json(cred);
+    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+    observer.db = db;
+    hb_vault_set_change_cb(v, on_credential_commit, &observer);
+    CHECK_EQ_INT(hb__vault_meta_get(v, "device_counter", &counter), HB_OK);
+    for (size_t i = 0; i < sizeof triggers / sizeof triggers[0]; i++) {
+        CHECK_EQ_INT(sqlite3_exec(db, triggers[i], NULL, NULL, NULL), SQLITE_OK);
+        CHECK_EQ_INT(hb_vault_create_credential(v, cred, "atomic-credential-secret-fixture"), HB_ERR_DB);
+        CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(cred), &found), HB_ERR_NOT_FOUND);
+        CHECK(hb_vault_get_secret(v, hb_obj_id(cred), "password") == NULL);
+        CHECK_EQ_INT(observer.calls, 0);
+        CHECK_EQ_INT(hb__vault_meta_get(v, "device_counter", &new_counter), HB_OK);
+        CHECK_EQ_STR(new_counter, counter); free(new_counter); new_counter = NULL;
+        after = hb_obj_to_json(cred); CHECK_EQ_STR(after, before); free(after);
+        CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER deny_cred", NULL, NULL, NULL), SQLITE_OK);
+    }
+    CHECK_EQ_INT(hb_vault_create_credential(v, cred, NULL), HB_ERR_INVALID);
+    CHECK_EQ_INT(hb_vault_create_credential(v, cred, ""), HB_ERR_INVALID);
+    CHECK_EQ_INT(hb_vault_create_credential(v, wrong_type, "password"), HB_ERR_INVALID);
+    CHECK_EQ_INT(hb_vault_create_credential(v, cred, "atomic-credential-secret-fixture"), HB_OK);
+    CHECK_EQ_INT(observer.calls, 1);
+    CHECK(!dir_grep("atomic-credential-secret-fixture"));
+    after = hb_obj_to_json(cred); CHECK_EQ_STR(after, before); free(after);
+    CHECK_EQ_INT(hb_vault_create_credential(v, cred, "replacement"), HB_ERR_EXISTS);
+    CHECK_EQ_INT(observer.calls, 1);
+    hb_vault_set_change_cb(v, NULL, NULL);
+    CHECK_EQ_INT(hb_vault_delete(v, hb_obj_id(cred)), HB_OK);
+    CHECK_EQ_INT(hb_vault_create_credential(v, cred, "replacement"), HB_ERR_EXISTS);
+    hb_obj_free(cred); hb_obj_free(wrong_type); free(before); free(counter);
+    sqlite3_close(db); hb_vault_close(v);
+}
+
 int main(void)
 {
     mk_tmp();
@@ -825,6 +886,8 @@ int main(void)
     test_export_read_failure(); rm_tmp();
     mk_tmp();
     test_create_key_atomic();   rm_tmp();
+    mk_tmp();
+    test_create_credential_atomic(); rm_tmp();
 
     fprintf(stderr, "%d checks, %d failures\n", hb_t_checks, hb_t_failures);
     TEST_RETURN();

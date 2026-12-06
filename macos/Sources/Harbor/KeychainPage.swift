@@ -371,30 +371,42 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     // MARK: 密码凭据
     @objc private func newCred() {
-        let a = NSAlert()
-        a.messageText = L("新建密码凭据")
-        a.addButton(withTitle: L("保存")); a.addButton(withTitle: L("取消"))
-        let name = NSTextField(frame: NSRect(x: 0, y: 30, width: 240, height: 22))
-        name.placeholderString = L("名称")
+        let modal = HModal(title: L("新建密码凭据"), icon: "key")
+        let name = NSTextField()
         name.setAccessibilityIdentifier("cred-name")
-        let pw = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
-        pw.placeholderString = L("密码")
+        name.setAccessibilityLabel(L("名称"))
+        modal.addBody(formLabeledGroup(L("名称"), input: formField(name, placeholder: L("名称"))))
+        let pw = NSSecureTextField()
         pw.setAccessibilityIdentifier("cred-pass")
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 56))
-        v.addSubview(name); v.addSubview(pw)
-        a.accessoryView = v
-        DialogRegistry.shared.present(alert: a, kind: "cred",
-                                      in: window) { [weak self] ok in
-            guard ok, let self, !pw.stringValue.isEmpty else { return }
-            let o = hb_obj_new("cred")!
-            let cid = hb_obj_id(o).str
+        pw.setAccessibilityLabel(L("密码"))
+        modal.addBody(formLabeledGroup(L("密码"), input: formField(pw, placeholder: L("密码"))))
+        modal.addFootBtn(L("取消"), accept: false)
+        modal.addFootBtn(L("保存"), style: .primary, accept: true)
+        modal.permitsDismissal = { [weak self, weak modal] accepted in
+            guard accepted else { return true }
+            guard let self, let modal else { return false }
+            guard !pw.stringValue.isEmpty else {
+                OperationFeedback.info(L("请输入密码"), in: modal, kind: .err)
+                return false
+            }
+            guard let vault = Vault.shared.vault, let o = hb_obj_new("cred") else {
+                OperationFeedback.info(L("保存密码凭据失败，请重试。"), in: modal, kind: .err)
+                return false
+            }
+            defer { hb_obj_free(o) }
             hb_obj_set_str(o, "name", name.stringValue)
             hb_obj_set_int(o, "created",
                 Int64(Date().timeIntervalSince1970))
-            Vault.shared.put(o)
-            Vault.shared.setSecret(cid, "password", pw.stringValue)
-            pw.stringValue = ""
+            guard hb_vault_create_credential(vault, o, pw.stringValue) == HB_OK else {
+                OperationFeedback.info(L("保存密码凭据失败，请重试。"), in: modal, kind: .err)
+                return false
+            }
             self.reload()
+            OperationFeedback.info(L("密码凭据已保存到本地保险库"), in: self, kind: .ok)
+            return true
+        }
+        modal.present(kind: "cred", in: window) { _ in
+            pw.stringValue = ""
         }
     }
 

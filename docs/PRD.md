@@ -103,6 +103,7 @@
 **需求详情**
 - 管理 SSH 私钥/公钥/证书/密码凭据；支持生成 Ed25519、ECDSA、RSA(≥3072)；导入 OpenSSH/PEM/PKCS#12，导出公钥。
 - 新建密钥必须在真实生成及 Vault 原子写入成功后才关闭表单；失败时保留同一表单、名称、算法、生物确认选择、口令和原生选区/焦点，在当前表单内显示错误并允许重试，不能先关闭弹窗清空输入。成功或取消后清除临时口令，成功后的排队重复动作不得创建第二把密钥。该失败恢复契约适用于桌面主凭据页与主机编辑器的内联生成入口，各平台分别验收。内联入口使用可在写入失败时拒绝关闭的通用表单；成功仅刷新密钥列表并选中新密钥，不重建或自动保存尚未提交的主机草稿。
+- 新建密码凭据时，元数据与非空密码必须在同一 Vault 事务内提交，仅在完整提交后发布一次变更通知和成功提示；任一步失败均回滚，不得留下没有密码的凭据。失败保留原表单和安全输入以便重试，空密码显示校验并留在表单，成功或取消后清除临时密码，重复排队动作不得创建重复记录。
 - 私钥静态加密存储：macOS 存 Keychain/Secure Enclave 包装的数据保护密钥；Linux 经 FreeDesktop Secret Service（`libsecret`，对接 `gnome-keyring` / `KWallet`，无桌面密钥环时回退主密码 Argon2id 加密库）；Android 存 Keystore（StrongBox 优先）包装的 AES-256-GCM 密钥；应用内明文私钥仅存在于锁定内存页，用后清零。
 - 生物识别解锁：macOS Touch ID（LAContext），Android BiometricPrompt；可配置"每次使用私钥签名需生物确认"。
 - FIDO2/ECDSA-SK 密钥（`sk-ssh-ed25519`）：macOS 走 libfido2 + USB/NFC；Android 走 NFC/USB OTG。P1。
