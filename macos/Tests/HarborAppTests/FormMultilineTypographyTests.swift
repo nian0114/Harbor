@@ -31,7 +31,7 @@ final class FormMultilineTypographyTests: XCTestCase {
     func testPlainEditingAndUndoKeepWhitespaceUnicodeAndSelection() throws {
         let draft = "  printf '\t\u{4e2d}\u{6587} {{service}}'\n\n  echo done  \n"
         for editor in editors() {
-            editor.allowsUndo = true
+            XCTAssertTrue(editor.allowsUndo, "The production editor must enable native undo")
             let selected = NSRange(location: 2, length: 6)
             XCTAssertFalse(editor.isRichText)
             XCTAssertFalse(editor.isAutomaticQuoteSubstitutionEnabled)
@@ -49,6 +49,11 @@ final class FormMultilineTypographyTests: XCTestCase {
             XCTAssertEqual(editor.selectedRange(), NSRange(location: selected.location + 4, length: 0))
             let manager = try XCTUnwrap(editor.undoManager)
             XCTAssertTrue(manager.canUndo)
+            manager.undo()
+            XCTAssertEqual(editor.string, draft)
+            XCTAssertTrue(manager.canRedo)
+            manager.redo()
+            XCTAssertEqual(editor.string, (draft as NSString).replacingCharacters(in: selected, with: "echo"))
             manager.undo()
             XCTAssertEqual(editor.string, draft)
             // AppKit may restore the selection or collapse it depending on

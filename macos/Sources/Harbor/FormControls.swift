@@ -35,6 +35,10 @@ enum FormEditorTypography {
         return style.copy() as! NSParagraphStyle
     }()
     static func apply(to editor: NSTextView) {
+        // NSTextView defaults to no undo. Enable it on the real editors,
+        // rather than only on test fixtures, so native Undo/Redo retains the
+        // exact command/rule text and its paragraph layout.
+        editor.allowsUndo = true
         editor.font = font
         editor.defaultParagraphStyle = paragraphStyle
         editor.typingAttributes[.paragraphStyle] = paragraphStyle

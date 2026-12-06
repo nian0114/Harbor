@@ -52,7 +52,8 @@ final class FormMultilineTabTests: XCTestCase {
                                   styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.contentView = editor
             defer { window.close() }
-            editor.allowsUndo = true; editor.undoManager?.removeAllActions()
+            XCTAssertTrue(editor.allowsUndo, "The production editor must enable native undo")
+            editor.undoManager?.removeAllActions()
             editor.setSelectedRange(NSRange(location: 0, length: (draft as NSString).length))
             editor.insertText("\tX", replacementRange: editor.selectedRange())
             XCTAssertEqual(editor.string, "\tX")
@@ -63,6 +64,10 @@ final class FormMultilineTabTests: XCTestCase {
             XCTAssertEqual(editor.string, draft)
             manager.ensureLayout(for: container)
             XCTAssertEqual(manager.location(forGlyphAt: manager.glyphIndexForCharacter(at: 14)).x, 409.5, accuracy: 0.02)
+            XCTAssertTrue(undo.canRedo); undo.redo()
+            XCTAssertEqual(editor.string, "\tX")
+            manager.ensureLayout(for: container)
+            XCTAssertEqual(manager.location(forGlyphAt: manager.glyphIndexForCharacter(at: 1)).x, 29.25, accuracy: 0.02)
         }
     }
     func testPreloadedWatchDraftKeepsItsTextSelectionAndBrowserTabLayout() throws {
