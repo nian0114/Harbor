@@ -1,6 +1,8 @@
 """Source-equivalent published scenes retain their IDs and driver provenance."""
 import hashlib
 import json
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -18,6 +20,20 @@ except ImportError:
 
 
 class SceneBindingTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed for actual recipe dispatch')
+    def test_shared_reference_opens_page_without_logout(self):
+        script = r'''
+const fs=require('fs');const recipe=eval('('+fs.readFileSync(process.argv[1],'utf8')+')');
+global.palette=()=>{};global.$=()=>({click(){}});
+const actions=[];global.A={section:name=>actions.push(name),doLogout:()=>{throw Error('Unrelated Vault wipe');}};
+recipe({id:102,mode:'mac',findLines:[],advance:async()=>{}})
+ .then(()=>process.stdout.write(JSON.stringify(actions)))
+ .catch(e=>{console.error(e);process.exit(1)});
+'''
+        result=subprocess.run([shutil.which('node'),'-e',script,str(HERE/'prototype.js')],
+                              capture_output=True,text=True,check=True,timeout=10)
+        self.assertEqual(json.loads(result.stdout),['shared'])
+
     def test_only_explicit_contracts_can_use_a_shared_driver(self):
         for key, expected in [('SM-N-001', 4), ('SM-N-002', 5), ('SM-N-008', 38),
                               ('SM-N-003', 6), ('SM-N-004', 16), ('SM-N-009', 97), ('SM-N-012', 98),
