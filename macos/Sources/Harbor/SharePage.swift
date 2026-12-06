@@ -33,7 +33,7 @@ final class SharePage: NSView {
 
         // 滚动内容
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
+        vConfigurePageScrolling(scroll)
         scroll.drawsBackground = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scroll)

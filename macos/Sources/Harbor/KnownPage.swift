@@ -49,7 +49,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         wantsLayer = true; layer?.hbBg = "content"
         buildBar()
         scroll.frame = NSRect(x: 0, y: 0, width: f.width, height: max(0, f.height-47))
-        scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+        scroll.drawsBackground = false; vConfigurePageScrolling(scroll)
         scroll.setAccessibilityIdentifier("known-scroll")
         scroll.documentView = document; addSubview(scroll)
         titleLabel.font = .systemFont(ofSize: 15, weight: .bold)

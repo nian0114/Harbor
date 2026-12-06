@@ -37,7 +37,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         layer?.hbBg = "content"
         buildBar()
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
+        vConfigurePageScrolling(scroll)
         scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.hbBg = "content"

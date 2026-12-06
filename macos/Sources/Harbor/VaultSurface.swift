@@ -1,6 +1,14 @@
 import AppKit
 import HarborKit
 
+/// Match the desktop prototype's content viewport even when the system's
+/// preferred scroller style would reserve a legacy gutter.
+func vConfigurePageScrolling(_ scroll: NSScrollView) {
+    scroll.hasVerticalScroller = true
+    scroll.scrollerStyle = .overlay
+    scroll.autohidesScrollers = true
+}
+
 /// CSS shadow-pop has a broad cast and a small contact shadow in light skins.
 /// Keep the latter outside the rounded surface, including translucent Toasts:
 /// adding a second opaque card would hide the native backdrop material.

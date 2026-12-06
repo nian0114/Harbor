@@ -23,7 +23,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         layer?.hbBg = "content"
         buildBar()
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
+        vConfigurePageScrolling(scroll)
         scroll.drawsBackground = false
         scroll.frame = NSRect(x: 0, y: 0, width: f.width,
                               height: f.height - 56)

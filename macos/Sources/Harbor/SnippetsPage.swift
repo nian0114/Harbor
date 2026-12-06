@@ -39,7 +39,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         super.init(frame: f)
         wantsLayer = true
         layer?.hbBg = "content"
-        scroll.hasVerticalScroller = true
+        vConfigurePageScrolling(scroll)
         scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.hbBg = "content"
