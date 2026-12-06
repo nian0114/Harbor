@@ -175,6 +175,9 @@ def fixture_provenance(n):
     if n == 72:
         fixtures.append({'platform_variant': 'macOS Sessions list, approved for this version',
                          'prototype_reference': 'SM-72 is an Android reference; macOS now has its own public Sessions navigation'})
+    if n == 102:
+        fixtures.append({'scope': 'actual signed-out Shared page and local empty-state component',
+                         'limitation': 'prototype Pixel peer is demo content; authenticated discovery and real peer service remain unaccepted'})
     if n == 54:
         fixtures.append({'platform_variant': 'macOS native transfer target picker',
                          'prototype_reference': 'SM-54 is an Android reference; this capture exercises the macOS entry'})
