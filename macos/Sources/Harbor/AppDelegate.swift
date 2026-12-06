@@ -225,8 +225,14 @@ final class App: NSObject, NSApplicationDelegate {
         let edit = NSMenuItem()
         main.addItem(edit)
         let em = NSMenu(title: L("编辑"))
-        em.addItem(item(L("拷贝"), #selector(copySel), "c", id: "copy"))
-        em.addItem(item(L("粘贴"), #selector(paste), "v", id: "paste"))
+        em.addItem(item(L("撤销"), NSSelectorFromString("undo:"), "z", id: "undo"))
+        em.addItem(item(L("重做"), NSSelectorFromString("redo:"), "z",
+                        [.command, .shift], id: "redo"))
+        em.addItem(.separator())
+        // Standard selectors give the native field editor first refusal.
+        // The delegate remains the fallback for the focused terminal pane.
+        em.addItem(item(L("拷贝"), #selector(NSText.copy(_:)), "c", id: "copy"))
+        em.addItem(item(L("粘贴"), #selector(NSText.paste(_:)), "v", id: "paste"))
         em.addItem(item(L("全选"), #selector(selectAll), "a", id: "select-all"))
         em.addItem(.separator())
         edit.submenu = em
@@ -305,8 +311,8 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func moveUp() { win.wsMove(2) }
     @objc func moveDown() { win.wsMove(3) }
     @objc func closeTab() { win.closeTab(win.selTab) }
-    @objc func copySel() { win.tabs[win.selTab].term?.copySelection() }
-    @objc func paste() { win.tabs[win.selTab].term?.paste() }
+    @objc func copy(_ sender: Any?) { win.tabs[win.selTab].term?.copySelection() }
+    @objc func paste(_ sender: Any?) { win.tabs[win.selTab].term?.paste() }
     @objc func selectAll() {
         if selectAllInNativeEditor(NSApp.keyWindow ?? win.attachedSheet ?? win) { return }
         win.tabs[win.selTab].term?.selectAll(nil)
