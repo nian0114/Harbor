@@ -201,7 +201,9 @@ def wait_state(dev, command, predicate, timeout=6):
     raise RuntimeError(f"{command} did not reach the required state; last={state[:1000]}")
 
 
-def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None):
+def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=None, popup_control=None):
+    if popup_control is not None and (n != 41 or popup_control != 'fwdf-kind'):
+        raise ValueError('Popup capture requires the forwarding type control')
     if search_query is not None and (n not in (6, 97, 98, 99, 101, 146) or not isinstance(search_query, str)):
         raise ValueError('Search query override is not supported for this capture recipe')
     dev.capture_query = NO_MATCH if search_query is None else search_query
@@ -240,7 +242,10 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
             # Older native sheets are not registered in the HModal registry.
             wait_state(dev, 'ui-windows', lambda raw: any(
                 window.get('visible') and window.get('sheet') for window in json.loads(raw)))
-            return "sheet"
+            if popup_control is None:
+                return "sheet"
+            variables['surface'] = 'sheet'
+            continue
         if command == "recovery-fixture":
             if dev("dev-words-random").strip() != "disposable recovery fixture":raise RuntimeError("Recovery fixture was not created")
         elif command == "watch-local":
@@ -536,6 +541,16 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
                 actual = actual.replace(NO_MATCH, search_query)
             if actual.startswith('click '):actual='ui-click id='+actual[6:]
             dev(actual)
+    if popup_control is not None:
+        controls = json.loads(dev('ui-info id=' + popup_control))
+        if len(controls) != 1 or len(controls[0].get('items', [])) != 3:
+            raise RuntimeError('Forwarding type popup did not expose its three choices')
+        expected = controls[0]['items']
+        dev('ui-click id=' + popup_control)
+        wait_state(dev, 'ui-menu-info', lambda raw: [row.get('title') for row in json.loads(raw)] == expected)
+        wait_state(dev, 'ui-windows', lambda raw: any(
+            row.get('visible') and row.get('class') == 'NSPopupMenuWindow' for row in json.loads(raw)))
+        return 'menu'
     return variables.get('surface')
 
 

@@ -25,7 +25,7 @@ class SceneBindingTests(unittest.TestCase):
                               ('SM-N-015', 136), ('SM-N-016', 140), ('SM-N-018', 138),
                               ('SM-N-054', 7), ('SM-N-055', 7), ('SM-N-056', 7),
                               ('SM-N-057', 7), ('SM-N-058', 7), ('SM-N-059', 8),
-                              ('SM-N-060', 8), ('SM-N-061', 8), ('SM-N-164', 39), ('SM-N-167', 41),
+                              ('SM-N-060', 8), ('SM-N-061', 8), ('SM-N-164', 39), ('SM-N-167', 41), ('SM-N-168', 41),
                               ('SM-N-170', 43), ('SM-N-171', 148), ('SM-N-176', 154),
                               ('SM-N-259', 150), ('SM-N-260', 152), ('SM-N-267', 84), ('SM-N-296', 158)]:
             scene = dict(capture.SCENE_BINDINGS[key])
@@ -41,6 +41,32 @@ class SceneBindingTests(unittest.TestCase):
     def test_other_platform_does_not_inherit_a_macos_binding(self):
         key = 'SM-N-008'
         self.assertIn('recipe_platform_unverified', capture.planned_result(key, 'linux', capture.SCENE_BINDINGS[key])['reason'])
+
+    @unittest.skipIf(Image is None, 'Pillow is needed for the mock transport PNG')
+    def test_native_popup_does_not_launch_chrome_or_substitute_the_closed_form(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, output, app = root / 'baseline.md', root / 'shots', root / 'Harbor'
+            key = 'SM-N-168'; scene = capture.SCENE_BINDINGS[key]
+            baseline.write_text('## 截图矩阵表\n| ' + ' | '.join([
+                key + ' ' + scene['title'], scene['trigger'], scene['baseline_viewport'], scene['theme'], 'prototype/app.js']) + ' |\n')
+            app.write_text('mock executable, never launched'); app.chmod(0o700)
+
+            def native(number, binary, data, destination, foreground, **parameters):
+                self.assertEqual(number, 41)
+                self.assertEqual(parameters, {'popup_control': 'fwdf-kind'})
+                Image.new('RGB', (1400, 900), 'white').save(destination)
+                return {'transport': 'mock native transport; no real menu image'}
+
+            argv = ['capture.py', 'all', '--baseline', str(baseline), '--out', str(output), '--app', str(app)]
+            with patch.object(sys, 'argv', argv), patch.object(capture, 'PLATFORM', 'macos'), \
+                    patch.object(capture, 'Prototype') as browser, patch.object(capture, 'capture_mac', side_effect=native):
+                self.assertEqual(capture.main(), 1)
+                browser.assert_not_called()
+            result = json.loads((output / 'manifest.json').read_text())['scenes'][key]
+            self.assertIn('native_popup_capture_unavailable:', result['proto']['reason'])
+            self.assertFalse((output / 'proto' / (key + '.png')).exists())
+            self.assertEqual(result['macos']['recipe_binding']['parameters'], {'popup_control': 'fwdf-kind'})
 
     @unittest.skipIf(Image is None, 'Pillow is needed for the mock transport PNG')
     def test_dispatch_initializes_browser_and_keeps_published_png_names(self):
