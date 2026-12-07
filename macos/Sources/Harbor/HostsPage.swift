@@ -1526,13 +1526,13 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     func editHost(_ h: HostRec?) {
         guard let root = window else { return }
         let w = DialogRegistry.sheetParent(for: root)
-        let sheet = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+        let sheet = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: ModalLayout.width, height: 640),
                              styleMask: [.borderless], backing: .buffered, defer: false)
         sheet.isOpaque = false
         sheet.backgroundColor = .clear
         sheet.hasShadow = true
         sheet.isReleasedWhenClosed = false
-        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 520, height: 640),
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: ModalLayout.width, height: 640),
                             title: h == nil ? L("新建主机") : L("编辑主机"))
         if let h { form.fill(h) }
         form.onSave = { [weak self, weak form] rec, pw in

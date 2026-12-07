@@ -26,14 +26,14 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private var authMode = "ask"
     private var selectedKeyID = "", keyChoiceInitialized = false
     private var authValues:[String] { isDesktop ? ["ask","password","auto"] : ["ask","key","password","auto","agent","none"] }
-    private func buildAuthSelector() {
+    private func authSelector() -> NSView {
         if !authValues.contains(authMode) { authMode = "ask" }
         authP.removeAllItems()
         let titles:[String:String] = ["ask":L("每次连接时输入（不保存）"),"key":L("SSH 密钥认证（从密钥库选择）"),"password":L("保存密码（加密同步）"),"auto":L("自动（兼容现有配置）"),"agent":L("Agent"),"none":L("无")]
         authP.addItems(withTitles:authValues.map { titles[$0]! })
         authP.selectItem(at:authValues.firstIndex(of:authMode) ?? 0)
         authP.target = self; authP.action = #selector(authChanged); authP.setAccessibilityIdentifier("hf-auth")
-        field(L("认证方式"),styleSelect(authP))
+        return styleSelect(authP)
     }
     private let pwF = NSSecureTextField()
     private let keyP = NSPopUpButton()
@@ -85,7 +85,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     override func cancelOperation(_ sender: Any?) { cancel() }
-    var initialField: NSTextField { aliasF }
+    var initialField: NSTextField { isLocal ? aliasF : addrF }
     func restorePasswordForRetry(_ password: String?) {
         guard let password else { return }
         if isDesktop { dpwF.stringValue = password }
@@ -94,7 +94,9 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     /// 内容布局游标
     private var y: CGFloat = 0
-    private let pad: CGFloat = 22
+    private var buildingNetwork = false
+    private var networkExpanded = false
+    private var pad: CGFloat { buildingNetwork ? 34 : 22 }
     private var contentW: CGFloat { content.bounds.width }
 
     // MARK: - 原型 .field / .field-row / .hintbox 构建器
@@ -170,49 +172,42 @@ final class HostForm: NSView, NSTextFieldDelegate {
         y += ModalLayout.bodySpacing
     }
 
-    /// 原型 .field-row：两栏并排，支持自定义比例（如 2:1）。
-    private func fieldRow(
-        _ left: (label: String, view: NSView, weight: CGFloat, errKey: String?),
-        _ right: (label: String, view: NSView, weight: CGFloat, errKey: String?),
-        h: CGFloat? = nil
-    ) {
-        let gap: CGFloat = 12
-        let totalW = contentW - pad * 2 - gap
-        let sum = left.weight + right.weight
-        let lw = totalW * left.weight / sum
-        let rw = totalW - lw
-        let rx = pad + lw + gap
-        let rowY = y
-
-        let ll = makeLabel(left.label)
-        let lh = layoutFormLabel(ll, x: pad, y: rowY, width: lw)
-        content.addSubview(ll)
-        let rl = makeLabel(right.label)
-        let rh = layoutFormLabel(rl, x: rx, y: rowY, width: rw)
-        content.addSubview(rl)
-
-        let leftHeight = h ?? left.view.fittingSize.height, rightHeight = h ?? right.view.fittingSize.height
-        left.view.frame = NSRect(x: pad, y: rowY + lh + 5, width: lw, height: leftHeight)
-        content.addSubview(left.view)
-        right.view.frame = NSRect(x: rx, y: rowY + rh + 5, width: rw, height: rightHeight)
-        content.addSubview(right.view)
-        y = max(left.view.frame.maxY, right.view.frame.maxY)
-
-        var hasErr = false
-        for (item, x, w) in [(left, pad, lw), (right, rx, rw)] {
-            if let k = item.errKey {
-                let e = NSTextField(labelWithString: "")
-                e.textColor = Theme.red.color
-                e.font = .systemFont(ofSize: 10.5)
-                let show = errShown.contains(k)
-                e.isHidden = !show
-                e.frame = NSRect(x: x, y: y + 2, width: w, height: 14)
-                content.addSubview(e)
-                errFor[k] = e
-                if show { hasErr = true }
-            }
+    private typealias Column = (label: String, view: NSView, weight: CGFloat, errKey: String?)
+    private func fieldRow(_ left: Column, _ right: Column, h: CGFloat? = nil) {
+        fieldColumns([left, right], height: h)
+    }
+    private func fieldColumns(_ columns: [Column], height: CGFloat? = nil) {
+        let gap: CGFloat = 11, total = contentW-pad*2-gap*CGFloat(columns.count-1)
+        let weights = columns.reduce(CGFloat(0)) { $0+$1.weight }
+        let widths = columns.map { total*$0.weight/weights }
+        let labels = columns.map { makeLabel($0.label) }
+        let labelHeight = zip(labels, widths).map { label, width -> CGFloat in
+            label.preferredMaxLayoutWidth = max(1, width)
+            return ceil(label.intrinsicContentSize.height)
+        }.max() ?? 0
+        let rowHeight = columns.map { height ?? $0.view.fittingSize.height }.max() ?? 36
+        var x = pad
+        for (index, item) in columns.enumerated() {
+            let width = widths[index], label = labels[index]
+            _ = layoutFormLabel(label, x: x, y: y, width: width); content.addSubview(label)
+            let h = height ?? item.view.fittingSize.height
+            item.view.frame = NSRect(x: x, y: y+labelHeight+5+rowHeight-h, width: width, height: h)
+            content.addSubview(item.view); x += width+gap
         }
-        if hasErr { y += 16 }
+        y += labelHeight+5+rowHeight
+        var hasError = false; x = pad
+        for (index, item) in columns.enumerated() {
+            if let key = item.errKey {
+                let label = NSTextField(labelWithString: "")
+                label.hbText = "red"; label.font = .systemFont(ofSize: 10.5)
+                label.isHidden = !errShown.contains(key)
+                label.frame = NSRect(x: x, y: y+2, width: widths[index], height: 14)
+                content.addSubview(label); errFor[key] = label
+                hasError = hasError || !label.isHidden
+            }
+            x += widths[index]+gap
+        }
+        if hasError { y += 16 }
         y += ModalLayout.bodySpacing
     }
 
@@ -229,19 +224,22 @@ final class HostForm: NSView, NSTextFieldDelegate {
         // ── .modal-head：标题 + × 关闭 ──
         let edge = ModalLayout.borderWidth
         let innerWidth = max(0, frame.width - 2 * edge)
-        let head = NSView(frame: NSRect(x: edge, y: frame.height - edge - ModalLayout.headerHeight,
-                                        width: innerWidth, height: ModalLayout.headerHeight))
+        let head = NSView(frame: NSRect(x: edge, y: frame.height - edge - ModalLayout.headerHeight - 1,
+                                        width: innerWidth, height: ModalLayout.headerHeight + 1))
         head.autoresizingMask = [.width, .minYMargin]
         titleL = makeModalTitleLabel(modalTitle)
-        layoutSingleLineField(titleL,in:NSRect(x:pad,y:ModalLayout.headerBottom,
+        layoutSingleLineField(titleL,in:NSRect(x:pad,y:ModalLayout.headerBottom + 1,
             width:innerWidth-pad*2-37,height:ModalLayout.closeSize.height))
         titleL.autoresizingMask = [.width]
         head.addSubview(titleL)
         let closeBtn = ModalCloseButton(target: self, action: #selector(cancel))
-        closeBtn.frame.origin = NSPoint(x: innerWidth - pad - ModalLayout.closeSize.width, y: ModalLayout.headerBottom)
+        closeBtn.frame.origin = NSPoint(x: innerWidth - pad - ModalLayout.closeSize.width, y: ModalLayout.headerBottom + 1)
         closeBtn.autoresizingMask = [.minXMargin]
         head.addSubview(closeBtn)
         addSubview(head)
+        let headerLine = NSView(frame: NSRect(x: 0, y: 0, width: innerWidth, height: 1))
+        headerLine.wantsLayer = true; headerLine.layer?.hbBg = "line-soft"
+        headerLine.autoresizingMask = [.width]; head.addSubview(headerLine)
 
         // ── .modal-foot：右对齐 取消 + 保存 ──
         let foot = footer
@@ -250,6 +248,15 @@ final class HostForm: NSView, NSTextFieldDelegate {
         foot.wantsLayer = true
         foot.layer?.hbBg = "card"
         addSubview(foot)
+        let footerLine = NSView()
+        footerLine.wantsLayer = true; footerLine.layer?.hbBg = "line-soft"
+        footerLine.translatesAutoresizingMaskIntoConstraints = false; foot.addSubview(footerLine)
+        NSLayoutConstraint.activate([
+            footerLine.leadingAnchor.constraint(equalTo: foot.leadingAnchor),
+            footerLine.trailingAnchor.constraint(equalTo: foot.trailingAnchor),
+            footerLine.topAnchor.constraint(equalTo: foot.topAnchor),
+            footerLine.heightAnchor.constraint(equalToConstant: 1),
+        ])
 
         saveBtn = ModalFooterButton(L("保存"), style: .primary)
         saveBtn.target = self; saveBtn.action = #selector(save)
@@ -274,7 +281,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         NSLayoutConstraint.activate([
             syncHint.leadingAnchor.constraint(equalTo: foot.leadingAnchor, constant: pad),
             syncHint.trailingAnchor.constraint(equalTo: foot.trailingAnchor, constant: -pad),
-            syncHint.topAnchor.constraint(equalTo: foot.topAnchor),
+            syncHint.topAnchor.constraint(equalTo: foot.topAnchor, constant: 13),
         ])
         syncHint.subviews.first?.setAccessibilityIdentifier("hf-sync-text")
 
@@ -307,69 +314,47 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     /// 布局所有字段（内容宽度固定为表单宽）。
     private func rebuild() {
+        let bookmark = window.map { FocusBookmark(window: $0) }
+        defer { if let window { _ = bookmark?.restore(in: window, within: self) } }
         let errorText = errFor.mapValues(\.stringValue)
         content.subviews.forEach { $0.removeFromSuperview() }
         errFor.removeAll()
         y = ModalLayout.bodyInsets.top
 
-        // 第 1 行：类型 | 别名
-        let prevSel = protoP.indexOfSelectedItem
+        let previousProtocol = protoP.indexOfSelectedItem
         protoP.removeAllItems()
         protoP.addItems(withTitles: protocols.map { $0 == "local" ? L("本地") : $0.uppercased() })
-        protoP.selectItem(at: max(0, prevSel))
+        protoP.selectItem(at: max(0, previousProtocol))
         protoP.target = self; protoP.action = #selector(protoChanged)
         protoP.setAccessibilityIdentifier("hf-proto")
         aliasF.setAccessibilityIdentifier("hf-alias")
-        fieldRow(
-            (L("类型"), styleSelect(protoP), 1, nil),
-            (L("别名"), styleInput(aliasF, placeholder: "my-server"), 1, nil)
-        )
-
         if !isLocal {
-            // 第 2 行：地址 (2) | 端口 (1)
-            addrF.setAccessibilityIdentifier("hf-address")
-            portF.setAccessibilityIdentifier("hf-port")
-            let defPort = selProto == "rdp" ? "3389" : selProto == "vnc" ? "5901" : "22"
-            fieldRow(
-                (L("地址"), styleInput(addrF, placeholder: isDesktop ? "127.0.0.1" : "10.0.0.5"), 2, "addr"),
-                (L("端口"), styleInput(portF, placeholder: defPort), 1, "port")
-            )
-
-            // 第 3 行：用户名 | 分组
+            addrF.setAccessibilityIdentifier("hf-address"); portF.setAccessibilityIdentifier("hf-port")
+            fieldColumns([
+                (L("地址"), styleInput(addrF, placeholder: isDesktop ? "127.0.0.1" : "10.0.0.5"), 2.1, "addr"),
+                (L("端口"), styleInput(portF), 0.8, "port"),
+                (L("协议"), styleSelect(protoP), 1.1, nil),
+            ])
             userF.setAccessibilityIdentifier("hf-user")
-            reloadGroups()
-            groupP.setAccessibilityIdentifier("hf-group")
-            fieldRow(
-                (L("用户名（可选）"), styleInput(userF, placeholder:L("留空则连接时输入")), 1, "user"),
-                (L("分组"), styleSelect(groupP), 1, nil)
-            )
+            fieldRow((L("用户名（可选）"), styleInput(userF, placeholder: L("留空则连接时输入")), 1, "user"),
+                     (L("别名（可选）"), styleInput(aliasF, placeholder: "my-server"), 1, nil))
             userF.toolTip = L("留空则连接时输入")
+            heading(L("身份认证"))
+            if isDesktop { buildDesktopAuth() } else { buildSshAuth() }
         } else {
-            reloadGroups()
-            groupP.setAccessibilityIdentifier("hf-group")
-            field(L("分组"), styleSelect(groupP))
-            let hint = NSTextField(wrappingLabelWithString:
-                L("使用本机默认登录 shell，无需远程地址、端口或 SSH 认证。"))
-            hint.font = .systemFont(ofSize: 12)
-            hint.hbText = "text3"
-            field("", hint, h: 36)
+            fieldRow((L("协议"), styleSelect(protoP), 1, nil),
+                     (L("别名（可选）"), styleInput(aliasF, placeholder: "my-server"), 1, nil))
+            field("", vWrappedLabel(L("使用本机默认登录 shell，无需远程地址、端口或 SSH 认证。"),
+                font: .systemFont(ofSize: 12), token: "text3"), h: 36)
         }
-
+        reloadGroups(); groupP.setAccessibilityIdentifier("hf-group")
+        field(L("分组"), styleSelect(groupP))
         if isDesktop {
-            buildDesktopSections()
+            heading(L("远程桌面默认显示与转发"))
             remoteEditor.setVNC(selProto == "vnc", notifyResize: false)
-            field("",remoteEditor,h:remoteEditor.prepareLayout(width: contentW - pad * 2))
-        } else if !isLocal {
-            buildSshSections()
+            field("", remoteEditor, h: remoteEditor.prepareLayout(width: contentW-pad*2))
         }
-
-        if isLocal {
-            buildColorAndTags()
-        } else if !isDesktop {
-            buildAdvanced()
-        } else {
-            buildAdvancedDesktop()
-        }
+        if isLocal { buildColorAndTags() } else { buildNetworkSection() }
 
         content.frame = NSRect(x: 0, y: 0,
                                width: content.bounds.width, height: y + ModalLayout.bodyInsets.bottom)
@@ -384,8 +369,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         for (key, text) in errorText { errFor[key]?.stringValue = text }
     }
 
-    /// ssh 专属：跳板（ProxyJump）+ 认证。
-    private func buildSshSections() {
+    private func buildSshNetwork() {
         // 跳板机 (ProxyJump)
         let w = contentW - pad * 2
         let jl = makeLabel(L("跳板机 (ProxyJump)"))
@@ -417,35 +401,35 @@ final class HostForm: NSView, NSTextFieldDelegate {
         content.addSubview(je); errFor["jump"] = je
         y += jshow ? 22 : 10
 
-        // 认证
-        heading(L("认证"))
-        buildAuthSelector()
+    }
+
+    private func buildSshAuth() {
+        let w = contentW-pad*2
+        let selector = authSelector()
         if authMode == "password" {
             pwF.setAccessibilityIdentifier("hf-password")
-            field(L("密码（可选，留空仍可在连接时输入）"),styleInput(pwF,placeholder:L("连接密码（加密保存）")))
+            fieldRow((L("认证方式"), selector, 1, nil),
+                     (L("密码（可选）"), styleInput(pwF, placeholder: L("留空则连接时输入")), 1, nil))
+        }
+        if authMode != "password", authMode != "key", authMode != "auto" {
+            field(L("认证方式"), selector); return
         }
         guard authMode == "key" || authMode == "auto" else { return }
         reloadKeys()
         keyP.setAccessibilityIdentifier("hf-key")
         keyP.target = self; keyP.action = #selector(keySelected)
-        let keyLabel = makeLabel(L("选择 SSH 密钥"))
-        y += layoutFormLabel(keyLabel, x: pad, y: y, width: w) + 5
-        content.addSubview(keyLabel)
         let keyBox = styleSelect(keyP)
-        let keyHeight = keyBox.fittingSize.height
+        fieldRow((L("认证方式"), selector, 1, nil), (L("选择 SSH 密钥"), keyBox, 1, "key"))
         let gen = HBtn(L("生成"), style: .gray, sm: true)
         gen.target = self; gen.action = #selector(genKeyInline)
         gen.setAccessibilityIdentifier("hf-keygen")
         let imp = HBtn(L("导入"), style: .gray, sm: true)
         imp.target = self; imp.action = #selector(importKeyInline)
         imp.setAccessibilityIdentifier("hf-keyimport")
-        y += placeInput(keyBox, height: keyHeight, actions: [(gen, 60), (imp, 60)]) + 12
-        let keyError = NSTextField(labelWithString:"")
-        keyError.textColor = Theme.red.color; keyError.font = .systemFont(ofSize:10.5)
-        keyError.frame = NSRect(x:pad,y:y,width:w,height:14); keyError.isHidden = !errShown.contains("key")
-        content.addSubview(keyError); errFor["key"] = keyError
-        if !keyError.isHidden { y += 16 }
-
+        gen.frame = NSRect(x: pad, y: y, width: max(60, gen.paddedContentSize.width), height: gen.paddedContentSize.height)
+        imp.frame = NSRect(x: gen.frame.maxX+9, y: y, width: max(60, imp.paddedContentSize.width), height: imp.paddedContentSize.height)
+        content.addSubview(gen); content.addSubview(imp)
+        y += max(gen.frame.height, imp.frame.height)+ModalLayout.bodySpacing
         idFileF.setAccessibilityIdentifier("hf-idfile")
         let idLabel = makeLabel(L("密钥文件"))
         y += layoutFormLabel(idLabel, x: pad, y: y, width: w) + 5
@@ -455,6 +439,40 @@ final class HostForm: NSView, NSTextFieldDelegate {
         fb.target = self; fb.action = #selector(chooseFile)
         fb.setAccessibilityIdentifier("hf-idfile-choose")
         y += placeInput(idBox, height: 36, actions: [(fb, 74)]) + 12
+    }
+
+    private func buildNetworkSection() {
+        let top = y, start = content.subviews.count
+        let panel = FlippedView()
+        panel.wantsLayer = true; panel.layer?.cornerRadius = 10
+        panel.layer?.borderWidth = 1; panel.layer?.hbBorder = "line"; panel.layer?.hbBg = "subtle"
+        panel.setAccessibilityIdentifier("hf-network")
+        let route = isDesktop ? (tunnelSw.isOn ? viaP.titleOfSelectedItem : nil)
+            : jumpIds.first.map { id in hostChoices.first { $0.id == id }?.name ?? id }
+        let toggle = HBtn(L("高级网络 · 跳板机 / 隧道"), style: .ghost, sm: true, icon: networkExpanded ? "chevDown" : "chevron-r")
+        toggle.setAccessibilityIdentifier("hf-network-toggle")
+        toggle.setAccessibilityValue(networkExpanded ? 1 : 0)
+        toggle.toolTip = route ?? L("直连")
+        toggle.onTap = { [weak self] in
+            guard let self else { return }; self.networkExpanded.toggle(); self.rebuild()
+        }
+        let bodyStart = top+39
+        y = bodyStart+11; buildingNetwork = true
+        if isDesktop { buildDesktopNetwork(); buildAdvancedDesktop() }
+        else { buildSshNetwork(); buildAdvanced() }
+        buildingNetwork = false
+        let children = Array(content.subviews.dropFirst(start))
+        let body = FlippedView(frame: NSRect(x: 1, y: 39, width: contentW-46, height: y-bodyStart+12))
+        body.wantsLayer = true; body.layer?.hbBg = "card"
+        for child in children {
+            child.removeFromSuperview(); child.frame.origin.x -= 23; child.frame.origin.y -= bodyStart
+            body.addSubview(child)
+        }
+        body.setAccessibilityIdentifier("hf-network-body")
+        body.isHidden = !networkExpanded; panel.addSubview(body)
+        panel.frame = NSRect(x: 22, y: top, width: contentW-44, height: networkExpanded ? 39+body.frame.height : 39)
+        toggle.frame = NSRect(x: 1, y: 1, width: panel.bounds.width-2, height: 37); panel.addSubview(toggle)
+        content.addSubview(panel); y = panel.frame.maxY+ModalLayout.bodySpacing
     }
 
     private func buildAdvanced() {
@@ -489,21 +507,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
 
     /// rdp/vnc 专属：原型 .check-row 隧道开关 + 经由 SSH 主机 + 桌面认证。
-    private func buildDesktopSections() {
+    private func buildDesktopNetwork() {
         let w = contentW - pad * 2
-        reloadVia()
-        viaP.setAccessibilityIdentifier("hf-via")
-        viaP.target = self; viaP.action = #selector(tunnelChanged)
-        let viaLabel = makeLabel(L("经由 SSH 主机"))
-        y += layoutFormLabel(viaLabel, x: pad, y: y, width: w) + 5
-        content.addSubview(viaLabel)
-        let viaBox = styleSelect(viaP)
-        let viaHeight = viaBox.fittingSize.height
-        fwdBtn.target = self; fwdBtn.action = #selector(genFwd)
-        fwdBtn.toolTip = L("创建本机端口 → 此主机端口的本地转发，经所选 SSH 主机")
-        fwdBtn.setAccessibilityIdentifier("hf-genfwd")
-        y += placeInput(viaBox, height: viaHeight, actions: [(fwdBtn, 126)]) + ModalLayout.bodySpacing
-
         // The prototype's <b> is 700; use the shared tactile switch and wrap both
         // text lines to the actual remaining width with a 10pt switch gap.
         let row = VFlippedStack()
@@ -514,7 +519,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         labels.orientation = .vertical; labels.alignment = .leading; labels.spacing = 2
         let title = CheckRowLabel(L("通过 SSH 隧道连接（回环穿透）"), role: .boldTitle)
         title.setAccessibilityIdentifier("hf-tunnel-title")
-        let sub = CheckRowLabel(L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"), role: .detail)
+        let sub = CheckRowLabel(L("目标只监听 127.0.0.1 时，借下方 SSH 主机自动建立本地转发"), role: .detail)
         sub.setAccessibilityIdentifier("hf-tunnel-subtitle")
         labels.addArrangedSubview(title); labels.addArrangedSubview(sub)
         row.addArrangedSubview(labels)
@@ -533,6 +538,19 @@ final class HostForm: NSView, NSTextFieldDelegate {
         row.frame.size.height = max(24, ceil(row.fittingSize.height))
         y += row.frame.height + ModalLayout.bodySpacing
 
+        reloadVia()
+        viaP.setAccessibilityIdentifier("hf-via")
+        viaP.target = self; viaP.action = #selector(tunnelChanged)
+        let viaLabel = makeLabel(L("经由 SSH 主机"))
+        y += layoutFormLabel(viaLabel, x: pad, y: y, width: w) + 5
+        content.addSubview(viaLabel)
+        let viaBox = styleSelect(viaP)
+        let viaHeight = viaBox.fittingSize.height
+        fwdBtn.target = self; fwdBtn.action = #selector(genFwd)
+        fwdBtn.toolTip = L("创建本机端口 → 此主机端口的本地转发，经所选 SSH 主机")
+        fwdBtn.setAccessibilityIdentifier("hf-genfwd")
+        y += placeInput(viaBox, height: viaHeight, actions: [(fwdBtn, 126)]) + ModalLayout.bodySpacing
+
         tunnelHint.textColor = Theme.green.color
         tunnelHint.font = .systemFont(ofSize: 11)
         tunnelHint.setAccessibilityIdentifier("hf-genfwd-hint")
@@ -543,20 +561,24 @@ final class HostForm: NSView, NSTextFieldDelegate {
         errFor["via"] = tunnelHint
         y += tunnelHint.frame.height + 6
 
-        buildAuthSelector()
-        heading(L("桌面认证"))
+        fwdBtnRefresh()
+    }
+
+    private func buildDesktopAuth() {
+        let selector = authSelector()
         if authMode != "ask" {
             dpwF.isEnabled = authMode != "ask"
             dpwF.setAccessibilityIdentifier("hf-dpassword")
             dpwClearB.target = self; dpwClearB.action = #selector(dpwClear)
             dpwClearB.setAccessibilityIdentifier("hf-dpw-clear")
             dpwClearB.isHidden = !hadDsecret || dpwCleared
-            let pwLabel = makeLabel(L("密码"))
-            y += layoutFormLabel(pwLabel, x: pad, y: y, width: w) + 5
-            content.addSubview(pwLabel)
-            let dpwBox = styleInput(dpwF, placeholder: L("密码（可空，连接时询问）"))
-            y += placeInput(dpwBox, height: 36, actions: dpwClearB.isHidden ? [] : [(dpwClearB, 110)]) + 12
-        }
+            fieldRow((L("认证方式"), selector, 1, nil),
+                     (L("密码（可选）"), styleInput(dpwF, placeholder: L("留空则连接时输入")), 1, nil))
+            if !dpwClearB.isHidden {
+                dpwClearB.frame = NSRect(x: pad, y: y, width: dpwClearB.paddedContentSize.width, height: dpwClearB.paddedContentSize.height)
+                content.addSubview(dpwClearB); y += dpwClearB.frame.height+ModalLayout.bodySpacing
+            }
+        } else { field(L("认证方式"), selector) }
 
         if selProto == "rdp" {
             domF.setAccessibilityIdentifier("hf-domain")
@@ -574,6 +596,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         rebuild()
     }
     @objc private func protoChanged() {
+        if isDesktop { networkExpanded = true }
         let p = Int(portF.stringValue)
         if portF.stringValue.isEmpty || [0, 22, 3389, 5901].contains(p ?? -1) {
             portF.stringValue = selProto == "rdp" ? "3389" : selProto == "vnc" ? "5901" : selProto == "local" ? "0" : "22"
@@ -664,12 +687,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
         for _ in 0..<4 { footer.layoutSubtreeIfNeeded() }
         let saveSize = saveBtn.intrinsicContentSize, cancelSize = cancelBtn.intrinsicContentSize
         let actionHeight = max(saveSize.height, cancelSize.height)
-        saveBtn.frame = NSRect(x: innerWidth-22-saveSize.width, y: 20, width: saveSize.width, height: actionHeight)
-        cancelBtn.frame = NSRect(x: saveBtn.frame.minX-9-cancelSize.width, y: 20, width: cancelSize.width, height: actionHeight)
-        let footerHeight = actionHeight + 40 + ceil(syncHint.fittingSize.height)
+        saveBtn.frame = NSRect(x: innerWidth-22-saveSize.width, y: 16, width: saveSize.width, height: actionHeight)
+        cancelBtn.frame = NSRect(x: saveBtn.frame.minX-9-cancelSize.width, y: 16, width: cancelSize.width, height: actionHeight)
+        let footerHeight = actionHeight + 42 + ceil(syncHint.fittingSize.height)
         footer.frame = NSRect(x: edge, y: edge, width: innerWidth, height: footerHeight)
         bodyScroll.frame = NSRect(x: edge, y: edge + footerHeight, width: innerWidth,
-            height: max(0, bounds.height - 2 * edge - ModalLayout.headerHeight - footerHeight))
+            height: max(0, bounds.height - 2 * edge - ModalLayout.headerHeight - 1 - footerHeight))
         bodyScroll.tile()
     }
 
@@ -929,6 +952,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tunnelHint.textColor = errs["via"] == nil ? Theme.green.color : Theme.red.color
         for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
         saveBtn.isEnabled = errs.isEmpty
+        if !Set(errs.keys).isDisjoint(with: ["keep", "jump", "via"]) { networkExpanded = true }
         let tunnelHeightChanged = isDesktop && abs(tunnelHint.frame.height-max(16, ceil(tunnelHint.intrinsicContentSize.height))) > 0.5
         if Set(errs.keys) != errShown || tunnelHeightChanged {
             errShown = Set(errs.keys)
@@ -973,6 +997,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             colorP.selectItem(at: i)
         }
         jumpIds = HostRoutes.jumps(for: h)
+        networkExpanded = !jumpIds.isEmpty || isDesktop || !h.via.isEmpty
         rebuild()
         authChanged(); validate()
     }

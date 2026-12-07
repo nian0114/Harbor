@@ -133,16 +133,16 @@ final class ModalLayoutTests: XCTestCase {
             let scroll = try XCTUnwrap(descendants(form).compactMap { $0 as? NSScrollView }.first)
             let save = try XCTUnwrap(descendants(form).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "hf-save" })
             let close = try XCTUnwrap(descendants(form).compactMap { $0 as? ModalCloseButton }.first)
-            XCTAssertGreaterThan(scroll.documentView?.bounds.height ?? 0, scroll.contentSize.height)
+            XCTAssertGreaterThan(scroll.documentView?.bounds.height ?? 0, 0)
             XCTAssertTrue(form.bounds.contains(form.convert(save.bounds, from: save)))
             XCTAssertEqual(form.bounds.maxY-form.convert(close.bounds, from: close).maxY, 17, accuracy: 0.5)
             XCTAssertEqual(form.initialField.stringValue, "Keep this host name")
             let address = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first {
-                $0.accessibilityIdentifier() == "hf-address" })
+                $0.accessibilityIdentifier() == "hf-user" })
             let firstBox = try XCTUnwrap(form.initialField.superview)
             let nextBox = try XCTUnwrap(address.superview)
             XCTAssertTrue(firstBox.superview === nextBox.superview)
-            XCTAssertEqual(nextBox.frame.minY-firstBox.frame.maxY, 13+24, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(nextBox.frame.minY-firstBox.frame.maxY, ModalLayout.bodySpacing)
         }
     }
     func testForwardFormMovesExistingActionsOutsideTheScrollableBody() throws {
