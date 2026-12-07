@@ -71,6 +71,11 @@ const P = {
   clipboard: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3.8A1.8 1.8 0 0 1 10.8 2h2.4A1.8 1.8 0 0 1 15 3.8V5M9 5h6"/>',
   sliders: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/>',
   shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>',
+  extWin: '<rect x="3" y="6" width="14" height="14" rx="2"/><path d="M13 3h8v8M21 3l-9 9"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+  pin: '<path d="M12 17v5M8.5 4h7l-1 5.5 3 3.5H6.5l3-3.5-1-5.5z"/>',
+  pinOff: '<path d="M12 17v5M9.5 4h6l-.8 4.4M17.5 13H6.5l3-3.5-.3-1.6M3.5 3.5l17 17"/>',
 };
 const I = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ""}</svg>`;
 const BRACES = I("braces");
@@ -103,6 +108,7 @@ const S = {
   hostSort: "name",
   hostView: "grid",
   hostTag: "all",
+  selectedHosts: [],
   knownView: "grid",
   knownSearchOpen: false,
   knownDateSort: "",
@@ -200,6 +206,8 @@ function switchTab(id) {
   focusTerminal();
 }
 
+const isHostTab = (tab) => !!tab && (tab.type === "term" || tab.type === "connect" || tab.type === "remote" || tab.type === "workspace");
+
 function closeTab(id, ev) {
   if (ev) ev.stopPropagation();
   const i = S.tabs.findIndex((t) => t.id === id);
@@ -217,10 +225,20 @@ function closeTab(id, ev) {
     { id: "sftp", type: "sftp", title: "SFTP", icon: I("folder") },
   ];
   if (S.activeTab === id) {
-    if (isAndroid()) { S.activeTab = "vault"; S.vaultSection = "sessions"; }
-    else S.activeTab = S.tabs[Math.max(0, i - 1)].id;
+    if (isAndroid()) {
+      S.activeTab = "vault"; S.vaultSection = "sessions";
+    } else if (isHostTab(t)) {
+      const nextHost = S.tabs.slice(i).find(isHostTab);
+      const prevHost = [...S.tabs.slice(0, i)].reverse().find(isHostTab);
+      S.activeTab = (nextHost || prevHost)?.id || (tabById("vault") ? "vault" : S.tabs[0].id);
+    } else {
+      const next = S.tabs[i];
+      const prev = S.tabs[i - 1];
+      S.activeTab = (next && next.id !== "sftp" ? next : prev && prev.id !== "sftp" ? prev : tabById("vault") || S.tabs[0]).id;
+    }
   }
   render();
+  focusTerminal();
 }
 
 /* ---------- platform mode switch ---------- */
@@ -911,6 +929,7 @@ function defaultRemoteCfg(host) {
     colorDepth: String(c.colorDepth || "32"),
     audio: c.audio !== undefined ? !!c.audio : true,
     clipboard: c.clipboard || "both",
+    fsBarPinned: c.fsBarPinned !== undefined ? !!c.fsBarPinned : true,
     fullscreen: false,
   };
 }
@@ -1200,24 +1219,25 @@ function renderTabstrip() {
   }));
   strip.innerHTML = S.tabs.map((t) => {
     const active = S.activeTab === t.id;
+    const renaming = S.renamingTabId === t.id;
     const isTerm = t.type === "term" || t.type === "workspace" || t.type === "connect";
     const sess = t.sess || (t.panes && t.panes[0]);
     const sharing = sess && sess.shared || (t.panes && t.panes.some((p) => p.shared));
     const dot = sharing ? "share" : t.dot;
-    const actions = active && t.type === "term" && sess ? `<span class="tab-actions">
-      <button class="tab-action" type="button" title="向右分屏 (⌘D)" aria-label="向右分屏" onclick="event.stopPropagation();A.splitTermTab('${t.id}','h')">${I("cols", "sm")}</button>
-      <button class="tab-action" type="button" title="向下分屏 (⌘⇧D)" aria-label="向下分屏" onclick="event.stopPropagation();A.splitTermTab('${t.id}','v')">${I("rows", "sm")}</button>
+    const actions = !renaming && active && t.type === "term" && sess ? `<span class="tab-actions">
       ${sess.ended ? `<button class="tab-action" type="button" title="重新连接" aria-label="重新连接" onclick="event.stopPropagation();A.reconnect('${t.id}')">${I("refresh", "sm")}</button>` : ""}
-      <button class="tab-action ${sess.watch ? "on" : ""}" type="button" title="会话监控" aria-label="会话监控" onclick="event.stopPropagation();A.watchModal('${sess.id}','${t.id}')">${I("eye", "sm")}</button>
       <button class="tab-action ${sess.shared ? "share-on" : ""}" type="button" title="共享 Console" aria-label="共享 Console" onclick="event.stopPropagation();A.openShareModal('${t.id}')">${I("broadcast", "sm")}</button>
-    </span>` : t.type === "sftp" ? `<span class="tab-actions">
+    </span>` : !renaming && active && t.type === "sftp" ? `<span class="tab-actions">
       <button class="tab-action" type="button" data-sftp-reset title="重置 SFTP：双栏回到选择主机" aria-label="重置 SFTP" onclick="event.stopPropagation();A.sftpReset()">${I("refresh", "sm")}</button>
     </span>` : "";
-    return `<div class="tab ${isTerm ? "term" : ""} ${active ? "active" : ""}" data-tab-id="${t.id}" tabindex="0" onclick="A.switchTab('${t.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();A.switchTab('${t.id}')}">
-      <span class="t-ico">${t.icon || I("server")}</span><span class="tab-label">${esc(t.title)}</span>
-      ${dot && !(active && t.type === "term") ? `<span class="t-dot ${dot}"></span>` : ""}
+    const labelHtml = renaming
+      ? `<input class="tab-rename-input" type="text" value="${esc(t.title)}" maxlength="40" aria-label="重命名标签页" onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()" onkeydown="A.renameTabKey(event,'${t.id}')" onblur="A.commitRenameTab('${t.id}',this.value)">`
+      : `<span class="tab-label">${esc(t.title)}</span>`;
+    return `<div class="tab ${isTerm ? "term" : ""} ${active ? "active" : ""} ${renaming ? "renaming" : ""}" data-tab-id="${t.id}" tabindex="0" onclick="A.switchTab('${t.id}')" oncontextmenu="A.tabContextMenu(event,'${t.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();A.switchTab('${t.id}')}">
+      <span class="t-ico">${t.icon || I("server")}</span>${labelHtml}
+      ${dot && !renaming ? `<span class="t-dot ${dot}"></span>` : ""}
       ${actions}
-      ${t.id !== "vault" && t.id !== "sftp" ? `<span class="t-close" onclick="A.closeTab('${t.id}',event)">${I("x", "sm")}</span>` : ""}
+      ${!renaming && t.id !== "vault" && t.id !== "sftp" ? `<span class="t-close" onclick="A.closeTab('${t.id}',event)">${I("x", "sm")}</span>` : ""}
     </div>`;
   }).join("");
   const tabEls = [...strip.querySelectorAll(".tab")];
@@ -1241,10 +1261,15 @@ function renderTabstrip() {
   tabEls.forEach((el) => {
     const tab = tabById(el.dataset.tabId);
     const pinned = tab.id === "vault" || tab.id === "sftp";
-    const collapsed = !el.classList.contains("active") && (S.prefs.tabMode === "always" || (pinned && S.tabs.length > 2) || (S.prefs.tabMode === "auto" && overflow));
+    const renaming = S.renamingTabId === tab.id;
+    const collapsed = !renaming && !el.classList.contains("active") && (S.prefs.tabMode === "always" || (pinned && S.tabs.length > 2) || (S.prefs.tabMode === "auto" && overflow));
     el.classList.toggle("collapsed", collapsed);
   });
   strip.classList.toggle("compact", tabEls.some((el) => el.classList.contains("collapsed")));
+  if (S.renamingTabId) {
+    const inp = strip.querySelector(".tab-rename-input");
+    if (inp) { inp.focus(); inp.select(); }
+  }
   const entering = S.tabs.find((t) => t.justAdded);
   const enteringId = entering?.id;
   const enteringNew = !!entering?.justAdded;
@@ -1252,6 +1277,7 @@ function renderTabstrip() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const animations = [];
   strip.querySelectorAll(".tab").forEach((el) => {
+    if (el.dataset.tabId === S.renamingTabId) return;
     const old = previous.get(el.dataset.tabId);
     const isNew = el.dataset.tabId === enteringId && enteringNew;
     const from = old?.width ?? 0;
@@ -1381,8 +1407,51 @@ function filteredHosts() {
   return list;
 }
 
+function batchBarHTML() {
+  const sel = selectedHostObjs();
+  if (!sel.length) return `<div class="batch-bar" id="hostBatchBar" hidden></div>`;
+  const termCount = sel.filter((h) => h.type === "ssh" || h.type === "local").length;
+  return `<div class="batch-bar" id="hostBatchBar">
+    <span class="bb-info"><span class="bb-count">${sel.length}</span> 已选主机</span>
+    <span class="bb-sep"></span>
+    <button class="btn sm primary" type="button" onclick="A.batchConnectHosts()">${I("plug", "sm")} 批量连接</button>
+    ${termCount >= 2 ? `<button class="btn sm" type="button" onclick="A.batchOpenWorkspace()">${I("cols", "sm")} 分屏打开</button>` : ""}
+    <button class="btn sm" type="button" onclick="A.batchGroupMenu(event)">${I("tag", "sm")} 移入分组</button>
+    <button class="btn sm" type="button" onclick="A.batchDuplicateHosts()">${I("copy", "sm")} 批量复制</button>
+    <button class="btn sm danger" type="button" onclick="A.batchDeleteHosts()">${I("trash", "sm")} 批量移除</button>
+    <button class="icon-btn bb-close" type="button" title="取消选择 (Esc)" aria-label="取消选择" onclick="A.clearHostSelection()">${I("x", "sm")}</button>
+  </div>`;
+}
+
+function selectedHostObjs() {
+  if (!S.selectedHosts || !S.selectedHosts.length) return [];
+  const valid = [];
+  const nextIds = [];
+  for (const id of S.selectedHosts) {
+    const h = hostById(id);
+    if (h) { valid.push(h); nextIds.push(id); }
+  }
+  if (nextIds.length !== S.selectedHosts.length) S.selectedHosts = nextIds;
+  return valid;
+}
+
+function syncHostSelectionUI() {
+  const set = new Set(S.selectedHosts);
+  document.querySelectorAll(".host-card[data-host-id], .host-row[data-host-id]").forEach((el) => {
+    el.classList.toggle("multi-selected", set.has(el.dataset.hostId));
+  });
+  const bar = $("#hostBatchBar");
+  if (bar) {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = batchBarHTML();
+    const fresh = tmp.firstElementChild;
+    if (fresh) bar.replaceWith(fresh);
+  }
+}
+
 function hostsView() {
   const list = filteredHosts();
+  const selSet = new Set(selectedHostObjs().map((h) => h.id));
   const tags = [["all", "全部"], ...S.groups.map((g) => [g, g]), ["tun", "SSH 隧道"]];
   return `<div class="quickbar"><div class="quickbar-inner">
       <input id="quickInput" placeholder="Find a host or ssh user@hostname…" value="${esc(S.filters.hosts)}" oninput="A.filt('hosts',this.value)" onkeydown="A.quickConnect(event)">
@@ -1400,12 +1469,13 @@ function hostsView() {
       <div class="viewtoggle"><button class="icon-btn ${S.hostView === "grid" ? "on" : ""}" title="卡片视图" onclick="A.hostViewSet('grid')">${I("grid")}</button><button class="icon-btn ${S.hostView === "list" ? "on" : ""}" title="列表视图" onclick="A.hostViewSet('list')">${I("list")}</button></div>
     </div>
     <div class="chiprow">${tags.map(([id, lbl]) => `<button class="chip ${S.hostTag === id ? "on" : ""}" ${id !== "tun" ? `data-group-drop="${esc(id)}"` : ""} onclick="A.hostTagSet('${id}')">${lbl}</button>`).join("")}</div>
-    <div class="scroll"><div class="section-title">Hosts · ${list.length}<span class="host-hint">单击看详情 · 双击连接 · 长按拖动排序或移入/移出分组</span></div>
+    <div class="scroll hosts-scroll"><div class="section-title">Hosts · ${list.length}<span class="host-hint">空白处拖选批量 · 单击详情 · 双击连接 · 右键菜单 · 长按拖拽</span></div>
     ${list.length === 0 ? `<div class="empty" style="padding:36px 0"><div class="e-ico">${I("search", "xl")}</div><div class="e-title">没有匹配的主机</div>
       <div class="e-sub">换个关键词或分组试试，也可以直接新建一台。</div>
       <div style="display:flex;gap:8px;margin-top:6px"><button class="btn sm" onclick="A.filt('hosts','');A.hostTagSet('all')">清除筛选</button><button class="btn sm primary" onclick="A.newHostModal()">New host</button></div></div>`
     : S.hostView === "grid" ? `<div class="card-grid">
-      ${list.map((h) => `<div class="host-card" data-host-id="${h.id}" ondblclick="A.hostCardDblClick('${h.id}')" onclick="A.hostCardClick('${h.id}')" title="单击查看详情 · 双击连接 · 长按拖动">
+      ${list.map((h) => `<div class="host-card ${selSet.has(h.id) ? "multi-selected" : ""}" data-host-id="${h.id}" ondblclick="A.hostCardDblClick('${h.id}')" onclick="A.hostCardClick('${h.id}',event)" oncontextmenu="A.hostContextMenu(event,'${h.id}')" title="单击详情 · 双击连接 · ⌘+单击/空白处拖选多选 · 右键菜单">
+        <span class="host-sel-badge" aria-hidden="true">${I("check", "sm")}</span>
         <div class="os-ico ${h.os}">${osIco[h.os]}</div>
         <div style="min-width:0"><div class="h-name">${esc(h.name)}
           ${h.via ? '<span class="tag tun">SSH 隧道</span>' : ""}
@@ -1415,11 +1485,12 @@ function hostsView() {
       </div>`).join("")}
     </div>` : `<table class="table">
       <tr><th style="width:34%">名称</th><th>用户</th><th>端口</th><th>协议</th><th>分组</th><th style="width:86px"></th></tr>
-      ${list.map((h) => `<tr class="rowlink host-row" data-host-id="${h.id}" ondblclick="A.hostCardDblClick('${h.id}')" onclick="A.hostCardClick('${h.id}')">
+      ${list.map((h) => `<tr class="rowlink host-row ${selSet.has(h.id) ? "multi-selected" : ""}" data-host-id="${h.id}" ondblclick="A.hostCardDblClick('${h.id}')" onclick="A.hostCardClick('${h.id}',event)" oncontextmenu="A.hostContextMenu(event,'${h.id}')">
         <td><b><span class="os-ico ${h.os}" style="width:22px;height:22px;border-radius:6px;display:inline-flex;vertical-align:-6px;margin-right:8px">${osIco[h.os]}</span>${esc(h.name)}</b></td>
         <td>${esc(h.user || "—")}</td><td class="mono">${h.port || "—"}</td><td>${h.type.toUpperCase()}</td><td>${h.group ? `<span class="tag">${esc(h.group)}</span>` : "—"}</td>
         <td><button class="btn sm" onclick="event.stopPropagation();A.openHost('${h.id}')">连接</button></td></tr>`).join("")}
-    </table>`}</div>`;
+    </table>`}</div>
+    ${batchBarHTML()}`;
 }
 
 function sessionTabs() { return S.tabs.filter((t) => ["term", "workspace", "connect", "remote"].includes(t.type)); }
@@ -1952,7 +2023,6 @@ function remoteDesktopCanvas(tab, isFs) {
   return `<div class="desktop-wrap ${fitMax ? "fit-max" : ""}" tabindex="0" onkeydown="A.remoteKey(event,'${tab.id}')" title="点击桌面后可直接键入命令">
     <div class="desktop ${isRdp ? "" : "vnc"} ${fitMax ? "fit-max" : ""}" data-depth="${esc(cfg.colorDepth)}" ${resStyle}>
       <div class="desk-area">
-        <div class="desk-res-badge">${esc(remoteResText(cfg, isFs))} · ${esc(cfg.colorDepth)}-bit · ${cfg.audio ? "声音开" : "静音"} · 剪贴板 ${esc(remoteClipShort(cfg.clipboard))}</div>
         <div class="desk-icon" style="left:3%;top:5%" ondblclick="A.toastInfo('回收站已打开（演示）')"><span class="di">${I("trash", "lg")}</span>回收站</div>
         <div class="desk-icon" style="left:3%;top:26%" ondblclick="A.toastInfo('projects 已打开（演示）')"><span class="di">${I("folder", "lg")}</span>projects</div>
         <div class="desk-icon" style="left:3%;top:47%" ondblclick="A.toastInfo('此电脑已打开（演示）')"><span class="di">${I("monitor", "lg")}</span>此电脑</div>
@@ -1988,10 +2058,10 @@ function remoteView(tab) {
     <div class="tunnel-banner">${I("lock", "sm")} <span class="tb-route">${tab.via ? `经由 <b>${esc(tab.via.user)}@${esc(tab.via.name)}</b> 隧道 · 127.0.0.1:${tab.localPort} → 127.0.0.1:${h.port}` : `${h.type.toUpperCase()} · ${esc(h.addr || h.name)}:${h.port}`}</span>
       <span class="spacer"></span>
       ${tab.rmod ? `<span class="pill on"><span class="dot"></span>${tab.rmod.toUpperCase()}</span>` : ""}
-      <button class="tbtn" type="button" title="分辨率与显示设置" onclick="A.remoteSettings('${tab.id}')">${I("monitor", "sm")} ${cfg.resolution === "auto" ? "窗口最大" : esc(cfg.resolution === "custom" ? `${cfg.customW}×${cfg.customH}` : cfg.resolution.replace("x", "×"))}</button>
-      <button class="tbtn" type="button" title="颜色质量" onclick="A.remoteSettings('${tab.id}')">${esc(cfg.colorDepth)}-bit</button>
-      <button class="tbtn ${cfg.audio ? "on" : ""}" type="button" title="${cfg.audio ? "声音转发已开启，点击静音" : "声音未转发，点击开启"}" onclick="A.remoteToggleAudio('${tab.id}')">${I(cfg.audio ? "volume" : "volumeOff", "sm")} ${cfg.audio ? "声音" : "静音"}</button>
-      <button class="tbtn ${cfg.clipboard !== "none" ? "share-on" : ""}" type="button" title="剪贴板策略：${esc(remoteClipFull(cfg.clipboard))}" onclick="A.remoteSettings('${tab.id}')">${I("clipboard", "sm")} ${esc(remoteClipShort(cfg.clipboard))}</button>
+      <button class="tbtn r-pop-btn" data-rm-menu="${tab.id}:res" type="button" title="切换分辨率" onclick="A.remoteMenu(event,'${tab.id}','res')">${I("monitor", "sm")} <span>${esc(remoteResText(cfg, false))}</span> ${I("chevDown", "sm")}</button>
+      <button class="tbtn r-pop-btn" data-rm-menu="${tab.id}:color" type="button" title="切换颜色质量" onclick="A.remoteMenu(event,'${tab.id}','color')"><span>${esc(cfg.colorDepth)}-bit</span> ${I("chevDown", "sm")}</button>
+      <button class="tbtn ${cfg.audio ? "on" : ""}" type="button" title="${cfg.audio ? "声音转发已开启，点击静音" : "声音未转发，点击开启"}" onclick="A.remoteToggleAudio('${tab.id}')">${I(cfg.audio ? "volume" : "volumeOff", "sm")} ${cfg.audio ? "声音开" : "静音"}</button>
+      <button class="tbtn r-pop-btn ${cfg.clipboard !== "none" ? "share-on" : ""}" data-rm-menu="${tab.id}:clip" type="button" title="剪贴板策略：${esc(remoteClipFull(cfg.clipboard))}，点击切换" onclick="A.remoteMenu(event,'${tab.id}','clip')">${I("clipboard", "sm")} <span>剪贴板 ${esc(remoteClipShort(cfg.clipboard))}</span> ${I("chevDown", "sm")}</button>
       <button class="tbtn" type="button" title="跳出当前窗口全屏" onclick="A.remoteToggleFullscreen('${tab.id}')">${I("focus", "sm")} 全屏</button>
       <button class="tbtn" type="button" onclick="A.closeTab('${tab.id}')">断开</button></div>
     ${remoteDesktopCanvas(tab, false)}
@@ -2001,37 +2071,107 @@ function remoteView(tab) {
   </div>`;
 }
 
+let _fsHideTimer = null;
+let _fsLastY = 999;
+function setFsBarRevealed(on) {
+  const shell = $("#remoteFullscreenRoot .remote-fs-shell");
+  if (shell) shell.classList.toggle("fs-bar-revealed", !!on);
+}
+function scheduleFsBarHide(delay = 280) {
+  clearTimeout(_fsHideTimer);
+  _fsHideTimer = setTimeout(() => {
+    const fsTab = S.tabs.find((t) => t.type === "remote" && t.tunnelReady && t.remote && t.remote.fullscreen);
+    if (!fsTab || fsTab.remote.fsBarPinned) return;
+    if ($("#ctxMenu") || !$("#modalRoot").hidden) return;
+    if (_fsLastY <= 66) return;
+    setFsBarRevealed(false);
+  }, delay);
+}
+function wireRemoteFsEvents(root) {
+  if (root._fsWired) return;
+  root._fsWired = true;
+  root.addEventListener("pointermove", (ev) => {
+    _fsLastY = ev.clientY;
+    const fsTab = S.tabs.find((t) => t.type === "remote" && t.tunnelReady && t.remote && t.remote.fullscreen);
+    if (!fsTab || fsTab.remote.fsBarPinned) return;
+    const shell = root.querySelector(".remote-fs-shell");
+    if (!shell) return;
+    const revealed = shell.classList.contains("fs-bar-revealed");
+    const keepOpen = !!$("#ctxMenu") || !$("#modalRoot").hidden;
+    const nearTop = ev.clientY <= 16;
+    const overBar = !!ev.target.closest(".remote-fs-bar") || ev.clientY <= 66;
+    if (nearTop || keepOpen || (revealed && overBar)) {
+      clearTimeout(_fsHideTimer);
+      if (!revealed) setFsBarRevealed(true);
+    } else if (revealed) {
+      scheduleFsBarHide(260);
+    }
+  });
+  root.addEventListener("pointerleave", () => {
+    _fsLastY = 999;
+    scheduleFsBarHide(260);
+  });
+}
+
 function renderRemoteFullscreen() {
   let root = $("#remoteFullscreenRoot");
   const fsTab = S.tabs.find((t) => t.type === "remote" && t.tunnelReady && t.remote && t.remote.fullscreen);
   document.body.classList.toggle("remote-fs-open", !!fsTab);
   if (!fsTab) {
+    clearTimeout(_fsHideTimer);
     if (root) { root.hidden = true; root.innerHTML = ""; }
     return;
   }
   const wasHidden = !root || root.hidden;
+  const wasRevealed = !!root?.querySelector(".remote-fs-shell.fs-bar-revealed");
   if (!root) {
     root = document.createElement("div");
     root.id = "remoteFullscreenRoot";
     root.className = "remote-fs-root";
     document.body.appendChild(root);
   }
+  wireRemoteFsEvents(root);
   const cfg = ensureRemoteCfg(fsTab);
+  const pinned = cfg.fsBarPinned !== false;
+  const keepRevealed = !pinned && (wasRevealed || !!fsTab._fsKeepRevealOnce);
+  fsTab._fsKeepRevealOnce = false;
   root.hidden = false;
   root.classList.toggle("rfs-enter", wasHidden);
-  root.innerHTML = `<div class="remote-fs-shell">
+  root.innerHTML = `<div class="remote-fs-shell ${pinned ? "" : "fs-bar-autohide"} ${keepRevealed ? "fs-bar-revealed" : ""}">
+    <div class="remote-fs-hotspot" aria-hidden="true"><span class="rfs-notch"></span></div>
     <div class="remote-fs-bar">
+      <button class="tbtn rfs-pin ${pinned ? "on" : ""}" type="button" aria-pressed="${pinned}" title="${pinned ? "悬浮条已置顶 · 点击切换为自动隐藏（鼠标移至顶部显示）" : "自动隐藏中（鼠标移至顶部唤出）· 点击置顶常驻"}" onclick="A.remoteToggleFsPin('${fsTab.id}')">${I(pinned ? "pin" : "pinOff", "sm")} ${pinned ? "置顶" : "自动隐藏"}</button>
+      <span class="rfs-sep"></span>
       <span class="rfs-host">${osIco[fsTab.host.os]} <b>${esc(fsTab.host.name)}</b></span>
       <span class="rfs-sep"></span>
-      <button class="tbtn" type="button" onclick="A.remoteSettings('${fsTab.id}')">${I("sliders", "sm")} ${esc(remoteResText(cfg, true))} · ${esc(cfg.colorDepth)}-bit</button>
-      <button class="tbtn ${cfg.audio ? "on" : ""}" type="button" onclick="A.remoteToggleAudio('${fsTab.id}')">${I(cfg.audio ? "volume" : "volumeOff", "sm")} ${cfg.audio ? "声音开" : "不转发"}</button>
-      <button class="tbtn ${cfg.clipboard !== "none" ? "share-on" : ""}" type="button" onclick="A.remoteSettings('${fsTab.id}')">${I("clipboard", "sm")} ${esc(remoteClipShort(cfg.clipboard))}</button>
+      <button class="tbtn r-pop-btn" data-rm-menu="${fsTab.id}:res" type="button" title="切换分辨率" onclick="A.remoteMenu(event,'${fsTab.id}','res')">${I("monitor", "sm")} <span>${esc(remoteResText(cfg, true))}</span> ${I("chevDown", "sm")}</button>
+      <button class="tbtn r-pop-btn" data-rm-menu="${fsTab.id}:color" type="button" title="切换颜色质量" onclick="A.remoteMenu(event,'${fsTab.id}','color')"><span>${esc(cfg.colorDepth)}-bit</span> ${I("chevDown", "sm")}</button>
+      <button class="tbtn ${cfg.audio ? "on" : ""}" type="button" title="${cfg.audio ? "声音转发已开启，点击静音" : "声音未转发，点击开启"}" onclick="A.remoteToggleAudio('${fsTab.id}')">${I(cfg.audio ? "volume" : "volumeOff", "sm")} ${cfg.audio ? "声音开" : "静音"}</button>
+      <button class="tbtn r-pop-btn ${cfg.clipboard !== "none" ? "share-on" : ""}" data-rm-menu="${fsTab.id}:clip" type="button" title="切换剪贴板方向" onclick="A.remoteMenu(event,'${fsTab.id}','clip')">${I("clipboard", "sm")} <span>剪贴板 ${esc(remoteClipShort(cfg.clipboard))}</span> ${I("chevDown", "sm")}</button>
       <button class="tbtn rfs-exit" type="button" onclick="A.remoteToggleFullscreen('${fsTab.id}')">${I("shrink", "sm")} 退出全屏 (Esc)</button>
     </div>
     ${remoteDesktopCanvas(fsTab, true)}
   </div>`;
   const dw = $("#dwBodyFs");
   if (dw) dw.scrollTop = dw.scrollHeight;
+}
+
+function remoteCustomResModal(tid) {
+  const tab = tabById(tid);
+  if (!tab || tab.type !== "remote") return;
+  const cfg = ensureRemoteCfg(tab);
+  modal(`<div class="modal" style="width:min(380px,92%)"><div class="modal-head"><h3>${I("monitor")} 自定义分辨率</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+    <div class="modal-body">
+      <div class="field-row">
+        <div class="field"><label>宽度 (px)</label><input type="number" id="rmCustomW" min="640" max="5120" value="${cfg.customW}"></div>
+        <div class="field"><label>高度 (px)</label><input type="number" id="rmCustomH" min="480" max="2880" value="${cfg.customH}"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="A.closeModal()">取消</button>
+      <button class="btn primary" type="button" onclick="A.remoteApplyCustomRes('${tid}')">应用分辨率</button>
+    </div></div>`);
+  setTimeout(() => { const i = $("#rmCustomW"); if (i) { i.focus(); i.select(); } }, 20);
 }
 
 function remoteSettingsModal(tid) {
@@ -2822,6 +2962,125 @@ window.A = {
   setWatch(sid, on) { const s = findSess(sid); s.watch = on; render(); $("#modalRoot")._renderShare = null; A.watchModal(sid, s.tabId); },
   setWatchCfg(sid, k, on) { findSess(sid).watchCfg[k] = on; },
   testRule() { toastInfo("规则测试：样例「✔ Task completed」命中 ✓；流式 token 行不命中 ✓"); },
+  /* tab context menu & operations */
+  tabContextMenu(ev, tid) {
+    const t = tabById(tid);
+    if (!t || t.id === "vault" || t.id === "sftp" || t.type === "new") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const tabRect = ev.currentTarget?.getBoundingClientRect?.();
+    const menuY = tabRect ? Math.max(ev.clientY, tabRect.bottom + 5) : ev.clientY;
+    if (t.type === "term" && t.sess && !t.peer) {
+      showMenu(ev.clientX, menuY, [
+        ["复制窗口", () => A.duplicateTab(tid), false, false, { ico: "copy" }],
+        ["复制窗口到新窗口", () => A.duplicateTabToWindow(tid), false, false, { ico: "extWin" }],
+        ["—"],
+        ["重命名 Tab 名", () => A.startRenameTab(tid), false, false, { ico: "edit" }],
+        ["—"],
+        ["横排分屏", () => A.splitTermTab(tid, "h"), false, false, { ico: "cols", kbd: "⌘D" }],
+        ["竖排分屏", () => A.splitTermTab(tid, "v"), false, false, { ico: "rows", kbd: "⌘⇧D" }],
+        ["会话监控配置", () => A.watchModal(t.sess.id, tid), false, false, { ico: "eye", badge: t.sess.watch ? "已开" : "" }],
+        ["—"],
+        ["关闭", () => A.closeTab(tid), false, true, { ico: "x" }],
+      ], "tab-ctx-menu");
+      return;
+    }
+    if (t.type === "workspace" || t.type === "remote" || t.type === "connect" || t.peer) {
+      showMenu(ev.clientX, menuY, [
+        ["重命名 Tab 名", () => A.startRenameTab(tid), false, false, { ico: "edit" }],
+        ["—"],
+        ["关闭", () => A.closeTab(tid), false, true, { ico: "x" }],
+      ], "tab-ctx-menu");
+    }
+  },
+  duplicateTab(tid) {
+    const idx = S.tabs.findIndex((x) => x.id === tid);
+    if (idx < 0) return;
+    const t = S.tabs[idx];
+    if (t.type !== "term" || !t.sess) return;
+    const host = t.sess.host ? { ...t.sess.host } : hostById("h4");
+    const isLocal = !!t.sess.local;
+    const copy = {
+      id: nid("t"),
+      type: "term",
+      title: t.title,
+      customTitle: !!t.customTitle,
+      icon: t.icon || (isLocal ? osIco.local : (osIco[host.os] || I("server"))),
+      local: isLocal,
+      justAdded: true,
+      termEnter: true,
+    };
+    copy.sess = newSession(copy.id, { host, local: isLocal });
+    appendSeed(
+      copy.sess,
+      isLocal
+        ? [["Harbor local shell — zsh (login)", "dim"], ["提示: 输入 help 查看演示命令", "dim"]]
+        : MOTD.map((line) => [line, ""])
+    );
+    S.tabs.splice(idx + 1, 0, copy);
+    switchTab(copy.id);
+    toastInfo(`已复制会话标签页：${copy.title}`);
+  },
+  duplicateTabToWindow(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "term" || !t.sess) return;
+    const host = t.sess.host || hostById("h4");
+    const params = new URLSearchParams();
+    params.set("dupTitle", t.title);
+    if (t.sess.local) params.set("dupHost", "local");
+    else if (host && hostById(host.id)) params.set("dupHost", host.id);
+    else if (host) {
+      params.set("dupHost", "unsaved");
+      params.set("dupName", host.name || t.title);
+      params.set("dupUser", host.user || "root");
+      params.set("dupPort", String(host.port || 22));
+    }
+    params.set("appTheme", S.prefs.appTheme || "harbor-light");
+    params.set("termTheme", S.prefs.theme || "harbor");
+    params.set("font", S.prefs.font || "sf");
+    params.set("fs", String(S.prefs.fs || 13));
+    params.set("lh", String(S.prefs.lh || 1.5));
+    const url = `${location.origin}${location.pathname}?${params.toString()}`;
+    const win = window.open(url, "_blank", "width=1180,height=780");
+    if (win) toastInfo(`已在新窗口打开会话：${t.title}`);
+    else toastInfo(`已请求在新窗口打开「${t.title}」（若未弹出请允许浏览器弹窗）`);
+  },
+  startRenameTab(tid) {
+    const t = tabById(tid);
+    if (!t || t.id === "vault" || t.id === "sftp") return;
+    S.renamingTabId = tid;
+    S._renameCancelling = false;
+    renderTabstrip();
+  },
+  renameTabKey(ev, tid) {
+    ev.stopPropagation();
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      A.commitRenameTab(tid, ev.target.value);
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      A.cancelRenameTab();
+    }
+  },
+  commitRenameTab(tid, raw) {
+    if (S._renameCancelling || S.renamingTabId !== tid) return;
+    const t = tabById(tid);
+    S.renamingTabId = null;
+    if (t) {
+      const next = String(raw || "").trim();
+      if (next && next !== t.title) {
+        t.title = next;
+        t.customTitle = true;
+      }
+    }
+    renderTabstrip();
+  },
+  cancelRenameTab() {
+    S._renameCancelling = true;
+    S.renamingTabId = null;
+    renderTabstrip();
+    setTimeout(() => { S._renameCancelling = false; }, 0);
+  },
   /* workspace */
   splitTermTab(tid, dir = "h") {
     const t = tabById(tid);
@@ -2830,14 +3089,15 @@ window.A = {
     const pickerPane = { id: nid("sess"), tabId: t.id, picking: true, lines: [], timers: [] };
     t.type = "workspace";
     t.icon = I("cols");
-    t.title = "Workspace";
+    if (!t.customTitle) t.title = "Workspace";
     t.sess = null;
     t.panes = [existing, pickerPane];
     t.focused = 1;
     t.broadcast = false;
     t.layout = { type: "split", id: nid("sp"), dir, ratio: 0.5, a: { type: "leaf", paneId: existing.id }, b: { type: "leaf", paneId: pickerPane.id } };
+    S.activeTab = tid;
     render();
-    toastInfo(`已${dir === "h" ? "向右" : "向下"}分屏 · 请为新分屏选择主机`);
+    toastInfo(`已${dir === "h" ? "横排" : "竖排"}分屏 · 请为新分屏选择主机`);
   },
   splitPane(tid, idx, dir = "h") {
     const t = tabById(tid);
@@ -3235,27 +3495,52 @@ window.A = {
 };
 
 /* ---------- dropdown menu ---------- */
-function showMenu(x, y, items) {
+let _ctxHostId = null;
+let _ctxHostBatch = false;
+let _ctxRemoteKey = null;
+function showMenu(x, y, items, extraCls = "", mountRoot = null) {
   closeMenu();
-  const root = isAndroid() ? $("#phone") : $("#window");
+  const fsOpen = document.body.classList.contains("remote-fs-open") && $("#remoteFullscreenRoot");
+  const root = mountRoot || (fsOpen ? $("#remoteFullscreenRoot") : (isAndroid() ? $("#phone") : $("#window")));
   const rect = root.getBoundingClientRect();
   const m = document.createElement("div");
-  m.className = "menu"; m.id = "ctxMenu";
-  m.style.left = Math.max(8, Math.min(x - rect.left, rect.width - 230)) + "px";
-  m.style.top = Math.max(8, Math.min(y - rect.top, rect.height - items.length * 36 - 20)) + "px";
+  m.className = extraCls ? `menu ${extraCls}` : "menu"; m.id = "ctxMenu";
   items.forEach((it) => {
     if (it[0] === "—") { const s = document.createElement("div"); s.className = "sep"; m.appendChild(s); return; }
+    if (it[0] === "#HEAD") { const hd = document.createElement("div"); hd.className = "menu-head"; hd.textContent = it[1]; m.appendChild(hd); return; }
     const b = document.createElement("button");
-    b.textContent = it[0];
+    b.type = "button";
+    const opts = it[4] || {};
+    if (opts.ico || opts.kbd || opts.keycap || opts.badge || opts.checked) {
+      b.innerHTML = `${opts.ico ? `<span class="m-ico">${I(opts.ico, "sm")}</span>` : ""}<span class="m-lbl">${esc(it[0])}</span>${opts.badge ? `<span class="m-badge">${esc(opts.badge)}</span>` : ""}${opts.keycap ? `<span class="m-keycap">${esc(opts.keycap)}</span>` : ""}${opts.kbd ? `<span class="m-kbd">${esc(opts.kbd)}</span>` : ""}${opts.checked ? `<span class="m-check">${I("check", "sm")}</span>` : ""}`;
+    } else {
+      b.textContent = it[0];
+    }
+    if (opts.checked) b.classList.add("is-checked");
     if (it[2]) b.disabled = true;
-    if (it[3]) b.className = "red";
-    b.onclick = () => { closeMenu(); it[1] && it[1](); };
+    if (it[3]) b.classList.add("red");
+    b.onclick = (ev) => { ev.stopPropagation(); closeMenu(); it[1] && it[1](); };
     m.appendChild(b);
   });
+  m.style.visibility = "hidden";
   root.appendChild(m);
+  const mw = m.offsetWidth || 224;
+  const mh = m.offsetHeight || items.length * 36;
+  m.style.left = Math.max(8, Math.min(x - rect.left, rect.width - mw - 10)) + "px";
+  m.style.top = Math.max(8, Math.min(y - rect.top, rect.height - mh - 10)) + "px";
+  m.style.visibility = "";
   setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
 }
-function closeMenu() { const m = $("#ctxMenu"); if (m) m.remove(); }
+function closeMenu() {
+  const m = $("#ctxMenu");
+  if (m) m.remove();
+  _ctxHostId = null;
+  _ctxHostBatch = false;
+  _ctxRemoteKey = null;
+  document.querySelectorAll(".host-card.ctx-active, .host-row.ctx-active").forEach((el) => el.classList.remove("ctx-active"));
+  document.querySelectorAll(".r-pop-btn.open").forEach((el) => el.classList.remove("open"));
+  if (document.body.classList.contains("remote-fs-open")) scheduleFsBarHide(280);
+}
 
 /* ---------- static wiring ---------- */
 document.addEventListener("click", (e) => {
@@ -3429,7 +3714,7 @@ document.addEventListener("pointerdown", (e) => {
 
   // 2) Dragging any single-host terminal tab -> drop onto another term/workspace tab OR down into active view to merge into Workspace
   const tabEl = e.target.closest(".tab.term[data-tab-id]");
-  if (tabEl && !e.target.closest(".t-close, .tab-action")) {
+  if (tabEl && !e.target.closest(".t-close, .tab-action, .tab-rename-input")) {
     const srcTabId = tabEl.dataset.tabId;
     const srcTab = tabById(srcTabId);
     if (!srcTab || srcTab.type !== "term" || !srcTab.sess) return;
@@ -3514,6 +3799,30 @@ document.addEventListener("pointerdown", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if ((_ctxHostId || _ctxHostBatch) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const batch = _ctxHostBatch;
+        const id = _ctxHostId;
+        closeMenu();
+        if (batch) A.batchConnectHosts();
+        else if (id) A.openHost(id);
+        return;
+      }
+      if (!(_ctxHostBatch) && _ctxHostId && e.key.toLowerCase() === "e") { e.preventDefault(); const id = _ctxHostId; closeMenu(); A.editHostModal(id); return; }
+    }
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && !isAndroid() && S.activeTab === "vault" && S.vaultSection === "hosts" && $("#modalRoot").hidden) {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      e.preventDefault();
+      S.selectedHosts = filteredHosts().map((h) => h.id);
+      syncHostSelectionUI();
+      return;
+    }
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (S.pal) closeModal(); else palette(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "t" && !isAndroid()) { e.preventDefault(); openNewTab(); }
   if (e.metaKey && e.key.toLowerCase() === "d" && !isAndroid()) {
@@ -3527,13 +3836,15 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     const fsTab = S.tabs.find((t) => t.type === "remote" && t.remote && t.remote.fullscreen);
-    if (fsTab && $("#modalRoot").hidden) {
+    if (fsTab && $("#modalRoot").hidden && !$("#ctxMenu")) {
       A.remoteToggleFullscreen(fsTab.id);
       return;
     }
     const cur = tabById(S.activeTab);
     if (cur && cur.splitOpen) { cur.splitOpen = false; syncSplitMenu(cur); }
+    const hadOverlay = !$("#modalRoot").hidden || !$("#notifPanel").hidden || !!$("#ctxMenu");
     closeModal(); closeNotifPanel(); closeMenu();
+    if (!hadOverlay && S.selectedHosts.length) A.clearHostSelection();
   }
 });
 document.addEventListener("fullscreenchange", () => {
@@ -3862,6 +4173,64 @@ function onHostDragCancel() { finishHostDrag(false); }
 
 document.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || isAndroid()) return;
+  // Blank-space marquee drag selection inside Vault -> Hosts
+  const scrollEl = e.target.closest(".hosts-scroll");
+  if (scrollEl && !e.target.closest("[data-host-id], button, input, select, a, .batch-bar, .menu")) {
+    const startX = e.clientX, startY = e.clientY;
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const baseSet = additive ? new Set(S.selectedHosts) : new Set();
+    let active = false, box = null;
+    const bounds = scrollEl.getBoundingClientRect();
+
+    const onMove = (ev) => {
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+        active = true;
+        closeMenu();
+        document.body.classList.add("host-selecting");
+        box = document.createElement("div");
+        box.className = "host-marquee";
+        document.body.appendChild(box);
+      }
+      const curX = Math.max(bounds.left, Math.min(ev.clientX, bounds.right));
+      const curY = Math.max(bounds.top, Math.min(ev.clientY, bounds.bottom));
+      const sx = Math.max(bounds.left, Math.min(startX, bounds.right));
+      const sy = Math.max(bounds.top, Math.min(startY, bounds.bottom));
+      const x1 = Math.min(sx, curX), y1 = Math.min(sy, curY);
+      const x2 = Math.max(sx, curX), y2 = Math.max(sy, curY);
+      box.style.left = x1 + "px";
+      box.style.top = y1 + "px";
+      box.style.width = (x2 - x1) + "px";
+      box.style.height = (y2 - y1) + "px";
+
+      const next = new Set(baseSet);
+      scrollEl.querySelectorAll("[data-host-id]").forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.left < x2 && r.right > x1 && r.top < y2 && r.bottom > y1) {
+          next.add(el.dataset.hostId);
+        }
+      });
+      S.selectedHosts = [...next];
+      syncHostSelectionUI();
+    };
+    const cleanup = (clearIfClick) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      document.body.classList.remove("host-selecting");
+      if (box) box.remove();
+      if (clearIfClick && !active && !additive && S.selectedHosts.length) {
+        S.selectedHosts = [];
+        syncHostSelectionUI();
+      }
+    };
+    const onUp = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    return;
+  }
   if (e.target.closest(".card-go, button, input, select")) return;
   const card = e.target.closest("[data-host-id]");
   if (!card) return;
@@ -3966,10 +4335,10 @@ function renderPalList() {
 /* ---------- extended actions ---------- */
 Object.assign(A, {
   /* filters / sort / view */
-  filt(k, v) { S.filters[k] = v; renderKeepFocus(); },
+  filt(k, v) { S.filters[k] = v; if (k === "hosts") { const vis = new Set(filteredHosts().map((h) => h.id)); S.selectedHosts = S.selectedHosts.filter((id) => vis.has(id)); } renderKeepFocus(); },
   hostSortSet(v) { S.hostSort = v; renderKeepFocus(); },
   hostViewSet(v) { S.hostView = v; render(); },
-  hostTagSet(v) { S.hostTag = v; renderKeepFocus(); },
+  hostTagSet(v) { S.hostTag = v; const vis = new Set(filteredHosts().map((h) => h.id)); S.selectedHosts = S.selectedHosts.filter((id) => vis.has(id)); renderKeepFocus(); },
   knownViewToggle() { S.knownView = S.knownView === "grid" ? "list" : "grid"; render(); },
   knownSearchToggle() {
     S.knownSearchOpen = !S.knownSearchOpen;
@@ -3990,8 +4359,26 @@ Object.assign(A, {
   logSaved(i) { S.logs[i].saved = !S.logs[i].saved; render(); },
   /* hosts CRUD */
   hostDrawer,
-  hostCardClick(id) {
+  clearHostSelection() {
+    S.selectedHosts = [];
+    syncHostSelectionUI();
+  },
+  hostCardClick(id, ev) {
     if (_hostDragSuppress) { _hostDragSuppress = false; return; }
+    if (ev && (ev.metaKey || ev.ctrlKey || ev.shiftKey)) {
+      ev.preventDefault();
+      clearTimeout(_hostClickTimer);
+      _hostClickTimer = null;
+      const idx = S.selectedHosts.indexOf(id);
+      if (idx >= 0) S.selectedHosts.splice(idx, 1);
+      else S.selectedHosts.push(id);
+      syncHostSelectionUI();
+      return;
+    }
+    if (S.selectedHosts.length) {
+      S.selectedHosts = [];
+      syncHostSelectionUI();
+    }
     clearTimeout(_hostClickTimer);
     _hostClickTimer = setTimeout(() => { _hostClickTimer = null; hostDrawer(id); }, 220);
   },
@@ -4000,6 +4387,156 @@ Object.assign(A, {
     _hostClickTimer = null;
     if (_hostDragSuppress) { _hostDragSuppress = false; return; }
     openHost(id);
+  },
+  hostContextMenu(ev, id) {
+    const h = hostById(id);
+    if (!h) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    clearTimeout(_hostClickTimer);
+    _hostClickTimer = null;
+    const cardEl = ev.currentTarget;
+    const cardRect = cardEl?.getBoundingClientRect?.();
+    const menuX = cardRect && cardEl.classList.contains("host-card")
+      ? Math.max(cardRect.left + 14, Math.min(ev.clientX - 24, cardRect.right - 120))
+      : ev.clientX;
+    const menuY = cardRect && cardEl.classList.contains("host-card")
+      ? cardRect.bottom - 5
+      : ev.clientY;
+    const sel = selectedHostObjs();
+    if (sel.length > 1 && S.selectedHosts.includes(id)) {
+      const termCount = sel.filter((x) => x.type === "ssh" || x.type === "local").length;
+      const items = [
+        ["#HEAD", `已选 ${sel.length} 台主机`],
+        ["批量连接", () => A.batchConnectHosts(), false, false, { ico: "plug", keycap: "↵" }],
+        ...(termCount >= 2 ? [["分屏打开", () => A.batchOpenWorkspace(), false, false, { ico: "cols" }]] : []),
+        ["移入分组", () => A.batchGroupModal(), false, false, { ico: "tag" }],
+        ["批量复制", () => A.batchDuplicateHosts(), false, false, { ico: "copy" }],
+        ["—"],
+        ["批量移除", () => A.batchDeleteHosts(), false, true, { ico: "trash" }],
+      ];
+      showMenu(menuX, menuY, items, "host-ctx-menu");
+      _ctxHostBatch = true;
+      return;
+    }
+    if (S.selectedHosts.length) {
+      S.selectedHosts = [];
+      syncHostSelectionUI();
+    }
+    showMenu(menuX, menuY, [
+      ["快速连接", () => A.openHost(id), false, false, { ico: "plug", keycap: "↵" }],
+      ["编辑主机", () => A.editHostModal(id), false, false, { ico: "edit", keycap: "E" }],
+      ["复制主机", () => A.duplicateHost(id), false, false, { ico: "copy" }],
+      ["—"],
+      ["移除主机", () => A.deleteHost(id), false, true, { ico: "trash" }],
+    ], "host-ctx-menu");
+    _ctxHostId = id;
+    if (cardEl) cardEl.classList.add("ctx-active");
+  },
+  batchConnectHosts() {
+    const sel = selectedHostObjs();
+    if (!sel.length) return;
+    S.selectedHosts = [];
+    sel.forEach((h) => openHost(h.id));
+    toastInfo(`已批量连接 ${sel.length} 台主机`);
+  },
+  batchOpenWorkspace() {
+    const targets = selectedHostObjs().filter((h) => h.type === "ssh" || h.type === "local").slice(0, 6);
+    if (targets.length < 2) { toastInfo("请至少选择 2 台 SSH / Local 主机以分屏打开"); return; }
+    S.selectedHosts = [];
+    const tab = { id: nid("t"), type: "workspace", title: `Workspace (${targets.length})`, icon: I("cols"), focused: 0, broadcast: false, workspaceEnter: true, justAdded: true };
+    const panes = targets.map((h) => {
+      const isLocal = h.type === "local";
+      const p = newSession(tab.id, { host: { ...h }, local: isLocal });
+      appendSeed(p, isLocal ? [["Harbor local shell — zsh (login)", "dim"], ["提示: 输入 help 查看演示命令", "dim"]] : MOTD.map((t) => [t, ""]));
+      return p;
+    });
+    const buildTree = (ids, depth = 0) => {
+      if (ids.length === 1) return { type: "leaf", paneId: ids[0] };
+      const mid = Math.ceil(ids.length / 2);
+      const dir = depth % 2 === 0 ? "h" : "v";
+      return { type: "split", id: nid("sp"), dir, ratio: 0.5, a: buildTree(ids.slice(0, mid), depth + 1), b: buildTree(ids.slice(mid), depth + 1) };
+    };
+    tab.panes = panes;
+    tab.layout = buildTree(panes.map((p) => p.id), 0);
+    S.tabs.push(tab);
+    switchTab(tab.id);
+    toastInfo(`已将 ${targets.length} 台主机组为分屏 Workspace`);
+  },
+  batchApplyGroup(groupName) {
+    const sel = selectedHostObjs();
+    if (!sel.length) return;
+    if (groupName) {
+      if (!S.groups.includes(groupName)) S.groups.push(groupName);
+      sel.forEach((h) => { h.group = groupName; });
+      toastInfo(`已将 ${sel.length} 台主机移入分组「${groupName}」`);
+    } else {
+      sel.forEach((h) => { delete h.group; });
+      toastInfo(`已将 ${sel.length} 台主机移出分组`);
+    }
+    S.selectedHosts = [];
+    render();
+  },
+  batchGroupMenu(ev) {
+    ev.stopPropagation();
+    const sel = selectedHostObjs();
+    if (!sel.length) return;
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const items = [
+      ["#HEAD", `将 ${sel.length} 台主机移入分组`],
+      ...S.groups.map((g) => [g, () => A.batchApplyGroup(g), false, false, { ico: "tag" }]),
+      ["—"],
+      ["新建分组…", () => promptModal("新建分组", "分组名称", "", (v) => { const n = v.trim(); if (n) A.batchApplyGroup(n); }), false, false, { ico: "plus" }],
+      ["移出分组", () => A.batchApplyGroup(""), false, false, { ico: "x" }],
+    ];
+    showMenu(rect.left, rect.top - (items.length * 34 + 16), items, "host-ctx-menu");
+  },
+  batchGroupModal() {
+    const sel = selectedHostObjs();
+    if (!sel.length) return;
+    modal(`<div class="modal" style="width:min(400px,92%)"><div class="modal-head"><h3>移入分组（${sel.length} 台主机）</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+      <div class="modal-body">
+        <div class="field"><label>选择或输入分组名称</label><input id="bgInput" type="text" list="bgList" placeholder="留空表示移出分组" value="${esc(S.groups[0] || "")}">
+        <datalist id="bgList">${S.groups.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${S.groups.map((g) => `<button class="chip" type="button" onclick="$('#bgInput').value='${esc(g)}'">${esc(g)}</button>`).join("")}</div>
+      </div>
+      <div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="const v=$('#bgInput').value.trim();A.closeModal();A.batchApplyGroup(v)">确定</button></div></div>`);
+    setTimeout(() => { const i = $("#bgInput"); if (i) { i.focus(); i.select(); } }, 20);
+  },
+  batchDuplicateHosts() {
+    const sel = selectedHostObjs();
+    if (!sel.length) return;
+    const added = [];
+    sel.forEach((h) => {
+      const copy = { ...h, id: nid("h"), name: h.name + " (副本)" };
+      S.hosts.push(copy);
+      added.push(copy.id);
+    });
+    S.selectedHosts = added;
+    render();
+    toastInfo(`已批量复制 ${sel.length} 台主机`);
+  },
+  batchDeleteHosts() {
+    const sel = selectedHostObjs();
+    if (!sel.length) return;
+    const ids = new Set(sel.map((h) => h.id));
+    confirmModal("批量移除主机", `确定移除已选的 <b>${sel.length} 台主机</b>？其凭据将从所有设备移除。删除后 9 秒内可撤销。`, "批量移除", () => {
+      const removed = [];
+      for (let i = S.hosts.length - 1; i >= 0; i--) {
+        if (ids.has(S.hosts[i].id)) {
+          removed.unshift({ idx: i, host: S.hosts[i] });
+          S.hosts.splice(i, 1);
+        }
+      }
+      S.tabs = S.tabs.filter((t) => !(t.host && ids.has(t.host.id)) && !(t.sess && t.sess.host && ids.has(t.sess.host.id)) && !(t.panes && t.panes.some((p) => p.host && ids.has(p.host.id))));
+      if (!tabById(S.activeTab)) S.activeTab = "vault";
+      S.selectedHosts = [];
+      closeModal(); render();
+      undoToast(`已批量移除 ${removed.length} 台主机`, () => {
+        removed.forEach(({ idx, host }) => S.hosts.splice(Math.min(idx, S.hosts.length), 0, host));
+        render();
+      });
+    });
   },
   editHostModal(id) { const h = hostById(id); if (h) hostForm(h); },
   duplicateHost(id) {
@@ -4350,6 +4887,60 @@ Object.assign(A, {
   palRun(i) { const it = palItems()[i]; closeModal(); if (it) it.fn(); },
   /* remote desktop */
   remoteSettings(tid) { remoteSettingsModal(tid); },
+  remoteMenu(ev, tid, kind) {
+    ev.stopPropagation();
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const key = `${tid}:${kind}`;
+    if (_ctxRemoteKey === key) { closeMenu(); return; }
+    const cfg = ensureRemoteCfg(t);
+    const btn = ev.currentTarget;
+    const rect = btn.getBoundingClientRect();
+    let items = [];
+    if (kind === "res") {
+      items = [
+        ["#HEAD", "显示分辨率"],
+        ...REMOTE_RES_OPTS.filter(([v]) => v !== "custom").map(([v, l]) => [
+          l, () => A.remoteSetOpt(tid, "resolution", v), false, false, { checked: cfg.resolution === v },
+        ]),
+        ["—"],
+        ["自定义分辨率…", () => remoteCustomResModal(tid), false, false, {
+          ico: "sliders",
+          checked: cfg.resolution === "custom",
+          kbd: cfg.resolution === "custom" ? `${cfg.customW}×${cfg.customH}` : "",
+        }],
+        ["—"],
+        ["存为主机默认", () => A.remoteSaveDefaults(tid), false, false, { ico: "check" }],
+      ];
+    } else if (kind === "color") {
+      items = [
+        ["#HEAD", "颜色质量"],
+        ...REMOTE_COLOR_OPTS.map(([v, l]) => [
+          l, () => A.remoteSetOpt(tid, "colorDepth", v), false, false, { checked: cfg.colorDepth === v },
+        ]),
+      ];
+    } else if (kind === "clip") {
+      items = [
+        ["#HEAD", "剪贴板转发方向"],
+        ...REMOTE_CLIP_OPTS.map(([v, l]) => [
+          l, () => A.remoteSetOpt(tid, "clipboard", v), false, false, { checked: cfg.clipboard === v },
+        ]),
+      ];
+    }
+    showMenu(rect.left, rect.bottom + 6, items, "tab-ctx-menu remote-ctx-menu");
+    _ctxRemoteKey = key;
+    btn.classList.add("open");
+  },
+  remoteApplyCustomRes(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const cfg = ensureRemoteCfg(t);
+    cfg.resolution = "custom";
+    cfg.customW = Math.min(5120, Math.max(640, +($("#rmCustomW")?.value || 1600)));
+    cfg.customH = Math.min(2880, Math.max(480, +($("#rmCustomH")?.value || 900)));
+    closeModal();
+    render();
+  },
   remoteSetOpt(tid, k, v) {
     const t = tabById(tid);
     if (!t || t.type !== "remote") return;
@@ -4358,14 +4949,7 @@ Object.assign(A, {
     if (k === "resolution") {
       const row = $("#rmCustomRow");
       if (row) row.style.display = v === "custom" ? "flex" : "none";
-      toastInfo(`分辨率已切换：${remoteResText(cfg, cfg.fullscreen)}`);
-    } else if (k === "colorDepth") {
-      const label = REMOTE_COLOR_OPTS.find((x) => x[0] === v)?.[1] || `${v}-bit`;
-      toastInfo(`颜色质量已切换：${label}`);
-    } else if (k === "audio") {
-      toastInfo(v ? "声音转发已开启" : "声音转发已关闭（不转发）");
     } else if (k === "clipboard") {
-      toastInfo(`剪贴板转发：${remoteClipFull(v)}`);
       document.querySelectorAll(".clip-dir-btn").forEach((b, idx) => b.classList.toggle("active", REMOTE_CLIP_OPTS[idx]?.[0] === v));
     }
     render();
@@ -4377,7 +4961,6 @@ Object.assign(A, {
     cfg.customW = Math.min(5120, Math.max(640, +($("#rmCustomW")?.value || 1600)));
     cfg.customH = Math.min(2880, Math.max(480, +($("#rmCustomH")?.value || 900)));
     render();
-    toastInfo(`自定义分辨率已应用：${cfg.customW}×${cfg.customH}`);
   },
   remoteToggleAudio(tid) {
     const t = tabById(tid);
@@ -4385,7 +4968,6 @@ Object.assign(A, {
     const cfg = ensureRemoteCfg(t);
     cfg.audio = !cfg.audio;
     render();
-    toastInfo(cfg.audio ? "声音转发已开启" : "声音转发已关闭（不转发）");
   },
   remoteToggleFullscreen(tid) {
     const t = tabById(tid);
@@ -4396,11 +4978,18 @@ Object.assign(A, {
     if (cfg.fullscreen) {
       const root = $("#remoteFullscreenRoot");
       if (root && root.requestFullscreen) root.requestFullscreen().catch(() => {});
-      toastInfo("已跳出窗口全屏 · 按 Esc 或点击顶部按钮退出");
     } else {
       if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-      toastInfo("已退出全屏，返回标签页视图");
     }
+  },
+  remoteToggleFsPin(tid) {
+    const t = tabById(tid);
+    if (!t || t.type !== "remote") return;
+    const cfg = ensureRemoteCfg(t);
+    cfg.fsBarPinned = !cfg.fsBarPinned;
+    if (!cfg.fsBarPinned) t._fsKeepRevealOnce = true;
+    renderRemoteFullscreen();
+    if (!cfg.fsBarPinned && _fsLastY > 66) scheduleFsBarHide(320);
   },
   remoteSaveDefaults(tid) {
     const t = tabById(tid);
@@ -4413,6 +5002,7 @@ Object.assign(A, {
       colorDepth: cfg.colorDepth,
       audio: cfg.audio,
       clipboard: cfg.clipboard,
+      fsBarPinned: cfg.fsBarPinned,
     };
     closeModal();
     toastInfo(`已将当前显示与转发配置保存为 ${t.host.name} 默认值（E2EE 同步）`);
@@ -4499,8 +5089,43 @@ Object.assign(A, {
 });
 
 /* ---------- boot ---------- */
-applyPrefs();
-render();
+(function bootFromQuery() {
+  const q = new URLSearchParams(location.search);
+  const appT = q.get("appTheme");
+  if (appT && APP_THEMES.some((t) => t.id === appT)) S.prefs.appTheme = appT;
+  const termT = q.get("termTheme");
+  if (termT && THEME_META[termT]) S.prefs.theme = termT;
+  const f = q.get("font");
+  if (f && TERM_FONTS[f]) S.prefs.font = f;
+  const fs = Number(q.get("fs"));
+  if (fs >= 10 && fs <= 20) S.prefs.fs = fs;
+  const lh = Number(q.get("lh"));
+  if (lh >= 1.2 && lh <= 2) S.prefs.lh = lh;
+  applyPrefs();
+  const dupHost = q.get("dupHost");
+  if (dupHost) {
+    const title = q.get("dupTitle");
+    if (dupHost === "local") {
+      openLocal(false);
+      if (title) { const t = tabById(S.activeTab); if (t) { t.title = title; t.customTitle = true; renderTabstrip(); } }
+    } else {
+      const h = dupHost === "unsaved"
+        ? { id: nid("uh"), name: q.get("dupName") || title || "ssh-host", user: q.get("dupUser") || "root", port: Number(q.get("dupPort")) || 22, type: "ssh", os: "unsaved", unsaved: true }
+        : hostById(dupHost);
+      if (h) {
+        const tab = { id: nid("t"), type: "term", title: title || h.name, customTitle: !!(title && title !== h.name), icon: osIco[h.os] || I("server") };
+        tab.sess = newSession(tab.id, { host: { ...h }, local: false });
+        appendSeed(tab.sess, [["[已在独立窗口复制会话]", "dim"], ...MOTD.map((line) => [line, ""])]);
+        S.tabs.push(tab);
+        S.activeTab = tab.id;
+        render();
+        focusTerminal();
+      } else render();
+    }
+    return;
+  }
+  render();
+})();
 /* 预置一条历史通知，演示通知中心 */
 notify({ kind: "ok", title: "会话任务完成 · 10.88.2.11", body: "ai-task · AI CLI 完成预设（OSC 133 退出码 0）· 耗时 42s — 可以进行下一步了", tabId: null });
 S.notifications[0].unread = false; updateBell();
