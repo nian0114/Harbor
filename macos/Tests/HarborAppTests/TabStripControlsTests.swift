@@ -47,7 +47,7 @@ final class TabStripControlsTests: XCTestCase {
         XCTAssertEqual(strip.tabs.map(\.id),tabs.map(\.id))
         XCTAssertTrue(window.firstResponder === cell)
     }
-    func testCollapsedSftpActionGetsItsOwnSpaceOnHoverAndKeyboardFocus() throws {
+    func testOnlyTheActiveSftpTabExposesResetOnHoverOrKeyboardFocus() throws {
         let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
         defer { ViewEntrance.devReduceMotion = previous }
         let strip = TabStrip(frame:NSRect(x:0,y:0,width:900,height:52))
@@ -58,27 +58,21 @@ final class TabStripControlsTests: XCTestCase {
         window.isReleasedWhenClosed = false; window.contentView = strip; defer { window.close() }
         strip.layoutSubtreeIfNeeded()
         let cell = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+sftp.id.uuidString })
-        let next = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+session.id.uuidString })
-        let action = try XCTUnwrap(descendants(cell).compactMap { $0 as? NSButton }.first { $0 !== cell })
-        XCTAssertEqual(cell.frame.width,34)
         let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:cell.convert(.zero,to:nil),modifierFlags:[],timestamp:0,
             windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
-        cell.mouseEntered(with:event); strip.layoutSubtreeIfNeeded(); cell.layoutSubtreeIfNeeded()
-        XCTAssertEqual(cell.frame.width,62)
+        cell.mouseEntered(with:event); strip.layoutSubtreeIfNeeded()
+        XCTAssertEqual(cell.frame.width,34)
+        XCTAssertFalse(descendants(cell).contains { $0.accessibilityIdentifier()=="tab-sftp-reset-"+sftp.id.uuidString })
+        strip.selected=1; strip.layoutSubtreeIfNeeded(); cell.layoutSubtreeIfNeeded()
+        let action=try XCTUnwrap(descendants(cell).first { $0.accessibilityIdentifier()=="tab-sftp-reset-"+sftp.id.uuidString } as? NSButton)
         XCTAssertFalse(action.isHidden); XCTAssertTrue(action.isEnabled)
         XCTAssertEqual(action.frame.size,NSSize(width:24,height:24))
-        XCTAssertLessThanOrEqual(action.frame.maxX,cell.bounds.maxX-10)
-        XCTAssertGreaterThanOrEqual(next.convert(.zero,to:strip).x,cell.convert(NSPoint(x:cell.bounds.maxX,y:0),to:strip).x+6)
-        cell.mouseExited(with:event); strip.layoutSubtreeIfNeeded(); cell.layoutSubtreeIfNeeded()
-        XCTAssertFalse(action.isEnabled); XCTAssertTrue(action.isHidden)
-        XCTAssertEqual(cell.frame.width,34)
-        XCTAssertTrue(window.makeFirstResponder(cell)); window.update()
-        NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
-        strip.layoutSubtreeIfNeeded(); cell.layoutSubtreeIfNeeded()
-        XCTAssertEqual(cell.frame.width,62); XCTAssertTrue(action.isEnabled)
         XCTAssertTrue(window.makeFirstResponder(action))
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
         XCTAssertTrue(action.isEnabled)
+        strip.selected=2; strip.layoutSubtreeIfNeeded()
+        XCTAssertFalse(action.isDescendant(of:cell))
+        XCTAssertEqual(cell.frame.width,34)
     }
     func testFadingTabActionsStopReceivingClicksBeforeTheirFadeCompletes() throws {
         let strip = TabStrip(frame:NSRect(x:0,y:0,width:900,height:52))
