@@ -1,0 +1,63 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -455 +455,6 @@
+-if(WITH_OPENH264 OR WITH_MEDIA_FOUNDATION OR WITH_VIDEO_FFMPEG OR WITH_MEDIACODEC)
++option(WITH_VIDEOTOOLBOX "Use Harbor's native macOS H.264 decoder" OFF)
++if(WITH_VIDEOTOOLBOX AND NOT APPLE)
++  message(FATAL_ERROR "WITH_VIDEOTOOLBOX requires macOS")
++endif()
++
++if(WITH_VIDEOTOOLBOX OR WITH_OPENH264 OR WITH_MEDIA_FOUNDATION OR WITH_VIDEO_FFMPEG OR WITH_MEDIACODEC)
+--- a/include/config/config.h.in
++++ b/include/config/config.h.in
+@@ -53,0 +54 @@
++#cmakedefine WITH_VIDEOTOOLBOX
+--- a/libfreerdp/codec/h264.h
++++ b/libfreerdp/codec/h264.h
+@@ -102,0 +103,3 @@
++#ifdef WITH_VIDEOTOOLBOX
++	extern const H264_CONTEXT_SUBSYSTEM g_Subsystem_VideoToolbox;
++#endif
+--- a/libfreerdp/codec/h264.c
++++ b/libfreerdp/codec/h264.c
+@@ -741,0 +742,3 @@
++#ifdef WITH_VIDEOTOOLBOX
++	subSystems[i++] = &g_Subsystem_VideoToolbox;
++#endif
+--- a/libfreerdp/codec/CMakeLists.txt
++++ b/libfreerdp/codec/CMakeLists.txt
+@@ -195,0 +196,6 @@
++if(WITH_VIDEOTOOLBOX)
++  list(APPEND CODEC_SRCS h264_videotoolbox.c)
++  list(APPEND CODEC_LIBS "-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo")
++  install(FILES harbor-videotoolbox.h DESTINATION ${FREERDP_INCLUDE_DIR}/freerdp/codec)
++endif()
++
+--- a/libfreerdp/gdi/gfx.c
++++ b/libfreerdp/gdi/gfx.c
+@@ -727,3 +727,6 @@
+-		if (!h264_context_set_option(surface->h264, H264_CONTEXT_OPTION_HW_ACCEL,
+-		                             (UINT32)freerdp_settings_get_bool(gdi->context->settings,
+-		                                                               FreeRDP_SoftwareGdi) == 0))
++		UINT32 useVideoHardware = !freerdp_settings_get_bool(gdi->context->settings, FreeRDP_SoftwareGdi);
++#ifdef WITH_VIDEOTOOLBOX
++		/* CPU GDI rendering does not preclude VideoToolbox hardware decoding. */
++		useVideoHardware = TRUE;
++#endif
++		if (!h264_context_set_option(surface->h264, H264_CONTEXT_OPTION_HW_ACCEL, useVideoHardware))
+@@ -822,3 +825,6 @@
+-		if (!h264_context_set_option(surface->h264, H264_CONTEXT_OPTION_HW_ACCEL,
+-		                             (UINT32)freerdp_settings_get_bool(gdi->context->settings,
+-		                                                               FreeRDP_SoftwareGdi) == 0))
++		UINT32 useVideoHardware = !freerdp_settings_get_bool(gdi->context->settings, FreeRDP_SoftwareGdi);
++#ifdef WITH_VIDEOTOOLBOX
++		/* CPU GDI rendering does not preclude VideoToolbox hardware decoding. */
++		useVideoHardware = TRUE;
++#endif
++		if (!h264_context_set_option(surface->h264, H264_CONTEXT_OPTION_HW_ACCEL, useVideoHardware))
+--- a/libfreerdp/CMakeLists.txt
++++ b/libfreerdp/CMakeLists.txt
+@@ -302,0 +303,3 @@
++if(WITH_VIDEOTOOLBOX AND NOT BUILD_SHARED_LIBS)
++  string(APPEND FREERDP_PC_LIBRARY_PRIVATE " -framework VideoToolbox -framework CoreMedia -framework CoreVideo")
++endif()
