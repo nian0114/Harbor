@@ -28,7 +28,7 @@ final class ShareDialog: NSObject {
 
     private var sw: VSwitch!
     private var enableRow: ShareEnableRow!
-    private var modePop: NSPopUpButton!
+    private var modePop: ModalSegmentedControl!
     private var bodyBox: NSStackView!
     private var linkField: ShareLinkField!
     private var codeLbl: SharePairingCodeLabel!
@@ -77,7 +77,7 @@ final class ShareDialog: NSObject {
         activePill.setContentHuggingPriority(.required, for: .horizontal)
         activePill.setContentCompressionResistancePriority(.required, for: .horizontal)
         activePill.isHidden = true
-        modal = HModal(title: L("共享 Console"), pill: activePill)
+        modal = HModal(title: L("共享 Console"), icon: "broadcast", pill: activePill)
 
         // 未登录提示
         signedOut = NSView()
@@ -108,11 +108,11 @@ final class ShareDialog: NSObject {
         // 开启云端共享 + 参与权限
         enableRow = ShareEnableRow(target: self, action: #selector(onSwitch))
         sw = enableRow.toggle
-        modePop = NSPopUpButton()
-        modePop.addItems(withTitles: [L("仅观看（只读）"), L("可协作输入")])
+        modePop = ModalSegmentedControl([L("仅观看（只读）"), L("可协作输入")])
+        modePop.setAccessibilityLabel(L("参与权限"))
         modePop.target = self; modePop.action = #selector(onMode)
         modePop.setAccessibilityIdentifier("share-mode")
-        let mrow = formLabeledGroup(L("参与权限"), input: formField(modePop))
+        let mrow = formLabeledGroup(L("参与权限"), input: modePop)
         modeRow = mrow
         modeRow.setAccessibilityIdentifier("share-mode-row")
         let swRow = enableRow!
@@ -134,8 +134,8 @@ final class ShareDialog: NSObject {
             bodyBox.addArrangedSubview(field)
             field.widthAnchor.constraint(equalTo: bodyBox.widthAnchor).isActive = true
         }
-        appendField(formLabeledGroup(L("共享链接"), input: lrow))
 
+        appendField(modalSectionLabel(L("邀请加入")))
         let codeHeader = NSStackView(views: [rowLabel(L("配对码（30 分钟内有效）"), bold: true), NSView()])
         codeHeader.orientation = .horizontal; codeHeader.alignment = .centerY; codeHeader.spacing = 8
         let rg = HBtn(L("重新生成"), sm: true)
@@ -147,6 +147,7 @@ final class ShareDialog: NSObject {
         let crow = SharePairingCodeBox()
         codeLbl = crow.codeLabel
         appendField(formLabeledGroup(caption: codeHeader, input: crow))
+        appendField(formLabeledGroup(L("共享链接"), input: lrow))
 
         participantsTitle = rowLabel("", bold: true)
         participantsTitle.setAccessibilityIdentifier("share-participants-title")
@@ -174,8 +175,7 @@ final class ShareDialog: NSObject {
         hintBox.setAccessibilityIdentifier("share-lifecycle-hint")
         modal.addBody(hintBox)
         stopButton = modal.addFootBtn(L("停止共享"), style: .danger, id: "share-stop") { [weak self] in self?.stop(close: true) }
-        modal.foot.removeArrangedSubview(stopButton)
-        modal.foot.insertArrangedSubview(stopButton, at: 0)
+        modal.moveFooterActionToLeading(stopButton)
         modal.addFootBtn(L("完成"), style: .primary, accept: true, id: "share-done")
 
         let nc = NotificationCenter.default
@@ -284,7 +284,7 @@ final class ShareDialog: NSObject {
     @objc private func onMode() {
         guard !updating, !modeUpdating, !stopping, let sid = shareId else { return }
         modeUpdating = true
-        let mode = modePop.indexOfSelectedItem == 1 ? HB_SHARE_COLLAB : HB_SHARE_VIEW
+        let mode = modePop.selectedIndex == 1 ? HB_SHARE_COLLAB : HB_SHARE_VIEW
         ShareService.shared.setMode(sid, mode) { [weak self, weak window] error in
             if let root = window?.contentView {
                 OperationFeedback.info(error ?? L("本机权限已更新，共享目录已确认；参与者生效状态以连接为准。"),
@@ -366,6 +366,6 @@ final class ShareDialog: NSObject {
         refreshPlist()
         linkField.link = svc.link(sid)
         codeLbl.setCode(svc.code(sid) ?? "")
-        modePop.selectItem(at: svc.mode(sid) == HB_SHARE_COLLAB ? 1 : 0)
+        modePop.selectedIndex = svc.mode(sid) == HB_SHARE_COLLAB ? 1 : 0
     }
 }
