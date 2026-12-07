@@ -22,7 +22,7 @@ final class RemoteDesktopControlsTests: XCTestCase {
         for width: CGFloat in [1400, 900, 1400] {
             window.setContentSize(NSSize(width: width, height: 900)); tab.view.layoutSubtreeIfNeeded()
             XCTAssertEqual(bar.frame.height, 41, accuracy: 0.01)
-            let settings = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "rd-settings" })
+            let settings = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "rd-open-resolution" })
             let disconnect = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "rd-disconnect" })
             let settingsRect = bar.convert(settings.bounds, from: settings), disconnectRect = bar.convert(disconnect.bounds, from: disconnect)
             XCTAssertGreaterThanOrEqual(settingsRect.minX, labels.frame.maxX + 8)

@@ -21,12 +21,11 @@ final class RemoteSettingsFeedbackTests: XCTestCase {
         let choice = try XCTUnwrap(all(modal).first { $0.accessibilityIdentifier()=="rd-clip-none" } as? SSHFlowButton)
         choice.performClick(nil)
         let updateCards = all(modal).compactMap { $0 as? SftpToast }
-        XCTAssertEqual(updateCards.count, 1)
+        XCTAssertTrue(updateCards.isEmpty)
         let save = try XCTUnwrap(all(modal).first { $0.accessibilityIdentifier()=="rd-save-defaults" } as? NSButton)
         save.performClick(nil); settle()
         XCTAssertNil(window.attachedSheet)
         XCTAssertTrue(all(modal).compactMap { $0 as? SftpToast }.isEmpty)
-        XCTAssertEqual(updateCards.first?.phase, .removed)
         let saved = try XCTUnwrap(Vault.shared.get(id)); defer { hb_obj_free(saved) }
         XCTAssertEqual(RemoteDesktopSettings.read(saved).clipboard,.none)
         let cards = all(tab.view).compactMap { $0 as? SftpToast }
@@ -50,7 +49,7 @@ final class RemoteSettingsFeedbackTests: XCTestCase {
         let body = try XCTUnwrap(all(modal).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="toast-body" })
         XCTAssertEqual(body.stringValue,L("无法保存远程桌面设置，请重试"))
     }
-    func testActualClipboardActionsShowImmediateFeedbackInsideTheSettingsSheet() throws {
+    func testActualClipboardActionsApplySilentlyInsideTheSettingsSheet() throws {
         let tab=DesktopTab(hostId:UUID().uuidString,title:"Feedback fixture")
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false;window.contentView=tab.view
@@ -61,18 +60,14 @@ final class RemoteSettingsFeedbackTests: XCTestCase {
         let none=try XCTUnwrap(buttons.first { $0.accessibilityIdentifier()=="rd-clip-none" })
         let receive=try XCTUnwrap(buttons.first { $0.accessibilityIdentifier()=="rd-clip-b2a" })
         none.performClick(nil)
-        XCTAssertEqual(all(modal).compactMap { $0 as? SftpToast }.count, 1)
+        XCTAssertTrue(all(modal).compactMap { $0 as? SftpToast }.isEmpty)
         receive.performClick(nil)
         XCTAssertEqual(tab.remoteSettings.clipboard,.b2a)
         let cards=all(modal).compactMap { $0 as? SftpToast }
-        XCTAssertEqual(cards.count,2)
+        XCTAssertTrue(cards.isEmpty)
         XCTAssertTrue(all(try XCTUnwrap(window.contentView)).compactMap { $0 as? SftpToast }.isEmpty)
-        let body=try XCTUnwrap(all(try XCTUnwrap(cards.first)).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="toast-body" })
-        XCTAssertEqual(body.stringValue,L("显示与转发设置已更新；远端效果以协商结果为准"))
-        XCTAssertTrue(cards.allSatisfy { $0.source === modal && $0.window === window.attachedSheet })
         modal.dismiss(false)
         XCTAssertTrue(all(modal).compactMap { $0 as? SftpToast }.isEmpty)
-        XCTAssertTrue(cards.allSatisfy { $0.phase == .removed })
     }
     func testSilentNoOpAndInvalidUpdatesDoNotEmitSuccessAndClosingClearsFeedback() {
         let tab=DesktopTab(hostId:UUID().uuidString,title:"Feedback lifetime")
@@ -87,7 +82,7 @@ final class RemoteSettingsFeedbackTests: XCTestCase {
         XCTAssertTrue(all(tab.view).compactMap { $0 as? SftpToast }.isEmpty)
         silent.clipboard = .both
         XCTAssertTrue(tab.applyRemoteSettings(silent,notify:true))
-        XCTAssertEqual(all(tab.view).compactMap { $0 as? SftpToast }.count, 1)
+        XCTAssertTrue(all(tab.view).compactMap { $0 as? SftpToast }.isEmpty)
         tab.kill();settle()
         XCTAssertTrue(all(tab.view).compactMap { $0 as? SftpToast }.isEmpty)
         silent.clipboard = .none

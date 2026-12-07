@@ -7777,3 +7777,30 @@ msgstr "Selected hosts"
 
 msgid "取消选择"
 msgstr "Clear selection"
+
+msgid "全屏最大"
+msgstr "Fullscreen maximum"
+
+msgid "1280 × 720 (HD)"
+msgstr "1280 × 720 (HD)"
+
+msgid "1440 × 900"
+msgstr "1440 × 900"
+
+msgid "1920 × 1080 (Full HD)"
+msgstr "1920 × 1080 (Full HD)"
+
+msgid "2560 × 1440 (2K)"
+msgstr "2560 × 1440 (2K)"
+
+msgid "显示分辨率"
+msgstr "Display resolution"
+
+msgid "自定义分辨率…"
+msgstr "Custom resolution…"
+
+msgid "宽度 (px)"
+msgstr "Width (px)"
+
+msgid "高度 (px)"
+msgstr "Height (px)"
