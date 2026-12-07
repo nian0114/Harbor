@@ -81,7 +81,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         if let ssh = leaf as? SSHTab {
             host = ssh.hostDisplayName
         } else { host = L("本地") }
-        let modal = HModal(title: L("会话监控 · ") + host, icon: "eye")
+        let modal = HModal(title: L("会话监控 · ") + host, icon: "eye", iconSize: 13)
         self.modal = modal
         modal.permitsDismissal = { [weak modal] _ in modal?.window?.attachedSheet == nil }
         modal.addBody(toggle(L("启用完成监控"),
@@ -189,7 +189,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     }
     private func openTester() {
         guard let leaf, modal?.window?.attachedSheet == nil else { return }
-        WatchTester.present(leaf: leaf, signals: leaf.watchSignals)
+        WatchTester.present(leaf: leaf, signals: leaf.watchSignals, in: modal?.window)
     }
     private func openInstaller() {
         guard let leaf, modal?.window?.attachedSheet == nil else { return }
@@ -201,17 +201,18 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
 final class WatchTester: NSObject {
     private static var live: [WatchTester] = []
     private weak var leaf: TermTab?
+    private weak var parentWindow: NSWindow?
     private weak var modal: HModal?
     private var signals: UInt32 = 0
     private var textV: NSTextView!
     private var result: NSTextField!
 
-    static func present(leaf: TermTab, signals: UInt32) {
-        let tester = WatchTester(); tester.leaf = leaf; tester.signals = signals
+    static func present(leaf: TermTab, signals: UInt32, in parent: NSWindow? = nil) {
+        let tester = WatchTester(); tester.leaf = leaf; tester.signals = signals; tester.parentWindow = parent
         live.append(tester); tester.show()
     }
     private func show() {
-        guard let parent = leaf?.view.window else { Self.live.removeAll { $0 === self }; return }
+        guard let parent = parentWindow ?? leaf?.view.window else { Self.live.removeAll { $0 === self }; return }
         let modal = HModal(title: L("规则测试器")); self.modal = modal
         modal.addBody(vWrappedLabel(L("粘贴一段终端输出样例，用当前信号与规则跑一遍引擎。"),
                                    font: .systemFont(ofSize: 13), token: "text2"))
