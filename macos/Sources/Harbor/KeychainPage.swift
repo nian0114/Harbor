@@ -335,6 +335,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         var p = path
         if p == nil {
             let op = NSOpenPanel()
+            op.showsHiddenFiles = true
             guard op.runModal() == .OK, let u = op.url else { return }
             p = u.path
         }

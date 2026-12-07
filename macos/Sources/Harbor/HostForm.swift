@@ -864,6 +864,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     @objc private func chooseFile() {
         let op = NSOpenPanel()
+        op.showsHiddenFiles = true
         if op.runModal() == .OK, let u = op.url {
             idFileF.stringValue = u.path
         }
@@ -915,6 +916,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
     }
     @objc private func importKeyInline() {
         let op = NSOpenPanel()
+        op.showsHiddenFiles = true
         guard op.runModal() == .OK, let u = op.url else { return }
         importKey(path: u.path)
     }
