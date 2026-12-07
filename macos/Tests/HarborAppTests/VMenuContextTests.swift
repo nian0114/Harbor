@@ -19,6 +19,9 @@ final class VMenuContextTests: XCTestCase {
             Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
             XCTAssertEqual(menu.layer?.borderColor,skin.color("tab-menu-border").color.cgColor)
             XCTAssertEqual(menu.layer?.backgroundColor,skin.color("tab-menu-bg").color.cgColor)
+            XCTAssertEqual(menu.shadow?.shadowColor,skin.color("tab-menu-shadow-color").color)
+            let expected:CGFloat = skin.id == "nordic-mist" ? 21 : ["harbor-light","warm-sand"].contains(skin.id) ? 23 : 26
+            XCTAssertEqual(menu.shadow?.shadowBlurRadius,expected)
         }
         let item = try XCTUnwrap(descendants(menu).compactMap { $0 as? VMenuItem }.first)
         XCTAssertTrue(item.accessibilityPerformPress()); XCTAssertEqual(fired,0); XCTAssertEqual(closed,1)

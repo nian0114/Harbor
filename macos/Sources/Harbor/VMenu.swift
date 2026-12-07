@@ -154,7 +154,7 @@ final class VMenuPanel: VMenuSurface {
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false; layer?.cornerRadius = style.radius; layer?.hbBg = style.themed ? "tab-menu-bg" : "card"
         layer?.borderWidth = 1; layer?.hbBorder = style.themed ? "tab-menu-border" : "overlayBorder"
-        vApplyPopupShadow(self, radius: 10)
+        vApplyPopupShadow(self, radius: style.radius, titlebar:style.themed)
         if style.themed {
             let blur = NSVisualEffectView(frame: bounds)
             blur.blendingMode = .withinWindow; blur.material = .popover; blur.state = .active
@@ -206,7 +206,7 @@ final class VMenuPanel: VMenuSurface {
         let location = point.map { anchor.convert($0, to: root) }
         let x = max(available.minX,min(location?.x ?? trigger.minX,available.maxX-width))
         let below = root.isFlipped ? (location?.y ?? trigger.maxY)-root.bounds.minY : root.bounds.maxY-(location?.y ?? trigger.minY)
-        let top = max(8,min(above ? below-height-anchor.bounds.height-6 : below+(style == .standard ? 4 : 5),root.bounds.height-height-8))
+        let top = max(8,min(above ? below-height-anchor.bounds.height-6 : below+(style == .standard ? 4 : style == .host ? 0 : style == .remote ? 6 : 5),root.bounds.height-height-8))
         frame = NSRect(x: x, y: root.isFlipped ? root.bounds.minY+top : root.bounds.maxY-top-height,
                        width: width, height: height)
         scroll.frame = bounds.insetBy(dx: padding, dy: padding)
@@ -251,7 +251,12 @@ final class VMenuItem: NSButton {
         }
         if !trailing.isEmpty {
             let detail = NSTextField(labelWithString:trailing); detail.font = .monospacedSystemFont(ofSize:11,weight:.medium)
-            detail.hbText = style.themed ? "tab-menu-muted" : "text2"; detail.translatesAutoresizingMaskIntoConstraints = false; addSubview(detail)
+            detail.hbText = entry?.checked == true ? "blue" : style.themed ? "tab-menu-muted" : "text2"; detail.translatesAutoresizingMaskIntoConstraints = false; addSubview(detail)
+            if style == .host,entry?.shortcut != nil {
+                detail.alignment = .center; detail.wantsLayer = true; detail.layer?.cornerRadius = 6
+                detail.layer?.hbBg = "surface3"; detail.layer?.hbBorder = "line"; detail.layer?.borderWidth = 1
+                NSLayoutConstraint.activate([detail.widthAnchor.constraint(equalToConstant:max(22,ceil(detail.intrinsicContentSize.width)+10)),detail.heightAnchor.constraint(equalToConstant:22)])
+            }
             NSLayoutConstraint.activate([detail.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-12),detail.centerYAnchor.constraint(equalTo:centerYAnchor)])
         }
         NSLayoutConstraint.activate([

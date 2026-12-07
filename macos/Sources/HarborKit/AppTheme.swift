@@ -114,6 +114,8 @@ public struct AppTheme {
     ]
     public static let all:[AppTheme] = [
         AppTheme(id:"harbor-light",name:L("Harbor 经典"),isDark:false,colors:[
+            "tab-menu-shadow-color":.init(0x040c12,0.54),
+            "tab-menu-shadow-contact-color":.init(0x000000,0.28),
             "tab-menu-bg":.init(0x182831,0.96),
             "tab-menu-border":.init(0xbee6f2,0.14),
             "tab-menu-text":.init(0xeaf4f7),
@@ -199,6 +201,8 @@ public struct AppTheme {
             "shadow-pop-color":.init(0x0c1e28,0.22),
         ]),
         AppTheme(id:"nordic-mist",name:L("极地白霜"),isDark:false,colors:[
+            "tab-menu-shadow-color":.init(0x0f172a,0.16),
+            "tab-menu-shadow-contact-color":.init(0x0f172a,0.08),
             "tab-menu-bg":.init(0xffffff,0.96),
             "tab-menu-border":.init(0x0f172a,0.1),
             "tab-menu-text":.init(0x141e30),
@@ -284,6 +288,8 @@ public struct AppTheme {
             "shadow-pop-color":.init(0x0f1930,0.2),
         ]),
         AppTheme(id:"warm-sand",name:L("暖砂纸韵"),isDark:false,colors:[
+            "tab-menu-shadow-color":.init(0x100a06,0.56),
+            "tab-menu-shadow-contact-color":.init(0x000000,0.3),
             "tab-menu-bg":.init(0x2c241f,0.96),
             "tab-menu-border":.init(0xffecdc,0.13),
             "tab-menu-text":.init(0xf7efe7),
@@ -369,6 +375,8 @@ public struct AppTheme {
             "shadow-pop-color":.init(0x24180e,0.22),
         ]),
         AppTheme(id:"midnight-slate",name:L("午夜深蓝"),isDark:true,colors:[
+            "tab-menu-shadow-color":.init(0x000000,0.62),
+            "tab-menu-shadow-contact-color":.init(0x000000,0),
             "tab-menu-bg":.init(0x10182a,0.96),
             "tab-menu-border":.init(0x94b3e8,0.16),
             "tab-menu-text":.init(0xeaf2ff),
@@ -454,6 +462,8 @@ public struct AppTheme {
             "shadow-pop-color":.init(0x000000,0.58),
         ]),
         AppTheme(id:"graphite-pro",name:L("石墨极客"),isDark:true,colors:[
+            "tab-menu-shadow-color":.init(0x000000,0.64),
+            "tab-menu-shadow-contact-color":.init(0x000000,0),
             "tab-menu-bg":.init(0x181a21,0.96),
             "tab-menu-border":.init(0xffffff,0.11),
             "tab-menu-text":.init(0xf0f2f8),
@@ -539,6 +549,8 @@ public struct AppTheme {
             "shadow-pop-color":.init(0x000000,0.62),
         ]),
         AppTheme(id:"forest-night",name:L("松林夜色"),isDark:true,colors:[
+            "tab-menu-shadow-color":.init(0x000000,0.64),
+            "tab-menu-shadow-contact-color":.init(0x000000,0),
             "tab-menu-bg":.init(0x0f1c17,0.96),
             "tab-menu-border":.init(0x82d2b4,0.15),
             "tab-menu-text":.init(0xe5f5ee),
