@@ -876,7 +876,7 @@ final class HModal: NSView {
         s.isReleasedWhenClosed = false
         s.contentView = self
         func firstField(_ view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable,
+            if let field = view as? NSTextField, field.isEditable, field.isEnabled,
                !field.isHiddenOrHasHiddenAncestor { return field }
             return view.subviews.lazy.compactMap { firstField($0) }.first
         }

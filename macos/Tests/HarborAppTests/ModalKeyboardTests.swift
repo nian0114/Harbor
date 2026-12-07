@@ -27,6 +27,20 @@ final class ModalKeyboardTests: XCTestCase {
         XCTAssertTrue(fields[0].currentEditor() === window.firstResponder)
         XCTAssertEqual(fields.map(\.stringValue), ["draft 0", "draft 1", "draft 2", "draft 3"])
     }
+    func testInitialFocusSkipsDisabledAndHiddenFields() throws {
+        _ = NSApplication.shared
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let modal = HModal(title: "Focus fixture")
+        let disabled = NSTextField(string: "disabled"), hidden = NSTextField(string: "hidden"), password = NSSecureTextField()
+        disabled.isEnabled = false; hidden.isHidden = true
+        for field in [disabled, hidden, password] { modal.addBody(formField(field)) }
+        modal.present(kind: "initial-focus-fixture", in: parent) { _ in }
+        defer { modal.dismiss(false); parent.close() }
+        let sheet = try XCTUnwrap(modal.window)
+        XCTAssertTrue((sheet.firstResponder as? NSTextView)?.delegate as? NSView === password)
+    }
     private final class Editor: NSTextView {
         var actions: [String] = []
         override func selectAll(_ sender: Any?) { actions.append("selectAll") }
@@ -44,7 +58,7 @@ final class ModalKeyboardTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         XCTAssertTrue(window.makeFirstResponder(editor))
         for (code, text) in [(UInt16(0), "a"), (8, "c"), (9, "v"), (7, "x")] {
-            XCTAssertTrue(window.performKeyEquivalent(with: try key(code, text, flags: .command, in: window)))
+            window.sendEvent(try key(code, text, flags: .command, in: window))
         }
         XCTAssertEqual(editor.actions, ["selectAll", "copy", "paste", "cut"])
         XCTAssertEqual(editor.string, "retained draft")
