@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
@@ -18,10 +19,10 @@ final class DevHoverTargetTests: XCTestCase {
         window.isReleasedWhenClosed = false; defer { window.close() }
         let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
         window.contentView = root
-        let toolbar = Probe("连接"); toolbar.frame = NSRect(x: 20, y: 20, width: 70, height: 30)
+        let toolbar = Probe(L("连接")); toolbar.frame = NSRect(x: 20, y: 20, width: 70, height: 30)
         root.addSubview(toolbar)
         let row = NSView(frame: NSRect(x: 160, y: 310, width: 640, height: 52)); root.addSubview(row)
-        let button = Probe("连接"); button.frame = NSRect(x: 15, y: 7, width: 68, height: 30)
+        let button = Probe(L("连接")); button.frame = NSRect(x: 15, y: 7, width: 68, height: 30)
         button.onTap = { button.clicked += 1 }; row.addSubview(button)
         let point = NSPoint(x: 30, y: 22)
         XCTAssertEqual(DevServer.dispatchCaptureHover(in: row, at: point, leaving: false, hit: false), "OK")
@@ -40,7 +41,7 @@ final class DevHoverTargetTests: XCTestCase {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; defer { window.close() }
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 250)); window.contentView = root
-        let button = Probe("连接"); button.frame = NSRect(x: 40, y: 30, width: 70, height: 30)
+        let button = Probe(L("连接")); button.frame = NSRect(x: 40, y: 30, width: 70, height: 30)
         root.addSubview(button); button.isHidden = true
         XCTAssertEqual(DevServer.dispatchCaptureHover(in: root, at: NSPoint(x: 60, y: 40), leaving: false, hit: true), "OK target=NSView")
         XCTAssertEqual(DevServer.dispatchCaptureHover(in: root, at: NSPoint(x: -1, y: 40), leaving: false, hit: true), "ERR point outside view")
