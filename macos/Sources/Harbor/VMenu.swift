@@ -241,11 +241,11 @@ final class VMenuItem: NSButton {
         wantsLayer = true; layer?.cornerRadius = 7
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
-        let leading: CGFloat = entry?.icon != nil || entry?.checked == true ? 36 : 12
-        let trailing = [entry?.shortcut, entry?.badge].compactMap { $0 }.joined(separator: "  ")
+        let leading: CGFloat = entry?.icon != nil ? 36 : 12
+        let trailing = [entry?.shortcut, entry?.badge, entry?.checked == true ? "✓" : nil].compactMap { $0 }.joined(separator: "  ")
         extraWidth = leading-12 + (trailing.isEmpty ? 0 : ceil((trailing as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize:11)]).width)+20)
         if leading > 12 {
-            let icon = NSImageView(); icon.image = hbIcon(entry?.checked == true ? "check" : entry!.icon!, size:16, tint:Theme.dyn(style.themed ? "tab-menu-muted" : "text2"))
+            let icon = NSImageView(); icon.image = hbIcon(entry!.icon!, size:16, tint:Theme.dyn(style.themed ? "tab-menu-muted" : "text2"))
             icon.translatesAutoresizingMaskIntoConstraints = false; addSubview(icon)
             NSLayoutConstraint.activate([icon.leadingAnchor.constraint(equalTo:leadingAnchor,constant:10),icon.centerYAnchor.constraint(equalTo:centerYAnchor),icon.widthAnchor.constraint(equalToConstant:16),icon.heightAnchor.constraint(equalToConstant:16)])
         }
@@ -260,7 +260,9 @@ final class VMenuItem: NSButton {
             label.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
-        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(title)
+        if entry?.header == true { label.font = .systemFont(ofSize:11.5,weight:.semibold) }
+        if entry?.checked == true { label.hbText = "blue"; label.font = .systemFont(ofSize:13,weight:.semibold) }
+        setAccessibilityElement(true); setAccessibilityRole(entry?.header == true ? .staticText : .button); setAccessibilityLabel(title)
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self, userInfo: nil))
         restyle()

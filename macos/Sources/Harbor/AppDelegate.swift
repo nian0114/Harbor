@@ -267,6 +267,12 @@ final class App: NSObject, NSApplicationDelegate {
                         "", [.command, .option], id: "pane-up"))
         sm.addItem(item(L("焦点移到下方窗格"), #selector(moveDown),
                         "", [.command, .option], id: "pane-down"))
+        let remote = NSMenuItem(title:L("远程桌面"),action:nil,keyEquivalent:"")
+        let remoteMenu = NSMenu(title:L("远程桌面"))
+        for (title,command) in [(L("发送 Ctrl+Alt+Del"),"cad"),(L("发送 Win"),"win"),(L("只读观看"),"readonly"),(L("适应窗口（取消=原始大小）"),"fit"),(L("快捷键透传"),"pass"),(L("远程桌面显示与转发"),"settings")] {
+            let entry = item(title,#selector(remoteCommand(_:)),""); entry.representedObject = command; remoteMenu.addItem(entry)
+        }
+        remote.submenu = remoteMenu; sm.addItem(.separator()); sm.addItem(remote)
         sess.submenu = sm
         // ⌘⌥←→↑↓：keyEquivalent 用 unicode arrow
         let arrowKeys: [String: String] = [
@@ -308,6 +314,15 @@ final class App: NSObject, NSApplicationDelegate {
         help.submenu = NSMenu(title: L("帮助"))
 
         NSApp.mainMenu = main
+    }
+    private var activeDesktop: DesktopTab? {
+        if let window = NSApp.keyWindow as? RemoteDesktopWindow {
+            return mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab }.first { $0.popoutWindow === window }
+        }
+        return commandWindow.tabs[commandWindow.selTab] as? DesktopTab
+    }
+    @objc private func remoteCommand(_ item:NSMenuItem) {
+        if let command = item.representedObject as? String { activeDesktop?.performRemoteCommand(command) }
     }
     @objc func newTab() { commandWindow.newTabPage() }
     @objc func openPalette() { commandWindow.openPalette() }

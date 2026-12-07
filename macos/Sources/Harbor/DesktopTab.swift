@@ -504,7 +504,6 @@ final class DesktopTab: TermTab, ConnDelegate {
     private weak var routeLock: NSImageView?
     private var barHeight: NSLayoutConstraint!,labelInset: NSLayoutConstraint!,actionInset: NSLayoutConstraint!
     private var floatingToolbar: RdFloatingToolbar?
-    private let remoteStatusBadge = RdStatusBadge()
     private var barInsets: [NSLayoutConstraint] = []
     private var normalWrapTop: NSLayoutConstraint!, fullscreenWrapTop: NSLayoutConstraint!
     private var scrollInsets: [NSLayoutConstraint] = []
@@ -513,12 +512,12 @@ final class DesktopTab: TermTab, ConnDelegate {
     private let audioButton = TBtn("",icon:"volume",sm:true,remoteToolbar:true)
     private let clipboardButton = TBtn("",icon:"clipboard",sm:true,remoteToolbar:true)
     private let fullscreenButton = TBtn("",icon:"focus",sm:true,remoteToolbar:true)
-    private let settingsButton = TBtn("",icon:"sliders",sm:true,remoteToolbar:true)
+    private weak var activeRemoteMenuButton: TBtn?
 
     private var rd: RdSession?
     private var ctl: ConnCtl?
     private var tunSess: Session?
-    private var connected = false { didSet { remoteStatusBadge.isHidden = !connected } }
+    private var connected = false
     private var everConnected = false
     private var gen = 1
     private var boK = 0, countdown = 0
@@ -1332,45 +1331,19 @@ final class DesktopTab: TermTab, ConnDelegate {
         qPop.target = self; qPop.action = #selector(qualityPick(_:))
         qPop.translatesAutoresizingMaskIntoConstraints = false
         qPop.setAccessibilityIdentifier("rd-quality")
-        let moreB = NSPopUpButton()
-        moreB.pullsDown = true
-        moreB.addItem(withTitle: "")
-        moreB.item(at: 0)?.image = hbIcon("dots", size: 13,
-                                          tint: .labelColor)
-        moreB.item(at: 0)?.isHidden = true
-        moreB.bezelStyle = .inline
-        moreB.appearance = NSAppearance(named: .darkAqua)
-        moreB.translatesAutoresizingMaskIntoConstraints = false
-        moreB.setAccessibilityIdentifier("rd-more")
-        let menu = NSMenu()
-        let cadI = menu.addItem(withTitle: L("发送 Ctrl+Alt+Del"),
-                action: #selector(menuCad), keyEquivalent: "")
-        cadI.target = self
-        let winI = menu.addItem(withTitle: L("发送 Win"),
-                action: #selector(menuWin), keyEquivalent: "")
-        winI.target = self
-        let roI = menu.addItem(withTitle: L("只读观看"),
-                action: #selector(roToggle(_:)), keyEquivalent: "")
-        roI.target = self
-        let fitI = menu.addItem(withTitle: L("适应窗口（取消=原始大小）"),
-                action: #selector(fitToggle(_:)), keyEquivalent: "")
-        fitI.target = self
-        fitI.state = .on
-        let passI = menu.addItem(withTitle: L("快捷键透传"),
-                action: #selector(passToggle(_:)), keyEquivalent: "")
-        passI.target = self
-        moreB.menu = menu
         let discB = TBtn(L("断开"), sm: true, remoteToolbar: true,
                         target: self, action: #selector(discClose))
         discB.setAccessibilityIdentifier("rd-disconnect")
         qPop.isHidden = true
-        let controls = [resolutionButton,depthButton,audioButton,clipboardButton,settingsButton,fullscreenButton]
+        let controls = [resolutionButton,depthButton,audioButton,clipboardButton,fullscreenButton]
         for button in controls { button.applyTheme(TermTheme.for("harbor")) }
-        for button in [resolutionButton,depthButton,clipboardButton,settingsButton] { button.target = self; button.action = #selector(showRemoteSettings) }
+        resolutionButton.target = self; resolutionButton.action = #selector(openResolutionMenu(_:))
+        depthButton.target = self; depthButton.action = #selector(openColorMenu(_:))
+        clipboardButton.target = self; clipboardButton.action = #selector(openClipboardMenu(_:))
         audioButton.target = self; audioButton.action = #selector(toggleRemoteAudio)
         fullscreenButton.target = self; fullscreenButton.action = #selector(toggleRemoteFullscreen)
-        for (button,id) in zip(controls,["rd-open-resolution","rd-open-color","rd-toggle-audio","rd-open-clipboard","rd-settings","rd-fullscreen"]) { button.setAccessibilityIdentifier(id) }
-        let actions = NSStackView(views: controls+[moreB,discB]); actions.spacing = 7; actions.alignment = .centerY
+        for (button,id) in zip(controls,["rd-open-resolution","rd-open-color","rd-toggle-audio","rd-open-clipboard","rd-fullscreen"]) { button.setAccessibilityIdentifier(id) }
+        let actions = NSStackView(views: controls+[discB]); actions.spacing = 7; actions.alignment = .centerY
         barActions = actions
         actions.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(actions)
         fullscreenName.font = .boldSystemFont(ofSize:12); fullscreenName.textColor = Theme.RGBA(0xe8eefc).color
@@ -1463,7 +1436,6 @@ final class DesktopTab: TermTab, ConnDelegate {
         discActions.spacing = 8; discActions.translatesAutoresizingMaskIntoConstraints = false
         [discLbl, discActions].forEach { discOv.addSubview($0) }
         wrap.addSubview(discOv)
-        remoteStatusBadge.isHidden = true; wrap.addSubview(remoteStatusBadge)
         barInsets = [bar.leadingAnchor.constraint(equalTo:dv.leadingAnchor),bar.trailingAnchor.constraint(equalTo:dv.trailingAnchor),bar.topAnchor.constraint(equalTo:dv.topAnchor)]
         normalWrapTop = wrap.topAnchor.constraint(equalTo:bar.bottomAnchor)
         fullscreenWrapTop = wrap.topAnchor.constraint(equalTo:dv.topAnchor)
@@ -1485,7 +1457,6 @@ final class DesktopTab: TermTab, ConnDelegate {
             bannerLbl.widthAnchor.constraint(greaterThanOrEqualToConstant: 0),
             actionInset,
             actions.centerYAnchor.constraint(equalTo:bar.centerYAnchor),
-            moreB.widthAnchor.constraint(equalToConstant:30),
 
             wrap.leadingAnchor.constraint(equalTo: dv.leadingAnchor),
             wrap.trailingAnchor.constraint(equalTo: dv.trailingAnchor),
@@ -1556,10 +1527,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         frameSurface.frame = rect.insetBy(dx: canvas.focusRingVisible ? -2 : 0, dy: canvas.focusRingVisible ? -2 : 0)
         frameSurface.isHidden = r.w <= 0 || r.h <= 0
         frameSurface.needsLayout = true
-        remoteStatusBadge.isHidden = !connected || canvas.fbW < 1 || canvas.fbH < 1
-        let size = String(format:L("%d×%d"),canvas.fbW,canvas.fbH)+" · "+remoteSettings.colorDepthStatus(actual:negotiatedColorDepth)
-        let audio = proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音开") : L("静音")
-        remoteStatusBadge.fit(in:canvasWrap.bounds,text:size+" · "+audio+" · "+L("剪贴板")+" "+remoteSettings.clipboard.short)
+        refreshResolutionTitle()
         refreshPopoutPlaceholder()
     }
     private func layoutFloatingToolbar() {
@@ -1696,20 +1664,21 @@ extension DesktopTab {
         return window.attachedSheet == nil
     }
     private func refreshRemoteControls() {
-        resolutionButton.setContent(remoteSettings.resolution == "auto" ? L("窗口最大") : remoteSettings.resolution == "custom" ? "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" : remoteSettings.resolution.replacingOccurrences(of:"x",with:"×"),icon:"monitor")
-        depthButton.setContent("\(negotiatedColorDepth ?? remoteSettings.colorDepth)-bit")
+        refreshResolutionTitle()
+        resolutionButton.mode = activeRemoteMenuButton === resolutionButton ? .on : .plain
+        depthButton.setContent("\(negotiatedColorDepth ?? remoteSettings.colorDepth)-bit ▾")
+        depthButton.mode = activeRemoteMenuButton === depthButton ? .on : .plain
         depthButton.toolTip = remoteSettings.colorDepthStatus(actual:negotiatedColorDepth)
         audioButton.setContent(proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音") : L("静音"),icon:remoteSettings.audio && proto == "rdp" ? "volume" : "volumeOff")
         audioButton.isEnabled = proto == "rdp"; audioButton.mode = remoteSettings.audio && proto == "rdp" ? .on : .plain
         audioButton.toolTip = proto == "vnc" ? L("VNC 不支持音频转发") : L("声音转发")
-        clipboardButton.setContent(remoteSettings.clipboard.short,icon:"clipboard"); clipboardButton.mode = remoteSettings.clipboard == .none ? .plain : .share
+        clipboardButton.setContent(L("剪贴板")+" "+remoteSettings.clipboard.short+" ▾",icon:"clipboard"); clipboardButton.mode = activeRemoteMenuButton === clipboardButton ? .on : remoteSettings.clipboard == .none ? .plain : .share
         clipboardButton.toolTip = remoteSettings.clipboard.label
         let floating = popoutWindow != nil
         for button in barActions.arrangedSubviews.compactMap({ $0 as? TBtn }) { button.usesFloatingMetrics = floating }
         fullscreenButton.setContent(floating ? L("退出全屏")+" (Esc)" : L("全屏"),icon:floating ? "shrink" : "focus")
         fullscreenButton.mode = floating ? .fullscreenExit : .plain
         barHeight.constant = floating ? ceil(max(barLabels.fittingSize.height,barActions.fittingSize.height))+12 : 41
-        settingsButton.toolTip = L("远程桌面显示与转发")
         layoutFloatingToolbar()
         if canvas != nil { updateFrameSurface() }
     }
@@ -1723,7 +1692,6 @@ extension DesktopTab {
     @discardableResult
     func applyRemoteSettings(_ settings:RemoteDesktopSettings, notify: Bool = false) -> Bool {
         guard !dead, settings.isValid else { return false }
-        let changed = remoteSettings != settings
         let reconnect = remoteSettings.colorDepth != settings.colorDepth && (connected || everConnected || onboarding?.phase == .failed)
         let upload = !remoteSettings.clipboard.sends && settings.clipboard.sends
         remoteSettings = settings; settingsLoaded = true
@@ -1734,14 +1702,7 @@ extension DesktopTab {
             reconnectNow()
         } else { scheduleRemoteResize() }
         if upload { lastRemoteClip = ""; maybeSendClipboard() }
-        if changed && notify { showRemoteSettingsFeedback() }
         return true
-    }
-    private func showRemoteSettingsFeedback() {
-        // Native sheets dim their parent; feedback for an open editor must
-        // belong to that sheet, including when its desktop is popped out.
-        guard let source = (settingsModal as NSView?) ?? desktopView else { return }
-        OperationFeedback.info(L("显示与转发设置已更新；远端效果以协商结果为准"), in: source)
     }
     @discardableResult
     func saveRemoteDefaults() -> Bool {
@@ -1764,7 +1725,7 @@ extension DesktopTab {
     }
     @objc private func toggleRemoteAudio() {
         guard proto == "rdp" else { return }
-        var settings = remoteSettings; settings.audio.toggle(); _ = applyRemoteSettings(settings, notify: true)
+        var settings = remoteSettings; settings.audio.toggle(); _ = applyRemoteSettings(settings)
     }
     @objc private func showRemoteSettings() {
         guard !dead, settingsModal == nil else { return }
@@ -1787,7 +1748,7 @@ extension DesktopTab {
         let done = modal.addFootBtn(L("完成"),style:.primary,accept:true,id:"rd-settings-done")
         editor.onChange = { [weak self,weak save,weak done] value in
             save?.isEnabled = value != nil; done?.isEnabled = value != nil
-            if let value { _ = self?.applyRemoteSettings(value, notify: true) }
+            if let value { _ = self?.applyRemoteSettings(value) }
         }
         editor.onResize = { [weak editor,weak modal] in height.constant = editor?.requiredHeight ?? 146; modal?.refitToContent() }
         settingsModal = modal
@@ -1837,6 +1798,7 @@ extension DesktopTab {
     }
     func restoreFromPopout(activate:Bool = true) {
         guard let window = popoutWindow else { return }
+        if VMenu.isOpen(in:window) { VMenu.close() }
         let owner = popoutOwner ?? view.window as? MainWindow
         popoutOwner = nil
         ViewEntrance.cancel(in:desktopView)
@@ -1859,6 +1821,102 @@ extension DesktopTab {
         if activate {
             owner?.selectTab(self)
             view.window?.makeKeyAndOrderFront(nil); view.window?.makeFirstResponder(canvas)
+        }
+    }
+}
+
+enum RemoteMenuKind { case resolution, color, clipboard }
+extension DesktopTab {
+    private func refreshResolutionTitle() {
+        let title: String
+        if remoteSettings.resolution == "auto" {
+            let prefix = popoutWindow == nil ? L("窗口最大") : L("全屏最大")
+            title = prefix + (canvas != nil && canvas.fbW > 0 && canvas.fbH > 0 ? " (\(canvas.fbW)×\(canvas.fbH))" : "…")
+        } else if remoteSettings.resolution == "custom" { title = "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" }
+        else { title = remoteSettings.resolution.replacingOccurrences(of:"x",with:"×") }
+        if resolutionButton.titleText != title+" ▾" { resolutionButton.setContent(title+" ▾",icon:"monitor") }
+    }
+    @objc private func openResolutionMenu(_ sender:TBtn) { showRemoteMenu(.resolution,anchor:sender) }
+    @objc private func openColorMenu(_ sender:TBtn) { showRemoteMenu(.color,anchor:sender) }
+    @objc private func openClipboardMenu(_ sender:TBtn) { showRemoteMenu(.clipboard,anchor:sender) }
+    private func showRemoteMenu(_ kind:RemoteMenuKind,anchor:TBtn) {
+        guard !dead, settingsModal == nil, let window = anchor.window else { return }
+        if activeRemoteMenuButton === anchor, VMenu.isOpen(in:window) { VMenu.close(); return }
+        VMenu.close(); activeRemoteMenuButton = anchor; refreshRemoteControls()
+        VMenu.show(anchor:anchor,entries:remoteMenuEntries(kind),style:.remote,onClose:{ [weak self] in
+            self?.activeRemoteMenuButton = nil; self?.refreshRemoteControls()
+        })
+    }
+    func remoteMenuEntries(_ kind:RemoteMenuKind) -> [VMenuEntry] {
+        let valid = { [weak self] in self?.dead == false }
+        switch kind {
+        case .resolution:
+            let titles = [L("自适应（当前窗口最大）"),L("1280 × 720 (HD)"),L("1440 × 900"),L("1920 × 1080 (Full HD)"),L("2560 × 1440 (2K)")]
+            let presets = zip(RemoteDesktopSettings.resolutions.prefix(5),titles).map { key,title in
+                VMenuEntry(title,icon:"monitor",checked:remoteSettings.resolution == key,validate:valid) { [weak self] in
+                    guard let self else { return }; var value = self.remoteSettings; value.resolution = key; _ = self.applyRemoteSettings(value)
+                }
+            }
+            return [VMenuEntry(L("显示分辨率"),header:true)] + presets + [.separator,
+                VMenuEntry(L("自定义分辨率…"),icon:"sliders",checked:remoteSettings.resolution == "custom",badge:remoteSettings.resolution == "custom" ? "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" : nil,validate:valid) { [weak self] in self?.presentCustomResolution() },.separator,
+                VMenuEntry(L("保存为主机默认"),icon:"check",validate:valid) { [weak self] in
+                    guard let self else { return }
+                    if self.saveRemoteDefaults() { OperationFeedback.info(String(format:L("已将当前显示与转发配置保存为 %@ 的默认值"),self.hname),in:self.desktopView) }
+                    else { OperationFeedback.info(L("无法保存远程桌面设置，请重试"),in:self.desktopView,kind:.err) }
+                }]
+        case .color:
+            let titles = [L("真彩色 (32-bit)"),L("增强色 (24-bit)"),L("高彩色 (16-bit)"),L("低带宽 (8-bit)")]
+            return [VMenuEntry(remoteSettings.colorDepthStatus(actual:negotiatedColorDepth),header:true)] + zip(RemoteDesktopSettings.depths,titles).map { depth,title in
+                VMenuEntry(title,checked:remoteSettings.colorDepth == depth,validate:valid) { [weak self] in
+                    guard let self else { return }; var value = self.remoteSettings; value.colorDepth = depth; _ = self.applyRemoteSettings(value)
+                }
+            }
+        case .clipboard:
+            return [VMenuEntry(L("剪贴板转发方向"),header:true)] + RemoteDesktopSettings.Clipboard.allCases.map { policy in
+                VMenuEntry(policy.label,icon:"clipboard",checked:remoteSettings.clipboard == policy,validate:valid) { [weak self] in
+                    guard let self else { return }; var value = self.remoteSettings; value.clipboard = policy; _ = self.applyRemoteSettings(value)
+                }
+            }
+        }
+    }
+    func presentCustomResolution() {
+        guard !dead, settingsModal == nil else { return }
+        let modal = HModal(title:L("自定义分辨率"),icon:"monitor",width:380)
+        let width = NSTextField(string:String(remoteSettings.customWidth)), height = NSTextField(string:String(remoteSettings.customHeight))
+        width.setAccessibilityIdentifier("rd-custom-width"); height.setAccessibilityIdentifier("rd-custom-height")
+        let row = NSStackView(); row.orientation = .horizontal; row.spacing = 12; row.distribution = .fillEqually
+        for (label,field) in [(L("宽度 (px)"),width),(L("高度 (px)"),height)] {
+            let column = NSStackView(); column.orientation = .vertical; column.spacing = 5; column.alignment = .leading
+            let caption = makeFormLabel(label), box = formField(field)
+            column.addArrangedSubview(caption); column.addArrangedSubview(box)
+            box.widthAnchor.constraint(equalTo:column.widthAnchor).isActive = true; row.addArrangedSubview(column)
+        }
+        modal.addBody(row)
+        let error = vWrappedLabel("",font:.systemFont(ofSize:11.5),token:"red"); error.isHidden = true; modal.addBody(error)
+        modal.addFootBtn(L("取消"),accept:false,id:"rd-custom-cancel")
+        modal.addFootBtn(L("应用"),style:.primary,accept:true,id:"rd-custom-apply",onClick:{ [weak self,weak modal] in
+            guard let self,let modal else { return }
+            guard let w = Int(width.stringValue),let h = Int(height.stringValue),(640...5120).contains(w),(480...2880).contains(h) else {
+                error.stringValue = L("宽度须为 640–5120，高度须为 480–2880 的整数"); error.isHidden = false; modal.refitToContent(); return
+            }
+            var value = self.remoteSettings; value.resolution = "custom"; value.customWidth = w; value.customHeight = h
+            if self.applyRemoteSettings(value) { modal.dismiss(true) }
+        })
+        settingsModal = modal
+        modal.present(kind:"rd-custom-resolution",in:popoutWindow ?? desktopView.window) { [weak self] _ in
+            self?.settingsModal = nil; self?.canvas.window?.makeFirstResponder(self?.canvas)
+        }
+        width.selectText(nil)
+    }
+    func performRemoteCommand(_ command:String) {
+        switch command {
+        case "cad": menuCad()
+        case "win": menuWin()
+        case "readonly": let item = NSMenuItem(); item.state = viewOnly ? .on : .off; roToggle(item)
+        case "fit": let item = NSMenuItem(); item.state = origSize ? .off : .on; fitToggle(item)
+        case "pass": let item = NSMenuItem(); item.state = passthrough ? .on : .off; passToggle(item)
+        case "settings": showRemoteSettings()
+        default: break
         }
     }
 }
