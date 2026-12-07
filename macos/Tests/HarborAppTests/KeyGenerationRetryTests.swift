@@ -109,7 +109,8 @@ final class KeyGenerationRetryTests: XCTestCase {
         parent.isReleasedWhenClosed = false
         let host = HostForm(frame: parent.contentView!.bounds)
         parent.contentView = host
-        host.initialField.stringValue = "pending-host-draft"
+        let alias = try field("hf-alias", in: host, as: NSTextField.self)
+        alias.stringValue = "pending-host-draft"
         let address = try field("hf-address", in: host, as: NSTextField.self)
         address.stringValue = "127.0.0.1"
         let auth = try field("hf-auth", in: host, as: NSPopUpButton.self)
@@ -124,7 +125,7 @@ final class KeyGenerationRetryTests: XCTestCase {
         let name = try field("kgen-name", in: root, as: NSTextField.self)
         let pass = try field("kgen-pass", in: root, as: NSSecureTextField.self)
         let type = try field("kgen-type", in: root, as: NSPopUpButton.self)
-        let button = try XCTUnwrap(views(root).compactMap { $0 as? NSButton }.first { $0.title == L("生成") })
+        let button = try XCTUnwrap(views(root).compactMap { $0 as? NSButton }.first { $0.title == L("生成密钥") })
         let draftName = "inline-retry-" + UUID().uuidString
         name.stringValue = draftName; pass.stringValue = "inline-only-secret"
         type.selectItem(at: 1)
@@ -137,7 +138,7 @@ final class KeyGenerationRetryTests: XCTestCase {
         XCTAssertEqual(name.stringValue, draftName)
         XCTAssertEqual(pass.stringValue, "inline-only-secret")
         XCTAssertTrue(type.selectedItem === selected)
-        XCTAssertEqual(host.initialField.stringValue, "pending-host-draft")
+        XCTAssertEqual(alias.stringValue, "pending-host-draft")
         XCTAssertEqual(address.stringValue, "127.0.0.1")
         XCTAssertEqual(keyIDs(), before)
         try sql("DROP TRIGGER deny_inline_key_retry")
@@ -148,7 +149,7 @@ final class KeyGenerationRetryTests: XCTestCase {
         XCTAssertEqual(pass.stringValue, "")
         let picker = try field("hf-key", in: host, as: NSPopUpButton.self)
         XCTAssertTrue(picker.title.contains(draftName))
-        XCTAssertEqual(host.initialField.stringValue, "pending-host-draft")
+        XCTAssertEqual(alias.stringValue, "pending-host-draft")
         button.performClick(nil)
         XCTAssertEqual(keyIDs(), after)
         for id in after.subtracting(before) { Vault.shared.delete(id) }

@@ -4,11 +4,10 @@ import XCTest
 
 final class FormMultilineTabTests: XCTestCase {
     private func editors() -> [NSTextView] {
-        let command = SnippetBodyEditor().editor
         let rules = NSTextView(), sample = NSTextView()
         _ = WatchTextEditor.scroll(editor: rules, width: 560, height: 74)
         _ = WatchTextEditor.scroll(editor: sample, width: 560, height: 138)
-        return [command, rules, sample]
+        return [rules, sample]
     }
     private func positions(_ editor: NSTextView, text: String) throws -> [CGFloat] {
         editor.string = text
@@ -70,6 +69,17 @@ final class FormMultilineTabTests: XCTestCase {
             XCTAssertEqual(manager.location(forGlyphAt: manager.glyphIndexForCharacter(at: 1)).x, 29.25, accuracy: 0.02)
         }
     }
+    func testMonospaceCommandTabStopsAndUndoKeepTheDraft() throws {
+        let scroll = SnippetBodyEditor(), editor = scroll.editor
+        let space = (" " as NSString).size(withAttributes: [.font: try XCTUnwrap(editor.font)]).width
+        for count in [1, 2, 14] {
+            let text = String(repeating: "\t", count: count)+"X"
+            XCTAssertEqual(try XCTUnwrap(positions(editor, text: text).first), space*8*CGFloat(count), accuracy: 0.05)
+            XCTAssertEqual(editor.string, text)
+        }
+        withExtendedLifetime(scroll) {}
+    }
+
     func testPreloadedWatchDraftKeepsItsTextSelectionAndBrowserTabLayout() throws {
         // WatchDialog loads saved rules before asking the factory to style
         // them; testing only initially empty documents would miss this path.

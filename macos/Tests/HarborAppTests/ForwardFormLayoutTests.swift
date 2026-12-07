@@ -20,14 +20,14 @@ final class ForwardFormLayoutTests: XCTestCase {
         return (modal, form)
     }
 
-    func testLabeledFieldsFillModalWithEqualEndpointColumns() throws {
+    func testLabeledFieldsFillModalWithWeightedEndpointColumns() throws {
         let (modal, form) = mounted()
         let kind = try control("fwdf-kind", in: form, as: NSPopUpButton.self)
         let via = try control("fwdf-via", in: form, as: NSPopUpButton.self)
         XCTAssertEqual(kind.numberOfItems, 3)
         for input in [kind, via] {
             let box = try XCTUnwrap(input.superview as? ModalFieldBox)
-            XCTAssertEqual(box.frame.width, 474, accuracy: 0.5)
+            XCTAssertEqual(box.frame.width, 231.5, accuracy: 0.5)
             XCTAssertEqual(box.frame.height, 38, accuracy: 0.5)
         }
         for pair in [("fwdf-bind", "fwdf-port"), ("fwdf-dest", "fwdf-dport")] {
@@ -35,9 +35,9 @@ final class ForwardFormLayoutTests: XCTestCase {
             let b = try control(pair.1, in: form, as: NSTextField.self)
             let ab = try XCTUnwrap(a.superview), bb = try XCTUnwrap(b.superview)
             let ar = form.convert(ab.bounds, from: ab), br = form.convert(bb.bounds, from: bb)
-            XCTAssertEqual(ar.width, 231, accuracy: 0.5)
-            XCTAssertEqual(ar.width, br.width, accuracy: 0.5)
-            XCTAssertEqual(br.minX - ar.maxX, 12, accuracy: 0.5)
+            XCTAssertEqual(ar.width, (474-11)*1.7/2.7, accuracy: 0.5)
+            XCTAssertEqual(ar.width, br.width*1.7, accuracy: 1.7)
+            XCTAssertEqual(br.minX - ar.maxX, 11, accuracy: 0.5)
             XCTAssertEqual(ar.minY, br.minY, accuracy: 0.5)
             for (id, rect) in [(pair.0, ar), (pair.1, br)] {
                 let label = try control(id + "-label", in: form, as: NSTextField.self)

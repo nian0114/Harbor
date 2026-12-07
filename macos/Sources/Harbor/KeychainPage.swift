@@ -182,17 +182,15 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     // MARK: 生成
     @objc private func genKey() {
-        let m = HModal(title: L("新建密钥"), icon: "key")
+        let m = HModal(title: L("新建密钥"), icon: "key", iconSize: 13)
         func box(_ control: NSControl) -> NSView { formField(control) }
         let name = NSTextField()
         name.isBordered = false; name.drawsBackground = false; name.focusRingType = .none
         name.font = .systemFont(ofSize: 13); name.hbText = "text"
         name.stringValue = "id_ed25519_new"
         name.setAccessibilityIdentifier("kgen-name")
-        m.addBody(formLabeledGroup(L("名称"), input: box(name)))
+        let nameGroup = formLabeledGroup(L("密钥名称"), input: box(name))
 
-        let row = NSStackView()
-        row.orientation = .horizontal; row.alignment = .top; row.spacing = 12; row.distribution = .fillEqually
         let type = NSPopUpButton()
         type.isBordered = false; type.font = .systemFont(ofSize: 13)
         type.addItems(withTitles: ["ED25519", "ECDSA P-256", "RSA 3072", "RSA 4096",
@@ -210,9 +208,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         pp.font = .systemFont(ofSize: 13); pp.hbText = "text"
         pp.placeholderString = L("可选")
         pp.setAccessibilityIdentifier("kgen-pass")
-        let c2 = formLabeledGroup("Passphrase", input: box(pp))
-        row.addArrangedSubview(c1); row.addArrangedSubview(c2)
-        m.addBody(row)
+        let c2 = formLabeledGroup(L("Passphrase（可选）"), input: box(pp))
+        m.addBody(formRow(nameGroup, c1, leftWeight: 1.3))
 
         let bio = Biometric.canEvaluate()
         let bioRow = NSView()
@@ -248,6 +245,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             bioRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 22),
         ])
         m.addBody(bioRow)
+        m.addBody(c2)
         let skHelp = NSTextField(wrappingLabelWithString:
             L("当前版本不支持生成 FIDO2 密钥。"))
         skHelp.font = .systemFont(ofSize: 11)
@@ -255,7 +253,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         m.addBody(skHelp)
 
         m.addFootBtn(L("取消"), style: .gray, accept: false)
-        m.addFootBtn(L("生成"), style: .primary, accept: true)
+        m.addFootBtn(L("生成密钥"), style: .primary, accept: true)
         // Persist before accepting dismissal. A rejected Vault write must
         // leave the same secure editor and selected algorithm ready to retry.
         m.permitsDismissal = { [weak self, weak m] accepted in

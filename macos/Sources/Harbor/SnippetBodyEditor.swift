@@ -35,7 +35,7 @@ final class SnippetBodyEditor: NSScrollView {
         editor.isHorizontallyResizable = false
         editor.isVerticallyResizable = true
         editor.autoresizingMask = [.width]
-        FormEditorTypography.apply(to: editor)
+        FormEditorTypography.apply(to: editor, code: true)
         editor.textColor = Theme.dyn("text")
         editor.drawsBackground = false
         editor.isAutomaticQuoteSubstitutionEnabled = false

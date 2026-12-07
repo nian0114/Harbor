@@ -366,7 +366,7 @@ final class ForwardPage: NSView {
     }
     private func openForm(obj: OpaquePointer?) {
         guard let w = window else { return }
-        let modal = HModal(title: obj == nil ? L("新建转发") : L("编辑转发"))
+        let modal = HModal(title: obj == nil ? L("新建转发") : L("编辑转发"), icon: "fwd", iconSize: 13)
         let form = ForwardForm(frame: .zero)
         form.install(in: modal)
         if let obj { form.fill(obj) }

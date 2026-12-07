@@ -1551,7 +1551,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         form.onCancel = { w.endSheet(sheet) }
         sheet.contentView = form
         sheet.initialFirstResponder = form.initialField
-        sheet.fitToParent(w) { _ in 640 }
+        form.onContentResize = { [weak sheet] in
+            DispatchQueue.main.async { [weak sheet] in sheet?.refit() }
+        }
+        sheet.fitToParent(w) { [weak form] width in form?.preferredHeight(width: width) ?? 640 }
         sheet.present(in:w)
     }
 }

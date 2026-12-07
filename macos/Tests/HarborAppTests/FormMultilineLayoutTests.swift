@@ -29,7 +29,7 @@ final class FormMultilineLayoutTests: XCTestCase {
         body.install(in: modal); modal.present(kind: "textarea-fixture", in: parent) { _ in }
         defer { modal.dismiss(false); parent.close() }
         let editor = try XCTUnwrap(all(body).compactMap { $0 as? SnippetCommandTextView }.first)
-        let scope = try XCTUnwrap(all(body).first { $0.accessibilityIdentifier() == "snip-scope" })
+        let scope = try XCTUnwrap(all(body).first { $0.accessibilityIdentifier() == "snip-run" })
         XCTAssertTrue(modal.window!.makeFirstResponder(editor))
         let selection = NSRange(location: 2, length: 6); editor.setSelectedRange(selection)
         for width: CGFloat in [1400, 340, 1400] {
@@ -38,7 +38,7 @@ final class FormMultilineLayoutTests: XCTestCase {
             try assertTextareaGap(editor, height: 68)
             let box = try XCTUnwrap(all(body).first { $0.accessibilityIdentifier() == "snip-body-box" })
             let group = try XCTUnwrap(box.superview)
-            let next = try XCTUnwrap(scope.superview?.superview)
+            let next = try XCTUnwrap(scope.superview)
             let a = body.convert(group.bounds, from: group), b = body.convert(next.bounds, from: next)
             XCTAssertEqual(a.minY - b.maxY, 13, accuracy: 0.01)
             XCTAssertTrue(modal.window?.firstResponder === editor)
@@ -48,19 +48,21 @@ final class FormMultilineLayoutTests: XCTestCase {
     }
 
     func testWatchRulesAndTesterReserveSpaceWithoutChangingDocumentOrInputHeight() throws {
+        _ = NSApplication.shared
         let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
                               styleMask: .borderless, backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
         let leaf = TermTab(title: "Baseline fixture", view: parent.contentView!)
         WatchDialog.present(leaf: leaf)
-        let watch = try XCTUnwrap(parent.attachedSheet?.contentView as? HModal)
+        let watch = try XCTUnwrap(NSApp.windows.first { $0.sheetParent === parent }?.contentView as? HModal)
         defer { watch.dismiss(false); parent.close(); withExtendedLifetime(leaf) {} }
+        try XCTUnwrap(all(watch).compactMap { $0 as? ModalAdvancedSection }.first).setExpanded(true)
         let rules = try XCTUnwrap(all(watch).compactMap { $0 as? NSTextView }.first)
         rules.string = "  draft [\n\tretained"; rules.setSelectedRange(NSRange(location: 2, length: 4))
         for _ in 0..<6 { watch.layoutSubtreeIfNeeded() }
         try assertTextareaGap(rules, height: 52)
-        WatchTester.present(leaf: leaf, signals: leaf.watchSignals)
-        let tester = try XCTUnwrap(watch.window?.attachedSheet?.contentView as? HModal)
+        WatchTester.present(leaf: leaf, signals: leaf.watchSignals, in: watch.window)
+        let tester = try XCTUnwrap(NSApp.windows.first { $0.sheetParent === watch.window }?.contentView as? HModal)
         let sample = try XCTUnwrap(all(tester).compactMap { $0 as? NSTextView }.first)
         for _ in 0..<6 { tester.layoutSubtreeIfNeeded() }
         try assertTextareaGap(sample, height: 140)

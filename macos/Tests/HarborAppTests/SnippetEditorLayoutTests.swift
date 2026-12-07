@@ -6,12 +6,13 @@ import XCTest
 final class SnippetEditorLayoutTests: XCTestCase {
     private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
     private func openPageEditor() throws -> (NSWindow, NSWindow) {
+        _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let page = SnippetsPage(frame: window.contentView!.bounds)
         window.contentView = page; page.devOpenEditor()
-        return (window, try XCTUnwrap(window.attachedSheet))
+        return (window, try XCTUnwrap(NSApp.windows.first { $0.sheetParent === window }))
     }
     private func cleanup(_ parent: NSWindow, _ sheet: NSWindow) {
         DialogRegistry.shared.untrack(sheet)
@@ -22,13 +23,13 @@ final class SnippetEditorLayoutTests: XCTestCase {
         let (parent, sheet) = try openPageEditor(); defer { cleanup(parent, sheet) }
         let modal = try XCTUnwrap(sheet.contentView as? HModal)
         for _ in 0..<5 { modal.layoutSubtreeIfNeeded() }
-        XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.5)
+        XCTAssertEqual(sheet.frame.width, 540, accuracy: 0.5)
         XCTAssertLessThanOrEqual(sheet.frame.height, 412.8)
         let title = try XCTUnwrap(descendants(modal).compactMap { $0 as? NSTextField }
             .first { $0.accessibilityIdentifier() == "snip-title" })
         XCTAssertTrue(title.superview is ModalFieldBox)
         XCTAssertTrue(descendants(modal).compactMap { $0 as? NSTextField }
-            .contains { $0.stringValue == L("命令（支持 {{变量}} 占位）") })
+            .contains { $0.stringValue == L("命令内容（支持 {{变量}} 占位）") })
         let buttons = modal.foot.arrangedSubviews.compactMap { $0 as? HBtn }
         XCTAssertEqual(buttons.count, 2)
         XCTAssertEqual(buttons.last?.style, .primary)
