@@ -1519,10 +1519,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         sheet.contentView = form
         sheet.initialFirstResponder = form.initialField
         sheet.fitToParent(w) { _ in 640 }
-        w.beginSheet(sheet) { _ in }
-        sheet.makeKey()
-        sheet.makeFirstResponder(form.initialField)
-        ViewEntrance.show(form,duration:0.22,offset:10,scale:0.96,key:"harbor-modal-entry")
+        sheet.present(in:w)
     }
 }
 

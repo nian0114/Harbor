@@ -275,9 +275,7 @@ final class VaultTab: TermTab {
         sheet.contentView = form
         sheet.initialFirstResponder = form.initialField
         sheet.fitToParent(w) { _ in 640 }
-        w.beginSheet(sheet) { _ in }
-        sheet.makeKey()
-        sheet.makeFirstResponder(form.initialField)
+        sheet.present(in:w)
     }
 
     func page<T: NSView>(_ t: T.Type) -> T? {

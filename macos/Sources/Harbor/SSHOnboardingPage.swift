@@ -557,8 +557,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             }
         }
         sheet.contentView = form; sheet.initialFirstResponder = form.initialField
-        sheet.fitToParent(parent) { _ in 640 }; parent.beginSheet(sheet) { _ in }
-        editorWindow = sheet; sheet.makeKey(); sheet.makeFirstResponder(form.initialField)
+        sheet.fitToParent(parent) { _ in 640 }
+        editorWindow = sheet; sheet.present(in:parent)
     }
     private func refresh() {
         // These states replace the form with plain actions in the prototype.
