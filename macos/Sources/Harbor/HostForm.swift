@@ -185,20 +185,22 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let weights = columns.reduce(CGFloat(0)) { $0+$1.weight }
         let widths = columns.map { total*$0.weight/weights }
         let labels = columns.map { makeLabel($0.label) }
-        let labelHeight = zip(labels, widths).map { label, width -> CGFloat in
+        let labelHeights = zip(labels, widths).map { label, width -> CGFloat in
             label.preferredMaxLayoutWidth = max(1, width)
             return ceil(label.intrinsicContentSize.height)
-        }.max() ?? 0
-        let rowHeight = columns.map { height ?? $0.view.fittingSize.height }.max() ?? 36
+        }
+        let inputHeights = columns.map { height ?? $0.view.fittingSize.height }
+        let rowHeight = zip(labelHeights, inputHeights).map { $0+5+$1 }.max() ?? 36
         var x = pad
         for (index, item) in columns.enumerated() {
             let width = widths[index], label = labels[index]
-            _ = layoutFormLabel(label, x: x, y: y, width: width); content.addSubview(label)
-            let h = height ?? item.view.fittingSize.height
-            item.view.frame = NSRect(x: x, y: y+labelHeight+5+rowHeight-h, width: width, height: h)
+            let h = inputHeights[index]
+            _ = layoutFormLabel(label, x: x, y: y+rowHeight-h-5-labelHeights[index], width: width)
+            content.addSubview(label)
+            item.view.frame = NSRect(x: x, y: y+rowHeight-h, width: width, height: h)
             content.addSubview(item.view); x += width+gap
         }
-        y += labelHeight+5+rowHeight
+        y += rowHeight
         var hasError = false; x = pad
         for (index, item) in columns.enumerated() {
             if let key = item.errKey {
