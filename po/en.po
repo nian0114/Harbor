@@ -7816,3 +7816,12 @@ msgstr "Toolbar pinned; click to auto hide"
 
 msgid "自动隐藏，鼠标移至顶部唤出；点击置顶"
 msgstr "Auto hide; move to the top to reveal, or click to pin"
+
+msgid "移入分组（%d 台主机）"
+msgstr "Move to group (%d hosts)"
+
+msgid "留空表示移出分组"
+msgstr "Leave blank to remove from group"
+
+msgid "选择或输入分组名称"
+msgstr "Select or enter a group name"

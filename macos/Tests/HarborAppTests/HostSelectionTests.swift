@@ -16,13 +16,26 @@ final class HostSelectionTests: XCTestCase {
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1000,height:700),styleMask:[.borderless],backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false
         let page = HostsPage(frame:window.contentView!.bounds); window.contentView = page
-        defer { window.close() }
+        defer { VMenu.close(); window.close() }
         page.devSearch(prefix); page.layoutSubtreeIfNeeded()
         page.setHostSelection([ids[1],ids[0],ids[1],"missing"])
         XCTAssertEqual(page.selectedHostIDs,[ids[1],ids[0]])
         let menu = page.hostContextEntries(for:ids[1])
         XCTAssertEqual(menu.filter { !$0.sep }.count,6)
         XCTAssertTrue(menu.contains { $0.icon == "cols" && $0.enabled })
+        func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
+        let card = try XCTUnwrap(all(page).compactMap { $0 as? HostCard }.first { $0.host?.id == ids[1] })
+        let location = card.convert(NSPoint(x:card.bounds.midX,y:card.bounds.midY),to:nil)
+        let context = try XCTUnwrap(NSEvent.mouseEvent(with:.rightMouseDown,location:location,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1))
+        page.hostGesture.handle(context)
+        XCTAssertFalse(all(page).compactMap { $0 as? HostCard }.contains { $0.contextActive })
+        VMenu.close()
+        page.setHostSelection([]); page.hostGesture.handle(context)
+        XCTAssertTrue(card.contextActive)
+        let panel = try XCTUnwrap(page.subviews.compactMap { $0 as? VMenuPanel }.first)
+        XCTAssertEqual(panel.frame.maxY,page.convert(card.bounds,from:card).minY+5,accuracy:0.5)
+        VMenu.close(); XCTAssertFalse(card.contextActive)
+        page.setHostSelection([ids[1],ids[0]])
         page.devMode(list:true); XCTAssertEqual(page.selectedHostIDs,[ids[1],ids[0]])
         page.devSearch(prefix+"1"); XCTAssertEqual(page.selectedHostIDs,[ids[1]])
         XCTAssertFalse(menu[1].validate?() ?? true)
