@@ -4,7 +4,8 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class WatchDialogStateTests: AppControllerTestCase {
+final class WatchDialogStateTests: XCTestCase {
+    override func setUp() { _ = NSApplication.shared }
     private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
     private func control<T: NSView>(_ id: String, in view: NSView, as type: T.Type) throws -> T {
         try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == id } as? T)
@@ -15,13 +16,14 @@ final class WatchDialogStateTests: AppControllerTestCase {
         parent.isReleasedWhenClosed = false
         let leaf = TermTab(title: "Watch state fixture", view: parent.contentView!)
         WatchDialog.present(leaf: leaf)
-        return (parent, leaf, try XCTUnwrap(parent.attachedSheet?.contentView as? HModal))
+        return (parent, leaf, try XCTUnwrap(NSApp.windows.first { $0.sheetParent === parent }?.contentView as? HModal))
     }
     private func close(_ parent: NSWindow, _ modal: HModal) {
-        if let child = modal.window?.attachedSheet?.contentView as? HModal { child.dismiss(false) }
+        if let child = NSApp.windows.first { $0.sheetParent === modal.window }?.contentView as? HModal { child.dismiss(false) }
         modal.dismiss(false); parent.close()
     }
     func testSSHMonitorUsesHostIdentityAfterTheTerminalTitleChanges() throws {
+        try XCTSkipUnless(Bundle.main.bundleURL.pathExtension == "app", "Requires an application host for SSH notifications")
         var host = HostRec(id:""); host.name="Monitored host"; host.address="192.0.2.10"
         let object = try XCTUnwrap(HostStore().apply(host))
         let id = String(cString:hb_obj_id(object)); defer { Vault.shared.delete(id) }
@@ -30,7 +32,7 @@ final class WatchDialogStateTests: AppControllerTestCase {
         parent.isReleasedWhenClosed=false; parent.contentView=leaf.view
         leaf.title="vim /tmp/task"
         WatchDialog.present(leaf:leaf)
-        let modal = try XCTUnwrap(parent.attachedSheet?.contentView as? HModal)
+        let modal = try XCTUnwrap(NSApp.windows.first { $0.sheetParent === parent }?.contentView as? HModal)
         defer { leaf.kill(); close(parent,modal) }
         let title = try XCTUnwrap(descendants(modal.headRow).compactMap { $0 as? NSTextField }.first)
         XCTAssertEqual(title.stringValue,L("会话监控 · ")+host.name)
@@ -72,7 +74,7 @@ final class WatchDialogStateTests: AppControllerTestCase {
         XCTAssertFalse(error.isHidden); XCTAssertTrue(error.stringValue.contains("2"))
         XCTAssertEqual(WatchSettings.strv("watch_rules"), saved)
         try control("watch-tester", in: modal, as: HBtn.self).performClick(nil)
-        let tester = try XCTUnwrap(modal.window?.attachedSheet?.contentView as? HModal)
+        let tester = try XCTUnwrap(NSApp.windows.first { $0.sheetParent === modal.window }?.contentView as? HModal)
         let sample = try control("watch-test-text", in: tester, as: NSTextView.self)
         sample.string = "HARBOR_DONE"
         try control("watch-test-run", in: tester, as: HBtn.self).performClick(nil)
@@ -88,7 +90,7 @@ final class WatchDialogStateTests: AppControllerTestCase {
             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
         XCTAssertFalse(window.performKeyEquivalent(with: enter))
         text.keyDown(with: enter); XCTAssertTrue(text.string.hasSuffix("\n"))
-        XCTAssertTrue(parent.attachedSheet === window)
+        XCTAssertTrue(window.sheetParent === parent)
     }
     func testPrivacyAndDNDApplyWithoutChangingOtherSettingsAndFlushOnClose() throws {
         let oldFocus = WatchSettings.bool_("watch_focus_dnd", true)
@@ -118,8 +120,8 @@ final class WatchDialogStateTests: AppControllerTestCase {
         let old = WatchSettings.strv("watch_rules"); defer { WatchSettings.save("watch_rules", strv: old) }
         WatchSettings.save("watch_rules", strv: ["ok: ^HARBOR_DONE$", "!bad: ^HARBOR_FAILED$"])
         let (parent, leaf, watch) = try open(); defer { close(parent, watch) }
-        WatchTester.present(leaf: leaf, signals: WatchCtl.SIG_RULES)
-        let modal = try XCTUnwrap(watch.window?.attachedSheet?.contentView as? HModal)
+        WatchTester.present(leaf: leaf, signals: WatchCtl.SIG_RULES, in: watch.window)
+        let modal = try XCTUnwrap(NSApp.windows.first { $0.sheetParent === watch.window }?.contentView as? HModal)
         let text = try control("watch-test-text", in: modal, as: NSTextView.self)
         let result = try control("watch-test-result", in: modal, as: NSTextField.self)
         let button = try control("watch-test-run", in: modal, as: HBtn.self)
@@ -152,6 +154,6 @@ final class WatchDialogStateTests: AppControllerTestCase {
         XCTAssertTrue(result.stringValue.contains(longLine))
         XCTAssertGreaterThan(result.frame.height, 28)
         XCTAssertTrue(modal.bounds.contains(modal.foot.frame))
-        modal.cancelOperation(nil); XCTAssertTrue(parent.attachedSheet === watch.window)
+        modal.cancelOperation(nil); XCTAssertTrue(watch.window?.sheetParent === parent)
     }
 }
