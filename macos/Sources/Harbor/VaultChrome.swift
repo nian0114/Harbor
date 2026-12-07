@@ -160,12 +160,19 @@ struct VMenuEntry {
     var fire: (() -> Void)?
     init(_ title: String, red: Bool = false, enabled: Bool = true,
          icon: String? = nil, shortcut: String? = nil, checked: Bool = false,
-         badge: String? = nil, header: Bool = false, validate: (() -> Bool)? = nil,
+         badge: String? = nil, header: Bool = false,
          fire: (() -> Void)? = nil) {
         self.icon = icon; self.shortcut = shortcut; self.checked = checked
-        self.badge = badge; self.header = header; self.validate = validate
+        self.badge = badge; self.header = header
         self.title = title; self.red = red
         self.enabled = enabled; self.fire = fire
+    }
+    init(_ title: String, red: Bool = false, enabled: Bool = true,
+         icon: String? = nil, shortcut: String? = nil, checked: Bool = false,
+         badge: String? = nil, header: Bool = false, validate: @escaping () -> Bool,
+         fire: (() -> Void)? = nil) {
+        self.init(title,red:red,enabled:enabled,icon:icon,shortcut:shortcut,checked:checked,badge:badge,header:header,fire:fire)
+        self.validate = validate
     }
     static var separator: VMenuEntry {
         var e = VMenuEntry(""); e.sep = true; e.enabled = false

@@ -7804,3 +7804,15 @@ msgstr "Width (px)"
 
 msgid "高度 (px)"
 msgstr "Height (px)"
+
+msgid "置顶"
+msgstr "Pinned"
+
+msgid "自动隐藏"
+msgstr "Auto hide"
+
+msgid "悬浮条已置顶，点击自动隐藏"
+msgstr "Toolbar pinned; click to auto hide"
+
+msgid "自动隐藏，鼠标移至顶部唤出；点击置顶"
+msgstr "Auto hide; move to the top to reveal, or click to pin"

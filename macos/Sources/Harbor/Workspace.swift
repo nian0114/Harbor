@@ -263,7 +263,7 @@ final class WorkspacePaneView: NSView {
 /// fg t-title，radius 7，padding 5x11；on=绿、share-on=蓝；sm=pane-head
 /// 的 padding 2x8）。颜色随终端主题（light 主题 on 态换浅绿）。
 final class TBtn: NSButton {
-    enum Mode { case plain, on, share, fullscreenExit }
+    enum Mode { case plain, on, share, fullscreenExit, pinned }
     var mode: Mode = .plain { didSet { if mode != oldValue { restyle() } } }
     var seamless = false { didSet { restyle() } }
     var inheritedForeground: Theme.RGBA? { didSet { if inheritedForeground != oldValue { restyle() } } }
@@ -366,6 +366,11 @@ final class TBtn: NSButton {
                     mix(over: theme.border, amount: 0.38))
         case .share:
             return (theme.ansi[4].withAlpha(0.14),theme.ansi[4],theme.ansi[4].withAlpha(0.3))
+        case .pinned:
+            let accent = Theme.blue, base = Theme.RGBA(0x0d1426), alpha = 0.24+0.6*0.76
+            let bg = Theme.RGBA(r:(accent.r*0.24+base.r*0.6*0.76)/alpha,
+                g:(accent.g*0.24+base.g*0.6*0.76)/alpha,b:(accent.b*0.24+base.b*0.6*0.76)/alpha,a:alpha)
+            return (bg,.init(0xcbe6ff),accent.withAlpha(0.52))
         case .fullscreenExit:
             return (.init(0xe5484d,hovering ? 0.3 : 0.18),.init(0xff9c9f),.init(0xe5484d,0.42))
         case .plain:

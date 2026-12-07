@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import HarborKit
 @testable import Harbor
 
 final class RemoteOverlayTests: XCTestCase {
@@ -19,14 +20,27 @@ final class RemoteOverlayTests: XCTestCase {
         }
         toolbar.detachContent(); XCTAssertNil(toolbar.scroll.documentView)
     }
-    func testBadgeTruncatesWithinTheLocalViewportAndPassesClicksThrough() {
-        let badge = RdStatusBadge()
-        badge.fit(in:NSRect(x:0,y:0,width:320,height:200),text:String(repeating:"1920×1080 ",count:40))
-        badge.layoutSubtreeIfNeeded()
-        XCTAssertEqual(badge.frame.maxX,308)
-        XCTAssertEqual(badge.frame.maxY,190)
-        XCTAssertGreaterThanOrEqual(badge.frame.minX,12)
-        XCTAssertNil(badge.hitTest(NSPoint(x:badge.bounds.midX,y:badge.bounds.midY)))
-        XCTAssertEqual(badge.label.toolTip,badge.label.stringValue)
+    func testAutohideRetainsContentAndProtectsAnOpenMenu() {
+        let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
+        defer { ViewEntrance.devReduceMotion = previous }
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:900,height:600),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let content = NSView()
+        let floating = RdFloatingToolbar(content:content)
+        window.contentView!.addSubview(floating); floating.fit(in:window.contentView!.bounds,preferredWidth:600)
+        floating.setPinned(false); XCTAssertTrue(floating.isHidden)
+        floating.handlePointer(y:16,overBar:false); XCTAssertFalse(floating.isHidden)
+        floating.fit(in:window.contentView!.bounds,preferredWidth:620)
+        XCTAssertFalse(floating.isHidden); XCTAssertTrue(floating.scroll.documentView === content)
+        floating.setLocked(true); floating.handlePointer(y:400,overBar:false)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.30)); XCTAssertFalse(floating.isHidden)
+        floating.setLocked(false)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.30)); XCTAssertTrue(floating.isHidden)
+        XCTAssertNil(floating.hitTest(.zero))
+        floating.handlePointer(y:8,overBar:false); XCTAssertFalse(floating.isHidden)
+        floating.handlePointer(y:400,overBar:false); floating.detachContent()
+        RunLoop.current.run(until:Date().addingTimeInterval(0.30))
+        XCTAssertNil(floating.scroll.documentView)
+        XCTAssertFalse(window.contentView!.subviews.contains { $0.accessibilityIdentifier() == "rd-fullscreen-notch" })
     }
 }

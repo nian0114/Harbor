@@ -29,7 +29,7 @@ final class RemoteDesktopSettingsTests: XCTestCase {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         for policy in RemoteDesktopSettings.Clipboard.allCases {
             var value = RemoteDesktopSettings(); value.resolution = "custom"; value.customWidth = 1921; value.customHeight = 1081
-            value.colorDepth = 16; value.audio = false; value.clipboard = policy
+            value.colorDepth = 16; value.audio = false; value.clipboard = policy; value.toolbarPinned = false
             value.write(object); XCTAssertEqual(RemoteDesktopSettings.read(object),value)
             XCTAssertEqual(value.dimensions(width:1,height:1).0,1921)
         }
