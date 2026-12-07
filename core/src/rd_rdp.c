@@ -87,8 +87,10 @@ typedef struct {
     unsigned prev_buttons;
     bool prompt_used;
     bool connected;
+    bool force_32;
     char sec_desc[64];
     char fp[128];            /* 最近看到的指纹 */
+    char accepted_fp[128];   /* trust only the same certificate during fallback */
     hb_rd_err last_err;
     char last_det[512];
 } rd_rdp;
@@ -150,8 +152,16 @@ static bool cert_prompt(hb_rd *rd, int changed, const char *fp,
                         const char *subj, const char *issuer, const char *host)
 {
     rd_rdp *be = bep(rd);
+    if (*be->accepted_fp) {
+        if (strcmp(be->accepted_fp, fp) == 0)
+            return true;
+        /* A format retry must not silently change the authenticated peer. */
+        rd->closing = true;
+        return false;
+    }
     if (rd->o.cert_fp && strcmp(rd->o.cert_fp, fp) == 0) {
         snprintf(be->fp, sizeof be->fp, "%s", fp);
+        snprintf(be->accepted_fp, sizeof be->accepted_fp, "%s", fp);
         return true; /* 与受信指纹一致：直接接受（本次会话） */
     }
     /* Harbor 以 vault 指纹为准：已存指纹且不符即"证书变更"，
@@ -169,6 +179,8 @@ static bool cert_prompt(hb_rd *rd, int changed, const char *fp,
                        .text2 = sum };
     hb__rd_push(rd, &ev);
     bool acc = hb__rd_wait_cert(rd);
+    if (acc)
+        snprintf(be->accepted_fp, sizeof be->accepted_fp, "%s", fp);
     if (!acc)
         rd->closing = true; /* 拒绝 → 断开并走 CANCELLED/CERT_REJECTED 映射 */
     return acc;
@@ -262,10 +274,13 @@ static BOOL rdp_authenticate(freerdp *instance, char **username, char **password
     *username = _strdup(u ? u : "");
     *password = _strdup(p ? p : "");
     *domain = _strdup(d ? d : "");
-    free(u);
-    free(d);
-    if (p)
-        sodium_free(p);
+    /* Retain the prompted credentials only until a successful PostConnect,
+     * so a graphics-format fallback does not ask for credentials again. */
+    free((char *)rd->o.user);
+    free((char *)rd->o.domain);
+    rd->o.user = u;
+    rd->o.domain = d;
+    rd->password = p;
     return TRUE;
 }
 
@@ -398,6 +413,8 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
             return;
         }
         be->gfx = event->pInterface;
+        /* GFX surfaces are 32-bit, independently of legacy bitmap depth. */
+        hb__rd_color_depth(rd, 32);
     }
 }
 
@@ -524,8 +541,9 @@ static BOOL rdp_pre_connect(freerdp *instance)
     freerdp_settings_set_bool(s, FreeRDP_FastPathInput, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_FrameMarkerCommandEnabled, TRUE);
 
-    /* GFX requires 32bpp even when the low-bandwidth preset requests 16bpp. */
-    if (freerdp_settings_get_bool(s, FreeRDP_SupportGraphicsPipeline))
+    /* Advertising GFX does not select it. Keep the requested legacy bitmap
+     * depth until the server negotiates another format or opens GFX. */
+    if (bep(rd)->force_32 || !rd->o.color_depth)
         freerdp_settings_set_uint32(s, FreeRDP_ColorDepth, 32);
     PubSub_SubscribeChannelConnected(context->pubSub, rdp_channel_connected);
     PubSub_SubscribeChannelDisconnected(context->pubSub, rdp_channel_disconnected);
@@ -543,6 +561,8 @@ static BOOL rdp_post_connect(freerdp *instance)
     context->update->EndPaint = rdp_end_paint;
     context->update->DesktopResize = rdp_desktop_resize;
     be->connected = true;
+    hb__rd_color_depth(rd, be->gfx ? 32 :
+        (int)freerdp_settings_get_uint32(context->settings, FreeRDP_ColorDepth));
     snprintf(be->sec_desc, sizeof be->sec_desc, "NLA · TLS");
     hb__rd_connected(rd, context->gdi->width, context->gdi->height,
                      rd->o.tls_hostname ? rd->o.tls_hostname : rd->o.host,
@@ -811,19 +831,36 @@ void hb__rd_rdp_abort(hb_rd *rd)
     pthread_mutex_unlock(&be->mu);
 }
 
-void hb__rd_rdp_run(hb_rd *rd)
+/* Retry only a trusted server's failed graphics/transport negotiation, once.
+ * Authentication, TLS, certificate rejection and cancellation never retry. */
+static bool rdp_can_retry_depth(hb_rd *rd)
 {
-    rd_rdp *be = calloc(1, sizeof *be);
-    be->rd = rd;
-    rd->be = be;
-    pthread_mutex_init(&be->mu, NULL);
-    pthread_mutex_init(&be->clip_mu, NULL);
+    rd_rdp *be = bep(rd);
+    if (be->force_32 || be->connected || hb__rd_closing(rd) ||
+        !*be->accepted_fp || !rd->password ||
+        (rd->o.color_depth != 8 && rd->o.color_depth != 16 && rd->o.color_depth != 24))
+        return false;
+    switch (freerdp_get_last_error(be->ctx)) {
+    case FREERDP_ERROR_SUCCESS:
+    case FREERDP_ERROR_CONNECT_FAILED:
+    case FREERDP_ERROR_CONNECT_UNDEFINED:
+    case FREERDP_ERROR_CONNECT_TRANSPORT_FAILED:
+    case FREERDP_ERROR_MCS_CONNECT_INITIAL_ERROR:
+    case MAKE_FREERDP_ERROR(ERRINFO, ERRINFO_GRAPHICS_MODE_NOT_SUPPORTED):
+    case MAKE_FREERDP_ERROR(ERRINFO, ERRINFO_GRAPHICS_SUBSYSTEM_FAILED):
+    case MAKE_FREERDP_ERROR(ERRINFO, ERRINFO_BAD_CAPABILITIES):
+        return true;
+    default:
+        return false;
+    }
+}
 
-    /* 压住 FreeRDP/WinPR 默认日志噪声（不记口令） */
-    static pthread_once_t log_once = PTHREAD_ONCE_INIT;
-    pthread_once(&log_once, rdp_init_log);
-
-    hb__rd_stage(rd, HB_RD_STAGE_TRANSPORT, HB_TR("正在连接…"));
+static bool rdp_run_attempt(hb_rd *rd, bool force_32)
+{
+    rd_rdp *be = bep(rd);
+    be->force_32 = force_32;
+    be->connected = false;
+    bool retry = false;
 
     RDP_CLIENT_ENTRY_POINTS ep = { 0 };
     ep.Size = sizeof ep;
@@ -840,10 +877,12 @@ void hb__rd_rdp_run(hb_rd *rd)
     rdpContext *context = freerdp_client_context_new(&ep);
     if (!context) {
         hb__rd_error(rd, HB_RD_ERR_PROTOCOL, HB_TR("无法创建 FreeRDP 上下文"), NULL);
-        return;
+        return false;
     }
     rdp_map_put(context, rd);
+    pthread_mutex_lock(&be->mu);
     be->ctx = context;
+    pthread_mutex_unlock(&be->mu);
     be->instance = context->instance;
 
     rdpSettings *s = context->settings;
@@ -866,8 +905,8 @@ void hb__rd_rdp_run(hb_rd *rd)
     freerdp_settings_set_bool(s, FreeRDP_RedirectClipboard, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_SupportDisplayControl, TRUE);
     /* Keep GFX available at every requested depth: GNOME Remote Desktop rejects
-     * clients without it. PreConnect uses the required 32bpp wire format;
-     * lower color-depth preferences must not disable server compatibility.
+     * clients without it. Legacy bitmap depth is negotiated independently;
+     * servers requiring 32bpp can select it or use the bounded fallback.
      * The bundled SDK decodes RemoteFX Progressive, but not H.264. */
     freerdp_settings_set_bool(s, FreeRDP_SupportGraphicsPipeline, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_GfxProgressive, TRUE);
@@ -894,8 +933,14 @@ void hb__rd_rdp_run(hb_rd *rd)
 
     HANDLE wake = CreateFileDescriptorEventA(NULL, FALSE, FALSE,
                                              rd->cmd_r, WINPR_FD_READ);
+    if (hb__rd_closing(rd))
+        goto out;
     int r = freerdp_client_start(context);
     if (r != 0 || !be->connected) {
+        if (rdp_can_retry_depth(rd)) {
+            retry = true;
+            goto out;
+        }
         char det[512] = { 0 };
         hb_rd_err err;
         if (*be->fp && rd->closing)
@@ -963,6 +1008,29 @@ out:
     pthread_mutex_unlock(&be->mu);
     rdp_map_del(context);
     freerdp_client_context_free(context);
+    return retry;
+}
+
+void hb__rd_rdp_run(hb_rd *rd)
+{
+    rd_rdp *be = calloc(1, sizeof *be);
+    if (!be) {
+        hb__rd_error(rd, HB_RD_ERR_PROTOCOL, HB_TR("无法创建 FreeRDP 上下文"), NULL);
+        return;
+    }
+    be->rd = rd;
+    rd->be = be;
+    pthread_mutex_init(&be->mu, NULL);
+    pthread_mutex_init(&be->clip_mu, NULL);
+
+    static pthread_once_t log_once = PTHREAD_ONCE_INIT;
+    pthread_once(&log_once, rdp_init_log);
+    hb__rd_stage(rd, HB_RD_STAGE_TRANSPORT, HB_TR("正在连接…"));
+    if (rdp_run_attempt(rd, false) && !hb__rd_closing(rd)) {
+        hb__rd_stage(rd, HB_RD_STAGE_TRANSPORT,
+                     HB_TR("低色深协商失败，正在尝试 32-bit…"));
+        rdp_run_attempt(rd, true);
+    }
 }
 
 void hb__rd_rdp_destroy(hb_rd *rd)

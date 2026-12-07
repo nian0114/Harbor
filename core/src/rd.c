@@ -157,6 +157,13 @@ void hb__rd_connected(hb_rd *rd, int w, int h, const char *name, const char *sec
     hb__rd_push(rd, &ev);
 }
 
+void hb__rd_color_depth(hb_rd *rd, int actual)
+{
+    hb_rd_event ev = { .type = HB_RD_EV_COLOR_DEPTH,
+                       .code = actual, .x = rd->o.color_depth };
+    hb__rd_push(rd, &ev);
+}
+
 void hb__rd_resize(hb_rd *rd, int w, int h)
 {
     hb_rd_event ev = { .type = HB_RD_EV_RESIZE, .w = w, .h = h };

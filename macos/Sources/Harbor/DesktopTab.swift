@@ -429,6 +429,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var viewOnly = false, passthrough = false
     private var origSize = false
     private(set) var remoteSettings = RemoteDesktopSettings()
+    private(set) var negotiatedColorDepth: Int?
     private var settingsLoaded = false
     private(set) var popoutWindow: RemoteDesktopWindow?
     private weak var popoutOwner: MainWindow?
@@ -700,6 +701,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private func startAttempt(_ isReconn: Bool) {
         dlogFinish(connected ? "ok" : "cancelled", nil)
         connected = false
+        negotiatedColorDepth = nil
+        refreshRemoteControls()
         gen += 1
         forceCloseOwnAlert()
         if !isReconn { stageLines = "" }
@@ -749,6 +752,9 @@ final class DesktopTab: TermTab, ConnDelegate {
             connectionLog?.connected()
             statusDot = Theme.dotOk
             if onboarding == nil { view.window?.makeFirstResponder(canvas) }
+        case HB_RD_EV_COLOR_DEPTH:
+            negotiatedColorDepth = Int(ev.code)
+            refreshRemoteControls()
         case HB_RD_EV_RESIZE:
             canvas?.setSize(Int(ev.w), Int(ev.h))
             layoutCanvas()
@@ -1492,7 +1498,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         frameSurface.isHidden = r.w <= 0 || r.h <= 0
         frameSurface.needsLayout = true
         remoteStatusBadge.isHidden = !connected || canvas.fbW < 1 || canvas.fbH < 1
-        let size = String(format:L("%d×%d · 请求 %d-bit"),canvas.fbW,canvas.fbH,remoteSettings.colorDepth)
+        let size = String(format:L("%d×%d"),canvas.fbW,canvas.fbH)+" · "+remoteSettings.colorDepthStatus(actual:negotiatedColorDepth)
         let audio = proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音开") : L("静音")
         remoteStatusBadge.fit(in:canvasWrap.bounds,text:size+" · "+audio+" · "+L("剪贴板")+" "+remoteSettings.clipboard.short)
         refreshPopoutPlaceholder()
@@ -1516,6 +1522,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         let o: [String: Any] = [
             "proto": proto, "connected": connected,
             "resolution": remoteSettings.resolution, "colorDepth": remoteSettings.colorDepth,
+            "negotiatedColorDepth": negotiatedColorDepth ?? 0,
             "audioBytes": rd?.rd.map { hb_rd_audio_bytes($0) } ?? 0,
             "audio": remoteSettings.audio, "clipboard": remoteSettings.clipboard.rawValue,
             "popout": popoutWindow != nil, "session": rd?.rd.map { String(describing:$0) } ?? "",
@@ -1625,7 +1632,8 @@ extension DesktopTab {
     }
     private func refreshRemoteControls() {
         resolutionButton.setContent(remoteSettings.resolution == "auto" ? L("窗口最大") : remoteSettings.resolution == "custom" ? "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" : remoteSettings.resolution.replacingOccurrences(of:"x",with:"×"),icon:"monitor")
-        depthButton.setContent("\(remoteSettings.colorDepth)-bit")
+        depthButton.setContent("\(negotiatedColorDepth ?? remoteSettings.colorDepth)-bit")
+        depthButton.toolTip = remoteSettings.colorDepthStatus(actual:negotiatedColorDepth)
         audioButton.setContent(proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音") : L("静音"),icon:remoteSettings.audio && proto == "rdp" ? "volume" : "volumeOff")
         audioButton.isEnabled = proto == "rdp"; audioButton.mode = remoteSettings.audio && proto == "rdp" ? .on : .plain
         audioButton.toolTip = proto == "vnc" ? L("VNC 不支持音频转发") : L("声音转发")

@@ -73,6 +73,10 @@ test_rd = executable('test_rd', 'test_rd.c', 'sshd_fixture.c',
     dependencies: [harbor_core_dep, dependency('libvncserver')],
 )
 test('rd', test_rd, timeout: 240)
+test_rd_rdp = executable('test_rd_rdp', 'test_rd_rdp.c',
+    dependencies: harbor_core_dep,
+)
+test('rd-rdp', test_rd_rdp, timeout: 120)
 if host_machine.system() == 'darwin'
     test_rd_audio = executable('test_rd_audio', 'test_rd_audio.c',
         include_directories: include_directories('../src'),

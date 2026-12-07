@@ -30,6 +30,11 @@ public struct RemoteDesktopSettings: Equatable {
     public var resolutionLabel: String {
         resolution == "auto" ? L("自适应（当前窗口最大）") : resolution == "custom" ? L("自定义分辨率") : resolution.replacingOccurrences(of:"x",with:" × ")
     }
+    public func colorDepthStatus(actual: Int?) -> String {
+        guard let actual, actual > 0 else { return String(format:L("请求 %d-bit"),colorDepth) }
+        if actual == colorDepth { return String(format:L("实际 %d-bit"),actual) }
+        return String(format:L("实际 %d-bit（请求 %d-bit）"),actual,colorDepth)
+    }
     public func dimensions(width: Int, height: Int) -> (Int,Int) {
         if resolution == "auto" { return (max(200,min(5120,width)) & ~1,max(200,min(2880,height)) & ~1) }
         if resolution == "custom" { return (customWidth,customHeight) }
