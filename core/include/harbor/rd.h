@@ -62,6 +62,7 @@ typedef enum {
                             worker 阻塞等待 hb_rd_prompt_reply */
     HB_RD_EV_ERROR,      /* code = hb_rd_err；text = 中文可读信息；text2 = 技术细节 */
     HB_RD_EV_EXIT,       /* worker 线程已退出（hb_rd_free 前的最后事件） */
+    HB_RD_EV_COLOR_DEPTH, /* code = actual negotiated depth; x = requested depth */
 } hb_rd_event_type;
 
 typedef struct {

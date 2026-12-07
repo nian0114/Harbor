@@ -42,6 +42,7 @@ final class RdpGraphicsIntegrationTests: XCTestCase {
             let session = try XCTUnwrap(rd)
             defer { hb_rd_free(session) }
             var connected = false, decoded = false, exited = false
+            var actualDepth = 0
             var reportedSize: (Int32, Int32)?
             var failure: String?
             let deadline = ProcessInfo.processInfo.systemUptime + 20
@@ -52,6 +53,7 @@ final class RdpGraphicsIntegrationTests: XCTestCase {
                 while hb_rd_next_event(session, &event) {
                     switch event.type {
                     case HB_RD_EV_CONNECTED: connected = true
+                    case HB_RD_EV_COLOR_DEPTH: actualDepth = Int(event.code)
                     case HB_RD_EV_RESIZE: reportedSize = (event.w, event.h)
                     case HB_RD_EV_CERT:
                         hb_rd_cert_reply(session, false); failure = "Server did not match the explicit certificate pin"
@@ -97,6 +99,7 @@ final class RdpGraphicsIntegrationTests: XCTestCase {
             }
             XCTAssertNil(failure, failure ?? "")
             XCTAssertTrue(connected, "The pinned GFX server must authenticate")
+            XCTAssertEqual(actualDepth, 32, "A GFX-only server must report its actual 32-bit format")
             XCTAssertTrue(decoded, "CONNECTED alone must not count as a working graphics pipeline")
             XCTAssertTrue(exited, "GFX channels must shut down before the next connection")
         }

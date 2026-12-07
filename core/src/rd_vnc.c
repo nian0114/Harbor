@@ -379,6 +379,7 @@ void hb__rd_vnc_run(hb_rd *rd)
     pthread_mutex_unlock(&be->mu);
 
     be->connected = true;
+    hb__rd_color_depth(rd, cl->format.depth);
     const char *sec = rd->o.quality == HB_RD_Q_HIGH   ? "VncAuth · ZRLE"
                       : rd->o.quality == HB_RD_Q_FAST ? "VncAuth · Tight"
                                                       : "VncAuth · Tight+ZRLE";

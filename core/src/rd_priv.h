@@ -88,6 +88,7 @@ void hb__rd_push(hb_rd *rd, const hb_rd_event *ev);   /* 拷贝 ev（指针字�
 void hb__rd_push_owned(hb_rd *rd, hb_rd_event *ev);   /* 接管 ev 内 malloc 字段 */
 void hb__rd_error(hb_rd *rd, hb_rd_err code, const char *cn, const char *detail);
 void hb__rd_connected(hb_rd *rd, int w, int h, const char *name, const char *sec);
+void hb__rd_color_depth(hb_rd *rd, int actual);
 void hb__rd_resize(hb_rd *rd, int w, int h);
 void hb__rd_frame(hb_rd *rd, int x, int y, int w, int h); /* 合并损坏 + 至多一条 */
 void hb__rd_clipboard(hb_rd *rd, const char *utf8);

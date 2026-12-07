@@ -7694,3 +7694,23 @@ msgstr "The key does not exist or has been deleted"
 #: macos/Sources/Harbor/KeychainPage.swift
 msgid "保存密钥失败，请重试。"
 msgstr "Could not save the key. Please try again."
+
+#: core/src/rd_rdp.c
+msgid "低色深协商失败，正在尝试 32-bit…"
+msgstr "Low color-depth negotiation failed; trying 32-bit…"
+
+#: macos/Sources/Harbor/DesktopTab.swift
+msgid "%d×%d"
+msgstr "%d×%d"
+
+#: macos/Sources/HarborKit/RemoteDesktopSettings.swift
+msgid "请求 %d-bit"
+msgstr "Requested %d-bit"
+
+#: macos/Sources/HarborKit/RemoteDesktopSettings.swift
+msgid "实际 %d-bit"
+msgstr "Actual %d-bit"
+
+#: macos/Sources/HarborKit/RemoteDesktopSettings.swift
+msgid "实际 %d-bit（请求 %d-bit）"
+msgstr "Actual %d-bit (requested %d-bit)"

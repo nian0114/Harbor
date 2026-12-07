@@ -3,6 +3,20 @@ import CHarbor
 @testable import HarborKit
 
 final class RemoteDesktopSettingsTests: XCTestCase {
+    func testNegotiatedColorDepthKeepsTheRequestedPreference() {
+        let saved = (Lang.appliedChoice, Lang.activeCode, Lang.table)
+        Lang.apply("zh_CN")
+        let translations = [L("请求 %d-bit"): "Requested %d-bit",
+                            L("实际 %d-bit"): "Actual %d-bit",
+                            L("实际 %d-bit（请求 %d-bit）"): "Actual %d-bit (requested %d-bit)"]
+        Lang.apply("en", enTable:translations)
+        defer { Lang.apply(saved.0.rawValue, preferredLanguages:[saved.1], enTable:saved.2) }
+        var settings = RemoteDesktopSettings(); settings.colorDepth = 16
+        XCTAssertEqual(settings.colorDepthStatus(actual:nil), "Requested 16-bit")
+        XCTAssertEqual(settings.colorDepthStatus(actual:16), "Actual 16-bit")
+        XCTAssertEqual(settings.colorDepthStatus(actual:32), "Actual 32-bit (requested 16-bit)")
+        XCTAssertEqual(settings.colorDepth, 16)
+    }
     func testLegacyDefaultsAndInvalidSyncedValuesRemainSafe() throws {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         XCTAssertEqual(RemoteDesktopSettings.read(object),RemoteDesktopSettings())
