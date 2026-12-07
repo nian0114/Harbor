@@ -4,7 +4,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class RemoteSettingsFeedbackTests: XCTestCase {
+final class RemoteSettingsFeedbackTests: AppControllerTestCase {
     private func all(_ v:NSView)->[NSView] { [v]+v.subviews.flatMap(all) }
     private func settle() { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.35)) }
     func testSavingDefaultsClearsSheetUpdateAndShowsReceiptInOwnerWindow() throws {
