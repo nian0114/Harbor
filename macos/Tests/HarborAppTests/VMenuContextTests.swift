@@ -15,10 +15,12 @@ final class VMenuContextTests: XCTestCase {
         VMenu.show(anchor:anchor,entries:[VMenuEntry("Fixture",icon:"copy",shortcut:"⌘D",validate:{ false },fire:{ fired += 1 })],style:.titlebar,onClose:{ closed += 1 })
         let menu = try XCTUnwrap(window.contentView?.subviews.compactMap { $0 as? VMenuPanel }.first)
         XCTAssertGreaterThanOrEqual(menu.frame.width,216)
+        let tint = try XCTUnwrap(descendants(menu).first { $0.accessibilityIdentifier() == "vmenu-tint" })
         for skin in AppTheme.all {
             Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
             XCTAssertEqual(menu.layer?.borderColor,skin.color("tab-menu-border").color.cgColor)
             XCTAssertEqual(menu.layer?.backgroundColor,skin.color("tab-menu-bg").color.cgColor)
+            XCTAssertEqual(tint.layer?.backgroundColor,skin.color("tab-menu-bg").color.cgColor)
             XCTAssertEqual(menu.shadow?.shadowColor,skin.color("tab-menu-shadow-color").color)
             let expected:CGFloat = skin.id == "nordic-mist" ? 21 : ["harbor-light","warm-sand"].contains(skin.id) ? 23 : 26
             XCTAssertEqual(menu.shadow?.shadowBlurRadius,expected)
