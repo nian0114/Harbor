@@ -19,11 +19,13 @@ let package = Package(
         // （scripts/build-macos-app.sh 调用；纯 AppKit，不链 core）。
         .executableTarget(name: "IconGen",
                           path: "Sources/IconGen"),
+        .target(name: "HarborFrameTestSupport", dependencies:["CHarbor"],
+                path:"Tests/HarborFrameTestSupport"),
         .testTarget(name: "HarborTests",
                     dependencies: ["HarborKit", "CHarbor"],
                     path: "Tests/HarborTests"),
         .testTarget(name: "HarborAppTests",
-                    dependencies: ["Harbor", "CHarbor"],
+                    dependencies: ["Harbor", "CHarbor", "HarborFrameTestSupport"],
                     path: "Tests/HarborAppTests"),
     ]
 )
