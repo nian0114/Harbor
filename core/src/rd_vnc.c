@@ -24,6 +24,8 @@ typedef struct {
     bool cancelled;      /* PROMPT 被取消 → ERROR CANCELLED */
     bool connected;
     bool latin1_warned;
+    uint8_t *converted;
+    size_t converted_size;
 } rd_vnc;
 
 static rd_vnc *beptr(hb_rd *rd) { return rd->be; }
@@ -131,25 +133,36 @@ static rfbBool vnc_malloc_fb(rfbClient *client)
 
 static void vnc_got_update(rfbClient *client, int x, int y, int w, int h)
 {
+    if (client->width <= 0 || client->height <= 0 || x < 0 || y < 0 ||
+        w <= 0 || h <= 0 || w > client->width - x || h > client->height - y)
+        return;
     hb_rd *rd = rfbClientGetClientData(client, (void *)vnc_get_password);
     if (client->format.bitsPerPixel == 32) {
         hb__rd_fb_update(rd, client->frameBuffer, client->width * 4,
                          client->width, client->height, x, y, w, h);
         return;
     }
-    size_t count = (size_t)client->width * client->height;
-    uint8_t *pixels = calloc(count,4);
-    if (!pixels) return;
-    int bpp = client->format.bitsPerPixel / 8;
-    for (size_t i = 0; i < count; i++) {
-        unsigned value = client->frameBuffer[i*bpp];
-        if (bpp == 2) value |= (unsigned)client->frameBuffer[i*bpp+1] << 8;
-        pixels[i*4] = ((value >> client->format.blueShift) & client->format.blueMax)*255/client->format.blueMax;
-        pixels[i*4+1] = ((value >> client->format.greenShift) & client->format.greenMax)*255/client->format.greenMax;
-        pixels[i*4+2] = ((value >> client->format.redShift) & client->format.redMax)*255/client->format.redMax;
+    rd_vnc *be = beptr(rd);
+    size_t size = (size_t)client->width * client->height * 4;
+    if (be->converted_size != size) {
+        uint8_t *pixels = realloc(be->converted, size);
+        if (!pixels) return;
+        be->converted = pixels;
+        be->converted_size = size;
     }
-    hb__rd_fb_update(rd,pixels,client->width*4,client->width,client->height,x,y,w,h);
-    free(pixels);
+    int bpp = client->format.bitsPerPixel / 8;
+    for (int row = y; row < y + h; row++) {
+        for (int col = x; col < x + w; col++) {
+            size_t i = (size_t)row * client->width + col;
+            unsigned value = client->frameBuffer[i*bpp];
+            if (bpp == 2) value |= (unsigned)client->frameBuffer[i*bpp+1] << 8;
+            be->converted[i*4] = ((value >> client->format.blueShift) & client->format.blueMax)*255/client->format.blueMax;
+            be->converted[i*4+1] = ((value >> client->format.greenShift) & client->format.greenMax)*255/client->format.greenMax;
+            be->converted[i*4+2] = ((value >> client->format.redShift) & client->format.redMax)*255/client->format.redMax;
+            be->converted[i*4+3] = 0;
+        }
+    }
+    hb__rd_fb_update(rd,be->converted,client->width*4,client->width,client->height,x,y,w,h);
 }
 
 static void vnc_got_cut(rfbClient *client, const char *text, int len)
@@ -471,6 +484,7 @@ void hb__rd_vnc_destroy(hb_rd *rd)
 {
     rd_vnc *be = beptr(rd);
     pthread_mutex_destroy(&be->mu);
+    free(be->converted);
     free(be);
     rd->be = NULL;
 }

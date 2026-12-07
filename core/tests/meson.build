@@ -82,6 +82,11 @@ test_rd_framebuffer = executable('test_rd_framebuffer', 'test_rd_framebuffer.c',
     dependencies: harbor_core_dep,
 )
 test('rd-framebuffer', test_rd_framebuffer)
+test_rd_vnc_updates = executable('test_rd_vnc_updates', 'test_rd_vnc_updates.c',
+    include_directories: include_directories('../src'),
+    dependencies: harbor_core_dep,
+)
+test('rd-vnc-updates', test_rd_vnc_updates)
 if host_machine.system() == 'darwin'
     test_rd_audio = executable('test_rd_audio', 'test_rd_audio.c',
         include_directories: include_directories('../src'),
