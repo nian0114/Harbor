@@ -6,7 +6,7 @@ import HarborKit
 final class HostEditorWindow: ModalWindow {}
 
 /// 新建/编辑主机表单（对齐 prototype .modal + PRD FR-01/FR-07 全部字段）：
-/// 520px 圆角白底弹窗，顶部标题 + × 关闭；标签在上方、两栏 field-row；
+/// 540px 圆角白底弹窗，顶部标题 + × 关闭；标签在上方、两栏 field-row；
 /// 底部 E2EE hintbox + 取消 / 保存按钮条。
 final class HostForm: NSView, NSTextFieldDelegate {
     var onSave: ((HostRec, String?) -> Void)?   // (rec, password?)
@@ -465,7 +465,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             guard let self else { return }; self.networkExpanded.toggle(); self.rebuild()
         }
         let bodyStart = top+39
-        y = bodyStart+11; buildingNetwork = true
+        y = bodyStart+12; buildingNetwork = true
         if isDesktop { buildDesktopNetwork(); buildAdvancedDesktop() }
         else { buildSshNetwork(); buildAdvanced() }
         buildingNetwork = false
@@ -476,6 +476,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
             child.removeFromSuperview(); child.frame.origin.x -= 23; child.frame.origin.y -= bodyStart
             body.addSubview(child)
         }
+        let line = NSView(frame: NSRect(x: 0, y: 0, width: body.bounds.width, height: 1))
+        line.wantsLayer = true; line.layer?.hbBg = "line-soft"; line.autoresizingMask = [.width]; body.addSubview(line)
         body.setAccessibilityIdentifier("hf-network-body")
         body.isHidden = !networkExpanded; panel.addSubview(body)
         panel.frame = NSRect(x: 22, y: top, width: contentW-44, height: networkExpanded ? 39+body.frame.height : 39)

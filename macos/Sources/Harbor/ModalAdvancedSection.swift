@@ -1,5 +1,6 @@
 import AppKit
 import HarborKit
+import QuartzCore
 
 /// A retained, collapsible body: toggling never replaces its editors or draft.
 final class ModalAdvancedSection: NSView {
@@ -25,10 +26,18 @@ final class ModalAdvancedSection: NSView {
         summary.translatesAutoresizingMaskIntoConstraints = false
         column.addArrangedSubview(summary)
         body.orientation = .vertical; body.alignment = .leading; body.spacing = 11
-        body.edgeInsets = NSEdgeInsets(top: 11, left: 12, bottom: 12, right: 12)
+        body.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         body.wantsLayer = true; body.layer?.hbBg = "card"
         body.translatesAutoresizingMaskIntoConstraints = false
         column.addArrangedSubview(body)
+        let line = NSView(); line.wantsLayer = true; line.layer?.hbBg = "line-soft"
+        line.translatesAutoresizingMaskIntoConstraints = false; body.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.topAnchor.constraint(equalTo: body.topAnchor),
+            line.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: body.trailingAnchor),
+            line.heightAnchor.constraint(equalToConstant: 1),
+        ])
         NSLayoutConstraint.activate([
             column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 1),
             column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -1),
@@ -65,20 +74,54 @@ final class ModalAdvancedSection: NSView {
 
 /// Left-aligned summary with a separate route summary and trailing disclosure.
 final class ModalDisclosureButton: HBtn {
-    var expanded = false { didSet { needsDisplay = true } }
+    var expanded = false {
+        didSet { if oldValue != expanded { updateChevron(animated: true) }; needsDisplay = true }
+    }
     var detail = "" { didSet { needsDisplay = true } }
     private var summaryHovered = false
-    override func draw(_ dirtyRect: NSRect) {
-        let color = Theme.color(summaryHovered ? "text" : "text2")
-        if summaryHovered {
-            Theme.hover.color.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+    private var themeSignature = ""
+    private let chevronLayer = CALayer()
+    private lazy var colorMotion: ControlColorMotion = {
+        let motion = ControlColorMotion(in: self, duration: 0.14)
+        motion.onUpdate = { [weak self] in self?.needsDisplay = true }
+        return motion
+    }()
+    private func refreshColors(animated: Bool) {
+        themeSignature = (Theme.appThemeID ?? "") + String(Theme.isDark)
+        let hover = Theme.hover.color
+        colorMotion.set([summaryHovered ? hover : hover.withAlphaComponent(0),
+            Theme.color(summaryHovered ? "text" : "text2")], animated: animated)
+        needsDisplay = true
+    }
+    private func updateChevron(animated: Bool) {
+        guard let layer else { return }
+        if chevronLayer.superlayer == nil { layer.addSublayer(chevronLayer) }
+        let angle: CGFloat = expanded ? .pi : 0
+        let from = (chevronLayer.presentation()?.value(forKeyPath: "transform.rotation.z") as? CGFloat)
+            ?? (chevronLayer.value(forKeyPath: "transform.rotation.z") as? CGFloat) ?? 0
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        chevronLayer.frame = NSRect(x: bounds.width-25, y: (bounds.height-13)/2, width: 13, height: 13)
+        chevronLayer.contents = hbIcon("chevDown", size: 13,
+            tint: Theme.color(expanded ? "blue" : "text3")).cgImage(forProposedRect: nil, context: nil, hints: nil)
+        chevronLayer.setValue(angle, forKeyPath: "transform.rotation.z")
+        CATransaction.commit()
+        if animated, window?.isVisible == true, !isHiddenOrHasHiddenAncestor, !ViewEntrance.reduceMotion {
+            let motion = CABasicAnimation(keyPath: "transform.rotation.z")
+            motion.fromValue = from; motion.toValue = angle; motion.duration = 0.18
+            motion.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+            chevronLayer.add(motion, forKey: "harbor-modal-disclosure")
         }
+    }
+    override func layout() { super.layout(); updateChevron(animated: false) }
+    override func draw(_ dirtyRect: NSRect) {
+        if colorMotion.colors.count != 2 || themeSignature != (Theme.appThemeID ?? "") + String(Theme.isDark) {
+            refreshColors(animated: false); updateChevron(animated: false)
+        }
+        let colors = colorMotion.colors, color = colors[1]
+        colors[0].setFill(); NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
         let iconRect = NSRect(x: 12, y: (bounds.height-13)/2, width: 13, height: 13)
         if let icon { hbIcon(icon, size: 13, tint: color).draw(in: iconRect) }
         let chevron = NSRect(x: bounds.width-25, y: (bounds.height-13)/2, width: 13, height: 13)
-        hbIcon(expanded ? "chevDown" : "chevron-r", size: 13,
-               tint: Theme.color(expanded ? "blue" : "text3")).draw(in: chevron)
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
         let font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
         let detailWidth: CGFloat = detail.isEmpty || bounds.width < 390 ? 0 : min(110, bounds.width/4)
@@ -91,7 +134,17 @@ final class ModalDisclosureButton: HBtn {
                 .foregroundColor: Theme.text3.color, .paragraphStyle: paragraph])
         }
     }
-    override func mouseEntered(with event: NSEvent) { summaryHovered = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { summaryHovered = false; needsDisplay = true }
-    override func viewDidHide() { super.viewDidHide(); summaryHovered = false }
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled else { return }; summaryHovered = true; refreshColors(animated: true)
+    }
+    override func mouseExited(with event: NSEvent) { summaryHovered = false; refreshColors(animated: true) }
+    override func viewDidHide() {
+        super.viewDidHide(); summaryHovered = false; refreshColors(animated: false)
+        chevronLayer.removeAllAnimations()
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { summaryHovered = false; chevronLayer.removeAllAnimations() }
+        refreshColors(animated: false); updateChevron(animated: false)
+    }
 }

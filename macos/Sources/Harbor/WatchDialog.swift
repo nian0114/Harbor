@@ -90,7 +90,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
                 leaf?.watchOn = on; leaf?.applyWatch(); self?.refreshEye()
             })
         modal.addBody(toggle(L("聚焦本标签页时免打扰"), L("仅更新角标，不弹系统通知"),
-            on: WatchSettings.bool_("watch_focus_dnd", true), id: "watch-focus-dnd") { on in
+            on: WatchSettings.bool_("watch_focus_dnd", true), id: "watch-focus-dnd", primary: true) { on in
                 WatchSettings.save("watch_focus_dnd", bool: on)
             })
         let signals = VFlippedStack()

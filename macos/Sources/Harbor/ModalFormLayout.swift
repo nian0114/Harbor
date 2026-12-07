@@ -16,7 +16,7 @@ func modalSectionLabel(_ title: String) -> NSView {
     let line = NSView(); line.wantsLayer = true; line.layer?.hbBg = "line-soft"
     line.heightAnchor.constraint(equalToConstant: 1).isActive = true
     let row = NSStackView(views: [label, line])
-    row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 8
+    row.orientation = .horizontal; row.alignment = .centerY; row.distribution = .fill; row.spacing = 8
     return row
 }
 
@@ -27,7 +27,7 @@ func formToggleRow(_ title: String, detail: String, toggle: VSwitch) -> NSView {
         label.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
     }
     let row = NSStackView(views: [labels, toggle])
-    row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 10
+    row.orientation = .horizontal; row.alignment = .centerY; row.distribution = .fill; row.spacing = 10
     toggle.widthAnchor.constraint(equalToConstant: 38).isActive = true
     toggle.heightAnchor.constraint(equalToConstant: 22).isActive = true
     return row

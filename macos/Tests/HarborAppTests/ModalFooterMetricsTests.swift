@@ -34,7 +34,7 @@ final class ModalFooterMetricsTests: XCTestCase {
                 XCTAssertEqual(cancel.frame.height, h, accuracy: 0.01)
                 XCTAssertEqual(save.frame.height, h, accuracy: 0.01)
                 XCTAssertEqual(save.frame.minX-cancel.frame.maxX, 9, accuracy: 0.01)
-                XCTAssertEqual(modal.foot.frame.minY, 21, accuracy: 0.01)
+                XCTAssertEqual(modal.foot.frame.minY, 17, accuracy: 0.01)
                 XCTAssertEqual(modal.bounds.width-modal.foot.frame.maxX, 23, accuracy: 0.01)
                 XCTAssertEqual(modal.window?.firstResponder as? NSTextView, editor)
                 XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 4))
@@ -70,7 +70,7 @@ final class ModalFooterMetricsTests: XCTestCase {
             host.setFrameSize(NSSize(width: width, height: 640)); host.layoutSubtreeIfNeeded()
             let sr = host.convert(save.bounds, from: save), cr = host.convert(cancel.bounds, from: cancel)
             XCTAssertEqual(sr.width, 54, accuracy: 0.02); XCTAssertEqual(cr.width, 54, accuracy: 0.02)
-            XCTAssertEqual(sr.height, 34, accuracy: 0.01); XCTAssertEqual(sr.minY, 21, accuracy: 0.01)
+            XCTAssertEqual(sr.height, 34, accuracy: 0.01); XCTAssertEqual(sr.minY, 17, accuracy: 0.01)
             XCTAssertEqual(width-sr.maxX, 23, accuracy: 0.01); XCTAssertEqual(sr.minX-cr.maxX, 9, accuracy: 0.01)
             XCTAssertEqual(host.initialField.stringValue, "keep-draft")
         }

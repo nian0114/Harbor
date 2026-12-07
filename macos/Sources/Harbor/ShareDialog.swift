@@ -77,7 +77,7 @@ final class ShareDialog: NSObject {
         activePill.setContentHuggingPriority(.required, for: .horizontal)
         activePill.setContentCompressionResistancePriority(.required, for: .horizontal)
         activePill.isHidden = true
-        modal = HModal(title: L("共享 Console"), icon: "broadcast", pill: activePill)
+        modal = HModal(title: L("共享 Console"), icon: "broadcast", iconSize: 13, pill: activePill)
 
         // 未登录提示
         signedOut = NSView()
