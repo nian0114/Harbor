@@ -81,7 +81,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         if let ssh = leaf as? SSHTab {
             host = ssh.hostDisplayName
         } else { host = L("本地") }
-        let modal = HModal(title: L("会话监控 · ") + host)
+        let modal = HModal(title: L("会话监控 · ") + host, icon: "eye")
         self.modal = modal
         modal.permitsDismissal = { [weak modal] _ in modal?.window?.attachedSheet == nil }
         modal.addBody(toggle(L("启用完成监控"),
@@ -89,15 +89,16 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
             on: leaf.watchOn, id: "watch-enabled", primary: true) { [weak self, weak leaf] on in
                 leaf?.watchOn = on; leaf?.applyWatch(); self?.refreshEye()
             })
-        let policy = vWrappedLabel(WatchCtl.defaultPolicyDescription,
-            font: .systemFont(ofSize: 11.5), token: "text3")
-        policy.setAccessibilityIdentifier("watch-default-policy"); modal.addBody(policy)
+        modal.addBody(toggle(L("聚焦本标签页时免打扰"), L("仅更新角标，不弹系统通知"),
+            on: WatchSettings.bool_("watch_focus_dnd", true), id: "watch-focus-dnd") { on in
+                WatchSettings.save("watch_focus_dnd", bool: on)
+            })
         let signals = VFlippedStack()
         signals.orientation = .vertical; signals.alignment = .leading; signals.spacing = 0
         let rows: [(UInt32, String, String)] = [
             (WatchCtl.SIG_EOF, L("会话/进程结束（EOF）"), L("最强信号")),
-            (WatchCtl.SIG_OSC133, L("OSC 133 shell 集成"), L("含退出码，可区分成败")),
             (WatchCtl.SIG_RULES, L("AI CLI 输出预设"), L("aider / 编译 / pytest / 下载等")),
+            (WatchCtl.SIG_OSC133, L("OSC 133 shell 集成"), L("含退出码，可区分成败")),
             (WatchCtl.SIG_IDLE, L("空闲启发式（输出≥10s 后静默≥5s）"), L("兜底信号，置信度低")),
             (WatchCtl.SIG_TERMNOTIFY, L("终端通知（BEL · OSC 9/777）"), L("应用主动请求的通知")),
         ]
@@ -111,23 +112,26 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
             signals.addArrangedSubview(row); row.translatesAutoresizingMaskIntoConstraints = false
             row.widthAnchor.constraint(equalTo: signals.widthAnchor).isActive = true
         }
-        modal.addBody(WatchForm.field(L("完成信号（任一命中即提醒）"), input: signals))
+        modal.addBody(modalSectionLabel(L("完成信号（任一命中即提醒）")))
+        modal.addBody(signals)
+        let advanced = ModalAdvancedSection(L("高级 · 自定义正则规则"), id: "watch-advanced")
+        modal.addBody(advanced)
+        let policy = vWrappedLabel(WatchCtl.defaultPolicyDescription,
+            font: .systemFont(ofSize: 11.5), token: "text3")
+        policy.setAccessibilityIdentifier("watch-default-policy"); advanced.addBody(policy)
+
         rulesText = NSTextView(); rulesText.delegate = self
         rulesText.setAccessibilityIdentifier("watch-rules")
         rulesText.setAccessibilityLabel(L("自定义规则（正则，命中后需安静片刻确认）"))
         rulesText.string = WatchSettings.strv("watch_rules").joined(separator: "\n")
-        modal.addBody(WatchForm.field(L("自定义规则（正则，命中后需安静片刻确认）"),
+        advanced.addBody(WatchForm.field(L("自定义规则（正则，命中后需安静片刻确认）"),
             input: WatchTextEditor.rulesSurface(editor: rulesText), textarea: true))
-        modal.addBody(vWrappedLabel(L("每行一条：name: 正则 = 成功 · !name: 正则 = 失败 · " + "# 开头为注释"),
+        advanced.addBody(vWrappedLabel(L("每行一条：name: 正则 = 成功 · !name: 正则 = 失败 · " + "# 开头为注释"),
             font: .systemFont(ofSize: 11.5), token: "text3"))
         rulesErr = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
         rulesErr.setAccessibilityIdentifier("watch-rules-error"); rulesErr.isHidden = true
-        modal.addBody(rulesErr)
-        modal.addBody(toggle(L("聚焦本标签页时免打扰"), L("仅更新角标，不弹系统通知"),
-            on: WatchSettings.bool_("watch_focus_dnd", true), id: "watch-focus-dnd") { on in
-                WatchSettings.save("watch_focus_dnd", bool: on)
-            })
-        modal.addBody(toggle(L("通知正文仅显示主机名"), L("隐藏命令与输出内容，防敏感外显"),
+        advanced.addBody(rulesErr)
+        advanced.addBody(toggle(L("通知正文仅显示主机名"), L("隐藏命令与输出内容，防敏感外显"),
             on: WatchSettings.str("notify_body") == "host", id: "watch-host-only") { on in
                 WatchSettings.save("notify_body", str: on ? "host" : "full")
             })
@@ -136,15 +140,16 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         dndInput.setAccessibilityIdentifier("watch-dnd"); dndInput.setAccessibilityLabel(L("免打扰时段"))
         let dndSurface = formField(dndInput, placeholder: "22:00-08:00")
         dndInput.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-        modal.addBody(WatchForm.field(L("免打扰时段"), input: dndSurface))
-        modal.addBody(vWrappedLabel(L("HH:MM-HH:MM · 空=关"), font: .systemFont(ofSize: 11.5), token: "text3"))
+        advanced.addBody(WatchForm.field(L("免打扰时段"), input: dndSurface))
+        advanced.addBody(vWrappedLabel(L("HH:MM-HH:MM · 空=关"), font: .systemFont(ofSize: 11.5), token: "text3"))
         let installer = HBtn(L("安装 shell 集成…"), style: .gray)
         installer.setAccessibilityIdentifier("watch-installer")
         installer.onTap = { [weak self] in self?.openInstaller() }
         installer.constrainToContent(minimumWidth: 180)
         let installerRow = NSStackView(views: [installer, NSView()])
-        installerRow.orientation = .horizontal; modal.addBody(installerRow)
-        modal.addFootBtn(L("规则测试器"), id: "watch-tester") { [weak self] in self?.openTester() }
+        installerRow.orientation = .horizontal; advanced.addBody(installerRow)
+        let tester = modal.addFootBtn(L("规则测试器"), id: "watch-tester") { [weak self] in self?.openTester() }
+        modal.moveFooterActionToLeading(tester)
         let done = modal.addFootBtn(L("完成"), style: .primary, accept: true, id: "watch-done")
         done.keyEquivalentModifierMask = .command
         done.toolTip = L("完成") + " (⌘↩)"

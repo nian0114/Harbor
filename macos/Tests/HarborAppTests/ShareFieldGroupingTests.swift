@@ -3,7 +3,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class ShareFieldGroupingTests: XCTestCase {
+final class ShareFieldGroupingTests: AppControllerTestCase {
     private func all(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(all) }
     private func view(_ id: String, in root: NSView) throws -> NSView {
         try XCTUnwrap(all(root).first { $0.accessibilityIdentifier() == id })
@@ -32,7 +32,7 @@ final class ShareFieldGroupingTests: XCTestCase {
         let session = Session(shell: "/bin/sh", rows: 24, cols: 80, scrollback: 100)
         let dialog = ShareDialog.present(sess: session, title: "Local", host: "localhost", in: parent), modal = dialog.modal!
         defer { modal.dismiss(false); session.close(); session.free_(); parent.close() }
-        let mode = try XCTUnwrap(view("share-mode", in: modal) as? NSPopUpButton), modeRow = try view("share-mode-row", in: modal)
+        let mode = try XCTUnwrap(view("share-mode", in: modal) as? ModalSegmentedControl), modeRow = try view("share-mode-row", in: modal)
         let link = try XCTUnwrap(all(modal).compactMap { $0 as? ShareLinkField }.first)
         let pair = try XCTUnwrap(all(modal).compactMap { $0 as? SharePairingCodeBox }.first)
         let details = try bodyChild(link, in: modal)
@@ -46,9 +46,8 @@ final class ShareFieldGroupingTests: XCTestCase {
             let ml = try caption(L("参与权限"), in: modal), ll = try caption(L("共享链接"), in: modal)
             let ph = try XCTUnwrap(regeneration.superview), pt = try view("share-participants-title", in: modal), empty = try view("share-participants-empty", in: modal)
             let surface = (mode.superview as? ModalFieldBox) ?? mode
-            XCTAssertTrue(mode.superview is ModalFieldBox)
             gap(ml, surface, 5, in: modal); gap(ll, link, 5, in: modal); gap(ph, pair, 5, in: modal); gap(pt, empty, 5, in: modal)
-            gap(link, ph, 13, in: modal); gap(pair, pt, 13, in: modal)
+            gap(pair, ll, 13, in: modal); gap(link, pt, 13, in: modal)
             for (label, input) in [(ml as NSView, surface), (ll, link), (pt, empty)] {
                 XCTAssertEqual(rect(label, in: modal).minX, rect(input, in: modal).minX, accuracy: 0.01)
                 XCTAssertEqual(rect(label, in: modal).width, rect(input, in: modal).width, accuracy: 0.01)
@@ -56,7 +55,7 @@ final class ShareFieldGroupingTests: XCTestCase {
             XCTAssertTrue(mode.target === target); XCTAssertEqual(mode.action, action)
             XCTAssertTrue(link.copyButton === copy); XCTAssertNotNil(regeneration.onTap)
             XCTAssertEqual(pair.codeLabel.stringValue, "482 913")
-            XCTAssertEqual(mode.font?.pointSize, 13)
+            XCTAssertEqual(mode.font?.pointSize, 12.5)
             XCTAssertNil(ShareService.shared.shareForSession(session))
         }
     }
@@ -67,7 +66,7 @@ final class ShareFieldGroupingTests: XCTestCase {
         let session = Session(shell: "/bin/sh", rows: 24, cols: 80, scrollback: 100)
         let dialog = ShareDialog.present(sess: session, title: "Local", host: "localhost", in: parent), modal = dialog.modal!
         defer { modal.dismiss(false); session.close(); session.free_(); parent.close() }
-        let modeRow = try view("share-mode-row", in: modal), mode = try XCTUnwrap(view("share-mode", in: modal) as? NSPopUpButton)
+        let modeRow = try view("share-mode-row", in: modal), mode = try XCTUnwrap(view("share-mode", in: modal) as? ModalSegmentedControl)
         let link = try XCTUnwrap(all(modal).compactMap { $0 as? ShareLinkField }.first), details = try bodyChild(link, in: modal)
         XCTAssertTrue(modeRow.isHidden); XCTAssertTrue(details.isHidden); XCTAssertFalse(mode.isEnabled)
         modeRow.isHidden = false; details.isHidden = false

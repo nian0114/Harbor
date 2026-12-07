@@ -4,7 +4,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class WatchDialogStateTests: XCTestCase {
+final class WatchDialogStateTests: AppControllerTestCase {
     private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
     private func control<T: NSView>(_ id: String, in view: NSView, as type: T.Type) throws -> T {
         try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == id } as? T)
@@ -61,6 +61,7 @@ final class WatchDialogStateTests: XCTestCase {
     func testValidRulesSaveImmediatelyButInvalidRuleDraftNeverReplacesTheEngineConfig() throws {
         let old = WatchSettings.strv("watch_rules"); defer { WatchSettings.save("watch_rules", strv: old) }
         let (parent, leaf, modal) = try open(); defer { withExtendedLifetime(leaf) {}; close(parent, modal) }
+        try control("watch-advanced", in: modal, as: ModalAdvancedSection.self).setExpanded(true)
         let text = try control("watch-rules", in: modal, as: NSTextView.self)
         let error = try control("watch-rules-error", in: modal, as: NSTextField.self)
         text.string = "# fixture\n ok: ^HARBOR_DONE$\n!bad: ^HARBOR_FAILED$\n"; text.didChangeText()
@@ -101,6 +102,7 @@ final class WatchDialogStateTests: XCTestCase {
         let focus = try control("watch-focus-dnd", in: modal, as: VSwitch.self)
         XCTAssertTrue(focus.accessibilityPerformPress())
         XCTAssertEqual(WatchSettings.bool_("watch_focus_dnd", true), !oldFocus)
+        try control("watch-advanced", in: modal, as: ModalAdvancedSection.self).setExpanded(true)
         let privacy = try control("watch-host-only", in: modal, as: VSwitch.self)
         XCTAssertTrue(privacy.accessibilityPerformPress())
         XCTAssertEqual(WatchSettings.str("notify_body"), oldBody == "host" ? "full" : "host")
