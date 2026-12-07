@@ -1964,9 +1964,7 @@ extension HostsPage {
         scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true
         let stack = NSStackView(); stack.orientation = .horizontal; stack.spacing = 6; stack.alignment = .centerY
         stack.edgeInsets = NSEdgeInsets(top:7,left:12,bottom:7,right:10)
-        let count = NSTextField(labelWithString:String(selectedHostIDs.count))
-        count.alignment = .center; count.font = .systemFont(ofSize:11.5,weight:.bold); count.hbText = "onAccent"
-        count.wantsLayer = true; count.layer?.hbBg = "blue"; count.layer?.cornerRadius = 10
+        let count = HostBatchCountLabel(selectedHostIDs.count)
         count.widthAnchor.constraint(equalToConstant:max(20,count.intrinsicContentSize.width+12)).isActive = true
         count.heightAnchor.constraint(equalToConstant:20).isActive = true
         let caption = NSTextField(labelWithString:L("已选主机")); caption.font = .systemFont(ofSize:12.5,weight:.semibold); caption.hbText = "text"
