@@ -96,7 +96,7 @@ enum VMenu {
         let callback = didClose; didClose = nil; callback?()
     }
     static func show(anchor: NSView, entries: [VMenuEntry], style: VMenuStyle = .standard,
-                     point: NSPoint? = nil, above: Bool = false, onClose: (() -> Void)? = nil) {
+                     point: NSPoint? = nil, above: Bool = false, toggleWithAnchor: Bool = false, onClose: (() -> Void)? = nil) {
         close()
         guard let window = anchor.window, let root = window.contentView else { return }
         VMenuSurface.dismissExisting(in: window)
@@ -133,7 +133,7 @@ enum VMenu {
                 }
                 return event
             }
-            if clicks.shouldDismiss(event, in: panel) { close() }
+            if clicks.shouldDismiss(event, in: panel, toggleAnchor:toggleWithAnchor ? anchor as? NSButton : nil) { close() }
             return event
         }
     }
@@ -254,7 +254,7 @@ final class VMenuItem: NSButton {
             detail.hbText = entry?.checked == true ? "blue" : style.themed ? "tab-menu-muted" : "text2"; detail.translatesAutoresizingMaskIntoConstraints = false; addSubview(detail)
             if style == .host,entry?.shortcut != nil {
                 detail.alignment = .center; detail.wantsLayer = true; detail.layer?.cornerRadius = 6
-                detail.layer?.hbBg = "surface3"; detail.layer?.hbBorder = "line"; detail.layer?.borderWidth = 1
+                detail.layer?.hbBg = "subtle"; detail.layer?.hbBorder = "line"; detail.layer?.borderWidth = 1
                 NSLayoutConstraint.activate([detail.widthAnchor.constraint(equalToConstant:max(22,ceil(detail.intrinsicContentSize.width)+10)),detail.heightAnchor.constraint(equalToConstant:22)])
             }
             NSLayoutConstraint.activate([detail.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-12),detail.centerYAnchor.constraint(equalTo:centerYAnchor)])

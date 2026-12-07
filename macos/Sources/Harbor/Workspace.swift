@@ -263,13 +263,33 @@ final class WorkspacePaneView: NSView {
 /// fg t-title，radius 7，padding 5x11；on=绿、share-on=蓝；sm=pane-head
 /// 的 padding 2x8）。颜色随终端主题（light 主题 on 态换浅绿）。
 final class TBtn: NSButton {
-    enum Mode { case plain, on, share, fullscreenExit, pinned }
+    enum Mode { case plain, on, share, fullscreenExit, pinned, menuOpen }
     var mode: Mode = .plain { didSet { if mode != oldValue { restyle() } } }
     var seamless = false { didSet { restyle() } }
     var inheritedForeground: Theme.RGBA? { didSet { if inheritedForeground != oldValue { restyle() } } }
     var mono = false { didSet { rebuildTitle() } }
     var usesFloatingMetrics = false { didSet { if usesFloatingMetrics != oldValue { rebuildTitle() } } }
     private var heightConstraint: NSLayoutConstraint?
+    private let dropdownArrow = CALayer()
+    var dropdownOpen: Bool? { didSet {
+        guard dropdownOpen != oldValue else { return }
+        dropdownArrow.isHidden = dropdownOpen == nil
+        let angle:CGFloat = dropdownOpen == true ? .pi : 0
+        let start = dropdownArrow.presentation()?.value(forKeyPath:"transform.rotation.z") ?? (oldValue == true ? CGFloat.pi : 0)
+        let opacity = dropdownArrow.presentation()?.opacity ?? dropdownArrow.opacity
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        dropdownArrow.transform = CATransform3DMakeRotation(angle,0,0,1); dropdownArrow.opacity = dropdownOpen == true ? 1 : 0.72
+        CATransaction.commit()
+        if oldValue != nil,window?.isVisible == true {
+            let spin = CABasicAnimation(keyPath:"transform.rotation.z"); spin.fromValue = start; spin.toValue = angle
+            let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = opacity; fade.toValue = dropdownArrow.opacity
+            let group = CAAnimationGroup(); group.animations = [spin,fade]; group.duration = 0.16
+            group.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+            ViewEntrance.add(group,to:dropdownArrow,key:"remote-dropdown-arrow",owner:self,reducedMotion:.preserve)
+        }
+        if displayedColors.count == 3 { dropdownArrow.contents = hbIcon("chevron-d",size:11,tint:displayedColors[2]).cgImage(forProposedRect:nil,context:nil,hints:nil) }
+        rebuildTitle(); needsLayout = true
+    } }
     /// 自定义前导图（assist 主题页的 sw-dot）；优先于 icon 名。
     var leadingImage: NSImage? { didSet { rebuildTitle() } }
     private(set) var theme = TermTheme.for("harbor")
@@ -303,6 +323,9 @@ final class TBtn: NSButton {
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self))
+        dropdownArrow.isHidden = true; dropdownArrow.contentsGravity = .resizeAspect
+        dropdownArrow.actions = ["contents":NSNull(),"bounds":NSNull(),"position":NSNull()]
+        layer?.addSublayer(dropdownArrow)
         rebuildTitle()
         restyle()
     }
@@ -328,7 +351,7 @@ final class TBtn: NSButton {
     }
     override var intrinsicContentSize: NSSize {
         let gap: CGFloat = contentIconSize > 0 && !text.isEmpty ? 6 : 0
-        return NSSize(width: ceil(textSize.width) + contentIconSize + gap + horizontalInset * 2,
+        return NSSize(width: ceil(textSize.width) + contentIconSize + gap + horizontalInset * 2 + (dropdownOpen == nil ? 0 : 17),
                       height: max(text.isEmpty ? 0 : ceil(textSize.height), contentIconSize) + verticalInsets)
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -343,7 +366,7 @@ final class TBtn: NSButton {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             (text as NSString).draw(in: NSRect(x: x, y: (bounds.height-ceil(textSize.height))/2,
-                width: max(0, bounds.width-x-horizontalInset), height: ceil(textSize.height)),
+                width: max(0, bounds.width-x-horizontalInset-(dropdownOpen == nil ? 0 : 17)), height: ceil(textSize.height)),
                 withAttributes: [.font: contentFont, .foregroundColor: color, .paragraphStyle: paragraph])
         }
     }
@@ -366,6 +389,8 @@ final class TBtn: NSButton {
                     mix(over: theme.border, amount: 0.38))
         case .share:
             return (theme.ansi[4].withAlpha(0.14),theme.ansi[4],theme.ansi[4].withAlpha(0.3))
+        case .menuOpen:
+            return (.init(0x2f7cf6,0.22),.init(0xeef6ff),Theme.blue)
         case .pinned:
             let accent = Theme.blue, base = Theme.RGBA(0x0d1426), alpha = 0.24+0.6*0.76
             let bg = Theme.RGBA(r:(accent.r*0.24+base.r*0.6*0.76)/alpha,
@@ -404,7 +429,14 @@ final class TBtn: NSButton {
         layer?.backgroundColor = current[0].cgColor
         layer?.borderColor = current[1].cgColor
         CATransaction.commit()
+        if dropdownOpen != nil {
+            dropdownArrow.contents = hbIcon("chevron-d",size:11,tint:current[2]).cgImage(forProposedRect:nil,context:nil,hints:nil)
+        }
         needsDisplay = true
+    }
+    override func layout() {
+        super.layout()
+        dropdownArrow.frame = NSRect(x:bounds.width-horizontalInset-11,y:(bounds.height-11)/2,width:11,height:11)
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

@@ -27,6 +27,35 @@ final class RemoteMenuTests: XCTestCase {
         XCTAssertEqual(tab.remoteSettings.audio,original.audio)
         tab.kill(); XCTAssertFalse(color[1].validate?() ?? true)
     }
+    func testDropdownCanCloseFromItsOwnAnchorAndSwitchWithoutRebuildingControls() throws {
+        let tab = DesktopTab(hostId:UUID().uuidString,title:"Toggle fixture")
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; window.contentView = tab.view
+        defer { VMenu.close(); tab.kill(); window.close() }
+        func all(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(all) }
+        let resolution = try XCTUnwrap(all(tab.view).first { $0.accessibilityIdentifier() == "rd-open-resolution" } as? TBtn)
+        let color = try XCTUnwrap(all(tab.view).first { $0.accessibilityIdentifier() == "rd-open-color" } as? TBtn)
+        resolution.performClick(nil); XCTAssertTrue(VMenu.isOpen(in:window)); XCTAssertEqual(resolution.dropdownOpen,true)
+        XCTAssertEqual(resolution.mode,.menuOpen)
+        color.performClick(nil); XCTAssertTrue(VMenu.isOpen(in:window)); XCTAssertEqual(resolution.dropdownOpen,false); XCTAssertEqual(color.dropdownOpen,true)
+        color.performClick(nil); XCTAssertFalse(VMenu.isOpen(in:window)); XCTAssertEqual(color.dropdownOpen,false)
+        XCTAssertTrue(all(tab.view).contains { $0 === resolution })
+    }
+    func testPairedAnchorReleaseStaysOpenUntilTheNativeToggleAction() throws {
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:600,height:400),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let anchor = NSButton(frame:NSRect(x:30,y:350,width:90,height:30))
+        let overlay = NSView(frame:NSRect(x:30,y:100,width:220,height:200))
+        window.contentView!.addSubview(anchor); window.contentView!.addSubview(overlay)
+        let policy = MenuClickDismissal(), location = anchor.convert(NSPoint(x:45,y:15),to:nil)
+        func event(_ type:NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with:type,location:location,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1))
+        }
+        XCTAssertFalse(policy.shouldDismiss(try event(.leftMouseDown),in:overlay,toggleAnchor:anchor))
+        XCTAssertFalse(policy.shouldDismiss(try event(.leftMouseUp),in:overlay,toggleAnchor:anchor))
+        XCTAssertFalse(policy.shouldDismiss(try event(.leftMouseDown),in:overlay))
+        XCTAssertTrue(policy.shouldDismiss(try event(.leftMouseUp),in:overlay))
+    }
     func testDockedToolbarHasSeparateDropdownsAndNoCanvasBadgeOrGear() throws {
         let tab = DesktopTab(hostId:UUID().uuidString,title:"Toolbar fixture")
         defer { tab.kill() }

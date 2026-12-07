@@ -1347,6 +1347,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         let actions = NSStackView(views: controls+[discB]); actions.spacing = 7; actions.alignment = .centerY
         barActions = actions
         actions.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(actions)
+        pinButton.setButtonType(.pushOnPushOff)
         pinButton.target = self; pinButton.action = #selector(toggleToolbarPin)
         pinButton.setAccessibilityIdentifier("rd-fullscreen-pin"); pinButton.isHidden = true
         pinButton.applyTheme(TermTheme.for("harbor"))
@@ -1668,21 +1669,25 @@ extension DesktopTab {
         return window.attachedSheet == nil
     }
     private func refreshRemoteControls() {
+        resolutionButton.dropdownOpen = activeRemoteMenuButton === resolutionButton
+        depthButton.dropdownOpen = activeRemoteMenuButton === depthButton
+        clipboardButton.dropdownOpen = activeRemoteMenuButton === clipboardButton
         refreshResolutionTitle()
-        resolutionButton.mode = activeRemoteMenuButton === resolutionButton ? .on : .plain
-        depthButton.setContent("\(negotiatedColorDepth ?? remoteSettings.colorDepth)-bit ▾")
-        depthButton.mode = activeRemoteMenuButton === depthButton ? .on : .plain
+        resolutionButton.mode = activeRemoteMenuButton === resolutionButton ? .menuOpen : .plain
+        depthButton.setContent("\(negotiatedColorDepth ?? remoteSettings.colorDepth)-bit")
+        depthButton.mode = activeRemoteMenuButton === depthButton ? .menuOpen : .plain
         depthButton.toolTip = remoteSettings.colorDepthStatus(actual:negotiatedColorDepth)
         audioButton.setContent(proto == "vnc" ? L("不支持音频") : remoteSettings.audio ? L("声音") : L("静音"),icon:remoteSettings.audio && proto == "rdp" ? "volume" : "volumeOff")
         audioButton.isEnabled = proto == "rdp"; audioButton.mode = remoteSettings.audio && proto == "rdp" ? .on : .plain
         audioButton.toolTip = proto == "vnc" ? L("VNC 不支持音频转发") : L("声音转发")
-        clipboardButton.setContent(L("剪贴板")+" "+remoteSettings.clipboard.short+" ▾",icon:"clipboard"); clipboardButton.mode = activeRemoteMenuButton === clipboardButton ? .on : remoteSettings.clipboard == .none ? .plain : .share
+        clipboardButton.setContent(L("剪贴板")+" "+remoteSettings.clipboard.short,icon:"clipboard"); clipboardButton.mode = activeRemoteMenuButton === clipboardButton ? .menuOpen : remoteSettings.clipboard == .none ? .plain : .share
         clipboardButton.toolTip = remoteSettings.clipboard.label
         let floating = popoutWindow != nil
         pinButton.isHidden = !floating; pinButton.usesFloatingMetrics = floating
         pinButton.setContent(remoteSettings.toolbarPinned ? L("置顶") : L("自动隐藏"),icon:remoteSettings.toolbarPinned ? "pin" : "pinOff")
         pinButton.mode = remoteSettings.toolbarPinned ? .pinned : .plain
         pinButton.toolTip = remoteSettings.toolbarPinned ? L("悬浮条已置顶，点击自动隐藏") : L("自动隐藏，鼠标移至顶部唤出；点击置顶")
+        pinButton.state = remoteSettings.toolbarPinned ? .on : .off
         pinButton.setAccessibilityValue(remoteSettings.toolbarPinned ? 1 : 0)
         floatingToolbar?.setPinned(remoteSettings.toolbarPinned)
         for button in barActions.arrangedSubviews.compactMap({ $0 as? TBtn }) { button.usesFloatingMetrics = floating }
@@ -1845,7 +1850,7 @@ extension DesktopTab {
             title = prefix + (canvas != nil && canvas.fbW > 0 && canvas.fbH > 0 ? " (\(canvas.fbW)×\(canvas.fbH))" : "…")
         } else if remoteSettings.resolution == "custom" { title = "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" }
         else { title = remoteSettings.resolution.replacingOccurrences(of:"x",with:"×") }
-        if resolutionButton.titleText != title+" ▾" { resolutionButton.setContent(title+" ▾",icon:"monitor"); layoutFloatingToolbar() }
+        if resolutionButton.titleText != title { resolutionButton.setContent(title,icon:"monitor"); layoutFloatingToolbar() }
     }
     @objc private func openResolutionMenu(_ sender:TBtn) { showRemoteMenu(.resolution,anchor:sender) }
     @objc private func openColorMenu(_ sender:TBtn) { showRemoteMenu(.color,anchor:sender) }
@@ -1854,7 +1859,7 @@ extension DesktopTab {
         guard !dead, settingsModal == nil, let window = anchor.window else { return }
         if activeRemoteMenuButton === anchor, VMenu.isOpen(in:window) { VMenu.close(); return }
         VMenu.close(); activeRemoteMenuButton = anchor; floatingToolbar?.setLocked(true); refreshRemoteControls()
-        VMenu.show(anchor:anchor,entries:remoteMenuEntries(kind),style:.remote,onClose:{ [weak self] in
+        VMenu.show(anchor:anchor,entries:remoteMenuEntries(kind),style:.remote,toggleWithAnchor:true,onClose:{ [weak self] in
             self?.activeRemoteMenuButton = nil; self?.floatingToolbar?.setLocked(false); self?.refreshRemoteControls()
         })
     }
