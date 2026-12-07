@@ -88,6 +88,15 @@ test_rd_vnc_updates = executable('test_rd_vnc_updates', 'test_rd_vnc_updates.c',
 )
 test('rd-vnc-updates', test_rd_vnc_updates)
 if host_machine.system() == 'darwin'
+    test_rd_h264_input = executable('test_rd_h264_input', 'test_rd_h264_input.c',
+        dependencies: dependency('appleframeworks', modules: ['CoreVideo']),
+    )
+    test('rd-h264-input', test_rd_h264_input)
+    test_rd_h264_decode = executable('test_rd_h264_decode', 'test_rd_h264_decode.c',
+        dependencies: harbor_core_dep,
+    )
+    test('rd-h264-decode', test_rd_h264_decode)
+    test('rd-h264-hardware', test_rd_h264_decode, args: '--hardware')
     test_rd_audio = executable('test_rd_audio', 'test_rd_audio.c',
         include_directories: include_directories('../src'),
         dependencies: harbor_core_dep,

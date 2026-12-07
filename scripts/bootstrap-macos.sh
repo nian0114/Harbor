@@ -311,14 +311,21 @@ build_libvnc() {
 
 # FreeRDP 3.32.2 静态 client（rd_rdp.c 只用 cliprdr/disp/drdynvc）。
 build_freerdp() {
-    # 旧 arm64 SDK 曾关闭 SIMD；仅有安装标记不足以跳过迁移。
-    if stamp_done freerdp && grep -q '^#define WITH_SIMD' "$PREFIX/include/freerdp3/freerdp/config.h"; then
+    # Migrate old SDKs and rebuild when the pinned native decoder changes.
+    local codec_src codec_stamp
+    codec_src="$(cd "$(dirname "$0")/../macos/FreeRDP" && pwd)"
+    codec_stamp=$(cat "$codec_src"/*.c "$codec_src"/*.h "$codec_src"/*.patch | shasum -a 256 | awk '{print $1}')
+    if stamp_done freerdp && grep -q '^#define WITH_SIMD' "$PREFIX/include/freerdp3/freerdp/config.h" &&
+        grep -q '^#define WITH_VIDEOTOOLBOX' "$PREFIX/include/freerdp3/freerdp/config.h" &&
+        [ "$(cat "$PREFIX/.stamp-freerdp-videotoolbox" 2>/dev/null)" = "$codec_stamp" ]; then
         return 0
     fi
     fetch "$FREERDP_FILE" "$FREERDP_URL" "$FREERDP_SHA"
     log "freerdp $FREERDP_VER [$ARCH]"
     local src processor
     src=$(extract "$FREERDP_FILE" "$WORK/$ARCH/freerdp")
+    patch -s -d "$src" -p1 < "$codec_src/freerdp-3.32.2.patch"
+    cp "$codec_src"/*.c "$codec_src"/*.h "$src/libfreerdp/codec/"
     # FreeRDP 以 CMAKE_SYSTEM_PROCESSOR 选 SIMD：必须描述目标而非宿主。
     # 上游把 64-bit ARM 称为 aarch64（arm64 会误加 -mfpu=neon）。
     processor="$ARCH"
@@ -360,10 +367,11 @@ EOF
         -DCHANNEL_PARALLEL=OFF -DCHANNEL_PRN=OFF \
         -DCHANNEL_RDPSND=OFF -DCHANNEL_AUDIN=OFF \
         -DCHANNEL_DRIVE=OFF -DCHANNEL_SMARTCARD=OFF \
-        -DWITH_SIMD=ON >/dev/null
+        -DWITH_SIMD=ON -DWITH_VIDEOTOOLBOX=ON >/dev/null
     cmake --build "$src/build" -j "$JOBS" >/dev/null
     cmake --install "$src/build" >/dev/null
     stamp_hit freerdp
+    printf '%s\n' "$codec_stamp" > "$PREFIX/.stamp-freerdp-videotoolbox"
 }
 
 # 向 .pc 的 Libs.private 幂等追加 token（已存在则不动）—— 修复上游
