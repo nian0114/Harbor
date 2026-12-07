@@ -7,9 +7,11 @@ import HarborKit
 final class KeycapHint: NSButton {
     private let bottomEdge = CALayer()
     private let onClick: (() -> Void)?
+    private let background: String
     private var hovered = false
-    init(_ text: String, onClick: (() -> Void)? = nil) {
+    init(_ text: String, background: String = "kbdBg", onClick: (() -> Void)? = nil) {
         self.onClick = onClick
+        self.background = background
         super.init(frame: .zero)
         title = text
         bezelStyle = .shadowlessSquare
@@ -42,12 +44,28 @@ final class KeycapHint: NSButton {
         super.layout()
         bottomEdge.frame = NSRect(x: 4, y: 1, width: max(0, bounds.width - 8), height: 1)
     }
+    override func draw(_ dirtyRect: NSRect) {
+        // The cell's native bezel must not paint over the registered surface.
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let text = NSMutableAttributedString(attributedString: attributedTitle)
+        text.addAttribute(.foregroundColor, value: Theme.color(hovered && onClick != nil ? "blue" : "text3"),
+                          range: NSRange(location: 0, length: text.length))
+        let line = CTLineCreateWithAttributedString(text)
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        context.saveGState()
+        context.setShouldSmoothFonts(false); context.textMatrix = .identity
+        context.textPosition = NSPoint(x: (bounds.width-width)/2,
+            y: (bounds.height-ascent-descent)/2+descent)
+        CTLineDraw(line, context)
+        context.restoreGState()
+    }
     @objc private func activate() { onClick?() }
     override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
     override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
     private func restyle() {
         let border = hovered && onClick != nil ? "blue" : "line"
-        layer?.hbBg = "kbdBg"
+        layer?.hbBg = background
         layer?.hbBorder = border
         bottomEdge.hbBg = border
         let base = NSFont.systemFont(ofSize: 11)
