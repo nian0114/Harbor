@@ -775,7 +775,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.target = self; search.action = #selector(connectSel)
         search.setAccessibilityIdentifier("hosts-search")
         quickBar.addSubview(search)
-        let kk = KeycapHint("⌘K") { [weak self] in self?.openPalette() }
+        let kk = KeycapHint("⌘K", background: "subtle") { [weak self] in self?.openPalette() }
         kk.setAccessibilityIdentifier("hosts-palette")
         kk.toolTip = L("全局命令面板");kk.setAccessibilityLabel(L("全局命令面板"))
         kk.frame = NSRect(x: qw - 134, y: 9, width: 36, height: 22)

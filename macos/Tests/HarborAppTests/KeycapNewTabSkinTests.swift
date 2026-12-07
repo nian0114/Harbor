@@ -55,6 +55,28 @@ final class KeycapNewTabSkinTests: XCTestCase {
             XCTAssertEqual(action.layer?.borderColor, skin.color("line").color.cgColor)
         }
     }
+    func testActualHostShortcutPaintsTheSearchSurfaceAcrossAllSkins() throws {
+        _ = NSApplication.shared
+        let old = Theme.appThemeID, mode = Theme.mode
+        defer { Theme.appThemeID = old; Theme.mode = mode; Theme.reapply() }
+        let page = HostsPage(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
+        let hint = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "hosts-palette" } as? KeycapHint)
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            page.layoutSubtreeIfNeeded(); hint.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(UICaptureBitmap(width: 36, height: 22))
+            bitmap.paint(hint, in: hint.bounds)
+            let image = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(bitmap.png)))
+            var rgba = [Int](repeating: 0, count: image.samplesPerPixel)
+            image.getPixel(&rgba, atX: 5, y: 10)
+            let expected = Theme.subtle
+            for (actual, channel) in zip(rgba.prefix(3), [expected.r, expected.g, expected.b]) {
+                XCTAssertEqual(Double(actual), channel*255, accuracy: 2, skin.id)
+            }
+            XCTAssertEqual(hint.layer?.backgroundColor, hint.superview?.layer?.backgroundColor)
+        }
+    }
+
     func testRetainedRecentRowsDrawSkinSeparatorsAndTunnelTagWithoutChangingRouting() throws {
         let oldID = Theme.appThemeID, oldMode = Theme.mode
         var ids: [String] = []
