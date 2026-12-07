@@ -72,8 +72,17 @@ private final class MenuTextLabel: VWrappingLabel {
 
 /// Menus follow their actual trigger and use measured content, not an estimated
 /// item count. Tall/translated menus scroll inside the same eight-point bounds.
+enum VMenuStyle {
+    case standard, titlebar, host, remote
+    var themed: Bool { self == .titlebar || self == .remote }
+    var padding: CGFloat { self == .host ? 6 : 7 }
+    var radius: CGFloat { self == .host ? 12 : 10 }
+    var minimumWidth: CGFloat { self == .titlebar ? 216 : self == .remote ? 206 : self == .host ? 204 : 210 }
+}
+
 enum VMenu {
     private static var panel: VMenuPanel?
+    private static var didClose: (() -> Void)?
     private static var monitor: Any?
     private static var observers: [NSObjectProtocol] = []
     static func isOpen(in window: NSWindow) -> Bool { panel?.window === window }
@@ -84,23 +93,25 @@ enum VMenu {
         monitor = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
+        let callback = didClose; didClose = nil; callback?()
     }
-    static func show(anchor: NSView, entries: [VMenuEntry]) {
+    static func show(anchor: NSView, entries: [VMenuEntry], style: VMenuStyle = .standard,
+                     point: NSPoint? = nil, above: Bool = false, onClose: (() -> Void)? = nil) {
         close()
         guard let window = anchor.window, let root = window.contentView else { return }
         VMenuSurface.dismissExisting(in: window)
-        let menu = VMenuPanel(entries: entries)
+        let menu = VMenuPanel(entries: entries, style: style)
         menu.dismissMenu = { [weak menu] in
             guard let menu, panel === menu else { return }
             close()
         }
-        WindowOverlay.attach(menu, to: root, order: .menu); panel = menu
-        menu.fit(anchor: anchor, in: root)
+        WindowOverlay.attach(menu, to: root, order: .menu); panel = menu; didClose = onClose
+        menu.fit(anchor: anchor, in: root, point: point, above: above)
         ViewEntrance.show(menu,duration:0.15,offset:-5,scale:0.97,origin:CGPoint(x:0,y:1),key:"harbor-menu-entry")
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
             object: window, queue: .main) { [weak anchor, weak root, weak menu] _ in
                 guard let anchor, let root, let menu, anchor.window === window else { close(); return }
-                menu.fit(anchor: anchor, in: root)
+                menu.fit(anchor: anchor, in: root, point: point, above: above)
             })
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
             object: window, queue: .main) { _ in close() })
@@ -110,9 +121,15 @@ enum VMenu {
             if event.type == .keyDown {
                 if event.keyCode == 53,
                    event.modifierFlags.intersection([.command,.option,.control]).isEmpty {
-                    if let window = panel.window as? MainWindow { _ = window.dismissTopOverlay() }
-                    else { close() }
+                    close()
                     return nil
+                }
+                if event.modifierFlags.intersection([.command,.control,.option]).isEmpty,
+                   !(panel.window?.firstResponder is NSTextView),
+                   let entry = entries.first(where: { !$0.header && $0.enabled && $0.shortcut != nil &&
+                       ($0.shortcut?.lowercased() == event.charactersIgnoringModifiers?.lowercased() ||
+                        ($0.shortcut == "↵" && [36,76].contains(event.keyCode))) }) {
+                    close(); if entry.validate?() != false { entry.fire?() }; return nil
                 }
                 return event
             }
@@ -128,14 +145,22 @@ final class VMenuPanel: VMenuSurface {
     private let scroll = NSScrollView()
     private let document = VMenuDocument()
     private var rows: [NSView] = []
-    init(entries: [VMenuEntry]) {
+    private let style: VMenuStyle
+    init(entries: [VMenuEntry], style: VMenuStyle = .standard) {
+        self.style = style
         super.init(frame: .zero)
         setAccessibilityIdentifier("vmenu-panel")
         wantsLayer = true
         if #available(macOS 14, *) { clipsToBounds = false }
-        layer?.masksToBounds = false; layer?.cornerRadius = 10; layer?.hbBg = "card"
-        layer?.borderWidth = 1; layer?.hbBorder = "overlayBorder"
+        layer?.masksToBounds = false; layer?.cornerRadius = style.radius; layer?.hbBg = style.themed ? "tab-menu-bg" : "card"
+        layer?.borderWidth = 1; layer?.hbBorder = style.themed ? "tab-menu-border" : "overlayBorder"
         vApplyPopupShadow(self, radius: 10)
+        if style.themed {
+            let blur = NSVisualEffectView(frame: bounds)
+            blur.blendingMode = .withinWindow; blur.material = .popover; blur.state = .active
+            blur.wantsLayer = true; blur.layer?.cornerRadius = style.radius; blur.layer?.masksToBounds = true
+            blur.autoresizingMask = [.width,.height]; addSubview(blur)
+        }
         scroll.drawsBackground = false; scroll.borderType = .noBorder
         // This is an overlay, not window content beneath a toolbar. AppKit's
         // full-size titlebar inset otherwise adds 25pt above a tall menu's rows.
@@ -150,24 +175,25 @@ final class VMenuPanel: VMenuSurface {
             let row: NSView
             if entry.sep {
                 let wrap = NSView(); wrap.setAccessibilityIdentifier("vmenu-separator-\(index)")
-                let line = NSView(); line.wantsLayer = true; line.layer?.hbBg = "line"
+                let line = NSView(); line.wantsLayer = true; line.layer?.hbBg = style.themed ? "tab-menu-sep" : "line"
                 line.setAccessibilityIdentifier("vmenu-separator-line-\(index)")
                 wrap.addSubview(line); row = wrap
             } else {
-                let item = VMenuItem(entry.title, red: entry.red, enabled: entry.enabled)
-                item.fire = { VMenu.close(); entry.fire?() }
+                let item = VMenuItem(entry.title, red: entry.red, enabled: entry.enabled && !entry.header, entry: entry, style: style)
+                item.fire = { VMenu.close(); if entry.validate?() != false { entry.fire?() } }
                 item.setAccessibilityIdentifier("vmenu-item-\(index)"); row = item
             }
             rows.append(row); document.addSubview(row)
         }
     }
     required init?(coder: NSCoder) { nil }
-    func fit(anchor: NSView, in root: NSView) {
+    func fit(anchor: NSView, in root: NSView, point: NSPoint? = nil, above: Bool = false) {
         let previous = scroll.contentView.bounds.origin
         let available = root.bounds.insetBy(dx: 8, dy: 8)
-        let naturalWidth = max(210, rows.compactMap { $0 as? VMenuItem }.map { $0.naturalWidth+14 }.max() ?? 0)
+        let padding = style.padding
+        let naturalWidth = max(style.minimumWidth, rows.compactMap { $0 as? VMenuItem }.map { $0.naturalWidth+padding*2 }.max() ?? 0)
         let width = max(1, min(naturalWidth, available.width))
-        let rowWidth = max(1, width-14)
+        let rowWidth = max(1, width-padding*2)
         var y: CGFloat = 0
         for row in rows {
             let height = (row as? VMenuItem)?.height(for: rowWidth) ?? 11
@@ -175,14 +201,15 @@ final class VMenuPanel: VMenuSurface {
             if !(row is VMenuItem) { row.subviews.first?.frame = NSRect(x: 8, y: 5, width: max(0,rowWidth-16), height: 1) }
             y += height
         }
-        let height = max(1,min(y+14,available.height))
+        let height = max(1,min(y+padding*2,available.height))
         let trigger = anchor.convert(anchor.bounds, to: root)
-        let x = max(available.minX,min(trigger.minX,available.maxX-width))
-        let below = root.isFlipped ? trigger.maxY-root.bounds.minY : root.bounds.maxY-trigger.minY
-        let top = max(8,min(below+4,root.bounds.height-height-8))
+        let location = point.map { anchor.convert($0, to: root) }
+        let x = max(available.minX,min(location?.x ?? trigger.minX,available.maxX-width))
+        let below = root.isFlipped ? (location?.y ?? trigger.maxY)-root.bounds.minY : root.bounds.maxY-(location?.y ?? trigger.minY)
+        let top = max(8,min(above ? below-height-anchor.bounds.height-6 : below+(style == .standard ? 4 : 5),root.bounds.height-height-8))
         frame = NSRect(x: x, y: root.isFlipped ? root.bounds.minY+top : root.bounds.maxY-top-height,
                        width: width, height: height)
-        scroll.frame = bounds.insetBy(dx: 7, dy: 7)
+        scroll.frame = bounds.insetBy(dx: padding, dy: padding)
         document.frame = NSRect(x: 0, y: 0, width: rowWidth, height: y)
         for row in rows { row.layoutSubtreeIfNeeded() }
         scroll.contentView.scroll(to: NSPoint(x: 0,y: max(0,min(previous.y,max(0,y-scroll.contentView.bounds.height)))))
@@ -191,7 +218,7 @@ final class VMenuPanel: VMenuSurface {
     }
     override func layout() {
         super.layout()
-        vUpdatePopupShadow(self, radius: 10)
+        vUpdatePopupShadow(self, radius: style.radius)
     }
 }
 
@@ -201,9 +228,12 @@ final class VMenuItem: NSButton {
     let isDestructive: Bool
     private var hovered = false
     private var activated = false
-    init(_ title: String, red: Bool, enabled: Bool) {
+    private let style: VMenuStyle
+    private var extraWidth: CGFloat = 0
+    init(_ title: String, red: Bool, enabled: Bool, entry: VMenuEntry? = nil, style: VMenuStyle = .standard) {
+        self.style = style
         isDestructive = red
-        label = VMenuTypography.label(title, token: red ? "pillErrFg" : enabled ? "text" : "text3")
+        label = VMenuTypography.label(title, token: style.themed ? (red ? "tab-menu-danger" : enabled ? "tab-menu-text" : "tab-menu-muted") : red ? "pillErrFg" : enabled ? "text" : "text3")
         super.init(frame: .zero)
         self.title = ""; isBordered = false; isEnabled = enabled
         target = self; action = #selector(pressEntry)
@@ -211,9 +241,22 @@ final class VMenuItem: NSButton {
         wantsLayer = true; layer?.cornerRadius = 7
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
+        let leading: CGFloat = entry?.icon != nil || entry?.checked == true ? 36 : 12
+        let trailing = [entry?.shortcut, entry?.badge].compactMap { $0 }.joined(separator: "  ")
+        extraWidth = leading-12 + (trailing.isEmpty ? 0 : ceil((trailing as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize:11)]).width)+20)
+        if leading > 12 {
+            let icon = NSImageView(); icon.image = hbIcon(entry?.checked == true ? "check" : entry!.icon!, size:16, tint:Theme.dyn(style.themed ? "tab-menu-muted" : "text2"))
+            icon.translatesAutoresizingMaskIntoConstraints = false; addSubview(icon)
+            NSLayoutConstraint.activate([icon.leadingAnchor.constraint(equalTo:leadingAnchor,constant:10),icon.centerYAnchor.constraint(equalTo:centerYAnchor),icon.widthAnchor.constraint(equalToConstant:16),icon.heightAnchor.constraint(equalToConstant:16)])
+        }
+        if !trailing.isEmpty {
+            let detail = NSTextField(labelWithString:trailing); detail.font = .monospacedSystemFont(ofSize:11,weight:.medium)
+            detail.hbText = style.themed ? "tab-menu-muted" : "text2"; detail.translatesAutoresizingMaskIntoConstraints = false; addSubview(detail)
+            NSLayoutConstraint.activate([detail.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-12),detail.centerYAnchor.constraint(equalTo:centerYAnchor)])
+        }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12-extraWidth+(leading-12)),
             label.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
@@ -223,9 +266,9 @@ final class VMenuItem: NSButton {
         restyle()
     }
     required init?(coder: NSCoder) { nil }
-    var naturalWidth: CGFloat { ceil(label.attributedStringValue.size().width)+24 }
+    var naturalWidth: CGFloat { ceil(label.attributedStringValue.size().width)+24+extraWidth }
     func height(for width: CGFloat) -> CGFloat {
-        VMenuTypography.textHeight(label.attributedStringValue, width: width-24)+16
+        VMenuTypography.textHeight(label.attributedStringValue, width: width-24-extraWidth)+16
     }
     override func isAccessibilityEnabled() -> Bool { isEnabled }
     override func accessibilityPerformPress() -> Bool {
@@ -258,7 +301,7 @@ final class VMenuItem: NSButton {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         layer?.hbBgResolver = { [weak self] in
             guard let self, self.hovered, self.isEnabled else { return nil }
-            return Theme.c(self.isDestructive ? "dangerBg" : "menuHover").color.cgColor
+            return Theme.c(self.style.themed ? (self.isDestructive ? "tab-menu-danger-bg" : "tab-menu-hover") : self.isDestructive ? "dangerBg" : "menuHover").color.cgColor
         }
         CATransaction.commit()
     }
