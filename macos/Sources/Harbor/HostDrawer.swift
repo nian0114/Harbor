@@ -154,11 +154,14 @@ final class HostDrawer: NSView {
         if !host.keyId.isEmpty,let key=Vault.shared.get(host.keyId) {
             keyName=hb_obj_get_str(key,"name").str;confirms=hb_obj_get_bool(key,"confirm",false);hb_obj_free(key)
         }
-        let values: [(String,String,String)]=[(L("协议"),host.proto.uppercased(),"protocol"),
-            (L("地址"),host.address.isEmpty ? host.label : host.address,"address"),
-            (L("端口"),host.port>0 ? String(host.port) : "—","port"),
+        let rawAddress = host.address.isEmpty ? host.label : host.address
+        let address = rawAddress.contains(":") && !rawAddress.hasPrefix("[") ? "["+rawAddress+"]" : rawAddress
+        let endpoint = host.port > 0 ? address+":"+String(host.port) : address
+        let values: [(String,String,String)]=[
+            (L("地址"),endpoint,"address"),
             (L("用户名"),host.user.isEmpty && host.proto != "local" ? L("连接时输入（未保存）") : host.user,"user"),
             (L("认证"),HostDetailPresentation.authentication(host,keyName: keyName,confirm: confirms,biometric: Biometric.canEvaluate()),"authentication"),
+            (L("协议"),host.proto.uppercased(),"protocol"),
             (L("分组"),host.group.isEmpty ? L("未分组") : host.group,"group"),
             (L("跳板 / 隧道"),HostDetailPresentation.route(host,hosts: store.hosts),"route"),
             (L("最近连接"),recentConnectionText(),"recent")]

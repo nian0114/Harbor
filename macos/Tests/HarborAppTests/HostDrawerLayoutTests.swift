@@ -11,7 +11,7 @@ final class HostDrawerLayoutTests: XCTestCase {
         var host=HostRec(id: "long-detail");host.name="Long fixture";host.address=String(repeating: "long-address-",count: 30);host.user=String(repeating: "long-user-",count: 20)
         let drawer=HostDrawer(host: host,store: HostStore(),frame: NSRect(x: 0,y: 0,width: 400,height: 480));settle(drawer)
         let row=try XCTUnwrap(all(drawer).compactMap { $0 as? HostDrawerRow }.first { $0.accessibilityIdentifier()=="drawer-row-address" })
-        XCTAssertEqual(row.valueLabel.stringValue,host.address)
+        XCTAssertEqual(row.valueLabel.stringValue,host.address+":22")
         XCTAssertEqual(row.valueLabel.lineBreakMode,.byCharWrapping)
         XCTAssertEqual(row.valueLabel.font?.pointSize,12.5)
         XCTAssertEqual(row.valueLabel.font?.fontName,vCodeFont(size:12.5).fontName)

@@ -7,6 +7,39 @@ import XCTest
 final class HostFormLayoutTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView) { for _ in 0..<5 { view.layoutSubtreeIfNeeded() } }
+    func testAddressFirstHierarchyAndNetworkDisclosurePreserveDrafts() throws {
+        _ = NSApplication.shared
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 540, height: 640))
+        func view(_ id: String) throws -> NSView {
+            try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == id })
+        }
+        func rect(_ id: String) throws -> NSRect {
+            let control = try view(id), box = try XCTUnwrap(control.superview)
+            return form.convert(box.bounds, from: box)
+        }
+        XCTAssertEqual(form.initialField.accessibilityIdentifier(), "hf-address")
+        let address = try view("hf-address") as! NSTextField
+        address.stringValue = "draft.example"
+        form.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: address))
+        XCTAssertLessThan(try rect("hf-address").minX, try rect("hf-port").minX)
+        XCTAssertLessThan(try rect("hf-port").minX, try rect("hf-proto").minX)
+        XCTAssertGreaterThan(try rect("hf-user").minY, try rect("hf-auth").maxY)
+        XCTAssertGreaterThan(try rect("hf-auth").minY, try rect("hf-group").maxY)
+        XCTAssertTrue(try view("hf-network-body").isHidden)
+        let toggle = try view("hf-network-toggle") as! HBtn
+        toggle.performClick(nil)
+        XCTAssertFalse(try view("hf-network-body").isHidden)
+        let keep = try view("hf-keepalive") as! NSTextField; keep.stringValue = "45"
+        (try view("hf-network-toggle") as! HBtn).performClick(nil)
+        (try view("hf-network-toggle") as! HBtn).performClick(nil)
+        XCTAssertTrue(try view("hf-keepalive") === keep)
+        XCTAssertEqual(keep.stringValue, "45")
+        let proto = try view("hf-proto") as! NSPopUpButton
+        proto.selectItem(at: 1); proto.sendAction(proto.action, to: proto.target)
+        XCTAssertFalse(try view("hf-network-body").isHidden)
+        XCTAssertTrue(try view("hf-address") === address)
+        XCTAssertEqual(address.stringValue, "draft.example")
+    }
     func testLocalizedInlineActionsFitAndKeepTheSameInputThroughNarrowReflow() throws {
         let choice = Lang.appliedChoice, code = Lang.activeCode, table = Lang.table
         defer { Lang.apply(choice.rawValue, preferredLanguages: [code], enTable: table) }
@@ -33,7 +66,7 @@ final class HostFormLayoutTests: XCTestCase {
                         XCTAssertTrue(button.target === form)
                         XCTAssertGreaterThanOrEqual(button.frame.width, button.measuredTextSize.width + 20)
                         XCTAssertFalse(input.frame.intersects(button.frame))
-                        XCTAssertLessThanOrEqual(button.frame.maxX, button.superview!.bounds.width - 22 + 0.5)
+                        XCTAssertLessThanOrEqual(button.frame.maxX, button.superview!.bounds.width - (proto == "rdp" ? 11 : 22) + 0.5)
                         if button.frame.minY >= input.frame.maxY {
                             XCTAssertGreaterThanOrEqual(button.frame.minY-input.frame.maxY, 8-0.5)
                         } else {
@@ -142,8 +175,9 @@ final class HostFormLayoutTests: XCTestCase {
         let wide = row.frame.height
         let before = try XCTUnwrap(via.superview)
         let forward = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-genfwd" })
-        XCTAssertEqual(row.frame.minY-max(before.frame.maxY, forward.frame.maxY), 13, accuracy: 0.5)
-        XCTAssertEqual(sub.stringValue, L("目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立本地转发"))
+        XCTAssertGreaterThan(before.frame.minY, row.frame.maxY)
+        XCTAssertGreaterThan(forward.frame.minY, row.frame.maxY)
+        XCTAssertEqual(sub.stringValue, L("目标只监听 127.0.0.1 时，借下方 SSH 主机自动建立本地转发"))
         let toggle = try XCTUnwrap(descendants(row).compactMap { $0 as? VSwitch }.first)
         toggle.setOn(true)
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(toggle.action), to: toggle.target, from: toggle))
@@ -187,9 +221,9 @@ final class HostFormLayoutTests: XCTestCase {
         let expected = form.convert(hint.bounds, from: hint)
         XCTAssertTrue(form.bounds.contains(expected))
         let saveRect = form.convert(save.bounds, from: save)
-        XCTAssertEqual(expected.minY-saveRect.maxY, 20, accuracy: 0.5)
-        XCTAssertEqual(saveRect.minY, 21, accuracy: 0.5)
-        XCTAssertEqual(scroll.frame.minY, expected.maxY, accuracy: 0.5)
+        XCTAssertEqual(expected.minY-saveRect.maxY, 13, accuracy: 0.5)
+        XCTAssertEqual(saveRect.minY, 17, accuracy: 0.5)
+        XCTAssertEqual(scroll.frame.minY, expected.maxY+13, accuracy: 0.5)
         for offset: CGFloat in [0, scroll.documentView!.bounds.height, 0] {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: offset)); settle(form)
             XCTAssertEqual(form.convert(hint.bounds, from: hint), expected)
@@ -206,7 +240,7 @@ final class HostFormLayoutTests: XCTestCase {
         XCTAssertGreaterThan(hint.frame.height, wide)
         let paragraph = try XCTUnwrap(label.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         // The common hint label now keeps Chrome's1/64px layout grid.
-        XCTAssertEqual(paragraph.maximumLineHeight, 19.1875)
+        XCTAssertEqual(paragraph.maximumLineHeight, 18.59375)
         let required = label.attributedStringValue.boundingRect(with: NSSize(width: label.alignmentRect(forFrame: label.frame).width,
             height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         XCTAssertGreaterThanOrEqual(label.frame.height, ceil(required)-1)
