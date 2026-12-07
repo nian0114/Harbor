@@ -160,6 +160,9 @@ final class VMenuPanel: VMenuSurface {
             blur.blendingMode = .withinWindow; blur.material = .popover; blur.state = .active
             blur.wantsLayer = true; blur.layer?.cornerRadius = style.radius; blur.layer?.masksToBounds = true
             blur.autoresizingMask = [.width,.height]; addSubview(blur)
+            let tint = PassView(frame:bounds); tint.wantsLayer = true; tint.layer?.cornerRadius = style.radius
+            tint.layer?.hbBg = "tab-menu-bg"; tint.autoresizingMask = [.width,.height]
+            tint.setAccessibilityElement(false); tint.setAccessibilityIdentifier("vmenu-tint"); addSubview(tint)
         }
         scroll.drawsBackground = false; scroll.borderType = .noBorder
         // This is an overlay, not window content beneath a toolbar. AppKit's
