@@ -1172,27 +1172,32 @@ function openShareModal(tabId) {
   const m = $("#modalRoot");
   m.hidden = false;
   const renderShare = () => {
-    m.innerHTML = `<div class="modal"><div class="modal-head"><h3>共享 Console ${sess.shared ? '<span class="pill on"><span class="dot"></span>共享中</span>' : ""}</h3>
+    m.innerHTML = `<div class="modal"><div class="modal-head"><h3>${I("broadcast", "sm")} 共享 Console ${sess.shared ? '<span class="pill on"><span class="dot"></span>共享中</span>' : ""}</h3>
       <button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
       <div class="modal-body">
-      <div class="check-row"><div class="cr-label"><b>开启云端共享</b><span class="cr-sub">经 Relay 端到端加密转发，服务端无法解密画面（零知识）</span></div>
+      <div class="check-row"><div class="cr-label"><b>开启云端共享</b><span class="cr-sub">经 Relay 端到端加密转发，服务端零知识无法解密画面</span></div>
         <label class="switch"><input type="checkbox" name="opt" ${sess.shared ? "checked" : ""} onchange="A.toggleShare('${sess.id}','${tabId}',this.checked)"><span class="sl"></span></label></div>
       ${sess.shared ? `
-      <div class="field"><label>参与权限</label><select name="opt" onchange="A.shareMode('${sess.id}',this.value)">
-        <option value="view" ${sess.shareMode === "view" ? "selected" : ""}>仅观看（只读）</option>
-        <option value="collab" ${sess.shareMode === "collab" ? "selected" : ""}>可协作输入</option></select></div>
-      <div class="field"><label>共享链接（同账号设备自动可见）</label>
+      <div class="field"><label>参与权限</label>
+        <div class="modal-seg" role="radiogroup" aria-label="参与权限">
+          <button type="button" class="${sess.shareMode === "view" ? "active" : ""}" onclick="A.shareMode('${sess.id}','view')">仅观看（只读）</button>
+          <button type="button" class="${sess.shareMode === "collab" ? "active" : ""}" onclick="A.shareMode('${sess.id}','collab')">可协作输入</button>
+        </div></div>
+      <div class="modal-sec-label">邀请加入</div>
+      <div class="field"><label>配对码（30 分钟内有效 · PAKE 密钥交换）</label>
+        <div class="codebox"><span style="font-size:17px;letter-spacing:5px;font-weight:700">482 913</span><button class="btn sm" onclick="A.copyLink(this)">复制</button></div></div>
+      <div class="field"><label>共享链接（同账号设备自动发现）</label>
         <div class="codebox"><span>harbor://share/${sess.id.toUpperCase()}#k=9f2e…</span><button class="btn sm" onclick="A.copyLink(this)">复制</button></div></div>
-      <div class="field"><label>配对码（30 分钟内有效）</label><div class="codebox"><span style="font-size:17px;letter-spacing:5px">482 913</span><span style="color:var(--text-3);font-size:11px">E2EE 密钥经配对码 PAKE 交换</span></div></div>
-      <div class="field"><label>参与者 (${sess.participants.length})</label><div>
+      <div class="modal-sec-label">已加入参与者 (${sess.participants.length})</div>
+      <div>
         ${sess.participants.map((p) => `<div class="participant"><span>${p.ico}</span><span>${esc(p.name)}</span>
           <span class="pill ${p.perm === "collab" ? "on" : "off"}">${p.perm === "collab" ? "可输入" : "只读"}</span><span class="spacer"></span>
-          <button class="btn sm danger" onclick="A.kick('${sess.id}','${p.id}','${tabId}')">移除</button></div>`).join("") || `<div style="color:var(--text-3);font-size:12.5px;padding:6px 0">等待设备加入…（同账号的 ${isAndroid() ? "Nian-MacBook Pro" : "Pixel 8"} 将在几秒后发现此会话）</div>`}
-      </div></div>
+          <button class="btn sm danger" onclick="A.kick('${sess.id}','${p.id}','${tabId}')">移除</button></div>`).join("") || `<div style="color:var(--text-3);font-size:12.5px;padding:4px 0">等待设备加入…（同账号的 ${isAndroid() ? "Nian-MacBook Pro" : "Pixel 8"} 将在几秒后发现此会话）</div>`}
+      </div>
       <div class="hintbox">所有者关闭 App 或断线时共享自动结束；Tab 上的蓝点常亮表示正在共享。</div>
       ` : `<div class="hintbox">开启后可在 Android / 其它 Mac 上实时观看或接管本会话，多端同屏。画面与输入全程端到端加密。</div>`}
       </div>
-      <div class="modal-foot">${sess.shared ? `<button class="btn danger" onclick="A.stopShare('${sess.id}','${tabId}')">停止共享</button>` : ""}
+      <div class="modal-foot">${sess.shared ? `<button class="btn danger" onclick="A.stopShare('${sess.id}','${tabId}')">停止共享</button><span class="spacer"></span>` : ""}
       <button class="btn primary" onclick="A.closeModal()">完成</button></div></div>`;
   };
   m._renderShare = renderShare;
@@ -2178,9 +2183,9 @@ function remoteSettingsModal(tid) {
   const tab = tabById(tid);
   if (!tab || tab.type !== "remote") return;
   const cfg = ensureRemoteCfg(tab);
-  modal(`<div class="modal"><div class="modal-head"><h3>${I("sliders")} 远程桌面显示与转发 · ${esc(tab.host.name)}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+  modal(`<div class="modal"><div class="modal-head"><h3>${I("sliders", "sm")} 显示与转发 · ${esc(tab.host.name)}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
     <div class="modal-body">
-      <div class="field"><label>分辨率（默认当前窗口最大）</label>
+      <div class="field"><label>显示分辨率（默认当前窗口最大）</label>
         <select id="rmRes" name="opt" onchange="A.remoteSetOpt('${tid}','resolution',this.value)">
           ${REMOTE_RES_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.resolution === v ? "selected" : ""}>${l}</option>`).join("")}
         </select>
@@ -2188,11 +2193,6 @@ function remoteSettingsModal(tid) {
       <div id="rmCustomRow" class="field-row" style="display:${cfg.resolution === "custom" ? "flex" : "none"}">
         <div class="field"><label>宽度 (px)</label><input type="number" id="rmCustomW" min="640" max="5120" value="${cfg.customW}" onchange="A.remoteSetCustomRes('${tid}')"></div>
         <div class="field"><label>高度 (px)</label><input type="number" id="rmCustomH" min="480" max="2880" value="${cfg.customH}" onchange="A.remoteSetCustomRes('${tid}')"></div>
-      </div>
-      <div class="field"><label>颜色质量</label>
-        <select id="rmColor" name="opt" onchange="A.remoteSetOpt('${tid}','colorDepth',this.value)">
-          ${REMOTE_COLOR_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.colorDepth === v ? "selected" : ""}>${l}</option>`).join("")}
-        </select>
       </div>
       <div class="check-row"><div class="cr-label"><b>声音转发</b><span class="cr-sub">开启后将远端桌面音频实时转发到本机播放</span></div>
         <label class="switch green"><input type="checkbox" name="opt" ${cfg.audio ? "checked" : ""} onchange="A.remoteSetOpt('${tid}','audio',this.checked)"><span class="sl"></span></label>
@@ -2202,10 +2202,17 @@ function remoteSettingsModal(tid) {
           ${REMOTE_CLIP_OPTS.map(([v, l]) => `<button type="button" class="clip-dir-btn ${cfg.clipboard === v ? "active" : ""}" onclick="A.remoteSetOpt('${tid}','clipboard','${v}')">${l}</button>`).join("")}
         </div>
       </div>
-      <div class="hintbox">以上设置即时生效于当前会话；点击下方“保存为主机默认”可随账号经 E2EE 同步。</div>
+      <div class="modal-sec-label">画质与带宽</div>
+      <div class="field"><label>颜色质量</label>
+        <select id="rmColor" name="opt" onchange="A.remoteSetOpt('${tid}','colorDepth',this.value)">
+          ${REMOTE_COLOR_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.colorDepth === v ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+      </div>
+      <div class="hintbox">以上设置即时生效于当前会话；点击左下角「存为主机默认」可随账号经 E2EE 同步。</div>
     </div>
     <div class="modal-foot">
-      <button class="btn" type="button" onclick="A.remoteSaveDefaults('${tid}')">保存为主机默认</button>
+      <button class="btn" type="button" onclick="A.remoteSaveDefaults('${tid}')">存为主机默认</button>
+      <span class="spacer"></span>
       <button class="btn primary" type="button" onclick="A.closeModal()">完成</button>
     </div></div>`);
 }
@@ -2605,39 +2612,46 @@ function hostForm(h) {
   const rc = defaultRemoteCfg(h);
   const authVal = h ? (h.auth || (t === "ssh" ? "key" : "ask")) : "ask";
   const selectedKeyId = (h && h.keyId) || (S.keys[0] ? S.keys[0].id : "");
-  modal(`<div class="modal"><div class="modal-head"><h3>${h ? "编辑主机" : "New host"}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+  const viaHost = h && h.via ? hostById(h.via) : null;
+  const advOpen = !!viaHost || t === "rdp" || t === "vnc";
+  modal(`<div class="modal"><div class="modal-head"><h3>${h ? "编辑主机" : "新建主机"}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
     <div class="modal-body">
       <input type="hidden" id="nhId" value="${h ? h.id : ""}">
-      <div class="field-row"><div class="field"><label>类型</label><select id="nhType" name="opt" onchange="A.nhTypeChange()">
-        <option value="ssh" ${t === "ssh" ? "selected" : ""}>SSH</option><option value="rdp" ${t === "rdp" ? "selected" : ""}>RDP</option><option value="vnc" ${t === "vnc" ? "selected" : ""}>VNC</option>
-        ${t === "local" ? '<option value="local" selected>Local</option>' : ""}</select></div>
-        <div class="field"><label>别名</label><input type="text" id="nhAlias" name="field" placeholder="my-server" value="${h ? esc(h.name) : ""}"></div></div>
-      <div class="field-row"><div class="field" style="flex:2"><label>地址</label><input type="text" id="nhAddr" name="field" placeholder="10.0.0.5" value="${h ? esc(h.addr || (h.type === "ssh" ? h.name : "")) : ""}"></div>
-        <div class="field"><label>端口</label><input type="number" id="nhPort" name="num" value="${h ? h.port : 22}"></div></div>
-      <div class="field-row"><div class="field"><label>用户名（可选）</label><input type="text" id="nhUser" name="field" placeholder="留空则连接时输入" value="${h ? esc(h.user) : ""}"></div>
-        <div class="field"><label>分组</label><select id="nhGroup" name="opt"><option value="">未分组</option>${S.groups.map((g) => `<option ${h && h.group === g ? "selected" : ""}>${g}</option>`).join("")}</select></div></div>
-      <div id="nhAuthRow" style="display:${t === "local" ? "none" : "block"}">
-        <div class="field"><label>认证方式</label><select id="nhAuth" name="opt" onchange="A.nhAuthChange()">
-          <option value="ask" ${authVal === "ask" ? "selected" : ""}>每次连接时输入（不保存）</option>
-          <option value="key" ${authVal === "key" ? "selected" : ""} ${t !== "ssh" ? "hidden" : ""}>SSH 密钥认证（从密钥库选择）</option>
-          <option value="password" ${authVal === "password" ? "selected" : ""}>保存密码（加密同步）</option>
-        </select></div>
-        <div class="field" id="nhKeyField" style="display:${t === "ssh" && authVal === "key" ? "block" : "none"}"><label>选择 SSH 密钥</label>
-          <select id="nhKey" name="opt">
-            ${S.keys.length ? S.keys.map((k) => `<option value="${k.id}" ${selectedKeyId === k.id ? "selected" : ""}>${esc(k.name)} · ${esc(k.type)}${k.bio ? " (生物识别)" : ""}</option>`).join("") : '<option value="">密钥库暂无密钥（请先在 Keychain 创建或导入）</option>'}
-          </select>
-        </div>
-        <div class="field" id="nhPassField" style="display:${authVal === "password" ? "block" : "none"}"><label>密码（可选，留空仍可在连接时输入）</label><input type="password" id="nhPass" name="password" placeholder="••••••••"></div>
+      <div class="field-row">
+        <div class="field" style="flex:2.2"><label>地址</label><input type="text" id="nhAddr" name="field" placeholder="10.0.0.5 或 host.example.com" value="${h ? esc(h.addr || (h.type === "ssh" ? h.name : "")) : ""}"></div>
+        <div class="field" style="flex:.75"><label>端口</label><input type="number" id="nhPort" name="num" value="${h ? h.port : 22}"></div>
+        <div class="field" style="flex:.9"><label>协议</label><select id="nhType" name="opt" onchange="A.nhTypeChange()">
+          <option value="ssh" ${t === "ssh" ? "selected" : ""}>SSH</option><option value="rdp" ${t === "rdp" ? "selected" : ""}>RDP</option><option value="vnc" ${t === "vnc" ? "selected" : ""}>VNC</option>
+          ${t === "local" ? '<option value="local" selected>Local</option>' : ""}</select></div>
       </div>
-      <div class="field"><label>跳板机 (ProxyJump / 隧道)</label><select id="nhJump" name="opt"><option value="无">无</option>${S.hosts.filter((x) => x.type === "ssh" && (!h || x.id !== h.id)).map((x) => `<option value="${x.id}" ${h && h.via === x.id ? "selected" : ""}>${x.user ? x.user + "@" : ""}${x.name}</option>`).join("")}</select></div>
-      <div id="nhTunnel" style="display:${t === "rdp" || t === "vnc" ? "block" : "none"}"><div class="check-row"><div class="cr-label"><b>通过 SSH 隧道连接（回环穿透）</b>
-        <span class="cr-sub">目标只监听 127.0.0.1 时，借上方 SSH 主机自动建立 Local 转发</span></div>
-        <label class="switch"><input type="checkbox" name="opt" id="nhTunOn" checked><span class="sl"></span></label></div>
-        <div class="field-row" style="margin-top:8px">
-          <div class="field"><label>默认分辨率</label><select id="nhRes" name="opt" onchange="$('#nhCustomResRow').style.display=this.value==='custom'?'flex':'none'">
+      <div class="field-row">
+        <div class="field"><label>用户名（可选）</label><input type="text" id="nhUser" name="field" placeholder="留空则连接时输入" value="${h ? esc(h.user) : ""}"></div>
+        <div class="field"><label>别名（可选）</label><input type="text" id="nhAlias" name="field" placeholder="my-server" value="${h ? esc(h.name) : ""}"></div>
+      </div>
+      <div id="nhAuthRow" class="modal-stack" style="display:${t === "local" ? "none" : "flex"}">
+        <div class="modal-sec-label">身份认证</div>
+        <div class="field-row">
+          <div class="field"><label>认证方式</label><select id="nhAuth" name="opt" onchange="A.nhAuthChange()">
+            <option value="ask" ${authVal === "ask" ? "selected" : ""}>每次连接时输入（不保存）</option>
+            <option value="key" ${authVal === "key" ? "selected" : ""} ${t !== "ssh" ? "hidden" : ""}>SSH 密钥（密钥库）</option>
+            <option value="password" ${authVal === "password" ? "selected" : ""}>保存密码（加密同步）</option>
+          </select></div>
+          <div class="field" id="nhKeyField" style="display:${t === "ssh" && authVal === "key" ? "block" : "none"}"><label>选择 SSH 密钥</label>
+            <select id="nhKey" name="opt">
+              ${S.keys.length ? S.keys.map((k) => `<option value="${k.id}" ${selectedKeyId === k.id ? "selected" : ""}>${esc(k.name)} · ${esc(k.type)}${k.bio ? " (生物识别)" : ""}</option>`).join("") : '<option value="">密钥库暂无密钥</option>'}
+            </select>
+          </div>
+          <div class="field" id="nhPassField" style="display:${authVal === "password" ? "block" : "none"}"><label>密码（可选）</label><input type="password" id="nhPass" name="password" placeholder="留空则连接时输入"></div>
+        </div>
+      </div>
+      <div class="field"><label>分组</label><select id="nhGroup" name="opt"><option value="">未分组</option>${S.groups.map((g) => `<option ${h && h.group === g ? "selected" : ""}>${g}</option>`).join("")}</select></div>
+      <div id="nhTunnel" class="modal-stack" style="display:${t === "rdp" || t === "vnc" ? "flex" : "none"}">
+        <div class="modal-sec-label">远程桌面默认显示与转发</div>
+        <div class="field-row">
+          <div class="field" style="flex:1.25"><label>默认分辨率</label><select id="nhRes" name="opt" onchange="$('#nhCustomResRow').style.display=this.value==='custom'?'flex':'none'">
             ${REMOTE_RES_OPTS.map(([v, l]) => `<option value="${v}" ${rc.resolution === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-          <div class="field"><label>颜色质量</label><select id="nhColor" name="opt">
-            ${REMOTE_COLOR_OPTS.map(([v, l]) => `<option value="${v}" ${rc.colorDepth === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <div class="field"><label>声音转发</label><select id="nhAudio" name="opt">
+            <option value="on" ${rc.audio ? "selected" : ""}>转发声音</option><option value="off" ${!rc.audio ? "selected" : ""}>不转发</option></select></div>
         </div>
         <div id="nhCustomResRow" class="field-row" style="display:${rc.resolution === "custom" ? "flex" : "none"}">
           <div class="field"><label>自定义宽度 (px)</label><input type="number" id="nhCustomW" min="640" max="5120" value="${rc.customW}"></div>
@@ -2646,33 +2660,49 @@ function hostForm(h) {
         <div class="field-row">
           <div class="field"><label>剪贴板转发</label><select id="nhClip" name="opt">
             ${REMOTE_CLIP_OPTS.map(([v, l]) => `<option value="${v}" ${rc.clipboard === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-          <div class="field"><label>声音转发</label><select id="nhAudio" name="opt">
-            <option value="on" ${rc.audio ? "selected" : ""}>转发声音</option><option value="off" ${!rc.audio ? "selected" : ""}>不转发</option></select></div>
+          <div class="field"><label>颜色质量</label><select id="nhColor" name="opt">
+            ${REMOTE_COLOR_OPTS.map(([v, l]) => `<option value="${v}" ${rc.colorDepth === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         </div>
       </div>
+      <details class="modal-adv" id="nhAdvDetails" ${advOpen ? "open" : ""}>
+        <summary><span class="adv-left">${I("fwd", "sm")} 高级网络 · 跳板机 / 隧道</span><span class="adv-left"><span class="adv-meta" id="nhAdvMeta">${viaHost ? `经由 ${esc(viaHost.name)}` : "直连"}</span><span class="adv-chev">${I("chevDown", "sm")}</span></span></summary>
+        <div class="modal-adv-body">
+          <div class="check-row" id="nhTunSwitchRow" style="display:${t === "rdp" || t === "vnc" ? "flex" : "none"}"><div class="cr-label"><b>通过 SSH 隧道连接（回环穿透）</b>
+            <span class="cr-sub">目标仅监听 127.0.0.1 时，借下方 SSH 主机自动建立 Local 转发</span></div>
+            <label class="switch"><input type="checkbox" name="opt" id="nhTunOn" checked><span class="sl"></span></label></div>
+          <div class="field"><label>跳板机 (ProxyJump / 隧道承载主机)</label><select id="nhJump" name="opt" onchange="const m=$('#nhAdvMeta');if(m)m.textContent=this.value==='无'?'直连':'已选跳板'"><option value="无">无（直连）</option>${S.hosts.filter((x) => x.type === "ssh" && (!h || x.id !== h.id)).map((x) => `<option value="${x.id}" ${h && h.via === x.id ? "selected" : ""}>${x.user ? x.user + "@" : ""}${x.name}</option>`).join("")}</select></div>
+        </div>
+      </details>
       <div class="hintbox">保存后凭据将经 E2EE 同步到你的所有设备（FR-11）。</div>
     </div>
     <div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.saveHost()">保存</button></div></div>`);
+  if (!h) setTimeout(() => $("#nhAddr")?.focus(), 20);
 }
 
 function watchModal(sid, tabId) {
   const sess = findSess(sid);
-  modal(`<div class="modal"><div class="modal-head"><h3>会话监控 · ${esc(sess.local ? "Local" : sess.host.name)}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+  modal(`<div class="modal"><div class="modal-head"><h3>${I("eye", "sm")} 会话监控 · ${esc(sess.local ? "Local" : sess.host.name)}</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
     <div class="modal-body">
       <div class="check-row"><div class="cr-label"><b>启用完成监控</b><span class="cr-sub">命中完成信号 → Tab 角标 + 通知中心 + 系统通知</span></div>
         <label class="switch"><input type="checkbox" name="opt" ${sess.watch ? "checked" : ""} onchange="A.setWatch('${sid}',this.checked)"><span class="sl"></span></label></div>
-      <div class="field"><label>完成信号（任一命中即提醒）</label>
-        ${[["eof", "会话/进程结束（EOF）", "最强信号"], ["osc133", "OSC 133 shell 集成", "含退出码，可区分成败"], ["ai", "AI CLI 输出预设", "Claude Code / Codex / aider / 编译 / pytest"], ["idle", "空闲启发式（输出≥10s 后静默≥5s）", "兜底信号，置信度低，默认关"]].map(([k, t, sub]) =>
-          `<div class="check-row" style="padding:7px 0;border-bottom:1px solid var(--line-soft)"><div class="cr-label"><span>${t}</span><span class="cr-sub">${sub}</span></div>
+      <div class="check-row"><div class="cr-label"><b>聚焦本 Tab 时免打扰</b><span class="cr-sub">当前正在观看本会话时仅更新角标，不弹系统通知</span></div>
+        <label class="switch green"><input type="checkbox" name="opt" checked><span class="sl"></span></label></div>
+      <div class="modal-sec-label">完成信号（任一命中即提醒）</div>
+      <div>
+        ${[["eof", "会话/进程结束（EOF）", "最强信号"], ["ai", "AI CLI 输出预设", "Claude Code / Codex / aider / 编译 / pytest"], ["osc133", "OSC 133 shell 集成", "含退出码，可区分成败"], ["idle", "空闲启发式（输出≥10s 后静默≥5s）", "低频兜底信号，置信度较低，默认关"]].map(([k, t, sub], idx, arr) =>
+          `<div class="check-row" style="padding:7px 0;${idx < arr.length - 1 ? "border-bottom:1px solid var(--line-soft)" : ""}"><div class="cr-label"><span>${t}</span><span class="cr-sub">${sub}</span></div>
            <label class="switch green"><input type="checkbox" name="opt" ${sess.watchCfg[k] ? "checked" : ""} onchange="A.setWatchCfg('${sid}','${k}',this.checked)"><span class="sl"></span></label></div>`).join("")}
       </div>
-      <div class="field"><label>自定义规则（正则，命中后需光标处于输入态）</label>
-        <textarea name="rule" rows="2" placeholder="例：Task completed|Build succeeded|✔ All tests passed"></textarea></div>
-      <div class="check-row"><div class="cr-label"><span>聚焦本 Tab 时免打扰</span><span class="cr-sub">仅更新角标，不弹系统通知</span></div>
-        <label class="switch green"><input type="checkbox" name="opt" checked><span class="sl"></span></label></div>
-      <div class="hintbox">规则测试器：粘贴样例输出即可验证是否命中，防止误报（FR-13 验收 6）。通知正文可配置为「仅主机名」以防敏感输出外显。</div>
+      <details class="modal-adv">
+        <summary><span class="adv-left">${I("sliders", "sm")} 高级 · 自定义正则规则</span><span class="adv-chev">${I("chevDown", "sm")}</span></summary>
+        <div class="modal-adv-body">
+          <div class="field"><label>匹配正则（命中后需光标处于输入态）</label>
+            <textarea name="rule" rows="2" placeholder="例：Task completed|Build succeeded|✔ All tests passed"></textarea></div>
+          <div class="hintbox">规则测试器可验证样例输出是否误报（FR-13 验收 6）；通知正文可配为「仅主机名」防敏感输出外显。</div>
+        </div>
+      </details>
     </div>
-    <div class="modal-foot"><button class="btn" onclick="A.testRule()">规则测试器</button><button class="btn primary" onclick="A.closeModal()">完成</button></div></div>`);
+    <div class="modal-foot"><button class="btn" onclick="A.testRule()">规则测试器</button><span class="spacer"></span><button class="btn primary" onclick="A.closeModal()">完成</button></div></div>`);
 }
 
 function recoveryModal() {
@@ -2803,14 +2833,17 @@ window.A = {
   },
   nhTypeChange() {
     const t = $("#nhType").value;
-    $("#nhTunnel").style.display = t === "rdp" || t === "vnc" ? "block" : "none";
-    if ($("#nhAuthRow")) $("#nhAuthRow").style.display = t === "local" ? "none" : "block";
+    const isRemote = t === "rdp" || t === "vnc";
+    if ($("#nhTunnel")) $("#nhTunnel").style.display = isRemote ? "flex" : "none";
+    if ($("#nhTunSwitchRow")) $("#nhTunSwitchRow").style.display = isRemote ? "flex" : "none";
+    if ($("#nhAdvDetails") && isRemote) $("#nhAdvDetails").open = true;
+    if ($("#nhAuthRow")) $("#nhAuthRow").style.display = t === "local" ? "none" : "flex";
     const keyOpt = $("#nhAuth")?.querySelector('option[value="key"]');
     if (keyOpt) keyOpt.hidden = t !== "ssh";
     if (t !== "ssh" && $("#nhAuth")?.value === "key") $("#nhAuth").value = "ask";
     A.nhAuthChange();
     $("#nhPort").value = t === "rdp" ? 3389 : t === "vnc" ? 5901 : t === "local" ? 0 : 22;
-    if (t === "rdp" || t === "vnc") $("#nhAddr").value = "127.0.0.1";
+    if (isRemote && !$("#nhAddr").value.trim()) $("#nhAddr").value = "127.0.0.1";
   },
   saveHost() {
     const t = $("#nhType").value;
@@ -2865,53 +2898,72 @@ window.A = {
     }
   },
   newKeyModal() {
-    modal(`<div class="modal"><div class="modal-head"><h3>New key</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+    modal(`<div class="modal"><div class="modal-head"><h3>${I("key", "sm")} 新建密钥</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
       <div class="modal-body">
-      <div class="field"><label>名称</label><input type="text" id="nkName" value="id_ed25519_new"></div>
-      <div class="field-row"><div class="field"><label>算法</label><select id="nkType"><option>ED25519</option><option>ECDSA P-256</option><option>RSA 4096</option><option>ED25519-SK (FIDO2)</option></select></div>
-      <div class="field"><label>Passphrase</label><input type="password" name="passphrase" placeholder="可选"></div></div>
+      <div class="field-row">
+        <div class="field" style="flex:1.3"><label>密钥名称</label><input type="text" id="nkName" value="id_ed25519_new"></div>
+        <div class="field"><label>算法</label><select id="nkType"><option>ED25519</option><option>ECDSA P-256</option><option>RSA 4096</option><option>ED25519-SK (FIDO2)</option></select></div>
+      </div>
       <div class="check-row"><div class="cr-label"><b>签名需生物识别</b><span class="cr-sub">macOS Touch ID / Android BiometricPrompt</span></div>
         <label class="switch"><input type="checkbox" name="opt" id="nkBio" checked><span class="sl"></span></label></div>
-      </div><div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.saveKey()">生成</button></div></div>`);
+      <div class="field"><label>Passphrase（可选）</label><input type="password" name="passphrase" placeholder="为私钥添加额外口令保护"></div>
+      </div><div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.saveKey()">生成密钥</button></div></div>`);
   },
   saveKey() {
     S.keys.push({ id: nid("k"), name: $("#nkName").value || "key", type: $("#nkType").value, fp: "SHA256:" + Math.random().toString(36).slice(2, 8) + "…", bio: $("#nkBio").checked, used: 0 });
     closeModal(); render(); toastInfo("密钥已生成（私钥仅存本机安全存储，密文同步）");
   },
   newForwardModal() {
-    modal(`<div class="modal"><div class="modal-head"><h3>New forwarding</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+    const sshHosts = S.hosts.filter((h) => h.type === "ssh");
+    modal(`<div class="modal"><div class="modal-head"><h3>${I("fwd", "sm")} 新建端口转发</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
       <div class="modal-body">
-      <div class="field"><label>类型</label><select name="opt"><option>Local (-L)</option><option>Remote (-R)</option><option>Dynamic SOCKS5 (-D)</option></select></div>
-      <div class="field-row"><div class="field"><label>绑定地址</label><input type="text" name="field" value="127.0.0.1"></div>
-      <div class="field"><label>端口</label><input type="number" name="num" value="15432"></div></div>
-      <div class="field-row"><div class="field"><label>目标地址</label><input type="text" name="field" value="db.internal"></div>
-      <div class="field"><label>目标端口</label><input type="number" name="num" value="5432"></div></div>
-      <div class="field"><label>经由 SSH 主机</label><select name="opt">${S.hosts.filter((h) => h.type === "ssh").map((h) => `<option>${h.user}@${h.name}</option>`).join("")}</select></div>
-      <div class="check-row"><div class="cr-label"><span>随主机连接自动启动</span></div><label class="switch green"><input type="checkbox" name="opt" checked><span class="sl"></span></label></div>
+      <div class="field-row">
+        <div class="field"><label>转发类型</label><select id="nfKind" name="opt" onchange="const d=$('#nfDestRow');if(d)d.style.display=this.value==='Dynamic'?'none':'flex'">
+          <option value="Local">Local (-L)</option><option value="Remote">Remote (-R)</option><option value="Dynamic">Dynamic SOCKS5 (-D)</option></select></div>
+        <div class="field"><label>经由 SSH 主机</label><select id="nfVia" name="opt">${sshHosts.map((h) => `<option value="${esc(h.name)}">${h.user ? esc(h.user) + "@" : ""}${esc(h.name)}</option>`).join("")}</select></div>
+      </div>
+      <div class="field-row">
+        <div class="field" style="flex:1.7"><label>本机绑定地址</label><input type="text" id="nfBindHost" name="field" value="127.0.0.1"></div>
+        <div class="field"><label>监听端口</label><input type="number" id="nfBindPort" name="num" value="15432"></div>
+      </div>
+      <div class="field-row" id="nfDestRow">
+        <div class="field" style="flex:1.7"><label>目标地址</label><input type="text" id="nfDestHost" name="field" value="db.internal"></div>
+        <div class="field"><label>目标端口</label><input type="number" id="nfDestPort" name="num" value="5432"></div>
+      </div>
+      <div class="check-row"><div class="cr-label"><b>随主机连接自动启动</b><span class="cr-sub">连接到承载 SSH 主机时自动拉起此转发规则</span></div><label class="switch green"><input type="checkbox" name="opt" checked><span class="sl"></span></label></div>
       </div><div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button>
       <button class="btn primary" onclick="A.saveForward()">保存并启动</button></div></div>`);
   },
   saveForward() {
-    S.forwards.push({ id: nid("f"), kind: "Local", bind: "127.0.0.1:15432", dest: "db.internal:5432", via: "10.88.2.11", on: true, traffic: "0 KB" });
+    const kind = $("#nfKind")?.value || "Local";
+    const bind = `${($("#nfBindHost")?.value || "127.0.0.1").trim()}:${($("#nfBindPort")?.value || "15432").trim()}`;
+    const dest = kind === "Dynamic" ? "SOCKS5" : `${($("#nfDestHost")?.value || "db.internal").trim()}:${($("#nfDestPort")?.value || "5432").trim()}`;
+    const via = $("#nfVia")?.value || "10.88.2.11";
+    S.forwards.push({ id: nid("f"), kind, bind, dest, via, on: true, traffic: "0 KB" });
     closeModal(); render();
   },
   toggleForward(id, on) { const f = S.forwards.find((x) => x.id === id); f.on = on; render(); },
   newSnippetModal() {
-    modal(`<div class="modal"><div class="modal-head"><h3>New snippet</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
-      <div class="modal-body"><div class="field"><label>标题</label><input type="text" id="nsTitle" placeholder="重启服务"></div>
-      <div class="field"><label>命令（支持 {{变量}} 占位）</label><textarea rows="3" id="nsBody" placeholder="sudo systemctl restart {{service}}"></textarea></div>
+    modal(`<div class="modal"><div class="modal-head"><h3>${I("braces", "sm")} 新建 Snippet</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+      <div class="modal-body">
+      <div class="field-row">
+        <div class="field" style="flex:1.6"><label>标题</label><input type="text" id="nsTitle" placeholder="重启服务"></div>
+        <div class="field"><label>作用范围</label><select id="nsScope"><option value="全局">全局</option>${S.groups.map((g) => `<option value="分组: ${esc(g)}">分组: ${esc(g)}</option>`).join("")}</select></div>
+      </div>
+      <div class="field"><label>命令内容（支持 {{变量}} 占位）</label><textarea class="mono" rows="3" id="nsBody" placeholder="sudo systemctl restart {{service}}"></textarea></div>
       </div><div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.saveSnippet()">保存</button></div></div>`);
   },
   saveSnippet() {
     const idEl = $("#nsId");
     const title = $("#nsTitle").value || "未命名";
     const body = $("#nsBody").value || "echo hello";
+    const scope = $("#nsScope")?.value || "全局";
     if (idEl && idEl.value) {
       const s = S.snippets.find((x) => x.id === idEl.value);
-      if (s) { s.title = title; s.body = body; }
+      if (s) { s.title = title; s.body = body; s.scope = scope; }
       closeModal(); render(); toastInfo("Snippet 已更新并同步");
     } else {
-      S.snippets.push({ id: nid("s"), title, body, scope: "全局" });
+      S.snippets.push({ id: nid("s"), title, body, scope });
       closeModal(); render(); toastInfo("Snippet 已保存，5s 内同步到其它设备");
     }
   },
@@ -4272,11 +4324,10 @@ function hostDrawer(id) {
   const via = h.via ? hostById(h.via) : null;
   const keyObj = (h.keyId && S.keys.find((k) => k.id === h.keyId)) || S.keys[0];
   const rows = [
-    ["协议", h.type.toUpperCase()],
-    ["地址", h.addr || h.name],
-    ["端口", h.port || "—"],
+    ["地址", `${h.addr || h.name}${h.port ? `:${h.port}` : ""}`],
     ["用户名", h.user || "连接时输入（未保存）"],
     ["认证", h.auth === "ask" ? "每次连接时输入（不保存）" : h.auth === "password" ? "保存密码（加密同步）" : h.type === "ssh" ? `SSH 密钥 · ${keyObj ? keyObj.name : "id_ed25519"}${keyObj && keyObj.bio ? " · 生物识别" : ""}` : h.type === "local" ? "本机用户" : "NLA / 密码"],
+    ["协议", h.type.toUpperCase()],
     ["分组", h.group || "未分组"],
     ["跳板 / 隧道", via ? `${via.user}@${via.name} → 127.0.0.1:${h.port}` : "直连"],
     ["最近连接", last ? `${last.date} · ${last.result}` : "尚未连接"],
@@ -4632,10 +4683,13 @@ Object.assign(A, {
   editSnippet(id) {
     const s = S.snippets.find((x) => x.id === id);
     if (!s) return;
-    modal(`<div class="modal"><div class="modal-head"><h3>编辑 Snippet</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
+    modal(`<div class="modal"><div class="modal-head"><h3>${I("braces", "sm")} 编辑 Snippet</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
       <div class="modal-body"><input type="hidden" id="nsId" value="${s.id}">
-      <div class="field"><label>标题</label><input type="text" id="nsTitle" name="field" value="${esc(s.title)}"></div>
-      <div class="field"><label>命令（支持 {{变量}} 占位）</label><textarea rows="3" id="nsBody" name="field">${esc(s.body)}</textarea></div>
+      <div class="field-row">
+        <div class="field" style="flex:1.6"><label>标题</label><input type="text" id="nsTitle" name="field" value="${esc(s.title)}"></div>
+        <div class="field"><label>作用范围</label><select id="nsScope"><option value="全局" ${s.scope === "全局" ? "selected" : ""}>全局</option>${S.groups.map((g) => `<option value="分组: ${esc(g)}" ${s.scope === `分组: ${g}` ? "selected" : ""}>分组: ${esc(g)}</option>`).join("")}</select></div>
+      </div>
+      <div class="field"><label>命令内容（支持 {{变量}} 占位）</label><textarea class="mono" rows="3" id="nsBody" name="field">${esc(s.body)}</textarea></div>
       </div><div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button><button class="btn primary" onclick="A.saveSnippet()">保存</button></div></div>`);
   },
   delSnippet(id) {
@@ -4654,13 +4708,13 @@ Object.assign(A, {
     modal(`<div class="modal"><div class="modal-head"><h3>${I("fingerprint", "md")} Known Host</h3><button class="modal-x" onclick="A.closeModal()">${I("x", "sm")}</button></div>
       <div class="modal-body"><div class="drawer-rows">
         <div class="dr-row"><span class="dr-k">主机</span><span class="dr-v"><b>${esc(k.host)}</b></span></div>
-        <div class="dr-row"><span class="dr-k">状态</span><span class="dr-v"><span class="pill on"><span class="dot"></span>已信任</span></span></div>
-        <div class="dr-row"><span class="dr-k">密钥类型</span><span class="dr-v mono">${esc(k.kt)}</span></div>
         <div class="dr-row"><span class="dr-k">指纹 (SHA256)</span><span class="dr-v mono">${esc(k.fp)}</span></div>
+        <div class="dr-row"><span class="dr-k">密钥类型</span><span class="dr-v mono">${esc(k.kt)}</span></div>
+        <div class="dr-row"><span class="dr-k">状态</span><span class="dr-v"><span class="pill on"><span class="dot"></span>已信任</span></span></div>
         <div class="dr-row"><span class="dr-k">添加时间</span><span class="dr-v">${k.added}</span></div>
         <div class="dr-row"><span class="dr-k">云同步</span><span class="dr-v">${S.sync.known ? "已开启 · E2EE" : "未开启"}</span></div>
-      </div><div class="hintbox" style="margin-top:14px">指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。</div></div>
-      <div class="modal-foot"><button class="btn danger" onclick="A.delKnown('${k.id}')">${I("trash", "sm")} 删除</button><div class="spacer"></div><button class="btn" onclick="A.copyText('${esc(k.fp)}',this)">复制指纹</button><button class="btn primary" onclick="A.closeModal()">完成</button></div></div>`);
+      </div><div class="hintbox">指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。</div></div>
+      <div class="modal-foot"><button class="btn danger" onclick="A.delKnown('${k.id}')">${I("trash", "sm")} 删除</button><span class="spacer"></span><button class="btn" onclick="A.copyText('${esc(k.fp)}',this)">复制指纹</button><button class="btn primary" onclick="A.closeModal()">完成</button></div></div>`);
   },
   importKnown() {
     promptModal("导入 known_hosts", "每行：host keytype base64…", "", (v) => {
