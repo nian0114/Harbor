@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "name": "harbor-macos-acceptance-suite",
+  "frozen_prototype_commit": "c6ddf1a",
+  "viewport": {
+    "width": 1400,
+    "height": 900
+  },
+  "policy": {
+    "fixed_scope": true,
+    "do_not_expand_recipes": true,
+    "replaces_matrix_rows": 1096,
+    "max_fix_attempts_per_issue": 2,
+    "golden_ssim_threshold": 0.985,
+    "golden_max_changed_pixel_ratio": 0.015,
+    "region_color_delta_e_warn": 12.0,
+    "non_blank_min_stddev": 4.0
+  },
+  "core_scenes": [
+    {
+      "id": "SM-N-001",
+      "group": "vault-pages",
+      "title": "Hosts 初始网格",
+      "covers": ["A-RULE-104", "A-T-058"]
+    },
+    {
+      "id": "SM-N-002",
+      "group": "vault-pages",
+      "title": "Hosts 列表",
+      "covers": ["A-RULE-104", "B-070", "C-D-457"]
+    },
+    {
+      "id": "SM-N-004",
+      "group": "empty-states",
+      "title": "Sessions 无会话空态",
+      "covers": ["A-T-018"]
+    },
+    {
+      "id": "SM-N-008",
+      "group": "vault-pages",
+      "title": "Keychain 正常列表",
+      "covers": ["A-RULE-104", "B-070", "C-D-457", "A-T-058"]
+    },
+    {
+      "id": "SM-N-013",
+      "group": "vault-pages",
+      "title": "Snippets 默认页",
+      "covers": ["A-RULE-104", "C-D-139"]
+    },
+    {
+      "id": "SM-N-015",
+      "group": "vault-pages",
+      "title": "Known Hosts 默认网格",
+      "covers": ["A-RULE-104", "A-H-069"]
+    },
+    {
+      "id": "SM-N-016",
+      "group": "vault-pages",
+      "title": "Known Hosts 列表",
+      "covers": ["A-RULE-104", "B-070", "C-D-457"]
+    },
+    {
+      "id": "SM-46",
+      "group": "vault-pages",
+      "title": "Logs CSV 导出面板",
+      "covers": ["A-RULE-104", "B-070"],
+      "requires_native_window": true
+    },
+    {
+      "id": "SM-62",
+      "group": "vault-pages",
+      "title": "外观与终端设置",
+      "covers": ["A-RULE-364"]
+    },
+    {
+      "id": "SM-N-022",
+      "group": "empty-states",
+      "title": "Shared 本机空态",
+      "covers": ["A-T-018"]
+    },
+    {
+      "id": "SM-N-070",
+      "group": "vault-pages",
+      "title": "New Tab 初始页",
+      "covers": ["A-T-061"]
+    },
+    {
+      "id": "SM-N-003",
+      "group": "empty-states",
+      "title": "Hosts 搜索零结果空态",
+      "covers": ["A-T-018", "A-RULE-104"]
+    },
+    {
+      "id": "SM-N-009",
+      "group": "empty-states",
+      "title": "Keychain 搜索零匹配",
+      "covers": ["B-070", "A-RULE-104"]
+    },
+    {
+      "id": "SM-N-012",
+      "group": "empty-states",
+      "title": "Forwarding 搜索零匹配",
+      "covers": ["B-070", "A-RULE-104"]
+    },
+    {
+      "id": "SM-N-014",
+      "group": "empty-states",
+      "title": "Snippets 搜索零匹配空态",
+      "covers": ["A-T-018", "C-D-139", "A-RULE-104"]
+    },
+    {
+      "id": "SM-N-019",
+      "group": "empty-states",
+      "title": "Known Hosts 搜索空结果",
+      "covers": ["A-T-018", "A-RULE-104"]
+    },
+    {
+      "id": "SM-N-021",
+      "group": "empty-states",
+      "title": "Logs 搜索空结果",
+      "covers": ["B-070", "A-RULE-104"]
+    },
+    {
+      "id": "SM-N-164",
+      "group": "forms-overlays",
+      "title": "New Key 默认表单",
+      "covers": ["A-RULE-360", "A-RULE-359", "A-R-019"],
+      "backdrop_diff_expected": true
+    },
+    {
+      "id": "SM-N-167",
+      "group": "forms-overlays",
+      "title": "New Forwarding 默认表单",
+      "covers": ["A-RULE-360", "A-RULE-359", "A-RULE-363"],
+      "backdrop_diff_expected": true
+    },
+    {
+      "id": "SM-N-168",
+      "group": "forms-overlays",
+      "title": "New Forwarding 类型下拉",
+      "covers": ["A-RULE-360"],
+      "proto_waived": "chrome-native-select-popup",
+      "requires_native_window": true
+    },
+    {
+      "id": "SM-N-169",
+      "group": "forms-overlays",
+      "title": "New Snippet 空白表单",
+      "covers": ["A-RULE-360"],
+      "backdrop_diff_expected": true
+    },
+    {
+      "id": "SM-N-170",
+      "group": "forms-overlays",
+      "title": "Edit Snippet 预填表单",
+      "covers": ["A-RULE-360"],
+      "backdrop_diff_expected": true
+    },
+    {
+      "id": "SM-N-171",
+      "group": "forms-overlays",
+      "title": "Known Host 详情弹窗",
+      "covers": ["A-R-019"],
+      "backdrop_diff_expected": true
+    },
+    {
+      "id": "SM-N-268",
+      "group": "forms-overlays",
+      "title": "Snippet 拆分菜单",
+      "covers": ["A-RULE-360"]
+    },
+    {
+      "id": "SM-68",
+      "group": "forms-overlays",
+      "title": "Command Palette",
+      "covers": ["A-R-019"]
+    },
+    {
+      "id": "SM-69",
+      "group": "forms-overlays",
+      "title": "通知中心",
+      "covers": ["A-RULE-453", "A-R-019"],
+      "backdrop_diff_expected": true
+    },
+    {
+      "id": "SM-N-266",
+      "group": "forms-overlays",
+      "title": "Keychain 拆分菜单",
+      "covers": ["A-RULE-360"]
+    },
+    {
+      "id": "SM-172",
+      "group": "terminal-workspace",
+      "title": "单终端 macOS 默认态",
+      "covers": ["A-RULE-451"]
+    },
+    {
+      "id": "SM-176",
+      "group": "terminal-workspace",
+      "title": "Workspace macOS 默认分屏",
+      "covers": ["A-V4-014"]
+    },
+    {
+      "id": "SM-50",
+      "group": "terminal-workspace",
+      "title": "SFTP 文件浏览器",
+      "covers": ["A-T-060"]
+    },
+    {
+      "id": "SM-80",
+      "group": "responsive-feedback",
+      "title": "窄桌面折叠侧栏",
+      "covers": ["A-RULE-449"]
+    },
+    {
+      "id": "SM-N-257",
+      "group": "responsive-feedback",
+      "title": "Snippet 删除后 Undo Toast",
+      "covers": ["A-R-019"]
+    }
+  ],
+  "skin_sweep_themes": [
+    "harbor-light",
+    "nordic-mist",
+    "warm-sand",
+    "midnight-slate",
+    "graphite-pro",
+    "forest-night"
+  ],
+  "headless_test_gates": {
+    "harbor_tests": true,
+    "app_test_filter": "HarborAppTests\\.(SnippetRefreshEditingTests|VaultToolbarLayoutTests|EmptyStateLayoutTests|SessionEmptyLayoutTests|FormControlHeightTests|FormFocusOverflowTests|FormLabelTypographyTests|FormMultilineLayoutTests|FormMultilineTabTests|FormMultilineTypographyTests|ForwardFormLayoutTests|HostFormLayoutTests|HostFormBorderBoxTests|KeyEditPersistenceTests|KeyGenerationRetryTests|KeyImportRetryTests|PasswordCredentialRetryTests|CredentialFieldSpacingTests|SnippetBodyEditorTests|SnippetEditorLayoutTests|SnippetEditorStateTests|VaultTableLayoutTests|DevHoverTargetTests|AppThemeSelectionTests|AppThemeHaloTests|AppearanceThemeCardSkinTests|HostCardThemeTests|TerminalChromeThemeTests|KeycapNewTabSkinTests)/"
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "description": "Machine-readable acceptance waivers and stopping policy for Harbor macOS UI verification. Items listed here do not block automated PASS.",
+  "stopping_rules": {
+    "max_fix_attempts_per_issue": 2,
+    "allow_dynamic_recipe_expansion": false,
+    "waive_platform_engine_raster_diffs": true,
+    "waive_unimplemented_external_services": true
+  },
+  "waived_open_items": [
+    {
+      "ids": [
+        "A-T-058", "A-T-059", "A-T-060", "A-T-061", "A-T-062",
+        "A-RULE-443", "A-RULE-444", "A-RULE-445", "A-RULE-446",
+        "A-RULE-447", "A-RULE-448", "A-RULE-449", "A-RULE-450",
+        "A-RULE-451", "A-RULE-452", "A-RULE-453", "A-RULE-454"
+      ],
+      "category": "verified_by_code_and_spot_check",
+      "summary": "Icon.swift 17 role declarations and inherited text tinting verified in source + 24 unit/raster tests; covered by L2 core scenes without per-callsite CSS vertical-align matrix."
+    },
+    {
+      "ids": ["A-RULE-363", "A-T-040", "B-064", "D-010"],
+      "category": "accepted_native_diff",
+      "summary": "AppKit 1x non-Retina AutoLayout stack rounding produces 0.5pt integer alignment delta in 12 Key/Forward form rows; fractional Host rows already <0.006pt."
+    },
+    {
+      "ids": ["A-RULE-364", "A-T-041", "B-065", "D-011"],
+      "category": "accepted_engine_diff",
+      "summary": "CoreText does not compress trailing CJK characters in 234pt narrow tunnel title (190.06pt wrap vs Chrome 183.56pt); shrinking font is forbidden. Key/Forward 10px spacing already fixed."
+    },
+    {
+      "ids": ["B-070", "C-D-457"],
+      "category": "verified_by_code_and_spot_check",
+      "summary": "Table header clipping (b974146), typography (1fec4dc/41386f5), 13px action icons (df13f05), and 15px scrollbar gutter (4dff367) fixed. Unbreakable word clipping inside 34px narrow column is standard NSTableView behavior."
+    },
+    {
+      "ids": ["A-R-019"],
+      "category": "accepted_native_diff",
+      "summary": "Main window outer corner radius is managed by macOS WindowServer; internal Empty/Toast/HModal/Palette (r14) and Drawer (top-left r12) verified in source and core overlays."
+    },
+    {
+      "ids": ["A-RULE-359"],
+      "category": "accepted_engine_diff",
+      "summary": "Shared form label roles, Keychain/Share/Host/Forward spacing fixed (stages 215-224); remaining 6 English ink-bound raster differences and macOS semibold weight 590 vs CSS 600 are CoreText engine diffs."
+    },
+    {
+      "ids": ["A-V4-014"],
+      "category": "accepted_engine_diff",
+      "summary": "WorkspacePicker structure, 320px list, 24px avatar, 12.5px/11px typography fixed (da7fe6b/bd4a8a7); 11px CJK rasterization difference accepted after 2-try cap."
+    },
+    {
+      "ids": ["A-H-069"],
+      "category": "prd_retained",
+      "summary": "KnownHostCard 13.5px title / text color retained per PRD; font weight 600 and 13px delete icon fixed (a695efd); transfer header/body typography fixed (def375f/1e71bb7)."
+    }
+  ],
+  "waived_scenes": [
+    {
+      "pattern": "SM-N-168:proto",
+      "category": "accepted_engine_diff",
+      "summary": "Chrome native OS <select> dropdown renders outside CDP page bitmap; macOS native NSPopupMenuWindow capture covers the app side."
+    },
+    {
+      "pattern": "SM-N-060",
+      "category": "out_of_scope_fixture",
+      "summary": "Requires real historical connection timestamps; covered by unit sort tests instead of fabricating connection dates."
+    },
+    {
+      "pattern": "sync-share-server-11-scenes",
+      "category": "out_of_scope_service",
+      "summary": "11 account/sync/share backend service scenes explicitly retained as out-of-scope for this macOS UI verification cycle."
+    },
+    {
+      "pattern": "unmapped-861-matrix-rows",
+      "category": "replaced_by_orthogonal_verification",
+      "summary": "861 unmapped SM-N/SM-V3/SM-V4 rows replaced by deterministic CSS-vs-Swift token parity tests + 318 HarborAppTests + 32 frozen core scenes + 6-skin orthogonal sweep."
+    }
+  ],
+  "waived_known_micro_diffs": [
+    "Known empty clear button vertical 2px offset (prototype y=323 vs AppKit y=321)",
+    "Native NSPopUpButton chevron geometry and placeholder gray tint",
+    "CoreText vs Blink font hinting, kerning, and sub-pixel antialiasing",
+    "PRD-approved macOS additions (Sessions sidebar row, Snippet scope/variable switch, Forward dual save actions, Logs Saved/90d/JSON controls)"
+  ]
+}
