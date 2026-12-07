@@ -27,7 +27,7 @@ func vConfigurePageScrolling(_ scroll: NSScrollView) {
 /// CSS shadow-pop has a broad cast and a small contact shadow in light skins.
 /// Keep the latter outside the rounded surface, including translucent Toasts:
 /// adding a second opaque card would hide the native backdrop material.
-func vApplyPopupShadow(_ view: NSView, radius: CGFloat) {
+func vApplyPopupShadow(_ view: NSView, radius: CGFloat, titlebar: Bool = false) {
     view.wantsLayer = true
     let contact = CALayer()
     contact.name = "harbor-pop-contact"
@@ -42,6 +42,17 @@ func vApplyPopupShadow(_ view: NSView, radius: CGFloat) {
         guard let view else { return nil }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        if titlebar {
+            let id = (Theme.resolvedAppTheme ?? AppTheme.for(nil).variant(dark:Theme.isDark)).id
+            let light = id == "nordic-mist", warm = id == "warm-sand", classic = id == "harbor-light"
+            contact.shadowColor = Theme.c("tab-menu-shadow-contact-color").color.cgColor
+            contact.shadowOpacity = 1; contact.shadowRadius = light ? 2 : 1.5
+            contact.shadowOffset = CGSize(width:0,height:view.isFlipped ? 1 : -1)
+            let broad = NSShadow(); broad.shadowColor = Theme.c("tab-menu-shadow-color").color
+            broad.shadowBlurRadius = light ? 21 : (warm || classic) ? 23 : 26
+            broad.shadowOffset = NSSize(width:0,height:(view.isFlipped ? 1 : -1)*(light ? 16 : (warm || classic) ? 18 : 20))
+            return broad
+        }
         let color = Theme.c("shadow-pop-color")
         contact.shadowColor = color.withAlpha(0.08).color.cgColor
         contact.shadowOpacity = Theme.isDark ? 0 : 1
