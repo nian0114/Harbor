@@ -141,8 +141,10 @@ class ModalWindow: NSWindow {
             guard !view.isHiddenOrHasHiddenAncestor else { return [] }
             if let control = view as? NSControl {
                 guard control.isEnabled else { return [] }
+                // Wrapping labels can be selectable while refusing first responder.
+                // Including them makes Tab abandon the editor for the window.
                 if let field = control as? NSTextField {
-                    return field.isEditable || field.isSelectable ? [field] : []
+                    return field.acceptsFirstResponder && (field.isEditable || field.isSelectable) ? [field] : []
                 }
                 if control.acceptsFirstResponder { return [control] }
             }
