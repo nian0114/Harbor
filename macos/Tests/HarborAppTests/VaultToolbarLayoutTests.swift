@@ -1,8 +1,43 @@
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
 final class VaultToolbarLayoutTests: XCTestCase {
+    func testLogsToolbarUsesSharedSelectorAndPersistsRetentionChoice() throws {
+        _ = NSApplication.shared
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["HARBOR_DATA_DIR"] != nil && env["HARBOR_DEK_FILE"] == "1",
+                          "Requires an isolated test Vault")
+        let previous = Vault.shared.settingsInt("log_retention_days", 90)
+        defer { Vault.shared.setSettingsInt("log_retention_days", previous) }
+        let page = LogsPage(frame: NSRect(x: 0, y: 0, width: 1200, height: 848))
+        let selector = try XCTUnwrap(views(page).first {
+            $0.accessibilityIdentifier() == "logs-retention"
+        } as? SortSel)
+        let buttons = try ["logs-saved", "logs-csv", "logs-json", "logs-clear"].map { id in
+            try XCTUnwrap(views(page).first { $0.accessibilityIdentifier() == id } as? HBtn)
+        }
+        for button in buttons {
+            XCTAssertEqual(button.style, .gray)
+            XCTAssertNil(button.icon)
+            XCTAssertEqual(button.frame.midY, selector.frame.midY, accuracy: 0.01)
+        }
+        buttons[0].performClick(nil)
+        XCTAssertEqual(buttons[0].style, .primary)
+        XCTAssertEqual(buttons[0].state, .on)
+        buttons[0].performClick(nil)
+        XCTAssertEqual(buttons[0].style, .gray)
+        XCTAssertEqual(buttons[0].state, .off)
+        // Choose permanent retention without deleting any test records.
+        selector.selected = 4; selector.onPick?(4)
+        XCTAssertEqual(Vault.shared.settingsInt("log_retention_days", 90), 0)
+        let reopened = LogsPage(frame: page.frame)
+        let restored = try XCTUnwrap(views(reopened).first {
+            $0.accessibilityIdentifier() == "logs-retention"
+        } as? SortSel)
+        XCTAssertEqual(restored.selected, 4)
+    }
     private func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
     private func settle(_ v: NSView) {
         for _ in 0..<5 { v.needsLayout = true; v.layoutSubtreeIfNeeded() }

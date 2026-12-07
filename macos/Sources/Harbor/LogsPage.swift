@@ -11,7 +11,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let card = VTableCard()
     private var search: VField!
     private var savedBtn: HBtn!
-    private var retPop: NSPopUpButton!
+    private var retPop: SortSel!
     private var rows: [LogRow] = []
     private var desc = true
     private var onlySaved = false
@@ -110,32 +110,30 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             addSubview(v)
             rx -= 8
         }
-        let clear = HBtn(L("清空"), style: .ghost)
+        let clear = HBtn(L("清空"), style: .gray)
         clear.onTap = { [weak self] in self?.clearAll() }
         clear.setAccessibilityIdentifier("logs-clear")
         placeRight(clear, w: clear.paddedContentSize.width, h: clear.paddedContentSize.height)
-        let json = HBtn(L("导出 JSON"), style: .ghost)
+        let json = HBtn(L("导出 JSON"), style: .gray)
         json.onTap = { [weak self] in self?.exportJSON() }
         json.setAccessibilityIdentifier("logs-json")
         placeRight(json, w: json.paddedContentSize.width, h: json.paddedContentSize.height)
-        let csv = HBtn(L("导出 CSV"), icon: "bookmark")
+        let csv = HBtn(L("导出 CSV"), style: .gray)
         csv.onTap = { [weak self] in self?.exportCSV() }
         csv.setAccessibilityIdentifier("logs-csv")
         placeRight(csv, w: csv.paddedContentSize.width, h: csv.paddedContentSize.height)
-        retPop = NSPopUpButton(frame: .zero)
-        for (t, _) in Self.retChoices { retPop.addItem(withTitle: t) }
-        retPop.target = self
-        retPop.action = #selector(retChanged(_:))
+        retPop = SortSel(frame: NSRect(x: 0, y: 0, width: 96, height: 30))
+        retPop.items = Self.retChoices.map { $0.0 }
+        retPop.onPick = { [weak self] index in self?.retChanged(index) }
         retPop.setAccessibilityIdentifier("logs-retention")
-        placeRight(retPop, w: 96, h: 26)
-        savedBtn = HBtn(L("仅看已保存"), style: .ghost)
+        placeRight(retPop, w: 96, h: 30)
+        savedBtn = HBtn(L("仅看已保存"), style: .gray)
         savedBtn.onTap = { [weak self] in self?.savedToggled() }
         savedBtn.setAccessibilityIdentifier("logs-saved")
         placeRight(savedBtn, w: savedBtn.paddedContentSize.width, h: savedBtn.paddedContentSize.height)
         // retention 初值（settings.log_retention_days，默认 90）
         let days = Int(Vault.shared.settingsInt("log_retention_days", 90))
-        retPop.selectItem(at: Self.retChoices.firstIndex {
-            $0.1 == days } ?? 1)
+        retPop.selected = Self.retChoices.firstIndex { $0.1 == days } ?? 1
         vaultObs = NotificationCenter.default.addObserver(
             forName: .hbVaultChanged, object: nil, queue: .main)
         { [weak self] n in
@@ -236,7 +234,8 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     // MARK: 动作
     private func savedToggled() {
         onlySaved.toggle()
-        savedBtn.style = onlySaved ? .gray : .ghost
+        savedBtn.style = onlySaved ? .primary : .gray
+        savedBtn.state = onlySaved ? .on : .off
         reload()
     }
     private func sortToggled() {
@@ -255,8 +254,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             OperationFeedback.info(L("更新日志书签失败，请重试"), in: self, kind: .err)
         }
     }
-    @objc private func retChanged(_ p: NSPopUpButton) {
-        let i = p.indexOfSelectedItem
+    private func retChanged(_ i: Int) {
         guard i >= 0, i < Self.retChoices.count else { return }
         let days = Self.retChoices[i].1
         Vault.shared.setSettingsInt("log_retention_days", Int64(days))
