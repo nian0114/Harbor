@@ -266,7 +266,7 @@ private final class ShareGrid: NSView {
     }
 }
 
-private final class ShareCard: NSButton {
+private final class ShareCard: FocusVisibleButton {
     private let tile = NSView()
     private let name: NSTextField
     private let detail: NSTextField

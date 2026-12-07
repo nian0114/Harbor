@@ -3,7 +3,7 @@ import HarborKit
 
 /// Workspace footer controls have their own metrics and color transitions.
 /// The on flag is presentation only; input authorization belongs to Workspace.
-final class WorkspaceStatusButton:NSButton {
+final class WorkspaceStatusButton:FocusVisibleButton {
     enum Kind { case broadcast, mini }
     struct Appearance:Equatable {
         let background:Theme.RGBA

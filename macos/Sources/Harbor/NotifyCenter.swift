@@ -216,7 +216,7 @@ final class NotifyPanel: NSView {
     func outsideClick() { onClose?() }
 }
 
-final class NotifRow: NSButton {
+final class NotifRow: FocusVisibleButton {
     fileprivate var onClick: (() -> Void)?
     fileprivate var isCurrent: (() -> Bool)?
     let notificationID: UUID

@@ -120,6 +120,7 @@ class ModalWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        KeyboardFocusVisibility.observe(event, in: self)
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         if event.type == .keyDown, modifiers == .command,
            ["a", "c", "x", "v"].contains(event.charactersIgnoringModifiers?.lowercased() ?? ""),
@@ -173,6 +174,7 @@ class ModalWindow: NSWindow {
     /// animation would otherwise show the window before the content pops in.
     func present(in parent: NSWindow?, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
         guard !isVisible, sheetParent == nil else { return }
+        KeyboardFocusVisibility.install()
         animationBehavior = .none
         refit()
         contentView?.layoutSubtreeIfNeeded()
@@ -236,7 +238,7 @@ private final class ModalCloseCell:NSButtonCell {
     }
 }
 
-final class ModalCloseButton: NSButton {
+final class ModalCloseButton: FocusVisibleButton {
     private var hovered = false
     private lazy var colorMotion:ControlColorMotion = {
         let motion=ControlColorMotion(in:self,duration:0.16)

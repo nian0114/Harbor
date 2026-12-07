@@ -2,7 +2,7 @@ import AppKit
 import HarborKit
 
 /// A miniature app window shows the actual independent chrome palette.
-final class AppearanceAppThemeButton:NSButton {
+final class AppearanceAppThemeButton:FocusVisibleButton {
     let skin:AppTheme
     private var hovered=false
     private let halo=CAShapeLayer()

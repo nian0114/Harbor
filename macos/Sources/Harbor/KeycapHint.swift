@@ -4,7 +4,7 @@ import HarborKit
 
 /// Shared .kbd hint: 11pt text, 1pt border with a 2pt bottom edge.
 /// Only actionable hints participate in focus and hover feedback.
-final class KeycapHint: NSButton {
+final class KeycapHint: FocusVisibleButton {
     private let bottomEdge = CALayer()
     private let onClick: (() -> Void)?
     private let background: String

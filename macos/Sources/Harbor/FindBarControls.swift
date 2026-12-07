@@ -37,7 +37,7 @@ final class FindFieldBox: NSView {
 }
 
 /// Native button input/Space semantics with .find-bar .icon-btn paint rules.
-final class FindIconButton: NSButton {
+final class FindIconButton: FocusVisibleButton {
     private(set) var hovering = false
     private var theme = TermTheme.for("harbor")
     private let icon: String

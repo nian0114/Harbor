@@ -1742,7 +1742,7 @@ extension SftpKit.SortKey {
 }
 
 /// prototype .menu button：左对齐 13px，radius 7 hover，red/disabled 变体。
-private final class MenuItem: NSButton, TactileTarget {
+private final class MenuItem: FocusVisibleButton, TactileTarget {
     var tactileStyle:TactileStyle { .row }
     var fire: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -1825,7 +1825,7 @@ private final class MenuItem: NSButton, TactileTarget {
 }
 
 /// prototype .select-host-item：radius 10，hover 浅灰底。
-class HostItem: NSButton, TactileTarget {
+class HostItem: FocusVisibleButton, TactileTarget {
     var tactileStyle:TactileStyle { .target }
     private var hovered = false
     init() {
@@ -1858,7 +1858,7 @@ class HostItem: NSButton, TactileTarget {
 }
 
 /// prototype .navbtn：无底glyph按钮，hover 灰底，禁用半透明。
-final class NavGlyph: NSButton {
+final class NavGlyph: FocusVisibleButton {
     private var hovered = false
     override func resetCursorRects() { addCursorRect(bounds,cursor:.pointingHand) }
     init(_ glyph: String) {
@@ -1904,7 +1904,7 @@ final class NavGlyph: NSButton {
 }
 
 /// prototype .crumb：灰底圆角chip + folder 图标，hover 加深。
-final class CrumbChip: NSButton {
+final class CrumbChip: FocusVisibleButton {
     private var hovered = false
     override func resetCursorRects() { addCursorRect(bounds,cursor:.pointingHand) }
     private let pathLabel: String

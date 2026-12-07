@@ -482,7 +482,7 @@ private final class TabClip: NSView {
     }
 }
 
-final class TabCell: NSButton, TactileTarget, NSTextFieldDelegate {
+final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
     private(set) var renameField: NSTextField?
     var tactileStyle:TactileStyle { .navigation }
     private weak var strip: TabStrip?
@@ -787,7 +787,7 @@ final class TabCell: NSButton, TactileTarget, NSTextFieldDelegate {
     }
 }
 
-private final class SessionTabButton: NSButton, TactileTarget {
+private final class SessionTabButton: FocusVisibleButton, TactileTarget {
     var tactileStyle:TactileStyle { .tabAction }
     var fire: (() -> Void)?
     var on = false { didSet { restyle(animated:true) } }

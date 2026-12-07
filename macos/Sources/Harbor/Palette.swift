@@ -425,7 +425,7 @@ private final class PaletteDocument: NSStackView {
 }
 
 /// Stable row views prevent mouse tracking and focus from resetting on selection.
-final class PalRow: NSButton {
+final class PalRow: FocusVisibleButton {
     var onClick: (() -> Void)?
     var onHover: (() -> Void)?
     var isCurrent: (() -> Bool)?
