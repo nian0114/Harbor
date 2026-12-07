@@ -71,30 +71,25 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
             box.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             return stack
         }
-        func pair(_ left: NSView, _ right: NSView) -> NSStackView {
-            let row = NSStackView(views: [left, right])
-            row.orientation = .horizontal
-            row.alignment = .top
-            row.distribution = .fillEqually
-            row.spacing = 12
-            return row
+        func pair(_ left: NSView, _ right: NSView, address: Bool = false) -> NSStackView {
+            formRow(left, right, leftWeight: address ? 1.7 : 1)
         }
 
         kindDD.addItems(withTitles: [FwdKit.Kind.local.label, FwdKit.Kind.remote.label,
                                      FwdKit.Kind.dynamic.label])
         kindDD.target = self
         kindDD.action = #selector(onKind)
-        append(field(L("类型"), kindDD, id: "fwdf-kind"))
+        append(pair(field(L("转发类型"), kindDD, id: "fwdf-kind"),
+                    field(L("经由 SSH 主机"), viaDD, id: "fwdf-via")))
         append(pair(field(L("绑定地址"), bindE, id: "fwdf-bind", placeholder: "127.0.0.1"),
-                    field(L("端口"), portE, id: "fwdf-port", placeholder: "15432")))
+                    field(L("端口"), portE, id: "fwdf-port", placeholder: "15432"), address: true))
         destRow = pair(field(L("目标地址"), destE, id: "fwdf-dest", placeholder: "db.internal"),
-                       field(L("目标端口"), dportE, id: "fwdf-dport", placeholder: "5432"))
+                       field(L("目标端口"), dportE, id: "fwdf-dport", placeholder: "5432"), address: true)
         append(destRow)
         bindE.stringValue = "127.0.0.1"
         portE.stringValue = "15432"
         destE.stringValue = "db.internal"
         dportE.stringValue = "5432"
-        append(field(L("经由 SSH 主机"), viaDD, id: "fwdf-via"))
         reloadHosts()
         viaDD.target = self
         viaDD.action = #selector(onVia)
@@ -109,12 +104,18 @@ final class ForwardForm: NSView, NSTextFieldDelegate {
         errL.isHidden = true
         append(errL)
 
-        let autoLabel = CheckRowLabel(L("随主机连接自动启动"), role: .title)
-        autoLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let autoLabel = CheckRowLabel(L("随主机连接自动启动"), role: .boldTitle)
+        let autoDetail = CheckRowLabel(L("该 SSH 主机连上时自动拉起此规则"), role: .detail)
+        let autoLabels = VFlippedStack(views: [autoLabel, autoDetail])
+        autoLabels.orientation = .vertical; autoLabels.alignment = .leading; autoLabels.spacing = 2
+        for label in [autoLabel, autoDetail] {
+            label.widthAnchor.constraint(equalTo: autoLabels.widthAnchor).isActive = true
+        }
+        autoLabels.setContentHuggingPriority(.defaultLow, for: .horizontal)
         autoSw.setAccessibilityIdentifier("fwdf-auto")
         autoSw.setAccessibilityLabel(L("随主机连接自动启动"))
         autoSw.toolTip = L("该 SSH 主机连上时自动拉起此规则")
-        let autoRow = NSStackView(views: [autoLabel, autoSw])
+        let autoRow = NSStackView(views: [autoLabels, autoSw])
         autoRow.orientation = .horizontal
         autoRow.distribution = .fill
         autoRow.alignment = .centerY

@@ -11,6 +11,7 @@ final class HostEditorWindow: ModalWindow {}
 final class HostForm: NSView, NSTextFieldDelegate {
     var onSave: ((HostRec, String?) -> Void)?   // (rec, password?)
     var onCancel: (() -> Void)?
+    var onContentResize: (() -> Void)?
     private var orig: HostRec?
     private let modalTitle: String
 
@@ -86,6 +87,11 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     override func cancelOperation(_ sender: Any?) { cancel() }
     var initialField: NSTextField { isLocal ? aliasF : addrF }
+    func preferredHeight(width: CGFloat) -> CGFloat {
+        if abs(bounds.width-width) > 0.01 { setFrameSize(NSSize(width: width, height: bounds.height)) }
+        layoutChrome()
+        return content.frame.height + footer.frame.height + ModalLayout.headerHeight + 1 + 2*ModalLayout.borderWidth
+    }
     func restorePasswordForRetry(_ password: String?) {
         guard let password else { return }
         if isDesktop { dpwF.stringValue = password }
@@ -130,18 +136,16 @@ final class HostForm: NSView, NSTextFieldDelegate {
         return layout.height
     }
 
-    private func heading(_ t: String) {
-        let sep = NSView(frame: NSRect(x: pad, y: y + 2,
-                                       width: contentW - pad * 2, height: 1))
-        sep.wantsLayer = true
-        sep.layer?.hbBg = "rowLine"
-        content.addSubview(sep)
-        let l = NSTextField(labelWithString: t)
-        l.font = .systemFont(ofSize: 11.5, weight: .bold)
-        l.hbText = "text3"
-        l.frame = NSRect(x: pad, y: y + 10, width: 300, height: 16)
-        content.addSubview(l)
-        y += 32
+    private func heading(_ text: String) {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 11.5, weight: .semibold); label.hbText = "text3"
+        let width = min(label.intrinsicContentSize.width, contentW-pad*2-24)
+        layoutSingleLineField(label, in: NSRect(x: pad, y: y+2, width: width, height: 16))
+        content.addSubview(label)
+        let line = NSView(frame: NSRect(x: pad+width+8, y: y+10,
+            width: max(0, contentW-pad*2-width-8), height: 1))
+        line.wantsLayer = true; line.layer?.hbBg = "line-soft"; content.addSubview(line)
+        y += 29
     }
 
     /// 单列字段（标签在上方，可选错误行紧随其下）。
@@ -367,6 +371,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         // Geometry-only rebuilds must retain current validation feedback.
         // validate() replaces these values when the input actually changes.
         for (key, text) in errorText { errFor[key]?.stringValue = text }
+        onContentResize?()
     }
 
     private func buildSshNetwork() {
@@ -449,7 +454,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         panel.setAccessibilityIdentifier("hf-network")
         let route = isDesktop ? (tunnelSw.isOn ? viaP.titleOfSelectedItem : nil)
             : jumpIds.first.map { id in hostChoices.first { $0.id == id }?.name ?? id }
-        let toggle = HBtn(L("高级网络 · 跳板机 / 隧道"), style: .ghost, sm: true, icon: networkExpanded ? "chevDown" : "chevron-r")
+        let toggle = ModalDisclosureButton(L("高级网络 · 跳板机 / 隧道"), style: .ghost, sm: true, icon: "fwd")
+        toggle.expanded = networkExpanded; toggle.detail = route ?? L("直连")
         toggle.setAccessibilityIdentifier("hf-network-toggle")
         toggle.setAccessibilityValue(networkExpanded ? 1 : 0)
         toggle.toolTip = route ?? L("直连")
@@ -596,7 +602,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
         rebuild()
     }
     @objc private func protoChanged() {
-        if isDesktop { networkExpanded = true }
+        if isDesktop {
+            networkExpanded = true
+            if addrF.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                addrF.stringValue = "127.0.0.1"
+            }
+        }
         let p = Int(portF.stringValue)
         if portF.stringValue.isEmpty || [0, 22, 3389, 5901].contains(p ?? -1) {
             portF.stringValue = selProto == "rdp" ? "3389" : selProto == "vnc" ? "5901" : selProto == "local" ? "0" : "22"
@@ -856,24 +867,23 @@ final class HostForm: NSView, NSTextFieldDelegate {
     @objc private func genKeyInline() {
         // The shared modal can refuse acceptance after a failed Vault write;
         // NSAlert's completion runs only after it has discarded the form.
-        let modal = HModal(title: L("生成密钥"), icon: "key")
+        let modal = HModal(title: L("生成密钥"), icon: "key", iconSize: 13)
         let name = NSTextField()
         name.setAccessibilityIdentifier("kgen-name")
-        modal.addBody(formLabeledGroup(L("名称"), input: formField(name, placeholder: L("名称"))))
+        let nameGroup = formLabeledGroup(L("密钥名称"), input: formField(name, placeholder: L("名称")))
         let type = NSPopUpButton()
         type.addItems(withTitles: ["Ed25519", "ECDSA", "RSA 3072", "RSA 4096"])
         type.setAccessibilityIdentifier("kgen-type")
         let pp = NSSecureTextField()
         pp.setAccessibilityIdentifier("kgen-pass")
-        let row = NSStackView(views: [
-            formLabeledGroup(L("算法"), input: formField(type)),
-            formLabeledGroup(L("口令（可空）"), input: formField(pp, placeholder: L("口令（可空）"))),
-        ])
-        row.orientation = .horizontal; row.alignment = .top
-        row.spacing = 12; row.distribution = .fillEqually
-        modal.addBody(row)
+        modal.addBody(formRow(nameGroup, formLabeledGroup(L("算法"), input: formField(type)), leftWeight: 1.3))
+        let bio = Biometric.canEvaluate(), confirm = VSwitch(frame: .zero)
+        confirm.setOn(bio); confirm.isEnabled = bio
+        confirm.setAccessibilityIdentifier("kgen-confirm"); confirm.setAccessibilityLabel(L("签名需 Touch ID"))
+        modal.addBody(formToggleRow(L("签名需 Touch ID"), detail: bio ? "macOS Touch ID" : Biometric.unavailableReason(), toggle: confirm))
+        modal.addBody(formLabeledGroup(L("Passphrase（可选）"), input: formField(pp, placeholder: L("口令（可空）"))))
         modal.addFootBtn(L("取消"), accept: false)
-        modal.addFootBtn(L("生成"), style: .primary, accept: true)
+        modal.addFootBtn(L("生成密钥"), style: .primary, accept: true)
         modal.permitsDismissal = { [weak self, weak modal] accepted in
             guard accepted else { return true }
             guard let self, let modal else { return false }
@@ -887,7 +897,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             default: return false
             }
             guard let kid = KeyOps.generate(type: t, bits: bits,
-                name: name.stringValue, pass: pp.stringValue,
+                name: name.stringValue, pass: pp.stringValue, confirm: bio && confirm.isOn,
                 source: self, failureSource: modal) else { return false }
             self.reloadKeys()
             if let i = self.keyIds.firstIndex(of: kid) {
@@ -952,9 +962,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
         tunnelHint.textColor = errs["via"] == nil ? Theme.green.color : Theme.red.color
         for (k, e) in errFor { e.stringValue = errs[k] ?? "" }
         saveBtn.isEnabled = errs.isEmpty
+        let networkWasExpanded = networkExpanded
         if !Set(errs.keys).isDisjoint(with: ["keep", "jump", "via"]) { networkExpanded = true }
         let tunnelHeightChanged = isDesktop && abs(tunnelHint.frame.height-max(16, ceil(tunnelHint.intrinsicContentSize.height))) > 0.5
-        if Set(errs.keys) != errShown || tunnelHeightChanged {
+        if Set(errs.keys) != errShown || tunnelHeightChanged || networkExpanded != networkWasExpanded {
             errShown = Set(errs.keys)
             let bookmark = window.map { FocusBookmark(window: $0) }
             rebuild()

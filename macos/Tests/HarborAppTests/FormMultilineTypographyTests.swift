@@ -15,7 +15,7 @@ final class FormMultilineTypographyTests: XCTestCase {
     }
 
     func testEditableTextUsesProportionalSystemLatinAndPublicChineseFallback() throws {
-        for editor in editors() {
+        for editor in editors().dropFirst() {
             let font = try XCTUnwrap(editor.font)
             XCTAssertEqual(font.pointSize, 13)
             XCTAssertEqual(font.familyName, NSFont.systemFont(ofSize: 13).familyName)
@@ -26,6 +26,17 @@ final class FormMultilineTypographyTests: XCTestCase {
             let resolved = CTFontCreateForString(font, chinese, CFRange(location: 0, length: 3))
             XCTAssertEqual(CTFontCopyPostScriptName(resolved) as String, "PingFangSC-Regular")
         }
+    }
+
+    func testCommandEditorUsesMonospaceWithPublicChineseFallback() throws {
+        let font = try XCTUnwrap(SnippetBodyEditor().editor.font)
+        let narrow = ("iiii" as NSString).size(withAttributes: [.font: font]).width
+        let wide = ("WWWW" as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertEqual(narrow, wide, accuracy: 0.01)
+        XCTAssertEqual(font.pointSize, 13)
+        let chinese = "\u{4e2d}\u{6587}" as CFString
+        let resolved = CTFontCreateForString(font, chinese, CFRange(location: 0, length: 2))
+        XCTAssertEqual(CTFontCopyPostScriptName(resolved) as String, "PingFangSC-Regular")
     }
 
     func testPlainEditingAndUndoKeepWhitespaceUnicodeAndSelection() throws {

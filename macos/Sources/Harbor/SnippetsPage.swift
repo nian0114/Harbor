@@ -475,7 +475,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             let id = hb_obj_id(host).str
             return (id, hostLabel(id))
         }
-        let modal = HModal(title: draft.id == nil ? L("新建代码片段") : L("编辑代码片段"))
+        let modal = HModal(title: draft.id == nil ? L("新建代码片段") : L("编辑代码片段"), icon: "braces", iconSize: 13)
         let form = SnippetEditor(draft: draft, hosts: hosts, save: { value in
             SnippetWrite.save(in: Vault.shared.vault, id: value.id, title: value.title,
                               body: value.body, scope: value.scope, run: value.run)

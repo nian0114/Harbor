@@ -45,7 +45,7 @@ final class SnippetEditor: NSView {
         titleInput.stringValue = draft.title
         titleInput.setAccessibilityIdentifier("snip-title")
         titleInput.setAccessibilityLabel(L("标题"))
-        append(field(L("标题"), formField(titleInput, placeholder: L("重启服务"))))
+        let titleGroup = field(L("标题"), formField(titleInput, placeholder: L("重启服务")))
 
         command.editor.string = draft.body
         command.editor.setAccessibilityLabel(L("命令（支持 {{变量}} 占位）"))
@@ -60,13 +60,13 @@ final class SnippetEditor: NSView {
             command.topAnchor.constraint(equalTo: codeBox.topAnchor, constant: 1),
             command.bottomAnchor.constraint(equalTo: codeBox.bottomAnchor, constant: -1),
         ])
-        append(field(L("命令（支持 {{变量}} 占位）"), codeBox, textarea: true))
+        let commandGroup = field(L("命令内容（支持 {{变量}} 占位）"), codeBox, textarea: true)
 
         scopeInput.addItems(withTitles: [L("全局"), L("指定主机"), L("指定分组")])
         scopeInput.setAccessibilityIdentifier("snip-scope")
         scopeInput.setAccessibilityLabel(L("作用范围"))
         scopeInput.target = self; scopeInput.action = #selector(scopeChanged)
-        append(field(L("作用范围"), formField(scopeInput)))
+        append(formRow(titleGroup, field(L("作用范围"), formField(scopeInput)), leftWeight: 1.6))
         hostInput.addItem(withTitle: L("选择主机…"))
         for host in hosts { hostIDs.append(host.id); hostInput.addItem(withTitle: host.label) }
         hostInput.setAccessibilityIdentifier("snip-host")
@@ -76,6 +76,7 @@ final class SnippetEditor: NSView {
         groupInput.setAccessibilityLabel(L("分组名"))
         groupField = field(L("分组名"), formField(groupInput, placeholder: L("分组名")))
         append(groupField)
+        append(commandGroup)
         if draft.scope.hasPrefix("host:") {
             scopeInput.selectItem(at: 1)
             let id = String(draft.scope.dropFirst(5))

@@ -11,6 +11,7 @@ final class SnippetEditorStateTests: XCTestCase {
     private func mount(_ draft: SnippetDraft, hosts: [(id: String, label: String)] = [],
                        save: @escaping (SnippetDraft) -> Bool,
                        didSave: @escaping () -> Void = {}) -> (NSWindow, HModal, SnippetEditor) {
+        _ = NSApplication.shared
         let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
@@ -24,6 +25,9 @@ final class SnippetEditorStateTests: XCTestCase {
         modal.dismiss(false); parent.close()
     }
     func testEmptyCommandHintsNeverEnterTheDraftOrClipboardAndReturnAfterClearing() throws {
+        let probe = NSPasteboard(name: .init("HarborSnippetProbe-"+UUID().uuidString))
+        defer { probe.releaseGlobally() }
+        try XCTSkipUnless(probe.setString("probe", forType: .string), "Requires the macOS pasteboard service")
         var drafts: [SnippetDraft] = []
         let (parent, modal, form) = mount(
             SnippetDraft(id:nil,title:"",body:"",scope:"global",run:false),
@@ -88,7 +92,7 @@ final class SnippetEditorStateTests: XCTestCase {
         let sheet = try XCTUnwrap(modal.window)
         let button = try control("snip-save", in: modal, as: HBtn.self)
         button.performClick(nil)
-        XCTAssertTrue(parent.attachedSheet === sheet)
+        XCTAssertTrue(sheet.sheetParent === parent)
         let error = try control("snip-error", in: form, as: NSTextField.self)
         XCTAssertFalse(error.isHidden); XCTAssertEqual(replies, 0)
         XCTAssertEqual(try control("snip-body", in: form, as: NSTextView.self).string, command)
@@ -111,7 +115,7 @@ final class SnippetEditorStateTests: XCTestCase {
             save.performClick(nil)
             XCTAssertEqual(writes, 0)
             XCTAssertFalse(try control("snip-error", in: form, as: NSTextField.self).isHidden)
-            XCTAssertNotNil(parent.attachedSheet)
+            XCTAssertNotNil(modal.window?.sheetParent)
         }
     }
     func testRegisteredSwitchFillChangesTheValueActuallySavedAndCancelDoesNotWrite() throws {

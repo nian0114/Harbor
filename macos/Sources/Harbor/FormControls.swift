@@ -34,7 +34,20 @@ enum FormEditorTypography {
         style.defaultTabInterval = unit * 8
         return style.copy() as! NSParagraphStyle
     }()
-    static func apply(to editor: NSTextView) {
+    static let codeFont: NSFont = {
+        let base = vCodeFont(size: 13)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .cascadeList: [NSFontDescriptor(name: "PingFangSC-Regular", size: 13)]])
+        return NSFont(descriptor: descriptor, size: 13) ?? base
+    }()
+    static let codeParagraphStyle: NSParagraphStyle = {
+        let style = paragraphStyle.mutableCopy() as! NSMutableParagraphStyle
+        style.defaultTabInterval = (" " as NSString).size(withAttributes: [.font: codeFont]).width*8
+        return style.copy() as! NSParagraphStyle
+    }()
+    static func apply(to editor: NSTextView, code: Bool = false) {
+        let font = code ? codeFont : Self.font
+        let paragraphStyle = code ? codeParagraphStyle : Self.paragraphStyle
         // NSTextView defaults to no undo. Enable it on the real editors,
         // rather than only on test fixtures, so native Undo/Redo retains the
         // exact command/rule text and its paragraph layout.
