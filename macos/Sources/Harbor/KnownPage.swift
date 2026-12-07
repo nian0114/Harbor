@@ -273,24 +273,21 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         row(L("主机"), value: text(host, bold: true))
         let port = hb_obj_get_int(object, "port", 22)
         if port != 22 { row(L("端口"), value: text(String(port))) }
-        row(L("状态"), value: VPill(L("已信任"), kind: .on, dot: true))
-        row(L("密钥类型"), value: text(hb_obj_get_str(object, "keytype").str, mono: true))
         let fingerprint = text(fp, mono: true)
         fingerprint.isSelectable = true; fingerprint.setAccessibilityIdentifier("known-detail-fingerprint")
         row(L("指纹 (SHA256)"), value: fingerprint)
+        row(L("密钥类型"), value: text(hb_obj_get_str(object, "keytype").str, mono: true))
+        row(L("状态"), value: VPill(L("已信任"), kind: .on, dot: true))
         let added = hb_obj_get_int(object, "added", 0)
         row(L("添加时间"), value: text(added > 0 ? LogFormat.dateOnly(added) : "—"))
         let sync = SyncService.shared
         row(L("云同步"), value: text(sync.state == .signedOut ? L("未登录，未同步") : sync.scopeGet("known") ? L("已开启 · E2EE") : L("未开启")))
         separators.last?.isHidden = true
-        // The detail hint adds a 14pt top margin to the standard 13pt body gap.
-        m.body.setCustomSpacing(27, after: rows)
         m.addBody(vHintBox(L("指纹变更会触发安全告警并阻断连接；删除后下次连接将重新进行 TOFU 确认。")))
         let delete = m.addFootBtn(L("删除"), style: .danger, icon: "trash", id: "known-detail-delete") { [weak self, weak m] in
             m?.dismiss(false) { [weak self] in self?.delEntry(id: id) }
         }
-        // Separate the destructive action from the copy/done group.
-        m.foot.setCustomSpacing(18, after: delete)
+        m.moveFooterActionToLeading(delete)
         let copy = m.addFootBtn(L("复制指纹"), id: "known-detail-copy")
         _ = CopyButtonFeedback(button: copy, duration: 1.4, idleTitle: L("复制指纹"), value: { fp }, write: copyFingerprint) { [weak self] in
             guard let self else { return }; OperationFeedback.info(ClipboardCopy.failureMessage, in: self, kind: .err)

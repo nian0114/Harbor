@@ -35,6 +35,24 @@ final class KnownBrowserTests: XCTestCase {
         if let m=w.attachedSheet?.contentView as? HModal { m.dismiss(false) }
         w.close()
     }
+    func testDetailPrioritizesFingerprintAndKeepsDeleteAtTheLeadingFooterEdge() throws {
+        _ = NSApplication.shared
+        let (window, page) = open(); defer { close(window) }
+        XCTAssertTrue(try XCTUnwrap(cards(page).first).accessibilityPerformPress())
+        let sheet = try XCTUnwrap(NSApp.windows.first { $0.sheetParent === window })
+        let modal = try XCTUnwrap(sheet.contentView as? HModal); defer { modal.dismiss(false) }
+        for _ in 0..<6 { modal.layoutSubtreeIfNeeded() }
+        let fingerprint = try XCTUnwrap(views(modal).first { $0.accessibilityIdentifier() == "known-detail-fingerprint" })
+        let rows = try XCTUnwrap(fingerprint.superview?.superview as? NSStackView)
+        let captions = rows.arrangedSubviews.compactMap { row in row.subviews.compactMap { $0 as? NSTextField }.first?.stringValue }
+        XCTAssertEqual(Array(captions.prefix(4)), [L("主机"), L("指纹 (SHA256)"), L("密钥类型"), L("状态")])
+        let hint = try XCTUnwrap(modal.body.arrangedSubviews.last)
+        XCTAssertEqual(hint.frame.minY-rows.frame.maxY, 13, accuracy: 0.5)
+        let delete = try button("known-detail-delete", in: modal), copy = try button("known-detail-copy", in: modal)
+        XCTAssertTrue(modal.foot.arrangedSubviews.first === delete)
+        XCTAssertLessThan(delete.frame.maxX, copy.frame.minX)
+        XCTAssertEqual(sheet.frame.width, 540, accuracy: 0.01)
+    }
     func testDefaultCardsReflowWithoutResizingTheirParentWindow() throws {
         let (w,p)=open();defer { close(w) }
         let c=cards(p);XCTAssertEqual(c.count,4)
@@ -154,7 +172,7 @@ final class KnownBrowserTests: XCTestCase {
         let pb=NSPasteboard(name:.init("KnownBrowserTests-"+UUID().uuidString));defer { pb.releaseGlobally() }
         p.copyFingerprint={ ClipboardCopy.write($0,to:pb) };p.showDetails(id:ids[2])
         let modal=try XCTUnwrap(w.attachedSheet?.contentView as? HModal);settle(modal)
-        XCTAssertEqual(w.attachedSheet?.frame.width,520)
+        XCTAssertEqual(w.attachedSheet?.frame.width,540)
         let text=views(modal).compactMap { ($0 as? NSTextField)?.stringValue }
         XCTAssertTrue(text.contains("10.88.2.11"));XCTAssertTrue(text.contains(L("已信任")));XCTAssertTrue(text.contains(L("未登录，未同步")))
         let copy=try button("known-detail-copy",in:modal);copy.performClick(nil)
