@@ -4,6 +4,8 @@ import HarborKit
 /// Non-blocking native event handling: no tracking loop swallows timers, Escape,
 /// window changes or the second click while waiting for a long press.
 final class HostBrowserGesture {
+    var intercept: ((NSEvent) -> Bool)?
+    var onPress: ((String,NSEvent.ModifierFlags) -> Bool)?
     var hit: ((NSEvent) -> String?)?
     var onSingle: ((String) -> Void)?
     var onDouble: ((String) -> Void)?
@@ -20,7 +22,7 @@ final class HostBrowserGesture {
     func attach(to window:NSWindow?) {
         cancel(); detach(); self.window = window
         guard let window else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.leftMouseUp,.keyDown]) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.leftMouseUp,.rightMouseDown,.keyDown]) { [weak self] event in
             guard let self,event.window === self.window else { return event }
             return self.handle(event)
         }
@@ -38,7 +40,7 @@ final class HostBrowserGesture {
         if count > 1 { onDouble?(id); return }
         let task = DispatchWorkItem { [weak self] in self?.single = nil; self?.onSingle?(id) }
         single = task
-        DispatchQueue.main.asyncAfter(deadline:.now()+max(0.22,NSEvent.doubleClickInterval),execute:task)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.22,execute:task)
     }
     func cancel() {
         hold?.cancel(); hold = nil; single?.cancel(); single = nil
@@ -47,13 +49,17 @@ final class HostBrowserGesture {
         if active { onEnd?(false,latest) }
     }
     @discardableResult func handle(_ event:NSEvent) -> NSEvent? {
+        if intercept?(event) == true { return nil }
+        if event.type == .rightMouseDown { cancel(); return event }
         if event.type == .keyDown {
             if event.keyCode == 53,pressed != nil { cancel(); return nil }
             return event
         }
         if event.type == .leftMouseDown {
             guard let id = hit?(event) else { cancel(); return event }
-            cancel(); pressed = id; clicks = event.clickCount
+            cancel()
+            if onPress?(id,event.modifierFlags) == true { return nil }
+            pressed = id; clicks = event.clickCount
             origin = event.locationInWindow; latest = origin; moved = false
             if clicks == 1 {
                 let task = DispatchWorkItem { [weak self] in

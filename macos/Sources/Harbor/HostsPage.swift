@@ -431,6 +431,7 @@ class TableHeaderView: NSTableHeaderView {
 
 /// prototype .rowlink：hover #f6f9fc，行底细线，无系统选中高亮。
 final class HostRowView: NSTableRowView {
+    var multiSelected = false { didSet { needsDisplay = true } }
     var hasBottomSeparator=true
     var hostDragging = false { didSet { needsDisplay = true } }
     private var hovered = false { didSet { needsDisplay = true } }
@@ -445,10 +446,11 @@ final class HostRowView: NSTableRowView {
     override func mouseEntered(with e: NSEvent) { hovered = true }
     override func mouseExited(with e: NSEvent) { hovered = false }
     override func drawBackground(in dirtyRect: NSRect) {
-        if hostDragging || hovered {
-            (hostDragging ? Theme.bluePillBg.color : Theme.dyn("rowHover")).setFill()
+        if multiSelected || hostDragging || hovered {
+            (multiSelected || hostDragging ? Theme.bluePillBg.color : Theme.dyn("rowHover")).setFill()
             dirtyRect.fill()
         }
+        if multiSelected { Theme.blue.color.setFill(); NSRect(x:0,y:0,width:3,height:bounds.height).fill() }
     }
     override func drawSeparator(in dirtyRect: NSRect) {
         guard hasBottomSeparator else { return }
@@ -485,6 +487,15 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     let store = HostStore()
     private var filtered: [HostRec] = []
     private var query = ""
+    private(set) var selectedHostIDs: [String] = []
+    private var contextActiveID: String?
+    private var marqueeBounds = NSRect.zero
+    private var marqueeOrigin: NSPoint?, marqueeStarted = false, marqueeUnion = false
+    private var marqueeBase: [String] = []
+    private var marqueeView: PassView?
+    private var batchBar: NSView?
+    private var batchGroupModal: HModal?
+
     private enum GroupFilter: Equatable { case all, tunnel, group(String) }
     private var chipFilter: GroupFilter = .all
     private var chipIds: [GroupFilter] = []
@@ -520,6 +531,14 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     private(set) lazy var hostGesture:HostBrowserGesture = {
         let gesture = HostBrowserGesture()
+        gesture.intercept = { [weak self] in self?.interceptHostEvent($0) ?? false }
+        gesture.onPress = { [weak self] id, flags in
+            guard let self else { return false }
+            if !flags.intersection([.command,.control,.shift]).isEmpty {
+                self.toggleHostSelection(id); return true
+            }
+            self.setHostSelection([]); return false
+        }
         gesture.hit = { [weak self] in self?.hostAtMouseDown($0) }
         gesture.onSingle = { [weak self] id in
             guard let self,!self.isHiddenOrHasHiddenAncestor,let host = self.filtered.first(where: { $0.id == id }) else { return }
@@ -540,11 +559,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private var dragPointer = NSPoint.zero,dragScrollTimer:Timer?
     var previewHostIDs:[String] { filtered.map(\.id) }
     var hostSortMode:String { sortKey }
-    func cancelHostInteraction() { hostGesture.cancel() }
+    func cancelHostInteraction() { hostGesture.cancel(); cancelMarquee() }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow(); hostGesture.attach(to:window)
+        if window == nil { cancelMarquee() }
     }
-    override func viewDidHide() { super.viewDidHide(); closeDrawer() }
+    override func viewDidHide() { super.viewDidHide(); closeDrawer(); cancelMarquee(); if let window, VMenu.isOpen(in:window) { VMenu.close() } }
     private func connectBrowserHost(_ host:HostRec) {
         closeDrawer(); onConnect?(host)
     }
@@ -718,6 +738,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     override func layout() {
         super.layout()
         layoutGroupSection(); sizeGrid(); sizeColumns()
+        layoutBatchBar()
     }
 
     private func build() {
@@ -1127,6 +1148,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             $0.label.localizedCompare($1.label) == .orderedAscending }
         }
         filtered = hs
+        selectedHostIDs.removeAll { id in !hs.contains(where: { $0.id == id }) }
         countL.stringValue = String(format: L("主机 · %d"), hs.count)
         rebuildChips()
         table.reloadData()
@@ -1135,6 +1157,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         emptyView.isHidden = !empty
         gridScroll.isHidden = !cardMode || empty
         listSurface.isHidden = cardMode || empty
+        refreshHostSelection()
         needsLayout=true
     }
 
@@ -1211,6 +1234,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         listSurface.isHidden = cardMode || filtered.isEmpty
         needsLayout=true
         if !list { sizeGrid() } else { sizeColumns() }
+        refreshHostSelection()
     }
     private func refreshModeBtns() {
         for (index,button) in modeBtns.enumerated() { button.selected=(index==0)==cardMode }
@@ -1396,6 +1420,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     func numberOfRows(in t: NSTableView) -> Int { filtered.count }
     func tableView(_ t: NSTableView,rowViewForRow row: Int) -> NSTableRowView? {
         let view=HostRowView();view.hasBottomSeparator=row<filtered.count-1
+        view.multiSelected = selectedHostIDs.contains(filtered[row].id)
         view.setAccessibilityIdentifier("host-row-"+filtered[row].id)
         return view
     }
@@ -1432,6 +1457,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         let it = c.makeItem(withIdentifier: .init("card"), for: p)
         if let ci = it as? HostCardItem {
             ci.host = filtered[p.item]
+            (ci.view as? HostCard)?.selected = selectedHostIDs.contains(filtered[p.item].id)
             ci.onGo = { [weak self] h in self?.connectBrowserHost(h) }
             (ci.view as? HostCard)?.onOpen = { [weak self] host in
                 guard let self else { return }
@@ -1439,6 +1465,12 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             }
         }
         return it
+    }
+
+    func collectionView(_ collectionView:NSCollectionView,willDisplay item:NSCollectionViewItem,forRepresentedObjectAt indexPath:IndexPath) {
+        guard filtered.indices.contains(indexPath.item), let card = item.view as? HostCard else { return }
+        card.selected = selectedHostIDs.contains(filtered[indexPath.item].id)
+        card.contextActive = contextActiveID == filtered[indexPath.item].id
     }
 
     // MARK: 详情抽屉（400px / max92%，顶栏下方内容区）
@@ -1546,7 +1578,22 @@ final class HostCardItem: NSCollectionViewItem {
 
 /// prototype .host-card：38px os-ico + 名称(内联 tag) + 副行 + card-go。
 final class HostCard: NSView {
-    var selected = false { didSet { updateStyle() } }
+    var selected = false { didSet {
+        guard selected != oldValue else { return }
+        selectionBadge.isHidden = false
+        let layer = selectionBadge.layer, start = layer?.presentation()?.opacity ?? (oldValue ? 1 : 0)
+        selectionBadge.alphaValue = selected ? 1 : 0
+        if window?.isVisible == true, !ViewEntrance.reduceMotion, let layer {
+            let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = start; fade.toValue = selected ? 1 : 0; fade.duration = 0.14
+            let scale = CABasicAnimation(keyPath:"transform.scale"); scale.fromValue = oldValue ? 1 : 0.6; scale.toValue = selected ? 1 : 0.6; scale.duration = 0.18
+            scale.timingFunction = CAMediaTimingFunction(controlPoints:0.34,1.5,0.64,1)
+            ViewEntrance.add(fade,to:layer,key:"host-selection-opacity",owner:selectionBadge)
+            ViewEntrance.add(scale,to:layer,key:"host-selection-scale",owner:selectionBadge)
+        }
+        updateStyle()
+    } }
+    var contextActive = false { didSet { updateStyle() } }
+    private let selectionBadge = HostSelectionBadge(labelWithString:"✓")
     var host: HostRec? { didSet { fill() } }
     var onGo: ((HostRec) -> Void)?
     var onOpen: ((HostRec) -> Void)?
@@ -1560,6 +1607,7 @@ final class HostCard: NSView {
     private var goHover = false
     private(set) var hostDragging = false
     private let dragOutline = CAShapeLayer()
+    private let selectionRing = CAShapeLayer()
 
     override var isFlipped: Bool { true }
 
@@ -1569,10 +1617,15 @@ final class HostCard: NSView {
         layer?.cornerRadius = 10
         layer?.borderWidth = 1
         layer?.hbBg = "card"
+        selectionBadge.alignment = .center; selectionBadge.font = .systemFont(ofSize:11,weight:.bold)
+        selectionBadge.hbText = "onAccent"; selectionBadge.wantsLayer = true; selectionBadge.layer?.hbBg = "blue"
+        selectionBadge.layer?.cornerRadius = 9.5; selectionBadge.layer?.borderWidth = 2; selectionBadge.layer?.hbBorder = "content"
+        selectionBadge.isHidden = true; addSubview(selectionBadge)
         dragOutline.fillColor = nil; dragOutline.lineWidth = 1.5
         dragOutline.name = "host-drag-outline"
         dragOutline.lineDashPattern = [5,3]; dragOutline.isHidden = true
         layer?.addSublayer(dragOutline)
+        selectionRing.fillColor = nil; selectionRing.isHidden = true; layer?.addSublayer(selectionRing)
         layer?.shadowColor = Theme.RGBA(0x19233c).color.cgColor
         updateStyle()
         tile.wantsLayer = true
@@ -1621,6 +1674,7 @@ final class HostCard: NSView {
     }
     private func layoutCard() {
         let w = bounds.width
+        selectionBadge.frame = NSRect(x:w-13,y:-6,width:19,height:19)
         // CSS padding is inside the 1pt border: 15 + 1 horizontally,
         // 13 + 1 vertically in the standard 66pt card.
         tile.frame = NSRect(x: 16, y: bounds.midY - 19, width: 38, height: 38)
@@ -1680,10 +1734,19 @@ final class HostCard: NSView {
         let hot=hovered
         layer?.hbBgResolver = { [weak self] in
             self?.dragOutline.strokeColor = Theme.c("accent-border").color.cgColor
+            if self?.selected == true {
+                let a = Theme.blue, b = Theme.c("card")
+                return Theme.RGBA(r:a.r*0.06+b.r*0.94,g:a.g*0.06+b.g*0.94,b:a.b*0.06+b.b*0.94).color.cgColor
+            }
             return Theme.c(self?.hostDragging == true ? "accentSoft" : "card").color.cgColor
         }
-        layer?.hbBorderResolver={ [weak self] in (self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor }
-        vApplySurfaceShadow(self, hovered: hot)
+        layer?.hbBorderResolver={ [weak self] in (self?.selected == true || self?.contextActive == true ? Theme.blue : self?.hostDragging == true ? Theme.RGBA(0,0) : self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor }
+        vApplySurfaceShadow(self, hovered: hot || contextActive)
+        selectionRing.isHidden = !selected && !contextActive
+        selectionRing.strokeColor = Theme.c("accent-ring").color.cgColor
+        selectionRing.lineWidth = contextActive ? 2.5 : 2
+        selectionRing.frame = bounds
+        selectionRing.path = CGPath(roundedRect:bounds.insetBy(dx:-1,dy:-1),cornerWidth:11,cornerHeight:11,transform:nil)
         if #available(macOS 14,*) { clipsToBounds=false }
         layer?.masksToBounds=false
         vUpdateSurfaceShadow(self,radius: 10)
@@ -1692,6 +1755,7 @@ final class HostCard: NSView {
         guard hostDragging != value else { return }
         hostDragging = value; alphaValue = 1
         subviews.forEach { $0.alphaValue = value ? 0.28 : 1 }
+        selectionBadge.isHidden = !selected
         dragOutline.isHidden = !value
         dragOutline.frame = bounds
         dragOutline.path = CGPath(roundedRect:bounds.insetBy(dx:0.75,dy:0.75),cornerWidth:9.25,cornerHeight:9.25,transform:nil)
@@ -1750,4 +1814,283 @@ final class HostCard: NSView {
         }
         layoutCard()
     }
+}
+
+// MARK: - Stable host selections and batch actions
+extension HostsPage {
+    @discardableResult func clearHostSelection() -> Bool {
+        guard !selectedHostIDs.isEmpty else { return false }
+        setHostSelection([]); return true
+    }
+    @discardableResult func selectAllHosts() -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, window != nil, !isDrawerOpen,
+              !(window?.firstResponder is NSTextView), window?.attachedSheet == nil else { return false }
+        hostGesture.cancel(); setHostSelection(filtered.map(\.id)); return true
+    }
+    func setHostSelection(_ ids: [String]) {
+        var seen = Set<String>()
+        selectedHostIDs = ids.filter { id in filtered.contains { $0.id == id } && seen.insert(id).inserted }
+        refreshHostSelection()
+    }
+    private func toggleHostSelection(_ id: String) {
+        var ids = selectedHostIDs
+        if let index = ids.firstIndex(of:id) { ids.remove(at:index) } else { ids.append(id) }
+        setHostSelection(ids)
+    }
+    private func refreshHostSelection() {
+        for (id,view) in browserViews() {
+            if let card = view as? HostCard { card.selected = selectedHostIDs.contains(id); card.contextActive = contextActiveID == id }
+            if let row = view as? HostRowView { row.multiSelected = selectedHostIDs.contains(id) }
+        }
+        refreshBatchBar()
+    }
+    private var browserViewport: NSRect {
+        let clip = (cardMode ? gridScroll : listScroll).contentView
+        return convert(clip.bounds,from:clip)
+    }
+    private func cancelMarquee() {
+        if marqueeStarted { NSCursor.pop() }
+        marqueeOrigin = nil; marqueeStarted = false; marqueeView?.removeFromSuperview(); marqueeView = nil
+    }
+    private func interceptHostEvent(_ event: NSEvent) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, window != nil else { cancelMarquee(); return false }
+        if event.type == .keyDown {
+            guard !isDrawerOpen, window?.attachedSheet == nil, !(window?.firstResponder is NSTextView),
+                  VMenu.isOpen(in:window!) == false else { return false }
+            if event.keyCode == 0, event.modifierFlags.intersection([.command,.control,.option]) == .command { return selectAllHosts() }
+            if event.keyCode == 53 { cancelMarquee(); return clearHostSelection() }
+            return false
+        }
+        let point = convert(event.locationInWindow,from:nil)
+        if event.type == .rightMouseDown {
+            hostGesture.cancel(); cancelMarquee()
+            guard browserHit(at:event.locationInWindow) != nil, let index = browserIndex(at:event.locationInWindow), !isDrawerOpen else { return false }
+            showHostContext(filtered[index].id,at:point); return true
+        }
+        if event.type == .leftMouseDown {
+            guard !isDrawerOpen, browserViewport.contains(point), browserIndex(at:event.locationInWindow) == nil,
+                  let hit = browserHit(at:event.locationInWindow), !(hit is NSControl), !(hit is NSScroller) else { return false }
+            hostGesture.cancel(); marqueeBounds = browserViewport; marqueeOrigin = point; marqueeStarted = false
+            marqueeUnion = !event.modifierFlags.intersection([.command,.control,.shift]).isEmpty
+            marqueeBase = selectedHostIDs; return true
+        }
+        guard let origin = marqueeOrigin else { return false }
+        if event.type == .leftMouseDragged {
+            let viewport = marqueeBounds
+            let end = NSPoint(x:max(viewport.minX,min(viewport.maxX,point.x)),y:max(viewport.minY,min(viewport.maxY,point.y)))
+            guard marqueeStarted || hypot(end.x-origin.x,end.y-origin.y) >= 5 else { return true }
+            if !marqueeStarted { VMenu.close(); NSCursor.crosshair.push() }
+            marqueeStarted = true
+            let rect = NSRect(x:min(origin.x,end.x),y:min(origin.y,end.y),width:abs(end.x-origin.x),height:abs(end.y-origin.y)).intersection(viewport)
+            if marqueeView == nil {
+                let box = PassView(); box.wantsLayer = true; box.layer?.cornerRadius = 6
+                box.layer?.hbBg = "accentSoft"; box.layer?.hbBorder = "blue"; box.layer?.borderWidth = 1.5
+                box.setAccessibilityIdentifier("hosts-marquee"); addSubview(box); marqueeView = box
+            }
+            marqueeView?.frame = rect
+            let hits = browserViews().filter { _,view in
+                let box = convert(view.bounds,from:view)
+                return box.minX < rect.maxX && box.maxX > rect.minX && box.minY < rect.maxY && box.maxY > rect.minY && rect.width > 0 && rect.height > 0
+            }.map(\.0)
+            let ordered = filtered.map(\.id).filter { hits.contains($0) }
+            setHostSelection((marqueeUnion ? marqueeBase : []) + ordered); return true
+        }
+        if event.type == .leftMouseUp {
+            if !marqueeStarted && !marqueeUnion { setHostSelection([]) }
+            cancelMarquee(); return true
+        }
+        return false
+    }
+    private func batchHosts(_ ids: [String]) -> [HostRec] { ids.compactMap { id in store.hosts.first { $0.id == id } } }
+    func hostContextEntries(for id:String) -> [VMenuEntry] {
+        guard filtered.contains(where: { $0.id == id }) else { return [] }
+        let batch = selectedHostIDs.count > 1 && selectedHostIDs.contains(id)
+        let ids = batch ? selectedHostIDs : [id]
+        let valid = { [weak self] in
+            guard let self, self.window != nil, !self.isHiddenOrHasHiddenAncestor else { return false }
+            return ids.allSatisfy { id in self.filtered.contains { $0.id == id } }
+        }
+        if !batch {
+            setHostSelection([])
+            return [VMenuEntry(L("快速连接"),icon:"plug",shortcut:"↵",validate:valid) { [weak self] in self?.batchConnect(ids) },
+                VMenuEntry(L("编辑主机"),icon:"edit",shortcut:"E",validate:valid) { [weak self] in guard let self,let host = self.batchHosts(ids).first else { return }; self.editHost(host) },
+                VMenuEntry(L("复制主机"),icon:"copy",validate:valid) { [weak self] in self?.batchDuplicate(ids) },.separator,
+                VMenuEntry(L("移除主机"),red:true,icon:"trash",validate:valid) { [weak self] in self?.batchRemove(ids) }]
+        }
+        let eligible = batchHosts(ids).filter { $0.proto == "local" || $0.proto.isEmpty || $0.proto == "ssh" }.count
+        var entries = [VMenuEntry(String(format:L("已选择 %d 台主机"),ids.count),header:true),
+            VMenuEntry(L("批量连接"),icon:"plug",validate:valid) { [weak self] in self?.batchConnect(ids) },
+            VMenuEntry(L("在分屏中打开"),icon:"cols",validate:valid) { [weak self] in self?.batchWorkspace(ids) },
+            VMenuEntry(L("移动到分组"),icon:"folder",validate:valid) { [weak self] in self?.presentBatchGroup(ids) },
+            VMenuEntry(L("复制主机"),icon:"copy",validate:valid) { [weak self] in self?.batchDuplicate(ids) },.separator,
+            VMenuEntry(L("移除主机"),red:true,icon:"trash",validate:valid) { [weak self] in self?.batchRemove(ids) }]
+        if eligible < 2 { entries.removeAll { $0.icon == "cols" } }
+        return entries
+    }
+    private func showHostContext(_ id:String,at point:NSPoint) {
+        let entries = hostContextEntries(for:id)
+        VMenu.close(); contextActiveID = id; refreshHostSelection()
+        VMenu.show(anchor:self,entries:entries,style:.host,point:point,onClose:{ [weak self] in
+            self?.contextActiveID = nil; self?.refreshHostSelection()
+        })
+    }
+    private func refreshBatchBar() {
+        let inset:CGFloat = selectedHostIDs.isEmpty ? 0 : 84
+        if gridScroll.contentInsets.bottom != inset { gridScroll.contentInsets.bottom = inset }
+        if listScroll.contentInsets.bottom != inset { listScroll.contentInsets.bottom = inset }
+        guard !selectedHostIDs.isEmpty else { batchBar?.removeFromSuperview(); batchBar = nil; return }
+        if let batchBar {
+            let stack = (batchBar.subviews.compactMap { $0 as? NSScrollView }.first)?.documentView as? NSStackView
+            if let info = stack?.arrangedSubviews.first as? NSStackView, let count = info.arrangedSubviews.first as? NSTextField {
+                count.stringValue = String(selectedHostIDs.count)
+                count.constraints.first { $0.firstAttribute == .width }?.constant = max(20,count.intrinsicContentSize.width+12)
+            }
+            stack?.arrangedSubviews.compactMap { $0 as? HBtn }.first { $0.accessibilityIdentifier() == "hosts-batch-workspace" }?.isHidden = !(  batchHosts(selectedHostIDs).filter { ["local","ssh",""].contains($0.proto) }.count >= 2 )
+            layoutBatchBar(); return
+        }
+        let bar = NSVisualEffectView(); bar.material = .popover; bar.blendingMode = .withinWindow; bar.state = .active
+        bar.wantsLayer = true; bar.layer?.cornerRadius = 13; bar.layer?.borderWidth = 1; bar.layer?.hbBorder = "accent-border"
+        bar.setAccessibilityIdentifier("hosts-batch-bar")
+        let scroll = NSScrollView(); scroll.drawsBackground = false; scroll.borderType = .noBorder
+        scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true
+        let stack = NSStackView(); stack.orientation = .horizontal; stack.spacing = 6; stack.alignment = .centerY
+        stack.edgeInsets = NSEdgeInsets(top:7,left:12,bottom:7,right:10)
+        let count = NSTextField(labelWithString:String(selectedHostIDs.count))
+        count.alignment = .center; count.font = .systemFont(ofSize:11.5,weight:.bold); count.hbText = "onAccent"
+        count.wantsLayer = true; count.layer?.hbBg = "blue"; count.layer?.cornerRadius = 10
+        count.widthAnchor.constraint(equalToConstant:max(20,count.intrinsicContentSize.width+12)).isActive = true
+        count.heightAnchor.constraint(equalToConstant:20).isActive = true
+        let caption = NSTextField(labelWithString:L("已选主机")); caption.font = .systemFont(ofSize:12.5,weight:.semibold); caption.hbText = "text"
+        let info = NSStackView(views:[count,caption]); info.spacing = 6; info.alignment = .centerY
+        stack.addArrangedSubview(info)
+        func button(_ title:String,_ icon:String,_ id:String,_ action:@escaping () -> Void) {
+            let b = HBtn(title,style:id == "hosts-batch-connect" ? .primary : id == "hosts-batch-remove" ? .danger : .gray,sm:true,icon:icon); b.setAccessibilityIdentifier(id); b.onTap = action
+            if id == "hosts-batch-clear" { b.setAccessibilityLabel(L("取消选择")); b.toolTip = L("取消选择")+" (Esc)"; b.style = .ghost }
+            stack.addArrangedSubview(b)
+        }
+        button(L("连接"),"plug","hosts-batch-connect") { [weak self] in guard let self else { return }; self.batchConnect(self.selectedHostIDs) }
+        let split = HBtn(L("分屏"),style:.ghost,sm:true,icon:"cols")
+        split.isHidden = batchHosts(selectedHostIDs).filter { ["local","ssh",""].contains($0.proto) }.count < 2
+        split.setAccessibilityIdentifier("hosts-batch-workspace"); split.onTap = { [weak self] in guard let self else { return }; self.batchWorkspace(self.selectedHostIDs) }; stack.addArrangedSubview(split)
+        let group = HBtn(L("分组"),style:.ghost,sm:true,icon:"folder"); group.setAccessibilityIdentifier("hosts-batch-group")
+        group.onTap = { [weak self,weak group] in guard let self,let group else { return }; self.showBatchGroups(anchor:group) }; stack.addArrangedSubview(group)
+        button(L("复制"),"copy","hosts-batch-duplicate") { [weak self] in guard let self else { return }; self.batchDuplicate(self.selectedHostIDs) }
+        button(L("移除"),"trash","hosts-batch-remove") { [weak self] in guard let self else { return }; self.batchRemove(self.selectedHostIDs) }
+        button("","x","hosts-batch-clear") { [weak self] in _ = self?.clearHostSelection() }
+        let size = stack.fittingSize
+        stack.frame = NSRect(origin:.zero,size:size); scroll.documentView = stack
+        let tint = PassView(); tint.wantsLayer = true; tint.layer?.cornerRadius = 13
+        tint.layer?.hbBgResolver = { Theme.c("card").withAlpha(0.96).color.cgColor }
+        tint.autoresizingMask = [.width,.height]; bar.addSubview(tint)
+        bar.addSubview(scroll); batchBar = bar; addSubview(bar)
+        bar.frame = NSRect(x:max(14,(bounds.width-min(size.width,bounds.width-28))/2),y:16,width:max(1,min(size.width,bounds.width-28)),height:size.height)
+        tint.frame = bar.bounds
+        scroll.frame = bar.bounds; scroll.autoresizingMask = [.width,.height]
+        ViewEntrance.show(bar,duration:0.2,offset:8,scale:0.98,key:"hosts-batch-entry")
+    }
+    private func layoutBatchBar() {
+        guard let bar = batchBar, let scroll = bar.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let stack = scroll.documentView as? NSStackView else { return }
+        let size = stack.fittingSize, width = max(1,min(size.width,bounds.width-28))
+        bar.frame = NSRect(x:max(14,(bounds.width-width)/2),y:16,width:width,height:size.height)
+        stack.frame = NSRect(origin:.zero,size:size); scroll.frame = bar.bounds
+    }
+    private func batchConnect(_ ids:[String]) {
+        let hosts = batchHosts(ids); guard !hosts.isEmpty, let onConnect else { return }
+        closeDrawer(); setHostSelection([])
+        for host in hosts { onConnect(host) }
+        OperationFeedback.info(String(format:L("已发起 %d 个连接请求"),hosts.count),in:self)
+    }
+    private func batchWorkspace(_ ids:[String]) {
+        guard let window = window as? MainWindow else { return }
+        let hosts = Array(batchHosts(ids).filter { ["ssh","local",""].contains($0.proto) }.prefix(6))
+        guard hosts.count >= 2 else { return }
+        let leaves = hosts.map { host -> TermTab in
+            if host.proto == "local" { let leaf = TermTab.local(rows:24,cols:80); leaf.originatingHostID = host.id; return leaf }
+            return SSHTab(hostId:host.id,quickTarget:nil,window:window,title:host.label)
+        }
+        setHostSelection([]); window.openWorkspace(leaves:leaves,balanced:true)
+    }
+    private func batchDuplicate(_ ids:[String]) {
+        var copied: [String] = [], failures = 0
+        for host in batchHosts(ids) {
+            var copy = host; copy.id = ""; copy.name = String(format:L("%@ (副本)"),host.label)
+            if let object = store.apply(copy) { copied.append(hb_obj_id(object).str) } else { failures += 1 }
+        }
+        reload(); setHostSelection(copied)
+        OperationFeedback.info(String(format:L("已复制 %d 台主机，失败 %d 台"),copied.count,failures),in:self,kind:failures == 0 ? .ok : .err)
+    }
+    private func showBatchGroups(anchor:NSView) {
+        let ids = selectedHostIDs
+        let names = Vault.shared.vault.flatMap { HostGroups.names(in:$0) } ?? []
+        let entries = [VMenuEntry(String(format:L("将 %d 台主机移入分组"),ids.count),header:true)] + names.map { name in VMenuEntry(name,icon:"folder") { [weak self] in self?.applyBatchGroup(ids,name:name) } }
+        VMenu.show(anchor:anchor,entries:entries + [.separator,VMenuEntry(L("新建分组…"),icon:"plus") { [weak self] in self?.presentBatchGroup(ids) },VMenuEntry(L("移出分组"),icon:"folder") { [weak self] in self?.applyBatchGroup(ids,name:"") }],style:.host,above:true)
+    }
+    private func presentBatchGroup(_ ids:[String]) {
+        guard batchGroupModal == nil else { return }
+        let modal = HModal(title:L("移动到分组"),width:400)
+        let input = NSComboBox(); input.isEditable = true; input.completes = true
+        let names = Vault.shared.vault.flatMap { HostGroups.names(in:$0) } ?? []
+        input.addItems(withObjectValues:names); input.setAccessibilityIdentifier("hosts-batch-group-name")
+        modal.addBody(vWrappedLabel(L("输入或选择分组，留空表示移出分组"),font:.systemFont(ofSize:12.5),token:"text2"))
+        modal.addBody(input); input.heightAnchor.constraint(equalToConstant:30).isActive = true
+        let chips = NSStackView(); chips.orientation = .horizontal; chips.spacing = 6
+        for name in names.prefix(4) { let chip = HBtn(name,style:.ghost,sm:true); chip.onTap = { [weak input] in input?.stringValue = name }; chips.addArrangedSubview(chip) }
+        modal.addBody(chips)
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("确定"),style:.primary,onClick:{ [weak self,weak modal,weak input] in
+            guard let self,let input else { return }
+            if self.applyBatchGroup(ids,name:input.stringValue) { modal?.dismiss(true) }
+        })
+        batchGroupModal = modal
+        modal.present(kind:"host-batch-group",in:window) { [weak self] _ in self?.batchGroupModal = nil }
+        modal.window?.makeFirstResponder(input)
+    }
+    @discardableResult private func applyBatchGroup(_ ids:[String],name:String) -> Bool {
+        guard let vault = Vault.shared.vault else { return false }
+        let name = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !name.isEmpty, HostGroups.create(name,in:vault) == .failed { OperationFeedback.info(L("创建分组失败"),in:(batchGroupModal as NSView?) ?? self,kind:.err); return false }
+        var failures = 0
+        for host in batchHosts(ids) {
+            guard let object = Vault.shared.get(host.id) else { failures += 1; continue }
+            hb_obj_set_str(object,"group",name)
+            if hb_vault_put(vault,object) != HB_OK { failures += 1 }
+            hb_obj_free(object)
+        }
+        reload()
+        if failures > 0 { OperationFeedback.info(String(format:L("%d 台主机分组保存失败，请重试"),failures),in:(batchGroupModal as NSView?) ?? self,kind:.err) }
+        if failures == 0 { setHostSelection([]); OperationFeedback.info(String(format:L("已更新 %d 台主机的分组"),ids.count),in:(batchGroupModal as NSView?) ?? self) }
+        return failures == 0
+    }
+    private func batchRemove(_ ids:[String]) {
+        let hosts = batchHosts(ids); guard !hosts.isEmpty else { return }
+        let alert = NSAlert(); alert.messageText = L("移除主机")
+        alert.informativeText = String(format:L("确定移除 %d 台主机？关联会话将关闭；9 秒内可撤销数据，已关闭的会话不会恢复。"),hosts.count)
+        alert.addButton(withTitle:L("移除")); alert.addButton(withTitle:L("取消")); alert.buttons[0].hasDestructiveAction = true
+        DialogRegistry.shared.present(alert:alert,kind:"host-batch-remove",in:window,waitForDismissal:true) { [weak self] ok in
+            guard ok,let self,let vault = Vault.shared.vault,let window = self.window else { return }
+            var transactions:[VaultDeletion] = [], removed:[String] = []
+            for host in hosts {
+                if let transaction = try? VaultDeletion(vault:vault,id:host.id,type:"host",deferUndoWindow:true) {
+                    transactions.append(transaction); removed.append(host.id)
+                    let windows = (NSApp.delegate as? App)?.mainWindows ?? [window as? MainWindow].compactMap { $0 }
+                    for main in windows { main.closeSessions(forHost:host.id) }
+                }
+            }
+            self.reload(); self.setHostSelection(self.selectedHostIDs.filter { !removed.contains($0) })
+            guard !transactions.isEmpty else { OperationFeedback.info(L("删除失败，数据未更改"),in:self,kind:.err); return }
+            let text = String(format:L("已移除 %d 台主机，失败 %d 台"),removed.count,hosts.count-removed.count)
+            let toast = SftpToast(text:text,action:L("撤销"),ttl:9,onAction:{ [weak self,weak window] in
+                var failures = 0
+                for transaction in transactions { do { try transaction.undo() } catch { failures += 1 } }
+                self?.reload()
+                if failures > 0,let root = window?.contentView { OperationFeedback.info(String(format:L("%d 台主机撤销失败"),failures),in:root,kind:.err) }
+            },onDismiss:{ transactions.forEach { $0.expire() } },onStart:{ deadline in transactions.forEach { $0.beginUndoWindow(endingAt:deadline) } })
+            if let root = window.contentView { OperationFeedback.show(toast,from:root) }
+        }
+    }
+}
+
+private final class HostSelectionBadge: NSTextField {
+    override func hitTest(_ point:NSPoint) -> NSView? { nil }
 }

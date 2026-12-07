@@ -326,6 +326,7 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func copy(_ sender: Any?) { commandWindow.tabs[commandWindow.selTab].term?.copySelection() }
     @objc func paste(_ sender: Any?) { commandWindow.tabs[commandWindow.selTab].term?.paste() }
     @objc func selectAll() {
+        if !(commandWindow.firstResponder is NSTextView), commandWindow.tabs[commandWindow.selTab] === commandWindow.vaultTab, commandWindow.vaultTab.selectAllHosts() { return }
         if selectAllInNativeEditor(NSApp.keyWindow ?? commandWindow.attachedSheet ?? commandWindow) { return }
         commandWindow.tabs[commandWindow.selTab].term?.selectAll(nil)
     }

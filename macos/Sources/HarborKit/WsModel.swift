@@ -119,6 +119,24 @@ public final class WsModel {
         return true
     }
 
+    /// Batch creation uses a balanced alternating split tree in selection order.
+    public func balance(orderedIDs: [UUID]) {
+        let byID = Dictionary(uniqueKeysWithValues: leaves.map { ($0.leafId!, $0) })
+        guard orderedIDs.count == leafCount, Set(orderedIDs) == Set(byID.keys) else { return }
+        let nodes = orderedIDs.compactMap { byID[$0] }
+        func build(_ nodes: ArraySlice<Node>, horizontal: Bool) -> Node {
+            if nodes.count == 1 { return nodes.first! }
+            let middle = nodes.startIndex+(nodes.count+1)/2
+            let node = Node(leafId:nil); node.horizontal = horizontal
+            node.a = build(nodes[..<middle],horizontal:!horizontal)
+            node.b = build(nodes[middle...],horizontal:!horizontal)
+            node.a?.parent = node; node.b?.parent = node
+            return node
+        }
+        root = build(nodes[...],horizontal:true); root.parent = nil
+        focused = nodes[0]
+    }
+
     /// Reuses every leaf, including panes beyond the first four.
     public func grid(orderedIDs: [UUID]? = nil) {
         guard leafCount >= 4 else { return }

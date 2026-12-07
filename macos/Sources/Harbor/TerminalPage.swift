@@ -423,12 +423,13 @@ final class WsTab: TermTab {
         syncFromWorkspace()
     }
     /// Workspace 选择器：多目标一次性铺一行（对齐 hb_window_open_workspace）。
-    init(leaves: [TermTab]) {
+    init(leaves: [TermTab], balanced: Bool = false) {
         ws = Workspace(seed: leaves[0])
         for (i, l) in leaves.enumerated() where i > 0 {
             ws.addPane(l, horizontal: true,
                        frac: 1.0 / Float(leaves.count - i + 1))
         }
+        if balanced { ws.balancePanes() }
         if let first = ws.leafById(leaves[0].wsLeafId) { ws.focus(first, grab: false) }
         super.init(title: L("工作区"), view: ws.view)
         ws.tab = self
