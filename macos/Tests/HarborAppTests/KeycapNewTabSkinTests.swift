@@ -39,7 +39,7 @@ final class KeycapNewTabSkinTests: XCTestCase {
         for (index, skin) in AppTheme.all.enumerated() {
             Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
             for keycap in [action, hint] {
-                XCTAssertEqual(keycap.layer?.backgroundColor, skin.color("card").color.cgColor)
+                XCTAssertEqual(keycap.layer?.backgroundColor, skin.color("input-bg").color.cgColor)
                 XCTAssertEqual(keycap.layer?.borderColor, skin.color("line").color.cgColor)
                 XCTAssertEqual(keycap.layer?.cornerRadius, 5); XCTAssertEqual(keycap.layer?.borderWidth, 1)
                 XCTAssertEqual(keycap.font?.pointSize, 11)
