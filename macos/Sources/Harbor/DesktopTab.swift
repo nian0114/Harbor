@@ -9,15 +9,25 @@ final class RdViewportScrollView: NSScrollView {
     override func layout() { super.layout(); onLayout?() }
 }
 
-/// 帧缓冲画布（linux RdCanvas）：BGRX 位图上下文 + 损坏区增量拷贝，
-/// fit=缩放适应 / orig=1:1（超出可滚）。呈现由 AppKit 按显示率合并。
+/// Keep only the newest framebuffer damage until AppKit's next display pass.
+/// Core Animation scales/composites an immutable image; Core Graphics remains
+/// available for bitmap rendering without a layer.
 final class RdCanvasView: NSView {
     /// 借用（page 拥有；detach 后置 nil）
-    weak var sess: RdSession?
+    weak var sess: RdSession? {
+        didSet { if oldValue !== sess { needFull = true } }
+    }
     private(set) var fbW = 0, fbH = 0
     private var ctx: CGContext?
     private var buf: UnsafeMutableRawPointer?
     private var bufSize = 0
+    private(set) var imageLayer: CALayer?
+    private var pendingFrame = false
+    private var pendingDamage = NSRect.null
+    private var imageChanged = true
+    private(set) var frameNotifications: UInt64 = 0
+    private(set) var frameCopies: UInt64 = 0
+    private(set) var copiedBytes: UInt64 = 0
     var orig = false { didSet { needsDisplay = true } }
     var frameCornerRadius: CGFloat = 8 { didSet { if frameCornerRadius != oldValue { needsDisplay = true } } }
     /// 远端光标（CURSOR 事件生成）
@@ -47,8 +57,22 @@ final class RdCanvasView: NSView {
     override var canBecomeKeyView: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
 
-    override init(frame: NSRect) {
+    override convenience init(frame: NSRect) {
+        self.init(frame:frame,composited:true)
+    }
+    init(frame:NSRect,composited:Bool) {
         super.init(frame: frame)
+        if composited {
+            wantsLayer = true
+            layerContentsRedrawPolicy = .onSetNeedsDisplay
+            let image = CALayer()
+            image.contentsGravity = .resize
+            image.minificationFilter = .linear; image.magnificationFilter = .linear
+            image.masksToBounds = true
+            image.backgroundColor = NSColor.black.cgColor
+            layer?.addSublayer(image)
+            imageLayer = image
+        }
         focusRingType = .none
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
@@ -72,8 +96,11 @@ final class RdCanvasView: NSView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        needsDisplay = true
         onPresentationChange?()
     }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsDisplay = true }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true }
 
     /// 当前绘制矩形（几何同源 RdKit）。
     func drawRect() -> (x: Double, y: Double, w: Double, h: Double) {
@@ -90,38 +117,36 @@ final class RdCanvasView: NSView {
         return (Int(m.fx), Int(m.fy))
     }
 
-    /// FRAME 事件：只把损坏区从 core fb 拷进位图上下文。
+    /// Network events only mark damage. Copying each individual rectangle here
+    /// can starve the UI while a server keeps producing updates.
     private var needFull = true
     func frame(damaged r: NSRect?) {
-        guard let f = sess?.lockFb() else { sess = nil; return }
+        frameNotifications += 1
+        pendingFrame = true
+        if let r, !r.isNull, !r.isInfinite {
+            pendingDamage = pendingDamage.union(r)
+        } else { needFull = true }
+        needsDisplay = true
+    }
+    private func copyPendingFrame() {
+        guard pendingFrame, let session = sess, let f = session.lockFb() else { return }
+        defer { session.unlockFb() }
         if f.w != fbW || f.h != fbH { allocBuf(w: f.w, h: f.h) }
         if let buf {
-            let dmg = needFull ? nil : r
+            let full = NSRect(x:0,y:0,width:fbW,height:fbH)
+            let damage = needFull ? full : pendingDamage.intersection(full).integral
             needFull = false
-            let bpp = 4
-            let myStride = fbW * bpp
-            if let r = dmg, !r.isNull && !r.isInfinite {
-                /* 损坏区按行拷贝（r 为 fb 坐标） */
-                let x0 = max(0, Int(r.origin.x))
-                let y0 = max(0, Int(r.origin.y))
-                let x1 = min(fbW, Int(r.origin.x + r.size.width + 0.5))
-                let y1 = min(fbH, Int(r.origin.y + r.size.height + 0.5))
-                if x1 > x0 && y1 > y0 {
-                    for y in y0..<y1 {
-                        memcpy(buf + y * myStride + x0 * bpp,
-                               f.px + y * f.stride + x0 * bpp,
-                               (x1 - x0) * bpp)
-                    }
+            if !damage.isNull, damage.width > 0, damage.height > 0 {
+                let x = Int(damage.minX), y = Int(damage.minY)
+                let width = Int(damage.width), height = Int(damage.height)
+                for row in y..<(y+height) {
+                    memcpy(buf + row*fbW*4 + x*4, f.px + row*f.stride + x*4, width*4)
                 }
-            } else {
-                for y in 0..<fbH {
-                    memcpy(buf + y * myStride, f.px + y * f.stride,
-                           fbW * bpp)
-                }
+                frameCopies += 1; copiedBytes += UInt64(width*height*4)
+                imageChanged = true
             }
+            pendingFrame = false; pendingDamage = .null
         }
-        sess?.unlockFb()
-        needsDisplay = true
     }
     /// 远端尺寸变化。
     func setSize(_ w: Int, _ h: Int) {
@@ -131,6 +156,7 @@ final class RdCanvasView: NSView {
     }
     func detach() {
         sess = nil
+        pendingFrame = false; pendingDamage = .null
     }
     private func allocBuf(w: Int, h: Int) {
         fbW = w; fbH = h
@@ -142,12 +168,45 @@ final class RdCanvasView: NSView {
         guard let buf else { return }
         memset(buf, 0, bufSize)
         needFull = true
-        ctx = CGContext(data: buf, width: w, height: h, bitsPerComponent: 8,
-                        bytesPerRow: w * 4, space: CGColorSpace(name:
+        imageChanged = true
+        if imageLayer == nil { createBitmapContext() }
+    }
+    private func createBitmapContext() {
+        guard let buf, fbW > 0, fbH > 0 else { return }
+        ctx = CGContext(data: buf, width: fbW, height: fbH, bitsPerComponent: 8,
+                        bytesPerRow: fbW * 4, space: CGColorSpace(name:
                             CGColorSpace.sRGB)!, bitmapInfo: RdKit.fbBitmapInfo)
+    }
+    override var wantsUpdateLayer: Bool { imageLayer != nil }
+    override func updateLayer() {
+        copyPendingFrame()
+        guard let imageLayer else { return }
+        let r = drawRect()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        imageLayer.frame = NSRect(x:r.x,y:r.y,width:r.w,height:r.h)
+        imageLayer.contentsScale = window?.backingScaleFactor ?? 1
+        imageLayer.cornerRadius = frameCornerRadius
+        if imageChanged, let buf, fbW > 0, fbH > 0 {
+            // An immutable snapshot is essential: the compositor can still be
+            // reading the previous image when the next remote update arrives.
+            // Scale through Core Animation instead of CPU-rasterizing a second
+            // bitmap at the window's (possibly Retina) resolution.
+            let data = Data(bytes:buf,count:bufSize) as CFData
+            if let provider = CGDataProvider(data:data),
+               let image = CGImage(width:fbW,height:fbH,bitsPerComponent:8,bitsPerPixel:32,
+                                   bytesPerRow:fbW*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,
+                                   bitmapInfo:CGBitmapInfo(rawValue:RdKit.fbBitmapInfo),
+                                   provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent) {
+                imageLayer.contents = image
+                imageChanged = false
+            }
+        }
+        CATransaction.commit()
     }
 
     override func draw(_ dirty: NSRect) {
+        if imageLayer != nil { updateLayer(); return }
+        copyPendingFrame()
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         let r = drawRect()
         guard r.w > 0, r.h > 0 else { return }
@@ -1524,6 +1583,10 @@ final class DesktopTab: TermTab, ConnDelegate {
             "resolution": remoteSettings.resolution, "colorDepth": remoteSettings.colorDepth,
             "negotiatedColorDepth": negotiatedColorDepth ?? 0,
             "audioBytes": rd?.rd.map { hb_rd_audio_bytes($0) } ?? 0,
+            "renderBackend": canvas?.imageLayer == nil ? "Core Graphics" : "Core Animation",
+            "frameNotifications": canvas?.frameNotifications ?? 0,
+            "frameCopies": canvas?.frameCopies ?? 0,
+            "copiedFrameBytes": canvas?.copiedBytes ?? 0,
             "audio": remoteSettings.audio, "clipboard": remoteSettings.clipboard.rawValue,
             "popout": popoutWindow != nil, "session": rd?.rd.map { String(describing:$0) } ?? "",
             "requestedWidth": requestedSize?.0 ?? 0, "requestedHeight": requestedSize?.1 ?? 0,
@@ -1568,12 +1631,12 @@ final class DesktopTab: TermTab, ConnDelegate {
         pb.clearContents(); pb.setString(s, forType: .string)
         lastRemoteClip = ""; maybeSendClipboard()
     }
-    /// `rd-fps [sec]`：近 sec 秒内 FRAME 事件数 → fps。
+    /// Legacy `rd-fps [sec]`: observed FRAME notifications, not presented FPS.
     func devFps(_ sec: Double = 0) -> String {
         let now = Date().timeIntervalSince1970
         let win = sec > 0 ? sec : 10
         let n = devFpsT.filter { now - $0 <= win }.count
-        return String(format: "%.1f fps (%d frames / %.0fs)",
+        return String(format: "%.1f FRAME updates/s (%d notifications / %.0fs; not display FPS)",
                       Double(n) / win, n, win)
     }
     #endif
