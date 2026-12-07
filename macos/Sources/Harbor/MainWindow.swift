@@ -305,16 +305,25 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private func closeTabNow(_ i: Int) {
         guard tabs.indices.contains(i), tabs[i].closable else { return }
         let t = tabs[i]
+        let closedKind:TabCloseFocus.Kind = t is NewTab ? .other : .session
         let selected = tabs.indices.contains(selTab) ? tabs[selTab].id : nil
         t.kill()
         t.view.removeFromSuperview()
         tabs.remove(at: i)
         strip.tabs = tabs
         if selected != t.id, let index = tabs.firstIndex(where: { $0.id == selected }) {
-            select(index)
+            // Preserve the actual responder, field selection and mounted view
+            // when a background tab closes (including after an async alert).
+            selTab = index; strip.selected = index
         } else {
-            select(max(0, min(i - 1, tabs.count - 1)))
+            let kinds:[TabCloseFocus.Kind] = tabs.map {
+                if $0 === vaultTab { return .vault }
+                if $0 === sftpTab { return .sftp }
+                return $0 is NewTab ? .other : .session
+            }
+            if let next=TabCloseFocus.next(in:kinds,closedIndex:i,closedKind:closedKind) { select(next) }
         }
+        tabFocus.removeValue(forKey:t.id)
     }
 
     /// Confirmed host deletion closes dependent tabs; undo restores only data.
