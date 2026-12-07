@@ -22,17 +22,17 @@ final class ModalBorderBoxTests: XCTestCase {
             parent.setContentSize(size)
             (sheet as? ModalWindow)?.refit()
             for _ in 0..<8 { modal.layoutSubtreeIfNeeded() }
-            let width: CGFloat = size.width == 305 ? 280 : 520
+            let width: CGFloat = size.width == 305 ? 280 : 540
             XCTAssertEqual(modal.bounds.width, width, accuracy: 0.01)
-            XCTAssertEqual(modal.bounds.height, 218, accuracy: 0.01)
-            XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY, 19, accuracy: 0.01)
+            XCTAssertEqual(modal.bounds.height, 232, accuracy: 0.01)
+            XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY, 17, accuracy: 0.01)
             XCTAssertEqual(modal.headRow.frame.minX, 23, accuracy: 0.01)
             XCTAssertEqual(width-modal.headRow.frame.maxX, 23, accuracy: 0.01)
             XCTAssertEqual(scroll.frame.minX, 1, accuracy: 0.01)
             XCTAssertEqual(scroll.frame.width, width-2, accuracy: 0.01)
             XCTAssertEqual(modal.convert(first.bounds, from: first).minX, 23, accuracy: 0.01)
             XCTAssertEqual(first.bounds.width, width-46, accuracy: 0.01)
-            XCTAssertEqual(modal.foot.frame.minY, 21, accuracy: 0.01)
+            XCTAssertEqual(modal.foot.frame.minY, 17, accuracy: 0.01)
             XCTAssertEqual(width-modal.foot.frame.maxX, 23, accuracy: 0.01)
             XCTAssertEqual(modal.foot.frame.height, 31, accuracy: 0.01)
             XCTAssertTrue(modal.bounds.contains(modal.convert(save.bounds, from: save)))

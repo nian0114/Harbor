@@ -5,8 +5,8 @@ import CoreText
 /// Measure fractional line boxes instead of NSTextField's integer cell height.
 final class HintBoxLabel: VWrappingLabel {
     private var styling = false
-    // Blink lays out 12px * 1.6 on its 1/64px layout grid.
-    static let lineBox: CGFloat = floor(12 * 1.6 * 64) / 64
+    // Blink lays out 12px * 1.55 on its 1/64px layout grid.
+    static let lineBox: CGFloat = floor(12 * 1.55 * 64) / 64
 
     override var alignmentRectInsets: NSEdgeInsets {
         NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
