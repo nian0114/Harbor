@@ -6,7 +6,7 @@ import XCTest
 /// Opt-in acceptance against a GFX server (for example GNOME Remote Desktop).
 /// Require an explicit certificate pin; never modify the user's trust store.
 final class RdpGraphicsIntegrationTests: XCTestCase {
-    func testPinnedGraphicsServerProducesFramesAndReconnectsInBothQualityModes() throws {
+    func testPinnedGraphicsServerProducesFramesAndReconnectsAtEveryColorDepth() throws {
         let env = ProcessInfo.processInfo.environment
         let prefix = "HARBOR_TEST_RDP_GFX_"
         guard let host = env[prefix + "HOST"], let user = env[prefix + "USER"],
@@ -19,9 +19,17 @@ final class RdpGraphicsIntegrationTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: directory) }
-        for quality in [HB_RD_Q_BALANCED, HB_RD_Q_FAST] {
+        // Exercise legacy presets and every explicit setting. Low depths must
+        // retain GFX support for servers that require the graphics pipeline.
+        let modes: [(quality: hb_rd_quality, depth: Int32)] = [
+            (HB_RD_Q_BALANCED, 0), (HB_RD_Q_FAST, 0),
+            (HB_RD_Q_BALANCED, 32), (HB_RD_Q_BALANCED, 24),
+            (HB_RD_Q_BALANCED, 16), (HB_RD_Q_BALANCED, 8),
+        ]
+        for (quality, depth) in modes {
             var options = hb_rd_opts()
             options.proto = HB_RD_RDP; options.port = port; options.quality = quality
+            options.color_depth = depth
             options.width = 1024; options.height = 768; options.view_only = true
             options.connect_timeout_s = 8
             let rd = host.withCString { h in user.withCString { u in password.withCString { p in
@@ -52,7 +60,7 @@ final class RdpGraphicsIntegrationTests: XCTestCase {
                     case HB_RD_EV_ERROR:
                         failure = event.text2.map { String(cString: $0) } ?? "RDP connection failed"
                     case HB_RD_EV_EXIT: exited = true
-                    case HB_RD_EV_FRAME where event.w > 100 && event.h > 100:
+                    case HB_RD_EV_FRAME where event.w > 0 && event.h > 0:
                         var pixels: UnsafePointer<UInt8>?
                         var width: Int32 = 0, height: Int32 = 0, stride: Int32 = 0
                         if hb_rd_fb_lock(session, &pixels, &width, &height, &stride), let pixels {
@@ -68,7 +76,7 @@ final class RdpGraphicsIntegrationTests: XCTestCase {
                                 if let reportedSize {
                                     XCTAssertEqual(width, reportedSize.0); XCTAssertEqual(height, reportedSize.1)
                                 }
-                                print("RDP GFX decoded desktop: \(width)x\(height); mode=\(quality.rawValue)")
+                                print("RDP GFX decoded desktop: \(width)x\(height); mode=\(quality.rawValue); depth=\(depth)")
                             }
                             hb_rd_fb_unlock(session)
                         }

@@ -865,9 +865,11 @@ void hb__rd_rdp_run(hb_rd *rd)
     freerdp_settings_set_bool(s, FreeRDP_RdpSecurity, FALSE);
     freerdp_settings_set_bool(s, FreeRDP_RedirectClipboard, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_SupportDisplayControl, TRUE);
-    /* GNOME Remote Desktop requires the graphics pipeline. The bundled SDK
-     * decodes RemoteFX Progressive; do not advertise unavailable H.264 codecs. */
-    freerdp_settings_set_bool(s, FreeRDP_SupportGraphicsPipeline, !rd->o.color_depth || rd->o.color_depth == 32);
+    /* Keep GFX available at every requested depth: GNOME Remote Desktop rejects
+     * clients without it. PreConnect uses the required 32bpp wire format;
+     * lower color-depth preferences must not disable server compatibility.
+     * The bundled SDK decodes RemoteFX Progressive, but not H.264. */
+    freerdp_settings_set_bool(s, FreeRDP_SupportGraphicsPipeline, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_GfxProgressive, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_SupportDynamicChannels, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_AutoReconnectionEnabled, FALSE);
