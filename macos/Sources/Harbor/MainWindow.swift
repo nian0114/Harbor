@@ -29,7 +29,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private var notifPanel: NotifyPanel?
     private var notificationFocus: FocusBookmark?
 
-    init() {
+    init(startServices: Bool = true) {
         super.init(contentRect: NSRect(x: 200, y: 200, width: 1400, height: 870),
                    styleMask: [.titled, .closable, .miniaturizable,
                                .resizable, .fullSizeContentView],
@@ -107,8 +107,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         applySettings()
         /* FR-06：窗口就绪后恢复 enabled 规则（linux 启动拉起同）。
          * 对话框（key-confirm/密码）以本窗为 parent。 */
-        ForwardMgr.shared.window = self
-        ForwardMgr.shared.startAll()
+        if startServices {
+            ForwardMgr.shared.window = self
+            ForwardMgr.shared.startAll()
+        }
         /* M6：实例化同步服务（lazy init → tryResume 恢复会话） */
         _ = SyncService.shared
         NotificationCenter.default.addObserver(self, selector: #selector(vaultWiped),
@@ -184,6 +186,26 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func appendTransferredTab(_ tab:WsTab) {
         tabs.append(tab); tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs; select(tabs.count-1)
+    }
+    func duplicateTab(_ source: TermTab, inNewWindow: Bool) {
+        guard let index = tabs.firstIndex(where: { $0 === source }), let ws = source as? WsTab,
+              !ws.ws.isWorkspace, let original = ws.ws.focusedLeaf, original.session != nil,
+              let leaf = original.wsClone() else { return }
+        let copy = WsTab(leaf:leaf)
+        if let title = source.customTitle { _ = copy.rename(title) }
+        copy.iconName = source.iconName
+        let target: MainWindow
+        if inNewWindow {
+            guard let app = NSApp.delegate as? App else { return }
+            target = app.newSessionWindow()
+        } else { target = self }
+        let insertion = inNewWindow ? target.tabs.count : index+1
+        target.tabs.insert(copy,at:insertion)
+        copy.onChange = { [weak target] in target?.strip.reloadMetadata() }
+        target.strip.tabs = target.tabs; target.select(insertion); target.applySettings()
+        if let ssh = leaf as? SSHTab { ssh.conn.window = target }
+        if let size = original.term?.fontSize { leaf.term?.fontSize = size }
+        copy.ws.layoutNow(); leaf.startSession(); target.restoreFocusToTab()
     }
     func ownsFeedbackSource(_ source: NSView) -> Bool {
         tabs.contains { source === $0.view || source.isDescendant(of: $0.view) }
@@ -840,7 +862,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         let v = Vault.shared
         if v.settingsBool("close_to_tray", true) {
             orderOut(nil)
-            NSApp.setActivationPolicy(.accessory)
+            if !NSApp.windows.contains(where: { $0 !== self && $0 is MainWindow && $0.isVisible }) { NSApp.setActivationPolicy(.accessory) }
             if !v.settingsBool("tray_hint_shown", false) {
                 v.setSettingsBool("tray_hint_shown", true)
                 let t = L("Harbor 仍在菜单栏运行")
