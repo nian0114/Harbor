@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import QuartzCore
 import HarborKit
 
 /// Effective desktop .modal geometry; native windows keep their own shadow.
@@ -103,6 +104,38 @@ class ModalWindow: NSWindow {
     private weak var sizingParent: NSWindow?
     private var preferredWidth: CGFloat = ModalLayout.width
     private var contentHeight: ((CGFloat) -> CGFloat)?
+
+    /// Custom modal content supplies the sole entrance. AppKit's sheet/window
+    /// animation would otherwise show the window before the content pops in.
+    func present(in parent: NSWindow?, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        guard !isVisible, sheetParent == nil else { return }
+        animationBehavior = .none
+        refit()
+        contentView?.layoutSubtreeIfNeeded()
+        let focus = initialFirstResponder
+        // beginSheet may display/commit layers synchronously. Keep the content
+        // transparent until its backing layer is on screen and the entrance
+        // animation is installed; otherwise the completed modal flashes first.
+        contentView?.wantsLayer = true
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if !ViewEntrance.reduceMotion { contentView?.layer?.opacity = 0 }
+        CATransaction.commit()
+        if let parent {
+            parent.beginSheet(self, completionHandler:completionHandler)
+            makeKey()
+        } else {
+            center()
+            makeKeyAndOrderFront(nil)
+        }
+        makeFirstResponder(focus ?? contentView)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if let contentView {
+            ViewEntrance.show(contentView, duration:0.22, offset:10, scale:0.96,
+                              key:"harbor-modal-entry")
+            contentView.layer?.opacity = 1
+        }
+        CATransaction.commit()
+    }
 
     func fitToParent(_ parent: NSWindow?, preferredWidth: CGFloat = ModalLayout.width,
                      contentHeight: @escaping (CGFloat) -> CGFloat) {

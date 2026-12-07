@@ -850,19 +850,11 @@ final class HModal: NSView {
         parentWin = w
         refitToContent()
         DialogRegistry.shared.track(window: s, kind: kind)
-        if let w {
-            w.beginSheet(s) { [weak self] _ in
-                let callback = self?.afterClose
-                self?.afterClose = nil
-                callback?()
-            }
-            s.makeKey()
-            s.makeFirstResponder(s.initialFirstResponder)
-        } else {
-            s.center()
-            s.makeKeyAndOrderFront(nil)
+        s.present(in:w) { [weak self] _ in
+            let callback = self?.afterClose
+            self?.afterClose = nil
+            callback?()
         }
-        ViewEntrance.show(self,duration:0.22,offset:10,scale:0.96,key:"harbor-modal-entry")
     }
 }
 
