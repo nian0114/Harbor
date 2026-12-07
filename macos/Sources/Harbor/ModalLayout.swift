@@ -6,18 +6,18 @@ import HarborKit
 /// Effective desktop .modal geometry; native windows keep their own shadow.
 enum ModalLayout {
     static let borderWidth: CGFloat = 1
-    static let width: CGFloat = 520
-    static let headerTop: CGFloat = 18
+    static let width: CGFloat = 540
+    static let headerTop: CGFloat = 16
     static let horizontal: CGFloat = 22
-    static let headerBottom: CGFloat = 6
+    static let headerBottom: CGFloat = 12
     // The HTML button's Arial16 normal line is18pt, plus4pt padding per side.
     static let closeSize = NSSize(width: 29, height: 26)
     static let headerHeight: CGFloat = headerTop + closeSize.height + headerBottom
     static let bodySpacing: CGFloat = 13
-    static let bodyInsets = NSEdgeInsets(top: 12, left: 22, bottom: 20, right: 22)
+    static let bodyInsets = NSEdgeInsets(top: 16, left: 22, bottom: 16, right: 22)
 
     static func size(preferred: NSSize, available: NSSize) -> NSSize {
-        NSSize(width: min(preferred.width, floor(available.width * 0.92)),
+        NSSize(width: min(preferred.width, floor(available.width * (preferred.width >= 640 ? 0.94 : 0.92))),
                height: min(preferred.height, floor(available.height * 0.86)))
     }
 }
@@ -63,7 +63,7 @@ private final class ModalTitleTextField: NSTextField {
         var line = CTLineCreateWithAttributedString(text),ascent:CGFloat = 0
         let width = CTLineGetTypographicBounds(line,&ascent,nil,nil)
         if width > Double(rect.width) {
-            let token = NSAttributedString(string:"…",attributes:[.font:font ?? NSFont.systemFont(ofSize:16,weight:.bold),
+            let token = NSAttributedString(string:"…",attributes:[.font:font ?? NSFont.systemFont(ofSize:15.5,weight:.bold),
                 .foregroundColor:textColor ?? Theme.text.color])
             line = CTLineCreateTruncatedLine(line,Double(rect.width),.end,CTLineCreateWithAttributedString(token)) ?? line
         }
@@ -84,10 +84,10 @@ private final class ModalTitleTextField: NSTextField {
 /// Its normal line box is18pt for Latin and22pt with the16pt CJK fallback.
 func makeModalTitleLabel(_ title:String) -> NSTextField {
     let label = ModalTitleTextField(labelWithString:title)
-    let font = NSFont.systemFont(ofSize:16,weight:.bold)
+    let font = NSFont.systemFont(ofSize:15.5,weight:.bold)
     label.font = font
     label.attributedStringValue = vSystemText(title,font:font,
-        fallbackFont:NSFont(name:"PingFangSC-Semibold",size:16) ?? font,
+        fallbackFont:NSFont(name:"PingFangSC-Semibold",size:15.5) ?? font,
         breakMode:.byTruncatingTail)
     label.lineBreakMode = .byTruncatingTail
     label.maximumNumberOfLines = 1
@@ -222,7 +222,7 @@ class ModalWindow: NSWindow {
         let parentSize = sizingParent?.contentView?.bounds.size ?? screenSize
         let available = NSSize(width: min(parentSize.width, screenSize.width),
                                height: min(parentSize.height, screenSize.height))
-        let width = min(preferredWidth, floor(available.width * 0.92))
+        let width = min(preferredWidth, floor(available.width * (preferredWidth >= 640 ? 0.94 : 0.92)))
         let size = ModalLayout.size(preferred: NSSize(width: preferredWidth, height: contentHeight(width)), available: available)
         if contentView?.frame.size != size { setContentSize(size) }
     }

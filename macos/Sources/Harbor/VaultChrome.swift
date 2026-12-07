@@ -615,15 +615,17 @@ func vHintBox(_ text: String, style: VHintStyle = .blue) -> NSView {
     l.stringValue = text; l.hbText = fg
     l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     l.translatesAutoresizingMaskIntoConstraints = false
+    l.setContentCompressionResistancePriority(.required, for: .vertical)
+    v.setContentCompressionResistancePriority(.required, for: .vertical)
     v.addSubview(l)
     NSLayoutConstraint.activate([
-        l.topAnchor.constraint(equalTo: v.topAnchor, constant: 11),
+        l.topAnchor.constraint(equalTo: v.topAnchor, constant: 10),
         l.leadingAnchor.constraint(equalTo: v.leadingAnchor,
-                                   constant: 14),
+                                   constant: 13),
         l.trailingAnchor.constraint(equalTo: v.trailingAnchor,
-                                    constant: -14),
+                                    constant: -13),
         l.bottomAnchor.constraint(equalTo: v.bottomAnchor,
-                                  constant: -11),
+                                  constant: -10),
     ])
     return v
 }
@@ -692,7 +694,7 @@ final class HModal: NSView {
     private var afterClose: (() -> Void)?
 
     init(title: String, icon: String? = nil, iconTint: NSColor? = nil, iconSize: CGFloat = 17,
-         width: CGFloat = 520, pill: NSView? = nil) {
+         width: CGFloat = ModalLayout.width, pill: NSView? = nil) {
         self.modalW = width
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 200))
         hbForegroundScope = "text"
@@ -750,6 +752,19 @@ final class HModal: NSView {
         foot.addArrangedSubview(NSView())
         addSubview(foot)
         footerHeightConstraint = foot.heightAnchor.constraint(equalToConstant: 32)
+        let headerLine = NSView(), footerLine = NSView()
+        for (line, id) in [(headerLine, "modal-header-line"), (footerLine, "modal-footer-line")] {
+            line.wantsLayer = true; line.layer?.hbBg = "line-soft"
+            line.setAccessibilityIdentifier(id); line.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(line)
+            NSLayoutConstraint.activate([
+                line.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.borderWidth),
+                line.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ModalLayout.borderWidth),
+                line.heightAnchor.constraint(equalToConstant: 1),
+            ])
+        }
+        headerLine.bottomAnchor.constraint(equalTo: bodyScroll.topAnchor).isActive = true
+        footerLine.topAnchor.constraint(equalTo: bodyScroll.bottomAnchor).isActive = true
 
         NSLayoutConstraint.activate([
             headRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.horizontal + ModalLayout.borderWidth),
@@ -757,16 +772,21 @@ final class HModal: NSView {
             headRow.topAnchor.constraint(equalTo: topAnchor, constant: ModalLayout.headerTop + ModalLayout.borderWidth),
             bodyScroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.borderWidth),
             bodyScroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ModalLayout.borderWidth),
-            bodyScroll.topAnchor.constraint(equalTo: headRow.bottomAnchor, constant: 6),
+            bodyScroll.topAnchor.constraint(equalTo: headRow.bottomAnchor, constant: ModalLayout.headerBottom + 1),
             body.widthAnchor.constraint(equalTo: bodyScroll.contentView.widthAnchor),
             foot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ModalLayout.horizontal + ModalLayout.borderWidth),
             foot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ModalLayout.horizontal - ModalLayout.borderWidth),
-            foot.topAnchor.constraint(equalTo: bodyScroll.bottomAnchor),
-            foot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20 - ModalLayout.borderWidth),
+            foot.topAnchor.constraint(equalTo: bodyScroll.bottomAnchor, constant: 13),
+            foot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16 - ModalLayout.borderWidth),
             footerHeightConstraint,
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    func moveFooterActionToLeading(_ button: HBtn) {
+        foot.removeArrangedSubview(button)
+        foot.insertArrangedSubview(button, at: 0)
+    }
 
     func addBody(_ v: NSView) {
         v.translatesAutoresizingMaskIntoConstraints = false
@@ -820,7 +840,7 @@ final class HModal: NSView {
             guard let self else { return 140 }
             self.frame.size.width = width
             for _ in 0..<3 { self.layoutSubtreeIfNeeded() }
-            return max(140, 2 * ModalLayout.borderWidth + 18 + self.headRow.fittingSize.height + 6 + self.body.fittingSize.height + self.footerHeightConstraint.constant + 20)
+            return max(140, 2 * ModalLayout.borderWidth + ModalLayout.headerTop + self.headRow.fittingSize.height + ModalLayout.headerBottom + 1 + self.body.fittingSize.height + 13 + self.footerHeightConstraint.constant + 16)
         }
     }
 

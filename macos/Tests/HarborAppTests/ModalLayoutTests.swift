@@ -20,12 +20,12 @@ final class ModalLayoutTests: XCTestCase {
             modal.topAnchor.constraint(equalTo: root.topAnchor), modal.widthAnchor.constraint(equalToConstant: 520),
             modal.heightAnchor.constraint(equalToConstant: 300)])
         settle(root)
-        XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY, 19, accuracy: 0.5)
+        XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY, 17, accuracy: 0.5)
         XCTAssertEqual(modal.bounds.maxX-modal.headRow.frame.maxX, 23, accuracy: 0.5)
-        XCTAssertEqual(modal.body.edgeInsets.top, 12)
-        XCTAssertEqual(modal.body.edgeInsets.bottom, 20)
+        XCTAssertEqual(modal.body.edgeInsets.top, 16)
+        XCTAssertEqual(modal.body.edgeInsets.bottom, 16)
         XCTAssertEqual(last.frame.minY-first.frame.maxY, 13, accuracy: 0.5)
-        XCTAssertEqual(modal.foot.frame.minY, 21, accuracy: 0.5)
+        XCTAssertEqual(modal.foot.frame.minY, 17, accuracy: 0.5)
         XCTAssertEqual(modal.foot.spacing, 9)
     }
     func testCloseButtonUsesThirteenPointArtAndRealThemeAwareHover() throws {
@@ -67,14 +67,14 @@ final class ModalLayoutTests: XCTestCase {
                      NSSize(width: 1400, height: 900)] {
             parent.setContentSize(size)
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.03)); settle(modal)
-            XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.5)
+            XCTAssertEqual(sheet.frame.width, 540, accuracy: 0.5)
             XCTAssertLessThanOrEqual(sheet.frame.height, floor(size.height * 0.86) + 0.5)
             let closeFrame = modal.convert(close.bounds, from: close)
             let labelFrame = modal.convert(label.bounds, from: label)
             XCTAssertEqual(closeFrame.width, 29, accuracy: 0.5)
             XCTAssertEqual(modal.bounds.maxX - closeFrame.maxX, 23, accuracy: 0.5)
             XCTAssertLessThanOrEqual(labelFrame.maxX, closeFrame.minX - 8)
-            XCTAssertLessThanOrEqual(labelFrame.width, 410)
+            XCTAssertLessThanOrEqual(labelFrame.width, 430)
             XCTAssertTrue(modal.bounds.contains(modal.convert(done.bounds, from: done)))
             XCTAssertEqual(label.stringValue, title)
             XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
@@ -109,7 +109,7 @@ final class ModalLayoutTests: XCTestCase {
         sheet.makeFirstResponder(inputs[0])
         parent.setContentSize(NSSize(width: 640, height: 900))
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.03)); settle(modal)
-        XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.5)
+        XCTAssertEqual(sheet.frame.width, 540, accuracy: 0.5)
         XCTAssertLessThanOrEqual(sheet.frame.height, 900*0.86+0.5)
         XCTAssertEqual(inputs[0].stringValue, "Preserve typed value")
         modal.dismiss(false); modal.dismiss(true)
@@ -135,14 +135,14 @@ final class ModalLayoutTests: XCTestCase {
             let close = try XCTUnwrap(descendants(form).compactMap { $0 as? ModalCloseButton }.first)
             XCTAssertGreaterThan(scroll.documentView?.bounds.height ?? 0, scroll.contentSize.height)
             XCTAssertTrue(form.bounds.contains(form.convert(save.bounds, from: save)))
-            XCTAssertEqual(form.bounds.maxY-form.convert(close.bounds, from: close).maxY, 19, accuracy: 0.5)
+            XCTAssertEqual(form.bounds.maxY-form.convert(close.bounds, from: close).maxY, 17, accuracy: 0.5)
             XCTAssertEqual(form.initialField.stringValue, "Keep this host name")
             let address = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first {
                 $0.accessibilityIdentifier() == "hf-address" })
             let firstBox = try XCTUnwrap(form.initialField.superview)
             let nextBox = try XCTUnwrap(address.superview)
             XCTAssertTrue(firstBox.superview === nextBox.superview)
-            XCTAssertEqual(nextBox.frame.minY-firstBox.frame.maxY, 13+21, accuracy: 0.5)
+            XCTAssertEqual(nextBox.frame.minY-firstBox.frame.maxY, 13+24, accuracy: 0.5)
         }
     }
     func testForwardFormMovesExistingActionsOutsideTheScrollableBody() throws {
