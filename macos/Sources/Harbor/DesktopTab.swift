@@ -1583,6 +1583,8 @@ final class DesktopTab: TermTab, ConnDelegate {
             "resolution": remoteSettings.resolution, "colorDepth": remoteSettings.colorDepth,
             "negotiatedColorDepth": negotiatedColorDepth ?? 0,
             "audioBytes": rd?.rd.map { hb_rd_audio_bytes($0) } ?? 0,
+            "h264Frames": rd?.rd.map { hb_rd_h264_frames($0) } ?? 0,
+            "h264Hardware": rd?.rd.map { hb_rd_h264_hardware($0) } ?? false,
             "renderBackend": canvas?.imageLayer == nil ? "Core Graphics" : "Core Animation",
             "frameNotifications": canvas?.frameNotifications ?? 0,
             "frameCopies": canvas?.frameCopies ?? 0,

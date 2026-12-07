@@ -45,6 +45,8 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     atomic_init(&rd->clipboard_policy,o->clipboard);
     atomic_init(&rd->audio_enabled,o->audio);
     atomic_init(&rd->audio_bytes,0);
+    atomic_init(&rd->h264_frames,0);
+    atomic_init(&rd->h264_hardware,false);
     rd->o.connect_timeout_s = o->connect_timeout_s > 0 ? o->connect_timeout_s : 15;
     rd->o.host = xstrdup(o->host);
     rd->o.user = xstrdup(o->user);
@@ -451,6 +453,8 @@ void hb_rd_set_audio(hb_rd *rd, bool enabled) {
 #endif
 }
 uint64_t hb_rd_audio_bytes(hb_rd *rd) { return atomic_load(&rd->audio_bytes); }
+uint64_t hb_rd_h264_frames(hb_rd *rd) { return atomic_load(&rd->h264_frames); }
+bool hb_rd_h264_hardware(hb_rd *rd) { return atomic_load(&rd->h264_hardware); }
 
 /* ---------- CERT / PROMPT 答复 ---------- */
 
