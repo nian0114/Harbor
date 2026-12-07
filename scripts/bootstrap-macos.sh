@@ -311,14 +311,23 @@ build_libvnc() {
 
 # FreeRDP 3.32.2 静态 client（rd_rdp.c 只用 cliprdr/disp/drdynvc）。
 build_freerdp() {
-    stamp_done freerdp && return 0
+    # 旧 arm64 SDK 曾关闭 SIMD；仅有安装标记不足以跳过迁移。
+    if stamp_done freerdp && grep -q '^#define WITH_SIMD' "$PREFIX/include/freerdp3/freerdp/config.h"; then
+        return 0
+    fi
     fetch "$FREERDP_FILE" "$FREERDP_URL" "$FREERDP_SHA"
     log "freerdp $FREERDP_VER [$ARCH]"
-    local src simd_flag
+    local src processor
     src=$(extract "$FREERDP_FILE" "$WORK/$ARCH/freerdp")
-    # Intel 交叉 arm64 时 FreeRDP 的 SIMD 探测按 build host 选 SSE 源，
-    # Apple clang 不接受其 -msse3 —— 只给 x86_64 开 SIMD。
-    if [ "$ARCH" = x86_64 ]; then simd_flag=-DWITH_SIMD=ON; else simd_flag=-DWITH_SIMD=OFF; fi
+    # FreeRDP 以 CMAKE_SYSTEM_PROCESSOR 选 SIMD：必须描述目标而非宿主。
+    # 上游把 64-bit ARM 称为 aarch64（arm64 会误加 -mfpu=neon）。
+    processor="$ARCH"
+    [ "$ARCH" != arm64 ] || processor=aarch64
+    cat > "$src/harbor-target.cmake" <<EOF
+set(CMAKE_SYSTEM_NAME Darwin)
+set(CMAKE_SYSTEM_PROCESSOR $processor)
+set(CMAKE_OSX_ARCHITECTURES $ARCH CACHE STRING "" FORCE)
+EOF
     # WITH_INTERNAL_MD4/RC4：静态 OpenSSL3 没有 legacy provider →
     # 无 MD4/RC4，CredSSP/NTLM(NLA) 起不来；用 WinPR 内置实现。
     cmake -S "$src" -B "$src/build" \
@@ -326,6 +335,7 @@ build_freerdp() {
         -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+        -DCMAKE_TOOLCHAIN_FILE="$src/harbor-target.cmake" \
         -DCMAKE_PREFIX_PATH="$PREFIX" \
         -DBUILD_SHARED_LIBS=OFF -DSTATIC_CHANNELS=ON \
         -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
@@ -350,7 +360,7 @@ build_freerdp() {
         -DCHANNEL_PARALLEL=OFF -DCHANNEL_PRN=OFF \
         -DCHANNEL_RDPSND=OFF -DCHANNEL_AUDIN=OFF \
         -DCHANNEL_DRIVE=OFF -DCHANNEL_SMARTCARD=OFF \
-        $simd_flag >/dev/null
+        -DWITH_SIMD=ON >/dev/null
     cmake --build "$src/build" -j "$JOBS" >/dev/null
     cmake --install "$src/build" >/dev/null
     stamp_hit freerdp
