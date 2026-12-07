@@ -9,6 +9,7 @@
 #include "rd_priv.h"
 
 #include <freerdp/freerdp.h>
+#include <freerdp/config.h>
 #include <freerdp/client.h>
 #include <freerdp/client/cmdline.h>
 #include <freerdp/channels/channels.h>
@@ -19,6 +20,9 @@
 #include <freerdp/gdi/gdi.h>
 #include <freerdp/gdi/gfx.h>
 #include <freerdp/gdi/region.h>
+#if defined(__APPLE__) && defined(WITH_VIDEOTOOLBOX)
+#include <freerdp/codec/harbor-videotoolbox.h>
+#endif
 #include <freerdp/input.h>
 #include <freerdp/locale/keyboard.h>
 #include <freerdp/crypto/certificate.h>
@@ -82,6 +86,7 @@ typedef struct {
     CliprdrClientContext *clip;
     DispClientContext *disp;
     RdpgfxClientContext *gfx;
+    pcRdpgfxSurfaceCommand surface_command;
     char *clip_text;         /* 本地剪贴板缓存 UTF-8，供 ServerFormatDataRequest 用 */
     pthread_mutex_t clip_mu;
     unsigned prev_buttons;
@@ -391,6 +396,28 @@ static UINT clip_client_data_response(CliprdrClientContext *c,
 
 /* Interfaces are unavailable in PreConnect. Subscribe before LoadChannels and
  * bind them when FreeRDP publishes their actual connection lifecycle events. */
+#if defined(__APPLE__) && defined(WITH_VIDEOTOOLBOX)
+static UINT rdp_surface_command(RdpgfxClientContext *gfx, const RDPGFX_SURFACE_COMMAND *command)
+{
+    rdpGdi *gdi = gfx->custom; /* owned by gdi_graphics_pipeline_init */
+    hb_rd *rd = gdi ? ctx_rd(gdi->context) : NULL;
+    if (!rd || !bep(rd)->surface_command) return ERROR_INTERNAL_ERROR;
+    bool avc = command->codecId == RDPGFX_CODECID_AVC420;
+    gdiGfxSurface *surface = avc && gfx->GetSurfaceData
+        ? gfx->GetSurfaceData(gfx, command->surfaceId) : NULL;
+    UINT64 before = surface ? freerdp_videotoolbox_frames(surface->h264) : 0;
+    UINT result = bep(rd)->surface_command(gfx, command);
+    surface = avc && gfx->GetSurfaceData ? gfx->GetSurfaceData(gfx, command->surfaceId) : NULL;
+    UINT64 after = surface ? freerdp_videotoolbox_frames(surface->h264) : 0;
+    if (after > before) {
+        atomic_store(&rd->h264_hardware,
+            h264_context_get_option(surface->h264, H264_CONTEXT_OPTION_HW_ACCEL) != 0);
+        atomic_fetch_add(&rd->h264_frames, after-before);
+    }
+    return result;
+}
+#endif
+
 static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs *event)
 {
     rdpContext *c = context;
@@ -413,6 +440,10 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
             return;
         }
         be->gfx = event->pInterface;
+#if defined(__APPLE__) && defined(WITH_VIDEOTOOLBOX)
+        be->surface_command = be->gfx->SurfaceCommand;
+        be->gfx->SurfaceCommand = rdp_surface_command;
+#endif
         /* GFX surfaces are 32-bit, independently of legacy bitmap depth. */
         hb__rd_color_depth(rd, 32);
     }
@@ -435,6 +466,7 @@ static void rdp_channel_disconnected(void *context, const ChannelDisconnectedEve
                be->gfx == event->pInterface) {
         gdi_graphics_pipeline_uninit(c->gdi, be->gfx);
         be->gfx = NULL;
+        be->surface_command = NULL;
     }
 }
 
@@ -907,9 +939,17 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
     /* Keep GFX available at every requested depth: GNOME Remote Desktop rejects
      * clients without it. Legacy bitmap depth is negotiated independently;
      * servers requiring 32bpp can select it or use the bounded fallback.
-     * The bundled SDK decodes RemoteFX Progressive, but not H.264. */
+     * AVC is advertised only with a working decoder, independently of GFX. */
     freerdp_settings_set_bool(s, FreeRDP_SupportGraphicsPipeline, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_GfxProgressive, TRUE);
+    BOOL avc = FALSE;
+#if defined(__APPLE__) && defined(WITH_VIDEOTOOLBOX)
+    avc = freerdp_videotoolbox_available();
+#endif
+    freerdp_settings_set_bool(s, FreeRDP_GfxH264, avc);
+    /* Native AVC420 is validated separately from AVC444's two-stream packing. */
+    freerdp_settings_set_bool(s, FreeRDP_GfxAVC444, FALSE);
+    freerdp_settings_set_bool(s, FreeRDP_GfxAVC444v2, FALSE);
     freerdp_settings_set_bool(s, FreeRDP_SupportDynamicChannels, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_AutoReconnectionEnabled, FALSE);
 #ifdef __APPLE__

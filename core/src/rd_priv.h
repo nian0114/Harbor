@@ -79,6 +79,8 @@ struct hb_rd {
     atomic_int clipboard_policy;
     atomic_bool audio_enabled;
     atomic_uint_fast64_t audio_bytes;
+    atomic_uint_fast64_t h264_frames;
+    atomic_bool h264_hardware;
     void *audio_queue; /* protected by in_mu; macOS AudioQueue */
 };
 

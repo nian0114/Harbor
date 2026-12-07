@@ -131,6 +131,11 @@ void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy);
 void hb_rd_set_audio(hb_rd *rd, bool enabled);
 /* PCM bytes successfully queued to the native output (not a claim of audibility). */
 uint64_t hb_rd_audio_bytes(hb_rd *rd);
+/* Successful macOS VideoToolbox AVC pictures, not presented FPS. Hardware is
+ * the actual decoder property of the last successful picture; unknown before
+ * the frame count becomes nonzero. Neither getter implies server negotiation. */
+uint64_t hb_rd_h264_frames(hb_rd *rd);
+bool hb_rd_h264_hardware(hb_rd *rd);
 
 /* 异步关闭：置位后 worker 尽快退出并发 EXIT；hb_rd_free 有界等待线程汇合。 */
 void hb_rd_close(hb_rd *rd);
