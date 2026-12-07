@@ -40,6 +40,29 @@ final class HostFormLayoutTests: XCTestCase {
         XCTAssertTrue(try view("hf-address") === address)
         XCTAssertEqual(address.stringValue, "draft.example")
     }
+    func testDisclosureChangesNaturalSheetHeightWithoutReplacingTheDraft() throws {
+        _ = NSApplication.shared
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        let sheet = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 640),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false; sheet.isReleasedWhenClosed = false
+        defer { sheet.close(); parent.close() }
+        let form = HostForm(frame: sheet.contentView!.bounds); sheet.contentView = form
+        form.initialField.stringValue = "retain.example"
+        form.onContentResize = { [weak sheet] in DispatchQueue.main.async { [weak sheet] in sheet?.refit() } }
+        sheet.fitToParent(parent) { width in form.preferredHeight(width: width) }
+        let collapsed = sheet.frame.height, address = form.initialField
+        let toggle = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-network-toggle" } as? HBtn)
+        toggle.performClick(nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+        XCTAssertGreaterThan(sheet.frame.height, collapsed)
+        XCTAssertLessThanOrEqual(sheet.frame.height, 774)
+        XCTAssertTrue(address === form.initialField); XCTAssertEqual(address.stringValue, "retain.example")
+        (try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-network-toggle" } as? HBtn)).performClick(nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+        XCTAssertEqual(sheet.frame.height, collapsed, accuracy: 0.5)
+    }
     func testLocalizedInlineActionsFitAndKeepTheSameInputThroughNarrowReflow() throws {
         let choice = Lang.appliedChoice, code = Lang.activeCode, table = Lang.table
         defer { Lang.apply(choice.rawValue, preferredLanguages: [code], enTable: table) }

@@ -125,13 +125,13 @@ final class FormLabelTypographyTests: XCTestCase {
     func testRemoteSettingsManualLabelsKeepNaturalLineBoxesAndFivePointInputGaps() throws {
         let choice = Lang.appliedChoice, code = Lang.activeCode, table = Lang.table
         Lang.apply("zh_CN")
-        let translations = [L("默认分辨率"): "Default resolution", L("颜色质量"): "Color quality"]
+        let translations = [L("默认分辨率"): "Default resolution", L("显示分辨率"): "Display resolution", L("颜色质量"): "Color quality"]
         defer { Lang.apply(choice.rawValue, preferredLanguages: [code], enTable: table) }
         for language in ["zh_CN", "en"] { for session in [false, true] {
             Lang.apply(language, enTable: translations)
             let editor = RemoteSettingsEditor(session: session)
             editor.frame = NSRect(x: 0, y: 0, width: 474, height: 400); editor.layoutSubtreeIfNeeded()
-            for (text, id) in [(L("默认分辨率"), "rd-resolution"), (L("颜色质量"), "rd-color")] {
+            for (text, id) in [(session ? L("显示分辨率") : L("默认分辨率"), "rd-resolution"), (L("颜色质量"), "rd-color")] {
                 let label = try XCTUnwrap(all(editor).compactMap { $0 as? FormFieldLabel }.first { $0.stringValue == text })
                 let box = try XCTUnwrap(all(editor).first { $0.accessibilityIdentifier() == id }?.superview)
                 check(label, cjk: language == "zh_CN")

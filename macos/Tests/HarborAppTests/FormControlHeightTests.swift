@@ -62,15 +62,17 @@ final class FormControlHeightTests: XCTestCase {
         window.isReleasedWhenClosed = false; defer { window.close() }
         let form = HostForm(frame: window.contentView!.bounds); window.contentView = form
         let proto = try XCTUnwrap(all(form).first { $0.accessibilityIdentifier() == "hf-proto" } as? NSPopUpButton)
-        let alias = form.initialField, address = try XCTUnwrap(all(form).first { $0.accessibilityIdentifier() == "hf-address" })
-        alias.stringValue = "height-draft"; XCTAssertTrue(window.makeFirstResponder(alias))
+        let alias = form.initialField
+        alias.stringValue = "height-draft"
+        form.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: alias))
+        XCTAssertTrue(window.makeFirstResponder(alias))
         let editor = try XCTUnwrap(alias.currentEditor() as? NSTextView); editor.setSelectedRange(NSRange(location: 2, length: 4))
         for width: CGFloat in [520, 320, 520] {
             window.setContentSize(NSSize(width: width, height: 640)); form.layoutSubtreeIfNeeded()
             let pb = try XCTUnwrap(proto.superview), ab = try XCTUnwrap(alias.superview)
             XCTAssertEqual(pb.bounds.height, 38, accuracy: 0.01); XCTAssertEqual(ab.bounds.height, 36, accuracy: 0.01)
-            XCTAssertEqual(pb.frame.minY, ab.frame.minY, accuracy: 0.01)
-            let label = try XCTUnwrap(all(form).compactMap { $0 as? FormFieldLabel }.first { $0.stringValue == address.accessibilityLabel() || $0.stringValue == L("地址") })
+            XCTAssertEqual(pb.frame.maxY, ab.frame.maxY, accuracy: 0.01)
+            let label = try XCTUnwrap(all(form).compactMap { $0 as? FormFieldLabel }.first { $0.stringValue == L("用户名（可选）") })
             // Host content is flipped: the following label starts13pt below
             // the row's tallest surface, rather than the shorter text field.
             let r = label.alignmentRect(forFrame: label.frame)
