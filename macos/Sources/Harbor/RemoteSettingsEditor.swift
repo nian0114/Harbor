@@ -16,6 +16,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     private var lastValidCustomWidth = 1600, lastValidCustomHeight = 900
     private let sessionStyle: Bool
     private var clipButtons: [SSHFlowButton] = []
+    private lazy var qualityTitle = modalSectionLabel(L("画质与带宽"))
     private let audioSwitch = VSwitch(frame:.zero)
     private lazy var audioRow = RemoteAudioSettingsRow(toggle: audioSwitch)
     private var previousHeight: CGFloat = 0
@@ -39,6 +40,8 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         }
         widthField.delegate = self; heightField.delegate = self
         if session {
+            addSubview(qualityTitle)
+            labels[0].stringValue = L("显示分辨率")
             for (index,policy) in RemoteDesktopSettings.Clipboard.allCases.enumerated() {
                 let button = SSHFlowButton(policy.label,kind:.clipboard)
                 button.setAccessibilityIdentifier("rd-clip-"+policy.rawValue)
@@ -135,7 +138,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         var labels = Array(repeating: NSRect.zero, count: 6)
         var boxes = Array(repeating: NSRect.zero, count: 6)
         var clips: [NSRect] = []
-        var audio = NSRect.zero, error = NSRect.zero
+        var audio = NSRect.zero, error = NSRect.zero, quality = NSRect.zero
         var height: CGFloat = 0
     }
     private func geometry(width: CGFloat) -> Geometry {
@@ -159,7 +162,6 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         if sessionStyle {
             bottom = field(0, x: 0, y: 0, width: width)
             if custom { bottom = pair(2, 3, y: bottom+ModalLayout.bodySpacing) }
-            bottom = field(1, x: 0, y: bottom+ModalLayout.bodySpacing, width: width)
             let audioTop = bottom+ModalLayout.bodySpacing
             let rowHeight = audioRow.requiredHeight(width: width)
             result.audio = NSRect(x: 0, y: audioTop, width: width, height: rowHeight)
@@ -172,12 +174,14 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
                 NSRect(x: CGFloat(index%2)*(clipWidth+8), y: gridTop+CGFloat(index/2)*44, width: clipWidth, height: 36)
             }
             bottom = result.clips.last!.maxY
+            result.quality = NSRect(x: 0, y: bottom+ModalLayout.bodySpacing, width: width, height: 16)
+            bottom = field(1, x: 0, y: result.quality.maxY+ModalLayout.bodySpacing, width: width)
         } else {
-            // These rows are nested in a block inside nhTunnel, rather than
-            // separate modal-body flex items: no13px gap between them.
-            bottom = pair(0, 1, y: 0)
-            if custom { bottom = pair(2, 3, y: bottom) }
-            bottom = pair(4, 5, y: bottom)
+            // The host's modal-stack separates rows by11px, and prioritizes
+            // display/audio over clipboard/color quality.
+            bottom = pair(0, 5, y: 0)
+            if custom { bottom = pair(2, 3, y: bottom+11) }
+            bottom = pair(4, 1, y: bottom+11)
         }
         if !error.stringValue.isEmpty {
             error.preferredMaxLayoutWidth = width
@@ -200,6 +204,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
             }
         }
         if sessionStyle {
+            qualityTitle.frame = geometry.quality
             audioRow.frame = geometry.audio
             for (index, button) in clipButtons.enumerated() {
                 button.frame = geometry.clips[index]; button.selected = index == clipboard.indexOfSelectedItem

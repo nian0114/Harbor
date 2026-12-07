@@ -68,7 +68,34 @@ final class RemoteDesktopControlsTests: XCTestCase {
             }
         }
     }
-    func testSessionSettingsEndsAtClipboardRowsAndOnlyAddsSpaceForVisibleErrors() throws {
+    func testHostAndSessionFieldOrderKeepsSettingsAndAudioPreferenceThroughReflow() throws {
+        for session in [false, true] {
+            let editor = RemoteSettingsEditor(session: session)
+            var settings = RemoteDesktopSettings(); settings.resolution = "custom"; settings.audio = false
+            editor.fill(settings, vnc: false)
+            var submissions = 0; editor.onChange = { _ in submissions += 1 }
+            for width: CGFloat in [494, 274, 494] {
+                editor.frame = NSRect(x: 0, y: 0, width: width, height: editor.prepareLayout(width: width))
+                for _ in 0..<4 { editor.layoutSubtreeIfNeeded() }
+                let resolution = try XCTUnwrap(editor.resolution.superview)
+                let depth = try XCTUnwrap(editor.depth.superview)
+                if session {
+                    let audio = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "rd-audio-row" })
+                    let clipboard = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "rd-clip-none" })
+                    XCTAssertGreaterThan(audio.frame.minY, resolution.frame.maxY)
+                    XCTAssertGreaterThan(clipboard.frame.minY, audio.frame.maxY)
+                    XCTAssertGreaterThan(depth.frame.minY, clipboard.frame.maxY)
+                } else {
+                    let audio = try XCTUnwrap(editor.audio.superview)
+                    XCTAssertEqual(audio.frame.minY, resolution.frame.minY, accuracy: 0.01)
+                    XCTAssertGreaterThan(depth.frame.minY, audio.frame.maxY)
+                }
+                XCTAssertEqual(editor.value, settings)
+            }
+            XCTAssertEqual(submissions, 0)
+        }
+    }
+    func testSessionSettingsEndsAtColorQualityAndOnlyAddsSpaceForVisibleErrors() throws {
         let editor = RemoteSettingsEditor(session:true)
         for resolution in ["auto","custom"] {
             var settings = RemoteDesktopSettings(); settings.resolution = resolution
@@ -78,7 +105,7 @@ final class RemoteDesktopControlsTests: XCTestCase {
                 editor.layoutSubtreeIfNeeded()
             }
             layout()
-            let lastChoice = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier()=="rd-clip-none" })
+            let lastChoice = try XCTUnwrap(editor.depth.superview)
             XCTAssertEqual(editor.requiredHeight,lastChoice.frame.maxY,accuracy:0.1,
                            "The modal's 13px stack spacing must not include another blank editor tail")
             editor.resolution.selectItem(at:5)

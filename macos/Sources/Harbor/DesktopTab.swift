@@ -1744,12 +1744,12 @@ extension DesktopTab {
     }
     @objc private func showRemoteSettings() {
         guard !dead, settingsModal == nil else { return }
-        let modal = HModal(title:String(format:L("远程桌面显示与转发 · %@"),hname),icon:"sliders")
+        let modal = HModal(title:String(format:L("显示与转发 · %@"),hname),icon:"sliders",iconSize:13)
         let editor = RemoteSettingsEditor(session:true); editor.fill(remoteSettings,vnc:proto == "vnc")
         modal.addBody(editor)
         let height = editor.heightAnchor.constraint(equalToConstant:editor.requiredHeight); height.isActive = true
         modal.addBody(vHintBox(L("设置应用于当前会话；色深调整会重新连接。分辨率需服务器支持，未支持时保留原画面并缩放适应。保存为主机默认后沿用正常 E2EE 同步。")))
-        let save = modal.addFootBtn(L("保存为主机默认"),id:"rd-save-defaults",onClick: { [weak self,weak modal] in
+        let save = modal.addFootBtn(L("存为主机默认"),id:"rd-save-defaults",onClick: { [weak self,weak modal] in
             guard let self, let modal else { return }
             if self.saveRemoteDefaults() {
                 // The success receipt must outlive the sheet and reflect the
@@ -1760,6 +1760,7 @@ extension DesktopTab {
                 }
             } else { OperationFeedback.info(L("无法保存远程桌面设置，请重试"),in:modal,kind:.err) }
         })
+        modal.moveFooterActionToLeading(save)
         let done = modal.addFootBtn(L("完成"),style:.primary,accept:true,id:"rd-settings-done")
         editor.onChange = { [weak self,weak save,weak done] value in
             save?.isEnabled = value != nil; done?.isEnabled = value != nil
