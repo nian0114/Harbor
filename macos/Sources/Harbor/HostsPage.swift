@@ -431,6 +431,7 @@ class TableHeaderView: NSTableHeaderView {
 
 /// prototype .rowlink：hover #f6f9fc，行底细线，无系统选中高亮。
 final class HostRowView: NSTableRowView {
+    var contextActive = false { didSet { needsDisplay = true } }
     var multiSelected = false { didSet { needsDisplay = true } }
     var hasBottomSeparator=true
     var hostDragging = false { didSet { needsDisplay = true } }
@@ -446,8 +447,8 @@ final class HostRowView: NSTableRowView {
     override func mouseEntered(with e: NSEvent) { hovered = true }
     override func mouseExited(with e: NSEvent) { hovered = false }
     override func drawBackground(in dirtyRect: NSRect) {
-        if multiSelected || hostDragging || hovered {
-            (multiSelected || hostDragging ? Theme.bluePillBg.color : Theme.dyn("rowHover")).setFill()
+        if contextActive || multiSelected || hostDragging || hovered {
+            (contextActive || multiSelected || hostDragging ? Theme.bluePillBg.color : Theme.dyn("rowHover")).setFill()
             dirtyRect.fill()
         }
         if multiSelected { Theme.blue.color.setFill(); NSRect(x:0,y:0,width:3,height:bounds.height).fill() }
@@ -1840,7 +1841,7 @@ extension HostsPage {
     private func refreshHostSelection() {
         for (id,view) in browserViews() {
             if let card = view as? HostCard { card.selected = selectedHostIDs.contains(id); card.contextActive = contextActiveID == id }
-            if let row = view as? HostRowView { row.multiSelected = selectedHostIDs.contains(id) }
+            if let row = view as? HostRowView { row.multiSelected = selectedHostIDs.contains(id); row.contextActive = contextActiveID == id }
         }
         refreshBatchBar()
     }
@@ -1857,7 +1858,7 @@ extension HostsPage {
         if event.type == .keyDown {
             guard !isDrawerOpen, window?.attachedSheet == nil, !(window?.firstResponder is NSTextView),
                   VMenu.isOpen(in:window!) == false else { return false }
-            if event.keyCode == 0, event.modifierFlags.intersection([.command,.control,.option]) == .command { return selectAllHosts() }
+            if event.keyCode == 0, [.command,.control].contains(event.modifierFlags.intersection([.command,.control,.option])) { return selectAllHosts() }
             if event.keyCode == 53 { cancelMarquee(); return clearHostSelection() }
             return false
         }
@@ -1919,7 +1920,7 @@ extension HostsPage {
         }
         let eligible = batchHosts(ids).filter { $0.proto == "local" || $0.proto.isEmpty || $0.proto == "ssh" }.count
         var entries = [VMenuEntry(String(format:L("已选择 %d 台主机"),ids.count),header:true),
-            VMenuEntry(L("批量连接"),icon:"plug",validate:valid) { [weak self] in self?.batchConnect(ids) },
+            VMenuEntry(L("批量连接"),icon:"plug",shortcut:"↵",validate:valid) { [weak self] in self?.batchConnect(ids) },
             VMenuEntry(L("在分屏中打开"),icon:"cols",validate:valid) { [weak self] in self?.batchWorkspace(ids) },
             VMenuEntry(L("移动到分组"),icon:"folder",validate:valid) { [weak self] in self?.presentBatchGroup(ids) },
             VMenuEntry(L("复制主机"),icon:"copy",validate:valid) { [weak self] in self?.batchDuplicate(ids) },.separator,
@@ -1928,9 +1929,15 @@ extension HostsPage {
         return entries
     }
     private func showHostContext(_ id:String,at point:NSPoint) {
+        let batch = selectedHostIDs.count > 1 && selectedHostIDs.contains(id)
         let entries = hostContextEntries(for:id)
-        VMenu.close(); contextActiveID = id; refreshHostSelection()
-        VMenu.show(anchor:self,entries:entries,style:.host,point:point,onClose:{ [weak self] in
+        var location = point
+        if cardMode, let card = browserViews().first(where: { $0.0 == id })?.1 {
+            let rect = convert(card.bounds,from:card)
+            location = NSPoint(x:max(rect.minX+14,min(point.x-24,rect.maxX-120)),y:rect.minY+5)
+        }
+        VMenu.close(); contextActiveID = batch ? nil : id; refreshHostSelection()
+        VMenu.show(anchor:self,entries:entries,style:.host,point:location,onClose:{ [weak self] in
             self?.contextActiveID = nil; self?.refreshHostSelection()
         })
     }
@@ -1996,6 +2003,7 @@ extension HostsPage {
         stack.frame = NSRect(origin:.zero,size:size); scroll.frame = bar.bounds
     }
     private func batchConnect(_ ids:[String]) {
+        store.reload()
         let hosts = batchHosts(ids); guard !hosts.isEmpty, let onConnect else { return }
         closeDrawer(); setHostSelection([])
         for host in hosts { onConnect(host) }
@@ -2003,6 +2011,7 @@ extension HostsPage {
     }
     private func batchWorkspace(_ ids:[String]) {
         guard let window = window as? MainWindow else { return }
+        store.reload()
         let hosts = Array(batchHosts(ids).filter { ["ssh","local",""].contains($0.proto) }.prefix(6))
         guard hosts.count >= 2 else { return }
         let leaves = hosts.map { host -> TermTab in
@@ -2012,6 +2021,7 @@ extension HostsPage {
         setHostSelection([]); window.openWorkspace(leaves:leaves,balanced:true)
     }
     private func batchDuplicate(_ ids:[String]) {
+        store.reload()
         var copied: [String] = [], failures = 0
         for host in batchHosts(ids) {
             var copy = host; copy.id = ""; copy.name = String(format:L("%@ (副本)"),host.label)
@@ -2024,19 +2034,19 @@ extension HostsPage {
         let ids = selectedHostIDs
         let names = Vault.shared.vault.flatMap { HostGroups.names(in:$0) } ?? []
         let entries = [VMenuEntry(String(format:L("将 %d 台主机移入分组"),ids.count),header:true)] + names.map { name in VMenuEntry(name,icon:"folder") { [weak self] in self?.applyBatchGroup(ids,name:name) } }
-        VMenu.show(anchor:anchor,entries:entries + [.separator,VMenuEntry(L("新建分组…"),icon:"plus") { [weak self] in self?.presentBatchGroup(ids) },VMenuEntry(L("移出分组"),icon:"folder") { [weak self] in self?.applyBatchGroup(ids,name:"") }],style:.host,above:true)
+        VMenu.show(anchor:anchor,entries:entries + [.separator,VMenuEntry(L("新建分组…"),icon:"plus") { [weak self] in self?.presentBatchNewGroup(ids) },VMenuEntry(L("移出分组"),icon:"folder") { [weak self] in self?.applyBatchGroup(ids,name:"") }],style:.host,above:true)
     }
     private func presentBatchGroup(_ ids:[String]) {
         guard batchGroupModal == nil else { return }
-        let modal = HModal(title:L("移动到分组"),width:400)
+        let modal = HModal(title:String(format:L("移入分组（%d 台主机）"),ids.count),width:400)
         let input = NSComboBox(); input.isEditable = true; input.completes = true
         let names = Vault.shared.vault.flatMap { HostGroups.names(in:$0) } ?? []
-        input.addItems(withObjectValues:names); input.setAccessibilityIdentifier("hosts-batch-group-name")
-        modal.addBody(vWrappedLabel(L("输入或选择分组，留空表示移出分组"),font:.systemFont(ofSize:12.5),token:"text2"))
+        input.addItems(withObjectValues:names); input.stringValue = names.first ?? ""; input.placeholderString = L("留空表示移出分组"); input.setAccessibilityIdentifier("hosts-batch-group-name")
+        modal.addBody(makeFormLabel(L("选择或输入分组名称")))
         modal.addBody(input); input.heightAnchor.constraint(equalToConstant:30).isActive = true
-        let chips = NSStackView(); chips.orientation = .horizontal; chips.spacing = 6
-        for name in names.prefix(4) { let chip = HBtn(name,style:.ghost,sm:true); chip.onTap = { [weak input] in input?.stringValue = name }; chips.addArrangedSubview(chip) }
-        modal.addBody(chips)
+        let chips = BatchGroupChipList()
+        for name in names { let chip = HBtn(name,style:.ghost,sm:true); chip.onTap = { [weak input] in input?.stringValue = name }; chips.chips.addSubview(chip) }
+        chips.onResize = { [weak modal] in modal?.refitToContent() }; modal.addBody(chips)
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("确定"),style:.primary,onClick:{ [weak self,weak modal,weak input] in
             guard let self,let input else { return }
@@ -2046,20 +2056,38 @@ extension HostsPage {
         modal.present(kind:"host-batch-group",in:window) { [weak self] _ in self?.batchGroupModal = nil }
         modal.window?.makeFirstResponder(input)
     }
+    private func presentBatchNewGroup(_ ids:[String]) {
+        guard batchGroupModal == nil else { return }
+        let modal = HModal(title:L("新建分组"),width:420), input = NSTextField()
+        input.setAccessibilityIdentifier("hosts-batch-new-group-name")
+        modal.addBody(makeFormLabel(L("分组名称"))); modal.addBody(formField(input))
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("确定"),style:.primary,accept:true,onClick:{ [weak self,weak modal,weak input] in
+            guard let self,let input else { return }
+            let value = input.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+            if value.isEmpty { modal?.dismiss(false) }
+            else if self.applyBatchGroup(ids,name:value) { modal?.dismiss(true) }
+        })
+        batchGroupModal = modal
+        modal.present(kind:"host-batch-new-group",in:window) { [weak self] _ in self?.batchGroupModal = nil }
+        input.selectText(nil)
+    }
     @discardableResult private func applyBatchGroup(_ ids:[String],name:String) -> Bool {
         guard let vault = Vault.shared.vault else { return false }
         let name = name.trimmingCharacters(in:.whitespacesAndNewlines)
         if !name.isEmpty, HostGroups.create(name,in:vault) == .failed { OperationFeedback.info(L("创建分组失败"),in:(batchGroupModal as NSView?) ?? self,kind:.err); return false }
-        var failures = 0
+        store.reload()
+        var failures = max(0,ids.count-batchHosts(ids).count)
         for host in batchHosts(ids) {
             guard let object = Vault.shared.get(host.id) else { failures += 1; continue }
+            guard !hb_obj_tombstone(object), hb_obj_type(object).str == "host" else { failures += 1; hb_obj_free(object); continue }
             hb_obj_set_str(object,"group",name)
             if hb_vault_put(vault,object) != HB_OK { failures += 1 }
             hb_obj_free(object)
         }
         reload()
         if failures > 0 { OperationFeedback.info(String(format:L("%d 台主机分组保存失败，请重试"),failures),in:(batchGroupModal as NSView?) ?? self,kind:.err) }
-        if failures == 0 { setHostSelection([]); OperationFeedback.info(String(format:L("已更新 %d 台主机的分组"),ids.count),in:(batchGroupModal as NSView?) ?? self) }
+        if failures == 0 { setHostSelection([]); OperationFeedback.info(String(format:L("已更新 %d 台主机的分组"),ids.count),in:self) }
         return failures == 0
     }
     private func batchRemove(_ ids:[String]) {
@@ -2093,4 +2121,18 @@ extension HostsPage {
 
 private final class HostSelectionBadge: NSTextField {
     override func hitTest(_ point:NSPoint) -> NSView? { nil }
+}
+
+private final class BatchGroupChipList: NSView {
+    let chips = HostGroupChips()
+    var onResize: (() -> Void)?
+    override init(frame:NSRect) { super.init(frame:frame); addSubview(chips) }
+    required init?(coder:NSCoder) { nil }
+    override var intrinsicContentSize:NSSize { NSSize(width:NSView.noIntrinsicMetric,height:chips.height(for:bounds.width > 0 ? bounds.width : 356)) }
+    override func setFrameSize(_ size:NSSize) {
+        let changed = abs(size.width-frame.width) > 0.5
+        super.setFrameSize(size)
+        if changed { invalidateIntrinsicContentSize(); DispatchQueue.main.async { [weak self] in self?.onResize?() } }
+    }
+    override func layout() { super.layout(); chips.frame = bounds; chips.needsLayout = true }
 }
