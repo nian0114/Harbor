@@ -537,6 +537,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func dismissTopOverlay() -> Bool {
         guard attachedSheet == nil, tabs.indices.contains(selTab) else { return false }
         let tab = tabs[selTab]
+        if strip.cancelRename() { return true }
+        if VMenu.isOpen(in:self) { VMenu.close(); return true }
         if tab.isFindOpen {
             tab.closeFind()
             if Palette.isOpen(in: self) { _ = Palette.focus(in: self) }

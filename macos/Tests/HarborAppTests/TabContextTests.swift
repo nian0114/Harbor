@@ -48,6 +48,11 @@ final class TabContextTests: XCTestCase {
         XCTAssertEqual(second.title,"Updated automatically")
         strip.beginRename(second); cell.renameField?.stringValue = "Saved"; cell.finishRename(commit:true)
         XCTAssertEqual(second.title,"Saved"); XCTAssertNil(strip.renamingID)
+        strip.beginRename(second); cell.renameField?.stringValue = "Cancelled at window level"
+        XCTAssertTrue(strip.cancelRename()); XCTAssertEqual(second.title,"Saved")
+        XCTAssertFalse(strip.cancelRename())
+        strip.beginRename(second); strip.tabs = [first]
+        XCTAssertNil(strip.renamingID); XCTAssertEqual(second.title,"Saved")
     }
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
 }

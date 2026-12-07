@@ -9,6 +9,7 @@ final class TabStrip: NSView {
     var tabs: [TermTab] = [] { didSet {
         if let dragID,!tabs.contains(where:{ $0.id == dragID && $0 === dragTab }) { cancelDrag() }
         validateTerminalDragSource()
+        if let renamingID, !tabs.contains(where: { $0.id == renamingID }) { cells[renamingID]?.finishRename(commit:false); self.renamingID = nil }
         revealSelected()
     } }
     var selected = 0 { didSet { revealSelected() } }
@@ -363,6 +364,10 @@ final class TabStrip: NSView {
         scrollOffset = geometry.offsetRevealing(tabs.firstIndex(where: { $0 === tab })!)
         needsLayout = true; layoutSubtreeIfNeeded()
         cells[tab.id]?.beginRename()
+    }
+    @discardableResult func cancelRename() -> Bool {
+        guard let renamingID,let cell = cells[renamingID],cell.renameField != nil else { return false }
+        cell.finishRename(commit:false); return true
     }
     fileprivate func endRename(_ tab: TermTab) {
         guard renamingID == tab.id else { return }
