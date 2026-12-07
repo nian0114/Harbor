@@ -7825,3 +7825,67 @@ msgstr "Leave blank to remove from group"
 
 msgid "选择或输入分组名称"
 msgstr "Select or enter a group name"
+
+#: macos modal hierarchy
+msgid "Passphrase（可选）"
+msgstr "Passphrase (optional)"
+
+#: macos modal hierarchy
+msgid "别名（可选）"
+msgstr "Alias (optional)"
+
+#: macos modal hierarchy
+msgid "命令内容（支持 {{变量}} 占位）"
+msgstr "Command content (supports {{variables}} placeholders)"
+
+#: macos modal hierarchy
+msgid "存为主机默认"
+msgstr "Save as host default"
+
+#: macos modal hierarchy
+msgid "密码（可选）"
+msgstr "Password (optional)"
+
+#: macos modal hierarchy
+msgid "密钥名称"
+msgstr "Key name"
+
+#: macos modal hierarchy
+msgid "展开"
+msgstr "Expand"
+
+#: macos modal hierarchy
+msgid "收起"
+msgstr "Collapse"
+
+#: macos modal hierarchy
+msgid "显示与转发 · %@"
+msgstr "Display and forwarding · %@"
+
+#: macos modal hierarchy
+msgid "画质与带宽"
+msgstr "Quality and bandwidth"
+
+#: macos modal hierarchy
+msgid "目标只监听 127.0.0.1 时，借下方 SSH 主机自动建立本地转发"
+msgstr "If the target only listens on 127.0.0.1, use the SSH host below to create local forwarding automatically"
+
+#: macos modal hierarchy
+msgid "转发类型"
+msgstr "Forwarding type"
+
+#: macos modal hierarchy
+msgid "远程桌面默认显示与转发"
+msgstr "Remote desktop display and forwarding defaults"
+
+#: macos modal hierarchy
+msgid "邀请加入"
+msgstr "Invite participants"
+
+#: macos modal hierarchy
+msgid "高级 · 自定义正则规则"
+msgstr "Advanced · Custom regular expressions"
+
+#: macos modal hierarchy
+msgid "高级网络 · 跳板机 / 隧道"
+msgstr "Advanced network · Jump hosts / tunnels"
