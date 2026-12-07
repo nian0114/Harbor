@@ -151,9 +151,19 @@ struct VMenuEntry {
     var red = false
     var enabled = true
     var sep = false
+    var icon: String?
+    var shortcut: String?
+    var checked = false
+    var badge: String?
+    var header = false
+    var validate: (() -> Bool)?
     var fire: (() -> Void)?
     init(_ title: String, red: Bool = false, enabled: Bool = true,
+         icon: String? = nil, shortcut: String? = nil, checked: Bool = false,
+         badge: String? = nil, header: Bool = false, validate: (() -> Bool)? = nil,
          fire: (() -> Void)? = nil) {
+        self.icon = icon; self.shortcut = shortcut; self.checked = checked
+        self.badge = badge; self.header = header; self.validate = validate
         self.title = title; self.red = red
         self.enabled = enabled; self.fire = fire
     }

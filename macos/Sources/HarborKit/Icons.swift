@@ -3,6 +3,10 @@ import Foundation
 /// 图标数据 —— 与 linux/src/hb-icons.c ICON_PATHS 同源（prototype/app.js）。
 public enum Icons {
     public static let table: [String: String] = [
+        "pinOff": "<path d=\"M12 17v5M9.5 4h6l-.8 4.4M17.5 13H6.5l3-3.5-.3-1.6M3.5 3.5l17 17\"/>",
+        "pin": "<path d=\"M12 17v5M8.5 4h7l-1 5.5 3 3.5H6.5l3-3.5-1-5.5z\"/>",
+        "edit": "<path d=\"M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z\"/>",
+        "extWin": "<rect x=\"3\" y=\"6\" width=\"14\" height=\"14\" rx=\"2\"/><path d=\"M13 3h8v8M21 3l-9 9\"/>",
         "stepUser": "<circle cx=\"12\" cy=\"8.2\" r=\"3.6\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M5.2 19.6c.7-3.4 3.4-5.4 6.8-5.4s6.1 2 6.8 5.4a1 1 0 0 1-1 1.2H6.2a1 1 0 0 1-1-1.2z\" fill=\"currentColor\" stroke=\"none\"/>",
         "stepPlug": "<path d=\"M14.5 6.5 17.5 3.5M17.5 9.5 20.5 6.5\" stroke-width=\"2.2\"/><path d=\"M9.6 8.2 15.8 14.4l-2.3 2.3a4.2 4.2 0 0 1-6 0l-.2-.2a4.2 4.2 0 0 1 0-6l2.3-2.3z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M7.5 16.5 4.2 19.8\" stroke-width=\"2.2\"/>",
         "stepFingerprint": "<path d=\"M5.5 11.4a6.5 6.5 0 0 1 13 0v1.6c0 2.3-.5 4.3-1.3 5.8M8.8 11.4a3.2 3.2 0 0 1 6.4 0v2c0 2-.4 3.8-1.2 5.4M12 11.4v4.6c0 1.2-.3 2.4-.8 3.3M5.8 15.5c.2-.9.3-1.8.3-2.7\" stroke-width=\"2\"/>",
@@ -20,7 +24,7 @@ public enum Icons {
         "fingerprint": "<path d=\"M5 11.5a7 7 0 0 1 14 0v1.5c0 2.4-.5 4.5-1.4 6.2M8.5 11.5a3.5 3.5 0 0 1 7 0v2c0 2.1-.5 4-1.3 5.7M12 11.5v4.8c0 1.3-.3 2.5-.8 3.5M5.3 15.8c.2-.9.3-1.8.3-2.8\"/>",
         "trash": "<path d=\"M4.5 7h15M9.5 7V4h5v3M6.5 7l1 13.5h9l1-13.5M10.2 11v6M13.8 11v6\"/>",
         "wand": "<path d=\"M4.5 19.5 15 9M15.5 3.5v4M13.5 5.5h4M19 11.5v3M17.5 13h3\"/>",
-        "copy": "<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/>",
+        "copy": "<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5\"/>",
         "bookmark": "<path d=\"M6.5 3.5h11V20.5l-5.5-3.8-5.5 3.8V3.5z\"/>",
         "clock": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5v4.5l3 1.8\"/>",
         "broadcast": "<circle cx=\"12\" cy=\"12\" r=\"2\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4\"/>",
