@@ -40,17 +40,46 @@ final class ModalSegmentedControl: NSControl {
         }
     }
     private final class Choice: HBtn {
-        var selected = false { didSet { needsDisplay = true } }
+        var selected = false { didSet { if oldValue != selected { refreshColors(animated: true) } } }
+        private var choiceHovered = false
+        private var themeSignature = ""
+        private lazy var colorMotion: ControlColorMotion = {
+            let motion = ControlColorMotion(in: self, duration: 0.15)
+            motion.onUpdate = { [weak self] in self?.needsDisplay = true }
+            return motion
+        }()
+        private func refreshColors(animated: Bool) {
+            themeSignature = (Theme.appThemeID ?? "") + String(Theme.isDark)
+            let card = Theme.card.color, shadow = Theme.color("shadow-card-color")
+            colorMotion.set([selected ? card : card.withAlphaComponent(0),
+                Theme.color(selected ? "blue" : choiceHovered ? "text" : "text2"),
+                selected ? shadow : shadow.withAlphaComponent(0)], animated: animated)
+            needsDisplay = true
+        }
+        override func mouseEntered(with event: NSEvent) {
+            guard isEnabled else { return }; choiceHovered = true; refreshColors(animated: true)
+        }
+        override func mouseExited(with event: NSEvent) { choiceHovered = false; refreshColors(animated: true) }
+        override func viewDidHide() { super.viewDidHide(); choiceHovered = false; refreshColors(animated: false) }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { choiceHovered = false }; refreshColors(animated: false)
+        }
         override func draw(_ dirtyRect: NSRect) {
-            if selected {
-                Theme.card.color.setFill()
-                NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+            if colorMotion.colors.count != 3 || themeSignature != (Theme.appThemeID ?? "") + String(Theme.isDark) {
+                refreshColors(animated: false)
             }
+            let colors = colorMotion.colors
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow(); shadow.shadowColor = colors[2]
+            shadow.shadowOffset = NSSize(width: 0, height: -1); shadow.shadowBlurRadius = 2; shadow.set()
+            colors[0].setFill(); NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+            NSGraphicsContext.restoreGraphicsState()
             let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center
             paragraph.lineBreakMode = .byTruncatingTail
             (titleText as NSString).draw(in: NSRect(x: 5, y: (bounds.height-18)/2, width: max(0, bounds.width-10), height: 18),
                 withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
-                    .foregroundColor: Theme.color(selected ? "blue" : "text2"), .paragraphStyle: paragraph])
+                    .foregroundColor: colors[1], .paragraphStyle: paragraph])
         }
     }
 }

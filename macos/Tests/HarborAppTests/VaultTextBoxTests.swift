@@ -4,9 +4,8 @@ import HarborKit
 @testable import Harbor
 
 final class VaultTextBoxTests: XCTestCase {
-    // Frozen Chrome Range samples advance from y=93 to y=112.1875;
-    // the computed CSS string is 19.2px, but its used layout stride is 19.1875.
-    private let browserLineStride: CGFloat = 19.1875
+    // dae4358 uses12px text at1.55 line-height, on the browser1/64px grid.
+    private let browserLineStride: CGFloat = 18.59375
     private func label(_ view: NSView) throws -> NSTextField {
         try XCTUnwrap(view.subviews.compactMap { $0 as? NSTextField }.first)
     }

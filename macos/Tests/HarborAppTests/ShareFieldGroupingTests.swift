@@ -3,7 +3,8 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class ShareFieldGroupingTests: AppControllerTestCase {
+final class ShareFieldGroupingTests: XCTestCase {
+    override func setUp() { _ = NSApplication.shared }
     private func all(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(all) }
     private func view(_ id: String, in root: NSView) throws -> NSView {
         try XCTUnwrap(all(root).first { $0.accessibilityIdentifier() == id })

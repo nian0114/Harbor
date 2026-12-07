@@ -3,7 +3,7 @@ import HarborKit
 
 /// Uses real account words; confirmation is deliberately stronger than the demo.
 final class RecoveryWordsDialog {
-    let modal = HModal(title: L("恢复码"), width: 520)
+    let modal = HModal(title: L("恢复码"), width: ModalLayout.width)
     let wordBox = RecoveryWordBox()
     let feedback = vWrappedLabel("", font: .systemFont(ofSize: 12), token: "text2", lineHeight: 18)
     private(set) var words: [String]

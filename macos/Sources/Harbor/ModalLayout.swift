@@ -73,7 +73,7 @@ private final class ModalTitleTextField: NSTextField {
             context.translateBy(x:0,y:bounds.minY+bounds.maxY);context.scaleBy(x:1,y:-1)
         }
         // CSS rounds ascent/descent separately for normal line boxes. AppKit's
-        // cell rounds descent upward instead, putting16pt Latin one point high.
+        // cell rounds descent upward instead, shifting the Latin baseline.
         let top = isFlipped ? bounds.minY+bounds.maxY-rect.minY : rect.maxY
         context.textPosition = NSPoint(x:rect.minX,y:top-ascent.rounded())
         CTLineDraw(line,context);context.restoreGState()
@@ -81,7 +81,7 @@ private final class ModalTitleTextField: NSTextField {
 }
 
 /// CSS h3 keeps the system Latin face but uses public PingFang for Chinese.
-/// Its normal line box is18pt for Latin and22pt with the16pt CJK fallback.
+/// Its15.5pt normal line box is18pt for Latin and21pt with the CJK fallback.
 func makeModalTitleLabel(_ title:String) -> NSTextField {
     let label = ModalTitleTextField(labelWithString:title)
     let font = NSFont.systemFont(ofSize:15.5,weight:.bold)

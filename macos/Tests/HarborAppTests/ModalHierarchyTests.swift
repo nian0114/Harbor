@@ -23,6 +23,26 @@ final class ModalHierarchyTests: XCTestCase {
         control.isEnabled = true; control.isHidden = true; buttons[1].performClick(nil)
         XCTAssertEqual(control.selectedIndex, 0); XCTAssertEqual(target.values, [1])
     }
+    func testRetainedPermissionSegmentsPaintTheCurrentSkinAfterEachThemeSwitch() throws {
+        _ = NSApplication.shared
+        let old = Theme.appThemeID, mode = Theme.mode
+        defer { Theme.appThemeID = old; Theme.mode = mode; Theme.reapply() }
+        let control = ModalSegmentedControl(["View", "Collaborate"])
+        control.frame = NSRect(x: 0, y: 0, width: 360, height: 38); control.selectedIndex = 1
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            control.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(UICaptureBitmap(width: 360, height: 38)); bitmap.paint(control, in: control.bounds)
+            let image = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(bitmap.png)))
+            var selected = [Int](repeating: 0, count: image.samplesPerPixel)
+            image.getPixel(&selected, atX: 190, y: 19)
+            let expected = Theme.card
+            for (actual, value) in zip(selected.prefix(3), [expected.r, expected.g, expected.b]) {
+                XCTAssertEqual(Double(actual), value*255, accuracy: 2, skin.id)
+            }
+            XCTAssertEqual(control.selectedIndex, 1)
+        }
+    }
     func testAdvancedSectionKeepsTheSameEditorAndDraftWhileChangingNaturalHeight() throws {
         _ = NSApplication.shared
         let window = ModalWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400),

@@ -14,15 +14,15 @@ final class HintBoxGeometryTests:XCTestCase {
     private func layout(_ root:NSView) { for _ in 0..<6 { root.layoutSubtreeIfNeeded() } }
     func testBorderIsOutsidePaddingAndMultilineHeightMatchesTheCSSLayoutGridAcrossResize() throws {
         try fixture(latin) { box,label,width,root in
-            for (value,height):(CGFloat,CGFloat) in [(476,60.375),(280,79.5625),(476,60.375)] {
+            for (value,height):(CGFloat,CGFloat) in [(476,57.1875),(280,75.78125),(476,57.1875)] {
                 width.constant=value;layout(root)
                 let text=label.alignmentRect(forFrame:label.frame)
-                XCTAssertEqual(text.minX,14,accuracy:0.001);XCTAssertEqual(text.minY,11,accuracy:0.001)
-                XCTAssertEqual(text.width,value-28,accuracy:0.001)
-                XCTAssertEqual(box.bounds.height-text.maxY,11,accuracy:0.001)
+                XCTAssertEqual(text.minX,13,accuracy:0.001);XCTAssertEqual(text.minY,10,accuracy:0.001)
+                XCTAssertEqual(text.width,value-26,accuracy:0.001)
+                XCTAssertEqual(box.bounds.height-text.maxY,10,accuracy:0.001)
                 // A never-windowed AppKit fixture allocates on a1pt grid.
                 XCTAssertEqual(box.bounds.height,height.rounded(),accuracy:0.001)
-                XCTAssertEqual(label.intrinsicContentSize.height+22,height,accuracy:0.001)
+                XCTAssertEqual(label.intrinsicContentSize.height+20,height,accuracy:0.001)
                 XCTAssertEqual(box.layer?.cornerRadius,9);XCTAssertEqual(box.layer?.borderWidth,1)
                 XCTAssertEqual(label.stringValue,latin)
             }
@@ -32,24 +32,24 @@ final class HintBoxGeometryTests:XCTestCase {
         let chinese="\u{79c1}\u{94a5}\u{7ecf} Secure Enclave / Android Keystore \u{5305}\u{88c5}\u{52a0}\u{5bc6}\u{5b58}\u{50a8}\u{ff0c}\u{540c}\u{6b65}\u{8d70}\u{7aef}\u{5230}\u{7aef}\u{52a0}\u{5bc6}\u{ff08}FR-11\u{ff09}\u{ff0c}\u{670d}\u{52a1}\u{7aef}\u{96f6}\u{660e}\u{6587}\u{3002}"
         try fixture(latin) { box,label,width,root in
             let color=label.textColor;label.stringValue=chinese
-            for (value,height):(CGFloat,CGFloat) in [(476,60.375),(280,79.5625),(476,60.375)] {
+            for (value,height):(CGFloat,CGFloat) in [(476,57.1875),(280,75.78125),(476,57.1875)] {
                 width.constant=value;layout(root);XCTAssertEqual(box.frame.height,height.rounded(),accuracy:0.001)
-                XCTAssertEqual(label.intrinsicContentSize.height+22,height,accuracy:0.001)
+                XCTAssertEqual(label.intrinsicContentSize.height+20,height,accuracy:0.001)
                 XCTAssertTrue(box.subviews.first === label);XCTAssertEqual(label.stringValue,chinese)
                 XCTAssertEqual((label.attributedStringValue.attribute(.font,at:0,effectiveRange:nil) as? NSFont)?.fontName,"PingFangSC-Regular")
                 XCTAssertEqual(label.textColor,color)
                 let paragraph=try XCTUnwrap(label.attributedStringValue.attribute(.paragraphStyle,at:0,effectiveRange:nil) as? NSParagraphStyle)
-                XCTAssertEqual(paragraph.minimumLineHeight,19.1875,accuracy:0.001)
+                XCTAssertEqual(paragraph.minimumLineHeight,18.59375,accuracy:0.001)
             }
         }
     }
     func testEmptyAndSingleLineUpdatesCollapseAndRestoreNaturalHeightWithoutStalePadding() throws {
         try fixture(latin) { box,label,_,root in
-            for (text,height) in [("",CGFloat(22)),("Private keys stay private.",CGFloat(41.1875)),(latin,CGFloat(60.375))] {
+            for (text,height) in [("",CGFloat(20)),("Private keys stay private.",CGFloat(38.59375)),(latin,CGFloat(57.1875))] {
                 label.stringValue=text;layout(root)
                 // A never-windowed AppKit fixture allocates on a1pt grid.
                 XCTAssertEqual(box.bounds.height,height.rounded(),accuracy:0.001)
-                XCTAssertEqual(label.intrinsicContentSize.height+22,height,accuracy:0.001);XCTAssertEqual(label.stringValue,text)
+                XCTAssertEqual(label.intrinsicContentSize.height+20,height,accuracy:0.001);XCTAssertEqual(label.stringValue,text)
             }
         }
     }
@@ -61,7 +61,7 @@ final class HintBoxGeometryTests:XCTestCase {
                 let image=try XCTUnwrap(UICaptureBitmap(width:w,height:h));image.paint(label,in:NSRect(x:0,y:0,width:w,height:h))
                 let bitmap=try XCTUnwrap(NSBitmapImageRep(data:try XCTUnwrap(image.png)))
                 for line in 0..<lines {
-                    let start=Int(floor(CGFloat(line)*19.1875)),end=min(h,Int(ceil(CGFloat(line+1)*19.1875)))
+                    let start=Int(floor(CGFloat(line)*18.59375)),end=min(h,Int(ceil(CGFloat(line+1)*18.59375)))
                     var ink=0,pixel=[Int](repeating:0,count:bitmap.samplesPerPixel)
                     for y in start..<end { for x in 0..<w { bitmap.getPixel(&pixel,atX:x,y:y);if pixel.last!>20 { ink += 1 } } }
                     XCTAssertGreaterThan(ink,10,"Measured line \(line+1) must not be clipped by the native text cell")
@@ -88,7 +88,7 @@ final class HintBoxGeometryTests:XCTestCase {
                     if zip(pixel.prefix(3),background.prefix(3)).map({abs($0-$1)}).max()!>35 { firstInk=min(firstInk,y) }
                 } }
                 // Independently read from frozen Chrome PNGs at the same box origin.
-                XCTAssertEqual(firstInk,95,"Glyph baseline must not inherit NSTextField paragraph leading")
+                XCTAssertEqual(firstInk,93,"Glyph baseline must not inherit NSTextField paragraph leading")
             }
         }
     }

@@ -4,7 +4,8 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class ModalTitleTypographyTests: AppControllerTestCase {
+final class ModalTitleTypographyTests: XCTestCase {
+    override func setUp() { _ = NSApplication.shared }
     private func all(_ view: NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     private func title(in view: NSView) throws -> NSTextField {
         try XCTUnwrap(all(view).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "modal-title" })
@@ -15,8 +16,8 @@ final class ModalTitleTypographyTests: AppControllerTestCase {
             let attrs = CTRunGetAttributes(run) as NSDictionary
             return CTFontCopyPostScriptName(attrs[kCTFontAttributeName] as! CTFont) as String
         }
-        XCTAssertEqual(label.font?.pointSize, 16, file: file, line: line)
-        XCTAssertEqual(label.intrinsicContentSize.height, cjk ? 22 : 18, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(label.font?.pointSize, 15.5, file: file, line: line)
+        XCTAssertEqual(label.intrinsicContentSize.height, cjk ? 21 : 18, accuracy: 0.01, file: file, line: line)
         if cjk { XCTAssertTrue(names.contains("PingFangSC-Semibold"), names.description, file: file, line: line) }
         if latin { XCTAssertTrue(names.contains(".SFNS-Bold"), names.description, file: file, line: line) }
         XCTAssertFalse(names.contains { $0.contains("PingFangUIText") }, names.description, file: file, line: line)
@@ -33,14 +34,14 @@ final class ModalTitleTypographyTests: AppControllerTestCase {
             }
         }
     }
-    func testActualTitleRasterUsesTheBrowserNormalBaselineForEveryFontRun() throws {
+    func testTitleRasterKeepsThePublicFontBaselineForEveryRun() throws {
         let choice = Lang.appliedChoice, code = Lang.activeCode, table = Lang.table, skin = Theme.appThemeID, mode = Theme.mode
         Lang.apply("zh_CN"); Theme.appThemeID = "harbor-light"; Theme.mode = .light
         defer { Lang.apply(choice.rawValue, preferredLanguages: [code], enTable: table); Theme.appThemeID = skin; Theme.mode = mode; Theme.reapply() }
-        // Independent Chrome CSS goldens: CJK/mixed22pt lines, Latin18pt.
-        let fixtures = [(L("新建主机"), 22, NSRect(x: 3, y: 4, width: 62, height: 15)),
-                        (L("共享 Console"), 22, NSRect(x: 3, y: 4, width: 97, height: 15)),
-                        ("Modal title", 18, NSRect(x: 3, y: 3, width: 80, height: 12))]
+        // Native raster goldens for the dae4358 title size: CJK21pt, Latin18pt.
+        let fixtures = [(L("新建主机"), 21, NSRect(x: 3, y: 3, width: 60, height: 15)),
+                        (L("共享 Console"), 21, NSRect(x: 3, y: 3, width: 94, height: 15)),
+                        ("Modal title", 18, NSRect(x: 3, y: 3, width: 78, height: 12))]
         for (text, height, expected) in fixtures {
             let modal = HModal(title: text), label = try title(in: modal)
             label.removeFromSuperview()
@@ -82,7 +83,7 @@ final class ModalTitleTypographyTests: AppControllerTestCase {
                 for _ in 0..<5 { modal.layoutSubtreeIfNeeded() }
                 check(label, cjk: true, latin: true)
                 XCTAssertEqual(label.stringValue, full); XCTAssertEqual(label.accessibilityValue() as? String, full)
-                XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.01); XCTAssertEqual(modal.headRow.bounds.height, 26, accuracy: 0.01)
+                XCTAssertEqual(sheet.frame.width, 540, accuracy: 0.01); XCTAssertEqual(modal.headRow.bounds.height, 26, accuracy: 0.01)
                 XCTAssertLessThanOrEqual(modal.convert(label.bounds, from: label).maxX, modal.convert(close.bounds, from: close).minX-8)
                 XCTAssertTrue(close.target === target); XCTAssertEqual(close.action, action)
                 XCTAssertTrue(sheet.firstResponder === editor); XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 4))

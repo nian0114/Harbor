@@ -35,14 +35,14 @@ final class CheckRowFixtures {
             items.append(Item(id: "signal-\(index)", row: try view("watch-signal-\(bit)-row", in: watch), bold: false, standalone: false))
         }
         let focus = try view("watch-focus-dnd", in: watch)
-        items.append(Item(id: "focus", row: try XCTUnwrap(focus.superview), bold: false, standalone: false))
+        items.append(Item(id: "focus", row: try XCTUnwrap(focus.superview), bold: true, standalone: false))
         let kw = window(), page = KeychainPage(frame: kw.contentView!.bounds); kw.contentView = page
         XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("genKey"), to: page, from: nil))
         let key = try XCTUnwrap(kw.attachedSheet?.contentView as? HModal)
         items.append(Item(id: "key", row: try view("kgen-confirm-row", in: key), bold: true, standalone: false))
         let fw = window(), modal = HModal(title: "Check row forwarding"), forward = ForwardForm(frame: .zero)
         retained.append(forward); forward.install(in: modal); modal.present(kind: "check-row-forward", in: fw) { _ in }
-        items.append(Item(id: "forward", row: try XCTUnwrap(try view("fwdf-auto", in: forward).superview), bold: false, standalone: false))
+        items.append(Item(id: "forward", row: try XCTUnwrap(try view("fwdf-auto", in: forward).superview), bold: true, standalone: false))
         let aw = window(), appearance = AppearancePanel(); aw.contentView = appearance
         items.append(Item(id: "autocomplete", row: try XCTUnwrap(try view("appearance-autocomplete", in: appearance).superview), bold: false, standalone: false))
         let hint = try XCTUnwrap(Self.all(appearance).compactMap { $0 as? NSTextField }.first {

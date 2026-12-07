@@ -839,7 +839,7 @@ final class AccountPage: NSView {
     }
     // ---- 吊销 ----
     private func openRevoke(_ devId: String, _ name: String) {
-        let m = HModal(title: L("吊销设备"), icon: "shield", width: 520)
+        let m = HModal(title: L("吊销设备"), icon: "shield", width: ModalLayout.width)
         m.addBody(psub(String(format: L("吊销设备「%@」？"), name)))
         m.addBody(vHintBox(L("吊销后该设备将无法继续同步；离线设备会在下次连接时收到退出通知。")))
         let wipeCb = NSButton(
