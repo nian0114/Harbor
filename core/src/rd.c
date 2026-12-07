@@ -258,6 +258,9 @@ bool hb__rd_fb_update(hb_rd *rd, const uint8_t *src, int src_stride,
             pthread_mutex_unlock(&rd->fb_mu);
             return false;
         }
+        /* A server may send only a dirty rectangle after allocating/resizing.
+         * Pixels outside it must start black, never expose reused heap bytes. */
+        memset(nb, 0, (size_t)stride * h);
         rd->fb = nb;
         rd->fb_w = w;
         rd->fb_h = h;
