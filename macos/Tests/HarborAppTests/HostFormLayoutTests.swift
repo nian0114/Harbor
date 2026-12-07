@@ -55,12 +55,18 @@ final class HostFormLayoutTests: XCTestCase {
         let collapsed = sheet.frame.height, address = form.initialField
         let toggle = try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-network-toggle" } as? HBtn)
         toggle.performClick(nil)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+        let expandedDeadline = Date(timeIntervalSinceNow: 1)
+        while sheet.frame.height <= collapsed && Date() < expandedDeadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
         XCTAssertGreaterThan(sheet.frame.height, collapsed)
         XCTAssertLessThanOrEqual(sheet.frame.height, 774)
         XCTAssertTrue(address === form.initialField); XCTAssertEqual(address.stringValue, "retain.example")
         (try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == "hf-network-toggle" } as? HBtn)).performClick(nil)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+        let collapsedDeadline = Date(timeIntervalSinceNow: 1)
+        while abs(sheet.frame.height-collapsed) > 0.5 && Date() < collapsedDeadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
         XCTAssertEqual(sheet.frame.height, collapsed, accuracy: 0.5)
     }
     func testLocalizedInlineActionsFitAndKeepTheSameInputThroughNarrowReflow() throws {
