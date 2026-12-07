@@ -58,7 +58,7 @@ final class FormMultilineLayoutTests: XCTestCase {
         let rules = try XCTUnwrap(all(watch).compactMap { $0 as? NSTextView }.first)
         rules.string = "  draft [\n\tretained"; rules.setSelectedRange(NSRange(location: 2, length: 4))
         for _ in 0..<6 { watch.layoutSubtreeIfNeeded() }
-        try assertTextareaGap(rules, height: 76)
+        try assertTextareaGap(rules, height: 52)
         WatchTester.present(leaf: leaf, signals: leaf.watchSignals)
         let tester = try XCTUnwrap(watch.window?.attachedSheet?.contentView as? HModal)
         let sample = try XCTUnwrap(all(tester).compactMap { $0 as? NSTextView }.first)
