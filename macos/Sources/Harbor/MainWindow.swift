@@ -468,9 +468,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         WsPickSheet(window: self).present()
     }
     /// 创建多 pane Workspace tab（picker 回调 / 命令面板）。
-    func openWorkspace(leaves: [TermTab]) {
+    func openWorkspace(leaves: [TermTab], balanced: Bool = false) {
         guard !leaves.isEmpty else { return }
-        let t = WsTab(leaves: leaves)
+        let t = WsTab(leaves: leaves,balanced:balanced)
         installSessionTab(t)
         applySettings()
         t.ws.layoutNow()
@@ -552,6 +552,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             handled = true
         }
         if tab.dismissDrawer() { handled = true }
+        if !handled, let vault = tab as? VaultTab { handled = vault.clearHostSelection() }
         return handled
     }
 

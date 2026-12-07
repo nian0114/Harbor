@@ -163,3 +163,26 @@ extension WsModelTests {
         XCTAssertNil(m.removeLeaf(other.root)); XCTAssertEqual(m.leafCount,2)
     }
 }
+
+extension WsModelTests {
+    func testBatchBalancePreservesSelectionOrderAndAlternatesHalfSplits() {
+        for count in 2...6 {
+            let ids = (0..<count).map { _ in UUID() }, model = WsModel(firstId:UUID())
+            let first = model.root.leafId!
+            let ordered = [first]+Array(ids.dropFirst())
+            for id in ordered.dropFirst() { _ = model.split(target:model.leaves.last!,newLeaf:WsModel.Node(leafId:id),horizontal:true) }
+            model.balance(orderedIDs:ordered)
+            XCTAssertEqual(model.leaves.compactMap(\.leafId),ordered)
+            XCTAssertEqual(model.focused.leafId,first)
+            func check(_ node:WsModel.Node,_ horizontal:Bool) -> Int {
+                if node.isLeaf { return 1 }
+                XCTAssertEqual(node.horizontal,horizontal); XCTAssertEqual(node.frac,0.5)
+                let a = check(node.a!,!horizontal), b = check(node.b!,!horizontal)
+                XCTAssertLessThanOrEqual(abs(a-b),1)
+                XCTAssertTrue(node.a?.parent === node); XCTAssertTrue(node.b?.parent === node)
+                return a+b
+            }
+            XCTAssertEqual(check(model.root,true),count)
+        }
+    }
+}

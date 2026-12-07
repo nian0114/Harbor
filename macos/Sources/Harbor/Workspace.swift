@@ -850,6 +850,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     /// 添加外来 pane（Workspace 选择器）——追加到最后一叶的右侧。
+    func balancePanes() {
+        model.balance(orderedIDs:paneOrder); rebuild(); layoutNow()
+        focus(model.focused,grab:false)
+    }
     func addPane(_ leaf: TermTab, horizontal: Bool = true,
                  frac: Float = 0.5) {
         guard model.canSplit, pages[leaf.wsLeafId] == nil else { return }

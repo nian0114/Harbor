@@ -7720,3 +7720,60 @@ msgstr "Duplicate tab"
 
 msgid "复制到新窗口"
 msgstr "Duplicate to new window"
+
+msgid "快速连接"
+msgstr "Quick connect"
+
+msgid "复制主机"
+msgstr "Duplicate host"
+
+msgid "移除主机"
+msgstr "Remove hosts"
+
+msgid "已选择 %d 台主机"
+msgstr "%d hosts selected"
+
+msgid "批量连接"
+msgstr "Connect selected hosts"
+
+msgid "在分屏中打开"
+msgstr "Open in split panes"
+
+msgid "移动到分组"
+msgstr "Move to group"
+
+msgid "已发起 %d 个连接请求"
+msgstr "Started %d connection requests"
+
+msgid "已复制 %d 台主机，失败 %d 台"
+msgstr "Duplicated %d hosts; %d failed"
+
+msgid "移出分组"
+msgstr "Remove from group"
+
+msgid "输入或选择分组，留空表示移出分组"
+msgstr "Enter or select a group; leave blank to remove from group"
+
+msgid "%d 台主机分组保存失败，请重试"
+msgstr "Failed to save groups for %d hosts; please retry"
+
+msgid "确定移除 %d 台主机？关联会话将关闭；9 秒内可撤销数据，已关闭的会话不会恢复。"
+msgstr "Remove %d hosts? Associated sessions will close. You can undo the data removal within 9 seconds; closed sessions will not reopen."
+
+msgid "已移除 %d 台主机，失败 %d 台"
+msgstr "Removed %d hosts; %d failed"
+
+msgid "%d 台主机撤销失败"
+msgstr "Failed to restore %d hosts"
+
+msgid "将 %d 台主机移入分组"
+msgstr "Move %d hosts to group"
+
+msgid "已更新 %d 台主机的分组"
+msgstr "Updated groups for %d hosts"
+
+msgid "已选主机"
+msgstr "Selected hosts"
+
+msgid "取消选择"
+msgstr "Clear selection"

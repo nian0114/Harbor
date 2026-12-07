@@ -13,6 +13,8 @@ final class VaultTab: TermTab {
         hostsPage?.closeDrawer()
         return true
     }
+    func selectAllHosts() -> Bool { hostsPage?.selectAllHosts() ?? false }
+    func clearHostSelection() -> Bool { hostsPage?.clearHostSelection() ?? false }
     let sidebar = SidebarView()
     let sectionArea = NSView()
     private var sidebarWidth: NSLayoutConstraint!
