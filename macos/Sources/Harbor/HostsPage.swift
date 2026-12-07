@@ -1594,7 +1594,7 @@ final class HostCard: NSView {
         updateStyle()
     } }
     var contextActive = false { didSet { updateStyle() } }
-    private let selectionBadge = HostSelectionBadge(labelWithString:"✓")
+    private let selectionBadge = HostSelectionBadge()
     var host: HostRec? { didSet { fill() } }
     var onGo: ((HostRec) -> Void)?
     var onOpen: ((HostRec) -> Void)?
@@ -1618,8 +1618,7 @@ final class HostCard: NSView {
         layer?.cornerRadius = 10
         layer?.borderWidth = 1
         layer?.hbBg = "card"
-        selectionBadge.alignment = .center; selectionBadge.font = .systemFont(ofSize:11,weight:.bold)
-        selectionBadge.hbText = "onAccent"; selectionBadge.wantsLayer = true; selectionBadge.layer?.hbBg = "blue"
+        selectionBadge.setAccessibilityElement(false); selectionBadge.wantsLayer = true; selectionBadge.layer?.hbBg = "blue"
         selectionBadge.layer?.cornerRadius = 9.5; selectionBadge.layer?.borderWidth = 2; selectionBadge.layer?.hbBorder = "content"
         selectionBadge.isHidden = true; addSubview(selectionBadge)
         dragOutline.fillColor = nil; dragOutline.lineWidth = 1.5
@@ -1970,16 +1969,19 @@ extension HostsPage {
         let caption = NSTextField(labelWithString:L("已选主机")); caption.font = .systemFont(ofSize:12.5,weight:.semibold); caption.hbText = "text"
         let info = NSStackView(views:[count,caption]); info.spacing = 6; info.alignment = .centerY
         stack.addArrangedSubview(info)
+        let separator = NSView(); separator.wantsLayer = true; separator.layer?.hbBg = "line"
+        NSLayoutConstraint.activate([separator.widthAnchor.constraint(equalToConstant:1),separator.heightAnchor.constraint(equalToConstant:18)])
+        stack.addArrangedSubview(separator)
         func button(_ title:String,_ icon:String,_ id:String,_ action:@escaping () -> Void) {
             let b = HBtn(title,style:id == "hosts-batch-connect" ? .primary : id == "hosts-batch-remove" ? .danger : .gray,sm:true,icon:icon); b.setAccessibilityIdentifier(id); b.onTap = action
             if id == "hosts-batch-clear" { b.setAccessibilityLabel(L("取消选择")); b.toolTip = L("取消选择")+" (Esc)"; b.style = .ghost }
-            stack.addArrangedSubview(b)
+            b.constrainToContent(); stack.addArrangedSubview(b)
         }
         button(L("连接"),"plug","hosts-batch-connect") { [weak self] in guard let self else { return }; self.batchConnect(self.selectedHostIDs) }
         let split = HBtn(L("分屏"),style:.ghost,sm:true,icon:"cols")
         split.isHidden = batchHosts(selectedHostIDs).filter { ["local","ssh",""].contains($0.proto) }.count < 2
-        split.setAccessibilityIdentifier("hosts-batch-workspace"); split.onTap = { [weak self] in guard let self else { return }; self.batchWorkspace(self.selectedHostIDs) }; stack.addArrangedSubview(split)
-        let group = HBtn(L("分组"),style:.ghost,sm:true,icon:"folder"); group.setAccessibilityIdentifier("hosts-batch-group")
+        split.constrainToContent(); split.setAccessibilityIdentifier("hosts-batch-workspace"); split.onTap = { [weak self] in guard let self else { return }; self.batchWorkspace(self.selectedHostIDs) }; stack.addArrangedSubview(split)
+        let group = HBtn(L("分组"),style:.ghost,sm:true,icon:"folder"); group.constrainToContent(); group.setAccessibilityIdentifier("hosts-batch-group")
         group.onTap = { [weak self,weak group] in guard let self,let group else { return }; self.showBatchGroups(anchor:group) }; stack.addArrangedSubview(group)
         button(L("复制"),"copy","hosts-batch-duplicate") { [weak self] in guard let self else { return }; self.batchDuplicate(self.selectedHostIDs) }
         button(L("移除"),"trash","hosts-batch-remove") { [weak self] in guard let self else { return }; self.batchRemove(self.selectedHostIDs) }
@@ -2119,8 +2121,16 @@ extension HostsPage {
     }
 }
 
-private final class HostSelectionBadge: NSTextField {
+private final class HostSelectionBadge: NSView {
+    override var isFlipped: Bool { true }
     override func hitTest(_ point:NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect:NSRect) {
+        Theme.c("onAccent").color.setStroke()
+        let check = NSBezierPath(); check.lineWidth = 2.6; check.lineCapStyle = .round; check.lineJoinStyle = .round
+        check.move(to:NSPoint(x:bounds.midX-4,y:bounds.midY))
+        check.line(to:NSPoint(x:bounds.midX-1,y:bounds.midY+3))
+        check.line(to:NSPoint(x:bounds.midX+4,y:bounds.midY-3)); check.stroke()
+    }
 }
 
 private final class BatchGroupChipList: NSView {
