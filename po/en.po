@@ -7714,3 +7714,9 @@ msgstr "Actual %d-bit"
 #: macos/Sources/HarborKit/RemoteDesktopSettings.swift
 msgid "实际 %d-bit（请求 %d-bit）"
 msgstr "Actual %d-bit (requested %d-bit)"
+
+msgid "复制标签页"
+msgstr "Duplicate tab"
+
+msgid "复制到新窗口"
+msgstr "Duplicate to new window"

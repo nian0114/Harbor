@@ -15,6 +15,18 @@ func selectAllInNativeEditor(_ window: NSWindow?) -> Bool {
 // ---------- AppDelegate + 菜单 ----------
 final class App: NSObject, NSApplicationDelegate {
     var win: MainWindow!
+    private var sessionWindows: [MainWindow] = []
+    var mainWindows: [MainWindow] { ([win].compactMap { $0 }) + sessionWindows }
+    private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? win }
+    func newSessionWindow() -> MainWindow {
+        let window = MainWindow(startServices:false)
+        window.setContentSize(NSSize(width:1180,height:780)); window.center()
+        sessionWindows.append(window)
+        NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main) { [weak self,weak window] _ in
+            self?.sessionWindows.removeAll { $0 === window }
+        }
+        window.makeKeyAndOrderFront(nil); return window
+    }
     #if DEBUG
     var dev: DevServer?
     #endif
@@ -73,7 +85,7 @@ final class App: NSObject, NSApplicationDelegate {
         { [weak self] n in
             if (n.userInfo?["type"] as? String) == "settings" {
                 self?.applyTheme()
-                self?.win.applySettings()
+                self?.mainWindows.forEach { $0.applySettings() }
                 ShortcutKit.shared.reload()
             }
         }
@@ -164,7 +176,7 @@ final class App: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ a: NSApplication)
         -> NSApplication.TerminateReply {
         guard let win else { return .terminateNow }
-        if win.tabs.contains(where: { $0.running }) {
+        if mainWindows.contains(where: { $0.tabs.contains(where: { $0.running }) }) {
             showMainWindow()   // 托盘隐藏的窗口挂不了确认 sheet
             let al = NSAlert()
             al.messageText = L("仍有会话在运行")
@@ -187,7 +199,7 @@ final class App: NSObject, NSApplicationDelegate {
     // （ConnCtl.join 收尾日志行；等价 linux hb_conn_ctl_dispose）。
     func applicationWillTerminate(_ n: Notification) {
         ForwardMgr.shared.stopAll()   /* 摘掉转发会话；enabled 不动 */
-        win.tabs.forEach { $0.kill() }
+        mainWindows.forEach { $0.tabs.forEach { $0.kill() } }
     }
 
     private func item(_ t: String, _ a: Selector?, _ k: String,
@@ -297,44 +309,44 @@ final class App: NSObject, NSApplicationDelegate {
 
         NSApp.mainMenu = main
     }
-    @objc func newTab() { win.newTabPage() }
-    @objc func openPalette() { win.openPalette() }
-    @objc func openWorkspacePicker() { win.openWorkspacePicker() }
-    @objc func closePane() { win.wsClosePane() }
-    @objc func openFind() { win.wsFind() }
-    @objc func splitRight() { win.wsSplitRight() }
-    @objc func splitDown() { win.wsSplitDown() }
-    @objc func toggleBroadcast() { win.wsBroadcast() }
-    @objc func toggleFocusMode() { win.wsFocusMode() }
-    @objc func moveLeft() { win.wsMove(0) }
-    @objc func moveRight() { win.wsMove(1) }
-    @objc func moveUp() { win.wsMove(2) }
-    @objc func moveDown() { win.wsMove(3) }
-    @objc func closeTab() { win.closeTab(win.selTab) }
-    @objc func copy(_ sender: Any?) { win.tabs[win.selTab].term?.copySelection() }
-    @objc func paste(_ sender: Any?) { win.tabs[win.selTab].term?.paste() }
+    @objc func newTab() { commandWindow.newTabPage() }
+    @objc func openPalette() { commandWindow.openPalette() }
+    @objc func openWorkspacePicker() { commandWindow.openWorkspacePicker() }
+    @objc func closePane() { commandWindow.wsClosePane() }
+    @objc func openFind() { commandWindow.wsFind() }
+    @objc func splitRight() { commandWindow.wsSplitRight() }
+    @objc func splitDown() { commandWindow.wsSplitDown() }
+    @objc func toggleBroadcast() { commandWindow.wsBroadcast() }
+    @objc func toggleFocusMode() { commandWindow.wsFocusMode() }
+    @objc func moveLeft() { commandWindow.wsMove(0) }
+    @objc func moveRight() { commandWindow.wsMove(1) }
+    @objc func moveUp() { commandWindow.wsMove(2) }
+    @objc func moveDown() { commandWindow.wsMove(3) }
+    @objc func closeTab() { commandWindow.closeTab(commandWindow.selTab) }
+    @objc func copy(_ sender: Any?) { commandWindow.tabs[commandWindow.selTab].term?.copySelection() }
+    @objc func paste(_ sender: Any?) { commandWindow.tabs[commandWindow.selTab].term?.paste() }
     @objc func selectAll() {
-        if selectAllInNativeEditor(NSApp.keyWindow ?? win.attachedSheet ?? win) { return }
-        win.tabs[win.selTab].term?.selectAll(nil)
+        if selectAllInNativeEditor(NSApp.keyWindow ?? commandWindow.attachedSheet ?? commandWindow) { return }
+        commandWindow.tabs[commandWindow.selTab].term?.selectAll(nil)
     }
-    @objc func prevTab() { win.select((win.selTab + win.tabs.count - 1)
-                                      % max(win.tabs.count, 1)) }
-    @objc func nextTab() { win.select((win.selTab + 1)
-                                      % max(win.tabs.count, 1)) }
+    @objc func prevTab() { commandWindow.select((commandWindow.selTab + commandWindow.tabs.count - 1)
+                                      % max(commandWindow.tabs.count, 1)) }
+    @objc func nextTab() { commandWindow.select((commandWindow.selTab + 1)
+                                      % max(commandWindow.tabs.count, 1)) }
     @objc func gotoTab(_ s: NSMenuItem) {
-        if let i = Int(String(s.title.last!)) { win.select(i - 1) }
+        if let i = Int(String(s.title.last!)) { commandWindow.select(i - 1) }
     }
     private var fontBase: CGFloat = 14
     @objc func fontPlus() { setFont(+1) }
     @objc func fontMinus() { setFont(-1) }
     @objc func fontReset() { setFont(0) }
     private func setFont(_ d: CGFloat) {
-        let t = win.tabs[win.selTab].term
+        let t = commandWindow.tabs[commandWindow.selTab].term
         if d == 0 { t?.fontSize = fontBase }
         else { t?.fontSize += d }
     }
     @objc func showSettings() {
-        win.vaultTab.sidebar.select(7)
-        win.showSection(7)
+        commandWindow.vaultTab.sidebar.select(7)
+        commandWindow.showSection(7)
     }
 }

@@ -18,7 +18,18 @@ class TermTab: NSObject {
     /// pinned 页（Vault/SFTP）：不可关、strip 画图标不画 ×。
     var closable = true
     var iconName: String?
-    var title: String { didSet { onChange?() } }
+    private var generatedTitle: String
+    private(set) var customTitle: String?
+    var title: String {
+        get { customTitle ?? generatedTitle }
+        set { generatedTitle = newValue; onChange?() }
+    }
+    @discardableResult
+    func rename(_ draft: String) -> Bool {
+        let value = String(draft.prefix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value != title else { return false }
+        customTitle = value; onChange?(); return true
+    }
     var statusDot: Theme.RGBA = Theme.dotPend { didSet { onChange?() } }
     /// FR-12：本叶 session 正被共享 → tab 蓝点（对齐 tab dot "share"）。
     var shareOn = false { didSet { onChange?() } }
@@ -267,7 +278,7 @@ class TermTab: NSObject {
     /// WsTab 覆盖：焦点叶变化 → tab 外观同步。普通叶为空实现。
     func syncFromWorkspace() {}
 
-    init(title: String, view: NSView) { self.title = title; self.view = view }
+    init(title: String, view: NSView) { self.generatedTitle = title; self.view = view }
 
     static func local(rows: Int32, cols: Int32) -> TermTab {
         let t = TermTab(title: L("本地终端"), view: NSView())

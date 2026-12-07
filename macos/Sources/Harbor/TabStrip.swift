@@ -22,6 +22,7 @@ final class TabStrip: NSView {
     private let pinned = TabClip(), scrolling = TabClip()
     private var cells: [UUID: TabCell] = [:]
     private var exposedActions = Set<UUID>()
+    private(set) var renamingID: UUID?
     private var scrollOffset: CGFloat = 0
     private var dragID: UUID?
     private var dragStart:NSPoint?
@@ -115,13 +116,10 @@ final class TabStrip: NSView {
         if tabs[index] is SFTPTab { return index == selected ? ["sftp-reset"] : [] }
         guard index == selected, let workspace = tabs[index] as? WsTab,
               !workspace.ws.isWorkspace, let leaf = workspace.ws.focusedLeaf, leaf.session != nil else { return [] }
-        return (leaf.wsDead ? ["reconnect"] : []) + ["split-right", "split-down", "watch", "share"]
+        return (leaf.wsDead ? ["reconnect"] : []) + ["share"]
     }
     private func dot(_ index: Int) -> Theme.RGBA? {
         let tab = tabs[index]
-        // An active single terminal expresses sharing/watch through its action
-        // state and status bar. Inactive tabs retain their persistent blue dot.
-        if index == selected, let ws = tab as? WsTab, !ws.ws.isWorkspace { return nil }
         if tab.shareOn { return Theme.dotShare }
         guard let ws = tab as? WsTab, let badge = ws.badgeGlyph else { return nil }
         return badge.0 == "×" ? Theme.dotErr : badge.0 == "✓" ? Theme.dotOk : Theme.dotPend
@@ -131,13 +129,15 @@ final class TabStrip: NSView {
     }
     private var naturalWidths: [CGFloat] {
         tabs.enumerated().map { index, tab in
-            max(index == selected ? 156 : 0, TabItemLayout.idealWidth(titleWidth: min(180, titleWidth(tab,selected: index == selected)),
+            if tab.id == renamingID { return 180 }
+            return max(index == selected ? 156 : 0, TabItemLayout.idealWidth(titleWidth: min(180, titleWidth(tab,selected: index == selected)),
                 hasDot: dot(index) != nil, closable: tab.closable, actions: actions(index).count))
         }
     }
     private var collapsed: Set<Int> {
-        displayMode.collapsed(widths: naturalWidths, available: bounds.width-36, selected: selected,
+        let values = displayMode.collapsed(widths: naturalWidths, available: bounds.width-36, selected: selected,
                               pinned: tabs.prefix { !$0.closable }.count)
+        return values.filter { tabs[$0].id != renamingID }
     }
     private var geometry: TabStripLayout {
         let compact = collapsed
@@ -221,7 +221,7 @@ final class TabStrip: NSView {
                 cell.setMergeTarget(terminalMergeTarget == tab.id,animated:false)
                 let target = g.rects[index].offsetBy(dx: -parent.frame.minX, dy: 0)
                 cell.isHidden = !target.intersects(parent.bounds)
-                if animate {
+                if animate && tab.id != renamingID {
                     if entering.contains(tab.id) { cell.frame = NSRect(x: target.minX-6, y: target.minY, width: 0, height: target.height);if terminalDragSource != tab.id { cell.alphaValue = 0 } }
                     cell.animator().frame = target
                     if terminalDragSource == tab.id { applyDragOpacity(cell,id:tab.id) } else { cell.animator().alphaValue = 1 }
@@ -317,6 +317,56 @@ final class TabStrip: NSView {
         case "reconnect": leaf.wsReconnect()
         default: break
         }
+    }
+    func contextEntries(for tab: TermTab) -> [VMenuEntry] {
+        guard tab.closable, !(tab is NewTab), !(tab is SFTPTab) else { return [] }
+        let valid = { [weak self, weak tab] in
+            guard let self, let tab else { return false }
+            return self.tabs.contains { $0 === tab }
+        }
+        func entry(_ title: String, _ icon: String, shortcut: String? = nil, badge: String? = nil, red: Bool = false, _ action: @escaping () -> Void) -> VMenuEntry {
+            VMenuEntry(title, red:red, icon:icon, shortcut:shortcut, badge:badge, validate:valid, fire:action)
+        }
+        var result: [VMenuEntry] = []
+        let single = (tab as? WsTab).flatMap { !$0.ws.isWorkspace && $0.ws.focusedLeaf?.session != nil ? $0 : nil }
+        if single != nil {
+            result += [entry(L("复制标签页"),"copy") { [weak self,weak tab] in
+                guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:false)
+            }, entry(L("复制到新窗口"),"extWin") { [weak self,weak tab] in
+                guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:true)
+            }, .separator]
+        }
+        result.append(entry(L("重命名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
+        result.append(.separator)
+        if let ws = single {
+            result += [entry(L("向右分屏"),"cols",shortcut:"⌘D") { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:true) },
+                entry(L("向下分屏"),"rows",shortcut:"⌘⇧D") { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:false) },
+                entry(L("会话监控"),"eye",badge:ws.ws.focusedLeaf?.watchOn == true ? L("已开启") : nil) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); ws.ws.focusedLeaf?.openWatch() }, .separator]
+        }
+        result.append(entry(L("关闭标签页"),"x",red:true) { [weak self,weak tab] in
+            guard let self,let tab,let index = self.tabs.firstIndex(where: { $0 === tab }) else { return }; self.onClose?(index)
+        })
+        return result
+    }
+    fileprivate func showContext(for tab: TermTab, cell: TabCell, event: NSEvent) {
+        let entries = contextEntries(for:tab)
+        guard !entries.isEmpty, renamingID == nil else { return }
+        cancelDragTracking()
+        let point = cell.convert(event.locationInWindow,from:nil)
+        VMenu.show(anchor:cell,entries:entries,style:.titlebar,point:NSPoint(x:point.x,y:cell.bounds.maxY))
+    }
+    func beginRename(_ tab: TermTab) {
+        guard tabs.contains(where: { $0 === tab }), tab.closable, !(tab is NewTab) else { return }
+        VMenu.close(); cancelDragTracking()
+        if let old = renamingID { cells[old]?.finishRename(commit:true) }
+        renamingID = tab.id; animateLayout = false
+        scrollOffset = geometry.offsetRevealing(tabs.firstIndex(where: { $0 === tab })!)
+        needsLayout = true; layoutSubtreeIfNeeded()
+        cells[tab.id]?.beginRename()
+    }
+    fileprivate func endRename(_ tab: TermTab) {
+        guard renamingID == tab.id else { return }
+        renamingID = nil; animateLayout = false; needsLayout = true
     }
     @objc private func newTab() { onNew?() }
     @objc private func showOverflow() {
@@ -427,7 +477,8 @@ private final class TabClip: NSView {
     }
 }
 
-final class TabCell: NSButton, TactileTarget {
+final class TabCell: NSButton, TactileTarget, NSTextFieldDelegate {
+    private(set) var renameField: NSTextField?
     var tactileStyle:TactileStyle { .navigation }
     private weak var strip: TabStrip?
     private var tab: TermTab
@@ -588,7 +639,7 @@ final class TabCell: NSButton, TactileTarget {
     }
     func refreshActions() {
         let focus = window?.firstResponder as? NSView
-        let visible = hovering || focus === self || focus?.isDescendant(of:self) == true
+        let visible = renameField == nil && (hovering || focus === self || focus?.isDescendant(of:self) == true)
         guard visible != actionsVisible else { return }
         actionsVisible = visible
         pendingActionsHide?.cancel(); pendingActionsHide = nil
@@ -636,6 +687,8 @@ final class TabCell: NSButton, TactileTarget {
             button.alphaValue = actionsVisible ? 1 : 0
         }
         sharingDot?.frame = item.dot ?? .zero
+        sharingDot?.isHidden = renameField != nil
+        renameField?.frame = NSRect(x:30,y:(bounds.height-22)/2,width:136,height:22)
     }
     override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
     override func mouseEntered(with event: NSEvent) { hovering = true; mouseMoved(with:event); refreshActions(); restyle(animated:true) }
@@ -647,6 +700,7 @@ final class TabCell: NSButton, TactileTarget {
         closeHovered = item.close?.contains(convert(event.locationInWindow,from:nil)) == true
     }
     override func mouseDown(with event: NSEvent) {
+        guard renameField == nil else { return }
         let point = convert(event.locationInWindow,from:nil)
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         if item.close?.contains(point) == true { strip?.beginClose(self,tab:tab,event:event) }
@@ -654,6 +708,44 @@ final class TabCell: NSButton, TactileTarget {
     }
     override func mouseDragged(with event: NSEvent) { strip?.mouseDragged(with:event) }
     override func mouseUp(with event: NSEvent) { strip?.endPress(from:self,event:event) }
+    override func rightMouseDown(with event: NSEvent) { strip?.showContext(for:tab,cell:self,event:event) }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let field = renameField, let parent = superview {
+            let local = convert(point,from:parent)
+            if field.frame.contains(local) { return field.hitTest(local) }
+        }
+        return super.hitTest(point)
+    }
+    func beginRename() {
+        guard renameField == nil else { return }
+        let field = TabRenameField(string:tab.title)
+        field.font = .systemFont(ofSize:12.5); field.isBordered = false; field.focusRingType = .none
+        field.hbText = "titlebarTabText"; field.backgroundColor = Theme.dyn("titlebar")
+        field.wantsLayer = true; field.layer?.cornerRadius = 5; field.layer?.borderWidth = 1.5
+        field.layer?.hbBorder = "tabTermIcon"; field.delegate = self
+        field.setAccessibilityIdentifier("tab-rename-"+tab.id.uuidString); field.setAccessibilityLabel(L("重命名"))
+        renameField = field; addSubview(field); refreshActions(); needsLayout = true; layoutSubtreeIfNeeded()
+        field.selectText(nil)
+        (window?.fieldEditor(false,for:field) as? NSTextView)?.insertionPointColor = Theme.blue.color
+        needsDisplay = true
+    }
+    func finishRename(commit: Bool) {
+        guard let field = renameField else { return }
+        renameField = nil; field.delegate = nil
+        if commit { _ = tab.rename(field.stringValue) }
+        if window?.firstResponder === field.currentEditor() { window?.makeFirstResponder(self) }
+        field.removeFromSuperview(); strip?.endRename(tab); refreshActions(); needsDisplay = true
+    }
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = renameField, field.stringValue.count > 40 else { return }
+        field.stringValue = String(field.stringValue.prefix(40))
+    }
+    func controlTextDidEndEditing(_ obj: Notification) { finishRename(commit:true) }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) { finishRename(commit:false); return true }
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) { finishRename(commit:true); return true }
+        return false
+    }
     override func draw(_ dirtyRect: NSRect) {
         let colors = displayedColors, bg = colors[0]
         bg.setFill(); let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8); path.fill()
@@ -670,7 +762,7 @@ final class TabCell: NSButton, TactileTarget {
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         let iconOpacity: CGFloat = Theme.appThemeID == nil ? 0.9 : selected ? 1 : 0.88
         hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:(selected && terminal && Theme.appThemeID != nil ? Theme.c("tabTermIcon").color : fg).withAlphaComponent(iconOpacity)).draw(in:item.icon)
-        if !collapsed {
+        if !collapsed && renameField == nil {
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
             (tab.title as NSString).draw(in:item.title,withAttributes:[.font:titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
             if let rect = item.close {
@@ -755,5 +847,19 @@ private final class SessionTabButton: NSButton, TactileTarget {
             resetGlyph.isHidden = false
             resetGlyph.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         } else { image.draw(in:bounds.insetBy(dx:5,dy:5)) }
+    }
+}
+
+private final class TabRenameCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect { super.drawingRect(forBounds:rect.insetBy(dx:6,dy:0)) }
+}
+private final class TabRenameField: NSTextField {
+    override class var cellClass: AnyClass? { get { TabRenameCell.self } set {} }
+    override func layout() {
+        super.layout()
+        layer?.shadowColor = Theme.c("accent-ring").color.cgColor; layer?.shadowOpacity = 1
+        layer?.shadowOffset = .zero; layer?.shadowRadius = 0
+        layer?.shadowPath = CGPath(roundedRect:bounds.insetBy(dx:-2,dy:-2),cornerWidth:7,cornerHeight:7,transform:nil)
+        layer?.masksToBounds = false
     }
 }
