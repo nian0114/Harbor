@@ -3,6 +3,38 @@ import XCTest
 @testable import Harbor
 
 final class ModalKeyboardTests: XCTestCase {
+    func testHostFormTabsAcrossProtocolIntoUsernameAndBack() throws {
+        _ = NSApplication.shared
+        let window = HostEditorWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 740),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let form = HostForm(frame: window.contentView!.bounds)
+        window.contentView = form
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let ids = ["hf-address", "hf-port", "hf-proto", "hf-user", "hf-alias", "hf-auth"]
+        let controls = try ids.map { id in
+            try XCTUnwrap(descendants(form).first { $0.accessibilityIdentifier() == id } as? NSControl)
+        }
+        window.makeKeyAndOrderFront(nil)
+        for (protocolIndex, width) in [(0, CGFloat(540)), (1, 320), (2, 540)] {
+            let proto = try XCTUnwrap(controls[2] as? NSPopUpButton)
+            proto.selectItem(at: protocolIndex)
+            proto.sendAction(proto.action, to: proto.target)
+            form.setFrameSize(NSSize(width: width, height: 740))
+            form.layoutSubtreeIfNeeded()
+            XCTAssertTrue(window.makeFirstResponder(controls[0]))
+            for control in controls.dropFirst() {
+                window.sendEvent(try key(48, "\t", in: window))
+                XCTAssertTrue(window.firstResponder === control || control.currentEditor() === window.firstResponder,
+                    "Tab should focus \(control.accessibilityIdentifier()) at width \(width)")
+            }
+            for control in controls.dropLast().reversed() {
+                window.sendEvent(try key(48, "\t", flags: .shift, in: window))
+                XCTAssertTrue(window.firstResponder === control || control.currentEditor() === window.firstResponder,
+                    "Shift-Tab should focus \(control.accessibilityIdentifier()) at width \(width)")
+            }
+        }
+    }
     private func key(_ code: UInt16, _ text: String, flags: NSEvent.ModifierFlags = [], in window: NSWindow) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: 0, windowNumber: window.windowNumber, context: nil,
