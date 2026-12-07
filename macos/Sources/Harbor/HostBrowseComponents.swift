@@ -55,7 +55,7 @@ final class HostTagLabel: NSTextField {
     }
 }
 
-final class HostModeButton: NSButton {
+final class HostModeButton: FocusVisibleButton {
     var selected=false { didSet { restyle() } }
     private(set) var hovered=false
     let iconName: String
@@ -91,7 +91,7 @@ final class HostModeButton: NSButton {
     }
 }
 
-final class HostGroupChip: NSButton {
+final class HostGroupChip: FocusVisibleButton {
     private struct DropState: Equatable {
         let valid: Bool, dragging: Bool, hot: Bool, selected: Bool
         var target: Bool { valid && dragging }

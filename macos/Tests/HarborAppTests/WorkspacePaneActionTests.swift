@@ -64,6 +64,9 @@ final class WorkspacePaneActionTests: XCTestCase {
         window.isReleasedWhenClosed=false;window.contentView=canvas;defer { window.close() }
         button.frame=NSRect(x:30,y:30,width:20,height:20);button.layoutSubtreeIfNeeded()
         let outline=try XCTUnwrap(button.layer?.sublayers?.first { $0.name == "pane-action-focus" } as? CAShapeLayer)
+        let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        KeyboardFocusVisibility.observe(tab, in: window)
         XCTAssertTrue(window.makeFirstResponder(button));XCTAssertFalse(outline.isHidden);XCTAssertEqual(button.alphaValue,1)
         XCTAssertEqual(outline.lineWidth,1.5)
         XCTAssertEqual(outline.path?.boundingBoxOfPath,NSRect(x:-2.75,y:-2.75,width:25.5,height:25.5))

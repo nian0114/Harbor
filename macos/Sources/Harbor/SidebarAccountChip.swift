@@ -25,7 +25,7 @@ struct SidebarAccountPresentation {
     }
 }
 
-final class SidebarAccountChip: NSButton {
+final class SidebarAccountChip: FocusVisibleButton {
     let nameLabel = NSTextField(labelWithString: "")
     let statusLabel = NSTextField(labelWithString: "")
     let avatar = SidebarAvatar()

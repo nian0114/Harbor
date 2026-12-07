@@ -4,7 +4,7 @@ import HarborKit
 /// Pane actions have their own compact, transparent style. Keep native button
 /// dispatch and accessibility while drawing the reference's actual13pt SVG:
 /// the later .ic.sm rule overrides .pane-act .ic's declared15pt size.
-final class WorkspacePaneAction: NSButton, TactileTarget {
+final class WorkspacePaneAction: FocusVisibleButton, TactileTarget, KeyboardFocusAppearance {
     struct Appearance {
         let foreground: Theme.RGBA
         let opacity: CGFloat
@@ -51,8 +51,10 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
         else if mode == .share { color = .init(0x5ca8ff) }
         else if hovering { color = theme.fg }
         else { color = inheritedForeground }
-        return Appearance(foreground:color,opacity:hovering || keyboardFocus || mode == .on || mode == .share ? 1 : 0.78)
+        return Appearance(foreground:color,opacity:hovering || showsKeyboardFocus || mode == .on || mode == .share ? 1 : 0.78)
     }
+    private var showsKeyboardFocus: Bool { keyboardFocus && KeyboardFocusVisibility.isVisible(in: window) }
+    func refreshKeyboardFocusAppearance() { refresh(animated: false) }
     private func refresh(animated:Bool = true) {
         let style = visualStyle
         colorMotion.set([style.foreground.color],animated:animated)
@@ -61,7 +63,7 @@ final class WorkspacePaneAction: NSButton, TactileTarget {
         let animate = animated && window?.isVisible == true && !isHiddenOrHasHiddenAncestor
         CATransaction.begin(); CATransaction.setDisableActions(true)
         alphaValue = style.opacity
-        outline.strokeColor = Theme.blue.color.cgColor; outline.isHidden = !keyboardFocus
+        outline.strokeColor = Theme.blue.color.cgColor; outline.isHidden = !showsKeyboardFocus
         CATransaction.commit()
         if animate, opacityChanged, let layer {
             let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = from; fade.toValue = style.opacity

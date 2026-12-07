@@ -262,7 +262,7 @@ final class WorkspacePaneView: NSView {
 /// prototype .tbtn：终端 chrome 按钮（bg t-line / border t-border /
 /// fg t-title，radius 7，padding 5x11；on=绿、share-on=蓝；sm=pane-head
 /// 的 padding 2x8）。颜色随终端主题（light 主题 on 态换浅绿）。
-final class TBtn: NSButton {
+final class TBtn: FocusVisibleButton {
     enum Mode { case plain, on, share, fullscreenExit, pinned, menuOpen }
     var mode: Mode = .plain { didSet { if mode != oldValue { restyle() } } }
     var seamless = false { didSet { restyle() } }

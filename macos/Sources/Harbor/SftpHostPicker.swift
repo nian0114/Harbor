@@ -231,7 +231,7 @@ final class SftpPickerSearch: ModalFieldBox {
 }
 
 /// The picker clear action has a different glyph and color role from navigation.
-final class SftpPickerClearButton: NSButton, TactileTarget {
+final class SftpPickerClearButton: FocusVisibleButton, TactileTarget {
     var tactileStyle: TactileStyle { .icon }
     private var hovered = false
     private lazy var colors = ControlColorMotion(in:self)
@@ -268,7 +268,7 @@ private final class SftpPickerSlot: NSView {
     }
 }
 
-final class SftpHostRow: NSButton {
+final class SftpHostRow: FocusVisibleButton {
     let name = InheritingTextField(labelWithString: ""), subtitle = NSTextField(labelWithString: "")
     private let groupBadge = NSTextField(labelWithString: "")
     private let tile = NSView()

@@ -3,7 +3,7 @@ import HarborKit
 
 /// A compact text control, separate from toolbar buttons and their press scale.
 /// Presentation never changes the authorized broadcast scope.
-final class WorkspaceBroadcastPill: NSButton {
+final class WorkspaceBroadcastPill: FocusVisibleButton {
     private let text = WorkspaceChromeLabel(labelWithString:"")
     private var theme = TermTheme.for("harbor"), hovering = false
     private lazy var colorMotion: ControlColorMotion = {

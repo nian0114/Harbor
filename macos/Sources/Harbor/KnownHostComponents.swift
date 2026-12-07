@@ -35,7 +35,7 @@ final class KnownHostTableRowView: NSTableRowView {
     }
 }
 
-final class KnownToolButton: NSButton, TactileTarget {
+final class KnownToolButton: FocusVisibleButton, TactileTarget {
     var tactileStyle: TactileStyle { .icon }
     var iconName: String { didSet { restyle(animated:true) } }
     var selected = false { didSet { restyle(animated:true) } }

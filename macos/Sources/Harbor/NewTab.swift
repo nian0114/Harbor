@@ -210,7 +210,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     }
 }
 
-private final class NewTabCard: NSButton, TactileTarget {
+private final class NewTabCard: FocusVisibleButton, TactileTarget {
     var tactileStyle:TactileStyle { .card }
     var fire: (() -> Void)?
     var tunnel = false

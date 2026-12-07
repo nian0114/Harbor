@@ -21,7 +21,7 @@ final class AppearanceThemeRow: NSStackView {
 
 /// .theme-card keeps its halo outside the border, so selection never changes
 /// the card's content size or the two-column layout.
-final class AppearanceThemeButton: NSButton {
+final class AppearanceThemeButton: FocusVisibleButton {
     private static let nameFont: NSFont = {
         let base = NSFont.systemFont(ofSize: 12, weight: .semibold)
         guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,

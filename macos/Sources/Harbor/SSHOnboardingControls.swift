@@ -19,7 +19,7 @@ final class SSHFlowMenuSurface: NSView {
     }
 }
 
-final class SSHFlowButton: NSButton {
+final class SSHFlowButton: FocusVisibleButton {
     enum Kind { case plain, primary, ghost, segment, menu, clipboard, eye }
     var kind: Kind = .plain { didSet { restyle(animated:false); window?.invalidateCursorRects(for: self) } }
     var text: String { didSet { title = text; setAccessibilityLabel(text); needsDisplay = true } }

@@ -45,6 +45,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         delegate = self
         acceptsMouseMovedEvents = true
         TactileFeedback.install()
+        KeyboardFocusVisibility.install()
         minSize = NSSize(width: 640, height: 420)
 
         // titlebar row: adaptive strip + notification bell (prototype 52px)
@@ -559,6 +560,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        KeyboardFocusVisibility.observe(event, in: self)
         if event.type == .leftMouseDown {
             if hasWorkspaceDragFeedback { cancelDocking() }
             dockCancelled = false

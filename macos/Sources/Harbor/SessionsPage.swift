@@ -118,7 +118,7 @@ final class SessionsPage: NSView {
     }
 }
 
-final class SessionCard: NSButton, TactileTarget {
+final class SessionCard: FocusVisibleButton, TactileTarget {
     var tactileStyle: TactileStyle { .hostCard }
     var onActivate: (() -> Void)?
     var onClose: (() -> Void)?

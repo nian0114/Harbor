@@ -225,7 +225,7 @@ final class VMenuPanel: VMenuSurface {
     }
 }
 
-final class VMenuItem: NSButton {
+final class VMenuItem: FocusVisibleButton {
     var fire: (() -> Void)?
     let label: VWrappingLabel
     let isDestructive: Bool

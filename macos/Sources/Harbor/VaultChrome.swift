@@ -452,7 +452,7 @@ final class VPill: NSView {
 }
 
 /// .icon-btn：26x26 radius 6；del hover 红底红字；bm on 琥珀。
-final class VIconBtn: NSButton {
+final class VIconBtn: FocusVisibleButton {
     enum Kind { case plain, del, bm }
     enum Role { case content, table, snippet, knownCard }
     private let kind: Kind
@@ -508,7 +508,7 @@ final class VIconBtn: NSButton {
 }
 
 /// Shared desktop switch. Legacy 22pt layout envelopes center a 20pt track.
-class VSwitch: NSControl {
+class VSwitch: NSControl, KeyboardFocusAppearance {
     private var suppressAction = false
     private var tracking: NSTrackingArea?
     private(set) var hovered = false, pressed = false
@@ -556,6 +556,7 @@ class VSwitch: NSControl {
         if commit { activate() } else { place(animated:true) }
     }
     override func keyDown(with event: NSEvent) {
+        KeyboardFocusVisibility.observe(event, in: window)
         guard isEnabled else { return }
         if event.keyCode == 49 { focusVisible = true; if !event.isARepeat { activate() }; place(animated:true) }
         else { super.keyDown(with: event) }
@@ -586,9 +587,10 @@ class VSwitch: NSControl {
     override func layout() { super.layout(); motion?.layout() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); mouseArmed = false; pressed = false; motion?.windowChanged() }
     override func viewDidHide() { super.viewDidHide(); mouseArmed = false; pressed = false; hovered = false; place(animated:false) }
+    func refreshKeyboardFocusAppearance() { place(animated: false) }
     private func place(animated: Bool) {
         motion?.update(on: isOn, hovered: hovered, pressed: pressed, enabled: isEnabled,
-                       focused: focusVisible && window?.firstResponder === self, animated: animated)
+                       focused: focusVisible && KeyboardFocusVisibility.isVisible(in: window) && window?.firstResponder === self, animated: animated)
     }
 }
 

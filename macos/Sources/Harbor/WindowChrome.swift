@@ -3,7 +3,7 @@ import HarborKit
 
 /// The SVG is 17pt; the prototype's 6x8 padding and inline line box make
 /// a 33x30 target. Keep the native action, tooltip and accessibility behavior.
-class TitlebarIconButton: NSButton {
+class TitlebarIconButton: FocusVisibleButton {
     private var hovered = false
     var highlightsForegroundOnHover = false { didSet { restyle() } }
     /// Custom vector images draw their own tint rather than contentTintColor.

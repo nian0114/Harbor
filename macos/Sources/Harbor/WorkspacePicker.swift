@@ -38,7 +38,7 @@ private final class WorkspaceChoiceContent: NSView {
     override func hitTest(_ point:NSPoint) -> NSView? { nil }
 }
 
-private final class WorkspacePickerChoice: NSButton {
+private final class WorkspacePickerChoice: FocusVisibleButton {
     private let content = WorkspaceChoiceContent(), tile = NSView(), glyphView = NSImageView()
     private let nameLabel = WorkspaceChromeLabel(labelWithString:"")
     private let subtitleLabel = WorkspaceChromeLabel(labelWithString:"")

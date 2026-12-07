@@ -91,7 +91,7 @@ final class SidebarView: NSView {
     }
 }
 
-final class SideItem: NSView {
+final class SideItem: FocusVisibleView {
     var onTap: ((Int) -> Void)?
     var isOn = false { didSet { if oldValue != isOn { restyle(animated:true) } } }
     var compact = false { didSet { needsDisplay = true } }
@@ -166,7 +166,7 @@ final class SideItem: NSView {
     }
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() {
-        guard keyboardFocused, window?.firstResponder === self else { return }
+        guard keyboardFocused, KeyboardFocusVisibility.isVisible(in: window), window?.firstResponder === self else { return }
         NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
     }
     override func keyDown(with event: NSEvent) {

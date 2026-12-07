@@ -4,7 +4,7 @@ import HarborKit
 
 /// Keep the native target/action and task tag while drawing the canonical
 /// cancel glyph. The same control becomes a text retry action after failure.
-final class TransferActionButton: NSButton, TactileTarget {
+final class TransferActionButton: FocusVisibleButton, TactileTarget {
     var tactileStyle: TactileStyle { .icon }
     private(set) var isRetry = false
     private var hovering = false
