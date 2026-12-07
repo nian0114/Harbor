@@ -142,28 +142,56 @@ gboolean hb_window_has_tab(HbWindow *win, const char *id)
     return find_tab(win, id) != NULL;
 }
 
+static gboolean session_tab(HbTabRec *tab)
+{
+    return tab->closable && (tab->is_term || HB_IS_SESSION_PAGE(tab->page) ||
+        HB_IS_WORKSPACE(tab->page) || HB_IS_DESKTOP_PAGE(tab->page) ||
+        g_str_has_prefix(tab->id, "share-"));
+}
+
 void hb_window_close_tab(HbWindow *win, const char *id)
 {
     HbTabRec *t = find_tab(win, id);
     GList *link;
     guint idx;
     gboolean was_active;
+    gboolean was_session;
     if (!t || !t->closable)
         return;
     was_active = (win->active == t);
+    was_session = session_tab(t);
     link = g_list_find(win->tabs, t);
     idx = g_list_position(win->tabs, link);
     win->tabs = g_list_delete_link(win->tabs, link);
+    if (was_active) {
+        HbTabRec *next = NULL;
+        GList *right = g_list_nth(win->tabs, idx);
+        if (was_session) {
+            for (GList *l = right; l && !next; l = l->next)
+                if (session_tab(l->data)) next = l->data;
+            for (GList *l = right ? right->prev : g_list_last(win->tabs); l && !next; l = l->prev)
+                if (session_tab(l->data)) next = l->data;
+        } else {
+            GList *left = right ? right->prev : g_list_last(win->tabs);
+            if (right && strcmp(((HbTabRec *)right->data)->id, "sftp")) next = right->data;
+            else if (left && strcmp(((HbTabRec *)left->data)->id, "sftp")) next = left->data;
+        }
+        if (!next) next = find_tab(win, "vault");
+        win->active = next ? next : win->tabs ? win->tabs->data : NULL;
+    }
     gtk_stack_remove(GTK_STACK(win->stack), t->page);   /* destroys page */
     gtk_widget_unparent(t->box);
     g_signal_emit(win, sigs[SIG_TAB_CLOSED], 0, t->id);
     free_tab_rec(t);
     hb_app_note_sessions();
-    if (was_active) {
-        GList *adj = g_list_nth(win->tabs, idx ? idx - 1 : 0);
-        win->active = adj ? adj->data : NULL;
-    }
     refresh_active(win);
+    if (was_active && win->active) {
+        GtkWidget *page = hb_workspace_resolve_page(win->active->page);
+        HbTerminal *terminal = page && HB_IS_SESSION_PAGE(page)
+            ? hb_session_page_terminal(HB_SESSION_PAGE(page)) : NULL;
+        if (terminal) gtk_widget_grab_focus(GTK_WIDGET(terminal));
+        else gtk_widget_child_focus(win->active->page, GTK_DIR_TAB_FORWARD);
+    }
 }
 
 static void on_close_click(GtkButton *b, gpointer ud)
