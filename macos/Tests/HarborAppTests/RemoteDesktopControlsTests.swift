@@ -33,6 +33,16 @@ final class RemoteDesktopControlsTests: XCTestCase {
             XCTAssertLessThanOrEqual(disconnectRect.maxY, bar.bounds.maxY - 7)
         }
     }
+    func testHostEditorPreservesTheFullscreenToolbarPinPreference() {
+        for session in [false,true] {
+            let editor = RemoteSettingsEditor(session:session)
+            var settings = RemoteDesktopSettings(); settings.toolbarPinned = false
+            editor.fill(settings,vnc:false)
+            editor.clipboard.selectItem(at:3)
+            XCTAssertEqual(editor.value?.toolbarPinned,false)
+            editor.setVNC(true); XCTAssertEqual(editor.value?.toolbarPinned,false)
+        }
+    }
     func testHiddenInvalidCustomDraftDoesNotBlockAutoOrPresetAndReturnsWhenShown() throws {
         for session in [false,true] {
             for (width,height,preset) in [("639","1080",0),("","1080",1),("1920","0",0),("1920","99999",1)] {

@@ -12,6 +12,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     var onResize: (() -> Void)?
     private var vnc = false
     private var audioRequested = true
+    private var toolbarPinned = true
     private var lastValidCustomWidth = 1600, lastValidCustomHeight = 900
     private let sessionStyle: Bool
     private var clipButtons: [SSHFlowButton] = []
@@ -70,6 +71,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         s.colorDepth = RemoteDesktopSettings.depths[max(0,depth.indexOfSelectedItem)]
         s.clipboard = RemoteDesktopSettings.Clipboard.allCases[max(0,clipboard.indexOfSelectedItem)]
         s.audio = vnc ? audioRequested : audio.indexOfSelectedItem == 0
+        s.toolbarPinned = toolbarPinned
         if custom {
             guard let w = Int(widthField.stringValue), let h = Int(heightField.stringValue), (640...5120).contains(w), (480...2880).contains(h) else { return nil }
             s.customWidth = w; s.customHeight = h
@@ -81,7 +83,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         return s
     }
     func fill(_ s:RemoteDesktopSettings,vnc:Bool) {
-        self.vnc = vnc
+        self.vnc = vnc; toolbarPinned = s.toolbarPinned
         resolution.selectItem(at:RemoteDesktopSettings.resolutions.firstIndex(of:s.resolution) ?? 0)
         depth.selectItem(at:RemoteDesktopSettings.depths.firstIndex(of:s.colorDepth) ?? 0)
         clipboard.selectItem(at:RemoteDesktopSettings.Clipboard.allCases.firstIndex(of:s.clipboard) ?? 0)

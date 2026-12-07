@@ -511,6 +511,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private let depthButton = TBtn("",sm:true,remoteToolbar:true)
     private let audioButton = TBtn("",icon:"volume",sm:true,remoteToolbar:true)
     private let clipboardButton = TBtn("",icon:"clipboard",sm:true,remoteToolbar:true)
+    private let pinButton = TBtn("",icon:"pin",sm:true,remoteToolbar:true)
     private let fullscreenButton = TBtn("",icon:"focus",sm:true,remoteToolbar:true)
     private weak var activeRemoteMenuButton: TBtn?
 
@@ -1346,6 +1347,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         let actions = NSStackView(views: controls+[discB]); actions.spacing = 7; actions.alignment = .centerY
         barActions = actions
         actions.translatesAutoresizingMaskIntoConstraints = false; bar.addSubview(actions)
+        pinButton.target = self; pinButton.action = #selector(toggleToolbarPin)
+        pinButton.setAccessibilityIdentifier("rd-fullscreen-pin"); pinButton.isHidden = true
+        pinButton.applyTheme(TermTheme.for("harbor"))
         fullscreenName.font = .boldSystemFont(ofSize:12); fullscreenName.textColor = Theme.RGBA(0xe8eefc).color
         fullscreenName.stringValue = hname
         var hostOS = proto == "vnc" ? "vnc" : "rdp"
@@ -1363,7 +1367,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         fullscreenSeparator.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([fullscreenSeparator.widthAnchor.constraint(equalToConstant:1),fullscreenSeparator.heightAnchor.constraint(equalToConstant:18)])
         fullscreenSeparator.setAccessibilityIdentifier("rd-fullscreen-separator");fullscreenSeparator.isHidden = true
-        let labels = NSStackView(views: [lockI, fullscreenHost, fullscreenSeparator, bannerLbl, passHint, roPill, secLbl])
+        let labels = NSStackView(views: [pinButton, lockI, fullscreenHost, fullscreenSeparator, bannerLbl, passHint, roPill, secLbl])
         barLabels = labels
         labels.orientation = .horizontal; labels.alignment = .centerY; labels.spacing = 7
         labels.translatesAutoresizingMaskIntoConstraints = false
@@ -1393,7 +1397,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         canvas.onModifiersChanged = { [weak self] flags in self?.refreshCapabilities(flags) }
         canvas.onEscape = { [weak self] in
             guard let window = self?.popoutWindow, window.attachedSheet == nil else { return false }
-            window.returnToTab(); return true
+            if VMenu.isOpen(in:window) { VMenu.close() } else { window.returnToTab() }; return true
         }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }
@@ -1675,6 +1679,12 @@ extension DesktopTab {
         clipboardButton.setContent(L("剪贴板")+" "+remoteSettings.clipboard.short+" ▾",icon:"clipboard"); clipboardButton.mode = activeRemoteMenuButton === clipboardButton ? .on : remoteSettings.clipboard == .none ? .plain : .share
         clipboardButton.toolTip = remoteSettings.clipboard.label
         let floating = popoutWindow != nil
+        pinButton.isHidden = !floating; pinButton.usesFloatingMetrics = floating
+        pinButton.setContent(remoteSettings.toolbarPinned ? L("置顶") : L("自动隐藏"),icon:remoteSettings.toolbarPinned ? "pin" : "pinOff")
+        pinButton.mode = remoteSettings.toolbarPinned ? .pinned : .plain
+        pinButton.toolTip = remoteSettings.toolbarPinned ? L("悬浮条已置顶，点击自动隐藏") : L("自动隐藏，鼠标移至顶部唤出；点击置顶")
+        pinButton.setAccessibilityValue(remoteSettings.toolbarPinned ? 1 : 0)
+        floatingToolbar?.setPinned(remoteSettings.toolbarPinned)
         for button in barActions.arrangedSubviews.compactMap({ $0 as? TBtn }) { button.usesFloatingMetrics = floating }
         fullscreenButton.setContent(floating ? L("退出全屏")+" (Esc)" : L("全屏"),icon:floating ? "shrink" : "focus")
         fullscreenButton.mode = floating ? .fullscreenExit : .plain
@@ -1751,9 +1761,9 @@ extension DesktopTab {
             if let value { _ = self?.applyRemoteSettings(value) }
         }
         editor.onResize = { [weak editor,weak modal] in height.constant = editor?.requiredHeight ?? 146; modal?.refitToContent() }
-        settingsModal = modal
+        settingsModal = modal; floatingToolbar?.setLocked(true)
         modal.present(kind:"rd-settings",in:popoutWindow ?? view.window) { [weak self] _ in
-            self?.settingsModal = nil
+            self?.settingsModal = nil; self?.floatingToolbar?.setLocked(false)
             if let self { self.canvas.window?.makeFirstResponder(self.canvas) }
         }
     }
@@ -1782,6 +1792,7 @@ extension DesktopTab {
         barLabels.spacing = 8;barActions.spacing = 8;labelInset.constant = 10;actionInset.constant = -10
         barLine.isHidden = true; remoteBar.layer?.hbBgResolver = { NSColor.clear.cgColor }
         let floating = RdFloatingToolbar(content:remoteBar); floatingToolbar = floating
+        floating.onHide = { [weak self] in self?.canvas.window?.makeFirstResponder(self?.canvas) }
         desktopView.addSubview(floating,positioned:.above,relativeTo:canvasWrap)
         window.contentView = desktopView; popoutWindow = window
         window.onReturn = { [weak self] in self?.restoreFromPopout() }
@@ -1834,7 +1845,7 @@ extension DesktopTab {
             title = prefix + (canvas != nil && canvas.fbW > 0 && canvas.fbH > 0 ? " (\(canvas.fbW)×\(canvas.fbH))" : "…")
         } else if remoteSettings.resolution == "custom" { title = "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" }
         else { title = remoteSettings.resolution.replacingOccurrences(of:"x",with:"×") }
-        if resolutionButton.titleText != title+" ▾" { resolutionButton.setContent(title+" ▾",icon:"monitor") }
+        if resolutionButton.titleText != title+" ▾" { resolutionButton.setContent(title+" ▾",icon:"monitor"); layoutFloatingToolbar() }
     }
     @objc private func openResolutionMenu(_ sender:TBtn) { showRemoteMenu(.resolution,anchor:sender) }
     @objc private func openColorMenu(_ sender:TBtn) { showRemoteMenu(.color,anchor:sender) }
@@ -1842,9 +1853,9 @@ extension DesktopTab {
     private func showRemoteMenu(_ kind:RemoteMenuKind,anchor:TBtn) {
         guard !dead, settingsModal == nil, let window = anchor.window else { return }
         if activeRemoteMenuButton === anchor, VMenu.isOpen(in:window) { VMenu.close(); return }
-        VMenu.close(); activeRemoteMenuButton = anchor; refreshRemoteControls()
+        VMenu.close(); activeRemoteMenuButton = anchor; floatingToolbar?.setLocked(true); refreshRemoteControls()
         VMenu.show(anchor:anchor,entries:remoteMenuEntries(kind),style:.remote,onClose:{ [weak self] in
-            self?.activeRemoteMenuButton = nil; self?.refreshRemoteControls()
+            self?.activeRemoteMenuButton = nil; self?.floatingToolbar?.setLocked(false); self?.refreshRemoteControls()
         })
     }
     func remoteMenuEntries(_ kind:RemoteMenuKind) -> [VMenuEntry] {
@@ -1902,11 +1913,14 @@ extension DesktopTab {
             var value = self.remoteSettings; value.resolution = "custom"; value.customWidth = w; value.customHeight = h
             if self.applyRemoteSettings(value) { modal.dismiss(true) }
         })
-        settingsModal = modal
+        settingsModal = modal; floatingToolbar?.setLocked(true)
         modal.present(kind:"rd-custom-resolution",in:popoutWindow ?? desktopView.window) { [weak self] _ in
-            self?.settingsModal = nil; self?.canvas.window?.makeFirstResponder(self?.canvas)
+            self?.settingsModal = nil; self?.floatingToolbar?.setLocked(false); self?.canvas.window?.makeFirstResponder(self?.canvas)
         }
         width.selectText(nil)
+    }
+    @objc private func toggleToolbarPin() {
+        var value = remoteSettings; value.toolbarPinned.toggle(); _ = applyRemoteSettings(value)
     }
     func performRemoteCommand(_ command:String) {
         switch command {

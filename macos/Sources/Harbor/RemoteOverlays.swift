@@ -1,43 +1,21 @@
 import AppKit
 import HarborKit
 
-/// Local chrome stays outside the framebuffer and never intercepts remote input.
-final class RdStatusBadge: NSView {
-    let label = NSTextField(labelWithString: "")
-    private let material = NSVisualEffectView(), tint = NSView()
-    override init(frame:NSRect) {
-        super.init(frame:frame); wantsLayer = true
-        setAccessibilityIdentifier("rd-status-badge")
-        layer?.cornerRadius = 15; layer?.masksToBounds = true
-        layer?.borderWidth = 1; layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
-        material.material = .hudWindow; material.blendingMode = .withinWindow; material.state = .active
-        tint.wantsLayer = true; tint.layer?.backgroundColor = Theme.RGBA(0x0a0f1e,0.64).color.cgColor
-        label.font = .systemFont(ofSize:11); label.textColor = Theme.RGBA(0xdbe6fa).color
-        label.lineBreakMode = .byTruncatingTail
-        [material,tint,label].forEach { addSubview($0) }
-    }
-    required init?(coder:NSCoder) { nil }
-    override func hitTest(_ point:NSPoint) -> NSView? { nil }
-    func fit(in available:NSRect, text:String) {
-        label.stringValue = text; label.toolTip = text
-        let height = ceil(label.intrinsicContentSize.height)+10
-        let width = min(max(0,available.width-24),ceil(label.intrinsicContentSize.width)+22)
-        frame = NSRect(x:available.maxX-12-width,y:available.maxY-10-height,width:width,height:height)
-        needsLayout = true
-    }
-    override func layout() {
-        super.layout(); material.frame = bounds; tint.frame = bounds
-        layer?.cornerRadius = bounds.height/2
-        layoutSingleLineField(label,in:bounds.insetBy(dx:11,dy:5))
-    }
-}
-
 /// Retain the same controls when popping out. Long toolbars scroll, rather than
 /// compressing actions or rebuilding the connection to fit a new window.
 final class RdFloatingToolbar: NSView {
     let scroll = NSScrollView()
     private let material = NSVisualEffectView(), tint = NSView()
     private weak var content: NSView?
+    private(set) var visibility = RemoteToolbarVisibility()
+    private var pinConfigured = false
+    private var hideWork: DispatchWorkItem?, timerRevision: UInt64 = 0
+    private var pointerMonitor: Any?, closeObserver: NSObjectProtocol?
+    private var rootTracking: NSTrackingArea?
+    private weak var trackingRoot: NSView?
+    private let notch = PassView()
+    private var outgoing: NSView?
+    var onHide: (() -> Void)?
     init(content:NSView) {
         self.content = content
         super.init(frame:.zero); wantsLayer = true
@@ -53,6 +31,12 @@ final class RdFloatingToolbar: NSView {
         scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         content.translatesAutoresizingMaskIntoConstraints = true; scroll.documentView = content
         [material,tint,scroll].forEach { addSubview($0) }
+        notch.wantsLayer = true; notch.layer?.cornerRadius = 2
+        notch.layer?.backgroundColor = Theme.RGBA(0xe8eefc,0.45).color.cgColor
+        notch.setAccessibilityElement(false); notch.setAccessibilityIdentifier("rd-fullscreen-notch")
+        notch.layer?.shadowColor = NSColor.black.withAlphaComponent(0.4).cgColor
+        notch.layer?.shadowOpacity = 1; notch.layer?.shadowRadius = 3; notch.layer?.shadowOffset = NSSize(width:0,height:-1)
+        notch.alphaValue = 0
     }
     required init?(coder:NSCoder) { nil }
     func fit(in available:NSRect, preferredWidth:CGFloat, preferredHeight:CGFloat = 40) {
@@ -60,12 +44,128 @@ final class RdFloatingToolbar: NSView {
         let height = max(1,preferredHeight)+2
         frame = NSRect(x:available.midX-width/2,y:available.maxY-10-height,width:width,height:height)
         content?.frame = NSRect(x:0,y:0,width:natural,height:height-2)
+        layoutNotch(hovered:false,animated:false)
         needsLayout = true; layoutSubtreeIfNeeded()
         var origin = scroll.contentView.bounds.origin
         origin.x = min(max(0,origin.x),max(0,natural-scroll.contentSize.width)); origin.y = 0
         scroll.contentView.scroll(to:origin); scroll.reflectScrolledClipView(scroll.contentView)
     }
-    func detachContent() { scroll.documentView = nil; content = nil; removeFromSuperview() }
+    func detachContent() {
+        stopMonitoring(); notch.removeFromSuperview(); outgoing?.removeFromSuperview(); outgoing = nil
+        scroll.documentView = nil; content = nil; removeFromSuperview()
+    }
+    deinit { stopMonitoring() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow(); stopMonitoring()
+        guard let window, let root = superview else { notch.removeFromSuperview(); return }
+        root.addSubview(notch,positioned:.above,relativeTo:self); layoutNotch(hovered:false,animated:false)
+        trackingRoot = root
+        let tracking = NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil)
+        rootTracking = tracking; root.addTrackingArea(tracking)
+        pointerMonitor = NSEvent.addLocalMonitorForEvents(matching:[.mouseMoved,.leftMouseDragged,.rightMouseDragged]) { [weak self] event in
+            guard let self,event.window === self.window, let root = self.superview else { return event }
+            let point = root.convert(event.locationInWindow,from:nil)
+            let y = root.isFlipped ? point.y-root.bounds.minY : root.bounds.maxY-point.y
+            self.handlePointer(y:Double(y),overBar:!self.isHidden && self.frame.contains(point))
+            return event
+        }
+        closeObserver = NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main) { [weak self] _ in self?.stopMonitoring() }
+    }
+    override func mouseExited(with event:NSEvent) { handlePointer(y:.infinity,overBar:false) }
+    private func stopMonitoring() {
+        hideWork?.cancel(); hideWork = nil; timerRevision &+= 1
+        if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }; pointerMonitor = nil
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }; closeObserver = nil
+        if let rootTracking { trackingRoot?.removeTrackingArea(rootTracking) }; rootTracking = nil; trackingRoot = nil
+        outgoing?.removeFromSuperview(); outgoing = nil
+    }
+    func setPinned(_ pinned:Bool) {
+        if !pinConfigured {
+            pinConfigured = true; visibility = RemoteToolbarVisibility(pinned:pinned)
+            applyVisibility(animated:false); return
+        }
+        guard visibility.pinned != pinned else { return }
+        if let window,let root = superview {
+            let point = root.convert(window.mouseLocationOutsideOfEventStream,from:nil)
+            let y = root.isFlipped ? point.y-root.bounds.minY : root.bounds.maxY-point.y
+            _ = visibility.pointer(y:Double(y),overBar:!isHidden && frame.contains(point))
+        }
+        process(visibility.setPinned(pinned))
+    }
+    func setLocked(_ locked:Bool) {
+        guard visibility.locked != locked else { return }
+        process(visibility.setLocked(locked))
+    }
+    func handlePointer(y:Double,overBar:Bool) { process(visibility.pointer(y:y,overBar:overBar),hovered:y <= 16) }
+    private func process(_ effect:RemoteToolbarVisibility.Effect,hovered:Bool = false) {
+        hideWork?.cancel(); hideWork = nil; timerRevision &+= 1
+        applyVisibility(animated:true); layoutNotch(hovered:hovered,animated:true)
+        guard case let .schedule(delay) = effect else { return }
+        let revision = timerRevision
+        let work = DispatchWorkItem { [weak self] in
+            guard let self,self.timerRevision == revision,self.window != nil,self.window?.attachedSheet == nil else { return }
+            if self.visibility.hideIfAllowed() { self.applyVisibility(animated:true) }
+        }
+        hideWork = work; DispatchQueue.main.asyncAfter(deadline:.now()+delay,execute:work)
+    }
+    private func applyVisibility(animated:Bool) {
+        let reveal = visibility.revealed || visibility.pinned
+        guard isHidden == reveal else { layoutNotch(hovered:false,animated:animated); return }
+        outgoing?.removeFromSuperview(); outgoing = nil
+        let animate = animated && !ViewEntrance.reduceMotion && window?.isVisible == true
+        if !reveal {
+            if let root = superview,animate,let snapshot = ViewEntrance.snapshot(of:self,in:root) {
+                snapshot.layer?.hbBg = nil; snapshot.layer?.backgroundColor = NSColor.clear.cgColor
+                snapshot.autoresizingMask = []; root.addSubview(snapshot,positioned:.above,relativeTo:self)
+                outgoing = snapshot; animateVisibility(snapshot,reveal:false)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.24) { [weak self,weak snapshot] in
+                    snapshot?.removeFromSuperview(); if self?.outgoing === snapshot { self?.outgoing = nil }
+                }
+            }
+            if let focus = window?.firstResponder as? NSView, focus === self || focus.isDescendant(of:self) { onHide?() }
+            isHidden = true
+            ViewEntrance.cancel(in:self)
+        } else {
+            isHidden = false
+            if animate { animateVisibility(self,reveal:true) }
+        }
+        layoutNotch(hovered:false,animated:animate)
+    }
+    private func animateVisibility(_ view:NSView,reveal:Bool) {
+        guard let layer = view.layer else { return }
+        let offset = (view.isFlipped ? -1.0 : 1.0)*(bounds.height+18)
+        let move = CABasicAnimation(keyPath:"transform.translation.y")
+        move.fromValue = reveal ? offset : 0; move.toValue = reveal ? 0 : offset; move.duration = 0.22
+        move.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
+        let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = reveal ? 0 : 1; fade.toValue = reveal ? 1 : 0; fade.duration = 0.18
+        fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+        let group = CAAnimationGroup(); group.animations = [move,fade]; group.duration = 0.22
+        if !reveal { layer.opacity = 0 }
+        ViewEntrance.add(group,to:layer,key:"rd-fullscreen-toolbar-visibility",owner:view)
+    }
+    private func layoutNotch(hovered:Bool,animated:Bool) {
+        guard let root = superview else { return }
+        let width:CGFloat = hovered ? 58 : 44
+        let rect = NSRect(x:root.bounds.midX-width/2,y:root.isFlipped ? root.bounds.minY+4 : root.bounds.maxY-8,width:width,height:4)
+        let alpha:CGFloat = visibility.pinned || visibility.revealed ? 0 : hovered ? 0.9 : 0.55
+        let animate = animated && !ViewEntrance.reduceMotion && window?.isVisible == true
+        if animate {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18; context.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1); notch.animator().frame = rect
+            }
+            if notch.alphaValue != alpha, let layer = notch.layer {
+                let opacity = CABasicAnimation(keyPath:"opacity"); opacity.fromValue = layer.presentation()?.opacity ?? Float(notch.alphaValue); opacity.toValue = alpha; opacity.duration = 0.2
+                let shift = CABasicAnimation(keyPath:"transform.translation.y")
+                let end:CGFloat = alpha > 0 ? 0 : root.isFlipped ? -4 : 4
+                shift.fromValue = layer.presentation()?.value(forKeyPath:"transform.translation.y") ?? 0; shift.toValue = end; shift.duration = 0.2
+                layer.setValue(end,forKeyPath:"transform.translation.y")
+                notch.alphaValue = alpha
+                let group = CAAnimationGroup(); group.animations = [opacity,shift]; group.duration = 0.2
+                group.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
+                ViewEntrance.add(group,to:layer,key:"rd-fullscreen-notch-opacity",owner:notch)
+            }
+        } else { notch.frame = rect; notch.alphaValue = alpha }
+    }
     override func layout() {
         super.layout(); material.frame = bounds; tint.frame = bounds; scroll.frame = bounds.insetBy(dx:1,dy:1)
         layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:12,cornerHeight:12,transform:nil)

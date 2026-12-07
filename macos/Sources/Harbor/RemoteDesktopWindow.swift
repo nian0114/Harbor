@@ -13,6 +13,7 @@ final class RemoteDesktopWindow: NSWindow, NSWindowDelegate {
         self.title = title; isReleasedWhenClosed = false; delegate = self
         titleVisibility = .hidden; titlebarAppearsTransparent = true
         collectionBehavior = [.fullScreenPrimary]
+        acceptsMouseMovedEvents = true
         if let screen { setFrame(screen.visibleFrame,display:false) }
     }
     func returnToTab() {
@@ -26,7 +27,9 @@ final class RemoteDesktopWindow: NSWindow, NSWindowDelegate {
     func windowDidFailToEnterFullScreen(_ window:NSWindow) { onReturn?() }
     func windowShouldClose(_ sender:NSWindow) -> Bool { returnToTab(); return false }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
-        if event.keyCode == 53, event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty, attachedSheet == nil { returnToTab(); return true }
+        if event.keyCode == 53, event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty, attachedSheet == nil {
+            if VMenu.isOpen(in:self) { VMenu.close() } else { returnToTab() }; return true
+        }
         return super.performKeyEquivalent(with:event)
     }
 }

@@ -22,6 +22,7 @@ public struct RemoteDesktopSettings: Equatable {
     public var customWidth = 1600, customHeight = 900
     public var colorDepth = 32, audio = true
     public var clipboard = Clipboard.both
+    public var toolbarPinned = true
     public init() {}
     public var isValid: Bool {
         Self.resolutions.contains(resolution) && Self.depths.contains(colorDepth)
@@ -49,6 +50,7 @@ public struct RemoteDesktopSettings: Equatable {
         value.customHeight = Int(hb_obj_get_int(object,"rd_custom_height",900))
         value.colorDepth = Int(hb_obj_get_int(object,"rd_color_depth",32))
         value.audio = hb_obj_get_bool(object,"rd_audio",true)
+        value.toolbarPinned = hb_obj_get_bool(object,"rd_toolbar_pinned",true)
         value.clipboard = Clipboard(rawValue:hb_obj_get_str(object,"rd_clipboard").map { String(cString:$0) } ?? "") ?? .both
         if !(640...5120).contains(value.customWidth) { value.customWidth = 1600 }
         if !(480...2880).contains(value.customHeight) { value.customHeight = 900 }
@@ -60,5 +62,6 @@ public struct RemoteDesktopSettings: Equatable {
         hb_obj_set_int(object,"rd_custom_width",Int64(customWidth)); hb_obj_set_int(object,"rd_custom_height",Int64(customHeight))
         hb_obj_set_int(object,"rd_color_depth",Int64(colorDepth)); hb_obj_set_bool(object,"rd_audio",audio)
         hb_obj_set_str(object,"rd_clipboard",clipboard.rawValue)
+        hb_obj_set_bool(object,"rd_toolbar_pinned",toolbarPinned)
     }
 }
