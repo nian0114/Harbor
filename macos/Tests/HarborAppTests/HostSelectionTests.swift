@@ -29,6 +29,8 @@ final class HostSelectionTests: XCTestCase {
         let context = try XCTUnwrap(NSEvent.mouseEvent(with:.rightMouseDown,location:location,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1))
         page.hostGesture.handle(context)
         XCTAssertFalse(all(page).compactMap { $0 as? HostCard }.contains { $0.contextActive })
+        let batchBar = try XCTUnwrap(all(page).first { $0.accessibilityIdentifier() == "hosts-batch-bar" })
+        XCTAssertGreaterThanOrEqual(batchBar.frame.height,40)
         VMenu.close()
         page.setHostSelection([]); page.hostGesture.handle(context)
         XCTAssertTrue(card.contextActive)
