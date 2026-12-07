@@ -112,7 +112,7 @@ final class TabStrip: NSView {
     static func fontForTitle(selected: Bool) -> NSFont { selected ? selectedTitleFont : titleFont }
     private func isTerminal(_ tab: TermTab) -> Bool { tab is WsTab || tab is SSHTab }
     private func actions(_ index: Int) -> [String] {
-        if tabs[index] is SFTPTab { return ["sftp-reset"] }
+        if tabs[index] is SFTPTab { return index == selected ? ["sftp-reset"] : [] }
         guard index == selected, let workspace = tabs[index] as? WsTab,
               !workspace.ws.isWorkspace, let leaf = workspace.ws.focusedLeaf, leaf.session != nil else { return [] }
         return (leaf.wsDead ? ["reconnect"] : []) + ["split-right", "split-down", "watch", "share"]
@@ -300,7 +300,8 @@ final class TabStrip: NSView {
         finishDrag(with:event)
     }
     fileprivate func perform(_ action: String, for id: UUID) {
-        if action == "sftp-reset", let tab = tabs.first(where: { $0.id == id }) as? SFTPTab {
+        if action == "sftp-reset", tabs.indices.contains(selected),
+           let tab = tabs[selected] as? SFTPTab, tab.id == id {
             tab.sftp.reset(feedbackIn: self)
             return
         }
