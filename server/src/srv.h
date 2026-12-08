@@ -193,6 +193,7 @@ struct hb_srv {
     GPtrArray  *sockets;        /* WsClient* */
     GHashTable *sh_rooms;       /* share_id → ShareRoom（relay.c） */
     SoupServer *soup;
+    struct HbAdmin *admin;
     GMainLoop  *loop;
     guint       log_level;      /* 0 err 1 warn 2 info 3 debug */
 };
@@ -231,6 +232,9 @@ void hb_ws_notify_revoked(hb_srv *srv, const char *device_id, bool wipe);
 void hb_ws_notify_shares(hb_srv *srv, const char *account);
 void hb_ws_client_free(WsClient *c);
 void http_attach(hb_srv *srv);
+void http_health_attach(hb_srv *srv, SoupServer *server);
+bool hb_admin_init(hb_srv *srv, bool enabled, GError **err);
+void hb_admin_attach(hb_srv *srv);
 /* relay.c：/v1/shares REST + /v1/share/<id>/ws Relay。 */
 void h_shares(hb_srv *srv, SoupServerMessage *msg, const char *path,
               GHashTable *query);

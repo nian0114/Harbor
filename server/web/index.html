@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbor · 服务管理</title><link rel="stylesheet" href="/admin/admin.css"><script src="/admin/admin.js" defer></script></head>
+<body>
+<header><a class="brand" href="/admin/" aria-label="Harbor 管理首页"><span class="mark">H</span>Harbor<span class="divider"></span><span class="brand-sub">服务管理</span></a><div class="header-right"><span class="private-label">PRIVATE SERVER</span><button id="logout" class="quiet" hidden>退出登录</button></div></header>
+<main>
+<section id="login-panel" class="login-panel">
+<div class="eyebrow">HARBOR CONSOLE</div><h1>管理你的 Harbor 服务</h1><p class="intro">查看运行状态，为服务配置自己的 HTTPS 证书。</p>
+<form id="login-form" class="card login-card"><h2>管理员登录</h2><label for="password">管理员密码</label><input id="password" type="password" autocomplete="current-password" required maxlength="256" placeholder="输入管理员密码"><p class="field-help">首次密码保存在服务器数据目录的 <code>admin/admin.password</code>，与 Harbor 同步账号独立。</p><button id="login-submit" class="primary" type="submit">登录管理台 <span aria-hidden="true">→</span></button></form>
+<p class="login-foot">Harbor · 连接与数据，由你掌握</p>
+</section>
+<section id="dashboard" hidden>
+<div class="page-heading"><div><div class="eyebrow">SERVER OVERVIEW</div><h1>服务概览</h1><p class="intro">服务运行状态与 HTTPS 证书，集中管理。</p></div><button id="refresh" class="secondary">刷新状态</button></div>
+<div class="metrics"><article class="card metric"><span class="metric-label">服务状态</span><strong><span class="dot"></span>运行中</strong><span id="version" class="muted"></span></article><article class="card metric"><span class="metric-label">运行时长</span><strong id="uptime">—</strong><span class="muted">自上次服务启动</span></article><article class="card metric"><span class="metric-label">同步连接</span><strong id="connections">—</strong><span class="muted">当前 WebSocket 连接数</span></article></div>
+<div class="columns">
+<article class="card cert-card"><div class="card-heading"><div><span class="section-kicker">HTTPS</span><h2>当前证书</h2></div><span id="cert-badge" class="badge">—</span></div><p class="section-description">新连接使用此证书，现有连接会继续保持。</p><dl><div><dt>证书来源</dt><dd id="cert-source">—</dd></div><div><dt>访问地址</dt><dd id="public-url">—</dd></div><div><dt>颁发给</dt><dd id="subject">—</dd></div><div><dt>颁发机构</dt><dd id="issuer">—</dd></div><div><dt>有效期至</dt><dd id="expiry">—</dd></div><div><dt>覆盖域名 / IP</dt><dd id="names">—</dd></div></dl><div class="fingerprint"><span>SHA-256 指纹</span><code id="fingerprint">—</code></div><button id="reset" class="quiet danger" hidden>恢复部署证书</button></article>
+<article class="card upload-card"><div class="card-heading"><div><span class="section-kicker">CERTIFICATE</span><h2>上传你的证书</h2></div><span class="badge neutral">nginx / PEM</span></div><p class="section-description">使用证书服务商提供的完整证书链和对应私钥。</p>
+<form id="certificate-form"><label for="public-origin">访问地址</label><input id="public-origin" type="url" required maxlength="2048" placeholder="https://harbor.example.com:8787"><p class="field-help">填写证书覆盖的域名或 IP。请先配置解析，并保留服务实际使用的端口。</p>
+<label for="certificate-file">证书链文件</label><div class="file-field"><span class="file-symbol" aria-hidden="true">↥</span><input id="certificate-file" type="file" accept=".pem,.crt,.cer" required aria-describedby="cert-help"></div><p id="cert-help" class="field-help">如 fullchain.pem 或 nginx 的 .crt，服务器证书在前，中间证书在后。</p>
+<label for="key-file">私钥文件</label><div class="file-field"><span class="file-symbol" aria-hidden="true">↥</span><input id="key-file" type="file" accept=".pem,.key" required aria-describedby="key-help"></div><p id="key-help" class="field-help">如 privkey.pem 或 .key，支持未加密的 RSA / EC 私钥。</p>
+<div class="notice"><span aria-hidden="true">↳</span><p>校验通过后立即生效，无需重启。更换证书公钥后，已启用证书锁定的客户端可能需要重新确认。</p></div><button id="upload-submit" class="primary" type="submit">校验并应用证书 <span aria-hidden="true">→</span></button></form></article>
+</div><footer>Harbor Server<span>端到端加密同步 · 密文中继</span></footer>
+</section>
+<div id="message" class="message" role="status" aria-live="polite" hidden></div>
+</main>
+<dialog id="confirm-dialog"><form method="dialog"><h2 id="confirm-title">确认更换证书</h2><p id="confirm-copy"></p><div class="dialog-actions"><button class="secondary" value="cancel">取消</button><button id="confirm-ok" class="primary" value="apply">确认应用</button></div></form></dialog>
+</body></html>

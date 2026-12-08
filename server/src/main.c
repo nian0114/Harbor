@@ -59,10 +59,15 @@ int main(int argc, char **argv)
     g_autofree char *opt_data = NULL;
     g_autofree char *opt_cert = NULL, *opt_key = NULL;
     g_autofree char *opt_level = g_strdup("info");
-    gboolean opt_plain = FALSE;
+    gboolean opt_plain = FALSE, opt_admin = FALSE;
+    g_autofree char *opt_health = NULL;
     gint opt_threads = 0, opt_hqueue = 64;
     hb_srv *srv;
     const GOptionEntry entries[] = {
+        { "admin", 0, 0, G_OPTION_ARG_NONE, &opt_admin,
+          "enable HTTPS web administration at /admin/", NULL },
+        { "health-listen", 0, 0, G_OPTION_ARG_STRING, &opt_health,
+          "optional loopback-only HTTP health listener", "ADDR" },
         { "listen", 'l', 0, G_OPTION_ARG_STRING, &opt_listen,
           "listen address host:port (default 127.0.0.1:8787)", "ADDR" },
         { "data", 'd', 0, G_OPTION_ARG_STRING, &opt_data,
@@ -171,6 +176,11 @@ int main(int argc, char **argv)
         g_object_unref(cert);
     }
 
+    if (!hb_admin_init(srv, opt_admin, &err)) {
+        g_printerr("admin: %s\n", err->message);
+        return 1;
+    }
+
     conn = g_network_address_parse(opt_listen, 8787, &err);
     if (!conn) {
         g_printerr("--listen: %s\n", err->message);
@@ -202,6 +212,23 @@ int main(int argc, char **argv)
     g_object_unref(conn);
 
     http_attach(srv);
+    if (opt_health) {
+        g_autoptr(GSocketConnectable) hc = g_network_address_parse(opt_health, 8788, &err);
+        if (!hc) { g_printerr("health: %s\n", err->message); return 1; }
+        g_autoptr(GSocketAddressEnumerator) he = g_socket_connectable_enumerate(hc);
+        g_autoptr(GSocketAddress) ha = g_socket_address_enumerator_next(he, NULL, &err);
+        if (!ha || !G_IS_INET_SOCKET_ADDRESS(ha) ||
+            !g_inet_address_get_is_loopback(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(ha)))) {
+            g_printerr("health listener must use a loopback address\n");
+            return 1;
+        }
+        SoupServer *health = soup_server_new(NULL, NULL);
+        http_health_attach(srv, health);
+        if (!soup_server_listen(health, ha, 0, &err)) {
+            g_printerr("health: %s\n", err->message);
+            return 1;
+        }
+    }
     g_unix_signal_add(SIGINT, on_sigint, NULL);
     g_unix_signal_add(SIGTERM, on_sigint, NULL);
     hb_log(srv, 2, "listening on %s (tls=%d) data=%s", opt_listen, tls,

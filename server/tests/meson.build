@@ -7,6 +7,8 @@ test_server = executable('test_server', 'test_server.c',
 )
 test('server', test_server, timeout: 300)
 
+test('server-admin', python3, args: [files('test_admin.py'), harbor_server.full_path()], timeout: 120)
+
 if get_option('core')
     test_server_e2e = executable('test_server_e2e', 'test_server_e2e.c',
         c_args: server_bin,
