@@ -12,6 +12,7 @@ BIN="$APP/Contents/MacOS/Harbor"
 
 # 1. release universal 构建（含 .app 组装 + ad-hoc 签名 + 图标）
 bash "$SRC/scripts/build-macos-app.sh" --release
+python3 "$SRC/scripts/check-macos-codecs.py" "$BIN"
 
 # 2. release 门禁（对齐 linux package-*.sh）：dev 钩子不得出现在包里；
 #    NDEBUG 由 dev-hook 字符串是否编译消失间接证明 + assert 文本检查。
