@@ -131,7 +131,7 @@ final class TerminalView: NSView, NSTextInputClient {
     private(set) var submittedFrames: UInt64 = 0
     private var gridRows = 0, gridCols = 0
     private var curRow: Int32 = 0, curCol: Int32 = 0
-    private var curVis = false, curBlink = false, curShape: Int32 = 1
+    private var curVis = false, curShape: Int32 = 1
     private var sbCount = 0
     private var rowLayouts: [Int: RowLayout] = [:]   // visRow → layout（含 hash）
     private var selHash = 0
@@ -175,12 +175,14 @@ final class TerminalView: NSView, NSTextInputClient {
         setAccessibilityRole(.textArea)
         setAccessibilityLabel(L("终端命令输入"))
         setAccessibilityIdentifier("terminal-input")
-        blinkTimer = Timer.scheduledTimer(withTimeInterval: cursorBlinkPeriod/2,
+        // Terminal.app's default cursor is steady. Only the appearance sample
+        // animates; an idle session must not redraw continuously for a caret.
+        if isPreview { blinkTimer = Timer.scheduledTimer(withTimeInterval: cursorBlinkPeriod/2,
                                         repeats: true) { [weak self] _ in
             self?.cursorOn.toggle()
             self?.dirty = true
             self?.needsDisplay = true
-        }
+        } }
     }
     required init?(coder: NSCoder) { nil }
     override func resetCursorRects() {
@@ -395,7 +397,7 @@ final class TerminalView: NSView, NSTextInputClient {
         }
         var v = false, b = false
         hb_vt_cursor(vt, &curRow, &curCol, &v, &b, &curShape)
-        curVis = v; curBlink = b
+        curVis = v
         gridRows = Int(vr); gridCols = Int(vc)
         let visRows = min(gridRows, rows())
         if snapshotGeneration == gen, snapshotOffset == scrollOff,
@@ -756,7 +758,7 @@ final class TerminalView: NSView, NSTextInputClient {
             let width = col < line.count && line[col].width == 2 ? 2 : 1
             let rect = geom.cellRect(row:row,col:col,width:width)
             let style = curShape == 0 ? Int32(cursorStyle) : curShape
-            let on = !(curBlink || isPreview) || cursorOn
+            let on = !isPreview || cursorOn
             if style == 2 {
                 if on { paints.append(.rect(CGRect(x:rect.minX,y:rect.maxY-2,width:rect.width,height:2),theme.cursor)) }
             } else if style == 3 {
@@ -867,16 +869,16 @@ final class TerminalView: NSView, NSTextInputClient {
         let style = curShape == 0 ? Int32(cursorStyle) : curShape
         switch style {
         case 2:
-            guard !(curBlink || isPreview) || cursorOn else { return }
+            guard !isPreview || cursorOn else { return }
             theme.cursor.color.setFill()
             ctx.fill(CGRect(x: r.minX, y: r.maxY - 2,
                             width: r.width, height: 2))
         case 3:
-            guard !(curBlink || isPreview) || cursorOn else { return }
+            guard !isPreview || cursorOn else { return }
             theme.cursor.color.setFill()
             ctx.fill(CGRect(x: r.minX, y: r.minY, width: 2, height: r.height))
         default:
-            if !(curBlink || isPreview) || cursorOn {
+            if !isPreview || cursorOn {
                 theme.cursor.color.withAlphaComponent(0.85).setFill()
                 ctx.fill(r)
                 // 反色重绘光标下的字符（含宽字符两列）

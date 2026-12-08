@@ -74,7 +74,7 @@ final class RetainedStatusCycleTests: XCTestCase {
             }
         }
     }
-    func testTerminalBlinkTimerContinuesBeforeAndAfterReducedMotionChanges() throws {
+    func testLiveTerminalCursorStaysSteadyAcrossReducedMotionChanges() throws {
         let reduced = ViewEntrance.devReduceMotion
         defer { ViewEntrance.devReduceMotion = reduced }
         let terminal = TerminalView()
@@ -82,11 +82,8 @@ final class RetainedStatusCycleTests: XCTestCase {
         for preference in [true,false] {
             ViewEntrance.devReduceMotion = preference
             let initial = try XCTUnwrap(terminal.appearanceInfo["cursorOn"] as? Bool)
-            let deadline = Date(timeIntervalSinceNow:1.4)
-            while terminal.appearanceInfo["cursorOn"] as? Bool == initial && Date() < deadline {
-                RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02))
-            }
-            XCTAssertNotEqual(terminal.appearanceInfo["cursorOn"] as? Bool,initial)
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.65))
+            XCTAssertEqual(terminal.appearanceInfo["cursorOn"] as? Bool,initial)
         }
     }
     func testExplicitSuppressionCanStillStopAnOptOutTransferConsumer() throws {
