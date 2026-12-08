@@ -7934,3 +7934,39 @@ msgstr "The server public key changed. The connection was blocked. Verify the fi
 
 msgid "无法安全读取或保存服务器证书锁定，连接已阻止。"
 msgstr "The server certificate pin could not be securely read or saved. The connection was blocked."
+
+msgid "发送缓冲输入"
+msgstr "Send buffered input"
+
+msgid "丢弃"
+msgstr "Discard"
+
+msgid "tmux 恢复说明"
+msgstr "tmux recovery help"
+
+msgid "已重新连接到新 Shell。"
+msgstr "Reconnected to a new shell."
+
+msgid "连接已断开，输入仅保存在本机。"
+msgstr "Disconnected. Input is buffered on this device."
+
+msgid "已缓冲 %d 项输入"
+msgstr "%d input events buffered"
+
+msgid "缓冲已满，后续输入未保存"
+msgstr "Buffer full; further input was not saved"
+
+msgid "连接目标已变化，旧的缓冲输入已丢弃。"
+msgstr "The connection target changed. Previous buffered input was discarded."
+
+msgid "恢复远端 tmux 会话"
+msgstr "Restore a remote tmux session"
+
+msgid "重连会新建远端 Shell，保留的滚动历史不代表原进程已恢复。如果断线前使用了 tmux，可运行 tmux attach 恢复已有会话；使用 tmux list-sessions 查看会话。"
+msgstr "Reconnecting opens a new remote shell. Retained scrollback does not restore running processes. If you used tmux before disconnecting, run tmux attach to restore an existing session, or tmux list-sessions to list sessions."
+
+msgid "发送断线期间的输入？"
+msgstr "Send input buffered while disconnected?"
+
+msgid "这些输入可能包含命令和回车，将仅发送到此标签的新 Shell。请确认当前远端程序和输入位置；不会发送到其他分屏。"
+msgstr "This input may include commands and Enter keys. It will be sent only to the new shell in this tab. Check the current remote program and input position before sending. Other panes will not receive it."

@@ -70,6 +70,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// （对齐 ext_writable + dead-input）。
     var extWritable = false
     var onDeadInput: ((String) -> Void)?
+    var offlineInput: ((MirrorEv) -> Void)?
     var onSizeChange: ((Int, Int) -> Void)?
     /// 广播输入镜像（Workspace）：用户输入在发给自己 session 之外，
     /// 经此回调转发给其它 pane（对齐 hb_terminal_set_input_mirror）。
@@ -97,9 +98,10 @@ final class TerminalView: NSView, NSTextInputClient {
     var vt: OpaquePointer? { extVt ?? session?.vt }
     /// Read-only peers still receive printable-input feedback, while ended
     /// local/SSH sessions must not send or broadcast any input.
-    private var acceptsInput: Bool { extVt != nil || session?.alive == true }
+    private var acceptsInput: Bool { offlineInput != nil || extVt != nil || session?.alive == true }
     private var canWriteInput: Bool {
-        extVt != nil ? extWritable : session?.alive == true
+        guard offlineInput == nil else { return false }
+        return extVt != nil ? extWritable : session?.alive == true
     }
     private func mirrorInput(_ event: MirrorEv) {
         if canWriteInput { inputMirror?(event) }
@@ -988,6 +990,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// ext 模式输入统一走 vt out_fn（服务层接 hb_share_peer_input）；
     /// extWritable=false → dead-input 提示（对齐 ext_dead 路径）。
     private func sendSpecial(_ k: Int32, _ mods: Int32) {
+        if let offlineInput { offlineInput(.key(k, mods)); return }
         if let v = extVt {
             if extWritable {
                 hb_vt_key(v, hb_key(rawValue: UInt32(k)), mods)
@@ -998,6 +1001,7 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_session_key(s.sess, hb_key(rawValue: UInt32(k)), mods)
     }
     private func sendCtrlByte(_ letter: UInt8) {
+        if let offlineInput { offlineInput(.raw(Data([letter - 96]))); return }
         if let v = extVt {
             // vterm 的 ctrl+字母编码即控制字节（对齐 hb_vt_unichar mods）
             if extWritable {
@@ -1013,6 +1017,7 @@ final class TerminalView: NSView, NSTextInputClient {
         }
     }
     private func sendUnichar(_ u: UInt32, _ mods: Int32) {
+        if let offlineInput { offlineInput(.unichar(u, mods)); return }
         if let v = extVt {
             if extWritable {
                 hb_vt_unichar(v, u, mods)
@@ -1025,6 +1030,7 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_session_unichar(s.sess, u, mods)
     }
     private func sendPasteText(_ str: String) {
+        if let offlineInput { offlineInput(.paste(str)); return }
         if let v = extVt {
             if extWritable {
                 str.withCString { hb_vt_paste(v, $0) }

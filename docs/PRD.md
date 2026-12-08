@@ -36,6 +36,8 @@
 | G6 | 安装包体积 macOS ≤ 40MB、Linux ≤ 30MB（deb/rpm/AppImage）、Android ≤ 25MB；空闲内存 macOS ≤ 150MB | Release 构建实测 |
 | G7 | 断网/弱网可自动重连恢复会话（配合 mosh 风格缓冲或 tmux 建议） | 断网 60s 内恢复后 scrollback 不丢 |
 
+macOS G7 实现：断线保留当前终端及滚动历史，每个 SSH 标签将后续输入缓存在本机内存（16 KiB 上限，满额提示），禁止自动执行和广播。重连后确认发送到该标签的新 Shell 或丢弃；实际跳板/目标身份变化时丢弃旧队列。提供 `tmux attach` / `tmux list-sessions` 引导；滚动历史保留不表示远端进程恢复。
+
 ## 3. 用户与核心场景
 
 - **P1 运维/后端工程师**：管理几十台主机，跳板机 + 端口转发访问内网数据库；多端切换（工位 Mac、通勤 Android）。
