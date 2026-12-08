@@ -139,3 +139,9 @@ test_certificate = executable('test_certificate', 'test_certificate.c',
     dependencies: harbor_core_dep,
 )
 test('certificate', test_certificate)
+
+test_fido = executable('test_fido', 'test_fido.c',
+    include_directories: include_directories('../src'),
+    dependencies: harbor_core_dep,
+)
+test('fido', test_fido)

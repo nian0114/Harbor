@@ -1,0 +1,71 @@
+# macOS P1 implementation and verification
+
+## Feature paths
+
+- Command completion is opt-in. TerminalView tracks typed input, compares it
+  with the session's actual edit line, and draws a suffix without changing VT
+  cells. History reads run off the input path. SSH PATH inventory uses a bounded
+  separate exec channel before the interactive shell. It never executes a
+  discovered program or interpolates user input. Existing SSH sessions need a
+  reconnect for remote PATH suggestions after enabling the option.
+- OSC 8 metadata follows cells through scrollback and ANSI snapshots. Command
+  click opens HTTP/HTTPS/mailto only. OSC 52 writes are opt-in, bounded to 1 MiB,
+  and rechecked at event delivery. Read requests and shared viewer output do not
+  access the local clipboard.
+- Ligatures use fixed-column CoreText shaping. Opacity affects the terminal
+  background once, across CPU/Metal and window ancestors; text stays opaque.
+- OpenSSH user certificates attach to existing private keys. The core verifies
+  key binding, validity and the CA signature before passing the public
+  certificate to libssh2. Server CA trust and principal authorization remain
+  server responsibilities. CertificateFile and IdentityFile paths are local.
+- FIDO2 uses statically linked libfido2 1.15.0 and libcbor 0.11.0. Run
+  `scripts/bootstrap-macos-fido2.sh` after the base macOS bootstrap; the universal
+  core build invokes it when its dependency stamp is missing. The development
+  build reports a missing backend instead of silently omitting it. USB HID and
+  external PCSC readers are compiled in. ED25519-SK enrollment runs on a worker
+  with a 25-second device timeout. A cancelled dialog never saves its result.
+  Stubs contain an opaque credential handle, not the signing private key, and
+  are stored in Vault encrypted secrets. Source-encrypted SK files must first
+  have their OpenSSH file passphrase removed with OpenSSH before import.
+  Authentication requires only the intended key connected; it does not forward
+  a PIN while searching other devices. PINs are never persisted. The SSH layer
+  uses libssh2's nonblocking generic signer callback and encodes the standard
+  SK signature body (signature, flags, counter), avoiding the busy EAGAIN loop
+  in libssh2 1.11.1's convenience SK API.
+- History/log scopes default off. Migration v3 captures opted-in activity
+  changes and gives each record a stable UUID. Remote object changes and local
+  row projection share a transaction. Existing sync cryptography encrypts the
+  entire activity payload. Manual deletion propagates tombstones; retention is
+  local. Another device's running connection is never swept as a local crash.
+
+## Verification on 2026-12-09
+
+Core VT/link, session input-state, certificate parsing/signature and activity
+sync tests passed. Activity checks cover two independent Vaults and DEKs sharing
+one sync key, ciphertext payloads, stable identity, updates, deletes, disabled
+scopes, opt-in backfill, rollback on storage rejection, retention and wipe.
+Certificate fixtures were generated independently by OpenSSH, with Ed25519,
+RSA-SHA2 and ECDSA CAs; host/expired/not-yet-valid/tampered/mismatched certificates
+are rejected. A temporary isolated SSH daemon accepted both in-memory and
+file-backed certificates and rejected the same plain public key. No production
+SSH configuration was changed.
+
+Swift completion, clipboard, hyperlink, typography, key persistence and
+certificate persistence tests passed in the subsets recorded under
+`.cache/p1-macos/`. Metal/display-dependent checks skip when this tool process
+has no Metal device. Full GUI controller/sheet tests are not signed off: the
+headless process cannot reliably attach AppKit sheets; key signing row tests
+failed to obtain `parent.attachedSheet`. The existing appearance layout suite
+also has a backup-button height mismatch. System ssh-keygen-based core key tests
+fail because this tool environment cannot resolve UID 501. These are recorded
+as failures, not counted as product passes.
+
+There is currently no physical security key. Stub format, parser, signature
+framing, no-device failure and encrypted persistence are testable without one;
+OpenSSH 9.9p2 independently parsed the synthetic SK stub. A real temporary
+OpenSSH 9.9p2 server also accepted a handshake using the production SSH layer
+and a test-only software authenticator replacing the hardware boundary.
+The test signer is not linked into the app. Real USB/NFC enrollment, touch,
+PIN handling and hardware signing are **not yet
+accepted on hardware**. G2 throughput/120 Hz and the deferred memory acceptance
+measurements are not established by these feature tests.

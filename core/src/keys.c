@@ -1,5 +1,6 @@
 #include "harbor/keys.h"
 #include "harbor/ssh.h"
+#include "fido_priv.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -432,7 +433,9 @@ static hb_err blob_info(const unsigned char *blob, size_t blen,
     memcpy(algbuf, a, al);
     algbuf[al] = 0;
 
-    if (!strcmp(algbuf, "ssh-ed25519")) {
+    if (!strcmp(algbuf,"sk-ssh-ed25519@openssh.com")) {
+        *kind="ed25519-sk";*bits=256;
+    } else if (!strcmp(algbuf, "ssh-ed25519")) {
         *kind = "ed25519"; *bits = 256;
     } else if (!strncmp(algbuf, "ecdsa-sha2-nistp", 16)) {
         int b = atoi(algbuf + 16);
@@ -524,7 +527,7 @@ static hb_err inspect_openssh(const unsigned char *data, size_t len,
     out->format = HB_KEYFMT_OPENSSH;
 
     /* 未加密：私钥段里取 comment（checkint 校验），并补进 public_line */
-    if (!out->encrypted) {
+    if (!out->encrypted && strcmp(alg,"sk-ssh-ed25519@openssh.com")) {
         rbuf s2 = { sec, sl, 0 };
         uint32_t c1, c2;
         if (rb_u32(&s2, &c1) && rb_u32(&s2, &c2) && c1 == c2) {
@@ -787,3 +790,5 @@ void hb_key_info_clear(hb_key_info *k)
 }
 
 #include "keys_certificate.inc"
+
+#include "keys_sk.inc"

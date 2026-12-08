@@ -19,7 +19,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DEPENDENCIES = (
-    "libsodium", "vterm", "libssh2", "libcrypto", "libvncclient",
+    "libsodium", "vterm", "libssh2", "libcrypto", "libfido2", "libvncclient",
     "freerdp-client3", "winpr3",
 )
 
@@ -38,6 +38,8 @@ def build(args, build_dir, env, arch):
     pcdir = prefix / "lib/pkgconfig"
     if not pcdir.is_dir():
         raise RuntimeError(f"缺少本机依赖目录：{pcdir}；请先配置 scripts/bootstrap-macos.sh 的依赖。")
+    if not (prefix / "lib/pkgconfig/libfido2.pc").exists():
+        raise RuntimeError("Missing FIDO2 backend: run scripts/bootstrap-macos-fido2.sh with the same HARBOR_MACOS_SYSROOT.")
     # env-macos.sh defaults to Intel; this entry point always builds the host arch.
     env["PKG_CONFIG_LIBDIR"] = str(pcdir)
     env.pop("PKG_CONFIG_SYSROOT_DIR", None)

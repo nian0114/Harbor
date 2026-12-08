@@ -29,6 +29,7 @@ public enum KeyStorage {
         let code = pass.withCString { hb_key_inspect_file(path, pass.isEmpty ? nil : $0, &key) }
         guard code == HB_OK else { return .failure(.inspection(code)) }
         defer { hb_key_info_clear(&key) }
+        if key.kind.map({String(cString:$0)}) == "ed25519-sk",key.encrypted { return .failure(.inspection(HB_ERR_INVALID)) }
         let comment = key.comment.map { String(cString: $0) } ?? ""
         let name = comment.isEmpty ? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent : comment
         // Import passphrases are never cached. OpenSSH-v1 inspection extracts
@@ -37,6 +38,11 @@ public enum KeyStorage {
         return save(vault: vault, key: key, name: name, confirm: false, cache: nil)
     }
 
+    /// Only persist a completed hardware enrollment, never its PIN.
+    public static func saveSecurityKey(vault:OpaquePointer,key:hb_key_info,name:String,confirm:Bool) -> Result<Saved,Failure> {
+        guard key.kind.map({String(cString:$0)}) == "ed25519-sk",key.private_text != nil,!key.encrypted else { return .failure(.inspection(HB_ERR_INVALID)) }
+        return save(vault:vault,key:key,name:name,confirm:confirm,cache:nil)
+    }
     private static func save(vault: OpaquePointer, key: hb_key_info, name: String,
                               confirm: Bool, cache: UnsafePointer<CChar>?) -> Result<Saved, Failure> {
         guard let object = hb_obj_new("key") else { return .failure(.persistence(HB_ERR_NOMEM)) }

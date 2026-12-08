@@ -9,6 +9,7 @@
 #include "harbor/keys.h"
 
 #include "ssh_priv.h"
+#include "fido_priv.h"
 #include "ssh_os.h"
 #include "sockutil.h"
 
@@ -845,11 +846,37 @@ out:
     return ok;
 }
 
+static char *prompt_secret(hb_ssh *,hop *,int,const char *,const char *,int);
+typedef struct { hb_ssh *h;hop *hp;hb_sk_key *key;int64_t *deadline;bool failed,cancelled; } sk_sign_context;
+static LIBSSH2_USERAUTH_PUBLICKEY_SIGN_FUNC(sk_sign)
+{
+    (void)session;sk_sign_context *ctx=*abstract;
+    if(hb__session_cancelled(ctx->h->s)){ctx->cancelled=true;return -1;}
+    stage(ctx->h,ctx->hp,3,HB_TR("请触碰 FIDO2 安全密钥以签名"));
+    unsigned char raw[64]={0};uint8_t flags=0;uint32_t counter=0;char *error=NULL;
+    hb_err e=hb__fido_sign(ctx->key,data,data_len,NULL,raw,&flags,&counter,&error);
+    if(e==HB_ERR_PASSPHRASE) {
+        free(error);error=NULL;
+        char *pin=prompt_secret(ctx->h,ctx->hp,3,HB_TR("FIDO2 安全密钥 PIN（仅本次使用）"),"security-key-pin",1);
+        if(!pin){ctx->cancelled=true;sodium_memzero(raw,sizeof raw);return -1;}
+        stage(ctx->h,ctx->hp,3,HB_TR("请触碰 FIDO2 安全密钥以签名"));
+        e=hb__fido_sign(ctx->key,data,data_len,pin,raw,&flags,&counter,&error);hb_secret_free(pin);
+    }
+    *ctx->deadline=hb_now_ms()+HANDSHAKE_MS;
+    if(e!=HB_OK || hb__session_cancelled(ctx->h->s)) {
+        ctx->failed=true;ctx->cancelled=hb__session_cancelled(ctx->h->s);
+        hb__ssh_set_err(ctx->h,"%s%s%s",HB_TR("FIDO2 签名失败，请确认已连接正确的安全密钥"),error?": ":"",error?error:"");
+        free(error);sodium_memzero(raw,sizeof raw);return -1;
+    }
+    free(error);*sig=hb__sk_signature_encode(raw,flags,counter,sig_len);sodium_memzero(raw,sizeof raw);
+    return *sig?0:-1;
+}
+
 /* 单次密钥尝试；返回 0 或 W_*；libssh2 rc 存 *rc_out */
 static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
-                   const char *idfile, const char *pp, int64_t dl, int *rc_out)
+                   const char *idfile, const char *pp, int64_t *deadline, int *rc_out)
 {
-    int w;
+    int w;int64_t dl=*deadline;
     hb_key_info loaded={0};hb_key_certificate cert={0};
     const char *public_text=NULL;
     bool use_certificate=hp->cfg.certificate || hp->cfg.certificate_file;
@@ -869,6 +896,28 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
             hb_key_info_clear(&loaded);*rc_out=LIBSSH2_ERROR_AUTHENTICATION_FAILED;return 0;
         }
         public_text=cert.public_line;priv_text=loaded.private_text;
+    }
+    if(!use_certificate) {
+        hb_err inspected=priv_text?hb_key_inspect((const unsigned char *)priv_text,strlen(priv_text),pp,&loaded):hb_key_inspect_file(idfile,pp,&loaded);
+        (void)inspected;
+    }
+    if(loaded.kind && !strcmp(loaded.kind,"ed25519-sk")) {
+        hb_sk_key key={0};
+        hb_err parsed=hb__key_sk_parse(loaded.private_text,&key);
+        if(parsed!=HB_OK) {
+            hb__ssh_set_err(h,"%s",HB_TR("无法读取安全密钥句柄；请使用 OpenSSH 移除源文件口令后重新导入，保险库会加密保存句柄"));
+            *rc_out=LIBSSH2_ERROR_AUTHENTICATION_FAILED;w=0;
+        } else {
+            size_t blob_len=0;unsigned char *blob=hb__key_public_blob(public_text?public_text:loaded.public_line,&blob_len);
+            sk_sign_context context={h,hp,&key,&dl,false,false};void *abstract=&context;
+            if(blob) { SSH_LOOP(h,hp,dl,libssh2_userauth_publickey(hp->sess,hp->cfg.user,blob,blob_len,sk_sign,&abstract),*rc_out,w); }
+            else { *rc_out=LIBSSH2_ERROR_FILE;w=0; }
+            if(context.cancelled)w=W_CANCEL;
+            else if(context.failed)*rc_out=LIBSSH2_ERROR_AUTHENTICATION_FAILED;
+            free(blob);
+        }
+        *deadline=dl;
+        hb__key_sk_clear(&key);hb_key_info_clear(&loaded);hb_key_certificate_clear(&cert);return w;
     }
     if (priv_text) {
         SSH_LOOP(h, hp, dl,
@@ -919,7 +968,8 @@ static int auth_key_source(hb_ssh *h, hop *hp, const char *priv_text,
         return 1;
     }
     while (tries < 3) {
-        w = key_try(h, hp, priv_text, idfile, pp, *dl, &rc);
+        h->errbuf[0]=0;
+        w = key_try(h, hp, priv_text, idfile, pp, dl, &rc);
         if (w) {
             hb_secret_free(got);
             return fail_wait(h, w, HB_SSH_ERR_AUTH);
@@ -930,7 +980,7 @@ static int auth_key_source(hb_ssh *h, hop *hp, const char *priv_text,
         }
         if (rc == LIBSSH2_ERROR_AUTHENTICATION_FAILED) {
             hb_secret_free(got);
-            hb__ssh_set_lib_err(h, hp->sess);
+            if(!h->errbuf[0])hb__ssh_set_lib_err(h, hp->sess);
             return 1;   /* 密钥解析正常但服务器不认 → 换源 */
         }
         /* 解析/解密失败 → 大概率要口令；PROMPT code 1 */

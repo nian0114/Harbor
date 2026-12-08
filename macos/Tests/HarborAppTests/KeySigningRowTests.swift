@@ -39,7 +39,7 @@ final class KeySigningRowTests: XCTestCase {
         if turnOff { XCTAssertTrue(toggle.accessibilityPerformPress()); XCTAssertFalse(toggle.isOn) }
         if !available { XCTAssertFalse(toggle.accessibilityPerformPress()); XCTAssertFalse(toggle.isOn) }
         let type = try XCTUnwrap(all.first { $0.accessibilityIdentifier() == "kgen-type" } as? NSPopUpButton)
-        XCTAssertFalse(try XCTUnwrap(type.item(at: 4)).isEnabled)
+        XCTAssertTrue(try XCTUnwrap(type.item(at: 4)).isEnabled)
         let name = "signing-row-" + UUID().uuidString
         try XCTUnwrap(all.first { $0.accessibilityIdentifier() == "kgen-name" } as? NSTextField).stringValue = name
         modal.foot.arrangedSubviews.compactMap { $0 as? HBtn }.last?.performClick(nil)
