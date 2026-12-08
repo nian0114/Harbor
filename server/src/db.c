@@ -126,9 +126,10 @@ int hbd_acct_by_id(sqlite3 *db, const char *id, HbAcct **out)
             "fail_count,locked_until,created FROM accounts WHERE id=?");
     HbAcct *a;
     sqlite3_bind_text(st, 1, id, -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(st) != SQLITE_ROW) {
+    int rc = sqlite3_step(st);
+    if (rc != SQLITE_ROW) {
         sqlite3_finalize(st);
-        return HB_SRV_NOT_FOUND;
+        return rc == SQLITE_DONE ? HB_SRV_NOT_FOUND : -2;
     }
     a = g_new0(HbAcct, 1);
     a->id = g_strdup((const char *)sqlite3_column_text(st, 0));

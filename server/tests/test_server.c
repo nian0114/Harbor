@@ -660,6 +660,30 @@ static void t_lockout(void)
 }
 
 /* 4. TOTP：RFC 向量、setup/enable、required vs invalid、重放拒绝 */
+typedef struct {
+    char  *body;
+    guint  status;
+} LoginJob;
+
+static gpointer storm_thread(gpointer p)
+{
+    LoginJob *j = p;
+    SoupSession *s = soup_session_new();
+    g_autofree char *url = g_strconcat(g_base, "/v1/login", NULL);
+    SoupMessage *m = soup_message_new(SOUP_METHOD_POST, url);
+    GBytes *bb = g_bytes_new(j->body, strlen(j->body));
+    soup_message_set_request_body_from_bytes(m, "application/json", bb);
+    g_bytes_unref(bb);
+    {
+        GBytes *rb = soup_session_send_and_read(s, m, NULL, NULL);
+        if (rb) g_bytes_unref(rb);
+    }
+    j->status = soup_message_get_status(m);
+    g_object_unref(m);
+    g_object_unref(s);
+    return NULL;
+}
+
 static void t_totp(void)
 {
     Acct a = {0};
@@ -692,6 +716,10 @@ static void t_totp(void)
     }
     CHECK_EQ_INT(r.status, 200);
     resp_free(&r);
+    r = post("/v1/totp/setup", "{}", a.token);
+    CHECK_EQ_INT(r.status, 409);
+    CHECK(jstr(r.obj, "secret") == NULL);
+    resp_free(&r);
     /* 无 code 登录 → totp_required（不计失败） */
     r = do_login(&a, NULL);
     CHECK_EQ_INT(r.status, 401);
@@ -711,9 +739,18 @@ static void t_totp(void)
     /* 下一步长 code（已在 ±1 容忍内且未用过）→ 200 */
     snprintf(code, sizeof code, "%06u",
              totp_sha1(sec, sn, now_ms() / 30000 + 1));
-    r = do_login(&a, code);
-    CHECK_EQ_INT(r.status, 200);
-    resp_free(&r);
+    {
+        g_autofree char *ak = b64e(a.auth_key, 32);
+        g_autofree char *body = g_strdup_printf(
+            "{\"email\":\"%s\",\"auth_key\":\"%s\",\"totp\":\"%s\","
+            "\"device\":{\"name\":\"parallel\",\"platform\":\"linux\"}}", a.email, ak, code);
+        LoginJob jobs[2] = {{body, 0}, {body, 0}};
+        GThread *one = g_thread_new("totp-one", storm_thread, &jobs[0]);
+        GThread *two = g_thread_new("totp-two", storm_thread, &jobs[1]);
+        g_thread_join(one); g_thread_join(two);
+        CHECK((jobs[0].status == 200 && jobs[1].status == 401) ||
+              (jobs[0].status == 401 && jobs[1].status == 200));
+    }
     /* 重放同 code → 拒绝（窗口内防重放） */
     r = do_login(&a, code);
     CHECK_EQ_INT(r.status, 401);
@@ -1252,30 +1289,6 @@ static void t_recovery_rotate(void)
 }
 
 /* ---- 有界 Argon2 池：并发认证不阻塞主循环；超队列上限 → 429 ---- */
-
-typedef struct {
-    char  *body;
-    guint  status;
-} LoginJob;
-
-static gpointer storm_thread(gpointer p)
-{
-    LoginJob *j = p;
-    SoupSession *s = soup_session_new();
-    g_autofree char *url = g_strconcat(g_base, "/v1/login", NULL);
-    SoupMessage *m = soup_message_new(SOUP_METHOD_POST, url);
-    GBytes *bb = g_bytes_new(j->body, strlen(j->body));
-    soup_message_set_request_body_from_bytes(m, "application/json", bb);
-    g_bytes_unref(bb);
-    {
-        GBytes *rb = soup_session_send_and_read(s, m, NULL, NULL);
-        if (rb) g_bytes_unref(rb);
-    }
-    j->status = soup_message_get_status(m);
-    g_object_unref(m);
-    g_object_unref(s);
-    return NULL;
-}
 
 static void t_hash_pool(void)
 {

@@ -564,6 +564,21 @@ static void login_done(HashJob *j)
 {
     LoginCtx *c = j->data;
     hb_srv *srv = j->srv;
+    /* Hashing runs outside the main loop. Re-read security state here so
+     * concurrent logins cannot reuse a TOTP step or a changed password. */
+    if (c->acct) {
+        HbAcct *current = NULL;
+        int found = hbd_acct_by_id(srv->db, c->acct->id, &current);
+        if (found != 0) {
+            if (found < 0) db_error(j->msg);
+            else hbu_error(j->msg, 401, "invalid_credentials", "invalid credentials", NULL);
+            goto out;
+        }
+        if (g_strcmp0(current->auth_hash, j->stored)) j->ok = false;
+        hbd_acct_free(c->acct);
+        c->acct = current;
+        if (acct_locked(srv, j->msg, current)) goto out;
+    }
     if (!c->acct || !j->ok) {
         /* 不区分账号是否存在 */
         if (c->acct && !auth_failed(srv, j->msg, c->acct)) goto out;
@@ -1147,7 +1162,12 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
         g_autofree char *b32 = NULL, *esc_email = NULL, *s = NULL;
         randombytes_buf(sec, sizeof sec);
         if (hbd_acct_by_id(srv->db, acct, &a) != 0) goto bad;
-        /* 存为待启用；已启用状态不变 */
+        if (a->totp_enabled) {
+            sodium_memzero(sec, sizeof sec);
+            hbu_error(msg, 409, "totp_enabled", "disable the current authenticator before setting up another", NULL);
+            goto out;
+        }
+        /* Only a disabled authenticator can acquire a new pending secret. */
         if (hbd_acct_set_totp(srv->db, acct, sec, true, a->totp_enabled, -1) != 0) { sodium_memzero(sec, sizeof sec); db_error(msg); goto out; }
         b32 = hbu_base32_encode(sec, sizeof sec);
         sodium_memzero(sec, sizeof sec);
