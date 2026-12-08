@@ -4,23 +4,36 @@ import XCTest
 @testable import Harbor
 
 final class TabCloseReleaseTests:XCTestCase {
+    private final class VisibleWindow:NSWindow {
+        override var isVisible:Bool { true }
+    }
     private func all(_ view:NSView)->[NSView] { [view]+view.subviews.flatMap(all) }
     private func fixture(_ body:(NSWindow,TabStrip,TermTab,TabCell)throws->Void) throws {
         let reduced=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=true
-        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
+        let window=VisibleWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false;window.alphaValue=0
         let root=NSView(frame:window.contentView!.bounds),strip=TabStrip(frame:NSRect(x:84,y:848,width:1250,height:52))
         window.contentView=root;root.addSubview(strip)
         let tab=TermTab(title:"Target",view:NSView()),peer=TermTab(title:"Peer",view:NSView())
         strip.tabs=[tab,peer];strip.selected=1;strip.displayMode = .never
-        window.orderBack(nil);root.layoutSubtreeIfNeeded()
+        root.layoutSubtreeIfNeeded()
         defer { window.close();ViewEntrance.devReduceMotion=reduced }
         let cell=try XCTUnwrap(all(strip).compactMap { $0 as? TabCell }.first { $0.accessibilityIdentifier()=="tab-"+tab.id.uuidString })
         try body(window,strip,tab,cell)
     }
     private func event(_ type:NSEvent.EventType,_ point:NSPoint,_ window:NSWindow)->NSEvent {
-        NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:1,windowNumber:window.windowNumber,
-            context:nil,eventNumber:17,clickCount:1,pressure:type == .leftMouseUp ? 0:1)!
+        TestMouseEvent(type:type,point:point,host:window)
+    }
+    private final class TestMouseEvent:NSEvent {
+        let eventType:NSEvent.EventType,point:NSPoint
+        weak var host:NSWindow?
+        init(type:NSEvent.EventType,point:NSPoint,host:NSWindow) { eventType=type;self.point=point;self.host=host;super.init() }
+        required init?(coder:NSCoder) { nil }
+        override var buttonNumber:Int { [.otherMouseDown,.otherMouseUp].contains(eventType) ? 2 : 0 }
+        override var type:NSEvent.EventType { eventType }
+        override var locationInWindow:NSPoint { point }
+        override var window:NSWindow? { host }
+        override var modifierFlags:NSEvent.ModifierFlags { [] }
     }
     private func closePoint(_ cell:TabCell)->NSPoint {
         let rect=TabItemLayout(rect:cell.bounds,hasDot:false,closable:true).close!
@@ -40,6 +53,44 @@ final class TabCloseReleaseTests:XCTestCase {
             cell.mouseUp(with:event(.leftMouseUp,point,window))
             XCTAssertEqual(closed,[0]);XCTAssertTrue(selected.isEmpty)
             cell.mouseUp(with:event(.leftMouseUp,point,window));XCTAssertEqual(closed,[0])
+        }
+    }
+    func testMiddleClickClosesTabBodyOnceWithoutSelectingOrDragging() throws {
+        try fixture { window,strip,_,cell in
+            var closed:[Int]=[],selected:[Int]=[]
+            strip.onClose={ closed.append($0) };strip.onSelect={ selected.append($0) }
+            let point=cell.convert(NSPoint(x:cell.bounds.midX,y:cell.bounds.midY),to:nil)
+            let down=event(.otherMouseDown,point,window),up=event(.otherMouseUp,point,window)
+            XCTAssertEqual(down.buttonNumber,2)
+            cell.otherMouseDown(with:down)
+            XCTAssertTrue(closed.isEmpty);XCTAssertTrue(selected.isEmpty)
+            XCTAssertNil(strip.terminalDragSource)
+            cell.otherMouseUp(with:up);cell.otherMouseUp(with:up)
+            XCTAssertEqual(closed,[0]);XCTAssertTrue(selected.isEmpty)
+        }
+    }
+    func testMiddleReleaseOutsideTabOrOnPinnedTabDoesNotClose() throws {
+        try fixture { window,strip,tab,cell in
+            var closed=0;strip.onClose={ _ in closed += 1 }
+            let point=cell.convert(NSPoint(x:cell.bounds.midX,y:cell.bounds.midY),to:nil)
+            cell.otherMouseDown(with:event(.otherMouseDown,point,window))
+            cell.otherMouseUp(with:event(.otherMouseUp,NSPoint(x:0,y:0),window))
+            XCTAssertEqual(closed,0)
+            tab.closable=false
+            cell.otherMouseDown(with:event(.otherMouseDown,point,window))
+            cell.otherMouseUp(with:event(.otherMouseUp,point,window))
+            XCTAssertEqual(closed,0)
+        }
+    }
+    func testMiddleClickCanCloseCollapsedTabAcrossMetadataRefresh() throws {
+        try fixture { window,strip,_,cell in
+            var closed:[Int]=[];strip.onClose={ closed.append($0) }
+            strip.displayMode = .always;strip.layoutSubtreeIfNeeded()
+            let point=cell.convert(NSPoint(x:cell.bounds.midX,y:cell.bounds.midY),to:nil)
+            cell.otherMouseDown(with:event(.otherMouseDown,point,window))
+            strip.reloadMetadata();strip.layoutSubtreeIfNeeded()
+            cell.otherMouseUp(with:event(.otherMouseUp,point,window))
+            XCTAssertEqual(closed,[0])
         }
     }
     func testDragOutCancelsWithoutReorderAndReenterCanClose() throws {
