@@ -1404,6 +1404,42 @@ static void t_lifecycle(void)
     acct_free(&a); acct_free(&a2);       /* ow 已在前述块释放 */
 }
 
+
+/* Device revocation must stop data flow on existing relay sockets. */
+static void t_revoke_relay(void)
+{
+    Acct owner = {0}, member = {0}, replacement = {0};
+    CHECK(do_register(&owner, "revoked-relay@x.y", 0xc7));
+    CHECK(do_login(&member, "revoked-relay@x.y", "viewer", 0xc7));
+    const char *sid = "ab123456-1234-1234-1234-123456789abc";
+    g_autofree char *body = g_strdup_printf("{\"share_id\":\"%s\",\"meta\":\"bmV0\"}", sid);
+    Resp r = post("/v1/shares", body, owner.token);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+    g_autofree char *op = g_strdup_printf("/v1/share/%s/ws?role=owner", sid);
+    g_autofree char *mp = g_strdup_printf("/v1/share/%s/ws?role=member", sid);
+    g_autofree char *gp = g_strdup_printf("/v1/share/%s/ws?role=guest", sid);
+    Ws *ow = ws_open(op, owner.token), *mw = ws_open(mp, member.token), *gw = ws_open(gp, NULL);
+    CHECK(ow->conn && mw->conn && gw->conn); pump(150);
+    g_autofree char *revoke = g_strdup_printf("/v1/devices/%s/revoke", member.device_id);
+    r = post(revoke, "{\"wipe\":false}", owner.token);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+    int64_t deadline = now_ms() + 1500;
+    while (!mw->closed && now_ms() < deadline) pump(10);
+    CHECK(mw->closed); CHECK(!ow->closed && !gw->closed);
+    ws_free(mw);
+    CHECK(do_login(&replacement, "revoked-relay@x.y", "replacement", 0xc7));
+    mw = ws_open(mp, replacement.token); CHECK(mw->conn != NULL); pump(100);
+    r = post("/v1/logout", "{}", owner.token);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+    deadline = now_ms() + 1500;
+    while ((!mw->closed || !gw->closed) && now_ms() < deadline) pump(10);
+    CHECK(mw->closed && gw->closed);
+    CHECK(ws_texts_has(mw, "\"owner_gone\""));
+    int ended = 0; CHECK(db_share(sid, NULL, NULL, &ended)); CHECK_EQ_INT(ended, 1);
+    ws_free(ow); ws_free(mw); ws_free(gw);
+    acct_free(&owner); acct_free(&member); acct_free(&replacement);
+}
+
 /* ============================ 6. 背压 ============================ */
 
 static void t_backpressure(void)
@@ -1791,6 +1827,7 @@ int main(int argc, char **argv)
     RUN(t_guest_expired);
     RUN(t_caps);
     RUN(t_lifecycle);
+    RUN(t_revoke_relay);
     RUN(t_backpressure);
     RUN(t_e2e);
 

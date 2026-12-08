@@ -1525,6 +1525,7 @@ void hb_ws_notify_revoked(hb_srv *srv, const char *device_id, bool wipe)
             g_timeout_add(300, ws_delayed_close, g_object_ref(c->conn));
         }
     }
+    relay_revoke_device(srv, device_id);
 }
 
 /* WS 升级前认证（early handler）：失败 → 401 常规响应（升级不继续）；

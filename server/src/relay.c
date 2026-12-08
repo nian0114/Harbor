@@ -45,6 +45,7 @@ struct SharePart {
     uint32_t                 id;         /* owner=1，其它自 2 递增 */
     int                      role;
     char                    *device;     /* member 设备名；guest "" */
+    char                    *device_id;  /* authenticated device, NULL for guests */
     bool                     pake_ok;    /* guest 已获 KEY 授权 */
     bool                     pake1_seen; /* 发过 PAKE1（兜底计数用） */
     int64_t                  last_pong;
@@ -245,6 +246,7 @@ static void part_free(SharePart *p)
         g_free(f->data);
         g_free(f);
     }
+    g_free(p->device_id);
     g_free(p->device);
     g_free(p);
 }
@@ -340,6 +342,30 @@ void relay_end_share(hb_srv *srv, const char *share_id, const char *reason)
             hbd_share_free(&sh);
         }
     }
+}
+
+/* Revoking a token must close already-upgraded relay connections too. */
+void relay_revoke_device(hb_srv *srv, const char *device)
+{
+    if (!srv->sh_rooms) return;
+    GPtrArray *rooms = g_ptr_array_new_with_free_func(g_free);
+    GPtrArray *connections = g_ptr_array_new_with_free_func(g_object_unref);
+    GHashTableIter iter; gpointer value;
+    g_hash_table_iter_init(&iter, srv->sh_rooms);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        ShareRoom *room = value;
+        if (!g_strcmp0(room->owner_device, device)) {
+            g_ptr_array_add(rooms, g_strdup(room->share_id));
+            continue;
+        }
+        for (guint i = 0; i < room->parts->len; i++) {
+            SharePart *part = g_ptr_array_index(room->parts, i);
+            if (!g_strcmp0(part->device_id, device)) g_ptr_array_add(connections, g_object_ref(part->conn));
+        }
+    }
+    for (guint i = 0; i < rooms->len; i++) relay_end_share(srv, g_ptr_array_index(rooms, i), "owner_gone");
+    for (guint i = 0; i < connections->len; i++) soup_websocket_connection_close(g_ptr_array_index(connections, i), 4001, "device revoked");
+    g_ptr_array_free(rooms, TRUE); g_ptr_array_free(connections, TRUE);
 }
 
 /* ============================ 路由 ============================ */
@@ -661,6 +687,7 @@ static void share_ws_connected(SoupServer *server, SoupServerMessage *msg,
     p->conn = g_object_ref(conn);
     p->sock = conn_socket(conn);
     p->role = role;
+    p->device_id = g_strdup(g_object_get_data(G_OBJECT(msg), "hb-dev"));
     p->last_pong = hbu_now_ms();
     g_queue_init(&p->outq);
     soup_websocket_connection_set_keepalive_interval(conn, SH_PING_S);
