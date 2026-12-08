@@ -64,8 +64,8 @@ final class SyncService {
 
     var isBusy: Bool { opCount > 0 || busy }
 
-    private init() {
-        let cfg = URLSessionConfiguration.ephemeral
+    init(configuration: URLSessionConfiguration = .ephemeral, resume: Bool = true) {
+        let cfg = configuration
         cfg.timeoutIntervalForRequest = Self.reqTimeout
         session = URLSession(configuration: cfg)
         let wcfg = URLSessionConfiguration.ephemeral
@@ -80,7 +80,7 @@ final class SyncService {
             [weak self] _ in
             self?.onStoreChanged()
         }
-        tryResume()
+        if resume { tryResume() }
     }
 
     // ================= 状态发射 =================
@@ -589,7 +589,7 @@ final class SyncService {
         let body = String(cString: o.body!)
         _ = memset_s(o.body!, strlen(o.body!), 0, strlen(o.body!))
         free(o.body!); o.body = nil
-        http(serverUrl ?? "", "POST", "/v1/recover/finish",
+        http(o.server.map { String(cString: $0) }, "POST", "/v1/recover/finish",
              body, authed: false) { [weak self, weak o] st, txt, obj in
             guard let self, let o else { return }
             if st == 200, let t = txt,
