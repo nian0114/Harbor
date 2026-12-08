@@ -1,4 +1,4 @@
-#include "srv.h"
+#include "manage.h"
 
 #include <string.h>
 
@@ -47,8 +47,7 @@ static const char *SCHEMA =
     " guest_expires INTEGER NOT NULL,"
     " ended INTEGER NOT NULL DEFAULT 0, ended_reason TEXT,"
     " pake_fails INTEGER NOT NULL DEFAULT 0,"
-    " locked INTEGER NOT NULL DEFAULT 0);"
-    "PRAGMA user_version=1;";
+    " locked INTEGER NOT NULL DEFAULT 0);";
 
 sqlite3 *hbd_open(const char *dir, GError **err)
 {
@@ -67,6 +66,7 @@ sqlite3 *hbd_open(const char *dir, GError **err)
         sqlite3_close(db);
         return NULL;
     }
+    if (!hbm_migrate(db, err)) { sqlite3_close(db); return NULL; }
     return db;
 }
 
@@ -84,7 +84,7 @@ int hbd_acct_by_email(sqlite3 *db, const char *email, HbAcct **out)
     sqlite3_stmt *st = prep(
         db, "SELECT id,email,auth_hash,kdf_salt,kdf_ops,kdf_mem,wrapped_vk_pw,"
             "rc_hash,wrapped_vk_rc,totp_secret,totp_enabled,totp_last_step,"
-            "fail_count,locked_until,created FROM accounts WHERE email=?");
+            "fail_count,locked_until,created,disabled FROM accounts WHERE email=?");
     HbAcct *a;
     int rc;
     sqlite3_bind_text(st, 1, email, -1, SQLITE_TRANSIENT);
@@ -111,6 +111,7 @@ int hbd_acct_by_email(sqlite3 *db, const char *email, HbAcct **out)
     a->fail_count = sqlite3_column_int(st, 12);
     a->locked_until = sqlite3_column_int64(st, 13);
     a->created = sqlite3_column_int64(st, 14);
+    a->disabled = sqlite3_column_int(st, 15) != 0;
     rc = sqlite3_step(st);
     sqlite3_finalize(st);
     *out = a;
@@ -123,7 +124,7 @@ int hbd_acct_by_id(sqlite3 *db, const char *id, HbAcct **out)
     sqlite3_stmt *st = prep(
         db, "SELECT id,email,auth_hash,kdf_salt,kdf_ops,kdf_mem,wrapped_vk_pw,"
             "rc_hash,wrapped_vk_rc,totp_secret,totp_enabled,totp_last_step,"
-            "fail_count,locked_until,created FROM accounts WHERE id=?");
+            "fail_count,locked_until,created,disabled FROM accounts WHERE id=?");
     HbAcct *a;
     sqlite3_bind_text(st, 1, id, -1, SQLITE_TRANSIENT);
     int rc = sqlite3_step(st);
@@ -150,6 +151,7 @@ int hbd_acct_by_id(sqlite3 *db, const char *id, HbAcct **out)
     a->fail_count = sqlite3_column_int(st, 12);
     a->locked_until = sqlite3_column_int64(st, 13);
     a->created = sqlite3_column_int64(st, 14);
+    a->disabled = sqlite3_column_int(st, 15) != 0;
     sqlite3_finalize(st);
     *out = a;
     return 0;
@@ -359,16 +361,17 @@ int hbd_device_touch(sqlite3 *db, const char *id, int64_t now_ms)
 /* ============================ tokens ============================ */
 
 int hbd_token_add(sqlite3 *db, const char *hash, const char *device,
-                  const char *acct)
+                  const char *acct, int64_t expires)
 {
     sqlite3_stmt *st = prep(
-        db, "INSERT INTO tokens(hash,device_id,account_id,created)"
-            " VALUES(?,?,?,?)");
+        db, "INSERT INTO tokens(hash,device_id,account_id,created,expires)"
+            " VALUES(?,?,?,?,?)");
     int rc;
     sqlite3_bind_text(st, 1, hash, -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(st, 2, device, -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(st, 3, acct, -1, SQLITE_TRANSIENT);
     sqlite3_bind_int64(st, 4, hbu_now_ms());
+    sqlite3_bind_int64(st, 5, expires);
     rc = sqlite3_step(st);
     sqlite3_finalize(st);
     return rc == SQLITE_DONE ? 0 : -1;
@@ -378,9 +381,10 @@ int hbd_token_lookup(sqlite3 *db, const char *hash, char **device_out,
                      char **acct_out)
 {
     sqlite3_stmt *st = prep(
-        db, "SELECT device_id,account_id FROM tokens WHERE hash=?");
+        db, "SELECT device_id,account_id FROM tokens WHERE hash=? AND (expires=0 OR expires>?)");
     int found = HB_SRV_NOT_FOUND;
     sqlite3_bind_text(st, 1, hash, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st, 2, hbu_now_ms());
     int rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *device_out = g_strdup((const char *)sqlite3_column_text(st, 0));

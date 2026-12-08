@@ -24,3 +24,15 @@ if get_option('core')
     )
     test('share-relay', test_server_share, timeout: 300)
 endif
+
+node = find_program('node', required: false)
+if node.found()
+    test('server-accounts', python3, args: [files('test_accounts.py'), harbor_server.full_path()], timeout: 180)
+    crypto_args = [files('test_web_crypto.js')]
+    if get_option('core')
+        interop = executable('web_crypto_interop', 'web_crypto_interop.c',
+            dependencies: [harbor_core_dep, jsonglib_dep, gio_dep, glib_dep, srv_sodium_dep])
+        crypto_args += [interop]
+    endif
+    test('web-crypto', node, args: crypto_args, timeout: 120)
+endif

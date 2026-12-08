@@ -49,7 +49,7 @@ macOS G7 实现：断线保留当前终端及滚动历史，每个 SSH 标签将
 
 **In scope（V1.0）**：FR-01 ~ FR-13、FR-15、FR-16、FR-17（Android 交互规范）。
 **P2 / V1.1**：FR-14 串口、Windows 桌面端（C core 已复用）、团队共享凭据库、会话录制回放、SFTP 断点续传增强。
-**Out of scope**：Telnet、FTP（非 SFTP）、插件市场、Web 端。
+**Out of scope**：Telnet、FTP（非 SFTP）、插件市场、完整 Web 终端客户端（服务端 Web 管理台和账号自助页面除外）。
 
 ---
 

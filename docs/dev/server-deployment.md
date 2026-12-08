@@ -126,11 +126,43 @@ certificate. Keep those files valid and mounted for fallback.
 Uploaded keys and the initial administrator password live under the data volume's
 mode 0700 `admin/` directory, with mode 0600 files. Back up this directory along
 with the database and server.secret. No read-write TLS bind mount is needed.
-For password reset, stop only the dedicated Harbor service, remove
-`admin/admin.password` from its data volume, and restart. Do not remove the data
-volume or `admin/tls.json` when resetting the password.
+Normal administrator password changes and optional 2FA setup are available under
+“管理员安全”. The password file contains only the initial bootstrap credential;
+after a password change it is not the active credential. Save the 10 one-time
+backup codes when enabling 2FA. For offline recovery after losing both factor
+and backup codes, stop the dedicated service, delete only the `admin_security`
+row in SQLite `server_settings` and `admin/admin.password`, then restart. Do not
+remove the data volume or `admin/tls.json`.
 
 The base HTTP Compose setup is suitable for the sync API behind a local TLS
 proxy; the native management API requires the HTTPS Compose override. Forwarded
 headers alone do not enable management over HTTP. Protocol details are in
 `docs/api/admin-protocol.md`.
+
+
+## User accounts and security
+
+The public self-service page is `https://10.10.21.61:8787/account/`, also linked
+from the administrator login page. Users register there or in the native app;
+both use the same encrypted account. The page supports 24-word recovery,
+password changes, recovery-word rotation, optional TOTP and device revocation.
+Password/recovery cryptography runs locally in the browser using bundled assets.
+No SMTP server is configured: email identifies the account; recovery uses the
+24 words. A missing recovery code cannot be replaced by an administrator reset
+that preserves inaccessible encrypted data.
+
+The administrator “账号管理” tab controls registrations, account suspension and
+device access, shows ciphertext usage, and offers explicit permanent deletion.
+“操作审计” records management actions. Normal users have no management access.
+2FA is opt-in for users and separately for the administrator. Administrator
+sensitive operations accept recent verification for 5 minutes; use “锁定敏感操作”
+to require fresh proof immediately. Keep backup codes offline.
+
+This release migrates the server database from version 1 to version 2, adding
+account suspension, expiring web tokens, settings and audit records. Back up the
+entire data volume while the dedicated service is stopped before upgrading.
+Do not use an older server binary against a database whose new security policies
+are in use: an older binary does not enforce those policies. A rollback should
+restore the pre-upgrade backup and the corresponding previous image together.
+The container still runs as UID 10001 with a read-only root filesystem; no new
+public port, mail relay or external cryptography CDN is required.

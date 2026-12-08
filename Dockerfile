@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM docker.io/library/debian:trixie-slim AS build-base
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential meson ninja-build pkgconf python3 \
+    build-essential meson ninja-build pkgconf python3 nodejs \
     libsoup-3.0-dev libjson-glib-dev libsodium-dev libsqlite3-dev libssl-dev openssl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
@@ -16,15 +16,15 @@ COPY . .
 RUN meson setup /build -Dlinux=false -Dcore=true -Dserver=true -Dtests=true \
     -Dbuildtype=debugoptimized -Db_ndebug=false \
     && ninja -C /build server/harbor-server server/tests/test_server \
-       server/tests/test_server_e2e server/tests/test_server_share \
-    && meson test -C /build --no-rebuild --print-errorlogs server server-admin server-e2e share-relay
+       server/tests/test_server_e2e server/tests/test_server_share server/tests/web_crypto_interop \
+    && meson test -C /build --no-rebuild --print-errorlogs server server-admin server-accounts web-crypto server-e2e share-relay
 
 FROM build-base AS build
 COPY . .
 RUN meson setup /build -Dlinux=false -Dcore=false -Dserver=true -Dtests=true \
     -Dbuildtype=release -Db_ndebug=true \
     && meson compile -C /build \
-    && meson test -C /build --no-rebuild --print-errorlogs server server-admin \
+    && meson test -C /build --no-rebuild --print-errorlogs server server-admin server-accounts web-crypto \
     && install -D /build/server/harbor-server /out/harbor-server
 
 FROM docker.io/library/debian:trixie-slim AS runtime
@@ -35,6 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && useradd --uid 10001 --gid harbor --no-create-home --home-dir /var/lib/harbor-server harbor \
     && install -d -o harbor -g harbor -m 0700 /var/lib/harbor-server
 COPY --from=build /out/harbor-server /usr/local/bin/harbor-server
+COPY server/web/vendor/*.LICENSE server/web/vendor/sources.json /usr/share/licenses/harbor-server/
 USER 10001:10001
 WORKDIR /var/lib/harbor-server
 ENV G_TLS_GNUTLS_PRIORITY="NORMAL:-VERS-ALL:+VERS-TLS1.3"

@@ -1,11 +1,14 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let csrf = '', busy = false, state = null;
+let csrf = '', busy = false, state = null, messageTimer;
 const errorText = {
   unauthorized: '管理员密码不正确，或登录已过期。', https_required: '请通过 HTTPS 地址打开管理台。',
   rate_limited: '登录尝试过多，请稍后再试。', forbidden: '请求校验失败，请刷新页面后重试。',
   invalid_bootstrap: '部署证书已过期或尚未生效，当前证书保持不变。请先更新服务器挂载的部署证书并重启服务。',
   storage_error: '证书未能保存，当前证书保持不变。请检查服务器存储空间和目录权限。',
+  totp_required: '请填写认证器验证码或一次性备用码。', totp_invalid: '验证码无效、过期或已使用，请使用下一组验证码或尚未使用的备用码。',
+  invalid_credentials: '当前管理员密码不正确。', security_changed: '安全设置已变化，请刷新后重试。',
+  confirmation_required: '请准确输入账号的完整邮箱。',
   too_large: '文件过大：单个文件最多 96 KiB，请上传 PEM 证书和私钥。'
 };
 const certErrors = {
@@ -18,12 +21,14 @@ const certErrors = {
   'enter an HTTPS origin, for example https://harbor.example.com:8787': '请填写完整的 HTTPS 访问地址，不包含路径、用户名或查询参数。'
 };
 function message(text, isError = false, url = null) {
-  const box = $('message'); box.replaceChildren(document.createTextNode(text));
+  const box = $('message'); clearTimeout(messageTimer); box.replaceChildren(document.createTextNode(text));
   box.className = 'message' + (isError ? ' error' : ''); box.hidden = false;
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'message-close'; close.setAttribute('aria-label','关闭提示'); close.textContent = '×'; close.addEventListener('click', () => box.hidden = true); box.append(close);
+  if (!isError) messageTimer = setTimeout(() => box.hidden = true, 6000);
   if (url) { const a = document.createElement('a'); a.href = new URL('/admin/', url).href; a.textContent = '打开管理台 ↗'; box.append(a); }
 }
-function showLogin() { csrf = ''; state = null; $('login-panel').hidden = false; $('dashboard').hidden = true; $('logout').hidden = true; }
-async function api(path, data) {
+function showLogin() { csrf = ''; state = null; $('login-panel').hidden = false; $('dashboard').hidden = true; $('logout').hidden = true; document.dispatchEvent(new Event('harbor-admin-logout')); }
+async function api(path, data, retry = true) {
   if (location.protocol !== 'https:') throw new Error(errorText.https_required);
   const options = {credentials: 'same-origin', cache: 'no-store', headers: {}};
   if (data !== undefined) { options.method = 'POST'; options.headers['Content-Type'] = 'application/json'; options.headers['X-Harbor-CSRF'] = csrf; options.body = JSON.stringify(data); }
@@ -32,8 +37,12 @@ async function api(path, data) {
   catch { throw new Error('暂时无法连接服务。如果刚更换证书，请用证书对应的地址重新打开管理台，并检查浏览器的证书信任。'); }
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401 && path !== 'login') showLogin();
-    throw new Error(certErrors[result.message] || errorText[result.error] || '操作失败，请稍后重试。');
+    if (result.error === 'step_up_required' && retry && globalThis.HarborAdmin?.stepUp) {
+      await globalThis.HarborAdmin.stepUp(); return api(path, data, false);
+    }
+    if (result.error === 'unauthorized' && path !== 'login') showLogin();
+    const err = new Error(certErrors[result.message] || errorText[result.error] || '操作失败，请稍后重试。');
+    err.code = result.error; throw err;
   }
   return result;
 }
@@ -55,6 +64,7 @@ function renderState(value) {
   badge.textContent = c ? (c.days_remaining < 0 ? '已过期' : `剩余 ${c.days_remaining} 天`) : '未配置';
   badge.className = 'badge' + (!c ? ' neutral' : c.days_remaining < 0 ? ' expired' : c.days_remaining < 30 ? ' expiring' : '');
   $('reset').hidden = !state.uploaded; $('upload-submit').disabled = !state.can_replace;
+  document.dispatchEvent(new CustomEvent('harbor-admin-state', {detail: state}));
 }
 async function confirmAction(title, copy) {
   const d = $('confirm-dialog'); $('confirm-title').textContent = title; $('confirm-copy').textContent = copy;
@@ -71,7 +81,7 @@ $('login-form').addEventListener('submit', event => {
   event.preventDefault();
   withBusy($('login-submit'), '正在登录…', async () => {
     const password = $('password').value;
-    try { await api('login', {password}); } finally { $('password').value = ''; }
+    try { await api('login', {password, code: $('admin-login-code').value.trim()}); } finally { $('password').value = ''; $('admin-login-code').value = ''; }
     $('message').hidden = true; await refresh();
   });
 });
@@ -104,3 +114,5 @@ if (location.protocol !== 'https:') {
 } else {
   refresh().catch(e => { showLogin(); if (!e.message.includes('登录已过期')) message(e.message, true); });
 }
+
+globalThis.HarborAdmin = {api, refresh, message, withBusy};

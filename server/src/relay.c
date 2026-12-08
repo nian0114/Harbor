@@ -368,6 +368,21 @@ void relay_revoke_device(hb_srv *srv, const char *device)
     g_ptr_array_free(rooms, TRUE); g_ptr_array_free(connections, TRUE);
 }
 
+/* Administrative account revocation also ends already upgraded relay rooms. */
+void relay_revoke_account(hb_srv *srv, const char *account)
+{
+    if (!srv->sh_rooms) return;
+    GPtrArray *ids = g_ptr_array_new_with_free_func(g_free);
+    GHashTableIter iter; gpointer value;
+    g_hash_table_iter_init(&iter, srv->sh_rooms);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        ShareRoom *room = value;
+        if (!g_strcmp0(room->account_id, account)) g_ptr_array_add(ids, g_strdup(room->share_id));
+    }
+    for (guint i = 0; i < ids->len; i++) relay_end_share(srv, g_ptr_array_index(ids, i), "owner_gone");
+    g_ptr_array_free(ids, TRUE);
+}
+
 /* ============================ 路由 ============================ */
 
 /* guest 未 pake_ok：只能收 0x21 PAKE2 与 0x23 KEY（无 0x01–0x05）。 */

@@ -69,6 +69,7 @@ typedef struct {
     uint8_t totp_secret[20];
     bool    totp_pending;  /* totp_secret 列是否有待启用的 secret */
     bool    totp_enabled;
+    bool    disabled;
     int64_t totp_last_step;
     int     fail_count;
     int64_t locked_until;  /* ms */
@@ -117,7 +118,7 @@ int    hbd_device_touch(sqlite3 *db, const char *id, int64_t now_ms);
 /* token：仅存 SHA256 hex；吊销设备的 token 行保留（墓碑）以便回
  * device_revoked。 */
 int  hbd_token_add(sqlite3 *db, const char *hash, const char *device,
-                   const char *acct);
+                   const char *acct, int64_t expires);
 /* 命中 → 0 且输出 device/acct；未命中 → 1；数据库错误 → -2。 */
 int  hbd_token_lookup(sqlite3 *db, const char *hash, char **device_out,
                       char **acct_out);
@@ -241,5 +242,6 @@ void h_shares(hb_srv *srv, SoupServerMessage *msg, const char *path,
 void relay_attach(hb_srv *srv);
 void relay_end_share(hb_srv *srv, const char *share_id, const char *reason);
 void relay_revoke_device(hb_srv *srv, const char *device);
+void relay_revoke_account(hb_srv *srv, const char *account);
 
 #endif
