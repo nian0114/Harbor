@@ -127,7 +127,7 @@ MAC.update({
 
 MAC.update({
     8: ("seed-hosts", "click hosts-sort", "wait-native-menu", "menu-pick 按协议"),
-    45: (*SSH_LOG, "save-latest-log", "ui-ax-press id=logs-sort", "click logs-saved"),
+    45: (*SSH_LOG, "remember-latest-log", "ui-ax-press id=logs-sort"),
     82: ("click hosts-import", "wait-native-menu"),
     109: section(1, "click kc-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
     110: section(3, "click snip-menu", "wait-view VMenuItem", "ui-click id=vmenu-item-1", "wait-open-panel"),
@@ -553,12 +553,11 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
             dev('select-sidebar 1')
         elif command == "seed-forward":
             variables['forward'] = dev("fwd-add dynamic 127.0.0.1 0 - 0 -").strip()
-        elif command == "save-latest-log":
+        elif command == "remember-latest-log":
             rows = json.loads(dev('logs-state'))
             if not rows:
-                raise RuntimeError('Expected a real connection log before Saved filtering')
-            variables['saved_log'] = rows[0]['id']
-            dev('logs-saved ' + str(rows[0]['id']))
+                raise RuntimeError('Expected a real connection log before filtering')
+            variables['latest_log'] = rows[0]['id']
         elif command == "filter-ui":
             (data / 'left/z-other.txt').write_text('filter fixture\n')
             dev('sftp-op 0 refresh')
@@ -1491,12 +1490,11 @@ def verify_mac_tool_pages(n, dev, data, variables):
     if section==5 and n==45:
         dev('dialog-fill logs-search  成功 ')
         rows=json.loads(dev('logs-state'))
-        if not any(row['id']==variables['saved_log'] for row in rows):
+        if not any(row['id']==variables['latest_log'] for row in rows):
             raise RuntimeError('Visible success search lost the real completed SSH result')
         sample('real-success-search')
         # A new attempt against the existing loopback server uses a deliberately
         # unsupported authentication method. The resulting failure is real.
-        dev('ui-click id=logs-saved')
         rejected=re.search(r'\bid=(\S+)',dev('mkobj host|name=Rejected authentication fixture|proto=ssh|address=127.0.0.1|port='+str(variables['ssh_port'])+'#i|user='+variables['ssh_server'].user+'|auth=password'))[1]
         dev('setsecret '+rejected+'|password|capture-only-rejected-password')
         dev('connect '+rejected)
@@ -4147,14 +4145,16 @@ def _verify_mac_behavior(n, dev, data, variables):
     if n == 45:
         import csv
         rows = json.loads(dev('logs-state'))
-        if len(rows) != 1 or rows[0]['id'] != variables['saved_log'] or rows[0]['result'] != 'ok' or rows[0]['dur'] < 0 or not rows[0]['saved']:
-            raise RuntimeError('Saved logs did not preserve the actual completed SSH outcome: ' + str(rows))
-        output = data / 'saved-logs.csv'
+        if len(rows) != 1 or rows[0]['id'] != variables['latest_log'] or rows[0]['result'] != 'ok' or rows[0]['dur'] < 0:
+            raise RuntimeError('Logs did not preserve the actual completed SSH outcome: ' + str(rows))
+        output = data / 'connection-logs.csv'
         dev('logs-export csv ' + str(output))
         exported = list(csv.DictReader(output.read_text(encoding='utf-8-sig').splitlines()))
-        if not any(row['Protocol'] == 'SSH' and row['Result'] == 'ok' and row['Saved'] == 'yes' for row in exported):
-            raise RuntimeError('CSV export changed the saved SSH result: ' + str(exported))
-        return {'real_ssh_normal_exit_and_saved_filter': 'passed', 'saved_csv_preserves_outcome': 'passed'}
+        if any('Saved' in item for item in exported):
+            raise RuntimeError('CSV still contains removed Saved column')
+        if not any(row['Protocol'] == 'SSH' and row['Result'] == 'ok' for row in exported):
+            raise RuntimeError('CSV export changed the SSH result: ' + str(exported))
+        return {'real_ssh_normal_exit_and_filter': 'passed', 'csv_preserves_outcome_without_bookmark': 'passed'}
     if n == 127:
         import csv
         def logs():
@@ -4176,9 +4176,8 @@ def _verify_mac_behavior(n, dev, data, variables):
         desktop = next(item for item in initial if item['proto'] == 'RDP/Tunnel')
         if desktop['result'] != 'ok' or desktop['dur'] != -1:
             raise RuntimeError('Connected RDP was not successful and ongoing: ' + str(desktop))
-        dev('logs-saved ' + str(desktop['id']))
         close_tab(2)
-        wait_row(desktop['id'], lambda item: item and item['result'] == 'ok' and item['dur'] >= 0 and item['saved'])
+        wait_row(desktop['id'], lambda item: item and item['result'] == 'ok' and item['dur'] >= 0)
         # The actual SFTP carrier follows the same connected and closed lifecycle.
         dev('tab-sel 1')
         dev('sftp-pick 0 ' + variables['ssh_host'])
@@ -4242,14 +4241,16 @@ def _verify_mac_behavior(n, dev, data, variables):
         output = data / 'connection-logs.json'
         dev('logs-export json ' + str(output))
         exported = json.loads(output.read_text())
-        if not any(item['proto'] == 'RDP/Tunnel' and item['result'] == 'ok' and item['saved'] for item in exported):
-            raise RuntimeError('Export changed saved desktop result')
+        if any('saved' in item for item in exported):
+            raise RuntimeError('Export still contains removed Saved field')
+        if not any(item['proto'] == 'RDP/Tunnel' and item['result'] == 'ok' for item in exported):
+            raise RuntimeError('Export changed desktop result')
         return {'rdp_connected_success_ongoing_then_normal_close': 'passed',
                 'sftp_connected_success_ongoing_then_normal_close': 'passed',
                 'vnc_disconnect_and_retry_preserve_failure': 'passed',
                 'ssh_transport_loss_and_retry_preserve_failure': 'passed',
                 'drawer_latest_real_connection_by_host_id': 'passed',
-                'saved_json_preserves_desktop_outcome': 'passed'}
+                'json_preserves_desktop_outcome_without_bookmark': 'passed'}
     if n == 67:
         import shlex
         hosts = {row['id']: row for row in json.loads(dev('hosts'))}

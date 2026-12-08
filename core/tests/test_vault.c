@@ -468,7 +468,8 @@ static void test_logs(void)
     CHECK_EQ_INT(hb_vault_log_export_csv(v, &csv), HB_OK);
     CHECK((unsigned char)csv[0] == 0xef && (unsigned char)csv[1] == 0xbb &&
           (unsigned char)csv[2] == 0xbf);
-    CHECK(strstr(csv, "Date,User,Host,Protocol,Result,Reason,Duration,Saved") != NULL);
+    CHECK(strstr(csv, "Date,User,Host,Protocol,Result,Reason,Duration") != NULL);
+    CHECK(strstr(csv, "Saved") == NULL);
     CHECK(strstr(csv, "\"db,prod\"") != NULL);        /* 逗号字段被引号包裹 */
     CHECK(strstr(csv, "\"bad \"\"password\"\"\"") != NULL); /* 引号双写 */
     CHECK(strstr(csv, "\"timeout\"") != NULL);
@@ -479,6 +480,7 @@ static void test_logs(void)
         cJSON *a = cJSON_Parse(js);
         CHECK(cJSON_IsArray(a));
         CHECK_EQ_INT(cJSON_GetArraySize(a), 2);
+        CHECK(cJSON_GetObjectItem(cJSON_GetArrayItem(a, 0), "saved") == NULL);
         cJSON_Delete(a);
     }
 

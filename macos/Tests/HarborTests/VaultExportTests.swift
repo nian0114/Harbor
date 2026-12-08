@@ -57,10 +57,12 @@ final class VaultExportTests: XCTestCase {
         let csv = try VaultExport(vault: vault, kind: .logsCSV)
         let json = try VaultExport(vault: vault, kind: .logsJSON)
         XCTAssertEqual(csv.count, 2); XCTAssertEqual(json.count, 2)
-        XCTAssertTrue(csv.text.hasPrefix("\u{feff}Date,User,Host,Protocol,Result,Reason,Duration,Saved\r\n"))
+        XCTAssertTrue(csv.text.hasPrefix("\u{feff}Date,User,Host,Protocol,Result,Reason,Duration\r\n"))
         XCTAssertTrue(csv.text.contains("\"first\nsecond,\"\"quoted\"\"\""))
         let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.text.utf8)) as? [[String: Any]])
         XCTAssertEqual(rows.count, csv.count)
+        XCTAssertFalse(csv.text.components(separatedBy: "\r\n")[0].contains("Saved"))
+        XCTAssertTrue(rows.allSatisfy { $0["saved"] == nil })
         XCTAssertTrue(rows.contains { $0["reason"] as? String == "first\nsecond,\"quoted\"" })
     }
     func testSnippetExchangeRetainsRunScopeAndEscapedBody() throws {

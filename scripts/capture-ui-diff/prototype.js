@@ -143,7 +143,7 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     42: () => { section("snippets"); A.filt("snip", snippetState === 'default' ? "" : "Docker"); },
     43: () => { section("snippets"); snippetState === 'new' ? A.newSnippetModal() : A.editSnippet("s1"); },
     44: () => { section("known"); A.importKnown(); },
-    45: () => { section("logs"); A.logSort(); A.logSaved(0); },
+    45: () => { section("logs"); A.logSort(); },
     46: () => { section("logs"); A.exportLogs(); },
     47: sftp,
     48: async () => { sftp(); A.sftpPick("left", "h2"); await advance(550); },

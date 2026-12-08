@@ -1806,10 +1806,10 @@ hb_err hb_vault_log_export_csv(hb_vault *v, char **out)
     *out = NULL;
     if ((e = sb_init(&b, 4096)) != HB_OK)
         return e;
-    sb_addstr(&b, "\xef\xbb\xbf" "Date,User,Host,Protocol,Result,Reason,Duration,Saved\r\n");
+    sb_addstr(&b, "\xef\xbb\xbf" "Date,User,Host,Protocol,Result,Reason,Duration\r\n");
 
     if (sqlite3_prepare_v2(v->db,
-            "SELECT ts,user,host,proto,result,reason,duration_s,saved"
+            "SELECT ts,user,host,proto,result,reason,duration_s"
             " FROM logs ORDER BY ts ASC, id ASC",
             -1, &st, NULL) != SQLITE_OK) {
         free(b.p);
@@ -1828,9 +1828,7 @@ hb_err hb_vault_log_export_csv(hb_vault *v, char **out)
             s = (const char *)sqlite3_column_text(st, col);
             sb_add_quoted(&b, s);
         }
-        sb_printf(&b, ",%lld,%s\r\n",
-                  (long long)sqlite3_column_int64(st, 6),
-                  sqlite3_column_int(st, 7) ? "yes" : "no");
+        sb_printf(&b, ",%lld\r\n", (long long)sqlite3_column_int64(st, 6));
     }
     sqlite3_finalize(st);
     if (step != SQLITE_DONE) {
@@ -1852,7 +1850,7 @@ hb_err hb_vault_log_export_json(hb_vault *v, char **out)
     if (!arr)
         return HB_ERR_NOMEM;
     if (sqlite3_prepare_v2(v->db,
-            "SELECT id,ts,user,host,host_id,proto,result,reason,duration_s,saved"
+            "SELECT id,ts,user,host,host_id,proto,result,reason,duration_s"
             " FROM logs ORDER BY ts ASC, id ASC",
             -1, &st, NULL) != SQLITE_OK) {
         cJSON_Delete(arr);
@@ -1872,7 +1870,6 @@ hb_err hb_vault_log_export_json(hb_vault *v, char **out)
                 cJSON_AddStringToObject(o, cols[i], s);
         }
         cJSON_AddNumberToObject(o, "duration_s", (double)sqlite3_column_int64(st, 8));
-        cJSON_AddBoolToObject(o, "saved", sqlite3_column_int(st, 9));
         cJSON_AddItemToArray(arr, o);
     }
     sqlite3_finalize(st);

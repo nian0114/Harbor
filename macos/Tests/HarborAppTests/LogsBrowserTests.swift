@@ -1,0 +1,59 @@
+import AppKit
+import SQLite3
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class LogsBrowserTests: XCTestCase {
+    private func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+
+    func testSixColumnsKeepAllLegacyRecordsAndFilterWithoutBookmarks() throws {
+        _ = NSApplication.shared
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["HARBOR_DATA_DIR"] != nil && env["HARBOR_DEK_FILE"] == "1",
+                          "Requires an isolated test Vault")
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(Vault.shared.dataDir.appendingPathComponent("vault.db").path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        func sql(_ statement: String) {
+            XCTAssertEqual(sqlite3_exec(db, statement, nil, nil, nil), SQLITE_OK)
+        }
+        let prefix = "logs-six-columns-" + UUID().uuidString
+        sql("INSERT INTO logs(ts,host,user,proto,result,saved) VALUES(1,'\(prefix)-old','fixture','SSH','ok',1),(2,'\(prefix)-new','fixture','RDP','auth_failed',0)")
+        defer { sql("DELETE FROM logs WHERE host LIKE '\(prefix)%'") }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 848),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let page = LogsPage(frame: window.contentView!.bounds); window.contentView = page
+        let table = try XCTUnwrap(views(page).compactMap { $0 as? NSTableView }.first)
+        let search = try XCTUnwrap(views(page).first { $0.accessibilityIdentifier() == "logs-search" } as? NSTextField)
+        func filter(_ text: String) {
+            search.stringValue = text
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+        }
+        func hosts() throws -> [String] {
+            let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(page.devState.utf8)) as? [[String: Any]])
+            XCTAssertTrue(rows.allSatisfy { $0["saved"] == nil })
+            return rows.compactMap { $0["host"] as? String }
+        }
+        filter(prefix)
+        XCTAssertEqual(table.tableColumns.map { $0.identifier.rawValue }, ["date", "user", "host", "proto", "result", "dur"])
+        XCTAssertEqual(try hosts(), [prefix+"-new", prefix+"-old"])
+        XCTAssertFalse(views(page).contains { ["logs-saved", "log-saved"].contains($0.accessibilityIdentifier() ?? "") })
+        for width: CGFloat in [1200, 600, 1200] {
+            window.setContentSize(NSSize(width: width, height: 848))
+            for _ in 0..<5 { page.needsLayout = true; page.layoutSubtreeIfNeeded() }
+            XCTAssertEqual(page.numberOfRows(in: table), 2)
+            XCTAssertTrue(table.tableColumns.allSatisfy { $0.width >= 0 })
+            XCTAssertEqual(search.stringValue, prefix)
+        }
+        let header = try XCTUnwrap(table.headerView)
+        XCTAssertTrue(header.accessibilityPerformPress())
+        XCTAssertEqual(try hosts(), [prefix+"-old", prefix+"-new"])
+        XCTAssertTrue(header.accessibilityPerformPress())
+        XCTAssertEqual(try hosts(), [prefix+"-new", prefix+"-old"])
+        filter(prefix+"-old"); XCTAssertEqual(try hosts(), [prefix+"-old"])
+        filter(prefix+"-new"); XCTAssertEqual(try hosts(), [prefix+"-new"])
+        filter(prefix+"-missing"); XCTAssertEqual(page.numberOfRows(in: table), 0)
+    }
+}

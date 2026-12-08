@@ -25,6 +25,7 @@ public enum Icons {
         "trash": "<path d=\"M4.5 7h15M9.5 7V4h5v3M6.5 7l1 13.5h9l1-13.5M10.2 11v6M13.8 11v6\"/>",
         "wand": "<path d=\"M4.5 19.5 15 9M15.5 3.5v4M13.5 5.5h4M19 11.5v3M17.5 13h3\"/>",
         "copy": "<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5\"/>",
+        "download": "<path d=\"M12 4.5v11m0 0-4-4m4 4 4-4M4.5 19h15\"/>",
         "bookmark": "<path d=\"M6.5 3.5h11V20.5l-5.5-3.8-5.5 3.8V3.5z\"/>",
         "clock": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5v4.5l3 1.8\"/>",
         "broadcast": "<circle cx=\"12\" cy=\"12\" r=\"2\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4\"/>",

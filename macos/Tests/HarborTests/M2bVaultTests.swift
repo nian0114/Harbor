@@ -107,7 +107,7 @@ final class M2bVaultTests: XCTestCase {
         let b = [UInt8](csv.utf8)
         XCTAssertEqual(Array(b.prefix(3)), [0xEF, 0xBB, 0xBF])
         XCTAssertTrue(csv.contains(
-            "Date,User,Host,Protocol,Result,Reason,Duration,Saved"))
+            "Date,User,Host,Protocol,Result,Reason,Duration"))
         XCTAssertTrue(csv.contains("\"db,prod\""))
         XCTAssertTrue(csv.contains("\"u\"\"q\""))
         XCTAssertTrue(csv.contains("管理员"))

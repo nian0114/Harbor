@@ -4,26 +4,22 @@ import CHarbor
 import HarborKit
 
 /// FR-10 Vault「日志」页 —— 对齐 prototype logsView：
-/// toolbar（左筛选 field + 右侧导出 CSV），白卡片表格 =
-/// Date(可点排序) | User | Host | 协议 | 结果 pill | 时长 |
-/// Saved 书签（琥珀）。保留 mac 侧 仅看 Saved/retention/JSON/清空。
+/// 六列：Date(可点排序) | User | Host | 协议 | 结果 pill | 时长。
+/// 保留原生 retention / JSON / 清空，不再提供 Saved 书签。
 final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let card = VTableCard()
     private var search: VField!
-    private var savedBtn: HBtn!
     private var retPop: SortSel!
     private var rows: [LogRow] = []
     private var desc = true
-    private var onlySaved = false
     private var vaultObs: NSObjectProtocol?
     private let colIDs = ["date", "user", "host", "proto",
-                          "result", "dur", "saved"]
+                          "result", "dur"]
 
     private struct LogRow {
         let id: Int64, ts: Int64
         let user, host, proto, result, reason: String
         let dur: Int64
-        let saved: Bool
     }
     /// retention 选项（与 Linux RET_CHOICES 一致）。
     private static var retChoices: [(String, Int)] { [
@@ -59,7 +55,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.widthAnchor.constraint(
             equalTo: box.widthAnchor, constant: -36).isActive = true
         let titles = [L("日期") + " ↓", L("用户"), L("主机"), L("协议"),
-                      L("结果"), L("时长"), L("已保存")]
+                      L("结果"), L("时长")]
         for (i, cid) in colIDs.enumerated() {
             let c = NSTableColumn(identifier: .init(cid))
             c.title = titles[i]
@@ -79,8 +75,12 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         reload()
         card.sizeColumns = { [weak self] width in
             guard let columns = self?.card.table.tableColumns else { return }
-            let unit = max(0,width)*0.55/432
-            let widths:[CGFloat] = [168*unit,width*0.10,width*0.22,width*0.13,92*unit,88*unit,84*unit]
+            let width = max(0, width)
+            // Match the six-column reference; shrink fixed columns only when
+            // needed to retain host space in a narrow pane.
+            let scale = min(1, width*0.73/506)
+            let widths: [CGFloat] = [176*scale, width*0.12,
+                max(0, width*0.73-376*scale), width*0.15, 104*scale, 96*scale]
             for (column,value) in zip(columns,widths) { column.width = max(0,value) }
         }
     }
@@ -88,7 +88,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     override func layout() {
         super.layout()
-        search.frame.size.width = min(420, max(24, savedBtn.frame.minX - 26))
+        search.frame.size.width = min(420, max(24, retPop.frame.minX - 26))
     }
 
     private func buildBar() {
@@ -118,7 +118,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         json.onTap = { [weak self] in self?.exportJSON() }
         json.setAccessibilityIdentifier("logs-json")
         placeRight(json, w: json.paddedContentSize.width, h: json.paddedContentSize.height)
-        let csv = HBtn(L("导出 CSV"), style: .gray)
+        let csv = HBtn(L("导出 CSV"), style: .gray, icon: "download")
         csv.onTap = { [weak self] in self?.exportCSV() }
         csv.setAccessibilityIdentifier("logs-csv")
         placeRight(csv, w: csv.paddedContentSize.width, h: csv.paddedContentSize.height)
@@ -127,10 +127,6 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         retPop.onPick = { [weak self] index in self?.retChanged(index) }
         retPop.setAccessibilityIdentifier("logs-retention")
         placeRight(retPop, w: 96, h: 30)
-        savedBtn = HBtn(L("仅看已保存"), style: .gray)
-        savedBtn.onTap = { [weak self] in self?.savedToggled() }
-        savedBtn.setAccessibilityIdentifier("logs-saved")
-        placeRight(savedBtn, w: savedBtn.paddedContentSize.width, h: savedBtn.paddedContentSize.height)
         // retention 初值（settings.log_retention_days，默认 90）
         let days = Int(Vault.shared.settingsInt("log_retention_days", 90))
         retPop.selected = Self.retChoices.firstIndex { $0.1 == days } ?? 1
@@ -161,14 +157,13 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 proto: l.pointee.proto.map { String(cString: $0) } ?? "",
                 result: l.pointee.result.map { String(cString: $0) } ?? "",
                 reason: l.pointee.reason.map { String(cString: $0) } ?? "",
-                dur: l.pointee.duration_s, saved: l.pointee.saved))
+                dur: l.pointee.duration_s))
             return true
         }
         // SQL's raw result cannot match the localized labels visible to users.
         _ = hb_vault_log_foreach(v, nil, desc, cb, Unmanaged.passUnretained(self).toOpaque())
         rows = rows.filter { LogFormat.matches(query: search?.stringValue ?? "", user: $0.user,
             host: $0.host, proto: $0.proto, result: $0.result, reason: $0.reason, durationS: $0.dur) }
-        if onlySaved { rows = rows.filter { $0.saved } }
         card.table.reloadData()
         card.setRows(rows.count, emptyText: L("无匹配记录"))
     }
@@ -182,20 +177,6 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let e = rows[row]
         guard let cid = c?.identifier.rawValue else { return nil }
         switch cid {
-        case "saved":
-            let wrap = NSView()
-            let b = VIconBtn(icon: "bookmark", kind: .bm, role: .table)
-            b.bmOn = e.saved
-            b.toolTip = e.saved ? L("取消已保存") : L("标记为已保存")
-            b.onTap = { [weak self] in self?.toggleSaved(id: e.id) }
-            b.setAccessibilityIdentifier("log-saved")
-            b.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addSubview(b)
-            NSLayoutConstraint.activate([
-                b.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 14),
-                b.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
-            ])
-            return wrap
         case "result":
             let (txt, cls) = LogFormat.displayResult(e.result, reason: e.reason, durationS: e.dur)
             let kind: VPill.Kind
@@ -232,27 +213,12 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     // MARK: 动作
-    private func savedToggled() {
-        onlySaved.toggle()
-        savedBtn.style = onlySaved ? .primary : .gray
-        savedBtn.state = onlySaved ? .on : .off
-        reload()
-    }
     private func sortToggled() {
         desc.toggle()
         card.table.tableColumns[0].headerCell.stringValue =
             L("日期") + (desc ? " ↓" : " ↑")
         card.table.headerView?.needsDisplay = true
         reload()
-    }
-    private func toggleSaved(id: Int64) {
-        guard let v = Vault.shared.vault,
-              let e = rows.first(where: { $0.id == id }) else { return }
-        let result = hb_vault_log_set_saved(v, e.id, !e.saved)
-        reload()
-        if result != HB_OK {
-            OperationFeedback.info(L("更新日志书签失败，请重试"), in: self, kind: .err)
-        }
     }
     private func retChanged(_ i: Int) {
         guard i >= 0, i < Self.retChoices.count else { return }
@@ -289,7 +255,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             arr.append([
                 "id": e.id, "ts": e.ts, "user": e.user, "host": e.host,
                 "proto": e.proto, "result": e.result, "reason": e.reason,
-                "dur": e.dur, "saved": e.saved])
+                "dur": e.dur])
         }
         let d = try? JSONSerialization.data(withJSONObject: arr)
         return d.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"

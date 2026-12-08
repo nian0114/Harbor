@@ -20,8 +20,10 @@ final class ToolPageLayoutTests: XCTestCase {
                     XCTAssertEqual(table.tableColumns[4].width,92,accuracy:0.5)
                     for col in table.tableColumns[1...3] { XCTAssertEqual(col.width,(clip-92-clip*0.28)/3,accuracy:0.5) }
                 } else if page is LogsPage {
-                    let unit = clip*0.55/432
-                    let expected:[CGFloat] = [168*unit,clip*0.1,clip*0.22,clip*0.13,92*unit,88*unit,84*unit]
+                    XCTAssertEqual(table.tableColumns.count, 6)
+                    let scale = min(1, clip*0.73/506)
+                    let expected: [CGFloat] = [176*scale, clip*0.12,
+                        max(0, clip*0.73-376*scale), clip*0.15, 104*scale, 96*scale]
                     for (column,value) in zip(table.tableColumns,expected) { XCTAssertEqual(column.width,value,accuracy:0.5) }
                     XCTAssertNil((table.tableColumns.last?.headerCell as? TableHeadCell)?.trailingIcon)
                 } else {
