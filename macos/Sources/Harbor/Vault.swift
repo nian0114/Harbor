@@ -5,7 +5,7 @@ import CHarbor
 import HarborKit
 
 /// 数据目录 + vault + DEK（macOS Keychain generic password，
-/// fallback 0600 vault.key）。
+/// 旧 vault.key 经 Keychain 写入及读回验证后迁移）。
 final class Vault {
     static let shared = Vault()
     let dataDir: URL
@@ -62,39 +62,8 @@ final class Vault {
     private var dbFile: URL {
         dataDir.appendingPathComponent("vault.db") }
 
-    /// (status, key-data)。status != errSecSuccess 时 data 为 nil。
-    private func keychainRead() -> (OSStatus, Data?) {
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "dev.harbor.Harbor.vault",
-            kSecAttrAccount as String: dekAccount,
-            kSecReturnData as String: true,
-        ]
-        var item: CFTypeRef?
-        let st = SecItemCopyMatching(q as CFDictionary, &item)
-        guard st == errSecSuccess,
-              let d = item as? Data, d.count == 32
-        else { return (st, nil) }
-        return (st, d)
-    }
-    /// SecItemAdd 写入；errSecDuplicateItem 时重读，绝不 SecItemDelete。
-    private func keychainAdd(_ d: Data) -> Bool {
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "dev.harbor.Harbor.vault",
-            kSecAttrAccount as String: dekAccount,
-            kSecAttrAccessible as String:
-                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData as String: d,
-        ]
-        let st = SecItemAdd(q as CFDictionary, nil)
-        if st == errSecSuccess { return true }
-        if st == errSecDuplicateItem {
-            // 并发写入：以链中现有条目为准（读取路径，无删除）
-            let (rst, rd) = keychainRead()
-            return rst == errSecSuccess && rd != nil
-        }
-        return false
+    private var secureDEK: LocalSecretStore {
+        LocalSecretStore(service: "dev.harbor.Harbor.vault", account: dekAccount)
     }
     private func fileDEK() -> Data? {
         (try? Data(contentsOf: keyFile)).flatMap { $0.count == 32 ? $0 : nil }
@@ -132,42 +101,31 @@ final class Vault {
             #if DEBUG
             let fileMode = ProcessInfo.processInfo
                 .environment["HARBOR_DEK_FILE"] == "1"
-            let (st, kd) = fileMode ? (errSecItemNotFound, nil) : keychainRead()
             #else
             let fileMode = false
-            let (st, kd) = keychainRead()
             #endif
-            let action = DEKPlan.decide(
-                chainStatus: st, chainHasKey: kd != nil,
-                fileKey: fileDEK() != nil,
-                dbExists: FileManager.default.fileExists(atPath: dbFile.path),
-                fileMode: fileMode)
-            switch action {
-            case .useKeychain:
-                if let kd { return kd }
-                continue   // 决策与读数不一致，重读
-            case .useFile:
-                if let d = fileDEK() { dekFallback = true; return d }
-                continue
-            case .createNew:
-                let d = genDEK()
-                if !fileMode, keychainAdd(d) { return d }
-                if !fileMode, let (_, kd2) = Optional(keychainRead()),
-                    kd2 != nil { return kd2! }
-                if fileDEKSet(d) { dekFallback = true; return d }
-                // 两边都写不进：退出即丢，拒绝运行
-                if dekAlert(L("Keychain 和密钥文件都无法写入，"
-                              + "保险库密钥无法持久保存。")) { continue }
-                NSApp.terminate(nil); exit(1)
-            case .failKeychain(let status):
-                if dekAlert(DEKPlan.describe(status)) { continue }
-                NSApp.terminate(nil); exit(1)
-            case .failKeyUnavailable:
-                if dekAlert(L("找到 vault.db 但读不到解密密钥"
-                              + "（Keychain 和 vault.key 均无）。"
-                              + "为避免数据损毁，已停止启动。")) { continue }
-                NSApp.terminate(nil); exit(1)
+            if fileMode {
+                if let data = fileDEK() { dekFallback = true; return data }
+                if !FileManager.default.fileExists(atPath: dbFile.path) {
+                    let data = genDEK()
+                    if fileDEKSet(data) { dekFallback = true; return data }
+                }
+            } else {
+                do {
+                    if let data = try secureDEK.load(migrating: keyFile, valid: { $0.count == 32 }) { return data }
+                    guard !FileManager.default.fileExists(atPath: dbFile.path) else {
+                        throw LocalSecretStore.Failure.invalid
+                    }
+                    let data = genDEK()
+                    try secureDEK.save(data)
+                    return data
+                } catch {
+                    if dekAlert(L("无法安全保存或迁移保险库密钥。原有密钥文件已保留，请解锁 Keychain 后重试；不会创建新的明文密钥文件。")) { continue }
+                    NSApp.terminate(nil); exit(1)
+                }
             }
+            if dekAlert(L("无法读取保险库密钥，已保留现有数据。")) { continue }
+            NSApp.terminate(nil); exit(1)
         }
     }
 

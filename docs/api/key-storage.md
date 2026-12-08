@@ -1,5 +1,9 @@
 # 新密钥的原子保存
 
+macOS 本地 Vault DEK 与同步 VK/token 存在按数据目录隔离的 Keychain 条目中。普通运行及 Release 不再创建未加密的 `vault.key` / `sync.key` 回退文件。旧文件只有在写入 Keychain 并读回核对相同字节后才移除；写入拒绝、读回失败、内容冲突或删除失败均保留旧副本并报告错误，不重建保险库密钥。Keychain 更新使用原子更新，不先删除已有条目。同步登录后的持久化失败保留本次内存会话并明确提示无法跨重启保留登录。
+
+仅 DEBUG 且显式 `HARBOR_DEK_FILE=1` 的隔离开发/测试目录保留文件 DEK；该模式不适用于发布包。证书公钥 pin 也存于本机 Keychain，与同步保险库和账号密码分开管理。
+
 `hb_vault_create_key(vault, key, private_text, passphrase)` 用于保存已经由密钥解析器或生成器产生的新密钥。`key` 必须是新 ID 的 `key` 对象，`private_text` 必须非空；`passphrase` 为 NULL 或空字符串时不缓存口令。
 
 对象元数据、加密的 `private` secret、可选的 `passphrase` secret 在同一 SQLite 事务内提交。任一步失败都会回滚，不留下可见的半成品密钥，不发布变更通知。成功提交后只发布一次 `key` 通知。输入对象不被修改，调用方仍负责释放对象及清理 `hb_key_info`。已有 ID（包括 tombstone）返回 `HB_ERR_EXISTS`，不会覆盖或复活原对象。
