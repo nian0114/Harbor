@@ -8005,3 +8005,11 @@ msgstr "Could not save the server address. Please try again."
 #: macos/Sources/Harbor
 msgid "连接后自动探测"
 msgstr "Detected after connecting"
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "允许终端复制到剪贴板"
+msgstr "Allow terminal clipboard copies"
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "OSC 52：允许已连接的本地或 SSH 会话写入剪贴板，不允许读取。默认关闭。"
+msgstr "OSC 52: allow connected local or SSH sessions to write to the clipboard, without read access. Off by default."

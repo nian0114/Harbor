@@ -54,6 +54,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let heightLabel = vLabel("")
     private let tabMode = NSPopUpButton()
     private let autoSw = VSwitch(frame: .zero)
+    private let osc52Sw = VSwitch(frame: .zero)
     private var themes: [NSButton] = []
     private var appThemes:[AppearanceAppThemeButton] = []
     private var uiThemeControl:NSPopUpButton?
@@ -190,6 +191,13 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         choices.setCustomSpacing(16, after: lineHeight)
         choices.append(autoRow)
         choices.setCustomSpacing(16, after: autoRow)
+
+        osc52Sw.isOn = v.settingsBool("osc52",false)
+        osc52Sw.target = self;osc52Sw.action = #selector(toggleOSC52)
+        osc52Sw.setAccessibilityIdentifier("appearance-osc52")
+        let clipboardRow=terminalToggle(L("允许终端复制到剪贴板"),
+            subtitle:L("OSC 52：允许已连接的本地或 SSH 会话写入剪贴板，不允许读取。默认关闭。"),toggle:osc52Sw)
+        choices.append(clipboardRow);choices.setCustomSpacing(16,after:clipboardRow)
 
         let reset = HBtn(L("恢复默认"), sm: true, icon: "refresh")
         reset.constrainToContent()
@@ -370,6 +378,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         previewWatchBtn.applyTheme(theme)
         autoSw.isOn = v.settingsBool("autocomplete", false)
         fontSize.doubleValue = Double(terminal.fontSize)
+        osc52Sw.isOn = v.settingsBool("osc52",false)
         lineHeight.doubleValue = Double(terminal.lineHeight)
         sizeLabel.stringValue = String(format: "%g px", Double(terminal.fontSize))
         heightLabel.stringValue = String(format: "%.1f", Double(terminal.lineHeight))
@@ -381,6 +390,22 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         }
     }
 
+    private func terminalToggle(_ title:String,subtitle:String,toggle:VSwitch) -> NSView {
+        let labels=VFlippedStack()
+        labels.orientation = .vertical;labels.alignment = .leading;labels.spacing=2
+        let caption=CheckRowLabel(title,role:.title),detail=CheckRowLabel(subtitle,role:.detail)
+        labels.addArrangedSubview(caption);labels.addArrangedSubview(detail)
+        detail.widthAnchor.constraint(equalTo:labels.widthAnchor).isActive=true
+        labels.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        toggle.translatesAutoresizingMaskIntoConstraints=false
+        NSLayoutConstraint.activate([toggle.widthAnchor.constraint(equalToConstant:38),toggle.heightAnchor.constraint(equalToConstant:22)])
+        let row=NSStackView(views:[labels,toggle]);row.orientation = .horizontal;row.spacing=10;row.alignment = .centerY
+        toggle.setAccessibilityLabel(title)
+        return row
+    }
+    @objc private func toggleOSC52() {
+        v.setSettingsBool("osc52",osc52Sw.isOn);onChange?()
+    }
     @objc private func toggleAuto() {
         v.setSettingsBool("autocomplete", autoSw.isOn)
         onChange?()
