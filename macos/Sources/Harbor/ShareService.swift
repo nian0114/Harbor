@@ -73,7 +73,11 @@ final class ShareService {
     private(set) var peers: [PeerCtx] = []
     /// Session 对象 → share_id（对齐 by_sess）。
     private var bySess: [ObjectIdentifier: String] = [:]
-    private let session = URLSession(configuration: .default)
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        TransportSecurity.configure(configuration)
+        return URLSession(configuration: configuration, delegate: TransportSecurity.shared, delegateQueue: nil)
+    }()
 
     final class OwnerCtx {
         let shareId: String
@@ -176,7 +180,7 @@ final class ShareService {
                       auth: Bool, cb: ((Int, String?) -> Void)?) {
         if let request { request(method, path, json, auth, cb); return }
         guard let server = account.server(),
-              let url = URL(string: server + path)
+              let url = URL(string: server + path), TransportSecurity.origin(url) != nil
         else { cb?(0, nil); return }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -299,7 +303,7 @@ final class ShareService {
         }
         let url = Self.wsURL(server,
             "/v1/share/\(c.shareId)/ws?role=owner")
-        guard let u = URL(string: url) else {
+        guard let u = URL(string: url), TransportSecurity.origin(u) != nil else {
             c.cb?(nil, "bad url"); c.cb = nil
             ownerDrop(c, delete: true); return
         }
@@ -699,7 +703,7 @@ final class ShareService {
         }
         let url = Self.wsURL(server,
             "/v1/share/\(c.shareId)/ws?role=\(c.role)")
-        guard let u = URL(string: url) else {
+        guard let u = URL(string: url), TransportSecurity.origin(u) != nil else {
             c.cb?(nil, "bad url"); c.cb = nil
             releasePeer(c); return
         }

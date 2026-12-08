@@ -136,6 +136,8 @@ pt   = UTF-8 JSON:
 
 ## 6. HTTP API
 
+macOS 的同步与共享 HTTP/WSS 客户端最低使用 TLS 1.3；HTTP/WS 仅允许 `localhost`、合法的 `127.x.x.x` 字面 IPv4 与 `::1` 回环地址。系统证书链和主机名校验成功后，首次连接将 SHA-256(DER SubjectPublicKeyInfo) 保存到按主机、端口和本地数据目录隔离的 Keychain pin；HTTP 与 WebSocket 共用 pin。同一公钥续签证书不改变 pin，公钥变化、信任失败或 pin 存储失败均阻断连接。跨 origin 重定向拒绝，避免凭据跟随到另一台服务器。账号页“服务器证书”展示指纹并提供必须显式点击的重新信任入口；重置信任不能绕过系统证书验证。pin 不同步、不进入 Vault 导出，也不改变本节协议报文。
+
 基址 `https://<server>/v1`，JSON。除 §6.1 外均需 `Authorization: Bearer <token>`。客户端
 只允许 `https://`，`http://` 仅限回环地址（开发/自托管本机）。错误统一：
 

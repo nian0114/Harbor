@@ -16,6 +16,7 @@ public enum SyncKit {
         guard let c = URLComponents(string: t),
               let scheme = c.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
+              c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
               var host = c.host, !host.isEmpty
         else { return nil }
         // URLComponents 对 IPv6 host 可能带 [] —— 先剥离
@@ -34,8 +35,11 @@ public enum SyncKit {
     /// 对齐 g_inet_address_get_is_loopback：IPv4 127/8、IPv6 ::1；
     /// + "localhost"（Linux 同样放行）。
     public static func isLoopbackHost(_ host: String) -> Bool {
-        host.caseInsensitiveCompare("localhost") == .orderedSame
-            || host.hasPrefix("127.") || host == "::1"
+        if host.caseInsensitiveCompare("localhost") == .orderedSame || host == "::1" { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.first == "127" && parts.allSatisfy {
+            !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } && UInt8($0) != nil
+        }
     }
 
     /// hb_norm_email：去空白 + 小写；非法返回 nil。
