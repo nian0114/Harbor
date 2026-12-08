@@ -61,6 +61,7 @@ final class Session {
 
     private func attachFd() {
         guard sess != nil else { return }
+        applyTerminalPreferences()
         let fd = hb_session_event_fd(sess)
         let src = DispatchSource.makeReadSource(fileDescriptor: fd,
                                                 queue: .main)
@@ -70,11 +71,16 @@ final class Session {
         source = src
     }
 
+    func applyTerminalPreferences() {
+        if let vt { hb_vt_set_osc52_allowed(vt,Vault.shared.settingsBool("osc52",false)) }
+    }
+
     func drain() {
         guard sess != nil else { return }
         var ev = hb_sess_event()
         while hb_session_next_event(sess, &ev) {
             if ev.type == HB_SESS_EV_EXIT { exited = true }
+            if !exited { TerminalClipboard.receive(ev,allowed:Vault.shared.settingsBool("osc52",false)) }
             onEvent?(ev)
             hb_sess_event_clear(&ev)
         }

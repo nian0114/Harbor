@@ -816,6 +816,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                 term.optionIsMeta =
                     (v.setting("option_meta") ?? "0") == "1"
                 term.theme = TermTheme.for(v.setting("theme"))
+                term.session?.applyTerminalPreferences()
                 // 尺寸变化 resize 自己的 session（多 pane 各管各）
                 term.onSizeChange = { [weak term] r, c in
                     term?.session.map {
