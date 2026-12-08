@@ -113,5 +113,25 @@ final class TerminalWheelTests: XCTestCase {
             XCTAssertTrue(output.bytes.isEmpty)
         }
     }
-
+    func testTypingAndIMECompositionReturnToInputWithoutWaitingForRemoteOutput() throws {
+        try fixture { terminal, _, output in
+            terminal.scrollWheel(with: try wheel(4))
+            terminal.insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+            XCTAssertEqual(terminal.scrollOff,0)
+            XCTAssertEqual(output.bytes,Data("x".utf8))
+            terminal.scrollWheel(with: try wheel(4))
+            terminal.setMarkedText("\u{62fc}",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+            XCTAssertEqual(terminal.scrollOff,0)
+            XCTAssertEqual(output.bytes,Data("x".utf8),"IME preedit must not send incomplete input")
+        }
+    }
+    func testReadOnlyPeerTypingDoesNotLoseHistoryPosition() throws {
+        try fixture { terminal, _, output in
+            terminal.extWritable=false
+            terminal.scrollWheel(with: try wheel(4))
+            terminal.insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+            XCTAssertEqual(terminal.scrollOff,4)
+            XCTAssertTrue(output.bytes.isEmpty)
+        }
+    }
 }

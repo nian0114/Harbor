@@ -1142,9 +1142,18 @@ final class TerminalView: NSView, NSTextInputClient {
         sendUnichar(uni.value, m2)
     }
 
-    /// ext 模式输入统一走 vt out_fn（服务层接 hb_share_peer_input）；
-    /// extWritable=false → dead-input 提示（对齐 ext_dead 路径）。
+    /// Reveal the edit line immediately, including IME, paste and offline input.
+    private func revealInputLine() {
+        guard canWriteInput || offlineInput != nil else { return }
+        guard scrollOff != 0 || scrollPixels != 0 else { return }
+        scrollOff = 0; scrollPixels = 0
+        selAnchor = nil; selCaret = nil; bumpSelHash()
+        invalidateLayout(); poke(); needsDisplay = true
+    }
+    /// External writable input uses the VT output callback; read-only peers
+    /// keep their history position and receive printable-input feedback.
     private func sendSpecial(_ k: Int32, _ mods: Int32) {
+        revealInputLine()
         if let offlineInput { offlineInput(.key(k, mods)); return }
         if let v = extVt {
             if extWritable {
@@ -1156,6 +1165,7 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_session_key(s.sess, hb_key(rawValue: UInt32(k)), mods)
     }
     private func sendCtrlByte(_ letter: UInt8) {
+        revealInputLine()
         if let offlineInput { offlineInput(.raw(Data([letter - 96]))); return }
         if let v = extVt {
             // vterm 的 ctrl+字母编码即控制字节（对齐 hb_vt_unichar mods）
@@ -1172,6 +1182,7 @@ final class TerminalView: NSView, NSTextInputClient {
         }
     }
     private func sendUnichar(_ u: UInt32, _ mods: Int32) {
+        revealInputLine()
         if let offlineInput { offlineInput(.unichar(u, mods)); return }
         if let v = extVt {
             if extWritable {
@@ -1185,6 +1196,7 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_session_unichar(s.sess, u, mods)
     }
     private func sendPasteText(_ str: String) {
+        if !str.isEmpty { revealInputLine() }
         if let offlineInput { offlineInput(.paste(str)); return }
         if let v = extVt {
             if extWritable {
@@ -1348,6 +1360,7 @@ final class TerminalView: NSView, NSTextInputClient {
     func setMarkedText(_ string: Any, selectedRange: NSRange,
                        replacementRange: NSRange) {
         guard acceptsInput else { unmarkText(); return }
+        revealInputLine()
         if let a = string as? NSAttributedString {
             markedText = NSMutableAttributedString(attributedString: a)
         } else {
