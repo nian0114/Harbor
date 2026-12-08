@@ -736,8 +736,13 @@ static void test_input_context(void)
     hb_input_snapshot first = hb_session_input_state(s);
     CHECK(first.state == HB_INPUT_IDLE);
     CHECK(hb_session_input_state(s).revision == first.revision);
+    hb_vt_feed(vt,"git st",6);
+    char *prefix=hb_session_input_prefix(s);
+    CHECK(prefix && !strcmp(prefix,"git st"));free(prefix);
+
     hb_vt_feed(vt, busy, strlen(busy));
     CHECK(hb_session_input_state(s).state == HB_INPUT_BUSY);
+    CHECK(hb_session_input_prefix(s) == NULL);
     hb_vt_feed(vt, idle, strlen(idle));
     CHECK(hb_session_input_state(s).state == HB_INPUT_IDLE);
     CHECK(hb_session_input_state(s).revision > first.revision);
@@ -747,6 +752,7 @@ static void test_input_context(void)
     const char *secret = "read -s -p 'Password: ' value\n";
     hb_session_write(s, secret, strlen(secret));
     CHECK(wait_input(s, HB_INPUT_SENSITIVE));
+    CHECK(hb_session_input_prefix(s) == NULL);
     hb_session_write(s, "secret-value\n", 13);
     CHECK(wait_input(s, HB_INPUT_IDLE));
     hb_session_close(s);

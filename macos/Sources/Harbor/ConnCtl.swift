@@ -401,6 +401,7 @@ final class ConnCtl {
         // New hosts use "generic", and cached distributions can be upgraded.
         // Probe shell targets after authentication on every connection.
         o.detect_os = mode == .shell
+        o.command_hints = mode == .shell && v.settingsBool("autocomplete",false)
         o.reuse_vt = reuseVt
         o.mode = mode == .sftp ? HB_SSH_MODE_SFTP :
                  mode == .forward ? HB_SSH_MODE_FORWARD : HB_SSH_MODE_SHELL

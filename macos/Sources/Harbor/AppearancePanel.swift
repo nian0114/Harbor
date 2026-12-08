@@ -170,7 +170,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         let beta = AppearanceBetaBadge()
         let titleRow = NSStackView(views: [autoTitle, beta]); titleRow.spacing = 6
         titleRow.alignment = .centerY
-        let autoSub = CheckRowLabel(L("基于 Shell 历史的本地补全，历史不出设备"), role: .detail)
+        let autoSub = CheckRowLabel(L("历史与 PATH 命令建议；Tab / → 接受，Esc 隐藏。远端 PATH 在连接时加载"), role: .detail)
         autoTxt.setClippingResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         autoTxt.setContentHuggingPriority(.defaultLow, for: .horizontal)

@@ -77,6 +77,9 @@ struct hb_session {
      * hl_* 仅 UI 线程输入路径触碰，echo 判定标志例外地在 mu 下同步。 */
     bool hist_on;
     bool input_connected, input_shell, input_osc_seen, input_prompt;
+    bool input_anchor;
+    int input_row, input_col;
+    uint64_t input_pushed;
     uint64_t input_revision;
     hb_input_state input_last_state;
     pid_t input_last_foreground;
@@ -746,6 +749,8 @@ static void sess_vt_event(const hb_vt_event *ev, void *ud)
         pthread_mutex_lock(&s->mu);
         s->input_osc_seen = true;
         s->input_prompt = ev->mark == 'A' || ev->mark == 'B';
+        s->input_anchor = ev->mark == 'B';
+        if (s->input_anchor) { s->input_row=ev->row;s->input_col=ev->col;s->input_pushed=ev->pushed; }
         s->input_revision++;
         if (s->watch) hb_watch_osc133(s->watch, ev->mark, ev->code, hb_now_ms());
         if (s->hist_on) {
@@ -1448,6 +1453,42 @@ void hb_session_set_tap(hb_session *s, hb_session_tap_fn fn, void *ud)
     s->tap = fn;
     s->tap_ud = ud;
     pthread_mutex_unlock(&s->mu);
+}
+
+char *hb_session_input_prefix(hb_session *s)
+{
+    if (!s || !s->vt) return NULL;
+    char *result=NULL;
+    hb_vt_lock(s->vt);
+    hb_input_snapshot state=hb_session_input_state(s);
+    if (state.state != HB_INPUT_IDLE && state.state != HB_INPUT_UNKNOWN) goto out;
+    int row,col;
+    hb_vt_cursor(s->vt,&row,&col,NULL,NULL,NULL);
+    if (col <= 0) goto out;
+    pthread_mutex_lock(&s->mu);
+    bool anchor=s->input_anchor;
+    int start_col=s->input_col;
+    int64_t start_row=(int64_t)s->input_pushed+s->input_row-(int64_t)hb_vt_total_pushed(s->vt);
+    pthread_mutex_unlock(&s->mu);
+    if (anchor) {
+        if (start_row > row || start_row < -hb_vt_scrollback_count(s->vt)) goto out;
+        if (start_row == row && start_col >= col) result=strdup("");
+        else result=hb_vt_get_text(s->vt,(int)start_row,start_col,row,col,false);
+    } else {
+        /* Conservative fallback for ordinary shell prompts without OSC 133.
+         * The UI also requires this exact prefix to match its own typed input. */
+        char *line=hb_vt_get_text(s->vt,row,0,row,col,false);
+        const char *begin=NULL;
+        if (line) {
+            for (const char *p=line;*p;p++)
+                if ((*p=='$' || *p=='#' || *p=='%') && p[1]==' ') begin=p+2;
+            if (begin) result=strdup(begin);
+        }
+        free(line);
+    }
+out:
+    hb_vt_unlock(s->vt);
+    return result;
 }
 
 void hb_session_run_on_thread(hb_session *s, hb_session_run_fn fn, void *ud)

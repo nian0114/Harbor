@@ -2105,6 +2105,23 @@ static int os_detect(hb_ssh *h, hop *hp)
     return 0;
 }
 
+static int command_hints(hb_ssh *h, hop *hp)
+{
+    /* A separate exec channel before shell activation: no user input is
+     * interpolated and no discovered executable is ever invoked. */
+    const char *cmd = "n=0; p=$PATH; IFS=:; set -f; for d in $p; do set +f; "
+        "for x in \"${d:-.}\"/*; do if [ -f \"$x\" ] && [ -x \"$x\" ]; then "
+        "printf '%s\\n' \"${x##*/}\"; n=$((n+1)); [ $n -ge 2048 ] && exit 0; fi; "
+        "done; set -f; done";
+    char names[32768]={0};
+    int rc=os_probe(h,hp,cmd,names,sizeof names,hb_now_ms()+500);
+    if (rc == W_CANCEL) return rc;
+    char *last=strrchr(names,'\n');
+    if (last) last[1]='\0'; else names[0]='\0';
+    hb__session_emit(h->s,HB_SESS_EV_COMMAND_HINTS,'T',0,names,NULL);
+    return 0;
+}
+
 /* SFTP 模式收尾：sftp_init → 引擎接管（CONNECT 后 tr.run 跑请求循环）。 */
 static int target_sftp(hb_ssh *h, hop *hp, int64_t dl)
 {
@@ -2152,6 +2169,10 @@ static int ssh_connect_op(void *ctx, hb_session *s)
         rc = os_detect(h, hb__ssh_target(h));
         if (rc)
             return fail_wait(h, rc, HB_SSH_ERR_CHANNEL);
+    }
+    if (h->command_hints && h->mode == HB_SSH_MODE_SHELL) {
+        rc=command_hints(h,hb__ssh_target(h));
+        if (rc) return fail_wait(h,rc,HB_SSH_ERR_CHANNEL);
     }
     if (h->mode == HB_SSH_MODE_SFTP)
         return target_sftp(h, hb__ssh_target(h),
@@ -2218,6 +2239,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
     h->term = xstrdup(opts->term ? opts->term : "xterm-256color");
     h->command = xstrdup(opts->command);
     h->detect_os = opts->detect_os && opts->mode == HB_SSH_MODE_SHELL;
+    h->command_hints = opts->command_hints && opts->mode == HB_SSH_MODE_SHELL;
     h->rows = rows;
     h->cols = cols;
     for (i = 0; i < h->nhops; i++)

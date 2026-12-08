@@ -67,7 +67,36 @@ final class TerminalView: NSView, NSTextInputClient {
     static let nFind = Notification.Name("hb.term.find")
     var padX: CGFloat = 16, padY: CGFloat = 14
     var optionIsMeta = false
-    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil;linkPress=nil;linkGesture=false } } }
+    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil;linkPress=nil;linkGesture=false;completion.reset() } } }
+    var autocompleteEnabled=false { didSet {
+        guard oldValue != autocompleteEnabled else { return }
+        completion.invalidate();poke()
+        if autocompleteEnabled { _ = TerminalCompletionHistory.shared }
+    } }
+    private var completion=TerminalCompletionInput()
+    private var completionObserver:NSObjectProtocol?
+    /// Require the shell's actual echoed edit line to agree with the locally
+    /// tracked input. Navigation, password prompts and external writes fail closed.
+    var completionSuffix:String? {
+        guard autocompleteEnabled,!isPreview,extVt == nil,offlineInput == nil,
+              scrollOff == 0,!findActive,!hasMarkedText(),let session,session.alive,
+              let prefix=hb_session_input_prefix(session.sess) else { return nil }
+        defer { free(prefix) }
+        guard String(cString:prefix) == completion.prefix else { return nil }
+        return completion.suggestion(history:TerminalCompletionHistory.shared.entries,commands:session.commandHints)
+    }
+    private func completionPaint() -> TerminalPaint? {
+        guard curVis,curRow >= 0,curRow < gridRows,curCol >= 0,curCol < gridCols,
+              let suffix=completionSuffix,let vt else { return nil }
+        hb_vt_lock(vt);let generation=hb_vt_generation(vt);hb_vt_unlock(vt)
+        guard generation == snapshotGeneration else { return nil }
+        var color=theme.dim;color.a=0.55
+        let line=CTLineCreateWithAttributedString(NSAttributedString(string:suffix,attributes:[.font:font,.foregroundColor:color.color]))
+        let rect=CGRect(x:geom.cellRect(row:Int(curRow),col:Int(curCol),width:1).minX,
+                        y:geom.cellRect(row:Int(curRow),col:0,width:1).minY,
+                        width:CGFloat(gridCols-Int(curCol))*geom.cellW,height:geom.cellH)
+        return .text(line,CGPoint(x:rect.minX,y:geom.baselineY(row:Int(curRow))),CGPoint(x:1,y:1),rect,color)
+    }
     /// FR-12 viewer：外部 vt（与 session 模式互斥，对齐 ext_vt）。
     /// vt 由 ShareService.PeerCtx 拥有 —— 释放前必须 setExternal(nil)
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
@@ -190,6 +219,9 @@ final class TerminalView: NSView, NSTextInputClient {
             surface.name = "harbor.terminal.metal"; metalSurface = surface
             layer?.addSublayer(surface)
         }
+        completionObserver=NotificationCenter.default.addObserver(forName:.hbCompletionCandidates,object:nil,queue:.main) { [weak self] note in
+            guard let self,note.object == nil || (note.object as? Session) === self.session else { return };self.poke()
+        }
         updateSurfaceBackground()
         rebuildFont()
         setAccessibilityElement(true)
@@ -235,7 +267,7 @@ final class TerminalView: NSView, NSTextInputClient {
         guard let uri=hb_vt_hyperlink(vt,Int32(row-scrollOff),Int32(col)) else { return nil }
         return TerminalLink.url(String(cString:uri))
     }
-    deinit { blinkTimer?.invalidate(); displayClock?.stop(); accessibilityTimer?.invalidate(); bellTimer?.invalidate()
+    deinit { if let completionObserver { NotificationCenter.default.removeObserver(completionObserver) };blinkTimer?.invalidate(); displayClock?.stop(); accessibilityTimer?.invalidate(); bellTimer?.invalidate()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
@@ -758,6 +790,11 @@ final class TerminalView: NSView, NSTextInputClient {
         if rowLayouts.count > visRows * 2 {
             for k in rowLayouts.keys where k >= visRows { rowLayouts[k] = nil }
         }
+        if case let .text(line,origin,_,clip,_) = completionPaint() {
+            ctx.saveGState();ctx.clip(to:clip);ctx.textMatrix = .identity
+            ctx.translateBy(x:origin.x,y:origin.y);ctx.scaleBy(x:1,y:-1)
+            ctx.textPosition = .zero;CTLineDraw(line,ctx);ctx.restoreGState()
+        }
         drawCursor(ctx: ctx)
         drawMarked(ctx: ctx)
         drawScroller(ctx: ctx)
@@ -846,6 +883,7 @@ final class TerminalView: NSView, NSTextInputClient {
             paints.append(.rect(thumb.insetBy(dx:2,dy:2),theme.border,radius:3))
         }
         if bellTimer != nil { var color = theme.fg; color.a = 0.35; paints.append(.rect(bounds,color,stroke:2)) }
+        if let ghost=completionPaint() { paints.append(ghost) }
         return paints
     }
 
@@ -1195,6 +1233,13 @@ final class TerminalView: NSView, NSTextInputClient {
             return
         }
         guard acceptsInput else { return }
+        if !hasMarkedText(),e.modifierFlags.intersection([.shift,.command,.option,.control]).isEmpty,
+           let suffix=completionSuffix {
+            if e.keyCode == 48 || e.keyCode == 124 {
+                insertText(suffix,replacementRange:NSRange(location:NSNotFound,length:0));poke();return
+            }
+            if e.keyCode == 53 { completion.dismiss();poke();return }
+        }
         let mods = KeyMap.mods(e.modifierFlags.rawValue,
                                optionIsMeta: optionIsMeta)
         if let k = KeyMap.specialKey(e.keyCode) {
@@ -1230,6 +1275,12 @@ final class TerminalView: NSView, NSTextInputClient {
     /// External writable input uses the VT output callback; read-only peers
     /// keep their history position and receive printable-input feedback.
     private func sendSpecial(_ k: Int32, _ mods: Int32) {
+        if autocompleteEnabled {
+            if k == KeyMap.HB_KEY_ENTER { completion.reset() }
+            else if k == KeyMap.HB_KEY_BACKSPACE && mods == 0 { completion.backspace() }
+            else { completion.invalidate() }
+        }
+        poke()
         revealInputLine()
         if let offlineInput { offlineInput(.key(k, mods)); return }
         if let v = extVt {
@@ -1242,6 +1293,10 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_session_key(s.sess, hb_key(rawValue: UInt32(k)), mods)
     }
     private func sendCtrlByte(_ letter: UInt8) {
+        if autocompleteEnabled {
+            if letter == 117 || letter == 99 { completion.reset() } else { completion.invalidate() }
+        }
+        poke()
         revealInputLine()
         if let offlineInput { offlineInput(.raw(Data([letter - 96]))); return }
         if let v = extVt {
@@ -1259,6 +1314,11 @@ final class TerminalView: NSView, NSTextInputClient {
         }
     }
     private func sendUnichar(_ u: UInt32, _ mods: Int32) {
+        if autocompleteEnabled {
+            if mods == 0,let scalar=UnicodeScalar(u) { completion.insert(String(scalar)) }
+            else { completion.invalidate() }
+        }
+        poke()
         revealInputLine()
         if let offlineInput { offlineInput(.unichar(u, mods)); return }
         if let v = extVt {
@@ -1273,6 +1333,7 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_session_unichar(s.sess, u, mods)
     }
     private func sendPasteText(_ str: String) {
+        if autocompleteEnabled { completion.insert(str) };poke()
         if !str.isEmpty { revealInputLine() }
         if let offlineInput { offlineInput(.paste(str)); return }
         if let v = extVt {
