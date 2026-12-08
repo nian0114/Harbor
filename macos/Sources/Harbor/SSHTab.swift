@@ -508,6 +508,8 @@ final class SSHTab: TermTab, ConnDelegate {
         showEnded(code: Int32(code), reason: reason)
     }
     func connOSInfo(_ c: ConnCtl, id: String, pretty: String) {
+        flowHost?.os = id; flowHost?.osPretty = pretty
+        onboarding?.updateDetectedSystem(id:id,pretty:pretty)
         // 探测到的系统写回主机对象 → 主机页 OS 图标（与 Linux 一致）；
         // 头部瓦片同步换色（连接视图存活期间）。
         if !id.isEmpty {
@@ -515,14 +517,7 @@ final class SSHTab: TermTab, ConnDelegate {
             iconTile?.layer?.backgroundColor = t.bg.color.cgColor
             iconImg?.image = hbIcon(t.icon, size: 18, tint: .white)
         }
-        guard !id.isEmpty, let hostId = conn.hostId,
-              let o = Vault.shared.get(hostId) else { return }
-        if hb_obj_get_str(o, "os").str != id {
-            hb_obj_set_str(o, "os", id)
-            Vault.shared.put(o)
-            if let w = view.window as? MainWindow { w.refreshHosts() }
-        }
-        hb_obj_free(o)
+        if !id.isEmpty, let w = view.window as? MainWindow { w.refreshHosts() }
     }
 
     /// SSH 会话结束：重连条（不是 Local 的 已结束 条）。

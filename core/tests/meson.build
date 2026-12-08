@@ -30,6 +30,11 @@ test_ssh = executable('test_ssh', 'test_ssh.c',
 )
 test('ssh', test_ssh, timeout: 120)  # macOS 起 sshd fixture 较慢 + 密码重试多轮
 
+test_ssh_os = executable('test_ssh_os', 'test_ssh_os.c',
+    include_directories: include_directories('../src'),
+)
+test('ssh-os', test_ssh_os)
+
 test_hostio = executable('test_hostio', 'test_hostio.c',
     dependencies: harbor_core_dep,
 )

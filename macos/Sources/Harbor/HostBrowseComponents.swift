@@ -219,6 +219,8 @@ final class HostListCell: NSView {
         label.toolTip=text;label.setAccessibilityIdentifier("host-cell-text")
         addSubview(label)
         if let host {
+            let system=HostPresentation.systemName(host)
+            if !system.isEmpty { label.toolTip = text + " · " + system }
             let tile=PassView();tile.wantsLayer=true;tile.layer?.cornerRadius=6
             let style=osTile(host.os);tile.layer?.backgroundColor=style.bg.color.cgColor
             let image=NSImageView(image: hbIcon(style.icon,size: 20,tint: .white));image.frame=NSRect(x: 1,y: 1,width: 20,height: 20)

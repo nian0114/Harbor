@@ -31,6 +31,7 @@ final class HostStoreWriteTests: XCTestCase {
     private func host() -> HostRec {
         var host = HostRec(id: "")
         host.name = "original"; host.address = "127.0.0.1"; host.user = "fixture"
+        host.os = "debian";host.osPretty = "Debian GNU/Linux 13 (trixie)"
         return host
     }
     func testSuccessfulUpdatePreservesIdentityAndEncryptedCredential() throws {
@@ -44,6 +45,8 @@ final class HostStoreWriteTests: XCTestCase {
         XCTAssertEqual(String(cString: hb_obj_id(saved)), id)
         store.reload(); XCTAssertEqual(store.hosts.count, 1)
         XCTAssertEqual(store.hosts.first?.name, "updated")
+        XCTAssertEqual(store.hosts.first?.os,"debian")
+        XCTAssertEqual(store.hosts.first?.osPretty,"Debian GNU/Linux 13 (trixie)")
         let secret = try XCTUnwrap(hb_vault_get_secret(vault, id, "password"))
         XCTAssertEqual(String(cString: secret), "fixture secret"); hb_secret_free(secret)
     }

@@ -49,8 +49,8 @@ typedef enum {
      * challenge covers keyboard-interactive/OTP; do not persist as password. */
     HB_SESS_EV_PROMPT,
     /* 目标主机 OS 探测（hb_ssh_opts.detect_os；非致命）：
-     *   text  /etc/os-release 的 ID（"ubuntu"/"debian"/…）
-     *   text2 PRETTY_NAME */
+     *   text  os-release 的 ID（"ubuntu"/"debian"/…），Windows 为 "windows"
+     *   text2 Linux PRETTY_NAME（缺失时 NAME + VERSION_ID）；Windows 为 "Windows" */
     HB_SESS_EV_OSINFO,
     /* 完成监控命中（FR-13）：watch 指向深拷贝的 hb_watch_hit（owned）。 */
     HB_SESS_EV_WATCH,

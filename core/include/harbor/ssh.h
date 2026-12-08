@@ -53,7 +53,7 @@ typedef struct {
     const char *const *env;                   /* 可选 "K=V"，channel setenv（忽略失败） */
     const char        *command;               /* NULL = 交互 shell；否则 exec */
     hb_vt             *reuse_vt;   /* 非 NULL → 复用 vt（重连保 scrollback） */
-    bool               detect_os;  /* 认证后探测 /etc/os-release → OSINFO 事件 */
+    bool               detect_os;  /* 认证后探测 Linux os-release / Windows → OSINFO；总预算 3s、失败非致命 */
     hb_ssh_mode        mode;       /* HB_SSH_MODE_*，默认 SHELL */
 } hb_ssh_opts;
 

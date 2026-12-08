@@ -162,6 +162,7 @@ final class HostDrawer: NSView {
             (L("用户名"),host.user.isEmpty && host.proto != "local" ? L("连接时输入（未保存）") : host.user,"user"),
             (L("认证"),HostDetailPresentation.authentication(host,keyName: keyName,confirm: confirms,biometric: Biometric.canEvaluate()),"authentication"),
             (L("协议"),host.proto.uppercased(),"protocol"),
+            (L("操作系统"),HostPresentation.systemName(host).isEmpty ? L("连接后自动探测") : HostPresentation.systemName(host),"system"),
             (L("分组"),host.group.isEmpty ? L("未分组") : host.group,"group"),
             (L("跳板 / 隧道"),HostDetailPresentation.route(host,hosts: store.hosts),"route"),
             (L("最近连接"),recentConnectionText(),"recent")]

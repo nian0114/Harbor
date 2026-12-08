@@ -320,6 +320,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         onReset?(); refresh(); animateEntrance()
         if phase == .connecting { beginConnection() } else { focusInitial() }
     }
+    func updateDetectedSystem(id:String,pretty:String) {
+        host.os = id; host.osPretty = id == "windows" ? "Windows" : pretty
+    }
     /// Commit only a successful, explicitly requested credential. Failed/OTP/
     /// passphrase answers never overwrite a host's saved password.
     @discardableResult
