@@ -135,6 +135,7 @@ test_common = executable('test_common', 'test_common.c',
 test('common', test_common)
 
 test_certificate = executable('test_certificate', 'test_certificate.c',
+    include_directories: include_directories('../src'),
     c_args: '-DCERT_FIXTURE_DIR="' + meson.current_source_dir() / 'data' / 'certificates' + '"',
     dependencies: harbor_core_dep,
 )

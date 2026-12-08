@@ -29,6 +29,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -872,6 +873,28 @@ static LIBSSH2_USERAUTH_PUBLICKEY_SIGN_FUNC(sk_sign)
     return *sig?0:-1;
 }
 
+/* CertificateFile must never block the session on a FIFO/device or consume an
+ * unbounded file. Regular files still undergo signature/key/time validation. */
+char *hb__ssh_certificate_file(const char *path)
+{
+    if(!path)return NULL;
+    int fd=open(path,O_RDONLY|O_NONBLOCK);if(fd<0)return NULL;
+    struct stat info;char *line=NULL;size_t got=0;
+    if(fstat(fd,&info)!=0 || !S_ISREG(info.st_mode) || info.st_size<=0 || info.st_size>131072)goto done;
+    size_t size=(size_t)info.st_size;line=malloc(size+1);if(!line)goto done;
+    while(got<size) {
+        ssize_t n=read(fd,line+got,size-got);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0)break;
+        got+=(size_t)n;
+    }
+    char extra;
+    if(got!=size || read(fd,&extra,1)!=0){free(line);line=NULL;}
+    else line[size]=0;
+done:
+    close(fd);return line;
+}
+
 /* 单次密钥尝试；返回 0 或 W_*；libssh2 rc 存 *rc_out */
 static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
                    const char *idfile, const char *pp, int64_t *deadline, int *rc_out)
@@ -884,11 +907,7 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
         hb_err e=priv_text?hb_key_inspect((const unsigned char *)priv_text,strlen(priv_text),pp,&loaded):hb_key_inspect_file(idfile,pp,&loaded);
         if(e!=HB_OK || !loaded.public_line) { hb_key_info_clear(&loaded);*rc_out=LIBSSH2_ERROR_FILE;return 0; }
         if(!hp->cfg.certificate && hp->cfg.certificate_file) {
-            FILE *f=fopen(hp->cfg.certificate_file,"rb");
-            char line[131073];size_t n=f?fread(line,1,sizeof line-1,f):0;
-            bool complete=f && !ferror(f) && n<sizeof line-1;
-            if(f)fclose(f);line[n]=0;
-            if(complete && n)hp->cfg.certificate=xstrdup(line);
+            hp->cfg.certificate=hb__ssh_certificate_file(hp->cfg.certificate_file);
         }
         e=hb_key_certificate_inspect(hp->cfg.certificate,loaded.public_line,(uint64_t)time(NULL),&cert);
         if(e!=HB_OK) {
