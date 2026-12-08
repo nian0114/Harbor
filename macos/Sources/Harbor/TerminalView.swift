@@ -144,7 +144,7 @@ final class TerminalView: NSView, NSTextInputClient {
     private var cursorOn = true
     let isPreview: Bool
     var cursorBlinkPeriod: TimeInterval { isPreview ? 1.1 : 1.06 }
-    private var flashUntil = Date.distantPast
+    private var bellTimer: Timer?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -168,7 +168,7 @@ final class TerminalView: NSView, NSTextInputClient {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: isPreview ? .arrow : .iBeam)
     }
-    deinit { blinkTimer?.invalidate(); redrawTimer?.invalidate(); accessibilityTimer?.invalidate() }
+    deinit { blinkTimer?.invalidate(); redrawTimer?.invalidate(); accessibilityTimer?.invalidate(); bellTimer?.invalidate() }
 
     private func rebuildFont() {
         font = TerminalPreferences.resolvedFont(fontName,size:fontSize)
@@ -282,7 +282,16 @@ final class TerminalView: NSView, NSTextInputClient {
         redrawTimer?.invalidate(); redrawTimer = nil
     }
     func bell() {
-        flashUntil = Date().addingTimeInterval(0.18); poke()
+        // Readline emits BEL for failed/ambiguous completion. Keep its visual
+        // acknowledgement at the edge rather than flashing the whole output.
+        bellTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.18, repeats: false) { [weak self] _ in
+            self?.bellTimer = nil
+            self?.needsDisplay = true
+        }
+        bellTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        needsDisplay = true
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -598,10 +607,6 @@ final class TerminalView: NSView, NSTextInputClient {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         theme.bg.color.setFill(); ctx.fill(bounds)
-        if Date() < flashUntil {
-            theme.fg.color.withAlphaComponent(0.08).setFill()
-            ctx.fill(bounds)
-        }
         snapshot()
         let visRows = min(gridRows, rows())
         for vis in 0..<visRows where vis < grid.count {
@@ -620,6 +625,13 @@ final class TerminalView: NSView, NSTextInputClient {
         drawCursor(ctx: ctx)
         drawMarked(ctx: ctx)
         drawScroller(ctx: ctx)
+        if bellTimer != nil {
+            ctx.saveGState()
+            theme.fg.color.withAlphaComponent(0.35).setStroke()
+            ctx.setLineWidth(2)
+            ctx.stroke(bounds.insetBy(dx: 1, dy: 1))
+            ctx.restoreGState()
+        }
     }
 
     private func drawRuns(ctx: CGContext, lay: RowLayout, visRow: Int) {
