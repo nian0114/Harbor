@@ -95,4 +95,19 @@ final class StartupSnippetTests: XCTestCase {
         XCTAssertEqual(delivered, [id, id])
         startup.send(hostID: hostID, session: nil, in: Vault.shared.vault) { _ in XCTFail("No startup before a real session exists") }
     }
+
+    func testLegacyTitlesResolveOnlyWhenUniqueAndCanonicalClearWins() throws {
+        let title = "Legacy-" + UUID().uuidString, id = try snippet(title)
+        defer { Vault.shared.delete(id) }
+        let vault = try XCTUnwrap(Vault.shared.vault)
+        let host = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(host) }
+        hb_obj_set_str(host, "snippet", title)
+        XCTAssertEqual(StartupSnippet.reference(in: host, vault: vault), id)
+        let duplicate = try snippet(title); defer { Vault.shared.delete(duplicate) }
+        XCTAssertEqual(StartupSnippet.reference(in: host, vault: vault), title)
+        hb_obj_set_str(host, "snippet", id)
+        XCTAssertEqual(StartupSnippet.reference(in: host, vault: vault), id)
+        hb_obj_set_str(host, "startup_snippet", "")
+        XCTAssertEqual(StartupSnippet.reference(in: host, vault: vault), "")
+    }
 }
