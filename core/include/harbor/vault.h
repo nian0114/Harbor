@@ -177,6 +177,8 @@ hb_err hb_vault_history_foreach(hb_vault *v, const char *substr,
                                 hb_history_cb cb, void *ud);
 hb_err hb_vault_history_delete(hb_vault *v, int64_t id);
 hb_err hb_vault_history_clear(hb_vault *v);
+/* Local activity presence for opt-in merge confirmation. */
+bool hb_vault_activity_has_data(hb_vault *v,const char *type);
 
 #ifdef __cplusplus
 }

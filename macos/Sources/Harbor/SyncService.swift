@@ -829,6 +829,10 @@ final class SyncService {
                   "settings"] {
             if !Vault.shared.list(t).isEmpty { return true }
         }
+        if let vault=Vault.shared.vault {
+            if hb_vault_activity_has_data(vault,"history") && scopeGet("history") { return true }
+            if hb_vault_activity_has_data(vault,"logs") && scopeGet("logs") { return true }
+        }
         return false
     }
 

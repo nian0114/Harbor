@@ -372,6 +372,8 @@ final class AccountPage: NSView {
             ("forwards", L("端口转发规则")),
             ("known",    L("已知主机")),
             ("settings", L("外观与设置")),
+            ("history", L("Shell 历史（E2EE，默认关闭）")),
+            ("logs", L("连接日志（E2EE，默认关闭）")),
         ]
         let scopeRows = VFlippedStack()
         scopeRows.orientation = .vertical; scopeRows.alignment = .leading; scopeRows.spacing = 0
@@ -381,12 +383,8 @@ final class AccountPage: NSView {
             scopeRows.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: scopeRows.widthAnchor).isActive = true
         }
-        let history = AccountScopeRow(title: L("Shell 历史（暂不支持同步）"), key: "history", on: false, enabled: false, last: true) { _ in }
-        history.toggle.toolTip = L("仅在本地记录，暂不参与账号同步")
-        history.translatesAutoresizingMaskIntoConstraints = false
-        scopeRows.addArrangedSubview(history)
-        history.widthAnchor.constraint(equalTo: scopeRows.widthAnchor).isActive = true
         sp.append(scopeRows)
+        sp.append(vHintBox(L("历史与日志须单独开启同步；开启后上传已有记录。开启期间的手动删除会同步到其他设备，关闭后只影响本机；重新开启可能恢复云端记录。日志保留期清理仅影响本机。")))
         sp.append(vHintBox(L("新设备登录同账号后自动拉取密文并在本地解密。忘记密码可用 24 词恢复码恢复；两者皆无则数据不可恢复（零知识代价）。")))
         append(VPanelColumns(left: acct, right: sp))
 
