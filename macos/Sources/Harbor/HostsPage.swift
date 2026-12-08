@@ -37,8 +37,7 @@ final class HostStore {
             h.keyId = hb_obj_get_str(o, "key_id").str
             h.identityFile = hb_obj_get_str(o, "identity_file").str
             h.keepalive = Int(hb_obj_get_int(o, "keepalive", -1))
-            h.snippetId = hb_obj_get_str(o, "startup_snippet").map { String(cString: $0) }
-                ?? hb_obj_get_str(o, "snippet").str
+            h.snippetId = StartupSnippet.reference(in: o, vault: vault)
             h.lastConnected = hb_obj_get_int(o, "last_connected", 0)
             h.remote = RemoteDesktopSettings.read(o)
             var sv: UnsafeMutablePointer<UnsafePointer<CChar>?>?
