@@ -182,8 +182,10 @@ int hbd_acct_insert(sqlite3 *db, const HbAcct *a)
     sqlite3_bind_text(st, 9, a->wrapped_vk_rc, -1, SQLITE_TRANSIENT);
     sqlite3_bind_int64(st, 10, a->created);
     rc = sqlite3_step(st);
+    int extended = sqlite3_extended_errcode(db);
     sqlite3_finalize(st);
-    return rc == SQLITE_DONE ? 0 : -1;
+    if (rc == SQLITE_DONE) return 0;
+    return extended == SQLITE_CONSTRAINT_UNIQUE || extended == SQLITE_CONSTRAINT_PRIMARYKEY ? 2 : -1;
 }
 
 int hbd_acct_set_lock(sqlite3 *db, const char *id, int fail, int64_t until)
@@ -279,13 +281,15 @@ int hbd_device_by_id(sqlite3 *db, const char *id, char **acct_out,
         db, "SELECT account_id,revoked,wipe FROM devices WHERE id=?");
     int found = HB_SRV_NOT_FOUND;
     sqlite3_bind_text(st, 1, id, -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(st) == SQLITE_ROW) {
+    int rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
         if (acct_out)
             *acct_out = g_strdup((const char *)sqlite3_column_text(st, 0));
         if (revoked) *revoked = sqlite3_column_int(st, 1) != 0;
         if (wipe) *wipe = sqlite3_column_int(st, 2) != 0;
         found = 0;
     }
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) found = -2;
     sqlite3_finalize(st);
     return found;
 }
@@ -297,7 +301,8 @@ GArray *hbd_devices_list(sqlite3 *db, const char *acct)
             " WHERE account_id=? AND revoked=0 ORDER BY created");
     GArray *arr = g_array_new(FALSE, TRUE, sizeof(HbDevice));
     sqlite3_bind_text(st, 1, acct, -1, SQLITE_TRANSIENT);
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         HbDevice d = {0};
         d.id = g_strdup((const char *)sqlite3_column_text(st, 0));
         d.name = g_strdup((const char *)sqlite3_column_text(st, 1));
@@ -307,6 +312,7 @@ GArray *hbd_devices_list(sqlite3 *db, const char *acct)
         g_array_append_val(arr, d);
     }
     sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) { hbd_devices_free(arr); return NULL; }
     return arr;
 }
 
@@ -331,7 +337,8 @@ int hbd_device_revoke(sqlite3 *db, const char *acct, const char *id, bool wipe)
     rc = sqlite3_step(st);
     changed = sqlite3_changes(db);
     sqlite3_finalize(st);
-    if (rc != SQLITE_DONE || changed == 0) return HB_SRV_NOT_FOUND;
+    if (rc != SQLITE_DONE) return -2;
+    if (changed == 0) return HB_SRV_NOT_FOUND;
     return 0;
 }
 
@@ -373,11 +380,13 @@ int hbd_token_lookup(sqlite3 *db, const char *hash, char **device_out,
         db, "SELECT device_id,account_id FROM tokens WHERE hash=?");
     int found = HB_SRV_NOT_FOUND;
     sqlite3_bind_text(st, 1, hash, -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(st) == SQLITE_ROW) {
+    int rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
         *device_out = g_strdup((const char *)sqlite3_column_text(st, 0));
         *acct_out = g_strdup((const char *)sqlite3_column_text(st, 1));
         found = 0;
     }
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) found = -2;
     sqlite3_finalize(st);
     return found;
 }
@@ -402,12 +411,14 @@ int hbd_recovery_lookup(sqlite3 *db, const char *hash, char **acct_out)
         db, "SELECT account_id,expires FROM recovery WHERE hash=?");
     int found = HB_SRV_NOT_FOUND;
     sqlite3_bind_text(st, 1, hash, -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(st) == SQLITE_ROW) {
+    int rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
         if (sqlite3_column_int64(st, 1) > hbu_now_ms()) {
             *acct_out = g_strdup((const char *)sqlite3_column_text(st, 0));
             found = 0;
         }
     }
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) found = -2;
     sqlite3_finalize(st);
     return found;
 }
@@ -419,7 +430,7 @@ int hbd_recovery_del(sqlite3 *db, const char *hash)
     sqlite3_bind_text(st, 1, hash, -1, SQLITE_TRANSIENT);
     rc = sqlite3_step(st);
     sqlite3_finalize(st);
-    return rc == SQLITE_DONE ? 0 : -1;
+    return rc == SQLITE_DONE && sqlite3_changes(db) == 1 ? 0 : -1;
 }
 
 /* ============================ objects ============================ */
@@ -434,7 +445,8 @@ GArray *hbd_objects_since(sqlite3 *db, const char *acct, int64_t since,
     sqlite3_bind_text(st, 1, acct, -1, SQLITE_TRANSIENT);
     sqlite3_bind_int64(st, 2, since);
     sqlite3_bind_int64(st, 3, limit);
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         HbObject o = {0};
         o.id = g_strdup((const char *)sqlite3_column_text(st, 0));
         o.type = g_strdup((const char *)sqlite3_column_text(st, 1));
@@ -445,6 +457,7 @@ GArray *hbd_objects_since(sqlite3 *db, const char *acct, int64_t since,
         g_array_append_val(arr, o);
     }
     sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) { hbd_objects_free(arr); return NULL; }
     return arr;
 }
 
@@ -460,12 +473,13 @@ void hbd_objects_free(GArray *arr)
 
 int64_t hbd_object_seq(sqlite3 *db, const char *acct, const char *id)
 {
-    sqlite3_stmt *st = prep(
-        db, "SELECT seq FROM objects WHERE account_id=? AND id=?");
+    sqlite3_stmt *st = prep(db, "SELECT seq FROM objects WHERE account_id=? AND id=?");
     int64_t seq = -1;
     sqlite3_bind_text(st, 1, acct, -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(st, 2, id, -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(st) == SQLITE_ROW) seq = sqlite3_column_int64(st, 0);
+    int rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) seq = sqlite3_column_int64(st, 0);
+    else if (rc != SQLITE_DONE) seq = -2;
     sqlite3_finalize(st);
     return seq;
 }
@@ -497,22 +511,21 @@ int64_t hbd_seq_next(sqlite3 *db, const char *acct)
 {
     sqlite3_stmt *st;
     int64_t seq = -1;
-    /* 调用方必须在事务内 */
-    st = prep(db, "INSERT OR IGNORE INTO account_seq(account_id,last_seq)"
-                  " VALUES(?,0)");
+    int rc;
+    /* All three statements belong to the caller's transaction. */
+    st = prep(db, "INSERT OR IGNORE INTO account_seq(account_id,last_seq) VALUES(?,0)");
     sqlite3_bind_text(st, 1, acct, -1, SQLITE_TRANSIENT);
-    sqlite3_step(st);
-    sqlite3_finalize(st);
-    st = prep(db, "UPDATE account_seq SET last_seq=last_seq+1"
-                  " WHERE account_id=?");
+    rc = sqlite3_step(st); sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) return -1;
+    st = prep(db, "UPDATE account_seq SET last_seq=last_seq+1 WHERE account_id=?");
     sqlite3_bind_text(st, 1, acct, -1, SQLITE_TRANSIENT);
-    sqlite3_step(st);
-    sqlite3_finalize(st);
+    rc = sqlite3_step(st); sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) return -1;
     st = prep(db, "SELECT last_seq FROM account_seq WHERE account_id=?");
     sqlite3_bind_text(st, 1, acct, -1, SQLITE_TRANSIENT);
     if (sqlite3_step(st) == SQLITE_ROW) seq = sqlite3_column_int64(st, 0);
     sqlite3_finalize(st);
-    return seq;
+    return seq > 0 ? seq : -1;
 }
 
 int hbd_object_put(sqlite3 *db, const char *acct, const char *id,
@@ -560,9 +573,10 @@ int hbd_share_insert(sqlite3 *db, const HbShare *s)
     sqlite3_bind_int64(st, 5, s->created);
     sqlite3_bind_int64(st, 6, s->guest_expires);
     rc = sqlite3_step(st);
+    int extended = sqlite3_extended_errcode(db);
     sqlite3_finalize(st);
     if (rc == SQLITE_DONE) return 0;
-    if (rc == SQLITE_CONSTRAINT) return 2;
+    if (extended == SQLITE_CONSTRAINT_UNIQUE || extended == SQLITE_CONSTRAINT_PRIMARYKEY) return 2;
     return -1;
 }
 
@@ -608,12 +622,14 @@ GArray *hbd_share_list(sqlite3 *db, const char *acct)
                               " ORDER BY created");
     GArray *a = g_array_new(FALSE, TRUE, sizeof(HbShare));
     sqlite3_bind_text(st, 1, acct, -1, SQLITE_TRANSIENT);
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         HbShare s;
         share_row(st, &s);
         g_array_append_val(a, s);
     }
     sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) { hbd_shares_free(a); return NULL; }
     return a;
 }
 

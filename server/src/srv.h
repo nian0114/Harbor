@@ -118,13 +118,14 @@ int    hbd_device_touch(sqlite3 *db, const char *id, int64_t now_ms);
  * device_revoked。 */
 int  hbd_token_add(sqlite3 *db, const char *hash, const char *device,
                    const char *acct);
-/* 命中 → 0 且输出 device/acct；未命中 → HB_SRV_NOT_FOUND。 */
+/* 命中 → 0 且输出 device/acct；未命中 → 1；数据库错误 → -2。 */
 int  hbd_token_lookup(sqlite3 *db, const char *hash, char **device_out,
                       char **acct_out);
 
 int  hbd_recovery_add(sqlite3 *db, const char *hash, const char *acct,
                       int64_t expires);
 /* 命中且未过期 → 0 + acct；否则 NOT_FOUND。 */
+/* 0 = valid token, 1 = absent/expired, -2 = database error. */
 int  hbd_recovery_lookup(sqlite3 *db, const char *hash, char **acct_out);
 int  hbd_recovery_del(sqlite3 *db, const char *hash);
 
@@ -132,7 +133,7 @@ int  hbd_recovery_del(sqlite3 *db, const char *hash);
 GArray *hbd_objects_since(sqlite3 *db, const char *acct, int64_t since,
                           int64_t limit);
 void    hbd_objects_free(GArray *arr);
-/* 查 (acct,id) 当前 seq；不存在 → -1。 */
+/* Current seq; -1 = absent, -2 = database error. */
 int64_t hbd_object_seq(sqlite3 *db, const char *acct, const char *id);
 int     hbd_object_get(sqlite3 *db, const char *acct, const char *id,
                        HbObject *out);

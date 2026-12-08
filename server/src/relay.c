@@ -856,8 +856,10 @@ static void h_shares_post(hb_srv *srv, SoupServerMessage *msg,
                   "share_id already registered", NULL);
         goto out;
     }
-    if (rc != 0)
-        goto bad;
+    if (rc != 0) {
+        hbu_error(msg, 500, "server_error", "database operation failed", NULL);
+        goto out;
+    }
     hb_ws_notify_shares(srv, acct);
     hbu_respond_json(msg, SOUP_STATUS_OK, "{}");
     goto out;
@@ -873,6 +875,7 @@ static void h_shares_get(hb_srv *srv, SoupServerMessage *msg,
                          const char *acct)
 {
     GArray *rows = hbd_share_list(srv->db, acct);
+    if (!rows) { hbu_error(msg, 500, "server_error", "database operation failed", NULL); return; }
     g_autoptr(JsonBuilder) b = json_builder_new();
     g_autofree char *s;
     guint i;
@@ -930,9 +933,10 @@ static void h_share_put(hb_srv *srv, SoupServerMessage *msg,
         if (o) json_object_unref(o);
         return;
     }
-    hbd_share_set_meta(srv->db, id, meta, meta_n);
+    int saved = hbd_share_set_meta(srv->db, id, meta, meta_n);
     g_free(meta);
     if (o) json_object_unref(o);
+    if (saved != 0) { hbu_error(msg, 500, "server_error", "database operation failed", NULL); return; }
     hbu_respond_json(msg, SOUP_STATUS_OK, "{}");
 }
 
@@ -944,6 +948,9 @@ static void h_share_delete(hb_srv *srv, SoupServerMessage *msg,
     if (!share_owner_ok(srv, msg, id, &sh, acct, dev))
         return;
     hbd_share_free(&sh);
+    if (hbd_share_end(srv->db, id, "stopped") != 0) {
+        hbu_error(msg, 500, "server_error", "database operation failed", NULL); return;
+    }
     relay_end_share(srv, id, "stopped");
     hbu_respond_json(msg, SOUP_STATUS_OK, "{}");
 }
@@ -969,7 +976,11 @@ static void h_share_guest(hb_srv *srv, SoupServerMessage *msg,
     }
     {
         int64_t exp = hbu_now_ms() + ttl * 1000;
-        hbd_share_guest_reset(srv->db, id, exp);
+        if (hbd_share_guest_reset(srv->db, id, exp) != 0) {
+            if (o) json_object_unref(o);
+            hbd_share_free(&sh);
+            hbu_error(msg, 500, "server_error", "database operation failed", NULL); return;
+        }
         sh.guest_expires = exp;
     }
     r = room_for(srv, id, false);
