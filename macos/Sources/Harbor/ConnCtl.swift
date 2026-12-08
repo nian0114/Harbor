@@ -398,8 +398,9 @@ final class ConnCtl {
         let termC = strdup("xterm-256color")!
         allocs.append(termC)
         o.term = UnsafePointer(termC)
-        let os = hb_obj_get_str(h, "os").str
-        o.detect_os = os.isEmpty || os == "auto"
+        // New hosts use "generic", and cached distributions can be upgraded.
+        // Probe shell targets after authentication on every connection.
+        o.detect_os = mode == .shell
         o.reuse_vt = reuseVt
         o.mode = mode == .sftp ? HB_SSH_MODE_SFTP :
                  mode == .forward ? HB_SSH_MODE_FORWARD : HB_SSH_MODE_SHELL
