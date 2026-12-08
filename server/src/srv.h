@@ -240,5 +240,6 @@ void h_shares(hb_srv *srv, SoupServerMessage *msg, const char *path,
               GHashTable *query);
 void relay_attach(hb_srv *srv);
 void relay_end_share(hb_srv *srv, const char *share_id, const char *reason);
+void relay_revoke_device(hb_srv *srv, const char *device);
 
 #endif
