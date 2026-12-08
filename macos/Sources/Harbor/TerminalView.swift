@@ -304,6 +304,7 @@ final class TerminalView: NSView, NSTextInputClient {
         var vr: Int32 = 0, vc: Int32 = 0
         hb_vt_size(vt, &vr, &vc)
         sbCount = Int(hb_vt_scrollback_count(vt))
+        scrollOff = min(scrollOff, sbCount)
         totalPushed = Int64(hb_vt_total_pushed(vt))
         // find：vt generation 变化 → 重算命中（保留当前项 abs 锚点）
         let gen = hb_vt_generation(vt)
@@ -889,7 +890,9 @@ final class TerminalView: NSView, NSTextInputClient {
         guard let vt = self.vt else { return }
         let delta = e.hasPreciseScrollingDeltas
             ? e.scrollingDeltaY : e.scrollingDeltaY * geom.cellH
+        guard delta.isFinite, delta != 0 else { return }
         if hb_vt_altscreen(vt) && canWriteInput {
+            scrollPixels = 0
             if hb_vt_mouse_mode(vt) != 0 {
                 let (row, col) = geom.cellAt(
                     convert(e.locationInWindow, from: nil))
@@ -905,10 +908,16 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             return
         }
-        scrollPixels -= delta
+        // AppKit's positive delta reveals earlier content. History offsets
+        // grow upwards, unlike the document coordinates of an NSScrollView.
+        sbCount = Int(hb_vt_scrollback_count(vt))
+        scrollOff = min(scrollOff, sbCount)
+        scrollPixels += delta
         let off = Int(scrollPixels / geom.cellH)
         scrollPixels -= CGFloat(off) * geom.cellH
         scrollOff = min(max(scrollOff + off, 0), sbCount)
+        if (scrollOff == 0 && scrollPixels < 0) ||
+           (scrollOff == sbCount && scrollPixels > 0) { scrollPixels = 0 }
         invalidateLayout(); poke()
     }
 
