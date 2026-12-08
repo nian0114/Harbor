@@ -42,7 +42,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         box.addArrangedSubview(card)
         card.widthAnchor.constraint(
             equalTo: box.widthAnchor, constant: -36).isActive = true
-        let hint = vHintBox(L("私钥经 Secure Enclave / Android Keystore 包装加密存储，同步走端到端加密（FR-11），服务端零明文。"))
+        let hint = vHintBox(L("私钥在本机加密存储，保险库密钥保存在 macOS Keychain；同步采用端到端加密（FR-11），服务端无法解密。"))
         hint.translatesAutoresizingMaskIntoConstraints = false
         box.addArrangedSubview(hint)
         hint.widthAnchor.constraint(

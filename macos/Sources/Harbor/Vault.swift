@@ -76,10 +76,11 @@ final class Vault {
             return true
         } catch { return false }
     }
-    private func genDEK() -> Data {
+    private func genDEK() throws -> Data {
         var b = Data(count: 32)
-        _ = b.withUnsafeMutableBytes {
+        let status = b.withUnsafeMutableBytes {
             SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
+        guard status == errSecSuccess else { throw NSError(domain:NSOSStatusErrorDomain,code:Int(status)) }
         return b
     }
 
@@ -94,7 +95,7 @@ final class Vault {
         return a.runModal() == .alertFirstButtonReturn
     }
 
-    /// 按 DEKPlan 决策取/建 DEK；失败路径要么重试要么退出，
+    /// 先安全迁移旧密钥，再取/建 DEK；失败路径要么重试要么退出，
     /// 绝不销毁已有数据或丢下退出即丢的密钥。
     private func obtainDEK() -> Data {
         while true {
@@ -107,8 +108,7 @@ final class Vault {
             if fileMode {
                 if let data = fileDEK() { dekFallback = true; return data }
                 if !FileManager.default.fileExists(atPath: dbFile.path) {
-                    let data = genDEK()
-                    if fileDEKSet(data) { dekFallback = true; return data }
+                    if let data = try? genDEK(), fileDEKSet(data) { dekFallback = true; return data }
                 }
             } else {
                 do {
@@ -116,7 +116,7 @@ final class Vault {
                     guard !FileManager.default.fileExists(atPath: dbFile.path) else {
                         throw LocalSecretStore.Failure.invalid
                     }
-                    let data = genDEK()
+                    let data = try genDEK()
                     try secureDEK.save(data)
                     return data
                 } catch {

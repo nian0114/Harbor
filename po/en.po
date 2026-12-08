@@ -7970,3 +7970,6 @@ msgstr "Send input buffered while disconnected?"
 
 msgid "这些输入可能包含命令和回车，将仅发送到此标签的新 Shell。请确认当前远端程序和输入位置；不会发送到其他分屏。"
 msgstr "This input may include commands and Enter keys. It will be sent only to the new shell in this tab. Check the current remote program and input position before sending. Other panes will not receive it."
+
+msgid "私钥在本机加密存储，保险库密钥保存在 macOS Keychain；同步采用端到端加密（FR-11），服务端无法解密。"
+msgstr "Private keys are encrypted locally, with the vault key stored in macOS Keychain. Sync uses end-to-end encryption (FR-11); the server cannot decrypt your data."
