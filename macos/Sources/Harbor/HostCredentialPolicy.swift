@@ -9,7 +9,7 @@ enum HostCredentialPolicy {
         guard host.proto == "ssh" else { return false }
         if host.user.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || host.auth == "ask" { return true }
         if host.auth == "password" { return Vault.shared.secret(host.id,"password")?.isEmpty != false }
-        if host.auth == "key",!host.keyId.isEmpty || host.identityFile.isEmpty {
+        if ["key","cert"].contains(host.auth),!host.keyId.isEmpty || host.identityFile.isEmpty {
             guard !host.keyId.isEmpty,let object = Vault.shared.get(host.keyId) else { return true }
             defer { hb_obj_free(object) }
             return hb_obj_type(object).str != "key" || hb_obj_tombstone(object)

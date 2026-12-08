@@ -15,10 +15,10 @@ enum HostDetailPresentation {
             case "password":return L("保存密码（加密同步）")
             case "agent":return "SSH Agent"
             case "none":return L("无认证")
-            case "key":
+            case "key", "cert":
                 let name=keyName ?? (host.identityFile.isEmpty ? L("未选择密钥") : host.identityFile)
                 let method=confirm ? (biometric ? " · Touch ID" : " · "+L("使用前确认")) : ""
-                return L("密钥")+" · "+name+method
+                return (host.auth == "cert" ? L("SSH 证书认证") : L("密钥"))+" · "+name+method
             default:return L("自动（Agent / 默认密钥 / 密码）")
             }
         }

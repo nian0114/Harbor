@@ -10,6 +10,8 @@
 #include <unistd.h>
 
 #include <openssl/bn.h>
+#include <openssl/param_build.h>
+#include <openssl/ecdsa.h>
 #include <openssl/core_names.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
@@ -783,3 +785,5 @@ void hb_key_info_clear(hb_key_info *k)
     hb_secret_free(k->private_text);
     memset(k, 0, sizeof *k);
 }
+
+#include "keys_certificate.inc"

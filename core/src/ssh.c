@@ -6,6 +6,7 @@
  */
 
 #include "harbor/ssh.h"
+#include "harbor/keys.h"
 
 #include "ssh_priv.h"
 #include "ssh_os.h"
@@ -28,6 +29,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <time.h>
 
 #define HANDSHAKE_MS  30000   /* 握手 / 认证 / channel 阶段死线 */
 #define WAIT_SLICE_MS 100     /* 等待切片：期间检查取消 */
@@ -55,7 +57,7 @@ static void hop_cfg_free(c_hop *c)
         hb_secret_free(c->password);
     if (c->privkey)
         hb_secret_free(c->privkey);
-    free(c->identity_file);
+    free(c->identity_file);free(c->certificate);free(c->certificate_file);
     if (c->passphrase)
         hb_secret_free(c->passphrase);
     free(c->label);
@@ -848,11 +850,31 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
                    const char *idfile, const char *pp, int64_t dl, int *rc_out)
 {
     int w;
+    hb_key_info loaded={0};hb_key_certificate cert={0};
+    const char *public_text=NULL;
+    bool use_certificate=hp->cfg.certificate || hp->cfg.certificate_file;
+    if (use_certificate) {
+        hb_err e=priv_text?hb_key_inspect((const unsigned char *)priv_text,strlen(priv_text),pp,&loaded):hb_key_inspect_file(idfile,pp,&loaded);
+        if(e!=HB_OK || !loaded.public_line) { hb_key_info_clear(&loaded);*rc_out=LIBSSH2_ERROR_FILE;return 0; }
+        if(!hp->cfg.certificate && hp->cfg.certificate_file) {
+            FILE *f=fopen(hp->cfg.certificate_file,"rb");
+            char line[131073];size_t n=f?fread(line,1,sizeof line-1,f):0;
+            bool complete=f && !ferror(f) && n<sizeof line-1;
+            if(f)fclose(f);line[n]=0;
+            if(complete && n)hp->cfg.certificate=xstrdup(line);
+        }
+        e=hb_key_certificate_inspect(hp->cfg.certificate,loaded.public_line,(uint64_t)time(NULL),&cert);
+        if(e!=HB_OK) {
+            hb__ssh_set_err(h,"Invalid, expired or mismatched SSH user certificate");
+            hb_key_info_clear(&loaded);*rc_out=LIBSSH2_ERROR_AUTHENTICATION_FAILED;return 0;
+        }
+        public_text=cert.public_line;priv_text=loaded.private_text;
+    }
     if (priv_text) {
         SSH_LOOP(h, hp, dl,
                  libssh2_userauth_publickey_frommemory(
                      hp->sess, hp->cfg.user, strlen(hp->cfg.user),
-                     NULL, 0, priv_text, strlen(priv_text), pp),
+                     public_text, public_text?strlen(public_text):0, priv_text, strlen(priv_text), pp),
                  *rc_out, w);
     } else {
         SSH_LOOP(h, hp, dl,
@@ -862,6 +884,7 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
                      NULL, idfile, pp),
                  *rc_out, w);
     }
+    hb_key_info_clear(&loaded);hb_key_certificate_clear(&cert);
     return w;
 }
 
@@ -2197,6 +2220,7 @@ static bool hop_cfg_copy(c_hop *dst, const hb_ssh_hop *src)
     dst->prompt_identity = src->prompt_identity;
     dst->privkey = hb_secret_strdup(src->privkey);
     dst->identity_file = xstrdup(src->identity_file);
+    dst->certificate=xstrdup(src->certificate);dst->certificate_file=xstrdup(src->certificate_file);
     dst->passphrase = hb_secret_strdup(src->passphrase);
     dst->label = xstrdup(src->label);
     if (!dst->host || !dst->user)

@@ -17,6 +17,7 @@ typedef struct {
     char  *user;           /* NULL = 未设 */
     int    port;           /* 0 = 未设 */
     char  *identity_file;  /* 第一个 IdentityFile，已展开；NULL = 未设 */
+    char *certificate_file; /* first CertificateFile, expanded */
     char **proxy_jump;     /* NULL 结尾；"none"/未设 → NULL */
     int    keepalive;      /* ServerAliveInterval；0 = 未设 */
     char  *source;         /* "path:line" of the Host line */

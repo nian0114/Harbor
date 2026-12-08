@@ -133,3 +133,9 @@ test_common = executable('test_common', 'test_common.c',
     dependencies: [harbor_core_dep, thread_dep],
 )
 test('common', test_common)
+
+test_certificate = executable('test_certificate', 'test_certificate.c',
+    c_args: '-DCERT_FIXTURE_DIR="' + meson.current_source_dir() / 'data' / 'certificates' + '"',
+    dependencies: harbor_core_dep,
+)
+test('certificate', test_certificate)

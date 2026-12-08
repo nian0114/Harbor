@@ -36,6 +36,7 @@ final class HostStore {
             h.osPretty = hb_obj_get_str(o, "os_pretty").str
             h.auth = hb_obj_get_str(o, "auth").str
             h.keyId = hb_obj_get_str(o, "key_id").str
+            h.certificateFile = hb_obj_get_str(o,"certificate_file").str
             h.identityFile = hb_obj_get_str(o, "identity_file").str
             h.keepalive = Int(hb_obj_get_int(o, "keepalive", -1))
             h.snippetId = StartupSnippet.reference(in: o, vault: vault)
@@ -76,6 +77,7 @@ final class HostStore {
         hb_obj_set_str(o, "auth", h.auth)
         hb_obj_set_str(o, "key_id", h.keyId)
         hb_obj_set_str(o, "identity_file", h.identityFile)
+        hb_obj_set_str(o,"certificate_file",h.certificateFile)
         hb_obj_set_int(o, "keepalive", Int64(h.keepalive))
         hb_obj_set_str(o, "startup_snippet", h.snippetId)
         hb_obj_set_str(o, "snippet", nil)

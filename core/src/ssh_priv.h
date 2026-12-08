@@ -32,6 +32,7 @@ typedef struct {
     bool        prompt_identity;
     char       *privkey;       /* sodium */
     char       *identity_file;
+    char       *certificate,*certificate_file;
     char       *passphrase;    /* sodium */
     char       *label;
 } c_hop;

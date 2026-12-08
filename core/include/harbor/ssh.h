@@ -32,6 +32,8 @@ typedef struct {
     const char *identity_file;   /* 磁盘私钥路径（~/.ssh/config 导入），连接时读取 */
     const char *passphrase;      /* NULL → 加密私钥时 PROMPT */
     const char *label;           /* 日志显示名，如主机别名 */
+    const char *certificate;     /* matching OpenSSH user certificate public line */
+    const char *certificate_file; /* optional CertificateFile, read at authentication */
     bool prompt_identity;        /* offer inline identity choice if password is not offered; default false */
 } hb_ssh_hop;
 

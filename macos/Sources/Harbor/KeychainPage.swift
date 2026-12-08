@@ -114,7 +114,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                              width: size.width, height: size.height)
             b.autoresizingMask = [.minYMargin]
             b.onTap = { [weak self] in
-                self?.showToast(SftpToast(text: msg))
+                if ic == "cert" { self?.importCertificate() } else { self?.showToast(SftpToast(text: msg)) }
             }
             addSubview(b)
             x += b.frame.width + 8
@@ -279,6 +279,46 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
+    private func importCertificate() {
+        guard let owner=window else { return }
+        let picker=NSOpenPanel();picker.canChooseDirectories=false;picker.allowsMultipleSelection=false
+        picker.beginSheetModal(for:owner) { [weak self,weak owner] result in
+            guard result == .OK,let self,let owner,let url=picker.url else { return }
+            guard let data=try? Data(contentsOf:url,options:.mappedIfSafe),data.count<=131072,
+                  let line=String(data:data,encoding:.utf8) else {
+                OperationFeedback.info(L("无法读取 SSH 证书文件"),in:self,kind:.err);return
+            }
+            let keys=Vault.shared.list("key");defer { keys.forEach { hb_obj_free($0) } }
+            var matches:[(String,String,CertificateStorage.Details)]=[]
+            for key in keys {
+                if let details=CertificateStorage.inspect(line,publicKey:hb_obj_get_str(key,"public").str) {
+                    matches.append((hb_obj_id(key).str,hb_obj_get_str(key,"name").str,details))
+                }
+            }
+            guard let first=matches.first else {
+                OperationFeedback.info(L("证书无效、已过期、尚未生效，或没有匹配的私钥；请先导入对应私钥。"),in:self,kind:.err);return
+            }
+            let modal=HModal(title:L("导入 SSH 用户证书"),icon:"cert")
+            let select=NSPopUpButton();select.addItems(withTitles:matches.map { $0.1 })
+            select.setAccessibilityIdentifier("certificate-key")
+            modal.addBody(formLabeledGroup(L("匹配的密钥"),input:formField(select)))
+            let d=first.2
+            let expiry=d.validBefore == UInt64.max ? L("永久") : Date(timeIntervalSince1970:Double(d.validBefore)).description
+            modal.addBody(vWrappedLabel(L("授权主体")+": "+(d.principals.isEmpty ? L("由服务器决定") : d.principals)+"\n"+L("有效期至")+": "+expiry+"\nCA: "+d.caFingerprint,font:.systemFont(ofSize:12),token:"text2"))
+            modal.addBody(vHintBox(L("本机验证证书签名、有效期和密钥匹配；CA 信任及账号授权由 SSH 服务器决定。在主机认证方式中选择 SSH 证书认证。")))
+            modal.addFootBtn(L("取消"),accept:false);modal.addFootBtn(L("导入"),style:.primary,accept:true)
+            modal.permitsDismissal={ [weak self,weak modal] accept in
+                guard accept else { return true }
+                guard let self,let modal,let vault=Vault.shared.vault,matches.indices.contains(select.indexOfSelectedItem) else { return false }
+                switch CertificateStorage.attach(vault:vault,keyID:matches[select.indexOfSelectedItem].0,line:line) {
+                case .success:self.reload();return true
+                case .failure:OperationFeedback.info(L("无法保存 SSH 证书，请重试"),in:modal,kind:.err);return false
+                }
+            }
+            modal.present(kind:"certificate-import",in:owner) { _ in }
+        }
+    }
+
     // MARK: 编辑（名称/确认签名）
     private func editKey(id: String) {
         guard let it = items.first(where: { $0.id == id }),
@@ -291,6 +331,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         name.setAccessibilityIdentifier("kedit-name")
         name.setAccessibilityLabel(L("名称"))
         modal.addBody(formLabeledGroup(L("名称"), input: formField(name)))
+        if let details=CertificateStorage.inspect(hb_obj_get_str(o,"certificate").str,publicKey:hb_obj_get_str(o,"public").str) {
+            modal.addBody(vWrappedLabel(L("SSH 证书认证")+" · "+details.keyID+"\n"+details.principals+"\nCA: "+details.caFingerprint,font:.systemFont(ofSize:12),token:"text2"))
+        }
         // FR-02：签名需 Touch ID —— 数据模型上是 key.confirm（Linux 语义
         // "使用前确认"）。有生物识别 → 用 LAContext 评估；没有（VM）→
         // 选项禁用并说明原因，已置位的密钥仍按确认框执行。
