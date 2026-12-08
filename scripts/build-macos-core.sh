@@ -17,6 +17,9 @@ if [ "${3:-}" = "release" ]; then
     SUF="-rel"
 fi
 
+if [ ! -f "$SYSROOT/fido2-1.15.0-cbor-0.11.0.stamp" ]; then
+    HARBOR_MACOS_SYSROOT="$SYSROOT" bash "$SRC/scripts/bootstrap-macos-fido2.sh"
+fi
 source "$SRC/scripts/env-macos.sh"
 
 # rsync 从 Linux 同步来的 mtime 可能比本机时钟快几十秒 → ninja
@@ -80,7 +83,7 @@ rewrite_tokens() {
 }
 DEPLIBS=$(PKG_CONFIG_LIBDIR="$SYSROOT/universal/lib/pkgconfig" \
     "$SYSROOT/tools/bin/pkgconf" --static --libs \
-    libsodium vterm libssh2 libcrypto libvncclient \
+    libsodium vterm libssh2 libcrypto libfido2 libvncclient \
     freerdp-client3 winpr3 2>/dev/null | tr -s ' ' '\n' | \
     rewrite_tokens | paste -sd' ' -)
 {

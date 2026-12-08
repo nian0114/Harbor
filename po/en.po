@@ -8082,3 +8082,45 @@ msgstr "Could not save SSH certificate. Try again."
 
 msgid "请选择带有效用户证书的密钥"
 msgstr "Choose a key with a valid user certificate"
+
+msgid "ED25519-SK 需要支持 Ed25519 的 FIDO2 安全密钥；选择后会打开设备与 PIN 配置。"
+msgstr "ED25519-SK requires a FIDO2 key with Ed25519 support; selecting it opens device and PIN settings."
+
+msgid "未发现可用的 FIDO2 安全密钥。请插入 USB 安全密钥，或连接受支持的 NFC 读卡器后重试。"
+msgstr "No FIDO2 key found. Insert a USB security key or connect a supported NFC reader and try again."
+
+msgid "生成 FIDO2 安全密钥"
+msgstr "Create FIDO2 security key"
+
+msgid "安全密钥设备"
+msgstr "Security key device"
+
+msgid "安全密钥 PIN（可选，仅本次使用）"
+msgstr "Security key PIN (optional, this operation only)"
+
+msgid "按生成后请触碰安全密钥。硬件私钥不离开设备；保险库只加密保存句柄。PIN 不保存，不支持的设备会报错。Mac 的 NFC 需要外接 PCSC 读卡器。"
+msgstr "Touch the security key after starting. The hardware private key stays on the device; the Vault encrypts only its handle. The PIN is never saved. Unsupported devices return an error. NFC on Mac requires an external PCSC reader."
+
+msgid "请触碰安全密钥；最多等待 25 秒。取消后不会保存生成结果。"
+msgstr "Touch the security key; timeout is 25 seconds. Cancelling discards the result."
+
+msgid "安全密钥生成失败，请检查设备与 PIN 后重试"
+msgstr "Security key creation failed. Check the device and PIN, then try again."
+
+msgid "无法保存安全密钥，请重试"
+msgstr "Could not save security key. Try again."
+
+msgid "安全密钥 PIN"
+msgstr "Security key PIN"
+
+msgid "请触碰 FIDO2 安全密钥以签名"
+msgstr "Touch your FIDO2 security key to sign"
+
+msgid "FIDO2 安全密钥 PIN（仅本次使用）"
+msgstr "FIDO2 security key PIN (this operation only)"
+
+msgid "FIDO2 签名失败，请确认已连接正确的安全密钥"
+msgstr "FIDO2 signing failed. Check that the correct security key is connected"
+
+msgid "无法读取安全密钥句柄；请使用 OpenSSH 移除源文件口令后重新导入，保险库会加密保存句柄"
+msgstr "Could not read the security key handle. Remove the source file passphrase using OpenSSH and import it again; the Vault encrypts the handle."

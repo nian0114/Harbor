@@ -3,7 +3,7 @@ import HarborKit
 import CHarbor
 
 /// 凭据页 —— 对齐 prototype keychainView：工具栏（New key 分裂键 +
-/// Certificate/Touch ID/FIDO2 ghost + 搜索），白卡片表格 = 名称 |
+/// Certificate/Touch ID/FIDO2 actions + 搜索），白卡片表格 = 名称 |
 /// 类型 | 指纹 | 生物识别 pill | 被引用 | 行内 复制公钥/编辑/删除；
 /// 表下 hintbox（FR-11）。密钥生成/导入/密码凭据/级联删除（FR-02）。
 final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
@@ -103,10 +103,10 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         addSubview(split)
         var x = 18 + split.frame.width + 8
         for (t, ic, msg) in [
-            (L("证书"), "cert", L("证书导入（P1）")),
+            (L("证书"), "cert", L("导入 SSH 用户证书")),
             (L("Touch ID"), "fingerprint",
              L("Touch ID / 生物识别解锁已在 macOS 生效")),
-            (L("FIDO2"), "fido", L("FIDO2 安全密钥（P1，libfido2）")),
+            (L("FIDO2"), "fido", L("生成 FIDO2 安全密钥")),
         ] {
             let b = HBtn(t, style: .ghost, icon: ic)
             let size = b.paddedContentSize
@@ -114,7 +114,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                              width: size.width, height: size.height)
             b.autoresizingMask = [.minYMargin]
             b.onTap = { [weak self] in
-                if ic == "cert" { self?.importCertificate() } else { self?.showToast(SftpToast(text: msg)) }
+                if ic == "cert" { self?.importCertificate() } else if ic == "fido" { self?.presentFIDO2() } else { self?.showToast(SftpToast(text: msg)) }
             }
             addSubview(b)
             x += b.frame.width + 8
@@ -195,11 +195,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         type.isBordered = false; type.font = .systemFont(ofSize: 13)
         type.addItems(withTitles: ["ED25519", "ECDSA P-256", "RSA 3072", "RSA 4096",
                                   "ED25519-SK (FIDO2)"])
-        // The core key-generation API has no SK backend. Never silently map
-        // this unsupported algorithm to a software Ed25519 key.
         type.menu?.autoenablesItems = false
-        type.item(at: 4)?.isEnabled = false
-        type.item(at: 4)?.toolTip = L("当前版本不支持生成 FIDO2 密钥。")
+        type.item(at:4)?.isEnabled = true
         type.setAccessibilityIdentifier("kgen-type")
         let c1 = formLabeledGroup(L("算法"), input: box(type))
 
@@ -247,7 +244,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         m.addBody(bioRow)
         m.addBody(c2)
         let skHelp = NSTextField(wrappingLabelWithString:
-            L("当前版本不支持生成 FIDO2 密钥。"))
+            L("ED25519-SK 需要支持 Ed25519 的 FIDO2 安全密钥；选择后会打开设备与 PIN 配置。"))
         skHelp.font = .systemFont(ofSize: 11)
         skHelp.hbText = "text3"
         m.addBody(skHelp)
@@ -266,6 +263,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             case 2: t = HB_KEY_RSA; bits = 3072
             case 3: t = HB_KEY_RSA; bits = 4096
             case 0: t = HB_KEY_ED25519
+            case 4:
+                self.presentFIDO2(parent:m,name:name.stringValue,confirm:bio && confirm.isOn) { [weak m] in m?.dismiss(false) }
+                return false
             default: return false
             }
             guard KeyOps.generate(type: t, bits: bits,
@@ -276,6 +276,63 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         m.present(kind: "kgen", in: window) { _ in
             pp.stringValue = ""
+        }
+    }
+
+    private func presentFIDO2(parent:HModal?=nil,name:String="id_ed25519_sk",confirm:Bool=false,completed:(()->Void)?=nil) {
+        guard let owner=parent?.window ?? window else { return }
+        DispatchQueue.global(qos:.userInitiated).async { [weak self,weak owner] in
+            var devices:UnsafeMutablePointer<hb_fido_device>?,count=0
+            let code=hb_fido_devices(&devices,&count)
+            let choices=(0..<count).compactMap { i -> (String,String)? in
+                guard let path=devices?[i].path,let title=devices?[i].name else { return nil }
+                return (String(cString:path),String(cString:title))
+            }
+            hb_fido_devices_free(devices,count)
+            DispatchQueue.main.async { [weak self,weak owner] in
+                guard let self,let owner,owner.isVisible else { return }
+                guard code == HB_OK,!choices.isEmpty else {
+                    OperationFeedback.info(L("未发现可用的 FIDO2 安全密钥。请插入 USB 安全密钥，或连接受支持的 NFC 读卡器后重试。"),in:parent ?? self,kind:.err);return
+                }
+                let modal=HModal(title:L("生成 FIDO2 安全密钥"),icon:"fido")
+                let label=NSTextField(string:name),device=NSPopUpButton(),pin=NSSecureTextField()
+                label.setAccessibilityIdentifier("fido-name");device.setAccessibilityIdentifier("fido-device");pin.setAccessibilityIdentifier("fido-pin")
+                device.addItems(withTitles:choices.map {$0.1})
+                modal.addBody(formLabeledGroup(L("密钥名称"),input:formField(label)))
+                modal.addBody(formLabeledGroup(L("安全密钥设备"),input:formField(device)))
+                modal.addBody(formLabeledGroup(L("安全密钥 PIN（可选，仅本次使用）"),input:formField(pin)))
+                modal.addBody(vHintBox(L("按生成后请触碰安全密钥。硬件私钥不离开设备；保险库只加密保存句柄。PIN 不保存，不支持的设备会报错。Mac 的 NFC 需要外接 PCSC 读卡器。")))
+                let status=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2");modal.addBody(status)
+                modal.addFootBtn(L("取消"),accept:false);modal.addFootBtn(L("生成密钥"),style:.primary,accept:true)
+                var active=true,busy=false
+                modal.permitsDismissal={ [weak self,weak modal] accept in
+                    guard accept else { return true }
+                    guard !busy,let self,let modal,choices.indices.contains(device.indexOfSelectedItem) else { return false }
+                    busy=true;device.isEnabled=false;label.isEnabled=false;pin.isEnabled=false
+                    let path=choices[device.indexOfSelectedItem].0,keyName=label.stringValue.isEmpty ? "id_ed25519_sk" : label.stringValue
+                    let secret=hb_secret_strdup(pin.stringValue);pin.stringValue=""
+                    status.stringValue=L("请触碰安全密钥；最多等待 25 秒。取消后不会保存生成结果。")
+                    DispatchQueue.global(qos:.userInitiated).async {
+                        var key=hb_key_info(),error:UnsafeMutablePointer<CChar>?
+                        let code=hb_fido_generate(path,secret,keyName,&key,&error)
+                        if let secret { hb_secret_free(secret) }
+                        let detail=error.map {String(cString:$0)} ?? "";free(error)
+                        DispatchQueue.main.async { [weak self,weak modal] in
+                            defer { hb_key_info_clear(&key) }
+                            guard active,let self,let modal,modal.window?.sheetParent != nil else { return }
+                            busy=false;device.isEnabled=true;label.isEnabled=true;pin.isEnabled=true
+                            guard code == HB_OK else { status.stringValue=L("安全密钥生成失败，请检查设备与 PIN 后重试")+(detail.isEmpty ? "" : ": "+detail);return }
+                            guard let vault=Vault.shared.vault else { status.stringValue=L("保险库尚未就绪，无法保存密钥");return }
+                            switch KeyStorage.saveSecurityKey(vault:vault,key:key,name:keyName,confirm:confirm) {
+                            case .success:self.reload();modal.dismiss(false);completed?()
+                            case .failure:status.stringValue=L("无法保存安全密钥，请重试")
+                            }
+                        }
+                    }
+                    return false
+                }
+                modal.present(kind:"fido-generation",in:owner) { _ in active=false;pin.stringValue="" }
+            }
         }
     }
 

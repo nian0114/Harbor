@@ -18,7 +18,7 @@ typedef enum { HB_KEYFMT_OPENSSH, HB_KEYFMT_PEM, HB_KEYFMT_PKCS8,
                HB_KEYFMT_PKCS12 } hb_key_format;
 
 typedef struct {
-    char *kind;          /* "ed25519" | "ecdsa" | "rsa"（data-model kind） */
+    char *kind;          /* "ed25519" | "ecdsa" | "rsa" | "ed25519-sk"（data-model kind） */
     int   bits;          /* ed25519 恒 256；256/384/521；RSA 模数位；0 = 未知 */
     char *public_line;   /* "ssh-ed25519 AAAA… comment"；未知（加密 PEM 无口令）→ NULL */
     char *fingerprint;   /* "SHA256:…"（hb_ssh_fingerprint_sha256）；未知 → NULL */

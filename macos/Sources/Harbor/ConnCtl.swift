@@ -623,9 +623,10 @@ final class ConnCtl {
         let hopHost = (idx >= 0 && idx < hopIds.count
                        ? hopIds[idx] : nil) ?? hostId
         var targetId = hopHost
-        var mayRemember = true
+        let promptKind=ev.pointee.extra.str.split(separator:":",maxSplits:1).first.map(String.init) ?? "challenge"
+        var mayRemember = promptKind != "security-key-pin"
         if let hh = hopHost, let h = v.get(hh) {
-            mayRemember = hb_obj_get_str(h,"auth").str != "ask"
+            mayRemember = mayRemember && hb_obj_get_str(h,"auth").str != "ask"
             let kid = hb_obj_get_str(h, "key_id").str
             if isPass && !kid.isEmpty { targetId = kid }
             hb_obj_free(h)
@@ -662,7 +663,7 @@ final class ConnCtl {
         f.translatesAutoresizingMaskIntoConstraints = false
         f.setAccessibilityIdentifier("prompt-secret")
         let box = formField(f)
-        m.addBody(formLabeledGroup(isPass ? L("私钥口令") : L("密码"), input: box))
+        m.addBody(formLabeledGroup(promptKind == "security-key-pin" ? L("安全密钥 PIN") : isPass ? L("私钥口令") : L("密码"), input: box))
 
         let remRow = NSStackView()
         remRow.orientation = .horizontal; remRow.spacing = 8; remRow.alignment = .centerY

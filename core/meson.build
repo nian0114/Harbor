@@ -14,11 +14,18 @@ sodium_dep = dependency('libsodium', static: dep_static)
 vterm_dep = dependency('vterm', static: dep_static)
 ssh2_dep = dependency('libssh2', static: dep_static)
 crypto_dep = dependency('libcrypto', static: dep_static)
+fido_deps = []
+if host_machine.system() == 'darwin'
+    fido_deps += dependency('libfido2', static: true)
+endif
 thread_dep = dependency('threads')
 util_dep = cc.find_library('util', required: false)
 
 # NLS：dgettext 在 glibc/libintl 可用时启用 HB_TR() 翻译（msgid 是中文）。
 core_c_args = []
+if host_machine.system() == 'darwin'
+    core_c_args += '-DHAVE_FIDO2'
+endif
 if cc.has_function('dgettext', prefix: '#include <libintl.h>')
     core_c_args += '-DENABLE_NLS'
 endif
@@ -52,6 +59,7 @@ harbor_core_lib = static_library('harbor-core',
     'src/sshcfg.c',
     'src/hostio.c',
     'src/keys.c',
+    'src/fido.c',
     'src/watch.c',
     'src/knownhosts.c',
     'src/snippet.c',
@@ -69,14 +77,14 @@ harbor_core_lib = static_library('harbor-core',
     c_args: core_c_args,
     link_whole: cjson_lib,
     dependencies: [sqlite3_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
-                   thread_dep, util_dep, vncclient_dep] + freerdp_deps,
+                   thread_dep, util_dep, vncclient_dep] + freerdp_deps + fido_deps,
 )
 
 harbor_core_dep = declare_dependency(
     link_with: harbor_core_lib,
     include_directories: core_inc,
     dependencies: [sqlite3_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
-                   thread_dep, util_dep, vncclient_dep] + freerdp_deps,
+                   thread_dep, util_dep, vncclient_dep] + freerdp_deps + fido_deps,
 )
 
 if get_option('tests')
