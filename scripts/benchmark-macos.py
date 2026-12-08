@@ -128,7 +128,8 @@ def main():
             sample = json.loads(report.read_text()) if report.exists() else {'error': 'No report; inspect process.log'}
             sample['exitCode'] = code
             result['samples'].append(sample)
-            print('run %d/%d: %s' % (i + 1, args.runs, 'collected' if code == 0 else 'failed'), flush=True)
+            status = 'collected' if code == 0 else 'failed: ' + sample.get('error', 'process exit ' + str(code))
+            print('run %d/%d: %s' % (i + 1, args.runs, status), flush=True)
         samples = result['samples']
         for key in ['launchToPresentedShellMs', 'shellRoundTripMs', 'catMiBPerSecond']:
             values = [s[key] for s in samples if key in s]

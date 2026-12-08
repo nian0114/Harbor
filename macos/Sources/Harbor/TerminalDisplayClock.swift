@@ -16,7 +16,7 @@ final class TerminalDisplayClock: NSObject {
         self.view = view; self.tick = tick
         super.init()
         if #available(macOS 14.0, *) {
-            let link = view.displayLink(target: self, selector: #selector(fire))
+            let link = view.displayLink(target: self, selector: #selector(displayTick(_:)))
             let hz = Float(view.window?.screen?.maximumFramesPerSecond ?? 60)
             link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60,hz), maximum: hz, preferred: hz)
             link.add(to: .main, forMode: .common); modern = link
@@ -45,7 +45,9 @@ final class TerminalDisplayClock: NSObject {
         let timer = Timer(timeInterval:1/Double(hz),repeats:true) { [weak self] _ in self?.fire() }
         fallback = timer; RunLoop.main.add(timer,forMode:.common)
     }
-    @objc private func fire() { tick() }
+    @available(macOS 14.0, *)
+    @objc private func displayTick(_ link: CADisplayLink) { fire() }
+    private func fire() { tick() }
     func stop() {
         if #available(macOS 14.0, *) { (modern as? CADisplayLink)?.invalidate() }
         modern = nil; fallback?.invalidate(); fallback = nil

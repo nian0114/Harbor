@@ -142,6 +142,9 @@ final class TerminalView: NSView, NSTextInputClient {
     private var displayObservers: [NSObjectProtocol] = []
     private var displayVisible: Bool { window?.isVisible == true && window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor }
     private let metalRenderer = TerminalMetalRenderer()
+    private var metalSurface: CAMetalLayer?
+    private var displayTicks: UInt64 = 0
+    private var drawAttempts: UInt64 = 0
     private var rowHashes: [Int] = []
     var renderBackend: String { metalRenderer == nil ? "CoreText/CGContext" : "Metal glyph atlas" }
     var renderDeviceName: String? { metalRenderer?.deviceName }
@@ -161,6 +164,12 @@ final class TerminalView: NSView, NSTextInputClient {
         isPreview = preview
         super.init(frame: .zero)
         wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        if let metalRenderer {
+            let surface = CAMetalLayer(); metalRenderer.configure(surface)
+            surface.name = "harbor.terminal.metal"; metalSurface = surface
+            layer?.addSublayer(surface)
+        }
         rebuildFont()
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
@@ -283,6 +292,7 @@ final class TerminalView: NSView, NSTextInputClient {
         guard displayVisible, displayClock == nil else { return }
         displayClock = TerminalDisplayClock(view: self) { [weak self] in
             guard let self else { return }
+            self.displayTicks += 1
             guard self.dirty, self.displayVisible else { self.stopRedraw(); return }
             if self.metalRenderer != nil {
                 self.dirty = !self.drawMetal()
@@ -291,7 +301,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     private func stopRedraw() { displayClock?.stop(); displayClock = nil }
     override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow(); stopRedraw()
+        super.viewDidMoveToWindow(); stopRedraw(); layoutMetalSurface()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }; displayObservers.removeAll()
         if let window {
             for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didChangeScreenNotification] {
@@ -307,16 +317,28 @@ final class TerminalView: NSView, NSTextInputClient {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); stopRedraw(); poke(); needsDisplay = true
     }
-    override func makeBackingLayer() -> CALayer {
-        if let metalRenderer {
-            let layer = CAMetalLayer(); metalRenderer.configure(layer); return layer
-        }
-        return super.makeBackingLayer()
+    override func layout() { super.layout(); layoutMetalSurface() }
+    private func layoutMetalSurface() {
+        guard let metalSurface, let layer else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if metalSurface.superlayer !== layer { layer.addSublayer(metalSurface) }
+        metalSurface.frame = bounds
+        CATransaction.commit()
+    }
+    var presentationDiagnostics: [String: Any] {
+        ["windowVisible":window?.isVisible ?? false,"windowOcclusion":window?.occlusionState.rawValue ?? 0,
+         "hidden":isHiddenOrHasHiddenAncestor,"displayVisible":displayVisible,
+         "bounds":NSStringFromRect(bounds),"visibleRect":NSStringFromRect(visibleRect),
+         "hasMetalSurface":metalSurface != nil,"surfaceAttached":metalSurface?.superlayer === layer,
+         "displayTicks":displayTicks,"drawAttempts":drawAttempts,"submittedFrames":submittedFrames,
+         "presentation":frameStatistics?.snapshot(targetHz:Double(window?.screen?.maximumFramesPerSecond ?? 60)) ?? [:],
+         "renderer":metalRenderer?.presentationDiagnostics ?? [:]]
     }
     override var wantsUpdateLayer: Bool { metalRenderer != nil }
     override func updateLayer() { if !drawMetal() { poke() } }
     @discardableResult private func drawMetal() -> Bool {
-        guard let metalRenderer, let layer = layer as? CAMetalLayer,
+        drawAttempts += 1
+        guard let metalRenderer, let layer = metalSurface,
               displayVisible else { return false }
         let serial = submittedFrames+1
         let submitted = metalRenderer.draw(metalPaints(), background: theme.bg, size: bounds.size,
@@ -343,7 +365,7 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        invalidateLayout(); fitNotify()
+        layoutMetalSurface(); invalidateLayout(); fitNotify()
     }
     private var lastGrid = (0, 0)
     private func fitNotify() {

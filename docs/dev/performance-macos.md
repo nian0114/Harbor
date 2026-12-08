@@ -16,7 +16,7 @@ libvterm 使用 O3 + LTO，保持上游解析器语义，不绕过转义、编�
 python3 scripts/benchmark-macos.py --verify-metal --runs 5
 ```
 
-该命令先运行无窗口 GPU 像素回归，再依次打开独立的 Harbor 窗口执行采集。每次使用独立数据目录与 Keychain DEK，不使用明文密钥测试开关，也不操作已有 Harbor 窗口或 SSH 会话。采集完退出自己的进程。首次 Keychain 授权交互会进入计时，应保留原始结果，授权后再单独采集稳定运行数据。结果默认位于 `.cache/performance-macos/summary.json`，每轮另有 report 和 process.log。GPU 回归失败会中止，不能以 skip 当作通过。
+该命令先运行 GPU 像素回归和一个短暂可见的 drawable 呈现测试窗口，再依次打开独立的 Harbor 窗口执行采集。每次使用独立数据目录与 Keychain DEK，不使用明文密钥测试开关，也不操作已有 Harbor 窗口或 SSH 会话。采集完退出自己的进程。首次 Keychain 授权交互会进入计时，应保留原始结果，授权后再单独采集稳定运行数据。结果默认位于 `.cache/performance-macos/summary.json`，每轮另有 report 和 process.log。GPU 回归失败会中止，不能以 skip 当作通过。
 
 无桌面服务时可只运行解析器基线：
 
@@ -26,7 +26,7 @@ python3 scripts/benchmark-macos.py --vt-only
 
 ## 指标口径
 
-- **启动**：父进程启动子进程前的 monotonic 时刻，到完整应用启动后的本地登录 Shell 实际执行唯一标记命令，以及包含标记的终端 drawable 呈现。命令中的标记用八进制转义，不能把 PTY 输入回显误判为命令输出。报告分别保留 Shell 往返与真实呈现时长。这是直接进程启动场景，不能冒充 Finder 图标启动或已清缓存的冷启动；不主动清系统缓存。
+- **启动**：父进程启动子进程前的系统 Mach host clock 时刻，到完整应用启动后的本地登录 Shell 实际执行唯一标记命令，以及包含标记的终端 drawable 呈现。命令中的标记用八进制转义，不能把 PTY 输入回显误判为命令输出。报告分别保留 Shell 往返与真实呈现时长。这是直接进程启动场景，不能冒充 Finder 图标启动或已清缓存的冷启动；不主动清系统缓存。
 - **内存**：Shell 就绪后空闲三秒，分别读取 `task_vm_info.phys_footprint` 与 RSS；只计算应用进程，子 Shell/命令进程另算。没有 footprint 时保持缺失，不用 RSS 替代。吞吐测试在空闲样本之后开始，避免大文件分配污染空闲结果。
 - **吞吐**：100 MiB、180 字节 ASCII 日志行，通过本地登录 Shell 的 `/bin/cat` 连续输出三次，记录输出开始/结束标记的真实间隔。另保留原生 VT 解析器的 ANSI/CJK 混合短行、ASCII 日志行两种独立基线。单位明确为 MiB/s，验收比较时转回十进制 100 MB/s。解析器基线不包含 PTY、GPU 或网络。
 - **刷新**：只从 `MTLDrawable.addPresentedHandler` 的 `presentedTime` 统计；不把 VT/FRAME 通知、提交次数或定时器频率当作 FPS。仅统计持续 cat 工作区间；原始输出标记先等待 native feed 完成，再请求带递增序号的新绘制，只接纳该序号之后实际呈现的帧，避免误计尚在 GPU 中的旧画面。每个间隔按目标刷新周期估计缺失帧，报告 FPS、P95 间隔和掉帧比例。120Hz 判定同时要求真实屏幕上限、足够呈现样本、吞吐和掉帧阈值。隐藏/遮挡窗口不能取得有效显示验收样本。
@@ -42,4 +42,8 @@ python3 scripts/benchmark-macos.py --vt-only
 
 安全相关变化独立于性能验收：普通/Release 不再明文落盘 DEK 或同步密钥；Keychain 迁移需写入并读回验证；同步与共享要求 TLS 1.3 + 系统信任 + 持久 SPKI TOFU pin。当前使用普通 Keychain，未实现 Secure Enclave 包装，不应宣传为已使用 Secure Enclave。Developer ID 正式签名、Hardened Runtime 和公证按当前任务约定暂缓。
 
-桌面回归曾确认 BGRX 纹理测试通过，但 1× 字形与 CPU 的行像素误差约 17/255，超过原有 12/255 阈值。原因是图集丢失小数基线与字距位置；修复保留上述设备像素相位，验收阈值保持不变。增加不依赖 Metal 的掩码合成对照，覆盖 1×/2×、小数字距和 X/Y 缩放；该测试与 GPU 使用同一光栅器，工具会话也能验证此回归。GPU 完整像素对照仍需桌面会话重跑。
+桌面回归曾确认 BGRX 纹理测试通过，但 1× 字形与 CPU 的行像素误差约 17/255，超过原有 12/255 阈值。原因是图集丢失小数基线与字距位置；修复保留上述设备像素相位，验收阈值保持不变。增加不依赖 Metal 的掩码合成对照，覆盖 1×/2×、小数字距和 X/Y 缩放；该测试与 GPU 使用同一光栅器，工具会话也能验证此回归。M5 桌面重跑已通过字形和 BGRX 纹理像素回归；可见窗口的实际 drawable 呈现仍需独立验收。
+
+计时兼容 macOS Python 3.9：其 `time.monotonic()` 使用进程内原点，不能直接与另一个 Swift 进程的 uptime 相减。父进程通过 `mach_absolute_time` 与 timebase 换算传入系统 host time，并以跨进程 Swift uptime 对照验证。
+
+屏幕呈现与离屏像素分开验证：终端在 AppKit 的普通 backing layer 下持有独立 CAMetalLayer，布局阶段同步子图层尺寸，避免 AppKit 的 contents 更新接管 drawable 表面；显示链接使用 SDK 要求的单参数回调。报告记录显示时钟 tick、可见/遮挡状态、表面挂载、提交/完成/实际呈现/跳过计数与 GPU 错误，超时保持失败，不用提交或 GPU 完成代替呈现。`--verify-metal` 的可见窗口冒烟测试先核对实际呈现回调，然后才运行完整应用采集。
