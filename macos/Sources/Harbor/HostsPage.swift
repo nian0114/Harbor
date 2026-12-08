@@ -37,7 +37,8 @@ final class HostStore {
             h.keyId = hb_obj_get_str(o, "key_id").str
             h.identityFile = hb_obj_get_str(o, "identity_file").str
             h.keepalive = Int(hb_obj_get_int(o, "keepalive", -1))
-            h.snippetId = hb_obj_get_str(o, "snippet").str
+            h.snippetId = hb_obj_get_str(o, "startup_snippet").map { String(cString: $0) }
+                ?? hb_obj_get_str(o, "snippet").str
             h.lastConnected = hb_obj_get_int(o, "last_connected", 0)
             h.remote = RemoteDesktopSettings.read(o)
             var sv: UnsafeMutablePointer<UnsafePointer<CChar>?>?
@@ -75,7 +76,8 @@ final class HostStore {
         hb_obj_set_str(o, "key_id", h.keyId)
         hb_obj_set_str(o, "identity_file", h.identityFile)
         hb_obj_set_int(o, "keepalive", Int64(h.keepalive))
-        hb_obj_set_str(o, "snippet", h.snippetId)
+        hb_obj_set_str(o, "startup_snippet", h.snippetId)
+        hb_obj_set_str(o, "snippet", nil)
         if ["rdp","vnc"].contains(h.proto) { h.remote.write(o) }
         let tags = h.tags.map { strdup($0) }
         defer { tags.forEach { free($0) } }

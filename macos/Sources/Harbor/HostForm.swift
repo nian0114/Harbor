@@ -725,7 +725,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
     func controlTextDidChange(_ n: Notification) { validate() }
     @objc private func dependencyChanged(_ notification: Notification) {
         let type = notification.userInfo?["type"] as? String
-        guard type == "host" || type == "group" || type == "key" else { return }
+        guard type == "host" || type == "group" || type == "key" || type == "snippet" else { return }
+        if type == "snippet" { reloadSnippets() }
         if type == "key" { reloadKeys() }
         if type == "host" { reloadHostChoices() }
         reloadGroups()
@@ -762,14 +763,26 @@ final class HostForm: NSView, NSTextFieldDelegate {
         groupP.selectItem(at: groupNames.firstIndex(of: selected) ?? 0)
     }
     private func reloadSnippets() {
-        let sel = snippetP.selectedItem?.title
+        let selectedID = snippetP.selectedItem?.representedObject as? String ?? ""
         snippetP.removeAllItems()
         snippetP.addItem(withTitle: L("（无）"))
+        snippetP.lastItem?.representedObject = ""
         for o in Vault.shared.list("snippet") {
-            snippetP.addItem(withTitle: hb_obj_get_str(o, "name").str)
+            let item = NSMenuItem(title: hb_obj_get_str(o, "title").str, action: nil, keyEquivalent: "")
+            item.representedObject = hb_obj_id(o).str
+            snippetP.menu?.addItem(item)
             hb_obj_free(o)
         }
-        if let sel { snippetP.selectItem(withTitle: sel) }
+        selectSnippet(selectedID)
+    }
+    private func selectSnippet(_ id: String) {
+        if let item = snippetP.itemArray.first(where: { $0.representedObject as? String == id }) {
+            snippetP.select(item)
+        } else if !id.isEmpty {
+            let item = NSMenuItem(title: id, action: nil, keyEquivalent: "")
+            item.representedObject = id; item.isEnabled = false
+            snippetP.menu?.addItem(item); snippetP.select(item)
+        }
     }
 
     @objc private func authChanged() {
@@ -1006,9 +1019,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         idFileF.stringValue = h.identityFile
         keepF.stringValue = h.keepalive >= 0 ? "\(h.keepalive)" : ""
         reloadKeys()
-        if let i = snippetP.itemTitles.firstIndex(of: h.snippetId) {
-            snippetP.selectItem(at: i)
-        }
+        selectSnippet(h.snippetId)
         if let i = ["", "red", "orange", "amber", "green", "blue",
                     "pink", "purple"].firstIndex(of: h.color) {
             colorP.selectItem(at: i)
@@ -1046,8 +1057,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         h.identityFile = ["auto","key"].contains(authMode) ? idFileF.stringValue : ""
         if !["auto","key"].contains(authMode) { h.keyId = "" }
         h.jumps = jumpIds
-        h.snippetId = snippetP.indexOfSelectedItem > 0
-            ? snippetP.selectedItem?.title ?? "" : ""
+        h.snippetId = snippetP.selectedItem?.representedObject as? String ?? ""
         h.keepalive = Int(keepF.stringValue) ?? -1
         h.proto = selProto
         h.os = HostPresentation.os(for: h.proto, previousProtocol: orig?.proto, previousOS: orig?.os ?? "")

@@ -3006,6 +3006,9 @@ msgid "写入自启动项失败"
 msgstr "Failed to write autostart entry"
 
 #: linux/src/hb-settings-view.c:995
+msgid "终端"
+msgstr "Terminal"
+
 msgid "终端主题"
 msgstr "Terminal theme"
 
