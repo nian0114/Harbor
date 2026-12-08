@@ -33,6 +33,7 @@ final class HostStore {
             h.group = hb_obj_get_str(o, "group").str
             h.color = hb_obj_get_str(o, "color").str
             h.os = hb_obj_get_str(o, "os").str
+            h.osPretty = hb_obj_get_str(o, "os_pretty").str
             h.auth = hb_obj_get_str(o, "auth").str
             h.keyId = hb_obj_get_str(o, "key_id").str
             h.identityFile = hb_obj_get_str(o, "identity_file").str
@@ -71,6 +72,7 @@ final class HostStore {
         hb_obj_set_str(o, "group", h.group)
         hb_obj_set_str(o, "color", h.color)
         hb_obj_set_str(o, "os", h.os)
+        hb_obj_set_str(o, "os_pretty", h.osPretty)
         hb_obj_set_str(o, "auth", h.auth)
         hb_obj_set_str(o, "key_id", h.keyId)
         hb_obj_set_str(o, "identity_file", h.identityFile)
@@ -95,12 +97,24 @@ final class HostStore {
 
 /// OS → 卡片图标/底色（prototype os-ico 五类）。
 func osTile(_ os: String) -> (icon: String, bg: Theme.RGBA) {
-    switch os {
+    switch os.lowercased() {
     case "ubuntu": return ("ubuntu", Theme.RGBA(0xe95420))
+    case "debian": return ("debian", Theme.RGBA(0xa80030))
+    case "fedora": return ("fedora", Theme.RGBA(0x294172))
+    case "rhel", "redhat": return ("redhat", Theme.RGBA(0xcc0000))
+    case "centos": return ("centos", Theme.RGBA(0x932279))
+    case "rocky": return ("rocky", Theme.RGBA(0x10b981))
+    case "almalinux": return ("linux", Theme.RGBA(0x194d77))
+    case "arch", "archlinux": return ("arch", Theme.RGBA(0x1793d1))
+    case "alpine": return ("alpine", Theme.RGBA(0x0d597f))
+    case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles", "suse": return ("suse", Theme.RGBA(0x73ba25))
+    case "linuxmint": return ("mint", Theme.RGBA(0x649a2a))
+    case "linux", "kali": return ("linux", Theme.RGBA(0x3b4559))
     case "local": return ("local", Theme.RGBA(0x3b4559))
     case "vnc": return ("monitor", Theme.RGBA(0x3f8cff))
-    case "windows", "rdp": return ("win", Theme.RGBA(0x0f6cbd))
-    default: return ("asterisk", Theme.amber)
+    case "windows", "win", "win32", "win64", "rdp": return ("win", Theme.RGBA(0x0f6cbd))
+    case "", "auto", "generic": return ("asterisk", Theme.amber)
+    default: return ("linux", Theme.RGBA(0x3b4559))
     }
 }
 

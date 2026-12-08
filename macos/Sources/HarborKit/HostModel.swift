@@ -15,6 +15,7 @@ public struct HostRec {
     public var tags: [String] = []
     public var color = ""
     public var os = ""
+    public var osPretty = ""
     public var auth = "auto"
     public var keyId = ""
     public var identityFile = ""

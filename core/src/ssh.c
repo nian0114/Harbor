@@ -8,6 +8,7 @@
 #include "harbor/ssh.h"
 
 #include "ssh_priv.h"
+#include "ssh_os.h"
 #include "sockutil.h"
 
 #include <arpa/inet.h>
@@ -2032,47 +2033,13 @@ static void ssh_destroy_op(void *ctx)
 
 /* ------------------------------ connect ------------------------------ */
 
-/* 解析一行 "K=V"（去引号/CR）到 out；无该行返回 false */
-static bool osr_field(const char *txt, const char *key, char *out, size_t cap)
-{
-    const char *p = txt;
-    size_t kl = strlen(key);
-    while (*p) {
-        const char *nl = strchr(p, '\n');
-        size_t ll = nl ? (size_t)(nl - p) : strlen(p);
-        if (ll > kl && !memcmp(p, key, kl) && p[kl] == '=') {
-            const char *v = p + kl + 1;
-            size_t vl = ll - kl - 1;
-            if (vl && v[vl - 1] == '\r')
-                vl--;
-            if (vl >= 2 && (*v == '"' || *v == '\'') &&
-                v[vl - 1] == *v) {
-                v++;
-                vl -= 2;
-            }
-            if (vl >= cap)
-                vl = cap - 1;
-            memcpy(out, v, vl);
-            out[vl] = 0;
-            return true;
-        }
-        if (!nl)
-            break;
-        p = nl + 1;
-    }
-    return false;
-}
-
-/* 认证后 exec `cat /etc/os-release`（3s 预算、非致命）→ OSINFO。
- * 只有 W_CANCEL 传播（中止连接）；超时/失败一律静默跳过。 */
-static int os_detect(hb_ssh *h, hop *hp)
+static int os_probe(hb_ssh *h, hop *hp, const char *cmd,
+                    char *buf, size_t cap, int64_t dl)
 {
     LIBSSH2_CHANNEL *ch = NULL;
-    char buf[8192];
-    char id[64] = "", pretty[256] = "";
     size_t len = 0;
-    int64_t dl = hb_now_ms() + 3000;
     int w, rc = -1;
+    buf[0] = 0;
 
     SSH_LOOP_PTR(h, hp, dl,
                  libssh2_channel_open_ex(hp->sess, "session", 7,
@@ -2083,7 +2050,6 @@ static int os_detect(hb_ssh *h, hop *hp)
     if (w || !ch)
         goto out;
     {
-        const char *cmd = "cat /etc/os-release 2>/dev/null";
         SSH_LOOP(h, hp, dl,
                  libssh2_channel_process_startup(
                      ch, "exec", 4, cmd, strlen(cmd)),
@@ -2092,9 +2058,9 @@ static int os_detect(hb_ssh *h, hop *hp)
     if (w)
         goto out;
     if (!rc) {
-        while (len < sizeof buf - 1) {
+        while (len < cap - 1) {
             ssize_t n = libssh2_channel_read(ch, buf + len,
-                                             sizeof buf - 1 - len);
+                                             cap - 1 - len);
             if (n > 0) {
                 len += (size_t)n;
                 continue;
@@ -2114,15 +2080,29 @@ static int os_detect(hb_ssh *h, hop *hp)
         }
     }
     buf[len] = 0;
-    if (len && osr_field(buf, "ID", id, sizeof id))
-        osr_field(buf, "PRETTY_NAME", pretty, sizeof pretty);
 out:
     if (ch)
         libssh2_channel_free(ch);
-    if (id[0])
-        hb__session_emit(h->s, HB_SESS_EV_OSINFO, 'T', 0, id,
-                         pretty[0] ? pretty : NULL);
     return w == W_CANCEL ? w : 0;
+}
+
+/* Both probes share a nonfatal 3-second budget. A separate Windows exec
+ * works with cmd.exe and PowerShell without shell-specific operators. */
+static int os_detect(hb_ssh *h, hop *hp)
+{
+    char buf[8192], id[64], pretty[256];
+    const char *commands[] = { "cat /etc/os-release", "cmd /c ver" };
+    int64_t dl = hb_now_ms() + 3000;
+    for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++) {
+        int rc = os_probe(h, hp, commands[i], buf, sizeof buf, dl);
+        if (rc == W_CANCEL) return rc;
+        if (hb__ssh_os_parse(buf, id, sizeof id, pretty, sizeof pretty)) {
+            hb__session_emit(h->s, HB_SESS_EV_OSINFO, 'T', 0, id, pretty);
+            break;
+        }
+        if (hb_now_ms() >= dl) break;
+    }
+    return 0;
 }
 
 /* SFTP 模式收尾：sftp_init → 引擎接管（CONNECT 后 tr.run 跑请求循环）。 */

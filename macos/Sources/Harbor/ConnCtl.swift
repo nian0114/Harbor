@@ -479,10 +479,15 @@ final class ConnCtl {
         case HB_SESS_EV_CONNECTED: onConnected(); return true
         case HB_SESS_EV_OSINFO:
             let id = ev.pointee.text.str
-            delegate?.connOSInfo(self, id: id, pretty: ev.pointee.text2.str)
+            let pretty = id == "windows" ? "Windows" : ev.pointee.text2.str
+            quickHost?.os = id; quickHost?.osPretty = pretty
             if let hid = hostId, let h = v.get(hid), !id.isEmpty {
-                hb_obj_set_str(h, "os", id); v.put(h); hb_obj_free(h)
+                if !hb_obj_tombstone(h),hb_obj_get_str(h,"os").str != id || hb_obj_get_str(h,"os_pretty").str != pretty {
+                    hb_obj_set_str(h, "os", id); hb_obj_set_str(h,"os_pretty",pretty); v.put(h)
+                }
+                hb_obj_free(h)
             }
+            delegate?.connOSInfo(self, id: id, pretty: pretty)
             return true
         case HB_SESS_EV_ERROR: onError(ev); return true
         case HB_SESS_EV_EXIT:  onExit(ev);  return true

@@ -1064,6 +1064,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
         let dport = Int(portF.stringValue)
         h.port = dport ?? (selProto == "rdp" ? 3389
                            : selProto == "vnc" ? 5901 : 22)
+        if let orig,orig.proto != h.proto || orig.address != h.address || orig.port != h.port || orig.jumps != h.jumps {
+            h.os = HostPresentation.os(for:h.proto,previousProtocol:"",previousOS:"")
+            h.osPretty = ""
+        }
         if isDesktop {
             if let settings = remoteEditor.value { h.remote = settings }
             h.domain = selProto == "rdp" ? domF.stringValue : ""
