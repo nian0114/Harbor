@@ -165,50 +165,33 @@ final class SyncService {
         Vault.shared.dataDir.appendingPathComponent("sync.key")
     }
 
-    private func credsSave() {
-        guard let vk, let tk = tokenString() else { return }
-        let b64 = Data(UnsafeBufferPointer(start: vk, count: 32))
-            .base64EncodedString()
-        let payload = b64 + "." + tk
-        let d = payload.data(using: .utf8)!
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "dev.harbor.Harbor.sync",
-            kSecAttrAccount as String: credsAccount,
-        ]
-        SecItemDelete(q as CFDictionary)
-        var a = q
-        a[kSecAttrAccessible as String] =
-            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        a[kSecValueData as String] = d
-        let st = SecItemAdd(a as CFDictionary, nil)
-        if st != errSecSuccess {
-            // Keychain 不可用 → 0600 文件回退（与 DEK 回退同策略）
-            try? d.write(to: credsFile, options: .atomic)
-            try? FileManager.default.setAttributes(
-                [.posixPermissions: 0o600], ofItemAtPath: credsFile.path)
-        }
+    private var secureCredentials: LocalSecretStore {
+        LocalSecretStore(service: "dev.harbor.Harbor.sync", account: credsAccount)
     }
-
-    /// 返回堆上 payload C 串（调用方负责整块擦除+free）；失败 nil。
+    private func validCredentials(_ data: Data) -> Bool {
+        guard let payload = String(data: data, encoding: .utf8), let dot = payload.firstIndex(of: "."),
+              let key = Data(base64Encoded: String(payload[..<dot])), key.count == 32 else { return false }
+        return !payload[payload.index(after: dot)...].isEmpty
+    }
+    @discardableResult
+    private func credsSave() -> Bool {
+        guard let vk, let tk = tokenString() else { return false }
+        let payload = Data(UnsafeBufferPointer(start: vk, count: 32)).base64EncodedString() + "." + tk
+        do {
+            try secureCredentials.save(Data(payload.utf8), removingLegacy: credsFile)
+            return true
+        } catch { return false }
+    }
     private func credsLoad() -> UnsafeMutablePointer<CChar>? {
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "dev.harbor.Harbor.sync",
-            kSecAttrAccount as String: credsAccount,
-            kSecReturnData as String: true,
-        ]
-        var item: CFTypeRef?
-        let st = SecItemCopyMatching(q as CFDictionary, &item)
-        if st == errSecSuccess, let d = item as? Data,
-           let s = String(data: d, encoding: .utf8) {
-            return strdup(s)
+        do {
+            guard let data = try secureCredentials.load(migrating: credsFile, valid: validCredentials),
+                  let payload = String(data: data, encoding: .utf8) else { return nil }
+            return strdup(payload)
+        } catch {
+            lastErrorStr = L("无法安全迁移同步凭据，旧文件已保留。请解锁 Keychain 后重试。")
+            emitChanged()
+            return nil
         }
-        if let d = try? Data(contentsOf: credsFile),
-           let s = String(data: d, encoding: .utf8) {
-            return strdup(s)
-        }
-        return nil
     }
 
     private func credsWipe() {
@@ -856,8 +839,8 @@ final class SyncService {
             }
         }
         totpStatus = o.kind == .login ? o.totpEnabled : o.kind == .registerOp ? false : nil
-        credsSave()
-        statusTxt = nil
+        let credentialsSaved = credsSave()
+        statusTxt = credentialsSaved ? nil : L("同步凭据未能写入 Keychain；当前登录仅在本次运行有效。")
         setState(.idle)
         let needMerge = (o.kind == .login || o.kind == .recover)
             && hasLocalScopeData()

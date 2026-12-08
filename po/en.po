@@ -7892,3 +7892,15 @@ msgstr "Advanced · Custom regular expressions"
 #: macos modal hierarchy
 msgid "高级网络 · 跳板机 / 隧道"
 msgstr "Advanced network · Jump hosts / tunnels"
+
+msgid "无法安全保存或迁移保险库密钥。原有密钥文件已保留，请解锁 Keychain 后重试；不会创建新的明文密钥文件。"
+msgstr "Unable to securely save or migrate the vault key. Existing key files have been preserved. Unlock Keychain and retry; no new unencrypted key file will be created."
+
+msgid "无法读取保险库密钥，已保留现有数据。"
+msgstr "Unable to read the vault key. Existing data has been preserved."
+
+msgid "无法安全迁移同步凭据，旧文件已保留。请解锁 Keychain 后重试。"
+msgstr "Unable to securely migrate sync credentials. The old file has been preserved. Unlock Keychain and retry."
+
+msgid "同步凭据未能写入 Keychain；当前登录仅在本次运行有效。"
+msgstr "Sync credentials could not be saved to Keychain. This sign-in lasts only for the current app session."
