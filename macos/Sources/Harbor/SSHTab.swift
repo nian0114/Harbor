@@ -492,10 +492,9 @@ final class SSHTab: TermTab, ConnDelegate {
         alert.addButton(withTitle: L("发送")); alert.addButton(withTitle: L("取消"))
         DialogRegistry.shared.present(alert: alert, kind: "ssh-buffer", in: window, requiresExplicitAction: true) { [weak self, weak session] accept in
             guard accept, let self, self.recoveryConnected, let session, self.session === session, session.inputIdentity == identity,
-                  session.inputContext(pane: self.wsLeafId) == context,
-                  self.offlineBuffer.replay(to: session, revision: revision) else { return }
-            self.term?.offlineInput = nil
-            self.recoveryBanner?.update(connected: true, buffer: self.offlineBuffer)
+                  session.inputContext(pane: self.wsLeafId) == context else { return }
+            if self.offlineBuffer.replay(to: session, revision: revision) { self.term?.offlineInput = nil }
+            self.recoveryBanner?.update(connected: self.recoveryConnected && session.alive, buffer: self.offlineBuffer)
         }
     }
     func connExited(_ c: ConnCtl, code: Int, reason: String) {
