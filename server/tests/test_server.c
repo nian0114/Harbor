@@ -1495,11 +1495,23 @@ static void t_db_failures(void)
     sqlite3_close(db);
 }
 
+static void t_health(void)
+{
+    Resp r = get("/healthz", NULL);
+    CHECK_EQ_INT(r.status, 200);
+    CHECK_EQ_STR(jstr(r.obj, "status"), "ok"); resp_free(&r);
+    r = post("/healthz", "{}", NULL);
+    CHECK_EQ_INT(r.status, 405); resp_free(&r);
+    r = get("/healthz/unknown", NULL);
+    CHECK_EQ_INT(r.status, 404); resp_free(&r);
+}
+
 int main(void)
 {
     if (sodium_init() < 0) return 1;
     g_sess = soup_session_new();
     start_server();
+    t_health();
     t_db_failures();
     t_basic();
     t_cas();

@@ -7,16 +7,18 @@ test_server = executable('test_server', 'test_server.c',
 )
 test('server', test_server, timeout: 300)
 
-test_server_e2e = executable('test_server_e2e', 'test_server_e2e.c',
-    c_args: server_bin,
-    dependencies: [harbor_core_dep, soup_dep, jsonglib_dep, gio_dep,
-                   glib_dep],
-)
-test('server-e2e', test_server_e2e, timeout: 120)
+if get_option('core')
+    test_server_e2e = executable('test_server_e2e', 'test_server_e2e.c',
+        c_args: server_bin,
+        dependencies: [harbor_core_dep, soup_dep, jsonglib_dep, gio_dep,
+                       glib_dep],
+    )
+    test('server-e2e', test_server_e2e, timeout: 120)
 
-test_server_share = executable('test_server_share', 'test_server_share.c',
-    c_args: server_bin,
-    dependencies: [harbor_core_dep, soup_dep, jsonglib_dep, gio_dep,
-                   glib_dep, srv_sqlite_dep, srv_sodium_dep],
-)
-test('share-relay', test_server_share, timeout: 300)
+    test_server_share = executable('test_server_share', 'test_server_share.c',
+        c_args: server_bin,
+        dependencies: [harbor_core_dep, soup_dep, jsonglib_dep, gio_dep,
+                       glib_dep, srv_sqlite_dep, srv_sodium_dep],
+    )
+    test('share-relay', test_server_share, timeout: 300)
+endif
