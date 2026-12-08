@@ -169,11 +169,14 @@ macOS 的同步与共享 HTTP/WSS 客户端最低使用 TLS 1.3；HTTP/WS 仅允
   失败不返回任何 vault 数据。
 - `POST /recover/start` `{email, rc_auth}` → `{recovery_token, wrapped_vk_rc}`（token 10 分钟有效）。
 - `POST /recover/finish` `{recovery_token, auth_key, kdf, wrapped_vk_pw, device}`
-  → `{account_id, device_id, token}`。改口令；其它设备的 token 保持有效。
+  → `{account_id, device_id, token}`。改口令；默认其它设备的 token 保持有效。
+  可选布尔字段 `revoke_devices:true` 吊销旧设备并结束共享；`reset_totp:true` 用恢复码同时
+  重置丢失的认证器，并强制吊销旧设备。账户密钥保持不变，密文无需重加密。
 
 ### 6.2 已登录
 
-- `POST /password` `{auth_key_old, auth_key, kdf, wrapped_vk_pw}` → `{}`。
+- `POST /password` `{auth_key_old, auth_key, kdf, wrapped_vk_pw, revoke_devices?}` → `{}`。
+  `revoke_devices:true` 退出其他设备并结束共享，保留当前设备；默认 false。
 - `POST /recovery` `{auth_key, rc_auth, wrapped_vk_rc}` → `{}`：用当前口令换一套新恢复码
   （新 `E`）；旧恢复码立即失效。客户端不在本机保存 `E`/恢复码：恢复码只在注册与轮换时
   显示一次，忘记了就轮换。`auth_key` 错误按认证失败计入限流。
@@ -181,6 +184,7 @@ macOS 的同步与共享 HTTP/WSS 客户端最低使用 TLS 1.3；HTTP/WS 仅允
 - `GET /devices` → `{devices: [{id, name, platform, created, last_seen, current}]}`。
 - `POST /devices/{id}/revoke` `{wipe: bool}` → `{}`。被吊销设备之后的任何请求得到
   `device_revoked`（含 wipe 标记），WebSocket 立即收到 `revoked`。
+- 已启用 TOTP 时，再次 `/totp/setup` 返回 `409 totp_enabled`，必须先验证并关闭旧认证器。
 - `POST /totp/setup` → `{secret, uri}`（base32 密钥，`otpauth://totp/Harbor:<email>?secret=…&issuer=Harbor`）；
   `POST /totp/enable` `{code}`；`POST /totp/disable` `{code}`。TOTP 为 RFC 6238
   （SHA1、6 位、30 s、容忍 ±1 步）。
@@ -244,3 +248,28 @@ schema 可读取才成功。数据库检查失败返回 `503 unavailable`，其�
 会话。恢复完成失败会保留原凭据及未使用的恢复令牌；成功提交后令牌只能使用一次。
 密码、恢复码、TOTP、设备吊销及共享配置的写入失败返回 `500 server_error`，不得
 返回成功或发出表示成功的通知。客户端在响应丢失后应按现有认证状态确认结果。
+
+
+## Web 账号自助页面
+
+`/account/` 提供注册、登录、恢复密码、修改密码、轮换恢复码、TOTP 与设备管理。
+与原生客户端共用账号、数据密钥及本协议的 Argon2id/KDF/XChaCha20-Poly1305/BIP-39
+构造；密码按 NFKC 规范化，密码与恢复词原文不上传。浏览器使用随服务分发的 libsodium，
+不访问 CDN。默认 KDF 与原生客户端相同（3 次、256 MiB）；修改密码保留至少原有成本。
+
+`/account/api/<path>` 使用与 `/v1/<path>` 相同的请求和响应，区别在于成功的注册、登录、
+恢复不返回裸 token，而设置 `hb_account` Cookie（HttpOnly、Secure、SameSite=Strict、
+Path=/account/api、8 小时）并返回 `csrf`。令牌过期时间同样存储在 SQLite 中，原生 Bearer
+方式也不能绕过浏览器令牌的有效期。原生令牌默认不设此有效期。Cookie 只被 Web 账号
+路由接受，不被 `/v1` 或管理员路由接受。已登录 POST 需 `X-Harbor-CSRF`；存在 Origin 时
+要求同源；API 只接受 HTTPS、Content-Length 有界的 JSON（最多 64 KiB）。
+
+`GET /account/api/config` 无需登录，返回 `registration_open` 和 `email_delivery:false`。
+目前邮箱作为登录标识，邮件验证与找回邮件未接入 SMTP，恢复使用 24 词恢复码。
+`GET /account/api/session` 返回当前邮箱、账号/设备 id、TOTP 状态、KDF、密码封装的
+密钥和 CSRF 值；不返回认证 hash、明文密钥或令牌。页面刷新后 Cookie 仍可用于设备
+与安全管理；修改密码、轮换恢复码需要再次输入当前密码，在本地解开账号密钥。
+
+管理员关闭注册同样影响原生 `/v1/register`；在异步哈希完成后提交前再次检查开关。
+禁用账号后拒绝登录、恢复和已认证访问，并吊销已有设备、结束共享。解禁需要设备重新
+登录。Web 密码恢复可以选择同时重置丢失的认证器，恢复码仍是原生客户端的同一组词。

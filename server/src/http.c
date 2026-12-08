@@ -1,4 +1,4 @@
-#include "srv.h"
+#include "manage.h"
 
 #include <string.h>
 
@@ -73,9 +73,12 @@ bool hb_auth_check(hb_srv *srv, SoupServerMessage *msg,
     g_autofree char *hash = NULL, *dev = NULL, *acct = NULL;
     bool revoked = false, wipe = false;
 
-    if (!auth || !g_str_has_prefix(auth, "Bearer "))
-        goto unauthorized;
-    tok = hbu_b64_decode(auth + 7, &tn);
+    g_autofree char *web_token = NULL;
+    if ((!auth || !g_str_has_prefix(auth, "Bearer ")) && hb_web_path(msg)) {
+        if (!hb_web_authorize(srv, msg, &web_token)) return false;
+    }
+    if (!web_token && (!auth || !g_str_has_prefix(auth, "Bearer "))) goto unauthorized;
+    tok = hbu_b64_decode(web_token ? web_token : auth + 7, &tn);
     if (!tok || tn == 0) {
         g_free(tok);
         goto unauthorized;
@@ -95,6 +98,9 @@ bool hb_auth_check(hb_srv *srv, SoupServerMessage *msg,
                   "device revoked", wipe ? "\"wipe\":true" : "\"wipe\":false");
         return false;
     }
+    int enabled = hbm_account_enabled(srv->db, acct);
+    if (enabled < 0) { db_error(msg); return false; }
+    if (!enabled) { hbu_error(msg, 403, "account_disabled", "account disabled", NULL); return false; }
     hbd_device_touch(srv->db, dev, hbu_now_ms());
     *account_out = g_steal_pointer(&acct);
     *device_out = g_steal_pointer(&dev);
@@ -249,7 +255,7 @@ static HashJob *job_new(hb_srv *srv, SoupServerMessage *msg, int mode)
 /* ============================ helpers ============================ */
 
 /* 建 device + token；返回 b64url token（调用方 g_free），*dev_out = device id。 */
-static char *new_session(hb_srv *srv, const char *acct, const char *name,
+static char *new_session(hb_srv *srv, SoupServerMessage *msg, const char *acct, const char *name,
                          const char *platform, char **dev_out)
 {
     uint8_t raw[32];
@@ -260,7 +266,7 @@ static char *new_session(hb_srv *srv, const char *acct, const char *name,
     hash = hbu_sha256_hex(raw, sizeof raw);
     /* Caller owns a transaction containing both rows and any account change. */
     if (hbd_device_add(srv->db, dev, acct, name, platform) == 0 &&
-        hbd_token_add(srv->db, hash, dev, acct) == 0) {
+        hbd_token_add(srv->db, hash, dev, acct, hb_web_path(msg) ? hbu_now_ms() + 28800000 : 0) == 0) {
         *dev_out = dev;
         tok = hbu_b64_encode(raw, sizeof raw);
     } else g_free(dev);
@@ -281,7 +287,7 @@ static char *json_take(JsonBuilder *b)
 }
 
 /* {account_id, device_id, token, ...} 成功响应；extra_cb 追加字段。 */
-static void respond_session(SoupServerMessage *msg, const char *acct,
+static void respond_session(hb_srv *srv, SoupServerMessage *msg, const char *acct,
                             const char *dev, const char *tok,
                             void (*extra)(JsonBuilder *, void *), void *d)
 {
@@ -292,8 +298,11 @@ static void respond_session(SoupServerMessage *msg, const char *acct,
     json_builder_add_string_value(b, acct);
     json_builder_set_member_name(b, "device_id");
     json_builder_add_string_value(b, dev);
-    json_builder_set_member_name(b, "token");
-    json_builder_add_string_value(b, tok);
+    if (hb_web_path(msg)) hb_web_session(srv, msg, tok, b);
+    else {
+        json_builder_set_member_name(b, "token");
+        json_builder_add_string_value(b, tok);
+    }
     if (extra) extra(b, d);
     json_builder_end_object(b);
     s = json_take(b);
@@ -449,6 +458,13 @@ static void register_done(HashJob *j)
         /* Recheck uniqueness at insert time; account and session must
          * become durable together before any credentials are returned. */
         if (!tx_begin(j->srv, j->msg)) goto out;
+        int registration = hbm_registration_open(j->srv->db);
+        if (registration != 1) {
+            sqlite3_exec(j->srv->db, "ROLLBACK", NULL, NULL, NULL);
+            if (registration < 0) db_error(j->msg);
+            else hbu_error(j->msg, 403, "registration_closed", "registration is closed", NULL);
+            goto out;
+        }
         int inserted = hbd_acct_insert(j->srv->db, &a);
         if (inserted != 0) {
             sqlite3_exec(j->srv->db, "ROLLBACK", NULL, NULL, NULL);
@@ -456,13 +472,13 @@ static void register_done(HashJob *j)
             else db_error(j->msg);
             goto out;
         }
-        tok = new_session(j->srv, a.id, c->dname, c->dplat, &dev);
+        tok = new_session(j->srv, j->msg, a.id, c->dname, c->dplat, &dev);
         if (!tx_finish(j->srv, j->msg, tok != NULL)) {
             if (tok) { sodium_memzero(tok, strlen(tok)); g_free(tok); }
             g_free(dev);
             goto out;
         }
-        respond_session(j->msg, a.id, dev, tok, NULL, NULL);
+        respond_session(j->srv, j->msg, a.id, dev, tok, NULL, NULL);
         hb_log(j->srv, 2, "register account=%s", a.id);
         sodium_memzero(tok, strlen(tok));
         g_free(tok);
@@ -486,6 +502,12 @@ static void h_register(hb_srv *srv, SoupServerMessage *msg, const char *path,
         return;
     }
     if (hb_rate_limited(srv, msg)) return;
+    int registration = hbm_registration_open(srv->db);
+    if (registration != 1) {
+        if (registration < 0) db_error(msg);
+        else hbu_error(msg, 403, "registration_closed", "registration is closed", NULL);
+        return;
+    }
     o = hbu_body_json(msg);
     c = g_new0(RegCtx, 1);
     if (!o || !body_str_b64(o, "auth_key", auth_key, 32) ||
@@ -586,6 +608,7 @@ static void login_done(HashJob *j)
                   "invalid credentials", NULL);
         goto out;
     }
+    if (c->acct->disabled) { hbu_error(j->msg, 403, "account_disabled", "account disabled", NULL); goto out; }
     if (c->acct->totp_enabled) {
         int64_t step;
         if (!c->totp) {
@@ -608,13 +631,13 @@ static void login_done(HashJob *j)
     if (hbd_acct_set_lock(srv->db, c->acct->id, 0, 0) != 0) { tx_finish(srv, j->msg, false); goto out; }
     {
         char *dev, *tok;
-        tok = new_session(srv, c->acct->id, c->dname, c->dplat, &dev);
+        tok = new_session(srv, j->msg, c->acct->id, c->dname, c->dplat, &dev);
         if (!tx_finish(srv, j->msg, tok != NULL)) {
             if (tok) { sodium_memzero(tok, strlen(tok)); g_free(tok); }
             g_free(dev);
             goto out;
         }
-        respond_session(j->msg, c->acct->id, dev, tok, login_extra, c->acct);
+        respond_session(srv, j->msg, c->acct->id, dev, tok, login_extra, c->acct);
         hb_log(srv, 2, "login account=%s", c->acct->id);
         sodium_memzero(tok, strlen(tok));
         g_free(tok);
@@ -689,12 +712,21 @@ static void rc_start_done(HashJob *j)
 {
     RcStartCtx *c = j->data;
     hb_srv *srv = j->srv;
+    if (c->acct) {
+        HbAcct *current = NULL;
+        int found = hbd_acct_by_id(srv->db, c->acct->id, &current);
+        if (found != 0) { if (found < 0) db_error(j->msg); else hbu_error(j->msg, 401, "invalid_credentials", "invalid credentials", NULL); goto out; }
+        if (g_strcmp0(current->rc_hash, j->stored)) j->ok = false;
+        hbd_acct_free(c->acct); c->acct = current;
+        if (acct_locked(srv, j->msg, current)) goto out;
+    }
     if (!c->acct || !j->ok) {
         if (c->acct && !auth_failed(srv, j->msg, c->acct)) goto out;
         hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials",
                   "invalid credentials", NULL);
         goto out;
     }
+    if (c->acct->disabled) { hbu_error(j->msg, 403, "account_disabled", "account disabled", NULL); goto out; }
     if (!tx_begin(srv, j->msg)) goto out;
     if (hbd_acct_set_lock(srv->db, c->acct->id, 0, 0) != 0) { tx_finish(srv, j->msg, false); goto out; }
     {
@@ -722,6 +754,7 @@ out:
 typedef struct {
     char *acct_id;
     char *rec_hash;
+    bool reset_totp, revoke_devices;
     char *kdf_salt;
     int64_t kdf_ops, kdf_mem;
     char *wvk_pw;
@@ -753,17 +786,28 @@ static void rc_finish_done(HashJob *j)
         else hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials", "invalid recovery token", NULL);
         goto out;
     }
+    int enabled = hbm_account_enabled(srv->db, c->acct_id);
+    if (enabled != 1) {
+        sqlite3_exec(srv->db, "ROLLBACK", NULL, NULL, NULL);
+        if (enabled < 0) db_error(j->msg); else hbu_error(j->msg, 403, "account_disabled", "account disabled", NULL);
+        goto out;
+    }
+    if ((c->reset_totp && hbd_acct_set_totp(srv->db, c->acct_id, NULL, false, false, -1) != 0) ||
+        ((c->reset_totp || c->revoke_devices) && !hbm_revoke_devices(srv->db, c->acct_id, NULL))) {
+        tx_finish(srv, j->msg, false); goto out;
+    }
     if (hbd_acct_set_auth(srv->db, c->acct_id, j->h1, c->kdf_salt, c->kdf_ops, c->kdf_mem, c->wvk_pw) != 0 ||
         hbd_recovery_del(srv->db, c->rec_hash) != 0) { tx_finish(srv, j->msg, false); goto out; }
     {
         char *dev, *tok;
-        tok = new_session(srv, c->acct_id, c->dname, c->dplat, &dev);
+        tok = new_session(srv, j->msg, c->acct_id, c->dname, c->dplat, &dev);
         if (!tx_finish(srv, j->msg, tok != NULL)) {
             if (tok) { sodium_memzero(tok, strlen(tok)); g_free(tok); }
             g_free(dev);
             goto out;
         }
-        respond_session(j->msg, c->acct_id, dev, tok, NULL, NULL);
+        if (c->reset_totp || c->revoke_devices) hbm_notify_account(srv, c->acct_id, dev);
+        respond_session(srv, j->msg, c->acct_id, dev, tok, NULL, NULL);
         hb_log(srv, 2, "recover/finish account=%s", c->acct_id);
         sodium_memzero(tok, strlen(tok));
         g_free(tok);
@@ -822,6 +866,13 @@ static void h_recover(hb_srv *srv, SoupServerMessage *msg, const char *path,
         HashJob *j;
         if (!o) goto bad;
         c = g_new0(RcFinishCtx, 1);
+        const char *flags[] = {"reset_totp", "revoke_devices"};
+        for (size_t i = 0; i < G_N_ELEMENTS(flags); i++) {
+            JsonNode *n = json_object_get_member(o, flags[i]);
+            if (n && (!JSON_NODE_HOLDS_VALUE(n) || json_node_get_value_type(n) != G_TYPE_BOOLEAN)) goto bad_free;
+        }
+        c->reset_totp = json_object_has_member(o, "reset_totp") && json_object_get_boolean_member(o, "reset_totp");
+        c->revoke_devices = json_object_has_member(o, "revoke_devices") && json_object_get_boolean_member(o, "revoke_devices");
         recraw = hbu_b64_decode(hbu_jstr(o, "recovery_token"), &rn);
         if (!recraw || rn == 0 ||
             !body_str_b64(o, "auth_key", auth_key, 32) ||
@@ -874,6 +925,7 @@ out:
 
 typedef struct {
     char *acct_id;
+    bool revoke_devices;
     char *kdf_salt;
     int64_t kdf_ops, kdf_mem;
     char *wvk_pw;
@@ -888,13 +940,26 @@ static void pw_ctx_free(PwCtx *c)
 static void password_done(HashJob *j)
 {
     PwCtx *c = j->data;
+    g_autofree char *account = NULL, *device = NULL;
     if (!j->ok) {
         hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials",
                   "invalid credentials", NULL);
         goto out;
     }
+    if (!hb_auth_check(j->srv, j->msg, &account, &device)) goto out;
+    HbAcct *current = NULL;
+    if (hbd_acct_by_id(j->srv->db, c->acct_id, &current) != 0) { db_error(j->msg); goto out; }
+    bool same = !g_strcmp0(current->auth_hash, j->stored);
+    hbd_acct_free(current);
+    if (!same) { hbu_error(j->msg, 401, "invalid_credentials", "credentials changed; retry", NULL); goto out; }
+    if (!tx_begin(j->srv, j->msg)) goto out;
     if (hbd_acct_set_auth(j->srv->db, c->acct_id, j->h2, c->kdf_salt, c->kdf_ops,
-                          c->kdf_mem, c->wvk_pw) != 0) { db_error(j->msg); goto out; }
+                          c->kdf_mem, c->wvk_pw) != 0 ||
+        (c->revoke_devices && !hbm_revoke_devices(j->srv->db, c->acct_id, device))) {
+        tx_finish(j->srv, j->msg, false); goto out;
+    }
+    if (!tx_finish(j->srv, j->msg, true)) goto out;
+    if (c->revoke_devices) hbm_notify_account(j->srv, c->acct_id, device);
     hbu_respond_json(j->msg, SOUP_STATUS_OK, "{}");
     hb_log(j->srv, 2, "password changed account=%s", c->acct_id);
 out:
@@ -926,6 +991,9 @@ static void h_password(hb_srv *srv, SoupServerMessage *msg, const char *path,
         !(c->wvk_pw = g_strdup(hbu_jstr(o, "wrapped_vk_pw"))) ||
         hbd_acct_by_id(srv->db, c->acct_id, &a) != 0)
         goto bad;
+    JsonNode *revoke = json_object_get_member(o, "revoke_devices");
+    if (revoke && (!JSON_NODE_HOLDS_VALUE(revoke) || json_node_get_value_type(revoke) != G_TYPE_BOOLEAN)) goto bad;
+    c->revoke_devices = revoke && json_node_get_boolean(revoke);
     j = job_new(srv, msg, H_VERIFY_THEN_HASH);
     memcpy(j->s1, old_k, 32); j->n1 = 32;
     memcpy(j->s2, new_k, 32); j->n2 = 32;
@@ -965,6 +1033,7 @@ static void recovery_done(HashJob *j)
 {
     RrotCtx *c = j->data;
     hb_srv *srv = j->srv;
+    g_autofree char *account = NULL, *device = NULL;
     if (!j->ok) {
         /* auth_key 错 → 计入账号失败限流 */
         HbAcct *a = NULL;
@@ -977,6 +1046,12 @@ static void recovery_done(HashJob *j)
                   "invalid credentials", NULL);
         goto out;
     }
+    if (!hb_auth_check(srv, j->msg, &account, &device)) goto out;
+    HbAcct *current = NULL;
+    if (hbd_acct_by_id(srv->db, c->acct_id, &current) != 0) { db_error(j->msg); goto out; }
+    bool same = !g_strcmp0(current->auth_hash, j->stored);
+    hbd_acct_free(current);
+    if (!same) { hbu_error(j->msg, 401, "invalid_credentials", "credentials changed; retry", NULL); goto out; }
     if (hbd_acct_set_rc(srv->db, c->acct_id, j->h2, c->wvk_rc) != 0) { db_error(j->msg); goto out; }
     hbu_respond_json(j->msg, SOUP_STATUS_OK, "{}");
     hb_log(srv, 2, "recovery rotated account=%s", c->acct_id);
@@ -1661,5 +1736,50 @@ void http_attach(hb_srv *srv)
                                       ws_connected, srv, NULL);
     relay_attach(srv);
     hb_admin_attach(srv);
+    hb_account_attach(srv);
 }
 
+
+void hb_account_dispatch(hb_srv *srv, SoupServerMessage *msg, const char *path, GHashTable *query)
+{
+    if (!strcmp(path, "/v1/prelogin")) h_prelogin(srv, msg, path, query);
+    else if (!strcmp(path, "/v1/register")) h_register(srv, msg, path, query);
+    else if (!strcmp(path, "/v1/login")) h_login(srv, msg, path, query);
+    else if (g_str_has_prefix(path, "/v1/recover/")) h_recover(srv, msg, path, query);
+    else if (!strcmp(path, "/v1/password")) h_password(srv, msg, path, query);
+    else if (!strcmp(path, "/v1/recovery")) h_recovery(srv, msg, path, query);
+    else if (!strcmp(path, "/v1/logout")) h_logout(srv, msg, path, query);
+    else if (g_str_has_prefix(path, "/v1/totp/")) h_totp(srv, msg, path, query);
+    else if (!strcmp(path, "/v1/devices") || g_str_has_prefix(path, "/v1/devices/")) h_devices(srv, msg, path, query);
+    else hbu_error(msg, 404, "not_found", "unknown account endpoint", NULL);
+}
+
+typedef struct {
+    void (*done)(bool, const char *, void *);
+    void *data;
+    GDestroyNotify free_data;
+} PasswordCallback;
+static void password_callback_free(PasswordCallback *c)
+{
+    if (c->free_data) c->free_data(c->data);
+    g_free(c);
+}
+static void password_callback_done(HashJob *j)
+{
+    PasswordCallback *c = j->data;
+    c->done(j->ok, j->h2, c->data);
+    hash_job_free(j);
+}
+void hb_password_job(hb_srv *srv, SoupServerMessage *msg, const char *password,
+                     const char *new_password, const char *stored,
+                     void (*done)(bool, const char *, void *), void *data, GDestroyNotify free_data)
+{
+    HashJob *j = job_new(srv, msg, new_password ? H_VERIFY_THEN_HASH : H_VERIFY);
+    crypto_hash_sha256(j->s1, (const uint8_t *)password, strlen(password)); j->n1 = 32;
+    if (new_password) { crypto_hash_sha256(j->s2, (const uint8_t *)new_password, strlen(new_password)); j->n2 = 32; }
+    j->stored = g_strdup(stored); j->cont = password_callback_done;
+    PasswordCallback *c = g_new0(PasswordCallback, 1);
+    c->done = done; c->data = data; c->free_data = free_data;
+    j->data = c; j->data_free = (GDestroyNotify)password_callback_free;
+    hash_go(j);
+}

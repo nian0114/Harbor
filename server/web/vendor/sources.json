@@ -1,0 +1,26 @@
+[
+  {
+    "package": "libsodium-sumo",
+    "version": "0.7.15",
+    "url": "https://registry.npmjs.org/libsodium-sumo/-/libsodium-sumo-0.7.15.tgz",
+    "integrity": "sha512-5tPmqPmq8T8Nikpm1Nqj0hBHvsLFCXvdhBFV7SGOitQPZAA6jso8XoL0r4L7vmfKXr486fiQInvErHtEvizFMw==",
+    "file": "libsodium-sumo.js",
+    "sha256": "d2f4ae352b56b8b55d38e200478bb90bdb07d4035bd5a98cdc9c8cceaf688f19"
+  },
+  {
+    "package": "libsodium-wrappers-sumo",
+    "version": "0.7.15",
+    "url": "https://registry.npmjs.org/libsodium-wrappers-sumo/-/libsodium-wrappers-sumo-0.7.15.tgz",
+    "integrity": "sha512-aSWY8wKDZh5TC7rMvEdTHoyppVq/1dTSAeAR7H6pzd6QRT3vQWcT5pGwCotLcpPEOLXX6VvqihSPkpEhYAjANA==",
+    "file": "libsodium-wrappers.js",
+    "sha256": "b7105ad0513c847eb19aa3b38dde1a2034cfbe689986195d5669dcabe24c8723"
+  },
+  {
+    "package": "qrcode-generator",
+    "version": "1.4.4",
+    "url": "https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-1.4.4.tgz",
+    "integrity": "sha512-HM7yY8O2ilqhmULxGMpcHSF1EhJJ9yBj8gvDEuZ6M+KGJ0YY2hKpnXvRD+hZPLrDVck3ExIGhmPtSdcjC+guuw==",
+    "file": "qrcode.js",
+    "sha256": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780"
+  }
+]

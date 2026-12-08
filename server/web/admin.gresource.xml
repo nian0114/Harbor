@@ -1,3 +1,8 @@
 <gresources><gresource prefix="/com/harbor/admin">
   <file>index.html</file><file>admin.css</file><file>admin.js</file>
+  <file>account.html</file><file>account.css</file><file>account.js</file>
+  <file>account-crypto.js</file><file>wordlist.js</file>
+  <file>vendor/libsodium-sumo.js</file><file>vendor/libsodium-wrappers.js</file>
+  <file>vendor/qrcode.js</file><file>manage.js</file>
+  <file>vendor/libsodium-sumo.LICENSE</file><file>vendor/libsodium-wrappers-sumo.LICENSE</file><file>vendor/qrcode.LICENSE</file><file>vendor/sources.json</file>
 </gresource></gresources>

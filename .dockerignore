@@ -14,3 +14,5 @@
 **/vault.db*
 **/vault.key
 **/sync.key
+**/__pycache__
+**/*.pyc

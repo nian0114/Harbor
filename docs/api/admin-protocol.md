@@ -9,9 +9,14 @@ admin access is required. The browser UI uses Chinese labels.
 
 At first enabled startup, the server creates a random 256-bit administrator
 password in `<data>/admin/admin.password`, mode 0600, in a mode 0700 directory.
-It is never printed in logs or exposed by HTTP. Obtain it through server/volume
-access. To reset it, stop the dedicated service, remove only this password file,
-and restart; a fresh password is generated. A replacement password file must
+It is never printed in logs or exposed by HTTP. At first startup this bootstrap
+credential initializes an Argon2id verifier of SHA-256(password) in the server
+settings table. Subsequent password changes update that verifier; the bootstrap
+file is not rewritten and its old password stops working. Obtain it through server/volume
+access. For an offline administrator recovery, stop the service, remove the
+`admin_security` row from `server_settings` and the bootstrap password file, then
+restart. This resets administrator password and 2FA, without changing sync users
+or TLS configuration. Server/volume access is required. A replacement password file must
 contain 24–256 characters. Existing sessions are invalidated on restart.
 
 All administration API endpoints require native HTTPS. HTTP-terminated proxy
@@ -89,3 +94,71 @@ that domain. The browser does not bypass TLS trust or certificate pinning.
 `GET /healthz`. Non-loopback bind addresses are rejected. The container uses this
 listener for health checks, independently of the active certificate domain and
 CA. Do not publish its port. The main HTTPS listener retains `/healthz` as before.
+
+
+## Account administration
+
+`GET /admin/api/accounts?q=<email-substring>&offset=<n>` returns at most 50
+account metadata rows plus `more`: id, email, creation time, disabled/2FA flags,
+registered device count, ciphertext object count/byte size and last access.
+`GET /admin/api/accounts/<id>` returns that account's non-revoked device metadata.
+Neither endpoint exposes password/recovery hashes, authenticator secrets, wrapped
+keys, tokens or ciphertext contents. Sync credentials grant no administrator
+access.
+
+`POST /admin/api/accounts/<id>/{disable,enable,revoke,delete}` accepts `{}` except
+delete, which requires `{"confirm_email":"exact account email"}`. Disable and
+revoke end current device access and sharing rooms, with ciphertext retained;
+enable permits fresh logins. Delete permanently removes account, ciphertext,
+sequence, device, token, recovery and share rows, after transactionally recording
+the action. No administrator endpoint changes a user's data key or bypasses
+recovery. The UI links users to `/account/?mode=recover&email=...` for recovery
+with their 24 words. Backup requirements and data loss are shown before deletion.
+
+`POST /admin/api/policy {"registration_open":bool}` controls native and browser
+registration. `GET /admin/api/audit?offset=<n>` pages 50 administrator actions,
+with timestamp, action, account id/description and source IP. Account mutations
+and registration policy are committed together with their audit events; storage
+failure rolls back the change and sends no success notification. Passwords,
+recovery words, private keys, OTP values and backup codes are never audit fields.
+
+## Administrator security and optional 2FA
+
+Administrator security is independent of sync-user TOTP. TOTP uses the same
+RFC 6238 SHA-1, 6 digits, 30-second period, ±1-step tolerance and replay protection.
+A consumed code is rejected, including concurrent login attempts. Enabling 2FA
+is opt-in and requires proving possession before it becomes active.
+
+All endpoints below require an administrator cookie and CSRF. Except reauth and
+lock, requests supply `password` (current administrator password); when 2FA is
+enabled they also supply `code` (authenticator or unused backup code). Password
+hashing uses the bounded authentication worker pool, keeping the event loop
+available. Failed password/code attempts are rate limited and temporarily lock
+authentication after repeated failures.
+
+- `POST /admin/api/security/totp/setup`: returns `secret` (base32) and `uri` for
+  a pending authenticator, valid for 10 minutes; an already enabled factor must
+  be disabled first.
+- `POST /admin/api/security/totp/enable {password,code}`: confirms the pending
+  factor and returns 10 `backup_codes` once. Codes have 96 bits of randomness;
+  only SHA-256 hashes are stored. They are consumed atomically and cannot be
+  reused. Code consumption rolls back on storage failure.
+- `POST /admin/api/security/totp/disable {password,code}`: disables the factor
+  and invalidates its backup codes.
+- `POST /admin/api/security/password {password,new_password,code?}`: requires
+  at least 12 characters and at most 256 UTF-8 bytes for the new password.
+- `POST /admin/api/security/sessions/revoke {password,code?}`: keeps the current
+  management session and revokes other management sessions.
+- `POST /admin/api/security/reauth {code}`: when 2FA is enabled, consumes a fresh
+  code and permits sensitive operations for 5 minutes. With 2FA disabled it
+  instead requires the administrator password.
+- `POST /admin/api/security/lock {}`: clears the current session's recent proof;
+  the next sensitive action requires verification again if 2FA is enabled.
+
+Account writes, registration policy and certificate changes require recent
+verification when administrator 2FA is enabled, otherwise return
+`401 step_up_required`. This challenge does not log the administrator out. The
+web UI prompts for proof then retries the protected operation once. Password and
+2FA changes revoke other management sessions immediately through a persisted
+security version. Current-session CSRF remains valid. State and factor settings
+survive restart; management sessions themselves remain process-local.

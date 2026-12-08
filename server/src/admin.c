@@ -1,4 +1,4 @@
-#include "srv.h"
+#include "manage.h"
 
 #include <glib/gstdio.h>
 #include <openssl/pem.h>
@@ -12,11 +12,11 @@
 typedef struct {
     char csrf[65];
     int64_t expires;
+    int64_t version, verified_until;
 } AdminSession;
 
 struct HbAdmin {
     bool enabled;
-    uint8_t password_hash[32];
     GHashTable *sessions;
     GTlsCertificate *initial;
     char *public_url;
@@ -185,9 +185,10 @@ bool hb_admin_init(hb_srv *srv, bool enabled, GError **err)
         }
         g_strstrip(password);
         bool valid = strlen(password) >= 24 && strlen(password) <= 256;
-        crypto_hash_sha256(a->password_hash, (const uint8_t *)password, strlen(password));
+        bool initialized = valid && hba_bootstrap(srv, password, err);
         sodium_memzero(password, strlen(password)); g_free(password);
         if (!valid) return invalid(err, "admin.password must contain 24 to 256 characters");
+        if (!initialized) return false;
     }
     char *saved = NULL;
     if (!g_file_get_contents(a->state_path, &saved, NULL, err)) {
@@ -254,6 +255,12 @@ static AdminSession *authenticate(hb_srv *srv, SoupServerMessage *msg, bool writ
         if (s) g_hash_table_remove(srv->admin->sessions, hash);
         error(msg, 401, "unauthorized", "administrator login required"); return NULL;
     }
+    int64_t version = hba_version(srv);
+    if (version < 0) { error(msg, 500, "server_error", "administrator security unavailable"); return NULL; }
+    if (s->version != version) {
+        g_hash_table_remove(srv->admin->sessions, hash);
+        error(msg, 401, "unauthorized", "administrator session revoked"); return NULL;
+    }
     const char *csrf = soup_message_headers_get_one(soup_server_message_get_request_headers(msg), "X-Harbor-CSRF");
     if (write && (!same_origin(msg) || !csrf || strlen(csrf) != 64 || sodium_memcmp(csrf, s->csrf, 64))) {
         error(msg, 403, "forbidden", "invalid request origin or CSRF token"); return NULL;
@@ -270,37 +277,107 @@ static void headers(SoupServerMessage *msg)
     soup_message_headers_replace(h, "Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 }
 
-static void login(hb_srv *srv, SoupServerMessage *msg)
+typedef struct {
+    hb_srv *srv;
+    SoupServerMessage *msg;
+    char *hash, *code;
+} LoginRequest;
+static void login_request_free(LoginRequest *r)
 {
-    if (!same_origin(msg)) { error(msg, 403, "forbidden", "invalid request origin"); return; }
-    if (hb_rate_limited(srv, msg)) return;
-    JsonObject *o = hbu_body_json(msg);
-    const char *password = o ? hbu_jstr(o, "password") : NULL;
-    uint8_t hash[32] = {0};
-    if (password) crypto_hash_sha256(hash, (const uint8_t *)password, strlen(password));
-    bool valid = password && !sodium_memcmp(hash, srv->admin->password_hash, 32);
-    if (password) sodium_memzero((void *)password, strlen(password));
-    SoupMessageBody *body = soup_server_message_get_request_body(msg);
-    if (body->data) sodium_memzero((void *)body->data, body->length);
-    if (o) json_object_unref(o);
-    sodium_memzero(hash, sizeof hash);
-    if (!valid) { error(msg, 401, "unauthorized", "invalid administrator password"); return; }
+    g_free(r->hash);
+    if (r->code) { sodium_memzero(r->code, strlen(r->code)); g_free(r->code); }
+    g_free(r);
+}
+
+static void login_verified(bool valid, const char *unused, void *data)
+{
+    (void)unused;
+    LoginRequest *request = data;
+    hb_srv *srv = request->srv; SoupServerMessage *msg = request->msg;
+    JsonObject *state = hba_state(srv);
+    if (!state) { error(msg, 500, "server_error", "administrator security unavailable"); return; }
+    if (g_strcmp0(request->hash, hbu_jstr(state, "password_hash"))) valid = false;
+    if (sqlite3_exec(srv->db, "BEGIN IMMEDIATE", NULL, NULL, NULL) != SQLITE_OK) { json_object_unref(state); error(msg, 500, "server_error", "security storage unavailable"); return; }
+    if (!valid) {
+        int64_t fails = json_object_get_int_member(state, "fail_count") + 1;
+        json_object_set_int_member(state, "fail_count", fails);
+        if (fails >= 5) json_object_set_int_member(state, "locked_until", hbu_now_ms() + 60000);
+        bool saved = hba_save(srv, state);
+        if (!hbm_finish(srv->db, saved)) error(msg, 500, "server_error", "security storage unavailable");
+        else error(msg, 401, "unauthorized", "invalid administrator password");
+        json_object_unref(state); return;
+    }
+    if (!hba_proof(srv, msg, state, request->code)) {
+        if (!hbm_finish(srv->db, soup_server_message_get_status(msg) != 500)) error(msg, 500, "server_error", "security storage unavailable");
+        json_object_unref(state); return;
+    }
+    json_object_set_int_member(state, "fail_count", 0); json_object_set_int_member(state, "locked_until", 0);
+    bool saved = hba_save(srv, state) && hbm_audit(srv, msg, "admin.login", NULL, "");
+    if (!hbm_finish(srv->db, saved)) { json_object_unref(state); error(msg, 500, "server_error", "security storage unavailable"); return; }
     GHashTableIter it; gpointer val;
     g_hash_table_iter_init(&it, srv->admin->sessions);
     while (g_hash_table_iter_next(&it, NULL, &val))
         if (((AdminSession *)val)->expires <= hbu_now_ms()) g_hash_table_iter_remove(&it);
-    if (g_hash_table_size(srv->admin->sessions) >= 64) { error(msg, 429, "rate_limited", "too many administrator sessions"); return; }
+    if (g_hash_table_size(srv->admin->sessions) >= 64) { error(msg, 429, "rate_limited", "too many administrator sessions"); json_object_unref(state); return; }
     AdminSession *s = g_new0(AdminSession, 1);
     uint8_t raw[32]; char token[65];
     randombytes_buf(raw, sizeof raw); sodium_bin2hex(token, sizeof token, raw, sizeof raw);
     randombytes_buf(raw, sizeof raw); sodium_bin2hex(s->csrf, sizeof s->csrf, raw, sizeof raw);
     sodium_memzero(raw, sizeof raw);
     s->expires = hbu_now_ms() + SESSION_MS;
+    s->version = json_object_get_int_member(state, "version");
+    s->verified_until = hbu_now_ms() + 300000;
     g_hash_table_insert(srv->admin->sessions, hbu_sha256_hex((uint8_t *)token, 64), s);
     g_autofree char *cookie = g_strdup_printf("hb_admin=%s; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=28800", token);
     soup_message_headers_append(soup_server_message_get_response_headers(msg), "Set-Cookie", cookie);
     sodium_memzero(token, sizeof token);
     hbu_respond_json(msg, 200, "{}");
+    json_object_unref(state);
+}
+
+
+static void login(hb_srv *srv, SoupServerMessage *msg)
+{
+    if (!same_origin(msg)) { error(msg, 403, "forbidden", "invalid request origin"); return; }
+    if (hb_rate_limited(srv, msg)) return;
+    JsonObject *state = hba_state(srv), *body = hbu_body_json(msg);
+    const char *password = body ? hbu_jstr(body, "password") : NULL;
+    if (!state) error(msg, 500, "server_error", "administrator security unavailable");
+    else if (json_object_get_int_member(state, "locked_until") > hbu_now_ms()) error(msg, 429, "rate_limited", "administrator authentication temporarily locked");
+    else if (!password || strlen(password) > 256) error(msg, 401, "unauthorized", "invalid administrator password");
+    else {
+        LoginRequest *r = g_new0(LoginRequest, 1);
+        r->srv = srv; r->msg = msg;
+        r->hash = g_strdup(hbu_jstr(state, "password_hash")); r->code = g_strdup(hbu_jstr(body, "code"));
+        hb_password_job(srv, msg, password, NULL, r->hash, login_verified, r, (GDestroyNotify)login_request_free);
+    }
+    if (password) sodium_memzero((void *)password, strlen(password));
+    SoupMessageBody *request = soup_server_message_get_request_body(msg);
+    if (request->data) sodium_memzero((void *)request->data, request->length);
+    if (body) json_object_unref(body);
+    if (state) json_object_unref(state);
+}
+
+bool hb_admin_check(hb_srv *srv, SoupServerMessage *msg)
+{
+    return authenticate(srv, msg, true) != NULL;
+}
+
+void hb_admin_security_changed(hb_srv *srv, SoupServerMessage *msg, int64_t version)
+{
+    g_autofree char *hash = cookie_hash(msg);
+    AdminSession *s = hash ? g_hash_table_lookup(srv->admin->sessions, hash) : NULL;
+    if (s) { s->version = version; s->verified_until = hbu_now_ms() + 300000; }
+}
+
+static bool sensitive(hb_srv *srv, SoupServerMessage *msg, AdminSession *s)
+{
+    JsonObject *security = hba_state(srv);
+    if (!security) { error(msg, 500, "server_error", "security settings unavailable"); return false; }
+    bool need = json_object_get_boolean_member(security, "totp_enabled") && s->verified_until <= hbu_now_ms();
+    json_object_unref(security);
+    if (need) error(msg, 401, "step_up_required", "verify a fresh authenticator or backup code for sensitive operations");
+    return !need;
 }
 
 static char *date_string(const ASN1_TIME *time)
@@ -318,6 +395,13 @@ static JsonObject *status_object(hb_srv *srv, AdminSession *session)
     json_object_set_int_member(o, "uptime_seconds", (g_get_monotonic_time() - srv->admin->started) / G_USEC_PER_SEC);
     json_object_set_int_member(o, "sync_connections", srv->sockets->len);
     json_object_set_string_member(o, "csrf", session->csrf);
+    JsonObject *security = hba_state(srv);
+    json_object_set_boolean_member(o, "totp_enabled", security && json_object_get_boolean_member(security, "totp_enabled"));
+    JsonArray *codes = security ? json_object_get_array_member(security, "backup_hashes") : NULL;
+    json_object_set_int_member(o, "backup_codes_remaining", codes ? json_array_get_length(codes) : 0);
+    json_object_set_int_member(o, "verified_until", session->verified_until);
+    json_object_set_boolean_member(o, "registration_open", hbm_registration_open(srv->db) == 1);
+    if (security) json_object_unref(security);
     json_object_set_boolean_member(o, "uploaded", srv->admin->uploaded);
     json_object_set_boolean_member(o, "can_replace", srv->admin->initial != NULL);
     json_object_set_string_member(o, "public_url", srv->admin->public_url ? srv->admin->public_url : "");
@@ -461,6 +545,18 @@ static void route(SoupServer *server, SoupServerMessage *msg,
             soup_message_headers_append(soup_server_message_get_response_headers(msg), "Set-Cookie", "hb_admin=; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=0");
             hbu_respond_json(msg, 200, "{}"); return;
         }
+        if (!strcmp(path, "/admin/api/security/lock") && !strcmp(method, "POST")) {
+            session->verified_until = 0;
+            if (!hbm_audit(srv, msg, "admin.lock", NULL, "")) { error(msg, 500, "server_error", "audit storage unavailable"); return; }
+            hbu_respond_json(msg, 200, "{}"); return;
+        }
+        if (g_str_has_prefix(path, "/admin/api/security/") && !strcmp(method, "POST")) {
+            hba_security(srv, msg, path + strlen("/admin/api/security/")); return;
+        }
+        if (write && !sensitive(srv, msg, session)) return;
+        if (g_str_has_prefix(path, "/admin/api/accounts")) { hbm_accounts(srv, msg, path, query); return; }
+        if (!strcmp(path, "/admin/api/audit") && !strcmp(method, "GET")) { hbm_audit_list(srv, msg, query); return; }
+        if (!strcmp(path, "/admin/api/policy") && !strcmp(method, "POST")) { hbm_policy(srv, msg); return; }
         if (!strcmp(path, "/admin/api/certificate") && !strcmp(method, "POST")) {
             if (!srv->admin->initial) { error(msg, 409, "tls_required", "configure bootstrap TLS first"); return; }
             upload(srv, msg, session); return;
@@ -475,6 +571,9 @@ static void route(SoupServer *server, SoupServerMessage *msg,
     if (!strcmp(path, "/admin/")) { resource = "index.html"; type = "text/html; charset=utf-8"; }
     else if (!strcmp(path, "/admin/admin.css")) { resource = "admin.css"; type = "text/css; charset=utf-8"; }
     else if (!strcmp(path, "/admin/admin.js")) { resource = "admin.js"; type = "text/javascript; charset=utf-8"; }
+    else if (!strcmp(path, "/admin/manage.js")) { resource = "manage.js"; type = "text/javascript; charset=utf-8"; }
+    else if (!strcmp(path, "/admin/account.css")) { resource = "account.css"; type = "text/css; charset=utf-8"; }
+    else if (!strcmp(path, "/admin/qrcode.js")) { resource = "vendor/qrcode.js"; type = "text/javascript; charset=utf-8"; }
     if (!resource) { soup_server_message_set_status(msg, 404, NULL); return; }
     if (strcmp(method, "GET")) { soup_server_message_set_status(msg, 405, NULL); return; }
     g_autofree char *rp = g_strconcat("/com/harbor/admin/", resource, NULL);
