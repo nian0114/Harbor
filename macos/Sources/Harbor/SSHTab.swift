@@ -25,6 +25,7 @@ final class SSHTab: TermTab, ConnDelegate {
     private var ended = false
     private var failed = false
     private var flowHost: HostRec?
+    private let startupSnippet = StartupSnippet()
     private var hostColorIdx = 0
     private var iconTile: NSView?
     private var iconImg: NSImageView?
@@ -295,6 +296,12 @@ final class SSHTab: TermTab, ConnDelegate {
         stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
+        if let window = (view.window ?? conn.window) as? MainWindow {
+            startupSnippet.send(hostID: conn.hostId, session: session, in: Vault.shared.vault) { [weak self] id in
+                guard let self else { return }
+                window.sendSnippet(id: id, to: self)
+            }
+        }
         onChange?()
         if let term { ViewEntrance.show(term,duration:0.24,offset:3,delay:0.05,fromOpacity:0.4) }
         ViewEntrance.fadePrevious(previous,in:view)

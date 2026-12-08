@@ -10,6 +10,14 @@ final class TerminalInputDelivery {
     private let isCurrent: () -> Bool
     private var consumed = false
 
+    static func capture(for leaf: TermTab, isCurrent: @escaping () -> Bool = { true }) -> TerminalInputDelivery? {
+        guard let session = leaf.session else { return nil }
+        let revision = leaf.sessionRevision
+        return TerminalInputDelivery(panes: [(leaf.wsLeafId, session)]) { [weak leaf] in
+            leaf?.session === session && leaf?.sessionRevision == revision && isCurrent()
+        }
+    }
+
     init?(panes: [(UUID, Session)], isCurrent: @escaping () -> Bool) {
         guard let scope = TerminalInputScope(panes.map { $0.1.inputContext(pane: $0.0) }) else { return nil }
         self.scope = scope; self.panes = panes; self.isCurrent = isCurrent

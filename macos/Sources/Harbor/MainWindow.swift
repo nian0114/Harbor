@@ -624,11 +624,21 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     ///   有 {{var}} → 变量对话框（默认/记忆值），渲染后发送；
     ///   run=true → 追加回车。
     private static var snippetLastVals: [String: [String: String]] = [:]
-    func sendSnippet(id: String) {
+    func sendSnippet(id: String, to target: TermTab? = nil) {
         let v = Vault.shared
         guard let snip = v.get(id) else { return }
         defer { hb_obj_free(snip) }
-        guard let delivery = captureSnippetDelivery() else {
+        guard !hb_obj_tombstone(snip), hb_obj_type(snip).str == "snippet" else { return }
+        let captured: TerminalInputDelivery?
+        if let target {
+            captured = TerminalInputDelivery.capture(for: target) { [weak self, weak target] in
+                guard let self, let target else { return false }
+                return self.tabs.contains { tab in
+                    tab === target || (tab as? WsTab)?.ws.leavesList.contains(where: { $0 === target }) == true
+                }
+            }
+        } else { captured = captureSnippetDelivery() }
+        guard let delivery = captured else {
             snippetFeedback(L("无法发送：没有可用目标或目标正在接收敏感输入"))
             return
         }
@@ -774,12 +784,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         guard confirm else { finish(); return }
         let alert = NSAlert()
         alert.messageText = L("确认 Snippet 目标")
-        let workspace = selWs
         let targetList = delivery.scope.contexts.map { context in
-            let title: String
-            if let workspace, let leaf = workspace.pages[context.pane] {
-                title = workspace.inputTargetTitle(leaf)
-            } else { title = tabs[selTab].wsHeadTitle }
+            let leaf = tabs.flatMap { ($0 as? WsTab)?.ws.leavesList ?? [$0] }
+                .first { $0.wsLeafId == context.pane }
+            let title = leaf?.wsHeadTitle ?? L("终端")
             return title + " · " + context.state.label
         }.joined(separator: "\n")
         alert.informativeText = (run ? L("粘贴并执行（追加回车）") : L("仅粘贴，不追加回车"))
