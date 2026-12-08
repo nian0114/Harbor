@@ -4,15 +4,21 @@ gio_dep = dependency('gio-2.0')
 glib_dep = dependency('glib-2.0')
 srv_sqlite_dep = dependency('sqlite3')
 srv_sodium_dep = dependency('libsodium')
+srv_crypto_dep = dependency('libcrypto')
+gnome = import('gnome')
+admin_resources = gnome.compile_resources('harbor-admin', 'web/admin.gresource.xml',
+    source_dir: 'web', c_name: 'hb_admin_web')
 
 harbor_server = executable('harbor-server',
+    admin_resources,
     'src/main.c',
+    'src/admin.c',
     'src/db.c',
     'src/http.c',
     'src/relay.c',
     'src/util.c',
     dependencies: [soup_dep, jsonglib_dep, gio_dep, glib_dep,
-                   srv_sqlite_dep, srv_sodium_dep],
+                   srv_sqlite_dep, srv_sodium_dep, srv_crypto_dep],
     install: true,
 )
 

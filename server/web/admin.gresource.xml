@@ -1,0 +1,3 @@
+<gresources><gresource prefix="/com/harbor/admin">
+  <file>index.html</file><file>admin.css</file><file>admin.js</file>
+</gresource></gresources>

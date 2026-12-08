@@ -17,7 +17,8 @@ docker build -t harbor-server:local .
 ```
 
 The integration target runs the HTTP protocol, real core sync, and sharing relay
-suites. The release image build also runs the HTTP suite, including SQLite write
+suites, plus HTTPS administration and certificate replacement tests. The release
+image build also runs the HTTP and administration suites, including SQLite write
 failure injection. Default client build options remain unchanged; server-only
 Meson builds use `-Dlinux=false -Dcore=false -Dserver=true`.
 
@@ -30,9 +31,10 @@ TLS reverse proxy. Do not set a LAN bind address for plain HTTP.
 docker compose -f server/deploy/compose.yaml up -d --build
 ```
 
-For native HTTPS, prepare `server.crt`, `server.key`, and `ca.crt` in a directory
-outside the build context. The certificate must include the server IP or DNS
-name, and `localhost` for the container health check. UID/GID 10001 must be able
+For native HTTPS, prepare `server.crt` (PEM server certificate plus chain) and
+`server.key` (unencrypted PEM private key) in a directory outside the build
+context. The certificate must cover the server IP or DNS name. For private CA
+certificates, also retain the public `ca.crt` for client trust. UID/GID 10001 must be able
 to traverse this directory and read the private key; use directory mode 0750 and
 key mode 0600. Keep any CA private key outside the mounted directory.
 
@@ -43,8 +45,11 @@ docker compose -f server/deploy/compose.yaml -f server/deploy/compose.tls.yaml u
 curl --cacert "$HARBOR_TLS_DIR/ca.crt" https://10.10.21.61:8787/healthz
 ```
 
-The image's GnuTLS backend accepts TLS 1.3 only. HTTPS health checks verify the
-CA and hostname. A private CA must also be trusted on client machines before
+The image's GnuTLS backend accepts TLS 1.3 only. Health checks use an independent
+container-loopback HTTP listener on 8788,
+so replacing the certificate with a domain-only certificate needs no health
+configuration changes. Port 8788 is never published. A private CA must also be
+trusted on client machines before
 Harbor's normal trust and certificate pin checks can succeed. Import only the
 public CA certificate after verifying its SHA-256 fingerprint; never distribute
 the CA private key. Certificate trust is not modified by the deployment.
@@ -66,10 +71,9 @@ podman run -d --name harbor-server \
   --read-only --tmpfs /tmp:size=16m,mode=1777 \
   --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --cpus 2 \
-  --env HARBOR_HEALTH_URL=https://localhost:8787/healthz \
-  --env CURL_CA_BUNDLE=/tls/ca.crt \
   localhost/harbor-server:local \
   --listen 0.0.0.0:8787 --data /var/lib/harbor-server \
+  --admin --health-listen 127.0.0.1:8788 \
   --hash-threads 2 --hash-queue 16 \
   --tls-cert /tls/server.crt --tls-key /tls/server.key
 podman healthcheck run harbor-server
@@ -97,3 +101,36 @@ image and the retained volume, subject to any future schema migration notes.
 
 `GET /healthz` checks the HTTP event loop and a small SQLite schema read. It does
 not validate free disk space, certificate lifetime, relay peers or performance.
+
+
+## Web management and nginx certificates
+
+Open `https://10.10.21.61:8787/admin/` (or your certificate's domain). Retrieve the
+initial administrator password without printing it in service logs:
+
+```sh
+podman exec harbor-server cat /var/lib/harbor-server/admin/admin.password
+# Docker: docker compose -f server/deploy/compose.yaml -f server/deploy/compose.tls.yaml exec harbor-server cat /var/lib/harbor-server/admin/admin.password
+```
+
+This is an independent server administrator credential, not a sync account.
+The page shows certificate subject, issuer, SAN names, expiry and fingerprint.
+Choose nginx's `fullchain.pem`/`.crt`, its matching unencrypted `.key`/`privkey.pem`,
+and the HTTPS access origin. After confirmation, the server validates and saves
+both files atomically, then applies the certificate immediately. Current sync
+and share connections remain open. A domain change requires visiting the new
+address and logging in again; certificate pin changes can require confirmation
+in Harbor clients. The restore button switches back to the mounted deployment
+certificate. Keep those files valid and mounted for fallback.
+
+Uploaded keys and the initial administrator password live under the data volume's
+mode 0700 `admin/` directory, with mode 0600 files. Back up this directory along
+with the database and server.secret. No read-write TLS bind mount is needed.
+For password reset, stop only the dedicated Harbor service, remove
+`admin/admin.password` from its data volume, and restart. Do not remove the data
+volume or `admin/tls.json` when resetting the password.
+
+The base HTTP Compose setup is suitable for the sync API behind a local TLS
+proxy; the native management API requires the HTTPS Compose override. Forwarded
+headers alone do not enable management over HTTP. Protocol details are in
+`docs/api/admin-protocol.md`.

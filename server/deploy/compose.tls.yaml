@@ -1,8 +1,11 @@
 # docker compose -f server/deploy/compose.yaml -f server/deploy/compose.tls.yaml up -d
-# TLS directory requires ca.crt, server.crt and server.key readable by UID 10001.
+# TLS directory requires server.crt and server.key readable by UID 10001.
 services:
   harbor-server:
     command:
+      - --admin
+      - --health-listen
+      - 127.0.0.1:8788
       - --listen
       - 0.0.0.0:8787
       - --data
@@ -18,5 +21,4 @@ services:
     volumes:
       - "${HARBOR_TLS_DIR:?Set HARBOR_TLS_DIR}:/tls:ro,Z"
     environment:
-      HARBOR_HEALTH_URL: https://localhost:8787/healthz
-      CURL_CA_BUNDLE: /tls/ca.crt
+      HARBOR_HEALTH_URL: http://127.0.0.1:8788/healthz

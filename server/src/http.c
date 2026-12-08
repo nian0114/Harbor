@@ -1569,6 +1569,18 @@ static void h_health(hb_srv *srv, SoupServerMessage *msg, const char *path,
     hbu_respond_json(msg, SOUP_STATUS_OK, "{\"status\":\"ok\"}");
 }
 
+static void health_route(SoupServer *server, SoupServerMessage *msg,
+                          const char *path, GHashTable *query, gpointer u)
+{
+    (void)server;
+    h_health(u, msg, path, query);
+}
+
+void http_health_attach(hb_srv *srv, SoupServer *server)
+{
+    soup_server_add_handler(server, "/healthz", health_route, srv, NULL);
+}
+
 /* ============================ 路由 ============================ */
 
 typedef void (*SrvHandler)(hb_srv *, SoupServerMessage *, const char *,
@@ -1627,5 +1639,6 @@ void http_attach(hb_srv *srv)
     soup_server_add_websocket_handler(srv->soup, "/v1/ws", NULL, NULL,
                                       ws_connected, srv, NULL);
     relay_attach(srv);
+    hb_admin_attach(srv);
 }
 
