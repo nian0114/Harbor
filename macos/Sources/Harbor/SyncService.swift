@@ -67,10 +67,12 @@ final class SyncService {
     init(configuration: URLSessionConfiguration = .ephemeral, resume: Bool = true) {
         let cfg = configuration
         cfg.timeoutIntervalForRequest = Self.reqTimeout
-        session = URLSession(configuration: cfg)
+        TransportSecurity.configure(cfg)
+        session = URLSession(configuration: cfg, delegate: TransportSecurity.shared, delegateQueue: nil)
         let wcfg = URLSessionConfiguration.ephemeral
         wcfg.timeoutIntervalForRequest = Self.reqTimeout
-        wsSession = URLSession(configuration: wcfg)
+        TransportSecurity.configure(wcfg)
+        wsSession = URLSession(configuration: wcfg, delegate: TransportSecurity.shared, delegateQueue: nil)
         if let v = Vault.shared.vault {
             sync = hb_sync_new(v)
         }
@@ -214,12 +216,12 @@ final class SyncService {
                       cb: @escaping (Int, String?, [String: Any]?) -> Void)
         -> URLSessionDataTask? {
         guard let server, !server.isEmpty,
-              let url = URL(string: server + path)
+              let url = URL(string: server + path), TransportSecurity.origin(url) != nil
         else { cb(0, nil, nil); return nil }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = Self.reqTimeout
-        if let t = tokenString() {
+        if authed || path == "/v1/logout", let t = tokenString() {
             req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
         }
         if let b = body {
@@ -235,7 +237,10 @@ final class SyncService {
                     of: task) { self.roundTasks.remove(at: i) }
                 guard err == nil, let data,
                       let r = resp as? HTTPURLResponse
-                else { cb(0, nil, nil); return }
+                else {
+                    let message = TransportSecurity.shared.failure(for: url)
+                    cb(0, message, message.map { ["message": $0] }); return
+                }
                 let txt = String(data: data, encoding: .utf8) ?? ""
                 var obj: [String: Any]?
                 if let o = try? JSONSerialization.jsonObject(with: data),
@@ -387,7 +392,7 @@ final class SyncService {
 
     private func opFail(_ o: SyncOp, _ st: Int, _ obj: [String: Any]?) {
         if st == 0 {
-            o.result(false, "network", L("无法连接服务器"), 0)
+            o.result(false, "network", jstr(obj, "message") ?? L("无法连接服务器"), 0)
             return
         }
         let code = jstr(obj, "error")
@@ -730,7 +735,7 @@ final class SyncService {
             [weak self, weak o] st, txt, obj in
             guard let self, let o else { return }
             if st == 0 {
-                o.result(false, "network", L("无法连接服务器"), 0)
+                o.result(false, "network", jstr(obj, "message") ?? L("无法连接服务器"), 0)
                 o.end(); return
             }
             if o.what == 0 && st == 200 {
@@ -977,7 +982,7 @@ final class SyncService {
     private func wsConnect() {
         if wsConnecting || wsOpen || token == nil
             || state == .signedOut { return }
-        guard let us = wsUrl(), let url = URL(string: us) else { return }
+        guard let us = wsUrl(), let url = URL(string: us), TransportSecurity.origin(url) != nil else { return }
         var req = URLRequest(url: url)
         req.timeoutInterval = Self.reqTimeout
         if let t = tokenString() {

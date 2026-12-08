@@ -194,6 +194,7 @@ final class AccountPage: NSView {
         row.addArrangedSubview(hbtn(L("注册新账号"), act: #selector(openRegister)))
         row.addArrangedSubview(hbtn(L("用恢复码恢复"), act: #selector(openRecover)))
         p.append(row)
+        p.append(hbtn(L("服务器证书"), sm: true, act: #selector(serverCertificate)))
         p.append(vHintBox(L(
             "零知识架构：密码错误则无法解密保险库，服务端不能帮你重置。")))
         return p
@@ -290,6 +291,7 @@ final class AccountPage: NSView {
         let actRow = NSStackView(views: actions + [NSView()])
         actRow.spacing = 6
         acct.append(actRow)
+        acct.append(hbtn(L("服务器证书"), sm: true, act: #selector(serverCertificate)))
 
         acct.append(vPanelTitle(L("已登录设备"), icon: "phone"))
         switch deviceList.phase {
@@ -357,6 +359,35 @@ final class AccountPage: NSView {
                 for c in arr { append(conflictCard(c)) }
                 hb_sync_conflicts_free(cl, n)
             } else if let cl { hb_sync_conflicts_free(cl, n) }
+        }
+    }
+
+    @objc private func serverCertificate() {
+        guard let address = SyncKit.checkServer(svc.server ?? srvE.stringValue), let url = URL(string: address), let window else { return }
+        let alert = NSAlert()
+        alert.messageText = L("服务器证书")
+        if url.scheme == "http" {
+            alert.informativeText = L("本地回环连接使用 HTTP，不保存证书锁定。")
+            alert.addButton(withTitle: L("完成"))
+            DialogRegistry.shared.present(alert: alert, kind: "server-certificate", in: window) { _ in }
+            return
+        }
+        let pin: String?
+        do { pin = try TransportSecurity.shared.savedPin(for: url) }
+        catch {
+            alert.informativeText = L("无法读取 Keychain 中的服务器证书锁定。")
+            alert.addButton(withTitle: L("完成"))
+            DialogRegistry.shared.present(alert: alert, kind: "server-certificate", in: window) { _ in }; return
+        }
+        alert.informativeText = address + "\n\n" + (pin ?? L("首次通过系统校验的 TLS 连接会保存服务器公钥指纹。"))
+            + "\n\n" + (TransportSecurity.shared.failure(for: url) ?? "")
+            + "\n\n" + L("更换服务器公钥前，请通过可信渠道核对新指纹。重新信任后仍须通过系统证书校验。")
+        alert.addButton(withTitle: L("重新信任"))
+        alert.addButton(withTitle: L("取消"))
+        DialogRegistry.shared.present(alert: alert, kind: "server-certificate", in: window, requiresExplicitAction: true) { [weak self] accept in
+            if accept, !TransportSecurity.shared.forgetPin(for: url) {
+                self?.showErr(L("无法更新服务器证书锁定，请解锁 Keychain 后重试。"))
+            }
         }
     }
 

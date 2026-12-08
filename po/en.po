@@ -7904,3 +7904,33 @@ msgstr "Unable to securely migrate sync credentials. The old file has been prese
 
 msgid "同步凭据未能写入 Keychain；当前登录仅在本次运行有效。"
 msgstr "Sync credentials could not be saved to Keychain. This sign-in lasts only for the current app session."
+
+msgid "服务器证书"
+msgstr "Server certificate"
+
+msgid "本地回环连接使用 HTTP，不保存证书锁定。"
+msgstr "Local loopback connections use HTTP and do not store a certificate pin."
+
+msgid "无法读取 Keychain 中的服务器证书锁定。"
+msgstr "Unable to read the server certificate pin from Keychain."
+
+msgid "首次通过系统校验的 TLS 连接会保存服务器公钥指纹。"
+msgstr "The first TLS connection that passes system validation saves the server public key fingerprint."
+
+msgid "更换服务器公钥前，请通过可信渠道核对新指纹。重新信任后仍须通过系统证书校验。"
+msgstr "Verify the new fingerprint through a trusted channel before replacing the server key. System certificate validation remains required after resetting trust."
+
+msgid "重新信任"
+msgstr "Reset trust"
+
+msgid "无法更新服务器证书锁定，请解锁 Keychain 后重试。"
+msgstr "Unable to update the server certificate pin. Unlock Keychain and retry."
+
+msgid "服务器证书未通过系统信任或主机名校验。"
+msgstr "The server certificate failed system trust or hostname validation."
+
+msgid "服务器证书公钥已变化，连接已阻止。请核对指纹后重新信任。"
+msgstr "The server public key changed. The connection was blocked. Verify the fingerprint before resetting trust."
+
+msgid "无法安全读取或保存服务器证书锁定，连接已阻止。"
+msgstr "The server certificate pin could not be securely read or saved. The connection was blocked."
