@@ -8,6 +8,8 @@ test_vt = executable('test_vt', 'test_vt.c',
     dependencies: harbor_core_dep,
 )
 test('vt', test_vt)
+test_vt_links = executable('test_vt_links', 'test_vt_links.c', dependencies: harbor_core_dep)
+test('vt-links', test_vt_links)
 
 bench_vt = executable('bench_vt', 'bench_vt.c',
     dependencies: harbor_core_dep,

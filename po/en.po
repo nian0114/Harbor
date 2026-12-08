@@ -8013,3 +8013,11 @@ msgstr "Allow terminal clipboard copies"
 #: macos/Sources/Harbor/AppearancePanel.swift
 msgid "OSC 52：允许已连接的本地或 SSH 会话写入剪贴板，不允许读取。默认关闭。"
 msgstr "OSC 52: allow connected local or SSH sessions to write to the clipboard, without read access. Off by default."
+
+#: macos/Sources/Harbor
+msgid "按住 ⌘ 点击打开链接"
+msgstr "Hold ⌘ and click to open link"
+
+#: macos/Sources/Harbor
+msgid "无法打开链接"
+msgstr "Could not open link"
