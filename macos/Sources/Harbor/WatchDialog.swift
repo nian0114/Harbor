@@ -298,9 +298,9 @@ final class WatchInstaller: NSObject {
                    "'\(rcLine("fish"))' " +
                    "> ~/.config/fish/conf.d/harbor.fish"
         } else {
-            cmd += "grep -q 'Harbor shell integration' ~/.${shell}rc " +
+            cmd += "grep -q 'Harbor shell integration' ~/.\(shell)rc " +
                    "2>/dev/null || " +
-                   "echo '\(rcLine(shell))' >> ~/.${shell}rc"
+                   "echo '\(rcLine(shell))' >> ~/.\(shell)rc"
         }
         return cmd
     }
