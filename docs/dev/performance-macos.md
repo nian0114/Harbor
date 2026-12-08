@@ -2,7 +2,7 @@
 
 ## 实现
 
-终端仍用 CoreText 做字体回退和字形布局，用 Metal 字形图集绘制字符、背景、选区、查找、光标、IME 和滚动条。2048² BGRA 图集有容量上限，换页不覆盖尚在 GPU 使用的纹理。远程桌面直接上传 BGRX 纹理，忽略 X 字节作为 alpha，两个纹理槽随提交轮转，避免 GPU 读取期间被下一帧覆盖。无 Metal 时保留原 CoreText/CGContext 与 Core Animation 图像路径。Intel 独显使用 managed 纹理，读回前同步；统一内存设备使用 shared 纹理。
+终端仍用 CoreText 做字体回退和字形布局，用 Metal 字形图集绘制字符、背景、选区、查找、光标、IME 和滚动条。字形缓存包含真实 X/Y 缩放和基线的 1/64 设备像素相位，按该相位光栅化，再放置到整数设备像素边界；不先生成整数原点的字形再用双线性平移。这避免 1× 下笔画变糊，并保持缩放后的 CJK 字形使用实际绘制尺寸。2048² BGRA 图集有容量上限，换页不覆盖尚在 GPU 使用的纹理。远程桌面直接上传 BGRX 纹理，忽略 X 字节作为 alpha，两个纹理槽随提交轮转，避免 GPU 读取期间被下一帧覆盖。无 Metal 时保留原 CoreText/CGContext 与 Core Animation 图像路径。Intel 独显使用 managed 纹理，读回前同步；统一内存设备使用 shared 纹理。
 
 终端输出按当前显示器的显示链接合流：macOS 14+ 用 NSView display link，macOS 13 用对应显示器的 CVDisplayLink，仅显示链接创建失败时才按屏幕上限使用计时器。空闲、隐藏、离窗及被遮挡时停止调度；换屏后重新建立。光标仍按原来的闪烁周期更新，不持续空转 120Hz。可见 VT 区域经 `hb_vt_copy_cells` 批量拷贝，原生锁释放后才做 Swift 颜色转换；generation、视口、布局不变时复用快照与行哈希。
 
@@ -41,3 +41,5 @@ python3 scripts/benchmark-macos.py --vt-only
 优化前 M5 arm64 Release 单轮解析器基线：混合短行 51.489 MiB/s，ASCII 日志行 58.532 MiB/s。O3/LTO 集成后单轮为 54.903 / 65.682 MiB/s，仍低于 100 MB/s；这是单轮基线，稳定数据以多次采集的 JSON 为准。达到吞吐目标仍需继续优化原生解析/PTY 链路并验证实际绘制，不能只添加 Metal 后勾选 G2。
 
 安全相关变化独立于性能验收：普通/Release 不再明文落盘 DEK 或同步密钥；Keychain 迁移需写入并读回验证；同步与共享要求 TLS 1.3 + 系统信任 + 持久 SPKI TOFU pin。当前使用普通 Keychain，未实现 Secure Enclave 包装，不应宣传为已使用 Secure Enclave。Developer ID 正式签名、Hardened Runtime 和公证按当前任务约定暂缓。
+
+桌面回归曾确认 BGRX 纹理测试通过，但 1× 字形与 CPU 的行像素误差约 17/255，超过原有 12/255 阈值。原因是图集丢失小数基线与字距位置；修复保留上述设备像素相位，验收阈值保持不变。增加不依赖 Metal 的掩码合成对照，覆盖 1×/2×、小数字距和 X/Y 缩放；该测试与 GPU 使用同一光栅器，工具会话也能验证此回归。GPU 完整像素对照仍需桌面会话重跑。

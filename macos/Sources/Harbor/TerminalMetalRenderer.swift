@@ -19,9 +19,9 @@ final class TerminalMetalRenderer {
         var color: SIMD4<Float>, box: SIMD4<Float>, clip: SIMD4<Float>
     }
     private struct GlyphKey: Hashable {
-        let font: CTFont, glyph: CGGlyph, scale: Int
-        static func == (a: Self, b: Self) -> Bool { a.glyph == b.glyph && a.scale == b.scale && CFEqual(a.font, b.font) }
-        func hash(into hasher: inout Hasher) { hasher.combine(CFHash(font)); hasher.combine(glyph); hasher.combine(scale) }
+        let font: CTFont, glyph: CGGlyph, scaleX: CGFloat, scaleY: CGFloat, phaseX: Int, phaseY: Int
+        static func == (a: Self, b: Self) -> Bool { a.glyph == b.glyph && a.scaleX == b.scaleX && a.scaleY == b.scaleY && a.phaseX == b.phaseX && a.phaseY == b.phaseY && CFEqual(a.font, b.font) }
+        func hash(into hasher: inout Hasher) { hasher.combine(CFHash(font)); hasher.combine(glyph); hasher.combine(scaleX); hasher.combine(scaleY); hasher.combine(phaseX); hasher.combine(phaseY) }
     }
     private struct Glyph {
         let texture: MTLTexture, bounds: CGRect, uv: CGRect, colored: Bool
@@ -81,16 +81,12 @@ final class TerminalMetalRenderer {
             guard let texture = device.makeTexture(descriptor: atlas) else { throw CocoaError(.featureUnsupported) }
             self.texture = texture
         }
-        func glyph(_ font: CTFont, _ glyph: CGGlyph, scale: CGFloat) -> Glyph? {
-            let key = GlyphKey(font: font, glyph: glyph, scale: Int((scale * 1024).rounded()))
+        func glyph(_ font: CTFont, _ glyph: CGGlyph, placement: TerminalGlyphRasterizer.Placement) -> Glyph? {
+            let key = GlyphKey(font:font,glyph:glyph,scaleX:placement.pixelScale.x,scaleY:placement.pixelScale.y,
+                phaseX:placement.phaseX,phaseY:placement.phaseY)
             if let found = glyphs[key] { return found }
-            var glyph = glyph
-            let native = CTFontGetBoundingRectsForGlyphs(font, .default, &glyph, nil, 1)
-            guard !native.isEmpty, native.width.isFinite, native.height.isFinite else { return nil }
-            let minX = floor(native.minX * scale) - 2, minY = floor(native.minY * scale) - 2
-            let maxX = ceil(native.maxX * scale) + 2, maxY = ceil(native.maxY * scale) + 2
-            let width = Int(maxX - minX), height = Int(maxY - minY)
-            guard width > 0, height > 0, width <= side, height <= side else { return nil }
+            guard let raster = TerminalGlyphRasterizer.rasterize(font:font,glyph:glyph,placement:placement) else { return nil }
+            let width = raster.width, height = raster.height
             if x + width > side { x = 0; y += shelfHeight; shelfHeight = 0 }
             if y + height > side {
                 // Allocate a new page; submitted command buffers retain earlier
@@ -100,21 +96,10 @@ final class TerminalMetalRenderer {
                 guard let next = device.makeTexture(descriptor: descriptor) else { return nil }
                 texture = next; glyphs.removeAll(); x = 0; y = 0; shelfHeight = 0
             }
-            var pixels = [UInt8](repeating: 0, count: width * height * 4)
-            let ok = pixels.withUnsafeMutableBytes { bytes -> Bool in
-                guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
-                context.setFillColor(NSColor.white.cgColor)
-                context.scaleBy(x: scale, y: scale)
-                context.translateBy(x: -minX / scale, y: -minY / scale)
-                var position = CGPoint.zero
-                CTFontDrawGlyphs(font, &glyph, &position, 1, context)
-                texture.replace(region: MTLRegionMake2D(x, y, width, height), mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: width * 4)
-                return true
+            raster.pixels.withUnsafeBytes { bytes in
+                texture.replace(region:MTLRegionMake2D(x,y,width,height),mipmapLevel:0,withBytes:bytes.baseAddress!,bytesPerRow:width*4)
             }
-            guard ok else { return nil }
-            let item = Glyph(texture: texture, bounds: CGRect(x: minX / scale, y: minY / scale, width: CGFloat(width) / scale, height: CGFloat(height) / scale),
+            let item = Glyph(texture:texture,bounds:raster.bounds,
                 uv: CGRect(x: CGFloat(x) / CGFloat(side), y: CGFloat(y) / CGFloat(side), width: CGFloat(width) / CGFloat(side), height: CGFloat(height) / CGFloat(side)),
                 colored: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs))
             glyphs[key] = item; x += width; shelfHeight = max(shelfHeight, height)
@@ -236,10 +221,10 @@ final class TerminalMetalRenderer {
                     CTRunGetGlyphs(run, CFRange(location:0,length:count), &glyphs)
                     CTRunGetPositions(run, CFRange(location:0,length:count), &positions)
                     for index in 0..<count {
-                        guard let glyph = resources.glyph(actualFont, glyphs[index], scale: scale) else { continue }
-                        let bounds = glyph.bounds
-                        let rect = CGRect(x:baseline.x+(positions[index].x+bounds.minX)*fitting.x,
-                            y:baseline.y-(positions[index].y+bounds.maxY)*fitting.y,width:bounds.width*fitting.x,height:bounds.height*fitting.y)
+                        let origin = CGPoint(x:baseline.x+positions[index].x*fitting.x,y:baseline.y-positions[index].y*fitting.y)
+                        let placement = TerminalGlyphRasterizer.Placement(baseline:origin,fitting:fitting,backingScale:scale)
+                        guard let glyph = resources.glyph(actualFont,glyphs[index],placement:placement) else { continue }
+                        let rect = placement.rectangle(for:glyph.bounds)
                         let clipped = rect.intersection(clip)
                         guard !clipped.isEmpty, !clipped.isNull else { continue }
                         let uv = CGRect(x:glyph.uv.minX+(clipped.minX-rect.minX)/rect.width*glyph.uv.width,

@@ -54,7 +54,7 @@ final class TerminalMetalTests: XCTestCase {
                 for y in y0..<y1 { for x in Int(terminal.padX*scale)..<Int((terminal.padX+5*terminal.cellSizePx().width)*scale) {
                     for c in 0..<3 { let i = (y*width+x)*4+c; rowError += abs(Double(cpu[i])-Double(gpu[i])); rowSamples += 1 }
                 } }
-                XCTAssertLessThan(rowError/Double(rowSamples),12,"Glyph pixels must have the CPU orientation and baseline")
+                XCTAssertLessThan(rowError/Double(rowSamples),12,"Glyph pixels must have the CPU orientation and baseline (scale \(scale), theme \(theme.id))")
             }
         }
     }
