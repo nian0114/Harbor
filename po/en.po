@@ -7975,5 +7975,33 @@ msgid "私钥在本机加密存储，保险库密钥保存在 macOS Keychain；�
 msgstr "Private keys are encrypted locally, with the vault key stored in macOS Keychain. Sync uses end-to-end encryption (FR-11); the server cannot decrypt your data."
 
 #: macos/Sources/Harbor
+msgid "配置服务器"
+msgstr "Configure server"
+
+#: macos/Sources/Harbor
+msgid "同步服务器"
+msgstr "Sync server"
+
+#: macos/Sources/Harbor
+msgid "服务器地址"
+msgstr "Server address"
+
+#: macos/Sources/Harbor
+msgid "请先退出登录，再更换同步服务器。退出后已保存的地址会保留。"
+msgstr "Sign out before changing the sync server. Your saved address is kept after signing out."
+
+#: macos/Sources/Harbor
+msgid "服务器地址单独保存在本机，保存后不会自动登录。"
+msgstr "The server address is saved separately on this Mac. Saving does not sign you in."
+
+#: macos/Sources/Harbor
+msgid "保存服务器"
+msgstr "Save server"
+
+#: macos/Sources/Harbor
+msgid "服务器地址保存失败，请重试。"
+msgstr "Could not save the server address. Please try again."
+
+#: macos/Sources/Harbor
 msgid "连接后自动探测"
 msgstr "Detected after connecting"

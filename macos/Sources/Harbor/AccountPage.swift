@@ -14,14 +14,13 @@ private enum AccountActionKey {
 }
 
 /// M6 账户页（FR-11）——对齐 linux/src/hb-account-view.c。
-/// 未登录：登录卡（服务器/邮箱/密码/TOTP/错误行 + 注册/恢复）；
+/// 未登录：登录卡（邮箱/密码/TOTP/错误行 + 注册/恢复）；服务器独立配置。
 /// 已登录：E2EE 横幅 + 账号卡 + 设备卡 + 同步范围卡 + 冲突卡列表。
 final class AccountPage: NSView {
     private let svc = SyncService.shared
     private var obs: NSObjectProtocol?
 
     // 未登录表单
-    private var srvE = NSTextField()
     private var emE = NSTextField()
     private var pwE = NSSecureTextField()
     private var totpE = NSTextField()
@@ -30,7 +29,7 @@ final class AccountPage: NSView {
     private let deviceList = AccountDeviceList()
     private var wordsDialog: RecoveryWordsDialog?
 
-    static let defaultServer = "http://127.0.0.1:8787"
+    static let defaultServer = SyncServerConfiguration.defaultServer
 
     override init(frame f: NSRect) {
         super.init(frame: f)
@@ -171,11 +170,8 @@ final class AccountPage: NSView {
         p.append(vPanelTitle(L("登录 Harbor 账号"), icon: "cloud"))
         p.append(vPanelSubtitle(L(
             "登录后从云端拉取密文并在本地解密，恢复全部保险库与同步。")))
-        srvE.setAccessibilityIdentifier("account-server")
         pwE.setAccessibilityIdentifier("account-password")
         totpE.setAccessibilityIdentifier("account-totp")
-        srvE.stringValue = svc.server ?? Self.defaultServer
-        p.append(loginField(L("服务器"), srvE, placeholder: Self.defaultServer))
         p.append(loginField(L("邮箱"), emE, placeholder: "nian@harbor.dev"))
         emE.setAccessibilityIdentifier("account-email")
         p.append(loginField(L("主密码"), pwE, placeholder: L("经 Argon2id 派生主密钥")))
@@ -194,10 +190,54 @@ final class AccountPage: NSView {
         row.addArrangedSubview(hbtn(L("注册新账号"), act: #selector(openRegister)))
         row.addArrangedSubview(hbtn(L("用恢复码恢复"), act: #selector(openRecover)))
         p.append(row)
-        p.append(hbtn(L("服务器证书"), sm: true, act: #selector(serverCertificate)))
+        p.append(serverConfigurationRow())
         p.append(vHintBox(L(
             "零知识架构：密码错误则无法解密保险库，服务端不能帮你重置。")))
         return p
+    }
+
+    private func serverConfigurationRow() -> NSView {
+        let address=psub(svc.configuredServer)
+        address.setAccessibilityIdentifier("account-server-address")
+        address.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        let configure=hbtn(L("配置服务器"),sm:true,icon:"gear",act:#selector(openServerConfiguration))
+        configure.setAccessibilityIdentifier("account-server-configure")
+        let row=NSStackView(views:[address,configure]);row.orientation = .horizontal;row.spacing=10
+        return row
+    }
+
+    @objc private func openServerConfiguration() {
+        guard let parent=window else { return }
+        let modal=HModal(title:L("同步服务器"))
+        let address=NSTextField(string:svc.configuredServer)
+        editorField(L("服务器地址"),address,id:"account-server",in:modal)
+        let signedIn=svc.state != .signedOut
+        address.isEditable = !signedIn
+        modal.addBody(vHintBox(signedIn
+            ? L("请先退出登录，再更换同步服务器。退出后已保存的地址会保留。")
+            : L("服务器地址单独保存在本机，保存后不会自动登录。")))
+        let error=editorError(in:modal)
+        let certificate=HBtn(L("服务器证书"),style:.ghost,sm:true)
+        certificate.onTap = { [weak self,weak modal] in
+            modal?.dismiss(false,afterDismiss:{ [weak self] in self?.serverCertificate() })
+        }
+        modal.addBody(certificate)
+        modal.addFootBtn(L("取消"),accept:false)
+        let save=modal.addFootBtn(signedIn ? L("完成") : L("保存服务器"),style:.primary)
+        save.keyEquivalent = "\r"
+        save.setAccessibilityIdentifier("account-server-save")
+        save.onTap = { [weak self,weak modal] in
+            guard let self else { return }
+            if signedIn { modal?.dismiss(true);return }
+            guard let normalized=SyncKit.checkServer(address.stringValue) else {
+                error.stringValue=L("服务器地址仅支持 https:// 或回环 http://");error.isHidden=false;modal?.refitToContent();return
+            }
+            guard self.svc.configureServer(normalized) else {
+                error.stringValue=L("服务器地址保存失败，请重试。");error.isHidden=false;modal?.refitToContent();return
+            }
+            modal?.dismiss(true)
+        }
+        modal.present(kind:"account-server",in:parent) { _ in }
     }
 
     private func showErr(_ m: String?) {
@@ -206,7 +246,7 @@ final class AccountPage: NSView {
     }
 
     @objc private func doLogin() {
-        guard let nsrv = SyncKit.checkServer(srvE.stringValue) else {
+        guard let nsrv = SyncKit.checkServer(svc.configuredServer) else {
             showErr(L("服务器地址仅支持 https:// 或回环 http://")); return
         }
         let em = emE.stringValue, pw = pwE.stringValue
@@ -291,7 +331,7 @@ final class AccountPage: NSView {
         let actRow = NSStackView(views: actions + [NSView()])
         actRow.spacing = 6
         acct.append(actRow)
-        acct.append(hbtn(L("服务器证书"), sm: true, act: #selector(serverCertificate)))
+        acct.append(serverConfigurationRow())
 
         acct.append(vPanelTitle(L("已登录设备"), icon: "phone"))
         switch deviceList.phase {
@@ -363,7 +403,7 @@ final class AccountPage: NSView {
     }
 
     @objc private func serverCertificate() {
-        guard let address = SyncKit.checkServer(svc.server ?? srvE.stringValue), let url = URL(string: address), let window else { return }
+        guard let address = SyncKit.checkServer(svc.configuredServer), let url = URL(string: address), let window else { return }
         let alert = NSAlert()
         alert.messageText = L("服务器证书")
         if url.scheme == "http" {
@@ -565,7 +605,7 @@ final class AccountPage: NSView {
     // ---- 注册 ----
     @objc private func openRegister() {
         guard let parent = window else { return }
-        guard let nsrv = SyncKit.checkServer(srvE.stringValue) else {
+        guard let nsrv = SyncKit.checkServer(svc.configuredServer) else {
             showErr(L("服务器地址仅支持 https:// 或回环 http://")); return
         }
         let modal = HModal(title: L("注册新账号"))
@@ -640,7 +680,7 @@ final class AccountPage: NSView {
     // ---- 恢复 ----
     @objc private func openRecover() {
         guard let parent = window else { return }
-        guard let nsrv = SyncKit.checkServer(srvE.stringValue) else {
+        guard let nsrv = SyncKit.checkServer(svc.configuredServer) else {
             showErr(L("服务器地址仅支持 https:// 或回环 http://")); return
         }
         let modal = HModal(title: L("用恢复码恢复"))

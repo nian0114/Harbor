@@ -122,6 +122,14 @@ final class SyncService {
         return em.map { String(cString: $0) }
     }
     var server: String? { serverUrl }
+    private var serverConfiguration:SyncServerConfiguration { SyncServerConfiguration(directory:Vault.shared.dataDir) }
+    var configuredServer:String { server ?? serverConfiguration.server ?? SyncServerConfiguration.defaultServer }
+    @discardableResult
+    func configureServer(_ value:String) -> Bool {
+        guard state == .signedOut,!isBusy else { return false }
+        do { try serverConfiguration.save(value);emitChanged();return true }
+        catch { return false }
+    }
     var lastError: String? { lastErrorStr }
     var lastSync: Int64 { lastSyncTime }
     var conflictCount: Int {
@@ -837,6 +845,7 @@ final class SyncService {
         token = o.token; o.token = nil
         serverUrl = o.server.map { String(cString: $0) }
         if serverUrl == nil { serverUrl = self.server }
+        if let serverUrl { try? serverConfiguration.save(serverUrl) }
         if let s = sync {
             serverUrl?.withCString { sv in
                 _ = hb_sync_set_account(s, o.accountId, o.email,
@@ -1204,6 +1213,9 @@ final class SyncService {
         defer { free(aid); free(em); free(srv); free(dev) }
         guard hb_sync_get_account(s, &aid, &em, &srv, &dev) == HB_OK,
               aid != nil, srv != nil else { return }
+        // Preserve an existing installation's endpoint even if its session
+        // cannot resume because Keychain credentials are unavailable.
+        if serverConfiguration.server == nil { try? serverConfiguration.save(String(cString:srv!)) }
         // payload = "b64(vk).<token>"：整块擦除，绝不先 split 再擦
         guard let payload = credsLoad() else { return }
         let totalLen = strlen(payload)
@@ -1223,6 +1235,7 @@ final class SyncService {
         wipeToken()
         token = strdup(dot + 1)
         serverUrl = String(cString: srv!)
+        if let serverUrl { try? serverConfiguration.save(serverUrl) }
         _ = memset_s(payload, totalLen, 0, totalLen)
         free(payload)
         hasVk = true

@@ -17,7 +17,8 @@ final class AccountInputFocusTests: XCTestCase {
     func testAllLoginFieldsUseOneVisibleFocusOutlineAndPreserveNativeEditing() throws {
         let (window, page) = mount(); defer { window.close() }
         let fields = descendants(page).compactMap { $0 as? NSTextField }.filter(\.isEditable)
-        XCTAssertEqual(fields.count, 4)
+        XCTAssertEqual(fields.count, 3)
+        XCTAssertFalse(fields.contains { $0.accessibilityIdentifier() == "account-server" })
         let boxes = try fields.map { try XCTUnwrap($0.superview as? ModalFieldBox) }
         let email = try XCTUnwrap(fields.first { $0.accessibilityIdentifier() == "account-email" })
         let secret = try XCTUnwrap(fields.first { $0 is NSSecureTextField })
@@ -53,5 +54,21 @@ final class AccountInputFocusTests: XCTestCase {
                 XCTAssertGreaterThan(box.frame.width, 200)
             }
         }
+    }
+    func testServerConfigurationSavesWithoutSigningInAndSurvivesLogout() throws {
+        guard ProcessInfo.processInfo.environment["HARBOR_DATA_DIR"] != nil else {
+            throw XCTSkip("Requires isolated account data")
+        }
+        let service=SyncService.shared,original=service.configuredServer
+        guard service.state == .signedOut else { throw XCTSkip("Requires a signed-out account") }
+        defer { _=service.configureServer(original) }
+        XCTAssertFalse(service.configureServer("http://sync.example.invalid"))
+        XCTAssertEqual(service.configuredServer,original)
+        XCTAssertTrue(service.configureServer("https://sync.example.invalid/"))
+        XCTAssertEqual(service.configuredServer,"https://sync.example.invalid")
+        XCTAssertEqual(SyncServerConfiguration(directory:Vault.shared.dataDir).server,service.configuredServer)
+        XCTAssertEqual(service.state,.signedOut);XCTAssertNil(service.email);XCTAssertFalse(service.isBusy)
+        XCTAssertTrue(service.logout(false))
+        XCTAssertEqual(service.configuredServer,"https://sync.example.invalid")
     }
 }
