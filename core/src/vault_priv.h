@@ -19,6 +19,8 @@ hb_err hb__vault_meta_get(hb_vault *v, const char *key, char **out);
 hb_err hb__vault_meta_set(hb_vault *v, const char *key, const char *value);
 hb_err hb__vault_meta_del(hb_vault *v, const char *key);
 
+hb_err hb__vault_activity_prepare(hb_vault *v);
+
 /* 全行快照（含 tombstone），供 sync 扫描。 */
 typedef struct {
     char   *id;

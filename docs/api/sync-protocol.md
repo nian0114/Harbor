@@ -104,9 +104,19 @@ pt   = UTF-8 JSON:
 ### 4.5 同步范围
 
 本机设置（不同步，存 vault meta）：`hosts`（host+group）、`keys`（key）、`snippets`、
-`forwards`（forward）、`known`、`settings`；`history` 暂不支持（UI 置灰）。范围外的本地
+`forwards`（forward）、`known`、`settings`（默认开启），以及 `history`（history）和 `logs`（logs，均默认关闭，macOS 提供独立开关）。范围外的本地
 对象不上传；范围外的远端对象不落库（游标照常前进）；重新开启某类型时把游标重置为 0 全量
 重拉。
+
+活动对象复用 §4 的加密封装，服务器只见类型、UUID 和密文。history.data 字段为
+`ts`（毫秒）、`host_id`（可空）、`cmd`、`source_device`；logs.data 为
+`ts,user,host,host_id,proto,result,reason,duration_s,saved,source_device`。
+`duration_s=-1` 表示连接进行中，结束后更新同一 UUID。`saved` 为 0/1。
+本地自增行号不参与协议；本地映射记录 UUID 和源设备，重复 pull 更新同一行。
+开启时回填已有记录，手动删除以 `$tomb` 传播；关闭时删除只影响本机，重新开启全量
+重拉可能恢复云端记录。日志保留期删除仅影响本机，不上传删除；本地保留截止时间阻止
+旧记录重新投影。导入自另一设备的进行中日志不会被本机启动扫描标记为中断。
+活动对象与其本地记录投影必须在同一事务提交；投影失败不得推进该对象或游标。
 
 ## 5. 合并算法（客户端）
 

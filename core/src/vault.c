@@ -73,6 +73,15 @@ static const char *const MIGRATIONS[] = {
     "  secret BLOB,"
     "  created INTEGER NOT NULL"
     ");",
+    /* v3: stable activity identity and opt-in transactional change capture. */
+    "CREATE TABLE activity_map(type TEXT NOT NULL,row_id INTEGER NOT NULL,object_id TEXT NOT NULL UNIQUE,origin TEXT NOT NULL,PRIMARY KEY(type,row_id));CREATE TABLE activity_dirty(type TEXT NOT NULL,row_id INTEGER NOT NULL,PRIMARY KEY(type,row_id));"
+    "CREATE TRIGGER activity_history_insert AFTER INSERT ON history WHEN (SELECT value FROM meta WHERE key='sync.scope.history')='1' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='activity.applying') BEGIN INSERT OR IGNORE INTO activity_dirty VALUES('history',new.id); END;"
+    "CREATE TRIGGER activity_history_update AFTER UPDATE ON history WHEN (SELECT value FROM meta WHERE key='sync.scope.history')='1' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='activity.applying') BEGIN INSERT OR IGNORE INTO activity_dirty VALUES('history',new.id); END;"
+    "CREATE TRIGGER activity_history_delete AFTER DELETE ON history WHEN (SELECT value FROM meta WHERE key='sync.scope.history')='1' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='activity.applying') BEGIN INSERT OR IGNORE INTO activity_dirty VALUES('history',old.id); END;"
+    "CREATE TRIGGER activity_logs_insert AFTER INSERT ON logs WHEN (SELECT value FROM meta WHERE key='sync.scope.logs')='1' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='activity.applying') BEGIN INSERT OR IGNORE INTO activity_dirty VALUES('logs',new.id); END;"
+    "CREATE TRIGGER activity_logs_update AFTER UPDATE ON logs WHEN (SELECT value FROM meta WHERE key='sync.scope.logs')='1' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='activity.applying') BEGIN INSERT OR IGNORE INTO activity_dirty VALUES('logs',new.id); END;"
+    "CREATE TRIGGER activity_logs_delete AFTER DELETE ON logs WHEN (SELECT value FROM meta WHERE key='sync.scope.logs')='1' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='activity.applying') BEGIN INSERT OR IGNORE INTO activity_dirty VALUES('logs',old.id); END;",
+
 };
 
 /* ------------------------------- helpers ------------------------------- */
@@ -1891,7 +1900,7 @@ hb_err hb_vault_log_sweep(hb_vault *v)
         " reason='process exited',"
         " duration_s=MAX(0,"
         "   CAST(strftime('%s','now') AS INTEGER) - ts/1000)"
-        " WHERE duration_s < 0",
+        " WHERE duration_s < 0 AND NOT EXISTS(SELECT 1 FROM activity_map WHERE type='logs' AND row_id=logs.id AND origin<>(SELECT value FROM meta WHERE key='device_id'))",
         NULL, NULL, NULL);
     if (rc == SQLITE_OK && sqlite3_changes(v->db))
         notify(v, "log", NULL);
@@ -1906,13 +1915,18 @@ hb_err hb_vault_log_purge(hb_vault *v, int retention_days)
     if (retention_days <= 0)
         return HB_OK;
     cutoff = hb_now_ms() - (int64_t)retention_days * 86400 * 1000;
-    if (sqlite3_prepare_v2(v->db, "DELETE FROM logs WHERE ts<?1", -1, &st, NULL) != SQLITE_OK)
-        return HB_ERR_DB;
+    if (txn_begin(v) != HB_OK) return HB_ERR_DB;
+    char cutoff_text[32];snprintf(cutoff_text,sizeof cutoff_text,"%lld",(long long)cutoff);
+    if (meta_set(v,"activity.logs_cutoff",cutoff_text) != HB_OK || meta_set(v,"activity.applying","1") != HB_OK) { txn_rollback(v);return HB_ERR_DB; }
+    if (sqlite3_prepare_v2(v->db, "DELETE FROM logs WHERE ts<?1", -1, &st, NULL) != SQLITE_OK) { txn_rollback(v);return HB_ERR_DB; }
     sqlite3_bind_int64(st, 1, cutoff);
     e = sqlite3_step(st) == SQLITE_DONE ? HB_OK : HB_ERR_DB;
     sqlite3_finalize(st);
-    if (e == HB_OK && sqlite3_changes(v->db))
-        notify(v, "log", NULL);
+    bool changed=sqlite3_changes(v->db)>0;
+    if (e == HB_OK) e=hb__vault_meta_del(v,"activity.applying");
+    if (e == HB_OK) e=txn_commit(v);
+    if (e != HB_OK) txn_rollback(v);
+    if (e == HB_OK && changed) notify(v,"log",NULL);
     return e;
 }
 
@@ -2232,6 +2246,8 @@ hb_err hb__vault_secret_map(hb_vault *v, const char *id,
     return e;
 }
 
+#include "vault_activity.inc"
+
 /* 写整条对象状态：不产生计数器/tomb 戳，dirty/sync_seq 显式给定。
  * data_json 须含 _fv。sec_pt==NULL 清除 secret；否则为新 map 明文（DEK 加密存入）。
  * 提交后触发变更回调。 */
@@ -2283,13 +2299,14 @@ hb_err hb__vault_apply(hb_vault *v, const char *id, const char *type,
         sqlite3_finalize(st);
     }
     free(blob);
+    if (e == HB_OK && activity_type(type))
+        e=activity_project(v,id,type,data_json,tomb);
     if (e != HB_OK) {
         txn_rollback(v);
         return e;
     }
-    if ((e = txn_commit(v)) != HB_OK)
-        return e;
-    notify(v, type, id);
+    if ((e = txn_commit(v)) != HB_OK) { txn_rollback(v);return e; }
+    notify(v, !strcmp(type,"logs") ? "log" : type, id);
     return HB_OK;
 }
 
@@ -2340,6 +2357,7 @@ hb_err hb_vault_wipe(hb_vault *v)
     e = sql_exec(v, "DELETE FROM objects;"
                     "DELETE FROM history;"
                     "DELETE FROM logs;"
+                    "DELETE FROM activity_map;DELETE FROM activity_dirty;"
                     "DELETE FROM sync_conflicts;"
                     "DELETE FROM meta WHERE key GLOB 'sync.*';");
     if (e == HB_OK)
@@ -2356,6 +2374,11 @@ hb_err hb__vault_purge_type(hb_vault *v, const char *type)
 {
     sqlite3_stmt *st;
     hb_err e;
+    if (activity_type(type)) {
+        hb_err a=activity_purge(v,type);
+        if (a == HB_OK) notify(v,!strcmp(type,"logs") ? "log" : type,NULL);
+        return a;
+    }
     if (sqlite3_prepare_v2(v->db, "DELETE FROM objects WHERE type=?1",
                            -1, &st, NULL) != SQLITE_OK)
         return HB_ERR_DB;

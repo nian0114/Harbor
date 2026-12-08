@@ -10,6 +10,7 @@
 
 #include <ctype.h>
 #include <sodium.h>
+#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1537,9 +1538,83 @@ static void t_recovery_rotate(void)
     sodium_memzero(vk, 32);
 }
 
+static bool count_history(const hb_history_entry *entry,void *ud)
+{
+    (void)entry;(*(int *)ud)++;return true;
+}
+static int history_count(hb_vault *v)
+{
+    int n=0;CHECK_EQ_INT(hb_vault_history_foreach(v,NULL,NULL,count_history,&n),HB_OK);return n;
+}
+static int64_t activity_log_duration;
+static bool inspect_activity_log(const hb_log *l,void *ud)
+{
+    (*(int *)ud)++;activity_log_duration=l->duration_s;return true;
+}
+static void t_activity(void)
+{
+    hb_sync *a,*b;hb_vault *va=open_vault(DEK_A,&a),*vb=open_vault(DEK_B,&b);
+    char vb_path[256];snprintf(vb_path,sizeof vb_path,"%s",vp);
+    fserver server={0};hb_sync_push *push=NULL;
+    CHECK(!hb_sync_scope_get(a,"history"));CHECK(!hb_sync_scope_get(a,"logs"));
+    CHECK_EQ_INT(hb_vault_history_add(va,NULL,"echo alpha-private-history"),HB_OK);
+    CHECK_EQ_INT(hb_vault_history_add(vb,NULL,"echo beta-private-history"),HB_OK);
+    CHECK_EQ_INT(hb_sync_build_push(a,&push),HB_OK);CHECK(push==NULL);
+    CHECK_EQ_INT(hb_sync_scope_set(a,"history",true),HB_OK);
+    CHECK_EQ_INT(hb_sync_scope_set(b,"history",true),HB_OK);
+    CHECK_EQ_INT(hb_sync_build_push(a,&push),HB_OK);CHECK(push!=NULL);
+    if(push) { CHECK(strstr(hb_sync_push_body(push),"alpha-private")==NULL);hb_sync_push_free(push); }
+    converge(a,b,&server);CHECK_EQ_INT(history_count(va),2);CHECK_EQ_INT(history_count(vb),2);
+    CHECK_EQ_INT(server.n,2);
+    CHECK_EQ_INT(hb_vault_history_delete(vb,1),HB_OK);
+    converge(a,b,&server);CHECK_EQ_INT(history_count(va),1);CHECK_EQ_INT(history_count(vb),1);
+    CHECK_EQ_INT(hb_sync_scope_set(b,"history",false),HB_OK);
+    CHECK_EQ_INT(hb_vault_history_clear(vb),HB_OK);
+    converge(a,b,&server);CHECK_EQ_INT(history_count(va),1);CHECK_EQ_INT(history_count(vb),0);
+    CHECK_EQ_INT(hb_sync_scope_set(b,"history",true),HB_OK);
+    converge(a,b,&server);CHECK_EQ_INT(history_count(vb),1);
+    CHECK_EQ_INT(hb_sync_scope_set(a,"logs",true),HB_OK);
+    CHECK_EQ_INT(hb_sync_scope_set(b,"logs",true),HB_OK);
+    hb_log log={.ts=hb_now_ms(),.user="alice",.host="host",.proto="ssh",.result="connected",.duration_s=-1};int64_t lid;
+    CHECK_EQ_INT(hb_vault_log_add(va,&log,&lid),HB_OK);
+    converge(a,b,&server);
+    CHECK_EQ_INT(hb_vault_log_sweep(vb),HB_OK);
+    int n=0;hb_vault_log_foreach(vb,NULL,false,inspect_activity_log,&n);
+    CHECK_EQ_INT(n,1);CHECK_EQ_INT(activity_log_duration,-1);
+    CHECK_EQ_INT(hb_vault_log_finish(va,lid,"success",NULL,42),HB_OK);
+    converge(a,b,&server);n=0;hb_vault_log_foreach(vb,NULL,false,inspect_activity_log,&n);
+    CHECK_EQ_INT(n,1);CHECK_EQ_INT(activity_log_duration,42);
+    CHECK_EQ_INT(hb_vault_log_clear(vb),HB_OK);
+    converge(a,b,&server);n=0;hb_vault_log_foreach(va,NULL,false,inspect_activity_log,&n);CHECK_EQ_INT(n,0);
+    /* Invalid remote activity must roll back its objects row and projection. */
+    char bad[37];hb_uuid(bad);
+    CHECK_EQ_INT(hb__vault_apply(vb,bad,"history","{\"ts\":1,\"source_device\":\"bad\"}","{}",0,1,NULL,0,0,1),HB_ERR_INVALID);
+    hb_obj *obj=NULL;CHECK_EQ_INT(hb_vault_get(vb,bad,&obj),HB_ERR_NOT_FOUND);hb_obj_free(obj);
+
+    sqlite3 *db=NULL;CHECK_EQ_INT(sqlite3_open(vb_path,&db),SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,"CREATE TRIGGER fail_activity BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT,'disk failure'); END",NULL,NULL,NULL),SQLITE_OK);
+    char valid[256];snprintf(valid,sizeof valid,"{\"ts\":1,\"source_device\":\"%s\",\"cmd\":\"echo rollback\"}",hb_vault_device_id(va));
+    CHECK_EQ_INT(hb__vault_apply(vb,bad,"history",valid,"{}",0,1,NULL,0,0,1),HB_ERR_DB);
+    CHECK_EQ_INT(hb_vault_get(vb,bad,&obj),HB_ERR_NOT_FOUND);hb_obj_free(obj);obj=NULL;
+    CHECK_EQ_INT(sqlite3_exec(db,"DROP TRIGGER fail_activity",NULL,NULL,NULL),SQLITE_OK);sqlite3_close(db);
+    /* Retention is local, and repeated full pulls cannot resurrect expired logs. */
+    log.ts=hb_now_ms()-10LL*86400000;log.duration_s=7;
+    CHECK_EQ_INT(hb_vault_log_add(va,&log,&lid),HB_OK);converge(a,b,&server);
+    CHECK_EQ_INT(hb_vault_log_purge(vb,1),HB_OK);converge(a,b,&server);
+    n=0;hb_vault_log_foreach(va,NULL,false,inspect_activity_log,&n);CHECK_EQ_INT(n,1);
+    n=0;hb_vault_log_foreach(vb,NULL,false,inspect_activity_log,&n);CHECK_EQ_INT(n,0);
+    CHECK_EQ_INT(hb_sync_scope_set(b,"logs",false),HB_OK);CHECK_EQ_INT(hb_sync_scope_set(b,"logs",true),HB_OK);
+    converge(a,b,&server);n=0;hb_vault_log_foreach(vb,NULL,false,inspect_activity_log,&n);CHECK_EQ_INT(n,0);
+    CHECK_EQ_INT(hb_vault_wipe(vb),HB_OK);CHECK_EQ_INT(history_count(vb),0);
+    CHECK(!hb_sync_scope_get(b,"history"));
+    CHECK_EQ_INT(hb_sync_build_push(b,&push),HB_OK);CHECK(push==NULL);
+    fs_free(&server);close_vault(va,a);close_vault(vb,b);
+}
+
 int main(void)
 {
     hb_core_init();
+    t_activity();
     t_bip39();
     t_kdf_wrap();
     t_blob();

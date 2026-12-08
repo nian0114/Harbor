@@ -852,6 +852,8 @@ struct hb_sync {
 };
 
 static const struct { const char *scope; const char *types[2]; } SCOPES[] = {
+    { "history",  { "history", NULL } },
+    { "logs",     { "logs", NULL } },
     { "hosts",    { "host", "group" } },
     { "keys",     { "key", NULL } },
     { "snippets", { "snippet", NULL } },
@@ -1034,7 +1036,7 @@ hb_err hb_sync_recovery_rotate_body(hb_sync *s, const char *password,
 bool hb_sync_scope_get(hb_sync *s, const char *scope)
 {
     char key[64], *val = NULL;
-    bool on = true;
+    bool on = strcmp(scope,"history") && strcmp(scope,"logs");
     if (!scope_valid(scope))
         return false;
     snprintf(key, sizeof key, "sync.scope.%s", scope);
@@ -1057,8 +1059,11 @@ hb_err hb_sync_scope_set(hb_sync *s, const char *scope, bool on)
     if (e != HB_OK)
         return e;
     /* 重新开启：游标重置全量重拉（§4.5）。 */
-    if (on && !was)
+    if (on && !was) {
+        e=hb__vault_activity_prepare(s->v);
+        if(e!=HB_OK)return e;
         return meta_set_i64(s->v, "sync.cursor", 0);
+    }
     return HB_OK;
 }
 
@@ -1593,6 +1598,8 @@ hb_err hb_sync_apply_pull(hb_sync *s, const char *resp_json,
     hb_err e = HB_OK;
 
     memset(stats, 0, sizeof *stats);
+    e=hb__vault_activity_prepare(s->v);
+    if(e!=HB_OK)return e;
     j = cJSON_Parse(resp_json);
     if (!j)
         return HB_ERR_INVALID;
@@ -1709,6 +1716,8 @@ hb_err hb_sync_build_push(hb_sync *s, hb_sync_push **out)
     *out = NULL;
     if (!s->vk)
         return HB_ERR_CRYPTO;
+    e=hb__vault_activity_prepare(s->v);
+    if(e!=HB_OK)return e;
     e = hb__vault_rows(s->v, &rows, &n);
     if (e != HB_OK)
         return e;

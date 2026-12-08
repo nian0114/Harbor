@@ -8040,3 +8040,12 @@ msgstr "Adjust only the terminal background, keeping text, toolbars and app page
 
 msgid "历史与 PATH 命令建议；Tab / → 接受，Esc 隐藏。远端 PATH 在连接时加载"
 msgstr "History and PATH suggestions; Tab / → accepts, Esc hides. Remote PATH loads when connecting."
+
+msgid "Shell 历史（E2EE，默认关闭）"
+msgstr "Shell history (E2EE, off by default)"
+
+msgid "连接日志（E2EE，默认关闭）"
+msgstr "Connection logs (E2EE, off by default)"
+
+msgid "历史与日志须单独开启同步；开启后上传已有记录。开启期间的手动删除会同步到其他设备，关闭后只影响本机；重新开启可能恢复云端记录。日志保留期清理仅影响本机。"
+msgstr "History and logs require separate opt-in; existing records are uploaded when enabled. Manual deletions propagate while enabled. When disabled, deletions are local; enabling again may restore cloud records. Log retention cleanup is local only."
