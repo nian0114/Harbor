@@ -858,10 +858,35 @@ static void test_altscreen_save_restore(void)
     hb_vt_free(v);
 }
 
+static void test_bulk_viewport(void)
+{
+    hb_vt *v = mkvt(3, 12, 10);
+    const char *text = "first\r\n\e[31msecond\r\n中文\r\nlast";
+    hb_vt_feed(v, text, strlen(text));
+    hb_cell cells[4 * 12];
+    CHECK(hb_vt_copy_cells(v, -1, 4, 12, cells, 48));
+    CHECK_EQ_INT(cells[0].chars[0], 'f');
+    CHECK_EQ_INT(cells[12].chars[0], 's');
+    CHECK_EQ_INT(cells[24].width, 2);
+    CHECK_EQ_INT(cells[25].width, 0);
+    for (int row = -1; row < 3; row++) for (int col = 0; col < 12; col++) {
+        hb_cell single;
+        CHECK(hb_vt_get_cell(v, row, col, &single));
+        CHECK(memcmp(&single, &cells[(row + 1) * 12 + col], sizeof single) == 0);
+    }
+    cells[0].chars[0] = 0x1234;
+    CHECK(!hb_vt_copy_cells(v, -2, 4, 12, cells, 48));
+    CHECK(!hb_vt_copy_cells(v, -1, 4, 12, cells, 47));
+    CHECK(!hb_vt_copy_cells(v, 0, 1, 13, cells, 48));
+    CHECK_EQ_INT(cells[0].chars[0], 0x1234);
+    hb_vt_free(v);
+}
+
 int main(void)
 
 {
     test_text_and_sgr();
+    test_bulk_viewport();
     test_faint_sgr();
     test_faint_controls_and_saved_pen();
     test_wide_and_wrap();

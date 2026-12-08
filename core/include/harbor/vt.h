@@ -89,6 +89,11 @@ int  hb_vt_scrollback_count(hb_vt *v);
 uint64_t hb_vt_total_pushed(hb_vt *v);
 /* row ∈ [-scrollback_count, rows-1]；负数 = scrollback（-1 为最新一行） */
 bool hb_vt_get_cell(hb_vt *v, int row, int col, hb_cell *out);
+/* Copy a row-major visible rectangle under one lock. Negative first_row reads
+ * scrollback; cols must not exceed the VT width. Invalid ranges/capacity return
+ * false without changing out. The caller owns out_count hb_cell slots. */
+bool hb_vt_copy_cells(hb_vt *v, int first_row, int rows, int cols,
+                      hb_cell *out, size_t out_count);
 /* 本行是否软换行续到下一行 */
 bool hb_vt_line_wrapped(hb_vt *v, int row);
 void hb_vt_cursor(hb_vt *v, int *row, int *col, bool *visible, bool *blink,

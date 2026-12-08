@@ -1538,6 +1538,39 @@ fail:
     return false;
 }
 
+bool hb_vt_copy_cells(hb_vt *v, int first_row, int rows, int cols,
+                      hb_cell *out, size_t out_count)
+{
+    if (!v || !out || rows <= 0 || cols <= 0 || (size_t)rows > out_count / (size_t)cols)
+        return false;
+    lock(v);
+    if (cols > v->cols || first_row < -v->sb_len ||
+        (int64_t)first_row + rows > v->rows) {
+        unlock(v); return false;
+    }
+    for (int index = 0; index < rows; index++) {
+        int row = first_row + index, used;
+        const hb_cell *cells;
+        hb_color fg, bg;
+        if (row < 0) {
+            const sb_line *line = sb_desc_at(v, row);
+            cells = v->sb_arena + line->off; used = line->n;
+            fg = line->fg; bg = line->bg;
+        } else {
+            const row_t *line = v->buf[row];
+            cells = line->cells; used = line->used;
+            fg = line->fill_fg; bg = line->fill_bg;
+        }
+        int copy = used < cols ? used : cols;
+        hb_cell *destination = out + (size_t)index * cols;
+        if (copy) memcpy(destination, cells, (size_t)copy * sizeof(*destination));
+        hb_cell blank = {0}; blank.width = 1; blank.fg = fg; blank.bg = bg;
+        for (int col = copy; col < cols; col++) destination[col] = blank;
+    }
+    unlock(v);
+    return true;
+}
+
 bool hb_vt_line_wrapped(hb_vt *v, int row)
 {
     bool w = false;
