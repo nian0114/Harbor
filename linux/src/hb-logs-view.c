@@ -1,8 +1,8 @@
 /* hb-logs-view — 连接日志页（FR-10）
  *
- * 工具栏：过滤（host/user/proto/result 子串）、仅看 Saved、
+ * 工具栏：过滤（host/user/proto/result 子串）、
  * Date 排序 ↓/↑、保留期 dropdown、导出 CSV/JSON、清空日志。
- * 表格：Date/User/Host/协议/结果 pill/原因/时长/Saved 书签。
+ * 表格：Date/User/Host/协议/结果 pill/时长（原因保留 tooltip）。
  * log_retention_days（默认 90，0=永久）改动即 purge；store "log" 信号刷新。
  * ================================================================== */
 
@@ -19,11 +19,9 @@ struct _HbLogsView {
 
     HbStore   *store;
     GtkWidget *search;
-    GtkWidget *saved_btn;    /* 仅看 Saved toggle */
     GtkWidget *sort_btn;     /* Date ↓/↑ */
     GtkWidget *ret_dd;       /* retention */
     GtkWidget *rows;
-    gboolean   only_saved;
     gboolean   desc;         /* TRUE = 新→旧 */
     gboolean   ret_loading;
     gboolean   dead;         /* dispose 中不再重建 */
@@ -106,29 +104,17 @@ static char *dur_disp(int64_t s, char *buf, size_t bl)
     return buf;
 }
 
-static void on_saved_toggle(GtkButton *b, gpointer ud)
-{
-    HbLogsView *v = ud;
-    int64_t id = (int64_t)(intptr_t)g_object_get_data(G_OBJECT(b), "lid");
-    gboolean cur = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "sv"));
-    (void)b;
-    hb_vault_log_set_saved(hb_store_vault(v->store), id, !cur);
-}
-
 typedef struct { HbLogsView *v; guint shown; } Fill;
 
 static bool log_row_cb(const hb_log *l, void *ud)
 {
     Fill *f = ud;
     HbLogsView *v = f->v;
-    GtkWidget *row, *dl, *ul, *hl, *pl, *pill, *rl, *durl, *bm;
+    GtkWidget *row, *dl, *ul, *hl, *pl, *pill, *durl;
     char dbuf[24], durb[24], rbuf[128];
     const char *rtxt, *rcss;
     struct tm tm;
     time_t t;
-
-    if (v->only_saved && !l->saved)
-        return true;
 
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(row, "hb-table-row");
@@ -181,16 +167,7 @@ static bool log_row_cb(const hb_log *l, void *ud)
         gtk_box_append(GTK_BOX(row), wrap);
     }
 
-    /* 原因 */
-    rl = gtk_label_new(reason_disp(l, rbuf, sizeof rbuf));
-    gtk_label_set_xalign(GTK_LABEL(rl), 0);
-    gtk_label_set_ellipsize(GTK_LABEL(rl), PANGO_ELLIPSIZE_END);
-    gtk_widget_set_margin_start(rl, 14);
-    gtk_widget_set_size_request(rl, 130, -1);
-    gtk_widget_set_hexpand(rl, TRUE);
-    if (l->reason && *l->reason)
-        gtk_widget_set_tooltip_text(rl, l->reason);
-    gtk_box_append(GTK_BOX(row), rl);
+    gtk_widget_set_tooltip_text(pill, reason_disp(l, rbuf, sizeof rbuf));
 
     /* 时长 */
     durl = gtk_label_new(dur_disp(l->duration_s, durb, sizeof durb));
@@ -198,21 +175,6 @@ static bool log_row_cb(const hb_log *l, void *ud)
     gtk_widget_set_margin_start(durl, 14);
     gtk_widget_set_size_request(durl, 80, -1);
     gtk_box_append(GTK_BOX(row), durl);
-
-    /* Saved 书签 */
-    bm = gtk_button_new();
-    gtk_widget_add_css_class(bm, "hb-iconbtn");
-    gtk_widget_add_css_class(bm, "bm");
-    if (l->saved) gtk_widget_add_css_class(bm, "saved");
-    gtk_button_set_child(GTK_BUTTON(bm), hb_icon_new("bookmark", 13));
-    gtk_widget_set_tooltip_text(bm, l->saved ? _("取消已保存") : _("标记为已保存"));
-    gtk_widget_set_margin_start(bm, 14);
-    gtk_widget_set_size_request(bm, 50, -1);
-    gtk_widget_set_valign(bm, GTK_ALIGN_CENTER);
-    g_object_set_data(G_OBJECT(bm), "lid", (gpointer)(intptr_t)l->id);
-    g_object_set_data(G_OBJECT(bm), "sv", GINT_TO_POINTER(l->saved ? 1 : 0));
-    g_signal_connect(bm, "clicked", G_CALLBACK(on_saved_toggle), v);
-    gtk_box_append(GTK_BOX(row), bm);
 
     gtk_box_append(GTK_BOX(v->rows), row);
     f->shown++;
@@ -228,13 +190,11 @@ static GtkWidget *row_head(void)
         { _("主机"),   130, TRUE  },
         { _("协议"),    70, FALSE },
         { _("结果"),    80, FALSE },
-        { _("原因"),   130, TRUE  },
         { _("时长"),    80, FALSE },
-        { _("已保存"),  50, FALSE },
     };
     int i;
     gtk_widget_add_css_class(row, "hb-table-head");
-    for (i = 0; i < 8; i++) {
+    for (i = 0; i < 6; i++) {
         GtkWidget *l = gtk_label_new(cols[i].txt);
         gtk_label_set_xalign(GTK_LABEL(l), 0);
         gtk_widget_set_margin_start(l, 14);
@@ -271,13 +231,6 @@ static void on_search(GtkSearchEntry *e, gpointer ud)
 {
     (void)e;
     fill_rows((HbLogsView *)ud);
-}
-
-static void on_saved_filter(GtkToggleButton *b, gpointer ud)
-{
-    HbLogsView *v = ud;
-    v->only_saved = gtk_toggle_button_get_active(b);
-    fill_rows(v);
 }
 
 static void on_sort(GtkButton *b, gpointer ud)
@@ -410,14 +363,6 @@ static void build(HbLogsView *v)
     g_signal_connect(v->search, "search-changed",
                      G_CALLBACK(on_search), v);
     gtk_box_append(GTK_BOX(bar), v->search);
-
-    /* 仅看 Saved */
-    v->saved_btn = gtk_toggle_button_new_with_label(_("仅看已保存"));
-    gtk_widget_add_css_class(v->saved_btn, "hb-btn");
-    gtk_widget_add_css_class(v->saved_btn, "ghost");
-    g_signal_connect(v->saved_btn, "toggled",
-                     G_CALLBACK(on_saved_filter), v);
-    gtk_box_append(GTK_BOX(bar), v->saved_btn);
 
     /* Date 排序 */
     {

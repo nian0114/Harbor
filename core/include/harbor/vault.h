@@ -137,7 +137,7 @@ typedef struct {
     int64_t id, ts;
     const char *user, *host, *host_id, *proto, *result, *reason;
     int64_t duration_s;   /* -1 = ongoing */
-    bool saved;
+    bool saved;         /* Legacy compatibility only; not displayed or exported. */
 } hb_log;
 
 hb_err hb_vault_log_add(hb_vault *v, const hb_log *l, int64_t *out_id);

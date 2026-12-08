@@ -15,20 +15,15 @@ final class VaultToolbarLayoutTests: XCTestCase {
         let selector = try XCTUnwrap(views(page).first {
             $0.accessibilityIdentifier() == "logs-retention"
         } as? SortSel)
-        let buttons = try ["logs-saved", "logs-csv", "logs-json", "logs-clear"].map { id in
+        let buttons = try ["logs-csv", "logs-json", "logs-clear"].map { id in
             try XCTUnwrap(views(page).first { $0.accessibilityIdentifier() == id } as? HBtn)
         }
         for button in buttons {
             XCTAssertEqual(button.style, .gray)
-            XCTAssertNil(button.icon)
             XCTAssertEqual(button.frame.midY, selector.frame.midY, accuracy: 0.01)
         }
-        buttons[0].performClick(nil)
-        XCTAssertEqual(buttons[0].style, .primary)
-        XCTAssertEqual(buttons[0].state, .on)
-        buttons[0].performClick(nil)
-        XCTAssertEqual(buttons[0].style, .gray)
-        XCTAssertEqual(buttons[0].state, .off)
+        XCTAssertEqual(buttons[0].icon, "download")
+        XCTAssertFalse(views(page).contains { $0.accessibilityIdentifier() == "logs-saved" })
         // Choose permanent retention without deleting any test records.
         selector.selected = 4; selector.onPick?(4)
         XCTAssertEqual(Vault.shared.settingsInt("log_retention_days", 90), 0)

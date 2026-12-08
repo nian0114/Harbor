@@ -641,12 +641,6 @@ final class DevServer {
             default: return "ERR usage"
             }
             return "OK"
-        case "logs-saved":
-            guard let v = Vault.shared.vault,
-                  let id = Int64(arg) else { return "ERR usage" }
-            _ = hb_vault_log_set_saved(v, id, true)
-            win?.vaultTab.logsRef?.reload()
-            return "OK"
         case "hist-count":
             guard let v = Vault.shared.vault else { return "ERR" }
             let cb: hb_history_cb = { _, ud in
