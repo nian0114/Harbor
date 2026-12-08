@@ -1,6 +1,7 @@
 import AppKit
 import CHarbor
 import HarborKit
+import QuartzCore
 
 /// hb_cell 的 Swift 快照（绘制时不再持 vt 锁）。
 struct VCell {
@@ -9,14 +10,7 @@ struct VCell {
     var attrs: UInt16
     var fg: Theme.RGBA
     var bg: Theme.RGBA
-    var hashable: [UInt32] {
-        func q(_ c: Theme.RGBA) -> UInt32 {
-            (UInt32(c.r*255) << 24) | (UInt32(c.g*255) << 16)
-                | (UInt32(c.b*255) << 8) | UInt32(c.a*255)
-        }
-        return [chars.0, chars.1, chars.2, chars.3, chars.4, chars.5,
-                UInt32(width), UInt32(attrs), q(fg), q(bg)]
-    }
+
 }
 
 /// 一行的已布局内容：背景 run 矩形 + 文本 run（CTLine）。
@@ -61,11 +55,11 @@ final class TerminalView: NSView, NSTextInputClient {
     static let nFind = Notification.Name("hb.term.find")
     var padX: CGFloat = 16, padY: CGFloat = 14
     var optionIsMeta = false
-    var session: Session?
+    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil } } }
     /// FR-12 viewer：外部 vt（与 session 模式互斥，对齐 ext_vt）。
     /// vt 由 ShareService.PeerCtx 拥有 —— 释放前必须 setExternal(nil)
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
-    var extVt: OpaquePointer?
+    var extVt: OpaquePointer? { didSet { snapshotGeneration = nil } }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
     /// （对齐 ext_writable + dead-input）。
     var extWritable = false
@@ -130,6 +124,11 @@ final class TerminalView: NSView, NSTextInputClient {
 
     // 快照：主线程只在短临界区内复制 vt 格子。
     private var grid: [[VCell]] = []
+    private var nativeCells: [hb_cell] = []
+    private var snapshotGeneration: UInt64?
+    private var snapshotOffset = -1, snapshotRows = -1, snapshotCols = -1
+    private(set) var snapshotCopies: UInt64 = 0
+    private(set) var submittedFrames: UInt64 = 0
     private var gridRows = 0, gridCols = 0
     private var curRow: Int32 = 0, curCol: Int32 = 0
     private var curVis = false, curBlink = false, curShape: Int32 = 1
@@ -139,7 +138,14 @@ final class TerminalView: NSView, NSTextInputClient {
     private var layoutGen = 0
 
     private var dirty = true
-    private var redrawTimer: Timer?
+    private var displayClock: TerminalDisplayClock?
+    private var displayObservers: [NSObjectProtocol] = []
+    private var displayVisible: Bool { window?.isVisible == true && window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor }
+    private let metalRenderer = TerminalMetalRenderer()
+    private var rowHashes: [Int] = []
+    var renderBackend: String { metalRenderer == nil ? "CoreText/CGContext" : "Metal glyph atlas" }
+    var renderDeviceName: String? { metalRenderer?.deviceName }
+    var frameStatistics: TerminalFrameStatistics? { metalRenderer?.statistics }
     private var blinkTimer: Timer?
     private var accessibilityTimer: Timer?
     private var accessibilityLastText = ""
@@ -154,6 +160,7 @@ final class TerminalView: NSView, NSTextInputClient {
     init(preview: Bool = false) {
         isPreview = preview
         super.init(frame: .zero)
+        wantsLayer = true
         rebuildFont()
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
@@ -170,7 +177,9 @@ final class TerminalView: NSView, NSTextInputClient {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: isPreview ? .arrow : .iBeam)
     }
-    deinit { blinkTimer?.invalidate(); redrawTimer?.invalidate(); accessibilityTimer?.invalidate(); bellTimer?.invalidate() }
+    deinit { blinkTimer?.invalidate(); displayClock?.stop(); accessibilityTimer?.invalidate(); bellTimer?.invalidate()
+        displayObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
 
     private func rebuildFont() {
         font = TerminalPreferences.resolvedFont(fontName,size:fontSize)
@@ -195,7 +204,7 @@ final class TerminalView: NSView, NSTextInputClient {
         needsDisplay = true
     }
     private func invalidateLayout() {
-        rowLayouts.removeAll(); layoutGen &+= 1
+        rowLayouts.removeAll(); layoutGen &+= 1; snapshotGeneration = nil
     }
 
     func rows() -> Int { geom.rows(in: bounds.height) }
@@ -211,7 +220,7 @@ final class TerminalView: NSView, NSTextInputClient {
          "readOnly": session == nil && !extWritable,
          "sessionID": session?.inputIdentity.uuidString ?? "",
          "cursorBlinkPeriod": cursorBlinkPeriod, "cursorOn": cursorOn,
-         "theme": theme.id]
+         "theme": theme.id, "renderer": renderBackend, "snapshotCopies": snapshotCopies]
     }
     func renderedRow(_ row: Int) -> RowLayout? {
         snapshot()
@@ -271,17 +280,53 @@ final class TerminalView: NSView, NSTextInputClient {
     func poke() {
         dirty = true
         scheduleAccessibilityUpdate()
-        if redrawTimer == nil {
-            redrawTimer = Timer.scheduledTimer(
-                withTimeInterval: 1.0/60.0, repeats: true) { [weak self] _ in
-                guard let self, self.dirty else { self?.stopRedraw(); return }
-                self.dirty = false
-                self.needsDisplay = true
-            }
+        guard displayVisible, displayClock == nil else { return }
+        displayClock = TerminalDisplayClock(view: self) { [weak self] in
+            guard let self else { return }
+            guard self.dirty, self.displayVisible else { self.stopRedraw(); return }
+            if self.metalRenderer != nil {
+                self.dirty = !self.drawMetal()
+            } else { self.dirty = false; self.needsDisplay = true }
         }
     }
-    private func stopRedraw() {
-        redrawTimer?.invalidate(); redrawTimer = nil
+    private func stopRedraw() { displayClock?.stop(); displayClock = nil }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow(); stopRedraw()
+        displayObservers.forEach { NotificationCenter.default.removeObserver($0) }; displayObservers.removeAll()
+        if let window {
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didChangeScreenNotification] {
+                displayObservers.append(NotificationCenter.default.addObserver(forName:name,object:window,queue:.main) { [weak self] _ in
+                    guard let self else { return }; self.stopRedraw(); self.poke(); self.needsDisplay = true
+                })
+            }
+            poke(); needsDisplay = true
+        }
+    }
+    override func viewDidHide() { super.viewDidHide(); stopRedraw() }
+    override func viewDidUnhide() { super.viewDidUnhide(); poke(); needsDisplay = true }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties(); stopRedraw(); poke(); needsDisplay = true
+    }
+    override func makeBackingLayer() -> CALayer {
+        if let metalRenderer {
+            let layer = CAMetalLayer(); metalRenderer.configure(layer); return layer
+        }
+        return super.makeBackingLayer()
+    }
+    override var wantsUpdateLayer: Bool { metalRenderer != nil }
+    override func updateLayer() { if !drawMetal() { poke() } }
+    @discardableResult private func drawMetal() -> Bool {
+        guard let metalRenderer, let layer = layer as? CAMetalLayer,
+              displayVisible else { return false }
+        let serial = submittedFrames+1
+        let submitted = metalRenderer.draw(metalPaints(), background: theme.bg, size: bounds.size,
+            scale: window?.backingScaleFactor ?? 1, layer: layer, serial:serial)
+        if submitted { submittedFrames = serial }
+        return submitted
+    }
+    /// Same grid geometry and CoreText shaping as bitmap/CPU rendering.
+    func metalImage(scale: CGFloat = 1) -> CGImage? {
+        metalRenderer?.image(metalPaints(), background: theme.bg, size: bounds.size, scale: scale)
     }
     func bell() {
         // Readline emits BEL for failed/ambiguous completion. Keep its visual
@@ -330,33 +375,33 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_vt_cursor(vt, &curRow, &curCol, &v, &b, &curShape)
         curVis = v; curBlink = b
         gridRows = Int(vr); gridCols = Int(vc)
-        let nRows = gridRows + sbCount   // row -sb..rows-1
-        if grid.count != nRows { grid = [[VCell]]() }
-        grid.reserveCapacity(nRows)
-        // 只拷可见窗口：scrollOff..scrollOff+viewRows
         let visRows = min(gridRows, rows())
-        let first = -(scrollOff)
-        grid.removeAll(keepingCapacity: true)
-        for r in first..<(first + visRows) {
-            var line = [VCell](repeating: VCell(
-                chars: (0,0,0,0,0,0), width: 1, attrs: 0,
-                fg: theme.fg, bg: theme.bg), count: gridCols)
-            for c in 0..<gridCols {
-                var cell = hb_cell()
-                guard hb_vt_get_cell(vt, Int32(r), Int32(c), &cell)
-                else { break }
-                let fg = theme.color(cell.fg.type, idx: cell.fg.idx,
-                                     r: cell.fg.r, g: cell.fg.g, b: cell.fg.b,
-                                     def: theme.fg)
-                let bg = theme.color(cell.bg.type, idx: cell.bg.idx,
-                                     r: cell.bg.r, g: cell.bg.g, b: cell.bg.b,
-                                     def: theme.bg)
-                line[c] = VCell(chars: cell.chars, width: cell.width,
-                                attrs: cell.attrs, fg: fg, bg: bg)
-            }
-            grid.append(line)
+        if snapshotGeneration == gen, snapshotOffset == scrollOff,
+           snapshotRows == visRows, snapshotCols == gridCols {
+            hb_vt_unlock(vt); return
+        }
+        let count = visRows * gridCols
+        if nativeCells.count != count { nativeCells = [hb_cell](repeating: hb_cell(), count: count) }
+        let copied = nativeCells.withUnsafeMutableBufferPointer {
+            hb_vt_copy_cells(vt, Int32(-scrollOff), Int32(visRows), Int32(gridCols), $0.baseAddress, $0.count)
         }
         hb_vt_unlock(vt)
+        guard copied else { return }
+        if grid.count != visRows {
+            grid = (0..<visRows).map { _ in [VCell](repeating: VCell(chars:(0,0,0,0,0,0),width:1,attrs:0,fg:theme.fg,bg:theme.bg), count:gridCols) }
+        }
+        for row in 0..<visRows {
+            if grid[row].count != gridCols { grid[row] = [VCell](repeating:VCell(chars:(0,0,0,0,0,0),width:1,attrs:0,fg:theme.fg,bg:theme.bg),count:gridCols) }
+            for col in 0..<gridCols {
+                let cell = nativeCells[row * gridCols + col]
+                grid[row][col] = VCell(chars:cell.chars,width:cell.width,attrs:cell.attrs,
+                    fg:theme.color(cell.fg.type,idx:cell.fg.idx,r:cell.fg.r,g:cell.fg.g,b:cell.fg.b,def:theme.fg),
+                    bg:theme.color(cell.bg.type,idx:cell.bg.idx,r:cell.bg.r,g:cell.bg.g,b:cell.bg.b,def:theme.bg))
+            }
+        }
+        snapshotGeneration = gen; snapshotOffset = scrollOff; snapshotRows = visRows; snapshotCols = gridCols
+        snapshotCopies += 1
+        rowHashes = grid.map(hashRow)
         if findCounts() != oldFindCounts {
             // The VT may gain/lose matching rows without another field edit.
             // Notify after painting, outside the VT lock and current draw pass.
@@ -476,13 +521,17 @@ final class TerminalView: NSView, NSTextInputClient {
 
     // ---- 行布局：按内容 hash 缓存 ----
     private func hashRow(_ line: [VCell]) -> Int {
-        var h = 1469598103934665603
-        for cell in line {
-            for v in cell.hashable {
-                h = (h ^ Int(bitPattern: UInt(v))) &* 1099511628211
-            }
+        var hash = 1469598103934665603
+        func mix(_ value: UInt32) { hash = (hash ^ Int(value)) &* 1099511628211 }
+        func color(_ value: Theme.RGBA) -> UInt32 {
+            (UInt32(value.r*255)<<24) | (UInt32(value.g*255)<<16) | (UInt32(value.b*255)<<8) | UInt32(value.a*255)
         }
-        return h
+        for cell in line {
+            mix(cell.chars.0); mix(cell.chars.1); mix(cell.chars.2)
+            mix(cell.chars.3); mix(cell.chars.4); mix(cell.chars.5)
+            mix(UInt32(cell.width)); mix(UInt32(cell.attrs)); mix(color(cell.fg)); mix(color(cell.bg))
+        }
+        return hash
     }
     private func cellText(_ cell: VCell) -> String {
         if cell.chars.0 == 0 { return " " }
@@ -613,7 +662,7 @@ final class TerminalView: NSView, NSTextInputClient {
         let visRows = min(gridRows, rows())
         for vis in 0..<visRows where vis < grid.count {
             let line = grid[vis]
-            let h = hashRow(line) ^ selHash ^ findHash
+            let h = rowHashes[vis] ^ selHash ^ findHash
             var lay = rowLayouts[vis]
             if lay == nil || lay!.hash != h {
                 lay = layoutRow(line, visRow: vis, hash: h)
@@ -634,6 +683,85 @@ final class TerminalView: NSView, NSTextInputClient {
             ctx.stroke(bounds.insetBy(dx: 1, dy: 1))
             ctx.restoreGState()
         }
+    }
+
+    private func metalPaints() -> [TerminalPaint] {
+        snapshot()
+        var paints: [TerminalPaint] = []
+        let visible = min(grid.count, min(gridRows, rows()))
+        for row in 0..<visible {
+            let hash = rowHashes[row] ^ selHash ^ findHash
+            let layout: RowLayout
+            if let cached = rowLayouts[row], cached.hash == hash { layout = cached }
+            else { layout = layoutRow(grid[row], visRow: row, hash: hash); rowLayouts[row] = layout }
+            for run in layout.runs where run.hasBG { paints.append(.rect(run.bgRect, run.bgColor)) }
+            let state = findRowState(row)
+            if state != 0 {
+                let rect = findRowRect(row), tint = state == 2 ? TerminalFindStyle.current : TerminalFindStyle.all
+                paints.append(.rect(rect, TerminalFindStyle.composite(tint,over:theme.bg), radius:3))
+                for run in layout.runs where run.hasBG {
+                    let background = TerminalFindStyle.composite(run.bgColor,over:theme.bg)
+                    paints.append(.rect(run.bgRect.intersection(rect), TerminalFindStyle.composite(tint,over:background), clip:rect))
+                }
+                if state == 2 {
+                    paints.append(.rect(rect.insetBy(dx:-1,dy:-1), TerminalFindStyle.composite(TerminalFindStyle.outline,over:theme.bg), radius:4, stroke:1))
+                }
+            }
+            for run in layout.runs {
+                for span in run.spans {
+                    paints.append(.text(span.line, CGPoint(x:span.x,y:geom.baselineY(row:row)+span.baselineOffset),
+                        CGPoint(x:span.scaleX,y:span.scaleY),geom.cellRect(row:row,col:span.column,width:span.cells),run.color))
+                }
+                let r = run.bgRect
+                if run.underline == 1 || run.underline == 2 {
+                    let width: CGFloat = run.underline == 2 ? 2 : 1
+                    paints.append(.rect(CGRect(x:r.minX-width/2,y:r.maxY-2-width/2,width:r.width+width,height:1+width),run.color,stroke:width))
+                } else if run.underline == 3 {
+                    var point = CGPoint(x:r.minX,y:r.maxY-2), up = false
+                    while point.x < r.maxX {
+                        up.toggle(); let next = CGPoint(x:point.x+2,y:r.maxY-(up ? 3 : 2))
+                        paints.append(.line(point,next,1,run.color)); point = next
+                    }
+                }
+                if run.strike { paints.append(.rect(CGRect(x:r.minX-0.5,y:r.midY-0.5,width:r.width+1,height:2),run.color,stroke:1)) }
+            }
+        }
+        if rowLayouts.count > visible * 2 { for key in rowLayouts.keys where key >= visible { rowLayouts[key] = nil } }
+        if curVis, scrollOff == 0, curRow >= 0, Int(curRow) < visible {
+            let row = Int(curRow), line = grid[Int(curRow)]
+            var col = max(0,Int(curCol))
+            if col < line.count, line[col].width == 0, col > 0 { col -= 1 }
+            let width = col < line.count && line[col].width == 2 ? 2 : 1
+            let rect = geom.cellRect(row:row,col:col,width:width)
+            let style = curShape == 0 ? Int32(cursorStyle) : curShape
+            let on = !(curBlink || isPreview) || cursorOn
+            if style == 2 {
+                if on { paints.append(.rect(CGRect(x:rect.minX,y:rect.maxY-2,width:rect.width,height:2),theme.cursor)) }
+            } else if style == 3 {
+                if on { paints.append(.rect(CGRect(x:rect.minX,y:rect.minY,width:2,height:rect.height),theme.cursor)) }
+            } else if on {
+                var cursor = theme.cursor; cursor.a = 0.85
+                paints.append(.rect(rect,cursor))
+                if col < line.count, line[col].chars.0 != 0 {
+                    let shaped = CTLineCreateWithAttributedString(NSAttributedString(string:cellText(line[col]),attributes:[.font:font,.foregroundColor:theme.bg.color]))
+                    paints.append(.text(shaped,CGPoint(x:rect.minX,y:geom.baselineY(row:row)),CGPoint(x:1,y:1),bounds,theme.bg))
+                }
+            } else { paints.append(.rect(rect,theme.cursor,stroke:1)) }
+        }
+        if markedRng.location != NSNotFound, markedText.length > 0, scrollOff == 0 {
+            let text = NSMutableAttributedString(attributedString:markedText)
+            text.addAttributes([.font:font,.foregroundColor:theme.fg.color],range:NSRange(0..<text.length))
+            let x = geom.padX+CGFloat(curCol)*geom.cellW, y = geom.rowTop(Int(curRow)), width = text.size().width
+            var background = theme.selection; background.a = 0.5
+            paints.append(.rect(CGRect(x:x,y:y,width:width,height:geom.cellH),background))
+            paints.append(.text(CTLineCreateWithAttributedString(text),CGPoint(x:x,y:geom.baselineY(row:Int(curRow))),CGPoint(x:1,y:1),bounds,theme.fg))
+            paints.append(.line(CGPoint(x:x,y:geom.baselineY(row:Int(curRow))+1),CGPoint(x:x+width,y:geom.baselineY(row:Int(curRow))+1),1,theme.fg))
+        }
+        if let thumb = Self.scrollThumbRect(in:bounds,padding:padY,visibleRows:visible,scrollback:sbCount,offset:scrollOff) {
+            paints.append(.rect(thumb.insetBy(dx:2,dy:2),theme.border,radius:3))
+        }
+        if bellTimer != nil { var color = theme.fg; color.a = 0.35; paints.append(.rect(bounds,color,stroke:2)) }
+        return paints
     }
 
     private func drawRuns(ctx: CGContext, lay: RowLayout, visRow: Int) {

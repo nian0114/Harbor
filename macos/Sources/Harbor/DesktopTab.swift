@@ -1,6 +1,7 @@
 import AppKit
 import CHarbor
 import HarborKit
+import QuartzCore
 
 /// The framebuffer may stop producing events while disconnected. Fit it after
 /// the viewport's final layout, rather than waiting for another remote frame.
@@ -10,8 +11,8 @@ final class RdViewportScrollView: NSScrollView {
 }
 
 /// Keep only the newest framebuffer damage until AppKit's next display pass.
-/// Core Animation scales/composites an immutable image; Core Graphics remains
-/// available for bitmap rendering without a layer.
+/// Metal samples immutable in-flight BGRX textures; Core Animation/Core Graphics
+/// remain available on systems without a Metal device and for bitmap rendering.
 final class RdCanvasView: NSView {
     /// 借用（page 拥有；detach 后置 nil）
     weak var sess: RdSession? {
@@ -22,6 +23,8 @@ final class RdCanvasView: NSView {
     private var buf: UnsafeMutableRawPointer?
     private var bufSize = 0
     private(set) var imageLayer: CALayer?
+    private var metalRenderer: TerminalMetalRenderer?
+    var renderBackend: String { metalRenderer == nil ? "Core Animation image" : "Metal framebuffer" }
     private var pendingFrame = false
     private var pendingDamage = NSRect.null
     private var imageChanged = true
@@ -60,12 +63,16 @@ final class RdCanvasView: NSView {
     override convenience init(frame: NSRect) {
         self.init(frame:frame,composited:true)
     }
-    init(frame:NSRect,composited:Bool) {
+    init(frame:NSRect,composited:Bool,metal:Bool = true) {
         super.init(frame: frame)
         if composited {
             wantsLayer = true
             layerContentsRedrawPolicy = .onSetNeedsDisplay
-            let image = CALayer()
+            let renderer = metal ? TerminalMetalRenderer() : nil
+            metalRenderer = renderer
+            let image: CALayer
+            if let renderer { let gpu = CAMetalLayer(); renderer.configure(gpu); image = gpu }
+            else { image = CALayer() }
             image.contentsGravity = .resize
             image.minificationFilter = .linear; image.magnificationFilter = .linear
             image.masksToBounds = true
@@ -186,7 +193,12 @@ final class RdCanvasView: NSView {
         imageLayer.frame = NSRect(x:r.x,y:r.y,width:r.w,height:r.h)
         imageLayer.contentsScale = window?.backingScaleFactor ?? 1
         imageLayer.cornerRadius = frameCornerRadius
-        if imageChanged, let buf, fbW > 0, fbH > 0 {
+        if let renderer = metalRenderer, let gpu = imageLayer as? CAMetalLayer, let buf, fbW > 0, fbH > 0 {
+            if window != nil, !isHiddenOrHasHiddenAncestor {
+                if renderer.drawFramebuffer(buf,width:fbW,height:fbH,size:imageLayer.bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu) { imageChanged = false }
+                else { needsDisplay = true }
+            }
+        } else if imageChanged, let buf, fbW > 0, fbH > 0 {
             // An immutable snapshot is essential: the compositor can still be
             // reading the previous image when the next remote update arrives.
             // Scale through Core Animation instead of CPU-rasterizing a second

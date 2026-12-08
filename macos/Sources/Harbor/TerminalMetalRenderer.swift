@@ -1,0 +1,269 @@
+import AppKit
+import CoreText
+import Metal
+import QuartzCore
+import HarborKit
+
+enum TerminalPaint {
+    case rect(CGRect, Theme.RGBA, radius: CGFloat = 0, stroke: CGFloat = 0, clip: CGRect? = nil)
+    case line(CGPoint, CGPoint, CGFloat, Theme.RGBA)
+    case text(CTLine, CGPoint, CGPoint, CGRect, Theme.RGBA)
+    case image(MTLTexture, CGRect)
+}
+
+/// CoreText shapes glyphs; each native glyph is rasterized once into a bounded
+/// atlas. Metal places cached glyphs and primitives directly in the VT grid.
+final class TerminalMetalRenderer {
+    struct Vertex {
+        var position: SIMD2<Float>, uv: SIMD2<Float>, local: SIMD2<Float>
+        var color: SIMD4<Float>, box: SIMD4<Float>, clip: SIMD4<Float>
+    }
+    private struct GlyphKey: Hashable {
+        let font: CTFont, glyph: CGGlyph, scale: Int
+        static func == (a: Self, b: Self) -> Bool { a.glyph == b.glyph && a.scale == b.scale && CFEqual(a.font, b.font) }
+        func hash(into hasher: inout Hasher) { hasher.combine(CFHash(font)); hasher.combine(glyph); hasher.combine(scale) }
+    }
+    private struct Glyph {
+        let texture: MTLTexture, bounds: CGRect, uv: CGRect, colored: Bool
+    }
+    private final class Resources {
+        let device: MTLDevice, queue: MTLCommandQueue, pipeline: MTLRenderPipelineState
+        var texture: MTLTexture
+        var glyphs: [GlyphKey: Glyph] = [:]
+        var x = 0, y = 0, shelfHeight = 0
+        let side = 2048
+        static var cached: Resources?
+        init(_ device: MTLDevice) throws {
+            self.device = device
+            guard let queue = device.makeCommandQueue() else { throw CocoaError(.featureUnsupported) }
+            self.queue = queue
+            let source = """
+            #include <metal_stdlib>
+            using namespace metal;
+            struct V { float2 position; float2 uv; float2 local; float4 color; float4 box; float4 clip; };
+            struct O { float4 position [[position]]; float2 uv; float2 local; float4 color; float4 box; float4 clip; float2 point; };
+            vertex O terminal_vertex(uint id [[vertex_id]], const device V* vertices [[buffer(0)]], constant float2& size [[buffer(1)]]) {
+                V v = vertices[id]; O o;
+                o.position = float4(v.position.x / size.x * 2 - 1, 1 - v.position.y / size.y * 2, 0, 1);
+                o.uv=v.uv; o.local=v.local; o.color=v.color; o.box=v.box; o.clip=v.clip; o.point=v.position; return o;
+            }
+            fragment float4 terminal_fragment(O v [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
+                if (v.box.x > 0) {
+                    float2 q = abs(v.local - v.box.xy * .5) - (v.box.xy * .5 - v.box.z);
+                    float d = length(max(q, float2(0))) + min(max(q.x,q.y),0.0) - v.box.z;
+                    float aa = max(fwidth(d), .01);
+                    float a = 1 - smoothstep(-aa*.5, aa*.5, d);
+                    if (v.box.w > 0) a *= smoothstep(-aa*.5, aa*.5, d + v.box.w);
+                    if (v.clip.z > 0) {
+                        float2 cq=abs(v.point-v.clip.xy-v.clip.zw*.5)-(v.clip.zw*.5-3);
+                        float cd=length(max(cq,float2(0)))+min(max(cq.x,cq.y),0.0)-3;
+                        a *= 1-smoothstep(-fwidth(cd)*.5,fwidth(cd)*.5,cd);
+                    }
+                    return float4(v.color.rgb * v.color.a, v.color.a) * a;
+                }
+                constexpr sampler sample(filter::linear, address::clamp_to_edge);
+                float4 pixel=atlas.sample(sample,v.uv);
+                if (v.box.x < 0) return float4(pixel.rgb,1); // BGRX framebuffer: X is not alpha
+                return float4(pixel.rgb * v.color.rgb * v.color.a, pixel.a * v.color.a);
+            }
+            """
+            let library = try device.makeLibrary(source: source, options: nil)
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: "terminal_vertex")
+            descriptor.fragmentFunction = library.makeFunction(name: "terminal_fragment")
+            let target = descriptor.colorAttachments[0]!
+            target.pixelFormat = .bgra8Unorm; target.isBlendingEnabled = true
+            target.sourceRGBBlendFactor = .one; target.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            target.sourceAlphaBlendFactor = .one; target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+            let atlas = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false)
+            atlas.storageMode = device.hasUnifiedMemory ? .shared : .managed; atlas.usage = .shaderRead
+            guard let texture = device.makeTexture(descriptor: atlas) else { throw CocoaError(.featureUnsupported) }
+            self.texture = texture
+        }
+        func glyph(_ font: CTFont, _ glyph: CGGlyph, scale: CGFloat) -> Glyph? {
+            let key = GlyphKey(font: font, glyph: glyph, scale: Int((scale * 1024).rounded()))
+            if let found = glyphs[key] { return found }
+            var glyph = glyph
+            let native = CTFontGetBoundingRectsForGlyphs(font, .default, &glyph, nil, 1)
+            guard !native.isEmpty, native.width.isFinite, native.height.isFinite else { return nil }
+            let minX = floor(native.minX * scale) - 2, minY = floor(native.minY * scale) - 2
+            let maxX = ceil(native.maxX * scale) + 2, maxY = ceil(native.maxY * scale) + 2
+            let width = Int(maxX - minX), height = Int(maxY - minY)
+            guard width > 0, height > 0, width <= side, height <= side else { return nil }
+            if x + width > side { x = 0; y += shelfHeight; shelfHeight = 0 }
+            if y + height > side {
+                // Allocate a new page; submitted command buffers retain earlier
+                // pages until presentation completes. Never overwrite an atlas in flight.
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false)
+                descriptor.storageMode = device.hasUnifiedMemory ? .shared : .managed; descriptor.usage = .shaderRead
+                guard let next = device.makeTexture(descriptor: descriptor) else { return nil }
+                texture = next; glyphs.removeAll(); x = 0; y = 0; shelfHeight = 0
+            }
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            let ok = pixels.withUnsafeMutableBytes { bytes -> Bool in
+                guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
+                context.setFillColor(NSColor.white.cgColor)
+                context.scaleBy(x: scale, y: scale)
+                context.translateBy(x: -minX / scale, y: -minY / scale)
+                var position = CGPoint.zero
+                CTFontDrawGlyphs(font, &glyph, &position, 1, context)
+                texture.replace(region: MTLRegionMake2D(x, y, width, height), mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: width * 4)
+                return true
+            }
+            guard ok else { return nil }
+            let item = Glyph(texture: texture, bounds: CGRect(x: minX / scale, y: minY / scale, width: CGFloat(width) / scale, height: CGFloat(height) / scale),
+                uv: CGRect(x: CGFloat(x) / CGFloat(side), y: CGFloat(y) / CGFloat(side), width: CGFloat(width) / CGFloat(side), height: CGFloat(height) / CGFloat(side)),
+                colored: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs))
+            glyphs[key] = item; x += width; shelfHeight = max(shelfHeight, height)
+            return item
+        }
+    }
+    private let resources: Resources
+    private let inFlight = DispatchSemaphore(value: 2)
+    private var frameTextures: [MTLTexture] = []
+    private var frameSlot = 0
+    let statistics = TerminalFrameStatistics()
+    var deviceName: String { resources.device.name }
+    init?() {
+        guard let device = MTLCreateSystemDefaultDevice() else { return nil }
+        do {
+            if let shared = Resources.cached { resources = shared }
+            else { let created = try Resources(device); Resources.cached = created; resources = created }
+        } catch { return nil }
+    }
+    func configure(_ layer: CAMetalLayer) {
+        layer.device = resources.device; layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = true; layer.maximumDrawableCount = 2
+        layer.displaySyncEnabled = true; layer.presentsWithTransaction = false
+        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+    }
+    @discardableResult func draw(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize,
+        scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0) -> Bool {
+        guard size.width > 0, size.height > 0, inFlight.wait(timeout: .now()) == .success else { return false }
+        return submit(paints, background:background, size:size, scale:scale, layer:layer, serial:serial)
+    }
+    private func submit(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize, scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0) -> Bool {
+        layer.contentsScale = scale; layer.drawableSize = CGSize(width: ceil(size.width * scale), height: ceil(size.height * scale))
+        guard let drawable = layer.nextDrawable(), let command = resources.queue.makeCommandBuffer() else { inFlight.signal(); return false }
+        encode(paints, background: background, size: size, scale: scale, texture: drawable.texture, command: command)
+        let statistics = statistics, semaphore = inFlight
+        drawable.addPresentedHandler { frame in statistics.presented(at: frame.presentedTime, serial:serial) }
+        command.addCompletedHandler { _ in semaphore.signal() }
+        command.present(drawable); command.commit()
+        return true
+    }
+    /// Two textures rotate behind the same two-frame semaphore as presentation.
+    /// A frame's BGRX bytes cannot be overwritten while the GPU samples them.
+    func drawFramebuffer(_ bytes: UnsafeRawPointer, width: Int, height: Int, size: CGSize, scale: CGFloat, layer: CAMetalLayer) -> Bool {
+        guard width > 0, height > 0, size.width > 0, size.height > 0,
+              inFlight.wait(timeout:.now()) == .success else { return false }
+        if frameTextures.first?.width != width || frameTextures.first?.height != height {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
+            descriptor.storageMode = resources.device.hasUnifiedMemory ? .shared : .managed; descriptor.usage = .shaderRead
+            let textures = (0..<2).compactMap { _ in resources.device.makeTexture(descriptor:descriptor) }
+            guard textures.count == 2 else { inFlight.signal(); return false }
+            frameTextures = textures; frameSlot = 0
+        }
+        let texture = frameTextures[frameSlot]
+        texture.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,withBytes:bytes,bytesPerRow:width*4)
+        let submitted = submit([.image(texture,CGRect(origin:.zero,size:size))],background:Theme.RGBA(0),size:size,scale:scale,layer:layer)
+        if submitted { frameSlot = (frameSlot+1)%2 }
+        return submitted
+    }
+    /// Used by pixel regression tests and the standalone performance collector.
+    func image(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize, scale: CGFloat = 1) -> CGImage? {
+        let width = Int(ceil(size.width * scale)), height = Int(ceil(size.height * scale))
+        guard width > 0, height > 0 else { return nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.storageMode = resources.device.hasUnifiedMemory ? .shared : .managed; descriptor.usage = [.renderTarget]
+        guard let texture = resources.device.makeTexture(descriptor: descriptor), let command = resources.queue.makeCommandBuffer() else { return nil }
+        encode(paints, background: background, size: size, scale: scale, texture: texture, command: command)
+        if !resources.device.hasUnifiedMemory, let blit = command.makeBlitCommandEncoder() {
+            blit.synchronize(texture:texture,slice:0,level:0); blit.endEncoding()
+        }
+        command.commit(); command.waitUntilCompleted()
+        guard command.status == .completed else { return nil }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+    private func encode(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize, scale: CGFloat,
+        texture: MTLTexture, command: MTLCommandBuffer) {
+        struct Batch { let texture: MTLTexture; var vertices: [Vertex] }
+        var batches: [Batch] = []
+        func append(_ vertices: [Vertex], texture: MTLTexture) {
+            if batches.last?.texture === texture { batches[batches.count - 1].vertices += vertices }
+            else { batches.append(Batch(texture: texture, vertices: vertices)) }
+        }
+        func quad(_ rect: CGRect, uv: CGRect, color: Theme.RGBA, radius: CGFloat = 0, stroke: CGFloat = 0, glyph: Bool = false, opaque: Bool = false, texture: MTLTexture? = nil, clip: CGRect? = nil) {
+            guard !rect.isEmpty else { return }
+            let c = SIMD4<Float>(Float(color.r), Float(color.g), Float(color.b), Float(color.a))
+            let box = opaque ? SIMD4<Float>(-1,0,0,0) : glyph ? SIMD4<Float>.zero : SIMD4(Float(rect.width), Float(rect.height), Float(radius), Float(stroke))
+            func vertex(_ x: CGFloat, _ y: CGFloat) -> Vertex {
+                Vertex(position: SIMD2(Float(rect.minX + x * rect.width), Float(rect.minY + y * rect.height)),
+                    uv: SIMD2(Float(uv.minX + x * uv.width), Float(uv.minY + y * uv.height)),
+                    local: SIMD2(Float(x * rect.width), Float(y * rect.height)), color: c, box: box,
+                    clip: clip.map { SIMD4(Float($0.minX),Float($0.minY),Float($0.width),Float($0.height)) } ?? .zero)
+            }
+            append([vertex(0,0),vertex(1,0),vertex(0,1),vertex(0,1),vertex(1,0),vertex(1,1)], texture: texture ?? resources.texture)
+        }
+        for paint in paints {
+            switch paint {
+            case .rect(let rect, let color, let radius, let stroke, let clip): quad(rect, uv: .zero, color: color, radius: radius, stroke: stroke, clip:clip)
+            case .line(let a, let b, let width, let color):
+                let length = hypot(b.x-a.x,b.y-a.y)
+                guard length > 0 else { continue }
+                let nx = -(b.y-a.y) / length * width / 2, ny = (b.x-a.x) / length * width / 2
+                let c = SIMD4<Float>(Float(color.r),Float(color.g),Float(color.b),Float(color.a))
+                func v(_ point: CGPoint, _ dx: CGFloat, _ dy: CGFloat) -> Vertex {
+                    Vertex(position: SIMD2(Float(point.x+dx),Float(point.y+dy)),uv:.zero,local:SIMD2(0.5,0.5),color:c,box:SIMD4(1,1,0,0),clip:.zero)
+                }
+                append([v(a,nx,ny),v(b,nx,ny),v(a,-nx,-ny),v(a,-nx,-ny),v(b,nx,ny),v(b,-nx,-ny)],texture:resources.texture)
+            case .image(let texture, let rect):
+                quad(rect,uv:CGRect(x:0,y:0,width:1,height:1),color:Theme.RGBA(0xffffff),opaque:true,texture:texture)
+            case .text(let line, let baseline, let fitting, let clip, let color):
+                for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+                    let attributes = CTRunGetAttributes(run) as NSDictionary
+                    guard let font = attributes[kCTFontAttributeName] else { continue }
+                    let actualFont = font as! CTFont, count = CTRunGetGlyphCount(run)
+                    var glyphs = [CGGlyph](repeating: 0, count: count), positions = [CGPoint](repeating: .zero, count: count)
+                    CTRunGetGlyphs(run, CFRange(location:0,length:count), &glyphs)
+                    CTRunGetPositions(run, CFRange(location:0,length:count), &positions)
+                    for index in 0..<count {
+                        guard let glyph = resources.glyph(actualFont, glyphs[index], scale: scale) else { continue }
+                        let bounds = glyph.bounds
+                        let rect = CGRect(x:baseline.x+(positions[index].x+bounds.minX)*fitting.x,
+                            y:baseline.y-(positions[index].y+bounds.maxY)*fitting.y,width:bounds.width*fitting.x,height:bounds.height*fitting.y)
+                        let clipped = rect.intersection(clip)
+                        guard !clipped.isEmpty, !clipped.isNull else { continue }
+                        let uv = CGRect(x:glyph.uv.minX+(clipped.minX-rect.minX)/rect.width*glyph.uv.width,
+                            y:glyph.uv.minY+(clipped.minY-rect.minY)/rect.height*glyph.uv.height,
+                            width:clipped.width/rect.width*glyph.uv.width,height:clipped.height/rect.height*glyph.uv.height)
+                        quad(clipped,uv:uv,color:glyph.colored ? Theme.RGBA(0xffffff) : color,glyph:true,texture:glyph.texture)
+                    }
+                }
+            }
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(background.r,background.g,background.b,background.a)
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(resources.pipeline)
+        var viewport = SIMD2<Float>(Float(size.width),Float(size.height))
+        encoder.setVertexBytes(&viewport,length:MemoryLayout.size(ofValue:viewport),index:1)
+        for batch in batches {
+            let length = batch.vertices.count * MemoryLayout<Vertex>.stride
+            guard let buffer = resources.device.makeBuffer(bytes:batch.vertices,length:length,options:.storageModeShared) else { continue }
+            encoder.setVertexBuffer(buffer,offset:0,index:0); encoder.setFragmentTexture(batch.texture,index:0)
+            encoder.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:batch.vertices.count)
+        }
+        encoder.endEncoding()
+    }
+}

@@ -43,7 +43,7 @@ final class RemoteFrameRenderingTests: XCTestCase {
         window.isReleasedWhenClosed=false
         let source=FrameSource(width:8,height:6)
         source.pixel(0,0,42,84,126); source.publish()
-        let canvas=RdCanvasView(frame:window.contentView!.bounds)
+        let canvas=RdCanvasView(frame:window.contentView!.bounds,composited:true,metal:false)
         window.contentView=canvas; canvas.sess=source.session; canvas.setSize(8,6)
         defer { canvas.detach(); window.close() }
         for _ in 0..<32 { canvas.frame(damaged:nil) }
@@ -70,7 +70,7 @@ final class RemoteFrameRenderingTests: XCTestCase {
         source.pixel(0,0,0,0,255); source.pixel(1,0,0,255,0)
         source.pixel(0,1,255,0,0); source.pixel(1,1,255,255,255)
         source.publish()
-        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:20,height:20))
+        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:20,height:20),composited:true,metal:false)
         canvas.sess=source.session; canvas.setSize(2,2); canvas.frame(damaged:nil)
         canvas.updateLayer()
         let first=try image(canvas), original=bytes(first)
@@ -85,7 +85,7 @@ final class RemoteFrameRenderingTests: XCTestCase {
     }
     func testCanvasCoalescesBurstsAndDisjointDamageWithoutLosingLatestPixels() throws {
         let source=FrameSource(width:8,height:6)
-        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:80,height:60))
+        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:80,height:60),composited:true,metal:false)
         canvas.sess=source.session; canvas.setSize(8,6)
         for value in 1...32 {
             source.pixel(0,0,UInt8(value),0,0); source.publish()
@@ -107,7 +107,7 @@ final class RemoteFrameRenderingTests: XCTestCase {
     func testResizeAndDetachRetainTheImageWithoutAnotherFrame() throws {
         let source=FrameSource(width:4,height:2)
         source.pixel(0,0,64,128,192); source.publish()
-        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:80,height:80))
+        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:80,height:80),composited:true,metal:false)
         canvas.sess=source.session; canvas.setSize(4,2); canvas.frame(damaged:nil); canvas.updateLayer()
         let first=try image(canvas)
         XCTAssertEqual(canvas.imageLayer?.frame,NSRect(x:0,y:20,width:80,height:40))
@@ -128,7 +128,7 @@ final class RemoteFrameRenderingTests: XCTestCase {
         let source=FrameSource(width:2,height:2)
         source.pixel(0,0,0,0,255); source.pixel(1,0,0,255,0)
         source.pixel(0,1,255,0,0); source.pixel(1,1,255,255,255); source.publish()
-        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:20,height:20))
+        let canvas=RdCanvasView(frame:NSRect(x:0,y:0,width:20,height:20),composited:true,metal:false)
         canvas.frameCornerRadius=0; canvas.sess=source.session
         canvas.setSize(2,2); canvas.frame(damaged:nil); canvas.updateLayer()
         var output=Array(repeating:UInt8(0),count:20*20*4)
