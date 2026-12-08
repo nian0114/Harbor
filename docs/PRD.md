@@ -203,6 +203,7 @@
 
 **验收标准**
 1. macOS Local Tab 中 `echo $SHELL`、`ls`、管道、Ctrl-C/Ctrl-Z、窗口 resize（SIGWINCH）行为与系统 Terminal 一致。
+   - 终端没有输入法组合文本时，Ctrl+C/D/Z/L/A/E/U/W 等控制键在 AppKit 文本服务之前发送到当前会话，不能被转换为编辑命令后丢弃。Ctrl+C 必须真正中断前台程序并返回 shell；一次按键只发送一次，已结束及只读会话继续禁止写入。普通文本和输入法组合仍走原生输入服务，⌘C/⌘V 保留复制粘贴语义。
 2. Android Local 中 `ls /sdcard`（授权后）、`ping`、`top` 可用；杀进程重启后会话正确标记为已结束。
 3. Local 与 SSH 分屏共存时 Broadcast 可同时向两者发送输入。
 

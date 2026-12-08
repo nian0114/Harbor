@@ -918,7 +918,12 @@ final class TerminalView: NSView, NSTextInputClient {
         // Text services turn Return/Tab/arrows into editor commands and may
         // consume them without inserting text. Outside an IME composition,
         // these are terminal keys and must retain their physical modifiers.
-        if !hasMarkedText(), KeyMap.specialKey(e.keyCode) != nil {
+        // Cocoa also maps Control-letter shortcuts to editor commands (such
+        // as cancelOperation/moveToBeginningOfLine). Send terminal controls
+        // before text services can consume them or strip their modifiers.
+        let terminalControl = e.modifierFlags.contains(.control)
+            && !e.modifierFlags.contains(.command)
+        if !hasMarkedText(), KeyMap.specialKey(e.keyCode) != nil || terminalControl {
             handleKey(e)
             return
         }
