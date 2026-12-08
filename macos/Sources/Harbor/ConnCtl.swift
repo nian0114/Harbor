@@ -49,6 +49,7 @@ final class ConnCtl {
     /// term-toolbar 标题用的 ssh 用户名（对齐 prototype tt-title）。
     var sshUser: String { huser }
     private(set) var sess: Session?
+    private(set) var inputTargetIdentity = ""
     weak var delegate: ConnDelegate?
     weak var window: NSWindow?
 
@@ -370,6 +371,9 @@ final class ConnCtl {
             hopIds.append(jid)
         }
         free(jv)
+        inputTargetIdentity = (jumps + [target]).map { hop in
+            [hop.host.str, String(hop.port), hop.user.str].joined(separator: "\u{0}")
+        }.joined(separator: "\u{1}")
         if missingJump != nil { jumps.removeAll() }
         hopIds.append(hostId)
         if let mj = missingJump {

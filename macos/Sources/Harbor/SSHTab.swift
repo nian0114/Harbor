@@ -26,6 +26,12 @@ final class SSHTab: TermTab, ConnDelegate {
     private var failed = false
     private var flowHost: HostRec?
     private let startupSnippet = StartupSnippet()
+    private let offlineBuffer = OfflineInputBuffer()
+    private var recovering = false
+    private var recoveryConnected = false
+    private var bufferedTarget = ""
+    private var recoveryBanner: SSHRecoveryBanner?
+    private var terminalTop: NSLayoutConstraint?
     private var hostColorIdx = 0
     private var iconTile: NSView?
     private var iconImg: NSImageView?
@@ -43,10 +49,12 @@ final class SSHTab: TermTab, ConnDelegate {
         let term = TerminalView()
         term.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(term)
+        let top = term.topAnchor.constraint(equalTo: view.topAnchor)
+        terminalTop = top
         NSLayoutConstraint.activate([
             term.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             term.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            term.topAnchor.constraint(equalTo: view.topAnchor),
+            top,
             term.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         term.isHidden = true
@@ -296,6 +304,16 @@ final class SSHTab: TermTab, ConnDelegate {
         stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         term?.isHidden = false
+        terminalTop?.constant = 0
+        if recovering {
+            recoveryConnected = true
+            if !offlineBuffer.entries.isEmpty, bufferedTarget != conn.inputTargetIdentity {
+                offlineBuffer.clear()
+                OperationFeedback.info(L("连接目标已变化，旧的缓冲输入已丢弃。"), in: view)
+            }
+            if offlineBuffer.entries.isEmpty { term?.offlineInput = nil }
+            showRecoveryBanner(connected: true)
+        }
         if let window = (view.window ?? conn.window) as? MainWindow {
             startupSnippet.send(hostID: conn.hostId, session: session, in: Vault.shared.vault) { [weak self] id in
                 guard let self else { return }
@@ -429,8 +447,56 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     func connDisconnected(_ c: ConnCtl) {
         statusDot = Theme.dotPend
-        if let flowHost { installFlow(flowHost); term?.isHidden = true }
-        showStatus(L("连接已断开，正在自动重连…"))
+        if offlineBuffer.entries.isEmpty { bufferedTarget = conn.inputTargetIdentity }
+        recovering = true
+        recoveryConnected = false
+        term?.isHidden = false
+        term?.offlineInput = { [weak self] event in
+            guard let self else { return }
+            self.offlineBuffer.append(event)
+            self.recoveryBanner?.update(connected: self.recoveryConnected && self.session?.alive == true, buffer: self.offlineBuffer)
+        }
+        showRecoveryBanner(connected: false)
+    }
+    private func showRecoveryBanner(connected: Bool) {
+        statusBar?.removeFromSuperview()
+        let banner = SSHRecoveryBanner()
+        recoveryBanner = banner
+        banner.onSend = { [weak self] in self?.sendBufferedInput() }
+        banner.onDiscard = { [weak self] in
+            guard let self else { return }
+            self.offlineBuffer.clear()
+            if self.recoveryConnected && self.session?.alive == true { self.term?.offlineInput = nil }
+            self.recoveryBanner?.update(connected: self.recoveryConnected && self.session?.alive == true, buffer: self.offlineBuffer)
+        }
+        banner.onTmux = { [weak self] in
+            guard let self, let window = self.view.window ?? self.conn.window else { return }
+            let alert = NSAlert(); alert.messageText = L("恢复远端 tmux 会话")
+            alert.informativeText = L("重连会新建远端 Shell，保留的滚动历史不代表原进程已恢复。如果断线前使用了 tmux，可运行 tmux attach 恢复已有会话；使用 tmux list-sessions 查看会话。")
+            alert.addButton(withTitle: L("完成"))
+            DialogRegistry.shared.present(alert: alert, kind: "ssh-tmux", in: window) { _ in }
+        }
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(banner)
+        NSLayoutConstraint.activate([banner.topAnchor.constraint(equalTo: view.topAnchor), banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor), banner.heightAnchor.constraint(equalToConstant: 36)])
+        terminalTop?.constant = 36
+        statusBar = banner; banner.update(connected: connected, buffer: offlineBuffer)
+    }
+    private func sendBufferedInput() {
+        guard recoveryConnected, let session, session.alive, let window = view.window ?? conn.window else { return }
+        let identity = session.inputIdentity, context = session.inputContext(pane: wsLeafId), revision = offlineBuffer.revision
+        guard context.allowed else { return }
+        let alert = NSAlert(); alert.messageText = L("发送断线期间的输入？")
+        alert.informativeText = L("这些输入可能包含命令和回车，将仅发送到此标签的新 Shell。请确认当前远端程序和输入位置；不会发送到其他分屏。")
+        alert.addButton(withTitle: L("发送")); alert.addButton(withTitle: L("取消"))
+        DialogRegistry.shared.present(alert: alert, kind: "ssh-buffer", in: window, requiresExplicitAction: true) { [weak self, weak session] accept in
+            guard accept, let self, self.recoveryConnected, let session, self.session === session, session.inputIdentity == identity,
+                  session.inputContext(pane: self.wsLeafId) == context,
+                  self.offlineBuffer.replay(to: session, revision: revision) else { return }
+            self.term?.offlineInput = nil
+            self.recoveryBanner?.update(connected: true, buffer: self.offlineBuffer)
+        }
     }
     func connExited(_ c: ConnCtl, code: Int, reason: String) {
         if let onboarding {
@@ -536,6 +602,7 @@ final class SSHTab: TermTab, ConnDelegate {
     override var running: Bool { session?.alive ?? false }
     @objc override func restart() { retry() }
     override func kill() {
+        term?.offlineInput = nil; offlineBuffer.clear(); recoveryBanner = nil
         onboarding?.invalidate()
         conn.cancel()
         conn.join()
