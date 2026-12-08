@@ -1655,8 +1655,6 @@ body[data-term-theme="ubuntu"] .term-view {
 .table .icon-btn { color: var(--text-2); }
 .table .icon-btn:hover { background: var(--btn); color: var(--text); }
 .icon-btn.del:hover { color: var(--red-text); background: var(--red-soft); }
-.icon-btn.bm { color: var(--text-3); }
-.icon-btn.bm.on { color: var(--amber); }
 .pal-kbd { cursor: pointer; flex-shrink: 0; font-family: inherit; }
 .pal-kbd:hover { color: var(--blue); border-color: var(--blue); }
 

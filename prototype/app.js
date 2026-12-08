@@ -54,7 +54,7 @@ const P = {
   wand: '<path d="M4.5 19.5 15 9M15.5 3.5v4M13.5 5.5h4M19 11.5v3M17.5 13h3"/>',
   palette: '<path d="M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 1.5-3.3c-.7-.8-.2-2 1-2h1.8A3.2 3.2 0 0 0 21 12.5 9 9 0 0 0 12 3z"/><circle cx="7.8" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="11.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.8" cy="10" r="1.2" fill="currentColor" stroke="none"/>',
   refresh: '<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6M20.5 3.5V8H16"/>',
-  bookmark: '<path d="M6.5 3.5h11V20.5l-5.5-3.8-5.5 3.8V3.5z"/>',
+  download: '<path d="M12 4.5v11m0 0-4-4m4 4 4-4M4.5 19h15"/>',
   link: '<path d="M10.2 13.8a4.3 4.3 0 0 0 6.1 0l2.9-2.9a4.3 4.3 0 0 0-6.1-6.1l-1.4 1.4M13.8 10.2a4.3 4.3 0 0 0-6.1 0l-2.9 2.9a4.3 4.3 0 0 0 6.1 6.1l1.4-1.4"/>',
   globe: '<circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2M12 3.4a13.4 13.4 0 0 1 0 17.2 13.4 13.4 0 0 1 0-17.2z"/>',
   trash: '<path d="M4.5 7h15M9.5 7V4h5v3M6.5 7l1 13.5h9l1-13.5M10.2 11v6M13.8 11v6"/>',
@@ -138,11 +138,11 @@ const S = {
     { id: "n4", host: "10.87.102.179", kt: "ecdsa-sha2-nistp256", fp: "SHA256:cc92…p0Xs", added: "2026-11-01" },
   ],
   logs: [
-    { date: "2026-11-17 22:50", user: "nian", host: "10.88.2.11", proto: "SSH", result: "成功", dur: "2h 14m", saved: true },
-    { date: "2026-11-17 21:12", user: "root", host: "10.87.102.179", proto: "SSH", result: "成功", dur: "36m", saved: false },
-    { date: "2026-11-17 19:03", user: "nian", host: "home-win", proto: "RDP/Tunnel", result: "成功", dur: "1h 02m", saved: true },
-    { date: "2026-11-17 10:44", user: "x", host: "10.10.21.84", proto: "SSH", result: "认证失败", dur: "—", saved: false },
-    { date: "2026-11-16 23:31", user: "nian", host: "10.88.2.11", proto: "SFTP", result: "成功", dur: "12m", saved: false },
+    { date: "2026-11-17 22:50", user: "nian", host: "10.88.2.11", proto: "SSH", result: "成功", dur: "2h 14m" },
+    { date: "2026-11-17 21:12", user: "root", host: "10.87.102.179", proto: "SSH", result: "成功", dur: "36m" },
+    { date: "2026-11-17 19:03", user: "nian", host: "home-win", proto: "RDP/Tunnel", result: "成功", dur: "1h 02m" },
+    { date: "2026-11-17 10:44", user: "x", host: "10.10.21.84", proto: "SSH", result: "认证失败", dur: "—" },
+    { date: "2026-11-16 23:31", user: "nian", host: "10.88.2.11", proto: "SFTP", result: "成功", dur: "12m" },
   ],
   notifications: [],
   devices: [
@@ -854,7 +854,7 @@ function completeSSHToTerminal(tab) {
     tab.authStep = null;
     tab.sess = newSession(tab.id, { host, local: false });
     appendSeed(tab.sess, MOTD.map((t) => [t, ""]));
-    S.logs.unshift({ date: "2026-12-01 " + now(), user: host.user, host: host.name, proto: "SSH", result: "成功", dur: "进行中", saved: !host.unsaved });
+    S.logs.unshift({ date: "2026-12-01 " + now(), user: host.user, host: host.name, proto: "SSH", result: "成功", dur: "进行中" });
     if (S.activeTab === tab.id) {
       if (isAndroid()) { render(); focusTerminal(); }
       else { renderTerminalTransition(tab); focusTerminal(); }
@@ -1072,7 +1072,7 @@ function completeRemoteToDesktop(tab) {
   tab.stageTimers.push(setTimeout(() => {
     tab.tunnelReady = true;
     tab.authStep = null;
-    S.logs.unshift({ date: "2026-12-02 " + now(), user: h.user || "—", host: h.name, proto: h.type.toUpperCase() + (tab.via ? "/Tunnel" : ""), result: "成功", dur: "进行中", saved: false });
+    S.logs.unshift({ date: "2026-12-02 " + now(), user: h.user || "—", host: h.name, proto: h.type.toUpperCase() + (tab.via ? "/Tunnel" : ""), result: "成功", dur: "进行中" });
     if (S.activeTab === tab.id) render();
     else if (!isAndroid()) renderTabstrip();
   }, 320));
@@ -1632,12 +1632,11 @@ function logsView() {
   let rows = S.logs.map((l, i) => ({ l, i })).filter(({ l }) => !q || `${l.host} ${l.user} ${l.proto} ${l.result}`.toLowerCase().includes(q));
   if (!S.logDesc) rows = rows.slice().reverse();
   return `<div class="toolbar"><div class="field" style="flex:1;max-width:420px"><input type="text" name="field" placeholder="按主机 / 用户 / 结果筛选…" value="${esc(S.filters.logs)}" oninput="A.filt('logs',this.value)"></div>
-      <div class="spacer"></div><button class="btn" onclick="A.exportLogs()">${I("bookmark")} 导出 CSV</button></div>
+      <div class="spacer"></div><button class="btn" onclick="A.exportLogs()">${I("download")} 导出 CSV</button></div>
     <div class="scroll"><table class="table">
-      <tr><th style="width:168px"><button class="th-sort" onclick="A.logSort()">Date ${S.logDesc ? "↓" : "↑"}</button></th><th style="width:10%">User</th><th style="width:22%">Host</th><th style="width:13%">协议</th><th style="width:92px">结果</th><th style="width:88px">时长</th><th style="width:84px">Saved</th></tr>
-      ${rows.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:26px">无匹配记录</td></tr>` : rows.map(({ l, i }) => `<tr><td class="mono">${l.date}</td><td>${l.user}</td><td><b>${l.host}</b></td><td>${l.proto}</td>
-        <td><span class="pill ${l.result === "成功" ? "on" : "err"}">${l.result}</span></td><td>${l.dur}</td>
-        <td><button class="icon-btn bm ${l.saved ? "on" : ""}" title="${l.saved ? "取消 Saved" : "标记 Saved"}" onclick="A.logSaved(${i})">${I("bookmark", "sm")}</button></td></tr>`).join("")}
+      <tr><th style="width:176px"><button class="th-sort" onclick="A.logSort()">Date ${S.logDesc ? "↓" : "↑"}</button></th><th style="width:12%">User</th><th>Host</th><th style="width:15%">协议</th><th style="width:104px">结果</th><th style="width:96px">时长</th></tr>
+      ${rows.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--text-3);padding:26px">无匹配记录</td></tr>` : rows.map(({ l }) => `<tr><td class="mono">${l.date}</td><td>${l.user}</td><td><b>${l.host}</b></td><td>${l.proto}</td>
+        <td><span class="pill ${l.result === "成功" ? "on" : "err"}">${l.result}</span></td><td>${l.dur}</td></tr>`).join("")}
     </table></div>`;
 }
 
@@ -2328,7 +2327,7 @@ function startTransfer(from, name) {
       t.state = "done";
       const target = S.sftp.files[to];
       if (!target.some((f) => f[0] === name)) target.push([name, "Nov 17, " + now(), entry[2], entry[3]]);
-      S.logs.unshift({ date: "2026-11-17 " + now(), user: "nian", host: t.toName, proto: "SFTP", result: "成功", dur: Math.round(dur / 1000) + "s", saved: false });
+      S.logs.unshift({ date: "2026-11-17 " + now(), user: "nian", host: t.toName, proto: "SFTP", result: "成功", dur: Math.round(dur / 1000) + "s" });
       renderXfer(); render();
       notify({ kind: "ok", title: "传输完成", body: `${name} → ${t.toName} · 写临时名后 rename，防半文件`, tabId: "sftp" });
       if (S.activeTab === "sftp") showToast(S.notifications[0]);
@@ -4407,7 +4406,6 @@ Object.assign(A, {
   knownDateSort() { S.knownDateSort = S.knownDateSort === "" ? "desc" : S.knownDateSort === "desc" ? "asc" : ""; render(); },
   knownClearFilters() { S.filters.known = ""; S.knownDateSort = ""; render(); },
   logSort() { S.logDesc = !S.logDesc; renderKeepFocus(); },
-  logSaved(i) { S.logs[i].saved = !S.logs[i].saved; render(); },
   /* hosts CRUD */
   hostDrawer,
   clearHostSelection() {
@@ -4741,7 +4739,7 @@ Object.assign(A, {
     });
   },
   exportLogs() {
-    const csv = ["date,user,host,proto,result,duration,saved", ...S.logs.map((l) => [l.date, l.user, l.host, l.proto, l.result, l.dur, l.saved ? "yes" : "no"].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","))].join("\n");
+    const csv = ["date,user,host,proto,result,duration", ...S.logs.map((l) => [l.date, l.user, l.host, l.proto, l.result, l.dur].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(","))].join("\n");
     download("harbor-logs.csv", csv, "text/csv");
     toastInfo(`已导出 ${S.logs.length} 条连接日志（CSV）`);
   },
@@ -4873,7 +4871,7 @@ Object.assign(A, {
           pushConnLog(t, "No more authentication methods to try", "x");
           t.authStep = "failed";
           t.hideLog = false;
-          S.logs.unshift({ date: "2026-12-02 " + now(), user: t.host.user || "—", host: t.host.name, proto: t.host.type.toUpperCase(), result: "失败", dur: "0s", saved: false });
+          S.logs.unshift({ date: "2026-12-02 " + now(), user: t.host.user || "—", host: t.host.name, proto: t.host.type.toUpperCase(), result: "失败", dur: "0s" });
           patchConnectView(t);
         }
         return;
