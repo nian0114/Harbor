@@ -229,7 +229,7 @@ build_libssh2() {
 # libvterm：上游 Makefile 依赖 GNU libtool（macOS 只有 Apple libtool，
 # 接口不兼容）—— 直接编译 src/*.c 打静态库，等价于 libtool 产物。
 build_vterm() {
-    stamp_done vterm && return 0
+    if stamp_done vterm && [ -f "$PREFIX/.vterm-codegen-o3-lto-v1" ]; then return 0; fi
     fetch "$LIBVTERM_FILE" "$LIBVTERM_URL" "$LIBVTERM_SHA"
     log "libvterm $LIBVTERM_VER [$ARCH]"
     local src f objdir
@@ -238,7 +238,7 @@ build_vterm() {
     mkdir -p "$objdir" "$PREFIX/lib" "$PREFIX/include" \
              "$PREFIX/lib/pkgconfig"
     for f in "$src"/src/*.c; do
-        clang -arch "$ARCH" -O2 -Wall -Wpedantic -std=c99 \
+        clang -arch "$ARCH" -O3 -flto -Wall -Wpedantic -std=c99 \
             -I"$src/include" -I"$src/src" \
             -c "$f" -o "$objdir/$(basename "${f%.c}").o" \
             || die "libvterm compile $f"
@@ -258,6 +258,7 @@ Libs: -L\${libdir} -lvterm
 Cflags: -I\${includedir}
 EOF
     stamp_hit vterm
+    touch "$PREFIX/.vterm-codegen-o3-lto-v1"
 }
 
 # libjpeg-turbo（cmake；无 nasm → WITH_SIMD=0）
