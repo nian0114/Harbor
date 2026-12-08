@@ -5,6 +5,14 @@ import XCTest
 
 final class TerminalWheelTests: XCTestCase {
     private final class Output { var bytes = Data() }
+    private final class MouseWheel:NSEvent {
+        var lineDelta:CGFloat=0
+        override var type:NSEvent.EventType { .scrollWheel }
+        override var hasPreciseScrollingDeltas:Bool { false }
+        override var deltaY:CGFloat { lineDelta }
+        override var scrollingDeltaY:CGFloat { 0 }
+        override var isDirectionInvertedFromDevice:Bool { true }
+    }
 
     private func fixture(_ body: (TerminalView, OpaquePointer, Output) throws -> Void) throws {
         let vt = try XCTUnwrap(hb_vt_new(8, 60, 100)), output = Output()
@@ -52,6 +60,14 @@ final class TerminalWheelTests: XCTestCase {
             XCTAssertEqual(terminal.scrollOff, 0)
         }
     }
+    func testMouseUsesNativeLineDeltaAndDoesNotInvertTheSystemDirectionAgain() throws {
+        try fixture { terminal, _, _ in
+            let event=MouseWheel();event.lineDelta=4
+            terminal.scrollWheel(with:event);XCTAssertEqual(terminal.scrollOff,4)
+            event.lineDelta = -3
+            terminal.scrollWheel(with:event);XCTAssertEqual(terminal.scrollOff,1)
+        }
+    }
 
     func testHistoryBoundsDoNotTrapTheNextReverseScroll() throws {
         try fixture { terminal, vt, _ in
@@ -97,4 +113,5 @@ final class TerminalWheelTests: XCTestCase {
             XCTAssertTrue(output.bytes.isEmpty)
         }
     }
+
 }
