@@ -172,23 +172,24 @@ class ModalWindow: NSWindow {
         return true
     }
 
-    /// Custom modal content supplies the sole entrance. AppKit's sheet/window
-    /// animation would otherwise show the window before the content pops in.
+    /// Present the completed surface and its contents together. Hiding only the
+    /// content layer leaves AppKit's window backing visible as a blank sheet.
     func present(in parent: NSWindow?, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
         guard !isVisible, sheetParent == nil else { return }
         KeyboardFocusVisibility.install()
         animationBehavior = .none
+        let focus = initialFirstResponder
         refit()
         contentView?.layoutSubtreeIfNeeded()
         autorecalculatesKeyViewLoop = true
         recalculateKeyViewLoop()
-        let focus = initialFirstResponder
-        // beginSheet may display/commit layers synchronously. Keep the content
-        // transparent until its backing layer is on screen and the entrance
-        // animation is installed; otherwise the completed modal flashes first.
-        contentView?.wantsLayer = true
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        if !ViewEntrance.reduceMotion { contentView?.layer?.opacity = 0 }
+        if let contentView {
+            contentView.layer?.removeAnimation(forKey: "harbor-modal-entry")
+            contentView.layer?.opacity = 1
+            contentView.layer?.transform = CATransform3DIdentity
+            contentView.displayIfNeeded()
+        }
         CATransaction.commit()
         if let parent {
             parent.beginSheet(self, completionHandler:completionHandler)
@@ -198,13 +199,6 @@ class ModalWindow: NSWindow {
             makeKeyAndOrderFront(nil)
         }
         makeFirstResponder(focus ?? contentView)
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        if let contentView {
-            ViewEntrance.show(contentView, duration:0.22, offset:10, scale:0.96,
-                              key:"harbor-modal-entry")
-            contentView.layer?.opacity = 1
-        }
-        CATransaction.commit()
     }
 
     func fitToParent(_ parent: NSWindow?, preferredWidth: CGFloat = ModalLayout.width,
@@ -221,6 +215,14 @@ class ModalWindow: NSWindow {
     }
     @objc func refit() {
         guard let contentHeight else { return }
+        // Width-dependent forms temporarily reparent their retained inputs.
+        // AppKit clears initialFirstResponder when its view is detached.
+        let initialFocus = initialFirstResponder as? NSView
+        defer {
+            if !isVisible, let initialFocus, initialFocus.window === self {
+                initialFirstResponder = initialFocus
+            }
+        }
         let screenSize = (sizingParent?.screen ?? screen ?? NSScreen.main)?.visibleFrame.size
             ?? NSSize(width: 1400, height: 900)
         let parentSize = sizingParent?.contentView?.bounds.size ?? screenSize

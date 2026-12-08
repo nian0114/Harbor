@@ -38,3 +38,9 @@
 本轮未提交临时测试脚本、渲染夹具或截图；仓库中原有的构建脚本/Linux样式等未提交修改保持原状。
 
 主机表单 Tab 顺序明确为地址 → 端口 → 协议 → 用户名 → 别名 → 认证方式 → 分组；认证附加字段及 RDP 域随所选模式插入。遍历文本字段时同时检查 `acceptsFirstResponder`：原生 wrapping label 可能可选文本却拒绝焦点，不能仅凭 `isSelectable` 将标签和说明加入导航。真实 HostForm 回归覆盖 SSH/RDP/VNC 切换、540/320px宽度与 Shift-Tab 反向。
+
+## 首帧完整显示（2026-12-08）
+
+此前 `ModalWindow.present` 在 `beginSheet` 前将内容 layer 的 opacity 设为0，窗口底色却已可见，形成空白窗与内容分两次出现。按最新交互要求，通用弹窗改为直接显示完整状态：先 refit/layout、准备 key view loop，禁用隐式动画并恢复内容 opacity=1/单位 transform，完成 displayIfNeeded，再 beginSheet 或独立 orderFront；不再安装 `harbor-modal-entry`，系统 animationBehavior 同样为 none。
+
+覆盖 HModal、HostEditorWindow 及其它 ModalWindow 子类；父窗缩放、重复 present、键盘初始焦点及关闭回调保持现有语义。测试检查首绘/窗口排序时内容不透明、通用及主机弹窗无分段入场、减少动态效果直接显示，并回归表单草稿和选区。窗口管理器的桌面逐帧合成仍需实窗复验，不能仅凭 CA 动画存在与否判断用户可见的首帧正确。
