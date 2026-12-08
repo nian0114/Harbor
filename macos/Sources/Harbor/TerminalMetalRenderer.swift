@@ -264,7 +264,7 @@ final class TerminalMetalRenderer {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColorMake(background.r,background.g,background.b,background.a)
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(background.r*background.a,background.g*background.a,background.b*background.a,background.a)
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(resources.pipeline)
         var viewport = SIMD2<Float>(Float(size.width),Float(size.height))
