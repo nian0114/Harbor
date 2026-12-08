@@ -95,6 +95,9 @@ struct hb_vt {
     int    osc_cmd;
     char  *osc_buf;
     size_t osc_len, osc_cap;
+    char **links;
+    size_t nlinks, links_cap, links_bytes;
+    uint32_t current_link;
 
     /* OSC52 selection 分片累积 */
     char  *sel_buf;
@@ -360,10 +363,52 @@ static void osc_reset(hb_vt *v)
     v->osc_cmd = -1;
 }
 
+static void links_clear(hb_vt *v)
+{
+    for (size_t i = 0; i < v->nlinks; i++) free(v->links[i]);
+    free(v->links); v->links = NULL;
+    v->nlinks = v->links_cap = v->links_bytes = 0; v->current_link = 0;
+}
+
+static const char *link_uri(hb_vt *v, uint32_t id)
+{
+    return id && id <= v->nlinks ? v->links[id - 1] : NULL;
+}
+
+static void osc_link(hb_vt *v, const char *s, size_t len)
+{
+    v->current_link = 0;
+    const char *separator = memchr(s, ';', len);
+    if (!separator) return;
+    const char *uri = separator + 1;
+    size_t n = len - (size_t)(uri - s);
+    if (!n || n > 8192) return;
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)uri[i] <= 0x20 || (unsigned char)uri[i] == 0x7f) return;
+    for (size_t i = 0; i < v->nlinks; i++)
+        if (strlen(v->links[i]) == n && !memcmp(v->links[i], uri, n)) {
+            v->current_link = (uint32_t)i + 1; return;
+        }
+    if (v->nlinks >= 4096 || v->links_bytes + n > 4 * 1024 * 1024) return;
+    if (v->nlinks == v->links_cap) {
+        size_t capacity = v->links_cap ? v->links_cap * 2 : 16;
+        char **entries = realloc(v->links, capacity * sizeof *entries);
+        if (!entries) return;
+        v->links = entries; v->links_cap = capacity;
+    }
+    char *copy = strndup(uri, n);
+    if (!copy) return;
+    v->links[v->nlinks++] = copy; v->links_bytes += n;
+    v->current_link = (uint32_t)v->nlinks;
+}
+
 static void osc_dispatch(hb_vt *v, int cmd, const char *s, size_t len)
 {
     char *str;
     switch (cmd) {
+    case 8:
+        osc_link(v, s, len);
+        return;
     case 133: {
         char mark = len ? s[0] : 0;
         int code = -1;
@@ -528,6 +573,7 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
     c->attrs = v->pen.attrs;
     c->fg = v->pen.fg;
     c->bg = v->pen.bg;
+    c->hyperlink = v->current_link;
 
     if (info->width == 2 && col + 1 < v->cols && col + 1 < r->cap) {
         /* 尾随格自身可能曾是宽字符头 → 其尾随格成孤儿 */
@@ -537,6 +583,7 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
         r->cells[col + 1].width = 0;
         r->cells[col + 1].fg = v->pen.fg;
         r->cells[col + 1].bg = v->pen.bg;
+        r->cells[col + 1].hyperlink = v->current_link;
     }
 
     if (col + info->width > r->used)
@@ -1204,6 +1251,7 @@ void hb_vt_free(hb_vt *v)
     free(v->sel_vbuf);
     free(v->tbuf);
     free(v->title);
+    links_clear(v);
     if (v->vt)
         vterm_free(v->vt);
     pthread_mutex_destroy(&v->lock);
@@ -1295,7 +1343,7 @@ static void vt_write_stream(hb_vt *v, const char *bytes, size_t len)
         vt_write_complete(v, bytes, len);
 }
 
-enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE };
+enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE, FAINT_RESET };
 
 static int faint_csi_action(hb_vt *v, unsigned char final)
 {
@@ -1366,6 +1414,7 @@ static int faint_byte(hb_vt *v, unsigned char c)
         else if (c >= 0x20 && c <= 0x2f) v->faint_scan = FAINT_INTERMED;
         else if (c == '7') return FAINT_SAVE;
         else if (c == '8') return FAINT_RESTORE;
+        else if (c == 'c') return FAINT_RESET;
         return 0;
     case FAINT_CSI:
         if (c >= 0x40 && c <= 0x7e) {
@@ -1401,6 +1450,7 @@ static void vt_write_styled(hb_vt *v, const char *bytes, size_t len)
          * and before any following glyph: never pre-scan a batch into its pen. */
         vt_write_stream(v, bytes + off, i - off);
         off = i;
+        if (action == FAINT_RESET) { v->current_link = 0; v->faint_saved = false; }
         if (action == FAINT_SAVE) v->faint_saved = !!(v->pen.attrs & HB_ATTR_DIM);
         else if (action == FAINT_ON || (action == FAINT_RESTORE && v->faint_saved))
             v->pen.attrs |= HB_ATTR_DIM;
@@ -1538,6 +1588,16 @@ fail:
     return false;
 }
 
+const char *hb_vt_hyperlink(hb_vt *v, int row, int col)
+{
+    hb_cell cell;
+    if (!v) return NULL;
+    lock(v);
+    const char *uri = hb_vt_get_cell(v, row, col, &cell) ? link_uri(v, cell.hyperlink) : NULL;
+    unlock(v);
+    return uri;
+}
+
 bool hb_vt_copy_cells(hb_vt *v, int first_row, int rows, int cols,
                       hb_cell *out, size_t out_count)
 {
@@ -1662,6 +1722,7 @@ typedef struct {
     char  *buf;
     size_t len, cap;
     pen_t  pen;             /* 已发出的当前 pen */
+    uint32_t link;
 } sbuf;
 
 static void sb_put(sbuf *b, const char *s, size_t n)
@@ -1762,7 +1823,17 @@ static pen_t cell_pen(const hb_cell *c)
 /* 输出一行 cells（含 SGR run、宽字符尾随跳过）。空白格用 ECH
  * （擦除为当前 pen 的空白）而不是写字面空格，保证回放侧 cell 仍
  * 为“未写入空白”（chars[0]==0）与源一致。 */
-static void emit_cells(sbuf *b, const hb_cell *cells, int n)
+static void emit_link(sbuf *b, hb_vt *v, uint32_t id)
+{
+    if (b->link == id) return;
+    const char *uri = link_uri(v, id);
+    sb_puts(b, "\x1b]8;;");
+    if (uri) sb_puts(b, uri);
+    sb_puts(b, "\x1b\\");
+    b->link = uri ? id : 0;
+}
+
+static void emit_cells(sbuf *b, hb_vt *v, const hb_cell *cells, int n)
 {
     int i;
     for (i = 0; i < n; i++) {
@@ -1771,6 +1842,7 @@ static void emit_cells(sbuf *b, const hb_cell *cells, int n)
         int k;
         if (c->width == 0)
             continue;                  /* 宽字符尾随格 */
+        emit_link(b, v, c->hyperlink);
         p = cell_pen(c);
         if (c->chars[0] == 0) {
             int run = 1;
@@ -1796,6 +1868,7 @@ static void emit_cells(sbuf *b, const hb_cell *cells, int n)
             sb_put(b, enc, l);
         }
     }
+    emit_link(b, v, 0);
 }
 
 /* 把一屏绘制进流：每行 CUP 定位 + cells；wrapped 行不加 CUP 让其续行 */
@@ -1809,7 +1882,7 @@ static void emit_screen(sbuf *b, hb_vt *v, row_t **screen)
             sb_fmt(b, "\x1b[%d;1H", r + 1, 0);
         }
         if (row) {
-            emit_cells(b, row->cells, row->used);
+            emit_cells(b, v, row->cells, row->used);
             /* 下一行是本行的软续行 → 本行必须写满 cols 才触发 autowrap */
             if (r + 1 < v->rows && screen[r + 1] &&
                 screen[r + 1]->wrapped && row->used < v->cols) {
@@ -1847,7 +1920,7 @@ void hb_vt_snapshot_ansi(hb_vt *v, int max_scrollback, char **out, size_t *len)
     for (i = 0; i < nlines; i++) {
         int idx = (v->sb_start + first + i) % v->sb_cap;
         const sb_line *l = &v->sb[idx];
-        emit_cells(&b, v->sb_arena + l->off, l->n);
+        emit_cells(&b, v, v->sb_arena + l->off, l->n);
         if (l->wraps_next) {
             /* 满宽才续行：不足则以 fill 色补空格到 cols 触发 autowrap */
             pen_t fp;
@@ -1904,6 +1977,7 @@ void hb_vt_snapshot_ansi(hb_vt *v, int max_scrollback, char **out, size_t *len)
         sb_fmt(&b, "\x1b[%d q", bl ? base : base + 1, 0);
     }
 
+    emit_link(&b, v, v->current_link);
     unlock(v);
     *out = b.buf;
     *len = b.len;
@@ -1935,6 +2009,7 @@ void hb_vt_hard_reset(hb_vt *v)
     v->utf8_tail_len = 0;
     v->faint_scan = FAINT_TEXT;
     v->faint_saved = false;
+    links_clear(v);
     vterm_state_reset(v->state, 1);
     for (i = 0; i < v->rows; i++) {
         row_blank(v, v->prim[i]);

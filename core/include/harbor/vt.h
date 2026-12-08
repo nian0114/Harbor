@@ -40,6 +40,7 @@ typedef struct {
     uint8_t  width;
     uint16_t attrs;
     hb_color fg, bg;
+    uint32_t hyperlink; /* VT-local OSC 8 identifier; 0 means no link. */
 } hb_cell;
 
 typedef enum {
@@ -89,6 +90,8 @@ int  hb_vt_scrollback_count(hb_vt *v);
 uint64_t hb_vt_total_pushed(hb_vt *v);
 /* row ∈ [-scrollback_count, rows-1]；负数 = scrollback（-1 为最新一行） */
 bool hb_vt_get_cell(hb_vt *v, int row, int col, hb_cell *out);
+/* Borrowed URI at a screen/history cell. Valid while the VT lock is held. */
+const char *hb_vt_hyperlink(hb_vt *v, int row, int col);
 /* Copy a row-major visible rectangle under one lock. Negative first_row reads
  * scrollback; cols must not exceed the VT width. Invalid ranges/capacity return
  * false without changing out. The caller owns out_count hb_cell slots. */

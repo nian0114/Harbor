@@ -10,6 +10,7 @@ struct VCell {
     var attrs: UInt16
     var fg: Theme.RGBA
     var bg: Theme.RGBA
+    var hyperlink: UInt32 = 0
 
 }
 
@@ -56,11 +57,11 @@ final class TerminalView: NSView, NSTextInputClient {
     static let nFind = Notification.Name("hb.term.find")
     var padX: CGFloat = 16, padY: CGFloat = 14
     var optionIsMeta = false
-    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil } } }
+    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil;linkPress=nil;linkGesture=false } } }
     /// FR-12 viewer：外部 vt（与 session 模式互斥，对齐 ext_vt）。
     /// vt 由 ShareService.PeerCtx 拥有 —— 释放前必须 setExternal(nil)
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
-    var extVt: OpaquePointer? { didSet { snapshotGeneration = nil } }
+    var extVt: OpaquePointer? { didSet { snapshotGeneration = nil;linkPress=nil;linkGesture=false } }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
     /// （对齐 ext_writable + dead-input）。
     var extWritable = false
@@ -75,6 +76,14 @@ final class TerminalView: NSView, NSTextInputClient {
     /// Esc 且 find 开着 → 先关 find（由 FindBar/Workspace 处理），
     /// 不传给 session（对齐 linux Esc-first）。
     var onFindClose: (() -> Void)?
+    var openLink:(URL)->Bool = { NSWorkspace.shared.open($0) }
+    private struct LinkPress {
+        let vt:OpaquePointer,url:URL
+        weak var window:NSWindow?
+    }
+    private var linkPress:LinkPress?
+    private var linkGesture=false
+    private var linkTracking:NSTrackingArea?
 
     // ---- 查找状态（对齐 linux hb-terminal.c find_*） ----
     /// 命中按绝对行存（abs = total_pushed + vt_row），新输出推入
@@ -189,6 +198,32 @@ final class TerminalView: NSView, NSTextInputClient {
     required init?(coder: NSCoder) { nil }
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: isPreview ? .arrow : .iBeam)
+        guard !isPreview,NSEvent.modifierFlags.contains(.command) else { return }
+        snapshot()
+        for (row,cells) in grid.enumerated() {
+            for (col,cell) in cells.enumerated() where cell.hyperlink != 0 {
+                addCursorRect(geom.cellRect(row:row,col:col,width:1),cursor:.pointingHand)
+            }
+        }
+    }
+    override func flagsChanged(with event:NSEvent) { window?.invalidateCursorRects(for:self) }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let linkTracking { removeTrackingArea(linkTracking) }
+        let tracking=NSTrackingArea(rect:.zero,options:[.inVisibleRect,.activeInKeyWindow,.mouseMoved,.mouseEnteredAndExited],owner:self)
+        addTrackingArea(tracking);linkTracking=tracking
+    }
+    override func mouseMoved(with event:NSEvent) {
+        toolTip=hyperlink(at:convert(event.locationInWindow,from:nil)).map { L("按住 ⌘ 点击打开链接") + "\n" + $0.absoluteString }
+    }
+    override func mouseExited(with event:NSEvent) { toolTip=nil }
+    func hyperlink(at point:NSPoint) -> URL? {
+        guard let vt,point.x >= padX,point.y >= padY else { return nil }
+        let (row,col)=geom.cellAt(point)
+        guard row >= 0,row < rows(),col >= 0,col < cols() else { return nil }
+        hb_vt_lock(vt);defer { hb_vt_unlock(vt) }
+        guard let uri=hb_vt_hyperlink(vt,Int32(row-scrollOff),Int32(col)) else { return nil }
+        return TerminalLink.url(String(cString:uri))
     }
     deinit { blinkTimer?.invalidate(); displayClock?.stop(); accessibilityTimer?.invalidate(); bellTimer?.invalidate()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -316,7 +351,7 @@ final class TerminalView: NSView, NSTextInputClient {
             poke(); needsDisplay = true
         }
     }
-    override func viewDidHide() { super.viewDidHide(); stopRedraw() }
+    override func viewDidHide() { super.viewDidHide(); stopRedraw();linkPress=nil;linkGesture=false }
     override func viewDidUnhide() { super.viewDidUnhide(); poke(); needsDisplay = true }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); stopRedraw(); poke(); needsDisplay = true
@@ -428,7 +463,7 @@ final class TerminalView: NSView, NSTextInputClient {
                 let cell = nativeCells[row * gridCols + col]
                 grid[row][col] = VCell(chars:cell.chars,width:cell.width,attrs:cell.attrs,
                     fg:theme.color(cell.fg.type,idx:cell.fg.idx,r:cell.fg.r,g:cell.fg.g,b:cell.fg.b,def:theme.fg),
-                    bg:theme.color(cell.bg.type,idx:cell.bg.idx,r:cell.bg.r,g:cell.bg.g,b:cell.bg.b,def:theme.bg))
+                    bg:theme.color(cell.bg.type,idx:cell.bg.idx,r:cell.bg.r,g:cell.bg.g,b:cell.bg.b,def:theme.bg),hyperlink:cell.hyperlink)
             }
         }
         snapshotGeneration = gen; snapshotOffset = scrollOff; snapshotRows = visRows; snapshotCols = gridCols
@@ -562,6 +597,7 @@ final class TerminalView: NSView, NSTextInputClient {
             mix(cell.chars.0); mix(cell.chars.1); mix(cell.chars.2)
             mix(cell.chars.3); mix(cell.chars.4); mix(cell.chars.5)
             mix(UInt32(cell.width)); mix(UInt32(cell.attrs)); mix(color(cell.fg)); mix(color(cell.bg))
+            mix(cell.hyperlink)
         }
         return hash
     }
@@ -672,7 +708,7 @@ final class TerminalView: NSView, NSTextInputClient {
             if cell.attrs & UInt16(HB_ATTR_CONCEAL) != 0 { s = " " }
             let w = cell.width == 2 ? 2 : 1
             if selCovered(col, w, visRow) { bgc = theme.selection }
-            let key = (cell.attrs, fg, bgc)
+            let key = (cell.hyperlink == 0 ? cell.attrs : cell.attrs | UInt16(HB_ATTR_UNDERLINE), fg, bgc)
             if inRun && (key != runKey) { flush() }
             if !inRun { runStart = col; runKey = key; inRun = true }
             runText += s
@@ -1003,6 +1039,12 @@ final class TerminalView: NSView, NSTextInputClient {
         onFocusRequest?()
         window?.makeFirstResponder(self)
         let p = convert(e.locationInWindow, from: nil)
+        linkPress=nil;linkGesture=false
+        if e.modifierFlags.contains(.command),let window,e.window === window,
+           let vt,let url=hyperlink(at:p) {
+            linkGesture=true;linkPress=LinkPress(vt:vt,url:url,window:window)
+            return
+        }
         blockSel = e.modifierFlags.contains(.option)
         let c = cellAt(p)
         if e.clickCount == 2, let vt = self.vt {
@@ -1030,11 +1072,21 @@ final class TerminalView: NSView, NSTextInputClient {
         return c.chars.0 != 0 && c.chars.0 != 32
     }
     override func mouseDragged(with e: NSEvent) {
+        if linkGesture { linkPress=nil;return }
         selCaret = cellAt(convert(e.locationInWindow, from: nil))
         if selAnchor == nil { selAnchor = selCaret }
         bumpSelHash(); poke()
     }
     override func mouseUp(with e: NSEvent) {
+        if linkGesture {
+            linkGesture=false
+            let press=linkPress;linkPress=nil
+            guard let press,let window,press.window === window,e.window === window,
+                  e.modifierFlags.contains(.command),vt == press.vt,
+                  hyperlink(at:convert(e.locationInWindow,from:nil)) == press.url else { return }
+            if !openLink(press.url) { OperationFeedback.info(L("无法打开链接"),in:self,kind:.err) }
+            return
+        }
         sendMouse(convert(e.locationInWindow, from: nil),
                   button: 1, pressed: false, mods: e.modifierFlags)
         if !hasSel { selAnchor = nil; selCaret = nil }
