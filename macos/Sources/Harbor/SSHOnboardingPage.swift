@@ -234,6 +234,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         keyPicker.removeAllItems()
         for key in Vault.shared.list("key") {
             defer { hb_obj_free(key) }
+            if host.auth == "cert",!CertificateStorage.isUsable(key) { continue }
             let id = hb_obj_id(key).str, name = hb_obj_get_str(key,"name").str
             let type = hb_obj_get_str(key,"keytype").str
             let label = (name.isEmpty ? id : name) + " · " + type + (hb_obj_get_bool(key,"confirm",false) ? " · "+L("每次使用需确认") : "")
@@ -282,11 +283,13 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             if selectedKey != "$identity-file" {
                 guard !selectedKey.isEmpty, let key = Vault.shared.get(selectedKey) else { showError(L("请选择一个密钥")); return }
                 guard hb_obj_type(key).str == "key",!hb_obj_tombstone(key) else { hb_obj_free(key); showError(L("请选择一个密钥")); return }
+                if host.auth == "cert",!CertificateStorage.isUsable(key) { hb_obj_free(key);showError(L("请选择带有效用户证书的密钥"));return }
                 hb_obj_free(key)
             }
         }
-        host.auth = method; host.keyId = method == "key" && selectedKey != "$identity-file" ? selectedKey : ""
+        host.auth = method == "key" && host.auth == "cert" ? "cert" : method; host.keyId = method == "key" && selectedKey != "$identity-file" ? selectedKey : ""
         host.identityFile = method == "key" && selectedKey == "$identity-file" ? identityFileChoice ?? "" : ""
+        if host.auth != "cert" { host.certificateFile="" }
         saveRequested = save; stagedPassword = secret; savedConnection = false
         busy = true; phase = .connecting; failure = false; errorLabel.stringValue = ""
         passwordBox.stringValue = ""; passwordBox.hasError = false; refresh()
@@ -552,8 +555,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
                 if saved.proto != "ssh" {
                     self.onAdvancedSaved?(saved,password); return
                 }
-                self.method = saved.auth == "key" ? "key" : "password"; self.selectedKey = saved.keyId
-                self.identityFileChoice = saved.auth == "key" && saved.keyId.isEmpty && !saved.identityFile.isEmpty ? saved.identityFile : nil
+                self.method = ["key","cert"].contains(saved.auth) ? "key" : "password"; self.selectedKey = saved.keyId
+                self.identityFileChoice = ["key","cert"].contains(saved.auth) && saved.keyId.isEmpty && !saved.identityFile.isEmpty ? saved.identityFile : nil
                 if self.identityFileChoice != nil { self.selectedKey = "$identity-file" }
                 self.reloadKeys(); self.phase = .failed; self.startOver()
 
