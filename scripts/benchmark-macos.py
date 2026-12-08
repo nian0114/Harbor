@@ -6,6 +6,7 @@ processes, windows, data and SSH sessions are never controlled. Requires a
 prebuilt Release .app and an unlocked Keychain; no plaintext DEK override.
 """
 import argparse
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -13,9 +14,26 @@ import statistics
 import shlex
 import tempfile
 import subprocess
-import time
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class MachTimebase(ctypes.Structure):
+    _fields_ = [('numer', ctypes.c_uint32), ('denom', ctypes.c_uint32)]
+
+
+def host_time_seconds():
+    """The same system-wide Mach host clock as Cocoa and MTLDrawable.
+
+    macOS Python 3.9 time.monotonic() has a process-local epoch. Never subtract
+    that value from a Swift process's uptime or a drawable's presentedTime.
+    """
+    library = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
+    library.mach_absolute_time.restype = ctypes.c_uint64
+    ratio = MachTimebase()
+    if library.mach_timebase_info(ctypes.byref(ratio)) != 0 or not ratio.denom:
+        raise RuntimeError('Could not read Mach host clock timebase')
+    return library.mach_absolute_time() * ratio.numer / ratio.denom / 1_000_000_000
 
 
 def main():
@@ -97,7 +115,7 @@ def main():
                     if key.startswith('HARBOR_PERF_SHARE_'): env.pop(key)
             report.unlink(missing_ok=True)
             with (sample_dir / 'process.log').open('wb') as log:
-                env['HARBOR_PERF_LAUNCH_UPTIME'] = str(time.monotonic())
+                env['HARBOR_PERF_LAUNCH_UPTIME'] = str(host_time_seconds())
                 process = subprocess.Popen([str(executable), '--performance-report', str(report)], env=env, stdout=log, stderr=log)
                 try:
                     code = process.wait(timeout=240)
