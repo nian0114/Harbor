@@ -1,0 +1,16 @@
+[Unit]
+Description=Harbor sync and share server (Podman)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/podman start --attach harbor-server
+ExecStop=/usr/bin/podman stop --time 15 harbor-server
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

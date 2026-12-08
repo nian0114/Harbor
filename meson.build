@@ -24,7 +24,13 @@ if get_option('b_sanitize') != 'none' and get_option('buildtype') == 'release'
 endif
 
 
-subdir('core')
+if get_option('linux') and not get_option('core')
+    error('The Linux client requires -Dcore=true')
+endif
+
+if get_option('core')
+    subdir('core')
+endif
 
 if get_option('linux')
     subdir('linux')

@@ -1,0 +1,24 @@
+services:
+  harbor-server:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: runtime
+    image: harbor-server:local
+    restart: unless-stopped
+    ports:
+      - "${HARBOR_BIND_IP:-127.0.0.1}:8787:8787"
+    volumes:
+      - harbor-data:/var/lib/harbor-server
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 2.0
+    stop_grace_period: 15s
+volumes:
+  harbor-data:

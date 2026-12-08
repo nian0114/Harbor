@@ -1544,6 +1544,31 @@ static void ws_connected(SoupServer *server, SoupServerMessage *msg,
     hb_log(srv, 2, "ws open account=%s", c->account_id);
 }
 
+/* A small read checks the database and the HTTP event loop without auth. */
+static void h_health(hb_srv *srv, SoupServerMessage *msg, const char *path,
+                     GHashTable *query)
+{
+    (void)query;
+    if (strcmp(path, "/healthz")) {
+        soup_server_message_set_status(msg, SOUP_STATUS_NOT_FOUND, NULL);
+        return;
+    }
+    if (strcmp(soup_server_message_get_method(msg), SOUP_METHOD_GET)) {
+        soup_server_message_set_status(msg, SOUP_STATUS_METHOD_NOT_ALLOWED, NULL);
+        return;
+    }
+    sqlite3_stmt *st = NULL;
+    bool ok = sqlite3_prepare_v2(srv->db, "SELECT count(*) FROM sqlite_schema", -1, &st, NULL) == SQLITE_OK
+              && sqlite3_step(st) == SQLITE_ROW;
+    sqlite3_finalize(st);
+    soup_message_headers_replace(soup_server_message_get_response_headers(msg), "Cache-Control", "no-store");
+    if (!ok) {
+        hbu_error(msg, SOUP_STATUS_SERVICE_UNAVAILABLE, "unavailable", "database unavailable", NULL);
+        return;
+    }
+    hbu_respond_json(msg, SOUP_STATUS_OK, "{\"status\":\"ok\"}");
+}
+
 /* ============================ 路由 ============================ */
 
 typedef void (*SrvHandler)(hb_srv *, SoupServerMessage *, const char *,
@@ -1570,6 +1595,7 @@ void http_attach(hb_srv *srv)
         const char *path;
         SrvHandler  h;
     } routes[] = {
+        { "/healthz", h_health },
         { "/v1/prelogin", h_prelogin },
         { "/v1/register", h_register },
         { "/v1/login", h_login },

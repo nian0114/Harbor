@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!meson.build
+!meson_options.txt
+!server/
+!server/**
+!core/
+!core/**
+!scripts/
+!scripts/check-i18n.py
+!scripts/extract-swift-i18n.py
+!po/
+!po/en.po
+**/vault.db*
+**/vault.key
+**/sync.key
