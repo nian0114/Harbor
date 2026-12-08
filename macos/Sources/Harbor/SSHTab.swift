@@ -298,7 +298,6 @@ final class SSHTab: TermTab, ConnDelegate {
         revealConnectedTerminal()
     }
     private func revealConnectedTerminal() {
-        let previous = (onboarding as NSView? ?? stageView).flatMap { ViewEntrance.snapshot(of:$0,in:view) }
         onboarding?.invalidate(); onboarding?.removeFromSuperview(); onboarding = nil
         conn.inlineHostKey = nil; conn.inlineSecret = nil
         stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
@@ -321,8 +320,7 @@ final class SSHTab: TermTab, ConnDelegate {
             }
         }
         onChange?()
-        if let term { ViewEntrance.show(term,duration:0.24,offset:3,delay:0.05,fromOpacity:0.4) }
-        ViewEntrance.fadePrevious(previous,in:view)
+        if let term { ViewEntrance.cancel(in:term);term.layer?.opacity = 1 }
         term?.poke()
         if wsLeaf == nil || (wsLeaf?.focusedLeaf === self && wsLeaf?.isFindOpen != true) {
             if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(term) }
