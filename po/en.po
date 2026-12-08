@@ -8021,3 +8021,19 @@ msgstr "Hold ⌘ and click to open link"
 #: macos/Sources/Harbor
 msgid "无法打开链接"
 msgstr "Could not open link"
+
+#: macos/Sources/Harbor
+msgid "字体连字"
+msgstr "Font ligatures"
+
+#: macos/Sources/Harbor
+msgid "使用支持连字的等宽字体；字符列、光标和选择范围保持不变。"
+msgstr "Use a monospace font with ligatures; terminal columns, cursor and selection stay aligned."
+
+#: macos/Sources/Harbor
+msgid "终端背景不透明度"
+msgstr "Terminal background opacity"
+
+#: macos/Sources/Harbor
+msgid "仅调整终端背景，不降低文字、工具栏和应用页面的清晰度。"
+msgstr "Adjust only the terminal background, keeping text, toolbars and app pages sharp."

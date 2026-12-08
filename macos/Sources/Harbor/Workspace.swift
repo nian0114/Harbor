@@ -689,7 +689,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     func applyChrome(_ t: TermTheme) {
         chromeTheme = t
         stShare.textColor=t.ansi[4].color;stShareIcon.image=hbIcon("broadcast",size:13,tint:t.ansi[4].color)
-        view.layer?.backgroundColor = t.bg.color.cgColor
+        let transparent=allTerms.contains { $0.backgroundOpacity < 1 }
+        view.layer?.backgroundColor = (transparent ? NSColor.clear : t.bg.color).cgColor
         bar.layer?.backgroundColor = t.bar.color.cgColor
         barSep.layer?.backgroundColor = t.line.color.cgColor
         ttLabel.textColor = t.title.color
@@ -702,7 +703,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
                   assistBtn, focusBtn] { b?.applyTheme(t) }
         for (id, h) in heads {
-            h.layer?.backgroundColor = NSColor.clear.cgColor
+            h.layer?.backgroundColor = (transparent ? t.bg.color.withAlphaComponent(allTerms.first?.backgroundOpacity ?? 1) : NSColor.clear).cgColor
             (pages[id] as? WorkspacePickerTab)?.applyTheme(t)
             broadcastBadges[id]?.applyTheme(t)
             guard let hb = headBtns[id] else { continue }

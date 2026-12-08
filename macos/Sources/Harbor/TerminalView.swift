@@ -46,6 +46,16 @@ final class TerminalView: NSView, NSTextInputClient {
     var fontSize = TerminalPreferences.defaultSize { didSet { rebuildFont(); fitNotify() } }
     var lineHeight = TerminalPreferences.defaultLineHeight { didSet { rebuildFont(); fitNotify() } }
     var cursorStyle = 1 { didSet { needsDisplay = true } }
+    var ligatures = false { didSet { if oldValue != ligatures { invalidateLayout();poke();needsDisplay=true } } }
+    var backgroundOpacity:CGFloat = 1 { didSet {
+        backgroundOpacity = backgroundOpacity.isFinite ? min(1,max(0.4,backgroundOpacity)) : 1
+        if oldValue != backgroundOpacity {
+            updateSurfaceBackground();poke();needsDisplay=true
+            NotificationCenter.default.post(name:Self.nTheme,object:self)
+            (window as? MainWindow)?.updateTerminalTransparency()
+        }
+    } }
+    var terminalBackground:Theme.RGBA { var color=theme.bg;color.a *= Double(backgroundOpacity);return color }
     var theme = TermTheme.for("harbor") { didSet {
         updateSurfaceBackground()
         invalidateLayout(); needsDisplay = true; onThemeChange?()
@@ -268,6 +278,7 @@ final class TerminalView: NSView, NSTextInputClient {
          "readOnly": session == nil && !extWritable,
          "sessionID": session?.inputIdentity.uuidString ?? "",
          "cursorBlinkPeriod": cursorBlinkPeriod, "cursorOn": cursorOn,
+         "ligatures":ligatures,"backgroundOpacity":backgroundOpacity,
          "theme": theme.id, "renderer": renderBackend, "snapshotCopies": snapshotCopies]
     }
     func renderedRow(_ row: Int) -> RowLayout? {
@@ -366,8 +377,12 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     private func updateSurfaceBackground() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.backgroundColor = theme.bg.color.cgColor
-        metalSurface?.backgroundColor = theme.bg.color.cgColor
+        let translucent=backgroundOpacity < 1
+        // One background composition: GPU text has a transparent clear over
+        // the root background; CPU text paints its background into the bitmap.
+        layer?.backgroundColor = (translucent && metalRenderer == nil ? NSColor.clear : terminalBackground.color).cgColor
+        metalSurface?.backgroundColor = (translucent ? NSColor.clear : theme.bg.color).cgColor
+        metalSurface?.isOpaque = !translucent
         CATransaction.commit()
     }
     var presentationDiagnostics: [String: Any] {
@@ -386,14 +401,15 @@ final class TerminalView: NSView, NSTextInputClient {
         guard let metalRenderer, let layer = metalSurface,
               displayVisible else { return false }
         let serial = submittedFrames+1
-        let submitted = metalRenderer.draw(metalPaints(), background: theme.bg, size: bounds.size,
+        let background=backgroundOpacity < 1 ? Theme.RGBA(r:0,g:0,b:0,a:0) : theme.bg
+        let submitted = metalRenderer.draw(metalPaints(), background: background, size: bounds.size,
             scale: window?.backingScaleFactor ?? 1, layer: layer, serial:serial)
         if submitted { submittedFrames = serial }
         return submitted
     }
     /// Same grid geometry and CoreText shaping as bitmap/CPU rendering.
     func metalImage(scale: CGFloat = 1) -> CGImage? {
-        metalRenderer?.image(metalPaints(), background: theme.bg, size: bounds.size, scale: scale)
+        metalRenderer?.image(metalPaints(), background: terminalBackground, size: bounds.size, scale: scale)
     }
     func bell() {
         // Readline emits BEL for failed/ambiguous completion. Keep its visual
@@ -636,7 +652,7 @@ final class TerminalView: NSView, NSTextInputClient {
             else if a & UInt16(HB_ATTR_CURLY) != 0 { ul = 3 }
             let strike = a & UInt16(HB_ATTR_STRIKE) != 0
             let attr: [NSAttributedString.Key: Any] =
-                [.font: f, .foregroundColor: fg.color, .kern: 0, .ligature: 0]
+                [.font: f, .foregroundColor: fg.color, .kern: 0, .ligature: ligatures ? 2 : 0]
             let ns = NSAttributedString(string: runText, attributes: attr)
             var spans: [RowLayout.TextSpan] = []
             func appendSpan(_ text: String, column: Int, cells: Int, wideText: Bool = false) {
@@ -725,7 +741,8 @@ final class TerminalView: NSView, NSTextInputClient {
     // ---- 绘制（无 vt 锁）----
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        theme.bg.color.setFill(); ctx.fill(bounds)
+        ctx.clear(bounds)
+        terminalBackground.color.setFill(); ctx.fill(bounds)
         snapshot()
         let visRows = min(gridRows, rows())
         for vis in 0..<visRows where vis < grid.count {

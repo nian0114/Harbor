@@ -234,6 +234,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         selTab = i
         strip.selected = i
         let card = tabs[i].view
+        updateTerminalTransparency()
         TabSurfacePresentation.show(card,previous:contentCard,in:content,retaining:tabs.map(\.view))
         contentCard = card
         restoreFocusToTab()
@@ -816,6 +817,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                 term.optionIsMeta =
                     (v.setting("option_meta") ?? "0") == "1"
                 term.theme = TermTheme.for(v.setting("theme"))
+                term.ligatures = v.settingsBool("ligatures",false)
+                term.backgroundOpacity = preferences.opacity
                 term.session?.applyTerminalPreferences()
                 // 尺寸变化 resize 自己的 session（多 pane 各管各）
                 term.onSizeChange = { [weak term] r, c in
@@ -824,6 +827,17 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                     }
                 }
             }
+        }
+        updateTerminalTransparency()
+    }
+    private var hasTranslucentTerminal:Bool {
+        tabs.indices.contains(selTab) && tabs[selTab].allTerms.contains { $0.backgroundOpacity < 1 }
+    }
+    func updateTerminalTransparency() {
+        isOpaque = !hasTranslucentTerminal
+        backgroundColor = hasTranslucentTerminal ? .clear : Theme.content.color
+        content.layer?.hbBgResolver = { [weak self] in
+            self?.hasTranslucentTerminal == true ? NSColor.clear.cgColor : Theme.content.color.cgColor
         }
     }
     private func alignTrafficLights() {

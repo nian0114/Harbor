@@ -12,6 +12,7 @@ struct TerminalPreferences {
     let fontName: String
     let fontSize: CGFloat
     let lineHeight: CGFloat
+    let opacity:CGFloat
 
     static func resolvedFont(_ name: String, size: CGFloat,
                              lookup: (String, CGFloat) -> NSFont? = { NSFont(name: $0, size: $1) }) -> NSFont {
@@ -55,11 +56,12 @@ struct TerminalPreferences {
         }
         fontSize = positive("font_size", fallback: Self.defaultSize)
         lineHeight = positive("line_height", fallback: Self.defaultLineHeight)
+        opacity = min(1,max(0.4,positive("terminal_opacity",fallback:1)))
     }
 
     static func setting(from object: OpaquePointer, key: String) -> String? {
         if let string = hb_obj_get_str(object, key) { return String(cString: string) }
-        guard ["font_size", "line_height"].contains(key) else { return nil }
+        guard ["font_size", "line_height", "terminal_opacity"].contains(key) else { return nil }
         // Core and other platforms store these as JSON numbers; older macOS
         // versions wrote strings. Accept both without changing the Vault.
         let number = hb_obj_get_double(object, key, .nan)
@@ -91,6 +93,8 @@ struct TerminalPreferences {
         hb_obj_set_double(object, "line_height", 1.5)
         hb_obj_set_bool(object, "autocomplete", false)
         hb_obj_set_bool(object, "osc52", false)
+        hb_obj_set_bool(object, "ligatures", false)
+        hb_obj_set_double(object, "terminal_opacity", 1)
         hb_obj_set_str(object, "tab_mode", "auto")
         return hb_vault_put(vault, object) == HB_OK
     }

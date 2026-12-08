@@ -55,6 +55,9 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let tabMode = NSPopUpButton()
     private let autoSw = VSwitch(frame: .zero)
     private let osc52Sw = VSwitch(frame: .zero)
+    private let ligaturesSw = VSwitch(frame:.zero)
+    private let opacitySlider=appearanceSlider(value:1,min:0.4,max:1)
+    private let opacityLabel=vLabel("")
     private var themes: [NSButton] = []
     private var appThemes:[AppearanceAppThemeButton] = []
     private var uiThemeControl:NSPopUpButton?
@@ -198,6 +201,19 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         let clipboardRow=terminalToggle(L("允许终端复制到剪贴板"),
             subtitle:L("OSC 52：允许已连接的本地或 SSH 会话写入剪贴板，不允许读取。默认关闭。"),toggle:osc52Sw)
         choices.append(clipboardRow);choices.setCustomSpacing(16,after:clipboardRow)
+
+        ligaturesSw.isOn=v.settingsBool("ligatures",false)
+        ligaturesSw.target=self;ligaturesSw.action=#selector(toggleLigatures)
+        ligaturesSw.setAccessibilityIdentifier("appearance-ligatures")
+        let ligatureRow=terminalToggle(L("字体连字"),subtitle:L("使用支持连字的等宽字体；字符列、光标和选择范围保持不变。"),toggle:ligaturesSw)
+        choices.append(ligatureRow);choices.setCustomSpacing(16,after:ligatureRow)
+        opacitySlider.isContinuous=true;opacitySlider.target=self;opacitySlider.action=#selector(changeOpacity)
+        opacitySlider.setAccessibilityIdentifier("appearance-opacity")
+        opacitySlider.setAccessibilityLabel(L("终端背景不透明度"))
+        opacityLabel.font = .monospacedSystemFont(ofSize:12.5,weight:.bold);opacityLabel.hbText="blue"
+        choices.append(NSStackView(views:[vLabel(L("终端背景不透明度"),head:true),NSView(),opacityLabel]))
+        choices.append(opacitySlider)
+        choices.append(vWrappedLabel(L("仅调整终端背景，不降低文字、工具栏和应用页面的清晰度。"),font:.systemFont(ofSize:12),token:"text3"))
 
         let reset = HBtn(L("恢复默认"), sm: true, icon: "refresh")
         reset.constrainToContent()
@@ -367,6 +383,8 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         terminal.lineHeight = preferences.lineHeight
         terminal.cursorStyle = 1
         terminal.theme = theme
+        terminal.ligatures=v.settingsBool("ligatures",false)
+        terminal.backgroundOpacity=preferences.opacity
         previewBar.layer?.backgroundColor = theme.bar.color.cgColor
         previewStatus.layer?.backgroundColor = theme.bar.color.cgColor
         previewStatusLine.layer?.backgroundColor = theme.line.color.cgColor
@@ -379,6 +397,9 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         autoSw.isOn = v.settingsBool("autocomplete", false)
         fontSize.doubleValue = Double(terminal.fontSize)
         osc52Sw.isOn = v.settingsBool("osc52",false)
+        ligaturesSw.isOn=v.settingsBool("ligatures",false)
+        opacitySlider.doubleValue=Double(preferences.opacity)
+        opacityLabel.stringValue=String(format:"%.0f%%",Double(preferences.opacity)*100)
         lineHeight.doubleValue = Double(terminal.lineHeight)
         sizeLabel.stringValue = String(format: "%g px", Double(terminal.fontSize))
         heightLabel.stringValue = String(format: "%.1f", Double(terminal.lineHeight))
@@ -405,6 +426,12 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     }
     @objc private func toggleOSC52() {
         v.setSettingsBool("osc52",osc52Sw.isOn);onChange?()
+    }
+    @objc private func toggleLigatures() {
+        v.setSettingsBool("ligatures",ligaturesSw.isOn);refreshPreview();onChange?()
+    }
+    @objc private func changeOpacity() {
+        v.setSetting("terminal_opacity",String(format:"%.2f",opacitySlider.doubleValue));refreshPreview();onChange?()
     }
     @objc private func toggleAuto() {
         v.setSettingsBool("autocomplete", autoSw.isOn)
