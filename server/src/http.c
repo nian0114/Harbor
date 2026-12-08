@@ -4,6 +4,25 @@
 
 #define HB_SRV_NOT_FOUND 1
 
+/* Successful replies and notifications must follow durable writes. */
+static void db_error(SoupServerMessage *msg)
+{
+    hbu_error(msg, SOUP_STATUS_INTERNAL_SERVER_ERROR, "server_error", "database operation failed", NULL);
+}
+static bool tx_begin(hb_srv *srv, SoupServerMessage *msg)
+{
+    if (sqlite3_exec(srv->db, "BEGIN IMMEDIATE", NULL, NULL, NULL) == SQLITE_OK) return true;
+    db_error(msg);
+    return false;
+}
+static bool tx_finish(hb_srv *srv, SoupServerMessage *msg, bool ok)
+{
+    if (ok && sqlite3_exec(srv->db, "COMMIT", NULL, NULL, NULL) == SQLITE_OK) return true;
+    sqlite3_exec(srv->db, "ROLLBACK", NULL, NULL, NULL);
+    db_error(msg);
+    return false;
+}
+
 /* ============================ IP 限流 ============================ */
 
 typedef struct {
@@ -64,11 +83,13 @@ bool hb_auth_check(hb_srv *srv, SoupServerMessage *msg,
     hash = hbu_sha256_hex(tok, tn);
     sodium_memzero(tok, tn);
     g_free(tok);
-    if (hbd_token_lookup(srv->db, hash, &dev, &acct) != 0)
-        goto unauthorized;
+    int lookup = hbd_token_lookup(srv->db, hash, &dev, &acct);
+    if (lookup < 0) { db_error(msg); return false; }
+    if (lookup != 0) goto unauthorized;
     /* token 行在吊销后保留为墓碑：命中 → device_revoked + wipe */
-    if (hbd_device_by_id(srv->db, dev, NULL, &revoked, &wipe) != 0)
-        goto unauthorized;
+    lookup = hbd_device_by_id(srv->db, dev, NULL, &revoked, &wipe);
+    if (lookup < 0) { db_error(msg); return false; }
+    if (lookup != 0) goto unauthorized;
     if (revoked) {
         hbu_error(msg, SOUP_STATUS_UNAUTHORIZED, "device_revoked",
                   "device revoked", wipe ? "\"wipe\":true" : "\"wipe\":false");
@@ -101,7 +122,7 @@ static bool acct_locked(hb_srv *srv, SoupServerMessage *msg, HbAcct *a)
     return false;
 }
 
-static void auth_failed(hb_srv *srv, HbAcct *a)
+static bool auth_failed(hb_srv *srv, SoupServerMessage *msg, HbAcct *a)
 {
     a->fail_count++;
     if (a->fail_count >= HB_SRV_FAIL_MAX) {
@@ -109,9 +130,10 @@ static void auth_failed(hb_srv *srv, HbAcct *a)
         if (d > HB_SRV_LOCK_MAX_MS || d <= 0) d = HB_SRV_LOCK_MAX_MS;
         a->locked_until = hbu_now_ms() + d;
     }
-    hbd_acct_set_lock(srv->db, a->id, a->fail_count, a->locked_until);
+    if (hbd_acct_set_lock(srv->db, a->id, a->fail_count, a->locked_until) != 0) { db_error(msg); return false; }
     hb_log(srv, 2, "auth failure account=%s fail_count=%d", a->id,
            a->fail_count);
+    return true;
 }
 
 /* ============================ Argon2 工作线程 ============================ */
@@ -231,15 +253,17 @@ static char *new_session(hb_srv *srv, const char *acct, const char *name,
                          const char *platform, char **dev_out)
 {
     uint8_t raw[32];
-    char *dev = g_uuid_string_random();
-    g_autofree char *hash;
-    char *tok;
+    char *dev = g_uuid_string_random(), *tok = NULL;
+    g_autofree char *hash = NULL;
+    *dev_out = NULL;
     randombytes_buf(raw, sizeof raw);
     hash = hbu_sha256_hex(raw, sizeof raw);
-    hbd_device_add(srv->db, dev, acct, name, platform);
-    hbd_token_add(srv->db, hash, dev, acct);
-    *dev_out = dev;
-    tok = hbu_b64_encode(raw, sizeof raw);
+    /* Caller owns a transaction containing both rows and any account change. */
+    if (hbd_device_add(srv->db, dev, acct, name, platform) == 0 &&
+        hbd_token_add(srv->db, hash, dev, acct) == 0) {
+        *dev_out = dev;
+        tok = hbu_b64_encode(raw, sizeof raw);
+    } else g_free(dev);
     sodium_memzero(raw, sizeof raw);
     return tok;
 }
@@ -422,15 +446,22 @@ static void register_done(HashJob *j)
         a.rc_hash = j->h2;
         a.wrapped_vk_rc = c->wvk_rc;
         a.created = hbu_now_ms();
-        /* the early hbd_acct_by_email check races concurrent registers;
-         * treat a failed insert as email_taken rather than minting a
-         * session for a phantom account */
-        if (hbd_acct_insert(j->srv->db, &a) != 0) {
-            hbu_error(j->msg, SOUP_STATUS_CONFLICT, "email_taken",
-                      "email already registered", NULL);
+        /* Recheck uniqueness at insert time; account and session must
+         * become durable together before any credentials are returned. */
+        if (!tx_begin(j->srv, j->msg)) goto out;
+        int inserted = hbd_acct_insert(j->srv->db, &a);
+        if (inserted != 0) {
+            sqlite3_exec(j->srv->db, "ROLLBACK", NULL, NULL, NULL);
+            if (inserted == 2) hbu_error(j->msg, SOUP_STATUS_CONFLICT, "email_taken", "email already registered", NULL);
+            else db_error(j->msg);
             goto out;
         }
         tok = new_session(j->srv, a.id, c->dname, c->dplat, &dev);
+        if (!tx_finish(j->srv, j->msg, tok != NULL)) {
+            if (tok) { sodium_memzero(tok, strlen(tok)); g_free(tok); }
+            g_free(dev);
+            goto out;
+        }
         respond_session(j->msg, a.id, dev, tok, NULL, NULL);
         hb_log(j->srv, 2, "register account=%s", a.id);
         sodium_memzero(tok, strlen(tok));
@@ -535,7 +566,7 @@ static void login_done(HashJob *j)
     hb_srv *srv = j->srv;
     if (!c->acct || !j->ok) {
         /* 不区分账号是否存在 */
-        if (c->acct) auth_failed(srv, c->acct);
+        if (c->acct && !auth_failed(srv, j->msg, c->acct)) goto out;
         hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials",
                   "invalid credentials", NULL);
         goto out;
@@ -550,18 +581,24 @@ static void login_done(HashJob *j)
         }
         if (!hbu_totp_check(c->acct->totp_secret, 20, c->totp, hbu_now_ms(),
                             c->acct->totp_last_step, &step)) {
-            auth_failed(srv, c->acct);
+            if (!auth_failed(srv, j->msg, c->acct)) goto out;
             hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "totp_invalid",
                       "invalid totp code", NULL);
             goto out;
         }
-        hbd_acct_set_totp(srv->db, c->acct->id, c->acct->totp_secret,
-                          c->acct->totp_pending, true, step);
-    }
-    hbd_acct_set_lock(srv->db, c->acct->id, 0, 0);
+        if (!tx_begin(srv, j->msg)) goto out;
+        if (hbd_acct_set_totp(srv->db, c->acct->id, c->acct->totp_secret,
+                            c->acct->totp_pending, true, step) != 0) { tx_finish(srv, j->msg, false); goto out; }
+    } else if (!tx_begin(srv, j->msg)) goto out;
+    if (hbd_acct_set_lock(srv->db, c->acct->id, 0, 0) != 0) { tx_finish(srv, j->msg, false); goto out; }
     {
         char *dev, *tok;
         tok = new_session(srv, c->acct->id, c->dname, c->dplat, &dev);
+        if (!tx_finish(srv, j->msg, tok != NULL)) {
+            if (tok) { sodium_memzero(tok, strlen(tok)); g_free(tok); }
+            g_free(dev);
+            goto out;
+        }
         respond_session(j->msg, c->acct->id, dev, tok, login_extra, c->acct);
         hb_log(srv, 2, "login account=%s", c->acct->id);
         sodium_memzero(tok, strlen(tok));
@@ -638,21 +675,22 @@ static void rc_start_done(HashJob *j)
     RcStartCtx *c = j->data;
     hb_srv *srv = j->srv;
     if (!c->acct || !j->ok) {
-        if (c->acct) auth_failed(srv, c->acct);
+        if (c->acct && !auth_failed(srv, j->msg, c->acct)) goto out;
         hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials",
                   "invalid credentials", NULL);
         goto out;
     }
-    hbd_acct_set_lock(srv->db, c->acct->id, 0, 0);
+    if (!tx_begin(srv, j->msg)) goto out;
+    if (hbd_acct_set_lock(srv->db, c->acct->id, 0, 0) != 0) { tx_finish(srv, j->msg, false); goto out; }
     {
         uint8_t raw[32];
         g_autofree char *hash, *tok;
         randombytes_buf(raw, 32);
         hash = hbu_sha256_hex(raw, 32);
-        hbd_recovery_add(srv->db, hash, c->acct->id,
-                         hbu_now_ms() + 600000); /* 10 min */
+        bool saved = hbd_recovery_add(srv->db, hash, c->acct->id, hbu_now_ms() + 600000) == 0;
         tok = hbu_b64_encode(raw, 32);
         sodium_memzero(raw, 32);
+        if (!tx_finish(srv, j->msg, saved)) { sodium_memzero(tok, strlen(tok)); goto out; }
         {
             g_autofree char *s = g_strdup_printf(
                 "{\"recovery_token\":\"%s\",\"wrapped_vk_rc\":\"%s\"}",
@@ -686,17 +724,30 @@ static void rc_finish_done(HashJob *j)
 {
     RcFinishCtx *c = j->data;
     hb_srv *srv = j->srv;
+    g_autofree char *current = NULL;
     if (!j->ok) {
         hbu_error(j->msg, SOUP_STATUS_INTERNAL_SERVER_ERROR, "server_error",
                   "hash failed", NULL);
         goto out;
     }
-    hbd_acct_set_auth(srv->db, c->acct_id, j->h1, c->kdf_salt, c->kdf_ops,
-                      c->kdf_mem, c->wvk_pw);
-    hbd_recovery_del(srv->db, c->rec_hash);
+    if (!tx_begin(srv, j->msg)) goto out;
+    int lookup = hbd_recovery_lookup(srv->db, c->rec_hash, &current);
+    if (lookup != 0 || strcmp(current, c->acct_id)) {
+        sqlite3_exec(srv->db, "ROLLBACK", NULL, NULL, NULL);
+        if (lookup < 0) db_error(j->msg);
+        else hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials", "invalid recovery token", NULL);
+        goto out;
+    }
+    if (hbd_acct_set_auth(srv->db, c->acct_id, j->h1, c->kdf_salt, c->kdf_ops, c->kdf_mem, c->wvk_pw) != 0 ||
+        hbd_recovery_del(srv->db, c->rec_hash) != 0) { tx_finish(srv, j->msg, false); goto out; }
     {
         char *dev, *tok;
         tok = new_session(srv, c->acct_id, c->dname, c->dplat, &dev);
+        if (!tx_finish(srv, j->msg, tok != NULL)) {
+            if (tok) { sodium_memzero(tok, strlen(tok)); g_free(tok); }
+            g_free(dev);
+            goto out;
+        }
         respond_session(j->msg, c->acct_id, dev, tok, NULL, NULL);
         hb_log(srv, 2, "recover/finish account=%s", c->acct_id);
         sodium_memzero(tok, strlen(tok));
@@ -769,11 +820,13 @@ static void h_recover(hb_srv *srv, SoupServerMessage *msg, const char *path,
         c->rec_hash = hbu_sha256_hex(recraw, rn);
         sodium_memzero(recraw, rn);
         g_free(recraw);
-        if (hbd_recovery_lookup(srv->db, c->rec_hash, &c->acct_id) != 0) {
+        int lookup = hbd_recovery_lookup(srv->db, c->rec_hash, &c->acct_id);
+        if (lookup != 0) {
             sodium_memzero(auth_key, 32);
             rc_finish_ctx_free(c);
-            hbu_error(msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials",
-                      "invalid credentials", NULL);
+            if (lookup < 0) db_error(msg);
+            else hbu_error(msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials",
+                           "invalid credentials", NULL);
             goto out;
         }
         parse_device(o, &c->dname, &c->dplat);
@@ -825,8 +878,8 @@ static void password_done(HashJob *j)
                   "invalid credentials", NULL);
         goto out;
     }
-    hbd_acct_set_auth(j->srv->db, c->acct_id, j->h2, c->kdf_salt, c->kdf_ops,
-                      c->kdf_mem, c->wvk_pw);
+    if (hbd_acct_set_auth(j->srv->db, c->acct_id, j->h2, c->kdf_salt, c->kdf_ops,
+                          c->kdf_mem, c->wvk_pw) != 0) { db_error(j->msg); goto out; }
     hbu_respond_json(j->msg, SOUP_STATUS_OK, "{}");
     hb_log(j->srv, 2, "password changed account=%s", c->acct_id);
 out:
@@ -901,14 +954,15 @@ static void recovery_done(HashJob *j)
         /* auth_key 错 → 计入账号失败限流 */
         HbAcct *a = NULL;
         if (hbd_acct_by_id(srv->db, c->acct_id, &a) == 0) {
-            auth_failed(srv, a);
+            bool saved = auth_failed(srv, j->msg, a);
             hbd_acct_free(a);
+            if (!saved) goto out;
         }
         hbu_error(j->msg, SOUP_STATUS_UNAUTHORIZED, "invalid_credentials",
                   "invalid credentials", NULL);
         goto out;
     }
-    hbd_acct_set_rc(srv->db, c->acct_id, j->h2, c->wvk_rc);
+    if (hbd_acct_set_rc(srv->db, c->acct_id, j->h2, c->wvk_rc) != 0) { db_error(j->msg); goto out; }
     hbu_respond_json(j->msg, SOUP_STATUS_OK, "{}");
     hb_log(srv, 2, "recovery rotated account=%s", c->acct_id);
 out:
@@ -978,7 +1032,7 @@ static void h_logout(hb_srv *srv, SoupServerMessage *msg, const char *path,
     }
     if (!hb_auth_check(srv, msg, &acct, &dev)) return;
     /* 吊销当前 token/设备（保留墓碑），WS 收到 revoked 并关闭 */
-    hbd_device_revoke(srv->db, acct, dev, false);
+    if (hbd_device_revoke(srv->db, acct, dev, false) != 0) { db_error(msg); return; }
     hb_ws_notify_revoked(srv, dev, false);
     hb_log(srv, 2, "logout account=%s", acct);
     hbu_respond_json(msg, SOUP_STATUS_OK, "{}");
@@ -996,6 +1050,7 @@ static void h_devices(hb_srv *srv, SoupServerMessage *msg, const char *path,
 
     if (!strcmp(path, "/v1/devices") && !strcmp(method, SOUP_METHOD_GET)) {
         GArray *ds = hbd_devices_list(srv->db, acct);
+        if (!ds) { db_error(msg); return; }
         g_autoptr(JsonBuilder) b = json_builder_new();
         g_autofree char *s;
         guint i;
@@ -1053,9 +1108,10 @@ static void h_devices(hb_srv *srv, SoupServerMessage *msg, const char *path,
                 json_node_get_value_type(n) == G_TYPE_BOOLEAN)
                 wipe = json_node_get_boolean(n);
         }
-        if (hbd_device_revoke(srv->db, acct, id, wipe) != 0) {
-            hbu_error(msg, SOUP_STATUS_BAD_REQUEST, "bad_request",
-                      "unknown device", NULL);
+        int revoked = hbd_device_revoke(srv->db, acct, id, wipe);
+        if (revoked != 0) {
+            if (revoked < 0) db_error(msg);
+            else hbu_error(msg, SOUP_STATUS_BAD_REQUEST, "bad_request", "unknown device", NULL);
             goto rd_out;
         }
         hb_ws_notify_revoked(srv, id, wipe);
@@ -1092,7 +1148,7 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
         randombytes_buf(sec, sizeof sec);
         if (hbd_acct_by_id(srv->db, acct, &a) != 0) goto bad;
         /* 存为待启用；已启用状态不变 */
-        hbd_acct_set_totp(srv->db, acct, sec, true, a->totp_enabled, -1);
+        if (hbd_acct_set_totp(srv->db, acct, sec, true, a->totp_enabled, -1) != 0) { sodium_memzero(sec, sizeof sec); db_error(msg); goto out; }
         b32 = hbu_base32_encode(sec, sizeof sec);
         sodium_memzero(sec, sizeof sec);
         esc_email = g_uri_escape_string(a->email, NULL, FALSE);
@@ -1114,16 +1170,14 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
         if (!a->totp_pending || !code ||
             !hbu_totp_check(a->totp_secret, 20, code, hbu_now_ms(),
                             a->totp_last_step, &step)) {
-            auth_failed(srv, a);
+            if (!auth_failed(srv, msg, a)) goto out;
             hbu_error(msg, SOUP_STATUS_UNAUTHORIZED, "totp_invalid",
                       "invalid totp code", NULL);
             goto out;
         }
-        if (enable)
-            hbd_acct_set_totp(srv->db, acct, a->totp_secret, true, true,
-                              step);
-        else
-            hbd_acct_set_totp(srv->db, acct, NULL, false, false, -1);
+        int saved = enable ? hbd_acct_set_totp(srv->db, acct, a->totp_secret, true, true, step)
+                           : hbd_acct_set_totp(srv->db, acct, NULL, false, false, -1);
+        if (saved != 0) { db_error(msg); goto out; }
         hbu_respond_json(msg, SOUP_STATUS_OK, "{}");
         goto out;
     }
@@ -1173,6 +1227,7 @@ static void h_objects_get(hb_srv *srv, SoupServerMessage *msg,
         }
     }
     rows = hbd_objects_since(srv->db, acct, since, limit + 1);
+    if (!rows) { db_error(msg); return; }
     more = rows->len > (guint)limit;
     n = more ? (guint)limit : rows->len;
     next = n ? g_array_index(rows, HbObject, n - 1).seq : since;
@@ -1224,7 +1279,8 @@ static void h_objects_post(hb_srv *srv, SoupServerMessage *msg,
         chn && JSON_NODE_HOLDS_ARRAY(chn) ? json_node_get_array(chn) : NULL;
     Change *chs = NULL;
     GArray *accepted = NULL;
-    guint n, i;
+    guint n = 0, i;
+    bool transaction = false, database_failure = false;
     g_autoptr(JsonBuilder) b = NULL;
     g_autofree char *s = NULL;
 
@@ -1254,8 +1310,8 @@ static void h_objects_post(hb_srv *srv, SoupServerMessage *msg,
     }
     /* 整批一个事务（逐条 CAS，per-item 结果；冲突项不写库）。 */
     if (sqlite3_exec(srv->db, "BEGIN IMMEDIATE", NULL, NULL, NULL) !=
-        SQLITE_OK)
-        goto bad;
+        SQLITE_OK) { database_failure = true; goto bad; }
+    transaction = true;
     accepted = g_array_new(FALSE, TRUE, sizeof(int64_t));
     b = json_builder_new();
     json_builder_begin_object(b);
@@ -1263,14 +1319,17 @@ static void h_objects_post(hb_srv *srv, SoupServerMessage *msg,
     json_builder_begin_array(b);
     for (i = 0; i < n; i++) {
         int64_t cur = hbd_object_seq(srv->db, acct, chs[i].id);
+        if (cur < -1) { database_failure = true; goto bad; }
         int64_t eff = cur < 0 ? 0 : cur;
         json_builder_begin_object(b);
         json_builder_set_member_name(b, "id");
         json_builder_add_string_value(b, chs[i].id);
         if (eff == chs[i].base_seq) {
             int64_t seq = hbd_seq_next(srv->db, acct);
-            hbd_object_put(srv->db, acct, chs[i].id, chs[i].type, seq,
-                           chs[i].blob, chs[i].blob_n, hbu_now_ms());
+            if (seq <= 0 || hbd_object_put(srv->db, acct, chs[i].id, chs[i].type, seq,
+                                          chs[i].blob, chs[i].blob_n, hbu_now_ms()) != 0) {
+                database_failure = true; goto bad;
+            }
             g_array_append_val(accepted, seq);
             json_builder_set_member_name(b, "ok");
             json_builder_add_boolean_value(b, true);
@@ -1282,8 +1341,10 @@ static void h_objects_post(hb_srv *srv, SoupServerMessage *msg,
             json_builder_add_boolean_value(b, false);
             json_builder_set_member_name(b, "conflict");
             json_builder_begin_object(b);
-            if (cur >= 0 &&
-                hbd_object_get(srv->db, acct, chs[i].id, &co) == 0) {
+            if (cur >= 0) {
+                if (hbd_object_get(srv->db, acct, chs[i].id, &co) != 0) {
+                    database_failure = true; goto bad;
+                }
                 g_autofree char *b64 = hbu_b64_encode(co.blob, co.blob_n);
                 json_builder_set_member_name(b, "seq");
                 json_builder_add_int_value(b, co.seq);
@@ -1305,9 +1366,9 @@ static void h_objects_post(hb_srv *srv, SoupServerMessage *msg,
     json_builder_end_array(b);
     json_builder_end_object(b);
     if (sqlite3_exec(srv->db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK) {
-        sqlite3_exec(srv->db, "ROLLBACK", NULL, NULL, NULL);
-        goto bad;
+        database_failure = true; goto bad;
     }
+    transaction = false;
     /* 每条已接受的变更广播 changed（含发起者自己的 socket） */
     for (i = 0; i < accepted->len; i++)
         hb_ws_notify_changed(srv, acct,
@@ -1322,14 +1383,15 @@ static void h_objects_post(hb_srv *srv, SoupServerMessage *msg,
     hbu_respond_json(msg, SOUP_STATUS_OK, s);
     return;
 bad:
+    if (transaction) sqlite3_exec(srv->db, "ROLLBACK", NULL, NULL, NULL);
     if (accepted) g_array_free(accepted, TRUE);
     if (chs)
         for (i = 0; i < n; i++) {
             g_free(chs[i].id); g_free(chs[i].type); g_free(chs[i].blob);
         }
     g_free(chs);
-    hbu_error(msg, SOUP_STATUS_BAD_REQUEST, "bad_request",
-              "malformed objects request", NULL);
+    if (database_failure) db_error(msg);
+    else hbu_error(msg, SOUP_STATUS_BAD_REQUEST, "bad_request", "malformed objects request", NULL);
     if (o) json_object_unref(o);
 }
 

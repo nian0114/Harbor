@@ -1329,11 +1329,178 @@ static void t_hash_pool(void)
     acct_free(&a);
 }
 
+
+/* Inject real SQLite failures through a second connection. No server test hooks:
+ * the same HTTP/transaction paths are exercised in debug and release builds. */
+static void db_exec_checked(sqlite3 *db, const char *sql)
+{
+    char *err = NULL;
+    int rc = sqlite3_exec(db, sql, NULL, NULL, &err);
+    CHECK_EQ_INT(rc, SQLITE_OK);
+    if (err) { fprintf(stderr, "test SQL: %s\n", err); sqlite3_free(err); }
+}
+
+static int64_t db_scalar(sqlite3 *db, const char *sql)
+{
+    sqlite3_stmt *st = NULL;
+    CHECK_EQ_INT(sqlite3_prepare_v2(db, sql, -1, &st, NULL), SQLITE_OK);
+    int rc = sqlite3_step(st);
+    CHECK_EQ_INT(rc, SQLITE_ROW);
+    int64_t n = rc == SQLITE_ROW ? sqlite3_column_int64(st, 0) : -1;
+    sqlite3_finalize(st);
+    return n;
+}
+
+static void t_db_failures(void)
+{
+    sqlite3 *db = NULL;
+    g_autofree char *path = g_build_filename(g_dir, "harbor-server.db", NULL);
+    CHECK_EQ_INT(sqlite3_open(path, &db), SQLITE_OK);
+    sqlite3_busy_timeout(db, 5000);
+    Acct a = {0}, failed = {0};
+    CHECK(do_register(&a, "db-fault@x.y", 0xc1));
+    int64_t accounts = db_scalar(db, "SELECT count(*) FROM accounts");
+    int64_t devices = db_scalar(db, "SELECT count(*) FROM devices");
+    int64_t tokens = db_scalar(db, "SELECT count(*) FROM tokens");
+    db_exec_checked(db, "CREATE TRIGGER fail_token BEFORE INSERT ON tokens BEGIN SELECT RAISE(ABORT,'injected'); END");
+    CHECK(!do_register(&failed, "db-retry@x.y", 0xc3));
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM accounts"), accounts);
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM devices"), devices);
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM tokens"), tokens);
+    Resp r = do_login(&a, NULL);
+    CHECK_EQ_INT(r.status, 500);
+    CHECK_EQ_STR(jerr(r.obj), "server_error");
+    CHECK(jstr(r.obj, "token") == NULL);
+    resp_free(&r);
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM devices"), devices);
+    db_exec_checked(db, "DROP TRIGGER fail_token");
+    CHECK(do_register(&failed, "db-retry@x.y", 0xc3));
+    acct_free(&failed);
+
+    WsConn *ws = ws_connect(a.token);
+    CHECK(ws->conn != NULL);
+    const char *batch = "{\"changes\":["
+        "{\"id\":\"fault-first\",\"type\":\"host\",\"base_seq\":0,\"blob\":\"YQ\"},"
+        "{\"id\":\"fault-second\",\"type\":\"host\",\"base_seq\":0,\"blob\":\"Yg\"}]}";
+    db_exec_checked(db, "CREATE TRIGGER fail_object BEFORE INSERT ON objects WHEN NEW.id='fault-second' BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = post("/v1/objects", batch, a.token);
+    CHECK_EQ_INT(r.status, 500);
+    CHECK_EQ_STR(jerr(r.obj), "server_error");
+    resp_free(&r);
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM objects WHERE id IN ('fault-first','fault-second')"), 0);
+    g_autofree char *seqsql = g_strdup_printf("SELECT coalesce((SELECT last_seq FROM account_seq WHERE account_id='%s'),0)", a.account_id);
+    CHECK_EQ_INT(db_scalar(db, seqsql), 0);
+    CHECK(!ws_wait(ws, 250)); /* failed batches never broadcast changed */
+    db_exec_checked(db, "DROP TRIGGER fail_object");
+    db_exec_checked(db, "CREATE TRIGGER fail_seq BEFORE UPDATE ON account_seq BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = post("/v1/objects", batch, a.token);
+    CHECK_EQ_INT(r.status, 500);
+    resp_free(&r);
+    CHECK_EQ_INT(db_scalar(db, seqsql), 0);
+    db_exec_checked(db, "DROP TRIGGER fail_seq");
+    r = post("/v1/objects", batch, a.token);
+    CHECK_EQ_INT(r.status, 200);
+    JsonArray *results = r.obj ? json_object_get_array_member(r.obj, "results") : NULL;
+    CHECK(results && json_array_get_length(results) == 2);
+    if (results && json_array_get_length(results) == 2) {
+        CHECK_EQ_INT(jint(json_array_get_object_element(results, 0), "seq", -1), 1);
+        CHECK_EQ_INT(jint(json_array_get_object_element(results, 1), "seq", -1), 2);
+    }
+    resp_free(&r);
+    CHECK(ws_wait(ws, 1000));
+    ws_free(ws);
+
+    g_autofree char *ak = b64e(a.auth_key, 32);
+    g_autofree char *ra = b64e(a.rc_auth, 32);
+    uint8_t new_key[32]; memset(new_key, 0xd1, 32);
+    g_autofree char *nk = b64e(new_key, 32);
+    g_autofree char *pw = g_strdup_printf(
+        "{\"auth_key_old\":\"%s\",\"auth_key\":\"%s\","
+        "\"kdf\":{\"salt\":\"c2FsdHNhbHRzYWx0c2FsdA\",\"ops\":2,\"mem\":67108864},\"wrapped_vk_pw\":\"bmV3\"}", ak, nk);
+    db_exec_checked(db, "CREATE TRIGGER fail_auth BEFORE UPDATE OF auth_hash ON accounts BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = post("/v1/password", pw, a.token);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    db_exec_checked(db, "DROP TRIGGER fail_auth");
+    r = do_login(&a, NULL);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+    db_exec_checked(db, "CREATE TRIGGER fail_rc BEFORE UPDATE OF rc_hash ON accounts BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = rotate_req(&a, a.auth_key, new_key);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    db_exec_checked(db, "DROP TRIGGER fail_rc");
+    g_autofree char *start = g_strdup_printf("{\"email\":\"%s\",\"rc_auth\":\"%s\"}", a.email, ra);
+    r = post("/v1/recover/start", start, NULL);
+    CHECK_EQ_INT(r.status, 200);
+    g_autofree char *rtok = g_strdup(jstr(r.obj, "recovery_token"));
+    CHECK(rtok != NULL); resp_free(&r);
+    g_autofree char *finish = g_strdup_printf(
+        "{\"recovery_token\":\"%s\",\"auth_key\":\"%s\","
+        "\"kdf\":{\"salt\":\"c2FsdHNhbHRzYWx0c2FsdA\",\"ops\":2,\"mem\":67108864},"
+        "\"wrapped_vk_pw\":\"bmV3\",\"device\":{\"name\":\"retry\",\"platform\":\"linux\"}}", rtok, nk);
+    db_exec_checked(db, "CREATE TRIGGER fail_token BEFORE INSERT ON tokens BEGIN SELECT RAISE(ABORT,'injected'); END");
+    int64_t recovery = db_scalar(db, "SELECT count(*) FROM recovery");
+    devices = db_scalar(db, "SELECT count(*) FROM devices");
+    r = post("/v1/recover/finish", finish, NULL);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM recovery"), recovery);
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM devices"), devices);
+    db_exec_checked(db, "DROP TRIGGER fail_token");
+    r = do_login(&a, NULL);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r); /* old credentials survived */
+    r = post("/v1/recover/finish", finish, NULL);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r); /* same token can retry */
+    r = post("/v1/recover/finish", finish, NULL);
+    CHECK_EQ_INT(r.status, 401); resp_free(&r); /* exactly once */
+    memcpy(a.auth_key, new_key, 32);
+    r = do_login(&a, NULL);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+
+
+    const char *share = "{\"share_id\":\"fault-share\",\"meta\":\"YQ\",\"guest_ttl\":3600}";
+    db_exec_checked(db, "CREATE TRIGGER fail_share BEFORE INSERT ON shares BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = post("/v1/shares", share, a.token);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    CHECK_EQ_INT(db_scalar(db, "SELECT count(*) FROM shares WHERE share_id='fault-share'"), 0);
+    db_exec_checked(db, "DROP TRIGGER fail_share");
+    r = post("/v1/shares", share, a.token);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+    db_exec_checked(db, "CREATE TRIGGER fail_share_update BEFORE UPDATE ON shares BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = http(SOUP_METHOD_PUT, "/v1/shares/fault-share", "{\"meta\":\"Yg\"}", a.token);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    r = post("/v1/shares/fault-share/guest", "{\"guest_ttl\":3600}", a.token);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    r = http(SOUP_METHOD_DELETE, "/v1/shares/fault-share", NULL, a.token);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    CHECK_EQ_INT(db_scalar(db, "SELECT ended FROM shares WHERE share_id='fault-share'"), 0);
+    CHECK_EQ_INT(db_scalar(db, "SELECT hex(meta)='61' FROM shares WHERE share_id='fault-share'"), 1);
+    db_exec_checked(db, "DROP TRIGGER fail_share_update");
+    r = http(SOUP_METHOD_DELETE, "/v1/shares/fault-share", NULL, a.token);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+
+    db_exec_checked(db, "CREATE TRIGGER fail_totp BEFORE UPDATE OF totp_secret ON accounts BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = post("/v1/totp/setup", "{}", a.token);
+    CHECK_EQ_INT(r.status, 500);
+    CHECK(jstr(r.obj, "secret") == NULL); resp_free(&r);
+    db_exec_checked(db, "DROP TRIGGER fail_totp");
+    db_exec_checked(db, "CREATE TRIGGER fail_revoke BEFORE UPDATE OF revoked ON devices BEGIN SELECT RAISE(ABORT,'injected'); END");
+    r = post("/v1/logout", "{}", a.token);
+    CHECK_EQ_INT(r.status, 500); resp_free(&r);
+    r = get("/v1/devices", a.token);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+    db_exec_checked(db, "DROP TRIGGER fail_revoke");
+    r = post("/v1/logout", "{}", a.token);
+    CHECK_EQ_INT(r.status, 200); resp_free(&r);
+    r = get("/v1/devices", a.token);
+    CHECK_EQ_INT(r.status, 401); resp_free(&r);
+    acct_free(&a);
+    sqlite3_close(db);
+}
+
 int main(void)
 {
     if (sodium_init() < 0) return 1;
     g_sess = soup_session_new();
     start_server();
+    t_db_failures();
     t_basic();
     t_cas();
     t_lockout();
