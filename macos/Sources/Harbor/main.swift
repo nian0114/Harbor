@@ -18,6 +18,7 @@ var kSections: [Section] { [
     .init(id: "sessions",   icon: "terminal",  title: L("会话")),
 ] }
 
+_ = PerformanceRun.processEnteredAt
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate

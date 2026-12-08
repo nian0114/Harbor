@@ -16,6 +16,7 @@ func selectAllInNativeEditor(_ window: NSWindow?) -> Bool {
 final class App: NSObject, NSApplicationDelegate {
     var win: MainWindow!
     private var sessionWindows: [MainWindow] = []
+    private var performanceRun: PerformanceRun?
     var mainWindows: [MainWindow] { ([win].compactMap { $0 }) + sessionWindows }
     private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? win }
     func newSessionWindow() -> MainWindow {
@@ -70,7 +71,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         // --local：启动即开一个本地终端（scripting/冒烟测试用；
         // 与 linux 端等价入口 newtab 对应）。
-        if ProcessInfo.processInfo.arguments.contains("--local") {
+        if ProcessInfo.processInfo.arguments.contains("--local") || PerformanceRun.requested {
             win.newLocalTab()
         }
         // FR-15 主题 + 快捷键：settings.ui_theme/shortcuts_macos
@@ -96,6 +97,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         dev?.win = win
         #endif
+        if PerformanceRun.requested { performanceRun = PerformanceRun(window:win) }
     }
     private var appObs: NSKeyValueObservation?
     private var applyingAppearance = false

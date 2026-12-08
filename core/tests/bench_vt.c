@@ -18,7 +18,7 @@ static double now_s(void)
     return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     hb_vt *v;
     char *data;
@@ -62,11 +62,40 @@ int main(void)
     }
     t1 = now_s();
 
-    printf("fed %.1f MB (%lu lines) in %.3f s -> %.1f MB/s\n",
-           (double)len / (1024.0 * 1024.0), line - 1,
-           t1 - t0, (double)len / (1024.0 * 1024.0) / (t1 - t0));
-
+    int json = argc == 2 && strcmp(argv[1], "--json") == 0;
+    if (json)
+        printf("{\"scope\":\"VT parser and scrollback only; no PTY, GPU or network\","
+               "\"mixedShortLines\":{\"bytes\":%zu,\"lines\":%lu,\"seconds\":%.6f,\"MiBPerSecond\":%.3f}",
+               len, line - 1, t1 - t0, (double)len / 1048576 / (t1 - t0));
+    else
+        printf("mixed short lines: fed %.1f MiB (%lu lines) in %.3f s -> %.1f MiB/s\n",
+               (double)len / 1048576, line - 1, t1 - t0, (double)len / 1048576 / (t1 - t0));
     hb_vt_free(v);
+
+    /* Separate representative ASCII log rows; never substitute this workload
+     * for the mixed ANSI/CJK short-line result above. */
+    size_t offset = 0;
+    while (offset + 180 <= TOTAL_BYTES) {
+        memset(data + offset, 'A', 178);
+        data[offset + 178] = '\r'; data[offset + 179] = '\n'; offset += 180;
+    }
+    v = hb_vt_new(50, 190, 10000);
+    if (!v) { free(data); return 1; }
+    t0 = now_s();
+    for (size_t at = 0; at < offset; at += CHUNK) {
+        size_t n = offset - at;
+        if (n > CHUNK) n = CHUNK;
+        hb_vt_feed(v, data + at, n);
+    }
+    t1 = now_s();
+    if (json)
+        printf(",\"asciiLogRows\":{\"bytes\":%zu,\"seconds\":%.6f,\"MiBPerSecond\":%.3f}}\n",
+               offset, t1 - t0, (double)offset / 1048576 / (t1 - t0));
+    else
+        printf("ASCII log rows: fed %.1f MiB in %.3f s -> %.1f MiB/s\n",
+               (double)offset / 1048576, t1 - t0, (double)offset / 1048576 / (t1 - t0));
+    hb_vt_free(v);
+
     free(data);
     return 0;
 }
