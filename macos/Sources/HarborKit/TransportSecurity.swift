@@ -91,8 +91,8 @@ public final class TransportSecurity: NSObject, URLSessionDelegate, URLSessionTa
               let origin = Self.origin(url), let trust = challenge.protectionSpace.serverTrust else {
             completionHandler(.cancelAuthenticationChallenge, nil); return
         }
-        SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString))
-        guard SecTrustEvaluateWithError(trust, nil),
+        guard SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil),
               let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let certificate = certificates.first else {
             record(L("服务器证书未通过系统信任或主机名校验。"), origin: origin)
             completionHandler(.cancelAuthenticationChallenge, nil); return
