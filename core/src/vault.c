@@ -1914,10 +1914,15 @@ hb_err hb_vault_log_purge(hb_vault *v, int retention_days)
     int64_t cutoff;
     if (retention_days <= 0)
         return HB_OK;
+    e=hb__vault_activity_prepare(v);
+    if(e!=HB_OK)return e;
     cutoff = hb_now_ms() - (int64_t)retention_days * 86400 * 1000;
     if (txn_begin(v) != HB_OK) return HB_ERR_DB;
     char cutoff_text[32];snprintf(cutoff_text,sizeof cutoff_text,"%lld",(long long)cutoff);
     if (meta_set(v,"activity.logs_cutoff",cutoff_text) != HB_OK || meta_set(v,"activity.applying","1") != HB_OK) { txn_rollback(v);return HB_ERR_DB; }
+    char *discard=sqlite3_mprintf("DELETE FROM activity_dirty WHERE type='logs' AND row_id IN (SELECT id FROM logs WHERE ts<%lld)",(long long)cutoff);
+    e=sql_exec(v,discard);sqlite3_free(discard);
+    if(e!=HB_OK){txn_rollback(v);return e;}
     if (sqlite3_prepare_v2(v->db, "DELETE FROM logs WHERE ts<?1", -1, &st, NULL) != SQLITE_OK) { txn_rollback(v);return HB_ERR_DB; }
     sqlite3_bind_int64(st, 1, cutoff);
     e = sqlite3_step(st) == SQLITE_DONE ? HB_OK : HB_ERR_DB;
@@ -2359,7 +2364,7 @@ hb_err hb_vault_wipe(hb_vault *v)
                     "DELETE FROM logs;"
                     "DELETE FROM activity_map;DELETE FROM activity_dirty;"
                     "DELETE FROM sync_conflicts;"
-                    "DELETE FROM meta WHERE key GLOB 'sync.*';");
+                    "DELETE FROM meta WHERE key GLOB 'sync.*' OR key GLOB 'activity.*';");
     if (e == HB_OK)
         e = txn_commit(v);
     if (e != HB_OK) {

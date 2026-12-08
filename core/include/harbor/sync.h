@@ -129,8 +129,8 @@ hb_err   hb_sync_recovery_rotate_body_vk(const uint8_t vk[32],
                                       uint64_t ops, uint64_t mem,
                                       char **body_out, char **words_out);
 
-/* 范围（§4.5）：scope ∈ {"hosts","keys","snippets","forwards","known","settings"}。
- * hosts = host+group 类型。默认全开。 */
+/* 范围（§4.5）：scope ∈ {"hosts","keys","snippets","forwards","known","settings","history","logs"}。
+ * hosts = host+group 类型。history/logs 默认关闭，其余默认开启。 */
 bool   hb_sync_scope_get(hb_sync *s, const char *scope);
 /* 重新开启某 scope 把游标重置为 0（全量重拉）。 */
 hb_err hb_sync_scope_set(hb_sync *s, const char *scope, bool on);

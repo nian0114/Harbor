@@ -1605,6 +1605,20 @@ static void t_activity(void)
     n=0;hb_vault_log_foreach(vb,NULL,false,inspect_activity_log,&n);CHECK_EQ_INT(n,0);
     CHECK_EQ_INT(hb_sync_scope_set(b,"logs",false),HB_OK);CHECK_EQ_INT(hb_sync_scope_set(b,"logs",true),HB_OK);
     converge(a,b,&server);n=0;hb_vault_log_foreach(vb,NULL,false,inspect_activity_log,&n);CHECK_EQ_INT(n,0);
+    /* A pending finish followed by retention must update, never tombstone. */
+    CHECK_EQ_INT(hb_vault_log_finish(va,lid,"success",NULL,43),HB_OK);
+    CHECK_EQ_INT(hb_vault_log_purge(va,1),HB_OK);converge(a,b,&server);
+    hb_sync *c;hb_vault *vc=open_vault(DEK_A,&c);
+    CHECK_EQ_INT(hb_sync_scope_set(c,"logs",true),HB_OK);converge(a,c,&server);
+    n=0;hb_vault_log_foreach(vc,NULL,false,inspect_activity_log,&n);CHECK_EQ_INT(n,1);CHECK_EQ_INT(activity_log_duration,43);
+    close_vault(vc,c);
+    /* Disabling while activity is dirty must stop later local-only deletion
+     * from being translated into a cloud tombstone. */
+    CHECK_EQ_INT(hb_vault_history_add(va,NULL,"echo opted-in-before-disable"),HB_OK);
+    CHECK_EQ_INT(hb_sync_scope_set(a,"history",false),HB_OK);
+    CHECK_EQ_INT(hb_vault_history_clear(va),HB_OK);
+    CHECK_EQ_INT(hb_sync_scope_set(a,"history",true),HB_OK);converge(a,b,&server);
+    CHECK_EQ_INT(history_count(vb),2);
     CHECK_EQ_INT(hb_vault_wipe(vb),HB_OK);CHECK_EQ_INT(history_count(vb),0);
     CHECK(!hb_sync_scope_get(b,"history"));
     CHECK_EQ_INT(hb_sync_build_push(b,&push),HB_OK);CHECK(push==NULL);
