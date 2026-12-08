@@ -30,7 +30,7 @@ final class TerminalMetalTests: XCTestCase {
         let vt = try XCTUnwrap(hb_vt_new(8,60,20)); defer { hb_vt_free(vt) }
         let terminal = TerminalView(); terminal.extVt = vt; defer { terminal.extVt = nil }
         terminal.frame = CGRect(x:0,y:0,width:600,height:230)
-        let input = "\u{1b}[?25lF_Lpj\r\n\u{1b}[31mRed\u{1b}[0m 中文 e\u{301}🙂 Z\r\n\u{1b}[44mHarbor background\u{1b}[0m\r\nHarbor\r\nplain"
+        let input = "\u{1b}[?25lF_Lpj\r\n\u{1b}[31mRed\u{1b}[0m \u{4e2d}\u{6587} e\u{301}🙂 Z\r\n\u{1b}[44mHarbor background\u{1b}[0m\r\nHarbor\r\nplain"
         input.withCString { hb_vt_feed(vt,$0,input.utf8.count) }
         guard terminal.renderBackend.hasPrefix("Metal") else {
             if ProcessInfo.processInfo.environment["HARBOR_REQUIRE_METAL"] == "1" { XCTFail("Metal device/compiler required but unavailable"); return }
