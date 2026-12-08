@@ -817,6 +817,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                 term.optionIsMeta =
                     (v.setting("option_meta") ?? "0") == "1"
                 term.theme = TermTheme.for(v.setting("theme"))
+                term.autocompleteEnabled = v.settingsBool("autocomplete",false)
                 term.ligatures = v.settingsBool("ligatures",false)
                 term.backgroundOpacity = preferences.opacity
                 term.session?.applyTerminalPreferences()

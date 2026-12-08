@@ -14,6 +14,9 @@ final class Session {
     private var source: DispatchSourceRead?
     var onEvent: ((hb_sess_event) -> Void)?
     var exited = false
+    private var remote=false
+    private var requestedLocalHints=false
+    private(set) var commandHints:[String]=[]
 
     init(shell: String? = nil, rows: Int32, cols: Int32,
          scrollback: Int32, reuse: OpaquePointer? = nil) {
@@ -39,6 +42,7 @@ final class Session {
     /// core 在返回前深拷贝，opts 内的借用指针随后即可擦除。
     init(sshOpts o: UnsafeMutablePointer<hb_ssh_opts>,
          rows: Int32, cols: Int32, scrollback: Int32) {
+        remote=true
         if o.pointee.mode == HB_SSH_MODE_SFTP {
             sess = hb_session_new_sftp(o)
         } else {
@@ -52,6 +56,7 @@ final class Session {
     private(set) var forwardErr: String?
     init(forwardOpts o: UnsafeMutablePointer<hb_ssh_opts>,
          rule: UnsafeMutablePointer<hb_pf_rule>) {
+        remote=true
         var err: UnsafeMutablePointer<CChar>?
         sess = hb_session_new_forward(o, rule, nil, &err)
         forwardErr = err.map { String(cString: $0) }
@@ -73,6 +78,28 @@ final class Session {
 
     func applyTerminalPreferences() {
         if let vt { hb_vt_set_osc52_allowed(vt,Vault.shared.settingsBool("osc52",false)) }
+        if !remote,!requestedLocalHints,Vault.shared.settingsBool("autocomplete",false) {
+            requestedLocalHints=true
+            let path=ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+            DispatchQueue.global(qos:.utility).async { [weak self] in
+                var names:[String]=[]
+                for directory in path.split(separator:":").prefix(32) {
+                    if names.count >= 8192 { break }
+                    if let items=try? FileManager.default.contentsOfDirectory(atPath:String(directory)) {
+                        names += items.filter {
+                            let path=String(directory)+"/"+$0
+                            var directory:ObjCBool=false
+                            return FileManager.default.fileExists(atPath:path,isDirectory:&directory) && !directory.boolValue && FileManager.default.isExecutableFile(atPath:path)
+                        }.prefix(min(2048,8192-names.count))
+                    }
+                }
+                let result=TerminalCompletionInput.commandNames(names.joined(separator:"\n"))
+                DispatchQueue.main.async { [weak self] in
+                    guard let self,!self.exited else { return };self.commandHints=result
+                    NotificationCenter.default.post(name:.hbCompletionCandidates,object:self)
+                }
+            }
+        }
     }
 
     func drain() {
@@ -80,6 +107,10 @@ final class Session {
         var ev = hb_sess_event()
         while hb_session_next_event(sess, &ev) {
             if ev.type == HB_SESS_EV_EXIT { exited = true }
+            if ev.type == HB_SESS_EV_COMMAND_HINTS {
+                commandHints=TerminalCompletionInput.commandNames(ev.text.str)
+                NotificationCenter.default.post(name:.hbCompletionCandidates,object:self)
+            }
             if !exited { TerminalClipboard.receive(ev,allowed:Vault.shared.settingsBool("osc52",false)) }
             onEvent?(ev)
             hb_sess_event_clear(&ev)

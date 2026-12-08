@@ -61,6 +61,7 @@ typedef enum {
     HB_SESS_EV_SFTP,
     /* 端口转发状态（FR-06）：pf 指向 hb_pf_status（owned）。 */
     HB_SESS_EV_FORWARD,
+    HB_SESS_EV_COMMAND_HINTS,   /* text: bounded newline-separated PATH names; never terminal input. */
 } hb_sess_ev_type;
 
 struct hb_sftp_result;
@@ -122,6 +123,9 @@ typedef struct { hb_input_state state; uint64_t revision; } hb_input_snapshot;
  * changes when observed context or OSC133 phase changes, even between reads.
  * The caller must keep the session alive for the duration of this call. */
 hb_input_snapshot hb_session_input_state(hb_session *s);
+/* Current visible edit prefix at an idle/common shell prompt. malloc'd;
+ * NULL for sensitive/busy/unknown layouts. Does not record history. */
+char *hb_session_input_prefix(hb_session *s);
 /* HOSTKEY 事件应答：accept 是否信任并继续（未知=TOFU 记入，变更=强制继续）。 */
 void hb_session_hostkey_reply(hb_session *s, bool accept);
 /* PROMPT 事件应答：secret 会复制进锁定内存并在用完即擦；NULL = 取消连接。 */

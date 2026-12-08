@@ -8037,3 +8037,6 @@ msgstr "Terminal background opacity"
 #: macos/Sources/Harbor
 msgid "仅调整终端背景，不降低文字、工具栏和应用页面的清晰度。"
 msgstr "Adjust only the terminal background, keeping text, toolbars and app pages sharp."
+
+msgid "历史与 PATH 命令建议；Tab / → 接受，Esc 隐藏。远端 PATH 在连接时加载"
+msgstr "History and PATH suggestions; Tab / → accepts, Esc hides. Remote PATH loads when connecting."

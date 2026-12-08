@@ -55,6 +55,7 @@ typedef struct {
     hb_vt             *reuse_vt;   /* 非 NULL → 复用 vt（重连保 scrollback） */
     bool               detect_os;  /* 认证后探测 Linux os-release / Windows → OSINFO；总预算 3s、失败非致命 */
     hb_ssh_mode        mode;       /* HB_SSH_MODE_*，默认 SHELL */
+    bool               command_hints; /* Opt-in read-only PATH inventory during connection. */
 } hb_ssh_opts;
 
 /* 深拷贝 opts（密钥/密码进 sodium 锁定内存，认证后即擦除）。 */

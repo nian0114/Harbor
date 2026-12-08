@@ -92,6 +92,7 @@ typedef struct {
     void       *pf_eng;        /* 转发引擎（pf.c 所有；非 FORWARD 为 NULL） */
     int         stx;           /* 目标会话挂起出站包属主（STX_*，见 ssh.c） */
     int         rsz_rows, rsz_cols;  /* 待补发的 pty 尺寸（>0 = 未送达） */
+    bool        command_hints;
 } hb_ssh;
 
 /* ---- sftp.c / pf.c 需要的 ssh.c 导出（均仅 session 线程上下文调用） ---- */
