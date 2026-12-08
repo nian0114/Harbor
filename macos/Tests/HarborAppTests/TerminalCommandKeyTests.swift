@@ -6,10 +6,10 @@ import XCTest
 
 final class TerminalCommandKeyTests: XCTestCase {
     private func event(_ code: UInt16, _ text: String, window: NSWindow,
-                       flags: NSEvent.ModifierFlags = []) -> NSEvent {
+                       flags: NSEvent.ModifierFlags = [], unmodified: String? = nil) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-            context: nil, characters: text, charactersIgnoringModifiers: text,
+            context: nil, characters: text, charactersIgnoringModifiers: unmodified ?? text,
             isARepeat: false, keyCode: code)!
     }
     private func window(_ terminal: TerminalView) -> NSWindow {
@@ -71,7 +71,42 @@ final class TerminalCommandKeyTests: XCTestCase {
           }
         }
     }
+    func testWindowControlCInterruptsForegroundProgramAndReturnsToShell() throws {
+        try shellFixture { terminal, host, directory in
+            let started = directory.appendingPathComponent("started")
+            let recovered = directory.appendingPathComponent("recovered")
+            terminal.insertText("printf ready > '\(started.path)'; sleep 30",
+                                replacementRange: NSRange(location: NSNotFound, length: 0))
+            NSApplication.shared.sendEvent(event(36, "\r", window: host))
+            XCTAssertTrue(waitForFile(started))
+            NSApplication.shared.sendEvent(event(8, "\u{3}", window: host,
+                                                 flags: .control, unmodified: "c"))
+            terminal.insertText("printf recovered > '\(recovered.path)'",
+                                replacementRange: NSRange(location: NSNotFound, length: 0))
+            NSApplication.shared.sendEvent(event(36, "\r", window: host))
+            XCTAssertTrue(waitForFile(recovered), "Ctrl-C must interrupt sleep and let the shell execute the next command")
+            XCTAssertEqual(try? String(contentsOf: recovered, encoding: .utf8), "recovered")
+        }
+    }
     private final class Bytes { var data=Data() }
+    func testControlShortcutsReachTheVTOnceBeforeTextServices() throws {
+        let vt = try XCTUnwrap(hb_vt_new(24, 80, 100)), bytes = Bytes()
+        hb_vt_set_output_fn(vt, { data, count, context in
+            guard let data, let context else { return }
+            Unmanaged<Bytes>.fromOpaque(context).takeUnretainedValue().data.append(Data(bytes: data, count: count))
+        }, Unmanaged.passUnretained(bytes).toOpaque())
+        let terminal = TerminalView(); terminal.extVt = vt; terminal.extWritable = true
+        let host = window(terminal)
+        defer { terminal.extVt = nil; host.close(); hb_vt_free(vt) }
+        let cases: [(UInt16, String, UInt8)] = [(8,"c",3), (2,"d",4), (6,"z",26),
+            (37,"l",12), (0,"a",1), (14,"e",5), (32,"u",21), (13,"w",23)]
+        for (code, letter, byte) in cases {
+            bytes.data.removeAll()
+            NSApplication.shared.sendEvent(event(code, String(UnicodeScalar(byte)), window: host,
+                flags: .control, unmodified: letter))
+            XCTAssertEqual(bytes.data, Data([byte]), "Ctrl-\(letter) must reach the terminal exactly once")
+        }
+    }
     func testNonComposingSpecialKeysReachTheVTOnceWithTheirModifiers() throws {
         let vt=try XCTUnwrap(hb_vt_new(24,80,100)),bytes=Bytes()
         hb_vt_set_output_fn(vt,{ data,count,context in
