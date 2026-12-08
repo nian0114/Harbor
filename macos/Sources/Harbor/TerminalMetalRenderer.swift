@@ -106,6 +106,24 @@ final class TerminalMetalRenderer {
             return item
         }
     }
+    private final class PresentationState {
+        let lock = NSLock()
+        var counters: [String:Int] = [:]
+        var lastError: String?
+        func record(_ key: String, error: String? = nil) {
+            lock.lock(); defer { lock.unlock() }
+            counters[key,default:0] += 1
+            if let error { lastError = error }
+        }
+        var snapshot: [String:Any] {
+            lock.lock(); defer { lock.unlock() }
+            var values = counters.mapValues { $0 as Any }
+            if let lastError { values["lastError"] = lastError }
+            return values
+        }
+    }
+    private let presentationState = PresentationState()
+    var presentationDiagnostics: [String:Any] { presentationState.snapshot }
     private let resources: Resources
     private let inFlight = DispatchSemaphore(value: 2)
     private var frameTextures: [MTLTexture] = []
@@ -127,16 +145,24 @@ final class TerminalMetalRenderer {
     }
     @discardableResult func draw(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize,
         scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0) -> Bool {
-        guard size.width > 0, size.height > 0, inFlight.wait(timeout: .now()) == .success else { return false }
+        presentationState.record("drawRequests")
+        guard size.width > 0, size.height > 0, inFlight.wait(timeout: .now()) == .success else { presentationState.record("backpressure"); return false }
         return submit(paints, background:background, size:size, scale:scale, layer:layer, serial:serial)
     }
     private func submit(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize, scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0) -> Bool {
         layer.contentsScale = scale; layer.drawableSize = CGSize(width: ceil(size.width * scale), height: ceil(size.height * scale))
-        guard let drawable = layer.nextDrawable(), let command = resources.queue.makeCommandBuffer() else { inFlight.signal(); return false }
+        guard let drawable = layer.nextDrawable(), let command = resources.queue.makeCommandBuffer() else { presentationState.record("drawableUnavailable"); inFlight.signal(); return false }
         encode(paints, background: background, size: size, scale: scale, texture: drawable.texture, command: command)
-        let statistics = statistics, semaphore = inFlight
-        drawable.addPresentedHandler { frame in statistics.presented(at: frame.presentedTime, serial:serial) }
-        command.addCompletedHandler { _ in semaphore.signal() }
+        let statistics = statistics, semaphore = inFlight, state = presentationState
+        state.record("submitted")
+        drawable.addPresentedHandler { frame in
+            state.record(frame.presentedTime > 0 ? "presented" : "skipped")
+            statistics.presented(at:frame.presentedTime,serial:serial)
+        }
+        command.addCompletedHandler { buffer in
+            state.record("completed",error:buffer.error.map { String(describing:$0) })
+            semaphore.signal()
+        }
         command.present(drawable); command.commit()
         return true
     }

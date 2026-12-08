@@ -1,6 +1,7 @@
 import AppKit
 import CoreText
 import Metal
+import QuartzCore
 import CHarbor
 import HarborKit
 import XCTest
@@ -74,6 +75,40 @@ final class TerminalMetalTests: XCTestCase {
         func pixel(_ x:Int,_ y:Int) -> [UInt8] { Array(data[(y*20+x)*4..<(y*20+x+1)*4]) }
         XCTAssertEqual(pixel(1,1),[255,0,0,255]); XCTAssertEqual(pixel(18,1),[0,255,0,255])
         XCTAssertEqual(pixel(1,18),[0,0,255,255]); XCTAssertEqual(pixel(18,18),[255,255,255,255])
+    }
+    func testLiveSurfaceIsIndependentOfAppKitContentsAndTracksGeometry() throws {
+        let terminal = TerminalView()
+        guard terminal.renderBackend.hasPrefix("Metal") else {
+            if ProcessInfo.processInfo.environment["HARBOR_REQUIRE_METAL"] == "1" { XCTFail("Metal required but unavailable"); return }
+            throw XCTSkip("Metal unavailable")
+        }
+        terminal.frame = CGRect(x:0,y:0,width:400,height:180)
+        terminal.layoutSubtreeIfNeeded()
+        XCTAssertFalse(terminal.layer is CAMetalLayer,"AppKit owns the backing layer's contents")
+        let surface = try XCTUnwrap(terminal.layer?.sublayers?.compactMap { $0 as? CAMetalLayer }.first)
+        XCTAssertEqual(surface.frame,terminal.bounds)
+        terminal.setFrameSize(CGSize(width:640,height:300))
+        XCTAssertEqual(surface.frame,terminal.bounds)
+        XCTAssertTrue(surface.superlayer === terminal.layer)
+    }
+    func testVisibleWindowReportsActualDrawablePresentation() throws {
+        guard ProcessInfo.processInfo.environment["HARBOR_REQUIRE_METAL"] == "1" else {
+            throw XCTSkip("On-screen presentation smoke test is enabled by the explicit benchmark command")
+        }
+        let terminal = TerminalView()
+        guard terminal.renderBackend.hasPrefix("Metal") else { XCTFail("Metal required but unavailable"); return }
+        let application = NSApplication.shared, oldPolicy = NSApplication.shared.activationPolicy()
+        application.setActivationPolicy(.accessory)
+        let window = NSWindow(contentRect:CGRect(x:80,y:80,width:400,height:180),styleMask:[.titled],backing:.buffered,defer:false)
+        window.title = "Harbor GPU presentation check"; window.isReleasedWhenClosed = false
+        terminal.frame = CGRect(x:0,y:0,width:400,height:180); window.contentView = terminal
+        defer { window.orderOut(nil); window.close(); application.setActivationPolicy(oldPolicy) }
+        window.orderFrontRegardless(); terminal.poke(); terminal.needsDisplay = true
+        let deadline = Date(timeIntervalSinceNow:3)
+        while terminal.frameStatistics?.latestPresentation == nil, Date() < deadline {
+            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.01))
+        }
+        XCTAssertNotNil(terminal.frameStatistics?.latestPresentation,"A visible CAMetalLayer must present a drawable: \(terminal.presentationDiagnostics)")
     }
     func testUnchangedBlinkSnapshotIsReusedAndThemeAndSourceInvalidate() throws {
         let vt = try XCTUnwrap(hb_vt_new(4,40,10)); defer { hb_vt_free(vt) }

@@ -211,6 +211,8 @@ final class PerformanceRun {
             report["shareInputToOtherPeerPresentedMs"] = ["samples":sorted.count,"p50":sorted[sorted.count/2],"p95":sorted[min(sorted.count-1,Int(Double(sorted.count)*0.95))],"max":sorted.last!]
             report["shareScope"] = "two real WebSocket peers on this Mac through configured relay; encoded input API to other peer drawable presentation; not a cross-device same-city acceptance"
         }
+        report["terminalDisplay"] = terminal.presentationDiagnostics
+        if let waitingForSubmission { report["waitingForSubmission"] = waitingForSubmission }
         if let error { report["error"] = error }
         func saveAndExit() {
             do { let data = try JSONSerialization.data(withJSONObject:self.report,options:[.prettyPrinted,.sortedKeys]); try data.write(to:self.destination,options:.atomic) }
