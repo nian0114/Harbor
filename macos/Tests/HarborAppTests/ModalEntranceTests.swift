@@ -4,19 +4,18 @@ import XCTest
 @testable import Harbor
 
 final class ModalEntranceTests: XCTestCase {
-    private final class EntryLayer: CALayer {
-        weak var owner: NSView?
-        var installations: [(visible: Bool, opacity: Float, bounds: CGRect)] = []
-        override func add(_ animation: CAAnimation, forKey key: String?) {
-            if key == "harbor-modal-entry" {
-                installations.append((owner?.window?.isVisible == true, opacity, bounds))
-            }
-            super.add(animation, forKey: key)
+    private final class EntryView: NSView {
+        var opacityAtDisplay: [Float] = []
+        override func displayIfNeeded() {
+            opacityAtDisplay.append(layer?.opacity ?? 1)
+            super.displayIfNeeded()
         }
     }
-    private final class EntryView: NSView {
-        override func makeBackingLayer() -> CALayer {
-            let layer = EntryLayer(); layer.owner = self; return layer
+    private final class EntryWindow: ModalWindow {
+        var opacityAtOrdering: [Float] = []
+        override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+            if place != .out { opacityAtOrdering.append(contentView?.layer?.opacity ?? 1) }
+            super.order(place, relativeTo: otherWin)
         }
     }
     private func parent() -> NSWindow {
@@ -27,15 +26,12 @@ final class ModalEntranceTests: XCTestCase {
         return window
     }
     private func sheet(_ content:NSView) -> ModalWindow {
-        let window = ModalWindow(contentRect:NSRect(x:0,y:0,width:520,height:200),
+        let window = EntryWindow(contentRect:NSRect(x:0,y:0,width:520,height:200),
                                  styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false; window.alphaValue = 0; window.contentView = content
         return window
     }
-    func testSheetKeepsContentTransparentUntilItsOnlyEntranceIsReady() throws {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            throw XCTSkip("System Reduce Motion disables scene animation")
-        }
+    func testSheetDisplaysCompleteContentWithoutASeparateEntrance() throws {
         let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
         defer { ViewEntrance.devReduceMotion = previous }
         let parent = self.parent(), content = EntryView(frame:NSRect(x:0,y:0,width:520,height:200))
@@ -47,28 +43,27 @@ final class ModalEntranceTests: XCTestCase {
         window.initialFirstResponder = input
         window.fitToParent(parent) { _ in 360 }
         window.present(in:parent)
-        let layer = try XCTUnwrap(content.layer as? EntryLayer)
+        let layer = try XCTUnwrap(content.layer)
         XCTAssertEqual(window.animationBehavior, .none)
         XCTAssertTrue(window.sheetParent === parent)
         XCTAssertTrue(window.isVisible)
-        XCTAssertEqual(layer.installations.count, 1)
-        XCTAssertEqual(layer.installations.first?.visible, true)
-        XCTAssertEqual(layer.installations.first?.opacity, 0, "Ordering must not reveal the completed modal before its entrance is installed")
-        XCTAssertEqual(layer.installations.first?.bounds.size, NSSize(width:520,height:360))
-        let animation = try XCTUnwrap(layer.animation(forKey:"harbor-modal-entry") as? CAAnimationGroup)
-        XCTAssertEqual(animation.duration, 0.22)
+        XCTAssertTrue(content.opacityAtDisplay.allSatisfy { $0 == 1 })
+        XCTAssertFalse(content.opacityAtDisplay.isEmpty)
+        XCTAssertTrue((window as? EntryWindow)?.opacityAtOrdering.allSatisfy { $0 == 1 } == true)
+        XCTAssertEqual(layer.bounds.size, NSSize(width:ModalLayout.width,height:360))
+        XCTAssertNil(layer.animation(forKey:"harbor-modal-entry"))
         XCTAssertEqual(layer.opacity, 1)
         XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
         let editor = try XCTUnwrap(input.currentEditor() as? NSTextView)
         editor.setSelectedRange(NSRange(location:2,length:4))
         // Refitting, focusing and a duplicate presentation request must keep
-        // this same window/content and must not restart the entrance.
+        // this same window/content and must not introduce an entrance.
         window.present(in:parent)
         for width:CGFloat in [450,1100] {
             parent.setContentSize(NSSize(width:width,height:800))
             window.refit(); content.layoutSubtreeIfNeeded()
         }
-        XCTAssertEqual(layer.installations.count, 1)
+        XCTAssertNil(layer.animation(forKey:"harbor-modal-entry"))
         XCTAssertTrue(window.contentView === content)
         XCTAssertTrue(window.firstResponder === editor)
         XCTAssertEqual(editor.selectedRange(), NSRange(location:2,length:4))
@@ -87,9 +82,8 @@ final class ModalEntranceTests: XCTestCase {
         XCTAssertEqual(window.animationBehavior, .none)
         XCTAssertTrue(window.sheetParent === parent)
         XCTAssertTrue((window.firstResponder as? NSTextView)?.delegate === input)
-        if !ViewEntrance.reduceMotion {
-            XCTAssertNotNil(modal.layer?.animation(forKey:"harbor-modal-entry"))
-        }
+        XCTAssertNil(modal.layer?.animation(forKey:"harbor-modal-entry"))
+        XCTAssertEqual(modal.layer?.opacity, 1)
         modal.dismiss(false)
         XCTAssertNil(modal.layer?.animation(forKey:"harbor-modal-entry"))
         XCTAssertEqual(replies, [false])
@@ -106,10 +100,21 @@ final class ModalEntranceTests: XCTestCase {
         defer { parent.endSheet(hostWindow); ViewEntrance.cancel(in:form); hostWindow.close() }
         hostWindow.present(in:parent)
         XCTAssertEqual(hostWindow.animationBehavior, .none)
-        XCTAssertTrue((hostWindow.firstResponder as? NSTextView)?.delegate === form.initialField)
-        if !ViewEntrance.reduceMotion {
-            XCTAssertNotNil(form.layer?.animation(forKey:"harbor-modal-entry"))
-        }
+        XCTAssertTrue((hostWindow.firstResponder as? NSTextView)?.delegate === form.initialField, "Responder \(String(describing: hostWindow.firstResponder)); editor \(String(describing: form.initialField.currentEditor()))")
+        XCTAssertNil(form.layer?.animation(forKey:"harbor-modal-entry"))
+        XCTAssertEqual(form.layer?.opacity, 1)
+    }
+    func testStandaloneWindowIsOpaqueBeforeItIsOrdered() throws {
+        _ = NSApplication.shared
+        let content = EntryView(frame: NSRect(x: 0, y: 0, width: 520, height: 240))
+        content.wantsLayer = true; content.layer?.opacity = 0
+        let window = try XCTUnwrap(sheet(content) as? EntryWindow)
+        defer { window.close() }
+        window.present(in: nil)
+        XCTAssertFalse(window.opacityAtOrdering.isEmpty)
+        XCTAssertTrue(window.opacityAtOrdering.allSatisfy { $0 == 1 })
+        XCTAssertTrue(content.opacityAtDisplay.allSatisfy { $0 == 1 })
+        XCTAssertNil(content.layer?.animation(forKey: "harbor-modal-entry"))
     }
     func testReducedMotionSkipsBothNativeAndContentEntrance() throws {
         let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
@@ -122,8 +127,7 @@ final class ModalEntranceTests: XCTestCase {
         XCTAssertEqual(window.animationBehavior, .none)
         XCTAssertTrue(window.sheetParent === parent)
         XCTAssertTrue(window.isVisible)
-        let layer = try XCTUnwrap(content.layer as? EntryLayer)
-        XCTAssertTrue(layer.installations.isEmpty)
+        let layer = try XCTUnwrap(content.layer)
         XCTAssertNil(layer.animation(forKey:"harbor-modal-entry"))
         XCTAssertEqual(layer.opacity, 1)
         XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
