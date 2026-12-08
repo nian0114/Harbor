@@ -811,9 +811,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             let page = onboarding
             page?.connected { [weak self,weak page] in
                 guard let self, self.onboarding === page, !self.dead, self.connected else { return }
-                let previous = self.stageView.flatMap { ViewEntrance.snapshot(of:$0,in:self.view) }
                 self.stageView?.isHidden = true; self.desktopView?.isHidden = false
-                ViewEntrance.fadePrevious(previous,in:self.view)
                 self.view.window?.makeFirstResponder(self.canvas)
             }
             refreshCapabilities()
@@ -1816,7 +1814,7 @@ extension DesktopTab {
         window.onReturn = { [weak self] in self?.restoreFromPopout() }
         window.onEnterFullscreen = { [weak self] in
             guard let self,self.popoutWindow != nil else { return }
-            ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,key:"harbor-remote-fullscreen")
+            ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,fromOpacity:1,key:"harbor-remote-fullscreen")
             if let floating = self.floatingToolbar { ViewEntrance.show(floating,duration:0.28,offset:-12,delay:0.04,key:"harbor-remote-bar") }
         }
         refreshRemoteControls()

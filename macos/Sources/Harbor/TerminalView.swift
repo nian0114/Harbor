@@ -46,6 +46,7 @@ final class TerminalView: NSView, NSTextInputClient {
     var lineHeight = TerminalPreferences.defaultLineHeight { didSet { rebuildFont(); fitNotify() } }
     var cursorStyle = 1 { didSet { needsDisplay = true } }
     var theme = TermTheme.for("harbor") { didSet {
+        updateSurfaceBackground()
         invalidateLayout(); needsDisplay = true; onThemeChange?()
         NotificationCenter.default.post(name: Self.nTheme, object: self) } }
     /// 主题变更回调（FindBar 重取色用；linux 走 CSS var 自动更新）。
@@ -170,6 +171,7 @@ final class TerminalView: NSView, NSTextInputClient {
             surface.name = "harbor.terminal.metal"; metalSurface = surface
             layer?.addSublayer(surface)
         }
+        updateSurfaceBackground()
         rebuildFont()
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
@@ -325,6 +327,12 @@ final class TerminalView: NSView, NSTextInputClient {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if metalSurface.superlayer !== layer { layer.addSublayer(metalSurface) }
         metalSurface.frame = bounds
+        CATransaction.commit()
+    }
+    private func updateSurfaceBackground() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.backgroundColor = theme.bg.color.cgColor
+        metalSurface?.backgroundColor = theme.bg.color.cgColor
         CATransaction.commit()
     }
     var presentationDiagnostics: [String: Any] {

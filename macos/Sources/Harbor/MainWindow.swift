@@ -170,19 +170,15 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             case .quick(let target): self.openSSH(hostId: nil, quickTarget: target, title: target)
             }
         }
-        let previous=contentCard.flatMap { ViewEntrance.snapshot(of:$0,in:content) }
         tabs.append(tab); strip.tabs = tabs; select(tabs.count - 1)
-        ViewEntrance.fadePrevious(previous,in:content)
     }
     private func installSessionTab(_ tab: TermTab) {
-        let previous = tabs.indices.contains(selTab) && tabs[selTab] is NewTab ? contentCard.flatMap { ViewEntrance.snapshot(of:$0,in:content) } : nil
         if tabs.indices.contains(selTab), let old = tabs[selTab] as? NewTab {
             tab.adoptEmptyTabIdentity(old.id)
             tabs[selTab] = tab
         } else { tabs.append(tab); selTab = tabs.count - 1 }
         tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs; select(selTab)
-        ViewEntrance.fadePrevious(previous,in:content)
     }
     func appendTransferredTab(_ tab:WsTab) {
         tabs.append(tab); tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
@@ -225,7 +221,6 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     func select(_ i: Int) {
         guard i >= 0 && i < tabs.count else { return }
-        let changing = contentCard !== tabs[i].view
         // Every route (mouse, shortcut, notification and dev action) uses this
         // cleanup. Do not rely on an outside mouse click to dismiss overlays.
         Palette.close(in: self, restoreFocus: false)
@@ -238,18 +233,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         selTab = i
         strip.selected = i
-        ViewEntrance.removePrevious(in:content)
-        if let contentCard { ViewEntrance.cancel(in:contentCard) }
-        contentCard?.removeFromSuperview()
         let card = tabs[i].view
-        card.frame = content.bounds
-        card.autoresizingMask = [.width, .height]
-        content.addSubview(card)
+        TabSurfacePresentation.show(card,previous:contentCard,in:content,retaining:tabs.map(\.view))
         contentCard = card
-        if changing {
-            if let tab = tabs[i] as? NewTab { tab.page.animateEntrance() }
-            else { ViewEntrance.show(card,duration:0.22,offset:4,key:"harbor-tab-scene") }
-        }
         restoreFocusToTab()
         tabFocus = tabFocus.filter { key, _ in tabs.contains { $0.id == key } }
         // 切到该 tab → 清 watch 角标（对齐 linux refresh_active 清 dot）

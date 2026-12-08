@@ -159,19 +159,13 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         }
         if case .saved(let id) = intent { connectSaved(id) } else { onConnect?(intent) }
     }
-    func animateEntrance() {
-        ViewEntrance.show(self, duration: 0.3, offset: 6, key: "harbor-newtab-entry")
-    }
     func clearSearch() {
         search.stringValue = ""; reload(); window?.makeFirstResponder(search)
-        animateEntrance()
     }
     func controlTextDidChange(_ notification: Notification) {
         guard notification.object as? NSTextField === search else { return }
         reload()
-        // Replay presentation without replacing the live field/editor, so
-        // selection and IME composition survive the prototype's query motion.
-        animateEntrance()
+        // Keep the live editor and the page opaque while filtering results.
     }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) { clearSearch(); return true }
