@@ -55,7 +55,7 @@ def main():
                  if flag != '-pthread' and 'libharbor-core' not in flag]
         command = ['swift', 'test', '--disable-sandbox', '--package-path', str(ROOT / 'macos'),
                    '--scratch-path', str(ROOT / '.cache/macos-renderer-tests'),
-                   '--filter', 'TerminalMetalTests|TerminalFrameStatisticsTests']
+                   '--filter', 'TerminalMetalTests|TerminalGlyphRasterizerTests|TerminalFrameStatisticsTests']
         for flag in [str(core), *flags]: command += ['-Xlinker', flag]
         with tempfile.TemporaryDirectory(prefix='harbor-gpu-check-') as data:
             env = dict(os.environ, HARBOR_DATA_DIR=data, HARBOR_DEK_FILE='1', HARBOR_REQUIRE_METAL='1')
