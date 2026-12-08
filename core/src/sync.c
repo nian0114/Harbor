@@ -1054,6 +1054,9 @@ hb_err hb_sync_scope_set(hb_sync *s, const char *scope, bool on)
     if (!scope_valid(scope))
         return HB_ERR_INVALID;
     was = hb_sync_scope_get(s, scope);
+    /* Seal pending opted-in edits before disabling capture. Otherwise a dirty
+     * row deleted while disabled could become a cloud tombstone on re-enable. */
+    if(was && !on) { e=hb__vault_activity_prepare(s->v);if(e!=HB_OK)return e; }
     snprintf(key, sizeof key, "sync.scope.%s", scope);
     e = hb__vault_meta_set(s->v, key, on ? "1" : "0");
     if (e != HB_OK)
