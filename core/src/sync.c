@@ -886,7 +886,7 @@ static bool scope_valid(const char *scope)
 static bool is_device_local(const char *type, const char *f)
 {
     if (!strcmp(type, "host"))
-        return !strcmp(f, "identity_file") || !strcmp(f, "last_connected");
+        return !strcmp(f, "identity_file") || !strcmp(f,"certificate_file") || !strcmp(f, "last_connected");
     if (!strcmp(type, "forward"))
         return !strcmp(f, "enabled");
     if (!strcmp(type, "settings"))

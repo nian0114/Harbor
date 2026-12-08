@@ -105,6 +105,7 @@ final class ConnCtl {
         hop.label = hb_obj_get_str(h, "name")
         let auth = hb_obj_get_str(h, "auth").str
         let kid = hb_obj_get_str(h, "key_id").str
+        hop.certificate_file=hb_obj_get_str(h,"certificate_file")
         hop.auth = HB_SSH_AUTH_AUTO
         switch auth {
         case "ask":
@@ -112,7 +113,8 @@ final class ConnCtl {
         case "password":
             hop.auth = HB_SSH_AUTH_PASSWORD
             hop.password = isTarget && quickHost != nil ? nil : sec(v.secretC(hid, "password"))
-        case "key":
+        case "key", "cert":
+            if auth == "cert",kid.isEmpty,hb_obj_get_str(h,"certificate_file").str.isEmpty { let empty=strdup("")!;allocs.append(empty);hop.certificate=UnsafePointer(empty) }
             hop.auth = HB_SSH_AUTH_KEY
             if kid.isEmpty {
                 hop.identity_file = hb_obj_get_str(h, "identity_file")
@@ -120,6 +122,10 @@ final class ConnCtl {
             } else {
                 hop.privkey = sec(v.secretC(kid, "private"))
                 hop.passphrase = sec(v.secretC(kid, "passphrase"))
+                if auth == "cert",let key=v.get(kid) {
+                    let line=hb_obj_get_str(key,"certificate").str
+                    let copy=strdup(line)!;allocs.append(copy);hop.certificate=UnsafePointer(copy);hb_obj_free(key)
+                }
             }
         case "agent": hop.auth = HB_SSH_AUTH_AGENT
         case "none":  hop.auth = HB_SSH_AUTH_NONE
@@ -155,6 +161,7 @@ final class ConnCtl {
             hb_obj_set_str(object,"proto","ssh"); hb_obj_set_str(object,"auth",host.auth)
             hb_obj_set_str(object,"key_id",host.keyId)
             hb_obj_set_str(object,"identity_file",host.identityFile)
+            hb_obj_set_str(object,"certificate_file",host.certificateFile)
             hb_obj_set_int(object,"keepalive",Int64(host.keepalive))
             let jumps = host.jumps.map { strdup($0) }
             hb_obj_set_strv(object,"jump",jumps.map { UnsafePointer($0) },jumps.count)
@@ -294,7 +301,7 @@ final class ConnCtl {
             guard let hh else { continue }
             let auth = hb_obj_get_str(hh, "auth").str
             let kid = hb_obj_get_str(hh, "key_id").str
-            if auth == "key", !kid.isEmpty, let k = v.get(kid) {
+            if ["key","cert"].contains(auth), !kid.isEmpty, let k = v.get(kid) {
                 if hb_obj_get_bool(k, "confirm", false) {
                     out.append("\(hb_obj_get_str(k, "name").str) → "
                         + "\(hb_obj_get_str(hh, "user").str)@\(hb_obj_get_str(hh, "name").str)")

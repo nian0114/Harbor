@@ -230,6 +230,7 @@ hb_err hb_hosts_import_sshcfg(hb_vault *v, const hb_sshcfg *c,
             if (!o) { e = HB_ERR_NOMEM; goto out; }
             if (h->identity_file)
                 hb_obj_set_str(o, "identity_file", h->identity_file);
+            if(h->certificate_file) { hb_obj_set_str(o,"certificate_file",h->certificate_file);hb_obj_set_str(o,"auth","cert"); }
             if (h->keepalive > 0)
                 hb_obj_set_int(o, "keepalive", h->keepalive);
             e = hb_vault_put(v, o);

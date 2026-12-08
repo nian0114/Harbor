@@ -44,6 +44,16 @@ hb_err hb_key_inspect(const unsigned char *data, size_t len,
 hb_err hb_key_inspect_file(const char *path, const char *passphrase,
                            hb_key_info *out);
 
+/* Validates a matching OpenSSH USER certificate (including CA signature and
+ * validity at unix_seconds). Does not grant trust in the CA or principals. */
+typedef struct {
+    char *public_line,*principals,*key_id,*ca_fingerprint;
+    uint64_t serial,valid_after,valid_before;
+} hb_key_certificate;
+hb_err hb_key_certificate_inspect(const char *line,const char *expected_public_line,
+                                   uint64_t unix_seconds,hb_key_certificate *out);
+void hb_key_certificate_clear(hb_key_certificate *info);
+
 #ifdef __cplusplus
 }
 #endif

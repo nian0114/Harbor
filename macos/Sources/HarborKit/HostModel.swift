@@ -19,6 +19,7 @@ public struct HostRec {
     public var auth = "auto"
     public var keyId = ""
     public var identityFile = ""
+    public var certificateFile = ""
     public var jumps: [String] = []
     public var keepalive = -1     // -1=默认30 0=关
     public var snippetId = ""

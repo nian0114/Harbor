@@ -11,7 +11,7 @@
  *   之前的行归入当前块；之后的块独立，其后外层行也归最新块 —— 与 ssh 的
  *   文本拼接一致）。相对路径相对 base_dir；无匹配静默；最深 16 层。
  * - Match 块整体跳过（至下个 Host/Match），每个 Match 行一条警告。
- * - ProxyCommand / *Forward / CertificateFile 警告并忽略；其它未知关键字
+ * - ProxyCommand / *Forward 警告并忽略；其它未知关键字
  *   静默忽略。Port / ServerAliveInterval 非法值警告（该关键字视为已取到）。
  */
 
@@ -33,7 +33,7 @@
 #define MAX_INCLUDE_DEPTH 16
 
 typedef enum {
-    KN_HOSTNAME, KN_USER, KN_PORT, KN_IDFILE, KN_PJUMP, KN_KALIVE,
+    KN_HOSTNAME, KN_USER, KN_PORT, KN_IDFILE, KN_CERTFILE, KN_PJUMP, KN_KALIVE,
 } kn_t;
 
 typedef struct {
@@ -309,6 +309,7 @@ static int kw_id(const char *k)   /* 返回枚举或 -1；大小写不敏感 */
         { "user",                KN_USER },
         { "port",                KN_PORT },
         { "identityfile",        KN_IDFILE },
+        { "certificatefile",     KN_CERTFILE },
         { "proxyjump",           KN_PJUMP },
         { "serveraliveinterval", KN_KALIVE },
     };
@@ -413,8 +414,7 @@ static hb_err parse_text(parser *p, const char *path, const char *text)
             } else if (!strcasecmp(key, "proxycommand") ||
                        !strcasecmp(key, "localforward") ||
                        !strcasecmp(key, "remoteforward") ||
-                       !strcasecmp(key, "dynamicforward") ||
-                       !strcasecmp(key, "certificatefile")) {
+                       !strcasecmp(key, "dynamicforward")) {
                 warnf(p, path, lineno, HB_TR("%s 暂不支持，已忽略"), key);
             }
             /* 其它未知关键字静默忽略 */
@@ -631,8 +631,9 @@ static void resolve_one(parser *p, hb_sshcfg_host *h)
 {
     const char *a = h->alias;
     int have_host = 0, have_user = 0, have_port = 0, have_idf = 0,
-        have_pj = 0, have_ka = 0;
+        have_pj = 0, have_ka = 0, have_cert = 0;
     char *raw_idf = NULL, *idf_file = NULL;
+    char *raw_cert=NULL,*cert_file=NULL;int cert_line=0;
     int idf_line = 0;
     size_t bi, ei;
 
@@ -667,6 +668,9 @@ static void resolve_one(parser *p, hb_sshcfg_host *h)
                     idf_file = e->file; idf_line = e->line;
                 }
                 break;
+            case KN_CERTFILE:
+                if(!have_cert){have_cert=1;raw_cert=tilde_expand(p,e->val,e->file,e->line);cert_file=e->file;cert_line=e->line;}
+                break;
             case KN_PJUMP:
                 if (!have_pj) { have_pj = 1; h->proxy_jump = pj_split(e->val); }
                 break;
@@ -687,6 +691,7 @@ static void resolve_one(parser *p, hb_sshcfg_host *h)
     }
     if (!h->hostname)
         h->hostname = xstrdup(a);
+    if(raw_cert){h->certificate_file=expand_tokens(p,raw_cert,h->hostname,h->user,cert_file,cert_line);free(raw_cert);}
     if (raw_idf) {
         h->identity_file = expand_tokens(p, raw_idf, h->hostname, h->user,
                                          idf_file, idf_line);
@@ -789,7 +794,7 @@ void hb_sshcfg_free(hb_sshcfg *c)
     for (i = 0; i < c->n; i++) {
         hb_sshcfg_host *h = &c->hosts[i];
         free(h->alias); free(h->hostname); free(h->user);
-        free(h->identity_file); free(h->source);
+        free(h->identity_file);free(h->certificate_file); free(h->source);
         strv_free(h->proxy_jump);
     }
     free(c->hosts);

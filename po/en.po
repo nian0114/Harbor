@@ -8049,3 +8049,36 @@ msgstr "Connection logs (E2EE, off by default)"
 
 msgid "历史与日志须单独开启同步；开启后上传已有记录。开启期间的手动删除会同步到其他设备，关闭后只影响本机；重新开启可能恢复云端记录。日志保留期清理仅影响本机。"
 msgstr "History and logs require separate opt-in; existing records are uploaded when enabled. Manual deletions propagate while enabled. When disabled, deletions are local; enabling again may restore cloud records. Log retention cleanup is local only."
+
+msgid "SSH 证书认证"
+msgstr "SSH certificate authentication"
+
+msgid "无法读取 SSH 证书文件"
+msgstr "Could not read SSH certificate file"
+
+msgid "证书无效、已过期、尚未生效，或没有匹配的私钥；请先导入对应私钥。"
+msgstr "The certificate is invalid, expired, not yet valid, or has no matching private key. Import its private key first."
+
+msgid "导入 SSH 用户证书"
+msgstr "Import SSH user certificate"
+
+msgid "匹配的密钥"
+msgstr "Matching key"
+
+msgid "授权主体"
+msgstr "Principals"
+
+msgid "由服务器决定"
+msgstr "Determined by server"
+
+msgid "有效期至"
+msgstr "Valid until"
+
+msgid "本机验证证书签名、有效期和密钥匹配；CA 信任及账号授权由 SSH 服务器决定。在主机认证方式中选择 SSH 证书认证。"
+msgstr "This Mac checks the signature, validity and matching key. The SSH server decides CA trust and account authorization. Choose SSH certificate authentication in the host settings."
+
+msgid "无法保存 SSH 证书，请重试"
+msgstr "Could not save SSH certificate. Try again."
+
+msgid "请选择带有效用户证书的密钥"
+msgstr "Choose a key with a valid user certificate"

@@ -518,6 +518,15 @@ static void test_json_roundtrip(void)
     rm_tmp();
 }
 
+static void certificate_file_config(void)
+{
+    hb_sshcfg cfg={0};
+    CHECK_EQ_INT(hb_sshcfg_parse_string("Host cert\n HostName example.com\n User alice\n IdentityFile /tmp/id\n CertificateFile /tmp/id-cert.pub\n","/tmp",&cfg),HB_OK);
+    CHECK_EQ_INT(cfg.n,1);CHECK_EQ_INT(cfg.nwarn,0);
+    if(cfg.n)CHECK(cfg.hosts[0].certificate_file && !strcmp(cfg.hosts[0].certificate_file,"/tmp/id-cert.pub"));
+    hb_sshcfg_free(&cfg);
+}
+
 int main(void)
 {
     test_parse_basic();

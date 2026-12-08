@@ -31,7 +31,7 @@ final class QuickSSHHostStore {
             store.reload()
             guard var current = store.hosts.first(where: { $0.id == host.id }),
                   Self.sameTarget(current, host) else { return .failure(.host) }
-            current.user = host.user; current.auth = host.auth; current.keyId = host.keyId; current.identityFile = host.identityFile
+            current.user = host.user; current.auth = host.auth; current.keyId = host.keyId; current.identityFile = host.identityFile;current.certificateFile=host.certificateFile
             current.domain = host.domain
             host = current
         }
