@@ -333,6 +333,52 @@ static void sec_put_u32(uint8_t **w, uint32_t v)
 
 /* ------------------------------- open/close ------------------------------- */
 
+hb_err hb_vault_verify_key(const char *path, const uint8_t dek[32])
+{
+    hb_vault v = {0};
+    sqlite3_stmt *st = NULL;
+    hb_err e = HB_ERR_DB;
+    int step;
+    if (!path || !dek) return HB_ERR_INVALID;
+    if (hb_core_init() != 0) return HB_ERR_CRYPTO;
+    v.dek = sodium_malloc(32);
+    if (!v.dek) return HB_ERR_NOMEM;
+    memcpy(v.dek, dek, 32);
+    if (sqlite3_open_v2(path, &v.db, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, NULL) != SQLITE_OK)
+        goto done;
+    sqlite3_busy_timeout(v.db, 5000);
+    if (sqlite3_exec(v.db, "BEGIN", NULL, NULL, NULL) != SQLITE_OK) goto done;
+    /* Conflicts were added in schema v2; older file-key vaults have none. */
+    if (sqlite3_prepare_v2(v.db,
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_conflicts'",
+            -1, &st, NULL) != SQLITE_OK) goto done;
+    step = sqlite3_step(st);
+    if (step != SQLITE_ROW && step != SQLITE_DONE) goto done;
+    const char *sql = step == SQLITE_ROW
+        ? "SELECT id,type,secret FROM objects WHERE secret IS NOT NULL UNION ALL "
+          "SELECT id,type,secret FROM sync_conflicts WHERE secret IS NOT NULL"
+        : "SELECT id,type,secret FROM objects WHERE secret IS NOT NULL";
+    sqlite3_finalize(st); st = NULL;
+    if (sqlite3_prepare_v2(v.db, sql, -1, &st, NULL) != SQLITE_OK) goto done;
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
+        const char *id = (const char *)sqlite3_column_text(st, 0);
+        const char *type = (const char *)sqlite3_column_text(st, 1);
+        uint8_t *plain = NULL;
+        size_t plain_len = 0;
+        if (!id || !type) { e = HB_ERR_CRYPTO; goto done; }
+        e = hb__vault_secret_decrypt(&v, id, type, sqlite3_column_blob(st, 2),
+                (size_t)sqlite3_column_bytes(st, 2), &plain, &plain_len);
+        sodium_free(plain);
+        if (e != HB_OK) goto done;
+    }
+    e = step == SQLITE_DONE ? HB_OK : HB_ERR_DB;
+done:
+    sqlite3_finalize(st);
+    if (v.db) sqlite3_close(v.db);
+    sodium_free(v.dek);
+    return e;
+}
+
 static hb_err vault_migrate(hb_vault *v)
 {
     int ver = 0;

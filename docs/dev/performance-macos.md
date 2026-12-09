@@ -40,7 +40,7 @@ python3 scripts/benchmark-macos.py --vt-only
 
 优化前 M5 arm64 Release 单轮解析器基线：混合短行 51.489 MiB/s，ASCII 日志行 58.532 MiB/s。O3/LTO 集成后单轮为 54.903 / 65.682 MiB/s，仍低于 100 MB/s；这是单轮基线，稳定数据以多次采集的 JSON 为准。达到吞吐目标仍需继续优化原生解析/PTY 链路并验证实际绘制，不能只添加 Metal 后勾选 G2。
 
-安全相关变化独立于性能验收：普通/Release 不再明文落盘 DEK 或同步密钥；支持 Secure Enclave 的 Mac 使用设备本地、不可导出的 P-256 私钥以 ECIES 包装 DEK，Keychain 仅保存包装后的 DEK。原 32 字节 Keychain DEK 和旧 vault.key 在包装、解密验证、写入及读回验证后迁移；失败保留原数据，已包装的密钥无法解包时不得回退或新建 DEK。无 Secure Enclave 的设备继续使用 ThisDeviceOnly Keychain，DEBUG 文件密钥模式仍仅供隔离测试。同步与共享要求 TLS 1.3 + 系统信任 + 持久 SPKI TOFU pin。硬件包装的实际设备授权与恢复验收需在支持的 Mac 上执行；单元测试覆盖包装迁移和失败保护。Developer ID 正式签名、Hardened Runtime 和公证按当前任务约定暂缓。
+安全相关变化独立于性能验收：普通/Release 不明文落盘 DEK 或同步密钥，按新版 FR-02 使用设备本地、不同步 iCloud 的普通 Keychain，不再创建 Secure Enclave 私钥或强制硬件包装。已有普通 32 字节 Keychain DEK 原位读取及验证，不重写；旧 vault.key / HBSE1 包装密钥经原数据库密文认证、独立 Keychain 目标写入及读回验证后迁移；失败保留来源，不替换 DEK。旧硬件信封仅保留解包兼容路径，实际硬件解包仍依赖原设备和授权；新建及普通密钥启动不需要硬件能力。DEBUG 文件密钥模式仍仅供隔离测试。同步与共享要求 TLS 1.3 + 系统信任 + 持久 SPKI TOFU pin。Developer ID 正式签名、Hardened Runtime 和公证按当前任务约定暂缓。
 
 桌面回归曾确认 BGRX 纹理测试通过，但 1× 字形与 CPU 的行像素误差约 17/255，超过原有 12/255 阈值。原因是图集丢失小数基线与字距位置；修复保留上述设备像素相位，验收阈值保持不变。增加不依赖 Metal 的掩码合成对照，覆盖 1×/2×、小数字距和 X/Y 缩放；该测试与 GPU 使用同一光栅器，工具会话也能验证此回归。M5 桌面重跑已通过字形和 BGRX 纹理像素回归；可见窗口的实际 drawable 呈现仍需独立验收。
 

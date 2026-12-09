@@ -1,16 +1,20 @@
 # 新密钥的原子保存
 
-macOS 本地 Vault DEK 与同步 VK/token 存在按数据目录隔离的 Keychain 条目中。普通运行及 Release 不再创建未加密的 `vault.key` / `sync.key` 回退文件。旧文件只有在写入 Keychain 并读回核对相同字节后才移除；写入拒绝、读回失败、内容冲突或删除失败均保留旧副本并报告错误，不重建保险库密钥。Keychain 更新使用原子更新，不先删除已有条目。同步登录后的持久化失败保留本次内存会话并明确提示无法跨重启保留登录。
+macOS 本地 Vault DEK 与同步 VK/token 存在按数据目录隔离的 Keychain 条目中。普通运行及 Release 不再创建未加密的 `vault.key` / `sync.key` 回退文件。本地 DEK 的旧文件只有在写入 Keychain、读回核对相同字节并验证原数据库密文后才移除；写入拒绝、读回失败或内容冲突时保留旧副本并报告错误，不重建保险库密钥。同步旧文件仍按相同字节读回验证后移除。已验证目标的 DEK 清理旧副本失败时保留旧副本，不阻塞正常启动。Keychain 更新使用原子更新，不先删除已有条目。同步登录后的持久化失败保留本次内存会话并明确提示无法跨重启保留登录。
 
 仅 DEBUG 且显式 `HARBOR_DEK_FILE=1` 的隔离开发/测试目录保留文件 DEK；该模式不适用于发布包。证书公钥 pin 也存于本机 Keychain，与同步保险库和账号密码分开管理。
 
-Secure Enclave 包装/解包失败保留原始 Keychain OSStatus，启动错误按系统状态区分授权交互、签名权限、设备私钥缺失及服务不可用，另行区分旧密钥冲突和读回验证失败。只有实际存在旧密钥文件时才提示该文件被保留；错误信息不包含密钥字节或任意 NSError 查询载荷。错误详情用于恢复诊断，不绕过授权、不自动替换现有保险库密钥。
+macOS 默认仅使用普通、设备本地且不同步 iCloud 的 Keychain，不创建 Secure Enclave 私钥或新硬件包装，不要求额外的本地主密码或生物绑定。旧 HBSE1 信封的解包失败保留原始 Keychain OSStatus；启动错误按系统状态区分授权交互、签名权限、旧设备私钥缺失及服务不可用，另行区分旧密钥冲突、读回验证失败和原数据库认证失败。只有实际存在旧密钥文件时才提示该文件被保留；错误信息不包含密钥字节或任意 NSError 查询载荷。错误详情用于恢复诊断，不绕过授权、不自动替换现有保险库密钥。
 
 本地 ad-hoc macOS 包使用 `macos/Harbor.entitlements` 声明 `com.apple.application-identifier=dev.harbor.Harbor`。此模式不声明需要 provisioning 授权的显式 `keychain-access-groups`，不声明其他应用的访问组。构建和打包重签统一经过 `scripts/sign-macos-app.sh`，不能以不带 entitlements 的重签覆盖。仅有该应用标识并不足以确认具备设备密钥访问权限；签名和原生进程启动验证不能代替用户 GUI 环境中的实际密钥访问验收。
 
 Vault 密钥访问的原生步骤仅记录固定步骤名和 OSStatus。启动失败提示显示对应失败步骤，并在数据目录写入 `vault-key-diagnostic.json`（0600）：时间、进程号、成功/失败状态、步骤及状态码，以及当前应用签名的哈希、团队标识和 Harbor 应用标识是否匹配。不记录密钥、密文、查询参数、账号或任意错误载荷；后续密钥读取成功会将状态更新为 ready。这份诊断不参与密钥选择，不改变查询、授权或迁移策略。
 
-仅本地 ad-hoc DEBUG 包在确认签名有效、应用标识匹配、无旧文件，且原生调用严格为“原 Keychain 读取成功 → 未找到设备私钥 → 访问控制创建成功 → 设备私钥创建缺少授权（-34018）”时，可显示“暂缓迁移并继续”。只有用户选择后才再次读取原 Keychain；读回必须成功且恰为 32 字节，整个恢复路径不写 Keychain 或密钥文件。该选择仅本次启动有效，状态记录为 `ready` 并额外带 `enclave_migration=deferred`。Release 不编译此恢复路径；已包装、缺失、格式异常或读取被拒的密钥均不适用。
+`VaultDEKStore` 使用原 service `dev.harbor.Harbor.vault`；新 Keychain account 为原 `vault-dek:<数据目录绝对路径>` 加 `:keychain-v1` 后缀。原 account 支持 32 字节原 DEK 或 `HBSE1\0` + ECIES 密文；已有普通 32 字节条目原位读取及验证，不重写、不申请新条目授权；新建 DEK、旧文件及硬件信封迁移才写入新目标。旧设备私钥的 tag 与解密算法保持兼容。目标 account 不存在时才读取旧来源或文件，已有数据库但所有来源缺失时拒绝生成新密钥。Keychain 拒绝访问不得当作不存在，也不自动回退为文件密钥。
+
+迁移先验证候选 DEK 能解密原数据库，再写入独立目标条目并读回比对，再次认证原数据库后才清理旧文件与 Keychain 条目；旧信封条目确认删除成功后，才可删除其设备私钥。失败时独立目标设计保留原来源；旧条目清理失败时，已验证目标仍可供下次启动直接读取，不再强制进行硬件操作。原“暂缓迁移并继续”开发版路径已移除，DEBUG 与 Release 使用相同基础存储策略。
+
+`hb_vault_verify_key(path, dek)` 只读打开现有 SQLite，在同一读事务中认证全部非 NULL secret，包括 tombstone 和 `sync_conflicts`。明文仅短暂存在于 core 锁定内存并立即清零释放，不返回给调用方；不创建数据库、不迁移 schema、不修改业务数据。错误密钥或密文损坏返回 `HB_ERR_CRYPTO`，读取/结构错误返回 `HB_ERR_DB`。没有任何 secret 的库无密文可供认证，仅能确认数据库结构可读取及密钥来源有效。旧 schema 没有 conflict 表时仍可验证对象密文。
 
 `hb_vault_create_key(vault, key, private_text, passphrase)` 用于保存已经由密钥解析器或生成器产生的新密钥。`key` 必须是新 ID 的 `key` 对象，`private_text` 必须非空；`passphrase` 为 NULL 或空字符串时不缓存口令。
 
