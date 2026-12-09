@@ -1192,7 +1192,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         roPill.isHidden = !viewOnly
     }
     @objc private func fitToggle(_ s: NSMenuItem) {
-        origSize = s.state != .on    // 勾选=适应窗口
+        origSize = s.state == .on    // 当前勾选为适应窗口，点击后切换为原始大小
         s.state = origSize ? .off : .on
         canvas.orig = origSize
         layoutCanvas()
