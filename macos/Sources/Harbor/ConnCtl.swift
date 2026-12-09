@@ -62,6 +62,7 @@ final class ConnCtl {
     private var retryCount = 0
     private var stopped = false
     private var reuseVt: OpaquePointer?
+    private var terminalRows: Int32 = 24, terminalCols: Int32 = 80
     private var connectionLog: ConnectionLog?
 
     // 待“记住”的凭据
@@ -223,6 +224,7 @@ final class ConnCtl {
     }
     func start(rows: Int32, cols: Int32) {
         guard !stopped,usernameModal == nil else { return }
+        terminalRows = max(1, rows); terminalCols = max(1, cols)
         attempt = UUID()
         missingJump = nil
         hname = quickTarget ?? ""
@@ -794,9 +796,12 @@ final class ConnCtl {
         reconnectPending = false
         reconnectTimer?.invalidate()
         guard !stopped else { return }
+        if let vt = sess?.vt ?? reuseVt {
+            hb_vt_size(vt, &terminalRows, &terminalCols)
+        }
         if let s = sess, let vt = s.stealVt() { reuseVt = vt }
         if let s = sess { s.free_(); sess = nil }
-        start(rows: 24, cols: 80)
+        start(rows: terminalRows, cols: terminalCols)
     }
 
     /// 摘走当前 Session 所有权（调用方负责 free_）——desktop tab 的
