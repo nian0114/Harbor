@@ -1410,20 +1410,26 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         rowIcons[k] = i
         return i
     }
-    /// 文本列复用 cell：列 id 各自进池，重取后只更新文本/颜色/字体
+    /// 文本列复用 cell：列 id 各自进池，重取后只更新文本和 tooltip
     /// （原每格新建 NSTextField，debug 下 reload 重排是行渲染热点）。
     private func textCell(_ t: NSTableView,
                           _ id: NSUserInterfaceItemIdentifier,
                           _ s: String, dim: Bool,
                           mono: Bool = false) -> SftpFileCell {
-        let cell = (t.makeView(withIdentifier: id, owner: self) as? SftpFileCell) ?? SftpFileCell()
-        cell.identifier = id
+        let cell: SftpFileCell
+        if let reused = t.makeView(withIdentifier: id, owner: self) as? SftpFileCell {
+            cell = reused
+        } else {
+            cell = SftpFileCell()
+            cell.identifier = id
+            // Each column has a separate reuse pool; its typography and color
+            // never change as rows scroll into view.
+            cell.l.hbText = dim ? "text2" : "inherit"
+            cell.l.font = mono ? .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+                               : .systemFont(ofSize: 12.5)
+        }
         cell.l.stringValue = s
-        cell.l.hbText = dim ? "text2" : "inherit"
-        cell.l.font = mono ? .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-                           : .systemFont(ofSize: 12.5)
         cell.toolTip = s
-        cell.needsLayout = true
         return cell
     }
     func numberOfRows(in t: NSTableView) -> Int { shown.count }
@@ -2016,7 +2022,13 @@ private final class SftpRowView: NSTableRowView {
     override func mouseExited(with e: NSEvent) {
         hovered = false; needsDisplay = true
     }
-    override var isSelected: Bool { didSet { hbForegroundScope = isSelected ? "text" : nil; needsDisplay = true } }
+    override var isSelected: Bool {
+        didSet {
+            guard isSelected != oldValue else { return }
+            hbForegroundScope = isSelected ? "text" : nil
+            needsDisplay = true
+        }
+    }
     override func drawBackground(in dirtyRect: NSRect) {
         let c: Theme.RGBA?
         if isSelected {
@@ -2128,16 +2140,22 @@ final class SftpFilesScroll: NSScrollView {
         sizingColumns = true
         defer { sizingColumns = false }
         let metadata = table.tableColumns.dropFirst().reduce(CGFloat.zero) { $0 + $1.width }
-        name.width = max(name.minWidth, contentView.bounds.width - metadata)
-        table.setFrameSize(NSSize(width: name.width + metadata, height: table.frame.height))
+        let nameWidth = max(name.minWidth, contentView.bounds.width - metadata)
+        if name.width != nameWidth { name.width = nameWidth }
+        let size = NSSize(width: name.width + metadata, height: table.frame.height)
+        if table.frame.size != size { table.setFrameSize(size) }
         reflectScrolledClipView(contentView)
     }
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         guard clipView === contentView, let table = documentView as? SftpTable,
               let header = table.headerView, let clip = header.superview as? NSClipView else { return }
-        header.setFrameSize(NSSize(width: table.frame.width, height: header.frame.height))
-        clip.scroll(to: NSPoint(x: contentView.bounds.minX, y: clip.bounds.minY))
+        // Vertical scrolling does not change header geometry. Avoid scheduling
+        // header layout/scroll work for every wheel or momentum tick.
+        let size = NSSize(width: table.frame.width, height: header.frame.height)
+        if header.frame.size != size { header.setFrameSize(size) }
+        let origin = NSPoint(x: contentView.bounds.minX, y: clip.bounds.minY)
+        if clip.bounds.origin != origin { clip.scroll(to: origin) }
     }
 }
 
