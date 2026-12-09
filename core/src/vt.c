@@ -1998,6 +1998,9 @@ void hb_vt_snapshot_ansi(hb_vt *v, int max_scrollback, char **out, size_t *len)
         sb_fmt(&b, "\x1b[%d q", bl ? base : base + 1, 0);
     }
 
+    /* The last painted cell can use a different pen from the live cursor.
+     * Subsequent raw output must inherit the actual current attributes. */
+    sgr_set(&b, &v->pen);
     emit_link(&b, v, v->current_link);
     unlock(v);
     *out = b.buf;

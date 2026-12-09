@@ -996,9 +996,23 @@ static void test_bulk_viewport(void)
     hb_vt_free(v);
 }
 
+static void test_snapshot_restores_current_pen(void)
+{
+    hb_vt *original=mkvt(3,20,10),*copy=mkvt(3,20,10);
+    const char *before="\033[31mOLD\033[32;1m";hb_vt_feed(original,before,strlen(before));
+    char *snapshot=NULL;size_t length=0;hb_vt_snapshot_ansi(original,10,&snapshot,&length);hb_vt_feed(copy,snapshot,length);free(snapshot);
+    hb_vt_feed(original,"NEW",3);hb_vt_feed(copy,"NEW",3);
+    for(int col=3;col<6;col++){
+        hb_cell left,right;CHECK(hb_vt_get_cell(original,0,col,&left));CHECK(hb_vt_get_cell(copy,0,col,&right));
+        CHECK_EQ_INT(left.chars[0],right.chars[0]);CHECK_EQ_INT(left.fg.type,right.fg.type);CHECK_EQ_INT(left.fg.idx,right.fg.idx);CHECK_EQ_INT(left.attrs,right.attrs);
+    }
+    hb_vt_free(original);hb_vt_free(copy);
+}
+
 int main(void)
 
 {
+    test_snapshot_restores_current_pen();
     test_text_and_sgr();
     test_bulk_viewport();
     test_faint_sgr();
