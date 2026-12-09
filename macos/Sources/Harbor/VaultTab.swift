@@ -239,13 +239,13 @@ final class VaultTab: TermTab {
             DialogRegistry.shared.present(alert: alert, kind: "host-missing", in: w) { _ in }
             return
         }
-        presentHostEditor(h, store: store, in: w)
+        presentHostEditor(h, in: w)
     }
     func newHost(in parent: NSWindow) {
-        let store = HostStore(); store.reload()
-        presentHostEditor(nil, store: store, in: DialogRegistry.sheetParent(for: parent))
+        presentHostEditor(nil, in: DialogRegistry.sheetParent(for: parent))
     }
-    private func presentHostEditor(_ h: HostRec?, store: HostStore, in w: NSWindow) {
+    private func presentHostEditor(_ h: HostRec?, in w: NSWindow) {
+        let persistence = QuickSSHHostStore()
         let sheet = HostEditorWindow(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
             styleMask: [.borderless], backing: .buffered, defer: false)
@@ -257,18 +257,18 @@ final class VaultTab: TermTab {
                             title: h == nil ? L("新建主机") : L("编辑主机"))
         if let h { form.fill(h) }
         form.onSave = { [weak form] rec, pw in
-            guard let object = store.apply(rec) else {
+            switch persistence.save(rec, password: pw) {
+            case .failure(.host):
                 form?.restorePasswordForRetry(pw)
                 if let root = w.contentView { OperationFeedback.info(L("保存主机失败，请重试"), in: root, kind: .err) }
                 return
-            }
-            if let pw, let vault = Vault.shared.vault,
-               hb_vault_set_secret(vault, hb_obj_id(object), "password", pw) != HB_OK {
-                var saved = rec; saved.id = hb_obj_id(object).str
+            case .failure(.password):
+                var saved = rec; saved.id = persistence.savedID ?? rec.id
                 form?.fill(saved)
                 form?.restorePasswordForRetry(pw)
                 if let root = w.contentView { OperationFeedback.info(L("主机字段已保存，但密码未保存，请重新输入后重试"), in: root, kind: .err) }
                 return
+            case .success: break
             }
             w.endSheet(sheet)
             if let root = w.contentView { OperationFeedback.info(h == nil ? L("主机已创建") : L("主机已更新"), in: root) }
