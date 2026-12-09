@@ -10,6 +10,8 @@ Secure Enclave 包装/解包失败保留原始 Keychain OSStatus，启动错误�
 
 Vault 密钥访问的原生步骤仅记录固定步骤名和 OSStatus。启动失败提示显示对应失败步骤，并在数据目录写入 `vault-key-diagnostic.json`（0600）：时间、进程号、成功/失败状态、步骤及状态码，以及当前应用签名的哈希、团队标识和 Harbor 应用标识是否匹配。不记录密钥、密文、查询参数、账号或任意错误载荷；后续密钥读取成功会将状态更新为 ready。这份诊断不参与密钥选择，不改变查询、授权或迁移策略。
 
+仅本地 ad-hoc DEBUG 包在确认签名有效、应用标识匹配、无旧文件，且原生调用严格为“原 Keychain 读取成功 → 未找到设备私钥 → 访问控制创建成功 → 设备私钥创建缺少授权（-34018）”时，可显示“暂缓迁移并继续”。只有用户选择后才再次读取原 Keychain；读回必须成功且恰为 32 字节，整个恢复路径不写 Keychain 或密钥文件。该选择仅本次启动有效，状态记录为 `ready` 并额外带 `enclave_migration=deferred`。Release 不编译此恢复路径；已包装、缺失、格式异常或读取被拒的密钥均不适用。
+
 `hb_vault_create_key(vault, key, private_text, passphrase)` 用于保存已经由密钥解析器或生成器产生的新密钥。`key` 必须是新 ID 的 `key` 对象，`private_text` 必须非空；`passphrase` 为 NULL 或空字符串时不缓存口令。
 
 对象元数据、加密的 `private` secret、可选的 `passphrase` secret 在同一 SQLite 事务内提交。任一步失败都会回滚，不留下可见的半成品密钥，不发布变更通知。成功提交后只发布一次 `key` 通知。输入对象不被修改，调用方仍负责释放对象及清理 `hb_key_info`。已有 ID（包括 tombstone）返回 `HB_ERR_EXISTS`，不会覆盖或复活原对象。

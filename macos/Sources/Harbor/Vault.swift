@@ -85,19 +85,25 @@ final class Vault {
         return b
     }
 
-    /// 阻塞告警：解释状态，给 重试/退出；重试返回 true 继续循环。
-    private func dekAlert(_ text: String) -> Bool {
+    /// 阻塞告警；调试包可在精确确认旧 Keychain 可读时显式暂缓迁移。
+    private func dekAlert(_ text: String, allowDeferredMigration: Bool = false) -> NSApplication.ModalResponse {
         let a = NSAlert()
         a.messageText = L("无法读取或保存保险库密钥")
         a.informativeText = text
         a.alertStyle = .critical
         a.addButton(withTitle: L("重试"))
         a.addButton(withTitle: L("退出"))
-        return a.runModal() == .alertFirstButtonReturn
+        #if DEBUG
+        if allowDeferredMigration {
+            a.informativeText += "\n\n" + L("此开发版未获准创建 Secure Enclave 设备私钥。可以暂缓本次迁移，使用 Keychain 中的原密钥继续；硬件包装尚未完成。此选择仅对本次启动生效。")
+            a.addButton(withTitle:L("暂缓迁移并继续"))
+        }
+        #endif
+        return a.runModal()
     }
 
-    /// 先安全迁移旧密钥，再取/建 DEK；失败路径要么重试要么退出，
-    /// 绝不销毁已有数据或丢下退出即丢的密钥。
+    /// 先安全迁移旧密钥，再取/建 DEK；不替换已有数据或落下临时密钥。
+    /// 本地调试包仅在用户显式选择后，允许本次沿用已授权的原 Keychain 密钥。
     private func obtainDEK() -> Data {
         while true {
             #if DEBUG
@@ -132,11 +138,36 @@ final class Vault {
                     VaultKeyDiagnostic.writeReport(error:error,events:events,in:dataDir)
                     let detail = VaultKeyDiagnostic.message(for:error,
                         legacyExists:FileManager.default.fileExists(atPath:keyFile.path),events:events)
-                    if dekAlert(detail) { continue }
+                    #if DEBUG
+                    let mayDefer = VaultDEKMigration.canOfferDeferral(error:error,events:events,
+                        legacyFileExists:FileManager.default.fileExists(atPath:keyFile.path),
+                        localAdHocSignature:VaultKeyDiagnostic.hasLocalAdHocSignature)
+                    #else
+                    let mayDefer = false
+                    #endif
+                    let response = dekAlert(detail,allowDeferredMigration:mayDefer)
+                    if response == .alertFirstButtonReturn { continue }
+                    #if DEBUG
+                    if mayDefer && response == .alertThirdButtonReturn {
+                        do {
+                            let raw = LocalSecretStore(service:"dev.harbor.Harbor.vault",account:dekAccount) {
+                                if events.count < 32 { events.append(.init(operation:$0,status:$1)) }
+                            }
+                            let existing = try VaultDEKMigration.readExistingKey(from:raw)
+                            VaultKeyDiagnostic.writeReport(error:nil,events:events,in:dataDir,deferredMigration:true)
+                            return existing
+                        } catch {
+                            VaultKeyDiagnostic.writeReport(error:error,events:events,in:dataDir)
+                            let failure = VaultKeyDiagnostic.message(for:error,
+                                legacyExists:FileManager.default.fileExists(atPath:keyFile.path),events:events)
+                            if dekAlert(failure) == .alertFirstButtonReturn { continue }
+                        }
+                    }
+                    #endif
                     NSApp.terminate(nil); exit(1)
                 }
             }
-            if dekAlert(L("无法读取保险库密钥，已保留现有数据。")) { continue }
+            if dekAlert(L("无法读取保险库密钥，已保留现有数据。")) == .alertFirstButtonReturn { continue }
             NSApp.terminate(nil); exit(1)
         }
     }
