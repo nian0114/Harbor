@@ -9,7 +9,7 @@ enum TabSurfacePresentation {
         // surfaces mounted and switch them at full opacity in one transaction.
         CATransaction.begin();CATransaction.setDisableActions(true)
         if previous !== card,previous?.superview === host { previous?.isHidden = true }
-        card.frame = host.bounds
+        if card.frame != host.bounds { card.frame = host.bounds }
         card.autoresizingMask = [.width,.height]
         if card.superview !== host { host.addSubview(card) }
         ViewEntrance.cancel(in:card)
@@ -17,7 +17,11 @@ enum TabSurfacePresentation {
         for old in host.subviews where old !== card && !views.contains(where: { $0 === old }) {
             old.removeFromSuperview()
         }
-        card.layoutSubtreeIfNeeded();card.displayIfNeeded()
+        card.layoutSubtreeIfNeeded()
+        // TerminalView schedules its visible surface at the display cadence.
+        // Drawing synchronously here can wait for a Metal drawable and stall
+        // the same main-thread turn that starts the tab-strip transition.
+        card.needsDisplay = true
         CATransaction.commit()
     }
 }

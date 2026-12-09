@@ -7,12 +7,13 @@ import HarborKit
 /// frames animate, so resizing never rebuilds sessions or loses button focus.
 final class TabStrip: NSView {
     var tabs: [TermTab] = [] { didSet {
+        let ids = Set(tabs.map(\.id)); titleMeasurements = titleMeasurements.filter { ids.contains($0.key) }
         if let dragID,!tabs.contains(where:{ $0.id == dragID && $0 === dragTab }) { cancelDrag() }
         validateTerminalDragSource()
         if let renamingID, !tabs.contains(where: { $0.id == renamingID }) { cells[renamingID]?.finishRename(commit:false); self.renamingID = nil }
         revealSelected()
     } }
-    var selected = 0 { didSet { revealSelected() } }
+    var selected = 0 { didSet { if selected != oldValue { revealSelected() } } }
     var displayMode: TabDisplayMode = .auto { didSet { if displayMode != oldValue { revealSelected() } } }
     var onSelect: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
@@ -106,8 +107,8 @@ final class TabStrip: NSView {
         layer?.backgroundColor = (superview is WindowChromeBar ? NSColor.clear : Theme.c("titlebar").color).cgColor
         CATransaction.commit()
     }
-    private var hoverIdx: Int? { didSet { refreshCloseHover() } }
-    private var hoverClose = false { didSet { refreshCloseHover() } }
+    private var hoverIdx: Int? { didSet { if hoverIdx != oldValue { refreshCloseHover() } } }
+    private var hoverClose = false { didSet { if hoverClose != oldValue { refreshCloseHover() } } }
     private func refreshCloseHover() {
         for (index,tab) in tabs.enumerated() { cells[tab.id]?.closeHovered = hoverIdx == index && hoverClose }
     }
@@ -115,6 +116,16 @@ final class TabStrip: NSView {
     private var closeObservers:[NSObjectProtocol] = []
     private var animateLayout = false
     private var previousIDs = Set<UUID>()
+    private var frameTargets:[UUID:NSRect] = [:]
+    private var plusTarget:NSRect?
+    private struct TitleMeasurement {
+        let title:String
+        var regular:CGFloat?, selected:CGFloat?
+    }
+    private var titleMeasurements:[UUID:TitleMeasurement] = [:]
+    #if DEBUG
+    private(set) var titleMeasurementCount = 0, frameAnimationCount = 0, cellConfigurationCount = 0
+    #endif
     private(set) var sharingDots: [UUID: SharingStatusDot] = [:]
     override var isFlipped: Bool { true }
     static let titleFont = NSFont.systemFont(ofSize: 13)
@@ -139,28 +150,40 @@ final class TabStrip: NSView {
         guard let ws = tab as? WsTab, let badge = ws.badgeGlyph else { return nil }
         return badge.0 == "×" ? Theme.dotErr : badge.0 == "✓" ? Theme.dotOk : Theme.dotPend
     }
-    private func titleWidth(_ tab: TermTab,selected: Bool) -> CGFloat {
-        (tab.title as NSString).size(withAttributes: [.font: Self.fontForTitle(selected: selected)]).width
+    private func titleWidth(_ tab:TermTab,selected:Bool,title:String? = nil) -> CGFloat {
+        let title = title ?? tab.title
+        var measured = titleMeasurements[tab.id].flatMap { $0.title == title ? $0 : nil } ?? TitleMeasurement(title:title)
+        if let width = selected ? measured.selected : measured.regular { return width }
+        let width = (title as NSString).size(withAttributes:[.font:Self.fontForTitle(selected:selected)]).width
+        if selected { measured.selected = width } else { measured.regular = width }
+        titleMeasurements[tab.id] = measured
+        #if DEBUG
+        titleMeasurementCount += 1
+        #endif
+        return width
     }
-    private var naturalWidths: [CGFloat] {
-        tabs.enumerated().map { index, tab in
+    private struct LayoutSnapshot {
+        let titles:[String], dots:[Theme.RGBA?], actions:[[String]], collapsed:Set<Int>, geometry:TabStripLayout
+    }
+    private func layoutSnapshot() -> LayoutSnapshot {
+        let titles = tabs.map(\.title), dots = tabs.indices.map { dot($0) }, actions = tabs.indices.map { self.actions($0) }
+        let widths = tabs.enumerated().map { index,tab -> CGFloat in
             if tab.id == renamingID { return 180 }
-            return max(index == selected ? 156 : 0, TabItemLayout.idealWidth(titleWidth: min(180, titleWidth(tab,selected: index == selected)),
-                hasDot: dot(index) != nil, closable: tab.closable, actions: actions(index).count))
+            return max(index == selected ? 156 : 0,TabItemLayout.idealWidth(
+                titleWidth:min(180,titleWidth(tab,selected:index == selected,title:titles[index])),
+                hasDot:dots[index] != nil,closable:tab.closable,actions:actions[index].count))
         }
+        let pinned = tabs.prefix { !$0.closable }.count
+        let compact = displayMode.collapsed(widths:widths,available:bounds.width-36,selected:selected,pinned:pinned)
+            .filter { tabs[$0].id != renamingID }
+        let geometry = TabStripLayout(width:bounds.width,height:bounds.height,
+            idealWidths:widths.enumerated().map { compact.contains($0.offset)
+                ? TabItemLayout.collapsedWidth(actions:exposedActions.contains(tabs[$0.offset].id) ? actions[$0.offset].count : 0) : $0.element },
+            pinnedCount:pinned,offset:scrollOffset,compress:false)
+        return LayoutSnapshot(titles:titles,dots:dots,actions:actions,collapsed:compact,geometry:geometry)
     }
-    private var collapsed: Set<Int> {
-        let values = displayMode.collapsed(widths: naturalWidths, available: bounds.width-36, selected: selected,
-                              pinned: tabs.prefix { !$0.closable }.count)
-        return values.filter { tabs[$0].id != renamingID }
-    }
-    private var geometry: TabStripLayout {
-        let compact = collapsed
-        return TabStripLayout(width: bounds.width, height: bounds.height,
-            idealWidths: naturalWidths.enumerated().map { compact.contains($0.offset)
-                ? TabItemLayout.collapsedWidth(actions:exposedActions.contains(tabs[$0.offset].id) ? actions($0.offset).count : 0) : $0.element },
-            pinnedCount: tabs.prefix { !$0.closable }.count, offset: scrollOffset, compress: false)
-    }
+    private var collapsed:Set<Int> { layoutSnapshot().collapsed }
+    private var geometry:TabStripLayout { layoutSnapshot().geometry }
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -211,42 +234,63 @@ final class TabStrip: NSView {
     func reloadMetadata() { validateTerminalDragSource();revealSelected() }
     private func revealSelected() {
         scrollOffset = geometry.offsetRevealing(selected)
-        animateLayout = true; needsLayout = true; needsDisplay = true
+        animateLayout = true; needsLayout = true
     }
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); scrollOffset = geometry.offsetRevealing(selected); needsLayout = true }
     override func layout() {
         super.layout()
-        let g = geometry, compact = collapsed
+        let snapshot = layoutSnapshot(), g = snapshot.geometry, compact = snapshot.collapsed
         scrollOffset = g.offset
         pinned.frame = NSRect(x: 0, y: 0, width: g.viewport.minX, height: bounds.height)
         scrolling.frame = g.viewport
         let ids = Set(tabs.map(\.id)), entering = ids.subtracting(previousIDs)
         exposedActions.formIntersection(ids)
-        for id in cells.keys.filter({ !ids.contains($0) }) { cells.removeValue(forKey: id)?.removeFromSuperview() }
+        for id in cells.keys.filter({ !ids.contains($0) }) {
+            cells.removeValue(forKey:id)?.removeFromSuperview(); frameTargets.removeValue(forKey:id)
+        }
         let animate = animateLayout && window?.isVisible == true && !ViewEntrance.reduceMotion
+        animateLayout = false
         NSAnimationContext.runAnimationGroup { context in
             context.duration = animate ? (entering.isEmpty ? 0.24 : 0.3) : 0
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
-            if animate { newButton.animator().frame = g.plus } else { newButton.frame = g.plus }
+            if plusTarget != g.plus || ViewEntrance.reduceMotion {
+                if animate { newButton.animator().frame = g.plus } else { newButton.frame = g.plus }
+                plusTarget = g.plus
+            }
             for (index, tab) in tabs.enumerated() {
                 let cell = cells[tab.id] ?? TabCell(tab: tab, strip: self)
                 cells[tab.id] = cell
                 let parent = index < g.pinnedCount ? pinned : scrolling
-                if cell.superview !== parent { parent.addSubview(cell) }
-                cell.configure(tab:tab,selected: index == selected, collapsed: compact.contains(index), terminal: isTerminal(tab),
-                               dot: dot(index), actions: actions(index))
+                let reparented = cell.superview !== parent
+                if reparented { parent.addSubview(cell) }
+                let changed = cell.configure(tab:tab,selected:index == selected,collapsed:compact.contains(index),terminal:isTerminal(tab),
+                                             dot:snapshot.dots[index],actions:snapshot.actions[index],title:snapshot.titles[index])
+                if changed {
+                    cell.needsLayout = true
+                    #if DEBUG
+                    cellConfigurationCount += 1
+                    #endif
+                }
                 cell.setMergeTarget(terminalMergeTarget == tab.id,animated:false)
                 let target = g.rects[index].offsetBy(dx: -parent.frame.minX, dy: 0)
-                cell.isHidden = !target.intersects(parent.bounds)
-                if animate && tab.id != renamingID {
-                    if entering.contains(tab.id) { cell.frame = NSRect(x: target.minX-6, y: target.minY, width: 0, height: target.height);if terminalDragSource != tab.id { cell.alphaValue = 0 } }
-                    cell.animator().frame = target
-                    if terminalDragSource == tab.id { applyDragOpacity(cell,id:tab.id) } else { cell.animator().alphaValue = 1 }
-                } else {
-                    cell.frame = target
-                    if terminalDragSource == tab.id { applyDragOpacity(cell,id:tab.id) } else { cell.alphaValue = 1 }
+                let hidden = !target.intersects(parent.bounds)
+                if cell.isHidden != hidden { cell.isHidden = hidden }
+                // Repeated metadata/layout notifications must not restart or
+                // snap an in-flight transition whose destination is unchanged.
+                if frameTargets[tab.id] != target || reparented || ViewEntrance.reduceMotion {
+                    if animate && tab.id != renamingID {
+                        if entering.contains(tab.id) {
+                            cell.frame = NSRect(x:target.minX-6,y:target.minY,width:0,height:target.height)
+                            if terminalDragSource != tab.id { cell.alphaValue = 0;cell.animator().alphaValue = 1 }
+                        }
+                        cell.animator().frame = target
+                        #if DEBUG
+                        frameAnimationCount += 1
+                        #endif
+                    } else { cell.frame = target }
+                    frameTargets[tab.id] = target
                 }
-                cell.needsLayout = true; cell.needsDisplay = true
+                if terminalDragSource == tab.id { applyDragOpacity(cell,id:tab.id) }
             }
         }
         overflowButton.frame = g.overflow ?? .zero; overflowButton.isHidden = g.overflow == nil
@@ -254,7 +298,7 @@ final class TabStrip: NSView {
             insertionMarker.frame = NSRect(x:g.insertionX(at:windowInsertion)-1.5,y:(bounds.height-28)/2,width:3,height:28)
         }
         sharingDots = cells.compactMapValues { $0.sharingDot }
-        previousIDs = ids; animateLayout = false
+        previousIDs = ids
         refreshCloseHover()
     }
     fileprivate func select(_ id: UUID) { if let index = tabs.firstIndex(where: { $0.id == id }) { onSelect?(index) } }
@@ -503,6 +547,7 @@ final class TabStrip: NSView {
     var devState: String {
         let g = geometry
         let data: [String: Any] = ["mode": displayMode.rawValue, "offset": g.offset, "maximumOffset": g.maximumOffset,
+            "titleMeasurements":titleMeasurementCount,"frameAnimations":frameAnimationCount,"cellConfigurations":cellConfigurationCount,
             "plus": NSStringFromRect(g.plus), "viewport": NSStringFromRect(g.viewport), "overflow": g.overflow != nil,
             "tabs": tabs.enumerated().map { index, tab -> [String: Any] in
                 let item = layoutFor(index)
@@ -529,6 +574,12 @@ private final class TabClip: NSView {
 }
 
 final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
+    private struct Configuration:Equatable {
+        let model:ObjectIdentifier, title:String, icon:String
+        let selected:Bool, collapsed:Bool, terminal:Bool, closable:Bool, shared:Bool, watching:Bool, leafShared:Bool
+        let dot:Theme.RGBA?, actions:[String]
+    }
+    private var configuration:Configuration?
     private(set) var renameField: NSTextField?
     var tactileStyle:TactileStyle { .navigation }
     private weak var strip: TabStrip?
@@ -537,6 +588,7 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
     private var color: Theme.RGBA?
     private var actionNames: [String] = []
     private var actionButtons: [SessionTabButton] = []
+    private var cachedActionButtons:[String:SessionTabButton] = [:]
     private(set) var isMergeTarget = false
     // The reference's .tab.term.active is more specific than .tab.tab-merge-hover
     // for box-shadow (unlike its !important background and text declarations).
@@ -636,7 +688,7 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
     private var pendingActionsHide: DispatchWorkItem?
     private(set) var sharingDot: SharingStatusDot?
     private(set) var actionsVisible = false
-    var closeHovered = false { didSet { needsDisplay = true } }
+    var closeHovered = false { didSet { if closeHovered != oldValue { needsDisplay = true } } }
     override var isEnabled:Bool { didSet { if !isEnabled { strip?.cancelPointerTracking(for:self) } } }
     var titleFont: NSFont { TabStrip.fontForTitle(selected: selected) }
     override var isFlipped: Bool { true }
@@ -658,15 +710,29 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
             performClick(nil)
         } else { super.keyDown(with:event) }
     }
-    func configure(tab:TermTab,selected: Bool, collapsed: Bool, terminal: Bool, dot: Theme.RGBA?, actions: [String]) {
+    @discardableResult
+    func configure(tab:TermTab,selected:Bool,collapsed:Bool,terminal:Bool,dot:Theme.RGBA?,actions:[String],title:String? = nil) -> Bool {
+        let leaf = (tab as? WsTab)?.ws.focusedLeaf
+        let next = Configuration(model:ObjectIdentifier(tab),title:title ?? tab.title,icon:tab.iconName ?? tab.wsIconName,
+            selected:selected,collapsed:collapsed,terminal:terminal,closable:tab.closable,shared:tab.shareOn,
+            watching:leaf?.watchOn == true,leafShared:leaf?.shareOn == true,dot:dot,actions:actions)
+        guard configuration != next else { return false }
+        configuration = next
         if self.tab !== tab || !tab.closable { strip?.cancelPointerTracking(for:self) }
         else if collapsed { strip?.cancelClose(for:self,preservingMiddle:true) }
         self.tab = tab
         self.selected = selected; self.collapsed = collapsed; self.terminal = terminal; color = dot
-        setAccessibilityLabel(tab.title); toolTip = tab.title
+        setAccessibilityLabel(next.title); toolTip = next.title
         if actionNames != actions {
-            actionButtons.forEach { $0.removeFromSuperview() }; actionButtons = []; actionNames = actions
+            for (name,button) in zip(actionNames,actionButtons) {
+                button.allowsInteraction = false
+                ViewEntrance.cancel(in:button); button.removeFromSuperview(); cachedActionButtons[name] = button
+            }
+            actionButtons = []; actionNames = actions
             for name in actions {
+                if let cached = cachedActionButtons.removeValue(forKey:name) {
+                    addSubview(cached); actionButtons.append(cached); continue
+                }
                 let label = name == "split-right" ? L("向右分屏") : name == "split-down" ? L("向下分屏") : name == "sftp-reset" ? L("重置 SFTP") : name == "watch" ? L("会话监控") : name == "share" ? L("共享 Console") : L("重新连接")
                 let button = SessionTabButton(icon: name == "split-right" ? "cols" : name == "split-down" ? "rows" : name == "watch" ? "eye" : name == "share" ? "broadcast" : "refresh", label: label)
                 button.setAccessibilityIdentifier("tab-"+name+"-"+tab.id.uuidString)
@@ -676,9 +742,8 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
             }
         }
         for (name, button) in zip(actionNames,actionButtons) {
-            let leaf = (tab as? WsTab)?.ws.focusedLeaf
-            button.on = name == "watch" && leaf?.watchOn == true
-            button.shared = name == "share" && leaf?.shareOn == true
+            button.on = name == "watch" && next.watching
+            button.shared = name == "share" && next.leafShared
             button.allowsInteraction = actionsVisible
             if pendingActionsHide == nil { button.isHidden = !actionsVisible }
         }
@@ -687,6 +752,7 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
             sharingDot?.pulsing = true
         } else { sharingDot?.removeFromSuperview(); sharingDot = nil }
         refreshActions(); restyle(animated:true); needsLayout = true
+        return true
     }
     func refreshActions() {
         let focus = window?.firstResponder as? NSView
@@ -820,10 +886,10 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
         let fg = colors[1]
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         let iconOpacity: CGFloat = Theme.appThemeID == nil ? 0.9 : selected ? 1 : 0.88
-        hbIcon(tab.iconName ?? tab.wsIconName,size:14,tint:(selected && terminal && Theme.appThemeID != nil ? Theme.c("tabTermIcon").color : fg).withAlphaComponent(iconOpacity)).draw(in:item.icon)
+        hbIcon(configuration?.icon ?? tab.wsIconName,size:14,tint:(selected && terminal && Theme.appThemeID != nil ? Theme.c("tabTermIcon").color : fg).withAlphaComponent(iconOpacity)).draw(in:item.icon)
         if !collapsed && renameField == nil {
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
-            (tab.title as NSString).draw(in:item.title,withAttributes:[.font:titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
+            ((configuration?.title ?? tab.title) as NSString).draw(in:item.title,withAttributes:[.font:titleFont,.foregroundColor:fg,.paragraphStyle:paragraph])
             if let rect = item.close {
                 if closeHovered {
                     (Theme.appThemeID == nil ? NSColor.white.withAlphaComponent(0.12) : Theme.c("titlebarHoverStrong").color).setFill()
@@ -887,6 +953,10 @@ private final class SessionTabButton: FocusVisibleButton, TactileTarget {
     }
     override func mouseEntered(with event:NSEvent) { hovering = true; restyle(animated:true) }
     override func mouseExited(with event:NSEvent) { hovering = false; restyle(animated:true) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovering = false;restyle(animated:false) }
+    }
     private func restyle(animated:Bool) {
         let skin=Theme.resolvedAppTheme
         let background = shared ? (skin?.color("bar-share-bg").color ?? Theme.RGBA(0x1d4d7d,0.55).color)
