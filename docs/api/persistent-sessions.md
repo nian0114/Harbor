@@ -50,7 +50,7 @@ Each frame has a 28-byte header, all integers in network byte order:
 | `R` | Both | uint32 rows, uint32 columns |
 | `I` | Client → host | Raw terminal input, at most 64KiB; never cached |
 | `A` | Client → host | Empty; header offset acknowledges consumed records |
-| `N` | Host → client | JSON completion metadata (known exit code and actual elapsed time) |
+| `N` | Host → client | JSON completion metadata: `kind=command_exit`, `exit_code`, observed `elapsed_ms`, and `output_offset` of the output record containing its OSC marker |
 | `S` | Host → client | JSON catch-up barrier/current state |
 | `X` | Host → client | JSON final exit or controller-displaced state |
 | `E` | Host → client | JSON explicit protocol/session/resource error |
@@ -78,3 +78,9 @@ explicit cleanup/uninstall, forming the local host contract for future
 `harbor board`. Session identity, protocol version and lifecycle operations must
 remain usable without the Harbor GUI. A stale cache must not be overwritten by
 a replacement shell under the same session ID.
+
+A completion refers to the output record that contains its OSC marker. A client
+that already acknowledged that output must not redeliver the later metadata
+record as an offline notification, even if the two frames crossed a disconnect.
+Elapsed time is measured from host-observed C to D markers, not inferred from
+text or the client's reconnect time.
