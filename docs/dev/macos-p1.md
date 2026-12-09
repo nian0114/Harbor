@@ -298,3 +298,33 @@ OSC 9 in the alternate screen and produces a watch event without arming a task.
 This validates the transport and monitor path, not actual macOS banner delivery
 or a live remote Codex model turn. The SSH report also requires investigating
 the output-rule fallback, which is separate from the missing focus protocol.
+
+### Codex TUI completion fallback
+
+The output watcher suppressed all rules in the alternate screen and cancelled
+pending matches after four subsequent lines. Codex completion separators can
+precede a multi-paragraph final answer, and cursor-addressed TUI rows need not
+end in LF. These cases lost the completion even when monitoring was enabled.
+
+Built-in Codex/Claude Code completion metadata can now match alternate-screen
+rows. Cursor row/column positioning terminates the previous text span; SGR and
+fragmented escape/UTF-8 input remain supported. An AI completion remains pending
+through its answer and quoted build results until output becomes quiet. An
+explicit terminal notification before confirmation takes precedence. Ordinary
+build/custom rules retain alternate-screen suppression, including custom rules
+named Codex. Minimum duration, signal switches and input-based rearming remain.
+
+The added replay checks reproduce failures with the previous watcher and pass
+with the fix. Coverage includes normal/alternate screens, long answers, quoted
+build errors, coordinate-only rows, no LF, bytewise transport splits, redraw
+quiet confirmation, terminal-notification precedence, next-turn rearming,
+disabled rules and short-task suppression. The watcher passes **152 checks**,
+including the unchanged **20/20** standard scenarios and vim/top/idle negatives.
+Core VT and session suites also pass. A Swift integration regression feeds a
+Codex TUI stream into the actual linked core and verifies application-center
+items, pane badges and focused/background routing through a recording notifier.
+All **18 focused Swift tests** pass. Both core architectures and the macOS app
+build; the refreshed local debug bundle passes signature verification. English
+coverage and whitespace checks pass.
+This does not certify a live remote Codex turn or OS banner delivery; the latter
+still depends on monitoring, focus/DND settings and macOS notification permission.

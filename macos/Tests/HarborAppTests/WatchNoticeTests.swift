@@ -71,6 +71,41 @@ final class WatchNoticeTests: XCTestCase {
             if signal == HB_WATCH_SIG_IDLE { XCTAssertEqual(notice.kind, "pending") }
         }
     }
+    func testCodexTUICompletionRoutesToCenterBadgeAndBackgroundNotifier() throws {
+        _ = NSApplication.shared
+        let oldFocus = WatchSettings.bool_("watch_focus_dnd", true)
+        let oldQuiet = WatchSettings.str("watch_dnd") ?? ""
+        let oldSound = WatchSettings.bool_("watch_sound", false)
+        defer {
+            WatchSettings.save("watch_focus_dnd", bool:oldFocus)
+            WatchSettings.save("watch_dnd", str:oldQuiet)
+            WatchSettings.save("watch_sound", bool:oldSound)
+            WatchRoute.devForceFocused = nil
+        }
+        WatchSettings.save("watch_focus_dnd", bool:true)
+        WatchSettings.save("watch_dnd", str:"")
+        WatchSettings.save("watch_sound", bool:false)
+        let recorder = RecordingSystemNotifier(), center = NotifyCenter(system:recorder)
+        let leaf = TermTab(title:"SSH fixture",view:NSView())
+        for focused in [true,false] {
+            var cfg = hb_watch_cfg(); hb_watch_cfg_defaults(&cfg)
+            let watch = try XCTUnwrap(hb_watch_new(&cfg)); defer { hb_watch_free(watch) }
+            hb_watch_input(watch,0)
+            let output = "\u{1b}[?1049h\u{1b}[4;1H─ Worked for 2m 12s ──────────" +
+                "\u{1b}[5;1HFirst paragraph\u{1b}[6;1HSecond paragraph\u{1b}[7;1HThird paragraph" +
+                "\u{1b}[8;1HFourth paragraph\u{1b}[9;1HFifth paragraph\u{1b}[20;1H› "
+            hb_watch_feed(watch,output,output.utf8.count,6000)
+            var h = hb_watch_hit(); defer { hb_watch_hit_clear(&h) }
+            XCTAssertTrue(hb_watch_poll(watch,8000,&h,nil))
+            XCTAssertEqual(h.rule.map { String(cString:$0) },"Codex")
+            WatchRoute.devForceFocused = focused
+            WatchRoute.route(leaf:leaf,hit:h,center:center)
+            XCTAssertEqual(leaf.watchBadge,"ok")
+            XCTAssertEqual(recorder.calls.count,focused ? 0 : 1)
+        }
+        XCTAssertEqual(center.items.count,2)
+        XCTAssertEqual(center.items.first?.targetID,leaf.id)
+    }
     func testFocusedDNDQuietHoursAndHostPrivacyUseTheSameRealNotice() throws {
         _ = NSApplication.shared
         let oldBody = WatchSettings.str("notify_body") ?? "full"

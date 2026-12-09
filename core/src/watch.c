@@ -12,8 +12,9 @@
  *
  * 规则命中为两段式：匹配 → pending（latest matching line wins）→
  * confirm_quiet_ms 无输出后确认入队；期间 >3 条换行结尾的非匹配行取消
- * 之（持续流式输出），部分行不计入。133 D 是同任务权威结果，到达时丢弃
- * pending。
+ * 之（持续流式输出），部分行不计入。内置 AI 完成元数据允许在备用屏匹配，
+ * 不因随后的完整回答而取消；仍需静默确认。133 D 是同任务权威结果，
+ * 到达时丢弃 pending。
  */
 
 #include "harbor/watch.h"
@@ -66,6 +67,7 @@ typedef struct {
     char   *name;
     regex_t ok, err;
     bool    has_ok, has_err;
+    bool    ai_completion;              /* 内置完成元数据，不适用于用户规则 */
 } hb__wrule;
 
 typedef struct {
@@ -109,7 +111,8 @@ struct hb_watch {
     char   *last_cmd;
 
     /* pending 规则命中 */
-    bool    pend, pend_ok;
+    bool    pend, pend_ok, pend_ai;
+    bool    termnotify_seen;
     char    pend_rule[96];
     char    pend_line[HB_HIT_LINE_CAP + 1];
     int     pend_miss;
@@ -194,7 +197,7 @@ static bool qpop(hb_watch *w, hb_watch_hit *out)
 
 /* ---------------------------------------------------------------- rules */
 
-static int add_rules(hb_watch *w, const hb_watch_rule *rs, size_t n)
+static int add_rules(hb_watch *w, const hb_watch_rule *rs, size_t n, bool presets)
 {
     size_t i;
     for (i = 0; i < n; i++) {
@@ -202,6 +205,8 @@ static int add_rules(hb_watch *w, const hb_watch_rule *rs, size_t n)
         memset(r, 0, sizeof *r);
         r->name = strdup(rs[i].name ? rs[i].name : "?");
         if (!r->name) return -1;
+        r->ai_completion = presets &&
+            (!strcmp(r->name, "Codex") || !strcmp(r->name, "Claude Code"));
         if (rs[i].ok_re) {
             if (regcomp(&r->ok, rs[i].ok_re, REG_EXTENDED | REG_ICASE | REG_NOSUB))
                 return -1;
@@ -245,9 +250,9 @@ hb_watch *hb_watch_new(const hb_watch_cfg *c)
     if (!w->rules) { free(w); return NULL; }
 
     /* 用户规则在前，可覆盖同名预设语义 */
-    if (add_rules(w, cc.rules, cc.nrules) ||
+    if (add_rules(w, cc.rules, cc.nrules, false) ||
         (cc.presets && add_rules(w, hb__presets,
-                                 sizeof hb__presets / sizeof hb__presets[0]))) {
+                                 sizeof hb__presets / sizeof hb__presets[0], true))) {
         for (i = 0; i < cap; i++) {
             free(w->rules[i].name);
             if (w->rules[i].has_ok)  regfree(&w->rules[i].ok);
@@ -282,7 +287,7 @@ void hb_watch_free(hb_watch *w)
 
 /* s 为已 strip 的可见文本（长度 n，可能含内嵌 NUL 之外任意字节）。 */
 static bool rule_match(hb_watch *w, const char *s, size_t n,
-                       const char **name, bool *ok)
+                       const char **name, bool *ok, bool *ai)
 {
     size_t i;
     char  *tmp;
@@ -291,11 +296,12 @@ static bool rule_match(hb_watch *w, const char *s, size_t n,
     if (!tmp) return false;
     for (i = 0; i < w->nrules; i++) {
         hb__wrule *r = &w->rules[i];
+        if (w->alt && !r->ai_completion) continue;
         if (r->has_err && !regexec(&r->err, tmp, 0, NULL, 0)) {
-            *name = r->name; *ok = false; free(tmp); return true;
+            *name = r->name; *ok = false; *ai = r->ai_completion; free(tmp); return true;
         }
         if (r->has_ok && !regexec(&r->ok, tmp, 0, NULL, 0)) {
-            *name = r->name; *ok = true;  free(tmp); return true;
+            *name = r->name; *ok = true; *ai = r->ai_completion; free(tmp); return true;
         }
     }
     free(tmp);
@@ -316,23 +322,28 @@ static void try_match(hb_watch *w, const char *s, size_t n,
 {
     const char *name;
     const char *ts; size_t tn;
-    bool ok;
+    bool ok, ai;
 
-    if (!w->armed || w->alt) return;
+    if (!w->armed) return;
     if (w->task_start < 0 || now - w->task_start < w->min_duration_ms) {
-        if (!partial && w->pend && ++w->pend_miss > 3) w->pend = false;
+        if (!partial && w->pend && !w->pend_ai && ++w->pend_miss > 3) w->pend = false;
         return;
     }
-    if (rule_match(w, s, n, &name, &ok)) {
+    if (rule_match(w, s, n, &name, &ok, &ai)) {
+        if (ai && w->termnotify_seen) { disarm(w); return; }
+        /* Final answers can quote build output; preserve the enclosing AI
+         * completion rather than replacing it with a quoted tool result. */
+        if (w->pend && w->pend_ai && !ai) return;
         w->pend = true;
         w->pend_ok = ok;
+        w->pend_ai = ai;
         snprintf(w->pend_rule, sizeof w->pend_rule, "%s", name);
         trim_span(s, n, &ts, &tn);
         if (tn > HB_HIT_LINE_CAP) tn = HB_HIT_LINE_CAP;
         memcpy(w->pend_line, ts, tn);
         w->pend_line[tn] = 0;
         w->pend_miss = 0;
-    } else if (!partial && w->pend && ++w->pend_miss > 3) {
+    } else if (!partial && w->pend && !w->pend_ai && ++w->pend_miss > 3) {
         w->pend = false;
     }
 }
@@ -374,8 +385,9 @@ static void commit_line(hb_watch *w, int64_t now)
     w->line_dirty = false;
 }
 
-/* CSI 终结：仅关心 ?1049/1047/47 h|l（alt screen）与 K（行擦除）。 */
-static void csi_final(hb_watch *w, char fin)
+/* TUI cursor-addressed rows have no LF. Commit the previous text span before
+ * moving the cursor so a completion row cannot be glued to a footer/status. */
+static void csi_final(hb_watch *w, char fin, int64_t now)
 {
     w->csi_param[w->csi_plen] = 0;
     if (w->csi_plen && w->csi_param[0] == '?') {
@@ -390,6 +402,8 @@ static void csi_final(hb_watch *w, char fin)
                 if (*p && e == p) break;
             }
         }
+    } else if (strchr("HfGdABEF", fin)) {
+        commit_line(w, now);
     } else if (fin == 'K') {
         long v = w->csi_plen ? strtol(w->csi_param, NULL, 10) : 0;
         if (v == 0)      w->len = w->pos;          /* 擦至行尾 */
@@ -444,7 +458,7 @@ void hb_watch_feed(hb_watch *w, const char *bytes, size_t len, int64_t now_ms)
             w->st = ST_TEXT;
             break;
         case ST_CSI:
-            if (c >= 0x40 && c <= 0x7e) { csi_final(w, (char)c); w->st = ST_TEXT; }
+            if (c >= 0x40 && c <= 0x7e) { csi_final(w, (char)c, now_ms); w->st = ST_TEXT; }
             else if (w->csi_plen < sizeof w->csi_param - 1)
                 w->csi_param[w->csi_plen++] = (char)c;
             break;
@@ -477,6 +491,7 @@ void hb_watch_input(hb_watch *w, int64_t now_ms)
     w->armed = true;
     w->pend = false;
     w->pend_miss = 0;
+    w->termnotify_seen = false;
     w->first_out = w->last_out = -1;
 }
 
@@ -520,6 +535,7 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
         w->armed = true;
         w->pend = false;
         w->pend_miss = 0;
+        w->termnotify_seen = false;
         w->first_out = w->last_out = -1;
         w->c_seen = true;
         break;
@@ -572,6 +588,8 @@ void hb_watch_notify(hb_watch *w, const char *title, const char *body,
     hb_watch_hit h;
     const char *ts; size_t tn;
     if (!w || !(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
+    w->termnotify_seen = true;
+    if (w->pend && w->pend_ai) disarm(w);
     memset(&h, 0, sizeof h);
     h.signal = HB_WATCH_SIG_TERMNOTIFY;
     h.ok = true;
@@ -642,7 +660,7 @@ bool hb_watch_poll(hb_watch *w, int64_t now_ms, hb_watch_hit *out,
     if (!w) return false;
 
     /* 静默 ≥300ms 的部分行也参与规则匹配（无换行的进度终结行） */
-    if (w->line_dirty && w->len && w->armed && !w->alt &&
+    if (w->line_dirty && w->len && w->armed &&
         now_ms - w->line_change >= HB_PARTIAL_QUIET_MS) {
         w->line_dirty = false;
         try_match(w, w->line, w->len, true, now_ms);
@@ -686,7 +704,7 @@ bool hb_watch_poll(hb_watch *w, int64_t now_ms, hb_watch_hit *out,
             c = w->any_out + w->confirm_quiet_ms;
             if (n < 0 || c < n) n = c;
         }
-        if (w->line_dirty && w->len && w->armed && !w->alt) {
+        if (w->line_dirty && w->len && w->armed) {
             c = w->line_change + HB_PARTIAL_QUIET_MS;
             if (n < 0 || c < n) n = c;
         }
