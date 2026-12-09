@@ -41,10 +41,7 @@ final class NewTabMenu: NSObject {
             menu.addItem(parent)
         }
         menu.addItem(.separator())
-        let serial = NSMenuItem(title: L("串口（P2，暂不支持）"), action: nil, keyEquivalent: "")
-        serial.isEnabled = false
-        serial.identifier = NSUserInterfaceItemIdentifier("new-tab-serial")
-        menu.addItem(serial)
+        add(L("串口终端"),id:"new-tab-serial",action:#selector(serial))
     }
     private func add(_ title: String, id: String, action: Selector) {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -53,6 +50,9 @@ final class NewTabMenu: NSObject {
     }
     func present(relativeTo button: NSView) { menu.popUp(positioning: nil, at: .zero, in: button) }
     @objc private func local() { window?.newLocalTab() }
+    @objc private func serial() {
+        DispatchQueue.main.async { [weak window] in window?.showSerialForm() }
+    }
     @objc private func workspace() {
         DispatchQueue.main.async { [weak window] in window?.openWorkspacePicker() }
     }

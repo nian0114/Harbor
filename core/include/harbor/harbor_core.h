@@ -6,6 +6,7 @@
 #include "vt.h"
 #include "pty.h"
 #include "session.h"
+#include "serial.h"
 #include "ssh.h"
 #include "hostio.h"
 #include "keys.h"

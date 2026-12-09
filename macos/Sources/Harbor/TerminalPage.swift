@@ -333,14 +333,14 @@ class TermTab: NSObject {
         s.drain()
     }
 
-    func showExit(code: Int32) {
-        guard recordExit(code: code), wsLeaf == nil, let term, exitBar == nil else { return }
+    func showExit(code: Int32, reason: String = "") {
+        guard recordExit(code: code, reason: reason), wsLeaf == nil, let term, exitBar == nil else { return }
         let bar = NSView()
         bar.setAccessibilityIdentifier("term-exit-bar")
         bar.wantsLayer = true
         bar.layer?.hbBg = "subtle"
         let lbl = NSTextField(labelWithString:
-            L("已结束") + " (\(code))")
+            L("已结束") + " (\(code))" + (reason.isEmpty ? "" : " · " + reason))
         lbl.font = .systemFont(ofSize: 12)
         lbl.hbText = "text"
         let btn = HBtn(L("重新启动"), style: .primary)
