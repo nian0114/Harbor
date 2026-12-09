@@ -39,8 +39,7 @@ final class TerminalSelectionTests: XCTestCase {
         term.copySelection { result = $0 }
         return result
     }
-    private func render(_ term: TerminalView) throws -> NSBitmapImageRep {
-        let scale: CGFloat = 2
+    private func render(_ term: TerminalView, scale: CGFloat = 2) throws -> NSBitmapImageRep {
         let context = try XCTUnwrap(CGContext(data:nil,width:Int(ceil(term.bounds.width*scale)),height:Int(ceil(term.bounds.height*scale)),
             bitsPerComponent:8,bytesPerRow:0,space:try XCTUnwrap(CGColorSpace(name:CGColorSpace.sRGB)),
             bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
@@ -111,7 +110,7 @@ final class TerminalSelectionTests: XCTestCase {
             feed("abcdef\r\n012345",to:vt)
             term.selAnchor = .init(row:0,col:1);term.selCaret = .init(row:1,col:3)
             for block in [false,true] {
-                term.blockSel = block;term.bumpSelHash()
+                term.blockSel = block;term.selectionDidChange()
                 XCTAssertEqual(copied(term),block ? "bc\n12" : "bcdef\n012")
                 let image = try render(term)
                 XCTAssertNotEqual(pixel(image,row:1,column:2,term:term),pixel(image,row:1,column:3,term:term))
@@ -168,6 +167,67 @@ final class TerminalSelectionTests: XCTestCase {
             term.mouseDragged(with:try mouse(.leftMouseDragged,count:3,column:2,row:2,in:term,window:window))
             XCTAssertEqual(copied(term),"second line\nthird line")
             term.mouseUp(with:try mouse(.leftMouseUp,count:3,column:2,row:2,in:term,window:window))
+        }
+    }
+
+    func testLinearHighlightTrimsBlankTailsAndShowsOnlyASmallBlankLineMarker() throws {
+        try fixture(rows:4) { term,_,vt in
+            feed("   line one\r\n shorter\r\n\r\nline last",to:vt)
+            term.selAnchor = .init(row:0,col:3);term.selCaret = .init(row:3,col:30)
+            term.selectionDidChange()
+            let regions = term.selectionRegions(),cell = term.cellSizePx()
+            XCTAssertEqual(regions.count,4)
+            XCTAssertEqual(regions[0].rect.minX,term.padX+3*cell.width,accuracy:0.001)
+            XCTAssertEqual(regions[0].rect.maxX,term.padX+11*cell.width,accuracy:0.001)
+            XCTAssertEqual(regions[1].rect.maxX,term.padX+8*cell.width,accuracy:0.001)
+            XCTAssertEqual(regions[2].rect.width,3,accuracy:0.001)
+            XCTAssertEqual(regions[3].rect.maxX,term.padX+9*cell.width,accuracy:0.001)
+            XCTAssertEqual(copied(term),"line one\n shorter\n\nline last")
+            XCTAssertEqual(term.selCaret?.col,30,"Visual trimming must preserve the real range")
+            let image = try render(term)
+            if let directory = ProcessInfo.processInfo.environment["HARBOR_COMPONENT_SHOTS"] {
+                let folder = URL(fileURLWithPath:directory);try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+                try image.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("selection-refined.png"))
+            }
+        }
+    }
+
+    func testBlockSelectionKeepsItsWidthAndJoinedRowsHaveNoCornerGapsOrAlphaSeams() throws {
+        try fixture(rows:3) { term,_,vt in
+            feed("one\r\ntwo\r\nthree",to:vt)
+            term.lineHeight = 1.15
+            term.blockSel = true;term.selAnchor = .init(row:0,col:0);term.selCaret = .init(row:2,col:12)
+            term.selectionDidChange()
+            let regions = term.selectionRegions(),cell = term.cellSizePx()
+            XCTAssertEqual(regions.count,3)
+            for region in regions { XCTAssertEqual(region.rect.width,12*cell.width,accuracy:0.001) }
+            XCTAssertEqual(regions[0].corners,SIMD4<Float>(2,2,0,0))
+            XCTAssertEqual(regions[1].corners,.zero)
+            XCTAssertEqual(regions[2].corners,SIMD4<Float>(0,0,2,2))
+            for scale: CGFloat in [1,2] {
+                let image = try render(term,scale:scale),x = Int((term.padX+10.5*cell.width)*scale)
+                let boundary = Int((term.padY+cell.height)*scale)
+                var reference = [Int](repeating:0,count:4);image.getPixel(&reference,atX:x,y:boundary-2)
+                for y in (boundary-1)...(boundary+2) {
+                    var value = [Int](repeating:0,count:4);image.getPixel(&value,atX:x,y:y)
+                    for (a,b) in zip(value,reference) { XCTAssertEqual(a,b,accuracy:1,"No shared-row alpha seam at \(scale)x") }
+                }
+            }
+            XCTAssertEqual(MemoryLayout<TerminalMetalRenderer.Vertex>.stride,80,"Selection must preserve the GPU vertex ABI")
+        }
+    }
+
+    func testChangingSelectionReusesExistingGlyphLayouts() throws {
+        try fixture { term,_,vt in
+            feed("alpha beta gamma\r\nmore text",to:vt)
+            _ = try render(term)
+            let layouts = term.rowLayoutBuilds,generation = hb_vt_generation(vt)
+            for end in [5,10,16,4,12] {
+                term.selAnchor = .init(row:0,col:0);term.selCaret = .init(row:0,col:end)
+                term.selectionDidChange();_ = try render(term)
+                XCTAssertEqual(term.rowLayoutBuilds,layouts,"Dragging must not reshape unchanged terminal text")
+            }
+            XCTAssertEqual(hb_vt_generation(vt),generation)
         }
     }
 }

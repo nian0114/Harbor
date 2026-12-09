@@ -1743,7 +1743,7 @@ final class DevServer {
         term.selAnchor = TerminalView.SelPt(row: nums[0], col: nums[1])
         term.selCaret  = TerminalView.SelPt(row: nums[2], col: nums[3])
         term.blockSel = block
-        term.bumpSelHash(); term.poke()
+        term.selectionDidChange(); term.poke()
         return "OK"
     }
     private func cmdType(_ arg: String) -> String {

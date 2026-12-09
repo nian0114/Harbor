@@ -197,13 +197,13 @@ final class TerminalView: NSView, NSTextInputClient {
     private var snapshotGeneration: UInt64?
     private var snapshotOffset = -1, snapshotRows = -1, snapshotCols = -1
     private(set) var snapshotCopies: UInt64 = 0
+    private(set) var rowLayoutBuilds: UInt64 = 0
     private(set) var submittedFrames: UInt64 = 0
     private var gridRows = 0, gridCols = 0
     private var curRow: Int32 = 0, curCol: Int32 = 0
     private var curVis = false, curShape: Int32 = 1
     private var sbCount = 0
     private var rowLayouts: [Int: RowLayout] = [:]   // visRow → layout（含 hash）
-    private var selHash = 0
     private var layoutGen = 0
 
     private var dirty = true
@@ -727,6 +727,7 @@ final class TerminalView: NSView, NSTextInputClient {
         return s
     }
     private func layoutRow(_ line: [VCell], visRow: Int, hash: Int) -> RowLayout {
+        rowLayoutBuilds &+= 1
         var runs: [RowLayout.Run] = []
         var col = 0
         var runText = ""
@@ -803,7 +804,7 @@ final class TerminalView: NSView, NSTextInputClient {
                 x: x, spans: spans,
                 text: ns,
                 underline: ul, strike: strike, color: fg,
-                bgRect: bgRect, hasBG: hasBG || selCovered(runStart, visRow),
+                bgRect: bgRect, hasBG: hasBG,
                 bgColor: bgc))
             runText = ""; runCells = []; inRun = false
         }
@@ -822,7 +823,6 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             if cell.attrs & UInt16(HB_ATTR_CONCEAL) != 0 { s = " " }
             let w = cell.width == 2 ? 2 : 1
-            if selCovered(col, visRow) { bgc = theme.selection }
             let key = (cell.hyperlink == 0 ? cell.attrs : cell.attrs | UInt16(HB_ATTR_UNDERLINE), fg, bgc)
             if inRun && (key != runKey) { flush() }
             if !inRun { runStart = col; runKey = key; inRun = true }
@@ -833,8 +833,36 @@ final class TerminalView: NSView, NSTextInputClient {
         flush()
         return RowLayout(runs: runs, hash: hash)
     }
-    private func selCovered(_ col: Int, _ visRow: Int) -> Bool {
-        inSelection(srow: visRow - scrollOff, col: col)
+    func selectionRegions() -> [TerminalSelectionRegion] {
+        guard hasSel else { return [] }
+        snapshot()
+        var rectangles: [CGRect] = []
+        for row in 0..<min(grid.count,min(gridRows,rows())) {
+            let cells = grid[row].enumerated().filter {
+                $0.element.width > 0 && inSelection(srow:row-scrollOff,col:$0.offset)
+            }
+            guard let first = cells.first,let last = cells.last else { continue }
+            let end: Int
+            if blockSel { end = last.offset+Int(last.element.width) }
+            else {
+                let meaningful = cells.last { $0.element.chars.0 != 0 && $0.element.chars.0 != 32 }
+                end = meaningful.map { $0.offset+Int($0.element.width) } ?? first.offset
+            }
+            let width = end > first.offset ? CGFloat(end-first.offset)*geom.cellW : min(3,geom.cellW)
+            rectangles.append(CGRect(x:geom.padX+CGFloat(first.offset)*geom.cellW,
+                y:geom.rowTop(row),width:width,height:geom.cellH))
+        }
+        return TerminalSelectionRegion.joined(rectangles)
+    }
+    private func drawSelection(ctx: CGContext) {
+        let regions = selectionRegions()
+        guard !regions.isEmpty else { return }
+        ctx.saveGState();ctx.setShouldAntialias(true);ctx.beginPath()
+        theme.selection.color.setFill()
+        // Fill the combined bands once so translucent shared edges do not
+        // accumulate alpha or leave hairline seams at fractional row heights.
+        for region in regions { ctx.addPath(region.path) }
+        ctx.fillPath();ctx.restoreGState()
     }
 
     // ---- 绘制（无 vt 锁）----
@@ -844,16 +872,20 @@ final class TerminalView: NSView, NSTextInputClient {
         terminalBackground.color.setFill(); ctx.fill(bounds)
         snapshot()
         let visRows = min(gridRows, rows())
+        var layouts: [RowLayout] = []
         for vis in 0..<visRows where vis < grid.count {
             let line = grid[vis]
-            let h = rowHashes[vis] ^ selHash ^ findHash
+            let h = rowHashes[vis] ^ findHash
             var lay = rowLayouts[vis]
             if lay == nil || lay!.hash != h {
                 lay = layoutRow(line, visRow: vis, hash: h)
                 rowLayouts[vis] = lay
             }
-            drawRuns(ctx: ctx, lay: lay!, visRow: vis)
+            layouts.append(lay!)
+            drawRowBackground(ctx:ctx,lay:lay!,visRow:vis)
         }
+        drawSelection(ctx:ctx)
+        for (row,layout) in layouts.enumerated() { drawRowText(ctx:ctx,lay:layout,visRow:row) }
         if rowLayouts.count > visRows * 2 {
             for k in rowLayouts.keys where k >= visRows { rowLayouts[k] = nil }
         }
@@ -878,11 +910,13 @@ final class TerminalView: NSView, NSTextInputClient {
         snapshot()
         var paints: [TerminalPaint] = []
         let visible = min(grid.count, min(gridRows, rows()))
+        var layouts: [RowLayout] = []
         for row in 0..<visible {
-            let hash = rowHashes[row] ^ selHash ^ findHash
+            let hash = rowHashes[row] ^ findHash
             let layout: RowLayout
             if let cached = rowLayouts[row], cached.hash == hash { layout = cached }
             else { layout = layoutRow(grid[row], visRow: row, hash: hash); rowLayouts[row] = layout }
+            layouts.append(layout)
             for run in layout.runs where run.hasBG { paints.append(.rect(run.bgRect, run.bgColor)) }
             let state = findRowState(row)
             if state != 0 {
@@ -896,6 +930,9 @@ final class TerminalView: NSView, NSTextInputClient {
                     paints.append(.rect(rect.insetBy(dx:-1,dy:-1), TerminalFindStyle.composite(TerminalFindStyle.outline,over:theme.bg), radius:4, stroke:1))
                 }
             }
+        }
+        for region in selectionRegions() { paints.append(.selection(region.rect,theme.selection,corners:region.corners)) }
+        for (row,layout) in layouts.enumerated() {
             for run in layout.runs {
                 for span in run.spans {
                     paints.append(.text(span.line, CGPoint(x:span.x,y:geom.baselineY(row:row)+span.baselineOffset),
@@ -954,7 +991,7 @@ final class TerminalView: NSView, NSTextInputClient {
         return paints
     }
 
-    private func drawRuns(ctx: CGContext, lay: RowLayout, visRow: Int) {
+    private func drawRowBackground(ctx: CGContext, lay: RowLayout, visRow: Int) {
         // Paint real SGR backgrounds, then the row highlight, then untouched
         // ANSI glyph colors. Searching must not rewrite the terminal output.
         ctx.saveGState(); ctx.setShouldAntialias(false)
@@ -986,6 +1023,8 @@ final class TerminalView: NSView, NSTextInputClient {
                 ctx.strokePath()
             }
         }
+    }
+    private func drawRowText(ctx: CGContext, lay: RowLayout, visRow: Int) {
         for run in lay.runs {
             for span in run.spans {
                 ctx.saveGState()
@@ -1134,8 +1173,7 @@ final class TerminalView: NSView, NSTextInputClient {
         if srow == p1.row { return col < p1.col }
         return true
     }
-    func bumpSelHash() {
-        selHash &+= 1
+    func selectionDidChange() {
         if window != nil { NSAccessibility.post(element: self, notification: .selectedTextChanged) }
     }
 
@@ -1193,7 +1231,7 @@ final class TerminalView: NSView, NSTextInputClient {
         } else {
             selAnchor = c; selCaret = c
         }
-        bumpSelHash(); poke()
+        selectionDidChange(); poke()
     }
     private func wordSelection(at point: SelPt) -> (start:SelPt,end:SelPt)? {
         guard let vt else { return nil }
@@ -1235,7 +1273,7 @@ final class TerminalView: NSView, NSTextInputClient {
             }
         } else { selCaret = point }
         if selAnchor == nil { selAnchor = selCaret }
-        bumpSelHash(); poke()
+        selectionDidChange(); poke()
     }
     override func mouseUp(with e: NSEvent) {
         if linkGesture {
@@ -1250,7 +1288,7 @@ final class TerminalView: NSView, NSTextInputClient {
         reportMouseButton(e,button:1,pressed:false)
         selectionUnit = .character;selectionOrigin = nil;wordSelectionCache = nil
         if !hasSel { selAnchor = nil; selCaret = nil }
-        bumpSelHash(); poke()
+        selectionDidChange(); poke()
     }
     override func rightMouseDown(with e: NSEvent) {
         reportMouseButton(e,button:3,pressed:true)
@@ -1407,7 +1445,7 @@ final class TerminalView: NSView, NSTextInputClient {
         guard canWriteInput || offlineInput != nil else { return }
         guard scrollOff != 0 || scrollPixels != 0 else { return }
         scrollOff = 0; scrollPixels = 0
-        selAnchor = nil; selCaret = nil; bumpSelHash()
+        selAnchor = nil; selCaret = nil; selectionDidChange()
         invalidateLayout(); poke(); needsDisplay = true
     }
     /// External writable input uses the VT output callback; read-only peers
@@ -1501,10 +1539,10 @@ final class TerminalView: NSView, NSTextInputClient {
         hb_vt_unlock(vt)
         selAnchor = SelPt(row: -sb, col: 0)
         selCaret = SelPt(row: Int(r) - 1, col: Int(c))
-        bumpSelHash(); poke()
+        selectionDidChange(); poke()
     }
     func clearSelection() {
-        selAnchor = nil; selCaret = nil; bumpSelHash(); poke()
+        selAnchor = nil; selCaret = nil; selectionDidChange(); poke()
     }
 
     // ---- Native accessibility: visible VT text, without a second input buffer ----
@@ -1552,7 +1590,7 @@ final class TerminalView: NSView, NSTextInputClient {
         blockSel = false
         selAnchor = SelPt(row: start.row, col: start.column)
         selCaret = SelPt(row: end.row, col: end.column)
-        bumpSelHash(); poke()
+        selectionDidChange(); poke()
     }
     override func accessibilitySelectedTextRanges() -> [NSValue]? {
         let range = accessibilitySelectedTextRange()

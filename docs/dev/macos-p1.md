@@ -556,3 +556,29 @@ Chinese prose. ASCII technical tokens and CJK filenames/paths/URLs retain their
 full punctuation; wide cells stay atomic and whitespace forms its own unit.
 All **17 focused terminal tests** pass, including Chinese word selection,
 technical-token preservation and bidirectional word/line drags.
+
+### Refine the selection surface without reshaping terminal text
+
+Linear selections now trim their displayed trailing blanks and use a 3pt
+marker for a selected blank row; rectangular selections retain their full
+width. Only exposed corners round by 2pt, while common row edges stay square
+and join without alpha overlap or fractional-pixel seams. The true selection
+endpoints, copied indentation/newlines and ANSI text colors are retained.
+
+Selection is a separate pass after terminal/search backgrounds and before
+glyphs in both renderers. Dragging no longer invalidates cached text layouts.
+Core Graphics fills joined bands once; Metal receives the same per-corner
+geometry through a dedicated paint primitive, retaining the existing 80-byte
+vertex ABI. Native geometry, 1x/2x fractional-row seam checks, copy payload and
+unchanged-layout counter regressions pass. A native preview is exported by the
+selection test when HARBOR_COMPONENT_SHOTS is set.
+
+The tool host has no Metal device and its offline Metal compiler reports the
+Metal Toolchain component is missing. GPU-only checks therefore remain skipped;
+CPU rendering and the shared region geometry are verified, while actual Metal
+shader execution/presentation remains a desktop validation item.
+The final regression run executes 36 cases: **30 pass, 6 skip, zero failures**.
+Five skips require an available Metal device/compiler; the remaining on-screen
+presentation smoke test requires its explicit benchmark flag. One intermediate
+PTY sizing run timed out while another build was active; the final isolated run
+passes its real-PTY sizing check.
