@@ -196,7 +196,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let type = NSPopUpButton()
         type.isBordered = false; type.font = .systemFont(ofSize: 13)
         type.addItems(withTitles: ["ED25519", "ECDSA P-256", "RSA 3072", "RSA 4096",
-                                  "ED25519-SK (FIDO2)"])
+                                  "ED25519-SK (FIDO2)", "ECDSA P-384", "ECDSA P-521"])
         type.menu?.autoenablesItems = false
         type.item(at:4)?.isEnabled = true
         type.setAccessibilityIdentifier("kgen-type")
@@ -262,6 +262,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             var bits = 0
             switch type.indexOfSelectedItem {
             case 1: t = HB_KEY_ECDSA_P256
+            case 5: t = HB_KEY_ECDSA_P384
+            case 6: t = HB_KEY_ECDSA_P521
             case 2: t = HB_KEY_RSA; bits = 3072
             case 3: t = HB_KEY_RSA; bits = 4096
             case 0: t = HB_KEY_ED25519
