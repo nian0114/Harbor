@@ -582,3 +582,24 @@ Five skips require an available Metal device/compiler; the remaining on-screen
 presentation smoke test requires its explicit benchmark flag. One intermediate
 PTY sizing run timed out while another build was active; the final isolated run
 passes its real-PTY sizing check.
+
+### Dock window switching and creation
+
+The application delegate now supplies a native Dock menu listing managed main,
+session and detached remote-desktop windows, followed by New Window. Labels
+follow the selected Tab or desktop host each time the menu opens; duplicate
+titles receive distinct ordinals. The last active owned window is checked
+(including when a sheet owns focus), and minimized windows use a diamond.
+Switching restores the existing window and its sheet without changing sessions
+or first responders. New Window shares the File / Command-N creation route and
+activates Harbor when invoked from another application.
+
+Hidden windows remain switchable. Weak window targets and a weak closed-window
+registry prevent stale menu actions from reviving a closed window or selecting a
+different window after reordering. Internal panels are excluded by the managed
+window provider. Seven Dock regressions plus the three existing native menu
+tests pass, covering titles, duplicate identities, active/minimized state,
+hidden/closed windows, stale targets, weak retention, creation routing and sheet
+restoration. The focused tests use ordinary AppKit windows, with deterministic
+window-state overrides for activation/minimization; the system Dock's on-screen
+presentation is not exercised by XCTest.
