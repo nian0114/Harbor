@@ -40,7 +40,7 @@ final class HostBrowserGesture {
         if count > 1 { onDouble?(id); return }
         let task = DispatchWorkItem { [weak self] in self?.single = nil; self?.onSingle?(id) }
         single = task
-        DispatchQueue.main.asyncAfter(deadline:.now()+NSEvent.doubleClickInterval,execute:task)
+        DispatchQueue.main.asyncAfter(deadline:.now()+max(0.22,NSEvent.doubleClickInterval),execute:task)
     }
     func cancel() {
         hold?.cancel(); hold = nil; single?.cancel(); single = nil
