@@ -209,6 +209,18 @@ final class HostGroupChip: FocusVisibleButton {
     }
 }
 
+final class HostColorDot: NSView {
+    func apply(_ color: String) {
+        let colors: [String:UInt32] = ["red":0xe5484d, "orange":0xf07633, "amber":0xe5a000,
+            "green":0x30a46c, "blue":0x3b82f6, "pink":0xd6409f, "purple":0x8e4ec6]
+        isHidden = colors[color] == nil
+        wantsLayer = true; layer?.cornerRadius = 4; layer?.borderWidth = 1; layer?.hbBorder = "card"
+        if let value = colors[color] { layer?.backgroundColor = Theme.RGBA(value).color.cgColor }
+        setAccessibilityLabel(L("颜色标签") + ": " + color)
+    }
+    override func hitTest(_ point:NSPoint) -> NSView? { nil }
+}
+
 final class HostListCell: NSView {
     let label=InheritingTextField(labelWithString: "")
     private var tile: NSView?
@@ -225,6 +237,7 @@ final class HostListCell: NSView {
             let style=osTile(host.os);tile.layer?.backgroundColor=style.bg.color.cgColor
             let image=NSImageView(image: hbIcon(style.icon,size: 20,tint: .white));image.frame=NSRect(x: 1,y: 1,width: 20,height: 20)
             tile.addSubview(image);addSubview(tile);self.tile=tile
+            let dot = HostColorDot(frame:NSRect(x:17,y:0,width:8,height:8)); dot.apply(host.color); tile.addSubview(dot)
         }
     }
     required init?(coder: NSCoder) { nil }
