@@ -147,3 +147,25 @@ Validation:
 - Visible drag-out/cross-window drops, overlapping windows, Escape and
   multi-monitor placement still need desktop acceptance. Temporary test hosts,
   data directories, scripts and logs are not committed.
+
+### Close empty session windows
+
+After a tab closes or transfers, a window with no session tabs now closes when
+at least one other visible or minimized Harbor session window remains. Pinned
+pages and New Tab placeholders do not count as sessions; connecting, failed and
+ended sessions still do. The last window remains open. This disposal bypasses
+close-to-tray, runs after the transfer completes or a live-session confirmation
+sheet fully dismisses, and skips transient emptiness while replacing a viewer.
+Closing the original primary promotes a survivor for menu-bar reopen, commands
+and forwarding prompts; transfers retain the receiving window's activation.
+
+The app and test targets build. **34 focused tests passed** (11 HarborKit and
+23 app/view cases), including the empty-window policy, session classification,
+close-focus fallback and the existing transfer/docking regressions. Five new
+controller cases compile for actual primary/auxiliary closure, keeping the last
+window, reopening the survivor, transfer/session ownership, three-window focus
+and live-session close confirmation/cancellation. The isolated app host still
+aborts with SIGABRT at its first controller test, so actual window closure and
+sheet interactions remain desktop acceptance items. The local debug bundle was
+refreshed and its signature verified; translation coverage and whitespace checks
+pass. No temporary runners or test data are included in the commit.
