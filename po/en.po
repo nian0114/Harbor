@@ -8220,3 +8220,36 @@ msgstr "New Window"
 
 msgid "扫描二维码以添加到认证器"
 msgstr "Scan the QR code to add this account to your authenticator"
+
+msgid "无法访问保险库密钥，现有保险库数据已保留。"
+msgstr "Unable to access the vault key. Existing vault data has been preserved."
+
+msgid "原有密钥文件已保留。"
+msgstr "The original key file has been preserved."
+
+msgid "未知系统错误"
+msgstr "Unknown system error"
+
+msgid "系统错误：%@（%d）"
+msgstr "System error: %@ (%d)"
+
+msgid "请将 Harbor 切到前台，检查系统授权窗口；必要时解锁登录钥匙串后重试。应用更新后可能需要重新允许访问。"
+msgstr "Bring Harbor to the foreground and check for a system authorization prompt. Unlock the login keychain if needed, then retry. An app update may require granting access again."
+
+msgid "当前应用签名缺少密钥访问所需的权限。请使用正确签名的 Harbor 版本。"
+msgstr "The current app signature lacks the permissions required to access this key. Use a correctly signed Harbor build."
+
+msgid "未找到现有保险库的密钥或对应的设备私钥。请确认正在使用原来的 macOS 账号和设备。"
+msgstr "The existing vault key or its device private key was not found. Check that you are using the original macOS account and device."
+
+msgid "系统密钥服务或 Secure Enclave 当前不可用，请稍后重试。"
+msgstr "System key services or Secure Enclave are currently unavailable. Try again later."
+
+msgid "Keychain 与旧密钥文件内容不一致，已停止迁移。请保留两份密钥以便核查。"
+msgstr "The Keychain and legacy key file do not match. Migration has stopped. Preserve both keys for investigation."
+
+msgid "密钥保存后的读回验证失败，迁移尚未完成。"
+msgstr "Readback verification failed after saving the key. Migration has not completed."
+
+msgid "密钥缺失或格式无法验证，未创建替代密钥。"
+msgstr "The key is missing or its format could not be verified. No replacement key has been created."
