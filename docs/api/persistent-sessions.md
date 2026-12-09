@@ -55,7 +55,7 @@ Each frame has a 28-byte header, all integers in network byte order:
 | `X` | Host → client | JSON final exit or controller-displaced state |
 | `E` | Host → client | JSON explicit protocol/session/resource error |
 | `Q` | Client → host | Empty; query without attaching or taking control |
-| `K` | Client → host | Empty; explicit stop |
+| `K` | Client → host | Empty; explicit stop; `X` reply is sent after PTY termination and cache cleanup with `reason=stopped` and the actual exit code |
 
 Framing is incremental and bounded. Unknown versions, flags, impossible lengths,
 malformed compressed payloads and invalid grids fail closed without terminating
