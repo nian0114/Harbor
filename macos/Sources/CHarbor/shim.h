@@ -18,6 +18,7 @@
 #include "../../../core/include/harbor/sftp.h"
 #include "../../../core/include/harbor/backup.h"
 #include "../../../core/include/harbor/sync.h"
+#include "../../../core/include/harbor/team.h"
 #include "../../../core/include/harbor/share.h"
 
 #include "../../../core/include/harbor/fido.h"

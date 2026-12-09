@@ -16,6 +16,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let card = VTableCard()
     private var search: VField!
     private var searchMinimumX: CGFloat = 18
+    private var teamObserver:NSObjectProtocol?
 
     override init(frame f: NSRect) {
         super.init(frame: f)
@@ -60,6 +61,9 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.table.delegate = self
         card.table.setAccessibilityIdentifier("kc-table")
         reload()
+        teamObserver=NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] note in
+            if note.userInfo?["type"] as? String == "team_access" { self?.reload() }
+        }
         card.sizeColumns = { [weak self] width in
             guard let cols = self?.card.table.tableColumns else { return }
             // Three native actions need 3*26 + 2*4 + 2*14, rather than
@@ -68,6 +72,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { if let teamObserver { NotificationCenter.default.removeObserver(teamObserver) } }
 
     override func layout() {
         super.layout()
@@ -94,6 +99,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 self?.newCred()
             },
             VMenuEntry("SSH Agent…") { [weak self] in SSHAgentSettings.present(in:self?.window) },
+            VMenuEntry(L("团队共享凭据库…")) { [weak self] in TeamVaultDialog.present(in:self?.window) },
         ]
         split.size()
         split.frame.origin = NSPoint(x: 18,
@@ -592,6 +598,18 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             s.orientation = .horizontal
             s.spacing = 4
             s.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+            if it.id.hasPrefix("team:") {
+                if it.kind == "key" {
+                    let copy=VIconBtn(icon:"link",role:.table);copy.toolTip=L("复制公钥")
+                    copy.onTap={ [weak self] in self?.copyPub(id:it.id) };s.addArrangedSubview(copy)
+                }
+                let manage=VIconBtn(icon:"key",role:.table)
+                manage.toolTip=L("在团队库中管理")
+                let access=String(it.id.dropFirst(5).prefix(36))
+                manage.onTap={ [weak self] in TeamVaultDialog.present(in:self?.window,selected:access) }
+                s.addArrangedSubview(manage)
+                return s
+            }
             if it.kind == "key" {
                 let cb = VIconBtn(icon: "link", role: .table)
                 cb.toolTip = L("复制公钥")

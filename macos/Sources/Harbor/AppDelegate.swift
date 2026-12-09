@@ -97,6 +97,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         SleepPolicy.shared.install()
         applyLoginItem()
         SSHAgentService.shared.startIfConfigured()
+        _ = TeamVaultService.shared
         // --background：登录项/菜单栏后台启动 —— 不显示主窗口
         // （linux --background 同义；窗口照常创建，随时可唤回）。
         let bg = ProcessInfo.processInfo.arguments

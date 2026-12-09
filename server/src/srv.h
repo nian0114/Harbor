@@ -21,6 +21,7 @@
 #define HB_SRV_LOCK_MAX_MS (3600LL * 1000) /* 锁定时长上限 1 h */
 
 typedef struct hb_srv hb_srv;
+void hb_team_route(hb_srv *srv,SoupServerMessage *msg,const char *path,GHashTable *query);
 
 /* ---- util.c ---- */
 

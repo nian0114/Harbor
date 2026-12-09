@@ -8646,3 +8646,219 @@ msgstr "SFTP reset: resumable transfers paused; other active transfers cancelled
 
 msgid "续传记录清理失败，下次启动可能再次显示旧任务"
 msgstr "Could not clear the resume record. The old transfer may reappear after restart."
+
+msgid "团队共享凭据库…"
+msgstr "Team credential vault…"
+
+msgid "在团队库中管理"
+msgstr "Manage in team vault"
+
+msgid "团队共享凭据库"
+msgstr "Team credential vault"
+
+msgid "请先在账号页登录 Harbor 账号"
+msgstr "Sign in to Harbor on the Account page first"
+
+msgid "创建团队库，或粘贴管理员提供的加入码"
+msgstr "Create a team vault or paste an invitation from its owner"
+
+msgid "可编辑"
+msgstr "Editor"
+
+msgid "管理员"
+msgstr "Owner"
+
+msgid "等待管理员加入"
+msgstr "Waiting for owner approval"
+
+msgid "访问已撤销"
+msgstr "Access revoked"
+
+msgid "尚待确认创建"
+msgstr "Creation not yet confirmed"
+
+msgid "需要刷新"
+msgstr "Refresh required"
+
+msgid "处理中…"
+msgstr "Working…"
+
+msgid "重试发布"
+msgstr "Retry publishing"
+
+msgid "复制加入码"
+msgstr "Copy invitation"
+
+msgid "加入码已复制"
+msgstr "Invitation copied"
+
+msgid "复制本人请求码"
+msgstr "Copy my membership request"
+
+msgid "请求码已复制"
+msgstr "Membership request copied"
+
+msgid "加入码不包含凭据或共享密钥。成员须把加入请求码交给管理员，管理员核对身份后才能授权。"
+msgstr "Invitations contain no credentials or shared key. Send your membership request to the owner, who must verify your identity before granting access."
+
+msgid "发布本地凭据"
+msgstr "Publish local credential"
+
+msgid "修改库名称"
+msgstr "Rename vault"
+
+msgid "凭据"
+msgstr "Credentials"
+
+msgid "SSH 密钥"
+msgstr "SSH key"
+
+msgid "删除此团队凭据？已有主机引用将在下次连接时不可用。"
+msgstr "Delete this team credential? Hosts that reference it will be unable to use it on their next connection."
+
+msgid "暂无共享凭据"
+msgstr "No shared credentials"
+
+msgid "成员"
+msgstr "Members"
+
+msgid "添加或调整成员"
+msgstr "Add or update member"
+
+msgid "移除此成员并轮换共享密钥？此操作阻止后续访问，无法收回对方已下载的旧凭据。"
+msgstr "Remove this member and rotate the shared key? This blocks future access but cannot recover credentials they already downloaded."
+
+msgid "新建端到端加密的团队库"
+msgstr "Create an end-to-end encrypted team vault"
+
+msgid "请通过可信渠道核对管理员账号及公钥指纹后加入。加入后需把请求码交给管理员。"
+msgstr "Verify the owner's account and public-key fingerprint through a trusted channel. After joining, send your request code to the owner."
+
+msgid "加入码"
+msgstr "Invitation code"
+
+msgid "确认身份并加入"
+msgstr "Verify identity and join"
+
+msgid "将此请求码通过可信渠道交给管理员；管理员授权后点击刷新。"
+msgstr "Send this request code to the owner through a trusted channel. Refresh after the owner grants access."
+
+msgid "加入请求码"
+msgstr "Membership request code"
+
+msgid "复制请求码"
+msgstr "Copy request code"
+
+msgid "请输入有效的公开身份码"
+msgstr "Enter a valid public identity code"
+
+msgid "粘贴成员本人提供的请求码，并通过可信渠道核对账号及公钥指纹。"
+msgstr "Paste the request from the member and verify their account and public-key fingerprint through a trusted channel."
+
+msgid "成员请求码"
+msgstr "Member request code"
+
+msgid "只读：可连接，不能修改共享凭据"
+msgstr "Viewer: use credentials without editing them"
+
+msgid "可编辑：可更新凭据，不能管理成员"
+msgstr "Editor: update credentials without managing members"
+
+msgid "确认身份并授权"
+msgstr "Verify identity and grant access"
+
+msgid "密码凭据仅在客户端加密，提交成功后供获授权的成员使用。"
+msgstr "Passwords are encrypted on the client and become available to authorized members after publishing."
+
+msgid "所选凭据会复制为团队中的独立快照；后续本地修改不会自动发布。硬件密钥与本地私钥路径不能共享。"
+msgstr "The selected credential becomes a separate team snapshot. Later local changes are not published automatically. Hardware keys and local private-key paths cannot be shared."
+
+msgid "本地凭据"
+msgstr "Local credential"
+
+msgid "发布快照"
+msgstr "Publish snapshot"
+
+msgid "修改团队库名称"
+msgstr "Rename team vault"
+
+msgid "修改团队密钥名称"
+msgstr "Rename team key"
+
+msgid "请先登录 Harbor 账号"
+msgstr "Sign in to Harbor first"
+
+msgid "无法创建团队凭据库"
+msgstr "Could not create the team vault"
+
+msgid "加入码无效或属于另一台同步服务器"
+msgstr "The invitation is invalid or belongs to a different sync server"
+
+msgid "此团队库已存在或记录无法保存，请从已有团队库刷新"
+msgstr "This team vault already exists or could not be saved. Refresh its existing entry."
+
+msgid "团队库当前不可用或正在处理"
+msgstr "The team vault is unavailable or busy"
+
+msgid "团队访问已撤销，已移除本机可用凭据"
+msgstr "Team access was revoked. Cached credentials are no longer available."
+
+msgid "团队访问已撤销，本次运行已阻止凭据使用，但缓存清理失败，请退出账号后重试"
+msgstr "Team access was revoked and credential use is blocked for this run, but cache cleanup failed. Sign out and retry."
+
+msgid "团队库尚未确认创建，可重试发布"
+msgstr "Team creation is not confirmed. You can retry publishing."
+
+msgid "团队库刷新失败，保留上次已验证的内容"
+msgstr "Could not refresh the team vault. The last verified content is preserved."
+
+msgid "账号已变化或团队记录不可用"
+msgstr "The account changed or the team record is unavailable"
+
+msgid "团队签名、成员身份或版本校验失败，未替换现有凭据"
+msgstr "Team signature, membership or version verification failed. Existing credentials were preserved."
+
+msgid "团队凭据本地保存失败"
+msgstr "Could not save team credentials locally"
+
+msgid "团队库正在处理，请稍后重试"
+msgstr "The team vault is busy. Try again shortly."
+
+msgid "团队内容已被其他设备修改，请刷新后重新操作"
+msgstr "Another device changed the team vault. Refresh and try again."
+
+msgid "没有团队编辑权限或访问已被撤销"
+msgstr "Team editing is not permitted or access was revoked"
+
+msgid "团队提交失败，未更改本地已确认的内容"
+msgstr "Publishing failed. Confirmed local content was preserved."
+
+msgid "团队修改内容无效"
+msgstr "Invalid team changes"
+
+msgid "无法准备团队修改，请检查权限和输入内容"
+msgstr "Could not prepare the change. Check your permissions and input."
+
+msgid "无法共享此凭据；仅支持已保存在库中的密码和软件 SSH 私钥"
+msgstr "This credential cannot be shared. Select a saved password or software SSH private key."
+
+msgid "团队记录不可用"
+msgstr "Team record unavailable"
+
+msgid "只有管理员可以删除团队库"
+msgstr "Only the owner can delete the team vault"
+
+msgid "团队库删除失败，请刷新后重试"
+msgstr "Could not delete the team vault. Refresh and try again."
+
+msgid "团队库已删除，本机记录清理失败；本次运行已阻止使用"
+msgstr "The team vault was deleted, but local cleanup failed. Credential use is blocked for this run."
+
+msgid "删除团队库"
+msgstr "Delete team vault"
+
+msgid "删除此团队库？所有成员将失去后续访问，已下载的旧凭据无法收回。"
+msgstr "Delete this team vault? Members will lose future access. Previously downloaded credentials cannot be recovered."
+
+msgid "团队凭据仅可在团队库中更新"
+msgstr "Team credentials can only be updated in the team vault"

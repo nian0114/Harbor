@@ -1723,6 +1723,7 @@ void http_attach(hb_srv *srv)
         { "/v1/devices", h_devices },
         { "/v1/totp", h_totp },
         { "/v1/objects", h_objects },
+        { "/v1/teams", hb_team_route },
         { "/v1/shares", h_shares },
     };
     static RouteDef defs[G_N_ELEMENTS(routes)];

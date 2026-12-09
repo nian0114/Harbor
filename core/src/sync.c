@@ -851,11 +851,11 @@ struct hb_sync {
     uint8_t *vk;    /* sodium_malloc'd, 32B，可为 NULL */
 };
 
-static const struct { const char *scope; const char *types[2]; } SCOPES[] = {
+static const struct { const char *scope; const char *types[3]; } SCOPES[] = {
     { "history",  { "history", NULL } },
     { "logs",     { "logs", NULL } },
     { "hosts",    { "host", "group" } },
-    { "keys",     { "key", "cred" } },
+    { "keys",     { "key", "cred", "team_access" } },
     { "snippets", { "snippet", NULL } },
     { "forwards", { "forward", NULL } },
     { "known",    { "known", NULL } },
@@ -868,7 +868,8 @@ static const char *scope_of_type(const char *type)
     size_t s;
     for (s = 0; s < N_SCOPES; s++) {
         if (!strcmp(type, SCOPES[s].types[0]) ||
-            (SCOPES[s].types[1] && !strcmp(type, SCOPES[s].types[1])))
+            (SCOPES[s].types[1] && !strcmp(type, SCOPES[s].types[1])) ||
+            (SCOPES[s].types[2] && !strcmp(type, SCOPES[s].types[2])))
             return SCOPES[s].scope;
     }
     return NULL;
@@ -2088,11 +2089,8 @@ hb_err hb_sync_wipe(hb_sync *s)
     for (sc = 0; sc < N_SCOPES; sc++) {
         if (!hb_sync_scope_get(s, SCOPES[sc].scope))
             continue;
-        e = hb__vault_purge_type(s->v, SCOPES[sc].types[0]);
-        if (e != HB_OK)
-            return e;
-        if (SCOPES[sc].types[1]) {
-            e = hb__vault_purge_type(s->v, SCOPES[sc].types[1]);
+        for(size_t i=0;i<3&&SCOPES[sc].types[i];i++) {
+            e = hb__vault_purge_type(s->v, SCOPES[sc].types[i]);
             if (e != HB_OK)
                 return e;
         }

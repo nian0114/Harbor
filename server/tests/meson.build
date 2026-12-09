@@ -36,3 +36,11 @@ if node.found()
     endif
     test('web-crypto', node, args: crypto_args, timeout: 120)
 endif
+
+if get_option('core')
+    test_server_team = executable('test_server_team','test_server_team.c',
+        c_args:server_bin,
+        include_directories:[include_directories('../../core/src'),include_directories('../../core/third_party/cjson')],
+        dependencies:[harbor_core_dep,soup_dep,jsonglib_dep,gio_dep,glib_dep,srv_sqlite_dep,srv_sodium_dep])
+    test('server-team',test_server_team,timeout:90)
+endif
