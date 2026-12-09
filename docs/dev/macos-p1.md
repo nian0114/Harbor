@@ -490,3 +490,32 @@ error payloads, diagnostic-file permissions and replacement of stale failure
 state after success. The tool host still cannot launch a metadata-only probe
 through LaunchServices (kLSNoExecutableErr), so GUI failure attribution and
 actual recovery require the updated app to run in the user's desktop session.
+
+### Explicitly defer first-time device-key migration in local debug builds
+
+The GUI status report established the exact sequence: the existing Keychain
+DEK was read successfully, no device key existed, access-control creation
+succeeded, and first device-key creation returned -34018. The running bundle
+had the Harbor app identifier but was ad-hoc with no Team ID. The user confirmed
+that no developer signing certificate is installed.
+
+Only a valid local ad-hoc DEBUG build now offers **Defer Migration and Continue**
+for that exact sequence, with no legacy file or prior write. It explains that
+hardware wrapping is pending and the choice lasts for this launch only. Only
+after the user explicitly selects it does the app reread the original Keychain
+entry; a successful 32-byte result is required. That path never writes a key,
+never handles an existing wrapped value, never applies to initial key creation
+or read authorization failures, and is compiled out of Release. No preference
+silently remembers the choice. The local status report identifies deferred
+migration separately from a normal successful read.
+
+All **16 focused tests** pass, including exclusion of wrapped/missing/denied
+keys, exact pre-write eligibility, original-key identity, zero writes and
+explicit deferred status. The user selected the new action and confirmed that
+the main interface opens and original data is normal. The GUI status report
+independently records the second successful Keychain read, valid ad-hoc signature,
+`state=ready` and `enclave_migration=deferred`. Hardware wrapping remains pending;
+the per-launch choice is still required until a supported signing setup is used.
+The Release Swift product also builds successfully; its symbol table excludes
+`VaultDEKMigration` and its binary excludes the development recovery button text.
+The running debug app was not replaced by this Release verification artifact.

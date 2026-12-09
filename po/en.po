@@ -8280,3 +8280,9 @@ msgstr "Unwrapping the vault key"
 
 msgid "失败阶段：%@"
 msgstr "Failed operation: %@"
+
+msgid "此开发版未获准创建 Secure Enclave 设备私钥。可以暂缓本次迁移，使用 Keychain 中的原密钥继续；硬件包装尚未完成。此选择仅对本次启动生效。"
+msgstr "This development build is not authorized to create a Secure Enclave device key. You can defer migration for this launch and continue with the original key in Keychain; hardware wrapping is still pending. This choice applies only to this launch."
+
+msgid "暂缓迁移并继续"
+msgstr "Defer Migration and Continue"

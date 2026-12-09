@@ -56,7 +56,7 @@ enum VaultKeyDiagnostic {
 
     /// Whitelisted status metadata only. Never serialize Error/userInfo, queries,
     /// accounts, tags, key values, ciphertext or arbitrary entitlement dictionaries.
-    static func report(error: Error?, events: [Event]) -> [String: Any] {
+    static func report(error: Error?, events: [Event], deferredMigration: Bool = false) -> [String: Any] {
         var result: [String: Any] = [
             "schema": 1, "time": ISO8601DateFormatter().string(from:Date()),
             "pid": ProcessInfo.processInfo.processIdentifier,
@@ -64,15 +64,16 @@ enum VaultKeyDiagnostic {
             "operations": events.map { ["operation":$0.operation.rawValue,"status":$0.status] as [String:Any] },
             "signature": signatureSnapshot()
         ]
+        if deferredMigration { result["enclave_migration"] = "deferred" }
         if let error, case LocalSecretStore.Failure.keychain(let status) = error {
             result["status"] = status
         }
         return result
     }
 
-    static func writeReport(error: Error?, events: [Event], in directory: URL) {
+    static func writeReport(error: Error?, events: [Event], in directory: URL, deferredMigration: Bool = false) {
         let file = directory.appendingPathComponent("vault-key-diagnostic.json")
-        guard let data = try? JSONSerialization.data(withJSONObject:report(error:error,events:events),
+        guard let data = try? JSONSerialization.data(withJSONObject:report(error:error,events:events,deferredMigration:deferredMigration),
                                                      options:[.prettyPrinted,.sortedKeys]) else { return }
         do {
             try data.write(to:file,options:.atomic)
@@ -80,10 +81,22 @@ enum VaultKeyDiagnostic {
         } catch { /* Reporting must not affect key access or recovery. */ }
     }
 
+    #if DEBUG
+    static var hasLocalAdHocSignature: Bool {
+        let snapshot = signatureSnapshot()
+        return snapshot["status"] as? OSStatus == errSecSuccess
+            && snapshot["validity_status"] as? OSStatus == errSecSuccess
+            && snapshot["adhoc"] as? Bool == true
+            && snapshot["harbor_application_identifier"] as? Bool == true
+            && snapshot["team_identifier"] as? String == ""
+    }
+    #endif
+
     private static func signatureSnapshot() -> [String: Any] {
         var code: SecCode?
         let status = SecCodeCopySelf([], &code)
         guard status == errSecSuccess, let code else { return ["status":status] }
+        let validityStatus = SecCodeCheckValidity(code,[],nil)
         var staticCode: SecStaticCode?
         let staticStatus = SecCodeCopyStaticCode(code,[],&staticCode)
         guard staticStatus == errSecSuccess, let staticCode else { return ["status":staticStatus] }
@@ -93,7 +106,7 @@ enum VaultKeyDiagnostic {
         let entitlements = info[kSecCodeInfoEntitlementsDict as String] as? [String:Any] ?? [:]
         let flags = info[kSecCodeInfoFlags as String] as? UInt32 ?? 0
         let hash = info[kSecCodeInfoUnique as String] as? Data ?? Data()
-        return ["status":infoStatus,"adhoc":flags & 2 != 0,
+        return ["status":infoStatus,"validity_status":validityStatus,"adhoc":flags & 2 != 0,
                 "harbor_application_identifier":entitlements["com.apple.application-identifier"] as? String == "dev.harbor.Harbor",
                 "team_identifier":info[kSecCodeInfoTeamIdentifier as String] as? String ?? "",
                 "cdhash":hash.map { String(format:"%02x",$0) }.joined()]

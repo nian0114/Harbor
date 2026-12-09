@@ -121,6 +121,7 @@ macOS G7 实现（标准 SSH 模式）：断线保留当前终端及滚动历史
 - 主密钥链与主机内联私钥导入共用失败恢复流程：解析、口令或 Vault 写入失败时保留已选文件与同一安全输入，错误显示在当前表单中并允许原位重试；成功或取消后清除临时口令。导入口令仅用于本次解析，不缓存为密钥口令；仅对实际提交成功的密钥反馈成功并刷新/选择，重复排队动作不得重复导入，内联导入不得重建或自动保存主机草稿。
 - 私钥静态加密存储：macOS 存 Keychain/Secure Enclave 包装的数据保护密钥；Linux 经 FreeDesktop Secret Service（`libsecret`，对接 `gnome-keyring` / `KWallet`，无桌面密钥环时回退主密码 Argon2id 加密库）；Android 存 Keystore（StrongBox 优先）包装的 AES-256-GCM 密钥；应用内明文私钥仅存在于锁定内存页，用后清零。
 - macOS 在支持 Secure Enclave 的设备上以不可导出的设备私钥包装本地数据保护密钥；不支持该硬件时使用设备本地 Keychain。旧 Keychain/文件密钥须经包装、解密及持久化读回验证后再移除旧副本；迁移失败保留原数据，已包装密钥解包失败时提示重试或退出，不改用新密钥打开原保险库。
+- 本地 ad-hoc DEBUG 包若已成功读取原有 32 字节 Keychain 密钥，且仅在首次创建设备私钥时因缺少授权（-34018）失败，可由用户明确选择“暂缓迁移并继续”，仅本次启动沿用原 Keychain 密钥，并标记硬件包装待完成。此入口不用于 Release、新密钥、文件密钥、Keychain 读取拒绝或已包装密钥的解包失败；不写明文密钥文件，不修改原 Keychain 条目，也不自动记住该选择。
 - macOS SSH 行内私钥口令提示提供默认不选中的“记住（加密）”，仅写入本次连接实际使用的密钥或主机条目；保存失败保留同一输入和待答挑战供重试。取消、重新开始或替换连接后，旧保存动作失效；该选项不适用于 OTP 或安全密钥 PIN。
 - 生物识别解锁：macOS Touch ID（LAContext），Android BiometricPrompt；可配置"每次使用私钥签名需生物确认"。
 - FIDO2 安全密钥（`sk-ssh-ed25519@openssh.com`）：macOS 已接入 libfido2 USB HID / 外接 PCSC NFC 读卡器，提供设备选择、Ed25519-SK 生成/导入与 SSH 签名。私钥留在硬件，句柄由 Vault 加密；PIN 仅本次使用、不保存，签名提示触碰；认证时仅连接目标安全密钥，避免向其他设备发送 PIN；失败不生成软件替代密钥。导入源文件需为无口令 OpenSSH SK 句柄（源加密文件须先由 OpenSSH 移除口令；Vault 仍加密存储）。不支持的算法/设备明确失败。Android NFC/USB OTG 及 ECDSA-SK 本次不实现。当前没有实物安全密钥，触碰、PIN 与真实硬件签名验收待补。P1。
