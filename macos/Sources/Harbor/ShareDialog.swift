@@ -18,6 +18,12 @@ final class ShareDialog: NSObject {
     private var updating = false
     private var stopping = false
     private var modeUpdating = false
+    private var regenerating = false
+    private var ttlChoiceInitialized = false
+    private var regenerateButton:HBtn!
+    private let ttlPicker = NSPopUpButton()
+    private let codeCaption = NSTextField(labelWithString:"")
+    private let ttlChoices = [300,1800,3600,86400]
     private(set) var modal: HModal!
     private var modeRow: NSView!
     private var stopButton: HBtn!
@@ -116,6 +122,10 @@ final class ShareDialog: NSObject {
         modeRow = mrow
         modeRow.setAccessibilityIdentifier("share-mode-row")
         let swRow = enableRow!
+        ttlPicker.addItems(withTitles:[L("5 分钟"),L("30 分钟"),L("1 小时"),L("24 小时")])
+        ttlPicker.selectItem(at:ttlChoices.firstIndex(of:Int(Vault.shared.settingsInt("share_guest_ttl",1800))) ?? 1)
+        ttlPicker.target = self; ttlPicker.action = #selector(onTTL)
+        ttlPicker.setAccessibilityIdentifier("share-guest-ttl")
 
         // 共享信息区
         bodyBox = NSStackView()
@@ -136,9 +146,11 @@ final class ShareDialog: NSObject {
         }
 
         appendField(modalSectionLabel(L("邀请加入")))
-        let codeHeader = NSStackView(views: [rowLabel(L("配对码（30 分钟内有效）"), bold: true), NSView()])
+        codeCaption.font = .systemFont(ofSize:12,weight:.semibold); codeCaption.hbText = "text2"
+        let codeHeader = NSStackView(views: [codeCaption, NSView()])
         codeHeader.orientation = .horizontal; codeHeader.alignment = .centerY; codeHeader.spacing = 8
         let rg = HBtn(L("重新生成"), sm: true)
+        regenerateButton = rg
         rg.onTap = { [weak self] in self?.onRegen() }
         rg.setAccessibilityIdentifier("share-regen")
         codeHeader.addArrangedSubview(rg)
@@ -170,7 +182,7 @@ final class ShareDialog: NSObject {
         appendField(formLabeledGroup(caption: participantsTitle, input: participantContent))
 
         // Only shared details collapse. The blue explanation remains visible off/on.
-        [signedOut, swRow, mrow, bodyBox].forEach { modal.addBody($0) }
+        [signedOut, swRow, mrow, formLabeledGroup(L("配对码有效期（修改后重新生成）"),input:formField(ttlPicker)), bodyBox].forEach { modal.addBody($0) }
         hintBox = vHintBox(ShareDialog.offHint)
         hintBox.setAccessibilityIdentifier("share-lifecycle-hint")
         modal.addBody(hintBox)
@@ -298,9 +310,20 @@ final class ShareDialog: NSObject {
     }
 
     @objc private func onRegen() {
-        guard let sid = shareId else { return }
-        ShareService.shared.regen(sid)
+        guard let sid = shareId,!regenerating,!stopping else { return }
+        regenerating = true
+        ShareService.shared.regen(sid,ttl:ttlChoices[ttlPicker.indexOfSelectedItem]) { [weak self] error in
+            guard let self else { return }
+            self.regenerating = false
+            if let error { OperationFeedback.info(error,in:self.modal,kind:.err) }
+            self.refresh()
+        }
         refresh()
+    }
+    @objc private func onTTL() {
+        guard ttlChoices.indices.contains(ttlPicker.indexOfSelectedItem) else { return }
+        Vault.shared.setSettingsInt("share_guest_ttl",Int64(ttlChoices[ttlPicker.indexOfSelectedItem]))
+        if shareId != nil { onRegen() }
     }
 
     private func stop(close: Bool) {
@@ -338,6 +361,8 @@ final class ShareDialog: NSObject {
         let pendingStart = starting || (shareId.map { svc.starting($0) } ?? false)
         activePill.isHidden = !active || pendingStart || stopping
         sw.isEnabled = inAcct && !pendingStart && !stopping
+        ttlPicker.isEnabled = inAcct && !pendingStart && !stopping && !regenerating
+        regenerateButton.isEnabled = active && !stopping && !regenerating
         enableRow.titleLabel.stringValue = stopping ? L("正在停止…") : pendingStart ? L("正在开启…") : L("开启云端共享")
         updating = true
         sw.setOn(active || pendingStart)
@@ -366,6 +391,9 @@ final class ShareDialog: NSObject {
         refreshPlist()
         linkField.link = svc.link(sid)
         codeLbl.setCode(svc.code(sid) ?? "")
+        let ttl = svc.guestTTL(sid)
+        codeCaption.stringValue = String(format:L("配对码（%d 分钟内有效）"),ttl/60)
+        if !ttlChoiceInitialized { ttlPicker.selectItem(at:ttlChoices.firstIndex(of:ttl) ?? 1); ttlChoiceInitialized = true }
         modePop.selectedIndex = svc.mode(sid) == HB_SHARE_COLLAB ? 1 : 0
     }
 }
