@@ -40,15 +40,13 @@ final class MenuBar: NSObject, NSMenuDelegate {
 
     /// linux tray_count_online：terminals + sftp + desktops + 运行中转发。
     static func onlineCount(_ win: MainWindow?) -> Int {
-        var n = 0
-        for t in win?.tabs ?? [] {
-            n += t.onlineCount
-        }
-        return n + ForwardMgr.shared.runningCount()
+        onlineCount(windows: [win].compactMap { $0 })
+    }
+    static func onlineCount(windows: [MainWindow]) -> Int {
+        windows.flatMap(\.tabs).reduce(0) { $0 + $1.onlineCount } + ForwardMgr.shared.runningCount()
     }
     func refresh() {
-        let n = Self.onlineCount(
-            (NSApp.delegate as? App)?.win)
+        let n = Self.onlineCount(windows: (NSApp.delegate as? App)?.mainWindows ?? [])
         countItem?.title = String(format: L("%d 个会话在线"), n)
         SleepPolicy.shared.refreshAssertion()
     }
@@ -89,7 +87,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     /// 会话断开（tab 保留，日志正常收尾），转发停。
     @objc private func disconnectAll() {
         guard let app = NSApp.delegate as? App else { return }
-        for t in app.win?.tabs ?? [] { t.disconnect() }
+        for t in app.mainWindows.flatMap(\.tabs) { t.disconnect() }
         ForwardMgr.shared.stopAll()
         refresh()
     }

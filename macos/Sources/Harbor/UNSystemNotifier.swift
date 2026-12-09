@@ -68,9 +68,10 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
             NotifyCenter.shared.markRead(id)
         }
         guard let app = NSApp.delegate as? App else { return }
-        app.showMainWindow()
         if let value = info["target"] as? String, let target = UUID(uuidString: value) {
-            app.win?.selectNotificationTarget(target)
+            app.showNotificationTarget(target)
+        } else {
+            app.showMainWindow()
         }
     }
     func userNotificationCenter(

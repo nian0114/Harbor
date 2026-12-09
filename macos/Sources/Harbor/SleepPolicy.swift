@@ -34,7 +34,7 @@ final class SleepPolicy {
     func refreshAssertion() {
         let v = Vault.shared
         let want = v.settingsBool("keep_connected", false) &&
-            MenuBar.onlineCount((NSApp.delegate as? App)?.win) > 0
+            MenuBar.onlineCount(windows: (NSApp.delegate as? App)?.mainWindows ?? []) > 0
         if want && assertID == 0 {
             var id = IOPMAssertionID(0)
             if IOPMAssertionCreateWithName(
@@ -56,8 +56,8 @@ final class SleepPolicy {
         guard !sleeping else { return }
         sleeping = true
         toWake = []
-        guard let win = (NSApp.delegate as? App)?.win else { return }
-        for t in win.tabs where t.onlineCount > 0 {
+        let windows = (NSApp.delegate as? App)?.mainWindows ?? []
+        for t in windows.flatMap(\.tabs) where t.onlineCount > 0 {
             if let w = t as? WsTab {
                 for l in w.ws.leavesList where l.wakeReconnectable {
                     if l.session?.alive == true {
