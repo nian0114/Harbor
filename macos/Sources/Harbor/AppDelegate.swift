@@ -96,6 +96,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         MenuBar.shared.install()
         SleepPolicy.shared.install()
         applyLoginItem()
+        SSHAgentService.shared.startIfConfigured()
         // --background：登录项/菜单栏后台启动 —— 不显示主窗口
         // （linux --background 同义；窗口照常创建，随时可唤回）。
         let bg = ProcessInfo.processInfo.arguments
@@ -247,6 +248,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // terminateNow 不保证 windowWillClose —— 显式 kill 全部 tab
     // （ConnCtl.join 收尾日志行；等价 linux hb_conn_ctl_dispose）。
     func applicationWillTerminate(_ n: Notification) {
+        SSHAgentService.shared.stop()
         ForwardMgr.shared.stopAll()   /* 摘掉转发会话；enabled 不动 */
         mainWindows.forEach { $0.tabs.forEach { $0.kill() } }
     }
@@ -277,6 +279,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fm.addItem(item(L("新建窗口"), #selector(newWindow), "n", id: "new-window"))
         fm.addItem(item(L("新建标签页"), #selector(newTab), "t", id: "new-local-tab"))
         fm.addItem(item(L("串口终端"), #selector(newSerial), "", id: "new-serial"))
+        fm.addItem(item("SSH Agent…", #selector(showSSHAgent), "", id: "ssh-agent"))
         fm.addItem(item(L("命令面板"), #selector(openPalette), "k", id: "palette"))
         fm.addItem(item(L("新建工作区…"), #selector(openWorkspacePicker),
                         "w", [.command, .option], id: "new-workspace"))
@@ -385,6 +388,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     @objc func newTab() { commandWindow.newTabPage() }
     @objc func newSerial() { commandWindow.showSerialForm() }
+    @objc func showSSHAgent() { SSHAgentSettings.present(in:commandWindow) }
     @objc func newWindow() {
         NSApp.setActivationPolicy(.regular)
         let window = newSessionWindow()

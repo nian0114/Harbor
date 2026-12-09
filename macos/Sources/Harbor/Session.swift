@@ -27,12 +27,14 @@ final class Session {
         o.command = nil
         let cwd = NSHomeDirectory().withCString { strdup($0) }
         o.cwd = UnsafePointer(cwd)
-        o.env_extra = nil
         o.rows = rows; o.cols = cols
-        if let r = reuse {
-            sess = hb_session_new_local_vt(&o, r, scrollback)
-        } else {
-            sess = hb_session_new_local(&o, scrollback)
+        let variables = SSHAgentService.shared.terminalSocketPath.map { [strdup("SSH_AUTH_SOCK="+$0)] } ?? []
+        defer { variables.forEach { free($0) } }
+        let environment = variables.map { UnsafePointer($0) } + [nil]
+        environment.withUnsafeBufferPointer {
+            o.env_extra = $0.baseAddress
+            if let r = reuse { sess = hb_session_new_local_vt(&o,r,scrollback) }
+            else { sess = hb_session_new_local(&o,scrollback) }
         }
         free(shellC); free(cwd)
         attachFd()

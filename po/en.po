@@ -8337,3 +8337,54 @@ msgstr "Select an available serial device"
 
 msgid "已断开"
 msgstr "Disconnected"
+
+msgid "SSH Agent 已关闭"
+msgstr "SSH Agent is stopped"
+
+msgid "无法启动 SSH Agent"
+msgstr "Cannot start SSH Agent"
+
+msgid "SSH Agent 正在启动…"
+msgstr "Starting SSH Agent…"
+
+msgid "SSH Agent 已就绪"
+msgstr "SSH Agent is ready"
+
+msgid "SSH Agent 密钥加载失败"
+msgstr "SSH Agent could not load a key"
+
+msgid "SSH Agent 私钥口令"
+msgstr "SSH Agent Key Passphrase"
+
+msgid "允许外部程序使用密钥 %@"
+msgstr "Allow an external application to use key %@"
+
+msgid "SSH Agent 使用确认"
+msgstr "SSH Agent Signing Request"
+
+msgid "允许一次"
+msgstr "Allow Once"
+
+msgid "启用 Harbor SSH Agent"
+msgstr "Enable Harbor SSH Agent"
+
+msgid "仅向外部程序提供下方选中的密钥；退出 Harbor 时停止。"
+msgstr "Only the selected keys are offered to external applications. The agent stops when Harbor quits."
+
+msgid "安全密钥暂不通过 SSH Agent 导出"
+msgstr "Security keys are not currently offered through SSH Agent"
+
+msgid "请先在凭据库添加 SSH 密钥"
+msgstr "Add an SSH key to your vault first"
+
+msgid "复制连接命令"
+msgstr "Copy Connection Command"
+
+msgid "请先启用并启动 SSH Agent"
+msgstr "Enable and start SSH Agent first"
+
+msgid "无法保存 SSH Agent 设置"
+msgstr "Cannot save SSH Agent settings"
+
+msgid "拒绝"
+msgstr "Deny"
