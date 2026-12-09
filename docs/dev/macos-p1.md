@@ -280,3 +280,21 @@ tracking updates, hide/unhide and detached late callbacks. These validate native
 tooltip registration and callback eligibility; the system tooltip popup was not
 visually captured in this host. The app builds, English coverage and whitespace
 checks pass, and the refreshed local debug bundle passes signature verification.
+
+### TUI focus and completion notifications
+
+The macOS terminal never called the existing VT focus API. A TUI waiting for
+FocusOut before posting an away-only notification therefore could not observe
+Tab, pane, window or application focus changes. TerminalView now reports those
+transitions through DECSET 1004, deduplicates repeated events and releases the
+previous VT's focus before replacement. These protocol responses bypass user
+input tracking; read-only share viewers do not send them to the host.
+
+Four view regressions cover application/window transitions, hidden Tabs, pane
+responders, detach/replacement, read-only peers and disabled focus reporting.
+All **17 focused Swift tests** pass. Core VT, watch and session suites pass;
+the new session regression runs a real PTY TUI that waits for FocusOut, emits
+OSC 9 in the alternate screen and produces a watch event without arming a task.
+This validates the transport and monitor path, not actual macOS banner delivery
+or a live remote Codex model turn. The SSH report also requires investigating
+the output-rule fallback, which is separate from the missing focus protocol.

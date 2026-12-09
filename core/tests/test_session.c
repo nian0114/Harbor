@@ -311,6 +311,42 @@ static void test_watch_off(void)
     hb_session_free(s);
 }
 
+/* A TUI (including Codex's away-only notifications) waits for DECSET 1004
+ * focus-out before emitting OSC 9. Exercise the real PTY, VT response queue
+ * and watch event, without depending on a model service or user config. */
+static void test_tui_focus_notification(void)
+{
+    hb_pty_opts o = { .shell = "/bin/sh",
+        .command = "stty raw -echo; printf '\\033[?1049h\\033[?1004hREADY'; "
+                   "reply=$(dd bs=1 count=3 2>/dev/null); "
+                   "if [ \"$reply\" = \"$(printf '\\033[O')\" ]; then "
+                   "printf '\\033]9;Codex turn complete\\007'; fi; sleep 2",
+        .rows = 10, .cols = 60 };
+    hb_watch_cfg cfg;
+    hb_sess_event ev;
+    hb_session *s = hb_session_new_local(&o, 100);
+    CHECK(s != NULL);
+    if (!s) return;
+    hb_watch_cfg_defaults(&cfg);
+    cfg.signals = HB_WATCH_SIG_TERMNOTIFY;
+    hb_session_set_watch(s, &cfg);
+    for (int i = 0; i < 150 && !screen_has(s, "READY"); i++) usleep(20000);
+    CHECK(screen_has(s, "READY"));
+    hb_vt_focus(hb_session_vt(s), false);
+    memset(&ev, 0, sizeof ev);
+    CHECK(wait_for(s, HB_SESS_EV_WATCH, &ev, NULL, 2000));
+    CHECK(ev.watch != NULL);
+    if (ev.watch) {
+        CHECK(ev.watch->signal == HB_WATCH_SIG_TERMNOTIFY);
+        CHECK_EQ_STR(ev.watch->rule, "OSC 9");
+        CHECK_EQ_STR(ev.watch->line, "Codex turn complete");
+        CHECK_EQ_INT(ev.watch->duration_ms, -1); /* Focus is not task input. */
+    }
+    hb_sess_event_clear(&ev);
+    hb_session_close(s);
+    hb_session_free(s);
+}
+
 /* An atomic pipe write deterministically reaches the same session read batch.
  * Wait for OUTPUT between writes to exercise every possible transport split,
  * including inside OSC, ST and SGR, without shell scheduling guesses. */
@@ -775,6 +811,7 @@ int main(void)
     test_vt_reuse();
     test_watch_session();
     test_watch_off();
+    test_tui_focus_notification();
     test_watch_chunk_order();
     test_watch_same_batch_rules();
     test_history_heuristic();
