@@ -523,11 +523,11 @@ static void on_ctl_connected(HbConnCtl *c, gpointer ud)
     if (p->reconnected_feed) {
         hb_vt *v = hb_session_vt(sess);
         if (v) {
-            char l1[128], l2[256];
+            char l1[128], l2[512];
             g_snprintf(l1, sizeof l1, "\e[2m%s\e[0m\r\n",
                        _("[重新连接成功]"));
             g_snprintf(l2, sizeof l2, "\e[33m%s\e[0m\r\n",
-                _("提示: 远端会话已丢失，建议在 tmux 内工作以便 attach 恢复"));
+                _("标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。Harbor 持久会话（over SSH · 开源组件）规划于 P2 / V1.1。"));
             hb_vt_lock(v);
             hb_vt_feed(v, l1, strlen(l1));
             hb_vt_feed(v, l2, strlen(l2));

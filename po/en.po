@@ -4075,8 +4075,8 @@ msgid "[重新连接成功]"
 msgstr "[Reconnected]"
 
 #: linux/src/hb-ssh-page.c:530
-msgid "提示: 远端会话已丢失，建议在 tmux 内工作以便 attach 恢复"
-msgstr "note: remote session lost — work inside tmux so you can re-attach"
+msgid "标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。Harbor 持久会话（over SSH · 开源组件）规划于 P2 / V1.1。"
+msgstr "Standard SSH has reconnected to a new shell; retained scrollback does not mean the original remote processes have been restored. Harbor Persistent Sessions (over SSH · open-source component) are planned for P2 / V1.1."
 
 #. 监控状态随（重）连重挂
 #: linux/src/hb-ssh-page.c:608 linux/src/hb-ssh-page.c:902
@@ -7941,11 +7941,11 @@ msgstr "Send buffered input"
 msgid "丢弃"
 msgstr "Discard"
 
-msgid "tmux 恢复说明"
-msgstr "tmux recovery help"
+msgid "会话恢复说明"
+msgstr "Session recovery help"
 
-msgid "已重新连接到新 Shell。"
-msgstr "Reconnected to a new shell."
+msgid "标准 SSH 已重连到新 Shell。"
+msgstr "Standard SSH has reconnected to a new shell."
 
 msgid "连接已断开，输入仅保存在本机。"
 msgstr "Disconnected. Input is buffered on this device."
@@ -7959,11 +7959,11 @@ msgstr "Buffer full; further input was not saved"
 msgid "连接目标已变化，旧的缓冲输入已丢弃。"
 msgstr "The connection target changed. Previous buffered input was discarded."
 
-msgid "恢复远端 tmux 会话"
-msgstr "Restore a remote tmux session"
+msgid "SSH 会话模式与恢复"
+msgstr "SSH session modes and recovery"
 
-msgid "重连会新建远端 Shell，保留的滚动历史不代表原进程已恢复。如果断线前使用了 tmux，可运行 tmux attach 恢复已有会话；使用 tmux list-sessions 查看会话。"
-msgstr "Reconnecting opens a new remote shell. Retained scrollback does not restore running processes. If you used tmux before disconnecting, run tmux attach to restore an existing session, or tmux list-sessions to list sessions."
+msgid "标准 SSH（零部署）重连后会新建远端 Shell；保留的终端视图与滚动历史不代表原远端进程已恢复。断线期间的输入仅缓存在本机，重连后可确认发送或丢弃。\n\nHarbor 持久会话（over SSH · 开源组件）计划在 P2 / V1.1 提供。该模式需按主机显式启用开源、免 root 的远端组件，复用现有 SSH 通道，保持远端进程运行并在重连后恢复会话；组件不监听网络端口、不主动外联。"
+msgstr "Standard SSH (zero deployment) opens a new remote shell after reconnecting. Retaining the terminal view and scrollback does not mean the original remote processes have been restored. Input entered while disconnected stays buffered on this device; after reconnecting, you can confirm sending it or discard it.\n\nHarbor Persistent Sessions (over SSH · open-source component) are planned for P2 / V1.1. This mode requires explicitly enabling an open-source remote component for each host, without root access. It reuses the existing SSH connection to keep remote processes running and restore the session after reconnecting. The component listens on no network ports and makes no outbound connections."
 
 msgid "发送断线期间的输入？"
 msgstr "Send input buffered while disconnected?"

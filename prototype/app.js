@@ -3353,7 +3353,7 @@ window.A = {
     const t = tabById(tid);
     const old = t.sess;
     t.sess = newSession(tid, { host: old.host, local: old.local });
-    appendSeed(t.sess, [["[重新连接成功 · 指数退避 3 次后恢复]", "dim"], ["提示: 远端会话已丢失，建议在 tmux 内工作以便 attach 恢复", "yellow"], ...MOTD.map((x) => [x, ""])]);
+    appendSeed(t.sess, [["[重新连接成功 · 指数退避 3 次后恢复]", "dim"], ["标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。Harbor 持久会话（over SSH · 开源组件）规划于 P2 / V1.1。", "yellow"], ...MOTD.map((x) => [x, ""])]);
     render(); focusTerminal();
   },
   /* notifications */

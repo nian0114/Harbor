@@ -5,19 +5,19 @@ final class SSHRecoveryBanner: NSView {
     private let message = NSTextField(labelWithString: "")
     private let send = NSButton(title: L("发送缓冲输入"), target: nil, action: nil)
     private let discard = NSButton(title: L("丢弃"), target: nil, action: nil)
-    private let tmux = NSButton(title: L("tmux 恢复说明"), target: nil, action: nil)
-    var onSend: (() -> Void)?, onDiscard: (() -> Void)?, onTmux: (() -> Void)?
+    private let recoveryHelp = NSButton(title: L("会话恢复说明"), target: nil, action: nil)
+    var onSend: (() -> Void)?, onDiscard: (() -> Void)?, onRecoveryHelp: (() -> Void)?
     init() {
         super.init(frame: .zero)
         wantsLayer = true; layer?.hbBg = "surface2"
         message.font = .systemFont(ofSize: 11.5); message.hbText = "text"
         message.lineBreakMode = .byTruncatingTail
         message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for (button, action) in [(send,#selector(sendInput)),(discard,#selector(discardInput)),(tmux,#selector(showTmux))] {
+        for (button, action) in [(send,#selector(sendInput)),(discard,#selector(discardInput)),(recoveryHelp,#selector(showRecoveryHelp))] {
             button.bezelStyle = .rounded; button.controlSize = .small
             button.target = self; button.action = action
         }
-        let row = NSStackView(views: [message, send, discard, tmux])
+        let row = NSStackView(views: [message, send, discard, recoveryHelp])
         row.spacing = 6; row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -26,7 +26,7 @@ final class SSHRecoveryBanner: NSView {
     }
     required init?(coder: NSCoder) { nil }
     func update(connected: Bool, buffer: OfflineInputBuffer) {
-        message.stringValue = (connected ? L("已重新连接到新 Shell。") : L("连接已断开，输入仅保存在本机。"))
+        message.stringValue = (connected ? L("标准 SSH 已重连到新 Shell。") : L("连接已断开，输入仅保存在本机。"))
             + " " + String(format: L("已缓冲 %d 项输入"), buffer.entries.count)
             + (buffer.full ? " · " + L("缓冲已满，后续输入未保存") : "")
         message.toolTip = message.stringValue
@@ -35,5 +35,5 @@ final class SSHRecoveryBanner: NSView {
     }
     @objc private func sendInput() { onSend?() }
     @objc private func discardInput() { onDiscard?() }
-    @objc private func showTmux() { onTmux?() }
+    @objc private func showRecoveryHelp() { onRecoveryHelp?() }
 }

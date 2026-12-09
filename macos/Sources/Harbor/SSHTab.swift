@@ -468,12 +468,12 @@ final class SSHTab: TermTab, ConnDelegate {
             if self.recoveryConnected && self.session?.alive == true { self.term?.offlineInput = nil }
             self.recoveryBanner?.update(connected: self.recoveryConnected && self.session?.alive == true, buffer: self.offlineBuffer)
         }
-        banner.onTmux = { [weak self] in
+        banner.onRecoveryHelp = { [weak self] in
             guard let self, let window = self.view.window ?? self.conn.window else { return }
-            let alert = NSAlert(); alert.messageText = L("恢复远端 tmux 会话")
-            alert.informativeText = L("重连会新建远端 Shell，保留的滚动历史不代表原进程已恢复。如果断线前使用了 tmux，可运行 tmux attach 恢复已有会话；使用 tmux list-sessions 查看会话。")
+            let alert = NSAlert(); alert.messageText = L("SSH 会话模式与恢复")
+            alert.informativeText = L("标准 SSH（零部署）重连后会新建远端 Shell；保留的终端视图与滚动历史不代表原远端进程已恢复。断线期间的输入仅缓存在本机，重连后可确认发送或丢弃。\n\nHarbor 持久会话（over SSH · 开源组件）计划在 P2 / V1.1 提供。该模式需按主机显式启用开源、免 root 的远端组件，复用现有 SSH 通道，保持远端进程运行并在重连后恢复会话；组件不监听网络端口、不主动外联。")
             alert.addButton(withTitle: L("完成"))
-            DialogRegistry.shared.present(alert: alert, kind: "ssh-tmux", in: window) { _ in }
+            DialogRegistry.shared.present(alert: alert, kind: "ssh-recovery-help", in: window) { _ in }
         }
         banner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(banner)
