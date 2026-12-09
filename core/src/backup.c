@@ -6,6 +6,7 @@
 #include "harbor/sync.h"          /* hb_sync_pwhash */
 #include "obj_priv.h"             /* hb_obj 内部（data cJSON） */
 #include "vault_priv.h"           /* hb__vault_secret_map */
+#include "team_priv.h"
 
 #include <sodium.h>
 #include <string.h>
@@ -22,7 +23,7 @@
 #define BK_MAX_MEM   (1024 * 1024 * 1024ULL)
 
 static const char *const BK_TYPES[] = {
-    "host", "group", "key", "cred", "snippet", "forward", "known", "settings",
+    "host", "group", "key", "cred", "snippet", "forward", "known", "settings", "team_access",
 };
 
 static void be32(uint8_t *w, uint32_t v)
@@ -130,6 +131,9 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
             }
         }
         for (i = 0; i < n; i++) {
+            /* A team reference is not an independent personal credential.
+             * Back up its account-bound access record exactly once instead. */
+            if(!strncmp(hb_obj_id(list[i]),"team:",5))continue;
             cJSON *ent = cJSON_CreateObject();
             if (!ent) { hb_obj_list_free(list, n); goto out; }
             cJSON_AddStringToObject(ent, "id", hb_obj_id(list[i]));
@@ -283,7 +287,7 @@ static bool type_ok(const char *t)
     return false;
 }
 
-static hb_err parse_backup(const uint8_t *pt, size_t n,
+static hb_err parse_backup(hb_vault *vault,const uint8_t *pt, size_t n,
                            bk_ent **ents, size_t *cnt)
 {
     cJSON *root, *arr, *it;
@@ -317,6 +321,10 @@ static hb_err parse_backup(const uint8_t *pt, size_t n,
             !type_ok(ty->valuestring) ||
             (da && !cJSON_IsObject(da)) || (se && !cJSON_IsObject(se)))
             goto out;
+        if(!strcmp(ty->valuestring,"team_access")){
+            const cJSON *state=cJSON_GetObjectItemCaseSensitive(se,"state");
+            if(!cJSON_IsString(state)||hb__team_restore_validate(vault,id->valuestring,da,state->valuestring)!=HB_OK)goto out;
+        }
         ne = realloc(list, (used + 1) * sizeof *ne);
         if (!ne) { e = HB_ERR_NOMEM; goto out; }
         list = ne;
@@ -357,7 +365,7 @@ hb_err hb_backup_preview(const uint8_t *data, size_t len,
     memset(stat, 0, sizeof *stat);
     e = open_backup(data, len, password, &pt, &n);
     if (e != HB_OK) return e;
-    e = parse_backup(pt, n, &ents, &cnt);
+    e = parse_backup(NULL,pt, n, &ents, &cnt);
     sodium_memzero(pt, n);
     sodium_free(pt);
     if (e != HB_OK) return e;
@@ -412,7 +420,7 @@ hb_err hb_backup_import(hb_vault *v, const uint8_t *data, size_t len,
     memset(stat, 0, sizeof *stat);
     e = open_backup(data, len, password, &pt, &n);
     if (e != HB_OK) return e;
-    e = parse_backup(pt, n, &ents, &cnt);   /* 先全量校验 */
+    e = parse_backup(v,pt, n, &ents, &cnt);   /* 先全量校验 */
     sodium_memzero(pt, n);
     sodium_free(pt);
     if (e != HB_OK) return e;
@@ -425,7 +433,7 @@ hb_err hb_backup_import(hb_vault *v, const uint8_t *data, size_t len,
 
         if (hb_vault_get(v, be->id, &old) == HB_OK && old) {
             exists = true;
-            if (hb_obj_tombstone(old))
+            if (hb_obj_tombstone(old)&&strcmp(be->type,"team_access"))
                 hb_vault_undelete(v, be->id);
             hb_obj_free(old);
         }
@@ -435,6 +443,13 @@ hb_err hb_backup_import(hb_vault *v, const uint8_t *data, size_t len,
             const cJSON *f;
             cJSON_ArrayForEach(f, be->data)
                 apply_field(o, f->string, f);
+        }
+        if(!strcmp(be->type,"team_access")){
+            const cJSON *state=cJSON_GetObjectItemCaseSensitive(be->secret,"state");
+            e=hb__vault_team_store(v,o,state->valuestring,NULL,true);hb_obj_free(o);
+            if(e!=HB_OK)break;
+            if(exists)stat->overwritten++;else stat->created++;
+            continue;
         }
         if ((e = hb_vault_put(v, o)) != HB_OK) {
             hb_obj_free(o);

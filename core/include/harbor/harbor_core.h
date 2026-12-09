@@ -17,5 +17,6 @@
 #include "knownhosts.h"
 #include "snippet.h"
 #include "pf.h"
+#include "team.h"
 
 #endif

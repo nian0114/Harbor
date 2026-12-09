@@ -226,3 +226,24 @@ macOS 的 `font_family=system` 表示系统默认等宽字体，通过系统字�
 终端字体修正：`system` 当前通过 `NSFont.userFixedPitchFont(ofSize:)` 解析；未设置、`Monospace` 与 `ui-monospace` 同样使用该系统默认。明确命名的字体保持选择，SF Mono 继续解析为系统等宽UI字体。字形按原生字号绘制，宽字符的两格仅表示VT占位，不再要求字形填满。
 
 Mac SSH 用户证书存储为 key.certificate（规范化 OpenSSH 公钥行），随 keys 范围 E2EE 同步；不复制私钥，连接时以对应 key.private 进行签名。主机 auth=cert 使用该证书；identity_file/certificate_file 仅本机保留。
+
+## team_access (V1.1)
+
+A personal, account-bound access record, transported by the `keys` sync scope.
+Data fields: `server`, `account`, `team`, `owner`, `status`, `name`. Secret field
+`state` contains the pinned owner identity, signed encrypted wire snapshot,
+confirmed cache, and observed epoch/revision/digest. Status is pending, waiting,
+active, revoked or stale. This record contains no personal VK or login token.
+Use `hb_team_store` for atomic metadata/secret persistence and `hb_team_load`
+for account binding and device-local rollback checks. See
+[Team Vault v1](../api/team-vault.md) for byte-level contracts.
+
+Read-only virtual key/cred IDs are `team:<access UUID>:<item UUID>`. Existing
+host `key_id`/`cred_id` fields may reference these IDs. They are projected from
+active access records, never independently stored, synced or backed up. Display
+names include the team name; `team_id` and `team_name` identify their source.
+Existing secret resolvers handle these references, while local mutations are
+rejected. Known revocation, sign out and stale snapshots stop projection.
+Device-local `team.guard.*` metadata stores the pinned owner key and highest
+accepted epoch/revision/digest; it is excluded from sync/backup and cleared by a
+full local wipe.

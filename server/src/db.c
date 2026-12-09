@@ -9,6 +9,9 @@
 
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
+    "CREATE TABLE IF NOT EXISTS team_vaults(id TEXT PRIMARY KEY,owner TEXT NOT NULL,owner_key TEXT NOT NULL,revision INTEGER NOT NULL,epoch INTEGER NOT NULL,packet TEXT NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS team_members(team TEXT NOT NULL,account TEXT NOT NULL,role TEXT NOT NULL,PRIMARY KEY(team,account));"
+    "CREATE INDEX IF NOT EXISTS team_member_account ON team_members(account);"
     "CREATE TABLE IF NOT EXISTS accounts("
     " id TEXT PRIMARY KEY,"
     " email TEXT UNIQUE NOT NULL,"

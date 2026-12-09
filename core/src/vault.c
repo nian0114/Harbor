@@ -2,6 +2,7 @@
 
 #include "obj_priv.h"
 #include "vault_priv.h"
+#include "team_priv.h"
 
 #include <errno.h>
 #include <stdarg.h>
@@ -502,6 +503,7 @@ void hb_vault_close(hb_vault *v)
 {
     if (!v)
         return;
+    hb__team_closed(v);
     if (v->db)
         sqlite3_close(v->db);
     sodium_free(v->dek);
@@ -570,6 +572,7 @@ hb_err hb_vault_get(hb_vault *v, const char *id, hb_obj **out)
 {
     if (!v || !id || !out)
         return HB_ERR_INVALID;
+    if(!strncmp(id,"team:",5))return hb__team_virtual_get(v,id,out);
     return load_obj(v, id, out);
 }
 
@@ -808,6 +811,7 @@ hb_err hb_vault_put(hb_vault *v, hb_obj *o)
     bool changed = false;
     if (!v || !o || !o->id || !o->type)
         return HB_ERR_INVALID;
+    if(!strncmp(o->id,"team:",5))return HB_ERR_INVALID;
     if ((e = txn_begin(v)) != HB_OK)
         return e;
     e = put_locked(v, o, &changed);
@@ -870,6 +874,10 @@ hb_err hb_vault_list(hb_vault *v, const char *type, hb_obj ***out, size_t *n)
     }
     *out = arr;
     *n = cnt;
+    if(!strcmp(type,"key")||!strcmp(type,"cred")){
+        hb_err result=hb__team_virtual_list(v,type,out,n);
+        if(result!=HB_OK){hb_obj_list_free(*out,*n);*out=NULL;*n=0;return result;}
+    }
     return HB_OK;
 }
 
@@ -1187,6 +1195,26 @@ hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field,
     return e;
 }
 
+hb_err hb__vault_team_store(hb_vault *v,const hb_obj *object,const char *state,const char *guard_json,bool restore)
+{
+    if(!v||!object||strcmp(object->type,"team_access")||!state)return HB_ERR_INVALID;
+    hb_obj *candidate=hb_obj_copy(object),*existing=NULL;if(!candidate)return HB_ERR_NOMEM;
+    hb_err result=txn_begin(v);if(result!=HB_OK){hb_obj_free(candidate);return result;}
+    uint64_t counter=v->counter;
+    result=load_obj(v,object->id,&existing);
+    if(result==HB_OK&&(strcmp(existing->type,"team_access")||(!restore&&existing->tombstone)))result=HB_ERR_INVALID;
+    if(result==HB_ERR_NOT_FOUND)result=HB_OK;
+    if(result==HB_OK)result=put_locked(v,candidate,NULL);
+    if(result==HB_OK)result=set_secret_locked(v,candidate->id,"state",state,NULL);
+    if(result==HB_OK&&guard_json){
+        char key[80];snprintf(key,sizeof key,"team.guard.%s",candidate->id);
+        result=hb__vault_meta_set(v,key,guard_json);
+    }
+    if(result==HB_OK)result=txn_commit(v);
+    if(result!=HB_OK){txn_rollback(v);v->counter=counter;}else notify(v,"team_access",candidate->id);
+    hb_obj_free(candidate);hb_obj_free(existing);return result;
+}
+
 hb_err hb_vault_create_key(hb_vault *v, const hb_obj *key,
                             const char *private_text, const char *passphrase)
 {
@@ -1324,6 +1352,7 @@ char *hb_vault_get_secret(hb_vault *v, const char *id, const char *field)
 
     if (!v || !id || !field)
         return NULL;
+    if(!strncmp(id,"team:",5))return hb__team_virtual_secret(v,id,field);
     if (load_secret(v, id, &type, &blob, &blob_len, &data, &vv) != HB_OK || !blob)
         goto out;
     if (hb__vault_secret_decrypt(v, id, type, blob, blob_len, &pt, &pt_len) != HB_OK)
@@ -2477,7 +2506,7 @@ hb_err hb_vault_wipe(hb_vault *v)
                     "DELETE FROM logs;"
                     "DELETE FROM activity_map;DELETE FROM activity_dirty;"
                     "DELETE FROM sync_conflicts;"
-                    "DELETE FROM meta WHERE key GLOB 'sync.*' OR key GLOB 'activity.*';");
+                    "DELETE FROM meta WHERE key GLOB 'sync.*' OR key GLOB 'activity.*' OR key GLOB 'team.*';");
     if (e == HB_OK)
         e = txn_commit(v);
     if (e != HB_OK) {

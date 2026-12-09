@@ -224,6 +224,9 @@ void hbm_accounts(hb_srv *srv, SoupServerMessage *msg, const char *path, GHashTa
             ok = execute(srv->db, sql, a->id, NULL);
         }
         ok = ok && execute(srv->db, "DELETE FROM devices WHERE account_id=?", a->id, NULL);
+        ok = ok && execute(srv->db, "DELETE FROM team_members WHERE team IN (SELECT id FROM team_vaults WHERE owner=?)", a->id, NULL);
+        ok = ok && execute(srv->db, "DELETE FROM team_vaults WHERE owner=?", a->id, NULL);
+        ok = ok && execute(srv->db, "DELETE FROM team_members WHERE account=?", a->id, NULL);
         ok = ok && execute(srv->db, "DELETE FROM accounts WHERE id=?", a->id, NULL);
     }
     event = g_strconcat("account.", action, NULL);

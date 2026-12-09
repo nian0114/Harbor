@@ -168,3 +168,7 @@ test('sftp-resume', test_sftp_resume, timeout:60)
 test_sftp_channels = executable('test_sftp_channels', 'test_sftp_channels.c',
     include_directories: [core_priv_inc, cjson_inc], dependencies: harbor_core_dep)
 test('sftp-channels', test_sftp_channels)
+
+test_team = executable('test_team', 'test_team.c',
+    include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
+test('team',test_team,timeout:30)

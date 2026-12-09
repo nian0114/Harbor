@@ -103,7 +103,7 @@ pt   = UTF-8 JSON:
 
 ### 4.5 同步范围
 
-本机设置（不同步，存 vault meta）：`hosts`（host+group）、`keys`（key+cred）、`snippets`、
+本机设置（不同步，存 vault meta）：`hosts`（host+group）、`keys`（key+cred+team_access）、`snippets`、
 `forwards`（forward）、`known`、`settings`（默认开启），以及 `history`（history）和 `logs`（logs，均默认关闭，macOS 提供独立开关）。范围外的本地
 对象不上传；范围外的远端对象不落库（游标照常前进）；重新开启某类型时把游标重置为 0 全量
 重拉。
@@ -284,3 +284,14 @@ Path=/account/api、8 小时）并返回 `csrf`。令牌过期时间同样存储
 管理员关闭注册同样影响原生 `/v1/register`；在异步哈希完成后提交前再次检查开关。
 禁用账号后拒绝登录、恢复和已认证访问，并吊销已有设备、结束共享。解禁需要设备重新
 登录。Web 密码恢复可以选择同时重置丢失的认证器，恢复码仍是原生客户端的同一组词。
+
+
+## 9. Team credential access extension (V1.1)
+
+The `keys` scope additionally transports `team_access` objects. Their encrypted
+secret contains an account-bound, signed team snapshot and local confirmed
+content, wrapped again under the personal VK for this account's other devices.
+Team keys are never replaced by or shared as a personal VK. Virtual team key/
+password references are not separate sync objects. See
+[Team Vault v1](team-vault.md) for explicit member approval, signatures, epochs,
+role enforcement, atomic publication and device-local rollback guards.

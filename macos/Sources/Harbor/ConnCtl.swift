@@ -684,9 +684,11 @@ final class ConnCtl {
         var targetId = hopHost
         let promptKind=ev.pointee.extra.str.split(separator:":",maxSplits:1).first.map(String.init) ?? "challenge"
         var mayRemember = promptKind != "security-key-pin"
+        var teamCredential=false
         if let hh = hopHost, let h = v.get(hh) {
             mayRemember = mayRemember && hb_obj_get_str(h,"auth").str != "ask"
             let kid = hb_obj_get_str(h, "key_id").str
+            if !isPass { teamCredential=hb_obj_get_str(h,"cred_id").str.hasPrefix("team:") }
             if isPass && !kid.isEmpty { targetId = kid }
             hb_obj_free(h)
         }
@@ -694,6 +696,8 @@ final class ConnCtl {
             targetId = quickHost.keyId.isEmpty ? (quickHost.id.isEmpty ? nil : quickHost.id) : quickHost.keyId
             mayRemember = targetId != nil
         }
+        teamCredential = teamCredential || targetId?.hasPrefix("team:") == true
+        if teamCredential { mayRemember=false }
         pendKeyId = targetId; pendIsPass = isPass
         let title = ev.pointee.text.str.isEmpty ? "Password:" : ev.pointee.text.str
         if let inlineSecret, let session = sess {
@@ -745,6 +749,7 @@ final class ConnCtl {
         remLbl.font = .systemFont(ofSize: 13); remLbl.hbText = "text"
         let rem = VSwitch(frame: .zero)
         rem.isEnabled = mayRemember
+        if teamCredential { rem.toolTip=L("团队凭据仅可在团队库中更新") }
         rem.setAccessibilityIdentifier("prompt-remember")
         rem.translatesAutoresizingMaskIntoConstraints = false
         rem.widthAnchor.constraint(equalToConstant: 38).isActive = true

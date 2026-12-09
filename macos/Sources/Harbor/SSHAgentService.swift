@@ -28,6 +28,7 @@ final class SSHAgentService {
             observer = NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] note in
                 guard let self else { return }
                 if note.userInfo?["type"] as? String == "reset" ||
+                    note.userInfo?["type"] as? String == "team_access" ||
                     (note.userInfo?["type"] as? String == "key" && self.selectedIDs.contains(note.userInfo?["id"] as? String ?? "")) {
                     self.reload()
                 }

@@ -176,7 +176,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         restartButton.fire = { [weak self] in self?.startOver() }
         keyPicker.target = self; keyPicker.action = #selector(keySelected)
         keyObserver = NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] note in
-            if note.userInfo?["type"] as? String == "key" { self?.reloadKeys() }
+            if note.userInfo?["type"] as? String == "key" || note.userInfo?["type"] as? String == "team_access" { self?.reloadKeys() }
         }
         reloadKeys(); refresh()
     }

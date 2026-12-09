@@ -167,6 +167,13 @@ final class SyncService {
         token.map { String(cString: $0) }
     }
 
+    /// Reuse account generation, revocation handling and the pinned TLS client.
+    func teamRequest(_ method:String,_ path:String,_ body:String?=nil,
+                     completion:@escaping (Int,String?)->Void) {
+        guard state != .signedOut,hasVk,path == "/v1/teams" || path.hasPrefix("/v1/teams/") else { completion(0,nil);return }
+        http(serverUrl,method,path,body,authed:true) { code,text,_ in completion(code,text) }
+    }
+
     // ================= 凭据持久化（Keychain，按数据目录作用域） =================
     // 对齐 Linux creds_save/load/wipe：payload = "b64(vk).<token>"，整块
     // 擦除后释放（修复 Linux 曾先 split 再擦导致 token 残片存活的 bug）。
