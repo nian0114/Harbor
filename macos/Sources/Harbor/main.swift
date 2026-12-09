@@ -2,6 +2,16 @@ import AppKit
 import CHarbor
 import HarborKit
 
+// OpenSSH's askpass child must never initialize NSApplication or the Vault.
+if CommandLine.arguments.dropFirst().first == "--agent-askpass" || ProcessInfo.processInfo.environment["HARBOR_AGENT_ASKPASS"] == "1" {
+    let env = ProcessInfo.processInfo.environment
+    guard let path = env["HARBOR_AGENT_BROKER"],let token = env["HARBOR_AGENT_TOKEN"],
+          let value = AgentAskpassSocket.request(path:path,token:token,
+            prompt:CommandLine.arguments.dropFirst(CommandLine.arguments.dropFirst().first == "--agent-askpass" ? 2 : 1).joined(separator:" ")) else { exit(1) }
+    FileHandle.standardOutput.write(Data((value + "\n").utf8))
+    exit(0)
+}
+
 // ---------- 侧栏分区（保留既有九区索引，macOS 会话追加稳定路由）----------
 struct Section { let id: String; let icon: String; let title: String }
 // 与 linux/src/hb-vault-page.c 同 msgid：同一概念同一翻译源。

@@ -93,6 +93,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             VMenuEntry(L("密码凭据")) { [weak self] in
                 self?.newCred()
             },
+            VMenuEntry("SSH Agent…") { [weak self] in SSHAgentSettings.present(in:self?.window) },
         ]
         split.size()
         split.frame.origin = NSPoint(x: 18,
