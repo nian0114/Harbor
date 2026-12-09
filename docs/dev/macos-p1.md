@@ -519,3 +519,13 @@ the per-launch choice is still required until a supported signing setup is used.
 The Release Swift product also builds successfully; its symbol table excludes
 `VaultDEKMigration` and its binary excludes the development recovery button text.
 The running debug app was not replaced by this Release verification artifact.
+
+### Center notification badge digits by visible contours
+
+The notification badge's native NSTextField cell placed its digits right and
+below the red capsule's center. A badge-specific label now draws its CoreText
+line centered on visible glyph bounds with zero alignment insets. Count sizing,
+font, overlay position, accessibility and bell click passthrough are retained.
+Native 4x before/after renders of 1/2/9/10/99/100 confirm centering: the digit 2's
+horizontal offset changes from 1.125pt to 0, with all sampled contour centers
+within 0.25pt of the badge center. All four existing WindowChromeTests pass.
