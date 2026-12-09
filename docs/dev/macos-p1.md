@@ -328,3 +328,46 @@ build; the refreshed local debug bundle passes signature verification. English
 coverage and whitespace checks pass.
 This does not certify a live remote Codex turn or OS banner delivery; the latter
 still depends on monitoring, focus/DND settings and macOS notification permission.
+
+### Host, SSH, SFTP and account follow-up audit
+
+The Vault/New Tab host editor now uses the shared credential persistence path:
+saving `auth=ask` clears an old host password and credential reference, while
+partial failures retain the record ID for retry. Algorithm labels read `keytype`
+with a non-writing fallback to Linux's `kind` in key rows and host selectors.
+SSH reconnect samples the existing VT dimensions before freeing its session;
+the last requested dimensions are retained when no VT is available.
+
+Open With save-back now enters the existing transfer queue with overwrite
+policy and the original destination path, including when the browser has
+navigated elsewhere. Queue progress, cancellation, failure display and retry
+therefore apply to edits as well. The original session/generation guard still
+determines whether a save-back may be accepted.
+
+Saved login credentials now trigger authenticated `GET /v1/totp/status` on
+resume. Unknown status can retry from the account page. Failed, malformed or
+unsupported responses retain unknown/last-confirmed state, and old account
+callbacks cannot restore logged-out status. This requires the matching server
+update; older servers return an error and keep the status unconfirmed. Setup
+renders an on-device QR code with a quiet zone and integral module scaling,
+and retains the manual secret and URI. File → New Window (Command-N) opens an
+independent session window at its New Tab page.
+
+The focused Swift run passes **29 tests**: credential failure/retry and ask
+cleanup, key metadata compatibility and storage, native menu routing, real
+session reconnect at 53×137 after starting at 37×109, real queued file copies
+to the original path after navigation, visible missing-file failure, resumed
+Bearer requests, malformed/unsupported TOTP state, logout races, and a CPU QR
+scan that recovers the exact otpauth URI. An expanded SFTP reset run has two
+failures (a missing reset button and a sheet that does not attach); both also
+reproduce with the pre-change SftpView and queue-test sources. They remain
+recorded as failures rather than included in the focused pass count.
+
+The existing SSH integration suite returns **SKIP (77), no username** because
+this host cannot resolve UID 501. The historical 16 MiB bidirectional paste
+stress case is therefore **still unverified**, not passed or fixed. Server
+configuration also fails at the missing `libsoup-3.0` dependency; the new native
+TOTP endpoint has authentication/state regressions in `test_server.c`, but its
+server integration run is pending. Docker is installed without a running daemon.
+The macOS app builds, the refreshed local debug bundle and updated English
+catalog pass signature verification, and localization/whitespace checks pass.
