@@ -8124,3 +8124,84 @@ msgstr "FIDO2 signing failed. Check that the correct security key is connected"
 
 msgid "无法读取安全密钥句柄；请使用 OpenSSH 移除源文件口令后重新导入，保险库会加密保存句柄"
 msgstr "Could not read the security key handle. Remove the source file passphrase using OpenSSH and import it again; the Vault encrypts the handle."
+
+msgid "使用此主机单独保存的密码"
+msgstr "Use a password saved for this host"
+
+msgid "凭据已删除，请重新选择"
+msgstr "Credential deleted; select another"
+
+msgid "请选择一个可用的密码凭据"
+msgstr "Select an available password credential"
+
+msgid "编辑密码凭据"
+msgstr "Edit password credential"
+
+msgid "留空保留原密码"
+msgstr "Leave empty to keep the current password"
+
+msgid "密码凭据已保存到保险库"
+msgstr "Password credential saved to the vault"
+
+msgid "删除密码凭据"
+msgstr "Delete password credential"
+
+msgid "%d 台主机引用它，删除后将改为每次连接时输入密码。"
+msgstr "Referenced by %d hosts. After deletion, enter a password each time you connect."
+
+msgid "无法保存私钥口令，请重试"
+msgstr "Could not save the private key passphrase. Try again."
+
+msgid "Finder"
+msgstr "Finder"
+
+msgid "无法启动下载"
+msgstr "Could not start the download"
+
+msgid "1 小时"
+msgstr "1 hour"
+
+msgid "24 小时"
+msgstr "24 hours"
+
+msgid "30 分钟"
+msgstr "30 minutes"
+
+msgid "5 分钟"
+msgstr "5 minutes"
+
+msgid "配对码有效期（修改后重新生成）"
+msgstr "Pairing code lifetime (changing regenerates the code)"
+
+msgid "配对码（%d 分钟内有效）"
+msgstr "Pairing code (valid for %d minutes)"
+
+msgid "无法重新生成配对码，请重试"
+msgstr "Could not regenerate the pairing code. Try again."
+
+msgid "Claude Code / Codex / aider / 编译 / pytest / 下载等"
+msgstr "Claude Code / Codex / aider / builds / pytest / downloads"
+
+msgid "空闲兜底：最少持续输出（秒）"
+msgstr "Idle fallback: minimum output activity (seconds)"
+
+msgid "空闲兜底：最少静默（秒）"
+msgstr "Idle fallback: minimum silence (seconds)"
+
+msgid "命中完成信号时播放提示音"
+msgstr "Play a sound when a completion signal matches"
+
+msgid "提示音"
+msgstr "Notification sound"
+
+msgid "仅此主机的规则"
+msgstr "Rules for this host only"
+
+msgid "第 %d 行规则无效，未保存"
+msgstr "Invalid rule on line %d; changes were not saved"
+
+msgid "达到配置的持续输出和静默时长后提醒，置信度低"
+msgstr "Notify after the configured output activity and silence; low confidence"
+
+msgid "共享已结束或正在更新配对码"
+msgstr "Sharing has ended or the pairing code is being updated"
