@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import HarborKit
 
 /// The SVG is 17pt; the prototype's 6x8 padding and inline line box make
@@ -49,8 +50,30 @@ class TitlebarIconButton: FocusVisibleButton {
     }
 }
 
+/// Native text-field cell insets and line leading are asymmetric at this size.
+/// Center the visible digit contours, keeping NSTextField's value/font API.
+private final class UnreadBadgeLabel: NSTextField {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext, let font else { return }
+        let value = NSAttributedString(string:stringValue,attributes:[.font:font,.foregroundColor:NSColor.white])
+        let line = CTLineCreateWithAttributedString(value)
+        let ink = CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
+        guard !ink.isEmpty else { return }
+        context.saveGState()
+        if isFlipped {
+            context.translateBy(x:0,y:bounds.minY+bounds.maxY)
+            context.scaleBy(x:1,y:-1)
+        }
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(x:bounds.midX-ink.midX,y:bounds.midY-ink.midY)
+        CTLineDraw(line,context)
+        context.restoreGState()
+    }
+}
+
 final class UnreadBadge: NSView {
-    let label = NSTextField(labelWithString: "")
+    let label: NSTextField = UnreadBadgeLabel(labelWithString: "")
     private(set) var count = 0
     private static let font = NSFont.systemFont(ofSize: 10,weight: .semibold)
     override init(frame: NSRect) {
