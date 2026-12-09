@@ -32,7 +32,10 @@ typedef enum {
     HB_SFTP_ERR_CONN,       /* 连接已断开 */
     HB_SFTP_ERR_CANCELLED,  /* 已取消 */
     HB_SFTP_ERR_LOCAL,      /* 本地文件错误 */
-    HB_SFTP_ERR_OTHER
+    HB_SFTP_ERR_OTHER,
+    HB_SFTP_ERR_PAUSED,
+    HB_SFTP_ERR_RESUME_MISMATCH,
+    HB_SFTP_ERR_CHANGED
 } hb_sftp_status;
 
 typedef enum {
@@ -67,6 +70,9 @@ typedef struct hb_sftp_result {
                                        （RENAME 策略后的实际名） */
     uint64_t          done, total;  /* 传输字节；total 0 = 未知（遍历中） */
     uint32_t          files_done, files_total;  /* 目录传输 */
+    uint64_t          resumed, verified; /* prefix reuse and validation progress */
+    bool              verifying, partial_preserved;
+    char             *partial_path; /* private checkpoint; free with result */
     bool              skipped;      /* SKIP 策略命中 */
 } hb_sftp_result;
 
@@ -84,6 +90,17 @@ uint32_t hb_sftp_upload(hb_session *s, const char *local, const char *remote,
                        hb_sftp_conflict c);   /* 文件或目录（递归） */
 uint32_t hb_sftp_download(hb_session *s, const char *remote, const char *local,
                          hb_sftp_conflict c); /* 文件或目录（递归） */
+
+/* Resumable single regular files. Token must be a device-local, random UUID
+ * (32..64 hex/hyphen characters), retained across retries. Complete prefix
+ * comparison precedes reuse; mismatch never overwrites final or partial files.
+ * Connection loss and pause retain the private partial, explicit cancel removes
+ * a validated/created partial. Directory callers must use the ordinary API. */
+uint32_t hb_sftp_upload_resumable(hb_session *s,const char *local,const char *remote,
+                                 hb_sftp_conflict c,const char *token);
+uint32_t hb_sftp_download_resumable(hb_session *s,const char *remote,const char *local,
+                                   hb_sftp_conflict c,const char *token);
+void hb_sftp_pause(hb_session *s,uint32_t req);
 
 /* 取消排队或运行中的请求；运行中的传输会清理临时文件。 */
 void hb_sftp_cancel(hb_session *s, uint32_t req);

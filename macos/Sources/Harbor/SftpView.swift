@@ -7,7 +7,7 @@ import HarborKit
 /// SftpTab.view == SftpView；每栏 select → conn → browse 三态。
 
 enum XKind { case up, down, relay, local }
-enum XState { case run, done, fail, cancel }
+enum XState { case run, done, fail, cancel, paused }
 
 /// An accepted transfer owns its original endpoints, not the panes' later state.
 struct TransferRoute {
@@ -97,6 +97,12 @@ final class Xfer {
     var statusIcon: TransferStatusIcon?
     var pct: NSTextField?
     var xbtn: NSButton?
+    var pauseButton: NSButton?
+    var checkpoint: SftpCheckpoint?
+    var checkpointSavedAt = Date.distantPast
+    var persistenceWarning = false
+    var verifying = false
+    var verified: UInt64 = 0, resumed: UInt64 = 0
 }
 
 /// 本地拷贝（lc_walk 等价）：256K 块、递归、不跟随链接、冲突策略、
@@ -2206,7 +2212,10 @@ final class SftpView: NSView {
     private let notifications: NotifyCenter?
     private var nextXid = 0
     private var nextFinishedSequence = 0
-    private let transferClaims = TransferClaims()
+    private let transferClaims = SftpResumeRegistry.shared.claims
+    private let resumeOwner = UUID()
+    private var resumeWaiting: [Int: UUID] = [:]
+    private var resumeLoadAllowed=true
     private final class DestinationRequest {
         let source: SftpPane?, destination: SftpPane, items: [FsEntry]
         let sourceFS: Fs?, sourceSession: Session?, sourceHostID: String?
@@ -2295,6 +2304,21 @@ final class SftpView: NSView {
         xwrapZeroH = xwrap.heightAnchor.constraint(equalToConstant: 0)
         xwrapZeroH.isActive = true
         xheadSync()
+        let owner=resumeOwner
+        SftpResumeRegistry.shared.restore(owner:owner) { [weak self] records,ok in
+            guard let self,self.resumeLoadAllowed else { SftpResumeRegistry.shared.release(owner:owner);return }
+            for record in records {
+                let x=Xfer();self.nextXid+=1;x.id=self.nextXid;x.state = .paused
+                x.checkpoint=record;x.kind=record.direction == .upload ? .up : .down
+                x.srcPath=record.source;x.name=(record.destination as NSString).lastPathComponent
+                x.dstDir=(record.destination as NSString).deletingLastPathComponent
+                x.srcLabel=record.sourceLabel;x.dstLabel=record.destinationLabel
+                x.policy=record.policy;x.done=record.done;x.total=record.size
+                self.buildXferRow(x);self.xers.append(x);self.updateResumeButtons(x);self.updateRow(x)
+            }
+            self.xheadSync()
+            if !ok { self.toast(L("无法读取续传记录，原记录已保留；新任务仅本次运行可续传")) }
+        }
     }
     required init?(coder: NSCoder) { nil }
 
@@ -2304,6 +2328,7 @@ final class SftpView: NSView {
         return min(8,max(1,value))
     }
     deinit {
+        SftpResumeRegistry.shared.release(owner:resumeOwner)
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
     }
     func applyConcurrency() {
@@ -2471,6 +2496,11 @@ final class SftpView: NSView {
         picker?.dismiss()
     }
     func transferDestinationReady(_ pane: SftpPane) {
+        let waiting=resumeWaiting.filter { $0.value == pane.transferGeneration }.map(\.key)
+        for id in waiting {
+            resumeWaiting.removeValue(forKey:id)
+            if let x=xers.first(where: { $0.id==id && $0.state == .paused }) { resumeTransfer(x) }
+        }
         guard let request = destinationRequest, request.destination === pane else { return }
         guard request.sourceIsCurrent else { cancelTransferDestination(); return }
         let target: TransferTargetIntent.Target
@@ -2482,6 +2512,7 @@ final class SftpView: NSView {
         xferEnqueue(sp: request.source, items: request.items, dp: pane)
     }
     func transferDestinationFailed(_ pane: SftpPane) {
+        resumeWaiting=resumeWaiting.filter { $0.value != pane.transferGeneration }
         if destinationRequest?.destination === pane {
             cancelTransferDestination()
             toast(L("传输目标连接未成功，未创建传输任务"))
@@ -2648,10 +2679,27 @@ final class SftpView: NSView {
         } else {
             x.kind = .local
         }
+        if !it.isDir && !it.isLink && (x.kind == .up || x.kind == .down),
+           let remote = x.kind == .up ? route.dp : route.sp,
+           let host=remote.hostId,let endpoint=remote.ctl?.verifiedEndpointIdentity, !endpoint.isEmpty {
+            x.checkpoint=SftpCheckpoint(direction:x.kind == .up ? .upload : .download,
+                hostID:host,endpoint:endpoint,source:x.srcPath,destination:SftpKit.pathJoin(x.dstDir,x.name),
+                sourceLabel:x.srcLabel,destinationLabel:x.dstLabel,size:it.size,mtime:it.mtime,mode:it.mode,policy:policy)
+        }
         buildXferRow(x)
         xers.append(x)
         xheadSync()
         updateRow(x)
+        if x.checkpoint != nil {
+            persistCheckpoint(x,force:true) { [weak self,weak x] in
+                guard let self,let x,x.state == .run else { return }
+                guard route.isCurrent, let session = x.kind == .up ? route.targetSession : route.sourceSession else {
+                    self.finishXfer(x,.paused,L("连接已断开"));return
+                }
+                self.beginResumable(x,session:session)
+            }
+            return
+        }
         switch x.kind {
         case .up:
             guard let ds = route.targetSession else {
@@ -2690,6 +2738,102 @@ final class SftpView: NSView {
         case .local:
             startLocal(x)
         }
+    }
+
+    private func persistCheckpoint(_ x:Xfer,force:Bool=false,completion:(()->Void)?=nil) {
+        guard var record=x.checkpoint else { completion?();return }
+        guard force || Date().timeIntervalSince(x.checkpointSavedAt)>2 else { completion?();return }
+        x.checkpointSavedAt=Date();record.done=x.done;record.updated=Date();x.checkpoint=record
+        SftpResumeRegistry.shared.update(record,owner:resumeOwner) { [weak self,weak x] ok in
+            if !ok,let x,!x.persistenceWarning {
+                x.persistenceWarning=true
+                self?.toast(L("续传记录保存失败，此任务仅本次运行可续传"))
+            }
+            completion?()
+        }
+    }
+    private func beginResumable(_ x:Xfer,session:Session) {
+        guard let record=x.checkpoint,x.state == .run else { return }
+        x.sess=session;x.cancelRequested=false;x.ema=0;x.emaT=nil;x.emaDone=0
+        x.resumed=0;x.verified=0;x.verifying=false;x.done=0;x.err=nil
+        x.req = record.direction == .upload
+            ? hb_sftp_upload_resumable(session.sess,record.source,record.destination,hb_sftp_conflict(record.policy),record.id.uuidString)
+            : hb_sftp_download_resumable(session.sess,record.source,record.destination,hb_sftp_conflict(record.policy),record.id.uuidString)
+        updateResumeButtons(x);updateRow(x);xheadSync()
+        if x.req == 0 { finishXfer(x,.fail,L("无法启动续传任务")) }
+    }
+    private func updateResumeButtons(_ x:Xfer) {
+        guard x.checkpoint != nil else { return }
+        x.pauseButton?.isEnabled=true
+        x.pauseButton?.isHidden = x.state == .done || x.state == .cancel
+        x.pauseButton?.title = x.state == .run ? L("暂停") : L("移除")
+        x.pauseButton?.toolTip = x.state == .run ? L("暂停并保留已传内容") : L("移除续传记录，保留磁盘上的未完成文件")
+        x.xbtn?.isEnabled=true
+        x.xbtn?.isHidden = x.state == .done || x.state == .cancel
+        (x.xbtn as? TransferActionButton)?.showResume(x.state != .run)
+        x.buttonWidth?.constant = x.state == .run ? 23 : 46
+    }
+    @objc private func pauseTransfer(_ sender:NSButton) {
+        guard let x=xers.first(where: { $0.id==sender.tag }),x.checkpoint != nil else { return }
+        if x.state == .run {
+            if x.req != 0,let session=x.sess { hb_sftp_pause(session.sess,x.req);sender.isEnabled=false }
+            else { finishXfer(x,.paused,nil) }
+            return
+        }
+        guard let window else { return }
+        let alert=NSAlert();alert.messageText=L("移除续传记录？")
+        alert.informativeText=L("此操作保留磁盘上的 .harbor-resume 未完成文件，不会删除最终文件。移除记录后无法继续此任务，可稍后手动清理未完成文件。")
+        alert.addButton(withTitle:L("移除记录"));alert.addButton(withTitle:L("取消"))
+        alert.beginSheetModal(for:window) { [weak self,weak x] response in
+            guard response == .alertFirstButtonReturn,let self,let x,x.state != .run else { return }
+            if let id=x.checkpoint?.id { SftpResumeRegistry.shared.remove(id,owner:self.resumeOwner) }
+            self.resumeWaiting.removeValue(forKey:x.id)
+            if let row=x.row { self.xlist.removeArrangedSubview(row);row.removeFromSuperview() }
+            self.xers.removeAll { $0 === x };self.xheadSync()
+        }
+    }
+    private func resumeTransfer(_ x:Xfer) {
+        guard let record=x.checkpoint,x.state == .paused || x.state == .fail else { return }
+        guard let pane=panes.first(where: { $0.state == .browse && !$0.isLocal && $0.hostId == record.hostID }) else {
+            guard let empty=panes.first(where: { $0.state == .select }) else {
+                toast(L("请先在任一栏连接原主机，再继续此任务"));return
+            }
+            let hosts=HostStore();hosts.reload()
+            guard hosts.hosts.contains(where: { $0.id==record.hostID }) else { toast(L("原主机已删除，无法继续此任务"));return }
+            x.state = .paused;empty.pick(record.hostID);resumeWaiting[x.id]=empty.transferGeneration
+            toast(L("连接原主机后将校验并继续此任务"));return
+        }
+        guard pane.ctl?.verifiedEndpointIdentity == record.endpoint,let session=pane.sess else {
+            toast(L("主机、账号、跳板链或主机密钥已变化，已阻止续传"));return
+        }
+        // Reserve the original absolute target across every window. A pane's
+        // current directory never retargets a saved task.
+        let key=TransferClaims.Key(
+            source:.init(storage:record.direction == .upload ? .local : .remote(record.hostID),path:record.source),
+            destination:.init(storage:record.direction == .upload ? .remote(record.hostID) : .local,path:record.destination))
+        let owner=UUID()
+        guard transferClaims.reserve(key,owner:owner)==nil else { toast(L("目标正在被另一任务写入"));return }
+        x.claimOwner=owner;x.state = .run;x.err=nil
+        x.sp = record.direction == .download ? pane : nil
+        x.dp = record.direction == .upload ? pane : nil
+        x.route=nil;x.sess=session;updateResumeButtons(x);updateRow(x);xheadSync()
+        let generation=pane.transferGeneration
+        let checked:(FsRes)->Void = { [weak self,weak x,weak pane] result in
+            guard let self,let x,x.state == .run else { return }
+            guard let pane,pane.transferGeneration==generation,pane.sess === session else {
+                self.finishXfer(x,.paused,L("连接已变化"));return
+            }
+            guard result.ok,let entry=result.entries.first,!entry.isDir,!entry.isLink,
+                  entry.size==record.size,entry.mtime==record.mtime else {
+                self.finishXfer(x,.fail,L("源文件已变化或不可用，未修改目标文件"));return
+            }
+            self.persistCheckpoint(x,force:true) { [weak self,weak x,weak pane] in
+                guard let self,let x,x.state == .run,let pane,pane.transferGeneration==generation,pane.sess === session else { return }
+                self.beginResumable(x,session:session)
+            }
+        }
+        if record.direction == .upload { LocalFs().stat(record.source,checked) }
+        else { pane.fs?.stat(record.source,checked) }
     }
 
     func downloadPromise(from pane:SftpPane,entry:FsEntry,to url:URL,completion:@escaping (Error?) -> Void) {
@@ -2762,6 +2906,15 @@ final class SftpView: NSView {
         row.addArrangedSubview(pct)
         pct.setAccessibilityIdentifier("xfer-stats-\(x.id)")
         x.pct = pct
+        if x.checkpoint != nil {
+            let pause=HBtn(L("暂停"),style:.gray,sm:true)
+            pause.target=self;pause.action=#selector(pauseTransfer(_:));pause.tag=x.id
+            pause.translatesAutoresizingMaskIntoConstraints=false
+            pause.widthAnchor.constraint(equalToConstant:46).isActive=true
+            pause.heightAnchor.constraint(equalToConstant:23).isActive=true
+            pause.setAccessibilityIdentifier("xfer-pause")
+            row.addArrangedSubview(pause);x.pauseButton=pause
+        }
         let xb = TransferActionButton(target:self,action:#selector(xferBtn(_:)))
         xb.translatesAutoresizingMaskIntoConstraints = false
         xb.tag = x.id
@@ -2795,6 +2948,11 @@ final class SftpView: NSView {
         x.statusIcon?.update(state: x.state, skipped: x.skipped)
         switch x.state {
         case .run:
+            if x.verifying {
+                x.pct?.stringValue=L("校验已传内容")
+                x.pct?.toolTip=String(format:L("已校验 %@，校验成功后继续传输"),SftpKit.fmtSize(x.verified))
+                break
+            }
             var t = "\(Int(pct))%"
             if x.phase == 1 { t += " · " + L("上传") }
             else if x.kind == .relay { t += " · " + L("下载") }
@@ -2817,6 +2975,9 @@ final class SftpView: NSView {
                 + (x.err ?? L("未知错误"))
         case .cancel:
             x.pct?.stringValue = L("已取消")
+        case .paused:
+            x.pct?.stringValue = L("已暂停")
+            if let error=x.err { x.pct?.stringValue += " · " + error }
         }
         if x.state != .run && x.state != .done { x.pct?.toolTip = x.pct?.stringValue }
         if let row = x.row as? TransferQueueRow, x.rowHeight?.constant != row.naturalHeight {
@@ -2896,7 +3057,15 @@ final class SftpView: NSView {
         x.sess = nil
         if let err { x.err = err }
         if st != .run {
-            if x.recordResult, let vault = Vault.shared.vault, x.route != nil || x.finderExport {
+            if x.checkpoint != nil {
+                if st == .done || st == .cancel {
+                    SftpResumeRegistry.shared.remove(x.checkpoint!.id,owner:resumeOwner) { [weak self] ok in
+                        if !ok { self?.toast(L("续传记录清理失败，下次启动可能再次显示旧任务")) }
+                    }
+                } else { persistCheckpoint(x,force:true) }
+                updateResumeButtons(x)
+            }
+            if st != .paused, x.recordResult, let vault = Vault.shared.vault, x.route != nil || x.finderExport {
                 let outcome: TransferLog.Outcome = st == .done ? (x.skipped ? .skipped : .completed)
                     : st == .cancel ? .cancelled : .failed
                 let log = TransferLog(user: x.route?.logUser ?? x.finderUser,
@@ -2910,9 +3079,11 @@ final class SftpView: NSView {
             }
             cleanupTmp(x)
             if x.lcop != nil { x.lcop = nil }
-            x.xbtn?.isHidden = st != .fail || x.finderExport
-            if st == .fail { (x.xbtn as? TransferActionButton)?.showRetry(); x.buttonWidth?.constant = 46 }
-            if x.notifyResult { notifyXfer(x, st) }
+            if x.checkpoint == nil {
+                x.xbtn?.isHidden = st != .fail || x.finderExport
+                if st == .fail { (x.xbtn as? TransferActionButton)?.showRetry(); x.buttonWidth?.constant = 46 }
+            }
+            if x.notifyResult && st != .paused { notifyXfer(x, st) }
         }
         updateRow(x)
         xheadSync()
@@ -2934,7 +3105,9 @@ final class SftpView: NSView {
         let now = Date()
         if r.kind == HB_SFTP_R_PROGRESS {
             let dd = r.done
-            x.acc += dd >= x.done ? dd - x.done : dd
+            x.verifying=r.verifying;x.verified=r.verified
+            if r.resumed > x.resumed { x.done=max(x.done,r.resumed);x.emaDone=max(x.emaDone,r.resumed);x.resumed=r.resumed }
+            x.acc += dd >= x.done ? dd - x.done : 0
             x.done = dd
             if x.emaT == nil { x.emaT = now; x.emaDone = dd }
             else if dd > x.emaDone {
@@ -2946,10 +3119,16 @@ final class SftpView: NSView {
                 }
             }
             x.total = r.total
+            persistCheckpoint(x)
             updateRow(x)
             return
         }
         // DONE
+        if var record=x.checkpoint {
+            record.done=r.done
+            if let path=r.partial_path { record.partial=String(cString:path) }
+            x.checkpoint=record;x.done=r.done;x.total=r.total
+        }
         if x.kind == .relay && x.phase == 0 && r.status == HB_SFTP_OK {
             x.phase = 1
             x.done = 0; x.total = 0
@@ -2966,6 +3145,8 @@ final class SftpView: NSView {
         if r.skipped { x.skipped = true }
         if r.status == HB_SFTP_OK || r.skipped {
             finishXfer(x, .done, nil)
+        } else if r.status == HB_SFTP_ERR_PAUSED || (x.checkpoint != nil && r.status == HB_SFTP_ERR_CONN) {
+            finishXfer(x,.paused,r.status == HB_SFTP_ERR_PAUSED ? nil : L("连接已断开"))
         } else if r.status == HB_SFTP_ERR_CANCELLED {
             finishXfer(x, x.err == nil ? .cancel : .fail, x.err)
         } else {
@@ -2979,7 +3160,7 @@ final class SftpView: NSView {
         guard let s else { return }
         for x in xers where x.state == .run {
             if x.sess === s {
-                finishXfer(x, x.cancelRequested ? .cancel : .fail, x.cancelRequested ? nil : why)
+                finishXfer(x, x.cancelRequested ? .cancel : x.checkpoint != nil ? .paused : .fail, x.cancelRequested ? nil : why)
             } else if x.kind == .relay, x.phase == 0, x.route?.targetSession === s,
                       let active = x.sess, x.req != 0 {
                 x.err = why
@@ -3056,6 +3237,9 @@ final class SftpView: NSView {
             }
             return
         }
+        if x.checkpoint != nil && (x.state == .paused || x.state == .fail) {
+            resumeTransfer(x);return
+        }
         if x.state == .fail {
             // 重试：同 policy 重入队；移除旧行
             guard let route = x.route, let entry = x.entry, route.isCurrent else {
@@ -3076,10 +3260,10 @@ final class SftpView: NSView {
     }
 
     @objc private func clearFailed() {
-        for job in xers where job.state == .fail {
+        for job in xers where job.state == .fail && job.checkpoint == nil {
             if let row = job.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
         }
-        xers.removeAll { $0.state == .fail }; xheadSync()
+        xers.removeAll { $0.state == .fail && $0.checkpoint == nil }; xheadSync()
     }
 
     // ---------------- 断开/释放 ----------------
@@ -3125,8 +3309,13 @@ final class SftpView: NSView {
     /// reinsert cleared rows or publish a successful result for the new panes.
     func reset(feedbackIn source: NSView? = nil) {
         let running = xers.contains { $0.state == .run }
+        let resumable=xers.contains { $0.state == .run && $0.checkpoint != nil }
         cancelTransferDestination(); cancelConflicts()
         for job in xers where job.state == .run {
+            if job.checkpoint != nil {
+                if job.req != 0,let session=job.sess { hb_sftp_pause(session.sess,job.req) }
+                finishXfer(job,.paused,nil);continue
+            }
             job.cancelRequested = true; job.notifyResult = false
             job.tick?.invalidate(); job.tick = nil
             if let copy = job.lcop, !copy.cancel() {
@@ -3141,19 +3330,27 @@ final class SftpView: NSView {
             finishXfer(job, .cancel, nil, releaseClaim: job.lcop == nil)
         }
         for pane in panes { pane.resetAfterVaultWipe() }
-        xers.removeAll()
-        for row in xlist.arrangedSubviews { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
+        let keep=xers.filter { $0.checkpoint != nil && ($0.state == .paused || $0.state == .fail) }
+        for job in xers where !keep.contains(where: { $0 === job }) {
+            if let row=job.row { xlist.removeArrangedSubview(row);row.removeFromSuperview() }
+        }
+        xers=keep
         xheadSync()
         cleanOpenCache()
         OperationFeedback.dismiss(from: self)
-        let message = running ? L("SFTP 已重置：双栏回到选择主机，进行中传输已取消") : L("SFTP 已重置：双栏回到选择主机")
+        let message = resumable ? L("SFTP 已重置：可续传任务已暂停，其他进行中任务已取消") : running ? L("SFTP 已重置：双栏回到选择主机，进行中传输已取消") : L("SFTP 已重置：双栏回到选择主机")
         if let source { OperationFeedback.dismiss(from: source); OperationFeedback.info(message, in: source) }
         else { toast(message) }
     }
     /// Cancel uncommitted deletes and running transfers before disconnecting.
     func teardown(recordResults: Bool = true) {
+        resumeLoadAllowed=false;resumeWaiting.removeAll()
         cancelTransferDestination()
         cancelConflicts()
+        for x in xers where recordResults && x.state == .run && x.checkpoint != nil {
+            if x.req != 0,let session=x.sess { hb_sftp_pause(session.sess,x.req) }
+            finishXfer(x,.paused,nil)
+        }
         for x in xers where x.state == .run {
             x.recordResult = recordResults
             x.notifyResult = false
@@ -3165,7 +3362,11 @@ final class SftpView: NSView {
             if x.req != 0, let s = x.sess { hb_sftp_cancel(s.sess, x.req) }
             x.lcop?.cancel()
         }
+        if !recordResults {
+            for x in xers { if let record=x.checkpoint { SftpResumeRegistry.shared.remove(record.id,owner:resumeOwner) } }
+        }
         xers.removeAll()
+        SftpResumeRegistry.shared.release(owner:resumeOwner)
         cleanOpenCache()
         xheadSync()
     }
@@ -3283,6 +3484,7 @@ extension XState: CustomStringConvertible {
         case .done: return "done"
         case .fail: return "fail"
         case .cancel: return "cancel"
+        case .paused: return "paused"
         }
     }
 }
