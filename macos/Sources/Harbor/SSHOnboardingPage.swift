@@ -81,7 +81,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if !host.id.isEmpty && (host.auth == "password" || (["rdp","vnc"].contains(host.proto) && host.auth != "ask")) {
             let store = HostStore(); store.reload()
             if let stored = store.hosts.first(where: { $0.id == host.id && $0.proto == host.proto }), stored.user == host.user, stored.auth == host.auth, stored.address == host.address, stored.port == host.port {
-                automaticPassword = Vault.shared.secret(host.id,"password"); savedConnection = true
+                automaticPassword = Vault.shared.hostPassword(host.id); savedConnection = true
             }
         } else { savedConnection = !host.id.isEmpty && host.auth != "ask" && !host.user.isEmpty }
         self.persistence = persistence

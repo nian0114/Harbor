@@ -147,6 +147,8 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         for h in Vault.shared.list("host") {
             let kid = hb_obj_get_str(h, "key_id").str
             if !kid.isEmpty { ref[kid, default: 0] += 1 }
+            let credential = hb_obj_get_str(h,"cred_id").str
+            if !credential.isEmpty { ref[credential,default:0] += 1 }
             hb_obj_free(h)
         }
         for o in Vault.shared.list("key") {
@@ -164,7 +166,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         for o in Vault.shared.list("cred") {
             items.append((hb_obj_id(o).str, "cred",
                           hb_obj_get_str(o, "name").str, L("密码"), "",
-                          0, hb_obj_get_str(o, "created").str, 0,
+                          0, hb_obj_get_str(o, "created").str, ref[hb_obj_id(o).str] ?? 0,
                           false))
             hb_obj_free(o)
         }
@@ -461,38 +463,49 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     // MARK: 密码凭据
     @objc private func newCred() {
-        let modal = HModal(title: L("新建密码凭据"), icon: "key")
+        credentialEditor(id:nil)
+    }
+    private func credentialEditor(id:String?) {
+        let modal = HModal(title: id == nil ? L("新建密码凭据") : L("编辑密码凭据"), icon: "key")
         let name = NSTextField()
+        if let id, let object = Vault.shared.get(id) {
+            name.stringValue = hb_obj_get_str(object,"name").str; hb_obj_free(object)
+        }
         name.setAccessibilityIdentifier("cred-name")
         name.setAccessibilityLabel(L("名称"))
         modal.addBody(formLabeledGroup(L("名称"), input: formField(name, placeholder: L("名称"))))
         let pw = NSSecureTextField()
         pw.setAccessibilityIdentifier("cred-pass")
         pw.setAccessibilityLabel(L("密码"))
-        modal.addBody(formLabeledGroup(L("密码"), input: formField(pw, placeholder: L("密码"))))
+        modal.addBody(formLabeledGroup(L("密码"), input: formField(pw, placeholder:id == nil ? L("密码") : L("留空保留原密码"))))
         modal.addFootBtn(L("取消"), accept: false)
         modal.addFootBtn(L("保存"), style: .primary, accept: true)
         modal.permitsDismissal = { [weak self, weak modal] accepted in
             guard accepted else { return true }
             guard let self, let modal else { return false }
-            guard !pw.stringValue.isEmpty else {
+            guard id != nil || !pw.stringValue.isEmpty else {
                 OperationFeedback.info(L("请输入密码"), in: modal, kind: .err)
                 return false
             }
-            guard let vault = Vault.shared.vault, let o = hb_obj_new("cred") else {
+            guard let vault = Vault.shared.vault else {
                 OperationFeedback.info(L("保存密码凭据失败，请重试。"), in: modal, kind: .err)
                 return false
             }
-            defer { hb_obj_free(o) }
-            hb_obj_set_str(o, "name", name.stringValue)
-            hb_obj_set_int(o, "created",
-                Int64(Date().timeIntervalSince1970))
-            guard hb_vault_create_credential(vault, o, pw.stringValue) == HB_OK else {
+            let result: hb_err
+            if let id {
+                result = hb_vault_update_credential(vault,id,name.stringValue,pw.stringValue.isEmpty ? nil : pw.stringValue)
+            } else if let object = hb_obj_new("cred") {
+                defer { hb_obj_free(object) }
+                hb_obj_set_str(object,"name",name.stringValue)
+                hb_obj_set_int(object,"created",Int64(Date().timeIntervalSince1970))
+                result = hb_vault_create_credential(vault,object,pw.stringValue)
+            } else { result = HB_ERR_NOMEM }
+            guard result == HB_OK else {
                 OperationFeedback.info(L("保存密码凭据失败，请重试。"), in: modal, kind: .err)
                 return false
             }
             self.reload()
-            OperationFeedback.info(L("密码凭据已保存到本地保险库"), in: self, kind: .ok)
+            OperationFeedback.info(L("密码凭据已保存到保险库"), in: self, kind: .ok)
             return true
         }
         modal.present(kind: "cred", in: window) { _ in
@@ -504,14 +517,14 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private func del(id: String) {
         guard let it = items.first(where: { $0.id == id }) else { return }
         // 引用计数：多少 host.key_id == it.id
-        let refs = it.kind == "key" ? Vault.shared.list("host").filter {
-            let k = hb_obj_get_str($0, "key_id").str == it.id
+        let refs = Vault.shared.list("host").filter {
+            let k = hb_obj_get_str($0, it.kind == "key" ? "key_id" : "cred_id").str == it.id
             hb_obj_free($0); return k
-        }.count : 0
+        }.count
         let a = NSAlert()
-        a.messageText = L("删除密钥")
+        a.messageText = it.kind == "key" ? L("删除密钥") : L("删除密码凭据")
         a.informativeText = String(format: L("确定删除 %@？"), it.name)
-            + (refs > 0 ? "\n" + String(format: L("%d 台主机引用它，删除后将移除密钥引用并改用自动认证（Agent／默认密钥／密码）。"), refs) : "")
+            + (refs > 0 ? "\n" + String(format: it.kind == "key" ? L("%d 台主机引用它，删除后将移除密钥引用并改用自动认证（Agent／默认密钥／密码）。") : L("%d 台主机引用它，删除后将改为每次连接时输入密码。"), refs) : "")
             + "\n" + L("删除后 9 秒内可撤销。")
         a.addButton(withTitle: L("删除")); a.addButton(withTitle: L("取消"))
         if #available(macOS 11.0, *) { a.buttons[0].hasDestructiveAction = true }
@@ -587,6 +600,12 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 eb.onTap = { [weak self] in self?.editKey(id: it.id) }
                 eb.setAccessibilityIdentifier("kc-edit-\(it.id)")
                 s.addArrangedSubview(eb)
+            } else {
+                let edit = VIconBtn(icon:"edit",role:.table)
+                edit.toolTip = L("编辑密码凭据")
+                edit.setAccessibilityIdentifier("kc-edit-"+it.id)
+                edit.onTap = { [weak self] in self?.credentialEditor(id:it.id) }
+                s.addArrangedSubview(edit)
             }
             let db = VIconBtn(icon: "trash", kind: .del, role: .table)
             db.toolTip = L("删除密钥")

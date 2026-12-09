@@ -34,6 +34,7 @@ Vault 是通用同步对象库（`core/vault`）。每个对象：`id`(uuid)、`
 | os | str | `auto` \| `ubuntu` \| `debian` \| `generic` \| `local` \| `windows` |
 | auth | str | `ask` \| `auto` \| `none` \| `password` \| `key` \| `cert` \| `agent` |
 | key_id | str | 引用 key 对象 id |
+| cred_id | str | 可选共享密码凭据 id；password/auto 认证优先读取该 cred 的 password，不回退至旧 host.password；失效引用在连接时询问 |
 | group | str | 分组名 |
 | jump | strv | 跳板 host id 列表，外→内有序 |
 | startup_snippet | str | snippet id |
@@ -80,6 +81,8 @@ Vault 是通用同步对象库（`core/vault`）。每个对象：`id`(uuid)、`
 ## cred（密码凭据）
 
 元数据包含`name`与`created`，实际密码仅放在加密secret的`password`字段。新建须调用`hb_vault_create_credential`将对象和密码在同一事务提交；密码非空，已有ID（含tombstone）返回EXISTS且不覆盖。任一步失败回滚对象、secret及设备计数器，不发变更；成功后只发一次cred变更。调用者对象保持不变，界面失败原位保留草稿，成功或取消清临时密码。
+
+编辑使用`hb_vault_update_credential`在事务内更新当前存活对象的名称及可选新密码（NULL 保留原密码），失败不丢失旧值，不复活已删除对象。`cred`随`keys`范围加密同步并纳入 HBBK v1 备份；`host.cred_id`引用在跨设备和恢复后保留。删除调用`hb_vault_delete_credential_cascade`：同一事务清除引用并将主机认证改为`ask`；撤销仅恢复仍存活、未另选凭据且仍为`ask`的主机。旧客户端无法使用 cred 引用时应询问密码，不应回退到旧 host.password。
 
 ## snippet（代码片段）
 

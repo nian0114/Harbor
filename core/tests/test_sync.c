@@ -1148,6 +1148,19 @@ static void t_e2e(void)
         }
     }
 
+    /* Shared password credentials travel with the keys scope, including secrets. */
+    {
+        hb_obj *cred = hb_obj_new("cred");
+        char *secret;
+        hb_obj_set_str(cred,"name","Shared login");
+        CHECK_EQ_INT(hb_vault_create_credential(va,cred,"shared-login-fixture"),HB_OK);
+        converge(sa,sb,&fs);
+        CHECK_EQ_STR(fstr(vb,hb_obj_id(cred),"name"),"Shared login");
+        secret = hb_vault_get_secret(vb,hb_obj_id(cred),"password");
+        CHECK_EQ_STR(secret,"shared-login-fixture"); hb_secret_free(secret);
+        hb_obj_free(cred);
+    }
+
     /* --- CAS：B 用过期 base_seq 推 → 冲突合并 → 重推成功 --- */
     {
         hb_obj *oa = NULL, *ob = NULL;

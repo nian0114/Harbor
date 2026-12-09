@@ -26,9 +26,10 @@ public final class VaultDeletion {
         defer { hb_obj_free(object) }
         guard !hb_obj_tombstone(object), hb_obj_type(object).map({ String(cString: $0) }) == type
         else { throw Failure.notLive }
-        let result = type == "key"
-            ? hb_vault_delete_key_cascade(vault, id, &refs, &count)
-            : hb_vault_delete(vault, id)
+        let result:hb_err
+        if type == "key" { result = hb_vault_delete_key_cascade(vault,id,&refs,&count) }
+        else if type == "cred" { result = hb_vault_delete_credential_cascade(vault,id,&refs,&count) }
+        else { result = hb_vault_delete(vault,id) }
         guard result == HB_OK else { throw Failure.database(result) }
         var deleted: OpaquePointer?
         if hb_vault_get(vault, id, &deleted) == HB_OK, let deleted {
@@ -56,20 +57,21 @@ public final class VaultDeletion {
               Self.revision(of: object) == tombstoneRevision,
               hb_obj_type(object).map({ String(cString: $0) }) == type else { throw Failure.changed }
         let result: hb_err
-        if type == "key" {
+        if type == "key" || type == "cred" {
             // A credential explicitly changed during the undo interval wins.
             let eligible = (0..<count).compactMap { index -> hb_key_ref? in
                 guard let ref = refs?[index], let host = ref.host_id else { return nil }
                 var current: OpaquePointer?
                 guard hb_vault_get(vault, host, &current) == HB_OK, let current else { return nil }
                 defer { hb_obj_free(current) }
-                guard !hb_obj_tombstone(current), hb_obj_get_str(current, "key_id") == nil,
-                      hb_obj_get_str(current, "auth").map({ String(cString: $0) }) == "auto"
+                guard !hb_obj_tombstone(current), hb_obj_get_str(current, type == "cred" ? "cred_id" : "key_id") == nil,
+                      hb_obj_get_str(current, "auth").map({ String(cString: $0) }) == (type == "cred" ? "ask" : "auto")
                 else { return nil }
                 return ref
             }
             result = eligible.withUnsafeBufferPointer {
-                hb_vault_undo_key_cascade(vault, id, $0.baseAddress, $0.count)
+                type == "cred" ? hb_vault_undo_credential_cascade(vault,id,$0.baseAddress,$0.count)
+                    : hb_vault_undo_key_cascade(vault, id, $0.baseAddress, $0.count)
             }
         } else { result = hb_vault_undelete(vault, id) }
         guard result == HB_OK else { throw Failure.database(result) }

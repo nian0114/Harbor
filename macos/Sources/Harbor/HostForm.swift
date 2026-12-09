@@ -37,6 +37,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         return styleSelect(authP)
     }
     private let pwF = NSSecureTextField()
+    private let credentialPicker = NSPopUpButton()
+    private var selectedCredentialID = ""
     private let keyP = NSPopUpButton()
     private let idFileF = NSTextField()
     private var jumpIds: [String] = []
@@ -417,6 +419,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             pwF.setAccessibilityIdentifier("hf-password")
             fieldRow((L("认证方式"), selector, 1, nil),
                      (L("密码（可选）"), styleInput(pwF, placeholder: L("留空则连接时输入")), 1, nil))
+            buildCredentialPicker()
         }
         if authMode != "password", authMode != "key", authMode != "cert", authMode != "auto" {
             field(L("认证方式"), selector); return
@@ -581,9 +584,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
             dpwF.setAccessibilityIdentifier("hf-dpassword")
             dpwClearB.target = self; dpwClearB.action = #selector(dpwClear)
             dpwClearB.setAccessibilityIdentifier("hf-dpw-clear")
-            dpwClearB.isHidden = !hadDsecret || dpwCleared
+            dpwClearB.isHidden = !hadDsecret || dpwCleared || !selectedCredentialID.isEmpty
             fieldRow((L("认证方式"), selector, 1, nil),
                      (L("密码（可选）"), styleInput(dpwF, placeholder: L("留空则连接时输入")), 1, nil))
+            buildCredentialPicker()
             if !dpwClearB.isHidden {
                 dpwClearB.frame = NSRect(x: pad, y: y, width: dpwClearB.paddedContentSize.width, height: dpwClearB.paddedContentSize.height)
                 content.addSubview(dpwClearB); y += dpwClearB.frame.height+ModalLayout.bodySpacing
@@ -725,12 +729,42 @@ final class HostForm: NSView, NSTextFieldDelegate {
     func controlTextDidChange(_ n: Notification) { validate() }
     @objc private func dependencyChanged(_ notification: Notification) {
         let type = notification.userInfo?["type"] as? String
-        guard type == "host" || type == "group" || type == "key" || type == "snippet" else { return }
+        guard type == "host" || type == "group" || type == "key" || type == "cred" || type == "snippet" else { return }
+        if type == "cred" { rebuild() }
         if type == "snippet" { reloadSnippets() }
         if type == "key" { reloadKeys() }
         if type == "host" { reloadHostChoices() }
         reloadGroups()
         validate()
+    }
+
+    private func buildCredentialPicker() {
+        credentialPicker.removeAllItems()
+        credentialPicker.addItem(withTitle:L("使用此主机单独保存的密码"))
+        credentialPicker.lastItem?.representedObject = ""
+        for object in Vault.shared.list("cred") {
+            defer { hb_obj_free(object) }
+            let id = hb_obj_id(object).str
+            let name = hb_obj_get_str(object,"name").str
+            credentialPicker.addItem(withTitle:name.isEmpty ? id : name)
+            credentialPicker.lastItem?.representedObject = id
+        }
+        if let selected = credentialPicker.itemArray.first(where: { $0.representedObject as? String == selectedCredentialID }) {
+            credentialPicker.select(selected)
+        } else {
+            credentialPicker.addItem(withTitle:L("凭据已删除，请重新选择"))
+            credentialPicker.lastItem?.representedObject = selectedCredentialID
+            credentialPicker.selectItem(at:credentialPicker.numberOfItems-1)
+        }
+        credentialPicker.target = self; credentialPicker.action = #selector(credentialChanged)
+        credentialPicker.setAccessibilityIdentifier("hf-credential")
+        pwF.isEnabled = selectedCredentialID.isEmpty; dpwF.isEnabled = selectedCredentialID.isEmpty
+        field(L("密码凭据"),styleSelect(credentialPicker),errKey:"cred")
+    }
+    @objc private func credentialChanged() {
+        selectedCredentialID = credentialPicker.selectedItem?.representedObject as? String ?? ""
+        pwF.stringValue = ""; dpwF.stringValue = ""
+        rebuild(); validate()
     }
 
     private func reloadKeys() {
@@ -957,6 +991,12 @@ final class HostForm: NSView, NSTextFieldDelegate {
             }
         }
         let user = userF.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !isLocal, ["password","auto"].contains(authMode), !selectedCredentialID.isEmpty {
+            if let credential = Vault.shared.get(selectedCredentialID) {
+                if hb_obj_tombstone(credential) || hb_obj_type(credential).str != "cred" { errs["cred"] = L("请选择一个可用的密码凭据") }
+                hb_obj_free(credential)
+            } else { errs["cred"] = L("请选择一个可用的密码凭据") }
+        }
         if !isLocal,!user.isEmpty,!HostCredentialPolicy.validUsername(user) { errs["user"] = L("用户名不能包含空格或控制字符") }
         if !isLocal,!isDesktop,["key","cert"].contains(authMode) {
             let key = keyIds[safe:keyP.indexOfSelectedItem] ?? ""
@@ -999,6 +1039,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         orig = h
         authMode = h.auth.isEmpty ? "auto" : h.auth
         selectedKeyID = h.keyId; keyChoiceInitialized = true
+        selectedCredentialID = h.credentialId
         remoteEditor.fill(h.remote,vnc:h.proto == "vnc")
         rebuild()
         protoP.selectItem(at: protocols
@@ -1054,6 +1095,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             return local
         }
         h.auth = authMode
+        h.credentialId = ["password","auto"].contains(authMode) ? selectedCredentialID : ""
         if authMode != "cert" { h.certificateFile="" }
         h.keyId = keyIds.indices.contains(keyP.indexOfSelectedItem)
             ? keyIds[keyP.indexOfSelectedItem] : ""

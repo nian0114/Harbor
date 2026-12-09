@@ -22,7 +22,7 @@
 #define BK_MAX_MEM   (1024 * 1024 * 1024ULL)
 
 static const char *const BK_TYPES[] = {
-    "host", "group", "key", "snippet", "forward", "known", "settings",
+    "host", "group", "key", "cred", "snippet", "forward", "known", "settings",
 };
 
 static void be32(uint8_t *w, uint32_t v)

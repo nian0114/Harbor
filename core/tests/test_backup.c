@@ -65,10 +65,18 @@ int main(void)
     size_t flen = 0;
     hb_backup_stat st;
     hb_err e;
+    char credential_id[64];
 
     mk_tmp();
     v = open_v();
     h = mk_host(v, "Prod-Web");
+    {
+        hb_obj *cred = hb_obj_new("cred");
+        hb_obj_set_str(cred,"name","Shared login");
+        snprintf(credential_id,sizeof credential_id,"%s",hb_obj_id(cred));
+        CHECK_EQ_INT(hb_vault_create_credential(v,cred,"shared-credential-password"),HB_OK);
+        hb_obj_set_str(h,"cred_id",credential_id); hb_vault_put(v,h); hb_obj_free(cred);
+    }
     hb_vault_set_secret(v, hb_obj_id(h), "password", "s3cret-pw");
     hb_obj_free(h);
 
@@ -80,6 +88,7 @@ int main(void)
     /* 明文不得出现在文件字节里 */
     CHECK(!bytes_grep(file, flen, "Prod-Web"));
     CHECK(!bytes_grep(file, flen, "s3cret-pw"));
+    CHECK(!bytes_grep(file, flen, "shared-credential-password"));
     CHECK(!bytes_grep(file, flen, "hostname"));
 
     /* ---- 口令错误：preview 与 import 都失败且无写入 ---- */
@@ -170,6 +179,9 @@ int main(void)
                     CHECK_EQ_STR(hb_obj_get_str(imp, "identity_file"),
                                  "/home/x/.ssh/id_dev");   /* 设备本地字段也回来了 */
                     CHECK_EQ_INT(hb_obj_get_int(imp, "port", 0), 22);
+                    CHECK_EQ_STR(hb_obj_get_str(imp,"cred_id"),credential_id);
+                    sec = hb_vault_get_secret(v,credential_id,"password");
+                    CHECK_EQ_STR(sec,"shared-credential-password"); hb_secret_free(sec);
                     sec = hb_vault_get_secret(v, idbuf, "password");
                     CHECK_EQ_STR(sec, "s3cret-pw");
                     hb_secret_free(sec);

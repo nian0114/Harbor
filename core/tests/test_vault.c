@@ -906,6 +906,61 @@ static void test_update_key_metadata(void)
     sqlite3_close(db); hb_vault_close(v);
 }
 
+static void test_password_credential_lifecycle(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    hb_obj *cred = hb_obj_new("cred"), *host = hb_obj_new("host"), *current = NULL;
+    sqlite3 *db = NULL;
+    char *secret;
+    hb_key_ref *refs = NULL;
+    size_t nrefs = 0;
+    hb_obj_set_str(cred,"name","original");
+    CHECK_EQ_INT(hb_vault_create_credential(v,cred,"old-password"),HB_OK);
+    CHECK_EQ_INT(sqlite3_open(dbpath,&db),SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,"CREATE TRIGGER deny_password BEFORE UPDATE OF secret ON objects BEGIN SELECT RAISE(ABORT,'denied'); END",NULL,NULL,NULL),SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_credential(v,hb_obj_id(cred),"renamed","new-password"),HB_ERR_DB);
+    CHECK_EQ_INT(hb_vault_get(v,hb_obj_id(cred),&current),HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(current,"name"),"original"); hb_obj_free(current);
+    secret = hb_vault_get_secret(v,hb_obj_id(cred),"password");
+    CHECK_EQ_STR(secret,"old-password"); hb_secret_free(secret);
+    CHECK_EQ_INT(sqlite3_exec(db,"DROP TRIGGER deny_password",NULL,NULL,NULL),SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_credential(v,hb_obj_id(cred),"renamed",NULL),HB_OK);
+    secret = hb_vault_get_secret(v,hb_obj_id(cred),"password");
+    CHECK_EQ_STR(secret,"old-password"); hb_secret_free(secret);
+    CHECK_EQ_INT(hb_vault_update_credential(v,hb_obj_id(cred),"renamed","new-password"),HB_OK);
+    secret = hb_vault_get_secret(v,hb_obj_id(cred),"password");
+    CHECK_EQ_STR(secret,"new-password"); hb_secret_free(secret);
+    hb_obj_set_str(host,"auth","password"); hb_obj_set_str(host,"cred_id",hb_obj_id(cred));
+    CHECK_EQ_INT(hb_vault_put(v,host),HB_OK);
+    CHECK_EQ_INT(hb_vault_set_secret(v,hb_obj_id(host),"password","stale-local-password"),HB_OK);
+    secret = hb_vault_get_host_password(v,hb_obj_id(host));
+    CHECK_EQ_STR(secret,"new-password"); hb_secret_free(secret);
+    CHECK_EQ_INT(hb_vault_delete_credential_cascade(v,hb_obj_id(host),NULL,NULL),HB_ERR_INVALID);
+    hb_obj_set_str(host,"cred_id","missing-credential"); CHECK_EQ_INT(hb_vault_put(v,host),HB_OK);
+    CHECK(hb_vault_get_host_password(v,hb_obj_id(host)) == NULL);
+    hb_obj_set_str(host,"cred_id",hb_obj_id(cred)); CHECK_EQ_INT(hb_vault_put(v,host),HB_OK);
+    CHECK_EQ_INT(hb_vault_delete_credential_cascade(v,hb_obj_id(cred),&refs,&nrefs),HB_OK);
+    CHECK(hb_vault_get_host_password(v,hb_obj_id(host)) == NULL);
+    CHECK_EQ_INT(nrefs,1);
+    CHECK_EQ_INT(hb_vault_get(v,hb_obj_id(host),&current),HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(current,"auth"),"ask"); CHECK(hb_obj_get_str(current,"cred_id") == NULL);
+    hb_obj_free(current);
+    CHECK_EQ_INT(hb_vault_update_credential(v,hb_obj_id(cred),"resurrect",NULL),HB_ERR_NOT_FOUND);
+    CHECK_EQ_INT(hb_vault_undo_credential_cascade(v,hb_obj_id(cred),refs,nrefs),HB_OK);
+    hb_key_refs_free(refs,nrefs); refs = NULL;
+    CHECK_EQ_INT(hb_vault_get(v,hb_obj_id(host),&current),HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(current,"cred_id"),hb_obj_id(cred));
+    CHECK_EQ_STR(hb_obj_get_str(current,"auth"),"password"); hb_obj_free(current);
+    CHECK_EQ_INT(hb_vault_delete_credential_cascade(v,hb_obj_id(cred),&refs,&nrefs),HB_OK);
+    CHECK_EQ_INT(hb_vault_get(v,hb_obj_id(host),&current),HB_OK);
+    hb_obj_set_str(current,"auth","key"); CHECK_EQ_INT(hb_vault_put(v,current),HB_OK); hb_obj_free(current);
+    CHECK_EQ_INT(hb_vault_undo_credential_cascade(v,hb_obj_id(cred),refs,nrefs),HB_OK);
+    CHECK_EQ_INT(hb_vault_get(v,hb_obj_id(host),&current),HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(current,"auth"),"key"); CHECK(hb_obj_get_str(current,"cred_id") == NULL);
+    hb_obj_free(current); hb_key_refs_free(refs,nrefs);
+    hb_obj_free(cred); hb_obj_free(host); sqlite3_close(db); hb_vault_close(v);
+}
+
 int main(void)
 {
     mk_tmp();
@@ -944,6 +999,8 @@ int main(void)
     test_create_credential_atomic(); rm_tmp();
     mk_tmp();
     test_update_key_metadata(); rm_tmp();
+    mk_tmp();
+    test_password_credential_lifecycle(); rm_tmp();
 
     fprintf(stderr, "%d checks, %d failures\n", hb_t_checks, hb_t_failures);
     TEST_RETURN();
