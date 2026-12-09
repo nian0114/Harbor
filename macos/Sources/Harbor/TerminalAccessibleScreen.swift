@@ -106,6 +106,6 @@ struct TerminalAccessibleScreen {
         guard lines.indices.contains(row) else { return nil }
         let column = glyphs.last(where: { $0.row == row + firstRow })
             .map { $0.column + $0.width } ?? 0
-        return (row + firstRow, min(column, max(0, columns - 1)), 1)
+        return (row + firstRow, min(column, max(0, columns)), 1)
     }
 }
