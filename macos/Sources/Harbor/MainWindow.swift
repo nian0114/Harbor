@@ -34,6 +34,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                    styleMask: [.titled, .closable, .miniaturizable,
                                .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
         isRestorable = false   // 自管理 tab；避免系统崩溃恢复弹窗
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
@@ -209,6 +210,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         target.select(plan.destinationSelection); target.applySettings()
         (tab as? WsTab)?.ws.layoutNow()
         target.makeKeyAndOrderFront(nil); target.restoreFocusToTab()
+        (NSApp.delegate as? App)?.closeEmptySessionWindow(self)
         return true
     }
     func duplicateTab(_ source: TermTab, inNewWindow: Bool) {
@@ -283,7 +285,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if let old = tabs.firstIndex(where: {
             ($0 as? ShareTab)?.ctx?.shareId == ctx.shareId }) {
             if let st = tabs[old] as? ShareTab, st.ended {
-                closeTabNow(old)
+                closeTabNow(old,closingEmptyWindow:false)
             } else {
                 ShareService.shared.releasePeer(ctx)
                 select(old)
@@ -330,7 +332,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             a.addButton(withTitle: L("关闭"))
             a.addButton(withTitle: L("取消"))
             DialogRegistry.shared.present(alert: a, kind: "close-tab",
-                                          in: self) { [weak self] ok in
+                                          in: self, waitForDismissal:true) { [weak self] ok in
                 guard ok, let self else { return }
                 guard let current = self.tabs.firstIndex(where: { $0.id == t.id }) else { return }
                 self.closeTabNow(current)
@@ -339,7 +341,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         closeTabNow(i)
     }
-    private func closeTabNow(_ i: Int) {
+    static func shouldCloseEmptySessionWindow(tabs:[TermTab],openWindowCount:Int) -> Bool {
+        openWindowCount >= 2 && !tabs.contains { $0.closable && !($0 is NewTab) }
+    }
+    private func closeTabNow(_ i: Int,closingEmptyWindow:Bool = true) {
         guard tabs.indices.contains(i), tabs[i].closable else { return }
         let t = tabs[i]
         let closedKind:TabCloseFocus.Kind = t is NewTab ? .other : .session
@@ -361,6 +366,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             if let next=TabCloseFocus.next(in:kinds,closedIndex:i,closedKind:closedKind) { select(next) }
         }
         tabFocus.removeValue(forKey:t.id)
+        if closingEmptyWindow { (NSApp.delegate as? App)?.closeEmptySessionWindow(self) }
     }
 
     /// Confirmed host deletion closes dependent tabs; undo restores only data.

@@ -19,6 +19,28 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var performanceRun: PerformanceRun?
     var mainWindows: [MainWindow] { ([win].compactMap { $0 }) + sessionWindows }
     private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? win }
+    func closeEmptySessionWindow(_ window:MainWindow) {
+        let open = mainWindows.filter { $0.isVisible || $0.isMiniaturized }
+        let survivors = open.filter { $0 !== window }
+        guard open.contains(where: { $0 === window }),window.attachedSheet == nil,
+              MainWindow.shouldCloseEmptySessionWindow(tabs:window.tabs,openWindowCount:open.count),
+              let next = survivors.first(where: { $0.isKeyWindow })
+                ?? survivors.first(where: { $0.isVisible && !$0.isMiniaturized }) ?? survivors.first else { return }
+        if win === window {
+            // Menu-bar reopen, menus and future forwarding prompts must follow
+            // the surviving window rather than resurrect the closed original.
+            sessionWindows.removeAll { $0 === next }; win = next
+            ForwardMgr.shared.window = next
+            inheritedTextMotion = InheritedTextMotion(in:next.content,initial:Theme.text)
+            #if DEBUG
+            dev?.win = next
+            #endif
+        }
+        // This is disposal of an emptied window, independent of close-to-tray.
+        window.close()
+        if next.isMiniaturized { next.deminiaturize(nil) }
+        next.makeKeyAndOrderFront(nil)
+    }
     func newSessionWindow(at screenPoint:NSPoint? = nil) -> MainWindow {
         let window = MainWindow(startServices:false)
         window.setContentSize(NSSize(width:1180,height:780)); window.center()
