@@ -427,3 +427,25 @@ pass, including field focus/overflow, secure input, popup focus, host-form resiz
 selection bookmarks, keyboard focus styling and input alignment. This verifies
 native editor state and synchronous decoration updates; live desktop frame
 latency has not been measured.
+
+### Vault startup key-access diagnostics
+
+After an updated app was reopened, the user reported the generic key-migration
+alert without a system authorization prompt. The current development bundle
+uses ad-hoc signing with a cdhash-based designated requirement; that identity
+changes when its executable is rebuilt. The exact GUI failure is not yet known:
+the tool host cannot resolve UID 501 through directory services or access the
+user's Keychain/logd context, so its own query errors cannot diagnose the app.
+
+The Enclave wrapper previously converted all sealing/unsealing errors into
+errSecNotAvailable. It now preserves Keychain and OSStatus-domain failure codes.
+Startup displays that safe system status and distinguishes access/entitlement,
+missing-key, conflict and verification failures. It only claims a legacy key
+file was preserved when one actually exists, and does not expose key bytes or
+NSError query payloads. No existing Keychain value, device key or vault file was
+changed during this investigation. Startup recovery remains pending the actual
+GUI error status; these diagnostics do not establish that access is restored.
+
+All **10 related tests** pass, covering original-key preservation on wrapping
+failure, exact authorization status propagation, blocked unsealing with no
+fallback/write, legacy-file migration protection and safe error messages.

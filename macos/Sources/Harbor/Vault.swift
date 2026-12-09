@@ -124,7 +124,9 @@ final class Vault {
                     try secureDEK.save(data)
                     return data
                 } catch {
-                    if dekAlert(L("无法安全保存或迁移保险库密钥。原有密钥文件已保留，请解锁 Keychain 后重试；不会创建新的明文密钥文件。")) { continue }
+                    let detail = VaultKeyDiagnostic.message(for:error,
+                        legacyExists:FileManager.default.fileExists(atPath:keyFile.path))
+                    if dekAlert(detail) { continue }
                     NSApp.terminate(nil); exit(1)
                 }
             }

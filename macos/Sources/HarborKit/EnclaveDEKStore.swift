@@ -9,6 +9,13 @@ public enum EnclaveDEKStore {
     private static let magic = Data("HBSE1\0".utf8)
     private static let algorithm = SecKeyAlgorithm.eciesEncryptionCofactorX963SHA256AESGCM
 
+    private static func status(for error: Error) -> OSStatus {
+        if case LocalSecretStore.Failure.keychain(let code) = error { return code }
+        let systemError = error as NSError
+        if systemError.domain == NSOSStatusErrorDomain { return OSStatus(clamping:systemError.code) }
+        return errSecNotAvailable
+    }
+
     public static func store(service: String, account: String) -> LocalSecretStore {
         let raw = LocalSecretStore(service:service,account:account)
         return wrapped(raw, available:SecureEnclave.isAvailable,
@@ -41,7 +48,7 @@ public enum EnclaveDEKStore {
                     try raw.save(magic + cipher)
                 } else { try raw.save(plain) }
                 return errSecSuccess
-            } catch { return errSecNotAvailable }
+            } catch { return Self.status(for:error) }
         }
         return LocalSecretStore(read: {
             let (status,value) = raw.read()
@@ -58,7 +65,7 @@ public enum EnclaveDEKStore {
                     guard saved == errSecSuccess else { return (saved,nil) }
                 }
                 return (errSecSuccess,value)
-            } catch { return (errSecNotAvailable,nil) }
+            } catch { return (Self.status(for:error),nil) }
         },write:write)
     }
 
