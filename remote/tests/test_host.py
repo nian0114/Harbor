@@ -121,6 +121,19 @@ class HostTests(unittest.TestCase):
         self.assertIn(source[0],['O','Z']);self.assertIn(b'133;D;3',output([source]))
         self.assertGreaterEqual(notices[0]['elapsed_ms'],200)
         self.assertLess(notices[0]['elapsed_ms'],2000)
+    def test_stop_confirms_process_exit_and_cache_cleanup_even_at_quota(self):
+        first=self.start(limit=65536)
+        first.send('H',dict(id='test',controller='owner',rows=31,cols=99,cache_limit=65536));first.until('S')
+        first.send('I',b"dd if=/dev/urandom bs=4096 count=128 2>/dev/null | od -An -v -tx1\n")
+        deadline=time.monotonic()+8
+        while time.monotonic()<deadline:
+            state=json.loads(subprocess.check_output([self.exe,'info','test'],env=self.env,timeout=8))
+            if state['paused']:break
+            time.sleep(.02)
+        self.assertTrue(state['paused'])
+        result=json.loads(subprocess.check_output([self.exe,'stop','test'],env=self.env,timeout=8))
+        self.assertEqual(result['reason'],'stopped');self.assertIn('exit_code',result)
+        for suffix in ['cache','sock','lock']:self.assertFalse(Path(self.root+'/test.'+suffix).exists())
     def test_validation_and_symlink_protection(self):
         self.assertEqual(subprocess.run([self.exe,'attach','../bad'],env=self.env).returncode,64)
         outside=self.root+'/outside';Path(outside).write_bytes(b'preserve')

@@ -30,7 +30,7 @@ typedef struct { uint8_t *data; size_t length,capacity; } queue;
 typedef struct server server;
 typedef struct {
     server *owner; int fd; hb_persist_decoder *decoder;
-    queue output; uint64_t cursor; bool attached,synced,closing; int64_t accepted;
+    queue output; uint64_t cursor; bool attached,synced,closing,stop_requested; int64_t accepted;
 } client;
 struct server {
     char id[65],controller[65],root[PATH_MAX],socket_path[PATH_MAX],cache_path[PATH_MAX];
@@ -213,9 +213,10 @@ static int request(const hb_persist_frame *frame,void *ud)
     if(frame->type=='Q'&&!frame->length&&!c->attached){json_frame(c,'H',status(s));c->closing=true;return 0;}
     if(frame->type=='K'&&!frame->length){
         s->stopping=true;if(s->pty)hb_pty_hangup(s->pty);
-        cJSON *json=cJSON_CreateObject();cJSON_AddStringToObject(json,"reason","stopping");json_frame(c,'X',json);c->closing=true;return 0;
+        c->stop_requested=true;return 0;
     }
     if(frame->type=='H'&&!c->attached){
+        if(s->stopping){error_frame(c,"SESSION_STOPPING");return 0;}
         cJSON *json=cJSON_ParseWithLength((const char *)frame->payload,frame->length);
         if(!json){error_frame(c,"INVALID_HELLO");return 0;}
         const char *controller=text(json,"controller");
@@ -296,26 +297,27 @@ static int run_server(const char *root,const char *id,int rows,int cols,uint64_t
     uint8_t held[HB_PERSIST_MAX_OUTPUT];size_t held_length=0,scan_cursor=0;bool held_stored=false;
     uint64_t finished_at=0,stop_at=0;
     while(!interrupted){
+        if(s.stopping){s.pending.length=0;held_length=scan_cursor=0;held_stored=false;free(s.pending_notice);s.pending_notice=NULL;}
         if(held_length){
             if(!held_stored){held_stored=output_record(&s,held,held_length);if(held_stored)s.output_offset=s.cache_size;}
             if(held_stored&&scan_notices(&s,held,held_length,&scan_cursor)){held_length=scan_cursor=0;held_stored=false;}
         }
         if(s.pty&&!s.reaped&&hb_pty_reap(s.pty,&s.exit_code))s.reaped=true;
-        if(s.reaped&&s.pty_eof&&!held_length&&!s.finished){s.finished=true;finished_at=now_ms();}
+        if(s.reaped&&(s.pty_eof||(s.stopping&&stop_at&&now_ms()-stop_at>2000))&&!held_length&&!s.finished){s.finished=true;finished_at=now_ms();}
         if(s.stopping&&!stop_at)stop_at=now_ms();
         if(s.stopping&&s.pty&&!s.finished&&now_ms()-stop_at>2000)kill(-hb_pty_pid(s.pty),SIGKILL);
-        if(s.finished&&!s.exit_logged&&!held_length){
+        if(s.finished&&!s.stopping&&!s.exit_logged&&!held_length){
             cJSON *ended=cJSON_CreateObject();cJSON_AddNumberToObject(ended,"exit_code",s.exit_code);cJSON_AddStringToObject(ended,"reason","exited");
             char *payload=cJSON_PrintUnformatted(ended);cJSON_Delete(ended);
             if(payload){s.exit_logged=append_record(&s,'X',payload,strlen(payload));free(payload);}
         }
         struct pollfd fds[CLIENTS+2];fds[0]=(struct pollfd){.fd=s.listener,.events=POLLIN};
-        bool readable=s.pty&&!s.pty_eof&&!held_length&&s.cache_limit-s.cache_size>HB_PERSIST_HEADER&&!s.exit_logged;
+        bool readable=s.pty&&!s.pty_eof&&!held_length&&(s.stopping||s.cache_limit-s.cache_size>HB_PERSIST_HEADER)&&!s.exit_logged;
         fds[1]=(struct pollfd){.fd=readable||s.pending.length?hb_pty_fd(s.pty):-1,
             .events=(short)((readable?POLLIN:0)|(s.pending.length?POLLOUT:0))};
         for(int i=0;i<CLIENTS;i++){
             client *c=&s.clients[i];
-            if(c->fd>=0&&c->attached&&!c->closing&&c->output.length<65536){
+            if(c->fd>=0&&c->attached&&!c->closing&&!c->stop_requested&&c->output.length<65536){
                 if(c->cursor<s.cache_size){
                     uint8_t bytes[65536];size_t n=s.cache_size-c->cursor;if(n>sizeof bytes)n=sizeof bytes;
                     ssize_t got=pread(s.cache,bytes,n,(off_t)c->cursor);
@@ -336,9 +338,9 @@ static int run_server(const char *root,const char *id,int rows,int cols,uint64_t
         }
         if(s.pty&&s.pending.length&&(fds[1].revents&POLLOUT))flush(&s.pending,hb_pty_fd(s.pty));
         if(readable&&(fds[1].revents&(POLLIN|POLLHUP))){
-            size_t capacity=s.cache_limit-s.cache_size-HB_PERSIST_HEADER;if(capacity>sizeof held)capacity=sizeof held;
+            size_t capacity=s.stopping?sizeof held:s.cache_limit-s.cache_size-HB_PERSIST_HEADER;if(capacity>sizeof held)capacity=sizeof held;
             ssize_t n=read(hb_pty_fd(s.pty),held,capacity);
-            if(n>0){held_length=(size_t)n;scan_cursor=0;held_stored=false;}
+            if(n>0&&!s.stopping){held_length=(size_t)n;scan_cursor=0;held_stored=false;}
             else if(n==0||(n<0&&errno==EIO))s.pty_eof=true;
         }
         for(int i=0;i<CLIENTS;i++){
@@ -349,7 +351,7 @@ static int run_server(const char *root,const char *id,int rows,int cols,uint64_t
                    (n>0&&hb_persist_decoder_feed(c->decoder,bytes,(size_t)n)!=HB_OK)){drop_client(c);continue;}
             }
             if((fds[i+2].revents&POLLOUT)&&flush(&c->output,c->fd)<0){drop_client(c);continue;}
-            if((c->closing||(!c->attached&&now_ms()-(uint64_t)c->accepted>5000))&&!c->output.length)drop_client(c);
+            if((c->closing||(!c->attached&&!c->stop_requested&&now_ms()-(uint64_t)c->accepted>5000))&&!c->output.length)drop_client(c);
             else if(fds[i+2].revents&(POLLERR|POLLHUP|POLLNVAL))drop_client(c);
         }
         if(s.finished&&s.stopping){
@@ -358,9 +360,22 @@ static int run_server(const char *root,const char *id,int rows,int cols,uint64_t
         }
         if(s.finished&&finished_at&&now_ms()-finished_at>24ULL*60*60*1000)break;
     }
+    hb_pty_free(s.pty);s.pty=NULL;free(s.pending.data);free(s.pending_notice);
+    close(s.listener);close(s.cache);unlink(s.socket_path);
+    if(s.stopping){
+        bool cleaned=(!unlink(s.cache_path)||errno==ENOENT)&&(!unlink(lock_path)||errno==ENOENT);
+        for(int i=0;i<CLIENTS;i++){
+            client *c=&s.clients[i];if(c->fd<0||!c->stop_requested)continue;
+            cJSON *json=cJSON_CreateObject();cJSON_AddStringToObject(json,"reason",cleaned?"stopped":"cleanup_failed");
+            cJSON_AddNumberToObject(json,"exit_code",s.exit_code);json_frame(c,'X',json);
+            uint64_t deadline=now_ms()+1000;
+            while(c->output.length&&now_ms()<deadline){
+                if(flush(&c->output,c->fd)<0)break;
+                if(c->output.length){struct pollfd fd={.fd=c->fd,.events=POLLOUT};poll(&fd,1,20);}
+            }
+        }
+    }
     for(int i=0;i<CLIENTS;i++)drop_client(&s.clients[i]);
-    hb_pty_free(s.pty);free(s.pending.data);free(s.pending_notice);close(s.listener);close(s.cache);unlink(s.socket_path);
-    if(s.stopping){unlink(s.cache_path);unlink(lock_path);}
     close(s.lock);return 0;
 }
 /* SSH bridge has no PTY of its own. Keep both bounded queues alive until
