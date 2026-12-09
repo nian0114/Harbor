@@ -53,7 +53,7 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
             c.categoryIdentifier =
                 priorityHigh ? Self.catErr : Self.catOK
             c.userInfo = info
-            if priorityHigh { c.sound = .default }
+            if priorityHigh && WatchSettings.bool_("watch_sound",false) { c.sound = .default }
             let r = UNNotificationRequest(
                 identifier: UUID().uuidString, content: c, trigger: nil)
             UNUserNotificationCenter.current().add(r) { _ in }

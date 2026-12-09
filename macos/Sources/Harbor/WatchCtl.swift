@@ -47,6 +47,10 @@ enum WatchSettings {
         hb_obj_set_bool(o, key, v)
         Vault.shared.put(o); hb_obj_free(o)
     }
+    static func save(_ key: String, int v: Int64) {
+        guard let o = obj else { return }
+        hb_obj_set_int(o,key,v); Vault.shared.put(o); hb_obj_free(o)
+    }
     static func save(_ key: String, str v: String) {
         guard let o = obj else { return }
         hb_obj_set_str(o, key, v)
@@ -175,11 +179,11 @@ enum WatchCtl {
         hb_watch_cfg_defaults(c)
         c.pointee.signals = signals
         c.pointee.min_duration_ms =
-            Int32(WatchSettings.int("watch_min_duration_s", 5)) * 1000
+            Int32(clamping: min(86400,max(0,WatchSettings.int("watch_min_duration_s", 5)))) * 1000
         c.pointee.idle_active_ms =
-            Int32(WatchSettings.int("watch_idle_n", 10)) * 1000
+            Int32(clamping: min(86400,max(1,WatchSettings.int("watch_idle_n", 10)))) * 1000
         c.pointee.idle_quiet_ms =
-            Int32(WatchSettings.int("watch_idle_m", 5)) * 1000
+            Int32(clamping: min(86400,max(1,WatchSettings.int("watch_idle_m", 5)))) * 1000
         if !rules.isEmpty {
             let arr = UnsafeMutablePointer<hb_watch_rule>
                 .allocate(capacity: rules.count)

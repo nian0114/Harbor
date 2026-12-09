@@ -515,6 +515,9 @@ static void test_units(void)
 static void test_rule_tester(void)
 {
     static const struct { const char *rule, *sample; bool ok; } cases[] = {
+        { "Claude Code", "✻ Worked for 1m 23s", true },
+        { "Codex", "─ Worked for 2m 12s ───────────────────", true },
+        { "Codex", "Token usage: total=1,234 input=1,000 output=234", true },
         { "aider",   "Tokens: 12k sent, 1.2k received. Cost: $0.05 message, $0.41 session.", true },
         { "pytest",  "================== 128 passed in 34.56s ==================", true },
         { "pytest",  "===== 2 failed, 126 passed in 34.56s =====", false },
@@ -548,6 +551,9 @@ static void test_rule_tester(void)
     CHECK(!hb_watch_test_text(NULL,
         "the previous task completed successfully, now running tests and "
         "checking the build output", &h));
+    CHECK(!hb_watch_test_text(NULL,"✻ Working… (12s · esc to interrupt)", &h));
+    CHECK(!hb_watch_test_text(NULL,"I worked for 2m 12s on the previous task", &h));
+    CHECK(!hb_watch_test_text(NULL,"codex is processing tokens; input=100 output=200", &h));
     /* 坏规则配置 → false 而非崩溃 */
     {
         hb_watch_cfg cc; hb_watch_rule bad = { "b", "(", NULL };

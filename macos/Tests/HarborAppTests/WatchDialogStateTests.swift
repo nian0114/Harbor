@@ -5,6 +5,32 @@ import XCTest
 @testable import Harbor
 
 final class WatchDialogStateTests: XCTestCase {
+    func testIdleThresholdsAndSoundControlsPersistAndRejectInvalidDurations() throws {
+        let originalN = WatchSettings.int("watch_idle_n",10), originalM = WatchSettings.int("watch_idle_m",5)
+        let originalSound = WatchSettings.bool_("watch_sound",false)
+        defer {
+            WatchSettings.save("watch_idle_n",int:originalN); WatchSettings.save("watch_idle_m",int:originalM)
+            WatchSettings.save("watch_sound",bool:originalSound)
+        }
+        let (parent,leaf,modal) = try open(); defer { withExtendedLifetime(leaf) {}; close(parent,modal) }
+        try control("watch-advanced",in:modal,as:ModalAdvancedSection.self).setExpanded(true)
+        for (key,value) in [("watch_idle_n","2"),("watch_idle_m","3")] {
+            let input = try control(key,in:modal,as:NSTextField.self)
+            let dialog = try XCTUnwrap(input.delegate as? WatchDialog)
+            input.stringValue = value
+            dialog.controlTextDidEndEditing(Notification(name:NSControl.textDidEndEditingNotification,object:input))
+            XCTAssertEqual(WatchSettings.int(key,0),Int64(value))
+            input.stringValue = "0"
+            dialog.controlTextDidEndEditing(Notification(name:NSControl.textDidEndEditingNotification,object:input))
+            XCTAssertEqual(input.stringValue,value)
+        }
+        let sound = try control("watch-sound",in:modal,as:VSwitch.self)
+        XCTAssertTrue(sound.accessibilityPerformPress())
+        XCTAssertEqual(WatchSettings.bool_("watch_sound",false),!originalSound)
+        let config = try XCTUnwrap(WatchCtl.buildCfg(hostId:nil,signals:WatchCtl.SIG_IDLE))
+        defer { WatchCtl.freeCfg(config) }
+        XCTAssertEqual(config.pointee.idle_active_ms,2000); XCTAssertEqual(config.pointee.idle_quiet_ms,3000)
+    }
     override func setUp() { _ = NSApplication.shared }
     private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
     private func control<T: NSView>(_ id: String, in view: NSView, as type: T.Type) throws -> T {
