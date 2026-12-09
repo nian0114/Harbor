@@ -371,3 +371,33 @@ TOTP endpoint has authentication/state regressions in `test_server.c`, but its
 server integration run is pending. Docker is installed without a running daemon.
 The macOS app builds, the refreshed local debug bundle and updated English
 catalog pass signature verification, and localization/whitespace checks pass.
+
+### Tab and New Tab hover cleanup
+
+The shared pointer feedback and each control's drawn hover state had separate
+owners. Losing `mouseExited` could clear press/lift feedback while leaving Tab
+backgrounds or several recent-host rows highlighted. New Tab cards also lacked
+hide, detach and disable cleanup; Tab detachment left its hover flag intact.
+
+Tab cells and New Tab cards now receive drawn-hover changes from the shared
+pointer owner. A weak association keeps a containing Tab highlighted while the
+pointer is over its action buttons, and releases it when a hovered child leaves
+or is removed. Hide, detach, disable, window resign/minimize/close and application
+deactivation clear transient colors, quick-card shadows and press/lift effects.
+Their tracking areas are active in the key window, and late enter events from
+the former window are rejected. Cleanup preserves selected-tab styling and
+valid keyboard focus. Settled controls avoid redundant color-clock resets.
+
+Seven added regressions fail against the previous sources at `bcf01f5`, covering
+missing exits, drawn-color/feedback synchronization, lifecycle cleanup, quick
+shadows, Tab state, deactivation/reentry and stale events. An additional case
+covers nested Tab actions and removal of the hovered child. The recent-row test
+checks actual bitmap pixels in all six application skins. These are headless
+model/pixel checks; desktop pointer interaction is not a captured GUI acceptance.
+
+The final expanded run has **34 passes**, including all **8 new regressions**,
+plus **3 failures reproduced on the unchanged baseline**: one press/release
+fixture does not obtain its expected CA animation, and two older Tab-action
+fixtures do not find their expected NSButton. Those failures are not counted
+as passes. Related passing cases cover tab reuse/switching, close/release
+identity, merge feedback, control geometry, card effects and pane actions.

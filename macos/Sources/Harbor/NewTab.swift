@@ -204,7 +204,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     }
 }
 
-private final class NewTabCard: FocusVisibleButton, TactileTarget {
+private final class NewTabCard: FocusVisibleButton, TactileTarget, PointerHoverAppearance {
     var tactileStyle:TactileStyle { .card }
     var fire: (() -> Void)?
     var tunnel = false
@@ -224,12 +224,24 @@ private final class NewTabCard: FocusVisibleButton, TactileTarget {
         layer?.masksToBounds = false
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         setAccessibilityLabel(title + " · " + subtitle)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { nil }
     @objc private func activate() { fire?() }
-    override func mouseEntered(with event: NSEvent) { hovering = true; restyle(animated:true) }
-    override func mouseExited(with event: NSEvent) { hovering = false; restyle(animated:true) }
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled,!isHiddenOrHasHiddenAncestor,event.window == nil || event.window === window else { return }
+        TactileFeedback.pointerEntered(self)
+        updatePointerHover(true,animated:true)
+    }
+    override func mouseExited(with event: NSEvent) { TactileFeedback.pointerExited(self);updatePointerHover(false,animated:true) }
+    func updatePointerHover(_ hovered: Bool, animated: Bool) {
+        let hovered = hovered && isEnabled && !isHiddenOrHasHiddenAncestor
+        guard hovering != hovered || (!animated && (colorMotion.isAnimating || layer?.animation(forKey:"harbor-newtab-shadow") != nil)) else { return }
+        hovering = hovered; restyle(animated:animated)
+    }
+    override var isEnabled: Bool { didSet { if !isEnabled { TactileFeedback.forView(self)?.finish() } } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();TactileFeedback.forView(self)?.finish() }
+    override func viewDidHide() { super.viewDidHide();TactileFeedback.forView(self)?.finish() }
     override func layout() {
         super.layout(); layer?.masksToBounds = false
         layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:12,cornerHeight:12,transform:nil)
