@@ -808,7 +808,8 @@ static int ctl_do(eng *e, sfreq *r, int fn, const char *p1, const char *p2,
     c->owner = r;
     /* 带柄 op（CLOSE）必须在柄所属的 channel 上打；路径 op 一律走共享
      * meta channel —— 传输通道停顿时清理（unlink .part 等）不被拖死。 */
-    c->sf = (h && r->x && r->x->sf) ? r->x->sf : e->sf;
+    bool transfer_handle=(h||fn==CTL_OPEN_R||fn==CTL_OPEN_W);
+    c->sf = (transfer_handle && r->x && r->x->sf) ? r->x->sf : e->sf;
     c->fn = fn;
     c->p1 = p1;
     c->p1l = p1 ? strlen(p1) : 0;
