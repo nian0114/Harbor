@@ -4,7 +4,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class SSHRandomartTests:AppControllerTestCase {
+final class SSHRandomartTests:XCTestCase {
     private func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     func testRandomartRemainsSeparateFromTheCopyableFingerprint() throws {
         let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("fixture@host.invalid")),persistence:QuickSSHHostStore(vault:nil))

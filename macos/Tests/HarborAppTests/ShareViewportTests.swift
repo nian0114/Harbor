@@ -4,7 +4,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class ShareViewportTests:AppControllerTestCase {
+final class ShareViewportTests:XCTestCase {
     private func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     func testViewerViewportKeepsTheOwnerGridReachableWhenWindowShrinks() {
         let viewport = ShareTerminalViewport(terminal:TerminalView())

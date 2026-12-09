@@ -4,7 +4,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class SharedPasswordCredentialTests:AppControllerTestCase {
+final class SharedPasswordCredentialTests:XCTestCase {
     private func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     func testSharedCredentialOverridesOldHostPasswordAndSurvivesHostEditing() throws {
         let vault = try XCTUnwrap(Vault.shared.vault), store = HostStore()

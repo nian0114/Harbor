@@ -4,7 +4,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class SftpConcurrencyTests:AppControllerTestCase {
+final class SftpConcurrencyTests:XCTestCase {
     func testConcurrencyUpdatesExistingViewAndAcceptsBothStoredTypes() {
         let vault = Vault.shared, old = vault.setting("sftp_concurrency") ?? "3"
         defer { vault.setSetting("sftp_concurrency",old) }
