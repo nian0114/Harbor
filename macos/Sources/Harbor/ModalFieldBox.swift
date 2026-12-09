@@ -83,25 +83,29 @@ class ModalFieldBox: NSView {
         updateFocus()
         halo.frame = bounds.insetBy(dx: -3, dy: -3)
     }
-    private func updateFocus() {
-        guard let responder = window?.firstResponder else { applyFocus(false); return }
-        func owns(_ view: NSView) -> Bool {
-            guard !view.isHiddenOrHasHiddenAncestor else { return false }
-            if let control = view as? NSControl, !control.isEnabled { return false }
-            if let control = view as? NSControl, control.isEnabled,
-               control.currentEditor() === responder { return true }
-            if view === responder { return true }
-            return view.subviews.contains { owns($0) }
+    static func refreshFocus(in window: NSWindow) {
+        func refresh(_ view: NSView) {
+            (view as? ModalFieldBox)?.updateFocus()
+            view.subviews.forEach(refresh)
         }
-        let focused = owns(self)
-        applyFocus(focused)
+        if let content = window.contentView { refresh(content) }
+    }
+    private func updateFocus() {
+        guard let window,let responder = window.firstResponder else { applyFocus(false); return }
+        let owner: NSView?
+        if let editor = responder as? NSTextView,editor.isFieldEditor {
+            owner = editor.delegate as? NSView
+        } else { owner = responder as? NSView }
+        guard let owner,owner.window === window,!owner.isHiddenOrHasHiddenAncestor,
+              (owner as? NSControl)?.isEnabled != false else { applyFocus(false); return }
+        applyFocus(owner === self || owner.isDescendant(of:self))
     }
     private func applyFocus(_ focused: Bool) {
         guard focused != isInputFocused else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         isInputFocused = focused
         focusDidChange(focused)
-        needsLayout = true
+        needsDisplay = true
         CATransaction.commit()
     }
     /// Subclasses may paint their own focus appearance without taking over editing.

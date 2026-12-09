@@ -401,3 +401,29 @@ fixture does not obtain its expected CA animation, and two older Tab-action
 fixtures do not find their expected NSButton. Those failures are not counted
 as passes. Related passing cases cover tab reuse/switching, close/release
 identity, merge feedback, control geometry, card effects and pane actions.
+
+### Host editor input focus responsiveness
+
+The supplied 7.258-second recording shows the New Host dialog switching between
+its username and alias fields. Software decoding with the local VLC installation
+made the frames inspectable after AVFoundation decoding failed in this tool host.
+Some frames show the caret in the new field while the old field retains its
+outline. The reproduced defect is delayed focus feedback; continuous valid
+typing did not reproduce a form rebuild or loss of editor contents.
+
+ModalWindow now refreshes field surfaces immediately after a successful native
+first-responder handoff. ModalFieldBox resolves the shared field editor's actual
+delegate instead of recursively querying controls' currentEditor state, and
+requests painting rather than layout when only the focus decoration changes.
+Existing editing/window notifications remain fallback refreshes for other window
+types. Native delegates, selection and text editing stay under AppKit ownership.
+
+The regression checking 40 immediate focus handoffs fails on the old code and
+passes after the change without pumping the run loop or posting artificial
+window-update notifications. A real field-editor insertion test types 60
+characters into each RDP/VNC alias field while retaining the same wrappers,
+editor, text and selection, with zero form rebuilds. All **25 focused tests**
+pass, including field focus/overflow, secure input, popup focus, host-form resize,
+selection bookmarks, keyboard focus styling and input alignment. This verifies
+native editor state and synchronous decoration updates; live desktop frame
+latency has not been measured.
