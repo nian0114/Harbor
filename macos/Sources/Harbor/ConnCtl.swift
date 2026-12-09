@@ -20,6 +20,7 @@ protocol ConnDelegate: AnyObject {
 final class ConnCtl {
     struct HostKeyChallenge {
         let changed: Bool, host: String, fingerprint: String, line: String
+        var randomart = ""
     }
     enum HostKeyDecision { case reject, once, save }
     struct SecretChallenge {
@@ -516,7 +517,7 @@ final class ConnCtl {
         if let inlineHostKey, let session = sess {
             let generation = attempt
             var answered = false
-            inlineHostKey(.init(changed:changed,host:hostPort,fingerprint:fp,line:line)) { [weak self, weak session] decision in
+            inlineHostKey(.init(changed:changed,host:hostPort,fingerprint:fp,line:line,randomart:parts.count > 1 ? String(parts[1]) : "")) { [weak self, weak session] decision in
                 guard let self, let session, !self.stopped, self.attempt == generation,
                       self.sess === session, !answered else { return }
                 answered = true; self.awaitingReply = false
@@ -570,6 +571,7 @@ final class ConnCtl {
             OperationFeedback.info(ClipboardCopy.failureMessage, in: copyB, kind: .err)
         }
         m.addBody(vCodeBox(fpOnly, trailing: copyB))
+        if !art.isEmpty { m.addBody(vCodeBox(art)) }
 
         if !changed {
             let cr = NSStackView()
