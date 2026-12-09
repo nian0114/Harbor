@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Harbor
 
-final class SftpFilePromiseTests:AppControllerTestCase {
+final class SftpFilePromiseTests:XCTestCase {
     func testRemotePromiseRetainsItsDelegateAndRejectsAnUnavailableOriginalConnection() throws {
         let view = SftpView(), pane = view.panes[0]
         defer { view.teardown() }
