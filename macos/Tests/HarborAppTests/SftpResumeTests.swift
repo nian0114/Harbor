@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 import HarborKit
+import CHarbor
 @testable import Harbor
 
 final class SftpResumeTests: XCTestCase {
@@ -37,5 +38,22 @@ final class SftpResumeTests: XCTestCase {
         let action=TransferActionButton(target:nil,action:#selector(NSObject.description))
         action.showResume(true);XCTAssertTrue(action.isRetry);XCTAssertEqual(action.title,L("继续"))
         action.showResume(false);XCTAssertFalse(action.isRetry)
+    }
+    func testResumedTransferWithoutItsOldRouteStillWritesTheFinalLog() throws {
+        let view=SftpView(notifications:NotifyCenter(system:NoopSystemNotifier()))
+        defer { view.teardown() }
+        let task=Xfer();task.checkpoint=record();task.kind = .down;task.notifyResult=false
+        task.name="resumed-log-"+UUID().uuidString;task.srcPath="/remote/"+task.name;task.dstDir="/tmp"
+        task.srcLabel="Remote";task.dstLabel="Local";task.finderUser="remote-user"
+        view.finishXfer(task,.done,nil)
+        let vault=try XCTUnwrap(Vault.shared.vault);var json:UnsafeMutablePointer<CChar>?
+        XCTAssertEqual(hb_vault_log_export_json(vault,&json),HB_OK)
+        let text=try XCTUnwrap(json);defer { free(text) }
+        let rows=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(String(cString:text).utf8)) as? [[String:Any]])
+        let entry=try XCTUnwrap(rows.first { ($0["host"] as? String)?.contains(task.name)==true })
+        XCTAssertEqual(entry["user"] as? String,"remote-user")
+        XCTAssertEqual(entry["host_id"] as? String,task.checkpoint?.hostID)
+        XCTAssertEqual(entry["result"] as? String,"ok")
+        XCTAssertEqual(entry["proto"] as? String,"SFTP/Transfer")
     }
 }
