@@ -472,3 +472,21 @@ items; actual Vault recovery in the user's GUI session remains to be confirmed.
 After manually updating a local debug bundle, use
 `bash scripts/sign-macos-app.sh PATH/Harbor.app`. Run the native regression with
 `python3 -m unittest discover -s scripts/tests -p test_macos_signing.py -v`.
+
+### Identify the remaining native key-access failure
+
+The user confirmed that **-34018 persists after the app-identifier change**;
+that signing change alone did not restore Vault access. Before changing another
+signing or storage assumption, the native calls now report their fixed operation
+name and OSStatus: generic-password read/update/add, device-key lookup/access
+control/creation, and DEK encryption/decryption. The alert identifies the failed
+operation. A 0600 local `vault-key-diagnostic.json` records these statuses and
+safe signature metadata, and records `ready` after subsequent successful key
+access. It never contains key bytes, ciphertext, accounts, tags, raw queries or
+arbitrary NSError payloads; it does not affect key storage decisions.
+
+All **12 focused tests** pass, including failure-step attribution, exclusion of
+error payloads, diagnostic-file permissions and replacement of stale failure
+state after success. The tool host still cannot launch a metadata-only probe
+through LaunchServices (kLSNoExecutableErr), so GUI failure attribution and
+actual recovery require the updated app to run in the user's desktop session.

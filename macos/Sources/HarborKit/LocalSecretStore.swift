@@ -11,21 +11,26 @@ public struct LocalSecretStore {
     public init(read: @escaping () -> (OSStatus, Data?), write: @escaping (Data) -> OSStatus) {
         self.read = read; self.write = write
     }
-    public init(service: String, account: String) {
+    public init(service: String, account: String,
+                observe: @escaping KeyStorageObserver = { _, _ in }) {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service, kSecAttrAccount as String: account]
         read = {
             var q = query; q[kSecReturnData as String] = true
             var item: CFTypeRef?
             let status = SecItemCopyMatching(q as CFDictionary, &item)
+            observe(.readSecret,status)
             return (status, item as? Data)
         }
         write = { data in
             let attributes: [String: Any] = [kSecValueData as String: data,
                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
             let updated = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+            observe(.updateSecret,updated)
             if updated != errSecItemNotFound { return updated }
-            return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
+            let added = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
+            observe(.insertSecret,added)
+            return added
         }
     }
 
