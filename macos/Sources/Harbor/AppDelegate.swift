@@ -18,6 +18,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var sessionWindows: [MainWindow] = []
     private var performanceRun: PerformanceRun?
     var mainWindows: [MainWindow] { ([win].compactMap { $0 }) + sessionWindows }
+    private lazy var dockMenuController = DockMenuController(windows: { [weak self] in
+        guard let self else { return [] }
+        let main = self.mainWindows.map { window in
+            let title = window.tabs.indices.contains(window.selTab) ? window.tabs[window.selTab].title : "Harbor"
+            return DockMenuController.Entry(window: window, title: title)
+        }
+        let desktops = self.mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab }
+            .compactMap(\.popoutWindow).map { DockMenuController.Entry(window: $0, title: $0.title) }
+        return main + desktops
+    }, newWindow: { [weak self] in self?.newWindow() })
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { dockMenuController.makeMenu() }
     private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? win }
     func closeEmptySessionWindow(_ window:MainWindow) {
         let open = mainWindows.filter { $0.isVisible || $0.isMiniaturized }
@@ -78,6 +89,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let startupLang = Lang.loadStartupSetting()
         Lang.apply(startupLang.rawValue)
         hb_set_translator { Lang.cTranslate($0) }
+        // Observe key/close events before any owned window is presented.
+        _ = dockMenuController
         win = MainWindow()
         buildMenus()
         MenuBar.shared.install()
@@ -370,7 +383,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return !desktop.dead
     }
     @objc func newTab() { commandWindow.newTabPage() }
-    @objc func newWindow() { newSessionWindow().newTabPage() }
+    @objc func newWindow() {
+        NSApp.setActivationPolicy(.regular)
+        let window = newSessionWindow()
+        window.newTabPage()
+        DockMenuController.activateWindow(window)
+    }
     @objc func openPalette() { commandWindow.openPalette() }
     @objc func openWorkspacePicker() { commandWindow.openWorkspacePicker() }
     @objc func closePane() { commandWindow.wsClosePane() }
