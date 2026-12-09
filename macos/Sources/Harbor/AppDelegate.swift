@@ -261,6 +261,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let file = NSMenuItem()
         main.addItem(file)
         let fm = NSMenu(title: L("文件"))
+        fm.addItem(item(L("新建窗口"), #selector(newWindow), "n", id: "new-window"))
         fm.addItem(item(L("新建标签页"), #selector(newTab), "t", id: "new-local-tab"))
         fm.addItem(item(L("命令面板"), #selector(openPalette), "k", id: "palette"))
         fm.addItem(item(L("新建工作区…"), #selector(openWorkspacePicker),
@@ -369,6 +370,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return !desktop.dead
     }
     @objc func newTab() { commandWindow.newTabPage() }
+    @objc func newWindow() { newSessionWindow().newTabPage() }
     @objc func openPalette() { commandWindow.openPalette() }
     @objc func openWorkspacePicker() { commandWindow.openWorkspacePicker() }
     @objc func closePane() { commandWindow.wsClosePane() }
