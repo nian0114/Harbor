@@ -4,8 +4,8 @@ import Security
 import CHarbor
 import HarborKit
 
-/// 数据目录 + vault + DEK（macOS Keychain generic password，
-/// 旧 vault.key 经 Keychain 写入及读回验证后迁移）。
+/// 数据目录 + vault + DEK（支持的 Mac 使用 Secure Enclave 包装，
+/// 旧 Keychain / vault.key 经写入及读回验证后迁移）。
 final class Vault {
     static let shared = Vault()
     let dataDir: URL
@@ -67,7 +67,7 @@ final class Vault {
         dataDir.appendingPathComponent("vault.db") }
 
     private var secureDEK: LocalSecretStore {
-        LocalSecretStore(service: "dev.harbor.Harbor.vault", account: dekAccount)
+        EnclaveDEKStore.store(service: "dev.harbor.Harbor.vault", account: dekAccount)
     }
     private func fileDEK() -> Data? {
         (try? Data(contentsOf: keyFile)).flatMap { $0.count == 32 ? $0 : nil }
