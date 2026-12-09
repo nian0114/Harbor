@@ -8214,3 +8214,6 @@ msgstr "Release to move the tab to a new window"
 
 msgid "此处不能放置标签页"
 msgstr "This tab cannot be dropped here"
+
+msgid "新建窗口"
+msgstr "New Window"

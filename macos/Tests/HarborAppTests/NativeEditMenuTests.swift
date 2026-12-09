@@ -3,6 +3,17 @@ import XCTest
 @testable import Harbor
 
 final class NativeEditMenuTests: XCTestCase {
+    func testNewWindowHasTheNativeCommandNMenuRoute() throws {
+        _ = NSApplication.shared
+        let previous = NSApp.mainMenu; defer { NSApp.mainMenu = previous }
+        let app = App(); app.buildMenus()
+        let item = try XCTUnwrap(menuItem("new-window",in:try XCTUnwrap(NSApp.mainMenu)))
+        XCTAssertEqual(item.keyEquivalent,"n")
+        XCTAssertEqual(item.keyEquivalentModifierMask,.command)
+        XCTAssertEqual(item.action,#selector(App.newWindow))
+        XCTAssertNil(item.target) // Native responder-chain routing reaches the app delegate.
+        XCTAssertTrue(app.responds(to:item.action))
+    }
     private final class ClipboardEditor: NSTextView {
         var copies = 0, pastes = 0
         override func copy(_ sender: Any?) { copies += 1 }
