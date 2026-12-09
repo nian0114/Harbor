@@ -32,6 +32,9 @@
 /* ---------------------------------------------------------------- presets */
 
 static const hb_watch_rule hb__presets[] = {
+    /* Match turn-completion metadata, never arbitrary assistant prose. */
+    { "Claude Code", "^[[:space:]]*(✻|✽|✶|✢|\\*) (Worked|Cooked|Baked|Brewed|Sautéed|Churned|Crunched) for [0-9]+[hms]([[:space:]][0-9]+[hms])*[[:space:]]*$", NULL },
+    { "Codex", "^((─)+ Worked for [0-9]+[hms]([[:space:]][0-9]+[hms])* (─)+|Token usage: total=[0-9,.]+ input=[0-9,.]+.*output=[0-9,.]+.*)$", NULL },
     { "aider",   "^Tokens: .* sent, .* received", NULL },
     { "pytest",  "^=+ .*[0-9]+ passed.* in [0-9.]+s",
                  "^=+ .*[0-9]+ (failed|error|errors).* in [0-9.]+s" },

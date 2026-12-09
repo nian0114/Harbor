@@ -57,6 +57,9 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     private var rulesText: NSTextView!
     private var rulesErr: NSTextField!
     private var dndInput: NSTextField!
+    private var idleInputs: [(NSTextField,String)] = []
+    private var hostRules: NSTextView?
+    private var hostRulesError: NSTextField?
     private var switchActions: [(VSwitch, (Bool) -> Void)] = []
 
     static func present(leaf: TermTab) {
@@ -97,9 +100,9 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         signals.orientation = .vertical; signals.alignment = .leading; signals.spacing = 0
         let rows: [(UInt32, String, String)] = [
             (WatchCtl.SIG_EOF, L("会话/进程结束（EOF）"), L("最强信号")),
-            (WatchCtl.SIG_RULES, L("AI CLI 输出预设"), L("aider / 编译 / pytest / 下载等")),
+            (WatchCtl.SIG_RULES, L("AI CLI 输出预设"), L("Claude Code / Codex / aider / 编译 / pytest / 下载等")),
             (WatchCtl.SIG_OSC133, L("OSC 133 shell 集成"), L("含退出码，可区分成败")),
-            (WatchCtl.SIG_IDLE, L("空闲启发式（输出≥10s 后静默≥5s）"), L("兜底信号，置信度低")),
+            (WatchCtl.SIG_IDLE, L("空闲启发式"), L("达到配置的持续输出和静默时长后提醒，置信度低")),
             (WatchCtl.SIG_TERMNOTIFY, L("终端通知（BEL · OSC 9/777）"), L("应用主动请求的通知")),
         ]
         for (bit, title, subtitle) in rows {
@@ -119,6 +122,16 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         let policy = vWrappedLabel(WatchCtl.defaultPolicyDescription,
             font: .systemFont(ofSize: 11.5), token: "text3")
         policy.setAccessibilityIdentifier("watch-default-policy"); advanced.addBody(policy)
+        for (key,title,fallback) in [("watch_idle_n",L("空闲兜底：最少持续输出（秒）"),10),
+                                    ("watch_idle_m",L("空闲兜底：最少静默（秒）"),5)] {
+            let input = NSTextField(string:String(WatchSettings.int(key,Int64(fallback))))
+            input.delegate = self; input.setAccessibilityIdentifier(key); input.setAccessibilityLabel(title)
+            idleInputs.append((input,key)); advanced.addBody(WatchForm.field(title,input:formField(input)))
+        }
+        advanced.addBody(toggle(L("提示音"),L("命中完成信号时播放提示音"),
+            on:WatchSettings.bool_("watch_sound",false),id:"watch-sound") { on in
+                WatchSettings.save("watch_sound",bool:on)
+            })
 
         rulesText = NSTextView(); rulesText.delegate = self
         rulesText.setAccessibilityIdentifier("watch-rules")
@@ -131,6 +144,18 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         rulesErr = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
         rulesErr.setAccessibilityIdentifier("watch-rules-error"); rulesErr.isHidden = true
         advanced.addBody(rulesErr)
+        if let id = leaf.wsHostId, let object = Vault.shared.get(id) {
+            defer { hb_obj_free(object) }
+            let editor = NSTextView(); editor.delegate = self
+            editor.setAccessibilityIdentifier("watch-host-rules")
+            var values: UnsafeMutablePointer<UnsafePointer<CChar>?>?
+            let count = hb_obj_get_strv(object,"watch_rules",&values)
+            editor.string = (0..<count).compactMap { values?[$0]?.str }.joined(separator:"\n"); free(values)
+            hostRules = editor
+            advanced.addBody(WatchForm.field(L("仅此主机的规则"),input:WatchTextEditor.rulesSurface(editor:editor),textarea:true))
+            let error = vWrappedLabel("",font:.systemFont(ofSize:11.5),token:"red")
+            error.isHidden = true; hostRulesError = error; advanced.addBody(error)
+        }
         advanced.addBody(toggle(L("通知正文仅显示主机名"), L("隐藏命令与输出内容，防敏感外显"),
             on: WatchSettings.str("notify_body") == "host", id: "watch-host-only") { on in
                 WatchSettings.save("notify_body", str: on ? "host" : "full")
@@ -154,7 +179,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         done.keyEquivalentModifierMask = .command
         done.toolTip = L("完成") + " (⌘↩)"
         modal.present(kind: "watch", in: parent) { [weak self] _ in
-            self?.saveDnd(); self?.release()
+            self?.saveIdleInputs(); self?.saveDnd(); self?.release()
         }
         // The DND field is the only single-line input. Do not let the generic
         // first-field focus scroll past all the monitoring switches on open.
@@ -167,6 +192,18 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     private func refreshEye() { leaf?.onChange?() }
     private func reflow() { (modal?.window as? ModalWindow)?.refit() }
     func textDidChange(_ notification: Notification) {
+        if let text = notification.object as? NSTextView, text === hostRules {
+            let (_,bad) = WatchRules.parseText(text.string)
+            hostRulesError?.isHidden = bad == 0
+            if bad != 0 { hostRulesError?.stringValue = String(format:L("第 %d 行规则无效，未保存"),bad); reflow(); return }
+            guard let id = leaf?.wsHostId, let object = Vault.shared.get(id) else { return }
+            defer { hb_obj_free(object) }
+            guard !hb_obj_tombstone(object), hb_obj_type(object).str == "host" else { return }
+            let lines = text.string.components(separatedBy:"\n").map { strdup($0) }
+            defer { lines.forEach { free($0) } }
+            hb_obj_set_strv(object,"watch_rules",lines.map { UnsafePointer($0) },lines.count)
+            Vault.shared.put(object); reapplyWatch(hostID:id); reflow(); return
+        }
         guard let text = notification.object as? NSTextView, text === rulesText else { return }
         let (_, bad) = WatchRules.parseText(text.string)
         if bad != 0 {
@@ -176,11 +213,36 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         rulesErr.isHidden = true; reflow()
         WatchSettings.save("watch_rules", strv: text.string.components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
-        leaf?.applyWatch()
+        reapplyWatch()
     }
     func controlTextDidEndEditing(_ notification: Notification) {
+        if let input = notification.object as? NSTextField,
+           let (_,key) = idleInputs.first(where: { $0.0 === input }) {
+            if saveIdle(input,key:key) { reapplyWatch() }; return
+        }
         guard notification.object as? NSTextField === dndInput else { return }
         saveDnd()
+    }
+    @discardableResult private func saveIdle(_ input:NSTextField,key:String) -> Bool {
+        let previous = WatchSettings.int(key,key == "watch_idle_n" ? 10 : 5)
+        guard let value = Int64(input.stringValue),(1...86400).contains(value) else {
+            input.stringValue = String(previous); NSSound.beep(); return false
+        }
+        guard value != previous else { return false }
+        WatchSettings.save(key,int:value); return true
+    }
+    private func saveIdleInputs() {
+        var changed = false
+        for (input,key) in idleInputs { if saveIdle(input,key:key) { changed = true } }
+        if changed { reapplyWatch() }
+    }
+    private func reapplyWatch(hostID:String? = nil) {
+        let tabs = (NSApp.delegate as? App)?.mainWindows.flatMap(\.tabs) ?? []
+        let leaves = tabs.flatMap { ($0 as? WsTab)?.ws.leavesList ?? [$0] } + [leaf].compactMap { $0 }
+        var seen:Set<UUID> = []
+        for target in leaves where seen.insert(target.id).inserted && (hostID == nil || target.wsHostId == hostID) {
+            target.applyWatch()
+        }
     }
     private func saveDnd() {
         guard let dndInput else { return }
