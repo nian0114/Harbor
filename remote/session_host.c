@@ -412,7 +412,7 @@ static int bridge(int fd)
     }
     free(input.data);free(output.data);close(fd);return result;
 }
-typedef struct { bool done; int result; } query_result;
+typedef struct { bool done,silent; int result; } query_result;
 static int query_reply(const hb_persist_frame *frame,void *ud)
 {
     query_result *result=ud;
@@ -421,11 +421,11 @@ static int query_reply(const hb_persist_frame *frame,void *ud)
     if(!json)return -1;
     char *plain=cJSON_PrintUnformatted(json);cJSON_Delete(json);
     if(!plain)return -1;
-    puts(plain);free(plain);result->done=true;result->result=frame->type=='E'?1:0;return 0;
+    if(!result->silent)puts(plain);free(plain);result->done=true;result->result=frame->type=='E'?1:0;return 0;
 }
-static int query(int fd,char type)
+static int query(int fd,char type,bool silent)
 {
-    uint8_t *wire=NULL;size_t length=0,sent=0;query_result result={.result=1};
+    uint8_t *wire=NULL;size_t length=0,sent=0;query_result result={.silent=silent,.result=1};
     if(hb_persist_encode(type,0,0,NULL,0,&wire,&length)!=HB_OK){close(fd);return 1;}
     hb_persist_decoder *decoder=hb_persist_decoder_new(query_reply,&result);
     uint64_t deadline=now_ms()+5000;
@@ -453,7 +453,7 @@ static int list_sessions(const char *root)
         char id[65];memcpy(id,entry->d_name,n-5);id[n-5]=0;
         if(!hb_persist_valid_id(id))continue;
         char path[PATH_MAX];if(snprintf(path,sizeof path,"%s/%s",root,entry->d_name)>=(int)sizeof path)continue;
-        int fd=connect_path(path);if(fd>=0&&query(fd,'Q'))result=1;
+        int fd=connect_path(path);if(fd>=0&&query(fd,'Q',false))result=1;
     }
     closedir(dir);return result;
 }
@@ -474,6 +474,50 @@ static int cleanup(const char *root,const char *id)
     }
     close(fd);return result;
 }
+static int uninstall_all(const char *root)
+{
+    char ids[1024][65];size_t count=0;
+    DIR *dir=opendir(root);if(!dir)return 73;
+    struct dirent *entry;
+    while((entry=readdir(dir))){
+        size_t length=strlen(entry->d_name);
+        if(length<6||length>69||strcmp(entry->d_name+length-5,".lock"))continue;
+        if(count==1024){closedir(dir);return 75;}
+        memcpy(ids[count],entry->d_name,length-5);ids[count][length-5]=0;
+        if(hb_persist_valid_id(ids[count]))count++;
+    }
+    closedir(dir);
+    for(size_t i=0;i<count;i++){
+        char path[PATH_MAX];snprintf(path,sizeof path,"%s/%s.sock",root,ids[i]);
+        int fd=connect_path(path);if(fd>=0&&query(fd,'K',true))return 75;
+    }
+    uint64_t deadline=now_ms()+8000;
+    for(size_t i=0;i<count;i++){
+        int rc;
+        while((rc=cleanup(root,ids[i]))==75&&now_ms()<deadline)usleep(20000);
+        if(rc)return rc;
+    }
+    // Never recursively remove a directory: unexpected files are retained and
+    // reported as an incomplete uninstall. Only the known helper is removed.
+    if(rmdir(root)<0&&errno!=ENOENT)return 73;
+    const char *home=getenv("HOME");char path[PATH_MAX],parent[PATH_MAX];
+    if(!home||snprintf(parent,sizeof parent,"%s/.harbor/bin",home)>=(int)sizeof parent)return 73;
+    struct stat st;
+    if(lstat(parent,&st)<0)return errno==ENOENT?0:73;
+    if(!S_ISDIR(st.st_mode)||st.st_uid!=geteuid()||(st.st_mode&077))return 73;
+    if(snprintf(path,sizeof path,"%s/harbor-session",parent)>=(int)sizeof path)return 73;
+    if(unlink(path)<0&&errno!=ENOENT)return 73;
+    (void)rmdir(parent);snprintf(path,sizeof path,"%s/.harbor",home);(void)rmdir(path);return 0;
+}
+static int uninstall_result(int result,bool framed)
+{
+    const char *json=result?"{\"ok\":false,\"error\":\"UNINSTALL_INCOMPLETE\"}":"{\"ok\":true}";
+    if(!framed){puts(json);return result;}
+    uint8_t *wire=NULL;size_t size=0;
+    if(hb_persist_encode('U',0,0,json,strlen(json),&wire,&size)!=HB_OK)return 71;
+    size_t done=0;while(done<size){ssize_t n=write(1,wire+done,size-done);if(n<0&&errno==EINTR)continue;if(n<=0){free(wire);return 74;}done+=(size_t)n;}
+    free(wire);return result;
+}
 static bool integer(const char *arg,uint64_t min,uint64_t max,uint64_t *value)
 {
     if(!arg||!*arg||*arg=='-'||*arg=='+')return false;
@@ -486,6 +530,10 @@ int main(int argc,char **argv)
     if(argc==2&&!strcmp(argv[1],"--version")){puts("Harbor persistent host 0.1.0 protocol 1");return 0;}
     char root[PATH_MAX],path[PATH_MAX];if(!runtime_root(root))return 73;
     if(argc==2&&!strcmp(argv[1],"list"))return list_sessions(root);
+    if((argc==3||argc==4)&&!strcmp(argv[1],"uninstall")&&!strcmp(argv[2],"--stop-all")){
+        if(argc==4&&strcmp(argv[3],"--framed"))return 64;
+        return uninstall_result(uninstall_all(root),argc==4);
+    }
     if(argc<3||!hb_persist_valid_id(argv[2]))return 64;
     if(!strcmp(argv[1],"cleanup")&&argc==3)return cleanup(root,argv[2]);
     if(snprintf(path,sizeof path,"%s/%s.sock",root,argv[2])>=(int)sizeof path)return 73;
@@ -522,5 +570,5 @@ int main(int argc,char **argv)
     }
     if(argc!=3|| (strcmp(argv[1],"info")&&strcmp(argv[1],"stop")))return 64;
     int fd=connect_path(path);if(fd<0)return 69;
-    return query(fd,!strcmp(argv[1],"info")?'Q':'K');
+    return query(fd,!strcmp(argv[1],"info")?'Q':'K',false);
 }

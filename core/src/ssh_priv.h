@@ -94,7 +94,20 @@ typedef struct {
     int         stx;           /* 目标会话挂起出站包属主（STX_*，见 ssh.c） */
     int         rsz_rows, rsz_cols;  /* 待补发的 pty 尺寸（>0 = 未送达） */
     bool        command_hints;
+    void       *persistent; /* ssh_persistent.c, owned */
 } hb_ssh;
+
+void hb__persist_stop(void *context);
+void *hb__persist_new(const hb_persist_opts *opts);
+void hb__persist_free(void *context);
+int hb__persist_prepare(hb_ssh *h);
+int hb__persist_run(void *context,hb_session *session);
+ssize_t hb__persist_write(void *context,const char *bytes,size_t length);
+int hb__persist_resize(void *context,int rows,int cols);
+ssize_t hb__ssh_stream_read(void *context,char *bytes,size_t length);
+ssize_t hb__ssh_stream_write(void *context,const char *bytes,size_t length);
+int hb__ssh_stream_tick(void *context);
+int hb__ssh_probe(hb_ssh *h,hop *hp,const char *command,char *buffer,size_t capacity,int64_t deadline);
 
 /* ---- sftp.c / pf.c 需要的 ssh.c 导出（均仅 session 线程上下文调用） ---- */
 hop *hb__ssh_target(hb_ssh *h);

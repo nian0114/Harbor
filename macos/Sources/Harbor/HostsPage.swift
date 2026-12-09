@@ -39,6 +39,7 @@ final class HostStore {
             h.credentialId = hb_obj_get_str(o,"cred_id").str
             h.certificateFile = hb_obj_get_str(o,"certificate_file").str
             h.identityFile = hb_obj_get_str(o, "identity_file").str
+            h.sessionMode = hb_obj_get_str(o,"session_mode").str == "persistent" ? "persistent" : "ssh"
             h.keepalive = Int(hb_obj_get_int(o, "keepalive", -1))
             h.snippetId = StartupSnippet.reference(in: o, vault: vault)
             h.lastConnected = hb_obj_get_int(o, "last_connected", 0)
@@ -80,6 +81,7 @@ final class HostStore {
         hb_obj_set_str(o,"cred_id",h.credentialId.isEmpty ? nil : h.credentialId)
         hb_obj_set_str(o, "identity_file", h.identityFile)
         hb_obj_set_str(o,"certificate_file",h.certificateFile)
+        hb_obj_set_str(o,"session_mode",(h.proto.isEmpty || h.proto == "ssh") && h.sessionMode == "persistent" ? "persistent" : "ssh")
         hb_obj_set_int(o, "keepalive", Int64(h.keepalive))
         hb_obj_set_str(o, "startup_snippet", h.snippetId)
         hb_obj_set_str(o, "snippet", nil)

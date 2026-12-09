@@ -39,6 +39,7 @@ Vault 是通用同步对象库（`core/vault`）。每个对象：`id`(uuid)、`
 | jump | strv | 跳板 host id 列表，外→内有序 |
 | startup_snippet | str | snippet id |
 | keepalive | int | 秒，0=关闭 |
+| session_mode | str | `ssh`（默认、零部署）或 `persistent`（显式允许 over-SSH 远端组件安装与使用）；随主机同步。Tab 的远端会话 ID/controller 不写此对象，不随主机复制或同步 |
 | color | str | 颜色标签 |
 | tags | strv | 标签 |
 | tunnel | bool | 隧道开关 |

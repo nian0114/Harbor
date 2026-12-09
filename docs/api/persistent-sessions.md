@@ -1,10 +1,9 @@
 # Harbor persistent sessions, protocol 1
 
-Implementation stage: the host and codec are implemented and tested. The macOS
-client, verified installer and Linux static distribution remain in progress;
-the full client lifecycle below is the integration contract, not a claim of GUI
-availability. Host CLI currently offers version/attach/list/info/stop/cleanup;
-uninstall is completed by the client after explicit stop and cleanup.
+Implementation: the POSIX host, shared Core SSH adapter, checksum installer and
+macOS controls are implemented. Native PTY/adapter tests and Darwin artifacts are
+available. Linux static artifact builds and end-to-end SSH installer validation
+on Linux remain required before Linux distribution is marked complete.
 
 The opt-in host component is `~/.harbor/bin/harbor-session`. SSH remains the
 authenticated, encrypted transport, including ProxyJump. It opens no IP port,
@@ -56,6 +55,7 @@ Each frame has a 28-byte header, all integers in network byte order:
 | `E` | Host → client | JSON explicit protocol/session/resource error |
 | `Q` | Client → host | Empty; query without attaching or taking control |
 | `K` | Client → host | Empty; explicit stop; `X` reply is sent after PTY termination and cache cleanup with `reason=stopped` and the actual exit code |
+| `U` | CLI → client | JSON uninstall result (`ok`, optional `error`); not a cache record |
 
 Framing is incremental and bounded. Unknown versions, flags, impossible lengths,
 malformed compressed payloads and invalid grids fail closed without terminating
@@ -84,3 +84,35 @@ that already acknowledged that output must not redeliver the later metadata
 record as an offline notification, even if the two frames crossed a disconnect.
 Elapsed time is measured from host-observed C to D markers, not inferred from
 text or the client's reconnect time.
+
+## Installation and management
+
+`hb_ssh_opts.persistent` is opt-in and deep-copied. Persistent connections reject
+`reuse_vt`: rebuilding a fresh VT from the full ordered stream avoids duplicating
+scrollback or retaining parser/mode state from the interrupted connection. Input
+is gated until S. The session worker retains normal input queues, sharing taps,
+history and monitor handling. Host completion metadata also covers commands
+started before this client attached; monitoring signal and minimum-duration
+settings still apply.
+
+The installer selects a trusted bundled manifest by remote OS/architecture,
+checks its local artifact SHA256, uploads an exclusive temporary file through
+SFTP, hashes the readback, sets 0700 and atomically renames it. Existing matching
+versions are also checked against the bundled SHA256. No host component is
+installed for normal SSH/SFTP/forward connections. Self-compiled preinstalled
+hosts can be used by API callers passing no bundle directory.
+
+`uninstall --stop-all [--framed]` stops all hosts for the remote user, waits for
+locks to release, cleans known session files, then removes only the known binary.
+Unknown files are retained and produce an incomplete result. The macOS action
+requires explicit confirmation and changes the host preference to standard SSH
+after success. Stop and uninstall can open a fresh SSH management connection
+after a terminal has ended. Neither operation silently creates a shell.
+
+Build Darwin artifacts and source/manifest with
+`scripts/build-persistent-hosts.py --out DIR`. Add `--linux` on a working Docker
+host to build both Linux architectures statically with Alpine/musl;
+`--require-linux` refuses incomplete distribution manifests. Set
+`HARBOR_REQUIRE_LINUX_HOSTS=1` when assembling a release that advertises Linux
+host support. The source archive includes all host sources and third-party
+license text needed for self-compilation.

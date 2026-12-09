@@ -64,6 +64,22 @@ final class ConnCtl {
     private var reuseVt: OpaquePointer?
     private var terminalRows: Int32 = 24, terminalCols: Int32 = 80
     private var connectionLog: ConnectionLog?
+    private(set) var persistentIdentity = PersistentSessionIdentity()
+    private(set) var persistentEnabled = false
+    private var persistentOperation = HB_PERSIST_ATTACH
+    func managePersistentSession(uninstall:Bool) {
+        persistentIdentity.didAttach();persistentOperation=uninstall ? HB_PERSIST_UNINSTALL : HB_PERSIST_STOP
+    }
+    var persistentCacheLimit: UInt64 = 512*1024*1024
+    private var forceStandard = false
+    private(set) var allowStartupSnippet = true
+    var persistentID: String { persistentIdentity.id }
+    func selectPersistentSession(_ id:String,takeover:Bool) -> Bool {
+        persistentIdentity.select(id,takeControl:takeover)
+    }
+    func useStandardSSH() { forceStandard=true;persistentOperation=HB_PERSIST_ATTACH; persistentEnabled=false }
+    func newPersistentSession() { forceStandard=false;persistentOperation=HB_PERSIST_ATTACH; persistentIdentity.newSession() }
+
 
     // 待“记住”的凭据
     private var pendKeyId: String?
@@ -165,6 +181,7 @@ final class ConnCtl {
             hb_obj_set_str(object,"key_id",host.keyId)
             hb_obj_set_str(object,"identity_file",host.identityFile)
             hb_obj_set_str(object,"certificate_file",host.certificateFile)
+            hb_obj_set_str(object,"session_mode",host.sessionMode)
             hb_obj_set_int(object,"keepalive",Int64(host.keepalive))
             let jumps = host.jumps.map { strdup($0) }
             hb_obj_set_strv(object,"jump",jumps.map { UnsafePointer($0) },jumps.count)
@@ -385,6 +402,10 @@ final class ConnCtl {
         inputTargetIdentity = (jumps + [target]).map { hop in
             [hop.host.str, String(hop.port), hop.user.str].joined(separator: "\u{0}")
         }.joined(separator: "\u{1}")
+        persistentIdentity.bind(to:inputTargetIdentity)
+        persistentEnabled = mode == .shell && !forceStandard && hb_obj_get_str(h,"session_mode").str == "persistent"
+        allowStartupSnippet = !persistentEnabled || persistentIdentity.create
+        if persistentEnabled,let old=reuseVt { hb_vt_free(old);reuseVt=nil }
         if missingJump != nil { jumps.removeAll() }
         hopIds.append(hostId)
         if let mj = missingJump {
@@ -442,9 +463,22 @@ final class ConnCtl {
             delegate?.connSession(self, s)
             cleanupCtx(); return
         }
-        let s = Session(sshOpts: &o, rows: rows, cols: cols,
-                        scrollback: Int32(Vault.shared.setting("scrollback")
-                            ?? "10000") ?? 10000)
+        let scrollback=Int32(Vault.shared.setting("scrollback") ?? "10000") ?? 10000
+        let s:Session
+        if persistentEnabled {
+            func copy(_ value:String) -> UnsafePointer<CChar> {
+                let pointer=strdup(value)!;allocs.append(pointer);return UnsafePointer(pointer)
+            }
+            var persistent=hb_persist_opts()
+            persistent.operation=persistentOperation
+            persistent.id=copy(persistentIdentity.id);persistent.controller=copy(persistentIdentity.controller)
+            persistent.create=persistentIdentity.create;persistent.takeover=persistentIdentity.takeover
+            persistent.cache_limit=persistentCacheLimit
+            if let bundle=PersistentSessionPanel.componentDirectory { persistent.bundle_directory=copy(bundle.path) }
+            s=withUnsafePointer(to:&persistent) { pointer in
+                o.persistent=pointer;return Session(sshOpts:&o,rows:rows,cols:cols,scrollback:scrollback)
+            }
+        } else { s=Session(sshOpts:&o,rows:rows,cols:cols,scrollback:scrollback) }
         sess = s
         // onEvent 由 delegate（SSHTab）设置：先 handleEvent，再终端事件
         delegate?.connSession(self, s)
@@ -482,6 +516,21 @@ final class ConnCtl {
     @discardableResult
     func handleEvent(_ ev: UnsafePointer<hb_sess_event>) -> Bool {
         switch ev.pointee.type {
+        case HB_SESS_EV_PERSISTENT:
+            if ev.pointee.code == 1 { persistentIdentity.didAttach() }
+            if ev.pointee.code == 3 || ev.pointee.code == 4 {
+                persistentOperation=HB_PERSIST_ATTACH
+                if ev.pointee.code == 4 {
+                    forceStandard=true;persistentEnabled=false
+                    quickHost?.sessionMode="ssh"
+                    if let hostId,let host=v.get(hostId) {
+                        hb_obj_set_str(host,"session_mode","ssh");let saved=v.vault.map { hb_vault_put($0,host) == HB_OK } ?? false;hb_obj_free(host)
+                        if !saved { delegate?.conn(self,stage:-1,line:L("组件已卸载，但主机会话模式保存失败，请手动改为标准 SSH。"),mark:"e") }
+                    }
+                }
+                if let view=window?.contentView { OperationFeedback.info(ev.pointee.code == 4 ? L("已卸载远端组件并清理所有持久会话") : L("已终止远端会话并清理输出"),in:view,kind:.ok) }
+            }
+            return true
         case HB_SESS_EV_STAGE:
             delegate?.conn(self, stage: Int(ev.pointee.code),
                            line: ev.pointee.text.str, mark: " ")
@@ -754,6 +803,7 @@ final class ConnCtl {
             || code == Int32(HB_SSH_ERR_AUTH.rawValue)
             || code == Int32(HB_SSH_ERR_HOSTKEY_CHANGED.rawValue)
             || code == Int32(HB_SSH_ERR_HOSTKEY_REJECTED.rawValue)
+            || code == Int32(HB_SSH_ERR_PERSISTENT.rawValue)
         // Finalize this failed attempt before retry/EXIT can relabel it as OK.
         logFinish(hb_ssh_err_name(code).str, msg)
         if wasConnected && !credErr {
@@ -799,7 +849,7 @@ final class ConnCtl {
         if let vt = sess?.vt ?? reuseVt {
             hb_vt_size(vt, &terminalRows, &terminalCols)
         }
-        if let s = sess, let vt = s.stealVt() { reuseVt = vt }
+        if !persistentEnabled,let s = sess, let vt = s.stealVt() { reuseVt = vt }
         if let s = sess { s.free_(); sess = nil }
         start(rows: terminalRows, cols: terminalCols)
     }

@@ -85,6 +85,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# Verified host binaries plus auditable source; Linux artifacts can be prepared
+# with build-persistent-hosts.py --linux before packaging a release.
+python3 "$SRC/scripts/build-persistent-hosts.py" \
+    --out "$APP/Contents/Resources/PersistentHost" \
+    ${HARBOR_REQUIRE_LINUX_HOSTS:+--require-linux}
+
 # 4. ad-hoc 签名（保留 Secure Enclave 所需的应用标识）
 bash "$SRC/scripts/sign-macos-app.sh" "$APP"
 echo "built: $BIN"

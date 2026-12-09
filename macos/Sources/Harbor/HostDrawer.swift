@@ -157,7 +157,7 @@ final class HostDrawer: NSView {
         let rawAddress = host.address.isEmpty ? host.label : host.address
         let address = rawAddress.contains(":") && !rawAddress.hasPrefix("[") ? "["+rawAddress+"]" : rawAddress
         let endpoint = host.port > 0 ? address+":"+String(host.port) : address
-        let values: [(String,String,String)]=[
+        var values: [(String,String,String)]=[
             (L("地址"),endpoint,"address"),
             (L("用户名"),host.user.isEmpty && host.proto != "local" ? L("连接时输入（未保存）") : host.user,"user"),
             (L("认证"),HostDetailPresentation.authentication(host,keyName: keyName,confirm: confirms,biometric: Biometric.canEvaluate()),"authentication"),
@@ -166,6 +166,9 @@ final class HostDrawer: NSView {
             (L("分组"),host.group.isEmpty ? L("未分组") : host.group,"group"),
             (L("跳板 / 隧道"),HostDetailPresentation.route(host,hosts: store.hosts),"route"),
             (L("最近连接"),recentConnectionText(),"recent")]
+        if host.proto == "ssh" || host.proto.isEmpty {
+            values.insert((L("SSH 会话模式"),host.sessionMode == "persistent" ? L("Harbor 持久会话（over SSH · 开源组件）") : L("标准 SSH（零部署）"),"session-mode"),at:4)
+        }
         for (key,value,id) in values { let row=HostDrawerRow(key: key,value: value,id: id);body.addSubview(row);rows.append(row) }
         rows.last?.last=true
         rows.last?.valueLabel.setAccessibilityIdentifier("drawer-recent-connection")

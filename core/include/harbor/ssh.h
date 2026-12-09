@@ -3,6 +3,7 @@
 
 #include "common.h"
 #include "session.h"
+#include "persistent.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,6 +58,7 @@ typedef struct {
     hb_vt             *reuse_vt;   /* 非 NULL → 复用 vt（重连保 scrollback） */
     bool               detect_os;  /* 认证后探测 Linux os-release / Windows → OSINFO；总预算 3s、失败非致命 */
     hb_ssh_mode        mode;       /* HB_SSH_MODE_*，默认 SHELL */
+    const hb_persist_opts *persistent; /* Opt-in; NULL keeps standard SSH. */
     bool               command_hints; /* Opt-in read-only PATH inventory during connection. */
 } hb_ssh_opts;
 
@@ -82,6 +84,7 @@ typedef enum {
     HB_SSH_ERR_DISCONNECTED,    /* 已连接后断开 */
     HB_SSH_ERR_CANCELLED,       /* 用户取消 / hb_session_close */
     HB_SSH_ERR_FORWARD,         /* 转发建立失败（不可重试） */
+    HB_SSH_ERR_PERSISTENT,      /* explicit persistent-session failure; never auto-takeover */
 } hb_ssh_err;
 
 /* vault 日志用的结果名：unreachable|auth_failed|hostkey_changed|

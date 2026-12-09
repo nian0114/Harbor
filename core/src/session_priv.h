@@ -36,6 +36,9 @@ typedef struct {
     int      (*run)(void *ctx, hb_session *s);
     /* Raw hardware consoles must never collect shell command history. */
     bool raw_device;
+    bool deferred_connected;
+    bool metadata_completions;
+    void (*stop_persistent)(void *ctx);
 } hb_session_transport;
 
 /* 构造通用 session：vt 尺寸 rows×cols + scrollback 行；立即起线程。
@@ -65,6 +68,12 @@ void hb__session_emit(hb_session *s, hb_sess_ev_type type, char mark, int code,
 void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
                          int code, const char *text, const char *text2,
                          const char *extra);
+
+/* Worker-only hooks for framed terminal transports. */
+void hb__session_ready(hb_session *s);
+void hb__session_output(hb_session *s,const char *bytes,size_t length,bool replay);
+bool hb__session_process(hb_session *s);
+void hb__session_persistent_completion(hb_session *s,int code,int64_t elapsed,bool offline);
 
 /* connect 阶段用的取消检查：hb_session_close 被调则返回 true。 */
 bool hb__session_cancelled(hb_session *s);

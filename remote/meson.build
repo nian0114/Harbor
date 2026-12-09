@@ -12,3 +12,12 @@ if get_option('tests') and not meson.is_cross_build()
     test('persistent-host', host_test_python,
         args: [files('tests/test_host.py'), harbor_session_host], timeout: 45)
 endif
+
+if get_option('tests') and not meson.is_cross_build()
+    persistent_client_test = executable('test_persistent_client',
+        '../core/tests/test_persistent_client.c',
+        include_directories: [core_priv_inc, cjson_inc],
+        c_args: ['-DHOST_PATH="' + meson.current_build_dir() / 'harbor-session' + '"'],
+        dependencies: harbor_core_dep)
+    test('persistent-client', persistent_client_test, depends: harbor_session_host, timeout: 45)
+endif

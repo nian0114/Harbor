@@ -625,6 +625,7 @@ const char *hb_ssh_err_name(int code)
     case HB_SSH_ERR_HOSTKEY_REJECTED: return "hostkey_rejected";
     case HB_SSH_ERR_CANCELLED:        return "cancelled";
     case HB_SSH_ERR_FORWARD:          return "forward_failed";
+    case HB_SSH_ERR_PERSISTENT:       return "persistent_failed";
     default:                          return "error";
     }
 }
@@ -1712,19 +1713,21 @@ static int target_shell(hb_ssh *h, hop *hp, int64_t dl)
         }
     }
 
-    SSH_LOOP(h, hp, dl,
-             libssh2_channel_request_pty_ex(
-                 hp->chan, h->term, (unsigned int)strlen(h->term),
-                 NULL, 0, h->cols, h->rows, 0, 0),
-             rc, w);
-    if (w)
-        return fail_wait(h, w, HB_SSH_ERR_CHANNEL);
-    if (rc) {
-        hb__ssh_set_lib_err(h, hp->sess);
-        hb__ssh_emit_error(h, HB_SSH_ERR_CHANNEL, HB_TR("PTY 请求被拒绝"));
-        return -HB_SSH_ERR_CHANNEL;
-    }
+    if (!h->persistent) {
+        SSH_LOOP(h, hp, dl,
+                 libssh2_channel_request_pty_ex(
+                     hp->chan, h->term, (unsigned int)strlen(h->term),
+                     NULL, 0, h->cols, h->rows, 0, 0),
+                 rc, w);
+        if (w)
+            return fail_wait(h, w, HB_SSH_ERR_CHANNEL);
+        if (rc) {
+            hb__ssh_set_lib_err(h, hp->sess);
+            hb__ssh_emit_error(h, HB_SSH_ERR_CHANNEL, HB_TR("PTY 请求被拒绝"));
+            return -HB_SSH_ERR_CHANNEL;
+        }
 
+    }
     if (h->command) {
         SSH_LOOP(h, hp, dl,
                  libssh2_channel_process_startup(
@@ -1750,7 +1753,7 @@ static int target_shell(hb_ssh *h, hop *hp, int64_t dl)
         h->ka_next = hb_now_ms() + (int64_t)h->keepalive_s * 1000;
         h->ka_last_in = hb_now_ms();
     }
-    hb__session_emit(h->s, HB_SESS_EV_CONNECTED, hp->mark, 0, NULL, NULL);
+    if(!h->persistent)hb__session_emit(h->s, HB_SESS_EV_CONNECTED, hp->mark, 0, NULL, NULL);
     return 0;
 }
 
@@ -1811,7 +1814,7 @@ static int ssh_fd_op(void *ctx)
     return hb__ssh_target(h)->sock;
 }
 
-static ssize_t ssh_read_op(void *ctx, char *buf, size_t len)
+ssize_t hb__ssh_stream_read(void *ctx, char *buf, size_t len)
 {
     hb_ssh *h = ctx;
     hop *hp = hb__ssh_target(h);
@@ -1833,7 +1836,7 @@ static ssize_t ssh_read_op(void *ctx, char *buf, size_t len)
     }
     n = libssh2_channel_read(hp->chan, buf, len);
     shell_note(h, STX_RD);
-    if (n == LIBSSH2_ERROR_EAGAIN) {
+    if (n == LIBSSH2_ERROR_EAGAIN && !h->persistent) {
         n = libssh2_channel_read_stderr(hp->chan, buf, len);
         shell_note(h, STX_RD);
         if (n == LIBSSH2_ERROR_EAGAIN) {
@@ -1841,6 +1844,7 @@ static ssize_t ssh_read_op(void *ctx, char *buf, size_t len)
             return -1;
         }
     }
+    if (n == LIBSSH2_ERROR_EAGAIN) {errno=EAGAIN;return -1;}
     if (n > 0)
         return n;
     if (n == 0) {
@@ -1856,7 +1860,7 @@ static ssize_t ssh_read_op(void *ctx, char *buf, size_t len)
     return -1;
 }
 
-static ssize_t ssh_write_op(void *ctx, const char *buf, size_t len)
+ssize_t hb__ssh_stream_write(void *ctx, const char *buf, size_t len)
 {
     hb_ssh *h = ctx;
     hop *hp = hb__ssh_target(h);
@@ -2013,7 +2017,7 @@ int hb__ssh_ka_tick(hb_ssh *h, int may_send)
     return (int)left;
 }
 
-static int ssh_tick_op(void *ctx)
+int hb__ssh_stream_tick(void *ctx)
 {
     hb_ssh *h = ctx;
     hop *hp = hb__ssh_target(h);
@@ -2030,7 +2034,7 @@ static int ssh_tick_op(void *ctx)
         shell_note(h, STX_RD);
     }
     /* 补发留存的 resize：槽位一空就发；仍 EAGAIN 则下次再来。 */
-    if (h->rsz_rows > 0 && hp->chan && shell_try(h, STX_RSZ)) {
+    if (!h->persistent && h->rsz_rows > 0 && hp->chan && shell_try(h, STX_RSZ)) {
         int rc = libssh2_channel_request_pty_size_ex(
                      hp->chan, h->rsz_cols, h->rsz_rows, 0, 0);
         shell_note(h, STX_RSZ);
@@ -2114,6 +2118,7 @@ static void ssh_destroy_op(void *ctx)
     free(h->known);
     free(h->term);
     free(h->command);
+    hb__persist_free(h->persistent);
     if (h->env) {
         for (i = 0; h->env[i]; i++)
             free(h->env[i]);
@@ -2125,7 +2130,7 @@ static void ssh_destroy_op(void *ctx)
 
 /* ------------------------------ connect ------------------------------ */
 
-static int os_probe(hb_ssh *h, hop *hp, const char *cmd,
+int hb__ssh_probe(hb_ssh *h, hop *hp, const char *cmd,
                     char *buf, size_t cap, int64_t dl)
 {
     LIBSSH2_CHANNEL *ch = NULL;
@@ -2173,8 +2178,15 @@ static int os_probe(hb_ssh *h, hop *hp, const char *cmd,
     }
     buf[len] = 0;
 out:
-    if (ch)
-        libssh2_channel_free(ch);
+    if (ch) {
+        int64_t cleanup_deadline=hb_now_ms()+500;
+        int cleanup;
+        while((cleanup=libssh2_channel_free(ch))==LIBSSH2_ERROR_EAGAIN) {
+            int wait=hb__ssh_wait_dir(h,hp,cleanup_deadline);
+            if(wait)return wait;
+        }
+        if(cleanup)return W_SOCK;
+    }
     return w == W_CANCEL ? w : 0;
 }
 
@@ -2186,8 +2198,8 @@ static int os_detect(hb_ssh *h, hop *hp)
     const char *commands[] = { "cat /etc/os-release", "cmd /c ver" };
     int64_t dl = hb_now_ms() + 3000;
     for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++) {
-        int rc = os_probe(h, hp, commands[i], buf, sizeof buf, dl);
-        if (rc == W_CANCEL) return rc;
+        int rc = hb__ssh_probe(h, hp, commands[i], buf, sizeof buf, dl);
+        if (rc) return rc;
         if (hb__ssh_os_parse(buf, id, sizeof id, pretty, sizeof pretty)) {
             hb__session_emit(h->s, HB_SESS_EV_OSINFO, 'T', 0, id, pretty);
             break;
@@ -2206,8 +2218,8 @@ static int command_hints(hb_ssh *h, hop *hp)
         "printf '%s\\n' \"${x##*/}\"; n=$((n+1)); [ $n -ge 2048 ] && exit 0; fi; "
         "done; set -f; done";
     char names[32768]={0};
-    int rc=os_probe(h,hp,cmd,names,sizeof names,hb_now_ms()+500);
-    if (rc == W_CANCEL) return rc;
+    int rc=hb__ssh_probe(h,hp,cmd,names,sizeof names,hb_now_ms()+500);
+    if (rc) return rc;
     char *last=strrchr(names,'\n');
     if (last) last[1]='\0'; else names[0]='\0';
     hb__session_emit(h->s,HB_SESS_EV_COMMAND_HINTS,'T',0,names,NULL);
@@ -2272,6 +2284,7 @@ static int ssh_connect_op(void *ctx, hb_session *s)
     if (h->mode == HB_SSH_MODE_FORWARD)
         return hb__pf_connect(h->pf_eng, h, hb__ssh_target(h),
                               hb_now_ms() + HANDSHAKE_MS) ? -1 : 0;
+    if (h->persistent && hb__persist_prepare(h)) return -1;
     return target_shell(h, hb__ssh_target(h),
                         hb_now_ms() + HANDSHAKE_MS) ? -1 : 0;
 }
@@ -2306,7 +2319,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
     hb_session_transport tr;
     size_t i;
 
-    if (!opts || !opts->target.host || !opts->target.user) {
+    if (!opts || !opts->target.host || !opts->target.user || (opts->persistent && opts->reuse_vt)) {
         hb__pf_eng_free(pf_eng);
         return NULL;
     }
@@ -2322,6 +2335,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
         free(h);
         return NULL;
     }
+    for (i = 0; i < h->nhops; i++) h->hops[i].sock = -1;
     h->pf_eng = pf_eng;
     if (opts->mode == HB_SSH_MODE_FORWARD && !h->pf_eng)
         goto fail;
@@ -2331,12 +2345,13 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
     h->mode = opts->mode;
     h->term = xstrdup(opts->term ? opts->term : "xterm-256color");
     h->command = xstrdup(opts->command);
+    if(opts->persistent&&opts->mode==HB_SSH_MODE_SHELL){
+        h->persistent=hb__persist_new(opts->persistent);if(!h->persistent)goto fail;
+    }
     h->detect_os = opts->detect_os && opts->mode == HB_SSH_MODE_SHELL;
     h->command_hints = opts->command_hints && opts->mode == HB_SSH_MODE_SHELL;
     h->rows = rows;
     h->cols = cols;
-    for (i = 0; i < h->nhops; i++)
-        h->hops[i].sock = -1;
 
     /* 跳板（外→内）+ 目标 */
     for (i = 0; i < opts->njumps; i++) {
@@ -2385,19 +2400,24 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
 
     memset(&tr, 0, sizeof tr);
     tr.ctx = h;
+    tr.deferred_connected = h->persistent != NULL;
+    tr.metadata_completions = h->persistent != NULL;
+    if(h->persistent)tr.stop_persistent=hb__persist_stop;
     tr.fd = ssh_fd_op;
-    tr.read = ssh_read_op;
-    tr.write = ssh_write_op;
-    tr.resize = ssh_resize_op;
+    tr.read = hb__ssh_stream_read;
+    tr.write = h->persistent?hb__persist_write:hb__ssh_stream_write;
+    tr.resize = h->persistent?hb__persist_resize:ssh_resize_op;
     tr.poll_exit = ssh_poll_exit_op;
     tr.close = ssh_close_op;
     tr.destroy = ssh_destroy_op;
     /* tick 必须始终装上：keepalive 关时它也是挂起包排空/resize 补发
      * 的唯一驱动者（无事时返回 -1，不产生空转唤醒）。 */
-    tr.tick = ssh_tick_op;
+    tr.tick = hb__ssh_stream_tick;
     tr.exit_text = ssh_exit_text_op;
     tr.connect = ssh_connect_op;
-    if (h->mode == HB_SSH_MODE_SFTP)
+    if (h->persistent)
+        tr.run = hb__persist_run;
+    else if (h->mode == HB_SSH_MODE_SFTP)
         tr.run = hb__sftp_run;
     else if (h->mode == HB_SSH_MODE_FORWARD)
         tr.run = hb__pf_run;

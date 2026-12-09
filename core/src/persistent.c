@@ -16,7 +16,7 @@ static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0]<<24|(uint32_t)p[
 static uint64_t get64(const uint8_t *p) { return (uint64_t)get32(p)<<32|get32(p+4); }
 static void put32(uint8_t *p, uint32_t n) { p[0]=n>>24;p[1]=n>>16;p[2]=n>>8;p[3]=n; }
 static void put64(uint8_t *p, uint64_t n) { put32(p,(uint32_t)(n>>32));put32(p+4,(uint32_t)n); }
-static bool valid_type(char type) { return type && strchr("HOZRIANSXEQK",type) != NULL; }
+static bool valid_type(char type) { return type && strchr("HOZRIANSXEQKU",type) != NULL; }
 bool hb_persist_valid_id(const char *id)
 {
     size_t n=id?strlen(id):0;

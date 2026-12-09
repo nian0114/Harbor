@@ -314,7 +314,7 @@ final class SSHTab: TermTab, ConnDelegate {
             if offlineBuffer.entries.isEmpty { term?.offlineInput = nil }
             showRecoveryBanner(connected: true)
         }
-        if let window = (view.window ?? conn.window) as? MainWindow {
+        if conn.allowStartupSnippet,let window = (view.window ?? conn.window) as? MainWindow {
             startupSnippet.send(hostID: conn.hostId, session: session, in: Vault.shared.vault) { [weak self] id in
                 guard let self else { return }
                 window.sendSnippet(id: id, to: self)
@@ -459,7 +459,7 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     private func showRecoveryBanner(connected: Bool) {
         statusBar?.removeFromSuperview()
-        let banner = SSHRecoveryBanner()
+        let banner = SSHRecoveryBanner();banner.persistent=conn.persistentEnabled
         recoveryBanner = banner
         banner.onSend = { [weak self] in self?.sendBufferedInput() }
         banner.onDiscard = { [weak self] in
@@ -471,7 +471,7 @@ final class SSHTab: TermTab, ConnDelegate {
         banner.onRecoveryHelp = { [weak self] in
             guard let self, let window = self.view.window ?? self.conn.window else { return }
             let alert = NSAlert(); alert.messageText = L("SSH 会话模式与恢复")
-            alert.informativeText = L("标准 SSH（零部署）重连后会新建远端 Shell；保留的终端视图与滚动历史不代表原远端进程已恢复。断线期间的输入仅缓存在本机，重连后可确认发送或丢弃。\n\nHarbor 持久会话（over SSH · 开源组件）计划在 P2 / V1.1 提供。该模式需按主机显式启用开源、免 root 的远端组件，复用现有 SSH 通道，保持远端进程运行并在重连后恢复会话；组件不监听网络端口、不主动外联。")
+            alert.informativeText = L("标准 SSH 重连后新建远端 Shell，保留的终端历史不表示原进程恢复。Harbor 持久会话需在主机编辑页显式启用开源远端组件；断线后恢复原进程与输出，关闭标签仅脱离。两种模式都不会自动发送断线期间缓冲的输入。可从标签菜单管理持久会话、接管或终止远端会话。")
             alert.addButton(withTitle: L("完成"))
             DialogRegistry.shared.present(alert: alert, kind: "ssh-recovery-help", in: window) { _ in }
         }
@@ -487,7 +487,7 @@ final class SSHTab: TermTab, ConnDelegate {
         let identity = session.inputIdentity, context = session.inputContext(pane: wsLeafId), revision = offlineBuffer.revision
         guard context.allowed else { return }
         let alert = NSAlert(); alert.messageText = L("发送断线期间的输入？")
-        alert.informativeText = L("这些输入可能包含命令和回车，将仅发送到此标签的新 Shell。请确认当前远端程序和输入位置；不会发送到其他分屏。")
+        alert.informativeText = conn.persistentEnabled ? L("这些输入可能包含命令和回车，将仅发送到此标签已恢复的远端会话。请确认当前程序和输入位置。") : L("这些输入可能包含命令和回车，将仅发送到此标签的新 Shell。请确认当前远端程序和输入位置；不会发送到其他分屏。")
         alert.addButton(withTitle: L("发送")); alert.addButton(withTitle: L("取消"))
         DialogRegistry.shared.present(alert: alert, kind: "ssh-buffer", in: window, requiresExplicitAction: true) { [weak self, weak session] accept in
             guard accept, let self, self.recoveryConnected, let session, self.session === session, session.inputIdentity == identity,
@@ -579,6 +579,8 @@ final class SSHTab: TermTab, ConnDelegate {
         // 这里直接给 ConnCtl 暴露的 id。
         return conn.hostId
     }
+    func openPersistentSession() { PersistentSessionPanel.present(for:self,in:view.window ?? conn.window) }
+    func restartPersistentSession() { retry() }
     @objc private func retry() {
         if let onboarding {
             onboarding.startOver(); return
