@@ -92,6 +92,8 @@ final class ShareService {
         var tickWork: DispatchWorkItem?
         var pingTimer: Timer?
         var created = false
+        var guestTTL = 1800
+        var regenerating = false
         var active = false
         var stopping = false
         var parts: [UInt32: Part] = [:]
@@ -268,13 +270,14 @@ final class ShareService {
         }
         let c = OwnerCtx(id: uuid, title: title, host: host,
                          eng: eng, sess: sess, cb: cb)
+        c.guestTTL = min(86400,max(1,Int(Vault.shared.settingsInt("share_guest_ttl",1800))))
         owners[uuid] = c
         bySess[ObjectIdentifier(sess)] = uuid
 
         let meta = hb_share_owner_meta(eng, title, host, account.deviceName())
         let metaStr = meta.map { String(cString: $0) } ?? ""
         free(meta)
-        let body = "{\"share_id\":\"\(uuid)\",\"meta\":\"\(metaStr)\"}"
+        let body = "{\"share_id\":\"\(uuid)\",\"meta\":\"\(metaStr)\",\"guest_ttl\":\(c.guestTTL)}"
         postChanged(uuid)
         http("POST", "/v1/shares", body, auth: true) {
             [weak self, c] st, _ in
@@ -581,12 +584,19 @@ final class ShareService {
     }
 
     /// 重新生成配对码/link secret → POST /shares/{id}/guest（解锁 PAKE）。
-    func regen(_ id: String) {
-        guard let c = ownCtx(id), let eng = c.eng else { return }
-        hb_share_owner_regen_guest(eng)
-        http("POST", "/v1/shares/\(id)/guest", nil, auth: true, cb: nil)
-        ownerDrain(c); ownerEmit(c)
-        postChanged(id)
+    func guestTTL(_ id:String) -> Int { ownCtx(id)?.guestTTL ?? 1800 }
+    func regen(_ id: String, ttl:Int? = nil, completion:((String?) -> Void)? = nil) {
+        guard let c = ownCtx(id), let eng = c.eng, !c.regenerating else { completion?(L("共享已结束或正在更新配对码")); return }
+        c.regenerating = true
+        let lifetime = min(86400,max(1,ttl ?? c.guestTTL))
+        http("POST", "/v1/shares/\(id)/guest", "{\"guest_ttl\":\(lifetime)}", auth: true) { [weak self,weak c] status,_ in
+            guard let self,let c,!c.dead,c.eng == eng else { completion?(L("共享已结束")); return }
+            c.regenerating = false
+            guard status == 200 else { completion?(L("无法重新生成配对码，请重试")); return }
+            c.guestTTL = lifetime
+            hb_share_owner_regen_guest(eng)
+            self.ownerDrain(c); self.ownerEmit(c); self.postChanged(id); completion?(nil)
+        }
     }
 
     func kick(_ id: String, _ pid: UInt32) {
