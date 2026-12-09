@@ -13,7 +13,7 @@ func selectAllInNativeEditor(_ window: NSWindow?) -> Bool {
 }
 
 // ---------- AppDelegate + 菜单 ----------
-final class App: NSObject, NSApplicationDelegate {
+final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var win: MainWindow!
     private var sessionWindows: [MainWindow] = []
     private var performanceRun: PerformanceRun?
@@ -334,6 +334,14 @@ final class App: NSObject, NSApplicationDelegate {
     }
     @objc private func remoteCommand(_ item:NSMenuItem) {
         if let command = item.representedObject as? String { activeDesktop?.performRemoteCommand(command) }
+    }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(remoteCommand(_:)) else { return true }
+        guard let desktop = activeDesktop, let command = item.representedObject as? String else {
+            item.state = .off; return false
+        }
+        item.state = desktop.remoteCommandState(command)
+        return !desktop.dead
     }
     @objc func newTab() { commandWindow.newTabPage() }
     @objc func openPalette() { commandWindow.openPalette() }

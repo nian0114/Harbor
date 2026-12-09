@@ -5,6 +5,17 @@ import XCTest
 @testable import Harbor
 
 final class RemoteMenuTests: XCTestCase {
+    func testSystemMenuStateTracksTheActualRemoteCommandToggles() {
+        let tab = DesktopTab(hostId:UUID().uuidString,title:"System menu fixture")
+        defer { tab.kill() }
+        for command in ["readonly","fit","pass"] {
+            let original = tab.remoteCommandState(command)
+            tab.performRemoteCommand(command)
+            XCTAssertNotEqual(tab.remoteCommandState(command),original,command)
+            tab.performRemoteCommand(command)
+            XCTAssertEqual(tab.remoteCommandState(command),original,command)
+        }
+    }
     func testEachDropdownOnlyChangesItsOwnSettingAndUsesActualDepthStatus() {
         let tab = DesktopTab(hostId:UUID().uuidString,title:"Menu fixture")
         defer { tab.kill() }
