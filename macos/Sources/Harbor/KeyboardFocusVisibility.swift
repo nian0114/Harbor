@@ -8,9 +8,15 @@ enum KeyboardFocusVisibility {
     private static var monitor: Any?
     static func install() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
-            observe(event); return event
-        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { routeEvent($0) }
+    }
+    static func routeEvent(_ event: NSEvent, in owner: NSWindow? = nil) -> NSEvent? {
+        observe(event,in:owner)
+        // Native alerts and titled accessory sheets do not use our window
+        // subclasses. Handle their form fields through the same dispatcher.
+        if let window = owner ?? event.window ?? NSApp?.keyWindow,
+           FormKeyboardNavigation.handle(event,in:window) { return nil }
+        return event
     }
     static func isVisible(in window: NSWindow?) -> Bool {
         guard let window else { return false }

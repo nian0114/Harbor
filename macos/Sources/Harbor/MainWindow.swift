@@ -580,7 +580,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        KeyboardFocusVisibility.observe(event, in: self)
+        guard KeyboardFocusVisibility.routeEvent(event,in:self) != nil else { return }
         if event.type == .leftMouseDown {
             if hasWorkspaceDragFeedback { cancelDocking() }
             dockCancelled = false

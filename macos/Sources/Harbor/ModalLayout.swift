@@ -133,51 +133,8 @@ class ModalWindow: NSWindow {
         if event.type == .keyDown, modifiers == .command,
            ["a", "c", "x", "v"].contains(event.charactersIgnoringModifiers?.lowercased() ?? ""),
            performKeyEquivalent(with: event) { return }
-        if attachedSheet == nil, event.type == .keyDown, event.keyCode == 48,
-           modifiers.isEmpty || modifiers == .shift {
-            // Recalculate after dynamic fields have been hidden/reparented.
-            // NSTextView keeps Option-Tab available for literal indentation.
-            if moveFormFocus(backwards: modifiers == .shift) { return }
-        }
+        if FormKeyboardNavigation.handle(event,in:self) { return }
         super.sendEvent(event)
-    }
-
-    private func moveFormFocus(backwards: Bool) -> Bool {
-        guard let contentView else { return false }
-        contentView.layoutSubtreeIfNeeded()
-        func inputs(_ view: NSView) -> [NSView] {
-            guard !view.isHiddenOrHasHiddenAncestor else { return [] }
-            if let control = view as? NSControl {
-                guard control.isEnabled else { return [] }
-                // Wrapping labels can be selectable while refusing first responder.
-                // Including them makes Tab abandon the editor for the window.
-                if let field = control as? NSTextField {
-                    return field.acceptsFirstResponder && (field.isEditable || field.isSelectable) ? [field] : []
-                }
-                if control.acceptsFirstResponder { return [control] }
-            }
-            if let editor = view as? NSTextView {
-                return !editor.isFieldEditor && (editor.isEditable || editor.isSelectable) ? [editor] : []
-            }
-            return view.subviews.flatMap(inputs)
-        }
-        // Window coordinates always increase upwards, including flipped stacks.
-        let ordered = inputs(contentView).sorted {
-            let a = $0.convert($0.bounds, to: nil), b = $1.convert($1.bounds, to: nil)
-            if abs(a.midY-b.midY) > 8 { return a.midY > b.midY }
-            return a.minX < b.minX
-        }
-        guard !ordered.isEmpty else { return false }
-        let current = ordered.firstIndex { view in
-            view === firstResponder || (view as? NSControl)?.currentEditor() === firstResponder
-        }
-        let step = backwards ? -1 : 1
-        let index = current.map { ($0 + step + ordered.count) % ordered.count }
-            ?? (backwards ? ordered.count-1 : 0)
-        let next = ordered[index]
-        guard makeFirstResponder(next) else { return false }
-        next.scrollToVisible(next.bounds)
-        return true
     }
 
     /// Present the completed surface and its contents together. Hiding only the

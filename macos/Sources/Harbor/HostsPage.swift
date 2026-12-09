@@ -334,7 +334,7 @@ extension NSButton {
 }
 
 /// prototype .sortsel：白底描边下拉。
-final class SortSel: NSView {
+final class SortSel: NSView, FormKeyboardControl {
     var items: [String] = [] { didSet { refresh() } }
     var selected = 0 { didSet { refresh() } }
     var onPick: ((Int) -> Void)?
