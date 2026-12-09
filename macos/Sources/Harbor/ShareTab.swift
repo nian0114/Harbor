@@ -27,8 +27,7 @@ final class ShareTab: TermTab {
     private var endReasonLbl: NSTextField!
     private var endClose: HBtn?
     override var stateDefaultAction: NSButton? { ended ? endClose : nil }
-    private var termW: NSLayoutConstraint?
-    private var termH: NSLayoutConstraint?
+    private var viewport: ShareTerminalViewport?
     private var noticeTimer: Timer?
     private var lastNotice = Date.distantPast
     private var obs: [NSObjectProtocol] = []
@@ -64,16 +63,14 @@ final class ShareTab: TermTab {
         body.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(body)
         let term = TerminalView()
-        term.translatesAutoresizingMaskIntoConstraints = false
         term.extVt = ctx.vt
         term.onDeadInput = { [weak self] _ in
             self?.showNotice(L("只读模式，输入未生效"))
         }
-        body.addSubview(term)
+        let viewport = ShareTerminalViewport(terminal:term)
+        viewport.translatesAutoresizingMaskIntoConstraints = false
+        body.addSubview(viewport); self.viewport = viewport
         self.term = term
-        let tw = term.widthAnchor.constraint(equalToConstant: 640)
-        let th = term.heightAnchor.constraint(equalToConstant: 400)
-        termW = tw; termH = th
         NSLayoutConstraint.activate([
             banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -86,9 +83,10 @@ final class ShareTab: TermTab {
             body.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             body.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             body.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            term.centerXAnchor.constraint(equalTo: body.centerXAnchor),
-            term.centerYAnchor.constraint(equalTo: body.centerYAnchor),
-            tw, th,
+            viewport.leadingAnchor.constraint(equalTo:body.leadingAnchor),
+            viewport.trailingAnchor.constraint(equalTo:body.trailingAnchor),
+            viewport.topAnchor.constraint(equalTo:body.topAnchor),
+            viewport.bottomAnchor.constraint(equalTo:body.bottomAnchor),
         ])
 
         noticeHeight = noticeLbl.heightAnchor.constraint(equalToConstant: 0)
@@ -205,8 +203,7 @@ final class ShareTab: TermTab {
         hb_vt_size(v, &r, &c)
         let cs = term.cellSizePx()
         if cs.width > 0 && cs.height > 0 {
-            termW?.constant = CGFloat(c) * cs.width + 32
-            termH?.constant = CGFloat(r) * cs.height + 28
+            viewport?.terminalSize = NSSize(width:CGFloat(c)*cs.width+32,height:CGFloat(r)*cs.height+28)
         }
     }
 
@@ -270,5 +267,28 @@ final class ShareTab: TermTab {
             ShareService.shared.releasePeer(c)
         }
         super.kill()
+    }
+}
+
+/// Keep the owner's grid intact and expose every cell in a smaller window.
+final class ShareTerminalViewport:NSScrollView {
+    let terminal:TerminalView
+    var terminalSize = NSSize(width:640,height:400) { didSet { needsLayout = true } }
+    var isClipped:Bool { terminalSize.width > contentSize.width || terminalSize.height > contentSize.height }
+    init(terminal:TerminalView) {
+        self.terminal = terminal
+        super.init(frame:.zero)
+        drawsBackground = false; hasHorizontalScroller = true; hasVerticalScroller = true
+        autohidesScrollers = true
+        documentView = FlippedView(); documentView?.addSubview(terminal)
+        setAccessibilityIdentifier("share-terminal-viewport")
+    }
+    required init?(coder:NSCoder) { nil }
+    override func layout() {
+        super.layout()
+        let size = NSSize(width:max(contentSize.width,terminalSize.width),height:max(contentSize.height,terminalSize.height))
+        documentView?.setFrameSize(size)
+        terminal.frame = NSRect(x:(size.width-terminalSize.width)/2,y:(size.height-terminalSize.height)/2,
+            width:terminalSize.width,height:terminalSize.height)
     }
 }
