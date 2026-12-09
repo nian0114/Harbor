@@ -42,7 +42,7 @@ enum HostDetailPresentation {
             guard let object=objects?[index],hb_obj_get_str(object,"host").str==host.address,
                   hb_obj_get_int(object,"port",22)==Int64(host.port) else { return nil }
             let fingerprint=hb_obj_get_str(object,"fingerprint").str
-            return fingerprint.isEmpty ? nil : hb_obj_get_str(object,"keytype").str+" "+fingerprint
+            return fingerprint.isEmpty ? nil : KeyStorage.kind(of: object)+" "+fingerprint
         }.sorted()
     }
     static func syncText(_ service: SyncService) -> String {
