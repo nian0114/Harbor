@@ -50,9 +50,8 @@ for k in CFBundleShortVersionString CFBundleVersion \
 done
 echo "guard: plist complete"
 
-# 4. ad-hoc 重签（deep，无 hardened runtime）+ 严格验证
-codesign --force --deep -s - "$APP"
-codesign --verify --deep --strict "$APP"
+# 4. ad-hoc 重签（保留应用标识）+ 严格验证
+bash "$SRC/scripts/sign-macos-app.sh" "$APP"
 echo "guard: codesign verify ok"
 
 # 5. DMG（UDZO，/Applications 链接）

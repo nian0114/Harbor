@@ -272,6 +272,6 @@ OSC133 补证包含同批输出：Core 已按标记边界修复 raw/VT 顺序，
 
 `SM-79` 另登记为 macOS 恢复码弹窗的等价状态（1400×900），原型仍为 Android 参考。通过已有 DEBUG 随机 BIP39 夹具和命名剪贴板验证真实 24 词复制、可见结果、无额外按钮倒计时和三词确认；不伪造已登录账号，命令日志继续脱敏恢复词。`SM-103/129` 缺账号/共享测试服务时保持 blocked。共享链接的 1500ms 和写入失败用实际生产组件的隔离原生测试图补证；图中明确标注非在线共享，不替代 SM-129，也不声称注入的写入拒绝是真实系统授权失败。
 
-macOS `.app` 必须在替换可执行文件、更新资源后重新整体签名，不能只保留链接器给单个 Mach-O 的临时签名。官方 `scripts/build-macos-app.sh` 已包含该步骤；手动维护调试包时执行 `codesign --force --sign - <Harbor.app>`，再用 `codesign --verify --deep --strict <Harbor.app>` 验证。截图驱动启动前校验整包签名；签名无效时不会启动并误报通知授权等待。
+macOS `.app` 必须在替换可执行文件、更新资源后重新整体签名，不能只保留链接器给单个 Mach-O 的临时签名。官方 `scripts/build-macos-app.sh` 已包含该步骤；手动维护调试包时执行 `bash scripts/sign-macos-app.sh <Harbor.app>`，由该入口带入 Harbor 应用标识并执行整包严格验证。不带 entitlements 的手动重签会移除 Secure Enclave 所需的应用标识。截图驱动启动前校验整包签名；签名无效时不会启动并误报通知授权等待。
 
 `SM-134` 的桌面运行器使用已有 Terminal 录屏许可，按实际 Harbor 与 Notification Center 窗口 ID 截取。`notification-windows.swift` 只查询指定主窗口和系统通知中心的窗口元数据，不操作鼠标或读取其他应用窗口内容。横幅必须实际出现、能够唯一识别且完整位于主窗口截取区域内；桌面小组件、整屏透明系统层和区域外横幅均不会被当作通过，也不会移位拼入主图。诊断保存到 `SM-134-system-windows.json`。系统已授权、已接受通知请求，仍不代表屏幕上出现了横幅；未能确认时保持 blocked，不能用应用内卡片替代。

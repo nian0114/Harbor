@@ -85,8 +85,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# 4. ad-hoc 签名
-codesign --force --sign - "$APP" >/dev/null 2>&1 || \
-    codesign --force --sign - "$APP"
+# 4. ad-hoc 签名（保留 Secure Enclave 所需的应用标识）
+bash "$SRC/scripts/sign-macos-app.sh" "$APP"
 echo "built: $BIN"
 echo "app:   $APP"
