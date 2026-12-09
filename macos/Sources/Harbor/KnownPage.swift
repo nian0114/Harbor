@@ -272,7 +272,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         row(L("主机"), value: text(host, bold: true))
         let port = hb_obj_get_int(object, "port", 22)
-        if port != 22 { row(L("端口"), value: text(String(port))) }
+        if port > 0 && port != 22 { row(L("端口"), value: text(String(port))) }
         let fingerprint = text(fp, mono: true)
         fingerprint.isSelectable = true; fingerprint.setAccessibilityIdentifier("known-detail-fingerprint")
         row(L("指纹 (SHA256)"), value: fingerprint)

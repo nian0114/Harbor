@@ -45,6 +45,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let trustDesc = NSTextField(wrappingLabelWithString:"")
     private let trustConfirmation = NSTextField(wrappingLabelWithString:"")
     private let fingerprintBox = NSView()
+    private let randomart = NSTextField(labelWithString:"")
     private(set) var authAttempt = 0
     private var passwordAnswers = 0
     private var hadTofu = false, authenticatedStage = false, changedKey = false
@@ -139,6 +140,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         fingerprintBox.layer?.hbBg = "subtle"
         fingerprintBox.layer?.borderWidth = 1; fingerprintBox.layer?.hbBorder = "line"
         fingerprintBox.addSubview(trustText)
+        randomart.font = .monospacedSystemFont(ofSize:10,weight:.regular); randomart.hbText = "text2"
+        randomart.isSelectable = true; randomart.setAccessibilityIdentifier("ssh-onboarding-randomart")
+        fingerprintBox.addSubview(randomart)
         [trustTitle,trustDesc,fingerprintBox,trustConfirmation].forEach { trustBox.addSubview($0) }
         errorLabel.font = .systemFont(ofSize:13.5,weight:.semibold); errorLabel.hbText = "pillErrFg"
         detailsLabel.font = .systemFont(ofSize:11); detailsLabel.hbText = "text3"; detailsLabel.isSelectable = true
@@ -401,6 +405,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         trustDesc.attributedStringValue = NSAttributedString(string:description,attributes:[
             .font:NSFont.systemFont(ofSize:12.5), .foregroundColor:Theme.dyn("text2"), .paragraphStyle:paragraph])
         trustText.stringValue = challenge.fingerprint.split(separator:" ").last.map(String.init) ?? challenge.fingerprint
+        randomart.stringValue = challenge.randomart; randomart.isHidden = challenge.randomart.isEmpty
         trustButton.fire = { [weak self] in self?.answerTrust(.save) }
         trustOnce.fire = { [weak self] in self?.answerTrust(.once) }
         refresh(); focusInitial(); animateBody()
@@ -623,7 +628,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         for field in [passwordBox,keyBox] where !field.isHidden { field.frame = NSRect(x:0,y:bottom+22,width:column,height:42); bottom = field.frame.maxY }
         if !trustBox.isHidden {
             let descHeight = textHeight(trustDesc,width:column)
-            let fpHeight = textHeight(trustText,width:column-22)
+            let artHeight: CGFloat = randomart.isHidden ? 0 : ceil(randomart.intrinsicContentSize.height)+8
+            let fpTextHeight = textHeight(trustText,width:column-22)
+            let fpHeight = fpTextHeight+artHeight
             let titleHeight = ceil(trustTitle.intrinsicContentSize.height)
             let confirmationHeight = trustConfirmation.isHidden ? 0 : textHeight(trustConfirmation,width:column)
             let fingerprintY = trustConfirmation.isHidden ? 0 : confirmationHeight+9
@@ -632,7 +639,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             trustTitle.frame = trustTitle.frame(forAlignmentRect:NSRect(x:0,y:height-titleHeight,width:column,height:titleHeight))
             trustDesc.frame = trustDesc.frame(forAlignmentRect:NSRect(x:0,y:fingerprintY+fpHeight+24,width:column,height:descHeight))
             fingerprintBox.frame = NSRect(x:0,y:fingerprintY,width:column,height:fpHeight+16)
-            trustText.frame = trustText.frame(forAlignmentRect:NSRect(x:11,y:8,width:column-22,height:fpHeight))
+            trustText.frame = trustText.frame(forAlignmentRect:NSRect(x:11,y:8+artHeight,width:column-22,height:fpTextHeight))
+            randomart.frame = NSRect(x:11,y:8,width:column-22,height:max(0,artHeight-8))
             trustConfirmation.frame = trustConfirmation.frame(forAlignmentRect:NSRect(x:0,y:0,width:column,height:confirmationHeight))
             bottom = trustBox.frame.maxY
         }
