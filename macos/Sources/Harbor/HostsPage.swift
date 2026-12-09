@@ -1060,7 +1060,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         guard table.tableColumns.count==6 else { return }
         listScroll.tile()
         let width=max(0,listScroll.contentView.bounds.width)
-        let name=width*0.34,action=min(86,width-name)
+        let name=width*0.34,action=min(160,width-name)
         let middle=max(0,(width-name-action)/4)
         for (column,size) in zip(table.tableColumns,[name,middle,middle,middle,middle,action]) where abs(column.width-size)>0.01 { column.width=size }
         let headerHeight = TableHeaderTypography.height(for: table, border: 1)
@@ -1453,17 +1453,26 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         case "port":return HostListCell(text: host.port>0 ? String(host.port) : "—",mono: true)
         case "proto":return HostListCell(text: host.proto.uppercased())
         case "group":
-            let cell=HostListCell(text: "")
-            let tag=hbTagLabel(host.group.isEmpty ? "—" : host.group,inline:true)
-            tag.frame.origin=NSPoint(x: 14,y: (table.rowHeight-tag.frame.height)/2)
-            cell.addSubview(tag);return cell
+            let text = ([host.group].filter { !$0.isEmpty } + host.tags).joined(separator:" · ")
+            return HostListCell(text:text.isEmpty ? "—" : text,dim:text.isEmpty)
         default:
             let cell=NSView()
             let button=HBtn(L("连接"),sm: true)
             button.minimumContentHeight=17
             button.usesMeasuredContent=true
             button.frame=NSRect(origin: NSPoint(x: 14,y: (table.rowHeight-button.paddedContentSize.height)/2),size: button.paddedContentSize)
-            button.onTap={ [weak self] in self?.connectBrowserHost(host) };cell.addSubview(button);return cell
+            button.onTap={ [weak self] in self?.connectBrowserHost(host) };cell.addSubview(button)
+            var x = button.frame.maxX+4
+            let actions: [(String,String,() -> Void)] = [("edit",L("编辑"),{ [weak self] in self?.editHost(host) }),
+                ("trash",L("删除"),{ [weak self] in self?.deleteHost(host) })]
+            for (icon,title,action) in actions {
+                let actionButton = VIconBtn(icon:icon,kind:icon == "trash" ? .del : .plain,role:.table)
+                actionButton.toolTip = title; actionButton.setAccessibilityLabel(title)
+                actionButton.setAccessibilityIdentifier("host-"+icon+"-"+host.id)
+                actionButton.frame = NSRect(x:x,y:(table.rowHeight-26)/2,width:26,height:26)
+                actionButton.onTap = action; cell.addSubview(actionButton); x += 30
+            }
+            return cell
         }
     }
 
@@ -1622,6 +1631,7 @@ final class HostCard: NSView {
     var onOpen: ((HostRec) -> Void)?
     private let tile = PassView()
     private let tileImg = NSImageView()
+    private let colorDot = HostColorDot()
     private let nameL = InheritingTextField(labelWithString: "")
     private let subL = NSTextField(labelWithString: "")
     private var tags: [NSTextField] = []
@@ -1654,6 +1664,7 @@ final class HostCard: NSView {
         tile.layer?.cornerRadius = 10
         tileImg.frame = NSRect(x: 9, y: 9, width: 20, height: 20)
         tile.addSubview(tileImg)
+        colorDot.frame = NSRect(x:30,y:30,width:8,height:8); tile.addSubview(colorDot)
         addSubview(tile)
         nameL.font = .systemFont(ofSize: 13.5, weight: .semibold)
         nameL.hbText = "inherit"
@@ -1709,12 +1720,20 @@ final class HostCard: NSView {
         vUpdateSurfaceShadow(self,radius: 10)
     }
     private func layoutTags() {
-        let total=tags.reduce(CGFloat(0)) { $0+$1.frame.width+7 }
+        var total: CGFloat = 0
+        for tag in tags {
+            let remaining = subL.frame.width*0.55-total-7
+            tag.isHidden = remaining < 24
+            if !tag.isHidden {
+                tag.frame.size.width = min(tag.intrinsicContentSize.width,remaining)
+                total += tag.frame.width+7
+            }
+        }
         nameL.frame.size.width=max(0,subL.frame.width-total)
         let measured=(nameL.stringValue as NSString).size(withAttributes: [.font:nameL.font!]).width
         var x=nameL.frame.minX+min(ceil(measured),nameL.frame.width)+7
-        for tag in tags {
-            tag.isHidden=false;tag.frame.origin=NSPoint(x: x,y: nameL.frame.midY-tag.frame.height/2)
+        for tag in tags where !tag.isHidden {
+            tag.frame.origin=NSPoint(x: x,y: nameL.frame.midY-tag.frame.height/2)
             x+=tag.frame.width+7
         }
     }
@@ -1811,6 +1830,7 @@ final class HostCard: NSView {
         go.setAccessibilityLabel(String(format: L("连接到 %@"), h.label))
         let t = osTile(h.os)
         tile.layer?.backgroundColor = t.bg.color.cgColor
+        colorDot.apply(h.color)
         tileImg.image = hbIcon(t.icon, size: 20, tint: .white)
         toolTip=L("单击查看详情 · 双击连接")
         nameL.stringValue = h.label
@@ -1826,6 +1846,10 @@ final class HostCard: NSView {
         subL.setAccessibilityIdentifier("host-subtitle-" + h.id)
         tags.forEach { $0.removeFromSuperview() }
         tags = []
+        for text in ([h.group].filter { !$0.isEmpty } + h.tags) {
+            let tag = hbTagLabel(text); addSubview(tag); tags.append(tag)
+        }
+        toolTip = ([L("单击查看详情 · 双击连接")] + [h.group].filter { !$0.isEmpty } + h.tags).joined(separator:" · ")
         if !h.via.isEmpty || h.tunnel == "ssh" {
             let tg = hbTagLabel(L("SSH 隧道"), green: true)
             addSubview(tg); tags.append(tg)
