@@ -1443,7 +1443,7 @@ hb_input_snapshot hb_session_input_state(hb_session *s)
     shell = s->input_shell;
     reply_kind = s->reply_kind;
     local = s->tr.fd == pty_fd_op;
-    run = s->tr.run != NULL;
+    run = s->tr.run != NULL && !s->tr.metadata_completions;
     state = ended ? HB_INPUT_ENDED : !connected || run ? HB_INPUT_CONNECTING : HB_INPUT_UNKNOWN;
     if (!ended && connected && !run) {
         bool secret = reply_kind == HB__REPLY_PROMPT, alternate = false;

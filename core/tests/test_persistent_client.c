@@ -88,6 +88,7 @@ int main(void)
     signal(SIGPIPE,SIG_IGN);hb_core_init();libssh2_init(0);
     strcpy(runtime,"/tmp/hbpt-client-XXXXXX");CHECK(mkdtemp(runtime)!=NULL);
     hb_session *s=new_session(true);CHECK(s!=NULL);events first={0};CHECK(wait_count(s,&first,&first.connected,1));
+    CHECK(hb_session_input_state(s).state!=HB_INPUT_CONNECTING);CHECK(hb_session_input_state(s).state!=HB_INPUT_ENDED);
     send_input(s,"printf '\\033[?1049h\\033[2JBEFORE\\033[?1049l\\033[?1003h\\033[?2004h\\033[?1h\\033]52;c;c2VjcmV0\\007\\007'; sleep 0.4; printf '\\033]133;C\\007'; sleep 0.25; printf '\\033]133;D;3\\007OFFLINE-FINAL\\n'; exit 7\n");
     usleep(150000);hb_session_close(s);hb_session_free(s);usleep(1000000);
     s=new_session(false);events second={0};hb_watch_cfg cfg;hb_watch_cfg_defaults(&cfg);cfg.min_duration_ms=0;hb_session_set_watch(s,&cfg);
