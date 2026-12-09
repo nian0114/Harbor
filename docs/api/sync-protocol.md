@@ -195,6 +195,7 @@ macOS 的同步与共享 HTTP/WSS 客户端最低使用 TLS 1.3；HTTP/WS 仅允
 - `POST /devices/{id}/revoke` `{wipe: bool}` → `{}`。被吊销设备之后的任何请求得到
   `device_revoked`（含 wipe 标记），WebSocket 立即收到 `revoked`。
 - 已启用 TOTP 时，再次 `/totp/setup` 返回 `409 totp_enabled`，必须先验证并关闭旧认证器。
+- `GET /totp/status`（Bearer 认证）→ `{totp_enabled: bool}`。只读取当前服务端状态，不生成/轮换密钥，不返回密钥或二维码 URI；原生客户端恢复登录态后可据此管理两步验证，无需再次登录。失败或旧服务端不支持时保留“状态待确认”，不得将未知状态当作未启用。
 - `POST /totp/setup` → `{secret, uri}`（base32 密钥，`otpauth://totp/Harbor:<email>?secret=…&issuer=Harbor`）；
   `POST /totp/enable` `{code}`；`POST /totp/disable` `{code}`。TOTP 为 RFC 6238
   （SHA1、6 位、30 s、容忍 ±1 步）。

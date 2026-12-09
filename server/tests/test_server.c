@@ -693,8 +693,16 @@ static void t_totp(void)
                          59 / 30),
                  287082);
     CHECK(do_register(&a, "totp@x.y", 0x51));
+    Resp r = get("/v1/totp/status", NULL);
+    CHECK_EQ_INT(r.status, 401);
+    resp_free(&r);
+    r = get("/v1/totp/status", a.token);
+    CHECK_EQ_INT(r.status, 200);
+    CHECK(!json_object_get_boolean_member(r.obj, "totp_enabled"));
+    CHECK(jstr(r.obj, "secret") == NULL && jstr(r.obj, "uri") == NULL);
+    resp_free(&r);
     /* setup */
-    Resp r = post("/v1/totp/setup", "{}", a.token);
+    r = post("/v1/totp/setup", "{}", a.token);
     CHECK_EQ_INT(r.status, 200);
     const char *sec32 = jstr(r.obj, "secret");
     const char *uri = jstr(r.obj, "uri");
@@ -715,6 +723,11 @@ static void t_totp(void)
         g_free(bd);
     }
     CHECK_EQ_INT(r.status, 200);
+    resp_free(&r);
+    r = get("/v1/totp/status", a.token);
+    CHECK_EQ_INT(r.status, 200);
+    CHECK(json_object_get_boolean_member(r.obj, "totp_enabled"));
+    CHECK(jstr(r.obj, "secret") == NULL);
     resp_free(&r);
     r = post("/v1/totp/setup", "{}", a.token);
     CHECK_EQ_INT(r.status, 409);

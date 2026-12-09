@@ -1224,6 +1224,15 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
     HbAcct *a = NULL;
     JsonObject *o;
     (void)query;
+    if (!strcmp(path, "/v1/totp/status") &&
+        !strcmp(soup_server_message_get_method(msg), SOUP_METHOD_GET)) {
+        if (!hb_auth_check(srv, msg, &acct, &dev)) return;
+        if (hbd_acct_by_id(srv->db, acct, &a) != 0) { db_error(msg); return; }
+        hbu_respond_json(msg, 200, a->totp_enabled
+                         ? "{\"totp_enabled\":true}" : "{\"totp_enabled\":false}");
+        hbd_acct_free(a);
+        return;
+    }
     if (strcmp(soup_server_message_get_method(msg), SOUP_METHOD_POST)) {
         soup_server_message_set_status(msg, SOUP_STATUS_METHOD_NOT_ALLOWED,
                                        NULL);

@@ -789,7 +789,11 @@ final class AccountPage: NSView {
     // ---- TOTP ----
     @objc func openTotp() {
         guard svc.totpStatus != nil else {
-            toast(L("请重新登录以确认两步验证状态，再管理两步验证。"))
+            svc.refreshTotpStatus { [weak self] result in
+                guard let self else { return }
+                if result.ok { self.openTotp() }
+                else { self.toast(result.message ?? L("服务器错误")) }
+            }
             return
         }
         if svc.totpEnabled {
