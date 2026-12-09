@@ -113,3 +113,37 @@ Verification for this completion pass:
   SFTP drag into Finder, live relay expiry/regeneration and visible multiwindow
   sleep/notification delivery still require integration acceptance. No temporary
   test scripts, Vault fixtures, logs or screenshots were committed.
+
+## Tab detachment and window transfers on 2026-12-09
+
+Closable top tabs can be released outside the source window to create a session
+window, or dropped at an insertion marker in another window's tab bar. The
+handoff moves the original tab, Workspace, panes, sessions, VT and view objects;
+it rebinds New Tab actions, SSH prompt ownership and popped-out desktop owners.
+Each window keeps its own pinned Vault/SFTP pages. Captured pointer events must
+still belong to the original cell and source window; destinations are resolved
+in screen coordinates and checked against window stacking and control coverage.
+The nonactivating preview, insertion marker and source opacity are cancelled on
+Escape or invalidation. Titlebar whitespace retains normal window dragging.
+FR-03 and the general window-drag contract now specify this behavior separately
+from the existing same-window merge and duplicate-to-new-window commands.
+
+Validation:
+
+- **25 focused Swift tests passed**: seven tab-strip geometry cases and 18
+  app/view cases covering live-session/VT/view identity and output retention,
+  Workspace model/focus, source selection, destination ordering, invalid/pinned
+  sources, screen placement, source opacity, existing merge/detach and pane
+  gesture behavior.
+- Four new full-controller tests compile, covering actual view handoff and
+  return, transferred New Tab callbacks, per-leaf window hooks, background
+  selection and rejected pinned/same-window moves. Their isolated `.app` host
+  still aborts with SIGABRT at the first controller test in this environment;
+  these are **not** counted as passing interactive acceptance.
+- The app builds, all 1,391 Swift translation keys have English catalog entries,
+  and `git diff --check` passes. The local debug app at
+  `.cache/macos-build/Harbor.app` contains the refreshed executable and strings;
+  `codesign --verify --deep --strict` passes with the existing valid ICNS.
+- Visible drag-out/cross-window drops, overlapping windows, Escape and
+  multi-monitor placement still need desktop acceptance. Temporary test hosts,
+  data directories, scripts and logs are not committed.

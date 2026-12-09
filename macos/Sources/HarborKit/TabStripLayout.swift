@@ -3,6 +3,7 @@ import Foundation
 /// Geometry shared by painting, hit testing and selected-tab reveal. Pinned
 /// tabs and controls stay fixed; only session tabs move through the viewport.
 public struct TabStripLayout {
+    public let bounds: CGRect
     public let rects: [CGRect]
     public let viewport, plus: CGRect
     public let overflow: CGRect?
@@ -13,6 +14,7 @@ public struct TabStripLayout {
                 offset: CGFloat, compress: Bool = true) {
         let gap: CGFloat = 6, control: CGFloat = 30
         let width = max(0, width)
+        bounds = CGRect(x:0,y:0,width:width,height:max(0,height))
         let count = idealWidths.count
         let pinned = min(count, max(0, pinnedCount))
         self.pinnedCount = pinned
@@ -66,5 +68,19 @@ public struct TabStripLayout {
         guard rects.indices.contains(index) else { return false }
         return index < pinnedCount || (rects[index].minX >= viewport.minX - 0.5
                                       && rects[index].maxX <= viewport.maxX + 0.5)
+    }
+    /// Cross-window drops insert a whole tab; pinned pages and toolbar buttons
+    /// cannot become insertion targets. Trailing titlebar space appends.
+    public func insertionIndex(at point:CGPoint) -> Int? {
+        guard bounds.contains(point),point.x >= viewport.minX,!plus.contains(point),
+              overflow?.contains(point) != true else { return nil }
+        let visible = rects.indices.filter { $0 >= pinnedCount && rects[$0].intersects(viewport) }
+        for index in visible where point.x < rects[index].midX { return index }
+        return visible.last.map { $0+1 } ?? pinnedCount
+    }
+    public func insertionX(at index:Int) -> CGFloat {
+        let index = min(rects.count,max(pinnedCount,index))
+        let x = index < rects.count ? rects[index].minX-3 : (rects.last?.maxX ?? viewport.minX)+3
+        return min(max(viewport.minX,x),max(viewport.minX,viewport.maxX))
     }
 }

@@ -6,6 +6,7 @@ import HarborKit
 /// All valid SSH targets share the inline handshake flow and stable stepper.
 /// Real session events drive trust, authentication, retries and the VT handoff.
 final class SSHTab: TermTab, ConnDelegate {
+    override func didMove(to window:MainWindow) { conn.window = window }
     override var sessionListState: SessionListState {
         if conn.reconnectPending { return .reconnecting }
         if failed { return .failed }

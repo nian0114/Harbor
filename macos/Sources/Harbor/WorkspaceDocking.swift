@@ -33,6 +33,12 @@ extension MainWindow {
         (strip.superview as? WindowChromeBar)?.setPaneDropActive(false)
         strip.cancelDragTracking();dockPreview.removeFromSuperview()
     }
+    /// Switching to a window drop clears local merge guides without cancelling
+    /// the original tab cell's captured mouse sequence.
+    func clearTabDockPresentation() {
+        strip.setTerminalMergeTarget(nil)
+        tabDragGhost.removeFromSuperview(); dockPreview.removeFromSuperview()
+    }
 
     func dragPane(from workspace:Workspace,id:UUID,event:NSEvent,ended:Bool) {
         let chrome = strip.superview as? WindowChromeBar

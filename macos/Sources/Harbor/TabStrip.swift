@@ -30,6 +30,11 @@ final class TabStrip: NSView {
     private var dragged = false
     private var dragPointCovered = false
     private weak var dragTab:TermTab?,dragCell:TabCell?,dragWindow:NSWindow?
+    private var windowDrag:TabWindowDrag?
+    var hasWindowTabDrag:Bool { windowDrag?.isExternal == true }
+    var isTrackingTabDrag:Bool { dragID != nil }
+    private var windowInsertion:Int?
+    private let insertionMarker = PassView()
     private struct ClosePress {
         weak var cell:TabCell?
         weak var tab:TermTab?
@@ -72,9 +77,17 @@ final class TabStrip: NSView {
         }
         guard let id = terminalDragSource else { return }
         if !tabs.contains(where:{ $0.id == id }) { cancelDrag();return }
-        if let window = window as? MainWindow,!window.canDragTerminalTab(id) { window.cancelDocking() }
+        if let window = window as? MainWindow,!window.canDragTerminalTab(id),!hasWindowTabDrag {
+            if windowDrag != nil { window.clearTabDockPresentation();setTerminalDragSource(nil);window.workspaceDragCursor.clear() }
+            else { window.cancelDocking() }
+        }
     }
     func cancelDragTracking() {
+        if let windowDrag {
+            self.windowDrag = nil; windowDrag.cancel()
+            (window as? MainWindow)?.clearTabDockPresentation()
+            (window as? MainWindow)?.workspaceDragCursor.clear()
+        }
         closePress=nil;dragID=nil;dragStart=nil;dragged=false;dragPointCovered=false;dragTab=nil;dragCell=nil;dragWindow=nil
         setTerminalMergeTarget(nil);setTerminalDragSource(nil)
     }
@@ -169,6 +182,8 @@ final class TabStrip: NSView {
         newButton.contentTintColor = Theme.dyn("titlebarText"); newButton.imagePosition = .noImage
         newButton.highlightsForegroundOnHover = true
         overflowButton.isHidden = true
+        insertionMarker.wantsLayer = true; insertionMarker.layer?.hbBg = "blue"; insertionMarker.layer?.cornerRadius = 1.5
+        insertionMarker.isHidden = true; insertionMarker.setAccessibilityElement(false); addSubview(insertionMarker)
         observer = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, note.object as? NSWindow === self.window else { return }
             self.cells.values.forEach { $0.refreshActions() }
@@ -235,6 +250,9 @@ final class TabStrip: NSView {
             }
         }
         overflowButton.frame = g.overflow ?? .zero; overflowButton.isHidden = g.overflow == nil
+        if let windowInsertion {
+            insertionMarker.frame = NSRect(x:g.insertionX(at:windowInsertion)-1.5,y:(bounds.height-28)/2,width:3,height:28)
+        }
         sharingDots = cells.compactMapValues { $0.sharingDot }
         previousIDs = ids; animateLayout = false
         refreshCloseHover()
@@ -415,6 +433,10 @@ final class TabStrip: NSView {
         guard event.type == .leftMouseDragged,let from=dragIndex(for:event) else { cancelDrag();return }
         if let start=dragStart, hypot(event.locationInWindow.x-start.x,event.locationInWindow.y-start.y) < 10, !dragged { return }
         dragged=true
+        if let main = window as? MainWindow {
+            if windowDrag == nil { windowDrag = TabWindowDrag(source:main,tab:tabs[from]) }
+            if windowDrag?.update(with:event) == true { return }
+        }
         dragPointCovered = (window as? MainWindow)?.isDockPointCovered(event.locationInWindow) == true
         if (window as? MainWindow)?.dragTerminalTab(id,event:event,ended:false) == true { return }
         if dragPointCovered { return }
@@ -440,6 +462,7 @@ final class TabStrip: NSView {
     private func finishDrag(with event:NSEvent) {
         guard dragID != nil else { return }
         guard event.type == .leftMouseUp,dragIndex(for:event) != nil else { cancelDrag();return }
+        if dragged,windowDrag?.finish(with:event) == true { cancelDragTracking();return }
         if dragged && (dragPointCovered || (window as? MainWindow)?.isDockPointCovered(event.locationInWindow) == true) {
             cancelDrag();return
         }
@@ -449,7 +472,17 @@ final class TabStrip: NSView {
             }
             else { select(id) }
         }
-        dragID=nil;dragStart=nil;dragged=false;dragPointCovered=false;dragTab=nil;dragCell=nil;dragWindow=nil
+        cancelDragTracking()
+    }
+    func windowInsertionIndex(at windowPoint:NSPoint) -> Int? {
+        guard let window = window as? MainWindow,window.isVisible,!window.isMiniaturized,window.attachedSheet == nil,
+              !isHiddenOrHasHiddenAncestor,!window.isDockPointCovered(windowPoint) else { return nil }
+        if let control = WindowOverlay.hit(in:window,at:windowPoint) as? NSControl, !(control is TabCell) { return nil }
+        return geometry.insertionIndex(at:convert(windowPoint,from:nil))
+    }
+    func showWindowInsertion(_ index:Int?) {
+        windowInsertion = index; insertionMarker.isHidden = index == nil
+        needsLayout = true
     }
     func tabAt(_ windowPoint:NSPoint) -> TermTab? {
         guard let window,window.attachedSheet == nil,!isHiddenOrHasHiddenAncestor,

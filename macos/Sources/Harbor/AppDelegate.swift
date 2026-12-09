@@ -19,9 +19,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var performanceRun: PerformanceRun?
     var mainWindows: [MainWindow] { ([win].compactMap { $0 }) + sessionWindows }
     private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? win }
-    func newSessionWindow() -> MainWindow {
+    func newSessionWindow(at screenPoint:NSPoint? = nil) -> MainWindow {
         let window = MainWindow(startServices:false)
         window.setContentSize(NSSize(width:1180,height:780)); window.center()
+        if let screenPoint,let screen = NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) {
+            window.setFrame(TabWindowDrag.newWindowFrame(at:screenPoint,size:window.frame.size,visibleFrame:screen.visibleFrame),display:false)
+        }
         sessionWindows.append(window)
         NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main) { [weak self,weak window] _ in
             self?.sessionWindows.removeAll { $0 === window }
