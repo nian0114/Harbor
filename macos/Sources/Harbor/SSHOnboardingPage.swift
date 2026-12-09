@@ -46,6 +46,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     private let trustConfirmation = NSTextField(wrappingLabelWithString:"")
     private let fingerprintBox = NSView()
     private let randomart = NSTextField(labelWithString:"")
+    private let rememberPassphrase = NSButton(checkboxWithTitle:L("记住（加密）"),target:nil,action:nil)
+    private var savePassphrase: ((String) -> Bool)?
     private(set) var authAttempt = 0
     private var passwordAnswers = 0
     private var hadTofu = false, authenticatedStage = false, changedKey = false
@@ -94,7 +96,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         drawsBackground = false; hasVerticalScroller = true; autohidesScrollers = true
         content.wantsLayer = true; content.layer?.hbBg = "content"; documentView = content
         [header,progress,body,detailsButton,detailsLabel,logBox,splitMenu].forEach { content.addSubview($0) }
-        [userBox,segments,passwordBox,keyBox,actions,trustBox,errorLabel].forEach { body.addSubview($0) }
+        [userBox,segments,passwordBox,keyBox,actions,trustBox,errorLabel,rememberPassphrase].forEach { body.addSubview($0) }
+        rememberPassphrase.setAccessibilityIdentifier("ssh-onboarding-remember-passphrase")
+        rememberPassphrase.font = .systemFont(ofSize:12); rememberPassphrase.hbContentTint = "text"
         body.setAccessibilityIdentifier("ssh-onboarding-body")
         header.setAccessibilityIdentifier("ssh-onboarding-header")
         tile.wantsLayer = true; tile.layer?.cornerRadius = 12; tile.layer?.backgroundColor = Theme.RGBA(0x0b4a80).color.cgColor
@@ -273,6 +277,10 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if phase == .secret {
             let secret = passwordBox.stringValue
             guard !secret.isEmpty else { showError(L("请输入密码或私钥口令")); focusInitial(); return }
+            if rememberPassphrase.state == .on, let savePassphrase, !savePassphrase(secret) {
+                showError(L("无法保存私钥口令，请重试")); return
+            }
+            savePassphrase = nil; rememberPassphrase.state = .off
             let reply = pendingSecret; pendingSecret = nil; passwordBox.stringValue = ""
             phase = .connecting; busy = true; refresh(); window?.makeFirstResponder(closeButton); reply?(secret); return
         }
@@ -318,6 +326,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     func startOver() {
         guard active, phase == .failed else { return }
         completion = UUID(); pendingTrust = nil; pendingSecret = nil
+        savePassphrase = nil; rememberPassphrase.state = .off
         saveRequested = false; stagedPassword = nil; automaticPassword = nil
         started = false; authAttempt = 0; passwordAnswers = 0; hadTofu = false; authenticatedStage = false; networkStage = nil; changedKey = false
         failure = false; detailsLabel.stringValue = ""; detailsOpen = false; logLabel.clear(); logHidden = true
@@ -420,6 +429,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             reply(nil); failed(L("主机已更改或删除，请重新打开连接"),details:nil); return
         }
         pendingSecret = reply; busy = false
+        savePassphrase = challenge.passphrase ? challenge.remember : nil
+        rememberPassphrase.state = .off
         if challenge.target && (challenge.password || challenge.identitySelection) {
             authenticatedStage = true
             let retry = passwordAnswers > 0
@@ -522,6 +533,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     }
     func invalidate() {
         active = false; completion = UUID(); stagedPassword = nil; automaticPassword = nil; progress.stop(); setMenuOpen(false)
+        savePassphrase = nil; rememberPassphrase.state = .off
         let trust = pendingTrust, secret = pendingSecret; pendingTrust = nil; pendingSecret = nil
         trust?(.reject); secret?(nil); passwordBox.stringValue = ""
         if let editorWindow { editorWindow.sheetParent?.endSheet(editorWindow) }
@@ -580,6 +592,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         let usernameStep = phase == .username, auth = phase == .authentication, secret = phase == .secret
         userBox.isHidden = !usernameStep; segments.isHidden = !auth || authAttempt > 1 || isRemote
         passwordBox.isHidden = !(secret || (auth && method == "password")); keyBox.isHidden = !(auth && method == "key")
+        rememberPassphrase.isHidden = !secret || savePassphrase == nil
         passwordButton.selected = method == "password"; keyButton.selected = method == "key"
         logToggle.isHidden = usernameStep; logToggle.text = logHidden ? L("显示日志") : L("隐藏日志")
         editButton.isHidden = !(usernameStep || phase == .failed); editButton.text = phase == .failed ? L("编辑主机") : L("编辑"); split.isHidden = !(usernameStep || auth || secret)
@@ -626,6 +639,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             bottom = segments.frame.maxY
         }
         for field in [passwordBox,keyBox] where !field.isHidden { field.frame = NSRect(x:0,y:bottom+22,width:column,height:42); bottom = field.frame.maxY }
+        if !rememberPassphrase.isHidden {
+            rememberPassphrase.frame = NSRect(x:0,y:bottom+10,width:column,height:22); bottom = rememberPassphrase.frame.maxY
+        }
         if !trustBox.isHidden {
             let descHeight = textHeight(trustDesc,width:column)
             let artHeight: CGFloat = randomart.isHidden ? 0 : ceil(randomart.intrinsicContentSize.height)+8

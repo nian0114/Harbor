@@ -28,6 +28,7 @@ final class ConnCtl {
         let title: String
         let attempt: Int
         var identitySelection = false
+        var remember: ((String) -> Bool)?
     }
     var inlineHostKey: ((HostKeyChallenge, @escaping (HostKeyDecision) -> Void) -> Void)?
     var inlineSecret: ((SecretChallenge, @escaping (String?) -> Void) -> Void)?
@@ -633,6 +634,10 @@ final class ConnCtl {
             if isPass && !kid.isEmpty { targetId = kid }
             hb_obj_free(h)
         }
+        if isPass, idx == hopIds.count-1, let quickHost {
+            targetId = quickHost.keyId.isEmpty ? (quickHost.id.isEmpty ? nil : quickHost.id) : quickHost.keyId
+            mayRemember = targetId != nil
+        }
         pendKeyId = targetId; pendIsPass = isPass
         let title = ev.pointee.text.str.isEmpty ? "Password:" : ev.pointee.text.str
         if let inlineSecret, let session = sess {
@@ -641,8 +646,19 @@ final class ConnCtl {
             let metadata = ev.pointee.extra.str.split(separator:":",maxSplits:1)
             let kind = metadata.first.map(String.init) ?? "challenge"
             let number = metadata.count == 2 ? Int(metadata[1]) ?? 1 : 1
-            inlineSecret(.init(passphrase:isPass,target:idx == hopIds.count-1,
-                               password:kind == "password",title:title,attempt:number,identitySelection:kind == "identity")) { [weak self, weak session] value in
+            var challenge = SecretChallenge(passphrase:isPass,target:idx == hopIds.count-1,
+                               password:kind == "password",title:title,attempt:number,identitySelection:kind == "identity")
+            if isPass, mayRemember, let targetId {
+                challenge.remember = { [weak self, weak session] value in
+                    guard let self, let session, !self.stopped, self.attempt == generation,
+                          self.sess === session, !answered, let vault = self.v.vault,
+                          let object = self.v.get(targetId) else { return false }
+                    defer { hb_obj_free(object) }
+                    guard !hb_obj_tombstone(object) else { return false }
+                    return hb_vault_set_secret(vault,targetId,"passphrase",value) == HB_OK
+                }
+            }
+            inlineSecret(challenge) { [weak self, weak session] value in
                 guard let self, let session, !self.stopped, self.attempt == generation,
                       self.sess === session, !answered else { return }
                 answered = true; self.awaitingReply = false

@@ -701,7 +701,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             c.inlineSecret = { [weak self] challenge,reply in
                 guard let page = self?.onboarding else { reply(nil); return }
                 page.askSecret(.init(passphrase:challenge.passphrase,target:false,password:challenge.password,
-                    title:challenge.title,attempt:challenge.attempt),reply:reply)
+                    title:challenge.title,attempt:challenge.attempt,remember:challenge.remember),reply:reply)
             }
             ctl = c
         } else {
