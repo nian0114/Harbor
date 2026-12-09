@@ -37,7 +37,7 @@ def verify_watch(n, dev, data):
         item={'name':name,'path':str(path.relative_to(root)),'watch':state(),'notifications':notes(),
               'system_calls':dev('sysnotifs'),'focus':json.loads(dev('ui-focus-info')),
               'windows':json.loads(dev('ui-windows')),'policy':info('id=watch-default-policy'),
-              'editors':info('id=watch-rules')+info('id=watch-test-text'),'status':info('id=terminal-status-watch'),'test_result':info('id=watch-test-result'),'rules_error':info('id=watch-rules-error')}
+              'editors':info('id=watch-rules')+info('id=watch-rule-test-text'),'status':info('id=terminal-status-watch'),'test_result':info('id=watch-rule-test-result'),'rules_error':info('id=watch-rules-error')}
         evidence['samples'].append(item);save();return item
     def emit(command):dev('type '+command+r'\n')
     def wait_dialog(kind):wait_state(dev,'dialogs',lambda raw:any(row['kind']==kind for row in json.loads(raw)))
@@ -167,20 +167,20 @@ def verify_watch(n, dev, data):
             raise RuntimeError('Invalid regex changed saved rules or hid validation')
         sample('invalid-rule-not-saved');edit_rules('fixture: ^HARBOR_WATCH_DONE$')
         if not any('HARBOR_WATCH_DONE' in rule for rule in state()['globalRules']):raise RuntimeError('Valid native rule edit was not saved')
-        sample('valid-rule-saved');dev('ui-click id=watch-tester');wait_dialog('watch-tester')
+        sample('valid-rule-saved');dev('ui-click id=watch-rule-tester');wait_dialog('watch-rule-tester')
         for name,text,expected in [('rule-match','HARBOR_WATCH_DONE','fixture'),('rule-miss','ordinary output','未命中'),('preset-failure','=== 2 failed in 0.3s ===','err')]:
-            dev('dialog-fill watch-test-text '+text);dev('ui-click id=watch-test-run')
-            wait_state(dev,'ui-info id=watch-test-result',lambda raw:bool(json.loads(raw)) and expected in json.loads(raw)[0]['text'])
-            editor=info('id=watch-test-text')[0]
+            dev('dialog-fill watch-rule-test-text '+text);dev('ui-click id=watch-rule-test-run')
+            wait_state(dev,'ui-info id=watch-rule-test-result',lambda raw:bool(json.loads(raw)) and expected in json.loads(raw)[0]['text'])
+            editor=info('id=watch-rule-test-text')[0]
             document=list(map(float,re.findall(r'-?\d+(?:\.\d+)?',editor['documentSize'])))
             visible=list(map(float,re.findall(r'-?\d+(?:\.\d+)?',editor['visibleRect'])))
             if editor['text']!=text or document[0]<400 or abs(document[0]-visible[2])>1 or abs(visible[0])>1:
                 raise RuntimeError('Actual rule sample is not in the visible fitted text document: '+str(editor))
             sample(name)
-        close_dialog();wait_state(dev,'dialogs',lambda raw:not any(row['kind']=='watch-tester' for row in json.loads(raw)))
-        set_control('watch-signal-4',False);dev('ui-click id=watch-tester');wait_dialog('watch-tester')
-        dev('dialog-fill watch-test-text HARBOR_WATCH_DONE');dev('ui-click id=watch-test-run')
-        wait_state(dev,'ui-info id=watch-test-result',lambda raw:bool(json.loads(raw)) and '未命中' in json.loads(raw)[0]['text'])
+        close_dialog();wait_state(dev,'dialogs',lambda raw:not any(row['kind']=='watch-rule-tester' for row in json.loads(raw)))
+        set_control('watch-signal-4',False);dev('ui-click id=watch-rule-tester');wait_dialog('watch-rule-tester')
+        dev('dialog-fill watch-rule-test-text HARBOR_WATCH_DONE');dev('ui-click id=watch-rule-test-run')
+        wait_state(dev,'ui-info id=watch-rule-test-result',lambda raw:bool(json.loads(raw)) and '未命中' in json.loads(raw)[0]['text'])
         sample('rules-disabled-miss')
     else:
         if state()['enabled'] or notes():raise RuntimeError('Watch-off ignored the stored Local default')

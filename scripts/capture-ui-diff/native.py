@@ -94,7 +94,7 @@ MAC.update({
     18: ("watch-local", "task-ok", "wait-badge"),
     20: ("watch-local", "task-fail", "wait-badge"),
     23: (*LOCAL, "click ws-watch", "wait-dialog watch", "sheet"),
-    24: (*LOCAL, "click ws-watch", "wait-dialog watch", "click watch-tester", "wait-dialog watch-tester", "sheet"),
+    24: (*LOCAL, "click ws-watch", "wait-dialog watch", "click watch-rule-tester", "wait-dialog watch-rule-tester", "sheet"),
     69: ("watch-local", "terminal-notification", "click bell", "wait-notification"),
     83: section(1, "click kc-menu", "wait-view VMenuItem"),
     84: section(2, "click fwd-menu", "wait-view VMenuItem"),
