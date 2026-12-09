@@ -8217,3 +8217,6 @@ msgstr "This tab cannot be dropped here"
 
 msgid "新建窗口"
 msgstr "New Window"
+
+msgid "扫描二维码以添加到认证器"
+msgstr "Scan the QR code to add this account to your authenticator"
