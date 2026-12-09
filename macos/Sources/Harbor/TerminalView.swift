@@ -67,7 +67,13 @@ final class TerminalView: NSView, NSTextInputClient {
     static let nFind = Notification.Name("hb.term.find")
     var padX: CGFloat = 16, padY: CGFloat = 14
     var optionIsMeta = false
-    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;completion.reset() } } }
+    var session: Session? {
+        willSet { if newValue !== session { resetTerminalFocus() } }
+        didSet { if oldValue !== session {
+            snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;completion.reset()
+            updateTerminalFocus()
+        } }
+    }
     var autocompleteEnabled=false { didSet {
         guard oldValue != autocompleteEnabled else { return }
         completion.invalidate();poke()
@@ -100,10 +106,16 @@ final class TerminalView: NSView, NSTextInputClient {
     /// FR-12 viewer：外部 vt（与 session 模式互斥，对齐 ext_vt）。
     /// vt 由 ShareService.PeerCtx 拥有 —— 释放前必须 setExternal(nil)
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
-    var extVt: OpaquePointer? { didSet { snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil } }
+    var extVt: OpaquePointer? {
+        willSet { if newValue != extVt { resetTerminalFocus() } }
+        didSet { snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;updateTerminalFocus() }
+    }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
     /// （对齐 ext_writable + dead-input）。
-    var extWritable = false
+    var extWritable = false {
+        willSet { if !newValue { resetTerminalFocus() } }
+        didSet { updateTerminalFocus() }
+    }
     var onDeadInput: ((String) -> Void)?
     var offlineInput: ((MirrorEv) -> Void)?
     var onSizeChange: ((Int, Int) -> Void)?
@@ -210,6 +222,38 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    private var reportedTerminalFocus: Bool?
+    /// Focus reports are protocol input, not keystrokes: going away must not
+    /// rearm completion monitoring or restart its task-duration timer.
+    private func reportTerminalFocus(_ focused: Bool) {
+        guard !isPreview, offlineInput == nil, let vt,
+              extVt == nil ? session?.alive == true : extWritable else { return }
+        guard reportedTerminalFocus != focused else { return }
+        hb_vt_focus(vt, focused)
+        reportedTerminalFocus = focused
+    }
+    private func resetTerminalFocus() {
+        if reportedTerminalFocus == true { reportTerminalFocus(false) }
+        reportedTerminalFocus = nil
+    }
+    func updateTerminalFocus(applicationActive: Bool = NSApp?.isActive == true) {
+        reportTerminalFocus(applicationActive && window?.isKeyWindow == true &&
+                            window?.firstResponder === self && !isHiddenOrHasHiddenAncestor)
+    }
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        // AppKit may not have assigned window.firstResponder until this returns.
+        if accepted {
+            reportTerminalFocus(NSApp?.isActive == true && window?.isKeyWindow == true && !isHiddenOrHasHiddenAncestor)
+        }
+        return accepted
+    }
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { reportTerminalFocus(false) }
+        return accepted
+    }
 
     init(preview: Bool = false) {
         isPreview = preview
@@ -391,6 +435,17 @@ final class TerminalView: NSView, NSTextInputClient {
         super.viewDidMoveToWindow(); stopRedraw(); layoutMetalSurface()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }; displayObservers.removeAll()
         if let window {
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                displayObservers.append(NotificationCenter.default.addObserver(forName:name,object:window,queue:.main) { [weak self] _ in
+                    if name == NSWindow.didResignKeyNotification { self?.reportTerminalFocus(false) }
+                    else { self?.updateTerminalFocus() }
+                })
+            }
+            for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+                displayObservers.append(NotificationCenter.default.addObserver(forName:name,object:NSApp,queue:.main) { [weak self] _ in
+                    self?.updateTerminalFocus(applicationActive: name == NSApplication.didBecomeActiveNotification)
+                })
+            }
             for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didChangeScreenNotification] {
                 displayObservers.append(NotificationCenter.default.addObserver(forName:name,object:window,queue:.main) { [weak self] _ in
                     guard let self else { return }; self.stopRedraw(); self.poke(); self.needsDisplay = true
@@ -398,9 +453,10 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             poke(); needsDisplay = true
         }
+        updateTerminalFocus()
     }
-    override func viewDidHide() { super.viewDidHide(); stopRedraw();linkPress=nil;linkGesture=false }
-    override func viewDidUnhide() { super.viewDidUnhide(); poke(); needsDisplay = true }
+    override func viewDidHide() { super.viewDidHide(); stopRedraw();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
+    override func viewDidUnhide() { super.viewDidUnhide(); updateTerminalFocus();poke(); needsDisplay = true }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); stopRedraw(); poke(); needsDisplay = true
     }
