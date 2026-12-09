@@ -1240,6 +1240,7 @@ void hb_session_set_history(hb_session *s, bool on)
 {
     if (!s)
         return;
+    if (s->tr.raw_device) on = false;
     pthread_mutex_lock(&s->mu);
     s->hist_on = on;
     if (!on) {

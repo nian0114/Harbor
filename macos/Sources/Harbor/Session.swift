@@ -51,6 +51,23 @@ final class Session {
         attachFd()
     }
 
+    private(set) var serialError: String?
+    init(serial configuration: SerialConfiguration, rows: Int32, cols: Int32,
+         scrollback: Int32, reuse: OpaquePointer? = nil) {
+        // Serial input must not receive local-shell completion candidates.
+        remote = true
+        guard configuration.isValid else {
+            serialError = L("串口配置无效")
+            if let reuse { hb_vt_free(reuse) }; return
+        }
+        sess = configuration.withOptions { hb_session_new_serial(&$0,rows,cols,scrollback,reuse) }
+        if sess == nil {
+            serialError = String(cString:strerror(errno))
+            if let reuse { hb_vt_free(reuse) }
+        }
+        attachFd()
+    }
+
     /// FORWARD 会话：规则随会话创建（local/dynamic 的监听器在
     /// 调用线程同步绑定；失败 sess==nil，forwardErr = 中文消息）。
     private(set) var forwardErr: String?

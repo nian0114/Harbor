@@ -34,6 +34,8 @@ typedef struct {
      * terminal read/feed（SFTP 引擎）。直到关闭/取消/断线才返回，
      * 返回值作为 EXIT 事件 code。可为 NULL。 */
     int      (*run)(void *ctx, hb_session *s);
+    /* Raw hardware consoles must never collect shell command history. */
+    bool raw_device;
 } hb_session_transport;
 
 /* 构造通用 session：vt 尺寸 rows×cols + scrollback 行；立即起线程。

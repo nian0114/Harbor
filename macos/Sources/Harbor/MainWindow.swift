@@ -248,6 +248,17 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         leaf.startSession()
         t.term?.window?.makeFirstResponder(t.term)
     }
+    func showSerialForm() { SerialForm.present(in:self) }
+    func openSerial(_ configuration: SerialConfiguration) -> String? {
+        let leaf = SerialTab(configuration:configuration)
+        leaf.startSession()
+        if let error = leaf.connectionError { leaf.kill(); return error }
+        let tab = WsTab(leaf:leaf)
+        installSessionTab(tab); applySettings(); tab.ws.layoutNow()
+        // Sheet dismissal restores focus to this already-connected terminal.
+        tab.term?.window?.makeFirstResponder(tab.term)
+        return nil
+    }
     func select(_ i: Int) {
         guard i >= 0 && i < tabs.count else { return }
         // Every route (mouse, shortcut, notification and dev action) uses this

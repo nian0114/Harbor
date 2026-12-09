@@ -276,6 +276,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let fm = NSMenu(title: L("文件"))
         fm.addItem(item(L("新建窗口"), #selector(newWindow), "n", id: "new-window"))
         fm.addItem(item(L("新建标签页"), #selector(newTab), "t", id: "new-local-tab"))
+        fm.addItem(item(L("串口终端"), #selector(newSerial), "", id: "new-serial"))
         fm.addItem(item(L("命令面板"), #selector(openPalette), "k", id: "palette"))
         fm.addItem(item(L("新建工作区…"), #selector(openWorkspacePicker),
                         "w", [.command, .option], id: "new-workspace"))
@@ -383,6 +384,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return !desktop.dead
     }
     @objc func newTab() { commandWindow.newTabPage() }
+    @objc func newSerial() { commandWindow.showSerialForm() }
     @objc func newWindow() {
         NSApp.setActivationPolicy(.regular)
         let window = newSessionWindow()

@@ -8283,3 +8283,57 @@ msgstr "Verifying the vault key"
 
 msgid "密钥无法通过原保险库数据验证，原有密钥已保留。"
 msgstr "The key could not authenticate the existing vault data. The original key has been retained."
+
+msgid "串口终端"
+msgstr "Serial Terminal"
+
+msgid "串口设备"
+msgstr "Serial Device"
+
+msgid "波特率"
+msgstr "Baud Rate"
+
+msgid "数据位"
+msgstr "Data Bits"
+
+msgid "停止位"
+msgstr "Stop Bits"
+
+msgid "校验位"
+msgstr "Parity"
+
+msgid "流控"
+msgstr "Flow Control"
+
+msgid "无校验"
+msgstr "None"
+
+msgid "偶校验"
+msgstr "Even"
+
+msgid "奇校验"
+msgstr "Odd"
+
+msgid "无流控"
+msgstr "None"
+
+msgid "未发现串口设备"
+msgstr "No serial devices found"
+
+msgid "无法打开串口"
+msgstr "Cannot open serial port"
+
+msgid "串口已关闭"
+msgstr "Serial port closed"
+
+msgid "串口已断开"
+msgstr "Serial port disconnected"
+
+msgid "串口配置无效"
+msgstr "Invalid serial configuration"
+
+msgid "请选择可用的串口设备"
+msgstr "Select an available serial device"
+
+msgid "已断开"
+msgstr "Disconnected"

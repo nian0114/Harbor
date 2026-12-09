@@ -1243,7 +1243,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         }
     }
     @objc private func serialInfo() {
-        OperationFeedback.info(L("串口终端为 P2 功能（FR-14）"), in: self)
+        (window as? MainWindow)?.showSerialForm()
     }
     @objc private func modeHit(_ s: NSButton) { devMode(list: s.tag == 1) }
     func devMode(list: Bool) {
