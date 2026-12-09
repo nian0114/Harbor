@@ -538,7 +538,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private static let boTab = [1, 2, 5, 10, 30]
     private var connectionLog: ConnectionLog?
     private var lastRemoteClip = ""
-    private var dead = false
+    private(set) var dead = false
 
     // 视图
     private var stageView: NSView?
@@ -1937,6 +1937,14 @@ extension DesktopTab {
     }
     @objc private func toggleToolbarPin() {
         var value = remoteSettings; value.toolbarPinned.toggle(); _ = applyRemoteSettings(value)
+    }
+    func remoteCommandState(_ command: String) -> NSControl.StateValue {
+        switch command {
+        case "readonly": return viewOnly ? .on : .off
+        case "fit": return origSize ? .off : .on
+        case "pass": return passthrough ? .on : .off
+        default: return .off
+        }
     }
     func performRemoteCommand(_ command:String) {
         switch command {
