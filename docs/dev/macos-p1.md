@@ -261,3 +261,22 @@ resolve to its owner in this host; three live shadow checks cannot obtain a
 event ownership and pass. These desktop limitations are not counted as passes.
 The app and tests build, the local debug bundle was refreshed and its signature
 verified. PRD acceptance now records the repeated-switch behavior.
+
+### Divider tooltip scope
+
+The resize hint was assigned to `NSSplitView.toolTip`, which covers the entire
+ancestor view and could surface over a terminal pane. Each split now registers
+a native tooltip rectangle only over its visible 6pt divider. The callback
+validates the current registration, geometry, visibility and sheet state before
+returning text. Resize notifications and layout update that region; hiding or
+detaching a split removes its tooltip and tracking area. Nested split containers
+have no ancestor-wide tooltip to inherit. The drag cursor, ratio limits and
+double-click reset keep their existing behavior.
+
+Four new region/callback regressions and the related divider, ratio, cursor and
+docking suites passed: **21 tests, zero failures**. Coverage includes both axes,
+pane interiors, nested separators, divider movement, window resizing, repeated
+tracking updates, hide/unhide and detached late callbacks. These validate native
+tooltip registration and callback eligibility; the system tooltip popup was not
+visually captured in this host. The app builds, English coverage and whitespace
+checks pass, and the refreshed local debug bundle passes signature verification.

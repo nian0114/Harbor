@@ -18,20 +18,26 @@ enum MirrorEv {
 
 /// Native dragging keeps terminal selection out of the resize tracking loop.
 /// The visible divider and its hit region are both the reference's 6pt gap.
-private final class WsSplitView: NSSplitView {
+final class WsSplitView: NSSplitView, NSViewToolTipOwner {
     override var dividerThickness: CGFloat { 6 }
     override var dividerColor: NSColor { .clear }
     var reset: (() -> Void)?
     private var hovering = false, dragging = false
     private var dividerTracking: NSTrackingArea?
+    private(set) var dividerToolTipTag:NSView.ToolTipTag?
+    private var feedbackRect:NSRect = .zero
+    private var resizeObserver:NSObjectProtocol?
     private lazy var colorMotion = ControlColorMotion(in:self,duration:0.16,reducedMotion:.preserve)
     override init(frame:NSRect) {
         super.init(frame:frame); wantsLayer = true
-        toolTip = L("拖动调整分屏比例 · 双击恢复 50%")
+        resizeObserver = NotificationCenter.default.addObserver(forName:NSSplitView.didResizeSubviewsNotification,object:self,queue:.main) { [weak self] _ in
+            self?.updateDividerFeedback()
+        }
         layer?.hbBgResolver = { [weak self] in self?.refresh(animated:true); return NSColor.clear.cgColor }
         refresh(animated:false)
     }
     required init?(coder:NSCoder) { nil }
+    deinit { if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) } }
     private var dividerRect: NSRect {
         guard let first = arrangedSubviews.first, arrangedSubviews.count == 2 else { return .zero }
         return isVertical ? NSRect(x:first.frame.maxX,y:0,width:6,height:bounds.height)
@@ -39,10 +45,30 @@ private final class WsSplitView: NSSplitView {
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let dividerTracking { removeTrackingArea(dividerTracking) }
-        let area = NSTrackingArea(rect:dividerRect,options:[.mouseEnteredAndExited,.activeAlways],owner:self,userInfo:nil)
-        dividerTracking = area; addTrackingArea(area)
+        updateDividerFeedback()
     }
+    private func clearDividerFeedback() {
+        if let dividerTracking { removeTrackingArea(dividerTracking); self.dividerTracking = nil }
+        if let dividerToolTipTag { removeToolTip(dividerToolTipTag); self.dividerToolTipTag = nil }
+        feedbackRect = .zero
+    }
+    private func updateDividerFeedback() {
+        let rect = dividerRect.intersection(visibleRect)
+        guard window != nil,!isHiddenOrHasHiddenAncestor,!rect.isNull,!rect.isEmpty else { clearDividerFeedback();return }
+        guard rect != feedbackRect else { return }
+        clearDividerFeedback(); feedbackRect = rect
+        let area = NSTrackingArea(rect:rect,options:[.mouseEnteredAndExited,.activeAlways],owner:self,userInfo:nil)
+        dividerTracking = area; addTrackingArea(area)
+        dividerToolTipTag = addToolTip(rect,owner:self,userData:nil)
+        window?.invalidateCursorRects(for:self)
+    }
+    func view(_ view:NSView,stringForToolTip tag:NSView.ToolTipTag,point:NSPoint,userData:UnsafeMutableRawPointer?) -> String {
+        guard view === self,tag == dividerToolTipTag,window?.isVisible == true,
+              window?.attachedSheet == nil,!isHiddenOrHasHiddenAncestor,
+              feedbackRect.contains(point),dividerRect.contains(point) else { return "" }
+        return L("拖动调整分屏比例 · 双击恢复 50%")
+    }
+    override func layout() { super.layout(); updateDividerFeedback() }
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(dividerRect,cursor:isVertical ? .resizeLeftRight : .resizeUpDown)
@@ -61,12 +87,16 @@ private final class WsSplitView: NSSplitView {
         let radius = min(3,min(grip.width,grip.height)/2)
         color.setFill(); NSBezierPath(roundedRect:grip,xRadius:radius,yRadius:radius).fill()
     }
-    override func mouseEntered(with event:NSEvent) { hovering = true; refresh(animated:true) }
+    override func mouseEntered(with event:NSEvent) {
+        hovering = dividerRect.contains(convert(event.locationInWindow,from:nil)); refresh(animated:true)
+    }
     override func mouseExited(with event:NSEvent) { hovering = false; refresh(animated:true) }
-    override func viewDidHide() { super.viewDidHide(); hovering = false; dragging = false; refresh(animated:false) }
+    override func viewDidHide() { super.viewDidHide(); clearDividerFeedback(); hovering = false; dragging = false; refresh(animated:false) }
+    override func viewDidUnhide() { super.viewDidUnhide(); updateDividerFeedback() }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { hovering = false; dragging = false; refresh(animated:false) }
+        if window == nil { clearDividerFeedback(); hovering = false; dragging = false; refresh(animated:false) }
+        else { updateDividerFeedback() }
     }
     override func mouseDown(with event:NSEvent) {
         let p = convert(event.locationInWindow,from:nil)
