@@ -4,10 +4,14 @@ import UniformTypeIdentifiers
 /// Own the delegate for as long as Finder owns the pasteboard writer. All
 /// requests remain bound to the original connection, even after pane changes.
 final class SftpFilePromise: NSFilePromiseProvider {
-    private let request: Request
-    init(pane:SftpPane, entry:FsEntry, payload:String) {
-        request = Request(pane:pane,entry:entry)
-        super.init(fileType:entry.isDir ? UTType.folder.identifier : UTType.data.identifier,delegate:request)
+    private var request: Request?
+    override init() { super.init() }
+    convenience init(pane:SftpPane, entry:FsEntry, payload:String) {
+        self.init()
+        let request = Request(pane:pane,entry:entry)
+        self.request = request
+        fileType = entry.isDir ? UTType.folder.identifier : UTType.data.identifier
+        delegate = request
         userInfo = payload
     }
     required init?(coder:NSCoder) { nil }
