@@ -46,6 +46,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let jumpAddP = NSPopUpButton()
     private let snippetP = NSPopUpButton()
     private let keepF = NSTextField()
+    private let sessionModeP = NSPopUpButton()
+    private var sessionMode = "ssh"
     private let colorP = NSPopUpButton()
     private var saveBtn: HBtn!
     private var cancelBtn: HBtn!
@@ -497,7 +499,25 @@ final class HostForm: NSView, NSTextFieldDelegate {
             (L("启动片段"), styleSelect(snippetP), 1, nil),
             (L("保活(秒)"), styleInput(keepF, placeholder: L("30（0=关闭）")), 1, "keep")
         )
+        sessionModeP.removeAllItems()
+        sessionModeP.addItems(withTitles:[L("标准 SSH（零部署）"),L("Harbor 持久会话（over SSH · 开源组件）")])
+        sessionModeP.selectItem(at:sessionMode == "persistent" ? 1 : 0)
+        sessionModeP.target=self;sessionModeP.action=#selector(sessionModeChanged)
+        sessionModeP.setAccessibilityIdentifier("hf-session-mode")
+        field(L("SSH 会话模式"),styleSelect(sessionModeP))
+        if sessionMode == "persistent" {
+            let hint=vHintBox(L("启用后，Harbor 会通过现有 SSH 校验并安装开源组件到 ~/.harbor/bin/harbor-session，无需 root，不监听网络端口，也不主动外联。断线或关闭标签仅脱离，远端进程继续运行；终端输出及窗口尺寸保存在远端私有目录（默认上限 512 MiB），输入不录制。缓存满时暂停输出，可终止会话并清理。组件版本 0.1.0，安装前校验 SHA256，源码随应用提供。标准 SSH 已支持终端、SFTP、转发与在线监控；此模式额外支持远端进程恢复和离线完成通知。"))
+            let width=hint.widthAnchor.constraint(equalToConstant:contentW-pad*2);width.isActive=true
+            let height=hint.fittingSize.height;width.isActive=false
+            hint.frame=NSRect(x:pad,y:y,width:contentW-pad*2,height:max(128,height));content.addSubview(hint);y += max(128,height)+12
+            let source=HBtn(L("组件源码与校验信息…"),style:.ghost,sm:true)
+            source.onTap={ [weak self] in PersistentSessionPanel.showComponent(in:self?.window) }
+            source.frame=NSRect(x:pad,y:y,width:220,height:28);content.addSubview(source);y += 40
+        }
         buildColorAndTags()
+    }
+    @objc private func sessionModeChanged() {
+        sessionMode=sessionModeP.indexOfSelectedItem == 1 ? "persistent" : "ssh";rebuild()
     }
 
     private func buildAdvancedDesktop() {
@@ -1039,6 +1059,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
 
     func fill(_ h: HostRec) {
         orig = h
+        sessionMode = h.sessionMode
         authMode = h.auth.isEmpty ? "auto" : h.auth
         selectedKeyID = h.keyId; keyChoiceInitialized = true
         selectedCredentialID = h.credentialId
@@ -1106,6 +1127,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         h.jumps = jumpIds
         h.snippetId = snippetP.selectedItem?.representedObject as? String ?? ""
         h.keepalive = Int(keepF.stringValue) ?? -1
+        h.sessionMode = sessionMode
         h.proto = selProto
         h.os = HostPresentation.os(for: h.proto, previousProtocol: orig?.proto, previousOS: orig?.os ?? "")
         let dport = Int(portF.stringValue)
@@ -1122,7 +1144,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             h.via = tunnelSw.isOn
                 ? (viaIds[safe: viaP.indexOfSelectedItem] ?? nil) ?? "" : ""
             h.auth = authMode; h.keyId = ""; h.identityFile = ""
-            h.jumps = []; h.snippetId = ""; h.keepalive = -1
+            h.jumps = []; h.snippetId = ""; h.keepalive = -1; h.sessionMode = "ssh"
         } else {
             h.domain = ""; h.tunnel = ""; h.via = ""
         }

@@ -65,6 +65,9 @@ void hb_watch_free(hb_watch *w);
 void hb_watch_feed(hb_watch *w, const char *bytes, size_t len, int64_t now_ms);  /* raw PTY output */
 void hb_watch_input(hb_watch *w, int64_t now_ms);                  /* user keystroke/paste */
 void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms);
+/* Authoritative host metadata, including tasks started before reattachment.
+ * Respects signal/min-duration settings and clears pending heuristic matches. */
+void hb_watch_remote_completion(hb_watch *w,int code,int64_t elapsed_ms,bool offline);
 void hb_watch_bell(hb_watch *w, int64_t now_ms);
 void hb_watch_notify(hb_watch *w, const char *title, const char *body, int64_t now_ms);  /* OSC 9 (title NULL) / 777 */
 void hb_watch_eof(hb_watch *w, int code, int64_t now_ms);

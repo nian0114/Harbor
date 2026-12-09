@@ -563,6 +563,20 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
     }
 }
 
+void hb_watch_remote_completion(hb_watch *w,int code,int64_t elapsed,bool offline)
+{
+    if(!w||code<0||code>255||elapsed<0)return;
+    bool had_command=w->c_seen;
+    w->c_seen=false;w->pend=false;
+    if((w->signals&HB_WATCH_SIG_OSC133)&&elapsed>=w->min_duration_ms){
+        hb_watch_hit hit={.signal=HB_WATCH_SIG_OSC133,.ok=code==0,.exit_code=code,
+            .duration_ms=elapsed,.rule=strdup(offline?"OSC 133 (offline)":"OSC 133"),
+            .command=had_command&&w->last_cmd?strdup(w->last_cmd):NULL};
+        qpush(w,&hit);
+    }
+    disarm(w);
+}
+
 void hb_watch_bell(hb_watch *w, int64_t now_ms)
 {
     hb_watch_hit h;

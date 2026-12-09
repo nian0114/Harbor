@@ -5,6 +5,7 @@
 #include "../../../core/include/harbor/pty.h"
 #include "../../../core/include/harbor/session.h"
 #include "../../../core/include/harbor/serial.h"
+#include "../../../core/include/harbor/persistent.h"
 #include "../../../core/include/harbor/ssh.h"
 #include "../../../core/include/harbor/hostio.h"
 #include "../../../core/include/harbor/keys.h"

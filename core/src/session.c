@@ -75,6 +75,7 @@ struct hb_session {
      * hist_on 由 UI 线程在 mu 下设置；
      * osc_* 仅 session 线程触碰（vt 事件置标志，feed 后提取屏幕文本）；
      * hl_* 仅 UI 线程输入路径触碰，echo 判定标志例外地在 mu 下同步。 */
+    bool replaying; /* worker-only: no historical side effects or VT replies */
     bool hist_on;
     bool input_connected, input_shell, input_osc_seen, input_prompt;
     bool input_anchor;
@@ -715,6 +716,7 @@ static void sess_vt_out(const char *bytes, size_t len, void *ud)
 {
     hb_session *s = ud;
     char w = 'w';
+    if (s->replaying) return;
     pthread_mutex_lock(&s->mu);
     if (s->wq_len + len > s->wq_cap) {
         size_t ncap = (s->wq_len + len) * 2 + 256;
@@ -735,6 +737,7 @@ static void sess_vt_out(const char *bytes, size_t len, void *ud)
 static void sess_vt_event(const hb_vt_event *ev, void *ud)
 {
     hb_session *s = ud;
+    if (s->replaying && ev->type != HB_VT_EV_TITLE && ev->type != HB_VT_EV_ALTSCREEN && ev->type != HB_VT_EV_CWD) return;
     switch (ev->type) {
     case HB_VT_EV_BELL:
         pthread_mutex_lock(&s->mu);
@@ -752,7 +755,7 @@ static void sess_vt_event(const hb_vt_event *ev, void *ud)
         s->input_anchor = ev->mark == 'B';
         if (s->input_anchor) { s->input_row=ev->row;s->input_col=ev->col;s->input_pushed=ev->pushed; }
         s->input_revision++;
-        if (s->watch) hb_watch_osc133(s->watch, ev->mark, ev->code, hb_now_ms());
+        if (s->watch && !(s->tr.metadata_completions && ev->mark == 'D')) hb_watch_osc133(s->watch, ev->mark, ev->code, hb_now_ms());
         if (s->hist_on) {
             if (ev->mark == 'B') {
                 s->osc133_seen = true;
@@ -871,6 +874,52 @@ static void sess_run_queued(hb_session *s)
     }
 }
 
+/* Framed transports use these worker-only hooks while retaining the same
+ * UI queues, VT, output taps, history and watch engine as ordinary terminals. */
+static void stop_persistent_worker(hb_session *s,void *ud)
+{
+    (void)ud;if(s->tr.stop_persistent)s->tr.stop_persistent(s->tr.ctx);
+}
+bool hb_session_persistent_stop(hb_session *s)
+{
+    if(!s||!s->tr.stop_persistent||!hb_session_alive(s))return false;
+    hb_session_run_on_thread(s,stop_persistent_worker,NULL);return true;
+}
+void hb__session_ready(hb_session *s)
+{
+    pthread_mutex_lock(&s->mu);s->input_connected=true;pthread_mutex_unlock(&s->mu);
+}
+void hb__session_output(hb_session *s,const char *bytes,size_t length,bool replay)
+{
+    s->replaying=replay;
+    if(replay)hb_vt_feed(s->vt,bytes,length);
+    else {
+        hb_session_tap_fn tap;void *ud;
+        pthread_mutex_lock(&s->mu);tap=s->tap;ud=s->tap_ud;pthread_mutex_unlock(&s->mu);
+        if(tap)tap(s,bytes,length,ud);
+        sess_feed_output(s,bytes,length);
+    }
+    s->replaying=false;
+    hb__session_emit(s,HB_SESS_EV_OUTPUT,0,0,NULL,NULL);
+}
+bool hb__session_process(hb_session *s)
+{
+    char commands[64];while(read(s->cmd_r,commands,sizeof commands)>0){}
+    pthread_mutex_lock(&s->mu);
+    bool closing=s->want_close;int rows=s->pend_rows,cols=s->pend_cols;s->pend_rows=0;
+    pthread_mutex_unlock(&s->mu);
+    if(closing)return false;
+    if(rows>0){hb_vt_resize(s->vt,rows,cols);if(s->tr.resize)s->tr.resize(s->tr.ctx,rows,cols);}
+    sess_run_queued(s);sess_flush_write(s);watch_drain(s);return true;
+}
+void hb__session_persistent_completion(hb_session *s,int code,int64_t elapsed,bool offline)
+{
+    pthread_mutex_lock(&s->mu);
+    if(s->watch)hb_watch_remote_completion(s->watch,code,elapsed,offline);
+    pthread_mutex_unlock(&s->mu);
+    watch_drain(s);
+}
+
 static void *sess_thread(void *arg)
 {
     hb_session *s = arg;
@@ -895,7 +944,7 @@ static void *sess_thread(void *arg)
     }
 
     pthread_mutex_lock(&s->mu);
-    s->input_connected = true;
+    s->input_connected = !s->tr.deferred_connected;
     pthread_mutex_unlock(&s->mu);
 
     /* 自定义 run 循环（SFTP）：接管线程直到关闭/断线，返回值即 EXIT code */

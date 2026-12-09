@@ -54,7 +54,7 @@ class HostTests(unittest.TestCase):
             except (OSError,subprocess.SubprocessError):pass
         for identity in self.ids:
             subprocess.run([self.exe,'stop',identity],env=self.env,stdout=subprocess.DEVNULL,timeout=8)
-        shutil.rmtree(self.root)
+        shutil.rmtree(self.root,ignore_errors=True)
     def start(self, identity='test', rows=31, cols=99, limit=524288):
         proc=subprocess.Popen([self.exe,'attach',identity,'--create','--rows',str(rows),'--cols',str(cols),'--cache-limit',str(limit)],env=self.env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         peer=Peer(proc=proc);self.peers.append(peer);self.ids.append(identity)
@@ -134,6 +134,18 @@ class HostTests(unittest.TestCase):
         result=json.loads(subprocess.check_output([self.exe,'stop','test'],env=self.env,timeout=8))
         self.assertEqual(result['reason'],'stopped');self.assertIn('exit_code',result)
         for suffix in ['cache','sock','lock']:self.assertFalse(Path(self.root+'/test.'+suffix).exists())
+    def test_uninstall_stops_all_sessions_and_only_removes_owned_files(self):
+        first=self.start();self.hello(first)
+        other=self.start('other');self.hello(other,identity='other')
+        with tempfile.TemporaryDirectory(prefix='hbpt-home-',dir='/tmp') as home:
+            binary=Path(home)/'.harbor/bin/harbor-session';binary.parent.mkdir(parents=True,mode=0o700)
+            binary.write_bytes(b'synthetic installed helper')
+            result=subprocess.run([self.exe,'uninstall','--stop-all','--framed'],env=dict(self.env,HOME=home),capture_output=True,timeout=15)
+            self.assertEqual(result.returncode,0,result.stderr)
+            magic,version,kind,flags,length,offset,ms=HEADER.unpack(result.stdout[:28])
+            self.assertEqual(chr(kind),'U');self.assertEqual(json.loads(result.stdout[28:]),{'ok':True})
+            self.assertFalse(binary.exists());self.assertFalse(Path(self.root).exists())
+        self.ids=[]
     def test_validation_and_symlink_protection(self):
         self.assertEqual(subprocess.run([self.exe,'attach','../bad'],env=self.env).returncode,64)
         outside=self.root+'/outside';Path(outside).write_bytes(b'preserve')

@@ -819,8 +819,22 @@ static void test_shell_e2e(void)
         printf("  fish not installed, e2e skipped\n");
 }
 
+static void test_remote_completion(void)
+{
+    hb_watch_cfg cfg;hb_watch_cfg_defaults(&cfg);cfg.min_duration_ms=5000;
+    hb_watch *w=hb_watch_new(&cfg);hb_watch_hit hit;
+    // No local C marker: the remote task began before this client attached.
+    hb_watch_remote_completion(w,3,6500,false);
+    CHECK(hb_watch_poll(w,100,&hit,NULL));CHECK_EQ_INT(hit.exit_code,3);CHECK_EQ_INT(hit.duration_ms,6500);CHECK(!hit.command);hb_watch_hit_clear(&hit);
+    hb_watch_remote_completion(w,0,4999,true);CHECK(!hb_watch_poll(w,200,&hit,NULL));
+    hb_watch_remote_completion(w,0,8000,true);CHECK(hb_watch_poll(w,300,&hit,NULL));CHECK(strstr(hit.rule,"offline"));hb_watch_hit_clear(&hit);hb_watch_free(w);
+    cfg.signals=HB_WATCH_SIG_RULES;w=hb_watch_new(&cfg);hb_watch_remote_completion(w,0,8000,true);
+    CHECK(!hb_watch_poll(w,400,&hit,NULL));hb_watch_free(w);
+}
+
 int main(void)
 {
+    test_remote_completion();
     test_scenarios();
     test_units();
     test_codex_tui();

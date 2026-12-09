@@ -8,6 +8,18 @@ extern "C" {
 #define HB_PERSIST_HEADER 28
 #define HB_PERSIST_MAX_PAYLOAD (128U * 1024U)
 #define HB_PERSIST_MAX_OUTPUT (64U * 1024U)
+typedef enum { HB_PERSIST_ATTACH=0, HB_PERSIST_STOP, HB_PERSIST_UNINSTALL } hb_persist_operation;
+typedef struct {
+    hb_persist_operation operation;
+    const char *id, *controller; /* independent allowlisted identities */
+    const char *bundle_directory; /* trusted manifest/artifacts, NULL = preinstalled only */
+    uint64_t cache_limit;        /* 0 = 512MiB */
+    bool create, takeover;       /* never enable takeover on automatic reconnect */
+} hb_persist_opts;
+struct hb_session;
+/* Queue explicit remote termination. Ordinary hb_session_close only detaches. */
+bool hb_session_persistent_stop(struct hb_session *session);
+
 typedef struct {
     char type;
     uint32_t length;

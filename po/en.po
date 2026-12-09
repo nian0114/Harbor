@@ -8388,3 +8388,111 @@ msgstr "Cannot save SSH Agent settings"
 
 msgid "拒绝"
 msgstr "Deny"
+
+msgid "Harbor 持久会话（over SSH · 开源组件）"
+msgstr "Harbor persistent session (over SSH · open-source component)"
+
+msgid "SSH 会话模式"
+msgstr "SSH session mode"
+
+msgid "标准 SSH（零部署）"
+msgstr "Standard SSH (zero deployment)"
+
+msgid "启用后，Harbor 会通过现有 SSH 校验并安装开源组件到 ~/.harbor/bin/harbor-session，无需 root，不监听网络端口，也不主动外联。断线或关闭标签仅脱离，远端进程继续运行；终端输出及窗口尺寸保存在远端私有目录（默认上限 512 MiB），输入不录制。缓存满时暂停输出，可终止会话并清理。组件版本 0.1.0，安装前校验 SHA256，源码随应用提供。标准 SSH 已支持终端、SFTP、转发与在线监控；此模式额外支持远端进程恢复和离线完成通知。"
+msgstr "When enabled, Harbor verifies and installs the open-source component at ~/.harbor/bin/harbor-session over your existing SSH connection. No root access, network listener or outbound connection is required. Disconnecting or closing a Tab only detaches; remote processes keep running. Terminal output and grid changes are retained in a private remote directory (default limit: 512 MiB); input is never recorded. A full cache pauses output until space is increased or the session is stopped and cleaned up. Component version: 0.1.0. Installation verifies SHA256; source is included with the app. Standard SSH already supports terminals, SFTP, forwarding and online monitoring. Persistent mode adds remote process recovery and offline completion notifications."
+
+msgid "组件源码与校验信息…"
+msgstr "Component source and checksums…"
+
+msgid "Harbor 持久会话"
+msgstr "Harbor persistent session"
+
+msgid "关闭标签只脱离，远端进程继续运行。每个新标签有独立会话 ID；恢复已有 ID 不会创建替代 Shell。跨窗口或设备接管需明确确认。"
+msgstr "Closing a Tab only detaches; remote processes keep running. Each new Tab has an independent session ID. Resuming an existing ID never creates a replacement shell. Taking control across windows or devices requires confirmation."
+
+msgid "会话 ID"
+msgstr "Session ID"
+
+msgid "会话 ID 仅允许 1–64 个英文字母、数字、短横线或下划线"
+msgstr "Use 1–64 ASCII letters, digits, hyphens or underscores for the session ID"
+
+msgid "接管远端会话？"
+msgstr "Take over the remote session?"
+
+msgid "当前控制该会话的窗口或设备将被断开，远端进程继续运行。"
+msgstr "The window or device currently controlling this session will disconnect. Remote processes keep running."
+
+msgid "接管"
+msgstr "Take over"
+
+msgid "恢复此会话"
+msgstr "Resume this session"
+
+msgid "接管此会话…"
+msgstr "Take over this session…"
+
+msgid "新建独立持久会话"
+msgstr "New independent persistent session"
+
+msgid "以标准 SSH 新建连接"
+msgstr "Open a new standard SSH connection"
+
+msgid "终止远端会话并清理输出…"
+msgstr "Stop remote session and remove output…"
+
+msgid "终止远端会话？"
+msgstr "Stop the remote session?"
+
+msgid "这会结束该会话中的远端进程并删除恢复缓存。关闭标签本身不会终止远端进程。"
+msgstr "This ends the remote processes in this session and deletes its recovery cache. Closing a Tab alone does not stop remote processes."
+
+msgid "终止会话"
+msgstr "Stop session"
+
+msgid "请先恢复该持久会话后再终止"
+msgstr "Resume this persistent session before stopping it"
+
+msgid "复制会话 ID"
+msgstr "Copy session ID"
+
+msgid "已恢复原远端会话。"
+msgstr "The original remote session has been restored."
+
+msgid "标准 SSH 重连后新建远端 Shell，保留的终端历史不表示原进程恢复。Harbor 持久会话需在主机编辑页显式启用开源远端组件；断线后恢复原进程与输出，关闭标签仅脱离。两种模式都不会自动发送断线期间缓冲的输入。可从标签菜单管理持久会话、接管或终止远端会话。"
+msgstr "Standard SSH reconnects to a new remote shell; retained terminal history does not restore the old process. Enable the open-source host component explicitly in host settings for Harbor persistent sessions. It restores remote processes and output after a disconnect; closing a Tab only detaches. Neither mode automatically sends input buffered while offline. Use the Tab menu to manage, take over or stop persistent sessions."
+
+msgid "这些输入可能包含命令和回车，将仅发送到此标签已恢复的远端会话。请确认当前程序和输入位置。"
+msgstr "This input may include commands and Return keys. It will only be sent to this Tab’s restored remote session. Check the current program and input location first."
+
+msgid "持久会话…"
+msgstr "Persistent session…"
+
+msgid "校验并安装开源持久会话组件…"
+msgstr "Verifying and installing the open-source session host…"
+
+msgid "持久会话不可用；可选择以标准 SSH 新建连接"
+msgstr "Persistent session unavailable; you can open a new standard SSH connection"
+
+msgid "远端输出缓存上限"
+msgstr "Remote output cache limit"
+
+msgid "组件已卸载，但主机会话模式保存失败，请手动改为标准 SSH。"
+msgstr "The component was removed, but saving the host mode failed. Change it to standard SSH manually."
+
+msgid "已卸载远端组件并清理所有持久会话"
+msgstr "Remote component and all persistent sessions removed"
+
+msgid "已终止远端会话并清理输出"
+msgstr "Remote session stopped and output removed"
+
+msgid "彻底卸载远端组件…"
+msgstr "Completely remove remote component\u2026"
+
+msgid "卸载该主机的持久会话组件？"
+msgstr "Remove the session host from this machine?"
+
+msgid "这会终止该远端账号的所有 Harbor 持久会话、删除它们的输出缓存和组件二进制，并将此主机改为标准 SSH。SFTP 文件和其他应用数据不受影响。"
+msgstr "This stops all Harbor persistent sessions for the remote account, removes their output caches and the host binary, and changes this host to standard SSH. SFTP files and other application data are unaffected."
+
+msgid "终止所有会话并卸载"
+msgstr "Stop all sessions and remove"

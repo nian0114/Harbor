@@ -32,6 +32,10 @@ test('serial', test_serial, timeout: 30)
 test_persistent = executable('test_persistent', 'test_persistent.c', dependencies: [harbor_core_dep, zlib_dep])
 test('persistent', test_persistent)
 
+test_persistent_artifacts = executable('test_persistent_artifacts', 'test_persistent_artifacts.c',
+    include_directories: [core_priv_inc, cjson_inc], dependencies: harbor_core_dep)
+test('persistent-artifacts', test_persistent_artifacts)
+
 test_ssh = executable('test_ssh', 'test_ssh.c',
     include_directories: include_directories('../src'),
     dependencies: harbor_core_dep,

@@ -50,6 +50,14 @@ final class HostStoreWriteTests: XCTestCase {
         let secret = try XCTUnwrap(hb_vault_get_secret(vault, id, "password"))
         XCTAssertEqual(String(cString: secret), "fixture secret"); hb_secret_free(secret)
     }
+    func testPersistentPreferenceDoesNotSynchronizeATabSessionIdentity() throws {
+        var value=host();value.sessionMode="persistent"
+        let saved=try XCTUnwrap(store.apply(value));let id=String(cString:hb_obj_id(saved))
+        store.reload();XCTAssertEqual(store.hosts.first?.sessionMode,"persistent")
+        XCTAssertNil(hb_obj_get_str(store.objs[id],"session_id"))
+        value=try XCTUnwrap(store.hosts.first);value.sessionMode="ssh"
+        _=try XCTUnwrap(store.apply(value));store.reload();XCTAssertEqual(store.hosts.first?.sessionMode,"ssh")
+    }
     func testRejectedUpdateLeavesCachedAndPersistedFieldsIntact() throws {
         _ = try XCTUnwrap(store.apply(host())); store.reload()
         var edited = try XCTUnwrap(store.hosts.first)

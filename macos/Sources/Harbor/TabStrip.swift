@@ -403,6 +403,9 @@ final class TabStrip: NSView {
                 guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:true)
             }, .separator]
         }
+        if let ssh=single?.ws.focusedLeaf as? SSHTab,ssh.conn.persistentEnabled {
+            result += [entry(L("持久会话…"),"term") { [weak ssh] in ssh?.openPersistentSession() },.separator]
+        }
         result.append(entry(L("重命名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
         result.append(.separator)
         if let ws = single {
