@@ -816,6 +816,120 @@ static void test_resize_scrollback_roundtrip(void)
     hb_vt_free(v);
 }
 
+static void test_resize_empty_screen_keeps_cursor_at_top(void)
+{
+    hb_vt *v = mkvt(40, 80, 100);
+    int row, col;
+
+    /* Pane construction can shrink a still-empty screen before the shell's
+     * first prompt arrives. Spare bottom rows must not become history. */
+    hb_vt_resize(v, 24, 80);
+    CHECK_EQ_INT(hb_vt_scrollback_count(v), 0);
+    hb_vt_resize(v, 40, 80);
+    hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+    CHECK_EQ_INT(row, 0);
+    CHECK_EQ_INT(col, 0);
+    CHECK_EQ_INT(hb_vt_total_pushed(v), 0);
+    hb_vt_feed(v, "prompt> ", 8);
+    CHECK_EQ_INT(cp_at(v, 0, 0), 'p');
+    hb_vt_free(v);
+}
+
+static void test_resize_prompt_keeps_unused_rows_below_it(void)
+{
+    hb_vt *v = mkvt(40, 80, 100);
+    int row, col;
+    const int heights[] = {24, 40, 1, 52, 20, 40};
+    hb_vt_feed(v, "prompt> cd ", 11);
+    for (size_t i = 0; i < sizeof heights / sizeof heights[0]; i++) {
+        hb_vt_resize(v, heights[i], 80);
+        CHECK_EQ_INT(cp_at(v, 0, 0), 'p');
+        CHECK_EQ_INT(cp_at(v, 0, 8), 'c');
+        hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+        CHECK_EQ_INT(row, 0);
+        CHECK_EQ_INT(col, 11);
+        CHECK_EQ_INT(hb_vt_scrollback_count(v), 0);
+        CHECK_EQ_INT(hb_vt_total_pushed(v), 0);
+    }
+    hb_vt_free(v);
+}
+
+static void test_resize_trims_bottom_blanks_before_scrolling_real_output(void)
+{
+    hb_vt *v = mkvt(10, 20, 50);
+    int row, col;
+    const char *text = "L0\r\nL1\r\nL2\r\nL3\r\nL4";
+    hb_vt_feed(v, text, strlen(text));
+    hb_vt_resize(v, 3, 20);
+    CHECK_EQ_INT(hb_vt_scrollback_count(v), 2);
+    CHECK_EQ_INT(cp_at(v, -2, 1), '0');
+    CHECK_EQ_INT(cp_at(v, -1, 1), '1');
+    for (int r = 0; r < 3; r++)
+        CHECK_EQ_INT(cp_at(v, r, 1), '2' + r);
+    hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+    CHECK_EQ_INT(row, 2);
+    CHECK_EQ_INT(col, 2);
+    hb_vt_resize(v, 10, 20);
+    CHECK_EQ_INT(hb_vt_scrollback_count(v), 0);
+    for (int r = 0; r < 5; r++)
+        CHECK_EQ_INT(cp_at(v, r, 1), '0' + r);
+    hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+    CHECK_EQ_INT(row, 4);
+    hb_vt_free(v);
+}
+
+static void test_resize_preserves_an_explicit_cursor_below_empty_rows(void)
+{
+    hb_vt *v = mkvt(40, 80, 100);
+    int row, col;
+    hb_vt_feed(v, "\e[40;1H", strlen("\e[40;1H"));
+    hb_vt_resize(v, 24, 80);
+    hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+    CHECK_EQ_INT(row, 23);
+    CHECK_EQ_INT(hb_vt_scrollback_count(v), 16);
+    hb_vt_resize(v, 40, 80);
+    hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+    CHECK_EQ_INT(row, 39);
+    hb_vt_free(v);
+}
+
+static void test_resize_alternate_screen_does_not_add_blank_primary_history(void)
+{
+    hb_vt *v = mkvt(40, 80, 100);
+    int row, col;
+    hb_vt_feed(v, "prompt> ", 8);
+    hb_vt_feed(v, "\e[?1049h", strlen("\e[?1049h"));
+    hb_vt_resize(v, 24, 80);
+    hb_vt_resize(v, 40, 80);
+    hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+    CHECK_EQ_INT(row, 0);
+    CHECK_EQ_INT(hb_vt_scrollback_count(v), 0);
+    hb_vt_feed(v, "\e[?1049l", strlen("\e[?1049l"));
+    CHECK_EQ_INT(cp_at(v, 0, 0), 'p');
+    hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+    CHECK_EQ_INT(row, 0);
+    CHECK_EQ_INT(col, 8);
+    hb_vt_free(v);
+}
+
+static void test_resize_moves_wrap_metadata_with_retained_rows(void)
+{
+    hb_vt *v = mkvt(5, 4, 50);
+    hb_vt_feed(v, "12345", 5);
+    CHECK(hb_vt_line_wrapped(v, 0));
+    hb_vt_resize(v, 1, 4);
+    CHECK_EQ_INT(cp_at(v, 0, 0), '5');
+    CHECK(hb_vt_line_wrapped(v, -1));
+    hb_vt_feed(v, "\e[1;2HX", strlen("\e[1;2HX"));
+    CHECK(hb_vt_line_wrapped(v, -1));
+    hb_vt_resize(v, 5, 4);
+    CHECK_EQ_INT(cp_at(v, 0, 0), '1');
+    CHECK_EQ_INT(cp_at(v, 1, 1), 'X');
+    hb_vt_feed(v, "\e[2;3HY", strlen("\e[2;3HY"));
+    CHECK(hb_vt_line_wrapped(v, 0));
+    hb_vt_free(v);
+}
+
 static void test_ring_eviction(void)
 {
     hb_vt *v = mkvt(5, 20, 5);
@@ -908,6 +1022,12 @@ int main(void)
     test_wide_overwrite();
     test_ed3_clears_scrollback();
     test_resize_scrollback_roundtrip();
+    test_resize_empty_screen_keeps_cursor_at_top();
+    test_resize_prompt_keeps_unused_rows_below_it();
+    test_resize_trims_bottom_blanks_before_scrolling_real_output();
+    test_resize_preserves_an_explicit_cursor_below_empty_rows();
+    test_resize_alternate_screen_does_not_add_blank_primary_history();
+    test_resize_moves_wrap_metadata_with_retained_rows();
     test_ring_eviction();
     test_altscreen_save_restore();
     fprintf(stderr, "test_vt: %d checks, %d failures\n", hb_t_checks, hb_t_failures);

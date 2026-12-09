@@ -169,3 +169,29 @@ aborts with SIGABRT at its first controller test, so actual window closure and
 sheet interactions remain desktop acceptance items. The local debug bundle was
 refreshed and its signature verified; translation coverage and whitespace checks
 pass. No temporary runners or test data are included in the commit.
+
+### Terminal prompt origin after resize
+
+An empty 40-row VT resized to 24 rows and back previously moved its cursor from
+row 0 to row 16. The custom row-buffer resize always removed top rows, including
+unused blanks, then restored them above the screen as history on growth. Pane
+layout or font changes before the first shell prompt could therefore place it
+halfway down the terminal.
+
+Shrinking now discards unused trailing blank rows below the active cursor before
+scrolling real content into history. Explicit cursor positioning remains intact;
+growing still restores real history. Libvterm line metadata moves with retained
+rows so soft wrapping survives the same operations. Both main and alternate
+screens use this behavior.
+
+Six new Core regressions cover empty initialization, an existing prompt across
+repeated resizes including one row, partial output/history restoration, explicit
+cursor positioning, alternate-screen switching and wrap metadata. Core `vt`
+(22,193 checks), `vt-links`, `pty`, `session` and `share` all pass. The macOS
+TerminalView/Session integration now exercises actual frame changes and confirms
+that the first rendered text stays in row 0; all **22 focused Swift regressions**
+pass, including existing font/grid, PTY stty, session transfer and Workspace
+tests. ARM64 and x86_64 Core libraries and the app build successfully. The local
+debug bundle was refreshed and its signature verified. Existing running app
+processes retain their current VT state; Ctrl+L can redraw an affected shell at
+the top without deleting its command history.

@@ -956,10 +956,39 @@ static int cb_sb_clear(void *user)
     return 1;
 }
 
-/* 单缓冲行数变化（无 reflow，xterm 语义）。
- * can_sb：主屏缩行时顶行入 scrollback、增行时拉回；pos 仅活动屏传。 */
+static bool row_is_blank(const row_t *row)
+{
+    if (!row)
+        return true;
+    for (int c = 0; c < row->used; c++)
+        if (row->cells[c].chars[0])
+            return false;
+    return true;
+}
+
+/* Keep libvterm's wrap/line-mode metadata with the rows that actually moved. */
+static void resize_lineinfo(VTermLineInfo **pinfo, int orows, int nrows, int shift)
+{
+    VTermLineInfo *info = *pinfo, *nl;
+    if (!info || nrows == orows)
+        return;
+    if (shift < 0)
+        memmove(info, info - shift, (size_t)nrows * sizeof *info);
+    nl = realloc(info, (size_t)nrows * sizeof *nl);
+    if (!nl)
+        return;
+    if (nrows > orows) {
+        memmove(nl + shift, nl, (size_t)orows * sizeof *nl);
+        memset(nl, 0, (size_t)shift * sizeof *nl);
+        memset(nl + shift + orows, 0, (size_t)(nrows - orows - shift) * sizeof *nl);
+    }
+    *pinfo = nl;
+}
+
+/* 单缓冲行数变化（无 reflow，xterm 语义）。先裁掉光标下方的尾部空行，
+ * 剩余需滚出的顶行才入主屏历史；增行时拉回历史。pos 仅活动屏传。 */
 static void resize_rows(hb_vt *v, row_t ***pbuf, int orows, int nrows,
-                        bool can_sb, VTermPos *pos)
+                        bool can_sb, VTermPos *pos, VTermLineInfo **lineinfo)
 {
     row_t **b = *pbuf;
     int i;
@@ -969,6 +998,11 @@ static void resize_rows(hb_vt *v, row_t ***pbuf, int orows, int nrows,
 
     if (nrows < orows) {
         int drop = orows - nrows;
+        int end = orows;
+        while (drop > 0 && (!pos || end - 1 > pos->row) && row_is_blank(b[end - 1])) {
+            row_free(b[--end]);
+            drop--;
+        }
         for (i = 0; i < drop; i++) {
             row_t *leaving = b[i];
             bool wn = (i + 1 < orows && b[i + 1]) ? b[i + 1]->wrapped : false;
@@ -979,6 +1013,7 @@ static void resize_rows(hb_vt *v, row_t ***pbuf, int orows, int nrows,
             }
         }
         memmove(&b[0], &b[drop], (size_t)nrows * sizeof *b);
+        resize_lineinfo(lineinfo, orows, nrows, -drop);
         {
             row_t **nb = realloc(b, (size_t)nrows * sizeof *b);
             if (nb)
@@ -1001,6 +1036,7 @@ static void resize_rows(hb_vt *v, row_t ***pbuf, int orows, int nrows,
         if (nb)
             b = nb;
         memmove(&b[pulled], &b[0], (size_t)orows * sizeof *b);
+        resize_lineinfo(lineinfo, orows, nrows, pulled);
         for (i = pulled - 1; i >= 0; i--) {
             b[i] = row_new(v->cols);
             if (b[i])
@@ -1018,22 +1054,6 @@ static int cb_resize(int rows, int cols, VTermStateFields *fields, void *user)
 {
     hb_vt *v = user;
     int orows = v->rows;
-    int bi;
-
-    /* lineinfo 数组随行数变化（默认 allocator == malloc/free，realloc 兼容） */
-    for (bi = 0; bi < 2; bi++) {
-        VTermLineInfo *old = fields->lineinfos[bi];
-        VTermLineInfo *nl;
-        int r;
-        if (!old)
-            continue;
-        nl = realloc(old, (size_t)rows * sizeof *nl);
-        if (!nl)
-            continue;
-        for (r = orows; r < rows; r++)
-            memset(&nl[r], 0, sizeof nl[r]);
-        fields->lineinfos[bi] = nl;
-    }
 
     if (cols > v->cols && v->sb_arena) {
         /* arena 保持 sb_cap × cols 的最坏容量 */
@@ -1049,12 +1069,13 @@ static int cb_resize(int rows, int cols, VTermStateFields *fields, void *user)
     v->cols = cols;
 
     resize_rows(v, &v->prim, orows, rows, true,
-                v->alt_active ? NULL : &fields->pos);
+                v->alt_active ? NULL : &fields->pos, &fields->lineinfos[0]);
     resize_rows(v, &v->alt, orows, rows, false,
-                v->alt_active ? &fields->pos : NULL);
+                v->alt_active ? &fields->pos : NULL, &fields->lineinfos[1]);
 
     v->rows = rows;
     v->buf = v->alt_active ? v->alt : v->prim;
+    v->pg_row = -1;
     v->gen++;
     return 1;
 }
