@@ -10,6 +10,7 @@ dep_static = host_machine.system() == 'darwin'
 
 # sqlite3/zlib 在 macOS 上是 SDK .tbd（动态），不走 static。
 sqlite3_dep = dependency('sqlite3')
+zlib_dep = dependency('zlib')
 sodium_dep = dependency('libsodium', static: dep_static)
 vterm_dep = dependency('vterm', static: dep_static)
 ssh2_dep = dependency('libssh2', static: dep_static)
@@ -56,6 +57,7 @@ harbor_core_lib = static_library('harbor-core',
     'src/pty.c',
     'src/session.c',
     'src/serial.c',
+    'src/persistent.c',
     'src/ssh.c',
     'src/sshcfg.c',
     'src/hostio.c',
@@ -77,14 +79,14 @@ harbor_core_lib = static_library('harbor-core',
     include_directories: [core_inc, cjson_inc, core_priv_inc],
     c_args: core_c_args,
     link_whole: cjson_lib,
-    dependencies: [sqlite3_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
+    dependencies: [sqlite3_dep, zlib_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
                    thread_dep, util_dep, vncclient_dep] + freerdp_deps + fido_deps,
 )
 
 harbor_core_dep = declare_dependency(
     link_with: harbor_core_lib,
     include_directories: core_inc,
-    dependencies: [sqlite3_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
+    dependencies: [sqlite3_dep, zlib_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
                    thread_dep, util_dep, vncclient_dep] + freerdp_deps + fido_deps,
 )
 

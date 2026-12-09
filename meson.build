@@ -30,6 +30,7 @@ endif
 
 if get_option('core')
     subdir('core')
+    subdir('remote')
 endif
 
 if get_option('linux')
