@@ -722,7 +722,11 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.createsNewApplicationInstance = true
         var env: [String: String] = [:]
-        for key in ["HARBOR_DATA_DIR", "HARBOR_DEK_FILE", "HARBOR_DEV_ACTIONS"] {
+        var inheritedKeys=["HARBOR_DATA_DIR", "HARBOR_DEK_FILE"]
+        #if DEBUG
+        inheritedKeys.append("HARBOR_DEV_ACTIONS")
+        #endif
+        for key in inheritedKeys {
             if let val = ProcessInfo.processInfo.environment[key] {
                 env[key] = val
             }

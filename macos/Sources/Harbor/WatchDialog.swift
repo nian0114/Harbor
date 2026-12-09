@@ -173,7 +173,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         installer.constrainToContent(minimumWidth: 180)
         let installerRow = NSStackView(views: [installer, NSView()])
         installerRow.orientation = .horizontal; advanced.addBody(installerRow)
-        let tester = modal.addFootBtn(L("规则测试器"), id: "watch-tester") { [weak self] in self?.openTester() }
+        let tester = modal.addFootBtn(L("规则测试器"), id: "watch-rule-tester") { [weak self] in self?.openTester() }
         modal.moveFooterActionToLeading(tester)
         let done = modal.addFootBtn(L("完成"), style: .primary, accept: true, id: "watch-done")
         done.keyEquivalentModifierMask = .command
@@ -278,17 +278,17 @@ final class WatchTester: NSObject {
         let modal = HModal(title: L("规则测试器")); self.modal = modal
         modal.addBody(vWrappedLabel(L("粘贴一段终端输出样例，用当前信号与规则跑一遍引擎。"),
                                    font: .systemFont(ofSize: 13), token: "text2"))
-        textV = NSTextView(); textV.setAccessibilityIdentifier("watch-test-text")
+        textV = NSTextView(); textV.setAccessibilityIdentifier("watch-rule-test-text")
         textV.setAccessibilityLabel(L("终端输出样例"))
         modal.addBody(WatchForm.field(L("终端输出样例"), input: WatchTextEditor.surface(editor: textV, height: 140), textarea: true))
         result = vWrappedLabel("", font: .monospacedSystemFont(ofSize: 12, weight: .regular), token: "text2")
         result.isSelectable = true; result.isHidden = true
-        result.setAccessibilityIdentifier("watch-test-result"); modal.addBody(result)
-        modal.addFootBtn(L("关闭"), accept: false, id: "watch-test-close")
-        let run = modal.addFootBtn(L("测试"), style: .primary, id: "watch-test-run") { [weak self] in self?.onRun() }
+        result.setAccessibilityIdentifier("watch-rule-test-result"); modal.addBody(result)
+        modal.addFootBtn(L("关闭"), accept: false, id: "watch-rule-test-close")
+        let run = modal.addFootBtn(L("测试"), style: .primary, id: "watch-rule-test-run") { [weak self] in self?.onRun() }
         run.keyEquivalent = "\r"; run.keyEquivalentModifierMask = .command
         run.toolTip = L("测试") + " (⌘↩)"
-        modal.present(kind: "watch-tester", in: parent) { [weak self] _ in
+        modal.present(kind: "watch-rule-tester", in: parent) { [weak self] _ in
             if let self { Self.live.removeAll { $0 === self } }
         }
         modal.window?.makeFirstResponder(textV)
