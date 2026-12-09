@@ -4,6 +4,16 @@ import SQLite3
 @testable import HarborKit
 
 final class KeyStorageTests: XCTestCase {
+    func testLinuxKeyKindsRemainVisibleWithoutRewritingSyncedMetadata() throws {
+        let object = try XCTUnwrap(hb_obj_new("key")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"kind","ecdsa-p521")
+        XCTAssertEqual(KeyStorage.kind(of:object),"ecdsa-p521")
+        XCTAssertNil(hb_obj_get_str(object,"keytype"))
+        hb_obj_set_str(object,"keytype","")
+        XCTAssertEqual(KeyStorage.kind(of:object),"ecdsa-p521")
+        hb_obj_set_str(object,"keytype","ed25519")
+        XCTAssertEqual(KeyStorage.kind(of:object),"ed25519")
+    }
     private var directory: URL!
     private var vault: OpaquePointer!
     override func setUpWithError() throws {

@@ -155,7 +155,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let id = hb_obj_id(o).str
             items.append((id, "key",
                           hb_obj_get_str(o, "name").str,
-                          hb_obj_get_str(o, "keytype").str,
+                          KeyStorage.kind(of: o),
                           hb_obj_get_str(o, "fingerprint").str,
                           Int(hb_obj_get_int(o, "bits", 0)),
                           hb_obj_get_str(o, "created").str,

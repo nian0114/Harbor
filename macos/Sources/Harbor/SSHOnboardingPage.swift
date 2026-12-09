@@ -245,7 +245,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
             defer { hb_obj_free(key) }
             if host.auth == "cert",!CertificateStorage.isUsable(key) { continue }
             let id = hb_obj_id(key).str, name = hb_obj_get_str(key,"name").str
-            let type = hb_obj_get_str(key,"keytype").str
+            let type = KeyStorage.kind(of: key)
             let label = (name.isEmpty ? id : name) + " · " + type + (hb_obj_get_bool(key,"confirm",false) ? " · "+L("每次使用需确认") : "")
             keyPicker.addItem(withTitle:label); keyPicker.lastItem?.representedObject = id
         }

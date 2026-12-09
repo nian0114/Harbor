@@ -778,7 +778,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         keyP.addItem(withTitle:objects.isEmpty ? L("暂无可用密钥，请先导入或生成") : L("请选择一个密钥"))
         for object in objects {
             if authMode == "cert",!CertificateStorage.isUsable(object) { continue }
-            let name = hb_obj_get_str(object,"name").str, type = hb_obj_get_str(object,"keytype").str
+            let name = hb_obj_get_str(object,"name").str, type = KeyStorage.kind(of: object)
             let id = hb_obj_id(object).str
             keyP.addItem(withTitle:(name.isEmpty ? id : name)+" · "+type+(hb_obj_get_bool(object,"confirm",false) ? " · "+L("每次使用需确认") : ""))
             keyIds.append(id)

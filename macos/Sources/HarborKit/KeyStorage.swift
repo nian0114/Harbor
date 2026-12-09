@@ -4,6 +4,13 @@ import CHarbor
 /// Parsing/generation is separate from persistence. Publish an ID only after
 /// the key object and every required encrypted secret have committed together.
 public enum KeyStorage {
+    /// Linux stores the key algorithm as kind; newer macOS objects also
+    /// publish keytype. Reading either schema must not rewrite synced objects.
+    public static func kind(of object: OpaquePointer?) -> String {
+        guard let object else { return "" }
+        let type = hb_obj_get_str(object, "keytype").map { String(cString: $0) } ?? ""
+        return type.isEmpty ? hb_obj_get_str(object, "kind").map { String(cString: $0) } ?? "" : type
+    }
     public struct Saved {
         public let id: String
         public let name: String
