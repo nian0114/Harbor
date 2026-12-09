@@ -1209,6 +1209,9 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     override func scrollWheel(with e: NSEvent) {
+        if let viewport = enclosingScrollView as? ShareTerminalViewport, viewport.isClipped {
+            viewport.scrollWheel(with:e); return
+        }
         guard let vt = self.vt else { return }
         // Use AppKit's line delta for a mouse wheel and pixel delta for a
         // trackpad. Both already include the system/device direction setting;
