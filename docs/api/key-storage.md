@@ -6,6 +6,8 @@ macOS 本地 Vault DEK 与同步 VK/token 存在按数据目录隔离的 Keychai
 
 Secure Enclave 包装/解包失败保留原始 Keychain OSStatus，启动错误按系统状态区分授权交互、签名权限、设备私钥缺失及服务不可用，另行区分旧密钥冲突和读回验证失败。只有实际存在旧密钥文件时才提示该文件被保留；错误信息不包含密钥字节或任意 NSError 查询载荷。错误详情用于恢复诊断，不绕过授权、不自动替换现有保险库密钥。
 
+本地 ad-hoc macOS 包使用 `macos/Harbor.entitlements` 声明 `com.apple.application-identifier=dev.harbor.Harbor`，为 Secure Enclave 提供默认的应用 Keychain 访问组标识。此模式不声明需要 provisioning 授权的显式 `keychain-access-groups`，不声明其他应用的访问组。构建和打包重签统一经过 `scripts/sign-macos-app.sh`，不能以不带 entitlements 的重签覆盖。签名和原生进程启动验证不能代替用户 GUI 环境中的实际密钥访问验收。
+
 `hb_vault_create_key(vault, key, private_text, passphrase)` 用于保存已经由密钥解析器或生成器产生的新密钥。`key` 必须是新 ID 的 `key` 对象，`private_text` 必须非空；`passphrase` 为 NULL 或空字符串时不缓存口令。
 
 对象元数据、加密的 `private` secret、可选的 `passphrase` secret 在同一 SQLite 事务内提交。任一步失败都会回滚，不留下可见的半成品密钥，不发布变更通知。成功提交后只发布一次 `key` 通知。输入对象不被修改，调用方仍负责释放对象及清理 `hb_key_info`。已有 ID（包括 tombstone）返回 `HB_ERR_EXISTS`，不会覆盖或复活原对象。

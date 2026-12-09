@@ -449,3 +449,26 @@ GUI error status; these diagnostics do not establish that access is restored.
 All **10 related tests** pass, covering original-key preservation on wrapping
 failure, exact authorization status propagation, blocked unsealing with no
 fallback/write, legacy-file migration protection and safe error messages.
+
+### Restore the local app identifier when signing
+
+The GUI alert now reports **errSecMissingEntitlement (-34018)**. All three
+build/package paths signed ad-hoc without any application identifier. Local
+signing now supplies `com.apple.application-identifier=dev.harbor.Harbor` so
+Secure Enclave can use the implicit default Keychain group. A shared signing
+entry point preserves it on both rebuild and packaging re-signs.
+
+An initial explicit `keychain-access-groups` experiment was rejected at process
+launch (SIGKILL / LaunchServices spawn failure). It was removed: the final
+local ad-hoc configuration declares only the app identifier, with no explicit
+access groups, certificate/team claims or custom designated requirement.
+
+The native regression builds a disposable C app, signs and launches it, then
+repeats after replacing its executable; both passes verify the exact embedded
+entitlements and complete bundle signature. The refreshed Harbor bundle also
+passes strict signature verification. This test does not use any Keychain
+items; actual Vault recovery in the user's GUI session remains to be confirmed.
+
+After manually updating a local debug bundle, use
+`bash scripts/sign-macos-app.sh PATH/Harbor.app`. Run the native regression with
+`python3 -m unittest discover -s scripts/tests -p test_macos_signing.py -v`.

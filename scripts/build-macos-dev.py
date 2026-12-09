@@ -152,8 +152,7 @@ def build(args, build_dir, env, arch):
         }
         (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
         run([tools["plutil"], "-lint", contents / "Info.plist", resources / "en.strings"], env)
-        run([tools["codesign"], "--force", "--sign", "-", staged], env)
-        run([tools["codesign"], "--verify", "--deep", "--strict", staged], env)
+        run(["/bin/bash", ROOT / "scripts/sign-macos-app.sh", staged], env)
         previous = Path(stage) / "previous.app"
         if app.exists():
             app.rename(previous)
