@@ -54,6 +54,32 @@ final class SftpQueueTests: XCTestCase {
         XCTAssertEqual(TransferQueueRetention.retained(jobs).map(\.id), [0, 1, 2, 3, 4])
     }
 
+    func testEditedFileUsesTheQueueAndOriginalPathAfterBrowserNavigation() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let original = dir.appendingPathComponent("original"), other = dir.appendingPathComponent("other")
+        for path in [original,other] { try FileManager.default.createDirectory(at:path,withIntermediateDirectories:true) }
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let source = dir.appendingPathComponent("cached.txt"), target = original.appendingPathComponent("remote.txt")
+        try Data("edited contents".utf8).write(to:source)
+        try Data("old contents".utf8).write(to:target)
+        let view = SftpView(notifications:NotifyCenter(system:NoopSystemNotifier())), window = mount(view)
+        defer { view.teardown(); window.close() }
+        let pane = view.panes[1]; pane.pick(nil)
+        settle(view) { pane.state == .browse }
+        pane.browseTo(other.path,nav:true); settle(view) { pane.cwd == other.path }
+        view.enqueueEditedFile(localPath:source.path,remotePath:target.path,to:pane)
+        settle(view) { !view.xers.isEmpty && view.xers.allSatisfy { $0.state != .run } }
+        let transfer = try XCTUnwrap(view.xers.last)
+        XCTAssertEqual(transfer.state,.done); XCTAssertNotNil(transfer.row)
+        XCTAssertEqual(try Data(contentsOf:target),Data("edited contents".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:other.appendingPathComponent("remote.txt").path))
+        view.enqueueEditedFile(localPath:dir.appendingPathComponent("missing.txt").path,
+            remotePath:original.appendingPathComponent("failure.txt").path,to:pane)
+        settle(view) { view.xers.last?.state == .fail }
+        XCTAssertEqual(view.xers.last?.state,.fail)
+        XCTAssertFalse(view.xers.last?.err?.isEmpty ?? true)
+    }
+
     func testRealCopiesKeepThreeResultsAndFailureClearDoesNotRemoveOtherHistory() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let left = dir.appendingPathComponent("left"), right = dir.appendingPathComponent("right")
