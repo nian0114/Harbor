@@ -6,6 +6,7 @@ import HarborKit
 
 enum TerminalPaint {
     case rect(CGRect, Theme.RGBA, radius: CGFloat = 0, stroke: CGFloat = 0, clip: CGRect? = nil)
+    case selection(CGRect, Theme.RGBA, corners: SIMD4<Float>)
     case line(CGPoint, CGPoint, CGFloat, Theme.RGBA)
     case text(CTLine, CGPoint, CGPoint, CGRect, Theme.RGBA)
     case image(MTLTexture, CGRect)
@@ -52,14 +53,28 @@ final class TerminalMetalRenderer {
                     // Square fills tile the VT grid. Fading their shared edges
                     // exposes the clear color at fractional row/column bounds.
                     float a = 1;
-                    if (v.box.z > 0 || v.box.w > 0) {
+                    if (v.box.z < 0) {
+                        // Selection reuses the clip payload for four corner
+                        // radii. Only exposed corners fade; shared row edges
+                        // keep full coverage at fractional grid positions.
+                        bool right = v.local.x > v.box.x*.5;
+                        bool bottom = v.local.y > v.box.y*.5;
+                        float r = bottom ? (right ? v.clip.z : v.clip.w) : (right ? v.clip.y : v.clip.x);
+                        float2 corner = float2(right ? v.box.x-r : r, bottom ? v.box.y-r : r);
+                        float2 delta = abs(v.local-corner);
+                        bool inCorner = (right ? v.local.x > corner.x : v.local.x < corner.x)
+                            && (bottom ? v.local.y > corner.y : v.local.y < corner.y);
+                        float d = length(delta)-r;
+                        float aa = max(fwidth(d),.01);
+                        if (r > 0 && inCorner) a = 1-smoothstep(-aa*.5,aa*.5,d);
+                    } else if (v.box.z > 0 || v.box.w > 0) {
                         float2 q = abs(v.local - v.box.xy * .5) - (v.box.xy * .5 - v.box.z);
                         float d = length(max(q, float2(0))) + min(max(q.x,q.y),0.0) - v.box.z;
                         float aa = max(fwidth(d), .01);
                         a = 1 - smoothstep(-aa*.5, aa*.5, d);
                         if (v.box.w > 0) a *= smoothstep(-aa*.5, aa*.5, d + v.box.w);
                     }
-                    if (v.clip.z > 0) {
+                    if (v.box.z >= 0 && v.clip.z > 0) {
                         float2 cq=abs(v.point-v.clip.xy-v.clip.zw*.5)-(v.clip.zw*.5-3);
                         float cd=length(max(cq,float2(0)))+min(max(cq.x,cq.y),0.0)-3;
                         a *= 1-smoothstep(-fwidth(cd)*.5,fwidth(cd)*.5,cd);
@@ -217,21 +232,22 @@ final class TerminalMetalRenderer {
             if batches.last?.texture === texture { batches[batches.count - 1].vertices += vertices }
             else { batches.append(Batch(texture: texture, vertices: vertices)) }
         }
-        func quad(_ rect: CGRect, uv: CGRect, color: Theme.RGBA, radius: CGFloat = 0, stroke: CGFloat = 0, glyph: Bool = false, opaque: Bool = false, texture: MTLTexture? = nil, clip: CGRect? = nil) {
+        func quad(_ rect: CGRect, uv: CGRect, color: Theme.RGBA, radius: CGFloat = 0, stroke: CGFloat = 0, glyph: Bool = false, opaque: Bool = false, texture: MTLTexture? = nil, clip: CGRect? = nil, selectionCorners: SIMD4<Float>? = nil) {
             guard !rect.isEmpty else { return }
             let c = SIMD4<Float>(Float(color.r), Float(color.g), Float(color.b), Float(color.a))
-            let box = opaque ? SIMD4<Float>(-1,0,0,0) : glyph ? SIMD4<Float>.zero : SIMD4(Float(rect.width), Float(rect.height), Float(radius), Float(stroke))
+            let box = opaque ? SIMD4<Float>(-1,0,0,0) : glyph ? SIMD4<Float>.zero : SIMD4(Float(rect.width), Float(rect.height), selectionCorners == nil ? Float(radius) : -1, Float(stroke))
             func vertex(_ x: CGFloat, _ y: CGFloat) -> Vertex {
                 Vertex(position: SIMD2(Float(rect.minX + x * rect.width), Float(rect.minY + y * rect.height)),
                     uv: SIMD2(Float(uv.minX + x * uv.width), Float(uv.minY + y * uv.height)),
                     local: SIMD2(Float(x * rect.width), Float(y * rect.height)), color: c, box: box,
-                    clip: clip.map { SIMD4(Float($0.minX),Float($0.minY),Float($0.width),Float($0.height)) } ?? .zero)
+                    clip: selectionCorners ?? clip.map { SIMD4(Float($0.minX),Float($0.minY),Float($0.width),Float($0.height)) } ?? .zero)
             }
             append([vertex(0,0),vertex(1,0),vertex(0,1),vertex(0,1),vertex(1,0),vertex(1,1)], texture: texture ?? resources.texture)
         }
         for paint in paints {
             switch paint {
             case .rect(let rect, let color, let radius, let stroke, let clip): quad(rect, uv: .zero, color: color, radius: radius, stroke: stroke, clip:clip)
+            case .selection(let rect,let color,let corners): quad(rect,uv:.zero,color:color,selectionCorners:corners)
             case .line(let a, let b, let width, let color):
                 let length = hypot(b.x-a.x,b.y-a.y)
                 guard length > 0 else { continue }

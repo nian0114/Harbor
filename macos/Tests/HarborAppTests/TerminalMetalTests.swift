@@ -8,6 +8,28 @@ import XCTest
 @testable import Harbor
 
 final class TerminalMetalTests: XCTestCase {
+    func testJoinedSelectionCornersMatchTheCPUWithoutSharedRowSeams() throws {
+        XCTAssertEqual(MemoryLayout<TerminalMetalRenderer.Vertex>.stride,80)
+        guard let renderer = TerminalMetalRenderer() else { throw XCTSkip("Metal device/compiler unavailable in this session") }
+        let size = CGSize(width:64,height:80),background = Theme.RGBA(0x18222b),color = Theme.RGBA(0x80b0d0,0.3)
+        let regions = TerminalSelectionRegion.joined([
+            CGRect(x:12,y:4,width:40,height:19.5),CGRect(x:4,y:23.5,width:48,height:19.5),
+            CGRect(x:4,y:43,width:27,height:19.5)])
+        for scale: CGFloat in [1,2] {
+            let context = try XCTUnwrap(CGContext(data:nil,width:Int(size.width*scale),height:Int(size.height*scale),
+                bitsPerComponent:8,bytesPerRow:0,space:CGColorSpace(name:CGColorSpace.sRGB)!,
+                bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.translateBy(x:0,y:size.height*scale);context.scaleBy(x:scale,y:-scale)
+            context.setFillColor(background.color.cgColor);context.fill(CGRect(origin:.zero,size:size))
+            context.setFillColor(color.color.cgColor)
+            for region in regions { context.addPath(region.path) };context.fillPath()
+            let cpu = try rgba(XCTUnwrap(context.makeImage()))
+            let paints = regions.map { TerminalPaint.selection($0.rect,color,corners:$0.corners) }
+            let gpu = try rgba(XCTUnwrap(renderer.image(paints,background:background,size:size,scale:scale)))
+            let error = zip(cpu,gpu).reduce(0.0) { $0+abs(Double($1.0)-Double($1.1)) }/Double(cpu.count)
+            XCTAssertLessThan(error,1.2,"Selection-only CPU/Metal coverage at \(scale)x")
+        }
+    }
     private func cpuImage(_ terminal: TerminalView, scale: CGFloat) throws -> CGImage {
         let width = Int(terminal.bounds.width*scale), height = Int(terminal.bounds.height*scale)
         let context = try XCTUnwrap(CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,
