@@ -46,6 +46,7 @@ final class SyncService {
 
     // ---- 传输 ----
     private let session: URLSession
+    private let credentialStore: LocalSecretStore?
     private var roundTasks: [URLSessionDataTask] = []
     private var wsSession: URLSession!
     private var wsTask: URLSessionWebSocketTask?
@@ -64,7 +65,9 @@ final class SyncService {
 
     var isBusy: Bool { opCount > 0 || busy }
 
-    init(configuration: URLSessionConfiguration = .ephemeral, resume: Bool = true) {
+    init(configuration: URLSessionConfiguration = .ephemeral, resume: Bool = true,
+         credentialStore: LocalSecretStore? = nil) {
+        self.credentialStore = credentialStore
         let cfg = configuration
         cfg.timeoutIntervalForRequest = Self.reqTimeout
         TransportSecurity.configure(cfg)
@@ -176,7 +179,7 @@ final class SyncService {
     }
 
     private var secureCredentials: LocalSecretStore {
-        LocalSecretStore(service: "dev.harbor.Harbor.sync", account: credsAccount)
+        credentialStore ?? LocalSecretStore(service: "dev.harbor.Harbor.sync", account: credsAccount)
     }
     private func validCredentials(_ data: Data) -> Bool {
         guard let payload = String(data: data, encoding: .utf8), let dot = payload.firstIndex(of: "."),
@@ -238,9 +241,11 @@ final class SyncService {
                          forHTTPHeaderField: "Content-Type")
         }
         var task: URLSessionDataTask!
+        let requestGeneration = gen
         task = session.dataTask(with: req) { [weak self] data, resp, err in
             DispatchQueue.main.async {
                 guard let self else { return }
+                if authed && requestGeneration != self.gen { cb(0, nil, nil); return }
                 if round, let i = self.roundTasks.firstIndex(
                     of: task) { self.roundTasks.remove(at: i) }
                 guard err == nil, let data,
@@ -708,6 +713,10 @@ final class SyncService {
     func totpSetup(cb: @escaping (OpResult) -> Void) {
         let o = newOp(.simple, cb); o.what = 0; simpGo(o)
     }
+    func refreshTotpStatus(cb: ((OpResult) -> Void)? = nil) {
+        guard state != .signedOut else { return }
+        let o = newOp(.simple, cb); o.what = 5; simpGo(o)
+    }
     func totpEnable(_ code: String, cb: @escaping (OpResult) -> Void) {
         let o = newOp(.simple, cb); o.what = 1; o.code = strdup(code)
         simpGo(o)
@@ -737,11 +746,21 @@ final class SyncService {
         case 3: method = "GET"; path = "/v1/devices"
         case 4: path = "/v1/devices/\(String(cString: o.deviceId!))/revoke"
             body = "{\"wipe\":\(o.wipe ? "true" : "false")}"
+        case 5: method = "GET"; path = "/v1/totp/status"
         default: o.end(); return
         }
         http(serverUrl, method, path, body, authed: true) {
             [weak self, weak o] st, txt, obj in
             guard let self, let o else { return }
+            guard o.gen == self.gen else { o.end(); return }
+            if o.what == 5 && st == 200 {
+                guard let value = obj?["totp_enabled"] as? NSNumber,
+                      CFGetTypeID(value) == CFBooleanGetTypeID() else {
+                    o.result(false, "server_error", L("服务器错误"), 0); o.end(); return
+                }
+                self.totpStatus = value.boolValue
+                o.result(true, nil, nil, 0); o.end(); return
+            }
             if st == 0 {
                 o.result(false, "network", jstr(obj, "message") ?? L("无法连接服务器"), 0)
                 o.end(); return
@@ -1248,6 +1267,7 @@ final class SyncService {
         startTriggers()
         wsConnect()
         syncKick()
+        refreshTotpStatus()
     }
 
     // ================= API =================
