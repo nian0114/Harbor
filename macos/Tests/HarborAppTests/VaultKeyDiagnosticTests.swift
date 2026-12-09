@@ -20,4 +20,35 @@ final class VaultKeyDiagnosticTests: XCTestCase {
         let error = NSError(domain:"fixture",code:1,userInfo:[NSLocalizedDescriptionKey:"PRIVATE_KEY_PAYLOAD"])
         XCTAssertFalse(VaultKeyDiagnostic.message(for:error,legacyExists:false).contains("PRIVATE_KEY_PAYLOAD"))
     }
+    func testIdentifiesTheNativeOperationInsteadOfGuessingFromTheStatus() {
+        let error = LocalSecretStore.Failure.keychain(errSecMissingEntitlement)
+        let events: [VaultKeyDiagnostic.Event] = [
+            .init(operation:.readSecret,status:errSecSuccess),
+            .init(operation:.findDeviceKey,status:errSecItemNotFound),
+            .init(operation:.createDeviceKey,status:errSecMissingEntitlement)
+        ]
+        let message = VaultKeyDiagnostic.message(for:error,legacyExists:false,events:events)
+        XCTAssertTrue(message.contains(String(format:L("失败阶段：%@"),L("创建设备私钥"))))
+        let report = VaultKeyDiagnostic.report(error:error,events:events)
+        XCTAssertEqual(report["status"] as? OSStatus,errSecMissingEntitlement)
+        let operations = report["operations"] as? [[String:Any]]
+        XCTAssertEqual(operations?.last?["operation"] as? String,"createDeviceKey")
+        XCTAssertEqual(operations?.count,3)
+    }
+    func testDiagnosticFileContainsOnlySafeMetadataAndMarksLaterSuccess() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let file = directory.appendingPathComponent("vault-key-diagnostic.json")
+        let error = NSError(domain:"PRIVATE_QUERY",code:1,userInfo:[NSLocalizedDescriptionKey:"PRIVATE_KEY_PAYLOAD"])
+        VaultKeyDiagnostic.writeReport(error:error,events:[],in:directory)
+        let failed = try Data(contentsOf:file)
+        XCTAssertFalse(String(decoding:failed,as:UTF8.self).contains("PRIVATE"))
+        let attributes = try FileManager.default.attributesOfItem(atPath:file.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue,0o600)
+        VaultKeyDiagnostic.writeReport(error:nil,events:[],in:directory)
+        let ready = try JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any]
+        XCTAssertEqual(ready?["state"] as? String,"ready")
+        XCTAssertNil(ready?["status"])
+    }
 }

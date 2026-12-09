@@ -8253,3 +8253,30 @@ msgstr "Readback verification failed after saving the key. Migration has not com
 
 msgid "密钥缺失或格式无法验证，未创建替代密钥。"
 msgstr "The key is missing or its format could not be verified. No replacement key has been created."
+
+msgid "读取 Keychain 密钥"
+msgstr "Reading the Keychain key"
+
+msgid "更新 Keychain 密钥"
+msgstr "Updating the Keychain key"
+
+msgid "保存 Keychain 密钥"
+msgstr "Saving the Keychain key"
+
+msgid "查找设备私钥"
+msgstr "Finding the device private key"
+
+msgid "创建设备私钥访问控制"
+msgstr "Creating access control for the device private key"
+
+msgid "创建设备私钥"
+msgstr "Creating the device private key"
+
+msgid "包装保险库密钥"
+msgstr "Wrapping the vault key"
+
+msgid "解包保险库密钥"
+msgstr "Unwrapping the vault key"
+
+msgid "失败阶段：%@"
+msgstr "Failed operation: %@"

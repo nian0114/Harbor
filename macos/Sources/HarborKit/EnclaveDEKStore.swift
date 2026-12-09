@@ -16,23 +16,30 @@ public enum EnclaveDEKStore {
         return errSecNotAvailable
     }
 
-    public static func store(service: String, account: String) -> LocalSecretStore {
-        let raw = LocalSecretStore(service:service,account:account)
+    public static func store(service: String, account: String,
+                             observe: @escaping KeyStorageObserver = { _, _ in }) -> LocalSecretStore {
+        let raw = LocalSecretStore(service:service,account:account,observe:observe)
         return wrapped(raw, available:SecureEnclave.isAvailable,
             seal: { plain in
-                let key = try key(account:account,create:true)
+                let key = try key(account:account,create:true,observe:observe)
                 guard let pub = SecKeyCopyPublicKey(key) else { throw LocalSecretStore.Failure.invalid }
                 var error: Unmanaged<CFError>?
                 guard let encrypted = SecKeyCreateEncryptedData(pub,algorithm,plain as CFData,&error) else {
-                    throw error?.takeRetainedValue() ?? NSError(domain:NSOSStatusErrorDomain,code:Int(errSecDecode))
+                    let failure: Error = error?.takeRetainedValue() ?? NSError(domain:NSOSStatusErrorDomain,code:Int(errSecDecode))
+                    observe(.encryptDEK,status(for:failure))
+                    throw failure
                 }
+                observe(.encryptDEK,errSecSuccess)
                 return encrypted as Data
             }, open: { cipher in
-                let key = try key(account:account,create:false)
+                let key = try key(account:account,create:false,observe:observe)
                 var error: Unmanaged<CFError>?
                 guard let plain = SecKeyCreateDecryptedData(key,algorithm,cipher as CFData,&error) else {
-                    throw error?.takeRetainedValue() ?? NSError(domain:NSOSStatusErrorDomain,code:Int(errSecDecode))
+                    let failure: Error = error?.takeRetainedValue() ?? NSError(domain:NSOSStatusErrorDomain,code:Int(errSecDecode))
+                    observe(.decryptDEK,status(for:failure))
+                    throw failure
                 }
+                observe(.decryptDEK,errSecSuccess)
                 return plain as Data
             })
     }
@@ -69,25 +76,34 @@ public enum EnclaveDEKStore {
         },write:write)
     }
 
-    private static func key(account:String,create:Bool) throws -> SecKey {
+    private static func key(account:String,create:Bool,observe:KeyStorageObserver) throws -> SecKey {
         let tag = Data("dev.harbor.Harbor.dek.".utf8) + Data(SHA256.hash(data:Data(account.utf8)))
         let query: [String:Any] = [kSecClass as String:kSecClassKey,
             kSecAttrApplicationTag as String:tag,kSecAttrKeyType as String:kSecAttrKeyTypeECSECPrimeRandom,
             kSecReturnRef as String:true]
         var found: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary,&found)
+        observe(.findDeviceKey,status)
         if status == errSecSuccess, let found { return found as! SecKey }
         guard status == errSecItemNotFound, create else { throw LocalSecretStore.Failure.keychain(status) }
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil,kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            .privateKeyUsage,&error) else { throw LocalSecretStore.Failure.invalid }
+            .privateKeyUsage,&error) else {
+            let failure: Error = error?.takeRetainedValue() ?? NSError(domain:NSOSStatusErrorDomain,code:Int(errSecParam))
+            observe(.createAccessControl,Self.status(for:failure))
+            throw failure
+        }
+        observe(.createAccessControl,errSecSuccess)
         let attributes: [String:Any] = [kSecAttrKeyType as String:kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeySizeInBits as String:256,kSecAttrTokenID as String:kSecAttrTokenIDSecureEnclave,
             kSecPrivateKeyAttrs as String:[kSecAttrIsPermanent as String:true,
                 kSecAttrApplicationTag as String:tag,kSecAttrAccessControl as String:access]]
         guard let key = SecKeyCreateRandomKey(attributes as CFDictionary,&error) else {
-            throw error?.takeRetainedValue() ?? NSError(domain:NSOSStatusErrorDomain,code:Int(errSecNotAvailable))
+            let failure: Error = error?.takeRetainedValue() ?? NSError(domain:NSOSStatusErrorDomain,code:Int(errSecNotAvailable))
+            observe(.createDeviceKey,Self.status(for:failure))
+            throw failure
         }
+        observe(.createDeviceKey,errSecSuccess)
         return key
     }
 }

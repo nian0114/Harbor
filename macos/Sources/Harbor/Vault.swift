@@ -66,9 +66,6 @@ final class Vault {
     private var dbFile: URL {
         dataDir.appendingPathComponent("vault.db") }
 
-    private var secureDEK: LocalSecretStore {
-        EnclaveDEKStore.store(service: "dev.harbor.Harbor.vault", account: dekAccount)
-    }
     private func fileDEK() -> Data? {
         (try? Data(contentsOf: keyFile)).flatMap { $0.count == 32 ? $0 : nil }
     }
@@ -115,17 +112,26 @@ final class Vault {
                     if let data = try? genDEK(), fileDEKSet(data) { dekFallback = true; return data }
                 }
             } else {
+                var events: [VaultKeyDiagnostic.Event] = []
+                let secureDEK = EnclaveDEKStore.store(service:"dev.harbor.Harbor.vault",account:dekAccount) {
+                    if events.count < 32 { events.append(.init(operation:$0,status:$1)) }
+                }
                 do {
-                    if let data = try secureDEK.load(migrating: keyFile, valid: { $0.count == 32 }) { return data }
+                    if let data = try secureDEK.load(migrating: keyFile, valid: { $0.count == 32 }) {
+                        VaultKeyDiagnostic.writeReport(error:nil,events:events,in:dataDir)
+                        return data
+                    }
                     guard !FileManager.default.fileExists(atPath: dbFile.path) else {
                         throw LocalSecretStore.Failure.invalid
                     }
                     let data = try genDEK()
                     try secureDEK.save(data)
+                    VaultKeyDiagnostic.writeReport(error:nil,events:events,in:dataDir)
                     return data
                 } catch {
+                    VaultKeyDiagnostic.writeReport(error:error,events:events,in:dataDir)
                     let detail = VaultKeyDiagnostic.message(for:error,
-                        legacyExists:FileManager.default.fileExists(atPath:keyFile.path))
+                        legacyExists:FileManager.default.fileExists(atPath:keyFile.path),events:events)
                     if dekAlert(detail) { continue }
                     NSApp.terminate(nil); exit(1)
                 }
