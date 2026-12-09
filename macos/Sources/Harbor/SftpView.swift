@@ -98,6 +98,7 @@ final class Xfer {
     var pct: NSTextField?
     var xbtn: NSButton?
     var pauseButton: NSButton?
+    var pauseButtonWidth:NSLayoutConstraint?
     var checkpoint: SftpCheckpoint?
     var checkpointSavedAt = Date.distantPast
     var persistenceWarning = false
@@ -2767,11 +2768,13 @@ final class SftpView: NSView {
         x.pauseButton?.isEnabled=true
         x.pauseButton?.isHidden = x.state == .done || x.state == .cancel
         x.pauseButton?.title = x.state == .run ? L("暂停") : L("移除")
+        if let button=x.pauseButton as? HBtn { x.pauseButtonWidth?.constant=max(46,button.paddedContentSize.width) }
         x.pauseButton?.toolTip = x.state == .run ? L("暂停并保留已传内容") : L("移除续传记录，保留磁盘上的未完成文件")
         x.xbtn?.isEnabled=true
         x.xbtn?.isHidden = x.state == .done || x.state == .cancel
         (x.xbtn as? TransferActionButton)?.showResume(x.state != .run)
-        x.buttonWidth?.constant = x.state == .run ? 23 : 46
+        let labelWidth=x.xbtn.map { ($0.title as NSString).size(withAttributes:[.font:$0.font ?? NSFont.systemFont(ofSize:12.5)]).width+12 } ?? 46
+        x.buttonWidth?.constant = x.state == .run ? 23 : max(46,labelWidth)
     }
     @objc private func pauseTransfer(_ sender:NSButton) {
         guard let x=xers.first(where: { $0.id==sender.tag }),x.checkpoint != nil else { return }
@@ -2910,7 +2913,8 @@ final class SftpView: NSView {
             let pause=HBtn(L("暂停"),style:.gray,sm:true)
             pause.target=self;pause.action=#selector(pauseTransfer(_:));pause.tag=x.id
             pause.translatesAutoresizingMaskIntoConstraints=false
-            pause.widthAnchor.constraint(equalToConstant:46).isActive=true
+            let width=pause.widthAnchor.constraint(equalToConstant:max(46,pause.paddedContentSize.width))
+            width.isActive=true;x.pauseButtonWidth=width
             pause.heightAnchor.constraint(equalToConstant:23).isActive=true
             pause.setAccessibilityIdentifier("xfer-pause")
             row.addArrangedSubview(pause);x.pauseButton=pause
