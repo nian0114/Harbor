@@ -145,6 +145,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         fingerprintBox.layer?.borderWidth = 1; fingerprintBox.layer?.hbBorder = "line"
         fingerprintBox.addSubview(trustText)
         randomart.font = .monospacedSystemFont(ofSize:10,weight:.regular); randomart.hbText = "text2"
+        randomart.maximumNumberOfLines = 0; randomart.cell?.usesSingleLineMode = false
         randomart.isSelectable = true; randomart.setAccessibilityIdentifier("ssh-onboarding-randomart")
         fingerprintBox.addSubview(randomart)
         [trustTitle,trustDesc,fingerprintBox,trustConfirmation].forEach { trustBox.addSubview($0) }
