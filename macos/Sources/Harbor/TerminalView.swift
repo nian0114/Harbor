@@ -67,7 +67,7 @@ final class TerminalView: NSView, NSTextInputClient {
     static let nFind = Notification.Name("hb.term.find")
     var padX: CGFloat = 16, padY: CGFloat = 14
     var optionIsMeta = false
-    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil;linkPress=nil;linkGesture=false;completion.reset() } } }
+    var session: Session? { didSet { if oldValue !== session { snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;completion.reset() } } }
     var autocompleteEnabled=false { didSet {
         guard oldValue != autocompleteEnabled else { return }
         completion.invalidate();poke()
@@ -100,7 +100,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// FR-12 viewer：外部 vt（与 session 模式互斥，对齐 ext_vt）。
     /// vt 由 ShareService.PeerCtx 拥有 —— 释放前必须 setExternal(nil)
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
-    var extVt: OpaquePointer? { didSet { snapshotGeneration = nil;linkPress=nil;linkGesture=false } }
+    var extVt: OpaquePointer? { didSet { snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil } }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
     /// （对齐 ext_writable + dead-input）。
     var extWritable = false
@@ -122,6 +122,8 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     private var linkPress:LinkPress?
     private var linkGesture=false
+    private var mouseButtons:Set<Int32> = []
+    private var mouseVT:OpaquePointer?
     private var linkTracking:NSTrackingArea?
 
     // ---- 查找状态（对齐 linux hb-terminal.c find_*） ----
@@ -256,6 +258,9 @@ final class TerminalView: NSView, NSTextInputClient {
         addTrackingArea(tracking);linkTracking=tracking
     }
     override func mouseMoved(with event:NSEvent) {
+        if reportsMouse(event), let vt, hb_vt_mouse_mode(vt) == 3 {
+            sendMouse(convert(event.locationInWindow, from:nil), button:0, pressed:false, mods:event.modifierFlags)
+        }
         toolTip=hyperlink(at:convert(event.locationInWindow,from:nil)).map { L("按住 ⌘ 点击打开链接") + "\n" + $0.absoluteString }
     }
     override func mouseExited(with event:NSEvent) { toolTip=nil }
@@ -1100,6 +1105,10 @@ final class TerminalView: NSView, NSTextInputClient {
             linkGesture=true;linkPress=LinkPress(vt:vt,url:url,window:window)
             return
         }
+        if reportsMouse(e) {
+            reportMouseButton(e,button:1,pressed:true)
+            return
+        }
         blockSel = e.modifierFlags.contains(.option)
         let c = cellAt(p)
         if e.clickCount == 2, let vt = self.vt {
@@ -1117,7 +1126,6 @@ final class TerminalView: NSView, NSTextInputClient {
             selCaret = c
         } else {
             selAnchor = c; selCaret = c
-            sendMouse(p, button: 1, pressed: true, mods: e.modifierFlags)
         }
         bumpSelHash(); poke()
     }
@@ -1128,6 +1136,10 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     override func mouseDragged(with e: NSEvent) {
         if linkGesture { linkPress=nil;return }
+        if mouseVT == vt,mouseButtons.contains(1) {
+            reportMouseDrag(e)
+            return
+        }
         selCaret = cellAt(convert(e.locationInWindow, from: nil))
         if selAnchor == nil { selAnchor = selCaret }
         bumpSelHash(); poke()
@@ -1142,27 +1154,56 @@ final class TerminalView: NSView, NSTextInputClient {
             if !openLink(press.url) { OperationFeedback.info(L("无法打开链接"),in:self,kind:.err) }
             return
         }
-        sendMouse(convert(e.locationInWindow, from: nil),
-                  button: 1, pressed: false, mods: e.modifierFlags)
+        reportMouseButton(e,button:1,pressed:false)
         if !hasSel { selAnchor = nil; selCaret = nil }
         bumpSelHash(); poke()
     }
     override func rightMouseDown(with e: NSEvent) {
-        sendMouse(convert(e.locationInWindow, from: nil),
-                  button: 3, pressed: true, mods: e.modifierFlags)
+        reportMouseButton(e,button:3,pressed:true)
     }
     override func rightMouseUp(with e: NSEvent) {
-        sendMouse(convert(e.locationInWindow, from: nil),
-                  button: 3, pressed: false, mods: e.modifierFlags)
+        reportMouseButton(e,button:3,pressed:false)
+    }
+    override func rightMouseDragged(with e: NSEvent) { reportMouseDrag(e) }
+    override func otherMouseDragged(with e: NSEvent) { reportMouseDrag(e) }
+    override func otherMouseDown(with e: NSEvent) {
+        reportMouseButton(e,button:2,pressed:true)
+    }
+    override func otherMouseUp(with e: NSEvent) {
+        reportMouseButton(e,button:2,pressed:false)
+    }
+    private func reportsMouse(_ event: NSEvent) -> Bool {
+        guard canWriteInput, let vt else { return false }
+        return hb_vt_mouse_mode(vt) != 0 && !event.modifierFlags.contains(.shift)
+    }
+    private func reportMouseDrag(_ event: NSEvent) {
+        guard mouseVT == vt,!mouseButtons.isEmpty, let vt,hb_vt_mouse_mode(vt) >= 2 else { return }
+        sendMouse(convert(event.locationInWindow, from:nil), button:0, pressed:false, mods:event.modifierFlags)
+    }
+    private func reportMouseButton(_ event:NSEvent,button:Int32,pressed:Bool) {
+        if pressed {
+            guard reportsMouse(event) else { return }
+            if mouseVT != vt { mouseButtons.removeAll(); mouseVT = vt }
+            mouseButtons.insert(button)
+        } else {
+            let original = mouseVT
+            guard mouseButtons.remove(button) != nil else { return }
+            if mouseButtons.isEmpty { mouseVT = nil }
+            guard original == vt else { return }
+        }
+        sendMouse(convert(event.locationInWindow,from:nil),button:button,pressed:pressed,mods:event.modifierFlags)
     }
 
     private func sendMouse(_ p: NSPoint, button: Int32, pressed: Bool,
                            mods: NSEvent.ModifierFlags) {
         guard canWriteInput, let vt = self.vt else { return }
         guard hb_vt_mouse_mode(vt) != 0 else { return }
+        var remoteRows:Int32 = 0, remoteCols:Int32 = 0
+        hb_vt_size(vt,&remoteRows,&remoteCols)
+        guard remoteRows > 0,remoteCols > 0 else { return }
         var (row, col) = geom.cellAt(p)
-        row = min(max(row, 0), gridRows - 1)
-        col = min(max(col, 0), gridCols - 1)
+        row = min(max(row, 0), Int(remoteRows) - 1)
+        col = min(max(col, 0), Int(remoteCols) - 1)
         hb_vt_mouse(vt, Int32(row), Int32(col), button, pressed,
                     KeyMap.mods(mods.rawValue, optionIsMeta: true))
     }
