@@ -83,6 +83,7 @@ static int receive(const hb_persist_frame *f,void *ud)
             integer(j,"rows",1000,&rows)&&rows&&integer(j,"cols",1000,&cols)&&cols&&integer(j,"ack_offset",UINT64_C(1)<<53,&ack);
         cJSON_Delete(j);if(!valid)return failure(p,"INVALID_HELLO");
         p->hello=true;p->remote_ack=ack;
+        if(p->synced)hb__session_record_resize(s,(int)rows,(int)cols);
         hb_vt_resize(hb_session_vt(s),(int)rows,(int)cols);
         hb__session_emit(s,HB_SESS_EV_PERSISTENT,0,1,p->id,NULL);return 0;
     }

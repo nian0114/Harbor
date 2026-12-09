@@ -279,6 +279,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fm.addItem(item(L("新建窗口"), #selector(newWindow), "n", id: "new-window"))
         fm.addItem(item(L("新建标签页"), #selector(newTab), "t", id: "new-local-tab"))
         fm.addItem(item(L("串口终端"), #selector(newSerial), "", id: "new-serial"))
+        fm.addItem(item(L("打开录制回放…"),#selector(openRecording),"",id:"open-recording"))
         fm.addItem(item("SSH Agent…", #selector(showSSHAgent), "", id: "ssh-agent"))
         fm.addItem(item(L("命令面板"), #selector(openPalette), "k", id: "palette"))
         fm.addItem(item(L("新建工作区…"), #selector(openWorkspacePicker),
@@ -312,6 +313,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                         [.command, .shift], id: "split-down"))
         sm.addItem(item(L("输入广播"), #selector(toggleBroadcast), "b",
                         [.command, .shift], id: "broadcast"))
+        sm.addItem(item(L("开始录制…"),#selector(toggleRecording),"",id:"recording"))
         sm.addItem(.separator())
         sm.addItem(item(L("焦点移到左侧窗格"), #selector(moveLeft),
                         "", [.command, .option], id: "pane-left"))
@@ -378,7 +380,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func remoteCommand(_ item:NSMenuItem) {
         if let command = item.representedObject as? String { activeDesktop?.performRemoteCommand(command) }
     }
+    private var recordingLeaf:TermTab? {
+        let window=commandWindow
+        guard window.tabs.indices.contains(window.selTab) else { return nil }
+        let tab=window.tabs[window.selTab]
+        return (tab as? WsTab)?.ws.focusedLeaf ?? tab
+    }
+    @objc private func toggleRecording() { if let leaf=recordingLeaf { TerminalRecordingActions.toggle(leaf,in:commandWindow) } }
+    @objc private func openRecording() { TerminalRecordingActions.open(in:commandWindow) }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleRecording) {
+            let leaf=recordingLeaf;item.title=leaf?.recordingOn == true ? L("停止录制") : L("开始录制…");item.state=leaf?.recordingOn == true ? .on : .off
+            return leaf?.session?.alive == true
+        }
         guard item.action == #selector(remoteCommand(_:)) else { return true }
         guard let desktop = activeDesktop, let command = item.representedObject as? String else {
             item.state = .off; return false

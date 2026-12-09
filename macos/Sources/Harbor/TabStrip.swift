@@ -403,6 +403,11 @@ final class TabStrip: NSView {
                 guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:true)
             }, .separator]
         }
+        if let leaf=single?.ws.focusedLeaf,leaf.session?.alive == true {
+            result += [entry(leaf.recordingOn ? L("停止录制") : L("开始录制…"),"terminal") { [weak leaf,weak self] in
+                guard let leaf else { return };TerminalRecordingActions.toggle(leaf,in:self?.window)
+            },.separator]
+        }
         if let ssh=single?.ws.focusedLeaf as? SSHTab,ssh.conn.persistentEnabled {
             result += [entry(L("持久会话…"),"term") { [weak ssh] in ssh?.openPersistentSession() },.separator]
         }
