@@ -493,6 +493,8 @@ actual recovery require the updated app to run in the user's desktop session.
 
 ### Explicitly defer first-time device-key migration in local debug builds
 
+Historical workaround; superseded by the ordinary Keychain baseline below.
+
 The GUI status report established the exact sequence: the existing Keychain
 DEK was read successfully, no device key existed, access-control creation
 succeeded, and first device-key creation returned -34018. The running bundle
@@ -603,3 +605,39 @@ hidden/closed windows, stale targets, weak retention, creation routing and sheet
 restoration. The focused tests use ordinary AppKit windows, with deterministic
 window-state overrides for activation/minimization; the system Dock's on-screen
 presentation is not exercised by XCTest.
+
+
+### Ordinary Keychain baseline and legacy DEK compatibility
+
+macOS now uses ordinary device-local Keychain storage for both Debug and Release.
+It creates no Secure Enclave key or hardware envelope and has no per-launch
+migration-deferral button. Existing ordinary 32-byte Keychain items are read in
+place without a write or new-item authorization. New vaults, old key files and
+successfully unsealed HBSE1 envelopes use an independent `:keychain-v1` target,
+leaving their recovery sources intact through persistence and verification.
+
+The new `hb_vault_verify_key` authenticates all object, tombstone and conflict
+ciphertext in one read-only SQLite transaction without creating a database,
+migrating its schema or returning plaintext. A wrong key, corrupt ciphertext or
+unreadable database cannot retire an old key. An empty vault has no ciphertext
+against which to authenticate its key. Legacy device keys are only looked up
+and unsealed; they are deleted only after verification and successful retirement
+of the referencing envelope. Cleanup denial preserves the old copy while the
+verified new Keychain item remains usable on the next launch.
+
+All **50 focused Swift tests** pass, including real ECIES compatibility with an
+ephemeral software P-256 key, restart identity, no writes for ordinary old items,
+authorization/write/readback failures, source conflicts, failed data checks,
+cleanup failures and real SQLite password/tombstone/conflict authentication.
+The native Core vault, sync and backup test suites also pass. Tests use temporary
+databases and injected stores; they never access the user's real vault or keys.
+Actual Secure Enclave unsealing still requires its original device and access
+authorization; the software compatibility check does not claim hardware access
+was exercised in this tool host.
+
+Debug and Release Swift products build successfully, with the Core archive built
+for both arm64 and x86_64 (Release uses NDEBUG Core). The Release executable no
+longer references SecKeyCreateRandomKey or SecAccessControlCreateWithFlags and
+contains no obsolete deferral-button text. The local debug application bundle
+and English catalog were refreshed and signed with the Harbor identifier, then
+passed strict signature verification; the running application was not restarted.

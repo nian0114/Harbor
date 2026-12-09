@@ -15,11 +15,11 @@ enum VaultKeyDiagnostic {
         case .readSecret: return L("读取 Keychain 密钥")
         case .updateSecret: return L("更新 Keychain 密钥")
         case .insertSecret: return L("保存 Keychain 密钥")
+        case .deleteSecret: return L("删除旧 Keychain 密钥")
         case .findDeviceKey: return L("查找设备私钥")
-        case .createAccessControl: return L("创建设备私钥访问控制")
-        case .createDeviceKey: return L("创建设备私钥")
-        case .encryptDEK: return L("包装保险库密钥")
         case .decryptDEK: return L("解包保险库密钥")
+        case .deleteDeviceKey: return L("删除旧设备私钥")
+        case .verifyVault: return L("验证保险库密钥")
         }
     }
 
@@ -47,7 +47,11 @@ enum VaultKeyDiagnostic {
         case LocalSecretStore.Failure.conflict:
             lines.append(L("Keychain 与旧密钥文件内容不一致，已停止迁移。请保留两份密钥以便核查。"))
         case LocalSecretStore.Failure.verification:
-            lines.append(L("密钥保存后的读回验证失败，迁移尚未完成。"))
+            if events.last?.operation == .verifyVault {
+                lines.append(L("密钥无法通过原保险库数据验证，原有密钥已保留。"))
+            } else {
+                lines.append(L("密钥保存后的读回验证失败，迁移尚未完成。"))
+            }
         default:
             lines.append(L("密钥缺失或格式无法验证，未创建替代密钥。"))
         }
@@ -56,41 +60,29 @@ enum VaultKeyDiagnostic {
 
     /// Whitelisted status metadata only. Never serialize Error/userInfo, queries,
     /// accounts, tags, key values, ciphertext or arbitrary entitlement dictionaries.
-    static func report(error: Error?, events: [Event], deferredMigration: Bool = false) -> [String: Any] {
+    static func report(error: Error?, events: [Event]) -> [String: Any] {
         var result: [String: Any] = [
             "schema": 1, "time": ISO8601DateFormatter().string(from:Date()),
             "pid": ProcessInfo.processInfo.processIdentifier,
-            "state": error == nil ? "ready" : "failed",
+            "state": error == nil ? "ready" : "failed", "key_storage": "keychain",
             "operations": events.map { ["operation":$0.operation.rawValue,"status":$0.status] as [String:Any] },
             "signature": signatureSnapshot()
         ]
-        if deferredMigration { result["enclave_migration"] = "deferred" }
         if let error, case LocalSecretStore.Failure.keychain(let status) = error {
             result["status"] = status
         }
         return result
     }
 
-    static func writeReport(error: Error?, events: [Event], in directory: URL, deferredMigration: Bool = false) {
+    static func writeReport(error: Error?, events: [Event], in directory: URL) {
         let file = directory.appendingPathComponent("vault-key-diagnostic.json")
-        guard let data = try? JSONSerialization.data(withJSONObject:report(error:error,events:events,deferredMigration:deferredMigration),
+        guard let data = try? JSONSerialization.data(withJSONObject:report(error:error,events:events),
                                                      options:[.prettyPrinted,.sortedKeys]) else { return }
         do {
             try data.write(to:file,options:.atomic)
             try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
         } catch { /* Reporting must not affect key access or recovery. */ }
     }
-
-    #if DEBUG
-    static var hasLocalAdHocSignature: Bool {
-        let snapshot = signatureSnapshot()
-        return snapshot["status"] as? OSStatus == errSecSuccess
-            && snapshot["validity_status"] as? OSStatus == errSecSuccess
-            && snapshot["adhoc"] as? Bool == true
-            && snapshot["harbor_application_identifier"] as? Bool == true
-            && snapshot["team_identifier"] as? String == ""
-    }
-    #endif
 
     private static func signatureSnapshot() -> [String: Any] {
         var code: SecCode?

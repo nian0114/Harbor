@@ -7,14 +7,17 @@ public struct LocalSecretStore {
     public enum Failure: Error { case keychain(OSStatus), invalid, conflict, verification }
     public let read: () -> (OSStatus, Data?)
     public let write: (Data) -> OSStatus
+    public let remove: () -> OSStatus
 
-    public init(read: @escaping () -> (OSStatus, Data?), write: @escaping (Data) -> OSStatus) {
-        self.read = read; self.write = write
+    public init(read: @escaping () -> (OSStatus, Data?), write: @escaping (Data) -> OSStatus,
+                remove: @escaping () -> OSStatus = { errSecUnimplemented }) {
+        self.read = read; self.write = write; self.remove = remove
     }
     public init(service: String, account: String,
                 observe: @escaping KeyStorageObserver = { _, _ in }) {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service, kSecAttrAccount as String: account]
+            kSecAttrService as String: service, kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false]
         read = {
             var q = query; q[kSecReturnData as String] = true
             var item: CFTypeRef?
@@ -31,6 +34,11 @@ public struct LocalSecretStore {
             let added = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
             observe(.insertSecret,added)
             return added
+        }
+        remove = {
+            let status = SecItemDelete(query as CFDictionary)
+            observe(.deleteSecret,status)
+            return status
         }
     }
 

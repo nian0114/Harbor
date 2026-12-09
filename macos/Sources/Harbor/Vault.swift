@@ -4,8 +4,7 @@ import Security
 import CHarbor
 import HarborKit
 
-/// 数据目录 + vault + DEK（支持的 Mac 使用 Secure Enclave 包装，
-/// 旧 Keychain / vault.key 经写入及读回验证后迁移）。
+/// 数据目录 + vault + DEK（普通设备本地 Keychain；兼容旧硬件包装及文件密钥）。
 final class Vault {
     static let shared = Vault()
     let dataDir: URL
@@ -85,25 +84,18 @@ final class Vault {
         return b
     }
 
-    /// 阻塞告警；调试包可在精确确认旧 Keychain 可读时显式暂缓迁移。
-    private func dekAlert(_ text: String, allowDeferredMigration: Bool = false) -> NSApplication.ModalResponse {
+    /// 保留真实的系统访问错误；基础存储不需要硬件包装或暂缓迁移。
+    private func dekAlert(_ text: String) -> NSApplication.ModalResponse {
         let a = NSAlert()
         a.messageText = L("无法读取或保存保险库密钥")
         a.informativeText = text
         a.alertStyle = .critical
         a.addButton(withTitle: L("重试"))
         a.addButton(withTitle: L("退出"))
-        #if DEBUG
-        if allowDeferredMigration {
-            a.informativeText += "\n\n" + L("此开发版未获准创建 Secure Enclave 设备私钥。可以暂缓本次迁移，使用 Keychain 中的原密钥继续；硬件包装尚未完成。此选择仅对本次启动生效。")
-            a.addButton(withTitle:L("暂缓迁移并继续"))
-        }
-        #endif
         return a.runModal()
     }
 
     /// 先安全迁移旧密钥，再取/建 DEK；不替换已有数据或落下临时密钥。
-    /// 本地调试包仅在用户显式选择后，允许本次沿用已授权的原 Keychain 密钥。
     private func obtainDEK() -> Data {
         while true {
             #if DEBUG
@@ -119,51 +111,19 @@ final class Vault {
                 }
             } else {
                 var events: [VaultKeyDiagnostic.Event] = []
-                let secureDEK = EnclaveDEKStore.store(service:"dev.harbor.Harbor.vault",account:dekAccount) {
+                let secureDEK = VaultDEKStore(service:"dev.harbor.Harbor.vault",account:dekAccount,database:dbFile) {
                     if events.count < 32 { events.append(.init(operation:$0,status:$1)) }
                 }
                 do {
-                    if let data = try secureDEK.load(migrating: keyFile, valid: { $0.count == 32 }) {
-                        VaultKeyDiagnostic.writeReport(error:nil,events:events,in:dataDir)
-                        return data
-                    }
-                    guard !FileManager.default.fileExists(atPath: dbFile.path) else {
-                        throw LocalSecretStore.Failure.invalid
-                    }
-                    let data = try genDEK()
-                    try secureDEK.save(data)
+                    let data = try secureDEK.load(legacyFile:keyFile,
+                        databaseExists:FileManager.default.fileExists(atPath:dbFile.path),generate:genDEK)
                     VaultKeyDiagnostic.writeReport(error:nil,events:events,in:dataDir)
                     return data
                 } catch {
                     VaultKeyDiagnostic.writeReport(error:error,events:events,in:dataDir)
                     let detail = VaultKeyDiagnostic.message(for:error,
                         legacyExists:FileManager.default.fileExists(atPath:keyFile.path),events:events)
-                    #if DEBUG
-                    let mayDefer = VaultDEKMigration.canOfferDeferral(error:error,events:events,
-                        legacyFileExists:FileManager.default.fileExists(atPath:keyFile.path),
-                        localAdHocSignature:VaultKeyDiagnostic.hasLocalAdHocSignature)
-                    #else
-                    let mayDefer = false
-                    #endif
-                    let response = dekAlert(detail,allowDeferredMigration:mayDefer)
-                    if response == .alertFirstButtonReturn { continue }
-                    #if DEBUG
-                    if mayDefer && response == .alertThirdButtonReturn {
-                        do {
-                            let raw = LocalSecretStore(service:"dev.harbor.Harbor.vault",account:dekAccount) {
-                                if events.count < 32 { events.append(.init(operation:$0,status:$1)) }
-                            }
-                            let existing = try VaultDEKMigration.readExistingKey(from:raw)
-                            VaultKeyDiagnostic.writeReport(error:nil,events:events,in:dataDir,deferredMigration:true)
-                            return existing
-                        } catch {
-                            VaultKeyDiagnostic.writeReport(error:error,events:events,in:dataDir)
-                            let failure = VaultKeyDiagnostic.message(for:error,
-                                legacyExists:FileManager.default.fileExists(atPath:keyFile.path),events:events)
-                            if dekAlert(failure) == .alertFirstButtonReturn { continue }
-                        }
-                    }
-                    #endif
+                    if dekAlert(detail) == .alertFirstButtonReturn { continue }
                     NSApp.terminate(nil); exit(1)
                 }
             }

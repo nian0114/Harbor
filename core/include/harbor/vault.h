@@ -54,6 +54,11 @@ typedef struct hb_vault hb_vault;
 /* 打开/创建 vault。自动创建父目录（0700）与文件（0600）。dek 为 32 字节数据密钥。 */
 hb_err hb_vault_open(const char *path, const uint8_t dek[32], hb_vault **out);
 void   hb_vault_close(hb_vault *v);
+/* Read-only authentication of every stored secret, including tombstones and
+ * sync conflicts. Does not create/migrate the database or return plaintext.
+ * An empty vault has no ciphertext against which to authenticate the key.
+ * Used before retiring a legacy DEK; wrong keys/corruption return CRYPTO. */
+hb_err hb_vault_verify_key(const char *path, const uint8_t dek[32]);
 /* 主动擦除完整本地 Vault：原子清除全部对象（含 tombstone/secret）、
  * 历史、日志、冲突与 sync.* 元数据，不受同步范围开关影响。
  * 保留本机设备标识/计数器与 DEK。失败回滚且不通知；成功发 type="reset"。 */
