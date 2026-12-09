@@ -6,6 +6,11 @@ import CoreImage
 /// selection out of press effects. Feedback observes events; it never sends an action.
 protocol TactileTarget: NSView { var tactileStyle: TactileStyle { get } }
 extension TactileTarget { var tactileStyle:TactileStyle { .button } }
+/// Keep drawn hover colors in sync with the global pointer owner when AppKit
+/// misses mouseExited during a page or window transition.
+protocol PointerHoverAppearance: NSView {
+    func updatePointerHover(_ hovered: Bool, animated: Bool)
+}
 enum TactileStyle {
     case button, primary, navigation, icon, tabAction, paneAction, hostCard, snippetCard, card, target, row
     var scale:CGFloat {
@@ -27,6 +32,7 @@ final class TactileFeedback {
     private static var association:UInt8 = 0
     private static let live = NSHashTable<TactileFeedback>.weakObjects()
     private static weak var armed:NSView?, hoveredView:NSView?, keyView:NSView?
+    private static weak var hoveredSurface:NSView?
     private static var monitor:Any?, trackingTimer:Timer?, observers:[NSObjectProtocol] = []
     private init(_ view:NSView,style:TactileStyle) { owner = view; self.style = style; view.wantsLayer = true; Self.live.add(self) }
     static func forView(_ view:NSView) -> TactileFeedback? {
@@ -52,11 +58,12 @@ final class TactileFeedback {
             observe(event); return event
         }
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { _ in if ViewEntrance.reduceMotion { snapAll(preservingReducedMotion:true) } })
-        for name in [NSWindow.willCloseNotification,NSWindow.didResignKeyNotification,NSWindow.didUpdateNotification] {
+        observers.append(NotificationCenter.default.addObserver(forName:NSApplication.didResignActiveNotification,object:nil,queue:.main) { _ in finishAll() })
+        for name in [NSWindow.willCloseNotification,NSWindow.didResignKeyNotification,NSWindow.didMiniaturizeNotification,NSWindow.didUpdateNotification] {
             observers.append(NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { note in
                 for feedback in live.allObjects {
                     guard let view = feedback.owner else { continue }
-                    if view.window == nil || view.isHiddenOrHasHiddenAncestor || view.window?.isVisible != true || ((name == NSWindow.willCloseNotification || name == NSWindow.didResignKeyNotification) && view.window === (note.object as? NSWindow)) || (view as? NSControl)?.isEnabled == false { feedback.finish() }
+                    if view.window == nil || view.isHiddenOrHasHiddenAncestor || view.window?.isVisible != true || ((name == NSWindow.willCloseNotification || name == NSWindow.didResignKeyNotification || name == NSWindow.didMiniaturizeNotification) && view.window === (note.object as? NSWindow)) || (view as? NSControl)?.isEnabled == false { feedback.finish() }
                 }
             })
         }
@@ -67,9 +74,22 @@ final class TactileFeedback {
     }
     private static func hover(_ view:NSView?) {
         guard hoveredView !== view else { return }
-        if let old = hoveredView { forView(old)?.update(hovered:false,pressed:armed === old) }
-        hoveredView = view
+        let previous = hoveredView, previousSurface = hoveredSurface
+        var surface = view
+        while let current = surface, !(current is PointerHoverAppearance) { surface = current.superview }
+        hoveredView = view; hoveredSurface = surface
+        if let previous { forView(previous)?.update(hovered:false,pressed:armed === previous) }
         if let view { forView(view)?.update(hovered:true,pressed:armed === view) }
+        // Tab action buttons are nested pointer targets. Moving into a child
+        // keeps its tab hot. Retain that weak association through child removal.
+        if previousSurface !== surface { (previousSurface as? PointerHoverAppearance)?.updatePointerHover(false,animated:true) }
+        (surface as? PointerHoverAppearance)?.updatePointerHover(true,animated:true)
+    }
+    static func pointerEntered(_ view:NSView) {
+        if view.window?.isVisible == true { hover(view) }
+    }
+    static func pointerExited(_ view:NSView) {
+        if hoveredView === view { hover(nil) }
     }
     private static func observe(_ event:NSEvent) {
         switch event.type {
@@ -78,6 +98,7 @@ final class TactileFeedback {
             hover(hit(event))
         case .mouseEntered,.mouseExited:
             if let view = event.trackingArea?.owner as? NSView,view is TactileTarget {
+                guard view.window != nil, event.window === view.window else { return }
                 // Capture old layer colors before the target's existing hover
                 // handler runs, then animate its new real state after delivery.
                 let feedback = forView(view); feedback?.animateAppearanceAfterEvent()
@@ -124,11 +145,17 @@ final class TactileFeedback {
         }
     }
     static func finishAll() {
-        release(); hoveredView = nil; keyView = nil
+        release(); hoveredView = nil; hoveredSurface = nil; keyView = nil
         live.allObjects.forEach { $0.finish() }
     }
     func finish() {
         revision += 1; hovered = false; pressed = false
+        if Self.hoveredView === owner || Self.hoveredSurface === owner {
+            let surface = Self.hoveredSurface
+            Self.hoveredView = nil; Self.hoveredSurface = nil
+            if surface !== owner { (surface as? PointerHoverAppearance)?.updatePointerHover(false,animated:false) }
+        }
+        (owner as? PointerHoverAppearance)?.updatePointerHover(false, animated:false)
         guard let layer = owner?.layer else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for key in layer.animationKeys() ?? [] where key.hasPrefix("harbor-tactile") { layer.removeAnimation(forKey:key) }
@@ -144,6 +171,8 @@ final class TactileFeedback {
         self.hovered = hovered; self.pressed = pressed
         guard let owner,let layer = owner.layer else { return }
         guard (owner as? NSControl)?.isEnabled != false,owner.window?.isVisible == true,!owner.isHiddenOrHasHiddenAncestor else { finish(); return }
+        let childHovered = Self.hoveredSurface === owner && Self.hoveredView !== owner
+        (owner as? PointerHoverAppearance)?.updatePointerHover(hovered || childHovered, animated:true)
         let current = layer.presentation()?.transform ?? layer.transform
         updateShadow()
         let scale:CGFloat = pressed ? style.scale : (owner as? HostGroupChip)?.hostDropScale ?? 1

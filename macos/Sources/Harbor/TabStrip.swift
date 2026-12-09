@@ -573,7 +573,7 @@ private final class TabClip: NSView {
     }
 }
 
-final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
+final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate, PointerHoverAppearance {
     private struct Configuration:Equatable {
         let model:ObjectIdentifier, title:String, icon:String
         let selected:Bool, collapsed:Bool, terminal:Bool, closable:Bool, shared:Bool, watching:Bool, leafShared:Bool
@@ -689,7 +689,7 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
     private(set) var sharingDot: SharingStatusDot?
     private(set) var actionsVisible = false
     var closeHovered = false { didSet { if closeHovered != oldValue { needsDisplay = true } } }
-    override var isEnabled:Bool { didSet { if !isEnabled { strip?.cancelPointerTracking(for:self) } } }
+    override var isEnabled:Bool { didSet { if !isEnabled { strip?.cancelPointerTracking(for:self);TactileFeedback.forView(self)?.finish() };refreshActions() } }
     var titleFont: NSFont { TabStrip.fontForTitle(selected: selected) }
     override var isFlipped: Bool { true }
     init(tab: TermTab, strip: TabStrip) {
@@ -700,7 +700,7 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
         layer?.masksToBounds = false
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         setAccessibilityIdentifier("tab-" + tab.id.uuidString)
-        addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect,.enabledDuringMouseDrag],owner:self,userInfo:nil))
+        addTrackingArea(NSTrackingArea(rect: .zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeInKeyWindow,.inVisibleRect,.enabledDuringMouseDrag],owner:self,userInfo:nil))
     }
     required init?(coder: NSCoder) { nil }
     @objc private func activate() { strip?.select(tab.id) }
@@ -756,7 +756,7 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
     }
     func refreshActions() {
         let focus = window?.firstResponder as? NSView
-        let visible = renameField == nil && (hovering || focus === self || focus?.isDescendant(of:self) == true)
+        let visible = isEnabled && !isHiddenOrHasHiddenAncestor && renameField == nil && (hovering || focus === self || focus?.isDescendant(of:self) == true)
         guard visible != actionsVisible else { return }
         actionsVisible = visible
         pendingActionsHide?.cancel(); pendingActionsHide = nil
@@ -808,10 +808,21 @@ final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate {
         renameField?.frame = NSRect(x:30,y:(bounds.height-22)/2,width:136,height:22)
     }
     override func becomeFirstResponder() -> Bool { let accepted = super.becomeFirstResponder(); refreshActions(); return accepted }
-    override func mouseEntered(with event: NSEvent) { hovering = true; mouseMoved(with:event); refreshActions(); restyle(animated:true) }
-    override func mouseExited(with event: NSEvent) { hovering = false; closeHovered = false; refreshActions(); restyle(animated:true) }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();if window == nil { strip?.cancelPointerTracking(for:self);ViewEntrance.cancel(in:self) };restyle(animated:false) }
-    override func viewDidHide() { super.viewDidHide();strip?.cancelPointerTracking(for:self);hovering = false;ViewEntrance.cancel(in:self);restyle(animated:false) }
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled,!isHiddenOrHasHiddenAncestor,event.window == nil || event.window === window else { return }
+        TactileFeedback.pointerEntered(self)
+        updatePointerHover(true,animated:true); mouseMoved(with:event)
+    }
+    override func mouseExited(with event: NSEvent) { TactileFeedback.pointerExited(self);updatePointerHover(false,animated:true) }
+    func updatePointerHover(_ hovered: Bool, animated: Bool) {
+        let hovered = hovered && isEnabled && !isHiddenOrHasHiddenAncestor
+        guard hovering != hovered || (!animated && colorMotion.isAnimating) || (!hovered && closeHovered) else { return }
+        hovering = hovered
+        if !hovered { closeHovered = false }
+        refreshActions(); restyle(animated:animated)
+    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow();if window == nil { strip?.cancelPointerTracking(for:self);ViewEntrance.cancel(in:self) };TactileFeedback.forView(self)?.finish();restyle(animated:false) }
+    override func viewDidHide() { super.viewDidHide();strip?.cancelPointerTracking(for:self);ViewEntrance.cancel(in:self);TactileFeedback.forView(self)?.finish() }
     override func mouseMoved(with event:NSEvent) {
         let item = TabItemLayout(rect:bounds,hasDot:color != nil,closable:tab.closable,collapsed:collapsed,actionsCount:actionButtons.count)
         closeHovered = item.close?.contains(convert(event.locationInWindow,from:nil)) == true
