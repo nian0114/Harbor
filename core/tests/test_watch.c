@@ -512,6 +512,90 @@ static void test_units(void)
 
 /* ---------------------------------------------------------- rule tester */
 
+static void test_codex_tui(void)
+{
+    static const char *const streams[] = {
+        "\033[2K\r\033[2m─ Worked for 2m 12s ───────────────────\033[0m\r\n"
+        "First paragraph\r\nerror: could not compile fixture\r\nThird paragraph\r\n"
+        "Fourth paragraph\r\nFifth paragraph\r\n› ",
+        "\033[?1049h\033[H\033[2J\033[2m• Working (12s • esc to interrupt)\033[0m"
+        "\033[4;1H\033[2K\033[2m─ Worked for 2m 12s ───────────────────\033[0m"
+        "\033[5;1HFirst paragraph\033[6;1HSecond paragraph\033[7;1HThird paragraph"
+        "\033[8;1HFourth paragraph\033[9;1HFifth paragraph\033[20;1H› ",
+        "\033[?1049h\033[1G\033[2K─ Worked for 2m 12s ───────────────────"
+    };
+    hb_watch_cfg c;
+    hb_watch_hit h;
+    hb_watch_cfg_defaults(&c);
+    for (size_t i = 0; i < sizeof streams / sizeof streams[0]; i++) {
+        for (int chunked = 0; chunked < 2; chunked++) {
+            hb_watch *w = hb_watch_new(&c);
+            hb_watch_input(w, 0);
+            if (chunked) {
+                for (size_t j = 0; streams[i][j]; j++) hb_watch_feed(w, streams[i] + j, 1, 6000);
+            } else hb_watch_feed(w, streams[i], strlen(streams[i]), 6000);
+            memset(&h, 0, sizeof h);
+            CHECK(!hb_watch_poll(w, 6300, &h, NULL));
+            /* Footer/cursor repaint delays confirmation, including in alt. */
+            hb_watch_feed(w, "\033[?25h", 6, 7000);
+            CHECK(!hb_watch_poll(w, 7499, &h, NULL));
+            CHECK(hb_watch_poll(w, 8500, &h, NULL));
+            CHECK(h.signal == HB_WATCH_SIG_RULES && h.ok);
+            CHECK_EQ_STR(h.rule, "Codex");
+            hb_watch_hit_clear(&h);
+            hb_watch_feed(w, streams[i], strlen(streams[i]), 9000);
+            CHECK(!hb_watch_poll(w, 12000, &h, NULL)); /* no duplicate on repaint */
+            hb_watch_free(w);
+        }
+    }
+
+    /* A custom rule named Codex does not gain permission to match editor or
+     * top output in the alternate screen; arbitrary AI prose stays negative. */
+    hb_watch_rule custom = { "Codex", "^DONE$", NULL };
+    c.rules = &custom; c.nrules = 1;
+    hb_watch *w = hb_watch_new(&c);
+    hb_watch_input(w, 0);
+    const char *negative = "\033[?1049h\033[HDONE\r\n"
+        "✓ build completed\r\nTokens: 2k sent, 1k received\r\n"
+        "• Working (12s • esc to interrupt)\r\n"
+        "I worked for 2m 12s on the previous task\r\n";
+    hb_watch_feed(w, negative, strlen(negative), 6000);
+    memset(&h, 0, sizeof h);
+    CHECK(!hb_watch_poll(w, 12000, &h, NULL));
+    hb_watch_free(w);
+    c.rules = NULL; c.nrules = 0;
+
+    /* Explicit terminal notifications take precedence over the AI fallback,
+     * whether they arrive before the summary or during quiet confirmation. */
+    for (int before = 0; before < 2; before++) {
+        w = hb_watch_new(&c);
+        hb_watch_input(w, 0);
+        if (before) hb_watch_notify(w, NULL, "Codex turn complete", 6000);
+        hb_watch_feed(w, streams[0], strlen(streams[0]), 6000);
+        if (!before) hb_watch_notify(w, NULL, "Codex turn complete", 6100);
+        CHECK(hb_watch_poll(w, 6200, &h, NULL));
+        CHECK(h.signal == HB_WATCH_SIG_TERMNOTIFY);
+        hb_watch_hit_clear(&h);
+        CHECK(!hb_watch_poll(w, 12000, &h, NULL));
+        hb_watch_input(w, 13000); /* the next turn can use the fallback again */
+        hb_watch_feed(w, streams[0], strlen(streams[0]), 19000);
+        CHECK(hb_watch_poll(w, 21000, &h, NULL));
+        CHECK(h.signal == HB_WATCH_SIG_RULES);
+        hb_watch_hit_clear(&h);
+        hb_watch_free(w);
+    }
+
+    /* Short tasks and disabled rules retain their existing semantics. */
+    for (int disabled = 0; disabled < 2; disabled++) {
+        if (disabled) c.signals &= ~HB_WATCH_SIG_RULES;
+        w = hb_watch_new(&c);
+        hb_watch_input(w, 0);
+        hb_watch_feed(w, streams[0], strlen(streams[0]), disabled ? 6000 : 1000);
+        CHECK(!hb_watch_poll(w, 12000, &h, NULL));
+        hb_watch_free(w);
+    }
+}
+
 static void test_rule_tester(void)
 {
     static const struct { const char *rule, *sample; bool ok; } cases[] = {
@@ -739,6 +823,7 @@ int main(void)
 {
     test_scenarios();
     test_units();
+    test_codex_tui();
     test_rule_tester();
     test_shell_scripts();
     test_shell_e2e();
