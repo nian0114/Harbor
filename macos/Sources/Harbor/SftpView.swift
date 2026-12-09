@@ -79,6 +79,9 @@ final class Xfer {
     var cancelRequested = false
     var recordResult = true
     var notifyResult = true
+    var promiseCompletion: ((Error?) -> Void)?
+    var finderExport = false
+    var finderHostID:String?, finderUser = ""
     // progress
     var done: UInt64 = 0, total: UInt64 = 0
     var acc: UInt64 = 0
@@ -1474,7 +1477,11 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         }
         let names = (table.selectedRowIndexes.contains(row)
                      ? selItems() : [e]).map { $0.name }
-        item.setString("hbsftp|\(side)\n" + names.joined(separator: "\n"),
+        let payload = "hbsftp|\(side)\n" + names.joined(separator: "\n")
+        if !isLocal, !e.name.isEmpty, ![".",".."].contains(e.name), !e.name.contains("/") {
+            return SftpFilePromise(pane:self,entry:e,payload:payload)
+        }
+        item.setString(payload,
                        forType: .string)
         return item
     }
@@ -2674,6 +2681,25 @@ final class SftpView: NSView {
         }
     }
 
+    func downloadPromise(from pane:SftpPane,entry:FsEntry,to url:URL,completion:@escaping (Error?) -> Void) {
+        guard pane.state == .browse, !pane.isLocal, let session = pane.sess else {
+            completion(CocoaError(.fileReadUnknown)); return
+        }
+        let owner = UUID()
+        let key = TransferClaims.Key(source:.init(storage:.remote(pane.hostId ?? ""),path:entry.path),
+            destination:.init(storage:.local,path:url.path))
+        guard transferClaims.reserve(key,owner:owner) == nil else { completion(CocoaError(.fileWriteFileExists)); return }
+        let x = Xfer(); nextXid += 1; x.id = nextXid; x.claimOwner = owner
+        x.kind = .down; x.sp = pane; x.sess = session; x.name = url.lastPathComponent
+        x.srcPath = entry.path; x.dstDir = url.deletingLastPathComponent().path
+        x.srcLabel = pane.hname; x.dstLabel = L("Finder")
+        x.promiseCompletion = completion; x.finderExport = true
+        x.finderHostID = pane.hostId; x.finderUser = pane.transferUser
+        buildXferRow(x); xers.append(x); xheadSync(); updateRow(x)
+        x.req = hb_sftp_download(session.sess,entry.path,url.path,HB_SFTP_SKIP)
+        if x.req == 0 { finishXfer(x,.fail,L("无法启动下载")) }
+    }
+
     // ---------------- row UI ----------------
     private func buildXferRow(_ x: Xfer) {
         let row = TransferQueueRow()
@@ -2859,12 +2885,12 @@ final class SftpView: NSView {
         x.sess = nil
         if let err { x.err = err }
         if st != .run {
-            if x.recordResult, let vault = Vault.shared.vault, let route = x.route {
+            if x.recordResult, let vault = Vault.shared.vault, x.route != nil || x.finderExport {
                 let outcome: TransferLog.Outcome = st == .done ? (x.skipped ? .skipped : .completed)
                     : st == .cancel ? .cancelled : .failed
-                let log = TransferLog(user: route.logUser,
+                let log = TransferLog(user: x.route?.logUser ?? x.finderUser,
                     host: x.name + " · " + x.srcLabel + " → " + x.dstLabel,
-                    hostID: route.logHostID,
+                    hostID: x.route?.logHostID ?? x.finderHostID,
                     paths: x.srcPath + " → " + SftpKit.pathJoin(x.dstDir, x.name))
                 if log.append(to: vault, outcome: outcome,
                     duration: Int64(Date().timeIntervalSince(x.t0)), error: x.err) != HB_OK {
@@ -2873,7 +2899,7 @@ final class SftpView: NSView {
             }
             cleanupTmp(x)
             if x.lcop != nil { x.lcop = nil }
-            x.xbtn?.isHidden = st != .fail
+            x.xbtn?.isHidden = st != .fail || x.finderExport
             if st == .fail { (x.xbtn as? TransferActionButton)?.showRetry(); x.buttonWidth?.constant = 46 }
             if x.notifyResult { notifyXfer(x, st) }
         }
@@ -2882,6 +2908,12 @@ final class SftpView: NSView {
         if st == .done, let dp = x.dp, dp.state == .browse,
            dp.fs === x.route?.targetFS, dp.cwd == x.dstDir {
             dp.refresh()
+        }
+        if let completion = x.promiseCompletion {
+            x.promiseCompletion = nil
+            completion(st == .done && !x.skipped ? nil : NSError(domain:NSCocoaErrorDomain,
+                code: st == .cancel ? NSUserCancelledError : NSFileWriteUnknownError,
+                userInfo:[NSLocalizedDescriptionKey:err ?? L("下载失败")]))
         }
     }
 
