@@ -69,3 +69,47 @@ The test signer is not linked into the app. Real USB/NFC enrollment, touch,
 PIN handling and hardware signing are **not yet
 accepted on hardware**. G2 throughput/120 Hz and the deferred memory acceptance
 measurements are not established by these feature tests.
+
+## PRD detail completion on 2026-12-09
+
+The following implementation gaps are now covered in code. Interactive system
+and hardware acceptance remains separate from the isolated regressions below.
+
+| Module | Completed path |
+|---|---|
+| FR-01 / FR-18 | Host cards and lists render saved colors and tags; list rows expose edit/delete alongside connect; single-click details wait for `NSEvent.doubleClickInterval`. |
+| FR-02 | Password credentials have atomic editing, host references, reference counts, cascade deletion/undo, keys-scope E2EE sync and HBBK backup support. Missing references never fall back to stale host passwords. Both key generators expose ECDSA P-256/P-384/P-521. Inline private-key challenges offer explicit encrypted passphrase storage, including desktop SSH tunnels. Supported Macs wrap the DEK with a device-local Secure Enclave P-256 key; migration verifies the wrapped value before removing legacy storage. Devices without Secure Enclave retain ThisDeviceOnly Keychain storage. |
+| FR-03 / FR-16 | Terminal mouse reporting forwards drag/move modes and preserves local Shift selection, including button release after modifier changes. Online counts, disconnect-all, sleep/wake and system notification navigation include auxiliary session windows and workspace leaves. |
+| FR-05 / FR-19 | Remote rows supply native file promises to Finder while retaining internal pane drag payloads. Promises use the transfer queue, original connection generation, destination claims, logs and one completion callback. Concurrency changes reach initialized engines immediately; numeric and legacy string settings are readable. |
+| FR-07 | Session-menu checkmarks follow the active docked or popped-out desktop. The fit action now toggles its mode instead of reapplying its current state. |
+| FR-09 | Inline and modal host-key confirmation display Core randomart separately from the SHA256 fingerprint. Hashed records omit unknown port zero. |
+| FR-10 | Vault startup sweeps interrupted logs and applies the saved retention period. |
+| FR-12 | Guest lifetime choices are 5 minutes, 30 minutes, 1 hour and 24 hours. Creation/regeneration send `guest_ttl`; local codes rotate after server confirmation and failed renewal retains the requested choice for retry. A scroll viewport preserves the owner grid in narrow viewer windows. |
+| FR-13 | Core presets match Claude Code/Codex completion metadata with positive and streaming/prose negative samples. The monitor exposes idle N/M, per-host rules and sound; changed rules reach matching open sessions. Invalid rules retain the last valid configuration, and numeric durations are bounded before conversion to milliseconds. |
+
+Verification for this completion pass:
+
+- Core `vault`, `sync`, `backup`, `watch` and `i18n-coverage`: **5/5 passed**.
+  Credential checks include write rollback, deleted-record rejection, cascade
+  undo, missing-reference password suppression and encrypted sync/backup round
+  trips. The existing 20 watch scenarios still pass.
+- Focused Swift regressions: **20 tests passed** (7 HarborKit and 13 app/view
+  tests) using an isolated data directory and the DEBUG file-DEK fixture.
+  Coverage includes DEK migration failure protection, host metadata, reusable
+  password references, passphrase save/retry, multiline randomart, native file
+  promise initialization/stale-source rejection, concurrency updates, viewer
+  resize/scroll geometry, guest lifetime payloads, desktop menu toggles, system
+  double-click timing and real VT mouse output for click/drag/move modes.
+- Swift app and test targets compile. English catalog coverage passes. The local
+  debug app at `.cache/macos-build/Harbor.app` was refreshed with the latest
+  executable and language resources; `codesign --verify --deep --strict` passes.
+  `iconutil` still rejects generated iconsets in this tool environment, so this
+  local bundle retains its existing valid ICNS resource.
+- Full controller/app-host runs still abort in this environment; the auxiliary
+  window lifecycle and modal monitoring regressions are compiled but not signed
+  off as interactive desktop acceptance. The full Core run retains the existing
+  system `ssh-keygen` failure resolving UID 501 and seven environment skips.
+- Secure Enclave authorization/recovery on supported hardware, an actual remote
+  SFTP drag into Finder, live relay expiry/regeneration and visible multiwindow
+  sleep/notification delivery still require integration acceptance. No temporary
+  test scripts, Vault fixtures, logs or screenshots were committed.
