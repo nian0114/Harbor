@@ -224,3 +224,40 @@ was also unavailable: `xcrun metal` reports a missing Metal Toolchain. The Metal
 shader change therefore still needs hardware acceptance; it is not recorded as
 a GPU pixel pass. The app builds, the local debug bundle was refreshed, and its
 signature verifies. Generated images and temporary runners remain outside Git.
+
+### Six-tab switching responsiveness
+
+Tab selection and metadata refresh repeatedly measured every title, rebuilt
+unchanged cell state and submitted frame/opacity animations for unchanged
+destinations. Activating a different session also recreated its action buttons.
+The page handoff forced synchronous drawing, which can wait for a Metal drawable
+on the same main-thread turn that starts the titlebar animation.
+
+The strip now measures each title/font variant once, derives layout from one
+snapshot per pass, updates only changed cell state, and leaves an in-flight
+frame transition alone when its destination is unchanged. Detached inactive
+action buttons are disabled and retained for reuse. Metadata-only refreshes no
+longer dirty every cell through repeated close-hover assignments. Retained page
+handoffs keep their layers and opacity, skip unchanged sizes and schedule drawing
+through the normal display cadence. The 240–300ms layout durations remain.
+Debug tab-strip diagnostics expose title-measurement, cell-configuration and
+frame-animation counts for future investigations.
+
+An isolated fixture with six session tabs plus the two pinned pages performed
+240 selection/layout cycles in about **295ms before and 53ms after**. Title reads
+fell from **17,280 to 5,752**. This measures CPU layout work; visible GPU frame
+cadence still needs desktop acceptance. The temporary benchmark was not added
+to the project.
+
+Five new regressions cover warm title/cell reuse through 120 switches, unchanged
+metadata during an animation, rename/replacement invalidation, detached action
+reuse and six retained pages switching without forced drawing or repeated size
+changes. **56 related tests passed** (9 HarborKit and 47 app/view cases), covering
+close/release identity checks, hover/focus actions, compact modes, merge feedback,
+rename and live session transfers. Four desktop-dependent checks remain blocked:
+one older close-hit fixture produces a synthetic event whose `window` does not
+resolve to its owner in this host; three live shadow checks cannot obtain a
+`CALayer.presentation()` layer. The nine dedicated close/release tests use stable
+event ownership and pass. These desktop limitations are not counted as passes.
+The app and tests build, the local debug bundle was refreshed and its signature
+verified. PRD acceptance now records the repeated-switch behavior.
