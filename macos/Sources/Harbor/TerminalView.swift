@@ -895,10 +895,12 @@ final class TerminalView: NSView, NSTextInputClient {
     private func drawRuns(ctx: CGContext, lay: RowLayout, visRow: Int) {
         // Paint real SGR backgrounds, then the row highlight, then untouched
         // ANSI glyph colors. Searching must not rewrite the terminal output.
+        ctx.saveGState(); ctx.setShouldAntialias(false)
         for run in lay.runs where run.hasBG {
             run.bgColor.color.setFill()
             ctx.fill(run.bgRect)
         }
+        ctx.restoreGState()
         let state = findRowState(visRow)
         if state != 0 {
             let rect = findRowRect(visRow)
@@ -909,6 +911,7 @@ final class TerminalView: NSView, NSTextInputClient {
             // Keep explicit SGR/selection backgrounds under the same row tint.
             // Opaque sRGB results avoid monitor-dependent alpha blending.
             ctx.saveGState(); ctx.addPath(path); ctx.clip()
+            ctx.setShouldAntialias(false)
             for run in lay.runs where run.hasBG {
                 let background = TerminalFindStyle.composite(run.bgColor,over:theme.bg)
                 TerminalFindStyle.composite(overlay,over:background).color.setFill()
