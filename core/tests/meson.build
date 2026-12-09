@@ -156,3 +156,7 @@ test_fido = executable('test_fido', 'test_fido.c',
     dependencies: harbor_core_dep,
 )
 test('fido', test_fido)
+
+test_recording = executable('test_recording', 'test_recording.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('recording', test_recording, timeout:30)

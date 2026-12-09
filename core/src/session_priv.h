@@ -70,6 +70,7 @@ void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
                          const char *extra);
 
 /* Worker-only hooks for framed terminal transports. */
+void hb__session_record_resize(hb_session *s,int rows,int cols);
 void hb__session_ready(hb_session *s);
 void hb__session_output(hb_session *s,const char *bytes,size_t length,bool replay);
 bool hb__session_process(hb_session *s);

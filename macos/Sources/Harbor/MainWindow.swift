@@ -248,6 +248,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         leaf.startSession()
         t.term?.window?.makeFirstResponder(t.term)
     }
+    func openRecording(_ url:URL) {
+        let tab=RecordingPlaybackTab(url:url);installSessionTab(tab);applySettings()
+    }
     func showSerialForm() { SerialForm.present(in:self) }
     func openSerial(_ configuration: SerialConfiguration) -> String? {
         let leaf = SerialTab(configuration:configuration)

@@ -38,7 +38,7 @@ class TermTab: NSObject {
     var session: Session? {
         didSet {
             if oldValue !== session { sessionRevision &+= 1 }
-            refreshShare()
+            refreshShare();refreshRecordingIndicator()
             if oldValue !== session { onChange?() }
         }
     }
@@ -66,6 +66,21 @@ class TermTab: NSObject {
         let summary = String(format: L("退出码: %d"), code)
         return terminalExitReason.isEmpty ? summary : summary + " · " + terminalExitReason
     }
+    private var recordingIndicator:HBtn?
+    var recordingOn:Bool { guard let pointer=session?.sess else { return false };return hb_session_recording(pointer) }
+    func refreshRecordingIndicator() {
+        guard !(self is WsTab) else { return }
+        if recordingOn {
+            if recordingIndicator == nil {
+                let button=HBtn(L("● 录制中 · 停止"),style:.danger,sm:true);button.setAccessibilityIdentifier("terminal-recording-indicator")
+                button.onTap={ [weak self] in guard let pointer=self?.session?.sess else { return };hb_session_record_stop(pointer) }
+                button.constrainToContent();view.addSubview(button)
+                NSLayoutConstraint.activate([button.topAnchor.constraint(equalTo:view.topAnchor,constant:6),button.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-8)])
+                recordingIndicator=button
+            }
+        } else { recordingIndicator?.removeFromSuperview();recordingIndicator=nil }
+        onChange?()
+    }
     private var shareObs: [NSObjectProtocol] = []
 
     // ---- FR-12 owner wire（对齐 hb_share_owner_wire） ----
@@ -79,6 +94,13 @@ class TermTab: NSObject {
     private func wireShare() {
         guard shareObs.isEmpty else { return }
         let nc = NotificationCenter.default
+        shareObs.append(nc.addObserver(forName:Session.recordingChanged,object:nil,queue:.main) { [weak self] notification in
+            guard let self,let changed=notification.object as? Session,self.session === changed,!(self is WsTab) else { return }
+            self.refreshRecordingIndicator()
+            let code=notification.userInfo?["code"] as? Int ?? 0,path=notification.userInfo?["path"] as? String ?? ""
+            let title=code < 0 ? L("录制未完成，请查看文件及错误信息") : code == 2 ? L("已取消录制，未创建文件") : code == 1 ? L("正在录制终端输出") : L("录制已保存")
+            OperationFeedback.info(title+"\n"+path+(code < 0 ? "\n"+(notification.userInfo?["error"] as? String ?? "") : ""),in:self.view,kind:code < 0 ? .err : code == 2 ? .info : .ok)
+        })
         shareObs.append(nc.addObserver(
             forName: ShareService.nChanged, object: nil,
             queue: .main) { [weak self] _ in self?.refreshShare() })

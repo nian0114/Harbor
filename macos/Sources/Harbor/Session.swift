@@ -5,6 +5,7 @@ import HarborKit
 
 /// 一个本地终端会话：event_fd → DispatchSourceRead 主队列消费。
 final class Session {
+    static let recordingChanged=Notification.Name("hb.session.recording")
     let inputIdentity = UUID()
     private(set) var sess: OpaquePointer!
     var vt: OpaquePointer? {
@@ -126,6 +127,10 @@ final class Session {
         var ev = hb_sess_event()
         while hb_session_next_event(sess, &ev) {
             if ev.type == HB_SESS_EV_EXIT { exited = true }
+            if ev.type == HB_SESS_EV_RECORDING {
+                NotificationCenter.default.post(name:Self.recordingChanged,object:self,
+                    userInfo:["code":Int(ev.code),"path":ev.text.str,"error":ev.text2.str])
+            }
             if ev.type == HB_SESS_EV_COMMAND_HINTS {
                 commandHints=TerminalCompletionInput.commandNames(ev.text.str)
                 NotificationCenter.default.post(name:.hbCompletionCandidates,object:self)

@@ -61,6 +61,7 @@ typedef enum {
     HB_SESS_EV_SFTP,
     /* 端口转发状态（FR-06）：pf 指向 hb_pf_status（owned）。 */
     HB_SESS_EV_FORWARD,
+    HB_SESS_EV_RECORDING, /* code 1 started, 0 closed, 2 cancelled, -1 failed; text=path, text2=error */
     HB_SESS_EV_PERSISTENT, /* text=session ID; code=1 attached, 2 replay complete */
     HB_SESS_EV_COMMAND_HINTS,   /* text: bounded newline-separated PATH names; never terminal input. */
 } hb_sess_ev_type;

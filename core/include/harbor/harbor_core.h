@@ -8,6 +8,7 @@
 #include "session.h"
 #include "serial.h"
 #include "persistent.h"
+#include "recording.h"
 #include "ssh.h"
 #include "hostio.h"
 #include "keys.h"

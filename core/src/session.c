@@ -3,6 +3,7 @@
 #include "harbor/sftp.h"
 #include "harbor/pf.h"
 #include "session_priv.h"
+#include "recording_priv.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -57,6 +58,10 @@ struct hb_session {
     bool reply_done;
     int  reply_accept;      /* HOSTKEY：1 接受 0 拒绝 */
     char *reply_secret;     /* PROMPT：sodium_malloc 的回复，NULL=取消 */
+
+    hb_record_writer *recording; /* worker only */
+    char *record_start_path;uint64_t record_limit;
+    bool record_requested,record_stop;
 
     hb_session_tap_fn tap;
     void *tap_ud;
@@ -710,6 +715,73 @@ bool hb_session_next_event(hb_session *s, hb_sess_event *out)
     return true;
 }
 
+/* Recording owns an independent output consumer; the FR-12 sharing tap is
+ * never replaced. Snapshot/start, output and resize boundaries are serialized
+ * on the terminal worker; disk I/O/compression runs on its own bounded thread. */
+static void record_wake(void *context){hb__session_wake(context);}
+static void record_finish(hb_session *s,int exit_code)
+{
+    pthread_mutex_lock(&s->mu);
+    char *pending=s->record_start_path;s->record_start_path=NULL;
+    s->record_requested=false;s->record_stop=false;
+    pthread_mutex_unlock(&s->mu);
+    if(s->recording){
+        char *path=strdup(hb__record_path(s->recording));
+        int code=hb__record_finish(s->recording,exit_code);s->recording=NULL;
+        hb__session_emit(s,HB_SESS_EV_RECORDING,0,code?-1:0,path,code?strerror(code):NULL);free(path);
+    }else if(pending)hb__session_emit(s,HB_SESS_EV_RECORDING,0,-1,pending,"session ended before recording started");
+    free(pending);
+}
+static void record_control(hb_session *s)
+{
+    pthread_mutex_lock(&s->mu);
+    char *path=s->record_start_path;s->record_start_path=NULL;
+    bool stop=s->record_stop;uint64_t limit=s->record_limit;
+    pthread_mutex_unlock(&s->mu);
+    if(path&&stop){
+        pthread_mutex_lock(&s->mu);s->record_requested=false;s->record_stop=false;pthread_mutex_unlock(&s->mu);
+        hb__session_emit(s,HB_SESS_EV_RECORDING,0,2,path,NULL);free(path);return;
+    }
+    if(path){
+        if(!stop){
+            char *snapshot=NULL;size_t length=0;int rows,cols;
+            hb_vt_lock(s->vt);hb_vt_size(s->vt,&rows,&cols);hb_vt_snapshot_ansi(s->vt,1000,&snapshot,&length);hb_vt_unlock(s->vt);
+            if(snapshot)s->recording=hb__record_open(path,limit,rows,cols,snapshot,length,record_wake,s);
+            else errno=ENOMEM;
+            free(snapshot);
+            if(s->recording)hb__session_emit(s,HB_SESS_EV_RECORDING,0,1,path,NULL);
+            else {
+                hb__session_emit(s,HB_SESS_EV_RECORDING,0,-1,path,strerror(errno));
+                pthread_mutex_lock(&s->mu);s->record_requested=false;pthread_mutex_unlock(&s->mu);
+            }
+        }
+        free(path);
+    }
+    if(stop||(s->recording&&hb__record_error(s->recording)))record_finish(s,-1);
+}
+void hb__session_record_resize(hb_session *s,int rows,int cols)
+{
+    if(s->recording)hb__record_resize(s->recording,rows,cols);
+}
+hb_err hb_session_record_start(hb_session *s,const char *path,uint64_t limit)
+{
+    if(!s||!path||!*path||strlen(path)>4095||(s->tr.run&&!s->tr.metadata_completions)||
+        (limit&&(limit<1024*1024||limit>4ULL*1024*1024*1024)))return HB_ERR_INVALID;
+    char *copy=strdup(path);if(!copy)return HB_ERR_NOMEM;
+    pthread_mutex_lock(&s->mu);
+    if(s->exited||s->want_close||s->record_requested){pthread_mutex_unlock(&s->mu);free(copy);return HB_ERR_EXISTS;}
+    s->record_start_path=copy;s->record_limit=limit?limit:1024ULL*1024*1024;s->record_requested=true;s->record_stop=false;
+    pthread_mutex_unlock(&s->mu);hb__session_wake(s);return HB_OK;
+}
+void hb_session_record_stop(hb_session *s)
+{
+    if(!s)return;pthread_mutex_lock(&s->mu);s->record_stop=true;pthread_mutex_unlock(&s->mu);hb__session_wake(s);
+}
+bool hb_session_recording(hb_session *s)
+{
+    if(!s)return false;pthread_mutex_lock(&s->mu);bool active=s->record_requested;pthread_mutex_unlock(&s->mu);return active;
+}
+
 /* ------------------------------ vt → session 桥 ------------------------------ */
 
 static void sess_vt_out(const char *bytes, size_t len, void *ud)
@@ -894,6 +966,7 @@ void hb__session_output(hb_session *s,const char *bytes,size_t length,bool repla
     s->replaying=replay;
     if(replay)hb_vt_feed(s->vt,bytes,length);
     else {
+        if(s->recording)hb__record_output(s->recording,bytes,length);
         hb_session_tap_fn tap;void *ud;
         pthread_mutex_lock(&s->mu);tap=s->tap;ud=s->tap_ud;pthread_mutex_unlock(&s->mu);
         if(tap)tap(s,bytes,length,ud);
@@ -909,7 +982,8 @@ bool hb__session_process(hb_session *s)
     bool closing=s->want_close;int rows=s->pend_rows,cols=s->pend_cols;s->pend_rows=0;
     pthread_mutex_unlock(&s->mu);
     if(closing)return false;
-    if(rows>0){hb_vt_resize(s->vt,rows,cols);if(s->tr.resize)s->tr.resize(s->tr.ctx,rows,cols);}
+    record_control(s);
+    if(rows>0){hb__session_record_resize(s,rows,cols);hb_vt_resize(s->vt,rows,cols);if(s->tr.resize)s->tr.resize(s->tr.ctx,rows,cols);}
     sess_run_queued(s);sess_flush_write(s);watch_drain(s);return true;
 }
 void hb__session_persistent_completion(hb_session *s,int code,int64_t elapsed,bool offline)
@@ -936,6 +1010,7 @@ static void *sess_thread(void *arg)
             s->exited = true;
             s->exit_code = -1;
             pthread_mutex_unlock(&s->mu);
+            record_finish(s,-1);
             watch_finish(s, -1);
             hb__session_emit(s, HB_SESS_EV_EXIT, 0, -1, "connect failed", NULL);
             free(buf);
@@ -954,6 +1029,7 @@ static void *sess_thread(void *arg)
         s->exited = true;
         s->exit_code = rc;
         pthread_mutex_unlock(&s->mu);
+        record_finish(s,rc);
         watch_finish(s, rc);
         hb__session_emit(s, HB_SESS_EV_EXIT, 0, rc,
                          s->tr.exit_text ? s->tr.exit_text(s->tr.ctx)
@@ -1005,12 +1081,15 @@ static void *sess_thread(void *arg)
             int r = s->pend_rows, c = s->pend_cols;
             s->pend_rows = 0;
             pthread_mutex_unlock(&s->mu);
+            hb__session_record_resize(s,r,c);
             hb_vt_resize(s->vt, r, c);
             if (s->tr.resize)
                 s->tr.resize(s->tr.ctx, r, c);
         } else {
             pthread_mutex_unlock(&s->mu);
         }
+
+        record_control(s);
 
         /* run_on_thread 队列：此刻处于两次 read→tap→feed 之间，
          * 回调取到的 vt 状态与下一个 tap 的 dseq 严格同点。 */
@@ -1037,6 +1116,7 @@ static void *sess_thread(void *arg)
                 break;
             }
             if (len) {
+                if(s->recording)hb__record_output(s->recording,buf,len);
                 hb_session_tap_fn tf;
                 void *td;
                 pthread_mutex_lock(&s->mu);
@@ -1094,6 +1174,7 @@ static void *sess_thread(void *arg)
     s->exited = true;
     s->exit_code = code;
     pthread_mutex_unlock(&s->mu);
+    record_finish(s,code);
     watch_finish(s, code);            /* EOF hit 先于 EXIT */
     hb__session_emit(s, HB_SESS_EV_EXIT, 0, code,
                      s->tr.exit_text ? s->tr.exit_text(s->tr.ctx)

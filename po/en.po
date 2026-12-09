@@ -8496,3 +8496,69 @@ msgstr "This stops all Harbor persistent sessions for the remote account, remove
 
 msgid "终止所有会话并卸载"
 msgstr "Stop all sessions and remove"
+
+msgid "打开录制回放…"
+msgstr "Open recording playback\u2026"
+
+msgid "开始录制…"
+msgstr "Start recording\u2026"
+
+msgid "停止录制"
+msgstr "Stop recording"
+
+msgid "播放"
+msgstr "Play"
+
+msgid "正在读取录制…"
+msgstr "Reading recording\u2026"
+
+msgid "录制回放 · 只读"
+msgstr "Recording playback \u00b7 Read-only"
+
+msgid "录制回放只读，输入不会发送到任何终端"
+msgstr "Playback is read-only; input is never sent to a terminal"
+
+msgid "播放速度"
+msgstr "Playback speed"
+
+msgid "回放进度"
+msgstr "Playback position"
+
+msgid "录制未完整结束，正在回放已保存的有效部分"
+msgstr "Recording did not finish; playing the saved, valid portion"
+
+msgid "无法回放录制文件"
+msgstr "Unable to play recording"
+
+msgid "暂停"
+msgstr "Pause"
+
+msgid "● 录制中 · 停止"
+msgstr "\u25cf Recording \u00b7 Stop"
+
+msgid "录制已保存"
+msgstr "Recording saved"
+
+msgid "录制已停止，文件中已完成的记录已保留"
+msgstr "Recording stopped; completed records have been retained"
+
+msgid "正在录制终端输出"
+msgstr "Recording terminal output"
+
+msgid "录制终端输出？"
+msgstr "Record terminal output?"
+
+msgid "录制保存当前画面及最多 1000 行已有历史，随后记录终端输出、窗口尺寸和时间；不会录制输入。远端回显仍可能含有密码或其他敏感内容。文件仅保存在你选择的位置，权限为仅本人读写，但未加密，也不会自动同步或备份。默认上限 1 GiB，写入失败或队列满会明确停止录制。"
+msgstr "The recording saves the current screen and up to 1,000 existing history lines, then records terminal output, grid changes and timing. Input is never recorded, but remote echo may still contain passwords or other sensitive information. The file is saved only where you choose, with owner-only read/write permissions. It is not encrypted, synced or backed up automatically. The default limit is 1 GiB. A write failure or full queue explicitly stops recording."
+
+msgid "选择保存位置"
+msgstr "Choose save location"
+
+msgid "无法开始录制，请选择尚不存在的新文件并检查会话状态"
+msgstr "Unable to start recording. Choose a new file that does not exist and check the session state."
+
+msgid "录制未完成，请查看文件及错误信息"
+msgstr "Recording did not finish. Check the file and error details."
+
+msgid "已取消录制，未创建文件"
+msgstr "Recording cancelled; no file was created"
