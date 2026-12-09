@@ -29,6 +29,9 @@ test('session', test_session)
 test_serial = executable('test_serial', 'test_serial.c', dependencies: harbor_core_dep)
 test('serial', test_serial, timeout: 30)
 
+test_persistent = executable('test_persistent', 'test_persistent.c', dependencies: [harbor_core_dep, zlib_dep])
+test('persistent', test_persistent)
+
 test_ssh = executable('test_ssh', 'test_ssh.c',
     include_directories: include_directories('../src'),
     dependencies: harbor_core_dep,
