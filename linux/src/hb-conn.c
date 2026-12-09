@@ -182,8 +182,7 @@ static void host_to_hop(HbConnCtl *c, ConnCtx *x, hb_obj *h, hb_ssh_hop *hop)
 
     if (!strcmp(auth, "password")) {
         hop->auth = HB_SSH_AUTH_PASSWORD;
-        hop->password = hb_vault_get_secret(hb_store_vault(c->store),
-                                            hb_obj_id(h), "password");
+        hop->password = hb_vault_get_host_password(hb_store_vault(c->store),hb_obj_id(h));
         ctx_sec_add(x, (char *)hop->password);
     } else if (!strcmp(auth, "key") && kid && *kid) {
         hop->auth = HB_SSH_AUTH_KEY;

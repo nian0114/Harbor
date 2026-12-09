@@ -201,6 +201,17 @@ final class Vault {
 
 // ---------- vault 对象便捷层 ----------
 extension Vault {
+    /// A dangling or deleted shared credential must never fall back to an old
+    /// host-local password. Ask at connection time instead.
+    func hostPasswordC(_ hostID:String) -> UnsafeMutablePointer<CChar>? {
+        guard let vault else { return nil }
+        return hb_vault_get_host_password(vault,hostID)
+    }
+    func hostPassword(_ hostID:String) -> String? {
+        guard let value = hostPasswordC(hostID) else { return nil }
+        defer { hb_secret_free(value) }
+        return String(cString:value)
+    }
     /// 类型列表（不含 tombstone）。调用方持有 Swift 侧对象。
     func list(_ type: String) -> [OpaquePointer] {
         guard let v = vault else { return [] }

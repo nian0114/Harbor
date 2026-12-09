@@ -855,7 +855,7 @@ static const struct { const char *scope; const char *types[2]; } SCOPES[] = {
     { "history",  { "history", NULL } },
     { "logs",     { "logs", NULL } },
     { "hosts",    { "host", "group" } },
-    { "keys",     { "key", NULL } },
+    { "keys",     { "key", "cred" } },
     { "snippets", { "snippet", NULL } },
     { "forwards", { "forward", NULL } },
     { "known",    { "known", NULL } },

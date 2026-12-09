@@ -33,8 +33,10 @@ final class QuickSSHHostStore {
                   Self.sameTarget(current, host) else { return .failure(.host) }
             current.user = host.user; current.auth = host.auth; current.keyId = host.keyId; current.identityFile = host.identityFile;current.certificateFile=host.certificateFile
             current.domain = host.domain
+            current.credentialId = host.credentialId
             host = current
         }
+        if password != nil || host.auth == "ask" { host.credentialId = "" }
         guard let object = store.apply(host) else { return .failure(.host) }
         host.id = hb_obj_id(object).str; savedID = host.id
         if host.auth == "ask" {

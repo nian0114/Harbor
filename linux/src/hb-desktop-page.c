@@ -1046,8 +1046,7 @@ static void start_rd(HbDesktopPage *p, const char *host, int port)
     o.domain = p->hdomain;
     o.quality = p->quality;
     o.connect_timeout_s = 15;
-    sec = hb_vault_get_secret(hb_store_vault(p->store),
-                              p->host_id, "password");
+    sec = hb_vault_get_host_password(hb_store_vault(p->store),p->host_id);
     if (sec && *sec)
         o.password = sec;
     if (o.proto == HB_RD_RDP) {

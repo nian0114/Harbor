@@ -1199,6 +1199,46 @@ hb_err hb_vault_create_credential(hb_vault *v, const hb_obj *cred, const char *p
     return e;
 }
 
+char *hb_vault_get_host_password(hb_vault *v, const char *host_id)
+{
+    hb_obj *host = NULL, *cred = NULL;
+    char *password = NULL;
+    const char *id, *auth;
+    if (hb_vault_get(v,host_id,&host) != HB_OK || !host) return NULL;
+    auth = hb_obj_get_str(host,"auth");
+    if (host->tombstone || strcmp(host->type,"host") || (auth && !strcmp(auth,"ask"))) goto out;
+    id = hb_obj_get_str(host,"cred_id");
+    if (!id || !*id) password = hb_vault_get_secret(v,host_id,"password");
+    else if (hb_vault_get(v,id,&cred) == HB_OK && cred && !cred->tombstone && !strcmp(cred->type,"cred"))
+        password = hb_vault_get_secret(v,id,"password");
+out:
+    hb_obj_free(host); hb_obj_free(cred);
+    return password;
+}
+
+hb_err hb_vault_update_credential(hb_vault *v, const char *id, const char *name, const char *password)
+{
+    hb_err e;
+    hb_obj *cred = NULL;
+    uint64_t counter;
+    if (!v || !id || !*id || !name || (password && !*password)) return HB_ERR_INVALID;
+    if ((e = txn_begin(v)) != HB_OK) return e;
+    counter = v->counter;
+    e = load_obj(v, id, &cred);
+    if (e == HB_OK && cred->tombstone) e = HB_ERR_NOT_FOUND;
+    if (e == HB_OK && strcmp(cred->type, "cred")) e = HB_ERR_INVALID;
+    if (e == HB_OK) {
+        hb_obj_set_str(cred, "name", name);
+        e = put_locked(v, cred, NULL);
+        if (e == HB_OK && password) e = set_secret_locked(v, id, "password", password, NULL);
+        if (e == HB_OK) e = txn_commit(v);
+    }
+    if (e != HB_OK) { txn_rollback(v); v->counter = counter; }
+    else notify(v, "cred", id);
+    hb_obj_free(cred);
+    return e;
+}
+
 hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *name, int confirm)
 {
     hb_err e;
@@ -1304,8 +1344,8 @@ void hb_key_refs_free(hb_key_ref *r, size_t n)
     free(r);
 }
 
-hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *key_id,
-                                   hb_key_ref **refs_out, size_t *n_out)
+static hb_err delete_identity_cascade(hb_vault *v, const char *key_id,
+                                   hb_key_ref **refs_out, size_t *n_out, bool credential)
 {
     hb_err e;
     sqlite3_stmt *st;
@@ -1314,6 +1354,8 @@ hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *key_id,
     size_t nh = 0, nrefs = 0, i;
     char **notify_ids = NULL;
     size_t nnotify = 0;
+    uint64_t counter;
+    hb_obj *identity = NULL;
 
     if (refs_out)
         *refs_out = NULL;
@@ -1323,6 +1365,11 @@ hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *key_id,
         return HB_ERR_INVALID;
     if ((e = txn_begin(v)) != HB_OK)
         return e;
+    counter = v->counter;
+    e = load_obj(v,key_id,&identity);
+    if (e == HB_OK && strcmp(identity->type,credential ? "cred" : "key")) e = HB_ERR_INVALID;
+    hb_obj_free(identity);
+    if (e != HB_OK) goto out;
 
     e = set_tombstone(v, key_id, 1);
     if (e != HB_OK)
@@ -1331,8 +1378,8 @@ hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *key_id,
     /* 收集引用该 key 的主机，逐个清掉 key_id、auth 置 auto；
      * 同时记录 (host_id, 原 auth) 供撤销恢复 */
     if (sqlite3_prepare_v2(v->db,
-            "SELECT id FROM objects WHERE type='host' AND tombstone=0"
-            " AND json_extract(data,'$.key_id')=?1",
+            credential ? "SELECT id FROM objects WHERE type='host' AND tombstone=0 AND json_extract(data,'$.cred_id')=?1" :
+            "SELECT id FROM objects WHERE type='host' AND tombstone=0 AND json_extract(data,'$.key_id')=?1",
             -1, &st, NULL) != SQLITE_OK) {
         e = HB_ERR_DB;
         goto out;
@@ -1375,8 +1422,8 @@ hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *key_id,
     sqlite3_finalize(st);
 
     for (i = 0; i < nh; i++) {
-        hb_obj_set_str(hosts[i], "auth", "auto");
-        hb_obj_set_str(hosts[i], "key_id", NULL);
+        hb_obj_set_str(hosts[i], "auth", credential ? "ask" : "auto");
+        hb_obj_set_str(hosts[i], credential ? "cred_id" : "key_id", NULL);
         e = put_locked(v, hosts[i], NULL);
         if (e != HB_OK)
             goto out;
@@ -1394,7 +1441,7 @@ hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *key_id,
     if (e != HB_OK)
         goto out;
     for (i = 0; i < nnotify; i++) {
-        notify(v, i == 0 ? "key" : "host", notify_ids[i]);
+        notify(v, i == 0 ? (credential ? "cred" : "key") : "host", notify_ids[i]);
         free(notify_ids[i]);
     }
     if (refs_out)
@@ -1411,22 +1458,30 @@ out:
     hb_key_refs_free(refs, nrefs);
     if (e != HB_OK) {
         txn_rollback(v);
+        v->counter = counter;
         return e;
     }
     return HB_OK;
 }
 
-hb_err hb_vault_undo_key_cascade(hb_vault *v, const char *key_id,
-                                 const hb_key_ref *refs, size_t n)
+static hb_err undo_identity_cascade(hb_vault *v, const char *key_id,
+                                 const hb_key_ref *refs, size_t n, bool credential)
 {
     hb_err e;
     hb_obj **restored = NULL;
     size_t nr = 0, i;
+    uint64_t counter;
+    hb_obj *identity = NULL;
 
     if (!v || !key_id || (n && !refs))
         return HB_ERR_INVALID;
     if ((e = txn_begin(v)) != HB_OK)
         return e;
+    counter = v->counter;
+    e = load_obj(v,key_id,&identity);
+    if (e == HB_OK && strcmp(identity->type,credential ? "cred" : "key")) e = HB_ERR_INVALID;
+    hb_obj_free(identity);
+    if (e != HB_OK) goto out;
 
     e = set_tombstone(v, key_id, 0);
     if (e != HB_OK)
@@ -1442,8 +1497,10 @@ hb_err hb_vault_undo_key_cascade(hb_vault *v, const char *key_id,
         if (e != HB_OK)
             goto out;
         /* 已 tombstone 或已被设了别 key 的不动 */
-        if (!h->tombstone && !hb_obj_get_str(h, "key_id")) {
-            hb_obj_set_str(h, "key_id", key_id);
+        const char *auth = hb_obj_get_str(h,"auth");
+        if (!h->tombstone && !hb_obj_get_str(h, credential ? "cred_id" : "key_id") &&
+            (!credential || (auth && !strcmp(auth,"ask")))) {
+            hb_obj_set_str(h, credential ? "cred_id" : "key_id", key_id);
             hb_obj_set_str(h, "auth", refs[i].prev_auth);
             e = put_locked(v, h, NULL);
             if (e == HB_OK) {
@@ -1467,7 +1524,7 @@ hb_err hb_vault_undo_key_cascade(hb_vault *v, const char *key_id,
     e = txn_commit(v);
     if (e != HB_OK)
         goto out;
-    notify(v, "key", key_id);
+    notify(v, credential ? "cred" : "key", key_id);
     for (i = 0; i < nr; i++)
         notify(v, "host", restored[i]->id);
 
@@ -1475,10 +1532,20 @@ out:
     hb_obj_list_free(restored, nr);
     if (e != HB_OK) {
         txn_rollback(v);
+        v->counter = counter;
         return e;
     }
     return HB_OK;
 }
+
+hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *id, hb_key_ref **refs, size_t *n)
+{ return delete_identity_cascade(v,id,refs,n,false); }
+hb_err hb_vault_undo_key_cascade(hb_vault *v, const char *id, const hb_key_ref *refs, size_t n)
+{ return undo_identity_cascade(v,id,refs,n,false); }
+hb_err hb_vault_delete_credential_cascade(hb_vault *v, const char *id, hb_key_ref **refs, size_t *n)
+{ return delete_identity_cascade(v,id,refs,n,true); }
+hb_err hb_vault_undo_credential_cascade(hb_vault *v, const char *id, const hb_key_ref *refs, size_t n)
+{ return undo_identity_cascade(v,id,refs,n,true); }
 
 /* ------------------------------- export/import ------------------------------- */
 

@@ -79,6 +79,9 @@ hb_err hb_vault_purge_tombstones(hb_vault *v, int64_t older_than_ms);
 hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field, const char *value);
 /* 返回值用 hb_secret_free() 释放；无此字段/解密失败返回 NULL。 */
 char  *hb_vault_get_secret(hb_vault *v, const char *id, const char *field);
+/* Resolve host.cred_id when present. Missing/deleted references and auth=ask
+ * return NULL, never an old host-local password. Free with hb_secret_free. */
+char *hb_vault_get_host_password(hb_vault *v, const char *host_id);
 
 /* 新密钥的对象、private secret 与可选passphrase在同一事务写入。
  * key必须是新id的key对象；已有对象（含tombstone）返回EXISTS，不覆盖。
@@ -92,6 +95,9 @@ hb_err hb_vault_create_key(hb_vault *v, const hb_obj *key,
  * The caller's object is unchanged. Failure rolls back all data and counters;
  * success emits one cred notification after the complete transaction commits. */
 hb_err hb_vault_create_credential(hb_vault *v, const hb_obj *cred, const char *password);
+/* Atomically update a current live cred. NULL password preserves its secret;
+ * an empty password is invalid. Deleted records are never resurrected. */
+hb_err hb_vault_update_credential(hb_vault *v, const char *id, const char *name, const char *password);
 
 /* Update only name and optionally confirm on the current live key, in one
  * transaction. confirm is -1 to preserve, 0 to disable, or 1 to enable.
@@ -122,6 +128,10 @@ hb_err hb_vault_delete_key_cascade(hb_vault *v, const char *key_id,
 hb_err hb_vault_undo_key_cascade(hb_vault *v, const char *key_id,
                                  const hb_key_ref *refs, size_t n);
 void   hb_key_refs_free(hb_key_ref *r, size_t n);
+/* Password equivalent: clear host.cred_id and set auth=ask; undo restores
+ * only live hosts still using ask with no replacement credential. */
+hb_err hb_vault_delete_credential_cascade(hb_vault *v, const char *id, hb_key_ref **refs, size_t *n);
+hb_err hb_vault_undo_credential_cascade(hb_vault *v, const char *id, const hb_key_ref *refs, size_t n);
 
 /* JSON 数组导出（非 tombstone）：data 字段 + "id"，不含 _fv/secret。 */
 hb_err hb_vault_export_json(hb_vault *v, const char *type, char **out);

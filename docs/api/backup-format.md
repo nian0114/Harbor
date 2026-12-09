@@ -37,7 +37,7 @@ offset  size  字段
 }
 ```
 
-- 包含所有非 tombstone 对象（host/group/key/snippet/forward/known/settings…）；`secret` 为该对象 secret
+- 包含所有非 tombstone 对象（host/group/key/cred/snippet/forward/known/settings…）；`secret` 为该对象 secret
   映射明文，没有则省略。不含 logs、shell history、同步元数据（vv/_fv/sync_seq/冲突）、账号凭据。
 - 设备本地字段（`sync-protocol.md` §4.4）**包含**在备份中（备份是本机数据的完整副本），导入时同样写回。
 - 明文 JSON 与 secret 只在锁定内存中组装/解析，用完即擦。

@@ -8,7 +8,7 @@ enum HostCredentialPolicy {
     static func needsOnboarding(_ host:HostRec) -> Bool {
         guard host.proto == "ssh" else { return false }
         if host.user.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || host.auth == "ask" { return true }
-        if host.auth == "password" { return Vault.shared.secret(host.id,"password")?.isEmpty != false }
+        if host.auth == "password" { return Vault.shared.hostPassword(host.id)?.isEmpty != false }
         if ["key","cert"].contains(host.auth),!host.keyId.isEmpty || host.identityFile.isEmpty {
             guard !host.keyId.isEmpty,let object = Vault.shared.get(host.keyId) else { return true }
             defer { hb_obj_free(object) }

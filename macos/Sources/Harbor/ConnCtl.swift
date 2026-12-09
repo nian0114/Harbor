@@ -112,7 +112,7 @@ final class ConnCtl {
             hop.auth = HB_SSH_AUTH_PASSWORD
         case "password":
             hop.auth = HB_SSH_AUTH_PASSWORD
-            hop.password = isTarget && quickHost != nil ? nil : sec(v.secretC(hid, "password"))
+            hop.password = isTarget && quickHost != nil ? nil : sec(v.hostPasswordC(hid))
         case "key", "cert":
             if auth == "cert",kid.isEmpty,hb_obj_get_str(h,"certificate_file").str.isEmpty { let empty=strdup("")!;allocs.append(empty);hop.certificate=UnsafePointer(empty) }
             hop.auth = HB_SSH_AUTH_KEY
@@ -133,7 +133,7 @@ final class ConnCtl {
             hop.auth = HB_SSH_AUTH_AUTO
             hop.identity_file = hb_obj_get_str(h, "identity_file")
             hop.passphrase = sec(v.secretC(hid, "passphrase"))
-            hop.password = sec(v.secretC(hid, "password"))
+            hop.password = sec(v.hostPasswordC(hid))
         }
     }
 

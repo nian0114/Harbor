@@ -103,7 +103,7 @@ pt   = UTF-8 JSON:
 
 ### 4.5 同步范围
 
-本机设置（不同步，存 vault meta）：`hosts`（host+group）、`keys`（key）、`snippets`、
+本机设置（不同步，存 vault meta）：`hosts`（host+group）、`keys`（key+cred）、`snippets`、
 `forwards`（forward）、`known`、`settings`（默认开启），以及 `history`（history）和 `logs`（logs，均默认关闭，macOS 提供独立开关）。范围外的本地
 对象不上传；范围外的远端对象不落库（游标照常前进）；重新开启某类型时把游标重置为 0 全量
 重拉。

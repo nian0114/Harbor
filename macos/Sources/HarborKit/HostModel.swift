@@ -18,6 +18,7 @@ public struct HostRec {
     public var osPretty = ""
     public var auth = "auto"
     public var keyId = ""
+    public var credentialId = ""
     public var identityFile = ""
     public var certificateFile = ""
     public var jumps: [String] = []
