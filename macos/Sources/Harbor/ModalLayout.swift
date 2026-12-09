@@ -105,6 +105,14 @@ class ModalWindow: NSWindow {
     private var preferredWidth: CGFloat = ModalLayout.width
     private var contentHeight: ((CGFloat) -> CGFloat)?
 
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let accepted = super.makeFirstResponder(responder)
+        // Editing notifications can run before AppKit has reassigned its
+        // shared field editor. Paint the committed owner before the next frame.
+        if accepted { ModalFieldBox.refreshFocus(in:self) }
+        return accepted
+    }
+
     // Borderless sheets do not get the titled-window keyboard handling. Route
     // editing to this sheet's native editor before application/session menus.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
