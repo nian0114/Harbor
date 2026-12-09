@@ -2819,7 +2819,8 @@ final class SftpView: NSView {
         x.claimOwner=owner;x.state = .run;x.err=nil
         x.sp = record.direction == .download ? pane : nil
         x.dp = record.direction == .upload ? pane : nil
-        x.route=nil;x.sess=session;updateResumeButtons(x);updateRow(x);xheadSync()
+        x.route=nil;x.sess=session;x.finderHostID=record.hostID;x.finderUser=pane.transferUser
+        updateResumeButtons(x);updateRow(x);xheadSync()
         let generation=pane.transferGeneration
         let checked:(FsRes)->Void = { [weak self,weak x,weak pane] result in
             guard let self,let x,x.state == .run else { return }
@@ -3069,12 +3070,12 @@ final class SftpView: NSView {
                 } else { persistCheckpoint(x,force:true) }
                 updateResumeButtons(x)
             }
-            if st != .paused, x.recordResult, let vault = Vault.shared.vault, x.route != nil || x.finderExport {
+            if st != .paused, x.recordResult, let vault = Vault.shared.vault, x.route != nil || x.finderExport || x.checkpoint != nil {
                 let outcome: TransferLog.Outcome = st == .done ? (x.skipped ? .skipped : .completed)
                     : st == .cancel ? .cancelled : .failed
                 let log = TransferLog(user: x.route?.logUser ?? x.finderUser,
                     host: x.name + " · " + x.srcLabel + " → " + x.dstLabel,
-                    hostID: x.route?.logHostID ?? x.finderHostID,
+                    hostID: x.route?.logHostID ?? x.finderHostID ?? x.checkpoint?.hostID,
                     paths: x.srcPath + " → " + SftpKit.pathJoin(x.dstDir, x.name))
                 if log.append(to: vault, outcome: outcome,
                     duration: Int64(Date().timeIntervalSince(x.t0)), error: x.err) != HB_OK {
