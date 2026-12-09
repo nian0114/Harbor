@@ -262,7 +262,9 @@ enum WatchRoute {
     static func route(leaf: TermTab, hit: hb_watch_hit, center: NotifyCenter = .shared) {
         // 未选中 tab 的 leaf.view 已出窗 —— 经 ws.tab 反查，不依赖视图层级
         let win = (leaf.view.window as? MainWindow)
-                  ?? NSApp.windows.compactMap({ $0 as? MainWindow }).first
+                  ?? (NSApp.delegate as? App)?.mainWindows.first(where: {
+                      $0.tabs.contains { $0.notificationTargetIDs.contains(leaf.id) }
+                  })
         let wsTab = leaf.wsLeaf?.tab
         let tabIdx = win?.tabs.firstIndex {
             $0 === wsTab || $0 === leaf

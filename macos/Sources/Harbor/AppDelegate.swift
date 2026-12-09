@@ -145,6 +145,15 @@ final class App: NSObject, NSApplicationDelegate {
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+    func showNotificationTarget(_ target: UUID) {
+        guard let window = mainWindows.first(where: {
+            MainWindow.notificationTabIndex(target: target, tabs: $0.tabs) != nil
+        }) else { showMainWindow(); return }
+        NSApp.setActivationPolicy(.regular)
+        window.selectNotificationTarget(target)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
     // close_to_tray 开着时窗口只会被 orderOut（不走本回调）；
     // 真关掉（设置关掉）→ 正常 macOS 语义，末窗关闭即退出。
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication)
