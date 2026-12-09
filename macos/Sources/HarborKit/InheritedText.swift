@@ -40,6 +40,17 @@ extension Theme {
         for view in inheritedDrawingViews.allObjects { view.needsDisplay = true }
     }
 
+    /// A row's selection scope only affects its own descendants. Recycled
+    /// table rows must not walk or invalidate fields in every retained tab.
+    static func refreshInheritedText(in root: NSView) {
+        if let field = root as? NSTextField, field.hbText == "inherit" {
+            let color = inheritedTextColor(in: field)
+            if field.textColor != color { field.textColor = color }
+        }
+        if inheritedDrawingViews.contains(root) { root.needsDisplay = true }
+        for child in root.subviews { refreshInheritedText(in: child) }
+    }
+
     static func trackInheritedText(_ field: NSTextField, inherited: Bool) {
         if inherited { inheritedFields.add(field) } else { inheritedFields.remove(field) }
     }
@@ -55,8 +66,9 @@ extension NSView {
         get { Theme.reg.object(forKey: self)?["foregroundScope"] as? String }
         set {
             precondition(newValue != "inherit")
+            guard newValue != hbForegroundScope else { return }
             Theme.bindLayer(self, "foregroundScope", newValue)
-            Theme.refreshInheritedText()
+            Theme.refreshInheritedText(in: self)
         }
     }
 }
