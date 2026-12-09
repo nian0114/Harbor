@@ -19,7 +19,7 @@ struct TransferRoute {
     let sourceLabel, targetLabel: String
     let logUser: String, logHostID: String?
     let destinationDirectory: String
-    init?(sp: SftpPane?, dp: SftpPane) {
+    init?(sp: SftpPane?, dp: SftpPane, destinationDirectory: String? = nil) {
         guard dp.state == .browse, let fs = dp.fs, let cwd = dp.cwd,
               dp.isLocal || (dp.sess != nil && dp.hostId != nil),
               sp == nil || (sp!.state == .browse && sp!.fs != nil &&
@@ -34,7 +34,7 @@ struct TransferRoute {
         targetLabel = targetLocal ? L("本地") : dp.hname
         logHostID = targetLocal ? (sourceLocal ? nil : sp?.hostId) : dp.hostId
         logUser = targetLocal ? (sp?.transferUser ?? NSUserName()) : dp.transferUser
-        destinationDirectory = cwd
+        self.destinationDirectory = destinationDirectory ?? cwd
     }
     var isCurrent: Bool {
         dp.fs === targetFS && (targetLocal || dp.sess === targetSession)
@@ -1678,8 +1678,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                           self.transferGeneration == originGeneration else {
                         self.v.toast(L("原连接已变化，未上传文件"), kind: .err); return
                     }
-                    _ = hb_sftp_upload(s.sess, oc.localPath,
-                                       oc.remotePath, HB_SFTP_OVERWRITE)
+                    self.v.enqueueEditedFile(localPath: oc.localPath, remotePath: oc.remotePath, to: self)
                 }, onDismiss: nil)
         }
     }
@@ -2422,6 +2421,18 @@ final class SftpView: NSView {
             toast(L("请先在对侧栏选择主机")); return
         }
         queueTransfer(items, route: route, policy: -1)
+    }
+    /// Save back to the original file even if the browser has navigated since
+    /// Open With. Queue ownership supplies progress, retry and failure feedback.
+    func enqueueEditedFile(localPath: String, remotePath: String, to pane: SftpPane) {
+        let remote = remotePath as NSString
+        guard let route = TransferRoute(sp: nil, dp: pane,
+                destinationDirectory: remote.deletingLastPathComponent) else {
+            toast(L("原连接已变化，未上传文件"), kind: .err); return
+        }
+        let entry = FsEntry(name: remote.lastPathComponent, path: localPath,
+                            size: 0, mtime: 0, mode: 0, isDir: false, isLink: false)
+        queueTransfer([entry], route: route, policy: Int32(HB_SFTP_OVERWRITE.rawValue))
     }
     private func pickTransferDestination(sp: SftpPane?, items: [FsEntry], dp: SftpPane) {
         guard destinationRequest == nil else { toast(L("请先完成当前传输目标选择")); return }
