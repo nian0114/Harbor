@@ -2218,6 +2218,7 @@ final class SftpView: NSView {
     private var targetPicker: SftpTargetPicker?
     private var startingDestination = false
     private(set) var conc = 3
+    private var settingsObserver: NSObjectProtocol?
     /// 主机编辑器钩子（conn 失败卡 “编辑主机”）——由 tab/host 页注入。
     var hostEditor: ((String) -> Void)?
 
@@ -2232,8 +2233,11 @@ final class SftpView: NSView {
     init(frame: NSRect = .zero, notifications: NotifyCenter? = nil) {
         self.notifications = notifications
         super.init(frame: frame)
-        conc = Int(Vault.shared.settingsInt("sftp_concurrency", 3))
-        conc = min(8, max(1, conc))
+        conc = Self.configuredConcurrency()
+        settingsObserver = NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] note in
+            guard note.userInfo?["type"] as? String == "settings" else { return }
+            self?.applyConcurrency()
+        }
         wantsLayer = true
         layer?.hbBg = "page"
 
@@ -2287,6 +2291,23 @@ final class SftpView: NSView {
         xheadSync()
     }
     required init?(coder: NSCoder) { nil }
+
+    private static func configuredConcurrency() -> Int {
+        let vault = Vault.shared
+        let value = Int(vault.setting("sftp_concurrency") ?? "") ?? Int(clamping:vault.settingsInt("sftp_concurrency",3))
+        return min(8,max(1,value))
+    }
+    deinit {
+        if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
+    }
+    func applyConcurrency() {
+        let value = Self.configuredConcurrency()
+        guard conc != value else { return }
+        conc = value
+        for pane in panes {
+            if let session = pane.sess?.sess { hb_sftp_set_concurrency(session,Int32(conc)) }
+        }
+    }
 
     // ---------------- toast ----------------
     func toast(_ text: String, kind: ToastKind = .info) {

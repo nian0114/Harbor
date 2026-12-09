@@ -543,7 +543,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         concurrency.target = self; concurrency.action = #selector(changed)
         concurrency.cell?.sendsActionOnEndEditing = false
         concurrency.setAccessibilityIdentifier("appearance-sftp-concurrency")
-        concurrency.stringValue = v.setting("sftp_concurrency") ?? "3"
+        concurrency.stringValue = v.setting("sftp_concurrency") ?? String(v.settingsInt("sftp_concurrency",3))
         let concurrencyGroup = group(L("SFTP 并发传输数"), concurrency)
         let concurrencyError = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "red")
         concurrencyError.setAccessibilityIdentifier("appearance-sftp-concurrency-error"); concurrencyError.isHidden = true
@@ -682,10 +682,10 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         } else if let t = s as? NSTextField {
             if t.tag == 5 {
                 if let n = Int(t.stringValue), (1...8).contains(n) {
-                    v.setSetting("sftp_concurrency", String(n))
+                    v.setSettingsInt("sftp_concurrency", Int64(n))
                     numericErrors[5]?.isHidden = true
                 } else {
-                    t.stringValue = v.setting("sftp_concurrency") ?? "3"
+                    t.stringValue = v.setting("sftp_concurrency") ?? String(v.settingsInt("sftp_concurrency",3))
                     numericErrors[5]?.stringValue = L("请输入 1–8 之间的整数")
                     numericErrors[5]?.isHidden = false
                 }

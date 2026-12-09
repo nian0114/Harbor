@@ -61,6 +61,10 @@ struct TerminalPreferences {
 
     static func setting(from object: OpaquePointer, key: String) -> String? {
         if let string = hb_obj_get_str(object, key) { return String(cString: string) }
+        if key == "sftp_concurrency" {
+            let value = hb_obj_get_int(object,key,-1)
+            return value >= 0 ? String(value) : nil
+        }
         guard ["font_size", "line_height", "terminal_opacity"].contains(key) else { return nil }
         // Core and other platforms store these as JSON numbers; older macOS
         // versions wrote strings. Accept both without changing the Vault.
