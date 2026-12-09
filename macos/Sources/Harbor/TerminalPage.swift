@@ -45,6 +45,8 @@ class TermTab: NSObject {
     var term: TerminalView?
     var stateDefaultAction: NSButton? { nil }
     var onChange: (() -> Void)?
+    /// Window-owned prompts follow the existing session when its tab moves.
+    func didMove(to window:MainWindow) {}
     var onExit: ((Int32) -> Void)?
     private var exitBar: NSView?
     private(set) var terminalExitCode: Int32?
@@ -393,6 +395,7 @@ class TermTab: NSObject {
 /// 工作区 tab：tabs[] 里的会话页包装（对齐 Linux tab→workspace 壳）。
 /// term/session/title/statusDot 同步自焦点叶；running 为任一叶存活。
 final class WsTab: TermTab {
+    override func didMove(to window:MainWindow) { ws.leavesList.forEach { $0.didMove(to:window) } }
     override var sessionListState: SessionListState {
         let states = ws.leavesList.map(\.sessionListState)
         if states.allSatisfy({ $0 == .ended }) { return .ended }

@@ -8205,3 +8205,12 @@ msgstr "Notify after the configured output activity and silence; low confidence"
 
 msgid "共享已结束或正在更新配对码"
 msgstr "Sharing has ended or the pairing code is being updated"
+
+msgid "松开移至此窗口的标签栏"
+msgstr "Release to move to this window's tab bar"
+
+msgid "松开将标签页移至新窗口"
+msgstr "Release to move the tab to a new window"
+
+msgid "此处不能放置标签页"
+msgstr "This tab cannot be dropped here"

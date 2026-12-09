@@ -9,7 +9,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     let paneDragFeedback = WorkspacePaneDragFeedback()
     let tabDragGhost = WorkspaceDragGhost(frame:.zero)
     let workspaceDragCursor = WorkspaceDragCursor()
-    var hasWorkspaceDragFeedback:Bool { paneDragFeedback.isActive || tabDragGhost.superview != nil || workspaceDragCursor.isActive }
+    var hasWorkspaceDragFeedback:Bool { paneDragFeedback.isActive || tabDragGhost.superview != nil || workspaceDragCursor.isActive || strip.hasWindowTabDrag }
     var dockCancelled = false
     var paneDropCovered = false
     let vaultTab = VaultTab()
@@ -148,12 +148,16 @@ final class MainWindow: NSWindow, NSWindowDelegate {
 
     func newTabPage() {
         let tab = NewTab()
+        configureNewTab(tab)
+        tabs.append(tab); strip.tabs = tabs; select(tabs.count - 1)
+    }
+    private func configureNewTab(_ tab:NewTab) {
         tab.page.onLocal = { [weak self, weak tab] in
-            guard let self, let tab, self.tabs[self.selTab] === tab else { return }
+            guard let self, let tab, self.tabs.indices.contains(self.selTab),self.tabs[self.selTab] === tab else { return }
             self.newLocalTab()
         }
         tab.page.onWorkspace = { [weak self, weak tab] in
-            guard let self, let tab, self.tabs[self.selTab] === tab else { return }
+            guard let self, let tab, self.tabs.indices.contains(self.selTab),self.tabs[self.selTab] === tab else { return }
             self.openWorkspacePicker()
         }
         tab.page.onNewHost = { [weak self] in
@@ -161,7 +165,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             self.vaultTab.newHost(in: self)
         }
         tab.page.onConnect = { [weak self, weak tab] intent in
-            guard let self, let tab, self.tabs[self.selTab] === tab else { return }
+            guard let self, let tab, self.tabs.indices.contains(self.selTab),self.tabs[self.selTab] === tab else { return }
             switch intent {
             case .saved(let id):
                 let store = HostStore(); store.reload()
@@ -170,7 +174,6 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             case .quick(let target): self.openSSH(hostId: nil, quickTarget: target, title: target)
             }
         }
-        tabs.append(tab); strip.tabs = tabs; select(tabs.count - 1)
     }
     private func installSessionTab(_ tab: TermTab) {
         if tabs.indices.contains(selTab), let old = tabs[selTab] as? NewTab {
@@ -183,6 +186,30 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func appendTransferredTab(_ tab:WsTab) {
         tabs.append(tab); tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
         strip.tabs = tabs; select(tabs.count-1)
+    }
+    @discardableResult
+    func moveTab(_ tab:TermTab,to target:MainWindow,at insertion:Int) -> Bool {
+        guard target !== self,attachedSheet == nil,target.attachedSheet == nil,
+              tabs.contains(where: { $0 === tab }),tab.closable else { return false }
+        guard let plan = TabWindowTransfer.prepare(tab,source:tabs,selected:selTab,destination:target.tabs,at:insertion) else { return false }
+        tab.dismissOverlays()
+        let active = tabs.indices.contains(selTab) ? tabs[selTab] : nil
+        let targetActive = target.tabs.indices.contains(target.selTab) ? target.tabs[target.selTab] : nil
+        cancelDocking()
+        tab.view.removeFromSuperview(); tabFocus.removeValue(forKey:tab.id)
+        tabs = plan.source; strip.tabs = tabs
+        if active === tab { selTab = -1; select(plan.sourceSelection) }
+        else { selTab = plan.sourceSelection; strip.selected = selTab }
+        target.tabs = plan.destination
+        if let targetActive,let index = target.tabs.firstIndex(where: { $0 === targetActive }) { target.selTab = index }
+        target.strip.tabs = target.tabs
+        tab.onChange = { [weak target] in target?.strip.reloadMetadata() }
+        if let newTab = tab as? NewTab { target.configureNewTab(newTab) }
+        tab.didMove(to:target)
+        target.select(plan.destinationSelection); target.applySettings()
+        (tab as? WsTab)?.ws.layoutNow()
+        target.makeKeyAndOrderFront(nil); target.restoreFocusToTab()
+        return true
     }
     func duplicateTab(_ source: TermTab, inNewWindow: Bool) {
         guard let index = tabs.firstIndex(where: { $0 === source }), let ws = source as? WsTab,
@@ -552,7 +579,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             if hasWorkspaceDragFeedback { cancelDocking() }
             dockCancelled = false
         }
-        if event.type == .keyDown,event.keyCode == 53,(dockPreview.superview != nil || hasWorkspaceDragFeedback) { cancelDocking(); return }
+        if event.type == .keyDown,event.keyCode == 53,(dockPreview.superview != nil || hasWorkspaceDragFeedback || strip.isTrackingTabDrag) { cancelDocking(); return }
         if event.type == .keyDown, event.keyCode == 53,
            event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
            dismissTopOverlay() { return }

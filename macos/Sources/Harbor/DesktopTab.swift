@@ -475,6 +475,10 @@ final class RdFrameSurface: NSView {
 /// 连接进度 → 桌面；断线 → 旧帧 + 倒计时自动重连；
 /// 隧道 = tab 私有 ConnCtl(.forward) 临时 local 转发 127.0.0.1:0。
 final class DesktopTab: TermTab, ConnDelegate {
+    override func didMove(to window:MainWindow) {
+        ctl?.window = popoutWindow ?? window
+        if popoutWindow != nil { popoutOwner = window }
+    }
     override var referencedHostIDs: Set<String> { [hostId] }
     override var sessionListState: SessionListState {
         if connected { return .ready }

@@ -2,6 +2,34 @@ import XCTest
 @testable import HarborKit
 
 final class TabStripLayoutTests: XCTestCase {
+    func testWindowDropInsertsBeforeAndAfterTabsButNeverOnPinnedPagesOrControls() {
+        let value = TabStripLayout(width:1000,height:52,idealWidths:[76,79,170,170],pinnedCount:2,offset:0)
+        XCTAssertNil(value.insertionIndex(at:CGPoint(x:30,y:26)))
+        XCTAssertNil(value.insertionIndex(at:CGPoint(x:value.plus.midX,y:26)))
+        XCTAssertNil(value.insertionIndex(at:CGPoint(x:400,y:70)))
+        let first = value.rects[2], last = value.rects[3]
+        XCTAssertEqual(value.insertionIndex(at:CGPoint(x:first.minX+4,y:26)),2)
+        XCTAssertEqual(value.insertionIndex(at:CGPoint(x:first.maxX-4,y:26)),3)
+        XCTAssertEqual(value.insertionIndex(at:CGPoint(x:last.maxX-4,y:26)),4)
+        XCTAssertEqual(value.insertionIndex(at:CGPoint(x:950,y:26)),4)
+    }
+    func testWindowDropInAnEmptySessionStripStillAppendsAfterThePinnedPages() {
+        let value = TabStripLayout(width:1000,height:52,idealWidths:[76,79],pinnedCount:2,offset:0)
+        XCTAssertEqual(value.insertionIndex(at:CGPoint(x:600,y:26)),2)
+        XCTAssertEqual(value.insertionX(at:2),value.viewport.minX)
+    }
+    func testWindowDropInAScrolledStripUsesVisibleSlotsAndClipsItsMarker() {
+        let value = layout(width:470,offset:300)
+        let visible = value.rects.indices.filter { $0 >= 2 && value.rects[$0].intersects(value.viewport) }
+        let first = visible.first!, last = visible.last!
+        XCTAssertEqual(value.insertionIndex(at:CGPoint(x:value.viewport.minX+1,y:26)),first)
+        XCTAssertEqual(value.insertionIndex(at:CGPoint(x:value.viewport.maxX-1,y:26)),last+1)
+        XCTAssertNil(value.insertionIndex(at:CGPoint(x:value.overflow!.midX,y:26)))
+        for index in 2...value.rects.count {
+            XCTAssertGreaterThanOrEqual(value.insertionX(at:index),value.viewport.minX)
+            XCTAssertLessThanOrEqual(value.insertionX(at:index),value.viewport.maxX)
+        }
+    }
     private let widths: [CGFloat] = [76, 79] + Array(repeating: 170, count: 30)
     private func layout(width: CGFloat = 1100, offset: CGFloat = 0) -> TabStripLayout {
         TabStripLayout(width: width, height: 52, idealWidths: widths, pinnedCount: 2, offset: offset)
