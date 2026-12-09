@@ -65,11 +65,24 @@ class HostTests(unittest.TestCase):
         return peer
     def hello(self, peer, identity='test', controller='owner'):
         peer.send('H',dict(id=identity,controller=controller,rows=31,cols=99));return peer.until('S')
+    def wait_cached(self, kind, identity='test'):
+        end=time.monotonic()+8
+        while time.monotonic()<end:
+            data=Path(self.root+'/'+identity+'.cache').read_bytes();offset=0
+            while len(data)-offset>=28:
+                _,_,t,_,length,_,_=HEADER.unpack(data[offset:offset+28])
+                if len(data)-offset<28+length:break
+                if chr(t)==kind:return
+                offset+=28+length
+            time.sleep(.02)
+        raise TimeoutError('Missing cached '+kind)
     def test_detach_replay_exit_and_query(self):
         first=self.start();records=self.hello(first)
         status=json.loads(records[0][1]);self.assertEqual((status['rows'],status['cols']),(31,99))
         pid=status['pid']; first.send('I',b"printf '\\033[?1049h\\033[2JREADY\\033[?1049l'; sleep 0.3; printf 'OFFLINE-FINAL\\n'; exit 7\n")
-        first.close();time.sleep(.6)
+        emitted=[]
+        while b'\x1b[?1049h' not in output(emitted):emitted.append(first.next())
+        first.close();self.wait_cached('X')
         info=subprocess.check_output([self.exe,'info','test'],env=self.env,timeout=8)
         state=json.loads(info);self.assertEqual(state['pid'],pid);self.assertTrue(state['ended']);self.assertEqual(state['exit_code'],7)
         second=self.attach();records=second.until('S');self.assertIn(b'OFFLINE-FINAL',output(records));self.assertIn(b'\x1b[?1049h',output(records))
@@ -79,7 +92,7 @@ class HostTests(unittest.TestCase):
     def test_busy_takeover_and_invalid_frames_do_not_kill_shell(self):
         first=self.start();self.hello(first)
         second=self.attach(controller='different');self.assertEqual(json.loads(second.next()[1])['error'],'SESSION_IN_USE')
-        third=self.attach(controller='different',takeover=True);self.assertEqual(json.loads(first.next()[1])['reason'],'taken_over');third.until('S')
+        third=self.attach(controller='different',takeover=True);self.assertEqual(json.loads(first.until('X')[-1][1])['reason'],'taken_over');third.until('S')
         bad=Peer(path=self.root+'/test.sock');self.peers.append(bad);bad.sock.sendall(b'WRONG'+bytes(23))
         with self.assertRaises(EOFError):bad.next()
         third.send('I',b"printf 'STILL-ALIVE\\n'\n")
@@ -98,10 +111,14 @@ class HostTests(unittest.TestCase):
     def test_offline_completion_has_real_timing_and_exit(self):
         first=self.start();self.hello(first)
         first.send('I',b"printf '\\033]133;C\\007'; sleep 0.25; printf '\\033]133;D;3\\007'\n")
-        first.close();time.sleep(.6)
+        emitted=[]
+        while b'\x1b]133;C\x07' not in output(emitted):emitted.append(first.next())
+        first.close();self.wait_cached('N')
         second=self.attach();records=second.until('S')
         notices=[json.loads(f[1]) for f in records if f[0]=='N']
         self.assertEqual(len(notices),1);self.assertEqual(notices[0]['exit_code'],3)
+        source=next(f for f in records if f[2]==notices[0]['output_offset'])
+        self.assertIn(source[0],['O','Z']);self.assertIn(b'133;D;3',output([source]))
         self.assertGreaterEqual(notices[0]['elapsed_ms'],200)
         self.assertLess(notices[0]['elapsed_ms'],2000)
     def test_validation_and_symlink_protection(self):

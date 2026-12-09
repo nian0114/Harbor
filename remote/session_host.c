@@ -38,7 +38,7 @@ struct server {
     uint64_t cache_size,cache_limit,start,last_ack;
     bool finished,reaped,pty_eof,stopping,exit_logged;
     unsigned osc_state; char osc[1024]; size_t osc_length;
-    uint64_t command_start; bool command_running;
+    uint64_t command_start,output_offset; bool command_running;
     char *pending_notice;
     hb_pty *pty;
     client clients[CLIENTS];
@@ -171,6 +171,7 @@ static bool finish_osc(server *s)
     if(errno||*end||end==s->osc+6||code<0||code>255)return true;
     cJSON *notice=cJSON_CreateObject();
     cJSON_AddStringToObject(notice,"kind","command_exit");
+    cJSON_AddNumberToObject(notice,"output_offset",s->output_offset);
     cJSON_AddNumberToObject(notice,"exit_code",code);
     cJSON_AddNumberToObject(notice,"elapsed_ms",now_ms()-s->command_start);
     s->command_running=false;
@@ -296,7 +297,7 @@ static int run_server(const char *root,const char *id,int rows,int cols,uint64_t
     uint64_t finished_at=0,stop_at=0;
     while(!interrupted){
         if(held_length){
-            if(!held_stored)held_stored=output_record(&s,held,held_length);
+            if(!held_stored){held_stored=output_record(&s,held,held_length);if(held_stored)s.output_offset=s.cache_size;}
             if(held_stored&&scan_notices(&s,held,held_length,&scan_cursor)){held_length=scan_cursor=0;held_stored=false;}
         }
         if(s.pty&&!s.reaped&&hb_pty_reap(s.pty,&s.exit_code))s.reaped=true;
