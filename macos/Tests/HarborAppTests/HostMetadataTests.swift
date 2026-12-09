@@ -4,7 +4,7 @@ import HarborKit
 import XCTest
 @testable import Harbor
 
-final class HostMetadataTests:AppControllerTestCase {
+final class HostMetadataTests:XCTestCase {
     private func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     func testHostCardsRenderLabelsAndColorAndListHasSeparateActions() throws {
         var host = HostRec(id:""); host.name = UUID().uuidString; host.proto = "local"; host.os = "local"
