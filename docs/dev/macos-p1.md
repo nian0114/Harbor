@@ -195,3 +195,32 @@ tests. ARM64 and x86_64 Core libraries and the app build successfully. The local
 debug bundle was refreshed and its signature verified. Existing running app
 processes retain their current VT state; Ctrl+L can redraw an affected shell at
 the top without deleting its command history.
+
+### Terminal background seams at fractional cell edges
+
+The supplied Codex CLI screenshot has a one-pixel dark row every 39 pixels,
+matching two rows at the default 19.5pt pitch on a 1x display. Solid `#444444`
+background pixels become `(54,57,60)` on those rows, a half-coverage blend with
+the terminal's `(39,46,51)` background. The Metal rectangle shader applied SDF
+edge antialiasing even to plain square fills. CGContext separately antialiased
+each background run as well, reproducing horizontal and vertical seams when
+row heights or column widths were fractional.
+
+Square filled rectangles now retain full fragment coverage in Metal; rounded
+rectangles, strokes and rounded clips keep their existing smoothing. The CPU
+renderer disables edge antialiasing only while filling cell backgrounds, then
+restores the context for text and other drawing. Logical cell dimensions and
+fractional glyph baselines remain unchanged. The PRD records continuous cell
+background coverage as part of the terminal grid contract.
+
+New image regressions reproduced failures in all twelve CPU cases before the
+fix and pass afterward: uniform gray and distinct adjacent colors, at 19.5,
+14.95 and 15.6pt pitch, each at 1x and 2x. VT generation is unchanged by drawing.
+The focused suite has **15 passes and 5 skips**, covering background pixels,
+glyph rasterization, fractional cursor/selection geometry, real PTY dimensions,
+ANSI colors, search highlights and scrollbars. Metal rendering/presentation
+tests skip because this session has no usable Metal device. Offline compilation
+was also unavailable: `xcrun metal` reports a missing Metal Toolchain. The Metal
+shader change therefore still needs hardware acceptance; it is not recorded as
+a GPU pixel pass. The app builds, the local debug bundle was refreshed, and its
+signature verifies. Generated images and temporary runners remain outside Git.

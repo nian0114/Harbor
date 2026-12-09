@@ -49,11 +49,16 @@ final class TerminalMetalRenderer {
             }
             fragment float4 terminal_fragment(O v [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
                 if (v.box.x > 0) {
-                    float2 q = abs(v.local - v.box.xy * .5) - (v.box.xy * .5 - v.box.z);
-                    float d = length(max(q, float2(0))) + min(max(q.x,q.y),0.0) - v.box.z;
-                    float aa = max(fwidth(d), .01);
-                    float a = 1 - smoothstep(-aa*.5, aa*.5, d);
-                    if (v.box.w > 0) a *= smoothstep(-aa*.5, aa*.5, d + v.box.w);
+                    // Square fills tile the VT grid. Fading their shared edges
+                    // exposes the clear color at fractional row/column bounds.
+                    float a = 1;
+                    if (v.box.z > 0 || v.box.w > 0) {
+                        float2 q = abs(v.local - v.box.xy * .5) - (v.box.xy * .5 - v.box.z);
+                        float d = length(max(q, float2(0))) + min(max(q.x,q.y),0.0) - v.box.z;
+                        float aa = max(fwidth(d), .01);
+                        a = 1 - smoothstep(-aa*.5, aa*.5, d);
+                        if (v.box.w > 0) a *= smoothstep(-aa*.5, aa*.5, d + v.box.w);
+                    }
                     if (v.clip.z > 0) {
                         float2 cq=abs(v.point-v.clip.xy-v.clip.zw*.5)-(v.clip.zw*.5-3);
                         float cd=length(max(cq,float2(0)))+min(max(cq.x,cq.y),0.0)-3;
