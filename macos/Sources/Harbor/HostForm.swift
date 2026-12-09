@@ -925,7 +925,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         name.setAccessibilityIdentifier("kgen-name")
         let nameGroup = formLabeledGroup(L("密钥名称"), input: formField(name, placeholder: L("名称")))
         let type = NSPopUpButton()
-        type.addItems(withTitles: ["Ed25519", "ECDSA", "RSA 3072", "RSA 4096"])
+        type.addItems(withTitles: ["Ed25519", "ECDSA P-256", "RSA 3072", "RSA 4096", "ECDSA P-384", "ECDSA P-521"])
         type.setAccessibilityIdentifier("kgen-type")
         let pp = NSSecureTextField()
         pp.setAccessibilityIdentifier("kgen-pass")
@@ -944,6 +944,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
             var bits = 0
             switch type.indexOfSelectedItem {
             case 1: t = HB_KEY_ECDSA_P256
+            case 4: t = HB_KEY_ECDSA_P384
+            case 5: t = HB_KEY_ECDSA_P521
             case 2: t = HB_KEY_RSA; bits = 3072
             case 3: t = HB_KEY_RSA; bits = 4096
             case 0: t = HB_KEY_ED25519
