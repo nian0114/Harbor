@@ -529,3 +529,20 @@ font, overlay position, accessibility and bell click passthrough are retained.
 Native 4x before/after renders of 1/2/9/10/99/100 confirm centering: the digit 2's
 horizontal offset changes from 1.125pt to 0, with all sampled contour centers
 within 0.25pt of the badge center. All four existing WindowChromeTests pass.
+
+### Preserve the final cell in terminal selections
+
+Double-click word selection stored the last character's column as its end,
+while VT extraction and same-row highlighting use an exclusive end. This
+dropped the final `p` from `.zip`, including the copied text. Double-click,
+triple-click and select-all now use the boundary after the last selected cell;
+multiline and rectangular painting use the same exclusive boundary. Wide-glyph
+continuations remain in their word and AX can place an end after the last column.
+
+All **14 focused terminal tests** pass. Six new cases cover the screenshot's
+ANSI-colored filename, final-cell background pixels, copy-writer payloads,
+single characters, right-edge words, CJK/emoji continuations, full-row/all-text,
+multiline/block endpoints and AX ranges. The existing accessibility, fractional
+line geometry/real PTY sizing and mouse-reporting regressions also pass. Copy
+tests capture the actual writer payload without accessing the user's clipboard;
+the native pasteboard service is unavailable to this test host.

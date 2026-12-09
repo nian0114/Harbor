@@ -177,6 +177,8 @@ final class TerminalView: NSView, NSTextInputClient {
     private var scrollPixels: CGFloat = 0
 
     struct SelPt: Equatable { var row: Int; var col: Int }
+    // Selection columns are boundaries: the upper endpoint is exclusive,
+    // matching hb_vt_get_text and accessibility text ranges.
     var selAnchor: SelPt?
     var selCaret: SelPt?
     var blockSel = false
@@ -797,7 +799,7 @@ final class TerminalView: NSView, NSTextInputClient {
                 x: x, spans: spans,
                 text: ns,
                 underline: ul, strike: strike, color: fg,
-                bgRect: bgRect, hasBG: hasBG || selCovered(runStart, wCells, visRow),
+                bgRect: bgRect, hasBG: hasBG || selCovered(runStart, visRow),
                 bgColor: bgc))
             runText = ""; runCells = []; inRun = false
         }
@@ -816,7 +818,7 @@ final class TerminalView: NSView, NSTextInputClient {
             }
             if cell.attrs & UInt16(HB_ATTR_CONCEAL) != 0 { s = " " }
             let w = cell.width == 2 ? 2 : 1
-            if selCovered(col, w, visRow) { bgc = theme.selection }
+            if selCovered(col, visRow) { bgc = theme.selection }
             let key = (cell.hyperlink == 0 ? cell.attrs : cell.attrs | UInt16(HB_ATTR_UNDERLINE), fg, bgc)
             if inRun && (key != runKey) { flush() }
             if !inRun { runStart = col; runKey = key; inRun = true }
@@ -827,8 +829,8 @@ final class TerminalView: NSView, NSTextInputClient {
         flush()
         return RowLayout(runs: runs, hash: hash)
     }
-    private func selCovered(_ col: Int, _ w: Int, _ visRow: Int) -> Bool {
-        inSelection(srow: visRow - scrollOff, col: col, width: w)
+    private func selCovered(_ col: Int, _ visRow: Int) -> Bool {
+        inSelection(srow: visRow - scrollOff, col: col)
     }
 
     // ---- 绘制（无 vt 锁）----
@@ -1112,20 +1114,20 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     // ---- 选择 ----
-    private func inSelection(srow: Int, col: Int, width: Int) -> Bool {
+    private func inSelection(srow: Int, col: Int) -> Bool {
         guard hasSel, let a = selAnchor, let c = selCaret else { return false }
         if blockSel {
             let r0 = min(a.row, c.row), r1 = max(a.row, c.row)
             let c0 = min(a.col, c.col), c1 = max(a.col, c.col)
-            return srow >= r0 && srow <= r1 && col >= c0 && col < c1 + width
+            return srow >= r0 && srow <= r1 && col >= c0 && col < c1
         }
         let (p0, p1) = (a.row, a.col) <= (c.row, c.col) ? (a, c) : (c, a)
         if srow < p0.row || srow > p1.row { return false }
         if srow == p0.row && srow == p1.row {
-            return col >= p0.col && col < p1.col + max(width-1, 0)
+            return col >= p0.col && col < p1.col
         }
         if srow == p0.row { return col >= p0.col }
-        if srow == p1.row { return col <= p1.col }
+        if srow == p1.row { return col < p1.col }
         return true
     }
     func bumpSelHash() {
@@ -1133,7 +1135,10 @@ final class TerminalView: NSView, NSTextInputClient {
         if window != nil { NSAccessibility.post(element: self, notification: .selectedTextChanged) }
     }
 
-    func copySelection() {
+    func copySelection(write: (String) -> Void = {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString($0,forType:.string)
+    }) {
         guard hasSel, let a = selAnchor, let c = selCaret,
               let vt = self.vt else { return }
         hb_vt_lock(vt); defer { hb_vt_unlock(vt) }
@@ -1145,8 +1150,7 @@ final class TerminalView: NSView, NSTextInputClient {
                                      Int32(p1.row), Int32(c1),
                                      blockSel) else { return }
         defer { free(s) }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(String(cString: s), forType: .string)
+        write(String(cString:s))
     }
 
     private func cellAt(_ p: NSPoint) -> SelPt {
@@ -1177,10 +1181,10 @@ final class TerminalView: NSView, NSTextInputClient {
             while cellNonSpace(vt, srow: c.row, col: r+1) { r += 1 }
             hb_vt_unlock(vt)
             selAnchor = SelPt(row: c.row, col: l)
-            selCaret = SelPt(row: c.row, col: r)
+            selCaret = SelPt(row: c.row, col: r+1)
         } else if e.clickCount >= 3 {
             selAnchor = SelPt(row: c.row, col: 0)
-            selCaret = SelPt(row: c.row, col: cols() - 1)
+            selCaret = SelPt(row: c.row, col: cols())
         } else if e.modifierFlags.contains(.shift), selAnchor != nil {
             selCaret = c
         } else {
@@ -1191,6 +1195,9 @@ final class TerminalView: NSView, NSTextInputClient {
     private func cellNonSpace(_ vt: OpaquePointer, srow: Int, col: Int) -> Bool {
         var c = hb_cell()
         guard hb_vt_get_cell(vt, Int32(srow), Int32(col), &c) else { return false }
+        // A wide glyph's trailing cell has no scalar of its own; it belongs
+        // to the same token as its leading cell, rather than being a space.
+        if c.width == 0 { return col > 0 && cellNonSpace(vt,srow:srow,col:col-1) }
         return c.chars.0 != 0 && c.chars.0 != 32
     }
     override func mouseDragged(with e: NSEvent) {
@@ -1465,7 +1472,7 @@ final class TerminalView: NSView, NSTextInputClient {
         let sb = Int(hb_vt_scrollback_count(vt))
         hb_vt_unlock(vt)
         selAnchor = SelPt(row: -sb, col: 0)
-        selCaret = SelPt(row: Int(r) - 1, col: Int(c) - 1)
+        selCaret = SelPt(row: Int(r) - 1, col: Int(c))
         bumpSelHash(); poke()
     }
     func clearSelection() {
