@@ -183,6 +183,10 @@ final class TerminalView: NSView, NSTextInputClient {
     var selCaret: SelPt?
     var blockSel = false
     private var hasSel: Bool { selAnchor != nil && selAnchor != selCaret }
+    private enum SelectionUnit { case character, word, line }
+    private var selectionUnit = SelectionUnit.character
+    private var selectionOrigin: (start:SelPt,end:SelPt)?
+    private var wordSelectionCache: (vt:OpaquePointer,generation:UInt64,row:Int,words:TerminalWordSelection)?
 
     private var markedText = NSMutableAttributedString()
     private var markedRng = NSRange(location: NSNotFound, length: 0)
@@ -1173,18 +1177,17 @@ final class TerminalView: NSView, NSTextInputClient {
             return
         }
         blockSel = e.modifierFlags.contains(.option)
+        selectionUnit = .character; selectionOrigin = nil; wordSelectionCache = nil
         let c = cellAt(p)
-        if e.clickCount == 2, let vt = self.vt {
-            hb_vt_lock(vt)
-            var l = c.col, r = c.col
-            while l > 0 && cellNonSpace(vt, srow: c.row, col: l-1) { l -= 1 }
-            while cellNonSpace(vt, srow: c.row, col: r+1) { r += 1 }
-            hb_vt_unlock(vt)
-            selAnchor = SelPt(row: c.row, col: l)
-            selCaret = SelPt(row: c.row, col: r+1)
+        if e.clickCount == 2, let word = wordSelection(at:c) {
+            selAnchor = word.start;selCaret = word.end
+            if !blockSel { selectionUnit = .word;selectionOrigin = word }
         } else if e.clickCount >= 3 {
             selAnchor = SelPt(row: c.row, col: 0)
             selCaret = SelPt(row: c.row, col: cols())
+            if !blockSel, let start = selAnchor, let end = selCaret {
+                selectionUnit = .line;selectionOrigin = (start,end)
+            }
         } else if e.modifierFlags.contains(.shift), selAnchor != nil {
             selCaret = c
         } else {
@@ -1192,13 +1195,25 @@ final class TerminalView: NSView, NSTextInputClient {
         }
         bumpSelHash(); poke()
     }
-    private func cellNonSpace(_ vt: OpaquePointer, srow: Int, col: Int) -> Bool {
-        var c = hb_cell()
-        guard hb_vt_get_cell(vt, Int32(srow), Int32(col), &c) else { return false }
-        // A wide glyph's trailing cell has no scalar of its own; it belongs
-        // to the same token as its leading cell, rather than being a space.
-        if c.width == 0 { return col > 0 && cellNonSpace(vt,srow:srow,col:col-1) }
-        return c.chars.0 != 0 && c.chars.0 != 32
+    private func wordSelection(at point: SelPt) -> (start:SelPt,end:SelPt)? {
+        guard let vt else { return nil }
+        hb_vt_lock(vt);defer { hb_vt_unlock(vt) }
+        var rowCount:Int32 = 0,columnCount:Int32 = 0;hb_vt_size(vt,&rowCount,&columnCount)
+        let row = min(Int(rowCount)-1,max(-Int(hb_vt_scrollback_count(vt)),point.row))
+        let column = min(Int(columnCount)-1,max(0,point.col)),generation = hb_vt_generation(vt)
+        if wordSelectionCache?.vt != vt || wordSelectionCache?.generation != generation || wordSelectionCache?.row != row {
+            var cells: [TerminalWordSelection.Cell] = []
+            for col in 0..<Int(columnCount) {
+                var cell = hb_cell()
+                guard hb_vt_get_cell(vt,Int32(row),Int32(col),&cell),cell.width > 0 else { continue }
+                let text = [cell.chars.0,cell.chars.1,cell.chars.2,cell.chars.3,cell.chars.4,cell.chars.5]
+                    .filter { $0 != 0 }.compactMap(UnicodeScalar.init).map(String.init).joined()
+                cells.append(.init(column:col,width:Int(cell.width),text:text.isEmpty ? " " : text))
+            }
+            wordSelectionCache = (vt,generation,row,TerminalWordSelection(cells:cells))
+        }
+        guard let range = wordSelectionCache?.words.columns(at:column) else { return nil }
+        return (.init(row:row,col:range.lowerBound),.init(row:row,col:range.upperBound))
     }
     override func mouseDragged(with e: NSEvent) {
         if linkGesture { linkPress=nil;return }
@@ -1206,7 +1221,19 @@ final class TerminalView: NSView, NSTextInputClient {
             reportMouseDrag(e)
             return
         }
-        selCaret = cellAt(convert(e.locationInWindow, from: nil))
+        let point = cellAt(convert(e.locationInWindow, from: nil))
+        if let origin = selectionOrigin, selectionUnit != .character {
+            let target: (start:SelPt,end:SelPt)? = selectionUnit == .word ? wordSelection(at:point)
+                : (.init(row:point.row,col:0),.init(row:point.row,col:cols()))
+            if let target {
+                if (target.start.row,target.start.col) < (origin.start.row,origin.start.col) {
+                    selAnchor = origin.end;selCaret = target.start
+                } else {
+                    selAnchor = origin.start
+                    selCaret = (target.end.row,target.end.col) > (origin.end.row,origin.end.col) ? target.end : origin.end
+                }
+            }
+        } else { selCaret = point }
         if selAnchor == nil { selAnchor = selCaret }
         bumpSelHash(); poke()
     }
@@ -1221,6 +1248,7 @@ final class TerminalView: NSView, NSTextInputClient {
             return
         }
         reportMouseButton(e,button:1,pressed:false)
+        selectionUnit = .character;selectionOrigin = nil;wordSelectionCache = nil
         if !hasSel { selAnchor = nil; selCaret = nil }
         bumpSelHash(); poke()
     }

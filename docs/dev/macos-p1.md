@@ -546,3 +546,13 @@ multiline/block endpoints and AX ranges. The existing accessibility, fractional
 line geometry/real PTY sizing and mouse-reporting regressions also pass. Copy
 tests capture the actual writer payload without accessing the user's clipboard;
 the native pasteboard service is unavailable to this test host.
+
+### Word/line drag selection and Chinese word boundaries
+
+Double-click dragging now extends whole words and triple-click dragging extends
+whole rows, preserving the original unit when reversing direction. A bounded
+per-gesture row cache maps VT cells to local NaturalLanguage word tokens for
+Chinese prose. ASCII technical tokens and CJK filenames/paths/URLs retain their
+full punctuation; wide cells stay atomic and whitespace forms its own unit.
+All **17 focused terminal tests** pass, including Chinese word selection,
+technical-token preservation and bidirectional word/line drags.

@@ -21,14 +21,16 @@ final class TerminalSelectionTests: XCTestCase {
         text.withCString { hb_vt_feed(vt,$0,text.utf8.count) }
     }
     private func click(_ count: Int, column: Int, row: Int = 0, in term: TerminalView, window: NSWindow) throws {
+        term.mouseDown(with:try mouse(.leftMouseDown,count:count,column:column,row:row,in:term,window:window))
+        term.mouseUp(with:try mouse(.leftMouseUp,count:count,column:column,row:row,in:term,window:window))
+    }
+    private func mouse(_ type: NSEvent.EventType, count: Int, column: Int, row: Int = 0,
+                       in term: TerminalView, window: NSWindow) throws -> NSEvent {
         let cell = term.cellSizePx()
         let point = term.convert(NSPoint(x:term.padX+(CGFloat(column)+0.5)*cell.width,
                                          y:term.padY+(CGFloat(row)+0.5)*cell.height),to:nil)
-        for type: NSEvent.EventType in [.leftMouseDown,.leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:0,
-                windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:count,pressure:1))
-            if type == .leftMouseDown { term.mouseDown(with:event) } else { term.mouseUp(with:event) }
-        }
+        return try XCTUnwrap(NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:0,
+            windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:count,pressure:1))
     }
     private func copied(_ term: TerminalView) -> String? {
         // Exercise the real VT extraction and the payload handed to the
@@ -124,6 +126,48 @@ final class TerminalSelectionTests: XCTestCase {
             term.setAccessibilitySelectedTextRange(NSRange(location:0,length:name.utf16.count))
             XCTAssertEqual(term.selCaret?.col,16)
             XCTAssertEqual(term.accessibilitySelectedText(),name);XCTAssertEqual(copied(term),name)
+        }
+    }
+
+    func testChineseDoubleClickUsesWordsAndKeepsTechnicalTokensIntact() throws {
+        try fixture { term,window,vt in
+            let text = "\u{8bf7}\u{914d}\u{7f6e}\u{670d}\u{52a1}\u{5668}\u{5e76}\u{4fdd}\u{5b58}\u{8bbe}\u{7f6e}"
+            feed(text,to:vt)
+            try click(2,column:8,in:term,window:window)
+            XCTAssertEqual(copied(term),"\u{670d}\u{52a1}\u{5668}")
+            try click(2,column:3,in:term,window:window)
+            XCTAssertEqual(copied(term),"\u{914d}\u{7f6e}")
+            feed("\u{1b}[2J\u{1b}[H"+"/tmp/\u{6587}\u{4ef6}.zip https://example.invalid/a?q=1",to:vt)
+            try click(2,column:6,in:term,window:window)
+            XCTAssertEqual(copied(term),"/tmp/\u{6587}\u{4ef6}.zip")
+            try click(2,column:24,in:term,window:window)
+            XCTAssertEqual(copied(term),"https://example.invalid/a?q=1")
+        }
+    }
+
+    func testDoubleClickDragExtendsByWholeWordsAndCanReverseAcrossTheAnchor() throws {
+        try fixture { term,window,vt in
+            feed("alpha beta gamma",to:vt)
+            term.mouseDown(with:try mouse(.leftMouseDown,count:2,column:8,in:term,window:window))
+            term.mouseDragged(with:try mouse(.leftMouseDragged,count:2,column:2,in:term,window:window))
+            XCTAssertEqual(copied(term),"alpha beta")
+            term.mouseDragged(with:try mouse(.leftMouseDragged,count:2,column:13,in:term,window:window))
+            XCTAssertEqual(copied(term),"beta gamma")
+            term.mouseDragged(with:try mouse(.leftMouseDragged,count:2,column:7,in:term,window:window))
+            XCTAssertEqual(copied(term),"beta")
+            term.mouseUp(with:try mouse(.leftMouseUp,count:2,column:7,in:term,window:window))
+        }
+    }
+
+    func testTripleClickDragExtendsByFullLinesInBothDirections() throws {
+        try fixture { term,window,vt in
+            feed("first line\r\nsecond line\r\nthird line",to:vt)
+            term.mouseDown(with:try mouse(.leftMouseDown,count:3,column:3,row:1,in:term,window:window))
+            term.mouseDragged(with:try mouse(.leftMouseDragged,count:3,column:2,row:0,in:term,window:window))
+            XCTAssertEqual(copied(term),"first line\nsecond line")
+            term.mouseDragged(with:try mouse(.leftMouseDragged,count:3,column:2,row:2,in:term,window:window))
+            XCTAssertEqual(copied(term),"second line\nthird line")
+            term.mouseUp(with:try mouse(.leftMouseUp,count:3,column:2,row:2,in:term,window:window))
         }
     }
 }
