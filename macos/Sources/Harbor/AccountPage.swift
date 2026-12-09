@@ -829,6 +829,16 @@ final class AccountPage: NSView {
 
     private func showTotpSetup(secret: String, uri: String) {
         let col = dlgColumn(460)
+        if let image = TotpQRCode.image(uri: uri) {
+            col.addArrangedSubview(psub(L("扫描二维码以添加到认证器")))
+            let qr = NSImageView(image: image)
+            qr.imageScaling = .scaleNone
+            qr.setAccessibilityIdentifier("totp-qr")
+            qr.setAccessibilityLabel(L("扫描二维码以添加到认证器"))
+            col.addArrangedSubview(qr)
+            qr.widthAnchor.constraint(equalToConstant: image.size.width).isActive = true
+            qr.heightAnchor.constraint(equalToConstant: image.size.height).isActive = true
+        }
         col.addArrangedSubview(psub(L(
             "在认证器中添加以下密钥（TOTP · SHA1 · 6 位 · 30 秒）。")))
         let srow = NSStackView()
@@ -849,7 +859,7 @@ final class AccountPage: NSView {
         col.addArrangedSubview(ul)
         let code = NSTextField()
         col.addArrangedSubview(field(L("输入当前验证码以启用"), code))
-        let s = sheet(L("开启两步验证"), col, 460, 260)
+        let s = sheet(L("开启两步验证"), col, 460, 480)
         let row = NSStackView()
         row.orientation = .horizontal; row.spacing = 8
         let ob = btn(L("启用"), primary: true,
