@@ -27,6 +27,12 @@ final class TransferActionButton: FocusVisibleButton, TactileTarget {
         isRetry = true;title = L("重试");setAccessibilityLabel(L("重试"));toolTip = L("重试")
         needsDisplay = true
     }
+    func showResume(_ value:Bool) {
+        isRetry=value;title=value ? L("继续") : ""
+        setAccessibilityLabel(value ? L("继续传输") : L("取消传输"))
+        toolTip=value ? L("校验已传内容并继续") : L("取消传输并清理本任务的未完成文件")
+        needsDisplay=true
+    }
     override func mouseEntered(with event:NSEvent) {
         guard isEnabled else { return }
         hovering = true; restyle(animated:true)
@@ -62,7 +68,7 @@ enum TransferQueueRetention {
     static func retained(_ jobs: [Xfer]) -> [Xfer] {
         let recent = Set(jobs.filter { $0.state == .done || $0.state == .cancel }
             .sorted { $0.finishedSequence < $1.finishedSequence }.suffix(3).map(\.id))
-        return jobs.filter { $0.state == .run || $0.state == .fail || recent.contains($0.id) }
+        return jobs.filter { $0.state == .run || $0.state == .fail || $0.state == .paused || recent.contains($0.id) }
     }
 }
 

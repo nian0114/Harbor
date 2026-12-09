@@ -8562,3 +8562,87 @@ msgstr "Recording did not finish. Check the file and error details."
 
 msgid "已取消录制，未创建文件"
 msgstr "Recording cancelled; no file was created"
+
+msgid "无法读取续传记录，原记录已保留；新任务仅本次运行可续传"
+msgstr "Cannot read resume records. Existing records are preserved; new transfers can resume only during this run."
+
+msgid "续传记录保存失败，此任务仅本次运行可续传"
+msgstr "Could not save the resume record. This transfer can resume only during this run."
+
+msgid "无法启动续传任务"
+msgstr "Could not start the resumable transfer"
+
+msgid "暂停并保留已传内容"
+msgstr "Pause and preserve transferred data"
+
+msgid "移除续传记录，保留磁盘上的未完成文件"
+msgstr "Remove the resume record and keep partial files on disk"
+
+msgid "移除续传记录？"
+msgstr "Remove resume record?"
+
+msgid "此操作保留磁盘上的 .harbor-resume 未完成文件，不会删除最终文件。移除记录后无法继续此任务，可稍后手动清理未完成文件。"
+msgstr "This keeps the .harbor-resume partial file on disk and preserves the destination file. After removing the record, this transfer cannot resume. You can remove the partial file manually later."
+
+msgid "移除记录"
+msgstr "Remove record"
+
+msgid "请先在任一栏连接原主机，再继续此任务"
+msgstr "Connect to the original host in either pane before resuming this transfer"
+
+msgid "原主机已删除，无法继续此任务"
+msgstr "The original host was deleted. This transfer cannot resume."
+
+msgid "连接原主机后将校验并继续此任务"
+msgstr "After connecting to the original host, this transfer will be verified and resumed"
+
+msgid "主机、账号、跳板链或主机密钥已变化，已阻止续传"
+msgstr "The host, account, jump route or host key changed. Resume was blocked."
+
+msgid "目标正在被另一任务写入"
+msgstr "Another transfer is writing to this destination"
+
+msgid "连接已变化"
+msgstr "The connection changed"
+
+msgid "源文件已变化或不可用，未修改目标文件"
+msgstr "The source changed or is unavailable. The destination was not modified."
+
+msgid "校验已传内容"
+msgstr "Verifying partial data"
+
+msgid "已校验 %@，校验成功后继续传输"
+msgstr "Verified %@. The transfer will continue after successful verification."
+
+msgid "已暂停"
+msgstr "Paused"
+
+msgid "继续传输"
+msgstr "Resume transfer"
+
+msgid "取消传输并清理本任务的未完成文件"
+msgstr "Cancel transfer and remove its validated partial file"
+
+msgid "校验已传内容并继续"
+msgstr "Verify partial data and resume"
+
+msgid "已暂停，部分文件已保留"
+msgstr "Paused; partial data is preserved"
+
+msgid "断点内容与源文件不一致，未继续写入；请重新开始或检查文件"
+msgstr "Partial data does not match the source. Nothing was appended; restart or inspect the files."
+
+msgid "源文件在传输期间发生变化，未提交目标文件"
+msgstr "The source changed during transfer. The destination was not committed."
+
+msgid "断点续传仅支持普通文件"
+msgstr "Resume supports regular files only"
+
+msgid "服务器不支持原子替换，原文件和续传文件已保留"
+msgstr "The server does not support atomic replacement. The original and partial files are preserved."
+
+msgid "SFTP 已重置：可续传任务已暂停，其他进行中任务已取消"
+msgstr "SFTP reset: resumable transfers paused; other active transfers cancelled"
+
+msgid "续传记录清理失败，下次启动可能再次显示旧任务"
+msgstr "Could not clear the resume record. The old transfer may reappear after restart."

@@ -2257,6 +2257,34 @@ static int target_sftp(hb_ssh *h, hop *hp, int64_t dl)
     return 0;
 }
 
+/* Bind durable transfers to the authenticated route, including every actual
+ * host key. Vault IDs/addresses alone can be edited or reused for another peer. */
+static void endpoint_field(crypto_hash_sha256_state *hash,const void *bytes,size_t size)
+{
+    uint64_t length=size;unsigned char prefix[8];
+    for(int i=7;i>=0;i--){prefix[i]=(unsigned char)length;length>>=8;}
+    crypto_hash_sha256_update(hash,prefix,sizeof prefix);
+    crypto_hash_sha256_update(hash,bytes,size);
+}
+static int emit_endpoint(hb_ssh *h)
+{
+    crypto_hash_sha256_state hash;crypto_hash_sha256_init(&hash);
+    static const char domain[]="Harbor verified SSH endpoint v1";
+    endpoint_field(&hash,domain,sizeof domain-1);
+    for(size_t i=0;i<h->nhops;i++){
+        hop *hp=&h->hops[i];size_t size=0;int type=0;
+        const char *key=libssh2_session_hostkey(hp->sess,&size,&type);
+        if(!key||!size)return -1;
+        char port[16];snprintf(port,sizeof port,"%d",hp->cfg.port);
+        const char *fields[]={hp->cfg.host,port,hp->cfg.user};
+        for(size_t j=0;j<3;j++)endpoint_field(&hash,fields[j]?fields[j]:"",fields[j]?strlen(fields[j]):0);
+        endpoint_field(&hash,key,size);
+    }
+    unsigned char digest[crypto_hash_sha256_BYTES];char hex[crypto_hash_sha256_BYTES*2+1];
+    crypto_hash_sha256_final(&hash,digest);sodium_bin2hex(hex,sizeof hex,digest,sizeof digest);
+    hb__session_emit(h->s,HB_SESS_EV_ENDPOINT,0,0,hex,NULL);return 0;
+}
+
 static int ssh_connect_op(void *ctx, hb_session *s)
 {
     hb_ssh *h = ctx;
@@ -2269,6 +2297,7 @@ static int ssh_connect_op(void *ctx, hb_session *s)
         if (rc)
             return -1;
     }
+    if(emit_endpoint(h))return -1;
     if (h->detect_os) {
         rc = os_detect(h, hb__ssh_target(h));
         if (rc)

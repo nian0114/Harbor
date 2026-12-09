@@ -161,6 +161,10 @@ test_recording = executable('test_recording', 'test_recording.c',
     include_directories: core_priv_inc, dependencies: harbor_core_dep)
 test('recording', test_recording, timeout:30)
 
+test_sftp_resume = executable('test_sftp_resume', 'test_sftp_resume.c',
+    include_directories: [core_priv_inc, cjson_inc], dependencies: harbor_core_dep)
+test('sftp-resume', test_sftp_resume, timeout:60)
+
 test_sftp_channels = executable('test_sftp_channels', 'test_sftp_channels.c',
     include_directories: [core_priv_inc, cjson_inc], dependencies: harbor_core_dep)
 test('sftp-channels', test_sftp_channels)

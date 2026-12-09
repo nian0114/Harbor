@@ -64,6 +64,7 @@ typedef enum {
     HB_SESS_EV_RECORDING, /* code 1 started, 0 closed, 2 cancelled, -1 failed; text=path, text2=error */
     HB_SESS_EV_PERSISTENT, /* text=session ID; code=1 attached, 2 replay complete */
     HB_SESS_EV_COMMAND_HINTS,   /* text: bounded newline-separated PATH names; never terminal input. */
+    HB_SESS_EV_ENDPOINT, /* text=SHA256 hex of verified hop host/port/user/host-key chain */
 } hb_sess_ev_type;
 
 struct hb_sftp_result;

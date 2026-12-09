@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -74,7 +75,7 @@ enum {
     CTL_RENAME, CTL_PRENAME,     /* PRENAME = posix-rename@openssh.com */
     CTL_OPENDIR, CTL_CLOSE, CTL_READDIR,
     CTL_OPEN_R, CTL_OPEN_W,
-    CTL_REALPATH, CTL_READLINK
+    CTL_REALPATH, CTL_READLINK, CTL_CREATE_PRIVATE, CTL_OPEN_EXISTING_W, CTL_FSTAT
 };
 
 /* step 返回值 */
@@ -89,8 +90,8 @@ enum {
     X_WALK,
     X_MKDIRS,
     X_INIT, X_PROBE,
-    X_OPEN_L, X_OPEN_R, X_RW,
-    X_CLOSE_R, X_META, X_REN_RM, X_REN_UNLINK, X_REN,
+    X_OPEN_L, X_OPEN_R, X_RESUME_PROBE, X_RESUME_OPEN_PART, X_VERIFY_PREFIX, X_VERIFY_CLOSE, X_RESUME_WRITE, X_CHECK_SOURCE, X_RW,
+    X_CLOSE_R, X_META, X_REN_RM, X_REN_UNLINK, X_REN, X_FINAL_META,
     X_Z_CLOSE, X_Z_UNLINK, X_Z_SFTP, X_Z_DONE
 };
 
@@ -132,6 +133,9 @@ typedef struct xfr {                 /* 传输运行态 */
     int       ren_n;
     bool      fin_exists;
     bool      no_prename;            /* 已知无 posix-rename → 跳过 */
+    bool part_owned,part_exists,verifying;
+    uint64_t resume_offset,verified,resumed;
+    struct stat local_source;
     uint64_t  cur_size;
     int64_t   cur_mtime, cur_atime;
     uint32_t  cur_mode;
@@ -149,6 +153,8 @@ struct sfreq {
     uint32_t     mode;
     bool         flag;
     int          conf;
+    char        *resume_token,*partial_path;
+    bool         pause_requested,preserve_partial;
     sfreq       *next;
     /* worker 态 */
     int          st;
@@ -200,6 +206,7 @@ typedef struct {
     bool           dead;
     uint32_t      *cancel_ids;       /* UI 线程取消集合（mu 内） */
     size_t         nci, ccicap;
+    uint32_t      *pause_ids;size_t npi,pcap;
     /* worker 态 */
     sfreq         *act_h, *act_t;
     int            n_xfer;
@@ -397,6 +404,35 @@ static char *part_name(const char *fin)
     return p;
 }
 
+static bool resume_token_ok(const char *token)
+{
+    size_t n=token?strlen(token):0;if(n<32||n>64)return false;
+    for(size_t i=0;i<n;i++)if(!((token[i]>='0'&&token[i]<='9')||(token[i]>='a'&&token[i]<='f')||(token[i]>='A'&&token[i]<='F')||token[i]=='-'))return false;
+    return true;
+}
+static char *resume_part(sfreq *r,xfr *x)
+{
+    crypto_hash_sha256_state state;unsigned char digest[32];char hex[65];
+    crypto_hash_sha256_init(&state);
+    const char *values[]={r->resume_token,r->a,r->b};
+    for(int i=0;i<3;i++){crypto_hash_sha256_update(&state,(const unsigned char *)values[i],strlen(values[i])+1);}
+    unsigned char direction=r->op==RQ_UPLOAD?'U':'D';crypto_hash_sha256_update(&state,&direction,1);crypto_hash_sha256_final(&state,digest);
+    sodium_bin2hex(hex,sizeof hex,digest,sizeof digest);char *dir=dir_name(x->base);if(!dir)return NULL;
+    size_t size=strlen(dir)+100;char *path=malloc(size);if(path)snprintf(path,size,"%s/.harbor-resume-%s",dir,hex);free(dir);return path;
+}
+static bool same_local_source(xfr *x)
+{
+    struct stat current;if(!x->lf||fstat(fileno(x->lf),&current))return false;
+#ifdef __APPLE__
+    bool times=current.st_mtimespec.tv_sec==x->local_source.st_mtimespec.tv_sec&&current.st_mtimespec.tv_nsec==x->local_source.st_mtimespec.tv_nsec&&
+        current.st_ctimespec.tv_sec==x->local_source.st_ctimespec.tv_sec&&current.st_ctimespec.tv_nsec==x->local_source.st_ctimespec.tv_nsec;
+#else
+    bool times=current.st_mtim.tv_sec==x->local_source.st_mtim.tv_sec&&current.st_mtim.tv_nsec==x->local_source.st_mtim.tv_nsec&&
+        current.st_ctim.tv_sec==x->local_source.st_ctim.tv_sec&&current.st_ctim.tv_nsec==x->local_source.st_ctim.tv_nsec;
+#endif
+    return times&&current.st_size==x->local_source.st_size&&current.st_dev==x->local_source.st_dev&&current.st_ino==x->local_source.st_ino;
+}
+
 /* 本地临时：<dir>/.<name>.harbor-part-XXXXXX → mkstemp */
 static int lpart_open(const char *fin, char **path_out, uint32_t mode)
 {
@@ -467,7 +503,7 @@ void hb_sftp_result_free(hb_sftp_result *r)
     if (!r)
         return;
     free(r->message);
-    free(r->path);
+    free(r->path);free(r->partial_path);
     entry_clear(r->entries, r->n);
     free(r);
 }
@@ -483,6 +519,9 @@ static const char *status_msg(hb_sftp_status st)
     case HB_SFTP_ERR_NOTEMPTY:  return HB_TR("目录非空");
     case HB_SFTP_ERR_CONN:      return HB_TR("连接已断开");
     case HB_SFTP_ERR_CANCELLED: return HB_TR("已取消");
+    case HB_SFTP_ERR_PAUSED: return HB_TR("已暂停，部分文件已保留");
+    case HB_SFTP_ERR_RESUME_MISMATCH: return HB_TR("断点内容与源文件不一致，未继续写入；请重新开始或检查文件");
+    case HB_SFTP_ERR_CHANGED: return HB_TR("源文件在传输期间发生变化，未提交目标文件");
     case HB_SFTP_ERR_IO:        return HB_TR("读写错误");
     default:                    return HB_TR("操作失败");
     }
@@ -562,8 +601,12 @@ static void emit_res(eng *e, sfreq *r, hb_sftp_rkind kind,
         res->path = r->dpath;
         r->dpath = NULL;
         res->skipped = r->dskip;
+        res->partial_path=r->partial_path?strdup(r->partial_path):NULL;
+        res->partial_preserved=r->preserve_partial && res->partial_path!=NULL;
     }
     if (r->x) {
+        if(!res->partial_path&&r->resume_token&&r->x->part)res->partial_path=strdup(r->x->part);
+        res->resumed=r->x->resumed;res->verified=r->x->verified;res->verifying=r->x->verifying;
         res->done = r->x->done;
         res->total = r->x->walking ? 0 : r->x->total;
         res->files_done = r->x->files_done;
@@ -758,6 +801,14 @@ static int ctl_pump(eng *e)
             return ctl_blk(e);
         rc = c->h ? 0 : -1;
         break;
+    case CTL_FSTAT:
+        rc=libssh2_sftp_fstat_ex(c->h,&c->att,0);break;
+    case CTL_CREATE_PRIVATE:
+    case CTL_OPEN_EXISTING_W:
+        c->h=libssh2_sftp_open_ex(sf,c->p1,(unsigned)c->p1l,
+            LIBSSH2_FXF_WRITE|(c->fn==CTL_CREATE_PRIVATE?(LIBSSH2_FXF_CREAT|LIBSSH2_FXF_EXCL):0),0600,LIBSSH2_SFTP_OPENFILE);
+        if(!c->h&&libssh2_session_last_errno(e->hp->sess)==LIBSSH2_ERROR_EAGAIN)return ctl_blk(e);
+        rc=c->h?0:-1;break;
     case CTL_OPEN_W:
         c->h = libssh2_sftp_open_ex(sf, c->p1, (unsigned)c->p1l,
                                     LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT |
@@ -808,7 +859,7 @@ static int ctl_do(eng *e, sfreq *r, int fn, const char *p1, const char *p2,
     c->owner = r;
     /* 带柄 op（CLOSE）必须在柄所属的 channel 上打；路径 op 一律走共享
      * meta channel —— 传输通道停顿时清理（unlink .part 等）不被拖死。 */
-    bool transfer_handle=(h||fn==CTL_OPEN_R||fn==CTL_OPEN_W);
+    bool transfer_handle=(h||fn==CTL_OPEN_R||fn==CTL_OPEN_W||fn==CTL_CREATE_PRIVATE||fn==CTL_OPEN_EXISTING_W);
     c->sf = (transfer_handle && r->x && r->x->sf) ? r->x->sf : e->sf;
     c->fn = fn;
     c->p1 = p1;
@@ -870,6 +921,7 @@ static void req_free(sfreq *r)
     free(r->b);
     free(r->dmsg);
     free(r->dpath);
+    free(r->resume_token);free(r->partial_path);
     free(r->pend_child);
     free(r->pend_lpath);
     entry_clear(r->ents, r->nents);
@@ -1121,6 +1173,7 @@ static int step_remove(eng *e, sfreq *r)
             return ST_BLK;
         if (e->ctl.rc < 0)
             return req_fail(e, r);
+        if(r->resume_token&&(!(e->ctl.att.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||!LIBSSH2_SFTP_S_ISREG(e->ctl.att.permissions)))return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("断点续传仅支持普通文件"));
         if ((e->ctl.att.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) &&
             LIBSSH2_SFTP_S_ISDIR(e->ctl.att.permissions)) {
             r->st = r->flag ? 1 : 4;
@@ -1320,6 +1373,7 @@ static int xfer_fail(eng *e, sfreq *r, hb_sftp_status st, const char *msg)
     if (e->txo == r)
         e->txo = NULL;
     r->dst = st;
+    if(r->resume_token && st!=HB_SFTP_ERR_CANCELLED)r->preserve_partial=true;
     free(r->dmsg);
     r->dmsg = msg ? strdup(msg) : strdup(status_msg(st));
     if (x) {
@@ -1444,6 +1498,7 @@ static int xfer_step(eng *e, sfreq *r)
             if (lstat(r->a, &st) < 0)
                 return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                  strerror(errno));
+            if(r->resume_token&&!S_ISREG(st.st_mode))return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("断点续传仅支持普通文件"));
             if (S_ISDIR(st.st_mode)) {
                 x->walking = true;
                 emit_prog(e, r, 1);
@@ -1461,7 +1516,7 @@ static int xfer_step(eng *e, sfreq *r)
             return ST_WORK;
         }
         /* 下载：根用 STAT（跟随符号链接） */
-        if (ctl_do(e, r, CTL_STAT, r->a, NULL, 0, NULL, NULL) == ST_BLK)
+        if (ctl_do(e, r, r->resume_token?CTL_LSTAT:CTL_STAT, r->a, NULL, 0, NULL, NULL) == ST_BLK)
             return ST_BLK;
         if (e->ctl.rc < 0)
             return xfer_fail(e, r, last_err(e, e->ctl.sf), NULL);
@@ -1722,6 +1777,7 @@ static int xfer_step(eng *e, sfreq *r)
         free(x->fin);
         x->base = strdup(up ? f->rp : f->lp);
         x->fin = strdup(up ? f->rp : f->lp);
+        x->part_owned=false;x->part_exists=false;x->verifying=false;x->resume_offset=x->verified=x->resumed=0;
         x->cur_size = f->size;
         x->cur_mtime = f->mtime;
         x->cur_mode = f->mode;
@@ -1794,15 +1850,30 @@ static int xfer_step(eng *e, sfreq *r)
         return ST_WORK;
 
     case X_OPEN_L:
+        if(r->resume_token&&!x->part){x->part=resume_part(r,x);if(!x->part)return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("内存不足"));xfer_set_path(r);}
         if (up) {
-            x->lf = fopen(x->files[x->fi].lp, "rb");
+            if(r->resume_token){
+                int fd=open(x->files[x->fi].lp,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+                x->lf=fd<0?NULL:fdopen(fd,"rb");if(fd>=0&&!x->lf)close(fd);
+            } else x->lf = fopen(x->files[x->fi].lp, "rb");
             if (!x->lf)
-                return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
-                                 strerror(errno));
+                return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,strerror(errno));
+            if(r->resume_token){
+                if(fstat(fileno(x->lf),&x->local_source)||!S_ISREG(x->local_source.st_mode)||(uint64_t)x->local_source.st_size!=x->cur_size)return xfer_fail(e,r,HB_SFTP_ERR_CHANGED,NULL);
+                r->st=X_RESUME_PROBE;return ST_WORK;
+            }
         } else {
+            if(r->resume_token){
+                x->lfd=open(x->part,O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
+                bool created=x->lfd>=0;
+                if(x->lfd<0&&errno==EEXIST)x->lfd=open(x->part,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
+                struct stat part;
+                if(x->lfd<0||fstat(x->lfd,&part)||!S_ISREG(part.st_mode)||part.st_uid!=geteuid()||part.st_nlink!=1||(part.st_mode&077)||(uint64_t)part.st_size>x->cur_size||flock(x->lfd,LOCK_EX|LOCK_NB))return xfer_fail(e,r,HB_SFTP_ERR_RESUME_MISMATCH,NULL);
+                x->part_owned=created||part.st_size==0;x->resume_offset=(uint64_t)part.st_size;r->st=X_OPEN_R;return ST_WORK;
+            }
             free(x->part);
             x->part = NULL;
-            x->lfd = lpart_open(x->fin, &x->part, x->cur_mode);
+            x->lfd = lpart_open(x->fin, &x->part, x->cur_mode);x->part_owned=true;
             if (x->lfd < 0)
                 return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                  strerror(errno));
@@ -1812,6 +1883,7 @@ static int xfer_step(eng *e, sfreq *r)
 
     case X_OPEN_R:
         if (up) {
+            x->part_owned=true;
             /* part 名只生成一次：OPEN_W EAGAIN 重入会重跑本状态，
              * 重生成会让在飞 open 与收尾 rename 用不同名字。 */
             if (!x->part) {
@@ -1835,9 +1907,56 @@ static int xfer_step(eng *e, sfreq *r)
             x->rh = e->ctl.h;
         }
         x->blen = x->boff = 0;
-        r->st = X_RW;
+        if(r->resume_token&&x->resume_offset){x->verifying=true;r->st=X_VERIFY_PREFIX;emit_prog(e,r,1);}
+        else r->st = X_RW;
         return ST_WORK;
 
+    case X_RESUME_PROBE:
+        if(ctl_do(e,r,CTL_LSTAT,x->part,NULL,0,NULL,NULL)==ST_BLK)return ST_BLK;
+        if(e->ctl.rc<0){
+            if(last_err(e,e->ctl.sf)!=HB_SFTP_ERR_NOENT)return xfer_fail(e,r,last_err(e,e->ctl.sf),NULL);
+            x->part_exists=false;r->st=X_RESUME_WRITE;return ST_WORK;
+        }
+        if(!(e->ctl.att.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS)||!(e->ctl.att.flags&LIBSSH2_SFTP_ATTR_SIZE)||
+            !LIBSSH2_SFTP_S_ISREG(e->ctl.att.permissions)||(e->ctl.att.permissions&077)||e->ctl.att.filesize>x->cur_size)return xfer_fail(e,r,HB_SFTP_ERR_RESUME_MISMATCH,NULL);
+        x->part_exists=true;x->resume_offset=e->ctl.att.filesize;
+        if(!x->resume_offset){x->part_owned=true;r->st=X_RESUME_WRITE;return ST_WORK;}
+        r->st=X_RESUME_OPEN_PART;return ST_WORK;
+    case X_RESUME_OPEN_PART:
+        if(ctl_do(e,r,CTL_OPEN_R,x->part,NULL,0,NULL,NULL)==ST_BLK)return ST_BLK;
+        if(e->ctl.rc<0)return xfer_fail(e,r,last_err(e,e->ctl.sf),NULL);
+        x->rh=e->ctl.h;x->verifying=true;r->st=X_VERIFY_PREFIX;emit_prog(e,r,1);return ST_WORK;
+
+    case X_VERIFY_PREFIX: {
+        size_t amount=(size_t)(x->resume_offset-x->verified);if(amount>65536)amount=65536;
+        if(!amount){x->verifying=false;x->part_owned=true;x->done=x->resumed=x->resume_offset;r->st=up?X_VERIFY_CLOSE:X_RW;emit_prog(e,r,1);return ST_WORK;}
+        n=libssh2_sftp_read(x->rh,(char *)x->buf,amount);
+        if(n==LIBSSH2_ERROR_EAGAIN){if(xfer_stalled(r))return xfer_fail(e,r,HB_SFTP_ERR_CONN,NULL);return ST_BLK;}
+        if(n<0)return xfer_fail(e,r,last_err(e,x->sf),NULL);
+        if(!n)return xfer_fail(e,r,HB_SFTP_ERR_RESUME_MISMATCH,NULL);
+        uint8_t local[65536];size_t got=0;
+        while(got<(size_t)n){
+            ssize_t count=up?(ssize_t)fread(local+got,1,(size_t)n-got,x->lf):read(x->lfd,local+got,(size_t)n-got);
+            if(count<0&&errno==EINTR)continue;if(count<=0)return xfer_fail(e,r,HB_SFTP_ERR_RESUME_MISMATCH,NULL);got+=(size_t)count;
+        }
+        if(memcmp(local,x->buf,(size_t)n))return xfer_fail(e,r,HB_SFTP_ERR_RESUME_MISMATCH,NULL);
+        x->verified+=(uint64_t)n;x->io0=0;emit_prog(e,r,0);return ST_WORK;
+    }
+    case X_VERIFY_CLOSE:
+        if(ctl_do(e,r,CTL_CLOSE,NULL,NULL,0,x->rh,NULL)==ST_BLK)return ST_BLK;
+        if(e->ctl.rc<0)return xfer_fail(e,r,last_err(e,e->ctl.sf),NULL);
+        x->rh=NULL;r->st=X_RESUME_WRITE;return ST_WORK;
+    case X_RESUME_WRITE:
+        if(ctl_do(e,r,x->part_exists?CTL_OPEN_EXISTING_W:CTL_CREATE_PRIVATE,x->part,NULL,0,NULL,NULL)==ST_BLK)return ST_BLK;
+        if(e->ctl.rc<0)return xfer_fail(e,r,last_err(e,e->ctl.sf),NULL);
+        x->rh=e->ctl.h;x->part_owned=true;libssh2_sftp_seek64(x->rh,x->resume_offset);
+        x->blen=x->boff=0;r->st=X_RW;emit_prog(e,r,1);return ST_WORK;
+    case X_CHECK_SOURCE:
+        if(ctl_do(e,r,CTL_FSTAT,NULL,NULL,0,x->rh,NULL)==ST_BLK)return ST_BLK;
+        if(e->ctl.rc<0)return xfer_fail(e,r,last_err(e,e->ctl.sf),NULL);
+        if(!(e->ctl.att.flags&LIBSSH2_SFTP_ATTR_SIZE)||e->ctl.att.filesize!=x->cur_size||
+            !(e->ctl.att.flags&LIBSSH2_SFTP_ATTR_ACMODTIME)||(int64_t)e->ctl.att.mtime!=x->cur_mtime||x->done!=x->cur_size)return xfer_fail(e,r,HB_SFTP_ERR_CHANGED,NULL);
+        r->st=X_CLOSE_R;return ST_WORK;
     case X_RW:
         if (up) {
             if (x->boff >= x->blen) {
@@ -1846,6 +1965,7 @@ static int xfer_step(eng *e, sfreq *r)
                     if (ferror(x->lf))
                         return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                          strerror(errno));
+                    if(r->resume_token&&(!same_local_source(x)||x->done!=x->cur_size))return xfer_fail(e,r,HB_SFTP_ERR_CHANGED,NULL);
                     fclose(x->lf);
                     x->lf = NULL;
                     r->st = X_CLOSE_R;
@@ -1890,7 +2010,7 @@ static int xfer_step(eng *e, sfreq *r)
             return xfer_fail(e, r, last_err(e, x->sf), NULL);
         x->io0 = 0;
         if (n == 0) {
-            r->st = X_CLOSE_R;
+            r->st = r->resume_token?X_CHECK_SOURCE:X_CLOSE_R;
             return ST_WORK;
         }
         {
@@ -1926,7 +2046,7 @@ static int xfer_step(eng *e, sfreq *r)
             memset(&att, 0, sizeof att);
             att.flags = LIBSSH2_SFTP_ATTR_PERMISSIONS |
                         LIBSSH2_SFTP_ATTR_ACMODTIME;
-            att.permissions = x->cur_mode & 07777;
+            att.permissions = r->resume_token ? 0600 : x->cur_mode & 07777;
             att.mtime = (unsigned long)x->cur_mtime;
             att.atime = (unsigned long)(x->cur_atime ? x->cur_atime
                                                     : x->cur_mtime);
@@ -1948,8 +2068,7 @@ static int xfer_step(eng *e, sfreq *r)
             };
             futimens(x->lfd, ts);
         }
-        close(x->lfd);
-        x->lfd = -1;
+        if(!r->resume_token){close(x->lfd);x->lfd=-1;}
         r->st = X_REN;
         return ST_WORK;
 
@@ -1967,6 +2086,9 @@ static int xfer_step(eng *e, sfreq *r)
             hb_sftp_status st = last_err(e, e->ctl.sf);
             if (st == HB_SFTP_ERR_CONN || st == HB_SFTP_ERR_PERM)
                 return xfer_fail(e, r, st, NULL);
+            /* Resume must never unlink a previous complete destination as a
+             * fallback: a failed rename would otherwise destroy that file. */
+            if(r->resume_token)return xfer_fail(e,r,st,HB_TR("服务器不支持原子替换，原文件和续传文件已保留"));
         }
         x->no_prename = true;         /* 扩展不受支持 → unlink 路线 */
         r->st = X_REN_UNLINK;
@@ -1992,12 +2114,25 @@ static int xfer_step(eng *e, sfreq *r)
                                  strerror(errno));
         }
 ren_ok:
+        if(r->resume_token&&!up&&x->lfd>=0){fchmod(x->lfd,(mode_t)(x->cur_mode&0777));close(x->lfd);x->lfd=-1;}
         free(x->part);
         x->part = NULL;
+        if(r->resume_token&&up){r->st=X_FINAL_META;return ST_WORK;}
         x->files_done++;
         xfer_set_path(r);
         emit_prog(e, r, 0);
         return xfer_next(r);
+    case X_FINAL_META: {
+        /* Publish private bytes first; never make a reusable partial public.
+         * Metadata failure does not invalidate the already committed content. */
+        LIBSSH2_SFTP_ATTRIBUTES att={0};att.flags=LIBSSH2_SFTP_ATTR_PERMISSIONS;
+        att.permissions=x->cur_mode&0777;
+        if(ctl_do(e,r,CTL_SETSTAT,x->fin,NULL,0,NULL,&att)==ST_BLK)return ST_BLK;
+        x->files_done++;
+        xfer_set_path(r);
+        emit_prog(e, r, 0);
+        return xfer_next(r);
+    }
 
     /* ---------- 取消/出错清理序列 ---------- */
     case X_Z_CLOSE:
@@ -2016,7 +2151,9 @@ ren_ok:
         return ST_WORK;
     case X_Z_UNLINK:
         if (x->part) {
-            if (up) {
+            if(r->resume_token&&(r->preserve_partial||!x->part_owned)){
+                r->preserve_partial=true;free(r->partial_path);r->partial_path=strdup(x->part);
+            } else if (up) {
                 if (!e->conn_dead &&
                     ctl_do(e, r, CTL_UNLINK, x->part, NULL, 0, NULL,
                            NULL) == ST_BLK)
@@ -2032,8 +2169,10 @@ ren_ok:
             x->lf = NULL;
         }
         if (x->lfd >= 0) {
-            close(x->lfd);
-            x->lfd = -1;
+            if(r->resume_token&&r->preserve_partial&&fsync(x->lfd)){
+                r->dst=HB_SFTP_ERR_LOCAL;free(r->dmsg);r->dmsg=strdup(strerror(errno));
+            }
+            close(x->lfd);x->lfd=-1;
         }
         r->st = X_Z_SFTP;
         return ST_WORK;
@@ -2087,9 +2226,10 @@ static int req_step(eng *e, sfreq *r)
 static void req_cancel(eng *e, sfreq *r)
 {
     if (r->is_xfer) {
-        r->dst = HB_SFTP_ERR_CANCELLED;
+        r->dst = r->resume_token&&r->pause_requested?HB_SFTP_ERR_PAUSED:HB_SFTP_ERR_CANCELLED;
+        r->preserve_partial=r->dst==HB_SFTP_ERR_PAUSED;
         free(r->dmsg);
-        r->dmsg = strdup(status_msg(HB_SFTP_ERR_CANCELLED));
+        r->dmsg = strdup(status_msg(r->dst));
         r->z_dl = hb_now_ms() + HB_SFTP_ZCLEAN_MS;
         r->st = X_Z_CLOSE;
     } else {
@@ -2109,6 +2249,7 @@ static bool id_in(uint32_t *ids, size_t n, uint32_t id)
 static void id_del(eng *e, uint32_t id)
 {
     size_t i;
+    for(i=0;i<e->npi;i++)if(e->pause_ids[i]==id){e->pause_ids[i]=e->pause_ids[--e->npi];break;}
     for (i = 0; i < e->nci; i++)
         if (e->cancel_ids[i] == id) {
             e->cancel_ids[i] = e->cancel_ids[--e->nci];
@@ -2127,9 +2268,9 @@ static void eng_promote(eng *e)
     while ((r = *pp)) {
         if (id_in(e->cancel_ids, e->nci, r->id)) {
             *pp = r->next;
+            bool pause=r->resume_token&&id_in(e->pause_ids,e->npi,r->id);
             id_del(e, r->id);
-            emit_res(e, r, HB_SFTP_R_DONE, HB_SFTP_ERR_CANCELLED,
-                     HB_TR("已取消"));
+            emit_res(e,r,HB_SFTP_R_DONE,pause?HB_SFTP_ERR_PAUSED:HB_SFTP_ERR_CANCELLED,status_msg(pause?HB_SFTP_ERR_PAUSED:HB_SFTP_ERR_CANCELLED));
             req_free(r);
             continue;
         }
@@ -2266,6 +2407,7 @@ static int eng_sweep(eng *e)
                 }
             }
             pthread_mutex_lock(&e->mu);
+            r->pause_requested=r->resume_token&&id_in(e->pause_ids,e->npi,r->id);
             id_del(e, r->id);
             pthread_mutex_unlock(&e->mu);
             req_cancel(e, r);
@@ -2369,7 +2511,10 @@ static void eng_abort_all(eng *e, hb_sftp_status st)
                 close(r->x->lfd);
                 r->x->lfd = -1;
             }
-            if (r->x->part && r->op == RQ_DOWNLOAD) {
+            if(r->resume_token&&r->x->part){
+                r->preserve_partial=true;free(r->partial_path);r->partial_path=strdup(r->x->part);
+            }
+            if (r->x->part && r->op == RQ_DOWNLOAD && !r->resume_token) {
                 unlink(r->x->part);
                 free(r->x->part);
                 r->x->part = NULL;
@@ -2410,8 +2555,11 @@ int hb__sftp_run(void *ctx, hb_session *s)
             sfreq *r;
             for (r = e->act_h; r; r = r->next)
                 if (r != e->io_owner && r->st != ST_ZOM &&
-                    r->dst != HB_SFTP_ERR_CANCELLED)
-                    req_cancel(e, r);
+                    r->dst != HB_SFTP_ERR_CANCELLED && r->dst != HB_SFTP_ERR_PAUSED){
+                    pthread_mutex_lock(&e->mu);
+                    r->pause_requested=r->resume_token&&(!id_in(e->cancel_ids,e->nci,r->id)||id_in(e->pause_ids,e->npi,r->id));
+                    pthread_mutex_unlock(&e->mu);req_cancel(e,r);
+                }
         }
         if (e->conn_dead)
             break;
@@ -2571,25 +2719,25 @@ void hb__sftp_eng_free(void *eng_)
     e->dead = true;
     pthread_mutex_unlock(&e->mu);
     eng_abort_all(e, HB_SFTP_ERR_CANCELLED);
-    free(e->cancel_ids);
+    free(e->cancel_ids);free(e->pause_ids);
     pthread_mutex_destroy(&e->mu);
     free(e);
 }
 
 /* ============================ 公共 API ============================ */
 
-static uint32_t submit(hb_session *s, int op, const char *a, const char *b,
-                       uint32_t mode, bool flag, int conf)
+static uint32_t submit_extended(hb_session *s, int op, const char *a, const char *b,
+                       uint32_t mode, bool flag, int conf,const char *token)
 {
     eng *e = s ? hb__session_udata(s) : NULL;
     sfreq *r;
     uint32_t id;
-    if (!e || !a)
+    if (!e || !a || (token&&!resume_token_ok(token)))
         return 0;
     r = calloc(1, sizeof *r);
     if (!r)
         return 0;
-    r->op = op;
+    r->op = op;r->resume_token=token?strdup(token):NULL;if(token&&!r->resume_token)goto bad;
     r->is_xfer = (op == RQ_UPLOAD || op == RQ_DOWNLOAD);
     r->mode = mode;
     r->flag = flag;
@@ -2623,6 +2771,20 @@ static uint32_t submit(hb_session *s, int op, const char *a, const char *b,
 bad:
     req_free(r);
     return 0;
+}
+
+static uint32_t submit(hb_session *s,int op,const char *a,const char *b,uint32_t mode,bool flag,int conf)
+{ return submit_extended(s,op,a,b,mode,flag,conf,NULL); }
+uint32_t hb_sftp_upload_resumable(hb_session *s,const char *local,const char *remote,hb_sftp_conflict c,const char *token)
+{ return remote&&token?submit_extended(s,RQ_UPLOAD,local,remote,0,false,(int)c,token):0; }
+uint32_t hb_sftp_download_resumable(hb_session *s,const char *remote,const char *local,hb_sftp_conflict c,const char *token)
+{ return local&&token?submit_extended(s,RQ_DOWNLOAD,remote,local,0,false,(int)c,token):0; }
+void hb_sftp_pause(hb_session *s,uint32_t req)
+{
+    eng *e=s?hb__session_udata(s):NULL;if(!e||!req)return;
+    pthread_mutex_lock(&e->mu);
+    if(e->npi==e->pcap){size_t cap=e->pcap?e->pcap*2:16;uint32_t *next=realloc(e->pause_ids,cap*sizeof *next);if(!next){pthread_mutex_unlock(&e->mu);return;}e->pause_ids=next;e->pcap=cap;}
+    e->pause_ids[e->npi++]=req;pthread_mutex_unlock(&e->mu);hb_sftp_cancel(s,req);
 }
 
 uint32_t hb_sftp_realpath(hb_session *s, const char *path)
