@@ -871,13 +871,14 @@ static void test_stall_bound(void)
         return;
     joinp(big, sizeof big, LD, "big");
     joinp(rp, sizeof rp, RD, "stall");
-    q = hb_sftp_upload(s, big, rp, HB_SFTP_OVERWRITE);
-    CHECK(q > 0);
-    usleep(400000);                     /* 让流水线跑起来 */
-
+    /* Stop the established server before submitting: a fast local transfer
+     * can finish within a fixed delay, leaving no stalled operation to test. */
     nk = session_child_pids(kids, 8);
+    CHECK(nk > 0);
     for (i = 0; i < nk; i++)
         kill(kids[i], SIGSTOP);         /* 服务器从此不应答 */
+    q = hb_sftp_upload(s, big, rp, HB_SFTP_OVERWRITE);
+    CHECK(q > 0);
 
     t0 = now_ms();
     r = wait_done(s, &d, q, 60000);
