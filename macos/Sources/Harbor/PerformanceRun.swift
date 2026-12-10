@@ -27,11 +27,27 @@ final class PerformanceRun {
     private var peerSnapshotReady = false
     private var shareSentAt = 0.0
     private var shareToken = ""
+    private let expectedDisplayID: CGDirectDisplayID
+    private var screenSamples: [[String:Any]] = []
+    private var screenObserver: NSObjectProtocol?
+    private var displayChangedDuringCat = false
+    private static func displayID(_ screen:NSScreen) -> CGDirectDisplayID {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+    private static func benchmarkScreen() -> NSScreen? {
+        let screens = NSScreen.screens
+        if let raw = ProcessInfo.processInfo.environment["HARBOR_PERF_DISPLAY_ID"], let id = UInt32(raw) {
+            return screens.first { displayID($0) == id }
+        }
+        let builtIn = screens.filter { CGDisplayIsBuiltin(displayID($0)) != 0 }
+        return (builtIn.isEmpty ? screens : builtIn).max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond }
+    }
     static func positionWindow(_ window:MainWindow) {
-        guard let screen = NSScreen.screens.max(by: { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond }) else { return }
+        guard let screen = benchmarkScreen() else { return }
         let frame = screen.visibleFrame
         window.setFrameOrigin(NSPoint(x:frame.midX-window.frame.width/2,
                                       y:frame.midY-window.frame.height/2))
+        window.title = "Harbor G2 benchmark"
     }
     init?(window: MainWindow) {
         let args = ProcessInfo.processInfo.arguments
@@ -39,11 +55,19 @@ final class PerformanceRun {
               let tab = window.tabs.compactMap({ $0 as? WsTab }).last?.ws.focusedLeaf,
               let terminal = tab.term, let session = tab.session else { return nil }
         self.terminal = terminal; self.session = session
+        expectedDisplayID = Self.benchmarkScreen().map(Self.displayID) ?? 0
+        _ = tab.rename("G2 benchmark")
         destination = URL(fileURLWithPath:args[i+1])
         report = ["schema":1,"os":ProcessInfo.processInfo.operatingSystemVersionString,
             "renderer":terminal.renderBackend,"gpu":terminal.renderDeviceName ?? "unavailable","screenMaximumHz":window.screen?.maximumFramesPerSecond ?? 0,
             "screenName":window.screen?.localizedName ?? "unavailable",
+            "expectedDisplayID":expectedDisplayID,
             "processEnteredUptime":Self.processEnteredAt,"scope":"isolated full app, local login shell, visible terminal"]
+        screenObserver = NotificationCenter.default.addObserver(forName:NSWindow.didChangeScreenNotification,object:window,queue:.main) { [weak self] _ in
+            guard let self else { return }
+            if self.phase == "cat" || self.phase == "cat-present" { self.displayChangedDuringCat = true }
+            self.recordScreen("screen-change")
+        }
         session.sess.map { native in
             hb_session_set_tap(native,{ _,bytes,count,context in
                 guard let bytes, let context else { return }
@@ -57,6 +81,35 @@ final class PerformanceRun {
         RunLoop.main.add(timer!,forMode:.common)
     }
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
+    private func recordScreen(_ phase:String) {
+        guard let window = terminal.window, let screen = window.screen else { return }
+        let id = Self.displayID(screen)
+        let info = CGWindowListCopyWindowInfo(.optionIncludingWindow,CGWindowID(window.windowNumber)) as? [[String:Any]]
+        let bounds = info?.first?[kCGWindowBounds as String] as? [String:Any]
+        let serverFrame = bounds.flatMap { CGRect(dictionaryRepresentation:$0 as CFDictionary) } ?? .zero
+        let displayFrame = CGDisplayBounds(id)
+        let intersection = serverFrame.intersection(displayFrame)
+        let fraction = serverFrame.width > 0 && serverFrame.height > 0 && !intersection.isNull
+            ? intersection.width*intersection.height/(serverFrame.width*serverFrame.height) : 0
+        let modeHz = CGDisplayCopyDisplayMode(id)?.refreshRate ?? 0
+        let sample: [String:Any] = ["phase":phase,"uptime":Self.now,"displayID":id,
+            "screenName":screen.localizedName,"builtIn":CGDisplayIsBuiltin(id) != 0,
+            "maximumHz":screen.maximumFramesPerSecond,"modeHz":modeHz,
+            "screenFrame":NSStringFromRect(screen.frame),"displayBounds":NSStringFromRect(displayFrame),
+            "windowFrame":NSStringFromRect(window.frame),"windowServerFrame":NSStringFromRect(serverFrame),
+            "windowNumber":window.windowNumber,"windowOverlapFraction":fraction,
+            "backingScale":window.backingScaleFactor,
+            "lowPowerModeEnabled":ProcessInfo.processInfo.isLowPowerModeEnabled,
+            "thermalState":ProcessInfo.processInfo.thermalState.rawValue,
+            "verified":id == expectedDisplayID && fraction >= 0.99 && modeHz >= 120
+                && !ProcessInfo.processInfo.isLowPowerModeEnabled]
+        screenSamples.append(sample); report["screenSamples"] = screenSamples
+        // Keep an independent, live window receipt so the physical monitor can
+        // be checked while the workload is still running.
+        if let data = try? JSONSerialization.data(withJSONObject:sample,options:[.prettyPrinted,.sortedKeys]) {
+            try? data.write(to:destination.deletingPathExtension().appendingPathExtension("display.json"),options:.atomic)
+        }
+    }
     private static func octal(_ value: String) -> String { value.utf8.map { String(format:"\\%03o",Int($0)) }.joined() }
     private func write(_ command: String) { command.withCString { hb_session_write(session.sess,$0,strlen($0)) } }
     private func watch(_ values: [String]) {
@@ -113,12 +166,17 @@ final class PerformanceRun {
         if let serial = waitingForSubmission, let presented = terminal.frameStatistics?.firstPresentation(atOrAfter:serial) {
             waitingForSubmission = nil
             if phase == "ready-present" {
+                recordScreen("ready")
                 report["screenMaximumHz"] = terminal.window?.screen?.maximumFramesPerSecond ?? 0
                 report["screenName"] = terminal.window?.screen?.localizedName ?? "unavailable"
                 let launch = report["launchUptime"] as? Double ?? Self.processEnteredAt
                 report["launchToPresentedShellMs"] = (presented-launch)*1000
                 phase = "idle"; deadline = now+3.0
             } else if phase == "cat-present" {
+                recordScreen("cat-end")
+                let workloadScreens = screenSamples.filter { ["cat-start","cat-end"].contains($0["phase"] as? String ?? "") }
+                report["displayVerified"] = !displayChangedDuringCat && workloadScreens.count == 2
+                    && workloadScreens.allSatisfy { $0["verified"] as? Bool == true }
                 let hz = Double(terminal.window?.screen?.maximumFramesPerSecond ?? 60)
                 report["catPresentation"] = terminal.frameStatistics?.snapshot(targetHz:hz,since:workloadStart,until:presented)
                 report["afterCatMemory"] = ProcessMemorySample.read()
@@ -145,6 +203,7 @@ final class PerformanceRun {
             finish(error:"Missing cat fixture"); return
         }
         let start = "HB_START_"+UUID().uuidString, end = "HB_END_"+UUID().uuidString
+        recordScreen("cat-start")
         watch([start,end]); phase = "cat"; deadline = Self.now+90
         report["catBytes"] = bytes.intValue*3
         let quoted = "'"+path.replacingOccurrences(of:"'",with:"'\\''")+"'"
@@ -214,6 +273,7 @@ final class PerformanceRun {
         guard phase != "finished" else { return }; phase = "finished"; timer?.invalidate(); timer = nil
         hb_session_set_tap(session.sess,nil,nil)
         if let shareObserver { NotificationCenter.default.removeObserver(shareObserver) }
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         terminal.extVt = nil
         if !shareSamples.isEmpty {
             let sorted = shareSamples.sorted()
