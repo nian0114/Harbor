@@ -59,6 +59,10 @@ final class AppearanceLayoutTests: XCTestCase {
         XCTAssertEqual(terminal.cursorBlinkPeriod, 1.1)
         XCTAssertNil(terminal.session)
         XCTAssertFalse(terminal.extWritable)
+        let populated = expectation(for: NSPredicate { _, _ in
+            (terminal.accessibilityValue() as? String)?.contains("3 files changed, tests green.") == true
+        }, evaluatedWith: terminal)
+        wait(for: [populated], timeout: 2)
         let text = try XCTUnwrap(terminal.accessibilityValue() as? String)
         XCTAssertTrue(text.contains("nian@10.88.2.11:~$ ai-task"))
         XCTAssertTrue(text.contains("src/server.c"))
@@ -101,7 +105,9 @@ final class AppearanceLayoutTests: XCTestCase {
     }
     func testSubtitleSpacingAndNativeSliderQuantization() throws {
         let (window, panel) = fixture(); defer { window.close() }
-        let controls = descendants(panel).compactMap { $0 as? NSSlider }
+        let controls = descendants(panel).compactMap { $0 as? NSSlider }.filter {
+            ["appearance-font-size", "appearance-line-height"].contains($0.accessibilityIdentifier())
+        }
         XCTAssertEqual(controls.count, 2)
         XCTAssertTrue(controls.allSatisfy { !$0.isVertical })
         XCTAssertEqual(controls[0].numberOfTickMarks, 11)

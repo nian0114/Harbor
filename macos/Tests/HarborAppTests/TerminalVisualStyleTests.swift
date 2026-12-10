@@ -103,9 +103,14 @@ final class TerminalVisualStyleTests: XCTestCase {
         XCTAssertEqual(term.scrollOff,Int(hb_vt_scrollback_count(vt)))
         XCTAssertTrue((term.accessibilityValue() as? String)?.contains("Needle oldest") ?? false)
         feed("\r\nnew output",vt)
+        let deadline = Date(timeIntervalSinceNow:2)
+        while ((term.visualInfo["matchingRows"] as? [[String:Any]])?.first?["state"] as? Int) != 2,
+              Date() < deadline {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01))
+        }
         let info = term.visualInfo
         XCTAssertEqual(info["findCurrent"] as? Int,1)
-        XCTAssertEqual((info["matchingRows"] as? [[String:Any]])?.first?["state"] as? Int,2)
+        XCTAssertEqual((info["matchingRows"] as? [[String:Any]])?.first?["state"] as? Int,2,String(describing:info))
         XCTAssertTrue((term.accessibilityValue() as? String)?.contains("Needle oldest") ?? false)
     }
     func testThumbUsesThemeBorderInsideNinePointSlotAndTwoPointTransparentInsets() throws {

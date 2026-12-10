@@ -65,6 +65,10 @@ final class AppearanceSettingsStateTests: XCTestCase {
         XCTAssertEqual(Vault.shared.setting("font_family"),"system")
         let preview = try XCTUnwrap(descendants(page).compactMap { $0 as? TerminalView }.first)
         XCTAssertEqual(preview.fontName,"system")
+        let populated = expectation(for: NSPredicate { _, _ in
+            (preview.accessibilityValue() as? String)?.contains("\u{4e2d}\u{6587}") == true
+        }, evaluatedWith: preview)
+        wait(for: [populated], timeout: 2)
         XCTAssertTrue((preview.accessibilityValue() as? String)?.contains("\u{4e2d}\u{6587}")==true)
         XCTAssertEqual(changes,1)
         let reopened = AppearancePanel()
