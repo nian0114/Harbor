@@ -17,34 +17,59 @@ class TermTab: NSObject {
     weak var wsLeaf: Workspace?
     /// pinned 页（Vault/SFTP）：不可关、strip 画图标不画 ×。
     var closable = true
-    var iconName: String?
+    var iconName: String? { didSet { if oldValue != iconName { notifyMetadataChanged() } } }
     private var generatedTitle: String
     private(set) var customTitle: String?
     var title: String {
         get { customTitle ?? generatedTitle }
-        set { generatedTitle = newValue; onChange?() }
+        set {
+            guard generatedTitle != newValue else { return }
+            let previous = title
+            generatedTitle = newValue
+            if previous != title { notifyMetadataChanged() }
+        }
     }
     @discardableResult
     func rename(_ draft: String) -> Bool {
         let value = String(draft.prefix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value != title else { return false }
-        customTitle = value; onChange?(); return true
+        customTitle = value; notifyMetadataChanged(); return true
     }
-    var statusDot: Theme.RGBA = Theme.dotPend { didSet { onChange?() } }
+    var statusDot: Theme.RGBA = Theme.dotPend { didSet { if oldValue != statusDot { notifyMetadataChanged() } } }
     /// FR-12：本叶 session 正被共享 → tab 蓝点（对齐 tab dot "share"）。
-    var shareOn = false { didSet { onChange?() } }
+    var shareOn = false { didSet { if oldValue != shareOn { notifyMetadataChanged() } } }
     var view: NSView
     private(set) var sessionRevision: UInt64 = 0
     var session: Session? {
         didSet {
-            if oldValue !== session { sessionRevision &+= 1 }
-            refreshShare();refreshRecordingIndicator()
-            if oldValue !== session { onChange?() }
+            guard oldValue !== session else { return }
+            sessionRevision &+= 1
+            withMetadataUpdates {
+                refreshShare(); refreshRecordingIndicator()
+                notifyMetadataChanged()
+            }
         }
     }
     var term: TerminalView?
     var stateDefaultAction: NSButton? { nil }
     var onChange: (() -> Void)?
+    private var metadataUpdateDepth = 0
+    private var metadataChanged = false
+    func notifyMetadataChanged() {
+        if metadataUpdateDepth > 0 { metadataChanged = true }
+        else { onChange?() }
+    }
+    func withMetadataUpdates(_ body: () -> Void) {
+        metadataUpdateDepth += 1
+        defer {
+            metadataUpdateDepth -= 1
+            if metadataUpdateDepth == 0, metadataChanged {
+                metadataChanged = false
+                onChange?()
+            }
+        }
+        body()
+    }
     /// Window-owned prompts follow the existing session when its tab moves.
     func didMove(to window:MainWindow) {}
     var onExit: ((Int32) -> Void)?
@@ -56,7 +81,7 @@ class TermTab: NSObject {
         guard terminalExitCode == nil else { return false }
         terminalExitCode = code
         terminalExitReason = reason
-        onChange?()
+        notifyMetadataChanged()
         onExit?(code)
         return true
     }
@@ -79,7 +104,7 @@ class TermTab: NSObject {
                 recordingIndicator=button
             }
         } else { recordingIndicator?.removeFromSuperview();recordingIndicator=nil }
-        onChange?()
+        notifyMetadataChanged()
     }
     private var shareObs: [NSObjectProtocol] = []
 
@@ -285,7 +310,12 @@ class TermTab: NSObject {
     lazy var watchSignals: UInt32 = WatchCtl.leafSignals()
     /// 角标："ok"✓绿 / "err"×红 / "pending"●琥珀（对齐 watch dot）。
     private(set) var watchBadgeRevision: UInt64 = 0
-    var watchBadge: String? { didSet { watchBadgeRevision &+= 1; onChange?() } }
+    var watchBadge: String? { didSet {
+        // A repeated hit still supersedes the previous timeout, even though
+        // the displayed glyph does not need to be published again.
+        watchBadgeRevision &+= 1
+        if oldValue != watchBadge { notifyMetadataChanged() }
+    } }
     func clearWatchBadge(ifRevision revision: UInt64) {
         guard watchBadgeRevision == revision else { return }
         watchBadge = nil
@@ -441,8 +471,8 @@ final class WsTab: TermTab {
     }
     let ws: Workspace
 
-    init(leaf: TermTab) {
-        ws = Workspace(seed: leaf)
+    init(leaf: TermTab, metadataVisibility: (() -> Bool)? = nil) {
+        ws = Workspace(seed: leaf, metadataVisibility: metadataVisibility)
         super.init(title: leaf.title, view: ws.view)
         ws.tab = self
         syncFromWorkspace()
@@ -502,18 +532,37 @@ final class WsTab: TermTab {
         }
     }
 
-    /// 焦点叶外观 → tab 外观（strip 重绘由 MainWindow 触发）。
+    private struct WorkspaceMetadata: Equatable {
+        let focused: UUID?
+        let watching: Bool
+        let badge: String?
+    }
+    private var workspaceMetadata: WorkspaceMetadata?
+    override func refreshShare() {
+        // A workspace's dot represents every pane, not just the focused session.
+        shareOn = ws.leavesList.contains { $0.shareOn }
+    }
+    /// Model identity remains synchronous; observers receive one consistent
+    /// summary instead of separate session/title/share assignments.
     override func syncFromWorkspace() {
-        let f = ws.focusedLeaf
-        term = f?.term
-        session = f?.session
-        statusDot = f?.statusDot ?? Theme.dotPend
-        if ws.isWorkspace {
-            title = L("工作区")
-            iconName = "cols"
-        } else {
-            title = f?.title ?? title
-            iconName = f?.wsIconName
+        withMetadataUpdates {
+            let f = ws.focusedLeaf
+            term = f?.term
+            session = f?.session
+            statusDot = f?.statusDot ?? Theme.dotPend
+            if ws.isWorkspace {
+                title = L("工作区")
+                iconName = "cols"
+            } else {
+                title = f?.title ?? title
+                iconName = f?.wsIconName
+            }
+            refreshShare()
+            let current = WorkspaceMetadata(focused: f?.wsLeafId, watching: f?.watchOn ?? false, badge: badgeGlyph?.0)
+            if current != workspaceMetadata {
+                workspaceMetadata = current
+                notifyMetadataChanged()
+            }
         }
     }
 }

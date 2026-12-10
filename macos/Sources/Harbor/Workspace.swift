@@ -514,6 +514,15 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var splitOf: [ObjectIdentifier: (sv: NSSplitView,
                                              node: WsModel.Node)] = [:]
     private var applyingFractions = false
+    private var dirtyMetadataLeaves = Set<UUID>()
+    private let metadataVisibility: (() -> Bool)?
+    private lazy var metadataRefresh = VisiblePageRefresh(isVisible: { [weak self] in
+        guard let self else { return false }
+        return self.metadataVisibility?() ?? (self.view.window != nil && !self.view.isHiddenOrHasHiddenAncestor)
+    }) { [weak self] in self?.renderMetadataChanges() }
+    #if DEBUG
+    private(set) var metadataPresentationCount = 0
+    #endif
 
     let view = ViewportContentView()
     private let bodyHost = NSView()
@@ -566,13 +575,20 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     init(seed: TermTab, presentShare: @escaping SharePresenter = { session,title,host,window in
         ShareDialog.present(sess:session,title:title,host:host,in:window)
-    }) {
+    }, metadataVisibility: (() -> Bool)? = nil) {
         self.presentShare = presentShare
+        self.metadataVisibility = metadataVisibility
         model = WsModel(firstId: seed.wsLeafId)
         isWorkspace = seed is WorkspacePickerTab
         super.init()
         buildChrome()
         view.onViewportChange = { [weak self] in self?.applyAssistViewport() }
+        view.onVisibilityChange = { [weak self] in
+            guard let self else { return }
+            if self.metadataVisibility?() ?? (self.view.window != nil && !self.view.isHiddenOrHasHiddenAncestor) {
+                self.metadataRefresh.resume()
+            } else { self.metadataRefresh.suspend() }
+        }
         seed.wsLeaf = self
         pages[seed.wsLeafId] = seed
         paneOrder.append(seed.wsLeafId)
@@ -763,11 +779,29 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         applyMirror(leaf)
     }
 
-    /// leaf 标题/状态点变化 → pane-head + tab 标题同步
+    /// Model identity and broadcast authorization update immediately. Only the
+    /// expensive header/status/share presentation is coalesced or hidden.
     private func leafMeta(_ id: UUID) {
+        guard pages[id] != nil else { return }
         _ = validateBroadcast()
+        tab?.syncFromWorkspace()
+        dirtyMetadataLeaves.insert(id)
+        metadataRefresh.invalidate()
+    }
+    private func renderMetadataChanges() {
+        #if DEBUG
+        metadataPresentationCount += 1
+        #endif
+        let changed = dirtyMetadataLeaves
+        dirtyMetadataLeaves.removeAll(keepingCapacity: true)
+        for id in changed { renderLeafMetadata(id) }
+        updateTitle()
+        syncBarButtons()
+        renderShareState()
+    }
+    private func renderLeafMetadata(_ id: UUID) {
         if let hb = headBtns[id], let leaf = pages[id] {
-            hb.lbl.stringValue = leaf.wsHeadTitle
+            if hb.lbl.stringValue != leaf.wsHeadTitle { hb.lbl.stringValue = leaf.wsHeadTitle }
             hb.reconn.isHidden = !leaf.wsDead
             (boxes[id] as? WorkspacePaneView)?.titleGlyph = leaf.wsHeadIconName
             hb.watch.mode = leaf.watchOn ? .on : .plain
@@ -782,11 +816,6 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             hb.share.mode = leaf.shareOn ? .share : .plain
             heads[id]?.needsLayout = true
         }
-        updateTitle()
-        updateStatus()
-        syncBarButtons()
-        syncShareState()
-        tab?.syncFromWorkspace()
     }
 
     func leafById(_ id: UUID) -> WsModel.Node? { model.leaf(id) }
@@ -815,6 +844,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             leafMeta(id)
         }
         tab?.syncFromWorkspace()
+        metadataRefresh.flush()
     }
 
     /// 布局定稿：求解约束并应用 split frac —— 之后叶子 term
@@ -1365,13 +1395,16 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
     /// 叶共享态变化 → bar 按钮文案 + tab 蓝点（对齐 wire_refresh）。
     func syncShareState() {
+        tab?.shareOn = leavesList.contains { $0.shareOn }
+        metadataRefresh.invalidate()
+    }
+    private func renderShareState() {
         let on = focusedLeaf?.shareOn == true
         let title = on ? L("共享中") : L("共享")
         if shareBtn.titleText != title {
             shareBtn.setContent(title, icon: "broadcast")
         }
         shareBtn.mode = on ? .share : .plain
-        tab?.shareOn = leavesList.contains { $0.shareOn }
         if let id = model.focused.leafId,
            let hb = headBtns[id] {
             hb.share.mode = pages[id]?.shareOn == true ? .share : .plain

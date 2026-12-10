@@ -19,14 +19,19 @@ final class VisiblePageRefresh {
     deinit { pending?.cancel() }
     func invalidate() { dirty = true; resume() }
     func suspend() { pending?.cancel(); pending = nil }
+    /// Explicit navigation can settle presentation before mounting a window.
+    func flush() {
+        guard dirty else { return }
+        suspend(); dirty = false
+        PageSwitchTrace.measure("PageReload") { refresh() }
+    }
     func resume() {
         guard dirty, pending == nil, isVisible() else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pending = nil
             guard self.dirty, self.isVisible() else { return }
-            self.dirty = false
-            PageSwitchTrace.measure("PageReload") { self.refresh() }
+            self.flush()
         }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
