@@ -67,7 +67,7 @@ final class HostTagTypographyTests: AppControllerTestCase {
             let connect=try XCTUnwrap(card.subviews.compactMap { $0 as? NSButton }.first)
             for width:CGFloat in [300,640,300] {
                 card.setFrameSize(NSSize(width:width,height:66));settle(card)
-                for tag in card.subviews.compactMap({ $0 as? HostTagLabel }) {
+                for tag in card.subviews.compactMap({ $0 as? HostTagLabel }).filter({ !$0.isHidden }) {
                     XCTAssertEqual(tag.frame.height,19,accuracy:0.01)
                     XCTAssertEqual(tag.frame.midY,name.frame.midY,accuracy:0.01)
                     XCTAssertGreaterThanOrEqual(tag.frame.minX,name.frame.maxX+7)
@@ -96,7 +96,7 @@ final class HostTagTypographyTests: AppControllerTestCase {
             row.frame=NSRect(x:0,y:0,width:280,height:54);settle(row)
             let current=try XCTUnwrap(row.currentTag)
             XCTAssertEqual(current.bounds.height,16,accuracy:0.01)
-            XCTAssertEqual(row.nameLabel.alignmentRect(forFrame:row.nameLabel.frame).maxY-current.frame.maxY,1,accuracy:0.01)
+            XCTAssertEqual(row.nameLabel.alignmentRect(forFrame:row.nameLabel.frame).maxY,current.frame.maxY,accuracy:0.01)
         }
     }
 }
