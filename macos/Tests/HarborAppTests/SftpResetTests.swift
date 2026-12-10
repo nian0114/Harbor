@@ -83,10 +83,12 @@ final class SftpResetTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf:right.appendingPathComponent("saved.txt")),bytes)
     }
 
-    func testPinnedSftpTabExposesKeyboardResetEvenWhenAnotherTabIsSelected() throws {
+    func testOnlyTheActiveSftpTabExposesKeyboardReset() throws {
         let strip = TabStrip(), window = mount(strip); defer { window.close() }
         let sftp = SFTPTab(), other = TermTab(title:"Other",view:NSView())
         strip.tabs = [sftp,other]; strip.selected = 1; settle(strip)
+        XCTAssertFalse(all(strip).contains { $0.accessibilityIdentifier().hasPrefix("tab-sftp-reset-") })
+        strip.selected = 0; settle(strip)
         let button = try XCTUnwrap(all(strip).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier().hasPrefix("tab-sftp-reset-") })
         XCTAssertEqual(button.accessibilityLabel(),L("重置 SFTP"))
         XCTAssertTrue(window.makeFirstResponder(button)); window.update(); settle(strip)
@@ -98,7 +100,7 @@ final class SftpResetTests: XCTestCase {
             windowNumber:window.windowNumber,context:nil,characters:" ",charactersIgnoringModifiers:" ",isARepeat:false,keyCode:49))
         button.keyDown(with:space); settle(strip)
         XCTAssertTrue(sftp.sftp.panes.allSatisfy { $0.state == .select })
-        XCTAssertEqual(strip.selected,1)
+        XCTAssertEqual(strip.selected,0)
         XCTAssertFalse(button.layer?.sublayers?.contains { $0.animation(forKey:"sftp-reset-spin") != nil } ?? false)
     }
 }
