@@ -20,6 +20,10 @@ typedef struct {
     int      used;    /* cells[0,used) 有效；[used,..) 视作 fill 空白 */
     hb_color fill_fg, fill_bg; /* 清空/滚动入空行的背景（BCE） */
     bool     wrapped; /* 本行是上一行的软续行（lineinfo.continuation） */
+    /* Physical prefix whose cells are single glyphs under one style. Logical
+     * blanking keeps it reusable; arbitrary cell edits invalidate it. */
+    int ascii_prefix;
+    hb_cell ascii_style;
 } row_t;
 
 /* scrollback 描述符：内容在 sb_arena 里（追加式字节环，写点始终热） */
@@ -231,6 +235,7 @@ static void row_gap(hb_vt *v, row_t *r, int upto)
         return;
     if (upto > r->cap)
         upto = r->cap;
+    r->ascii_prefix = 0;
     memset(&e, 0, sizeof e);
     e.width = 1;
     e.fg = r->fill_fg;
@@ -242,6 +247,7 @@ static void row_gap(hb_vt *v, row_t *r, int upto)
 
 static void fill_range(hb_vt *v, row_t *r, int c0, int c1)
 {
+    r->ascii_prefix = 0;
     hb_cell e = blank_cell(v);
     int i;
     if (c0 < 0)
@@ -334,6 +340,7 @@ static int sb_pop_row(hb_vt *v, row_t *row)
         n = row->cap;
     if (n)
         memcpy(row->cells, v->sb_arena + l->off, (size_t)n * sizeof *row->cells);
+    row->ascii_prefix = 0;
     row->used = n;
     row->fill_fg = l->fg;
     row->fill_bg = l->bg;
@@ -537,6 +544,14 @@ static const VTermSelectionCallbacks SEL = {
 
 /* ------------------------- VTermState 回调 ------------------------- */
 
+static bool row_style_matches(const row_t *r, const hb_vt *v)
+{
+    return r->ascii_prefix && r->ascii_style.attrs == v->pen.attrs &&
+        r->ascii_style.hyperlink == v->current_link &&
+        !memcmp(&r->ascii_style.fg, &v->pen.fg, sizeof v->pen.fg) &&
+        !memcmp(&r->ascii_style.bg, &v->pen.bg, sizeof v->pen.bg);
+}
+
 static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
 {
     hb_vt *v = user;
@@ -558,6 +573,14 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
     /* 写入跨过 used → 先补 fill 空白保持 [0,used) 有效 */
     if (col > r->used)
         row_gap(v, r, col);
+    bool simple = info->width == 1 && info->chars[0] && !info->chars[1];
+    bool same = simple && row_style_matches(r, v) && col <= r->ascii_prefix;
+    if (same && col < r->ascii_prefix) {
+        r->cells[col].chars[0] = info->chars[0];
+        goto written;
+    }
+    int prefix = same ? r->ascii_prefix : 0;
+    r->ascii_prefix = 0;
 
     /* 覆盖宽字符任一半 → 另一格变孤儿，清成空白 */
     if (col > 0 && col - 1 < r->used && r->cells[col - 1].width == 2)
@@ -575,6 +598,10 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
     c->fg = v->pen.fg;
     c->bg = v->pen.bg;
     c->hyperlink = v->current_link;
+    if (simple && (same || col == 0)) {
+        r->ascii_prefix = prefix > col ? prefix : col + 1;
+        r->ascii_style = *c;
+    }
 
     if (info->width == 2 && col + 1 < v->cols && col + 1 < r->cap) {
         /* 尾随格自身可能曾是宽字符头 → 其尾随格成孤儿 */
@@ -587,6 +614,7 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
         r->cells[col + 1].hyperlink = v->current_link;
     }
 
+written:
     if (col + info->width > r->used)
         r->used = col + info->width;
     if (r->used > v->cols)
@@ -601,6 +629,48 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
     }
     return 1;
 }
+
+#ifdef VTERM_HARBOR_ASCII_RUN
+/* The parser owns decoding, wrapping and cursor state. A span contains only
+ * adjacent single-cell glyphs under one pen; repair wide-cell boundaries once. */
+static int cb_ascii(const uint32_t *chars, size_t count, VTermPos pos, void *user)
+{
+    hb_vt *v = user;
+    if (pos.row < 0 || pos.row >= v->rows || pos.col < 0 || pos.col >= v->cols ||
+        count > (size_t)(v->cols - pos.col)) return 0;
+    row_t *r = v->buf[pos.row];
+    if (!r) return 0;
+    int end = pos.col + (int)count;
+    row_ensure(r, end);
+    if (end > r->cap) return 0;
+    if (pos.col > r->used) row_gap(v, r, pos.col);
+    if (pos.col > 0 && pos.col - 1 < r->used && r->cells[pos.col - 1].width == 2)
+        r->cells[pos.col - 1] = blank_cell(v);
+    if (end <= r->used && r->cells[end - 1].width == 2 && end < r->cap)
+        r->cells[end] = blank_cell(v);
+    hb_cell cell = {0};
+    cell.width = 1; cell.attrs = v->pen.attrs;
+    cell.fg = v->pen.fg; cell.bg = v->pen.bg; cell.hyperlink = v->current_link;
+    bool same = row_style_matches(r, v) && pos.col <= r->ascii_prefix;
+    int prefix = same ? r->ascii_prefix : 0;
+    size_t cached = same ? (size_t)(prefix - pos.col) : 0;
+    if (cached > count) cached = count;
+    for (size_t i = 0; i < cached; i++) r->cells[pos.col + i].chars[0] = chars[i];
+    for (size_t i = cached; i < count; i++) {
+        cell.chars[0] = chars[i]; r->cells[pos.col + i] = cell;
+    }
+    r->ascii_prefix = same || pos.col == 0 ? (prefix > end ? prefix : end) : 0;
+    r->ascii_style = cell;
+    if (end > r->used) r->used = end;
+    if (r->used > v->cols) r->used = v->cols;
+    if (pos.row != v->pg_row) {
+        const VTermLineInfo *li = vterm_state_get_lineinfo(v->state, pos.row);
+        r->wrapped = li ? li->continuation != 0 : false;
+        v->pg_row = pos.row;
+    }
+    return 1;
+}
+#endif
 
 static int cb_movecursor(VTermPos pos, VTermPos oldpos, int visible, void *user)
 {
@@ -692,6 +762,7 @@ static void cells_move(hb_vt *v, int dst_row, int dst_c0,
         row_gap(v, dr, dst_c0);
     memmove(&dr->cells[dst_c0], &sr->cells[src_c0],
             (size_t)n * sizeof *dr->cells);
+    dr->ascii_prefix = 0;
     if (dst_c0 + n > dr->used)
         dr->used = dst_c0 + n;
 }
@@ -1226,6 +1297,9 @@ hb_vt *hb_vt_new(int rows, int cols, int scrollback_lines)
     /* 只用 parser + state 层；绝不取 VTermScreen。 */
     v->state = vterm_obtain_state(v->vt);
     vterm_state_set_callbacks(v->state, &ST, v);
+#ifdef VTERM_HARBOR_ASCII_RUN
+    vterm_state_set_ascii_callback(v->state, cb_ascii, v);
+#endif
     vterm_state_set_unrecognised_fallbacks(v->state, &FB, v);
     v->sel_vbuf = malloc(16 * 1024);
     vterm_state_set_selection_callbacks(v->state, &SEL, v,

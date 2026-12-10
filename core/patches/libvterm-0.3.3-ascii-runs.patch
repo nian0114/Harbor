@@ -1,0 +1,58 @@
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -459,0 +460,5 @@
++
++/* Optional decoded printable ASCII spans; other state callbacks are unchanged. */
++#define VTERM_HARBOR_ASCII_RUN 1
++typedef int (*VTermAsciiCallback)(const uint32_t chars[], size_t count, VTermPos pos, void *user);
++void vterm_state_set_ascii_callback(VTermState *state, VTermAsciiCallback callback, void *user);
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -60,0 +61,2 @@
++  VTermAsciiCallback ascii_callback;
++  void *ascii_user;
+--- a/src/state.c
++++ b/src/state.c
+@@ -75,0 +76,2 @@
++  state->ascii_callback = NULL;
++  state->ascii_user = NULL;
+@@ -347,0 +350,32 @@
++    /* Batch decoded ASCII only when no editing or line-size semantics need
++     * per-glyph handling. Leave a base before combining marks to the normal
++     * path, including marks split across parser writes. */
++    if(state->ascii_callback && !state->mode.insert && !state->at_phantom &&
++       !state->lineinfo[state->pos.row].doublewidth &&
++       !state->lineinfo[state->pos.row].doubleheight) {
++      int end = i;
++      int available = THISROWWIDTH(state) - state->pos.col;
++      while(end < npoints && end - i < available &&
++            codepoints[end] >= 0x20 && codepoints[end] < 0x7f)
++        end++;
++      if(end > i && end < npoints && vterm_unicode_is_combining(codepoints[end]))
++        end--;
++      int count = end - i;
++      if(count >= 2 && state->ascii_callback(codepoints + i, count, state->pos, state->ascii_user)) {
++        if(end == npoints) {
++          state->combine_chars[0] = codepoints[end - 1];
++          state->combine_chars[1] = 0;
++          state->combine_width = 1;
++          state->combine_pos = state->pos;
++          state->combine_pos.col += count - 1;
++        }
++        if(state->pos.col + count >= THISROWWIDTH(state)) {
++          state->pos.col += count - 1;
++          if(state->mode.autowrap) state->at_phantom = 1;
++        }
++        else state->pos.col += count;
++        i = end - 1;
++        continue;
++      }
++    }
++
+@@ -2347,0 +2382,6 @@
++
++void vterm_state_set_ascii_callback(VTermState *state, VTermAsciiCallback callback, void *user)
++{
++  state->ascii_callback = callback;
++  state->ascii_user = user;
++}
