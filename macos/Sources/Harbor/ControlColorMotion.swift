@@ -81,7 +81,7 @@ final class ControlColorMotion {
         let spaces = resolved.indices.map { $0 < requested.count ? requested[$0] : .sRGB }
         if resolved == target {
             targetSpaces = spaces
-            if !animated || suppressesMotion { finish() }
+            if isAnimating && (!animated || suppressesMotion) { finish() }
             return
         }
         let current = self.colors

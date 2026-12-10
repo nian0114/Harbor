@@ -3,6 +3,24 @@ import XCTest
 @testable import Harbor
 
 final class ControlColorMotionTests: XCTestCase {
+    func testRepeatedSettledTargetsDoNotPublishOrInvalidateAgain() {
+        let previous = ViewEntrance.devReduceMotion
+        defer { ViewEntrance.devReduceMotion = previous }
+        let owner = NSView(), motion = ControlColorMotion(in:owner)
+        var updates = 0
+        motion.onUpdate = { updates += 1 }
+        motion.set([.black],animated:false)
+        XCTAssertEqual(updates,1)
+        for reduced in [false,true] {
+            ViewEntrance.devReduceMotion = reduced
+            for animated in [false,true] {
+                for _ in 0..<12 { motion.set([.black],animated:animated) }
+            }
+        }
+        XCTAssertEqual(updates,1,"Settled colors must not reenter paint callbacks")
+        motion.set([.white],animated:false)
+        XCTAssertEqual(updates,2)
+    }
     private final class VisibleWindow:NSWindow { override var isVisible:Bool { true } }
     func testPreservedPolicyKeepsReversalAndRepeatedTargetsWhileDefaultPolicyStillSnaps() throws {
         let reduced=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=true
