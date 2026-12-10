@@ -15,9 +15,12 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
     /// 最近一次投递的 userInfo（dev notif-click 模拟响应用）。
     private(set) var lastUserInfo: [String: String]?
     private var askedAuth = false
+    private let router: NotificationInstanceRouter
 
-    override init() {
+    init(router:NotificationInstanceRouter = NotificationInstanceRouter()) {
+        self.router = router
         super.init()
+        router.onActivate = { [weak self] info in self?.activateLocal(info) }
         let c = UNUserNotificationCenter.current()
         c.delegate = self
         c.setNotificationCategories([
@@ -42,9 +45,8 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
               priorityHigh: Bool) {
         calls.append("\(priorityHigh ? "high" : "norm")|\(title)|\(body)")
         if calls.count > 200 { calls.removeFirst(calls.count - 200) }
-        var info: [String: String] = [:]
-        if let notificationID { info["notification"] = notificationID.uuidString }
-        if let targetID { info["target"] = targetID.uuidString }
+        let id = notificationID ?? UUID()
+        let info = router.register(notification:id,target:targetID)
         lastUserInfo = info
         ensureAuth { [info] in
             let c = UNMutableNotificationContent()
@@ -55,23 +57,40 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
             c.userInfo = info
             if priorityHigh && WatchSettings.bool_("watch_sound",false) { c.sound = .default }
             let r = UNNotificationRequest(
-                identifier: UUID().uuidString, content: c, trigger: nil)
+                identifier: id.uuidString, content: c, trigger: nil)
             UNUserNotificationCenter.current().add(r) { _ in }
         }
     }
 
     /// Mark the same in-app item read, then resolve its stable source identity.
     /// Legacy numeric tab payloads cannot safely identify a current session.
-    private func route(_ info: [AnyHashable: Any]) {
-        NSApp.activate(ignoringOtherApps: true)
-        if let value = info["notification"] as? String, let id = UUID(uuidString: value) {
+    private func activateLocal(_ info: [String:String]) {
+        if let value = info["notification"], let id = UUID(uuidString: value) {
             NotifyCenter.shared.markRead(id)
         }
         guard let app = NSApp.delegate as? App else { return }
-        if let value = info["target"] as? String, let target = UUID(uuidString: value) {
+        if let value = info["target"], let target = UUID(uuidString: value) {
             app.showNotificationTarget(target)
         } else {
             app.showMainWindow()
+        }
+    }
+    func handleResponse(_ info:[AnyHashable:Any], done:@escaping ()->Void = {}) {
+        let payload = info.reduce(into:[String:String]()) { result, pair in
+            if let key = pair.key as? String, let value = pair.value as? String { result[key] = value }
+        }
+        (NSApp.delegate as? App)?.suppressNotificationLaunchPresentation()
+        if payload["instance"] != nil {
+            router.activate(payload) { _ in done() }
+        } else {
+            // Legacy payloads can only resolve a live local identity. Never
+            // turn an old numeric tab offset into a different current session.
+            if let target = payload["target"].flatMap(UUID.init(uuidString:)),
+               let app = NSApp.delegate as? App,
+               app.mainWindows.contains(where:{ MainWindow.notificationTabIndex(target:target,tabs:$0.tabs) != nil }) {
+                activateLocal(payload)
+            }
+            done()
         }
     }
     func userNotificationCenter(
@@ -80,8 +99,7 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
         withCompletionHandler done: @escaping () -> Void) {
         let info = resp.notification.request.content.userInfo
         DispatchQueue.main.async {
-            self.route(info)
-            done()
+            self.handleResponse(info,done:done)
         }
     }
     /// 前台也展示（linux 同样不打断——focus-DND 已在 WatchRoute 侧挡过）。
@@ -125,6 +143,6 @@ final class UNSystemNotifier: NSObject, SystemNotifier,
     }
     /// dev：用真实通知的 userInfo 走一遍点击路由。
     func devSimulateClick(_ info: [String: String]) {
-        route(info)
+        handleResponse(info)
     }
 }
