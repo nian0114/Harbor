@@ -29,7 +29,20 @@ final class VaultTab: TermTab {
     private var snippetsPage: SnippetsPage?
     private var knownPage: KnownPage?
     private let knownBrowserState = KnownBrowserState()
-    func resetBrowserStateAfterVaultWipe() { knownBrowserState.reset() }
+    private var sectionCache: [Int: NSView] = [:]
+    private var cacheOrder: [Int] = []
+    func resetBrowserStateAfterVaultWipe() {
+        knownBrowserState.reset()
+        sectionCache.removeAll(); cacheOrder = []; lastSection = -1
+    }
+    private func retainBrowser(_ page: NSView?, section: Int) {
+        guard section >= 0, let page,
+              page is HostsPage || page is KeychainPage || page is SnippetsPage || page is KnownPage || page is LogsPage else { return }
+        sectionCache[section] = page
+        cacheOrder.removeAll { $0 == section }; cacheOrder.append(section)
+        // At most three detached browsers, in addition to the current page.
+        while cacheOrder.count > 3 { sectionCache.removeValue(forKey: cacheOrder.removeFirst()) }
+    }
     private var logsPage: LogsPage?
     private var forwardPage: ForwardPage?
     private var sharePage: SharePage?
@@ -89,10 +102,12 @@ final class VaultTab: TermTab {
         // Keyboard and accessibility navigation do not send the outside click
         // that normally closes a page's root-level menu before replacing it.
         if let window = view.window { VMenuSurface.dismissExisting(in: window) }
-        let changing = lastSection != i
+        let previousSection = lastSection
+        let changing = previousSection != i
         dismissOverlays()
         sidebar.select(i)
         lastSection = i
+        if !changing, !sectionArea.subviews.isEmpty { return }
         // 分区页按 area.bounds 一次性排固定帧：视图树未排布时
         // bounds 为空 → 子帧全算错（搜索框出界、滚动区负高）。
         // 先求解约束；仍为空（首启先于 select）→ 下次 runloop 再建。
@@ -110,6 +125,9 @@ final class VaultTab: TermTab {
         defer {
             if changing, let page = area.subviews.last { ViewEntrance.show(page,duration:0.15,offset:3,fromOpacity:0.4,key:"harbor-section-scene") }
         }
+        let cached = sectionCache.removeValue(forKey: i)
+        cacheOrder.removeAll { $0 == i }
+        retainBrowser(area.subviews.first, section: previousSection)
         appearancePanel?.removeFromSuperview(); appearancePanel = nil
         hostsPage?.removeFromSuperview(); hostsPage = nil
         keychainPage?.removeFromSuperview(); keychainPage = nil
@@ -120,6 +138,13 @@ final class VaultTab: TermTab {
         sharePage?.removeFromSuperview(); sharePage = nil
         accountPage?.removeFromSuperview(); accountPage = nil
         sessionsPage?.removeFromSuperview(); sessionsPage = nil
+        if let cached {
+            cached.frame = area.bounds
+            area.addSubview(cached)
+            hostsPage = cached as? HostsPage; keychainPage = cached as? KeychainPage
+            snippetsPage = cached as? SnippetsPage; knownPage = cached as? KnownPage; logsPage = cached as? LogsPage
+            return
+        }
         if sec == "sessions" {
             let page = SessionsPage(frame: area.bounds, owner: view.window as? MainWindow)
             page.autoresizingMask = [.width, .height]

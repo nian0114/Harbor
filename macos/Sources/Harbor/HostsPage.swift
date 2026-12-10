@@ -581,12 +581,14 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     private var dragPointer = NSPoint.zero,dragScrollTimer:Timer?
     var previewHostIDs:[String] { filtered.map(\.id) }
     var hostSortMode:String { sortKey }
+    private lazy var modelRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
     func cancelHostInteraction() { hostGesture.cancel(); cancelMarquee() }
+    override func viewDidUnhide() { super.viewDidUnhide(); modelRefresh.resume() }
     override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow(); hostGesture.attach(to:window)
+        super.viewDidMoveToWindow(); hostGesture.attach(to:window); modelRefresh.resume()
         if window == nil { cancelMarquee() }
     }
-    override func viewDidHide() { super.viewDidHide(); closeDrawer(); cancelMarquee(); if let window, VMenu.isOpen(in:window) { VMenu.close() } }
+    override func viewDidHide() { super.viewDidHide(); modelRefresh.suspend(); closeDrawer(); cancelMarquee(); if let window, VMenu.isOpen(in:window) { VMenu.close() } }
     private func connectBrowserHost(_ host:HostRec) {
         closeDrawer(); onConnect?(host)
     }
@@ -1083,7 +1085,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         refilter()
     }
     @objc private func groupRecordsChanged(_ notification: Notification) {
-        if notification.userInfo?["type"] as? String == "group" { refilter() }
+        let type = notification.userInfo?["type"] as? String ?? ""
+        if ["host", "group", "reset"].contains(type) || (type == "log" && sortKey == "last") {
+            modelRefresh.invalidate()
+        }
     }
     /// dev hook：设置查询并触发过滤（用于测延迟）
     func devSearch(_ q: String) {
