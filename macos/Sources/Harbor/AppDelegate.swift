@@ -143,6 +143,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var applyingAppearance = false
     private var inheritedTextMotion: InheritedTextMotion?
     private var appliedInitialTheme = false
+    private var appliedThemeSignature: String?
 
     /// ui_theme: light→强制亮 / dark→强制暗 / system→NSApp 跟随系统。
     /// Theme.mode 决定 token 解析；reapply 重算注册的 layer/文字色，
@@ -155,8 +156,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             inheritedTextMotion = InheritedTextMotion(in: root,initial: Theme.text)
         }
         let m = Vault.shared.setting("ui_theme") ?? "light"
-        Theme.mode = Theme.Mode(rawValue: m) ?? .light
-        Theme.appThemeID = AppTheme.for(Vault.shared.setting("app_theme")).id
+        let mode = Theme.Mode(rawValue: m) ?? .light
+        let id = AppTheme.for(Vault.shared.setting("app_theme")).id
+        let effective = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])?.rawValue ?? ""
+        let signature = mode.rawValue + ":" + id + (mode == .system ? ":" + effective : "")
+        guard appliedThemeSignature != signature || Theme.mode != mode || Theme.appThemeID != id else { return }
+        TactileFeedback.finishAll()
+        Theme.mode = mode
+        Theme.appThemeID = id
+        appliedThemeSignature = signature
         switch Theme.mode {
         case .light:
             if NSApp.appearance?.name != .aqua { NSApp.appearance = NSAppearance(named:.aqua) }

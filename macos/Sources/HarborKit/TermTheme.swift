@@ -1,7 +1,7 @@
 import Foundation
 
 /// 终端配色 —— 与 linux/src/hb-term-theme.c THEMES[] 同源。
-public struct TermTheme {
+public struct TermTheme: Equatable {
     public let id: String
     public let name: String
     public let bg: Theme.RGBA

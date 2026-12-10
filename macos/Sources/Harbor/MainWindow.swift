@@ -850,22 +850,25 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     func refreshHosts() { vaultTab.refreshHosts() }
     func applySettings() {
-        TactileFeedback.finishAll()
         let v = Vault.shared
-        strip.displayMode = TabDisplayMode(setting: v.setting("tab_mode"))
-        let preferences = TerminalPreferences(setting: v.setting)
+        var object: OpaquePointer?
+        guard let vault = v.vault, hb_vault_settings(vault, &object) == HB_OK, let object else { return }
+        defer { hb_obj_free(object) }
+        let setting: (String) -> String? = { TerminalPreferences.setting(from: object, key: $0) }
+        strip.displayMode = TabDisplayMode(setting: setting("tab_mode"))
+        let preferences = TerminalPreferences(setting: setting)
         for t in tabs {
             for term in t.allTerms {
                 term.fontName = preferences.fontName
                 term.fontSize = preferences.fontSize
                 term.lineHeight = preferences.lineHeight
                 term.cursorStyle =
-                    (Int(v.setting("cursor_style") ?? "0") ?? 0) + 1
+                    (Int(setting("cursor_style") ?? "0") ?? 0) + 1
                 term.optionIsMeta =
-                    (v.setting("option_meta") ?? "0") == "1"
-                term.theme = TermTheme.for(v.setting("theme"))
-                term.autocompleteEnabled = v.settingsBool("autocomplete",false)
-                term.ligatures = v.settingsBool("ligatures",false)
+                    (setting("option_meta") ?? "0") == "1"
+                term.theme = TermTheme.for(setting("theme"))
+                term.autocompleteEnabled = hb_obj_get_bool(object,"autocomplete",false)
+                term.ligatures = hb_obj_get_bool(object,"ligatures",false)
                 term.backgroundOpacity = preferences.opacity
                 term.session?.applyTerminalPreferences()
                 // 尺寸变化 resize 自己的 session（多 pane 各管各）

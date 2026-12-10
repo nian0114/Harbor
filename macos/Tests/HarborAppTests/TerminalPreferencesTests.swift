@@ -80,4 +80,23 @@ final class TerminalPreferencesTests: XCTestCase {
         let named = TerminalPreferences.resolvedFont("SF Mono",size:13)
         XCTAssertTrue(["SF Mono", "JetBrains Mono", "Menlo"].contains(named.familyName ?? ""))
     }
+    func testReapplyingUnchangedPreferencesPreservesLayoutsAndThemeCallbacks() {
+        let terminal = TerminalView()
+        let before = terminal.appearanceInfo["layoutGeneration"] as? Int
+        var changes = 0
+        terminal.onThemeChange = { changes += 1 }
+        for _ in 0..<20 {
+            terminal.fontName = TerminalPreferences.defaultFont
+            terminal.fontSize = TerminalPreferences.defaultSize
+            terminal.lineHeight = TerminalPreferences.defaultLineHeight
+            terminal.theme = .for("harbor")
+        }
+        XCTAssertEqual(terminal.appearanceInfo["layoutGeneration"] as? Int, before)
+        XCTAssertEqual(changes, 0)
+        terminal.fontSize += 1
+        XCTAssertNotEqual(terminal.appearanceInfo["layoutGeneration"] as? Int, before)
+        terminal.theme = .for("nord")
+        XCTAssertEqual(changes, 1)
+    }
+
 }
