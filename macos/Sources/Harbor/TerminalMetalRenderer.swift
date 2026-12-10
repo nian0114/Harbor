@@ -27,10 +27,12 @@ final class TerminalMetalRenderer {
     private struct Glyph {
         let texture: MTLTexture, bounds: CGRect, uv: CGRect, colored: Bool
     }
+    private enum GlyphEntry { case rendered(Glyph), empty }
     private final class Resources {
         let device: MTLDevice, queue: MTLCommandQueue, pipeline: MTLRenderPipelineState
         var texture: MTLTexture
-        var glyphs: [GlyphKey: Glyph] = [:]
+        var glyphs: [GlyphKey: GlyphEntry] = [:]
+        var glyphRasterizations = 0
         var x = 0, y = 0, shelfHeight = 0
         let side = 2048
         static var cached: Resources?
@@ -104,7 +106,21 @@ final class TerminalMetalRenderer {
         func glyph(_ font: CTFont, _ glyph: CGGlyph, placement: TerminalGlyphRasterizer.Placement) -> Glyph? {
             let key = GlyphKey(font:font,glyph:glyph,scaleX:placement.pixelScale.x,scaleY:placement.pixelScale.y,
                 phaseX:placement.phaseX,phaseY:placement.phaseY)
-            if let found = glyphs[key] { return found }
+            if let found = glyphs[key] {
+                if case .rendered(let glyph) = found { return glyph }
+                return nil
+            }
+            glyphRasterizations += 1
+            var outlineGlyph = glyph
+            if CTFontGetBoundingRectsForGlyphs(font,.default,&outlineGlyph,nil,1).isEmpty {
+                // Spaces have no ink. Cache that result too, instead of asking
+                // CoreText for their bounds for every cell in every frame.
+                if glyphs.count >= 16384 { glyphs.removeAll(keepingCapacity:true) }
+                glyphs[key] = .empty
+                return nil
+            }
+            // A failed allocation for an ordinary glyph is transient; only
+            // a genuinely empty outline is a reusable negative cache entry.
             guard let raster = TerminalGlyphRasterizer.rasterize(font:font,glyph:glyph,placement:placement) else { return nil }
             let width = raster.width, height = raster.height
             if x + width > side { x = 0; y += shelfHeight; shelfHeight = 0 }
@@ -122,7 +138,7 @@ final class TerminalMetalRenderer {
             let item = Glyph(texture:texture,bounds:raster.bounds,
                 uv: CGRect(x: CGFloat(x) / CGFloat(side), y: CGFloat(y) / CGFloat(side), width: CGFloat(width) / CGFloat(side), height: CGFloat(height) / CGFloat(side)),
                 colored: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs))
-            glyphs[key] = item; x += width; shelfHeight = max(shelfHeight, height)
+            glyphs[key] = .rendered(item); x += width; shelfHeight = max(shelfHeight, height)
             return item
         }
     }
@@ -143,7 +159,11 @@ final class TerminalMetalRenderer {
         }
     }
     private let presentationState = PresentationState()
-    var presentationDiagnostics: [String:Any] { presentationState.snapshot }
+    var presentationDiagnostics: [String:Any] {
+        var result = presentationState.snapshot
+        result["glyphRasterizations"] = resources.glyphRasterizations
+        return result
+    }
     private let resources: Resources
     private let inFlight = DispatchSemaphore(value: 2)
     private var frameTextures: [MTLTexture] = []

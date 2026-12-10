@@ -8,6 +8,19 @@ import XCTest
 @testable import Harbor
 
 final class TerminalMetalTests: XCTestCase {
+    func testBlankGlyphsReuseTheirEmptyRasterAcrossFrames() throws {
+        guard let renderer = TerminalMetalRenderer() else { throw XCTSkip("Metal device/compiler unavailable in this session") }
+        let font = try XCTUnwrap(NSFont(name:"Menlo",size:17.125))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string:"     ",attributes:[.font:font]))
+        let size = CGSize(width:150,height:60)
+        let paint = TerminalPaint.text(line,CGPoint(x:8.125,y:30.375),CGPoint(x:1,y:1),CGRect(origin:.zero,size:size),Theme.RGBA(0xffffff))
+        let first = try rgba(XCTUnwrap(renderer.image([paint],background:Theme.RGBA(0x102030),size:size,scale:2)))
+        let count = try XCTUnwrap(renderer.presentationDiagnostics["glyphRasterizations"] as? Int)
+        let second = try rgba(XCTUnwrap(renderer.image([paint],background:Theme.RGBA(0x102030),size:size,scale:2)))
+        XCTAssertEqual(renderer.presentationDiagnostics["glyphRasterizations"] as? Int,count)
+        XCTAssertEqual(first,second)
+        XCTAssertEqual(Array(first.prefix(4)),[16,32,48,255])
+    }
     func testJoinedSelectionCornersMatchTheCPUWithoutSharedRowSeams() throws {
         XCTAssertEqual(MemoryLayout<TerminalMetalRenderer.Vertex>.stride,80)
         guard let renderer = TerminalMetalRenderer() else { throw XCTSkip("Metal device/compiler unavailable in this session") }
