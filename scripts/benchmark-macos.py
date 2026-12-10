@@ -137,11 +137,15 @@ def main():
                 result[key] = {'first': values[0], 'median': statistics.median(values), 'max': max(values), 'count': len(values)}
         footprints = [s['idleMemory']['physicalFootprintBytes'] for s in samples if 'physicalFootprintBytes' in s.get('idleMemory', {})]
         if footprints: result['idleFootprintMaxMiB'] = max(footprints) / 1048576
-        eligible = len(samples) == args.runs and all(s.get('exitCode') == 0 for s in samples)
+        complete = len(samples) == args.runs
+        eligible = complete and all(s.get('exitCode') == 0 for s in samples)
         result['criteria'] = {
-            'G1_local_shell_launch': eligible and all(s.get('launchToPresentedShellMs', float('inf')) <= 1500 for s in samples),
-            'G6_app_idle_footprint': eligible and len(footprints) == args.runs and max(footprints) <= 150 * 1048576,
+            # A later cat/share failure does not invalidate earlier startup and
+            # idle measurements. Missing or invalid samples still fail closed.
+            'G1_local_shell_launch': complete and all(0 < s.get('launchToPresentedShellMs', float('inf')) <= 1500 for s in samples),
+            'G6_app_idle_footprint': complete and len(footprints) == args.runs and 0 < min(footprints) <= max(footprints) <= 150 * 1048576,
             'G2_cat_120Hz': eligible and all(s.get('screenMaximumHz', 0) >= 120 and
+                s.get('catPresentation', {}).get('targetHz', 0) >= 120 and
                 s.get('catMiBPerSecond', 0) * 1048576 >= 100000000 and
                 s.get('catPresentation', {}).get('presentations', 0) >= 120 and
                 s.get('catPresentation', {}).get('droppedRatio', 1) < .01 and
