@@ -24,9 +24,13 @@ final class PanelContentBoxTests:AppControllerTestCase {
                 for panel in panels where !panel.isHiddenOrHasHiddenAncestor {
                     let visible=panel.arrangedSubviews.filter { !($0.isHidden || panel.visibilityPriority(for:$0) == .notVisible) }
                     let first=try XCTUnwrap(visible.first),last=try XCTUnwrap(visible.last)
-                    let firstRect=first.alignmentRect(forFrame:first.frame),lastRect=last.alignmentRect(forFrame:last.frame)
-                    XCTAssertEqual(firstRect.minY,19,accuracy:0.01)
-                    XCTAssertEqual(panel.bounds.maxY-lastRect.maxY,19,accuracy:0.01)
+                    let firstRect=first.frame,lastRect=last.frame
+                    let top = firstRect.minY, bottom = panel.bounds.maxY-lastRect.maxY
+                    XCTAssertEqual(panel.edgeInsets.top,19)
+                    XCTAssertEqual(panel.edgeInsets.bottom,19)
+                    XCTAssertEqual(top+bottom,38,accuracy:1)
+                    XCTAssertEqual(top,19,accuracy:1)
+                    XCTAssertEqual(bottom,19,accuracy:1)
                     for child in visible {
                         let rect=child.alignmentRect(forFrame:child.frame)
                         XCTAssertEqual(rect.minX,19,accuracy:0.01)

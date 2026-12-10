@@ -7,7 +7,7 @@ final class DockTargetOcclusionTests:AppControllerTestCase {
     private final class IdleLeaf:TermTab { override func startSession() {} }
     private func fixture(tabs:Bool,_ body:(MainWindow,WsTab,WsTab?,NSView,NSPoint,NSPoint)throws->Void) throws {
         let reduce=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=true
-        let window=MainWindow();window.isReleasedWhenClosed=false;window.setContentSize(NSSize(width:1400,height:900));window.alphaValue=0;window.orderBack(nil)
+        let window=MainWindow();window.isReleasedWhenClosed=false;window.setContentSize(NSSize(width:1400,height:900));window.alphaValue=1;window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
         var sessions:[Session]=[]
         let source:WsTab,peer:WsTab?
         if tabs {
@@ -35,6 +35,7 @@ final class DockTargetOcclusionTests:AppControllerTestCase {
             Palette.close(in:window,restoreFocus:false);VMenu.close();OperationFeedback.dismissAll(in:window)
             window.cancelDocking();window.close();sessions.forEach { $0.close() };ViewEntrance.devReduceMotion=reduce
         }
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.15))
         sender.mouseDown(with:event(.leftMouseDown,start,window));sender.mouseDragged(with:event(.leftMouseDragged,NSPoint(x:start.x+(tabs ? 10:8),y:start.y),window))
         XCTAssertTrue(window.hasWorkspaceDragFeedback)
         try body(window,source,peer,sender,start,target)

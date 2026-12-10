@@ -25,7 +25,7 @@ final class HostDropOcclusionTests:AppControllerTestCase {
         for i in 0..<count {let suffix=String(format:"%03d",i);let object=try XCTUnwrap(hb_obj_new("host"));defer {hb_obj_free(object)};hb_obj_set_str(object,"name",prefix+suffix);hb_obj_set_str(object,"proto","local");hb_obj_set_str(object,"os","local");XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK);ids.append(String(cString:hb_obj_id(object)))}
         defer {ids.forEach {_ = hb_vault_delete(Vault.shared.vault,$0)}}
         let window=MainWindow();window.isReleasedWhenClosed=false;window.alphaValue=0;window.setContentSize(NSSize(width:1400,height:900));window.orderBack(nil);window.select(0);window.vaultTab.showSection(0)
-        let root=try XCTUnwrap(window.contentView);root.layoutSubtreeIfNeeded();let page=try XCTUnwrap(all(root).compactMap {$0 as? HostsPage}.first);page.devSearch(prefix);spin(0.04);root.layoutSubtreeIfNeeded()
+        let root=try XCTUnwrap(window.contentView);root.layoutSubtreeIfNeeded();let page=try XCTUnwrap(all(root).compactMap {$0 as? HostsPage}.first);page.devSearch(prefix);spin(0.15);root.layoutSubtreeIfNeeded()
         defer {page.cancelHostInteraction();Palette.close(in:window,restoreFocus:false);VMenu.close();OperationFeedback.dismissAll(in:window);window.close();NotifyCenter.shared.clear()}
         try body(window,root,page,ids)
     }
@@ -42,7 +42,7 @@ final class HostDropOcclusionTests:AppControllerTestCase {
     }
     func testCoveredGridAndListTargetsDoNotPreviewOrPersist() throws {
         for list in [false,true] {for kind in ["palette","menu"] {try fixture {window,root,page,ids in
-            page.devMode(list:list);root.layoutSubtreeIfNeeded();spin(0.04);try begin(page,root,window,list:list)
+            page.devMode(list:list);root.layoutSubtreeIfNeeded();spin(0.15);try begin(page,root,window,list:list)
             let target=try point(2,page,list:list),lower:NSView
             if kind=="palette" {Palette.open(in:window);lower=try XCTUnwrap(root.subviews.first {$0 is Palette})}
             else {let p=root.convert(target,from:nil),anchor=NSView(frame:NSRect(x:p.x-20,y:p.y+24,width:1,height:1));root.addSubview(anchor);VMenu.show(anchor:anchor,entries:[VMenuEntry("Menu fixture"),VMenuEntry("Second entry")]);lower=try XCTUnwrap(root.subviews.first {$0 is VMenuPanel})}
@@ -87,7 +87,7 @@ final class HostDropOcclusionTests:AppControllerTestCase {
     }
     func testCoveredPointerStopsBackgroundAutoScroll() throws {
         try fixture(count:40) {window,root,page,_ in
-            page.devMode(list:true);root.layoutSubtreeIfNeeded();spin(0.04);try begin(page,root,window,list:true)
+            page.devMode(list:true);root.layoutSubtreeIfNeeded();spin(0.15);try begin(page,root,window,list:true)
             let table=try XCTUnwrap(all(page).compactMap {$0 as? NSTableView}.first),clip=try XCTUnwrap(table.enclosingScrollView?.contentView)
             let target=clip.convert(NSPoint(x:80,y:clip.bounds.maxY-8),to:nil)
             Palette.open(in:window);root.layoutSubtreeIfNeeded();let before=clip.bounds.origin

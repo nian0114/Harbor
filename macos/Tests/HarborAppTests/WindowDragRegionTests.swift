@@ -24,6 +24,7 @@ final class WindowDragRegionTests: XCTestCase {
         let bar = WindowChromeBar(strip:strip,sidebar:TitlebarIconButton(),bell:bell)
         bar.frame = NSRect(x:0,y:648,width:1000,height:52)
         window.contentView!.addSubview(bar)
+        window.orderFrontRegardless()
         bar.layoutSubtreeIfNeeded();strip.layoutSubtreeIfNeeded()
         let empty = NSPoint(x:bar.frame.maxX-100,y:bar.frame.midY)
         XCTAssertTrue(bar.hitTest(empty) === bar,"Empty strip space must reach the titlebar, not swallow dragging")
