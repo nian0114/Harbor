@@ -1,6 +1,7 @@
 #include "harbor/vt.h"
 
 #include <pthread.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2252,7 +2253,50 @@ static uint32_t fold_cp(uint32_t cp, bool ci)
     return cp;
 }
 
-size_t hb_vt_search(hb_vt *v, const char *needle, bool case_insensitive,
+struct hb_vt_search_snapshot {
+    hb_vt_search_info info;
+    uint32_t cells[];
+};
+
+hb_vt_search_snapshot *hb_vt_search_snapshot_new(hb_vt *v, hb_vt_search_info *info)
+{
+    hb_vt_search_snapshot *snapshot;
+    if (!v) return NULL;
+    lock(v);
+    size_t rows = (size_t)v->sb_len + (size_t)v->rows;
+    if (rows > INT_MAX || v->cols <= 0 ||
+        rows > (SIZE_MAX - sizeof(*snapshot)) / sizeof(uint32_t) / (size_t)v->cols) {
+        unlock(v); return NULL;
+    }
+    snapshot = malloc(sizeof(*snapshot) + rows * (size_t)v->cols * sizeof(uint32_t));
+    if (!snapshot) { unlock(v); return NULL; }
+    snapshot->info = (hb_vt_search_info) {
+        .generation = v->gen, .total_pushed = v->total_pushed,
+        .first_row = -v->sb_len, .rows = (int)rows, .cols = v->cols,
+        .altscreen = v->alt_active
+    };
+    for (int row = -v->sb_len; row < v->rows; row++) {
+        const hb_cell *cells;
+        int used;
+        if (row < 0) {
+            const sb_line *line = sb_desc_at(v, row);
+            cells = v->sb_arena + line->off; used = line->n;
+        } else {
+            const row_t *line = v->buf[row];
+            cells = line->cells; used = line->used;
+        }
+        uint32_t *destination = snapshot->cells + (size_t)(row + v->sb_len) * v->cols;
+        for (int col = 0; col < v->cols; col++)
+            destination[col] = col < used && cells[col].width > 0 ? cell_cp(&cells[col]) : ' ';
+    }
+    if (info) *info = snapshot->info;
+    unlock(v);
+    return snapshot;
+}
+
+void hb_vt_search_snapshot_free(hb_vt_search_snapshot *snapshot) { free(snapshot); }
+
+size_t hb_vt_search_snapshot_find(const hb_vt_search_snapshot *snapshot, const char *needle, bool case_insensitive,
                     hb_vt_match **out)
 {
     uint32_t npat[256];
@@ -2262,7 +2306,7 @@ size_t hb_vt_search(hb_vt *v, const char *needle, bool case_insensitive,
     int r;
 
     *out = NULL;
-    lock(v);
+    if (!snapshot || !needle) return 0;
     /* 解码 needle → codepoints（只取前 256 个） */
     {
         const unsigned char *p = (const unsigned char *)needle;
@@ -2277,20 +2321,16 @@ size_t hb_vt_search(hb_vt *v, const char *needle, bool case_insensitive,
         }
     }
     if (nlen == 0) {
-        unlock(v);
         return 0;
     }
 
-    for (r = -v->sb_len; r < v->rows; r++) {
+    for (r = 0; r < snapshot->info.rows; r++) {
         int col = 0;
-        while (col <= v->cols - (int)nlen) {
+        while (col <= snapshot->info.cols - (int)nlen) {
             size_t k;
-            hb_cell c;
             bool match = true;
             for (k = 0; k < nlen; k++) {
-                uint32_t cp = ' ';
-                if (hb_vt_get_cell(v, r, col + (int)k, &c) && c.width > 0)
-                    cp = cell_cp(&c);
+                uint32_t cp = snapshot->cells[(size_t)r * snapshot->info.cols + col + k];
                 if (fold_cp(cp, case_insensitive) != npat[k]) {
                     match = false;
                     break;
@@ -2302,14 +2342,13 @@ size_t hb_vt_search(hb_vt *v, const char *needle, bool case_insensitive,
                     hb_vt_match *na = realloc(res, ncap * sizeof *na);
                     if (!na) {
                         free(res);
-                        unlock(v);
                         *out = NULL;
                         return 0;
                     }
                     res = na;
                     cap = ncap;
                 }
-                res[nres].row = r;
+                res[nres].row = r + snapshot->info.first_row;
                 res[nres].col = col;
                 res[nres].len = (int)nlen;
                 nres++;
@@ -2319,7 +2358,15 @@ size_t hb_vt_search(hb_vt *v, const char *needle, bool case_insensitive,
             }
         }
     }
-    unlock(v);
     *out = res;
     return nres;
+}
+
+size_t hb_vt_search(hb_vt *v, const char *needle, bool case_insensitive,
+                    hb_vt_match **out)
+{
+    hb_vt_search_snapshot *snapshot = hb_vt_search_snapshot_new(v, NULL);
+    size_t count = hb_vt_search_snapshot_find(snapshot, needle, case_insensitive, out);
+    hb_vt_search_snapshot_free(snapshot);
+    return count;
 }

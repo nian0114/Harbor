@@ -158,6 +158,21 @@ typedef struct { int row, col, len; } hb_vt_match;
 size_t hb_vt_search(hb_vt *v, const char *needle, bool case_insensitive,
                     hb_vt_match **out);
 
+/* Immutable compact text projection for asynchronous search. Capture under the
+ * VT lock; search/free no longer access v, so v may be resized or freed first.
+ * Positions and generation refer to capture time, not the live terminal. */
+typedef struct hb_vt_search_snapshot hb_vt_search_snapshot;
+typedef struct {
+    uint64_t generation, total_pushed;
+    int first_row, rows, cols;
+    bool altscreen;
+} hb_vt_search_info;
+hb_vt_search_snapshot *hb_vt_search_snapshot_new(hb_vt *v, hb_vt_search_info *info);
+size_t hb_vt_search_snapshot_find(const hb_vt_search_snapshot *snapshot,
+                                  const char *needle, bool case_insensitive,
+                                  hb_vt_match **out);
+void hb_vt_search_snapshot_free(hb_vt_search_snapshot *snapshot);
+
 void hb_vt_clear_scrollback(hb_vt *v);
 
 /* 任何屏幕/scrollback 变化自增 */

@@ -71,7 +71,7 @@ final class TerminalView: NSView, NSTextInputClient {
     var session: Session? {
         willSet { if newValue !== session { resetTerminalFocus() } }
         didSet { if oldValue !== session {
-            accessibilityCache = nil
+            accessibilityCache = nil; findRequestRevision &+= 1; findGen = .max
             snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;completion.reset()
             updateTerminalFocus()
         } }
@@ -110,7 +110,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
     var extVt: OpaquePointer? {
         willSet { if newValue != extVt { resetTerminalFocus(); accessibilityCache = nil } }
-        didSet { snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;updateTerminalFocus() }
+        didSet { findRequestRevision &+= 1; findGen = .max; snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;updateTerminalFocus() }
     }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
     /// （对齐 ext_writable + dead-input）。
@@ -149,6 +149,9 @@ final class TerminalView: NSView, NSTextInputClient {
     private var findMs: [(abs: Int64, col: Int, len: Int)] = []
     private var findCur = -1
     private var findGen: UInt64 = 0
+    private var findRequestRevision: UInt64 = 0
+    private var findInFlight = false
+    private var findRefreshWork: DispatchWorkItem?
     private var totalPushed: Int64 = 0
     private var findHash = 0
 
@@ -547,15 +550,10 @@ final class TerminalView: NSView, NSTextInputClient {
         sbCount = Int(hb_vt_scrollback_count(vt))
         scrollOff = min(scrollOff, sbCount)
         totalPushed = Int64(hb_vt_total_pushed(vt))
-        // find：vt generation 变化 → 重算命中（保留当前项 abs 锚点）
         let gen = hb_vt_generation(vt)
-        if findActive && !findNeedle.isEmpty && gen != findGen {
-            let keep = findCur >= 0 ? findMs[findCur].abs : -1
-            findRunLocked(vt, keepAbs: keep)
-            findGen = gen
-            findHash &+= 1
-            findScrollCur()
-        }
+        // Rendering consumes the last published result. A full history scan
+        // must never run under this visible-frame VT lock.
+        if findActive && !findNeedle.isEmpty && gen != findGen { scheduleFindRefresh() }
         var v = false, b = false
         hb_vt_cursor(vt, &curRow, &curCol, &v, &b, &curShape)
         curVis = v
@@ -600,31 +598,59 @@ final class TerminalView: NSView, NSTextInputClient {
 
     // ---- 查找 API（FindBar 调用；对齐 hb_terminal_find_*） ----
 
-    /// 锁内执行 hb_vt_search，行号转绝对行；keep_abs >= 0 时当前项
-    /// 尽量回到该绝对行的命中（对齐 linux find_run）。
-    private func findRunLocked(_ vt: OpaquePointer, keepAbs: Int64) {
-        var ms: UnsafeMutablePointer<hb_vt_match>?
-        let n = hb_vt_search(vt, findNeedle, true, &ms)
-        let total = Int64(hb_vt_total_pushed(vt))
-        // FR-20 counts matching VT rows, including when the same word occurs
-        // several times on one row. Keep the first real cell match as its anchor.
-        var seenRows = Set<Int64>()
-        findMs = (0..<n).compactMap {
-            let row = total + Int64(ms![$0].row)
-            guard seenRows.insert(row).inserted else { return nil }
-            return (abs: row, col: Int(ms![$0].col), len: Int(ms![$0].len))
+    private func scheduleFindRefresh() {
+        guard findRefreshWork == nil, !findInFlight else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.findRefreshWork = nil
+            self.requestFindRefresh()
         }
-        ms.map { free($0) }
-        if findMs.isEmpty { findCur = -1; return }
-        findCur = 0
-        if keepAbs >= 0 {
-            while findCur < findMs.count &&
-                  findMs[findCur].abs < keepAbs { findCur += 1 }
-            findCur = min(findCur, findMs.count - 1)
-            if findCur < findMs.count - 1 &&
-               findMs[findCur].abs != keepAbs &&
-               findMs[findCur + 1].abs == keepAbs { findCur += 1 }
+        findRefreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
+    private func requestFindRefresh() {
+        guard findActive, !findNeedle.isEmpty, !findInFlight, let source = vt,
+              let snapshot = TerminalSearchSnapshot(vt: source) else { return }
+        let revision = findRequestRevision, query = findNeedle
+        let keep = findCur >= 0 ? findMs[findCur].abs : -1
+        if snapshot.info.rows <= 256 {
+            installFind(snapshot.matches(query), snapshot: snapshot, source: source, keep: keep)
+            return
         }
+        findInFlight = true
+        TerminalSearchSnapshot.queue.async { [weak self] in
+            let matches = snapshot.matches(query)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.findInFlight = false
+                guard self.findActive, !self.findNeedle.isEmpty else { return }
+                if self.findRequestRevision == revision, self.vt == source {
+                    self.installFind(matches, snapshot: snapshot, source: source, keep: keep)
+                } else { self.requestFindRefresh() }
+            }
+        }
+    }
+
+    private func installFind(_ matches: [TerminalSearchSnapshot.Hit], snapshot: TerminalSearchSnapshot,
+                             source: OpaquePointer, keep: Int64) {
+        // Reconnect/seek/clear can retire old rows while the immutable search
+        // runs. Filter evicted anchors and reject a resized or alternate screen.
+        hb_vt_lock(source)
+        var nativeRows: Int32 = 0, nativeCols: Int32 = 0
+        hb_vt_size(source, &nativeRows, &nativeCols)
+        totalPushed = Int64(hb_vt_total_pushed(source))
+        sbCount = Int(hb_vt_scrollback_count(source))
+        let compatible = nativeCols == snapshot.info.cols && hb_vt_altscreen(source) == snapshot.info.altscreen
+        hb_vt_unlock(source)
+        guard compatible else { scheduleFindRefresh(); return }
+        findGen = snapshot.info.generation
+        findMs = matches.filter { $0.abs >= totalPushed - Int64(sbCount) && $0.abs < totalPushed + Int64(nativeRows) }
+        findCur = findMs.isEmpty ? -1 : min(findMs.firstIndex { $0.abs >= keep } ?? (findMs.count - 1), findMs.count - 1)
+        if findCur >= 0 { findScrollCur() }
+        findHash &+= 1
+        poke(); needsDisplay = true
+        NotificationCenter.default.post(name: Self.nFind, object: self)
     }
 
     /// 设置/更新 needle；返回命中总数。空串 = 关。
@@ -637,14 +663,10 @@ final class TerminalView: NSView, NSTextInputClient {
         findError = query.unicodeScalars.count > 256 ? L("查询最多 256 个 Unicode 码点") : nil
         findNeedle = findError == nil ? query : ""
         findMs = []; findCur = -1
-        if !findNeedle.isEmpty, let vt = self.vt {
-            hb_vt_lock(vt)
-            findGen = hb_vt_generation(vt)
-            totalPushed = Int64(hb_vt_total_pushed(vt))
-            sbCount = Int(hb_vt_scrollback_count(vt))
-            findRunLocked(vt, keepAbs: -1)
-            hb_vt_unlock(vt)
-        }
+        findRequestRevision &+= 1
+        findGen = .max
+        findRefreshWork?.cancel(); findRefreshWork = nil
+        requestFindRefresh()
         if !findMs.isEmpty { findScrollCur() }
         findHash &+= 1
         needsDisplay = true
@@ -670,6 +692,8 @@ final class TerminalView: NSView, NSTextInputClient {
 
     /// 关闭：清命中 + 高亮。
     func findClear() {
+        findRequestRevision &+= 1
+        findRefreshWork?.cancel(); findRefreshWork = nil
         findActive = false
         findError = nil
         findNeedle = ""
