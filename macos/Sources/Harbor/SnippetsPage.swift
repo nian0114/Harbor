@@ -531,7 +531,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
 /// prototype .snippet-card：白卡 radius 10，hover 边框 cardHover；
 /// sc-title（13.5 w600 + scope tag + 行内编辑/删除）+ sc-code
 /// （Menlo 12 text2，subtle 底 radius 7，pre-wrap）。整卡点击发送。
-final class SnippetCard: NSView {
+final class SnippetCard: ScopedToolTipView {
     var onSend: (() -> Void)?
     var onEdit: (() -> Void)?
     var onDelete: (() -> Void)?

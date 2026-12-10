@@ -5,7 +5,11 @@ import XCTest
 
 final class WorkspaceDividerTooltipTests:XCTestCase {
     private final class IdleLeaf:TermTab { override func startSession() {} }
-    private final class VisibleWindow:NSWindow { override var isVisible:Bool { true } }
+    private final class VisibleWindow:NSWindow {
+        var pointer:NSPoint = .zero
+        override var isVisible:Bool { true }
+        override var mouseLocationOutsideOfEventStream:NSPoint { pointer }
+    }
     private func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     private func fixture(horizontal:Bool,_ body:(Workspace,NSWindow,WsSplitView)throws->Void) throws {
         let a = IdleLeaf(title:"First",view:NSView()), b = IdleLeaf(title:"Second",view:NSView())
@@ -26,7 +30,16 @@ final class WorkspaceDividerTooltipTests:XCTestCase {
     }
     private func text(_ split:WsSplitView,at point:NSPoint,tag:NSView.ToolTipTag? = nil) throws -> String {
         let tag = try XCTUnwrap(tag ?? split.dividerToolTipTag)
+        (split.window as? VisibleWindow)?.pointer = split.convert(point,to:nil)
         return split.view(split,stringForToolTip:tag,point:point,userData:nil)
+    }
+    func testDelayedDividerCallbackRejectsAPointerWhichAlreadyMovedIntoTheTerminal() throws {
+        try fixture(horizontal:true) { _,window,split in
+            let rect = try divider(split),point = NSPoint(x:rect.midX,y:rect.midY)
+            let tag = try XCTUnwrap(split.dividerToolTipTag),pane = try XCTUnwrap(split.arrangedSubviews.first)
+            (window as? VisibleWindow)?.pointer = pane.convert(NSPoint(x:pane.bounds.midX,y:pane.bounds.midY),to:nil)
+            XCTAssertEqual(split.view(split,stringForToolTip:tag,point:point,userData:nil),"")
+        }
     }
     func testTooltipAndTrackingCoverOnlyTheSixPointDividerInBothAxes() throws {
         for horizontal in [true,false] {

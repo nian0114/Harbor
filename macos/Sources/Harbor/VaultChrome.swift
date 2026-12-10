@@ -369,7 +369,7 @@ func vLabel(_ s: String, mono: Bool = false, bold: Bool = false,
 }
 
 /// .pill：dot + 11.5 semibold，radius 20，padding 3x9。
-final class VPill: NSView {
+final class VPill: ScopedToolTipView {
     enum Kind { case on, off, err, run, wait }
     private let dot = NSView()
     private let label = NSTextField(labelWithString: "")
@@ -508,7 +508,7 @@ final class VIconBtn: FocusVisibleButton {
 }
 
 /// Shared desktop switch. Legacy 22pt layout envelopes center a 20pt track.
-class VSwitch: NSControl, KeyboardFocusAppearance {
+class VSwitch: ScopedToolTipControl, KeyboardFocusAppearance {
     private var suppressAction = false
     private var tracking: NSTrackingArea?
     private(set) var hovered = false, pressed = false

@@ -18,8 +18,13 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
     private weak var glyph:NSImageView?, text:WorkspaceChromeLabel?, pill:WorkspaceBroadcastPill?, badge:NSTextField?, actions:NSStackView?
     private var gesture = WorkspacePaneDragGesture()
     private var pointerPressed = false
-    private(set) var dragToolTipTag:NSView.ToolTipTag?
-    private var hintRect:NSRect = .zero, hintRectInWindow:NSRect = .zero
+    var dragToolTipTag:NSView.ToolTipTag? { dragHintOwner.tag }
+    private lazy var dragHintOwner:ScopedToolTip = {
+        let hint = ScopedToolTip(in:self)
+        hint.textAt = { [weak self] _ in self?.dragHint }
+        hint.enabled = { [weak self] in self?.pointerPressed == false }
+        return hint
+    }()
     private var cursorPushed = false
     private let pressCursor:NSCursor
     private var windowObservers:[NSObjectProtocol] = []
@@ -36,34 +41,11 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
     override var isHidden: Bool { didSet { if isHidden { clearTracking() }; updateDragHint() } }
     var dragHint:String { L("拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab") }
 
-    private func clearDragHint() {
-        if let dragToolTipTag { removeToolTip(dragToolTipTag); self.dragToolTipTag = nil }
-        hintRect = .zero; hintRectInWindow = .zero
-    }
-    private func updateDragHint() {
-        let rect = bounds.intersection(visibleRect)
-        guard window != nil,!isHiddenOrHasHiddenAncestor,!pointerPressed,!rect.isNull,!rect.isEmpty else {
-            clearDragHint();return
-        }
-        let inWindow = convert(rect,to:nil)
-        guard dragToolTipTag == nil || rect != hintRect || inWindow != hintRectInWindow else { return }
-        clearDragHint();hintRect = rect;hintRectInWindow = inWindow
-        dragToolTipTag = addToolTip(rect,owner:self,userData:nil)
-    }
+    private func clearDragHint() { dragHintOwner.remove() }
+    private func updateDragHint() { dragHintOwner.update() }
     override func updateTrackingAreas() { super.updateTrackingAreas();updateDragHint() }
     func view(_ view:NSView,stringForToolTip tag:NSView.ToolTipTag,point:NSPoint,userData:UnsafeMutableRawPointer?) -> String {
-        guard view === self,tag == dragToolTipTag,!pointerPressed,!isHiddenOrHasHiddenAncestor,
-              let window,window.isVisible,!window.isMiniaturized,window.attachedSheet == nil,
-              hintRect.contains(point),bounds.contains(point),visibleRect.contains(point),
-              convert(hintRect,to:nil) == hintRectInWindow,let root = window.contentView else { return "" }
-        // AppKit can ask after a layout or pointer move. Check the live hit as
-        // well as its callback point, so an old header hint cannot cover a body
-        // or an action button that now occupies the registered rectangle.
-        let mouse = window.mouseLocationOutsideOfEventStream
-        guard hintRect.contains(convert(mouse,from:nil)),
-              root.hitTest(root.convert(mouse,from:nil)) === self,
-              root.hitTest(root.convert(convert(point,to:nil),from:nil)) === self else { return "" }
-        return dragHint
+        dragHintOwner.view(view,stringForToolTip:tag,point:point,userData:userData)
     }
     private var rowHeight:CGFloat {
         let actionHeight=actions?.arrangedSubviews.filter { !$0.isHidden }.map { $0.intrinsicContentSize.height }.max() ?? 0

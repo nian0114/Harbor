@@ -71,7 +71,7 @@ final class KnownToolButton: FocusVisibleButton, TactileTarget {
     }
 }
 
-final class KnownHostCard: NSControl {
+final class KnownHostCard: ScopedToolTipControl {
     private static let nameFont: NSFont = {
         let base = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
         guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
