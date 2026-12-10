@@ -31,8 +31,9 @@ final class EmptySessionWindowControllerTests:AppControllerTestCase {
     private func fixture(_ body:(App,MainWindow,MainWindow)throws->Void) rethrows {
         let previous = NSApp.delegate, app = App(), primary = MainWindow(startServices:false)
         app.win = primary; NSApp.delegate = app
-        primary.alphaValue = 0; primary.orderBack(nil)
-        let other = app.newSessionWindow(); other.alphaValue = 0
+        NSApp.activate(ignoringOtherApps:true)
+        primary.alphaValue = 1; primary.makeKeyAndOrderFront(nil)
+        let other = app.newSessionWindow(); other.alphaValue = 1
         defer {
             for window in app.mainWindows { window.close() }
             NSApp.delegate = previous
@@ -75,12 +76,16 @@ final class EmptySessionWindowControllerTests:AppControllerTestCase {
     }
     func testMovingIntoAThirdWindowKeepsTheReceivingWindowActive() throws {
         try fixture { app,primary,source in
-            let target = app.newSessionWindow(); target.alphaValue = 0
+            let target = app.newSessionWindow(); target.alphaValue = 1
             source.newTabPage()
             let tab = try XCTUnwrap(source.tabs.last)
             XCTAssertTrue(source.moveTab(tab,to:target,at:2))
             XCTAssertFalse(source.isVisible); XCTAssertEqual(app.mainWindows.count,2)
-            XCTAssertTrue(target.isKeyWindow); XCTAssertTrue(target.tabs[target.selTab] === tab)
+            // An inactive command-line host has no key window. Window ordering
+            // still proves that disposing the source does not raise the primary.
+            XCTAssertTrue(NSApp.orderedWindows.first === target)
+            if NSApp.isActive { XCTAssertTrue(target.isKeyWindow) }
+            XCTAssertTrue(target.tabs[target.selTab] === tab)
             XCTAssertTrue(primary.isVisible)
         }
     }
