@@ -47,6 +47,7 @@ class VWrappingLabel: NSTextField {
     private var updatingWidth = false
     override func draw(_ dirtyRect: NSRect) {
         if usesRoundedTextBaseline, let context = NSGraphicsContext.current?.cgContext {
+            guard currentEditor() == nil else { return }
             drawRoundedText(in: context); return
         }
         guard usesGrayscaleText, let context = NSGraphicsContext.current?.cgContext else {
