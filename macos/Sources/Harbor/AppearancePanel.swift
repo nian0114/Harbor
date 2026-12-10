@@ -56,6 +56,7 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private let autoSw = VSwitch(frame: .zero)
     private let osc52Sw = VSwitch(frame: .zero)
     private let ligaturesSw = VSwitch(frame:.zero)
+    private let closeSSHSw = VSwitch(frame:.zero)
     private let opacitySlider=appearanceSlider(value:1,min:0.4,max:1)
     private let opacityLabel=vLabel("")
     private var themes: [NSButton] = []
@@ -207,6 +208,12 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         ligaturesSw.setAccessibilityIdentifier("appearance-ligatures")
         let ligatureRow=terminalToggle(L("字体连字"),subtitle:L("使用支持连字的等宽字体；字符列、光标和选择范围保持不变。"),toggle:ligaturesSw)
         choices.append(ligatureRow);choices.setCustomSpacing(16,after:ligatureRow)
+        closeSSHSw.isOn=v.settingsBool("ssh_close_on_exit",true)
+        closeSSHSw.target=self;closeSSHSw.action=#selector(toggleSSHClose)
+        closeSSHSw.setAccessibilityIdentifier("appearance-ssh-close-on-exit")
+        let closeSSHRow=terminalToggle(L("SSH 正常退出后关闭标签页"),
+            subtitle:L("logout、exit 或 Ctrl-D 结束会话后自动关闭；分屏仅关闭对应窗格。关闭此选项可保留结束页面。"),toggle:closeSSHSw)
+        choices.append(closeSSHRow);choices.setCustomSpacing(16,after:closeSSHRow)
         opacitySlider.isContinuous=true;opacitySlider.target=self;opacitySlider.action=#selector(changeOpacity)
         opacitySlider.setAccessibilityIdentifier("appearance-opacity")
         opacitySlider.setAccessibilityLabel(L("终端背景不透明度"))
@@ -441,6 +448,9 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     }
     @objc private func toggleLigatures() {
         v.setSettingsBool("ligatures",ligaturesSw.isOn);refreshPreview();onChange?()
+    }
+    @objc private func toggleSSHClose() {
+        v.setSettingsBool("ssh_close_on_exit",closeSSHSw.isOn)
     }
     @objc private func changeOpacity() {
         v.setSetting("terminal_opacity",String(format:"%.2f",opacitySlider.doubleValue));refreshPreview();onChange?()

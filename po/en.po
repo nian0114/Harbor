@@ -8957,3 +8957,11 @@ msgstr "No valid user certificate. Import one into the key vault first."
 #: macos/Sources/Harbor/HostForm.swift
 msgid "请选择本机私钥文件"
 msgstr "Select a local private-key file"
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "SSH 正常退出后关闭标签页"
+msgstr "Close the tab when the SSH shell exits normally"
+
+#: macos/Sources/Harbor/AppearancePanel.swift
+msgid "logout、exit 或 Ctrl-D 结束会话后自动关闭；分屏仅关闭对应窗格。关闭此选项可保留结束页面。"
+msgstr "Close automatically after logout, exit, or Ctrl-D. In a workspace, close only that pane. Turn this off to keep the ended session visible."
