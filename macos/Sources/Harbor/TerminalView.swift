@@ -292,9 +292,10 @@ final class TerminalView: NSView, NSTextInputClient {
         // animates; an idle session must not redraw continuously for a caret.
         if isPreview { blinkTimer = Timer.scheduledTimer(withTimeInterval: cursorBlinkPeriod/2,
                                         repeats: true) { [weak self] _ in
-            self?.cursorOn.toggle()
-            self?.dirty = true
-            self?.needsDisplay = true
+            guard let self, self.displayVisible else { return }
+            self.cursorOn.toggle()
+            self.dirty = true
+            self.needsDisplay = true
         } }
     }
     required init?(coder: NSCoder) { nil }
