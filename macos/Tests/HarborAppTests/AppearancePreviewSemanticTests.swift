@@ -14,12 +14,18 @@ final class AppearancePreviewSemanticTests: XCTestCase {
         if let saved { _ = hb_vault_put(Vault.shared.vault, saved); hb_obj_free(saved) }
     }
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    private func settleGrid() {
+        let resized = expectation(description:"Preview receives settled terminal geometry")
+        DispatchQueue.main.async { resized.fulfill() }
+        wait(for:[resized],timeout:2)
+    }
     private func fixture() throws -> (NSWindow, AppearancePanel, TerminalView) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let page = AppearancePanel(); window.contentView = page
         for _ in 0..<5 { page.layoutSubtreeIfNeeded() }
+        settleGrid()
         let term = try XCTUnwrap(descendants(page).compactMap { $0 as? TerminalView }.first)
         return (window, page, term)
     }
@@ -64,6 +70,10 @@ final class AppearancePreviewSemanticTests: XCTestCase {
         term.theme = TermTheme.for("ubuntu")
         try checkSample(term, theme: term.theme)
         term.fontName = "Menlo"; term.fontSize = 14; term.lineHeight = 1.3
+        settleGrid()
         try checkSample(term, theme: term.theme)
+        var rows:Int32 = 0, cols:Int32 = 0
+        hb_vt_size(try XCTUnwrap(term.extVt),&rows,&cols)
+        XCTAssertEqual(Int(rows),term.rows()); XCTAssertEqual(Int(cols),term.cols())
     }
 }

@@ -355,7 +355,8 @@ class TermTab: NSObject {
         resetExit()
         let sb = Int32(Vault.shared.setting("scrollback") ?? "10000")
             ?? 10000
-        let s = Session(rows: Int32(term.rows()), cols: Int32(term.cols()),
+        let grid = term.sessionGrid()
+        let s = Session(rows: Int32(grid.rows), cols: Int32(grid.cols),
                         scrollback: sb, reuse: reuse)
         s.onEvent = { [weak self, weak term] ev in
             guard let self else { return }

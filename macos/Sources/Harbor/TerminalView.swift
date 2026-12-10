@@ -75,6 +75,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
             toolTip = nil
             accessibilityCache = nil; findRequestRevision &+= 1; findGen = .max
             snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;completion.reset()
+            lastGrid = (0, 0); fitNotify()
             updateTerminalFocus()
         } }
     }
@@ -122,7 +123,9 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     }
     var onDeadInput: ((String) -> Void)?
     var offlineInput: ((MirrorEv) -> Void)?
-    var onSizeChange: ((Int, Int) -> Void)?
+    var onSizeChange: ((Int, Int) -> Void)? {
+        didSet { lastGrid = (0, 0); fitNotify() }
+    }
     /// 广播输入镜像（Workspace）：用户输入在发给自己 session 之外，
     /// 经此回调转发给其它 pane（对齐 hb_terminal_set_input_mirror）。
     var inputMirror: ((MirrorEv) -> Void)?
@@ -376,6 +379,20 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     func rows() -> Int { geom.rows(in: bounds.height) }
     func cols() -> Int { geom.cols(in: bounds.width) }
 
+    /// Rendering clamps to one cell even before Auto Layout has measured the
+    /// view. That placeholder must never become a real PTY/SSH window size.
+    private var measuredGrid: (rows:Int, cols:Int)? {
+        guard bounds.width.isFinite, bounds.height.isFinite,
+              bounds.width >= 2*geom.padX+geom.cellW,
+              bounds.height >= 2*geom.padY+geom.cellH else { return nil }
+        return (rows(), cols())
+    }
+    private var lastMeasuredGrid: (rows:Int, cols:Int)?
+    func sessionGrid() -> (rows:Int, cols:Int) {
+        if let grid = measuredGrid { lastMeasuredGrid = grid; return grid }
+        return lastMeasuredGrid ?? (24, 80)
+    }
+
     #if DEBUG
     var appearanceInfo: [String: Any] {
         ["requestedFont": fontName, "resolvedFont": font.fontName,
@@ -550,9 +567,22 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         layoutMetalSurface(); invalidateLayout(); fitNotify()
     }
     private var lastGrid = (0, 0)
+    private var fitPending = false
     private func fitNotify() {
-        let g = (rows(), cols())
-        if g != lastGrid { lastGrid = g; onSizeChange?(g.0, g.1) }
+        guard !fitPending else { return }
+        fitPending = true
+        // Split/reparent/font layout can produce several intermediate frames.
+        // Read the current geometry once that synchronous layout has settled;
+        // do not capture a transient size or an obsolete session callback.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.fitPending = false
+            guard let grid = self.measuredGrid else { return }
+            self.lastMeasuredGrid = grid
+            guard let notify = self.onSizeChange, grid != self.lastGrid else { return }
+            self.lastGrid = grid
+            notify(grid.rows, grid.cols)
+        }
     }
 
     // ---- vt 快照（锁内只做 memcpy）----
