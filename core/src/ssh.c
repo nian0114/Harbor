@@ -903,7 +903,11 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
     int w;int64_t dl=*deadline;
     hb_key_info loaded={0};hb_key_certificate cert={0};
     const char *public_text=NULL;
-    bool use_certificate=hp->cfg.certificate || hp->cfg.certificate_file;
+    /* Vault records may serialize an absent optional file as "". An empty
+     * CertificateFile is not a certificate request; an explicitly supplied
+     * certificate (even an invalid/empty one) must still fail closed below. */
+    bool use_certificate=hp->cfg.certificate ||
+        (hp->cfg.certificate_file && hp->cfg.certificate_file[0]);
     if (use_certificate) {
         hb_err e=priv_text?hb_key_inspect((const unsigned char *)priv_text,strlen(priv_text),pp,&loaded):hb_key_inspect_file(idfile,pp,&loaded);
         if(e!=HB_OK || !loaded.public_line) { hb_key_info_clear(&loaded);*rc_out=LIBSSH2_ERROR_FILE;return 0; }
