@@ -372,7 +372,7 @@ static UINT clip_server_data_request(CliprdrClientContext *c,
     return rc;
 }
 
-static UINT clip_client_data_response(CliprdrClientContext *c,
+static UINT clip_server_data_response(CliprdrClientContext *c,
                                       const CLIPRDR_FORMAT_DATA_RESPONSE *r)
 {
     rd_rdp *be = c->custom;
@@ -431,7 +431,9 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
         be->clip->MonitorReady = clip_monitor_ready;
         be->clip->ServerFormatList = clip_server_format_list;
         be->clip->ServerFormatDataRequest = clip_server_data_request;
-        be->clip->ClientFormatDataResponse = clip_client_data_response;
+        /* ClientFormatDataResponse is FreeRDP's outbound sender. Replacing it
+         * with our receive callback leaves remote paste requests unanswered. */
+        be->clip->ServerFormatDataResponse = clip_server_data_response;
     } else if (strcmp(event->name, DISP_DVC_CHANNEL_NAME) == 0) {
         be->disp = event->pInterface;
     } else if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
