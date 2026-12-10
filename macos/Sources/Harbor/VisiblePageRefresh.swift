@@ -26,7 +26,7 @@ final class VisiblePageRefresh {
             self.pending = nil
             guard self.dirty, self.isVisible() else { return }
             self.dirty = false
-            self.refresh()
+            PageSwitchTrace.measure("PageReload") { self.refresh() }
         }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)

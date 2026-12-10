@@ -10,11 +10,12 @@ final class TerminalSearchSnapshot {
     private let native: OpaquePointer
     init?(vt: OpaquePointer) {
         var metadata = hb_vt_search_info()
-        guard let captured = hb_vt_search_snapshot_new(vt, &metadata) else { return nil }
+        guard let captured = PageSwitchTrace.measure("SearchCapture", { hb_vt_search_snapshot_new(vt, &metadata) }) else { return nil }
         native = captured; info = metadata
     }
     deinit { hb_vt_search_snapshot_free(native) }
     func matches(_ query: String) -> [Hit] {
+        let span = PageSwitchTrace.begin("SearchScan"); defer { span.end() }
         var result: UnsafeMutablePointer<hb_vt_match>?
         let count = hb_vt_search_snapshot_find(native, query, true, &result)
         defer { free(result) }

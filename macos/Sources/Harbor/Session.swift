@@ -128,7 +128,8 @@ final class Session {
     func drain() {
         guard let native = sess, !draining, continuation == nil else { return }
         draining = true
-        defer { draining = false }
+        let span = PageSwitchTrace.begin("SessionDrain")
+        defer { draining = false; span.end() }
         let deadline = ProcessInfo.processInfo.systemUptime + 0.002
         var count = 0
         var ev = hb_sess_event()

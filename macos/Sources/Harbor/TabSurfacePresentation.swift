@@ -17,7 +17,7 @@ enum TabSurfacePresentation {
         for old in host.subviews where old !== card && !views.contains(where: { $0 === old }) {
             old.removeFromSuperview()
         }
-        card.layoutSubtreeIfNeeded()
+        PageSwitchTrace.measure("SwitchLayout") { card.layoutSubtreeIfNeeded() }
         // TerminalView schedules its visible surface at the display cadence.
         // Drawing synchronously here can wait for a Metal drawable and stall
         // the same main-thread turn that starts the tab-strip transition.

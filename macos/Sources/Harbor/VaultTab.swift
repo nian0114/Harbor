@@ -99,6 +99,7 @@ final class VaultTab: TermTab {
 
     func showSection(_ i: Int) {
         guard i >= 0 && i < kSections.count else { return }
+        let span = PageSwitchTrace.begin("VaultSectionSwitch"); defer { span.end() }
         // Keyboard and accessibility navigation do not send the outside click
         // that normally closes a page's root-level menu before replacing it.
         if let window = view.window { VMenuSurface.dismissExisting(in: window) }

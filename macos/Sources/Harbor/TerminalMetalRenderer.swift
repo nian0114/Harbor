@@ -164,18 +164,19 @@ final class TerminalMetalRenderer {
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
     }
     @discardableResult func draw(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize,
-        scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0) -> Bool {
+        scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0, switchSequence: UInt64 = 0) -> Bool {
         presentationState.record("drawRequests")
         guard size.width > 0, size.height > 0, inFlight.wait(timeout: .now()) == .success else { presentationState.record("backpressure"); return false }
-        return submit(paints, background:background, size:size, scale:scale, layer:layer, serial:serial)
+        return submit(paints, background:background, size:size, scale:scale, layer:layer, serial:serial, switchSequence:switchSequence)
     }
-    private func submit(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize, scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0) -> Bool {
+    private func submit(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize, scale: CGFloat, layer: CAMetalLayer, serial: UInt64 = 0, switchSequence: UInt64 = 0) -> Bool {
         layer.contentsScale = scale; layer.drawableSize = CGSize(width: ceil(size.width * scale), height: ceil(size.height * scale))
-        guard let drawable = layer.nextDrawable(), let command = resources.queue.makeCommandBuffer() else { presentationState.record("drawableUnavailable"); inFlight.signal(); return false }
+        guard let drawable = PageSwitchTrace.measure("NextDrawable", { layer.nextDrawable() }), let command = resources.queue.makeCommandBuffer() else { presentationState.record("drawableUnavailable"); inFlight.signal(); return false }
         encode(paints, background: background, size: size, scale: scale, texture: drawable.texture, command: command)
         let statistics = statistics, semaphore = inFlight, state = presentationState
         state.record("submitted")
         drawable.addPresentedHandler { frame in
+            PageSwitchTrace.presented(switchSequence:switchSequence,frame:serial,time:frame.presentedTime)
             state.record(frame.presentedTime > 0 ? "presented" : "skipped")
             statistics.presented(at:frame.presentedTime,serial:serial)
         }
