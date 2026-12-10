@@ -1102,8 +1102,29 @@ static void test_remote_completion(void)
     CHECK(!hb_watch_poll(w,400,&hit,NULL));hb_watch_free(w);
 }
 
+static void test_task_correlation_identity(void)
+{
+    hb_watch_cfg cfg; hb_watch_cfg_defaults(&cfg); cfg.min_duration_ms = 0;
+    hb_watch *w = hb_watch_new(&cfg), *other = hb_watch_new(&cfg);
+    hb_watch_hit hit = {0};
+    hb_watch_osc133(w, 'C', 0, 0);
+    hb_watch_notify(w, NULL, "Devin finished", 6000);
+    CHECK(hb_watch_poll(w, 6000, &hit, NULL));
+    uint64_t task = hit.task_id; CHECK(task != 0); hb_watch_hit_clear(&hit);
+    hb_watch_notify(w, "Devin", "Devin finished", 6010);
+    CHECK(hb_watch_poll(w, 6010, &hit, NULL)); CHECK(hit.task_id == task); hb_watch_hit_clear(&hit);
+    hb_watch_osc133(w, 'D', 0, 6020);
+    CHECK(hb_watch_poll(w, 6020, &hit, NULL)); CHECK(hit.task_id == task); hb_watch_hit_clear(&hit);
+    hb_watch_input(w, 6030); hb_watch_notify(w, NULL, "Devin finished", 7000);
+    CHECK(hb_watch_poll(w, 7000, &hit, NULL)); CHECK(hit.task_id != task); hb_watch_hit_clear(&hit);
+    hb_watch_notify(other, NULL, "Devin finished", 7000);
+    CHECK(hb_watch_poll(other, 7000, &hit, NULL)); CHECK(hit.task_id != task); hb_watch_hit_clear(&hit);
+    hb_watch_free(w); hb_watch_free(other);
+}
+
 int main(void)
 {
+    test_task_correlation_identity();
     test_terminal_notification_coalescing();
     test_remote_completion();
     test_scenarios();

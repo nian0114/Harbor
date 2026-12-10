@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 import HarborKit
 
 /// 应用内通知中心（FR-13，对齐 linux hb-notify.c + hb-window.c 通知面板）。
@@ -27,6 +28,7 @@ struct NotifItem {
     var unread = true
     var createdAt = Date()
     var readAt: Date?
+    var watchEvent: WatchNotificationEvent?
 }
 
 /// dev 可观测的 no-op 系统通知（DEBUG/测试：记录本应弹出的系统通知）。
@@ -69,16 +71,31 @@ final class NotifyCenter {
     }
     @discardableResult
     func post(kind: String, title: String, body: String,
-              targetID: UUID?) -> UUID {
+              targetID: UUID?, watchEvent: WatchNotificationEvent? = nil) -> UUID {
         let f = DateFormatter(); f.dateFormat = "HH:mm"
         let date = now()
         let item = NotifItem(kind: kind, title: title, body: body,
                              targetID: targetID, time: f.string(from: date),
-                             unread:viewers.isEmpty,createdAt:date,readAt:viewers.isEmpty ? nil : date)
+                             unread:viewers.isEmpty,createdAt:date,readAt:viewers.isEmpty ? nil : date,watchEvent:watchEvent)
         items.insert(item, at: 0)
         pruneItems(at:date)
         changed()
         return item.id
+    }
+    /// Upgrade the existing item without making it unread or alerting twice.
+    func postWatch(_ notice:WatchNotice, hit:hb_watch_hit, target:UUID) -> (id:UUID, alert:Bool, updated:Bool) {
+        prune()
+        let event = WatchNotificationEvent(hit)
+        if let index = items.firstIndex(where: {
+            $0.targetID == target && now().timeIntervalSince($0.createdAt) < 30 && $0.watchEvent?.matches(event) == true
+        }) {
+            let id = items[index].id
+            guard event.rank > (items[index].watchEvent?.rank ?? 0) else { return (id,false,false) }
+            items[index].kind = notice.kind; items[index].title = notice.title; items[index].body = notice.body
+            items[index].watchEvent = event
+            changed(); return (id,false,true)
+        }
+        return (post(kind:notice.kind,title:notice.title,body:notice.body,targetID:target,watchEvent:event),true,true)
     }
     func markRead(_ id: UUID) {
         prune()
