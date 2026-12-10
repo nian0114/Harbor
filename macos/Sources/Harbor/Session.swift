@@ -13,6 +13,9 @@ final class Session {
         return hb_session_vt(sess)
     }
     private var source: DispatchSourceRead?
+    private var draining = false
+    private var continuation: DispatchWorkItem?
+    private var sourceRevision: UInt64 = 0
     var onEvent: ((hb_sess_event) -> Void)?
     var exited = false
     private var remote=false
@@ -123,9 +126,13 @@ final class Session {
     }
 
     func drain() {
-        guard sess != nil else { return }
+        guard let native = sess, !draining, continuation == nil else { return }
+        draining = true
+        defer { draining = false }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.002
+        var count = 0
         var ev = hb_sess_event()
-        while hb_session_next_event(sess, &ev) {
+        while sess == native, hb_session_next_event(native, &ev) {
             if ev.type == HB_SESS_EV_EXIT { exited = true }
             if ev.type == HB_SESS_EV_RECORDING {
                 NotificationCenter.default.post(name:Self.recordingChanged,object:self,
@@ -135,9 +142,28 @@ final class Session {
                 commandHints=TerminalCompletionInput.commandNames(ev.text.str)
                 NotificationCenter.default.post(name:.hbCompletionCandidates,object:self)
             }
-            if !exited { TerminalClipboard.receive(ev,allowed:Vault.shared.settingsBool("osc52",false)) }
+            if !exited, ev.type == HB_SESS_EV_CLIPBOARD {
+                // Consult current permission only for an actual clipboard
+                // request; OUTPUT and metadata need no database access.
+                TerminalClipboard.receive(ev,allowed:Vault.shared.settingsBool("osc52",false))
+            }
             onEvent?(ev)
             hb_sess_event_clear(&ev)
+            count += 1
+            if count >= 64 || ProcessInfo.processInfo.systemUptime >= deadline {
+                guard sess == native else { return }
+                let revision = sourceRevision
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.sourceRevision == revision else { return }
+                    self.continuation = nil
+                    self.drain()
+                }
+                continuation = work
+                // Yield to AppKit input and display work even when a producer
+                // continuously replenishes the native event queue.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.001, execute: work)
+                return
+            }
         }
     }
 
@@ -150,6 +176,8 @@ final class Session {
     func close() { sess.map { hb_session_close($0) } }
     /// 主线程摘除事件源（先于后台 free_，保证无在途 drain 碰 sess）。
     func stopSource() {
+        sourceRevision &+= 1
+        continuation?.cancel(); continuation = nil
         source?.cancel()
         source = nil
     }
