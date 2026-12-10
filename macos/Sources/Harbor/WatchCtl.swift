@@ -282,10 +282,8 @@ enum WatchRoute {
         let dnd = WatchSettings.str("watch_dnd")
 
         // ---- 通知中心 ----
-        let notificationID = center.post(kind: notice.kind, title: notice.title, body: notice.body,
-                                                       targetID: leaf.id)
-        NotificationCenter.default.post(name: .init("hb-notif-changed"),
-                                        object: nil)
+        let publication = center.postWatch(notice,hit:hit,target:leaf.id)
+        guard publication.updated else { return }
 
         // ---- 角标（tab + pane-head） ----
         let dot = notice.badge
@@ -308,12 +306,12 @@ enum WatchRoute {
         }
 
         // ---- 系统通知：仅在聚焦/免打扰策略允许时投递 ----
-        if !((focused && fdnd) || inQuietWindow(dnd)) {
+        if publication.alert && !((focused && fdnd) || inQuietWindow(dnd)) {
             center.system.post(
                 title: notice.title, body: notice.body,
-                notificationID: notificationID, targetID: leaf.id,
+                notificationID: publication.id, targetID: leaf.id,
                 priorityHigh: notice.priorityHigh)
         }
-        if snd { NSSound.beep() }
+        if publication.alert && snd { NSSound.beep() }
     }
 }

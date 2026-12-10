@@ -56,6 +56,7 @@ typedef struct {
     char    *command;          /* OSC133: echoed command between B and C, stripped/trimmed; else NULL */
     int64_t  duration_ms;      /* from task start (last user input or 133 C) to the hit; -1 unknown */
     char    *title;            /* OSC 777 title; NULL otherwise */
+    uint64_t task_id;          /* process-local correlation identity; zero means unavailable */
 } hb_watch_hit;
 
 typedef struct hb_watch hb_watch;

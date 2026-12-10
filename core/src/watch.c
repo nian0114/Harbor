@@ -20,6 +20,7 @@
  */
 
 #include "harbor/watch.h"
+#include <stdatomic.h>
 
 #include <ctype.h>
 #include <regex.h>
@@ -83,6 +84,7 @@ enum { ST_TEXT, ST_ESC, ST_CSI, ST_OSC, ST_DCS, ST_ESC_I,
        ST_OSC_ESC, ST_DCS_ESC };
 
 struct hb_watch {
+    uint64_t task_id;
     unsigned signals;
     int64_t  min_duration_ms, confirm_quiet_ms;
     int64_t  idle_active_ms, idle_quiet_ms, bell_after_input_ms;
@@ -141,6 +143,9 @@ struct hb_watch {
     hb__qh *q; size_t qh, qt, qc;
 };
 
+static _Atomic uint64_t task_sequence = 0;
+static uint64_t next_task_id(void) { return atomic_fetch_add(&task_sequence, 1) + 1; }
+
 /* ---------------------------------------------------------------- helpers */
 
 void hb_watch_cfg_defaults(hb_watch_cfg *c)
@@ -194,14 +199,15 @@ static bool qpush(hb_watch *w, const hb_watch_hit *h)
         if (w->qh) {                       /* 有空洞先搬移而非扩容 */
             memmove(w->q, w->q + w->qh, (w->qt - w->qh) * sizeof *w->q);
             w->qt -= w->qh; w->qh = 0;
-            if (w->qt < w->qc) { w->q[w->qt++].h = *h; return true; }
+            if (w->qt < w->qc) { w->q[w->qt].h = *h; w->q[w->qt++].h.task_id = w->task_id; return true; }
         }
         nq = realloc(w->q, nc * sizeof *nq);
         if (!nq) return false;
         w->q = nq;
         w->qc = nc;
     }
-    w->q[w->qt++].h = *h;
+    w->q[w->qt].h = *h;
+    w->q[w->qt++].h.task_id = w->task_id;
     return true;
 }
 
@@ -252,6 +258,7 @@ hb_watch *hb_watch_new(const hb_watch_cfg *c)
     if (c) cc = *c; else hb_watch_cfg_defaults(&cc);
     w = calloc(1, sizeof *w);
     if (!w) return NULL;
+    w->task_id = next_task_id();
     w->signals            = cc.signals;
     w->min_duration_ms    = cc.min_duration_ms    >= 0 ? cc.min_duration_ms    : 5000;
     w->confirm_quiet_ms   = cc.confirm_quiet_ms   >= 0 ? cc.confirm_quiet_ms   : 1500;
@@ -657,6 +664,7 @@ void hb_watch_feed(hb_watch *w, const char *bytes, size_t len, int64_t now_ms)
 void hb_watch_input(hb_watch *w, int64_t now_ms)
 {
     if (!w) return;
+    w->task_id = next_task_id();
     input_reset(w, false);
     w->last_input = now_ms;
     w->task_start = now_ms;
@@ -700,6 +708,7 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
         w->cmd_len = 0;
         break;
     case 'C': {
+        w->task_id = next_task_id();
         input_reset(w, true);
         w->in_bc = false;
         free(w->last_cmd);
@@ -742,6 +751,7 @@ void hb_watch_remote_completion(hb_watch *w,int code,int64_t elapsed,bool offlin
     if(!w||code<0||code>255||elapsed<0)return;
     input_reset(w, true);
     bool had_command=w->c_seen;
+    if (!had_command) w->task_id = next_task_id();
     w->c_seen=false;w->pend=false;
     if((w->signals&HB_WATCH_SIG_OSC133)&&elapsed>=w->min_duration_ms){
         hb_watch_hit hit={.signal=HB_WATCH_SIG_OSC133,.ok=code==0,.exit_code=code,
