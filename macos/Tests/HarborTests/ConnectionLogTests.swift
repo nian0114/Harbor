@@ -45,7 +45,9 @@ final class ConnectionLogTests: XCTestCase {
             }
             let rows = try records(vault)
             XCTAssertEqual(rows.count, 4)
-            XCTAssertTrue(rows.allSatisfy { $0["saved"] as? Bool == true })
+            // Legacy bookmark storage remains readable, but FR-10 excludes it
+            // from exported audit records regardless of the stored value.
+            XCTAssertTrue(rows.allSatisfy { $0["saved"] == nil })
         }
     }
     func testFailureCannotBecomeSuccessOnExitOrDisposal() throws {
