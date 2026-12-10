@@ -34,7 +34,8 @@ endif
 # FR-07 远程桌面后端（第三方头按 system include，头内 deprecated 成员不算我们告警）
 vncclient_dep = dependency('libvncclient', include_type: 'system',
                            static: dep_static)
-freerdp_deps = [dependency('freerdp-client3', include_type: 'system',
+freerdp_deps = [dependency('freerdp3', include_type: 'system', static: dep_static),
+                dependency('freerdp-client3', include_type: 'system',
                            static: dep_static),
                 dependency('winpr3', include_type: 'system',
                            static: dep_static)]
