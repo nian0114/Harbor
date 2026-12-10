@@ -16,7 +16,7 @@ final class PaletteLogExportTests: AppControllerTestCase {
         let url = directory.appendingPathComponent("palette-logs.csv")
         let expected = try VaultExport(vault: try XCTUnwrap(Vault.shared.vault), kind: .logsCSV)
         window.exportLogs(path: url.path)
-        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), expected.text)
+        XCTAssertEqual(try Data(contentsOf: url), Data(expected.text.utf8))
         let toast = try XCTUnwrap(all(root).compactMap { $0 as? SftpToast }.first)
         XCTAssertEqual(toast.kind, .info)
         XCTAssertTrue(toast.accessibilityLabel()?.contains(
