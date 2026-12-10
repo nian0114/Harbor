@@ -21,7 +21,7 @@ final class WorkspaceTabActionsTests: XCTestCase {
         XCTAssertEqual(left.alphaValue,0); XCTAssertEqual(right.alphaValue,0)
         panes[0].mouseEntered(with:event(window)); XCTAssertEqual(left.alphaValue,1); XCTAssertEqual(right.alphaValue,0)
         panes[0].mouseExited(with:event(window)); XCTAssertEqual(left.alphaValue,0)
-        let watch = try XCTUnwrap(descendants(right).first { $0.accessibilityIdentifier() == "pane-watch" })
+        let share = try XCTUnwrap(descendants(right).first { $0.accessibilityIdentifier() == "pane-watch" })
         XCTAssertTrue(right.isHidden)
         XCTAssertTrue(window.makeFirstResponder(right.superview))
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
@@ -37,7 +37,7 @@ final class WorkspaceTabActionsTests: XCTestCase {
         let window = mount(tab.view); window.orderFrontRegardless(); defer { window.close() }
         let pane = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? WorkspacePaneView }.first)
         let group = try XCTUnwrap(pane.actionGroup)
-        let watch = try XCTUnwrap(descendants(group).first { $0.accessibilityIdentifier() == "pane-watch" } as? NSButton)
+        let share = try XCTUnwrap(descendants(group).first { $0.accessibilityIdentifier() == "pane-watch" } as? NSButton)
         window.makeFirstResponder(nil); pane.mouseExited(with:event(window))
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
         XCTAssertFalse(watch.isEnabled); XCTAssertTrue(group.isHidden)
@@ -71,14 +71,14 @@ final class WorkspaceTabActionsTests: XCTestCase {
         let tab = WsTab(leaf:leaf)
         let strip = TabStrip(); strip.tabs = [tab]
         let window = mount(strip); defer { window.close() }; strip.layoutSubtreeIfNeeded()
-        let watch = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier() == "tab-watch-"+tab.id.uuidString } as? NSButton)
-        XCTAssertEqual(watch.alphaValue,0)
+        let share = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier() == "tab-share-"+tab.id.uuidString } as? NSButton)
+        XCTAssertEqual(share.alphaValue,0)
         let cell = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier() == "tab-"+tab.id.uuidString })
         XCTAssertTrue(window.makeFirstResponder(cell))
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
-        XCTAssertEqual(watch.alphaValue,1)
+        XCTAssertEqual(share.alphaValue,1)
         tab.ws.addPane(TermTab(title:"second",view:NSView())); strip.reloadMetadata(); strip.layoutSubtreeIfNeeded()
-        XCTAssertFalse(descendants(strip).contains { $0.accessibilityIdentifier() == "tab-watch-"+tab.id.uuidString })
+        XCTAssertFalse(descendants(strip).contains { $0.accessibilityIdentifier() == "tab-share-"+tab.id.uuidString })
     }
     func testActualSessionTabButtonsUseTheirOwnEaseTimingWithoutMovingHitRects() throws {
         let reduced = ViewEntrance.devReduceMotion
@@ -93,8 +93,8 @@ final class WorkspaceTabActionsTests: XCTestCase {
         let cell = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-"+tab.id.uuidString })
         XCTAssertTrue(window.makeFirstResponder(cell))
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
-        let watch = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-watch-"+tab.id.uuidString } as? NSButton)
-        let feedback = try XCTUnwrap(TactileFeedback.forView(watch)), original = watch.frame
+        let share = try XCTUnwrap(descendants(strip).first { $0.accessibilityIdentifier()=="tab-share-"+tab.id.uuidString } as? NSButton)
+        let feedback = try XCTUnwrap(TactileFeedback.forView(share)), original = share.frame
         for pressed in [true,false] {
             feedback.update(hovered:true,pressed:pressed)
             let animation = try XCTUnwrap(watch.layer?.animation(forKey:"harbor-tactile-transform"))
@@ -104,7 +104,7 @@ final class WorkspaceTabActionsTests: XCTestCase {
             animation.timingFunction?.getControlPoint(at:2,values:&second)
             XCTAssertEqual(first,[0.25,0.1]); XCTAssertEqual(second,[0.25,1])
             XCTAssertEqual(watch.layer?.transform.m11 ?? 0,pressed ? 0.9 : 1,accuracy:0.0001)
-            XCTAssertEqual(watch.frame,original); XCTAssertTrue(watch.isEnabled)
+            XCTAssertEqual(share.frame,original); XCTAssertTrue(watch.isEnabled)
         }
         ViewEntrance.devReduceMotion = true
         feedback.update(hovered:true,pressed:true)

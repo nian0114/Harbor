@@ -7,7 +7,7 @@ import XCTest
 final class NewTabPageTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
     private func settle(_ view:NSView) { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03)); view.layoutSubtreeIfNeeded() }
-    func testQueryMotionKeepsTheEditorAndSelectionAndDoesNotReplayForMetadata() throws {
+    func testQueryKeepsThePageOpaqueAndRetainsItsEditorAndSelection() throws {
         let saved = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = false
         defer { ViewEntrance.devReduceMotion = saved }
         let page = NewTabPage(store:HostStore(vault:nil))
@@ -19,8 +19,8 @@ final class NewTabPageTests: XCTestCase {
         editor.insertText("fixture",replacementRange:NSRange(location:0,length:0))
         editor.setSelectedRange(NSRange(location:2,length:3))
         page.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:page.search))
-        let animation = try XCTUnwrap(page.layer?.animation(forKey:"harbor-newtab-entry") as? CAAnimationGroup)
-        XCTAssertEqual(animation.duration,0.3)
+        XCTAssertNil(page.layer?.animation(forKey:"harbor-newtab-entry"))
+        XCTAssertEqual(page.layer?.opacity,1)
         XCTAssertTrue(page.search.currentEditor() === editor)
         XCTAssertEqual(editor.selectedRange(),NSRange(location:2,length:3))
         XCTAssertEqual(page.search.stringValue,"fixture")
@@ -29,7 +29,8 @@ final class NewTabPageTests: XCTestCase {
         page.clearSearch()
         XCTAssertEqual(page.search.stringValue,"")
         XCTAssertTrue(page.search.currentEditor() === editor)
-        XCTAssertNotNil(page.layer?.animation(forKey:"harbor-newtab-entry"))
+        XCTAssertNil(page.layer?.animation(forKey:"harbor-newtab-entry"))
+        XCTAssertEqual(page.layer?.opacity,1)
         ViewEntrance.devReduceMotion = true
         page.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:page.search))
         XCTAssertNil(page.layer?.animation(forKey:"harbor-newtab-entry"))

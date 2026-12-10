@@ -21,8 +21,11 @@ final class SceneMotionTests:XCTestCase {
         XCTAssertEqual(section.duration,0.15)
         let opacity = try XCTUnwrap(section.animations?.compactMap { $0 as? CABasicAnimation }.first { $0.keyPath == "opacity" })
         XCTAssertEqual((opacity.fromValue as? NSNumber)?.doubleValue ?? -1,0.4,accuracy:0.0001)
+        let token = UUID().uuidString
+        section.setValue(token,forKey:"fixture-transition")
+        page.layer?.add(section,forKey:"harbor-section-scene")
         vault.showSection(5)
-        XCTAssertNil(vault.sectionArea.subviews.last?.layer?.animation(forKey:"harbor-section-scene"))
+        XCTAssertEqual(page.layer?.animation(forKey:"harbor-section-scene")?.value(forKey:"fixture-transition") as? String,token, "Revisiting the current section must retain its existing transition")
         XCTAssertEqual(vault.view.frame,frame)
         window.close(); XCTAssertNil(vault.view.layer?.animation(forKey:"harbor-tab-scene"))
     }

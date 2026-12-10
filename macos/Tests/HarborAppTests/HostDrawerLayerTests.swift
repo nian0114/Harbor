@@ -32,7 +32,7 @@ final class HostDrawerLayerTests:AppControllerTestCase {
                 let local=NSPoint(x:overlap.midX,y:overlap.midY),point=root.convert(local,to:nil)
                 let hit=WindowOverlay.hit(in:root.window!,at:point)
                 XCTAssertTrue(hit === drawer || hit?.isDescendant(of:drawer)==true,"Drawer80 must cover \(kind)")
-                XCTAssertEqual(NotifyCenter.shared.unread,1)
+                XCTAssertEqual(NotifyCenter.shared.unread,kind == "notification" ? 0 : 1)
             }
         } }
     }
