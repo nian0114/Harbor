@@ -60,7 +60,7 @@ final class SleepPolicy {
         for t in windows.flatMap(\.tabs) where t.onlineCount > 0 {
             if let w = t as? WsTab {
                 for l in w.ws.leavesList where l.wakeReconnectable {
-                    if l.session?.alive == true {
+                    if l.onlineCount > 0 {
                         toWake.append { [weak l] in l }
                     }
                 }
