@@ -90,15 +90,16 @@ final class SSHAuthMethodEntranceTests:XCTestCase {
         XCTAssertEqual(outer.animations?.first?.beginTime,0.04)
         XCTAssertNil(try child("body",page).layer?.animation(forKey:"ssh-flow-body"));XCTAssertFalse(page.savedConnection)
     }
-    func testARebuiltConnectionPageGetsItsHeaderEntranceWithoutReplacingTheLeaf() throws {
+    func testDisconnectRetainsTheConnectionPageWithoutReplayingItsHeader() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("System Reduce Motion disables entry") }
         let leaf=SSHTab(hostId:nil,quickTarget:"deploy@example.invalid",window:nil,title:"Audit"),w=NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
         w.isReleasedWhenClosed=false;w.alphaValue=0;w.contentView=leaf.view;w.orderBack(nil)
         defer { leaf.kill();w.close() }
         let old=try XCTUnwrap(leaf.onboarding),id=leaf.wsLeafId
+        let entry = try child("header",old).layer?.animation(forKey:"harbor-entrance")?.duration
         leaf.connDisconnected(leaf.conn)
         let page=try XCTUnwrap(leaf.onboarding),header=try child("header",page)
-        XCTAssertFalse(page === old);XCTAssertEqual(leaf.wsLeafId,id);XCTAssertNil(leaf.session)
-        XCTAssertEqual((header.layer?.animation(forKey:"harbor-entrance") as? CAAnimationGroup)?.duration,0.26)
+        XCTAssertTrue(page === old);XCTAssertEqual(leaf.wsLeafId,id);XCTAssertNil(leaf.session)
+        XCTAssertEqual(header.layer?.animation(forKey:"harbor-entrance")?.duration,entry)
     }
 }
