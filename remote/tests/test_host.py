@@ -105,7 +105,9 @@ class HostTests(unittest.TestCase):
         first.send('I',b"dd if=/dev/urandom bs=4096 count=32 2>/dev/null | od -An -v -tx1; printf 'QUOTA-DONE\\n'\n")
         time.sleep(.6);first.close()
         size=os.stat(self.root+'/test.cache').st_size;self.assertLessEqual(size,65536)
-        second=self.attach(limit=2097152);second.until('S');records=[]
+        # Expansion may let the PTY finish while replay is still catching up.
+        # Those frames are valid output too; S need not precede QUOTA-DONE.
+        second=self.attach(limit=2097152);records=second.until('S')
         while b'QUOTA-DONE\r\n' not in output(records):records.append(second.next())
         self.assertGreater(os.stat(self.root+'/test.cache').st_size,size)
     def test_offline_completion_has_real_timing_and_exit(self):
