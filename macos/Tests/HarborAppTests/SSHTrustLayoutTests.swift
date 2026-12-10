@@ -60,4 +60,59 @@ final class SSHTrustLayoutTests: XCTestCase {
         XCTAssertTrue(responses.isEmpty); XCTAssertEqual(page.phase, .hostKey)
         XCTAssertFalse(try control("fingerprint", in: page).isHiddenOrHasHiddenAncestor)
     }
+    private func mounted(_ run:(NSWindow,SSHOnboardingPage)throws->Void) throws {
+        let view=try page()
+        let window=NSWindow(contentRect:view.frame,styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;window.contentView=view
+        defer { view.invalidate();window.close() }
+        try run(window,view)
+    }
+    private func enter(_ window:NSWindow,modifiers:NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:modifiers,timestamp:0,
+            windowNumber:window.windowNumber,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36))
+    }
+    func testFirstUseReturnAddsAndContinuesExactlyOnceInsteadOfClosing() throws {
+        try mounted { window,page in
+            var answers:[ConnCtl.HostKeyDecision]=[], closed=false
+            page.onClose={ closed=true }
+            page.askHostKey(.init(changed:false,host:"example.invalid:22",fingerprint:"SHA256:fixture",line:"example.invalid ssh-ed25519 TEST")) { answers.append($0) }
+            let primary=try control("trust",in:page)
+            XCTAssertTrue(window.firstResponder === primary)
+            XCTAssertTrue(window.performKeyEquivalent(with:try enter(window)))
+            XCTAssertEqual(answers,[.save]);XCTAssertFalse(closed);XCTAssertEqual(page.phase,.connecting)
+            _ = window.performKeyEquivalent(with:try enter(window))
+            XCTAssertEqual(answers,[.save]);XCTAssertFalse(closed)
+        }
+    }
+    func testReturnStillUsesThePrimaryActionAfterSelectingTheFingerprint() throws {
+        try mounted { window,page in
+            var answers:[ConnCtl.HostKeyDecision]=[]
+            page.askHostKey(.init(changed:false,host:"example.invalid:22",fingerprint:"SHA256:fixture",line:"example.invalid ssh-ed25519 TEST")) { answers.append($0) }
+            XCTAssertTrue(window.makeFirstResponder(try control("fingerprint",in:page)))
+            XCTAssertTrue(window.performKeyEquivalent(with:try enter(window)))
+            XCTAssertEqual(answers,[.save])
+        }
+    }
+    func testChangedKeysAndInvalidatedChallengesNeverAcquireAnAcceptShortcut() throws {
+        try mounted { window,page in
+            var answers:[ConnCtl.HostKeyDecision]=[]
+            page.askHostKey(.init(changed:true,host:"example.invalid:22",fingerprint:"SHA256:changed",line:"")) { answers.append($0) }
+            XCTAssertTrue(window.firstResponder === (try control("close",in:page)))
+            _ = window.performKeyEquivalent(with:try enter(window))
+            XCTAssertTrue(answers.isEmpty)
+            page.invalidate()
+            _ = window.performKeyEquivalent(with:try enter(window))
+            XCTAssertEqual(answers,[.reject])
+        }
+    }
+    func testEscapeClosesAndRejectsAnUnknownHostInsteadOfAcceptingIt() throws {
+        try mounted { window,page in
+            var answers:[ConnCtl.HostKeyDecision]=[], closed=false
+            page.onClose={ closed=true;page.invalidate() }
+            page.askHostKey(.init(changed:false,host:"example.invalid:22",fingerprint:"SHA256:fixture",line:"example.invalid ssh-ed25519 TEST")) { answers.append($0) }
+            page.cancelOperation(nil)
+            XCTAssertTrue(closed);XCTAssertEqual(answers,[.reject])
+            _ = window.performKeyEquivalent(with:try enter(window));XCTAssertEqual(answers,[.reject])
+        }
+    }
 }
