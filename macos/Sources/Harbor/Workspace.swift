@@ -1325,7 +1325,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         actions.alignment = .centerY
         actions.spacing = 10
         h.install(icon:ic,title:lbl,pill:bc,badge:badge,actions:actions)
-        h.toolTip = L("拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab")
+        h.setAccessibilityHelp(h.dragHint)
         // 点击 head 区聚焦该 pane
         h.identifier = NSUserInterfaceItemIdentifier(
             "panehead-\(id.uuidString.prefix(8))")

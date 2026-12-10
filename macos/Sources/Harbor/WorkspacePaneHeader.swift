@@ -1,9 +1,10 @@
 import AppKit
+import HarborKit
 
 /// Preserve space for hidden actions, collapse absent pills, and truncate only
 /// the title. Manual child frames also avoid contradictory constraints in tiny
 /// nested panes: fixed controls may be clipped by the pane, never squeezed.
-final class WorkspacePaneHeader: NSView {
+final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
     static let height:CGFloat = 31.5 // Native1.5pt border + CSS30pt header.
     var onFocus: (() -> Void)?
     var onSelect: (() -> Void)?
@@ -16,6 +17,9 @@ final class WorkspacePaneHeader: NSView {
     private let titleHost = NSView(), spacer = NSView()
     private weak var glyph:NSImageView?, text:WorkspaceChromeLabel?, pill:WorkspaceBroadcastPill?, badge:NSTextField?, actions:NSStackView?
     private var gesture = WorkspacePaneDragGesture()
+    private var pointerPressed = false
+    private(set) var dragToolTipTag:NSView.ToolTipTag?
+    private var hintRect:NSRect = .zero, hintRectInWindow:NSRect = .zero
     private var cursorPushed = false
     private let pressCursor:NSCursor
     private var windowObservers:[NSObjectProtocol] = []
@@ -29,7 +33,38 @@ final class WorkspacePaneHeader: NSView {
     }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    override var isHidden: Bool { didSet { if isHidden { clearTracking() } } }
+    override var isHidden: Bool { didSet { if isHidden { clearTracking() }; updateDragHint() } }
+    var dragHint:String { L("拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab") }
+
+    private func clearDragHint() {
+        if let dragToolTipTag { removeToolTip(dragToolTipTag); self.dragToolTipTag = nil }
+        hintRect = .zero; hintRectInWindow = .zero
+    }
+    private func updateDragHint() {
+        let rect = bounds.intersection(visibleRect)
+        guard window != nil,!isHiddenOrHasHiddenAncestor,!pointerPressed,!rect.isNull,!rect.isEmpty else {
+            clearDragHint();return
+        }
+        let inWindow = convert(rect,to:nil)
+        guard dragToolTipTag == nil || rect != hintRect || inWindow != hintRectInWindow else { return }
+        clearDragHint();hintRect = rect;hintRectInWindow = inWindow
+        dragToolTipTag = addToolTip(rect,owner:self,userData:nil)
+    }
+    override func updateTrackingAreas() { super.updateTrackingAreas();updateDragHint() }
+    func view(_ view:NSView,stringForToolTip tag:NSView.ToolTipTag,point:NSPoint,userData:UnsafeMutableRawPointer?) -> String {
+        guard view === self,tag == dragToolTipTag,!pointerPressed,!isHiddenOrHasHiddenAncestor,
+              let window,window.isVisible,!window.isMiniaturized,window.attachedSheet == nil,
+              hintRect.contains(point),bounds.contains(point),visibleRect.contains(point),
+              convert(hintRect,to:nil) == hintRectInWindow,let root = window.contentView else { return "" }
+        // AppKit can ask after a layout or pointer move. Check the live hit as
+        // well as its callback point, so an old header hint cannot cover a body
+        // or an action button that now occupies the registered rectangle.
+        let mouse = window.mouseLocationOutsideOfEventStream
+        guard hintRect.contains(convert(mouse,from:nil)),
+              root.hitTest(root.convert(mouse,from:nil)) === self,
+              root.hitTest(root.convert(convert(point,to:nil),from:nil)) === self else { return "" }
+        return dragHint
+    }
     private var rowHeight:CGFloat {
         let actionHeight=actions?.arrangedSubviews.filter { !$0.isHidden }.map { $0.intrinsicContentSize.height }.max() ?? 0
         let pillHeight=pill?.isHidden == false ? pill?.intrinsicContentSize.height ?? 0 : 0
@@ -58,6 +93,7 @@ final class WorkspacePaneHeader: NSView {
     }
     override func layout() {
         super.layout()
+        defer { updateDragHint() }
         guard bounds.height>0,let glyph,let text,let pill,let badge,let actions else { return }
         let border = superview?.layer?.borderWidth ?? 1.5
         let row = CGRect(x:border+12,y:border+8,width:max(0,bounds.width-2*border-24),height:rowHeight)
@@ -90,14 +126,17 @@ final class WorkspacePaneHeader: NSView {
     private func clearTracking() {
         let active = gesture.isDragging
         gesture.cancel()
+        pointerPressed = false
         releasePressCursor()
         if active { onDragCancelled?() }
+        updateDragHint()
     }
     func cancelDragTracking() { clearTracking() }
     override func mouseDown(with event:NSEvent) {
         clearTracking()
         guard event.type == .leftMouseDown,permitsPointerTracking?(event) != false else { return }
         gesture.begin(at:event.locationInWindow)
+        pointerPressed = true;clearDragHint()
         if window?.isVisible == true { pressCursor.push();cursorPushed = true }
         onSelect?()
     }
@@ -120,9 +159,10 @@ final class WorkspacePaneHeader: NSView {
         defer { clearTracking() }
         if active { onDrag?(event,true) }
     }
-    override func viewDidHide() { super.viewDidHide(); clearTracking() }
+    override func viewDidHide() { super.viewDidHide(); clearTracking();clearDragHint() }
+    override func viewDidUnhide() { super.viewDidUnhide();updateDragHint() }
     override func viewWillMove(toSuperview newSuperview:NSView?) {
-        if newSuperview == nil { clearTracking() }
+        if newSuperview == nil { clearTracking();clearDragHint() }
         super.viewWillMove(toSuperview:newSuperview)
     }
     override func viewDidMoveToWindow() {
