@@ -1,4 +1,5 @@
 #include "hb-keychain-view.h"
+#include "hb-ssh-agent.h"
 #include "hb-icons.h"
 #include "hb-dialogs.h"
 #include "hb-window.h"
@@ -1516,10 +1517,15 @@ static void act_export(GSimpleAction *a, GVariant *p, gpointer ud)
     export_all_pubkeys((HbKeychainView *)ud);
 }
 
+static void act_agent(GSimpleAction *action,GVariant *parameter,gpointer data)
+{(void)action;(void)parameter;hb_ssh_agent_present(GTK_WIDGET(data));}
+
 static void add_view_actions(HbKeychainView *v)
 {
     GSimpleActionGroup *g = g_simple_action_group_new();
     GSimpleAction *a;
+    a=g_simple_action_new("agent",NULL);g_signal_connect(a,"activate",G_CALLBACK(act_agent),v);
+    g_action_map_add_action(G_ACTION_MAP(g),G_ACTION(a));g_object_unref(a);
     a = g_simple_action_new("newkey", NULL);
     g_signal_connect(a, "activate", G_CALLBACK(act_newkey), v);
     g_action_map_add_action(G_ACTION_MAP(g), G_ACTION(a));
@@ -1566,6 +1572,7 @@ static GtkWidget *build_toolbar(HbKeychainView *v)
         g_menu_append(m, _("生成新密钥"), "key.newkey");
         g_menu_append(m, _("导入私钥…"), "key.importkey");
         g_menu_append(m, _("导出全部公钥…"), "key.exportpub");
+        g_menu_append(m,_("Harbor SSH Agent…"),"key.agent");
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menub),
                                        G_MENU_MODEL(m));
         g_object_unref(m);

@@ -2,6 +2,9 @@
 #include <libintl.h>
 #include <locale.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <string.h>
+#include <harbor/agent.h>
 #include "hb-application.h"
 
 int hb_opt_restart = 0;
@@ -26,6 +29,11 @@ static gboolean parse_open_local(const gchar *n, const gchar *v,
 
 int main(int argc, char **argv)
 {
+    if(argc==3&&!strcmp(argv[1],"--agent-supervise"))return hb_agent_supervise(argv[2]);
+    // OpenSSH invokes this process without a display or a running GTK loop.
+    if((getenv("HARBOR_AGENT_ASKPASS")&&!strcmp(getenv("HARBOR_AGENT_ASKPASS"),"1"))||
+       (argc>1&&!strcmp(argv[1],"--agent-askpass")))
+        return argc>1?hb_agent_askpass(argv[argc-1]):1;
     HbApplication *app;
     int status;
     static const GOptionEntry entries[] = {

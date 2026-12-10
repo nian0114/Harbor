@@ -53,6 +53,7 @@ cjson_lib = static_library('harbor-cjson',
 
 harbor_core_lib = static_library('harbor-core',
     'src/common.c',
+    'src/agent_askpass.c',
     'src/obj.c',
     'src/vault.c',
     'src/vt.c',

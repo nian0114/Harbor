@@ -1,4 +1,4 @@
-# Harbor-managed SSH Agent (macOS)
+# Harbor-managed SSH Agent (macOS and Linux)
 
 Harbor owns the lifecycle, selected Vault key IDs and authorization UI. The
 system `/usr/bin/ssh-agent -D` implements the standard local agent protocol;
@@ -17,7 +17,9 @@ the copied export command. No global shell or SSH configuration is changed.
 
 OpenSSH directly executes the current Harbor binary with an internal askpass
 environment marker (also accepting `--agent-askpass`) and exits before
-initializing NSApplication or the Vault. A bounded framed JSON request/reply travels only on
+initializing NSApplication/GTK or the Vault. macOS uses bounded framed JSON;
+Linux uses the bounded HBA1/HBR1 binary framing defined by `harbor/agent.h`.
+The request/reply travels only on
 the private Unix socket, checks peer UID, and carries a random token. The kernel peer PID must have the active ssh-add
 process or signing daemon as its parent, bound to that token role. Another
 same-user process cannot redeem a copied token. Imports and signing confirmation
@@ -40,3 +42,19 @@ confirmation, the actual Harbor askpass executable and an encrypted synthetic
 OpenSSH key, plus broker permissions, cancellation, role separation, device-local
 preferences, fingerprint parsing and competing-owner exclusion. System Touch ID
 and native authorization sheets still require desktop interaction.
+
+Linux uses the same device-local choices and OpenSSH backend. The keychain menu
+opens its selection/settings dialog. GTK signing confirmation is explicit per
+request; there is no Touch ID dependency. Linux currently exports only personal
+software keys, excluding FIDO2, attached user certificates and team virtual IDs.
+The broker verifies SO_PEERCRED plus the askpass parent PID. A headless supervisor owns the signing daemon and watches a pipe held only by
+Harbor. Pipe EOF stops and reaps the daemon even when OpenSSH is setgid (which
+clears Linux PR_SET_PDEATHSIG during exec). Import commands also use
+PR_SET_PDEATHSIG. Stop/key deletion cancels pending work
+before asynchronously rebuilding any remaining selection. Tombstones are rejected.
+
+The agent reuses `/usr/bin/ssh-agent` and `/usr/bin/ssh-add` installed by the
+operating system, imposing no additional bundled glibc baseline. This does not
+make the GTK application static. See `docs/dev/linux-compatibility.md`. Linux
+regressions cover real signatures, confirmation, encrypted import, token roles,
+competing ownership, cancellation and actual Vault selection/revocation.

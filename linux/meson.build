@@ -1,5 +1,5 @@
 gtk4_dep = dependency('gtk4', version: '>=4.10')
-adw_dep = dependency('libadwaita-1')
+adw_dep = dependency('libadwaita-1', version: '>=1.5')
 secret_dep = dependency('libsecret-1')
 m_dep = cc.find_library('m', required: true)
 soup_dep = dependency('libsoup-3.0')
@@ -12,8 +12,7 @@ hb_res = gnome.compile_resources('hb-resources',
     source_dir: 'data',
     c_name: 'hb_resources')
 
-harbor_exe = executable('harbor',
-    'src/main.c',
+hb_ui_sources = files(
     'src/hb-application.c',
     'src/hb-window.c',
     'src/hb-icons.c',
@@ -38,6 +37,8 @@ harbor_exe = executable('harbor',
     'src/hb-ssh-page.c',
     'src/hb-desktop-page.c',
     'src/hb-conn.c',
+    'src/hb-agent-backend.c',
+    'src/hb-ssh-agent.c',
     'src/hb-connect-view.c',
     'src/hb-fs.c',
     'src/hb-sftp-view.c',
@@ -58,14 +59,20 @@ harbor_exe = executable('harbor',
     'src/hb-forward-mgr.c',
     'src/hb-forward-form.c',
     'src/hb-forward-view.c',
-    hb_res,
+)
+hb_ui_args = [
+    '-DGETTEXT_PACKAGE="harbor"',
+    '-DHB_LOCALEDIR="' + hb_localedir + '"',
+]
+hb_ui_deps = [gtk4_dep, adw_dep, secret_dep, soup_dep, jsonglib_dep, m_dep, harbor_core_dep]
+hb_ui = static_library('harbor-ui', hb_ui_sources, hb_res,
     include_directories: 'src',
-    c_args: [
-        '-DGETTEXT_PACKAGE="harbor"',
-        '-DHB_LOCALEDIR="' + hb_localedir + '"',
-    ],
-    dependencies: [gtk4_dep, adw_dep, secret_dep, soup_dep,
-                   jsonglib_dep, m_dep, harbor_core_dep],
+    c_args: hb_ui_args, dependencies: hb_ui_deps)
+harbor_exe = executable('harbor', 'src/main.c',
+    link_whole: hb_ui,
+    include_directories: 'src',
+    c_args: hb_ui_args,
+    dependencies: hb_ui_deps,
     install: true,
 )
 
@@ -76,3 +83,18 @@ install_data('data/dev.harbor.Harbor.metainfo.xml',
 
 install_subdir('data/icons/hicolor',
     install_dir: get_option('datadir') / 'icons')
+
+if get_option('tests')
+    test_linux_agent = executable('test_linux_agent','tests/test_agent_backend.c','src/hb-agent-backend.c',
+        include_directories:include_directories('src'),
+        c_args:'-DAGENT_KEY_FIXTURE="' + meson.project_source_root() / 'core/tests/data/agent/encrypted-ed25519' + '"',
+        dependencies:[harbor_core_dep,dependency('gio-2.0')])
+    test('linux-agent-backend',test_linux_agent,args:[harbor_agent_askpass],timeout:60)
+endif
+
+if get_option('tests')
+    test_agent_service = executable('test_linux_agent_service', 'tests/test_agent_service.c',
+        link_whole: hb_ui, include_directories: 'src', c_args: hb_ui_args, dependencies: hb_ui_deps)
+    # Requires an isolated D-Bus session and display: dbus-run-session -- xvfb-run ...
+    test('linux-agent-service',test_agent_service,timeout:60,env:['GTK_A11Y=none'])
+endif

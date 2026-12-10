@@ -21,3 +21,7 @@ if get_option('tests') and not meson.is_cross_build()
         dependencies: harbor_core_dep)
     test('persistent-client', persistent_client_test, depends: harbor_session_host, timeout: 45)
 endif
+
+# Headless helper: no Core/dependency graph or GUI initialization at execution.
+harbor_agent_askpass = executable('harbor-agent-askpass','agent_askpass.c','../core/src/agent_askpass.c',
+    include_directories:core_inc,install:false)

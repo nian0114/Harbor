@@ -20,6 +20,7 @@
 #include "hb-login.h"
 #include "hb-palette.h"
 #include "hb-host-form.h"
+#include "hb-ssh-agent.h"
 #include "hb-shortcuts.h"
 #include "hb-settings-view.h"
 #ifndef NDEBUG
@@ -1211,6 +1212,7 @@ static void hb_application_startup(GApplication *app)
     hb_store_default();          /* vault 打开 + 首次播种 */
     apply_language_setting();    /* 必须在首个 UI 字符串渲染之前 */
     hb_notify_default();
+    hb_ssh_agent_start_configured();
 
     /* FR-10：启动时按 log_retention_days（默认 90；<=0 = 永久）清理日志 */
     {
@@ -1570,10 +1572,16 @@ static void hb_application_activate(GApplication *app)
         g_timeout_add(hb_opt_screenshot_delay, take_shot, win);
 }
 
+static void hb_application_shutdown(GApplication *application)
+{
+    hb_ssh_agent_shutdown();
+    G_APPLICATION_CLASS(hb_application_parent_class)->shutdown(application);
+}
 static void hb_application_class_init(HbApplicationClass *klass)
 {
     GApplicationClass *ac = G_APPLICATION_CLASS(klass);
     ac->startup = hb_application_startup;
+    ac->shutdown = hb_application_shutdown;
     ac->activate = hb_application_activate;
 }
 
