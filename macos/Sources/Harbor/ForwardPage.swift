@@ -220,21 +220,21 @@ final class ForwardPage: NSView {
         switch st.state {
         case .listening:
             r.pill.setText(L("监听中"), kind: .on)
-            r.view.toolTip = st.message
+            r.pill.toolTip = st.message
         case .connecting:
             r.pill.setText(L("连接中…"), kind: .run)
-            r.view.toolTip = nil
+            r.pill.toolTip = nil
         case .reconnecting:
             r.pill.setText(L("断开 · %ds 后重连").fmt(st.retryInS),
                            kind: .wait)
-            r.view.toolTip = st.message ?? L("连接断开，自动重连中")
+            r.pill.toolTip = st.message ?? L("连接断开，自动重连中")
             ensureTick()
         case .failed:
             r.pill.setText(L("失败"), kind: .err)
-            r.view.toolTip = st.message ?? L("启动失败")
+            r.pill.toolTip = st.message ?? L("启动失败")
         case .stopped:
             r.pill.setText(L("已停止"), kind: .off)
-            r.view.toolTip = st.message
+            r.pill.toolTip = st.message
         }
         r.swHold = true
         r.sw.isOn = st.running
