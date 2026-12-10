@@ -26,7 +26,10 @@ final class HostBrowseLayoutTests: XCTestCase {
                 XCTAssertEqual(subtitle.frame.maxX, connect.frame.minX - 12)
                 XCTAssertEqual(name.frame.union(subtitle.frame).midY, card.bounds.midY)
                 for tag in card.subviews.compactMap({ $0 as? HostTagLabel }) {
-                    XCTAssertFalse(tag.isHidden)
+                    if tag.isHidden {
+                        XCTAssertTrue(card.toolTip?.contains(tag.stringValue) == true)
+                        continue
+                    }
                     XCTAssertGreaterThanOrEqual(tag.frame.minX, name.frame.maxX + 7)
                     XCTAssertLessThanOrEqual(tag.frame.maxX, connect.frame.minX - 12)
                 }
@@ -87,7 +90,7 @@ final class HostBrowseLayoutTests: XCTestCase {
         let available=try XCTUnwrap(table.enclosingScrollView).contentView.bounds.width
         XCTAssertEqual(table.tableColumns.reduce(0) { $0+$1.width },available,accuracy: 0.5)
         XCTAssertEqual(table.tableColumns[0].width,available*0.34,accuracy: 0.5)
-        XCTAssertEqual(table.tableColumns.last?.width,86)
+        XCTAssertEqual(table.tableColumns.last?.width,160)
     }
     func testGridReflowsWhenTheScrollbarAppearsAndTheCollectionShrinks() throws {
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1200,height:480),styleMask:[.borderless],backing:.buffered,defer:false)

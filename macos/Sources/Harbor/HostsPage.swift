@@ -1856,7 +1856,6 @@ final class HostCard: ScopedToolTipView {
         for text in ([h.group].filter { !$0.isEmpty } + h.tags) {
             let tag = hbTagLabel(text); addSubview(tag); tags.append(tag)
         }
-        toolTip = ([L("单击查看详情 · 双击连接")] + [h.group].filter { !$0.isEmpty } + h.tags).joined(separator:" · ")
         if !h.via.isEmpty || h.tunnel == "ssh" {
             let tg = hbTagLabel(L("SSH 隧道"), green: true)
             addSubview(tg); tags.append(tg)
@@ -1865,6 +1864,7 @@ final class HostCard: ScopedToolTipView {
             let tg = hbTagLabel(L("本地"))
             addSubview(tg); tags.append(tg)
         }
+        toolTip = ([L("单击查看详情 · 双击连接")] + tags.map(\.stringValue)).joined(separator:" · ")
         layoutCard()
     }
 }
