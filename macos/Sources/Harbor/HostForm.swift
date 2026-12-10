@@ -26,11 +26,14 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private let authP = NSPopUpButton()
     private var authMode = "ask"
     private var selectedKeyID = "", keyChoiceInitialized = false
+    private var keySourceIsFile = false
+    private let keySourceP = NSPopUpButton()
+    private let certificateFileF = NSTextField()
     private var authValues:[String] { isDesktop ? ["ask","password","auto"] : ["ask","key","cert","password","auto","agent","none"] }
     private func authSelector() -> NSView {
         if !authValues.contains(authMode) { authMode = "ask" }
         authP.removeAllItems()
-        let titles:[String:String] = ["ask":L("每次连接时输入（不保存）"),"key":L("SSH 密钥认证（从密钥库选择）"),"cert":L("SSH 证书认证"),"password":L("保存密码（加密同步）"),"auto":L("自动（兼容现有配置）"),"agent":L("Agent"),"none":L("无")]
+        let titles:[String:String] = ["ask":L("每次连接时输入（不保存）"),"key":L("SSH 密钥认证"),"cert":L("SSH 用户证书认证"),"password":L("保存密码（加密同步）"),"auto":L("自动（Agent / 本机密钥 / 密码）"),"agent":"SSH Agent","none":L("无认证")]
         authP.addItems(withTitles:authValues.map { titles[$0]! })
         authP.selectItem(at:authValues.firstIndex(of:authMode) ?? 0)
         authP.target = self; authP.action = #selector(authChanged); authP.setAccessibilityIdentifier("hf-auth")
@@ -423,15 +426,39 @@ final class HostForm: NSView, NSTextFieldDelegate {
                      (L("密码（可选）"), styleInput(pwF, placeholder: L("留空则连接时输入")), 1, nil))
             buildCredentialPicker()
         }
-        if authMode != "password", authMode != "key", authMode != "cert", authMode != "auto" {
-            field(L("认证方式"), selector); return
+        if authMode != "password" { field(L("认证方式"), selector) }
+        if authMode == "agent" {
+            authHelp(L("只使用 SSH_AUTH_SOCK 指向的 Agent 中已加载的身份，不会自动读取密钥库或本机私钥文件。")); return
         }
+        if authMode == "none" { authHelp(L("不提供密码或密钥；只有服务器明确允许无认证时才能连接。")); return }
         guard ["key","cert","auto"].contains(authMode) else { return }
+        if authMode == "auto" {
+            authHelp(L("依次尝试 Agent、指定的本机私钥、默认 ~/.ssh/id_*，最后尝试已保存密码或询问密码；不会自动尝试密钥库中的所有密钥。"))
+            buildIdentityFile()
+            if !certificateFileF.stringValue.isEmpty { buildCertificateFile() }
+            return
+        }
+        keySourceP.removeAllItems(); keySourceP.addItems(withTitles:[L("密钥库"),L("本机私钥文件")])
+        keySourceP.selectItem(at:keySourceIsFile ? 1 : 0)
+        keySourceP.setAccessibilityIdentifier("hf-key-source")
+        keySourceP.target=self; keySourceP.action=#selector(keySourceChanged)
+        field(L("密钥来源"),styleSelect(keySourceP))
+        if authMode == "cert" {
+            authHelp(L("需要 CA 签发的 SSH 用户证书和与之匹配的私钥。仅把普通公钥加入 authorized_keys 时，请使用 SSH 密钥认证。"))
+        }
+        if keySourceIsFile {
+            buildIdentityFile()
+            if authMode == "cert" { buildCertificateFile() }
+            return
+        }
         reloadKeys()
         keyP.setAccessibilityIdentifier("hf-key")
         keyP.target = self; keyP.action = #selector(keySelected)
         let keyBox = styleSelect(keyP)
-        fieldRow((L("认证方式"), selector, 1, nil), (L("选择 SSH 密钥"), keyBox, 1, "key"))
+        field(authMode == "cert" ? L("选择带用户证书的密钥") : L("选择 SSH 密钥"),keyBox,errKey:"key")
+        if authMode == "cert" {
+            authHelp(L("先在密钥库导入匹配的私钥，再通过“证书”导入 CA 签发的用户证书。生成普通密钥不会自动获得用户证书。")); return
+        }
         let gen = HBtn(L("生成"), style: .gray, sm: true)
         gen.target = self; gen.action = #selector(genKeyInline)
         gen.setAccessibilityIdentifier("hf-keygen")
@@ -442,15 +469,44 @@ final class HostForm: NSView, NSTextFieldDelegate {
         imp.frame = NSRect(x: gen.frame.maxX+9, y: y, width: max(60, imp.paddedContentSize.width), height: imp.paddedContentSize.height)
         content.addSubview(gen); content.addSubview(imp)
         y += max(gen.frame.height, imp.frame.height)+ModalLayout.bodySpacing
+        authHelp(L("生成或导入的私钥会保存到密钥库，不会自动安装到服务器。请将对应公钥加入目标账号的 authorized_keys。"))
+    }
+    private func authHelp(_ text:String) {
+        let label=vWrappedLabel(text,font:.systemFont(ofSize:11.5),token:"text3")
+        label.setAccessibilityIdentifier("hf-auth-help")
+        let width=contentW-pad*2
+        label.preferredMaxLayoutWidth=width
+        field("",label,h:ceil(label.intrinsicContentSize.height))
+    }
+    private func buildIdentityFile() {
+        let w = contentW-pad*2
         idFileF.setAccessibilityIdentifier("hf-idfile")
-        let idLabel = makeLabel(L("密钥文件"))
+        let idLabel = makeLabel(L("本机私钥文件"))
         y += layoutFormLabel(idLabel, x: pad, y: y, width: w) + 5
         content.addSubview(idLabel)
         let idBox = styleInput(idFileF, placeholder: "~/.ssh/id_ed25519")
         let fb = HBtn(L("选择…"), style: .gray, sm: true)
         fb.target = self; fb.action = #selector(chooseFile)
         fb.setAccessibilityIdentifier("hf-idfile-choose")
-        y += placeInput(idBox, height: 36, actions: [(fb, 74)]) + 12
+        y += placeInput(idBox, height: 36, actions: [(fb, 74)])
+        if authMode != "auto" {
+            let error=NSTextField(labelWithString:"")
+            error.hbText="red";error.font = .systemFont(ofSize:10.5)
+            error.isHidden = !errShown.contains("key")
+            error.frame=NSRect(x:pad,y:y+2,width:w,height:14)
+            content.addSubview(error);errFor["key"]=error
+            if !error.isHidden { y += 16 }
+        }
+        y += 12
+    }
+    private func buildCertificateFile() {
+        certificateFileF.setAccessibilityIdentifier("hf-certfile")
+        certificateFileF.delegate=self
+        field(L("SSH 用户证书文件"),styleInput(certificateFileF,placeholder:"~/.ssh/id_ed25519-cert.pub"),errKey:"cert")
+    }
+    @objc private func keySourceChanged() {
+        keySourceIsFile = keySourceP.indexOfSelectedItem == 1
+        rebuild();validate()
     }
 
     private func buildNetworkSection() {
@@ -790,21 +846,21 @@ final class HostForm: NSView, NSTextFieldDelegate {
     private func reloadKeys() {
         let objects = Vault.shared.list("key")
         defer { objects.forEach { hb_obj_free($0) } }
+        let eligible = objects.filter { authMode != "cert" || CertificateStorage.isUsable($0) }
         if !keyChoiceInitialized,["key","cert"].contains(authMode) {
-            selectedKeyID = objects.first.map { hb_obj_id($0).str } ?? ""
+            selectedKeyID = eligible.first.map { hb_obj_id($0).str } ?? ""
             keyChoiceInitialized = true
         }
         keyP.removeAllItems(); keyIds = [""]
-        keyP.addItem(withTitle:objects.isEmpty ? L("暂无可用密钥，请先导入或生成") : L("请选择一个密钥"))
-        for object in objects {
-            if authMode == "cert",!CertificateStorage.isUsable(object) { continue }
+        keyP.addItem(withTitle:eligible.isEmpty ? (authMode == "cert" ? L("暂无有效用户证书，请先在密钥库导入") : L("暂无可用密钥，请先导入或生成")) : L("请选择一个密钥"))
+        for object in eligible {
             let name = hb_obj_get_str(object,"name").str, type = KeyStorage.kind(of: object)
             let id = hb_obj_id(object).str
             keyP.addItem(withTitle:(name.isEmpty ? id : name)+" · "+type+(hb_obj_get_bool(object,"confirm",false) ? " · "+L("每次使用需确认") : ""))
             keyIds.append(id)
         }
         keyP.selectItem(at:keyIds.firstIndex(of:selectedKeyID) ?? 0)
-        keyP.isEnabled = !objects.isEmpty
+        keyP.isEnabled = !eligible.isEmpty
     }
     @objc private func keySelected() {
         selectedKeyID = keyIds[safe:keyP.indexOfSelectedItem] ?? ""; keyChoiceInitialized = true; validate()
@@ -935,6 +991,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
         op.showsHiddenFiles = true
         if op.runModal() == .OK, let u = op.url {
             idFileF.stringValue = u.path
+            validate()
         }
     }
     @objc private func genKeyInline() {
@@ -1020,7 +1077,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             } else { errs["cred"] = L("请选择一个可用的密码凭据") }
         }
         if !isLocal,!user.isEmpty,!HostCredentialPolicy.validUsername(user) { errs["user"] = L("用户名不能包含空格或控制字符") }
-        if !isLocal,!isDesktop,["key","cert"].contains(authMode) {
+        if !isLocal,!isDesktop,["key","cert"].contains(authMode), !keySourceIsFile {
             let key = keyIds[safe:keyP.indexOfSelectedItem] ?? ""
             if key.isEmpty,!selectedKeyID.isEmpty { errs["key"] = L("请选择一个密钥") }
             if !key.isEmpty {
@@ -1030,7 +1087,13 @@ final class HostForm: NSView, NSTextFieldDelegate {
                     hb_obj_free(object)
                 } else { errs["key"] = L("请选择一个密钥") }
             }
-            if key.isEmpty && idFileF.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { errs["key"] = L("请选择一个密钥") }
+            if key.isEmpty { errs["key"] = L("请选择一个密钥") }
+        }
+        if !isLocal,!isDesktop,["key","cert"].contains(authMode), keySourceIsFile {
+            if idFileF.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { errs["key"] = L("请选择本机私钥文件") }
+            if authMode == "cert", certificateFileF.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                errs["cert"] = L("请选择 SSH 用户证书文件")
+            }
         }
         if !isLocal, !isDesktop, !keepF.stringValue.isEmpty,
            (Int(keepF.stringValue) ?? -1) < 0 {
@@ -1062,6 +1125,8 @@ final class HostForm: NSView, NSTextFieldDelegate {
         sessionMode = h.sessionMode
         authMode = h.auth.isEmpty ? "auto" : h.auth
         selectedKeyID = h.keyId; keyChoiceInitialized = true
+        keySourceIsFile = h.keyId.isEmpty && !h.identityFile.isEmpty
+        certificateFileF.stringValue = h.certificateFile
         selectedCredentialID = h.credentialId
         remoteEditor.fill(h.remote,vnc:h.proto == "vnc")
         rebuild()
@@ -1119,11 +1184,10 @@ final class HostForm: NSView, NSTextFieldDelegate {
         }
         h.auth = authMode
         h.credentialId = ["password","auto"].contains(authMode) ? selectedCredentialID : ""
-        if authMode != "cert" { h.certificateFile="" }
-        h.keyId = keyIds.indices.contains(keyP.indexOfSelectedItem)
+        h.certificateFile = (authMode == "cert" && keySourceIsFile) || authMode == "auto" ? certificateFileF.stringValue : ""
+        h.keyId = ["key","cert"].contains(authMode) && !keySourceIsFile && keyIds.indices.contains(keyP.indexOfSelectedItem)
             ? keyIds[keyP.indexOfSelectedItem] : ""
-        h.identityFile = ["auto","key","cert"].contains(authMode) ? idFileF.stringValue : ""
-        if !["auto","key","cert"].contains(authMode) { h.keyId = "" }
+        h.identityFile = authMode == "auto" || (["key","cert"].contains(authMode) && keySourceIsFile) ? idFileF.stringValue : ""
         h.jumps = jumpIds
         h.snippetId = snippetP.selectedItem?.representedObject as? String ?? ""
         h.keepalive = Int(keepF.stringValue) ?? -1

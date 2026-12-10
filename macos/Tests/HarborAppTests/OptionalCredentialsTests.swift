@@ -73,11 +73,52 @@ final class OptionalCredentialsTests:XCTestCase {
         _ = try key("Unrelated vault key")
         var value = try host(auth:"key",user:"deploy"); value.identityFile = "/isolated/existing-key"
         let form = HostForm(frame:NSRect(x:0,y:0,width:520,height:640)); form.fill(value)
-        let picker = try control("hf-key",form,as:NSPopUpButton.self)
-        XCTAssertEqual(picker.indexOfSelectedItem,0)
+        XCTAssertEqual(try control("hf-key-source",form,as:NSPopUpButton.self).indexOfSelectedItem,1)
+        XCTAssertFalse(all(form).contains { $0.accessibilityIdentifier() == "hf-key" })
+        XCTAssertEqual(try control("hf-idfile",form,as:NSTextField.self).stringValue,value.identityFile)
         var saved:HostRec?; form.onSave = { record,_ in saved = record }
         try control("hf-save",form,as:NSButton.self).performClick(nil)
         XCTAssertEqual(saved?.keyId,""); XCTAssertEqual(saved?.identityFile,value.identityFile)
+    }
+    func testKeySourcesAreExclusiveAndOnlyTheVisibleSourceIsSaved() throws {
+        let keyID = try key("Explicit identity")
+        var value = try host(auth:"key",user:"root"); value.keyId=keyID; value.identityFile="/ignored/legacy-key"
+        let form=HostForm(frame:NSRect(x:0,y:0,width:520,height:640));form.fill(value)
+        XCTAssertFalse(all(form).contains { $0.accessibilityIdentifier() == "hf-idfile" })
+        var saved:HostRec?;form.onSave={ saved=$0; XCTAssertNil($1) }
+        try control("hf-save",form,as:NSButton.self).performClick(nil)
+        XCTAssertEqual(saved?.keyId,keyID);XCTAssertEqual(saved?.identityFile,"")
+        let source=try control("hf-key-source",form,as:NSPopUpButton.self)
+        source.selectItem(at:1);source.sendAction(source.action,to:source.target)
+        XCTAssertFalse(all(form).contains { $0.accessibilityIdentifier() == "hf-key" })
+        XCTAssertFalse(all(form).contains { $0.accessibilityIdentifier() == "hf-keygen" })
+        try control("hf-save",form,as:NSButton.self).performClick(nil)
+        XCTAssertEqual(saved?.keyId,"");XCTAssertEqual(saved?.identityFile,"/ignored/legacy-key")
+        source.selectItem(at:0);source.sendAction(source.action,to:source.target)
+        XCTAssertTrue(try control("hf-key",form,as:NSPopUpButton.self).titleOfSelectedItem?.contains("Explicit identity") == true)
+    }
+    func testCertificateModeExplainsThePrivateKeyAndRequiresACertificateFileForFileSource() throws {
+        _ = try key("Ordinary key without a certificate")
+        var value=try host(auth:"cert",user:"root")
+        let form=HostForm(frame:NSRect(x:0,y:0,width:520,height:640));form.fill(value)
+        XCTAssertFalse(all(form).contains { $0.accessibilityIdentifier() == "hf-keygen" || $0.accessibilityIdentifier() == "hf-keyimport" })
+        XCTAssertFalse(try control("hf-save",form,as:NSButton.self).isEnabled)
+        value.identityFile="/isolated/private-key";form.fill(value)
+        XCTAssertFalse(try control("hf-save",form,as:NSButton.self).isEnabled)
+        let certificate=try control("hf-certfile",form,as:NSTextField.self)
+        certificate.stringValue="/isolated/user-cert.pub"
+        form.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:certificate))
+        var saved:HostRec?;form.onSave={ saved=$0; XCTAssertNil($1) }
+        try control("hf-save",form,as:NSButton.self).performClick(nil)
+        XCTAssertEqual(saved?.auth,"cert");XCTAssertEqual(saved?.keyId,"")
+        XCTAssertEqual(saved?.identityFile,value.identityFile);XCTAssertEqual(saved?.certificateFile,certificate.stringValue)
+    }
+    func testAutomaticAndAgentModesDoNotPresentAnUnusedVaultKeyPicker() throws {
+        for mode in ["auto","agent","none"] {
+            let form=HostForm(frame:NSRect(x:0,y:0,width:520,height:640));form.fill(try host(auth:mode,user:"root"))
+            XCTAssertFalse(all(form).contains { $0.accessibilityIdentifier() == "hf-key" || $0.accessibilityIdentifier() == "hf-keygen" })
+            XCTAssertEqual(all(form).contains { $0.accessibilityIdentifier() == "hf-idfile" },mode == "auto")
+        }
     }
     func testSftpPickerDoesNotInventALocalAccountForAnOptionalRemoteUsername() throws {
         let value = try host()
