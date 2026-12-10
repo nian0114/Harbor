@@ -10,7 +10,7 @@ final class WatchDefaultsTests: XCTestCase {
         let leaf = TermTab(title: "fixture", view: NSView()); leaf.watchOn = true
         let tab = WsTab(leaf: leaf, metadataVisibility: { true })
         let label = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "terminal-status-watch" })
-        for (signals, expected): (UInt32, String) in [(8, L("空闲兜底")), (3, "EOF + OSC133"), (16, L("终端通知")), (0, L("无启用信号"))] {
+        for (signals, expected): (UInt32, String) in [(8, L("空闲兜底")), (3, "EOF + OSC133"), (16, L("终端通知")), (32, L("等待人工处理")), (0, L("无启用信号"))] {
             leaf.watchSignals = signals; leaf.onChange?()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
             XCTAssertEqual(label.stringValue, String(format: L("监控: %@"), expected))

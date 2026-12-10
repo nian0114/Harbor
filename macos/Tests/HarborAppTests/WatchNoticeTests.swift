@@ -36,7 +36,7 @@ final class WatchNoticeTests: XCTestCase {
         }
     }
     func testHostOnlyRedactsCommandRuleTitleAndOutputForEverySignal() {
-        for signal in [HB_WATCH_SIG_EOF, HB_WATCH_SIG_OSC133, HB_WATCH_SIG_RULES, HB_WATCH_SIG_IDLE, HB_WATCH_SIG_TERMNOTIFY] {
+        for signal in [HB_WATCH_SIG_EOF, HB_WATCH_SIG_OSC133, HB_WATCH_SIG_RULES, HB_WATCH_SIG_IDLE, HB_WATCH_SIG_TERMNOTIFY, HB_WATCH_SIG_INPUT] {
             var h = hit(signal, code: 1, command: "PRIVATE_COMMAND", rule: "PRIVATE_RULE")
             h.title = strdup("PRIVATE_TITLE"); h.line = strdup("PRIVATE_OUTPUT")
             defer { hb_watch_hit_clear(&h) }

@@ -140,8 +140,9 @@ enum WatchCtl {
     static let SIG_RULES: UInt32 = 4
     static let SIG_IDLE: UInt32 = 8
     static let SIG_TERMNOTIFY: UInt32 = 16
+    static let SIG_INPUT: UInt32 = 32
     static let defaultSignals: UInt32 =
-        SIG_EOF | SIG_OSC133 | SIG_RULES | SIG_TERMNOTIFY
+        SIG_EOF | SIG_OSC133 | SIG_RULES | SIG_TERMNOTIFY | SIG_INPUT
 
     /// signals 默认值：引擎默认 + settings.watch_idle → 加 IDLE 位。
     static func leafSignals() -> UInt32 {
@@ -163,7 +164,8 @@ enum WatchCtl {
     static func signalDescription(on: Bool, signals: UInt32) -> String {
         guard on else { return L("关") }
         let names: [(UInt32, String)] = [(SIG_EOF, "EOF"), (SIG_OSC133, "OSC133"),
-            (SIG_RULES, L("输出规则")), (SIG_IDLE, L("空闲兜底")), (SIG_TERMNOTIFY, L("终端通知"))]
+            (SIG_RULES, L("输出规则")), (SIG_IDLE, L("空闲兜底")), (SIG_TERMNOTIFY, L("终端通知")),
+            (SIG_INPUT, L("等待人工处理"))]
         let enabled = names.filter { signals & $0.0 != 0 }.map { $0.1 }
         return enabled.isEmpty ? L("无启用信号") : enabled.joined(separator: " + ")
     }

@@ -87,8 +87,8 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         let modal = HModal(title: L("会话监控 · ") + host, icon: "eye", iconSize: 13)
         self.modal = modal
         modal.permitsDismissal = { [weak modal] _ in modal?.window?.attachedSheet == nil }
-        modal.addBody(toggle(L("启用完成监控"),
-            L("命中完成信号 → 标签页角标 + 通知中心 + 系统通知"),
+        modal.addBody(toggle(L("启用会话监控"),
+            L("完成或等待人工处理 → 标签页角标 + 通知中心 + 系统通知"),
             on: leaf.watchOn, id: "watch-enabled", primary: true) { [weak self, weak leaf] on in
                 leaf?.watchOn = on; leaf?.applyWatch(); self?.refreshEye()
             })
@@ -101,6 +101,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
         let rows: [(UInt32, String, String)] = [
             (WatchCtl.SIG_EOF, L("会话/进程结束（EOF）"), L("最强信号")),
             (WatchCtl.SIG_RULES, L("AI CLI 输出预设"), L("Claude Code / Codex / aider / 编译 / pytest / 下载等")),
+            (WatchCtl.SIG_INPUT, L("等待人工处理"), L("Codex 请求批准操作或等待回答问题时提醒")),
             (WatchCtl.SIG_OSC133, L("OSC 133 shell 集成"), L("含退出码，可区分成败")),
             (WatchCtl.SIG_IDLE, L("空闲启发式"), L("达到配置的持续输出和静默时长后提醒，置信度低")),
             (WatchCtl.SIG_TERMNOTIFY, L("终端通知（BEL · OSC 9/777）"), L("应用主动请求的通知")),
@@ -115,7 +116,7 @@ final class WatchDialog: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
             signals.addArrangedSubview(row); row.translatesAutoresizingMaskIntoConstraints = false
             row.widthAnchor.constraint(equalTo: signals.widthAnchor).isActive = true
         }
-        modal.addBody(modalSectionLabel(L("完成信号（任一命中即提醒）")))
+        modal.addBody(modalSectionLabel(L("提醒信号（任一命中即提醒）")))
         modal.addBody(signals)
         let advanced = ModalAdvancedSection(L("高级 · 自定义正则规则"), id: "watch-advanced")
         modal.addBody(advanced)
@@ -299,9 +300,10 @@ final class WatchTester: NSObject {
         var hit = hb_watch_hit()
         if hb_watch_test_text(cfg, textV.string, &hit) {
             defer { hb_watch_hit_clear(&hit) }
+            let waiting = hit.signal == HB_WATCH_SIG_INPUT
             result.stringValue = String(format: L("命中：%@ (%@) — %@"),
-                hit.rule?.str ?? "?", hit.ok ? "ok" : "err", hit.line?.str ?? "")
-            result.hbText = hit.ok ? "green" : "red"
+                hit.rule?.str ?? "?", waiting ? L("等待人工处理") : hit.ok ? "ok" : "err", hit.line?.str ?? "")
+            result.hbText = waiting ? "amber" : hit.ok ? "green" : "red"
         } else { result.stringValue = L("未命中"); result.hbText = "text2" }
         result.isHidden = false
         (modal?.window as? ModalWindow)?.refit()

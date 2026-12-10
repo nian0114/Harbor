@@ -72,7 +72,7 @@ final class WatchDialogStateTests: XCTestCase {
         let defaultSSH = WatchSettings.bool_("watch_default_ssh", true)
         let defaultLocal = WatchSettings.bool_("watch_default_local", false)
         let (parent, leaf, modal) = try open(); defer { close(parent, modal) }
-        for bit: UInt32 in [1, 2, 4, 8, 16] {
+        for bit: UInt32 in [1, 2, 4, 8, 16, 32] {
             let toggle = try control("watch-signal-\(bit)", in: modal, as: VSwitch.self)
             let before = leaf.watchSignals
             XCTAssertTrue(toggle.accessibilityPerformPress())

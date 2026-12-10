@@ -246,6 +246,7 @@ static const char *sig_name(hb_watch_sig s)
     case HB_WATCH_SIG_RULES:      return "rule";
     case HB_WATCH_SIG_IDLE:       return "idle";
     case HB_WATCH_SIG_TERMNOTIFY: return "termnotify";
+    case HB_WATCH_SIG_INPUT:      return "input";
     }
     return "?";
 }
@@ -511,6 +512,189 @@ static void test_units(void)
 }
 
 /* ---------------------------------------------------------- rule tester */
+
+/* Codex rust-v0.163.0 approval_overlay.rs and request_user_input UI labels.
+ * These are blocked interaction dialogs, not completed turns. */
+static const char *input_approval =
+    "Would you like to run the following command?\r\n"
+    "$ ninja -C build\r\n"
+    "\033[36m› 1. Yes, proceed (y)\033[0m\r\n"
+    "  2. No, and tell Codex what to do differently (esc)\r\n"
+    "Press enter to confirm or esc to cancel";
+
+static void test_codex_input(void)
+{
+    static const char *const dialogs[] = {
+        "Would you like to run the following command?\n$ ninja -C build\n› 1. Yes, proceed (y)\nPress enter to confirm or esc to cancel\n",
+        "Would you like to make the following edits?\n+fixture\n1. Yes, proceed\nPress enter to confirm or esc to cancel\n",
+        "Would you like to grant these permissions?\n1. Yes, grant these permissions for this turn\nPress enter to confirm or esc to cancel\n",
+        "Do you want to approve network access to \"example.test\"?\n› 1. Yes, just this once\nPress enter to confirm or esc to cancel\n",
+        "Would you like to send input to terminal 123?\n› 1. Yes, proceed\nPress enter to confirm or esc to cancel\n",
+        "fixture-server needs your approval.\n1. Yes, provide the requested info\nPress enter to confirm or esc to cancel\n",
+        "Question 1/1 (1 unanswered)\nWhich path should I use?\n› 1. Recommended\nenter to submit answer • tab to add notes • esc to interrupt\n",
+        "Question 2/2\nPlease enter the value\nctrl+enter to submit all • esc to interrupt\n",
+        "Question 1/1 (1 unanswered) · auto-resolves in 2m 30s\nWhich path should I use?\nenter to submit answer\n",
+    };
+    hb_watch_cfg cfg;hb_watch_hit h;int64_t next;
+    hb_watch_cfg_defaults(&cfg);
+    CHECK(cfg.signals & HB_WATCH_SIG_INPUT);
+    for (size_t i = 0; i < sizeof dialogs/sizeof dialogs[0]; i++) {
+        for (int alt = 0; alt < 2; alt++) for (int chunked = 0; chunked < 2; chunked++) {
+            hb_watch *w = hb_watch_new(&cfg);
+            hb_watch_input(w, 0);
+            if (alt) hb_watch_feed(w, "\033[?1049h", 8, 10);
+            if (chunked) {
+                for (size_t j = 0; dialogs[i][j]; j++) hb_watch_feed(w, dialogs[i]+j, 1, 100);
+            } else hb_watch_feed(w, dialogs[i], strlen(dialogs[i]), 100);
+            memset(&h, 0, sizeof h);
+            CHECK(!hb_watch_poll(w, 399, &h, &next));
+            CHECK(next == 400); /* independent of the five-second task minimum */
+            CHECK(hb_watch_poll(w, 400, &h, NULL));
+            CHECK(h.signal == HB_WATCH_SIG_INPUT && !h.ok && h.exit_code == -1);
+            CHECK_EQ_STR(h.rule, i < 6 ? "Codex approval" : "Codex question");
+            CHECK(h.command == NULL);
+            hb_watch_hit_clear(&h);
+            hb_watch_input(w, 450); /* arrow/typing while the same dialog remains */
+            for (int redraw = 0; redraw < 5; redraw++) {
+                hb_watch_feed(w, dialogs[i], strlen(dialogs[i]), 500+redraw*100);
+                CHECK(!hb_watch_poll(w, 550+redraw*100, &h, NULL));
+            }
+            CHECK(!hb_watch_poll(w, 3000, &h, NULL));
+            const char *history = "─ Worked for 8s ─────\nPrevious answer\n";
+            hb_watch_feed(w, history, strlen(history), 10000);
+            hb_watch_feed(w, dialogs[i], strlen(dialogs[i]), 10000);
+            CHECK(!hb_watch_poll(w, 12000, &h, NULL)); /* resize repaint includes historical completion */
+            hb_watch_free(w);
+        }
+    }
+    /* Partial footer and no input since attachment. */
+    hb_watch *w = hb_watch_new(&cfg);
+    hb_watch_feed(w, input_approval, strlen(input_approval), 100);
+    CHECK(!hb_watch_poll(w, 400, &h, &next));CHECK(next == 700);
+    CHECK(hb_watch_poll(w, 700, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_INPUT);
+    hb_watch_hit_clear(&h);hb_watch_free(w);
+    /* Cursor-addressed repaint uses the same path. */
+    w = hb_watch_new(&cfg);
+    const char *addressed = "\033[4;1HWould you like to run the following command?"
+        "\033[5;1H$ make\033[6;1H› 1. Yes, proceed\033[7;1HPress enter to confirm or esc to cancel";
+    hb_watch_feed(w, addressed, strlen(addressed), 100);
+    CHECK(!hb_watch_poll(w, 400, &h, &next));CHECK(next == 700);
+    hb_watch_feed(w, "\033[?25h", 6, 650); /* idle TUI control repaint is not more work */
+    CHECK(hb_watch_poll(w, 700, &h, NULL));
+    CHECK(h.signal == HB_WATCH_SIG_INPUT && h.duration_ms == -1);
+    hb_watch_hit_clear(&h);hb_watch_free(w);
+
+    static const char *const negatives[] = {
+        "Would you like me to continue?\n",
+        "Would you like to run the following command?\nJust an explanation\n",
+        "Would you like to run the following command?\nPress enter to confirm or esc to cancel\n",
+        "1. Yes, proceed\nPress enter to confirm or esc to cancel\n",
+        "Question 1/1 (1 unanswered)\nStill streaming the explanation\n",
+        "Question 0/1\nenter to submit answer\n",
+        "Question 2/1\nenter to submit answer\n",
+        "I described Question 1/1 in the guide\nenter to submit answer\n",
+        "\033[?1049hvim file\ntop - processes\n› \n",
+    };
+    for (size_t i = 0; i < sizeof negatives/sizeof negatives[0]; i++) {
+        w = hb_watch_new(&cfg);hb_watch_input(w, 0);
+        hb_watch_feed(w, negatives[i], strlen(negatives[i]), 6000);
+        CHECK(!hb_watch_poll(w, 9000, &h, NULL));hb_watch_free(w);
+    }
+    /* An old heading cannot lend context to an unrelated later footer. */
+    w = hb_watch_new(&cfg);
+    const char *heading = "Would you like to run the following command?\n";
+    hb_watch_feed(w, heading, strlen(heading), 100);
+    for (int i = 0; i < 60; i++) hb_watch_feed(w, "unrelated output\n", 17, 200);
+    const char *footer = "1. Yes, proceed\nPress enter to confirm or esc to cancel\n";
+    hb_watch_feed(w, footer, strlen(footer), 300);
+    CHECK(!hb_watch_poll(w, 1000, &h, NULL));hb_watch_free(w);
+
+    /* Reply before delivery cancels the stale reminder; work/next dialog can
+     * notify again, and the eventual task result remains a separate event. */
+    w = hb_watch_new(&cfg);hb_watch_input(w, 0);
+    hb_watch_feed(w, dialogs[0], strlen(dialogs[0]), 100);
+    hb_watch_input(w, 200);CHECK(!hb_watch_poll(w, 1000, &h, NULL));
+    const char *working = "• Working (1s • esc to interrupt)\n";
+    hb_watch_feed(w, working, strlen(working), 1100);
+    hb_watch_feed(w, dialogs[0], strlen(dialogs[0]), 1200);
+    CHECK(hb_watch_poll(w, 1500, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_INPUT);hb_watch_hit_clear(&h);
+    hb_watch_input(w, 1600);
+    hb_watch_feed(w, working, strlen(working), 1700);
+    hb_watch_feed(w, dialogs[6], strlen(dialogs[6]), 1800);
+    CHECK(hb_watch_poll(w, 2100, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_INPUT);hb_watch_hit_clear(&h);
+    hb_watch_input(w, 2200);
+    hb_watch_feed(w, working, strlen(working), 2300);
+    const char *completed = "─ Worked for 8s ─────\nFinal answer\n";
+    hb_watch_feed(w, completed, strlen(completed), 9000);
+    CHECK(hb_watch_poll(w, 11000, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_RULES);hb_watch_hit_clear(&h);
+    hb_watch_free(w);
+
+    /* Quoted UI in an already completed AI answer is not a new dialog. */
+    w = hb_watch_new(&cfg);hb_watch_input(w, 0);
+    hb_watch_feed(w, completed, strlen(completed), 6000);
+    hb_watch_feed(w, dialogs[0], strlen(dialogs[0]), 6100);
+    CHECK(hb_watch_poll(w, 9000, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_RULES);hb_watch_hit_clear(&h);
+    CHECK(!hb_watch_poll(w, 10000, &h, NULL));hb_watch_free(w);
+
+    cfg.signals &= ~HB_WATCH_SIG_INPUT;
+    w = hb_watch_new(&cfg);hb_watch_input(w, 0);
+    hb_watch_feed(w, dialogs[0], strlen(dialogs[0]), 6000);
+    CHECK(!hb_watch_poll(w, 9000, &h, NULL));hb_watch_free(w);
+    hb_watch_cfg_defaults(&cfg);
+    for (int order = 0; order < 2; order++) {
+        w = hb_watch_new(&cfg);
+        if (order == 0) hb_watch_bell(w, 5900);
+        hb_watch_feed(w, dialogs[0], strlen(dialogs[0]), 6000);
+        hb_watch_notify(w, NULL, "Approval needed in fixture", 6100);
+        if (order == 1) hb_watch_bell(w, 6200);
+        CHECK(hb_watch_poll(w, 7000, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_INPUT);hb_watch_hit_clear(&h);
+        CHECK(!hb_watch_poll(w, 8000, &h, NULL));hb_watch_free(w);
+    }
+    /* Actual native notification payloads from chatwidget/notifications.rs,
+     * before or after the UI bytes, including when only INPUT is selected. */
+    static const char *const notices[] = {
+        "Approval requested: ninja -C build", "Codex wants to edit fixture.txt",
+        "Approval requested by fixture-server", "Question: Preferred path",
+        "Plan mode prompt: Implement this plan?"
+    };
+    for (size_t i = 0; i < sizeof notices/sizeof notices[0]; i++) for (int before = 0; before < 2; before++) {
+        cfg.signals = HB_WATCH_SIG_INPUT;
+        w = hb_watch_new(&cfg);
+        const char *dialog = dialogs[i < 3 ? 0 : 6];
+        if (before) hb_watch_notify(w, NULL, notices[i], 100);
+        hb_watch_feed(w, dialog, strlen(dialog), 200);
+        if (!before) hb_watch_notify(w, NULL, notices[i], 300);
+        CHECK(hb_watch_poll(w, 1000, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_INPUT);
+        CHECK_EQ_STR(h.rule, i < 3 ? "Codex approval" : "Codex question");
+        hb_watch_hit_clear(&h);CHECK(!hb_watch_poll(w, 2000, &h, NULL));
+        hb_watch_input(w, 2100);
+        hb_watch_feed(w, working, strlen(working), 2200);
+        hb_watch_feed(w, dialog, strlen(dialog), 2300);
+        CHECK(!hb_watch_poll(w, 3000, &h, NULL)); /* native + UI is still the same request */
+        hb_watch_free(w);
+    }
+    hb_watch_cfg_defaults(&cfg);
+    w = hb_watch_new(&cfg);
+    char long_notice[1024];
+    memset(long_notice, 'x', sizeof long_notice);long_notice[sizeof long_notice-1] = 0;
+    memcpy(long_notice, "Approval requested: ", 20);
+    hb_watch_notify(w, NULL, long_notice, 100);
+    CHECK(hb_watch_poll(w, 200, &h, NULL));CHECK(strlen(h.line) <= 200);
+    hb_watch_hit_clear(&h);hb_watch_free(w);
+    /* Waiting must not leave an already expired idle timer spinning. */
+    cfg.signals |= HB_WATCH_SIG_IDLE;cfg.idle_active_ms = 100;cfg.idle_quiet_ms = 100;
+    w = hb_watch_new(&cfg);hb_watch_input(w, 0);
+    hb_watch_feed(w, "busy\n", 5, 10);hb_watch_feed(w, "busy\n", 5, 200);
+    hb_watch_feed(w, dialogs[0], strlen(dialogs[0]), 300);
+    CHECK(hb_watch_poll(w, 600, &h, &next));CHECK(h.signal == HB_WATCH_SIG_INPUT);CHECK(next == -1);
+    hb_watch_hit_clear(&h);CHECK(!hb_watch_poll(w, 3000, &h, &next));CHECK(next == -1);hb_watch_free(w);
+    hb_watch_cfg_defaults(&cfg);
+    w = hb_watch_new(&cfg);
+    hb_watch_feed(w, dialogs[0], strlen(dialogs[0]), 100);
+    hb_watch_eof(w, 1, 200);
+    CHECK(hb_watch_poll(w, 1000, &h, NULL));CHECK(h.signal == HB_WATCH_SIG_EOF);hb_watch_hit_clear(&h);
+    CHECK(!hb_watch_poll(w, 2000, &h, NULL));hb_watch_free(w);
+}
 
 static void test_codex_tui(void)
 {
@@ -925,6 +1109,7 @@ int main(void)
     test_scenarios();
     test_units();
     test_codex_tui();
+    test_codex_input();
     test_rule_tester();
     test_shell_scripts();
     test_shell_e2e();

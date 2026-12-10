@@ -27,6 +27,7 @@ typedef enum {
     HB_WATCH_SIG_RULES      = 4,
     HB_WATCH_SIG_IDLE       = 8,
     HB_WATCH_SIG_TERMNOTIFY = 16,   /* BEL 与 OSC 9/777 应用主动通知 */
+    HB_WATCH_SIG_INPUT      = 32,   /* CLI approval/question awaiting a person; not a task result */
 } hb_watch_sig;
 
 typedef struct {
@@ -36,7 +37,7 @@ typedef struct {
 } hb_watch_rule;
 
 typedef struct {
-    unsigned signals;              /* default EOF|OSC133|RULES|TERMNOTIFY (IDLE off) */
+    unsigned signals;              /* default EOF|OSC133|RULES|TERMNOTIFY|INPUT (IDLE off) */
     bool     presets;              /* built-in presets on (default true) */
     const hb_watch_rule *rules; size_t nrules;   /* extra user rules (global + per-host, caller merges) */
     int      min_duration_ms;      /* OSC133/rule/idle: ignore tasks shorter than this (default 5000) */

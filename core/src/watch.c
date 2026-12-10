@@ -32,6 +32,8 @@
 #define HB_PARTIAL_QUIET_MS 300
 #define HB_BELL_RATE_MS  5000
 #define HB_BELL_PAIR_MS   500
+#define HB_INPUT_CONFIRM_MS 300
+#define HB_INPUT_SPANS      48
 
 /* ---------------------------------------------------------------- presets */
 
@@ -125,6 +127,17 @@ struct hb_watch {
     int64_t last_notify;
     bool    eof_done;
 
+    /* Blocking dialogs are independent of command results. Keep their latch
+     * through arrow keys and redraws until work resumes or a result arrives. */
+    int      input_kind, input_pending_kind;
+    unsigned input_spans;
+    bool     input_option, input_confirm, input_latched;
+    int64_t  input_pending, last_input_notice;
+    int64_t  input_resume;
+    uint64_t input_context, input_pending_context, input_notice_context;
+    char     input_heading[HB_HIT_LINE_CAP + 1];
+    char     input_pending_heading[HB_HIT_LINE_CAP + 1];
+
     hb__qh *q; size_t qh, qt, qc;
 };
 
@@ -134,7 +147,7 @@ void hb_watch_cfg_defaults(hb_watch_cfg *c)
 {
     memset(c, 0, sizeof *c);
     c->signals             = HB_WATCH_SIG_EOF | HB_WATCH_SIG_OSC133 |
-                             HB_WATCH_SIG_RULES | HB_WATCH_SIG_TERMNOTIFY;
+                             HB_WATCH_SIG_RULES | HB_WATCH_SIG_TERMNOTIFY | HB_WATCH_SIG_INPUT;
     c->presets             = true;
     c->min_duration_ms     = 5000;
     c->confirm_quiet_ms    = 1500;
@@ -250,6 +263,8 @@ hb_watch *hb_watch_new(const hb_watch_cfg *c)
     w->first_out = w->last_out = -1;
     w->last_bell = -1;
     w->pending_bell = w->last_notify = -1;
+    w->input_pending = w->last_input_notice = -1;
+    w->input_resume = -1;
 
     cap = (cc.presets ? sizeof hb__presets / sizeof hb__presets[0] : 0) + cc.nrules;
     w->rules = calloc(cap ? cap : 1, sizeof *w->rules);
@@ -321,6 +336,154 @@ static void disarm(hb_watch *w)
     w->pend_miss = 0;
 }
 
+static void input_reset(hb_watch *w, bool resumed)
+{
+    w->input_kind = 0;
+    w->input_spans = 0;
+    w->input_option = w->input_confirm = false;
+    w->input_pending = -1;
+    w->input_resume = -1;
+    if (resumed) w->input_latched = false;
+}
+
+static bool starts(const char *text, const char *prefix)
+{
+    return !strncmp(text, prefix, strlen(prefix));
+}
+
+static uint64_t input_hash(uint64_t hash, const char *text)
+{
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
+        hash = (hash ^ *p) * UINT64_C(1099511628211);
+    return (hash ^ '\n') * UINT64_C(1099511628211);
+}
+
+static bool input_approval_heading(const char *text)
+{
+    size_t n = strlen(text);
+    static const char mcp[] = " needs your approval.";
+    return !strcmp(text, "Would you like to run the following command?") ||
+           !strcmp(text, "Would you like to make the following edits?") ||
+           !strcmp(text, "Would you like to grant these permissions?") ||
+           !strcmp(text, "Would you like to send input to the existing terminal?") ||
+           (starts(text, "Would you like to send input to terminal ") && n && text[n-1] == '?') ||
+           (starts(text, "Do you want to approve network access to \"") && n > 2 && !strcmp(text+n-2, "\"?")) ||
+           (n > sizeof mcp-1 && !strcmp(text+n-(sizeof mcp-1), mcp));
+}
+
+static bool input_question_heading(const char *text)
+{
+    char *end;
+    if (!starts(text, "Question ")) return false;
+    text += 9;
+    long index = strtol(text, &end, 10);
+    if (end == text || *end != '/' || index < 1) return false;
+    text = end+1;
+    long total = strtol(text, &end, 10);
+    if (end == text || total < index) return false;
+    if (!*end) return true;
+    if (!starts(end, " (")) return false;
+    text = end+2;
+    long unanswered = strtol(text, &end, 10);
+    return end != text && unanswered > 0 && unanswered <= total && !strcmp(end, " unanswered)");
+}
+
+static bool input_approval_option(const char *text)
+{
+    char *end;
+    if (starts(text, "› ")) text += strlen("› ");
+    else if (starts(text, "> ")) text += 2;
+    while (*text == ' ') text++;
+    long index = strtol(text, &end, 10);
+    if (end == text || index < 1 || (*end != '.' && *end != ')')) return false;
+    text = end+1;
+    while (*text == ' ') text++;
+    return starts(text, "Yes, proceed") || starts(text, "Yes, just this once") ||
+           starts(text, "Yes, grant ") || starts(text, "Yes, provide the requested info");
+}
+
+static void input_schedule(hb_watch *w, int kind, const char *heading, int64_t now)
+{
+    if (w->input_latched && !w->input_notice_context)
+        w->input_notice_context = w->input_context;
+    if (w->input_latched && w->input_resume >= 0 && w->last_input > w->last_input_notice &&
+        w->input_context != w->input_notice_context) w->input_latched = false;
+    w->input_resume = -1;
+    if (w->input_latched || w->input_pending >= 0) return;
+    w->input_pending = now;
+    w->input_pending_kind = kind;
+    w->input_pending_context = w->input_context;
+    snprintf(w->input_pending_heading, sizeof w->input_pending_heading, "%s", heading);
+    w->pend = false;
+    if (w->pending_bell >= 0 && now-w->pending_bell <= HB_BELL_PAIR_MS)
+        w->pending_bell = -1;
+}
+
+/* Codex 0.163: approval heading + numbered affirmative option + native
+ * confirm/cancel footer, or Question N/M + submit-answer footer. A question
+ * mark, ordinary prose, shell prompt or silent TUI alone is never sufficient. */
+static void input_line(hb_watch *w, const char *s, size_t n, int64_t now)
+{
+    char text[2048];
+    if (!(w->signals & HB_WATCH_SIG_INPUT)) return;
+    if (n >= sizeof text) { if (w->input_kind) w->input_spans++;return; }
+    memcpy(text, s, n);text[n] = 0;
+    /* The optional timeout is on the same progress row and changes on each
+     * redraw. It is not part of the question's identity. */
+    if (starts(text, "Question ")) {
+        char *countdown = strstr(text, " · auto-resolves in ");
+        if (countdown) *countdown = 0;
+    }
+    if (starts(text, "• ") && strstr(text, "esc to interrupt")) {
+        input_reset(w, false);w->input_resume = now;return;
+    }
+    if (starts(text, "─ Worked for ")) {
+        if (!w->input_latched || (w->input_resume >= 0 && w->last_input > w->last_input_notice))
+            input_reset(w, true);
+        return;
+    }
+    /* Final answers can quote a complete dialog as an example. */
+    if (w->pend && w->pend_ai) { input_reset(w, false);return; }
+    int kind = input_approval_heading(text) ? 1 : input_question_heading(text) ? 2 : 0;
+    if (kind) {
+        w->input_kind = kind;w->input_spans = 0;
+        w->input_option = w->input_confirm = false;
+        w->input_context = input_hash(UINT64_C(14695981039346656037), text);
+        snprintf(w->input_heading, sizeof w->input_heading, "%.*s", HB_HIT_LINE_CAP, text);
+        return;
+    }
+    if (!w->input_kind || ++w->input_spans > HB_INPUT_SPANS) { w->input_kind = 0;return; }
+    if (w->input_kind == 1) {
+        if (input_approval_option(text)) w->input_option = true;
+        if (!w->input_option) w->input_context = input_hash(w->input_context, text);
+        if (starts(text, "Press ") && strstr(text, "to confirm")) w->input_confirm = true;
+        if (w->input_option && w->input_confirm && strstr(text, "to cancel"))
+            input_schedule(w, 1, w->input_heading, now);
+    } else {
+        if (strstr(text, "to submit answer") || strstr(text, "to submit all"))
+            input_schedule(w, 2, w->input_heading, now);
+        else w->input_context = input_hash(w->input_context, text);
+    }
+}
+
+static void push_input_hit(hb_watch *w, int kind, const char *heading, int64_t now)
+{
+    hb_watch_hit h;
+    const char *text; size_t n;
+    memset(&h, 0, sizeof h);
+    h.signal = HB_WATCH_SIG_INPUT;
+    h.exit_code = -1;
+    h.rule = strdup(kind == 1 ? "Codex approval" : "Codex question");
+    trim_span(heading, strlen(heading), &text, &n);
+    if (n > HB_HIT_LINE_CAP) n = HB_HIT_LINE_CAP;
+    h.line = dup_n(text, n);
+    h.duration_ms = w->task_start >= 0 ? now-w->task_start : -1;
+    qpush(w, &h);
+    w->input_pending = -1;w->input_latched = true;w->last_input_notice = now;
+    w->input_notice_context = w->input_pending_context;
+    w->pend = false;
+}
+
 /* 对已提交行 / 静默部分行做规则匹配；partial 行命中同样置 pending。
  * 任务时长在匹配点判定（fast-fail 的任务不该在静默后补报）。 */
 static void try_match(hb_watch *w, const char *s, size_t n,
@@ -330,7 +493,7 @@ static void try_match(hb_watch *w, const char *s, size_t n,
     const char *ts; size_t tn;
     bool ok, ai;
 
-    if (!w->armed) return;
+    if (!w->armed || w->input_latched || w->input_pending >= 0) return;
     if (w->task_start < 0 || now - w->task_start < w->min_duration_ms) {
         if (!partial && w->pend && !w->pend_ai && ++w->pend_miss > 3) w->pend = false;
         return;
@@ -386,7 +549,7 @@ static void commit_line(hb_watch *w, int64_t now)
     const char *ts; size_t tn;
     if (!w->line || !w->len) { line_reset(w); return; }
     trim_span(w->line, w->len, &ts, &tn);
-    if (tn) try_match(w, ts, tn, false, now);
+    if (tn) { input_line(w, ts, tn, now);try_match(w, ts, tn, false, now); }
     line_reset(w);
     w->line_dirty = false;
 }
@@ -402,8 +565,10 @@ static void csi_final(hb_watch *w, char fin, int64_t now)
             while (*p) {
                 long v = strtol(p, &e, 10);
                 if (e == p) break;
-                if (v == 1049 || v == 1047 || v == 47)
+                if (v == 1049 || v == 1047 || v == 47) {
+                    if (w->alt && fin == 'l') input_reset(w, true);
                     w->alt = (fin == 'h');
+                }
                 p = (*e == ';') ? e + 1 : e;
                 if (*p && e == p) break;
             }
@@ -492,6 +657,7 @@ void hb_watch_feed(hb_watch *w, const char *bytes, size_t len, int64_t now_ms)
 void hb_watch_input(hb_watch *w, int64_t now_ms)
 {
     if (!w) return;
+    input_reset(w, false);
     w->last_input = now_ms;
     w->task_start = now_ms;
     w->armed = true;
@@ -534,6 +700,7 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
         w->cmd_len = 0;
         break;
     case 'C': {
+        input_reset(w, true);
         w->in_bc = false;
         free(w->last_cmd);
         w->last_cmd = extract_command(w);
@@ -549,6 +716,7 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
     case 'D': {
         int64_t dur;
         if (!w->c_seen) break;               /* 提示符重绘的裸 D */
+        input_reset(w, true);
         w->c_seen = false;
         w->pend = false;                     /* 133 为同任务权威结果 */
         dur = now_ms - w->task_start;
@@ -572,6 +740,7 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
 void hb_watch_remote_completion(hb_watch *w,int code,int64_t elapsed,bool offline)
 {
     if(!w||code<0||code>255||elapsed<0)return;
+    input_reset(w, true);
     bool had_command=w->c_seen;
     w->c_seen=false;w->pend=false;
     if((w->signals&HB_WATCH_SIG_OSC133)&&elapsed>=w->min_duration_ms){
@@ -600,6 +769,8 @@ static void push_pending_bell(hb_watch *w)
 void hb_watch_bell(hb_watch *w, int64_t now_ms)
 {
     if (!w || !(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
+    if (w->input_pending >= 0 || (w->last_input_notice >= 0 &&
+        now_ms-w->last_input_notice <= HB_BELL_PAIR_MS)) return;
     if (w->last_input >= 0 && now_ms - w->last_input < w->bell_after_input_ms)
         return;                                   /* Tab 补全等交互回铃 */
     if (w->last_bell >= 0 && now_ms - w->last_bell < HB_BELL_RATE_MS)
@@ -620,7 +791,25 @@ void hb_watch_notify(hb_watch *w, const char *title, const char *body,
 {
     hb_watch_hit h;
     const char *ts; size_t tn;
-    if (!w || !(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
+    if (!w) return;
+    bool completed = body && starts(body, "Agent turn complete");
+    bool approval = body && (starts(body, "Approval needed in ") ||
+        starts(body, "Approval requested: ") || starts(body, "Approval requested by ") ||
+        starts(body, "Codex wants to edit "));
+    bool question = body && (starts(body, "Question: ") || starts(body, "Plan mode prompt: "));
+    if ((w->signals & HB_WATCH_SIG_INPUT) && (approval || question)) {
+        w->pending_bell = -1;w->last_notify = now_ms;
+        if (w->last_input > w->last_input_notice) w->input_latched = false;
+        if (!w->input_latched) {
+            if (w->input_pending < 0) w->input_pending_context = 0;
+            push_input_hit(w, question ? 2 : 1, body, now_ms);
+        }
+        return;
+    }
+    if (!(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
+    if (completed) input_reset(w, true);
+    else if (w->last_input_notice >= 0 && now_ms-w->last_input_notice <= HB_BELL_PAIR_MS)
+        return;
     if (w->pending_bell >= 0) {
         if (now_ms - w->pending_bell <= HB_BELL_PAIR_MS) w->pending_bell = -1;
         else push_pending_bell(w);
@@ -649,6 +838,7 @@ void hb_watch_eof(hb_watch *w, int code, int64_t now_ms)
     hb_watch_hit h;
     (void)now_ms;
     if (!w) return;
+    input_reset(w, true);
     push_pending_bell(w);
     if (w->eof_done || !(w->signals & HB_WATCH_SIG_EOF)) return;
     w->eof_done = true;
@@ -698,15 +888,23 @@ bool hb_watch_poll(hb_watch *w, int64_t now_ms, hb_watch_hit *out,
 {
     bool got = false;
     if (!w) return false;
+    if (w->input_resume >= 0 && now_ms-w->input_resume >= HB_INPUT_CONFIRM_MS)
+        input_reset(w, true);
     if (w->pending_bell >= 0 && now_ms - w->pending_bell >= HB_BELL_PAIR_MS)
         push_pending_bell(w);
 
     /* 静默 ≥300ms 的部分行也参与规则匹配（无换行的进度终结行） */
-    if (w->line_dirty && w->len && w->armed &&
+    if (w->line_dirty && w->len && (w->armed || (w->signals & HB_WATCH_SIG_INPUT)) &&
         now_ms - w->line_change >= HB_PARTIAL_QUIET_MS) {
+        const char *text; size_t n;
         w->line_dirty = false;
+        trim_span(w->line, w->len, &text, &n);
+        if (n) input_line(w, text, n, now_ms);
         try_match(w, w->line, w->len, true, now_ms);
     }
+
+    if (w->input_pending >= 0 && now_ms-w->input_pending >= HB_INPUT_CONFIRM_MS)
+        push_input_hit(w, w->input_pending_kind, w->input_pending_heading, now_ms);
 
     /* 规则 pending 确认：confirm_quiet_ms 无输出 */
     if (w->pend && now_ms - w->any_out >= w->confirm_quiet_ms)
@@ -715,6 +913,7 @@ bool hb_watch_poll(hb_watch *w, int64_t now_ms, hb_watch_hit *out,
     /* 空闲启发式（默认关）：任务活动窗 ≥ idle_active，随后静默 ≥ idle_quiet，
      * 且当前部分行像在等待输入 */
     if (w->idle_on && w->armed && !w->alt && !w->pend &&
+        !w->input_latched && w->input_pending < 0 &&
         w->first_out >= 0 &&
         w->last_out - w->first_out >= w->idle_active_ms &&
         now_ms - w->last_out >= w->idle_quiet_ms &&
@@ -750,15 +949,25 @@ bool hb_watch_poll(hb_watch *w, int64_t now_ms, hb_watch_hit *out,
             c = w->any_out + w->confirm_quiet_ms;
             if (n < 0 || c < n) n = c;
         }
-        if (w->line_dirty && w->len && w->armed) {
+        if (w->input_pending >= 0) {
+            c = w->input_pending + HB_INPUT_CONFIRM_MS;
+            if (n < 0 || c < n) n = c;
+        }
+        if (w->input_resume >= 0) {
+            c = w->input_resume + HB_INPUT_CONFIRM_MS;
+            if (n < 0 || c < n) n = c;
+        }
+        if (w->line_dirty && w->len && (w->armed || (w->signals & HB_WATCH_SIG_INPUT))) {
             c = w->line_change + HB_PARTIAL_QUIET_MS;
             if (n < 0 || c < n) n = c;
         }
-        if (w->idle_on && w->armed && !w->alt && w->first_out >= 0 &&
+        if (w->idle_on && w->armed && !w->alt && !w->input_latched &&
+            w->input_pending < 0 && w->first_out >= 0 &&
             w->last_out - w->first_out < w->idle_active_ms) {
             c = w->first_out + w->idle_active_ms;
             if (n < 0 || c < n) n = c;
-        } else if (w->idle_on && w->armed && !w->alt && w->first_out >= 0) {
+        } else if (w->idle_on && w->armed && !w->alt && !w->input_latched &&
+                   w->input_pending < 0 && w->first_out >= 0) {
             c = w->last_out + w->idle_quiet_ms;
             if (n < 0 || c < n) n = c;
         }
