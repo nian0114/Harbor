@@ -28,6 +28,7 @@ final class TactileFeedback {
     private weak var owner:NSView?
     private let style:TactileStyle
     private(set) var hovered = false, pressed = false
+    private var needsFinish = false
     private var revision = 0
     private static var association:UInt8 = 0
     private static let live = NSHashTable<TactileFeedback>.weakObjects()
@@ -145,10 +146,16 @@ final class TactileFeedback {
         }
     }
     static func finishAll() {
-        release(); hoveredView = nil; hoveredSurface = nil; keyView = nil
+        release(); keyView = nil
         live.allObjects.forEach { $0.finish() }
+        hoveredView = nil; hoveredSurface = nil
     }
     func finish() {
+        let ownsHover = owner.map { Self.hoveredView === $0 || Self.hoveredSurface === $0 } ?? false
+        // Hidden pages are checked on every window update. Once their feedback
+        // is clean, writing the same layer state again schedules another update.
+        guard needsFinish || ownsHover else { return }
+        needsFinish = false
         revision += 1; hovered = false; pressed = false
         if Self.hoveredView === owner || Self.hoveredSurface === owner {
             let surface = Self.hoveredSurface
@@ -168,6 +175,7 @@ final class TactileFeedback {
     }
     func update(hovered:Bool,pressed:Bool) {
         guard self.hovered != hovered || self.pressed != pressed else { return }
+        needsFinish = true
         self.hovered = hovered; self.pressed = pressed
         guard let owner,let layer = owner.layer else { return }
         guard (owner as? NSControl)?.isEnabled != false,owner.window?.isVisible == true,!owner.isHiddenOrHasHiddenAncestor else { finish(); return }
@@ -198,6 +206,7 @@ final class TactileFeedback {
         // one color clock. A second layer animation would mask those frames.
         if owner is TBtn { return }
         if let button = owner as? HBtn,button.style == .danger { return }
+        needsFinish = true
         let old = layer.presentation() ?? layer
         let background = old.backgroundColor,border = old.borderColor
         revision += 1; let token = revision

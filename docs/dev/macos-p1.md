@@ -2,6 +2,10 @@
 
 ## Feature paths
 
+- Tactile feedback cleanup is idempotent: hidden settings controls only reset
+  their layers after a feedback change or pending appearance callback. Repeated
+  window updates do not rewrite clean layers and schedule another display
+  cycle. Global cleanup retains pointer ownership until parent hover is cleared.
 - RDP clipboard channel binding installs inbound data on
   `ServerFormatDataResponse` and preserves FreeRDP's `ClientFormatDataResponse`
   sender, so remote paste requests receive the cached local UTF-16 text.

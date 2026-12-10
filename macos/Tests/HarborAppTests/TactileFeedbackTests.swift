@@ -4,6 +4,69 @@ import XCTest
 @testable import Harbor
 
 final class TactileFeedbackTests:XCTestCase {
+    private final class CountingLayer: CALayer {
+        var transformWrites = 0
+        override var transform: CATransform3D { didSet { transformWrites += 1 } }
+    }
+    private final class Target: NSView, TactileTarget, PointerHoverAppearance {
+        var hoverUpdates = 0
+        override func makeBackingLayer() -> CALayer { CountingLayer() }
+        func updatePointerHover(_ hovered: Bool, animated: Bool) { hoverUpdates += 1 }
+    }
+    private final class PassiveWindow: NSWindow { override var isVisible: Bool { true } }
+    private func passiveTarget(_ body: (NSWindow, NSView, Target, TactileFeedback, CountingLayer) throws -> Void) throws {
+        _ = NSApplication.shared
+        let window = PassiveWindow(contentRect: NSRect(x:0,y:0,width:600,height:400),
+                                   styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        let container = NSView(frame:window.contentView!.bounds), target = Target(frame:NSRect(x:20,y:20,width:100,height:30))
+        window.contentView!.addSubview(container); container.addSubview(target)
+        let feedback = try XCTUnwrap(TactileFeedback.forView(target))
+        let layer = try XCTUnwrap(target.layer as? CountingLayer)
+        TactileFeedback.install()
+        defer { TactileFeedback.finishAll(); window.close() }
+        try body(window,container,target,feedback,layer)
+    }
+    func testHiddenPristineTargetsDoNotWriteLayersOnWindowUpdates() throws {
+        try passiveTarget { window,container,target,_,layer in
+            container.isHidden = true
+            let writes = layer.transformWrites, hoverUpdates = target.hoverUpdates
+            for _ in 0..<12 { NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window) }
+            XCTAssertEqual(layer.transformWrites,writes,"Hidden settings controls must not feed the next display cycle")
+            XCTAssertEqual(target.hoverUpdates,hoverUpdates)
+        }
+    }
+    func testHiddenFeedbackCleansOnceAndCanBeArmedAgainAfterReopening() throws {
+        try passiveTarget { window,container,target,feedback,layer in
+            for _ in 0..<2 {
+                container.isHidden = false
+                feedback.update(hovered:true,pressed:true)
+                XCTAssertFalse(CATransform3DIsIdentity(layer.transform))
+                container.isHidden = true
+                NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+                XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
+                XCTAssertFalse(feedback.hovered); XCTAssertFalse(feedback.pressed)
+                XCTAssertNil(layer.animation(forKey:"harbor-tactile-transform"))
+                let writes = layer.transformWrites, hoverUpdates = target.hoverUpdates
+                for _ in 0..<12 { NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window) }
+                XCTAssertEqual(layer.transformWrites,writes,"Completed cleanup must be idempotent")
+                XCTAssertEqual(target.hoverUpdates,hoverUpdates)
+            }
+        }
+    }
+    func testCleanupCancelsDeferredAppearanceWithoutPressFeedback() throws {
+        try passiveTarget { _,_,_,feedback,layer in
+            let reduced = ViewEntrance.devReduceMotion
+            ViewEntrance.devReduceMotion = false
+            defer { ViewEntrance.devReduceMotion = reduced }
+            layer.backgroundColor = NSColor.red.cgColor
+            feedback.animateAppearanceAfterEvent()
+            layer.backgroundColor = NSColor.blue.cgColor
+            feedback.finish()
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05))
+            XCTAssertNil(layer.animation(forKey:"harbor-tactile-backgroundColor"))
+        }
+    }
     private func mounted(_ body:(NSWindow,HBtn) throws -> Void) rethrows {
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:600,height:400),styleMask:[.borderless],backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false; defer { TactileFeedback.finishAll(); window.close() }
