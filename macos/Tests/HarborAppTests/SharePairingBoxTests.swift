@@ -7,6 +7,9 @@ final class SharePairingBoxTests: XCTestCase {
     private func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
     func testProductionPairingBoxKeepsExplanationInsideAndRegenerationOutside() throws {
         _ = NSApplication.shared
+        let choice = Lang.appliedChoice, languageCode = Lang.activeCode, table = Lang.table
+        Lang.apply("zh_CN")
+        defer { Lang.apply(choice.rawValue,preferredLanguages:[languageCode],enTable:table) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

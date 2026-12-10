@@ -53,7 +53,9 @@ final class SharePairingCodeBox: NSView {
         // when there is room, justify-content:space-between expands only the gap.
         func naturalWidth(_ label: NSTextField) -> CGFloat {
             let width = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(label.attributedStringValue), nil, nil, nil)
-            return (CGFloat(width)*64).rounded()/64
+            // Native text cells can wrap at a fractional natural width.
+            // Reserve the complete point before applying flex shrink.
+            return ceil(CGFloat(width))
         }
         let code = naturalWidth(codeLabel), text = naturalWidth(detail), total = code+text
         let available = max(0, bounds.width-36)
