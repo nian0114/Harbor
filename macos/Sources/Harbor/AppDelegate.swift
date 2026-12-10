@@ -30,12 +30,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }, newWindow: { [weak self] in self?.newWindow() })
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { dockMenuController.makeMenu() }
     private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? win }
-    func closeEmptySessionWindow(_ window:MainWindow) {
+    func closeEmptySessionWindow(_ window:MainWindow, activating preferred:MainWindow? = nil) {
         let open = mainWindows.filter { $0.isVisible || $0.isMiniaturized }
         let survivors = open.filter { $0 !== window }
         guard open.contains(where: { $0 === window }),window.attachedSheet == nil,
               MainWindow.shouldCloseEmptySessionWindow(tabs:window.tabs,openWindowCount:open.count),
-              let next = survivors.first(where: { $0.isKeyWindow })
+              let next = survivors.first(where: { $0 === preferred })
+                ?? survivors.first(where: { $0.isKeyWindow })
                 ?? survivors.first(where: { $0.isVisible && !$0.isMiniaturized }) ?? survivors.first else { return }
         if win === window {
             // Menu-bar reopen, menus and future forwarding prompts must follow

@@ -210,7 +210,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         target.select(plan.destinationSelection); target.applySettings()
         (tab as? WsTab)?.ws.layoutNow()
         target.makeKeyAndOrderFront(nil); target.restoreFocusToTab()
-        (NSApp.delegate as? App)?.closeEmptySessionWindow(self)
+        (NSApp.delegate as? App)?.closeEmptySessionWindow(self,activating:target)
         return true
     }
     func duplicateTab(_ source: TermTab, inNewWindow: Bool) {
