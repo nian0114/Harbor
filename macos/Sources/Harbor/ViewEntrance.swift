@@ -36,15 +36,23 @@ enum ViewEntrance {
         for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where view is TransitionSnapshot { view.removeFromSuperview() }
     }
     static func cancel(in view:NSView) {
+        var visited = Set<ObjectIdentifier>()
+        let keys = Array(managed.keys)
         func clear(_ layer:CALayer) {
-            for key in managed.keys { layer.removeAnimation(forKey:key) }
+            // A child view's backing layer is also reachable from its parent's
+            // sublayers. Visit masks and detached backing roots exactly once.
+            guard visited.insert(ObjectIdentifier(layer)).inserted else { return }
+            for key in keys { layer.removeAnimation(forKey:key) }
             layer.sublayers?.forEach(clear)
             if let mask = layer.mask { clear(mask) }
         }
-        if let layer = view.layer { clear(layer) }
-        for child in view.subviews { cancel(in:child) }
-        if view is TransitionSnapshot { view.removeFromSuperview() }
-        hosts.removeObject(forKey:view)
+        func clearView(_ current:NSView) {
+            if let layer = current.layer { clear(layer) }
+            for child in current.subviews { clearView(child) }
+            if current is TransitionSnapshot { current.removeFromSuperview() }
+            hosts.removeObject(forKey:current)
+        }
+        clearView(view)
     }
     static func add(_ animation:CAAnimation,to layer:CALayer,key:String,owner:NSView? = nil,
                     reducedMotion:ReducedMotionPolicy = .suppress) {
