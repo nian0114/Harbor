@@ -435,6 +435,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         positionNotifs(p)
         if let root = contentView { WindowOverlay.attach(p, to: root, order: .notification) }
         notifPanel = p
+        p.beginViewing()
         ViewEntrance.show(p,duration:0.18,offset:-5,scale:0.97,origin:CGPoint(x:1,y:1),key:"harbor-notification-entry")
     }
     private func positionNotifs(_ panel: NotifyPanel) {
@@ -448,6 +449,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private func closeNotifs(_ p: NotifyPanel?, restoreFocus: Bool = true) {
         guard let p, p === notifPanel else { return }
         ViewEntrance.cancel(in:p)
+        p.endViewing()
         p.removeFromSuperview()
         notifPanel = nil
         let bookmark = notificationFocus
@@ -921,13 +923,16 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func windowDidExitFullScreen(_ n: Notification) { alignTrafficLights() }
     func windowDidResignKey(_ n:Notification) {
         if hasWorkspaceDragFeedback { cancelDocking() }
+        closeNotifs(notifPanel,restoreFocus:false)
     }
     func windowWillClose(_ n: Notification) {
         if hasWorkspaceDragFeedback { cancelDocking() }
+        closeNotifs(notifPanel,restoreFocus:false)
         for t in tabs { t.kill() }
     }
     func windowShouldClose(_ s: NSWindow) -> Bool {
         if hasWorkspaceDragFeedback { cancelDocking() }
+        closeNotifs(notifPanel,restoreFocus:false)
         // linux on_close_request：close_to_tray 默认开 → 窗口藏起，
         // 会话与转发继续跑，程序留在菜单栏（一次性提示）。
         let v = Vault.shared
