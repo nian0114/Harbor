@@ -497,13 +497,11 @@ final class WsTab: TermTab {
     override var allTerms: [TerminalView] { ws.allTerms }
     /// linux hb_workspace_online：每个存活叶 +1。
     override var onlineCount: Int {
-        ws.leavesList.reduce(0) {
-            $0 + ($1.session?.alive == true ? 1 : 0)
-        }
+        ws.leavesList.reduce(0) { $0 + $1.onlineCount }
     }
     /// linux hb_workspace_disconnect_all：逐叶 close（不 free）。
     override func disconnect() {
-        ws.leavesList.forEach { $0.session?.close() }
+        ws.leavesList.forEach { $0.disconnect() }
     }
     /// 唤醒重连按叶处理（SleepPolicy 直接收叶），WsTab 壳不参与。
     override var wakeReconnectable: Bool { false }
