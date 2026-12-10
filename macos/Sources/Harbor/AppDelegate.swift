@@ -112,7 +112,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.startupPresentationPending else { return }
                 self.startupPresentationPending = false
-                self.win.center(); self.win.makeKeyAndOrderFront(nil)
+                self.win.center()
+                if PerformanceRun.requested { PerformanceRun.positionWindow(self.win) }
+                self.win.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps:true)
             }
         } else {

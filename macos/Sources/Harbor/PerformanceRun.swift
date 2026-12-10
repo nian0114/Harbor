@@ -27,6 +27,12 @@ final class PerformanceRun {
     private var peerSnapshotReady = false
     private var shareSentAt = 0.0
     private var shareToken = ""
+    static func positionWindow(_ window:MainWindow) {
+        guard let screen = NSScreen.screens.max(by: { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond }) else { return }
+        let frame = screen.visibleFrame
+        window.setFrameOrigin(NSPoint(x:frame.midX-window.frame.width/2,
+                                      y:frame.midY-window.frame.height/2))
+    }
     init?(window: MainWindow) {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of:"--performance-report"), args.indices.contains(i+1),
@@ -36,6 +42,7 @@ final class PerformanceRun {
         destination = URL(fileURLWithPath:args[i+1])
         report = ["schema":1,"os":ProcessInfo.processInfo.operatingSystemVersionString,
             "renderer":terminal.renderBackend,"gpu":terminal.renderDeviceName ?? "unavailable","screenMaximumHz":window.screen?.maximumFramesPerSecond ?? 0,
+            "screenName":window.screen?.localizedName ?? "unavailable",
             "processEnteredUptime":Self.processEnteredAt,"scope":"isolated full app, local login shell, visible terminal"]
         session.sess.map { native in
             hb_session_set_tap(native,{ _,bytes,count,context in
@@ -106,6 +113,8 @@ final class PerformanceRun {
         if let serial = waitingForSubmission, let presented = terminal.frameStatistics?.firstPresentation(atOrAfter:serial) {
             waitingForSubmission = nil
             if phase == "ready-present" {
+                report["screenMaximumHz"] = terminal.window?.screen?.maximumFramesPerSecond ?? 0
+                report["screenName"] = terminal.window?.screen?.localizedName ?? "unavailable"
                 let launch = report["launchUptime"] as? Double ?? Self.processEnteredAt
                 report["launchToPresentedShellMs"] = (presented-launch)*1000
                 phase = "idle"; deadline = now+3.0
