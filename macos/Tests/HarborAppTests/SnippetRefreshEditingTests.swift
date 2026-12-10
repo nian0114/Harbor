@@ -40,11 +40,15 @@ final class SnippetRefreshEditingTests: XCTestCase {
         let changed = expectation(forNotification: .hbVaultChanged, object: nil) {
             $0.userInfo?["id"] as? String == id && $0.userInfo?["type"] as? String == "snippet"
         }
+        let refreshed = history ? nil : expectation(for: NSPredicate { _, _ in
+            self.views(page).contains { $0.accessibilityIdentifier() == "snip-card-" + id }
+        }, evaluatedWith: page)
         hb_obj_set_str(object, "title", "retained incoming")
         hb_obj_set_str(object, "body", "echo retained")
         hb_obj_set_str(object, "scope", "global")
         XCTAssertEqual(hb_vault_put(vault, object), HB_OK)
-        wait(for: [changed], timeout: 3)
+        // Model notifications arrive before the page's coalesced presentation.
+        wait(for: [changed] + [refreshed].compactMap { $0 }, timeout: 3)
 
         let current = try XCTUnwrap(views(page).first { $0.accessibilityIdentifier() == searchID } as? NSTextField)
         XCTAssertTrue(current === input, "Data refresh must retain the native search control")
