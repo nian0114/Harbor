@@ -25,6 +25,7 @@ final class SSHTab: TermTab, ConnDelegate {
     private var statusBar: NSView?
     private var ended = false
     private var failed = false
+    private var connectedOnce = false
     private var flowHost: HostRec?
     private let startupSnippet = StartupSnippet()
     private let offlineBuffer = OfflineInputBuffer()
@@ -258,6 +259,7 @@ final class SSHTab: TermTab, ConnDelegate {
         else { stagePage?.progress.advance(to: idx) }
     }
     func connSession(_ c: ConnCtl, _ s: Session) {
+        connectedOnce = false
         session = s
         s.onEvent = { [weak self, weak s, weak term = self.term] ev in
             guard let self, let s, self.session === s else { return }
@@ -285,6 +287,7 @@ final class SSHTab: TermTab, ConnDelegate {
         s.drain()
     }
     func connConnected(_ c: ConnCtl) {
+        connectedOnce = true
         ended = false; failed = false
         resetExit()
         statusDot = Theme.dotOk
@@ -508,6 +511,29 @@ final class SSHTab: TermTab, ConnDelegate {
         statusDot = Theme.dotErr
         if failed { return }              // 失败卡片已覆盖
         if c.reconnectPending { return }  // 自动重连条已显示
+        guard !ended else { return }
+        if connectedOnce, code >= 0, Vault.shared.settingsBool("ssh_close_on_exit",true) {
+            ended = true
+            recordExit(code:Int32(code),reason:reason)
+            let revision = sessionRevision
+            // Let the current native event drain finish before freeing its
+            // session. A reconnect or tab move must not close another owner.
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.ended,self.sessionRevision == revision else { return }
+                if let workspace=self.wsLeaf,workspace.paneCount>1 {
+                    _=workspace.closeLeaf(self.wsLeafId,preserveFocus:true)
+                    return
+                }
+                if let window=(self.view.window ?? self.conn.window) as? MainWindow,
+                   let owner=window.tabs.first(where:{ $0 === self || ($0 as? WsTab)?.ws.leavesList.contains(where:{ $0 === self }) == true }) {
+                    window.closeTab(id:owner.id)
+                } else {
+                    self.ended=false
+                    self.showEnded(code:Int32(code),reason:reason)
+                }
+            }
+            return
+        }
         showEnded(code: Int32(code), reason: reason)
     }
     func connOSInfo(_ c: ConnCtl, id: String, pretty: String) {

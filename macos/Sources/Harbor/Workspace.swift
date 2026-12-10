@@ -977,7 +977,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     /// 关闭指定叶（pane-head × / ⌘⇧W）：free 会话；单叶 → tab 关闭流程。
     @discardableResult
-    func closeLeaf(_ id: UUID) -> Bool {
+    func closeLeaf(_ id: UUID, preserveFocus: Bool = false) -> Bool {
         // A delayed pane action must not be interpreted as closing the tab.
         guard let n = model.leaf(id) else { return false }
         guard model.leafCount > 1 else {
@@ -986,6 +986,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             }
             return false
         }
+        let ownerWindow = view.window
+        let keyboardFocus = preserveFocus ? ownerWindow.map { FocusBookmark(window:$0) } : nil
+        defer { if let ownerWindow { keyboardFocus?.restore(in:ownerWindow) } }
         let previousFocus = model.focused.leafId
         stopBroadcast(changed: true)
         if focusMode { toggleFocusMode() }   // 先还原布局再摘
@@ -998,7 +1001,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // A later parent layout must not save AppKit's provisional sizes as
         // new user-selected ratios for surviving ancestor nodes.
         layoutNow()
-        finishPaneRemoval(id,previousFocus:previousFocus,grab:true)
+        if preserveFocus,let previousFocus,previousFocus != id,let target=model.leaf(previousFocus) {
+            paneOrder.removeAll { $0 == id }
+            focus(target,grab:false)
+        } else {
+            finishPaneRemoval(id,previousFocus:previousFocus,grab:!preserveFocus || !view.isHiddenOrHasHiddenAncestor)
+        }
         return true
     }
 
