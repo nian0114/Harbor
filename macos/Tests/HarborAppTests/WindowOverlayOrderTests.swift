@@ -53,7 +53,7 @@ final class WindowOverlayOrderTests: AppControllerTestCase {
                 let notifications = try panel(root), menu = try menu(root)
                 try assertAbove(notifications, menu, in: root)
                 XCTAssertEqual(NotifyCenter.shared.items.count, 3)
-                XCTAssertEqual(NotifyCenter.shared.unread, 3)
+                XCTAssertEqual(NotifyCenter.shared.unread, 0)
                 XCTAssertEqual(calls, 0)
             }
         }
@@ -81,7 +81,7 @@ final class WindowOverlayOrderTests: AppControllerTestCase {
                 XCTAssertGreaterThan(try XCTUnwrap(root.subviews.firstIndex(of: notifications)), try XCTUnwrap(root.subviews.firstIndex(of: menu)))
                 XCTAssertTrue(window.firstResponder === focus)
                 XCTAssertEqual(toast.phase, .visible)
-                XCTAssertEqual(NotifyCenter.shared.unread, 3)
+                XCTAssertEqual(NotifyCenter.shared.unread, 0)
             }
         }
     }
@@ -99,7 +99,7 @@ final class WindowOverlayOrderTests: AppControllerTestCase {
             try assertAbove(notifications, menu, in: root)
             XCTAssertEqual(pane.state, .browse)
             XCTAssertTrue(pane.isMenuOpen)
-            XCTAssertEqual(NotifyCenter.shared.unread, 3)
+            XCTAssertEqual(NotifyCenter.shared.unread, 0)
         }
     }
 }

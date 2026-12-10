@@ -25,6 +25,8 @@ struct NotifItem {
     var targetID: UUID?  // Stable tab or workspace leaf identity; nil means no jump.
     var time: String     // "HH:MM"
     var unread = true
+    var createdAt = Date()
+    var readAt: Date?
 }
 
 /// dev 可观测的 no-op 系统通知（DEBUG/测试：记录本应弹出的系统通知）。
@@ -44,8 +46,19 @@ final class NotifyCenter {
     var system: SystemNotifier
     private(set) var items: [NotifItem] = []
     var onChange: (() -> Void)?
+    static let readTTL: TimeInterval = 7*24*60*60
+    static let readLimit = 200
+    static let totalLimit = 1000
+    private let now: () -> Date
+    private var viewers: Set<UUID> = []
+    private var cleanupTimer: Timer?
 
-    init(system: SystemNotifier = UNSystemNotifier()) { self.system = system }
+    init(system: SystemNotifier = UNSystemNotifier(), now: @escaping () -> Date = Date.init) {
+        self.system = system; self.now = now
+        let timer = Timer(timeInterval:60,repeats:true) { [weak self] _ in self?.prune() }
+        cleanupTimer = timer; RunLoop.main.add(timer,forMode:.common)
+    }
+    deinit { cleanupTimer?.invalidate() }
 
     var unread: Int { items.filter { $0.unread }.count }
 
@@ -58,22 +71,55 @@ final class NotifyCenter {
     func post(kind: String, title: String, body: String,
               targetID: UUID?) -> UUID {
         let f = DateFormatter(); f.dateFormat = "HH:mm"
+        let date = now()
         let item = NotifItem(kind: kind, title: title, body: body,
-                             targetID: targetID, time: f.string(from: Date()))
+                             targetID: targetID, time: f.string(from: date),
+                             unread:viewers.isEmpty,createdAt:date,readAt:viewers.isEmpty ? nil : date)
         items.insert(item, at: 0)
+        pruneItems(at:date)
         changed()
         return item.id
     }
     func markRead(_ id: UUID) {
+        prune()
         guard let index = items.firstIndex(where: { $0.id == id }),
               items[index].unread else { return }
         items[index].unread = false
+        items[index].readAt = now()
+        pruneItems(at:now())
         changed()
     }
     func markAllRead() {
-        for i in items.indices { items[i].unread = false }
-        changed()
+        let date = now(), hadUnread = unread > 0
+        for i in items.indices where items[i].unread { items[i].unread = false; items[i].readAt = date }
+        let removed = pruneItems(at:date)
+        if hadUnread || removed { changed() }
     }
+    /// Each open window owns a token; closing one panel must not end another's viewing state.
+    func beginViewing() -> UUID {
+        let id = UUID(); viewers.insert(id); markAllRead(); return id
+    }
+    func endViewing(_ id:UUID) { viewers.remove(id) }
+    @discardableResult private func pruneItems(at date:Date) -> Bool {
+        let before = items.count
+        var readCount = 0
+        items.removeAll { item in
+            guard !item.unread else { return false }
+            if date.timeIntervalSince(item.readAt ?? item.createdAt) >= Self.readTTL { return true }
+            readCount += 1
+            return readCount > Self.readLimit
+        }
+        if items.count > Self.totalLimit {
+            var excess = items.count-Self.totalLimit
+            // Prefer old read entries; only an all-unread overflow drops old unread entries.
+            for index in items.indices.reversed() where excess > 0 && !items[index].unread {
+                items.remove(at:index); excess -= 1
+            }
+            if excess > 0 { items.removeLast(excess) }
+        }
+        return before != items.count
+    }
+    func prune() { if pruneItems(at:now()) { changed() } }
     func clear() { items.removeAll(); changed() }
     /// dev hook：JSON 摘要
     var json: String {
@@ -98,6 +144,15 @@ final class NotifyPanel: NSView {
     private let header = NotificationHeaderContent()
     private var rows: [NSView] = []
     private let center: NotifyCenter
+    private var viewingToken: UUID?
+    func beginViewing() {
+        guard viewingToken == nil else { return }
+        viewingToken = center.beginViewing()
+    }
+    func endViewing() {
+        if let token = viewingToken { center.endViewing(token); viewingToken = nil }
+    }
+    deinit { endViewing(); NotificationCenter.default.removeObserver(self) }
 
     init(center: NotifyCenter = .shared) {
         self.center = center
