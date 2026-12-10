@@ -1564,7 +1564,7 @@ static hb_err apply_remote_blob(hb_sync *s, const char *id, const char *type,
     sodium_memzero(pt, strlen(pt));
     sodium_free(pt);
 
-    e = hb__vault_rows(s->v, &rows, &n);
+    e = hb__vault_row_for_id(s->v, id, &rows, &n);
     if (e != HB_OK)
         goto out;
     for (i = 0; i < n; i++)
@@ -1595,75 +1595,113 @@ hb_err hb_sync_pull_path(hb_sync *s, char **out)
     return HB_OK;
 }
 
-hb_err hb_sync_apply_pull(hb_sync *s, const char *resp_json,
-                          hb_sync_pull_stats *stats)
-{
-    cJSON *j, *objs, *it;
-    hb_err e = HB_OK;
+struct hb_sync_pull_job {
+    cJSON *root, *next;
+    int64_t cursor;
+    bool more, prepared, finished;
+    hb_sync_pull_stats stats;
+};
 
-    memset(stats, 0, sizeof *stats);
-    e=hb__vault_activity_prepare(s->v);
-    if(e!=HB_OK)return e;
-    j = cJSON_Parse(resp_json);
-    if (!j)
-        return HB_ERR_INVALID;
-    objs = cJSON_GetObjectItemCaseSensitive(j, "objects");
-    if (!cJSON_IsArray(objs)) {
-        cJSON_Delete(j);
-        return HB_ERR_INVALID;
+hb_err hb_sync_pull_job_new(const char *resp_json, hb_sync_pull_job **out)
+{
+    if (!out || !resp_json) return HB_ERR_INVALID;
+    *out = NULL;
+    cJSON *root = cJSON_Parse(resp_json);
+    if (!root) return HB_ERR_INVALID;
+    cJSON *objects = cJSON_GetObjectItemCaseSensitive(root, "objects");
+    cJSON *next = cJSON_GetObjectItemCaseSensitive(root, "next");
+    if (!cJSON_IsArray(objects) || !cJSON_IsNumber(next)) { cJSON_Delete(root); return HB_ERR_INVALID; }
+    hb_sync_pull_job *job = calloc(1, sizeof(*job));
+    if (!job) { cJSON_Delete(root); return HB_ERR_NOMEM; }
+    job->root = root; job->next = objects->child;
+    job->cursor = (int64_t)next->valuedouble;
+    job->more = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "more"));
+    *out = job;
+    return HB_OK;
+}
+
+void hb_sync_pull_job_free(hb_sync_pull_job *job)
+{
+    if (!job) return;
+    cJSON_Delete(job->root); free(job);
+}
+
+static hb_err pull_apply_object(hb_sync *s, hb_sync_pull_job *job, cJSON *it)
+{
+    hb_err e = HB_OK;
+    cJSON *jid = cJSON_GetObjectItemCaseSensitive(it, "id");
+    cJSON *jty = cJSON_GetObjectItemCaseSensitive(it, "type");
+    cJSON *jseq = cJSON_GetObjectItemCaseSensitive(it, "seq");
+    cJSON *jbl = cJSON_GetObjectItemCaseSensitive(it, "blob");
+    const char *scope;
+    if (!cJSON_IsString(jid) || !cJSON_IsString(jty) ||
+        !cJSON_IsNumber(jseq) || !cJSON_IsString(jbl))
+        return HB_OK;
+    scope = scope_of_type(jty->valuestring);
+    if (!scope || !hb_sync_scope_get(s, scope)) {
+        job->stats.skipped_scope++;
+        return HB_OK;
     }
-    if (!s->vk) {
-        cJSON_Delete(j);
-        return HB_ERR_CRYPTO;
-    }
-    cJSON_ArrayForEach(it, objs) {
-        cJSON *jid = cJSON_GetObjectItemCaseSensitive(it, "id");
-        cJSON *jty = cJSON_GetObjectItemCaseSensitive(it, "type");
-        cJSON *jseq = cJSON_GetObjectItemCaseSensitive(it, "seq");
-        cJSON *jbl = cJSON_GetObjectItemCaseSensitive(it, "blob");
-        const char *scope;
-        if (!cJSON_IsString(jid) || !cJSON_IsString(jty) ||
-            !cJSON_IsNumber(jseq) || !cJSON_IsString(jbl))
-            continue;
-        scope = scope_of_type(jty->valuestring);
-        if (!scope || !hb_sync_scope_get(s, scope)) {
-            stats->skipped_scope++;
-            continue;
+    {
+        size_t blen = 0;
+        uint8_t *bin = b64_dec(jbl->valuestring, &blen);
+        int df = 0;
+        if (!bin) {
+            job->stats.decrypt_failed++;
+            return HB_OK;
         }
-        {
-            size_t blen = 0;
-            uint8_t *bin = b64_dec(jbl->valuestring, &blen);
-            int df = 0;
-            if (!bin) {
-                stats->decrypt_failed++;
-                continue;
-            }
-            e = apply_remote_blob(s, jid->valuestring, jty->valuestring,
-                                  (int64_t)jseq->valuedouble, bin, blen, &df);
-            sodium_memzero(bin, blen);
-            sodium_free(bin);
-            if (df)
-                stats->decrypt_failed++;
-            else if (e == HB_OK)
-                stats->applied++;
-            if (e != HB_OK)
-                break;
+        e = apply_remote_blob(s, jid->valuestring, jty->valuestring,
+                              (int64_t)jseq->valuedouble, bin, blen, &df);
+        sodium_memzero(bin, blen);
+        sodium_free(bin);
+        if (df)
+            job->stats.decrypt_failed++;
+        else if (e == HB_OK)
+            job->stats.applied++;
+        if (e != HB_OK) return e;
+    }
+    return e;
+}
+
+hb_err hb_sync_pull_job_step(hb_sync *s, hb_sync_pull_job *job, size_t max_objects,
+                            hb_sync_pull_stats *stats, bool *done)
+{
+    if (!s || !job || !stats || !done || !max_objects) return HB_ERR_INVALID;
+    *done = job->finished; *stats = job->stats;
+    if (job->finished) return HB_OK;
+    if (!s->vk) return HB_ERR_CRYPTO;
+    hb_err e = HB_OK;
+    if (!job->prepared) {
+        e = hb__vault_activity_prepare(s->v);
+        if (e != HB_OK) return e;
+        job->prepared = true;
+    }
+    while (job->next && max_objects--) {
+        cJSON *it = job->next;
+        e = pull_apply_object(s, job, it);
+        if (e != HB_OK) { *stats = job->stats; return e; }
+        job->next = it->next;
+    }
+    if (!job->next) {
+        e = meta_set_i64(s->v, "sync.cursor", job->cursor);
+        if (e == HB_OK) {
+            job->stats.cursor = job->cursor; job->stats.more = job->more;
+            job->finished = true; *done = true;
         }
     }
-    if (e == HB_OK) {
-        cJSON *next = cJSON_GetObjectItemCaseSensitive(j, "next");
-        cJSON *more = cJSON_GetObjectItemCaseSensitive(j, "more");
-        int64_t cur;
-        if (!cJSON_IsNumber(next)) {
-            cJSON_Delete(j);
-            return HB_ERR_INVALID;
-        }
-        cur = (int64_t)next->valuedouble;
-        e = meta_set_i64(s->v, "sync.cursor", cur);
-        stats->cursor = cur;
-        stats->more = cJSON_IsTrue(more);
-    }
-    cJSON_Delete(j);
+    *stats = job->stats;
+    return e;
+}
+
+hb_err hb_sync_apply_pull(hb_sync *s, const char *resp_json, hb_sync_pull_stats *stats)
+{
+    if (!stats) return HB_ERR_INVALID;
+    memset(stats, 0, sizeof(*stats));
+    hb_sync_pull_job *job = NULL;
+    hb_err e = hb_sync_pull_job_new(resp_json, &job);
+    bool done = false;
+    if (e == HB_OK) e = hb_sync_pull_job_step(s, job, SIZE_MAX, stats, &done);
+    hb_sync_pull_job_free(job);
     return e;
 }
 
@@ -1722,7 +1760,7 @@ hb_err hb_sync_build_push(hb_sync *s, hb_sync_push **out)
         return HB_ERR_CRYPTO;
     e=hb__vault_activity_prepare(s->v);
     if(e!=HB_OK)return e;
-    e = hb__vault_rows(s->v, &rows, &n);
+    e = hb__vault_dirty_rows(s->v, &rows, &n);
     if (e != HB_OK)
         return e;
     p = calloc(1, sizeof *p);

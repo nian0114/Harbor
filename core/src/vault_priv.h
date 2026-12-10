@@ -34,6 +34,8 @@ typedef struct {
 } hb__vault_row;
 
 hb_err hb__vault_rows(hb_vault *v, hb__vault_row **out, size_t *n);
+hb_err hb__vault_dirty_rows(hb_vault *v, hb__vault_row **out, size_t *n);
+hb_err hb__vault_row_for_id(hb_vault *v, const char *id, hb__vault_row **out, size_t *n);
 void   hb__vault_rows_free(hb__vault_row *r, size_t n);
 
 /* 解密整个 secret map（二进制 map 明文，sodium_malloc'd）。无 secret → NOT_FOUND。 */

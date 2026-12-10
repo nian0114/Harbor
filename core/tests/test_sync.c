@@ -1638,10 +1638,56 @@ static void t_activity(void)
     fs_free(&server);close_vault(va,a);close_vault(vb,b);
 }
 
+static void t_pull_job(void)
+{
+    hb_sync *a, *b;
+    hb_vault *va = open_vault(DEK_A, &a), *vb = open_vault(DEK_B, &b);
+    fserver server = {0};
+    for (int i = 0; i < 4; i++) {
+        hb_obj *host = hb_obj_new("host");
+        hb_obj_set_str(host, "name", "slice-fixture");
+        CHECK_EQ_INT(hb_vault_put(va, host), HB_OK); hb_obj_free(host);
+    }
+    do_push(a, &server);
+    char *path = NULL;
+    CHECK_EQ_INT(hb_sync_pull_path(b, &path), HB_OK);
+    char *body = fs_get(&server, path); free(path);
+    hb_sync_pull_job *job = NULL;
+    CHECK_EQ_INT(hb_sync_pull_job_new(body, &job), HB_OK);
+    hb_sync_pull_stats stats;
+    bool done = false;
+    CHECK_EQ_INT(hb_sync_pull_job_step(b, job, 1, &stats, &done), HB_OK);
+    CHECK(!done); CHECK_EQ_INT(stats.applied, 1);
+    CHECK_EQ_INT(hb_sync_pull_path(b, &path), HB_OK);
+    CHECK(strstr(path, "since=0&") != NULL); free(path);
+    hb_sync_pull_job_free(job); /* Cancel without committing the server cursor. */
+    CHECK_EQ_INT(hb_sync_pull_job_new(body, &job), HB_OK);
+    size_t steps = 0;
+    do {
+        CHECK_EQ_INT(hb_sync_pull_job_step(b, job, 1, &stats, &done), HB_OK);
+        CHECK(stats.applied <= ++steps);
+    } while (!done && steps < 32);
+    CHECK(done); CHECK_EQ_INT(steps, server.n);
+    CHECK_EQ_INT(hb_sync_pull_path(b, &path), HB_OK);
+    char expected[64]; snprintf(expected, sizeof expected, "since=%lld&", (long long)server.seq);
+    CHECK(strstr(path, expected) != NULL); free(path);
+    size_t applied = stats.applied;
+    CHECK_EQ_INT(hb_sync_pull_job_step(b, job, 1, &stats, &done), HB_OK);
+    CHECK_EQ_INT(stats.applied, applied);
+    hb_obj **hosts = NULL; size_t count = 0;
+    CHECK_EQ_INT(hb_vault_list(vb, "host", &hosts, &count), HB_OK);
+    CHECK_EQ_INT(count, 4); hb_obj_list_free(hosts, count);
+    hb_sync_pull_job_free(job); free(body);
+    CHECK_EQ_INT(hb_sync_pull_job_new("{\"objects\":[],\"next\":false}", &job), HB_ERR_INVALID);
+    CHECK(job == NULL);
+    fs_free(&server); close_vault(va, a); close_vault(vb, b);
+}
+
 int main(void)
 {
     hb_core_init();
     t_activity();
+    t_pull_job();
     t_bip39();
     t_kdf_wrap();
     t_blob();
