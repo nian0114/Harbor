@@ -190,7 +190,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         guard active, window != nil else { return }
         if phase == .username { window?.makeFirstResponder(username) }
         else if phase == .authentication || phase == .secret { window?.makeFirstResponder(method == "key" && phase != .secret ? keyPicker : passwordBox.activeField) }
-        else if phase == .hostKey { window?.makeFirstResponder(closeButton) }
+        else if phase == .hostKey { window?.makeFirstResponder(changedKey ? closeButton : trustButton) }
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -534,6 +534,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     }
     func invalidate() {
         active = false; completion = UUID(); stagedPassword = nil; automaticPassword = nil; progress.stop(); setMenuOpen(false)
+        trustButton.keyEquivalent = ""
         savePassphrase = nil; rememberPassphrase.state = .off
         let trust = pendingTrust, secret = pendingSecret; pendingTrust = nil; pendingSecret = nil
         trust?(.reject); secret?(nil); passwordBox.stringValue = ""
@@ -603,6 +604,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         trustBox.isHidden = phase != .hostKey
         trustConfirmation.isHidden = phase != .hostKey || changedKey
         trustButton.isHidden = phase != .hostKey || changedKey; trustOnce.isHidden = trustButton.isHidden
+        trustButton.keyEquivalent = active && phase == .hostKey && !changedKey ? "\r" : ""
+        trustButton.keyEquivalentModifierMask = []
         restartButton.isHidden = phase != .failed
         remoteSettingsButton.isHidden = !isRemote || phase != .failed
         closeButton.isHidden = false
