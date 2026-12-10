@@ -21,6 +21,7 @@ if host_machine.system() == 'darwin'
 endif
 thread_dep = dependency('threads')
 util_dep = cc.find_library('util', required: false)
+math_dep = cc.find_library('m', required: true)
 
 # NLS：dgettext 在 glibc/libintl 可用时启用 HB_TR() 翻译（msgid 是中文）。
 core_c_args = []
@@ -86,14 +87,14 @@ harbor_core_lib = static_library('harbor-core',
     c_args: core_c_args,
     link_whole: cjson_lib,
     dependencies: [sqlite3_dep, zlib_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
-                   thread_dep, util_dep, vncclient_dep] + freerdp_deps + fido_deps,
+                   thread_dep, util_dep, math_dep, vncclient_dep] + freerdp_deps + fido_deps,
 )
 
 harbor_core_dep = declare_dependency(
     link_with: harbor_core_lib,
     include_directories: core_inc,
     dependencies: [sqlite3_dep, zlib_dep, sodium_dep, vterm_dep, ssh2_dep, crypto_dep,
-                   thread_dep, util_dep, vncclient_dep] + freerdp_deps + fido_deps,
+                   thread_dep, util_dep, math_dep, vncclient_dep] + freerdp_deps + fido_deps,
 )
 
 if get_option('tests')
