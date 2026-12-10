@@ -1042,9 +1042,79 @@ static void test_detached_search_snapshot(void)
     hb_vt_search_snapshot_free(snapshot);
 }
 
+/* A one-byte reference cannot use decoded ASCII spans. Compare whole runs
+ * against it at transport boundaries, including the cells around wide glyphs
+ * and combining marks which arrive in a subsequent write. */
+static void check_ascii_stream_equal(hb_vt *run, hb_vt *reference)
+{
+    CHECK_EQ_INT(hb_vt_scrollback_count(run), hb_vt_scrollback_count(reference));
+    CHECK(hb_vt_total_pushed(run) == hb_vt_total_pushed(reference));
+    int ar, ac, ashape, br, bc, bshape;
+    bool av, ab, bv, bb;
+    hb_vt_cursor(run, &ar, &ac, &av, &ab, &ashape);
+    hb_vt_cursor(reference, &br, &bc, &bv, &bb, &bshape);
+    CHECK(ar == br && ac == bc && av == bv && ab == bb && ashape == bshape);
+    int history = hb_vt_scrollback_count(run);
+    for (int row = -history; row < 4; row++) {
+        CHECK(hb_vt_line_wrapped(run, row) == hb_vt_line_wrapped(reference, row));
+        for (int col = 0; col < 13; col++) {
+            hb_cell a, b;
+            CHECK(hb_vt_get_cell(run, row, col, &a));
+            CHECK(hb_vt_get_cell(reference, row, col, &b));
+            CHECK(!memcmp(a.chars, b.chars, sizeof a.chars));
+            CHECK(a.width == b.width && a.attrs == b.attrs && a.hyperlink == b.hyperlink);
+            CHECK(!memcmp(&a.fg, &b.fg, sizeof a.fg) && !memcmp(&a.bg, &b.bg, sizeof a.bg));
+        }
+    }
+    char *a = hb_vt_get_text(run, -history, 0, 3, 13, true);
+    char *b = hb_vt_get_text(reference, -history, 0, 3, 13, true);
+    CHECK_EQ_STR(a, b); free(a); free(b);
+}
+
+static void test_ascii_run_transport_equivalence(void)
+{
+    const char *cases[][5] = {
+        {"abcdefghijklm", "n", "opqrstuvwxyz\r\nnext", NULL},
+        {"base", "\xcc\x81", " and e\xcc\x81nd", NULL},
+        {"abcdefghijkl", "m", "\xcc\x81", "n", NULL},
+        {"\xe4\xb8\xad\xe6\x96\x87", "\033[1;2HABCDEFG", "\033[1;1Hxy", NULL},
+        {"0123456789\xe4\xb8\xad", "\033[1;1HABCDEFGHIJK", "Z", NULL},
+        {"\033[?7labcdefghijklmnopqrstuv", "more ASCII", "\033[?7hX", NULL},
+        {"existing text", "\033[1;2H\033[4hINSERT", "\033[4lreplace", NULL},
+        {"\033#6double width line", "\r\n\033#3top", "\r\n\033#4bottom", NULL},
+        {"\033(0lqqqk\033(Btext", "\r\n\033[31;2mcolored text", "\033[0mplain", NULL},
+        {"\033]8;;https://example.invalid\033\\linked ASCII", "\033]8;;\033\\plain", NULL},
+        {"one\r\ntwo\r\nthree\r\nfour\r\nfive", "\r\nsix\r\nseven\r\neight", NULL},
+        {"before", "\033[?1049halternate ASCII", "\033[?1049lafter", NULL},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        hb_vt *run = mkvt(4, 13, 20), *reference = mkvt(4, 13, 20);
+        for (size_t j = 0; j < 5 && cases[i][j]; j++) {
+            const char *text = cases[i][j]; size_t length = strlen(text);
+            hb_vt_feed(run, text, length);
+            for (size_t at = 0; at < length; at++) hb_vt_feed(reference, text + at, 1);
+            check_ascii_stream_equal(run, reference);
+        }
+        hb_vt_free(run); hb_vt_free(reference);
+    }
+    /* A width reduction retains physical cells outside the viewport. A later
+     * write must trim the logical used extent just as putglyph does, or hidden
+     * text makes an erased bottom row incorrectly enter scrollback on resize. */
+    hb_vt *v = mkvt(4, 20, 20);
+    const char *hidden = "\033[4;15Hhidden";
+    hb_vt_feed(v, hidden, strlen(hidden));
+    hb_vt_resize(v, 4, 8);
+    const char *replace = "\033[4;1HAB\033[2K\033[H";
+    hb_vt_feed(v, replace, strlen(replace));
+    hb_vt_resize(v, 3, 8);
+    CHECK_EQ_INT(hb_vt_scrollback_count(v), 0);
+    hb_vt_free(v);
+}
+
 int main(void)
 
 {
+    test_ascii_run_transport_equivalence();
     test_snapshot_restores_current_pen();
     test_detached_search_snapshot();
     test_text_and_sgr();
