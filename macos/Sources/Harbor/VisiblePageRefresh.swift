@@ -29,6 +29,6 @@ final class VisiblePageRefresh {
             self.refresh()
         }
         pending = work
-        DispatchQueue.main.async(execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
     }
 }
