@@ -30,7 +30,8 @@ final class SerialTab: TermTab {
     override func start(reuse: OpaquePointer? = nil) {
         guard let term else { return }
         resetExit(); connectionError = nil; title = configuration.summary
-        let candidate = Session(serial:configuration,rows:Int32(max(1,term.rows())),cols:Int32(max(1,term.cols())),
+        let grid = term.sessionGrid()
+        let candidate = Session(serial:configuration,rows:Int32(grid.rows),cols:Int32(grid.cols),
             scrollback:Int32(Vault.shared.setting("scrollback") ?? "10000") ?? 10000,reuse:reuse)
         guard candidate.sess != nil else {
             connectionError = candidate.serialError ?? L("无法打开串口")

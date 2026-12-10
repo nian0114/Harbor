@@ -116,7 +116,8 @@ final class SSHTab: TermTab, ConnDelegate {
         resetExit()
         statusDot = Theme.dotPend
         guard let term else { return }
-        conn.start(rows: Int32(term.rows()), cols: Int32(term.cols()))
+        let grid = term.sessionGrid()
+        conn.start(rows: Int32(grid.rows), cols: Int32(grid.cols))
     }
     private func startQuick(_ host: HostRec, password: String?) {
         session?.onEvent = nil
@@ -125,7 +126,8 @@ final class SSHTab: TermTab, ConnDelegate {
         conn.prepareQuickConnection(host,password:password)
         ended = false; failed = false; resetExit(); statusDot = Theme.dotPend
         guard let term else { return }
-        conn.start(rows:Int32(term.rows()),cols:Int32(term.cols()))
+        let grid = term.sessionGrid()
+        conn.start(rows:Int32(grid.rows),cols:Int32(grid.cols))
     }
 
     // ---------- 连接进度视图 ----------

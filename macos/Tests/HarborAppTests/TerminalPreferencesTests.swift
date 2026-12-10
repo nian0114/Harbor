@@ -67,6 +67,9 @@ final class TerminalPreferencesTests: XCTestCase {
         // at800px. Exercise an actual grid-size change, not a font-name change
         // that correctly needs no PTY resize notification.
         terminal.fontName = "Helvetica"
+        let resized = expectation(description:"Settled font geometry reaches the size observer")
+        DispatchQueue.main.async { resized.fulfill() }
+        wait(for:[resized],timeout:2)
         XCTAssertEqual(last?.0, terminal.rows())
         XCTAssertEqual(last?.1, terminal.cols())
     }

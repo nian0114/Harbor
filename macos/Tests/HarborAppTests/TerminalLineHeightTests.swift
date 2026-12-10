@@ -94,6 +94,15 @@ final class TerminalLineHeightTests: XCTestCase {
             term.fontSize = metrics.0; term.lineHeight = metrics.1
             term.frame = NSRect(x: 0, y: 0, width: 800, height: metrics.2)
             let rows = term.rows(), columns = term.cols()
+            // Size notifications coalesce layout on the main queue. Wait for
+            // the real backend resize before asking the shell for its size.
+            let deadline = Date(timeIntervalSinceNow:2)
+            var actualRows:Int32 = 0, actualCols:Int32 = 0
+            repeat {
+                RunLoop.main.run(until:Date(timeIntervalSinceNow:0.005))
+                hb_vt_size(session.vt,&actualRows,&actualCols)
+            } while (actualRows != Int32(rows) || actualCols != Int32(columns)) && Date() < deadline
+            XCTAssertEqual(actualRows,Int32(rows)); XCTAssertEqual(actualCols,Int32(columns))
             let marker = "PITCH_\(index)_", expected = marker+"\(rows) \(columns)"
             let done = expectation(description: "PTY stty matches the visible fractional grid")
             var received = false
