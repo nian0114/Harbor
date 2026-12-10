@@ -126,7 +126,12 @@ final class RetainedFeedbackMotionTests:AppControllerTestCase {
                 split.drawDivider(in:NSRect(x:0,y:0,width:6,height:100));NSGraphicsContext.restoreGraphicsState()
                 return bitmap.colorAt(x:3,y:50)!.alphaComponent
             }
-            window.shown=true;split.mouseEntered(with:event());XCTAssertLessThan(alpha(),0.999)
+            let first = try XCTUnwrap(split.arrangedSubviews.first)
+            let point = split.isVertical ? NSPoint(x:first.frame.maxX+3,y:split.bounds.midY)
+                : NSPoint(x:split.bounds.midX,y:first.frame.maxY+3)
+            let entered = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:split.convert(point,to:nil),
+                modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))
+            window.shown=true;split.mouseEntered(with:entered);XCTAssertLessThan(alpha(),0.999)
             RunLoop.main.run(until:Date(timeIntervalSinceNow:0.2));XCTAssertEqual(alpha(),1,accuracy:0.01)
             split.viewDidHide();XCTAssertEqual(alpha(),0,accuracy:0.01)
         }
