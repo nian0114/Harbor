@@ -27,6 +27,9 @@ final class HintBoxLabel: VWrappingLabel {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // The native field editor owns glyphs and selection during a drag.
+        // Painting our calibrated baseline underneath it produces doubled text.
+        guard currentEditor() == nil else { return }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         if isFlipped { context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1) }

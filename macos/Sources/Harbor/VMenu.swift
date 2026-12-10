@@ -43,6 +43,7 @@ enum VMenuTypography {
 private final class MenuTextLabel: VWrappingLabel {
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
     override func draw(_ dirtyRect: NSRect) {
+        guard currentEditor() == nil else { return }
         guard bounds.width > 0, let context = NSGraphicsContext.current?.cgContext else { return }
         let value = NSMutableAttributedString(attributedString: attributedStringValue)
         guard value.length > 0 else { return }
