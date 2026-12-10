@@ -62,7 +62,8 @@ final class WorkspaceTitleFieldsTests:XCTestCase {
         let full=name+" · ssh, deploy",label=try XCTUnwrap(box.titleLabel),head=try XCTUnwrap(box.subviews.first as? WorkspacePaneHeader)
         XCTAssertEqual(label.stringValue,full);XCTAssertEqual(label.accessibilityValue() as? String,full)
         XCTAssertEqual(label.lineBreakMode,.byTruncatingTail)
-        XCTAssertEqual(head.toolTip,L("拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab"))
+        XCTAssertNil(head.toolTip)
+        XCTAssertEqual(head.accessibilityHelp(),L("拖动标题栏可调整分屏位置，拖到顶部标签栏可移出为独立 Tab"))
         XCTAssertFalse(label.isSelectable);XCTAssertFalse(head.mouseDownCanMoveWindow)
         XCTAssertNil(leaf.session)
     }
