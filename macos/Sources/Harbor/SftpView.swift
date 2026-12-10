@@ -418,6 +418,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     var shown: [FsEntry] = []
     private var showHidden = true
     private var loading = false
+    private var transferRefresh:DispatchWorkItem?
     private var listGen: UInt = 0
     private var gen: UInt = 0
     private var backB, fwdB, upB: NSButton!
@@ -1009,6 +1010,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         }
     }
     func refresh(showFeedback: Bool = false) {
+        transferRefresh?.cancel();transferRefresh=nil
         guard let fs, let cwd else { return }
         loading = true
         let g = { () -> UInt in self.gen &+= 1; return self.gen }()
@@ -1027,6 +1029,19 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             }
         }
         _ = g
+    }
+    func refreshAfterTransfer() {
+        guard transferRefresh == nil,let fs,let cwd else { return }
+        let generation=transferGeneration
+        let listing=listGen
+        let work=DispatchWorkItem { [weak self] in
+            guard let self,self.listGen == listing else { return }
+            self.transferRefresh=nil
+            guard self.operationContextMatches(fs:fs,directory:cwd,generation:generation) else { return }
+            self.refresh()
+        }
+        transferRefresh=work
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.12,execute:work)
     }
     /// 大目录（2000+）：entry 重建 + 过滤 + 排序一次性在后台算完
     /// （原逐条 FsEntry 重建 + applyShown 各一遍，debug 下合计 ~1s
@@ -1076,10 +1091,12 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         shown = entries
         table.deselectAll(nil)
         reloadVisible()
+        guard !selected.isEmpty else { return }
         let indexes = IndexSet(entries.indices.filter { selected.contains(entries[$0].path) })
         table.selectRowIndexes(indexes, byExtendingSelection: false)
     }
     private func resetListing() {
+        transferRefresh?.cancel();transferRefresh=nil
         listGen &+= 1
         shownGen &+= 1
         table.deselectAll(nil)
@@ -3011,7 +3028,8 @@ final class SftpView: NSView {
 
     private func xheadSync() {
         let kept = TransferQueueRetention.retained(xers)
-        for job in xers where !kept.contains(where: { $0 === job }) {
+        let keptIDs=Set(kept.map(\.id))
+        for job in xers where !keptIDs.contains(job.id) {
             if let row = job.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
         }
         xers = kept
@@ -3112,7 +3130,7 @@ final class SftpView: NSView {
         xheadSync()
         if st == .done, let dp = x.dp, dp.state == .browse,
            dp.fs === x.route?.targetFS, dp.cwd == x.dstDir {
-            dp.refresh()
+            dp.refreshAfterTransfer()
         }
         if let completion = x.promiseCompletion {
             x.promiseCompletion = nil

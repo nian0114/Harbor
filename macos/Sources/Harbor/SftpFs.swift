@@ -278,8 +278,31 @@ final class RemoteFs: Fs {
     private let sess: Session
     private var pend: [UInt32: (FsRes) -> Void] = [:]
     private var dead = false
-    init(sess: Session) { self.sess = sess }
+    init(sess: Session) {
+        self.sess = sess
+        super.init()
+        sess.consumeSftpResult = { [weak self] in self?.consumeOwnedDirectory($0) ?? false }
+    }
     override func invalidate() { dead = true; pend.removeAll() }
+
+    private static let decodeQueue=DispatchQueue(label:"hb.fs.remote.decode",qos:.userInitiated)
+    static func decodeOwned(_ result:UnsafeMutablePointer<hb_sftp_result>,completion:@escaping(FsRes)->Void) {
+        decodeQueue.async {
+            let value=res(result.pointee,cwd:nil)
+            hb_sftp_result_free(result)
+            DispatchQueue.main.async { completion(value) }
+        }
+    }
+    private func consumeOwnedDirectory(_ result:UnsafeMutablePointer<hb_sftp_result>) -> Bool {
+        let value=result.pointee
+        guard !dead,value.kind == HB_SFTP_R_DONE,value.n>=128,
+              let callback=pend.removeValue(forKey:value.req) else { return false }
+        Self.decodeOwned(result) { [weak self] value in
+            guard self?.dead == false else { return }
+            callback(value)
+        }
+        return true
+    }
 
     /// sftp 请求提交；req==0 → 立即回 CONN 错（对齐 remote_submit）。
     private func submit(_ req: UInt32, _ cb: @escaping (FsRes) -> Void) {

@@ -17,6 +17,8 @@ final class Session {
     private var continuation: DispatchWorkItem?
     private var sourceRevision: UInt64 = 0
     var onEvent: ((hb_sess_event) -> Void)?
+    /// True transfers ownership. Decode/free large directories off AppKit.
+    var consumeSftpResult: ((UnsafeMutablePointer<hb_sftp_result>) -> Bool)?
     var exited = false
     private var remote=false
     var isLocal: Bool { !remote }
@@ -149,7 +151,9 @@ final class Session {
                 // request; OUTPUT and metadata need no database access.
                 TerminalClipboard.receive(ev,allowed:Vault.shared.settingsBool("osc52",false))
             }
-            onEvent?(ev)
+            if ev.type == HB_SESS_EV_SFTP,let result=ev.sftp,consumeSftpResult?(result) == true {
+                ev.sftp=nil
+            } else { onEvent?(ev) }
             hb_sess_event_clear(&ev)
             count += 1
             if count >= 64 || ProcessInfo.processInfo.systemUptime >= deadline {
