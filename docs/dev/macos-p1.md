@@ -661,3 +661,68 @@ longer references SecKeyCreateRandomKey or SecAccessControlCreateWithFlags and
 contains no obsolete deferral-button text. The local debug application bundle
 and English catalog were refreshed and signed with the Harbor identifier, then
 passed strict signature verification; the running application was not restarted.
+
+## Cross-page refresh audit on 2026-12-10
+
+This audit targets continued UI activity after navigation, hiding, focus changes
+and completed animations on macOS. It covers all ten Vault sections (hosts,
+keys, forwards, snippets, known hosts, logs, sharing, appearance, account and
+sessions), plus local SFTP, terminals/search, workspace panes, palette,
+notifications, forms/menus, and remote-desktop controls/rendering.
+
+The additional fixes are:
+
+- `2b49840`: terminal search focus painting compares resolved layer colors
+  before committing another transaction, including while hidden.
+- `1b1f84d`: repeated settled color targets no longer invoke paint callbacks;
+  an actual interrupted transition can still snap to its endpoint.
+- `2e3270f`: appearance preview blink ticks do not invalidate detached, hidden
+  or occluded terminals. Visible previews retain their blink behavior.
+
+The other window-update observers already guard unchanged focus/action state.
+Entrance animation cleanup removes its tracked view registrations. Page model
+refreshes merge hidden browser invalidations. Transfer/pulse animations check
+view visibility. Background session, sync and reconnect work has a separate
+purpose from view animation and is not disabled by this audit.
+
+A fresh isolated application exercised 30 navigation/idle scenarios, including
+revisiting every section and leaving a search box or local SFTP browser hidden.
+After a 500 ms settling period, one-second CPU samples were approximately
+0–2%, and diagnostic replies remained below 1 ms. These are smoke measurements,
+not stress, populated-vault, network-latency or first-frame benchmarks. Real
+remote sessions and the user's running application were not restarted.
+
+The focused regressions passed 21/21. An isolated app-host run covered 148 UI
+test classes; the final merged results are **531 passed, 20 failed, 0 skipped**.
+There are no remaining test-process crashes or timeouts. Two permanent fixture
+repairs made the divider event hit its actual geometry and kept HostStore alive
+while its borrowed identifier was copied; the original monitor-test crash was
+in that test's dangling-pointer read, not the monitor implementation.
+
+The remaining failures below require separate validation against current UI
+requirements and lifecycle expectations. They are not counted as passing and
+have not been relabeled as obsolete tests or fixed by these refresh changes.
+
+| Test class | Failed cases | Observed discrepancy |
+|---|---:|---|
+| AccountEditorLayoutTests | 1 | Modal/field widths, including 540 vs 520 |
+| AppearanceLayoutTests | 1 | Slider count and quantization assumptions |
+| AppearanceSettingsLayoutTests | 1 | 34 vs 32 control height |
+| AuxiliarySessionLifecycleTests | 1 | Auxiliary online/sleep/wake counts |
+| ForwardTableLayoutTests | 1 | 12.5 vs 13 endpoint font |
+| HostBrowseLayoutTests | 2 | Card badge bounds and narrow list columns |
+| HostDrawerMotionTests | 1 | Single/double-click routing expectation |
+| KnownBrowserTests | 1 | Retained browser state after navigation/wipe |
+| NewTabPageTests | 1 | Expected query entrance animation absent |
+| RemoteSettingsFlowTests | 3 | Host/session field geometry and resize |
+| SSHAuthMethodEntranceTests | 1 | Rebuilt onboarding header entrance |
+| SceneMotionTests | 1 | Same-section entrance animation retained |
+| ShareJoinLifecycleTests | 1 | Modal still attached at delivery check |
+| ShareLinkLayoutTests | 1 | One-point link box measurements |
+| SnippetRefreshEditingTests | 1 | Incoming card not present at assertion time |
+| SwitchMotionTests | 1 | Disabled/focus visual state |
+| WatchDialogLayoutTests | 1 | Modal width, switch count and action bounds |
+
+Local artifacts are under `.cache/ui-idle-audit/`: `report.md`, `after/results.json`,
+`final-test-results.json`, `final-regressions.log`, and the individual `hosted/`
+and `confirm/` logs. The signed debug app is `.cache/ui-idle-audit/Harbor.app`.
