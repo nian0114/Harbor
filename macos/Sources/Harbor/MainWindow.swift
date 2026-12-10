@@ -264,6 +264,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     func select(_ i: Int) {
         guard i >= 0 && i < tabs.count else { return }
+        let span = PageSwitchTrace.begin("TabSwitch"); defer { span.end() }
+        let sequence = PageSwitchTrace.requested()
+        tabs[i].allTerms.forEach { $0.switchSequence = sequence }
         // Every route (mouse, shortcut, notification and dev action) uses this
         // cleanup. Do not rely on an outside mouse click to dismiss overlays.
         Palette.close(in: self, restoreFocus: false)

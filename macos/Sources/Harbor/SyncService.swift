@@ -259,7 +259,7 @@ final class SyncService {
                 if authed && requestGeneration != self.gen { cb(0, nil, nil); return }
                 if round, let i = self.roundTasks.firstIndex(
                     of: task) { self.roundTasks.remove(at: i) }
-                guard err == nil, let data,
+                guard err == nil, data != nil,
                       let r = resp as? HTTPURLResponse
                 else {
                     let message = TransportSecurity.shared.failure(for: url)
@@ -981,6 +981,7 @@ final class SyncService {
 
     private func applyPull(_ batch: SyncPullBatch, revision: UInt64, account: Int) {
         guard gen == account, roundRevision == revision, busy, let sync else { return }
+        let span = PageSwitchTrace.begin("SyncPullSlice"); defer { span.end() }
         let deadline = ProcessInfo.processInfo.systemUptime + 0.002
         var stats = hb_sync_pull_stats(), done = false
         for _ in 0..<8 {

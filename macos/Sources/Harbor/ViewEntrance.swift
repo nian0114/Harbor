@@ -36,6 +36,7 @@ enum ViewEntrance {
         for view in hosts.keyEnumerator().allObjects as? [NSView] ?? [] where view is TransitionSnapshot { view.removeFromSuperview() }
     }
     static func cancel(in view:NSView) {
+        let span = PageSwitchTrace.begin("AnimationCleanup"); defer { span.end() }
         var visited = Set<ObjectIdentifier>()
         let keys = Array(managed.keys)
         func clear(_ layer:CALayer) {

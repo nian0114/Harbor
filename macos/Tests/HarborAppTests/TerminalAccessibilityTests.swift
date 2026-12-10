@@ -51,6 +51,24 @@ final class TerminalAccessibilityTests: XCTestCase {
         feed("\u{1b}[?1049l", to: vt)
         XCTAssertTrue(TerminalAccessibleScreen(vt: vt, visibleRows: 3, scrollOffset: 0).text.contains("visible-four"))
     }
+    func testCachedProjectionTracksOutputAndRetiredSources() throws {
+        let vt = try XCTUnwrap(hb_vt_new(3, 30, 10))
+        let terminal = TerminalView()
+        terminal.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
+        terminal.extVt = vt
+        feed("first", to: vt)
+        for _ in 0..<20 { XCTAssertTrue((terminal.accessibilityValue() as? String)?.hasPrefix("first") == true) }
+        feed("\r\nsecond\u{1b}[8msecret\u{1b}[0m", to: vt)
+        let latest = try XCTUnwrap(terminal.accessibilityValue() as? String)
+        XCTAssertTrue(latest.contains("second")); XCTAssertFalse(latest.contains("secret"))
+        terminal.extVt = nil; hb_vt_free(vt)
+        XCTAssertEqual(terminal.accessibilityValue() as? String, "")
+        let replacement = try XCTUnwrap(hb_vt_new(3, 30, 10))
+        defer { terminal.extVt = nil; hb_vt_free(replacement) }
+        feed("replacement", to: replacement); terminal.extVt = replacement
+        XCTAssertTrue((terminal.accessibilityValue() as? String)?.hasPrefix("replacement") == true)
+    }
+
     func testTerminalExposesLiveAXTextAndRangeFramesWithoutAnEditableDocument() throws {
         let vt = try XCTUnwrap(hb_vt_new(3, 30, 0))
         defer { hb_vt_free(vt) }

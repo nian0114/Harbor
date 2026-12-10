@@ -42,6 +42,7 @@ struct RowLayout {
 }
 
 final class TerminalView: NSView, NSTextInputClient {
+    var switchSequence: UInt64 = 0
     var fontName = TerminalPreferences.defaultFont { didSet { if oldValue != fontName { rebuildFont(); fitNotify() } } }
     var fontSize = TerminalPreferences.defaultSize { didSet { if oldValue != fontSize { rebuildFont(); fitNotify() } } }
     var lineHeight = TerminalPreferences.defaultLineHeight { didSet { if oldValue != lineHeight { rebuildFont(); fitNotify() } } }
@@ -242,7 +243,7 @@ final class TerminalView: NSView, NSTextInputClient {
         guard !isPreview, offlineInput == nil, let vt,
               extVt == nil ? session?.alive == true : extWritable else { return }
         guard reportedTerminalFocus != focused else { return }
-        hb_vt_focus(vt, focused)
+        PageSwitchTrace.measure("FocusReport") { hb_vt_focus(vt, focused) }
         reportedTerminalFocus = focused
     }
     private func resetTerminalFocus() {
@@ -508,7 +509,7 @@ final class TerminalView: NSView, NSTextInputClient {
         let serial = submittedFrames+1
         let background=backgroundOpacity < 1 ? Theme.RGBA(r:0,g:0,b:0,a:0) : theme.bg
         let submitted = metalRenderer.draw(metalPaints(), background: background, size: bounds.size,
-            scale: window?.backingScaleFactor ?? 1, layer: layer, serial:serial)
+            scale: window?.backingScaleFactor ?? 1, layer: layer, serial:serial, switchSequence:switchSequence)
         if submitted { submittedFrames = serial }
         return submitted
     }
@@ -542,9 +543,10 @@ final class TerminalView: NSView, NSTextInputClient {
     // ---- vt 快照（锁内只做 memcpy）----
     private func snapshot() {
         guard let vt = self.vt else { return }
+        let span = PageSwitchTrace.begin("TerminalSnapshot"); defer { span.end() }
         let oldFindCounts = findCounts()
         let t0 = ProcessInfo.processInfo.systemUptime
-        hb_vt_lock(vt)
+        PageSwitchTrace.measure("VTLockWait") { hb_vt_lock(vt) }
         var vr: Int32 = 0, vc: Int32 = 0
         hb_vt_size(vt, &vr, &vc)
         sbCount = Int(hb_vt_scrollback_count(vt))

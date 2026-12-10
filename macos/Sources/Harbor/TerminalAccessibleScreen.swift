@@ -20,6 +20,7 @@ struct TerminalAccessibleScreen {
     let glyphs: [Glyph]
 
     init(vt: OpaquePointer?, visibleRows: Int, scrollOffset: Int) {
+        let span = PageSwitchTrace.begin("AXProjection"); defer { span.end() }
         guard let vt, visibleRows > 0 else {
             generation = 0
             text = ""; lines = []; glyphs = []; firstRow = 0; columns = 0
