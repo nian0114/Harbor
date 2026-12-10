@@ -1445,13 +1445,14 @@ static void test_paste_dup(void)
     uint8_t *data;
     const size_t len = 16u << 20;
     size_t i;
-    char cmd[520], exp_path[64], in_path[64], res_path[64];
+    char cmd[1024], exp_path[64], in_path[64], res_path[64], ready_path[4600];
     FILE *fp;
     int64_t dl;
 
     snprintf(exp_path, sizeof exp_path, "/tmp/hb-paste-exp-%d", getpid());
     snprintf(in_path, sizeof in_path, "/tmp/hb-paste-in-%d", getpid());
     snprintf(res_path, sizeof res_path, "/tmp/hb-paste-res-%d", getpid());
+    snprintf(ready_path, sizeof ready_path, "%s/paste-ready", fix_dir);
     data = malloc(len);
     CHECK(data != NULL);
     if (!data)
@@ -1474,13 +1475,13 @@ static void test_paste_dup(void)
      * EAGAIN（不建包）。限速消费让窗口保持 >0 的同时 TX 持续堵
      * —— 半成品 + adjust 交错，正是错记→重复的场景。 */
     snprintf(cmd, sizeof cmd,
-             "stty raw -echo; yes & YP=$!; head -c %zu | "
+             "stty raw -echo || exit 1; : > %s; yes & YP=$!; head -c %zu | "
              "python3 -c 'import sys,time;r=sys.stdin.buffer;"
              "o=open(\"%s\",\"wb\");"
              "[(o.write(x),time.sleep(0.003)) "
              "for x in iter(lambda: r.read(65536),b\"\")]' ; "
              "kill $YP 2>/dev/null; cmp -s %s %s; echo $? > %s",
-             len, in_path, in_path, exp_path, res_path);
+             ready_path, len, in_path, in_path, exp_path, res_path);
     o.known_lines = kl;
     o.nknown = 1;
     o.keepalive_s = 0;          /* 关 keepalive：RSZ/ORPHAN 挂起的排空
@@ -1511,6 +1512,22 @@ static void test_paste_dup(void)
                 drv_take(&d, s, &ev);
     }
     CHECK_EQ_INT(d.connected, 1);
+
+    /* Exec acceptance precedes the remote shell's stty. Binary input sent at
+     * CONNECTED can reach a canonical/echoing PTY and trigger ^C/^Z before the
+     * receiver starts. This loopback fixture shares its private directory with
+     * the remote command, so wait for its raw-mode acknowledgement first. */
+    dl = now_ms() + 10000;
+    while (access(ready_path, F_OK) != 0 && now_ms() < dl && !d.exited) {
+        struct pollfd pf = { .fd = hb_session_event_fd(s), .events = POLLIN };
+        hb_sess_event ev;
+        if (poll(&pf, 1, 50) > 0 && (pf.revents & POLLIN))
+            while (hb_session_next_event(s, &ev))
+                drv_take(&d, s, &ev);
+    }
+    CHECK(access(ready_path, F_OK) == 0);
+    if (access(ready_path, F_OK) != 0)
+        goto out;
 
     /* 粘贴期间持续 resize：被门控时尺寸存入 hb_ssh 由 tick 补发；
      * keepalive=0 下 tick 若缺席，挂起属主会永久门死 read/write。 */
@@ -1562,6 +1579,7 @@ out:
     unlink(exp_path);
     unlink(in_path);
     unlink(res_path);
+    unlink(ready_path);
 }
 
 /* ------------------------------ parse_target 单元 ------------------------------ */
