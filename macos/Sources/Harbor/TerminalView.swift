@@ -41,7 +41,7 @@ struct RowLayout {
     var hash: Int
 }
 
-final class TerminalView: NSView, NSTextInputClient {
+final class TerminalView: ScopedToolTipView, NSTextInputClient {
     var switchSequence: UInt64 = 0
     var fontName = TerminalPreferences.defaultFont { didSet { if oldValue != fontName { rebuildFont(); fitNotify() } } }
     var fontSize = TerminalPreferences.defaultSize { didSet { if oldValue != fontSize { rebuildFont(); fitNotify() } } }
@@ -72,6 +72,7 @@ final class TerminalView: NSView, NSTextInputClient {
     var session: Session? {
         willSet { if newValue !== session { resetTerminalFocus() } }
         didSet { if oldValue !== session {
+            toolTip = nil
             accessibilityCache = nil; findRequestRevision &+= 1; findGen = .max
             snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;completion.reset()
             updateTerminalFocus()
@@ -111,7 +112,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
     var extVt: OpaquePointer? {
         willSet { if newValue != extVt { resetTerminalFocus(); accessibilityCache = nil } }
-        didSet { findRequestRevision &+= 1; findGen = .max; snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;updateTerminalFocus() }
+        didSet { toolTip = nil;findRequestRevision &+= 1; findGen = .max; snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;updateTerminalFocus() }
     }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
     /// （对齐 ext_writable + dead-input）。
@@ -179,7 +180,7 @@ final class TerminalView: NSView, NSTextInputClient {
     private var boldFont: NSFont?
     private var italicFont: NSFont?
 
-    private(set) var scrollOff = 0
+    private(set) var scrollOff = 0 { didSet { if scrollOff != oldValue { toolTip = nil } } }
     private var scrollPixels: CGFloat = 0
 
     struct SelPt: Equatable { var row: Int; var col: Int }
@@ -320,9 +321,19 @@ final class TerminalView: NSView, NSTextInputClient {
         if reportsMouse(event), let vt, hb_vt_mouse_mode(vt) == 3 {
             sendMouse(convert(event.locationInWindow, from:nil), button:0, pressed:false, mods:event.modifierFlags)
         }
-        toolTip=hyperlink(at:convert(event.locationInWindow,from:nil)).map { L("按住 ⌘ 点击打开链接") + "\n" + $0.absoluteString }
+        guard !isPreview,!isHiddenOrHasHiddenAncestor,!linkGesture,event.window === window,window?.isVisible == true else { toolTip = nil;return }
+        toolTip = linkHint(at:convert(event.locationInWindow,from:nil))
     }
     override func mouseExited(with event:NSEvent) { toolTip=nil }
+    private func linkHint(at point:NSPoint) -> String? {
+        hyperlink(at:point).map { L("按住 ⌘ 点击打开链接") + "\n" + $0.absoluteString }
+    }
+    override func scopedToolTipText(at point:NSPoint) -> String? {
+        // Output can replace the hovered cell before AppKit's delayed query,
+        // even before the next redraw/hover event has refreshed the hint.
+        guard let current = linkHint(at:point),current == toolTip else { return nil }
+        return current
+    }
     func hyperlink(at point:NSPoint) -> URL? {
         guard let vt,point.x >= padX,point.y >= padY else { return nil }
         let (row,col)=geom.cellAt(point)
@@ -358,6 +369,7 @@ final class TerminalView: NSView, NSTextInputClient {
         needsDisplay = true
     }
     private func invalidateLayout() {
+        toolTip = nil
         rowLayouts.removeAll(); layoutGen &+= 1; snapshotGeneration = nil
     }
 
@@ -433,6 +445,7 @@ final class TerminalView: NSView, NSTextInputClient {
 
     // ---- 事件 → 合流重绘 ----
     func poke() {
+        if toolTip != nil { toolTip = nil }
         dirty = true
         scheduleAccessibilityUpdate()
         guard displayVisible, displayClock == nil else { return }
@@ -447,7 +460,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     private func stopRedraw() { displayClock?.stop(); displayClock = nil }
     override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow(); stopRedraw(); cancelAccessibilityUpdate(); layoutMetalSurface()
+        super.viewDidMoveToWindow();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate(); layoutMetalSurface()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }; displayObservers.removeAll()
         if let window {
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
@@ -470,7 +483,7 @@ final class TerminalView: NSView, NSTextInputClient {
         }
         updateTerminalFocus()
     }
-    override func viewDidHide() { super.viewDidHide(); stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
+    override func viewDidHide() { super.viewDidHide();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
     override func viewDidUnhide() { super.viewDidUnhide(); updateTerminalFocus();poke(); needsDisplay = true }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); stopRedraw(); poke(); needsDisplay = true
@@ -1232,6 +1245,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     override func mouseDown(with e: NSEvent) {
+        toolTip = nil
         onFocusRequest?()
         window?.makeFirstResponder(self)
         let p = convert(e.locationInWindow, from: nil)
@@ -1372,6 +1386,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     override func scrollWheel(with e: NSEvent) {
+        toolTip = nil
         if let viewport = enclosingScrollView as? ShareTerminalViewport, viewport.isClipped {
             viewport.scrollWheel(with:e); return
         }
