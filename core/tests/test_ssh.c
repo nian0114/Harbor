@@ -709,7 +709,7 @@ static void test_key_prompt_cancel(void)
 }
 
 /* 5c. 内存密钥认证：hb_key_generate 的 ed25519 / ecdsa p256 / rsa3072 */
-static void genkey_auth(const char *privkey_text, const char *tag)
+static void genkey_auth(const char *privkey_text, const char *tag, bool empty_certificate_file)
 {
     hb_ssh_opts o = base_opts();
     hb_session *s;
@@ -720,6 +720,7 @@ static void genkey_auth(const char *privkey_text, const char *tag)
     o.known_lines = kl;
     o.nknown = 1;
     o.target.privkey = privkey_text;
+    o.target.certificate_file = empty_certificate_file ? "" : NULL;
     snprintf(want, sizeof want, "echo %s; exit 0", tag);
     o.command = want;
     drv_init(&d);
@@ -744,9 +745,32 @@ static void genkey_auth(const char *privkey_text, const char *tag)
 }
 static void test_genkey_auths(void)
 {
-    genkey_auth(fix_k_ed.private_text, "ged25519");
-    genkey_auth(fix_k_p256.private_text, "gecp256");
-    genkey_auth(fix_k_rsa.private_text, "grsa3072");
+    genkey_auth(fix_k_ed.private_text, "ged25519", false);
+    genkey_auth(fix_k_p256.private_text, "gecp256", false);
+    genkey_auth(fix_k_rsa.private_text, "grsa3072", false);
+    /* Host records serialize an absent optional CertificateFile as "". It
+     * must not change ordinary public-key authentication into certificate auth. */
+    genkey_auth(fix_k_ed.private_text, "emptycerted", true);
+    genkey_auth(fix_k_p256.private_text, "emptycertec", true);
+    genkey_auth(fix_k_rsa.private_text, "emptycertrsa", true);
+}
+
+static void test_missing_required_certificate_rejects(void)
+{
+    hb_ssh_opts o = base_opts(); drv d;
+    const char *known[] = { fix_khline };
+    o.known_lines = known; o.nknown = 1;
+    o.target.privkey = fix_k_rsa.private_text;
+    o.target.certificate = ""; o.target.certificate_file = "";
+    o.command = "echo must-not-authenticate; exit 0";
+    drv_init(&d);
+    hb_session *s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (!s) return;
+    CHECK(drv_run(s, &d, 10000));
+    CHECK_EQ_INT(d.connected, 0);
+    CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
+    hb_session_free(s);
 }
 
 /* 5d. 加密 PEM 私钥文本 + passphrase 直给 → 连上（无 PROMPT） */
@@ -1610,6 +1634,7 @@ int main(void)
     test_key_prompt_ok();
     test_key_prompt_cancel();
     test_genkey_auths();
+    test_missing_required_certificate_rejects();
     test_pem_enc_auth();
     test_auth_failed();
     test_password_retry();

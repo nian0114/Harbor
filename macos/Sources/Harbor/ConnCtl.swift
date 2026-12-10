@@ -125,7 +125,9 @@ final class ConnCtl {
         hop.label = hb_obj_get_str(h, "name")
         let auth = hb_obj_get_str(h, "auth").str
         let kid = hb_obj_get_str(h, "key_id").str
-        hop.certificate_file=hb_obj_get_str(h,"certificate_file")
+        if let path = hb_obj_get_str(h,"certificate_file"), path.pointee != 0 {
+            hop.certificate_file = path
+        }
         hop.auth = HB_SSH_AUTH_AUTO
         switch auth {
         case "ask":
