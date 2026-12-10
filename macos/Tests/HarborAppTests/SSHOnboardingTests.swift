@@ -309,6 +309,11 @@ final class SSHOnboardingTests: XCTestCase {
         let label = try XCTUnwrap(all(workspace.view).compactMap { $0 as? NSTextField }.first { $0.stringValue == "xterm-256color" })
         XCTAssertTrue(label.isHiddenOrHasHiddenAncestor)
         leaf.connConnected(leaf.conn); workspace.layoutNow()
+        let presented = expectation(for: NSPredicate { _, _ in
+            !label.isHiddenOrHasHiddenAncestor
+        }, evaluatedWith: workspace.view)
+        wait(for: [presented], timeout: 2)
+        workspace.layoutNow()
         XCTAssertNil(leaf.onboarding); XCTAssertFalse(label.isHiddenOrHasHiddenAncestor)
         XCTAssertEqual(label.superview?.superview?.frame.height,27)
     }
