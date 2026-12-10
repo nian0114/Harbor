@@ -726,3 +726,13 @@ have not been relabeled as obsolete tests or fixed by these refresh changes.
 Local artifacts are under `.cache/ui-idle-audit/`: `report.md`, `after/results.json`,
 `final-test-results.json`, `final-regressions.log`, and the individual `hosted/`
 and `confirm/` logs. The signed debug app is `.cache/ui-idle-audit/Harbor.app`.
+
+## Tooltip scope and lifecycle audit (2026-12-10)
+
+Custom containers and buttons now share `ScopedToolTip` validation of visible
+geometry, current pointer/hit target, content and window lifecycle. Terminal
+link hints are invalidated with their VT/viewport context, host-card reuse drops
+old hints, and forwarding details belong to the status pill. The complete
+entry-point audit, regression results and baseline failure comparison are in
+[macos-tooltip-audit.md](macos-tooltip-audit.md). The signed app is
+`.cache/tooltip-audit/Harbor.app`.
