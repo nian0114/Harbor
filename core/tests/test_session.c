@@ -397,9 +397,6 @@ static void ordered_collect(hb_sess_event *ev, ordered_events *got)
                 CHECK(ev->watch->signal == HB_WATCH_SIG_TERMNOTIFY);
                 CHECK_EQ_STR(ev->watch->title, "title");
                 CHECK_EQ_STR(ev->watch->line, "body");
-            } else if (got->watches == 3) {
-                CHECK(ev->watch->signal == HB_WATCH_SIG_TERMNOTIFY);
-                CHECK_EQ_STR(ev->watch->rule, "BEL");
             } else CHECK(false);
         }
         got->watches++;
@@ -473,7 +470,7 @@ static void test_watch_chunk_order(void)
         CHECK_EQ_INT(out.taps, packets);
         CHECK_EQ_INT(out.bytes, len);
         CHECK_EQ_INT(got.commands, 2);
-        CHECK_EQ_INT(got.watches, 4);
+        CHECK_EQ_INT(got.watches, 3); /* OSC body absorbs its companion BEL. */
         CHECK_EQ_INT(got.marks, 10);
         CHECK_EQ_INT(got.notifications, 1);
         CHECK_EQ_INT(got.bells, 1);

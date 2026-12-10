@@ -9,6 +9,8 @@
  * 命中需要 armed；命中后解除武装直到下一次输入或 C —— 每个任务至多一
  * 次命中，避免 spinner/重绘反复触发。EOF 与 OSC 9/777 始终上报（应用显
  * 式请求/会话结束），BEL 不需要 armed 但命中后同样解除武装。
+ * BEL 通知等待 500ms，与前后相邻的 OSC 9/777 合并并优先保留正文；
+ * VT 原始响铃事件不受此通知合并影响。
  *
  * 规则命中为两段式：匹配 → pending（latest matching line wins）→
  * confirm_quiet_ms 无输出后确认入队；期间 >3 条换行结尾的非匹配行取消
@@ -29,6 +31,7 @@
 #define HB_HIT_LINE_CAP  200
 #define HB_PARTIAL_QUIET_MS 300
 #define HB_BELL_RATE_MS  5000
+#define HB_BELL_PAIR_MS   500
 
 /* ---------------------------------------------------------------- presets */
 
@@ -118,6 +121,8 @@ struct hb_watch {
     int     pend_miss;
 
     int64_t last_bell;
+    int64_t pending_bell, pending_bell_duration;
+    int64_t last_notify;
     bool    eof_done;
 
     hb__qh *q; size_t qh, qt, qc;
@@ -244,6 +249,7 @@ hb_watch *hb_watch_new(const hb_watch_cfg *c)
     w->task_start = w->last_input = w->any_out = -1;
     w->first_out = w->last_out = -1;
     w->last_bell = -1;
+    w->pending_bell = w->last_notify = -1;
 
     cap = (cc.presets ? sizeof hb__presets / sizeof hb__presets[0] : 0) + cc.nrules;
     w->rules = calloc(cap ? cap : 1, sizeof *w->rules);
@@ -577,22 +583,35 @@ void hb_watch_remote_completion(hb_watch *w,int code,int64_t elapsed,bool offlin
     disarm(w);
 }
 
-void hb_watch_bell(hb_watch *w, int64_t now_ms)
+static void push_pending_bell(hb_watch *w)
 {
     hb_watch_hit h;
-    if (!w || !(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
-    if (w->last_input >= 0 && now_ms - w->last_input < w->bell_after_input_ms)
-        return;                                   /* Tab 补全等交互回铃 */
-    if (w->last_bell >= 0 && now_ms - w->last_bell < HB_BELL_RATE_MS)
-        return;
-    w->last_bell = now_ms;
+    if (w->pending_bell < 0) return;
     memset(&h, 0, sizeof h);
     h.signal = HB_WATCH_SIG_TERMNOTIFY;
     h.ok = true;
     h.exit_code = -1;
     h.rule = strdup("BEL");
-    h.duration_ms = (w->task_start >= 0) ? now_ms - w->task_start : -1;
+    h.duration_ms = w->pending_bell_duration;
     qpush(w, &h);
+    w->pending_bell = -1;
+}
+
+void hb_watch_bell(hb_watch *w, int64_t now_ms)
+{
+    if (!w || !(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
+    if (w->last_input >= 0 && now_ms - w->last_input < w->bell_after_input_ms)
+        return;                                   /* Tab 补全等交互回铃 */
+    if (w->last_bell >= 0 && now_ms - w->last_bell < HB_BELL_RATE_MS)
+        return;
+    /* Some CLIs emit both a bare bell and an OSC notification for one event.
+     * Prefer the OSC body in either byte order, even across transport reads. */
+    if (w->last_notify >= 0 && now_ms - w->last_notify <= HB_BELL_PAIR_MS)
+        return;
+    push_pending_bell(w);
+    w->last_bell = now_ms;
+    w->pending_bell = now_ms;
+    w->pending_bell_duration = (w->task_start >= 0) ? now_ms - w->task_start : -1;
     disarm(w);
 }
 
@@ -602,6 +621,11 @@ void hb_watch_notify(hb_watch *w, const char *title, const char *body,
     hb_watch_hit h;
     const char *ts; size_t tn;
     if (!w || !(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
+    if (w->pending_bell >= 0) {
+        if (now_ms - w->pending_bell <= HB_BELL_PAIR_MS) w->pending_bell = -1;
+        else push_pending_bell(w);
+    }
+    w->last_notify = now_ms;
     w->termnotify_seen = true;
     if (w->pend && w->pend_ai) disarm(w);
     memset(&h, 0, sizeof h);
@@ -624,7 +648,9 @@ void hb_watch_eof(hb_watch *w, int code, int64_t now_ms)
 {
     hb_watch_hit h;
     (void)now_ms;
-    if (!w || w->eof_done || !(w->signals & HB_WATCH_SIG_EOF)) return;
+    if (!w) return;
+    push_pending_bell(w);
+    if (w->eof_done || !(w->signals & HB_WATCH_SIG_EOF)) return;
     w->eof_done = true;
     memset(&h, 0, sizeof h);
     h.signal = HB_WATCH_SIG_EOF;
@@ -672,6 +698,8 @@ bool hb_watch_poll(hb_watch *w, int64_t now_ms, hb_watch_hit *out,
 {
     bool got = false;
     if (!w) return false;
+    if (w->pending_bell >= 0 && now_ms - w->pending_bell >= HB_BELL_PAIR_MS)
+        push_pending_bell(w);
 
     /* 静默 ≥300ms 的部分行也参与规则匹配（无换行的进度终结行） */
     if (w->line_dirty && w->len && w->armed &&
@@ -714,6 +742,10 @@ bool hb_watch_poll(hb_watch *w, int64_t now_ms, hb_watch_hit *out,
     if (next_ms) {
         int64_t n = -1, c;
         if (w->qh < w->qt) n = now_ms;                       /* 队列还有 */
+        if (w->pending_bell >= 0) {
+            c = w->pending_bell + HB_BELL_PAIR_MS;
+            if (n < 0 || c < n) n = c;
+        }
         if (w->pend) {
             c = w->any_out + w->confirm_quiet_ms;
             if (n < 0 || c < n) n = c;

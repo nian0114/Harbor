@@ -463,7 +463,7 @@ static void test_units(void)
     hb_watch_bell(w, 3000);
     hb_watch_bell(w, 4000);
     t = 0; memset(&h, 0, sizeof h);
-    CHECK(wait_hit(w, &t, 3000, &h));
+    CHECK(wait_hit(w, &t, 3500, &h)); /* standalone BEL's 500 ms pairing window */
     CHECK(h.ok && h.signal == HB_WATCH_SIG_TERMNOTIFY);
     CHECK_EQ_STR(h.rule, "BEL");
     hb_watch_hit_clear(&h);
@@ -819,6 +819,92 @@ static void test_shell_e2e(void)
         printf("  fish not installed, e2e skipped\n");
 }
 
+static void test_terminal_notification_coalescing(void)
+{
+    const char *body = "Antigravity CLI is ready for input";
+    hb_watch_cfg cfg;
+    hb_watch_cfg_defaults(&cfg);
+    for (int osc777 = 0; osc777 < 2; osc777++) {
+        for (int bell_first = 0; bell_first < 2; bell_first++) {
+            hb_watch *w = hb_watch_new(&cfg);
+            hb_watch_hit hit = {0};
+            int64_t next = -1;
+            hb_watch_input(w, 0);
+            if (bell_first) {
+                hb_watch_bell(w, 6000);
+                /* A transport read/poll may separate BEL from OSC. */
+                bool got = hb_watch_poll(w, 6100, &hit, &next);
+                CHECK(!got);
+                if (got) hb_watch_hit_clear(&hit);
+                CHECK_EQ_INT(next, 6500);
+            }
+            hb_watch_notify(w, osc777 ? "Antigravity" : NULL, body, 6200);
+            CHECK(hb_watch_poll(w, 6200, &hit, NULL));
+            CHECK_EQ_STR(hit.rule, osc777 ? "OSC 777" : "OSC 9");
+            CHECK_EQ_STR(hit.line, body);
+            hb_watch_hit_clear(&hit);
+            if (!bell_first) hb_watch_bell(w, 6400);
+            CHECK(!hb_watch_poll(w, 7000, &hit, &next));
+            CHECK_EQ_INT(next, -1);
+            /* Distinct later notifications in the same session still work. */
+            hb_watch_bell(w, 12000);
+            CHECK(hb_watch_poll(w, 12500, &hit, NULL));
+            CHECK_EQ_STR(hit.rule, "BEL");
+            hb_watch_hit_clear(&hit);
+            hb_watch_notify(w, NULL, "A separate notification", 13000);
+            CHECK(hb_watch_poll(w, 13000, &hit, NULL));
+            CHECK_EQ_STR(hit.line, "A separate notification");
+            hb_watch_hit_clear(&hit);
+            hb_watch_free(w);
+        }
+    }
+
+    hb_watch *w = hb_watch_new(&cfg);
+    hb_watch_hit hit = {0};
+    int64_t next = -1;
+    hb_watch_input(w, 0);
+    hb_watch_bell(w, 6000);
+    CHECK(!hb_watch_poll(w, 6499, &hit, &next));
+    CHECK_EQ_INT(next, 6500);
+    CHECK(hb_watch_poll(w, 6500, &hit, &next));
+    CHECK_EQ_STR(hit.rule, "BEL");
+    CHECK_EQ_INT(hit.duration_ms, 6000); /* detection time, not delivery time */
+    CHECK_EQ_INT(next, -1);
+    hb_watch_hit_clear(&hit);
+    hb_watch_free(w);
+
+    /* An expired pairing window must not swallow a bell if no poll ran. */
+    w = hb_watch_new(&cfg);
+    hb_watch_bell(w, 6000);
+    hb_watch_notify(w, NULL, body, 6600);
+    CHECK(hb_watch_poll(w, 6600, &hit, &next));
+    CHECK_EQ_STR(hit.rule, "BEL");
+    CHECK_EQ_INT(next, 6600); /* the independent OSC is already queued */
+    hb_watch_hit_clear(&hit);
+    CHECK(hb_watch_poll(w, 6600, &hit, NULL));
+    CHECK_EQ_STR(hit.line, body);
+    hb_watch_hit_clear(&hit);
+    hb_watch_free(w);
+
+    /* EOF must flush standalone bells even when EOF reminders are disabled. */
+    for (int eof_enabled = 0; eof_enabled < 2; eof_enabled++) {
+        cfg.signals = HB_WATCH_SIG_TERMNOTIFY | (eof_enabled ? HB_WATCH_SIG_EOF : 0);
+        w = hb_watch_new(&cfg);
+        hb_watch_bell(w, 6000);
+        hb_watch_eof(w, 3, 6100);
+        CHECK(hb_watch_poll(w, 6100, &hit, NULL));
+        CHECK_EQ_STR(hit.rule, "BEL");
+        hb_watch_hit_clear(&hit);
+        bool got = hb_watch_poll(w, 6100, &hit, NULL);
+        CHECK(got == !!eof_enabled);
+        if (got) {
+            CHECK(hit.signal == HB_WATCH_SIG_EOF && hit.exit_code == 3);
+            hb_watch_hit_clear(&hit);
+        }
+        hb_watch_free(w);
+    }
+}
+
 static void test_remote_completion(void)
 {
     hb_watch_cfg cfg;hb_watch_cfg_defaults(&cfg);cfg.min_duration_ms=5000;
@@ -834,6 +920,7 @@ static void test_remote_completion(void)
 
 int main(void)
 {
+    test_terminal_notification_coalescing();
     test_remote_completion();
     test_scenarios();
     test_units();

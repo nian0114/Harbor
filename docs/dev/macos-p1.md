@@ -2,6 +2,11 @@
 
 ## Feature paths
 
+- The shared watch engine pairs BEL with OSC 9/777 notifications within 500 ms
+  in either order, including across transport reads. The OSC text is retained
+  as the single notification. Standalone BEL reminders wait at most 500 ms;
+  the terminal's visual bell remains immediate. Distinct OSC messages and
+  later standalone bells remain independent, and EOF flushes a pending bell.
 - Local terminals accept file URL drops from Finder, including images for a
   foreground Codex CLI. Paths are shell-quoted and separated by spaces, then
   delivered through the normal bracketed-paste input path without submitting.
