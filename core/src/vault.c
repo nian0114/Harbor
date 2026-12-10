@@ -2313,7 +2313,7 @@ void hb__vault_rows_free(hb__vault_row *r, size_t n)
     free(r);
 }
 
-hb_err hb__vault_rows(hb_vault *v, hb__vault_row **out, size_t *n)
+static hb_err vault_rows(hb_vault *v, hb__vault_row **out, size_t *n, bool dirty_only, const char *id)
 {
     sqlite3_stmt *st;
     hb__vault_row *arr = NULL;
@@ -2321,11 +2321,13 @@ hb_err hb__vault_rows(hb_vault *v, hb__vault_row **out, size_t *n)
 
     *out = NULL;
     *n = 0;
-    if (sqlite3_prepare_v2(v->db,
-            "SELECT id,type,data,vv,tombstone,dirty,sync_seq,updated_at"
-            " FROM objects ORDER BY id",
-            -1, &st, NULL) != SQLITE_OK)
+    const char *sql = id
+        ? "SELECT id,type,data,vv,tombstone,dirty,sync_seq,updated_at FROM objects WHERE id=?1"
+        : dirty_only ? "SELECT id,type,data,vv,tombstone,dirty,sync_seq,updated_at FROM objects WHERE dirty=1 ORDER BY id"
+        : "SELECT id,type,data,vv,tombstone,dirty,sync_seq,updated_at FROM objects ORDER BY id";
+    if (sqlite3_prepare_v2(v->db, sql, -1, &st, NULL) != SQLITE_OK)
         return HB_ERR_DB;
+    if (id) sqlite3_bind_text(st, 1, id, -1, SQLITE_TRANSIENT);
     while (sqlite3_step(st) == SQLITE_ROW) {
         hb__vault_row *r;
         if (cnt == cap) {
@@ -2361,6 +2363,15 @@ hb_err hb__vault_rows(hb_vault *v, hb__vault_row **out, size_t *n)
     *n = cnt;
     return HB_OK;
 }
+
+hb_err hb__vault_rows(hb_vault *v, hb__vault_row **out, size_t *n)
+{ return vault_rows(v, out, n, false, NULL); }
+
+hb_err hb__vault_dirty_rows(hb_vault *v, hb__vault_row **out, size_t *n)
+{ return vault_rows(v, out, n, true, NULL); }
+
+hb_err hb__vault_row_for_id(hb_vault *v, const char *id, hb__vault_row **out, size_t *n)
+{ return vault_rows(v, out, n, false, id); }
 
 /* 解密对象的整个 secret map（二进制 map 明文，sodium_malloc'd）。
  * 无 secret 返回 NOT_FOUND。 */

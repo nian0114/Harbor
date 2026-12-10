@@ -35,6 +35,7 @@ final class SyncService {
     private var kickPending = false
     private var pushRoundN = 0
     private var opCount = 0
+    private var roundRevision: UInt64 = 0
     private var gen = 0               // 登出即 +1；各 op/回调先比对
     private(set) var sync: OpaquePointer?   // hb_sync*
 
@@ -250,6 +251,9 @@ final class SyncService {
         var task: URLSessionDataTask!
         let requestGeneration = gen
         task = session.dataTask(with: req) { [weak self] data, resp, err in
+            // Decode transport payloads before entering the UI executor.
+            let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
             DispatchQueue.main.async {
                 guard let self else { return }
                 if authed && requestGeneration != self.gen { cb(0, nil, nil); return }
@@ -261,10 +265,8 @@ final class SyncService {
                     let message = TransportSecurity.shared.failure(for: url)
                     cb(0, message, message.map { ["message": $0] }); return
                 }
-                let txt = String(data: data, encoding: .utf8) ?? ""
-                var obj: [String: Any]?
-                if let o = try? JSONSerialization.jsonObject(with: data),
-                   let d = o as? [String: Any] { obj = d }
+                let txt = text
+                let obj = object
                 if authed, let code = obj?["error"] as? String {
                     if code == "device_revoked" {
                         let wipe = (obj?["wipe"] as? Bool) ?? false
@@ -908,6 +910,7 @@ final class SyncService {
     }
 
     private func loopOffline(_ why: String) {
+        roundRevision &+= 1
         watchdogDisarm()
         busy = false
         kickPending = true
@@ -917,6 +920,7 @@ final class SyncService {
     }
 
     private func finishRound() {
+        roundRevision &+= 1
         watchdogDisarm()
         busy = false
         lastSyncTime = Int64(Date().timeIntervalSince1970)
@@ -933,6 +937,7 @@ final class SyncService {
         if state == .signedOut || !hasVk || token == nil { return }
         if busy { kickPending = true; return }
         busy = true
+        roundRevision &+= 1
         watchdogDisarm()
         let w = DispatchWorkItem { [weak self] in
             guard let self, self.busy else { return }
@@ -951,31 +956,52 @@ final class SyncService {
 
     private func pullStep() {
         guard let s = sync else { loopOffline(L("内部错误")); return }
+        let revision = roundRevision, account = gen
         var path: UnsafeMutablePointer<CChar>?
         guard hb_sync_pull_path(s, &path) == HB_OK, let p = path else {
             loopOffline(L("内部错误")); return
         }
-        let pth = String(cString: p)
-        free(p)
-        http(serverUrl, "GET", pth, nil, authed: true, round: true) {
-            [weak self] st, txt, _ in
-            guard let self else { return }
-            if self.state == .signedOut { return }
-            if st == 200, let body = txt {
-                var ps = hb_sync_pull_stats()
-                if hb_sync_apply_pull(self.sync!, body, &ps) == HB_OK {
-                    if ps.more { self.pullStep() }
-                    else { self.pushRound(0) }
-                    return
+        let pth = String(cString: p); free(p)
+        http(serverUrl, "GET", pth, nil, authed: true, round: true) { [weak self] st, txt, _ in
+            guard let self, self.gen == account, self.roundRevision == revision,
+                  self.busy, self.state != .signedOut else { return }
+            guard st == 200, let body = txt else {
+                self.loopOffline(st == 0 ? L("网络错误") : L("服务器错误")); return
+            }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let batch = SyncPullBatch(body: body)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.gen == account, self.roundRevision == revision, self.busy else { return }
+                    guard let batch else { self.loopOffline(L("服务器错误")); return }
+                    self.applyPull(batch, revision: revision, account: account)
                 }
             }
-            self.loopOffline(st == 0 ? L("网络错误") : L("服务器错误"))
+        }
+    }
+
+    private func applyPull(_ batch: SyncPullBatch, revision: UInt64, account: Int) {
+        guard gen == account, roundRevision == revision, busy, let sync else { return }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.002
+        var stats = hb_sync_pull_stats(), done = false
+        for _ in 0..<8 {
+            guard hb_sync_pull_job_step(sync, batch.job, 1, &stats, &done) == HB_OK else {
+                loopOffline(L("服务器错误")); return
+            }
+            if done {
+                if stats.more { pullStep() } else { pushRound(0) }
+                return
+            }
+            if ProcessInfo.processInfo.systemUptime >= deadline { break }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.001) { [weak self] in
+            self?.applyPull(batch, revision: revision, account: account)
         }
     }
 
     private func pushRound(_ round: Int) {
         guard let s = sync else { finishRound(); return }
         pushRoundN = round
+        let revision = roundRevision, account = gen
         var p: OpaquePointer?
         guard hb_sync_build_push(s, &p) == HB_OK, let push = p else {
             if let p { hb_sync_push_free(p) }
@@ -984,10 +1010,8 @@ final class SyncService {
         let body = String(cString: hb_sync_push_body(push))
         http(serverUrl, "POST", "/v1/objects", body, authed: true,
              round: true) { [weak self] st, txt, _ in
-            guard let self else { return }
-            if self.state == .signedOut {
-                hb_sync_push_free(push); return
-            }
+            guard let self, self.gen == account, self.roundRevision == revision, self.busy,
+                  self.state != .signedOut else { hb_sync_push_free(push); return }
             if st == 200, let t = txt {
                 var retry = false
                 if hb_sync_apply_push(self.sync!, push, t, &retry) == HB_OK {

@@ -159,6 +159,16 @@ typedef struct {
 hb_err hb_sync_apply_pull(hb_sync *s, const char *resp_json,
                           hb_sync_pull_stats *stats);
 
+/* Incremental pull application. new/free touch no Vault and may run on a
+ * parsing worker. step must run on the sync/Vault owner's serial executor;
+ * at most max_objects are consumed, and cursor advances only when done=true.
+ * Freeing an unfinished job leaves cursor unchanged; replay is idempotent. */
+typedef struct hb_sync_pull_job hb_sync_pull_job;
+hb_err hb_sync_pull_job_new(const char *resp_json, hb_sync_pull_job **out);
+hb_err hb_sync_pull_job_step(hb_sync *s, hb_sync_pull_job *job, size_t max_objects,
+                            hb_sync_pull_stats *stats, bool *done);
+void hb_sync_pull_job_free(hb_sync_pull_job *job);
+
 /* ---- 推（§7.2） ---- */
 
 typedef struct hb_sync_push hb_sync_push;
