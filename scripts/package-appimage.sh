@@ -78,10 +78,14 @@ chmod +x "$TOOLS/bin/dpkg-architecture"
 # shellcheck disable=SC1091
 source "$ROOT/scripts/env.sh"
 
+HOST_BUNDLE="$WORK/PersistentHost"
+python3 "$ROOT/scripts/build-persistent-hosts.py" --out "$HOST_BUNDLE" --require-linux
+python3 "$ROOT/scripts/check-host-components.py" "$HOST_BUNDLE" --require-linux
+
 LDFLAGS="${LDFLAGS:-} -Wl,--strip-all" \
     meson setup "$BLD" "$ROOT" \
         -Dbuildtype=release -Db_ndebug=true --prefix=/usr \
-        -Dserver=true
+        -Dserver=true -Dpersistent_host_bundle="$HOST_BUNDLE"
 ninja -C "$BLD"
 DESTDIR="$APPDIR" ninja -C "$BLD" install
 

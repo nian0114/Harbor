@@ -5,6 +5,8 @@
 
 #include <harbor/ssh.h>
 #include <harbor/keys.h>
+#include <harbor/persistent.h>
+#include "hb-persistent.h"
 #include <string.h>
 #include <stdlib.h>
 #include <glib/gi18n.h>
@@ -60,6 +62,10 @@ struct _HbConnCtl {
      *（属于下一次成功连接 —— 与原页面字段语义一致），continue_connect
      * 消费。仅 SHELL。 */
     hb_vt       *reuse_vt;
+    char *persistent_id,*persistent_controller,*persistent_target;
+    gboolean persistent_enabled,persistent_create,persistent_takeover,force_standard,persistent_override,allow_startup,management_done;
+    hb_persist_operation persistent_operation;
+    guint64 persistent_cache_limit;
 
     /* FORWARD 模式：转发规则（字符串深拷贝，rule 字段指入本对象） */
     hb_pf_rule   rule;
@@ -70,7 +76,7 @@ G_DEFINE_TYPE(HbConnCtl, hb_conn_ctl, G_TYPE_OBJECT)
 
 enum {
     SIG_STAGE, SIG_SESSION, SIG_CONNECTED, SIG_FAILED,
-    SIG_DISCONN, SIG_EXITED, SIG_OSINFO, N_SIGS
+    SIG_DISCONN, SIG_EXITED, SIG_OSINFO, SIG_PERSISTENT, N_SIGS
 };
 static guint sigs[N_SIGS];
 
@@ -99,6 +105,7 @@ static void wipe_free(char *s)
  * 整个 ctx 在 hb_session_new_ssh（深拷贝）返回后释放。 */
 typedef struct {
     hb_ssh_opts  o;
+    hb_persist_opts persistent;
     hb_ssh_hop  *jumps;        /* njumps 个 */
     hb_obj    **jhosts;        /* jump host 对象（hop 字段指入，保持存活） */
     char      **secrets;       /* 全部 strdup 的 secret（target+jumps） */
@@ -708,6 +715,36 @@ static void continue_connect(HbConnCtl *c, int rows, int cols)
         if (thost) hb_obj_free(thost);
         return;
     }
+    c->persistent_enabled=c->mode==HB_CONN_SHELL && !c->force_standard &&
+        (!g_strcmp0(hb_obj_get_str(thost,"session_mode"),"persistent") || c->persistent_override || c->persistent_operation!=HB_PERSIST_ATTACH);
+    c->allow_startup=!c->persistent_enabled || (c->persistent_create && c->persistent_operation==HB_PERSIST_ATTACH);
+    c->management_done=FALSE;
+    if(c->persistent_enabled){
+        // Bind this Tab identity to the effective route, never to another host
+        // reached after an address/account/jump-chain edit.
+        GString *identity=g_string_new("");
+        for(size_t i=0;i<=x->o.njumps;i++){
+            const hb_ssh_hop *hop=i<x->o.njumps?&x->o.jumps[i]:&x->o.target;
+            const char *host=hop->host?hop->host:"",*user=hop->user?hop->user:"";
+            g_string_append_printf(identity,"%zu:%s:%d:%zu:%s;",strlen(host),host,hop->port,strlen(user),user);
+        }
+        if(c->persistent_target && strcmp(c->persistent_target,identity->str)){
+            if(!c->persistent_create || c->persistent_operation!=HB_PERSIST_ATTACH){
+                g_string_free(identity,TRUE);if(reuse)hb_vt_free(reuse);
+                conn_ctx_free(x);hb_obj_free(thost);
+                g_signal_emit(c,sigs[SIG_FAILED],0,HB_SSH_ERR_PERSISTENT,_("原持久会话连接目标已变化，请重新选择主机"),NULL);
+                return;
+            }
+            hb_conn_ctl_persistent_new(c);
+        }
+        g_free(c->persistent_target);c->persistent_target=g_string_free(identity,FALSE);
+        if(reuse){hb_vt_free(reuse);reuse=NULL;}
+        x->persistent=(hb_persist_opts){.operation=c->persistent_operation,.id=c->persistent_id,
+            .controller=c->persistent_controller,.create=c->persistent_create,.takeover=c->persistent_takeover,
+            .cache_limit=c->persistent_cache_limit,
+            .bundle_directory=c->persistent_operation==HB_PERSIST_ATTACH?hb_persistent_bundle_directory():NULL};
+        x->o.persistent=&x->persistent;
+    }
     /* new_ssh 深拷贝全部 opts —— target/jump host 对象与 secret 至此可释 */
     if (c->mode == HB_CONN_SFTP) {
         c->sess = hb_session_new_sftp(&x->o);
@@ -808,6 +845,9 @@ void hb_conn_ctl_start(HbConnCtl *c, const char *host_id,
         c->reuse_vt = reuse_vt;
     }
 
+    if(g_strcmp0(c->host_id,host_id)){
+        hb_conn_ctl_persistent_new(c);c->persistent_override=FALSE;g_clear_pointer(&c->persistent_target,g_free);
+    }
     g_free(c->host_id);
     c->host_id = g_strdup(host_id);
     /* 调用方本次没交 vt = 非重连开始（含拒绝后重试）：复位连接态。
@@ -1109,6 +1149,7 @@ static void on_error_ev(HbConnCtl *c, const hb_sess_event *ev)
         switch (ev->code) {
         case HB_SSH_ERR_CANCELLED:
         case HB_SSH_ERR_AUTH:
+        case HB_SSH_ERR_PERSISTENT:
         case HB_SSH_ERR_HOSTKEY_CHANGED:
         case HB_SSH_ERR_HOSTKEY_REJECTED:
             log_finish(c, hb_ssh_err_name(ev->code),
@@ -1134,6 +1175,24 @@ static void on_error_ev(HbConnCtl *c, const hb_sess_event *ev)
 gboolean hb_conn_ctl_handle_event(HbConnCtl *c, const hb_sess_event *ev)
 {
     switch (ev->type) {
+    case HB_SESS_EV_PERSISTENT:
+        if(ev->code==1){c->persistent_create=FALSE;c->persistent_takeover=FALSE;}
+        if(ev->code==3||ev->code==4){
+            c->management_done=TRUE;c->persistent_operation=HB_PERSIST_ATTACH;
+            if(ev->code==4){
+                c->force_standard=TRUE;c->persistent_override=FALSE;c->persistent_enabled=FALSE;
+                hb_obj *host=NULL;
+                if(c->host_id&&hb_vault_get(hb_store_vault(c->store),c->host_id,&host)==HB_OK&&host){
+                    hb_obj_set_str(host,"session_mode","standard");
+                    if(hb_vault_put(hb_store_vault(c->store),host)!=HB_OK)
+                        g_signal_emit(c,sigs[SIG_STAGE],0,-1,_("主机设置保存失败，请手动切回标准 SSH"),(gchar)'e');
+                    else g_signal_emit_by_name(c->store,"changed","host",c->host_id);
+                    hb_obj_free(host);
+                }
+            }
+        }
+        g_signal_emit(c,sigs[SIG_PERSISTENT],0,ev->code);
+        return TRUE;
     case HB_SESS_EV_STAGE:
         g_signal_emit(c, sigs[SIG_STAGE], 0, ev->code,
                       ev->text ? ev->text : "", (gchar)0);
@@ -1167,7 +1226,7 @@ gboolean hb_conn_ctl_handle_event(HbConnCtl *c, const hb_sess_event *ev)
             c->pend_secret = NULL;
             g_clear_pointer(&c->pend_key_id, g_free);
         }
-        log_finish(c, c->was_connected ? "ok" : "cancelled", NULL);
+        log_finish(c, c->was_connected || c->management_done ? "ok" : "cancelled", NULL);
         c->log_id = 0;   /* 归零避免二次 finish */
         g_signal_emit(c, sigs[SIG_EXITED], 0, ev->code);
         return TRUE;
@@ -1221,6 +1280,7 @@ static void hb_conn_ctl_finalize(GObject *o)
     g_free(c->pending_keyfp);
     g_free(c->rule_bind);
     g_free(c->rule_dest);
+    g_free(c->persistent_id);g_free(c->persistent_controller);g_free(c->persistent_target);
     G_OBJECT_CLASS(hb_conn_ctl_parent_class)->finalize(o);
 }
 
@@ -1246,6 +1306,7 @@ static void hb_conn_ctl_class_init(HbConnCtlClass *klass)
     sigs[SIG_EXITED] = g_signal_new("exited", HB_TYPE_CONN_CTL,
         G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1,
         G_TYPE_INT);
+    sigs[SIG_PERSISTENT]=g_signal_new("persistent",HB_TYPE_CONN_CTL,G_SIGNAL_RUN_LAST,0,NULL,NULL,NULL,G_TYPE_NONE,1,G_TYPE_INT);
     sigs[SIG_OSINFO] = g_signal_new("osinfo", HB_TYPE_CONN_CTL,
         G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2,
         G_TYPE_STRING, G_TYPE_STRING);
@@ -1254,4 +1315,30 @@ static void hb_conn_ctl_class_init(HbConnCtlClass *klass)
 static void hb_conn_ctl_init(HbConnCtl *c)
 {
     c->log_id = -1;
+    c->persistent_cache_limit=512ULL*1024*1024;
+    hb_conn_ctl_persistent_new(c);c->persistent_override=FALSE;
 }
+
+gboolean hb_conn_ctl_persistent_enabled(HbConnCtl *c) { return c->persistent_enabled; }
+gboolean hb_conn_ctl_allow_startup(HbConnCtl *c) { return c->allow_startup; }
+const char *hb_conn_ctl_persistent_id(HbConnCtl *c) { return c->persistent_id; }
+void hb_conn_ctl_persistent_new(HbConnCtl *c)
+{
+    g_free(c->persistent_id);g_free(c->persistent_controller);
+    c->persistent_id=g_uuid_string_random();c->persistent_controller=g_uuid_string_random();
+    c->persistent_create=TRUE;c->persistent_takeover=FALSE;c->force_standard=FALSE;c->persistent_override=TRUE;c->persistent_operation=HB_PERSIST_ATTACH;
+}
+gboolean hb_conn_ctl_persistent_select(HbConnCtl *c,const char *id,gboolean takeover)
+{
+    if(!hb_persist_valid_id(id))return FALSE;
+    g_free(c->persistent_id);g_free(c->persistent_controller);
+    c->persistent_id=g_strdup(id);c->persistent_controller=g_uuid_string_random();
+    c->persistent_create=FALSE;c->persistent_takeover=takeover;c->force_standard=FALSE;c->persistent_override=TRUE;c->persistent_operation=HB_PERSIST_ATTACH;return TRUE;
+}
+void hb_conn_ctl_persistent_standard(HbConnCtl *c)
+{c->force_standard=TRUE;c->persistent_override=FALSE;c->persistent_operation=HB_PERSIST_ATTACH;c->persistent_enabled=FALSE;}
+void hb_conn_ctl_persistent_manage(HbConnCtl *c,gboolean uninstall)
+{c->force_standard=FALSE;c->persistent_create=FALSE;c->persistent_takeover=FALSE;c->persistent_operation=uninstall?HB_PERSIST_UNINSTALL:HB_PERSIST_STOP;}
+guint64 hb_conn_ctl_persistent_cache_limit(HbConnCtl *c) { return c->persistent_cache_limit; }
+void hb_conn_ctl_persistent_cache(HbConnCtl *c,guint64 limit)
+{if(limit>=512ULL*1024*1024&&limit<=16ULL*1024*1024*1024)c->persistent_cache_limit=limit;}

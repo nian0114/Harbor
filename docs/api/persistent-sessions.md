@@ -1,9 +1,11 @@
 # Harbor persistent sessions, protocol 1
 
 Implementation: the POSIX host, shared Core SSH adapter, checksum installer and
-macOS controls are implemented. Native PTY/adapter tests and Darwin artifacts are
-available. Linux static artifact builds and end-to-end SSH installer validation
-on Linux remain required before Linux distribution is marked complete.
+macOS/Linux controls are implemented. Linux release payloads use static musl,
+without a glibc, dynamic-loader or shared-library runtime requirement. Both
+clients expose opt-in host settings, stable per-tab reconnect IDs, explicit
+restore/takeover, cache expansion, stop/cleanup and full uninstall. Compatibility
+and the actual test boundary are recorded in `docs/dev/linux-compatibility.md`.
 
 The opt-in host component is `~/.harbor/bin/harbor-session`. SSH remains the
 authenticated, encrypted transport, including ProxyJump. It opens no IP port,
@@ -104,15 +106,29 @@ hosts can be used by API callers passing no bundle directory.
 
 `uninstall --stop-all [--framed]` stops all hosts for the remote user, waits for
 locks to release, cleans known session files, then removes only the known binary.
-Unknown files are retained and produce an incomplete result. The macOS action
+Unknown files are retained and produce an incomplete result. Both desktop actions
 requires explicit confirmation and changes the host preference to standard SSH
 after success. Stop and uninstall can open a fresh SSH management connection
 after a terminal has ended. Neither operation silently creates a shell.
 
-Build Darwin artifacts and source/manifest with
-`scripts/build-persistent-hosts.py --out DIR`. Add `--linux` on a working Docker
-host to build both Linux architectures statically with Alpine/musl;
-`--require-linux` refuses incomplete distribution manifests. Set
-`HARBOR_REQUIRE_LINUX_HOSTS=1` when assembling a release that advertises Linux
-host support. The source archive includes all host sources and third-party
-license text needed for self-compilation.
+Build the bundle with `scripts/build-persistent-hosts.py --out DIR`. On macOS,
+this builds Darwin arm64/x86_64 plus all five Linux targets; on Linux it builds
+all five Linux targets. A SHA256-pinned Zig 0.14.1 toolchain and zlib 1.3.1 sources
+are downloaded automatically; `--zig PATH` uses an explicitly supplied compiler,
+`--docker` uses Alpine/musl instead, and repeatable `--linux-arch` restricts targets.
+`--no-linux` is a developer-only escape hatch; release manifests must contain at
+least Linux arm64/x86_64. No previous-source binary is silently reused.
+
+`scripts/check-host-components.py DIR --require-linux` verifies source/artifact
+hashes, architecture, executable mode, and absence of ELF interpreter, shared
+library requirements and glibc symbol versions. Linux packaging requires
+`-Dpersistent_host_bundle=/absolute/path/DIR`; Meson installs its contents under
+`share/harbor/PersistentHost`. Relocatable packages resolve that directory beside
+the executable before the configured installation prefix. The source archive
+includes host tests, third-party license text and pinned zlib sources for an
+offline rebuild (`make -C remote STATIC=1 CC=musl-gcc ZLIB_SOURCE=../third_party/zlib`).
+
+The real SSH/SFTP regression `test_persistent_ssh BUNDLE [--jump]` proves the
+fixture-only remote HOME before allowing installation, then validates replay,
+16MiB output, exit status, stop/cleanup and uninstall. Supplying the Meson bundle
+option enables both direct and ProxyJump regressions automatically.

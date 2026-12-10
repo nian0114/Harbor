@@ -181,3 +181,11 @@ test('sftp-channels', test_sftp_channels)
 test_team = executable('test_team', 'test_team.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('team',test_team,timeout:30)
+
+test_persistent_ssh = executable('test_persistent_ssh','test_persistent_ssh.c','sshd_fixture.c',
+    dependencies:harbor_core_dep)
+
+if get_option('persistent_host_bundle') != ''
+    test('persistent-ssh-install',test_persistent_ssh,args:[get_option('persistent_host_bundle')],timeout:90)
+    test('persistent-ssh-proxyjump',test_persistent_ssh,args:[get_option('persistent_host_bundle'),'--jump'],timeout:90)
+endif

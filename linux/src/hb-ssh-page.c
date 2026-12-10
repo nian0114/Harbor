@@ -10,6 +10,9 @@
 #include "hb-watch-ui.h"
 #include "hb-session-page.h"
 #include "hb-snippet-send.h"
+#include "hb-persistent.h"
+#include "hb-dialogs.h"
+#include <harbor/persistent.h>
 #include "hb-share.h"
 #include "hb-share-owner.h"
 #include "hb-share-dialog.h"
@@ -72,6 +75,9 @@ struct _HbSshPage {
     GtkWidget  *reconn_btn;
     GtkWidget  *watch_btn;
     GtkWidget  *share_btn;
+    GtkWidget  *persistent_btn;
+    int persistent_result;
+    guint connection_revision;
     GtkWidget  *find_bar;
     GtkWidget  *st_conn;
     GtkWidget  *st_sb;
@@ -113,6 +119,8 @@ enum { SIG_EDIT_HOST, N_SIGS };
 static guint sigs[N_SIGS];
 
 static void on_split_pick(GtkButton *b, gpointer ud);
+static void show_persistent(GtkButton *button,gpointer data);
+static void on_ctl_persistent(HbConnCtl *controller,int code,gpointer data);
 
 extern char *hb_opt_theme;      /* main.c dev 选项 */
 
@@ -270,7 +278,10 @@ static void on_reconn_cancel(GtkButton *b, gpointer ud)
     stop_backoff(p);
     p->backoff_k = 0;
     p->dead = TRUE;
-    set_status(p, _("● 会话已结束"), "hb-term-ended");
+    if(p->persistent_result){
+        gtk_stack_set_visible_child_name(GTK_STACK(p->stack),"term");
+        set_status(p,p->persistent_result==4?_("持久会话组件已卸载"):_("远端会话已终止，输出缓存已清理"),"hb-term-ended");
+    } else set_status(p, _("● 会话已结束"), "hb-term-ended");
     gtk_widget_set_visible(p->dead_lbl, TRUE);
     gtk_widget_set_visible(p->reconn_btn, TRUE);
     g_string_set_size(p->inbuf, 0);
@@ -483,6 +494,18 @@ static void on_session_ev(HbTerminal *t, const hb_sess_event *ev, gpointer ud);
 
 /* CONNECTED：切终端 + startup snippet + 重连提示（日志/凭据/
  * last_connected 已由 ctl 处理完） */
+typedef struct {GWeakRef page;hb_session *session;guint revision;char *bytes;} ReconnectInput;
+static void reconnect_input_approved(gboolean accepted,gpointer data)
+{
+    ReconnectInput *request=data;HbSshPage *page=g_weak_ref_get(&request->page);
+    if(accepted&&page&&page->connection_revision==request->revision&&
+       hb_conn_ctl_session(page->ctl)==request->session&&hb_session_alive(request->session))
+        hb_session_write(request->session,request->bytes,strlen(request->bytes));
+    if(page)g_object_unref(page);
+    g_weak_ref_clear(&request->page);
+    volatile char *cursor=request->bytes;size_t length=strlen(request->bytes);for(size_t i=0;i<length;i++)cursor[i]=0;
+    g_free(request->bytes);g_free(request);
+}
 static void on_ctl_connected(HbConnCtl *c, gpointer ud)
 {
     HbSshPage *p = ud;
@@ -493,10 +516,10 @@ static void on_ctl_connected(HbConnCtl *c, gpointer ud)
     p->connecting = FALSE;
     p->backoff_k = 0;
     stop_backoff(p);
-    p->dead = FALSE;
+    p->dead = FALSE;p->persistent_result=0;
 
     /* startup_snippet：共享发送流（变量 / run） */
-    if (p->host_id &&
+    if (hb_conn_ctl_allow_startup(c) && p->host_id &&
         hb_vault_get(hb_store_vault(p->store), p->host_id, &h) == HB_OK && h) {
         const char *snid = hb_obj_get_str(h, "startup_snippet");
         if (snid && *snid)
@@ -527,7 +550,8 @@ static void on_ctl_connected(HbConnCtl *c, gpointer ud)
             g_snprintf(l1, sizeof l1, "\e[2m%s\e[0m\r\n",
                        _("[重新连接成功]"));
             g_snprintf(l2, sizeof l2, "\e[33m%s\e[0m\r\n",
-                _("标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。Harbor 持久会话（over SSH · 开源组件）规划于 P2 / V1.1。"));
+                hb_conn_ctl_persistent_enabled(c)?_("已恢复原远端进程与输出，历史通知不会重复触发。"):
+                _("标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。可在持久会话管理中显式启用远端组件。"));
             hb_vt_lock(v);
             hb_vt_feed(v, l1, strlen(l1));
             hb_vt_feed(v, l2, strlen(l2));
@@ -536,8 +560,11 @@ static void on_ctl_connected(HbConnCtl *c, gpointer ud)
         p->reconnected_feed = FALSE;
     }
     if (p->inbuf->len) {
-        hb_session_write(sess, p->inbuf->str, p->inbuf->len);
-        g_string_set_size(p->inbuf, 0);
+        ReconnectInput *request=g_new0(ReconnectInput,1);g_weak_ref_init(&request->page,p);
+        request->session=sess;request->revision=p->connection_revision;request->bytes=g_strdup(p->inbuf->str);
+        g_string_set_size(p->inbuf,0);
+        hb_dialog_confirm(GTK_WIDGET(p),_("发送断线期间缓存的输入？"),
+            _("只发送到此标签的新连接。取消将丢弃缓存输入。"),_("发送"),FALSE,reconnect_input_approved,request);
     }
     gtk_widget_grab_focus(p->term);
 }
@@ -643,10 +670,13 @@ static void free_session(HbSshPage *p)
 
 static void start_connect(HbSshPage *p, gboolean is_reconnect)
 {
+    p->connection_revision++;
+    if(!is_reconnect)g_string_set_size(p->inbuf,0);
     hb_vt *vt;
     /* 上次尝试的错误卡（含重连路径） */
     hb_connect_view_clear_error(HB_CONNECT_VIEW(p->conn_view));
     p->connecting = TRUE;
+    p->persistent_result=0;
     p->was_reconnect = is_reconnect;
     p->reconnected_feed = is_reconnect;
     if (!is_reconnect) {
@@ -1005,6 +1035,10 @@ GtkWidget *hb_ssh_page_new(HbStore *st, const hb_obj *host)
 
     /* 终端先建（连接视图也用它消费事件） */
     p->term_view = build_term_view(p);
+    p->persistent_btn=gtk_button_new_with_label(_("持久会话"));
+    gtk_widget_add_css_class(p->persistent_btn,"hb-btn");
+    g_signal_connect(p->persistent_btn,"clicked",G_CALLBACK(show_persistent),p);
+    gtk_box_append(GTK_BOX(p->toolbar),p->persistent_btn);
     p->conn_view = hb_connect_view_new();
     {
         char *sub = g_strdup_printf("SSH %s:%d", p->haddr, p->hport);
@@ -1045,6 +1079,7 @@ GtkWidget *hb_ssh_page_new(HbStore *st, const hb_obj *host)
     /* 连接流程控制器：对话框 parent 用本页 widget（弱引用） */
     p->ctl = hb_conn_ctl_new(st, GTK_WIDGET(p), HB_CONN_SHELL);
     g_signal_connect(p->ctl, "stage", G_CALLBACK(on_ctl_stage), p);
+    g_signal_connect(p->ctl,"persistent",G_CALLBACK(on_ctl_persistent),p);
     g_signal_connect(p->ctl, "session", G_CALLBACK(on_ctl_session), p);
     g_signal_connect(p->ctl, "connected",
                      G_CALLBACK(on_ctl_connected), p);
@@ -1211,4 +1246,93 @@ static void hb_ssh_page_iface_init(HbSessionPageInterface *iface)
     iface->clone          = sp_clone;
     iface->host_id        = sp_host_id;
     iface->attach_tab     = sp_attach_tab;
+}
+
+typedef struct {GWeakRef page;AdwDialog *dialog;GtkWidget *id,*takeover,*cache;} PersistentEditor;
+static void persistent_editor_free(gpointer data)
+{PersistentEditor *editor=data;g_weak_ref_clear(&editor->page);g_free(editor);}
+typedef struct {GWeakRef page;gboolean uninstall;char *id,*original_id;} PersistentApproval;
+static void persistent_approved(gboolean accepted,gpointer data)
+{
+    PersistentApproval *request=data;HbSshPage *page=g_weak_ref_get(&request->page);
+    if(accepted&&page&&gtk_widget_get_root(GTK_WIDGET(page))&&
+       !g_strcmp0(hb_conn_ctl_persistent_id(page->ctl),request->original_id)){
+        if(request->id){
+            if(hb_conn_ctl_persistent_select(page->ctl,request->id,TRUE))start_connect(page,FALSE);
+        } else {
+            hb_session *session=hb_conn_ctl_session(page->ctl);
+            if(request->uninstall||!session||!hb_session_alive(session)||!hb_session_persistent_stop(session)){
+                hb_conn_ctl_persistent_manage(page->ctl,request->uninstall);start_connect(page,FALSE);
+            }
+        }
+    }
+    if(page)g_object_unref(page);
+    g_weak_ref_clear(&request->page);g_free(request->id);g_free(request->original_id);g_free(request);
+}
+static void persistent_action(GtkButton *button,gpointer data)
+{
+    PersistentEditor *editor=data;HbSshPage *page=g_weak_ref_get(&editor->page);if(!page)return;
+    int action=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button),"persistent-action"));
+    char *id=g_strdup(gtk_editable_get_text(GTK_EDITABLE(editor->id)));
+    gboolean takeover=gtk_check_button_get_active(GTK_CHECK_BUTTON(editor->takeover));
+    guint64 limit=(guint64)(gtk_spin_button_get_value(GTK_SPIN_BUTTON(editor->cache))*1024*1024*1024);
+    if(action==6){
+        gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(page)),hb_conn_ctl_persistent_id(page->ctl));
+        hb_toast(GTK_WIDGET(page),_("已复制会话 ID"));goto done;
+    }
+    if(action==7){
+        const char *directory=hb_persistent_bundle_directory();char *path=directory?g_build_filename(directory,"manifest.json",NULL):NULL;
+        char *manifest=NULL;gsize length=0;if(path)g_file_get_contents(path,&manifest,&length,NULL);
+        hb_dialog_text(GTK_WIDGET(page),_("组件源码与校验信息"),manifest&&length<=65536?manifest:
+            _("当前未附带远端组件包，仅能连接已安装组件的主机。源码：https://github.com/nian0114/Harbor/tree/main/remote"));
+        g_free(path);g_free(manifest);goto done;
+    }
+    if(action==1&&!hb_persist_valid_id(id)){hb_toast(GTK_WIDGET(page),_("会话 ID 无效"));goto done;}
+    hb_conn_ctl_persistent_cache(page->ctl,limit);
+    adw_dialog_close(editor->dialog);
+    if(action==1&&takeover){
+        PersistentApproval *request=g_new0(PersistentApproval,1);g_weak_ref_init(&request->page,page);request->id=g_strdup(id);request->original_id=g_strdup(hb_conn_ctl_persistent_id(page->ctl));
+        hb_dialog_confirm(GTK_WIDGET(page),_("接管远端会话？"),_("当前控制该会话的窗口或设备将被断开，远端进程继续运行。"),_("接管"),FALSE,persistent_approved,request);
+    } else if(action==1){if(hb_conn_ctl_persistent_select(page->ctl,id,FALSE))start_connect(page,FALSE);}
+    else if(action==2){hb_conn_ctl_persistent_new(page->ctl);start_connect(page,FALSE);}
+    else if(action==3){hb_conn_ctl_persistent_standard(page->ctl);start_connect(page,FALSE);}
+    else if(action==4||action==5){
+        PersistentApproval *request=g_new0(PersistentApproval,1);g_weak_ref_init(&request->page,page);request->uninstall=action==5;request->original_id=g_strdup(hb_conn_ctl_persistent_id(page->ctl));
+        hb_dialog_confirm(GTK_WIDGET(page),action==5?_("卸载该主机的持久会话组件？"):_("终止远端会话？"),
+            action==5?_("这会终止该远端账号的所有 Harbor 持久会话、删除输出缓存和组件，并将此主机改为标准 SSH。"):
+                      _("这会结束该会话中的远端进程并删除恢复缓存。关闭标签本身不会终止远端进程。"),
+            action==5?_("终止所有会话并卸载"):_("终止会话"),TRUE,persistent_approved,request);
+    }
+done:
+    g_free(id);g_object_unref(page);
+}
+static void persistent_button(GtkWidget *body,PersistentEditor *editor,const char *title,int action)
+{
+    GtkWidget *button=gtk_button_new_with_label(title);gtk_widget_add_css_class(button,"hb-btn");
+    g_object_set_data(G_OBJECT(button),"persistent-action",GINT_TO_POINTER(action));
+    g_signal_connect(button,"clicked",G_CALLBACK(persistent_action),editor);gtk_box_append(GTK_BOX(body),button);
+}
+static void show_persistent(GtkButton *button,gpointer data)
+{
+    (void)button;HbSshPage *page=data;GtkWidget *body,*foot;
+    AdwDialog *dialog=hb_modal_new(_("Harbor 持久会话"),&body,&foot);
+    PersistentEditor *editor=g_new0(PersistentEditor,1);g_weak_ref_init(&editor->page,page);editor->dialog=dialog;
+    g_object_set_data_full(G_OBJECT(dialog),"persistent-editor",editor,persistent_editor_free);
+    GtkWidget *hint=gtk_label_new(_("经现有 SSH 在远端 ~/.harbor/bin/ 安装开源组件并缓存输出，免 root、不开放网络端口。关闭标签仅脱离，远端进程继续运行。源码与版本校验可在下方查看。"));
+    gtk_label_set_wrap(GTK_LABEL(hint),TRUE);gtk_label_set_xalign(GTK_LABEL(hint),0);gtk_box_append(GTK_BOX(body),hint);
+    gtk_box_append(GTK_BOX(body),gtk_label_new(_("会话 ID")));
+    editor->id=gtk_entry_new();gtk_editable_set_text(GTK_EDITABLE(editor->id),hb_conn_ctl_persistent_id(page->ctl));gtk_box_append(GTK_BOX(body),editor->id);
+    editor->takeover=gtk_check_button_new_with_label(_("请求接管（需要再次确认）"));gtk_box_append(GTK_BOX(body),editor->takeover);
+    gtk_box_append(GTK_BOX(body),gtk_label_new(_("输出缓存上限（GiB）")));
+    editor->cache=gtk_spin_button_new_with_range(0.5,16,0.5);gtk_spin_button_set_value(GTK_SPIN_BUTTON(editor->cache),(double)hb_conn_ctl_persistent_cache_limit(page->ctl)/(1024*1024*1024));gtk_box_append(GTK_BOX(body),editor->cache);
+    persistent_button(body,editor,_("恢复此会话"),1);persistent_button(body,editor,_("新建独立持久会话"),2);
+    persistent_button(body,editor,_("以标准 SSH 新建连接"),3);persistent_button(body,editor,_("终止远端会话并清理输出…"),4);
+    persistent_button(body,editor,_("彻底卸载远端组件…"),5);persistent_button(foot,editor,_("复制会话 ID"),6);
+    persistent_button(foot,editor,_("组件源码与校验信息…"),7);
+    adw_dialog_present(dialog,GTK_WIDGET(page));
+}
+static void on_ctl_persistent(HbConnCtl *controller,int code,gpointer data)
+{
+    (void)controller;HbSshPage *page=data;
+    if(code==3||code==4)page->persistent_result=code;
 }

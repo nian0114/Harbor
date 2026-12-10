@@ -8,6 +8,15 @@ static void write_bytes(const char *path,const void *bytes,size_t size)
 }
 int main(void)
 {
+    CHECK_EQ_STR(artifact_architecture("Linux","aarch64"),"arm64");
+    CHECK_EQ_STR(artifact_architecture("Linux","x86_64"),"x86_64");
+    CHECK_EQ_STR(artifact_architecture("Linux","armv7l"),"armv7");
+    CHECK_EQ_STR(artifact_architecture("Linux","armv8l"),"armv7");
+    CHECK_EQ_STR(artifact_architecture("Linux","i686"),"x86");
+    CHECK_EQ_STR(artifact_architecture("Linux","riscv64"),"riscv64");
+    CHECK(artifact_architecture("Linux","armv6l")==NULL);
+    CHECK(artifact_architecture("Linux","i586")==NULL);
+    CHECK(artifact_architecture("Darwin","i686")==NULL);
     hb_core_init();char root[]="/tmp/hbpt-artifact-XXXXXX";CHECK(mkdtemp(root)!=NULL);
     const char payload[]="synthetic host artifact";unsigned char expected[32],actual[32];char hex[65],path[512],json[1024];
     crypto_hash_sha256(expected,(const unsigned char *)payload,sizeof payload);sodium_bin2hex(hex,sizeof hex,expected,32);
