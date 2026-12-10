@@ -27,7 +27,7 @@ final class WatchDialogLayoutTests: XCTestCase {
         XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.5)
         XCTAssertLessThanOrEqual(sheet.frame.height, 412.8)
         let switches = descendants(modal).compactMap { $0 as? VSwitch }
-        XCTAssertEqual(switches.count, 8)
+        XCTAssertEqual(switches.count, 10)
         XCTAssertTrue(sheet.firstResponder === switches.first)
         let positions = switches.map { $0.convert($0.bounds, to: modal).maxX }
         XCTAssertTrue(positions.allSatisfy { abs($0 - 497) < 1 }, "\(positions)")

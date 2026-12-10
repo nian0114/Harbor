@@ -314,6 +314,46 @@ static void test_watch_off(void)
 /* A TUI (including Codex's away-only notifications) waits for DECSET 1004
  * focus-out before emitting OSC 9. Exercise the real PTY, VT response queue
  * and watch event, without depending on a model service or user config. */
+static void test_tui_input_request(void)
+{
+    hb_pty_opts o = { .shell = "/bin/sh",
+        .command = "stty raw -echo; sleep 0.1; "
+            "printf '\\033[?1049h\\033[4;1HWould you like to run the following command?"
+            "\\033[5;1H$ make\\033[6;1H1. Yes, proceed"
+            "\\033[7;1HPress enter to confirm or esc to cancel'; "
+            "dd bs=1 count=1 >/dev/null 2>&1; "
+            "printf '\\033[8;1H• Working (1s • esc to interrupt)'; "
+            "sleep 0.1; printf '\\033]9;Agent turn complete\\007'; sleep 2",
+        .rows = 12, .cols = 80 };
+    hb_watch_cfg cfg;
+    hb_sess_event ev;
+    hb_session *s = hb_session_new_local(&o, 100);
+    CHECK(s != NULL);
+    if (!s) return;
+    hb_watch_cfg_defaults(&cfg);
+    cfg.signals = HB_WATCH_SIG_INPUT | HB_WATCH_SIG_TERMNOTIFY;
+    hb_session_set_watch(s, &cfg);
+    memset(&ev, 0, sizeof ev);
+    CHECK(wait_for(s, HB_SESS_EV_WATCH, &ev, NULL, 3000));
+    CHECK(hb_session_alive(s)); /* A request is visible while the process is blocked. */
+    CHECK(ev.watch != NULL);
+    if (ev.watch) {
+        CHECK(ev.watch->signal == HB_WATCH_SIG_INPUT);
+        CHECK(!ev.watch->ok && ev.watch->exit_code == -1);
+        CHECK_EQ_STR(ev.watch->rule, "Codex approval");
+    }
+    hb_sess_event_clear(&ev);
+    hb_session_write(s, "y", 1);
+    CHECK(wait_for(s, HB_SESS_EV_WATCH, &ev, NULL, 2000));
+    CHECK(ev.watch != NULL);
+    if (ev.watch) {
+        CHECK(ev.watch->signal == HB_WATCH_SIG_TERMNOTIFY);
+        CHECK_EQ_STR(ev.watch->line, "Agent turn complete");
+    }
+    hb_sess_event_clear(&ev);
+    hb_session_free(s);
+}
+
 static void test_tui_focus_notification(void)
 {
     hb_pty_opts o = { .shell = "/bin/sh",
@@ -809,6 +849,7 @@ int main(void)
     test_watch_session();
     test_watch_off();
     test_tui_focus_notification();
+    test_tui_input_request();
     test_watch_chunk_order();
     test_watch_same_batch_rules();
     test_history_heuristic();

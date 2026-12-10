@@ -251,7 +251,7 @@ void hb_watch_route(GtkWidget *page, const char *tab_id,
     hb_obj *o;
     HbWindow *win = NULL;
     GtkRoot *root;
-    gboolean termnotify, is_bell, focused, host_only, fdnd, snd;
+    gboolean termnotify, is_bell, input, focused, host_only, fdnd, snd;
     const char *kind, *dot, *dnd;
     char *title = NULL, *body = NULL, *dur = NULL;
     const char *host = host_label ? host_label : "?";
@@ -259,6 +259,7 @@ void hb_watch_route(GtkWidget *page, const char *tab_id,
     if (!hit || !tab_id)
         return;
     termnotify = hit->signal == HB_WATCH_SIG_TERMNOTIFY;
+    input = hit->signal == HB_WATCH_SIG_INPUT;
     is_bell = termnotify && hit->rule && !strcmp(hit->rule, "BEL");
 
     o = watch_settings(st);
@@ -268,7 +269,9 @@ void hb_watch_route(GtkWidget *page, const char *tab_id,
     dnd  = o ? hb_obj_get_str(o, "watch_dnd") : NULL;
 
     /* ---- 分类 + 文案 ---- */
-    if (termnotify)
+    if (input)
+        kind = "pending";
+    else if (termnotify)
         kind = is_bell ? "ok" : "info";
     else
         kind = hit->ok ? "ok" : "err";
@@ -276,10 +279,15 @@ void hb_watch_route(GtkWidget *page, const char *tab_id,
     if (host_only) {
         /* 隐私模式：正文只带主机名，不携带命令/输出行 */
         title = g_strdup_printf("%s · %s",
-            termnotify ? _("终端通知")
+            input ? _("等待人工处理") : termnotify ? _("终端通知")
                        : (hit->ok ? _("会话任务完成") : _("任务失败")), host);
         body = g_strdup_printf(_("%s 上的任务%s"), host,
-            termnotify ? _("有新通知") : (hit->ok ? _("已完成") : _("失败")));
+            input ? _("正在等待人工处理") : termnotify ? _("有新通知") : (hit->ok ? _("已完成") : _("失败")));
+    } else if (input) {
+        title = g_strdup_printf("%s · %s", _("等待人工处理"), host);
+        body = g_strdup_printf("%s\n%s", hit->rule && !strcmp(hit->rule, "Codex question")
+            ? _("Codex 正在等待你回答问题") : _("Codex 正在等待你确认或授权操作"),
+            hit->line ? hit->line : "");
     } else if (termnotify) {
         const char *tt = hit->title && *hit->title ? hit->title
                                                    : _("终端通知");
@@ -307,7 +315,7 @@ void hb_watch_route(GtkWidget *page, const char *tab_id,
     root = gtk_widget_get_root(page);
     if (root && HB_IS_WINDOW(root))
         win = HB_WINDOW(root);
-    dot = termnotify ? (is_bell ? "ok" : "pending")
+    dot = input ? "pending" : termnotify ? (is_bell ? "ok" : "pending")
                      : (hit->ok ? "ok" : "err");
     if (win) {
         const char *active = hb_window_active_tab_id(win);
@@ -341,7 +349,7 @@ void hb_watch_route(GtkWidget *page, const char *tab_id,
             g_notification_set_body(n, body);
             g_notification_set_default_action_and_target(
                 n, "app.show-tab", "s", tab_id);
-            if (!hit->ok)
+            if (!input && !hit->ok)
                 g_notification_set_priority(n,
                     G_NOTIFICATION_PRIORITY_HIGH);
             g_application_send_notification(app, nid, n);
@@ -370,9 +378,10 @@ char *hb_watch_signal_summary(unsigned signals)
         { HB_WATCH_SIG_RULES,     _("AI 预设") },
         { HB_WATCH_SIG_IDLE,      _("空闲") },
         { HB_WATCH_SIG_TERMNOTIFY,_("通知") },
+        { HB_WATCH_SIG_INPUT,     _("等待人工处理") },
     };
     int i;
-    for (i = 0; i < 5; i++)
+    for (i = 0; i < (int)G_N_ELEMENTS(map); i++)
         if (signals & map[i].bit) {
             if (!first) g_string_append(s, " + ");
             g_string_append(s, map[i].name);
@@ -603,7 +612,7 @@ static void on_tester_run(GtkButton *b, gpointer ud)
     if (hb_watch_test_text(&c, text, &hit)) {
         char *m = g_strdup_printf(_("命中：%s (%s) — %s"),
             hit.rule ? hit.rule : "?",
-            hit.ok ? "ok" : "err",
+            hit.signal == HB_WATCH_SIG_INPUT ? _("等待人工处理") : hit.ok ? "ok" : "err",
             hit.line ? hit.line : "");
         gtk_label_set_label(GTK_LABEL(t->result), m);
         g_free(m);
@@ -1029,6 +1038,8 @@ void hb_watch_ui_open(const HbWatchUiOps *ops)
                                   N_("含退出码，可区分成败") },
         { HB_WATCH_SIG_RULES,     N_("AI CLI 输出预设"),
                                   N_("aider / 编译 / pytest / 下载等") },
+        { HB_WATCH_SIG_INPUT,     N_("等待人工处理"),
+                                  N_("Codex 请求批准操作或等待回答问题时提醒") },
         { HB_WATCH_SIG_IDLE,      N_("空闲启发式（输出≥10s 后静默≥5s）"),
                                   N_("兜底信号，置信度低") },
         { HB_WATCH_SIG_TERMNOTIFY,N_("终端通知（BEL · OSC 9/777）"),
@@ -1065,7 +1076,7 @@ void hb_watch_ui_open(const HbWatchUiOps *ops)
         GtkWidget *s = gtk_label_new(
             _("命中完成信号 → 标签页角标 + 通知中心 + 系统通知"));
         GtkWidget *sw = gtk_switch_new();
-        gtk_label_set_markup(GTK_LABEL(t), _("<b>启用完成监控</b>"));
+        gtk_label_set_markup(GTK_LABEL(t), _("<b>启用会话监控</b>"));
         gtk_label_set_xalign(GTK_LABEL(t), 0);
         gtk_label_set_xalign(GTK_LABEL(s), 0);
         gtk_widget_add_css_class(s, "hb-dim");

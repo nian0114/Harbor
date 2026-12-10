@@ -12,17 +12,22 @@ struct WatchNotice {
 
     init(hit: hb_watch_hit, host: String, hostOnly: Bool) {
         let terminal = hit.signal == HB_WATCH_SIG_TERMNOTIFY
+        let input = hit.signal == HB_WATCH_SIG_INPUT
         let bell = terminal && hit.rule?.str == "BEL"
         let idle = hit.signal == HB_WATCH_SIG_IDLE
         let unknownExit = hit.signal == HB_WATCH_SIG_EOF && hit.exit_code < 0
-        kind = terminal ? (bell ? "ok" : "info") : idle ? "pending" : unknownExit ? "info" : (hit.ok ? "ok" : "err")
-        badge = terminal ? (bell ? "ok" : "pending") : (idle || unknownExit) ? "pending" : (hit.ok ? "ok" : "err")
-        priorityHigh = !terminal && !idle && !unknownExit && !hit.ok
-        let heading = terminal ? L("终端通知") : idle ? L("会话可能已空闲") : unknownExit ? L("会话已结束") : (hit.ok ? L("会话任务完成") : L("任务失败"))
+        kind = input ? "pending" : terminal ? (bell ? "ok" : "info") : idle ? "pending" : unknownExit ? "info" : (hit.ok ? "ok" : "err")
+        badge = input ? "pending" : terminal ? (bell ? "ok" : "pending") : (idle || unknownExit) ? "pending" : (hit.ok ? "ok" : "err")
+        priorityHigh = !input && !terminal && !idle && !unknownExit && !hit.ok
+        let heading = input ? L("等待人工处理") : terminal ? L("终端通知") : idle ? L("会话可能已空闲") : unknownExit ? L("会话已结束") : (hit.ok ? L("会话任务完成") : L("任务失败"))
         if hostOnly {
             title = "\(heading) · \(host)"
             body = String(format: L("%@ 上的任务%@"), host,
-                          terminal ? L("有新通知") : idle ? L("可能已空闲") : unknownExit ? L("已结束，退出状态未知") : (hit.ok ? L("已完成") : L("失败")))
+                          input ? L("正在等待人工处理") : terminal ? L("有新通知") : idle ? L("可能已空闲") : unknownExit ? L("已结束，退出状态未知") : (hit.ok ? L("已完成") : L("失败")))
+        } else if input {
+            title = "\(heading) · \(host)"
+            let reason = hit.rule?.str == "Codex question" ? L("Codex 正在等待你回答问题") : L("Codex 正在等待你确认或授权操作")
+            body = [reason,hit.line?.str ?? ""].filter { !$0.isEmpty }.joined(separator:"\n")
         } else if terminal {
             title = "\((hit.title?.str).flatMap { $0.isEmpty ? nil : $0 } ?? heading) · \(host)"
             body = hit.line?.str ?? ""

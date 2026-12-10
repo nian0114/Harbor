@@ -8862,3 +8862,30 @@ msgstr "Delete this team vault? Members will lose future access. Previously down
 
 msgid "团队凭据仅可在团队库中更新"
 msgstr "Team credentials can only be updated in the team vault"
+
+msgid "等待人工处理"
+msgstr "Waiting for your input"
+
+msgid "正在等待人工处理"
+msgstr "is waiting for your input"
+
+msgid "Codex 请求批准操作或等待回答问题时提醒"
+msgstr "Notify when Codex requests approval or needs an answer"
+
+msgid "Codex 正在等待你回答问题"
+msgstr "Codex is waiting for your answer"
+
+msgid "Codex 正在等待你确认或授权操作"
+msgstr "Codex is waiting for you to confirm or authorize an action"
+
+msgid "提醒信号（任一命中即提醒）"
+msgstr "Notification signals (any match triggers a notification)"
+
+msgid "完成或等待人工处理 → 标签页角标 + 通知中心 + 系统通知"
+msgstr "Completion or input request → tab badge + notification center + system notification"
+
+msgid "启用会话监控"
+msgstr "Enable session monitoring"
+
+msgid "<b>启用会话监控</b>"
+msgstr "<b>Enable session monitoring</b>"
