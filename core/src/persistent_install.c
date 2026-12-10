@@ -95,6 +95,16 @@ out:
     if(sf){for(int i=0;i<50;i++){int r=libssh2_sftp_shutdown(sf);if(r!=LIBSSH2_ERROR_EAGAIN)break;usleep(10000);}}
     return result;
 }
+static const char *artifact_architecture(const char *os,const char *machine)
+{
+    if(!strcmp(machine,"aarch64")||!strcmp(machine,"arm64"))return "arm64";
+    if(!strcmp(machine,"x86_64")||!strcmp(machine,"amd64"))return "x86_64";
+    if(strcmp(os,"Linux"))return NULL;
+    if(!strcmp(machine,"armv7l")||!strcmp(machine,"armv8l"))return "armv7";
+    if(!strcmp(machine,"i686"))return "x86";
+    if(!strcmp(machine,"riscv64"))return "riscv64";
+    return NULL;
+}
 int hb__persist_install(hb_ssh *h,const char *bundle)
 {
     hop *hp=hb__ssh_target(h);char version[512];
@@ -108,8 +118,8 @@ int hb__persist_install(hb_ssh *h,const char *bundle)
     char *save=NULL,*os=strtok_r(platform+7,"\n",&save),*arch=strtok_r(NULL,"\n",&save),*home=strtok_r(NULL,"\n",&save);
     if(!os||!arch||!home||home[0]!='/'||strlen(home)>3000)return -1;
     if(strcmp(os,"Linux")&&strcmp(os,"Darwin"))return -1;
-    if(!strcmp(arch,"aarch64"))arch="arm64";
-    if(strcmp(arch,"arm64")&&strcmp(arch,"x86_64"))return -1;
+    arch=(char *)artifact_architecture(os,arch);
+    if(!arch)return -1;
     size_t size=0;unsigned char hash[32];uint8_t *binary=artifact(bundle,os,arch,&size,hash);if(!binary)return -1;
     if(present){
         char checksum[512],expected[65];sodium_bin2hex(expected,sizeof expected,hash,32);

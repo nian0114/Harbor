@@ -9035,6 +9035,15 @@ msgstr "Direct transfer stalled"
 msgid "直传路径无效"
 msgstr "Invalid direct transfer path"
 
+msgid "原持久会话连接目标已变化，请重新选择主机"
+msgstr "The persistent session target has changed. Select the host again."
+
+msgid "主机设置保存失败，请手动切回标准 SSH"
+msgstr "Could not save host settings. Switch back to standard SSH manually."
+
+msgid "启用后经 SSH 在远端 ~/.harbor/bin/ 安装开源组件并缓存输出，免 root、不开放网络端口。关闭标签仅脱离，远端进程继续运行；终止与卸载在持久会话管理中明确操作。源码：https://github.com/nian0114/Harbor/tree/main/remote"
+msgstr "When enabled, SSH installs the open-source component in ~/.harbor/bin/ and caches output. No root access or network listener is needed. Closing a tab detaches and leaves the remote process running. Stop and uninstall explicitly from persistent session management. Source: https://github.com/nian0114/Harbor/tree/main/remote"
+
 msgid "Harbor SSH Agent…"
 msgstr "Harbor SSH Agent…"
 
@@ -9094,3 +9103,48 @@ msgstr "Only explicitly selected software keys are provided to other local progr
 
 msgid "保存并应用"
 msgstr "Save and apply"
+
+msgid "持久会话组件已卸载"
+msgstr "Persistent session component uninstalled"
+
+msgid "远端会话已终止，输出缓存已清理"
+msgstr "Remote session stopped and output cache cleared"
+
+msgid "已恢复原远端进程与输出，历史通知不会重复触发。"
+msgstr "Restored the original remote process and output. Historical notifications will not repeat."
+
+msgid "标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。可在持久会话管理中显式启用远端组件。"
+msgstr "Standard SSH reconnected to a new shell. Retained scrollback does not restore the original remote process. You can explicitly enable the remote component in persistent session management."
+
+msgid "发送断线期间缓存的输入？"
+msgstr "Send input buffered while disconnected?"
+
+msgid "只发送到此标签的新连接。取消将丢弃缓存输入。"
+msgstr "Send only to this tab’s new connection. Cancel to discard buffered input."
+
+msgid "持久会话"
+msgstr "Persistent sessions"
+
+msgid "已复制会话 ID"
+msgstr "Session ID copied"
+
+msgid "组件源码与校验信息"
+msgstr "Component source and verification information"
+
+msgid "当前未附带远端组件包，仅能连接已安装组件的主机。源码：https://github.com/nian0114/Harbor/tree/main/remote"
+msgstr "No remote component bundle is included. Only hosts with a preinstalled component can connect. Source: https://github.com/nian0114/Harbor/tree/main/remote"
+
+msgid "会话 ID 无效"
+msgstr "Invalid session ID"
+
+msgid "这会终止该远端账号的所有 Harbor 持久会话、删除输出缓存和组件，并将此主机改为标准 SSH。"
+msgstr "This stops all Harbor persistent sessions for the remote account, removes output caches and the component, and switches this host to standard SSH."
+
+msgid "经现有 SSH 在远端 ~/.harbor/bin/ 安装开源组件并缓存输出，免 root、不开放网络端口。关闭标签仅脱离，远端进程继续运行。源码与版本校验可在下方查看。"
+msgstr "Uses the existing SSH connection to install the open-source component in ~/.harbor/bin/ and cache output. No root access or network listener is needed. Closing a tab detaches and leaves the remote process running. Source and version verification are available below."
+
+msgid "请求接管（需要再次确认）"
+msgstr "Request takeover (confirmation required)"
+
+msgid "输出缓存上限（GiB）"
+msgstr "Output cache limit (GiB)"

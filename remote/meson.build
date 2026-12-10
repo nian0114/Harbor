@@ -9,6 +9,7 @@ harbor_session_host = executable('harbor-session',
 
 if get_option('tests') and not meson.is_cross_build()
     host_test_python = find_program('python3')
+    test('persistent-artifact-format',host_test_python,args:[files('tests/test_artifacts.py')])
     test('persistent-host', host_test_python,
         args: [files('tests/test_host.py'), harbor_session_host], timeout: 45)
 endif

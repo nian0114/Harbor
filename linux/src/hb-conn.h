@@ -48,6 +48,16 @@ hb_session *hb_conn_ctl_session(HbConnCtl *c);
  * 未消费的（WATCH/COMMAND/SFTP…）由 owner 自行处理。 */
 gboolean    hb_conn_ctl_handle_event(HbConnCtl *c, const hb_sess_event *ev);
 
+gboolean hb_conn_ctl_persistent_enabled(HbConnCtl *c);
+gboolean hb_conn_ctl_allow_startup(HbConnCtl *c);
+const char *hb_conn_ctl_persistent_id(HbConnCtl *c);
+void hb_conn_ctl_persistent_new(HbConnCtl *c);
+gboolean hb_conn_ctl_persistent_select(HbConnCtl *c,const char *id,gboolean takeover);
+void hb_conn_ctl_persistent_standard(HbConnCtl *c);
+void hb_conn_ctl_persistent_manage(HbConnCtl *c,gboolean uninstall);
+guint64 hb_conn_ctl_persistent_cache_limit(HbConnCtl *c);
+void hb_conn_ctl_persistent_cache(HbConnCtl *c,guint64 limit);
+
 /* signals:
  *   "stage"        (gint stage_idx, const char *text, gchar mark)
  *                  — mark 'e' = 错误日志行（不参与节点推进，idx=-1）

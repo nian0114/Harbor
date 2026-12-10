@@ -43,7 +43,7 @@ typedef struct {
 
     GtkWidget *type_dd;
     GtkWidget *name_e, *addr_e, *port_sb, *user_e;
-    GtkWidget *sec_addr, *sec_auth, *sec_jump, *sec_tunnel, *sec_keep, *sec_os;
+    GtkWidget *sec_addr, *sec_auth, *sec_jump, *sec_tunnel, *sec_keep, *sec_os, *sec_session, *session_dd;
     GtkWidget *sec_dauth, *dom_row;
     GtkWidget *dpw_e, *dpw_clear, *dom_e;
     gboolean   had_dsecret, dpw_cleared;
@@ -615,6 +615,7 @@ static void apply_proto_vis(HostForm *f)
     gtk_widget_set_visible(f->sec_tunnel,
                            remote && !ssh);
     gtk_widget_set_visible(f->sec_keep, ssh);
+    gtk_widget_set_visible(f->sec_session, ssh);
     gtk_widget_set_visible(f->sec_os, remote);
 }
 
@@ -817,6 +818,7 @@ static void do_save(HostForm *f)
     }
 
     if (!strcmp(f->proto, "ssh")) {
+        hb_obj_set_str(o,"session_mode",dd_idx(GTK_DROP_DOWN(f->session_dd))==1?"persistent":"standard");
         guint ai = dd_idx(GTK_DROP_DOWN(f->auth_dd));
         const char *auth = ai < G_N_ELEMENTS(kAuths) ? kAuths[ai] : "auto";
         hb_obj_set_str(o, "auth", auth);
@@ -1205,6 +1207,15 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
     g_signal_connect(f->fwd_btn, "clicked", G_CALLBACK(on_gen_fwd), f);
     gtk_widget_set_sensitive(f->fwd_btn, FALSE);
     gtk_box_append(GTK_BOX(b), f->fwd_btn);
+
+    b=sec_box(f,_("SSH 会话模式"),&f->sec_session);
+    const char *session_modes[]={_("标准 SSH（零部署）"),_("Harbor 持久会话（over SSH · 开源组件）"),NULL};
+    f->session_dd=gtk_drop_down_new_from_strings(session_modes);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(f->session_dd),f->obj&&!g_strcmp0(hb_obj_get_str(f->obj,"session_mode"),"persistent")?1:0);
+    gtk_box_append(GTK_BOX(b),f->session_dd);
+    GtkWidget *session_hint=gtk_label_new(_("启用后经 SSH 在远端 ~/.harbor/bin/ 安装开源组件并缓存输出，免 root、不开放网络端口。关闭标签仅脱离，远端进程继续运行；终止与卸载在持久会话管理中明确操作。源码：https://github.com/nian0114/Harbor/tree/main/remote"));
+    gtk_label_set_wrap(GTK_LABEL(session_hint),TRUE);gtk_label_set_xalign(GTK_LABEL(session_hint),0);
+    gtk_widget_add_css_class(session_hint,"hb-dim");gtk_box_append(GTK_BOX(b),session_hint);
 
     /* 分组 */
     b = sec_box(f, _("分组"), NULL);

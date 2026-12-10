@@ -38,10 +38,14 @@ rm -rf "$WORK"; mkdir -p "$DEST" "$OUT"
 # shellcheck disable=SC1091
 source "$ROOT/scripts/env.sh"
 
+HOST_BUNDLE="$WORK/PersistentHost"
+python3 "$ROOT/scripts/build-persistent-hosts.py" --out "$HOST_BUNDLE" --require-linux
+python3 "$ROOT/scripts/check-host-components.py" "$HOST_BUNDLE" --require-linux
+
 LDFLAGS="${LDFLAGS:-} -Wl,--strip-all" \
     meson setup "$BLD" "$ROOT" \
         -Dbuildtype=release -Db_ndebug=true --prefix=/usr \
-        -Dserver=true
+        -Dserver=true -Dpersistent_host_bundle="$HOST_BUNDLE"
 ninja -C "$BLD"
 DESTDIR="$DEST" ninja -C "$BLD" install
 
@@ -127,6 +131,7 @@ mkdeb() {
     local deps
     deps="$(deps_for "$root/usr/bin/$(echo $bindir_content | awk '{print $1}')" \
             || true)"
+    if [ "$name" = harbor ]; then deps="${deps:+$deps, }openssh-client"; fi
     # dpkg-deb --root-owner-group：无需 root 即可属 root
     {
         echo "Package: $name"
@@ -146,7 +151,7 @@ mkdeb() {
 mkdeb harbor harbor \
     "SSH client and remote workspace (GTK4/libadwaita).
  Terminal, SFTP, port forwarding, remote desktop, shared consoles." \
-    "usr/share/applications usr/share/metainfo usr/share/icons usr/share/locale"
+    "usr/share/applications usr/share/metainfo usr/share/icons usr/share/locale usr/share/harbor"
 
 # harbor-server 包：服务器二进制 + systemd 用户单元示例
 mkdeb harbor-server harbor-server \
