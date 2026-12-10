@@ -1,8 +1,9 @@
 /* SFTP 集成测试（FR-05 + FR-19 Phase 1）：用户态 sshd fixture
  *（internal-sftp），覆盖 realpath/list/stat、mkdir/rename/chmod/
- * remove、200MB 传输与原子性、冲突策略、目录递归、并发上限、
+ * remove、200MiB 传输与原子性、冲突策略、目录递归、并发上限、
  * ProxyJump 与错误映射。
- * 远端 == 本机 FS（fixture 目录），可直接 stat/造文件。 */
+ * 远端 == 本机 FS（fixture 目录），可直接 stat/造文件。
+ * HARBOR_SFTP_TEST_1GIB=1 test_sftp test_main_ops runs FR-05's 1GiB case. */
 
 #include "test.h"
 #include "sshd_fixture.h"
@@ -326,6 +327,10 @@ static void test_main_ops(void)
     char p[PATH_MAX], p2[PATH_MAX], h1[65], h2[65];
     struct passwd *pw = getpwuid(getuid());
     int i;
+    const char *large = getenv("HARBOR_SFTP_TEST_1GIB");
+    const size_t transfer_mib = large && !strcmp(large, "1") ? 1024 : 200;
+    const size_t transfer_bytes = transfer_mib * 1024 * 1024;
+    const int transfer_timeout = transfer_mib == 1024 ? 300000 : 60000;
 
     sdrv_init(&d);
     s = sftp_conn(&d, &o);
@@ -437,25 +442,25 @@ static void test_main_ops(void)
     CHECK(r && r->status == HB_SFTP_OK);
     CHECK(!fexists(p));
 
-    /* ---- T3: 200MB 上传 + 下载（sha256 + mtime） ---- */
+    /* ---- T3: 大文件上传 + 下载（sha256 + mtime） ---- */
     joinp(p, sizeof p, LD, "big");
     {
         struct stat st;
-        if (lstat(p, &st) != 0 || st.st_size != 200u * 1024 * 1024)
-            wfile(p, 200u * 1024 * 1024, 0600, 7);
+        if (lstat(p, &st) != 0 || st.st_size != (off_t)transfer_bytes)
+            wfile(p, transfer_bytes, 0600, 7);
     }
     joinp(p2, sizeof p2, RD, "big");
     {
         int64_t t0 = now_ms(), t1;
         q = hb_sftp_upload(s, p, p2, HB_SFTP_OVERWRITE);
         CHECK(q > 0);
-        r = wait_done(s, &d, q, 60000);
+        r = wait_done(s, &d, q, transfer_timeout);
         t1 = now_ms();
         CHECK(r && r->status == HB_SFTP_OK);
         if (r)
             CHECK_EQ_STR(r->path, p2);
-        printf("SFTP upload 200MB: %.1f MB/s\n",
-               200.0 / ((t1 - t0) / 1000.0));
+        printf("SFTP upload %zu MiB: %.1f MiB/s\n",
+               transfer_mib, (double)transfer_mib / ((t1 - t0) / 1000.0));
     }
     sha256(p, h1);
     sha256(p2, h2);                      /* 远端 == 本地 FS */
@@ -466,11 +471,11 @@ static void test_main_ops(void)
         int64_t t0 = now_ms(), t1;
         joinp(p, sizeof p, RD, "big");
         q = hb_sftp_download(s, p, p2, HB_SFTP_OVERWRITE);
-        r = wait_done(s, &d, q, 60000);
+        r = wait_done(s, &d, q, transfer_timeout);
         t1 = now_ms();
         CHECK(r && r->status == HB_SFTP_OK);
-        printf("SFTP download 200MB: %.1f MB/s\n",
-               200.0 / ((t1 - t0) / 1000.0));
+        printf("SFTP download %zu MiB: %.1f MiB/s\n",
+               transfer_mib, (double)transfer_mib / ((t1 - t0) / 1000.0));
     }
     sha256(p2, h2);
     CHECK_EQ_STR(h1, h2);
