@@ -2,6 +2,11 @@
 
 ## Feature paths
 
+- RDP clipboard channel binding installs inbound data on
+  `ServerFormatDataResponse` and preserves FreeRDP's `ClientFormatDataResponse`
+  sender, so remote paste requests receive the cached local UTF-16 text.
+  The regression exercises channel setup, both directions, Unicode and empty
+  text, and clipboard direction/view-only restrictions without a live server.
 - The shared watch engine pairs BEL with OSC 9/777 notifications within 500 ms
   in either order, including across transport reads. The OSC text is retained
   as the single notification. Standalone BEL reminders wait at most 500 ms;
