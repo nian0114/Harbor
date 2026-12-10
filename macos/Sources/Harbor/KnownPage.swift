@@ -4,6 +4,7 @@ import HarborKit
 
 /// Window-local browsing state, never part of the Vault or synced preferences.
 final class KnownBrowserState {
+
     var grid = true
     var searchOpen = false
     var query = ""
@@ -16,6 +17,11 @@ final class KnownBrowserState {
 
 /// FR-09 desktop browser; trust, import parsing, export and Undo remain real Vault operations.
 final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); modelRefresh.resume() }
+    private lazy var modelRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    override func viewDidHide() { super.viewDidHide(); modelRefresh.suspend() }
+    override func viewDidUnhide() { super.viewDidUnhide(); modelRefresh.resume() }
+
     private let browserState: KnownBrowserState
     private let card = VTableCard()
     private var tableWidth: NSLayoutConstraint!
@@ -84,7 +90,7 @@ final class KnownPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             for (i, col) in self.card.table.tableColumns.enumerated() { col.width = i == 0 ? host : i == 4 ? action : rest }
         }
         observers.append(NotificationCenter.default.addObserver(forName: .hbVaultChanged, object: nil, queue: .main) { [weak self] n in
-            if n.userInfo?["type"] as? String == "known" { self?.reload() }
+            if ["known", "reset"].contains(n.userInfo?["type"] as? String ?? "") { self?.modelRefresh.invalidate() }
         })
         scroll.contentView.postsFrameChangedNotifications = true
         observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in self?.layoutBrowser() })

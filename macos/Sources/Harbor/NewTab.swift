@@ -4,6 +4,7 @@ import HarborKit
 /// A real, empty Tab. A connection replaces this slot only after validating its
 /// current target; cancelling a sheet leaves the page and its search untouched.
 final class NewTab: TermTab {
+
     let page = NewTabPage()
     init() {
         super.init(title: "New Tab", view: page)
@@ -12,6 +13,10 @@ final class NewTab: TermTab {
 }
 
 final class NewTabPage: NSView, NSTextFieldDelegate {
+    private lazy var modelRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    override func viewDidHide() { super.viewDidHide(); modelRefresh.suspend() }
+    override func viewDidUnhide() { super.viewDidUnhide(); modelRefresh.resume() }
+
     let search = NSTextField()
     var onLocal: (() -> Void)?
     var onWorkspace: (() -> Void)?
@@ -84,12 +89,15 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         recents.layer?.masksToBounds = true
         recents.setAccessibilityIdentifier("new-tab-recents")
         document.addSubview(recents)
-        observer = NotificationCenter.default.addObserver(forName: .hbVaultChanged, object: nil, queue: .main) { [weak self] _ in self?.reload() }
+        observer = NotificationCenter.default.addObserver(forName: .hbVaultChanged, object: nil, queue: .main) { [weak self] note in
+            guard let type = note.userInfo?["type"] as? String, ["host", "log", "reset"].contains(type) else { return }
+            self?.modelRefresh.invalidate()
+        }
         reload()
     }
     required init?(coder: NSCoder) { nil }
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { reload() } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); modelRefresh.invalidate() }
     func reload() {
         store.reload()
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

@@ -114,6 +114,10 @@ private final class WorkspacePickerChoice: FocusVisibleButton {
 }
 
 private final class WorkspaceHostPicker: NSView {
+    private lazy var modelRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    override func viewDidHide() { super.viewDidHide(); modelRefresh.suspend() }
+    override func viewDidUnhide() { super.viewDidUnhide(); modelRefresh.resume() }
+
     var choose: ((String) -> Void)?
     private let titleLabel = WorkspaceChromeLabel(labelWithString:L("选择要连接到此分屏的主机"))
     private let scroll = NSScrollView(), document = FlippedView()
@@ -127,11 +131,15 @@ private final class WorkspaceHostPicker: NSView {
         addSubview(scroll); document.addSubview(titleLabel)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay; scroll.documentView = document
-        observer = NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] _ in self?.reload() }
+        observer = NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] note in
+            guard let type = note.userInfo?["type"] as? String, ["host", "reset"].contains(type) else { return }
+            self?.modelRefresh.invalidate()
+        }
         reload(); applyTheme(theme)
     }
     required init?(coder:NSCoder) { nil }
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); modelRefresh.resume() }
     func reload() {
         let store = HostStore(); store.reload()
         let targets = [("local","Local · "+HostPresentation.localShellName(),L("本机终端"),"local")] + store.hosts.filter {

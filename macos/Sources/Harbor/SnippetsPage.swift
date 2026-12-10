@@ -8,6 +8,11 @@ import HarborKit
 /// sc-code 灰底 mono 块，整卡点击发送）；History 为真实功能子栈。
 final class SnippetsPage: NSView, NSTableViewDataSource,
                           NSTableViewDelegate {
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); modelRefresh.resume() }
+    private lazy var modelRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    override func viewDidHide() { super.viewDidHide(); modelRefresh.suspend() }
+    override func viewDidUnhide() { super.viewDidUnhide(); modelRefresh.resume() }
+
     private enum Mode { case snips, hist }
     private var mode: Mode = .snips
     /// 发送 snippet → MainWindow.sendSnippet（共享变量/broadcast 流程）。
@@ -73,10 +78,9 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         { [weak self] n in
             switch n.userInfo?["type"] as? String {
             case "history":
-                self?.reloadHist()
-                self?.rebuildContent()
-            case "snippet":
-                self?.reload()
+                self?.modelRefresh.invalidate()
+            case "snippet", "host", "reset":
+                self?.modelRefresh.invalidate()
             default: break
             }
         }
