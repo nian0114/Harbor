@@ -35,13 +35,14 @@ enum KeyboardFocusVisibility {
         }
         guard visible != isVisible(in: window) else { return }
         objc_setAssociatedObject(window, &association, NSNumber(value: visible), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        func refresh(_ view: NSView) {
-            view.noteFocusRingMaskChanged()
-            (view as? KeyboardFocusAppearance)?.refreshKeyboardFocusAppearance()
-            view.needsDisplay = true
-            view.subviews.forEach(refresh)
-        }
-        if let content = window.contentView { refresh(content) }
+        if let content = window.contentView { refreshVisible(in: content) }
+    }
+    static func refreshVisible(in view: NSView) {
+        guard !view.isHidden else { return }
+        view.noteFocusRingMaskChanged()
+        (view as? KeyboardFocusAppearance)?.refreshKeyboardFocusAppearance()
+        view.needsDisplay = true
+        view.subviews.forEach(refreshVisible)
     }
 }
 
@@ -52,6 +53,11 @@ protocol KeyboardFocusAppearance: AnyObject {
 /// Retain each control's intentional .none/.exterior preference and all native
 /// key handling. Only its automatic focus decoration is conditional.
 class FocusVisibleButton: NSButton {
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        noteFocusRingMaskChanged()
+        (self as? KeyboardFocusAppearance)?.refreshKeyboardFocusAppearance()
+    }
     private var requestedRing: NSFocusRingType = .default
     override var focusRingType: NSFocusRingType {
         get { KeyboardFocusVisibility.isVisible(in: window) ? requestedRing : .none }
@@ -60,6 +66,11 @@ class FocusVisibleButton: NSButton {
 }
 
 class FocusVisibleView: NSView {
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        noteFocusRingMaskChanged()
+        (self as? KeyboardFocusAppearance)?.refreshKeyboardFocusAppearance()
+    }
     private var requestedRing: NSFocusRingType = .default
     override var focusRingType: NSFocusRingType {
         get { KeyboardFocusVisibility.isVisible(in: window) ? requestedRing : .none }

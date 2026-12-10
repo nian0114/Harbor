@@ -587,6 +587,7 @@ class VSwitch: NSControl, KeyboardFocusAppearance {
     override func layout() { super.layout(); motion?.layout() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); mouseArmed = false; pressed = false; motion?.windowChanged() }
     override func viewDidHide() { super.viewDidHide(); mouseArmed = false; pressed = false; hovered = false; place(animated:false) }
+    override func viewDidUnhide() { super.viewDidUnhide(); place(animated: false) }
     func refreshKeyboardFocusAppearance() { place(animated: false) }
     private func place(animated: Bool) {
         motion?.update(on: isOn, hovered: hovered, pressed: pressed, enabled: isEnabled,
