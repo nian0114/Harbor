@@ -18,9 +18,12 @@ final class FindFieldBox: NSView {
     func refreshFocus() {
         let responder = window?.firstResponder
         isInputFocused = responder != nil && (input?.currentEditor() === responder || input === responder)
+        let background = theme.line.color.cgColor
+        let border = (isInputFocused ? Theme.blue.color : theme.border.color).cgColor
+        guard let layer, layer.backgroundColor != background || layer.borderColor != border else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.backgroundColor = theme.line.color.cgColor
-        layer?.borderColor = (isInputFocused ? Theme.blue.color : theme.border.color).cgColor
+        layer.backgroundColor = background
+        layer.borderColor = border
         CATransaction.commit()
     }
     override func viewDidMoveToWindow() {

@@ -5,6 +5,29 @@ import XCTest
 @testable import Harbor
 
 final class FindBarLayoutTests:XCTestCase {
+    private final class ColorLayer: CALayer {
+        var colorWrites = 0
+        override var backgroundColor: CGColor? { didSet { colorWrites += 1 } }
+        override var borderColor: CGColor? { didSet { colorWrites += 1 } }
+    }
+    func testUnchangedFocusAndHiddenWindowUpdatesDoNotRewriteColors() throws {
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:640,height:200),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let box = FindFieldBox(frame:NSRect(x:0,y:0,width:200,height:30)), colors = ColorLayer()
+        box.layer = colors; window.contentView!.addSubview(box)
+        box.refreshFocus()
+        for hidden in [false, true] {
+            box.isHidden = hidden
+            let writes = colors.colorWrites
+            for _ in 0..<12 {
+                NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
+                box.layout(); box.viewWillDraw()
+            }
+            XCTAssertEqual(colors.colorWrites,writes,"An unchanged find box must not schedule another display cycle")
+        }
+        box.applyTheme(TermTheme.for("harbor-light"))
+        XCTAssertEqual(colors.backgroundColor,TermTheme.for("harbor-light").line.color.cgColor)
+    }
     private func settle(_ view:NSView) { for _ in 0..<5 { view.needsLayout = true; view.layoutSubtreeIfNeeded() } }
     private func feed(_ value:String, _ vt:OpaquePointer) { value.withCString { hb_vt_feed(vt,$0,value.utf8.count) } }
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
