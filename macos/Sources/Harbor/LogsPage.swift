@@ -7,6 +7,11 @@ import HarborKit
 /// 六列：Date(可点排序) | User | Host | 协议 | 结果 pill | 时长。
 /// 保留原生 retention / JSON / 清空，不再提供 Saved 书签。
 final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); modelRefresh.resume() }
+    private lazy var modelRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    override func viewDidHide() { super.viewDidHide(); modelRefresh.suspend() }
+    override func viewDidUnhide() { super.viewDidUnhide(); modelRefresh.resume() }
+
     private let card = VTableCard()
     private var search: VField!
     private var retPop: SortSel!
@@ -134,7 +139,7 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             forName: .hbVaultChanged, object: nil, queue: .main)
         { [weak self] n in
             guard (n.userInfo?["type"] as? String) == "log" else { return }
-            self?.reload()
+            self?.modelRefresh.invalidate()
         }
     }
 

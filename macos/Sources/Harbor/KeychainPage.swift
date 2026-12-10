@@ -7,6 +7,11 @@ import CHarbor
 /// 类型 | 指纹 | 生物识别 pill | 被引用 | 行内 复制公钥/编辑/删除；
 /// 表下 hintbox（FR-11）。密钥生成/导入/密码凭据/级联删除（FR-02）。
 final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); modelRefresh.resume() }
+    private lazy var modelRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    override func viewDidHide() { super.viewDidHide(); modelRefresh.suspend() }
+    override func viewDidUnhide() { super.viewDidUnhide(); modelRefresh.resume() }
+
     private var items: [(id: String, kind: String, name: String,
                          meta: String, fp: String, bits: Int,
                          created: String, usedBy: Int, bio: Bool)] = []
@@ -62,7 +67,7 @@ final class KeychainPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.table.setAccessibilityIdentifier("kc-table")
         reload()
         teamObserver=NotificationCenter.default.addObserver(forName:.hbVaultChanged,object:nil,queue:.main) { [weak self] note in
-            if note.userInfo?["type"] as? String == "team_access" { self?.reload() }
+            if ["team_access", "host", "key", "cred", "reset"].contains(note.userInfo?["type"] as? String ?? "") { self?.modelRefresh.invalidate() }
         }
         card.sizeColumns = { [weak self] width in
             guard let cols = self?.card.table.tableColumns else { return }

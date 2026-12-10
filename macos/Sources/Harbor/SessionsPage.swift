@@ -47,7 +47,7 @@ final class SessionsPage: NSView {
         addSubview(scroll)
         reload()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            guard let self, self.window != nil else { return }
+            guard let self, self.window != nil, !self.isHiddenOrHasHiddenAncestor else { return }
             self.reload()
         }
         self.timer = timer
