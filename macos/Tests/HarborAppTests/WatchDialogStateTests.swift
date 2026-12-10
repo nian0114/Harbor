@@ -51,8 +51,12 @@ final class WatchDialogStateTests: XCTestCase {
     func testSSHMonitorUsesHostIdentityAfterTheTerminalTitleChanges() throws {
         try XCTSkipUnless(Bundle.main.bundleURL.pathExtension == "app", "Requires an application host for SSH notifications")
         var host = HostRec(id:""); host.name="Monitored host"; host.address="192.0.2.10"
-        let object = try XCTUnwrap(HostStore().apply(host))
-        let id = String(cString:hb_obj_id(object)); defer { Vault.shared.delete(id) }
+        let store = HostStore()
+        let id = try withExtendedLifetime(store) {
+            let object = try XCTUnwrap(store.apply(host))
+            return String(cString:hb_obj_id(object))
+        }
+        defer { Vault.shared.delete(id) }
         let leaf = SSHTab(hostId:id,quickTarget:nil,window:nil,title:host.label)
         let parent = NSWindow(contentRect:NSRect(x:0,y:0,width:1400,height:900),styleMask:.borderless,backing:.buffered,defer:false)
         parent.isReleasedWhenClosed=false; parent.contentView=leaf.view
