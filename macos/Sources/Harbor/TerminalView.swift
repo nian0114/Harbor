@@ -503,7 +503,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     override func viewDidHide() { super.viewDidHide();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
     override func viewDidUnhide() { super.viewDidUnhide(); updateTerminalFocus();poke(); needsDisplay = true }
     override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties(); stopRedraw(); poke(); needsDisplay = true
+        super.viewDidChangeBackingProperties(); layoutMetalSurface(); stopRedraw(); poke(); needsDisplay = true
     }
     override func layout() { super.layout(); layoutMetalSurface() }
     private func layoutMetalSurface() {
@@ -511,6 +511,9 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if metalSurface.superlayer !== layer { layer.addSublayer(metalSurface) }
         metalSurface.frame = bounds
+        let scale = window?.backingScaleFactor ?? 1
+        metalSurface.contentsScale = scale
+        metalSurface.drawableSize = CGSize(width: ceil(bounds.width * scale), height: ceil(bounds.height * scale))
         CATransaction.commit()
     }
     private func updateSurfaceBackground() {
@@ -563,8 +566,15 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        let previous = bounds.size
         super.setFrameSize(newSize)
+        guard bounds.size != previous else { return }
         layoutMetalSurface(); invalidateLayout(); fitNotify()
+        // onSetNeedsDisplay keeps idle terminals asleep across native resizes.
+        // Request a fresh viewport even when the PTY emits no output; otherwise
+        // Core Animation stretches the previous drawable until the next click.
+        needsDisplay = true
+        if bounds.width > 0, bounds.height > 0 { poke() }
     }
     private var lastGrid = (0, 0)
     private var fitPending = false
