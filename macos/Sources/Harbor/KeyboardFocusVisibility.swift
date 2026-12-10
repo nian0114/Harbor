@@ -52,7 +52,7 @@ protocol KeyboardFocusAppearance: AnyObject {
 
 /// Retain each control's intentional .none/.exterior preference and all native
 /// key handling. Only its automatic focus decoration is conditional.
-class FocusVisibleButton: NSButton {
+class FocusVisibleButton: ScopedToolTipButton {
     override func viewDidUnhide() {
         super.viewDidUnhide()
         noteFocusRingMaskChanged()
@@ -65,7 +65,7 @@ class FocusVisibleButton: NSButton {
     }
 }
 
-class FocusVisibleView: NSView {
+class FocusVisibleView: ScopedToolTipView {
     override func viewDidUnhide() {
         super.viewDidUnhide()
         noteFocusRingMaskChanged()

@@ -2,7 +2,7 @@ import AppKit
 import HarborKit
 
 /// Match each file-table cell's padding without borrowing inter-column gaps.
-final class SftpFileCell: NSView {
+final class SftpFileCell: ScopedToolTipView {
     static let rowHeight: CGFloat = 32 // 15pt native line + 8/8 padding + 1pt separator
     let ic = NSImageView()
     let l = InheritingTextField(labelWithString: "")

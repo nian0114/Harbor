@@ -13,7 +13,7 @@ final class RdViewportScrollView: NSScrollView {
 /// Keep only the newest framebuffer damage until AppKit's next display pass.
 /// Metal samples immutable in-flight BGRX textures; Core Animation/Core Graphics
 /// remain available on systems without a Metal device and for bitmap rendering.
-final class RdCanvasView: NSView {
+final class RdCanvasView: ScopedToolTipView {
     /// 借用（page 拥有；detach 后置 nil）
     weak var sess: RdSession? {
         didSet { if oldValue !== sess { needFull = true } }

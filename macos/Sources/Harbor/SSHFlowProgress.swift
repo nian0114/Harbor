@@ -108,7 +108,7 @@ final class SSHOnboardingProgress: NSView {
     func stop() { stopped = true; working = false; ViewEntrance.cancel(in:self) }
 }
 
-private final class SSHStepNode: NSView {
+private final class SSHStepNode: ScopedToolTipView {
     private let icon = NSImageView(), ring = CAShapeLayer(), orbit = CAShapeLayer(), surface = CALayer()
     private let pulseRing = CAShapeLayer(), pulseHalo = CAShapeLayer(), orbitRight = CAShapeLayer()
     private let insetHighlight = CAShapeLayer(), highlightClip = CAShapeLayer()

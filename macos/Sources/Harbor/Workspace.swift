@@ -24,7 +24,14 @@ final class WsSplitView: NSSplitView, NSViewToolTipOwner {
     var reset: (() -> Void)?
     private var hovering = false, dragging = false
     private var dividerTracking: NSTrackingArea?
-    private(set) var dividerToolTipTag:NSView.ToolTipTag?
+    var dividerToolTipTag:NSView.ToolTipTag? { dividerHint.tag }
+    private lazy var dividerHint:ScopedToolTip = {
+        let hint = ScopedToolTip(in:self)
+        hint.textAt = { _ in L("拖动调整分屏比例 · 双击恢复 50%") }
+        hint.region = { [weak self] in self?.dividerRect ?? .zero }
+        hint.enabled = { [weak self] in self?.dragging == false }
+        return hint
+    }()
     private var feedbackRect:NSRect = .zero
     private var resizeObserver:NSObjectProtocol?
     private lazy var colorMotion = ControlColorMotion(in:self,duration:0.16,reducedMotion:.preserve)
@@ -49,24 +56,21 @@ final class WsSplitView: NSSplitView, NSViewToolTipOwner {
     }
     private func clearDividerFeedback() {
         if let dividerTracking { removeTrackingArea(dividerTracking); self.dividerTracking = nil }
-        if let dividerToolTipTag { removeToolTip(dividerToolTipTag); self.dividerToolTipTag = nil }
+        dividerHint.remove()
         feedbackRect = .zero
     }
     private func updateDividerFeedback() {
         let rect = dividerRect.intersection(visibleRect)
         guard window != nil,!isHiddenOrHasHiddenAncestor,!rect.isNull,!rect.isEmpty else { clearDividerFeedback();return }
-        guard rect != feedbackRect else { return }
+        guard rect != feedbackRect else { dividerHint.update();return }
         clearDividerFeedback(); feedbackRect = rect
         let area = NSTrackingArea(rect:rect,options:[.mouseEnteredAndExited,.activeAlways],owner:self,userInfo:nil)
         dividerTracking = area; addTrackingArea(area)
-        dividerToolTipTag = addToolTip(rect,owner:self,userData:nil)
+        dividerHint.update()
         window?.invalidateCursorRects(for:self)
     }
     func view(_ view:NSView,stringForToolTip tag:NSView.ToolTipTag,point:NSPoint,userData:UnsafeMutableRawPointer?) -> String {
-        guard view === self,tag == dividerToolTipTag,window?.isVisible == true,
-              window?.attachedSheet == nil,!isHiddenOrHasHiddenAncestor,
-              feedbackRect.contains(point),dividerRect.contains(point) else { return "" }
-        return L("拖动调整分屏比例 · 双击恢复 50%")
+        dividerHint.view(view,stringForToolTip:tag,point:point,userData:userData)
     }
     override func layout() { super.layout(); updateDividerFeedback() }
     override func resetCursorRects() {
@@ -102,9 +106,10 @@ final class WsSplitView: NSSplitView, NSViewToolTipOwner {
         let p = convert(event.locationInWindow,from:nil)
         guard dividerRect.contains(p) else { super.mouseDown(with:event); return }
         if event.clickCount == 2 { reset?(); return }
-        dragging = true; refresh(animated:true)
+        dragging = true;dividerHint.remove();refresh(animated:true)
         defer {
             dragging = false
+            dividerHint.update()
             hovering = window.map { $0.isVisible && dividerRect.contains(convert($0.mouseLocationOutsideOfEventStream,from:nil)) } ?? false
             refresh(animated:true)
         }

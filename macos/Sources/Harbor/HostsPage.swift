@@ -1616,7 +1616,7 @@ final class HostCardItem: NSCollectionViewItem {
 }
 
 /// prototype .host-card：38px os-ico + 名称(内联 tag) + 副行 + card-go。
-final class HostCard: NSView {
+final class HostCard: ScopedToolTipView {
     var selected = false { didSet {
         guard selected != oldValue else { return }
         selectionBadge.isHidden = false
@@ -1642,7 +1642,7 @@ final class HostCard: NSView {
     private let nameL = InheritingTextField(labelWithString: "")
     private let subL = NSTextField(labelWithString: "")
     private var tags: [NSTextField] = []
-    private let go = NSButton()
+    private let go = ScopedToolTipButton()
     private var hovered = false
     private var goHover = false
     private(set) var hostDragging = false
@@ -1831,7 +1831,7 @@ final class HostCard: NSView {
         go.isEnabled = host != nil
         if host == nil { goHover = false }
         updateGo()
-        guard let h = host else { return }
+        guard let h = host else { toolTip = nil;return }
         setAccessibilityIdentifier("host-card-\(h.id)")
         go.setAccessibilityIdentifier("host-connect-\(h.id)")
         go.setAccessibilityLabel(String(format: L("连接到 %@"), h.label))
