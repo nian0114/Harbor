@@ -68,6 +68,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var dev: DevServer?
     #endif
     func applicationWillFinishLaunching(_ n: Notification) {
+        // Notification responses can arrive during launch. Install the UN
+        // delegate before creating windows or completing application launch.
+        _ = NotifyCenter.shared.system
         // 自己的 tab 模型；关掉系统窗口恢复（崩溃历史弹窗会阻塞无头测试）。
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
         #if DEBUG
@@ -78,6 +81,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         #endif
     }
     func applicationDidFinishLaunching(_ n: Notification) {
+        let notificationLaunch = n.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
         // MenuBar/SleepPolicy/applyLoginItem 都会经 Vault 取设置——
         // 必须先建主窗口：全新数据目录下首次触 Vault 会弹 DEK
         // runModal，不能发生在窗口存在之前（会阻塞 launch）。
@@ -102,10 +106,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // （linux --background 同义；窗口照常创建，随时可唤回）。
         let bg = ProcessInfo.processInfo.arguments
             .contains("--background")
-        if !bg {
-            win.center()
-            win.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+        if !bg && !notificationLaunch && !notificationActivationReceived {
+            startupPresentationPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.startupPresentationPending else { return }
+                self.startupPresentationPending = false
+                self.win.center(); self.win.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps:true)
+            }
         } else {
             NSApp.setActivationPolicy(.accessory)
         }
@@ -140,6 +148,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if PerformanceRun.requested { performanceRun = PerformanceRun(window:win) }
     }
     private var appObs: NSKeyValueObservation?
+    private var startupPresentationPending = false
+    private var notificationActivationReceived = false
+    func suppressNotificationLaunchPresentation() {
+        notificationActivationReceived = true
+        startupPresentationPending = false
+    }
     private var applyingAppearance = false
     private var inheritedTextMotion: InheritedTextMotion?
     private var appliedInitialTheme = false
@@ -190,6 +204,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func showMainWindow() {
         guard let win else { return }
         NSApp.setActivationPolicy(.regular)
+        if win.isMiniaturized { win.deminiaturize(nil) }
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -199,6 +214,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }) else { showMainWindow(); return }
         NSApp.setActivationPolicy(.regular)
         window.selectNotificationTarget(target)
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
