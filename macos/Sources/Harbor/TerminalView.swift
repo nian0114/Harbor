@@ -271,6 +271,7 @@ final class TerminalView: NSView, NSTextInputClient {
     init(preview: Bool = false) {
         isPreview = preview
         super.init(frame: .zero)
+        if !isPreview { registerForDraggedTypes([.fileURL]) }
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         if let metalRenderer {
@@ -1558,6 +1559,30 @@ final class TerminalView: NSView, NSTextInputClient {
               let str = NSPasteboard.general.string(forType: .string) else { return }
         mirrorInput(.paste(str))
         sendPasteText(str)
+    }
+
+    private func fileDropText(_ sender: NSDraggingInfo) -> String? {
+        guard !isPreview, offlineInput == nil, extVt == nil,
+              let session, session.isLocal, session.alive,
+              sender.draggingSourceOperationMask.contains(.copy) else { return nil }
+        return TerminalFileDrop.text(from: sender.draggingPasteboard)
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        fileDropText(sender) == nil ? [] : .copy
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggingEntered(sender)
+    }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        fileDropText(sender) != nil
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let text = fileDropText(sender) else { return false }
+        onFocusRequest?()
+        window?.makeFirstResponder(self)
+        mirrorInput(.paste(text))
+        sendPasteText(text)
+        return true
     }
     override func selectAll(_ sender: Any?) {
         guard let vt = self.vt else { return }

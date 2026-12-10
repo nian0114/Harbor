@@ -19,6 +19,7 @@ final class Session {
     var onEvent: ((hb_sess_event) -> Void)?
     var exited = false
     private var remote=false
+    var isLocal: Bool { !remote }
     private var requestedLocalHints=false
     private(set) var commandHints:[String]=[]
 

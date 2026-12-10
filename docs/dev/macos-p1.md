@@ -2,6 +2,12 @@
 
 ## Feature paths
 
+- Local terminals accept file URL drops from Finder, including images for a
+  foreground Codex CLI. Paths are shell-quoted and separated by spaces, then
+  delivered through the normal bracketed-paste input path without submitting.
+  Drops focus the destination pane and follow its existing input mirror policy.
+  SSH, serial, shared viewers, previews and ended sessions reject local file
+  drops; file names containing control characters are rejected.
 - Command completion is opt-in. TerminalView tracks typed input, compares it
   with the session's actual edit line, and draws a suffix without changing VT
   cells. History reads run off the input path. SSH PATH inventory uses a bounded
