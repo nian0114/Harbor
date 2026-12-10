@@ -8889,3 +8889,71 @@ msgstr "Enable session monitoring"
 
 msgid "<b>启用会话监控</b>"
 msgstr "<b>Enable session monitoring</b>"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "SSH 密钥认证"
+msgstr "SSH public-key authentication"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "SSH 用户证书认证"
+msgstr "SSH user-certificate authentication"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "自动（Agent / 本机密钥 / 密码）"
+msgstr "Automatic (agent / local keys / password)"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "只使用 SSH_AUTH_SOCK 指向的 Agent 中已加载的身份，不会自动读取密钥库或本机私钥文件。"
+msgstr "Use only identities loaded in the agent at SSH_AUTH_SOCK. Harbor does not automatically read Vault keys or local private-key files in this mode."
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "不提供密码或密钥；只有服务器明确允许无认证时才能连接。"
+msgstr "Send no password or key. Connection succeeds only if the server explicitly allows authentication without credentials."
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "依次尝试 Agent、指定的本机私钥、默认 ~/.ssh/id_*，最后尝试已保存密码或询问密码；不会自动尝试密钥库中的所有密钥。"
+msgstr "Try the agent, the specified local private key, default ~/.ssh/id_* files, then a saved password or a password prompt. Keys in the Vault are not automatically tried."
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "密钥库"
+msgstr "Key vault"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "本机私钥文件"
+msgstr "Local private-key file"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "密钥来源"
+msgstr "Key source"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "需要 CA 签发的 SSH 用户证书和与之匹配的私钥。仅把普通公钥加入 authorized_keys 时，请使用 SSH 密钥认证。"
+msgstr "Requires a CA-signed SSH user certificate and its matching private key. If you added a regular public key to authorized_keys, use SSH public-key authentication."
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "选择带用户证书的密钥"
+msgstr "Select a key with a user certificate"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "先在密钥库导入匹配的私钥，再通过“证书”导入 CA 签发的用户证书。生成普通密钥不会自动获得用户证书。"
+msgstr "First import the matching private key into the key vault, then use Certificates to import the CA-signed user certificate. Generating a regular key does not issue a user certificate."
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "生成或导入的私钥会保存到密钥库，不会自动安装到服务器。请将对应公钥加入目标账号的 authorized_keys。"
+msgstr "Generated or imported private keys are saved in the key vault, not installed on the server. Add the corresponding public key to the target account's authorized_keys."
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "SSH 用户证书文件"
+msgstr "SSH user-certificate file"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "请选择 SSH 用户证书文件"
+msgstr "Select an SSH user-certificate file"
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "暂无有效用户证书，请先在密钥库导入"
+msgstr "No valid user certificate. Import one into the key vault first."
+
+#: macos/Sources/Harbor/HostForm.swift
+msgid "请选择本机私钥文件"
+msgstr "Select a local private-key file"
