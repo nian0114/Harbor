@@ -42,10 +42,10 @@ struct RowLayout {
 }
 
 final class TerminalView: NSView, NSTextInputClient {
-    var fontName = TerminalPreferences.defaultFont { didSet { rebuildFont(); fitNotify() } }
-    var fontSize = TerminalPreferences.defaultSize { didSet { rebuildFont(); fitNotify() } }
-    var lineHeight = TerminalPreferences.defaultLineHeight { didSet { rebuildFont(); fitNotify() } }
-    var cursorStyle = 1 { didSet { needsDisplay = true } }
+    var fontName = TerminalPreferences.defaultFont { didSet { if oldValue != fontName { rebuildFont(); fitNotify() } } }
+    var fontSize = TerminalPreferences.defaultSize { didSet { if oldValue != fontSize { rebuildFont(); fitNotify() } } }
+    var lineHeight = TerminalPreferences.defaultLineHeight { didSet { if oldValue != lineHeight { rebuildFont(); fitNotify() } } }
+    var cursorStyle = 1 { didSet { if oldValue != cursorStyle { needsDisplay = true } } }
     var ligatures = false { didSet { if oldValue != ligatures { invalidateLayout();poke();needsDisplay=true } } }
     var backgroundOpacity:CGFloat = 1 { didSet {
         backgroundOpacity = backgroundOpacity.isFinite ? min(1,max(0.4,backgroundOpacity)) : 1
@@ -57,6 +57,7 @@ final class TerminalView: NSView, NSTextInputClient {
     } }
     var terminalBackground:Theme.RGBA { var color=theme.bg;color.a *= Double(backgroundOpacity);return color }
     var theme = TermTheme.for("harbor") { didSet {
+        guard oldValue != theme else { return }
         updateSurfaceBackground()
         invalidateLayout(); needsDisplay = true; onThemeChange?()
         NotificationCenter.default.post(name: Self.nTheme, object: self) } }
@@ -368,7 +369,7 @@ final class TerminalView: NSView, NSTextInputClient {
          "sessionID": session?.inputIdentity.uuidString ?? "",
          "cursorBlinkPeriod": cursorBlinkPeriod, "cursorOn": cursorOn,
          "ligatures":ligatures,"backgroundOpacity":backgroundOpacity,
-         "theme": theme.id, "renderer": renderBackend, "snapshotCopies": snapshotCopies]
+         "theme": theme.id, "renderer": renderBackend, "snapshotCopies": snapshotCopies, "layoutGeneration": layoutGen]
     }
     func renderedRow(_ row: Int) -> RowLayout? {
         snapshot()
