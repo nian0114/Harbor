@@ -414,13 +414,25 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
     private func terminalToggle(_ title:String,subtitle:String,toggle:VSwitch) -> NSView {
         let labels=VFlippedStack()
         labels.orientation = .vertical;labels.alignment = .leading;labels.spacing=2
+        labels.translatesAutoresizingMaskIntoConstraints=false
         let caption=CheckRowLabel(title,role:.title),detail=CheckRowLabel(subtitle,role:.detail)
         labels.addArrangedSubview(caption);labels.addArrangedSubview(detail)
         detail.widthAnchor.constraint(equalTo:labels.widthAnchor).isActive=true
         labels.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         toggle.translatesAutoresizingMaskIntoConstraints=false
         NSLayoutConstraint.activate([toggle.widthAnchor.constraint(equalToConstant:38),toggle.heightAnchor.constraint(equalToConstant:22)])
-        let row=NSStackView(views:[labels,toggle]);row.orientation = .horizontal;row.spacing=10;row.alignment = .centerY
+        // Match the autocomplete row: text fills the available width and the
+        // switch stays on the panel's trailing edge, independent of wrapping.
+        let row=NSView()
+        row.addSubview(labels);row.addSubview(toggle)
+        NSLayoutConstraint.activate([
+            labels.leadingAnchor.constraint(equalTo:row.leadingAnchor),
+            labels.topAnchor.constraint(equalTo:row.topAnchor),
+            labels.bottomAnchor.constraint(equalTo:row.bottomAnchor),
+            labels.trailingAnchor.constraint(equalTo:toggle.leadingAnchor,constant:-10),
+            toggle.trailingAnchor.constraint(equalTo:row.trailingAnchor),
+            toggle.centerYAnchor.constraint(equalTo:row.centerYAnchor),
+        ])
         toggle.setAccessibilityLabel(title)
         return row
     }
