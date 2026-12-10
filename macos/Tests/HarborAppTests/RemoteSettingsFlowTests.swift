@@ -34,14 +34,14 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
             editor.fill(settings, vnc: vnc)
             for width: CGFloat in [474, 234, 474] {
                 settle(editor, width: width)
-                let firstBottom = max(try box(editor.resolution).maxY, try box(editor.depth).maxY)
+                let firstBottom = max(try box(editor.resolution).maxY, try box(editor.audio).maxY)
                 let nextCaption = try caption(custom ? L("自定义宽度 (px)") : L("剪贴板转发方向"), in: editor)
-                XCTAssertEqual(nextCaption.minY, firstBottom, accuracy: 0.01)
+                XCTAssertEqual(nextCaption.minY, firstBottom+11, accuracy: 0.01)
                 if custom {
                     let bottom = max(try box(editor.widthField).maxY, try box(editor.heightField).maxY)
-                    XCTAssertEqual(try caption(L("剪贴板转发方向"), in: editor).minY, bottom, accuracy: 0.01)
+                    XCTAssertEqual(try caption(L("剪贴板转发方向"), in: editor).minY, bottom+11, accuracy: 0.01)
                 }
-                XCTAssertEqual(editor.requiredHeight, max(try box(editor.clipboard).maxY, try box(editor.audio).maxY), accuracy: 0.01)
+                XCTAssertEqual(editor.requiredHeight, max(try box(editor.clipboard).maxY, try box(editor.depth).maxY), accuracy: 0.01)
                 XCTAssertEqual(editor.value, settings)
             }
         } }
@@ -60,16 +60,19 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
                     XCTAssertEqual(try caption(L("自定义宽度 (px)"), in: editor).minY - bottom, 13, accuracy: 0.01)
                     bottom = max(try box(editor.widthField).maxY, try box(editor.heightField).maxY)
                 }
-                XCTAssertEqual(try caption(L("颜色质量"), in: editor).minY - bottom, 13, accuracy: 0.01)
                 let row = try XCTUnwrap(all(editor).first { $0.accessibilityIdentifier() == "rd-audio-row" })
-                XCTAssertEqual(row.frame.minY - (try box(editor.depth).maxY), 13, accuracy: 0.01)
+                XCTAssertEqual(row.frame.minY - bottom, 13, accuracy: 0.01)
                 let label = try caption(L("剪贴板转发方向"), in: editor)
                 XCTAssertEqual(label.minY - row.frame.maxY, 13, accuracy: 0.01)
                 let buttons = all(editor).compactMap { $0 as? SSHFlowButton }
                 // Chrome's actual block flow collapses the adjacent5px label
                 // margin and4px grid margin to5px, rather than adding them.
                 XCTAssertEqual(try XCTUnwrap(buttons.map(\.frame.minY).min()) - label.maxY, 5, accuracy: 0.01)
-                XCTAssertEqual(editor.requiredHeight, try XCTUnwrap(buttons.map(\.frame.maxY).max()), accuracy: 0.01)
+                let quality = try XCTUnwrap(all(editor).compactMap { $0 as? NSTextField }
+                    .first { $0.stringValue == L("画质与带宽") }?.superview)
+                XCTAssertEqual(quality.frame.minY - (try XCTUnwrap(buttons.map(\.frame.maxY).max())), 13, accuracy: 0.01)
+                XCTAssertEqual(try caption(L("颜色质量"), in: editor).minY - quality.frame.maxY, 13, accuracy: 0.01)
+                XCTAssertEqual(editor.requiredHeight, try box(editor.depth).maxY, accuracy: 0.01)
             }
         }
     }
@@ -102,7 +105,7 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
             settle(editor, width: 234)
             let error = try XCTUnwrap(all(editor).compactMap { $0 as? NSTextField }.first { $0.stringValue == L("宽度须为 640–5120，高度须为 480–2880 的整数") })
             XCTAssertNil(editor.value); XCTAssertFalse(error.isHidden)
-            let last = session ? try XCTUnwrap(all(editor).first { $0.accessibilityIdentifier() == "rd-clip-none" }).frame.maxY : max(try box(editor.clipboard).maxY, try box(editor.audio).maxY)
+            let last = session ? try box(editor.depth).maxY : max(try box(editor.clipboard).maxY, try box(editor.depth).maxY)
             XCTAssertEqual(error.frame.minY - last, 6, accuracy: 0.01)
             XCTAssertLessThanOrEqual(error.frame.maxY, editor.requiredHeight)
             XCTAssertEqual(editor.widthField.stringValue, "639")

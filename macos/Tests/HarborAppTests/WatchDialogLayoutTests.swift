@@ -24,18 +24,26 @@ final class WatchDialogLayoutTests: XCTestCase {
         let (parent, leaf, sheet) = try open(); defer { withExtendedLifetime(leaf) {}; cleanup(parent) }
         let modal = try XCTUnwrap(sheet.contentView as? HModal)
         for _ in 0..<5 { modal.layoutSubtreeIfNeeded() }
-        XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.5)
+        XCTAssertEqual(sheet.frame.width, 540, accuracy: 0.5)
         XCTAssertLessThanOrEqual(sheet.frame.height, 412.8)
         let switches = descendants(modal).compactMap { $0 as? VSwitch }
         XCTAssertEqual(switches.count, 10)
         XCTAssertTrue(sheet.firstResponder === switches.first)
-        let positions = switches.map { $0.convert($0.bounds, to: modal).maxX }
-        XCTAssertTrue(positions.allSatisfy { abs($0 - 497) < 1 }, "\(positions)")
+        for control in switches {
+            var ancestor = control.superview
+            while let view = ancestor, !(view is ModalAdvancedSection) { ancestor = view.superview }
+            let inset: CGFloat = ancestor == nil ? 23 : 36
+            XCTAssertEqual(control.convert(control.bounds, to: modal).maxX,
+                           modal.bounds.maxX-inset, accuracy: 0.5)
+        }
         XCTAssertTrue(switches.allSatisfy { $0.frame.size == NSSize(width: 38, height: 22) })
         XCTAssertEqual(modal.foot.arrangedSubviews.compactMap { $0 as? HBtn }.count, 2)
         XCTAssertEqual(modal.foot.arrangedSubviews.compactMap { $0 as? HBtn }.last?.keyEquivalentModifierMask, .command)
         XCTAssertTrue(modal.bounds.contains(modal.foot.frame))
         let text = try XCTUnwrap(descendants(modal).compactMap { $0 as? NSTextView }.first)
+        let advanced = try XCTUnwrap(descendants(modal).compactMap { $0 as? ModalAdvancedSection }.first)
+        advanced.setExpanded(true)
+        modal.refitToContent(); modal.layoutSubtreeIfNeeded()
         var ancestor = text.superview
         while let view = ancestor, !(view is ModalFieldBox) { ancestor = view.superview }
         let surface = try XCTUnwrap(ancestor as? ModalFieldBox)

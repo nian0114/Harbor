@@ -23,14 +23,14 @@ final class AccountEditorLayoutTests: XCTestCase {
             let (parent, _, sheet) = try open(action); defer { cleanup(parent, sheet) }
             let modal = try XCTUnwrap(sheet.contentView as? HModal)
             for _ in 0..<5 { modal.layoutSubtreeIfNeeded() }
-            XCTAssertEqual(sheet.frame.width, 520, accuracy: 0.5)
+            XCTAssertEqual(sheet.frame.width, 540, accuracy: 0.5)
             XCTAssertLessThanOrEqual(sheet.frame.height, 412.8)
             let inputs = descendants(modal.body).compactMap { $0 as? NSTextField }.filter(\.isEditable)
             XCTAssertEqual(inputs.count, action == "openRecover" ? 4 : 3)
             for input in inputs {
                 let box = try XCTUnwrap(input.superview as? ModalFieldBox)
                 XCTAssertEqual(box.frame.height, 36, accuracy: 0.5)
-                XCTAssertEqual(box.frame.width, 474, accuracy: 0.5)
+                XCTAssertEqual(box.frame.width, 494, accuracy: 0.5)
                 XCTAssertEqual(input.font?.pointSize, 13)
             }
             let actions = modal.foot.arrangedSubviews.compactMap { $0 as? HBtn }
