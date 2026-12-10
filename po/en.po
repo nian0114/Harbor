@@ -9034,3 +9034,63 @@ msgstr "Direct transfer stalled"
 
 msgid "直传路径无效"
 msgstr "Invalid direct transfer path"
+
+msgid "Harbor SSH Agent…"
+msgstr "Harbor SSH Agent…"
+
+msgid "正在加载所选密钥…"
+msgstr "Loading selected keys…"
+
+msgid "SSH Agent 已启动，已加载 %u 个软件密钥"
+msgstr "SSH Agent is running with %u software keys"
+
+msgid "SSH Agent 配置文件权限不安全"
+msgstr "SSH Agent configuration permissions are unsafe"
+
+msgid "SSH Agent 配置无效，请重新选择密钥"
+msgstr "Invalid SSH Agent configuration. Select your keys again."
+
+msgid "允许本机 SSH Agent 使用密钥“%s”进行一次签名？\n%s"
+msgstr "Allow the local SSH Agent to sign once with key “%s”?\n%s"
+
+msgid "SSH Agent 签名确认"
+msgstr "SSH Agent signing confirmation"
+
+msgid "请输入 SSH Agent 所选密钥“%s”的口令"
+msgstr "Enter the passphrase for SSH Agent key “%s”"
+
+msgid "SSH Agent 加载已取消"
+msgstr "SSH Agent loading cancelled"
+
+msgid "无法加载所选软件密钥：%s"
+msgstr "Could not load selected software key: %s"
+
+msgid "SSH Agent 启动失败"
+msgstr "Could not start SSH Agent"
+
+msgid "请至少选择一个软件密钥"
+msgstr "Select at least one software key"
+
+msgid "所选密钥已不可用或不支持 SSH Agent，请重新选择"
+msgstr "A selected key is unavailable or unsupported by SSH Agent. Select your keys again."
+
+msgid "最多选择 500 个软件密钥"
+msgstr "Select up to 500 software keys"
+
+msgid "SSH Agent 配置保存失败"
+msgstr "Could not save SSH Agent configuration"
+
+msgid "SSH Agent 尚未就绪"
+msgstr "SSH Agent is not ready"
+
+msgid "已复制 SSH_AUTH_SOCK 设置命令"
+msgstr "Copied the SSH_AUTH_SOCK command"
+
+msgid "Harbor SSH Agent"
+msgstr "Harbor SSH Agent"
+
+msgid "仅将明确选择的软件密钥提供给本机其他程序。签名由系统 OpenSSH 完成，私钥不写临时文件；开启使用确认的密钥每次签名都需允许。设置只保存在本机，退出 Harbor 会清空 Agent。当前支持个人软件密钥，FIDO2、SSH 用户证书及团队凭据不导出。"
+msgstr "Only explicitly selected software keys are provided to other local programs. System OpenSSH signs without temporary private-key files. Keys requiring confirmation need permission for every signature. Settings stay on this device; quitting Harbor clears the agent. Personal software keys are supported; FIDO2, SSH user certificates and team credentials are excluded."
+
+msgid "保存并应用"
+msgstr "Save and apply"

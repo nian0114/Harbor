@@ -1,4 +1,5 @@
 #include "hb-term-page.h"
+#include "hb-ssh-agent.h"
 #include "hb-terminal.h"
 #include "hb-find-bar.h"
 #include "hb-share.h"
@@ -59,7 +60,9 @@ extern char *hb_opt_theme;      /* main.c dev 选项 */
 static hb_session *spawn_local(HbTermPage *p, hb_vt *reuse)
 {
     hb_pty_opts o = {0};
-    return hb_session_new_local_vt(&o, reuse, p->sb_lines);
+    const char *socket=hb_ssh_agent_socket();char *value=socket?g_strconcat("SSH_AUTH_SOCK=",socket,NULL):NULL;
+    const char *extra[]={value,NULL};if(value)o.env_extra=extra;
+    hb_session *session=hb_session_new_local_vt(&o,reuse,p->sb_lines);g_free(value);return session;
 }
 
 static void set_status(HbTermPage *p, gboolean alive)
