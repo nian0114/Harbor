@@ -24,7 +24,7 @@ final class ShareLinkLayoutTests: XCTestCase {
             XCTAssertEqual(label.minX, 14, accuracy: 0.01)
             XCTAssertEqual(size-button.frame.maxX, 14, accuracy: 0.01)
             XCTAssertEqual(button.frame.minX-label.maxX, 8, accuracy: 0.01)
-            XCTAssertEqual(label.width, size-106, accuracy: 0.01)
+            XCTAssertEqual(label.width, size-28-button.frame.width-8, accuracy: 0.01)
             // Frozen Chrome: Menlo12.5, available370/174, first line49/23.
             let typesetter = CTTypesetterCreateWithAttributedString(field.label.attributedStringValue)
             XCTAssertEqual(CTTypesetterSuggestClusterBreak(typesetter, 0, Double(label.width)), size == 476 ? 49 : 23)

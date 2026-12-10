@@ -19,7 +19,7 @@ final class VaultStatusStyleTests: XCTestCase {
         defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
         let pill = VPill("fixture",kind:.on)
         let label = try XCTUnwrap(fields(pill).first)
-        let dot = try XCTUnwrap((pill.subviews.first as? NSStackView)?.arrangedSubviews.first)
+        let dot = try XCTUnwrap(pill.subviews.first { !($0 is NSTextField) })
         for skin in AppTheme.all {
             Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
             pill.setText("success",kind:.on)

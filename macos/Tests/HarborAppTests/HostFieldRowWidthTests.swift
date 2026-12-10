@@ -9,13 +9,16 @@ final class HostFieldRowWidthTests: XCTestCase {
         try XCTUnwrap(all(form).first { $0.accessibilityIdentifier() == id }?.superview)
     }
     private func check(_ form: HostForm, width: CGFloat, file: StaticString = #filePath, line: UInt = #line) throws {
-        for (left, right, weight) in [("hf-proto", "hf-alias", CGFloat(1)), ("hf-address", "hf-port", CGFloat(2)), ("hf-user", "hf-group", CGFloat(1))] {
+        for (left, right, weight) in [("hf-address", "hf-port", CGFloat(2.1/0.8)), ("hf-port", "hf-proto", CGFloat(0.8/1.1)), ("hf-user", "hf-alias", CGFloat(1))] {
             let a = try box(left, in: form), b = try box(right, in: form)
             let ar = form.convert(a.bounds, from: a), br = form.convert(b.bounds, from: b)
             XCTAssertEqual(ar.width, br.width * weight, accuracy: 0.03, file: file, line: line)
-            XCTAssertEqual(br.minX - ar.maxX, 12, accuracy: 0.01, file: file, line: line)
-            XCTAssertEqual(br.maxX - ar.minX, width - 46, accuracy: 0.01, file: file, line: line)
+            XCTAssertEqual(br.minX - ar.maxX, 11, accuracy: 0.01, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(ar.minX, 23, file: file, line: line)
+            XCTAssertLessThanOrEqual(br.maxX, width-23+0.01, file: file, line: line)
         }
+        let start = try box("hf-address", in: form), end = try box("hf-proto", in: form)
+        XCTAssertEqual(form.convert(end.bounds, from: end).maxX-form.convert(start.bounds, from: start).minX, width-46, accuracy: 0.01, file: file, line: line)
     }
     func testEqualAndWeightedColumnsKeepTheirRatiosAtOddAndFractionalWidths() throws {
         for width: CGFloat in [520, 321, 320, 280, 519.5] {

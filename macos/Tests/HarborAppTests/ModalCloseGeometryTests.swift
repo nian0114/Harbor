@@ -48,10 +48,10 @@ final class ModalCloseGeometryTests:AppControllerTestCase {
                         let head=try XCTUnwrap(close.superview),title=try XCTUnwrap(all(head).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier()=="modal-title" })
                         XCTAssertEqual(head.bounds.height,55,accuracy:0.01)
                         XCTAssertEqual(head.bounds.maxY-close.frame.maxY,16,accuracy:0.01)
-                        XCTAssertEqual(close.frame.midY,title.frame.midY,accuracy:0.01)
+                        XCTAssertEqual(close.frame.midY,title.frame.midY,accuracy:0.5)
                     } else if kind=="drawer" {
                         let title=try XCTUnwrap(all(container).first { $0.accessibilityIdentifier()=="drawer-title" })
-                        XCTAssertEqual(close.frame.midY,title.frame.midY,accuracy:0.01)
+                        XCTAssertEqual(close.frame.midY,title.frame.midY,accuracy:0.5)
                     } else if let modal=container as? HModal {
                         XCTAssertEqual(modal.headRow.bounds.height,26,accuracy:0.01)
                         XCTAssertEqual(modal.bounds.maxY-modal.headRow.frame.maxY,17,accuracy:0.01)

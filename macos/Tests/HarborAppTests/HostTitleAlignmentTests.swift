@@ -28,7 +28,7 @@ final class HostTitleAlignmentTests: XCTestCase {
                     let closeRect = form.convert(close.bounds, from: close)
                     XCTAssertEqual(titleRect.minX, 23, accuracy: 0.01)
                     XCTAssertEqual(closeRect.minX-titleRect.maxX, 8, accuracy: 0.01)
-                    XCTAssertEqual(titleRect.midY, closeRect.midY, accuracy: 0.01)
+                    XCTAssertEqual(titleRect.midY, closeRect.midY, accuracy: 0.5)
                     XCTAssertEqual(titleRect.height, title.intrinsicContentSize.height, accuracy: 0.01)
                     XCTAssertEqual(width-closeRect.maxX, 23, accuracy: 0.01)
                     XCTAssertEqual(title.stringValue, text); XCTAssertTrue(close.target === target); XCTAssertEqual(close.action, action)

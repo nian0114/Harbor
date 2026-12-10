@@ -54,7 +54,7 @@ final class ShareViewerStateTests: XCTestCase {
         tab.showEnded("locked")
         for _ in 0..<5 { tab.view.layoutSubtreeIfNeeded() }
         let close = try XCTUnwrap(views(tab.view).first { $0.accessibilityIdentifier() == "share-end-close" } as? HBtn)
-        XCTAssertEqual(close.bounds.height, 32, accuracy: 0.5)
+        XCTAssertEqual(close.bounds.height, close.paddedContentSize.height, accuracy: 0.5)
         XCTAssertEqual(close.keyEquivalent, "\r")
         let box = try XCTUnwrap(close.superview)
         let reason = try XCTUnwrap(views(box).compactMap { $0 as? NSTextField }.first { $0.stringValue == tab.endText })

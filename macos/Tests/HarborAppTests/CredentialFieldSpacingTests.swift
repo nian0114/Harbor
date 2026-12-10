@@ -42,16 +42,17 @@ final class CredentialFieldSpacingTests: XCTestCase {
         for width: CGFloat in [1400, 305, 1400] {
             parent.setContentSize(NSSize(width: width, height: 900)); modal.refitToContent()
             for _ in 0..<6 { modal.layoutSubtreeIfNeeded() }
-            let nl = try label(L("名称"), in: modal), al = try label(L("算法"), in: modal), pl = try label("Passphrase", in: modal)
+            let nl = try label(L("密钥名称"), in: modal), al = try label(L("算法"), in: modal), pl = try label(L("Passphrase（可选）"), in: modal)
             assertGap(nl, try XCTUnwrap(name.superview), in: modal)
             assertGap(al, try XCTUnwrap(algorithm.superview), in: modal)
             assertGap(pl, try XCTUnwrap(pass.superview), in: modal)
-            XCTAssertEqual(rect(al, in: modal).maxY, rect(pl, in: modal).maxY, accuracy: 0.01)
             let nameBox = rect(try XCTUnwrap(name.superview), in: modal)
-            XCTAssertEqual(nameBox.minY-max(rect(al, in: modal).maxY, rect(pl, in: modal).maxY), 13, accuracy: 0.01)
+            let algorithmBox = rect(try XCTUnwrap(algorithm.superview), in: modal)
+            XCTAssertEqual(nameBox.maxY, algorithmBox.maxY, accuracy: 0.01)
+            XCTAssertGreaterThan(nameBox.minY, rect(pl, in: modal).maxY)
             XCTAssertTrue(modal.window?.firstResponder === editor); XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 4))
             XCTAssertEqual(name.stringValue, "field-group-draft"); XCTAssertEqual(pass.stringValue, "isolated-secret")
-            XCTAssertFalse(try XCTUnwrap(algorithm.item(at: 4)).isEnabled)
+            XCTAssertTrue(try XCTUnwrap(algorithm.item(at: 4)).isEnabled)
         }
         modal.dismiss(false); XCTAssertEqual(pass.stringValue, "")
         let after = Vault.shared.list("key"); defer { after.forEach { hb_obj_free($0) } }

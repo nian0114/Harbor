@@ -38,7 +38,7 @@ final class ForwardTableLayoutTests: XCTestCase {
                 XCTAssertTrue(dataRow.cells[6].bounds.contains(rect))
             }
             let bind = try XCTUnwrap(fields.first { $0.stringValue == "127.0.0.1:23456" })
-            XCTAssertEqual(bind.font?.pointSize, 13)
+            XCTAssertEqual(bind.font?.pointSize, 12.5)
             XCTAssertEqual(bind.alignmentRect(forFrame: bind.frame).width, widths[1], accuracy: 0.5)
             let frame = bind.convert(bind.bounds, to: page)
             XCTAssertLessThanOrEqual(frame.maxX, width-18)
