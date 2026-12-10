@@ -37,7 +37,7 @@ final class SSHFlowButton: FocusVisibleButton {
         super.init(frame:.zero)
         title = text; isBordered = false; wantsLayer = true
         chevron.anchorPoint = CGPoint(x:0.5,y:0.5); layer?.addSublayer(chevron)
-        target = self; action = #selector(activate); focusRingType = .exterior
+        target = self; action = #selector(activate); focusRingType = .none
         setAccessibilityLabel(text)
         layer?.hbBgResolver = { [weak self] in self?.restyle(animated:false); return NSColor.clear.cgColor }
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
@@ -146,18 +146,12 @@ final class SSHFlowButton: FocusVisibleButton {
     override func layout() {
         super.layout()
         if kind == .segment { layer?.shadowPath = CGPath(roundedRect:bounds,cornerWidth:8,cornerHeight:8,transform:nil) }
-        noteFocusRingMaskChanged()
-    }
-    private var surfaceRadius: CGFloat { kind == .menu ? 7 : kind == .eye ? 6 : kind == .primary && joinsSplit ? 0 : 8 }
-    override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() {
-        NSBezierPath(roundedRect:bounds,xRadius:surfaceRadius,yRadius:surfaceRadius).fill()
     }
     override func draw(_ dirtyRect:NSRect) {
         let palette = colorMotion.colors
         guard palette.count == 3 else { return }
         let foreground = palette[1]
-        let radius = surfaceRadius
+        let radius: CGFloat = kind == .menu ? 7 : kind == .eye ? 6 : kind == .primary && joinsSplit ? 0 : 8
         let border = ClipboardButtonTypography.borderWidth(in: self)
         let surface = NSBezierPath(roundedRect:kind == .clipboard ? bounds.insetBy(dx:border/2,dy:border/2) : bounds,
             xRadius:kind == .clipboard ? radius-border/2 : radius,yRadius:kind == .clipboard ? radius-border/2 : radius)
