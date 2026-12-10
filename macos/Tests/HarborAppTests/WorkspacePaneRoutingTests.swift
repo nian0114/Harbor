@@ -78,7 +78,7 @@ final class WorkspacePaneRoutingTests:XCTestCase {
 
     func testWatchAndReconnectUseClickedLeafAndDoNotFocusIt() throws {
         let a=Leaf(title:"left",view:NSView()),b=Leaf(title:"right",view:NSView())
-        let ws=Workspace(seed:a);ws.view.frame=NSRect(x:0,y:0,width:1400,height:848)
+        let ws=Workspace(seed:a,metadataVisibility:{ true });ws.view.frame=NSRect(x:0,y:0,width:1400,height:848)
         b.dead=true
         XCTAssertTrue(ws.insertPane(b,beside:a.wsLeafId,zone:.right))
         ws.focus(try XCTUnwrap(ws.model.leaf(a.wsLeafId)),grab:false)
@@ -89,6 +89,7 @@ final class WorkspacePaneRoutingTests:XCTestCase {
         XCTAssertEqual(b.watches,1);XCTAssertEqual(b.reconnections,1)
         XCTAssertTrue(ws.focusedLeaf === a);XCTAssertEqual(ws.focusRevision,revision)
         b.dead=false;b.onChange?()
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03))
         XCTAssertTrue(reconnect.isHidden)
     }
 }

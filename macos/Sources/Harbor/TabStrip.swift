@@ -220,6 +220,7 @@ final class TabStrip: NSView {
     }
     required init?(coder: NSCoder) { nil }
     deinit {
+        metadataRefresh?.cancel()
         if let observer { NotificationCenter.default.removeObserver(observer) }
         closeObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
@@ -231,8 +232,28 @@ final class TabStrip: NSView {
         if hit === self || hit === pinned || hit === scrolling { return nil }
         return hit
     }
-    func reloadMetadata() { validateTerminalDragSource();revealSelected() }
+    private var metadataRefresh: DispatchWorkItem?
+    #if DEBUG
+    private(set) var metadataPublicationCount = 0
+    #endif
+    func scheduleMetadataRefresh() {
+        guard metadataRefresh == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.metadataRefresh = nil
+            self.reloadMetadata()
+        }
+        metadataRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
+    }
+    func reloadMetadata() {
+        #if DEBUG
+        metadataPublicationCount += 1
+        #endif
+        validateTerminalDragSource(); revealSelected()
+    }
     private func revealSelected() {
+        metadataRefresh?.cancel(); metadataRefresh = nil
         scrollOffset = geometry.offsetRevealing(selected)
         animateLayout = true; needsLayout = true
     }

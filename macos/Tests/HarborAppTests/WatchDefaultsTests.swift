@@ -8,13 +8,15 @@ final class WatchDefaultsTests: XCTestCase {
     func testWorkspaceStatusTracksTheActualEnabledSignals() throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let leaf = TermTab(title: "fixture", view: NSView()); leaf.watchOn = true
-        let tab = WsTab(leaf: leaf)
+        let tab = WsTab(leaf: leaf, metadataVisibility: { true })
         let label = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? NSTextField }.first { $0.accessibilityIdentifier() == "terminal-status-watch" })
         for (signals, expected): (UInt32, String) in [(8, L("空闲兜底")), (3, "EOF + OSC133"), (16, L("终端通知")), (0, L("无启用信号"))] {
             leaf.watchSignals = signals; leaf.onChange?()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
             XCTAssertEqual(label.stringValue, String(format: L("监控: %@"), expected))
         }
         leaf.watchOn = false; leaf.onChange?()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
         XCTAssertEqual(label.stringValue, String(format: L("监控: %@"), L("关")))
     }
     func testChangingNewSessionDefaultsDoesNotRewriteAnExistingSession() {

@@ -181,11 +181,11 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             tab.adoptEmptyTabIdentity(old.id)
             tabs[selTab] = tab
         } else { tabs.append(tab); selTab = tabs.count - 1 }
-        tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
+        tab.onChange = { [weak self] in self?.strip.scheduleMetadataRefresh() }
         strip.tabs = tabs; select(selTab)
     }
     func appendTransferredTab(_ tab:WsTab) {
-        tabs.append(tab); tab.onChange = { [weak self] in self?.strip.reloadMetadata() }
+        tabs.append(tab); tab.onChange = { [weak self] in self?.strip.scheduleMetadataRefresh() }
         strip.tabs = tabs; select(tabs.count-1)
     }
     @discardableResult
@@ -204,7 +204,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         target.tabs = plan.destination
         if let targetActive,let index = target.tabs.firstIndex(where: { $0 === targetActive }) { target.selTab = index }
         target.strip.tabs = target.tabs
-        tab.onChange = { [weak target] in target?.strip.reloadMetadata() }
+        tab.onChange = { [weak target] in target?.strip.scheduleMetadataRefresh() }
         if let newTab = tab as? NewTab { target.configureNewTab(newTab) }
         tab.didMove(to:target)
         target.select(plan.destinationSelection); target.applySettings()
@@ -227,7 +227,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         } else { target = self }
         let insertion = inNewWindow ? target.tabs.count : index+1
         target.tabs.insert(copy,at:insertion)
-        copy.onChange = { [weak target] in target?.strip.reloadMetadata() }
+        copy.onChange = { [weak target] in target?.strip.scheduleMetadataRefresh() }
         target.strip.tabs = target.tabs; target.select(insertion); target.applySettings()
         if let ssh = leaf as? SSHTab { ssh.conn.window = target }
         if let size = original.term?.fontSize { leaf.term?.fontSize = size }

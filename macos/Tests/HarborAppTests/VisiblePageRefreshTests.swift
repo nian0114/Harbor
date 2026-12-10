@@ -23,4 +23,12 @@ final class VisiblePageRefreshTests: XCTestCase {
         visible = true; refresh?.resume(); settle(); XCTAssertEqual(reloads, 1)
         refresh?.invalidate(); refresh = nil; settle(); XCTAssertEqual(reloads, 1)
     }
+    func testExplicitFlushConsumesPendingWorkOnceEvenBeforeMounting() {
+        var reloads = 0
+        let refresh = VisiblePageRefresh(isVisible: { false }) { reloads += 1 }
+        refresh.invalidate(); refresh.flush(); refresh.flush()
+        settle(); XCTAssertEqual(reloads, 1)
+        refresh.resume(); settle(); XCTAssertEqual(reloads, 1)
+    }
+
 }

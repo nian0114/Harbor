@@ -18,13 +18,16 @@ enum DesktopViewport {
 /// Update without rebuilding pages or replacing their focused controls.
 final class ViewportContentView: NSView {
     var onViewportChange: (() -> Void)?
+    var onVisibilityChange: (() -> Void)?
+    override func viewDidHide() { super.viewDidHide(); onVisibilityChange?() }
+    override func viewDidUnhide() { super.viewDidUnhide(); onVisibilityChange?() }
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         onViewportChange?()
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        onViewportChange?()
+        onViewportChange?(); onVisibilityChange?()
     }
     override func layout() {
         onViewportChange?()
