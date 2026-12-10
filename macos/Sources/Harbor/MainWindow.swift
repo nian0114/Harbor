@@ -603,6 +603,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
 
     override func sendEvent(_ event: NSEvent) {
         guard KeyboardFocusVisibility.routeEvent(event,in:self) != nil else { return }
+        if [.leftMouseDown,.rightMouseDown,.otherMouseDown].contains(event.type), let panel = notifPanel {
+            let hit = WindowOverlay.hit(in:self,at:event.locationInWindow)
+            let inside = hit === panel || hit?.isDescendant(of:panel) == true
+            let onBell = hit === bell || hit?.isDescendant(of:bell) == true
+            if !inside && !onBell { closeNotifs(panel,restoreFocus:false) }
+        }
         if event.type == .leftMouseDown {
             if hasWorkspaceDragFeedback { cancelDocking() }
             dockCancelled = false
