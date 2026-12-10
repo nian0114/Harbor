@@ -19,6 +19,7 @@ final class HostNativeContextTests:AppControllerTestCase {
         defer { page.closeDrawer();window.close() }
         page.devSearch(prefix);page.devMode(list:true);page.layoutSubtreeIfNeeded()
         let table=try XCTUnwrap(all(page).first { $0.accessibilityIdentifier()=="hosts-table" } as? NSTableView)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.15))
         XCTAssertEqual(table.numberOfRows,2);table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
         try body(page,table,window,ids,prefix)
     }

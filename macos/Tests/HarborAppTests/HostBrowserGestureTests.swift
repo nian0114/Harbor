@@ -103,6 +103,7 @@ final class HostBrowserGestureTests:XCTestCase {
             let gid=hb_obj_id(object).str;defer { Vault.shared.delete(gid) }
             page.reload();spin(0.05)
             for (title,expected) in [(group,group),(L("全部"),"")] {
+                spin(0.15)
                 page.hostGesture.handle(try event(.leftMouseDown,point(0,in:page,list:false),window:window));spin(0.28)
                 let edited=try XCTUnwrap(Vault.shared.get(ids[0]));defer { hb_obj_free(edited) }
                 hb_obj_set_str(edited,"address","concurrent.example.invalid");XCTAssertEqual(hb_vault_put(Vault.shared.vault,edited),HB_OK)

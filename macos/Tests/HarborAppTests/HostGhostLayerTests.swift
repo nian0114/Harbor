@@ -14,7 +14,7 @@ final class HostGhostLayerTests:AppControllerTestCase {
         for suffix in ["A","B","C"] {let object=try XCTUnwrap(hb_obj_new("host"));defer {hb_obj_free(object)};hb_obj_set_str(object,"name",prefix+suffix);hb_obj_set_str(object,"proto","local");hb_obj_set_str(object,"os","local");XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK);ids.append(String(cString:hb_obj_id(object)))}
         defer {ids.forEach {_ = hb_vault_delete(Vault.shared.vault,$0)}}
         let window=MainWindow();window.isReleasedWhenClosed=false;window.alphaValue=0;window.setContentSize(NSSize(width:1400,height:900));window.orderBack(nil);window.select(0);window.vaultTab.showSection(0)
-        let root=try XCTUnwrap(window.contentView);root.layoutSubtreeIfNeeded();let page=try XCTUnwrap(all(root).compactMap {$0 as? HostsPage}.first);page.devSearch(prefix);spin(0.04);root.layoutSubtreeIfNeeded()
+        let root=try XCTUnwrap(window.contentView);root.layoutSubtreeIfNeeded();let page=try XCTUnwrap(all(root).compactMap {$0 as? HostsPage}.first);page.devSearch(prefix);spin(0.15);root.layoutSubtreeIfNeeded()
         defer {page.cancelHostInteraction();Palette.close(in:window,restoreFocus:false);VMenu.close();OperationFeedback.dismissAll(in:window);window.close();NotifyCenter.shared.clear()}
         try body(window,root,page,ids)
     }
@@ -69,9 +69,9 @@ final class HostGhostLayerTests:AppControllerTestCase {
     func testFilteringNavigationAndClosingClearThePromotedGhost() throws {
         try fixture {window,root,page,_ in
             let first=try begin(page,root,window);page.devSearch("nonmatching");XCTAssertNil(first.superview)
-            page.devSearch("");root.layoutSubtreeIfNeeded();spin(0.04)
+            page.devSearch("");root.layoutSubtreeIfNeeded();spin(0.15)
             let second=try begin(page,root,window);window.select(1);XCTAssertNil(second.superview)
-            window.select(0);root.layoutSubtreeIfNeeded();spin(0.04)
+            window.select(0);root.layoutSubtreeIfNeeded();spin(0.15)
             let third=try begin(page,root,window);window.close();XCTAssertNil(third.superview)
             XCTAssertTrue(all(root).compactMap {$0 as? HostDragGhost}.isEmpty)
         }

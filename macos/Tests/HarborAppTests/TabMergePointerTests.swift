@@ -7,7 +7,7 @@ final class TabMergePointerTests:AppControllerTestCase {
     private func all(_ view:NSView)->[NSView] { [view]+view.subviews.flatMap(all) }
     private func fixture(_ body:(MainWindow,WsTab,WsTab,TabCell)throws->Void) throws {
         let reduced=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=true
-        let window=MainWindow();window.isReleasedWhenClosed=false;window.setContentSize(NSSize(width:1400,height:900));window.alphaValue=0;window.orderBack(nil)
+        let window=MainWindow();window.isReleasedWhenClosed=false;window.setContentSize(NSSize(width:1400,height:900));window.alphaValue=1;window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
         let leaves=(0..<2).map { _ in TermTab.local(rows:24,cols:80) },sessions=(0..<2).map { _ in Session(shell:"/bin/cat",rows:24,cols:80,scrollback:100) }
         for (leaf,session) in zip(leaves,sessions) { leaf.session=session;leaf.term?.session=session }
         let source=WsTab(leaf:leaves[0]),peer=WsTab(leaf:leaves[1])
@@ -15,6 +15,7 @@ final class TabMergePointerTests:AppControllerTestCase {
         let root=try XCTUnwrap(window.contentView);root.layoutSubtreeIfNeeded()
         let cell=try XCTUnwrap(all(window.strip).compactMap { $0 as? TabCell }.first { $0.accessibilityIdentifier()=="tab-"+source.id.uuidString })
         defer { window.cancelDocking();window.close();sessions.forEach { $0.close() };ViewEntrance.devReduceMotion=reduced }
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.15))
         try body(window,source,peer,cell)
     }
     private func event(_ type:NSEvent.EventType,_ p:NSPoint,_ window:NSWindow)->NSEvent {
