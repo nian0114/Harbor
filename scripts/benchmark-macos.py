@@ -41,6 +41,7 @@ def main():
     parser.add_argument('--app', type=Path, default=ROOT / '.cache/macos-build/Harbor.app')
     parser.add_argument('--output', type=Path, default=ROOT / '.cache/performance-macos')
     parser.add_argument('--runs', type=int, default=5)
+    parser.add_argument('--core-benchmark', type=Path, help='Matching Release bench_vt binary for a nondefault app build directory')
     parser.add_argument('--share-server', help='Optional real relay; needs HARBOR_PERF_SHARE_TOKEN, _VK, _DEVICE in environment')
     parser.add_argument('--verify-metal', action='store_true', help='Run GPU pixel regressions first; missing Metal is a failure')
     parser.add_argument('--vt-only', action='store_true', help='Collect parser throughput without opening any GUI')
@@ -54,9 +55,7 @@ def main():
                         'App local login-shell scenario; full-app physical footprint excludes shell/child processes.',
                         '120Hz acceptance requires an actual 120Hz display and continuous workload.',
                         'Two peers on one Mac through a real relay do not establish cross-device same-city G4 acceptance.']}
-    bench = ROOT / '.cache/macos-build/arm64-rel/core/tests/bench_vt'
-    if os.uname().machine == 'x86_64':
-        bench = ROOT / '.cache/macos-build/x86_64-rel/core/tests/bench_vt'
+    bench = args.core_benchmark or ROOT / '.cache/macos-build' / (os.uname().machine+'-rel') / 'core/tests/bench_vt'
     if not bench.exists():
         parser.error("Build the Release core benchmark first: " + str(bench))
     if bench.exists():
@@ -145,6 +144,7 @@ def main():
             'G1_local_shell_launch': complete and all(0 < s.get('launchToPresentedShellMs', float('inf')) <= 1500 for s in samples),
             'G6_app_idle_footprint': complete and len(footprints) == args.runs and 0 < min(footprints) <= max(footprints) <= 150 * 1048576,
             'G2_cat_120Hz': eligible and all(s.get('screenMaximumHz', 0) >= 120 and
+                s.get('displayVerified') is True and
                 s.get('catPresentation', {}).get('targetHz', 0) >= 120 and
                 s.get('catMiBPerSecond', 0) * 1048576 >= 100000000 and
                 s.get('catPresentation', {}).get('presentations', 0) >= 120 and
