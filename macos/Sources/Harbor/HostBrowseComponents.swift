@@ -100,18 +100,18 @@ final class HostGroupChip: FocusVisibleButton {
     private let dropOutline = CAShapeLayer()
     private var dropState: DropState?
     private var hovered = false
+    override var title: String {
+        didSet {
+            guard title != oldValue, layer != nil else { return }
+            refreshColors(animated: false)
+            paintColors()
+        }
+    }
     var hostDropScale: CGFloat { dropState?.target == true && dropState?.hot == true ? 1.06 : 1 }
     private lazy var dropColors:ControlColorMotion = {
         let motion = ControlColorMotion(in:self,duration:0.16)
         motion.onUpdate = { [weak self] in
-            guard let self,self.dropColors.colors.count == 3 else { return }
-            let colors = self.dropColors.colors
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            self.layer?.backgroundColor = colors[0].cgColor
-            self.dropOutline.strokeColor = colors[1].cgColor
-            self.attributedTitle = NSAttributedString(string:self.title,attributes:[
-                .font:NSFont.systemFont(ofSize:12,weight:.semibold),.foregroundColor:colors[2]])
-            CATransaction.commit()
+            self?.paintColors()
         }
         return motion
     }()
@@ -133,6 +133,17 @@ final class HostGroupChip: FocusVisibleButton {
         }
     }
     required init?(coder: NSCoder) { nil }
+
+    private func paintColors() {
+        guard dropColors.colors.count == 3 else { return }
+        let colors = dropColors.colors
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layer?.backgroundColor = colors[0].cgColor
+        dropOutline.strokeColor = colors[1].cgColor
+        attributedTitle = NSAttributedString(string:title,attributes:[
+            .font:NSFont.systemFont(ofSize:12,weight:.semibold),.foregroundColor:colors[2]])
+        CATransaction.commit()
+    }
 
     private func refreshColors(animated: Bool) {
         let state = dropState
