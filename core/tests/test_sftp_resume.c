@@ -11,6 +11,7 @@
 #define hb__sftp_path_under fixture_hb__sftp_path_under
 #define hb__sftp_run fixture_hb__sftp_run
 #define hb_sftp_cancel fixture_hb_sftp_cancel
+#define hb_sftp_control fixture_hb_sftp_control
 #define hb_sftp_chmod fixture_hb_sftp_chmod
 #define hb_sftp_download fixture_hb_sftp_download
 #define hb_sftp_download_resumable fixture_hb_sftp_download_resumable

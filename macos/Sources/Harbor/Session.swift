@@ -151,7 +151,9 @@ final class Session {
                 // request; OUTPUT and metadata need no database access.
                 TerminalClipboard.receive(ev,allowed:Vault.shared.settingsBool("osc52",false))
             }
-            if ev.type == HB_SESS_EV_SFTP,let result=ev.sftp,consumeSftpResult?(result) == true {
+            if ev.type == HB_SESS_EV_SFTP,let result=ev.sftp,SftpDirectTransfer.dispatch(self,result.pointee) {
+                // The coordinator copied control data; native ownership remains here.
+            } else if ev.type == HB_SESS_EV_SFTP,let result=ev.sftp,consumeSftpResult?(result) == true {
                 ev.sftp=nil
             } else { onEvent?(ev) }
             hb_sess_event_clear(&ev)

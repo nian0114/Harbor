@@ -6,7 +6,7 @@ import HarborKit
 /// SFTP 双栏浏览器（FR-05/FR-19，对齐 linux hb-sftp-view.c）。
 /// SftpTab.view == SftpView；每栏 select → conn → browse 三态。
 
-enum XKind { case up, down, relay, local }
+enum XKind { case up, down, relay, direct, local }
 enum XState { case run, done, fail, cancel, paused }
 
 /// An accepted transfer owns its original endpoints, not the panes' later state.
@@ -71,6 +71,13 @@ final class Xfer {
     // relay
     var tmpDir: String?, tmpPath: String?
     var phase = 0                     // 0=download 1=upload
+    // direct: the job owns both control channels until cleanup completes.
+    var directJob: SftpDirectTransfer?
+    var routeStatus = ""
+    var routeDetail: String?
+    var directionLabel: NSTextField?
+    var actualDestination: String?
+    var directFiles: UInt64 = 0
     // local copy
     var lcop: LocalCopy?
     var route: TransferRoute?
@@ -628,6 +635,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         v.cancelPendingTransfers(in: self)
         v.xferFailSession(sess, L("连接已断开"))
         transferGeneration = UUID()
+        // Direct helpers may retain this Session beyond the pane's lifetime.
+        // Their registry drains independently; ordinary callbacks must detach.
+        sess?.onEvent=nil
         sess = nil
         for (_, oc) in openReqs { oc.free() }
         openReqs.removeAll()
@@ -2245,6 +2255,8 @@ final class SftpView: NSView {
     unowned var tab: SFTPTab?
     var panes: [SftpPane] = []
     private(set) var xers: [Xfer] = []
+    private var directJobs: [Int:Xfer] = [:]
+    private var suspendingDirect = false
     private let notifications: NotifyCenter?
     private var nextXid = 0
     private var nextFinishedSequence = 0
@@ -2374,6 +2386,7 @@ final class SftpView: NSView {
         for pane in panes {
             if let session = pane.sess?.sess { hb_sftp_set_concurrency(session,Int32(conc)) }
         }
+        pumpDirectTransfers()
     }
 
     // ---------------- toast ----------------
@@ -2447,11 +2460,12 @@ final class SftpView: NSView {
             let sp = panes[sside]
             let names = s.split(separator: "\n").dropFirst()
                 .map(String.init)
-            let entries = names.map {
-                FsEntry(name: $0,
-                        path: SftpKit.pathJoin(sp.cwd ?? "/", $0),
-                        size: 0, mtime: 0, mode: 0,
-                        isDir: false, isLink: false)
+            let wanted=Set(names)
+            let byName=Dictionary(sp.shown.filter { wanted.contains($0.name) }.map { ($0.name,$0) },
+                                  uniquingKeysWith:{ first,_ in first })
+            let entries = names.map { name in
+                byName[name] ?? FsEntry(name:name,
+                    path:SftpKit.pathJoin(sp.cwd ?? "/",name),size:0,mtime:0,mode:0,isDir:false,isLink:false)
             }
             xferEnqueue(sp: sp, items: entries, dp: dp)
             return true
@@ -2707,7 +2721,8 @@ final class SftpView: NSView {
         x.dstLabel = route.targetLabel
         x.policy = policy
         if !route.sourceLocal && !route.targetLocal {
-            x.kind = .relay
+            x.kind = it.isLink ? .relay : .direct
+            x.routeStatus = x.kind == .direct ? L("等待直传") : L("本机中转")
         } else if route.sourceLocal && !route.targetLocal {
             x.kind = .up
         } else if !route.sourceLocal && route.targetLocal {
@@ -2753,26 +2768,83 @@ final class SftpView: NSView {
             x.req = hb_sftp_download(ss.sess, x.srcPath, t,
                                      hb_sftp_conflict(x.policy))
             x.sess = ss
+        case .direct:
+            pumpDirectTransfers()
         case .relay:
-            guard let ss = route.sourceSession, route.targetSession != nil else {
-                finishXfer(x, .fail, L("连接已断开")); return
-            }
-            let d = NSTemporaryDirectory() + "harbor-relay-\(x.id)"
-            do {
-                try FileManager.default.createDirectory(
-                    atPath: d, withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700])
-            } catch {
-                finishXfer(x, .fail, L("无法创建临时目录")); return
-            }
-            x.tmpDir = d
-            x.tmpPath = SftpKit.pathJoin(d, x.name)
-            x.phase = 0
-            x.req = hb_sftp_download(ss.sess, x.srcPath,
-                                     x.tmpPath!, HB_SFTP_OVERWRITE)
-            x.sess = ss
+            startRelay(x)
         case .local:
             startLocal(x)
+        }
+    }
+
+    private func startRelay(_ x: Xfer) {
+        guard x.state == .run,let route=x.route,route.isCurrent,
+              let source=route.sourceSession,route.targetSession != nil else {
+            finishXfer(x,.fail,L("连接已断开"));return
+        }
+        x.kind = .relay;x.routeStatus=L("本机中转")
+        let directory=NSTemporaryDirectory()+"harbor-relay-"+UUID().uuidString
+        do {
+            try FileManager.default.createDirectory(atPath:directory,withIntermediateDirectories:false,
+                attributes:[.posixPermissions:0o700])
+        } catch { finishXfer(x,.fail,L("无法创建临时目录"));return }
+        x.tmpDir=directory;x.tmpPath=SftpKit.pathJoin(directory,x.name);x.phase=0
+        x.req=hb_sftp_download(source.sess,x.srcPath,x.tmpPath!,HB_SFTP_OVERWRITE);x.sess=source
+        if x.req == 0 { finishXfer(x,.fail,L("传输失败")) }
+        updateRow(x)
+    }
+    private func pumpDirectTransfers() {
+        guard !suspendingDirect else { return }
+        for x in xers where x.state == .run && x.kind == .direct && x.directJob == nil {
+            guard directJobs.count < min(conc,2) else { break }
+            guard let route=x.route,route.isCurrent,let source=route.sourceSession,let target=route.targetSession else {
+                finishXfer(x,.fail,L("连接已断开"));continue
+            }
+            let job=SftpDirectTransfer(
+                source:.init(session:source,host:route.sp?.ctl?.transferAddress ?? ""),
+                target:.init(session:target,host:route.dp.ctl?.transferAddress ?? ""),
+                sourcePath:x.srcPath,destination:SftpKit.pathJoin(x.dstDir,x.name),policy:x.policy)
+            x.directJob=job;directJobs[x.id]=x
+            let claims=transferClaims
+            job.onPhase={ [weak self,weak x] phase in
+                guard let self,let x,x.state == .run else { return }
+                x.routeStatus = phase == .connecting ? L("建立直传") : L("直传")
+                self.updateRow(x)
+            }
+            job.onProgress={ [weak self,weak x] done,total,files in
+                guard let self,let x,x.state == .run else { return }
+                let now=Date()
+                x.acc += done >= x.done ? done-x.done:0;x.done=done;x.total=total;x.directFiles=files
+                if let previous=x.emaT,now.timeIntervalSince(previous)>=0.25 {
+                    let speed=Double(done >= x.emaDone ? done-x.emaDone:0)/now.timeIntervalSince(previous)
+                    x.ema=x.ema>0 ? x.ema*0.6+speed*0.4:speed;x.emaT=now;x.emaDone=done
+                } else if x.emaT == nil { x.emaT=now;x.emaDone=done }
+                self.updateRow(x)
+            }
+            job.onCompletion={ [weak self,x] outcome in
+                x.directJob=nil
+                // Release after helper cleanup even when reset removed the row or the view died.
+                defer {
+                    if x.directJob == nil && !(x.state == .run && x.kind == .relay),let owner=x.claimOwner {
+                        claims.release(owner);x.claimOwner=nil
+                    }
+                }
+                guard let self else { return }
+                self.directJobs.removeValue(forKey:x.id)
+                defer { self.pumpDirectTransfers() }
+                guard x.state == .run else { return }
+                switch outcome {
+                case .success(let receipt):
+                    x.actualDestination=receipt.path;x.skipped=receipt.skipped
+                    x.done=receipt.bytes;x.total=receipt.bytes;x.acc=receipt.bytes
+                    self.finishXfer(x,.done,nil)
+                case .unavailable(let reason):
+                    x.routeDetail=reason;self.startRelay(x)
+                case .failure(let reason): self.finishXfer(x,.fail,reason)
+                case .cancelled: self.finishXfer(x,.cancel,nil)
+                }
+            }
+            job.start()
         }
     }
 
@@ -2924,6 +2996,7 @@ final class SftpView: NSView {
         dl.lineBreakMode = .byTruncatingTail
         dl.translatesAutoresizingMaskIntoConstraints = false
         dl.widthAnchor.constraint(equalToConstant: 130).isActive = true
+        x.directionLabel=dl
         dl.toolTip = dl.stringValue
         dl.setAccessibilityIdentifier("xfer-direction-\(x.id)")
         row.addArrangedSubview(dl)
@@ -2978,8 +3051,11 @@ final class SftpView: NSView {
     }
 
     func updateRow(_ x: Xfer) {
+        let endpoints="\(x.srcLabel) → \(x.dstLabel)"
+        x.directionLabel?.stringValue = x.routeStatus.isEmpty ? endpoints : x.routeStatus+" · "+endpoints
+        x.directionLabel?.toolTip = [endpoints,x.routeStatus,x.routeDetail ?? ""].filter { !$0.isEmpty }.joined(separator:"\n")
         var pct = x.total > 0 ? Double(x.done) / Double(x.total) * 100
-                            : (x.done > 0 ? 100 : 0)
+                            : (x.kind == .direct ? 0 : (x.done > 0 ? 100 : 0))
         if x.state == .done { pct = 100 }
         pct = min(100, pct)
         let color = x.state == .done ? (x.skipped ? "line" : "green") : x.state == .fail ? "red"
@@ -2988,6 +3064,11 @@ final class SftpView: NSView {
         x.statusIcon?.update(state: x.state, skipped: x.skipped)
         switch x.state {
         case .run:
+            if x.kind == .direct && x.total == 0 {
+                x.pct?.stringValue = x.done > 0 ? SftpKit.fmtSize(x.done)+" · "+SftpKit.fmtSpeed(x.ema) : x.routeStatus
+                x.pct?.toolTip = String(format:L("已接收 %@，%llu 个文件"),SftpKit.fmtSize(x.done),x.directFiles)
+                break
+            }
             if x.verifying {
                 x.pct?.stringValue=L("校验已传内容")
                 x.pct?.toolTip=String(format:L("已校验 %@，校验成功后继续传输"),SftpKit.fmtSize(x.verified))
@@ -3112,7 +3193,7 @@ final class SftpView: NSView {
                 let log = TransferLog(user: x.route?.logUser ?? x.finderUser,
                     host: x.name + " · " + x.srcLabel + " → " + x.dstLabel,
                     hostID: x.route?.logHostID ?? x.finderHostID ?? x.checkpoint?.hostID,
-                    paths: x.srcPath + " → " + SftpKit.pathJoin(x.dstDir, x.name))
+                    paths: x.srcPath + " → " + (x.actualDestination ?? SftpKit.pathJoin(x.dstDir, x.name)))
                 if log.append(to: vault, outcome: outcome,
                     duration: Int64(Date().timeIntervalSince(x.t0)), error: x.err) != HB_OK {
                     toast(L("传输结果日志写入失败"))
@@ -3164,6 +3245,7 @@ final class SftpView: NSView {
             updateRow(x)
             return
         }
+        guard r.kind == HB_SFTP_R_DONE else { return }
         // DONE
         if var record=x.checkpoint {
             record.done=r.done
@@ -3200,7 +3282,10 @@ final class SftpView: NSView {
     func xferFailSession(_ s: Session?, _ why: String) {
         guard let s else { return }
         for x in xers where x.state == .run {
-            if x.sess === s {
+            if x.kind == .direct && (x.route?.sourceSession === s || x.route?.targetSession === s) {
+                if let job=x.directJob { job.endpointLost(s) }
+                else { finishXfer(x,.fail,why) }
+            } else if x.sess === s {
                 finishXfer(x, x.cancelRequested ? .cancel : x.checkpoint != nil ? .paused : .fail, x.cancelRequested ? nil : why)
             } else if x.kind == .relay, x.phase == 0, x.route?.targetSession === s,
                       let active = x.sess, x.req != 0 {
@@ -3265,6 +3350,11 @@ final class SftpView: NSView {
     @objc private func xferBtn(_ b: NSButton) {
         guard let x = xers.first(where: { $0.id == b.tag }) else { return }
         if x.state == .run {
+            if x.kind == .direct {
+                if let job=x.directJob { x.cancelRequested=true;x.xbtn?.isEnabled=false;job.cancel() }
+                else { finishXfer(x,.cancel,nil) }
+                return
+            }
             if x.req != 0, let s = x.sess {
                 hb_sftp_cancel(s.sess, x.req)
             }
@@ -3349,6 +3439,8 @@ final class SftpView: NSView {
     /// workers finish their own cancellation cleanup; late callbacks cannot
     /// reinsert cleared rows or publish a successful result for the new panes.
     func reset(feedbackIn source: NSView? = nil) {
+        suspendingDirect=true
+        defer { suspendingDirect=false }
         let running = xers.contains { $0.state == .run }
         let resumable=xers.contains { $0.state == .run && $0.checkpoint != nil }
         cancelTransferDestination(); cancelConflicts()
@@ -3358,6 +3450,11 @@ final class SftpView: NSView {
                 finishXfer(job,.paused,nil);continue
             }
             job.cancelRequested = true; job.notifyResult = false
+            if let direct=job.directJob {
+                direct.cancel()
+                finishXfer(job,.cancel,nil,releaseClaim:false)
+                continue
+            }
             job.tick?.invalidate(); job.tick = nil
             if let copy = job.lcop, !copy.cancel() {
                 job.skipped = copy.skipped
@@ -3368,7 +3465,7 @@ final class SftpView: NSView {
             if job.req != 0, let session = job.sess { hb_sftp_cancel(session.sess, job.req) }
             // LocalCopy seals its result before worker cleanup ends. Even if
             // finished is already true, retain its claim until the callback.
-            finishXfer(job, .cancel, nil, releaseClaim: job.lcop == nil)
+            finishXfer(job, .cancel, nil, releaseClaim: job.lcop == nil && job.directJob == nil)
         }
         for pane in panes { pane.resetAfterVaultWipe() }
         let keep=xers.filter { $0.checkpoint != nil && ($0.state == .paused || $0.state == .fail) }
@@ -3385,6 +3482,8 @@ final class SftpView: NSView {
     }
     /// Cancel uncommitted deletes and running transfers before disconnecting.
     func teardown(recordResults: Bool = true) {
+        suspendingDirect=true
+        defer { suspendingDirect=false }
         resumeLoadAllowed=false;resumeWaiting.removeAll()
         cancelTransferDestination()
         cancelConflicts()
@@ -3395,6 +3494,7 @@ final class SftpView: NSView {
         for x in xers where x.state == .run {
             x.recordResult = recordResults
             x.notifyResult = false
+            x.directJob?.cancel()
             if let op = x.lcop { x.cancelRequested = op.cancel() }
             else { x.cancelRequested = true }
         }

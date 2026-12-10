@@ -56,7 +56,8 @@ typedef struct hb_sftp_entry {
 
 typedef enum {
     HB_SFTP_R_DONE,         /* 终态：status/message/entries/path 有效 */
-    HB_SFTP_R_PROGRESS      /* 传输进度：done/total/files_* 有效 */
+    HB_SFTP_R_PROGRESS,     /* 传输进度：done/total/files_* 有效 */
+    HB_SFTP_R_CONTROL      /* Auxiliary process stdout line in message. */
 } hb_sftp_rkind;
 
 typedef struct hb_sftp_result {
@@ -74,6 +75,7 @@ typedef struct hb_sftp_result {
     bool              verifying, partial_preserved;
     char             *partial_path; /* private checkpoint; free with result */
     bool              skipped;      /* SKIP 策略命中 */
+    bool              control_started, control_drained; /* exec accepted / remote EOF observed */
 } hb_sftp_result;
 
 /* 以下全部返回请求 id（>0）；会话非 SFTP 模式返回 0。任意线程可调用；
@@ -86,6 +88,13 @@ uint32_t hb_sftp_rename(hb_session *s, const char *from, const char *to,
                        bool overwrite);
 uint32_t hb_sftp_remove(hb_session *s, const char *path, bool recursive);
 uint32_t hb_sftp_chmod(hb_session *s, const char *path, uint32_t mode);
+/* Run a bounded control process on an extra channel of the authenticated SSH
+ * session. Command and initial stdin JSON line are copied (each <=64KiB).
+ * Stdin stays open; cancel sends a cancellation line then closes the channel.
+ * No file payload belongs on this channel. stdout is bounded, line-delimited
+ * HB_SFTP_R_CONTROL; HB_SFTP_R_DONE follows process/channel cleanup. */
+uint32_t hb_sftp_control(hb_session *s,const char *command,const char *input,
+                         uint32_t timeout_ms);
 uint32_t hb_sftp_upload(hb_session *s, const char *local, const char *remote,
                        hb_sftp_conflict c);   /* 文件或目录（递归） */
 uint32_t hb_sftp_download(hb_session *s, const char *remote, const char *local,

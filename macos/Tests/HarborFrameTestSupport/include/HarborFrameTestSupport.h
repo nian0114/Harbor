@@ -5,6 +5,10 @@
 typedef struct hb_rd hb_rd;
 typedef struct hb_session hb_session;
 typedef struct hb_sftp_result hb_sftp_result;
+#include "../../../../core/include/harbor/ssh.h"
+void *hb_test_sshd_start(int *status);
+void hb_test_sshd_options(void *fixture,hb_ssh_opts *options);
+void hb_test_sshd_stop(void *fixture);
 void hb_test_session_emit_sftp(hb_session *session,hb_sftp_result *result);
 /* Feed decoded test pixels into the real common framebuffer/event pipeline. */
 bool hb_test_rd_update(hb_rd *rd, const uint8_t *pixels, int width, int height,

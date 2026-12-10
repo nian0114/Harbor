@@ -12,6 +12,8 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ('macos/Tests/HarborAppTests/SftpDirectIntegrationTests.swift', '中文\\nfile',
+     'literal Unicode/newline filename fixture verifies byte-preserving direct transfer, not UI text'),
     ('macos/Tests/HarborAppTests/AccountLayoutTests.swift', '"生产设备 · "',
      'synthetic device name tests mixed-script truncation without translating user data'),
     ('macos/Tests/HarborAppTests/HostBrowseLayoutTests.swift', '"新建主机"',

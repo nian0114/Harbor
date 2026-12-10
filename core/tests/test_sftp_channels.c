@@ -7,6 +7,7 @@
 #define hb__sftp_path_under channel_test_hb__sftp_path_under
 #define hb__sftp_run channel_test_hb__sftp_run
 #define hb_sftp_cancel channel_test_hb_sftp_cancel
+#define hb_sftp_control channel_test_hb_sftp_control
 #define hb_sftp_chmod channel_test_hb_sftp_chmod
 #define hb_sftp_download channel_test_hb_sftp_download
 #define hb_sftp_download_resumable channel_test_hb_sftp_download_resumable
