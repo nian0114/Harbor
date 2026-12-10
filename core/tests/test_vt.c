@@ -1009,10 +1009,44 @@ static void test_snapshot_restores_current_pen(void)
     hb_vt_free(original);hb_vt_free(copy);
 }
 
+static void test_detached_search_snapshot(void)
+{
+    hb_vt *v = mkvt(2, 12, 4);
+    const char *text = "One\r\ntwo\r\nONE\r\nlast";
+    hb_vt_feed(v, text, strlen(text));
+    hb_vt_search_info info;
+    hb_vt_search_snapshot *snapshot = hb_vt_search_snapshot_new(v, &info);
+    CHECK(snapshot != NULL);
+    CHECK_EQ_INT(info.cols, 12);
+    CHECK_EQ_INT(info.first_row, -2);
+    CHECK_EQ_INT(info.rows, 4);
+    uint64_t generation = hb_vt_generation(v);
+    CHECK(info.generation == generation);
+    hb_vt_resize(v, 3, 20);
+    hb_vt_clear_scrollback(v);
+    hb_vt_feed(v, "\x1b[2J", 4);
+    hb_vt_free(v);
+    hb_vt_match *matches = NULL;
+    size_t count = hb_vt_search_snapshot_find(snapshot, "one", true, &matches);
+    CHECK_EQ_INT(count, 2);
+    if (count == 2) {
+        CHECK_EQ_INT(matches[0].row, -2);
+        CHECK_EQ_INT(matches[1].row, 0);
+        CHECK_EQ_INT(matches[0].col, 0);
+        CHECK_EQ_INT(matches[0].len, 3);
+    }
+    free(matches);
+    count = hb_vt_search_snapshot_find(snapshot, "One", false, &matches);
+    CHECK_EQ_INT(count, 1);
+    free(matches);
+    hb_vt_search_snapshot_free(snapshot);
+}
+
 int main(void)
 
 {
     test_snapshot_restores_current_pen();
+    test_detached_search_snapshot();
     test_text_and_sgr();
     test_bulk_viewport();
     test_faint_sgr();
