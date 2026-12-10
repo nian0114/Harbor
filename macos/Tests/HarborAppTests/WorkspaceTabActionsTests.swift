@@ -21,7 +21,7 @@ final class WorkspaceTabActionsTests: XCTestCase {
         XCTAssertEqual(left.alphaValue,0); XCTAssertEqual(right.alphaValue,0)
         panes[0].mouseEntered(with:event(window)); XCTAssertEqual(left.alphaValue,1); XCTAssertEqual(right.alphaValue,0)
         panes[0].mouseExited(with:event(window)); XCTAssertEqual(left.alphaValue,0)
-        let share = try XCTUnwrap(descendants(right).first { $0.accessibilityIdentifier() == "pane-watch" })
+        let watch = try XCTUnwrap(descendants(right).first { $0.accessibilityIdentifier() == "pane-watch" })
         XCTAssertTrue(right.isHidden)
         XCTAssertTrue(window.makeFirstResponder(right.superview))
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)
@@ -37,7 +37,7 @@ final class WorkspaceTabActionsTests: XCTestCase {
         let window = mount(tab.view); window.orderFrontRegardless(); defer { window.close() }
         let pane = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? WorkspacePaneView }.first)
         let group = try XCTUnwrap(pane.actionGroup)
-        let share = try XCTUnwrap(descendants(group).first { $0.accessibilityIdentifier() == "pane-watch" } as? NSButton)
+        let watch = try XCTUnwrap(descendants(group).first { $0.accessibilityIdentifier() == "pane-watch" } as? NSButton)
         window.makeFirstResponder(nil); pane.mouseExited(with:event(window))
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
         XCTAssertFalse(watch.isEnabled); XCTAssertTrue(group.isHidden)
@@ -97,19 +97,19 @@ final class WorkspaceTabActionsTests: XCTestCase {
         let feedback = try XCTUnwrap(TactileFeedback.forView(share)), original = share.frame
         for pressed in [true,false] {
             feedback.update(hovered:true,pressed:pressed)
-            let animation = try XCTUnwrap(watch.layer?.animation(forKey:"harbor-tactile-transform"))
+            let animation = try XCTUnwrap(share.layer?.animation(forKey:"harbor-tactile-transform"))
             XCTAssertEqual(animation.duration,0.12)
             var first:[Float] = [0,0], second:[Float] = [0,0]
             animation.timingFunction?.getControlPoint(at:1,values:&first)
             animation.timingFunction?.getControlPoint(at:2,values:&second)
             XCTAssertEqual(first,[0.25,0.1]); XCTAssertEqual(second,[0.25,1])
-            XCTAssertEqual(watch.layer?.transform.m11 ?? 0,pressed ? 0.9 : 1,accuracy:0.0001)
-            XCTAssertEqual(share.frame,original); XCTAssertTrue(watch.isEnabled)
+            XCTAssertEqual(share.layer?.transform.m11 ?? 0,pressed ? 0.9 : 1,accuracy:0.0001)
+            XCTAssertEqual(share.frame,original); XCTAssertTrue(share.isEnabled)
         }
         ViewEntrance.devReduceMotion = true
         feedback.update(hovered:true,pressed:true)
-        XCTAssertNil(watch.layer?.animation(forKey:"harbor-tactile-transform"))
-        XCTAssertEqual(watch.layer?.transform.m11 ?? 0,0.9,accuracy:0.0001)
+        XCTAssertNil(share.layer?.animation(forKey:"harbor-tactile-transform"))
+        XCTAssertEqual(share.layer?.transform.m11 ?? 0,0.9,accuracy:0.0001)
     }
     func testReducedMotionSuppressesPaneEntranceAndFocusPulse() {
         let previous = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
