@@ -85,7 +85,13 @@ final class TransferQueueLabel: VWrappingLabel {
                 [NSNumber(value: 0x77676874): 600]])
         return NSFont(descriptor: descriptor, size: 12.5) ?? base
     }()
-    override var stringValue: String { didSet { refresh() } }
+    override var stringValue: String {
+        get { super.stringValue }
+        set {
+            guard newValue != super.stringValue else { return }
+            super.stringValue=newValue;refresh()
+        }
+    }
     init(_ value: String, role: Role) {
         self.role = role
         super.init(frame: .zero)
