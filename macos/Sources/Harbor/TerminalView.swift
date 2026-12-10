@@ -70,6 +70,7 @@ final class TerminalView: NSView, NSTextInputClient {
     var session: Session? {
         willSet { if newValue !== session { resetTerminalFocus() } }
         didSet { if oldValue !== session {
+            accessibilityCache = nil
             snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;completion.reset()
             updateTerminalFocus()
         } }
@@ -107,7 +108,7 @@ final class TerminalView: NSView, NSTextInputClient {
     /// vt 由 ShareService.PeerCtx 拥有 —— 释放前必须 setExternal(nil)
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
     var extVt: OpaquePointer? {
-        willSet { if newValue != extVt { resetTerminalFocus() } }
+        willSet { if newValue != extVt { resetTerminalFocus(); accessibilityCache = nil } }
         didSet { snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;updateTerminalFocus() }
     }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
@@ -221,6 +222,7 @@ final class TerminalView: NSView, NSTextInputClient {
     private var blinkTimer: Timer?
     private var accessibilityTimer: Timer?
     private var accessibilityLastText = ""
+    private var accessibilityCache: (vt: OpaquePointer, rows: Int, offset: Int, screen: TerminalAccessibleScreen)?
     private var cursorOn = true
     let isPreview: Bool
     var cursorBlinkPeriod: TimeInterval { isPreview ? 1.1 : 1.06 }
@@ -438,7 +440,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
     private func stopRedraw() { displayClock?.stop(); displayClock = nil }
     override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow(); stopRedraw(); layoutMetalSurface()
+        super.viewDidMoveToWindow(); stopRedraw(); cancelAccessibilityUpdate(); layoutMetalSurface()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }; displayObservers.removeAll()
         if let window {
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
@@ -461,7 +463,7 @@ final class TerminalView: NSView, NSTextInputClient {
         }
         updateTerminalFocus()
     }
-    override func viewDidHide() { super.viewDidHide(); stopRedraw();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
+    override func viewDidHide() { super.viewDidHide(); stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
     override func viewDidUnhide() { super.viewDidUnhide(); updateTerminalFocus();poke(); needsDisplay = true }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); stopRedraw(); poke(); needsDisplay = true
@@ -1547,7 +1549,13 @@ final class TerminalView: NSView, NSTextInputClient {
 
     // ---- Native accessibility: visible VT text, without a second input buffer ----
     private func accessibleScreen() -> TerminalAccessibleScreen {
-        TerminalAccessibleScreen(vt: vt, visibleRows: rows(), scrollOffset: scrollOff)
+        let visibleRows = rows()
+        guard let vt else { return TerminalAccessibleScreen(vt: nil, visibleRows: 0, scrollOffset: 0) }
+        if let cache = accessibilityCache, cache.vt == vt, cache.rows == visibleRows,
+           cache.offset == scrollOff, cache.screen.generation == hb_vt_generation(vt) { return cache.screen }
+        let screen = TerminalAccessibleScreen(vt: vt, visibleRows: visibleRows, scrollOffset: scrollOff)
+        accessibilityCache = (vt, visibleRows, scrollOff, screen)
+        return screen
     }
     override func accessibilityValue() -> Any? { accessibleScreen().text }
     override func accessibilityNumberOfCharacters() -> Int { accessibleScreen().length }
@@ -1646,11 +1654,15 @@ final class TerminalView: NSView, NSTextInputClient {
         if [#selector(setAccessibilityValue(_:)), #selector(setAccessibilitySelectedText(_:))].contains(selector) { return false }
         return super.isAccessibilitySelectorAllowed(selector)
     }
+    private func cancelAccessibilityUpdate() {
+        accessibilityTimer?.invalidate(); accessibilityTimer = nil
+    }
     private func scheduleAccessibilityUpdate() {
-        guard accessibilityTimer == nil, window != nil else { return }
+        guard accessibilityTimer == nil, displayVisible else { return }
         let timer = Timer(timeInterval: 0.2, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.accessibilityTimer = nil
+            guard self.displayVisible else { return }
             let text = self.accessibleScreen().text
             guard text != self.accessibilityLastText else { return }
             self.accessibilityLastText = text
