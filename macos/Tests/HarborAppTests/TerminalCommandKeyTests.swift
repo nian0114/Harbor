@@ -35,7 +35,7 @@ final class TerminalCommandKeyTests: XCTestCase {
     private func waitForFile(_ file: URL) -> Bool {
         let deadline=ProcessInfo.processInfo.systemUptime+3
         while ProcessInfo.processInfo.systemUptime<deadline {
-            if FileManager.default.fileExists(atPath:file.path) { return true }
+            if let bytes = try? Data(contentsOf:file), !bytes.isEmpty { return true }
             RunLoop.current.run(until:Date(timeIntervalSinceNow:0.01))
         }
         return false

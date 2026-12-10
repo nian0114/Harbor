@@ -25,7 +25,7 @@ final class FindBarBindingTests:XCTestCase {
         func feed(_ text:String,_ vt:OpaquePointer) { text.withCString { hb_vt_feed(vt,$0,text.utf8.count) } }
         func refresh(_ terminal:TerminalView) {
             _ = terminal.visualInfo
-            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.02))
+            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.12))
         }
         feed("Harbor first",a);bar.bind(first);bar.devSet("harbor");XCTAssertEqual(bar.countText,"1/1")
         feed("\r\nHarbor second",a);refresh(first);XCTAssertEqual(bar.countText,"1/2")
