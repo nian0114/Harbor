@@ -79,7 +79,7 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
             switch n.userInfo?["type"] as? String {
             case "history":
                 self?.modelRefresh.invalidate()
-            case "snippet", "host", "reset":
+            case "snippet", "host", "settings", "reset":
                 self?.modelRefresh.invalidate()
             default: break
             }
