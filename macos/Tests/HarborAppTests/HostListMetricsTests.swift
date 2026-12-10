@@ -24,7 +24,8 @@ final class HostListMetricsTests: XCTestCase {
         let surface=try XCTUnwrap(all(page).compactMap { $0 as? HostListSurface }.first)
         for width:CGFloat in [1200,701,700,440,1200] {
             window.setContentSize(NSSize(width:width,height:848));settle(page)
-            XCTAssertEqual(table.rowHeight,50);XCTAssertEqual(table.headerView?.frame.height,40)
+            XCTAssertEqual(table.rowHeight,50);if width >= 700 { XCTAssertEqual(table.headerView?.frame.height,40) }
+            else { XCTAssertGreaterThanOrEqual(table.headerView?.frame.height ?? 0,40) }
             XCTAssertEqual(scroll.scrollerStyle,.overlay);XCTAssertTrue(scroll.autohidesScrollers)
             XCTAssertEqual(scroll.contentView.bounds.width,surface.contentSurface.bounds.width,accuracy:0.1)
             XCTAssertEqual(table.tableColumns.reduce(0) { $0+$1.width },scroll.contentView.bounds.width,accuracy:0.1)

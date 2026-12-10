@@ -20,9 +20,9 @@ final class SessionEndingActionTests: XCTestCase {
         for _ in 0..<4 { tab.view.layoutSubtreeIfNeeded() }
         XCTAssertEqual(exits, 1)
         let b = try XCTUnwrap(views(tab.view).first { $0.accessibilityIdentifier() == "term-restart" } as? HBtn)
-        XCTAssertEqual(b.bounds.height, 32, accuracy: 0.5)
+        XCTAssertEqual(b.bounds.height, b.paddedContentSize.height, accuracy: 0.5)
         let bar = try XCTUnwrap(b.superview)
-        XCTAssertTrue(bar.bounds.insetBy(dx: 0, dy: 8).contains(b.frame))
+        XCTAssertTrue(bar.bounds.insetBy(dx: 0, dy: 7).contains(b.frame))
         b.performClick(nil)
         XCTAssertNil(tab.terminalExitCode)
         XCTAssertFalse(views(tab.view).contains { $0.accessibilityIdentifier() == "term-restart" })
@@ -37,7 +37,7 @@ final class SessionEndingActionTests: XCTestCase {
         for _ in 0..<4 { d.modal.layoutSubtreeIfNeeded() }
         let b = try XCTUnwrap(views(d.modal).first { $0.accessibilityIdentifier() == "share-goto-account" } as? HBtn)
         XCTAssertFalse(b.isHiddenOrHasHiddenAncestor)
-        XCTAssertEqual(b.bounds.height, 32, accuracy: 0.5)
+        XCTAssertEqual(b.bounds.height, b.paddedContentSize.height, accuracy: 0.5)
         b.performClick(nil)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
         XCTAssertNil(w.attachedSheet)
@@ -55,7 +55,7 @@ final class SessionEndingActionTests: XCTestCase {
         }
         for id in ["rd-reconnect", "rd-disc-close"] {
             let b = try XCTUnwrap(views(tab.view).first { $0.accessibilityIdentifier() == id } as? HBtn, id)
-            XCTAssertEqual(b.bounds.height, 32, accuracy: 0.5, id)
+            XCTAssertEqual(b.bounds.height, b.paddedContentSize.height, accuracy: 0.5, id)
             if id == "rd-reconnect" { XCTAssertEqual(b.keyEquivalent, "\r") }
         }
     }

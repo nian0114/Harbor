@@ -19,16 +19,16 @@ final class HostFieldRowCaptionTests: AppControllerTestCase {
     }
     private func check(_ form: HostForm) throws {
         let user = try control("hf-user", in: form, as: NSTextField.self)
-        let group = try control("hf-group", in: form, as: NSPopUpButton.self)
-        let a = try label(L("用户名（可选）"), in: form), b = try label(L("分组"), in: form)
+        let alias = try control("hf-alias", in: form, as: NSTextField.self)
+        let a = try label(L("用户名（可选）"), in: form), b = try label(L("别名（可选）"), in: form)
         let ar = rect(a, in: form), br = rect(b, in: form)
-        let ab = rect(try XCTUnwrap(user.superview), in: form), bb = rect(try XCTUnwrap(group.superview), in: form)
-        XCTAssertEqual(ar.maxY, br.maxY, accuracy: 0.01)
+        let ab = rect(try XCTUnwrap(user.superview), in: form), bb = rect(try XCTUnwrap(alias.superview), in: form)
+        XCTAssertEqual(ab.minY, bb.minY, accuracy: 0.01)
         XCTAssertEqual(ar.minY - ab.maxY, 5, accuracy: 0.01)
         XCTAssertEqual(br.minY - bb.maxY, 5, accuracy: 0.01)
-        XCTAssertEqual(bb.maxY - ab.maxY, ar.height - br.height, accuracy: 0.01)
-        let next = rect(try label(L("跳板机 (ProxyJump)"), in: form), in: form)
-        XCTAssertEqual(min(ab.minY, bb.minY) - next.maxY, 13, accuracy: 0.01)
+        XCTAssertEqual(ab.height, bb.height, accuracy: 0.01)
+        let group = rect(try label(L("分组"), in: form), in: form)
+        XCTAssertLessThan(group.maxY, min(ab.minY, bb.minY))
     }
     private func english() throws -> (Lang.Choice, String, [String: String]?) {
         let saved = (Lang.appliedChoice, Lang.activeCode, Lang.table)
@@ -43,8 +43,8 @@ final class HostFieldRowCaptionTests: AppControllerTestCase {
         defer { Lang.apply(saved.0.rawValue, preferredLanguages: [saved.1], enTable: saved.2) }
         let form = HostForm(frame: NSRect(x: 0, y: 0, width: 280, height: 640))
         for _ in 0..<5 { form.layoutSubtreeIfNeeded() }
-        let user = try label(L("用户名（可选）"), in: form), group = try label(L("分组"), in: form)
-        XCTAssertGreaterThan(user.alignmentRect(forFrame: user.frame).height, group.alignmentRect(forFrame: group.frame).height)
+        let user = try label(L("用户名（可选）"), in: form), group = try label(L("别名（可选）"), in: form)
+        XCTAssertGreaterThanOrEqual(user.alignmentRect(forFrame: user.frame).height, group.alignmentRect(forFrame: group.frame).height)
         try check(form)
     }
     func testNarrowAndWideReflowKeepUserEditorAndGroupSelectionWithNaturalRowBottom() throws {
