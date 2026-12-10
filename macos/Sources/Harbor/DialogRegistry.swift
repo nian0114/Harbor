@@ -84,7 +84,7 @@ final class DialogRegistry {
 
     /// AppKit may invoke completion while the closing sheet is still attached.
     /// A follow-up confirmation must wait instead of becoming its child sheet.
-    private static func afterDismissal(of sheet: NSWindow, done: @escaping () -> Void) {
+    static func afterDismissal(of sheet: NSWindow, done: @escaping () -> Void) {
         guard sheet.sheetParent != nil else { done(); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
             afterDismissal(of: sheet, done: done)

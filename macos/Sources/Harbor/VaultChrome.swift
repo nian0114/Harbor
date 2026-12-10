@@ -694,7 +694,6 @@ final class HModal: NSView {
     private var footerButtons: [(button: ModalFooterButton, width: NSLayoutConstraint)] = []
     /// Recovery secrets must be acknowledged before the sheet can be discarded.
     var permitsDismissal: ((Bool) -> Bool)?
-    private var afterClose: (() -> Void)?
 
     init(title: String, icon: String? = nil, iconTint: NSColor? = nil, iconSize: CGFloat = 17,
          width: CGFloat = ModalLayout.width, pill: NSView? = nil) {
@@ -852,20 +851,25 @@ final class HModal: NSView {
         guard permitsDismissal?(accepted) ?? true else { return }
         ViewEntrance.cancel(in:self)
         dismissed = true
-        afterClose = afterDismiss
-        if let s = sheetWin {
+        let sheet = sheetWin
+        if let s = sheet {
             // endSheet hides the window without a willClose notification.
             OperationFeedback.dismissAll(in:s)
             DialogRegistry.shared.untrack(s)
-            if let p = parentWin {
+            if let p = s.sheetParent ?? parentWin {
                 p.endSheet(s)
             } else {
                 s.orderOut(nil)
-                let callback = afterClose; afterClose = nil; callback?()
             }
         }
         onDismiss?(accepted)
         onDismiss = nil
+        // endSheet's completion can run before AppKit detaches the old sheet.
+        // Finish draft/secret cleanup, then wait before opening any successor;
+        // otherwise sheetParent(for:) attaches it to a disappearing window.
+        if let afterDismiss, let sheet {
+            DialogRegistry.afterDismissal(of:sheet,done:afterDismiss)
+        }
     }
 
     func present(kind: String, in window: NSWindow?,
@@ -890,11 +894,7 @@ final class HModal: NSView {
         parentWin = w
         refitToContent()
         DialogRegistry.shared.track(window: s, kind: kind)
-        s.present(in:w) { [weak self] _ in
-            let callback = self?.afterClose
-            self?.afterClose = nil
-            callback?()
-        }
+        s.present(in:w)
     }
 }
 
