@@ -48,7 +48,9 @@ final class CredentialFieldSpacingTests: XCTestCase {
             assertGap(pl, try XCTUnwrap(pass.superview), in: modal)
             let nameBox = rect(try XCTUnwrap(name.superview), in: modal)
             let algorithmBox = rect(try XCTUnwrap(algorithm.superview), in: modal)
-            XCTAssertEqual(nameBox.maxY, algorithmBox.maxY, accuracy: 0.01)
+            // The native popup surface is 38pt; the text input is 36pt.
+            // Stack allocation can put the two extra points on either edge.
+            XCTAssertEqual(nameBox.midY, algorithmBox.midY, accuracy: 1)
             XCTAssertGreaterThan(nameBox.minY, rect(pl, in: modal).maxY)
             XCTAssertTrue(modal.window?.firstResponder === editor); XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 4))
             XCTAssertEqual(name.stringValue, "field-group-draft"); XCTAssertEqual(pass.stringValue, "isolated-secret")

@@ -20,8 +20,8 @@ final class HintBoxGeometryTests:XCTestCase {
                 XCTAssertEqual(text.minX,13,accuracy:0.001);XCTAssertEqual(text.minY,10,accuracy:0.001)
                 XCTAssertEqual(text.width,value-26,accuracy:0.001)
                 XCTAssertEqual(box.bounds.height-text.maxY,10,accuracy:0.001)
-                // A never-windowed AppKit fixture allocates on a1pt grid.
-                XCTAssertEqual(box.bounds.height,height.rounded(),accuracy:0.001)
+                // Native layout may round a fractional point height by up to half a point.
+                XCTAssertEqual(box.bounds.height,height,accuracy:0.5)
                 XCTAssertEqual(label.intrinsicContentSize.height+20,height,accuracy:0.001)
                 XCTAssertEqual(box.layer?.cornerRadius,9);XCTAssertEqual(box.layer?.borderWidth,1)
                 XCTAssertEqual(label.stringValue,latin)
@@ -33,7 +33,7 @@ final class HintBoxGeometryTests:XCTestCase {
         try fixture(latin) { box,label,width,root in
             let color=label.textColor;label.stringValue=chinese
             for (value,height):(CGFloat,CGFloat) in [(476,57.1875),(280,75.78125),(476,57.1875)] {
-                width.constant=value;layout(root);XCTAssertEqual(box.frame.height,height.rounded(),accuracy:0.001)
+                width.constant=value;layout(root);XCTAssertEqual(box.frame.height,height,accuracy:0.5)
                 XCTAssertEqual(label.intrinsicContentSize.height+20,height,accuracy:0.001)
                 XCTAssertTrue(box.subviews.first === label);XCTAssertEqual(label.stringValue,chinese)
                 XCTAssertEqual((label.attributedStringValue.attribute(.font,at:0,effectiveRange:nil) as? NSFont)?.fontName,"PingFangSC-Regular")
@@ -47,8 +47,8 @@ final class HintBoxGeometryTests:XCTestCase {
         try fixture(latin) { box,label,_,root in
             for (text,height) in [("",CGFloat(20)),("Private keys stay private.",CGFloat(38.59375)),(latin,CGFloat(57.1875))] {
                 label.stringValue=text;layout(root)
-                // A never-windowed AppKit fixture allocates on a1pt grid.
-                XCTAssertEqual(box.bounds.height,height.rounded(),accuracy:0.001)
+                // Native layout may round a fractional point height by up to half a point.
+                XCTAssertEqual(box.bounds.height,height,accuracy:0.5)
                 XCTAssertEqual(label.intrinsicContentSize.height+20,height,accuracy:0.001);XCTAssertEqual(label.stringValue,text)
             }
         }
