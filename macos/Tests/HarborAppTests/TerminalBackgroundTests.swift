@@ -51,7 +51,8 @@ final class TerminalBackgroundTests:XCTestCase {
         var pixel = [Int](repeating:0,count:4), mismatches = 0, first = ""
         for y in top..<bottom { for x in left..<right {
             bitmap.getPixel(&pixel,atX:x,y:y)
-            if !palette.contains(where: { zip(pixel,$0).allSatisfy { abs($0-$1) <= 1 } }) {
+            let rgba = bitmap.bitmapFormat.contains(.alphaFirst) ? [pixel[1],pixel[2],pixel[3],pixel[0]] : pixel
+            if !palette.contains(where: { zip(rgba,$0).allSatisfy { abs($0-$1) <= 1 } }) {
                 mismatches += 1
                 if first.isEmpty { first = "(\(x),\(y)) = \(pixel)" }
             }
