@@ -218,6 +218,13 @@ final class ConnCtl {
         return hb_obj_get_str(h, "os").str
     }
 
+    /// Address only, without account/port syntax, for authenticated peer discovery.
+    var transferAddress: String {
+        guard let host=targetHostObj() else { return "" }
+        defer { hb_obj_free(host) }
+        return hb_obj_get_str(host,"address").str
+    }
+
     /// 连接视图头部副标题 "host:port"。
     var targetDesc: String {
         if let h = targetHostObj() {

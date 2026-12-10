@@ -66,7 +66,7 @@
 
 enum {
     RQ_REALPATH, RQ_LIST, RQ_STAT, RQ_MKDIR, RQ_RENAME, RQ_REMOVE,
-    RQ_CHMOD, RQ_UPLOAD, RQ_DOWNLOAD, RQ_DRAIN
+    RQ_CHMOD, RQ_UPLOAD, RQ_DOWNLOAD, RQ_DRAIN, RQ_CONTROL
 };
 
 /* ctl 槽操作码：所有共享状态机的调用都经这里串行 */
@@ -96,6 +96,16 @@ enum {
 };
 
 typedef struct sfreq sfreq;
+
+typedef struct {
+    LIBSSH2_CHANNEL *channel;
+    size_t input_offset,cancel_offset,line_length,error_length;
+    char line[65537],error[513];
+    int64_t deadline,rate_epoch,close_deadline;
+    int read_stream;
+    unsigned lines;
+    bool cancelled,timed_out,executed,drained;
+} control_job;
 
 typedef struct dirstk {              /* 远端目录递归栈帧 */
     LIBSSH2_SFTP_HANDLE *dh;
@@ -168,6 +178,7 @@ struct sfreq {
     unsigned      nskip_bad;         /* 跳过的非法文件名（服务器侧） */
     unsigned      nskip_link;        /* 跳过的符号链接（递归传输不跟随） */
     xfr          *x;
+    control_job  *control;
     /* 终态暂存 */
     int64_t       z_dl;              /* 远端清理（关柄/shutdown）死线；
                                         超时不等 —— 停摆通道上的句柄由
@@ -575,6 +586,7 @@ static void emit_res(eng *e, sfreq *r, hb_sftp_rkind kind,
     res->req = r->id;
     res->kind = kind;
     res->status = st;
+    if(r->control){res->control_started=r->control->executed;res->control_drained=r->control->drained;}
     if (!msg && kind == HB_SFTP_R_DONE &&
         (r->nskip_bad || r->nskip_link)) {
         /* 跳过计数随结果告知（非法名 / 不跟随的符号链接） */
@@ -918,6 +930,7 @@ static void req_free(sfreq *r)
     if (!r)
         return;
     free(r->a);
+    if(r->op==RQ_CONTROL&&r->b)sodium_memzero(r->b,strlen(r->b));
     free(r->b);
     free(r->dmsg);
     free(r->dpath);
@@ -925,6 +938,10 @@ static void req_free(sfreq *r)
     free(r->pend_child);
     free(r->pend_lpath);
     entry_clear(r->ents, r->nents);
+    if(r->control){
+        if(r->control->channel)libssh2_channel_free(r->control->channel);
+        free(r->control);
+    }
     x = r->x;
     if (x) {
         if (x->lf)
@@ -2205,11 +2222,139 @@ ren_ok:
 
 /* ============================ 引擎 ============================ */
 
+static int control_line(eng *e,sfreq *r,const char *bytes,size_t length)
+{
+    control_job *c=r->control;
+    int64_t now=hb_now_ms();
+    if(now-c->rate_epoch>=1000){c->rate_epoch=now;c->lines=0;}
+    for(size_t i=0;i<length;i++){
+        if(!bytes[i]||c->line_length>=65536)return -1;
+        if(bytes[i]=='\n'){
+            if(++c->lines>256)return -1;
+            if(c->line_length){
+                c->line[c->line_length]=0;
+                emit_res(e,r,HB_SFTP_R_CONTROL,HB_SFTP_OK,c->line);
+                c->line_length=0;
+            }
+        }else c->line[c->line_length++]=bytes[i];
+    }
+    return 0;
+}
+
+static int control_step(eng *e,sfreq *r)
+{
+    control_job *c=r->control;
+    static const char cancel_line[]="{\"cancel\":true}\n";
+    int64_t now=hb_now_ms();int rc;ssize_t n;char buffer[4096];
+    if(!c->deadline)c->deadline=now+r->mode;
+    if(r->st>=4&&c->channel){
+        if(!c->close_deadline)c->close_deadline=now+HB_SFTP_ZCLEAN_MS;
+        if(now>c->close_deadline){CONN_DIE(e,10);return ST_BLK;}
+    }
+    if(now>c->deadline&&!c->cancelled){c->timed_out=true;c->cancelled=true;r->z_dl=now+HB_SFTP_ZCLEAN_MS;}
+    if(c->cancelled&&now>r->z_dl&&r->st<4){
+        /* Never abandon a shared pending channel-open or outbound packet. */
+        if(e->io_owner==r||e->txo==r){CONN_DIE(e,10);return ST_BLK;}
+        r->st=4;
+    }
+    switch(r->st){
+    case 0:
+        if(c->cancelled){
+            if(e->io_owner==r){CONN_DIE(e,10);return ST_BLK;}
+            emit_res(e,r,HB_SFTP_R_DONE,HB_SFTP_ERR_CANCELLED,NULL);return ST_DONE;
+        }
+        if(e->io_owner&&e->io_owner!=r)return ST_BLK;
+        c->channel=libssh2_channel_open_session(e->hp->sess);
+        if(!c->channel&&libssh2_session_last_errno(e->hp->sess)==LIBSSH2_ERROR_EAGAIN){io_take(e,r);return ST_BLK;}
+        io_rel(e,r);
+        if(!c->channel){emit_res(e,r,HB_SFTP_R_DONE,HB_SFTP_ERR_OTHER,HB_TR("无法启动远端传输辅助程序"));return ST_DONE;}
+        r->st=1;return ST_WORK;
+    case 1:
+        rc=libssh2_channel_exec(c->channel,r->a);
+        if(rc==LIBSSH2_ERROR_EAGAIN)return ST_BLK;
+        if(rc){r->dst=HB_SFTP_ERR_OTHER;r->st=4;return ST_WORK;}
+        c->executed=true;r->st=2;return ST_WORK;
+    case 2:
+        if(r->b&&r->b[c->input_offset]){
+            n=libssh2_channel_write(c->channel,r->b+c->input_offset,strlen(r->b)-c->input_offset);
+            if(n==LIBSSH2_ERROR_EAGAIN)return ST_BLK;
+            if(n<=0){r->dst=HB_SFTP_ERR_CONN;r->st=4;return ST_WORK;}
+            c->input_offset+=(size_t)n;return ST_WORK;
+        }
+        r->st=3;return ST_WORK;
+    case 3: {
+        bool progress=false;
+        if(c->cancelled&&c->cancel_offset<sizeof cancel_line-1){
+            n=libssh2_channel_write(c->channel,cancel_line+c->cancel_offset,sizeof cancel_line-1-c->cancel_offset);
+            if(n==LIBSSH2_ERROR_EAGAIN)return ST_BLK;
+            if(n>0)c->cancel_offset+=(size_t)n;
+            else {r->st=4;return ST_WORK;}
+            return ST_WORK;
+        }
+        if(c->read_stream==0){
+            n=libssh2_channel_read(c->channel,buffer,sizeof buffer);
+            if(n>0){
+                if(control_line(e,r,buffer,(size_t)n)){
+                    if(!c->cancelled)r->z_dl=now+HB_SFTP_ZCLEAN_MS;
+                    c->cancelled=true;r->dst=HB_SFTP_ERR_OTHER;
+                }
+                progress=true;
+            }else if(n<0&&n!=LIBSSH2_ERROR_EAGAIN){r->dst=HB_SFTP_ERR_CONN;r->st=4;return ST_WORK;}
+            tx_note(e,r);
+            if(e->txo==r)return progress?ST_WORK:ST_BLK;
+            c->read_stream=1;
+        }
+        /* Reads can emit window adjustments; respect the packet owner before
+         * switching stdout/stderr calls on this channel too. */
+        tx_note(e,r);
+        if(e->txo==r)return progress?ST_WORK:ST_BLK;
+        n=libssh2_channel_read_stderr(c->channel,buffer,sizeof buffer);
+        if(n>0){size_t keep=(size_t)n;if(keep>512-c->error_length)keep=512-c->error_length;
+            memcpy(c->error+c->error_length,buffer,keep);c->error_length+=keep;c->error[c->error_length]=0;progress=true;}
+        tx_note(e,r);
+        if(e->txo==r)return progress?ST_WORK:ST_BLK;
+        c->read_stream=0;
+        if(libssh2_channel_eof(c->channel)){
+            c->drained=true;
+            if(c->line_length&&control_line(e,r,"\n",1))r->dst=HB_SFTP_ERR_OTHER;
+            r->st=4;return ST_WORK;
+        }
+        return progress?ST_WORK:ST_BLK;
+    }
+    case 4:
+        if(!c->channel){r->st=8;return ST_WORK;}
+        rc=libssh2_channel_send_eof(c->channel);
+        if(rc==LIBSSH2_ERROR_EAGAIN)return ST_BLK;
+        r->st=5;return ST_WORK;
+    case 5:
+        rc=libssh2_channel_close(c->channel);
+        if(rc==LIBSSH2_ERROR_EAGAIN)return ST_BLK;
+        r->st=6;return ST_WORK;
+    case 6:
+        rc=libssh2_channel_wait_closed(c->channel);
+        if(rc==LIBSSH2_ERROR_EAGAIN)return ST_BLK;
+        if(!c->cancelled&&libssh2_channel_get_exit_status(c->channel)!=0)r->dst=HB_SFTP_ERR_OTHER;
+        r->st=7;return ST_WORK;
+    case 7:
+        rc=libssh2_channel_free(c->channel);
+        if(rc==LIBSSH2_ERROR_EAGAIN)return ST_BLK;
+        c->channel=NULL;r->st=8;return ST_WORK;
+    case 8: {
+        hb_sftp_status status=c->timed_out?HB_SFTP_ERR_OTHER:c->cancelled&&r->dst==HB_SFTP_OK?HB_SFTP_ERR_CANCELLED:r->dst;
+        emit_res(e,r,HB_SFTP_R_DONE,status,c->timed_out?HB_TR("远端传输辅助程序超时"):
+            status!=HB_SFTP_OK?(c->error_length?c->error:HB_TR("无法启动远端传输辅助程序")):NULL);
+        return ST_DONE;
+    }
+    }
+    return ST_BLK;
+}
+
 static int req_step(eng *e, sfreq *r)
 {
     if (r->st == ST_ZOM)
         return step_zombie(e, r);
     switch (r->op) {
+    case RQ_CONTROL:  return control_step(e,r);
     case RQ_REALPATH: return step_realpath(e, r);
     case RQ_LIST:     return step_list(e, r);
     case RQ_STAT:     return step_stat(e, r);
@@ -2225,6 +2370,7 @@ static int req_step(eng *e, sfreq *r)
 
 static void req_cancel(eng *e, sfreq *r)
 {
+    if(r->op==RQ_CONTROL){r->control->cancelled=true;r->z_dl=hb_now_ms()+HB_SFTP_ZCLEAN_MS;return;}
     if (r->is_xfer) {
         r->dst = r->resume_token&&r->pause_requested?HB_SFTP_ERR_PAUSED:HB_SFTP_ERR_CANCELLED;
         r->preserve_partial=r->dst==HB_SFTP_ERR_PAUSED;
@@ -2742,6 +2888,7 @@ static uint32_t submit_extended(hb_session *s, int op, const char *a, const char
     r->mode = mode;
     r->flag = flag;
     r->conf = conf;
+    if(op==RQ_CONTROL){r->control=calloc(1,sizeof *r->control);if(!r->control)goto bad;}
     r->a = strdup(a);
     r->b = b ? strdup(b) : NULL;
     if (!r->a || (b && !r->b))
@@ -2775,6 +2922,12 @@ bad:
 
 static uint32_t submit(hb_session *s,int op,const char *a,const char *b,uint32_t mode,bool flag,int conf)
 { return submit_extended(s,op,a,b,mode,flag,conf,NULL); }
+uint32_t hb_sftp_control(hb_session *s,const char *command,const char *input,uint32_t timeout_ms)
+{
+    if(!command||!input||!command[0]||strlen(command)>65536||strlen(input)>65536||timeout_ms<1000||timeout_ms>86400000)return 0;
+    size_t n=strlen(input);if(!n||input[n-1]!='\n')return 0;
+    return submit(s,RQ_CONTROL,command,input,timeout_ms,false,0);
+}
 uint32_t hb_sftp_upload_resumable(hb_session *s,const char *local,const char *remote,hb_sftp_conflict c,const char *token)
 { return remote&&token?submit_extended(s,RQ_UPLOAD,local,remote,0,false,(int)c,token):0; }
 uint32_t hb_sftp_download_resumable(hb_session *s,const char *remote,const char *local,hb_sftp_conflict c,const char *token)

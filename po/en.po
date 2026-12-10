@@ -8965,3 +8965,72 @@ msgstr "Close the tab when the SSH shell exits normally"
 #: macos/Sources/Harbor/AppearancePanel.swift
 msgid "logout、exit 或 Ctrl-D 结束会话后自动关闭；分屏仅关闭对应窗格。关闭此选项可保留结束页面。"
 msgstr "Close automatically after logout, exit, or Ctrl-D. In a workspace, close only that pane. Turn this off to keep the ended session visible."
+
+msgid "无法生成直传凭据"
+msgstr "Unable to generate direct transfer credentials"
+
+msgid "直传参数无效"
+msgstr "Invalid direct transfer parameters"
+
+msgid "直传辅助程序未返回完整结果"
+msgstr "Direct transfer helper did not return a complete result"
+
+msgid "直传协议错误"
+msgstr "Direct transfer protocol error"
+
+msgid "两端没有可用的直传地址"
+msgstr "No usable direct transfer address between endpoints"
+
+msgid "直传失败"
+msgstr "Direct transfer failed"
+
+msgid "两端无法建立直传连接"
+msgstr "Unable to establish a direct connection between endpoints"
+
+msgid "建立直传连接超时"
+msgstr "Direct connection setup timed out"
+
+msgid "等待直传"
+msgstr "Waiting for direct transfer"
+
+msgid "本机中转"
+msgstr "Relay through this device"
+
+msgid "建立直传"
+msgstr "Connecting directly"
+
+msgid "直传"
+msgstr "Direct transfer"
+
+msgid "已接收 %@，%llu 个文件"
+msgstr "Received %@, %llu files"
+
+msgid "无法启动远端传输辅助程序"
+msgstr "Unable to start remote transfer helper"
+
+msgid "远端传输辅助程序超时"
+msgstr "Remote transfer helper timed out"
+
+msgid "远端缺少直传所需的 Python、TLS 1.3 或 openssl"
+msgstr "The remote host lacks Python, TLS 1.3 or openssl required for direct transfer"
+
+msgid "两端无法通过临时端口互通"
+msgstr "The endpoints cannot reach each other through a temporary port"
+
+msgid "直传证书校验失败"
+msgstr "Direct transfer certificate verification failed"
+
+msgid "直传身份校验失败"
+msgstr "Direct transfer authentication failed"
+
+msgid "文件内容校验失败"
+msgstr "File content verification failed"
+
+msgid "源文件在传输期间发生变化"
+msgstr "The source file changed during transfer"
+
+msgid "直传长时间没有进展"
+msgstr "Direct transfer stalled"
+
+msgid "直传路径无效"
+msgstr "Invalid direct transfer path"
