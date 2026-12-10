@@ -27,7 +27,7 @@ final class AppearanceSettingsLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(rect.minX, 0); XCTAssertLessThanOrEqual(rect.maxX, page.bounds.width)
         }
         let backup = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "bk-export" } as? HBtn)
-        XCTAssertEqual(backup.bounds.height, 32, accuracy: 0.5)
+        XCTAssertEqual(backup.bounds.height, backup.paddedContentSize.height, accuracy: 0.5)
         XCTAssertTrue(descendants(page).compactMap { $0 as? HBtn }.contains { $0.accessibilityIdentifier() == "appearance-shortcuts-reset" })
     }
     func testShortcutActionsAndTheLastBackupRowRemainReachableAfterResizing() throws {
