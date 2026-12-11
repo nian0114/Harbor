@@ -68,6 +68,22 @@ final class TerminalFileDropTests: XCTestCase {
         }
     }
 
+    func testFilenameOnlyDropPreservesShellQuotingAndDoesNotExposeParentPath() throws {
+        let names = ["screen shot.png", "a'b.txt", "$(echo expanded);`echo expanded`*.md"]
+        let drag = Drag(urls: names.map { URL(fileURLWithPath: "/tmp/private folder/" + $0) })
+        let text = try XCTUnwrap(TerminalFileDrop.text(from: drag.draggingPasteboard, filenamesOnly: true))
+        let shell = Process(), output = Pipe()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", "printf '%s\\0' " + text]
+        shell.standardOutput = output
+        try shell.run()
+        let bytes = output.fileHandleForReading.readDataToEndOfFile()
+        shell.waitUntilExit()
+        XCTAssertEqual(shell.terminationStatus, 0)
+        XCTAssertEqual(bytes, Data((names.joined(separator: "\0") + "\0").utf8))
+        XCTAssertFalse(text.contains("private folder"))
+    }
+
     func testDropDeliversBracketedPasteToLocalForegroundProgramWithoutSubmitting() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
