@@ -74,6 +74,12 @@ int main(void)
     const char *large[]={sparse};offer=hb__rd_file_offer_new(large,1);CHECK(offer!=NULL);
     if(offer){
         uint64_t size=0;CHECK(hb__rd_file_offer_size(offer,0,&size));CHECK(size==offset+17);
+        uint8_t *descriptor=NULL;size_t descriptor_size=0;
+        CHECK(hb__rd_file_offer_descriptor(offer,&descriptor,&descriptor_size));CHECK_EQ_INT(descriptor_size,596);
+        FILEDESCRIPTORW *list=NULL;UINT32 count=0;
+        if(descriptor){CHECK_EQ_INT(cliprdr_parse_file_list(descriptor,(UINT32)descriptor_size,&list,&count),0);CHECK_EQ_INT(count,1);
+            if(list&&count==1){CHECK_EQ_INT(list[0].nFileSizeHigh,1);CHECK_EQ_INT(list[0].nFileSizeLow,17);}}
+        free(list);free(descriptor);
         uint8_t *bytes=NULL;size_t length=0;CHECK(hb__rd_file_offer_read(offer,0,offset,32,&bytes,&length));CHECK_EQ_INT(length,17);
         if(length==17){CHECK_EQ_INT(bytes[14],0);CHECK_EQ_INT(bytes[15],'h');CHECK_EQ_INT(bytes[16],'i');}free(bytes);
         CHECK(hb__rd_file_offer_read(offer,0,0,HB_RD_FILE_CHUNK_LIMIT,&bytes,&length));CHECK_EQ_INT(length,HB_RD_FILE_CHUNK_LIMIT);

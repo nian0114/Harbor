@@ -78,8 +78,8 @@ means not queued). This is not an upload receipt. Only regular files with usable
 Windows basenames are supported; directories remain a later layer. The worker
 opens read-only handles, preserves file identity, serializes standard
 FileGroupDescriptorW and serves FileContents size/range requests of at most
-1 MiB. Per-file sizes/offsets are 64-bit (at most 1 TiB per file); files above
-4 GiB require the peer's huge-file capability. Source metadata is checked before
+1 MiB. Per-file sizes/offsets are 64-bit (at most 1 TiB per file); files of at
+least 2 GiB require the peer's huge-file capability. Source metadata is checked before
 and after reads; detected source changes revoke that offer. Initial validation
 failure preserves the previous selection.
 

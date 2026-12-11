@@ -1,6 +1,7 @@
 #include "rd_file_offer.h"
 
 #include <freerdp/utils/cliprdr_utils.h>
+#include <freerdp/channels/cliprdr.h>
 #include <winpr/string.h>
 #include <winpr/file.h>
 #include <sys/stat.h>
@@ -89,7 +90,10 @@ bool hb__rd_file_offer_descriptor(hb_rd_file_offer *offer,uint8_t **bytes,size_t
     FILEDESCRIPTORW descriptors[HB_RD_FILE_OFFER_LIMIT];
     for(size_t i=0;i<offer->count;i++){if(!current(&offer->files[i]))return false;descriptors[i]=offer->files[i].descriptor;}
     BYTE *data=NULL;UINT32 size=0;
-    if(cliprdr_serialize_file_list(descriptors,(UINT32)offer->count,&data,&size)!=0){free(data);return false;}
+    /* Peer capability gates belong to the channel owner. The default utility
+     * silently imposes the old 2 GiB limit even when huge files negotiated. */
+    if(cliprdr_serialize_file_list_ex(CB_STREAM_FILECLIP_ENABLED|CB_HUGE_FILE_SUPPORT_ENABLED,
+                                   descriptors,(UINT32)offer->count,&data,&size)!=0){free(data);return false;}
     *bytes=data;*length=size;return true;
 }
 bool hb__rd_file_offer_size(hb_rd_file_offer *offer,uint32_t index,uint64_t *size)
