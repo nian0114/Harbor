@@ -2,6 +2,7 @@
 #include "test.h"
 #include <freerdp/utils/cliprdr_utils.h>
 #include <winpr/string.h>
+#include <winpr/file.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -17,6 +18,80 @@ static int file_at(const char *path,const char *text)
 static int open_count(void)
 {
     int count=0;for(int fd=0;fd<1024;fd++)if(fcntl(fd,F_GETFD)>=0)count++;return count;
+}
+static void directories(void)
+{
+    char root[]="/tmp/hb-rdp-tree-XXXXXX";CHECK(mkdtemp(root)!=NULL);int before=open_count();
+    char project[PATH_MAX],empty[PATH_MAX],sub[PATH_MAX],payload[PATH_MAX],top[PATH_MAX],changed[PATH_MAX];
+    snprintf(project,sizeof project,"%s/Project",root);snprintf(empty,sizeof empty,"%s/empty",project);
+    snprintf(sub,sizeof sub,"%s/sub",project);snprintf(payload,sizeof payload,"%s/hello \xe4\xb8\xad.txt",sub);
+    snprintf(top,sizeof top,"%s/top.txt",project);snprintf(changed,sizeof changed,"%s/added.txt",project);
+    CHECK_EQ_INT(mkdir(project,0700),0);CHECK_EQ_INT(mkdir(empty,0700),0);CHECK_EQ_INT(mkdir(sub,0700),0);
+    file_at(payload,"inside\n");file_at(top,"top");const char *paths[]={project};
+    hb_rd_file_offer *offer=hb__rd_file_offer_new(paths,1);CHECK(offer!=NULL);CHECK_EQ_INT(hb__rd_file_offer_count(offer),5);
+    if(offer){
+        BYTE *bytes=NULL;size_t length=0;CHECK(hb__rd_file_offer_descriptor(offer,&bytes,&length));
+        FILEDESCRIPTORW *list=NULL;UINT32 count=0;CHECK_EQ_INT(cliprdr_parse_file_list(bytes,(UINT32)length,&list,&count),0);CHECK_EQ_INT(count,5);
+        const char *names[]={"Project","Project\\empty","Project\\sub","Project\\sub\\hello \xe4\xb8\xad.txt","Project\\top.txt"};
+        for(UINT32 i=0;list&&i<count&&i<5;i++){
+            char *name=ConvertWCharToUtf8Alloc(list[i].cFileName,NULL);CHECK_EQ_STR(name,names[i]);free(name);
+            CHECK_EQ_INT((list[i].dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)!=0,i<3);
+            CHECK_EQ_INT((list[i].dwFlags&FD_FILESIZE)!=0,i>=3);
+        }
+        free(list);free(bytes);bytes=NULL;
+        uint64_t size=99;CHECK(hb__rd_file_offer_size(offer,0,&size));CHECK_EQ_INT(size,0);
+        CHECK(!hb__rd_file_offer_read(offer,0,0,1,&bytes,&length));CHECK(bytes==NULL);CHECK_EQ_INT(length,0);
+        CHECK(hb__rd_file_offer_read(offer,3,0,64,&bytes,&length));CHECK_EQ_INT(length,7);
+        if(length==7)CHECK(!memcmp(bytes,"inside\n",7));free(bytes);bytes=NULL;
+        /* Directory membership changes revoke descendant reads even if their
+         * already-open file handles and contents did not change. */
+        file_at(changed,"new");int fd=open(project,O_RDONLY|O_DIRECTORY);CHECK(fd>=0);
+        struct timespec times[2]={{.tv_sec=3},{.tv_sec=4}};if(fd>=0){CHECK_EQ_INT(futimens(fd,times),0);close(fd);}
+        CHECK(!hb__rd_file_offer_read(offer,3,0,64,&bytes,&length));CHECK(bytes==NULL);
+        CHECK(!hb__rd_file_offer_descriptor(offer,&bytes,&length));hb__rd_file_offer_free(offer);
+    }
+    unlink(changed);CHECK_EQ_INT(open_count(),before);
+    /* Open parent descriptors prevent a renamed directory from redirecting
+     * reads into a replacement directory at the same pathname. */
+    offer=hb__rd_file_offer_new(paths,1);CHECK(offer!=NULL);
+    char moved[PATH_MAX];snprintf(moved,sizeof moved,"%s/moved",root);CHECK_EQ_INT(rename(sub,moved),0);
+    CHECK_EQ_INT(mkdir(sub,0700),0);file_at(payload,"replacement");
+    if(offer){BYTE *bytes=NULL;size_t length=0;CHECK(!hb__rd_file_offer_read(offer,3,0,64,&bytes,&length));CHECK(bytes==NULL);hb__rd_file_offer_free(offer);}
+    unlink(payload);CHECK_EQ_INT(rmdir(sub),0);CHECK_EQ_INT(rename(moved,sub),0);CHECK_EQ_INT(open_count(),before);
+    char link[PATH_MAX],fifo[PATH_MAX];snprintf(link,sizeof link,"%s/link",sub);snprintf(fifo,sizeof fifo,"%s/pipe",sub);
+    CHECK_EQ_INT(symlink(top,link),0);offer=hb__rd_file_offer_new(paths,1);CHECK(offer==NULL);hb__rd_file_offer_free(offer);unlink(link);
+    CHECK_EQ_INT(mkfifo(fifo,0600),0);offer=hb__rd_file_offer_new(paths,1);CHECK(offer==NULL);hb__rd_file_offer_free(offer);unlink(fifo);
+    snprintf(link,sizeof link,"%s/alias",root);CHECK_EQ_INT(symlink(project,link),0);
+    char slash[PATH_MAX];snprintf(slash,sizeof slash,"%s/",link);const char *alias[]={slash};
+    offer=hb__rd_file_offer_new(alias,1);CHECK(offer==NULL);hb__rd_file_offer_free(offer);unlink(link);
+    snprintf(slash,sizeof slash,"%s/",project);const char *trailing[]={slash};
+    offer=hb__rd_file_offer_new(trailing,1);CHECK(offer!=NULL);hb__rd_file_offer_free(offer);
+    snprintf(changed,sizeof changed,"%s/CON",project);CHECK_EQ_INT(mkdir(changed,0700),0);
+    offer=hb__rd_file_offer_new(paths,1);CHECK(offer==NULL);hb__rd_file_offer_free(offer);CHECK_EQ_INT(rmdir(changed),0);
+    CHECK_EQ_INT(open_count(),before);
+    /* The entry bound includes directories, and failure closes every handle. */
+    char many[PATH_MAX];snprintf(many,sizeof many,"%s/many",root);CHECK_EQ_INT(mkdir(many,0700),0);
+    for(int i=0;i<HB_RD_FILE_OFFER_LIMIT-1;i++){snprintf(changed,sizeof changed,"%s/item-%02d",many,i);file_at(changed,"");}
+    const char *many_paths[]={many};offer=hb__rd_file_offer_new(many_paths,1);CHECK(offer!=NULL);
+    CHECK_EQ_INT(hb__rd_file_offer_count(offer),HB_RD_FILE_OFFER_LIMIT);hb__rd_file_offer_free(offer);
+    snprintf(changed,sizeof changed,"%s/overflow",many);file_at(changed,"");
+    offer=hb__rd_file_offer_new(many_paths,1);CHECK(offer==NULL);hb__rd_file_offer_free(offer);unlink(changed);
+    for(int i=0;i<HB_RD_FILE_OFFER_LIMIT-1;i++){snprintf(changed,sizeof changed,"%s/item-%02d",many,i);unlink(changed);}
+    CHECK_EQ_INT(rmdir(many),0);CHECK_EQ_INT(open_count(),before);
+    char deep[HB_RD_FILE_DEPTH_LIMIT][PATH_MAX];snprintf(deep[0],sizeof deep[0],"%s/deep",root);CHECK_EQ_INT(mkdir(deep[0],0700),0);
+    for(int i=1;i<HB_RD_FILE_DEPTH_LIMIT;i++){snprintf(deep[i],sizeof deep[i],"%s/d",deep[i-1]);CHECK_EQ_INT(mkdir(deep[i],0700),0);}
+    const char *deep_paths[]={deep[0]};offer=hb__rd_file_offer_new(deep_paths,1);CHECK(offer!=NULL);hb__rd_file_offer_free(offer);
+    snprintf(changed,sizeof changed,"%s/too-deep",deep[HB_RD_FILE_DEPTH_LIMIT-1]);file_at(changed,"");
+    offer=hb__rd_file_offer_new(deep_paths,1);CHECK(offer==NULL);hb__rd_file_offer_free(offer);unlink(changed);
+    for(int i=HB_RD_FILE_DEPTH_LIMIT-1;i>=0;i--)CHECK_EQ_INT(rmdir(deep[i]),0);
+    /* The Windows relative pathname, not just each component, fits MAX_PATH. */
+    char long_name[201];memset(long_name,'a',200);long_name[200]=0;snprintf(many,sizeof many,"%s/%s",root,long_name);CHECK_EQ_INT(mkdir(many,0700),0);
+    char child[61];memset(child,'b',58);child[58]=0;snprintf(changed,sizeof changed,"%s/%s",many,child);file_at(changed,"");
+    offer=hb__rd_file_offer_new(many_paths,1);CHECK(offer!=NULL);hb__rd_file_offer_free(offer);unlink(changed);
+    memset(child,'b',60);child[60]=0;snprintf(changed,sizeof changed,"%s/%s",many,child);file_at(changed,"");
+    offer=hb__rd_file_offer_new(many_paths,1);CHECK(offer==NULL);hb__rd_file_offer_free(offer);unlink(changed);CHECK_EQ_INT(rmdir(many),0);
+    unlink(payload);unlink(top);CHECK_EQ_INT(rmdir(sub),0);CHECK_EQ_INT(rmdir(empty),0);CHECK_EQ_INT(rmdir(project),0);
+    CHECK_EQ_INT(open_count(),before);CHECK_EQ_INT(rmdir(root),0);
 }
 int main(void)
 {
@@ -93,7 +168,7 @@ int main(void)
     }
     char link[PATH_MAX],fifo[PATH_MAX],duplicate[PATH_MAX];snprintf(link,sizeof link,"%s/link.txt",root);snprintf(fifo,sizeof fifo,"%s/fifo.txt",root);snprintf(duplicate,sizeof duplicate,"%s/EMPTY.TXT",root);
     CHECK_EQ_INT(symlink(second,link),0);CHECK_EQ_INT(mkfifo(fifo,0600),0);if(access(duplicate,F_OK))file_at(duplicate,"");
-    for(size_t i=0;i<3;i++){const char *one[]={ (const char *[]){link,fifo,root}[i] };CHECK(hb__rd_file_offer_new(one,1)==NULL);}
+    for(size_t i=0;i<2;i++){const char *one[]={ (const char *[]){link,fifo}[i] };CHECK(hb__rd_file_offer_new(one,1)==NULL);}
     const char *collision[]={second,duplicate};CHECK(hb__rd_file_offer_new(collision,2)==NULL);CHECK_EQ_INT(open_count(),before);
     /* Windows case comparison must also cover non-ASCII basenames. Separate
      * source directories keep this test valid on case-insensitive Mac volumes. */
@@ -109,5 +184,5 @@ int main(void)
     }
     CHECK_EQ_INT(rmdir(left),0);CHECK_EQ_INT(rmdir(right),0);
     unlink(first);unlink(second);unlink(sparse);unlink(link);unlink(fifo);unlink(duplicate);CHECK_EQ_INT(rmdir(root),0);
-    printf("rd_file_offer: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
+    directories();printf("rd_file_offer: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

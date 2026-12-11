@@ -5,11 +5,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Local regular-file snapshot for MS-RDPECLIP. No network or clipboard access.
+/* Local file/directory snapshot for MS-RDPECLIP. No network or clipboard access.
  * The owner serializes calls, retains this object for the offer's lifetime and
  * independently enforces connection, read-only and clipboard-direction gates. */
 typedef struct hb_rd_file_offer hb_rd_file_offer;
 #define HB_RD_FILE_OFFER_LIMIT 64
+#define HB_RD_FILE_DEPTH_LIMIT 16
 #define HB_RD_FILE_CHUNK_LIMIT (1024u * 1024u)
 bool hb__rd_file_name_valid(const char *name);
 /* Windows/WinPR UTF-16 case mapping, independent of the host C locale.

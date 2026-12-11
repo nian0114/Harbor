@@ -161,11 +161,13 @@ bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_
 bool hb_rd_rail_move_finish(hb_rd *rd,uint32_t window,uint64_t generation,uint64_t interaction,
                            int x,int y,int width,int height,int pointer_x,int pointer_y);
 void hb_rd_clipboard(hb_rd *rd, const char *utf8);
-/* RDP only: queue 1..64 explicit absolute regular-file paths for a streamed
+/* RDP only: queue 1..64 explicit absolute file/directory paths for a streamed
  * file clipboard offer; 0 means rejected/not queued. No remote file is created
  * until the remote clipboard consumer requests it. FILE_SENT confirms bytes
  * served, not remote filesystem persistence. Initial validation failure leaves
  * the prior offer; source changes during transfer revoke the changed offer.
+ * Directories retain empty entries and relative hierarchy. At most 64 total
+ * entries, 16 path components and 259 UTF-16 units; no links or special files.
  * Owner keeps rd alive; paths are copied. cancel revokes retained offer handles. */
 uint64_t hb_rd_clipboard_files(hb_rd *rd,const char *const *paths,size_t count);
 void hb_rd_clipboard_files_cancel(hb_rd *rd,uint64_t id);
