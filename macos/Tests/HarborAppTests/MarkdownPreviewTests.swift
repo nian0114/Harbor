@@ -72,6 +72,17 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         wait(for:[completed],timeout:2)
         XCTAssertNil(leaf.markdown.pill); XCTAssertNil(leaf.markdown.document)
     }
+    func testCommandRegionRetainsItsFinalCharacterAndExcludesFollowingPrompt() throws {
+        let native = try XCTUnwrap(leaf.session?.sess)
+        let script = "printf '\\033]133;A\\007\\033]133;B\\007cat notes.md\\033]133;C\\007\\r\\n# Heading\\r\\n- item!\\033]133;D;0\\007UNRELATED PROMPT';\n"
+        hb_session_write(native,script,script.utf8.count)
+        let offered = expectation(description:"command region read")
+        let timer = Timer.scheduledTimer(withTimeInterval:0.02,repeats:true) { [weak self] timer in
+            if self?.leaf.markdown.document != nil { timer.invalidate(); offered.fulfill() }
+        }
+        defer { timer.invalidate() }; wait(for:[offered],timeout:5)
+        XCTAssertEqual(leaf.markdown.document?.source.trimmingCharacters(in:.newlines),"# Heading\n- item!")
+    }
     func testExplicitLocalPathLoadsExactFileAndOversizedOrBinaryFilesFail() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)

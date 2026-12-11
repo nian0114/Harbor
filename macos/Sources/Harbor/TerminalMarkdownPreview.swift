@@ -74,12 +74,15 @@ final class TerminalMarkdownPreview {
         var rows:Int32 = 0,cols:Int32 = 0; hb_vt_size(vt,&rows,&cols)
         let pushed = Int64(clamping:hb_vt_total_pushed(vt)),history = hb_vt_scrollback_count(vt)
         let origin = startPosition ?? fallbackPosition
-        var stop = min(rows-1,Int32(clamping:end.map { $0.absoluteRow-pushed } ?? Int64(rows-1)))
-        var lastColumn = min(cols-1,1023)
+        var cursorRow:Int32 = 0
+        hb_vt_cursor(vt,&cursorRow,nil,nil,nil,nil)
+        var stop = min(rows-1,Int32(clamping:end.map { $0.absoluteRow-pushed } ?? Int64(cursorRow)))
+        var lastColumn = min(cols,1024)
         if let end {
             if end.col == 0 { stop -= 1 }
-            else { lastColumn = min(lastColumn,end.col-1) }
+            else { lastColumn = min(lastColumn,end.col) }
         }
+        else { stop -= 1 }
         let unclipped = Int32(clamping:origin.map { $0.absoluteRow-pushed } ?? Int64(stop)-120)
         let begin = max(-min(history,256),unclipped)
         let firstColumn = begin == unclipped ? min(origin?.col ?? 0,max(0,cols-1)) : 0
