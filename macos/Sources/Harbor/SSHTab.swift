@@ -13,6 +13,7 @@ final class SSHTab: TermTab, ConnDelegate {
         return super.sessionListState
     }
     override var sessionListIcon: String { conn.hostOS.isEmpty ? "generic" : conn.hostOS }
+    lazy var fileDrop = SSHFileDropController(leaf:self)
     let conn: ConnCtl
     private let connectionTitle:String
     private(set) var onboarding: SSHOnboardingPage?
@@ -61,6 +62,9 @@ final class SSHTab: TermTab, ConnDelegate {
         ])
         term.isHidden = true
         self.term = term; wireMarkdown()
+        term.onFilesHover = { [weak self] urls,point,option in self?.fileDrop.hover(urls,point:point,option:option) ?? false }
+        term.onFilesDrop = { [weak self] urls,point,option in self?.fileDrop.drop(urls,point:point,option:option) ?? false }
+        term.onFilesExit = { [weak self] in self?.fileDrop.exit() }
         let initialHost:HostRec? = {
             if let hostId {
                 let store = HostStore(); store.reload()
@@ -626,6 +630,7 @@ final class SSHTab: TermTab, ConnDelegate {
     override var running: Bool { session?.alive ?? false }
     @objc override func restart() { retry() }
     override func kill() {
+        fileDrop.invalidate()
         markdownPreview?.invalidate()
         term?.offlineInput = nil; offlineBuffer.clear(); recoveryBanner = nil
         onboarding?.invalidate()

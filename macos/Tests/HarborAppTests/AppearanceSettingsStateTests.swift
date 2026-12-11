@@ -47,6 +47,12 @@ final class AppearanceSettingsStateTests: XCTestCase {
         let meta = try control("appearance-option-meta", in: page, as: VSwitch.self)
         let before = meta.isOn; XCTAssertTrue(meta.accessibilityPerformPress())
         XCTAssertEqual(Vault.shared.setting("option_meta"), before ? "0" : "1")
+        let drop = try control("appearance-ssh-drop-mode",in:page,as:NSPopUpButton.self)
+        drop.selectItem(at:1); drop.sendAction(drop.action,to:drop.target)
+        XCTAssertEqual(Vault.shared.setting("ssh_drop_mode"),"upload")
+        let auto = try control("appearance-ssh-drop-insert-paths",in:page,as:VSwitch.self)
+        let wasAutomatic = auto.isOn; XCTAssertTrue(auto.accessibilityPerformPress())
+        XCTAssertEqual(Vault.shared.setting("ssh_drop_insert_paths"),wasAutomatic ? "0" : "1")
         let exit = try control("appearance-session-exit-policy",in:page,as:NSPopUpButton.self)
         for (index,value) in ["ask","restore","clean"].enumerated() {
             exit.selectItem(at:index); exit.sendAction(exit.action,to:exit.target)
