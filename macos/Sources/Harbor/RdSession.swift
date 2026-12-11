@@ -72,6 +72,13 @@ final class RdSession {
         guard rd != nil else { return }
         utf8.withCString { hb_rd_clipboard(rd, $0) }
     }
+    func clipboardFiles(_ urls:[URL]) -> UInt64 {
+        guard let rd,!urls.isEmpty,urls.count<=64,urls.allSatisfy({ $0.isFileURL }) else { return 0 }
+        let strings=urls.map { strdup($0.path)! };defer { strings.forEach { free($0) } }
+        let pointers=strings.map { UnsafePointer($0) as UnsafePointer<CChar>? }
+        return pointers.withUnsafeBufferPointer { hb_rd_clipboard_files(rd,$0.baseAddress,$0.count) }
+    }
+    func cancelClipboardFiles(_ id:UInt64) { if let rd { hb_rd_clipboard_files_cancel(rd,id) } }
     func requestSize(_ w: Int, _ h: Int,desktopScale:Int = 100,deviceScale:Int = 100) {
         if rd != nil { hb_rd_request_scaled_size(rd,Int32(w),Int32(h),Int32(desktopScale),Int32(deviceScale)) }
     }

@@ -106,6 +106,19 @@ manufacture full-file progress; reporting may conservatively lag such reads.
 Read-only and send-direction revocation immediately gate requests, then revoke
 existing offers/locks in queue order; re-enabling does not revive old handles.
 The data channel does not choose Desktop, synthesize a remote paste or confirm a
-remote filesystem write. Native drag UI, actual Windows paste, reverse lazy
-Finder transfer, drive redirection and Helper remain separate implementation and
-end-to-end acceptance layers.
+remote filesystem write. Native canvas drops use the same source/strict file-URL
+gate in embedded, detached and fullscreen views, and mount a themed bottom pill
+on the shared desktop surface. Preparing, ready-for-Ctrl+V, provided bytes,
+cancelling, cancelled and failed are separate states. A 15-second preparation
+timeout cancels the offer; user cancellation waits for its receipt and ignores
+late ready/sent events. Session and operation identity reject stale receipts.
+Closing a completed pill hides it while retaining reusable clipboard contents;
+session detach/close invalidates the associated offer.
+
+Drag preparation neither changes the Mac clipboard nor focuses its controls.
+The unchanged old Mac text clipboard is suppressed after a file drop, so mouse
+movement does not overwrite the file offer. A new local copy (including identical
+text), or an explicit Send clipboard action, may replace it; received remote text
+does not bounce back. Actual Windows paste/default Desktop placement, directories,
+reverse lazy Finder transfer, drive redirection and Helper remain subsequent
+implementation and end-to-end acceptance layers.

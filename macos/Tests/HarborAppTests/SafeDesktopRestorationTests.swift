@@ -88,4 +88,21 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         XCTAssertEqual(desktop.sessionListDetail,L("已恢复 · 待认证")); XCTAssertFalse(desktop.running)
         XCTAssertTrue(app.win.firstResponder === input); XCTAssertNil(app.win.attachedSheet)
     }
+    func testOptInWindowsDropReceivesActualFileOfferAndCancellationReceipts() throws {
+        let environment=ProcessInfo.processInfo.environment
+        guard let address=environment["HARBOR_RDP_TEST_HOST"],let user=environment["HARBOR_RDP_TEST_USER"],
+              let password=environment["HARBOR_RDP_TEST_PASSWORD"],let pin=environment["HARBOR_RDP_TEST_PIN"] else { throw XCTSkip("Windows RDP fixture not configured") }
+        let id=try host(address:address,port:3389,user:user,password:password,pin:pin),desktop=try restore(id)
+        XCTAssertTrue(desktop.restoreWithoutInteraction());wait { desktop.running || desktop.restorationPending }
+        guard desktop.running else { return XCTFail("Windows fixture did not connect: "+desktop.devState) }
+        let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+" clipboard source.bin")
+        try Data(repeating:37,count:3*1024*1024).write(to:file);defer { try? FileManager.default.removeItem(at:file) }
+        XCTAssertTrue(desktop.dropDesktopFiles([file]))
+        wait { [.waiting,.providing,.provided,.failed].contains(desktop.rdpFiles.state) }
+        guard desktop.rdpFiles.state != .failed else { return XCTFail("The Windows fixture must support file clipboard streaming") }
+        XCTAssertNotNil(desktop.rdpFiles.id);XCTAssertNil(app.win.attachedSheet)
+        desktop.rdpFiles.cancel();wait { desktop.rdpFiles.state == .cancelled }
+        var settings=desktop.remoteSettings;settings.clipboard = .none;XCTAssertTrue(desktop.applyRemoteSettings(settings))
+        XCTAssertFalse(desktop.dropDesktopFiles([file]))
+    }
 }

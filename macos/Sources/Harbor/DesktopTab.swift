@@ -618,6 +618,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     private static let boTab = [1, 2, 5, 10, 30]
     private var connectionLog: ConnectionLog?
     private var lastRemoteClip = ""
+    private var textClipboardReplacesFiles=false
     private(set) var dead = false
 
     // 视图
@@ -625,6 +626,15 @@ final class DesktopTab: TermTab, ConnDelegate {
         context:{ [weak self] in self?.fileTransferContext() },unavailable:{ [weak self] in self?.showFileTransferUnavailable() },
         saveDirectory:{ [weak self] path in self?.saveFileDirectory(path) ?? false },
         restoreFocus:{ [weak self] in self?.canvas.window?.makeFirstResponder(self?.canvas) })
+    private(set) lazy var rdpFiles=RdpClipboardFiles(surface:{ [weak self] in self?.desktopView })
+    @discardableResult func dropDesktopFiles(_ urls:[URL]) -> Bool {
+        guard connected,!dead,!viewOnly else { return false }
+        if proto == "rdp" {
+            guard remoteSettings.clipboard.sends,let rd else { return false }
+            let accepted=rdpFiles.drop(urls,session:rd);if accepted { textClipboardReplacesFiles=true };return accepted
+        }
+        return fileTransfers.drop(urls)
+    }
     func fileTransferContext() -> DesktopFileTransferController.Context? {
         guard proto == "vnc",useTunnel,let viaId,let endpoint = ctl?.verifiedEndpointIdentity,!endpoint.isEmpty,
               let via = Vault.shared.get(viaId) else { return nil }
@@ -1024,11 +1034,14 @@ final class DesktopTab: TermTab, ConnDelegate {
             }
         case HB_RD_EV_CLIPBOARD:
             if remoteSettings.clipboard.receives, clipboardIsActive, let t = ev.text {
+                textClipboardReplacesFiles=false
                 lastRemoteClip = t.str
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.setString(t.str, forType: .string)
             }
+        case HB_RD_EV_FILE_CLIPBOARD:
+            if let rd { rdpFiles.receive(ev,from:rd) }
         case HB_RD_EV_CERT:
             if unattendedConnection { rd?.certReply(false); returnUnattendedToGate(authentication:true); return }
             showCert(Int(ev.code), ev.text.str, ev.text2.str)
@@ -1047,6 +1060,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
     }
     private func rdError(_ code: Int, _ text: String, _ detail: String) {
+        #if DEBUG
+        devLastRdError=code
+        #endif
         connected = false
         statusDot = Theme.dotErr
         let result: String
@@ -1212,6 +1228,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     /// 摘走 rd + tunnel session（含对话框应答），后台线程收尾。
     private func detachSession() {
         fileTransfers.invalidate()
+        rdpFiles.invalidate()
+        textClipboardReplacesFiles=false
         let r = rd
         rd = nil
         canvas?.detach()
@@ -1243,6 +1261,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         detachSession()
     }
     private func detachRemoteClient() {
+        rdpFiles.invalidate()
+        textClipboardReplacesFiles=false
         let client = rd; rd = nil; canvas?.detach()
         client?.onEvent = nil; client?.stopSource()
         // An ERROR can arrive inside drain(). Finish that main-queue callback
@@ -1276,8 +1296,10 @@ final class DesktopTab: TermTab, ConnDelegate {
         guard let rd, connected, !viewOnly, remoteSettings.clipboard.sends, clipboardIsActive else { return }
         /* linux is_active：仅活动 tab 上传本地剪贴板 */
         let pb = NSPasteboard.general
+        if proto == "rdp",!rdpFiles.permitsTextForwarding(changeCount:pb.changeCount) { return }
         guard let txt = pb.string(forType: .string),
-              txt != lastRemoteClip else { return }
+              textClipboardReplacesFiles || txt != lastRemoteClip else { return }
+        textClipboardReplacesFiles=false
         lastRemoteClip = txt
         rd.clipboard(txt)
     }
@@ -1586,8 +1608,11 @@ final class DesktopTab: TermTab, ConnDelegate {
             if VMenu.isOpen(in:window) { VMenu.close() } else { window.returnToTab() }; return true
         }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
-        canvas.onFilesHover = { [weak self] in self?.proto == "vnc" && self?.connected == true && self?.viewOnly == false }
-        canvas.onFilesDrop = { [weak self] urls in self?.fileTransfers.drop(urls) ?? false }
+        canvas.onFilesHover = { [weak self] in
+            guard let self,self.connected,!self.viewOnly else { return false }
+            return self.proto == "vnc" || self.remoteSettings.clipboard.sends
+        }
+        canvas.onFilesDrop = { [weak self] urls in self?.dropDesktopFiles(urls) ?? false }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }
         scroll.documentView = canvas
         dim = NSView()
@@ -1739,10 +1764,12 @@ final class DesktopTab: TermTab, ConnDelegate {
     // ---------- dev 钩子（DEBUG only；dev.sock `rd*` 命令） ----------
     #if DEBUG
     private var devFpsT: [Double] = []
+    private var devLastRdError=0
     /// `rd`：页面状态 JSON。
     var devState: String {
         let o: [String: Any] = [
             "proto": proto, "connected": connected,
+            "lastRdError": devLastRdError,
             "resolution": remoteSettings.resolution, "colorDepth": remoteSettings.colorDepth,
             "negotiatedColorDepth": negotiatedColorDepth ?? 0,
             "audioBytes": rd?.rd.map { hb_rd_audio_bytes($0) } ?? 0,
@@ -1821,6 +1848,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override var wakeReconnectable: Bool { false }
     override func kill() {
         fileTransfers.invalidate()
+        rdpFiles.invalidate()
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
         if let desktopView { OperationFeedback.dismiss(from: desktopView) }
@@ -1906,7 +1934,10 @@ extension DesktopTab {
             stage(5,L("正在重新连接以应用色深设置")," ")
             reconnectNow()
         } else { scheduleRemoteResize() }
-        if upload { lastRemoteClip = ""; maybeSendClipboard() }
+        if upload {
+            if proto == "rdp" { rdpFiles.permitExplicitTextForwarding();textClipboardReplacesFiles=true }
+            lastRemoteClip = "";maybeSendClipboard()
+        }
         return true
     }
     @discardableResult
