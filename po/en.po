@@ -10030,3 +10030,9 @@ msgstr "Choose a local folder for the remote files"
 
 msgid "%d 个远端文件未能接收"
 msgstr "%d remote file(s) could not be received"
+
+msgid "重新连接将创建新的 Shell；若之前使用 tmux，请手动执行 tmux attach。"
+msgstr "Reconnecting creates a new shell. If you previously used tmux, run tmux attach manually."
+
+msgid "已建立新的 SSH Shell。若之前使用 tmux，请手动执行 tmux attach；Harbor 不会自动附着。"
+msgstr "A new SSH shell is connected. If you previously used tmux, run tmux attach manually; Harbor will not attach automatically."

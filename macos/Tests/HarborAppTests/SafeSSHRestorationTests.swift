@@ -52,6 +52,10 @@ final class SafeSSHRestorationTests:AppControllerTestCase {
         let focused=try leaf(),background=try leaf(3)
         wait { focused.onboarding == nil && !focused.conn.verifiedEndpointIdentity.isEmpty }
         XCTAssertTrue(focused.session?.alive == true); XCTAssertFalse(focused.restorationPending)
+        func allViews(_ view:NSView)->[NSView] { [view]+view.subviews.flatMap(allViews) }
+        XCTAssertTrue(allViews(app.win.contentView!).compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("tmux attach") })
+        let terminal=try XCTUnwrap(focused.session?.vt),text=hb_vt_get_text(terminal,0,0,23,79,false)
+        defer { free(text) };XCTAssertFalse(text.str.contains("tmux attach"),"The recovery hint must never execute a remote attach command")
         XCTAssertFalse(focused.conn.allowStartupSnippet)
         XCTAssertNil(app.win.attachedSheet); XCTAssertTrue(background.restorationPending); XCTAssertNil(background.session)
         func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
