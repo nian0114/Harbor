@@ -15,6 +15,13 @@ typedef struct {
     const char *cwd;         /* NULL → $HOME */
     const char *const *env_extra; /* "K=V"，NULL 结尾，可为 NULL */
     int rows, cols;
+    /* Direct execution: absolute argv[0], NULL-terminated (max 256 entries).
+     * Bypasses login shell/command parsing. Mutually exclusive with command.
+     * Borrowed only until spawn returns. Failed cwd exits 126, exec exits 127. */
+    const char *const *argv;
+    /* Non-NULL replaces inherited environ (an empty array clears it).
+     * Terminal defaults and env_extra are then applied as usual. */
+    const char *const *environment;
 } hb_pty_opts;
 
 typedef struct hb_pty hb_pty;

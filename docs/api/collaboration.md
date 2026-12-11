@@ -38,6 +38,17 @@ in design metadata. Secrets resolve only at launch and must not enter prompts,
 board records or ordinary logs. Explicit model selection conflicts with an
 effective model environment variable instead of silently overriding it.
 
+Core `hb_pty_opts.argv` launches an absolute executable directly with a
+NULL-terminated argument vector (at most 256 entries), bypassing login-shell
+parsing. It cannot be combined with `command`. `environment`, when non-NULL,
+replaces inherited `environ`; terminal defaults and `env_extra` are applied
+afterward. An empty environment vector clears all inherited variables, allowing
+explicit profile removals to take effect. Arrays are borrowed until spawn returns.
+Direct launches exit 126 if the requested directory cannot be entered and 127
+if exec fails; they never fall back to a different directory or a shell. They
+are not classified as idle login shells by the session input observer. Existing
+zero-initialized shell callers retain their login-shell/environment behavior.
+
 ## Deterministic execution rules
 
 `CollaborationEngine` consumes the same graph and verified availability supplied
