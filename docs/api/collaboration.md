@@ -61,7 +61,10 @@ zero-initialized shell callers retain their login-shell/environment behavior.
 by the host. Tickets bind a work, round, member and exact process identity.
 Revoked, replaced and previous-round tickets cannot submit completion. One
 member holds at most one work ticket at a time; concurrency is a maximum, and
-on-demand review members never replace designated primary reviewers.
+on-demand review members never replace designated primary reviewers. Primary and
+on-demand capacity are counted separately: active primary tickets cannot consume
+invitation slots, and assistance cannot consume the primary concurrency limit.
+Global one-ticket-per-member exclusivity applies across both duties.
 
 Review collects every primary result, in batches if necessary. All pass accepts;
 all fail returns to the referenced/configured responsible work without asking a

@@ -372,3 +372,6 @@ FR-24补充进程级验收：隔离签名App/Vault，真实最新Harbor窗口与
 声明只在当前工作区内存有效；发现原进程/Session/绑定/工具变更、前台消失或成员删除即撤销，工作区关闭清空；改回原配置不复活。单独的未知helper出现不替换原实例，已识别CLI子进程出现则按原唯一候选策略选真实子进程。撤销清理能力文件/契约，旧凭据不能hello；界面按钮按当前声明状态刷新，不重建正在编辑的字段。
 
 真实Node通过原生确认→实际Harbor helper hello已验证，仍保持agentVerified=false、input=unknown、canReceive=false；原PTY/会话未重启，VT无注入内容。7项原生入口/运行通道回归通过；之后4项最新运行通道复测通过，3项声明模型覆盖绑定/工具、同PID新birth、新Session/可执行文件、Shell/SSH/歧义和已识别子进程边界。i18n为1958条Swift/1090条C。日志：manual-process-native.log、manual-process-native-final.log、manual-process-model.log。官方输入态适配、自动初始化与PTY派发仍继续实施。
+
+
+FR-23按需邀请并发修复：claim按当前候选职责统计活动票据，不再用工作内全部票据扣减容量。原先两个检查者运行时，人工邀请的三名按需成员会被错误削减到一人，暂停成员恢复后也无法补齐。新增4检查/3按需的回归，覆盖日常两人检查保持、两位可用按需立即参与、第三位暂停恢复补入、不重复发票据及按需完成后检查仍按两人上限接续；修前5条断言失败，修后通过，并保留全局一人一票据。日志：review-invite-before.log、owner-actions-model.log。该修复验证共享引擎规则，不声称已有真实CLI自动派发。

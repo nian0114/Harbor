@@ -199,7 +199,8 @@ public struct CollaborationEngine: Codable, Equatable {
             let finished = Set((assisting ? run.verdicts : run.results).filter { $0.verdict != .blocked }.map(\.memberID))
             let active = Set(run.tickets.map(\.memberID))
             let limit = assisting ? candidates.count : work.concurrency
-            var capacity = max(0,limit-run.tickets.count)
+            let candidateIDs=Set(candidates.map(\.memberID))
+            var capacity = max(0,limit-run.tickets.filter { candidateIDs.contains($0.memberID) }.count)
             if !assisting,candidates.allSatisfy({ run.failures[$0.memberID,default:0] >= work.retryLimit }) {
                 run.phase = .human; run.humanReason = .allFailed; runs[id] = run; continue
             }
