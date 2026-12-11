@@ -1,0 +1,110 @@
+import AppKit
+import CHarbor
+import HarborKit
+import HarborFrameTestSupport
+import Metal
+import XCTest
+@testable import Harbor
+
+final class RemoteAppRenderingTests: XCTestCase {
+    private enum FixtureError: Error { case invalidState }
+    private func state(_ changes: [String: Any] = [:], id: UInt32 = 10) throws -> RemoteAppWindowState {
+        var json: [String: Any] = ["id":10,"owner":0,"style":0,"extended_style":0,"show":5,"title":"Editor",
+            "x":2,"y":1,"width":4,"height":3,"client_x":2,"client_y":1,"client_width":4,"client_height":3,
+            "client_delta_x":0,"client_delta_y":0,"visible_x":2,"visible_y":1,
+            "rects_known":false,"visibility_known":true,"rects":[],"visibility":[[0,0,4,3]]]
+        json.merge(changes) { _, new in new }
+        guard let value = RemoteAppWindowState.decode(try JSONSerialization.data(withJSONObject:json),id:id) else { throw FixtureError.invalidState }
+        return value
+    }
+    func testVisibilityUsesItsOwnOriginAndClipsShapeAndFramebuffer() throws {
+        let s = try state(["client_x":4,"client_y":4,"client_delta_x":2,"client_delta_y":3,
+                           "visible_x":3,"visible_y":2,"rects_known":true,"rects":[[0,0,3,2]]])
+        XCTAssertEqual(s.paintRegions(framebuffer:CGSize(width:8,height:6)),[CGRect(x:1,y:1,width:2,height:1)])
+        let negative = try state(["x":-1,"y":-1,"client_x":-1,"client_y":-1,"visible_x":-1,"visible_y":-1])
+        XCTAssertEqual(negative.paintRegions(framebuffer:CGSize(width:2,height:2)),[CGRect(x:1,y:1,width:2,height:2)])
+    }
+    func testUnknownEmptyAndHiddenRegionsNeverExposeDesktopPixels() throws {
+        for changes: [String: Any] in [["visibility_known":false], ["visibility":[]], ["rects_known":true], ["show":0], ["show":2]] {
+            XCTAssertTrue(try state(changes).paintRegions(framebuffer:CGSize(width:8,height:6)).isEmpty)
+        }
+        XCTAssertNil(RemoteAppWindowState.decode(Data("{}".utf8),id:10))
+        XCTAssertThrowsError(try state(["visibility":[[4,0,1,3]]]))
+        XCTAssertThrowsError(try state(["title":"bad\nname"]))
+        XCTAssertThrowsError(try state(id:11))
+        XCTAssertThrowsError(try state(["width":32769]))
+    }
+    private func session() -> RdSession {
+        var opts = hb_rd_opts(); opts.proto = HB_RD_VNC; opts.port = 1
+        return "127.0.0.1".withCString { opts.host = $0; return RdSession(opts:&opts) }
+    }
+    private func publish(_ s: RdSession, pixels: [UInt8], width: Int, height: Int, rect: CGRect? = nil) {
+        let d = rect ?? CGRect(x:0,y:0,width:width,height:height)
+        XCTAssertTrue(pixels.withUnsafeBufferPointer {
+            hb_test_rd_update(s.rd,$0.baseAddress,Int32(width),Int32(height),Int32(d.minX),Int32(d.minY),Int32(d.width),Int32(d.height))
+        })
+    }
+    private func rgba(_ image: CGImage) throws -> [UInt8] {
+        var result = [UInt8](repeating:0,count:image.width*image.height*4)
+        try result.withUnsafeMutableBytes { bytes in
+            let ctx = try XCTUnwrap(CGContext(data:bytes.baseAddress,width:image.width,height:image.height,bitsPerComponent:8,bytesPerRow:image.width*4,
+                                              space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(image,in:CGRect(x:0,y:0,width:image.width,height:image.height))
+        }
+        return result
+    }
+    func testSharedAtlasUploadsOnceAndTwoWindowsCropWithoutNeighborBleed() throws {
+        let s = session(); defer { s.free_() }
+        guard let source = RemoteAppFramebuffer(session:s) else { throw XCTSkip("Metal unavailable") }
+        let second = try XCTUnwrap(TerminalMetalRenderer())
+        // BGRX: red / green / blue / white, with X=0 in every pixel.
+        var pixels: [UInt8] = [0,0,255,0, 0,255,0,0, 255,0,0,0, 255,255,255,0]
+        publish(s,pixels:pixels,width:4,height:1)
+        for _ in 0..<32 { source.damage(nil) }
+        XCTAssertEqual(source.uploads,0)
+        let atlas = try XCTUnwrap(source.prepare())
+        XCTAssertTrue(source.prepare() === atlas); XCTAssertEqual(source.uploads,1); XCTAssertEqual(source.copiedBytes,16)
+        let size = CGSize(width:12,height:8), rect = CGRect(origin:.zero,size:size)
+        let first = try rgba(XCTUnwrap(source.renderer.image([.imageRegion(atlas,rect,source:CGRect(x:1,y:0,width:1,height:1))],background:Theme.RGBA(0,0),size:size)))
+        XCTAssertEqual(first,Array(repeating:[UInt8](arrayLiteral:0,255,0,255),count:96).flatMap { $0 })
+        let blue = try rgba(XCTUnwrap(second.image([.imageRegion(atlas,rect,source:CGRect(x:2,y:0,width:1,height:1))],background:Theme.RGBA(0,0),size:size)))
+        XCTAssertEqual(blue,Array(repeating:[UInt8](arrayLiteral:0,0,255,255),count:96).flatMap { $0 })
+        pixels[4] = 42; pixels[5] = 84; pixels[6] = 126
+        let dirty = CGRect(x:1,y:0,width:1,height:1)
+        publish(s,pixels:pixels,width:4,height:1,rect:dirty); source.damage(dirty)
+        XCTAssertTrue(source.prepare() === atlas)
+        let updated = try rgba(XCTUnwrap(second.image([.imageRegion(atlas,rect,source:dirty)],background:Theme.RGBA(0,0),size:size)))
+        XCTAssertEqual(Array(updated.prefix(4)),[126,84,42,255]); XCTAssertEqual(source.copiedBytes,20)
+        XCTAssertEqual(Array(first.prefix(4)),[0,255,0,255])
+        source.detach(); XCTAssertNil(source.prepare())
+    }
+    func testResizeCreatesANewAtlasAndFirstCopyIsAlwaysFull() throws {
+        let s = session(); defer { s.free_() }
+        guard let source = RemoteAppFramebuffer(session:s) else { throw XCTSkip("Metal unavailable") }
+        publish(s,pixels:Array(repeating:64,count:16),width:2,height:2)
+        let first = try XCTUnwrap(source.prepare())
+        _ = source.renderer.image([.image(first,CGRect(x:0,y:0,width:2,height:2))],background:Theme.RGBA(0),size:CGSize(width:2,height:2))
+        publish(s,pixels:Array(repeating:128,count:32),width:4,height:2,rect:CGRect(x:1,y:0,width:1,height:1))
+        source.damage(CGRect(x:1,y:0,width:1,height:1))
+        let next = try XCTUnwrap(source.prepare()); XCTAssertFalse(first === next)
+        let image = try rgba(XCTUnwrap(source.renderer.image([.image(next,CGRect(x:0,y:0,width:4,height:2))],background:Theme.RGBA(0),size:CGSize(width:4,height:2))))
+        XCTAssertEqual(Array(image.prefix(4)),[0,0,0,255]); XCTAssertEqual(Array(image[4..<8]),[128,128,128,255])
+        XCTAssertEqual(source.copiedBytes,48)
+    }
+    func testWindowInputUsesAbsoluteFramebufferPixelsAndRejectsMaskedAreas() throws {
+        _ = NSApplication.shared
+        let s = session(); defer { s.free_() }
+        guard let source = RemoteAppFramebuffer(session:s) else { throw XCTSkip("Metal unavailable") }
+        publish(s,pixels:Array(repeating:0,count:8*6*4),width:8,height:6)
+        _ = try XCTUnwrap(source.prepare())
+        let snapshot = try state(["rects_known":true,"rects":[[1,1,4,3]]])
+        let canvas = try XCTUnwrap(RemoteAppCanvasView(source:source,state:snapshot))
+        canvas.setFrameSize(CGSize(width:80,height:60))
+        XCTAssertNil(canvas.fbPoint(CGPoint(x:0,y:0)))
+        let point = try XCTUnwrap(canvas.fbPoint(CGPoint(x:40,y:30)))
+        XCTAssertEqual(point.0,4); XCTAssertEqual(point.1,2)
+        XCTAssertNil(canvas.fbPoint(CGPoint(x:80,y:30)))
+        canvas.state = try state(["visibility":[]])
+        XCTAssertNil(canvas.fbPoint(CGPoint(x:40,y:30)))
+    }
+}
