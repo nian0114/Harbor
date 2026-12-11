@@ -496,6 +496,23 @@ final class DesktopTab: TermTab, ConnDelegate {
     private weak var embeddedOwner: MainWindow?
     private var embeddedIndex = 2
     private(set) var independentWindow = false
+    private var restoredPresentation: SessionLayout.DesktopMode?
+    func restorePresentation(_ mode:SessionLayout.DesktopMode) { restoredPresentation = mode }
+    func activateRestoredPresentationIfReady() {
+        guard let mode = restoredPresentation,let owner = view.window as? MainWindow,
+              !view.isHiddenOrHasHiddenAncestor else { return }
+        switch mode {
+        case .embedded: restoredPresentation = nil
+        case .window:
+            restoredPresentation = nil
+            if owner.permitsRemoteImmersion { independentWindow = true; refreshRemoteControls() }
+            else { moveToIndependentWindow() }
+        case .fullscreen:
+            guard connected else { return }
+            restoredPresentation = nil; moveToPopout()
+        }
+        notifyMetadataChanged()
+    }
     func prepareWindowTransfer(from source:MainWindow,to target:MainWindow,index:Int) {
         if target.permitsRemoteImmersion {
             if !independentWindow { embeddedOwner = source; embeddedIndex = index }
@@ -860,6 +877,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                 guard let self, self.onboarding === page, !self.dead, self.connected else { return }
                 self.stageView?.isHidden = true; self.desktopView?.isHidden = false
                 self.view.window?.makeFirstResponder(self.canvas)
+                self.activateRestoredPresentationIfReady()
             }
             refreshCapabilities()
             canvas?.sess = rd
@@ -1046,7 +1064,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     func layoutForRestoration() -> SessionLayout.Tab? {
         guard !hostId.isEmpty else { return nil }
-        let mode:SessionLayout.DesktopMode = popoutWindow != nil ? .fullscreen : independentWindow ? .window : .embedded
+        let mode:SessionLayout.DesktopMode = restoredPresentation ?? (popoutWindow != nil ? .fullscreen : independentWindow ? .window : .embedded)
         return .init(id:id,kind:proto == "rdp" ? .rdp : .vnc,title:generatedTitleForSnapshot,customTitle:customTitle,hostID:hostId,
             remote:.init(settings:remoteSettings,mode:mode,passthrough:passthrough))
     }
@@ -1604,6 +1622,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     /// 布局定稿后开始一轮连接（对齐 SSHTab.startSession 时机）。
     override func startSession() {
         guard !dead else { return }
+        activateRestoredPresentationIfReady()
         onboarding?.animateEntrance(); onboarding?.focusInitial()
         if onboarding?.phase == .connecting { onboarding?.beginConnection() }
     }

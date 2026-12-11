@@ -38,6 +38,7 @@ enum SessionRestoration {
             let desktop = DesktopTab(hostId:id,title:saved.title)
             if let remote = saved.remote {
                 _ = desktop.applyRemoteSettings(remote.settings)
+                desktop.restorePresentation(remote.mode)
                 if remote.passthrough { desktop.performRemoteCommand("pass") }
             }
             desktop.deferSessionStart(); result = desktop
