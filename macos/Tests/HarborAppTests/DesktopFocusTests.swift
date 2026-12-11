@@ -3,6 +3,40 @@ import XCTest
 @testable import Harbor
 
 final class DesktopFocusTests: XCTestCase {
+    func testDisablingPassthroughReleasesTheRemoteCommandAndLetterKeys() throws {
+        let (window,_,canvas) = fixture(); defer { window.close() }
+        window.makeFirstResponder(canvas); canvas.passthrough = true
+        var down: [UInt32] = [], up: [UInt32] = []
+        canvas.onInput = { if case let .key(symbol,_,pressed) = $0 { if pressed { down.append(symbol) } else { up.append(symbol) } } }
+        let command = try XCTUnwrap(NSEvent.keyEvent(with:.flagsChanged,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:window.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:0x37))
+        canvas.flagsChanged(with:command)
+        let key = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:window.windowNumber,context:nil,characters:"t",charactersIgnoringModifiers:"t",isARepeat:false,keyCode:17))
+        XCTAssertTrue(window.performKeyEquivalent(with:key))
+        XCTAssertEqual(down.count,2)
+        canvas.passthrough = false
+        XCTAssertEqual(Set(up),Set(down),"Turning off passthrough cannot leave Super or a letter held remotely")
+    }
+    func testPassthroughConsumesWindowShortcutsOnlyWhileTheCanvasOwnsFocus() throws {
+        let (window,input,canvas) = fixture(); defer { window.close() }
+        var keys: [(UInt32,Bool)] = []
+        canvas.onInput = { if case let .key(symbol,_,down) = $0 { keys.append((symbol,down)) } }
+        let event = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:window.windowNumber,context:nil,characters:"t",charactersIgnoringModifiers:"t",isARepeat:false,keyCode:17))
+        XCTAssertTrue(window.makeFirstResponder(canvas))
+        canvas.passthrough = true
+        XCTAssertTrue(window.performKeyEquivalent(with:event),"Consume Cmd-T before Harbor opens a new tab")
+        XCTAssertEqual(keys.map { $0.0 },[116]); XCTAssertEqual(keys.map { $0.1 },[true])
+        let up = try XCTUnwrap(NSEvent.keyEvent(with:.keyUp,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:window.windowNumber,context:nil,characters:"t",charactersIgnoringModifiers:"t",isARepeat:false,keyCode:17))
+        canvas.keyUp(with:up)
+        XCTAssertEqual(keys.map { $0.1 },[true,false])
+        window.makeFirstResponder(input)
+        XCTAssertFalse(canvas.performKeyEquivalent(with:event),"A host field must retain its own shortcuts")
+        window.makeFirstResponder(canvas); canvas.passthrough = false
+        XCTAssertFalse(canvas.performKeyEquivalent(with:event))
+    }
     private func fixture() -> (NSWindow, NSTextField, RdCanvasView) {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300),
