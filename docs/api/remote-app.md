@@ -157,6 +157,14 @@ remove capture. Server geometry remains separate from the preview. AppKit's
 quantized programmatic frames do not echo back as new MOVE input. Finishing
 clears the canvas button mask without jumping the pointer to `(0,0)`.
 
+Focus/modal input release uses the session's last queued pointer position and
+held low-three button bits. Hover and wheel-only input do not synthesize a
+release movement. Accepted mouse completions update that position; keyboard
+or rejected completions do not. Pending button releases are retained until a
+normal pointer update or explicit release, since a queued finish can still be
+revoked before dispatch. Clearing a canvas during peer cancellation does not
+erase the session's pending release state.
+
 ## Validation boundary
 
 The macOS legacy-GDI renderer now has a session-owned Metal atlas. Dirty pixels

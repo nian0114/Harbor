@@ -20,7 +20,7 @@ let package = Package(
         .executableTarget(name: "IconGen",
                           path: "Sources/IconGen"),
         .target(name: "HarborFrameTestSupport", dependencies:["CHarbor"],
-                path:"Tests/HarborFrameTestSupport"),
+                path:"Tests/HarborFrameTestSupport",cSettings:[.headerSearchPath("private")]),
         .target(name:"HarborNetworkTestSupport",path:"Tests/HarborNetworkTestSupport"),
         .testTarget(name: "HarborTests",
                     dependencies: ["HarborKit", "CHarbor", "HarborNetworkTestSupport"],

@@ -147,8 +147,8 @@ final class RemoteAppWindowTests: XCTestCase {
         var plainMoves = 0, completions: [(UInt64,CGRect,CGPoint)] = [], pointers: [UInt32] = []
         windows.onControl = { _,_,c in if case .move = c { plainMoves += 1 };return true }
         windows.onInput = { if case .pointer(_,_,let mask) = $0 { pointers.append(mask) } }
-        windows.onMoveFinish = { id,gen,interaction,rect,point in
-            XCTAssertEqual(id,10); XCTAssertEqual(gen,1); completions.append((interaction,rect,point)); return true
+        windows.onMoveFinish = { id,gen,interaction,rect,point,pointerDriven in
+            XCTAssertTrue(pointerDriven); XCTAssertEqual(id,10); XCTAssertEqual(gen,1); completions.append((interaction,rect,point)); return true
         }
         entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:CGPoint(x:27,y:48)))
         try drag(windows); let tracker = try XCTUnwrap(windows.localMove)
@@ -166,7 +166,7 @@ final class RemoteAppWindowTests: XCTestCase {
     }
     func testRemoteDragRevocationAndPeerCancelRejectOldTrackersAndRestoreLatestPeerGeometry() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
-        try window(windows); var finishes = 0; windows.onMoveFinish = { _,_,_,_,_ in finishes += 1; return true }
+        try window(windows); var finishes = 0; windows.onMoveFinish = { _,_,_,_,_,_ in finishes += 1; return true }
         try drag(windows); let old = try XCTUnwrap(windows.localMove)
         windows.viewOnly = true; XCTAssertNil(windows.localMove); old.finish(cancel:false); XCTAssertEqual(finishes,0)
         windows.viewOnly = false; try drag(windows); XCTAssertNil(windows.localMove)
@@ -185,8 +185,8 @@ final class RemoteAppWindowTests: XCTestCase {
     }
     func testKeyboardLocalMoveConsumesArrowsAndEscapeAndLateStartCannotMoveAnInactiveWindow() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
-        try window(windows); let entry = try XCTUnwrap(windows.entries[10]); var frames: [CGRect] = []
-        windows.onMoveFinish = { _,_,_,rect,_ in frames.append(rect); return true }
+        try window(windows); let entry = try XCTUnwrap(windows.entries[10]); var frames: [CGRect] = [], pointerFinishes: [Bool] = []
+        windows.onMoveFinish = { _,_,_,rect,_,pointerDriven in pointerFinishes.append(pointerDriven); frames.append(rect); return true }
         try drag(windows,type:10); let tracker = try XCTUnwrap(windows.localMove)
         func key(_ code: UInt16) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:entry.window.windowNumber,
@@ -199,11 +199,12 @@ final class RemoteAppWindowTests: XCTestCase {
         try drag(windows,interaction:2); let late = try XCTUnwrap(windows.localMove)
         XCTAssertFalse(entry.window.isKeyWindow); late.start(observe:true)
         XCTAssertNil(windows.localMove); XCTAssertEqual(frames.last,CGRect(x:20,y:40,width:400,height:200))
+        XCTAssertEqual(pointerFinishes,[false,true])
     }
     func testPeerCancelAfterQueuedFinishRestoresGeometryAndKeyboardReleasesStillPassDuringTracking() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows); let entry = try XCTUnwrap(windows.entries[10]); var releases = 0
-        windows.onMoveFinish = { _,_,_,_,_ in true }
+        windows.onMoveFinish = { _,_,_,_,_,_ in true }
         windows.onInput = { if case .key(_,_,false) = $0 { releases += 1 } }
         try drag(windows,type:10); let tracker = try XCTUnwrap(windows.localMove)
         entry.canvas.onInput?(.key(keysym:109,kc:58,down:false)); XCTAssertEqual(releases,1)
@@ -328,7 +329,7 @@ final class RemoteAppWindowTests: XCTestCase {
         try window(windows); try window(windows,id:20,generation:2,changes:["owner":10,"owner_generation":"1"])
         let owner = try XCTUnwrap(windows.entries[10]); var downs = 0, ups = 0, finishes = 0
         windows.onInput = { if case .key(_,_,let down) = $0 { if down { downs += 1 } else { ups += 1 } } }
-        windows.onMoveFinish = { _,_,_,_,_ in finishes += 1;return true }
+        windows.onMoveFinish = { _,_,_,_,_,_ in finishes += 1;return true }
         let down = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:owner.window.windowNumber,
             context:nil,characters:"a",charactersIgnoringModifiers:"a",isARepeat:false,keyCode:0))
         owner.canvas.keyDown(with:down); XCTAssertEqual(downs,1)
