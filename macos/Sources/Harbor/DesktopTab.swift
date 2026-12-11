@@ -627,6 +627,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         saveDirectory:{ [weak self] path in self?.saveFileDirectory(path) ?? false },
         restoreFocus:{ [weak self] in self?.canvas.window?.makeFirstResponder(self?.canvas) })
     private(set) lazy var rdpFiles=RdpClipboardFiles(surface:{ [weak self] in self?.desktopView })
+    private(set) lazy var rdpRemoteFiles=RdpRemoteFiles(progress:rdpFiles,notice:{ [weak self] text in
+        if let surface=self?.desktopView { terminalInputFeedback(text,in:surface) }
+    })
     @discardableResult func dropDesktopFiles(_ urls:[URL]) -> Bool {
         guard connected,!dead,!viewOnly else { return false }
         if proto == "rdp" {
@@ -1042,6 +1045,14 @@ final class DesktopTab: TermTab, ConnDelegate {
             }
         case HB_RD_EV_FILE_CLIPBOARD:
             if let rd { rdpFiles.receive(ev,from:rd) }
+        case HB_RD_EV_REMOTE_FILES,HB_RD_EV_FILE_RECEIVE:
+            if let rd {
+                rdpFiles.receive(ev,from:rd)
+                rdpRemoteFiles.receive(ev,from:rd,publish:remoteSettings.clipboard.receives && clipboardIsActive)
+                if ev.type==HB_RD_EV_REMOTE_FILES,ev.code==Int32(HB_RD_REMOTE_FILES_AVAILABLE.rawValue),clipboardIsActive {
+                    textClipboardReplacesFiles=true
+                }
+            }
         case HB_RD_EV_CERT:
             if unattendedConnection { rd?.certReply(false); returnUnattendedToGate(authentication:true); return }
             showCert(Int(ev.code), ev.text.str, ev.text2.str)
@@ -1228,6 +1239,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     /// 摘走 rd + tunnel session（含对话框应答），后台线程收尾。
     private func detachSession() {
         fileTransfers.invalidate()
+        rdpRemoteFiles.invalidate()
         rdpFiles.invalidate()
         textClipboardReplacesFiles=false
         let r = rd
@@ -1261,6 +1273,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         detachSession()
     }
     private func detachRemoteClient() {
+        rdpRemoteFiles.invalidate()
         rdpFiles.invalidate()
         textClipboardReplacesFiles=false
         let client = rd; rd = nil; canvas?.detach()
@@ -1848,6 +1861,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override var wakeReconnectable: Bool { false }
     override func kill() {
         fileTransfers.invalidate()
+        rdpRemoteFiles.invalidate()
         rdpFiles.invalidate()
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
@@ -1929,6 +1943,7 @@ extension DesktopTab {
         remoteSettings = settings; settingsLoaded = true
         if metadataChanged { SessionLayoutEvents.changed() }
         rd?.setClipboard(settings.clipboard); rd?.setAudio(settings.audio && proto == "rdp")
+        if !settings.clipboard.receives { rdpRemoteFiles.invalidate() }
         refreshRemoteControls()
         if reconnect {
             stage(5,L("正在重新连接以应用色深设置")," ")
@@ -2129,6 +2144,9 @@ extension DesktopTab {
             var entries: [VMenuEntry] = []
             if proto == "rdp" {
                 entries.append(VMenuEntry(L("声音转发"),icon:"volume",checked:remoteSettings.audio,validate:valid) { [weak self] in self?.toggleRemoteAudio() })
+                entries.append(VMenuEntry(L("接收远端剪贴板文件…"),enabled:rdpRemoteFiles.available && remoteSettings.clipboard.receives,icon:"folder",validate:valid) { [weak self] in
+                    guard let self else { return };self.rdpRemoteFiles.receiveAll(in:self.canvas.window)
+                })
                 entries.append(.separator)
             } else {
                 entries.append(VMenuEntry(L("剪贴板仅支持纯文本"),header:true))

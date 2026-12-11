@@ -77,4 +77,25 @@ final class RdpClipboardFilesTests:AppControllerTestCase {
             }
         }
     }
+    func testReceiveCancelCanFinishAnAlreadyPublishedFileWithoutWaitingForAnotherReceipt() throws {
+        controller.showReceive(id:90,name:"received.bin",total:4,session:session,cancel:{ [weak self] id,_ in self?.cancelled.append(id) })
+        controller.cancel();XCTAssertEqual(controller.state,.cancelling);XCTAssertEqual(cancelled,[90])
+        var event=hb_rd_event();event.type=HB_RD_EV_FILE_RECEIVE;event.id=90;event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue);event.done=4;event.total=4
+        controller.receive(event,from:other);XCTAssertEqual(controller.state,.cancelling)
+        controller.receive(event,from:session);pump();XCTAssertEqual(controller.state,.provided)
+        let status=try XCTUnwrap(all(surface).first { $0.accessibilityIdentifier()=="rdp-files-status" } as? NSTextField)
+        XCTAssertEqual(status.stringValue,L("文件已接收到本地"))
+        let old=Theme.appThemeID,mode=Theme.mode;defer { Theme.appThemeID=old;Theme.mode=mode;Theme.reapply() }
+        host.setContentSize(.init(width:300,height:260))
+        for skin in AppTheme.all {
+            Theme.appThemeID=skin.id;Theme.mode=skin.isDark ? .dark : .light;Theme.reapply()
+            controller.showReceive(id:91,name:"received.bin",total:4096,session:session,cancel:{ _,_ in })
+            var failure=hb_rd_event();failure.type=HB_RD_EV_FILE_RECEIVE;failure.id=91;failure.code=Int32(HB_RD_RECEIVE_FAILED.rawValue)
+            "storage".withCString { failure.text=UnsafeMutablePointer(mutating:$0);controller.receive(failure,from:session) };pump()
+            let label=try XCTUnwrap(all(surface).first { $0.accessibilityIdentifier()=="rdp-files-status" } as? NSTextField)
+            let button=try XCTUnwrap(all(surface).first { $0.accessibilityIdentifier()=="rdp-files-cancel" } as? NSButton)
+            XCTAssertGreaterThan(label.frame.height,20);XCTAssertLessThanOrEqual(label.frame.maxX,button.frame.minX)
+            XCTAssertLessThanOrEqual(button.convert(button.bounds,to:surface).maxX,surface.bounds.maxX-10)
+        }
+    }
 }

@@ -79,6 +79,11 @@ final class RdSession {
         return pointers.withUnsafeBufferPointer { hb_rd_clipboard_files(rd,$0.baseAddress,$0.count) }
     }
     func cancelClipboardFiles(_ id:UInt64) { if let rd { hb_rd_clipboard_files_cancel(rd,id) } }
+    func receiveFile(selection:UInt64,index:UInt32,to url:URL) -> UInt64 {
+        guard let rd,url.isFileURL else { return 0 }
+        return url.path.withCString { hb_rd_receive_file(rd,selection,index,$0) }
+    }
+    func cancelReceiveFile(_ id:UInt64) { if let rd { hb_rd_receive_file_cancel(rd,id) } }
     func requestSize(_ w: Int, _ h: Int,desktopScale:Int = 100,deviceScale:Int = 100) {
         if rd != nil { hb_rd_request_scaled_size(rd,Int32(w),Int32(h),Int32(desktopScale),Int32(deviceScale)) }
     }
