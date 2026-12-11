@@ -95,6 +95,19 @@ int main(void)
     CHECK_EQ_INT(symlink(second,link),0);CHECK_EQ_INT(mkfifo(fifo,0600),0);if(access(duplicate,F_OK))file_at(duplicate,"");
     for(size_t i=0;i<3;i++){const char *one[]={ (const char *[]){link,fifo,root}[i] };CHECK(hb__rd_file_offer_new(one,1)==NULL);}
     const char *collision[]={second,duplicate};CHECK(hb__rd_file_offer_new(collision,2)==NULL);CHECK_EQ_INT(open_count(),before);
+    /* Windows case comparison must also cover non-ASCII basenames. Separate
+     * source directories keep this test valid on case-insensitive Mac volumes. */
+    char left[PATH_MAX],right[PATH_MAX],left_file[PATH_MAX],right_file[PATH_MAX];
+    snprintf(left,sizeof left,"%s/source-left",root);snprintf(right,sizeof right,"%s/source-right",root);
+    CHECK_EQ_INT(mkdir(left,0700),0);CHECK_EQ_INT(mkdir(right,0700),0);
+    const char *pairs[][2]={{"\xc3\x84.txt","\xc3\xa4.TXT"},{"\xce\xa3.txt","\xcf\x83.txt"},{"\xd0\x91.txt","\xd0\xb1.txt"}};
+    for(size_t i=0;i<sizeof pairs/sizeof pairs[0];i++){
+        snprintf(left_file,sizeof left_file,"%s/%s",left,pairs[i][0]);snprintf(right_file,sizeof right_file,"%s/%s",right,pairs[i][1]);
+        file_at(left_file,"");file_at(right_file,"");const char *sources[]={left_file,right_file};
+        offer=hb__rd_file_offer_new(sources,2);CHECK(offer==NULL);hb__rd_file_offer_free(offer);
+        unlink(left_file);unlink(right_file);CHECK_EQ_INT(open_count(),before);
+    }
+    CHECK_EQ_INT(rmdir(left),0);CHECK_EQ_INT(rmdir(right),0);
     unlink(first);unlink(second);unlink(sparse);unlink(link);unlink(fifo);unlink(duplicate);CHECK_EQ_INT(rmdir(root),0);
     printf("rd_file_offer: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

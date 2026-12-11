@@ -83,6 +83,11 @@ least 2 GiB require the peer's huge-file capability. Source metadata is checked 
 and after reads; detected source changes revoke that offer. Initial validation
 failure preserves the previous selection.
 
+Duplicate outbound and inbound names use WinPR's Unicode UTF-16 uppercase
+mapping, independent of the Mac/Linux C locale. Non-ASCII case aliases such as
+`Ä.txt` and `ä.txt` are rejected together, as are ASCII case aliases; failed
+conversion/allocation is conservatively treated as not distinct.
+
 File streaming, long names, path-free descriptors, clipboard locks and huge-file
 support are negotiated. At most four peer clipboard locks retain previous
 offers while a new selection or text is advertised; releasing a lock frees its

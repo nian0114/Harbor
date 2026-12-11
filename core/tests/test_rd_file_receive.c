@@ -52,6 +52,11 @@ int main(void)
     d=entry("broken.txt",1);d.cFileName[0]=0xdc00;CHECK(parse(&d,1,true)==NULL);
     d=entry("broken.txt",1);for(int i=0;i<260;i++)d.cFileName[i]='a';CHECK(parse(&d,1,true)==NULL);
     FILEDESCRIPTORW duplicate[]={entry("empty.txt",0),entry("EMPTY.TXT",2)};CHECK(parse(duplicate,2,true)==NULL);
+    const char *pairs[][2]={{"\xc3\x84.txt","\xc3\xa4.TXT"},{"\xce\xa3.txt","\xcf\x83.txt"},{"\xd0\x91.txt","\xd0\xb1.txt"}};
+    for(size_t i=0;i<sizeof pairs/sizeof pairs[0];i++){
+        FILEDESCRIPTORW folded[]={entry(pairs[i][0],0),entry(pairs[i][1],0)};
+        files=parse(folded,2,true);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    }
 
     char root[]="/tmp/hb-rdp-receive-XXXXXX";CHECK(mkdtemp(root)!=NULL);
     char target[PATH_MAX],empty[PATH_MAX],alias[PATH_MAX],moved[PATH_MAX];
