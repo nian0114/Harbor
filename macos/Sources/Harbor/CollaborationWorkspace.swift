@@ -48,6 +48,7 @@ final class CollaborationWorkspace:NSObject {
     private var runtimeFailure=false,closed=false
     private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
     private var processDeclarationButton:HBtn?
+    private var runControls:CollaborationRunControls?,memberPauseButton:HBtn?,memberAvailability:NSTextField?
     private(set) var editor:CollaborationEditor
     init(owner:WsTab,directory:URL? = nil,helperExecutable:URL? = nil) throws {
         self.owner=owner
@@ -199,7 +200,7 @@ final class CollaborationWorkspace:NSObject {
         }
     }
     private func clearInspector() {
-        communicationStatus=nil;processDeclarationButton=nil
+        communicationStatus=nil;processDeclarationButton=nil;runControls=nil;memberPauseButton=nil;memberAvailability=nil
         actions=[:]; delegates=[]
         for child in inspectorBody.arrangedSubviews { inspectorBody.removeArrangedSubview(child); child.removeFromSuperview() }
     }
@@ -242,6 +243,8 @@ final class CollaborationWorkspace:NSObject {
     private func workFields(_ work:Graph.Work) {
         let id=work.id
         field(L("工作名称"),value:work.name,id:"collaboration-work-name") { [weak self] value in self?.editWork(id) { $0.name=value } }
+        let controls=CollaborationRunControls(board:board,workID:id,active:{ [weak self] in self?.closed==false && self?.selectedWork==id },changed:{ [weak self] in self?.updateCommunicationStatus();self?.canvas.needsDisplay=true })
+        runControls=controls;append(controls.view)
         popup(L("处理方式"),items:Graph.WorkKind.allCases.map(\.localizedTitle),index:Graph.WorkKind.allCases.firstIndex(of:work.kind) ?? 0,id:"collaboration-work-kind") { [weak self] index in self?.editWork(id) { w in w.kind=Graph.WorkKind.allCases[index]; if w.kind != .review { for i in w.assignments.indices { w.assignments[i].duty = .participant } } } }
         field(L("工作目标"),value:work.goal,id:"collaboration-work-goal",multiline:true) { [weak self] value in self?.editWork(id) { $0.goal=value } }
         field(L("交付物"),value:work.deliverable,id:"collaboration-deliverable") { [weak self] value in self?.editWork(id) { $0.deliverable=value } }
@@ -427,6 +430,13 @@ final class CollaborationWorkspace:NSObject {
             })
         }
         caption(member.binding == nil ? L("计划成员 · 尚未绑定终端") : L("复用原终端进程；配置修改下次启动生效"))
+        let availability=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2");availability.setAccessibilityIdentifier("collaboration-member-availability");memberAvailability=availability;append(availability)
+        let pause=button(L("暂停成员"),id:"collaboration-member-pause") {};memberPauseButton=pause
+        pause.onTap={ [weak self,weak pause] in
+            guard let self,let pause,!self.closed,self.selectedMember==id,self.memberPauseButton === pause else { return }
+            do { try self.board.setPaused(member:member,paused:!(self.board.snapshot.availability[id]?.paused ?? false),at:Date());self.updateCommunicationStatus() }
+            catch { self.feedback() }
+        };append(pause)
         communicationStatus=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2")
         if let communicationStatus { communicationStatus.setAccessibilityIdentifier("collaboration-communication-status"); append(communicationStatus) }
         updateCommunicationStatus()
@@ -496,9 +506,12 @@ final class CollaborationWorkspace:NSObject {
         modal.present(kind:"collaboration-process-declaration",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
     }
     private func updateCommunicationStatus() {
+        runControls?.update()
         guard !closed,let id=selectedMember,let label=communicationStatus else { return }
         processDeclarationButton?.title=processDeclarations[id] == nil ? L("手动指定当前工具") : L("撤销手动工具确认")
         let state=board.snapshot.availability[id]
+        memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
+        memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
         if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
         else if editor.graph.members.first(where:{ $0.id == id })?.binding?.hostID != nil { label.stringValue=L("对讲机 · 远端通道待接入") }
         else if localRuntime.attachments[id] == nil { label.stringValue=state?.input == .ended ? L("对讲机 · 连接中断") : L("对讲机 · 等待本地进程") }

@@ -201,6 +201,43 @@ missing private file), 3 transport/credential-decoding failure. A failed post
 reports its request UUID for a safe retry. JSON replies
 never echo capabilities. `--help` is available without a connection.
 
+## Native owner controls and audit
+
+`CollaborationBoard.workAction` is a native-owner API, deliberately absent from
+member RPC/CLI verbs. It supports explicit human approval, return to a selected
+work, and invitation of configured on-demand review members. The reason is
+required, at most 4096 UTF-8 bytes, and rejects control characters other than
+newlines/tabs. Passed work is not acted on again; work configuration and the
+entire run snapshot must still match the dialog's captured context. A deleted
+target, stale round/results/tickets or unavailable work is rejected.
+
+Schema 1 optionally adds `ownerActions` (at most 2000 records); old files without
+it still decode. Each receipt has a request UUID, action kind, work ID/name,
+round, reason, creation time, optional rework target ID/name and before/after
+phase/round. Receipt and engine transition commit in the same atomic snapshot;
+a storage failure changes neither in-memory state nor the durable record. The
+same request ID and intent return its existing receipt without re-execution;
+reuse for a different work/round/kind/target/reason fails. Names are historical
+snapshots and deleting a work does not delete its owner receipts. No raw PTY
+output, resolved launch environment or member credential is added to the audit.
+Human decisions do not invent Agent votes, messages or acknowledgments, and do
+not terminate, restart or type into a terminal. The native history shows up to
+50 recent receipts for the selected work, with the full journal retained locally.
+
+`setPaused` changes only the selected member's manual pause gate and reconciles
+reservations atomically. It compares the captured member with current metadata;
+process observations preserve the pause instead of accidentally resuming it.
+Pause survives restart while live-process/contract assertions are reset. Resume
+and cooldown expiry cannot clear connection, permission, input verification or
+contract gates, claim a task, or increment repair-failure counts. Native details
+show these independent conditions and actual stored 429 evidence, distinguishing
+reported resets from estimates; the UI never synthesizes a 429 to populate them.
+
+The native work/availability labels update from the current board without
+rebuilding active editors. Owner actions have no design Undo entry. Safe input
+adapters, actual CLI dispatch, live output-based 429 recognition and the full
+runtime navigation/message surface remain separate implementation work.
+
 ## Native editor and session integration
 
 The macOS New Tab menu opens an AppKit collaboration workspace. Its design view
