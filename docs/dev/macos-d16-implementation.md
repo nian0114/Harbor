@@ -172,3 +172,5 @@ FR-23普通终端降噪修复：运行中SSH/Local底栏不再常驻监控规则
 成员可绑定当前真实Local/SSH叶，采用原Tab/pane身份并保留目录/进程。单终端完整Tab名（含自定义标题）与成员名称双向同步，多分屏使用pane标题，重复身份由模型拒绝；绑定普通Shell仍不标为Agent就绪。布局保存协作标记，最近关闭可重开未绑定工作流并保留原图；恢复默认设计态，不自动启动隐藏PTY，显式查看终端才激活。
 
 29项原生回归通过，包含真实SSH→已重命名Tab加入→双向改名全过程原Session ID不变、真实Local设计/终端切换网格不变、缩放后节点插入及成员移动/复制的一步撤销、真实field editor编辑/Delete/Undo、跨场景编辑保留、配置重开无进程、隐藏PTY恢复门禁、六主题渲染/抽屉几何和原FR-24/监控不回归。43项关系/引擎/board/socket/布局/视口模型回归及i18n通过。日志：collaboration-native-gates.log、collaboration-ui-model-tests.log、collaboration-ui-verified-i18n.log；六主题和抽屉截图保存在canvas-captures/，已人工检查亮色、午夜和森林暗色及抽屉首屏。该批未启动真实Agent、未把board准备到原进程、未建立远端通道或自动投递；行内策略/leader、返工方向动效、个人模板、完整运行态和启动配置继续实施。
+
+FR-23职责切换修复：leader移入同一工作的按需组时，原子清除失效leader指定；不再因悬空leader导致整次职责切换被模型拒绝，Undo同时还原职责与leader。新增回归修前3条断言失败，修后21项关系/调度/视口回归通过。日志：collaboration-leader-before.log、collaboration-leader-after.log。
