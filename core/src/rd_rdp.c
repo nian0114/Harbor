@@ -1025,6 +1025,7 @@ static DWORD x11kc_to_rdp_scancode(uint32_t kc)
 
 static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
 {
+    if(in->t==RD_IN_RAIL_EXEC){hb__rd_rail_launch_input(be->rail,in);free(in->text);return;}
     if(in->t==RD_IN_RAIL){hb__rd_rail_input(be->rail,in);free(in->text);return;}
     (void)rd;
     rdpContext *context = (rdpContext *)be->ctx;
@@ -1036,7 +1037,7 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
     }
     rdpInput *input = context->input;
     switch (in->t) {
-    case RD_IN_RAIL:break; /* handled before the desktop input guard */
+    case RD_IN_RAIL:case RD_IN_RAIL_EXEC:break; /* handled before the desktop input guard */
     case RD_IN_POINTER: {
         /* 位置变化 → MOVE；按钮变化 → 逐位 down/up；滚轮 → WHEEL 脉冲 */
         freerdp_input_send_mouse_event(input, PTR_FLAGS_MOVE, in->x, in->y);

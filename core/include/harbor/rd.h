@@ -141,6 +141,13 @@ void hb_rd_fb_unlock(hb_rd *rd);
 void hb_rd_pointer(hb_rd *rd, int x, int y, unsigned buttons);
 /* VNC 发 keysym；RDP 用 freerdp 键盘表把 x11_keycode 映射为 scancode（含扩展键）。 */
 void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down);
+/* Additional explicit launch on an existing RemoteApp connection. One request
+ * at a time, only after the initial receipt. Nonzero is a local request ID,
+ * echoed in APP_STARTED/EXEC_FAILED (initial launch uses 0), not execution.
+ * Timeout keeps the slot occupied until a matching late receipt or reconnect;
+ * no retries or automatic replay. Strings are copied, never shell commands. */
+bool hb_rd_rail_can_launch(hb_rd *rd);
+uint64_t hb_rd_rail_launch(hb_rd *rd,const char *program,const char *arguments,const char *directory);
 /* Explicit RemoteApp window control, queued only. WINDOW events carry the
  * current generation in done; stale/deleted instances are ignored by worker.
  * MOVE uses signed 16-bit desktop bounds; ACTIVATE uses active. Read-only gates

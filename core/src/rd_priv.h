@@ -23,6 +23,7 @@ typedef enum {
     RD_IN_FILE_RECEIVE_CANCEL, /* id */
     RD_IN_RECEIVE_POLICY,
     RD_IN_RAIL,
+    RD_IN_RAIL_EXEC, /* id=request, epoch=policy, text=owned launch JSON */
 } rd_in_type;
 
 typedef struct {
@@ -95,6 +96,8 @@ struct hb_rd {
     atomic_uint_fast64_t receive_epoch;
     atomic_uint_fast64_t rail_window_sequence;
     atomic_uint_fast64_t rail_control_epoch;
+    atomic_uint_fast64_t rail_launch_sequence;
+    atomic_bool rail_launch_ready,rail_launch_pending;
     void *audio_queue; /* protected by in_mu; macOS AudioQueue */
 };
 

@@ -64,6 +64,10 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     atomic_init(&rd->file_offer_sequence,0);
     atomic_init(&rd->receive_epoch,0);
     atomic_init(&rd->rail_window_sequence,0);
+    atomic_init(&rd->rail_control_epoch,0);
+    atomic_init(&rd->rail_launch_sequence,0);
+    atomic_init(&rd->rail_launch_ready,false);
+    atomic_init(&rd->rail_launch_pending,o->remote_app!=NULL);
     rd->o.connect_timeout_s = o->connect_timeout_s > 0 ? o->connect_timeout_s : 15;
     rd->o.host = xstrdup(o->host);
     rd->o.user = xstrdup(o->user);
@@ -361,7 +365,7 @@ static bool in_enqueue(hb_rd *rd, const rd_in *in)
     /* Recheck under the setter's lock: an input caller may have passed its
      * fast gate immediately before another thread enabled read-only mode. */
     if (atomic_load(&rd->view_only) &&
-        (in->t == RD_IN_POINTER || in->t == RD_IN_KEY || in->t == RD_IN_CLIPBOARD || in->t == RD_IN_FILES || in->t == RD_IN_RAIL)) {
+        (in->t == RD_IN_POINTER || in->t == RD_IN_KEY || in->t == RD_IN_CLIPBOARD || in->t == RD_IN_FILES || in->t == RD_IN_RAIL || in->t == RD_IN_RAIL_EXEC)) {
         free(in->text);
         pthread_mutex_unlock(&rd->in_mu);
         return false;
@@ -411,6 +415,28 @@ void hb__rd_wake(hb_rd *rd)
     uint8_t b = 'c';
     ssize_t r = write(rd->cmd_w, &b, 1);
     (void)r;
+}
+bool hb_rd_rail_can_launch(hb_rd *rd)
+{
+    return rd&&rd->o.proto==HB_RD_RDP&&rd->o.remote_app&&!hb__rd_closing(rd)&&
+        !atomic_load(&rd->view_only)&&atomic_load(&rd->rail_launch_ready)&&!atomic_load(&rd->rail_launch_pending);
+}
+uint64_t hb_rd_rail_launch(hb_rd *rd,const char *program,const char *arguments,const char *directory)
+{
+    if(!rd)return 0;uint64_t policy=atomic_load(&rd->rail_control_epoch);
+    if(!hb_rd_rail_can_launch(rd)||!program||!*program||!remote_app_text(program,4096)||
+       !remote_app_text(arguments,8192)||!remote_app_text(directory,4096))return 0;
+    cJSON *json=cJSON_CreateObject();if(!json)return 0;
+    bool ok=cJSON_AddStringToObject(json,"program",program)&&cJSON_AddStringToObject(json,"arguments",arguments?arguments:"")&&
+        cJSON_AddStringToObject(json,"directory",directory?directory:"");
+    char *payload=ok?cJSON_PrintUnformatted(json):NULL;cJSON_Delete(json);if(!payload)return 0;
+    bool pending=false;
+    if(!atomic_compare_exchange_strong(&rd->rail_launch_pending,&pending,true)){free(payload);return 0;}
+    uint64_t id=atomic_fetch_add(&rd->rail_launch_sequence,1)+1;
+    if(!id){free(payload);atomic_store(&rd->rail_launch_pending,false);return 0;}
+    rd_in input={.t=RD_IN_RAIL_EXEC,.id=id,.epoch=policy,.text=payload};
+    if(in_enqueue(rd,&input))return id;
+    atomic_store(&rd->rail_launch_pending,false);return 0;
 }
 bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_action action,
                       int x,int y,int width,int height,bool active)

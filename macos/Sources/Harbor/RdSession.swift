@@ -104,6 +104,15 @@ final class RdSession {
     func setViewOnly(_ enabled: Bool) { if rd != nil { hb_rd_set_view_only(rd,enabled) } }
     func setAudio(_ enabled:Bool) { if rd != nil { hb_rd_set_audio(rd,enabled) } }
     func close() { if rd != nil { hb_rd_close(rd) } }
+    var canLaunchRemoteApp: Bool { rd.map { hb_rd_rail_can_launch($0) } ?? false }
+    func launchRemoteApp(_ request: RemoteAppLaunchRequest) -> UInt64 {
+        guard let rd else { return 0 }
+        return request.program.withCString { program in
+            (request.arguments ?? "").withCString { arguments in
+                (request.directory ?? "").withCString { directory in hb_rd_rail_launch(rd,program,arguments,directory) }
+            }
+        }
+    }
     func remoteWindow(_ id: UInt32, generation: UInt64, control: RemoteAppWindows.Control) -> Bool {
         guard let rd else { return false }
         switch control {

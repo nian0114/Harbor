@@ -38,6 +38,46 @@ reports missing channel, desktop readiness or result; timed-out/failed requests
 are never automatically replayed. Read-only changes before the final send can
 still reject the launch.
 
+## Additional launches on the same connection
+
+`hb_rd_rail_can_launch` is an availability hint for an established RemoteApp
+connection after the initial execution receipt. `hb_rd_rail_launch` queues a new
+explicit program/arguments/directory request using the same text bounds as the
+initial request. It copies all three fields and returns a nonzero local uint64
+request ID, or 0 when invalid, busy, not ready, read-only or closing. A nonzero
+return is queue acceptance, never proof of execution. Only one launch can be
+pending, including the initial launch; existing native windows remain usable.
+Additional requests do not resend client information/system parameters or
+reconnect the RDP session/tunnel.
+
+`APP_STARTED` and `EXEC_FAILED` use `id=0` for the initial request and the returned
+ID for additional requests. The RAIL wire has no request ID: additional launches
+are serialized, and a receipt must echo the exact requested program in valid
+bounded UTF-16. Unrelated, missing or malformed program echoes are ignored.
+Dispatch also rechecks readiness and the input policy epoch: read-only changes,
+ARC reset, channel replacement and new backend attempts revoke queued requests.
+Known failures before sending release the slot and report `EXEC_FAILED` with
+`done=0` and a stable key such as `view_only`, `request_revoked`,
+`channel_not_ready` or `invalid_launch_request`. Actual server denials retain
+their RAIL/Win32 codes and release the slot for another explicit request.
+
+An additional request's 15-second missing receipt (`execute_response_timeout`)
+or failed write (`execute_send_failed`) reports an unknown result with `done=0`.
+It leaves existing windows active and keeps the slot occupied. A matching late
+receipt reports that same request ID and releases the slot; repeated ticks and
+ARC completion never resend Execute. The user can explicitly reconnect instead.
+The initial launch retains its separate readiness/unavailable behavior.
+
+macOS exposes “Open application…” on the fusion panel and display/view menus.
+Its form retains invalid or rejected drafts; cancellation sends nothing. State
+and callbacks bind to the exact RdSession/connection attempt, and teardown
+dismisses the sheet and invalidates its callbacks. Additional launch status is
+separate from initial connection status and does not select L3 fallback or
+invalidate other windows on a launch denial/unknown result. These requests stay
+in memory and are not added to saved defaults or session-restore replay lists.
+An application catalog, published-app enumeration and Dock cold-start proxies
+remain subsequent work.
+
 ## Events
 
 All use `HB_RD_EV_RAIL`. Text is owned like other Core event strings. Stable error
@@ -48,8 +88,8 @@ keys contain no raw server reply, launch arguments or authentication data.
 | `NEGOTIATED` | Post-connect FreeRDP values in JSON: `remote_app_mode`, `rail_support`, `window_support`; diagnostic capability values, not operational readiness |
 | `LOCAL_MOVE` | Server local move/size start or stop: `id` window ID, `done` window generation, `total` interaction sequence, JSON `{start, type, x, y}` |
 | `READY` | RAIL channel and desktop ARC are ready; does not claim application execution or visible pixels |
-| `APP_STARTED` | Actual `RAIL_EXEC_S_OK` server receipt; does not claim native window presentation |
-| `EXEC_FAILED` | `done` is RAIL result, `total` is raw Win32 status; key distinguishes `not_in_allowlist`, `file_not_found`, `session_locked`, `execution_failed` |
+| `APP_STARTED` | Actual `RAIL_EXEC_S_OK` server receipt; `id` launch request (0 initial); does not claim native window presentation |
+| `EXEC_FAILED` | `id` launch request (0 initial), `done` RAIL result and `total` raw Win32 status for server denials; `done=0` for local refusal/unknown result, distinguished by stable key |
 | `WINDOW` | `id` is uint32 remote window ID, `done` is uint64 generation; x/y/w/h and full merged JSON metadata |
 | `WINDOW_DELETED` | `id` and `done` identify the deleted instance |
 | `WINDOW_ICON` | `id` window ID, `done` generation, `x` 0 for small / 1 for big, `w`/`h` dimensions, owned `px` top-first straight-alpha BGRA pixels |

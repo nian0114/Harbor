@@ -31,6 +31,8 @@ struct hb_rd_rail {
     pthread_mutex_t mutex;
     bool arc_ready,ready,exec_sent,result_received,failed;
     uint64_t deadline;
+    uint64_t launch_id;
+    char *launch_program;
     rail_window windows[RAIL_WINDOWS];size_t count;
     UINT32 active,zorder[RAIL_WINDOWS],z_count;
     uint64_t move_sequence,move_generation,move_epoch,move_policy;
@@ -53,6 +55,7 @@ static void rail_event(hb_rd_rail *r,int stage,uint32_t id,const char *text,int 
 }
 static void rail_unavailable(hb_rd_rail *r,const char *reason)
 {
+    atomic_store(&r->rd->rail_launch_ready,false);
     if(r->failed)return;r->failed=true;r->deadline=0;r->move_epoch=0;rail_event(r,HB_RD_RAIL_UNAVAILABLE,0,reason,0);
 }
 static bool rail_title(const RAIL_UNICODE_STRING *input,char out[8193])
@@ -251,7 +254,7 @@ static void rail_start(hb_rd_rail *r)
     if(atomic_load(&r->rd->view_only)){rail_unavailable(r,"view_only");return;}
     RailClientContext *channel=r->channel;
     if(!channel->ClientInformation||!channel->ClientSystemParam||!channel->ClientExecute){rail_unavailable(r,"channel_incomplete");return;}
-    r->ready=true;rail_event(r,HB_RD_RAIL_READY,0,NULL,0);
+    r->ready=true;atomic_store(&r->rd->rail_launch_ready,true);rail_event(r,HB_RD_RAIL_READY,0,NULL,0);
     const RAIL_CLIENT_STATUS_ORDER status={.flags=hb__rd_rail_client_flags(&r->rd->o)};
     UINT result=channel->ClientInformation(channel,&status);
     if(result!=CHANNEL_RC_OK){rail_unavailable(r,"client_status_failed");return;}
@@ -270,19 +273,71 @@ static void rail_start(hb_rd_rail *r)
     result=channel->ClientExecute(channel,&exec);pthread_mutex_unlock(&r->rd->in_mu);
     if(result!=CHANNEL_RC_OK)rail_unavailable(r,"execute_send_failed");
 }
+static bool rail_launch_matches(const RAIL_UNICODE_STRING *reply,const char *program)
+{
+    if(!reply->length||(reply->length&1)||reply->length>8192||!reply->string)return false;
+    WCHAR copy[4097]={0};size_t count=reply->length/2;memcpy(copy,reply->string,reply->length);
+    for(size_t i=0;i<count;i++){
+        WCHAR c=copy[i];if(c<32||c==127)return false;
+        if(c>=0xd800&&c<=0xdbff){if(++i>=count||copy[i]<0xdc00||copy[i]>0xdfff)return false;}
+        else if(c>=0xdc00&&c<=0xdfff)return false;
+    }
+    char *text=ConvertWCharToUtf8Alloc(copy,NULL);if(!text)return false;
+    bool match=strcmp(text,program)==0;free(text);return match;
+}
+static void rail_launch_error(hb_rd_rail *r,uint64_t id,const char *key)
+{
+    hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_EXEC_FAILED,.id=id,.text=(char *)key};hb__rd_push(r->rd,&event);
+}
+void hb__rd_rail_launch_input(hb_rd_rail *r,const rd_in *input)
+{
+    if(!r||!input||input->t!=RD_IN_RAIL_EXEC||!input->id)return;
+    pthread_mutex_lock(&r->mutex);
+    if(!r->result_received){rail_launch_error(r,input->id,"launch_busy");goto out;}
+    const char *error=NULL;
+    if(r->failed||!r->ready||!r->arc_ready||!r->channel||!r->channel->ClientExecute||hb__rd_closing(r->rd))error="channel_not_ready";
+    cJSON *json=input->text&&strnlen(input->text,33000)<33000?cJSON_Parse(input->text):NULL;
+    const cJSON *program=cJSON_GetObjectItemCaseSensitive(json,"program"),*arguments=cJSON_GetObjectItemCaseSensitive(json,"arguments"),
+        *directory=cJSON_GetObjectItemCaseSensitive(json,"directory");
+    if(!error&&(!cJSON_IsObject(json)||cJSON_GetArraySize(json)!=3||!cJSON_IsString(program)||!program->valuestring[0]||
+        !cJSON_IsString(arguments)||!cJSON_IsString(directory)))error="invalid_launch_request";
+    char *copy=!error?strdup(program->valuestring):NULL;if(!error&&!copy)error="allocation_failed";
+    pthread_mutex_lock(&r->rd->in_mu);
+    if(!error&&atomic_load(&r->rd->view_only))error="view_only";
+    if(!error&&input->epoch!=atomic_load(&r->rd->rail_control_epoch))error="request_revoked";
+    if(error){
+        free(copy);atomic_store(&r->rd->rail_launch_pending,false);rail_launch_error(r,input->id,error);
+    }else{
+        free(r->launch_program);r->launch_program=copy;r->launch_id=input->id;
+        r->result_received=false;r->deadline=GetTickCount64()+RAIL_TIMEOUT;
+        const RAIL_EXEC_ORDER exec={.RemoteApplicationProgram=program->valuestring,.RemoteApplicationArguments=arguments->valuestring,
+            .RemoteApplicationWorkingDir=directory->valuestring};
+        if(r->channel->ClientExecute(r->channel,&exec)!=CHANNEL_RC_OK){
+            r->deadline=0;rail_launch_error(r,input->id,"execute_send_failed");
+        }
+    }
+    pthread_mutex_unlock(&r->rd->in_mu);cJSON_Delete(json);
+out:
+    pthread_mutex_unlock(&r->mutex);
+}
 static UINT rail_execute_result(RailClientContext *context,const RAIL_EXEC_RESULT_ORDER *result)
 {
     hb_rd_rail *r=context?context->custom:NULL;if(!r||!result)return CHANNEL_RC_OK;
     pthread_mutex_lock(&r->mutex);
     if(r->exec_sent&&!r->result_received&&!r->failed){
+        if(r->launch_id&&(!r->launch_program||!rail_launch_matches(&result->exeOrFile,r->launch_program)))goto out;
         r->result_received=true;r->deadline=0;
-        if(result->execResult==RAIL_EXEC_S_OK)rail_event(r,HB_RD_RAIL_APP_STARTED,0,NULL,0);
+        atomic_store(&r->rd->rail_launch_pending,false);free(r->launch_program);r->launch_program=NULL;
+        if(result->execResult==RAIL_EXEC_S_OK){
+            hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_APP_STARTED,.id=r->launch_id};hb__rd_push(r->rd,&event);
+        }
         else {
             const char *key=result->execResult==RAIL_EXEC_E_NOT_IN_ALLOWLIST?"not_in_allowlist":
                 result->execResult==RAIL_EXEC_E_FILE_NOT_FOUND?"file_not_found":result->execResult==RAIL_EXEC_E_SESSION_LOCKED?"session_locked":"execution_failed";
-            hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_EXEC_FAILED,.done=result->execResult,.total=result->rawResult,.text=(char *)key};hb__rd_push(r->rd,&event);
+            hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_EXEC_FAILED,.id=r->launch_id,.done=result->execResult,.total=result->rawResult,.text=(char *)key};hb__rd_push(r->rd,&event);
         }
     }
+out:
     pthread_mutex_unlock(&r->mutex);return CHANNEL_RC_OK;
 }
 static UINT rail_server_system(RailClientContext *context,const RAIL_SYSPARAM_ORDER *system)
@@ -339,8 +394,8 @@ static BOOL rail_desktop(rdpContext *context,const WINDOW_ORDER_INFO *info,const
     hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info)return FALSE;
     pthread_mutex_lock(&r->mutex);BOOL ok=TRUE;
     if(r->failed)goto out;
-    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_BEGAN){r->count=0;r->active=0;r->z_count=0;r->arc_ready=false;r->move_epoch=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);}
-    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_COMPLETED){r->arc_ready=true;rail_start(r);}
+    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_BEGAN){r->count=0;r->active=0;r->z_count=0;r->arc_ready=false;r->move_epoch=0;atomic_fetch_add(&r->rd->rail_control_epoch,1);atomic_store(&r->rd->rail_launch_ready,false);rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);}
+    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_COMPLETED){r->arc_ready=true;if(r->ready&&!r->failed)atomic_store(&r->rd->rail_launch_ready,true);rail_start(r);}
     if(desktop&&(info->fieldFlags&(WINDOW_ORDER_FIELD_DESKTOP_ACTIVE_WND|WINDOW_ORDER_FIELD_DESKTOP_ZORDER))){
         if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ZORDER){
             if(desktop->numWindowIds>RAIL_WINDOWS||(!desktop->windowIds&&desktop->numWindowIds)){rail_unavailable(r,"invalid_desktop_order");ok=FALSE;goto out;}
@@ -376,6 +431,8 @@ hb_rd_rail *hb__rd_rail_new(hb_rd *rd,rdpContext *context)
 {
     if(!rd||!context||!context->update||!context->update->window||!rd->o.remote_app)return NULL;
     hb_rd_rail *r=calloc(1,sizeof *r);if(!r)return NULL;r->rd=rd;r->context=context;
+    atomic_store(&rd->rail_launch_ready,false);atomic_store(&rd->rail_launch_pending,true);
+    atomic_fetch_add(&rd->rail_control_epoch,1);
     pthread_mutexattr_t attributes;pthread_mutexattr_init(&attributes);pthread_mutexattr_settype(&attributes,PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&r->mutex,&attributes);pthread_mutexattr_destroy(&attributes);
     rdpWindowUpdate *window=context->update->window;
@@ -389,7 +446,7 @@ void hb__rd_rail_bind(hb_rd_rail *r,RailClientContext *channel)
     if(r->channel==channel&&(channel||r->count==0)){pthread_mutex_unlock(&r->mutex);return;}
     bool was_bound=r->channel!=NULL;
     if(r->channel&&r->channel->custom==r)r->channel->custom=NULL;
-    if(r->channel!=channel)rail_icons_clear(r);
+    if(r->channel!=channel){rail_icons_clear(r);atomic_store(&r->rd->rail_launch_ready,false);atomic_fetch_add(&r->rd->rail_control_epoch,1);}
     r->channel=channel;
     if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;channel->ServerMinMaxInfo=rail_minmax_info;channel->ServerLocalMoveSize=rail_local_move;rail_start(r);}
     else {r->count=0;r->active=0;r->z_count=0;r->move_epoch=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);if(was_bound&&!hb__rd_closing(r->rd))rail_unavailable(r,"channel_disconnected");}
@@ -415,7 +472,10 @@ void hb__rd_rail_connected(hb_rd_rail *r,uint64_t now)
 void hb__rd_rail_tick(hb_rd_rail *r,uint64_t now)
 {
     if(!r)return;pthread_mutex_lock(&r->mutex);
-    if(r->deadline&&now>=r->deadline)rail_unavailable(r,r->exec_sent?"execute_response_timeout":r->channel?"desktop_not_ready":"channel_unavailable");
+    if(r->deadline&&now>=r->deadline){
+        if(r->launch_id){r->deadline=0;rail_launch_error(r,r->launch_id,"execute_response_timeout");}
+        else rail_unavailable(r,r->exec_sent?"execute_response_timeout":r->channel?"desktop_not_ready":"channel_unavailable");
+    }
     pthread_mutex_unlock(&r->mutex);
 }
 static bool rail_move_bounds(int x,int y,int width,int height)
@@ -482,4 +542,4 @@ out:
     pthread_mutex_unlock(&r->rd->in_mu);pthread_mutex_unlock(&r->mutex);
 }
 void hb__rd_rail_free(hb_rd_rail *r)
-{if(!r)return;hb__rd_rail_bind(r,NULL);rail_icons_clear(r);pthread_mutex_destroy(&r->mutex);free(r);}
+{if(!r)return;hb__rd_rail_bind(r,NULL);rail_icons_clear(r);free(r->launch_program);pthread_mutex_destroy(&r->mutex);free(r);}

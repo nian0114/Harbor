@@ -618,6 +618,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var remoteAppFailure: String?
     private var remoteAppPanel: NSView?
     private var remoteAppStatusField: NSTextField?
+    private var remoteAppLaunchButton: TBtn?
+    private(set) var remoteAppLauncher: RemoteAppLauncher?
     private var remoteAppFallbackController: RemoteAppFallbackController?
     private(set) var remoteAppFallbackReason: RemoteAppFallbackReason?
     private var ctl: ConnCtl?
@@ -867,6 +869,17 @@ final class DesktopTab: TermTab, ConnDelegate {
                 showError(L("无法创建 RemoteApp Metal 画面源，请退出融合模式后重试。"),nil); return
             }
             remoteAppWindows = windows; windows.viewOnly = viewOnly
+            let launchAttempt = gen
+            let launcher = RemoteAppLauncher(isCurrent:{ [weak self,weak r] in
+                guard let self, let r else { return false }
+                return !self.dead && self.connected && self.gen == launchAttempt && self.rd === r && self.remoteAppActive && self.remoteAppWindows?.invalidated == false
+            },available:{ [weak r] in r?.canLaunchRemoteApp == true },send:{ [weak r] request in r?.launchRemoteApp(request) ?? 0 })
+            launcher.onChange = { [weak self] in self?.refreshRemoteAppStatus() }
+            launcher.onPolicy = { [weak self] in
+                guard let self, self.view.window?.isKeyWindow == true, !self.view.isHiddenOrHasHiddenAncestor else { return }
+                self.showRemoteAppPolicy()
+            }
+            remoteAppLauncher = launcher
             let attempt = gen
             remoteAppFallbackController?.cancel()
             remoteAppFallbackController = RemoteAppFallbackController(isCurrent:{ [weak self,weak r] in
@@ -1290,6 +1303,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     /// 摘走 rd + tunnel session（含对话框应答），后台线程收尾。
     private func detachSession() {
         remoteAppFallbackController?.cancel(); remoteAppFallbackController = nil
+        remoteAppLauncher?.invalidate(); remoteAppLauncher = nil
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
         fileTransfers.invalidate()
         rdpRemoteFiles.invalidate()
@@ -1327,6 +1341,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     private func detachRemoteClient() {
         remoteAppFallbackController?.cancel(); remoteAppFallbackController = nil
+        remoteAppLauncher?.invalidate(); remoteAppLauncher = nil
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
         rdpRemoteFiles.invalidate()
         rdpFiles.invalidate()
@@ -1457,6 +1472,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         rd?.setViewOnly(next)
         viewOnly = next
         remoteAppWindows?.viewOnly = next
+        refreshRemoteAppStatus()
         s.state = viewOnly ? .on : .off
         roPill.isHidden = !viewOnly
         SessionLayoutEvents.changed()
@@ -1922,6 +1938,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override var wakeReconnectable: Bool { false }
     override func kill() {
         remoteAppFallbackController?.cancel(); remoteAppFallbackController = nil
+        remoteAppLauncher?.invalidate(); remoteAppLauncher = nil
         remoteAppModal?.dismiss(false); remoteAppModal = nil
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
         fileTransfers.invalidate()
@@ -2204,7 +2221,7 @@ extension DesktopTab {
         let valid = { [weak self] in self?.dead == false }
         switch kind {
         case .display:
-            if remoteAppActive { return [VMenuEntry(L("融合模式使用远端应用窗口尺寸"),header:true),VMenuEntry(L("配置应用…"),validate:valid) { [weak self] in self?.configureRemoteApp() }] }
+            if remoteAppActive { return [VMenuEntry(L("融合模式使用远端应用窗口尺寸"),header:true),remoteAppOpenMenuEntry(),VMenuEntry(L("配置应用…"),validate:valid) { [weak self] in self?.configureRemoteApp() }] }
             let resolution = remoteMenuEntries(.resolution)
             return [VMenuEntry(resolutionButton.toolTip ?? "",header:true)]
                 + Array(resolution.dropLast(2)) + [.separator] + remoteMenuEntries(.color)
@@ -2243,6 +2260,7 @@ extension DesktopTab {
             if supportsRemoteApp {
                 entries.insert(VMenuEntry(L("融合窗口模式…"),enabled:!viewOnly,checked:remoteAppActive,validate:valid) { [weak self] in self?.configureRemoteApp() },at:2)
                 if remoteAppActive {
+                    entries += [.separator,remoteAppOpenMenuEntry()]
                     if let windows = remoteAppWindows, let entry = windows.entries[windows.active] {
                         entries += [.separator,VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),header:true)]
                         entries += windows.modeMenuEntries(windows.active,generation:entry.generation)
@@ -2335,7 +2353,7 @@ extension DesktopTab {
 
 extension DesktopTab {
     func configureRemoteApp() {
-        guard supportsRemoteApp, !dead, !viewOnly, remoteAppModal == nil, settingsModal == nil else { return }
+        guard supportsRemoteApp, !dead, !viewOnly, remoteAppModal == nil, remoteAppLauncher?.modal == nil, settingsModal == nil else { return }
         if popoutWindow != nil { restoreFromPopout() }
         let modal = HModal(title:L("融合窗口模式"),width:560)
         modal.addBody(vWrappedLabel(L("填写远端应用路径或已发布的 RemoteApp 别名。连接并启动会重新建立 RDP 连接；断线后不会自动重复启动。"),font:.systemFont(ofSize:12),token:"text2"))
@@ -2374,9 +2392,10 @@ extension DesktopTab {
     func exitRemoteApp() {
         guard remoteAppActive, !dead else { return }
         remoteAppModal?.dismiss(false); remoteAppModal = nil
+        remoteAppLauncher?.invalidate(); remoteAppLauncher = nil
         remoteAppRequest = nil; remoteAppFailure = nil
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
-        remoteAppPanel?.removeFromSuperview(); remoteAppPanel = nil; remoteAppStatusField = nil
+        remoteAppPanel?.removeFromSuperview(); remoteAppPanel = nil; remoteAppStatusField = nil; remoteAppLaunchButton = nil
         scroll.isHidden = false; frameSurface.isHidden = false
         reconnectNow(); refreshRemoteControls()
     }
@@ -2400,6 +2419,8 @@ extension DesktopTab {
         stack.addArrangedSubview(vWrappedLabel(String(format:L("RAIL · %@"),hname),font:.systemFont(ofSize:18,weight:.semibold),token:"text"))
         let status = vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2"); status.alignment = .center
         status.setAccessibilityIdentifier("remote-app-status"); stack.addArrangedSubview(status); remoteAppStatusField = status
+        let launch = TBtn(L("打开应用…"),icon:"plus",sm:true); launch.target = self; launch.action = #selector(openRemoteApp)
+        launch.setAccessibilityIdentifier("remote-app-add"); stack.addArrangedSubview(launch); remoteAppLaunchButton = launch
         let apps = TBtn(L("应用窗口"),icon:"extWin",sm:true); apps.target = self; apps.action = #selector(showRemoteAppWindows(_:))
         apps.setAccessibilityIdentifier("remote-app-windows"); stack.addArrangedSubview(apps)
         let configure = TBtn(L("配置应用…"),icon:"sliders",sm:true); configure.target = self; configure.action = #selector(configureRemoteAppAction)
@@ -2412,6 +2433,13 @@ extension DesktopTab {
         refreshRemoteAppStatus()
     }
     @objc private func configureRemoteAppAction() { configureRemoteApp() }
+    @objc private func openRemoteApp() {
+        guard !dead, remoteAppModal == nil, settingsModal == nil else { return }
+        remoteAppLauncher?.present(in:view.window)
+    }
+    private func remoteAppOpenMenuEntry() -> VMenuEntry {
+        VMenuEntry(L("打开应用…"),enabled:remoteAppLauncher?.canLaunch == true,icon:"plus",validate:{ [weak self] in self?.remoteAppLauncher?.canLaunch == true }) { [weak self] in self?.openRemoteApp() }
+    }
     @objc private func exitRemoteAppAction() { exitRemoteApp() }
     @objc private func showRemoteAppWindows(_ sender: NSView) {
         guard let windows = remoteAppWindows else { return }
@@ -2420,6 +2448,9 @@ extension DesktopTab {
     }
     private func receiveRemoteAppStatus(_ event: hb_rd_event) {
         guard remoteAppActive else { return }
+        if event.id != 0, event.code == Int32(HB_RD_RAIL_APP_STARTED.rawValue) || event.code == Int32(HB_RD_RAIL_EXEC_FAILED.rawValue) {
+            remoteAppLauncher?.receive(event); return
+        }
         switch event.code {
         case Int32(HB_RD_RAIL_NEGOTIATED.rawValue): remoteAppStatus = L("已收到 RAIL 协商；等待桌面就绪")
         case Int32(HB_RD_RAIL_READY.rawValue): remoteAppStatus = L("RAIL 已就绪；等待启动回执")
@@ -2445,10 +2476,11 @@ extension DesktopTab {
     }
     private func refreshRemoteAppStatus() {
         let count = remoteAppWindows?.entries.count ?? 0
-        remoteAppStatusField?.stringValue = remoteAppStatus + "\n" + String(format:L("%d 个远端窗口"),count)
+        remoteAppStatusField?.stringValue = [remoteAppStatus,remoteAppLauncher?.status,String(format:L("%d 个远端窗口"),count)].compactMap { $0 }.joined(separator:"\n")
+        remoteAppLaunchButton?.isEnabled = remoteAppLauncher?.canLaunch == true
     }
     @objc private func showRemoteAppPolicy() {
-        guard remoteAppActive, !dead, remoteAppModal == nil else { return }
+        guard remoteAppActive, !dead, remoteAppModal == nil, remoteAppLauncher?.modal == nil else { return }
         let modal = HModal(title:L("RAIL 白名单引导"),width:560)
         modal.addBody(vWrappedLabel(L("仅在服务器返回应用不在白名单时使用。下方操作只复制命令；请由 Windows 管理员在远端提权 PowerShell 中执行。该命令允许 RAIL 启动未列入白名单的应用，会放宽整台主机的 RemoteApp 策略。"),font:.systemFont(ofSize:12),token:"text2"))
         let command = RemoteAppPolicy.allowListCommand

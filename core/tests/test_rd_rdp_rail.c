@@ -11,6 +11,8 @@ typedef struct {
     rdpInput input;
     char wire[128];size_t wire_count;
     RAIL_WINDOW_MOVE_ORDER expected_move;
+    const char *extra_program,*extra_arguments,*extra_directory;
+    bool fail_execute;
 } rail_fixture;
 static rail_fixture *current;
 static UINT peer_info(RailClientContext *context,const RAIL_CLIENT_STATUS_ORDER *order)
@@ -22,7 +24,14 @@ static UINT peer_system(RailClientContext *context,const RAIL_SYSPARAM_ORDER *or
 }
 static UINT peer_execute(RailClientContext *context,const RAIL_EXEC_ORDER *order)
 {
-    (void)context;current->execute++;CHECK_EQ_STR(order->RemoteApplicationProgram,"C:\\Program Files\\Fixture\\app.exe");
+    (void)context;current->execute++;
+    if(current->execute>1){
+        CHECK_EQ_STR(order->RemoteApplicationProgram,current->extra_program);
+        CHECK_EQ_STR(order->RemoteApplicationArguments,current->extra_arguments?current->extra_arguments:"");
+        CHECK_EQ_STR(order->RemoteApplicationWorkingDir,current->extra_directory?current->extra_directory:"");
+        return current->fail_execute?ERROR_INTERNAL_ERROR:CHANNEL_RC_OK;
+    }
+    CHECK_EQ_STR(order->RemoteApplicationProgram,"C:\\Program Files\\Fixture\\app.exe");
     CHECK_EQ_STR(order->RemoteApplicationArguments,"--fixture \"literal arguments\"");CHECK_EQ_STR(order->RemoteApplicationWorkingDir,"C:\\Fixture");return CHANNEL_RC_OK;
 }
 static UINT peer_activate(RailClientContext *context,const RAIL_ACTIVATE_ORDER *order)
@@ -463,6 +472,81 @@ static void rail_options(void)
     opts.remote_app=NULL;opts.remote_app_arguments="orphaned";CHECK(hb_rd_new(&opts)==NULL);
     opts.remote_app_arguments=NULL;opts.remote_app_local_move=true;CHECK(hb_rd_new(&opts)==NULL);
 }
+static void rail_reply(rail_fixture *f,const char *program,UINT16 status)
+{
+    size_t count=0;WCHAR *text=program?ConvertUtf8ToWCharAlloc(program,&count):NULL;
+    RAIL_EXEC_RESULT_ORDER result={.execResult=status,.exeOrFile={.string=text,.length=(UINT16)(count*2)}};
+    CHECK_EQ_INT(f->channel.ServerExecuteResult(&f->channel,&result),CHANNEL_RC_OK);free(text);
+}
+static void rail_additional_launches(void)
+{
+    rail_fixture f;rail_fixture_init(&f);hb_rd_event event;
+    CHECK(!hb_rd_rail_can_launch(&f.rd));CHECK_EQ_INT(hb_rd_rail_launch(&f.rd,"other.exe",NULL,NULL),0);
+    rail_peer_bind(&f);rail_arc(&f);if(next_rail(&f,HB_RD_RAIL_READY,&event))hb_rd_event_clear(&event);
+    CHECK(!hb_rd_rail_can_launch(&f.rd));rail_reply(&f,NULL,RAIL_EXEC_S_OK);
+    if(next_rail(&f,HB_RD_RAIL_APP_STARTED,&event)){CHECK_EQ_INT(event.id,0);hb_rd_event_clear(&event);}
+    CHECK(hb_rd_rail_can_launch(&f.rd));
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,640,400,NULL,0));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    char program[]="C:\\Other Apps\\editor.exe",arguments[]="--literal \"a b\"",directory[]="C:\\Other Apps";
+    f.extra_program="C:\\Other Apps\\editor.exe";f.extra_arguments="--literal \"a b\"";f.extra_directory="C:\\Other Apps";
+    uint64_t id=hb_rd_rail_launch(&f.rd,program,arguments,directory);CHECK(id>0);CHECK(!hb_rd_rail_can_launch(&f.rd));
+    program[0]='X';arguments[0]='X';directory[0]='X'; /* API owns all three strings. */
+    CHECK_EQ_INT(hb_rd_rail_launch(&f.rd,"duplicate.exe",NULL,NULL),0);rail_drain_input(&f);CHECK_EQ_INT(f.execute,2);
+    rail_reply(&f,"unrelated.exe",RAIL_EXEC_S_OK);CHECK(!hb_rd_next_event(&f.rd,&event));CHECK(!hb_rd_rail_can_launch(&f.rd));
+    rail_reply(&f,f.extra_program,RAIL_EXEC_S_OK);
+    if(next_rail(&f,HB_RD_RAIL_APP_STARTED,&event)){CHECK_EQ_INT(event.id,id);hb_rd_event_clear(&event);}
+    CHECK(hb_rd_rail_can_launch(&f.rd));CHECK_EQ_INT(f.system,1);CHECK_EQ_INT(f.info,1);
+    f.extra_program="||published";f.extra_arguments=NULL;f.extra_directory=NULL;
+    uint64_t denied=hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL);CHECK(denied>id);rail_drain_input(&f);CHECK_EQ_INT(f.execute,3);
+    rail_reply(&f,f.extra_program,RAIL_EXEC_E_NOT_IN_ALLOWLIST);
+    if(next_rail(&f,HB_RD_RAIL_EXEC_FAILED,&event)){CHECK_EQ_INT(event.id,denied);CHECK_EQ_INT(event.done,RAIL_EXEC_E_NOT_IN_ALLOWLIST);CHECK_EQ_STR(event.text,"not_in_allowlist");hb_rd_event_clear(&event);}
+    CHECK(hb_rd_rail_can_launch(&f.rd));
+    CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_WND_OFFSET,20,30,0,0,NULL,0));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event); /* Existing windows remain live. */
+    CHECK_EQ_INT(hb_rd_rail_launch(&f.rd,"bad\nprogram",NULL,NULL),0);CHECK_EQ_INT(hb_rd_rail_launch(&f.rd,"",NULL,NULL),0);
+    CHECK(hb_rd_rail_can_launch(&f.rd));
+    id=hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL);CHECK(id>denied);
+    hb_rd_set_view_only(&f.rd,true);hb_rd_set_view_only(&f.rd,false);rail_drain_input(&f);CHECK_EQ_INT(f.execute,3);
+    if(next_rail(&f,HB_RD_RAIL_EXEC_FAILED,&event)){CHECK_EQ_INT(event.id,id);CHECK_EQ_STR(event.text,"request_revoked");hb_rd_event_clear(&event);}
+    CHECK(hb_rd_rail_can_launch(&f.rd));
+    id=hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL);CHECK(id>denied);
+    WINDOW_ORDER_INFO reset={.fieldFlags=WINDOW_ORDER_TYPE_DESKTOP|WINDOW_ORDER_FIELD_DESKTOP_ARC_BEGAN};
+    CHECK(f.window.MonitoredDesktop(&f.context,&reset,NULL));CHECK(!hb_rd_rail_can_launch(&f.rd));
+    if(next_rail(&f,HB_RD_RAIL_CLEARED,&event))hb_rd_event_clear(&event);
+    rail_arc(&f);rail_drain_input(&f);CHECK_EQ_INT(f.execute,3);
+    if(next_rail(&f,HB_RD_RAIL_EXEC_FAILED,&event)){CHECK_EQ_INT(event.id,id);CHECK_EQ_STR(event.text,"request_revoked");hb_rd_event_clear(&event);}
+    CHECK(hb_rd_rail_can_launch(&f.rd));
+    id=hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL);CHECK(id>denied);
+    hb_rd_set_view_only(&f.rd,true);rail_drain_input(&f);CHECK_EQ_INT(f.execute,3);
+    if(next_rail(&f,HB_RD_RAIL_EXEC_FAILED,&event)){CHECK_EQ_INT(event.id,id);CHECK_EQ_STR(event.text,"view_only");hb_rd_event_clear(&event);}
+    hb_rd_set_view_only(&f.rd,false);CHECK(hb_rd_rail_can_launch(&f.rd));
+    hb_rd_set_view_only(&f.rd,true);CHECK_EQ_INT(hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL),0);hb_rd_set_view_only(&f.rd,false);
+    f.rd.closing=true;CHECK(!hb_rd_rail_can_launch(&f.rd));CHECK_EQ_INT(hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL),0);
+    rail_fixture_free(&f);
+}
+static void rail_additional_unknown_result(void)
+{
+    for(int send_failed=0;send_failed<2;send_failed++){
+        rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);rail_arc(&f);hb_rd_event event;
+        if(next_rail(&f,HB_RD_RAIL_READY,&event))hb_rd_event_clear(&event);
+        rail_reply(&f,NULL,RAIL_EXEC_E_FILE_NOT_FOUND);
+        if(next_rail(&f,HB_RD_RAIL_EXEC_FAILED,&event))hb_rd_event_clear(&event);
+        f.extra_program="second.exe";f.fail_execute=send_failed!=0;
+        uint64_t id=hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL);CHECK(id>0);rail_drain_input(&f);CHECK_EQ_INT(f.execute,2);
+        if(!send_failed)hb__rd_rail_tick(f.backend.rail,GetTickCount64()+30000);
+        if(next_rail(&f,HB_RD_RAIL_EXEC_FAILED,&event)){
+            CHECK_EQ_INT(event.id,id);CHECK_EQ_INT(event.done,0);CHECK_EQ_STR(event.text,send_failed?"execute_send_failed":"execute_response_timeout");hb_rd_event_clear(&event);
+        }
+        hb__rd_rail_tick(f.backend.rail,GetTickCount64()+60000);CHECK(!hb_rd_next_event(&f.rd,&event));
+        CHECK(!hb_rd_rail_can_launch(&f.rd));CHECK_EQ_INT(hb_rd_rail_launch(&f.rd,f.extra_program,NULL,NULL),0);
+        rail_arc(&f);CHECK_EQ_INT(f.execute,2);
+        rail_reply(&f,"wrong.exe",RAIL_EXEC_S_OK);CHECK(!hb_rd_next_event(&f.rd,&event));CHECK(!hb_rd_rail_can_launch(&f.rd));
+        rail_reply(&f,f.extra_program,RAIL_EXEC_S_OK);
+        if(next_rail(&f,HB_RD_RAIL_APP_STARTED,&event)){CHECK_EQ_INT(event.id,id);hb_rd_event_clear(&event);}
+        CHECK(hb_rd_rail_can_launch(&f.rd));CHECK_EQ_INT(f.execute,2);rail_fixture_free(&f);
+    }
+}
 static void rail_icons(void)
 {
     rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);
@@ -574,6 +658,6 @@ static void rail_local_move_capability(void)
 }
 int main(void)
 {
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();rail_additional_launches();rail_additional_unknown_result();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }
