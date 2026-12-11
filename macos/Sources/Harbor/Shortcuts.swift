@@ -57,7 +57,7 @@ final class ShortcutKit {
     static let menuIds: [String: String] = [
         "palette": "palette", "new-local-tab": "new-local",
         "close-tab": "close-tab", "close-pane": "close-pane",
-        "reopen-tab": "reopen-tab",
+        "reopen-tab": "reopen-tab", "markdown-preview":"markdown-preview",
         "new-workspace": "new-workspace", "next-tab": "tab-next",
         "prev-tab": "tab-prev", "split-right": "split-right",
         "split-down": "split-down", "broadcast": "broadcast",

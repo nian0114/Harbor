@@ -353,6 +353,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fm.addItem(item(L("串口终端"), #selector(newSerial), "", id: "new-serial"))
         fm.addItem(item(L("打开录制回放…"),#selector(openRecording),"",id:"open-recording"))
         fm.addItem(item("SSH Agent…", #selector(showSSHAgent), "", id: "ssh-agent"))
+        fm.addItem(item(L("预览 Markdown"),#selector(openMarkdown),"m",[.command,.shift],id:"markdown-preview"))
         fm.addItem(item(L("命令面板"), #selector(openPalette), "k", id: "palette"))
         fm.addItem(item(L("新建工作区…"), #selector(openWorkspacePicker),
                         "w", [.command, .option], id: "new-workspace"))
@@ -482,6 +483,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let window = newSessionWindow()
         window.newTabPage()
         DockMenuController.activateWindow(window)
+    }
+    @objc func openMarkdown() {
+        let tab = commandWindow.tabs[commandWindow.selTab]
+        let leaf = (tab as? WsTab)?.ws.focusedLeaf ?? tab
+        leaf.markdown.open()
     }
     @objc func openPalette() { commandWindow.openPalette() }
     @objc func openWorkspacePicker() { commandWindow.openWorkspacePicker() }

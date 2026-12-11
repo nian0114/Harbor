@@ -1,0 +1,131 @@
+import AppKit
+import HarborKit
+
+/// AppKit-only reading surface. It overlays the session body, leaving the
+/// terminal grid and selection untouched and never invoking a web renderer.
+final class MarkdownDrawer: NSView {
+    let document: MarkdownDocument
+    let scroll = NSScrollView()
+    private let body = NSStackView()
+    private let raw = NSSegmentedControl(labels:[L("渲染视图"),L("Raw 原文")],trackingMode:.selectOne,target:nil,action:nil)
+    private let pin = HBtn(L("置顶"),style:.gray)
+    private(set) var pinned = false
+    var onClose: (() -> Void)?
+    init(document:MarkdownDocument,title:String) {
+        self.document = document
+        super.init(frame:.zero)
+        wantsLayer = true; layer?.hbBg = "content"; layer?.borderWidth = 1; layer?.hbBorder = "line"
+        setAccessibilityIdentifier("markdown-drawer")
+        let titleLabel = vWrappedLabel(title,font:.systemFont(ofSize:13,weight:.semibold),token:"text")
+        titleLabel.lineBreakMode = .byTruncatingMiddle; titleLabel.maximumNumberOfLines = 1
+        titleLabel.toolTip = title
+        raw.selectedSegment = 0; raw.target = self; raw.action = #selector(modeChanged)
+        raw.setAccessibilityIdentifier("markdown-mode")
+        pin.setAccessibilityIdentifier("markdown-pin"); pin.onTap = { [weak self] in self?.togglePin() }
+        let close = HBtn(L("关闭"),style:.gray); close.setAccessibilityIdentifier("markdown-close")
+        close.onTap = { [weak self] in self?.onClose?() }
+        let head = NSStackView(views:[titleLabel,NSView(),pin,close]); head.spacing = 8
+        let controls = NSStackView(views:[raw,NSView()]); controls.spacing = 8
+        scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+        body.orientation = .vertical; body.alignment = .leading; body.spacing = 10
+        body.edgeInsets = .init(top:18,left:20,bottom:26,right:20)
+        body.translatesAutoresizingMaskIntoConstraints = false; scroll.documentView = body
+        NSLayoutConstraint.activate([body.widthAnchor.constraint(equalTo:scroll.contentView.widthAnchor)])
+        [head,controls,scroll].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        NSLayoutConstraint.activate([
+            head.leadingAnchor.constraint(equalTo:leadingAnchor,constant:14),head.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-14),
+            head.topAnchor.constraint(equalTo:topAnchor,constant:12),head.heightAnchor.constraint(equalToConstant:30),
+            controls.leadingAnchor.constraint(equalTo:head.leadingAnchor),controls.trailingAnchor.constraint(equalTo:head.trailingAnchor),
+            controls.topAnchor.constraint(equalTo:head.bottomAnchor,constant:8),controls.heightAnchor.constraint(equalToConstant:26),
+            scroll.leadingAnchor.constraint(equalTo:leadingAnchor),scroll.trailingAnchor.constraint(equalTo:trailingAnchor),
+            scroll.topAnchor.constraint(equalTo:controls.bottomAnchor,constant:10),scroll.bottomAnchor.constraint(equalTo:bottomAnchor)])
+        rebuild()
+    }
+    required init?(coder:NSCoder) { nil }
+    func togglePin() {
+        pinned.toggle(); pin.titleText = pinned ? L("取消置顶") : L("置顶")
+        pin.setAccessibilityValue(pinned ? "1" : "0")
+    }
+    @objc private func modeChanged() { rebuild() }
+    func selectRaw(_ enabled:Bool) { raw.selectedSegment = enabled ? 1 : 0; rebuild() }
+    private func text(_ value:String,size:CGFloat = 13,bold:Bool = false,mono:Bool = false,token:String = "text",inline:Bool = true) -> NSTextField {
+        let field = NSTextField(wrappingLabelWithString:"")
+        field.isSelectable = true; field.maximumNumberOfLines = 0
+        field.font = mono ? .monospacedSystemFont(ofSize:size,weight:.regular) : .systemFont(ofSize:size,weight:bold ? .semibold : .regular)
+        field.hbText = token
+        if inline,!mono,let parsed = try? AttributedString(markdown:value,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+            let attributed = NSMutableAttributedString(attributedString:NSAttributedString(parsed))
+            attributed.addAttributes([.font:field.font!,.foregroundColor:Theme.dyn(token)],range:NSRange(location:0,length:attributed.length))
+            var offset = 0
+            for run in parsed.runs {
+                let length = String(parsed[run.range].characters).utf16.count
+                let range = NSRange(location:offset,length:length); offset += length
+                guard let intent = run.inlinePresentationIntent else { continue }
+                var font = intent.contains(.code) ? NSFont.monospacedSystemFont(ofSize:size-1,weight:.regular) : NSFont.systemFont(ofSize:size,weight:intent.contains(.stronglyEmphasized) || bold ? .semibold : .regular)
+                if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font,toHaveTrait:.italicFontMask) }
+                attributed.addAttribute(.font,value:font,range:range)
+            }
+            // URLs in untrusted text are inert unless explicitly web links.
+            attributed.enumerateAttribute(.link,in:NSRange(location:0,length:attributed.length)) { link,range,_ in
+                let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
+                if !["http","https"].contains(url?.scheme?.lowercased() ?? "") { attributed.removeAttribute(.link,range:range) }
+            }
+            field.attributedStringValue = attributed
+        } else { field.stringValue = value }
+        field.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        return field
+    }
+    private func append(_ view:NSView) {
+        body.addArrangedSubview(view); view.translatesAutoresizingMaskIntoConstraints = false
+        view.widthAnchor.constraint(equalTo:body.widthAnchor,constant:-40).isActive = true
+    }
+    private func rebuild() {
+        for view in body.arrangedSubviews { body.removeArrangedSubview(view); view.removeFromSuperview() }
+        if raw.selectedSegment == 1 {
+            let value = text(document.source,size:12,mono:true,inline:false)
+            value.setAccessibilityIdentifier("markdown-raw"); append(value); return
+        }
+        for block in document.blocks.prefix(1000) {
+            switch block {
+            case let .heading(level,value): append(text(value,size:level == 1 ? 20 : level == 2 ? 17 : 14,bold:true))
+            case let .paragraph(value): append(text(value))
+            case let .quote(value): append(text("▎ "+value,token:"text2"))
+            case let .list(value): append(text(value))
+            case .rule:
+                let line = NSBox(); line.boxType = .separator; append(line)
+            case let .table(rows):
+                // Keep rendering bounded; Raw always contains the full source.
+                let count = min(12,rows.map(\.count).max() ?? 0)
+                let cells = rows.prefix(128).enumerated().map { index,row in
+                    (0..<count).map { text($0 < row.count ? row[$0] : "",size:12,bold:index == 0) as NSView }
+                }
+                let grid = NSGridView(views:cells); grid.columnSpacing = 10; grid.rowSpacing = 8
+                grid.wantsLayer = true; grid.layer?.hbBg = "subtle"; grid.layer?.cornerRadius = 5
+                grid.setAccessibilityIdentifier("markdown-table"); append(grid)
+                if rows.count > 128 || rows.contains(where:{ $0.count > 12 }) { append(text(L("内容较长，请切换 Raw 查看完整原文"),size:11,token:"text3")) }
+            case let .code(language,source):
+                let copy = HBtn(L("复制代码"),style:.gray)
+                copy.setAccessibilityIdentifier("markdown-copy-code")
+                copy.onTap = {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(source,forType:.string)
+                }
+                let header = NSStackView(views:[text(language,size:11,token:"text3",inline:false),NSView(),copy]); header.spacing = 8
+                let code = text(source,size:12,mono:true,inline:false)
+                let highlighted = NSMutableAttributedString(attributedString:code.attributedStringValue)
+                if let regex = try? NSRegularExpression(pattern:#"\b(?:func|let|var|if|else|return|class|struct|def|import|from|const|function|for|while|true|false|null|nil)\b|\b[0-9]+\b|\"[^\"\n]*\"|'[^'\n]*'"#) {
+                    for hit in regex.matches(in:source,range:NSRange(source.startIndex...,in:source)) {
+                        highlighted.addAttribute(.foregroundColor,value:Theme.dyn("blue"),range:hit.range)
+                    }
+                }
+                code.attributedStringValue = highlighted; code.setAccessibilityIdentifier("markdown-code")
+                let stack = NSStackView(views:[header,code]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
+                stack.edgeInsets = .init(top:10,left:12,bottom:12,right:12)
+                stack.wantsLayer = true; stack.layer?.hbBg = "subtle"; stack.layer?.cornerRadius = 8
+                header.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
+                code.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
+                append(stack)
+            }
+        }
+        if document.blocks.count > 1000 { append(text(L("内容较长，请切换 Raw 查看完整原文"),size:11,token:"text3")) }
+    }
+}

@@ -60,7 +60,7 @@ final class SSHTab: TermTab, ConnDelegate {
             term.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         term.isHidden = true
-        self.term = term
+        self.term = term; wireMarkdown()
         let initialHost:HostRec? = {
             if let hostId {
                 let store = HostStore(); store.reload()
@@ -265,6 +265,7 @@ final class SSHTab: TermTab, ConnDelegate {
             guard let self, let s, self.session === s else { return }
             var e = ev
             if self.conn.handleEvent(&e) { return }
+            self.markdownEvent(ev)
             switch ev.type {
             case HB_SESS_EV_OUTPUT: term?.poke()
             case HB_SESS_EV_TITLE:
@@ -625,6 +626,7 @@ final class SSHTab: TermTab, ConnDelegate {
     override var running: Bool { session?.alive ?? false }
     @objc override func restart() { retry() }
     override func kill() {
+        markdownPreview?.invalidate()
         term?.offlineInput = nil; offlineBuffer.clear(); recoveryBanner = nil
         onboarding?.invalidate()
         conn.cancel()
