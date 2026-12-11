@@ -29,6 +29,7 @@ final class SSHTab: TermTab, ConnDelegate {
     private var connectedOnce = false
     private var flowHost: HostRec?
     private let startupSnippet = StartupSnippet()
+    private var unattendedRestore:SessionLayout.Pane?
     private let offlineBuffer = OfflineInputBuffer()
     private var recovering = false
     private var recoveryConnected = false
@@ -123,6 +124,13 @@ final class SSHTab: TermTab, ConnDelegate {
         guard let term else { return }
         let grid = term.sessionGrid()
         conn.start(rows: Int32(grid.rows), cols: Int32(grid.cols))
+    }
+    @discardableResult func restoreWithoutInteraction() -> Bool {
+        guard restorationPending,let source=restorationSource,view.window != nil,
+              HostCredentialPolicy.canRestoreWithoutInteraction(hostID:conn.hostId) else { return false }
+        unattendedRestore=source; conn.unattended=true
+        if !activateRestoredSession() { unattendedRestore=nil; conn.unattended=false; return false }
+        return true
     }
     private func startQuick(_ host: HostRec, password: String?) {
         session?.onEvent = nil
@@ -292,6 +300,7 @@ final class SSHTab: TermTab, ConnDelegate {
         s.drain()
     }
     func connConnected(_ c: ConnCtl) {
+        unattendedRestore=nil; c.unattended=false
         connectedOnce = true
         ended = false; failed = false
         resetExit()
@@ -339,6 +348,12 @@ final class SSHTab: TermTab, ConnDelegate {
     }
     func connFailed(_ c: ConnCtl, code: Int, title t: String,
                     details: String?) {
+        if let source=unattendedRestore {
+            unattendedRestore=nil; c.unattended=false; failed=false; statusDot=Theme.dotPend
+            if let host=flowHost { installFlow(host) }
+            let auth=[0,Int(HB_SSH_ERR_AUTH.rawValue),Int(HB_SSH_ERR_CANCELLED.rawValue),Int(HB_SSH_ERR_HOSTKEY_CHANGED.rawValue),Int(HB_SSH_ERR_HOSTKEY_REJECTED.rawValue)].contains(code)
+            deferSessionStart(source:source,message:(auth ? L("已恢复 · 待认证") : L("已恢复 · 待连接"))+"\n"+t); return
+        }
         failed = true
         statusDot = Theme.dotErr
         if let onboarding { onboarding.failed(t,details:details); return }

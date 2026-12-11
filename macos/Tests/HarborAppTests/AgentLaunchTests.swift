@@ -92,6 +92,7 @@ final class AgentLaunchTests:AppControllerTestCase {
         app.win.closeTabNow(app.win.selTab); XCTAssertTrue(app.win.reopenClosedTab()); pump()
         let restored=try XCTUnwrap(app.win.tabs[app.win.selTab] as? WsTab),leaf=try XCTUnwrap(restored.ws.focusedLeaf as? AgentTermTab)
         SessionRestoration.activateReopened(restored); XCTAssertNil(leaf.session); XCTAssertTrue(leaf.restorationPending)
+        XCTAssertEqual(SessionRestoration.connectAllWithoutInteraction(in:app.win),0); XCTAssertNil(leaf.session)
         XCTAssertFalse(leaf.activateRestoredSession()); XCTAssertNil(leaf.session)
         let button=try XCTUnwrap(leaf.stateDefaultAction); button.performClick(nil); pump()
         XCTAssertFalse(leaf.restorationPending); wait { leaf.session?.foregroundProcess?.name == "cat" }

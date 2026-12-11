@@ -58,15 +58,17 @@ class TermTab: NSObject {
     var stateDefaultAction: NSButton? { restoreButton }
     private var restoreGate: NSView?
     private var restoreButton: HBtn?
+    private var restoreMessage:String?
     private(set) var restorationSource: SessionLayout.Pane?
     var restorationPending: Bool { restoreGate != nil }
     var initialWorkingDirectory: String?
     var requiresExplicitRestoredStart:Bool { false }
-    func deferSessionStart(source: SessionLayout.Pane? = nil) {
+    func deferSessionStart(source: SessionLayout.Pane? = nil,message:String? = nil) {
+        restoreMessage=message
         restorationSource = source; initialWorkingDirectory = source?.cwd
         let gate = NSView(); gate.wantsLayer = true; gate.layer?.hbBg = "content"
         gate.setAccessibilityIdentifier("session-restore-gate")
-        let label = vWrappedLabel(requiresExplicitRestoredStart ? L("已恢复 · Agent 待启动") : L("已恢复 · 待连接"),font:.systemFont(ofSize:13),token:"text2")
+        let label = vWrappedLabel(message ?? (requiresExplicitRestoredStart ? L("已恢复 · Agent 待启动") : L("已恢复 · 待连接")),font:.systemFont(ofSize:13),token:"text2")
         label.alignment = .center
         let button = HBtn(requiresExplicitRestoredStart ? L("启动成员") : L("连接"),style:.primary)
         button.setAccessibilityIdentifier("session-restore-connect")
@@ -81,10 +83,12 @@ class TermTab: NSObject {
             stack.widthAnchor.constraint(lessThanOrEqualTo:gate.widthAnchor,multiplier:0.92)])
         restoreGate?.removeFromSuperview(); restoreGate = gate; restoreButton = button
         statusDot = Theme.dotPend
+        notifyMetadataChanged()
     }
     @discardableResult func activateRestoredSession(explicit:Bool = false) -> Bool {
         guard restorationPending,view.window != nil,!requiresExplicitRestoredStart || explicit else { return false }
         restoreGate?.removeFromSuperview(); restoreGate = nil; restoreButton = nil
+        restoreMessage=nil
         startSession(); notifyMetadataChanged(); return true
     }
     private(set) var markdownPreview: TerminalMarkdownPreview?
@@ -232,7 +236,7 @@ class TermTab: NSObject {
         case .unknown: return .ready
         }
     }
-    var sessionListDetail: String { restorationPending ? L("已恢复 · 待连接") : sessionListState.label }
+    var sessionListDetail: String { restorationPending ? restoreMessage ?? (requiresExplicitRestoredStart ? L("已恢复 · Agent 待启动") : L("已恢复 · 待连接")) : sessionListState.label }
     var sessionListIcon: String { "local" }
     var sessionListShared: Bool { shareOn }
 

@@ -9910,3 +9910,18 @@ msgstr "Existing work keeps its own role text and version. Deletion does not rew
 
 msgid "自动恢复需要手动验证主机密钥"
 msgstr "Automatic restoration requires manual host-key verification"
+
+msgid "已恢复 · 待认证"
+msgstr "Restored · Awaiting authentication"
+
+msgid "%d 个恢复会话待连接"
+msgstr "%d restored sessions awaiting connection"
+
+msgid "全部连接"
+msgstr "Connect all"
+
+msgid "仅自动连接无需交互认证的会话，其他会话请单独连接或启动。"
+msgstr "Connect sessions that need no interactive authentication. Connect or start the others individually."
+
+msgid "其他会话需要单独认证或启动"
+msgstr "Other sessions need individual authentication or startup"
