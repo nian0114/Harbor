@@ -341,6 +341,36 @@ missing templates remain visibly deleted with their copied text intact. Workflow
 reopen preserves assignment text and provenance. Template/provenance edits are
 future dispatch configuration; existing task tickets retain their snapshots.
 
+### Native local channel ownership
+
+`BoardLocalRuntime` binds the workspace's durable board to a short-lived private
+Unix socket under `/private/tmp/harbor-board-<uid>/<random-run>/rpc.sock`.
+The UID directory must be owned by the current user, mode 0700, and not a link;
+each fresh run owns its own socket and never deletes another run. Long
+Application Support paths are not used for Unix socket addresses.
+
+Native sampling associates each bound local non-shell process with its Session,
+PID, start time and current binding. Each instance gets a private 0700 directory,
+0600 credential/contract files, and a 0700 `board` helper wrapping the actual
+Harbor executable. The helper quotes fixed paths and preserves argument
+boundaries. Tokens appear only in the private credential file, never in helper
+arguments, contract text, copied instructions or board state. The helper has the
+same verbs as `harbor board`. Remote members never receive a local substitute.
+
+The native owner samples every 750 ms, revokes capabilities when it observes a
+process/Session/binding change, and prepares a new instance when appropriate.
+Revocation removes the in-memory capability even if saving availability fails.
+Closing the workspace stops the listener, revokes identities and removes only its
+own run files; it does not terminate adopted terminals. No background service is
+started for an unbound graph or an ordinary shell. Credentials are ephemeral and
+are recreated after application restart, never restored from layout/board state.
+
+Member details show the real hello acknowledgment separately from Agent/input
+verification. The acknowledgment updates the status label without rebuilding
+the inspector or disturbing its field editor. View contract/copy initialization
+instructions allow explicit setup while input-idle adapters remain incomplete;
+preparing files does not type into a terminal, invoke a model, or claim readiness.
+
 The native editor and local durable CLI/socket exist, but are not yet a live
 collaboration runner. Safe PTY dispatch, remote board forwarding/startup, live
 connection/model tests and complete runtime navigation remain subsequent layers.
