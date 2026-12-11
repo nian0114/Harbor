@@ -121,6 +121,9 @@ test('rd-file-receive', test_rd_file_receive)
 test_rd_rdp_files = executable('test_rd_rdp_files', 'test_rd_rdp_files.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('rd-rdp-files', test_rd_rdp_files)
+test_rd_rdp_receive = executable('test_rd_rdp_receive', 'test_rd_rdp_receive.c',
+    include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
+test('rd-rdp-receive', test_rd_rdp_receive)
 test_rd_framebuffer = executable('test_rd_framebuffer', 'test_rd_framebuffer.c',
     include_directories: include_directories('../src'),
     dependencies: harbor_core_dep,

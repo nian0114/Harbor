@@ -52,6 +52,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     atomic_init(&rd->h264_frames,0);
     atomic_init(&rd->h264_hardware,false);
     atomic_init(&rd->file_offer_sequence,0);
+    atomic_init(&rd->receive_epoch,0);
     rd->o.connect_timeout_s = o->connect_timeout_s > 0 ? o->connect_timeout_s : 15;
     rd->o.host = xstrdup(o->host);
     rd->o.user = xstrdup(o->user);
@@ -96,9 +97,10 @@ static void ev_notify(hb_rd *rd)
 /* 在 ev_mu 下调用：把 ev 挂队尾。ev 内 malloc 字段由队列接管。 */
 static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
 {
-    if(ev->type==HB_RD_EV_FILE_CLIPBOARD&&ev->code==HB_RD_FILE_PROGRESS){
+    if((ev->type==HB_RD_EV_FILE_CLIPBOARD&&ev->code==HB_RD_FILE_PROGRESS)||
+       (ev->type==HB_RD_EV_FILE_RECEIVE&&ev->code==HB_RD_RECEIVE_PROGRESS)){
         for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
-            if(pending->ev.type==HB_RD_EV_FILE_CLIPBOARD&&pending->ev.code==HB_RD_FILE_PROGRESS&&pending->ev.id==ev->id){
+            if(pending->ev.type==ev->type&&pending->ev.code==ev->code&&pending->ev.id==ev->id){
                 pending->ev.done=ev->done;pending->ev.total=ev->total;hb_rd_event_clear(ev);return;
             }
         }
@@ -452,6 +454,21 @@ void hb_rd_clipboard_files_cancel(hb_rd *rd,uint64_t id)
     if(!rd||rd->o.proto!=HB_RD_RDP||!id)return;
     rd_in input={.t=RD_IN_FILES_CANCEL,.id=id};in_enqueue(rd,&input);
 }
+uint64_t hb_rd_receive_file(hb_rd *rd,uint64_t selection,uint32_t index,const char *destination)
+{
+    if(!rd||rd->o.proto!=HB_RD_RDP||!selection||index>=64||!destination||destination[0]!='/'||
+       strlen(destination)>16384||!hb__rd_clip_receive(rd)||hb__rd_closing(rd))return 0;
+    pthread_mutex_lock(&rd->ev_mu);bool ended=rd->exited;pthread_mutex_unlock(&rd->ev_mu);if(ended)return 0;
+    char *path=strdup(destination);if(!path)return 0;
+    uint64_t id=atomic_fetch_add(&rd->file_offer_sequence,1)+1;if(!id){free(path);return 0;}
+    rd_in input={.t=RD_IN_FILE_RECEIVE,.id=id,.related=selection,.x=(int)index,.text=path,.epoch=atomic_load(&rd->receive_epoch)};
+    return in_enqueue(rd,&input)?id:0;
+}
+void hb_rd_receive_file_cancel(hb_rd *rd,uint64_t operation)
+{
+    if(!rd||rd->o.proto!=HB_RD_RDP||!operation)return;
+    rd_in input={.t=RD_IN_FILE_RECEIVE_CANCEL,.id=operation};in_enqueue(rd,&input);
+}
 
 void hb_rd_request_size(hb_rd *rd, int w, int h)
 {
@@ -500,7 +517,12 @@ bool hb__rd_clip_receive(hb_rd *rd) {
     return p == HB_RD_CLIP_BOTH || p == HB_RD_CLIP_RECEIVE;
 }
 void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy) {
-    atomic_store(&rd->clipboard_policy,policy >= HB_RD_CLIP_BOTH && policy <= HB_RD_CLIP_NONE ? policy : HB_RD_CLIP_NONE);
+    int next=policy >= HB_RD_CLIP_BOTH && policy <= HB_RD_CLIP_NONE ? policy : HB_RD_CLIP_NONE;
+    int old=atomic_exchange(&rd->clipboard_policy,next);
+    if((old==HB_RD_CLIP_BOTH||old==HB_RD_CLIP_RECEIVE)&&(next==HB_RD_CLIP_SEND||next==HB_RD_CLIP_NONE)){
+        atomic_fetch_add(&rd->receive_epoch,1);
+        if(rd->o.proto==HB_RD_RDP){rd_in input={.t=RD_IN_RECEIVE_POLICY};in_enqueue(rd,&input);}
+    }
     if(!hb__rd_clip_send(rd))cancel_file_offers(rd);
 }
 void hb_rd_set_audio(hb_rd *rd, bool enabled) {
