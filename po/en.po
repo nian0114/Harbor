@@ -10400,3 +10400,102 @@ msgstr "Pause Member"
 #. macOS collaboration owner controls
 msgid "恢复成员"
 msgstr "Resume Member"
+
+msgid "无法创建 RemoteApp Metal 画面源，请退出融合模式后重试。"
+msgstr "Cannot create the RemoteApp Metal renderer. Exit seamless mode and try again."
+
+msgid "正在协商 RemoteApp…"
+msgstr "Negotiating RemoteApp…"
+
+msgid "RemoteApp 连接中断；点击重新连接才会再次请求启动应用。"
+msgstr "RemoteApp disconnected. Reconnect explicitly to request another application launch."
+
+msgid "退出融合"
+msgstr "Exit seamless mode"
+
+msgid "融合模式使用远端应用窗口尺寸"
+msgstr "Seamless mode uses remote application window sizes"
+
+msgid "配置应用…"
+msgstr "Configure application…"
+
+msgid "融合窗口模式…"
+msgstr "Seamless window mode…"
+
+msgid "融合窗口模式"
+msgstr "Seamless window mode"
+
+msgid "填写远端应用路径或已发布的 RemoteApp 别名。连接并启动会重新建立 RDP 连接；断线后不会自动重复启动。"
+msgstr "Enter the remote application path or published RemoteApp alias. Connect and launch establishes a new RDP connection. Disconnection does not automatically relaunch the application."
+
+msgid "远端应用（必填）"
+msgstr "Remote application (required)"
+
+msgid "启动参数（可选）"
+msgstr "Launch arguments (optional)"
+
+msgid "工作目录（可选）"
+msgstr "Working directory (optional)"
+
+msgid "连接并启动"
+msgstr "Connect and launch"
+
+msgid "请填写应用；路径或目录最多 4096 字节，参数最多 8192 字节，不能包含控制字符。"
+msgstr "Enter an application. Paths and directories allow up to 4096 bytes and arguments up to 8192 bytes. Control characters are not allowed."
+
+msgid "RAIL · %@"
+msgstr "RAIL · %@"
+
+msgid "应用窗口"
+msgstr "Application windows"
+
+msgid "RAIL 白名单引导…"
+msgstr "RAIL allowlist guide…"
+
+msgid "未命名窗口"
+msgstr "Untitled window"
+
+msgid "等待远端应用窗口…"
+msgstr "Waiting for remote application windows…"
+
+msgid "已收到 RAIL 协商；等待桌面就绪"
+msgstr "RAIL negotiated; waiting for the desktop"
+
+msgid "RAIL 已就绪；等待启动回执"
+msgstr "RAIL ready; waiting for the launch result"
+
+msgid "服务端已接受启动；等待窗口信息"
+msgstr "The server accepted the launch; waiting for window information"
+
+msgid "已收到远端窗口信息"
+msgstr "Remote window information received"
+
+msgid "应用不在远端 RAIL 白名单中，请查看白名单引导。"
+msgstr "The application is not on the remote RAIL allowlist. See the allowlist guide."
+
+msgid "远端找不到应用，请检查应用路径或发布别名。"
+msgstr "The remote application was not found. Check its path or published alias."
+
+msgid "远端会话已锁定，请先恢复可操作桌面。"
+msgstr "The remote session is locked. Restore an interactive desktop first."
+
+msgid "远端没有完成桌面就绪，尚未发送应用启动请求。"
+msgstr "The remote desktop did not become ready. No application launch request was sent."
+
+msgid "RemoteApp 当前不可用；可退出融合返回整桌，或检查配置后手动重试。"
+msgstr "RemoteApp is unavailable. Exit seamless mode for the full desktop, or check the configuration and retry manually."
+
+msgid "远端窗口已清除；等待会话更新"
+msgstr "Remote windows cleared; waiting for session updates"
+
+msgid "%d 个远端窗口"
+msgstr "%d remote windows"
+
+msgid "RAIL 白名单引导"
+msgstr "RAIL allowlist guide"
+
+msgid "仅在服务器返回应用不在白名单时使用。下方操作只复制命令；请由 Windows 管理员在远端提权 PowerShell 中执行。该命令允许 RAIL 启动未列入白名单的应用，会放宽整台主机的 RemoteApp 策略。"
+msgstr "Use this only when the server reports that an application is not on the allowlist. This action only copies a command. A Windows administrator must run it in an elevated PowerShell session on the remote host. It permits RAIL to launch applications outside the allowlist and relaxes the RemoteApp policy for the entire host."
+
+msgid "复制命令"
+msgstr "Copy command"

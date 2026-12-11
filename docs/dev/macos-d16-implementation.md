@@ -11,7 +11,7 @@
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
-| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL通道/启动回执/窗口元数据/代次控制已接入，原生融合窗口与L1/L2/L3继续实施 |
+| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口及白名单复制引导已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP普通文件生产双向通道/原生胶囊及Mac按需文件URL/选目录接收已接入；默认Desktop、目录和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
 
@@ -413,3 +413,14 @@ Core测试夹具符号修复：test_sftp_channels/test_sftp_resume直接包含�
 全Core目标编译通过；638条RAIL生产设置/回调/worker检查通过，9组相关Core回归（含真实TLS/RDP）通过，34项现有原生菜单/焦点/文件/独立窗口兼容回归通过，i18n保持2012条Swift/1090条C。日志：rail-core-build-final.log、rail-core-verified.log、rail-negotiated-core.log、rail-native-compatibility.log。协议公开在docs/api/remote-app.md。
 
 使用此前已确认的证书与用户提供的测试主机做真实RemoteApp协商，计划请求自退出测试进程，仅收到登录成功和基础协商（remote_app_mode=true、rail_support=1、window_support=2），没有ARC完成，因此没有发送启动请求；一次15秒desktop_not_ready，补诊断复测则在无窗口/执行回执前提前断开。未写注册表/策略、未发送初始化或粘贴命令，未启动测试进程。日志：rail-windows-probe.log、rail-windows-negotiation.log（不含凭据/窗口标题）。这不等于原生融合窗口或Windows端到端通过；图像到窗口映射、遮罩/图标/启动器/Dock、全套窗口行为与L1/L2/L3/Helper继续实施。
+
+
+## FR-07 macOS原生RemoteApp窗口与显式启动入口
+
+新增每会话RemoteAppWindows管理器：完整快照更新同一个无边框NSWindow，ID复用按递增代次换实例；删除/清空/不可用/退出/Tab销毁清理本地窗口与回调，旧菜单/旧窗口回调不能操作新实例。收到的几何不回发MOVE，用户移动/缩放/激活仅入队，不伪造服务端回执；关闭（含聚焦RemoteApp时的Harbor关闭菜单路由）等待实际删除。只读前释放已按键，焦点丢失释放，输入/文本剪贴板/文件拖入复用所属连接门禁。同步show/hide与兄弟窗口Z序，避免改变无关应用窗口级别或主动抢其键盘焦点。窗口列表捕获准确代次。
+
+RDP视图/Tab右键增加融合入口，VNC隐藏；路径/别名、参数、工作目录独立校验，错误保留表单。显式连接并启动沿用证书/认证/隧道流程；进入/退出当前会重建连接。融合模式断线不会backoff自动重启应用，色深不能触发隐式重复启动；请求仅当前Tab内存，默认值保存与恢复不保存启动信息。状态分开说明协商、桌面就绪、启动回执与收到窗口信息。白名单错误提供复制提权PowerShell命令的引导，明确其整机策略影响，仅用户点击复制，不自动执行/SSH修改。退出融合回整桌，不批量关闭远端应用。
+
+27项像素/窗口/菜单/桌面兼容组合通过；补充合法表单提交/默认值保存/退出路径后6项原生窗口专项全过。i18n2045条Swift/1090条C通过。日志rail-native-windows-verified-final.log、rail-launch-ui-final.log、rail-i18n-final.log。窗口事件为受控Core事件，像素为真实公共framebuffer注入；关闭菜单测试覆盖实际路由函数，不代替物理键盘/真实Windows联验。测试会话未获得系统key-window时的屏幕焦点断言未计为通过。
+
+完整形状鼠标穿透、owner/modal窗口、localMoveSize/min-max、现代GFX窗口surface/AVC、多应用启动器与图标/Dock代理、自动L3降级及L1 SSH修复/L2 Helper仍未完成。Windows仍缺ARC/窗口回执，本批未重试或修改该主机，不将原生受控事件测试计为L1端到端/120Hz通过。

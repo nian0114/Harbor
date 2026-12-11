@@ -1,0 +1,158 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class RemoteAppWindowTests: XCTestCase {
+    private func fixture() throws -> (RdSession, RemoteAppWindows) {
+        _ = NSApplication.shared
+        var opts = hb_rd_opts(); opts.proto = HB_RD_VNC; opts.port = 1
+        let session = "127.0.0.1".withCString { opts.host = $0; return RdSession(opts:&opts) }
+        session.stopSource()
+        guard let windows = RemoteAppWindows(session:session,origin:CGPoint(x:100,y:900),pixelsPerPoint:2,present:false) else {
+            session.free_(); throw XCTSkip("Metal unavailable")
+        }
+        return (session,windows)
+    }
+    private func send(_ windows: RemoteAppWindows, stage: hb_rd_rail_stage, id: UInt64 = 10, generation: UInt64 = 1, json: [String: Any]? = nil) throws {
+        var ev = hb_rd_event(); ev.type = HB_RD_EV_RAIL; ev.code = Int32(stage.rawValue); ev.id = id; ev.done = generation
+        if let json {
+            let data = try JSONSerialization.data(withJSONObject:json)
+            try XCTUnwrap(String(data:data,encoding:.utf8)).withCString { ev.text = UnsafeMutablePointer(mutating:$0); windows.receive(ev) }
+        } else { windows.receive(ev) }
+    }
+    private func window(_ windows: RemoteAppWindows, id: UInt32 = 10, generation: UInt64 = 1, changes: [String: Any] = [:]) throws {
+        var json: [String: Any] = ["id":id,"owner":0,"style":0,"extended_style":0,"show":5,"title":"Editor",
+            "x":20,"y":40,"width":400,"height":200,"client_x":20,"client_y":40,"client_width":400,"client_height":200,
+            "client_delta_x":0,"client_delta_y":0,"visible_x":20,"visible_y":40,
+            "rects_known":false,"visibility_known":true,"rects":[],"visibility":[[0,0,400,200]]]
+        json.merge(changes) { _,new in new }
+        try send(windows,stage:HB_RD_RAIL_WINDOW,id:UInt64(id),generation:generation,json:json)
+    }
+    func testWindowLifecycleRetainsNativeIdentityAndWaitsForDeleteReceipt() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        var controls: [RemoteAppWindows.Control] = []
+        windows.onControl = { id,generation,control in XCTAssertEqual(id,10); XCTAssertEqual(generation,1); controls.append(control); return true }
+        try window(windows)
+        let first = try XCTUnwrap(windows.entries[10]); XCTAssertEqual(first.window.frame,CGRect(x:110,y:780,width:200,height:100))
+        XCTAssertEqual(first.window.styleMask,.borderless); XCTAssertFalse(first.window.isOpaque)
+        try window(windows,changes:["title":"Updated","x":60])
+        XCTAssertTrue(windows.entries[10]?.window === first.window); XCTAssertEqual(first.window.title,"Updated")
+        XCTAssertTrue(controls.isEmpty,"Peer geometry must not echo a move command")
+        first.window.performClose(nil)
+        XCTAssertEqual(controls,[.close]); XCTAssertNotNil(windows.entries[10],"Queueing close is not a server close receipt")
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,generation:2); XCTAssertNotNil(windows.entries[10])
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED); XCTAssertNil(windows.entries[10])
+        XCTAssertEqual(controls,[.close],"Local teardown must not send another close")
+        try window(windows); XCTAssertTrue(windows.entries.isEmpty,"Late snapshot must not resurrect a deleted generation")
+    }
+    func testReusedIDsAndInvalidatedSessionsRejectOldNativeCallbacks() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        var calls: [(UInt64,RemoteAppWindows.Control)] = []
+        windows.onControl = { _,gen,action in calls.append((gen,action)); return true }
+        try window(windows)
+        let old = try XCTUnwrap(windows.entries[10]), staleClose = old.window.onCloseRequest, staleActivate = old.window.onActivate
+        try window(windows,generation:2,changes:["title":"Replacement"])
+        let replacement = try XCTUnwrap(windows.entries[10]); XCTAssertFalse(replacement.window === old.window)
+        staleClose?(); staleActivate?(true); XCTAssertTrue(calls.isEmpty)
+        try window(windows,generation:1,changes:["title":"Stale"]); XCTAssertEqual(replacement.window.title,"Replacement")
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,generation:1); XCTAssertEqual(windows.entries[10]?.generation,2)
+        replacement.window.performClose(nil); XCTAssertEqual(calls.count,1); XCTAssertEqual(calls.first?.0,2)
+        let closed = replacement.window.onCloseRequest
+        windows.invalidate(); closed?(); XCTAssertEqual(calls.count,1); XCTAssertTrue(windows.entries.isEmpty)
+        try window(windows,generation:3); XCTAssertTrue(windows.entries.isEmpty)
+    }
+    func testGeometryReadOnlyAndDesktopOrderAreIndependentFromPeerReceipts() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        var controls: [RemoteAppWindows.Control] = []
+        windows.onControl = { _,_,action in controls.append(action); return true }
+        try window(windows); try window(windows,id:20,generation:2)
+        try send(windows,stage:HB_RD_RAIL_DESKTOP,json:["active":20,"order":[20,10]])
+        XCTAssertEqual(windows.active,20); XCTAssertEqual(windows.order,[20,10])
+        let entry = try XCTUnwrap(windows.entries[10]), rect = CGRect(x:200,y:500,width:300,height:200)
+        entry.window.setFrame(rect,display:false); entry.window.onGeometry?()
+        XCTAssertEqual(controls.last,.move(CGRect(x:200,y:400,width:600,height:400)))
+        XCTAssertEqual(entry.state.frame,CGRect(x:20,y:40,width:400,height:200),"A queued move must not forge a peer receipt")
+        let count = controls.count
+        windows.viewOnly = true; entry.window.onActivate?(true); entry.window.performClose(nil); entry.window.onGeometry?()
+        XCTAssertEqual(controls.count,count)
+        try send(windows,stage:HB_RD_RAIL_CLEARED); XCTAssertTrue(windows.entries.isEmpty); XCTAssertEqual(windows.order,[])
+        try window(windows,generation:1); XCTAssertTrue(windows.entries.isEmpty)
+        try window(windows,generation:3); XCTAssertEqual(windows.entries.count,1)
+    }
+    func testLaunchRequestIsLiteralBoundedAndMenusRespectProtocol() throws {
+        let request = try XCTUnwrap(RemoteAppLaunchRequest(program:" C:\\Apps\\Editor.exe ",arguments:"--name '$HOME;literal'",directory:"C:\\Work"))
+        XCTAssertEqual(request.program,"C:\\Apps\\Editor.exe"); XCTAssertEqual(request.arguments,"--name '$HOME;literal'")
+        XCTAssertNotNil(RemoteAppLaunchRequest(program:"||published-app"))
+        for program in ["", "  ", "bad\n.exe", "bad.exe\t", String(repeating:"x",count:4097)] { XCTAssertNil(RemoteAppLaunchRequest(program:program)) }
+        XCTAssertNil(RemoteAppLaunchRequest(program:"ok.exe",arguments:String(repeating:"x",count:8193)))
+        XCTAssertNil(RemoteAppLaunchRequest(program:"ok.exe",directory:"bad\u{0}dir"))
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"proto","rdp"); hb_obj_set_str(object,"address","fixture.invalid")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let id = hb_obj_id(object).str; defer { Vault.shared.delete(id) }
+        let tab = DesktopTab(hostId:id,title:"RemoteApp fixture"); defer { tab.kill() }
+        XCTAssertTrue(tab.supportsRemoteApp); XCTAssertFalse(tab.remoteAppActive)
+        XCTAssertTrue(tab.remoteMenuEntries(.view).contains { $0.title == L("融合窗口模式…") })
+        hb_obj_set_str(object,"proto","vnc"); XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let vnc = DesktopTab(hostId:id,title:"VNC fixture"); defer { vnc.kill() }
+        XCTAssertFalse(vnc.supportsRemoteApp); XCTAssertFalse(vnc.remoteMenuEntries(.view).contains { $0.title == L("融合窗口模式…") })
+        XCTAssertEqual(RemoteDesktopSettings.read(object),RemoteDesktopSettings())
+    }
+    private func pump() { RunLoop.current.run(until:Date().addingTimeInterval(0.08)) }
+    private func descendants(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testLaunchSheetKeepsInvalidDraftAndCancelDoesNotRequestAConnection() throws {
+        _ = NSApplication.shared
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"proto","rdp"); hb_obj_set_str(object,"address","fixture.invalid")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let id = hb_obj_id(object).str; defer { Vault.shared.delete(id) }
+        let window = MainWindow(startServices:false), tab = DesktopTab(hostId:id,title:"RemoteApp")
+        window.tabs.append(tab); window.strip.tabs = window.tabs; window.select(window.tabs.count-1)
+        window.makeKeyAndOrderFront(nil); pump()
+        defer { (window.attachedSheet?.contentView as? HModal)?.dismiss(false); tab.kill(); window.close() }
+        tab.configureRemoteApp(); pump()
+        let modal = try XCTUnwrap(window.attachedSheet?.contentView as? HModal)
+        let program = try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "remote-app-program" } as? NSTextField)
+        let arguments = try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "remote-app-arguments" } as? NSTextField)
+        let launch = try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "remote-app-launch" } as? NSButton)
+        program.stringValue = "bad\n.exe"; arguments.stringValue = "keep this draft"
+        launch.performClick(nil); pump()
+        XCTAssertTrue(window.attachedSheet?.contentView === modal)
+        XCTAssertEqual(program.stringValue,"bad\n.exe"); XCTAssertEqual(arguments.stringValue,"keep this draft")
+        XCTAssertFalse(tab.remoteAppActive); XCTAssertNil(tab.remoteAppWindows)
+        modal.dismiss(false); pump(); XCTAssertNil(window.attachedSheet); XCTAssertFalse(tab.remoteAppActive)
+        tab.performRemoteCommand("readonly"); tab.configureRemoteApp(); pump(); XCTAssertNil(window.attachedSheet)
+        tab.performRemoteCommand("readonly"); tab.configureRemoteApp(); pump()
+        let valid = try XCTUnwrap(window.attachedSheet?.contentView as? HModal)
+        let appField = try XCTUnwrap(descendants(valid).first { $0.accessibilityIdentifier() == "remote-app-program" } as? NSTextField)
+        appField.stringValue = "||published-app"
+        let apply = try XCTUnwrap(descendants(valid).first { $0.accessibilityIdentifier() == "remote-app-launch" } as? NSButton)
+        apply.performClick(nil); pump()
+        XCTAssertTrue(tab.remoteAppActive); XCTAssertEqual(tab.remoteAppRequest?.program,"||published-app")
+        XCTAssertTrue(tab.saveRemoteDefaults())
+        let stored = try XCTUnwrap(Vault.shared.get(id)); defer { hb_obj_free(stored) }
+        XCTAssertEqual(RemoteDesktopSettings.read(stored),RemoteDesktopSettings())
+        XCTAssertEqual(hb_obj_get_str(stored,"remote_app").str,"")
+        tab.exitRemoteApp(); XCTAssertFalse(tab.remoteAppActive); XCTAssertNil(tab.remoteAppRequest)
+    }
+    func testCloseMenuTargetsRemoteWindowAndReadOnlyReleasesHeldInputFirst() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows)
+        let entry = try XCTUnwrap(windows.entries[10]); var closes = 0, releases = 0
+        windows.onControl = { _,_,control in if control == .close { closes += 1 }; return true }
+        windows.onInput = { input in if case .key(_,_,false) = input { releases += 1 } }
+        let app = App(), previous = NSApp.delegate; NSApp.delegate = app
+        defer { NSApp.delegate = previous }
+        app.closeActiveTab(in:entry.window); XCTAssertEqual(closes,1); XCTAssertNotNil(windows.entries[10])
+        let event = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,
+            windowNumber:entry.window.windowNumber,context:nil,characters:"a",charactersIgnoringModifiers:"a",isARepeat:false,keyCode:0))
+        entry.canvas.keyDown(with:event); windows.viewOnly = true
+        XCTAssertEqual(releases,1)
+        app.closeActiveTab(in:entry.window); XCTAssertEqual(closes,1)
+        var exit = hb_rd_event(); exit.type = HB_RD_EV_EXIT; windows.receive(exit)
+        XCTAssertTrue(windows.invalidated); XCTAssertTrue(windows.entries.isEmpty)
+        try window(windows,generation:2); XCTAssertTrue(windows.entries.isEmpty)
+    }
+}

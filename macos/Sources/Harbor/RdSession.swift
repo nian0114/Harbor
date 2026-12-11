@@ -95,6 +95,16 @@ final class RdSession {
     func setViewOnly(_ enabled: Bool) { if rd != nil { hb_rd_set_view_only(rd,enabled) } }
     func setAudio(_ enabled:Bool) { if rd != nil { hb_rd_set_audio(rd,enabled) } }
     func close() { if rd != nil { hb_rd_close(rd) } }
+    func remoteWindow(_ id: UInt32, generation: UInt64, control: RemoteAppWindows.Control) -> Bool {
+        guard let rd else { return false }
+        switch control {
+        case .activate(let active): return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_ACTIVATE,0,0,0,0,active)
+        case .close: return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_CLOSE,0,0,0,0,false)
+        case .move(let rect):
+            guard !rect.isNull, !rect.isInfinite, [rect.minX,rect.minY,rect.maxX,rect.maxY].allSatisfy({ $0.isFinite && $0 >= -32768 && $0 <= 32767 }), rect.width > 0, rect.height > 0 else { return false }
+            return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_MOVE,Int32(rect.minX),Int32(rect.minY),Int32(rect.width),Int32(rect.height),false)
+        }
+    }
 
     /// 主线程摘除事件源——cancel 后不再有 drain 入队，之后
     /// free_() 可在后台安全做 hb_rd_free（对齐 GTK g_source_remove
