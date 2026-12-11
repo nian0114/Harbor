@@ -305,7 +305,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         field.frame = .init(x:origin.x,y:origin.y,width:kind == .name ? max(130,230*viewport.zoom) : 100,height:26)
         field.stringValue = kind == .name ? work.name : String(kind == .concurrency ? work.concurrency : kind == .rounds ? work.roundLimit : work.retryLimit)
         field.setAccessibilityIdentifier("collaboration-inline-edit"); addSubview(field); inline=field; inlineTarget=(work.id,kind)
-        window?.makeFirstResponder(field); field.selectText(nil)
+        field.selectText(nil)
     }
     func controlTextDidEndEditing(_ notification:Notification) {
         guard let field=inline,let (id,kind)=inlineTarget else { return }
