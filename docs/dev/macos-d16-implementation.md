@@ -158,3 +158,5 @@ FR-23并发写入修复：board owner持有设备本地私有锁文件的非阻�
 新增同用户/私有目录Unix Socket、2MiB单帧上限/5秒非阻塞IO/8客户端并发，以及hello/status/task/list/read/ack/post协议v1。实际Harbor可执行文件的board命令在NSApplication、Vault和askpass分支之前返回，能力只从0600私有文件读取，不放命令参数或输出；长正文由--detail-file读取普通UTF-8文件。CLI和服务双重校验类型/权限，分页10条，时间为Unix秒；task只返回当前成员的岗位草稿。契约完整记录在docs/api/collaboration.md。
 
 4项真实Socket/CLI回归与9项board回归共13项通过，包含独立Harbor子进程hello→post长正文→另一成员read/ack、能力不输出且不创建Vault、实际peer PID、错误/超限帧后的listener可用、第二次bind失败不删除原socket、11消息分页、私有文件与符号链接拒绝。最终日志：board-socket-verified.log。该阶段尚未将CLI准备到原生Agent会话或建立远端反向转发，也未完成安全PTY投递；不能把本机RPC回归当作真实Agent协作联验。
+
+FR-23普通终端降噪修复：运行中SSH/Local底栏不再常驻监控规则说明，监控配置/信号和原入口保持有效；结束时仍显示退出摘要/退出码并跟随终端主题。8项原生监控默认值、终端主题与退出状态回归通过，覆盖全部信号配置隐藏及退出码/换主题不回归。日志：terminal-monitor-noise.log。

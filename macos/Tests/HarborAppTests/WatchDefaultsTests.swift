@@ -5,7 +5,7 @@ import XCTest
 @testable import Harbor
 
 final class WatchDefaultsTests: XCTestCase {
-    func testWorkspaceStatusTracksTheActualEnabledSignals() throws {
+    func testOrdinaryTerminalHidesRuleSummaryWithoutChangingMonitorSignals() throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let leaf = TermTab(title: "fixture", view: NSView()); leaf.watchOn = true
         let tab = WsTab(leaf: leaf, metadataVisibility: { true })
@@ -13,11 +13,12 @@ final class WatchDefaultsTests: XCTestCase {
         for (signals, expected): (UInt32, String) in [(8, L("空闲兜底")), (3, "EOF + OSC133"), (16, L("终端通知")), (32, L("等待人工处理")), (0, L("无启用信号"))] {
             leaf.watchSignals = signals; leaf.onChange?()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
-            XCTAssertEqual(label.stringValue, String(format: L("监控: %@"), expected))
+            XCTAssertEqual(WatchCtl.signalDescription(on:leaf.watchOn,signals:leaf.watchSignals),expected)
+            XCTAssertTrue(label.isHidden); XCTAssertEqual(label.stringValue,"")
         }
         leaf.watchOn = false; leaf.onChange?()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
-        XCTAssertEqual(label.stringValue, String(format: L("监控: %@"), L("关")))
+        XCTAssertTrue(label.isHidden); XCTAssertEqual(label.stringValue,"")
     }
     func testChangingNewSessionDefaultsDoesNotRewriteAnExistingSession() {
         let ssh = WatchSettings.bool_("watch_default_ssh", true)
