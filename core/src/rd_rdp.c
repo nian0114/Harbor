@@ -717,6 +717,16 @@ static void rdp_channel_disconnected(void *context, const ChannelDisconnectedEve
 
 /* 显示更新 → FRAME */
 
+static BOOL rdp_begin_paint(rdpContext *context)
+{
+    rdpGdi *gdi=context->gdi;
+    if(gdi&&gdi->primary&&gdi->primary->hdc->hwnd){
+        gdi->primary->hdc->hwnd->invalid->null=TRUE;
+        gdi->primary->hdc->hwnd->ninvalid=0;
+    }
+    return TRUE;
+}
+
 static BOOL rdp_end_paint(rdpContext *context)
 {
     hb_rd *rd = ctx_rd(context);
@@ -724,7 +734,7 @@ static BOOL rdp_end_paint(rdpContext *context)
     if (!gdi || !gdi->primary)
         return TRUE;
     HGDI_RGN inv = gdi->primary->hdc->hwnd->invalid;
-    if (!inv || gdi->primary->hdc->hwnd->ninvalid < 0)
+    if (!inv || inv->null)
         return TRUE;
     int x = inv->x, y = inv->y, w = inv->w, h = inv->h;
     if (w > 0 && h > 0) {
@@ -738,7 +748,11 @@ static BOOL rdp_end_paint(rdpContext *context)
                              gw, gh, x, y, w, h);
     }
     /* 清 invalid 区域 */
-    gdi->primary->hdc->hwnd->ninvalid = -1;
+    /* GDI appends to cinvalid[ninvalid++]. A negative sentinel would make
+     * the next invalidation index before that array. Reset the union too,
+     * so an empty/repeated EndPaint cannot publish stale damage. */
+    inv->null=TRUE;
+    gdi->primary->hdc->hwnd->ninvalid = 0;
     return TRUE;
 }
 
@@ -835,6 +849,7 @@ static BOOL rdp_post_connect(freerdp *instance)
     rd_rdp *be = bep(rd);
     if (!gdi_init(instance, PIXEL_FORMAT_BGRX32))
         return FALSE;
+    context->update->BeginPaint = rdp_begin_paint;
     context->update->EndPaint = rdp_end_paint;
     context->update->DesktopResize = rdp_desktop_resize;
     be->connected = true;

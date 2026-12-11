@@ -300,3 +300,5 @@ RDP画布接收严格外部file URLs，经实际RdSession排队文件offer；内
 16项本机桌面控件/SFTP/文件胶囊/恢复门禁回归，以及Windows真实帧、指纹拒绝和文件offer→取消三项联验已通过；UI状态/身份测试明确使用建模回执，真实offer与取消走实际Windows会话及生产Core。最新i18n为1908条Swift/1090条C。记录一次连续Windows重连时的连接建立失败（未进入文件发送），单独复测实际offer/取消通过；DEBUG rd状态增加无凭据的错误分类便于定位。日志：rdp-files-native-verified.log（含该次建立失败）、rdp-files-native-ui-final.log、rdp-files-windows-offer-final.log、rdp-files-native-i18n.log；截图rdp-files-captures/。此批仍未证明Explorer实际粘贴、远端落盘或反向文件传输。
 
 FR-25空文件完成状态修复：FileGroupDescriptorW已明确携带0字节大小，Windows消费者可直接创建空文件而不再请求FileContents。现在成功发送描述符后计入空文件，不再使全空文件或混合批次永久停留在等待；只代表0字节/元数据已提供，不冒充远端文件创建回执。新增“不请求任何SIZE/RANGE”的生产回归修前失败，修后发送专项160条检查及原文本剪贴板组通过。日志：rdp-empty-file-before.log、rdp-empty-file-after.log。
+
+FR-07绘制脏区修复：BeginPaint重置本帧脏区，EndPaint消费后将计数归零并清除union，不再使用负数哨兵。FreeRDP的下一次GDI失效会直接使用该计数作为数组下标，负值既不合法也不能代表已呈现。真实GDI失效函数→生产EndPaint→公开帧缓冲的回归修前9条断言失败，修后44条检查与原帧缓冲、Display Control、文件/文本剪贴板五组通过；覆盖连续不同局部帧、像素及damage精度、重复/空EndPaint和BeginPaint清理。日志：rdp-paint-before.log、rdp-paint-after.log、rdp-paint-final.log。Windows实际粘贴探针仍停在黑色桌面及初始化无回执，未因此宣称联验通过。
