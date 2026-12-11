@@ -29,6 +29,32 @@ public final class WsModel {
         focused = root
     }
 
+    public var layoutSnapshot: SessionLayout.Split {
+        func capture(_ node:Node) -> SessionLayout.Split {
+            if let id = node.leafId { return .init(paneID:id) }
+            return .init(horizontal:node.horizontal,fraction:Double(node.frac),first:capture(node.a!),second:capture(node.b!))
+        }
+        return capture(root)
+    }
+
+    public convenience init(layout:SessionLayout.Split,focusedPaneID:UUID? = nil) throws {
+        let ids = try layout.paneIDs()
+        guard !ids.isEmpty,ids.count <= 6,Set(ids).count == ids.count,
+              focusedPaneID.map({ ids.contains($0) }) ?? true else { throw SessionLayoutError.invalid }
+        self.init(firstId:ids[0])
+        func restore(_ value:SessionLayout.Split,parent:Node? = nil) -> Node {
+            let node = Node(leafId:value.paneID); node.parent = parent
+            node.horizontal = value.horizontal; node.frac = Float(value.fraction)
+            if !node.isLeaf {
+                node.a = restore(value.children[0],parent:node)
+                node.b = restore(value.children[1],parent:node)
+            }
+            return node
+        }
+        root = restore(layout); leafCount = ids.count
+        focused = leaf(focusedPaneID ?? ids[0])!
+    }
+
     /// 按布局顺序（中序 = 屏幕上从左到右/从上到下）列出全部叶。
     public var leaves: [Node] {
         var out: [Node] = []

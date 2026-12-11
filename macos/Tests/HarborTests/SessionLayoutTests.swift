@@ -1,0 +1,110 @@
+import Foundation
+import XCTest
+@testable import HarborKit
+
+final class SessionLayoutTests: XCTestCase {
+    func testWorkspaceModelRestoresNestedRatiosFocusAndParentLinks() throws {
+        let first = UUID(),second = UUID(),third = UUID()
+        let model = WsModel(firstId:first)
+        _ = model.split(target:try XCTUnwrap(model.leaf(first)),newLeaf:.init(leafId:second),horizontal:true,frac:0.37)
+        _ = model.split(target:try XCTUnwrap(model.leaf(second)),newLeaf:.init(leafId:third),horizontal:false,frac:0.62)
+        model.setFocus(try XCTUnwrap(model.leaf(third)))
+        let restored = try WsModel(layout:model.layoutSnapshot,focusedPaneID:third)
+        XCTAssertEqual(restored.layoutSnapshot,model.layoutSnapshot)
+        XCTAssertEqual(restored.leaves.map(\.leafId),[first,second,third])
+        XCTAssertEqual(restored.focused.leafId,third)
+        XCTAssertTrue(restored.root.b?.parent === restored.root)
+        XCTAssertTrue(restored.root.b?.b?.parent === restored.root.b)
+        XCTAssertEqual(restored.leafCount,3)
+        XCTAssertNotNil(restored.removeLeaf(try XCTUnwrap(restored.leaf(second))))
+        XCTAssertEqual(restored.leaves.map(\.leafId),[first,third])
+    }
+    private func fixture() -> SessionLayout {
+        let local = SessionLayout.Pane(kind:.local,cwd:"/tmp/a folder",title:"Local")
+        let ssh = SessionLayout.Pane(kind:.ssh,hostID:UUID().uuidString,cwd:"/srv/project",title:"SSH")
+        let split = SessionLayout.Split(horizontal:true,fraction:0.37,
+            first:.init(paneID:local.id),second:.init(paneID:ssh.id))
+        let tab = SessionLayout.Tab(kind:.workspace,title:"Workspace",customTitle:"Two panes",
+            panes:[local,ssh],split:split,focusedPaneID:ssh.id)
+        return SessionLayout(cleanExit:true,restoreOnLaunch:true,windows:[.init(x:-1200,y:70,width:1100,height:780,selectedTabID:tab.id,tabs:[tab])])
+    }
+    private func directory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true)
+        addTeardownBlock { try? FileManager.default.removeItem(at:url) }
+        return url
+    }
+    func testAtomicRoundTripRetainsSplitFocusAndMarksLaunchDirty() throws {
+        let store = SessionLayoutStore(directory:try directory()), original = fixture()
+        XCTAssertNil(try store.read())
+        try store.write(original)
+        XCTAssertEqual(try store.read(),original)
+        let mode = try XCTUnwrap(FileManager.default.attributesOfItem(atPath:store.file.path)[.posixPermissions] as? NSNumber)
+        XCTAssertEqual(mode.intValue & 0o777,0o600)
+        XCTAssertEqual(try store.beginRun(),original)
+        var dirty = original; dirty.cleanExit = false
+        XCTAssertEqual(try store.read(),dirty)
+        XCTAssertEqual(try store.beginRun(),dirty,"A second dirty launch must preserve the recoverable layout")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:store.file)) as? [String:Any])
+        XCTAssertEqual(json["clean_exit"] as? Bool,false)
+        XCTAssertNil(json["cleanExit"])
+    }
+    func testInvalidSnapshotsNeverReplaceThePreviousFile() throws {
+        let store = SessionLayoutStore(directory:try directory()), original = fixture()
+        try store.write(original)
+        var invalid = original; invalid.schema = 99
+        XCTAssertThrowsError(try store.write(invalid))
+        invalid = original; invalid.windows[0].tabs[0].split?.children.removeLast()
+        XCTAssertThrowsError(try store.write(invalid))
+        invalid = original
+        let first = invalid.windows[0].tabs[0].split!.children[0]
+        invalid.windows[0].tabs[0].split?.children[1] = first
+        XCTAssertThrowsError(try store.write(invalid))
+        invalid = original; invalid.windows[0].width = .infinity
+        XCTAssertThrowsError(try store.write(invalid))
+        invalid = original; invalid.windows[0].tabs[0].panes[0].cwd = "/tmp/line\nbreak"
+        XCTAssertThrowsError(try store.write(invalid))
+        XCTAssertEqual(try store.read(),original)
+    }
+    func testUnknownSensitiveFieldsCannotSurviveDecodeAndRewrite() throws {
+        let store = SessionLayoutStore(directory:try directory())
+        let original = fixture()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(original)) as? [String:Any])
+        object["password"] = "fixture-private-password"
+        object["private_key"] = "fixture-private-key"
+        object["scrollback"] = "fixture-private-output"
+        try JSONSerialization.data(withJSONObject:object).write(to:store.file)
+        let decoded = try XCTUnwrap(store.read()); try store.write(decoded)
+        let bytes = try String(contentsOf:store.file,encoding:.utf8)
+        for text in ["fixture-private-password","fixture-private-key","fixture-private-output"] { XCTAssertFalse(bytes.contains(text)) }
+        XCTAssertEqual(decoded,original)
+    }
+    func testOversizeAndSymlinkFilesAreRejected() throws {
+        let root = try directory(),store = SessionLayoutStore(directory:root)
+        try Data(repeating:32,count:SessionLayoutStore.maximumBytes+1).write(to:store.file)
+        XCTAssertThrowsError(try store.read()) { guard case SessionLayoutError.tooLarge = $0 else { return XCTFail("Expected a bounded read") } }
+        try FileManager.default.removeItem(at:store.file)
+        let other = root.appendingPathComponent("other.json")
+        let original = try JSONEncoder().encode(fixture())
+        try original.write(to:other)
+        try FileManager.default.createSymbolicLink(at:store.file,withDestinationURL:other)
+        XCTAssertThrowsError(try store.read())
+        try store.write(fixture())
+        XCTAssertNotNil(try store.read(),"Atomic replacement must replace the symlink, not follow it")
+        XCTAssertEqual(try Data(contentsOf:other),original)
+    }
+    func testClosedStackIsBoundedLIFOAndFailedPushPreservesTheLatest() throws {
+        let stack = ClosedSessionStack(),id = UUID()
+        for index in 0..<25 {
+            var tab = fixture().windows[0].tabs[0]; tab.title = String(index)
+            try stack.push(.init(windowID:id,index:index,tab:tab))
+        }
+        XCTAssertEqual(stack.count,20)
+        XCTAssertEqual(stack.latest?.tab.title,"24")
+        var invalid = fixture().windows[0].tabs[0]; invalid.panes = []
+        XCTAssertThrowsError(try stack.push(.init(windowID:id,index:0,tab:invalid)))
+        XCTAssertEqual(stack.latest?.tab.title,"24")
+        for index in (5..<25).reversed() { XCTAssertEqual(stack.consumeLatest()?.tab.title,String(index)) }
+        XCTAssertNil(stack.latest)
+    }
+}
