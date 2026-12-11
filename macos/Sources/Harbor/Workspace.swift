@@ -540,6 +540,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private let rightStack = NSStackView()
     private var bcastBtn: WorkspaceStatusButton!
     private var collaborationBtn:WorkspaceStatusButton!
+    private var agentCandidates:[UUID:CollaborationGraph.Tool]=[:]
+    private var processTimer:Timer?
+    private var processObservers:[NSObjectProtocol]=[]
     private var focusBtn: TBtn!
     private var shareBtn: TBtn!
     private var watchBtn: TBtn!
@@ -596,6 +599,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             if self.metadataVisibility?() ?? (self.view.window != nil && !self.view.isHiddenOrHasHiddenAncestor) {
                 self.metadataRefresh.resume()
             } else { self.metadataRefresh.suspend() }
+            self.updateProcessObservation()
         }
         for leaf in [seed]+additionalSeeds {
             leaf.wsLeaf = self; pages[leaf.wsLeafId] = leaf
@@ -612,10 +616,17 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                 self.applyChrome(t.theme)
             }
         applyChrome(seed.term?.theme ?? TermTheme.for("harbor"))
+        for name in [NSWindow.didBecomeKeyNotification,NSWindow.didResignKeyNotification,NSWindow.didMiniaturizeNotification,NSWindow.didDeminiaturizeNotification] {
+            processObservers.append(NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { [weak self] notification in
+                guard let self,notification.object as AnyObject? === self.view.window else { return }; self.updateProcessObservation()
+            })
+        }
+        updateProcessObservation()
     }
 
     deinit {
         broadcastTimer?.invalidate()
+        processTimer?.invalidate(); processObservers.forEach(NotificationCenter.default.removeObserver)
         if let o = themeObs { NotificationCenter.default.removeObserver(o) }
     }
 
@@ -693,13 +704,37 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// term-status 内容（焦点叶状态/监控/共享 + scrollback 设置）。
     @objc private func statusSplitRight() { _ = splitFocused(horizontal:true) }
     @objc private func statusSplitDown() { _ = splitFocused(horizontal:false) }
-    @objc private func openCollaboration() { (tab as? WsTab)?.collaboration?.showDesign() }
+    @objc private func openCollaboration() {
+        guard let tab=tab as? WsTab else { return }
+        if let existing=tab.collaboration { existing.showDesign(); return }
+        _=sampleAgentCandidates(); guard !agentCandidates.isEmpty else { return }
+        do { let controller=try tab.enableCollaboration(); controller.adoptAgentCandidates(agentCandidates); controller.showDesign() }
+        catch { terminalInputFeedback(L("无法打开协作工作区，请检查本地数据目录"),in:view) }
+    }
+    private func sampleAgentCandidates() -> Bool {
+        var next:[UUID:CollaborationGraph.Tool]=[:]
+        for leaf in leavesList { if let tool=leaf.session?.foregroundProcess?.suggestedTool { next[leaf.wsLeafId]=tool } }
+        let changed=next != agentCandidates; agentCandidates=next; return changed
+    }
+    private func updateProcessObservation() {
+        let visible=view.window?.isKeyWindow == true && view.window?.isMiniaturized == false && !view.isHiddenOrHasHiddenAncestor
+        guard visible else { processTimer?.invalidate(); processTimer=nil; return }
+        if processTimer == nil {
+            let timer=Timer(timeInterval:0.75,repeats:true) { [weak self] _ in if self?.sampleAgentCandidates() == true { self?.updateStatus() } }
+            timer.tolerance=0.15; processTimer=timer; RunLoop.main.add(timer,forMode:.common)
+        }
+        if sampleAgentCandidates() { updateStatus() }
+    }
     func collaborationChanged() { updateStatus() }
     private func updateStatus() {
         let workspace = isWorkspace
         bcastBtn?.isHidden = !workspace; presetStack.isHidden = !workspace
         workspaceStatusSeparator.isHidden = !workspace
-        collaborationBtn.isHidden = (tab as? WsTab)?.collaboration == nil
+        _=sampleAgentCandidates()
+        let enabled=(tab as? WsTab)?.collaboration != nil
+        collaborationBtn.isHidden = !enabled && agentCandidates.isEmpty
+        let collaborationTitle=enabled ? L("协作画布") : L("开启 Agent 协作")
+        if collaborationBtn.titleText != collaborationTitle { collaborationBtn.setContent(collaborationTitle) }
         leftStack.spacing = workspace ? 10 : 14
         // Workspace status prioritizes its own controls over single-session metadata.
         for view in [stOk,stTerm,stEnc,stWatch,stShareGroup] { view.isHidden = workspace }

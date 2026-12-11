@@ -1,0 +1,24 @@
+import XCTest
+@testable import HarborKit
+
+final class AgentProcessObservationTests:XCTestCase {
+    func testProvenanceIdentitySurvivesSamplingAndChangesWithProcessOrSession() throws {
+        let session=UUID(),first=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:100,birth:200,name:"codex"))
+        XCTAssertEqual(first.identity,AgentProcessObservation(sessionID:session,pid:100,birth:200,name:"codex")?.identity)
+        for other in [AgentProcessObservation(sessionID:session,pid:100,birth:201,name:"codex"),AgentProcessObservation(sessionID:session,pid:101,birth:200,name:"codex"),AgentProcessObservation(sessionID:UUID(),pid:100,birth:200,name:"codex")] {
+            XCTAssertNotEqual(first.identity,other?.identity)
+        }
+        XCTAssertEqual(first.suggestedTool,.codex)
+    }
+    func testOnlyKnownExecutableNamesSuggestAnEntryAndNeverAuthorizeInput() throws {
+        for name in ["sh","zsh","node","cat","codex ready","echo claude","example-gemini"] {
+            XCTAssertNil(AgentProcessObservation(sessionID:UUID(),pid:1,birth:1,name:name)?.suggestedTool)
+        }
+        XCTAssertNil(AgentProcessObservation(sessionID:UUID(),pid:1,birth:1,name:"codex",isShell:true)?.suggestedTool)
+        XCTAssertNil(AgentProcessObservation(sessionID:UUID(),pid:0,birth:1,name:"codex"))
+        XCTAssertNil(AgentProcessObservation(sessionID:UUID(),pid:1,birth:0,name:"codex"))
+        let candidate=try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:1,birth:1,name:"claude"))
+        var availability=AgentAvailability(); availability.processIdentity=candidate.identity
+        XCTAssertFalse(availability.canReceive(at:Date()),"Name detection does not assert Agent, channel or input readiness")
+    }
+}

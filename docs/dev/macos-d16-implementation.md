@@ -10,7 +10,7 @@
 | 基线 | a7015f5 | 同步三个原型文件、完整 UI 基线，合并 PRD 并保留已有原生约束 | 已同步；不代表功能已实现 |
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 原生四场景编辑器、圆桌/卡片、缩放/拖移/连线/撤销、设置抽屉和真实Tab绑定已接入；行内策略/leader、个人模板及完整视觉细节继续实施 |
-| 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决已实现；真实PTY、board与界面继续实施 |
+| 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket与Local进程入口已实现；实际派发、启动配置及远端通道继续实施 |
 | 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；RAIL继续实施 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、启动恢复/崩溃横幅及三档退出策略已接入；持久SSH身份重用已实现；远端安全自动重连及桌面呈现细节继续实施 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传及VNC借道SFTP上传/文件抽屉已接入；RDP文件协议和Helper继续实施 |
@@ -174,3 +174,9 @@ FR-23普通终端降噪修复：运行中SSH/Local底栏不再常驻监控规则
 29项原生回归通过，包含真实SSH→已重命名Tab加入→双向改名全过程原Session ID不变、真实Local设计/终端切换网格不变、缩放后节点插入及成员移动/复制的一步撤销、真实field editor编辑/Delete/Undo、跨场景编辑保留、配置重开无进程、隐藏PTY恢复门禁、六主题渲染/抽屉几何和原FR-24/监控不回归。43项关系/引擎/board/socket/布局/视口模型回归及i18n通过。日志：collaboration-native-gates.log、collaboration-ui-model-tests.log、collaboration-ui-verified-i18n.log；六主题和抽屉截图保存在canvas-captures/，已人工检查亮色、午夜和森林暗色及抽屉首屏。该批未启动真实Agent、未把board准备到原进程、未建立远端通道或自动投递；行内策略/leader、返工方向动效、个人模板、完整运行态和启动配置继续实施。
 
 FR-23职责切换修复：leader移入同一工作的按需组时，原子清除失效leader指定；不再因悬空leader导致整次职责切换被模型拒绝，Undo同时还原职责与leader。新增回归修前3条断言失败，修后21项关系/调度/视口回归通过。日志：collaboration-leader-before.log、collaboration-leader-after.log。
+
+## FR-23 Local 进程观察与协作入口
+
+Core只对存活Local PTY读取OS前台进程的实际executable basename、PID和启动时间，不读argv/env；Session与进程身份共同区分重用PID/新实例。可见key窗口以0.75秒采样，隐藏/失焦停止。已知Claude/Codex/Kiro/agy/Gemini可执行文件提供“开启 Agent 协作”，退出后隐藏；仅打开时采用原Tab/pane/完整名称/目录，不重启、不发送契约或命令，不将board标为Agent/契约就绪。shell与终端标题/输出中的CLI名称不能触发；Node包装和SSH进程识别仍待适配。名称本身不是官方CLI认证或安全输入证明。
+
+Core session真实PTY回归通过；17项原生入口/画布/底栏回归及23项身份/关系/引擎/视口模型回归通过，i18n通过。入口fixture为本机ad-hoc签名并改名的cat，仅验证OS元数据和会话生命周期，不作官方Agent或模型服务联验。打开前后VT快照完全一致、原Session/进程身份不变，普通shell和伪造title不显示入口。日志：agent-process-core-final.log、agent-entry-final.log、agent-observation-model.log、agent-entry-i18n.log。

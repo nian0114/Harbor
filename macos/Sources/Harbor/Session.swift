@@ -24,6 +24,13 @@ final class Session {
     var exited = false
     private var remote=false
     var isLocal: Bool { !remote }
+    var foregroundProcess:AgentProcessObservation? {
+        guard isLocal,let sess else { return nil }
+        var info=hb_session_process_info()
+        guard hb_session_foreground_process(sess,&info) else { return nil }
+        let name=withUnsafeBytes(of:&info.name) { String(decoding:$0.prefix { $0 != 0 },as:UTF8.self) }
+        return .init(sessionID:inputIdentity,pid:info.pid,birth:info.birth,name:name,isShell:info.is_shell)
+    }
     private var requestedLocalHints=false
     private(set) var commandHints:[String]=[]
 

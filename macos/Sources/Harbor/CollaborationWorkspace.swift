@@ -65,6 +65,27 @@ final class CollaborationWorkspace:NSObject {
     func close() { board.close(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); view.window?.makeFirstResponder(canvas) }
     func showTerminal() { view.isHidden=true; if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
+    func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
+        guard let owner else { return }
+        let sources=owner.ws.leavesList.compactMap { leaf -> (Graph.Binding,String,Graph.Tool,String?)? in
+            guard let tool=candidates[leaf.wsLeafId],leaf.session?.alive == true else { return nil }
+            return (.init(tabID:owner.id,paneID:leaf.wsLeafId,hostID:(leaf as? SSHTab)?.conn.hostId),owner.ws.isWorkspace ? leaf.title : owner.title,tool,leaf.session?.currentDirectory)
+        }
+        change { graph in
+            for (binding,name,tool,cwd) in sources {
+                let id:UUID
+                if let existing=graph.members.first(where:{ $0.binding?.paneID == binding.paneID }) { id=existing.id }
+                else { var member=Graph.Member(name:name,tool:tool,binding:binding); member.launch.directory=cwd ?? ""; id=member.id; graph.members.append(member) }
+                if let target=graph.works.first?.id,graph.work(target)?.assignments.contains(where:{ $0.memberID == id }) == false {
+                    let role=graph.work(target)?.assignments.first(where:{ $0.duty == .participant })?.role ?? .discussion
+                    try graph.assign(id,to:target)
+                    if let index=graph.works.firstIndex(where:{ $0.id == target }),let assignment=graph.works[index].assignments.firstIndex(where:{ $0.memberID == id }) {
+                        graph.works[index].assignments[assignment].role=role; graph.works[index].assignments[assignment].prompt=role.defaultPrompt
+                    }
+                }
+            }
+        }
+    }
     private func button(_ title:String,id:String,action:@escaping ()->Void) -> HBtn {
         let button=HBtn(title,style:.gray); button.setAccessibilityIdentifier(id); button.onTap=action; return button
     }
