@@ -1,0 +1,205 @@
+import Foundation
+import XCTest
+@testable import HarborKit
+
+final class CollaborationEngineTests:XCTestCase {
+    private let now = Date(timeIntervalSince1970:1_800_000_000)
+    private func ready() -> AgentAvailability {
+        var state = AgentAvailability(); state.connected = true; state.agentVerified = true
+        state.contractAcknowledged = true; state.processIdentity = UUID(); state.input = .idle; return state
+    }
+    private func availability(_ graph:CollaborationGraph) -> [UUID:AgentAvailability] {
+        Dictionary(uniqueKeysWithValues:graph.members.map { ($0.id,ready()) })
+    }
+    private func reviewGraph(count:Int,judges:Int) throws -> CollaborationGraph {
+        var graph = CollaborationGraph()
+        var review = CollaborationGraph.Work(name:"Review",kind:.review)
+        review.concurrency = 2; review.policy = .majority
+        let target = CollaborationGraph.Work(name:"Implementation")
+        review.reworkTarget = target.id
+        for i in 0..<(count+judges) {
+            let member = CollaborationGraph.Member(name:"Member \(i)"); graph.members.append(member)
+            review.assignments.append(.init(memberID:member.id,duty:i<count ? .participant : .onDemand))
+        }
+        graph.works = [review,target]; try graph.validate(); return graph
+    }
+    private func complete(_ ticket:CollaborationEngine.Ticket,_ verdict:CollaborationEngine.Verdict,engine:inout CollaborationEngine,judge:Bool = false,target:UUID? = nil) throws {
+        try engine.submit(.init(memberID:ticket.memberID,verdict:verdict,evidence:verdict == .pass ? [] : ["docs/spec.md#acceptance"],responsibleWork:target),ticket:ticket,adjudication:judge)
+    }
+    func testCooldownUsesLatestExplicitWindowAndIgnoresDuplicateAndOutOfOrderEvents() throws {
+        var cooldown = AgentCooldown()
+        let event = AgentRateLimitEvent(id:"event-1",at:now,source:.structured,resetTimes:[now.addingTimeInterval(100),now.addingTimeInterval(300)],retryAfter:200)
+        XCTAssertTrue(cooldown.observe(event)); XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(300)); XCTAssertFalse(cooldown.estimated)
+        XCTAssertFalse(cooldown.observe(event,estimate:18000))
+        XCTAssertFalse(cooldown.observe(.init(id:"late-old",at:now.addingTimeInterval(-10),source:.log,retryAfter:99999)))
+        XCTAssertEqual(cooldown.last429At,now)
+        XCTAssertTrue(cooldown.observe(.init(id:"event-2",at:now.addingTimeInterval(20),source:.terminal,retryAfter:400)))
+        let restored = try JSONDecoder().decode(AgentCooldown.self,from:JSONEncoder().encode(cooldown))
+        XCTAssertTrue(restored.active(at:now.addingTimeInterval(419))); XCTAssertFalse(restored.active(at:now.addingTimeInterval(420)))
+        var state = ready(); state.cooldown = restored; state.paused = true
+        XCTAssertFalse(state.canReceive(at:now.addingTimeInterval(500)))
+        state.paused = false; state.connected = false; XCTAssertFalse(state.canReceive(at:now.addingTimeInterval(500)))
+        state.connected = true; state.input = .permission; XCTAssertFalse(state.canReceive(at:now.addingTimeInterval(500)))
+        state.input = .idle; XCTAssertTrue(state.canReceive(at:now.addingTimeInterval(500)))
+    }
+    func testEstimatedBackoffIsBoundedAndSuccessResetsOnlyNewerObservations() {
+        var cooldown = AgentCooldown()
+        for i in 0..<10 {
+            let at = now.addingTimeInterval(Double(i))
+            XCTAssertTrue(cooldown.observe(.init(id:"\(i)",at:at,source:.log)))
+            XCTAssertEqual(cooldown.availableAt?.timeIntervalSince(at),min(3600,60*pow(2,Double(min(i,6)))))
+            XCTAssertTrue(cooldown.estimated)
+        }
+        cooldown.successfulRequest(at:now); XCTAssertGreaterThan(cooldown.backoffLevel,0)
+        cooldown.successfulRequest(at:now.addingTimeInterval(20))
+        XCTAssertTrue(cooldown.observe(.init(id:"after-success",at:now.addingTimeInterval(21),source:.log)))
+        XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(81))
+        XCTAssertTrue(cooldown.observe(.init(id:"custom-week",at:now.addingTimeInterval(30),source:.log),estimate:604800))
+        XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(604830))
+    }
+    func testReviewBatchesWaitForEveryReviewerAndEveryInvitedJudge() throws {
+        let graph = try reviewGraph(count:5,judges:3),id = graph.works[0].id
+        var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
+        for batch in 0..<3 {
+            let tickets = try engine.claim(availability:states,at:now).filter { $0.workID == id }
+            XCTAssertEqual(tickets.count,batch<2 ? 2 : 1)
+            for ticket in tickets { try complete(ticket,batch == 2 ? .fail : .pass,engine:&engine) }
+            XCTAssertNotEqual(engine.runs[id]?.phase,.passed)
+        }
+        XCTAssertEqual(engine.runs[id]?.results.count,5)
+        let judges = try engine.claim(availability:states,at:now).filter { $0.workID == id }
+        XCTAssertEqual(judges.count,3)
+        try complete(judges[0],.pass,engine:&engine,judge:true)
+        try complete(judges[1],.fail,engine:&engine,judge:true)
+        XCTAssertEqual(engine.runs[id]?.phase,.adjudication)
+        try complete(judges[2],.pass,engine:&engine,judge:true)
+        XCTAssertEqual(engine.runs[id]?.phase,.passed)
+        XCTAssertEqual(engine.runs[id]?.results.filter { $0.verdict == .fail }.count,1,"Dissent stays recorded")
+    }
+    func testAllFailedNeverInvitesJudgesAndMixedTieRequiresHuman() throws {
+        let graph = try reviewGraph(count:4,judges:2),work = graph.works[0],participants = work.assignments.filter { $0.duty == .participant },judges = work.assignments.filter { $0.duty == .onDemand }
+        var run = CollaborationEngine.Run()
+        run.results = participants.map { .init(memberID:$0.memberID,verdict:.fail,evidence:["spec#1"]) }
+        run.verdicts = judges.map { .init(memberID:$0.memberID,verdict:.pass) }
+        XCTAssertEqual(CollaborationEngine.decision(work:work,run:run),.rework([graph.works[1].id]))
+        run.results[0] = .init(memberID:participants[0].memberID,verdict:.pass)
+        run.verdicts[1] = .init(memberID:judges[1].memberID,verdict:.fail,evidence:["spec#2"])
+        XCTAssertEqual(CollaborationEngine.decision(work:work,run:run),.human(.tie))
+        var unanimous = work; unanimous.policy = .unanimous
+        XCTAssertEqual(CollaborationEngine.decision(work:unanimous,run:run),.human(.disagreement))
+        unanimous.policy = .human
+        XCTAssertEqual(CollaborationEngine.decision(work:unanimous,run:run),.human(.policy))
+        run.results[0] = .init(memberID:participants[0].memberID,verdict:.fail,evidence:["spec#blocker"],blocker:true)
+        XCTAssertEqual(CollaborationEngine.decision(work:work,run:run),.human(.blocker))
+    }
+    func testAssistanceCannotPassABlockedReviewUntilPrimarySubmitsAgain() throws {
+        let graph = try reviewGraph(count:1,judges:2),id = graph.works[0].id
+        var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
+        let ticket = try XCTUnwrap(try engine.claim(availability:states,at:now).first { $0.workID == id })
+        try complete(ticket,.blocked,engine:&engine)
+        let judges = try engine.claim(availability:states,at:now).filter { $0.workID == id }
+        XCTAssertEqual(judges.count,2)
+        for judge in judges { try complete(judge,.pass,engine:&engine,judge:true) }
+        XCTAssertEqual(engine.runs[id]?.phase,.blocked)
+        let retry = try XCTUnwrap(try engine.claim(availability:states,at:now).first { $0.workID == id })
+        XCTAssertEqual(retry.memberID,ticket.memberID)
+        try complete(retry,.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[id]?.phase,.passed)
+    }
+    func test429ReplacementDoesNotCountFailureOrStealBackAndStaleTicketCannotFinish() throws {
+        var graph = CollaborationGraph()
+        graph.members = [.init(name:"First"),.init(name:"Second")]
+        var work = CollaborationGraph.Work(name:"Implementation"); work.assignments = graph.members.map { .init(memberID:$0.id) }; graph.works = [work]
+        var engine = try CollaborationEngine(graph:graph),states = availability(graph)
+        let original = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        states[original.memberID]?.cooldown.observe(.init(id:"actual-429",at:now,source:.structured,retryAfter:60))
+        let replacement = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        XCTAssertNotEqual(original.memberID,replacement.memberID)
+        XCTAssertTrue(engine.runs[work.id]?.failures.isEmpty == true)
+        XCTAssertTrue(try engine.claim(availability:states,at:now.addingTimeInterval(61)).isEmpty)
+        XCTAssertThrowsError(try complete(original,.pass,engine:&engine))
+        try complete(replacement,.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[work.id]?.phase,.passed)
+    }
+    private func repairGraph() throws -> CollaborationGraph {
+        var graph = CollaborationGraph()
+        graph.members = [.init(name:"First"),.init(name:"Second"),.init(name:"Reviewer")]
+        var work = CollaborationGraph.Work(name:"Implementation"),review = CollaborationGraph.Work(name:"Review",kind:.review)
+        work.assignments = graph.members.prefix(2).map { .init(memberID:$0.id) }
+        review.assignments = [.init(memberID:graph.members[2].id)]; review.reworkTarget = work.id
+        graph.works = [work,review]; graph.edges = [.init(from:work.id,to:review.id)]; try graph.validate(); return graph
+    }
+    func testThreeFailedRepairsReplaceExecutorThenAllExhaustedEscalates() throws {
+        let graph = try repairGraph(),id = graph.works[0].id,review = graph.works[1].id
+        var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
+        for attempt in 0..<6 {
+            let ticket = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+            XCTAssertEqual(ticket.workID,id); XCTAssertEqual(ticket.memberID,graph.members[attempt/3].id)
+            try complete(ticket,.pass,engine:&engine)
+            let check = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+            XCTAssertEqual(check.workID,review)
+            try complete(check,.fail,engine:&engine)
+            XCTAssertEqual(engine.runs[id]?.failures[ticket.memberID],attempt%3+1)
+        }
+        XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        XCTAssertEqual(engine.runs[id]?.phase,.human); XCTAssertEqual(engine.runs[id]?.humanReason,.allFailed)
+        XCTAssertEqual(engine.runs[id]?.history.count,6)
+    }
+    func testRepairInvalidatesOnlyDependentWorksAndResetsStreakAfterAcceptance() throws {
+        var graph = try repairGraph()
+        var unrelated = CollaborationGraph.Work(name:"Other branch")
+        let member = CollaborationGraph.Member(name:"Other executor"); graph.members.append(member); unrelated.assignments = [.init(memberID:member.id)]
+        graph.works.append(unrelated); graph.edges.append(.init(from:unrelated.id,to:graph.works[1].id))
+        var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
+        for ticket in try engine.claim(availability:states,at:now) { try complete(ticket,.pass,engine:&engine) }
+        let check = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        try complete(check,.fail,engine:&engine)
+        XCTAssertEqual(engine.runs[unrelated.id]?.phase,.passed); XCTAssertEqual(engine.runs[unrelated.id]?.history.count,0)
+        let repair = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        try complete(repair,.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[repair.workID]?.failures[repair.memberID],1,"An unverified delivery must not clear failures")
+        let recheck = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        try complete(recheck,.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[repair.workID]?.failures[repair.memberID],0)
+    }
+    func testOneMemberCannotExecuteTwoReadyWorksAndUnknownOrPermissionNeverReceivesInput() throws {
+        var graph = CollaborationGraph(); graph.members = [.init(name:"Shared")]
+        graph.works = ["A","B"].map { name in var work = CollaborationGraph.Work(name:name); work.assignments = [.init(memberID:graph.members[0].id)]; return work }
+        var states = availability(graph),engine = try CollaborationEngine(graph:graph)
+        for input in [AgentAvailability.Input.unknown,.permission,.working,.ended] {
+            states[graph.members[0].id]?.input = input
+            XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        }
+        states[graph.members[0].id]?.input = .idle
+        let first = try engine.claim(availability:states,at:now); XCTAssertEqual(first.count,1)
+        XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        try complete(first[0],.pass,engine:&engine)
+        XCTAssertEqual(try engine.claim(availability:states,at:now).count,1)
+    }
+    func testDiscussionHasIndependentFiniteRoundsAndHumanDecisionCannotBeEmpty() throws {
+        var graph = try CollaborationGraph.preset(.discussion)
+        graph.works[0].concurrency = 3; graph.works[0].policy = .unanimous
+        var engine = try CollaborationEngine(graph:graph); let states = availability(graph),id = graph.works[0].id
+        for round in 1...3 {
+            let tickets = try engine.claim(availability:states,at:now); XCTAssertEqual(tickets.count,3)
+            for (i,ticket) in tickets.enumerated() { try complete(ticket,i == 0 ? .fail : .pass,engine:&engine) }
+            if round < 3 { XCTAssertEqual(engine.runs[id]?.discussionRound,round+1) }
+        }
+        XCTAssertEqual(engine.runs[id]?.phase,.human); XCTAssertEqual(engine.runs[id]?.humanReason,.roundLimit)
+        XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        XCTAssertThrowsError(try engine.humanDecision(id,pass:true,reason:"  "))
+        try engine.humanDecision(id,pass:true,reason:"Reviewed the recorded disagreement")
+        XCTAssertEqual(engine.runs[id]?.phase,.passed)
+    }
+    func testDesignGeometryDoesNotRevokeTicketsButPolicyChangeDoes() throws {
+        let graph = try repairGraph(); var engine = try CollaborationEngine(graph:graph),next = graph
+        let states = availability(graph),ticket = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        next.works[0].position = .init(x:999,y:222); next.works[0].name = "Renamed"
+        try engine.updateGraph(next); XCTAssertTrue(engine.runs[ticket.workID]?.tickets.contains(ticket) == true)
+        next.works[0].goal = "Different acceptance inputs"; try engine.updateGraph(next)
+        XCTAssertEqual(engine.runs[ticket.workID]?.round,2)
+        XCTAssertThrowsError(try complete(ticket,.pass,engine:&engine))
+        let restored = try JSONDecoder().decode(CollaborationEngine.self,from:JSONEncoder().encode(engine))
+        XCTAssertEqual(restored,engine)
+    }
+}

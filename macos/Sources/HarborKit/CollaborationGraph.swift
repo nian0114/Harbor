@@ -7,6 +7,7 @@ public struct CollaborationGraph: Codable, Equatable {
     public enum WorkKind: String, Codable, CaseIterable { case execution, discussion, review, audit }
     public enum Policy: String, Codable, CaseIterable { case majority, unanimous, human }
     public enum Duty: String, Codable { case participant, onDemand }
+    public enum Intervention: String, Codable, CaseIterable { case disagreementOrBlocked,disagreement,manual }
     public enum Tool: String, Codable, CaseIterable { case claude, codex, kiro, agy, gemini, custom }
     public enum Role: String, Codable, CaseIterable {
         case requirements, prd, leader, planning, frontend, backend, engine, integration, testing, adjudication, audit, discussion
@@ -39,6 +40,7 @@ public struct CollaborationGraph: Codable, Equatable {
         public var assignments:[Assignment] = []
         public var concurrency = 1,roundLimit = 3,retryLimit = 3
         public var policy:Policy = .unanimous
+        public var intervention:Intervention?
         public var leaderID:UUID?,reworkTarget:UUID?
         public init(id:UUID = UUID(),name:String,kind:WorkKind = .execution,position:Point = .init()) {
             self.id=id; self.name=name; self.kind=kind; self.position=position

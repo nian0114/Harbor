@@ -1,0 +1,56 @@
+import Foundation
+
+/// Only observed process output/events may create these records. UI text,
+/// terminal repaint and user paste are not rate-limit observations.
+public struct AgentRateLimitEvent: Equatable {
+    public enum Source:String,Codable { case structured,log,terminal }
+    public let id:String,at:Date,source:Source,resetTimes:[Date],retryAfter:TimeInterval?
+    public init(id:String,at:Date,source:Source,resetTimes:[Date] = [],retryAfter:TimeInterval? = nil) {
+        self.id=id; self.at=at; self.source=source; self.resetTimes=resetTimes; self.retryAfter=retryAfter
+    }
+}
+
+public struct AgentCooldown: Codable, Equatable {
+    public private(set) var last429At:Date?,availableAt:Date?,source:AgentRateLimitEvent.Source?
+    public private(set) var estimated = false
+    public private(set) var backoffLevel = 0
+    private var recentEventIDs:[String] = []
+    public init() {}
+    public func active(at now:Date) -> Bool { availableAt.map { $0 > now } ?? false }
+    /// Old/duplicate events never extend cooldown; explicit simultaneous
+    /// windows use the latest reset. Sleep/restart needs no ticking counter.
+    @discardableResult public mutating func observe(_ event:AgentRateLimitEvent,estimate:TimeInterval? = nil) -> Bool {
+        guard !event.id.isEmpty,event.id.utf8.count <= 512,event.at.timeIntervalSince1970.isFinite,
+              !recentEventIDs.contains(event.id),last429At.map({ event.at >= $0 }) ?? true else { return false }
+        let times = event.resetTimes.filter { $0.timeIntervalSince1970.isFinite }
+        var explicit = times
+        if let seconds = event.retryAfter,seconds.isFinite,seconds >= 0 { explicit.append(event.at.addingTimeInterval(seconds)) }
+        if let reset = explicit.max() { availableAt = max(event.at,reset); estimated = false }
+        else {
+            let configured = estimate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            let duration = configured ?? min(3600,60*pow(2,Double(min(backoffLevel,6))))
+            availableAt = event.at.addingTimeInterval(min(duration,31_536_000)); estimated = true
+        }
+        backoffLevel = min(7,backoffLevel+1); last429At = event.at; source = event.source
+        recentEventIDs.append(event.id); if recentEventIDs.count > 512 { recentEventIDs.removeFirst(recentEventIDs.count-512) }
+        return true
+    }
+    public mutating func successfulRequest(at date:Date) {
+        if last429At.map({ date >= $0 }) ?? true { backoffLevel = 0 }
+    }
+}
+
+public struct AgentAvailability: Codable, Equatable {
+    public enum Input:String,Codable { case idle,working,permission,unknown,ended }
+    public var connected = false,agentVerified = false,contractAcknowledged = false,paused = false
+    public var input:Input = .unknown
+    public var processIdentity:UUID?
+    public var cooldown = AgentCooldown()
+    public init() {}
+    public func canReceive(at now:Date) -> Bool {
+        connected && agentVerified && processIdentity != nil && contractAcknowledged && !paused && input == .idle && !cooldown.active(at:now)
+    }
+    public func canRemainAssigned(at now:Date) -> Bool {
+        connected && agentVerified && processIdentity != nil && !paused && input != .ended && !cooldown.active(at:now)
+    }
+}
