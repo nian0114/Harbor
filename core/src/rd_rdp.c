@@ -133,7 +133,15 @@ hb_rd_rail *hb__rd_rdp_rail_context(const rdpContext *c) { hb_rd *rd=ctx_rd(c);r
 static BOOL apply_remote_application(rdpSettings *settings,const hb_rd_opts *options)
 {
     if(!options->remote_app)return TRUE;
+    /* Until window-mapped GFX surfaces are exported, native consumers use
+     * the legacy shared GDI framebuffer. A GFX RemoteApp desktop can contain
+     * only wallpaper/black pixels, not the application's actual surface. */
     return freerdp_settings_set_bool(settings,FreeRDP_RemoteApplicationMode,TRUE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_SupportGraphicsPipeline,FALSE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_GfxProgressive,FALSE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_GfxH264,FALSE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_GfxAVC444,FALSE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_GfxAVC444v2,FALSE)&&
         freerdp_settings_set_bool(settings,FreeRDP_Workarea,TRUE)&&
         freerdp_settings_set_bool(settings,FreeRDP_RemoteAppLanguageBarSupported,FALSE)&&
         freerdp_settings_set_uint32(settings,FreeRDP_RemoteAppFeatureFlags,0)&&
@@ -1266,7 +1274,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
     freerdp_client_add_static_channel(s, 1, (const char *[]){ "rdpsnd" });
 #endif
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "disp" });
-    freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
+    if(!rd->o.remote_app)freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
 
     HANDLE wake = CreateFileDescriptorEventA(NULL, FALSE, FALSE,
                                              rd->cmd_r, WINPR_FD_READ);

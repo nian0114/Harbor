@@ -5,6 +5,12 @@ launcher/Dock proxies, icon decoding, complete surface rendering and L1/L2/L3
 presentation switching are still subsequent implementation. Ordinary desktop
 connections do not request RemoteApp or load its static channel.
 
+RemoteApp currently negotiates legacy GDI graphics and omits the `rdpgfx`
+dynamic channel. GFX/H264 window surfaces are not exported yet; accepting that
+pipeline would expose a hidden desktop instead of the app's pixels. Ordinary
+desktop sessions retain their existing GFX/H264 negotiation. This bounds
+RemoteApp codec/performance support until a surface-to-window adapter exists.
+
 ## Explicit connection request
 
 `hb_rd_opts.remote_app` opts into RemoteApp for a new RDP connection. It is
