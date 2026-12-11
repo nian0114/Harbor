@@ -36,7 +36,7 @@ final class CollaborationWorkspace:NSObject {
     private let scenes=NSSegmentedControl(labels:Graph.Scenario.allCases.map(\.localizedTitle),trackingMode:.selectOne,target:nil,action:nil)
     private let goal=NSTextField(),inspector=NSStackView(),inspectorBody=CollaborationInspectorStack(),inspectorTitle=NSTextField(labelWithString:"")
     private let inspectorScroll=NSScrollView()
-    private let members=NSStackView(),poolScroll=NSScrollView()
+    private let members=NSStackView(),poolScroll=CollaborationMemberPool()
     let terminalButton=HBtn(L("查看终端"),style:.primary)
     private var selectedWork:UUID?,selectedMember:UUID?,roleMember:UUID?
     private var actions:[ObjectIdentifier:()->Void]=[:],delegates:[NSObject]=[]
@@ -63,8 +63,8 @@ final class CollaborationWorkspace:NSObject {
     }
     deinit { if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
     func close() { board.close(); view.removeFromSuperview() }
-    func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); view.window?.makeFirstResponder(canvas) }
-    func showTerminal() { view.isHidden=true; if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
+    func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
+    func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
         guard let owner else { return }
         let sources=owner.ws.leavesList.compactMap { leaf -> (Graph.Binding,String,Graph.Tool,String?)? in
@@ -87,13 +87,15 @@ final class CollaborationWorkspace:NSObject {
         }
     }
     private func button(_ title:String,id:String,action:@escaping ()->Void) -> HBtn {
-        let button=HBtn(title,style:.gray); button.setAccessibilityIdentifier(id); button.onTap=action; return button
+        let button=HBtn(title,style:.gray); button.setAccessibilityIdentifier(id); button.onTap=action
+        button.heightAnchor.constraint(equalToConstant:28).isActive=true; return button
     }
     private func build() {
         view.wantsLayer=true; view.layer?.hbBg="content"; view.setAccessibilityIdentifier("collaboration-design")
         let title=NSTextField(labelWithString:L("Agent 协作")); title.font = .systemFont(ofSize:15,weight:.semibold); title.hbText="text"
         scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
         terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
+        terminalButton.constrainToContent()
         let top=NSStackView(views:[title,NSView(),scenes,terminalButton]); top.spacing=12
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
@@ -105,6 +107,7 @@ final class CollaborationWorkspace:NSObject {
         inspector.widthAnchor.constraint(equalToConstant:320).isActive=true
         inspectorTitle.hbText="text"; inspectorTitle.font = .systemFont(ofSize:14,weight:.semibold); inspectorTitle.lineBreakMode = .byTruncatingTail
         let close=button("×",id:"collaboration-inspector-close") { [weak self] in self?.canvas.select(nil) }
+        close.widthAnchor.constraint(equalToConstant:24).isActive=true
         let head=NSStackView(views:[inspectorTitle,NSView(),close]); head.spacing=8
         head.edgeInsets = .init(top:8,left:12,bottom:8,right:12)
         let scroll=inspectorScroll; scroll.drawsBackground=false; scroll.hasVerticalScroller=true; scroll.autohidesScrollers=true; scroll.scrollerStyle = .overlay; scroll.verticalScroller=CollaborationScroller()
@@ -170,14 +173,21 @@ final class CollaborationWorkspace:NSObject {
         goal.stringValue=editor.graph.goal; scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0
         for child in members.arrangedSubviews { members.removeArrangedSubview(child); child.removeFromSuperview() }
         for member in editor.graph.members {
-            let chip=button(member.name,id:"collaboration-member-"+member.id.uuidString) { [weak self] in self?.showMember(member.id) }
+            let chip=CollaborationMemberChip(name:member.name,channel:editor.graph.id,member:member.id)
+            chip.setAccessibilityIdentifier("collaboration-member-"+member.id.uuidString); chip.onTap={ [weak self] in self?.showMember(member.id) }
             chip.toolTip=member.binding == nil ? L("计划成员 · 尚未绑定终端") : member.name; members.addArrangedSubview(chip)
         }
-        rebuildInspector(); canvas.needsDisplay=true
+        rebuildInspector(); canvas.needsDisplay=true; canvas.updateReturnMotion()
     }
     private func fitAfterLayout() { DispatchQueue.main.async { [weak self] in self?.view.layoutSubtreeIfNeeded(); self?.canvas.fit() } }
     private func showWork(_ id:UUID?) { selectedWork=id; selectedMember=nil; roleMember=nil; rebuildInspector(reset:true); fitAfterLayout() }
-    private func showMember(_ id:UUID) { selectedWork=nil; selectedMember=id; rebuildInspector(reset:true); fitAfterLayout() }
+    private func showMember(_ id:UUID) {
+        selectedWork=nil; selectedMember=id; rebuildInspector(reset:true); fitAfterLayout()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }; self.view.layoutSubtreeIfNeeded()
+            if let chip=self.members.arrangedSubviews.first(where:{ $0.accessibilityIdentifier() == "collaboration-member-"+id.uuidString }) { chip.scrollToVisible(chip.bounds) }
+        }
+    }
     private func clearInspector() {
         actions=[:]; delegates=[]
         for child in inspectorBody.arrangedSubviews { inspectorBody.removeArrangedSubview(child); child.removeFromSuperview() }

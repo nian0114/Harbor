@@ -1,0 +1,59 @@
+import AppKit
+import HarborKit
+
+struct CollaborationMemberDrag:Codable {
+    static let type=NSPasteboard.PasteboardType("dev.harbor.collaboration.member")
+    let channel:UUID,member:UUID
+}
+
+final class CollaborationMemberPool:NSScrollView {
+    private let fade=CAGradientLayer()
+    private var observer:NSObjectProtocol?
+    override init(frame:NSRect) {
+        super.init(frame:frame); wantsLayer=true; layer?.mask=fade
+        contentView.postsBoundsChangedNotifications=true
+        observer=NotificationCenter.default.addObserver(forName:NSView.boundsDidChangeNotification,object:contentView,queue:.main) { [weak self] _ in self?.updateFade() }
+    }
+    required init?(coder:NSCoder) { nil }
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    override func layout() { super.layout(); updateFade() }
+    private func updateFade() {
+        let remaining=(documentView?.frame.maxX ?? 0)-contentView.bounds.maxX
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        fade.frame=bounds; fade.startPoint = .init(x:0,y:0.5); fade.endPoint = .init(x:1,y:0.5)
+        fade.colors=[NSColor.black.cgColor,NSColor.black.cgColor,(remaining>1 ? NSColor.clear : NSColor.black).cgColor]
+        fade.locations=[0,NSNumber(value:max(0,1-24/max(1,bounds.width))),1]
+        CATransaction.commit()
+    }
+}
+
+final class CollaborationMemberChip:HBtn,NSDraggingSource {
+    private let payload:CollaborationMemberDrag
+    init(name:String,channel:UUID,member:UUID) {
+        payload = .init(channel:channel,member:member)
+        super.init(frame:.zero); titleText=name; style = .gray; configureChrome(); layer?.cornerRadius=16; constrainToContent(minimumWidth:96)
+    }
+    required init?(coder:NSCoder) { nil }
+    override func mouseDown(with event:NSEvent) {
+        guard let window else { return }
+        let origin=convert(event.locationInWindow,from:nil)
+        while let next=window.nextEvent(matching:[.leftMouseDragged,.leftMouseUp],until:.distantFuture,inMode:.eventTracking,dequeue:true) {
+            let point=convert(next.locationInWindow,from:nil)
+            if next.type == .leftMouseUp { if bounds.contains(point) { performClick(nil) }; return }
+            guard hypot(point.x-origin.x,point.y-origin.y)>=4 else { continue }
+            guard let data=try? JSONEncoder().encode(payload) else { return }
+            let pasteboard=NSPasteboardItem(); pasteboard.setData(data,forType:CollaborationMemberDrag.type)
+            let item=NSDraggingItem(pasteboardWriter:pasteboard)
+            let icon=NSImage(size:bounds.size,flipped:false) { [weak self] rect in
+                guard let self else { return false }
+                let text=self.titleText as NSString
+                text.draw(in:rect.insetBy(dx:6,dy:5),withAttributes:[.font:NSFont.systemFont(ofSize:12),.foregroundColor:Theme.color("text")]); return true
+            }
+            item.setDraggingFrame(bounds,contents:icon)
+            beginDraggingSession(with:[item],event:next,source:self).animatesToStartingPositionsOnCancelOrFail=true
+            return
+        }
+    }
+    func draggingSession(_ session:NSDraggingSession,sourceOperationMaskFor context:NSDraggingContext) -> NSDragOperation { context == .withinApplication ? .copy : [] }
+    func ignoreModifierKeys(for session:NSDraggingSession) -> Bool { true }
+}

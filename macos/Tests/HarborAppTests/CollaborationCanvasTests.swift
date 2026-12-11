@@ -197,4 +197,61 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(close.convert(close.bounds,to:design.view),rect)
         design.canvas.keyDown(with:try key(design.canvas,code:53,characters:"\u{1b}")); pump(); XCTAssertNil(design.canvas.selectedWork)
     }
+    func testDiscussionInlineMenusAndRoundFieldUseScaledCoordinatesAndIndependentUndo() throws {
+        let (_,design)=try design(),canvas=design.canvas,id=try XCTUnwrap(design.editor.graph.works.first?.id)
+        canvas.fit(); canvas.zoom(0.73,at:.init(x:250,y:200))
+        let original=design.editor.graph,work=try XCTUnwrap(original.work(id))
+        canvas.presentMenu={ menu,_ in menu.performActionForItem(at:CollaborationGraph.Policy.allCases.firstIndex(of:.unanimous)!) }
+        var point=canvas.viewport.screen(.init(x:work.position.x+40,y:work.position.y+330))
+        try mouse(canvas,.leftMouseDown,point)
+        XCTAssertEqual(design.editor.graph.work(id)?.policy,.unanimous); XCTAssertEqual(design.board.snapshot.engine.graph.work(id)?.policy,.unanimous)
+        canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
+        canvas.presentMenu={ menu,_ in menu.performActionForItem(at:1) }
+        point=canvas.viewport.screen(.init(x:work.position.x+40,y:work.position.y+364)); try mouse(canvas,.leftMouseDown,point)
+        XCTAssertEqual(design.editor.graph.work(id)?.leaderID,work.assignments.first?.memberID)
+        canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
+        point=canvas.viewport.screen(.init(x:work.position.x+230,y:work.position.y+330)); try mouse(canvas,.leftMouseDown,point)
+        let field:NSTextField=try find("collaboration-inline-edit",in:canvas)
+        XCTAssertFalse(field.isBezeled); let editor=try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("5",replacementRange:NSRange(location:0,length:editor.string.utf16.count)); window.makeFirstResponder(canvas); pump()
+        XCTAssertEqual(design.editor.graph.work(id)?.roundLimit,5)
+        canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
+    }
+    func testMemberPoolDropReusesIdentityAndTargetRoleWithoutDuplicatingOrLosingUndo() throws {
+        var graph=CollaborationGraph(),source=CollaborationGraph.Work(name:"Source"),target=CollaborationGraph.Work(name:"Target",position:.init(x:700,y:0))
+        let member=CollaborationGraph.Member(name:"Five character name",binding:.init(tabID:UUID(),paneID:UUID())),other=CollaborationGraph.Member(name:"Existing target member")
+        source.assignments=[.init(memberID:member.id,role:.frontend,prompt:"Existing source draft")]
+        target.assignments=[.init(memberID:other.id,role:.backend,prompt:"Other member's independent draft")]
+        graph.members=[member,other]; graph.works=[source,target]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor),host=NSWindow(contentRect:.init(x:0,y:0,width:1100,height:700),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil); defer { host.close() }
+        canvas.fit(); canvas.zoom(0.7,at:.init(x:200,y:200))
+        let point=canvas.viewport.screen(.init(x:target.position.x+100,y:target.position.y+80)),payload=try JSONEncoder().encode(CollaborationMemberDrag(channel:graph.id,member:member.id))
+        XCTAssertTrue(canvas.receiveMember(payload,at:point)); XCTAssertTrue(canvas.receiveMember(payload,at:point))
+        XCTAssertEqual(editor.graph.members,graph.members); XCTAssertEqual(editor.graph.work(source.id),source)
+        let assigned=try XCTUnwrap(editor.graph.work(target.id)?.assignments.first { $0.memberID == member.id })
+        XCTAssertEqual(assigned.role,.backend); XCTAssertEqual(assigned.prompt,CollaborationGraph.Role.backend.defaultPrompt)
+        canvas.undo(nil); XCTAssertEqual(editor.graph,graph,"Duplicate drops must not add a second undo operation")
+        XCTAssertFalse(canvas.receiveMember(try JSONEncoder().encode(CollaborationMemberDrag(channel:UUID(),member:member.id)),at:point))
+        XCTAssertFalse(canvas.receiveMember(Data(repeating:0,count:1025),at:point)); XCTAssertEqual(editor.graph,graph)
+        let number=canvas.viewport.screen(.init(x:target.position.x+40,y:target.position.y+94)); try mouse(canvas,.leftMouseDown,number)
+        let field:NSTextField=try find("collaboration-inline-edit",in:canvas),input=try XCTUnwrap(field.currentEditor() as? NSTextView)
+        input.insertText("2",replacementRange:NSRange(location:0,length:input.string.utf16.count)); host.makeFirstResponder(canvas)
+        XCTAssertEqual(editor.graph.work(target.id)?.concurrency,2); canvas.undo(nil); XCTAssertEqual(editor.graph,graph)
+    }
+    func testReturnDirectionMotionStopsForReducedMotionHiddenAndDetachedCanvases() throws {
+        let prior=ViewEntrance.devReduceMotion; defer { ViewEntrance.devReduceMotion=prior }
+        var graph=CollaborationGraph(),work=CollaborationGraph.Work(name:"Return route"); work.reworkTarget=work.id; graph.works=[work]
+        let canvas=CollaborationCanvas(editor:try CollaborationEditor(graph)),host=NSWindow(contentRect:.init(x:0,y:0,width:800,height:600),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil); defer { host.close() }
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05))
+        ViewEntrance.devReduceMotion=false; canvas.fit(); canvas.updateReturnMotion()
+        XCTAssertEqual(canvas.returnMotionActive,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && host.occlusionState.contains(.visible))
+        ViewEntrance.devReduceMotion=true
+        NSWorkspace.shared.notificationCenter.post(name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+        XCTAssertFalse(canvas.returnMotionActive)
+        ViewEntrance.devReduceMotion=false; canvas.updateReturnMotion()
+        canvas.isHidden=true; canvas.updateReturnMotion(); XCTAssertFalse(canvas.returnMotionActive)
+        canvas.isHidden=false; canvas.updateReturnMotion(); host.contentView=nil; XCTAssertFalse(canvas.returnMotionActive)
+    }
 }
