@@ -109,6 +109,9 @@ test('rd-rdp-display', test_rd_rdp_display)
 test_rd_rdp_unattended = executable('test_rd_rdp_unattended', 'test_rd_rdp_unattended.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('rd-rdp-unattended', test_rd_rdp_unattended)
+test_rd_file_offer = executable('test_rd_file_offer', 'test_rd_file_offer.c',
+    include_directories:include_directories('../src'), dependencies:harbor_core_dep)
+test('rd-file-offer', test_rd_file_offer)
 test_rd_framebuffer = executable('test_rd_framebuffer', 'test_rd_framebuffer.c',
     include_directories: include_directories('../src'),
     dependencies: harbor_core_dep,

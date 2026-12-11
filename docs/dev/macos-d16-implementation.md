@@ -274,3 +274,9 @@ Core新增`hb_rd_opts.noninteractive`并完整深拷贝：RDP只接受匹配已�
 选中实际连线后显示固定屏幕尺寸的端点手柄，可在缩放/平移后拖动起点或终点；拖动保留旧图，松手命中工作才执行单次原子模型编辑及持久化。通过线自环/成环/重复边、失效原线与返工起点已有其他返工路线均拒绝且保留原图；返工自环合法。Esc或空白落点取消，Undo/Redo或外部图变更清理失效连线手柄，切换场景清拖动状态，不修改任何PTY。
 
 16项原生与34项图/引擎/board/视口模型回归通过，覆盖真实AppKit鼠标事件在缩放后改通过起点/终点、返工起点/终点与自环、一次Undo、拖动期间不落图、成环/冲突回滚、Esc取消和失效手柄清理。i18n为1895条Swift/1090条C通过。日志：endpoint-reconnect-native-final.log、endpoint-reconnect-model.log、endpoint-reconnect-i18n.log。更完整避障与真实运行调度仍继续实施。
+
+## FR-25 RDP 文件描述与分块读取基础
+
+新增内部`rd_file_offer`：显式选择1…64个本地普通文件后持有只读FD快照；不追随末级链接、不读FIFO/目录、不在后续请求中重开路径。仅编码basename与明确64位大小的标准FileGroupDescriptorW，不编码本地路径/业务内容；支持Unicode与空格，拒绝Windows非法字符、设备保留名（含扩展名/空格和上标设备别名）、末尾空格/句点及ASCII大小写冲突。每文件至多1TiB，单次read至多1MiB，支持4GiB以上偏移、EOF与空文件；每次查询/读取前核对inode/device/size/mtime/ctime，读取后再次核对，源内容变化拒绝该请求。调用方须串行化并独立实施会话/只读/剪贴板方向门禁。
+
+119条Core检查通过：实际标准编解码Unicode名称/精确大小、实际普通文件字节往返、空文件、1MiB边界、稀疏4GiB文件高位偏移、相同大小内容修改拒绝、路径被替换也不能重定向读取、设备/链接/FIFO/目录拒绝、部分失败FD清理和关闭释放。日志：rdp-file-offer-core-final.log。这是后续MS-RDPECLIP生产通道的长期基础，尚未接通RDP剪贴板回调/拖放UI或Windows粘贴，不作为端到端传输验收。
