@@ -2,8 +2,8 @@ import AppKit
 import CHarbor
 import HarborKit
 
-/// The clipboard channel provides bytes only when Windows requests them.
-/// Neither the ready pill nor SENT is a receipt for a remote filesystem write.
+/// One shared pill follows the latest send or receive operation. Outbound SENT
+/// confirms provided bytes; inbound COMPLETE confirms an actual local file.
 final class RdpClipboardFiles {
     enum State { case preparing,waiting,providing,provided,cancelling,cancelled,failed }
     private let surface:()->NSView?
@@ -13,6 +13,7 @@ final class RdpClipboardFiles {
     private var count=0,names="",error="",cancelRequested=false,timedOut=false
     private(set) var id:UInt64?,state:State = .preparing,done:UInt64=0,total:UInt64=0
     private var pasteboardVersion:Int?
+    private var receiving=false,receiveCancel:((UInt64,RdSession)->Void)?
     init(surface:@escaping ()->NSView?,submit:@escaping ([URL],RdSession)->UInt64 = { $1.clipboardFiles($0) },cancel:@escaping (UInt64,RdSession)->Void = { $1.cancelClipboardFiles($0) }) {
         self.surface=surface;self.submit=submit;cancelTransfer=cancel
     }
@@ -30,6 +31,7 @@ final class RdpClipboardFiles {
         let next=submit(urls,session)
         guard next != 0 else { terminalInputFeedback(L("文件发送已被只读或剪贴板设置阻止"),in:surface); return false }
         timeout?.invalidate();self.session=session;id=next;state = .preparing;count=urls.count
+        receiving=false;receiveCancel=nil
         names=urls.map(\.lastPathComponent).joined(separator:"\n");done=0;total=0;error="";cancelRequested=false;timedOut=false
         pasteboardVersion=NSPasteboard.general.changeCount;install();refresh()
         let timer=Timer(timeInterval:15,repeats:false) { [weak self,weak session] _ in
@@ -40,6 +42,7 @@ final class RdpClipboardFiles {
         timeout=timer;RunLoop.main.add(timer,forMode:.common);return true
     }
     func receive(_ event:hb_rd_event,from source:RdSession) {
+        if receiving { receiveDownload(event,from:source);return }
         guard session === source,event.type == HB_RD_EV_FILE_CLIPBOARD,event.id == id,!timedOut else { return }
         let code=event.code
         if cancelRequested && ![Int32(HB_RD_FILE_CANCELLED.rawValue),Int32(HB_RD_FILE_FAILED.rawValue)].contains(code) { return }
@@ -63,9 +66,34 @@ final class RdpClipboardFiles {
         timeout?.invalidate();timeout=nil
         if pill == nil { install() };refresh()
     }
+    func showReceive(id:UInt64,name:String,total:UInt64,session:RdSession,cancel:@escaping (UInt64,RdSession)->Void) {
+        timeout?.invalidate();timeout=nil;self.session=session;self.id=id;receiving=true;receiveCancel=cancel
+        state = .providing;names=name;self.total=total;done=0;error="";cancelRequested=false;timedOut=false;install();refresh()
+    }
+    private func receiveDownload(_ event:hb_rd_event,from source:RdSession) {
+        guard session === source,event.type==HB_RD_EV_FILE_RECEIVE,event.id==id else { return }
+        done=event.done;total=event.total
+        switch event.code {
+        case Int32(HB_RD_RECEIVE_STARTED.rawValue),Int32(HB_RD_RECEIVE_PROGRESS.rawValue):
+            if !cancelRequested { state = .providing }
+        case Int32(HB_RD_RECEIVE_COMPLETE.rawValue):state = .provided
+        case Int32(HB_RD_RECEIVE_CANCELLED.rawValue):state = .cancelled
+        case Int32(HB_RD_RECEIVE_FAILED.rawValue):
+            state = .failed
+            switch event.text.str {
+            case "selection_changed":error=L("远端复制内容已变化，请重新复制文件")
+            case "policy":error=L("文件接收已被剪贴板设置阻止")
+            case "timeout":error=L("接收文件超时，请重新复制后重试")
+            case "storage":error=L("无法保存文件，请检查目标目录或同名文件")
+            default:error=L("无法接收远端文件，请重新复制后重试")
+            }
+        default:return
+        }
+        refresh()
+    }
     func cancel() {
         guard let id,state != .cancelling,state != .cancelled,state != .failed else { return }
-        cancelRequested=true;state = .cancelling;if let session { cancelTransfer(id,session) };refresh()
+        cancelRequested=true;state = .cancelling;if let session { (receiving ? receiveCancel : cancelTransfer)?(id,session) };refresh()
     }
     private func install() {
         pill?.removeFromSuperview();guard let surface=surface() else { return }
@@ -88,8 +116,8 @@ final class RdpClipboardFiles {
         case .preparing:status=String(format:L("正在准备 %d 个文件…"),count);color="blue"
         case .waiting:status=L("文件已放入远端剪贴板 · 在远端文件夹按 Ctrl+V 粘贴");color="blue"
         case .providing:
-            status=String(format:L("正在传输文件 · %@ / %@"),ByteCountFormatter.string(fromByteCount:Int64(clamping:done),countStyle:.file),ByteCountFormatter.string(fromByteCount:Int64(clamping:total),countStyle:.file));color="blue"
-        case .provided:status=L("文件内容已发送，落盘结果请在远端确认");color="green"
+            status=String(format:receiving ? L("正在接收文件 · %@ / %@") : L("正在传输文件 · %@ / %@"),ByteCountFormatter.string(fromByteCount:Int64(clamping:done),countStyle:.file),ByteCountFormatter.string(fromByteCount:Int64(clamping:total),countStyle:.file));color="blue"
+        case .provided:status=receiving ? L("文件已接收到本地") : L("文件内容已发送，落盘结果请在远端确认");color="green"
         case .cancelling:status=L("正在取消文件传输…");color="cancelled"
         case .cancelled:status=L("文件传输已取消");color="cancelled"
         case .failed:status=error;color="red"
@@ -100,6 +128,6 @@ final class RdpClipboardFiles {
     private func removePill() { pill?.removeFromSuperview();pill=nil;label=nil;progress=nil;button=nil }
     func invalidate() {
         timeout?.invalidate();timeout=nil
-        if let id,let session { cancelTransfer(id,session) };session=nil;id=nil;pasteboardVersion=nil;removePill()
+        if let id,let session { (receiving ? receiveCancel : cancelTransfer)?(id,session) };session=nil;id=nil;receiveCancel=nil;receiving=false;pasteboardVersion=nil;removePill()
     }
 }

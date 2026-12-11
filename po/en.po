@@ -9997,3 +9997,36 @@ msgstr "Cancelling the file transfer…"
 
 msgid "文件传输已取消"
 msgstr "File transfer cancelled"
+
+msgid "接收远端剪贴板文件…"
+msgstr "Receive remote clipboard files…"
+
+msgid "远端复制内容已变化，请重新复制文件"
+msgstr "The remote clipboard changed. Copy the files again."
+
+msgid "文件接收已被剪贴板设置阻止"
+msgstr "Clipboard settings prevent receiving files"
+
+msgid "接收文件超时，请重新复制后重试"
+msgstr "Receiving timed out. Copy the files again and retry."
+
+msgid "无法保存文件，请检查目标目录或同名文件"
+msgstr "Unable to save the file. Check the destination and existing filenames."
+
+msgid "无法接收远端文件，请重新复制后重试"
+msgstr "Unable to receive the remote file. Copy it again and retry."
+
+msgid "正在接收文件 · %@ / %@"
+msgstr "Receiving files · %@ / %@"
+
+msgid "文件已接收到本地"
+msgstr "File received locally"
+
+msgid "接收文件"
+msgstr "Receive files"
+
+msgid "选择接收远端文件的本地文件夹"
+msgstr "Choose a local folder for the remote files"
+
+msgid "%d 个远端文件未能接收"
+msgstr "%d remote file(s) could not be received"

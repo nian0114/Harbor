@@ -124,8 +124,8 @@ The unchanged old Mac text clipboard is suppressed after a file drop, so mouse
 movement does not overwrite the file offer. A new local copy (including identical
 text), or an explicit Send clipboard action, may replace it; received remote text
 does not bounce back. Actual Windows paste/default Desktop placement, directories,
-reverse lazy Finder transfer, drive redirection and Helper remain subsequent
-implementation and end-to-end acceptance layers.
+drive redirection and Helper remain subsequent implementation and acceptance
+layers. Native remote file URL realization is described below.
 
 ## RDP receive storage foundation
 
@@ -184,5 +184,40 @@ content reads.
 Receive-direction revocation advances an epoch. Rapidly enabling it again cannot
 revive old metadata, queued operations or late responses. Read-only input mode
 still permits receiving when direction allows it. This API is production Core
-functionality; native Finder integration and actual Windows copy/paste acceptance
-remain separate work.
+functionality. Native integration is described below; actual Windows copy/paste
+acceptance remains blocked on the supplied host's desktop session.
+
+## macOS lazy clipboard file URLs
+
+Only an active desktop with receive direction enabled publishes remote selection
+items to the Mac clipboard. Each item advertises a lazy `public.file-url` data
+provider. Reading names/types or receiving metadata does not fetch contents.
+Another application's request for the URL starts an explicit Core receive into a
+private 0700 cache; the URL is supplied only after the exact-size COMPLETE
+receipt. Empty files use the same path. The provider uses the normal AppKit event
+loop and explicitly drains the original session while awaiting its worker, so a
+synchronous pasteboard callback can still process cancellation and keyboard
+events without reading network/file payloads on the UI thread.
+
+The cache keeps payloads under `files/`, separate from its 0600 `.lease` lock;
+a remote file named `.lease` is valid. Leases prevent another process's expiry
+collector from deleting a live realization. After release, completed cache files
+are retained for a day so a receiving application can finish copying the URLs;
+the next realization collects expired, unleased UUID cache roots left by an
+interrupted process. These payloads are never added to session layout snapshots.
+
+The Forwarding menu also offers explicit receipt into a chosen local directory.
+Multiple files share a serial queue and the existing themed transfer pill. A
+cancel action stops the remaining batch and blocks further URL realization from
+that cancelled clipboard selection; a new remote copy or explicit Receive action
+allows a new attempt. A failed explicit batch reports its failure count.
+Session/operation identity rejects old receipts, and every consumer completion
+runs once. Close/reconnect/direction revocation cancel requests and finish waiting
+readers. Clearing the remote selection removes Mac items only while Harbor still
+owns that exact pasteboard change count, preserving another application's copy.
+
+`NSFilePromiseReceiver` is restricted to actual drag operations on macOS and is
+not used to implement ordinary paste. Cross-process AppKit file-URL realization
+has been tested with real files, keyboard events and lifecycle cancellation;
+Finder UI paste against an actual Windows file selection remains an independent
+end-to-end acceptance item.
