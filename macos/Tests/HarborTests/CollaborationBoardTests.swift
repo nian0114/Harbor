@@ -20,6 +20,37 @@ final class CollaborationBoardTests:XCTestCase {
         return (graph,directory,board,credentials)
     }
     private func proposal(_ graph:CollaborationGraph) -> BoardPost { .init(channel:graph.id,workID:graph.works[0].id,round:1,kind:.propose,summary:"A proposal") }
+    func testPromptEditsApplyToNextDispatchWithoutRevokingOrRewritingCurrentTask() throws {
+        var (graph,directory,board,credentials) = try fixture()
+        graph.goal="Original workspace goal"; graph.works[0].assignments[0].prompt="Original instruction"
+        graph.works[0].assignments[1].prompt="Other member private draft"
+        try board.updateGraph(graph)
+        let ticket=try XCTUnwrap(try board.claim(at:now).first),member=try XCTUnwrap(credentials.first { $0.memberID == ticket.memberID })
+        let before=try board.task(ticket.workID,credential:member)
+        graph.goal="Next workspace goal"; graph.works[0].assignments[0].prompt="Next instruction"
+        graph.works[0].assignments[0].templateVersion=2; graph.works[0].assignments[0].role = .backend
+        graph.members[0].launch.modelID="next-model"
+        try board.updateGraph(graph)
+        let after=try board.task(ticket.workID,credential:member)
+        XCTAssertEqual(after.ticket,ticket,"Saving a future prompt must not interrupt current work")
+        XCTAssertEqual(after.workspaceGoal,before.workspaceGoal)
+        XCTAssertEqual(after.assignment,before.assignment)
+        XCTAssertEqual(after.work.assignments,[before.assignment],"The snapshot contains only the requesting member's draft")
+        XCTAssertFalse(String(decoding:try JSONEncoder().encode(after),as:UTF8.self).contains("Other member private draft"))
+        let stored=try XCTUnwrap(CollaborationBoardStorage(directory:directory).read())
+        XCTAssertEqual(stored.engine.runs[ticket.workID]?.tickets.first,ticket)
+        XCTAssertEqual(stored.engine.runs[ticket.workID]?.dispatched,[ticket])
+        // An explicit input change still revokes the old task; the next dispatch
+        // takes the new role/template rather than the preceding snapshot.
+        graph.works[0].goal="Changed work input"; try board.updateGraph(graph)
+        let next=try XCTUnwrap(try board.claim(at:now).first)
+        XCTAssertNotEqual(next.id,ticket.id)
+        let current=try board.task(next.workID,credential:member)
+        XCTAssertEqual(current.workspaceGoal,"Next workspace goal")
+        XCTAssertEqual(current.assignment.prompt,"Next instruction"); XCTAssertEqual(current.assignment.templateVersion,2)
+        XCTAssertEqual(current.assignment.role,.backend)
+        XCTAssertEqual(board.snapshot.engine.runs[ticket.workID]?.history.last?.dispatched,[ticket],"Round history retains the actual dispatched prompt")
+    }
     func testExclusiveOwnerPreventsAnotherControllerOverwritingLiveBoardState() throws {
         let (graph,directory,board,credentials) = try fixture()
         let message = try board.post(proposal(graph),credential:credentials[0],at:now)

@@ -72,6 +72,14 @@ public struct CollaborationBoardSnapshot: Codable, Equatable {
                   run.failures.count <= 256,run.failures.values.allSatisfy({ (0...1_000_000).contains($0) }),run.history.count <= 10000 else { throw CollaborationError.invalidGraph }
             for ticket in run.tickets {
                 guard ticket.workID == id,ticket.round == run.round,members.contains(ticket.memberID),ticketIDs.insert(ticket.id).inserted,occupied.insert(ticket.memberID).inserted else { throw CollaborationError.invalidGraph }
+                try ticket.instructions?.validate(member:ticket.memberID,workID:id)
+            }
+            for (round,tasks) in [(run.round,run.dispatched ?? [])]+run.history.map({ ($0.round,$0.dispatched ?? []) }) {
+                guard tasks.count <= 10000,Set(tasks.map(\.id)).count == tasks.count else { throw CollaborationError.invalidGraph }
+                for task in tasks {
+                    guard task.workID == id,task.round == round else { throw CollaborationError.invalidGraph }
+                    try task.instructions?.validate(member:task.memberID,workID:id)
+                }
             }
         }
         for message in messages {
@@ -250,9 +258,13 @@ public final class CollaborationBoard {
     public func task(_ id:UUID,credential:Credential) throws -> BoardTaskContext {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         guard var work = state.engine.graph.work(id),let assignment = work.assignments.first(where:{ $0.memberID == member }) else { throw CollaborationError.unauthorized }
+        let ticket=state.engine.runs[id]?.tickets.first { $0.memberID == member }
+        if let frozen=ticket?.instructions {
+            return .init(work:frozen.work,workspaceGoal:frozen.workspaceGoal,assignment:frozen.assignment,ticket:ticket)
+        }
         // Other members' private role drafts are not part of this member's task.
         work.assignments = [assignment]
-        return .init(work:work,workspaceGoal:state.engine.graph.goal,assignment:assignment,ticket:state.engine.runs[id]?.tickets.first { $0.memberID == member })
+        return .init(work:work,workspaceGoal:state.engine.graph.goal,assignment:assignment,ticket:ticket)
     }
     public func read(_ id:UUID,credential:Credential) throws -> (BoardMessage,String?) {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
