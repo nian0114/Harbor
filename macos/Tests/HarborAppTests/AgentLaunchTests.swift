@@ -155,4 +155,24 @@ final class AgentLaunchTests:AppControllerTestCase {
         try field("agent-profile-save",NSButton.self).performClick(nil); pump()
         XCTAssertEqual(result?.name,"Fresh save"); XCTAssertEqual(try store.read().profiles[0].name,"Fresh save")
     }
+    func testProfileDialogReleasesItsDraftAfterDismissalIncludingValidationFailure() throws {
+        let store=AgentLibraryStore(directory:directory.appendingPathComponent("lifetime"))
+        weak var retained:HModal?
+        try autoreleasepool {
+            AgentProfileEditor.present(initial:nil,seed:.init(name:"Draft",tool:.codex),in:app.win,store:store) { _ in XCTFail("Invalid draft must not save") }
+            pump()
+            let sheet=try XCTUnwrap(app.win.attachedSheet),modal=try XCTUnwrap(sheet.contentView as? HModal); retained=modal
+            func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+            let add=try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "agent-profile-add-model" } as? NSButton)
+            add.performClick(nil)
+            let save=try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "agent-profile-save" } as? NSButton)
+            save.performClick(nil); XCTAssertNotNil(app.win.attachedSheet)
+            let cancel=try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "agent-profile-cancel" } as? NSButton)
+            cancel.performClick(nil); pump()
+            // Release the AppKit surface as well, isolating closure ownership
+            // from the sheet window's own autorelease lifetime.
+            sheet.contentView=nil
+        }
+        pump(); XCTAssertNil(retained,"Dismissed profile drafts must not retain themselves through callbacks")
+    }
 }
