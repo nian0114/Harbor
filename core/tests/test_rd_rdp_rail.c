@@ -14,7 +14,7 @@ typedef struct {
 } rail_fixture;
 static rail_fixture *current;
 static UINT peer_info(RailClientContext *context,const RAIL_CLIENT_STATUS_ORDER *order)
-{(void)context;current->info++;CHECK_EQ_INT(order->flags,0);return CHANNEL_RC_OK;}
+{(void)context;current->info++;CHECK_EQ_INT(order->flags,current->rd.o.remote_app_local_move?TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE:0);return CHANNEL_RC_OK;}
 static UINT peer_system(RailClientContext *context,const RAIL_SYSPARAM_ORDER *order)
 {
     (void)context;current->system++;CHECK_EQ_INT(order->workArea.right,1600);CHECK_EQ_INT(order->workArea.bottom,1000);
@@ -461,9 +461,24 @@ static void rail_options(void)
     opts.view_only=false;opts.proto=HB_RD_VNC;CHECK(hb_rd_new(&opts)==NULL);
     opts.proto=HB_RD_RDP;opts.remote_app="bad\napp.exe";CHECK(hb_rd_new(&opts)==NULL);
     opts.remote_app=NULL;opts.remote_app_arguments="orphaned";CHECK(hb_rd_new(&opts)==NULL);
+    opts.remote_app_arguments=NULL;opts.remote_app_local_move=true;CHECK(hb_rd_new(&opts)==NULL);
+}
+static void rail_local_move_capability(void)
+{
+    rail_fixture f;rail_fixture_init(&f);
+    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppFeatureFlags),0);
+    f.rd.o.remote_app_local_move=true;CHECK(apply_remote_application(f.context.settings,&f.rd.o));
+    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppFeatureFlags),TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE);
+    rail_peer_bind(&f);CHECK_EQ_INT(f.info,0);CHECK_EQ_INT(f.execute,0);rail_arc(&f);
+    CHECK_EQ_INT(f.info,1);CHECK_EQ_INT(f.system,1);CHECK_EQ_INT(f.execute,1);rail_arc(&f);CHECK_EQ_INT(f.info,1);
+    rail_fixture_free(&f);
+    hb_rd rd={0};hb_rd_opts options={.proto=HB_RD_RDP,.remote_app="app.exe",.remote_app_local_move=true};
+    CHECK(hb__rd_opts_copy(&rd,&options));options.remote_app_local_move=false;CHECK(rd.o.remote_app_local_move);
+    CHECK_EQ_INT(hb__rd_rail_client_flags(&rd.o),TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE);hb__rd_opts_free(&rd);
+    hb_rd_opts desktop={.remote_app_local_move=true};CHECK_EQ_INT(hb__rd_rail_client_flags(&desktop),0);
 }
 int main(void)
 {
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

@@ -150,7 +150,7 @@ static BOOL apply_remote_application(rdpSettings *settings,const hb_rd_opts *opt
         freerdp_settings_set_bool(settings,FreeRDP_GfxAVC444v2,FALSE)&&
         freerdp_settings_set_bool(settings,FreeRDP_Workarea,TRUE)&&
         freerdp_settings_set_bool(settings,FreeRDP_RemoteAppLanguageBarSupported,FALSE)&&
-        freerdp_settings_set_uint32(settings,FreeRDP_RemoteAppFeatureFlags,0)&&
+        freerdp_settings_set_uint32(settings,FreeRDP_RemoteAppFeatureFlags,hb__rd_rail_client_flags(options))&&
         freerdp_settings_set_uint32(settings,FreeRDP_RemoteApplicationSupportMask,RAIL_LEVEL_SUPPORTED)&&
         freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationProgram,options->remote_app)&&
         freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationCmdLine,options->remote_app_arguments)&&

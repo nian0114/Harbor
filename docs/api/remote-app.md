@@ -24,7 +24,12 @@ resources. Existing certificate pinning, authentication and SSH transport rules
 continue to apply; no password, registry policy or executable is guessed.
 
 FreeRDP is configured with basic RemoteApp support and no unsupported client
-feature flags. macOS explicitly loads the bundled static `rail` plugin, preserving
+feature flags. Consumers implementing local move/size must opt in with
+`hb_rd_opts.remote_app_local_move`; macOS does so for RemoteApp connections.
+This advertises only `TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE` (1), consistently
+in FreeRDP settings and `ClientInformation`. The default is 0, and setting the
+option without `remote_app` is rejected. Other capabilities remain unadvertised.
+macOS explicitly loads the bundled static `rail` plugin, preserving
 FreeRDP's default handshake handling. The initial execute request is sent once,
 only after both channel binding and `DESKTOP_ARC_COMPLETED`. Client information
 and bounded work-area system parameters precede execution. Sending Execute is

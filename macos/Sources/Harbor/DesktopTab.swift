@@ -828,6 +828,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         o.remote_app = cs(remoteAppRequest?.program)
         o.remote_app_arguments = cs(remoteAppRequest?.arguments)
         o.remote_app_directory = cs(remoteAppRequest?.directory)
+        o.remote_app_local_move = remoteAppRequest != nil
         // Hidden connection chrome has not laid out its scroll view yet.
         // Negotiate against the mounted tab, never an accidental 200×200 fallback.
         let initialWidth = scroll.contentSize.width >= 200 ? scroll.contentSize.width : max(view.bounds.width,view.window?.contentView?.bounds.width ?? 0)

@@ -36,6 +36,8 @@ struct hb_rd_rail {
     UINT16 move_type;
 };
 static void rail_move_event(hb_rd_rail *r,bool start,int x,int y);
+uint32_t hb__rd_rail_client_flags(const hb_rd_opts *options)
+{return options&&options->remote_app&&options->remote_app_local_move?TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE:0;}
 static void rail_event(hb_rd_rail *r,int stage,uint32_t id,const char *text,int detail)
 {
     hb_rd_event event={.type=HB_RD_EV_RAIL,.code=stage,.id=id,.done=(uint32_t)detail,.text=(char *)text};hb__rd_push(r->rd,&event);
@@ -181,7 +183,7 @@ static void rail_start(hb_rd_rail *r)
     RailClientContext *channel=r->channel;
     if(!channel->ClientInformation||!channel->ClientSystemParam||!channel->ClientExecute){rail_unavailable(r,"channel_incomplete");return;}
     r->ready=true;rail_event(r,HB_RD_RAIL_READY,0,NULL,0);
-    const RAIL_CLIENT_STATUS_ORDER status={.flags=0};
+    const RAIL_CLIENT_STATUS_ORDER status={.flags=hb__rd_rail_client_flags(&r->rd->o)};
     UINT result=channel->ClientInformation(channel,&status);
     if(result!=CHANNEL_RC_OK){rail_unavailable(r,"client_status_failed");return;}
     UINT32 width=freerdp_settings_get_uint32(r->context->settings,FreeRDP_DesktopWidth),height=freerdp_settings_get_uint32(r->context->settings,FreeRDP_DesktopHeight);
