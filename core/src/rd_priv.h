@@ -19,6 +19,9 @@ typedef enum {
     RD_IN_QUALITY,   /* x = hb_rd_quality */
     RD_IN_FILES,     /* text=private JSON path list; id=local offer */
     RD_IN_FILES_CANCEL, /* id */
+    RD_IN_FILE_RECEIVE, /* id=operation; related=selection; x=index; text=destination */
+    RD_IN_FILE_RECEIVE_CANCEL, /* id */
+    RD_IN_RECEIVE_POLICY,
 } rd_in_type;
 
 typedef struct {
@@ -31,6 +34,7 @@ typedef struct {
     int desktop_scale,device_scale;
     char *text; /* CLIPBOARD */
     uint64_t id;
+    uint64_t related,epoch;
 } rd_in;
 
 typedef struct rd_ev_node {
@@ -86,6 +90,7 @@ struct hb_rd {
     atomic_uint_fast64_t h264_frames;
     atomic_bool h264_hardware;
     atomic_uint_fast64_t file_offer_sequence;
+    atomic_uint_fast64_t receive_epoch;
     void *audio_queue; /* protected by in_mu; macOS AudioQueue */
 };
 

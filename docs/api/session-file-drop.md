@@ -143,4 +143,46 @@ count. Publication uses an exclusive hard link after file fsync; existing files
 or symlinks are never replaced. Directory fsync is best effort after publication.
 Cancellation/free removes unfinished temporary data. Renaming/replacing the
 parent pathname cannot redirect a live sink. This layer does not yet implement
-remote selection lifetime/locks, FileContents requests or Finder lazy paste.
+Finder lazy paste; the production channel integration is described below.
+
+## RDP remote selection and on-demand receiving
+
+`HB_RD_EV_REMOTE_FILES` exposes a per-session selection `id` and a
+`hb_rd_remote_file_stage`. AVAILABLE includes bounded metadata in `text`:
+`{"files":[{"name":"notes.txt","size":17}]}`; array order is the protocol index.
+CLEARED invalidates the previous selection; FAILED includes a stable reason key.
+Metadata enumeration does not request FileContents or create local files.
+
+`hb_rd_receive_file(rd, selection, index, destination)` queues one explicit
+receive and returns an operation ID, or zero when not queued. Only one receive
+may run per session; concurrent queued operations receive `busy`. The target
+must be an absolute, absent local path. `hb_rd_receive_file_cancel(rd, operation)`
+cancels that operation without cancelling another selection or later receive.
+`HB_RD_EV_FILE_RECEIVE` reports STARTED, coalesced PROGRESS, COMPLETE, CANCELLED
+or FAILED. COMPLETE includes the actual published local path in `text2` and the
+exact byte count in `done`; failures include stable keys such as `policy`,
+`selection_changed`, `invalid_index`, `invalid_contents`, `storage` or `timeout`.
+
+Registered FileGroupDescriptorW format IDs are discovered by name. Descriptor
+and text FormatData requests are serialized because responses carry no request
+ID; old generations/unsolicited responses are discarded. A metadata request
+expires after 15 seconds but keeps its slot until its late response drains, so
+that stale bytes cannot be decoded as a later selection. Reconnect resets it.
+Text decoding remains bounded to 2 MiB and requires an even UTF-16 byte length.
+
+When available, a peer clipboard lock pins each descriptor snapshot. One current
+selection and one active older receive can retain at most two locks. Locked
+receives may finish after a new remote or local copy; an unlocked receive fails
+on selection replacement. Reference release, cancellation, disconnect and policy
+revocation release the corresponding resources. FileContents RANGE requests use
+unique nonreused stream IDs, a 15-second per-response timeout and at most 1 MiB.
+Short positive ranges resume at the actual offset; wrong IDs are ignored and
+empty, failed, oversized or inconsistent responses cannot publish a partial file.
+Empty files publish only after an explicit receive request, without redundant
+content reads.
+
+Receive-direction revocation advances an epoch. Rapidly enabling it again cannot
+revive old metadata, queued operations or late responses. Read-only input mode
+still permits receiving when direction allows it. This API is production Core
+functionality; native Finder integration and actual Windows copy/paste acceptance
+remain separate work.

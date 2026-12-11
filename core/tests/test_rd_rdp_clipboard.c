@@ -32,6 +32,10 @@ static UINT capture_response(CliprdrClientContext *clip, const CLIPRDR_FORMAT_DA
         ? ConvertWCharToUtf8Alloc((const WCHAR *)response->requestedFormatData, NULL) : NULL;
     return CHANNEL_RC_OK;
 }
+static UINT acknowledge_list(CliprdrClientContext *clip,const CLIPRDR_FORMAT_LIST_RESPONSE *response)
+{(void)clip;CHECK_EQ_INT(response->common.msgFlags,CB_RESPONSE_OK);return CHANNEL_RC_OK;}
+static UINT request_data(CliprdrClientContext *clip,const CLIPRDR_FORMAT_DATA_REQUEST *request)
+{(void)clip;CHECK_EQ_INT(request->requestedFormatId,CF_UNICODETEXT);return CHANNEL_RC_OK;}
 
 int main(void)
 {
@@ -53,7 +57,9 @@ int main(void)
     fcntl(rd.ev_w, F_SETFL, O_NONBLOCK);
     rdp_map_put(&context, &rd);
     CliprdrClientContext clip = { .ClientFormatDataResponse = capture_response,
-                                 .ClientFormatList = capture_formats };
+                                 .ClientFormatList = capture_formats,
+                                 .ClientFormatListResponse=acknowledge_list,
+                                 .ClientFormatDataRequest=request_data };
     ChannelConnectedEventArgs connected = { .name = CLIPRDR_SVC_CHANNEL_NAME, .pInterface = &clip };
     rdp_channel_connected(&context, &connected);
     CHECK(clip.ClientFormatDataResponse == capture_response);
@@ -91,6 +97,9 @@ int main(void)
     response.requestedFormatData = (const BYTE *)remote;
     for (int policy = HB_RD_CLIP_BOTH; policy <= HB_RD_CLIP_NONE; policy++) {
         hb_rd_set_clipboard_policy(&rd, policy);
+        CLIPRDR_FORMAT unicode={.formatId=CF_UNICODETEXT};
+        CLIPRDR_FORMAT_LIST selection={.numFormats=1,.formats=&unicode};
+        CHECK_EQ_INT(clip.ServerFormatList(&clip,&selection),CHANNEL_RC_OK);
         if (clip.ServerFormatDataResponse)
             CHECK_EQ_INT(clip.ServerFormatDataResponse(&clip, &response), CHANNEL_RC_OK);
         hb_rd_event event;
@@ -119,7 +128,7 @@ int main(void)
     CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip, &request), CHANNEL_RC_OK);
     CHECK_EQ_INT(sent.responses, previous + 2);
     CHECK_EQ_INT(sent.flags, CB_RESPONSE_FAIL);
-    free(sent.text); free(backend.clip_text);
+    free(sent.text); free(backend.clip_text);hb__rd_clip_receiver_free(backend.receiver);free(rd.in_q);
     rdp_map_del(&context);
     close(rd.ev_r); close(rd.ev_w);
     pthread_mutex_destroy(&backend.clip_mu);

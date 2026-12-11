@@ -64,12 +64,17 @@ typedef enum {
     HB_RD_EV_EXIT,       /* worker 线程已退出（hb_rd_free 前的最后事件） */
     HB_RD_EV_COLOR_DEPTH, /* code = actual negotiated depth; x = requested depth */
     HB_RD_EV_FILE_CLIPBOARD, /* code=hb_rd_file_stage; id/progress; text=stable error key */
+    HB_RD_EV_REMOTE_FILES, /* id=selection; code=hb_rd_remote_file_stage; text=metadata JSON or error */
+    HB_RD_EV_FILE_RECEIVE, /* id=receive operation; code=hb_rd_receive_stage; progress; text2=completed local path */
 } hb_rd_event_type;
 
 typedef enum {
     HB_RD_FILE_OFFERED=1, HB_RD_FILE_PROGRESS, HB_RD_FILE_SENT,
     HB_RD_FILE_CANCELLED, HB_RD_FILE_FAILED
 } hb_rd_file_stage;
+typedef enum { HB_RD_REMOTE_FILES_CLEARED,HB_RD_REMOTE_FILES_AVAILABLE,HB_RD_REMOTE_FILES_FAILED } hb_rd_remote_file_stage;
+typedef enum { HB_RD_RECEIVE_STARTED=1,HB_RD_RECEIVE_PROGRESS,HB_RD_RECEIVE_COMPLETE,
+               HB_RD_RECEIVE_CANCELLED,HB_RD_RECEIVE_FAILED } hb_rd_receive_stage;
 
 typedef struct {
     hb_rd_event_type type;
@@ -133,6 +138,12 @@ void hb_rd_clipboard(hb_rd *rd, const char *utf8);
  * Owner keeps rd alive; paths are copied. cancel revokes retained offer handles. */
 uint64_t hb_rd_clipboard_files(hb_rd *rd,const char *const *paths,size_t count);
 void hb_rd_clipboard_files_cancel(hb_rd *rd,uint64_t id);
+/* RDP only: explicitly receive one file from an AVAILABLE remote selection.
+ * The destination is absolute, must not exist, and is published only after all
+ * expected bytes arrive. One receive runs at a time; queueing is not success.
+ * No content is fetched merely because a remote selection was announced. */
+uint64_t hb_rd_receive_file(hb_rd *rd,uint64_t selection,uint32_t index,const char *destination);
+void hb_rd_receive_file_cancel(hb_rd *rd,uint64_t operation);
 /* Change the initial opts.view_only gate without reconnecting. The caller
  * releases held keys/buttons before enabling it. Previously queued releases
  * are retained; newly submitted keyboard/pointer/clipboard input is dropped.

@@ -150,7 +150,7 @@ int main(void)
     legacy=hb_rd_clipboard_files(&rd,large_paths,1);CHECK(legacy>0);pump(&rd,&be);
     CHECK_EQ_INT(stages(&rd,legacy,NULL,NULL),HB_RD_FILE_OFFERED);
     CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
-    file_reset_locked(&be);rdp_map_del(&context);free(captured.bytes);free(data);free(rd.in_q);free(be.clip_text);
+    file_reset_locked(&be);hb__rd_clip_receiver_free(be.receiver);rdp_map_del(&context);free(captured.bytes);free(data);free(rd.in_q);free(be.clip_text);
     close(rd.ev_r);close(rd.ev_w);close(rd.cmd_r);close(rd.cmd_w);pthread_mutex_destroy(&rd.ev_mu);pthread_mutex_destroy(&rd.in_mu);pthread_mutex_destroy(&be.clip_mu);
     unlink(first);unlink(empty);unlink(second);CHECK_EQ_INT(rmdir(root),0);
     printf("rd_rdp_files: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();

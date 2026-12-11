@@ -8,6 +8,7 @@
 
 #include "rd_priv.h"
 #include "rd_file_offer.h"
+#include "rd_clip_receive.h"
 #include "cJSON.h"
 
 #include <freerdp/freerdp.h>
@@ -107,6 +108,7 @@ typedef struct {
     struct { UINT32 id;rdp_file_offer *offer; } file_locks[RDP_FILE_LOCKS];
     UINT32 file_peer_flags;
     bool file_caps_received;
+    hb_rd_clip_receiver *receiver;
     pthread_mutex_t display_mu;
     unsigned prev_buttons;
     bool prompt_used;
@@ -411,7 +413,8 @@ static void file_offer_input(rd_rdp *be,const rd_in *in)
             uint64_t size=0;supported=hb__rd_file_offer_size(files,(uint32_t)i,&size)&&(size<(UINT64_C(1)<<31)||(be->file_peer_flags&CB_HUGE_FILE_SUPPORT_ENABLED));
         }
         if(!supported){file_release(offer);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"unsupported");}
-        else {file_release(be->file_offer);be->file_offer=offer;free(be->clip_text);be->clip_text=NULL;file_ready_locked(be);}
+        else {file_release(be->file_offer);be->file_offer=offer;free(be->clip_text);be->clip_text=NULL;file_ready_locked(be);
+            if(be->file_offer)hb__rd_clip_receiver_local_copy(be->receiver);}
     }
     pthread_mutex_unlock(&be->clip_mu);
 }
@@ -463,6 +466,7 @@ static UINT clip_server_capabilities(CliprdrClientContext *c,const CLIPRDR_CAPAB
         uint64_t id=be->file_offer?be->file_offer->id:0;file_reset_locked(be);if(id)file_event(be,id,HB_RD_FILE_FAILED,0,0,"unsupported");
     } else file_ready_locked(be);
     pthread_mutex_unlock(&be->clip_mu);
+    hb__rd_clip_receiver_caps(be->receiver,flags);
     clip_send_format_list(be,TRUE);return CHANNEL_RC_OK;
 }
 
@@ -521,18 +525,7 @@ static UINT clip_server_format_list(CliprdrClientContext *c,
     r.common.msgType = CB_FORMAT_LIST_RESPONSE;
     r.common.msgFlags = CB_RESPONSE_OK;
     c->ClientFormatListResponse(c, &r);
-    if (!hb__rd_clip_receive(be->rd)) return CHANNEL_RC_OK;
-    for (UINT32 i = 0; i < fl->numFormats; i++) {
-        if (fl->formats[i].formatId == CF_UNICODETEXT) {
-            CLIPRDR_FORMAT_DATA_REQUEST rq = { 0 };
-            rq.common.msgType = CB_FORMAT_DATA_REQUEST;
-            rq.requestedFormatId = CF_UNICODETEXT;
-            c->ClientFormatDataRequest(c, &rq);
-            break;
-        }
-    }
-    (void)be;
-    return CHANNEL_RC_OK;
+    return hb__rd_clip_receiver_list(be->receiver,fl);
 }
 
 static UINT clip_server_data_request(CliprdrClientContext *c,
@@ -586,23 +579,10 @@ static UINT clip_server_data_response(CliprdrClientContext *c,
                                       const CLIPRDR_FORMAT_DATA_RESPONSE *r)
 {
     rd_rdp *be = c->custom;
-    hb_rd *rd = ctx_rd((const rdpContext *)be->ctx);
-    if (!(r->common.msgFlags & CB_RESPONSE_OK) || !r->requestedFormatData)
-        return CHANNEL_RC_OK;
-    /* 服务端数据不保证 NUL 结尾：先补一个 WCHAR NUL */
-    size_t n = r->common.dataLen / sizeof(WCHAR);
-    WCHAR *w = calloc(n + 1, sizeof(WCHAR));
-    if (!w)
-        return CHANNEL_RC_OK;
-    memcpy(w, r->requestedFormatData, n * sizeof(WCHAR));
-    char *u = ConvertWCharToUtf8Alloc(w, NULL);
-    free(w);
-    if (u) {
-        hb__rd_clipboard(rd, u);
-        free(u);
-    }
-    return CHANNEL_RC_OK;
+    return hb__rd_clip_receiver_data(be->receiver,r);
 }
+static UINT clip_server_file_response(CliprdrClientContext *c,const CLIPRDR_FILE_CONTENTS_RESPONSE *response)
+{rd_rdp *be=c->custom;return hb__rd_clip_receiver_contents(be->receiver,response);}
 
 /* Interfaces are unavailable in PreConnect. Subscribe before LoadChannels and
  * bind them when FreeRDP publishes their actual connection lifecycle events. */
@@ -659,12 +639,15 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
     rd_rdp *be = bep(rd);
     if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
         be->clip = event->pInterface;
+        if(!be->receiver)be->receiver=hb__rd_clip_receiver_new(rd);
+        hb__rd_clip_receiver_bind(be->receiver,be->clip);
         be->clip->custom = be;
         be->clip->MonitorReady = clip_monitor_ready;
         be->clip->ServerCapabilities = clip_server_capabilities;
         be->clip->ServerLockClipboardData = clip_server_file_lock;
         be->clip->ServerUnlockClipboardData = clip_server_file_unlock;
         be->clip->ServerFileContentsRequest = clip_server_file_contents;
+        be->clip->ServerFileContentsResponse = clip_server_file_response;
         be->clip->ServerFormatList = clip_server_format_list;
         be->clip->ServerFormatDataRequest = clip_server_data_request;
         /* ClientFormatDataResponse is FreeRDP's outbound sender. Replacing it
@@ -698,6 +681,7 @@ static void rdp_channel_disconnected(void *context, const ChannelDisconnectedEve
         return;
     rd_rdp *be = bep(rd);
     if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        hb__rd_clip_receiver_bind(be->receiver,NULL);
         if (be->clip)
             be->clip->custom = NULL;
         be->clip = NULL;
@@ -872,6 +856,7 @@ static void rdp_post_disconnect(freerdp *instance)
     PubSub_UnsubscribeChannelConnected(context->pubSub, rdp_channel_connected);
     PubSub_UnsubscribeChannelDisconnected(context->pubSub, rdp_channel_disconnected);
     gdi_free(instance);
+    hb__rd_clip_receiver_bind(be->receiver,NULL);
     be->clip = NULL;
     pthread_mutex_lock(&be->display_mu);
     be->disp = NULL; be->display_ready=false;
@@ -1001,6 +986,8 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
     (void)rd;
     rdpContext *context = (rdpContext *)be->ctx;
     if (!context || !context->input) {
+        if(in->t==RD_IN_FILE_RECEIVE||in->t==RD_IN_FILE_RECEIVE_CANCEL||in->t==RD_IN_RECEIVE_POLICY)
+            hb__rd_clip_receiver_input(be->receiver,in);
         free(in->text);
         return;
     }
@@ -1054,6 +1041,7 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
         be->clip_text = strdup(in->text);
         file_release(be->file_offer);be->file_offer=NULL;
         pthread_mutex_unlock(&be->clip_mu);
+        hb__rd_clip_receiver_local_copy(be->receiver);
         clip_send_format_list(be, TRUE);
         free(in->text);
         break;
@@ -1071,6 +1059,10 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
         pthread_mutex_unlock(&be->clip_mu);
         if(changed)clip_send_format_list(be,TRUE);break;
     }
+    case RD_IN_FILE_RECEIVE:
+    case RD_IN_FILE_RECEIVE_CANCEL:
+    case RD_IN_RECEIVE_POLICY:
+        hb__rd_clip_receiver_input(be->receiver,in);free(in->text);break;
     case RD_IN_SIZE: {
         DISPLAY_CONTROL_MONITOR_LAYOUT lay = { 0 };
         lay.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
@@ -1280,6 +1272,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
 
     /* 事件循环 */
     while (!hb__rd_closing(rd)) {
+        hb__rd_clip_receiver_tick(be->receiver);
         HANDLE handles[32];
         DWORD n = freerdp_get_event_handles(context, handles, 31);
         if (n == (DWORD)-1) {
@@ -1356,6 +1349,7 @@ void hb__rd_rdp_destroy(hb_rd *rd)
     if (!be)
         return;
     file_reset_locked(be);
+    hb__rd_clip_receiver_free(be->receiver);
     pthread_mutex_destroy(&be->mu);
     pthread_mutex_destroy(&be->clip_mu);
     pthread_mutex_destroy(&be->display_mu);
