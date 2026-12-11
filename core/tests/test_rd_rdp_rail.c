@@ -226,6 +226,50 @@ static void rail_window_controls(void)
     CHECK(!hb_rd_rail_window(&f.rd,10,replacement,(hb_rd_rail_action)(HB_RD_RAIL_RESTORE+1),0,0,0,0,false));
     rail_fixture_free(&f);
 }
+static void rail_window_limits(void)
+{
+    rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);rail_arc(&f);hb_rd_event event;
+    if(next_rail(&f,HB_RD_RAIL_READY,&event))hb_rd_event_clear(&event);
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,640,400,NULL,0));
+    uint64_t generation=0;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){generation=event.done;
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){CHECK(cJSON_IsNull(cJSON_GetObjectItem(json,"minmax")));cJSON_Delete(json);}hb_rd_event_clear(&event);}
+    RAIL_MINMAXINFO_ORDER limits={.windowId=10,.maxWidth=1600,.maxHeight=900,.maxPosX=-10,.maxPosY=20,
+        .minTrackWidth=401,.minTrackHeight=200,.maxTrackWidth=1000,.maxTrackHeight=800};
+    CHECK_EQ_INT(f.channel.ServerMinMaxInfo(&f.channel,&limits),CHANNEL_RC_OK);
+    const WCHAR title[]={'T'};CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_TITLE,0,0,0,0,title,sizeof title));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        CHECK_EQ_INT(event.done,generation);cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){
+            cJSON *mm=cJSON_GetObjectItem(json,"minmax");CHECK_EQ_INT(cJSON_GetObjectItem(mm,"min_track_width")->valueint,401);
+            CHECK_EQ_INT(cJSON_GetObjectItem(mm,"max_x")->valueint,-10);CHECK_EQ_INT(cJSON_GetObjectItem(mm,"max_width")->valueint,1600);cJSON_Delete(json);
+        }hb_rd_event_clear(&event);
+    }
+    CHECK(hb_rd_rail_window(&f.rd,10,generation,HB_RD_RAIL_MOVE,-20,30,400,200,false));rail_drain_input(&f);CHECK_EQ_INT(f.move,0);
+    limits.minTrackWidth=400;limits.maxTrackWidth=0;limits.maxTrackHeight=0;
+    CHECK_EQ_INT(f.channel.ServerMinMaxInfo(&f.channel,&limits),CHANNEL_RC_OK);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    CHECK(hb_rd_rail_window(&f.rd,10,generation,HB_RD_RAIL_MOVE,-20,30,400,200,false));rail_drain_input(&f);CHECK_EQ_INT(f.move,1);
+    /* A limit that arrives after enqueue must still govern worker dispatch. */
+    CHECK(hb_rd_rail_window(&f.rd,10,generation,HB_RD_RAIL_MOVE,-20,30,400,200,false));limits.maxTrackWidth=399;limits.minTrackWidth=0;
+    CHECK_EQ_INT(f.channel.ServerMinMaxInfo(&f.channel,&limits),CHANNEL_RC_OK);rail_drain_input(&f);CHECK_EQ_INT(f.move,1);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    WINDOW_ORDER_INFO deleted={.windowId=10};CHECK(f.window.WindowDelete(&f.context,&deleted));
+    CHECK_EQ_INT(f.channel.ServerMinMaxInfo(&f.channel,&limits),CHANNEL_RC_OK);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_DELETED,&event))hb_rd_event_clear(&event);CHECK(!hb_rd_next_event(&f.rd,&event));
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,640,400,NULL,0));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){CHECK(event.done>generation);cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);
+        if(json){CHECK(cJSON_IsNull(cJSON_GetObjectItem(json,"minmax")));cJSON_Delete(json);}hb_rd_event_clear(&event);}
+    rail_fixture_free(&f);
+    for(int invalid=0;invalid<8;invalid++){
+        rail_fixture_init(&f);rail_peer_bind(&f);CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW,0,0,0,0,NULL,0));
+        if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+        RAIL_MINMAXINFO_ORDER bad={.windowId=10};
+        switch(invalid){case 0:bad.maxWidth=-1;break;case 1:bad.maxHeight=-1;break;case 2:bad.minTrackWidth=-1;break;
+            case 3:bad.minTrackHeight=-1;break;case 4:bad.maxTrackWidth=-1;break;case 5:bad.maxTrackHeight=-1;break;
+            case 6:bad.minTrackWidth=200;bad.maxTrackWidth=100;break;case 7:bad.minTrackHeight=200;bad.maxTrackHeight=100;break;}
+        CHECK_EQ_INT(f.channel.ServerMinMaxInfo(&f.channel,&bad),ERROR_INVALID_DATA);
+        if(next_rail(&f,HB_RD_RAIL_UNAVAILABLE,&event)){CHECK_EQ_STR(event.text,"invalid_minmax_info");hb_rd_event_clear(&event);}rail_fixture_free(&f);
+    }
+}
 static void rail_options(void)
 {
     rdpSettings *settings=freerdp_settings_new(0);CHECK(settings!=NULL);
@@ -239,6 +283,6 @@ static void rail_options(void)
 }
 int main(void)
 {
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

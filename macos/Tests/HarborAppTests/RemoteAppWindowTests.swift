@@ -105,6 +105,27 @@ final class RemoteAppWindowTests: XCTestCase {
         try window(windows,generation:2,changes:["style":0]); windows.entries[10]?.window.miniaturize(nil); windows.entries[10]?.window.zoom(nil)
         XCTAssertEqual(controls.count,count,"Dialogs without the respective style bits must not receive mode commands")
     }
+    func testServerTrackLimitsScaleToNativePointsAndRejectOutdatedResizeProposals() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        var commands: [RemoteAppWindows.Control] = []; windows.onControl = { _,_,c in commands.append(c); return true }
+        let limits: [String:Any] = ["max_width":1600,"max_height":900,"max_x":-10,"max_y":20,
+            "min_track_width":200,"min_track_height":100,"max_track_width":800,"max_track_height":600]
+        try window(windows,changes:["minmax":limits])
+        let entry = try XCTUnwrap(windows.entries[10]); XCTAssertEqual(entry.window.minSize,CGSize(width:100,height:50))
+        XCTAssertEqual(entry.window.maxSize,CGSize(width:400,height:300))
+        XCTAssertEqual(entry.state.minmax?.maxX,-10); XCTAssertEqual(entry.state.minmax?.maxWidth,1600)
+        entry.window.setFrame(CGRect(x:110,y:780,width:450,height:100),display:false); entry.window.onGeometry?()
+        XCTAssertTrue(commands.isEmpty); XCTAssertEqual(entry.window.frame,windows.nativeFrame(entry.state.frame))
+        entry.window.setFrame(CGRect(x:110,y:680,width:300,height:200),display:false); entry.window.onGeometry?()
+        XCTAssertEqual(commands.last,.move(CGRect(x:20,y:40,width:600,height:400)))
+        var zero = limits; zero["min_track_width"]=0;zero["min_track_height"]=0;zero["max_track_width"]=0;zero["max_track_height"]=0
+        try window(windows,changes:["minmax":zero]); XCTAssertEqual(entry.window.minSize,CGSize(width:0.5,height:0.5))
+        XCTAssertEqual(entry.window.maxSize,CGSize(width:32767.5,height:32767.5))
+        var bad = limits; bad["max_track_width"]=100
+        try window(windows,changes:["title":"Invalid","minmax":bad]); XCTAssertNotEqual(entry.window.title,"Invalid")
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED);try window(windows,generation:2)
+        XCTAssertNil(windows.entries[10]?.state.minmax)
+    }
     func testLaunchRequestIsLiteralBoundedAndMenusRespectProtocol() throws {
         let request = try XCTUnwrap(RemoteAppLaunchRequest(program:" C:\\Apps\\Editor.exe ",arguments:"--name '$HOME;literal'",directory:"C:\\Work"))
         XCTAssertEqual(request.program,"C:\\Apps\\Editor.exe"); XCTAssertEqual(request.arguments,"--name '$HOME;literal'")

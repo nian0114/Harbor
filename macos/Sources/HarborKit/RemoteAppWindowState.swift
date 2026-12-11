@@ -12,6 +12,7 @@ public struct RemoteAppWindowState: Decodable, Equatable {
     public let clientDeltaX, clientDeltaY, visibleX, visibleY: Int
     public let rectsKnown, visibilityKnown, clientOffsetKnown: Bool
     public let rects, visibility: [[Int]]
+    public let minmax: RemoteAppSizeLimits?
 
     public static func decode(_ data: Data, id: UInt32) -> Self? {
         guard data.count <= 128*1024 else { return nil }
@@ -26,6 +27,7 @@ public struct RemoteAppWindowState: Decodable, Equatable {
                       r.count == 4 && r.allSatisfy { (0...65535).contains($0) } && r[2] >= r[0] && r[3] >= r[1]
                   }
               }) else { return nil }
+        guard value.minmax?.isValid != false else { return nil }
         return value
     }
     public var frame: CGRect { CGRect(x:x,y:y,width:width,height:height) }
