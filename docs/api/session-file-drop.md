@@ -69,3 +69,43 @@ or reconnecting the desktop disposes its associated transfers/connections.
 
 A transient drawer does not adopt another SFTP page's paused transfers or clear
 its open-file cache. Its endpoint gate runs before any REALPATH/list request.
+
+## RDP local file clipboard channel
+
+`hb_rd_clipboard_files(rd, paths, count)` copies 1…64 explicit absolute paths
+into the RDP worker queue and returns a per-session nonzero operation ID (zero
+means not queued). This is not an upload receipt. Only regular files with usable
+Windows basenames are supported; directories remain a later layer. The worker
+opens read-only handles, preserves file identity, serializes standard
+FileGroupDescriptorW and serves FileContents size/range requests of at most
+1 MiB. Per-file sizes/offsets are 64-bit (at most 1 TiB per file); files above
+4 GiB require the peer's huge-file capability. Source metadata is checked before
+and after reads; detected source changes revoke that offer. Initial validation
+failure preserves the previous selection.
+
+File streaming, long names, path-free descriptors, clipboard locks and huge-file
+support are negotiated. At most four peer clipboard locks retain previous
+offers while a new selection or text is advertised; releasing a lock frees its
+retained offer when no longer referenced. Unrecognized/excess locks, bad indexes,
+mixed size/range flags, invalid offsets and oversized reads receive failure
+responses without reading another path. Cancel by operation ID revokes all its
+handles/locks while preserving other selections. Disconnect releases all handles.
+
+`hb_rd_event` adds `id`, `done`, `total` for `HB_RD_EV_FILE_CLIPBOARD`:
+
+| code | Meaning |
+| --- | --- |
+| `HB_RD_FILE_OFFERED` | Local selection prepared and peer supports file streaming |
+| `HB_RD_FILE_PROGRESS` | Contiguous prefixes successfully provided to the peer |
+| `HB_RD_FILE_SENT` | All file prefixes/empty-file sizes provided; no disk-write acknowledgment |
+| `HB_RD_FILE_CANCELLED` | Explicit cancel or local policy/read-only revocation |
+| `HB_RD_FILE_FAILED` | Stable reason key in `text` (e.g. invalid_files, unsupported, policy, source_changed) |
+
+Progress events coalesce by operation ID. Out-of-order tail reads cannot
+manufacture full-file progress; reporting may conservatively lag such reads.
+Read-only and send-direction revocation immediately gate requests, then revoke
+existing offers/locks in queue order; re-enabling does not revive old handles.
+The data channel does not choose Desktop, synthesize a remote paste or confirm a
+remote filesystem write. Native drag UI, actual Windows paste, reverse lazy
+Finder transfer, drive redirection and Helper remain separate implementation and
+end-to-end acceptance layers.

@@ -282,3 +282,11 @@ Core新增`hb_rd_opts.noninteractive`并完整深拷贝：RDP只接受匹配已�
 119条Core检查通过：实际标准编解码Unicode名称/精确大小、实际普通文件字节往返、空文件、1MiB边界、稀疏4GiB文件高位偏移、相同大小内容修改拒绝、路径被替换也不能重定向读取、设备/链接/FIFO/目录拒绝、部分失败FD清理和关闭释放。日志：rdp-file-offer-core-final.log。这是后续MS-RDPECLIP生产通道的长期基础，尚未接通RDP剪贴板回调/拖放UI或Windows粘贴，不作为端到端传输验收。
 
 FR-07输入缓冲清理修复：远程桌面输入队列扩容失败、RDP发送时上下文已不可用两条放弃分支显式释放已转交的text缓冲，避免剪贴板输入在失败路径泄漏。原真实RFB输入队列/剪贴板与生产RDP剪贴板两组回归通过；日志：rd-input-cleanup-core.log。未宣称已做内存分配器故障注入验收。
+
+## FR-25 RDP 生产文件剪贴板发送通道
+
+共享Core新增按会话operation ID排队/取消文件offer与FILE_CLIPBOARD事件。真实生产cliprdr回调协商FileGroupDescriptorW/FileContents、Huge File与锁能力；按大小/范围请求提供已持有FD的数据，单次至多1MiB。四个peer锁保留旧剪贴板实例，文本/新文件选择不把旧锁映射到新内容；解除/取消/断线释放相应引用。未知锁、坏索引/flags/offset/超限直接返回失败；源变化在描述符及内容阶段均撤销实例并反馈失败。
+
+只读/关闭发送方向先原子阻断请求，再按已签发ID上界撤销旧offer与锁，重新开启不复活旧句柄；排队后策略变化同样拒绝。进度合并每个ID的待处理事件，按实际提供的连续前缀计算，乱序末尾请求不冒充100%。全部字节提供只发SENT，明确没有远端文件写入确认；不自动键入粘贴或声称已落盘Desktop。新接口/事件记录在docs/api/session-file-drop.md。
+
+五组Core文件基础/生产文件与文本剪贴板/免交互凭据/真实RFB管线通过；最终发送专项154条检查通过，包括真实2MiB+17字节分块往返、空文件、锁住旧offer后换新/文本、解除锁与取消、锁上限、无效初始offer保留旧选择、只读及排队后撤销、缺能力、源文件改变及描述符失败、进度合并/乱序不误报完成。日志：rdp-files-core-final.log、rdp-files-callbacks-final.log。该批尚未接原生拖入/胶囊和实际Windows Explorer粘贴，不作为完整FR-25验收；反向文件通道、桌面落盘、drive与Helper继续实施。
