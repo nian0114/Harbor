@@ -256,3 +256,5 @@ Core增加最大64项的本地PTY前台进程组只读快照，返回真实可�
 13项原生及34项模型回归通过；真实PTY包装→命名CLI子进程→成员化→board能力身份与子实例一致、双CLI歧义拒绝、原有hello/生命周期/启动不回归。Core session组通过，新增Shell+两个实际子进程、前台组边界、容量不足不返回部分身份及结束后失效。命名fixture仅验证OS元数据管线，不冒充官方模型请求。日志：wrapper-process-native-final.log、wrapper-process-model.log、wrapper-process-core-final.log。
 
 FR-23配置弹窗生命周期修复：添加模型与校验失败回调改为弱引用modal，避免弹窗通过自身回调形成保留环。真实sheet新增候选→校验失败→取消→释放AppKit表面后的weak引用回归修前失败，修后通过；9项原生启动/配置回归通过，草稿仍在拒绝保存时保留，关闭时可释放。日志：profile-lifetime-before.log、profile-lifetime-after.log。
+
+FR-07首次DPI漏传修复：`hb__rd_opts_copy`补齐desktop/device缩放因子，防止`hb_rd_new`深拷贝后首次握手退回100%，以及无显式DPI的后续resize遗失原设置。生产opts copy→FreeRDP设置的回归修前4条断言失败，修后35条检查通过；日志：display-copy-before.log、display-copy-after.log。此前只验证直接生产设置/动态队列的回归不足以证明参数穿过公开构造函数；实际Windows界面DPI仍需重新联验。

@@ -38,6 +38,8 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     rd->o.view_only = o->view_only;
     rd->o.width = o->width;
     rd->o.height = o->height;
+    rd->o.desktop_scale_factor = o->desktop_scale_factor;
+    rd->o.device_scale_factor = o->device_scale_factor;
     rd->o.color_depth = o->color_depth;
     rd->o.audio = o->audio;
     rd->o.clipboard = o->clipboard;
