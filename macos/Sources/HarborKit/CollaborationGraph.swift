@@ -30,8 +30,10 @@ public struct CollaborationGraph: Codable, Equatable {
     }
     public struct Assignment: Codable, Equatable {
         public var memberID:UUID,duty:Duty,role:Role,prompt:String,templateVersion:Int
-        public init(memberID:UUID,duty:Duty = .participant,role:Role = .discussion,prompt:String = "",templateVersion:Int = 1) {
+        public var templateID:UUID?,templateName:String?
+        public init(memberID:UUID,duty:Duty = .participant,role:Role = .discussion,prompt:String = "",templateVersion:Int = 1,templateID:UUID? = nil,templateName:String? = nil) {
             self.memberID=memberID; self.duty=duty; self.role=role; self.prompt=prompt; self.templateVersion=templateVersion
+            self.templateID=templateID; self.templateName=templateName
         }
     }
     public struct Work: Codable, Equatable {
@@ -101,7 +103,7 @@ public struct CollaborationGraph: Codable, Equatable {
                   work.position.x.isFinite,work.position.y.isFinite,abs(work.position.x) <= 1_000_000,abs(work.position.y) <= 1_000_000,
                   (1...256).contains(work.concurrency),(1...100).contains(work.roundLimit),(1...100).contains(work.retryLimit),
                   Set(work.assignments.map(\.memberID)).count == work.assignments.count,
-                  work.assignments.allSatisfy({ memberIDs.contains($0.memberID) && text($0.prompt,65536) && $0.templateVersion > 0 }),
+                  work.assignments.allSatisfy({ memberIDs.contains($0.memberID) && text($0.prompt,65536) && $0.templateVersion > 0 && ($0.templateName.map({ text($0,512) }) ?? true) }),
                   work.kind == .review || work.assignments.allSatisfy({ $0.duty == .participant }),
                   work.leaderID.map({ leader in work.assignments.contains { $0.memberID == leader && $0.duty == .participant } }) ?? true,
                   work.reworkTarget.map({ workIDs.contains($0) }) ?? true else { throw CollaborationError.invalidGraph }

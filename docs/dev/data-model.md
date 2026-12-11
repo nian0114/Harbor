@@ -287,3 +287,10 @@ for secrets. A missing or wrong-tool profile fails launch, and deletions do not
 cascade into inherited credentials. The library is bounded to 2 MiB with private
 atomic writes and serialized read-modify-write transactions; it is not part of
 Vault sync/export. See `docs/api/collaboration.md` for lifecycle guarantees.
+
+The optional `AgentLibrary.prompts` array adds personal role templates while
+keeping profile-only files compatible. Assignments optionally copy template
+UUID/name and a version with their own role text; deleting/updating the library
+does not rewrite those copies. Per-ticket instruction and round dispatch records
+retain the version/text actually claimed. Native template switching caches
+independent drafts per work/member/template for the open editor.

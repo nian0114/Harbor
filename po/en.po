@@ -9871,3 +9871,39 @@ msgstr "Member override"
 
 msgid "已移除"
 msgstr "Removed"
+
+msgid "个人模板"
+msgstr "Personal templates"
+
+msgid "使用岗位模板"
+msgstr "Use role template"
+
+msgid "已删除的个人模板"
+msgstr "Deleted personal template"
+
+msgid "模板版本 %d"
+msgstr "Template version %d"
+
+msgid "恢复个人模板原稿"
+msgstr "Restore saved personal template"
+
+msgid "另存为个人模板"
+msgstr "Save as personal template"
+
+msgid "更新个人模板"
+msgstr "Update personal template"
+
+msgid "删除个人模板"
+msgstr "Delete personal template"
+
+msgid "模板名称"
+msgstr "Template name"
+
+msgid "模板只保存岗位正文，不含成员的环境或保险库凭据。已派发任务保持原稿。"
+msgstr "Templates store role text, excluding member environments and Vault credentials. Dispatched tasks keep their original instructions."
+
+msgid "无法保存个人模板，请检查名称、正文或重新打开以读取最新版本。"
+msgstr "Cannot save the template. Check its name and text, or reopen it to load the latest version."
+
+msgid "已有工作保留自己的岗位正文和版本，删除不会改写当前任务。"
+msgstr "Existing work keeps its own role text and version. Deletion does not rewrite current tasks."

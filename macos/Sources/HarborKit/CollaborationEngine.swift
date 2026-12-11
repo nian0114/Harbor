@@ -254,8 +254,8 @@ public struct CollaborationEngine: Codable, Equatable {
             // Role text/version edits are future dispatch configuration. The
             // live ticket keeps its original instruction snapshot; policies,
             // duties, participants and work inputs still invalidate results.
-            for i in old.assignments.indices { old.assignments[i].role = .discussion; old.assignments[i].prompt=""; old.assignments[i].templateVersion=1 }
-            for i in candidate.assignments.indices { candidate.assignments[i].role = .discussion; candidate.assignments[i].prompt=""; candidate.assignments[i].templateVersion=1 }
+            for i in old.assignments.indices { old.assignments[i].role = .discussion; old.assignments[i].prompt=""; old.assignments[i].templateVersion=1; old.assignments[i].templateID=nil; old.assignments[i].templateName=nil }
+            for i in candidate.assignments.indices { candidate.assignments[i].role = .discussion; candidate.assignments[i].prompt=""; candidate.assignments[i].templateVersion=1; candidate.assignments[i].templateID=nil; candidate.assignments[i].templateName=nil }
             if old != candidate || graph.upstream(work.id) != next.upstream(work.id) { affected.insert(work.id) }
             for assignment in work.assignments {
                 let prior = graph.members.first { $0.id == assignment.memberID }?.binding
