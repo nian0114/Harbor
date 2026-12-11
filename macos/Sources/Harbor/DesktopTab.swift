@@ -563,6 +563,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     override var sessionListDetail: String {
         if restorationPending { return super.sessionListDetail }
+        if connected, remoteAppFallbackReason != nil { return L("远程桌面 · RAIL 未就绪，已改用整桌") }
         if connected { return useTunnel ? L("远程桌面 · 隧道已建立") : L("远程桌面 · 直连") }
         if sessionListState == .connecting && useTunnel { return L("建立 SSH 隧道…") }
         return sessionListState.label
@@ -617,6 +618,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var remoteAppFailure: String?
     private var remoteAppPanel: NSView?
     private var remoteAppStatusField: NSTextField?
+    private var remoteAppFallbackController: RemoteAppFallbackController?
+    private(set) var remoteAppFallbackReason: RemoteAppFallbackReason?
     private var ctl: ConnCtl?
     private var tunSess: Session?
     private var connected = false
@@ -855,7 +858,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             return
         }
         rd = r
-        if remoteAppRequest != nil {
+        if let request = remoteAppRequest {
             let screen = view.window?.screen ?? NSScreen.main
             let frame = screen?.visibleFrame ?? CGRect(x:0,y:0,width:1400,height:900)
             guard let windows = RemoteAppWindows(session:r,origin:CGPoint(x:frame.minX,y:frame.maxY),pixelsPerPoint:CGFloat(dimensions.desktopScale)/100) else {
@@ -863,6 +866,12 @@ final class DesktopTab: TermTab, ConnDelegate {
                 showError(L("无法创建 RemoteApp Metal 画面源，请退出融合模式后重试。"),nil); return
             }
             remoteAppWindows = windows; windows.viewOnly = viewOnly
+            let attempt = gen
+            remoteAppFallbackController?.cancel()
+            remoteAppFallbackController = RemoteAppFallbackController(isCurrent:{ [weak self,weak r] in
+                guard let self, let r else { return false }
+                return !self.dead && self.gen == attempt && self.rd === r && self.remoteAppRequest == request && self.remoteAppModal == nil && self.settingsModal == nil
+            },fallback:{ [weak self] reason in self?.applyRemoteAppFallback(reason) })
             windows.passthrough = passthrough
             windows.onControl = { [weak r] id,generation,control in r?.remoteWindow(id,generation:generation,control:control) ?? false }
             windows.onInput = { [weak self] input in self?.onCanvasInput(input) }
@@ -1002,6 +1011,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     // ---------- rd 事件（linux rd_ev_one） ----------
     private func rdEv(_ ev: hb_rd_event) {
         remoteAppWindows?.receive(ev)
+        remoteAppFallbackController?.receive(ev)
         switch ev.type {
         case HB_RD_EV_RAIL:
             receiveRemoteAppStatus(ev)
@@ -1275,6 +1285,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     // ---------- 会话摘除（linux kill_session_async） ----------
     /// 摘走 rd + tunnel session（含对话框应答），后台线程收尾。
     private func detachSession() {
+        remoteAppFallbackController?.cancel(); remoteAppFallbackController = nil
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
         fileTransfers.invalidate()
         rdpRemoteFiles.invalidate()
@@ -1311,6 +1322,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         detachSession()
     }
     private func detachRemoteClient() {
+        remoteAppFallbackController?.cancel(); remoteAppFallbackController = nil
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
         rdpRemoteFiles.invalidate()
         rdpFiles.invalidate()
@@ -1404,9 +1416,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         let held = [(NSEvent.ModifierFlags.control, "CTRL"), (.option, "ALT")]
             .filter { modifiers.contains($0.0) }.map { $0.1 }
         secLbl?.stringValue = held.isEmpty
-            ? (proto == "rdp" ? L("RDP 已连接") : L("VNC 已连接")) : held.joined(separator: " + ")
+            ? (remoteAppFallbackReason != nil ? L("整桌 · RAIL 不可用") : proto == "rdp" ? L("RDP 已连接") : L("VNC 已连接")) : held.joined(separator: " + ")
         secLbl?.textColor = held.isEmpty ? Theme.dyn("rdBannerFg") : Theme.green.color
-        secLbl?.toolTip = L("认证方式与编码未提供协商结果")
+        secLbl?.toolTip = remoteAppFallbackReason?.message ?? L("认证方式与编码未提供协商结果")
     }
     @objc private func qualityPick(_ p: NSPopUpButton) {
         let i = p.indexOfSelectedItem
@@ -1904,6 +1916,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     /// 唤醒重连走页内 backoff（linux 同路径），不经 restart()。
     override var wakeReconnectable: Bool { false }
     override func kill() {
+        remoteAppFallbackController?.cancel(); remoteAppFallbackController = nil
         remoteAppModal?.dismiss(false); remoteAppModal = nil
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
         fileTransfers.invalidate()
@@ -2348,6 +2361,7 @@ extension DesktopTab {
             guard let self else { return }; self.remoteAppModal = nil
             guard accepted, let request, !self.dead, !self.viewOnly else { return }
             self.remoteAppRequest = request; self.remoteAppFailure = nil
+            self.remoteAppFallbackReason = nil
             self.remoteAppStatus = L("正在协商 RemoteApp…")
             self.reconnectNow(); self.refreshRemoteControls()
         }
@@ -2360,6 +2374,15 @@ extension DesktopTab {
         remoteAppPanel?.removeFromSuperview(); remoteAppPanel = nil; remoteAppStatusField = nil
         scroll.isHidden = false; frameSurface.isHidden = false
         reconnectNow(); refreshRemoteControls()
+    }
+    private func applyRemoteAppFallback(_ reason: RemoteAppFallbackReason) {
+        guard remoteAppActive, !dead else { return }
+        remoteAppFallbackReason = reason
+        exitRemoteApp()
+        restoredPresentation = .window
+        SessionLayoutEvents.changed()
+        onboarding?.remoteLog(reason.message,glyph:"monitor")
+        refreshCapabilities()
     }
     private func installRemoteAppPanel() {
         guard remoteAppPanel == nil, let canvasWrap else { refreshRemoteAppStatus(); return }
@@ -2403,7 +2426,9 @@ extension DesktopTab {
         case Int32(HB_RD_RAIL_EXEC_FAILED.rawValue), Int32(HB_RD_RAIL_UNAVAILABLE.rawValue):
             remoteAppFailure = event.text.str
             switch remoteAppFailure {
-            case "not_in_allowlist": remoteAppStatus = L("应用不在远端 RAIL 白名单中，请查看白名单引导。")
+            case "not_in_allowlist":
+                remoteAppStatus = L("应用不在远端 RAIL 白名单中，请查看白名单引导。")
+                if remoteAppModal == nil, view.window?.isKeyWindow == true, !view.isHiddenOrHasHiddenAncestor { showRemoteAppPolicy() }
             case "file_not_found": remoteAppStatus = L("远端找不到应用，请检查应用路径或发布别名。")
             case "session_locked": remoteAppStatus = L("远端会话已锁定，请先恢复可操作桌面。")
             case "desktop_not_ready": remoteAppStatus = L("远端没有完成桌面就绪，尚未发送应用启动请求。")

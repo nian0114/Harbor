@@ -10505,3 +10505,21 @@ msgstr "Maximize"
 
 msgid "还原"
 msgstr "Restore"
+
+msgid "远端没有提供 RAIL 通道，已改用整桌连接。"
+msgstr "The remote host did not provide a RAIL channel. Switched to a full desktop connection."
+
+msgid "远端未完成 RAIL 桌面就绪，尚未请求启动应用；已改用整桌连接。"
+msgstr "The remote host did not complete RAIL desktop readiness. No application launch was requested. Switched to a full desktop connection."
+
+msgid "RAIL 窗口回调不可用，已改用整桌连接。"
+msgstr "RAIL window callbacks are unavailable. Switched to a full desktop connection."
+
+msgid "远端不再提供 RAIL 窗口监控，已改用整桌连接。"
+msgstr "The remote host stopped providing RAIL window monitoring. Switched to a full desktop connection."
+
+msgid "远程桌面 · RAIL 未就绪，已改用整桌"
+msgstr "Remote desktop \u00b7 RAIL unavailable; using a full desktop"
+
+msgid "整桌 · RAIL 不可用"
+msgstr "Full desktop \u00b7 RAIL unavailable"
