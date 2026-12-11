@@ -228,3 +228,5 @@ Core新增noninteractive选项：未知/变更主机密钥直接拒绝，不发�
 40项原生回归和1885项Swift文案覆盖通过，含真实sshd：干净启动仅焦点连接、后台无session；真实顶部按钮连接后台并保留选中Tab、不重放snippet；未知指纹静默降回待认证、显式点击后出现真实inline信任挑战；确认密钥不建会话/不触发生物验证；崩溃恢复只装视图，用户选中后才握手。原有恢复、关闭重开、个人模板、Agent显式启动及设计态门禁不回归。日志：safe-ssh-native-final.log、safe-ssh-i18n-final.log；公开契约：docs/api/session-restoration.md。
 
 FR-24后台SSH焦点修复：连接成功的终端交接仅对可见且未被协作设计态覆盖的表面申请键盘焦点，后台Tab不因其内部pane仍为focused而抢走前台输入。新增真实sshd“全部连接后继续输入前台终端”断言修前稳定失败，修后12项SSH恢复/画布回归通过；选中Tab与firstResponder均保留。日志：background-focus-before.log、background-focus-after.log。
+
+FR-23行内编辑焦点修复：名称行内输入仅通过selectText开始一次编辑，不再先makeFirstResponder再selectText触发AppKit提前结束编辑并移除输入框。独立真实NSWindow双击名称回归修前无法取得输入框，修后可输入完整新名称并一次Undo恢复原图。日志：inline-focus-before.log、inline-focus-after.log。

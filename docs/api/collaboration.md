@@ -229,6 +229,8 @@ native editing semantics. Blank clicks/Escape/close dismiss the inspector, while
 blank panning does not. Escape cancels an unfinished link first. The fixed
 inspector header stays reachable while its theme-colored thin scroller moves.
 No-op edit-end callbacks must not rebuild a field that AppKit is reselecting.
+An inline editor starts editing once through `selectText`; an additional focus
+request can prematurely finish and remove that editor before the user types.
 
 Existing Local/SSH tabs bind by stable Tab/pane IDs. Single-terminal members
 follow the complete Tab title, including custom names; panes in multi-terminal
