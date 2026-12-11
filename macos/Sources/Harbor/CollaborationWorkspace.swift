@@ -524,11 +524,26 @@ final class CollaborationWorkspace:NSObject {
         }
         if !models.isEmpty { caption(L("候选由用户配置，未经当前连接验证")) }
         append(button(L("预览生效环境"),id:"collaboration-environment-preview") { [weak self] in self?.previewEnvironment(member,profile:selected) })
+        append(button(L("测试当前连接"),id:"collaboration-connection-test") { [weak self] in self?.testConnection(id) })
         if !member.launch.modelID.isEmpty {
             do { _=try member.launch.environment(inherited:ProcessInfo.processInfo.environment,profile:selected?.variables ?? [],secret:{ _ in "<Vault>" }) }
             catch CollaborationError.modelConflict { caption(L("模型参数与环境变量或额外参数冲突，请选择一种来源")) }
             catch {}
         }
+    }
+    private func testConnection(_ memberID:UUID) {
+        guard let window=view.window as? MainWindow else { return }
+        let modal=HModal(title:L("测试当前连接"),width:620)
+        let test=AgentConnectionTestView(prepare:{ [weak self] in
+            guard let self,let member=self.editor.graph.members.first(where:{ $0.id==memberID }) else { throw CollaborationError.invalidConfiguration }
+            let profile=member.launch.profileID != nil ? try AgentTermTab.library.read().profile(member.launch.profileID,tool:member.tool) : nil
+            let request=try AgentConnectionRequest.prepare(tool:member.tool,configuration:member.launch,inherited:AgentTermTab.inheritedEnvironment,profile:profile?.variables,secret:AgentTermTab.credential)
+            return (request,{ [weak self] in
+                guard self?.editor.graph.members.first(where:{ $0.id==memberID })?.launch==member.launch else { return false }
+                return member.launch.profileID==nil || (try? AgentTermTab.library.read().profile(member.launch.profileID,tool:member.tool))==profile
+            })
+        },onResize:{ [weak modal] in modal?.refitToContent() })
+        modal.addBody(test.view);modal.addFootBtn(L("关闭"),accept:false);modal.present(kind:"agent-connection-test",in:window) { _ in test.cancel() }
     }
     private func previewEnvironment(_ member:Graph.Member,profile:AgentConnectionProfile?) {
         guard let window=view.window as? MainWindow else { return }

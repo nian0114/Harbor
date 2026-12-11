@@ -4,6 +4,7 @@ import HarborKit
 final class AgentProfileEditor {
     private let models=VFlippedStack()
     private var modelFields:[(NSTextField,NSTextField)]=[]
+    private var connectionTest:AgentConnectionTestView?
     private func model(_ candidate:AgentConnectionProfile.Model) {
         let name=NSTextField(string:candidate.name),id=NSTextField(string:candidate.id),remove=HBtn("×",style:.gray)
         name.setAccessibilityIdentifier("agent-profile-model-name"); id.setAccessibilityIdentifier("agent-profile-model-id")
@@ -26,6 +27,15 @@ final class AgentProfileEditor {
         seed.models.forEach { editor.model($0) }; modal.addBody(editor.models)
         let add=HBtn(L("添加模型候选"),style:.gray); add.onTap={ [weak modal] in editor.model(.init(id:"",name:"")); modal?.refitToContent() }; add.setAccessibilityIdentifier("agent-profile-add-model"); modal.addBody(add)
         add.heightAnchor.constraint(equalToConstant:30).isActive=true
+        let test=AgentConnectionTestView(prepare:{
+            let variables=try environment.variables();var configuration=AgentLaunchConfiguration();configuration.variables=variables
+            let request=try AgentConnectionRequest.prepare(tool:seed.tool,configuration:configuration,inherited:AgentTermTab.inheritedEnvironment,secret:AgentTermTab.credential)
+            return (request,{ (try? environment.variables())==variables })
+        },onImport:{ [weak editor] models in
+            guard let editor else { return };var present=Set(editor.modelFields.map { $0.1.stringValue })
+            for candidate in models where editor.modelFields.count<128 && present.insert(candidate.id).inserted { editor.model(candidate) }
+        },onResize:{ [weak modal] in modal?.refitToContent() })
+        editor.connectionTest=test;modal.addBody(test.view)
         let cooldown=NSTextField(string:seed.estimatedCooldownSeconds.map { String(Int($0)) } ?? ""); cooldown.setAccessibilityIdentifier("agent-profile-cooldown")
         modal.addBody(formLabeledGroup(L("估计冷却秒数（留空使用指数退避）"),input:formField(cooldown)))
         let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); modal.addBody(errorLabel)
@@ -48,6 +58,6 @@ final class AgentProfileEditor {
                 result=profile; return true
             } catch { errorLabel.stringValue=L("无法保存连接配置，请检查字段或重新打开以读取最新版本。"); modal?.refitToContent(); return false }
         }
-        modal.present(kind:"agent-profile",in:window) { accepted in environment.clear(); if accepted,let result { saved(result) } }
+        modal.present(kind:"agent-profile",in:window) { accepted in editor.connectionTest?.cancel();environment.clear(); if accepted,let result { saved(result) } }
     }
 }

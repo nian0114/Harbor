@@ -21,11 +21,12 @@ let package = Package(
                           path: "Sources/IconGen"),
         .target(name: "HarborFrameTestSupport", dependencies:["CHarbor"],
                 path:"Tests/HarborFrameTestSupport"),
+        .target(name:"HarborNetworkTestSupport",path:"Tests/HarborNetworkTestSupport"),
         .testTarget(name: "HarborTests",
-                    dependencies: ["HarborKit", "CHarbor"],
+                    dependencies: ["HarborKit", "CHarbor", "HarborNetworkTestSupport"],
                     path: "Tests/HarborTests"),
         .testTarget(name: "HarborAppTests",
-                    dependencies: ["Harbor", "CHarbor", "HarborFrameTestSupport"],
+                    dependencies: ["Harbor", "CHarbor", "HarborFrameTestSupport", "HarborNetworkTestSupport"],
                     path: "Tests/HarborAppTests"),
     ]
 )

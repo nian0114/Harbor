@@ -10036,3 +10036,115 @@ msgstr "Reconnecting creates a new shell. If you previously used tmux, run tmux 
 
 msgid "已建立新的 SSH Shell。若之前使用 tmux，请手动执行 tmux attach；Harbor 不会自动附着。"
 msgstr "A new SSH shell is connected. If you previously used tmux, run tmux attach manually; Harbor will not attach automatically."
+
+#. macOS Agent API metadata connection test
+msgid "测试连接"
+msgstr "Test Connection"
+
+#. macOS Agent API metadata connection test
+msgid "添加返回的模型候选"
+msgstr "Add Returned Model Candidates"
+
+#. macOS Agent API metadata connection test
+msgid "只测试模型列表接口与 API 凭据，不发起对话；CLI 登录状态需另行验证。"
+msgstr "Tests only the model list endpoint and API credentials. No conversation is started; verify CLI sign-in separately."
+
+#. macOS Agent API metadata connection test
+msgid "正在读取模型列表…"
+msgstr "Reading model list…"
+
+#. macOS Agent API metadata connection test
+msgid "配置已变化，请重新测试"
+msgstr "Configuration changed. Test again."
+
+#. macOS Agent API metadata connection test
+msgid "已读取 %d 个模型；尚未测试对话或 CLI 登录。"
+msgstr "Read %d models; conversations and CLI sign-in have not been tested."
+
+#. macOS Agent API metadata connection test
+msgid "本机接口未使用 API 凭据。"
+msgstr "The local endpoint was accessed without API credentials."
+
+#. macOS Agent API metadata connection test
+msgid "只读取了一页模型，其他模型可手动添加。"
+msgstr "Only one page of models was read. Add other models manually."
+
+#. macOS Agent API metadata connection test
+msgid "连接配置无效，请检查环境变量与凭据引用"
+msgstr "Invalid connection configuration. Check environment variables and credential references."
+
+#. macOS Agent API metadata connection test
+msgid "此工具尚未适配模型列表测试，请在 CLI 中验证连接"
+msgstr "Model list testing is not supported for this tool. Verify the connection in the CLI."
+
+#. macOS Agent API metadata connection test
+msgid "远端成员需要在其 SSH 环境中测试，不能用本机连接代替"
+msgstr "Test remote members in their SSH environment. A local connection cannot verify them."
+
+#. macOS Agent API metadata connection test
+msgid "API 地址无效；请使用 HTTPS 或本机 HTTP，且不要在地址中放入凭据"
+msgstr "Invalid API address. Use HTTPS or local HTTP and keep credentials out of the address."
+
+#. macOS Agent API metadata connection test
+msgid "未配置可测试的 API 凭据；CLI 登录配置需在 CLI 中验证"
+msgstr "No API credentials configured for testing. Verify CLI sign-in in the CLI."
+
+#. macOS Agent API metadata connection test
+msgid "API 凭据格式无效"
+msgstr "Invalid API credential format"
+
+#. macOS Agent API metadata connection test
+msgid "API 认证失败，请检查凭据"
+msgstr "API authentication failed. Check your credentials."
+
+#. macOS Agent API metadata connection test
+msgid "API 拒绝访问模型列表，请检查权限"
+msgstr "API access to the model list was denied. Check permissions."
+
+#. macOS Agent API metadata connection test
+msgid "API 返回额度或余额不足"
+msgstr "The API reported insufficient quota or balance."
+
+#. macOS Agent API metadata connection test
+msgid "API 请求被限流，约 %d 秒后可重试"
+msgstr "API rate limit reached. Retry in about %d seconds."
+
+#. macOS Agent API metadata connection test
+msgid "API 请求被限流，服务端未提供恢复时间"
+msgstr "API rate limit reached. The server did not provide a retry time."
+
+#. macOS Agent API metadata connection test
+msgid "服务端未提供此模型列表接口；这不代表对话模型不可用"
+msgstr "The server does not provide this model list endpoint. Conversation models may still be available."
+
+#. macOS Agent API metadata connection test
+msgid "API 返回 HTTP %d"
+msgstr "API returned HTTP %d"
+
+#. macOS Agent API metadata connection test
+msgid "无法连接 API，请检查网络与地址"
+msgstr "Cannot connect to the API. Check the network and address."
+
+#. macOS Agent API metadata connection test
+msgid "API 连接测试超时"
+msgstr "API connection test timed out"
+
+#. macOS Agent API metadata connection test
+msgid "API TLS 验证失败，请检查证书与地址"
+msgstr "API TLS verification failed. Check the certificate and address."
+
+#. macOS Agent API metadata connection test
+msgid "连接测试已取消"
+msgstr "Connection test cancelled"
+
+#. macOS Agent API metadata connection test
+msgid "模型列表响应过大，已停止读取"
+msgstr "Model list response is too large. Reading stopped."
+
+#. macOS Agent API metadata connection test
+msgid "模型列表响应格式无效"
+msgstr "Invalid model list response format"
+
+#. macOS Agent API metadata connection test
+msgid "测试当前连接"
+msgstr "Test Current Connection"

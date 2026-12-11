@@ -35,17 +35,18 @@ final class AgentTermTab:TermTab {
         if let path=SSHAgentService.shared.terminalSocketPath { inherited["SSH_AUTH_SOCK"]=path }
         return inherited
     }
+    static func credential(_ id:String) throws -> String {
+        guard let object=Vault.shared.get(id) else { throw AgentLaunchError.missingCredential }
+        defer { hb_obj_free(object) }
+        guard hb_obj_type(object).str == "cred",!hb_obj_tombstone(object),let value=Vault.shared.secret(id,"password") else { throw AgentLaunchError.missingCredential }
+        return value
+    }
     static func plan(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration,library:AgentLibrary? = nil) throws -> AgentLaunchPlan {
         let profile:AgentConnectionProfile?
         if configuration.profileID != nil { profile=try (library ?? Self.library.read()).profile(configuration.profileID,tool:tool) } else { profile=nil }
         var configuration=configuration
         if configuration.estimatedCooldownSeconds == nil { configuration.estimatedCooldownSeconds=profile?.estimatedCooldownSeconds }
-        return try AgentLaunchPlan.prepare(tool:tool,configuration:configuration,inherited:inheritedEnvironment,profile:profile?.variables) { id in
-            guard let object=Vault.shared.get(id) else { throw AgentLaunchError.missingCredential }
-            defer { hb_obj_free(object) }
-            guard hb_obj_type(object).str == "cred",!hb_obj_tombstone(object),let value=Vault.shared.secret(id,"password") else { throw AgentLaunchError.missingCredential }
-            return value
-        }
+        return try AgentLaunchPlan.prepare(tool:tool,configuration:configuration,inherited:inheritedEnvironment,profile:profile?.variables,secret:credential)
     }
     func startPrepared(_ plan:AgentLaunchPlan,reuse:OpaquePointer? = nil) {
         guard session?.alive != true,let term else { if let reuse { hb_vt_free(reuse) }; return }

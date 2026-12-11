@@ -34,7 +34,7 @@ never an interpolated shell command. Merge order is inherited environment,
 connection profile, then member overrides. Disabled entries have no effect;
 explicit removal deletes an inherited/profile key. Credential keys such as
 `ANTHROPIC_AUTH_TOKEN` require Vault references and cannot carry plaintext values
-in design metadata. Secrets resolve only at launch and must not enter prompts,
+in design metadata. Secrets resolve only for explicit launch or API metadata tests and must not enter prompts,
 board records or ordinary logs. Explicit model selection conflicts with an
 effective model environment variable instead of silently overriding it.
 Environment merging selects final sources/removals and checks model conflicts
@@ -316,12 +316,46 @@ references fail instead of selecting another profile or inherited credentials.
 Editing/deleting a profile leaves running processes intact.
 
 Candidate labels and actual model IDs are distinct, editable and explicitly
-unverified by the connection. They do not restrict custom IDs or claim model
-discovery. Environment preview shows inherited/profile/member sources and
+unverified for inference. They do not restrict custom IDs. Environment preview shows inherited/profile/member sources and
 explicit removals; Vault and potentially sensitive values stay masked, as do
 inherited values outside the small public terminal/path/model set. Preview never
-reads Vault secrets or makes a provider request. Active connection tests, live
-model discovery and actual 429 observations remain separate runtime work.
+reads Vault secrets or makes a provider request.
+
+### Explicit API metadata connection tests
+
+Profile drafts and member details offer an explicit model-list test using the
+same inherited/profile/member environment merge and Vault resolver as launch.
+Missing profile references fail; remote SSH members require a future remote
+adapter and never test the local environment as a substitute. Supported tools:
+
+| Tool | Base environment variable | Model endpoint | Credential headers |
+|---|---|---|---|
+| Codex / OpenAI-compatible | `OPENAI_BASE_URL` (default `https://api.openai.com/v1`) | `/models` under base | `Authorization: Bearer OPENAI_API_KEY` |
+| Claude / Anthropic | `ANTHROPIC_BASE_URL` (default `https://api.anthropic.com`) | `/v1/models` (no duplicate `/v1`) | Nonempty `ANTHROPIC_AUTH_TOKEN` as Bearer, otherwise `ANTHROPIC_API_KEY` as `x-api-key`; `anthropic-version: 2023-06-01` |
+| Gemini | `GOOGLE_GEMINI_BASE_URL` (default `https://generativelanguage.googleapis.com`) | `/v1beta/models` (preserves existing `/v1beta` or `/v1`) | Nonempty `GEMINI_API_KEY`, otherwise `GOOGLE_API_KEY`, as `x-goog-api-key` |
+
+Only HTTPS and literal loopback/localhost HTTP are accepted. Addresses cannot
+contain URL credentials, queries or fragments; headers reject control characters.
+Non-loopback endpoints require explicit API credentials. Tests use an ephemeral
+URLSession without cookies, cached credentials or redirects. HTTP authentication
+challenges cannot negotiate another credential or retry implicitly. No CLI login
+file is read, no CLI starts, and no conversation/inference request is sent.
+
+The default timeout is eight seconds, response bytes are capped at 256 KiB even
+without Content-Length, and at most 128 candidates from the first page are kept.
+Additional pages/truncation are explicit; Gemini's `models/` prefix is removed
+from candidate IDs. HTTP authentication, permission, quota, 429/Retry-After,
+unsupported catalogs, other HTTP errors, network, timeout, TLS, cancellation,
+oversize and invalid response schemas have distinct results without echoing a
+raw response body. A catalog success does not prove model inference or CLI OAuth
+sign-in works. A missing catalog does not prove inference is unavailable.
+
+Candidates are added only on an explicit import into the profile's unsaved draft;
+Save remains a separate transaction. Changed drafts/member/profile configuration
+invalidate pending results and old imports; dismissing cancels the test without
+saving or launching anything. Tests do not modify live member availability or
+scheduler cooldowns. Actual process-output 429 observations, paid inference,
+CLI-login verification and remote environment tests remain subsequent work.
 
 ### Personal role templates
 
@@ -383,7 +417,7 @@ preparing files does not type into a terminal, invoke a model, or claim readines
 
 The native editor and local durable CLI/socket exist, but are not yet a live
 collaboration runner. Safe PTY dispatch, remote board forwarding/startup, live
-connection/model tests and complete runtime navigation remain subsequent layers.
+remote environment tests and complete runtime navigation remain subsequent layers.
 Selected native connections expose draggable source and destination handles.
 Dragging previews without graph mutation; dropping on a work commits one atomic
 `reconnect`/`reconnectRework` edit and Undo reverses it once. Invalid DAG cycles,
