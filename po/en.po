@@ -9958,3 +9958,42 @@ msgstr "Copy initialization instructions"
 
 msgid "选中连线后拖动端点改接；按 Esc 取消"
 msgstr "Select a connection and drag an endpoint to reconnect; press Esc to cancel"
+
+msgid "一次最多发送 64 个普通文件；文件夹请先打包"
+msgstr "Send up to 64 regular files at a time; archive folders first"
+
+msgid "文件发送已被只读或剪贴板设置阻止"
+msgstr "Read-only or clipboard settings prevent sending files"
+
+msgid "远端尚未确认文件剪贴板能力，请重新连接后重试"
+msgstr "The remote file clipboard capability was not confirmed. Reconnect and try again."
+
+msgid "远端尚未提供文件剪贴板能力"
+msgstr "The remote session does not provide file clipboard support"
+
+msgid "源文件已变化或不可读取，请重新拖入"
+msgstr "The source changed or cannot be read. Drop it again."
+
+msgid "请选择可读的普通文件，并检查 Windows 文件名是否可用"
+msgstr "Choose readable regular files with names supported by Windows"
+
+msgid "无法准备文件，请稍后重试"
+msgstr "Unable to prepare the files. Try again later."
+
+msgid "正在准备 %d 个文件…"
+msgstr "Preparing %d file(s)…"
+
+msgid "文件已放入远端剪贴板 · 在远端文件夹按 Ctrl+V 粘贴"
+msgstr "Files are on the remote clipboard. Press Ctrl+V in a remote folder to paste."
+
+msgid "正在传输文件 · %@ / %@"
+msgstr "Transferring files · %@ / %@"
+
+msgid "文件内容已发送，落盘结果请在远端确认"
+msgstr "File contents sent. Confirm the saved files on the remote desktop."
+
+msgid "正在取消文件传输…"
+msgstr "Cancelling the file transfer…"
+
+msgid "文件传输已取消"
+msgstr "File transfer cancelled"

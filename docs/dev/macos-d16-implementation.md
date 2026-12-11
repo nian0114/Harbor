@@ -290,3 +290,11 @@ FR-07输入缓冲清理修复：远程桌面输入队列扩容失败、RDP发送
 只读/关闭发送方向先原子阻断请求，再按已签发ID上界撤销旧offer与锁，重新开启不复活旧句柄；排队后策略变化同样拒绝。进度合并每个ID的待处理事件，按实际提供的连续前缀计算，乱序末尾请求不冒充100%。全部字节提供只发SENT，明确没有远端文件写入确认；不自动键入粘贴或声称已落盘Desktop。新接口/事件记录在docs/api/session-file-drop.md。
 
 五组Core文件基础/生产文件与文本剪贴板/免交互凭据/真实RFB管线通过；最终发送专项154条检查通过，包括真实2MiB+17字节分块往返、空文件、锁住旧offer后换新/文本、解除锁与取消、锁上限、无效初始offer保留旧选择、只读及排队后撤销、缺能力、源文件改变及描述符失败、进度合并/乱序不误报完成。日志：rdp-files-core-final.log、rdp-files-callbacks-final.log。该批尚未接原生拖入/胶囊和实际Windows Explorer粘贴，不作为完整FR-25验收；反向文件通道、桌面落盘、drive与Helper继续实施。
+
+## FR-25 原生 RDP 拖入与真实 offer 回执
+
+RDP画布接收严格外部file URLs，经实际RdSession排队文件offer；内嵌、独立窗口和全屏共用desktopView上的主题进度胶囊。区分准备、等待远端Ctrl+V、实际提供字节、已提供、取消中、取消及失败；准备超过15秒取消，取消期间迟到的ready/sent不覆盖状态，旧session/ID不能更新新任务。关闭完成回执只隐藏胶囊，保留可再次粘贴的剪贴板；摘除/关闭会话才清理对应offer。普通文件限制、能力缺失、源变化及门禁拒绝以原生文案反馈，不把提供字节称为已落盘Desktop。
+
+文件拖入不改Mac剪贴板、不移动输入焦点；同一changeCount的旧文本不能因鼠标移动覆盖文件offer，新的本地复制（包括内容相同）或显式发送剪贴板可替换，远端文本回流不回弹。胶囊使用实际宽度测高的VWrappingLabel，300pt窄表面保留完整两行说明和取消按钮；六主题截图已检查亮色/午夜暗色。
+
+16项本机桌面控件/SFTP/文件胶囊/恢复门禁回归，以及Windows真实帧、指纹拒绝和文件offer→取消三项联验已通过；UI状态/身份测试明确使用建模回执，真实offer与取消走实际Windows会话及生产Core。最新i18n为1908条Swift/1090条C。记录一次连续Windows重连时的连接建立失败（未进入文件发送），单独复测实际offer/取消通过；DEBUG rd状态增加无凭据的错误分类便于定位。日志：rdp-files-native-verified.log（含该次建立失败）、rdp-files-native-ui-final.log、rdp-files-windows-offer-final.log、rdp-files-native-i18n.log；截图rdp-files-captures/。此批仍未证明Explorer实际粘贴、远端落盘或反向文件传输。
