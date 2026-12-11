@@ -77,6 +77,38 @@ static void test_env(void)
     hb_pty_free(p);
 }
 
+static void test_direct_arguments_and_isolated_environment(void)
+{
+    const char *argv[]={"/usr/bin/printf","<%s>","space 'quote' $(printf unsafe); `printf unsafe`\nline",NULL};
+    hb_pty_opts options={.argv=argv,.rows=24,.cols=80};hb_pty *pty=NULL;char bytes[4096];int code=-1;
+    CHECK_EQ_INT(hb_pty_spawn(&options,&pty),HB_OK);
+    read_until_eof(hb_pty_fd(pty),bytes,sizeof bytes,3000);
+    CHECK_EQ_STR(bytes,"<space 'quote' $(printf unsafe); `printf unsafe`\r\nline>");
+    for(int i=0;i<50&&!hb_pty_reap(pty,&code);i++)usleep(10000);
+    CHECK_EQ_INT(code,0);hb_pty_free(pty);
+    setenv("HARBOR_PTY_TEST_INHERITED","parent-only",1);
+    const char *environment[]={"HARBOR_PTY_TEST_MEMBER=member-value",NULL};
+    const char *extra[]={"HARBOR_PTY_TEST_MEMBER=override",NULL};
+    const char *inspect[]={"/bin/sh","-c","printf '%s|%s|%s' \"${HARBOR_PTY_TEST_INHERITED-unset}\" \"$HARBOR_PTY_TEST_MEMBER\" \"$TERM_PROGRAM\"",NULL};
+    options.argv=inspect;options.environment=environment;options.env_extra=extra;
+    CHECK_EQ_INT(hb_pty_spawn(&options,&pty),HB_OK);
+    read_until_eof(hb_pty_fd(pty),bytes,sizeof bytes,3000);CHECK_EQ_STR(bytes,"unset|override|Harbor");
+    CHECK_EQ_STR(getenv("HARBOR_PTY_TEST_INHERITED"),"parent-only");unsetenv("HARBOR_PTY_TEST_INHERITED");
+    hb_pty_free(pty);
+    const char *single[]={"/usr/bin/true",NULL};options.argv=single;
+    CHECK_EQ_INT(hb_pty_spawn(&options,&pty),HB_OK);
+    code=-1;for(int i=0;i<50&&!hb_pty_reap(pty,&code);i++)usleep(10000);
+    CHECK_EQ_INT(code,0);hb_pty_free(pty);
+    options.cwd="/Harbor-test-nonexistent-directory";
+    CHECK_EQ_INT(hb_pty_spawn(&options,&pty),HB_OK);
+    code=-1;for(int i=0;i<50&&!hb_pty_reap(pty,&code);i++)usleep(10000);
+    CHECK_EQ_INT(code,126);hb_pty_free(pty);
+    options.command="unexpected shell command";
+    CHECK_EQ_INT(hb_pty_spawn(&options,&pty),HB_ERR_INVALID);CHECK(pty==NULL);
+    options.command=NULL;const char *relative[]={"true",NULL};options.argv=relative;
+    CHECK_EQ_INT(hb_pty_spawn(&options,&pty),HB_ERR_INVALID);CHECK(pty==NULL);
+}
+
 static void test_resize(void)
 {
     hb_pty_opts o = { .shell = "/bin/sh", .command = NULL,
@@ -178,6 +210,7 @@ int main(void)
 {
     test_spawn_exit();
     test_env();
+    test_direct_arguments_and_isolated_environment();
     test_resize();
     test_signal_state();
     fprintf(stderr, "test_pty: %d checks, %d failures\n", hb_t_checks, hb_t_failures);

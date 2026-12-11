@@ -1316,7 +1316,7 @@ hb_session *hb_session_new_local_vt(const hb_pty_opts *opts, hb_vt *reuse,
             const char *base = shell ? strrchr(shell, '/') : NULL;
             base = base ? base + 1 : shell;
             pthread_mutex_lock(&s->mu);
-            s->input_shell = (!opts || !opts->command) && base &&
+            s->input_shell = (!opts || (!opts->command&&!opts->argv)) && base &&
                 (!strcmp(base, "sh") || !strcmp(base, "bash") || !strcmp(base, "zsh") ||
                  !strcmp(base, "fish") || !strcmp(base, "dash") || !strcmp(base, "ksh") ||
                  !strcmp(base, "csh") || !strcmp(base, "tcsh"));

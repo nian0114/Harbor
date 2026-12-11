@@ -32,6 +32,7 @@ struct spawn_ctx {
     char   **argv;
     char   **envp;
     const char *cwd;
+    bool login_argv0,strict_cwd;
     sigset_t empty_mask;
 };
 
@@ -91,7 +92,8 @@ static char **build_envp(const hb_pty_opts *o)
     char **envp;
     const char *const *e;
 
-    while (environ[nenv])
+    const char *const *inherited=o->environment?o->environment:(const char *const *)environ;
+    while (inherited[nenv])
         nenv++;
     for (e = o->env_extra; e && *e; e++)
         nadd++;
@@ -100,7 +102,7 @@ static char **build_envp(const hb_pty_opts *o)
     if (!envp)
         return NULL;
     for (i = 0; i < nenv; i++)
-        envp[i] = environ[i];
+        envp[i] = (char *)inherited[i];
     nenv = i;
 
     for (i = 0; i < 3; i++) {
@@ -137,7 +139,11 @@ static char **build_envp(const hb_pty_opts *o)
 static char **build_argv(const hb_pty_opts *o, const char *shell)
 {
     char **argv;
-    if (o->command) {
+    if(o->argv){
+        size_t count=0;while(o->argv[count])count++;
+        argv=calloc(count+1,sizeof *argv);
+        if(argv)for(size_t i=0;i<count;i++)argv[i]=(char *)o->argv[i];
+    } else if (o->command) {
         argv = calloc(4, sizeof *argv);
         if (argv) {
             argv[0] = (char *)shell;
@@ -170,8 +176,8 @@ static void child_exec(const struct spawn_ctx *c)
         sigaction(i, &sa, NULL);
     sigprocmask(SIG_SETMASK, &c->empty_mask, NULL);
 
-    if (c->cwd && c->cwd[0])
-        (void)!chdir(c->cwd);
+    if (c->cwd && c->cwd[0] && chdir(c->cwd)<0 && c->strict_cwd)
+        _exit(126);
     execve(c->path, c->argv, c->envp);
     _exit(127);
 }
@@ -179,7 +185,7 @@ static void child_exec(const struct spawn_ctx *c)
 static void free_spawn_ctx(struct spawn_ctx *c)
 {
     if (c->argv) {
-        if (!c->argv[1] && c->argv[0])
+        if (c->login_argv0 && c->argv[0])
             free(c->argv[0]);   /* 登录 shell 的 "-name" 是单独分配的 */
         free(c->argv);
     }
@@ -199,7 +205,12 @@ hb_err hb_pty_spawn(const hb_pty_opts *opts, hb_pty **out)
     *out = NULL;
     if (!opts)
         return HB_ERR_INVALID;
-    shell = pick_shell(opts);
+    if(opts->argv){
+        if(opts->command||!opts->argv[0]||opts->argv[0][0]!='/')return HB_ERR_INVALID;
+        size_t count=0;while(count<=256&&opts->argv[count])count++;
+        if(count>256)return HB_ERR_INVALID;
+    }
+    shell = opts->argv?opts->argv[0]:pick_shell(opts);
     ws.ws_row = (unsigned short)(opts->rows > 0 ? opts->rows : 24);
     ws.ws_col = (unsigned short)(opts->cols > 0 ? opts->cols : 80);
 
@@ -207,6 +218,8 @@ hb_err hb_pty_spawn(const hb_pty_opts *opts, hb_pty **out)
      * 被别的线程占着）。 */
     c.path = resolve_path(shell);
     c.argv = build_argv(opts, shell);
+    c.login_argv0=!opts->argv&&!opts->command;
+    c.strict_cwd=opts->argv!=NULL;
     c.envp = build_envp(opts);
     c.cwd = (opts->cwd && opts->cwd[0]) ? opts->cwd : getenv("HOME");
     sigemptyset(&c.empty_mask);
