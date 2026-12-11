@@ -801,8 +801,10 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
 {
     (void)rd;
     rdpContext *context = (rdpContext *)be->ctx;
-    if (!context || !context->input)
+    if (!context || !context->input) {
+        free(in->text);
         return;
+    }
     rdpInput *input = context->input;
     switch (in->t) {
     case RD_IN_POINTER: {
