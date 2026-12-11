@@ -114,7 +114,8 @@ static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
         rd_ev_node *latest=NULL;
         for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
             if(pending->ev.type!=HB_RD_EV_RAIL)continue;
-            if(pending->ev.code==HB_RD_RAIL_CLEARED||(pending->ev.code==HB_RD_RAIL_WINDOW_DELETED&&pending->ev.id==ev->id))latest=NULL;
+            if(pending->ev.code==HB_RD_RAIL_CLEARED||
+               ((pending->ev.code==HB_RD_RAIL_WINDOW_DELETED||pending->ev.code==HB_RD_RAIL_LOCAL_MOVE)&&pending->ev.id==ev->id))latest=NULL;
             else if(pending->ev.code==HB_RD_RAIL_WINDOW&&pending->ev.id==ev->id)latest=pending;
         }
         if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return;}
@@ -409,6 +410,16 @@ bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_
     rd_in input={.t=RD_IN_RAIL,.id=window,.related=generation,.keysym=(uint32_t)action,.x=x,.y=y,.w=width,.h=height,.down=active};
     return in_enqueue(rd,&input);
 }
+bool hb_rd_rail_move_finish(hb_rd *rd,uint32_t window,uint64_t generation,uint64_t interaction,
+                           int x,int y,int width,int height,int pointer_x,int pointer_y)
+{
+    if(!rd||rd->o.proto!=HB_RD_RDP||!rd->o.remote_app||!window||!generation||!interaction||hb__rd_closing(rd)||
+       width<1||height<1||x<INT16_MIN||x>INT16_MAX||y<INT16_MIN||y>INT16_MAX||
+       (int64_t)x+width>INT16_MAX||(int64_t)y+height>INT16_MAX||pointer_x<0||pointer_x>UINT16_MAX||pointer_y<0||pointer_y>UINT16_MAX)return false;
+    rd_in input={.t=RD_IN_RAIL,.id=window,.related=generation,.epoch=interaction,.keysym=HB_RD_RAIL_MOVE,
+        .x=x,.y=y,.w=width,.h=height,.pointer_x=pointer_x,.pointer_y=pointer_y};
+    return in_enqueue(rd,&input);
+}
 
 int hb__rd_in_wait_fd(hb_rd *rd)
 {
@@ -541,6 +552,7 @@ static void cancel_file_offers(hb_rd *rd)
 void hb_rd_set_view_only(hb_rd *rd, bool view_only) {
     pthread_mutex_lock(&rd->in_mu);
     atomic_store(&rd->view_only,view_only);
+    if(view_only)atomic_fetch_add(&rd->rail_control_epoch,1);
     pthread_mutex_unlock(&rd->in_mu);
     if(view_only)cancel_file_offers(rd);
 }

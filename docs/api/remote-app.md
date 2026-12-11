@@ -41,6 +41,7 @@ keys contain no raw server reply, launch arguments or authentication data.
 | Stage | Meaning / fields |
 |---|---|
 | `NEGOTIATED` | Post-connect FreeRDP values in JSON: `remote_app_mode`, `rail_support`, `window_support`; diagnostic capability values, not operational readiness |
+| `LOCAL_MOVE` | Server local move/size start or stop: `id` window ID, `done` window generation, `total` interaction sequence, JSON `{start, type, x, y}` |
 | `READY` | RAIL channel and desktop ARC are ready; does not claim application execution or visible pixels |
 | `APP_STARTED` | Actual `RAIL_EXEC_S_OK` server receipt; does not claim native window presentation |
 | `EXEC_FAILED` | `done` is RAIL result, `total` is raw Win32 status; key distinguishes `not_in_allowlist`, `file_not_found`, `session_locked`, `execution_failed` |
@@ -81,9 +82,9 @@ tracking bounds, including limits received after a proposal was queued.
 
 Generations increase across ID reuse and Core backend attempts. Pending updates
 for the same live instance are coalesced as complete snapshots; deletion/clear
-boundaries retain lifecycle ordering. Native clients must use Session plus
+and local-move boundaries retain lifecycle ordering. Native clients must use Session plus
 window ID/generation identity, not window title, array index or remote ID alone.
-Icons, taskbar/notification-icon orders and full local move-size/min-max adapters
+Icons and taskbar/notification-icon orders
 are not yet exposed; unsupported feature flags are not advertised as working.
 
 ## Explicit window control
@@ -98,6 +99,48 @@ at send under the setter's lock. MOVE requires positive dimensions and signed
 `SC_MINIMIZE`, `SC_MAXIMIZE`, and `SC_RESTORE`; arbitrary commands are not exposed.
 Peer window orders remain the source of actual remote
 geometry and lifecycle; queue acceptance is not a movement/closure acknowledgment.
+
+## Server local move/size
+
+`ServerLocalMoveSize` starts an interaction only for a live window on a ready
+channel. Types 1–8 select sizing edges/corners, 9 moves, 10 is keyboard move and
+11 keyboard size. For type 9 the pointer anchor is window-relative; sizing
+anchors are desktop coordinates. An end order ignores the start-only type and
+position fields and ends only the current matching window instance. A new start
+supersedes the previous interaction. Window deletion, ARC/channel reset and
+server activation of another window revoke it. Unsupported start types fail as
+`invalid_local_move`. There is no automatic restart of an interaction.
+
+`hb_rd_rail_move_finish` queues one final rectangle and pointer position, bound
+to window ID, generation and interaction sequence. Dispatch rechecks that all
+three remain current, the connection is writable and current tracking bounds
+permit the resize. Enabling read-only mode revokes the interaction even if
+writable mode is restored before its queued finish is drained. Ordinary MOVE
+feedback for a window in an active interaction is suppressed. A valid pointer
+completion sends `ClientWindowMove` followed by a left-button release at the
+provided unsigned desktop position; keyboard completion sends only geometry.
+Completing twice or after server cancellation cannot replay it. Pure movement
+preserves existing size even if newer bounds would prohibit resizing to it.
+
+If newer limits invalidate a queued finish, the invalid resize is not sent:
+pointer tracking receives its final release, while keyboard tracking receives
+the unchanged peer rectangle. The cached peer snapshot is republished to undo
+the local preview. Policy revocation likewise restores cached peer geometry
+without applying the old finish. These are snapshots of last known peer state,
+not fabricated server movement receipts.
+
+macOS previews all eight pointer-sizing directions, pointer move and keyboard
+move/size in physical pixels. Limits and signed coordinate bounds constrain the
+proposal. The first keyboard-size arrow selects an edge, an orthogonal arrow
+adds a corner; Shift uses 10-pixel steps. Enter commits, Esc cancels. Only the
+active native window's local events are captured; command shortcuts cancel and
+continue through native menu routing. Unrelated key releases still pass through.
+No global keyboard monitor/event tap is installed. Missing key focus or an
+already released pointer cancels a late start instead of moving an inactive
+window. Read-only mode, replacement, peer cancellation, focus loss and teardown
+remove capture. Server geometry remains separate from the preview. AppKit's
+quantized programmatic frames do not echo back as new MOVE input. Finishing
+clears the canvas button mask without jumping the pointer to `(0,0)`.
 
 ## Validation boundary
 
@@ -137,7 +180,8 @@ their keyboard focus. Channel/error/exit/tab teardown removes native windows
 and invalidates callbacks. A window list focuses an exact captured generation.
 Native minimize/zoom/restore adapters and the active-window view menu queue the
 fixed system commands, respecting live style bits, generation and read-only
-state. Only peer show/geometry orders change the displayed state. A minimized
+state. Peer orders own confirmed geometry; a local drag may preview a proposal.
+A minimized
 window's small server geometry does not shrink its native restore frame; its
 window-list entry requests restore instead of disappearing from the list.
 Clipboard/file-drop permissions reuse the owning desktop session's policy.
@@ -157,7 +201,7 @@ RemoteApp. Launch denial, uncertain execution results, authentication/certificat
 errors, channel loss and malformed orders keep their own error workflow rather
 than masquerading as unsupported-host readiness. Other L3 compatibility paths
 remain pending. Complete native
-shape hit-through, owned/modal-window behavior, local-move-size tracking,
+shape hit-through, owned/modal-window behavior,
 multiple app launches on one connection, icons and Dock proxies remain pending.
 
 The production settings, channel binding/window callbacks, bounded metadata,

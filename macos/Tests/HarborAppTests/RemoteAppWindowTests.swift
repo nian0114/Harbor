@@ -1,6 +1,7 @@
 import AppKit
 import CHarbor
 import HarborKit
+import HarborFrameTestSupport
 import XCTest
 @testable import Harbor
 
@@ -21,6 +22,17 @@ final class RemoteAppWindowTests: XCTestCase {
             let data = try JSONSerialization.data(withJSONObject:json)
             try XCTUnwrap(String(data:data,encoding:.utf8)).withCString { ev.text = UnsafeMutablePointer(mutating:$0); windows.receive(ev) }
         } else { windows.receive(ev) }
+    }
+    private func drag(_ windows: RemoteAppWindows, type: Int = 9, interaction: UInt64 = 1, generation: UInt64 = 1, start: Bool = true) throws {
+        var event = hb_rd_event(); event.type = HB_RD_EV_RAIL; event.code = Int32(HB_RD_RAIL_LOCAL_MOVE.rawValue)
+        event.id = 10; event.done = generation; event.total = interaction
+        let data = try JSONSerialization.data(withJSONObject:["start":start,"type":type,"x":7,"y":8])
+        String(decoding:data,as:UTF8.self).withCString { event.text = UnsafeMutablePointer(mutating:$0); windows.receive(event) }
+    }
+    private func mouse(_ type: NSEvent.EventType, window: NSWindow, remote: CGPoint) throws -> NSEvent {
+        let screen = CGPoint(x:100+remote.x/2,y:900-remote.y/2)
+        return try XCTUnwrap(NSEvent.mouseEvent(with:type,location:window.convertPoint(fromScreen:screen),modifierFlags:[],timestamp:0,
+            windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:type == .leftMouseUp ? 0 : 1))
     }
     private func window(_ windows: RemoteAppWindows, id: UInt32 = 10, generation: UInt64 = 1, changes: [String: Any] = [:]) throws {
         var json: [String: Any] = ["id":id,"owner":0,"style":0,"extended_style":0,"show":5,"title":"Editor",
@@ -125,6 +137,96 @@ final class RemoteAppWindowTests: XCTestCase {
         try window(windows,changes:["title":"Invalid","minmax":bad]); XCTAssertNotEqual(entry.window.title,"Invalid")
         try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED);try window(windows,generation:2)
         XCTAssertNil(windows.entries[10]?.state.minmax)
+    }
+    func testRemoteMouseDragPreviewsLocallyAndCompletesExactlyOnceWithoutLatchingButtons() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows); let entry = try XCTUnwrap(windows.entries[10])
+        let pixels = [UInt8](repeating:0,count:440*260*4)
+        XCTAssertTrue(pixels.withUnsafeBufferPointer { hb_test_rd_update(session.rd,$0.baseAddress,440,260,0,0,440,260) })
+        _ = try XCTUnwrap(windows.source.prepare())
+        var plainMoves = 0, completions: [(UInt64,CGRect,CGPoint)] = [], pointers: [UInt32] = []
+        windows.onControl = { _,_,c in if case .move = c { plainMoves += 1 };return true }
+        windows.onInput = { if case .pointer(_,_,let mask) = $0 { pointers.append(mask) } }
+        windows.onMoveFinish = { id,gen,interaction,rect,point in
+            XCTAssertEqual(id,10); XCTAssertEqual(gen,1); completions.append((interaction,rect,point)); return true
+        }
+        entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:CGPoint(x:27,y:48)))
+        try drag(windows); let tracker = try XCTUnwrap(windows.localMove)
+        XCTAssertTrue(tracker.handle(try mouse(.leftMouseDragged,window:entry.window,remote:CGPoint(x:37,y:68))))
+        XCTAssertEqual(entry.window.frame,windows.nativeFrame(CGRect(x:30,y:60,width:400,height:200)))
+        XCTAssertEqual(windows.entries[10]?.state.frame,CGRect(x:20,y:40,width:400,height:200)); XCTAssertEqual(plainMoves,0)
+        XCTAssertTrue(tracker.handle(try mouse(.leftMouseUp,window:entry.window,remote:CGPoint(x:47,y:78))))
+        XCTAssertNil(windows.localMove); XCTAssertEqual(completions.count,1); XCTAssertEqual(completions[0].0,1)
+        XCTAssertEqual(completions[0].1,CGRect(x:40,y:70,width:400,height:200)); XCTAssertEqual(completions[0].2,CGPoint(x:47,y:78))
+        tracker.finish(cancel:false); XCTAssertEqual(completions.count,1)
+        entry.window.onGeometry?(); pump(); entry.window.onGeometry?(); XCTAssertEqual(plainMoves,0)
+        entry.canvas.mouseMoved(with:try mouse(.mouseMoved,window:entry.window,remote:CGPoint(x:60,y:90)))
+        XCTAssertEqual(pointers.last,0,"Mouse-up consumed by tracking must clear the canvas's local left-button mask")
+        try drag(windows); XCTAssertNil(windows.localMove,"A repeated start cannot revive the completed interaction")
+    }
+    func testRemoteDragRevocationAndPeerCancelRejectOldTrackersAndRestoreLatestPeerGeometry() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows); var finishes = 0; windows.onMoveFinish = { _,_,_,_,_ in finishes += 1; return true }
+        try drag(windows); let old = try XCTUnwrap(windows.localMove)
+        windows.viewOnly = true; XCTAssertNil(windows.localMove); old.finish(cancel:false); XCTAssertEqual(finishes,0)
+        windows.viewOnly = false; try drag(windows); XCTAssertNil(windows.localMove)
+        try drag(windows,interaction:2); let active = try XCTUnwrap(windows.localMove)
+        let entry = try XCTUnwrap(windows.entries[10])
+        XCTAssertTrue(active.handle(try mouse(.leftMouseDragged,window:entry.window,remote:CGPoint(x:37,y:68))))
+        try window(windows,changes:["x":500,"y":400]); XCTAssertNotEqual(entry.window.frame,windows.nativeFrame(CGRect(x:500,y:400,width:400,height:200)))
+        try drag(windows,interaction:1,start:false); XCTAssertTrue(windows.localMove === active)
+        try drag(windows,interaction:2,start:false); XCTAssertNil(windows.localMove)
+        XCTAssertEqual(entry.window.frame,windows.nativeFrame(CGRect(x:500,y:400,width:400,height:200))); XCTAssertEqual(finishes,0)
+        try drag(windows,interaction:3); let replaced = try XCTUnwrap(windows.localMove)
+        try window(windows,generation:2); replaced.finish(cancel:false); XCTAssertNil(windows.localMove); XCTAssertEqual(finishes,0)
+        try drag(windows,interaction:4,generation:1); XCTAssertNil(windows.localMove)
+        try drag(windows,interaction:4,generation:2); let closed = try XCTUnwrap(windows.localMove)
+        windows.invalidate(); closed.finish(cancel:false); XCTAssertEqual(finishes,0)
+    }
+    func testKeyboardLocalMoveConsumesArrowsAndEscapeAndLateStartCannotMoveAnInactiveWindow() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows); let entry = try XCTUnwrap(windows.entries[10]); var frames: [CGRect] = []
+        windows.onMoveFinish = { _,_,_,rect,_ in frames.append(rect); return true }
+        try drag(windows,type:10); let tracker = try XCTUnwrap(windows.localMove)
+        func key(_ code: UInt16) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:entry.window.windowNumber,
+                context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:code))
+        }
+        XCTAssertTrue(tracker.handle(try key(124))); XCTAssertEqual(tracker.model.frame,CGRect(x:21,y:40,width:400,height:200))
+        XCTAssertTrue(tracker.handle(try key(124))); XCTAssertEqual(entry.window.frame,windows.nativeFrame(CGRect(x:22,y:40,width:400,height:200)))
+        XCTAssertTrue(tracker.handle(try key(53))); XCTAssertEqual(frames,[CGRect(x:20,y:40,width:400,height:200)])
+        XCTAssertEqual(entry.window.frame,windows.nativeFrame(CGRect(x:20,y:40,width:400,height:200)))
+        try drag(windows,interaction:2); let late = try XCTUnwrap(windows.localMove)
+        XCTAssertFalse(entry.window.isKeyWindow); late.start(observe:true)
+        XCTAssertNil(windows.localMove); XCTAssertEqual(frames.last,CGRect(x:20,y:40,width:400,height:200))
+    }
+    func testPeerCancelAfterQueuedFinishRestoresGeometryAndKeyboardReleasesStillPassDuringTracking() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows); let entry = try XCTUnwrap(windows.entries[10]); var releases = 0
+        windows.onMoveFinish = { _,_,_,_,_ in true }
+        windows.onInput = { if case .key(_,_,false) = $0 { releases += 1 } }
+        try drag(windows,type:10); let tracker = try XCTUnwrap(windows.localMove)
+        entry.canvas.onInput?(.key(keysym:109,kc:58,down:false)); XCTAssertEqual(releases,1)
+        let keyUp = try XCTUnwrap(NSEvent.keyEvent(with:.keyUp,location:.zero,modifierFlags:[],timestamp:0,windowNumber:entry.window.windowNumber,
+            context:nil,characters:"m",charactersIgnoringModifiers:"m",isARepeat:false,keyCode:46))
+        XCTAssertFalse(tracker.handle(keyUp)); XCTAssertTrue(windows.localMove === tracker)
+        let arrow = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.shift,timestamp:0,windowNumber:entry.window.windowNumber,
+            context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:124))
+        XCTAssertTrue(tracker.handle(arrow)); XCTAssertEqual(tracker.model.frame.minX,30)
+        tracker.finish(cancel:false); XCTAssertEqual(entry.window.frame,windows.nativeFrame(CGRect(x:30,y:40,width:400,height:200)))
+        entry.window.onGeometry?()
+        try drag(windows,type:10,start:false); XCTAssertEqual(entry.window.frame,windows.nativeFrame(CGRect(x:20,y:40,width:400,height:200)))
+        try drag(windows,type:10,interaction:2); let commandTracker = try XCTUnwrap(windows.localMove)
+        let command = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:0,windowNumber:entry.window.windowNumber,
+            context:nil,characters:"w",charactersIgnoringModifiers:"w",isARepeat:false,keyCode:13))
+        XCTAssertFalse(commandTracker.handle(command)); XCTAssertNil(windows.localMove)
+    }
+    func testAppKitRoundingDoesNotEchoFractionalPeerGeometryBackToTheServer() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        var moves = 0; windows.onControl = { _,_,control in if case .move = control { moves += 1 };return true }
+        try window(windows,changes:["x":21,"y":41])
+        let entry = try XCTUnwrap(windows.entries[10]); entry.window.onGeometry?(); pump(); entry.window.onGeometry?()
+        XCTAssertEqual(moves,0); XCTAssertEqual(windows.entries[10]?.state.x,21)
     }
     func testLaunchRequestIsLiteralBoundedAndMenusRespectProtocol() throws {
         let request = try XCTUnwrap(RemoteAppLaunchRequest(program:" C:\\Apps\\Editor.exe ",arguments:"--name '$HOME;literal'",directory:"C:\\Work"))

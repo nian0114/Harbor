@@ -11,4 +11,5 @@ void hb__rd_rail_tick(hb_rd_rail *rail,uint64_t now);
 void hb__rd_rail_input(hb_rd_rail *rail,const rd_in *input);
 void hb__rd_rail_free(hb_rd_rail *rail);
 hb_rd_rail *hb__rd_rdp_rail_context(const rdpContext *context);
+bool hb__rd_rdp_rail_release(hb_rd *rd,int x,int y);
 #endif

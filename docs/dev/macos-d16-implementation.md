@@ -11,7 +11,7 @@
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
-| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
+| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP普通文件生产双向通道/原生胶囊及Mac按需文件URL/选目录接收已接入；默认Desktop、目录和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
 
@@ -446,3 +446,13 @@ Core窗口控制增加固定MINIMIZE/MAXIMIZE/RESTORE枚举，仅映射SC_MINIMI
 接入ServerMinMaxInfo并写入完整窗口快照的可选minmax字段，包含最大化位置/尺寸与最小/最大跟踪尺寸。拒绝负尺寸和相互矛盾的非零上下限；0最大跟踪尺寸视为未指定，不误当成零大小。标题等后续增量保留限制，删除/ID复用后重新开始；未知窗口的迟到限制不创建窗口。macOS按物理像素/point比例应用原生minSize/maxSize，尺寸提案超出最新限制则回到服务端几何。Core发送前也检查当前边界，撤销入队后才失效的提案；最大化几何仅保存，仍等待远端show/geometry回执。
 
 938条Core RAIL检查与15项原生窗口/像素回归通过，日志rail-minmax-core.log、rail-minmax-native.log。这些是受控协议回调与AppKit验证；ServerLocalMoveSize拖动状态机和真实Windows拖动/缩放仍待后续接入/联验。
+
+## FR-07 ServerLocalMoveSize原生拖动与缩放
+
+接入ServerLocalMoveSize开始/结束事件，绑定window ID、窗口代次与独立interaction编号；支持8个缩放边/角、鼠标移动、键盘移动和键盘缩放。移动锚点按窗口相对坐标、缩放按桌面绝对坐标处理；键盘首个方向选择边，正交方向增加角，Shift按10像素步进，Enter确认、Esc取消。0类型等无效开始包拒绝，结束包忽略仅对开始有效的type/位置。Window快照合并不再跨过拖动事件倒排几何。
+
+macOS局部预览不修改最后的远端窗口快照，最新尺寸限制与signed16坐标约束所有提案；仅目标活动窗口的本地NSEvent monitor消费拖动/导航，无全局键盘监听或event tap。Cmd快捷键取消后继续走原生菜单；无关keyup仍透传，避免菜单启动按键卡住。窗口替换、只读、服务端取消/换活动窗口、隐藏/退出等撤销捕获；失去焦点或松鼠标后迟到的开始事件取消，不挪动后台窗口。记录AppKit实际取整后的程序设置几何，避免半点坐标/异步delegate回调回发MOVE；鼠标结束清本地按钮掩码，避免下一次移动重新按下左键或把光标跳到(0,0)。
+
+新增hb_rd_rail_move_finish排队完成；worker复核实例/interaction/可写策略代次及最新尺寸边界，鼠标发送最终几何后补协议要求的left-up，键盘只发几何，同一完成不重放。只读开关即使在worker消费前又关闭也撤销旧操作。限制在结束包入队后变化时拒绝越界尺寸并结束相应跟踪，重新发布最后已知的peer快照回退预览，不伪造远端移动回执。纯移动保留现有尺寸，不因新resize边界强行放大窗口。
+
+Core全部目标编译通过；1705条RAIL检查与真实TLS/RDP、display、paint、framebuffer共5组回归通过。61项原生拖动几何/事件处理/窗口/焦点/菜单/画面/降级兼容回归通过，i18n2053条Swift/1090条C通过。日志rail-local-move-all-core-build.log、rail-local-move-core-verified.log、rail-local-move-native-verified.log、rail-local-move-i18n.log。RAIL输出字段/先后次序由显式peer回调检查，pointer sender在该fixture中接至受控peer；它不等于真实Windows RAIL网络报文或物理鼠标/键盘端到端验收。Windows环境仍未提供可用窗口，本批未重连或修改其策略；跨屏/DPI/120Hz、现代surface、形状穿透、owner、图标/Dock/Helper等继续待验收/实现。

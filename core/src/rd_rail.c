@@ -4,6 +4,7 @@
 #include <winpr/string.h>
 #include <winpr/sysinfo.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #define RAIL_WINDOWS 256
@@ -28,6 +29,9 @@ struct hb_rd_rail {
     uint64_t deadline;
     rail_window windows[RAIL_WINDOWS];size_t count;
     UINT32 active,zorder[RAIL_WINDOWS],z_count;
+    uint64_t move_sequence,move_generation,move_epoch,move_policy;
+    UINT32 move_window;
+    UINT16 move_type;
 };
 static void rail_event(hb_rd_rail *r,int stage,uint32_t id,const char *text,int detail)
 {
@@ -35,7 +39,7 @@ static void rail_event(hb_rd_rail *r,int stage,uint32_t id,const char *text,int 
 }
 static void rail_unavailable(hb_rd_rail *r,const char *reason)
 {
-    if(r->failed)return;r->failed=true;r->deadline=0;rail_event(r,HB_RD_RAIL_UNAVAILABLE,0,reason,0);
+    if(r->failed)return;r->failed=true;r->deadline=0;r->move_epoch=0;rail_event(r,HB_RD_RAIL_UNAVAILABLE,0,reason,0);
 }
 static bool rail_title(const RAIL_UNICODE_STRING *input,char out[8193])
 {
@@ -145,6 +149,7 @@ static BOOL rail_window_delete(rdpContext *context,const WINDOW_ORDER_INFO *info
     pthread_mutex_lock(&r->mutex);
     for(size_t i=0;i<r->count;i++)if(r->windows[i].id==info->windowId){
         uint64_t generation=r->windows[i].generation;
+        if(r->move_window==info->windowId)r->move_epoch=0;
         memmove(&r->windows[i],&r->windows[i+1],(r->count-i-1)*sizeof r->windows[0]);r->count--;
         for(UINT32 j=0;j<r->z_count;j++)if(r->zorder[j]==info->windowId){memmove(&r->zorder[j],&r->zorder[j+1],(r->z_count-j-1)*sizeof r->zorder[0]);r->z_count--;break;}
         if(r->active==info->windowId)r->active=0;
@@ -211,12 +216,41 @@ static UINT rail_minmax_info(RailClientContext *context,const RAIL_MINMAXINFO_OR
 out:
     pthread_mutex_unlock(&r->mutex);return status;
 }
+static void rail_move_event(hb_rd_rail *r,bool start,int x,int y)
+{
+    char text[128];snprintf(text,sizeof text,"{\"start\":%s,\"type\":%u,\"x\":%d,\"y\":%d}",start?"true":"false",r->move_type,x,y);
+    hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_LOCAL_MOVE,.id=r->move_window,
+        .done=r->move_generation,.total=r->move_epoch,.text=text};hb__rd_push(r->rd,&event);
+}
+static UINT rail_local_move(RailClientContext *context,const RAIL_LOCALMOVESIZE_ORDER *order)
+{
+    hb_rd_rail *r=context?context->custom:NULL;if(!r||!order)return CHANNEL_RC_OK;
+    pthread_mutex_lock(&r->mutex);UINT status=CHANNEL_RC_OK;
+    if(r->failed||!r->ready)goto out;
+    rail_window *window=NULL;for(size_t i=0;i<r->count;i++)if(r->windows[i].id==order->windowId){window=&r->windows[i];break;}
+    if(!window)goto out;
+    if(order->isMoveSizeStart){
+        if(order->moveSizeType<RAIL_WMSZ_LEFT||order->moveSizeType>RAIL_WMSZ_KEYSIZE){rail_unavailable(r,"invalid_local_move");status=ERROR_INVALID_DATA;goto out;}
+        pthread_mutex_lock(&r->rd->in_mu);
+        bool readonly=atomic_load(&r->rd->view_only);uint64_t policy=atomic_load(&r->rd->rail_control_epoch);
+        pthread_mutex_unlock(&r->rd->in_mu);if(readonly)goto out;
+        if(r->move_epoch)rail_move_event(r,false,0,0);
+        if(++r->move_sequence==0){rail_unavailable(r,"interaction_exhausted");status=ERROR_INVALID_DATA;goto out;}
+        r->move_window=window->id;r->move_generation=window->generation;r->move_epoch=r->move_sequence;r->move_type=order->moveSizeType;
+        r->move_policy=policy;
+        rail_move_event(r,true,order->posX,order->posY);
+    }else if(r->move_epoch&&r->move_window==window->id&&r->move_generation==window->generation){
+        rail_move_event(r,false,order->posX,order->posY);r->move_epoch=0;
+    }
+out:
+    pthread_mutex_unlock(&r->mutex);return status;
+}
 static BOOL rail_desktop(rdpContext *context,const WINDOW_ORDER_INFO *info,const MONITORED_DESKTOP_ORDER *desktop)
 {
     hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info)return FALSE;
     pthread_mutex_lock(&r->mutex);BOOL ok=TRUE;
     if(r->failed)goto out;
-    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_BEGAN){r->count=0;r->active=0;r->z_count=0;r->arc_ready=false;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);}
+    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_BEGAN){r->count=0;r->active=0;r->z_count=0;r->arc_ready=false;r->move_epoch=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);}
     if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_COMPLETED){r->arc_ready=true;rail_start(r);}
     if(desktop&&(info->fieldFlags&(WINDOW_ORDER_FIELD_DESKTOP_ACTIVE_WND|WINDOW_ORDER_FIELD_DESKTOP_ZORDER))){
         if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ZORDER){
@@ -224,7 +258,10 @@ static BOOL rail_desktop(rdpContext *context,const WINDOW_ORDER_INFO *info,const
             for(UINT32 i=0;i<desktop->numWindowIds;i++)for(UINT32 j=0;j<i;j++)if(desktop->windowIds[i]==desktop->windowIds[j]){rail_unavailable(r,"invalid_desktop_order");ok=FALSE;goto out;}
             if(desktop->numWindowIds)memcpy(r->zorder,desktop->windowIds,desktop->numWindowIds*sizeof r->zorder[0]);r->z_count=desktop->numWindowIds;
         }
-        if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ACTIVE_WND)r->active=desktop->activeWindowId;
+        if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ACTIVE_WND){
+            r->active=desktop->activeWindowId;
+            if(r->move_epoch&&r->active!=r->move_window){rail_move_event(r,false,0,0);r->move_epoch=0;}
+        }
         cJSON *json=cJSON_CreateObject(),*order=cJSON_CreateArray();if(!json||!order){cJSON_Delete(json);cJSON_Delete(order);rail_unavailable(r,"allocation_failed");ok=FALSE;goto out;}
         if(!cJSON_AddNumberToObject(json,"active",r->active)||!cJSON_AddItemToObject(json,"order",order)){
             cJSON_Delete(order);cJSON_Delete(json);rail_unavailable(r,"allocation_failed");ok=FALSE;goto out;
@@ -242,7 +279,7 @@ static BOOL rail_unmonitored(rdpContext *context,const WINDOW_ORDER_INFO *info)
     hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info)return FALSE;
     pthread_mutex_lock(&r->mutex);
     if(r->ready&&(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_NONE)){
-        r->count=0;r->active=0;r->z_count=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);rail_unavailable(r,"desktop_not_monitored");
+        r->count=0;r->active=0;r->z_count=0;r->move_epoch=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);rail_unavailable(r,"desktop_not_monitored");
     }
     pthread_mutex_unlock(&r->mutex);return TRUE;
 }
@@ -263,8 +300,8 @@ void hb__rd_rail_bind(hb_rd_rail *r,RailClientContext *channel)
     bool was_bound=r->channel!=NULL;
     if(r->channel&&r->channel->custom==r)r->channel->custom=NULL;
     r->channel=channel;
-    if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;channel->ServerMinMaxInfo=rail_minmax_info;rail_start(r);}
-    else {r->count=0;r->active=0;r->z_count=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);if(was_bound&&!hb__rd_closing(r->rd))rail_unavailable(r,"channel_disconnected");}
+    if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;channel->ServerMinMaxInfo=rail_minmax_info;channel->ServerLocalMoveSize=rail_local_move;rail_start(r);}
+    else {r->count=0;r->active=0;r->z_count=0;r->move_epoch=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);if(was_bound&&!hb__rd_closing(r->rd))rail_unavailable(r,"channel_disconnected");}
     pthread_mutex_unlock(&r->mutex);
 }
 void hb__rd_rail_connected(hb_rd_rail *r,uint64_t now)
@@ -289,6 +326,14 @@ void hb__rd_rail_tick(hb_rd_rail *r,uint64_t now)
     if(r->deadline&&now>=r->deadline)rail_unavailable(r,r->exec_sent?"execute_response_timeout":r->channel?"desktop_not_ready":"channel_unavailable");
     pthread_mutex_unlock(&r->mutex);
 }
+static bool rail_move_bounds(int x,int y,int width,int height)
+{return width>0&&height>0&&x>=INT16_MIN&&x<=INT16_MAX&&y>=INT16_MIN&&y<=INT16_MAX&&
+    (int64_t)x+width<=INT16_MAX&&(int64_t)y+height<=INT16_MAX;}
+static UINT rail_send_move(hb_rd_rail *r,uint32_t id,int x,int y,int width,int height)
+{
+    RAIL_WINDOW_MOVE_ORDER order={.windowId=id,.left=(INT16)x,.top=(INT16)y,.right=(INT16)(x+width),.bottom=(INT16)(y+height)};
+    return r->channel->ClientWindowMove?r->channel->ClientWindowMove(r->channel,&order):ERROR_INVALID_FUNCTION;
+}
 void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
 {
     if(!r||!input)return;pthread_mutex_lock(&r->mutex);pthread_mutex_lock(&r->rd->in_mu);
@@ -302,14 +347,33 @@ void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
         if(r->channel->ClientActivate)status=r->channel->ClientActivate(r->channel,&order);break;
     }
     case HB_RD_RAIL_MOVE: {
-        if(input->w<1||input->h<1||input->x<INT16_MIN||input->x>INT16_MAX||input->y<INT16_MIN||input->y>INT16_MAX||
-           (int64_t)input->x+input->w>INT16_MAX||(int64_t)input->y+input->h>INT16_MAX)break;
-        if(window->minmax_known&&(input->w<window->minmax.minTrackWidth||input->h<window->minmax.minTrackHeight||
-           (window->minmax.maxTrackWidth&&input->w>window->minmax.maxTrackWidth)||
-           (window->minmax.maxTrackHeight&&input->h>window->minmax.maxTrackHeight)))break;
-        RAIL_WINDOW_MOVE_ORDER order={.windowId=window->id,.left=(INT16)input->x,.top=(INT16)input->y,
-            .right=(INT16)(input->x+input->w),.bottom=(INT16)(input->y+input->h)};
-        if(r->channel->ClientWindowMove)status=r->channel->ClientWindowMove(r->channel,&order);break;
+        if(input->epoch){
+            if(input->epoch!=r->move_epoch||window->id!=r->move_window||window->generation!=r->move_generation)break;
+            if(r->move_policy!=atomic_load(&r->rd->rail_control_epoch)){r->move_epoch=0;rail_window_event(r,window);break;}
+        }
+        else if(r->move_epoch&&window->id==r->move_window)break;
+        bool valid=rail_move_bounds(input->x,input->y,input->w,input->h);
+        if(window->minmax_known&&
+           ((input->w!=window->width&&(input->w<window->minmax.minTrackWidth||(window->minmax.maxTrackWidth&&input->w>window->minmax.maxTrackWidth)))||
+            (input->h!=window->height&&(input->h<window->minmax.minTrackHeight||(window->minmax.maxTrackHeight&&input->h>window->minmax.maxTrackHeight)))))valid=false;
+        if(!valid){
+            if(input->epoch){
+                /* A newer size limit can revoke an already queued finish.
+                 * End the matching interaction without applying that resize. */
+                if(r->move_type>=RAIL_WMSZ_KEYMOVE){
+                    if(rail_move_bounds(window->x,window->y,window->width,window->height))status=rail_send_move(r,window->id,window->x,window->y,window->width,window->height);
+                    else status=ERROR_INVALID_DATA;
+                }else if(!hb__rd_rdp_rail_release(r->rd,input->pointer_x,input->pointer_y))status=ERROR_INTERNAL_ERROR;
+                r->move_epoch=0;rail_window_event(r,window);
+            }
+            break;
+        }
+        status=rail_send_move(r,window->id,input->x,input->y,input->w,input->h);
+        if(input->epoch&&status==CHANNEL_RC_OK){
+            if(r->move_type<RAIL_WMSZ_KEYMOVE&&!hb__rd_rdp_rail_release(r->rd,input->pointer_x,input->pointer_y))status=ERROR_INTERNAL_ERROR;
+            r->move_epoch=0;
+        }
+        break;
     }
     case HB_RD_RAIL_CLOSE: case HB_RD_RAIL_MINIMIZE: case HB_RD_RAIL_MAXIMIZE: case HB_RD_RAIL_RESTORE: {
         UINT16 command=input->keysym==HB_RD_RAIL_CLOSE?SC_CLOSE:input->keysym==HB_RD_RAIL_MINIMIZE?SC_MINIMIZE:
