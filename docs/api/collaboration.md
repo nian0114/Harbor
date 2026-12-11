@@ -398,8 +398,27 @@ groups and returns no partial snapshot on overflow or foreground changes.
 Native known-tool detection requires exactly one recognized executable; a Node
 or shell wrapper does not hide a separate recognizable CLI child, and the
 child's identity owns its capability. Multiple candidates are ambiguous. A
-Node-only CLI without a recognizable child still needs a separate adapter.
+Node-only CLI without a recognizable child requires explicit user identification
+to prepare communication; official input-state adapters remain separate work.
 Names remain advisory, never a source of official-binary or idle verification.
+
+For a manually bound unrecognized local CLI, `AgentProcessDeclaration` records
+an explicit user choice of the member's selected tool and the current observation.
+The confirmation sheet shows the actual executable basename and PID, and
+acceptance rechecks the member UUID, exact binding/tool, Session UUID, PID, birth
+stamp and executable name. Exactly one non-shell unrecognized candidate is
+required when opening the sheet; shells, remote bindings, recognized tools and
+ambiguous candidates are refused. A later unrelated helper does not replace the
+chosen instance, but a recognizable CLI child supersedes the advisory choice.
+No argv, environment or CLI login files are inspected.
+
+Declarations are memory-only and are revoked on observed process/session,
+binding/tool changes, foreground disappearance, member removal or workspace close.
+Returning to an old configuration does not revive a revoked declaration. Retained
+sheets reject replacement processes; updating status does not rebuild a field
+editor. Manual identification permits only the private communication contract;
+`agentVerified` remains false, input remains unknown and the real `hello` receipt
+is still required. It cannot authorize a task or automated PTY input.
 
 The native owner samples every 750 ms, revokes capabilities when it observes a
 process/Session/binding change, and prepares a new instance when appropriate.
