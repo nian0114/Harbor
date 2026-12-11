@@ -31,6 +31,17 @@ final class Session {
         let name=withUnsafeBytes(of:&info.name) { String(decoding:$0.prefix { $0 != 0 },as:UTF8.self) }
         return .init(sessionID:inputIdentity,pid:info.pid,birth:info.birth,name:name,isShell:info.is_shell)
     }
+    var foregroundProcesses:[AgentProcessObservation] {
+        guard isLocal,let sess else { return [] }
+        var infos=[hb_session_process_info](repeating:.init(),count:64),count=0
+        guard hb_session_foreground_processes(sess,&infos,infos.count,&count) else { return [] }
+        return infos.prefix(count).compactMap { info in
+            var nameBytes=info.name
+            let name=withUnsafeBytes(of:&nameBytes) { String(decoding:$0.prefix { $0 != 0 },as:UTF8.self) }
+            return .init(sessionID:inputIdentity,pid:info.pid,birth:info.birth,name:name,isShell:info.is_shell)
+        }
+    }
+    var foregroundAgentProcess:AgentProcessObservation? { AgentProcessObservation.uniqueAgent(in:foregroundProcesses) }
     private var requestedLocalHints=false
     private(set) var commandHints:[String]=[]
 

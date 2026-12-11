@@ -18,17 +18,25 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
     }
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
     private func entry() throws -> NSButton { try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == "workspace-collaboration" } as? NSButton) }
-    private func fixture() throws -> Session {
+    private func fixture(wrapped:Bool = false,duplicate:Bool = false) throws -> Session {
         // This is a named local fixture, not an official CLI/provider request.
-        let file=root.appendingPathComponent("codex"); try FileManager.default.copyItem(at:URL(fileURLWithPath:"/bin/cat"),to:file)
+        let folder=root.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let file=folder.appendingPathComponent("codex"); try FileManager.default.copyItem(at:URL(fileURLWithPath:wrapped ? "/bin/sleep" : "/bin/cat"),to:file)
         let sign=Process(),signOutput=Pipe(); sign.executableURL=URL(fileURLWithPath:"/usr/bin/codesign"); sign.arguments=["--force","--sign","-",file.path]
         sign.standardOutput=signOutput; sign.standardError=signOutput; try sign.run()
         _=signOutput.fileHandleForReading.readDataToEndOfFile(); sign.waitUntilExit(); XCTAssertEqual(sign.terminationStatus,0)
-        let session=Session(shell:file.path,rows:24,cols:80,scrollback:100)
+        let session:Session
+        if wrapped {
+            var configuration=AgentLaunchConfiguration(); configuration.directory=root.path
+            configuration.customArguments=["/bin/sh","-c","'"+file.path+"' 30 & "+(duplicate ? "'"+file.path+"' 30 & " : "")+"wait"]
+            let plan=try AgentLaunchPlan.prepare(tool:.custom,configuration:configuration,inherited:ProcessInfo.processInfo.environment,secret:{ _ in "" })
+            session=Session(program:plan,rows:24,cols:80,scrollback:100)
+        } else { session=Session(shell:file.path,rows:24,cols:80,scrollback:100) }
         leaf.session=session; leaf.term?.session=session
         let deadline=Date(timeIntervalSinceNow:3)
-        while session.foregroundProcess?.suggestedTool != .codex,Date()<deadline { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02)) }
-        XCTAssertEqual(session.foregroundProcess?.suggestedTool,.codex,"Observed executable: \(session.foregroundProcess?.name ?? "unavailable"), alive=\(session.alive), exited=\(session.exited)")
+        while (duplicate ? session.foregroundProcesses.count < 3 : session.foregroundAgentProcess?.suggestedTool != .codex),Date()<deadline { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02)) }
+        if !duplicate { XCTAssertEqual(session.foregroundAgentProcess?.suggestedTool,.codex,"Observed executable: \(session.foregroundProcess?.name ?? "unavailable"), alive=\(session.alive), exited=\(session.exited)") }
         return session
     }
     func testShellOutputAndTitlesDoNotOfferEntryButKnownProcessLifecycleDoes() throws {
@@ -58,5 +66,19 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.agentVerified ?? false)
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? false)
         XCTAssertEqual(screen(),before,"Offering and opening the editor must not send a contract or command into the PTY")
+    }
+    func testWrapperEntryAndBoardIdentityUseTheRealChildAndRejectAmbiguousGroups() throws {
+        let session=try fixture(wrapped:true),wrapper=try XCTUnwrap(session.foregroundProcess),child=try XCTUnwrap(session.foregroundAgentProcess)
+        XCTAssertTrue(wrapper.isShell); XCTAssertNotEqual(wrapper.pid,child.pid); XCTAssertEqual(child.name,"codex")
+        tab.ws.collaborationChanged(); XCTAssertFalse(try entry().isHidden); try entry().performClick(nil)
+        let design=try XCTUnwrap(tab.collaboration),member=try XCTUnwrap(design.editor.graph.members.first { $0.binding?.paneID == leaf.wsLeafId })
+        design.synchronizeLocalRuntime()
+        XCTAssertEqual(design.localRuntime.attachments[member.id]?.processIdentity,child.identity)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.agentVerified ?? true)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? true)
+        design.close(); session.free_(); leaf.session=nil; leaf.term?.session=nil
+        let ambiguous=try fixture(wrapped:true,duplicate:true)
+        XCTAssertEqual(ambiguous.foregroundProcesses.filter { $0.suggestedTool != nil }.count,2)
+        XCTAssertNil(ambiguous.foregroundAgentProcess)
     }
 }

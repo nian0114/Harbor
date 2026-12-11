@@ -121,6 +121,10 @@ typedef struct {
  * remote/serial/ended sessions or unavailable OS metadata. Caller keeps s alive.
  * An executable name may suggest a CLI; it never authorizes automated input. */
 bool hb_session_foreground_process(hb_session *s,hb_session_process_info *out);
+/* Bounded snapshot of the same foreground process group, including wrapper
+ * children. capacity 1..64; false (count=0) if unavailable, changed or too large.
+ * Never reads argv/environment, and excludes other/background process groups. */
+bool hb_session_foreground_processes(hb_session *s,hb_session_process_info *out,size_t capacity,size_t *count);
 typedef enum {
     HB_INPUT_ENDED,
     HB_INPUT_CONNECTING,

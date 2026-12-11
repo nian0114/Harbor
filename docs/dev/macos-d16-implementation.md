@@ -246,3 +246,11 @@ FR-23行内编辑焦点修复：名称行内输入仅通过selectText开始一�
 22项原生回归通过，含真实PTY+实际Harbor helper hello→原生状态更新、field editor身份保持、终端原文无注入、进程退出清理及关闭设计不杀原PTY；31项board/runtime/socket/engine回归通过，覆盖真实子进程task读取、权限/令牌边界、PID重用、重新绑定、断线撤权、落盘失败也拒绝旧能力和不清理其他run。i18n：1894条Swift/1090条C通过。日志：local-runtime-native-final.log、local-runtime-model.log、local-runtime-i18n.log。
 
 Windows RDP联验资源已由用户提供；凭据不写入本文、代码或验证日志。FIDO2/USB串口硬件仍未提供，不能标记实物验收通过。
+
+## FR-23 前台包装进程与真实子实例
+
+Core增加最大64项的本地PTY前台进程组只读快照，返回真实可执行文件basename/PID/启动时间，不读取argv/env，不纳入其他/后台进程组；前台变更、不可用或超限返回空快照，不把截断内容当唯一候选。macOS使用libproc前台组枚举，Linux使用/proc元数据。原单进程API保留兼容。
+
+原生协作入口与本地board选择唯一已识别CLI子进程身份，覆盖Node/Shell包装并另起Codex等独立二进制的情况；多个可识别CLI同时存在时不猜测。自定义程序仅准备实际前台组leader的通信且输入状态仍未验证。始终为Node且没有可识别子二进制的CLI、官方运行态适配与SSH身份观察仍待实施。
+
+13项原生及34项模型回归通过；真实PTY包装→命名CLI子进程→成员化→board能力身份与子实例一致、双CLI歧义拒绝、原有hello/生命周期/启动不回归。Core session组通过，新增Shell+两个实际子进程、前台组边界、容量不足不返回部分身份及结束后失效。命名fixture仅验证OS元数据管线，不冒充官方模型请求。日志：wrapper-process-native-final.log、wrapper-process-model.log、wrapper-process-core-final.log。
