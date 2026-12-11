@@ -170,10 +170,53 @@ missing private file), 3 transport/credential-decoding failure. A failed post
 reports its request UUID for a safe retry. JSON replies
 never echo capabilities. `--help` is available without a connection.
 
+## Native editor and session integration
+
+The macOS New Tab menu opens an AppKit collaboration workspace. Its design view
+overlays the existing Workspace instead of replacing/restarting PTYs or changing
+their terminal grid. View terminals and the enabled tab's status/context entry
+switch surfaces. Ordinary terminals without collaboration have no workflow entry.
+The four scenarios cache separate editors during the open tab's lifetime; the
+current graph is durable. Preset role goals/prompts are localized editable text.
+
+The canvas has no native scrollbars. Pointer-anchored wheel/pinch zoom is bounded
+to 0.22…1.8; blank dragging pans. Fit centers current content and accounts for
+floating controls; opening/closing the 320-point docked inspector refits it.
+Discussion uses an outer-ring layout with member/leader markers and ports away
+from seats. Rework routes use target colors, R labels, dashed lanes and arrows.
+Double-clicking a work name or its count edits it in place. Work settings expose
+type, goal, deliverables, acceptance, concurrency/round/retry limits, policy,
+leader, assignments/duties, rework target and per-member role prompts. Changing
+templates retains custom drafts for the open editor; the selected prompt persists.
+
+Node/port drag and port-then-target clicks share graph mutations and cycle checks.
+Dropping on the highlighted pass edge inserts and arranges in one undo operation.
+Member drag moves an assignment; Option copies it. Hover removal keeps its
+terminal. Delete/Undo/Redo operate only with canvas focus; text/IME editing keeps
+native editing semantics. Blank clicks/Escape/close dismiss the inspector, while
+blank panning does not. Escape cancels an unfinished link first. The fixed
+inspector header stays reachable while its theme-colored thin scroller moves.
+No-op edit-end callbacks must not rebuild a field that AppKit is reselecting.
+
+Existing Local/SSH tabs bind by stable Tab/pane IDs. Single-terminal members
+follow the complete Tab title, including custom names; panes in multi-terminal
+Workspaces follow their pane title. Renaming in member details changes that
+original name. Adoption does not restart the process, move its directory or
+assert Agent readiness. New preset members remain explicitly unbound plans.
+
+`SessionLayout.Tab.collaboration` is optional device-local metadata. True reopens
+the graph for the same Tab UUID, initially in design view. Hidden Local/SSH PTYs
+stay gated until View terminals; merely reopening or selecting the design tab
+does not start them. Old layouts without the flag decode normally. A workflow
+with only picker slots is a ready design tab and can enter the recently closed
+stack, while its members still have no live-process readiness.
+
 ## Implementation boundary
 
-The local durable board and CLI/socket transport have no native UI yet.
-Native canvas, safe PTY dispatch, remote forwarding,
-configuration UI and real Agent integration are subsequent layers. Availability
+The native editor and local durable CLI/socket exist, but are not yet a live
+Agent runner. Safe PTY dispatch, remote board forwarding, member launch and
+environment/model configuration, complete runtime navigation and personal prompt
+templates remain subsequent layers. Remaining canvas refinements include the
+full inline policy/leader controls and animated return routing. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.

@@ -25,7 +25,7 @@ enum SessionRestoration {
         let focused = (tab as? WsTab)?.ws.model.focused.leafId ?? panes[0].id
         let kind:SessionLayout.Kind = (tab as? WsTab)?.ws.isWorkspace != true && panes.count == 1 && panes[0].kind != .picker ? panes[0].kind : .workspace
         let result = SessionLayout.Tab(id:tab.id,kind:kind,title:tab.generatedTitleForSnapshot,customTitle:tab.customTitle,
-            panes:panes,split:split,focusedPaneID:focused)
+            panes:panes,split:split,focusedPaneID:focused,collaboration:(tab as? WsTab)?.collaboration != nil ? true : nil)
         guard (try? result.validate()) != nil else { return nil }
         return result
     }
@@ -74,12 +74,14 @@ enum SessionRestoration {
             result = WsTab(restoring:leaves,model:model,title:saved.title,workspaceMode:saved.kind == .workspace)
         }
         result.adoptEmptyTabIdentity(saved.id); result.restoreTitle(generated:saved.title,custom:saved.customTitle)
+        if saved.collaboration == true,let workspace=result as? WsTab { try workspace.enableCollaboration() }
         return result
     }
     /// Explicit reopen may start visible Local shells together. Authentication
     /// remains confined to the focused SSH pane; background peers stay gated.
     static func activateReopened(_ tab:TermTab) {
         if let workspace = tab as? WsTab {
+            if workspace.collaboration?.view.isHidden == false { return }
             for leaf in workspace.ws.leavesList where leaf.restorationSource?.kind == .local { leaf.activateRestoredSession() }
             workspace.ws.focusedLeaf?.activateRestoredSession()
         } else { tab.activateRestoredSession() }

@@ -247,3 +247,27 @@ rejected. Known revocation, sign out and stale snapshots stop projection.
 Device-local `team.guard.*` metadata stores the pinned owner key and highest
 accepted epoch/revision/digest; it is excluded from sync/backup and cleared by a
 full local wipe.
+
+## macOS device-local collaboration
+
+`SessionLayout.Tab.collaboration` is an optional boolean in schema 1. It refers
+to the local workflow with the same stable Tab UUID, without embedding output,
+messages or credentials in `session-state.json`. A restored workflow initially
+shows the design editor; its hidden PTYs remain gated until explicitly viewing
+terminals. A picker-only design tab is ready for editing/reopen, which does not
+mean any planned member is a ready Agent.
+
+`collaboration/<Tab UUID>/board-state.json` stores the current
+`CollaborationGraph`, engine rounds/tickets/history, availability/cooldown and
+typed messages/receipts. It is outside Vault sync/backup, private to this device,
+bounded, atomically replaced and protected by a lifetime owner lock. Detail `.md`
+files are immutable and hash/length checked. Alternate scene editor histories
+are retained in memory for the open tab; current selected graph/prompt edits are
+durable. Schema and protocol boundaries are in `docs/api/collaboration.md`.
+
+A member binding contains source Tab UUID, pane UUID and optional SSH host ID.
+Names are display values rather than identity: a single-terminal member follows
+the source Tab's full custom/generated title; a Workspace pane follows its pane
+title. Adoption reuses its original process and does not infer CLI readiness from
+SSH connectivity. Launch metadata carries only Vault secret references; ephemeral
+member/process capabilities are never written to the graph or message journal.

@@ -1,0 +1,327 @@
+import AppKit
+import HarborKit
+
+private final class CollaborationSurface:NSView {
+    var onCancel:(()->Void)?
+    override func cancelOperation(_ sender:Any?) { onCancel?() }
+}
+private final class CollaborationInspectorStack:NSStackView {
+    override var isFlipped:Bool { true }
+}
+private final class CollaborationEditDelegate:NSObject,NSTextFieldDelegate,NSTextViewDelegate {
+    let finish:(String)->Void
+    init(_ finish:@escaping (String)->Void) { self.finish=finish }
+    func controlTextDidEndEditing(_ notification:Notification) { if let field=notification.object as? NSTextField { finish(field.stringValue) } }
+    func textDidEndEditing(_ notification:Notification) { if let text=notification.object as? NSTextView { finish(text.string) } }
+}
+final class CollaborationScroller:NSScroller {
+    override class var isCompatibleWithOverlayScrollers:Bool { true }
+    override func drawKnobSlot(in slotRect:NSRect,highlight flag:Bool) {}
+    override func drawKnob() {
+        let rect=rect(for:.knob),horizontal=bounds.width>bounds.height
+        Theme.color("text3").withAlphaComponent(0.45).setFill()
+        NSBezierPath(roundedRect:rect.insetBy(dx:horizontal ? 1 : 5,dy:horizontal ? 5 : 1),xRadius:3,yRadius:3).fill()
+    }
+}
+
+/// Design overlay keeps the original PTYs/views attached beneath it. The board
+/// is the durable source; an edit enters Undo only after its write succeeds.
+final class CollaborationWorkspace:NSObject {
+    typealias Graph=CollaborationGraph
+    weak var owner:WsTab?
+    let view:NSView
+    let board:CollaborationBoard
+    let canvas:CollaborationCanvas
+    private var editors:[Graph.Scenario:CollaborationEditor]
+    private let scenes=NSSegmentedControl(labels:Graph.Scenario.allCases.map(\.localizedTitle),trackingMode:.selectOne,target:nil,action:nil)
+    private let goal=NSTextField(),inspector=NSStackView(),inspectorBody=CollaborationInspectorStack(),inspectorTitle=NSTextField(labelWithString:"")
+    private let inspectorScroll=NSScrollView()
+    private let members=NSStackView(),poolScroll=NSScrollView()
+    let terminalButton=HBtn(L("查看终端"),style:.primary)
+    private var selectedWork:UUID?,selectedMember:UUID?,roleMember:UUID?
+    private var actions:[ObjectIdentifier:()->Void]=[:],delegates:[NSObject]=[]
+    private var roleDrafts:[String:[Graph.Role:String]]=[:]
+    private var metadataObserver:NSObjectProtocol?
+    private var goalDelegate:CollaborationEditDelegate?
+    private(set) var editor:CollaborationEditor
+    init(owner:WsTab,directory:URL? = nil) throws {
+        self.owner=owner
+        let initial=try Graph.preset(.discussion,id:owner.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal })
+        let board=try CollaborationBoard(directory:directory ?? Vault.shared.dataDir.appendingPathComponent("collaboration/"+owner.id.uuidString.lowercased()),initialGraph:initial)
+        let edit=try CollaborationEditor(board.snapshot.engine.graph)
+        self.board=board; editor=edit; editors=[edit.graph.scenario:edit]
+        canvas=CollaborationCanvas(editor:edit); view=CollaborationSurface(frame:.zero)
+        super.init(); build()
+        canvas.apply={ [weak self] change in self?.change(change) }
+        canvas.onSelectWork={ [weak self] id in self?.showWork(id) }
+        canvas.onSelectMember={ [weak self] id in self?.showMember(id) }
+        canvas.onUndo={ [weak self] redo in self?.history(redo:redo) }
+        canvas.onError={ [weak self] _ in self?.feedback() }
+        (view as? CollaborationSurface)?.onCancel={ [weak canvas] in canvas?.cancelOperation(nil) }
+        metadataObserver=NotificationCenter.default.addObserver(forName:SessionLayoutEvents.notification,object:nil,queue:.main) { [weak self] _ in self?.syncMemberNames() }
+        refresh()
+    }
+    deinit { if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
+    func close() { board.close(); view.removeFromSuperview() }
+    func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); view.window?.makeFirstResponder(canvas) }
+    func showTerminal() { view.isHidden=true; if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
+    private func button(_ title:String,id:String,action:@escaping ()->Void) -> HBtn {
+        let button=HBtn(title,style:.gray); button.setAccessibilityIdentifier(id); button.onTap=action; return button
+    }
+    private func build() {
+        view.wantsLayer=true; view.layer?.hbBg="content"; view.setAccessibilityIdentifier("collaboration-design")
+        let title=NSTextField(labelWithString:L("Agent 协作")); title.font = .systemFont(ofSize:15,weight:.semibold); title.hbText="text"
+        scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
+        terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
+        let top=NSStackView(views:[title,NSView(),scenes,terminalButton]); top.spacing=12
+        goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
+        goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
+        let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))
+        let content=NSStackView(views:[canvas,inspector]); content.orientation = .horizontal; content.spacing=0; content.alignment = .top; content.distribution = .fill
+        canvas.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        canvas.setContentHuggingPriority(.defaultLow,for:.horizontal)
+        inspector.orientation = .vertical; inspector.alignment = .leading; inspector.spacing=0; inspector.wantsLayer=true; inspector.layer?.hbBg="sidebar"
+        inspector.widthAnchor.constraint(equalToConstant:320).isActive=true
+        inspectorTitle.hbText="text"; inspectorTitle.font = .systemFont(ofSize:14,weight:.semibold); inspectorTitle.lineBreakMode = .byTruncatingTail
+        let close=button("×",id:"collaboration-inspector-close") { [weak self] in self?.canvas.select(nil) }
+        let head=NSStackView(views:[inspectorTitle,NSView(),close]); head.spacing=8
+        head.edgeInsets = .init(top:8,left:12,bottom:8,right:12)
+        let scroll=inspectorScroll; scroll.drawsBackground=false; scroll.hasVerticalScroller=true; scroll.autohidesScrollers=true; scroll.scrollerStyle = .overlay; scroll.verticalScroller=CollaborationScroller()
+        scroll.setAccessibilityIdentifier("collaboration-inspector-scroll")
+        inspectorBody.orientation = .vertical; inspectorBody.alignment = .leading; inspectorBody.spacing=10
+        inspectorBody.edgeInsets = .init(top:14,left:12,bottom:24,right:12); inspectorBody.translatesAutoresizingMaskIntoConstraints=false
+        scroll.documentView=inspectorBody; inspectorBody.widthAnchor.constraint(equalTo:scroll.contentView.widthAnchor).isActive=true
+        inspector.addArrangedSubview(head); inspector.addArrangedSubview(scroll)
+        [head,scroll].forEach { $0.translatesAutoresizingMaskIntoConstraints=false; $0.widthAnchor.constraint(equalTo:inspector.widthAnchor).isActive=true }
+        head.heightAnchor.constraint(equalToConstant:44).isActive=true
+        inspector.heightAnchor.constraint(equalTo:content.heightAnchor).isActive=true
+        canvas.heightAnchor.constraint(equalTo:content.heightAnchor).isActive=true
+        let tools=NSStackView(views:[button("−",id:"collaboration-zoom-out") { [weak self] in self?.canvas.zoom(1/1.15) },button(L("适应画布"),id:"collaboration-fit") { [weak self] in self?.canvas.fit() },button("+",id:"collaboration-zoom-in") { [weak self] in self?.canvas.zoom(1.15) }]); tools.spacing=5
+        let editing=NSStackView(views:[button(L("加一步"),id:"collaboration-add") { [weak self] in self?.addWork() },button(L("加下一步"),id:"collaboration-next") { [weak self] in self?.addWork(after:true) },button(L("加并行步"),id:"collaboration-parallel") { [weak self] in self?.addWork(parallel:true) },button("↶",id:"collaboration-undo") { [weak self] in self?.history(redo:false) },button("↷",id:"collaboration-redo") { [weak self] in self?.history(redo:true) },button(L("整理布局"),id:"collaboration-arrange") { [weak self] in self?.change { try $0.arrange() }; self?.canvas.fit() }]); editing.spacing=5
+        for (bar,topEdge) in [(tools,true),(editing,false)] {
+            let surface=NSVisualEffectView(); surface.material = .sidebar; surface.blendingMode = .withinWindow; surface.state = .active; surface.wantsLayer=true; surface.layer?.cornerRadius=18
+            surface.translatesAutoresizingMaskIntoConstraints=false; bar.translatesAutoresizingMaskIntoConstraints=false; surface.addSubview(bar); canvas.addSubview(surface)
+            NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:8),bar.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-8),bar.topAnchor.constraint(equalTo:surface.topAnchor,constant:5),bar.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-5),surface.centerXAnchor.constraint(equalTo:canvas.centerXAnchor),topEdge ? surface.topAnchor.constraint(equalTo:canvas.topAnchor,constant:12) : surface.bottomAnchor.constraint(equalTo:canvas.bottomAnchor,constant:-12)])
+        }
+        members.orientation = .horizontal; members.spacing=8; members.edgeInsets = .init(top:4,left:4,bottom:4,right:4); members.translatesAutoresizingMaskIntoConstraints=false
+        poolScroll.drawsBackground=false; poolScroll.hasHorizontalScroller=true; poolScroll.scrollerStyle = .overlay; poolScroll.horizontalScroller=CollaborationScroller(); poolScroll.documentView=members
+        members.heightAnchor.constraint(equalTo:poolScroll.contentView.heightAnchor).isActive=true
+        members.widthAnchor.constraint(greaterThanOrEqualTo:poolScroll.contentView.widthAnchor).isActive=true
+        let add=button(L("新建成员"),id:"collaboration-new-member") { [weak self] in self?.addMember() }
+        let library=button(L("成员库"),id:"collaboration-members") { [weak self] in self?.showLibrary() }
+        let bottom=NSStackView(views:[add,library,poolScroll]); bottom.spacing=8; bottom.edgeInsets = .init(top:4,left:12,bottom:4,right:12)
+        for child in [top,goalBox,content,bottom] { child.translatesAutoresizingMaskIntoConstraints=false; view.addSubview(child) }
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo:view.topAnchor,constant:8),top.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:14),top.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-14),top.heightAnchor.constraint(equalToConstant:38),
+            goalBox.leadingAnchor.constraint(equalTo:top.leadingAnchor),goalBox.trailingAnchor.constraint(equalTo:top.trailingAnchor),goalBox.topAnchor.constraint(equalTo:top.bottomAnchor,constant:6),
+            content.topAnchor.constraint(equalTo:goalBox.bottomAnchor,constant:8),content.leadingAnchor.constraint(equalTo:view.leadingAnchor),content.trailingAnchor.constraint(equalTo:view.trailingAnchor),content.bottomAnchor.constraint(equalTo:bottom.topAnchor),
+            bottom.leadingAnchor.constraint(equalTo:view.leadingAnchor),bottom.trailingAnchor.constraint(equalTo:view.trailingAnchor),bottom.bottomAnchor.constraint(equalTo:view.bottomAnchor),bottom.heightAnchor.constraint(equalToConstant:46)])
+    }
+    private func feedback() { terminalInputFeedback(L("无法应用编排修改，请检查字段或依赖"),in:view) }
+    func change(_ body:@escaping (inout Graph)throws->Void) {
+        do {
+            var next=editor.graph; try next.transaction(body)
+            // AppKit may finish an unchanged edit while selecting the field
+            // again. Rebuilding here would remove its shared field editor.
+            guard next != editor.graph else { return }
+            try board.updateGraph(next); try editor.edit { $0=next }; refresh()
+        }
+        catch { feedback() }
+    }
+    private func history(redo:Bool) {
+        guard redo ? editor.canRedo : editor.canUndo else { return }
+        if redo { editor.redo() } else { editor.undo() }
+        do { try board.updateGraph(editor.graph); refresh() }
+        catch { if redo { editor.undo() } else { editor.redo() }; feedback() }
+    }
+    @objc private func sceneChanged() {
+        let scene=Graph.Scenario.allCases[scenes.selectedSegment]
+        do {
+            guard board.snapshot.engine.runs.values.allSatisfy({ $0.tickets.isEmpty }) else { throw CollaborationError.invalidGraph }
+            let next=try editors[scene] ?? CollaborationEditor(Graph.preset(scene,id:editor.graph.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal }))
+            try board.updateGraph(next.graph); editors[editor.graph.scenario]=editor; editor=next; editors[scene]=next; canvas.editor=next
+            selectedWork=nil; selectedMember=nil; refresh(); fitAfterLayout()
+        } catch { scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0; feedback() }
+    }
+    @objc private func goalChanged() { let value=goal.stringValue; change { $0.goal=value } }
+    private func refresh() {
+        goal.stringValue=editor.graph.goal; scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0
+        for child in members.arrangedSubviews { members.removeArrangedSubview(child); child.removeFromSuperview() }
+        for member in editor.graph.members {
+            let chip=button(member.name,id:"collaboration-member-"+member.id.uuidString) { [weak self] in self?.showMember(member.id) }
+            chip.toolTip=member.binding == nil ? L("计划成员 · 尚未绑定终端") : member.name; members.addArrangedSubview(chip)
+        }
+        rebuildInspector(); canvas.needsDisplay=true
+    }
+    private func fitAfterLayout() { DispatchQueue.main.async { [weak self] in self?.view.layoutSubtreeIfNeeded(); self?.canvas.fit() } }
+    private func showWork(_ id:UUID?) { selectedWork=id; selectedMember=nil; roleMember=nil; rebuildInspector(reset:true); fitAfterLayout() }
+    private func showMember(_ id:UUID) { selectedWork=nil; selectedMember=id; rebuildInspector(reset:true); fitAfterLayout() }
+    private func clearInspector() {
+        actions=[:]; delegates=[]
+        for child in inspectorBody.arrangedSubviews { inspectorBody.removeArrangedSubview(child); child.removeFromSuperview() }
+    }
+    private func append(_ child:NSView) {
+        child.translatesAutoresizingMaskIntoConstraints=false; inspectorBody.addArrangedSubview(child)
+        child.widthAnchor.constraint(equalTo:inspectorBody.widthAnchor,constant:-24).isActive=true
+    }
+    private func caption(_ value:String) { let label=vWrappedLabel(value,font:.systemFont(ofSize:12),token:"text2"); append(label) }
+    private func field(_ title:String,value:String,id:String,multiline:Bool = false,commit:@escaping (String)->Void) {
+        caption(title)
+        let delegate=CollaborationEditDelegate(commit); delegates.append(delegate)
+        if multiline {
+            let scroll=NSScrollView(),text=NSTextView(); scroll.drawsBackground=false; scroll.hasVerticalScroller=true; scroll.scrollerStyle = .overlay; scroll.verticalScroller=CollaborationScroller()
+            text.frame = .init(x:0,y:0,width:280,height:84); text.autoresizingMask=[.width]
+            text.isHorizontallyResizable=false; text.isVerticallyResizable=true; text.minSize = .init(width:0,height:84); text.maxSize = .init(width:CGFloat.greatestFiniteMagnitude,height:CGFloat.greatestFiniteMagnitude)
+            text.string=value; FormEditorTypography.apply(to:text); text.delegate=delegate; text.isRichText=false; text.textContainer?.widthTracksTextView=true
+            text.textColor=Theme.dyn("text"); text.backgroundColor=Theme.dyn("inputBg"); text.setAccessibilityIdentifier(id); scroll.documentView=text
+            scroll.heightAnchor.constraint(equalToConstant:84).isActive=true; append(scroll)
+        } else {
+            let text=NSTextField(string:value); text.delegate=delegate; text.setAccessibilityIdentifier(id); append(formField(text))
+        }
+    }
+    private func popup(_ title:String,items:[String],index:Int,id:String,choose:@escaping (Int)->Void) {
+        caption(title); let popup=NSPopUpButton(); popup.addItems(withTitles:items); popup.selectItem(at:max(0,min(index,items.count-1)))
+        popup.target=self; popup.action=#selector(controlAction(_:)); popup.setAccessibilityIdentifier(id)
+        actions[ObjectIdentifier(popup)]={ [weak popup] in if let popup { choose(popup.indexOfSelectedItem) } }; append(formField(popup))
+    }
+    @objc private func controlAction(_ control:NSControl) { actions[ObjectIdentifier(control)]?() }
+    private func editWork(_ id:UUID,_ edit:@escaping (inout Graph.Work)throws->Void) { change { graph in if let i=graph.works.firstIndex(where:{ $0.id == id }) { try edit(&graph.works[i]) } } }
+    private func rebuildInspector(reset:Bool = false) {
+        let origin=reset ? CGPoint.zero : inspectorScroll.contentView.bounds.origin
+        clearInspector(); inspector.isHidden = selectedWork == nil && selectedMember == nil
+        if let id=selectedWork,let work=editor.graph.work(id) { inspectorTitle.stringValue=work.kind.localizedTitle+" · "+work.name; workFields(work) }
+        else if let id=selectedMember,let member=editor.graph.members.first(where:{ $0.id == id }) { inspectorTitle.stringValue=member.name; memberFields(member) }
+        else { inspector.isHidden=true }
+        if view.window != nil {
+            view.layoutSubtreeIfNeeded(); inspectorScroll.contentView.scroll(to:origin); inspectorScroll.reflectScrolledClipView(inspectorScroll.contentView)
+        }
+    }
+    private func workFields(_ work:Graph.Work) {
+        let id=work.id
+        field(L("工作名称"),value:work.name,id:"collaboration-work-name") { [weak self] value in self?.editWork(id) { $0.name=value } }
+        popup(L("处理方式"),items:Graph.WorkKind.allCases.map(\.localizedTitle),index:Graph.WorkKind.allCases.firstIndex(of:work.kind) ?? 0,id:"collaboration-work-kind") { [weak self] index in self?.editWork(id) { w in w.kind=Graph.WorkKind.allCases[index]; if w.kind != .review { for i in w.assignments.indices { w.assignments[i].duty = .participant } } } }
+        field(L("工作目标"),value:work.goal,id:"collaboration-work-goal",multiline:true) { [weak self] value in self?.editWork(id) { $0.goal=value } }
+        field(L("交付物"),value:work.deliverable,id:"collaboration-deliverable") { [weak self] value in self?.editWork(id) { $0.deliverable=value } }
+        field(L("验收条件"),value:work.acceptance,id:"collaboration-acceptance",multiline:true) { [weak self] value in self?.editWork(id) { $0.acceptance=value } }
+        for (title,key,value) in [(L("同时执行人数"),"limit",work.concurrency),(L("讨论轮数上限"),"rounds",work.roundLimit),(L("连续失败换人上限"),"retries",work.retryLimit)] {
+            field(title,value:String(value),id:"collaboration-work-"+key) { [weak self] value in self?.editWork(id) { work in guard let number=Int(value) else { throw CollaborationError.invalidGraph }; if key == "limit" { work.concurrency=number } else if key == "rounds" { work.roundLimit=number } else { work.retryLimit=number } } }
+        }
+        popup(L("结论规则"),items:Graph.Policy.allCases.map(\.localizedTitle),index:Graph.Policy.allCases.firstIndex(of:work.policy) ?? 0,id:"collaboration-policy") { [weak self] index in self?.editWork(id) { $0.policy=Graph.Policy.allCases[index] } }
+        let eligible=work.assignments.filter { $0.duty == .participant }.compactMap { assignment in editor.graph.members.first { $0.id == assignment.memberID } }
+        if work.kind == .discussion {
+            popup("Leader",items:[L("不指定")]+eligible.map(\.name),index:eligible.firstIndex(where:{ $0.id == work.leaderID }).map { $0+1 } ?? 0,id:"collaboration-leader") { [weak self] index in self?.editWork(id) { $0.leaderID=index == 0 ? nil : eligible[index-1].id } }
+        }
+        let targets=editor.graph.works
+        popup(L("未通过退回"),items:[L("交人工分派")]+targets.map(\.name),index:targets.firstIndex(where:{ $0.id == work.reworkTarget }).map { $0+1 } ?? 0,id:"collaboration-rework") { [weak self] index in self?.editWork(id) { $0.reworkTarget=index == 0 ? nil : targets[index-1].id } }
+        caption(L("参与成员"))
+        for assignment in work.assignments {
+            let name=editor.graph.members.first { $0.id == assignment.memberID }?.name ?? "?"
+            let label=NSTextField(labelWithString:name); label.hbText="text"; label.lineBreakMode = .byTruncatingTail; label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            let remove=button("×",id:"collaboration-unassign-"+assignment.memberID.uuidString) { [weak self] in self?.change { try $0.unassign(assignment.memberID,from:id) } }
+            let row=NSStackView(views:[label,NSView(),remove]); row.spacing=8
+            if work.kind == .review {
+                let duty=NSPopUpButton(); duty.addItems(withTitles:[L("检查"),L("按需")]); duty.selectItem(at:assignment.duty == .participant ? 0 : 1); duty.target=self; duty.action=#selector(controlAction(_:))
+                actions[ObjectIdentifier(duty)]={ [weak self,weak duty] in guard let duty else { return }; let value:Graph.Duty=duty.indexOfSelectedItem == 0 ? .participant : .onDemand; self?.change { try $0.assign(assignment.memberID,to:id,duty:value,from:id) } }; row.insertArrangedSubview(duty,at:1)
+            }
+            append(row)
+        }
+        let available=editor.graph.members.filter { member in !work.assignments.contains { $0.memberID == member.id } }
+        if !available.isEmpty { popup(L("添加参与成员"),items:[L("选择成员")]+available.map(\.name),index:0,id:"collaboration-assign") { [weak self] index in guard index>0 else { return }; self?.change { try $0.assign(available[index-1].id,to:id) } } }
+        promptFields(work)
+        append(button(L("删除工作"),id:"collaboration-delete-work") { [weak self] in self?.change { try $0.removeWork(id) }; self?.canvas.select(nil) })
+    }
+    private func promptFields(_ work:Graph.Work) {
+        guard !work.assignments.isEmpty else { return }
+        let chosen=work.assignments.first(where:{ $0.memberID == roleMember }) ?? work.assignments[0],memberID=chosen.memberID,id=work.id,key=id.uuidString+memberID.uuidString
+        let names=work.assignments.map { assignment in editor.graph.members.first { $0.id == assignment.memberID }?.name ?? "?" }
+        popup(L("岗位 Prompt · 成员"),items:names,index:work.assignments.firstIndex(where:{ $0.memberID == memberID }) ?? 0,id:"collaboration-prompt-member") { [weak self] index in self?.roleMember=work.assignments[index].memberID; self?.rebuildInspector() }
+        popup(L("岗位模板"),items:Graph.Role.allCases.map(\.localizedTitle),index:Graph.Role.allCases.firstIndex(of:chosen.role) ?? 0,id:"collaboration-prompt-role") { [weak self] index in
+            guard let self else { return }; self.roleDrafts[key,default:[:]][chosen.role]=chosen.prompt
+            let role=Graph.Role.allCases[index],prompt=self.roleDrafts[key]?[role] ?? role.defaultPrompt
+            self.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i].role=role; work.assignments[i].prompt=prompt } }
+        }
+        field(L("岗位职责"),value:chosen.prompt,id:"collaboration-role-prompt",multiline:true) { [weak self] prompt in self?.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i].prompt=prompt } } }
+        append(button(L("恢复默认 Prompt"),id:"collaboration-reset-prompt") { [weak self] in self?.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i].prompt=work.assignments[i].role.defaultPrompt } } })
+        append(button(L("预览任务说明"),id:"collaboration-task-preview") { [weak self] in
+            guard let self,let window=self.view.window as? MainWindow else { return }
+            let modal=HModal(title:L("任务说明"),icon:"clipboard",width:520)
+            modal.addBody(vWrappedLabel([self.editor.graph.goal,work.goal,chosen.prompt,work.deliverable,work.acceptance].filter { !$0.isEmpty }.joined(separator:"\n\n"),font:.systemFont(ofSize:13),token:"text"))
+            modal.addFootBtn(L("关闭"),accept:false); modal.present(kind:"collaboration-preview",in:window) { _ in }
+        })
+    }
+    private func memberFields(_ member:Graph.Member) {
+        let id=member.id
+        append(button(L("继续新建"),id:"collaboration-continue-new") { [weak self] in self?.addMember() })
+        field(L("成员名称"),value:member.name,id:"collaboration-member-name") { [weak self] value in
+            guard let self else { return }
+            var name=value
+            if let binding=member.binding,let tab=self.boundTab(binding),let leaf=self.boundLeaf(binding) {
+                if tab.ws.isWorkspace { _=leaf.rename(value); name=leaf.title }
+                else { _=tab.rename(value); name=tab.title }
+            }
+            self.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].name=name } }
+        }
+        popup(L("运行工具"),items:Graph.Tool.allCases.map(\.rawValue),index:Graph.Tool.allCases.firstIndex(of:member.tool) ?? 0,id:"collaboration-member-tool") { [weak self] index in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].tool=Graph.Tool.allCases[index] } } }
+        let choices=sessionChoices()
+        popup(L("从已有 Tab 加入"),items:[L("尚未绑定")]+choices.map { $0.1 },index:choices.firstIndex(where:{ $0.0 == member.binding }).map { $0+1 } ?? 0,id:"collaboration-member-binding") { [weak self] index in
+            guard let self else { return }; let binding=index == 0 ? nil : choices[index-1].0
+            let name=binding.flatMap(self.boundName)
+            self.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].binding=binding; if let name { graph.members[i].name=name } } }
+        }
+        field(L("工作目录（下次启动生效）"),value:member.launch.directory,id:"collaboration-member-directory") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.directory=value } } }
+        field(L("自定义模型 ID（留空沿用 CLI）"),value:member.launch.modelID,id:"collaboration-member-model") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.modelID=value } } }
+        caption(member.binding == nil ? L("计划成员 · 尚未绑定终端") : L("复用原终端进程；配置修改下次启动生效"))
+        caption(L("对讲机 · 待初始化"))
+        for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
+            append(button(work.name,id:"collaboration-member-work-"+work.id.uuidString) { [weak self] in self?.canvas.select(work.id) })
+        }
+        append(button(L("移出成员池（保留终端）"),id:"collaboration-remove-member") { [weak self] in self?.change { try $0.removeMember(id) }; self?.canvas.select(nil) })
+    }
+    private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
+        boundTab(binding)?.ws.pages[binding.paneID]
+    }
+    private func boundTab(_ binding:Graph.Binding) -> WsTab? {
+        (NSApp.delegate as? App)?.mainWindows.flatMap(\.tabs).compactMap { $0 as? WsTab }.first { $0.id == binding.tabID }
+    }
+    private func boundName(_ binding:Graph.Binding) -> String? {
+        guard let tab=boundTab(binding),let leaf=boundLeaf(binding) else { return nil }
+        return tab.ws.isWorkspace ? leaf.title : tab.title
+    }
+    private func sessionChoices() -> [(Graph.Binding,String)] {
+        ((NSApp.delegate as? App)?.mainWindows ?? []).flatMap(\.tabs).compactMap { $0 as? WsTab }.flatMap { tab in
+            tab.ws.leavesList.compactMap { leaf -> (Graph.Binding,String)? in
+                guard leaf.session?.alive == true,leaf is SSHTab || type(of:leaf) == TermTab.self else { return nil }
+                let host=(leaf as? SSHTab)?.conn.hostId
+                return (.init(tabID:tab.id,paneID:leaf.wsLeafId,hostID:host),(tab.ws.isWorkspace ? leaf.title : tab.title)+" · "+((leaf as? SSHTab)?.conn.shareHost ?? "Local"))
+            }
+        }
+    }
+    private func syncMemberNames() {
+        let updates=editor.graph.members.compactMap { member -> (UUID,String)? in
+            guard let binding=member.binding,let name=boundName(binding),name != member.name else { return nil }; return (member.id,name)
+        }
+        guard !updates.isEmpty else { return }
+        change { graph in for (id,name) in updates { if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].name=name } } }
+    }
+    private func addMember() {
+        let member=Graph.Member(name:L("新成员")); change { $0.members.append(member) }
+        if editor.graph.members.contains(where:{ $0.id == member.id }) { showMember(member.id) }
+    }
+    private func showLibrary() {
+        let menu=NSMenu(); menu.addItem(withTitle:L("新建成员"),action:#selector(libraryNew),keyEquivalent:"").target=self
+        for member in editor.graph.members { let item=NSMenuItem(title:member.name,action:#selector(librarySelect(_:)),keyEquivalent:""); item.target=self; item.representedObject=member.id; menu.addItem(item) }
+        menu.popUp(positioning:nil,at:.init(x:14,y:40),in:view)
+    }
+    @objc private func libraryNew() { addMember() }
+    @objc private func librarySelect(_ item:NSMenuItem) { if let id=item.representedObject as? UUID { showMember(id) } }
+    private func addWork(after:Bool = false,parallel:Bool = false) {
+        let selected=canvas.selectedWork,point=canvas.viewport.world(.init(x:canvas.bounds.midX,y:canvas.bounds.midY))
+        let work=Graph.Work(name:L("新工作"),position:.init(x:point.x-140,y:point.y-90))
+        change { graph in
+            graph.works.append(work)
+            if let selected,after { try graph.connect(.init(from:selected,to:work.id)) }
+            if let selected,parallel { for id in graph.upstream(selected) { try graph.connect(.init(from:id,to:work.id)) } }
+        }
+        if editor.graph.work(work.id) != nil { canvas.select(work.id) }
+    }
+}

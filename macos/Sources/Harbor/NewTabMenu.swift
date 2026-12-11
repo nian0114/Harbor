@@ -12,6 +12,7 @@ final class NewTabMenu: NSObject {
         menu.autoenablesItems = false
         add(L("本地终端"), id: "new-tab-local", action: #selector(local))
         add(L("新建工作区…"), id: "new-tab-workspace", action: #selector(workspace))
+        add(L("Agent 协作…"),id:"new-tab-collaboration",action:#selector(collaboration))
         menu.addItem(.separator())
         let store = HostStore(); store.reload()
         let hosts = store.hosts.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
@@ -50,6 +51,7 @@ final class NewTabMenu: NSObject {
     }
     func present(relativeTo button: NSView) { menu.popUp(positioning: nil, at: .zero, in: button) }
     @objc private func local() { window?.newLocalTab() }
+    @objc private func collaboration() { DispatchQueue.main.async { [weak window] in window?.newCollaboration() } }
     @objc private func serial() {
         DispatchQueue.main.async { [weak window] in window?.showSerialForm() }
     }

@@ -416,6 +416,9 @@ final class TabStrip: NSView {
             VMenuEntry(title, red:red, icon:icon, shortcut:shortcut, badge:badge, validate:valid, fire:action)
         }
         var result: [VMenuEntry] = []
+        if let ws=tab as? WsTab,ws.collaboration != nil {
+            result += [entry(L("协作画布"),"grid") { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); ws.collaboration?.showDesign() },.separator]
+        }
         let single = (tab as? WsTab).flatMap { !$0.ws.isWorkspace && $0.ws.focusedLeaf?.session != nil ? $0 : nil }
         if single != nil {
             result += [entry(L("复制标签页"),"copy") { [weak self,weak tab] in

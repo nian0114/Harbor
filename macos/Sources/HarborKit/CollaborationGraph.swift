@@ -45,6 +45,8 @@ public struct CollaborationGraph: Codable, Equatable {
         public init(id:UUID = UUID(),name:String,kind:WorkKind = .execution,position:Point = .init()) {
             self.id=id; self.name=name; self.kind=kind; self.position=position
         }
+        public var designWidth:Double { kind == .discussion ? 320 : 280 }
+        public var designHeight:Double { kind == .discussion ? 350 : kind == .review ? 210 : 180 }
     }
     public struct Edge: Codable, Equatable, Hashable {
         public var from:UUID,to:UUID
@@ -170,11 +172,14 @@ public struct CollaborationGraph: Codable, Equatable {
     public mutating func arrange() throws {
         let order = try topologicalOrder()
         try transaction { graph in
-            var levels:[UUID:Int] = [:],rows:[Int:Int] = [:]
+            var levels:[UUID:Int] = [:],offsets:[Int:Double] = [:]
             for id in order {
                 let level = (graph.upstream(id).compactMap { levels[$0] }.max().map { $0+1 }) ?? 0
-                let row = rows[level,default:0]; levels[id] = level; rows[level] = row+1
-                if let i = graph.works.firstIndex(where:{ $0.id == id }) { graph.works[i].position = .init(x:Double(level)*340,y:Double(row)*260) }
+                let y=offsets[level,default:0]; levels[id] = level
+                if let i = graph.works.firstIndex(where:{ $0.id == id }) {
+                    graph.works[i].position = .init(x:Double(level)*340,y:y)
+                    offsets[level]=y+graph.works[i].designHeight+28
+                }
             }
         }
     }
@@ -251,13 +256,14 @@ public struct AgentLaunchConfiguration: Codable, Equatable {
 extension CollaborationGraph {
     /// Preset members are unbound plans, never simulated running processes.
     /// The host supplies localized role labels and editable template bodies.
-    public static func preset(_ scenario:Scenario,id:UUID = UUID(),label:(Role)->String = { $0.rawValue },prompt:(Role)->String = { _ in "" }) throws -> Self {
+    public static func preset(_ scenario:Scenario,id:UUID = UUID(),label:(Role)->String = { $0.rawValue },prompt:(Role)->String = { _ in "" },goal:(Role)->String = { _ in "" }) throws -> Self {
         var graph = Self(id:id,scenario:scenario)
         func person(_ role:Role,_ suffix:String = "",_ tool:Tool = .codex) -> UUID {
             let member = Member(name:label(role)+suffix,tool:tool); graph.members.append(member); return member.id
         }
         func task(_ role:Role,_ kind:WorkKind = .execution,_ people:[UUID],_ suffix:String = "") -> UUID {
             var work = Work(name:label(role)+suffix,kind:kind)
+            work.goal=goal(role)
             work.assignments = people.map { Assignment(memberID:$0,role:role,prompt:prompt(role)) }
             graph.works.append(work); return work.id
         }

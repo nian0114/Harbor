@@ -539,6 +539,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private let ttLabel = NSTextField(labelWithString: "")
     private let rightStack = NSStackView()
     private var bcastBtn: WorkspaceStatusButton!
+    private var collaborationBtn:WorkspaceStatusButton!
     private var focusBtn: TBtn!
     private var shareBtn: TBtn!
     private var watchBtn: TBtn!
@@ -634,6 +635,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         watchBtn = button(L("监控 关"), "eye"); shareBtn = button(L("共享"), "broadcast")
         searchBtn = button("", "search"); reconnBtn = button(L("重连"), "refresh")
         bcastBtn = WorkspaceStatusButton(L("键盘广播：关"),icon:"broadcast",kind:.broadcast,target:self,action:#selector(toggleBroadcast))
+        collaborationBtn=WorkspaceStatusButton(L("协作画布"),icon:"grid",kind:.mini,target:self,action:#selector(openCollaboration))
+        collaborationBtn.setAccessibilityIdentifier("workspace-collaboration")
         assistBtn = button(L("助手栏"), "panel"); focusBtn = button(L("专注"), "focus")
         statusView.wantsLayer = true; statusSep.wantsLayer = true
         statusView.setAccessibilityIdentifier("terminal-status")
@@ -662,6 +665,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         ])
         leftStack.addArrangedSubview(bcastBtn); leftStack.addArrangedSubview(workspaceStatusSeparator)
         leftStack.addArrangedSubview(presetStack)
+        leftStack.addArrangedSubview(collaborationBtn)
         [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         view.addSubview(bodyHost); view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
@@ -689,10 +693,13 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// term-status 内容（焦点叶状态/监控/共享 + scrollback 设置）。
     @objc private func statusSplitRight() { _ = splitFocused(horizontal:true) }
     @objc private func statusSplitDown() { _ = splitFocused(horizontal:false) }
+    @objc private func openCollaboration() { (tab as? WsTab)?.collaboration?.showDesign() }
+    func collaborationChanged() { updateStatus() }
     private func updateStatus() {
         let workspace = isWorkspace
         bcastBtn?.isHidden = !workspace; presetStack.isHidden = !workspace
         workspaceStatusSeparator.isHidden = !workspace
+        collaborationBtn.isHidden = (tab as? WsTab)?.collaboration == nil
         leftStack.spacing = workspace ? 10 : 14
         // Workspace status prioritizes its own controls over single-session metadata.
         for view in [stOk,stTerm,stEnc,stWatch,stShareGroup] { view.isHidden = workspace }
@@ -751,6 +758,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for l in [stTerm, stEnc, stWatch, stSb] { l.textColor = t.muted.color }
         presetStack.arrangedSubviews.compactMap { $0 as? WorkspaceStatusButton }.forEach { $0.applyTheme(t) }
         bcastBtn.applyTheme(t)
+        collaborationBtn.applyTheme(t)
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
                   assistBtn, focusBtn] { b?.applyTheme(t) }
         for (id, h) in heads {
