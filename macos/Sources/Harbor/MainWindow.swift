@@ -295,11 +295,15 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         TabSurfacePresentation.show(card,previous:contentCard,in:content,retaining:tabs.map(\.view))
         contentCard = card
         refreshRemoteImmersion()
-        if !suspendsRestoredActivation { SessionRestoration.activateReopened(tabs[i]) }
+        if !suspendsRestoredActivation {
+            let selected = tabs[i]
+            SessionRestoration.activateReopened(selected)
+            (selected as? DesktopTab)?.activateRestoredPresentationIfReady()
+        }
         restoreFocusToTab()
         tabFocus = tabFocus.filter { key, _ in tabs.contains { $0.id == key } }
         // 切到该 tab → 清 watch 角标（对齐 linux refresh_active 清 dot）
-        if let w = tabs[i] as? WsTab {
+        if tabs.indices.contains(selTab),let w = tabs[selTab] as? WsTab {
             for l in w.ws.leavesList where l.watchBadge != nil {
                 l.watchBadge = nil
                 l.onChange?()
