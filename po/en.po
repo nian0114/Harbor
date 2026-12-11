@@ -9169,3 +9169,15 @@ msgstr "Embedded tab"
 
 msgid "独立全屏"
 msgstr "Separate full screen"
+
+msgid "独立窗口"
+msgstr "Separate window"
+
+msgid "收回"
+msgstr "Return to tab"
+
+msgid "移至独立窗口"
+msgstr "Move to a separate window"
+
+msgid "收回原 Tab"
+msgstr "Return to original tab"

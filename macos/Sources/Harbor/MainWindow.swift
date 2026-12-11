@@ -19,6 +19,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private var selectionRevision: UInt64 = 0
     var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1 } } }
     private var contentCard: NSView?
+    private var windowChrome: WindowChromeBar?
+    var permitsRemoteImmersion = false { didSet { refreshRemoteImmersion() } }
+    private(set) var isRemoteImmersed = false
+    private weak var immersedDesktop: DesktopTab?
     private var tabFocus: [UUID: FocusBookmark] = [:]
     var maxRunloopStall: TimeInterval = 0
     private var stallTimer: Timer?
@@ -52,6 +56,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         // titlebar row: adaptive strip + notification bell (prototype 52px)
         let side = TitlebarIconButton()
         let bar = WindowChromeBar(strip: strip,sidebar: side,bell: bell)
+        windowChrome = bar
         bar.frame.origin.y = 818
         contentView?.addSubview(bar)
         bar.autoresizingMask = [.width,.minYMargin]
@@ -193,6 +198,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         guard target !== self,attachedSheet == nil,target.attachedSheet == nil,
               tabs.contains(where: { $0 === tab }),tab.closable else { return false }
         guard let plan = TabWindowTransfer.prepare(tab,source:tabs,selected:selTab,destination:target.tabs,at:insertion) else { return false }
+        (tab as? DesktopTab)?.prepareWindowTransfer(from:self,to:target,index:tabs.firstIndex { $0 === tab } ?? 2)
         tab.dismissOverlays()
         let active = tabs.indices.contains(selTab) ? tabs[selTab] : nil
         let targetActive = target.tabs.indices.contains(target.selTab) ? target.tabs[target.selTab] : nil
@@ -283,6 +289,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         updateTerminalTransparency()
         TabSurfacePresentation.show(card,previous:contentCard,in:content,retaining:tabs.map(\.view))
         contentCard = card
+        refreshRemoteImmersion()
         restoreFocusToTab()
         tabFocus = tabFocus.filter { key, _ in tabs.contains { $0.id == key } }
         // 切到该 tab → 清 watch 角标（对齐 linux refresh_active 清 dot）
@@ -911,9 +918,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
               let mini = standardWindowButton(.miniaturizeButton),
               let zoom = standardWindowButton(.zoomButton),
               let tv = close.superview else { return }
+        let middle: CGFloat = isRemoteImmersed ? 20.5 : 26
         let y = tv.isFlipped
-            ? 26 - close.frame.height / 2
-            : tv.bounds.height - 26 - close.frame.height / 2
+            ? middle - close.frame.height / 2
+            : tv.bounds.height - middle - close.frame.height / 2
         for (i, btn) in [close, mini, zoom].enumerated() {
             btn.setFrameOrigin(NSPoint(x: 13 + CGFloat(i) * 20, y: y))
         }
@@ -923,8 +931,24 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         alignTrafficLights()
     }
     func windowDidResize(_ n: Notification) {
+        refreshRemoteImmersion()
         alignTrafficLights()
         if let notifPanel { positionNotifs(notifPanel) }
+    }
+    private func refreshRemoteImmersion() {
+        guard let windowChrome,let body = contentView else { return }
+        let sessions = tabs.filter { $0.closable }
+        let desktop = permitsRemoteImmersion && sessions.count == 1 && tabs.indices.contains(selTab)
+            && tabs[selTab] === sessions.first ? sessions.first as? DesktopTab : nil
+        if immersedDesktop !== desktop {
+            immersedDesktop?.setWindowImmersed(false)
+            immersedDesktop = desktop; desktop?.setWindowImmersed(true)
+        }
+        isRemoteImmersed = desktop != nil
+        windowChrome.isHidden = isRemoteImmersed
+        let frame = NSRect(x:0,y:0,width:body.bounds.width,height:max(0,body.bounds.height-(isRemoteImmersed ? 0 : 52)))
+        if content.frame != frame { content.frame = frame }
+        alignTrafficLights()
     }
     func windowDidExitFullScreen(_ n: Notification) { alignTrafficLights() }
     func windowDidResignKey(_ n:Notification) {

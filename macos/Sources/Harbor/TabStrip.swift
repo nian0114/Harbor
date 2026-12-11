@@ -432,6 +432,13 @@ final class TabStrip: NSView {
         if let ssh=single?.ws.focusedLeaf as? SSHTab,ssh.conn.persistentEnabled {
             result += [entry(L("持久会话…"),"term") { [weak ssh] in ssh?.openPersistentSession() },.separator]
         }
+        if let desktop = tab as? DesktopTab {
+            result += [entry(desktop.independentWindow ? L("收回原 Tab") : L("移至独立窗口"),"extWin") { [weak desktop] in
+                guard let desktop else { return }
+                if desktop.independentWindow { desktop.returnToEmbeddedWindow() }
+                else { desktop.moveToIndependentWindow() }
+            },.separator]
+        }
         result.append(entry(L("重命名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
         result.append(.separator)
         if let ws = single {
