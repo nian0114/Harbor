@@ -298,3 +298,5 @@ RDP画布接收严格外部file URLs，经实际RdSession排队文件offer；内
 文件拖入不改Mac剪贴板、不移动输入焦点；同一changeCount的旧文本不能因鼠标移动覆盖文件offer，新的本地复制（包括内容相同）或显式发送剪贴板可替换，远端文本回流不回弹。胶囊使用实际宽度测高的VWrappingLabel，300pt窄表面保留完整两行说明和取消按钮；六主题截图已检查亮色/午夜暗色。
 
 16项本机桌面控件/SFTP/文件胶囊/恢复门禁回归，以及Windows真实帧、指纹拒绝和文件offer→取消三项联验已通过；UI状态/身份测试明确使用建模回执，真实offer与取消走实际Windows会话及生产Core。最新i18n为1908条Swift/1090条C。记录一次连续Windows重连时的连接建立失败（未进入文件发送），单独复测实际offer/取消通过；DEBUG rd状态增加无凭据的错误分类便于定位。日志：rdp-files-native-verified.log（含该次建立失败）、rdp-files-native-ui-final.log、rdp-files-windows-offer-final.log、rdp-files-native-i18n.log；截图rdp-files-captures/。此批仍未证明Explorer实际粘贴、远端落盘或反向文件传输。
+
+FR-25空文件完成状态修复：FileGroupDescriptorW已明确携带0字节大小，Windows消费者可直接创建空文件而不再请求FileContents。现在成功发送描述符后计入空文件，不再使全空文件或混合批次永久停留在等待；只代表0字节/元数据已提供，不冒充远端文件创建回执。新增“不请求任何SIZE/RANGE”的生产回归修前失败，修后发送专项160条检查及原文本剪贴板组通过。日志：rdp-empty-file-before.log、rdp-empty-file-after.log。

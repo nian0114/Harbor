@@ -127,6 +127,11 @@ int main(void)
     fd=open(first,O_WRONLY|O_TRUNC);CHECK(fd>=0);close(fd);
     CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_FAIL);
     CHECK(be.file_offer==NULL);CHECK_EQ_INT(stages(&rd,metadata_changed,NULL,NULL),HB_RD_FILE_FAILED);
+    const char *empty_only[]={empty};uint64_t empty_id=hb_rd_clipboard_files(&rd,empty_only,1);CHECK(empty_id>0);pump(&rd,&be);stages(&rd,empty_id,NULL,NULL);
+    /* A peer already knows this file has size zero from FileGroupDescriptorW.
+     * It need not issue redundant SIZE/RANGE requests to paste an empty file. */
+    CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
+    CHECK_EQ_INT(stages(&rd,empty_id,NULL,&done),HB_RD_FILE_SENT);CHECK_EQ_INT(done,0);
     file_reset_locked(&be);rdp_map_del(&context);free(captured.bytes);free(data);free(rd.in_q);free(be.clip_text);
     close(rd.ev_r);close(rd.ev_w);close(rd.cmd_r);close(rd.cmd_w);pthread_mutex_destroy(&rd.ev_mu);pthread_mutex_destroy(&rd.in_mu);pthread_mutex_destroy(&be.clip_mu);
     unlink(first);unlink(empty);unlink(second);CHECK_EQ_INT(rmdir(root),0);
