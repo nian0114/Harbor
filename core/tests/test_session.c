@@ -807,6 +807,17 @@ static void test_input_context(void)
     wait_prompt(s, 4000);
     CHECK(hb_session_input_state(s).state == HB_INPUT_UNKNOWN);
     hb_vt *vt = hb_session_vt(s);
+    const char *empty_prompt="\r\033[2Kfixture$ ";
+    hb_vt_feed(vt,empty_prompt,strlen(empty_prompt));
+    char *empty=hb_session_input_prefix(s);
+    CHECK(empty && !strcmp(empty,""));free(empty);
+    const char *bare_marker="\r\033[2Kfixture$";
+    hb_vt_feed(vt,bare_marker,strlen(bare_marker));
+    CHECK(hb_session_input_prefix(s)==NULL);
+    const char *secret_prompt="\r\033[2KPassword: ";
+    hb_vt_feed(vt,secret_prompt,strlen(secret_prompt));
+    CHECK(hb_session_input_prefix(s)==NULL);
+    hb_vt_feed(vt,empty_prompt,strlen(empty_prompt));
     const char *idle = "\033]133;A\007\033]133;B\007";
     const char *busy = "\033]133;C\007";
     hb_vt_feed(vt, idle, strlen(idle));

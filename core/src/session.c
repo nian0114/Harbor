@@ -1620,6 +1620,21 @@ char *hb_session_input_prefix(hb_session *s)
             for (const char *p=line;*p;p++)
                 if ((*p=='$' || *p=='#' || *p=='%') && p[1]==' ') begin=p+2;
             if (begin) result=strdup(begin);
+            else {
+                /* get_text trims trailing blanks, including the separator in
+                 * an empty "$ "/"# "/"% " prompt. Confirm those actual cells
+                 * instead of treating a bare marker as an editable prompt. */
+                size_t length=strlen(line);
+                if (length && strchr("$#%",line[length-1])) {
+                    int probe=col-1; hb_cell cell;
+                    while (probe>=0 && hb_vt_get_cell(s->vt,row,probe,&cell) &&
+                           cell.width==1 && !cell.chars[1] &&
+                           (!cell.chars[0] || cell.chars[0]==' ')) probe--;
+                    if (probe>=0 && probe<col-1 && hb_vt_get_cell(s->vt,row,probe,&cell) &&
+                        cell.width==1 && !cell.chars[1] && cell.chars[0]==(uint32_t)(unsigned char)line[length-1])
+                        result=strdup("");
+                }
+            }
         }
         free(line);
     }
