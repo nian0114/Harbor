@@ -11,7 +11,7 @@
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
-| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口及白名单复制引导已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
+| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP普通文件生产双向通道/原生胶囊及Mac按需文件URL/选目录接收已接入；默认Desktop、目录和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
 
@@ -433,3 +433,10 @@ RDP视图/Tab右键增加融合入口，VNC隐藏；路径/别名、参数、工
 Core窗口控制增加固定MINIMIZE/MAXIMIZE/RESTORE枚举，仅映射SC_MINIMIZE/SC_MAXIMIZE/SC_RESTORE，不暴露任意系统命令；延续enqueue/dispatch只读与实例代次复核。macOS原生miniaturize/zoom/deminiaturize与活动窗口视图菜单接入，依据当前style能力/状态启用并在点击时重新核验。只入队请求，不伪造窗口show/几何回执；最小化服务器常见的1×1尺寸不缩小本地恢复窗口，应用列表选择已最小化窗口会请求还原。旧菜单/旧窗口回调、只读及无对应style的对话框拒绝模式操作。
 
 718条Core检查、25项像素/窗口/桌面控件组合通过，最终状态再核验后7项窗口专项通过；i18n2047条Swift/1090条C通过。日志rail-window-modes-core.log、rail-window-modes-native-final.log、rail-window-modes-native-checked.log、rail-window-modes-i18n.log。仍未实现ServerLocalMoveSize与ServerMinMaxInfo跟踪边界，也未完成真实Windows最小化/最大化/还原或Dock行为验收。
+
+
+## FR-07 就绪失败的L3整桌降级
+
+仅HB_RD_RAIL_UNAVAILABLE的channel_unavailable、desktop_not_ready、window_callbacks_unavailable、desktop_not_monitored选择L3分支：事件消费返回后延迟执行一次，复核同一个RdSession、连接代次、请求、Tab存活与无正在编辑表单，旧/关闭/新配置不会被迟到回调切换。撤销RemoteApp请求并按普通RDP流程重连，待Tab激活且连接就绪后请求独立整桌窗口；不重复执行应用，不绕过证书/认证。降级原因保留在连接日志、会话详情与已连接工具栏。白名单拒绝在前台自动打开复制引导，后台保留入口，仍不执行任何Windows策略修改。
+
+启动拒绝、执行回执超时（结果未知）、认证/证书问题、通道中断及非法窗口订单不套用上述就绪降级策略。正在编辑时撤销自动切换，仍可手动退出；其它L3兼容分支继续实施。29项相关原生策略/像素/窗口/控件/转移组合通过，前台引导接线后10项降级/窗口专项通过，i18n2053条Swift/1090条C通过。日志rail-fallback-native.log、rail-fallback-final.log、rail-fallback-i18n.log。调度/代次取消为受控事件与可控队列回归，不替代Windows/xrdp实际降级、真实键盘或屏幕联验。

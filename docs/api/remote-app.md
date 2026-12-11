@@ -133,10 +133,19 @@ Clipboard/file-drop permissions reuse the owning desktop session's policy.
 
 The status panel distinguishes negotiation, ARC readiness, execute result and
 received window metadata. None is a presented-pixel or frame-rate receipt. For
-`not_in_allowlist`, the guide offers an explicit copy-only elevated PowerShell
-command and explains its machine-wide policy effect. There is no automatic
-registry write or SSH repair yet. Unsupported hosts can be returned to a full
-desktop explicitly; automatic L3 fallback is still pending. Complete native
+`not_in_allowlist`, a foreground tab opens the guide automatically (a background
+tab retains the guide action). It offers an explicit copy-only elevated
+PowerShell command and explains its machine-wide policy effect. There is no
+automatic registry write or SSH repair yet. `UNAVAILABLE` with missing channel,
+ARC readiness, window callbacks or monitored desktop schedules one full-desktop
+fallback after event draining. The same session, attempt and request must still
+be current; closing/editing/replacing the attempt cancels it. The fallback
+requests an independent desktop window and retains the reason in connection
+progress, session detail and the connected toolbar. It does not relaunch the
+RemoteApp. Launch denial, uncertain execution results, authentication/certificate
+errors, channel loss and malformed orders keep their own error workflow rather
+than masquerading as unsupported-host readiness. Other L3 compatibility paths
+remain pending. Complete native
 shape hit-through, owned/modal-window behavior, local-move-size/min-max tracking bounds,
 multiple app launches on one connection, icons and Dock proxies remain pending.
 
