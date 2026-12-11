@@ -449,6 +449,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.mainMenu = main
     }
     private var activeDesktop: DesktopTab? {
+        if let window = NSApp.keyWindow as? RemoteAppWindow {
+            return mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab }.first { desktop in
+                desktop.remoteAppWindows?.entries.values.contains { $0.window === window } == true
+            }
+        }
         if let window = NSApp.keyWindow as? RemoteDesktopWindow {
             return mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab }.first { $0.popoutWindow === window }
         }
@@ -505,7 +510,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func moveRight() { commandWindow.wsMove(1) }
     @objc func moveUp() { commandWindow.wsMove(2) }
     @objc func moveDown() { commandWindow.wsMove(3) }
-    @objc func closeTab() { commandWindow.closeTab(commandWindow.selTab) }
+    @objc func closeTab() {
+        closeActiveTab(in:NSApp.keyWindow)
+    }
+    func closeActiveTab(in window: NSWindow?) {
+        if let window = window as? RemoteAppWindow { window.performClose(nil); return }
+        commandWindow.closeTab(commandWindow.selTab)
+    }
     @objc func copy(_ sender: Any?) { commandWindow.tabs[commandWindow.selTab].term?.copySelection() }
     @objc func paste(_ sender: Any?) { commandWindow.tabs[commandWindow.selTab].term?.paste() }
     @objc func selectAll() {

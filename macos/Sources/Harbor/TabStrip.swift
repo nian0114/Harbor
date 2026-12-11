@@ -441,6 +441,13 @@ final class TabStrip: NSView {
                 if desktop.independentWindow { desktop.returnToEmbeddedWindow() }
                 else { desktop.moveToIndependentWindow() }
             },.separator]
+            if desktop.supportsRemoteApp {
+                result.append(entry(desktop.remoteAppActive ? L("退出融合") : L("融合窗口模式…"),"extWin") { [weak desktop] in
+                    guard let desktop else { return }
+                    if desktop.remoteAppActive { desktop.exitRemoteApp() } else { desktop.configureRemoteApp() }
+                })
+                result.append(.separator)
+            }
         }
         result.append(entry(L("重命名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
         result.append(.separator)

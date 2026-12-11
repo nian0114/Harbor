@@ -1,8 +1,9 @@
 # RDP RemoteApp transport and window metadata
 
-This is the shared Core RAIL transport contract. Native seamless windows,
-launcher/Dock proxies, icon decoding, complete surface rendering and L1/L2/L3
-presentation switching are still subsequent implementation. Ordinary desktop
+This is the shared Core RAIL transport contract. macOS has native borderless
+legacy-GDI windows and an explicit launch form; launcher/Dock proxies, icon
+decoding, modern window surfaces and full L1/L2/L3 switching remain subsequent
+implementation. Ordinary desktop
 connections do not request RemoteApp or load its static channel.
 
 RemoteApp currently negotiates legacy GDI graphics and omits the `rdpgfx`
@@ -92,8 +93,42 @@ commands. Per-window canvases intersect shape, visibility-origin translation
 and framebuffer bounds, sample only those source regions, and map pointer input
 back to absolute physical pixels. Unknown/empty visibility stays transparent;
 sampling clamps to texel centers to avoid neighboring-window bleed on scaling.
-This foundation does not yet provide a window manager or a user launch entry.
 It must not be used for GFX window surfaces without a surface-to-window adapter.
+
+## macOS native presentation
+
+RDP tabs expose seamless mode in their view and context menus; VNC omits it.
+The launch form requires a program/published alias and accepts separate optional
+arguments and working directory. Validation preserves an invalid draft. An
+explicit launch establishes a new RDP connection through the existing
+certificate/authentication/tunnel flow. Requests live only in the tab's memory;
+desktop-default saving and session recovery do not persist/relaunch them.
+Automatic desktop reconnect/backoff is disabled in this mode: a manual retry
+can request another launch. Color-depth changes cannot implicitly relaunch an
+application. Exiting returns to an ordinary desktop connection, without sending
+close commands to all remote applications. These switches currently reconnect;
+they are not seamless transitions within one existing RDP connection.
+
+Each window is owned by one session manager and a remote ID/generation. Complete
+snapshots update the same borderless NSWindow; a new generation replaces it.
+Late delete events and captured callbacks cannot affect its replacement.
+Activation and local geometry changes queue Core controls; peer orders remain
+the receipts. Close requests, including Harbor's close-tab menu route while a
+RemoteApp window is key, wait for a peer deletion. Read-only mode releases held
+input before gating further controls. Peer show/hide and sibling Z order are
+applied without changing unrelated applications' window levels or stealing
+their keyboard focus. Channel/error/exit/tab teardown removes native windows
+and invalidates callbacks. A window list focuses an exact captured generation.
+Clipboard/file-drop permissions reuse the owning desktop session's policy.
+
+The status panel distinguishes negotiation, ARC readiness, execute result and
+received window metadata. None is a presented-pixel or frame-rate receipt. For
+`not_in_allowlist`, the guide offers an explicit copy-only elevated PowerShell
+command and explains its machine-wide policy effect. There is no automatic
+registry write or SSH repair yet. Unsupported hosts can be returned to a full
+desktop explicitly; automatic L3 fallback is still pending. Complete native
+shape hit-through, owned/modal-window behavior, local-move-size/min-max orders,
+multiple app launches on one connection, icons and Dock proxies remain pending.
 
 The production settings, channel binding/window callbacks, bounded metadata,
 startup/result lifecycle and input worker are tested with explicit FreeRDP peer
