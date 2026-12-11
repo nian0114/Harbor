@@ -66,7 +66,7 @@
 
 enum {
     RQ_REALPATH, RQ_LIST, RQ_STAT, RQ_MKDIR, RQ_RENAME, RQ_REMOVE,
-    RQ_CHMOD, RQ_UPLOAD, RQ_DOWNLOAD, RQ_DRAIN, RQ_CONTROL
+    RQ_CHMOD, RQ_UPLOAD, RQ_DOWNLOAD, RQ_DRAIN, RQ_CONTROL, RQ_READ
 };
 
 /* ctl 槽操作码：所有共享状态机的调用都经这里串行 */
@@ -75,7 +75,7 @@ enum {
     CTL_RENAME, CTL_PRENAME,     /* PRENAME = posix-rename@openssh.com */
     CTL_OPENDIR, CTL_CLOSE, CTL_READDIR,
     CTL_OPEN_R, CTL_OPEN_W,
-    CTL_REALPATH, CTL_READLINK, CTL_CREATE_PRIVATE, CTL_OPEN_EXISTING_W, CTL_FSTAT
+    CTL_REALPATH, CTL_READLINK, CTL_CREATE_PRIVATE, CTL_OPEN_EXISTING_W, CTL_FSTAT, CTL_READ_FILE
 };
 
 /* step 返回值 */
@@ -179,6 +179,8 @@ struct sfreq {
     unsigned      nskip_link;        /* 跳过的符号链接（递归传输不跟随） */
     xfr          *x;
     control_job  *control;
+    uint8_t      *read_data;
+    size_t        read_used;
     /* 终态暂存 */
     int64_t       z_dl;              /* 远端清理（关柄/shutdown）死线；
                                         超时不等 —— 停摆通道上的句柄由
@@ -514,6 +516,7 @@ void hb_sftp_result_free(hb_sftp_result *r)
     if (!r)
         return;
     free(r->message);
+    if (r->data) { sodium_memzero(r->data,r->data_len); free(r->data); }
     free(r->path);free(r->partial_path);
     entry_clear(r->entries, r->n);
     free(r);
@@ -606,6 +609,10 @@ static void emit_res(eng *e, sfreq *r, hb_sftp_rkind kind,
         res->message = msg ? strdup(msg) : NULL;
     }
     if (kind == HB_SFTP_R_DONE) {
+        if (st == HB_SFTP_OK) {
+            res->data = r->read_data; res->data_len = r->read_used;
+            r->read_data = NULL; r->read_used = 0;
+        }
         res->entries = r->ents;
         res->n = r->nents;
         r->ents = NULL;
@@ -813,6 +820,9 @@ static int ctl_pump(eng *e)
             return ctl_blk(e);
         rc = c->h ? 0 : -1;
         break;
+    case CTL_READ_FILE:
+        rc = (int)libssh2_sftp_read(c->h,c->nbuf,sizeof c->nbuf);
+        break;
     case CTL_FSTAT:
         rc=libssh2_sftp_fstat_ex(c->h,&c->att,0);break;
     case CTL_CREATE_PRIVATE:
@@ -930,6 +940,7 @@ static void req_free(sfreq *r)
     if (!r)
         return;
     free(r->a);
+    if (r->read_data) { sodium_memzero(r->read_data,r->read_used); free(r->read_data); }
     if(r->op==RQ_CONTROL&&r->b)sodium_memzero(r->b,strlen(r->b));
     free(r->b);
     free(r->dmsg);
@@ -1015,6 +1026,42 @@ static int step_stat(eng *e, sfreq *r)
     r->ents = en;
     r->nents = 1;
     return req_done(e, r, HB_SFTP_OK, NULL);
+}
+
+/* Bounded read shares the serial control slot, including EAGAIN retries, so
+ * cancel cannot swap an in-flight read buffer or strand its handle. */
+static int step_read(eng *e, sfreq *r)
+{
+    switch (r->st) {
+    case 0:
+        if (ctl_do(e,r,CTL_OPEN_R,r->a,NULL,0,NULL,NULL)==ST_BLK) return ST_BLK;
+        if (e->ctl.rc<0) return req_fail(e,r);
+        r->stk=calloc(1,sizeof *r->stk);
+        if (!r->stk) { /* Keep the opened handle reachable for zombie cleanup. */
+            CONN_DIE(e,11);
+            return req_done(e,r,HB_SFTP_ERR_OTHER,HB_TR("内存不足"));
+        }
+        r->stk->dh=e->ctl.h; r->st=1; return ST_WORK;
+    case 1:
+        if (ctl_do(e,r,CTL_FSTAT,NULL,NULL,0,r->stk->dh,NULL)==ST_BLK) return ST_BLK;
+        if (e->ctl.rc<0) return req_fail(e,r);
+        if (!(e->ctl.att.flags&LIBSSH2_SFTP_ATTR_PERMISSIONS) ||
+            !LIBSSH2_SFTP_S_ISREG(e->ctl.att.permissions) ||
+            ((e->ctl.att.flags&LIBSSH2_SFTP_ATTR_SIZE) && e->ctl.att.filesize>r->mode))
+            return req_done(e,r,HB_SFTP_ERR_OTHER,HB_TR("预览仅支持不超过 256 KiB 的普通文件"));
+        r->read_data=malloc(r->mode);
+        if (!r->read_data) return req_done(e,r,HB_SFTP_ERR_OTHER,HB_TR("内存不足"));
+        r->st=2; return ST_WORK;
+    case 2:
+        if (ctl_do(e,r,CTL_READ_FILE,NULL,NULL,0,r->stk->dh,NULL)==ST_BLK) return ST_BLK;
+        if (e->ctl.rc<0) return req_fail(e,r);
+        if (!e->ctl.rc) return req_done(e,r,HB_SFTP_OK,NULL);
+        if ((size_t)e->ctl.rc>r->mode-r->read_used)
+            return req_done(e,r,HB_SFTP_ERR_OTHER,HB_TR("预览仅支持不超过 256 KiB 的普通文件"));
+        memcpy(r->read_data+r->read_used,e->ctl.nbuf,(size_t)e->ctl.rc);
+        r->read_used+=(size_t)e->ctl.rc; return ST_WORK;
+    }
+    return req_done(e,r,HB_SFTP_ERR_OTHER,NULL);
 }
 
 static int step_mkdir(eng *e, sfreq *r)
@@ -2358,6 +2405,7 @@ static int req_step(eng *e, sfreq *r)
     case RQ_REALPATH: return step_realpath(e, r);
     case RQ_LIST:     return step_list(e, r);
     case RQ_STAT:     return step_stat(e, r);
+    case RQ_READ:     return step_read(e, r);
     case RQ_MKDIR:    return step_mkdir(e, r);
     case RQ_CHMOD:    return step_chmod(e, r);
     case RQ_RENAME:   return step_rename(e, r);
@@ -2948,6 +2996,12 @@ uint32_t hb_sftp_realpath(hb_session *s, const char *path)
 uint32_t hb_sftp_list(hb_session *s, const char *dir)
 {
     return submit(s, RQ_LIST, dir, NULL, 0, false, 0);
+}
+
+uint32_t hb_sftp_read(hb_session *s,const char *path,uint32_t limit)
+{
+    if (!path || !path[0] || !limit || limit>256*1024) return 0;
+    return submit(s,RQ_READ,path,NULL,limit,false,0);
 }
 
 uint32_t hb_sftp_stat(hb_session *s, const char *path)

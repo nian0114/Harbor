@@ -134,6 +134,8 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     /// Esc 且 find 开着 → 先关 find（由 FindBar/Workspace 处理），
     /// 不传给 session（对齐 linux Esc-first）。
     var onFindClose: (() -> Void)?
+    var onCommandSubmit: ((String) -> Void)?
+    var onMarkdownPath: ((String) -> Void)?
     var openLink:(URL)->Bool = { NSWorkspace.shared.open($0) }
     private struct LinkPress {
         let vt:OpaquePointer,url:URL
@@ -329,7 +331,12 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     }
     override func mouseExited(with event:NSEvent) { toolTip=nil }
     private func linkHint(at point:NSPoint) -> String? {
-        hyperlink(at:point).map { L("按住 ⌘ 点击打开链接") + "\n" + $0.absoluteString }
+        hyperlink(at:point).map { url in
+            if url.scheme == "harbor-markdown",let path = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first?.value {
+                return L("按住 ⌘ 点击预览 Markdown") + "\n" + path
+            }
+            return L("按住 ⌘ 点击打开链接") + "\n" + url.absoluteString
+        }
     }
     override func scopedToolTipText(at point:NSPoint) -> String? {
         // Output can replace the hovered cell before AppKit's delayed query,
@@ -342,8 +349,24 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         let (row,col)=geom.cellAt(point)
         guard row >= 0,row < rows(),col >= 0,col < cols() else { return nil }
         hb_vt_lock(vt);defer { hb_vt_unlock(vt) }
-        guard let uri=hb_vt_hyperlink(vt,Int32(row-scrollOff),Int32(col)) else { return nil }
-        return TerminalLink.url(String(cString:uri))
+        if let uri=hb_vt_hyperlink(vt,Int32(row-scrollOff),Int32(col)) { return TerminalLink.url(String(cString:uri)) }
+        guard onMarkdownPath != nil else { return nil }
+        var words:[(start:Int,end:Int,text:String)] = [],start = 0,word = ""
+        for column in 0..<cols() {
+            var cell = hb_cell()
+            guard hb_vt_get_cell(vt,Int32(row-scrollOff),Int32(column),&cell),cell.width > 0 else { continue }
+            let text = [cell.chars.0,cell.chars.1,cell.chars.2,cell.chars.3,cell.chars.4,cell.chars.5].filter { $0 != 0 }.compactMap(UnicodeScalar.init).map(String.init).joined()
+            if text.isEmpty || text.allSatisfy(\.isWhitespace) {
+                if !word.isEmpty { words.append((start,column,word)); word = "" }
+            } else { if word.isEmpty { start = column }; word += text }
+        }
+        if !word.isEmpty { words.append((start,cols(),word)) }
+        guard let hit = words.first(where:{ $0.start <= col && col < $0.end }) else { return nil }
+        let path = hit.text.trimmingCharacters(in:CharacterSet(charactersIn:"\"'`()[]{}:,;"))
+        guard MarkdownDocument.isMarkdownPath(path) else { return nil }
+        var components = URLComponents(); components.scheme = "harbor-markdown"; components.host = "preview"
+        components.queryItems = [.init(name:"path",value:path)]
+        return components.url
     }
     deinit { if let completionObserver { NotificationCenter.default.removeObserver(completionObserver) };blinkTimer?.invalidate(); displayClock?.stop(); accessibilityTimer?.invalidate(); bellTimer?.invalidate()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -1367,6 +1390,10 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
             guard let press,let window,press.window === window,e.window === window,
                   e.modifierFlags.contains(.command),vt == press.vt,
                   hyperlink(at:convert(e.locationInWindow,from:nil)) == press.url else { return }
+            if let onMarkdownPath {
+                if press.url.scheme == "harbor-markdown",let path = URLComponents(url:press.url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{ $0.name == "path" })?.value { onMarkdownPath(path); return }
+                if press.url.isFileURL,MarkdownDocument.isMarkdownPath(press.url.path) { onMarkdownPath(press.url.path); return }
+            }
             if !openLink(press.url) { OperationFeedback.info(L("无法打开链接"),in:self,kind:.err) }
             return
         }
@@ -1552,6 +1579,9 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
             return
         }
         guard let s = session, s.alive else { return }
+        if k == Int32(HB_KEY_ENTER.rawValue),mods == 0,let prefix = hb_session_input_prefix(s.sess) {
+            onCommandSubmit?(String(cString:prefix)); free(prefix)
+        }
         hb_session_key(s.sess, hb_key(rawValue: UInt32(k)), mods)
     }
     private func sendCtrlByte(_ letter: UInt8) {

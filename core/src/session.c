@@ -847,7 +847,13 @@ static void sess_vt_event(const hb_vt_event *ev, void *ud)
             }
         }
         pthread_mutex_unlock(&s->mu);
-        hb__session_emit(s, HB_SESS_EV_OSC133, ev->mark, ev->code, NULL, NULL);
+        /* Preserve the marker position before later bytes in this same read
+         * move the cursor. Readers can extract a bounded command region from
+         * the existing VT without intercepting or rewriting stdout. */
+        char position[96];
+        snprintf(position, sizeof position, "%llu:%d:%d",
+                 (unsigned long long)ev->pushed, ev->row, ev->col);
+        hb__session_emit(s, HB_SESS_EV_OSC133, ev->mark, ev->code, position, NULL);
         break;
     case HB_VT_EV_NOTIFY:
         pthread_mutex_lock(&s->mu);

@@ -1337,6 +1337,40 @@ static void test_links(void)
     sdrv_free(&d);
 }
 
+static void test_bounded_read(void)
+{
+    sdrv d; sdrv_init(&d);
+    hb_ssh_opts o=base_opts(); hb_session *s=sftp_conn(&d,&o);
+    CHECK(s!=NULL); if(!s)return;
+    char path[PATH_MAX]; joinp(path,sizeof path,RD,"read-preview.md");
+    const char document[]="# Preview\n\n```sh\nprintf 'unchanged'\n```\n";
+    int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0600);
+    CHECK(fd>=0); if(fd>=0){CHECK(write(fd,document,sizeof document-1)==sizeof document-1);close(fd);}
+    uint32_t request=hb_sftp_read(s,path,sizeof document-1);
+    hb_sftp_result *result=wait_done(s,&d,request,10000);
+    CHECK(result&&result->status==HB_SFTP_OK);
+    if(result){CHECK_EQ_INT(result->data_len,sizeof document-1);CHECK(result->data&&memcmp(result->data,document,sizeof document-1)==0);}
+    request=hb_sftp_read(s,path,sizeof document-2);
+    result=wait_done(s,&d,request,10000);
+    CHECK(result&&result->status!=HB_SFTP_OK);
+    if(result){CHECK(result->data==NULL);CHECK(result->data_len==0);}
+    request=hb_sftp_read(s,RD,256*1024);
+    result=wait_done(s,&d,request,10000);CHECK(result&&result->status!=HB_SFTP_OK);
+    CHECK_EQ_INT(hb_sftp_read(s,path,0),0);CHECK_EQ_INT(hb_sftp_read(s,path,256*1024+1),0);
+    CHECK(wfile(path,256*1024,0600,71)==0);
+    request=hb_sftp_read(s,path,256*1024);
+    result=wait_done(s,&d,request,10000);CHECK(result&&result->status==HB_SFTP_OK&&result->data_len==256*1024);
+    CHECK(wfile(path,256*1024+1,0600,72)==0);
+    request=hb_sftp_read(s,path,256*1024);
+    result=wait_done(s,&d,request,10000);CHECK(result&&result->status!=HB_SFTP_OK&&result->data==NULL);
+    CHECK(wfile(path,0,0600,0)==0);
+    request=hb_sftp_read(s,path,100);
+    result=wait_done(s,&d,request,10000);CHECK(result&&result->status==HB_SFTP_OK&&result->data_len==0);
+    /* Reader cleanup must leave the metadata channel usable. */
+    request=hb_sftp_list(s,RD);result=wait_done(s,&d,request,10000);CHECK(result&&result->status==HB_SFTP_OK);
+    hb_session_free(s);sdrv_free(&d);
+}
+
 int main(int argc, char **argv)
 {
     const char *only = argc > 1 ? argv[1] : NULL;
@@ -1354,6 +1388,7 @@ int main(int argc, char **argv)
     mkdir(LD, 0755);
 
 #define RUN(t) do { if (!only || !strcmp(only, #t)) t(); } while (0)
+    RUN(test_bounded_read);
     RUN(test_safenames);
     RUN(test_main_ops);
     RUN(test_atomicity);

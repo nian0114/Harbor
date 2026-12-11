@@ -86,6 +86,19 @@ class TermTab: NSObject {
         restoreGate?.removeFromSuperview(); restoreGate = nil; restoreButton = nil
         startSession(); notifyMetadataChanged(); return true
     }
+    private(set) var markdownPreview: TerminalMarkdownPreview?
+    var markdown: TerminalMarkdownPreview {
+        if let markdownPreview { return markdownPreview }
+        let preview = TerminalMarkdownPreview(leaf:self); markdownPreview = preview; return preview
+    }
+    func wireMarkdown() {
+        term?.onCommandSubmit = { [weak self] command in self?.markdown.submitted(command) }
+        term?.onMarkdownPath = { [weak self] path in self?.markdown.openPath(path) }
+    }
+    func markdownEvent(_ event:hb_sess_event) {
+        if event.type == HB_SESS_EV_COMMAND || event.type == HB_SESS_EV_OSC133 { markdown.receive(event) }
+        else { markdownPreview?.receive(event) }
+    }
     var onChange: (() -> Void)?
     private var metadataUpdateDepth = 0
     private var metadataChanged = false
@@ -242,7 +255,7 @@ class TermTab: NSObject {
     }
     var wsDragTitle: String { wsBarTitle }
     /// 切走 tab 时收起页级浮层（hosts drawer 等）。
-    func dismissOverlays() {}
+    func dismissOverlays() { markdownPreview?.close(restoreFocus:false) }
     func dismissDrawer() -> Bool { false }
     /// snippet scope / watch 主机规则用的 host id；Local → nil。
     var wsHostId: String? { nil }
@@ -375,6 +388,7 @@ class TermTab: NSObject {
         let term = TerminalView()
         term.translatesAutoresizingMaskIntoConstraints = false
         t.view.addSubview(term)
+        t.term = term; t.wireMarkdown()
         NSLayoutConstraint.activate([
             term.leadingAnchor.constraint(equalTo: t.view.leadingAnchor),
             term.trailingAnchor.constraint(equalTo: t.view.trailingAnchor),
@@ -396,6 +410,7 @@ class TermTab: NSObject {
                         scrollback: sb, reuse: reuse,directory:initialWorkingDirectory)
         s.onEvent = { [weak self, weak term] ev in
             guard let self else { return }
+            self.markdownEvent(ev)
             switch ev.type {
             case HB_SESS_EV_OUTPUT: term?.poke()
             case HB_SESS_EV_TITLE:
@@ -475,6 +490,7 @@ class TermTab: NSObject {
     var wakeReconnectable: Bool { true }
     /// 终止会话并 join 线程（关 tab / 退出时）。
     func kill() {
+        markdownPreview?.invalidate()
         for o in shareObs { NotificationCenter.default.removeObserver(o) }
         shareObs = []
         session?.free_()
@@ -485,6 +501,7 @@ class TermTab: NSObject {
 /// term/session/title/statusDot 同步自焦点叶；running 为任一叶存活。
 final class WsTab: TermTab {
     override var stateDefaultAction: NSButton? { ws.focusedLeaf?.stateDefaultAction }
+    override func dismissOverlays() { ws.leavesList.forEach { $0.dismissOverlays() } }
     override func didMove(to window:MainWindow) { ws.leavesList.forEach { $0.didMove(to:window) } }
     override var sessionListState: SessionListState {
         let states = ws.leavesList.map(\.sessionListState)

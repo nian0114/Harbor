@@ -75,6 +75,8 @@ typedef struct hb_sftp_result {
     bool              verifying, partial_preserved;
     char             *partial_path; /* private checkpoint; free with result */
     bool              skipped;      /* SKIP 策略命中 */
+    uint8_t          *data;         /* bounded read; owned, no trailing NUL assumed */
+    size_t            data_len;
     bool              control_started, control_drained; /* exec accepted / remote EOF observed */
 } hb_sftp_result;
 
@@ -82,6 +84,11 @@ typedef struct hb_sftp_result {
  * 结果经 HB_SESS_EV_SFTP 事件回来（event.sftp，owned）。 */
 uint32_t hb_sftp_realpath(hb_session *s, const char *path);     /* "." → home */
 uint32_t hb_sftp_list(hb_session *s, const char *dir);          /* 排除 . 与 ..，不跟随链接 */
+/* Read one regular file into memory, never a local temporary file. limit is
+ * 1..256KiB. Files larger than the limit, directories and nonregular handles
+ * fail without returning a prefix; cancellation follows normal request cleanup.
+ * The source may change during a read: this is a bounded preview, not a snapshot. */
+uint32_t hb_sftp_read(hb_session *s, const char *path, uint32_t limit);
 uint32_t hb_sftp_stat(hb_session *s, const char *path);         /* lstat 语义 */
 uint32_t hb_sftp_mkdir(hb_session *s, const char *path, uint32_t mode);
 uint32_t hb_sftp_rename(hb_session *s, const char *from, const char *to,

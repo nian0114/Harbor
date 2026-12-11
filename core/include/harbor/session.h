@@ -22,7 +22,7 @@ typedef enum {
     HB_SESS_EV_OUTPUT,      /* 屏幕有变化（最多一条合并事件） */
     HB_SESS_EV_TITLE,
     HB_SESS_EV_BELL,
-    HB_SESS_EV_OSC133,
+    HB_SESS_EV_OSC133,      /* mark=A/B/C/D; text="total_pushed:row:col" at marker */
     HB_SESS_EV_NOTIFY,
     HB_SESS_EV_CLIPBOARD,
     HB_SESS_EV_CWD,

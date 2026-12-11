@@ -1,0 +1,167 @@
+import AppKit
+import CHarbor
+import HarborKit
+import HarborFrameTestSupport
+import XCTest
+@testable import Harbor
+
+final class MarkdownPreviewTests:AppControllerTestCase {
+    private var window:MainWindow!
+    private var leaf:TermTab!
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        window = MainWindow(startServices:false)
+        leaf = TermTab.local(rows:24,cols:80)
+        window.appendTransferredTab(WsTab(leaf:leaf)); window.makeKeyAndOrderFront(nil)
+        (window.tabs.last as? WsTab)?.ws.layoutNow(); leaf.startSession()
+    }
+    override func tearDownWithError() throws { window.close(); leaf = nil; window = nil; try super.tearDownWithError() }
+    private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    private func terminalText() throws -> String {
+        let vt = try XCTUnwrap(leaf.session?.vt)
+        let raw = try XCTUnwrap(hb_vt_get_text(vt,0,0,23,79,false)); defer { free(raw) }; return String(cString:raw)
+    }
+    func testPillAndDrawerDoNotMutateTerminalOrStealFocusAndRawCodeCopyAreExact() throws {
+        let source = "# Native preview\n\n- item\n\n| Left | Right |\n| --- | --- |\n| one | two |\n\n```swift\nlet x = 1\n  print(x)\n```\n"
+        window.makeFirstResponder(leaf.term)
+        let before = try terminalText()
+        leaf.markdown.offer(source)
+        XCTAssertNotNil(leaf.markdown.pill); XCTAssertTrue(window.firstResponder === leaf.term)
+        leaf.markdown.open(); window.content.layoutSubtreeIfNeeded()
+        let drawer = try XCTUnwrap(leaf.markdown.drawer)
+        XCTAssertLessThanOrEqual(drawer.frame.width,500.5)
+        XCTAssertEqual(drawer.frame.maxX,window.content.bounds.maxX,accuracy:0.5)
+        XCTAssertLessThanOrEqual(drawer.frame.maxY,window.content.bounds.height)
+        let table = try XCTUnwrap(descendants(drawer).compactMap { $0 as? NSGridView }.first)
+        XCTAssertEqual(table.numberOfRows,2); XCTAssertEqual(table.numberOfColumns,2)
+        let copy = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier() == "markdown-copy-code" } as? HBtn)
+        copy.onTap?()
+        XCTAssertEqual(NSPasteboard.general.string(forType:.string),"let x = 1\n  print(x)")
+        drawer.selectRaw(true)
+        let raw = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier() == "markdown-raw" } as? NSTextField)
+        XCTAssertEqual(raw.stringValue,source)
+        XCTAssertEqual(try terminalText(),before)
+        leaf.markdown.close(); XCTAssertNil(leaf.markdown.drawer)
+        XCTAssertTrue(window.firstResponder === leaf.term)
+        leaf.markdown.hidePill(); XCTAssertNil(leaf.markdown.pill)
+    }
+    func testPageSwitchDismissesPinnedDrawerAndClosingLeafCleansUpPill() throws {
+        leaf.markdown.offer("# A\n- one"); leaf.markdown.open()
+        let drawer = try XCTUnwrap(leaf.markdown.drawer); drawer.togglePin(); XCTAssertTrue(drawer.pinned)
+        window.select(0); XCTAssertNil(leaf.markdown.drawer)
+        window.select(window.tabs.count-1)
+        leaf.markdown.open(); XCTAssertNotNil(leaf.markdown.drawer)
+        window.closeTabNow(window.selTab)
+        XCTAssertNil(leaf.markdown.drawer); XCTAssertNil(leaf.markdown.pill)
+    }
+    func testRealPTYCommandCompletionOffersPreviewWhileFollowingLsDoesNot() throws {
+        let session = try XCTUnwrap(leaf.session),native = try XCTUnwrap(session.sess)
+        let offered = expectation(description:"real command completion")
+        let script = "printf '\\033]133;A\\007\\033]133;B\\007cat notes.md\\033]133;C\\007\\r\\n# Hello\\r\\n- item\\r\\n\\033]133;D;0\\007';\n"
+        hb_session_write(native,script,script.utf8.count)
+        let timer = Timer.scheduledTimer(withTimeInterval:0.02,repeats:true) { [weak self] timer in
+            if self?.leaf.markdown.pill != nil { timer.invalidate(); offered.fulfill() }
+        }
+        defer { timer.invalidate() }; wait(for:[offered],timeout:5)
+        XCTAssertTrue(leaf.markdown.document?.source.contains("# Hello") == true)
+        XCTAssertEqual(leaf.markdown.candidatePath,"notes.md")
+        let script2 = "printf '\\033]133;A\\007\\033]133;B\\007ls\\033]133;C\\007\\r\\none.md  two.md\\r\\n\\033]133;D;0\\007';\n"
+        hb_session_write(native,script2,script2.utf8.count)
+        let completed = expectation(description:"ordinary command completion")
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { completed.fulfill() }
+        wait(for:[completed],timeout:2)
+        XCTAssertNil(leaf.markdown.pill); XCTAssertNil(leaf.markdown.document)
+    }
+    func testExplicitLocalPathLoadsExactFileAndOversizedOrBinaryFilesFail() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let url = dir.appendingPathComponent("quoted ' note.md"),source = "# Exact file\n\n- Native UTF-8 ✓\n"
+        try source.write(to:url,atomically:true,encoding:.utf8)
+        let loaded = expectation(description:"file loaded")
+        MarkdownFileReader.local(url.path) { result in XCTAssertEqual(try? result.get(),source); loaded.fulfill() }
+        wait(for:[loaded],timeout:3)
+        leaf.markdown.openPath(url.path)
+        let shown = expectation(description:"drawer opened")
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.2) { shown.fulfill() }
+        wait(for:[shown],timeout:3)
+        XCTAssertEqual(leaf.markdown.drawer?.document.source,source)
+        try Data(repeating:0x61,count:MarkdownDocument.maximumBytes+1).write(to:url)
+        let rejected = expectation(description:"large file rejected")
+        MarkdownFileReader.local(url.path) { result in if case .success = result { XCTFail("Oversized content must not become a preview") }; rejected.fulfill() }
+        wait(for:[rejected],timeout:3)
+        try Data([0xff,0xfe,0]).write(to:url)
+        let binary = expectation(description:"binary file rejected")
+        MarkdownFileReader.local(url.path) { result in if case .success = result { XCTFail("Binary content must not become a preview") }; binary.fulfill() }
+        wait(for:[binary],timeout:3)
+    }
+    func testMarkdownPathHintsUsePrivateRoutingWithoutReplacingOSC8WebLinks() throws {
+        let term = try XCTUnwrap(leaf.term),vt = try XCTUnwrap(leaf.session?.vt)
+        hb_vt_hard_reset(vt)
+        let source = "/tmp/notes.md"
+        source.withCString { hb_vt_feed(vt,$0,source.utf8.count) }
+        let url = try XCTUnwrap(term.hyperlink(at:NSPoint(x:term.padX+3,y:term.padY+3)))
+        XCTAssertEqual(url.scheme,"harbor-markdown")
+        XCTAssertEqual(URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first?.value,source)
+        XCTAssertEqual(try terminalText().trimmingCharacters(in:.whitespacesAndNewlines),source)
+    }
+    func testRemoteFilePreviewUsesVerifiedSftpAndLoadsNoTemporaryFile() throws {
+        var status:Int32 = 0
+        guard let fixture = hb_test_sshd_start(&status) else {
+            if status == 77 { throw XCTSkip("Isolated sshd unavailable") }
+            return XCTFail("Could not start isolated sshd: \(status)")
+        }
+        defer { hb_test_sshd_stop(fixture) }
+        var options = hb_ssh_opts(); hb_test_sshd_options(fixture,&options)
+        let key = try XCTUnwrap(hb_obj_new("key")),host = try XCTUnwrap(hb_obj_new("host")),known = try XCTUnwrap(hb_obj_new("known"))
+        defer { hb_obj_free(key); hb_obj_free(host); hb_obj_free(known) }
+        hb_obj_set_str(key,"name","Preview integration"); hb_obj_set_str(key,"kind","ed25519")
+        XCTAssertEqual(hb_vault_create_key(Vault.shared.vault,key,options.target.privkey,nil),HB_OK)
+        let keyID = hb_obj_id(key).str
+        hb_obj_set_str(host,"name","Preview integration"); hb_obj_set_str(host,"proto","ssh")
+        hb_obj_set_str(host,"address",options.target.host); hb_obj_set_str(host,"user",options.target.user)
+        hb_obj_set_int(host,"port",Int64(options.target.port)); hb_obj_set_str(host,"auth","key"); hb_obj_set_str(host,"key_id",keyID)
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+        hb_obj_set_str(known,"line",options.known_lines?[0]); XCTAssertEqual(hb_vault_put(Vault.shared.vault,known),HB_OK)
+        let hostID = hb_obj_id(host).str,knownID = hb_obj_id(known).str
+        defer { Vault.shared.delete(hostID); Vault.shared.delete(keyID); Vault.shared.delete(knownID) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let path = root.appendingPathComponent("SSH ' path.md"),source = "# Remote file\n\n- SFTP over the verified endpoint\n"
+        try source.write(to:path,atomically:true,encoding:.utf8)
+        let ssh = SSHTab(hostId:hostID,quickTarget:nil,window:window,title:"Preview integration")
+        window.appendTransferredTab(WsTab(leaf:ssh)); (window.tabs.last as? WsTab)?.ws.layoutNow(); ssh.startSession()
+        func settle(_ condition:()->Bool) {
+            let deadline = Date(timeIntervalSinceNow:12)
+            while !condition(),Date()<deadline { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01)) }
+            XCTAssertTrue(condition())
+        }
+        settle { !ssh.conn.verifiedEndpointIdentity.isEmpty && ssh.session?.alive == true && ssh.onboarding == nil }
+        XCTAssertNil(window.attachedSheet)
+        let names = try FileManager.default.contentsOfDirectory(atPath:root.path)
+        ssh.markdown.openPath(path.path)
+        settle { ssh.markdown.drawer != nil }
+        XCTAssertEqual(ssh.markdown.drawer?.document.source,source)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:root.path),names)
+        XCTAssertTrue(ssh.session?.alive == true)
+        XCTAssertNil(window.attachedSheet)
+    }
+    func testUnpinnedOutsideClickClosesAndPinnedDrawerConsumesEscape() throws {
+        leaf.markdown.offer("# Reading\n- stays plain"); leaf.markdown.open()
+        func deliver(_ event:NSEvent) {
+            NSApp.postEvent(event,atStart:true)
+            if let next = NSApp.nextEvent(matching:.any,until:Date(timeIntervalSinceNow:0.1),inMode:.default,dequeue:true) { NSApp.sendEvent(next) }
+        }
+        let point = window.content.convert(NSPoint(x:25,y:100),to:nil)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with:.leftMouseDown,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1))
+        deliver(click)
+        XCTAssertNil(leaf.markdown.drawer)
+        leaf.markdown.open(); let drawer = try XCTUnwrap(leaf.markdown.drawer); drawer.togglePin()
+        deliver(click); XCTAssertTrue(leaf.markdown.drawer === drawer)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53))
+        deliver(escape); XCTAssertNil(leaf.markdown.drawer)
+        XCTAssertTrue(window.firstResponder === leaf.term)
+    }
+
+}

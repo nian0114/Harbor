@@ -424,6 +424,10 @@ static void ordered_collect(hb_sess_event *ev, ordered_events *got)
     } else if (ev->type == HB_SESS_EV_OSC133) {
         CHECK(got->marks < (int)strlen(marks));
         if (got->marks < (int)strlen(marks)) CHECK(ev->mark == marks[got->marks]);
+        unsigned long long pushed = 0;
+        int row = -1, col = -1;
+        CHECK(ev->text && sscanf(ev->text, "%llu:%d:%d", &pushed, &row, &col) == 3);
+        CHECK(row >= 0 && col >= 0);
         got->marks++;
     } else if (ev->type == HB_SESS_EV_WATCH) {
         CHECK(ev->watch != NULL);
