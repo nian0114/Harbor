@@ -319,11 +319,24 @@ final class RdCanvasView: ScopedToolTipView {
 
     /// 透传开关（页面设置）：⌘ 组合键发远端而非被本地菜单吃掉的部分；
     /// ⌘ 本身总是映射为 Super（linux passthrough）。
-    var passthrough = false
+    var passthrough = false {
+        willSet { if newValue != passthrough { releasePressedInput() } }
+    }
     private var modsDown = NSEvent.ModifierFlags()
     /// 按下中的 keyCode → keysym（linux keys 表：up 必须复用
     /// down 时的 keyval——Shift 中途松开不改 keysym，防卡键）。
     private var downSyms: [UInt16: UInt32] = [:]
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // AppKit asks for menu equivalents before delivering keyDown. Claim
+        // them only for the focused remote canvas, so Cmd-T/Cmd-K cannot also
+        // run Harbor actions while passthrough is enabled.
+        guard passthrough,event.type == .keyDown,
+              let window,window.firstResponder === self,window.attachedSheet == nil,
+              event.windowNumber == window.windowNumber else { return super.performKeyEquivalent(with:event) }
+        keyDown(with:event)
+        return true
+    }
 
     override func keyDown(with e: NSEvent) {
         if e.keyCode == 53, e.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty, onEscape?() == true {
