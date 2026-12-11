@@ -228,6 +228,21 @@ final class RemoteAppWindowTests: XCTestCase {
         let entry = try XCTUnwrap(windows.entries[10]); entry.window.onGeometry?(); pump(); entry.window.onGeometry?()
         XCTAssertEqual(moves,0); XCTAssertEqual(windows.entries[10]?.state.x,21)
     }
+    func testNewTrackingMinimaDoNotPreventMovingOrResizingOnlyTheOtherAxis() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        let mm: [String:Int] = ["max_width":1600,"max_height":900,"max_x":0,"max_y":0,
+            "min_track_width":500,"min_track_height":300,"max_track_width":1000,"max_track_height":800]
+        try window(windows,changes:["minmax":mm]); let entry = try XCTUnwrap(windows.entries[10])
+        var moves: [CGRect] = []; windows.onControl = { _,_,control in if case .move(let rect) = control { moves.append(rect) };return true }
+        entry.window.setFrame(windows.nativeFrame(CGRect(x:40,y:70,width:400,height:200)),display:false); entry.window.onGeometry?()
+        XCTAssertEqual(moves.last,CGRect(x:40,y:70,width:400,height:200))
+        entry.window.setFrame(windows.nativeFrame(CGRect(x:40,y:70,width:400,height:400)),display:false); entry.window.onGeometry?()
+        XCTAssertEqual(moves.last,CGRect(x:40,y:70,width:400,height:400))
+        let count = moves.count
+        entry.window.setFrame(windows.nativeFrame(CGRect(x:40,y:70,width:450,height:200)),display:false); entry.window.onGeometry?()
+        XCTAssertEqual(moves.count,count); XCTAssertEqual(entry.window.frame,windows.nativeFrame(entry.state.frame))
+        XCTAssertEqual(windows.entries[10]?.state.frame,CGRect(x:20,y:40,width:400,height:200))
+    }
     func testLaunchRequestIsLiteralBoundedAndMenusRespectProtocol() throws {
         let request = try XCTUnwrap(RemoteAppLaunchRequest(program:" C:\\Apps\\Editor.exe ",arguments:"--name '$HOME;literal'",directory:"C:\\Work"))
         XCTAssertEqual(request.program,"C:\\Apps\\Editor.exe"); XCTAssertEqual(request.arguments,"--name '$HOME;literal'")
