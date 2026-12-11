@@ -132,6 +132,24 @@ int main(void)
      * It need not issue redundant SIZE/RANGE requests to paste an empty file. */
     CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
     CHECK_EQ_INT(stages(&rd,empty_id,NULL,&done),HB_RD_FILE_SENT);CHECK_EQ_INT(done,0);
+    /* Huge-file negotiation applies to both descriptor serialization and the
+     * historical 2 GiB boundary, rather than only offsets above 4 GiB. */
+    const char *large_paths[]={first};
+    fd=open(first,O_WRONLY);CHECK(fd>=0);CHECK_EQ_INT(ftruncate(fd,(off_t)((UINT64_C(1)<<32)+17)),0);close(fd);
+    uint64_t large_id=hb_rd_clipboard_files(&rd,large_paths,1);CHECK(large_id>0);pump(&rd,&be);
+    CHECK_EQ_INT(stages(&rd,large_id,NULL,NULL),HB_RD_FILE_OFFERED);
+    CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
+    if(captured.flags==CB_RESPONSE_OK){FILEDESCRIPTORW *list=NULL;UINT32 count=0;CHECK_EQ_INT(cliprdr_parse_file_list(captured.bytes,captured.length,&list,&count),0);
+        CHECK_EQ_INT(count,1);if(list&&count==1){CHECK_EQ_INT(list[0].nFileSizeHigh,1);CHECK_EQ_INT(list[0].nFileSizeLow,17);}free(list);}
+    hb_rd_clipboard_files_cancel(&rd,large_id);pump(&rd,&be);
+    general.generalFlags=captured.caps&~CB_HUGE_FILE_SUPPORT_ENABLED;CHECK_EQ_INT(clip.ServerCapabilities(&clip,&caps),CHANNEL_RC_OK);
+    fd=open(first,O_WRONLY);CHECK(fd>=0);CHECK_EQ_INT(ftruncate(fd,(off_t)(UINT64_C(1)<<31)),0);close(fd);
+    uint64_t legacy=hb_rd_clipboard_files(&rd,large_paths,1);CHECK(legacy>0);pump(&rd,&be);
+    CHECK_EQ_INT(stages(&rd,legacy,NULL,NULL),HB_RD_FILE_FAILED);
+    fd=open(first,O_WRONLY);CHECK(fd>=0);CHECK_EQ_INT(ftruncate(fd,(off_t)((UINT64_C(1)<<31)-1)),0);close(fd);
+    legacy=hb_rd_clipboard_files(&rd,large_paths,1);CHECK(legacy>0);pump(&rd,&be);
+    CHECK_EQ_INT(stages(&rd,legacy,NULL,NULL),HB_RD_FILE_OFFERED);
+    CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
     file_reset_locked(&be);rdp_map_del(&context);free(captured.bytes);free(data);free(rd.in_q);free(be.clip_text);
     close(rd.ev_r);close(rd.ev_w);close(rd.cmd_r);close(rd.cmd_w);pthread_mutex_destroy(&rd.ev_mu);pthread_mutex_destroy(&rd.in_mu);pthread_mutex_destroy(&be.clip_mu);
     unlink(first);unlink(empty);unlink(second);CHECK_EQ_INT(rmdir(root),0);

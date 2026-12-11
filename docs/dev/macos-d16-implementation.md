@@ -302,3 +302,5 @@ RDP画布接收严格外部file URLs，经实际RdSession排队文件offer；内
 FR-25空文件完成状态修复：FileGroupDescriptorW已明确携带0字节大小，Windows消费者可直接创建空文件而不再请求FileContents。现在成功发送描述符后计入空文件，不再使全空文件或混合批次永久停留在等待；只代表0字节/元数据已提供，不冒充远端文件创建回执。新增“不请求任何SIZE/RANGE”的生产回归修前失败，修后发送专项160条检查及原文本剪贴板组通过。日志：rdp-empty-file-before.log、rdp-empty-file-after.log。
 
 FR-07绘制脏区修复：BeginPaint重置本帧脏区，EndPaint消费后将计数归零并清除union，不再使用负数哨兵。FreeRDP的下一次GDI失效会直接使用该计数作为数组下标，负值既不合法也不能代表已呈现。真实GDI失效函数→生产EndPaint→公开帧缓冲的回归修前9条断言失败，修后44条检查与原帧缓冲、Display Control、文件/文本剪贴板五组通过；覆盖连续不同局部帧、像素及damage精度、重复/空EndPaint和BeginPaint清理。日志：rdp-paint-before.log、rdp-paint-after.log、rdp-paint-final.log。Windows实际粘贴探针仍停在黑色桌面及初始化无回执，未因此宣称联验通过。
+
+FR-25大文件描述符修复：内部快照序列化改用显式Huge File支持的FreeRDP接口；生产通道在对端未协商该能力时从2GiB（含）起拒绝，而不是只拦截超过4GiB。此前仅测试了高位offset读取，没有验证大文件描述符穿过实际生产回调，漏掉默认序列化器的2GiB限制。新增稀疏4GiB+17字节描述符精确往返、生产回调及2GiB上下界回归，修前两个测试组共4条断言失败，修后文件基础/生产发送/文本剪贴板通过。日志：rdp-huge-before.log、rdp-huge-after.log。
