@@ -456,3 +456,9 @@ macOS局部预览不修改最后的远端窗口快照，最新尺寸限制与sig
 新增hb_rd_rail_move_finish排队完成；worker复核实例/interaction/可写策略代次及最新尺寸边界，鼠标发送最终几何后补协议要求的left-up，键盘只发几何，同一完成不重放。只读开关即使在worker消费前又关闭也撤销旧操作。限制在结束包入队后变化时拒绝越界尺寸并结束相应跟踪，重新发布最后已知的peer快照回退预览，不伪造远端移动回执。纯移动保留现有尺寸，不因新resize边界强行放大窗口。
 
 Core全部目标编译通过；1705条RAIL检查与真实TLS/RDP、display、paint、framebuffer共5组回归通过。61项原生拖动几何/事件处理/窗口/焦点/菜单/画面/降级兼容回归通过，i18n2053条Swift/1090条C通过。日志rail-local-move-all-core-build.log、rail-local-move-core-verified.log、rail-local-move-native-verified.log、rail-local-move-i18n.log。RAIL输出字段/先后次序由显式peer回调检查，pointer sender在该fixture中接至受控peer；它不等于真实Windows RAIL网络报文或物理鼠标/键盘端到端验收。Windows环境仍未提供可用窗口，本批未重连或修改其策略；跨屏/DPI/120Hz、现代surface、形状穿透、owner、图标/Dock/Helper等继续待验收/实现。
+
+## FR-07 跟踪尺寸变化后仍允许移动及单轴缩放
+
+修复原生普通几何提案将整组新尺寸限制套用到未改变维度的问题：例如窗口当前400×200，应用随后提高最小值至500×300，仍应允许只移动位置，或保持宽400而将高度放大至400；只有实际改变的轴需要满足新边界。Core结束/移动控制已按该规则复核，原生提案现与之保持一致，越界的实际尺寸变化仍拒绝并回退到peer几何，不隐式扩大另一轴。
+
+回归修复前两个断言失败，修复后26项原生几何/窗口/画面回归通过，日志rail-track-axis-before.log、rail-track-axis-after.log。

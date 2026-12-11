@@ -159,7 +159,7 @@ final class RemoteAppWindows {
                 let frame = owner.remoteFrame(window.frame)
                 guard frame != entry.localPreview else { return }
                 guard frame != entry.state.frame else { return }
-                if entry.state.minmax?.permits(frame.size) == false || owner.onControl?(id,generation,.move(frame)) != true {
+                if entry.state.minmax?.permitsResize(from:entry.state.frame.size,to:frame.size) == false || owner.onControl?(id,generation,.move(frame)) != true {
                     owner.applyingPeer = true; window.setFrame(owner.nativeFrame(entry.state.frame),display:false)
                     owner.entries[id]?.expectedNativeFrame = window.frame; owner.applyingPeer = false
                 }

@@ -18,4 +18,11 @@ public struct RemoteAppSizeLimits: Decodable, Equatable {
         size.width.isFinite && size.height.isFinite && size.width >= minimum.width && size.height >= minimum.height
             && size.width <= maximum.width && size.height <= maximum.height
     }
+    /// New limits constrain a resized axis. Keeping a peer's existing dimension
+    /// must not prevent moving or resizing just the other axis.
+    public func permitsResize(from original: CGSize, to size: CGSize) -> Bool {
+        guard [original.width,original.height,size.width,size.height].allSatisfy({ $0.isFinite && $0 >= 1 }) else { return false }
+        return (size.width == original.width || (size.width >= minimum.width && size.width <= maximum.width))
+            && (size.height == original.height || (size.height >= minimum.height && size.height <= maximum.height))
+    }
 }
