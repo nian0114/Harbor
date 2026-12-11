@@ -14,12 +14,31 @@ public struct CollaborationEngine: Codable, Equatable {
     }
     public struct Ticket: Codable, Equatable {
         public let id:UUID,workID:UUID,memberID:UUID,round:Int,processIdentity:UUID
-        public init(id:UUID = UUID(),workID:UUID,memberID:UUID,round:Int,processIdentity:UUID) {
+        public let instructions:TaskInstructions?
+        public init(id:UUID = UUID(),workID:UUID,memberID:UUID,round:Int,processIdentity:UUID,instructions:TaskInstructions? = nil) {
             self.id=id; self.workID=workID; self.memberID=memberID; self.round=round; self.processIdentity=processIdentity
+            self.instructions=instructions
+        }
+    }
+    /// Immutable per-dispatch text. Other members' drafts and launch credentials
+    /// never enter this record. Optional on old tickets for schema-1 decoding.
+    public struct TaskInstructions:Codable,Equatable {
+        public let work:CollaborationGraph.Work,workspaceGoal:String,assignment:CollaborationGraph.Assignment
+        init(work:CollaborationGraph.Work,workspaceGoal:String,assignment:CollaborationGraph.Assignment) {
+            var own=work; own.assignments=[assignment]
+            self.work=own; self.workspaceGoal=workspaceGoal; self.assignment=assignment
+        }
+        func validate(member:UUID,workID:UUID) throws {
+            guard work.id == workID,assignment.memberID == member,work.assignments == [assignment] else { throw CollaborationError.invalidGraph }
+            var sample=CollaborationGraph(),own=work
+            own.leaderID=nil; own.reworkTarget=nil
+            sample.goal=workspaceGoal; sample.members=[.init(id:member,name:"Task member")]; sample.works=[own]
+            try sample.validate()
         }
     }
     public struct RoundRecord: Codable, Equatable {
         public let round:Int,results:[Result],verdicts:[Result],phase:Phase
+        public var dispatched:[Ticket]?
     }
     public struct Run: Codable, Equatable {
         public var round = 1
@@ -29,14 +48,16 @@ public struct CollaborationEngine: Codable, Equatable {
         public var tickets:[Ticket] = [],executors:[UUID] = [],results:[Result] = [],verdicts:[Result] = []
         public var failures:[UUID:Int] = [:]
         public var history:[RoundRecord] = []
+        public var dispatched:[Ticket]?
         public var repairs:[UUID] = []
         public var manualIntervention = false
         public init() {}
         fileprivate mutating func nextRound(discussing:Bool = false) {
-            history.append(.init(round:round,results:results,verdicts:verdicts,phase:phase))
+            history.append(.init(round:round,results:results,verdicts:verdicts,phase:phase,dispatched:dispatched))
             round += 1; phase = .waiting; humanReason = nil
             discussionRound = discussing ? discussionRound+1 : 1
             tickets = []; executors = []; results = []; verdicts = []; manualIntervention = false
+            dispatched=nil
         }
     }
     public enum Decision: Equatable {
@@ -193,8 +214,10 @@ public struct CollaborationEngine: Codable, Equatable {
             for assignment in candidates where capacity > 0 && !finished.contains(assignment.memberID) && !occupied.contains(assignment.memberID) {
                 guard let state = availability[assignment.memberID],state.canReceive(at:now),let process = state.processIdentity,
                       assisting || work.kind == .discussion || work.kind == .review || run.failures[assignment.memberID,default:0] < work.retryLimit else { continue }
-                let ticket = Ticket(workID:id,memberID:assignment.memberID,round:run.round,processIdentity:process)
+                let instructions=TaskInstructions(work:work,workspaceGoal:graph.goal,assignment:assignment)
+                let ticket = Ticket(workID:id,memberID:assignment.memberID,round:run.round,processIdentity:process,instructions:instructions)
                 run.tickets.append(ticket); claimed.append(ticket); occupied.insert(assignment.memberID); capacity -= 1
+                run.dispatched=(run.dispatched ?? [])+[ticket]
                 if !assisting,!run.executors.contains(assignment.memberID) { run.executors.append(assignment.memberID) }
             }
             if !run.tickets.isEmpty { run.phase = assisting ? .adjudication : .running }
@@ -228,6 +251,11 @@ public struct CollaborationEngine: Codable, Equatable {
         for work in next.works {
             guard var old = graph.work(work.id) else { runs[work.id] = Run(); continue }
             var candidate = work; old.position = .init(); candidate.position = .init(); old.name = ""; candidate.name = ""
+            // Role text/version edits are future dispatch configuration. The
+            // live ticket keeps its original instruction snapshot; policies,
+            // duties, participants and work inputs still invalidate results.
+            for i in old.assignments.indices { old.assignments[i].role = .discussion; old.assignments[i].prompt=""; old.assignments[i].templateVersion=1 }
+            for i in candidate.assignments.indices { candidate.assignments[i].role = .discussion; candidate.assignments[i].prompt=""; candidate.assignments[i].templateVersion=1 }
             if old != candidate || graph.upstream(work.id) != next.upstream(work.id) { affected.insert(work.id) }
             for assignment in work.assignments {
                 let prior = graph.members.first { $0.id == assignment.memberID }?.binding

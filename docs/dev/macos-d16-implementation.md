@@ -180,3 +180,7 @@ FR-23职责切换修复：leader移入同一工作的按需组时，原子清除
 Core只对存活Local PTY读取OS前台进程的实际executable basename、PID和启动时间，不读argv/env；Session与进程身份共同区分重用PID/新实例。可见key窗口以0.75秒采样，隐藏/失焦停止。已知Claude/Codex/Kiro/agy/Gemini可执行文件提供“开启 Agent 协作”，退出后隐藏；仅打开时采用原Tab/pane/完整名称/目录，不重启、不发送契约或命令，不将board标为Agent/契约就绪。shell与终端标题/输出中的CLI名称不能触发；Node包装和SSH进程识别仍待适配。名称本身不是官方CLI认证或安全输入证明。
 
 Core session真实PTY回归通过；17项原生入口/画布/底栏回归及23项身份/关系/引擎/视口模型回归通过，i18n通过。入口fixture为本机ad-hoc签名并改名的cat，仅验证OS元数据和会话生命周期，不作官方Agent或模型服务联验。打开前后VT快照完全一致、原Session/进程身份不变，普通shell和伪造title不显示入口。日志：agent-process-core-final.log、agent-entry-final.log、agent-observation-model.log、agent-entry-i18n.log。
+
+FR-23任务快照修复：修改岗位role/Prompt/templateVersion不再撤销正在执行的票据。每次claim冻结工作区目标、工作字段及该成员自己的岗位/版本，board task在票据有效时返回原始快照，无票据时返回当前预览；不包含其他人的岗位草稿或任何启动配置/凭据。Run及历史轮保留实际派发记录；工作输入、策略、成员职责/参与关系、依赖及绑定变化仍使真实下游失效，成员启动配置下次启动才应用。
+
+新增回归修前5条断言失败，修后34项引擎/board/CLI/socket/关系回归通过，含落盘快照、历史保留、下一轮新稿、隐私隔离与无新字段的schema-1兼容。日志：prompt-dispatch-before.log、prompt-dispatch-final.log。该修复保护规则层任务说明，不作为真实Agent自动派发验收。

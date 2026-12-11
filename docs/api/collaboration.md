@@ -72,6 +72,13 @@ Only acceptance of the subsequent repair resets its executor's streak; merely
 submitting another unverified delivery does not. History preserves prior rounds.
 Moving/renaming cards does not revoke tickets, while strategy/input/dependency
 or bound-terminal changes invalidate the affected work and descendants.
+Role/prompt/template-version and member launch edits apply to the next dispatch.
+Each new ticket freezes the workspace goal, work fields and its member's role
+draft/version, excluding other members' drafts and all launch credentials.
+`task` returns this snapshot while that ticket is active; without a ticket it
+returns the current preview. Current and historical rounds retain their dispatch
+records even after completion or release. Optional instruction/history fields
+keep existing schema-1 snapshots decodable; restart still revokes live claims.
 
 `AgentCooldown` persists observation time, source, estimated/explicit basis,
 availability time, backoff and recent event IDs. Duplicate/older observations

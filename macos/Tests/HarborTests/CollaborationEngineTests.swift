@@ -202,4 +202,19 @@ final class CollaborationEngineTests:XCTestCase {
         let restored = try JSONDecoder().decode(CollaborationEngine.self,from:JSONEncoder().encode(engine))
         XCTAssertEqual(restored,engine)
     }
+    func testSchemaOneTicketsAndRoundsWithoutInstructionRecordsStillDecode() throws {
+        let graph=try repairGraph(); var engine=try CollaborationEngine(graph:graph)
+        _=try engine.claim(availability:availability(graph),at:now)
+        let encoded=try JSONEncoder().encode(engine)
+        func legacy(_ value:Any) -> Any {
+            if let array=value as? [Any] { return array.map(legacy) }
+            if let object=value as? [String:Any] { return object.filter { $0.key != "instructions" && $0.key != "dispatched" }.mapValues(legacy) }
+            return value
+        }
+        let bytes=try JSONSerialization.data(withJSONObject:legacy(JSONSerialization.jsonObject(with:encoded)))
+        let restored=try JSONDecoder().decode(CollaborationEngine.self,from:bytes)
+        XCTAssertEqual(restored.graph,graph)
+        XCTAssertEqual(restored.runs.values.flatMap(\.tickets).count,engine.runs.values.flatMap(\.tickets).count)
+        XCTAssertTrue(restored.runs.values.flatMap(\.tickets).allSatisfy { $0.instructions == nil })
+    }
 }
