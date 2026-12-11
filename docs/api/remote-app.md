@@ -77,13 +77,15 @@ are not yet exposed; unsupported feature flags are not advertised as working.
 
 ## Explicit window control
 
-`hb_rd_rail_window` queues activation, move/resize or close for an observed window
+`hb_rd_rail_window` queues activation, move/resize, close, minimize, maximize or
+restore for an observed window
 ID and generation. It returns queue acceptance only. Worker dispatch rechecks
 that the same window still exists and the channel is ready; a reused ID cannot
 receive an old instance's queued command. Read-only checks apply at enqueue and
 at send under the setter's lock. MOVE requires positive dimensions and signed
-16-bit left/top/right/bottom bounds. CLOSE sends only `SC_CLOSE`; arbitrary system
-commands are not exposed. Peer window orders remain the source of actual remote
+16-bit left/top/right/bottom bounds. System commands are limited to `SC_CLOSE`,
+`SC_MINIMIZE`, `SC_MAXIMIZE`, and `SC_RESTORE`; arbitrary commands are not exposed.
+Peer window orders remain the source of actual remote
 geometry and lifecycle; queue acceptance is not a movement/closure acknowledgment.
 
 ## Validation boundary
@@ -122,6 +124,11 @@ input before gating further controls. Peer show/hide and sibling Z order are
 applied without changing unrelated applications' window levels or stealing
 their keyboard focus. Channel/error/exit/tab teardown removes native windows
 and invalidates callbacks. A window list focuses an exact captured generation.
+Native minimize/zoom/restore adapters and the active-window view menu queue the
+fixed system commands, respecting live style bits, generation and read-only
+state. Only peer show/geometry orders change the displayed state. A minimized
+window's small server geometry does not shrink its native restore frame; its
+window-list entry requests restore instead of disappearing from the list.
 Clipboard/file-drop permissions reuse the owning desktop session's policy.
 
 The status panel distinguishes negotiation, ARC readiness, execute result and
@@ -130,7 +137,7 @@ received window metadata. None is a presented-pixel or frame-rate receipt. For
 command and explains its machine-wide policy effect. There is no automatic
 registry write or SSH repair yet. Unsupported hosts can be returned to a full
 desktop explicitly; automatic L3 fallback is still pending. Complete native
-shape hit-through, owned/modal-window behavior, local-move-size/min-max orders,
+shape hit-through, owned/modal-window behavior, local-move-size/min-max tracking bounds,
 multiple app launches on one connection, icons and Dock proxies remain pending.
 
 The production settings, channel binding/window callbacks, bounded metadata,

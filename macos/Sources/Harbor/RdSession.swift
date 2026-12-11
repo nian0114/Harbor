@@ -100,6 +100,9 @@ final class RdSession {
         switch control {
         case .activate(let active): return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_ACTIVATE,0,0,0,0,active)
         case .close: return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_CLOSE,0,0,0,0,false)
+        case .minimize: return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_MINIMIZE,0,0,0,0,false)
+        case .maximize: return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_MAXIMIZE,0,0,0,0,false)
+        case .restore: return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_RESTORE,0,0,0,0,false)
         case .move(let rect):
             guard !rect.isNull, !rect.isInfinite, [rect.minX,rect.minY,rect.maxX,rect.maxY].allSatisfy({ $0.isFinite && $0 >= -32768 && $0 <= 32767 }), rect.width > 0, rect.height > 0 else { return false }
             return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_MOVE,Int32(rect.minX),Int32(rect.minY),Int32(rect.width),Int32(rect.height),false)

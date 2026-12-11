@@ -10499,3 +10499,9 @@ msgstr "Use this only when the server reports that an application is not on the 
 
 msgid "复制命令"
 msgstr "Copy command"
+
+msgid "最大化"
+msgstr "Maximize"
+
+msgid "还原"
+msgstr "Restore"

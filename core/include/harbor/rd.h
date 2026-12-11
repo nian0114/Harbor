@@ -79,7 +79,8 @@ typedef enum { HB_RD_RECEIVE_STARTED=1,HB_RD_RECEIVE_PROGRESS,HB_RD_RECEIVE_COMP
 typedef enum { HB_RD_RAIL_READY=1,HB_RD_RAIL_APP_STARTED,HB_RD_RAIL_EXEC_FAILED,
                HB_RD_RAIL_WINDOW,HB_RD_RAIL_WINDOW_DELETED,HB_RD_RAIL_DESKTOP,
                HB_RD_RAIL_CLEARED,HB_RD_RAIL_UNAVAILABLE,HB_RD_RAIL_NEGOTIATED } hb_rd_rail_stage;
-typedef enum { HB_RD_RAIL_ACTIVATE,HB_RD_RAIL_MOVE,HB_RD_RAIL_CLOSE } hb_rd_rail_action;
+typedef enum { HB_RD_RAIL_ACTIVATE,HB_RD_RAIL_MOVE,HB_RD_RAIL_CLOSE,
+               HB_RD_RAIL_MINIMIZE,HB_RD_RAIL_MAXIMIZE,HB_RD_RAIL_RESTORE } hb_rd_rail_action;
 
 typedef struct {
     hb_rd_event_type type;
@@ -141,7 +142,8 @@ void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down);
 /* Explicit RemoteApp window control, queued only. WINDOW events carry the
  * current generation in done; stale/deleted instances are ignored by worker.
  * MOVE uses signed 16-bit desktop bounds; ACTIVATE uses active. Read-only gates
- * apply at enqueue and dispatch. No system command other than CLOSE is exposed. */
+ * apply at enqueue and dispatch. System commands are limited to CLOSE,
+ * MINIMIZE, MAXIMIZE and RESTORE; acceptance is not a peer state receipt. */
 bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_action action,
                       int x,int y,int width,int height,bool active);
 void hb_rd_clipboard(hb_rd *rd, const char *utf8);

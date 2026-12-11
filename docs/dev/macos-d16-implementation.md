@@ -426,3 +426,10 @@ RDP视图/Tab右键增加融合入口，VNC隐藏；路径/别名、参数、工
 27项像素/窗口/菜单/桌面兼容组合通过；补充合法表单提交/默认值保存/退出路径后6项原生窗口专项全过。i18n2045条Swift/1090条C通过。日志rail-native-windows-verified-final.log、rail-launch-ui-final.log、rail-i18n-final.log。窗口事件为受控Core事件，像素为真实公共framebuffer注入；关闭菜单测试覆盖实际路由函数，不代替物理键盘/真实Windows联验。测试会话未获得系统key-window时的屏幕焦点断言未计为通过。
 
 完整形状鼠标穿透、owner/modal窗口、localMoveSize/min-max、现代GFX窗口surface/AVC、多应用启动器与图标/Dock代理、自动L3降级及L1 SSH修复/L2 Helper仍未完成。Windows仍缺ARC/窗口回执，本批未重试或修改该主机，不将原生受控事件测试计为L1端到端/120Hz通过。
+
+
+## FR-07 最小化、最大化与还原请求
+
+Core窗口控制增加固定MINIMIZE/MAXIMIZE/RESTORE枚举，仅映射SC_MINIMIZE/SC_MAXIMIZE/SC_RESTORE，不暴露任意系统命令；延续enqueue/dispatch只读与实例代次复核。macOS原生miniaturize/zoom/deminiaturize与活动窗口视图菜单接入，依据当前style能力/状态启用并在点击时重新核验。只入队请求，不伪造窗口show/几何回执；最小化服务器常见的1×1尺寸不缩小本地恢复窗口，应用列表选择已最小化窗口会请求还原。旧菜单/旧窗口回调、只读及无对应style的对话框拒绝模式操作。
+
+718条Core检查、25项像素/窗口/桌面控件组合通过，最终状态再核验后7项窗口专项通过；i18n2047条Swift/1090条C通过。日志rail-window-modes-core.log、rail-window-modes-native-final.log、rail-window-modes-native-checked.log、rail-window-modes-i18n.log。仍未实现ServerLocalMoveSize与ServerMinMaxInfo跟踪边界，也未完成真实Windows最小化/最大化/还原或Dock行为验收。

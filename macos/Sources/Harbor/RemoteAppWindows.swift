@@ -6,6 +6,8 @@ final class RemoteAppWindow: NSWindow, NSWindowDelegate {
     var onActivate: ((Bool) -> Void)?
     var onGeometry: (() -> Void)?
     var onCloseRequest: (() -> Void)?
+    var onSystemRequest: ((RemoteAppWindows.Control) -> Void)?
+    var remoteMaximized = false
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     init(frame: CGRect) {
@@ -16,6 +18,9 @@ final class RemoteAppWindow: NSWindow, NSWindowDelegate {
         collectionBehavior = [.fullScreenAuxiliary]
     }
     override func performClose(_ sender: Any?) { onCloseRequest?() }
+    override func miniaturize(_ sender: Any?) { onSystemRequest?(.minimize) }
+    override func deminiaturize(_ sender: Any?) { onSystemRequest?(.restore) }
+    override func zoom(_ sender: Any?) { onSystemRequest?(remoteMaximized ? .restore : .maximize) }
     func windowShouldClose(_ sender: NSWindow) -> Bool { onCloseRequest?(); return false }
     func windowDidBecomeKey(_ notification: Notification) { onActivate?(true) }
     func windowDidResignKey(_ notification: Notification) {
@@ -28,7 +33,7 @@ final class RemoteAppWindow: NSWindow, NSWindowDelegate {
 /// One manager belongs to exactly one RdSession. Its closures recheck both
 /// native-window identity and server generation before forwarding any input.
 final class RemoteAppWindows {
-    enum Control: Equatable { case activate(Bool), move(CGRect), close }
+    enum Control: Equatable { case activate(Bool), move(CGRect), close, minimize, maximize, restore }
     struct Entry {
         let generation: UInt64
         var state: RemoteAppWindowState
@@ -133,8 +138,12 @@ final class RemoteAppWindows {
                 guard let owner = current(self), !owner.viewOnly else { return }
                 _ = owner.onControl?(id,generation,.close)
             }
+            window.onSystemRequest = { [weak self] control in
+                guard let owner = current(self), !owner.applyingPeer else { return }
+                owner.requestMode(id,generation:generation,control:control)
+            }
             window.onGeometry = { [weak self] in
-                guard let owner = current(self), !owner.applyingPeer, !owner.viewOnly, let entry = owner.entries[id] else { return }
+                guard let owner = current(self), !owner.applyingPeer, !owner.viewOnly, let entry = owner.entries[id], entry.state.isShown else { return }
                 let frame = owner.remoteFrame(window.frame)
                 guard frame != entry.state.frame else { return }
                 if owner.onControl?(id,generation,.move(frame)) != true {
@@ -150,9 +159,10 @@ final class RemoteAppWindows {
         }
         guard let entry = entries[state.id] else { return }
         entry.window.title = state.title
+        entry.window.remoteMaximized = state.show == 3
         entry.canvas.setAccessibilityLabel(state.title)
-        entry.window.setFrame(nativeFrame(state.frame),display:false)
         if state.isShown {
+            entry.window.setFrame(nativeFrame(state.frame),display:false)
             if present, !entry.window.isVisible { entry.window.orderFront(nil) }
         } else { entry.canvas.releasePressedInput(); entry.window.orderOut(nil) }
         synchronizeOrder(); onChange?()
@@ -171,14 +181,36 @@ final class RemoteAppWindows {
         if hadFocus, let entry = entries[active], entry.state.isShown { entry.window.makeKey() }
     }
     func focus(_ id: UInt32, generation: UInt64) {
-        guard !invalidated, let entry = entries[id], entry.generation == generation, entry.state.isShown else { return }
+        guard !invalidated, let entry = entries[id], entry.generation == generation else { return }
+        if [2,6,7,11].contains(entry.state.show) {
+            requestMode(id,generation:generation,control:.restore)
+            return
+        }
+        guard entry.state.isShown else { return }
         if present { entry.window.makeKeyAndOrderFront(nil); entry.window.makeFirstResponder(entry.canvas) }
+    }
+    func requestMode(_ id: UInt32, generation: UInt64, control: Control) {
+        guard !invalidated, !viewOnly, let entry = entries[id], entry.generation == generation else { return }
+        switch control {
+        case .minimize: guard entry.state.isShown, entry.state.style & 0x00020000 != 0 else { return }
+        case .maximize: guard entry.state.isShown, entry.state.show != 3, entry.state.style & 0x00010000 != 0 else { return }
+        case .restore: guard [2,3,6,7,11].contains(entry.state.show) else { return }
+        default: return
+        }
+        _ = onControl?(id,generation,control)
+    }
+    func modeMenuEntries(_ id: UInt32, generation: UInt64) -> [VMenuEntry] {
+        guard !invalidated, let entry = entries[id], entry.generation == generation else { return [] }
+        return [VMenuEntry(L("最小化"),enabled:!viewOnly && entry.state.isShown && entry.state.style & 0x00020000 != 0) { [weak self] in self?.requestMode(id,generation:generation,control:.minimize) },
+                VMenuEntry(L("最大化"),enabled:!viewOnly && entry.state.isShown && entry.state.style & 0x00010000 != 0 && entry.state.show != 3) { [weak self] in self?.requestMode(id,generation:generation,control:.maximize) },
+                VMenuEntry(L("还原"),enabled:!viewOnly && [2,3,6,7,11].contains(entry.state.show)) { [weak self] in self?.requestMode(id,generation:generation,control:.restore) }]
     }
     private func remove(_ id: UInt32) {
         guard let entry = entries[id] else { return }
         entry.canvas.releasePressedInput()
         entries.removeValue(forKey:id)
         entry.window.onActivate = nil; entry.window.onGeometry = nil; entry.window.onCloseRequest = nil
+        entry.window.onSystemRequest = nil
         entry.canvas.onInput = nil; entry.canvas.onMove = nil; entry.canvas.onFilesHover = nil; entry.canvas.onFilesDrop = nil
         entry.window.delegate = nil; entry.window.close()
     }
