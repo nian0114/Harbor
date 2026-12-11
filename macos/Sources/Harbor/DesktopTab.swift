@@ -1130,7 +1130,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         guard !hostId.isEmpty else { return nil }
         let mode:SessionLayout.DesktopMode = restoredPresentation ?? (popoutWindow != nil ? .fullscreen : independentWindow ? .window : .embedded)
         return .init(id:id,kind:proto == "rdp" ? .rdp : .vnc,title:generatedTitleForSnapshot,customTitle:customTitle,hostID:hostId,
-            remote:.init(settings:remoteSettings,mode:mode,passthrough:passthrough))
+            remote:.init(settings:remoteSettings,mode:mode,passthrough:passthrough,viewOnly:viewOnly,originalSize:origSize))
     }
     private func showDisc(_ text: String) {
         discLbl.stringValue = text
@@ -1328,11 +1328,13 @@ final class DesktopTab: TermTab, ConnDelegate {
         viewOnly = next
         s.state = viewOnly ? .on : .off
         roPill.isHidden = !viewOnly
+        SessionLayoutEvents.changed()
     }
     @objc private func fitToggle(_ s: NSMenuItem) {
         origSize = s.state == .on    // 当前勾选为适应窗口，点击后切换为原始大小
         s.state = origSize ? .off : .on
         canvas.orig = origSize
+        SessionLayoutEvents.changed()
         layoutCanvas()
     }
     @objc private func passToggle(_ s: NSMenuItem) {
@@ -1340,6 +1342,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         s.state = passthrough ? .on : .off
         canvas.passthrough = passthrough
         passHint.isHidden = !passthrough
+        SessionLayoutEvents.changed()
     }
     @objc private func menuCad() { cad() }
     @objc private func menuWin() { sendWin() }
@@ -1547,7 +1550,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             if VMenu.isOpen(in:window) { VMenu.close() } else { window.returnToTab() }; return true
         }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
-        canvas.onFilesHover = { [weak self] in self?.proto == "vnc" && self?.connected == true }
+        canvas.onFilesHover = { [weak self] in self?.proto == "vnc" && self?.connected == true && self?.viewOnly == false }
         canvas.onFilesDrop = { [weak self] urls in self?.fileTransfers.drop(urls) ?? false }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }
         scroll.documentView = canvas
@@ -1858,7 +1861,9 @@ extension DesktopTab {
         guard !dead, settings.isValid else { return false }
         let reconnect = remoteSettings.colorDepth != settings.colorDepth && (connected || everConnected || onboarding?.phase == .failed)
         let upload = !remoteSettings.clipboard.sends && settings.clipboard.sends
+        let metadataChanged = remoteSettings != settings
         remoteSettings = settings; settingsLoaded = true
+        if metadataChanged { SessionLayoutEvents.changed() }
         rd?.setClipboard(settings.clipboard); rd?.setAudio(settings.audio && proto == "rdp")
         refreshRemoteControls()
         if reconnect {
@@ -1971,6 +1976,7 @@ extension DesktopTab {
         floating.onHide = { [weak self] in self?.canvas.window?.makeFirstResponder(self?.canvas) }
         desktopView.addSubview(floating,positioned:.above,relativeTo:canvasWrap)
         window.contentView = desktopView; popoutWindow = window
+        SessionLayoutEvents.changed()
         window.onReturn = { [weak self] in self?.restoreFromPopout() }
         window.onEnterFullscreen = { [weak self] in
             guard let self,self.popoutWindow != nil else { return }
@@ -2005,6 +2011,7 @@ extension DesktopTab {
         barLabels.spacing = 7;barActions.spacing = 7;labelInset.constant = 14;actionInset.constant = -14
         barLine.isHidden = false; remoteBar.layer?.hbBgResolver = nil; remoteBar.layer?.hbBg = "rdBanner"
         popoutWindow = nil; window.close(); refreshRemoteControls(); layoutCanvas()
+        SessionLayoutEvents.changed()
         setWindowImmersed((view.window as? MainWindow)?.isRemoteImmersed == true)
         if activate {
             owner?.selectTab(self)

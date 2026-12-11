@@ -40,6 +40,8 @@ enum SessionRestoration {
                 _ = desktop.applyRemoteSettings(remote.settings)
                 desktop.restorePresentation(remote.mode)
                 if remote.passthrough { desktop.performRemoteCommand("pass") }
+                if remote.viewOnly == true { desktop.performRemoteCommand("readonly") }
+                if remote.originalSize == true { desktop.performRemoteCommand("fit") }
             }
             desktop.deferSessionStart(); result = desktop
         } else {
