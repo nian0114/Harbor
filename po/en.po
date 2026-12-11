@@ -9400,3 +9400,327 @@ msgstr "The original connection changed. No remote files were read."
 
 msgid " · 缩放请求 %d%%"
 msgstr " · Scale requested %d%%"
+
+msgid "工作关系画布"
+msgstr "Work dependency canvas"
+
+msgid "插入 %@ → %@"
+msgstr "Insert into %@ → %@"
+
+msgid "添加工作并连接依赖，开始自定义编排"
+msgstr "Add work and connect dependencies to build a workflow"
+
+msgid "%d 人讨论"
+msgstr "Discussion · %d members"
+
+msgid "点击设置目标与交付物"
+msgstr "Set a goal and deliverables"
+
+msgid "同时 %d 人"
+msgstr "Up to %d concurrent members"
+
+msgid "最多 %d 轮"
+msgstr "Up to %d rounds"
+
+msgid "未连接"
+msgstr "Unconnected"
+
+msgid "按需"
+msgstr "On demand"
+
+msgid "未通过"
+msgstr "Fail"
+
+msgid "通过"
+msgstr "Pass"
+
+msgid "完整研发流程"
+msgstr "Full development"
+
+msgid "并行交付"
+msgstr "Parallel delivery"
+
+msgid "方案研讨"
+msgstr "Discussion"
+
+msgid "自定义编排"
+msgstr "Custom workflow"
+
+msgid "交叉检查"
+msgstr "Cross review"
+
+msgid "共同讨论"
+msgstr "Discussion"
+
+msgid "审计验收"
+msgstr "Audit"
+
+msgid "执行任务"
+msgstr "Execution"
+
+msgid "一致通过"
+msgstr "Unanimous approval"
+
+msgid "人工判定"
+msgstr "Human decision"
+
+msgid "多数票通过"
+msgstr "Majority approval"
+
+msgid "PRD 设计"
+msgstr "PRD design"
+
+msgid "圆桌主持"
+msgstr "Discussion leader"
+
+msgid "需求澄清"
+msgstr "Requirements"
+
+msgid "前端开发"
+msgstr "Frontend development"
+
+msgid "后端开发"
+msgstr "Backend development"
+
+msgid "研发拆分"
+msgstr "Development planning"
+
+msgid "交叉测试"
+msgstr "Cross testing"
+
+msgid "核心引擎"
+msgstr "Core engine"
+
+msgid "联调"
+msgstr "Integration"
+
+msgid "圆桌讨论"
+msgstr "Roundtable"
+
+msgid "测试裁决"
+msgstr "Test adjudication"
+
+msgid "需求审计"
+msgstr "Requirements audit"
+
+msgid "梳理用户目标、范围、约束和验收条件。区分已确认事实与假设，对关键缺口提出问题，输出需求说明。"
+msgstr "Clarify the user's goal, scope, constraints and acceptance criteria. Separate confirmed facts from assumptions, ask about critical gaps, and produce a requirements document."
+
+msgid "独立提出用户流程、功能规则、边界与验收用例。比较其他方案并记录分歧，输出可执行 PRD。"
+msgstr "Independently propose user flows, functional rules, boundaries and acceptance cases. Compare other proposals, record disagreements, and produce an actionable PRD."
+
+msgid "组织有限轮讨论，汇总共识、分歧及证据。按节点所选策略提交结论，不替其他成员投票。"
+msgstr "Organize a finite discussion and summarize agreement, disagreement and evidence. Submit a conclusion under the selected policy without voting for other members."
+
+msgid "将 PRD 拆成可交付工作，明确接口、依赖、职责与验收标准，标出可并行项和联调条件。"
+msgstr "Break the PRD into deliverable work. Specify interfaces, dependencies, responsibilities and acceptance criteria, including parallel work and integration conditions."
+
+msgid "按 PRD 与接口约定实现交互、状态和异常处理，给出验证结果，及时报告接口依赖与阻塞。"
+msgstr "Implement interactions, states and error handling according to the PRD and interface contracts. Provide validation results and report dependencies and blockers promptly."
+
+msgid "实现接口与业务规则，明确数据契约、错误处理和兼容性，提供验证结果与联调说明。"
+msgstr "Implement interfaces and business rules. Define data contracts, error handling and compatibility, and provide validation results and integration notes."
+
+msgid "设计可复用边界与公开接口，隔离项目特有逻辑，交付版本、兼容说明及独立验证结果。"
+msgstr "Design reusable boundaries and public interfaces, isolate project-specific logic, and deliver a version with compatibility notes and independent validation results."
+
+msgid "对照接口契约验证端到端链路，将问题定位到具体工作，汇总复现条件和修复验证结果。"
+msgstr "Validate end-to-end behavior against interface contracts, attribute issues to specific work, and summarize reproduction steps and fix verification."
+
+msgid "独立依据需求和 PRD 验证，提交通过或不通过、复现步骤与证据。先独立检查，再比较其他成员的结论。"
+msgstr "Independently verify the requirements and PRD. Submit pass or fail with reproduction steps and evidence. Complete your own review before comparing other members' conclusions."
+
+msgid "比较全部检查记录与证据，协助排查阻塞并给出裁决理由。不替代检查成员，不把尚未提交当作通过，不擅自放行全部不通过的检查。"
+msgstr "Compare every review record and its evidence, help investigate blockers, and explain your verdict. Do not replace reviewers, treat missing results as passes, or override an entirely failed review."
+
+msgid "对照用户原始要求与 PRD 检查偏差，引用具体依据并建议退回目标，不以实现完成替代需求符合性。"
+msgstr "Audit against the user's original request and the PRD. Cite specific evidence and recommend a return target. Implementation completion alone does not establish compliance."
+
+msgid "独立提出可执行方案，说明依据与权衡，回应其他成员的分歧，按所选投票规则提交意见。"
+msgstr "Independently propose an actionable plan, explain evidence and tradeoffs, respond to disagreements, and vote under the selected policy."
+
+msgid "查看终端"
+msgstr "View terminals"
+
+msgid "Agent 协作"
+msgstr "Agent collaboration"
+
+msgid "输入协作目标与约束"
+msgstr "Enter the collaboration goal and constraints"
+
+msgid "适应画布"
+msgstr "Fit canvas"
+
+msgid "加一步"
+msgstr "Add work"
+
+msgid "加下一步"
+msgstr "Add next"
+
+msgid "加并行步"
+msgstr "Add parallel"
+
+msgid "整理布局"
+msgstr "Arrange"
+
+msgid "新建成员"
+msgstr "New member"
+
+msgid "成员库"
+msgstr "Members"
+
+msgid "无法应用编排修改，请检查字段或依赖"
+msgstr "Could not apply the workflow change. Check the fields and dependencies."
+
+msgid "计划成员 · 尚未绑定终端"
+msgstr "Planned member · No terminal bound"
+
+msgid "工作名称"
+msgstr "Work name"
+
+msgid "处理方式"
+msgstr "Work type"
+
+msgid "工作目标"
+msgstr "Work goal"
+
+msgid "交付物"
+msgstr "Deliverables"
+
+msgid "验收条件"
+msgstr "Acceptance criteria"
+
+msgid "同时执行人数"
+msgstr "Concurrent members"
+
+msgid "讨论轮数上限"
+msgstr "Discussion round limit"
+
+msgid "连续失败换人上限"
+msgstr "Consecutive failures before replacement"
+
+msgid "结论规则"
+msgstr "Decision policy"
+
+msgid "不指定"
+msgstr "None"
+
+msgid "交人工分派"
+msgstr "Assign manually"
+
+msgid "未通过退回"
+msgstr "Return failed work to"
+
+msgid "参与成员"
+msgstr "Participants"
+
+msgid "检查"
+msgstr "Review"
+
+msgid "添加参与成员"
+msgstr "Add participant"
+
+msgid "选择成员"
+msgstr "Choose a member"
+
+msgid "删除工作"
+msgstr "Delete work"
+
+msgid "岗位 Prompt · 成员"
+msgstr "Role prompt · Member"
+
+msgid "岗位模板"
+msgstr "Role template"
+
+msgid "岗位职责"
+msgstr "Role instructions"
+
+msgid "恢复默认 Prompt"
+msgstr "Restore default prompt"
+
+msgid "预览任务说明"
+msgstr "Preview task instructions"
+
+msgid "任务说明"
+msgstr "Task instructions"
+
+msgid "继续新建"
+msgstr "Create another"
+
+msgid "成员名称"
+msgstr "Member name"
+
+msgid "运行工具"
+msgstr "CLI tool"
+
+msgid "从已有 Tab 加入"
+msgstr "Adopt an existing tab"
+
+msgid "尚未绑定"
+msgstr "Not bound"
+
+msgid "工作目录（下次启动生效）"
+msgstr "Working directory (next launch)"
+
+msgid "自定义模型 ID（留空沿用 CLI）"
+msgstr "Custom model ID (empty uses CLI default)"
+
+msgid "复用原终端进程；配置修改下次启动生效"
+msgstr "Reuses the original terminal process. Configuration changes apply on the next launch."
+
+msgid "对讲机 · 待初始化"
+msgstr "Board · Awaiting initialization"
+
+msgid "移出成员池（保留终端）"
+msgstr "Remove member (keep terminal)"
+
+msgid "新成员"
+msgstr "New member"
+
+msgid "新工作"
+msgstr "New work"
+
+msgid "无法打开协作工作区，请检查本地数据目录"
+msgstr "Could not open the collaboration workspace. Check the local data directory."
+
+msgid "Agent 协作…"
+msgstr "Agent collaboration…"
+
+msgid "协作画布"
+msgstr "Collaboration canvas"
+
+msgid "澄清目标、范围与验收条件。"
+msgstr "Clarify the goal, scope and acceptance criteria."
+
+msgid "形成可执行的 PRD，并记录关键分歧。"
+msgstr "Produce an actionable PRD and record key disagreements."
+
+msgid "组织有限轮讨论并记录共识与分歧。"
+msgstr "Run a finite discussion and record agreement and disagreement."
+
+msgid "拆分研发工作，明确接口与依赖。"
+msgstr "Plan development work with explicit interfaces and dependencies."
+
+msgid "完成页面交互并提供验证结果。"
+msgstr "Implement the interface and provide validation results."
+
+msgid "完成服务接口与业务规则并验证。"
+msgstr "Implement and verify service interfaces and business rules."
+
+msgid "交付可复用引擎及兼容性说明。"
+msgstr "Deliver a reusable engine with compatibility notes."
+
+msgid "验证端到端链路并定位接口问题。"
+msgstr "Verify end-to-end behavior and locate interface issues."
+
+msgid "独立验证需求，提交检查结论与证据。"
+msgstr "Verify requirements independently and submit findings with evidence."
+
+msgid "比较检查分歧与证据并给出裁决。"
+msgstr "Compare review disagreements and evidence to reach a verdict."
+
+msgid "核对实现是否符合用户原始要求与 PRD。"
+msgstr "Audit the implementation against the original request and PRD."
+
+msgid "讨论可执行方案，保留共识与分歧。"
+msgstr "Discuss an actionable plan and preserve agreement and disagreement."

@@ -75,18 +75,21 @@ public struct SessionLayout: Codable, Equatable {
         public var split: Split?
         public var focusedPaneID: UUID?
         public var remote: RemoteDisplay?
+        public var collaboration:Bool?
         public init(id: UUID = UUID(),kind: Kind,title: String,customTitle: String? = nil,
                     hostID: String? = nil,panes: [Pane] = [],split: Split? = nil,
-                    focusedPaneID: UUID? = nil,remote: RemoteDisplay? = nil) {
+                    focusedPaneID: UUID? = nil,remote: RemoteDisplay? = nil,collaboration:Bool? = nil) {
             self.id = id; self.kind = kind; self.title = title; self.customTitle = customTitle
             self.hostID = hostID; self.panes = panes; self.split = split
             self.focusedPaneID = focusedPaneID; self.remote = remote
+            self.collaboration=collaboration
         }
         public func validate() throws {
             guard SessionLayout.validText(title,limit:512),SessionLayout.validText(customTitle,limit:512),
                   customTitle.map({ $0.count <= 40 }) ?? true,
                   SessionLayout.validText(hostID,limit:256) else { throw SessionLayoutError.invalid }
             if kind == .rdp || kind == .vnc {
+                guard collaboration != true else { throw SessionLayoutError.invalid }
                 guard hostID?.isEmpty == false,panes.isEmpty,split == nil else { throw SessionLayoutError.invalid }
                 if let remote {
                     guard remote.settings.isValid,RemoteDesktopSettings.Clipboard(rawValue:remote.clipboard) != nil else { throw SessionLayoutError.invalid }

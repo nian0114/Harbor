@@ -500,10 +500,19 @@ class TermTab: NSObject {
 /// 工作区 tab：tabs[] 里的会话页包装（对齐 Linux tab→workspace 壳）。
 /// term/session/title/statusDot 同步自焦点叶；running 为任一叶存活。
 final class WsTab: TermTab {
-    override var stateDefaultAction: NSButton? { ws.focusedLeaf?.stateDefaultAction }
+    private(set) var collaboration:CollaborationWorkspace?
+    @discardableResult func enableCollaboration(directory:URL? = nil) throws -> CollaborationWorkspace {
+        if let collaboration { return collaboration }
+        let controller=try CollaborationWorkspace(owner:self,directory:directory)
+        collaboration=controller; controller.view.translatesAutoresizingMaskIntoConstraints=false; view.addSubview(controller.view)
+        NSLayoutConstraint.activate([controller.view.leadingAnchor.constraint(equalTo:view.leadingAnchor),controller.view.trailingAnchor.constraint(equalTo:view.trailingAnchor),controller.view.topAnchor.constraint(equalTo:view.topAnchor),controller.view.bottomAnchor.constraint(equalTo:view.bottomAnchor)])
+        ws.collaborationChanged(); return controller
+    }
+    override var stateDefaultAction: NSButton? { if let collaboration,!collaboration.view.isHidden { return collaboration.terminalButton }; return ws.focusedLeaf?.stateDefaultAction }
     override func dismissOverlays() { ws.leavesList.forEach { $0.dismissOverlays() } }
     override func didMove(to window:MainWindow) { ws.leavesList.forEach { $0.didMove(to:window) } }
     override var sessionListState: SessionListState {
+        if collaboration != nil,ws.leavesList.allSatisfy({ $0 is WorkspacePickerTab }) { return .ready }
         let states = ws.leavesList.map(\.sessionListState)
         if states.allSatisfy({ $0 == .ended }) { return .ended }
         if states.allSatisfy({ $0 == .failed || $0 == .ended }) { return .failed }
@@ -566,7 +575,7 @@ final class WsTab: TermTab {
     }
     /// 唤醒重连按叶处理（SleepPolicy 直接收叶），WsTab 壳不参与。
     override var wakeReconnectable: Bool { false }
-    override func kill() { ws.killAll() }
+    override func kill() { collaboration?.close(); ws.killAll() }
 
     // ---- ⌘F 转发到 Workspace（焦点 pane 的 find bar） ----
     override func openFind() { ws.openFind() }

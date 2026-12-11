@@ -733,7 +733,7 @@ macOS 自动化使用伪终端验证上述两档各 64KiB 双向原始字节、�
 
 **基础会话与消息通道**
 
-- **macOS实施记录**：已建立原生共享关系模型、有限轮次/裁决/冷却规则，以及按成员/进程身份验证的持久类型消息API（四场景、真实Tab/pane绑定引用、DAG/返工、可变检查职责、岗位Prompt与原子编辑/撤销）；这些底层能力不代表成员已启动或对讲机已通过真实CLI验收。原生画布、CLI/socket与安全PTY派发继续接入，执行详情见`docs/dev/macos-d16-implementation.md`，公开边界见`docs/api/collaboration.md`。
+- **macOS实施记录**：已建立共享关系模型、有限轮次/裁决/冷却规则、按成员/进程身份验证的持久消息API与本机CLI/socket；原生AppKit编辑器已接入四场景、圆桌/卡片、DAG/返工、缩放平移、节点/成员拖移、设置抽屉、岗位Prompt与撤销，并验证真实SSH成员绑定和双向名称同步。设计态不启动Agent，绑定普通Shell不代表Agent就绪；安全PTY派发、成员启动/环境配置、远端board通道及完整运行态仍继续实施。执行详情见`docs/dev/macos-d16-implementation.md`，公开边界见`docs/api/collaboration.md`。
 
 - 所有成员使用用户安装的官方 CLI（Claude Code、Codex CLI、Kiro CLI、agy-cli、Gemini CLI 或自定义命令），运行于各自独立 PTY；保留原有认证、目录和终端上下文，不注入 MCP、不读取或代理 OAuth、不做自动切号。
 - 讨论板唯一真相源存于本机 Harbor；本地会话通过 Unix Socket 与 `/tmp/harbor-board/<ws>/` 交换内容；远端 SSH 会话复用 FR-06 反向转发及按需 SFTP 快照。各成员的业务仓库、主机和目录可不同。

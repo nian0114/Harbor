@@ -130,7 +130,7 @@ final class SessionRecoveryCoordinator {
             if activateLocal,target.tabs.indices.contains(target.selTab) {
                 // Local processes cannot cause password/Touch ID cascades.
                 let tab = target.tabs[target.selTab]
-                let leaves = (tab as? WsTab)?.ws.leavesList ?? [tab]
+                let leaves = (tab as? WsTab)?.collaboration?.view.isHidden == false ? [] : (tab as? WsTab)?.ws.leavesList ?? [tab]
                 for leaf in leaves where leaf.restorationSource?.kind == .local { leaf.activateRestoredSession() }
             }
             if !failed.tabs.isEmpty {

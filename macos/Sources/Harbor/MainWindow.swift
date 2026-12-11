@@ -259,6 +259,13 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         leaf.startSession()
         t.term?.window?.makeFirstResponder(t.term)
     }
+    func newCollaboration() {
+        let leaf=WorkspacePickerTab(),tab=WsTab(restoring:[leaf],model:WsModel(firstId:leaf.wsLeafId),title:L("Agent 协作"),workspaceMode:true)
+        do {
+            let controller=try tab.enableCollaboration(); _=tab.rename(L("Agent 协作"))
+            appendTransferredTab(tab); applySettings(); tab.ws.layoutNow(); controller.showDesign()
+        } catch { tab.kill(); terminalInputFeedback(L("无法打开协作工作区，请检查本地数据目录"),in:content) }
+    }
     func openRecording(_ url:URL) {
         let tab=RecordingPlaybackTab(url:url);installSessionTab(tab);applySettings()
     }
