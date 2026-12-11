@@ -73,6 +73,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let restored=try XCTUnwrap(window.tabs[window.selTab] as? WsTab),design=try XCTUnwrap(restored.collaboration)
         XCTAssertTrue(restored.allSessions.isEmpty)
         SessionRestoration.activateReopened(restored); XCTAssertTrue(restored.allSessions.isEmpty)
+        XCTAssertEqual(SessionRestoration.connectAllWithoutInteraction(in:window),0); XCTAssertTrue(restored.allSessions.isEmpty)
         design.showTerminal(); pump()
         XCTAssertTrue(restored.ws.focusedLeaf?.session?.alive == true)
         XCTAssertNotEqual(restored.ws.focusedLeaf?.session?.inputIdentity,original)

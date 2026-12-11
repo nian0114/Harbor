@@ -19,6 +19,7 @@ final class SessionRecoveryCoordinator {
     private(set) var pending: [SessionLayout.Window] = []
     private var finished = false
     private var installing = false
+    private var bannerState=""
     private(set) var lastWriteError: Error?
     init(app:App,directory:URL) { self.app = app; store = SessionLayoutStore(directory:directory) }
     deinit { observers.forEach(NotificationCenter.default.removeObserver); checkpoint?.cancel() }
@@ -63,6 +64,7 @@ final class SessionRecoveryCoordinator {
     }
     func schedule() {
         guard !finished,!installing else { return }
+        updateBanner()
         checkpoint?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.persist() }
         checkpoint = work; DispatchQueue.main.asyncAfter(deadline:.now()+0.5,execute:work)
@@ -102,7 +104,12 @@ final class SessionRecoveryCoordinator {
     /// Return unresolved records, retaining missing hosts for a later retry.
     @discardableResult private func install(_ saved:[SessionLayout.Window],activateLocal:Bool) -> [SessionLayout.Window] {
         guard let app else { return saved }
-        installing = true; defer { installing = false }
+        installing = true
+        defer {
+            installing=false
+            if activateLocal,let window=app.mainWindows.first(where:{ $0.isKeyWindow }) ?? app.mainWindows.first,
+               window.tabs.indices.contains(window.selTab) { SessionRestoration.activateFocusedWithoutInteraction(window.tabs[window.selTab]) }
+        }
         var unresolved: [SessionLayout.Window] = []
         var used = Set<ObjectIdentifier>()
         for record in saved {
@@ -142,8 +149,28 @@ final class SessionRecoveryCoordinator {
     }
     private func updateBanner() {
         guard let app else { return }
+        let waiting=app.mainWindows.map { ($0,SessionRestoration.pendingLeaves(in:$0)) }
+        let state=pending.flatMap { $0.tabs.map { $0.id.uuidString } }.joined(separator:",")+"/"+waiting.map { $0.0.sessionLayoutID.uuidString+":"+$0.1.map { $0.wsLeafId.uuidString }.joined(separator:",") }.joined(separator:";")
+        guard state != bannerState else { return }; bannerState=state
         app.mainWindows.forEach { $0.setRecoveryBanner(nil) }
-        guard pendingTabCount > 0,let window = app.mainWindows.first else { return }
+        guard pendingTabCount > 0,let window = app.mainWindows.first else {
+            for (window,leaves) in waiting where !leaves.isEmpty {
+                let text=vWrappedLabel(String(format:L("%d 个恢复会话待连接"),leaves.count),font:.systemFont(ofSize:12),token:"text")
+                let connect=HBtn(L("全部连接"),style:.primary); connect.constrainToContent()
+                connect.setAccessibilityIdentifier("session-restore-connect-all"); connect.toolTip=L("仅自动连接无需交互认证的会话，其他会话请单独连接或启动。")
+                connect.onTap={ [weak self,weak window] in
+                    guard let window else { return }
+                    if SessionRestoration.connectAllWithoutInteraction(in:window) == 0 { terminalInputFeedback(L("其他会话需要单独认证或启动"),in:window.content) }
+                    self?.updateBanner()
+                }
+                let row=NSStackView(views:[text,NSView(),connect]); row.spacing=10; row.alignment = .centerY
+                let banner=NSView(); banner.wantsLayer=true; banner.layer?.hbBg="content"; banner.setAccessibilityIdentifier("session-restore-status")
+                row.translatesAutoresizingMaskIntoConstraints=false; banner.addSubview(row)
+                NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo:banner.leadingAnchor,constant:14),row.trailingAnchor.constraint(equalTo:banner.trailingAnchor,constant:-14),row.centerYAnchor.constraint(equalTo:banner.centerYAnchor)])
+                window.setRecoveryBanner(banner)
+            }
+            return
+        }
         let text = vWrappedLabel(String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount),font:.systemFont(ofSize:12),token:"text")
         let recover = HBtn(L("恢复上次会话"),style:.primary)
         recover.setAccessibilityIdentifier("session-recover"); recover.onTap = { [weak self] in self?.recover() }

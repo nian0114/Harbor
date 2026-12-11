@@ -58,6 +58,7 @@ final class ConnCtl {
 
     private var wasConnected = false
     private(set) var reconnectPending = false
+    var unattended=false
     private var awaitingReply = false
     private var reconnectTimer: Timer?
     private var retryCount = 0
@@ -276,6 +277,10 @@ final class ConnCtl {
         wasConnected = false
         logStart()
         let confirm = collectConfirmKeys()
+        if unattended,!confirm.isEmpty {
+            logFinish("cancelled","restored key requires confirmation")
+            delegate?.connFailed(self,code:0,title:L("已恢复 · 待认证"),details:nil); return
+        }
         if confirm.isEmpty { continueConnect(rows: rows, cols: cols) }
         else { confirmKeys(confirm, rows: rows, cols: cols) }
     }
@@ -296,6 +301,7 @@ final class ConnCtl {
         }
         candidates.append((hostId ?? "$target",hb_obj_get_str(target,"name").str,hb_obj_get_str(target,"user").str))
         guard let missing = candidates.first(where: { $0.2.isEmpty && usernames[$0.0] == nil }) else { return false }
+        if unattended { delegate?.connFailed(self,code:0,title:L("请输入用户名"),details:missing.1); return true }
         guard let window else {
             delegate?.connFailed(self,code:0,title:L("请输入用户名"),details:missing.1); return true
         }
@@ -429,7 +435,7 @@ final class ConnCtl {
                 cleanupCtx(); return
             }
         }
-        allowStartupSnippet = !persistentEnabled || persistentIdentity.create
+        allowStartupSnippet = !unattended && (!persistentEnabled || persistentIdentity.create)
         if persistentEnabled,let old=reuseVt { hb_vt_free(old);reuseVt=nil }
         if missingJump != nil { jumps.removeAll() }
         hopIds.append(hostId)
@@ -459,6 +465,7 @@ final class ConnCtl {
         // Probe shell targets after authentication on every connection.
         o.detect_os = mode == .shell
         o.command_hints = mode == .shell && v.settingsBool("autocomplete",false)
+        o.noninteractive=unattended
         o.reuse_vt = reuseVt
         o.mode = mode == .sftp ? HB_SSH_MODE_SFTP :
                  mode == .forward ? HB_SSH_MODE_FORWARD : HB_SSH_MODE_SHELL
