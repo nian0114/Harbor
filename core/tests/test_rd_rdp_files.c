@@ -5,6 +5,7 @@
 #include <freerdp/utils/cliprdr_utils.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <sys/stat.h>
 
 static struct { UINT32 format,stream,length;UINT16 flags;char name[64];BYTE *bytes;UINT32 caps; } captured;
 static UINT formats(CliprdrClientContext *c,const CLIPRDR_FORMAT_LIST *list)
@@ -150,6 +151,43 @@ int main(void)
     legacy=hb_rd_clipboard_files(&rd,large_paths,1);CHECK(legacy>0);pump(&rd,&be);
     CHECK_EQ_INT(stages(&rd,legacy,NULL,NULL),HB_RD_FILE_OFFERED);
     CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
+    char folder[PATH_MAX],folder_empty[PATH_MAX],folder_data[PATH_MAX],folder_big[PATH_MAX];
+    snprintf(folder,sizeof folder,"%s/Project",root);snprintf(folder_empty,sizeof folder_empty,"%s/empty",folder);
+    snprintf(folder_data,sizeof folder_data,"%s/payload.txt",folder);snprintf(folder_big,sizeof folder_big,"%s/big.bin",folder);
+    CHECK_EQ_INT(mkdir(folder,0700),0);CHECK_EQ_INT(mkdir(folder_empty,0700),0);
+    fd=open(folder_data,O_CREAT|O_EXCL|O_WRONLY,0600);CHECK(fd>=0);CHECK_EQ_INT(write(fd,"abc",3),3);close(fd);
+    fd=open(folder_big,O_CREAT|O_EXCL|O_WRONLY,0600);CHECK(fd>=0);CHECK_EQ_INT(ftruncate(fd,(off_t)(UINT64_C(1)<<31)),0);close(fd);
+    /* Nested files, not just the number of top-level drop URLs, participate
+     * in capability checks before the previous offer is replaced. */
+    const char *tree[]={folder};uint64_t tree_id=hb_rd_clipboard_files(&rd,tree,1);CHECK(tree_id>0);pump(&rd,&be);
+    CHECK_EQ_INT(stages(&rd,tree_id,NULL,NULL),HB_RD_FILE_FAILED);CHECK(be.file_offer&&be.file_offer->id==legacy);
+    general.generalFlags=captured.caps;CHECK_EQ_INT(clip.ServerCapabilities(&clip,&caps),CHANNEL_RC_OK);
+    tree_id=hb_rd_clipboard_files(&rd,tree,1);CHECK(tree_id>0);pump(&rd,&be);
+    CHECK_EQ_INT(stages(&rd,tree_id,NULL,NULL),HB_RD_FILE_OFFERED);CHECK(be.file_offer&&be.file_offer->total==(UINT64_C(1)<<31)+3);
+    hb_rd_clipboard_files_cancel(&rd,tree_id);pump(&rd,&be);CHECK_EQ_INT(stages(&rd,tree_id,NULL,NULL),HB_RD_FILE_CANCELLED);unlink(folder_big);
+    tree_id=hb_rd_clipboard_files(&rd,tree,1);CHECK(tree_id>0);pump(&rd,&be);
+    CHECK_EQ_INT(stages(&rd,tree_id,NULL,NULL),HB_RD_FILE_OFFERED);CHECK(be.file_offer&&be.file_offer->total==3);
+    CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
+    descriptors=NULL;count=0;CHECK_EQ_INT(cliprdr_parse_file_list(captured.bytes,captured.length,&descriptors,&count),0);CHECK_EQ_INT(count,3);
+    if(descriptors&&count==3){
+        const char *names[]={"Project","Project\\empty","Project\\payload.txt"};
+        for(UINT32 i=0;i<count;i++){char *name=ConvertWCharToUtf8Alloc(descriptors[i].cFileName,NULL);CHECK_EQ_STR(name,names[i]);free(name);
+            CHECK_EQ_INT((descriptors[i].dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)!=0,i<2);}
+    }
+    free(descriptors);CHECK_EQ_INT(stages(&rd,tree_id,NULL,NULL),0);CHECK(be.file_offer&&!be.file_offer->sent);
+    request(&clip,0,FILECONTENTS_RANGE,0,1,false,0);CHECK_EQ_INT(captured.flags,CB_RESPONSE_FAIL);CHECK(be.file_offer&&be.file_offer->id==tree_id);
+    request(&clip,2,FILECONTENTS_RANGE,0,3,false,0);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);CHECK_EQ_INT(captured.length,3);CHECK(!memcmp(captured.bytes,"abc",3));
+    CHECK_EQ_INT(stages(&rd,tree_id,NULL,&done),HB_RD_FILE_SENT);CHECK_EQ_INT(done,3);
+    lock.clipDataId=999;CHECK_EQ_INT(clip.ServerLockClipboardData(&clip,&lock),CHANNEL_RC_OK);
+    hb_rd_clipboard(&rd,"text after folder");pump(&rd,&be);CHECK(be.file_offer==NULL);
+    request(&clip,2,FILECONTENTS_RANGE,0,3,true,999);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);CHECK(!memcmp(captured.bytes,"abc",3));
+    hb_rd_clipboard_files_cancel(&rd,tree_id);pump(&rd,&be);CHECK_EQ_INT(stages(&rd,tree_id,NULL,NULL),HB_RD_FILE_CANCELLED);
+    request(&clip,2,FILECONTENTS_RANGE,0,3,true,999);CHECK_EQ_INT(captured.flags,CB_RESPONSE_FAIL);
+    /* An empty directory needs only its successful descriptor response. */
+    const char *empty_tree[]={folder_empty};tree_id=hb_rd_clipboard_files(&rd,empty_tree,1);CHECK(tree_id>0);pump(&rd,&be);stages(&rd,tree_id,NULL,NULL);
+    CHECK_EQ_INT(clip.ServerFormatDataRequest(&clip,&meta),CHANNEL_RC_OK);CHECK_EQ_INT(captured.flags,CB_RESPONSE_OK);
+    CHECK_EQ_INT(stages(&rd,tree_id,NULL,&done),HB_RD_FILE_SENT);CHECK_EQ_INT(done,0);
+    hb_rd_clipboard_files_cancel(&rd,tree_id);pump(&rd,&be);unlink(folder_data);CHECK_EQ_INT(rmdir(folder_empty),0);CHECK_EQ_INT(rmdir(folder),0);
     file_reset_locked(&be);hb__rd_clip_receiver_free(be.receiver);rdp_map_del(&context);free(captured.bytes);free(data);free(rd.in_q);free(be.clip_text);
     close(rd.ev_r);close(rd.ev_w);close(rd.cmd_r);close(rd.cmd_w);pthread_mutex_destroy(&rd.ev_mu);pthread_mutex_destroy(&rd.in_mu);pthread_mutex_destroy(&be.clip_mu);
     unlink(first);unlink(empty);unlink(second);CHECK_EQ_INT(rmdir(root),0);

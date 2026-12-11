@@ -26,7 +26,7 @@ final class RdpClipboardFiles {
     func permitExplicitTextForwarding() { pasteboardVersion=nil }
     @discardableResult func drop(_ urls:[URL],session:RdSession) -> Bool {
         guard let surface=surface(),!urls.isEmpty,urls.count<=64,urls.allSatisfy({ $0.isFileURL }) else {
-            if let surface=surface() { terminalInputFeedback(L("一次最多发送 64 个普通文件；文件夹请先打包"),in:surface) }; return false
+            if let surface=surface() { terminalInputFeedback(L("一次最多发送 64 项（包含文件夹及子项）"),in:surface) }; return false
         }
         let next=submit(urls,session)
         guard next != 0 else { terminalInputFeedback(L("文件发送已被只读或剪贴板设置阻止"),in:surface); return false }
@@ -56,8 +56,8 @@ final class RdpClipboardFiles {
             state=cancelRequested ? .cancelled : .failed
             switch event.text.str {
             case "unsupported":error=L("远端尚未提供文件剪贴板能力")
-            case "source_changed":error=L("源文件已变化或不可读取，请重新拖入")
-            case "invalid_files":error=L("请选择可读的普通文件，并检查 Windows 文件名是否可用")
+            case "source_changed":error=L("源文件或文件夹已变化或不可读取，请重新拖入")
+            case "invalid_files":error=L("请选择可读的文件或文件夹；总计最多 64 项、16 层，名称须适用于 Windows，且不能包含链接。")
             case "policy":error=L("文件发送已被只读或剪贴板设置阻止")
             default:error=L("无法准备文件，请稍后重试")
             }
@@ -113,7 +113,7 @@ final class RdpClipboardFiles {
     private func refresh() {
         let status:String,color:String
         switch state {
-        case .preparing:status=String(format:L("正在准备 %d 个文件…"),count);color="blue"
+        case .preparing:status=String(format:L("正在准备 %d 个项目…"),count);color="blue"
         case .waiting:status=L("文件已放入远端剪贴板 · 在远端文件夹按 Ctrl+V 粘贴");color="blue"
         case .providing:
             status=String(format:receiving ? L("正在接收文件 · %@ / %@") : L("正在传输文件 · %@ / %@"),ByteCountFormatter.string(fromByteCount:Int64(clamping:done),countStyle:.file),ByteCountFormatter.string(fromByteCount:Int64(clamping:total),countStyle:.file));color="blue"

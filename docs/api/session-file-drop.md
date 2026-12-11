@@ -74,14 +74,34 @@ its open-file cache. Its endpoint gate runs before any REALPATH/list request.
 
 `hb_rd_clipboard_files(rd, paths, count)` copies 1…64 explicit absolute paths
 into the RDP worker queue and returns a per-session nonzero operation ID (zero
-means not queued). This is not an upload receipt. Only regular files with usable
-Windows basenames are supported; directories remain a later layer. The worker
-opens read-only handles, preserves file identity, serializes standard
+means not queued). This is not an upload receipt. Regular files and bounded
+directory trees with usable Windows names are supported. The worker enumerates
+selected roots, opens read-only handles, preserves file/directory identity and
+serializes standard
 FileGroupDescriptorW and serves FileContents size/range requests of at most
 1 MiB. Per-file sizes/offsets are 64-bit (at most 1 TiB per file); files of at
 least 2 GiB require the peer's huge-file capability. Source metadata is checked before
-and after reads; detected source changes revoke that offer. Initial validation
+and after reads, including directory ancestors; detected source changes revoke
+that offer. Initial validation
 failure preserves the previous selection.
+
+The flattened list contains at most 64 total entries, including selected roots,
+directories and files. Paths have at most 16 components including the root and
+at most 259 UTF-16 units in their complete relative Windows pathname. Parents
+precede descendants; children use deterministic byte order. Descriptors expose
+only the selected root basename and backslash-separated descendants, never
+absolute local paths. Directory attributes preserve empty directories and omit
+the file-size flag; only regular-file bytes contribute to totals. A successful
+descriptor response supplies empty-directory/empty-file entries without requiring
+redundant content requests; directory range reads are rejected.
+
+Descendants are opened relative to pinned directory handles with `openat` and
+`O_NOFOLLOW`. Links, special files, unreadable entries, Windows name collisions,
+over-depth paths and over-limit trees reject the entire new selection. Trailing
+slashes on selected roots do not bypass the no-link rule. Enumeration and reads
+validate file/directory metadata; changed directory membership or renamed parents
+cannot redirect a read into a replacement pathname. Failure/cancel/disconnect
+closes retained handles through the existing offer/lock ownership rules.
 
 Duplicate outbound and inbound names use WinPR's Unicode UTF-16 uppercase
 mapping, independent of the Mac/Linux C locale. Non-ASCII case aliases such as
@@ -128,15 +148,17 @@ Drag preparation neither changes the Mac clipboard nor focuses its controls.
 The unchanged old Mac text clipboard is suppressed after a file drop, so mouse
 movement does not overwrite the file offer. A new local copy (including identical
 text), or an explicit Send clipboard action, may replace it; received remote text
-does not bounce back. Actual Windows paste/default Desktop placement, directories,
-drive redirection and Helper remain subsequent implementation and acceptance
+does not bounce back. Native preparation counts selected roots; byte progress
+uses Core's total across every descendant file. Actual Windows folder paste,
+default Desktop placement, reverse directory reception, drive redirection and
+Helper remain subsequent implementation and acceptance
 layers. Native remote file URL realization is described below.
 
 ## RDP receive storage foundation
 
 The internal `rd_file_receive` layer parses only bounded FileGroupDescriptorW
 metadata (1…64 regular files; exact wire length; at most 1 TiB each). It validates
-UTF-16, basenames, attributes, duplicate ASCII case variants and the negotiated
+UTF-16, basenames, attributes, duplicate Unicode case variants and the negotiated
 2 GiB huge-file boundary. Paths, directories, reparse points, reserved device
 names and malformed/unterminated names are rejected. Parsing alone neither
 requests contents nor creates local files.

@@ -433,7 +433,7 @@ static void file_offer_input(rd_rdp *be,const rd_in *in)
     rdp_file_offer *offer=calloc(1,sizeof *offer);
     if(!offer){hb__rd_file_offer_free(files);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"storage");return;}
     offer->files=files;offer->id=in->id;offer->refs=1;
-    for(int i=0;i<count;i++){
+    for(size_t i=0;i<hb__rd_file_offer_count(files);i++){
         uint64_t size=0;if(!hb__rd_file_offer_size(files,(uint32_t)i,&size)){file_release(offer);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"source_changed");return;}
         offer->total+=size;
     }
@@ -442,7 +442,7 @@ static void file_offer_input(rd_rdp *be,const rd_in *in)
     else {
         // Validate capability before replacing the current clipboard selection.
         bool supported=!be->file_caps_received||(be->file_peer_flags&CB_STREAM_FILECLIP_ENABLED);
-        for(int i=0;supported&&be->file_caps_received&&i<count;i++){
+        for(size_t i=0;supported&&be->file_caps_received&&i<hb__rd_file_offer_count(files);i++){
             uint64_t size=0;supported=hb__rd_file_offer_size(files,(uint32_t)i,&size)&&(size<(UINT64_C(1)<<31)||(be->file_peer_flags&CB_HUGE_FILE_SUPPORT_ENABLED));
         }
         if(!supported){file_release(offer);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"unsupported");}

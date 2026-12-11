@@ -9959,8 +9959,8 @@ msgstr "Copy initialization instructions"
 msgid "选中连线后拖动端点改接；按 Esc 取消"
 msgstr "Select a connection and drag an endpoint to reconnect; press Esc to cancel"
 
-msgid "一次最多发送 64 个普通文件；文件夹请先打包"
-msgstr "Send up to 64 regular files at a time; archive folders first"
+msgid "一次最多发送 64 项（包含文件夹及子项）"
+msgstr "Send up to 64 items, including folders and their contents"
 
 msgid "文件发送已被只读或剪贴板设置阻止"
 msgstr "Read-only or clipboard settings prevent sending files"
@@ -9971,17 +9971,17 @@ msgstr "The remote file clipboard capability was not confirmed. Reconnect and tr
 msgid "远端尚未提供文件剪贴板能力"
 msgstr "The remote session does not provide file clipboard support"
 
-msgid "源文件已变化或不可读取，请重新拖入"
-msgstr "The source changed or cannot be read. Drop it again."
+msgid "源文件或文件夹已变化或不可读取，请重新拖入"
+msgstr "The source file or folder changed or cannot be read. Drop it again."
 
-msgid "请选择可读的普通文件，并检查 Windows 文件名是否可用"
-msgstr "Choose readable regular files with names supported by Windows"
+msgid "请选择可读的文件或文件夹；总计最多 64 项、16 层，名称须适用于 Windows，且不能包含链接。"
+msgstr "Choose readable files or folders, with at most 64 total items and 16 levels. Names must be supported by Windows, and links are not supported."
 
 msgid "无法准备文件，请稍后重试"
 msgstr "Unable to prepare the files. Try again later."
 
-msgid "正在准备 %d 个文件…"
-msgstr "Preparing %d file(s)…"
+msgid "正在准备 %d 个项目…"
+msgstr "Preparing %d item(s)…"
 
 msgid "文件已放入远端剪贴板 · 在远端文件夹按 Ctrl+V 粘贴"
 msgstr "Files are on the remote clipboard. Press Ctrl+V in a remote folder to paste."

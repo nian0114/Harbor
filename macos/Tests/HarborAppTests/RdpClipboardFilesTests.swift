@@ -9,6 +9,7 @@ import XCTest
 final class RdpClipboardFilesTests:AppControllerTestCase {
     private var host:NSWindow!,surface:NSView!,controller:RdpClipboardFiles!,session:RdSession!,other:RdSession!,root:URL!
     private var nextID:UInt64=0,cancelled:[UInt64]=[]
+    private var submitted:[[URL]]=[]
     override func setUpWithError() throws {
         try super.setUpWithError()
         XCTAssertEqual(hb_core_init(),0)
@@ -18,7 +19,7 @@ final class RdpClipboardFilesTests:AppControllerTestCase {
         surface=NSView();surface.wantsLayer=true;surface.layer?.hbBg="content";host.contentView=surface;host.makeKeyAndOrderFront(nil)
         var options=hb_rd_opts();options.proto=HB_RD_RDP;options.port=1;options.noninteractive=true;options.connect_timeout_s=1
         "127.0.0.1".withCString { options.host=$0;session=RdSession(opts:&options);other=RdSession(opts:&options) }
-        controller=RdpClipboardFiles(surface:{ [weak self] in self?.surface },submit:{ [weak self] _,_ in self?.nextID += 1;return self?.nextID ?? 0 },cancel:{ [weak self] id,_ in self?.cancelled.append(id) })
+        controller=RdpClipboardFiles(surface:{ [weak self] in self?.surface },submit:{ [weak self] urls,_ in self?.submitted.append(urls);self?.nextID += 1;return self?.nextID ?? 0 },cancel:{ [weak self] id,_ in self?.cancelled.append(id) })
     }
     override func tearDownWithError() throws {
         controller.invalidate();controller=nil;session.close();session.free_();other.close();other.free_();session=nil;other=nil
@@ -75,6 +76,41 @@ final class RdpClipboardFilesTests:AppControllerTestCase {
                 let bitmap=try XCTUnwrap(surface.bitmapImageRepForCachingDisplay(in:surface.bounds));surface.cacheDisplay(in:surface.bounds,to:bitmap)
                 try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:folder.appendingPathComponent(skin.id+".png"))
             }
+        }
+    }
+    func testFolderDropStaysOneOperationAndUsesCoreByteTotalsUntilItsReceipt() throws {
+        let folder=root.appendingPathComponent("Project",isDirectory:true)
+        try FileManager.default.createDirectory(at:folder.appendingPathComponent("empty"),withIntermediateDirectories:true)
+        try Data("inside".utf8).write(to:folder.appendingPathComponent("payload.txt"))
+        XCTAssertTrue(controller.drop([folder],session:session));pump()
+        XCTAssertEqual(submitted,[[folder]],"Only Core enumerates a directory; the main thread submits selected roots")
+        XCTAssertEqual(controller.state,.preparing)
+        let status=try XCTUnwrap(all(surface).first { $0.accessibilityIdentifier()=="rdp-files-status" } as? NSTextField)
+        XCTAssertEqual(status.stringValue,String(format:L("正在准备 %d 个项目…"),1))
+        event(HB_RD_FILE_OFFERED,total:6);pump();XCTAssertEqual(controller.total,6)
+        event(HB_RD_FILE_PROGRESS,done:3,total:6);pump()
+        let progress=try XCTUnwrap(all(surface).compactMap { $0 as? TransferProgressView }.first)
+        XCTAssertEqual(progress.fraction,0.5)
+        event(HB_RD_FILE_SENT,done:6,total:6);pump();XCTAssertEqual(controller.state,.provided)
+        XCTAssertEqual(status.stringValue,L("文件内容已发送，落盘结果请在远端确认"))
+        XCTAssertEqual(submitted.count,1);XCTAssertTrue(cancelled.isEmpty)
+    }
+    func testFolderValidationFailureExplainsBoundsAndStaysReadableInEveryTheme() throws {
+        let old=Theme.appThemeID,mode=Theme.mode;defer { Theme.appThemeID=old;Theme.mode=mode;Theme.reapply() }
+        let folder=root.appendingPathComponent("Project",isDirectory:true)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        host.setContentSize(.init(width:300,height:300))
+        for skin in AppTheme.all {
+            Theme.appThemeID=skin.id;Theme.mode=skin.isDark ? .dark : .light;Theme.reapply()
+            XCTAssertTrue(controller.drop([folder],session:session))
+            var failure=hb_rd_event();failure.type=HB_RD_EV_FILE_CLIPBOARD;failure.id=controller.id ?? 0;failure.code=Int32(HB_RD_FILE_FAILED.rawValue)
+            "invalid_files".withCString { failure.text=UnsafeMutablePointer(mutating:$0);controller.receive(failure,from:session) };pump()
+            XCTAssertEqual(controller.state,.failed)
+            let status=try XCTUnwrap(all(surface).first { $0.accessibilityIdentifier()=="rdp-files-status" } as? NSTextField)
+            let button=try XCTUnwrap(all(surface).first { $0.accessibilityIdentifier()=="rdp-files-cancel" } as? NSButton)
+            XCTAssertEqual(status.stringValue,L("请选择可读的文件或文件夹；总计最多 64 项、16 层，名称须适用于 Windows，且不能包含链接。"))
+            XCTAssertLessThanOrEqual(status.frame.maxX,button.frame.minX)
+            XCTAssertGreaterThanOrEqual(status.convert(status.bounds,to:surface).minY,0)
         }
     }
     func testReceiveCancelCanFinishAnAlreadyPublishedFileWithoutWaitingForAnotherReceipt() throws {
