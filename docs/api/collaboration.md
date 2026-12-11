@@ -37,6 +37,9 @@ explicit removal deletes an inherited/profile key. Credential keys such as
 in design metadata. Secrets resolve only at launch and must not enter prompts,
 board records or ordinary logs. Explicit model selection conflicts with an
 effective model environment variable instead of silently overriding it.
+Environment merging selects final sources/removals and checks model conflicts
+before any credential lookup. Overridden or removed Vault references are never
+read, so an obsolete profile credential cannot block a member that does not use it.
 
 Core `hb_pty_opts.argv` launches an absolute executable directly with a
 NULL-terminated argument vector (at most 256 entries), bypassing login-shell

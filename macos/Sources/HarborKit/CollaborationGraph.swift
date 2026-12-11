@@ -242,14 +242,21 @@ public struct AgentLaunchConfiguration: Codable, Equatable {
         // Validate profiles by the same schema before resolving any secrets.
         // A member may explicitly remove a profile's model variable below.
         profileConfiguration.modelID = ""; try profileConfiguration.validate()
-        var result = inherited
+        // Select the final source for every key before touching the Vault.
+        // A removed/overridden profile credential is not needed for launch.
+        var effective = Dictionary(uniqueKeysWithValues:inherited.map { ($0.key,Variable(key:$0.key,value:$0.value)) })
         for variable in profile+variables where variable.enabled {
             guard variable.key.range(of:#"^[A-Za-z_][A-Za-z0-9_]*$"#,options:.regularExpression) != nil else { throw CollaborationError.invalidConfiguration }
-            if variable.removed { result.removeValue(forKey:variable.key) }
-            else if let id = variable.secretID { result[variable.key] = try secret(id) }
-            else if let value = variable.value { result[variable.key] = value }
+            if variable.removed { effective.removeValue(forKey:variable.key) }
+            else if variable.secretID != nil || variable.value != nil { effective[variable.key] = variable }
         }
-        if !modelID.isEmpty,result.keys.contains(where:{ $0.uppercased().contains("MODEL") }) { throw CollaborationError.modelConflict }
+        if !modelID.isEmpty,effective.keys.contains(where:{ $0.uppercased().contains("MODEL") }) { throw CollaborationError.modelConflict }
+        var result:[String:String]=[:]
+        for key in effective.keys.sorted() {
+            guard let variable=effective[key] else { continue }
+            if let id=variable.secretID { result[key]=try secret(id) }
+            else if let value=variable.value { result[key]=value }
+        }
         return result
     }
 }

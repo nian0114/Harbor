@@ -194,3 +194,5 @@ FR-23本地启动前置：Core PTY支持绝对可执行文件+独立argv直接ex
 新AgentTermTab实际运行独立PTY；修改配置仅更新下次启动元数据，当前进程身份保持不变，重复启动已绑定成员拒绝。每次显式重启重新解析Vault存活cred/password，删除或错误类型不回退；明文敏感变量拒绝落盘，临时C环境字节使用后清零。实例不参与休眠自动重启，不将进程启动成功当作Agent空闲或board就绪。布局仅保存channel/member UUID，关闭重开读取私有board并核对原Tab/pane；选择/恢复Local/查看终端/Cmd-Shift-T均不自动启动，只有“启动成员”按钮可启动。旧布局保持兼容。
 
 40项原生回归、45项模型回归和1847项Swift文案覆盖通过，包含真实PTY参数与环境往返、密钥不入argv/布局、真实Vault引用/删除拒绝、错误前无副作用、下次配置与原实例不变、Agent待启动恢复，以及原普通终端/画布/FR-24/监控不回归。日志：agent-launch-native-final.log、agent-launch-model-final.log、agent-launch-i18n-final.log。官方已安装Codex/Claude仅检查--help的模型参数，没有发送模型请求；真实Agent自动通信、命名profile/候选发现/连接测试、远端环境和最终UI主题矩阵仍待完成。
+
+FR-23环境合并修复：先确定继承→连接配置→成员覆盖后的实际键/删除，再检查模型冲突，最后仅解析实际生效的Vault引用。被覆盖或移除的旧凭据不再被无谓读取，删除旧profile凭据不会阻断已明确移除该变量的成员；冲突也在读取密钥前拒绝。新增回归修前因读取deleted-credential失败，修后关系/启动计划回归通过；日志：environment-merge-before.log、environment-merge-after.log。
