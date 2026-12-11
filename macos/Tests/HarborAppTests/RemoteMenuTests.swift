@@ -16,8 +16,12 @@ final class RemoteMenuTests: XCTestCase {
             XCTAssertEqual(tab.remoteCommandState(command),original,command)
         }
     }
-    func testEachDropdownOnlyChangesItsOwnSettingAndUsesActualDepthStatus() {
-        let tab = DesktopTab(hostId:UUID().uuidString,title:"Menu fixture")
+    func testEachDropdownOnlyChangesItsOwnSettingAndUsesActualDepthStatus() throws {
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"proto","rdp")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let id = hb_obj_id(object).str; defer { Vault.shared.delete(id) }
+        let tab = DesktopTab(hostId:id,title:"Menu fixture")
         defer { tab.kill() }
         let original = tab.remoteSettings
         let resolution = tab.remoteMenuEntries(.resolution)
@@ -45,7 +49,7 @@ final class RemoteMenuTests: XCTestCase {
         defer { VMenu.close(); tab.kill(); window.close() }
         func all(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(all) }
         let resolution = try XCTUnwrap(all(tab.view).first { $0.accessibilityIdentifier() == "rd-open-resolution" } as? TBtn)
-        let color = try XCTUnwrap(all(tab.view).first { $0.accessibilityIdentifier() == "rd-open-color" } as? TBtn)
+        let color = try XCTUnwrap(all(tab.view).first { $0.accessibilityIdentifier() == "rd-open-clipboard" } as? TBtn)
         resolution.performClick(nil); XCTAssertTrue(VMenu.isOpen(in:window)); XCTAssertEqual(resolution.dropdownOpen,true)
         XCTAssertEqual(resolution.mode,.menuOpen)
         color.performClick(nil); XCTAssertTrue(VMenu.isOpen(in:window)); XCTAssertEqual(resolution.dropdownOpen,false); XCTAssertEqual(color.dropdownOpen,true)
@@ -67,19 +71,31 @@ final class RemoteMenuTests: XCTestCase {
         XCTAssertFalse(policy.shouldDismiss(try event(.leftMouseDown),in:overlay))
         XCTAssertTrue(policy.shouldDismiss(try event(.leftMouseUp),in:overlay))
     }
-    func testDockedToolbarHasSeparateDropdownsAndNoCanvasBadgeOrGear() throws {
+    func testDockedToolbarHasThreeLabeledGroupsAndOneEndAction() throws {
         let tab = DesktopTab(hostId:UUID().uuidString,title:"Toolbar fixture")
         defer { tab.kill() }
         func all(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(all) }
         let views = all(tab.view)
-        for id in ["rd-open-resolution","rd-open-color","rd-open-clipboard","rd-toggle-audio"] {
+        for id in ["rd-open-resolution","rd-open-clipboard","rd-open-view","rd-disconnect"] {
             XCTAssertNotNil(views.first { $0.accessibilityIdentifier() == id })
         }
         XCTAssertNil(views.first { $0.accessibilityIdentifier() == "rd-status-badge" })
         XCTAssertNil(views.first { $0.accessibilityIdentifier() == "rd-settings" })
         let controls = views.compactMap { $0 as? NSButton }
         let resolution = try XCTUnwrap(controls.first { $0.accessibilityIdentifier() == "rd-open-resolution" })
-        let color = try XCTUnwrap(controls.first { $0.accessibilityIdentifier() == "rd-open-color" })
+        let color = try XCTUnwrap(controls.first { $0.accessibilityIdentifier() == "rd-open-clipboard" })
         XCTAssertNotEqual(resolution.action,color.action)
+        XCTAssertEqual((resolution as? TBtn)?.titleText,L("画面"))
+        XCTAssertEqual((color as? TBtn)?.titleText,L("转发"))
+        XCTAssertNil(views.first { $0.accessibilityIdentifier() == "rd-toggle-audio" })
+        XCTAssertNil(views.first { $0.accessibilityIdentifier() == "rd-open-color" })
+        XCTAssertEqual(tab.remoteMenuEntries(.color).filter { !$0.header }.count,3,"VNC uses 32/16/8-bit")
+        let forwarding = tab.remoteMenuEntries(.forwarding)
+        XCTAssertTrue(forwarding.contains { $0.title == L("剪贴板仅支持纯文本") })
+        XCTAssertFalse(forwarding.contains { $0.title == L("声音转发") })
+        let pass = try XCTUnwrap(forwarding.first { $0.title == L("键盘透传") })
+        let before = tab.remoteCommandState("pass"); pass.fire?()
+        XCTAssertNotEqual(tab.remoteCommandState("pass"),before)
+        XCTAssertTrue(tab.remoteMenuEntries(.display).contains { $0.title == L("保存为主机默认") })
     }
 }

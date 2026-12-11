@@ -19,7 +19,7 @@ final class RemoteDesktopControlsTests: XCTestCase {
         let bar = try XCTUnwrap(labels.superview)
         route.stringValue = String(repeating: "long-route.example.invalid → ", count: 20)
         XCTAssertEqual(route.lineBreakMode, .byTruncatingTail)
-        for width: CGFloat in [1400, 900, 1400] {
+        for width: CGFloat in [1400, 900, 560, 1400] {
             window.setContentSize(NSSize(width: width, height: 900)); tab.view.layoutSubtreeIfNeeded()
             XCTAssertEqual(bar.frame.height, 41, accuracy: 0.01)
             let settings = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "rd-open-resolution" })
@@ -205,7 +205,7 @@ final class RemoteDesktopControlsTests: XCTestCase {
         let separator = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier()=="rd-fullscreen-separator" })
         XCTAssertFalse(host.isHidden);XCTAssertFalse(separator.isHidden)
         XCTAssertEqual(host.spacing,6);XCTAssertEqual(host.edgeInsets.left,4)
-        let exit = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier()=="rd-fullscreen" } as? TBtn)
+        let exit = try XCTUnwrap(descendants(controls).first { $0.accessibilityIdentifier()=="rd-disconnect" } as? TBtn)
         XCTAssertEqual(exit.mode,.fullscreenExit);XCTAssertEqual(exit.contentFont.pointSize,12)
         let exitFrame=exit.frame
         let hover = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,location:.zero,modifierFlags:[],timestamp:0,windowNumber:popout.windowNumber,context:nil,eventNumber:0,clickCount:0,pressure:0))

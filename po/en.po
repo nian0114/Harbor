@@ -9148,3 +9148,24 @@ msgstr "Request takeover (confirmation required)"
 
 msgid "输出缓存上限（GiB）"
 msgstr "Output cache limit (GiB)"
+
+msgid "画面"
+msgstr "Display"
+
+msgid "转发"
+msgstr "Forwarding"
+
+msgid "视图"
+msgstr "View"
+
+msgid "剪贴板仅支持纯文本"
+msgstr "Clipboard supports plain text only"
+
+msgid "键盘透传"
+msgstr "Keyboard passthrough"
+
+msgid "Tab 内嵌"
+msgstr "Embedded tab"
+
+msgid "独立全屏"
+msgstr "Separate full screen"
