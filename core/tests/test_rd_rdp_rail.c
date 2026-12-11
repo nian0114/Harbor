@@ -380,6 +380,50 @@ static void rail_local_interactions(void)
     CHECK(hb_rd_rail_move_finish(&f.rd,10,generation,epoch,-20,30,400,200,100,200));rail_drain_input(&f);CHECK_EQ_INT(f.move,1);
     rail_fixture_free(&f);
 }
+static void rail_owner_instances(void)
+{
+    rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);hb_rd_event event;
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,400,200,NULL,0));
+    WINDOW_ORDER_INFO ownership={.windowId=10,.fieldFlags=WINDOW_ORDER_TYPE_WINDOW|WINDOW_ORDER_FIELD_OWNER};
+    WINDOW_STATE_ORDER owned={.ownerWindowId=20};CHECK(f.window.WindowUpdate(&f.context,&ownership,&owned));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){CHECK_EQ_STR(cJSON_GetObjectItem(json,"owner_generation")->valuestring,"0");cJSON_Delete(json);}hb_rd_event_clear(&event);
+    }
+    CHECK(window_order(&f,20,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,640,400,NULL,0));
+    uint64_t parent=0;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){CHECK_EQ_INT(event.id,20);parent=event.done;hb_rd_event_clear(&event);}
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        CHECK_EQ_INT(event.id,10);cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){
+            char expected[32];snprintf(expected,sizeof expected,"%llu",(unsigned long long)parent);
+            CHECK_EQ_STR(cJSON_GetObjectItem(json,"owner_generation")->valuestring,expected);cJSON_Delete(json);
+        }hb_rd_event_clear(&event);
+    }
+    WINDOW_ORDER_INFO removed={.windowId=20};CHECK(f.window.WindowDelete(&f.context,&removed));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_DELETED,&event))hb_rd_event_clear(&event);
+    CHECK(window_order(&f,20,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,640,400,NULL,0));
+    uint64_t replacement=0;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){replacement=event.done;CHECK(replacement>parent);hb_rd_event_clear(&event);}
+    CHECK(!hb_rd_next_event(&f.rd,&event));
+    const WCHAR title[]={'T'};CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_TITLE,0,0,0,0,title,sizeof title));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){char expected[32];snprintf(expected,sizeof expected,"%llu",(unsigned long long)parent);
+            CHECK_EQ_STR(cJSON_GetObjectItem(json,"owner_generation")->valuestring,expected);cJSON_Delete(json);}hb_rd_event_clear(&event);
+    }
+    CHECK(f.window.WindowUpdate(&f.context,&ownership,&owned));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){char expected[32];snprintf(expected,sizeof expected,"%llu",(unsigned long long)replacement);
+            CHECK_EQ_STR(cJSON_GetObjectItem(json,"owner_generation")->valuestring,expected);cJSON_Delete(json);}hb_rd_event_clear(&event);
+    }
+    atomic_store(&f.rd.rail_window_sequence,UINT64_C(9007199254740992));
+    CHECK(window_order(&f,30,WINDOW_ORDER_STATE_NEW,0,0,0,0,NULL,0));if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    owned.ownerWindowId=30;CHECK(f.window.WindowUpdate(&f.context,&ownership,&owned));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){CHECK_EQ_STR(cJSON_GetObjectItem(json,"owner_generation")->valuestring,"9007199254740993");cJSON_Delete(json);}hb_rd_event_clear(&event);
+    }
+    owned.ownerWindowId=0;CHECK(f.window.WindowUpdate(&f.context,&ownership,&owned));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){CHECK_EQ_STR(cJSON_GetObjectItem(json,"owner_generation")->valuestring,"0");cJSON_Delete(json);}hb_rd_event_clear(&event);
+    }
+    rail_fixture_free(&f);
+}
 static void rail_options(void)
 {
     rdpSettings *settings=freerdp_settings_new(0);CHECK(settings!=NULL);
@@ -393,6 +437,6 @@ static void rail_options(void)
 }
 int main(void)
 {
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

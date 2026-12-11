@@ -5,6 +5,10 @@ import CoreGraphics
 /// generation and owning session; neither titles nor IDs alone are identities.
 public struct RemoteAppWindowState: Decodable, Equatable {
     public let id, owner, style, extendedStyle: UInt32
+    private let ownerGeneration: String?
+    public var ownerInstanceGeneration: UInt64 { ownerGeneration.flatMap(UInt64.init) ?? 0 }
+    public var isEnabled: Bool { style & 0x08000000 == 0 } // WS_DISABLED
+    public var permitsActivation: Bool { isEnabled && extendedStyle & 0x08000000 == 0 } // WS_EX_NOACTIVATE
     public let show: Int
     public let title: String
     public let x, y, width, height: Int
@@ -28,6 +32,9 @@ public struct RemoteAppWindowState: Decodable, Equatable {
                   }
               }) else { return nil }
         guard value.minmax?.isValid != false else { return nil }
+        if let text = value.ownerGeneration {
+            guard let generation = UInt64(text), String(generation) == text else { return nil }
+        }
         return value
     }
     public var frame: CGRect { CGRect(x:x,y:y,width:width,height:height) }

@@ -69,6 +69,16 @@ to ±1,000,000. Titles accept valid, bounded UTF-16 without embedded NUL/control
 characters. Invalid encodings, reversed rectangles and exceeded bounds fail the
 RAIL order without publishing partial window metadata.
 
+`owner_generation` is a canonical decimal string preserving the exact uint64
+owner instance generation (including values above 2^53). `"0"` means no bound
+owner instance. A live owner is bound when an OWNER field arrives; a child
+declared before its owner binds to the first subsequently observed instance and
+receives an updated snapshot. Deleting that owner retains its old generation
+in surviving child metadata. Reusing the owner ID must not attach those children
+to the new instance; a new explicit OWNER field can rebind it. Missing fields
+in older snapshots decode as unbound in the macOS model. Negative, noncanonical,
+overflowing or numeric generation values are rejected by that model.
+
 Optional `minmax` is null until `ServerMinMaxInfo` arrives, then contains
 `max_width`, `max_height`, `max_x`, `max_y`, `min_track_width`,
 `min_track_height`, `max_track_width`, `max_track_height`. Dimensions are
