@@ -478,3 +478,9 @@ Core完整窗口快照新增owner_generation十进制字符串，精确保留uin
 AppKit自动跟随owner移动的子窗口被恢复到各自peer/预览几何，避免回发假的子窗口MOVE。全树按owner先、子窗口后的几何与反向堆叠更新；父子拆挂期间抑制控制回声，取整后的几何记录继续生效。窗口列表/模式菜单按有效显示与可写状态启用，还原操作按原实例等待show回执，不将新窗口误当还原目标。
 
 1842条RAIL检查与真实TLS/RDP、display、paint、framebuffer共5组Core回归通过，73项关系模型/原生窗口/输入/菜单/焦点/像素兼容回归通过，i18n2053条Swift/1090条C通过。日志rail-owner-core-verified.log、rail-owner-native-verified.log、rail-owner-i18n.log。测试使用真实AppKit父子关系与受控协议事件，不代替Windows模态窗口、真实键鼠、跨屏和120Hz联验；现代GFX、形状穿透、图标/Dock/Helper等仍继续实施。
+
+## FR-07 本地移动能力声明修复
+
+修复已实现LocalMoveSize消费端但握手仍声明flags=0的问题。Core新增remote_app_local_move显式选择，macOS融合连接启用；FreeRDP设置与ARC完成后的ClientInformation共用同一能力计算，仅声明ALLOWLOCALMOVESIZE=1。其他Core消费端默认仍为0，没有remote_app的孤立选项拒绝；不顺带声明未实现的Z序同步、resize margin、appbar等能力。启动顺序仍为ARC完成后发送ClientInformation、工作区与Execute，不提前执行应用。
+
+1874条RAIL检查与TLS/RDP、display、paint、framebuffer共5组Core回归通过，37项原生窗口/关系/画面/拖动回归通过。日志rail-local-move-capability-core.log、rail-local-move-capability-native.log。验证覆盖能力开关深拷贝、设置/状态包一致、ARC前不发送及重复ARC不重发；未重新连接不可操作的Windows环境，不视为其黑屏问题已解决或真实拖动验收完成。

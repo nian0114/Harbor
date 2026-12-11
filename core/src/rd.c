@@ -41,7 +41,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
 {
     memset(&rd->o, 0, sizeof rd->o);
     if(!remote_app_text(o->remote_app,4096)||!remote_app_text(o->remote_app_arguments,8192)||!remote_app_text(o->remote_app_directory,4096))return false;
-    if(o->remote_app ? (!*o->remote_app||o->proto!=HB_RD_RDP||o->view_only) : (o->remote_app_arguments||o->remote_app_directory))return false;
+    if(o->remote_app ? (!*o->remote_app||o->proto!=HB_RD_RDP||o->view_only) : (o->remote_app_arguments||o->remote_app_directory||o->remote_app_local_move))return false;
     rd->o.proto = o->proto;
     rd->o.port = o->port;
     rd->o.quality = o->quality;
@@ -54,6 +54,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     rd->o.audio = o->audio;
     rd->o.clipboard = o->clipboard;
     rd->o.noninteractive = o->noninteractive;
+    rd->o.remote_app_local_move = o->remote_app_local_move;
     atomic_init(&rd->view_only,o->view_only);
     atomic_init(&rd->clipboard_policy,o->clipboard);
     atomic_init(&rd->audio_enabled,o->audio);

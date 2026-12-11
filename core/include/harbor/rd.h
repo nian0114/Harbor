@@ -114,6 +114,7 @@ typedef struct {
      * normal desktop. Separate program/arguments/directory are protocol fields,
      * never a local shell command. Initial read-only/VNC requests reject them. */
     const char *remote_app,*remote_app_arguments,*remote_app_directory;
+    bool remote_app_local_move; /* opt-in: consumer handles LOCAL_MOVE and calls move_finish */
 } hb_rd_opts;
 
 typedef struct hb_rd hb_rd;
