@@ -342,7 +342,9 @@ final class SSHTab: TermTab, ConnDelegate {
         onChange?()
         if let term { ViewEntrance.cancel(in:term);term.layer?.opacity = 1 }
         term?.poke()
-        if wsLeaf == nil || (wsLeaf?.focusedLeaf === self && wsLeaf?.isFindOpen != true) {
+        if !view.isHiddenOrHasHiddenAncestor,
+           (wsLeaf?.tab as? WsTab)?.collaboration?.view.isHidden != false,
+           wsLeaf == nil || (wsLeaf?.focusedLeaf === self && wsLeaf?.isFindOpen != true) {
             if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(term) }
         }
     }

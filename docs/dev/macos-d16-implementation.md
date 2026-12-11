@@ -226,3 +226,5 @@ Core新增noninteractive选项：未知/变更主机密钥直接拒绝，不发�
 顶部待连接状态栏提供“全部连接”，显式为后台普通Local与符合条件的SSH启动相同免交互尝试，不切Tab；其余保留单独认证/启动。状态栏只在待连接身份集合变化时重建，避免重复metadata通知打断控件；设计表面隐藏PTY和已恢复Agent仍要求自己的明确启动操作。RDP/VNC及SFTP继续单独连接，桌面免交互批量还未实现。
 
 40项原生回归和1885项Swift文案覆盖通过，含真实sshd：干净启动仅焦点连接、后台无session；真实顶部按钮连接后台并保留选中Tab、不重放snippet；未知指纹静默降回待认证、显式点击后出现真实inline信任挑战；确认密钥不建会话/不触发生物验证；崩溃恢复只装视图，用户选中后才握手。原有恢复、关闭重开、个人模板、Agent显式启动及设计态门禁不回归。日志：safe-ssh-native-final.log、safe-ssh-i18n-final.log；公开契约：docs/api/session-restoration.md。
+
+FR-24后台SSH焦点修复：连接成功的终端交接仅对可见且未被协作设计态覆盖的表面申请键盘焦点，后台Tab不因其内部pane仍为focused而抢走前台输入。新增真实sshd“全部连接后继续输入前台终端”断言修前稳定失败，修后12项SSH恢复/画布回归通过；选中Tab与firstResponder均保留。日志：background-focus-before.log、background-focus-after.log。
