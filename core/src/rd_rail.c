@@ -15,7 +15,7 @@ typedef struct {
     int32_t x,y,width,height,client_x,client_y;
     int32_t delta_x,delta_y,visible_x,visible_y;
     uint32_t rect_count,visible_count;
-    bool rects_known,visibility_known;
+    bool rects_known,visibility_known,client_offset_known;
     RECTANGLE_16 rects[RAIL_RECTS],visibility[RAIL_RECTS];
     char title[8193];
 } rail_window;
@@ -79,8 +79,9 @@ static void rail_window_event(hb_rd_rail *r,const rail_window *w)
     cJSON_AddNumberToObject(json,"client_delta_x",w->delta_x);cJSON_AddNumberToObject(json,"client_delta_y",w->delta_y);
     cJSON_AddNumberToObject(json,"visible_x",w->visible_x);cJSON_AddNumberToObject(json,"visible_y",w->visible_y);
     cJSON_AddBoolToObject(json,"rects_known",w->rects_known);cJSON_AddBoolToObject(json,"visibility_known",w->visibility_known);
+    cJSON_AddBoolToObject(json,"client_offset_known",w->client_offset_known);
     if(!rail_json_rects(json,"rects",w->rects,w->rect_count)||!rail_json_rects(json,"visibility",w->visibility,w->visible_count)||
-       cJSON_GetArraySize(json)!=22){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
+       cJSON_GetArraySize(json)!=23){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
     char *text=cJSON_PrintUnformatted(json);cJSON_Delete(json);if(!text){rail_unavailable(r,"allocation_failed");return;}
     hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW,.id=w->id,.done=w->generation,.x=w->x,.y=w->y,.w=w->width,.h=w->height,.text=text};
     hb__rd_push_owned(r->rd,&event);
@@ -108,7 +109,7 @@ static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info
         if(state->windowWidth>32768||state->windowHeight>32768)goto bad;
         next.width=(int32_t)state->windowWidth;next.height=(int32_t)state->windowHeight;
     }
-    if(flags&WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET){next.client_x=state->clientOffsetX;next.client_y=state->clientOffsetY;}
+    if(flags&WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET){next.client_x=state->clientOffsetX;next.client_y=state->clientOffsetY;next.client_offset_known=true;}
     if(flags&WINDOW_ORDER_FIELD_CLIENT_AREA_SIZE){
         if(state->clientAreaWidth>32768||state->clientAreaHeight>32768)goto bad;
         next.client_width=state->clientAreaWidth;next.client_height=state->clientAreaHeight;

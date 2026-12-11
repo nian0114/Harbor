@@ -26,7 +26,7 @@ final class RemoteAppWindowTests: XCTestCase {
         var json: [String: Any] = ["id":id,"owner":0,"style":0,"extended_style":0,"show":5,"title":"Editor",
             "x":20,"y":40,"width":400,"height":200,"client_x":20,"client_y":40,"client_width":400,"client_height":200,
             "client_delta_x":0,"client_delta_y":0,"visible_x":20,"visible_y":40,
-            "rects_known":false,"visibility_known":true,"rects":[],"visibility":[[0,0,400,200]]]
+            "rects_known":false,"visibility_known":true,"client_offset_known":true,"rects":[],"visibility":[[0,0,400,200]]]
         json.merge(changes) { _,new in new }
         try send(windows,stage:HB_RD_RAIL_WINDOW,id:UInt64(id),generation:generation,json:json)
     }

@@ -58,6 +58,9 @@ their RDP coordinate semantics. `rects_known` / `visibility_known` distinguish a
 omitted region from an explicitly empty region. Both start false and remain
 true after the respective order arrives, including when it clears all
 rectangles. An empty known visibility region must not become full visibility.
+`client_offset_known` separately records whether a client-area offset has ever
+arrived. Before that order, native visibility translation uses the window
+origin; an explicit `(0,0)` remains an actual client origin and is not omitted.
 Partial updates preserve unspecified fields and
 are copied before callback buffers expire. At most 256 windows and 256 rectangles
 per region kind are accepted. Sizes are at most 32768; signed offsets are bounded

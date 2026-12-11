@@ -10,7 +10,7 @@ public struct RemoteAppWindowState: Decodable, Equatable {
     public let x, y, width, height: Int
     public let clientX, clientY, clientWidth, clientHeight: Int
     public let clientDeltaX, clientDeltaY, visibleX, visibleY: Int
-    public let rectsKnown, visibilityKnown: Bool
+    public let rectsKnown, visibilityKnown, clientOffsetKnown: Bool
     public let rects, visibility: [[Int]]
 
     public static func decode(_ data: Data, id: UInt32) -> Self? {
@@ -42,7 +42,10 @@ public struct RemoteAppWindowState: Decodable, Equatable {
         guard !available.isEmpty, !available.isNull else { return [] }
         func rect(_ r: [Int]) -> CGRect { CGRect(x:r[0],y:r[1],width:r[2]-r[0],height:r[3]-r[1]) }
         let shapes = rectsKnown ? rects.map(rect) : [local]
-        let dx = CGFloat(visibleX-clientX+clientDeltaX), dy = CGFloat(visibleY-clientY+clientDeltaY)
+        // Omitted client offsets are not an actual origin at (0,0).
+        let originX = clientOffsetKnown ? clientX-clientDeltaX : x
+        let originY = clientOffsetKnown ? clientY-clientDeltaY : y
+        let dx = CGFloat(visibleX-originX), dy = CGFloat(visibleY-originY)
         var result: [CGRect] = []
         for visible in visibility {
             let area = rect(visible).offsetBy(dx:dx,dy:dy).intersection(available)
