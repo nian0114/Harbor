@@ -150,13 +150,13 @@ movement does not overwrite the file offer. A new local copy (including identica
 text), or an explicit Send clipboard action, may replace it; received remote text
 does not bounce back. Native preparation counts selected roots; byte progress
 uses Core's total across every descendant file. Actual Windows folder paste,
-default Desktop placement, reverse directory reception, drive redirection and
+default Desktop placement, drive redirection and
 Helper remain subsequent implementation and acceptance
 layers. Native remote file URL realization is described below.
 
 ## RDP receive storage foundation
 
-The internal `rd_file_receive` layer parses only bounded FileGroupDescriptorW
+The legacy flat parser in `rd_file_receive` parses only bounded FileGroupDescriptorW
 metadata (1…64 regular files; exact wire length; at most 1 TiB each). It validates
 UTF-16, basenames, attributes, duplicate Unicode case variants and the negotiated
 2 GiB huge-file boundary. Paths, directories, reparse points, reserved device
@@ -169,10 +169,10 @@ sequential writes of at most 1 MiB and publishes only the exact expected byte
 count. Publication uses an exclusive hard link after file fsync; existing files
 or symlinks are never replaced. Directory fsync is best effort after publication.
 Cancellation/free removes unfinished temporary data. Renaming/replacing the
-parent pathname cannot redirect a live sink. This layer does not yet implement
-Finder lazy paste; the production channel integration is described below.
+parent pathname cannot redirect a live sink. This storage layer owns filesystem
+atomicity; channel and native paste integration are described below.
 
-The opt-in `hb__rd_remote_files_parse_tree` additionally validates a forest of
+The live receiver uses `hb__rd_remote_files_parse_tree` to validate a forest of
 regular files and directories (64 total entries, 16 components, 259 UTF-16 units
 per relative path). It preserves original wire indexes, requires exact explicit
 directory parents even when descriptors arrive out of order, and rejects
@@ -191,18 +191,24 @@ publication fails instead of substituting an overwriting rename. Existing
 destinations, including those created mid-transfer, remain untouched. Cancel/free
 removes owned temporary nodes by identity and closes handles; unexpected replaced
 nodes are not followed or deleted. The caller retains immutable metadata for the
-sink's lifetime. This storage path is not yet enabled in the live receiver.
+sink's lifetime. The live receive state machine uses this storage path for
+directories and the original single-file sink for regular files.
 
 ## RDP remote selection and on-demand receiving
 
 `HB_RD_EV_REMOTE_FILES` exposes a per-session selection `id` and a
 `hb_rd_remote_file_stage`. AVAILABLE includes bounded metadata in `text`:
-`{"files":[{"name":"notes.txt","size":17}]}`; array order is the protocol index.
+`{"files":[{"name":"notes.txt","size":17,"index":0,"directory":false},
+{"name":"Project","size":4,"index":2,"directory":true}]}`. Only selection
+roots are advertised; `index` is the original FileGroupDescriptorW wire index,
+which can differ from the array position. Directory `size` is the sum of its
+descendant regular-file sizes; file `size` remains its own advertised length.
 CLEARED invalidates the previous selection; FAILED includes a stable reason key.
 Metadata enumeration does not request FileContents or create local files.
 
 `hb_rd_receive_file(rd, selection, index, destination)` queues one explicit
-receive and returns an operation ID, or zero when not queued. Only one receive
+file-or-directory receive and returns an operation ID, or zero when not queued.
+Use the advertised `index`, not the root array position. Only one receive
 may run per session; concurrent queued operations receive `busy`. The target
 must be an absolute, absent local path. `hb_rd_receive_file_cancel(rd, operation)`
 cancels that operation without cancelling another selection or later receive.
@@ -210,6 +216,16 @@ cancels that operation without cancelling another selection or later receive.
 or FAILED. COMPLETE includes the actual published local path in `text2` and the
 exact byte count in `done`; failures include stable keys such as `policy`,
 `selection_changed`, `invalid_index`, `invalid_contents`, `storage` or `timeout`.
+
+One directory receive owns one operation ID, offer lock and aggregate progress
+across all descendants. Content requests use each child's original wire index
+and per-file offset, while progress counts the entire selected subtree. Stream
+IDs remain unique across file boundaries, so a previous child's late reply
+cannot feed the next file. Empty files/directories need no content round trip.
+Only successful publication of the complete staging root emits COMPLETE;
+cancel, timeout, policy revocation or bad content removes unfinished owned nodes
+and leaves the requested target absent. An independently created target remains
+untouched and causes publication to fail.
 
 Registered FileGroupDescriptorW format IDs are discovered by name. Descriptor
 and text FormatData requests are serialized because responses carry no request
@@ -242,7 +258,13 @@ items to the Mac clipboard. Each item advertises a lazy `public.file-url` data
 provider. Reading names/types or receiving metadata does not fetch contents.
 Another application's request for the URL starts an explicit Core receive into a
 private 0700 cache; the URL is supplied only after the exact-size COMPLETE
-receipt. Empty files use the same path. The provider uses the normal AppKit event
+receipt. Directory URLs are provided only after whole-tree publication; the
+consumer receives one root URL with its complete hierarchy and empty directories.
+The native adapter validates the actual regular-file/directory type and refuses
+symlinks or a completion with the wrong kind. It uses explicit wire indexes and
+validates uniqueness/range; legacy flat metadata without the new fields defaults
+to array-position indexes and regular-file kind. Empty files use the same path.
+The provider uses the normal AppKit event
 loop and explicitly drains the original session while awaiting its worker, so a
 synchronous pasteboard callback can still process cancellation and keyboard
 events without reading network/file payloads on the UI thread.
@@ -255,7 +277,7 @@ the next realization collects expired, unleased UUID cache roots left by an
 interrupted process. These payloads are never added to session layout snapshots.
 
 The Forwarding menu also offers explicit receipt into a chosen local directory.
-Multiple files share a serial queue and the existing themed transfer pill. A
+Multiple file/directory roots share a serial queue and the existing themed transfer pill. A
 cancel action stops the remaining batch and blocks further URL realization from
 that cancelled clipboard selection; a new remote copy or explicit Receive action
 allows a new attempt. A failed explicit batch reports its failure count.
@@ -266,6 +288,7 @@ owns that exact pasteboard change count, preserving another application's copy.
 
 `NSFilePromiseReceiver` is restricted to actual drag operations on macOS and is
 not used to implement ordinary paste. Cross-process AppKit file-URL realization
-has been tested with real files, keyboard events and lifecycle cancellation;
+has been tested with real files/directories, Unicode children, empty directories,
+keyboard events and lifecycle cancellation;
 Finder UI paste against an actual Windows file selection remains an independent
 end-to-end acceptance item.

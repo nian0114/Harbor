@@ -50,7 +50,23 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         let pasteboard=NSPasteboard(name:.init(CommandLine.arguments[1]))
         let urls=(pasteboard.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL]) ?? []
         let result=urls.map { url -> [String:String] in
-            ["path":url.path,"data":((try? Data(contentsOf:url)) ?? Data()).base64EncodedString()]
+            var result=["path":url.path,"data":((try? Data(contentsOf:url)) ?? Data()).base64EncodedString()]
+            var directory:ObjCBool=false
+            if FileManager.default.fileExists(atPath:url.path,isDirectory:&directory),directory.boolValue {
+                result["kind"]="directory"
+                var children:[String:String]=[:]
+                // Foundation's enumerator can canonicalize /var to /private/var.
+                let base=url.resolvingSymlinksInPath().path
+                if let iterator=FileManager.default.enumerator(at:url,includingPropertiesForKeys:[.isDirectoryKey,.isRegularFileKey]) {
+                    for case let child as URL in iterator {
+                        let relative=String(child.resolvingSymlinksInPath().path.dropFirst(base.count+1))
+                        let values=try? child.resourceValues(forKeys:[.isDirectoryKey])
+                        children[relative+(values?.isDirectory == true ? "/" : "")]=values?.isDirectory == true ? "" : ((try? Data(contentsOf:child)) ?? Data()).base64EncodedString()
+                    }
+                }
+                result["tree"]=String(decoding:try! JSONSerialization.data(withJSONObject:children,options:.sortedKeys),as:UTF8.self)
+            } else { result["kind"]="file" }
+            return result
         }
         try JSONSerialization.data(withJSONObject:result).write(to:URL(fileURLWithPath:CommandLine.arguments[2]),options:.atomic)
         """#
@@ -71,6 +87,57 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         let data=request.index==0 ? Data("good".utf8) : Data();try data.write(to:request.url)
         var event=hb_rd_event();event.type=HB_RD_EV_FILE_RECEIVE;event.id=request.id;event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue);event.done=UInt64(data.count);event.total=event.done
         request.url.path.withCString { event.text2=UnsafeMutablePointer(mutating:$0);progress.receive(event,from:source ?? session);controller.receive(event,from:source ?? session,publish:true) }
+    }
+    private func treeOffer() {
+        offer(json:"{\"files\":[{\"name\":\"Project\",\"size\":4,\"directory\":true,\"index\":7},{\"name\":\"loose.txt\",\"size\":1,\"directory\":false,\"index\":2}]}")
+    }
+    private func treeReceipt(_ request:(id:UInt64,selection:UInt64,index:UInt32,url:URL),from source:RdSession?=nil) throws {
+        let size:UInt64
+        if request.index==7 {
+            try FileManager.default.createDirectory(at:request.url.appendingPathComponent("\u{5B50}\u{76EE}\u{5F55}"),withIntermediateDirectories:true)
+            try FileManager.default.createDirectory(at:request.url.appendingPathComponent("\u{7A7A}\u{76EE}\u{5F55}"),withIntermediateDirectories:true)
+            try Data("good".utf8).write(to:request.url.appendingPathComponent("\u{5B50}\u{76EE}\u{5F55}/\u{5185}\u{5BB9}.txt"))
+            try Data().write(to:request.url.appendingPathComponent("zero.txt"));size=4
+        } else { try Data("x".utf8).write(to:request.url);size=1 }
+        var event=hb_rd_event();event.type=HB_RD_EV_FILE_RECEIVE;event.id=request.id;event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue);event.done=size;event.total=size
+        request.url.path.withCString { event.text2=UnsafeMutablePointer(mutating:$0);progress.receive(event,from:source ?? session);controller.receive(event,from:source ?? session,publish:true) }
+    }
+    func testOtherProcessMaterializesACompleteFolderWithOriginalWireIndexesAndEmptyDirectories() throws {
+        treeOffer();XCTAssertTrue(controller.available);XCTAssertEqual(controller.entries.count,2);XCTAssertTrue(submitted.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:root.path),[])
+        onSubmit={ request in
+            XCTAssertFalse(FileManager.default.fileExists(atPath:request.url.path));XCTAssertTrue([UInt32(7),2].contains(request.index))
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.05) { do { try self.treeReceipt(request) } catch { XCTFail("Folder fixture failed: \(error)") } }
+        }
+        let result=try readInOtherProcess();XCTAssertEqual(result.count,2);XCTAssertEqual(submitted.map(\.index),[7,2])
+        let folder=try XCTUnwrap(result.first { $0["kind"]=="directory" })
+        XCTAssertEqual(URL(fileURLWithPath:try XCTUnwrap(folder["path"])).lastPathComponent,"Project")
+        let tree=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(try XCTUnwrap(folder["tree"]).utf8)) as? [String:String])
+        XCTAssertEqual(tree,["\u{5B50}\u{76EE}\u{5F55}/":"","\u{5B50}\u{76EE}\u{5F55}/\u{5185}\u{5BB9}.txt":Data("good".utf8).base64EncodedString(),"\u{7A7A}\u{76EE}\u{5F55}/":"","zero.txt":""])
+        XCTAssertEqual(result.first { $0["kind"]=="file" }?["data"],Data("x".utf8).base64EncodedString())
+        XCTAssertEqual(progress.state,.provided);XCTAssertTrue(cancelled.isEmpty)
+    }
+    func testExplicitFolderBatchKeepsWireIndexesAndCancelDropsRemainingRoots() throws {
+        treeOffer();controller.receiveAll(to:root);XCTAssertEqual(submitted.count,1);XCTAssertEqual(submitted.first?.index,7)
+        progress.cancel();XCTAssertEqual(cancelled,[1])
+        var cancelledEvent=hb_rd_event();cancelledEvent.type=HB_RD_EV_FILE_RECEIVE;cancelledEvent.id=1;cancelledEvent.code=Int32(HB_RD_RECEIVE_CANCELLED.rawValue)
+        progress.receive(cancelledEvent,from:session);controller.receive(cancelledEvent,from:session,publish:true)
+        XCTAssertEqual(submitted.count,1);XCTAssertEqual(progress.state,.cancelled)
+        controller.receiveAll(to:root);XCTAssertEqual(submitted.count,2);XCTAssertEqual(submitted.last?.index,7)
+        try treeReceipt(try XCTUnwrap(submitted.last));XCTAssertEqual(submitted.count,3);XCTAssertEqual(submitted.last?.index,2)
+        try treeReceipt(try XCTUnwrap(submitted.last));XCTAssertEqual(progress.state,.provided)
+        XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("Project/\u{5B50}\u{76EE}\u{5F55}/\u{5185}\u{5BB9}.txt")),Data("good".utf8))
+    }
+    func testFolderURLIsNotPublishedWhenTheCompletionHasTheWrongFilesystemType() throws {
+        offer(json:"{\"files\":[{\"name\":\"Project\",\"size\":4,\"directory\":true,\"index\":7}]}")
+        onSubmit={ request in DispatchQueue.main.asyncAfter(deadline:.now()+0.05) {
+            do {
+                try Data("good".utf8).write(to:request.url) // A file cannot stand in for the promised folder.
+                var event=hb_rd_event();event.type=HB_RD_EV_FILE_RECEIVE;event.id=request.id;event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue);event.done=4;event.total=4
+                request.url.path.withCString { event.text2=UnsafeMutablePointer(mutating:$0);self.controller.receive(event,from:self.session,publish:true) }
+            } catch { XCTFail("Wrong-type fixture failed: \(error)") }
+        } }
+        XCTAssertEqual(try readInOtherProcess(),[]);XCTAssertEqual(submitted.count,1)
     }
     func testOtherProcessMaterializesFileURLsOnlyOnReadWhileMainQueueAndInputStayResponsive() throws {
         let field=NSTextField(string:"keep editing");field.frame = .init(x:8,y:150,width:220,height:24);surface.addSubview(field);field.selectText(nil);pump();let responder=host.firstResponder
@@ -147,8 +214,17 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
     func testMalformedOrInactiveOffersDoNotPublishPromisesOrFetchFiles() throws {
         pasteboard.clearContents();pasteboard.setString("keep",forType:.string);let version=pasteboard.changeCount
         offer(publish:false);XCTAssertFalse(controller.available);XCTAssertEqual(pasteboard.changeCount,version)
-        for json in ["{}","{\"files\":[]}","{\"files\":[{\"name\":\"../escape\",\"size\":0}]}","{\"files\":[{\"name\":\"file\",\"size\":-1}]}","{\"files\":[{\"name\":\"same\",\"size\":0},{\"name\":\"SAME\",\"size\":0}]}"] {
+        for json in ["{}","{\"files\":[]}","{\"files\":[{\"name\":\"../escape\",\"size\":0}]}","{\"files\":[{\"name\":\"file\",\"size\":-1}]}","{\"files\":[{\"name\":\"same\",\"size\":0},{\"name\":\"SAME\",\"size\":0}]}",
+            "{\"files\":[{\"name\":\"Project\",\"size\":0,\"directory\":true,\"index\":64}]}",
+            "{\"files\":[{\"name\":\"Project\",\"size\":0,\"directory\":true,\"index\":7},{\"name\":\"other\",\"size\":0,\"index\":7}]}",
+            "{\"files\":[{\"name\":\"Project\\\\child\",\"size\":0,\"directory\":true,\"index\":7}]}",
+            "{\"files\":[{\"name\":\"Project\",\"size\":70368744177665,\"directory\":true,\"index\":7}]}"
+        ] {
             offer(json:json);XCTAssertFalse(controller.available);XCTAssertTrue(submitted.isEmpty);XCTAssertEqual(pasteboard.changeCount,version)
         }
+    }
+    func testFolderTotalsCanExceedOneFileLimitWithoutFetchingOnMetadata() {
+        offer(json:"{\"files\":[{\"name\":\"Project\",\"size\":2199023255552,\"directory\":true,\"index\":7}]}")
+        XCTAssertTrue(controller.available);XCTAssertEqual(controller.entries.first?.size,2<<40);XCTAssertTrue(submitted.isEmpty)
     }
 }

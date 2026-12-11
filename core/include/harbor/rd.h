@@ -171,7 +171,9 @@ void hb_rd_clipboard(hb_rd *rd, const char *utf8);
  * Owner keeps rd alive; paths are copied. cancel revokes retained offer handles. */
 uint64_t hb_rd_clipboard_files(hb_rd *rd,const char *const *paths,size_t count);
 void hb_rd_clipboard_files_cancel(hb_rd *rd,uint64_t id);
-/* RDP only: explicitly receive one file from an AVAILABLE remote selection.
+/* RDP only: explicitly receive one file or directory tree from an AVAILABLE
+ * remote selection, using its advertised wire index. Directory sizes/progress
+ * count all descendant file bytes; its root appears only after full completion.
  * The destination is absolute, must not exist, and is published only after all
  * expected bytes arrive. One receive runs at a time; queueing is not success.
  * No content is fetched merely because a remote selection was announced. */

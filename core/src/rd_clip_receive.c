@@ -27,6 +27,7 @@ struct hb_rd_clip_receiver {
         uint32_t index,stream,wanted;
         char *destination;
         hb_rd_file_sink *sink;
+        hb_rd_tree_sink *tree;
         remote_offer *offer;
     } job;
 };
@@ -46,12 +47,14 @@ static void release(hb_rd_clip_receiver *r,remote_offer *offer)
 {
     if(offer&&!--offer->refs){unlock(r,offer->lock);hb__rd_remote_files_free(offer->files);free(offer);}
 }
+static uint64_t job_done(hb_rd_clip_receiver *r)
+{return r->job.tree?hb__rd_tree_sink_done(r->job.tree):hb__rd_file_sink_done(r->job.sink);}
 static void stop_job(hb_rd_clip_receiver *r,int stage,const char *reason)
 {
     if(!r->job.id)return;
-    job_event(r,r->job.id,stage,hb__rd_file_sink_done(r->job.sink),r->job.size,reason,
+    job_event(r,r->job.id,stage,job_done(r),r->job.size,reason,
               stage==HB_RD_RECEIVE_COMPLETE?r->job.destination:NULL);
-    hb__rd_file_sink_free(r->job.sink);free(r->job.destination);release(r,r->job.offer);memset(&r->job,0,sizeof r->job);
+    hb__rd_file_sink_free(r->job.sink);hb__rd_tree_sink_free(r->job.tree);free(r->job.destination);release(r,r->job.offer);memset(&r->job,0,sizeof r->job);
 }
 static bool permitted(hb_rd_clip_receiver *r,uint64_t epoch)
 {return hb__rd_clip_receive(r->rd)&&epoch==atomic_load(&r->rd->receive_epoch)&&!hb__rd_closing(r->rd);}
@@ -87,15 +90,19 @@ static void request_chunk(hb_rd_clip_receiver *r)
 {
     if(!r->job.id)return;
     if(!permitted(r,r->job.epoch)){stop_job(r,HB_RD_RECEIVE_CANCELLED,"policy");return;}
-    uint64_t done=hb__rd_file_sink_done(r->job.sink);
-    if(done==r->job.size){
+    uint64_t done=0,size=r->job.size;
+    if(r->job.tree){
+        int next=hb__rd_tree_sink_next(r->job.tree,&r->job.index,&done,&size);
+        if(next<=0){stop_job(r,next==0?HB_RD_RECEIVE_COMPLETE:HB_RD_RECEIVE_FAILED,next==0?NULL:"storage");return;}
+    }else done=hb__rd_file_sink_done(r->job.sink);
+    if(!r->job.tree&&done==r->job.size){
         bool success=hb__rd_file_sink_finish(r->job.sink);stop_job(r,success?HB_RD_RECEIVE_COMPLETE:HB_RD_RECEIVE_FAILED,success?NULL:"storage");return;
     }
     if(!r->clip||!r->clip->ClientFileContentsRequest){stop_job(r,HB_RD_RECEIVE_FAILED,"disconnected");return;}
     /* Stream IDs are never reused: a cancelled job's late packets cannot be
      * mistaken for a subsequent receive at the same index and offset. */
     if(r->stream_sequence==UINT32_MAX){stop_job(r,HB_RD_RECEIVE_FAILED,"stream_limit");return;}
-    uint64_t remaining=r->job.size-done;r->job.wanted=(uint32_t)(remaining>HB_RD_FILE_CHUNK_LIMIT?HB_RD_FILE_CHUNK_LIMIT:remaining);
+    uint64_t remaining=size-done;r->job.wanted=(uint32_t)(remaining>HB_RD_FILE_CHUNK_LIMIT?HB_RD_FILE_CHUNK_LIMIT:remaining);
     r->job.stream=++r->stream_sequence;r->job.deadline=GetTickCount64()+RESPONSE_TIMEOUT;
     CLIPRDR_FILE_CONTENTS_REQUEST request={.streamId=r->job.stream,.listIndex=r->job.index,.dwFlags=FILECONTENTS_RANGE,
         .nPositionLow=(UINT32)done,.nPositionHigh=(UINT32)(done>>32),.cbRequested=r->job.wanted,
@@ -118,7 +125,7 @@ void hb__rd_clip_receiver_free(hb_rd_clip_receiver *r)
     if(!r)return;
     /* The session destructor may already have closed its event pipe. Channel
      * unbind reports termination; final disposal only releases local state. */
-    hb__rd_file_sink_free(r->job.sink);free(r->job.destination);release(r,r->job.offer);
+    hb__rd_file_sink_free(r->job.sink);hb__rd_tree_sink_free(r->job.tree);free(r->job.destination);release(r,r->job.offer);
     release(r,r->offer);unlock(r,r->pending.lock);pthread_mutex_destroy(&r->mutex);free(r);
 }
 void hb__rd_clip_receiver_caps(hb_rd_clip_receiver *r,UINT32 flags)
@@ -155,14 +162,16 @@ UINT hb__rd_clip_receiver_data(hb_rd_clip_receiver *r,const CLIPRDR_FORMAT_DATA_
     bool success=current&&response&&response->common.msgFlags==CB_RESPONSE_OK&&response->requestedFormatData;
     UINT32 lock=r->pending.lock;
     if(current&&r->pending.files){
-        hb_rd_remote_files *files=success&&(r->flags&CB_STREAM_FILECLIP_ENABLED)?hb__rd_remote_files_parse(response->requestedFormatData,response->common.dataLen,(r->flags&CB_HUGE_FILE_SUPPORT_ENABLED)!=0):NULL;
+        hb_rd_remote_files *files=success&&(r->flags&CB_STREAM_FILECLIP_ENABLED)?hb__rd_remote_files_parse_tree(response->requestedFormatData,response->common.dataLen,(r->flags&CB_HUGE_FILE_SUPPORT_ENABLED)!=0):NULL;
         remote_offer *offer=files?calloc(1,sizeof *offer):NULL;
         if(offer){
             offer->files=files;offer->id=r->generation;offer->epoch=r->pending.epoch;offer->lock=lock;offer->refs=1;lock=0;r->offer=offer;
             cJSON *root=cJSON_CreateObject(),*items=cJSON_AddArrayToObject(root,"files");uint64_t total=0;bool valid=root&&items;
             for(uint32_t i=0;valid&&i<hb__rd_remote_files_count(files);i++){
-                uint64_t size=0;hb__rd_remote_file_size(files,i,&size);total+=size;cJSON *entry=cJSON_CreateObject();
-                valid=entry&&cJSON_AddStringToObject(entry,"name",hb__rd_remote_file_name(files,i))&&cJSON_AddNumberToObject(entry,"size",(double)size)&&cJSON_AddItemToArray(items,entry);
+                if(hb__rd_remote_file_parent(files,i)!=UINT32_MAX)continue;
+                uint64_t size=0;hb__rd_remote_file_total(files,i,&size);total+=size;cJSON *entry=cJSON_CreateObject();
+                valid=entry&&cJSON_AddStringToObject(entry,"name",hb__rd_remote_file_name(files,i))&&cJSON_AddNumberToObject(entry,"size",(double)size)&&
+                    cJSON_AddNumberToObject(entry,"index",i)&&cJSON_AddBoolToObject(entry,"directory",hb__rd_remote_file_directory(files,i))&&cJSON_AddItemToArray(items,entry);
                 if(!valid)cJSON_Delete(entry);
             }
             char *json=valid?cJSON_PrintUnformatted(root):NULL;cJSON_Delete(root);
@@ -183,8 +192,9 @@ UINT hb__rd_clip_receiver_contents(hb_rd_clip_receiver *r,const CLIPRDR_FILE_CON
         bool valid=response->common.msgFlags==CB_RESPONSE_OK&&response->cbRequested>0&&response->cbRequested<=r->job.wanted&&
             response->common.dataLen==response->cbRequested+4&&response->requestedData;
         if(!valid)stop_job(r,HB_RD_RECEIVE_FAILED,"invalid_contents");
-        else if(!hb__rd_file_sink_write(r->job.sink,response->requestedData,response->cbRequested))stop_job(r,HB_RD_RECEIVE_FAILED,"storage");
-        else {job_event(r,r->job.id,HB_RD_RECEIVE_PROGRESS,hb__rd_file_sink_done(r->job.sink),r->job.size,NULL,NULL);request_chunk(r);}
+        else if(!(r->job.tree?hb__rd_tree_sink_write(r->job.tree,response->requestedData,response->cbRequested):
+            hb__rd_file_sink_write(r->job.sink,response->requestedData,response->cbRequested)))stop_job(r,HB_RD_RECEIVE_FAILED,"storage");
+        else {job_event(r,r->job.id,HB_RD_RECEIVE_PROGRESS,job_done(r),r->job.size,NULL,NULL);request_chunk(r);}
     }
     pthread_mutex_unlock(&r->mutex);return CHANNEL_RC_OK;
 }
@@ -195,13 +205,18 @@ void hb__rd_clip_receiver_input(hb_rd_clip_receiver *r,const rd_in *input)
     else if(input->t==RD_IN_FILE_RECEIVE){
         const char *failure=!permitted(r,input->epoch)?"policy":!r->clip?"disconnected":r->job.id?"busy":
             !r->offer||r->offer->id!=input->related||r->offer->epoch!=input->epoch?"selection_changed":NULL;
-        uint64_t size=0;if(!failure&&!hb__rd_remote_file_size(r->offer->files,(uint32_t)input->x,&size))failure="invalid_index";
-        hb_rd_file_sink *sink=failure?NULL:hb__rd_file_sink_new(input->text,size);if(!failure&&!sink)failure="storage";
-        char *path=failure?NULL:strdup(input->text);if(!failure&&!path){hb__rd_file_sink_free(sink);failure="storage";}
-        if(failure)job_event(r,input->id,HB_RD_RECEIVE_FAILED,0,size,failure,NULL);
+        uint64_t size=0;if(!failure&&!hb__rd_remote_file_total(r->offer->files,(uint32_t)input->x,&size))failure="invalid_index";
+        hb_rd_file_sink *sink=NULL;hb_rd_tree_sink *tree=NULL;
+        if(!failure){
+            if(hb__rd_remote_file_directory(r->offer->files,(uint32_t)input->x))tree=hb__rd_tree_sink_new(input->text,r->offer->files,(uint32_t)input->x);
+            else sink=hb__rd_file_sink_new(input->text,size);
+            if(!sink&&!tree)failure="storage";
+        }
+        char *path=failure?NULL:strdup(input->text);if(!failure&&!path)failure="storage";
+        if(failure){hb__rd_file_sink_free(sink);hb__rd_tree_sink_free(tree);job_event(r,input->id,HB_RD_RECEIVE_FAILED,0,size,failure,NULL);}
         else {
             r->job.id=input->id;r->job.index=(uint32_t)input->x;r->job.size=size;r->job.epoch=input->epoch;
-            r->job.sink=sink;r->job.offer=r->offer;r->offer->refs++;r->job.destination=path;
+            r->job.sink=sink;r->job.tree=tree;r->job.offer=r->offer;r->offer->refs++;r->job.destination=path;
             job_event(r,input->id,HB_RD_RECEIVE_STARTED,0,size,NULL,NULL);request_chunk(r);
         }
     }
