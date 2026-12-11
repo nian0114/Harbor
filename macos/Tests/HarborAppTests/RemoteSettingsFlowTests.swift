@@ -25,6 +25,32 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
             editor.layoutSubtreeIfNeeded()
         }
     }
+    func testVNCProtocolSwitchHidesAudioAndLimitsPixelFormatsWithoutSubmittingDraft() throws {
+        for sessionStyle in [false,true] {
+            let editor = RemoteSettingsEditor(session: sessionStyle)
+            var settings = RemoteDesktopSettings()
+            settings.resolution = "custom"; settings.colorDepth = 24; settings.audio = true
+            editor.fill(settings,vnc:false); settle(editor,width:474)
+            let rdpHeight = editor.requiredHeight
+            var changes = 0; editor.onChange = { _ in changes += 1 }
+            editor.widthField.stringValue = "1760"
+            editor.setVNC(true); settle(editor,width:474)
+            XCTAssertTrue(try XCTUnwrap(editor.audio.superview).isHidden)
+            if sessionStyle {
+                XCTAssertTrue(try XCTUnwrap(all(editor).first { $0.accessibilityIdentifier() == "rd-audio-row" }).isHidden)
+            }
+            XCTAssertEqual(editor.depth.itemArray.compactMap { $0.representedObject as? Int },[32,16,8])
+            XCTAssertEqual(editor.value?.colorDepth,32)
+            XCTAssertEqual(editor.value?.audio,true)
+            XCTAssertEqual(editor.widthField.stringValue,"1760")
+            if sessionStyle { XCTAssertLessThan(editor.requiredHeight,rdpHeight) }
+            editor.setVNC(false); settle(editor,width:474)
+            XCTAssertEqual(editor.depth.itemArray.compactMap { $0.representedObject as? Int },[32,24,16,8])
+            XCTAssertEqual(editor.value?.colorDepth,24)
+            XCTAssertEqual(editor.value?.customWidth,1760)
+            XCTAssertEqual(changes,0,"Protocol presentation must not submit or overwrite the draft")
+        }
+    }
     func testHostRowsFollowTheirActualBottomWithoutFixedStrides() throws {
         let saved = try english()
         defer { Lang.apply(saved.0.rawValue, preferredLanguages: [saved.1], enTable: saved.2) }
@@ -34,7 +60,7 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
             editor.fill(settings, vnc: vnc)
             for width: CGFloat in [474, 234, 474] {
                 settle(editor, width: width)
-                let firstBottom = max(try box(editor.resolution).maxY, try box(editor.audio).maxY)
+                let firstBottom = vnc ? try box(editor.resolution).maxY : max(try box(editor.resolution).maxY, try box(editor.audio).maxY)
                 let nextCaption = try caption(custom ? L("自定义宽度 (px)") : L("剪贴板转发方向"), in: editor)
                 XCTAssertEqual(nextCaption.minY, firstBottom+11, accuracy: 0.01)
                 if custom {
