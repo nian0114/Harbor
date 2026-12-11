@@ -12,6 +12,7 @@ final class RemoteAppFramebuffer {
     private var full = true
     private(set) var uploads: UInt64 = 0
     private(set) var copiedBytes: UInt64 = 0
+    private(set) var needsRetry = false
 
     init?(session: RdSession) {
         guard let renderer = TerminalMetalRenderer() else { return nil }
@@ -25,6 +26,7 @@ final class RemoteAppFramebuffer {
     /// pending damage is retained and the caller schedules another display.
     var hasPendingDamage: Bool { full || !dirty.isNull }
     func prepare() -> MTLTexture? {
+        needsRetry = false
         guard hasPendingDamage, let session, let frame = session.lockFb() else { return texture }
         defer { session.unlockFb() }
         if texture?.width != frame.w || texture?.height != frame.h {
@@ -35,6 +37,7 @@ final class RemoteAppFramebuffer {
         let region = full ? bounds : dirty.intersection(bounds)
         if !region.isEmpty, !region.isNull {
             guard renderer.uploadFramebuffer(frame.px,stride:frame.stride,to:texture,region:region) else {
+                needsRetry = true
                 return full ? nil : texture
             }
             uploads += 1; copiedBytes += UInt64(region.width*region.height)*4
