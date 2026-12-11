@@ -74,3 +74,6 @@ Cmd-Shift-M与胶囊共用AppKit右侧抽屉，保留窗口顶部与标签栏，
 本地与SSH路径读取均限制UTF-8普通文件及256KiB。SSH通过独立SFTP认证通道在内存读取，先核对来源终端的verified endpoint链，拒绝路径转到变更主机；相对路径无CWD时明确反馈，不猜远端Home。新增`hb_sftp_read`复用现有请求/取消/句柄清理管线，不使用Shell读取、不下载临时文件。HTML/图片保持惰性文本；大表格/过多渲染块提示使用完整Raw。公开契约见`docs/api/terminal-preview.md`。
 
 12项首轮原生回归通过；最新8项含完整真实SSH→SFTP→原生阅读抽屉、PTY同批OSC标记、普通ls无胶囊、真实AppKit事件队列点击/置顶/Esc、Raw与代码复制、原VT不变及原OSC8链接不回归。SFTP新读取接口24条真实sshd断言通过，覆盖精确边界/超限/空文件/目录与后续LIST可用；Core session顺序回归通过。日志：`markdown-tests.log`、`markdown-final.log`、`markdown-sftp-tests.log`、`markdown-core-tests.log`；最新渲染有界优化复测见`markdown-verified.log`。
+
+
+FR-24补充修复：将Dock的`applicationShouldHandleReopen`真正接到`showMainWindow`；不再仅验证内部重开函数，末个空闲窗口关闭后点击Dock会建立新工作台。专项生命周期测试同时验证delegate入口。

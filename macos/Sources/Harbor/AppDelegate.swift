@@ -232,6 +232,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool) -> Bool {
+        if !hasVisibleWindows { showMainWindow() }
+        return true
+    }
     func showNotificationTarget(_ target: UUID) {
         guard let window = mainWindows.first(where: {
             MainWindow.notificationTabIndex(target: target, tabs: $0.tabs) != nil
