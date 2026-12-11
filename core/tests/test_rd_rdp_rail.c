@@ -36,7 +36,11 @@ static void rail_fixture_init(rail_fixture *f)
     int commands[2];CHECK_EQ_INT(pipe(commands),0);f->rd.cmd_r=commands[0];f->rd.cmd_w=commands[1];fcntl(commands[0],F_SETFL,O_NONBLOCK);fcntl(commands[1],F_SETFL,O_NONBLOCK);
     f->context.settings=freerdp_settings_new(0);CHECK(f->context.settings!=NULL);f->context.update=&f->update;f->update.window=&f->window;
     freerdp_settings_set_uint32(f->context.settings,FreeRDP_DesktopWidth,1600);freerdp_settings_set_uint32(f->context.settings,FreeRDP_DesktopHeight,1000);
+    freerdp_settings_set_bool(f->context.settings,FreeRDP_SupportGraphicsPipeline,TRUE);
+    freerdp_settings_set_bool(f->context.settings,FreeRDP_GfxH264,TRUE);
     CHECK(apply_remote_application(f->context.settings,&f->rd.o));CHECK(freerdp_settings_get_bool(f->context.settings,FreeRDP_RemoteApplicationMode));
+    CHECK(!freerdp_settings_get_bool(f->context.settings,FreeRDP_SupportGraphicsPipeline));
+    CHECK(!freerdp_settings_get_bool(f->context.settings,FreeRDP_GfxH264));
     CHECK_EQ_STR(freerdp_settings_get_string(f->context.settings,FreeRDP_RemoteApplicationProgram),opts.remote_app);
     f->backend.rail=hb__rd_rail_new(&f->rd,&f->context);CHECK(f->backend.rail!=NULL);rdp_map_put(&f->context,&f->rd);
     f->channel.ClientInformation=peer_info;f->channel.ClientSystemParam=peer_system;f->channel.ClientExecute=peer_execute;
@@ -199,6 +203,9 @@ static void rail_window_controls(void)
 }
 static void rail_options(void)
 {
+    rdpSettings *settings=freerdp_settings_new(0);CHECK(settings!=NULL);
+    if(settings){hb_rd_opts desktop={0};freerdp_settings_set_bool(settings,FreeRDP_SupportGraphicsPipeline,TRUE);
+        CHECK(apply_remote_application(settings,&desktop));CHECK(freerdp_settings_get_bool(settings,FreeRDP_SupportGraphicsPipeline));freerdp_settings_free(settings);}
     int input_before=fcntl(STDIN_FILENO,F_GETFD);hb_rd_opts opts={.proto=HB_RD_RDP,.host="127.0.0.1",.port=3389,.remote_app="app.exe",.view_only=true};
     CHECK(hb_rd_new(&opts)==NULL);CHECK_EQ_INT(fcntl(STDIN_FILENO,F_GETFD),input_before);
     opts.view_only=false;opts.proto=HB_RD_VNC;CHECK(hb_rd_new(&opts)==NULL);
