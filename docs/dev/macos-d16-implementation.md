@@ -508,3 +508,9 @@ worker按当前可写/ready及策略代次复核；只读开关（即使消费�
 macOS融合面板及画面/视图菜单增加“打开应用…”；表单校验/队列拒绝保留草稿，取消不发送。RemoteAppLauncher绑定准确RdSession和连接代次，状态与初始启动分离；只读、未就绪、等待回执时禁用，关闭/退出/换连接撤销sheet和迟到回调。新增请求不改初始启动配置，不写主机默认/恢复列表，也不因单个应用拒绝/结果未知触发L3或关闭其它窗口。
 
 2264条RAIL检查及真实VNC/RDP、VNC更新、display、paint、framebuffer共7组Core回归通过；86项原生启动器/窗口/像素/关系/拖动/焦点/菜单/桌面兼容回归通过；i18n2064条Swift/1090条C通过。日志rail-multiple-launches-core-verified.log、rail-multiple-launches-native-final.log、rail-multiple-launches-i18n-final.log。覆盖逐字参数/目录、深拷贝、串行门禁、回执匹配、拒绝与迟到回执、未知结果不重放、只读/ARC撤销及真实AppKit表单保留/取消/失效。Core启动输出是受控peer回调，未在仍不可操作的Windows上执行应用；不把它计为Windows多应用/跨屏/120Hz验收。应用目录、收藏/发布应用枚举、Dock冷启动代理及现代GFX等继续待实现。
+
+## FR-25 Unicode文件名重名检查修复
+
+修复文件剪贴板双向清单只用strcasecmp检查重复的问题；该函数按主机C locale处理UTF-8字节，可能同时接受Windows视作同名的非ASCII大小写名称。统一改用WinPR Unicode UTF-16大小写映射进行比较，转换/分配失败保守拒绝，不依赖本机区域设置，也不修改实际名称。回归使用不同本地源目录，避免Mac大小写不敏感文件系统掩盖问题；覆盖拉丁变音、希腊和西里尔字母，双向共6条断言在修前失败。
+
+修后rd-file-offer 153条、rd-file-receive 179条检查通过，发送/接收生产回调和剪贴板共5组Core回归通过，日志rdp-unicode-names-before.log、rdp-unicode-names-after.log。此修复不改变目录支持或Windows端到端验收状态。

@@ -47,7 +47,7 @@ hb_rd_remote_files *hb__rd_remote_files_parse(const uint8_t *bytes,size_t length
         char *name=ConvertWCharToUtf8Alloc(entry->cFileName,NULL);if(!name)goto fail;
         files->items[i].name=name;files->items[i].size=size;
         if(!hb__rd_file_name_valid(name))goto fail;
-        for(uint32_t j=0;j<i;j++)if(!strcasecmp(name,files->items[j].name))goto fail;
+        for(uint32_t j=0;j<i;j++)if(!hb__rd_file_names_distinct(name,files->items[j].name))goto fail;
     }
     free(descriptors);return files;
 fail:

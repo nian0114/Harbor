@@ -57,6 +57,17 @@ bool hb__rd_file_name_valid(const char *name)
     WCHAR *wide=NULL;size_t length=0;
     bool valid=name&&windows_name(name,&wide,&length);free(wide);return valid;
 }
+bool hb__rd_file_names_distinct(const char *a,const char *b)
+{
+    if(!a||!b)return false;
+    size_t an=0,bn=0;WCHAR *aw=ConvertUtf8ToWCharAlloc(a,&an),*bw=ConvertUtf8ToWCharAlloc(b,&bn);
+    bool distinct=false;
+    if(aw&&bw&&an&&bn&&an<260&&bn<260){
+        CharUpperBuffW(aw,(DWORD)an);CharUpperBuffW(bw,(DWORD)bn);
+        distinct=an!=bn||memcmp(aw,bw,an*sizeof *aw)!=0;
+    }
+    free(aw);free(bw);return distinct;
+}
 hb_rd_file_offer *hb__rd_file_offer_new(const char *const *paths,size_t count)
 {
     if(!paths||!count||count>HB_RD_FILE_OFFER_LIMIT)return NULL;
@@ -69,7 +80,7 @@ hb_rd_file_offer *hb__rd_file_offer_new(const char *const *paths,size_t count)
         const char *name=strrchr(path,'/');name=name?name+1:path;
         WCHAR *wide=NULL;size_t length=0;if(!windows_name(name,&wide,&length))goto fail;
         memcpy(file->descriptor.cFileName,wide,length*sizeof(WCHAR));free(wide);
-        for(size_t j=0;j<i;j++)if(!strcasecmp(name,offer->files[j].name))goto fail;
+        for(size_t j=0;j<i;j++)if(!hb__rd_file_names_distinct(name,offer->files[j].name))goto fail;
         file->name=strdup(name);if(!file->name)goto fail;
         file->fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
         if(file->fd<0||fstat(file->fd,&file->stamp)||!S_ISREG(file->stamp.st_mode)||file->stamp.st_size<0||(uint64_t)file->stamp.st_size>FILE_LIMIT)goto fail;
