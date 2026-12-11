@@ -66,6 +66,16 @@ final class CollaborationGraphTests: XCTestCase {
         graph.members.append(.init(name:"Another alias",binding:.init(tabID:UUID(),paneID:binding.paneID,hostID:"different")))
         XCTAssertThrowsError(try graph.validate())
     }
+    func testMovingLeaderIntoOnDemandDutyClearsDesignationAndCanBeUndone() throws {
+        var graph=try chain(); let member=CollaborationGraph.Member(name:"Leader")
+        graph.members=[member]; graph.works[0].kind = .review
+        graph.works[0].assignments=[.init(memberID:member.id)]; graph.works[0].leaderID=member.id
+        let editor=try CollaborationEditor(graph),work=graph.works[0].id
+        XCTAssertNoThrow(try editor.edit { try $0.assign(member.id,to:work,duty:.onDemand,from:work) })
+        XCTAssertNil(editor.graph.works[0].leaderID)
+        XCTAssertEqual(editor.graph.works[0].assignments.first?.duty,.onDemand)
+        editor.undo(); XCTAssertEqual(editor.graph,graph)
+    }
     func testPresetsShareDAGModelAndNeverPretendUnboundMembersAreProcesses() throws {
         for scene in CollaborationGraph.Scenario.allCases {
             let graph = try CollaborationGraph.preset(scene)

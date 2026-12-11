@@ -144,6 +144,7 @@ public struct CollaborationGraph: Codable, Equatable {
                 // Moving between review duties never creates a second identity.
                 graph.works[index].assignments[current].duty = duty
             } else { graph.works[index].assignments.append(assignment) }
+            if duty == .onDemand,graph.works[index].leaderID == member { graph.works[index].leaderID = nil }
         }
     }
     public mutating func unassign(_ member:UUID,from work:UUID) throws {
