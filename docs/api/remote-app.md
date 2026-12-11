@@ -68,6 +68,17 @@ to ±1,000,000. Titles accept valid, bounded UTF-16 without embedded NUL/control
 characters. Invalid encodings, reversed rectangles and exceeded bounds fail the
 RAIL order without publishing partial window metadata.
 
+Optional `minmax` is null until `ServerMinMaxInfo` arrives, then contains
+`max_width`, `max_height`, `max_x`, `max_y`, `min_track_width`,
+`min_track_height`, `max_track_width`, `max_track_height`. Dimensions are
+nonnegative signed-16-bit values; zero track maxima mean unspecified.
+Negative dimensions and nonzero maxima below the respective minima fail the
+order without publishing partial state. Maximize position/size are retained
+separately from tracking limits. Later title/geometry snapshots retain limits;
+deleting/replacing a window discards them. Native min/max sizes convert physical
+pixels to points. Resize proposals and worker dispatch both recheck current
+tracking bounds, including limits received after a proposal was queued.
+
 Generations increase across ID reuse and Core backend attempts. Pending updates
 for the same live instance are coalesced as complete snapshots; deletion/clear
 boundaries retain lifecycle ordering. Native clients must use Session plus
@@ -146,7 +157,7 @@ RemoteApp. Launch denial, uncertain execution results, authentication/certificat
 errors, channel loss and malformed orders keep their own error workflow rather
 than masquerading as unsupported-host readiness. Other L3 compatibility paths
 remain pending. Complete native
-shape hit-through, owned/modal-window behavior, local-move-size/min-max tracking bounds,
+shape hit-through, owned/modal-window behavior, local-move-size tracking,
 multiple app launches on one connection, icons and Dock proxies remain pending.
 
 The production settings, channel binding/window callbacks, bounded metadata,

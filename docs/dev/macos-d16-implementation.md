@@ -440,3 +440,9 @@ Core窗口控制增加固定MINIMIZE/MAXIMIZE/RESTORE枚举，仅映射SC_MINIMI
 仅HB_RD_RAIL_UNAVAILABLE的channel_unavailable、desktop_not_ready、window_callbacks_unavailable、desktop_not_monitored选择L3分支：事件消费返回后延迟执行一次，复核同一个RdSession、连接代次、请求、Tab存活与无正在编辑表单，旧/关闭/新配置不会被迟到回调切换。撤销RemoteApp请求并按普通RDP流程重连，待Tab激活且连接就绪后请求独立整桌窗口；不重复执行应用，不绕过证书/认证。降级原因保留在连接日志、会话详情与已连接工具栏。白名单拒绝在前台自动打开复制引导，后台保留入口，仍不执行任何Windows策略修改。
 
 启动拒绝、执行回执超时（结果未知）、认证/证书问题、通道中断及非法窗口订单不套用上述就绪降级策略。正在编辑时撤销自动切换，仍可手动退出；其它L3兼容分支继续实施。29项相关原生策略/像素/窗口/控件/转移组合通过，前台引导接线后10项降级/窗口专项通过，i18n2053条Swift/1090条C通过。日志rail-fallback-native.log、rail-fallback-final.log、rail-fallback-i18n.log。调度/代次取消为受控事件与可控队列回归，不替代Windows/xrdp实际降级、真实键盘或屏幕联验。
+
+## FR-07 服务器窗口尺寸限制
+
+接入ServerMinMaxInfo并写入完整窗口快照的可选minmax字段，包含最大化位置/尺寸与最小/最大跟踪尺寸。拒绝负尺寸和相互矛盾的非零上下限；0最大跟踪尺寸视为未指定，不误当成零大小。标题等后续增量保留限制，删除/ID复用后重新开始；未知窗口的迟到限制不创建窗口。macOS按物理像素/point比例应用原生minSize/maxSize，尺寸提案超出最新限制则回到服务端几何。Core发送前也检查当前边界，撤销入队后才失效的提案；最大化几何仅保存，仍等待远端show/geometry回执。
+
+938条Core RAIL检查与15项原生窗口/像素回归通过，日志rail-minmax-core.log、rail-minmax-native.log。这些是受控协议回调与AppKit验证；ServerLocalMoveSize拖动状态机和真实Windows拖动/缩放仍待后续接入/联验。

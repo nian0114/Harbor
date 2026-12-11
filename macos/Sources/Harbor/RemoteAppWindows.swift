@@ -146,7 +146,7 @@ final class RemoteAppWindows {
                 guard let owner = current(self), !owner.applyingPeer, !owner.viewOnly, let entry = owner.entries[id], entry.state.isShown else { return }
                 let frame = owner.remoteFrame(window.frame)
                 guard frame != entry.state.frame else { return }
-                if owner.onControl?(id,generation,.move(frame)) != true {
+                if entry.state.minmax?.permits(frame.size) == false || owner.onControl?(id,generation,.move(frame)) != true {
                     owner.applyingPeer = true; window.setFrame(owner.nativeFrame(entry.state.frame),display:false); owner.applyingPeer = false
                 }
             }
@@ -160,6 +160,13 @@ final class RemoteAppWindows {
         guard let entry = entries[state.id] else { return }
         entry.window.title = state.title
         entry.window.remoteMaximized = state.show == 3
+        let minimum = state.minmax?.minimum ?? CGSize(width:1,height:1)
+        let maximum = state.minmax?.maximum ?? CGSize(width:65535,height:65535)
+        // Reset old limits before applying replacements (which may be wider).
+        entry.window.minSize = CGSize(width:1/pixelsPerPoint,height:1/pixelsPerPoint)
+        entry.window.maxSize = CGSize(width:65535/pixelsPerPoint,height:65535/pixelsPerPoint)
+        entry.window.maxSize = CGSize(width:maximum.width/pixelsPerPoint,height:maximum.height/pixelsPerPoint)
+        entry.window.minSize = CGSize(width:minimum.width/pixelsPerPoint,height:minimum.height/pixelsPerPoint)
         entry.canvas.setAccessibilityLabel(state.title)
         if state.isShown {
             entry.window.setFrame(nativeFrame(state.frame),display:false)

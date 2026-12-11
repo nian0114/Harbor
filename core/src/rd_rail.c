@@ -16,6 +16,8 @@ typedef struct {
     int32_t delta_x,delta_y,visible_x,visible_y;
     uint32_t rect_count,visible_count;
     bool rects_known,visibility_known,client_offset_known;
+    bool minmax_known;
+    RAIL_MINMAXINFO_ORDER minmax;
     RECTANGLE_16 rects[RAIL_RECTS],visibility[RAIL_RECTS];
     char title[8193];
 } rail_window;
@@ -80,8 +82,17 @@ static void rail_window_event(hb_rd_rail *r,const rail_window *w)
     cJSON_AddNumberToObject(json,"visible_x",w->visible_x);cJSON_AddNumberToObject(json,"visible_y",w->visible_y);
     cJSON_AddBoolToObject(json,"rects_known",w->rects_known);cJSON_AddBoolToObject(json,"visibility_known",w->visibility_known);
     cJSON_AddBoolToObject(json,"client_offset_known",w->client_offset_known);
+    cJSON *limits=w->minmax_known?cJSON_CreateObject():cJSON_CreateNull();
+    if(!limits||!cJSON_AddItemToObject(json,"minmax",limits)){cJSON_Delete(limits);cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
+    if(w->minmax_known){
+        cJSON_AddNumberToObject(limits,"max_width",w->minmax.maxWidth);cJSON_AddNumberToObject(limits,"max_height",w->minmax.maxHeight);
+        cJSON_AddNumberToObject(limits,"max_x",w->minmax.maxPosX);cJSON_AddNumberToObject(limits,"max_y",w->minmax.maxPosY);
+        cJSON_AddNumberToObject(limits,"min_track_width",w->minmax.minTrackWidth);cJSON_AddNumberToObject(limits,"min_track_height",w->minmax.minTrackHeight);
+        cJSON_AddNumberToObject(limits,"max_track_width",w->minmax.maxTrackWidth);cJSON_AddNumberToObject(limits,"max_track_height",w->minmax.maxTrackHeight);
+        if(cJSON_GetArraySize(limits)!=8){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
+    }
     if(!rail_json_rects(json,"rects",w->rects,w->rect_count)||!rail_json_rects(json,"visibility",w->visibility,w->visible_count)||
-       cJSON_GetArraySize(json)!=23){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
+       cJSON_GetArraySize(json)!=24){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
     char *text=cJSON_PrintUnformatted(json);cJSON_Delete(json);if(!text){rail_unavailable(r,"allocation_failed");return;}
     hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW,.id=w->id,.done=w->generation,.x=w->x,.y=w->y,.w=w->width,.h=w->height,.text=text};
     hb__rd_push_owned(r->rd,&event);
@@ -183,6 +194,23 @@ static UINT rail_execute_result(RailClientContext *context,const RAIL_EXEC_RESUL
 }
 static UINT rail_server_system(RailClientContext *context,const RAIL_SYSPARAM_ORDER *system)
 {(void)context;(void)system;return CHANNEL_RC_OK;}
+static UINT rail_minmax_info(RailClientContext *context,const RAIL_MINMAXINFO_ORDER *limits)
+{
+    hb_rd_rail *r=context?context->custom:NULL;if(!r||!limits)return CHANNEL_RC_OK;
+    pthread_mutex_lock(&r->mutex);UINT status=CHANNEL_RC_OK;
+    if(r->failed)goto out;
+    rail_window *window=NULL;for(size_t i=0;i<r->count;i++)if(r->windows[i].id==limits->windowId){window=&r->windows[i];break;}
+    if(!window)goto out; /* late limits must not manufacture a window */
+    if(limits->maxWidth<0||limits->maxHeight<0||limits->minTrackWidth<0||limits->minTrackHeight<0||
+       limits->maxTrackWidth<0||limits->maxTrackHeight<0||
+       (limits->maxTrackWidth&&limits->minTrackWidth>limits->maxTrackWidth)||
+       (limits->maxTrackHeight&&limits->minTrackHeight>limits->maxTrackHeight)){
+        rail_unavailable(r,"invalid_minmax_info");status=ERROR_INVALID_DATA;goto out;
+    }
+    window->minmax=*limits;window->minmax_known=true;rail_window_event(r,window);
+out:
+    pthread_mutex_unlock(&r->mutex);return status;
+}
 static BOOL rail_desktop(rdpContext *context,const WINDOW_ORDER_INFO *info,const MONITORED_DESKTOP_ORDER *desktop)
 {
     hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info)return FALSE;
@@ -235,7 +263,7 @@ void hb__rd_rail_bind(hb_rd_rail *r,RailClientContext *channel)
     bool was_bound=r->channel!=NULL;
     if(r->channel&&r->channel->custom==r)r->channel->custom=NULL;
     r->channel=channel;
-    if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;rail_start(r);}
+    if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;channel->ServerMinMaxInfo=rail_minmax_info;rail_start(r);}
     else {r->count=0;r->active=0;r->z_count=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);if(was_bound&&!hb__rd_closing(r->rd))rail_unavailable(r,"channel_disconnected");}
     pthread_mutex_unlock(&r->mutex);
 }
@@ -276,6 +304,9 @@ void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
     case HB_RD_RAIL_MOVE: {
         if(input->w<1||input->h<1||input->x<INT16_MIN||input->x>INT16_MAX||input->y<INT16_MIN||input->y>INT16_MAX||
            (int64_t)input->x+input->w>INT16_MAX||(int64_t)input->y+input->h>INT16_MAX)break;
+        if(window->minmax_known&&(input->w<window->minmax.minTrackWidth||input->h<window->minmax.minTrackHeight||
+           (window->minmax.maxTrackWidth&&input->w>window->minmax.maxTrackWidth)||
+           (window->minmax.maxTrackHeight&&input->h>window->minmax.maxTrackHeight)))break;
         RAIL_WINDOW_MOVE_ORDER order={.windowId=window->id,.left=(INT16)input->x,.top=(INT16)input->y,
             .right=(INT16)(input->x+input->w),.bottom=(INT16)(input->y+input->h)};
         if(r->channel->ClientWindowMove)status=r->channel->ClientWindowMove(r->channel,&order);break;
