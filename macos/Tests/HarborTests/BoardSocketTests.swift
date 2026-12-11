@@ -1,0 +1,126 @@
+import Foundation
+import Darwin
+import XCTest
+@testable import HarborKit
+
+final class BoardSocketTests:XCTestCase {
+    private final class Harness {
+        let root:URL,graph:CollaborationGraph,board:CollaborationBoard,rpc:BoardRPC,socket = BoardSocket()
+        let credentials:[CollaborationBoard.Credential],files:[URL],path:String
+        init() throws {
+            let runtimeRoot = URL(fileURLWithPath:"/tmp/hbbs-"+String(UUID().uuidString.prefix(12))); root = runtimeRoot
+            try FileManager.default.createDirectory(at:runtimeRoot,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+            var design = CollaborationGraph()
+            design.members = (0..<2).map { .init(name:"Member \($0)",binding:.init(tabID:UUID(),paneID:UUID())) }
+            var work = CollaborationGraph.Work(name:"Implementation")
+            work.assignments = design.members.map { .init(memberID:$0.id,prompt:"Role \($0.name)") }; design.works = [work]; graph = design
+            let owner = try CollaborationBoard(directory:runtimeRoot.appendingPathComponent("state"),initialGraph:design); board = owner
+            let issued = try design.members.map { try owner.register(member:$0.id,process:UUID()) }; credentials = issued
+            let credentialFiles = issued.map { runtimeRoot.appendingPathComponent($0.memberID.uuidString+".json") }; files = credentialFiles
+            for (credential,file) in zip(issued,credentialFiles) { try BoardCommand.writeCredential(credential,to:file) }
+            let protocolHandler = BoardRPC(board:owner); rpc = protocolHandler; path = runtimeRoot.appendingPathComponent("b.sock").path
+            try socket.start(path:path) { _,bytes in protocolHandler.handle(bytes) }
+        }
+        func stop() { socket.stop(); board.close(); try? FileManager.default.removeItem(at:root) }
+        deinit { stop() }
+    }
+    private func invoke(_ args:[String],h:Harness,member:Int = 0) -> (Int32,Data,Data) {
+        var output = Data(),error = Data()
+        let code = BoardCommand.run(arguments:args,environment:["HARBOR_BOARD_SOCKET":h.path,"HARBOR_BOARD_CREDENTIAL":h.files[member].path],output:{ output.append($0) },errorOutput:{ error.append($0) })
+        return (code,output,error)
+    }
+    private func reply(_ bytes:Data) throws -> BoardRPCReply {
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970
+        return try decoder.decode(BoardRPCReply.self,from:bytes)
+    }
+    func testPrivateSocketAuthenticatesPeerAndRejectsMalformedFramesWithoutLosingListener() throws {
+        let h = try Harness(); defer { h.stop() }
+        let mode = try XCTUnwrap(FileManager.default.attributesOfItem(atPath:h.path)[.posixPermissions] as? NSNumber)
+        XCTAssertEqual(mode.intValue & 0o777,0o600)
+        let invalid = try BoardSocket.request(path:h.path,payload:Data("{".utf8))
+        XCTAssertFalse(try reply(invalid).ok)
+        XCTAssertThrowsError(try BoardSocket.request(path:h.path,payload:Data(repeating:32,count:BoardSocket.maximumBytes+1)))
+        let valid = invoke(["hello"],h:h); XCTAssertEqual(valid.0,0); XCTAssertTrue(try reply(valid.1).ok)
+        let second = BoardSocket()
+        XCTAssertThrowsError(try second.start(path:h.path) { _,_ in Data() })
+        XCTAssertEqual(invoke(["status"],h:h).0,0,"A failed second bind must not unlink the live socket")
+        let peerSocket = BoardSocket(),peerPath = h.root.appendingPathComponent("peer.sock").path
+        defer { peerSocket.stop() }
+        try peerSocket.start(path:peerPath) { pid,_ in Data(String(pid).utf8) }
+        let pid = try BoardSocket.request(path:peerPath,payload:Data("peer".utf8))
+        XCTAssertEqual(String(data:pid,encoding:.utf8),String(getpid()))
+    }
+    func testCLIPostDetailReadAckAndPaginationUseRealSocketAndNeverPrintCapability() throws {
+        let h = try Harness(); defer { h.stop() }
+        let file = h.root.appendingPathComponent("context.md"),detail = String(repeating:"# Context\nprivate project text\n",count:3000)
+        try Data(detail.utf8).write(to:file)
+        var ids:[UUID] = []
+        for i in 0..<11 {
+            var args = ["post","--work",h.graph.works[0].id.uuidString,"--round","1","--kind","propose","--summary","Proposal \(i)"]
+            if i == 0 { args += ["--detail-file",file.path] }
+            let result = invoke(args,h:h); XCTAssertEqual(result.0,0,String(decoding:result.2,as:UTF8.self))
+            ids.append(try XCTUnwrap(try reply(result.1).message?.id))
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with:result.1) as? [String:Any]),message = try XCTUnwrap(object["message"] as? [String:Any])
+            XCTAssertEqual(try XCTUnwrap(message["createdAt"] as? Double),Date().timeIntervalSince1970,accuracy:5)
+            XCTAssertFalse(String(decoding:result.1,as:UTF8.self).contains(h.credentials[0].token))
+        }
+        let listed = try reply(invoke(["list"],h:h,member:1).1)
+        XCTAssertEqual(listed.messages?.count,10)
+        let after = try reply(invoke(["list","--after",ids[9].uuidString],h:h,member:1).1)
+        XCTAssertEqual(after.messages?.map(\.id),[ids[10]])
+        let read = try reply(invoke(["read",ids[0].uuidString],h:h,member:1).1)
+        XCTAssertEqual(read.detail,detail)
+        XCTAssertEqual(invoke(["ack",ids[0].uuidString],h:h,member:1).0,0)
+        XCTAssertEqual(h.board.snapshot.messages[0].deliveries[h.credentials[1].memberID],.acknowledged)
+        let task = try reply(invoke(["task",h.graph.works[0].id.uuidString],h:h).1)
+        XCTAssertEqual(task.task?.work.assignments.count,1)
+        XCTAssertEqual(task.task?.assignment.memberID,h.credentials[0].memberID)
+    }
+    func testCLIRejectsUnsafePrivateFilesAndInvalidSchemaBeforePublishing() throws {
+        let h = try Harness(); defer { h.stop() }
+        let work = h.graph.works[0].id.uuidString
+        let invalid = invoke(["post","--work",work,"--round","1","--kind","reject","--summary","No evidence"],h:h)
+        XCTAssertNotEqual(invalid.0,0); XCTAssertTrue(h.board.snapshot.messages.isEmpty)
+        let unknown = invoke(["status","--shell","anything"],h:h); XCTAssertNotEqual(unknown.0,0)
+        try FileManager.default.setAttributes([.posixPermissions:0o644],ofItemAtPath:h.files[0].path)
+        XCTAssertNotEqual(invoke(["hello"],h:h).0,0)
+        try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:h.files[0].path)
+        let link = h.root.appendingPathComponent("credential-link")
+        try FileManager.default.createSymbolicLink(at:link,withDestinationURL:h.files[0])
+        XCTAssertNotEqual(invoke(["hello","--credential",link.path],h:h).0,0)
+        let fake = CollaborationBoard.Credential(channel:h.credentials[0].channel,memberID:h.credentials[0].memberID,processIdentity:h.credentials[0].processIdentity,token:"forged-capability")
+        var request = BoardRPCRequest(operation:.status,credential:fake)
+        let denied = try reply(BoardSocket.request(path:h.path,payload:JSONEncoder().encode(request)))
+        XCTAssertEqual(denied.error,"unauthorized")
+        request.version = 99
+        XCTAssertEqual(try reply(BoardSocket.request(path:h.path,payload:JSONEncoder().encode(request))).error,"invalid_message")
+        XCTAssertFalse(String(decoding:invalid.2,as:UTF8.self).contains(h.credentials[0].token))
+    }
+    func testActualExecutableBoardEntryExitsWithoutOpeningAppOrVault() throws {
+        let h = try Harness(); defer { h.stop() }
+        let executable = Bundle(for:Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("Harbor")
+        guard FileManager.default.isExecutableFile(atPath:executable.path) else { throw XCTSkip("Harbor executable was not built") }
+        var environment = ProcessInfo.processInfo.environment
+        let absentData = h.root.appendingPathComponent("must-not-create-vault")
+        environment["HARBOR_DATA_DIR"] = absentData.path; environment["HARBOR_AGENT_ASKPASS"] = "1"
+        func child(_ arguments:[String],member:Int = 0) throws -> BoardRPCReply {
+            let process = Process(),output = Pipe(),error = Pipe()
+            process.executableURL = executable; process.arguments = ["board","--socket",h.path,"--credential",h.files[member].path]+arguments
+            process.environment = environment; process.standardOutput = output; process.standardError = error
+            try process.run()
+            let bytes = output.fileHandleForReading.readDataToEndOfFile(),errors = error.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit(); XCTAssertEqual(process.terminationStatus,0,String(decoding:errors,as:UTF8.self))
+            return try reply(bytes)
+        }
+        XCTAssertTrue(try child(["hello"]).ok)
+        let detail = "# Actual subprocess context\n"+String(repeating:"Independent CLI readback.\n",count:4000),file = h.root.appendingPathComponent("child-detail.md")
+        try Data(detail.utf8).write(to:file)
+        let sent = try child(["post","--work",h.graph.works[0].id.uuidString,"--round","1","--kind","propose","--summary","Actual child post","--detail-file",file.path])
+        let id = try XCTUnwrap(sent.message?.id)
+        XCTAssertEqual(try child(["read",id.uuidString],member:1).detail,detail)
+        XCTAssertTrue(try child(["ack",id.uuidString],member:1).ok)
+        XCTAssertEqual(h.board.snapshot.messages[0].deliveries[h.credentials[1].memberID],.acknowledged)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:absentData.path))
+        XCTAssertTrue(h.board.snapshot.availability[h.credentials[0].memberID]?.contractAcknowledged == true)
+    }
+}

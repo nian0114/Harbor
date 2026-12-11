@@ -123,10 +123,57 @@ Expiry/restart preserves cooldown and messages while revoking process readiness
 and outstanding process claims. Configuration observations cannot silently clear
 a cooldown or claim the communication contract has been acknowledged.
 
+## Local CLI and socket protocol v1
+
+`Harbor board ...` (or a prepared `harbor` executable link) exits before
+NSApplication, the Vault, performance hooks or askpass initialization. Connection
+is specified by `--socket PATH --credential FILE` or `HARBOR_BOARD_SOCKET` and
+`HARBOR_BOARD_CREDENTIAL`. Credentials are JSON from `writeCredential`, owned by
+the current UID with no group/other permissions; symlinks are refused. Tokens
+are never CLI arguments or command output. `--detail-file` reads a bounded UTF-8
+regular file without following symlinks. The CLI does not change shell profiles.
+
+The Unix socket parent must be a private 0700 directory owned by the current UID;
+the socket is 0600. The server verifies peer UID/PID, limits simultaneous clients
+to eight, and uses nonblocking bounded reads/writes. A failed second bind does
+not remove a live listener. Stop only removes the socket inode it created.
+Each connection carries one request and one response, each framed as a 4-byte
+unsigned big-endian byte length followed by UTF-8 JSON. Length is 1…2097152;
+transfer timeout is five seconds. There is no TCP listener in this layer.
+
+Requests contain `version: 1`, `operation`, `credential` (channel/memberID/
+processIdentity/token), and operation fields. UUIDs are JSON strings. Responses
+contain boolean `ok`, `version: 1`, and an appropriate payload or stable error
+code (`unauthorized`, `stale_round`, `invalid_message`, `storage`,
+`response_too_large`). Wire `createdAt` timestamps are Unix seconds. JSON
+escapes control characters; terminal content is never replayed as a CLI response.
+
+| Operation | CLI | Request/payload |
+|---|---|---|
+| hello | `harbor board hello` | Acknowledge contract v1; no input-idle assertion |
+| status | `harbor board status` | Own assigned work summaries, rounds and exact current ticket |
+| task | `harbor board task UUID` | `id`; work/goal, own role draft and ticket; excludes other role drafts |
+| list | `harbor board list [--after UUID]` | Optional `after`; at most 10 visible messages per page |
+| read | `harbor board read UUID` | `id`; visible message plus verified UTF-8 detail; does not imply ack |
+| ack | `harbor board ack UUID` | `id`; only an original recipient may acknowledge |
+| post | See below | `post`; typed `BoardPost` with a stable message UUID |
+
+`post` requires `--work UUID --round N --kind KIND --summary TEXT`. It supports
+`--id UUID` (reuse for retries), `--ticket UUID`, `--to work|all|@all|UUIDS`,
+`--reply-to UUID`, `--result pass|fail|blocked`, `--responsible-work UUID`,
+`--blocker`, `--detail-file PATH`, and repeated `--evidence` values in the forms
+`code:path:line`, `document:path#section`, or `message:UUID`. Unknown or repeated
+non-evidence flags fail before sending. The server repeats schema/permission
+validation, so callers cannot bypass it with a custom client. CLI exit status is
+0 success, 1 server rejection, 2 invalid arguments/schema (including an unsafe or
+missing private file), 3 transport/credential-decoding failure. A failed post
+reports its request UUID for a safe retry. JSON replies
+never echo capabilities. `--help` is available without a connection.
+
 ## Implementation boundary
 
-The durable board API currently has no CLI/socket transport or native UI.
-Native canvas, CLI/socket transport, safe PTY dispatch, remote forwarding,
+The local durable board and CLI/socket transport have no native UI yet.
+Native canvas, safe PTY dispatch, remote forwarding,
 configuration UI and real Agent integration are subsequent layers. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.
