@@ -7,6 +7,8 @@
  * 限本次会话（返回 2，从不返回 1 → FreeRDP 永不写它的证书库）。 */
 
 #include "rd_priv.h"
+#include "rd_file_offer.h"
+#include "cJSON.h"
 
 #include <freerdp/freerdp.h>
 #include <freerdp/config.h>
@@ -79,6 +81,15 @@ static void rdp_map_del(const rdpContext *c)
 }
 
 typedef struct {
+    hb_rd_file_offer *files;
+    uint64_t id,total,prefix[HB_RD_FILE_OFFER_LIMIT];
+    bool touched[HB_RD_FILE_OFFER_LIMIT],ready,sent;
+    unsigned refs;
+} rdp_file_offer;
+#define RDP_FILE_FORMAT 0xC001u
+#define RDP_FILE_LOCKS 4
+
+typedef struct {
     hb_rd *rd;
     freerdp *instance;
     rdpContext *ctx;
@@ -92,6 +103,10 @@ typedef struct {
     pcRdpgfxSurfaceCommand surface_command;
     char *clip_text;         /* 本地剪贴板缓存 UTF-8，供 ServerFormatDataRequest 用 */
     pthread_mutex_t clip_mu;
+    rdp_file_offer *file_offer;
+    struct { UINT32 id;rdp_file_offer *offer; } file_locks[RDP_FILE_LOCKS];
+    UINT32 file_peer_flags;
+    bool file_caps_received;
     pthread_mutex_t display_mu;
     unsigned prev_buttons;
     bool prompt_used;
@@ -320,15 +335,83 @@ static BOOL rdp_authenticate(freerdp *instance, char **username, char **password
     return TRUE;
 }
 
-/* cliprdr —— CF_UNICODETEXT only，双向 */
+/* cliprdr: text plus bounded local FileGroupDescriptorW/FileContents offers.
+ * clip_mu owns offer handles and clipboard locks. No file contents in state. */
+
+static void file_event(rd_rdp *be,uint64_t id,int code,uint64_t done,uint64_t total,const char *reason)
+{
+    hb_rd_event ev={.type=HB_RD_EV_FILE_CLIPBOARD,.id=id,.code=code,.done=done,.total=total,.text=(char *)reason};hb__rd_push(be->rd,&ev);
+}
+static void file_release(rdp_file_offer *offer)
+{
+    if(offer&&!--offer->refs){hb__rd_file_offer_free(offer->files);free(offer);}
+}
+static bool file_revoke_locked(rd_rdp *be,uint64_t id)
+{
+    bool changed=false;
+    if(be->file_offer&&be->file_offer->id==id){rdp_file_offer *old=be->file_offer;be->file_offer=NULL;file_release(old);changed=true;}
+    for(size_t i=0;i<RDP_FILE_LOCKS;i++)if(be->file_locks[i].offer&&be->file_locks[i].offer->id==id){
+        rdp_file_offer *old=be->file_locks[i].offer;be->file_locks[i].offer=NULL;file_release(old);changed=true;
+    }
+    return changed;
+}
+static void file_reset_locked(rd_rdp *be)
+{
+    file_release(be->file_offer);be->file_offer=NULL;
+    for(size_t i=0;i<RDP_FILE_LOCKS;i++){file_release(be->file_locks[i].offer);be->file_locks[i].offer=NULL;}
+}
+static void file_ready_locked(rd_rdp *be)
+{
+    rdp_file_offer *offer=be->file_offer;if(!offer||offer->ready||!be->file_caps_received)return;
+    const char *failure=(be->file_peer_flags&CB_STREAM_FILECLIP_ENABLED)?NULL:"unsupported";
+    for(uint32_t i=0;!failure&&i<hb__rd_file_offer_count(offer->files);i++){
+        uint64_t size=0;if(!hb__rd_file_offer_size(offer->files,i,&size))failure="source_changed";
+        else if(size>UINT32_MAX&&!(be->file_peer_flags&CB_HUGE_FILE_SUPPORT_ENABLED))failure="unsupported";
+    }
+    if(failure){uint64_t id=offer->id;file_revoke_locked(be,id);file_event(be,id,HB_RD_FILE_FAILED,0,0,failure);return;}
+    offer->ready=true;file_event(be,offer->id,HB_RD_FILE_OFFERED,0,offer->total,NULL);
+}
+static void file_offer_input(rd_rdp *be,const rd_in *in)
+{
+    if(!hb__rd_clip_send(be->rd)||atomic_load(&be->rd->view_only)) {file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"policy");return;}
+    cJSON *array=in->text&&strlen(in->text)<=2*1024*1024?cJSON_Parse(in->text):NULL;
+    const char *paths[HB_RD_FILE_OFFER_LIMIT];int count=cJSON_IsArray(array)?cJSON_GetArraySize(array):0;
+    bool valid=count>0&&count<=HB_RD_FILE_OFFER_LIMIT;
+    for(int i=0;valid&&i<count;i++){cJSON *value=cJSON_GetArrayItem(array,i);valid=cJSON_IsString(value)&&value->valuestring;paths[i]=valid?value->valuestring:NULL;}
+    hb_rd_file_offer *files=valid?hb__rd_file_offer_new(paths,(size_t)count):NULL;cJSON_Delete(array);
+    if(!files){file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"invalid_files");return;}
+    rdp_file_offer *offer=calloc(1,sizeof *offer);
+    if(!offer){hb__rd_file_offer_free(files);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"storage");return;}
+    offer->files=files;offer->id=in->id;offer->refs=1;
+    for(int i=0;i<count;i++){
+        uint64_t size=0;if(!hb__rd_file_offer_size(files,(uint32_t)i,&size)){file_release(offer);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"source_changed");return;}
+        offer->total+=size;
+    }
+    pthread_mutex_lock(&be->clip_mu);
+    if(!hb__rd_clip_send(be->rd)||atomic_load(&be->rd->view_only)){file_release(offer);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"policy");}
+    else {
+        // Validate capability before replacing the current clipboard selection.
+        bool supported=!be->file_caps_received||(be->file_peer_flags&CB_STREAM_FILECLIP_ENABLED);
+        for(int i=0;supported&&be->file_caps_received&&i<count;i++){
+            uint64_t size=0;supported=hb__rd_file_offer_size(files,(uint32_t)i,&size)&&(size<=UINT32_MAX||(be->file_peer_flags&CB_HUGE_FILE_SUPPORT_ENABLED));
+        }
+        if(!supported){file_release(offer);file_event(be,in->id,HB_RD_FILE_FAILED,0,0,"unsupported");}
+        else {file_release(be->file_offer);be->file_offer=offer;free(be->clip_text);be->clip_text=NULL;file_ready_locked(be);}
+    }
+    pthread_mutex_unlock(&be->clip_mu);
+}
 
 static void clip_send_format_list(rd_rdp *be, BOOL have_text)
 {
     if (!be->clip)
         return;
-    have_text = have_text && hb__rd_clip_send(be->rd);
+    have_text = have_text && hb__rd_clip_send(be->rd) && !atomic_load(&be->rd->view_only);
     CLIPRDR_FORMAT fmt = { 0 };
-    fmt.formatId = CF_UNICODETEXT;
+    pthread_mutex_lock(&be->clip_mu);
+    bool files=have_text&&be->file_offer&&be->file_offer->ready;
+    fmt.formatId = files?RDP_FILE_FORMAT:CF_UNICODETEXT;
+    fmt.formatName = files?"FileGroupDescriptorW":NULL;
+    pthread_mutex_unlock(&be->clip_mu);
     CLIPRDR_FORMAT_LIST l = { 0 };
     l.numFormats = have_text ? 1 : 0;
     l.formats = have_text ? &fmt : NULL;
@@ -348,10 +431,73 @@ static UINT clip_monitor_ready(CliprdrClientContext *c,
     gs.capabilitySetType = CB_CAPSTYPE_GENERAL;
     gs.capabilitySetLength = CB_CAPSTYPE_GENERAL_LEN;
     gs.version = CB_CAPS_VERSION_2;
-    gs.generalFlags = CB_USE_LONG_FORMAT_NAMES;
+    gs.generalFlags = CB_USE_LONG_FORMAT_NAMES|CB_STREAM_FILECLIP_ENABLED|CB_FILECLIP_NO_FILE_PATHS|CB_CAN_LOCK_CLIPDATA|CB_HUGE_FILE_SUPPORT_ENABLED;
     c->ClientCapabilities(c, &caps);
     clip_send_format_list(be, TRUE); /* 声明我们能提供 CF_UNICODETEXT */
     return CHANNEL_RC_OK;
+}
+
+static UINT clip_server_capabilities(CliprdrClientContext *c,const CLIPRDR_CAPABILITIES *caps)
+{
+    rd_rdp *be=c->custom;UINT32 flags=0;
+    // FreeRDP normalizes each parsed General capability to a singleton callback.
+    if(caps&&caps->cCapabilitiesSets==1&&caps->capabilitySets&&caps->capabilitySets->capabilitySetType==CB_CAPSTYPE_GENERAL&&caps->capabilitySets->capabilitySetLength>=CB_CAPSTYPE_GENERAL_LEN)
+        flags=((const CLIPRDR_GENERAL_CAPABILITY_SET *)caps->capabilitySets)->generalFlags;
+    pthread_mutex_lock(&be->clip_mu);be->file_caps_received=true;be->file_peer_flags=flags;
+    if(!(flags&CB_STREAM_FILECLIP_ENABLED)){
+        uint64_t id=be->file_offer?be->file_offer->id:0;file_reset_locked(be);if(id)file_event(be,id,HB_RD_FILE_FAILED,0,0,"unsupported");
+    } else file_ready_locked(be);
+    pthread_mutex_unlock(&be->clip_mu);
+    clip_send_format_list(be,TRUE);return CHANNEL_RC_OK;
+}
+
+static UINT clip_server_file_lock(CliprdrClientContext *c,const CLIPRDR_LOCK_CLIPBOARD_DATA *request)
+{
+    rd_rdp *be=c->custom;pthread_mutex_lock(&be->clip_mu);
+    if(be->file_offer&&be->file_offer->ready&&hb__rd_clip_send(be->rd)&&!atomic_load(&be->rd->view_only)){
+        size_t empty=RDP_FILE_LOCKS;
+        for(size_t i=0;i<RDP_FILE_LOCKS;i++){
+            if(be->file_locks[i].offer&&be->file_locks[i].id==request->clipDataId){pthread_mutex_unlock(&be->clip_mu);return CHANNEL_RC_OK;}
+            if(!be->file_locks[i].offer)empty=i;
+        }
+        if(empty<RDP_FILE_LOCKS){be->file_locks[empty].id=request->clipDataId;be->file_locks[empty].offer=be->file_offer;be->file_offer->refs++;}
+    }
+    pthread_mutex_unlock(&be->clip_mu);return CHANNEL_RC_OK;
+}
+static UINT clip_server_file_unlock(CliprdrClientContext *c,const CLIPRDR_UNLOCK_CLIPBOARD_DATA *request)
+{
+    rd_rdp *be=c->custom;pthread_mutex_lock(&be->clip_mu);
+    for(size_t i=0;i<RDP_FILE_LOCKS;i++)if(be->file_locks[i].offer&&be->file_locks[i].id==request->clipDataId){file_release(be->file_locks[i].offer);be->file_locks[i].offer=NULL;break;}
+    pthread_mutex_unlock(&be->clip_mu);return CHANNEL_RC_OK;
+}
+static UINT clip_server_file_contents(CliprdrClientContext *c,const CLIPRDR_FILE_CONTENTS_REQUEST *request)
+{
+    rd_rdp *be=c->custom;
+    CLIPRDR_FILE_CONTENTS_RESPONSE response={.common={.msgType=CB_FILECONTENTS_RESPONSE,.msgFlags=CB_RESPONSE_FAIL,.dataLen=4},.streamId=request->streamId};
+    uint8_t *bytes=NULL;size_t length=0;uint8_t size_bytes[8];bool revoked=false;
+    pthread_mutex_lock(&be->clip_mu);
+    rdp_file_offer *offer=request->haveClipDataId?NULL:be->file_offer;
+    if(request->haveClipDataId)for(size_t i=0;i<RDP_FILE_LOCKS;i++)if(be->file_locks[i].offer&&be->file_locks[i].id==request->clipDataId){offer=be->file_locks[i].offer;break;}
+    uint64_t size=0,offset=((uint64_t)request->nPositionHigh<<32)|request->nPositionLow;
+    bool eligible=offer&&offer->ready&&(be->file_peer_flags&CB_STREAM_FILECLIP_ENABLED)&&hb__rd_clip_send(be->rd)&&!atomic_load(&be->rd->view_only)&&request->listIndex<hb__rd_file_offer_count(offer->files);
+    bool valid=eligible&&hb__rd_file_offer_size(offer->files,request->listIndex,&size);
+    bool is_size=request->dwFlags==FILECONTENTS_SIZE&&request->cbRequested==8;
+    bool is_range=request->dwFlags==FILECONTENTS_RANGE&&request->cbRequested>0&&request->cbRequested<=HB_RD_FILE_CHUNK_LIMIT&&offset<=size;
+    if(valid&&is_size){for(int i=0;i<8;i++)size_bytes[i]=(uint8_t)(size>>(8*i));length=8;response.requestedData=size_bytes;}
+    else if(valid&&is_range){valid=hb__rd_file_offer_read(offer->files,request->listIndex,offset,request->cbRequested,&bytes,&length);response.requestedData=bytes;}
+    else valid=false;
+    if(valid&&(is_size||is_range)){response.common.msgFlags=CB_RESPONSE_OK;response.cbRequested=(UINT32)length;response.common.dataLen=(UINT32)length+4;}
+    UINT result=c->ClientFileContentsResponse(c,&response);
+    if(valid&&result==CHANNEL_RC_OK){
+        if(is_size&&size==0)offer->touched[request->listIndex]=true;
+        if(is_range){offer->touched[request->listIndex]=true;if(offset<=offer->prefix[request->listIndex]&&offset+length>offer->prefix[request->listIndex])offer->prefix[request->listIndex]=offset+length;}
+        uint64_t done=0;bool complete=true;
+        for(uint32_t i=0;i<hb__rd_file_offer_count(offer->files);i++){uint64_t n=0;done+=offer->prefix[i];if(!hb__rd_file_offer_size(offer->files,i,&n)||offer->prefix[i]!=n||!offer->touched[i])complete=false;}
+        if(!offer->sent){file_event(be,offer->id,complete?HB_RD_FILE_SENT:HB_RD_FILE_PROGRESS,done,offer->total,NULL);offer->sent=complete;}
+    } else if(eligible&&!hb__rd_file_offer_size(offer->files,request->listIndex,&size)){
+        uint64_t id=offer->id;revoked=file_revoke_locked(be,id);file_event(be,id,HB_RD_FILE_FAILED,0,0,"source_changed");
+    }
+    pthread_mutex_unlock(&be->clip_mu);free(bytes);if(revoked)clip_send_format_list(be,TRUE);return result;
 }
 
 static UINT clip_server_format_list(CliprdrClientContext *c,
@@ -382,11 +528,21 @@ static UINT clip_server_data_request(CliprdrClientContext *c,
     rd_rdp *be = c->custom;
     CLIPRDR_FORMAT_DATA_RESPONSE r = { 0 };
     r.common.msgType = CB_FORMAT_DATA_RESPONSE;
-    if (!hb__rd_clip_send(be->rd) || rq->requestedFormatId != CF_UNICODETEXT) {
+    if(rq->requestedFormatId==RDP_FILE_FORMAT){
+        uint8_t *data=NULL;size_t length=0;pthread_mutex_lock(&be->clip_mu);
+        bool permitted=hb__rd_clip_send(be->rd)&&!atomic_load(&be->rd->view_only)&&be->file_offer&&be->file_offer->ready;
+        bool valid=permitted&&hb__rd_file_offer_descriptor(be->file_offer->files,&data,&length);
+        if(permitted&&!valid){uint64_t id=be->file_offer->id;file_revoke_locked(be,id);file_event(be,id,HB_RD_FILE_FAILED,0,0,"source_changed");}
+        pthread_mutex_unlock(&be->clip_mu);
+        r.common.msgFlags=valid?CB_RESPONSE_OK:CB_RESPONSE_FAIL;r.common.dataLen=valid?(UINT32)length:0;r.requestedFormatData=data;
+        UINT result=c->ClientFormatDataResponse(c,&r);free(data);if(permitted&&!valid)clip_send_format_list(be,TRUE);return result;
+    }
+    if (!hb__rd_clip_send(be->rd) || atomic_load(&be->rd->view_only) || rq->requestedFormatId != CF_UNICODETEXT) {
         r.common.msgFlags = CB_RESPONSE_FAIL;
         return c->ClientFormatDataResponse(c, &r);
     }
     pthread_mutex_lock(&be->clip_mu);
+    if(be->file_offer){pthread_mutex_unlock(&be->clip_mu);r.common.msgFlags=CB_RESPONSE_FAIL;return c->ClientFormatDataResponse(c,&r);}
     const char *txt = be->clip_text ? be->clip_text : "";
     size_t wlen = 0;
     WCHAR *w = ConvertUtf8ToWCharAlloc(txt, &wlen);
@@ -482,6 +638,10 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
         be->clip = event->pInterface;
         be->clip->custom = be;
         be->clip->MonitorReady = clip_monitor_ready;
+        be->clip->ServerCapabilities = clip_server_capabilities;
+        be->clip->ServerLockClipboardData = clip_server_file_lock;
+        be->clip->ServerUnlockClipboardData = clip_server_file_unlock;
+        be->clip->ServerFileContentsRequest = clip_server_file_contents;
         be->clip->ServerFormatList = clip_server_format_list;
         be->clip->ServerFormatDataRequest = clip_server_data_request;
         /* ClientFormatDataResponse is FreeRDP's outbound sender. Replacing it
@@ -518,6 +678,7 @@ static void rdp_channel_disconnected(void *context, const ChannelDisconnectedEve
         if (be->clip)
             be->clip->custom = NULL;
         be->clip = NULL;
+        pthread_mutex_lock(&be->clip_mu);file_reset_locked(be);be->file_peer_flags=0;be->file_caps_received=false;pthread_mutex_unlock(&be->clip_mu);
     } else if (strcmp(event->name, DISP_DVC_CHANNEL_NAME) == 0) {
         pthread_mutex_lock(&be->display_mu);
         if (be->disp) be->disp->custom=NULL;
@@ -853,10 +1014,24 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
         pthread_mutex_lock(&be->clip_mu);
         free(be->clip_text);
         be->clip_text = strdup(in->text);
+        file_release(be->file_offer);be->file_offer=NULL;
         pthread_mutex_unlock(&be->clip_mu);
         clip_send_format_list(be, TRUE);
         free(in->text);
         break;
+    }
+    case RD_IN_FILES:
+        file_offer_input(be,in);clip_send_format_list(be,TRUE);free(in->text);break;
+    case RD_IN_FILES_CANCEL: {
+        bool changed=false;pthread_mutex_lock(&be->clip_mu);
+        if(in->x==1){
+            uint64_t ids[RDP_FILE_LOCKS+1];size_t count=0;
+            if(be->file_offer&&be->file_offer->id<=in->id)ids[count++]=be->file_offer->id;
+            for(size_t i=0;i<RDP_FILE_LOCKS;i++)if(be->file_locks[i].offer&&be->file_locks[i].offer->id<=in->id)ids[count++]=be->file_locks[i].offer->id;
+            for(size_t i=0;i<count;i++)if(file_revoke_locked(be,ids[i])){changed=true;file_event(be,ids[i],HB_RD_FILE_CANCELLED,0,0,NULL);}
+        } else if(file_revoke_locked(be,in->id)){changed=true;file_event(be,in->id,HB_RD_FILE_CANCELLED,0,0,NULL);}
+        pthread_mutex_unlock(&be->clip_mu);
+        if(changed)clip_send_format_list(be,TRUE);break;
     }
     case RD_IN_SIZE: {
         DISPLAY_CONTROL_MONITOR_LAYOUT lay = { 0 };
@@ -1142,6 +1317,7 @@ void hb__rd_rdp_destroy(hb_rd *rd)
     rd_rdp *be = bep(rd);
     if (!be)
         return;
+    file_reset_locked(be);
     pthread_mutex_destroy(&be->mu);
     pthread_mutex_destroy(&be->clip_mu);
     pthread_mutex_destroy(&be->display_mu);

@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <sodium.h>
+#include "cJSON.h"
 
 /* ---------- 小工具 ---------- */
 
@@ -50,6 +51,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     atomic_init(&rd->audio_bytes,0);
     atomic_init(&rd->h264_frames,0);
     atomic_init(&rd->h264_hardware,false);
+    atomic_init(&rd->file_offer_sequence,0);
     rd->o.connect_timeout_s = o->connect_timeout_s > 0 ? o->connect_timeout_s : 15;
     rd->o.host = xstrdup(o->host);
     rd->o.user = xstrdup(o->user);
@@ -94,6 +96,13 @@ static void ev_notify(hb_rd *rd)
 /* 在 ev_mu 下调用：把 ev 挂队尾。ev 内 malloc 字段由队列接管。 */
 static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
 {
+    if(ev->type==HB_RD_EV_FILE_CLIPBOARD&&ev->code==HB_RD_FILE_PROGRESS){
+        for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
+            if(pending->ev.type==HB_RD_EV_FILE_CLIPBOARD&&pending->ev.code==HB_RD_FILE_PROGRESS&&pending->ev.id==ev->id){
+                pending->ev.done=ev->done;pending->ev.total=ev->total;hb_rd_event_clear(ev);return;
+            }
+        }
+    }
     rd_ev_node *n = calloc(1, sizeof *n);
     if (!n)
         return;
@@ -309,16 +318,19 @@ void hb_rd_fb_unlock(hb_rd *rd)
 
 #define RD_IN_CAP 4096 /* 指针事件上限（软上限：按钮转移/键/剪贴板仍可超限） */
 
-static void in_enqueue(hb_rd *rd, const rd_in *in)
+static bool in_enqueue(hb_rd *rd, const rd_in *in)
 {
     pthread_mutex_lock(&rd->in_mu);
     /* Recheck under the setter's lock: an input caller may have passed its
      * fast gate immediately before another thread enabled read-only mode. */
     if (atomic_load(&rd->view_only) &&
-        (in->t == RD_IN_POINTER || in->t == RD_IN_KEY || in->t == RD_IN_CLIPBOARD)) {
+        (in->t == RD_IN_POINTER || in->t == RD_IN_KEY || in->t == RD_IN_CLIPBOARD || in->t == RD_IN_FILES)) {
         free(in->text);
         pthread_mutex_unlock(&rd->in_mu);
-        return;
+        return false;
+    }
+    if(in->t==RD_IN_FILES&&!hb__rd_clip_send(rd)){
+        free(in->text);pthread_mutex_unlock(&rd->in_mu);return false;
     }
     /* 指针移动合并：队尾同为 POINTER 且 buttons 相同 → 只更新坐标。
      * 按钮变化绝不合并（每次按钮转移都必须到达对端）。 */
@@ -328,7 +340,7 @@ static void in_enqueue(hb_rd *rd, const rd_in *in)
             tail->x = in->x;
             tail->y = in->y;
             pthread_mutex_unlock(&rd->in_mu);
-            return;
+            return true;
         }
     }
     /* 满：纯移动（buttons 与上一条入队 POINTER 相同）丢弃；
@@ -336,7 +348,7 @@ static void in_enqueue(hb_rd *rd, const rd_in *in)
     if (rd->in_len >= RD_IN_CAP && in->t == RD_IN_POINTER &&
         in->buttons == rd->in_last_ptr_buttons) {
         pthread_mutex_unlock(&rd->in_mu);
-        return;
+        return false;
     }
     if (rd->in_len == rd->in_cap) {
         size_t nc = rd->in_cap ? rd->in_cap * 2 : 64;
@@ -344,7 +356,7 @@ static void in_enqueue(hb_rd *rd, const rd_in *in)
         if (!nq) {
             free(in->text);
             pthread_mutex_unlock(&rd->in_mu);
-            return;
+            return false;
         }
         rd->in_q = nq;
         rd->in_cap = nc;
@@ -354,6 +366,7 @@ static void in_enqueue(hb_rd *rd, const rd_in *in)
     rd->in_q[rd->in_len++] = *in;
     pthread_mutex_unlock(&rd->in_mu);
     hb__rd_wake(rd);
+    return true;
 }
 
 void hb__rd_wake(hb_rd *rd)
@@ -419,6 +432,27 @@ void hb_rd_clipboard(hb_rd *rd, const char *utf8)
     in_enqueue(rd, &in);
 }
 
+uint64_t hb_rd_clipboard_files(hb_rd *rd,const char *const *paths,size_t count)
+{
+    if(!rd||rd->o.proto!=HB_RD_RDP||!paths||!count||count>64||atomic_load(&rd->view_only)||!hb__rd_clip_send(rd)||hb__rd_closing(rd))return 0;
+    pthread_mutex_lock(&rd->ev_mu);bool ended=rd->exited;pthread_mutex_unlock(&rd->ev_mu);if(ended)return 0;
+    cJSON *array=cJSON_CreateArray();if(!array)return 0;
+    for(size_t i=0;i<count;i++){
+        if(!paths[i]||paths[i][0]!='/'||strlen(paths[i])>16384){cJSON_Delete(array);return 0;}
+        cJSON *value=cJSON_CreateString(paths[i]);
+        if(!value||!cJSON_AddItemToArray(array,value)){cJSON_Delete(value);cJSON_Delete(array);return 0;}
+    }
+    char *json=cJSON_PrintUnformatted(array);cJSON_Delete(array);if(!json)return 0;
+    if(strlen(json)>2*1024*1024){free(json);return 0;}
+    uint64_t id=atomic_fetch_add(&rd->file_offer_sequence,1)+1;if(!id){free(json);return 0;}
+    rd_in input={.t=RD_IN_FILES,.text=json,.id=id};return in_enqueue(rd,&input)?id:0;
+}
+void hb_rd_clipboard_files_cancel(hb_rd *rd,uint64_t id)
+{
+    if(!rd||rd->o.proto!=HB_RD_RDP||!id)return;
+    rd_in input={.t=RD_IN_FILES_CANCEL,.id=id};in_enqueue(rd,&input);
+}
+
 void hb_rd_request_size(hb_rd *rd, int w, int h)
 {
     if (!rd) return;
@@ -449,10 +483,17 @@ bool hb__rd_clip_send(hb_rd *rd) {
     int p = atomic_load(&rd->clipboard_policy);
     return !atomic_load(&rd->view_only) && (p == HB_RD_CLIP_BOTH || p == HB_RD_CLIP_SEND);
 }
+static void cancel_file_offers(hb_rd *rd)
+{
+    if(rd->o.proto!=HB_RD_RDP)return;
+    uint64_t latest=atomic_load(&rd->file_offer_sequence);if(!latest)return;
+    rd_in input={.t=RD_IN_FILES_CANCEL,.id=latest,.x=1};in_enqueue(rd,&input);
+}
 void hb_rd_set_view_only(hb_rd *rd, bool view_only) {
     pthread_mutex_lock(&rd->in_mu);
     atomic_store(&rd->view_only,view_only);
     pthread_mutex_unlock(&rd->in_mu);
+    if(view_only)cancel_file_offers(rd);
 }
 bool hb__rd_clip_receive(hb_rd *rd) {
     int p = atomic_load(&rd->clipboard_policy);
@@ -460,6 +501,7 @@ bool hb__rd_clip_receive(hb_rd *rd) {
 }
 void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy) {
     atomic_store(&rd->clipboard_policy,policy >= HB_RD_CLIP_BOTH && policy <= HB_RD_CLIP_NONE ? policy : HB_RD_CLIP_NONE);
+    if(!hb__rd_clip_send(rd))cancel_file_offers(rd);
 }
 void hb_rd_set_audio(hb_rd *rd, bool enabled) {
     atomic_store(&rd->audio_enabled,enabled);

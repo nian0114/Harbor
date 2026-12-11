@@ -454,6 +454,8 @@ void hb__rd_vnc_run(hb_rd *rd)
                 free(in[k].text);
                 break;
             }
+            case RD_IN_FILES: free(in[k].text); break; /* public API rejects VNC */
+            case RD_IN_FILES_CANCEL: break;
             case RD_IN_QUALITY:
                 vnc_apply_quality(rd, cl);
                 SetFormatAndEncodings(cl);

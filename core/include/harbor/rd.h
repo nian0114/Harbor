@@ -63,7 +63,13 @@ typedef enum {
     HB_RD_EV_ERROR,      /* code = hb_rd_err；text = 中文可读信息；text2 = 技术细节 */
     HB_RD_EV_EXIT,       /* worker 线程已退出（hb_rd_free 前的最后事件） */
     HB_RD_EV_COLOR_DEPTH, /* code = actual negotiated depth; x = requested depth */
+    HB_RD_EV_FILE_CLIPBOARD, /* code=hb_rd_file_stage; id/progress; text=stable error key */
 } hb_rd_event_type;
+
+typedef enum {
+    HB_RD_FILE_OFFERED=1, HB_RD_FILE_PROGRESS, HB_RD_FILE_SENT,
+    HB_RD_FILE_CANCELLED, HB_RD_FILE_FAILED
+} hb_rd_file_stage;
 
 typedef struct {
     hb_rd_event_type type;
@@ -72,6 +78,7 @@ typedef struct {
     int hx, hy;        /* CURSOR hotspot */
     uint8_t *px;       /* CURSOR: malloc'd BGRA，w*h*4；否则 NULL */
     char *text, *text2; /* malloc'd，可 NULL */
+    uint64_t id,done,total; /* FILE_CLIPBOARD: local operation identity and bytes provided */
 } hb_rd_event;
 
 typedef struct {
@@ -118,6 +125,14 @@ void hb_rd_pointer(hb_rd *rd, int x, int y, unsigned buttons);
 /* VNC 发 keysym；RDP 用 freerdp 键盘表把 x11_keycode 映射为 scancode（含扩展键）。 */
 void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down);
 void hb_rd_clipboard(hb_rd *rd, const char *utf8);
+/* RDP only: queue 1..64 explicit absolute regular-file paths for a streamed
+ * file clipboard offer; 0 means rejected/not queued. No remote file is created
+ * until the remote clipboard consumer requests it. FILE_SENT confirms bytes
+ * served, not remote filesystem persistence. Initial validation failure leaves
+ * the prior offer; source changes during transfer revoke the changed offer.
+ * Owner keeps rd alive; paths are copied. cancel revokes retained offer handles. */
+uint64_t hb_rd_clipboard_files(hb_rd *rd,const char *const *paths,size_t count);
+void hb_rd_clipboard_files_cancel(hb_rd *rd,uint64_t id);
 /* Change the initial opts.view_only gate without reconnecting. The caller
  * releases held keys/buttons before enabling it. Previously queued releases
  * are retained; newly submitted keyboard/pointer/clipboard input is dropped.
