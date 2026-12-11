@@ -239,9 +239,40 @@ stack, while its members still have no live-process readiness.
 
 ## Implementation boundary
 
+### Explicit local member startup
+
+An unbound member can explicitly start in a new real Local PTY. The inspector
+edits working directory, custom model, executable (custom tools), individually
+entered arguments and member environment entries. Environment entries support
+enable/disable, explicit removal, plain values or existing Vault `cred` references.
+Only the credential's encrypted `password` field is resolved for launch; deleted
+or wrong-type references fail without a fallback. Sensitive-key plaintext fails
+validation. Neither the role prompt, board journal nor layout contains resolved
+secrets. The resolved plan is ephemeral and its debug description is redacted.
+
+Claude, Codex and Gemini map explicit models to a separate `--model` argument;
+Kiro starts `kiro-cli chat`, and agy starts `agy-cli`. Unknown model mappings and
+reasoning capabilities require keeping CLI defaults, or an explicitly configured
+custom command. Extra model/config switches conflict with explicit model
+selection. No approval-bypass or authentication flags are added. Resolution uses
+the merged process PATH; missing executables/profiles/directories fail before
+creating a Tab or changing the binding. The SSH launch field cannot create a
+local substitute. Existing bound sessions expose navigation, not a replacement
+launch. A successfully created process still has an uninitialized board contract
+and no inferred input-ready Agent state.
+
+Launch edits update the created tab's future configuration without restarting
+its current process. Explicit restart resolves credentials again. Wake reconnect
+does not restart these processes. `SessionLayout.Pane.agent` optionally stores
+only channel/member UUIDs, under `kind: local`. Reopen resolves the private board
+and verifies the saved Tab/pane binding; missing or changed references preserve
+the failed restore record. An Agent restore stays gated through selection,
+ordinary Local activation, View terminals and Cmd-Shift-T; only its explicit
+Start member button launches it. Existing layouts without this field still work.
+
 The native editor and local durable CLI/socket exist, but are not yet a live
-Agent runner. Safe PTY dispatch, remote board forwarding, member launch and
-environment/model configuration, complete runtime navigation and personal prompt
+collaboration runner. Safe PTY dispatch, remote board forwarding/startup, named
+connection profiles, complete runtime navigation and personal prompt
 templates remain subsequent layers. Remaining canvas refinements include the
 full inline policy/leader controls and animated return routing. Availability
 must come from actual process/input observations; a rule-engine test cannot

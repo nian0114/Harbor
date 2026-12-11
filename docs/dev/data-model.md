@@ -271,3 +271,10 @@ the source Tab's full custom/generated title; a Workspace pane follows its pane
 title. Adoption reuses its original process and does not infer CLI readiness from
 SSH connectivity. Launch metadata carries only Vault secret references; ephemeral
 member/process capabilities are never written to the graph or message journal.
+
+`SessionLayout.Pane.agent` optionally stores `{channel,memberID}` UUIDs for a
+Local Agent terminal. The associated launch configuration stays in the private
+board, with Vault credential references only. Restoring validates the original
+Tab/pane binding and requires the explicit Start member button; automatic Local
+activation and wake reconnect cannot start that Agent. Ordinary Local panes
+without this optional field preserve their existing behavior.

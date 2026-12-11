@@ -12,6 +12,10 @@ enum SessionRestoration {
                 cwd:leaf.session?.currentDirectory ?? leaf.restorationSource?.cwd,title:leaf.generatedTitleForSnapshot,customTitle:leaf.customTitle,
                 persistent:ssh.conn.persistentReference)
         }
+        if let agent=leaf as? AgentTermTab {
+            return .init(id:leaf.wsLeafId,kind:.local,cwd:leaf.session?.currentDirectory ?? leaf.initialWorkingDirectory,
+                         title:leaf.generatedTitleForSnapshot,customTitle:leaf.customTitle,agent:.init(channel:agent.channel,memberID:agent.memberID))
+        }
         guard type(of:leaf) == TermTab.self,leaf.term != nil else { return nil }
         return .init(id:leaf.wsLeafId,kind:.local,hostID:leaf.originatingHostID,
             cwd:leaf.session?.currentDirectory ?? leaf.initialWorkingDirectory,title:leaf.generatedTitleForSnapshot,customTitle:leaf.customTitle)
@@ -51,7 +55,13 @@ enum SessionRestoration {
                 switch pane.kind {
                 case .picker: leaf = WorkspacePickerTab()
                 case .local:
-                    leaf = TermTab.local(rows:24,cols:80); leaf.originatingHostID = pane.hostID
+                    if let reference=pane.agent {
+                        let directory=Vault.shared.dataDir.appendingPathComponent("collaboration/"+reference.channel.uuidString.lowercased())
+                        guard let graph=try CollaborationBoardStorage(directory:directory).read()?.engine.graph,
+                              graph.id == reference.channel,let member=graph.members.first(where:{ $0.id == reference.memberID }),
+                              member.binding == .init(tabID:saved.id,paneID:pane.id),member.launch.hostID == nil else { throw SessionLayoutError.invalid }
+                        leaf=AgentTermTab(channel:reference.channel,member:member)
+                    } else { leaf = TermTab.local(rows:24,cols:80); leaf.originatingHostID = pane.hostID }
                 case .ssh:
                     if let id = pane.hostID {
                         guard let object = Vault.shared.get(id) else { throw SessionLayoutError.invalid }

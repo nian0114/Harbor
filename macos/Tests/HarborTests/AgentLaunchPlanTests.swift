@@ -1,0 +1,47 @@
+import Foundation
+import XCTest
+@testable import HarborKit
+
+final class AgentLaunchPlanTests:XCTestCase {
+    private func config() -> AgentLaunchConfiguration {
+        var value=AgentLaunchConfiguration(); value.directory=NSTemporaryDirectory(); return value
+    }
+    func testCustomProgramKeepsLiteralArgumentsAndSecretEnvironmentOutOfMetadata() throws {
+        var configuration=config(); configuration.customArguments=["/usr/bin/printf","%s","space 'quote' $(echo no); `echo no`\nline"]
+        configuration.variables=[.init(key:"TOKEN",secretID:"credential-id"),.init(key:"REMOVE",removed:true),.init(key:"MEMBER",value:"override")]
+        let plan=try AgentLaunchPlan.prepare(tool:.custom,configuration:configuration,inherited:["REMOVE":"inherited","MEMBER":"inherited"],profile:[.init(key:"MEMBER",value:"profile")]) { id in
+            XCTAssertEqual(id,"credential-id"); return "private-token"
+        }
+        XCTAssertEqual(plan.arguments,configuration.customArguments)
+        XCTAssertEqual(plan.environment,["TOKEN":"private-token","MEMBER":"override"])
+        XCTAssertFalse(plan.debugDescription.contains("private-token"))
+        XCTAssertFalse(String(decoding:try JSONEncoder().encode(configuration),as:UTF8.self).contains("private-token"))
+    }
+    func testToolLookupUsesMergedPathAndCustomModelIsOneArgument() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let file=root.appendingPathComponent("codex"); try Data("fixture".utf8).write(to:file)
+        try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:file.path)
+        var configuration=config(); configuration.modelID="third party/model 'quoted'"; configuration.variables=[.init(key:"PATH",value:root.path)]
+        let plan=try AgentLaunchPlan.prepare(tool:.codex,configuration:configuration,inherited:["PATH":"/nonexistent"],secret:{ _ in "" })
+        XCTAssertEqual(plan.arguments,[file.path,"--model",configuration.modelID])
+        configuration.customArguments=["--model=another"]
+        XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.codex,configuration:configuration,inherited:[:],secret:{ _ in "" }))
+    }
+    func testRemoteUnknownCapabilitiesMissingProfileAndInvalidDirectoryFailBeforeSecretResolution() throws {
+        var configuration=config(); var resolved=false
+        let secret:(String)throws->String={ _ in resolved=true; return "token" }
+        configuration.hostID="remote"
+        XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.codex,configuration:configuration,inherited:[:],secret:secret)) { XCTAssertEqual($0 as? AgentLaunchError,.remoteRequiresSSH) }
+        configuration.hostID=nil; configuration.effort="invented-cross-provider-level"
+        XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.codex,configuration:configuration,inherited:[:],secret:secret)) { XCTAssertEqual($0 as? AgentLaunchError,.unsupportedEffort) }
+        configuration.effort=""; configuration.profileID=UUID()
+        XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.codex,configuration:configuration,inherited:[:],secret:secret)) { XCTAssertEqual($0 as? AgentLaunchError,.missingProfile) }
+        configuration.profileID=nil; configuration.modelID="custom"
+        XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.agy,configuration:configuration,inherited:[:],secret:secret)) { XCTAssertEqual($0 as? AgentLaunchError,.unsupportedModel) }
+        configuration.modelID=""; configuration.directory="/Harbor-test-missing-directory"
+        XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.codex,configuration:configuration,inherited:[:],secret:secret)) { XCTAssertEqual($0 as? AgentLaunchError,.directoryUnavailable) }
+        XCTAssertFalse(resolved)
+    }
+}
