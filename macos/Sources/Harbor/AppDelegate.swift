@@ -55,6 +55,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     func newSessionWindow(at screenPoint:NSPoint? = nil) -> MainWindow {
         let window = MainWindow(startServices:false)
+        window.permitsRemoteImmersion = true
+        window.minSize.width = 560
         window.setContentSize(NSSize(width:1180,height:780)); window.center()
         if let screenPoint,let screen = NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) {
             window.setFrame(TabWindowDrag.newWindowFrame(at:screenPoint,size:window.frame.size,visibleFrame:screen.visibleFrame),display:false)

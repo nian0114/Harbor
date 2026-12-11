@@ -478,6 +478,35 @@ final class DesktopTab: TermTab, ConnDelegate {
     override func didMove(to window:MainWindow) {
         ctl?.window = popoutWindow ?? window
         if popoutWindow != nil { popoutOwner = window }
+        refreshRemoteControls()
+    }
+    private weak var embeddedOwner: MainWindow?
+    private var embeddedIndex = 2
+    private(set) var independentWindow = false
+    func prepareWindowTransfer(from source:MainWindow,to target:MainWindow,index:Int) {
+        if target.permitsRemoteImmersion {
+            if !independentWindow { embeddedOwner = source; embeddedIndex = index }
+            independentWindow = true
+        } else { independentWindow = false; embeddedOwner = nil }
+    }
+    func setWindowImmersed(_ on: Bool) {
+        guard popoutWindow == nil else { return }
+        labelInset?.constant = on ? 86 : 14
+    }
+    func moveToIndependentWindow() {
+        guard !dead,popoutWindow == nil,!independentWindow,
+              let source = view.window as? MainWindow,let app = NSApp.delegate as? App else { return }
+        let target = app.newSessionWindow()
+        if !source.moveTab(self,to:target,at:target.tabs.count) { target.close() }
+    }
+    func returnToEmbeddedWindow() {
+        if popoutWindow != nil { restoreFromPopout() }
+        guard independentWindow,let source = view.window as? MainWindow else { return }
+        let target: MainWindow
+        if let owner = embeddedOwner,owner !== source,(owner.isVisible || owner.isMiniaturized) { target = owner }
+        else if let app = NSApp.delegate as? App { target = app.newSessionWindow(); target.permitsRemoteImmersion = false }
+        else { return }
+        if source.moveTab(self,to:target,at:embeddedIndex) { independentWindow = false; embeddedOwner = nil; refreshRemoteControls() }
     }
     override var referencedHostIDs: Set<String> { [hostId] }
     override var sessionListState: SessionListState {
@@ -1149,6 +1178,8 @@ final class DesktopTab: TermTab, ConnDelegate {
                                            haddr, hport)
         }
         bannerLbl.toolTip = bannerLbl.stringValue
+        let target = hname.isEmpty ? haddr : hname
+        bannerLbl.stringValue = useTunnel ? (viaName.isEmpty ? viaUser : viaName) + " → " + target : target
     }
     private func refreshCapabilities(_ modifiers: NSEvent.ModifierFlags = []) {
         guard connected else {
@@ -1696,7 +1727,7 @@ extension DesktopTab {
         pinButton.setAccessibilityValue(remoteSettings.toolbarPinned ? 1 : 0)
         floatingToolbar?.setPinned(remoteSettings.toolbarPinned)
         for button in barActions.arrangedSubviews.compactMap({ $0 as? TBtn }) { button.usesFloatingMetrics = floating }
-        fullscreenButton.setContent(floating ? L("退出全屏") : L("断开"),icon:floating ? "shrink" : "x")
+        fullscreenButton.setContent(floating ? L("退出全屏") : independentWindow ? L("收回") : L("断开"),icon:floating ? "shrink" : "x")
         fullscreenButton.mode = floating ? .fullscreenExit : .plain
         barHeight.constant = floating ? ceil(max(barLabels.fittingSize.height,barActions.fittingSize.height))+12 : 41
         layoutFloatingToolbar()
@@ -1784,6 +1815,7 @@ extension DesktopTab {
     }
     @objc private func endRemotePresentation() {
         if let popoutWindow { popoutWindow.returnToTab() }
+        else if independentWindow { returnToEmbeddedWindow() }
         else { discClose() }
     }
     func moveToPopout(present:Bool = true) {
@@ -1844,6 +1876,7 @@ extension DesktopTab {
         barLabels.spacing = 7;barActions.spacing = 7;labelInset.constant = 14;actionInset.constant = -14
         barLine.isHidden = false; remoteBar.layer?.hbBgResolver = nil; remoteBar.layer?.hbBg = "rdBanner"
         popoutWindow = nil; window.close(); refreshRemoteControls(); layoutCanvas()
+        setWindowImmersed((view.window as? MainWindow)?.isRemoteImmersed == true)
         if activate {
             owner?.selectTab(self)
             view.window?.makeKeyAndOrderFront(nil); view.window?.makeFirstResponder(canvas)
@@ -1893,7 +1926,12 @@ extension DesktopTab {
             entries += [.separator,VMenuEntry(L("键盘透传"),checked:passthrough,validate:valid) { [weak self] in self?.performRemoteCommand("pass") }]
             return entries
         case .view:
-            return [VMenuEntry(L("Tab 内嵌"),checked:popoutWindow == nil,validate:valid) { [weak self] in self?.popoutWindow?.returnToTab() },
+            return [VMenuEntry(L("Tab 内嵌"),checked:popoutWindow == nil && !independentWindow,validate:valid) { [weak self] in self?.returnToEmbeddedWindow() },
+                VMenuEntry(L("独立窗口"),checked:popoutWindow == nil && independentWindow,validate:valid) { [weak self] in
+                    guard let self else { return }
+                    if self.popoutWindow != nil { self.restoreFromPopout() }
+                    self.moveToIndependentWindow()
+                },
                 VMenuEntry(L("独立全屏"),checked:popoutWindow != nil,validate:valid) { [weak self] in
                     guard let self,self.popoutWindow == nil else { return }; self.toggleRemoteFullscreen()
                 }]
