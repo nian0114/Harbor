@@ -150,3 +150,5 @@ CollaborationEngine的工作票据绑定work/轮次/member/进程身份，单成
 CollaborationBoard以设备本地0700目录、0600/fsync/rename快照原子提交消息、回执、冷却与引擎状态。正文超过摘要时放入独立256KiB上限UTF-8文件，读取校验长度/SHA256；state16MiB/5000消息上限，超限明确失败，不丢弃旧记录。服务绑定成员/真实进程的随机能力身份，消息发送者不从正文取得；未绑定预置成员不能领身份，跨频道、非工作成员、非收件人、不可见消息证据均拒绝。能力不写入图/消息，重启或重绑撤销；hello不能伪造Agent存活/空闲。
 
 摘要200字，reject/失败/受阻必须附代码行、文档章节或可见消息的类型证据；完成需当前进程精确票据。消息UUID+规范请求摘要去重，旧轮次保留但不推进新轮，queued/delivered/acknowledged回执不倒退。写入失败时任务、消息和新正文文件同时回滚，确保先持久化再通知。8项board文件/身份回归及原18项模型规则合计26项通过；最终消息格式补验见collaboration-board-final.log。测试覆盖真实文件权限/正文读取、篡改拒绝、落盘失败不放行、旧轮迟到、不可信sender字段、重启冷却保留和进程身份撤销。CLI/socket及原生终端尚未接入，该批不作为实际PTY投递证明。
+
+FR-23并发写入修复：board owner持有设备本地私有锁文件的非阻塞排他flock，阻止第二个控制器/进程打开同一工作区覆盖状态。close撤销能力并释放锁，迟到写入拒绝；原子只读检查不需争锁。新增回归修前稳定失败，修后9项board回归通过，同时验证释放后可重开且消息不丢。日志：collaboration-owner-before.log、collaboration-owner-after.log。
