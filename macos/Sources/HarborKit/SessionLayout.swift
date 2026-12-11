@@ -6,6 +6,10 @@ import Darwin
 public struct SessionLayout: Codable, Equatable {
     public enum Kind: String, Codable { case local, ssh, workspace, rdp, vnc, picker }
     public enum DesktopMode: String, Codable { case embedded, window, fullscreen }
+    public struct AgentReference:Codable,Equatable {
+        public var channel:UUID,memberID:UUID
+        public init(channel:UUID,memberID:UUID) { self.channel=channel; self.memberID=memberID }
+    }
     public struct Pane: Codable, Equatable {
         public var id: UUID
         public var kind: Kind
@@ -15,12 +19,14 @@ public struct SessionLayout: Codable, Equatable {
         public var title: String
         public var customTitle: String?
         public var persistent: PersistentSessionReference?
+        public var agent:AgentReference?
         public init(id: UUID = UUID(), kind: Kind, hostID: String? = nil,
                     quickTarget: String? = nil, cwd: String? = nil, title: String = "", customTitle: String? = nil,
-                    persistent: PersistentSessionReference? = nil) {
+                    persistent: PersistentSessionReference? = nil,agent:AgentReference? = nil) {
             self.id = id; self.kind = kind; self.hostID = hostID
             self.quickTarget = quickTarget; self.cwd = cwd; self.title = title; self.customTitle = customTitle
             self.persistent = persistent
+            self.agent=agent
         }
     }
     public struct Split: Codable, Equatable {
@@ -101,6 +107,7 @@ public struct SessionLayout: Codable, Equatable {
             guard ids.count == panes.count,Set(ids).count == ids.count,Set(ids) == Set(panes.map(\.id)),
                   focusedPaneID.map({ ids.contains($0) }) ?? true else { throw SessionLayoutError.invalid }
             for pane in panes {
+                guard pane.agent == nil || (pane.kind == .local && pane.hostID == nil && pane.quickTarget == nil) else { throw SessionLayoutError.invalid }
                 if let persistent = pane.persistent {
                     guard pane.kind == .ssh,persistent.isValid else { throw SessionLayoutError.invalid }
                 }

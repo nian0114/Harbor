@@ -60,6 +60,24 @@ final class Session {
         attachFd()
     }
 
+    init(program:AgentLaunchPlan,rows:Int32,cols:Int32,scrollback:Int32,reuse:OpaquePointer? = nil) {
+        var options=hb_pty_opts(); options.rows=rows; options.cols=cols
+        let arguments=program.arguments.map { strdup($0)! },variables=program.environment.sorted { $0.key < $1.key }.map { strdup($0.key+"="+$0.value)! }
+        let cwd=strdup(program.directory)!
+        defer {
+            arguments.forEach { free($0) }; free(cwd)
+            variables.forEach { pointer in _=memset_s(pointer,strlen(pointer),0,strlen(pointer)); free(pointer) }
+        }
+        let argv=arguments.map { Optional(UnsafePointer($0)) }+[nil],environment=variables.map { Optional(UnsafePointer($0)) }+[nil]
+        argv.withUnsafeBufferPointer { args in environment.withUnsafeBufferPointer { env in
+            options.argv=args.baseAddress; options.environment=env.baseAddress; options.cwd=UnsafePointer(cwd)
+            if let reuse { sess=hb_session_new_local_vt(&options,reuse,scrollback) }
+            else { sess=hb_session_new_local(&options,scrollback) }
+        } }
+        if sess == nil,let reuse { hb_vt_free(reuse) }
+        currentDirectory=program.directory; attachFd()
+    }
+
     /// SSH 会话（shell/sftp/forward）：opts 由 ConnCtl 组装；
     /// core 在返回前深拷贝，opts 内的借用指针随后即可擦除。
     init(sshOpts o: UnsafeMutablePointer<hb_ssh_opts>,

@@ -61,15 +61,16 @@ class TermTab: NSObject {
     private(set) var restorationSource: SessionLayout.Pane?
     var restorationPending: Bool { restoreGate != nil }
     var initialWorkingDirectory: String?
+    var requiresExplicitRestoredStart:Bool { false }
     func deferSessionStart(source: SessionLayout.Pane? = nil) {
         restorationSource = source; initialWorkingDirectory = source?.cwd
         let gate = NSView(); gate.wantsLayer = true; gate.layer?.hbBg = "content"
         gate.setAccessibilityIdentifier("session-restore-gate")
-        let label = vWrappedLabel(L("已恢复 · 待连接"),font:.systemFont(ofSize:13),token:"text2")
+        let label = vWrappedLabel(requiresExplicitRestoredStart ? L("已恢复 · Agent 待启动") : L("已恢复 · 待连接"),font:.systemFont(ofSize:13),token:"text2")
         label.alignment = .center
-        let button = HBtn(L("连接"),style:.primary)
+        let button = HBtn(requiresExplicitRestoredStart ? L("启动成员") : L("连接"),style:.primary)
         button.setAccessibilityIdentifier("session-restore-connect")
-        button.onTap = { [weak self] in self?.activateRestoredSession() }
+        button.onTap = { [weak self] in self?.activateRestoredSession(explicit:true) }
         let stack = NSStackView(views:[label,button]); stack.orientation = .vertical; stack.spacing = 12; stack.alignment = .centerX
         stack.translatesAutoresizingMaskIntoConstraints = false; gate.addSubview(stack)
         gate.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(gate)
@@ -81,8 +82,8 @@ class TermTab: NSObject {
         restoreGate?.removeFromSuperview(); restoreGate = gate; restoreButton = button
         statusDot = Theme.dotPend
     }
-    @discardableResult func activateRestoredSession() -> Bool {
-        guard restorationPending,view.window != nil else { return false }
+    @discardableResult func activateRestoredSession(explicit:Bool = false) -> Bool {
+        guard restorationPending,view.window != nil,!requiresExplicitRestoredStart || explicit else { return false }
         restoreGate?.removeFromSuperview(); restoreGate = nil; restoreButton = nil
         startSession(); notifyMetadataChanged(); return true
     }
@@ -385,19 +386,20 @@ class TermTab: NSObject {
 
     static func local(rows: Int32, cols: Int32) -> TermTab {
         let t = TermTab(title: L("本地终端"), view: NSView())
+        t.setupLocalTerminal(); t.statusDot = Theme.dotOk
+        return t
+    }
+    func setupLocalTerminal() {
         let term = TerminalView()
         term.translatesAutoresizingMaskIntoConstraints = false
-        t.view.addSubview(term)
-        t.term = term; t.wireMarkdown()
+        view.addSubview(term)
+        self.term = term; wireMarkdown()
         NSLayoutConstraint.activate([
-            term.leadingAnchor.constraint(equalTo: t.view.leadingAnchor),
-            term.trailingAnchor.constraint(equalTo: t.view.trailingAnchor),
-            term.topAnchor.constraint(equalTo: t.view.topAnchor),
-            term.bottomAnchor.constraint(equalTo: t.view.bottomAnchor),
+            term.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            term.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            term.topAnchor.constraint(equalTo: view.topAnchor),
+            term.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
-        t.term = term
-        t.statusDot = Theme.dotOk
-        return t
     }
 
     func start(reuse: OpaquePointer? = nil) {
@@ -408,6 +410,10 @@ class TermTab: NSObject {
         let grid = term.sessionGrid()
         let s = Session(rows: Int32(grid.rows), cols: Int32(grid.cols),
                         scrollback: sb, reuse: reuse,directory:initialWorkingDirectory)
+        installLocalSession(s)
+    }
+    func installLocalSession(_ s:Session) {
+        guard let term else { s.free_(); return }
         s.onEvent = { [weak self, weak term] ev in
             guard let self else { return }
             self.markdownEvent(ev)

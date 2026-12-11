@@ -9727,3 +9727,84 @@ msgstr "Discuss an actionable plan and preserve agreement and disagreement."
 
 msgid "开启 Agent 协作"
 msgstr "Enable Agent collaboration"
+
+msgid "保险库凭据"
+msgstr "Vault credential"
+
+msgid "普通值"
+msgstr "Plain value"
+
+msgid "移除继承变量"
+msgstr "Remove inherited variable"
+
+msgid "选择凭据"
+msgstr "Choose a credential"
+
+msgid "仅作用于下次启动的成员进程；敏感变量请选择保险库凭据。"
+msgstr "Applies when the member next starts. Use a Vault credential for sensitive values."
+
+msgid "添加变量"
+msgstr "Add variable"
+
+msgid "成员环境变量"
+msgstr "Member environment"
+
+msgid "无法保存：请检查变量名、重复项，并使用保险库保存敏感值。"
+msgstr "Cannot save: check variable names and duplicates, and store sensitive values in the Vault."
+
+msgid "未找到可执行工具，请检查安装及 PATH"
+msgstr "Executable not found. Check the installation and PATH."
+
+msgid "工作目录不可用，请选择现有的绝对路径"
+msgstr "Working directory unavailable. Choose an existing absolute path."
+
+msgid "远端成员需要通过原 SSH 会话启动"
+msgstr "Remote members must start through their original SSH session."
+
+msgid "连接配置不可用，请重新选择"
+msgstr "Connection profile unavailable. Choose another profile."
+
+msgid "此工具的模型参数尚未适配，请沿用 CLI 当前配置"
+msgstr "Model arguments are not yet supported for this tool. Keep its current CLI configuration."
+
+msgid "尚未确认此工具与模型支持的思考等级，请沿用默认"
+msgstr "Supported reasoning levels are unknown for this tool and model. Keep the default."
+
+msgid "凭据不可用，请在保险库中重新选择"
+msgstr "Credential unavailable. Choose another credential in the Vault."
+
+msgid "模型参数与环境变量或额外参数冲突，请选择一种来源"
+msgstr "Model selection conflicts with environment variables or extra arguments. Choose one source."
+
+msgid "无法启动成员，请检查参数与环境变量配置"
+msgstr "Cannot start the member. Check its arguments and environment."
+
+msgid "编辑成员环境变量"
+msgstr "Edit member environment"
+
+msgid "自定义命令（可执行文件）"
+msgstr "Custom command (executable)"
+
+msgid "设置启动参数"
+msgstr "Configure launch arguments"
+
+msgid "启动参数"
+msgstr "Launch arguments"
+
+msgid "添加参数"
+msgstr "Add argument"
+
+msgid "每项参数单独填写，空格会保留在该项中。敏感值请通过环境变量传入。"
+msgstr "Enter each argument separately. Spaces stay within that argument. Pass sensitive values through the environment."
+
+msgid "启动本地成员"
+msgstr "Start local member"
+
+msgid "查看原终端"
+msgstr "View original terminal"
+
+msgid "已恢复 · Agent 待启动"
+msgstr "Restored · Agent awaiting start"
+
+msgid "启动成员"
+msgstr "Start member"

@@ -140,19 +140,20 @@ final class CollaborationWorkspace:NSObject {
     }
     private func feedback() { terminalInputFeedback(L("无法应用编排修改，请检查字段或依赖"),in:view) }
     func change(_ body:@escaping (inout Graph)throws->Void) {
-        do {
+        do { try applyGraph(body) }
+        catch { feedback() }
+    }
+    private func applyGraph(_ body:(inout Graph)throws->Void) throws {
             var next=editor.graph; try next.transaction(body)
             // AppKit may finish an unchanged edit while selecting the field
             // again. Rebuilding here would remove its shared field editor.
             guard next != editor.graph else { return }
-            try board.updateGraph(next); try editor.edit { $0=next }; refresh()
-        }
-        catch { feedback() }
+            try board.updateGraph(next); try editor.edit { $0=next }; syncLaunchConfigurations(); refresh()
     }
     private func history(redo:Bool) {
         guard redo ? editor.canRedo : editor.canUndo else { return }
         if redo { editor.redo() } else { editor.undo() }
-        do { try board.updateGraph(editor.graph); refresh() }
+        do { try board.updateGraph(editor.graph); syncLaunchConfigurations(); refresh() }
         catch { if redo { editor.undo() } else { editor.redo() }; feedback() }
     }
     @objc private func sceneChanged() {
@@ -291,6 +292,43 @@ final class CollaborationWorkspace:NSObject {
         }
         field(L("工作目录（下次启动生效）"),value:member.launch.directory,id:"collaboration-member-directory") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.directory=value } } }
         field(L("自定义模型 ID（留空沿用 CLI）"),value:member.launch.modelID,id:"collaboration-member-model") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.modelID=value } } }
+        append(button(L("编辑成员环境变量"),id:"collaboration-member-environment") { [weak self] in
+            guard let self,let window=self.view.window as? MainWindow else { return }
+            AgentEnvironmentEditor.present(member.launch.variables,in:window) { [weak self] variables in
+                guard let self else { throw CollaborationError.storage }
+                try self.applyGraph { graph in
+                    guard let i=graph.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
+                    graph.members[i].launch.variables=variables
+                }
+            }
+        })
+        if member.tool == .custom {
+            field(L("自定义命令（可执行文件）"),value:member.launch.customArguments.first ?? "",id:"collaboration-member-command") { [weak self] value in
+                self?.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].launch.customArguments=[value]+graph.members[i].launch.customArguments.dropFirst() } }
+            }
+        }
+        append(button(L("设置启动参数"),id:"collaboration-member-arguments") { [weak self] in
+            guard let self,let window=self.view.window as? MainWindow else { return }
+            let arguments=member.tool == .custom ? Array(member.launch.customArguments.dropFirst()) : member.launch.customArguments
+            AgentArgumentsEditor.present(arguments,in:window) { [weak self] values in
+                guard let self else { throw CollaborationError.storage }
+                try self.applyGraph { graph in
+                    guard let i=graph.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
+                    graph.members[i].launch.customArguments=graph.members[i].tool == .custom ? [graph.members[i].launch.customArguments.first ?? ""]+values : values
+                }
+            }
+        })
+        if member.binding == nil {
+            append(button(L("启动本地成员"),id:"collaboration-member-launch") { [weak self] in
+                guard let self else { return }; do { _=try self.launchLocalMember(id) } catch { terminalInputFeedback(error.agentLaunchMessage,in:self.view) }
+            })
+        } else if let binding=member.binding {
+            append(button(L("查看原终端"),id:"collaboration-member-terminal") { [weak self] in
+                guard let self,let tab=self.boundTab(binding),let window=(NSApp.delegate as? App)?.mainWindows.first(where:{ $0.tabs.contains { $0 === tab } }) else { return }
+                tab.collaboration?.showTerminal(); window.selectTab(tab)
+                if let node=tab.ws.model.leaf(binding.paneID) { tab.ws.focus(node,grab:true) }; window.makeKeyAndOrderFront(nil)
+            })
+        }
         caption(member.binding == nil ? L("计划成员 · 尚未绑定终端") : L("复用原终端进程；配置修改下次启动生效"))
         caption(L("对讲机 · 待初始化"))
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
@@ -311,7 +349,7 @@ final class CollaborationWorkspace:NSObject {
     private func sessionChoices() -> [(Graph.Binding,String)] {
         ((NSApp.delegate as? App)?.mainWindows ?? []).flatMap(\.tabs).compactMap { $0 as? WsTab }.flatMap { tab in
             tab.ws.leavesList.compactMap { leaf -> (Graph.Binding,String)? in
-                guard leaf.session?.alive == true,leaf is SSHTab || type(of:leaf) == TermTab.self else { return nil }
+                guard leaf.session?.alive == true,leaf is SSHTab || leaf is AgentTermTab || type(of:leaf) == TermTab.self else { return nil }
                 let host=(leaf as? SSHTab)?.conn.hostId
                 return (.init(tabID:tab.id,paneID:leaf.wsLeafId,hostID:host),(tab.ws.isWorkspace ? leaf.title : tab.title)+" · "+((leaf as? SSHTab)?.conn.shareHost ?? "Local"))
             }
@@ -323,6 +361,24 @@ final class CollaborationWorkspace:NSObject {
         }
         guard !updates.isEmpty else { return }
         change { graph in for (id,name) in updates { if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].name=name } } }
+    }
+    private func syncLaunchConfigurations() {
+        for member in editor.graph.members {
+            guard let binding=member.binding,let leaf=boundLeaf(binding) as? AgentTermTab,
+                  leaf.channel == editor.graph.id,leaf.memberID == member.id else { continue }
+            leaf.configure(member)
+        }
+    }
+    @discardableResult func launchLocalMember(_ id:UUID) throws -> WsTab {
+        guard let window=view.window as? MainWindow,let member=editor.graph.members.first(where:{ $0.id == id }),member.binding == nil else { throw AgentLaunchError.invalidArguments }
+        let plan=try AgentTermTab.plan(tool:member.tool,configuration:member.launch)
+        let leaf=AgentTermTab(channel:editor.graph.id,member:member),tab=WsTab(leaf:leaf)
+        var next=editor.graph
+        guard let i=next.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
+        next.members[i].binding = .init(tabID:tab.id,paneID:leaf.wsLeafId)
+        try next.validate(); try board.updateGraph(next); try editor.edit { $0=next }; refresh()
+        window.appendTransferredTab(tab); tab.ws.layoutNow(); leaf.startPrepared(plan)
+        return tab
     }
     private func addMember() {
         let member=Graph.Member(name:L("新成员")); change { $0.members.append(member) }
