@@ -342,6 +342,7 @@ static void in_enqueue(hb_rd *rd, const rd_in *in)
         size_t nc = rd->in_cap ? rd->in_cap * 2 : 64;
         rd_in *nq = realloc(rd->in_q, nc * sizeof *nq);
         if (!nq) {
+            free(in->text);
             pthread_mutex_unlock(&rd->in_mu);
             return;
         }

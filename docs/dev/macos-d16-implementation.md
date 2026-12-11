@@ -280,3 +280,5 @@ Core新增`hb_rd_opts.noninteractive`并完整深拷贝：RDP只接受匹配已�
 新增内部`rd_file_offer`：显式选择1…64个本地普通文件后持有只读FD快照；不追随末级链接、不读FIFO/目录、不在后续请求中重开路径。仅编码basename与明确64位大小的标准FileGroupDescriptorW，不编码本地路径/业务内容；支持Unicode与空格，拒绝Windows非法字符、设备保留名（含扩展名/空格和上标设备别名）、末尾空格/句点及ASCII大小写冲突。每文件至多1TiB，单次read至多1MiB，支持4GiB以上偏移、EOF与空文件；每次查询/读取前核对inode/device/size/mtime/ctime，读取后再次核对，源内容变化拒绝该请求。调用方须串行化并独立实施会话/只读/剪贴板方向门禁。
 
 119条Core检查通过：实际标准编解码Unicode名称/精确大小、实际普通文件字节往返、空文件、1MiB边界、稀疏4GiB文件高位偏移、相同大小内容修改拒绝、路径被替换也不能重定向读取、设备/链接/FIFO/目录拒绝、部分失败FD清理和关闭释放。日志：rdp-file-offer-core-final.log。这是后续MS-RDPECLIP生产通道的长期基础，尚未接通RDP剪贴板回调/拖放UI或Windows粘贴，不作为端到端传输验收。
+
+FR-07输入缓冲清理修复：远程桌面输入队列扩容失败、RDP发送时上下文已不可用两条放弃分支显式释放已转交的text缓冲，避免剪贴板输入在失败路径泄漏。原真实RFB输入队列/剪贴板与生产RDP剪贴板两组回归通过；日志：rd-input-cleanup-core.log。未宣称已做内存分配器故障注入验收。
