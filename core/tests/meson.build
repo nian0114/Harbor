@@ -115,6 +115,9 @@ test('rd-rdp-unattended', test_rd_rdp_unattended)
 test_rd_file_offer = executable('test_rd_file_offer', 'test_rd_file_offer.c',
     include_directories:include_directories('../src'), dependencies:harbor_core_dep)
 test('rd-file-offer', test_rd_file_offer)
+test_rd_file_receive = executable('test_rd_file_receive', 'test_rd_file_receive.c',
+    include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
+test('rd-file-receive', test_rd_file_receive)
 test_rd_rdp_files = executable('test_rd_rdp_files', 'test_rd_rdp_files.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('rd-rdp-files', test_rd_rdp_files)

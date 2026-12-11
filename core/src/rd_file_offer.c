@@ -52,6 +52,11 @@ static bool windows_name(const char *name,WCHAR **wide,size_t *length)
     }
     if(reserved){free(*wide);*wide=NULL;return false;}return true;
 }
+bool hb__rd_file_name_valid(const char *name)
+{
+    WCHAR *wide=NULL;size_t length=0;
+    bool valid=name&&windows_name(name,&wide,&length);free(wide);return valid;
+}
 hb_rd_file_offer *hb__rd_file_offer_new(const char *const *paths,size_t count)
 {
     if(!paths||!count||count>HB_RD_FILE_OFFER_LIMIT)return NULL;

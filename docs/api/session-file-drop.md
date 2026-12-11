@@ -126,3 +126,21 @@ text), or an explicit Send clipboard action, may replace it; received remote tex
 does not bounce back. Actual Windows paste/default Desktop placement, directories,
 reverse lazy Finder transfer, drive redirection and Helper remain subsequent
 implementation and end-to-end acceptance layers.
+
+## RDP receive storage foundation
+
+The internal `rd_file_receive` layer parses only bounded FileGroupDescriptorW
+metadata (1…64 regular files; exact wire length; at most 1 TiB each). It validates
+UTF-16, basenames, attributes, duplicate ASCII case variants and the negotiated
+2 GiB huge-file boundary. Paths, directories, reparse points, reserved device
+names and malformed/unterminated names are rejected. Parsing alone neither
+requests contents nor creates local files.
+
+A receive sink takes an explicit absolute local destination and expected size.
+It pins the parent directory, creates an exclusive 0600 temporary file, accepts
+sequential writes of at most 1 MiB and publishes only the exact expected byte
+count. Publication uses an exclusive hard link after file fsync; existing files
+or symlinks are never replaced. Directory fsync is best effort after publication.
+Cancellation/free removes unfinished temporary data. Renaming/replacing the
+parent pathname cannot redirect a live sink. This layer does not yet implement
+remote selection lifetime/locks, FileContents requests or Finder lazy paste.
