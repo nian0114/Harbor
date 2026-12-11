@@ -103,6 +103,10 @@ handles/locks while preserving other selections. Disconnect releases all handles
 
 Progress events coalesce by operation ID. Out-of-order tail reads cannot
 manufacture full-file progress; reporting may conservatively lag such reads.
+An empty file's size is already provided by its descriptor. A successful
+descriptor response therefore accounts for empty files without requiring a
+redundant FileContents SIZE/RANGE request; an all-empty offer can report SENT
+after that response, still without implying remote file creation.
 Read-only and send-direction revocation immediately gate requests, then revoke
 existing offers/locks in queue order; re-enabling does not revive old handles.
 The data channel does not choose Desktop, synthesize a remote paste or confirm a

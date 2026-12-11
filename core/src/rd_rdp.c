@@ -360,6 +360,21 @@ static void file_reset_locked(rd_rdp *be)
     file_release(be->file_offer);be->file_offer=NULL;
     for(size_t i=0;i<RDP_FILE_LOCKS;i++){file_release(be->file_locks[i].offer);be->file_locks[i].offer=NULL;}
 }
+static rdp_file_offer *file_find_id_locked(rd_rdp *be,uint64_t id)
+{
+    if(be->file_offer&&be->file_offer->id==id)return be->file_offer;
+    for(size_t i=0;i<RDP_FILE_LOCKS;i++)if(be->file_locks[i].offer&&be->file_locks[i].offer->id==id)return be->file_locks[i].offer;
+    return NULL;
+}
+static void file_progress_locked(rd_rdp *be,rdp_file_offer *offer,bool report_progress)
+{
+    uint64_t done=0;bool complete=true;
+    for(uint32_t i=0;i<hb__rd_file_offer_count(offer->files);i++){
+        uint64_t size=0;done+=offer->prefix[i];
+        if(!hb__rd_file_offer_size(offer->files,i,&size)||offer->prefix[i]!=size||!offer->touched[i])complete=false;
+    }
+    if(!offer->sent&&(complete||report_progress)){file_event(be,offer->id,complete?HB_RD_FILE_SENT:HB_RD_FILE_PROGRESS,done,offer->total,NULL);offer->sent=complete;}
+}
 static void file_ready_locked(rd_rdp *be)
 {
     rdp_file_offer *offer=be->file_offer;if(!offer||offer->ready||!be->file_caps_received)return;
@@ -491,9 +506,7 @@ static UINT clip_server_file_contents(CliprdrClientContext *c,const CLIPRDR_FILE
     if(valid&&result==CHANNEL_RC_OK){
         if(is_size&&size==0)offer->touched[request->listIndex]=true;
         if(is_range){offer->touched[request->listIndex]=true;if(offset<=offer->prefix[request->listIndex]&&offset+length>offer->prefix[request->listIndex])offer->prefix[request->listIndex]=offset+length;}
-        uint64_t done=0;bool complete=true;
-        for(uint32_t i=0;i<hb__rd_file_offer_count(offer->files);i++){uint64_t n=0;done+=offer->prefix[i];if(!hb__rd_file_offer_size(offer->files,i,&n)||offer->prefix[i]!=n||!offer->touched[i])complete=false;}
-        if(!offer->sent){file_event(be,offer->id,complete?HB_RD_FILE_SENT:HB_RD_FILE_PROGRESS,done,offer->total,NULL);offer->sent=complete;}
+        file_progress_locked(be,offer,true);
     } else if(eligible&&!hb__rd_file_offer_size(offer->files,request->listIndex,&size)){
         uint64_t id=offer->id;revoked=file_revoke_locked(be,id);file_event(be,id,HB_RD_FILE_FAILED,0,0,"source_changed");
     }
@@ -532,10 +545,20 @@ static UINT clip_server_data_request(CliprdrClientContext *c,
         uint8_t *data=NULL;size_t length=0;pthread_mutex_lock(&be->clip_mu);
         bool permitted=hb__rd_clip_send(be->rd)&&!atomic_load(&be->rd->view_only)&&be->file_offer&&be->file_offer->ready;
         bool valid=permitted&&hb__rd_file_offer_descriptor(be->file_offer->files,&data,&length);
+        uint64_t id=valid?be->file_offer->id:0;
         if(permitted&&!valid){uint64_t id=be->file_offer->id;file_revoke_locked(be,id);file_event(be,id,HB_RD_FILE_FAILED,0,0,"source_changed");}
         pthread_mutex_unlock(&be->clip_mu);
         r.common.msgFlags=valid?CB_RESPONSE_OK:CB_RESPONSE_FAIL;r.common.dataLen=valid?(UINT32)length:0;r.requestedFormatData=data;
-        UINT result=c->ClientFormatDataResponse(c,&r);free(data);if(permitted&&!valid)clip_send_format_list(be,TRUE);return result;
+        UINT result=c->ClientFormatDataResponse(c,&r);free(data);
+        if(valid&&result==CHANNEL_RC_OK){
+            pthread_mutex_lock(&be->clip_mu);rdp_file_offer *offer=file_find_id_locked(be,id);
+            if(offer){
+                for(uint32_t i=0;i<hb__rd_file_offer_count(offer->files);i++){uint64_t size=0;if(hb__rd_file_offer_size(offer->files,i,&size)&&size==0)offer->touched[i]=true;}
+                file_progress_locked(be,offer,false);
+            }
+            pthread_mutex_unlock(&be->clip_mu);
+        }
+        if(permitted&&!valid)clip_send_format_list(be,TRUE);return result;
     }
     if (!hb__rd_clip_send(be->rd) || atomic_load(&be->rd->view_only) || rq->requestedFormatId != CF_UNICODETEXT) {
         r.common.msgFlags = CB_RESPONSE_FAIL;
