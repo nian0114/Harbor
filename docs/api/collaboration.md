@@ -92,6 +92,10 @@ rejected. New detail files are private immutable UTF-8 `.md` files (256 KiB max)
 addressed by message UUID and checked by SHA256/length on every read. A failed
 state write leaves the in-memory engine unchanged and removes any newly staged
 detail. No hint may be delivered before the transaction returns successfully.
+The owner holds a nonblocking exclusive `flock` on the private `.board-owner`
+file for its lifetime. A second live controller/process cannot open the same
+board for writing. `close()` revokes credentials and releases ownership; delayed
+mutations on that closed owner fail. Read-only snapshot inspection remains safe.
 
 Credentials are ephemeral random 256-bit capabilities bound by the native owner
 to a member and observed process. They are absent from the graph/journal and are

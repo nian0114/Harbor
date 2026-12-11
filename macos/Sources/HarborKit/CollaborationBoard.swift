@@ -94,9 +94,11 @@ public final class CollaborationBoard {
     private let lock = NSRecursiveLock(),storage:CollaborationBoardStorage
     private var state:CollaborationBoardSnapshot
     private var credentials:[UUID:Credential] = [:]
+    private var closed = false
     public var snapshot:CollaborationBoardSnapshot { lock.lock(); defer { lock.unlock() }; return state }
     public init(directory:URL,initialGraph:CollaborationGraph) throws {
         storage = CollaborationBoardStorage(directory:directory)
+        try storage.takeOwnership()
         state = try storage.read() ?? CollaborationBoardSnapshot(engine:CollaborationEngine(graph:initialGraph))
         try state.validate(); guard state.engine.graph.id == initialGraph.id else { throw CollaborationError.invalidGraph }
         // Cooldown survives restart; claims about a running process do not.
@@ -107,6 +109,7 @@ public final class CollaborationBoard {
         state.engine.reconcile(availability:state.availability,at:Date()); try storage.write(state)
     }
     private func commit<T>(_ body:(inout CollaborationBoardSnapshot)throws->T) throws -> T {
+        guard !closed else { throw CollaborationError.storage }
         var draft = state; let result = try body(&draft); try draft.validate()
         if draft != state { try storage.write(draft); state = draft }; return result
     }
@@ -127,7 +130,7 @@ public final class CollaborationBoard {
         credentials[member] = credential; return credential
     }
     private func authenticate(_ credential:Credential) throws -> UUID {
-        guard let known = credentials[credential.memberID],known.channel == credential.channel,known.processIdentity == credential.processIdentity,
+        guard !closed,let known = credentials[credential.memberID],known.channel == credential.channel,known.processIdentity == credential.processIdentity,
               state.availability[credential.memberID]?.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }
         let first = Array(known.token.utf8),second = Array(credential.token.utf8)
         guard first.count == second.count else { throw CollaborationError.unauthorized }
@@ -253,17 +256,23 @@ public final class CollaborationBoard {
         try commit { $0.messages[i].deliveries[member] = .delivered }
     }
     private static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
+    public func close() {
+        lock.lock(); defer { lock.unlock() }
+        closed = true; credentials = [:]; storage.releaseOwnership()
+    }
+    deinit { close() }
 }
 
 public final class CollaborationBoardStorage {
     public let directory:URL
     public static let maximumBytes = 16*1024*1024
+    private var ownerFD:Int32 = -1
     public init(directory:URL) { self.directory=directory }
     public func read() throws -> CollaborationBoardSnapshot? {
         guard let bytes = try readFile("board-state.json",maximum:Self.maximumBytes) else { return nil }
         let state = try JSONDecoder().decode(CollaborationBoardSnapshot.self,from:bytes); try state.validate(); return state
     }
-    public func write(_ snapshot:CollaborationBoardSnapshot) throws {
+    fileprivate func write(_ snapshot:CollaborationBoardSnapshot) throws {
         try snapshot.validate(); let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(snapshot); guard bytes.count <= Self.maximumBytes else { throw SessionLayoutError.tooLarge }
         try writeFile(bytes,name:"board-state.json")
@@ -292,14 +301,29 @@ public final class CollaborationBoardStorage {
         return bytes
     }
     private func writeFile(_ bytes:Data,name:String) throws {
-        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        var info = stat()
-        guard lstat(directory.path,&info) == 0,info.st_mode & S_IFMT == S_IFDIR,info.st_uid == geteuid(),info.st_mode & 0o077 == 0 else { throw CollaborationError.storage }
+        guard ownerFD >= 0 else { throw CollaborationError.storage }
+        try ensureDirectory()
         let temporary = directory.appendingPathComponent(".board-"+UUID().uuidString)
         let fd = open(temporary.path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0o600)
         guard fd >= 0 else { throw SessionLayoutError.file(errno) }
-        defer { close(fd); try? FileManager.default.removeItem(at:temporary) }
+        defer { Darwin.close(fd); try? FileManager.default.removeItem(at:temporary) }
         try FileHandle(fileDescriptor:fd,closeOnDealloc:false).write(contentsOf:bytes)
         guard fsync(fd) == 0,rename(temporary.path,directory.appendingPathComponent(name).path) == 0 else { throw SessionLayoutError.file(errno) }
     }
+    private func ensureDirectory() throws {
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        var info = stat()
+        guard lstat(directory.path,&info) == 0,info.st_mode & S_IFMT == S_IFDIR,info.st_uid == geteuid(),info.st_mode & 0o077 == 0 else { throw CollaborationError.storage }
+    }
+    fileprivate func takeOwnership() throws {
+        try ensureDirectory()
+        let fd = open(directory.appendingPathComponent(".board-owner").path,O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK,0o600)
+        guard fd >= 0 else { throw SessionLayoutError.file(errno) }
+        var info = stat()
+        guard fstat(fd,&info) == 0,info.st_mode & S_IFMT == S_IFREG,info.st_uid == geteuid(),info.st_mode & 0o077 == 0,
+              flock(fd,LOCK_EX|LOCK_NB) == 0 else { Darwin.close(fd); throw CollaborationError.storage }
+        ownerFD = fd
+    }
+    fileprivate func releaseOwnership() { if ownerFD >= 0 { Darwin.close(ownerFD); ownerFD = -1 } }
+    deinit { releaseOwnership() }
 }

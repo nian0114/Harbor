@@ -20,6 +20,16 @@ final class CollaborationBoardTests:XCTestCase {
         return (graph,directory,board,credentials)
     }
     private func proposal(_ graph:CollaborationGraph) -> BoardPost { .init(channel:graph.id,workID:graph.works[0].id,round:1,kind:.propose,summary:"A proposal") }
+    func testExclusiveOwnerPreventsAnotherControllerOverwritingLiveBoardState() throws {
+        let (graph,directory,board,credentials) = try fixture()
+        let message = try board.post(proposal(graph),credential:credentials[0],at:now)
+        XCTAssertThrowsError(try CollaborationBoard(directory:directory,initialGraph:graph))
+        XCTAssertEqual(try CollaborationBoardStorage(directory:directory).read()?.messages.last?.id,message.id)
+        board.close()
+        XCTAssertThrowsError(try board.messages(credentials[0]))
+        let replacement = try CollaborationBoard(directory:directory,initialGraph:graph)
+        XCTAssertEqual(replacement.snapshot.messages.last?.id,message.id)
+    }
     func testSenderIsDerivedFromCapabilityAndCredentialsNeverEnterJournal() throws {
         let (graph,directory,board,credentials) = try fixture()
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(proposal(graph))) as? [String:Any])
@@ -113,6 +123,7 @@ final class CollaborationBoardTests:XCTestCase {
         _ = try board.claim(at:now)
         let message = try board.post(proposal(graph),credential:credentials[0],at:now)
         try board.rateLimit(member:graph.members[0].id,event:.init(id:"actual-event",at:now,source:.structured,retryAfter:120))
+        board.close()
         let restarted = try CollaborationBoard(directory:directory,initialGraph:graph)
         XCTAssertEqual(restarted.snapshot.messages.first?.id,message.id)
         XCTAssertEqual(restarted.snapshot.availability[graph.members[0].id]?.cooldown.availableAt,now.addingTimeInterval(120))
