@@ -152,3 +152,9 @@ CollaborationBoard以设备本地0700目录、0600/fsync/rename快照原子提�
 摘要200字，reject/失败/受阻必须附代码行、文档章节或可见消息的类型证据；完成需当前进程精确票据。消息UUID+规范请求摘要去重，旧轮次保留但不推进新轮，queued/delivered/acknowledged回执不倒退。写入失败时任务、消息和新正文文件同时回滚，确保先持久化再通知。8项board文件/身份回归及原18项模型规则合计26项通过；最终消息格式补验见collaboration-board-final.log。测试覆盖真实文件权限/正文读取、篡改拒绝、落盘失败不放行、旧轮迟到、不可信sender字段、重启冷却保留和进程身份撤销。CLI/socket及原生终端尚未接入，该批不作为实际PTY投递证明。
 
 FR-23并发写入修复：board owner持有设备本地私有锁文件的非阻塞排他flock，阻止第二个控制器/进程打开同一工作区覆盖状态。close撤销能力并释放锁，迟到写入拒绝；原子只读检查不需争锁。新增回归修前稳定失败，修后9项board回归通过，同时验证释放后可重开且消息不丢。日志：collaboration-owner-before.log、collaboration-owner-after.log。
+
+## FR-23 本机 board CLI 与 Socket
+
+新增同用户/私有目录Unix Socket、2MiB单帧上限/5秒非阻塞IO/8客户端并发，以及hello/status/task/list/read/ack/post协议v1。实际Harbor可执行文件的board命令在NSApplication、Vault和askpass分支之前返回，能力只从0600私有文件读取，不放命令参数或输出；长正文由--detail-file读取普通UTF-8文件。CLI和服务双重校验类型/权限，分页10条，时间为Unix秒；task只返回当前成员的岗位草稿。契约完整记录在docs/api/collaboration.md。
+
+4项真实Socket/CLI回归与9项board回归共13项通过，包含独立Harbor子进程hello→post长正文→另一成员read/ack、能力不输出且不创建Vault、实际peer PID、错误/超限帧后的listener可用、第二次bind失败不删除原socket、11消息分页、私有文件与符号链接拒绝。最终日志：board-socket-verified.log。该阶段尚未将CLI准备到原生Agent会话或建立远端反向转发，也未完成安全PTY投递；不能把本机RPC回归当作真实Agent协作联验。

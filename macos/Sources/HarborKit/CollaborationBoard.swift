@@ -239,6 +239,21 @@ public final class CollaborationBoard {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         return state.messages.filter { $0.visible(to:member) }
     }
+    public func status(_ credential:Credential) throws -> BoardStatus {
+        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
+        let works = state.engine.graph.works.filter { $0.assignments.contains { $0.memberID == member } }.compactMap { work -> BoardStatus.Work? in
+            guard let run = state.engine.runs[work.id] else { return nil }
+            return .init(id:work.id,name:work.name,kind:work.kind,round:run.round,phase:run.phase,ticket:run.tickets.first { $0.memberID == member })
+        }
+        return .init(channel:state.engine.graph.id,memberID:member,contractVersion:1,input:state.availability[member]?.input ?? .unknown,works:works)
+    }
+    public func task(_ id:UUID,credential:Credential) throws -> BoardTaskContext {
+        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
+        guard var work = state.engine.graph.work(id),let assignment = work.assignments.first(where:{ $0.memberID == member }) else { throw CollaborationError.unauthorized }
+        // Other members' private role drafts are not part of this member's task.
+        work.assignments = [assignment]
+        return .init(work:work,workspaceGoal:state.engine.graph.goal,assignment:assignment,ticket:state.engine.runs[id]?.tickets.first { $0.memberID == member })
+    }
     public func read(_ id:UUID,credential:Credential) throws -> (BoardMessage,String?) {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         guard let message = state.messages.first(where:{ $0.id == id && $0.visible(to:member) }) else { throw CollaborationError.unauthorized }

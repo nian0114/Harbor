@@ -2,6 +2,10 @@ import AppKit
 import CHarbor
 import HarborKit
 
+if CommandLine.arguments.dropFirst().first == "board" {
+    exit(BoardCommand.run(arguments:Array(CommandLine.arguments.dropFirst(2)),environment:ProcessInfo.processInfo.environment))
+}
+
 // OpenSSH's askpass child must never initialize NSApplication or the Vault.
 if CommandLine.arguments.dropFirst().first == "--agent-askpass" || ProcessInfo.processInfo.environment["HARBOR_AGENT_ASKPASS"] == "1" {
     let env = ProcessInfo.processInfo.environment
