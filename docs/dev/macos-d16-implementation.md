@@ -387,3 +387,6 @@ FR-23旧协助意见失效修复：检查成员提交新结果时清空旧按需
 成员详情增加暂停/恢复与实际可用性说明：离线、权限确认、未验证输入态、手动暂停及已记录429分别展示，包含最近时间、来源、剩余秒数及明确/估算依据。暂停原子保存并撤销预留票据，跨重启保留，进程观察不能误解除；恢复不清冷却或其他门禁、不自动claim/发输入，也不累计修复失败。定时状态更新不重建活动字段，人工操作与设计Undo分开，不生成成员投票/交付/hello，不启动或重启原PTY。
 
 已完成模型中的人工通过/独立分支返工/邀请/旧状态与坏原因/原子写入失败重试/稳定ID/保留审计/暂停与冷却门禁验证，原生判定、原因校验、指定退回、只读记录、过期弹窗和邀请不伪造票据通过；既有画布/实际Node与helper/PTY回归保持。37项模型/board/协议/引擎回归及24项原生回归通过，随后10项最新人工控制/真实PTY运行通道复测通过；截图owner-actions-captures/owner-decision.png已检查。日志见owner-actions-model-final.log、owner-actions-native.log、owner-actions-native-final.log；i18n为2012条Swift/1090条C。实际CLI输入态、自动初始化与派发、真实429输出识别及远端通道仍未据此宣称完成。
+
+
+Core测试夹具符号修复：test_sftp_channels/test_sftp_resume直接包含生产sftp.c，但漏掉后来新增hb_sftp_read的私有符号映射，导致全目标链接与正式archive重复定义。补齐两组夹具的同名映射，保持实际SFTP实现与公开API不变；两组测试重新编译、链接和执行通过。日志：sftp-fixture-symbols.log。

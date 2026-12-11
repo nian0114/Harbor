@@ -15,6 +15,7 @@
 #define hb_sftp_mkdir channel_test_hb_sftp_mkdir
 #define hb_sftp_pause channel_test_hb_sftp_pause
 #define hb_sftp_realpath channel_test_hb_sftp_realpath
+#define hb_sftp_read channel_test_hb_sftp_read
 #define hb_sftp_remove channel_test_hb_sftp_remove
 #define hb_sftp_rename channel_test_hb_sftp_rename
 #define hb_sftp_result_free channel_test_hb_sftp_result_free
