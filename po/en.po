@@ -10156,3 +10156,31 @@ msgstr "%@ · %d returns"
 #. macOS accessible return branch
 msgid "%@ 未通过退回 %@"
 msgstr "%@ returns to %@ on failure"
+
+#. macOS explicit local process identification
+msgid "手动指定当前工具"
+msgstr "Identify Current Tool Manually"
+
+#. macOS explicit local process identification
+msgid "撤销手动工具确认"
+msgstr "Revoke Manual Tool Identification"
+
+#. macOS explicit local process identification
+msgid "请让一个未识别的非 Shell 本地工具回到前台，再手动指定；不能确认远端或多个候选进程。"
+msgstr "Bring one unrecognized local tool to the foreground, then identify it manually. Shells, remote processes and multiple candidates cannot be confirmed."
+
+#. macOS explicit local process identification
+msgid "确认当前工具"
+msgstr "Identify Current Tool"
+
+#. macOS explicit local process identification
+msgid "将前台进程 %@（PID %lld）确认为 %@。"
+msgstr "Identify foreground process %@ (PID %lld) as %@."
+
+#. macOS explicit local process identification
+msgid "只为当前进程准备对讲机契约；不会验证官方程序、标为空闲、发送输入或启动任务。进程或绑定变化后需要重新确认。"
+msgstr "Prepares a board contract for this process only. Official program identity and input readiness remain unverified; no input is sent and no task starts. Confirm again if the process or binding changes."
+
+#. macOS explicit local process identification
+msgid "进程或工具绑定已变化，请关闭后重新确认。"
+msgstr "The process or tool binding changed. Close this dialog and confirm again."

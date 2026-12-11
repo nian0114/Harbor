@@ -46,6 +46,8 @@ final class CollaborationWorkspace:NSObject {
     private var goalDelegate:CollaborationEditDelegate?
     private var runtimeTimer:Timer?,communicationStatus:NSTextField?
     private var runtimeFailure=false,closed=false
+    private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
+    private var processDeclarationButton:HBtn?
     private(set) var editor:CollaborationEditor
     init(owner:WsTab,directory:URL? = nil,helperExecutable:URL? = nil) throws {
         self.owner=owner
@@ -69,7 +71,7 @@ final class CollaborationWorkspace:NSObject {
         refresh()
     }
     deinit { runtimeTimer?.invalidate(); localRuntime.stop(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
-    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil; localRuntime.stop(); board.close(); view.removeFromSuperview() }
+    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil; processDeclarations=[:];localRuntime.stop(); board.close(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
     func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
@@ -197,7 +199,7 @@ final class CollaborationWorkspace:NSObject {
         }
     }
     private func clearInspector() {
-        communicationStatus=nil
+        communicationStatus=nil;processDeclarationButton=nil
         actions=[:]; delegates=[]
         for child in inspectorBody.arrangedSubviews { inspectorBody.removeArrangedSubview(child); child.removeFromSuperview() }
     }
@@ -429,6 +431,14 @@ final class CollaborationWorkspace:NSObject {
         if let communicationStatus { communicationStatus.setAccessibilityIdentifier("collaboration-communication-status"); append(communicationStatus) }
         updateCommunicationStatus()
         if member.binding?.hostID == nil,member.binding != nil {
+            if member.tool != .custom {
+                let declared=processDeclarations[id] != nil
+                let identify=button(declared ? L("撤销手动工具确认") : L("手动指定当前工具"),id:"collaboration-process-declaration") { [weak self] in
+                    guard let self,self.selectedMember==id else { return }
+                    if self.processDeclarations[id] != nil { self.processDeclarations[id]=nil;self.synchronizeLocalRuntime();self.rebuildInspector() }
+                    else { self.showProcessDeclaration(id) }
+                };processDeclarationButton=identify;append(identify)
+            }
             append(button(L("查看协作约束"),id:"collaboration-communication-contract") { [weak self] in self?.showCommunicationContract(id) })
         }
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
@@ -442,12 +452,16 @@ final class CollaborationWorkspace:NSObject {
     func synchronizeLocalRuntime() {
         guard !closed else { return }
         var observations:[UUID:AgentProcessObservation]=[:]
+        processDeclarations=processDeclarations.filter { id,_ in editor.graph.members.contains { $0.id==id } }
         for member in editor.graph.members {
-            guard let binding=member.binding,binding.hostID == nil,let session=boundLeaf(binding)?.session else { continue }
+            guard let binding=member.binding,binding.hostID == nil,let session=boundLeaf(binding)?.session else { processDeclarations[member.id]=nil;continue }
             let processes=session.foregroundProcesses
             // Custom programs have no official adapter. Prepare their channel
             // for the real group leader only; input stays unverified either way.
-            let candidate=member.tool == .custom ? processes.first : AgentProcessObservation.uniqueAgent(in:processes)
+            var candidate=member.tool == .custom ? processes.first : AgentProcessObservation.uniqueAgent(in:processes)
+            if candidate != nil { processDeclarations[member.id]=nil }
+            else if let declaration=processDeclarations[member.id],declaration.matches(member:member,processes:processes) { candidate=declaration.observation }
+            else { processDeclarations[member.id]=nil }
             guard let observation=candidate else { continue }
             observations[member.id]=observation
         }
@@ -455,8 +469,35 @@ final class CollaborationWorkspace:NSObject {
         catch { runtimeFailure=true }
         updateCommunicationStatus()
     }
+    /// Re-read both binding and OS observations at acceptance time. A sheet or
+    /// retained action cannot confirm a replacement process using old metadata.
+    func declareLocalProcess(_ declaration:AgentProcessDeclaration) throws {
+        guard !closed,let member=editor.graph.members.first(where:{ $0.id==declaration.memberID }),
+              let binding=member.binding,let session=boundLeaf(binding)?.session,
+              declaration.matches(member:member,processes:session.foregroundProcesses) else { throw CollaborationError.invalidConfiguration }
+        processDeclarations[member.id]=declaration;synchronizeLocalRuntime()
+    }
+    private func showProcessDeclaration(_ id:UUID) {
+        guard let window=view.window as? MainWindow,let member=editor.graph.members.first(where:{ $0.id==id }),
+              let binding=member.binding,let session=boundLeaf(binding)?.session,
+              let declaration=AgentProcessDeclaration(member:member,processes:session.foregroundProcesses) else {
+            terminalInputFeedback(L("请让一个未识别的非 Shell 本地工具回到前台，再手动指定；不能确认远端或多个候选进程。"),in:view);return
+        }
+        let modal=HModal(title:L("确认当前工具"),width:520)
+        modal.addBody(vWrappedLabel(String(format:L("将前台进程 %@（PID %lld）确认为 %@。"),declaration.observation.name,declaration.observation.pid,member.tool.rawValue),font:.systemFont(ofSize:13),token:"text"))
+        modal.addBody(vWrappedLabel(L("只为当前进程准备对讲机契约；不会验证官方程序、标为空闲、发送输入或启动任务。进程或绑定变化后需要重新确认。"),font:.systemFont(ofSize:12),token:"text2"))
+        let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red");modal.addBody(errorLabel)
+        modal.addFootBtn(L("取消"),accept:false);modal.addFootBtn(L("确认"),style:.primary,accept:true,id:"collaboration-process-confirm")
+        modal.permitsDismissal={ [weak self,weak modal] accepted in
+            guard accepted else { return true }
+            do { guard let self else { return false };try self.declareLocalProcess(declaration);return true }
+            catch { errorLabel.stringValue=L("进程或工具绑定已变化，请关闭后重新确认。");modal?.refitToContent();return false }
+        }
+        modal.present(kind:"collaboration-process-declaration",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
+    }
     private func updateCommunicationStatus() {
         guard !closed,let id=selectedMember,let label=communicationStatus else { return }
+        processDeclarationButton?.title=processDeclarations[id] == nil ? L("手动指定当前工具") : L("撤销手动工具确认")
         let state=board.snapshot.availability[id]
         if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
         else if editor.graph.members.first(where:{ $0.id == id })?.binding?.hostID != nil { label.stringValue=L("对讲机 · 远端通道待接入") }

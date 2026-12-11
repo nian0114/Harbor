@@ -59,4 +59,59 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:run.path)); XCTAssertTrue(design.localRuntime.attachments.isEmpty)
         pump(); design.synchronizeLocalRuntime(); XCTAssertTrue(design.localRuntime.attachments.isEmpty)
     }
+    private func nodeSession() throws -> Session {
+        var config=AgentLaunchConfiguration();config.directory=directory.path
+        config.customArguments=["node","-e","setInterval(() => {}, 1000)"]
+        let plan:AgentLaunchPlan
+        do { plan=try AgentLaunchPlan.prepare(tool:.custom,configuration:config,inherited:["PATH":ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"],secret:{ _ in "" }) }
+        catch AgentLaunchError.missingExecutable { throw XCTSkip("Node is required for the actual Node-process fixture") }
+        let session=Session(program:plan,rows:24,cols:80,scrollback:100);wait { session.foregroundProcess?.name=="node" };return session
+    }
+    private func manualNode() throws -> (WsTab,CollaborationWorkspace,UUID,TermTab) {
+        let (tab,design,id)=try design(),leaf=TermTab.local(rows:24,cols:80)
+        leaf.session=try nodeSession();leaf.term?.session=leaf.session
+        let source=WsTab(leaf:leaf);app.win.appendTransferredTab(source)
+        design.change { graph in
+            graph.members[0].tool = .claude;graph.members[0].binding = .init(tabID:source.id,paneID:leaf.wsLeafId)
+        }
+        app.win.selectTab(tab)
+        try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-member-"+id.uuidString } as? NSButton).performClick(nil);pump()
+        return (tab,design,id,leaf)
+    }
+    func testExplicitPureNodeChoiceGetsActualBoardHelloWithoutAssumingInputReadyAndRevokesOnToolChange() throws {
+        let (_,design,id,leaf)=try manualNode(),session=try XCTUnwrap(leaf.session),identity=session.inputIdentity
+        XCTAssertNil(session.foregroundAgentProcess);XCTAssertNil(design.localRuntime.attachments[id])
+        let before=try XCTUnwrap(AgentProcessDeclaration(member:design.editor.graph.members[0],processes:session.foregroundProcesses))
+        try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-process-declaration" } as? NSButton).performClick(nil);pump()
+        let modal=try XCTUnwrap(app.win.attachedSheet?.contentView)
+        try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier()=="collaboration-process-confirm" } as? NSButton).performClick(nil);pump()
+        let attachment=try XCTUnwrap(design.localRuntime.attachments[id]);XCTAssertEqual(attachment.processIdentity,before.observation.identity)
+        let credential=try JSONDecoder().decode(CollaborationBoard.Credential.self,from:Data(contentsOf:attachment.directory.appendingPathComponent("credential.json")))
+        let process=Process(),out=Pipe(),err=Pipe();process.executableURL=attachment.helper;process.arguments=["hello"];process.standardOutput=out;process.standardError=err
+        try process.run();let response=out.fileHandleForReading.readDataToEndOfFile();_=err.fileHandleForReading.readDataToEndOfFile();process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus,0);XCTAssertTrue(String(decoding:response,as:UTF8.self).contains("true"));pump()
+        XCTAssertTrue(design.board.snapshot.availability[id]?.contractAcknowledged == true);XCTAssertFalse(design.board.snapshot.availability[id]?.canReceive(at:Date()) ?? true)
+        XCTAssertEqual(design.board.snapshot.availability[id]?.input,.unknown);XCTAssertEqual(leaf.session?.inputIdentity,identity)
+        let bytes=hb_vt_get_text(session.vt,0,0,23,79,false);defer { free(bytes) };XCTAssertTrue(bytes.str.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+        let revoke=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-process-declaration" } as? NSButton)
+        XCTAssertEqual(revoke.title,L("撤销手动工具确认"));revoke.performClick(nil);pump();XCTAssertNil(design.localRuntime.attachments[id])
+        XCTAssertThrowsError(try design.board.hello(credential));XCTAssertFalse(FileManager.default.fileExists(atPath:attachment.directory.path));XCTAssertTrue(session.alive)
+        try design.declareLocalProcess(before);let renewed=try XCTUnwrap(design.localRuntime.attachments[id]);XCTAssertNotEqual(renewed.directory,attachment.directory)
+        design.change { $0.members[0].tool = .gemini };XCTAssertNil(design.localRuntime.attachments[id]);XCTAssertFalse(FileManager.default.fileExists(atPath:renewed.directory.path))
+        XCTAssertThrowsError(try design.board.hello(credential));XCTAssertThrowsError(try design.declareLocalProcess(before))
+        design.change { $0.members[0].tool = .claude };XCTAssertNil(design.localRuntime.attachments[id],"Changing back cannot resurrect a revoked declaration")
+        XCTAssertTrue(session.alive)
+    }
+    func testOpenConfirmationRejectsReplacementNodeAndKeepsItsOriginalProcessExplanation() throws {
+        let (_,design,id,leaf)=try manualNode(),original=try XCTUnwrap(leaf.session)
+        try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-process-declaration" } as? NSButton).performClick(nil);pump()
+        let modal=try XCTUnwrap(app.win.attachedSheet?.contentView),confirm=try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier()=="collaboration-process-confirm" } as? NSButton)
+        original.free_();leaf.session=try nodeSession();leaf.term?.session=leaf.session;design.synchronizeLocalRuntime()
+        confirm.performClick(nil);pump();XCTAssertNotNil(app.win.attachedSheet);XCTAssertNil(design.localRuntime.attachments[id])
+        XCTAssertTrue(descendants(modal).compactMap { ($0 as? NSTextField)?.stringValue }.contains(L("进程或工具绑定已变化，请关闭后重新确认。")))
+        (modal as? HModal)?.dismiss(false);pump()
+        let fresh=try XCTUnwrap(AgentProcessDeclaration(member:design.editor.graph.members[0],processes:try XCTUnwrap(leaf.session).foregroundProcesses))
+        try design.declareLocalProcess(fresh);XCTAssertEqual(design.localRuntime.attachments[id]?.processIdentity,fresh.observation.identity)
+        leaf.session?.free_();leaf.session=nil;leaf.term?.session=nil;design.synchronizeLocalRuntime();XCTAssertNil(design.localRuntime.attachments[id])
+    }
 }
