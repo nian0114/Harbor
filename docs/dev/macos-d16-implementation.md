@@ -204,3 +204,5 @@ FR-23环境合并修复：先确定继承→连接配置→成员覆盖后的实
 原生成员配置可选择复用、编辑、将有效profile+成员覆盖另存并移除重复覆盖、显式删除；禁用覆盖/显式移除语义保留，Vault只存引用。下一次启动读取最新profile并核对工具，删除/错误工具不回退继承凭据，当前实例保持运行。模型候选可配置显示名和ID且明确未经当前连接验证；仍可输入自定义ID。环境预览列出继承/连接配置/成员覆盖来源与删除，敏感和非公开继承值遮罩，不查Vault或请求模型。
 
 16项原生配置/画布回归、38项配置库/启动/环境/规则/board模型回归及1868项Swift文案覆盖通过。真实原生选择器→共用环境→成员覆盖→修改profile→原进程不变→删除后启动失败全过程通过；真实sheet的过期编辑保留草稿/拒绝覆盖、重开后成功保存验证通过。配置库测试包含双owner更新、私有权限、损坏/链接保留、移除密钥不读取。截图connection-profile.png已检查并修正模型ID输入被挤窄、按钮高度和环境区空白，表单初始从顶部开始。日志：agent-profile-native-final.log、agent-profile-model-final.log、agent-profile-i18n-final.log。未发模型请求，不作为连接实测/动态模型发现或真实429恢复验收。
+
+FR-23最终环境修复：新直接启动API的完整environment不再被Core再次写入TERM/COLORTERM/TERM_PROGRAM；原生计划在profile/成员合并前加入Harbor终端默认值，用户的覆盖与删除之后保持到实际exec。普通登录Shell的nil environment保留原行为。预览同时采用相同终端默认和实际SSH Agent socket来源。真实PTY回归修前明确覆盖/移除断言失败，修后Core pty/session两组与19项原生启动/重开/监控回归通过；模型补验默认→覆盖/移除顺序。日志：terminal-env-before.log、terminal-env-core.log、terminal-env-native-final.log、terminal-env-model-final.log。

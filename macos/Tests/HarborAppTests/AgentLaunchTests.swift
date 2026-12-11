@@ -50,13 +50,14 @@ final class AgentLaunchTests:AppControllerTestCase {
     }
     func testActualSessionReceivesLiteralArgumentsAndIsolatedEnvironmentWithoutLeakingSecret() throws {
         var configuration=AgentLaunchConfiguration(); configuration.directory=directory.path
-        configuration.customArguments=["/bin/sh","-c","printf '%s|%s|%s|%s' \"$PWD\" \"${REMOVE-unset}\" \"${TOKEN:+present}\" \"$1\"","fixture","'quote' $(echo unsafe); `echo unsafe`"]
-        configuration.variables=[.init(key:"REMOVE",removed:true),.init(key:"TOKEN",secretID:"fixture-only")]
+        configuration.customArguments=["/bin/sh","-c","printf '%s|%s|%s|%s\\n%s|%s|%s' \"$PWD\" \"${REMOVE-unset}\" \"${TOKEN:+present}\" \"$1\" \"$TERM\" \"${COLORTERM-unset}\" \"$TERM_PROGRAM\"","fixture","'quote' $(echo unsafe); `echo unsafe`"]
+        configuration.variables=[.init(key:"REMOVE",removed:true),.init(key:"TOKEN",secretID:"fixture-only"),.init(key:"TERM",value:"member-term"),.init(key:"COLORTERM",removed:true),.init(key:"TERM_PROGRAM",value:"MemberTerminal")]
         let plan=try AgentLaunchPlan.prepare(tool:.custom,configuration:configuration,inherited:["REMOVE":"inherited"],secret:{ _ in "private-fixture-value" })
         let session=Session(program:plan,rows:24,cols:180,scrollback:100); defer { session.free_() }
         wait { session.exited }
         let text=screen(session)
         XCTAssertTrue(text.contains(directory.path+"|unset|present|'quote' $(echo unsafe); `echo unsafe`"))
+        XCTAssertTrue(text.contains("member-term|unset|MemberTerminal"),"The final member environment must not be overwritten after validation and preview")
         XCTAssertFalse(text.contains("private-fixture-value"))
     }
     func testLaunchValidationFailureLeavesUnboundMemberAndExistingTabsUntouched() throws {

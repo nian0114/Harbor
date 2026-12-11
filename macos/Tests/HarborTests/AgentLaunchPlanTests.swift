@@ -13,7 +13,7 @@ final class AgentLaunchPlanTests:XCTestCase {
             XCTAssertEqual(id,"credential-id"); return "private-token"
         }
         XCTAssertEqual(plan.arguments,configuration.customArguments)
-        XCTAssertEqual(plan.environment,["TOKEN":"private-token","MEMBER":"override"])
+        XCTAssertEqual(plan.environment,["TOKEN":"private-token","MEMBER":"override","TERM":"xterm-256color","COLORTERM":"truecolor","TERM_PROGRAM":"Harbor"])
         XCTAssertFalse(plan.debugDescription.contains("private-token"))
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(configuration),as:UTF8.self).contains("private-token"))
     }
@@ -43,5 +43,13 @@ final class AgentLaunchPlanTests:XCTestCase {
         configuration.modelID=""; configuration.directory="/Harbor-test-missing-directory"
         XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.codex,configuration:configuration,inherited:[:],secret:secret)) { XCTAssertEqual($0 as? AgentLaunchError,.directoryUnavailable) }
         XCTAssertFalse(resolved)
+    }
+    func testTerminalDefaultsAreMergedBeforeMemberOverridesAndRemovals() throws {
+        var configuration=config(); configuration.customArguments=["/usr/bin/true"]
+        var plan=try AgentLaunchPlan.prepare(tool:.custom,configuration:configuration,inherited:["TERM":"ambient"],secret:{ _ in "" })
+        XCTAssertEqual(plan.environment["TERM"],"xterm-256color"); XCTAssertEqual(plan.environment["TERM_PROGRAM"],"Harbor")
+        configuration.variables=[.init(key:"TERM",value:"member-term"),.init(key:"COLORTERM",removed:true)]
+        plan=try AgentLaunchPlan.prepare(tool:.custom,configuration:configuration,inherited:["TERM":"ambient"],secret:{ _ in "" })
+        XCTAssertEqual(plan.environment["TERM"],"member-term"); XCTAssertNil(plan.environment["COLORTERM"])
     }
 }

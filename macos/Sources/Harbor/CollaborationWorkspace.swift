@@ -394,7 +394,7 @@ final class CollaborationWorkspace:NSObject {
     }
     private func previewEnvironment(_ member:Graph.Member,profile:AgentConnectionProfile?) {
         guard let window=view.window as? MainWindow else { return }
-        let inherited=ProcessInfo.processInfo.environment
+        let inherited=AgentLaunchPlan.terminalEnvironment(AgentTermTab.inheritedEnvironment)
         var values=Dictionary(uniqueKeysWithValues:inherited.map { ($0.key,(AgentLaunchConfiguration.Variable(key:$0.key,value:$0.value),L("继承环境"))) })
         for (variables,source) in [(profile?.variables ?? [],L("连接配置")),(member.launch.variables,L("成员覆盖"))] {
             for variable in variables where variable.enabled && (variable.removed || variable.value != nil || variable.secretID != nil) { values[variable.key]=(variable,source) }

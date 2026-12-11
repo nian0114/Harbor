@@ -8,6 +8,11 @@ public enum AgentLaunchError:Error,Equatable {
 public struct AgentLaunchPlan:CustomDebugStringConvertible {
     public let arguments:[String],environment:[String:String],directory:String
     public var debugDescription:String { "AgentLaunchPlan(resolved, environment redacted)" }
+    public static func terminalEnvironment(_ inherited:[String:String]) -> [String:String] {
+        var result=inherited
+        result["TERM"]="xterm-256color"; result["COLORTERM"]="truecolor"; result["TERM_PROGRAM"]="Harbor"
+        return result
+    }
     public static func prepare(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration,inherited:[String:String],
                                profile:[AgentLaunchConfiguration.Variable]? = nil,home:String = NSHomeDirectory(),
                                secret:(String)throws->String) throws -> Self {
@@ -40,7 +45,7 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
         var flag:ObjCBool=false
         guard directory.hasPrefix("/"),FileManager.default.fileExists(atPath:directory,isDirectory:&flag),flag.boolValue,
               FileManager.default.isReadableFile(atPath:directory) else { throw AgentLaunchError.directoryUnavailable }
-        let environment=try configuration.environment(inherited:inherited,profile:profile ?? [],secret:secret)
+        let environment=try configuration.environment(inherited:terminalEnvironment(inherited),profile:profile ?? [],secret:secret)
         guard environment.allSatisfy({ !$0.key.isEmpty && !$0.key.contains("=") && !$0.key.contains("\u{0}") && !$0.value.contains("\u{0}") && $0.value.utf8.count <= 65536 }) else { throw AgentLaunchError.invalidArguments }
         let executable=args[0]
         let candidates:[String]
