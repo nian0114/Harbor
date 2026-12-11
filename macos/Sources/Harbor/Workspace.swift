@@ -710,11 +710,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             stOk.stringValue = dead ? L("● 会话已结束") : L("● 已连接")
             stOk.textColor = (dead ? chromeTheme.ansi[3] : chromeTheme.cursor).color
         }
-        stWatch.stringValue = String(
-            format: L("监控: %@"),
-            WatchCtl.signalDescription(on: leaf?.watchOn ?? false, signals: leaf?.watchSignals ?? 0))
-        if dead, let summary = leaf?.terminalExitSummary { stWatch.stringValue = summary }
-        stWatch.toolTip = leaf?.terminalExitSummary
+        stWatch.stringValue = dead ? leaf?.terminalExitSummary ?? "" : ""
+        stWatch.toolTip = dead ? leaf?.terminalExitSummary : nil
+        stWatch.isHidden = workspace || stWatch.stringValue.isEmpty
         let wTitle = (leaf?.watchOn ?? false) ? L("监控 开") : L("监控 关")
         if watchBtn.titleText != wTitle {
             watchBtn.setContent(wTitle, icon: "eye")
