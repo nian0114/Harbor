@@ -111,6 +111,16 @@ void hb_session_paste(hb_session *s, const char *utf8);
 void hb_session_resize(hb_session *s, int rows, int cols);
 
 bool hb_session_alive(hb_session *s);
+typedef struct {
+    int64_t pid;
+    uint64_t birth; /* host-local process start stamp; opaque, not wall time */
+    char name[128]; /* executable name only; no arguments/environment */
+    bool is_shell;
+} hb_session_process_info;
+/* Read-only provenance for this local PTY's foreground process. False for
+ * remote/serial/ended sessions or unavailable OS metadata. Caller keeps s alive.
+ * An executable name may suggest a CLI; it never authorizes automated input. */
+bool hb_session_foreground_process(hb_session *s,hb_session_process_info *out);
 typedef enum {
     HB_INPUT_ENDED,
     HB_INPUT_CONNECTING,

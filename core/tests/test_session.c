@@ -856,6 +856,27 @@ static void test_input_context(void)
     hb_session_free(s);
 }
 
+static void test_foreground_process(void)
+{
+    hb_session_process_info info={0};CHECK(!hb_session_foreground_process(NULL,&info));CHECK_EQ_INT(info.pid,0);
+    hb_pty_opts options={.shell="/bin/sh",.command="exec /bin/cat",.rows=24,.cols=80};
+    hb_session *session=hb_session_new_local(&options,100);CHECK(session!=NULL);if(!session)return;
+    int64_t deadline=hb_now_ms()+3000;bool found=false;
+    while(hb_now_ms()<deadline){
+        if(hb_session_foreground_process(session,&info)&&!strcmp(info.name,"cat")){found=true;break;}
+        struct pollfd fd={.fd=hb_session_event_fd(session),.events=POLLIN};poll(&fd,1,10);
+        hb_sess_event event;while(hb_session_next_event(session,&event))hb_sess_event_clear(&event);
+    }
+    CHECK(found);CHECK(info.pid>0);CHECK(info.birth>0);CHECK(!info.is_shell);
+    hb_session_process_info again={0};CHECK(hb_session_foreground_process(session,&again));
+    CHECK_EQ_INT(again.pid,info.pid);CHECK(again.birth==info.birth);CHECK_EQ_STR(again.name,"cat");
+    // Terminal titles/output are not process provenance.
+    hb_vt_feed(hb_session_vt(session),"\033]0;codex\007claude ready",22);
+    CHECK(hb_session_foreground_process(session,&again));CHECK_EQ_STR(again.name,"cat");
+    hb_session_close(session);CHECK(!hb_session_foreground_process(session,&again));CHECK_EQ_INT(again.pid,0);
+    hb_session_free(session);
+}
+
 int main(void)
 {
     test_local_exit();
@@ -870,6 +891,7 @@ int main(void)
     test_history_heuristic();
     test_history_osc133();
     test_input_context();
+    test_foreground_process();
     fprintf(stderr, "test_session: %d checks, %d failures\n",
             hb_t_checks, hb_t_failures);
     TEST_RETURN();

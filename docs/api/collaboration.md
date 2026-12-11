@@ -175,7 +175,15 @@ never echo capabilities. `--help` is available without a connection.
 The macOS New Tab menu opens an AppKit collaboration workspace. Its design view
 overlays the existing Workspace instead of replacing/restarting PTYs or changing
 their terminal grid. View terminals and the enabled tab's status/context entry
-switch surfaces. Ordinary terminals without collaboration have no workflow entry.
+switch surfaces. Ordinary Local terminals offer an entry while a recognized
+foreground executable is running; opening it adopts the original pane and
+directory without sending input. A visible key window samples at 0.75 seconds;
+hidden/inactive windows suspend that timer. Core obtains the executable basename
+and process birth time from OS process metadata, never a terminal title or
+output. `AgentProcessObservation` derives identity from Session UUID, PID,
+birth time and executable name. Matching a name is advisory, not official-binary
+attestation, input-idle evidence or authorization. Ordinary shells, unknown
+executables, Node wrappers and SSH processes do not automatically qualify yet.
 The four scenarios cache separate editors during the open tab's lifetime; the
 current graph is durable. Preset role goals/prompts are localized editable text.
 

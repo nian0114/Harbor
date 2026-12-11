@@ -14,6 +14,9 @@
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 
 #define READ_CHUNK (64 * 1024)
 
@@ -1509,6 +1512,51 @@ bool hb_session_alive(hb_session *s)
     a = !s->exited && !s->want_close;
     pthread_mutex_unlock(&s->mu);
     return a;
+}
+
+bool hb_session_foreground_process(hb_session *s,hb_session_process_info *out)
+{
+    if(!out)return false;memset(out,0,sizeof *out);if(!s)return false;
+    pthread_mutex_lock(&s->mu);
+    bool local=s->tr.fd==pty_fd_op&&!s->exited&&!s->want_close&&s->input_connected;
+    int fd=local?hb_pty_fd(s->tr.ctx):-1;
+    pthread_mutex_unlock(&s->mu);
+    if(fd<0)return false;
+    pid_t pid=tcgetpgrp(fd);if(pid<=0)return false;
+    hb_session_process_info info={0};info.pid=pid;
+#ifdef __APPLE__
+    struct proc_bsdinfo process={0};
+    if(proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&process,sizeof process)!=(int)sizeof process)return false;
+    char executable[PROC_PIDPATHINFO_MAXSIZE];
+    int path_length=proc_pidpath(pid,executable,sizeof executable);if(path_length<=0)return false;
+    executable[sizeof executable-1]=0;const char *name=strrchr(executable,'/');name=name?name+1:executable;
+    snprintf(info.name,sizeof info.name,"%s",name);
+    info.birth=(uint64_t)process.pbi_start_tvsec*1000000ULL+process.pbi_start_tvusec;
+#elif defined(__linux__)
+    char path[64],bytes[4096];snprintf(path,sizeof path,"/proc/%ld/stat",(long)pid);
+    int proc=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(proc<0)return false;
+    ssize_t n=read(proc,bytes,sizeof bytes-1);close(proc);if(n<=0)return false;bytes[n]=0;
+    char *start=strchr(bytes,'('),*end=strrchr(bytes,')');
+    if(!start||!end||end<=start||end[1]!=' ')return false;
+    char *field=end+2;
+    for(int index=3;index<=22;index++){
+        while(*field==' ')field++;if(!*field)return false;
+        if(index==22){char *tail=NULL;errno=0;info.birth=strtoull(field,&tail,10);if(errno||tail==field)return false;break;}
+        while(*field&&*field!=' ')field++;
+    }
+    snprintf(path,sizeof path,"/proc/%ld/exe",(long)pid);char executable[4096];
+    ssize_t path_length=readlink(path,executable,sizeof executable-1);if(path_length<=0)return false;executable[path_length]=0;
+    static const char deleted[]=" (deleted)";
+    if((size_t)path_length>sizeof deleted-1&&!strcmp(executable+path_length-(sizeof deleted-1),deleted))executable[path_length-(sizeof deleted-1)]=0;
+    const char *name=strrchr(executable,'/');name=name?name+1:executable;snprintf(info.name,sizeof info.name,"%s",name);
+#else
+    return false;
+#endif
+    if(!info.name[0]||!info.birth)return false;
+    const char *base=info.name[0]=='-'?info.name+1:info.name;
+    const char *shells[]={"sh","bash","zsh","fish","dash","ksh","csh","tcsh","pwsh","powershell"};
+    for(size_t i=0;i<sizeof shells/sizeof *shells;i++)if(!strcmp(base,shells[i])){info.is_shell=true;break;}
+    *out=info;return true;
 }
 
 hb_input_snapshot hb_session_input_state(hb_session *s)

@@ -9724,3 +9724,6 @@ msgstr "Audit the implementation against the original request and PRD."
 
 msgid "讨论可执行方案，保留共识与分歧。"
 msgstr "Discuss an actionable plan and preserve agreement and disagreement."
+
+msgid "开启 Agent 协作"
+msgstr "Enable Agent collaboration"
