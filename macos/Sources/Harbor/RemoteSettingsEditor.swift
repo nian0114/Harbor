@@ -12,6 +12,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     var onResize: (() -> Void)?
     private var vnc = false
     private var audioRequested = true
+    private var rdpDepth = 32
     private var toolbarPinned = true
     private var lastValidCustomWidth = 1600, lastValidCustomHeight = 900
     private let sessionStyle: Bool
@@ -71,7 +72,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     var value: RemoteDesktopSettings? {
         var s = RemoteDesktopSettings()
         s.resolution = RemoteDesktopSettings.resolutions[max(0,resolution.indexOfSelectedItem)]
-        s.colorDepth = RemoteDesktopSettings.depths[max(0,depth.indexOfSelectedItem)]
+        s.colorDepth = depth.selectedItem?.representedObject as? Int ?? 32
         s.clipboard = RemoteDesktopSettings.Clipboard.allCases[max(0,clipboard.indexOfSelectedItem)]
         s.audio = vnc ? audioRequested : audio.indexOfSelectedItem == 0
         s.toolbarPinned = toolbarPinned
@@ -88,7 +89,8 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     func fill(_ s:RemoteDesktopSettings,vnc:Bool) {
         self.vnc = vnc; toolbarPinned = s.toolbarPinned
         resolution.selectItem(at:RemoteDesktopSettings.resolutions.firstIndex(of:s.resolution) ?? 0)
-        depth.selectItem(at:RemoteDesktopSettings.depths.firstIndex(of:s.colorDepth) ?? 0)
+        rdpDepth = s.colorDepth
+        configureDepths(preferred: s.colorDepth)
         clipboard.selectItem(at:RemoteDesktopSettings.Clipboard.allCases.firstIndex(of:s.clipboard) ?? 0)
         audioRequested = s.audio
         lastValidCustomWidth = (640...5120).contains(s.customWidth) ? s.customWidth : 1600
@@ -101,12 +103,24 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         error.stringValue = ""; refreshHeight(notify: false)
     }
     func setVNC(_ vnc:Bool, notifyResize: Bool = true) {
-        if !self.vnc { audioRequested = audio.indexOfSelectedItem == 0 }
+        if !self.vnc {
+            audioRequested = audio.indexOfSelectedItem == 0
+            rdpDepth = depth.selectedItem?.representedObject as? Int ?? 32
+        }
         self.vnc = vnc; audio.isEnabled = !vnc; audioSwitch.isEnabled = !vnc
+        configureDepths(preferred: rdpDepth)
         audio.selectItem(at:!vnc && audioRequested ? 0 : 1); audioSwitch.setOn(!vnc && audioRequested)
         labels[5].stringValue = vnc ? L("VNC 不支持音频转发") : L("声音转发")
         if sessionStyle { audioRow.configure(vnc: vnc) }
         refreshHeight(notify: notifyResize)
+    }
+    private func configureDepths(preferred: Int) {
+        let titles = [L("真彩色 (32-bit)"),L("增强色 (24-bit)"),L("高彩色 (16-bit)"),L("低带宽 (8-bit)")]
+        depth.removeAllItems()
+        for (value,title) in zip(RemoteDesktopSettings.depths,titles) where !vnc || value != 24 {
+            depth.addItem(withTitle:title); depth.lastItem?.representedObject = value
+        }
+        depth.selectItem(at: depth.itemArray.firstIndex { $0.representedObject as? Int == preferred } ?? 0)
     }
     @objc private func audioChanged() { audioRequested = audioSwitch.isOn; audio.selectItem(at:audioSwitch.isOn ? 0 : 1); changed() }
     @objc private func changed() {
@@ -162,10 +176,13 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         if sessionStyle {
             bottom = field(0, x: 0, y: 0, width: width)
             if custom { bottom = pair(2, 3, y: bottom+ModalLayout.bodySpacing) }
-            let audioTop = bottom+ModalLayout.bodySpacing
-            let rowHeight = audioRow.requiredHeight(width: width)
-            result.audio = NSRect(x: 0, y: audioTop, width: width, height: rowHeight)
-            let clipTop = audioTop+rowHeight+ModalLayout.bodySpacing
+            if !vnc {
+                let audioTop = bottom+ModalLayout.bodySpacing
+                let rowHeight = audioRow.requiredHeight(width: width)
+                result.audio = NSRect(x: 0, y: audioTop, width: width, height: rowHeight)
+                bottom = result.audio.maxY
+            }
+            let clipTop = bottom+ModalLayout.bodySpacing
             let clipHeight = caption(4, x: 0, y: clipTop, width: width)
             // Adjacent block margins collapse: the label's5px bottom margin
             // and grid's4px top margin produce5px, separate from the body gap.
@@ -179,7 +196,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         } else {
             // The host's modal-stack separates rows by11px, and prioritizes
             // display/audio over clipboard/color quality.
-            bottom = pair(0, 5, y: 0)
+            bottom = vnc ? field(0, x: 0, y: 0, width: width) : pair(0, 5, y: 0)
             if custom { bottom = pair(2, 3, y: bottom+11) }
             bottom = pair(4, 1, y: bottom+11)
         }
@@ -195,7 +212,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         super.layout()
         let geometry = geometry(width: bounds.width)
         for i in 0..<6 {
-            let hide = ((i == 2 || i == 3) && !custom) || (sessionStyle && i == 5)
+            let hide = ((i == 2 || i == 3) && !custom) || ((sessionStyle || vnc) && i == 5)
             labels[i].isHidden = hide
             boxes[i].isHidden = hide || (sessionStyle && i >= 4)
             if !hide {
@@ -205,6 +222,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         }
         if sessionStyle {
             qualityTitle.frame = geometry.quality
+            audioRow.isHidden = vnc
             audioRow.frame = geometry.audio
             for (index, button) in clipButtons.enumerated() {
                 button.frame = geometry.clips[index]; button.selected = index == clipboard.indexOfSelectedItem
