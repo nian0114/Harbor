@@ -10,12 +10,13 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     typealias Graph = CollaborationGraph
     enum Link:Equatable { case pass(Graph.Edge),rework(UUID,UUID) }
     enum Inline { case name,concurrency,rounds,retries }
-    var editor:CollaborationEditor { didSet { selectedWork=nil; selectedLink=nil; needsDisplay=true } }
+    var editor:CollaborationEditor { didSet { resetGesture(); pending=nil; selectedWork=nil; selectedLink=nil; toolTip=nil; needsDisplay=true } }
     var apply:((@escaping (inout Graph)throws->Void)->Void)?
     var onSelectWork:((UUID?)->Void)?,onSelectMember:((UUID)->Void)?,onChanged:(()->Void)?,onError:((Error)->Void)?
     private(set) var viewport = CollaborationViewport()
     private(set) var selectedWork:UUID?,selectedLink:Link?
     private var pending:(UUID,Bool)?,previewPoint:CGPoint?,insertion:Graph.Edge?
+    private var rewiring:(Link,Bool)?
     private var dragKind = 0,dragWork:UUID?,dragMember:UUID?,dragSource:UUID?,start = CGPoint.zero,originalPan = CGPoint.zero,originalPosition = Graph.Point()
     private var movingPosition:Graph.Point?,moved = false
     private var hoverMember:UUID?,hoverLink:Link?,tracking:NSTrackingArea?,themeObserver:NSObjectProtocol?
@@ -120,16 +121,21 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         }
     }
     private var links:[Link] { graph.edges.map(Link.pass)+graph.works.compactMap { work in work.reworkTarget.map { .rework(work.id,$0) } } }
+    func connectionPoints(_ link:Link) -> [CGPoint] { points(link,in:graph) }
     func fit() {
         var content = graph.works.reduce(CGRect.null) { $0.union(Self.rect($1)) }
         for link in links { for point in points(link,in:graph) { content=content.union(.init(x:point.x,y:point.y,width:1,height:1)) } }
         viewport.fit(content,in:bounds.size,padding:64); needsDisplay=true
     }
     func zoom(_ factor:CGFloat,at point:CGPoint? = nil) { viewport.scale(factor,around:point ?? .init(x:bounds.midX,y:bounds.midY)); needsDisplay=true }
-    func select(_ id:UUID?) { selectedWork=id; selectedLink=nil; onSelectWork?(id); needsDisplay=true }
+    func select(_ id:UUID?) { selectedWork=id; selectedLink=nil; toolTip=nil; onSelectWork?(id); needsDisplay=true }
     private func change(_ body:@escaping (inout Graph)throws->Void) {
         if let apply { apply(body) }
         else { do { try editor.edit(body); onChanged?(); needsDisplay=true } catch { onError?(error) } }
+        reconcileSelection()
+    }
+    func reconcileSelection() {
+        if let selectedLink,!links.contains(selectedLink) { self.selectedLink=nil; toolTip=nil }
     }
     private func label(_ string:String,in rect:CGRect,size:CGFloat = 12,color:String = "text",bold:Bool = false,center:Bool = false) {
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail; paragraph.alignment = center ? .center : .left
@@ -152,6 +158,20 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         let graph = self.graph
         for link in links { draw(link,in:graph) }
         for work in graph.works { draw(work,in:graph) }
+        if let link=selectedLink {
+            let path=points(link,in:graph)
+            for point in [path.first,path.last].compactMap({ $0 }) {
+                let radius:CGFloat=5/viewport.zoom,circle=NSBezierPath(ovalIn:.init(x:point.x-radius,y:point.y-radius,width:2*radius,height:2*radius))
+                Theme.color("content").setFill(); circle.fill(); Theme.color(returnTone(link)).setStroke(); circle.lineWidth=1.5/viewport.zoom; circle.stroke()
+            }
+        }
+        if let (link,movingSource)=rewiring,let point=previewPoint {
+            let points=points(link,in:graph)
+            if let fixed=movingSource ? points.last : points.first {
+                let path=NSBezierPath(); path.move(to:fixed); path.line(to:point); path.lineWidth=2
+                Theme.color(returnTone(link)).setStroke(); path.stroke()
+            }
+        }
         if let (id,rework) = pending,let work = graph.work(id),let point = previewPoint {
             let path = NSBezierPath(); path.move(to:port(work,rework:rework)); path.line(to:point); path.lineWidth=2
             Theme.color(rework ? "amber" : "blue").setStroke(); path.stroke()
@@ -304,6 +324,14 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     override func mouseExited(with event:NSEvent) { hoverMember=nil; hoverLink=nil; needsDisplay=true }
     override func mouseDown(with event:NSEvent) {
         window?.makeFirstResponder(self); start=convert(event.locationInWindow,from:nil); let point=viewport.world(start); moved=false
+        if let link=selectedLink {
+            let points=points(link,in:graph)
+            for (endpoint,movingSource) in [(points.first,true),(points.last,false)] {
+                if let endpoint,hypot(endpoint.x-point.x,endpoint.y-point.y)<10/viewport.zoom {
+                    rewiring=(link,movingSource); dragKind=5; previewPoint=point; needsDisplay=true; return
+                }
+            }
+        }
         if let (source,rework) = pending,let target = graph.works.reversed().first(where:{ Self.rect($0).contains(point) }) {
             change { g in if rework { if let i=g.works.firstIndex(where:{ $0.id == source }) { g.works[i].reworkTarget=target.id } } else { try g.connect(.init(from:source,to:target.id)) } }; pending=nil; return
         }
@@ -322,12 +350,12 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             }
             else if CGRect(x:body(work).minX+14,y:body(work).minY+84,width:112,height:22).contains(point) { beginInline(work,kind:.concurrency); return }
             if Self.rect(work).contains(point) {
-                selectedWork=work.id; selectedLink=nil; needsDisplay=true
+                selectedWork=work.id; selectedLink=nil; toolTip=nil; needsDisplay=true
                 if event.clickCount == 2 { beginInline(work,kind:point.y < body(work).minY+42 ? .name : work.kind == .discussion ? .rounds : .concurrency); return }
                 dragKind=2; dragWork=work.id; originalPosition=work.position; return
             }
         }
-        if let link=hitLink(point) { selectedWork=nil; selectedLink=link; onSelectWork?(nil); needsDisplay=true; return }
+        if let link=hitLink(point) { selectedWork=nil; selectedLink=link; toolTip=L("选中连线后拖动端点改接；按 Esc 取消"); onSelectWork?(nil); needsDisplay=true; return }
         dragKind=1; originalPan=viewport.pan
     }
     override func mouseDragged(with event:NSEvent) {
@@ -360,7 +388,20 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             }
             pending=nil
         }
-        dragKind=0; dragWork=nil; dragMember=nil; dragSource=nil; movingPosition=nil; insertion=nil; needsDisplay=true
+        if dragKind == 5,moved,let (link,movingSource)=rewiring,let target=graph.works.reversed().first(where:{ Self.rect($0).contains(point) }) {
+            let old:Graph.Edge,isRework:Bool
+            switch link { case .pass(let edge):old=edge; isRework=false; case .rework(let from,let to):old = .init(from:from,to:to); isRework=true }
+            let replacement=Graph.Edge(from:movingSource ? target.id : old.from,to:movingSource ? old.to : target.id)
+            change { graph in
+                if isRework { try graph.reconnectRework(old,to:replacement) } else { try graph.reconnect(old,to:replacement) }
+            }
+            if isRework,editor.graph.work(replacement.from)?.reworkTarget == replacement.to { selectedLink = .rework(replacement.from,replacement.to) }
+            else if !isRework,editor.graph.edges.contains(replacement) { selectedLink = .pass(replacement) }
+        }
+        resetGesture(); needsDisplay=true
+    }
+    private func resetGesture() {
+        dragKind=0; dragWork=nil; dragMember=nil; dragSource=nil; movingPosition=nil; insertion=nil; rewiring=nil; previewPoint=nil; moved=false
     }
     override func scrollWheel(with event:NSEvent) { zoom(exp(-event.scrollingDeltaY*0.012),at:convert(event.locationInWindow,from:nil)) }
     override func magnify(with event:NSEvent) { zoom(1+event.magnification,at:convert(event.locationInWindow,from:nil)) }
@@ -377,11 +418,11 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         return super.performKeyEquivalent(with:event)
     }
     var onUndo:((Bool)->Void)?
-    @objc func undo(_ sender:Any?) { if let onUndo { onUndo(false) } else { editor.undo(); onChanged?(); needsDisplay=true } }
-    @objc func redo(_ sender:Any?) { if let onUndo { onUndo(true) } else { editor.redo(); onChanged?(); needsDisplay=true } }
+    @objc func undo(_ sender:Any?) { if let onUndo { onUndo(false) } else { editor.undo(); onChanged?(); needsDisplay=true }; reconcileSelection() }
+    @objc func redo(_ sender:Any?) { if let onUndo { onUndo(true) } else { editor.redo(); onChanged?(); needsDisplay=true }; reconcileSelection() }
     override func cancelOperation(_ sender:Any?) {
         if let inline { inline.removeFromSuperview(); self.inline=nil; inlineTarget=nil; window?.makeFirstResponder(self); return }
-        if pending != nil || dragKind != 0 { pending=nil; dragKind=0; dragWork=nil; movingPosition=nil; insertion=nil; needsDisplay=true; return }
+        if pending != nil || dragKind != 0 { pending=nil; resetGesture(); needsDisplay=true; return }
         select(nil)
     }
     func deleteSelection() {

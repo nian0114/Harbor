@@ -169,6 +169,54 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertTrue(editor.graph.works[0].assignments.isEmpty); XCTAssertNil(editor.graph.works[0].leaderID)
         canvas.undo(nil); XCTAssertEqual(editor.graph,graph)
     }
+    func testSelectedPassEndpointsReconnectAtZoomAndRollbackInvalidOrCancelledDrops() throws {
+        var graph=CollaborationGraph()
+        let a=CollaborationGraph.Work(name:"A"),b=CollaborationGraph.Work(name:"B",position:.init(x:700,y:0)),c=CollaborationGraph.Work(name:"C",position:.init(x:350,y:300))
+        graph.works=[a,b,c];let original=CollaborationGraph.Edge(from:a.id,to:b.id);graph.edges=[original]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1200,height:760),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false;host.contentView=canvas;host.makeKeyAndOrderFront(nil);defer { host.close() }
+        canvas.fit();canvas.zoom(0.7,at:.init(x:400,y:300))
+        func selectOriginal() throws {
+            let p=canvas.viewport.screen(.init(x:490,y:90));try mouse(canvas,.leftMouseDown,p);try mouse(canvas,.leftMouseUp,p)
+            XCTAssertEqual(canvas.selectedLink,.pass(original))
+        }
+        func drag(_ source:Bool,to work:CollaborationGraph.Work,cancel:Bool = false) throws {
+            let points=canvas.connectionPoints(.pass(original)),point=try XCTUnwrap(source ? points.first : points.last)
+            let start=canvas.viewport.screen(point),end=canvas.viewport.screen(.init(x:work.position.x+140,y:work.position.y+70))
+            try mouse(canvas,.leftMouseDown,start);try mouse(canvas,.leftMouseDragged,end)
+            XCTAssertEqual(editor.graph,graph,"Dragging previews without changing the durable graph")
+            if cancel { canvas.cancelOperation(nil) };try mouse(canvas,.leftMouseUp,end)
+        }
+        try selectOriginal();try drag(false,to:c)
+        XCTAssertEqual(editor.graph.edges,[.init(from:a.id,to:c.id)]);canvas.undo(nil);XCTAssertEqual(editor.graph,graph)
+        XCTAssertNil(canvas.selectedLink,"Undo must not leave handles for a connection that no longer exists")
+        try selectOriginal();try drag(true,to:c)
+        XCTAssertEqual(editor.graph.edges,[.init(from:c.id,to:b.id)]);canvas.undo(nil);XCTAssertEqual(editor.graph,graph)
+        var failures=0;canvas.onError={ _ in failures+=1 }
+        try selectOriginal();try drag(false,to:a);XCTAssertEqual(failures,1);XCTAssertEqual(editor.graph,graph)
+        try selectOriginal();try drag(false,to:c,cancel:true);XCTAssertEqual(editor.graph,graph)
+        XCTAssertFalse(editor.canUndo,"Invalid/cancelled reconnects do not add undo entries")
+    }
+    func testSelectedReworkEndpointsMoveSourceOrTargetAndUndoAsOneEdit() throws {
+        var graph=CollaborationGraph()
+        let a=CollaborationGraph.Work(name:"A"),c=CollaborationGraph.Work(name:"C",position:.init(x:350,y:300))
+        var b=CollaborationGraph.Work(name:"B",position:.init(x:700,y:0));b.reworkTarget=a.id;graph.works=[a,b,c]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1200,height:760),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false;host.contentView=canvas;host.makeKeyAndOrderFront(nil);defer { host.close() };canvas.fit();canvas.zoom(0.8)
+        let link=CollaborationCanvas.Link.rework(b.id,a.id)
+        for movingSource in [false,true] {
+            let points=canvas.connectionPoints(link),line=canvas.viewport.screen(.init(x:(points[1].x+points[2].x)/2,y:points[1].y))
+            try mouse(canvas,.leftMouseDown,line);try mouse(canvas,.leftMouseUp,line);XCTAssertEqual(canvas.selectedLink,link)
+            let start=canvas.viewport.screen(try XCTUnwrap(movingSource ? points.first : points.last)),target=movingSource ? c : b
+            let end=canvas.viewport.screen(.init(x:target.position.x+140,y:target.position.y+70))
+            try mouse(canvas,.leftMouseDown,start);try mouse(canvas,.leftMouseDragged,end);try mouse(canvas,.leftMouseUp,end)
+            XCTAssertEqual(editor.graph.work(movingSource ? c.id : b.id)?.reworkTarget,movingSource ? a.id : b.id)
+            if movingSource { XCTAssertNil(editor.graph.work(b.id)?.reworkTarget) }
+            canvas.undo(nil);XCTAssertEqual(editor.graph,graph)
+        }
+    }
     func testAllSixApplicationThemesRenderWithFixedInspectorHeaderAndCenteredFit() throws {
         let (_,design)=try design(); try scene(2,design)
         let old=Theme.appThemeID,mode=Theme.mode; defer { Theme.appThemeID=old; Theme.mode=mode; Theme.reapply() }

@@ -22,6 +22,23 @@ final class CollaborationGraphTests: XCTestCase {
         try graph.removeWork(graph.works[1].id)
         XCTAssertEqual(graph.downstream(a),[])
     }
+    func testEndpointReconnectionIsAtomicRejectsCyclesAndKeepsReworkConflicts() throws {
+        var original=try chain(); let a=original.works[0].id,b=original.works[1].id,c=original.works[2].id,d=original.works[3].id
+        original.works[3].reworkTarget=a; original.works[1].reworkTarget=c
+        let editor=try CollaborationEditor(original),edge=CollaborationGraph.Edge(from:a,to:b)
+        try editor.edit { try $0.reconnect(edge,to:.init(from:a,to:c)) }
+        XCTAssertEqual(editor.graph.downstream(a),[c,d]); editor.undo(); XCTAssertEqual(editor.graph,original)
+        for replacement in [CollaborationGraph.Edge(from:d,to:b),.init(from:b,to:b),.init(from:b,to:c)] {
+            XCTAssertThrowsError(try editor.edit { try $0.reconnect(edge,to:replacement) }); XCTAssertEqual(editor.graph,original)
+        }
+        try editor.edit { try $0.reconnectRework(.init(from:d,to:a),to:.init(from:d,to:d)) }
+        XCTAssertEqual(editor.graph.work(d)?.reworkTarget,d); editor.undo(); XCTAssertEqual(editor.graph,original)
+        XCTAssertThrowsError(try editor.edit { try $0.reconnectRework(.init(from:d,to:a),to:.init(from:b,to:a)) })
+        XCTAssertEqual(editor.graph,original,"Moving a source cannot silently replace another work's rework route")
+        try editor.edit { try $0.reconnectRework(.init(from:d,to:a),to:.init(from:a,to:c)) }
+        XCTAssertNil(editor.graph.work(d)?.reworkTarget); XCTAssertEqual(editor.graph.work(a)?.reworkTarget,c)
+        editor.undo(); XCTAssertEqual(editor.graph,original)
+    }
     func testConnectedInsertionAndUndoAreOneAtomicDesignOperation() throws {
         let original = try chain(),editor = try CollaborationEditor(original)
         let a = original.works[0].id,b = original.works[1].id,c = original.works[2].id,d = original.works[3].id

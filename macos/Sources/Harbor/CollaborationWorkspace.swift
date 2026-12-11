@@ -177,6 +177,7 @@ final class CollaborationWorkspace:NSObject {
     }
     @objc private func goalChanged() { let value=goal.stringValue; change { $0.goal=value } }
     private func refresh() {
+        canvas.reconcileSelection()
         goal.stringValue=editor.graph.goal; scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0
         for child in members.arrangedSubviews { members.removeArrangedSubview(child); child.removeFromSuperview() }
         for member in editor.graph.members {

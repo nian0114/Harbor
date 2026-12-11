@@ -384,7 +384,12 @@ preparing files does not type into a terminal, invoke a model, or claim readines
 The native editor and local durable CLI/socket exist, but are not yet a live
 collaboration runner. Safe PTY dispatch, remote board forwarding/startup, live
 connection/model tests and complete runtime navigation remain subsequent layers.
-Remaining canvas refinements include endpoint reconnection and fuller obstacle
-routing. Availability
+Selected native connections expose draggable source and destination handles.
+Dragging previews without graph mutation; dropping on a work commits one atomic
+`reconnect`/`reconnectRework` edit and Undo reverses it once. Invalid DAG cycles,
+self/duplicate pass edges and overwriting another source's rework route reject
+the whole edit. Rework self-targets remain valid. Esc/empty drops cancel; history
+and graph changes clear handles for removed links. Fuller obstacle routing
+remains subsequent canvas work. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.
