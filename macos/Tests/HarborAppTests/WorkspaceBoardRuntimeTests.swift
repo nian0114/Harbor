@@ -114,4 +114,21 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         try design.declareLocalProcess(fresh);XCTAssertEqual(design.localRuntime.attachments[id]?.processIdentity,fresh.observation.identity)
         leaf.session?.free_();leaf.session=nil;leaf.term?.session=nil;design.synchronizeLocalRuntime();XCTAssertNil(design.localRuntime.attachments[id])
     }
+    func testNativePausePreservesTheLivePTYFieldEditorAndIndependentCooldown() throws {
+        let (tab,design,id)=try design(),source=try design.launchLocalMember(id),session=try XCTUnwrap(source.ws.focusedLeaf?.session)
+        wait { design.localRuntime.attachments[id] != nil };app.win.selectTab(tab)
+        try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-member-"+id.uuidString } as? NSButton).performClick(nil);pump()
+        let name=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-member-name" } as? NSTextField)
+        name.selectText(nil);pump();let responder=app.win.firstResponder,identity=session.inputIdentity
+        let pause=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-member-pause" } as? NSButton)
+        pause.performClick(nil);pump();XCTAssertTrue(design.board.snapshot.availability[id]?.paused==true)
+        XCTAssertTrue(app.win.firstResponder === responder);XCTAssertTrue(name.currentEditor() === responder)
+        let now=Date();try design.board.rateLimit(member:id,event:.init(id:"fixture-native-429",at:now,source:.structured,retryAfter:120));design.synchronizeLocalRuntime()
+        let cooldown=design.board.snapshot.availability[id]?.cooldown
+        let availability=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-member-availability" } as? NSTextField)
+        XCTAssertTrue(availability.stringValue.contains(L("已手动暂停")));XCTAssertTrue(availability.stringValue.contains(L("明确恢复时间")))
+        XCTAssertEqual(pause.title,L("恢复成员"));pause.performClick(nil);pump()
+        XCTAssertFalse(design.board.snapshot.availability[id]?.paused ?? true);XCTAssertEqual(design.board.snapshot.availability[id]?.cooldown,cooldown)
+        XCTAssertEqual(session.inputIdentity,identity);XCTAssertTrue(session.alive);XCTAssertFalse(design.board.snapshot.availability[id]?.canReceive(at:now) ?? true)
+    }
 }

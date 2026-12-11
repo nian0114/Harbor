@@ -1,5 +1,23 @@
 import HarborKit
 
+extension CollaborationEngine.Phase {
+    var localizedTitle:String { switch self {
+    case .waiting:return L("等待调度");case .running:return L("已分配");case .blocked:return L("检查受阻")
+    case .adjudication:return L("待裁决");case .human:return L("等待人工判定");case .passed:return L("已通过")
+    } }
+}
+extension CollaborationEngine.HumanReason {
+    var localizedTitle:String { switch self {
+    case .missingMembers:return L("未配置执行成员");case .missingTarget:return L("未指定返工目标");case .missingJudges:return L("未配置按需裁决成员")
+    case .tie:return L("裁决票数相同");case .disagreement:return L("一致规则下仍存在分歧");case .roundLimit:return L("讨论轮数已达上限")
+    case .allFailed:return L("全部候选成员已达到失败上限");case .exhaustedParticipant:return L("检查或讨论成员已达到失败上限")
+    case .policy:return L("等待人工按规则判定");case .blocker:return L("存在需要人工处理的阻塞证据");case .changedConfiguration:return L("工作配置已变化")
+    } }
+}
+extension BoardWorkAction.Kind {
+    var localizedTitle:String { switch self { case .approve:return L("人工通过");case .repair:return L("人工退回");case .invite:return L("人工邀请") } }
+}
+
 extension CollaborationGraph.Scenario {
     var localizedTitle:String { switch self { case .discussion:return L("方案研讨"); case .parallel:return L("并行交付"); case .development:return L("完整研发流程"); case .custom:return L("自定义编排") } }
 }

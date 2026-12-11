@@ -58,11 +58,15 @@ public struct CollaborationBoardSnapshot: Codable, Equatable {
     public var schema = 1
     public var engine:CollaborationEngine,availability:[UUID:AgentAvailability] = [:],messages:[BoardMessage] = []
     public var automatic = false
+    public var ownerActions:[BoardWorkAction]?
     public init(engine:CollaborationEngine) { self.engine=engine }
     public func validate() throws {
         guard schema == 1,messages.count <= 5000,Set(messages.map(\.id)).count == messages.count,
               Set(engine.runs.keys) == Set(engine.graph.works.map(\.id)),availability.count <= 256 else { throw CollaborationError.invalidGraph }
         try engine.graph.validate()
+        let actions=ownerActions ?? []
+        guard actions.count<=2000,Set(actions.map(\.id)).count==actions.count else { throw CollaborationError.invalidGraph }
+        for action in actions { try action.validate() }
         let members = Set(engine.graph.members.map(\.id))
         guard Set(availability.keys).isSubset(of:members) else { throw CollaborationError.invalidGraph }
         for value in availability.values { try value.cooldown.validate() }
@@ -169,6 +173,7 @@ public final class CollaborationBoard {
             // Observation flags cannot accidentally erase a persisted cooldown
             // or manufacture a communication-contract acknowledgment.
             next.cooldown = snapshot.availability[member]?.cooldown ?? AgentCooldown()
+            next.paused = snapshot.availability[member]?.paused ?? false
             next.contractAcknowledged = credentials[member]?.processIdentity == observation.processIdentity && snapshot.availability[member]?.contractAcknowledged == true
             snapshot.availability[member] = next; snapshot.engine.reconcile(availability:snapshot.availability,at:now)
         }
@@ -182,6 +187,45 @@ public final class CollaborationBoard {
     }
     public func claim(at now:Date) throws -> [CollaborationEngine.Ticket] {
         lock.lock(); defer { lock.unlock() }; return try commit { try $0.engine.claim(availability:$0.availability,at:now) }
+    }
+    /// Native owner only; this is deliberately not a board RPC/Agent verb.
+    /// Reason and transition are written in the same atomic snapshot. A retry
+    /// of an already committed request ID returns its receipt without replay.
+    @discardableResult public func workAction(id:UUID=UUID(),kind:BoardWorkAction.Kind,work expected:CollaborationGraph.Work,
+                                             run expectedRun:CollaborationEngine.Run,target:UUID?=nil,reason:String,at now:Date) throws -> BoardWorkAction {
+        lock.lock();defer { lock.unlock() }
+        guard !closed,BoardWorkAction.validReason(reason),now.timeIntervalSince1970.isFinite else { throw CollaborationError.invalidMessage }
+        let reason=reason.trimmingCharacters(in:.whitespacesAndNewlines)
+        if let existing=state.ownerActions?.first(where:{ $0.id==id }) {
+            guard existing.kind==kind,existing.workID==expected.id,existing.round==expectedRun.round,
+                  existing.targetID==target,existing.reason==reason else { throw CollaborationError.invalidMessage }
+            return existing
+        }
+        guard state.engine.graph.work(expected.id)==expected,state.engine.runs[expected.id]==expectedRun,
+              expectedRun.phase != .passed,(state.ownerActions?.count ?? 0)<2000,
+              (kind == .repair) == (target != nil),target.map({ state.engine.graph.work($0) != nil }) ?? true else { throw CollaborationError.staleRound }
+        if kind == .invite {
+            guard expected.kind == .review,expected.assignments.contains(where:{ $0.duty == .onDemand }),!expectedRun.manualIntervention else { throw CollaborationError.invalidConfiguration }
+        }
+        return try commit { snapshot in
+            if kind == .invite { try snapshot.engine.invite(expected.id) }
+            else { try snapshot.engine.humanDecision(expected.id,pass:kind == .approve,reason:reason,target:target) }
+            guard let run=snapshot.engine.runs[expected.id] else { throw CollaborationError.invalidGraph }
+            let action=BoardWorkAction(id:id,kind:kind,workID:expected.id,workName:expected.name,round:expectedRun.round,reason:reason,createdAt:now,
+                                       targetID:target,targetName:target.flatMap { snapshot.engine.graph.work($0)?.name },
+                                       phaseBefore:expectedRun.phase,phaseAfter:run.phase,roundAfter:run.round)
+            snapshot.ownerActions=(snapshot.ownerActions ?? [])+[action];return action
+        }
+    }
+    /// Toggle only the manual gate. Connection, cooldown, contract and observed
+    /// input state remain independent; resume never types or claims a task.
+    public func setPaused(member expected:CollaborationGraph.Member,paused:Bool,at now:Date) throws {
+        lock.lock();defer { lock.unlock() }
+        guard now.timeIntervalSince1970.isFinite,state.engine.graph.members.first(where:{ $0.id==expected.id })==expected else { throw CollaborationError.staleRound }
+        try commit { snapshot in
+            var availability=snapshot.availability[expected.id] ?? AgentAvailability();availability.paused=paused
+            snapshot.availability[expected.id]=availability;snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+        }
     }
     public func updateGraph(_ graph:CollaborationGraph) throws {
         lock.lock(); defer { lock.unlock() }

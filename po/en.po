@@ -10184,3 +10184,219 @@ msgstr "Prepares a board contract for this process only. Official program identi
 #. macOS explicit local process identification
 msgid "进程或工具绑定已变化，请关闭后重新确认。"
 msgstr "The process or tool binding changed. Close this dialog and confirm again."
+
+#. macOS collaboration owner controls
+msgid "已分配"
+msgstr "Assigned"
+
+#. macOS collaboration owner controls
+msgid "检查受阻"
+msgstr "Review blocked"
+
+#. macOS collaboration owner controls
+msgid "等待调度"
+msgstr "Waiting for scheduling"
+
+#. macOS collaboration owner controls
+msgid "已通过"
+msgstr "Passed"
+
+#. macOS collaboration owner controls
+msgid "待裁决"
+msgstr "Awaiting adjudication"
+
+#. macOS collaboration owner controls
+msgid "等待人工判定"
+msgstr "Awaiting human decision"
+
+#. macOS collaboration owner controls
+msgid "未指定返工目标"
+msgstr "No rework target specified"
+
+#. macOS collaboration owner controls
+msgid "未配置执行成员"
+msgstr "No participants configured"
+
+#. macOS collaboration owner controls
+msgid "未配置按需裁决成员"
+msgstr "No on-demand advisers configured"
+
+#. macOS collaboration owner controls
+msgid "一致规则下仍存在分歧"
+msgstr "Disagreement remains under the unanimity rule"
+
+#. macOS collaboration owner controls
+msgid "裁决票数相同"
+msgstr "Adjudication votes are tied"
+
+#. macOS collaboration owner controls
+msgid "讨论轮数已达上限"
+msgstr "Discussion round limit reached"
+
+#. macOS collaboration owner controls
+msgid "全部候选成员已达到失败上限"
+msgstr "All eligible members reached the failure limit"
+
+#. macOS collaboration owner controls
+msgid "检查或讨论成员已达到失败上限"
+msgstr "A review or discussion member reached the failure limit"
+
+#. macOS collaboration owner controls
+msgid "存在需要人工处理的阻塞证据"
+msgstr "Blocking evidence requires human attention"
+
+#. macOS collaboration owner controls
+msgid "工作配置已变化"
+msgstr "Work configuration changed"
+
+#. macOS collaboration owner controls
+msgid "等待人工按规则判定"
+msgstr "The policy requires a human decision"
+
+#. macOS collaboration owner controls
+msgid "人工退回"
+msgstr "Human rework decision"
+
+#. macOS collaboration owner controls
+msgid "人工通过"
+msgstr "Human approval"
+
+#. macOS collaboration owner controls
+msgid "人工邀请"
+msgstr "Human invitation"
+
+#. macOS collaboration owner controls
+msgid "已手动暂停"
+msgstr "Manually paused"
+
+#. macOS collaboration owner controls
+msgid "等待权限确认"
+msgstr "Awaiting permission"
+
+#. macOS collaboration owner controls
+msgid "输入状态待验证"
+msgstr "Input readiness unverified"
+
+#. macOS collaboration owner controls
+msgid "工作中"
+msgstr "Working"
+
+#. macOS collaboration owner controls
+msgid "已确认空闲"
+msgstr "Confirmed idle"
+
+#. macOS collaboration owner controls
+msgid "最近 429：%@"
+msgstr "Last 429: %@"
+
+#. macOS collaboration owner controls
+msgid "冷却剩余 %lld 秒 · %@"
+msgstr "Cooldown: %lld seconds remaining · %@"
+
+#. macOS collaboration owner controls
+msgid "明确恢复时间"
+msgstr "Reported reset time"
+
+#. macOS collaboration owner controls
+msgid "预计恢复"
+msgstr "Estimated recovery"
+
+#. macOS collaboration owner controls
+msgid "冷却中：恢复时间超出显示范围"
+msgstr "Cooling down: reset time is outside the display range"
+
+#. macOS collaboration owner controls
+msgid "冷却已到期；仍需满足其他接收条件"
+msgstr "Cooldown expired; other readiness conditions still apply"
+
+#. macOS collaboration owner controls
+msgid "终端错误"
+msgstr "Terminal error"
+
+#. macOS collaboration owner controls
+msgid "结构化事件"
+msgstr "Structured event"
+
+#. macOS collaboration owner controls
+msgid "错误日志"
+msgstr "Error log"
+
+#. macOS collaboration owner controls
+msgid "限流依据：%@"
+msgstr "Rate-limit source: %@"
+
+#. macOS collaboration owner controls
+msgid "人工判定…"
+msgstr "Human Decision…"
+
+#. macOS collaboration owner controls
+msgid "人工操作记录…"
+msgstr "Owner Action History…"
+
+#. macOS collaboration owner controls
+msgid "邀请按需成员…"
+msgstr "Invite On-Demand Members…"
+
+#. macOS collaboration owner controls
+msgid "运行状态：%@ · 第 %d 轮"
+msgstr "Run status: %@ · Round %d"
+
+#. macOS collaboration owner controls
+msgid "已请求按需介入；等待可用成员参与"
+msgstr "On-demand intervention requested; waiting for available members"
+
+#. macOS collaboration owner controls
+msgid "邀请按需成员"
+msgstr "Invite On-Demand Members"
+
+#. macOS collaboration owner controls
+msgid "人工操作会更新工作状态并保留原因；不会代替成员提交结果或向终端输入。"
+msgstr "Owner actions update the work state and record a reason. They do not submit member results or send terminal input."
+
+#. macOS collaboration owner controls
+msgid "退回指定工作"
+msgstr "Return to a Selected Work"
+
+#. macOS collaboration owner controls
+msgid "通过当前工作"
+msgstr "Approve This Work"
+
+#. macOS collaboration owner controls
+msgid "退回工作"
+msgstr "Rework Target"
+
+#. macOS collaboration owner controls
+msgid "判定或邀请原因（必填）"
+msgstr "Decision or Invitation Reason (Required)"
+
+#. macOS collaboration owner controls
+msgid "工作或运行状态已变化，请关闭后重新判定。"
+msgstr "The work or run state changed. Close this dialog and make a new decision."
+
+#. macOS collaboration owner controls
+msgid "请填写原因，最多 4096 字节。"
+msgstr "Enter a reason, up to 4096 bytes."
+
+#. macOS collaboration owner controls
+msgid "操作未保存，请检查原因、目标与本地存储后重试。"
+msgstr "The action was not saved. Check the reason, target and local storage, then retry."
+
+#. macOS collaboration owner controls
+msgid "人工操作记录"
+msgstr "Owner Action History"
+
+#. macOS collaboration owner controls
+msgid "%@ · %@ · 第 %d 轮"
+msgstr "%@ · %@ · Round %d"
+
+#. macOS collaboration owner controls
+msgid "显示最近 %d 条人工操作（共 %d 条）"
+msgstr "Showing the latest %d owner actions (%d total)"
+
+#. macOS collaboration owner controls
+msgid "暂停成员"
+msgstr "Pause Member"
+
+#. macOS collaboration owner controls
+msgid "恢复成员"
+msgstr "Resume Member"
