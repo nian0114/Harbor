@@ -9181,3 +9181,15 @@ msgstr "Move to a separate window"
 
 msgid "收回原 Tab"
 msgstr "Return to original tab"
+
+msgid "已恢复 · 待连接"
+msgstr "Restored \u00b7 awaiting connection"
+
+msgid "重新打开关闭的标签页"
+msgstr "Reopen closed tab"
+
+msgid "没有最近关闭的标签页"
+msgstr "No recently closed tabs"
+
+msgid "无法恢复会话：关联主机已删除或配置已变更"
+msgstr "Unable to restore session: the linked host was removed or its configuration changed"

@@ -15,6 +15,7 @@ func selectAllInNativeEditor(_ window: NSWindow?) -> Bool {
 // ---------- AppDelegate + 菜单 ----------
 final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var win: MainWindow!
+    let closedSessions = ClosedSessionStack()
     private var sessionWindows: [MainWindow] = []
     private var performanceRun: PerformanceRun?
     var mainWindows: [MainWindow] { ([win].compactMap { $0 }) + sessionWindows }
@@ -308,6 +309,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let fm = NSMenu(title: L("文件"))
         fm.addItem(item(L("新建窗口"), #selector(newWindow), "n", id: "new-window"))
         fm.addItem(item(L("新建标签页"), #selector(newTab), "t", id: "new-local-tab"))
+        fm.addItem(item(L("重新打开关闭的标签页"), #selector(reopenTab), "t", [.command,.shift],id:"reopen-tab"))
         fm.addItem(item(L("串口终端"), #selector(newSerial), "", id: "new-serial"))
         fm.addItem(item(L("打开录制回放…"),#selector(openRecording),"",id:"open-recording"))
         fm.addItem(item("SSH Agent…", #selector(showSSHAgent), "", id: "ssh-agent"))
@@ -419,6 +421,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func toggleRecording() { if let leaf=recordingLeaf { TerminalRecordingActions.toggle(leaf,in:commandWindow) } }
     @objc private func openRecording() { TerminalRecordingActions.open(in:commandWindow) }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(reopenTab) { return commandWindow.closedSessionStack.count > 0 }
         if item.action == #selector(toggleRecording) {
             let leaf=recordingLeaf;item.title=leaf?.recordingOn == true ? L("停止录制") : L("开始录制…");item.state=leaf?.recordingOn == true ? .on : .off
             return leaf?.session?.alive == true
@@ -431,6 +434,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return !desktop.dead
     }
     @objc func newTab() { commandWindow.newTabPage() }
+    @objc func reopenTab() { commandWindow.reopenClosedTab() }
     @objc func newSerial() { commandWindow.showSerialForm() }
     @objc func showSSHAgent() { SSHAgentSettings.present(in:commandWindow) }
     @objc func newWindow() {

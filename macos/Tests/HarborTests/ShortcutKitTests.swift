@@ -2,6 +2,16 @@ import XCTest
 @testable import HarborKit
 
 final class ShortcutKitTests: XCTestCase {
+    func testReopenBindingKeepsExistingPersistedShortcutSlots() throws {
+        let rows = ShortcutTable.rows
+        let index = try XCTUnwrap(rows.firstIndex { $0.id == "reopen-tab" })
+        XCTAssertEqual(rows[index].key,"t")
+        XCTAssertEqual(rows[index].mods,SC_M_CMD|SC_M_SHIFT)
+        let changed = ShortcutTable.effective(["reopen-tab@22=cmd+opt+t","font-reset@20=cmd+9"])
+        XCTAssertEqual(changed[index].mods,SC_M_CMD|SC_M_OPT)
+        XCTAssertEqual(changed.first { $0.id == "font-reset" }?.key,"9")
+        XCTAssertEqual(changed.first { $0.id == "new-local" }?.key,"t")
+    }
     func testParse() {
         let p = ShortcutTable.parse("cmd+shift+k")!
         XCTAssertEqual(p.key, "k")

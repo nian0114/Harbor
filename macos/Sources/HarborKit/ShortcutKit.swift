@@ -45,6 +45,7 @@ public enum ShortcutTable {
         ShortcutRow("font-minus", "-",     SC_M_CMD, L("缩小字体")),
         ShortcutRow("font-reset", "0",     SC_M_CMD, L("实际大小")),
         ShortcutRow("tab-n",      "1",     SC_M_CMD, L("跳到标签页 N（1=保险库）")),
+        ShortcutRow("reopen-tab", "t", SC_M_CMD|SC_M_SHIFT, L("重新打开关闭的标签页")),
     ] }
 
     public static func editable(_ idx: Int) -> Bool {
@@ -120,7 +121,7 @@ public enum ShortcutTable {
     /// 默认表 + 覆盖 → 有效表。非法/脏覆盖忽略回落默认。
     // Keep persisted id@index keys stable when retiring visible rows. In
     // particular the two tab-next bindings must not exchange their overrides.
-    private static let storageIDs = ["palette","find","new-local","close-tab","close-pane","new-workspace","tab-next","tab-prev","tab-next","tab-prev","split-right","split-down","broadcast","focus-mode","pane-left","pane-right","pane-up","pane-down","font-plus","font-minus","font-reset","tab-n"]
+    private static let storageIDs = ["palette","find","new-local","close-tab","close-pane","new-workspace","tab-next","tab-prev","tab-next","tab-prev","split-right","split-down","broadcast","focus-mode","pane-left","pane-right","pane-up","pane-down","font-plus","font-minus","font-reset","tab-n","reopen-tab"]
     private static func storageIndex(_ index: Int) -> Int {
         let id = rows[index].id
         let ordinal = rows.prefix(index+1).filter { $0.id == id }.count-1

@@ -6,6 +6,8 @@ import HarborKit
 /// 一个本地终端会话：event_fd → DispatchSourceRead 主队列消费。
 final class Session {
     static let recordingChanged=Notification.Name("hb.session.recording")
+    static let directoryChanged = Notification.Name("hb.session.directory")
+    private(set) var currentDirectory: String?
     let inputIdentity = UUID()
     private(set) var sess: OpaquePointer!
     var vt: OpaquePointer? {
@@ -26,13 +28,17 @@ final class Session {
     private(set) var commandHints:[String]=[]
 
     init(shell: String? = nil, rows: Int32, cols: Int32,
-         scrollback: Int32, reuse: OpaquePointer? = nil) {
+         scrollback: Int32, reuse: OpaquePointer? = nil, directory: String? = nil) {
         var o = hb_pty_opts()
         let shellC = (shell ?? ProcessInfo.processInfo.environment["SHELL"]
                       ?? NSUserName()).withCString { strdup($0) }
         o.shell = UnsafePointer(shellC)
         o.command = nil
-        let cwd = NSHomeDirectory().withCString { strdup($0) }
+        var directoryFlag: ObjCBool = false
+        let requestedDirectory = directory ?? NSHomeDirectory()
+        let initialDirectory = FileManager.default.fileExists(atPath:requestedDirectory,isDirectory:&directoryFlag) && directoryFlag.boolValue ? requestedDirectory : NSHomeDirectory()
+        currentDirectory = initialDirectory
+        let cwd = initialDirectory.withCString { strdup($0) }
         o.cwd = UnsafePointer(cwd)
         o.rows = rows; o.cols = cols
         let variables = SSHAgentService.shared.terminalSocketPath.map { [strdup("SSH_AUTH_SOCK="+$0)] } ?? []
@@ -137,6 +143,13 @@ final class Session {
         var count = 0
         var ev = hb_sess_event()
         while sess == native, hb_session_next_event(native, &ev) {
+            if ev.type == HB_SESS_EV_CWD,let text = ev.text,
+               let url = URL(string:String(cString:text)),url.scheme == "file",
+               url.path.hasPrefix("/"),url.path.utf8.count <= 4096,
+               url.path.rangeOfCharacter(from:.controlCharacters) == nil,currentDirectory != url.path {
+                currentDirectory = url.path
+                NotificationCenter.default.post(name:Self.directoryChanged,object:self)
+            }
             if ev.type == HB_SESS_EV_EXIT { exited = true }
             if ev.type == HB_SESS_EV_RECORDING {
                 NotificationCenter.default.post(name:Self.recordingChanged,object:self,
