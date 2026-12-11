@@ -95,6 +95,7 @@ static char *vnc_get_password(rfbClient *client)
     hb__rd_stage(rd, HB_RD_STAGE_AUTHENTICATION, HB_TR("VNC 密码认证…"));
     if (rd->password)
         return strdup(rd->password); /* libvncclient 用后 free() */
+    if (rd->o.noninteractive) { be->cancelled=true; return NULL; }
     hb__rd_arm_prompt(rd);
     hb_rd_event ev = { .type = HB_RD_EV_PROMPT, .code = 0,
                        .text = (char *)HB_TR("服务器要求 VNC 密码") };

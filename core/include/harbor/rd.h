@@ -90,6 +90,7 @@ typedef struct {
     int desktop_scale_factor, device_scale_factor; /* RDP: 100..500 / 100,140,180; 0 = 100 */
     bool audio;                            /* RDP PCM playback; VNC unsupported */
     hb_rd_clipboard_policy clipboard;
+    bool noninteractive;                  /* no CERT/PROMPT waits; pinned RDP cert and saved credentials only */
 } hb_rd_opts;
 
 typedef struct hb_rd hb_rd;

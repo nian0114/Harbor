@@ -703,6 +703,15 @@ static void t_vnc_auth(void)
     CHECK(rd_wait(rd, &w, p_err, 8000));
     CHECK_EQ_INT(w.err_code, HB_RD_ERR_CANCELLED);
     hb_rd_free(rd);
+    /* Unattended mode never publishes an interactive challenge. */
+    hb_rd_opts unattended={.proto=HB_RD_VNC,.host="127.0.0.1",.port=fx.port,.noninteractive=true,.connect_timeout_s=3};
+    rd=hb_rd_new(&unattended);rdw_init(&w);CHECK(rd!=NULL);
+    CHECK(rd_wait(rd,&w,p_err,8000));CHECK_EQ_INT(w.n_prompt,0);CHECK_EQ_INT(w.n_cert,0);
+    hb_rd_free(rd);
+    unattended.password=VNC_PASS;
+    rd=hb_rd_new(&unattended);rdw_init(&w);CHECK(rd!=NULL);
+    CHECK(rd_wait(rd,&w,p_conn,8000));CHECK_EQ_INT(w.n_prompt,0);CHECK_EQ_INT(w.n_cert,0);
+    hb_rd_free(rd);
     fx_stop(&fx);
 }
 

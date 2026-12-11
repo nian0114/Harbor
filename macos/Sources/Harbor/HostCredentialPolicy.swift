@@ -5,6 +5,21 @@ import CHarbor
 /// UI policy is separate from legacy automatic/Agent authentication. Missing
 /// usernames stay missing in the Vault and must be collected before networking.
 enum HostCredentialPolicy {
+    static func canRestoreDesktopWithoutInteraction(hostID:String) -> Bool {
+        guard let host=Vault.shared.get(hostID) else { return false }; defer { hb_obj_free(host) }
+        let proto=hb_obj_get_str(host,"proto").str
+        guard !hb_obj_tombstone(host),["rdp","vnc"].contains(proto),hb_obj_get_str(host,"auth").str != "ask",
+              Vault.shared.hostPassword(hostID)?.isEmpty == false else { return false }
+        if proto == "rdp" {
+            let pin=hb_obj_get_str(host,"rdp_cert_fp").str
+            guard validUsername(hb_obj_get_str(host,"user").str),pin.hasPrefix("SHA256:"),pin.utf8.count == 50,
+                  Data(base64Encoded:String(pin.dropFirst(7))+"=")?.count == 32 else { return false }
+        }
+        if hb_obj_get_str(host,"tunnel").str == "ssh" {
+            guard canRestoreWithoutInteraction(hostID:hb_obj_get_str(host,"via").str) else { return false }
+        }
+        return true
+    }
     static func needsOnboarding(_ host:HostRec) -> Bool {
         guard host.proto == "ssh" else { return false }
         if host.user.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || host.auth == "ask" { return true }

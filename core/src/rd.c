@@ -43,6 +43,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     rd->o.color_depth = o->color_depth;
     rd->o.audio = o->audio;
     rd->o.clipboard = o->clipboard;
+    rd->o.noninteractive = o->noninteractive;
     atomic_init(&rd->view_only,o->view_only);
     atomic_init(&rd->clipboard_policy,o->clipboard);
     atomic_init(&rd->audio_enabled,o->audio);
