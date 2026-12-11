@@ -23,6 +23,13 @@ final class RemoteAppCanvasView: RdCanvasView {
     }
     required init?(coder: NSCoder) { nil }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        // NOACTIVATE menus/tooltips remain non-key while their owner is key.
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect:bounds,options:[.mouseMoved,.mouseEnteredAndExited,.activeInActiveApp,.inVisibleRect],owner:self,userInfo:nil))
+    }
+
     override func drawRect() -> (x: Double, y: Double, w: Double, h: Double) {
         (0,0,Double(bounds.width),Double(bounds.height))
     }

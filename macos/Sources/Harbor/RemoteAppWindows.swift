@@ -8,7 +8,8 @@ final class RemoteAppWindow: NSWindow, NSWindowDelegate {
     var onCloseRequest: (() -> Void)?
     var onSystemRequest: ((RemoteAppWindows.Control) -> Void)?
     var remoteMaximized = false
-    override var canBecomeKey: Bool { true }
+    var remoteFocusable = true
+    override var canBecomeKey: Bool { remoteFocusable }
     override var canBecomeMain: Bool { false }
     init(frame: CGRect) {
         super.init(contentRect:frame,styleMask:.borderless,backing:.buffered,defer:false)
@@ -42,12 +43,15 @@ final class RemoteAppWindows {
         var lastInteraction: UInt64 = 0
         var localPreview: CGRect?
         var expectedNativeFrame: CGRect?
+        var expectedRemoteFrame: CGRect?
     }
     let source: RemoteAppFramebuffer
     private(set) var entries: [UInt32: Entry] = [:]
     private var highestGeneration: UInt64 = 0
     private(set) var active: UInt32 = 0
     private(set) var order: [UInt32] = []
+    private(set) var relations = RemoteAppWindowRelations()
+    private var pendingFocus: (UInt32,UInt64)?
     private let origin: CGPoint
     private let pixelsPerPoint: CGFloat
     private let present: Bool
@@ -65,7 +69,7 @@ final class RemoteAppWindows {
     var onFilesDrop: (([URL]) -> Bool)?
     var onChange: (() -> Void)?
     var passthrough = false { didSet { entries.values.forEach { $0.canvas.passthrough = passthrough } } }
-    var keyWindow: NSWindow? { entries.values.first { $0.window.isKeyWindow }?.window }
+    var keyWindow: NSWindow? { entries.first { relations.focusable.contains($0.key) && $0.value.window.isKeyWindow }?.value.window }
 
     init?(session: RdSession, origin: CGPoint, pixelsPerPoint: CGFloat, present: Bool = true) {
         guard let source = RemoteAppFramebuffer(session:session), pixelsPerPoint.isFinite, pixelsPerPoint >= 1, pixelsPerPoint <= 5 else { return nil }
@@ -103,7 +107,7 @@ final class RemoteAppWindows {
                       desktop.order.count <= 256, Set(desktop.order).count == desktop.order.count else { return }
                 active = desktop.active; order = desktop.order
                 if let localMove, active != 0, active != localMove.id { cancelLocalMove() }
-                synchronizeOrder(); onChange?()
+                reconcileFamilies(); onChange?()
             case Int32(HB_RD_RAIL_LOCAL_MOVE.rawValue): receiveLocalMove(event)
             case Int32(HB_RD_RAIL_CLEARED.rawValue): clear()
             case Int32(HB_RD_RAIL_UNAVAILABLE.rawValue): invalidate()
@@ -118,7 +122,7 @@ final class RemoteAppWindows {
         if let entry = entries[state.id], generation < entry.generation { return }
         if let entry = entries[state.id], entry.generation != generation {
             guard generation > highestGeneration else { return }
-            remove(state.id)
+            remove(state.id,refresh:false)
         }
         // A deleted instance cannot be recreated by a delayed snapshot.
         if entries[state.id] == nil, generation <= highestGeneration { return }
@@ -140,11 +144,13 @@ final class RemoteAppWindows {
             }
             window.onActivate = { [weak self] active in
                 guard let owner = current(self), !owner.applyingPeer, !owner.viewOnly else { return }
+                guard !active || owner.relations.focusable.contains(id) else { owner.focus(id,generation:generation); return }
                 if !active, owner.localMove?.id == id { owner.localMove?.finish(cancel:true) }
                 _ = owner.onControl?(id,generation,.activate(active))
             }
             window.onCloseRequest = { [weak self] in
                 guard let owner = current(self), !owner.viewOnly else { return }
+                guard owner.relations.enabled.contains(id) else { owner.focus(id,generation:generation); return }
                 if owner.localMove?.id == id { owner.localMove?.finish(cancel:true) }
                 _ = owner.onControl?(id,generation,.close)
             }
@@ -156,25 +162,35 @@ final class RemoteAppWindows {
                 guard let owner = current(self), !owner.applyingPeer, !owner.viewOnly, owner.localMove?.id != id,
                       let entry = owner.entries[id], entry.state.isShown else { return }
                 guard window.frame != entry.expectedNativeFrame else { return }
+                guard owner.relations.enabled.contains(id) else { owner.setRemoteFrame(entry.state.frame,for:id); return }
                 let frame = owner.remoteFrame(window.frame)
                 guard frame != entry.localPreview else { return }
                 guard frame != entry.state.frame else { return }
                 if entry.state.minmax?.permitsResize(from:entry.state.frame.size,to:frame.size) == false || owner.onControl?(id,generation,.move(frame)) != true {
-                    owner.applyingPeer = true; window.setFrame(owner.nativeFrame(entry.state.frame),display:false)
-                    owner.entries[id]?.expectedNativeFrame = window.frame; owner.applyingPeer = false
-                }
+                    owner.setRemoteFrame(entry.state.frame,for:id)
+                } else { owner.restoreOwnedGeometry(of:id) }
             }
             canvas.onInput = { [weak self] input in
                 guard let owner = current(self), !owner.viewOnly else { return }
+                if !owner.relations.enabled.contains(id) {
+                    switch input {
+                    case .key(_,_,false), .releaseAll: owner.onInput?(input)
+                    case .pointer(_,_,let mask) where mask != 0: owner.focus(id,generation:generation)
+                    case .key(_,_,true): owner.focus(id,generation:generation)
+                    default: break
+                    }
+                    return
+                }
+                if case .key(_,_,true) = input, !owner.relations.focusable.contains(id) { return }
                 if owner.localMove?.id == id {
                     if case .key(_,_,false) = input { owner.onInput?(input) }
                     return
                 }
                 owner.onInput?(input)
             }
-            canvas.onMove = { [weak self] _ in if let owner = current(self) { owner.onMove?() } }
-            canvas.onFilesHover = { [weak self] in guard let owner = current(self), !owner.viewOnly else { return false }; return owner.onFilesHover?() ?? false }
-            canvas.onFilesDrop = { [weak self] urls in guard let owner = current(self), !owner.viewOnly else { return false }; return owner.onFilesDrop?(urls) ?? false }
+            canvas.onMove = { [weak self] _ in if let owner = current(self), owner.relations.enabled.contains(id) { owner.onMove?() } }
+            canvas.onFilesHover = { [weak self] in guard let owner = current(self), !owner.viewOnly, owner.relations.enabled.contains(id) else { return false }; return owner.onFilesHover?() ?? false }
+            canvas.onFilesDrop = { [weak self] urls in guard let owner = current(self), !owner.viewOnly, owner.relations.enabled.contains(id) else { return false }; return owner.onFilesDrop?(urls) ?? false }
         }
         guard let entry = entries[state.id] else { return }
         entry.window.title = state.title
@@ -187,69 +203,122 @@ final class RemoteAppWindows {
         entry.window.maxSize = CGSize(width:maximum.width/pixelsPerPoint,height:maximum.height/pixelsPerPoint)
         entry.window.minSize = CGSize(width:minimum.width/pixelsPerPoint,height:minimum.height/pixelsPerPoint)
         entry.canvas.setAccessibilityLabel(state.title)
-        if let tracker = localMove, tracker.id == state.id {
-            if state.isShown { tracker.updateLimits(state.minmax) } else { cancelLocalMove() }
-        }
-        if state.isShown {
-            if localMove?.id != state.id {
-                entry.window.setFrame(nativeFrame(state.frame),display:false); entries[state.id]?.expectedNativeFrame = entry.window.frame
-            }
-            if present, !entry.window.isVisible { entry.window.orderFront(nil) }
-        } else { entry.canvas.releasePressedInput(); entry.window.orderOut(nil) }
-        synchronizeOrder(); onChange?()
+        reconcileFamilies()
+        if let tracker = localMove, tracker.id == state.id { tracker.updateLimits(state.minmax) }
+        if state.isShown, localMove?.id != state.id { setRemoteFrame(state.frame,for:state.id) }
+        onChange?()
     }
-    private func synchronizeOrder() {
+    private func reconcileFamilies() {
+        let old = relations, focused = entries.first { $0.value.window.isKeyWindow }?.key
+        let previous = applyingPeer; applyingPeer = true; defer { applyingPeer = previous }
+        relations = .init(nodes:entries.mapValues { .init(state:$0.state,generation:$0.generation) },order:order,active:active)
+        if let localMove, !relations.enabled.contains(localMove.id) { cancelLocalMove() }
+        for (id,entry) in entries {
+            if old.enabled.contains(id), !relations.enabled.contains(id) { entry.canvas.releasePressedInput() }
+            entry.window.remoteFocusable = relations.focusable.contains(id)
+            let parent = relations.parents[id].flatMap { entries[$0]?.window }
+            if entry.window.parent !== parent { entry.window.parent?.removeChildWindow(entry.window) }
+        }
+        for id in relations.ownerFirst {
+            guard let parentID = relations.parents[id], let parent = entries[parentID], let child = entries[id] else { continue }
+            if child.window.parent !== parent.window { parent.window.addChildWindow(child.window,ordered:.above) }
+            let rect = localMove?.id == id ? localMove!.model.frame : child.localPreview ?? child.state.frame
+            setFrameOnly(rect,for:id)
+        }
+        for id in relations.ownerFirst {
+            guard let entry = entries[id] else { continue }
+            if relations.visible.contains(id) {
+                if present, !entry.window.isVisible { entry.window.orderFront(nil) }
+            } else { entry.window.orderOut(nil) }
+            if entry.window.isKeyWindow, !relations.focusable.contains(id) { entry.window.resignKey() }
+        }
+        synchronizeOrder(hadFocus:focused != nil,fallback:focused)
+        if let request = pendingFocus {
+            if entries[request.0]?.generation != request.1 { pendingFocus = nil }
+            else if relations.focusTarget(for:request.0) != nil {
+                pendingFocus = nil; applyingPeer = false
+                focus(request.0,generation:request.1); applyingPeer = true
+            }
+        }
+    }
+    private func setFrameOnly(_ rect: CGRect, for id: UInt32) {
+        guard let entry = entries[id] else { return }
+        let target = entry.state.isShown ? rect : entry.expectedRemoteFrame ?? rect
+        if entry.expectedRemoteFrame == target, entry.expectedNativeFrame == entry.window.frame { return }
+        entry.window.setFrame(nativeFrame(target),display:false)
+        entries[id]?.expectedNativeFrame = entry.window.frame; entries[id]?.expectedRemoteFrame = target
+    }
+    private func setRemoteFrame(_ rect: CGRect, for id: UInt32) {
+        let previous = applyingPeer; applyingPeer = true; defer { applyingPeer = previous }
+        setFrameOnly(rect,for:id); restoreOwnedGeometry(of:id)
+    }
+    private func restoreOwnedGeometry(of id: UInt32) {
+        let previous = applyingPeer; applyingPeer = true; defer { applyingPeer = previous }
+        for childID in relations.descendants(of:id) {
+            guard let entry = entries[childID] else { continue }
+            let rect = localMove?.id == childID ? localMove!.model.frame : entry.localPreview ?? entry.state.frame
+            setFrameOnly(rect,for:childID)
+        }
+    }
+    private func synchronizeOrder(hadFocus: Bool, fallback: UInt32?) {
         guard present else { return }
-        let hadFocus = keyWindow != nil
         let previous = applyingPeer; applyingPeer = true; defer { applyingPeer = previous }
         // Only relate sibling remote windows; never change unrelated app levels.
         var below: NSWindow?
-        for id in order.reversed() {
-            guard let entry = entries[id], entry.state.isShown, entry.window.isVisible else { continue }
+        for id in relations.frontToBack.reversed() {
+            guard let entry = entries[id], entry.window.isVisible else { continue }
             if let below { entry.window.order(.above,relativeTo:below.windowNumber) }
             below = entry.window
         }
-        if hadFocus, let entry = entries[active], entry.state.isShown { entry.window.makeKey() }
-    }
-    func focus(_ id: UInt32, generation: UInt64) {
-        guard !invalidated, let entry = entries[id], entry.generation == generation else { return }
-        if [2,6,7,11].contains(entry.state.show) {
-            requestMode(id,generation:generation,control:.restore)
-            return
+        if hadFocus, let target = relations.focusTarget(for:active) ?? fallback.flatMap({ relations.focusTarget(for:$0) }), let entry = entries[target] {
+            entry.window.makeKey(); entry.window.makeFirstResponder(entry.canvas)
         }
-        guard entry.state.isShown else { return }
-        if present { entry.window.makeKeyAndOrderFront(nil); entry.window.makeFirstResponder(entry.canvas) }
     }
-    func requestMode(_ id: UInt32, generation: UInt64, control: Control) {
-        guard !invalidated, !viewOnly, let entry = entries[id], entry.generation == generation else { return }
+    @discardableResult func focus(_ id: UInt32, generation: UInt64) -> UInt32? {
+        guard !invalidated, let entry = entries[id], entry.generation == generation else { return nil }
+        if [2,6,7,11].contains(entry.state.show) {
+            if requestMode(id,generation:generation,control:.restore) { pendingFocus = (id,generation) }
+            return nil
+        }
+        guard let target = relations.focusTarget(for:id), let focused = entries[target] else { return nil }
+        if present { focused.window.makeKeyAndOrderFront(nil); focused.window.makeFirstResponder(focused.canvas) }
+        return target
+    }
+    @discardableResult func requestMode(_ id: UInt32, generation: UInt64, control: Control) -> Bool {
+        guard !invalidated, !viewOnly, let entry = entries[id], entry.generation == generation, entry.state.isEnabled else { return false }
         switch control {
-        case .minimize: guard entry.state.isShown, entry.state.style & 0x00020000 != 0 else { return }
-        case .maximize: guard entry.state.isShown, entry.state.show != 3, entry.state.style & 0x00010000 != 0 else { return }
-        case .restore: guard [2,3,6,7,11].contains(entry.state.show) else { return }
-        default: return
+        case .minimize: guard relations.enabled.contains(id), entry.state.style & 0x00020000 != 0 else { return false }
+        case .maximize: guard relations.enabled.contains(id), entry.state.show != 3, entry.state.style & 0x00010000 != 0 else { return false }
+        case .restore: guard relations.ownerAvailable.contains(id), [2,3,6,7,11].contains(entry.state.show) else { return false }
+        default: return false
         }
         if localMove?.id == id { localMove?.finish(cancel:true) }
-        _ = onControl?(id,generation,control)
+        return onControl?(id,generation,control) ?? false
     }
     func modeMenuEntries(_ id: UInt32, generation: UInt64) -> [VMenuEntry] {
         guard !invalidated, let entry = entries[id], entry.generation == generation else { return [] }
-        return [VMenuEntry(L("最小化"),enabled:!viewOnly && entry.state.isShown && entry.state.style & 0x00020000 != 0) { [weak self] in self?.requestMode(id,generation:generation,control:.minimize) },
-                VMenuEntry(L("最大化"),enabled:!viewOnly && entry.state.isShown && entry.state.style & 0x00010000 != 0 && entry.state.show != 3) { [weak self] in self?.requestMode(id,generation:generation,control:.maximize) },
-                VMenuEntry(L("还原"),enabled:!viewOnly && [2,3,6,7,11].contains(entry.state.show)) { [weak self] in self?.requestMode(id,generation:generation,control:.restore) }]
+        return [VMenuEntry(L("最小化"),enabled:!viewOnly && relations.enabled.contains(id) && entry.state.style & 0x00020000 != 0) { [weak self] in self?.requestMode(id,generation:generation,control:.minimize) },
+                VMenuEntry(L("最大化"),enabled:!viewOnly && relations.enabled.contains(id) && entry.state.style & 0x00010000 != 0 && entry.state.show != 3) { [weak self] in self?.requestMode(id,generation:generation,control:.maximize) },
+                VMenuEntry(L("还原"),enabled:!viewOnly && entry.state.isEnabled && relations.ownerAvailable.contains(id) && [2,3,6,7,11].contains(entry.state.show)) { [weak self] in self?.requestMode(id,generation:generation,control:.restore) }]
     }
-    private func remove(_ id: UInt32) {
+    private func remove(_ id: UInt32, refresh: Bool = true) {
         guard let entry = entries[id] else { return }
+        let previous = applyingPeer; applyingPeer = true; defer { applyingPeer = previous }
         if localMove?.id == id { cancelLocalMove() }
         entry.canvas.releasePressedInput()
+        entry.window.parent?.removeChildWindow(entry.window)
+        for child in entry.window.childWindows ?? [] where entries.values.contains(where:{ $0.window === child }) { entry.window.removeChildWindow(child) }
         entries.removeValue(forKey:id)
         entry.window.onActivate = nil; entry.window.onGeometry = nil; entry.window.onCloseRequest = nil
         entry.window.onSystemRequest = nil
         entry.canvas.onInput = nil; entry.canvas.onMove = nil; entry.canvas.onFilesHover = nil; entry.canvas.onFilesDrop = nil
         entry.window.delegate = nil; entry.window.close()
+        if pendingFocus?.0 == id { pendingFocus = nil }
+        if refresh { reconcileFamilies() }
     }
     private func clear() {
-        for id in Array(entries.keys) { remove(id) }
-        active = 0; order = []; onChange?()
+        for id in Array(entries.keys) { remove(id,refresh:false) }
+        active = 0; order = []; pendingFocus = nil; relations = .init(); onChange?()
     }
     func invalidate() {
         guard !invalidated else { return }
@@ -265,14 +334,13 @@ final class RemoteAppWindows {
             if localMove?.id == id, localMove?.interaction == event.total { cancelLocalMove() }
             else if entry.lastInteraction == event.total, entry.localPreview != nil {
                 entry.localPreview = nil; entries[id] = entry
-                let previous = applyingPeer; applyingPeer = true
-                entry.window.setFrame(nativeFrame(entry.state.frame),display:false); entries[id]?.expectedNativeFrame = entry.window.frame; applyingPeer = previous
+                setRemoteFrame(entry.state.frame,for:id)
             }
             return
         }
         guard event.total > entry.lastInteraction else { return }
         entry.lastInteraction = event.total; entry.localPreview = nil; entries[id] = entry
-        guard !viewOnly else { return }
+        guard !viewOnly, relations.enabled.contains(id) else { return }
         cancelLocalMove()
         guard let tracker = RemoteAppMoveTracker(id:id,generation:entry.generation,interaction:event.total,window:entry.window,
             state:entry.state,order:command,remotePoint:{ [origin,pixelsPerPoint] point in
@@ -280,20 +348,17 @@ final class RemoteAppWindows {
             }) else { return }
         tracker.onPreview = { [weak self] tracker,frame in
             guard let self, self.localMove === tracker, let entry = self.entries[tracker.id], entry.generation == tracker.generation else { return }
-            let previous = self.applyingPeer; self.applyingPeer = true
-            entry.window.setFrame(self.nativeFrame(frame),display:false); self.entries[tracker.id]?.expectedNativeFrame = entry.window.frame; self.applyingPeer = previous
+            self.setRemoteFrame(frame,for:tracker.id)
         }
         tracker.onFinish = { [weak self] tracker,frame,pointer in
             guard let self, self.localMove === tracker, let entry = self.entries[tracker.id], entry.generation == tracker.generation else { return }
             self.localMove = nil
-            let previous = self.applyingPeer; self.applyingPeer = true
-            entry.window.setFrame(self.nativeFrame(frame),display:false); self.entries[tracker.id]?.expectedNativeFrame = entry.window.frame; self.applyingPeer = previous
+            self.setRemoteFrame(frame,for:tracker.id)
             entry.canvas.releasePressedInput(releasePointer:false)
-            if !self.viewOnly, self.onMoveFinish?(tracker.id,tracker.generation,tracker.interaction,frame,pointer) == true {
+            if !self.viewOnly, self.relations.enabled.contains(tracker.id), self.onMoveFinish?(tracker.id,tracker.generation,tracker.interaction,frame,pointer) == true {
                 self.entries[tracker.id]?.localPreview = frame; return
             }
-            self.applyingPeer = true
-            entry.window.setFrame(self.nativeFrame(entry.state.frame),display:false); self.entries[tracker.id]?.expectedNativeFrame = entry.window.frame; self.applyingPeer = previous
+            self.setRemoteFrame(entry.state.frame,for:tracker.id)
         }
         localMove = tracker; tracker.start(observe:present)
     }
@@ -303,8 +368,7 @@ final class RemoteAppWindows {
         guard let tracker = localMove else { return }; localMove = nil; tracker.discard()
         guard let entry = entries[tracker.id], entry.generation == tracker.generation else { return }
         entry.canvas.releasePressedInput(releasePointer:false)
-        let previous = applyingPeer; applyingPeer = true
-        entry.window.setFrame(nativeFrame(entry.state.frame),display:false); entries[tracker.id]?.expectedNativeFrame = entry.window.frame; applyingPeer = previous
+        setRemoteFrame(entry.state.frame,for:tracker.id)
     }
     deinit { invalidate() }
 }
