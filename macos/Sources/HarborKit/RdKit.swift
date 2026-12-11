@@ -29,12 +29,12 @@ public enum RdKit {
     ///（macOS 画布尺寸 = max(fb, 可视区)，linux 里由 CenterBox 居中）。
     public static func drawRect(availW: Double, availH: Double,
                                 fbW: Int, fbH: Int,
-                                orig: Bool) -> (x: Double, y: Double,
+                                orig: Bool,backingScale:Double = 1) -> (x: Double, y: Double,
                                                 w: Double, h: Double) {
         if orig || fbW <= 0 || fbH <= 0 {
-            return (max(0, (availW - Double(fbW)) / 2),
-                    max(0, (availH - Double(fbH)) / 2),
-                    Double(fbW), Double(fbH))
+            let scale = backingScale.isFinite ? min(5,max(1,backingScale)) : 1
+            let width = Double(fbW)/scale,height = Double(fbH)/scale
+            return (max(0,(availW-width)/2),max(0,(availH-height)/2),width,height)
         }
         let sx = availW / Double(fbW), sy = availH / Double(fbH)
         var s = sx < sy ? sx : sy

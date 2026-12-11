@@ -417,10 +417,21 @@ void hb_rd_clipboard(hb_rd *rd, const char *utf8)
 
 void hb_rd_request_size(hb_rd *rd, int w, int h)
 {
-    if (w < 200 || h < 200 || w > 5120 || h > 2880)
-        return;
-    rd_in in = { .t = RD_IN_SIZE, .w = w, .h = h };
-    in_enqueue(rd, &in);
+    if (!rd) return;
+    int desktop=rd->o.desktop_scale_factor,device=rd->o.device_scale_factor;
+    if (desktop<100 || desktop>500) desktop=100;
+    if (device!=100 && device!=140 && device!=180) device=100;
+    if (rd->o.proto==HB_RD_VNC) desktop=device=100;
+    hb_rd_request_scaled_size(rd,w,h,desktop,device);
+}
+
+void hb_rd_request_scaled_size(hb_rd *rd,int w,int h,int desktop,int device)
+{
+    if (!rd || w<200 || h<200 || w>5120 || h>2880 || desktop<100 || desktop>500 ||
+        (device!=100 && device!=140 && device!=180) ||
+        (rd->o.proto==HB_RD_VNC && (desktop!=100 || device!=100))) return;
+    rd_in in = { .t=RD_IN_SIZE,.w=w,.h=h,.desktop_scale=desktop,.device_scale=device };
+    in_enqueue(rd,&in);
 }
 
 void hb_rd_set_quality(hb_rd *rd, hb_rd_quality q)

@@ -87,6 +87,7 @@ typedef struct {
     const char *freerdp_config_dir;        /* RDP：FreeRDP_ConfigPath（私有 0700 目录）；NULL = 默认 */
     int connect_timeout_s;                 /* 0 → 15 */
     int color_depth;                       /* 0 legacy quality; explicit 8/16/24/32 */
+    int desktop_scale_factor, device_scale_factor; /* RDP: 100..500 / 100,140,180; 0 = 100 */
     bool audio;                            /* RDP PCM playback; VNC unsupported */
     hb_rd_clipboard_policy clipboard;
 } hb_rd_opts;
@@ -124,6 +125,9 @@ void hb_rd_set_view_only(hb_rd *rd, bool view_only);
 /* RDP Display Control / VNC ExtendedDesktopSize；服务器未支持时保持实际帧缓冲。
  * 尺寸须为200–5120 × 200–2880；仅发送请求，RESIZE事件才代表服务端已调整。 */
 void hb_rd_request_size(hb_rd *rd, int w, int h);
+/* RDP physical pixel dimensions plus desktop/device scale percentages.
+ * Invalid factors are rejected; VNC accepts only 100/100 and emits no DPI hint. */
+void hb_rd_request_scaled_size(hb_rd *rd,int w,int h,int desktop_scale,int device_scale);
 /* VNC 即时重新协商编码/画质；RDP 存下、下次连接生效。 */
 void hb_rd_set_quality(hb_rd *rd, hb_rd_quality q);
 /* Direction revocation also gates queued data and late server requests. */

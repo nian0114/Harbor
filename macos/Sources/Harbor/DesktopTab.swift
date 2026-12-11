@@ -32,6 +32,7 @@ final class RdCanvasView: ScopedToolTipView {
     private(set) var frameCopies: UInt64 = 0
     private(set) var copiedBytes: UInt64 = 0
     var orig = false { didSet { needsDisplay = true } }
+    var framebufferScale:Double = 1 { didSet { if oldValue != framebufferScale { needsDisplay = true } } }
     var frameCornerRadius: CGFloat = 8 { didSet { if frameCornerRadius != oldValue { needsDisplay = true } } }
     /// 远端光标（CURSOR 事件生成）
     var remoteCursor: NSCursor? {
@@ -42,6 +43,7 @@ final class RdCanvasView: ScopedToolTipView {
     /// 光标进入/位置更新（剪贴板补偿 + scroll 用）
     var onMove: ((NSPoint) -> Void)?
     var onPresentationChange: (() -> Void)?
+    var onBackingScaleChange:(()->Void)?
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
     var onEscape: (() -> Bool)?
     var onFilesHover: (() -> Bool)?
@@ -109,14 +111,14 @@ final class RdCanvasView: ScopedToolTipView {
         needsDisplay = true
         onPresentationChange?()
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsDisplay = true }
-    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsDisplay = true; onBackingScaleChange?() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true; onBackingScaleChange?() }
 
     /// 当前绘制矩形（几何同源 RdKit）。
     func drawRect() -> (x: Double, y: Double, w: Double, h: Double) {
         RdKit.drawRect(availW: Double(bounds.width),
                        availH: Double(bounds.height),
-                       fbW: fbW, fbH: fbH, orig: orig)
+                       fbW: fbW, fbH: fbH, orig: orig,backingScale:framebufferScale)
     }
     /// 控件点 → fb 点（letterbox 外 nil）
     func fbPoint(_ p: NSPoint) -> (Int, Int)? {
@@ -586,7 +588,8 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var remotePlaceholder: RdPopoutPlaceholder?
     private var settingsModal: HModal?
     private var resizeWork: DispatchWorkItem?
-    private var requestedSize: (Int,Int)?
+    private var backingWork:DispatchWorkItem?
+    private var requestedSize: RemoteDesktopLayout?
     private var remoteBar: NSView!
     private var barLabels: NSStackView!, barActions: NSStackView!, barLine: NSView!
     private let fullscreenName = NSTextField(labelWithString: "")
@@ -781,8 +784,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         // Negotiate against the mounted tab, never an accidental 200×200 fallback.
         let initialWidth = scroll.contentSize.width >= 200 ? scroll.contentSize.width : max(view.bounds.width,view.window?.contentView?.bounds.width ?? 0)
         let initialHeight = scroll.contentSize.height >= 200 ? scroll.contentSize.height : max(200,view.bounds.height-40)
-        let dimensions = remoteSettings.dimensions(width:Int(initialWidth),height:Int(initialHeight))
-        o.width = Int32(dimensions.0); o.height = Int32(dimensions.1)
+        let dimensions = remoteLayout(width:initialWidth,height:initialHeight)
+        o.width = Int32(dimensions.width); o.height = Int32(dimensions.height)
+        o.desktop_scale_factor = Int32(dimensions.desktopScale); o.device_scale_factor = Int32(dimensions.deviceScale)
         requestedSize = nil
         if o.proto == HB_RD_RDP {
             o.tls_hostname = cs(haddr)
@@ -1536,6 +1540,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         wrap.addSubview(scroll)
         canvas = RdCanvasView()
         canvas.onPresentationChange = { [weak self] in self?.updateFrameSurface() }
+        canvas.onBackingScaleChange = { [weak self] in self?.scheduleBackingLayout() }
         canvas.onModifiersChanged = { [weak self] flags in self?.refreshCapabilities(flags) }
         canvas.onEscape = { [weak self] in
             guard let window = self?.popoutWindow, window.attachedSheet == nil else { return false }
@@ -1644,10 +1649,12 @@ final class DesktopTab: TermTab, ConnDelegate {
         if clip.width < 2 || clip.height < 2 {
             clip = scroll.frame.size
         }
+        let scale = proto == "rdp" ? min(5,max(1,Double(canvas.window?.backingScaleFactor ?? 1))) : 1
+        canvas.framebufferScale = scale
         if origSize {
             canvas.frame = NSRect(x: 0, y: 0,
-                width: max(clip.width, CGFloat(canvas?.fbW ?? 0)),
-                height: max(clip.height, CGFloat(canvas?.fbH ?? 0)))
+                width: max(clip.width, CGFloat(Double(canvas?.fbW ?? 0)/scale)),
+                height: max(clip.height, CGFloat(Double(canvas?.fbH ?? 0)/scale)))
         } else {
             canvas.frame = NSRect(origin: .zero, size: clip)
             if scroll.contentView.bounds.origin != .zero {
@@ -1708,7 +1715,8 @@ final class DesktopTab: TermTab, ConnDelegate {
             "copiedFrameBytes": canvas?.copiedBytes ?? 0,
             "audio": remoteSettings.audio, "clipboard": remoteSettings.clipboard.rawValue,
             "popout": popoutWindow != nil, "session": rd?.rd.map { String(describing:$0) } ?? "",
-            "requestedWidth": requestedSize?.0 ?? 0, "requestedHeight": requestedSize?.1 ?? 0,
+            "requestedWidth": requestedSize?.width ?? 0, "requestedHeight": requestedSize?.height ?? 0,
+            "desktopScale": requestedSize?.desktopScale ?? 100,"deviceScale": requestedSize?.deviceScale ?? 100,
             "boundPort": boundPort, "useTunnel": useTunnel,
             "via": viaName, "quality": quality, "activeQuality": activeQuality ?? -1,
             "qualityHint": qualityHint, "capabilities": secLbl?.stringValue ?? "",
@@ -1779,6 +1787,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         if let desktopView { OperationFeedback.dismiss(from: desktopView) }
         onboarding?.invalidate()
         resizeWork?.cancel(); resizeWork = nil
+        backingWork?.cancel(); backingWork = nil
         settingsModal?.dismiss(false); settingsModal = nil
         restoreFromPopout(activate:false)
         gen += 1
@@ -1867,14 +1876,30 @@ extension DesktopTab {
         remoteSettings.write(object)
         return hb_vault_put(vault,object) == HB_OK
     }
+    private func scheduleBackingLayout() {
+        backingWork?.cancel(); backingWork = nil
+        guard let window = canvas.window else { return }
+        let work = DispatchWorkItem { [weak self,weak window] in
+            guard let self,let window,!self.dead,self.canvas.window === window else { return }
+            self.backingWork = nil; self.layoutCanvas(); self.refreshResolutionTitle()
+        }
+        backingWork = work
+        // AppKit is still mounting/reparenting this view during its callback.
+        // Settle the new window before laying out scrollbars and floating chrome.
+        DispatchQueue.main.async(execute:work)
+    }
+    private func remoteLayout(width:CGFloat,height:CGFloat) -> RemoteDesktopLayout {
+        RemoteDesktopLayout(settings:remoteSettings,width:Double(width),height:Double(height),
+            backingScale:Double(canvas?.window?.backingScaleFactor ?? view.window?.backingScaleFactor ?? 1),rdp:proto == "rdp")
+    }
     private func scheduleRemoteResize() {
         guard connected, !dead, let scroll else { return }
-        let size = remoteSettings.dimensions(width:Int(scroll.contentSize.width),height:Int(scroll.contentSize.height))
-        guard requestedSize?.0 != size.0 || requestedSize?.1 != size.1 else { return }
+        let size = remoteLayout(width:scroll.contentSize.width,height:scroll.contentSize.height)
+        guard requestedSize != size else { return }
         resizeWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.dead, self.connected else { return }
-            self.requestedSize = size; self.rd?.requestSize(size.0,size.1)
+            self.requestedSize = size; self.rd?.requestSize(size.width,size.height,desktopScale:size.desktopScale,deviceScale:size.deviceScale)
         }
         resizeWork = work; DispatchQueue.main.asyncAfter(deadline:.now()+0.15,execute:work)
     }
@@ -1998,7 +2023,8 @@ extension DesktopTab {
         } else if remoteSettings.resolution == "custom" { title = "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" }
         else { title = remoteSettings.resolution.replacingOccurrences(of:"x",with:"×") }
         resolutionButton.setContent(L("画面"),icon:"monitor")
-        resolutionButton.toolTip = title + " · " + remoteSettings.colorDepthStatus(actual:negotiatedColorDepth)
+        let scale = proto == "rdp" ? String(format:L(" · 缩放请求 %d%%"),remoteLayout(width:scroll?.contentSize.width ?? 200,height:scroll?.contentSize.height ?? 200).desktopScale) : ""
+        resolutionButton.toolTip = title + " · " + remoteSettings.colorDepthStatus(actual:negotiatedColorDepth) + scale
     }
     @objc private func openResolutionMenu(_ sender:TBtn) { showRemoteMenu(.display,anchor:sender) }
     @objc private func openColorMenu(_ sender:TBtn) { showRemoteMenu(.color,anchor:sender) }

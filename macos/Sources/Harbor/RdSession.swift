@@ -72,8 +72,8 @@ final class RdSession {
         guard rd != nil else { return }
         utf8.withCString { hb_rd_clipboard(rd, $0) }
     }
-    func requestSize(_ w: Int, _ h: Int) {
-        if rd != nil { hb_rd_request_size(rd, Int32(w), Int32(h)) }
+    func requestSize(_ w: Int, _ h: Int,desktopScale:Int = 100,deviceScale:Int = 100) {
+        if rd != nil { hb_rd_request_scaled_size(rd,Int32(w),Int32(h),Int32(desktopScale),Int32(deviceScale)) }
     }
     func setQuality(_ q: Int) {
         guard rd != nil else { return }
