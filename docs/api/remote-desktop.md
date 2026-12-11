@@ -39,6 +39,14 @@ The macOS toolbar groups Display (resolution/depth/defaults), Forwarding (protoc
 Fullscreen toolbar auto hide uses a 16px top reveal region and retains an already revealed bar while the pointer is within 66px of the top or over the bar. Menus and sheets keep it revealed. Hide delays are 260ms after leaving, 280ms after a menu/sheet closes and 320ms after unpinning while away. Hidden controls immediately stop receiving clicks/focus; a noninteractive snapshot supplies the 220ms slide and 180ms fade. The existing canvas, controls and reveal state survive metadata updates. Returning, detaching and closing cancel timers/monitors. Reduced motion preserves these state transitions without animation. Escape dismisses a menu before leaving fullscreen.
 
 
+## Unattended connections
+
+`hb_rd_opts.noninteractive` is an opt-in unattended connection gate. RDP accepts
+only a matching saved certificate pin and saved credentials, and VNC never
+publishes a password prompt in this mode. Unknown/changed certificates, missing
+credentials or further RDP challenges fail the attempt without CERT/PROMPT waits.
+See `session-restoration.md` for native credential/tunnel eligibility and retry UI.
+
 ## RDP physical pixels and HiDPI
 
 `hb_rd_opts.desktop_scale_factor` accepts 100…500 percent and

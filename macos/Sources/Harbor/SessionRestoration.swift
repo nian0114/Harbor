@@ -96,9 +96,10 @@ enum SessionRestoration {
             workspace.ws.focusedLeaf?.activateRestoredSession()
         } else { tab.activateRestoredSession() }
     }
-    /// Startup only: the current window's focused SSH pane may make one batch
+    /// Startup only: the current window's focused SSH pane/desktop may try batch
     /// attempt. Background panes/tabs and design overlays keep their gates.
     static func activateFocusedWithoutInteraction(_ tab:TermTab) {
+        if let desktop=tab as? DesktopTab { _=desktop.restoreWithoutInteraction(); return }
         guard let workspace=tab as? WsTab,workspace.collaboration?.view.isHidden != false,
               let ssh=workspace.ws.focusedLeaf as? SSHTab else { return }
         _=ssh.restoreWithoutInteraction()
@@ -118,6 +119,7 @@ enum SessionRestoration {
         var attempts=0
         for leaf in pendingLeaves(in:window) {
             if let ssh=leaf as? SSHTab { if ssh.restoreWithoutInteraction() { attempts += 1 } }
+            else if let desktop=leaf as? DesktopTab { if desktop.restoreWithoutInteraction() { attempts += 1 } }
             else if type(of:leaf) == TermTab.self,leaf.activateRestoredSession() { attempts += 1 }
         }
         return attempts

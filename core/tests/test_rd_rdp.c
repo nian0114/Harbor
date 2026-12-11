@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <netinet/in.h>
 #include <time.h>
+#include <sodium.h>
 
 #define SIDE 256
 #define TILE 64
@@ -323,6 +324,37 @@ static void scenario(server_mode mode, int depth, bool reject_cert, bool cancel,
            mode, depth, actual, atomic_load(&fx.attempts), frame, error);
 }
 
+static void unattended_scenario(const char *cert,const char *key,int pin_mode)
+{
+    fixture fx;CHECK_EQ_INT(start(&fx,NATIVE,false,cert,key),0);
+    if(!fx.listener)return;
+    rdpCertificate *parsed=freerdp_certificate_new_from_pem(cert);size_t length=0;
+    BYTE *der=freerdp_certificate_get_der(parsed,&length);char base64[64],pin[96];unsigned char hash[32];
+    CHECK(parsed&&der&&length);if(!parsed||!der){freerdp_certificate_free(parsed);free(der);stop(&fx);return;}
+    crypto_hash_sha256(hash,der,length);free(der);freerdp_certificate_free(parsed);
+    sodium_bin2base64(base64,sizeof base64,hash,sizeof hash,sodium_base64_VARIANT_ORIGINAL_NO_PADDING);
+    snprintf(pin,sizeof pin,"SHA256:%s",base64);if(pin_mode==2)pin[7]=pin[7]=='A'?'B':'A';
+    hb_rd_opts opts={.proto=HB_RD_RDP,.host="127.0.0.1",.port=fx.port,.user="fixture",.password="fixture",
+        .cert_fp=pin_mode?pin:NULL,.noninteractive=true,.view_only=true,.width=SIDE,.height=SIDE,.connect_timeout_s=3};
+    hb_rd *rd=hb_rd_new(&opts);CHECK(rd!=NULL);if(!rd){stop(&fx);return;}
+    int challenges=0,error=0,connected=0,frames=0;double deadline=now()+8;
+    while(now()<deadline&&!error&&!frames){
+        struct pollfd p={.fd=hb_rd_event_fd(rd),.events=POLLIN};poll(&p,1,50);
+        hb_rd_event ev;while(hb_rd_next_event(rd,&ev)){
+            if(ev.type==HB_RD_EV_CERT){challenges++;hb_rd_cert_reply(rd,false);}
+            if(ev.type==HB_RD_EV_PROMPT){challenges++;hb_rd_prompt_reply(rd,NULL,NULL,NULL);}
+            if(ev.type==HB_RD_EV_ERROR)error=ev.code;
+            if(ev.type==HB_RD_EV_CONNECTED)connected++;
+            if(ev.type==HB_RD_EV_FRAME)frames++;
+            hb_rd_event_clear(&ev);
+        }
+    }
+    CHECK_EQ_INT(challenges,0);CHECK_EQ_INT(connected,pin_mode==1?1:0);
+    if(pin_mode==1){CHECK(frames>0);CHECK_EQ_INT(error,0);}
+    else CHECK_EQ_INT(error,HB_RD_ERR_CERT_REJECTED);
+    hb_rd_free(rd);stop(&fx);
+}
+
 int main(void)
 {
     CHECK_EQ_INT(hb_core_init(), 0);
@@ -340,6 +372,7 @@ int main(void)
     scenario(LOGON_ERROR, 16, false, false, cert, key);
     scenario(CHANGE_CERT, 16, false, false, cert, key);
     scenario(REQUIRE_32, 16, false, true, cert, key);
+    unattended_scenario(cert,key,0);unattended_scenario(cert,key,1);unattended_scenario(cert,key,2);
     free(cert); free(key);
     printf("rd_rdp: %d checks, %d failures\n", hb_t_checks, hb_t_failures);
     TEST_RETURN();

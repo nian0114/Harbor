@@ -685,6 +685,25 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var stageLines = ""
     private(set) var onboarding: SSHOnboardingPage?
     private var connectionHost: HostRec?
+    private var unattendedConnection=false
+    @discardableResult func restoreWithoutInteraction() -> Bool {
+        guard !dead,restorationPending,view.window != nil,
+              HostCredentialPolicy.canRestoreDesktopWithoutInteraction(hostID:hostId) else { return false }
+        unattendedConnection=true
+        if !activateRestoredSession() { unattendedConnection=false; return false }
+        return true
+    }
+    private func returnUnattendedToGate(authentication:Bool) {
+        guard unattendedConnection else { return }
+        unattendedConnection=false; connected=false; gen += 1
+        if popoutWindow != nil {
+            settingsModal?.dismiss(false); settingsModal=nil
+            restoreFromPopout(activate:false); restoredPresentation = .fullscreen
+        }
+        stopBackoff(); hideDisc(); forceCloseOwnAlert(); detachSession()
+        installConnectionPage()
+        deferSessionStart(message:authentication ? L("已恢复 · 待认证") : L("已恢复 · 待连接"))
+    }
 
     init(hostId: String, title: String) {
         self.hostId = hostId
@@ -772,7 +791,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         o.port = Int32(port)
         o.user = cs(huser)
         o.domain = cs(hdomain)
-        o.password = cs(password)
+        o.password = cs(password ?? (unattendedConnection ? Vault.shared.hostPassword(hostId) : nil))
+        o.noninteractive = unattendedConnection
         activeQuality = quality
         o.quality = hb_rd_quality(rawValue: UInt32(quality))
         o.view_only = viewOnly
@@ -840,6 +860,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             bindAddr: "127.0.0.1", bindPort: 0,
             destAddr: viaSame ? "127.0.0.1" : haddr,
             destPort: Int32(hport))
+        ctl?.unattended=unattendedConnection
         ctl?.start(rows: 24, cols: 80)
     }
 
@@ -882,11 +903,17 @@ final class DesktopTab: TermTab, ConnDelegate {
     func connConnected(_ c: ConnCtl) { onboarding?.remoteTunnel(ready:false) }
     func connFailed(_ c: ConnCtl, code: Int, title: String,
                     details: String?) {
+        if unattendedConnection {
+            dlogFinish("error",nil)
+            let authentication=[0,Int(HB_SSH_ERR_AUTH.rawValue),Int(HB_SSH_ERR_CANCELLED.rawValue),Int(HB_SSH_ERR_HOSTKEY_CHANGED.rawValue),Int(HB_SSH_ERR_HOSTKEY_REJECTED.rawValue)].contains(code)
+            returnUnattendedToGate(authentication:authentication); return
+        }
         showError(title, details?.isEmpty == false ? details
                                                  : L("连接失败"))
     }
     func connDisconnected(_ c: ConnCtl) {
         dlogFinish("error", "SSH tunnel disconnected")
+        if unattendedConnection { returnUnattendedToGate(authentication:false); return }
         connected = false
         /* ctl 自带重连会让两条退避线互踩：关掉，由页面 backoff 统一
          * 驱动（linux 同：HB_CONN_FORWARD 的自动重连归页面）。 */
@@ -908,9 +935,13 @@ final class DesktopTab: TermTab, ConnDelegate {
         stageView?.isHidden = false
         desktopView?.isHidden = stageView?.superview !== desktopView
         statusDot = Theme.dotPend
-        guard loadHost() else { return }
+        guard loadHost() else { if unattendedConnection { returnUnattendedToGate(authentication:false) }; return }
+        if unattendedConnection,!HostCredentialPolicy.canRestoreDesktopWithoutInteraction(hostID:hostId) {
+            returnUnattendedToGate(authentication:true); return
+        }
         if let connectionHost {
             guard QuickSSHHostStore().matchesTarget(connectionHost) else {
+                if unattendedConnection { returnUnattendedToGate(authentication:true); return }
                 showError(L("主机已更改或删除，请重新打开连接"),nil); return
             }
             huser = connectionHost.user; hdomain = connectionHost.domain
@@ -940,7 +971,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             page?.connected { [weak self,weak page] in
                 guard let self, self.onboarding === page, !self.dead, self.connected else { return }
                 self.stageView?.isHidden = true; self.desktopView?.isHidden = false
-                self.view.window?.makeFirstResponder(self.canvas)
+                if !self.view.isHiddenOrHasHiddenAncestor { self.view.window?.makeFirstResponder(self.canvas) }
                 self.activateRestoredPresentationIfReady()
             }
             refreshCapabilities()
@@ -949,7 +980,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             layoutCanvas()
             connectionLog?.connected()
             statusDot = Theme.dotOk
-            if onboarding == nil { view.window?.makeFirstResponder(canvas) }
+            if onboarding == nil,!view.isHiddenOrHasHiddenAncestor { view.window?.makeFirstResponder(canvas) }
         case HB_RD_EV_COLOR_DEPTH:
             negotiatedColorDepth = Int(ev.code)
             refreshRemoteControls()
@@ -999,8 +1030,10 @@ final class DesktopTab: TermTab, ConnDelegate {
                 pb.setString(t.str, forType: .string)
             }
         case HB_RD_EV_CERT:
+            if unattendedConnection { rd?.certReply(false); returnUnattendedToGate(authentication:true); return }
             showCert(Int(ev.code), ev.text.str, ev.text2.str)
         case HB_RD_EV_PROMPT:
+            if unattendedConnection { rd?.promptReply(user:nil,password:nil,domain:nil); returnUnattendedToGate(authentication:true); return }
             showPrompt(Int(ev.code), ev.text.str)
         case HB_RD_EV_ERROR:
             rdError(Int(ev.code), ev.text.str, ev.text2.str)
@@ -1025,6 +1058,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         default: result = "error"
         }
         dlogFinish(result, detail.isEmpty ? text : detail)
+        if unattendedConnection {
+            returnUnattendedToGate(authentication:[Int(HB_RD_ERR_AUTH.rawValue),Int(HB_RD_ERR_CERT_REJECTED.rawValue),Int(HB_RD_ERR_CANCELLED.rawValue)].contains(code)); return
+        }
         switch code {
         case Int(HB_RD_ERR_DISCONNECTED.rawValue):
             if everConnected { startBackoff() }
@@ -1696,7 +1732,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     override func startSession() {
         guard !dead else { return }
         activateRestoredPresentationIfReady()
-        onboarding?.animateEntrance(); onboarding?.focusInitial()
+        onboarding?.animateEntrance(); if !unattendedConnection { onboarding?.focusInitial() }
         if onboarding?.phase == .connecting { onboarding?.beginConnection() }
     }
 

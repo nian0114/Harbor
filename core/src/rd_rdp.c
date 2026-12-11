@@ -95,6 +95,7 @@ typedef struct {
     pthread_mutex_t display_mu;
     unsigned prev_buttons;
     bool prompt_used;
+    bool unattended_auth_used;
     bool connected;
     bool force_32;
     char sec_desc[64];
@@ -193,6 +194,10 @@ static bool cert_prompt(hb_rd *rd, int changed, const char *fp,
         snprintf(be->accepted_fp, sizeof be->accepted_fp, "%s", fp);
         return true; /* 与受信指纹一致：直接接受（本次会话） */
     }
+    if (rd->o.noninteractive) {
+        snprintf(be->fp,sizeof be->fp,"%s",fp);
+        rd->closing=true; return false;
+    }
     /* Harbor 以 vault 指纹为准：已存指纹且不符即"证书变更"，
      * 与 freerdp 自身 known_hosts 视角的 CHANGED 标志无关（它对
      * 隧道随机端口永远无知，FLAG 恒为 0）。 */
@@ -279,14 +284,16 @@ static BOOL rdp_authenticate(freerdp *instance, char **username, char **password
     hb_rd *rd = ctx_rd(instance->context);
     rd_rdp *be = bep(rd);
     (void)reason;
+    if (rd->o.noninteractive && be->unattended_auth_used) return FALSE;
     hb__rd_stage(rd, HB_RD_STAGE_AUTHENTICATION, HB_TR("RDP 凭据认证…"));
     if (rd->password) {
+        if (rd->o.noninteractive) be->unattended_auth_used=true;
         *username = _strdup(rd->o.user ? rd->o.user : "");
         *password = _strdup(rd->password);
         *domain = _strdup(rd->o.domain ? rd->o.domain : "");
         return TRUE;
     }
-    if (be->prompt_used) /* 已问过一轮：FreeRDP 再问就是凭据被拒 → 失败 */
+    if (rd->o.noninteractive || be->prompt_used) /* No unattended challenges or repeated rejected credentials. */
         return FALSE;
     hb__rd_arm_prompt(rd);
     hb_rd_event ev = { .type = HB_RD_EV_PROMPT,
@@ -946,6 +953,7 @@ static bool rdp_can_retry_depth(hb_rd *rd)
 static bool rdp_run_attempt(hb_rd *rd, bool force_32)
 {
     rd_rdp *be = bep(rd);
+    be->unattended_auth_used=false;
     be->force_32 = force_32;
     be->connected = false;
     bool retry = false;
