@@ -102,4 +102,55 @@ final class AgentLaunchTests:AppControllerTestCase {
         let unsafe=AgentEnvironmentEditor(variables:[.init(key:"API_KEY",value:"private")],credentials:[])
         XCTAssertThrowsError(try unsafe.variables()); unsafe.clear()
     }
+    func testNativeProfileSelectionReusesNamedEnvironmentAndDeletionCannotSilentlyFallBack() throws {
+        let store=AgentTermTab.library,profile=AgentConnectionProfile(name:"Native shared fixture "+UUID().uuidString,tool:.custom,variables:[.init(key:"HARBOR_PROFILE_FIXTURE",value:"first")],models:[.init(id:"custom-id",name:"Custom display")])
+        try store.update { $0.profiles.append(profile) }
+        defer { _=try? store.update { $0.profiles.removeAll { $0.id == profile.id } } }
+        let (design,id)=try setupDesign()
+        func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+        let chip=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier() == "collaboration-member-"+id.uuidString } as? NSButton)
+        chip.performClick(nil); pump()
+        let popup=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier() == "collaboration-member-profile" } as? NSPopUpButton)
+        let index=try XCTUnwrap(popup.itemTitles.firstIndex(of:profile.name)); popup.selectItem(at:index); _=popup.sendAction(popup.action,to:popup.target); pump()
+        var configuration=try XCTUnwrap(design.editor.graph.members.first { $0.id == id }?.launch)
+        XCTAssertEqual(configuration.profileID,profile.id)
+        XCTAssertEqual(try AgentTermTab.plan(tool:.custom,configuration:configuration).environment["HARBOR_PROFILE_FIXTURE"],"first")
+        configuration.variables=[.init(key:"HARBOR_PROFILE_FIXTURE",value:"member")]
+        XCTAssertEqual(try AgentTermTab.plan(tool:.custom,configuration:configuration).environment["HARBOR_PROFILE_FIXTURE"],"member")
+        let source=try design.launchLocalMember(id),leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
+        wait { leaf.session?.foregroundProcess?.name == "cat" }; let identity=leaf.session?.foregroundProcess?.identity
+        try store.update { library in if let i=library.profiles.firstIndex(where:{ $0.id == profile.id }) { library.profiles[i].variables=[.init(key:"HARBOR_PROFILE_FIXTURE",value:"second")] } }
+        XCTAssertEqual(try AgentTermTab.plan(tool:.custom,configuration:leaf.configuration).environment["HARBOR_PROFILE_FIXTURE"],"second")
+        XCTAssertEqual(leaf.session?.foregroundProcess?.identity,identity)
+        try store.update { $0.profiles.removeAll { $0.id == profile.id } }
+        XCTAssertThrowsError(try AgentTermTab.plan(tool:.custom,configuration:leaf.configuration)) { XCTAssertEqual($0 as? AgentLaunchError,.missingProfile) }
+        XCTAssertTrue(leaf.session?.alive == true)
+    }
+    func testProfileDialogRejectsStaleEditsAndRetainsDraftUntilFreshSave() throws {
+        let store=AgentLibraryStore(directory:directory.appendingPathComponent("profiles")),original=AgentConnectionProfile(name:"Original profile",tool:.codex,variables:[.init(key:"BASE_URL",value:"https://example.invalid")],models:[.init(id:"third-party-model",name:"Third-party candidate")])
+        try store.update { $0.profiles.append(original) }
+        var result:AgentConnectionProfile?
+        AgentProfileEditor.present(initial:original,seed:original,in:app.win,store:store) { result=$0 }; pump()
+        func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+        func field<T:NSView>(_ id:String,_ type:T.Type) throws -> T {
+            let content=try XCTUnwrap(app.win.attachedSheet?.contentView)
+            return try XCTUnwrap(descendants(content).first { $0.accessibilityIdentifier() == id } as? T)
+        }
+        let name=try field("agent-profile-name",NSTextField.self); name.stringValue="My draft"
+        if let path=ProcessInfo.processInfo.environment["HARBOR_AGENT_CAPTURE_DIR"],let content=app.win.attachedSheet?.contentView {
+            let folder=URL(fileURLWithPath:path); try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let bitmap=try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in:content.bounds)); content.cacheDisplay(in:content.bounds,to:bitmap)
+            try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:folder.appendingPathComponent("connection-profile.png"))
+        }
+        try store.update { $0.profiles[0].name="Other window" }
+        try field("agent-profile-save",NSButton.self).performClick(nil); pump()
+        XCTAssertNotNil(app.win.attachedSheet); XCTAssertEqual(name.stringValue,"My draft"); XCTAssertNil(result)
+        XCTAssertEqual(try store.read().profiles[0].name,"Other window")
+        try field("agent-profile-cancel",NSButton.self).performClick(nil); pump()
+        let latest=try store.read().profiles[0]
+        AgentProfileEditor.present(initial:latest,seed:latest,in:app.win,store:store) { result=$0 }; pump()
+        try field("agent-profile-name",NSTextField.self).stringValue="Fresh save"
+        try field("agent-profile-save",NSButton.self).performClick(nil); pump()
+        XCTAssertEqual(result?.name,"Fresh save"); XCTAssertEqual(try store.read().profiles[0].name,"Fresh save")
+    }
 }

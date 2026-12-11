@@ -3,10 +3,11 @@ import HarborKit
 
 final class AgentArgumentsEditor {
     private var fields:[NSTextField]=[]
-    private let stack=NSStackView()
+    private let stack=VFlippedStack()
     private func append(_ value:String) {
         let field=NSTextField(string:value); field.setAccessibilityIdentifier("agent-argument")
         let remove=HBtn("×",style:.gray),row=NSStackView(views:[formField(field),remove]); row.spacing=8
+        remove.translatesAutoresizingMaskIntoConstraints=false; remove.widthAnchor.constraint(equalToConstant:24).isActive=true; remove.heightAnchor.constraint(equalToConstant:24).isActive=true
         remove.onTap={ [weak self,weak row] in
             self?.fields.removeAll { $0 === field }; if let row { self?.stack.removeArrangedSubview(row); row.removeFromSuperview() }; field.stringValue=""
         }
@@ -21,6 +22,7 @@ final class AgentArgumentsEditor {
         scroll.heightAnchor.constraint(equalToConstant:240).isActive=true; modal.addBody(scroll)
         arguments.forEach { editor.append($0) }
         let add=HBtn(L("添加参数"),style:.gray); add.onTap={ editor.append("") }; add.setAccessibilityIdentifier("agent-argument-add"); modal.addBody(add)
+        add.heightAnchor.constraint(equalToConstant:30).isActive=true
         let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); modal.addBody(errorLabel)
         modal.addFootBtn(L("取消"),accept:false); modal.addFootBtn(L("保存"),style:.primary,accept:true)
         modal.permitsDismissal={ accepted in

@@ -29,10 +29,15 @@ final class AgentTermTab:TermTab {
         super.init(title:member.name,view:NSView()); setupLocalTerminal(); _=rename(member.name)
     }
     func configure(_ member:CollaborationGraph.Member) { guard member.id == memberID else { return }; tool=member.tool; configuration=member.launch }
-    static func plan(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration) throws -> AgentLaunchPlan {
+    static var library:AgentLibraryStore { .init(directory:Vault.shared.dataDir.appendingPathComponent("agent-library")) }
+    static func plan(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration,library:AgentLibrary? = nil) throws -> AgentLaunchPlan {
+        let profile:AgentConnectionProfile?
+        if configuration.profileID != nil { profile=try (library ?? Self.library.read()).profile(configuration.profileID,tool:tool) } else { profile=nil }
+        var configuration=configuration
+        if configuration.estimatedCooldownSeconds == nil { configuration.estimatedCooldownSeconds=profile?.estimatedCooldownSeconds }
         var inherited=ProcessInfo.processInfo.environment
         if let path=SSHAgentService.shared.terminalSocketPath { inherited["SSH_AUTH_SOCK"]=path }
-        return try AgentLaunchPlan.prepare(tool:tool,configuration:configuration,inherited:inherited) { id in
+        return try AgentLaunchPlan.prepare(tool:tool,configuration:configuration,inherited:inherited,profile:profile?.variables) { id in
             guard let object=Vault.shared.get(id) else { throw AgentLaunchError.missingCredential }
             defer { hb_obj_free(object) }
             guard hb_obj_type(object).str == "cred",!hb_obj_tombstone(object),let value=Vault.shared.secret(id,"password") else { throw AgentLaunchError.missingCredential }

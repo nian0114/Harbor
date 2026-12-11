@@ -284,6 +284,7 @@ final class CollaborationWorkspace:NSObject {
             self.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].name=name } }
         }
         popup(L("运行工具"),items:Graph.Tool.allCases.map(\.rawValue),index:Graph.Tool.allCases.firstIndex(of:member.tool) ?? 0,id:"collaboration-member-tool") { [weak self] index in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].tool=Graph.Tool.allCases[index] } } }
+        connectionFields(member)
         let choices=sessionChoices()
         popup(L("从已有 Tab 加入"),items:[L("尚未绑定")]+choices.map { $0.1 },index:choices.firstIndex(where:{ $0.0 == member.binding }).map { $0+1 } ?? 0,id:"collaboration-member-binding") { [weak self] index in
             guard let self else { return }; let binding=index == 0 ? nil : choices[index-1].0
@@ -338,6 +339,78 @@ final class CollaborationWorkspace:NSObject {
     }
     private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
         boundTab(binding)?.ws.pages[binding.paneID]
+    }
+    private func connectionFields(_ member:Graph.Member) {
+        let id=member.id,library=try? AgentTermTab.library.read(),profiles=library?.profiles.filter { $0.tool == member.tool } ?? []
+        let selected=profiles.first { $0.id == member.launch.profileID },missing=member.launch.profileID != nil && selected == nil
+        let titles=[L("沿用 CLI 当前配置")]+profiles.map(\.name)+(missing ? [L("连接配置不可用，请重新选择")] : [])
+        let index=profiles.firstIndex(where:{ $0.id == member.launch.profileID }).map { $0+1 } ?? (missing ? titles.count-1 : 0)
+        popup(L("连接配置"),items:titles,index:index,id:"collaboration-member-profile") { [weak self] index in
+            guard index <= profiles.count else { return }
+            self?.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].launch.profileID=index == 0 ? nil : profiles[index-1].id } }
+        }
+        if library == nil { caption(L("无法读取连接配置，请检查本地配置库")) }
+        append(button(L("将当前环境另存为连接配置"),id:"collaboration-profile-new") { [weak self] in
+            guard let self,let window=self.view.window as? MainWindow else { return }
+            let variables=AgentConnectionProfile.overlay(selected?.variables ?? [],with:member.launch.variables)
+            let seed=AgentConnectionProfile(name:member.name,tool:member.tool,variables:variables,models:selected?.models ?? [],estimatedCooldownSeconds:member.launch.estimatedCooldownSeconds ?? selected?.estimatedCooldownSeconds)
+            AgentProfileEditor.present(initial:nil,seed:seed,in:window,store:AgentTermTab.library) { [weak self] profile in
+                self?.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].launch.profileID=profile.id; graph.members[i].launch.variables=[] } }
+            }
+        })
+        if let selected {
+            append(button(L("编辑连接配置"),id:"collaboration-profile-edit") { [weak self] in
+                guard let self,let window=self.view.window as? MainWindow else { return }
+                AgentProfileEditor.present(initial:selected,seed:selected,in:window,store:AgentTermTab.library) { [weak self] _ in self?.rebuildInspector() }
+            })
+            append(button(L("删除连接配置"),id:"collaboration-profile-delete") { [weak self] in
+                guard let self,let window=self.view.window as? MainWindow else { return }
+                let modal=HModal(title:L("删除连接配置"),width:480)
+                modal.addBody(vWrappedLabel(L("删除后，仍引用此配置的成员必须重新选择配置才能启动；当前进程继续运行。"),font:.systemFont(ofSize:13),token:"text"))
+                let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); modal.addBody(errorLabel)
+                modal.addFootBtn(L("取消"),accept:false); modal.addFootBtn(L("删除"),style:.danger,accept:true)
+                modal.permitsDismissal={ accepted in
+                    guard accepted else { return true }
+                    do { try AgentTermTab.library.update { $0.profiles.removeAll { $0.id == selected.id } }; return true }
+                    catch { errorLabel.stringValue=L("无法保存连接配置，请检查字段或重新打开以读取最新版本。"); return false }
+                }
+                modal.present(kind:"agent-profile-delete",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
+            })
+        }
+        let models=selected?.models ?? [],custom = !member.launch.modelID.isEmpty && !models.contains { $0.id == member.launch.modelID }
+        let modelTitles=[L("沿用 CLI 当前模型")]+models.map { $0.name+" · "+$0.id }+(custom ? [member.launch.modelID] : [])
+        let modelIndex=models.firstIndex(where:{ $0.id == member.launch.modelID }).map { $0+1 } ?? (custom ? modelTitles.count-1 : 0)
+        popup(L("模型"),items:modelTitles,index:modelIndex,id:"collaboration-member-model-choice") { [weak self] index in
+            guard index <= models.count else { return }
+            self?.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].launch.modelID=index == 0 ? "" : models[index-1].id } }
+        }
+        if !models.isEmpty { caption(L("候选由用户配置，未经当前连接验证")) }
+        append(button(L("预览生效环境"),id:"collaboration-environment-preview") { [weak self] in self?.previewEnvironment(member,profile:selected) })
+        if !member.launch.modelID.isEmpty {
+            do { _=try member.launch.environment(inherited:ProcessInfo.processInfo.environment,profile:selected?.variables ?? [],secret:{ _ in "<Vault>" }) }
+            catch CollaborationError.modelConflict { caption(L("模型参数与环境变量或额外参数冲突，请选择一种来源")) }
+            catch {}
+        }
+    }
+    private func previewEnvironment(_ member:Graph.Member,profile:AgentConnectionProfile?) {
+        guard let window=view.window as? MainWindow else { return }
+        let inherited=ProcessInfo.processInfo.environment
+        var values=Dictionary(uniqueKeysWithValues:inherited.map { ($0.key,(AgentLaunchConfiguration.Variable(key:$0.key,value:$0.value),L("继承环境"))) })
+        for (variables,source) in [(profile?.variables ?? [],L("连接配置")),(member.launch.variables,L("成员覆盖"))] {
+            for variable in variables where variable.enabled && (variable.removed || variable.value != nil || variable.secretID != nil) { values[variable.key]=(variable,source) }
+        }
+        let publicInherited=Set(["PATH","HOME","SHELL","LANG","LC_ALL","TERM","TERM_PROGRAM","COLORTERM"])
+        let lines=values.keys.sorted().compactMap { key -> String? in
+            guard let (value,source)=values[key] else { return nil }
+            let display:String
+            if value.removed { display=L("已移除") }
+            else if value.secretID != nil || key.range(of:#"(?i)(TOKEN|PASSWORD|SECRET|KEY|CREDENTIAL|AUTH)"#,options:.regularExpression) != nil || (source == L("继承环境") && !publicInherited.contains(key) && !key.contains("MODEL")) { display="••••••" }
+            else { display=String((value.value ?? "").prefix(256)) }
+            return key+" · "+source+"\n"+display
+        }
+        let modal=HModal(title:L("预览生效环境"),width:620)
+        modal.addBody(vWrappedLabel(lines.joined(separator:"\n\n"),font:.monospacedSystemFont(ofSize:12,weight:.regular),token:"text"))
+        modal.addFootBtn(L("关闭"),accept:false); modal.present(kind:"agent-environment-preview",in:window) { _ in }
     }
     private func boundTab(_ binding:Graph.Binding) -> WsTab? {
         (NSApp.delegate as? App)?.mainWindows.flatMap(\.tabs).compactMap { $0 as? WsTab }.first { $0.id == binding.tabID }

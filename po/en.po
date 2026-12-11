@@ -9808,3 +9808,66 @@ msgstr "Restored · Agent awaiting start"
 
 msgid "启动成员"
 msgstr "Start member"
+
+msgid "实际模型 ID"
+msgstr "Model ID"
+
+msgid "显示名"
+msgstr "Display name"
+
+msgid "连接配置"
+msgstr "Connection profile"
+
+msgid "配置名称"
+msgstr "Profile name"
+
+msgid "模型候选由你维护，未经当前连接验证。留空不会限制自定义模型。"
+msgstr "You maintain these candidates; this connection has not verified them. An empty list does not restrict custom models."
+
+msgid "添加模型候选"
+msgstr "Add model candidate"
+
+msgid "估计冷却秒数（留空使用指数退避）"
+msgstr "Estimated cooldown in seconds (empty for exponential backoff)"
+
+msgid "无法保存连接配置，请检查字段或重新打开以读取最新版本。"
+msgstr "Cannot save the profile. Check its fields or reopen it to load the latest version."
+
+msgid "沿用 CLI 当前配置"
+msgstr "Keep current CLI configuration"
+
+msgid "无法读取连接配置，请检查本地配置库"
+msgstr "Cannot read connection profiles. Check the local configuration library."
+
+msgid "将当前环境另存为连接配置"
+msgstr "Save current environment as a connection profile"
+
+msgid "编辑连接配置"
+msgstr "Edit connection profile"
+
+msgid "删除连接配置"
+msgstr "Delete connection profile"
+
+msgid "删除后，仍引用此配置的成员必须重新选择配置才能启动；当前进程继续运行。"
+msgstr "After deletion, members referencing this profile must choose another before starting. Current processes keep running."
+
+msgid "沿用 CLI 当前模型"
+msgstr "Keep current CLI model"
+
+msgid "模型"
+msgstr "Model"
+
+msgid "候选由用户配置，未经当前连接验证"
+msgstr "User-configured candidates, not verified by this connection"
+
+msgid "预览生效环境"
+msgstr "Preview effective environment"
+
+msgid "继承环境"
+msgstr "Inherited environment"
+
+msgid "成员覆盖"
+msgstr "Member override"
+
+msgid "已移除"
+msgstr "Removed"
