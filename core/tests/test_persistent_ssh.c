@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
-typedef struct {bool connected,ended,failed,home_seen;int code,attached,synced,stopped,uninstalled;char home[4096];} Driver;
+typedef struct {bool connected,ended,failed,home_seen;int code,attached,synced,stopped,uninstalled;char home[4096],endpoint[65],error[256];} Driver;
 static void pump(hb_session *session,Driver *state,int wait)
 {
     struct pollfd fd={.fd=hb_session_event_fd(session),.events=POLLIN};poll(&fd,1,wait);
@@ -17,7 +17,8 @@ static void pump(hb_session *session,Driver *state,int wait)
     while(hb_session_next_event(session,&event)){
         if(event.type==HB_SESS_EV_CONNECTED)state->connected=true;
         if(event.type==HB_SESS_EV_EXIT){state->ended=true;state->code=event.code;}
-        if(event.type==HB_SESS_EV_ERROR){state->failed=true;fprintf(stderr,"persistent fixture error: %s / %s\n",event.text?event.text:"",event.text2?event.text2:"");}
+        if(event.type==HB_SESS_EV_ERROR){state->failed=true;snprintf(state->error,sizeof state->error,"%s",event.text2?event.text2:"");fprintf(stderr,"persistent fixture error: %s / %s\n",event.text?event.text:"",event.text2?event.text2:"");}
+        if(event.type==HB_SESS_EV_ENDPOINT)snprintf(state->endpoint,sizeof state->endpoint,"%s",event.text?event.text:"");
         if(event.type==HB_SESS_EV_HOSTKEY)hb_session_hostkey_reply(session,false);
         if(event.type==HB_SESS_EV_PERSISTENT){
             if(event.code==1)state->attached++;
@@ -77,6 +78,14 @@ int main(int argc,char **argv)
     if(safe){
         hb_persist_opts persistent={.id="fixture-session",.controller="fixture-controller",.create=true,.cache_limit=64*1024*1024,.bundle_directory=argv[1]};
         options.persistent=&persistent;
+        // A mismatched restored host must fail before probes, installation or
+        // attachment, even if the new SSH host key itself is trusted.
+        persistent.expected_endpoint="0000000000000000000000000000000000000000000000000000000000000000";
+        hb_session *mismatch=hb_session_new_ssh(&options,31,99,0);Driver denied={0};CHECK(mismatch);
+        if(mismatch){CHECK(!connected(mismatch,&denied));CHECK(denied.failed);CHECK(!strcmp(denied.error,"RESTORE_ENDPOINT_CHANGED"));CHECK(!denied.endpoint[0]);CHECK_EQ_INT(denied.attached,0);hb_session_free(mismatch);}
+        char untouched[4096];snprintf(untouched,sizeof untouched,"%s/.harbor",home);CHECK(access(untouched,F_OK)!=0);
+        persistent.expected_endpoint=proof.endpoint;
+        CHECK(strlen(proof.endpoint)==64);
         hb_session *first=hb_session_new_ssh(&options,31,99,1000);Driver a={0};CHECK(first);CHECK(first&&connected(first,&a));
         if(first&&a.connected){
             const char *command="printf 'BEFORE-'; printf 'DETACH\\n'; sleep 1; printf 'AFTER-'; printf 'DETACH\\n'\n";

@@ -67,6 +67,10 @@ final class ConnCtl {
     private var connectionLog: ConnectionLog?
     private(set) var persistentIdentity = PersistentSessionIdentity()
     private(set) var persistentEnabled = false
+    private(set) var persistentReference: PersistentSessionReference?
+    func restorePersistentSession(_ reference:PersistentSessionReference) {
+        persistentReference = reference
+    }
     private var persistentOperation = HB_PERSIST_ATTACH
     func managePersistentSession(uninstall:Bool) {
         persistentIdentity.didAttach();persistentOperation=uninstall ? HB_PERSIST_UNINSTALL : HB_PERSIST_STOP
@@ -76,10 +80,11 @@ final class ConnCtl {
     private(set) var allowStartupSnippet = true
     var persistentID: String { persistentIdentity.id }
     func selectPersistentSession(_ id:String,takeover:Bool) -> Bool {
-        persistentIdentity.select(id,takeControl:takeover)
+        guard persistentIdentity.select(id,takeControl:takeover) else { return false }
+        persistentReference = nil; return true
     }
-    func useStandardSSH() { forceStandard=true;persistentOperation=HB_PERSIST_ATTACH; persistentEnabled=false }
-    func newPersistentSession() { forceStandard=false;persistentOperation=HB_PERSIST_ATTACH; persistentIdentity.newSession() }
+    func useStandardSSH() { persistentReference=nil;forceStandard=true;persistentOperation=HB_PERSIST_ATTACH; persistentEnabled=false }
+    func newPersistentSession() { persistentReference=nil;forceStandard=false;persistentOperation=HB_PERSIST_ATTACH; persistentIdentity.newSession() }
 
 
     // 待“记住”的凭据
@@ -415,6 +420,15 @@ final class ConnCtl {
         }.joined(separator: "\u{1}")
         persistentIdentity.bind(to:inputTargetIdentity)
         persistentEnabled = mode == .shell && !forceStandard && hb_obj_get_str(h,"session_mode").str == "persistent"
+        if let reference = persistentReference {
+            guard persistentEnabled,reference.matches(inputTargetIdentity),
+                  persistentIdentity.select(reference.id,takeControl:false) else {
+                logFinish("error","restored persistent target changed")
+                delegate?.connFailed(self,code:Int(HB_SSH_ERR_PERSISTENT.rawValue),
+                    title:L("持久会话不可用；可选择以标准 SSH 新建连接"),details:"RESTORE_TARGET_CHANGED")
+                cleanupCtx(); return
+            }
+        }
         allowStartupSnippet = !persistentEnabled || persistentIdentity.create
         if persistentEnabled,let old=reuseVt { hb_vt_free(old);reuseVt=nil }
         if missingJump != nil { jumps.removeAll() }
@@ -485,6 +499,7 @@ final class ConnCtl {
             persistent.id=copy(persistentIdentity.id);persistent.controller=copy(persistentIdentity.controller)
             persistent.create=persistentIdentity.create;persistent.takeover=persistentIdentity.takeover
             persistent.cache_limit=persistentCacheLimit
+            if let reference = persistentReference { persistent.expected_endpoint = copy(reference.endpoint) }
             if let bundle=PersistentSessionPanel.componentDirectory { persistent.bundle_directory=copy(bundle.path) }
             s=withUnsafePointer(to:&persistent) { pointer in
                 o.persistent=pointer;return Session(sshOpts:&o,rows:rows,cols:cols,scrollback:scrollback)
@@ -531,8 +546,14 @@ final class ConnCtl {
             verifiedEndpointIdentity = ev.pointee.text.map { String(cString:$0) } ?? ""
             return true
         case HB_SESS_EV_PERSISTENT:
-            if ev.pointee.code == 1 { persistentIdentity.didAttach() }
+            if ev.pointee.code == 1 {
+                persistentIdentity.didAttach()
+                let reference = PersistentSessionReference(id:persistentID,targetIdentity:inputTargetIdentity,endpoint:verifiedEndpointIdentity)
+                if reference.isValid { persistentReference = reference }
+                SessionLayoutEvents.changed()
+            }
             if ev.pointee.code == 3 || ev.pointee.code == 4 {
+                persistentReference = nil
                 persistentOperation=HB_PERSIST_ATTACH
                 if ev.pointee.code == 4 {
                     forceStandard=true;persistentEnabled=false

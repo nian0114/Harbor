@@ -111,6 +111,23 @@ requires explicit confirmation and changes the host preference to standard SSH
 after success. Stop and uninstall can open a fresh SSH management connection
 after a terminal has ended. Neither operation silently creates a shell.
 
+macOS layout/reopen records may retain a device-local persistent reference: the
+session ID, SHA256 of the complete configured host/port/user chain (including
+field separators), and the Core verified endpoint digest. They never retain the
+controller token, credentials or replay output. Gated restored panes preserve
+this reference across checkpoints. Restoring requires the same target and
+persistent host mode; it uses `create=false` and `takeover=false`. An unavailable
+session is an error, not an instruction to create a replacement shell.
+
+`hb_persist_opts.expected_endpoint` optionally pins the verified SSH hop chain
+to 64 lowercase hex characters and is deep-copied with the other options.
+After all SSH hops authenticate, Core checks it before emitting ENDPOINT or
+running OS probes, command hints, installation or attachment. A mismatch returns
+`HB_SSH_ERR_PERSISTENT` with `RESTORE_ENDPOINT_CHANGED`; a changed configured
+target/mode fails locally with `RESTORE_TARGET_CHANGED`. Explicitly selecting a
+different session, creating a new one or choosing standard SSH clears the saved
+restore reference. No restore path implicitly takes control from another client.
+
 Build the bundle with `scripts/build-persistent-hosts.py --out DIR`. On macOS,
 this builds Darwin arm64/x86_64 plus all five Linux targets; on Linux it builds
 all five Linux targets. A SHA256-pinned Zig 0.14.1 toolchain and zlib 1.3.1 sources

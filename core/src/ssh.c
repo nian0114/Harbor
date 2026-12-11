@@ -2286,6 +2286,7 @@ static int emit_endpoint(hb_ssh *h)
     }
     unsigned char digest[crypto_hash_sha256_BYTES];char hex[crypto_hash_sha256_BYTES*2+1];
     crypto_hash_sha256_final(&hash,digest);sodium_bin2hex(hex,sizeof hex,digest,sizeof digest);
+    if(hb__persist_verify_endpoint(h,hex))return -1;
     hb__session_emit(h->s,HB_SESS_EV_ENDPOINT,0,0,hex,NULL);return 0;
 }
 

@@ -14,10 +14,13 @@ public struct SessionLayout: Codable, Equatable {
         public var cwd: String?
         public var title: String
         public var customTitle: String?
+        public var persistent: PersistentSessionReference?
         public init(id: UUID = UUID(), kind: Kind, hostID: String? = nil,
-                    quickTarget: String? = nil, cwd: String? = nil, title: String = "", customTitle: String? = nil) {
+                    quickTarget: String? = nil, cwd: String? = nil, title: String = "", customTitle: String? = nil,
+                    persistent: PersistentSessionReference? = nil) {
             self.id = id; self.kind = kind; self.hostID = hostID
             self.quickTarget = quickTarget; self.cwd = cwd; self.title = title; self.customTitle = customTitle
+            self.persistent = persistent
         }
     }
     public struct Split: Codable, Equatable {
@@ -95,6 +98,9 @@ public struct SessionLayout: Codable, Equatable {
             guard ids.count == panes.count,Set(ids).count == ids.count,Set(ids) == Set(panes.map(\.id)),
                   focusedPaneID.map({ ids.contains($0) }) ?? true else { throw SessionLayoutError.invalid }
             for pane in panes {
+                if let persistent = pane.persistent {
+                    guard pane.kind == .ssh,persistent.isValid else { throw SessionLayoutError.invalid }
+                }
                 guard pane.kind == .local || pane.kind == .ssh || pane.kind == .picker,
                       SessionLayout.validText(pane.title,limit:512),SessionLayout.validText(pane.cwd,limit:4096),
                       SessionLayout.validText(pane.customTitle,limit:512),pane.customTitle.map({ $0.count <= 40 }) ?? true,
