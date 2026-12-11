@@ -394,6 +394,8 @@ Core测试夹具符号修复：test_sftp_channels/test_sftp_resume直接包含�
 
 ## FR-07 Core RAIL 连接、窗口生命周期与代次控制
 
+后续区域修正：窗口快照增加rects_known/visibility_known，区分尚未收到区域与服务器明确清空区域，标题/几何更新不丢失该状态，避免原生呈现将空可见区域误判为全可见。657条Core RAIL检查通过，日志rail-regions-core.log。
+
 显式remote_app/program、arguments、directory参数深拷贝，普通桌面不加载RAIL；拒绝VNC、初始只读、控制字符、超限或无program的附带参数。初始化校验失败直接释放已复制选项，不走尚未初始化的worker/FD销毁。macOS加载已有静态rail插件并保留FreeRDP默认Handshake；仅在通道与ARC_COMPLETED均到达后发送一次ClientInformation/系统参数/Execute，实际ExecuteResult才报告启动，缺通道/ARC/回执15秒超时不自动重放。
 
 窗口创建/更新按flags合并并发布完整拥有的JSON：标题/样式/owner/显示/几何/client区域/偏移/遮罩和可见区域；256窗口、每类256区域、有界UTF-16/坐标/尺寸，坏包不发布半状态。活动窗口/Z-order同样合并，活动变化不丢Z序。窗口代次跨ID复用和同一Core重试递增；更新事件合并不穿过delete/clear。显式激活、移动/缩放、关闭经原输入队列，worker按id+代次再次核对；旧窗口关闭请求不能落到新复用窗口，只读入队/发送双重门禁，关闭只开放SC_CLOSE。

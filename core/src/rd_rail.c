@@ -15,6 +15,7 @@ typedef struct {
     int32_t x,y,width,height,client_x,client_y;
     int32_t delta_x,delta_y,visible_x,visible_y;
     uint32_t rect_count,visible_count;
+    bool rects_known,visibility_known;
     RECTANGLE_16 rects[RAIL_RECTS],visibility[RAIL_RECTS];
     char title[8193];
 } rail_window;
@@ -77,8 +78,9 @@ static void rail_window_event(hb_rd_rail *r,const rail_window *w)
     cJSON_AddNumberToObject(json,"client_width",w->client_width);cJSON_AddNumberToObject(json,"client_height",w->client_height);
     cJSON_AddNumberToObject(json,"client_delta_x",w->delta_x);cJSON_AddNumberToObject(json,"client_delta_y",w->delta_y);
     cJSON_AddNumberToObject(json,"visible_x",w->visible_x);cJSON_AddNumberToObject(json,"visible_y",w->visible_y);
+    cJSON_AddBoolToObject(json,"rects_known",w->rects_known);cJSON_AddBoolToObject(json,"visibility_known",w->visibility_known);
     if(!rail_json_rects(json,"rects",w->rects,w->rect_count)||!rail_json_rects(json,"visibility",w->visibility,w->visible_count)||
-       cJSON_GetArraySize(json)!=20){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
+       cJSON_GetArraySize(json)!=22){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
     char *text=cJSON_PrintUnformatted(json);cJSON_Delete(json);if(!text){rail_unavailable(r,"allocation_failed");return;}
     hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW,.id=w->id,.done=w->generation,.x=w->x,.y=w->y,.w=w->width,.h=w->height,.text=text};
     hb__rd_push_owned(r->rd,&event);
@@ -113,8 +115,8 @@ static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info
     }
     if(flags&WINDOW_ORDER_FIELD_WND_CLIENT_DELTA){next.delta_x=state->windowClientDeltaX;next.delta_y=state->windowClientDeltaY;}
     if(flags&WINDOW_ORDER_FIELD_VIS_OFFSET){next.visible_x=state->visibleOffsetX;next.visible_y=state->visibleOffsetY;}
-    if(flags&WINDOW_ORDER_FIELD_WND_RECTS){if(!rail_rects(next.rects,state->windowRects,state->numWindowRects))goto bad;next.rect_count=state->numWindowRects;}
-    if(flags&WINDOW_ORDER_FIELD_VISIBILITY){if(!rail_rects(next.visibility,state->visibilityRects,state->numVisibilityRects))goto bad;next.visible_count=state->numVisibilityRects;}
+    if(flags&WINDOW_ORDER_FIELD_WND_RECTS){if(!rail_rects(next.rects,state->windowRects,state->numWindowRects))goto bad;next.rect_count=state->numWindowRects;next.rects_known=true;}
+    if(flags&WINDOW_ORDER_FIELD_VISIBILITY){if(!rail_rects(next.visibility,state->visibilityRects,state->numVisibilityRects))goto bad;next.visible_count=state->numVisibilityRects;next.visibility_known=true;}
     if(next.x < -1000000||next.x>1000000||next.y < -1000000||next.y>1000000||
        next.client_x < -1000000||next.client_x>1000000||next.client_y < -1000000||next.client_y>1000000||
        next.delta_x < -1000000||next.delta_x>1000000||next.delta_y < -1000000||next.delta_y>1000000||

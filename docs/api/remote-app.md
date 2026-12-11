@@ -47,7 +47,11 @@ Window JSON contains `id`, `owner`, `style`, `extended_style`, `show`, `title`,
 `x`, `y`, `width`, `height`, `client_x`, `client_y`, `client_width`, `client_height`,
 `client_delta_x`, `client_delta_y`, `visible_x`, `visible_y`, `rects`, `visibility`.
 Each rectangle is `[left, top, right, bottom]`; masks and visible offsets retain
-their RDP coordinate semantics. Partial updates preserve unspecified fields and
+their RDP coordinate semantics. `rects_known` / `visibility_known` distinguish an
+omitted region from an explicitly empty region. Both start false and remain
+true after the respective order arrives, including when it clears all
+rectangles. An empty known visibility region must not become full visibility.
+Partial updates preserve unspecified fields and
 are copied before callback buffers expire. At most 256 windows and 256 rectangles
 per region kind are accepted. Sizes are at most 32768; signed offsets are bounded
 to ±1,000,000. Titles accept valid, bounded UTF-16 without embedded NUL/control
