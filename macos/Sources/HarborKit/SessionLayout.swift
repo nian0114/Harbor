@@ -109,14 +109,15 @@ public struct SessionLayout: Codable, Equatable {
         public var id: UUID
         public var x: Double, y: Double, width: Double, height: Double
         public var selectedTabID: UUID?
+        public var selectedPinnedPage: String?
         public var tabs: [Tab]
         public var detached: Bool
         public var sftpLeft: FileLocation?, sftpRight: FileLocation?
         public init(id: UUID = UUID(),x: Double,y: Double,width: Double,height: Double,
-                    selectedTabID: UUID? = nil,tabs: [Tab],detached: Bool = false,
+                    selectedTabID: UUID? = nil,selectedPinnedPage: String? = nil,tabs: [Tab],detached: Bool = false,
                     sftpLeft: FileLocation? = nil,sftpRight: FileLocation? = nil) {
             self.id = id; self.x = x; self.y = y; self.width = width; self.height = height
-            self.selectedTabID = selectedTabID; self.tabs = tabs; self.detached = detached
+            self.selectedTabID = selectedTabID; self.selectedPinnedPage = selectedPinnedPage; self.tabs = tabs; self.detached = detached
             self.sftpLeft = sftpLeft; self.sftpRight = sftpRight
         }
     }
@@ -124,13 +125,15 @@ public struct SessionLayout: Codable, Equatable {
     public var cleanExit: Bool
     public var restoreOnLaunch: Bool
     public var windows: [Window]
+    public var pendingRecoveryWindows: [Window]?
     private enum CodingKeys: String, CodingKey {
         case schema, windows
         case cleanExit = "clean_exit"
         case restoreOnLaunch = "restore_on_launch"
+        case pendingRecoveryWindows = "pending_recovery_windows"
     }
-    public init(cleanExit: Bool = false,restoreOnLaunch: Bool = false,windows: [Window] = []) {
-        self.cleanExit = cleanExit; self.restoreOnLaunch = restoreOnLaunch; self.windows = windows
+    public init(cleanExit: Bool = false,restoreOnLaunch: Bool = false,windows: [Window] = [],pendingRecoveryWindows: [Window]? = nil) {
+        self.cleanExit = cleanExit; self.restoreOnLaunch = restoreOnLaunch; self.windows = windows; self.pendingRecoveryWindows = pendingRecoveryWindows
     }
     private static func validText(_ value: String?,limit: Int) -> Bool {
         guard let value else { return true }
@@ -138,6 +141,7 @@ public struct SessionLayout: Codable, Equatable {
     }
     public func validate() throws {
         guard schema == 1 else { throw SessionLayoutError.unsupportedVersion }
+        if let pendingRecoveryWindows { try SessionLayout(windows:pendingRecoveryWindows).validate() }
         guard windows.count <= 32,Set(windows.map(\.id)).count == windows.count,
               windows.reduce(0,{ $0+$1.tabs.count }) <= 1024 else { throw SessionLayoutError.invalid }
         var tabIDs = Set<UUID>()
@@ -150,6 +154,7 @@ public struct SessionLayout: Codable, Equatable {
                 guard tabIDs.insert(tab.id).inserted else { throw SessionLayoutError.invalid }
                 try tab.validate()
             }
+            guard window.selectedPinnedPage == nil || ["vault","sftp"].contains(window.selectedPinnedPage!) else { throw SessionLayoutError.invalid }
             if let selected = window.selectedTabID, !window.tabs.contains(where:{ $0.id == selected }) { throw SessionLayoutError.invalid }
             for location in [window.sftpLeft,window.sftpRight].compactMap({ $0 }) {
                 guard Self.validText(location.path,limit:4096),Self.validText(location.hostID,limit:256) else { throw SessionLayoutError.invalid }

@@ -47,9 +47,11 @@ final class AppearanceSettingsStateTests: XCTestCase {
         let meta = try control("appearance-option-meta", in: page, as: VSwitch.self)
         let before = meta.isOn; XCTAssertTrue(meta.accessibilityPerformPress())
         XCTAssertEqual(Vault.shared.setting("option_meta"), before ? "0" : "1")
-        let tray = try control("appearance-close-to-tray", in: page, as: VSwitch.self)
-        let previous = tray.isOn; XCTAssertTrue(tray.accessibilityPerformPress())
-        XCTAssertEqual(Vault.shared.settingsBool("close_to_tray", true), !previous)
+        let exit = try control("appearance-session-exit-policy",in:page,as:NSPopUpButton.self)
+        for (index,value) in ["ask","restore","clean"].enumerated() {
+            exit.selectItem(at:index); exit.sendAction(exit.action,to:exit.target)
+            XCTAssertEqual(Vault.shared.setting("session_exit_policy"),value)
+        }
     }
     func testSystemFontSelectionPersistsItsIdentifierAndUpdatesTheUnicodePreview() throws {
         Vault.shared.setSetting("font_family","Menlo")

@@ -844,10 +844,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             for case let pane as WorkspacePaneView in boxes.values { pane.cancelFocusPulse() }
         }
         model.setFocus(n)
+        if changed { SessionLayoutEvents.changed() }
         applyBorders()
         if changed, let id = n.leafId { (boxes[id] as? WorkspacePaneView)?.pulseFocus() }
         if let id = n.leafId, let leaf = pages[id] {
-            if grab { view.window?.makeFirstResponder(leaf.term) }
+            if grab { leaf.activateRestoredSession(); view.window?.makeFirstResponder((leaf.stateDefaultAction as NSResponder?) ?? leaf.term) }
             leafMeta(id)
         }
         tab?.syncFromWorkspace()
@@ -1530,6 +1531,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func rebuild() {
+        SessionLayoutEvents.changed()
         treeView?.removeFromSuperview()
         splitOf.removeAll()
         let tv = render(model.root)
@@ -1599,6 +1601,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     // 拖动 → frac 回写模型
     func splitViewDidResizeSubviews(_ notification: Notification) {
         guard !applyingFractions,!awaitingRestoredLayout, let sv = notification.object as? NSSplitView else { return }
+        SessionLayoutEvents.changed()
         for (_, v) in splitOf where v.sv === sv {
             guard sv.arrangedSubviews.count == 2 else { continue }
             let dim = v.node.horizontal ? sv.bounds.width

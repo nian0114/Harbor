@@ -574,7 +574,13 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         _ = toggle(L("⌥ 键作为 Meta"), key: "option-meta", on: v.setting("option_meta") == "1", action: #selector(changed))
 
         settings.append(vSectionTitle(L("系统集成")))
-        _ = toggle(L("关闭窗口时留在菜单栏（会话保持运行）"), key: "close-to-tray", on: v.settingsBool("close_to_tray", true), action: #selector(trayChanged))
+        settings.append(vSectionTitle(L("启动与退出")))
+        let exit = NSPopUpButton()
+        exit.setAccessibilityIdentifier("appearance-session-exit-policy")
+        exit.addItems(withTitles:[L("每次退出时询问"),L("始终自动恢复上次窗口"),L("始终打开干净工作台")])
+        exit.selectItem(at:["ask","restore","clean"].firstIndex(of:v.setting("session_exit_policy") ?? "ask") ?? 0)
+        exit.target = self; exit.action = #selector(exitPolicyChanged)
+        settings.append(group(L("会话恢复策略"),exit))
         login = toggle(L("登录时启动 Harbor"), key: "start-at-login", on: v.settingsBool("start_at_login", false), action: #selector(loginChanged))
         loginNote = vWrappedLabel("", font: .systemFont(ofSize: 11.5), token: "amber")
         loginNote.setAccessibilityIdentifier("appearance-login-note"); loginNote.isHidden = true; settings.append(loginNote)
@@ -634,8 +640,9 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         }
         refresh(settings)
     }
-    @objc private func trayChanged(_ b: VSwitch) {
-        v.setSettingsBool("close_to_tray", b.isOn)
+    @objc private func exitPolicyChanged(_ popup:NSPopUpButton) {
+        guard (0..<3).contains(popup.indexOfSelectedItem) else { return }
+        v.setSetting("session_exit_policy",["ask","restore","clean"][popup.indexOfSelectedItem])
     }
     @objc private func loginChanged(_ b: VSwitch) {
         v.setSettingsBool("start_at_login", b.isOn)

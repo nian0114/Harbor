@@ -85,6 +85,8 @@ extension MainWindow {
     @discardableResult func installRestoredTab(_ saved:SessionLayout.Tab,at index:Int) throws -> TermTab {
         guard !tabs.contains(where:{ $0.id == saved.id }) else { throw SessionLayoutError.invalid }
         let tab = try SessionRestoration.restore(saved,in:self)
+        let previous = suspendsRestoredActivation; suspendsRestoredActivation = true
+        defer { suspendsRestoredActivation = previous }
         let index = min(tabs.count,max(2,index))
         tabs.insert(tab,at:index)
         tab.onChange = { [weak self] in self?.strip.scheduleMetadataRefresh() }

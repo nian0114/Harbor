@@ -90,6 +90,7 @@ class TermTab: NSObject {
     private var metadataUpdateDepth = 0
     private var metadataChanged = false
     func notifyMetadataChanged() {
+        SessionLayoutEvents.changed()
         if metadataUpdateDepth > 0 { metadataChanged = true }
         else { onChange?() }
     }

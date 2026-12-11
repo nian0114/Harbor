@@ -1,0 +1,158 @@
+import AppKit
+import HarborKit
+
+/// Only layout/metadata changes use this channel; terminal output never does.
+enum SessionLayoutEvents {
+    static let notification = Notification.Name("hb.session.layout.changed")
+    static func changed() { NotificationCenter.default.post(name:notification,object:nil) }
+}
+
+/// Main-thread capture plus FIFO background writes. Pending recovery is stored
+/// separately so new work and even a clean quit cannot overwrite an undecided
+/// crash layout.
+final class SessionRecoveryCoordinator {
+    private weak var app: App?
+    let store: SessionLayoutStore
+    private let writes = DispatchQueue(label:"harbor.session-layout")
+    private var observers: [NSObjectProtocol] = []
+    private var checkpoint: DispatchWorkItem?
+    private(set) var pending: [SessionLayout.Window] = []
+    private var finished = false
+    private var installing = false
+    private(set) var lastWriteError: Error?
+    init(app:App,directory:URL) { self.app = app; store = SessionLayoutStore(directory:directory) }
+    deinit { observers.forEach(NotificationCenter.default.removeObserver); checkpoint?.cancel() }
+    func start() throws {
+        let previous = try store.beginRun()
+        if let previous {
+            pending = previous.pendingRecoveryWindows ?? []
+            if !previous.cleanExit {
+                // Merge without discarding unresolved layouts from an earlier run.
+                for window in previous.windows {
+                    if let i = pending.firstIndex(where:{ $0.id == window.id }) {
+                        let known = Set(pending[i].tabs.map(\.id))
+                        pending[i].tabs += window.tabs.filter { !known.contains($0.id) }
+                    } else { pending.append(window) }
+                }
+            } else if app?.exitPolicy == "restore" || (app?.exitPolicy != "clean" && previous.restoreOnLaunch) {
+                let failed = install(previous.windows,activateLocal:true)
+                pending += failed.filter { failure in !pending.contains(where:{ $0.id == failure.id }) }
+            }
+        }
+        for name in [SessionLayoutEvents.notification,Session.directoryChanged] {
+            observers.append(NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in self?.schedule() })
+        }
+        updateBanner(); schedule()
+    }
+    var pendingTabCount: Int { pending.reduce(0) { $0+$1.tabs.count } }
+    func snapshot(cleanExit:Bool = false,restoreOnLaunch:Bool = false) -> SessionLayout {
+        let windows = app?.mainWindows.map { window -> SessionLayout.Window in
+            let f = window.frame,selected = window.tabs.indices.contains(window.selTab) ? window.tabs[window.selTab] : nil
+            let panes = window.sftpTab.sftp.panes
+            return .init(id:window.sessionLayoutID,x:f.minX,y:f.minY,width:f.width,height:f.height,
+                selectedTabID:selected?.closable == true ? selected?.id : nil,
+                selectedPinnedPage:selected === window.sftpTab ? "sftp" : selected?.closable == false ? "vault" : nil,
+                tabs:window.tabs.compactMap(SessionRestoration.capture),detached:window.permitsRemoteImmersion,
+                sftpLeft:panes.first?.layoutLocation,sftpRight:panes.count > 1 ? panes[1].layoutLocation : nil)
+        } ?? []
+        return SessionLayout(cleanExit:cleanExit,restoreOnLaunch:restoreOnLaunch,windows:windows,
+            pendingRecoveryWindows:pending.isEmpty ? nil : pending)
+    }
+    func schedule() {
+        guard !finished,!installing else { return }
+        checkpoint?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.persist() }
+        checkpoint = work; DispatchQueue.main.asyncAfter(deadline:.now()+0.5,execute:work)
+    }
+    private func persist() {
+        guard !finished else { return }
+        let value = snapshot()
+        writes.async { [weak self] in
+            guard let self else { return }
+            do { try self.store.write(value) }
+            catch { DispatchQueue.main.async { [weak self] in self?.report(error) } }
+        }
+    }
+    private func report(_ error:Error) {
+        guard lastWriteError == nil else { return }; lastWriteError = error
+        if let view = app?.mainWindows.first?.content {
+            terminalInputFeedback(L("会话布局保存失败，请检查本地数据目录"),in:view)
+        }
+    }
+    /// Must precede session disposal. Sync waits only on file I/O, never AppKit.
+    @discardableResult func finish(restoreOnLaunch:Bool) -> Bool {
+        guard !finished else { return lastWriteError == nil }
+        checkpoint?.cancel(); checkpoint = nil
+        let value = snapshot(cleanExit:true,restoreOnLaunch:restoreOnLaunch)
+        finished = true
+        do { try writes.sync { try store.write(value) }; return true }
+        catch { report(error); return false }
+    }
+    func windowClosed(_ window:MainWindow) {
+        DispatchQueue.main.async { [weak self] in self?.updateBanner(); self?.schedule() }
+    }
+    func ignore() { pending = []; updateBanner(); schedule() }
+    func recover() {
+        pending = install(pending,activateLocal:false)
+        updateBanner(); schedule()
+    }
+    /// Return unresolved records, retaining missing hosts for a later retry.
+    @discardableResult private func install(_ saved:[SessionLayout.Window],activateLocal:Bool) -> [SessionLayout.Window] {
+        guard let app else { return saved }
+        installing = true; defer { installing = false }
+        var unresolved: [SessionLayout.Window] = []
+        var used = Set<ObjectIdentifier>()
+        for record in saved {
+            let existing = app.mainWindows.first { $0.sessionLayoutID == record.id }
+            let target = existing ?? (app.mainWindows.first(where:{ !used.contains(ObjectIdentifier($0)) && $0.tabs.allSatisfy { !$0.closable } }) ?? app.newSessionWindow())
+            used.insert(ObjectIdentifier(target))
+            target.suspendsRestoredActivation = true
+            target.sessionLayoutID = record.id; target.permitsRemoteImmersion = record.detached
+            let size = NSSize(width:max(target.minSize.width,record.width),height:max(target.minSize.height,record.height))
+            var frame = NSRect(origin:.init(x:record.x,y:record.y),size:size)
+            if !NSScreen.screens.contains(where:{ $0.visibleFrame.intersection(frame).width >= 100 && $0.visibleFrame.intersection(frame).height >= 100 }),
+               let screen = NSScreen.main { frame.origin = NSPoint(x:screen.visibleFrame.midX-size.width/2,y:screen.visibleFrame.midY-size.height/2) }
+            target.setFrame(frame,display:false)
+            var failed = record; failed.tabs = []
+            for (index,tab) in record.tabs.enumerated() {
+                if app.mainWindows.contains(where:{ $0.tabs.contains(where:{ $0.id == tab.id }) }) { continue }
+                do { try target.installRestoredTab(tab,at:index+2) } catch { failed.tabs.append(tab) }
+            }
+            let panes = target.sftpTab.sftp.panes
+            if let location = record.sftpLeft,let pane = panes.first { pane.restoreLocation(location) }
+            if let location = record.sftpRight,panes.count > 1 { panes[1].restoreLocation(location) }
+            if let id = record.selectedTabID,let index = target.tabs.firstIndex(where:{ $0.id == id }) { target.select(index) }
+            else { target.select(record.selectedPinnedPage == "sftp" ? 1 : 0) }
+            target.suspendsRestoredActivation = false
+            if activateLocal,target.tabs.indices.contains(target.selTab) {
+                // Local processes cannot cause password/Touch ID cascades.
+                let tab = target.tabs[target.selTab]
+                let leaves = (tab as? WsTab)?.ws.leavesList ?? [tab]
+                for leaf in leaves where leaf.restorationSource?.kind == .local { leaf.activateRestoredSession() }
+            }
+            if !failed.tabs.isEmpty {
+                if !failed.tabs.contains(where:{ $0.id == failed.selectedTabID }) { failed.selectedTabID = nil }
+                unresolved.append(failed)
+            }
+        }
+        return unresolved
+    }
+    private func updateBanner() {
+        guard let app else { return }
+        app.mainWindows.forEach { $0.setRecoveryBanner(nil) }
+        guard pendingTabCount > 0,let window = app.mainWindows.first else { return }
+        let text = vWrappedLabel(String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount),font:.systemFont(ofSize:12),token:"text")
+        let recover = HBtn(L("恢复上次会话"),style:.primary)
+        recover.setAccessibilityIdentifier("session-recover"); recover.onTap = { [weak self] in self?.recover() }
+        let ignore = HBtn(L("忽略"),style:.gray)
+        ignore.setAccessibilityIdentifier("session-recovery-ignore"); ignore.onTap = { [weak self] in self?.ignore() }
+        let row = NSStackView(views:[text,recover,ignore]); row.spacing = 10; row.alignment = .centerY
+        let banner = NSView(); banner.wantsLayer = true; banner.layer?.hbBg = "content"
+        banner.setAccessibilityIdentifier("session-recovery-banner")
+        row.translatesAutoresizingMaskIntoConstraints = false; banner.addSubview(row)
+        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo:banner.leadingAnchor,constant:14),
+            row.trailingAnchor.constraint(equalTo:banner.trailingAnchor,constant:-14),
+            row.centerYAnchor.constraint(equalTo:banner.centerYAnchor)])
+        window.setRecoveryBanner(banner)
+    }
+}
