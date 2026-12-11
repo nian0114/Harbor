@@ -152,6 +152,7 @@ struct VMenuEntry {
     var enabled = true
     var sep = false
     var icon: String?
+    var image: NSImage?
     var shortcut: String?
     var checked = false
     var badge: String?

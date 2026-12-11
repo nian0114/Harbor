@@ -44,6 +44,9 @@ final class RemoteAppWindows {
         var localPreview: CGRect?
         var expectedNativeFrame: CGRect?
         var expectedRemoteFrame: CGRect?
+        var smallIcon: RemoteAppIcon?
+        var largeIcon: RemoteAppIcon?
+        var icon: RemoteAppIcon? { largeIcon ?? smallIcon }
     }
     let source: RemoteAppFramebuffer
     private(set) var entries: [UInt32: Entry] = [:]
@@ -109,6 +112,13 @@ final class RemoteAppWindows {
                 if let localMove, active != 0, active != localMove.id { cancelLocalMove() }
                 reconcileFamilies(); onChange?()
             case Int32(HB_RD_RAIL_LOCAL_MOVE.rawValue): receiveLocalMove(event)
+            case Int32(HB_RD_RAIL_WINDOW_ICON.rawValue):
+                guard event.id <= UInt64(UInt32.max), (0...1).contains(event.x),
+                      var entry = entries[UInt32(event.id)], entry.generation == event.done,
+                      let icon = RemoteAppIcon(event) else { return }
+                if event.x == 1 { entry.largeIcon = icon } else { entry.smallIcon = icon }
+                entries[UInt32(event.id)] = entry
+                entry.window.miniwindowImage = entry.icon?.image; onChange?()
             case Int32(HB_RD_RAIL_CLEARED.rawValue): clear()
             case Int32(HB_RD_RAIL_UNAVAILABLE.rawValue): invalidate()
             default: break
@@ -207,6 +217,15 @@ final class RemoteAppWindows {
         if let tracker = localMove, tracker.id == state.id { tracker.updateLimits(state.minmax) }
         if state.isShown, localMove?.id != state.id { setRemoteFrame(state.frame,for:state.id) }
         onChange?()
+    }
+    func windowMenuEntries() -> [VMenuEntry] {
+        entries.sorted { $0.key < $1.key }.map { id,entry in
+            var item = VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),
+                enabled:relations.visible.contains(id) || (entry.state.isEnabled && relations.ownerAvailable.contains(id) && [2,6,7,11].contains(entry.state.show)),
+                checked:active == id) { [weak self] in self?.focus(id,generation:entry.generation) }
+            item.image = entry.icon?.image
+            return item
+        }
     }
     private func reconcileFamilies() {
         let old = relations, focused = entries.first { $0.value.window.isKeyWindow }?.key
