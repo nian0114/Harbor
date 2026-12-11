@@ -29,6 +29,7 @@ final class CollaborationBoardTests:XCTestCase {
         let before=try board.task(ticket.workID,credential:member)
         graph.goal="Next workspace goal"; graph.works[0].assignments[0].prompt="Next instruction"
         graph.works[0].assignments[0].templateVersion=2; graph.works[0].assignments[0].role = .backend
+        graph.works[0].assignments[0].templateID=UUID(); graph.works[0].assignments[0].templateName="Personal backend"
         graph.members[0].launch.modelID="next-model"
         try board.updateGraph(graph)
         let after=try board.task(ticket.workID,credential:member)
@@ -49,6 +50,8 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertEqual(current.workspaceGoal,"Next workspace goal")
         XCTAssertEqual(current.assignment.prompt,"Next instruction"); XCTAssertEqual(current.assignment.templateVersion,2)
         XCTAssertEqual(current.assignment.role,.backend)
+        XCTAssertEqual(current.assignment.templateID,graph.works[0].assignments[0].templateID)
+        XCTAssertEqual(current.assignment.templateName,"Personal backend")
         XCTAssertEqual(board.snapshot.engine.runs[ticket.workID]?.history.last?.dispatched,[ticket],"Round history retains the actual dispatched prompt")
     }
     func testExclusiveOwnerPreventsAnotherControllerOverwritingLiveBoardState() throws {

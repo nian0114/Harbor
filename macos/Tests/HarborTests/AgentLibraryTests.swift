@@ -54,4 +54,17 @@ final class AgentLibraryTests:XCTestCase {
         let after=try configuration.environment(inherited:["DROP":"inherited"],profile:AgentConnectionProfile.overlay(base,with:member),secret:{ _ in XCTFail("Unused credential must not resolve"); return "" })
         XCTAssertEqual(before,["BASE":"profile","EXTRA":"member"]); XCTAssertEqual(after,before)
     }
+    func testPersonalPromptBodiesAndVersionsPersistWhileOldProfileOnlyLibrariesDecode() throws {
+        let legacy=try JSONDecoder().decode(AgentLibrary.self,from:Data(#"{"schema":1,"profiles":[]}"#.utf8))
+        XCTAssertNil(legacy.prompts)
+        let store=store(),template=AgentPromptTemplate(name:"Personal review",role:.testing,prompt:"Check independently and attach evidence.")
+        try store.update { $0.prompts=[template] }
+        XCTAssertEqual(try store.read().prompts,[template])
+        try store.update { $0.prompts?[0].prompt="New review draft"; $0.prompts?[0].version=2 }
+        XCTAssertEqual(try store.read().prompts?.first?.version,2)
+        let before=try Data(contentsOf:store.directory.appendingPathComponent("agent-library.json"))
+        XCTAssertThrowsError(try store.update { $0.prompts?[0].prompt="" })
+        XCTAssertEqual(try Data(contentsOf:store.directory.appendingPathComponent("agent-library.json")),before)
+        try store.update { $0.prompts=[] }; XCTAssertTrue(try store.read().prompts?.isEmpty == true)
+    }
 }

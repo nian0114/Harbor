@@ -304,10 +304,28 @@ inherited values outside the small public terminal/path/model set. Preview never
 reads Vault secrets or makes a provider request. Active connection tests, live
 model discovery and actual 429 observations remain separate runtime work.
 
+### Personal role templates
+
+The library's optional `prompts` array retains profile-only schema-1 file
+compatibility. Each personal template has a stable UUID, name, role, version and
+bounded nonempty role text. It contains no member launch environment or resolved
+credentials. Saving, updating (with stale-editor comparison) and deletion use the
+same private transaction store. Updating advances the version; deletion removes
+the library entry without altering existing works or dispatch records.
+
+An assignment optionally records `templateID` and `templateName` alongside its
+own prompt and `templateVersion`. Applying a personal template copies its text;
+it does not create a live link that future library edits can rewrite. Native
+role/personal switching caches separate drafts for each work/member/template in
+the open editor. Restore original reloads the current library version explicitly;
+missing templates remain visibly deleted with their copied text intact. Workflow
+reopen preserves assignment text and provenance. Template/provenance edits are
+future dispatch configuration; existing task tickets retain their snapshots.
+
 The native editor and local durable CLI/socket exist, but are not yet a live
 collaboration runner. Safe PTY dispatch, remote board forwarding/startup, live
-connection/model tests, complete runtime navigation and personal prompt
-templates remain subsequent layers. Remaining canvas refinements include the
+connection/model tests and complete runtime navigation remain subsequent layers.
+Remaining canvas refinements include the
 full inline policy/leader controls and animated return routing. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.

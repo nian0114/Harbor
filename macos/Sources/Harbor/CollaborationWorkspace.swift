@@ -40,7 +40,7 @@ final class CollaborationWorkspace:NSObject {
     let terminalButton=HBtn(L("查看终端"),style:.primary)
     private var selectedWork:UUID?,selectedMember:UUID?,roleMember:UUID?
     private var actions:[ObjectIdentifier:()->Void]=[:],delegates:[NSObject]=[]
-    private var roleDrafts:[String:[Graph.Role:String]]=[:]
+    private var roleDrafts:[String:[String:Graph.Assignment]]=[:]
     private var metadataObserver:NSObjectProtocol?
     private var goalDelegate:CollaborationEditDelegate?
     private(set) var editor:CollaborationEditor
@@ -258,18 +258,93 @@ final class CollaborationWorkspace:NSObject {
         let names=work.assignments.map { assignment in editor.graph.members.first { $0.id == assignment.memberID }?.name ?? "?" }
         popup(L("岗位 Prompt · 成员"),items:names,index:work.assignments.firstIndex(where:{ $0.memberID == memberID }) ?? 0,id:"collaboration-prompt-member") { [weak self] index in self?.roleMember=work.assignments[index].memberID; self?.rebuildInspector() }
         popup(L("岗位模板"),items:Graph.Role.allCases.map(\.localizedTitle),index:Graph.Role.allCases.firstIndex(of:chosen.role) ?? 0,id:"collaboration-prompt-role") { [weak self] index in
-            guard let self else { return }; self.roleDrafts[key,default:[:]][chosen.role]=chosen.prompt
-            let role=Graph.Role.allCases[index],prompt=self.roleDrafts[key]?[role] ?? role.defaultPrompt
-            self.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i].role=role; work.assignments[i].prompt=prompt } }
+            guard let self else { return }; self.roleDrafts[key,default:[:]][self.promptKey(chosen)]=chosen
+            let role=Graph.Role.allCases[index]
+            var next=self.roleDrafts[key]?["role:"+role.rawValue] ?? .init(memberID:memberID,role:role,prompt:role.defaultPrompt)
+            next.duty=chosen.duty
+            self.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i]=next } }
+        }
+        let templates=(try? AgentTermTab.library.read().prompts) ?? [],selected=templates.first { $0.id == chosen.templateID }
+        let missing=chosen.templateID != nil && selected == nil
+        popup(L("个人模板"),items:[L("使用岗位模板")]+templates.map(\.name)+(missing ? [L("已删除的个人模板")+" · "+(chosen.templateName ?? "")] : []),index:templates.firstIndex(where:{ $0.id == chosen.templateID }).map { $0+1 } ?? (missing ? templates.count+1 : 0),id:"collaboration-personal-prompt") { [weak self] index in
+            guard let self,index <= templates.count else { return }
+            self.roleDrafts[key,default:[:]][self.promptKey(chosen)]=chosen
+            var next:Graph.Assignment
+            if index == 0 { next=self.roleDrafts[key]?["role:"+chosen.role.rawValue] ?? .init(memberID:memberID,role:chosen.role,prompt:chosen.role.defaultPrompt) }
+            else {
+                let template=templates[index-1]
+                next=self.roleDrafts[key]?["personal:"+template.id.uuidString] ?? .init(memberID:memberID,role:template.role,prompt:template.prompt,templateVersion:template.version,templateID:template.id,templateName:template.name)
+            }
+            next.duty=chosen.duty
+            self.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i]=next } }
         }
         field(L("岗位职责"),value:chosen.prompt,id:"collaboration-role-prompt",multiline:true) { [weak self] prompt in self?.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i].prompt=prompt } } }
-        append(button(L("恢复默认 Prompt"),id:"collaboration-reset-prompt") { [weak self] in self?.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) { work.assignments[i].prompt=work.assignments[i].role.defaultPrompt } } })
+        caption((chosen.templateName ?? chosen.role.localizedTitle)+" · "+String(format:L("模板版本 %d"),chosen.templateVersion))
+        append(button(chosen.templateID == nil ? L("恢复默认 Prompt") : L("恢复个人模板原稿"),id:"collaboration-reset-prompt") { [weak self] in
+            guard chosen.templateID == nil || selected != nil else { self?.feedback(); return }
+            self?.editWork(id) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == memberID }) {
+                work.assignments[i].prompt=selected?.prompt ?? work.assignments[i].role.defaultPrompt
+                if let selected { work.assignments[i].role=selected.role }
+                work.assignments[i].templateVersion=selected?.version ?? 1; work.assignments[i].templateName=selected?.name
+            } }
+        })
+        append(button(L("另存为个人模板"),id:"collaboration-save-prompt") { [weak self] in self?.savePrompt(work:id,member:memberID,updating:nil) })
+        if let selected {
+            append(button(L("更新个人模板"),id:"collaboration-update-prompt") { [weak self] in self?.savePrompt(work:id,member:memberID,updating:selected) })
+            append(button(L("删除个人模板"),id:"collaboration-delete-prompt") { [weak self] in self?.deletePrompt(selected) })
+        }
         append(button(L("预览任务说明"),id:"collaboration-task-preview") { [weak self] in
             guard let self,let window=self.view.window as? MainWindow else { return }
             let modal=HModal(title:L("任务说明"),icon:"clipboard",width:520)
             modal.addBody(vWrappedLabel([self.editor.graph.goal,work.goal,chosen.prompt,work.deliverable,work.acceptance].filter { !$0.isEmpty }.joined(separator:"\n\n"),font:.systemFont(ofSize:13),token:"text"))
             modal.addFootBtn(L("关闭"),accept:false); modal.present(kind:"collaboration-preview",in:window) { _ in }
         })
+    }
+    private func promptKey(_ assignment:Graph.Assignment) -> String { assignment.templateID.map { "personal:"+$0.uuidString } ?? "role:"+assignment.role.rawValue }
+    private func savePrompt(work:UUID,member:UUID,updating initial:AgentPromptTemplate?) {
+        guard let window=view.window as? MainWindow,let assignment=editor.graph.work(work)?.assignments.first(where:{ $0.memberID == member }) else { return }
+        let modal=HModal(title:initial == nil ? L("另存为个人模板") : L("更新个人模板"),width:500),name=NSTextField(string:initial?.name ?? assignment.role.localizedTitle)
+        name.setAccessibilityIdentifier("collaboration-template-name"); modal.addBody(formLabeledGroup(L("模板名称"),input:formField(name)))
+        modal.addBody(vWrappedLabel(L("模板只保存岗位正文，不含成员的环境或保险库凭据。已派发任务保持原稿。"),font:.systemFont(ofSize:12),token:"text2"))
+        let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); modal.addBody(errorLabel)
+        var saved:AgentPromptTemplate?
+        modal.addFootBtn(L("取消"),accept:false); modal.addFootBtn(L("保存"),style:.primary,accept:true,id:"collaboration-template-save")
+        modal.permitsDismissal={ [weak modal] accepted in
+            guard accepted else { return true }
+            do {
+                let template=AgentPromptTemplate(id:initial?.id ?? UUID(),name:name.stringValue,role:assignment.role,prompt:assignment.prompt,version:(initial?.version ?? 0)+1)
+                try AgentTermTab.library.update { library in
+                    var templates=library.prompts ?? []
+                    if let initial {
+                        guard let i=templates.firstIndex(where:{ $0.id == initial.id }),templates[i] == initial else { throw CollaborationError.invalidConfiguration }
+                        templates[i]=template
+                    } else { templates.append(template) }
+                    library.prompts=templates
+                }
+                saved=template; return true
+            } catch { errorLabel.stringValue=L("无法保存个人模板，请检查名称、正文或重新打开以读取最新版本。"); modal?.refitToContent(); return false }
+        }
+        modal.present(kind:"collaboration-prompt-template",in:window) { [weak self] accepted in
+            if accepted,let saved,let self {
+                self.roleDrafts[work.uuidString+member.uuidString,default:[:]][self.promptKey(assignment)]=assignment
+                self.editWork(work) { work in if let i=work.assignments.firstIndex(where:{ $0.memberID == member }),work.assignments[i].prompt == assignment.prompt {
+                work.assignments[i].templateID=saved.id; work.assignments[i].templateName=saved.name; work.assignments[i].templateVersion=saved.version
+                } }
+            }
+        }
+    }
+    private func deletePrompt(_ template:AgentPromptTemplate) {
+        guard let window=view.window as? MainWindow else { return }
+        let modal=HModal(title:L("删除个人模板"),width:460)
+        modal.addBody(vWrappedLabel(L("已有工作保留自己的岗位正文和版本，删除不会改写当前任务。"),font:.systemFont(ofSize:13),token:"text"))
+        let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); modal.addBody(errorLabel)
+        modal.addFootBtn(L("取消"),accept:false); modal.addFootBtn(L("删除"),style:.danger,accept:true,id:"collaboration-template-delete")
+        modal.permitsDismissal={ accepted in
+            guard accepted else { return true }
+            do { try AgentTermTab.library.update { $0.prompts?.removeAll { $0.id == template.id } }; return true }
+            catch { errorLabel.stringValue=L("无法保存个人模板，请检查名称、正文或重新打开以读取最新版本。"); return false }
+        }
+        modal.present(kind:"collaboration-prompt-delete",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
     }
     private func memberFields(_ member:Graph.Member) {
         let id=member.id

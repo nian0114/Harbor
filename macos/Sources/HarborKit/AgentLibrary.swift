@@ -28,13 +28,29 @@ public struct AgentConnectionProfile:Codable,Equatable {
     }
 }
 
+public struct AgentPromptTemplate:Codable,Equatable {
+    public var id:UUID,name:String,role:CollaborationGraph.Role,prompt:String,version:Int
+    public init(id:UUID = UUID(),name:String,role:CollaborationGraph.Role,prompt:String,version:Int = 1) {
+        self.id=id; self.name=name; self.role=role; self.prompt=prompt; self.version=version
+    }
+    public func validate() throws {
+        guard !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,name.utf8.count <= 512,!name.contains("\u{0}"),
+              !prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,prompt.utf8.count <= 65536,!prompt.contains("\u{0}"),
+              (1...1_000_000).contains(version) else { throw CollaborationError.invalidConfiguration }
+    }
+}
+
 public struct AgentLibrary:Codable,Equatable {
     public var schema=1
     public var profiles:[AgentConnectionProfile]=[]
+    public var prompts:[AgentPromptTemplate]?
     public init() {}
     public func validate() throws {
         guard schema == 1,profiles.count <= 128,Set(profiles.map(\.id)).count == profiles.count else { throw CollaborationError.invalidConfiguration }
         try profiles.forEach { try $0.validate() }
+        let templates=prompts ?? []
+        guard templates.count <= 256,Set(templates.map(\.id)).count == templates.count else { throw CollaborationError.invalidConfiguration }
+        try templates.forEach { try $0.validate() }
     }
     public func profile(_ id:UUID?,tool:CollaborationGraph.Tool) throws -> AgentConnectionProfile? {
         guard let id else { return nil }
