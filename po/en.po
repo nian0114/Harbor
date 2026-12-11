@@ -9271,3 +9271,66 @@ msgstr "Long document. Switch to Raw to view the complete source."
 
 msgid "按住 ⌘ 点击预览 Markdown"
 msgstr "Hold ⌘ and click to preview Markdown"
+
+msgid "文件拖拽行为"
+msgstr "File drop behavior"
+
+msgid "双区选择（默认）"
+msgstr "Choose between two drop zones (default)"
+
+msgid "始终插入文件名（按住 ⌥ 改上传）"
+msgstr "Always insert filenames (hold ⌥ to upload)"
+
+msgid "始终直接上传（按住 ⌥ 改插文件名）"
+msgstr "Always upload (hold ⌥ to insert filenames)"
+
+msgid "SSH 文件拖入"
+msgstr "Files dropped into SSH"
+
+msgid "上传完成后自动插入远端路径"
+msgstr "Insert remote paths automatically after upload"
+
+msgid "上传到远端目录"
+msgstr "Upload to the remote directory"
+
+msgid "仅插入文件名"
+msgstr "Insert filenames only"
+
+msgid "按住 ⌥ 插入本地完整路径"
+msgstr "Hold ⌥ to insert full local paths"
+
+msgid "插入本地完整路径"
+msgstr "Insert full local paths"
+
+msgid "文件夹"
+msgstr "Folder"
+
+msgid "共 %d 项"
+msgstr "%d items total"
+
+msgid "上传正在进行，请等待或取消当前任务"
+msgstr "An upload is running. Wait or cancel the current transfer."
+
+msgid "插入远端路径"
+msgstr "Insert remote paths"
+
+msgid "上传已取消"
+msgstr "Upload cancelled"
+
+msgid "已上传 %d 项至 %@"
+msgstr "Uploaded %d items to %@"
+
+msgid "文件传输失败"
+msgstr "File transfer failed"
+
+msgid "正在上传至 %@ · %@"
+msgstr "Uploading to %@ · %@"
+
+msgid "正在连接文件传输…"
+msgstr "Connecting for file transfer…"
+
+msgid "终端正忙或连接已变化，请稍后插入路径"
+msgstr "The terminal is busy or its connection changed. Insert paths later."
+
+msgid "无法启动文件传输"
+msgstr "Could not start file transfer"

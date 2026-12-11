@@ -136,6 +136,9 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     var onFindClose: (() -> Void)?
     var onCommandSubmit: ((String) -> Void)?
     var onMarkdownPath: ((String) -> Void)?
+    var onFilesHover: (([URL],NSPoint,Bool) -> Bool)?
+    var onFilesDrop: (([URL],NSPoint,Bool) -> Bool)?
+    var onFilesExit: (() -> Void)?
     var openLink:(URL)->Bool = { NSWorkspace.shared.open($0) }
     private struct LinkPress {
         let vt:OpaquePointer,url:URL
@@ -1654,22 +1657,37 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         return TerminalFileDrop.text(from: sender.draggingPasteboard,
                                      filenamesOnly: NSEvent.modifierFlags.contains(.option))
     }
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        fileDropText(sender) == nil ? [] : .copy
+    private func remoteDrop(_ sender:NSDraggingInfo,perform:Bool) -> Bool? {
+        guard let callback = perform ? onFilesDrop : onFilesHover else { return nil }
+        guard !isPreview,offlineInput == nil,extVt == nil,session?.alive == true,
+              sender.draggingSourceOperationMask.contains(.copy),let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard) else { onFilesExit?(); return false }
+        return callback(urls,convert(sender.draggingLocation,from:nil),NSEvent.modifierFlags.contains(.option))
     }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let remote = remoteDrop(sender,perform:false) { return remote ? .copy : [] }
+        return fileDropText(sender) == nil ? [] : .copy
+    }
+    override func draggingExited(_ sender:NSDraggingInfo?) { onFilesExit?() }
+    override func concludeDragOperation(_ sender:NSDraggingInfo?) { onFilesExit?() }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         draggingEntered(sender)
     }
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        fileDropText(sender) != nil
+        remoteDrop(sender,perform:false) ?? (fileDropText(sender) != nil)
     }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let remote = remoteDrop(sender,perform:true) { return remote }
         guard let text = fileDropText(sender) else { return false }
         onFocusRequest?()
         window?.makeFirstResponder(self)
         mirrorInput(.paste(text))
         sendPasteText(text)
         return true
+    }
+    func pasteDroppedText(_ text:String,focus:Bool = true,mirror:Bool = true) {
+        guard acceptsInput,offlineInput == nil,extVt == nil else { return }
+        if focus { onFocusRequest?(); window?.makeFirstResponder(self) }
+        if mirror { mirrorInput(.paste(text)) }; sendPasteText(text)
     }
     override func selectAll(_ sender: Any?) {
         guard let vt = self.vt else { return }

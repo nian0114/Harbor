@@ -107,7 +107,7 @@ final class TerminalMarkdownPreview {
         row.wantsLayer = true; row.layer?.hbBgResolver = { Theme.c("subtle").color.withAlphaComponent(0.94).cgColor }; row.layer?.cornerRadius = 16
         row.layer?.borderWidth = 1; row.layer?.hbBorder = "line"
         row.translatesAutoresizingMaskIntoConstraints = false; leaf.view.addSubview(row)
-        NSLayoutConstraint.activate([row.trailingAnchor.constraint(equalTo:leaf.view.trailingAnchor,constant:-12),row.bottomAnchor.constraint(equalTo:leaf.view.bottomAnchor,constant:-12),row.widthAnchor.constraint(lessThanOrEqualTo:leaf.view.widthAnchor,constant:-20)])
+        NSLayoutConstraint.activate([row.trailingAnchor.constraint(equalTo:leaf.view.trailingAnchor,constant:-12),row.bottomAnchor.constraint(equalTo:leaf.view.bottomAnchor,constant:(leaf as? SSHTab)?.fileDrop.progressPill == nil ? -12 : -90),row.widthAnchor.constraint(lessThanOrEqualTo:leaf.view.widthAnchor,constant:-20)])
         pill = row
     }
     func hidePill() { pill?.removeFromSuperview(); pill = nil }

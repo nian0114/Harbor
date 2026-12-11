@@ -573,6 +573,15 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         settings.append(VPanelColumns(left: group(L("光标样式"), cursor), right: concurrencyGroup))
         _ = toggle(L("⌥ 键作为 Meta"), key: "option-meta", on: v.setting("option_meta") == "1", action: #selector(changed))
 
+        settings.append(vSectionTitle(L("文件拖拽行为")))
+        let drop = NSPopUpButton()
+        drop.setAccessibilityIdentifier("appearance-ssh-drop-mode")
+        drop.addItems(withTitles:[L("双区选择（默认）"),L("始终直接上传（按住 ⌥ 改插文件名）"),L("始终插入文件名（按住 ⌥ 改上传）")])
+        let dropConfiguration = FileDropConfiguration(setting:v.setting)
+        drop.selectItem(at:FileDropConfiguration.Mode.allCases.firstIndex(of:dropConfiguration.mode) ?? 0)
+        drop.target = self; drop.action = #selector(dropModeChanged)
+        settings.append(group(L("SSH 文件拖入"),drop))
+        _ = toggle(L("上传完成后自动插入远端路径"),key:"ssh-drop-insert-paths",on:dropConfiguration.automaticPaths,action:#selector(dropPathsChanged))
         settings.append(vSectionTitle(L("系统集成")))
         settings.append(vSectionTitle(L("启动与退出")))
         let exit = NSPopUpButton()
@@ -640,6 +649,11 @@ final class AppearancePanel: NSView, NSTextFieldDelegate {
         }
         refresh(settings)
     }
+    @objc private func dropModeChanged(_ popup:NSPopUpButton) {
+        guard FileDropConfiguration.Mode.allCases.indices.contains(popup.indexOfSelectedItem) else { return }
+        v.setSetting("ssh_drop_mode",FileDropConfiguration.Mode.allCases[popup.indexOfSelectedItem].rawValue)
+    }
+    @objc private func dropPathsChanged(_ toggle:VSwitch) { v.setSetting("ssh_drop_insert_paths",toggle.isOn ? "1" : "0") }
     @objc private func exitPolicyChanged(_ popup:NSPopUpButton) {
         guard (0..<3).contains(popup.indexOfSelectedItem) else { return }
         v.setSetting("session_exit_policy",["ask","restore","clean"][popup.indexOfSelectedItem])
