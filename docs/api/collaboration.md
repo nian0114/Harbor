@@ -71,7 +71,11 @@ all fail returns to the referenced/configured responsible work without asking a
 judge to override it. Mixed results collect every designated on-demand opinion
 before applying unanimity/majority/human policy. A tie or unresolved unanimity
 requires a human. Assistance with a blocked check still requires the primary
-reviewer to submit again; assistance cannot manufacture a passing check. Evidence
+reviewer to submit again; assistance cannot manufacture a passing check. Any new
+primary result invalidates collected assistance votes and in-flight on-demand
+tickets from the prior evidence context. Late verdicts are rejected; automatic
+policy may invite fresh adjudication, while a manual invitation must be renewed.
+Board messages and dispatch history retain the original evidence. Evidence
 is required for negative/blocked results and blocker flags. Missing participants,
 targets or judges are explicit gates, never implied approval. Manual intervention
 is available independently of automatic disagreement/blocked triggers.
