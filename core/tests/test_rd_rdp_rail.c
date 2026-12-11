@@ -112,6 +112,13 @@ static void rail_windows(void)
         cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){CHECK_EQ_STR(cJSON_GetObjectItem(json,"title")->valuestring,"New");CHECK_EQ_INT((uint32_t)cJSON_GetObjectItem(json,"style")->valuedouble,WS_POPUP);cJSON_Delete(json);}hb_rd_event_clear(&event);
     }
     CHECK(!hb_rd_next_event(&f.rd,&event));
+    CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_TITLE,0,0,0,0,second,sizeof second));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){
+            CHECK(cJSON_IsFalse(cJSON_GetObjectItem(json,"rects_known")));
+            CHECK(cJSON_IsFalse(cJSON_GetObjectItem(json,"visibility_known")));cJSON_Delete(json);
+        }hb_rd_event_clear(&event);
+    }
     CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_WND_OFFSET,-300,80,0,0,NULL,0));
     WINDOW_ORDER_INFO deleted={.windowId=10};CHECK(f.window.WindowDelete(&f.context,&deleted));
     CHECK(window_order(&f,10,create,200,300,320,200,first,sizeof first));
@@ -127,7 +134,18 @@ static void rail_windows(void)
         cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){
             CHECK_EQ_INT(cJSON_GetArrayItem(cJSON_GetArrayItem(cJSON_GetObjectItem(json,"rects"),0),2)->valueint,320);
             CHECK_EQ_INT(cJSON_GetArrayItem(cJSON_GetArrayItem(cJSON_GetObjectItem(json,"visibility"),0),0)->valueint,5);
+            CHECK(cJSON_IsTrue(cJSON_GetObjectItem(json,"rects_known")));CHECK(cJSON_IsTrue(cJSON_GetObjectItem(json,"visibility_known")));
             CHECK_EQ_INT(cJSON_GetObjectItem(json,"visible_x")->valueint,200);CHECK_EQ_INT(cJSON_GetObjectItem(json,"client_delta_y")->valueint,30);cJSON_Delete(json);
+        }hb_rd_event_clear(&event);
+    }
+    geometry.fieldFlags=WINDOW_ORDER_TYPE_WINDOW|WINDOW_ORDER_FIELD_VISIBILITY;
+    geometry_state.numVisibilityRects=0;geometry_state.visibilityRects=NULL;
+    CHECK(f.window.WindowUpdate(&f.context,&geometry,&geometry_state));
+    CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_TITLE,0,0,0,0,second,sizeof second));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){
+            CHECK(cJSON_IsTrue(cJSON_GetObjectItem(json,"visibility_known")));CHECK_EQ_INT(cJSON_GetArraySize(cJSON_GetObjectItem(json,"visibility")),0);
+            CHECK(cJSON_IsTrue(cJSON_GetObjectItem(json,"rects_known")));CHECK_EQ_INT(cJSON_GetArraySize(cJSON_GetObjectItem(json,"rects")),1);cJSON_Delete(json);
         }hb_rd_event_clear(&event);
     }
     UINT32 ids[]={10,20};MONITORED_DESKTOP_ORDER desktop={.activeWindowId=10,.numWindowIds=2,.windowIds=ids};
