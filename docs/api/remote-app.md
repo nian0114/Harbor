@@ -196,6 +196,30 @@ window's small server geometry does not shrink its native restore frame; its
 window-list entry requests restore instead of disappearing from the list.
 Clipboard/file-drop permissions reuse the owning desktop session's policy.
 
+Native ownership uses only exact owner generations in the same session. A
+bounded forest rejects self/cyclic chains before AppKit child-window calls;
+unbound owners remain provisional standalone windows. A known missing/replaced
+owner suppresses its old descendants until explicit owner metadata rebinds or
+detaches them. Minimized/hidden owners suppress descendants without changing
+their remote show states. Children are detached before a parent is closed;
+each keeps its own server deletion lifecycle. AppKit's automatic child movement
+is corrected to each child's peer geometry or current preview, preventing
+fabricated child MOVE feedback. Ordering respects owner-before-child geometry
+updates and child-above-owner stacking without changing other sessions' windows.
+
+Ownership does not itself imply modality. `WS_DISABLED` blocks that window's
+input, file drops, activation/close/mode controls and local tracking; held keys
+are released. Focus requests for a disabled owner choose its eligible active
+descendant, then server Z order. Enabled modeless owners remain focusable.
+`WS_EX_NOACTIVATE` popups keep pointer input and active-app hover while leaving
+keyboard focus to an eligible owner/dialog. The client does not start an
+application-wide AppKit modal loop or steal focus from unrelated applications.
+Restore requests retain exact instance identity while waiting for peer show
+state. Worker dispatch also drops queued window controls after `WS_DISABLED`
+and activation after `WS_EX_NOACTIVATE` arrive; deactivation remains possible.
+Ordinary RDP key/pointer APIs remain session input governed by remote OS focus,
+not a new window-addressed input protocol.
+
 The status panel distinguishes negotiation, ARC readiness, execute result and
 received window metadata. None is a presented-pixel or frame-rate receipt. For
 `not_in_allowlist`, a foreground tab opens the guide automatically (a background
@@ -211,7 +235,7 @@ RemoteApp. Launch denial, uncertain execution results, authentication/certificat
 errors, channel loss and malformed orders keep their own error workflow rather
 than masquerading as unsupported-host readiness. Other L3 compatibility paths
 remain pending. Complete native
-shape hit-through, owned/modal-window behavior,
+shape hit-through and further real-Windows owned/modal-window compatibility,
 multiple app launches on one connection, icons and Dock proxies remain pending.
 
 The production settings, channel binding/window callbacks, bounded metadata,

@@ -11,7 +11,7 @@
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
-| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
+| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、owner弹窗关系、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP普通文件生产双向通道/原生胶囊及Mac按需文件URL/选目录接收已接入；默认Desktop、目录和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
 
@@ -468,3 +468,13 @@ Core全部目标编译通过；1705条RAIL检查与真实TLS/RDP、display、pai
 Core完整窗口快照新增owner_generation十进制字符串，精确保留uint64代次，避免JSON double在2^53以上丢精度。OWNER字段到达时绑定当前owner实例；先于owner创建的弹窗等待首次实例并更新快照。owner删除后保留已绑定旧代次，不因ID复用自动改挂新窗口，只有新的显式OWNER字段才重新绑定。macOS模型兼容缺字段的旧快照为未绑定，拒绝非法/溢出/非规范或numeric代次，并区分WS_DISABLED与WS_EX_NOACTIVATE。
 
 1771条Core RAIL检查和22项原生模型/窗口/画面回归通过，日志rail-owner-generation-core.log、rail-owner-generation-native.log。该阶段提供身份元数据，原生owner关系、模态焦点/输入门禁和循环处理在后续阶段接入，不将其计为已完成的Windows弹窗联验。
+
+## FR-07 原生owner弹窗、显示与输入关系
+
+增加有界RemoteAppWindowRelations，按同会话ID/代次构建森林，先排除自环和循环链，再调用AppKit父子窗口API。未绑定owner的窗口暂作独立窗口；已知owner删除或换代后隐藏旧子树，不挂新实例，等待新的OWNER或detach字段。隐藏/最小化owner抑制子树，恢复只恢复子窗口本身仍声明显示的部分；不擅自制造show状态。关闭本地父窗口前先拆子关系，远端子窗口仍分别等待自己的删除回执；跨会话相同ID不关联。
+
+明确区分ownership与模态：仅WS_DISABLED禁用该窗口输入/拖放/关闭与模式控制并释放已按键，取消在途本地拖动；焦点选择其可用活动子孙，再参考服务端Z序。modeless owner仍可独立聚焦。NOACTIVATE弹窗保留鼠标与active-app hover，不抢键盘焦点；不建立阻塞整个Harbor的AppKit modal loop。工作线程也按最新disabled/noactivate状态撤销入队旧控制，允许必要deactivation，重新启用不复活旧拖动。普通RDP键盘/指针仍是同一session输入，由远端OS决定焦点。
+
+AppKit自动跟随owner移动的子窗口被恢复到各自peer/预览几何，避免回发假的子窗口MOVE。全树按owner先、子窗口后的几何与反向堆叠更新；父子拆挂期间抑制控制回声，取整后的几何记录继续生效。窗口列表/模式菜单按有效显示与可写状态启用，还原操作按原实例等待show回执，不将新窗口误当还原目标。
+
+1842条RAIL检查与真实TLS/RDP、display、paint、framebuffer共5组Core回归通过，73项关系模型/原生窗口/输入/菜单/焦点/像素兼容回归通过，i18n2053条Swift/1090条C通过。日志rail-owner-core-verified.log、rail-owner-native-verified.log、rail-owner-i18n.log。测试使用真实AppKit父子关系与受控协议事件，不代替Windows模态窗口、真实键鼠、跨屏和120Hz联验；现代GFX、形状穿透、图标/Dock/Helper等仍继续实施。

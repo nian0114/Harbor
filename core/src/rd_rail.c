@@ -35,6 +35,7 @@ struct hb_rd_rail {
     UINT32 move_window;
     UINT16 move_type;
 };
+static void rail_move_event(hb_rd_rail *r,bool start,int x,int y);
 static void rail_event(hb_rd_rail *r,int stage,uint32_t id,const char *text,int detail)
 {
     hb_rd_event event={.type=HB_RD_EV_RAIL,.code=stage,.id=id,.done=(uint32_t)detail,.text=(char *)text};hb__rd_push(r->rd,&event);
@@ -144,7 +145,11 @@ static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info
        next.client_x < -1000000||next.client_x>1000000||next.client_y < -1000000||next.client_y>1000000||
        next.delta_x < -1000000||next.delta_x>1000000||next.delta_y < -1000000||next.delta_y>1000000||
        next.visible_x < -1000000||next.visible_x>1000000||next.visible_y < -1000000||next.visible_y>1000000)goto bad;
-    r->windows[index]=next;if(fresh)r->count++;rail_window_event(r,&next);
+    r->windows[index]=next;if(fresh)r->count++;
+    if((next.style&WS_DISABLED)&&r->move_epoch&&r->move_window==next.id&&r->move_generation==next.generation){
+        rail_move_event(r,false,0,0);r->move_epoch=0;
+    }
+    rail_window_event(r,&next);
     if(fresh)for(size_t i=0;i<r->count&&!r->failed;i++){
         rail_window *child=&r->windows[i];
         if(child->owner_pending&&child->owner==next.id){child->owner_generation=next.generation;child->owner_pending=false;rail_window_event(r,child);}
@@ -243,6 +248,7 @@ static UINT rail_local_move(RailClientContext *context,const RAIL_LOCALMOVESIZE_
     if(!window)goto out;
     if(order->isMoveSizeStart){
         if(order->moveSizeType<RAIL_WMSZ_LEFT||order->moveSizeType>RAIL_WMSZ_KEYSIZE){rail_unavailable(r,"invalid_local_move");status=ERROR_INVALID_DATA;goto out;}
+        if(window->style&WS_DISABLED)goto out;
         pthread_mutex_lock(&r->rd->in_mu);
         bool readonly=atomic_load(&r->rd->view_only);uint64_t policy=atomic_load(&r->rd->rail_control_epoch);
         pthread_mutex_unlock(&r->rd->in_mu);if(readonly)goto out;
@@ -352,6 +358,8 @@ void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
     if(r->failed||!r->ready||!r->channel||atomic_load(&r->rd->view_only))goto out;
     rail_window *window=NULL;for(size_t i=0;i<r->count;i++)if(r->windows[i].id==input->id&&r->windows[i].generation==input->related){window=&r->windows[i];break;}
     if(!window)goto out;
+    if((window->style&WS_DISABLED)&&!(input->keysym==HB_RD_RAIL_ACTIVATE&&!input->down))goto out;
+    if((window->extended&WS_EX_NOACTIVATE)&&input->keysym==HB_RD_RAIL_ACTIVATE&&input->down)goto out;
     UINT status=CHANNEL_RC_OK;
     switch(input->keysym){
     case HB_RD_RAIL_ACTIVATE: {

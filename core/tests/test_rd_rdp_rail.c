@@ -7,7 +7,7 @@
 
 typedef struct {
     hb_rd rd;rd_rdp backend;rdpContext context;rdpUpdate update;rdpWindowUpdate window;RailClientContext channel;
-    unsigned info,system,execute,activate,move,close,minimize,maximize,restore,releases;bool revoke_during_system;
+    unsigned info,system,execute,activate,deactivate,move,close,minimize,maximize,restore,releases;bool revoke_during_system;
     rdpInput input;
     char wire[128];size_t wire_count;
     RAIL_WINDOW_MOVE_ORDER expected_move;
@@ -26,7 +26,7 @@ static UINT peer_execute(RailClientContext *context,const RAIL_EXEC_ORDER *order
     CHECK_EQ_STR(order->RemoteApplicationArguments,"--fixture \"literal arguments\"");CHECK_EQ_STR(order->RemoteApplicationWorkingDir,"C:\\Fixture");return CHANNEL_RC_OK;
 }
 static UINT peer_activate(RailClientContext *context,const RAIL_ACTIVATE_ORDER *order)
-{(void)context;current->activate++;CHECK_EQ_INT(order->windowId,10);CHECK(order->enabled);return CHANNEL_RC_OK;}
+{(void)context;if(order->enabled)current->activate++;else current->deactivate++;CHECK_EQ_INT(order->windowId,10);return CHANNEL_RC_OK;}
 static UINT peer_move(RailClientContext *context,const RAIL_WINDOW_MOVE_ORDER *order)
 {(void)context;current->move++;if(current->wire_count+1<sizeof current->wire)current->wire[current->wire_count++]='M';CHECK_EQ_INT(order->windowId,10);CHECK_EQ_INT(order->left,current->expected_move.left);CHECK_EQ_INT(order->top,current->expected_move.top);CHECK_EQ_INT(order->right,current->expected_move.right);CHECK_EQ_INT(order->bottom,current->expected_move.bottom);return CHANNEL_RC_OK;}
 static UINT peer_close(RailClientContext *context,const RAIL_SYSCOMMAND_ORDER *order)
@@ -424,6 +424,33 @@ static void rail_owner_instances(void)
     }
     rail_fixture_free(&f);
 }
+static void rail_disabled_window_controls(void)
+{
+    rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);rail_arc(&f);hb_rd_event event;
+    if(next_rail(&f,HB_RD_RAIL_READY,&event))hb_rd_event_clear(&event);
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE|WINDOW_ORDER_FIELD_STYLE,0,0,640,400,NULL,0));
+    uint64_t generation=0;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){generation=event.done;hb_rd_event_clear(&event);}
+    uint64_t epoch=rail_begin_move(&f,RAIL_WMSZ_MOVE);
+    CHECK(hb_rd_rail_move_finish(&f.rd,10,generation,epoch,-20,30,400,200,100,200));
+    const hb_rd_rail_action actions[]={HB_RD_RAIL_ACTIVATE,HB_RD_RAIL_MOVE,HB_RD_RAIL_CLOSE,HB_RD_RAIL_MINIMIZE,HB_RD_RAIL_MAXIMIZE,HB_RD_RAIL_RESTORE};
+    for(size_t i=0;i<6;i++)CHECK(hb_rd_rail_window(&f.rd,10,generation,actions[i],-20,30,400,200,true));
+    WINDOW_ORDER_INFO info={.windowId=10,.fieldFlags=WINDOW_ORDER_TYPE_WINDOW|WINDOW_ORDER_FIELD_STYLE};
+    WINDOW_STATE_ORDER disabled={.style=WS_POPUP|WS_DISABLED};CHECK(f.window.WindowUpdate(&f.context,&info,&disabled));
+    if(next_rail(&f,HB_RD_RAIL_LOCAL_MOVE,&event)){CHECK_EQ_INT(event.total,epoch);CHECK(strstr(event.text,"false")!=NULL);hb_rd_event_clear(&event);}
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    rail_drain_input(&f);CHECK_EQ_INT(f.activate+f.move+f.close+f.minimize+f.maximize+f.restore+f.releases,0);
+    RAIL_LOCALMOVESIZE_ORDER start={.windowId=10,.isMoveSizeStart=TRUE,.moveSizeType=RAIL_WMSZ_MOVE};
+    CHECK_EQ_INT(f.channel.ServerLocalMoveSize(&f.channel,&start),CHANNEL_RC_OK);CHECK(!hb_rd_next_event(&f.rd,&event));
+    CHECK(hb_rd_rail_window(&f.rd,10,generation,HB_RD_RAIL_ACTIVATE,0,0,0,0,false));rail_drain_input(&f);CHECK_EQ_INT(f.deactivate,1);
+    disabled.style=WS_POPUP;CHECK(f.window.WindowUpdate(&f.context,&info,&disabled));if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    CHECK(hb_rd_rail_move_finish(&f.rd,10,generation,epoch,-20,30,400,200,100,200));rail_drain_input(&f);CHECK_EQ_INT(f.move+f.releases,0);
+    CHECK(hb_rd_rail_window(&f.rd,10,generation,HB_RD_RAIL_CLOSE,0,0,0,0,false));rail_drain_input(&f);CHECK_EQ_INT(f.close,1);
+    CHECK(hb_rd_rail_window(&f.rd,10,generation,HB_RD_RAIL_ACTIVATE,0,0,0,0,true));
+    disabled.extendedStyle=WS_EX_NOACTIVATE;CHECK(f.window.WindowUpdate(&f.context,&info,&disabled));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    rail_drain_input(&f);CHECK_EQ_INT(f.activate,0);
+    rail_fixture_free(&f);
+}
 static void rail_options(void)
 {
     rdpSettings *settings=freerdp_settings_new(0);CHECK(settings!=NULL);
@@ -437,6 +464,6 @@ static void rail_options(void)
 }
 int main(void)
 {
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

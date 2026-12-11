@@ -243,6 +243,100 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertEqual(moves.count,count); XCTAssertEqual(entry.window.frame,windows.nativeFrame(entry.state.frame))
         XCTAssertEqual(windows.entries[10]?.state.frame,CGRect(x:20,y:40,width:400,height:200))
     }
+    func testOwnedNativeWindowsKeepTheirOwnGeometryAndNeverAttachToAReusedOwnerID() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows)
+        try window(windows,id:20,generation:2,changes:["owner":10,"owner_generation":"1","x":80,"y":90,"width":200,"height":100])
+        try window(windows,id:30,generation:3,changes:["owner":20,"owner_generation":"2","x":100,"y":120,"width":100,"height":80])
+        let owner = try XCTUnwrap(windows.entries[10]), child = try XCTUnwrap(windows.entries[20]), nested = try XCTUnwrap(windows.entries[30])
+        XCTAssertTrue(child.window.parent === owner.window); XCTAssertTrue(nested.window.parent === child.window)
+        XCTAssertTrue(child.canvas.source === owner.canvas.source)
+        var moves = 0; windows.onControl = { _,_,control in if case .move = control { moves += 1 };return true }
+        let childFrame = child.window.frame, nestedFrame = nested.window.frame
+        try window(windows,changes:["x":300,"y":200]); pump(); child.window.onGeometry?(); nested.window.onGeometry?()
+        XCTAssertEqual(child.window.frame,childFrame); XCTAssertEqual(nested.window.frame,nestedFrame); XCTAssertEqual(moves,0)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        XCTAssertNil(child.window.parent); XCTAssertFalse(windows.relations.visible.contains(20)); XCTAssertFalse(windows.relations.visible.contains(30))
+        XCTAssertEqual(windows.entries.count,2,"Owned windows keep their own remote deletion lifecycle")
+        try window(windows,generation:4); XCTAssertNil(child.window.parent); XCTAssertFalse(windows.relations.visible.contains(20))
+        try window(windows,id:20,generation:2,changes:["owner":10,"owner_generation":"4"])
+        XCTAssertTrue(windows.entries[20]?.window === child.window); XCTAssertTrue(child.window.parent === windows.entries[10]?.window)
+        XCTAssertTrue(windows.relations.visible.contains(30)); XCTAssertTrue(nested.window.parent === child.window)
+        try window(windows,id:20,generation:2,changes:["owner":0,"owner_generation":"0"])
+        XCTAssertNil(child.window.parent); XCTAssertTrue(windows.relations.visible.contains(20))
+    }
+    func testDisabledOwnersRedirectFocusAndBlockInputControlsAndFileDropsWithoutBlockingDialogs() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows,changes:["style":0x00030000]); try window(windows,id:20,generation:2,changes:["owner":10,"owner_generation":"1"])
+        let owner = try XCTUnwrap(windows.entries[10]), dialog = try XCTUnwrap(windows.entries[20])
+        XCTAssertEqual(windows.focus(10,generation:1),10)
+        var downs = 0, pointers = 0, drops = 0, controls: [UInt32] = []
+        windows.onInput = { input in if case .key(_,_,true) = input { downs += 1 };if case .pointer = input { pointers += 1 } }
+        windows.onControl = { id,_,_ in controls.append(id);return true }; windows.onFilesHover = { true }
+        windows.onFilesDrop = { _ in drops += 1;return true }
+        try window(windows,changes:["style":0x08030000])
+        XCTAssertFalse(owner.window.canBecomeKey); XCTAssertTrue(dialog.window.canBecomeKey)
+        XCTAssertEqual(windows.focus(10,generation:1),20)
+        owner.canvas.onInput?(.key(keysym:97,kc:38,down:true)); owner.canvas.onInput?(.pointer(x:30,y:40,mask:1))
+        owner.window.performClose(nil); XCTAssertFalse(windows.requestMode(10,generation:1,control:.maximize))
+        XCTAssertEqual(downs,0); XCTAssertEqual(pointers,0); XCTAssertTrue(controls.isEmpty)
+        XCTAssertEqual(windows.modeMenuEntries(10,generation:1).map(\.enabled),[false,false,false])
+        XCTAssertEqual(owner.canvas.onFilesHover?(),false)
+        XCTAssertEqual(owner.canvas.onFilesDrop?([URL(fileURLWithPath:"/tmp/harbor-owner-fixture")]),false); XCTAssertEqual(drops,0)
+        dialog.canvas.onInput?(.key(keysym:97,kc:38,down:true));dialog.canvas.onInput?(.pointer(x:30,y:40,mask:1))
+        XCTAssertEqual(downs,1); XCTAssertEqual(pointers,1)
+        XCTAssertEqual(dialog.canvas.onFilesDrop?([URL(fileURLWithPath:"/tmp/harbor-owner-fixture")]),true); XCTAssertEqual(drops,1)
+        try window(windows,id:30,generation:3,changes:["owner":20,"owner_generation":"2","extended_style":0x08000000])
+        let tooltip = try XCTUnwrap(windows.entries[30]); XCTAssertFalse(tooltip.window.canBecomeKey)
+        XCTAssertEqual(windows.focus(30,generation:3),20)
+        tooltip.canvas.onInput?(.key(keysym:98,kc:56,down:true));tooltip.canvas.onInput?(.pointer(x:32,y:42,mask:0))
+        XCTAssertEqual(downs,1); XCTAssertEqual(pointers,2)
+        tooltip.canvas.updateTrackingAreas()
+        XCTAssertTrue(tooltip.canvas.trackingAreas.allSatisfy { $0.options.contains(.activeInActiveApp) && !$0.options.contains(.activeInKeyWindow) })
+        try window(windows,changes:["style":0x00030000]); XCTAssertTrue(owner.window.canBecomeKey); XCTAssertEqual(windows.focus(10,generation:1),10)
+    }
+    func testOwnerShowStateSuppressesDescendantsWithoutForcingHiddenDialogsToReappear() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows,changes:["style":0x00030000]); try window(windows,id:20,generation:2,changes:["owner":10,"owner_generation":"1"])
+        try window(windows,id:30,generation:3,changes:["owner":20,"owner_generation":"2","show":0])
+        let owner = try XCTUnwrap(windows.entries[10]), frame = owner.window.frame
+        try window(windows,changes:["style":0x00030000,"show":2,"width":1,"height":1])
+        XCTAssertTrue(windows.relations.visible.isEmpty); XCTAssertEqual(owner.window.frame,frame)
+        XCTAssertNil(windows.focus(20,generation:2)); XCTAssertFalse(windows.requestMode(20,generation:2,control:.maximize))
+        try window(windows,changes:["style":0x00030000]); XCTAssertEqual(windows.relations.visible,[10,20])
+        XCTAssertEqual(windows.entries[30]?.state.show,0); XCTAssertFalse(windows.entries[30]!.window.isVisible)
+        XCTAssertTrue(windows.entries[20]?.window.parent === owner.window)
+    }
+    func testNativeOwnershipRejectsCyclesAndDoesNotCrossSessionBoundaries() throws {
+        let (session,windows) = try fixture(), (otherSession,other) = try fixture()
+        defer { windows.invalidate(); session.free_(); other.invalidate(); otherSession.free_() }
+        try window(windows); try window(windows,id:20,generation:2,changes:["owner":10,"owner_generation":"1"])
+        let owner = try XCTUnwrap(windows.entries[10]), child = try XCTUnwrap(windows.entries[20])
+        try window(windows,changes:["owner":20,"owner_generation":"2"])
+        XCTAssertNil(owner.window.parent); XCTAssertNil(child.window.parent); XCTAssertTrue(windows.relations.parents.isEmpty)
+        try window(windows); XCTAssertTrue(child.window.parent === owner.window)
+        try window(other,id:20,generation:1,changes:["owner":10,"owner_generation":"1"])
+        let foreign = try XCTUnwrap(other.entries[20]); XCTAssertNil(foreign.window.parent); XCTAssertTrue(other.relations.visible.isEmpty)
+        try window(other,id:10,generation:2); XCTAssertNil(foreign.window.parent)
+        try window(other,id:20,generation:1,changes:["owner":10,"owner_generation":"2"])
+        XCTAssertTrue(foreign.window.parent === other.entries[10]?.window); XCTAssertFalse(foreign.window.parent === owner.window)
+        windows.invalidate(); XCTAssertNil(child.window.parent); XCTAssertNil(owner.window.parent); XCTAssertTrue(windows.entries.isEmpty)
+        XCTAssertTrue(foreign.window.parent === other.entries[10]?.window)
+    }
+    func testDisablingOwnerReleasesHeldKeysAndRevokesLocalDragWithoutSendingItsFinish() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows); try window(windows,id:20,generation:2,changes:["owner":10,"owner_generation":"1"])
+        let owner = try XCTUnwrap(windows.entries[10]); var downs = 0, ups = 0, finishes = 0
+        windows.onInput = { if case .key(_,_,let down) = $0 { if down { downs += 1 } else { ups += 1 } } }
+        windows.onMoveFinish = { _,_,_,_,_ in finishes += 1;return true }
+        let down = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:owner.window.windowNumber,
+            context:nil,characters:"a",charactersIgnoringModifiers:"a",isARepeat:false,keyCode:0))
+        owner.canvas.keyDown(with:down); XCTAssertEqual(downs,1)
+        try drag(windows); let captured = try XCTUnwrap(windows.localMove)
+        try window(windows,changes:["style":0x08000000])
+        XCTAssertNil(windows.localMove); XCTAssertEqual(ups,1); XCTAssertEqual(windows.focus(10,generation:1),20)
+        captured.finish(cancel:false); XCTAssertEqual(finishes,0); XCTAssertFalse(owner.window.canBecomeKey)
+    }
     func testLaunchRequestIsLiteralBoundedAndMenusRespectProtocol() throws {
         let request = try XCTUnwrap(RemoteAppLaunchRequest(program:" C:\\Apps\\Editor.exe ",arguments:"--name '$HOME;literal'",directory:"C:\\Work"))
         XCTAssertEqual(request.program,"C:\\Apps\\Editor.exe"); XCTAssertEqual(request.arguments,"--name '$HOME;literal'")
