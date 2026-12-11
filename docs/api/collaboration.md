@@ -440,7 +440,16 @@ and dash animation reuse it. Drawing, hit testing, reconnect handles, fit and
 insertion use the same paths. During a work drag, that work is excluded as an
 obstacle on unrelated edges so an insertion candidate cannot keep moving away
 from the pointer. The preview does not persist positions; release commits once
-and cancellation/Undo restores the previous graph and route. Full shared-trunk
-rendering, junction/crossing annotations remain subsequent canvas work. Availability
+and cancellation/Undo restores the previous graph and route. Return targets are grouped into one rendered trunk and inlet each, with short
+spans on inner lanes and longer spans outside. Clearance is chosen separately
+for each branch and the common inlet, so a narrow source does not create another
+destination entrance. Branches retain their source UUID and R number; branch
+paths, source labels and reconnect/delete actions address only that relationship.
+Destination labels show name/count and select the target work. Both labels have
+native accessibility buttons, current zoomed screen bounds, and stale-action
+checks. Fit includes destination labels. Only interior branch/inlet joins on the
+common trunk receive junction dots; ordinary trunk bends do not. Crossing halos
+remain visual separation, not graph edges. More complex dense crossing and
+above-trunk shared-segment annotations remain subsequent canvas work. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.

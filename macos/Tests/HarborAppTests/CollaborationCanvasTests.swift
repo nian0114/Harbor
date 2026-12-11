@@ -265,6 +265,38 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let point=canvas.viewport.screen(.init(x:(segment.0.x+segment.1.x)/2,y:segment.0.y))
         try mouse(canvas,.leftMouseDown,point);try mouse(canvas,.leftMouseUp,point);XCTAssertEqual(canvas.selectedLink,.pass(edge))
     }
+    func testSharedReturnLabelsKeepTargetAndBranchActionsDistinctAfterZoomAndUndo() throws {
+        var graph=CollaborationGraph()
+        let target=CollaborationGraph.Work(name:"Target")
+        var a=CollaborationGraph.Work(name:"Source A",position:.init(x:500,y:0)),b=CollaborationGraph.Work(name:"Source B",position:.init(x:1000,y:0))
+        a.reworkTarget=target.id;b.reworkTarget=target.id;graph.works=[target,a,b]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1200,height:760),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false;host.contentView=canvas;host.makeKeyAndOrderFront(nil);defer { host.close() }
+        canvas.fit();canvas.zoom(0.75,at:.init(x:440,y:280))
+        let group=try XCTUnwrap(canvas.returnGroups().first);XCTAssertEqual(canvas.returnGroups().count,1);XCTAssertEqual(group.branches.count,2)
+        if let path=ProcessInfo.processInfo.environment["HARBOR_COLLAB_CAPTURE_DIR"] {
+            let image=try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in:canvas.bounds));canvas.cacheDisplay(in:canvas.bounds,to:image)
+            let directory=URL(fileURLWithPath:path);try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            try XCTUnwrap(image.representation(using:.png,properties:[:])).write(to:directory.appendingPathComponent("shared-returns.png"))
+        }
+        let center=canvas.viewport.screen(.init(x:group.labelRect.midX,y:group.labelRect.midY))
+        try mouse(canvas,.leftMouseDown,center);try mouse(canvas,.leftMouseUp,center)
+        XCTAssertEqual(canvas.selectedWork,target.id);XCTAssertNil(canvas.selectedLink);XCTAssertEqual(editor.graph,graph)
+        let source=canvas.viewport.screen(.init(x:a.position.x+154,y:a.position.y+195))
+        try mouse(canvas,.leftMouseDown,source);try mouse(canvas,.leftMouseUp,source)
+        XCTAssertEqual(canvas.selectedLink,.rework(a.id,target.id));XCTAssertNil(canvas.selectedWork)
+        canvas.deleteSelection();XCTAssertNil(editor.graph.work(a.id)?.reworkTarget);XCTAssertEqual(editor.graph.work(b.id)?.reworkTarget,target.id)
+        XCTAssertEqual(canvas.returnGroups().first?.branches.count,1);canvas.undo(nil);XCTAssertEqual(editor.graph,graph);XCTAssertEqual(canvas.returnGroups().first?.branches.count,2)
+        let elements=canvas.accessibilityChildren() as? [NSAccessibilityElement] ?? []
+        let branch=try XCTUnwrap(elements.first { $0.accessibilityIdentifier()=="collaboration-return-source-"+b.id.uuidString })
+        XCTAssertTrue(branch.accessibilityPerformPress());XCTAssertEqual(canvas.selectedLink,.rework(b.id,target.id))
+        let destination=try XCTUnwrap(elements.first { $0.accessibilityIdentifier()=="collaboration-return-target-"+target.id.uuidString })
+        XCTAssertTrue(destination.accessibilityPerformPress());XCTAssertEqual(canvas.selectedWork,target.id);XCTAssertEqual(editor.graph,graph)
+        try editor.edit { graph in for i in graph.works.indices { graph.works[i].reworkTarget=nil } }
+        canvas.select(nil);_=destination.accessibilityPerformPress();_=branch.accessibilityPerformPress()
+        XCTAssertNil(canvas.selectedWork);XCTAssertNil(canvas.selectedLink,"Retained accessibility elements cannot select removed routes")
+    }
     func testAllSixApplicationThemesRenderWithFixedInspectorHeaderAndCenteredFit() throws {
         let (_,design)=try design(); try scene(2,design)
         let old=Theme.appThemeID,mode=Theme.mode; defer { Theme.appThemeID=old; Theme.mode=mode; Theme.reapply() }

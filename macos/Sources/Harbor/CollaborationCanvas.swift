@@ -24,6 +24,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     private var poolTarget:UUID?,motionTimer:Timer?,motionObserver:NSObjectProtocol?,occlusionObserver:NSObjectProtocol?
     private var dashPhase:CGFloat=0
     private var routedGraph:Graph?,routedDragWork:UUID?,routedPoints:[Link:[CGPoint]]=[:]
+    private var routedReturns:[CollaborationReturns.Group]?
     var presentMenu:((NSMenu,CGPoint)->Void)?
     var returnMotionActive:Bool { motionTimer != nil }
     override var isFlipped:Bool { true }
@@ -106,44 +107,47 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         return best
     }
     private func points(_ link:Link,in graph:Graph) -> [CGPoint] {
-        let exclusion=movingPosition != nil ? dragWork : nil
-        if routedGraph != graph || routedDragWork != exclusion { routedGraph=graph;routedDragWork=exclusion;routedPoints.removeAll(keepingCapacity:true) }
+        prepareRoutes(graph)
         if let points=routedPoints[link] { return points }
         let points=route(link,in:graph);routedPoints[link]=points;return points
     }
+    private func prepareRoutes(_ graph:Graph) {
+        let exclusion=movingPosition != nil ? dragWork : nil
+        if routedGraph != graph || routedDragWork != exclusion {
+            routedGraph=graph;routedDragWork=exclusion;routedPoints.removeAll(keepingCapacity:true);routedReturns=nil
+        }
+    }
+    func returnGroups()->[CollaborationReturns.Group] { returns(in:graph) }
+    private func returns(in graph:Graph)->[CollaborationReturns.Group] {
+        prepareRoutes(graph)
+        if let routedReturns { return routedReturns }
+        let groups=CollaborationReturns.layout(graph.works.map { .init(id:$0.id,rect:Self.rect($0),outgoing:port($0,rework:true),incoming:incoming($0),target:$0.reworkTarget) })
+        routedReturns=groups;return groups
+    }
     private func route(_ link:Link,in graph:Graph) -> [CGPoint] {
-        let source:Graph.Work,target:Graph.Work,rework:Bool
+        let source:Graph.Work,target:Graph.Work
         switch link {
         case .pass(let edge):
-            guard let a=graph.work(edge.from),let b=graph.work(edge.to) else { return [] };source=a;target=b;rework=false
+            guard let a=graph.work(edge.from),let b=graph.work(edge.to) else { return [] };source=a;target=b
         case .rework(let from,let to):
-            guard let a=graph.work(from),let b=graph.work(to) else { return [] };source=a;target=b;rework=true
+            return returns(in:graph).first { $0.target==to }?.path(from:from) ?? []
         }
-        let a=port(source,rework:rework),b=incoming(target),sourceRect=Self.rect(source),targetRect=Self.rect(target)
-        let targets=Array(Set(graph.works.compactMap(\.reworkTarget))).sorted { $0.uuidString<$1.uuidString }
-        let lane=(graph.works.map { Self.rect($0).maxY }.max() ?? 0)+48+CGFloat(targets.firstIndex(of:target.id) ?? 0)*26
+        let a=port(source,rework:false),b=incoming(target),sourceRect=Self.rect(source),targetRect=Self.rect(target)
         // First preserve generous lanes, then reduce clearance in narrow gaps.
         // Endpoint stubs are the only segments permitted inside their own work.
         for clearance in [CGFloat(12),4,0] {
             let lead=clearance==0 ? 0 : clearance+8
-            let start=rework ? CGPoint(x:a.x,y:sourceRect.maxY+lead) : CGPoint(x:sourceRect.maxX+lead,y:a.y)
+            let start=CGPoint(x:sourceRect.maxX+lead,y:a.y)
             let end=CGPoint(x:targetRect.minX-lead,y:b.y)
             // Keep the actual insertion candidate reachable under the dragged
             // work instead of continuously routing it away from the pointer.
             let obstacles=graph.works.filter { $0.id != routedDragWork || $0.id==source.id || $0.id==target.id }.map { Self.rect($0).insetBy(dx:-clearance,dy:-clearance) }
-            if rework {
-                let branch=CGPoint(x:start.x,y:lane),entry=CGPoint(x:end.x,y:lane)
-                guard let exit=CollaborationRouter.route(from:start,to:branch,obstacles:obstacles),
-                      let inlet=CollaborationRouter.route(from:entry,to:end,obstacles:obstacles) else { continue }
-                return CollaborationRouter.compact([a]+exit+[entry]+inlet+[b])
-            }
             let mid=(start.x+end.x)/2
             let preferred=start.x<=end.x ? [start,CGPoint(x:mid,y:start.y),CGPoint(x:mid,y:end.y),end] : []
             if let path=CollaborationRouter.route(from:start,to:end,obstacles:obstacles,preferred:preferred) { return CollaborationRouter.compact([a]+path+[b]) }
         }
         // Overlapping work surfaces can cover an endpoint entirely. Retain a
         // selectable relationship in that unsatisfiable geometry until moved.
-        if rework { return [a,.init(x:a.x,y:lane),.init(x:b.x-22,y:lane),.init(x:b.x-22,y:b.y),b] }
         let top=(graph.works.map { Self.rect($0).minY }.min() ?? 0)-40
         return [a,.init(x:a.x+20,y:a.y),.init(x:a.x+20,y:top),.init(x:b.x-20,y:top),.init(x:b.x-20,y:b.y),b]
     }
@@ -152,6 +156,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     func fit() {
         var content = graph.works.reduce(CGRect.null) { $0.union(Self.rect($1)) }
         for link in links { for point in points(link,in:graph) { content=content.union(.init(x:point.x,y:point.y,width:1,height:1)) } }
+        for group in returns(in:graph) { content=content.union(group.labelRect) }
         viewport.fit(content,in:bounds.size,padding:64); needsDisplay=true
     }
     func zoom(_ factor:CGFloat,at point:CGPoint? = nil) { viewport.scale(factor,around:point ?? .init(x:bounds.midX,y:bounds.midY)); needsDisplay=true }
@@ -183,7 +188,8 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         NSGraphicsContext.saveGraphicsState()
         let transform = NSAffineTransform(); transform.translateX(by:viewport.pan.x,yBy:viewport.pan.y); transform.scale(by:viewport.zoom); transform.concat()
         let graph = self.graph
-        for link in links { draw(link,in:graph) }
+        for edge in graph.edges { draw(.pass(edge),in:graph) }
+        for group in returns(in:graph) { drawReturn(group,in:graph) }
         for work in graph.works { draw(work,in:graph) }
         if let link=selectedLink {
             let path=points(link,in:graph)
@@ -211,25 +217,52 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     }
     private func draw(_ link:Link,in graph:Graph) {
         let points = points(link,in:graph); guard points.count >= 2 else { return }
+        stroke(points,color:Theme.color("blue"),active:selectedLink==link || hoverLink==link || { if case .pass(let edge)=link { return insertion==edge };return false }(),rework:false,arrow:true)
+    }
+    private func stroke(_ points:[CGPoint],color:NSColor,active:Bool,rework:Bool,arrow:Bool=false) {
+        guard points.count>=2 else { return }
         let path = NSBezierPath(); path.move(to:points[0]); points.dropFirst().forEach { path.line(to:$0) }
-        let active = selectedLink == link || hoverLink == link || { if case .pass(let edge) = link { return insertion == edge }; return false }()
-        let rework:Bool; if case .rework = link { rework=true } else { rework=false }
         Theme.color("content").setStroke(); path.lineWidth=6; path.stroke()
-        let color = Theme.color(returnTone(link)).withAlphaComponent(active ? 1 : rework ? 0.35 : 0.6)
+        let color = color.withAlphaComponent(active ? 1 : rework ? 0.35 : 0.6)
         color.setStroke(); path.lineWidth = active ? 2.5 : 1.5
         if rework { let pattern:[CGFloat] = [5,5]; path.setLineDash(pattern,count:2,phase:dashPhase) }
         path.stroke()
+        guard arrow else { return }
         let end = points.last!,previous = points[points.count-2],angle = atan2(end.y-previous.y,end.x-previous.x)
         let arrow = NSBezierPath(); arrow.move(to:end)
         arrow.line(to:.init(x:end.x-cos(angle-0.45)*9,y:end.y-sin(angle-0.45)*9)); arrow.move(to:end)
         arrow.line(to:.init(x:end.x-cos(angle+0.45)*9,y:end.y-sin(angle+0.45)*9)); arrow.lineWidth=1.5; arrow.stroke()
-        if case .rework(let from,let to) = link,let target = graph.work(to) {
-            let index = graph.works.filter { $0.reworkTarget != nil }.firstIndex { $0.id == from } ?? 0
-            if let source=graph.work(from) {
-                let anchor=port(source,rework:true)
-                label("R\(index+1) → "+target.name,in:.init(x:anchor.x+7,y:anchor.y+9,width:210,height:17),size:11,color:returnTone(link))
-            }
+    }
+    private func drawReturn(_ group:CollaborationReturns.Group,in graph:Graph) {
+        guard let target=graph.work(group.target) else { return }
+        let tone=returnTone(.rework(group.target,group.target)),color=Theme.color(tone)
+        func active(_ source:UUID)->Bool { selectedLink == .rework(source,group.target) || hoverLink == .rework(source,group.target) }
+        let emphasized=group.branches.keys.contains(where:active)
+        for (index,source) in graph.works.filter({ $0.reworkTarget != nil }).enumerated() {
+            guard let branch=group.branches[source.id] else { continue }
+            stroke(branch,color:color,active:active(source.id),rework:true)
+            let anchor=port(source,rework:true)
+            label("R\(index+1)",in:returnSourceLabel(anchor),size:11,color:tone)
         }
+        stroke(group.trunk,color:color,active:emphasized,rework:true)
+        stroke(group.inlet,color:color,active:emphasized,rework:true,arrow:true)
+        color.withAlphaComponent(emphasized ? 1 : 0.6).setFill()
+        for point in group.junctions { NSBezierPath(ovalIn:.init(x:point.x-3,y:point.y-3,width:6,height:6)).fill() }
+        Theme.color("card").setFill();NSBezierPath(roundedRect:group.labelRect,xRadius:5,yRadius:5).fill()
+        label("↶ "+String(format:L("%@ · %d 条返工"),target.name,group.branches.count),in:group.labelRect.insetBy(dx:5,dy:2),size:11,color:tone)
+    }
+    private func returnSourceLabel(_ anchor:CGPoint)->CGRect { .init(x:anchor.x+7,y:anchor.y+9,width:40,height:17) }
+    private func selectLink(_ link:Link) {
+        selectedWork=nil;selectedLink=link;toolTip=L("选中连线后拖动端点改接；按 Esc 取消");onSelectWork?(nil);needsDisplay=true
+    }
+    private func selectReturnLabel(at point:CGPoint)->Bool {
+        if let group=returns(in:graph).last(where:{ $0.labelRect.contains(point) }) {
+            select(group.target);return true
+        }
+        if let work=graph.works.last(where:{ $0.reworkTarget != nil && returnSourceLabel(port($0,rework:true)).contains(point) }),let target=work.reworkTarget {
+            selectLink(.rework(work.id,target));return true
+        }
+        return false
     }
     private func draw(_ work:Graph.Work,in graph:Graph) {
         let bounds = Self.rect(work),r = body(work),color = Theme.color(tone(work.kind))
@@ -384,7 +417,8 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
                 dragKind=2; dragWork=work.id; originalPosition=work.position; return
             }
         }
-        if let link=hitLink(point) { selectedWork=nil; selectedLink=link; toolTip=L("选中连线后拖动端点改接；按 Esc 取消"); onSelectWork?(nil); needsDisplay=true; return }
+        if selectReturnLabel(at:point) { return }
+        if let link=hitLink(point) { selectLink(link);return }
         dragKind=1; originalPan=viewport.pan
     }
     override func mouseDragged(with event:NSEvent) {
@@ -489,6 +523,30 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             element.setAccessibilityFrame(window?.convertToScreen(convert(local,to:nil)) ?? .zero)
             element.press={ [weak self] in self?.select(work.id) }; return element
         }
-        return works+subviews
+        let targets=returns(in:graph).compactMap { group -> CollaborationWorkElement? in
+            guard let target=graph.work(group.target) else { return nil }
+            let element=CollaborationWorkElement(),rect=group.labelRect,origin=viewport.screen(rect.origin)
+            let local=CGRect(origin:origin,size:.init(width:rect.width*viewport.zoom,height:rect.height*viewport.zoom))
+            element.setAccessibilityRole(.button);element.setAccessibilityParent(self)
+            element.setAccessibilityIdentifier("collaboration-return-target-"+target.id.uuidString)
+            element.setAccessibilityLabel(String(format:L("%@ · %d 条返工"),target.name,group.branches.count))
+            element.setAccessibilityFrame(window?.convertToScreen(convert(local,to:nil)) ?? .zero)
+            element.press={ [weak self] in
+                guard let self,self.returns(in:self.graph).contains(where:{ $0.target==target.id }) else { return };self.select(target.id)
+            };return element
+        }
+        let branches=graph.works.compactMap { work -> CollaborationWorkElement? in
+            guard let target=work.reworkTarget,let destination=graph.work(target) else { return nil }
+            let element=CollaborationWorkElement(),rect=returnSourceLabel(port(work,rework:true)),origin=viewport.screen(rect.origin)
+            let local=CGRect(origin:origin,size:.init(width:rect.width*viewport.zoom,height:rect.height*viewport.zoom))
+            element.setAccessibilityRole(.button);element.setAccessibilityParent(self)
+            element.setAccessibilityIdentifier("collaboration-return-source-"+work.id.uuidString)
+            element.setAccessibilityLabel(String(format:L("%@ 未通过退回 %@"),work.name,destination.name))
+            element.setAccessibilityFrame(window?.convertToScreen(convert(local,to:nil)) ?? .zero)
+            element.press={ [weak self] in
+                guard let self,self.graph.work(work.id)?.reworkTarget==target else { return };self.selectLink(.rework(work.id,target))
+            };return element
+        }
+        return works+targets+branches+subviews
     }
 }
