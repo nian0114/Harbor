@@ -2224,7 +2224,13 @@ extension DesktopTab {
                 }]
             if supportsRemoteApp {
                 entries.insert(VMenuEntry(L("融合窗口模式…"),enabled:!viewOnly,checked:remoteAppActive,validate:valid) { [weak self] in self?.configureRemoteApp() },at:2)
-                if remoteAppActive { entries.append(VMenuEntry(L("退出融合"),validate:valid) { [weak self] in self?.exitRemoteApp() }) }
+                if remoteAppActive {
+                    if let windows = remoteAppWindows, let entry = windows.entries[windows.active] {
+                        entries += [.separator,VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),header:true)]
+                        entries += windows.modeMenuEntries(windows.active,generation:entry.generation)
+                    }
+                    entries.append(VMenuEntry(L("退出融合"),validate:valid) { [weak self] in self?.exitRemoteApp() })
+                }
             }
             return entries
         case .resolution:
@@ -2382,7 +2388,7 @@ extension DesktopTab {
     @objc private func showRemoteAppWindows(_ sender: NSView) {
         guard let windows = remoteAppWindows else { return }
         let items = windows.entries.sorted { $0.key < $1.key }.map { id, entry in
-            VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),enabled:entry.state.isShown,checked:windows.active == id) { [weak windows] in windows?.focus(id,generation:entry.generation) }
+            VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),enabled:entry.state.isShown || [2,6,7,11].contains(entry.state.show),checked:windows.active == id) { [weak windows] in windows?.focus(id,generation:entry.generation) }
         }
         VMenu.show(anchor:sender,entries:items.isEmpty ? [VMenuEntry(L("等待远端应用窗口…"),header:true)] : items,style:.remote)
     }

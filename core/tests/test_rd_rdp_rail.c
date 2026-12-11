@@ -5,7 +5,7 @@
 
 typedef struct {
     hb_rd rd;rd_rdp backend;rdpContext context;rdpUpdate update;rdpWindowUpdate window;RailClientContext channel;
-    unsigned info,system,execute,activate,move,close;bool revoke_during_system;
+    unsigned info,system,execute,activate,move,close,minimize,maximize,restore;bool revoke_during_system;
 } rail_fixture;
 static rail_fixture *current;
 static UINT peer_info(RailClientContext *context,const RAIL_CLIENT_STATUS_ORDER *order)
@@ -25,7 +25,12 @@ static UINT peer_activate(RailClientContext *context,const RAIL_ACTIVATE_ORDER *
 static UINT peer_move(RailClientContext *context,const RAIL_WINDOW_MOVE_ORDER *order)
 {(void)context;current->move++;CHECK_EQ_INT(order->windowId,10);CHECK_EQ_INT(order->left,-20);CHECK_EQ_INT(order->top,30);CHECK_EQ_INT(order->right,380);CHECK_EQ_INT(order->bottom,230);return CHANNEL_RC_OK;}
 static UINT peer_close(RailClientContext *context,const RAIL_SYSCOMMAND_ORDER *order)
-{(void)context;current->close++;CHECK_EQ_INT(order->windowId,10);CHECK_EQ_INT(order->command,SC_CLOSE);return CHANNEL_RC_OK;}
+{
+    (void)context;CHECK_EQ_INT(order->windowId,10);
+    switch(order->command){case SC_CLOSE:current->close++;break;case SC_MINIMIZE:current->minimize++;break;
+        case SC_MAXIMIZE:current->maximize++;break;case SC_RESTORE:current->restore++;break;default:CHECK(false);}
+    return CHANNEL_RC_OK;
+}
 static void rail_fixture_init(rail_fixture *f)
 {
     memset(f,0,sizeof *f);current=f;f->rd.be=&f->backend;f->backend.rd=&f->rd;f->backend.ctx=&f->context;
@@ -208,6 +213,17 @@ static void rail_window_controls(void)
     CHECK(!hb_rd_rail_window(&f.rd,10,replacement,HB_RD_RAIL_MOVE,32760,0,200,200,false));
     CHECK(!hb_rd_rail_window(&f.rd,10,replacement,HB_RD_RAIL_MOVE,0,0,0,100,false));
     CHECK(!hb_rd_rail_window(&f.rd,10,0,HB_RD_RAIL_CLOSE,0,0,0,0,false));
+    const hb_rd_rail_action modes[]={HB_RD_RAIL_MINIMIZE,HB_RD_RAIL_MAXIMIZE,HB_RD_RAIL_RESTORE};
+    for(size_t i=0;i<3;i++)CHECK(hb_rd_rail_window(&f.rd,10,replacement,modes[i],0,0,0,0,false));
+    CHECK_EQ_INT(f.minimize+f.maximize+f.restore,0);rail_drain_input(&f);
+    CHECK_EQ_INT(f.minimize,1);CHECK_EQ_INT(f.maximize,1);CHECK_EQ_INT(f.restore,1);
+    for(size_t i=0;i<3;i++)CHECK(hb_rd_rail_window(&f.rd,10,replacement,modes[i],0,0,0,0,false));
+    hb_rd_set_view_only(&f.rd,true);rail_drain_input(&f);CHECK_EQ_INT(f.minimize+f.maximize+f.restore,3);
+    for(size_t i=0;i<3;i++)CHECK(!hb_rd_rail_window(&f.rd,10,replacement,modes[i],0,0,0,0,false));
+    hb_rd_set_view_only(&f.rd,false);
+    for(size_t i=0;i<3;i++)CHECK(hb_rd_rail_window(&f.rd,10,generation,modes[i],0,0,0,0,false));
+    rail_drain_input(&f);CHECK_EQ_INT(f.minimize+f.maximize+f.restore,3);
+    CHECK(!hb_rd_rail_window(&f.rd,10,replacement,(hb_rd_rail_action)(HB_RD_RAIL_RESTORE+1),0,0,0,0,false));
     rail_fixture_free(&f);
 }
 static void rail_options(void)

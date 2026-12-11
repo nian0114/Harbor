@@ -403,7 +403,7 @@ bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_
                       int x,int y,int width,int height,bool active)
 {
     if(!rd||rd->o.proto!=HB_RD_RDP||!rd->o.remote_app||!window||!generation||hb__rd_closing(rd)||
-       action<HB_RD_RAIL_ACTIVATE||action>HB_RD_RAIL_CLOSE)return false;
+       action<HB_RD_RAIL_ACTIVATE||action>HB_RD_RAIL_RESTORE)return false;
     if(action==HB_RD_RAIL_MOVE&&(width<1||height<1||x<INT16_MIN||x>INT16_MAX||y<INT16_MIN||y>INT16_MAX||
        (int64_t)x+width>INT16_MAX||(int64_t)y+height>INT16_MAX))return false;
     rd_in input={.t=RD_IN_RAIL,.id=window,.related=generation,.keysym=(uint32_t)action,.x=x,.y=y,.w=width,.h=height,.down=active};

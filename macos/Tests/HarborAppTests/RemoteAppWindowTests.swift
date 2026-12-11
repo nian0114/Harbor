@@ -81,6 +81,30 @@ final class RemoteAppWindowTests: XCTestCase {
         try window(windows,generation:1); XCTAssertTrue(windows.entries.isEmpty)
         try window(windows,generation:3); XCTAssertEqual(windows.entries.count,1)
     }
+    func testNativeWindowModeRequestsWaitForPeerShowStateAndRejectStaleCallbacks() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        var controls: [RemoteAppWindows.Control] = []
+        windows.onControl = { _,_,action in controls.append(action); return true }
+        try window(windows,changes:["style":0x00030000])
+        let entry = try XCTUnwrap(windows.entries[10]), frame = entry.window.frame
+        entry.window.miniaturize(nil); entry.window.zoom(nil)
+        XCTAssertEqual(controls,[.minimize,.maximize]); XCTAssertFalse(entry.window.isMiniaturized)
+        XCTAssertEqual(windows.entries[10]?.state.show,5); XCTAssertFalse(entry.window.remoteMaximized)
+        try window(windows,changes:["style":0x00030000,"show":3])
+        XCTAssertTrue(entry.window.remoteMaximized); entry.window.zoom(nil); XCTAssertEqual(controls.last,.restore)
+        let menu = windows.modeMenuEntries(10,generation:1)
+        XCTAssertEqual(menu.map(\.enabled),[true,false,true]); menu.last?.fire?(); XCTAssertEqual(controls.last,.restore)
+        try window(windows,changes:["style":0x00030000,"show":2,"width":1,"height":1])
+        XCTAssertEqual(entry.window.frame,frame,"Minimized peer geometry must not shrink the native restore frame")
+        windows.focus(10,generation:1); XCTAssertEqual(controls.last,.restore)
+        let count = controls.count, old = entry.window.onSystemRequest
+        windows.viewOnly = true; entry.window.zoom(nil); entry.window.miniaturize(nil); entry.window.deminiaturize(nil); windows.focus(10,generation:1)
+        XCTAssertEqual(controls.count,count); windows.viewOnly = false
+        try window(windows,generation:2,changes:["style":0x00030000]); old?(.minimize); XCTAssertEqual(controls.count,count)
+        menu.first?.fire?(); menu.last?.fire?(); XCTAssertEqual(controls.count,count)
+        try window(windows,generation:2,changes:["style":0]); windows.entries[10]?.window.miniaturize(nil); windows.entries[10]?.window.zoom(nil)
+        XCTAssertEqual(controls.count,count,"Dialogs without the respective style bits must not receive mode commands")
+    }
     func testLaunchRequestIsLiteralBoundedAndMenusRespectProtocol() throws {
         let request = try XCTUnwrap(RemoteAppLaunchRequest(program:" C:\\Apps\\Editor.exe ",arguments:"--name '$HOME;literal'",directory:"C:\\Work"))
         XCTAssertEqual(request.program,"C:\\Apps\\Editor.exe"); XCTAssertEqual(request.arguments,"--name '$HOME;literal'")

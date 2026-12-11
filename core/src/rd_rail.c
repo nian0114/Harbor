@@ -280,8 +280,10 @@ void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
             .right=(INT16)(input->x+input->w),.bottom=(INT16)(input->y+input->h)};
         if(r->channel->ClientWindowMove)status=r->channel->ClientWindowMove(r->channel,&order);break;
     }
-    case HB_RD_RAIL_CLOSE: {
-        RAIL_SYSCOMMAND_ORDER order={.windowId=window->id,.command=SC_CLOSE};
+    case HB_RD_RAIL_CLOSE: case HB_RD_RAIL_MINIMIZE: case HB_RD_RAIL_MAXIMIZE: case HB_RD_RAIL_RESTORE: {
+        UINT16 command=input->keysym==HB_RD_RAIL_CLOSE?SC_CLOSE:input->keysym==HB_RD_RAIL_MINIMIZE?SC_MINIMIZE:
+                       input->keysym==HB_RD_RAIL_MAXIMIZE?SC_MAXIMIZE:SC_RESTORE;
+        RAIL_SYSCOMMAND_ORDER order={.windowId=window->id,.command=command};
         if(r->channel->ClientSystemCommand)status=r->channel->ClientSystemCommand(r->channel,&order);break;
     }
     default:break;
