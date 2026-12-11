@@ -126,4 +126,15 @@ final class CollaborationGraphTests: XCTestCase {
         config = AgentLaunchConfiguration(); config.variables = [.init(key:"ANTHROPIC_AUTH_TOKEN",value:"private-token")]
         XCTAssertThrowsError(try config.validate(),"Credential fields must refer to the Vault")
     }
+    func testRemovedOrOverriddenProfileSecretsAreNeverReadAndConflictsFailBeforeLookup() throws {
+        var config=AgentLaunchConfiguration()
+        config.variables=[.init(key:"API_KEY",removed:true),.init(key:"BASE_URL",value:"member")]
+        let profile:[AgentLaunchConfiguration.Variable]=[.init(key:"API_KEY",secretID:"deleted-credential"),.init(key:"BASE_URL",secretID:"unused-credential")]
+        var lookups=0
+        let result=try config.environment(inherited:["API_KEY":"inherited"],profile:profile) { _ in lookups += 1; throw AgentLaunchError.missingCredential }
+        XCTAssertEqual(result,["BASE_URL":"member"]); XCTAssertEqual(lookups,0)
+        config.modelID="explicit-model"; config.variables=[.init(key:"API_KEY",secretID:"unrelated-credential")]
+        XCTAssertThrowsError(try config.environment(inherited:["ANTHROPIC_MODEL":"inherited-model"],profile:[]) { _ in lookups += 1; return "private" })
+        XCTAssertEqual(lookups,0,"Check conflicts against the final metadata before resolving any credential")
+    }
 }
