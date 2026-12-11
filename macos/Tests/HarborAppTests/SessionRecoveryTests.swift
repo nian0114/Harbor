@@ -1,0 +1,147 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class SessionRecoveryTests: AppControllerTestCase {
+    private var previousDelegate: NSApplicationDelegate?
+    private var settings: OpaquePointer?
+    private var app: App!
+    private var directory: URL!
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        previousDelegate = NSApp.delegate; app = App(); app.win = MainWindow(startServices:false); NSApp.delegate = app
+        XCTAssertEqual(hb_vault_settings(Vault.shared.vault,&settings),HB_OK)
+        Vault.shared.setSetting("session_exit_policy","ask")
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+    override func tearDownWithError() throws {
+        app.recovery?.ignore(); app.recovery?.finish(restoreOnLaunch:false)
+        app.mainWindows.forEach { $0.close() }; app.recovery = nil
+        if let settings { _ = hb_vault_put(Vault.shared.vault,settings); hb_obj_free(settings) }
+        NSApp.delegate = previousDelegate; app = nil
+        try? FileManager.default.removeItem(at:directory)
+        try super.tearDownWithError()
+    }
+    private func layout(clean:Bool = false,restore:Bool = true) -> SessionLayout {
+        let local = SessionLayout.Pane(kind:.local,cwd:NSHomeDirectory(),title:"Saved local")
+        let tab = SessionLayout.Tab(kind:.local,title:"Saved local",panes:[local],split:.init(paneID:local.id))
+        return .init(cleanExit:clean,restoreOnLaunch:restore,windows:[.init(x:100,y:100,width:1000,height:700,selectedTabID:tab.id,tabs:[tab])])
+    }
+    @discardableResult private func start(_ saved:SessionLayout) throws -> SessionRecoveryCoordinator {
+        let recovery = SessionRecoveryCoordinator(app:app,directory:directory)
+        try recovery.store.write(saved); app.recovery = recovery; try recovery.start(); return recovery
+    }
+    private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testDirtyLaunchShowsBannerWithoutStartingSessionsAndKeepsNewWorkOnRecovery() throws {
+        let saved = layout(),recovery = try start(saved)
+        XCTAssertEqual(app.win.tabs.count,2); XCTAssertEqual(recovery.pendingTabCount,1)
+        XCTAssertNil(app.win.attachedSheet)
+        let banner = try XCTUnwrap(descendants(app.win.contentView!).first { $0.accessibilityIdentifier() == "session-recovery-banner" })
+        XCTAssertLessThanOrEqual(app.win.content.frame.maxY,banner.frame.minY)
+        app.win.newLocalTab()
+        let newID = app.win.tabs.last!.id
+        recovery.recover()
+        XCTAssertEqual(recovery.pendingTabCount,0)
+        XCTAssertTrue(app.mainWindows.flatMap(\.tabs).contains { $0.id == newID })
+        let restored = try XCTUnwrap(app.mainWindows.flatMap(\.tabs).first { $0.id == saved.windows[0].tabs[0].id } as? WsTab)
+        XCTAssertTrue(restored.ws.focusedLeaf!.restorationPending)
+        XCTAssertTrue(restored.allSessions.isEmpty)
+        recovery.recover()
+        XCTAssertEqual(app.mainWindows.flatMap(\.tabs).filter { $0.id == restored.id }.count,1)
+    }
+    func testUndecidedCrashLayoutSurvivesNewWorkAndCleanQuit() throws {
+        let saved = layout(),recovery = try start(saved)
+        app.win.newLocalTab()
+        XCTAssertTrue(recovery.finish(restoreOnLaunch:false))
+        let disk = try XCTUnwrap(recovery.store.read())
+        XCTAssertTrue(disk.cleanExit); XCTAssertFalse(disk.restoreOnLaunch)
+        XCTAssertEqual(disk.pendingRecoveryWindows,saved.windows)
+        XCTAssertEqual(disk.windows.first?.tabs.count,1)
+        let nextApp = App(); nextApp.win = MainWindow(startServices:false)
+        defer { nextApp.mainWindows.forEach { $0.close() } }
+        let next = SessionRecoveryCoordinator(app:nextApp,directory:directory)
+        try next.start()
+        XCTAssertEqual(next.pendingTabCount,1); XCTAssertEqual(nextApp.win.tabs.count,2)
+        next.ignore(); XCTAssertTrue(next.finish(restoreOnLaunch:false))
+        XCTAssertNil(try next.store.read()?.pendingRecoveryWindows)
+    }
+    func testCleanRestoreOnlyStartsVisibleLocalAndPreservesGeometry() throws {
+        var saved = layout(clean:true)
+        var background = saved.windows[0].tabs[0]; background.id = UUID()
+        background.panes[0].id = UUID(); background.split = .init(paneID:background.panes[0].id)
+        saved.windows[0].tabs.append(background)
+        let recovery = try start(saved)
+        XCTAssertEqual(recovery.pendingTabCount,0)
+        XCTAssertEqual(app.win.sessionLayoutID,saved.windows[0].id)
+        XCTAssertEqual(app.win.frame.width,1000,accuracy:1)
+        let selected = try XCTUnwrap(app.win.tabs[app.win.selTab] as? WsTab)
+        XCTAssertEqual(selected.id,saved.windows[0].tabs[0].id)
+        XCTAssertTrue(selected.ws.focusedLeaf?.session?.alive == true)
+        let other = try XCTUnwrap(app.win.tabs.last as? WsTab)
+        XCTAssertTrue(other.ws.focusedLeaf!.restorationPending); XCTAssertTrue(other.allSessions.isEmpty)
+        app.win.select(app.win.tabs.count-1)
+        XCTAssertTrue(other.ws.focusedLeaf?.session?.alive == true)
+    }
+    func testCleanPolicySuppressesNormalRestoreButNeverSuppressesCrashBanner() throws {
+        Vault.shared.setSetting("session_exit_policy","clean")
+        let recovery = try start(layout(clean:true))
+        XCTAssertEqual(app.win.tabs.count,2); XCTAssertEqual(recovery.pendingTabCount,0)
+        XCTAssertFalse(app.restoreAtQuit)
+        recovery.finish(restoreOnLaunch:false)
+        let next = try start(layout(clean:false))
+        XCTAssertEqual(next.pendingTabCount,1); XCTAssertEqual(app.win.tabs.count,2)
+    }
+    func testMissingHostStaysPendingInsteadOfDroppingTheSavedTab() throws {
+        var saved = layout()
+        saved.windows[0].tabs[0].kind = .ssh
+        saved.windows[0].tabs[0].panes[0].kind = .ssh
+        saved.windows[0].tabs[0].panes[0].hostID = UUID().uuidString
+        let recovery = try start(saved); recovery.recover()
+        XCTAssertEqual(recovery.pendingTabCount,1); XCTAssertEqual(app.win.tabs.count,2)
+        XCTAssertTrue(recovery.finish(restoreOnLaunch:true))
+        XCTAssertEqual(try recovery.store.read()?.pendingRecoveryWindows?.first?.tabs,saved.windows[0].tabs)
+    }
+    func testCheckpointDebouncesAndPersistsLatestTitleAndSftpLocation() throws {
+        let recovery = try start(SessionLayout(cleanExit:true))
+        app.win.newLocalTab(); let tab = app.win.tabs.last!
+        _ = tab.rename("Latest name")
+        let location = SessionLayout.FileLocation(hostID:UUID().uuidString,path:"/srv/files")
+        app.win.sftpTab.sftp.panes[1].restoreLocation(location)
+        recovery.schedule()
+        XCTAssertEqual(try recovery.store.read()?.windows.count,0)
+        let persisted = expectation(description:"debounced layout")
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.8) { persisted.fulfill() }
+        wait(for:[persisted],timeout:3)
+        let disk = try XCTUnwrap(recovery.store.read())
+        XCTAssertFalse(disk.cleanExit)
+        XCTAssertEqual(disk.windows[0].tabs[0].customTitle,"Latest name")
+        XCTAssertEqual(disk.windows[0].sftpRight,location)
+        XCTAssertNil(app.win.sftpTab.sftp.panes[1].sess)
+        XCTAssertEqual(app.win.sftpTab.sftp.panes[1].layoutLocation,location)
+    }
+    func testIdleWindowClosesWithoutQuittingAndDockReopenCreatesFreshWindow() throws {
+        let old = app.win!
+        XCTAssertTrue(old.windowShouldClose(old))
+        XCTAssertFalse(app.applicationShouldTerminateAfterLastWindowClosed(NSApp))
+        XCTAssertEqual(app.applicationShouldTerminate(NSApp),.terminateNow)
+        old.close()
+        XCTAssertTrue(app.mainWindows.isEmpty)
+        app.showMainWindow()
+        XCTAssertFalse(app.win === old); XCTAssertEqual(app.win.tabs.count,2)
+        XCTAssertEqual(app.mainWindows.count,1)
+    }
+    func testQuitChoiceChangesPreferencesOnlyWhenAccepted() throws {
+        Vault.shared.setSettingsBool("session_restore_choice",false)
+        let (_,restore,remember) = app.makeQuitAlert()
+        XCTAssertEqual(restore.state,.off); XCTAssertEqual(remember.state,.off)
+        restore.state = .on; remember.state = .on
+        XCTAssertEqual(app.exitPolicy,"ask")
+        XCTAssertFalse(Vault.shared.settingsBool("session_restore_choice",true))
+        app.acceptQuit(restore:true,remember:true)
+        XCTAssertEqual(app.exitPolicy,"restore"); XCTAssertTrue(app.restoreAtQuit)
+        app.acceptQuit(restore:false,remember:true)
+        XCTAssertEqual(app.exitPolicy,"clean"); XCTAssertFalse(app.restoreAtQuit)
+    }
+}

@@ -9193,3 +9193,42 @@ msgstr "No recently closed tabs"
 
 msgid "无法恢复会话：关联主机已删除或配置已变更"
 msgstr "Unable to restore session: the linked host was removed or its configuration changed"
+
+msgid "会话布局读取失败，已打开干净工作台"
+msgstr "Could not read the session layout. Opened a clean workspace."
+
+msgid "%d 个 SSH · %d 个 Workspace · %d 个 RDP/VNC\n退出 Harbor 将终止所有活动会话。"
+msgstr "%d SSH · %d workspaces · %d RDP/VNC\nQuitting Harbor will end all active sessions."
+
+msgid "下次打开 Harbor 时恢复这些窗口和标签页"
+msgstr "Restore these windows and tabs the next time Harbor opens"
+
+msgid "下次不再询问"
+msgstr "Do not ask again"
+
+msgid "启动与退出"
+msgstr "Startup and quit"
+
+msgid "始终打开干净工作台"
+msgstr "Always open a clean workspace"
+
+msgid "始终自动恢复上次窗口"
+msgstr "Always restore the previous windows"
+
+msgid "每次退出时询问"
+msgstr "Ask each time before quitting"
+
+msgid "会话恢复策略"
+msgstr "Session recovery policy"
+
+msgid "会话布局保存失败，请检查本地数据目录"
+msgstr "Could not save the session layout. Check the local data directory."
+
+msgid "Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"
+msgstr "Harbor did not quit normally. Restore the previous %d tabs and split layouts?"
+
+msgid "恢复上次会话"
+msgstr "Restore previous sessions"
+
+msgid "忽略"
+msgstr "Ignore"

@@ -15,11 +15,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     let vaultTab = VaultTab()
     let sftpTab = SFTPTab()
     let content = NSView()
-    var tabs: [TermTab] = []
+    var tabs: [TermTab] = [] { didSet { SessionLayoutEvents.changed() } }
+    private(set) var sessionWindowClosed = false
+    var suspendsRestoredActivation = false
+    private var recoveryBanner: NSView?
     var sessionLayoutID = UUID()
     let localClosedSessions = ClosedSessionStack()
     private var selectionRevision: UInt64 = 0
-    var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1 } } }
+    var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1; SessionLayoutEvents.changed() } } }
     private var contentCard: NSView?
     private var windowChrome: WindowChromeBar?
     var permitsRemoteImmersion = false { didSet { refreshRemoteImmersion() } }
@@ -292,6 +295,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         TabSurfacePresentation.show(card,previous:contentCard,in:content,retaining:tabs.map(\.view))
         contentCard = card
         refreshRemoteImmersion()
+        if !suspendsRestoredActivation { SessionRestoration.activateReopened(tabs[i]) }
         restoreFocusToTab()
         tabFocus = tabFocus.filter { key, _ in tabs.contains { $0.id == key } }
         // 切到该 tab → 清 watch 角标（对齐 linux refresh_active 清 dot）
@@ -940,12 +944,13 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func windowDidResize(_ n: Notification) {
         refreshRemoteImmersion()
         alignTrafficLights()
+        SessionLayoutEvents.changed()
         if let notifPanel { positionNotifs(notifPanel) }
     }
     private func refreshRemoteImmersion() {
         guard let windowChrome,let body = contentView else { return }
         let sessions = tabs.filter { $0.closable }
-        let desktop = permitsRemoteImmersion && sessions.count == 1 && tabs.indices.contains(selTab)
+        let desktop = recoveryBanner == nil && permitsRemoteImmersion && sessions.count == 1 && tabs.indices.contains(selTab)
             && tabs[selTab] === sessions.first ? sessions.first as? DesktopTab : nil
         if immersedDesktop !== desktop {
             immersedDesktop?.setWindowImmersed(false)
@@ -953,9 +958,16 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         isRemoteImmersed = desktop != nil
         windowChrome.isHidden = isRemoteImmersed
-        let frame = NSRect(x:0,y:0,width:body.bounds.width,height:max(0,body.bounds.height-(isRemoteImmersed ? 0 : 52)))
+        let frame = NSRect(x:0,y:0,width:body.bounds.width,height:max(0,body.bounds.height-(isRemoteImmersed ? 0 : 52)-(recoveryBanner == nil ? 0 : 64)))
         if content.frame != frame { content.frame = frame }
+        if let recoveryBanner { recoveryBanner.frame = NSRect(x:0,y:frame.maxY,width:body.bounds.width,height:64) }
         alignTrafficLights()
+    }
+    func windowDidMove(_ n:Notification) { SessionLayoutEvents.changed() }
+    func setRecoveryBanner(_ banner:NSView?) {
+        recoveryBanner?.removeFromSuperview(); recoveryBanner = banner
+        if let banner { contentView?.addSubview(banner) }
+        refreshRemoteImmersion()
     }
     func windowDidExitFullScreen(_ n: Notification) { alignTrafficLights() }
     func windowDidResignKey(_ n:Notification) {
@@ -963,6 +975,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         closeNotifs(notifPanel,restoreFocus:false)
     }
     func windowWillClose(_ n: Notification) {
+        sessionWindowClosed = true
+        (NSApp.delegate as? App)?.recovery?.windowClosed(self)
         if hasWorkspaceDragFeedback { cancelDocking() }
         closeNotifs(notifPanel,restoreFocus:false)
         for t in tabs { t.kill() }
@@ -970,33 +984,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func windowShouldClose(_ s: NSWindow) -> Bool {
         if hasWorkspaceDragFeedback { cancelDocking() }
         closeNotifs(notifPanel,restoreFocus:false)
-        // linux on_close_request：close_to_tray 默认开 → 窗口藏起，
-        // 会话与转发继续跑，程序留在菜单栏（一次性提示）。
-        let v = Vault.shared
-        if v.settingsBool("close_to_tray", true) {
-            orderOut(nil)
-            if !NSApp.windows.contains(where: { $0 !== self && $0 is MainWindow && $0.isVisible }) { NSApp.setActivationPolicy(.accessory) }
-            if !v.settingsBool("tray_hint_shown", false) {
-                v.setSettingsBool("tray_hint_shown", true)
-                let t = L("Harbor 仍在菜单栏运行")
-                let b = L("点击菜单栏图标可恢复窗口。")
-                let notificationID = NotifyCenter.shared.post(
-                    kind: "info", title: t, body: b, targetID: nil)
-                NotifyCenter.shared.system.post(
-                    title: t, body: b, notificationID: notificationID,
-                    targetID: nil, priorityHigh: false)
-            }
-            MenuBar.shared.refresh()
+        if tabs.contains(where:{ $0.running }),let app = NSApp.delegate as? App,
+           app.mainWindows.filter({ $0.tabs.contains(where:{ $0.running }) }).count == 1 {
+            NSApp.terminate(nil)
             return false
-        }
-        let live = tabs.contains { $0.running }
-        if live {
-            let a = NSAlert()
-            a.messageText = L("仍有会话在运行")
-            a.informativeText = L("退出 Harbor 将终止所有活动会话。")
-            a.addButton(withTitle: L("退出"))
-            a.addButton(withTitle: L("取消"))
-            return a.runModal() == .alertFirstButtonReturn
         }
         return true
     }

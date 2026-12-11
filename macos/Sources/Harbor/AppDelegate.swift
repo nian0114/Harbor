@@ -16,9 +16,11 @@ func selectAllInNativeEditor(_ window: NSWindow?) -> Bool {
 final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var win: MainWindow!
     let closedSessions = ClosedSessionStack()
+    var recovery: SessionRecoveryCoordinator?
+    private var quitRestoreChoice: Bool?
     private var sessionWindows: [MainWindow] = []
     private var performanceRun: PerformanceRun?
-    var mainWindows: [MainWindow] { ([win].compactMap { $0 }) + sessionWindows }
+    var mainWindows: [MainWindow] { (([win].compactMap { $0 }) + sessionWindows).filter { !$0.sessionWindowClosed } }
     private lazy var dockMenuController = DockMenuController(windows: { [weak self] in
         guard let self else { return [] }
         let main = self.mainWindows.map { window in
@@ -30,7 +32,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return main + desktops
     }, newWindow: { [weak self] in self?.newWindow() })
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { dockMenuController.makeMenu() }
-    private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? win }
+    private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? mainWindows.first ?? win }
     func closeEmptySessionWindow(_ window:MainWindow, activating preferred:MainWindow? = nil) {
         let open = mainWindows.filter { $0.isVisible || $0.isMiniaturized }
         let survivors = open.filter { $0 !== window }
@@ -115,7 +117,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.startupPresentationPending else { return }
                 self.startupPresentationPending = false
-                self.win.center()
+                if self.recovery == nil { self.win.center() }
                 if PerformanceRun.requested { PerformanceRun.positionWindow(self.win) }
                 self.win.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps:true)
@@ -152,6 +154,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         dev?.win = win
         #endif
         if PerformanceRun.requested { performanceRun = PerformanceRun(window:win) }
+        else {
+            let coordinator = SessionRecoveryCoordinator(app:self,directory:Vault.shared.dataDir)
+            recovery = coordinator
+            do { try coordinator.start() }
+            catch { terminalInputFeedback(L("会话布局读取失败，已打开干净工作台"),in:win.content) }
+        }
     }
     private var appObs: NSKeyValueObservation?
     private var startupPresentationPending = false
@@ -208,6 +216,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// 显示主窗口（系统通知点击、菜单栏"显示 Harbor"同路）。
     /// 窗口被关到菜单栏（orderOut）或 accessory 策略下都能唤回。
     func showMainWindow() {
+        if win?.sessionWindowClosed == true {
+            win = mainWindows.first ?? MainWindow(startServices:false)
+            sessionWindows.removeAll { $0 === win }
+            ForwardMgr.shared.window = win
+            inheritedTextMotion = InheritedTextMotion(in:win.content,initial:Theme.text)
+            #if DEBUG
+            dev?.win = win
+            #endif
+            recovery?.windowClosed(win)
+        }
         guard let win else { return }
         NSApp.setActivationPolicy(.regular)
         if win.isMiniaturized { win.deminiaturize(nil) }
@@ -224,11 +242,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    // close_to_tray 开着时窗口只会被 orderOut（不走本回调）；
-    // 真关掉（设置关掉）→ 正常 macOS 语义，末窗关闭即退出。
+    // Closing the last idle window leaves the macOS application running.
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication)
         -> Bool {
-        !Vault.shared.settingsBool("close_to_tray", true)
+        false
     }
 
     /// start_at_login → SMAppService.mainApp 注册/注销（macOS 13+）。
@@ -253,32 +270,55 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         "\(SMAppService.mainApp.status.rawValue)"
     }
 
-    // 活动会话存在时，退出也要确认（windowShouldClose 只管点 X，terminate 走这里）
-    func applicationShouldTerminate(_ a: NSApplication)
-        -> NSApplication.TerminateReply {
-        guard let win else { return .terminateNow }
-        if mainWindows.contains(where: { $0.tabs.contains(where: { $0.running }) }) {
-            showMainWindow()   // 托盘隐藏的窗口挂不了确认 sheet
-            let al = NSAlert()
-            al.messageText = L("仍有会话在运行")
-            al.informativeText = L("退出 Harbor 将终止所有活动会话。")
-            al.addButton(withTitle: L("退出"))
-            al.addButton(withTitle: L("取消"))
-            DialogRegistry.shared.pendingTerminate = true
-            DialogRegistry.shared.present(alert: al, kind: "quit-confirm",
-                                          in: win) { ok in
-                guard DialogRegistry.shared.pendingTerminate else { return }
-                DialogRegistry.shared.pendingTerminate = false
-                NSApp.reply(toApplicationShouldTerminate: ok)
-            }
-            return .terminateLater
+    var exitPolicy: String {
+        let value = Vault.shared.setting("session_exit_policy") ?? "ask"
+        return ["ask","restore","clean"].contains(value) ? value : "ask"
+    }
+    var restoreAtQuit: Bool { quitRestoreChoice ?? (exitPolicy == "restore" || (exitPolicy == "ask" && Vault.shared.settingsBool("session_restore_choice",true))) }
+    func makeQuitAlert() -> (NSAlert,NSButton,NSButton) {
+        let alert = NSAlert()
+        alert.messageText = L("仍有会话在运行")
+        let tabs = mainWindows.flatMap(\.tabs).filter { $0.running }
+        let ssh = tabs.flatMap { ($0 as? WsTab)?.ws.leavesList ?? [$0] }.filter { $0 is SSHTab && $0.running }.count
+        let workspace = tabs.filter { ($0 as? WsTab)?.ws.isWorkspace == true }.count
+        let desktops = tabs.filter { $0 is DesktopTab }.count
+        alert.informativeText = String(format:L("%d 个 SSH · %d 个 Workspace · %d 个 RDP/VNC\n退出 Harbor 将终止所有活动会话。"),ssh,workspace,desktops)
+        alert.addButton(withTitle:L("退出")); alert.addButton(withTitle:L("取消"))
+        let restore = NSButton(checkboxWithTitle:L("下次打开 Harbor 时恢复这些窗口和标签页"),target:nil,action:nil)
+        restore.state = Vault.shared.settingsBool("session_restore_choice",true) ? .on : .off
+        restore.setAccessibilityIdentifier("quit-restore-layout")
+        let remember = NSButton(checkboxWithTitle:L("下次不再询问"),target:nil,action:nil)
+        remember.setAccessibilityIdentifier("quit-remember-policy")
+        let stack = NSStackView(views:[restore,remember]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10
+        stack.frame = NSRect(x:0,y:0,width:max(360,stack.fittingSize.width),height:64)
+        alert.accessoryView = stack
+        return (alert,restore,remember)
+    }
+    func acceptQuit(restore:Bool,remember:Bool) {
+        quitRestoreChoice = restore
+        Vault.shared.setSettingsBool("session_restore_choice",restore)
+        if remember { Vault.shared.setSetting("session_exit_policy",restore ? "restore" : "clean") }
+    }
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
+        guard win != nil else { return .terminateNow }
+        guard mainWindows.contains(where:{ $0.tabs.contains(where:{ $0.running }) }),exitPolicy == "ask" else { return .terminateNow }
+        if DialogRegistry.shared.pendingTerminate { return .terminateLater }
+        showMainWindow()
+        let (alert,restore,remember) = makeQuitAlert()
+        DialogRegistry.shared.pendingTerminate = true
+        DialogRegistry.shared.present(alert:alert,kind:"quit-confirm",in:win) { [weak self] ok in
+            guard DialogRegistry.shared.pendingTerminate else { return }
+            DialogRegistry.shared.pendingTerminate = false
+            if ok { self?.acceptQuit(restore:restore.state == .on,remember:remember.state == .on) }
+            NSApp.reply(toApplicationShouldTerminate:ok)
         }
-        return .terminateNow
+        return .terminateLater
     }
 
     // terminateNow 不保证 windowWillClose —— 显式 kill 全部 tab
     // （ConnCtl.join 收尾日志行；等价 linux hb_conn_ctl_dispose）。
     func applicationWillTerminate(_ n: Notification) {
+        recovery?.finish(restoreOnLaunch:restoreAtQuit)
         SSHAgentService.shared.stop()
         ForwardMgr.shared.stopAll()   /* 摘掉转发会话；enabled 不动 */
         mainWindows.forEach { $0.tabs.forEach { $0.kill() } }
@@ -433,7 +473,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         item.state = desktop.remoteCommandState(command)
         return !desktop.dead
     }
-    @objc func newTab() { commandWindow.newTabPage() }
+    @objc func newTab() { if mainWindows.isEmpty { showMainWindow() }; commandWindow.newTabPage() }
     @objc func reopenTab() { commandWindow.reopenClosedTab() }
     @objc func newSerial() { commandWindow.showSerialForm() }
     @objc func showSSHAgent() { SSHAgentSettings.present(in:commandWindow) }

@@ -418,6 +418,29 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private var osKey = "generic"
     var fs: Fs?
     var sess: Session?
+    private var restorationLocation: SessionLayout.FileLocation?
+    private var restorationGate: NSView?
+    var layoutLocation: SessionLayout.FileLocation? {
+        if let restorationLocation { return restorationLocation }
+        guard let cwd else { return nil }
+        return .init(hostID:isLocal ? nil : hostId,path:cwd)
+    }
+    func restoreLocation(_ location:SessionLayout.FileLocation) {
+        restorationLocation = location
+        let gate = NSView(); gate.wantsLayer = true; gate.layer?.hbBg = "content"
+        let label = vWrappedLabel(L("已恢复 · 待连接"),font:.systemFont(ofSize:13),token:"text2")
+        let button = HBtn(L("连接"),style:.primary)
+        button.setAccessibilityIdentifier("sftp-restore-connect-\(side)")
+        button.onTap = { [weak self] in self?.pick(location.hostID) }
+        let stack = NSStackView(views:[label,button]); stack.orientation = .vertical; stack.spacing = 12
+        gate.translatesAutoresizingMaskIntoConstraints = false; stack.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(gate); gate.addSubview(stack)
+        NSLayoutConstraint.activate([
+            gate.leadingAnchor.constraint(equalTo:container.leadingAnchor),gate.trailingAnchor.constraint(equalTo:container.trailingAnchor),
+            gate.topAnchor.constraint(equalTo:container.topAnchor),gate.bottomAnchor.constraint(equalTo:container.bottomAnchor),
+            stack.centerXAnchor.constraint(equalTo:gate.centerXAnchor),stack.centerYAnchor.constraint(equalTo:gate.centerYAnchor)])
+        restorationGate?.removeFromSuperview(); restorationGate = gate
+    }
     private(set) var cwd: String?
     private var back: [String] = []
     private var fwd: [String] = []
@@ -607,7 +630,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         fs?.realpath(nil) { [weak self] r in
             guard let self, self.ctl === c, self.transferGeneration == generation else { return }
             if !r.ok { self.v.transferDestinationFailed(self) }
-            self.browseTo(r.ok ? (r.path ?? "/") : "/", nav: true)
+            self.browseTo(self.restorationLocation?.path ?? (r.ok ? (r.path ?? "/") : "/"), nav: true)
         }
     }
     func connFailed(_ c: ConnCtl, code: Int, title: String,
@@ -654,6 +677,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
 
     func resetAfterVaultWipe() {
+        restorationLocation = nil; restorationGate?.removeFromSuperview(); restorationGate = nil
         teardownConn()
         connHostId = nil; hostId = nil
         hname = ""; osKey = "generic"; isLocal = false
@@ -669,6 +693,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
 
     /// pane_pick：nil → Local（直接浏览 home）。
     func pick(_ hid: String?) {
+        restorationGate?.removeFromSuperview(); restorationGate = nil
+        if restorationLocation?.hostID != hid { restorationLocation = nil }
+        SessionLayoutEvents.changed()
         teardownConn()
         connHostId = hid
         hostId = hid
@@ -686,7 +713,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 guard let self, let local, self.fs === local, self.transferGeneration == generation else { return }
                 if !r.ok { self.v.transferDestinationFailed(self) }
                 self.appendLog(r.ok ? "SFTP ready · " + (r.path ?? NSHomeDirectory()) : L("连接失败"), err: !r.ok)
-                self.browseTo(r.ok ? (r.path ?? NSHomeDirectory()) : "/",
+                self.browseTo(self.restorationLocation?.path ?? (r.ok ? (r.path ?? NSHomeDirectory()) : "/"),
                               nav: true)
             }
             return
@@ -1167,6 +1194,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         headTile = tile
     }
     func browseTo(_ path: String, nav: Bool) {
+        restorationLocation = nil
+        SessionLayoutEvents.changed()
         let target = path.isEmpty ? "/" : path
         if target != cwd { resetListing() }
         if nav, let c = cwd { back.append(c); fwd.removeAll() }
