@@ -116,3 +116,6 @@ RDP初始连接及动态Display Control按所在Mac窗口backing factor传递Des
 Display Control保留最新请求等待实际通道与caps，不再丢失早到resize；超出服务端能力时保留GPU缩放。通道回调/worker的状态有锁保护，仅发送请求，实际尺寸仍取服务器帧缓冲事件。菜单明确标“缩放请求”，不声称远端已经应用。视图挂载/跨窗回调在下一主队列合并布局，避免同步重排打断原有全屏控件悬停动效。
 
 3组Core回归通过（新增Display Control生产设置/队列/能力回调测试，及原剪贴板/帧缓冲）；22项模型测试、24项原生输入/几何/桌面菜单/独立窗口回归通过，覆盖物理像素指针、固定尺寸跨屏DPI变化、VNC边界及无效输入。日志：`hidpi-core-final.log`、`hidpi-model-tests.log`、`hidpi-native-final.log`。Windows实际应用DPI与跨屏动态图像清晰度仍随最终真实RDP验收；测试并未把客户端发出请求当作服务端应用回执。
+
+
+FR-24桌面快照修复：只读、原始大小现作为可选显示元数据保存，并在恢复连接前设置输入门禁；旧文件缺少字段时保持默认兼容。画面/音频/剪贴板/置顶、键盘透传及全屏进出主动发出布局变更，500ms后保存，不再依赖下一次Tab/窗口操作。22项原生回归及7项布局模型回归通过，包含没有额外Tab/窗口变化的真实防抖落盘和旧字段兼容。日志：`desktop-checkpoint-tests.log`、`desktop-checkpoint-model-tests.log`。

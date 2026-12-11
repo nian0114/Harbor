@@ -34,6 +34,14 @@ final class SessionLayoutTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at:url) }
         return url
     }
+    func testLegacyDesktopSnapshotsDefaultNewReadOnlyAndOriginalSizeFlags() throws {
+        let remote = SessionLayout.RemoteDisplay(settings:RemoteDesktopSettings())
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(remote)) as? [String:Any])
+        json.removeValue(forKey:"viewOnly"); json.removeValue(forKey:"originalSize")
+        let decoded = try JSONDecoder().decode(SessionLayout.RemoteDisplay.self,from:JSONSerialization.data(withJSONObject:json))
+        XCTAssertNil(decoded.viewOnly); XCTAssertNil(decoded.originalSize)
+        XCTAssertEqual(decoded.settings,RemoteDesktopSettings())
+    }
     func testAtomicRoundTripRetainsSplitFocusAndMarksLaunchDirty() throws {
         let store = SessionLayoutStore(directory:try directory()), original = fixture()
         XCTAssertNil(try store.read())

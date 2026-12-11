@@ -132,6 +132,31 @@ final class SessionRecoveryTests: AppControllerTestCase {
         XCTAssertFalse(app.win === old); XCTAssertEqual(app.win.tabs.count,2)
         XCTAssertEqual(app.mainWindows.count,1)
     }
+    func testDesktopPreferenceAndPresentationEditsCheckpointWithoutTabOrWindowChanges() throws {
+        let recovery = try start(SessionLayout(cleanExit:true))
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"proto","rdp"); hb_obj_set_str(object,"address","127.0.0.1"); hb_obj_set_int(object,"port",1)
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let id = hb_obj_id(object).str; defer { Vault.shared.delete(id) }
+        let tab = DesktopTab(hostId:id,title:"Checkpoint desktop")
+        app.win.tabs.append(tab); app.win.strip.tabs = app.win.tabs; app.win.select(app.win.tabs.count-1)
+        func checkpoint() throws -> SessionLayout.RemoteDisplay {
+            let written = expectation(description:"metadata checkpoint")
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.8) { written.fulfill() }
+            wait(for:[written],timeout:3)
+            return try XCTUnwrap(recovery.store.read()?.windows.first?.tabs.first?.remote)
+        }
+        XCTAssertEqual(try checkpoint().audio,true)
+        var settings = tab.remoteSettings; settings.audio = false; settings.clipboard = .none; settings.toolbarPinned = false
+        XCTAssertTrue(tab.applyRemoteSettings(settings)); tab.performRemoteCommand("readonly"); tab.performRemoteCommand("fit"); tab.performRemoteCommand("pass")
+        tab.moveToPopout(present:false)
+        let changed = try checkpoint()
+        XCTAssertFalse(changed.audio); XCTAssertEqual(changed.clipboard,"none"); XCTAssertFalse(changed.toolbarPinned)
+        XCTAssertEqual(changed.viewOnly,true); XCTAssertEqual(changed.originalSize,true); XCTAssertTrue(changed.passthrough)
+        XCTAssertEqual(changed.mode,.fullscreen)
+        tab.restoreFromPopout(activate:false)
+        XCTAssertEqual(try checkpoint().mode,.embedded)
+    }
     func testQuitChoiceChangesPreferencesOnlyWhenAccepted() throws {
         Vault.shared.setSettingsBool("session_restore_choice",false)
         let (_,restore,remember) = app.makeQuitAlert()
