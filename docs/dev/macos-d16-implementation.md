@@ -417,6 +417,8 @@ Core测试夹具符号修复：test_sftp_channels/test_sftp_resume直接包含�
 
 ## FR-07 macOS原生RemoteApp窗口与显式启动入口
 
+后续几何修正：新增client_offset_known，区分可选client-area offset尚未到达与显式(0,0)。前者按window origin变换visibility，后者保留真实client origin，避免非零窗口位置被错误二次偏移；标题等后续增量保留presence。Core RAIL回归及13项原生画面/窗口回归通过，日志rail-client-origin-core.log、rail-client-origin-native.log。
+
 新增每会话RemoteAppWindows管理器：完整快照更新同一个无边框NSWindow，ID复用按递增代次换实例；删除/清空/不可用/退出/Tab销毁清理本地窗口与回调，旧菜单/旧窗口回调不能操作新实例。收到的几何不回发MOVE，用户移动/缩放/激活仅入队，不伪造服务端回执；关闭（含聚焦RemoteApp时的Harbor关闭菜单路由）等待实际删除。只读前释放已按键，焦点丢失释放，输入/文本剪贴板/文件拖入复用所属连接门禁。同步show/hide与兄弟窗口Z序，避免改变无关应用窗口级别或主动抢其键盘焦点。窗口列表捕获准确代次。
 
 RDP视图/Tab右键增加融合入口，VNC隐藏；路径/别名、参数、工作目录独立校验，错误保留表单。显式连接并启动沿用证书/认证/隧道流程；进入/退出当前会重建连接。融合模式断线不会backoff自动重启应用，色深不能触发隐式重复启动；请求仅当前Tab内存，默认值保存与恢复不保存启动信息。状态分开说明协商、桌面就绪、启动回执与收到窗口信息。白名单错误提供复制提权PowerShell命令的引导，明确其整机策略影响，仅用户点击复制，不自动执行/SSH修改。退出融合回整桌，不批量关闭远端应用。

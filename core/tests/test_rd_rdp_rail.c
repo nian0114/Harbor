@@ -152,6 +152,15 @@ static void rail_windows(void)
             CHECK(cJSON_IsTrue(cJSON_GetObjectItem(json,"rects_known")));CHECK_EQ_INT(cJSON_GetArraySize(cJSON_GetObjectItem(json,"rects")),1);cJSON_Delete(json);
         }hb_rd_event_clear(&event);
     }
+    geometry.fieldFlags=WINDOW_ORDER_TYPE_WINDOW|WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET;
+    geometry_state.clientOffsetX=0;geometry_state.clientOffsetY=0;
+    CHECK(f.window.WindowUpdate(&f.context,&geometry,&geometry_state));
+    CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_TITLE,0,0,0,0,second,sizeof second));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){
+        cJSON *json=cJSON_Parse(event.text);CHECK(json!=NULL);if(json){
+            CHECK(cJSON_IsTrue(cJSON_GetObjectItem(json,"client_offset_known")));CHECK_EQ_INT(cJSON_GetObjectItem(json,"client_x")->valueint,0);cJSON_Delete(json);
+        }hb_rd_event_clear(&event);
+    }
     UINT32 ids[]={10,20};MONITORED_DESKTOP_ORDER desktop={.activeWindowId=10,.numWindowIds=2,.windowIds=ids};
     WINDOW_ORDER_INFO desk={.fieldFlags=WINDOW_ORDER_TYPE_DESKTOP|WINDOW_ORDER_FIELD_DESKTOP_ACTIVE_WND|WINDOW_ORDER_FIELD_DESKTOP_ZORDER};
     CHECK(f.window.MonitoredDesktop(&f.context,&desk,&desktop));if(next_rail(&f,HB_RD_RAIL_DESKTOP,&event)){CHECK_EQ_INT(event.id,10);CHECK(strstr(event.text,"[10,20]")!=NULL);hb_rd_event_clear(&event);}

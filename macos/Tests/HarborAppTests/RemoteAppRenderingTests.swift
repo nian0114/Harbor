@@ -12,7 +12,7 @@ final class RemoteAppRenderingTests: XCTestCase {
         var json: [String: Any] = ["id":10,"owner":0,"style":0,"extended_style":0,"show":5,"title":"Editor",
             "x":2,"y":1,"width":4,"height":3,"client_x":2,"client_y":1,"client_width":4,"client_height":3,
             "client_delta_x":0,"client_delta_y":0,"visible_x":2,"visible_y":1,
-            "rects_known":false,"visibility_known":true,"rects":[],"visibility":[[0,0,4,3]]]
+            "rects_known":false,"visibility_known":true,"client_offset_known":true,"rects":[],"visibility":[[0,0,4,3]]]
         json.merge(changes) { _, new in new }
         guard let value = RemoteAppWindowState.decode(try JSONSerialization.data(withJSONObject:json),id:id) else { throw FixtureError.invalidState }
         return value
@@ -33,6 +33,13 @@ final class RemoteAppRenderingTests: XCTestCase {
         XCTAssertThrowsError(try state(["title":"bad\nname"]))
         XCTAssertThrowsError(try state(id:11))
         XCTAssertThrowsError(try state(["width":32769]))
+    }
+    func testOmittedClientOriginUsesWindowGeometryUntilAnExplicitOffsetArrives() throws {
+        let missing = try state(["client_offset_known":false,"client_x":0,"client_y":0])
+        XCTAssertEqual(missing.paintRegions(framebuffer:CGSize(width:8,height:6)),[CGRect(x:0,y:0,width:4,height:3)])
+        // An explicit zero must remain zero instead of taking the fallback.
+        let zero = try state(["client_offset_known":true,"client_x":0,"client_y":0])
+        XCTAssertEqual(zero.paintRegions(framebuffer:CGSize(width:8,height:6)),[CGRect(x:2,y:1,width:2,height:2)])
     }
     private func session() -> RdSession {
         var opts = hb_rd_opts(); opts.proto = HB_RD_VNC; opts.port = 1
