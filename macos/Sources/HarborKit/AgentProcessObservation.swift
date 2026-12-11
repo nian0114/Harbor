@@ -24,4 +24,10 @@ public struct AgentProcessObservation:Equatable {
         default:return nil
         }
     }
+    /// A wrapper may own the process group while the real CLI is a child.
+    /// Multiple recognized instances are ambiguous; never choose one by order.
+    public static func uniqueAgent(in processes:[Self]) -> Self? {
+        let candidates=processes.filter { $0.suggestedTool != nil }
+        guard candidates.count == 1 else { return nil }; return candidates[0]
+    }
 }

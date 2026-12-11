@@ -442,7 +442,12 @@ final class CollaborationWorkspace:NSObject {
         guard !closed else { return }
         var observations:[UUID:AgentProcessObservation]=[:]
         for member in editor.graph.members {
-            guard let binding=member.binding,binding.hostID == nil,let observation=boundLeaf(binding)?.session?.foregroundProcess else { continue }
+            guard let binding=member.binding,binding.hostID == nil,let session=boundLeaf(binding)?.session else { continue }
+            let processes=session.foregroundProcesses
+            // Custom programs have no official adapter. Prepare their channel
+            // for the real group leader only; input stays unverified either way.
+            let candidate=member.tool == .custom ? processes.first : AgentProcessObservation.uniqueAgent(in:processes)
+            guard let observation=candidate else { continue }
             observations[member.id]=observation
         }
         do { try localRuntime.synchronize(observations); runtimeFailure=false }

@@ -713,7 +713,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
     private func sampleAgentCandidates() -> Bool {
         var next:[UUID:CollaborationGraph.Tool]=[:]
-        for leaf in leavesList { if let tool=leaf.session?.foregroundProcess?.suggestedTool { next[leaf.wsLeafId]=tool } }
+        for leaf in leavesList { if let tool=leaf.session?.foregroundAgentProcess?.suggestedTool { next[leaf.wsLeafId]=tool } }
         let changed=next != agentCandidates; agentCandidates=next; return changed
     }
     private func updateProcessObservation() {

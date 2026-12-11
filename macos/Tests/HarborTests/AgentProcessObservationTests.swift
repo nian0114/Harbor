@@ -2,6 +2,16 @@ import XCTest
 @testable import HarborKit
 
 final class AgentProcessObservationTests:XCTestCase {
+    func testWrapperChildrenResolveOnlyOneUnambiguousAgentInstance() throws {
+        let session=UUID(),wrapper=AgentProcessObservation(sessionID:session,pid:100,birth:1,name:"node")!
+        let cli=AgentProcessObservation(sessionID:session,pid:101,birth:2,name:"codex")!
+        let helper=AgentProcessObservation(sessionID:session,pid:102,birth:3,name:"rg")!
+        XCTAssertEqual(AgentProcessObservation.uniqueAgent(in:[wrapper,helper,cli]),cli)
+        XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[wrapper,helper]))
+        let second=AgentProcessObservation(sessionID:session,pid:103,birth:4,name:"claude")!
+        XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[wrapper,cli,second]))
+        XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[]))
+    }
     func testProvenanceIdentitySurvivesSamplingAndChangesWithProcessOrSession() throws {
         let session=UUID(),first=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:100,birth:200,name:"codex"))
         XCTAssertEqual(first.identity,AgentProcessObservation(sessionID:session,pid:100,birth:200,name:"codex")?.identity)

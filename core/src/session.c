@@ -16,6 +16,8 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
+#elif defined(__linux__)
+#include <dirent.h>
 #endif
 
 #define READ_CHUNK (64 * 1024)
@@ -1514,15 +1516,19 @@ bool hb_session_alive(hb_session *s)
     return a;
 }
 
-bool hb_session_foreground_process(hb_session *s,hb_session_process_info *out)
+static pid_t session_local_foreground(hb_session *s,int *fd_out)
 {
-    if(!out)return false;memset(out,0,sizeof *out);if(!s)return false;
+    if(!s)return -1;
     pthread_mutex_lock(&s->mu);
     bool local=s->tr.fd==pty_fd_op&&!s->exited&&!s->want_close&&s->input_connected;
     int fd=local?hb_pty_fd(s->tr.ctx):-1;
     pthread_mutex_unlock(&s->mu);
-    if(fd<0)return false;
-    pid_t pid=tcgetpgrp(fd);if(pid<=0)return false;
+    if(fd_out)*fd_out=fd;
+    return fd>=0?tcgetpgrp(fd):-1;
+}
+
+static bool local_process_info(pid_t pid,hb_session_process_info *out)
+{
     hb_session_process_info info={0};info.pid=pid;
 #ifdef __APPLE__
     struct proc_bsdinfo process={0};
@@ -1557,6 +1563,50 @@ bool hb_session_foreground_process(hb_session *s,hb_session_process_info *out)
     const char *shells[]={"sh","bash","zsh","fish","dash","ksh","csh","tcsh","pwsh","powershell"};
     for(size_t i=0;i<sizeof shells/sizeof *shells;i++)if(!strcmp(base,shells[i])){info.is_shell=true;break;}
     *out=info;return true;
+}
+
+bool hb_session_foreground_process(hb_session *s,hb_session_process_info *out)
+{
+    if(!out)return false;memset(out,0,sizeof *out);
+    pid_t pid=session_local_foreground(s,NULL);
+    return pid>0&&local_process_info(pid,out);
+}
+
+bool hb_session_foreground_processes(hb_session *s,hb_session_process_info *out,size_t capacity,size_t *count)
+{
+    if(count)*count=0;
+    if(!out||!count||!capacity||capacity>64)return false;
+    int fd=-1;pid_t group=session_local_foreground(s,&fd);
+    hb_session_process_info leader={0},values[64];size_t used=0;
+    if(group<=0||!local_process_info(group,&leader))return false;
+    values[used++]=leader;
+#ifdef __APPLE__
+    pid_t pids[65]={0};int listed=proc_listpgrppids(group,pids,sizeof pids);
+    /* libproc's convenience wrapper returns a PID count, not byte length. */
+    if(listed<=0||listed>=65)return false;
+    for(size_t i=0;i<(size_t)listed;i++){
+        pid_t pid=pids[i];if(pid<=0||pid==group||getpgid(pid)!=group)continue;
+        hb_session_process_info info={0};if(!local_process_info(pid,&info)||getpgid(pid)!=group)continue;
+        if(used>=capacity)return false;values[used++]=info;
+    }
+#elif defined(__linux__)
+    DIR *directory=opendir("/proc");if(!directory)return false;
+    struct dirent *entry;bool overflow=false;
+    while((entry=readdir(directory))){
+        char *end=NULL;errno=0;long number=strtol(entry->d_name,&end,10);
+        if(errno||!end||*end||number<=0||number>INT32_MAX)continue;
+        pid_t pid=(pid_t)number;if(pid==group||getpgid(pid)!=group)continue;
+        hb_session_process_info info={0};if(!local_process_info(pid,&info)||getpgid(pid)!=group)continue;
+        if(used>=capacity){overflow=true;break;}values[used++]=info;
+    }
+    closedir(directory);if(overflow)return false;
+#else
+    return false;
+#endif
+    /* Do not combine a snapshot from different PTY foreground instances. */
+    hb_session_process_info current={0};
+    if(session_local_foreground(s,NULL)!=group||tcgetpgrp(fd)!=group||!local_process_info(group,&current)||current.birth!=leader.birth||strcmp(current.name,leader.name))return false;
+    memcpy(out,values,used*sizeof *out);*count=used;return true;
 }
 
 hb_input_snapshot hb_session_input_state(hb_session *s)

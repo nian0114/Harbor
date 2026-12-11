@@ -877,6 +877,34 @@ static void test_foreground_process(void)
     hb_session_free(session);
 }
 
+static void test_foreground_process_group(void)
+{
+    hb_session_process_info values[64];size_t count=99;
+    CHECK(!hb_session_foreground_processes(NULL,values,64,&count));CHECK_EQ_INT(count,0);
+    const char *args[]={"/bin/sh","-c","/bin/sleep 30 & /bin/sleep 30 & wait",NULL};
+    hb_pty_opts options={.argv=args,.rows=24,.cols=80};
+    hb_session *session=hb_session_new_local(&options,100);CHECK(session!=NULL);if(!session)return;
+    bool found=false;int64_t deadline=hb_now_ms()+3000;
+    while(hb_now_ms()<deadline){
+        if(hb_session_foreground_processes(session,values,64,&count)&&count==3){
+            int sleeping=0;for(size_t i=0;i<count;i++)if(!strcmp(values[i].name,"sleep"))sleeping++;
+            if(sleeping==2){found=true;break;}
+        }
+        usleep(10000);
+    }
+    CHECK(found);CHECK_EQ_INT(count,3);
+    if(found){
+        CHECK(values[0].is_shell);int sleeping=0;
+        for(size_t i=0;i<count;i++){CHECK(values[i].pid>0);CHECK(values[i].birth>0);CHECK(getpgid((pid_t)values[i].pid)==(pid_t)values[0].pid);if(!strcmp(values[i].name,"sleep"))sleeping++;}
+        CHECK_EQ_INT(sleeping,2);
+    }
+    /* A truncated snapshot cannot be mistaken for one unambiguous Agent. */
+    CHECK(!hb_session_foreground_processes(session,values,1,&count));CHECK_EQ_INT(count,0);
+    CHECK(!hb_session_foreground_processes(session,values,65,&count));CHECK_EQ_INT(count,0);
+    hb_session_close(session);CHECK(!hb_session_foreground_processes(session,values,64,&count));CHECK_EQ_INT(count,0);
+    hb_session_free(session);
+}
+
 int main(void)
 {
     test_local_exit();
@@ -892,6 +920,7 @@ int main(void)
     test_history_osc133();
     test_input_context();
     test_foreground_process();
+    test_foreground_process_group();
     fprintf(stderr, "test_session: %d checks, %d failures\n",
             hb_t_checks, hb_t_failures);
     TEST_RETURN();

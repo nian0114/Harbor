@@ -357,6 +357,16 @@ boundaries. Tokens appear only in the private credential file, never in helper
 arguments, contract text, copied instructions or board state. The helper has the
 same verbs as `harbor board`. Remote members never receive a local substitute.
 
+Core's bounded `hb_session_foreground_processes` snapshot includes the current
+local PTY's foreground group leader and group children (maximum 64), with actual
+executable basename, PID and start stamp only. It excludes other/background
+groups and returns no partial snapshot on overflow or foreground changes.
+Native known-tool detection requires exactly one recognized executable; a Node
+or shell wrapper does not hide a separate recognizable CLI child, and the
+child's identity owns its capability. Multiple candidates are ambiguous. A
+Node-only CLI without a recognizable child still needs a separate adapter.
+Names remain advisory, never a source of official-binary or idle verification.
+
 The native owner samples every 750 ms, revokes capabilities when it observes a
 process/Session/binding change, and prepares a new instance when appropriate.
 Revocation removes the in-memory capability even if saving availability fails.
