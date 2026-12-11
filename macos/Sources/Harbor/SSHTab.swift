@@ -30,6 +30,7 @@ final class SSHTab: TermTab, ConnDelegate {
     private var flowHost: HostRec?
     private let startupSnippet = StartupSnippet()
     private var unattendedRestore:SessionLayout.Pane?
+    private var standardRestoreNoticeShown=false
     private let offlineBuffer = OfflineInputBuffer()
     private var recovering = false
     private var recoveryConnected = false
@@ -346,6 +347,10 @@ final class SSHTab: TermTab, ConnDelegate {
            (wsLeaf?.tab as? WsTab)?.collaboration?.view.isHidden != false,
            wsLeaf == nil || (wsLeaf?.focusedLeaf === self && wsLeaf?.isFindOpen != true) {
             if view.window?.attachedSheet == nil { view.window?.makeFirstResponder(term) }
+            if !standardRestoreNoticeShown,restorationSource?.kind == .ssh,restorationSource?.persistent == nil,!conn.persistentEnabled {
+                standardRestoreNoticeShown=true
+                OperationFeedback.info(L("已建立新的 SSH Shell。若之前使用 tmux，请手动执行 tmux attach；Harbor 不会自动附着。"),in:view)
+            }
         }
     }
     func connFailed(_ c: ConnCtl, code: Int, title t: String,

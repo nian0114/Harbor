@@ -68,7 +68,12 @@ class TermTab: NSObject {
         restorationSource = source; initialWorkingDirectory = source?.cwd
         let gate = NSView(); gate.wantsLayer = true; gate.layer?.hbBg = "content"
         gate.setAccessibilityIdentifier("session-restore-gate")
-        let label = vWrappedLabel(message ?? (requiresExplicitRestoredStart ? L("已恢复 · Agent 待启动") : L("已恢复 · 待连接")),font:.systemFont(ofSize:13),token:"text2")
+        var detail=message ?? (requiresExplicitRestoredStart ? L("已恢复 · Agent 待启动") : L("已恢复 · 待连接"))
+        if source?.kind == .ssh,source?.persistent == nil {
+            detail += "\n"+L("重新连接将创建新的 Shell；若之前使用 tmux，请手动执行 tmux attach。")
+        }
+        let label = vWrappedLabel(detail,font:.systemFont(ofSize:13),token:"text2")
+        label.setAccessibilityIdentifier("session-restore-detail")
         label.alignment = .center
         let button = HBtn(requiresExplicitRestoredStart ? L("启动成员") : L("连接"),style:.primary)
         button.setAccessibilityIdentifier("session-restore-connect")
