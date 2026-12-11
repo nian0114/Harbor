@@ -86,6 +86,11 @@ int main(int argc,char **argv)
         char untouched[4096];snprintf(untouched,sizeof untouched,"%s/.harbor",home);CHECK(access(untouched,F_OK)!=0);
         persistent.expected_endpoint=proof.endpoint;
         CHECK(strlen(proof.endpoint)==64);
+        options.noninteractive=true;
+        hb_session *unattended=hb_session_new_ssh(&options,31,99,0);Driver batch={0};CHECK(unattended);
+        if(unattended){CHECK(!connected(unattended,&batch));CHECK(batch.failed);CHECK(!strcmp(batch.error,"RESTORE_REQUIRES_EXPLICIT_ACTION"));CHECK_EQ_INT(batch.attached,0);hb_session_free(unattended);}
+        CHECK(access(untouched,F_OK)!=0); // unattended restoration never installs
+        options.noninteractive=false;
         hb_session *first=hb_session_new_ssh(&options,31,99,1000);Driver a={0};CHECK(first);CHECK(first&&connected(first,&a));
         if(first&&a.connected){
             const char *command="printf 'BEFORE-'; printf 'DETACH\\n'; sleep 1; printf 'AFTER-'; printf 'DETACH\\n'\n";
@@ -94,6 +99,11 @@ int main(int argc,char **argv)
         }
         if(first)hb_session_free(first); // detach; the hosted process must survive
         persistent.create=false;
+        options.noninteractive=true;
+        persistent.takeover=true;
+        unattended=hb_session_new_ssh(&options,31,99,0);Driver takeover={0};CHECK(unattended);
+        if(unattended){CHECK(!connected(unattended,&takeover));CHECK(!strcmp(takeover.error,"RESTORE_REQUIRES_EXPLICIT_ACTION"));CHECK_EQ_INT(takeover.attached,0);hb_session_free(unattended);}
+        persistent.takeover=false;
         hb_session *second=hb_session_new_ssh(&options,31,99,1000);Driver b={0};CHECK(second);CHECK(second&&connected(second,&b));
         if(second&&b.connected){
             CHECK(contains(second,&b,"BEFORE-DETACH",5000));CHECK(contains(second,&b,"AFTER-DETACH",5000));
@@ -106,6 +116,7 @@ int main(int argc,char **argv)
             until_end(second,&b);CHECK_EQ_INT(b.code,7);CHECK(!b.failed);
         }
         if(second)hb_session_free(second);
+        options.noninteractive=false;
         persistent.operation=HB_PERSIST_STOP;options.persistent=&persistent;
         hb_session *admin=hb_session_new_ssh(&options,31,99,0);Driver stopped={0};CHECK(admin);
         if(admin){until_end(admin,&stopped);CHECK_EQ_INT(stopped.stopped,1);CHECK(!stopped.failed);hb_session_free(admin);}

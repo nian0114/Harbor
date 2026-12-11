@@ -243,7 +243,8 @@ int hb__persist_install(hb_ssh *h,const char *bundle);
 int hb__persist_prepare(hb_ssh *h)
 {
     persistent *p=h->persistent;p->ssh=h;
-    if(hb__persist_install(h,p->operation==HB_PERSIST_ATTACH?p->bundle:NULL))return failure(p,"HOST_COMPONENT_UNAVAILABLE_OR_UNVERIFIED");
+    if(h->noninteractive&&(p->operation!=HB_PERSIST_ATTACH||p->create||p->takeover))return failure(p,"RESTORE_REQUIRES_EXPLICIT_ACTION");
+    if(hb__persist_install(h,!h->noninteractive&&p->operation==HB_PERSIST_ATTACH?p->bundle:NULL))return failure(p,"HOST_COMPONENT_UNAVAILABLE_OR_UNVERIFIED");
     char command[512];
     int n;
     if(p->operation==HB_PERSIST_UNINSTALL)n=snprintf(command,sizeof command,"exec \"$HOME/.harbor/bin/harbor-session\" uninstall --stop-all --framed");

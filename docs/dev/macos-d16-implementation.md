@@ -212,3 +212,9 @@ FR-23最终环境修复：新直接启动API的完整environment不再被Core再
 私有AgentLibrary增加可选prompts数组，兼容旧profile-only文件。模板保存UUID、名称、岗位、版本及有界非空正文；保存/复用/更新版本/删除均接原生抽屉与事务存储，更新比对原稿避免覆盖别窗修改，不复制任何成员启动环境或解析凭据。工作Assignment保存自己的正文、模板UUID/名称/版本副本；删除库中模板仍保留工作正文并标明已删除，更新库中模板不自动改写其他工作。
 
 岗位/个人模板切换按工作/成员/模板分别缓存自定义草稿；恢复个人原稿明确重载当前保存版本。修改模板来源与版本仍只对下一次派发生效，当前票据和历史任务原稿不变。17项原生回归、40项模型回归及1880项Swift文案覆盖通过。真实AppKit操作覆盖另存→编辑→切岗位→切回独立草稿→恢复原稿→更新到v2→删除→关闭重开保留完整副本，且不启动PTY；模型验证旧配置兼容、正文版本持久化、空正文失败保留旧字节和当前任务不被模板元数据改写。日志：personal-prompt-native.log、personal-prompt-model-final.log、personal-prompt-i18n-final.log。实际Agent派发继续在运行层实施。
+
+## FR-24 免交互 SSH 尝试前置
+
+Core新增noninteractive选项：未知/变更主机密钥直接拒绝，不发出HOSTKEY/PROMPT或等待UI，不调用外部SSH Agent或FIDO签名；已有软件密钥及已保存口令仍可认证，再次挑战立即退出本次尝试。持久SSH仅允许create=false/takeover=false附着，拒绝管理操作；只检查已安装组件版本，不安装或升级，原配置/verified endpoint门禁仍在准备前执行。该API自身不启用App启动连接，原生焦点/待认证策略继续接入。
+
+完整Core SSH回归通过，新增真实sshd矩阵覆盖已知指纹成功、未知/变更无裁决事件、加密密钥无口令无PROMPT、有保存口令成功、身份选择不弹出。真实持久直连与ProxyJump各46条断言通过：无人值守新建不产生.harbor目录、接管拒绝，原PTY正常免交互附着并保留16MiB回放/退出状态，交互管理路径不回归。i18n通过；日志：silent-ssh-core.log、silent-persistent-direct.log、silent-persistent-jump.log、silent-ssh-i18n.log。

@@ -60,6 +60,10 @@ typedef struct {
     hb_ssh_mode        mode;       /* HB_SSH_MODE_*，默认 SHELL */
     const hb_persist_opts *persistent; /* Opt-in; NULL keeps standard SSH. */
     bool               command_hints; /* Opt-in read-only PATH inventory during connection. */
+    /* One unattended attempt: reject unknown/changed host keys, secret/identity
+     * prompts, external Agent and FIDO signing. Persistent attach never creates,
+     * takes over, installs/upgrades or administers a remote component. */
+    bool               noninteractive;
 } hb_ssh_opts;
 
 /* 深拷贝 opts（密钥/密码进 sodium 锁定内存，认证后即擦除）。 */

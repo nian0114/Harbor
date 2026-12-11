@@ -704,6 +704,10 @@ static int hostkey_verify(hb_ssh *h, hop *hp)
         hb__ssh_emit_error(h, HB_SSH_ERR_HANDSHAKE, HB_TR("主机密钥校验失败"));
         return -HB_SSH_ERR_HANDSHAKE;
     }
+    if(h->noninteractive){
+        int code=chk==LIBSSH2_KNOWNHOST_CHECK_MISMATCH?HB_SSH_ERR_HOSTKEY_CHANGED:HB_SSH_ERR_HOSTKEY_REJECTED;
+        hb__ssh_emit_error(h,code,HB_TR("自动恢复需要手动验证主机密钥"));return -code;
+    }
 
     /* NOTFOUND（code 0 未知）/ MISMATCH（code 1 变更）→ 等 UI 裁决 */
     {
@@ -803,6 +807,7 @@ static int auth_agent(hb_ssh *h, hop *hp, int64_t dl)
     int rc = -1, w = 0, ok = 1;
     const char *sock = getenv("SSH_AUTH_SOCK");
 
+    if(h->noninteractive)return 1;
     if (!sock || !*sock)
         return 1;
     ag = libssh2_agent_init(hp->sess);
@@ -853,6 +858,7 @@ typedef struct { hb_ssh *h;hop *hp;hb_sk_key *key;int64_t *deadline;bool failed,
 static LIBSSH2_USERAUTH_PUBLICKEY_SIGN_FUNC(sk_sign)
 {
     (void)session;sk_sign_context *ctx=*abstract;
+    if(ctx->h->noninteractive){ctx->failed=true;return -1;}
     if(hb__session_cancelled(ctx->h->s)){ctx->cancelled=true;return -1;}
     stage(ctx->h,ctx->hp,3,HB_TR("请触碰 FIDO2 安全密钥以签名"));
     unsigned char raw[64]={0};uint8_t flags=0;uint32_t counter=0;char *error=NULL;
@@ -926,6 +932,10 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
         (void)inspected;
     }
     if(loaded.kind && !strcmp(loaded.kind,"ed25519-sk")) {
+        if(h->noninteractive){
+            hb_key_info_clear(&loaded);hb_key_certificate_clear(&cert);
+            hb__ssh_set_err(h,"FIDO signing requires an explicit connection");*rc_out=LIBSSH2_ERROR_AUTHENTICATION_FAILED;return 0;
+        }
         hb_sk_key key={0};
         hb_err parsed=hb__key_sk_parse(loaded.private_text,&key);
         if(parsed!=HB_OK) {
@@ -964,6 +974,7 @@ static int key_try(hb_ssh *h, hop *hp, const char *priv_text,
 static char *prompt_secret(hb_ssh *h, hop *hp, int code, const char *msg,
                            const char *kind, int attempt)
 {
+    if(h->noninteractive)return NULL;
     char *got = NULL;
     char idx[8];   /* text2 = hop 下标：UI 凭它归属"记住口令"到正确的跳/目标 */
     hb__session_reply_reset(h->s, HB__REPLY_PROMPT);
@@ -2377,6 +2388,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
                     * 1000;
     h->keepalive_s = opts->keepalive_s;
     h->mode = opts->mode;
+    h->noninteractive=opts->noninteractive;
     h->term = xstrdup(opts->term ? opts->term : "xterm-256color");
     h->command = xstrdup(opts->command);
     if(opts->persistent&&opts->mode==HB_SSH_MODE_SHELL){

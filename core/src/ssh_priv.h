@@ -94,6 +94,7 @@ typedef struct {
     int         stx;           /* 目标会话挂起出站包属主（STX_*，见 ssh.c） */
     int         rsz_rows, rsz_cols;  /* 待补发的 pty 尺寸（>0 = 未送达） */
     bool        command_hints;
+    bool        noninteractive;
     void       *persistent; /* ssh_persistent.c, owned */
 } hb_ssh;
 
