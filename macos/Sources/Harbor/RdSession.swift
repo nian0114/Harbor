@@ -11,6 +11,8 @@ final class RdSession {
     private var source: DispatchSourceRead?
     var onEvent: ((hb_rd_event) -> Void)?
     var exited = false
+    private var pointerPosition = (x: Int32(0), y: Int32(0))
+    private var pointerButtons: UInt32 = 0
 
     /// opts 字段为借用指针；core 在 hb_rd_new 里深拷贝。
     init(opts: UnsafeMutablePointer<hb_rd_opts>) {
@@ -63,7 +65,14 @@ final class RdSession {
         free(u); free(d)
     }
     func pointer(_ x: Int, _ y: Int, _ buttons: UInt32) {
-        if rd != nil { hb_rd_pointer(rd, Int32(x), Int32(y), buttons) }
+        guard let rd else { return }
+        pointerPosition = (Int32(x),Int32(y)); pointerButtons = buttons & 7
+        hb_rd_pointer(rd,pointerPosition.x,pointerPosition.y,buttons)
+    }
+    func releasePointer() {
+        guard let rd, pointerButtons != 0 else { return }
+        hb_rd_pointer(rd,pointerPosition.x,pointerPosition.y,0)
+        pointerButtons = 0
     }
     func key(_ keysym: UInt32, _ kc: UInt32, _ down: Bool) {
         if rd != nil { hb_rd_key(rd, keysym, kc, down) }
@@ -108,10 +117,15 @@ final class RdSession {
             return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_MOVE,Int32(rect.minX),Int32(rect.minY),Int32(rect.width),Int32(rect.height),false)
         }
     }
-    func finishRemoteMove(_ id: UInt32, generation: UInt64, interaction: UInt64, rect: CGRect, pointer: CGPoint) -> Bool {
+    func finishRemoteMove(_ id: UInt32, generation: UInt64, interaction: UInt64, rect: CGRect, pointer: CGPoint, pointerDriven: Bool) -> Bool {
         guard let rd, RemoteAppLocalMove.bounded(rect), pointer.x.isFinite, pointer.y.isFinite else { return false }
-        return hb_rd_rail_move_finish(rd,id,generation,interaction,Int32(rect.minX),Int32(rect.minY),Int32(rect.width),Int32(rect.height),
-            Int32(min(65535,max(0,pointer.x.rounded()))),Int32(min(65535,max(0,pointer.y.rounded()))))
+        let x = Int32(min(65535,max(0,pointer.x.rounded()))), y = Int32(min(65535,max(0,pointer.y.rounded())))
+        let accepted = hb_rd_rail_move_finish(rd,id,generation,interaction,Int32(rect.minX),Int32(rect.minY),Int32(rect.width),Int32(rect.height),x,y)
+        // Tracking consumes mouse-up before it reaches the canvas. Keep its
+        // final position, but retain pending buttons: queue acceptance is not
+        // a receipt, and a later policy/window change can revoke completion.
+        if accepted && pointerDriven { pointerPosition = (x,y) }
+        return accepted
     }
 
     /// 主线程摘除事件源——cancel 后不再有 drain 入队，之后

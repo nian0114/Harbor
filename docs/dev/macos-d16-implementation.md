@@ -484,3 +484,9 @@ AppKit自动跟随owner移动的子窗口被恢复到各自peer/预览几何，�
 修复已实现LocalMoveSize消费端但握手仍声明flags=0的问题。Core新增remote_app_local_move显式选择，macOS融合连接启用；FreeRDP设置与ARC完成后的ClientInformation共用同一能力计算，仅声明ALLOWLOCALMOVESIZE=1。其他Core消费端默认仍为0，没有remote_app的孤立选项拒绝；不顺带声明未实现的Z序同步、resize margin、appbar等能力。启动顺序仍为ARC完成后发送ClientInformation、工作区与Execute，不提前执行应用。
 
 1874条RAIL检查与TLS/RDP、display、paint、framebuffer共5组Core回归通过，37项原生窗口/关系/画面/拖动回归通过。日志rail-local-move-capability-core.log、rail-local-move-capability-native.log。验证覆盖能力开关深拷贝、设置/状态包一致、ARC前不发送及重复ARC不重发；未重新连接不可操作的Windows环境，不视为其黑屏问题已解决或真实拖动验收完成。
+
+## FR-07 焦点释放不再跳转光标
+
+修复焦点切换/模态禁用时releaseAll固定发送(0,0,0)，导致远端光标跳到桌面左上角的问题。RdSession保留最后排队坐标与低三位按钮，仅有待释放按钮才在原位置发送mask=0；hover/滚轮及重复释放不制造额外移动。鼠标拖动完成请求接受后保存结束坐标，键盘完成/拒绝请求不改变；排队接受不等于发送回执，因此仍保留待释放按钮，确保完成请求随后被撤销也可清键。peer取消清canvas状态不丢Session层的释放记录。
+
+48项原生窗口/输入/焦点/画面/桌面控件回归通过，日志rail-pointer-release-native-final.log。新增5项回归在loopback worker实际退出后读取真实Core输入队列，覆盖全部常规按钮、滚轮、重复释放、peer取消、键盘完成、拒绝请求与鼠标完成坐标；不新增生产注入API，不代替Windows物理输入联验。

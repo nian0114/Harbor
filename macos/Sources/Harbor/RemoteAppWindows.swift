@@ -64,7 +64,7 @@ final class RemoteAppWindows {
     var onControl: ((UInt32, UInt64, Control) -> Bool)?
     var onInput: ((RdCanvasView.RdInput) -> Void)?
     var onMove: (() -> Void)?
-    var onMoveFinish: ((UInt32, UInt64, UInt64, CGRect, CGPoint) -> Bool)?
+    var onMoveFinish: ((UInt32, UInt64, UInt64, CGRect, CGPoint, Bool) -> Bool)?
     var onFilesHover: (() -> Bool)?
     var onFilesDrop: (([URL]) -> Bool)?
     var onChange: (() -> Void)?
@@ -355,7 +355,7 @@ final class RemoteAppWindows {
             self.localMove = nil
             self.setRemoteFrame(frame,for:tracker.id)
             entry.canvas.releasePressedInput(releasePointer:false)
-            if !self.viewOnly, self.relations.enabled.contains(tracker.id), self.onMoveFinish?(tracker.id,tracker.generation,tracker.interaction,frame,pointer) == true {
+            if !self.viewOnly, self.relations.enabled.contains(tracker.id), self.onMoveFinish?(tracker.id,tracker.generation,tracker.interaction,frame,pointer,!tracker.model.order.keyboard) == true {
                 self.entries[tracker.id]?.localPreview = frame; return
             }
             self.setRemoteFrame(entry.state.frame,for:tracker.id)

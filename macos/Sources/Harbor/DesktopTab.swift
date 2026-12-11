@@ -876,8 +876,8 @@ final class DesktopTab: TermTab, ConnDelegate {
             windows.passthrough = passthrough
             windows.onControl = { [weak r] id,generation,control in r?.remoteWindow(id,generation:generation,control:control) ?? false }
             windows.onInput = { [weak self] input in self?.onCanvasInput(input) }
-            windows.onMoveFinish = { [weak r] id,generation,interaction,rect,pointer in
-                r?.finishRemoteMove(id,generation:generation,interaction:interaction,rect:rect,pointer:pointer) ?? false
+            windows.onMoveFinish = { [weak r] id,generation,interaction,rect,pointer,pointerDriven in
+                r?.finishRemoteMove(id,generation:generation,interaction:interaction,rect:rect,pointer:pointer,pointerDriven:pointerDriven) ?? false
             }
             windows.onMove = { [weak self] in self?.maybeSendClipboard() }
             windows.onFilesHover = { [weak self] in self?.connected == true && self?.viewOnly == false && self?.remoteSettings.clipboard.sends == true }
@@ -1355,7 +1355,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         case .key(let sym, let kc, let down):
             if !viewOnly { rd.key(sym, kc, down) }
         case .releaseAll:
-            if !viewOnly { rd.pointer(0, 0, 0) }
+            if !viewOnly { rd.releasePointer() }
         }
     }
 
