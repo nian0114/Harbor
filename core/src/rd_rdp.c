@@ -9,6 +9,7 @@
 #include "rd_priv.h"
 #include "rd_file_offer.h"
 #include "rd_clip_receive.h"
+#include "rd_rail.h"
 #include "cJSON.h"
 
 #include <freerdp/freerdp.h>
@@ -32,6 +33,7 @@
 #include <freerdp/error.h>
 #include <winpr/wlog.h>
 #include <winpr/synch.h>
+#include <winpr/sysinfo.h>
 #include <winpr/string.h>
 #include <winpr/collections.h>
 
@@ -109,6 +111,7 @@ typedef struct {
     UINT32 file_peer_flags;
     bool file_caps_received;
     hb_rd_clip_receiver *receiver;
+    hb_rd_rail *rail;
     pthread_mutex_t display_mu;
     unsigned prev_buttons;
     bool prompt_used;
@@ -125,6 +128,20 @@ typedef struct {
 static rd_rdp *bep(hb_rd *rd) { return rd->be; }
 static hb_rd *ctx_rd(const rdpContext *c) { return rdp_map_get(c); }
 hb_rd *hb__rd_rdp_context(const rdpContext *c) { return ctx_rd(c); }
+hb_rd_rail *hb__rd_rdp_rail_context(const rdpContext *c) { hb_rd *rd=ctx_rd(c);return rd&&bep(rd)?bep(rd)->rail:NULL; }
+
+static BOOL apply_remote_application(rdpSettings *settings,const hb_rd_opts *options)
+{
+    if(!options->remote_app)return TRUE;
+    return freerdp_settings_set_bool(settings,FreeRDP_RemoteApplicationMode,TRUE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_Workarea,TRUE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_RemoteAppLanguageBarSupported,FALSE)&&
+        freerdp_settings_set_uint32(settings,FreeRDP_RemoteAppFeatureFlags,0)&&
+        freerdp_settings_set_uint32(settings,FreeRDP_RemoteApplicationSupportMask,RAIL_LEVEL_SUPPORTED)&&
+        freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationProgram,options->remote_app)&&
+        freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationCmdLine,options->remote_app_arguments)&&
+        freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationWorkingDir,options->remote_app_directory);
+}
 
 static UINT32 desktop_scale(int scale) { return scale>=100 && scale<=500 ? (UINT32)scale : 100; }
 static UINT32 device_scale(int scale) { return scale==140 || scale==180 ? (UINT32)scale : 100; }
@@ -637,7 +654,9 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
     if (!rd || !event->pInterface)
         return;
     rd_rdp *be = bep(rd);
-    if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+    if (strcmp(event->name, RAIL_SVC_CHANNEL_NAME) == 0) {
+        hb__rd_rail_bind(be->rail,event->pInterface);
+    } else if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
         be->clip = event->pInterface;
         if(!be->receiver)be->receiver=hb__rd_clip_receiver_new(rd);
         hb__rd_clip_receiver_bind(be->receiver,be->clip);
@@ -680,7 +699,9 @@ static void rdp_channel_disconnected(void *context, const ChannelDisconnectedEve
     if (!rd)
         return;
     rd_rdp *be = bep(rd);
-    if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+    if (strcmp(event->name, RAIL_SVC_CHANNEL_NAME) == 0) {
+        hb__rd_rail_bind(be->rail,NULL);
+    } else if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
         hb__rd_clip_receiver_bind(be->receiver,NULL);
         if (be->clip)
             be->clip->custom = NULL;
@@ -767,6 +788,9 @@ static BOOL hb_rdp_load_channels(freerdp *instance)
     extern BOOL cliprdr_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX, PVOID);
     extern BOOL drdynvc_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX, PVOID);
     extern BOOL hb_rdpsnd_entry(PCHANNEL_ENTRY_POINTS_EX, PVOID);
+    extern BOOL rail_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX,PVOID);
+    if(freerdp_settings_get_bool(s,FreeRDP_RemoteApplicationMode)&&
+       freerdp_channels_client_load_ex(context->channels,s,rail_VirtualChannelEntryEx,s)!=CHANNEL_RC_OK)return FALSE;
     if (freerdp_channels_client_load_ex(context->channels,s,hb_rdpsnd_entry,s) != CHANNEL_RC_OK) return FALSE;
     return freerdp_channels_client_load_ex(context->channels, s,
                                            cliprdr_VirtualChannelEntryEx,
@@ -837,6 +861,7 @@ static BOOL rdp_post_connect(freerdp *instance)
     context->update->EndPaint = rdp_end_paint;
     context->update->DesktopResize = rdp_desktop_resize;
     be->connected = true;
+    hb__rd_rail_connected(be->rail,GetTickCount64());
     hb__rd_color_depth(rd, be->gfx ? 32 :
         (int)freerdp_settings_get_uint32(context->settings, FreeRDP_ColorDepth));
     snprintf(be->sec_desc, sizeof be->sec_desc, "NLA · TLS");
@@ -853,6 +878,7 @@ static void rdp_post_disconnect(freerdp *instance)
 {
     rdpContext *context = instance->context;
     rd_rdp *be = bep(ctx_rd(context));
+    hb__rd_rail_bind(be->rail,NULL);
     PubSub_UnsubscribeChannelConnected(context->pubSub, rdp_channel_connected);
     PubSub_UnsubscribeChannelDisconnected(context->pubSub, rdp_channel_disconnected);
     gdi_free(instance);
@@ -983,6 +1009,7 @@ static DWORD x11kc_to_rdp_scancode(uint32_t kc)
 
 static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
 {
+    if(in->t==RD_IN_RAIL){hb__rd_rail_input(be->rail,in);free(in->text);return;}
     (void)rd;
     rdpContext *context = (rdpContext *)be->ctx;
     if (!context || !context->input) {
@@ -993,6 +1020,7 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
     }
     rdpInput *input = context->input;
     switch (in->t) {
+    case RD_IN_RAIL:break; /* handled before the desktop input guard */
     case RD_IN_POINTER: {
         /* 位置变化 → MOVE；按钮变化 → 逐位 down/up；滚轮 → WHEEL 脉冲 */
         freerdp_input_send_mouse_event(input, PTR_FLAGS_MOVE, in->x, in->y);
@@ -1233,6 +1261,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
         freerdp_settings_set_string(s, FreeRDP_CertificateName,
                                     rd->o.tls_hostname);
     freerdp_client_add_static_channel(s, 1, (const char *[]){ "cliprdr" });
+    if(rd->o.remote_app)freerdp_client_add_static_channel(s,1,(const char *[]){RAIL_SVC_CHANNEL_NAME});
 #ifdef __APPLE__
     freerdp_client_add_static_channel(s, 1, (const char *[]){ "rdpsnd" });
 #endif
@@ -1243,6 +1272,13 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
                                              rd->cmd_r, WINPR_FD_READ);
     if (hb__rd_closing(rd))
         goto out;
+    if(!apply_remote_application(s,&rd->o)){
+        hb__rd_error(rd,HB_RD_ERR_PROTOCOL,HB_TR("无法创建 FreeRDP 上下文"),"RemoteApp configuration failed");goto out;
+    }
+    if(rd->o.remote_app){
+        be->rail=hb__rd_rail_new(rd,context);
+        if(!be->rail){hb__rd_error(rd,HB_RD_ERR_PROTOCOL,HB_TR("无法创建 FreeRDP 上下文"),"RAIL initialization failed");goto out;}
+    }
     int r = freerdp_client_start(context);
     if (r != 0 || !be->connected) {
         if (rdp_can_retry_depth(rd)) {
@@ -1273,6 +1309,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
     /* 事件循环 */
     while (!hb__rd_closing(rd)) {
         hb__rd_clip_receiver_tick(be->receiver);
+        hb__rd_rail_tick(be->rail,GetTickCount64());
         HANDLE handles[32];
         DWORD n = freerdp_get_event_handles(context, handles, 31);
         if (n == (DWORD)-1) {
@@ -1310,6 +1347,7 @@ out:
     if (be->connected && !hb__rd_closing(rd))
         hb__rd_error(rd, HB_RD_ERR_DISCONNECTED, HB_TR("连接中断"), "session ended");
     freerdp_client_stop(context);
+    hb__rd_rail_free(be->rail);be->rail=NULL;
     if (wake)
         CloseHandle(wake);
     pthread_mutex_lock(&be->mu);

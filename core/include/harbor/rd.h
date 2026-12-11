@@ -66,6 +66,7 @@ typedef enum {
     HB_RD_EV_FILE_CLIPBOARD, /* code=hb_rd_file_stage; id/progress; text=stable error key */
     HB_RD_EV_REMOTE_FILES, /* id=selection; code=hb_rd_remote_file_stage; text=metadata JSON or error */
     HB_RD_EV_FILE_RECEIVE, /* id=receive operation; code=hb_rd_receive_stage; progress; text2=completed local path */
+    HB_RD_EV_RAIL,       /* code=hb_rd_rail_stage; id=window/active id; text=bounded metadata JSON or stable error */
 } hb_rd_event_type;
 
 typedef enum {
@@ -75,6 +76,10 @@ typedef enum {
 typedef enum { HB_RD_REMOTE_FILES_CLEARED,HB_RD_REMOTE_FILES_AVAILABLE,HB_RD_REMOTE_FILES_FAILED } hb_rd_remote_file_stage;
 typedef enum { HB_RD_RECEIVE_STARTED=1,HB_RD_RECEIVE_PROGRESS,HB_RD_RECEIVE_COMPLETE,
                HB_RD_RECEIVE_CANCELLED,HB_RD_RECEIVE_FAILED } hb_rd_receive_stage;
+typedef enum { HB_RD_RAIL_READY=1,HB_RD_RAIL_APP_STARTED,HB_RD_RAIL_EXEC_FAILED,
+               HB_RD_RAIL_WINDOW,HB_RD_RAIL_WINDOW_DELETED,HB_RD_RAIL_DESKTOP,
+               HB_RD_RAIL_CLEARED,HB_RD_RAIL_UNAVAILABLE,HB_RD_RAIL_NEGOTIATED } hb_rd_rail_stage;
+typedef enum { HB_RD_RAIL_ACTIVATE,HB_RD_RAIL_MOVE,HB_RD_RAIL_CLOSE } hb_rd_rail_action;
 
 typedef struct {
     hb_rd_event_type type;
@@ -103,6 +108,10 @@ typedef struct {
     bool audio;                            /* RDP PCM playback; VNC unsupported */
     hb_rd_clipboard_policy clipboard;
     bool noninteractive;                  /* no CERT/PROMPT waits; pinned RDP cert and saved credentials only */
+    /* Explicit RDP RemoteApp request, fixed for this connection. NULL keeps a
+     * normal desktop. Separate program/arguments/directory are protocol fields,
+     * never a local shell command. Initial read-only/VNC requests reject them. */
+    const char *remote_app,*remote_app_arguments,*remote_app_directory;
 } hb_rd_opts;
 
 typedef struct hb_rd hb_rd;
@@ -129,6 +138,12 @@ void hb_rd_fb_unlock(hb_rd *rd);
 void hb_rd_pointer(hb_rd *rd, int x, int y, unsigned buttons);
 /* VNC 发 keysym；RDP 用 freerdp 键盘表把 x11_keycode 映射为 scancode（含扩展键）。 */
 void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down);
+/* Explicit RemoteApp window control, queued only. WINDOW events carry the
+ * current generation in done; stale/deleted instances are ignored by worker.
+ * MOVE uses signed 16-bit desktop bounds; ACTIVATE uses active. Read-only gates
+ * apply at enqueue and dispatch. No system command other than CLOSE is exposed. */
+bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_action action,
+                      int x,int y,int width,int height,bool active);
 void hb_rd_clipboard(hb_rd *rd, const char *utf8);
 /* RDP only: queue 1..64 explicit absolute regular-file paths for a streamed
  * file clipboard offer; 0 means rejected/not queued. No remote file is created

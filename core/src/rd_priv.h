@@ -22,6 +22,7 @@ typedef enum {
     RD_IN_FILE_RECEIVE, /* id=operation; related=selection; x=index; text=destination */
     RD_IN_FILE_RECEIVE_CANCEL, /* id */
     RD_IN_RECEIVE_POLICY,
+    RD_IN_RAIL,
 } rd_in_type;
 
 typedef struct {
@@ -91,6 +92,7 @@ struct hb_rd {
     atomic_bool h264_hardware;
     atomic_uint_fast64_t file_offer_sequence;
     atomic_uint_fast64_t receive_epoch;
+    atomic_uint_fast64_t rail_window_sequence;
     void *audio_queue; /* protected by in_mu; macOS AudioQueue */
 };
 

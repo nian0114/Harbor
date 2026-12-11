@@ -1,0 +1,14 @@
+#ifndef HB_RD_RAIL_H
+#define HB_RD_RAIL_H
+#include "rd_priv.h"
+#include <freerdp/freerdp.h>
+#include <freerdp/client/rail.h>
+typedef struct hb_rd_rail hb_rd_rail;
+hb_rd_rail *hb__rd_rail_new(hb_rd *rd,rdpContext *context);
+void hb__rd_rail_bind(hb_rd_rail *rail,RailClientContext *channel);
+void hb__rd_rail_connected(hb_rd_rail *rail,uint64_t now);
+void hb__rd_rail_tick(hb_rd_rail *rail,uint64_t now);
+void hb__rd_rail_input(hb_rd_rail *rail,const rd_in *input);
+void hb__rd_rail_free(hb_rd_rail *rail);
+hb_rd_rail *hb__rd_rdp_rail_context(const rdpContext *context);
+#endif
