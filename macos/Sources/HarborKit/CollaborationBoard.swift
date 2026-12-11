@@ -1,0 +1,305 @@
+import Foundation
+import CryptoKit
+import Darwin
+
+public struct BoardPost: Codable, Equatable {
+    public enum Kind:String,Codable,CaseIterable { case propose,question,reply,agree,reject,deliver,check,verdict,blocked }
+    public enum Audience:String,Codable { case members,work,all }
+    public struct Evidence: Codable, Equatable {
+        public enum Kind:String,Codable { case code,document,message }
+        public var kind:Kind,location:String
+        public init(kind:Kind,location:String) { self.kind=kind; self.location=location }
+        public func validate() throws {
+            guard !location.isEmpty,location.utf8.count <= 4096,location.rangeOfCharacter(from:.controlCharacters) == nil else { throw CollaborationError.invalidMessage }
+            switch kind {
+            case .code:
+                guard location.range(of:#"^.+:[1-9][0-9]*(?::[1-9][0-9]*)?$"#,options:.regularExpression) != nil else { throw CollaborationError.invalidMessage }
+            case .document:
+                guard let separator = location.firstIndex(where:{ $0 == "#" || $0 == "§" }),separator != location.startIndex,location.index(after:separator) != location.endIndex else { throw CollaborationError.invalidMessage }
+            case .message:
+                guard UUID(uuidString:location) != nil else { throw CollaborationError.invalidMessage }
+            }
+        }
+    }
+    public var id = UUID()
+    public var channel:UUID,workID:UUID,round:Int,kind:Kind,summary:String
+    public var audience:Audience = .work,recipients:[UUID] = []
+    public var replyTo:UUID?,ticketID:UUID?,result:CollaborationEngine.Verdict?,responsibleWork:UUID?
+    public var blocker = false,evidence:[Evidence] = []
+    public var detail:String?
+    public init(channel:UUID,workID:UUID,round:Int,kind:Kind,summary:String) {
+        self.channel=channel; self.workID=workID; self.round=round; self.kind=kind; self.summary=summary
+    }
+    public func validate() throws {
+        guard round > 0,round <= 1_000_000,!summary.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,summary.count <= 200,
+              summary.rangeOfCharacter(from:.controlCharacters) == nil,
+              recipients.count <= 256,Set(recipients).count == recipients.count,evidence.count <= 32,
+              detail.map({ $0.utf8.count <= 256*1024 && !$0.contains("\u{0}") }) ?? true else { throw CollaborationError.invalidMessage }
+        for item in evidence { try item.validate() }
+        if kind == .reject || kind == .blocked || result == .fail || result == .blocked || blocker {
+            guard !evidence.isEmpty else { throw CollaborationError.invalidMessage }
+        }
+        if kind == .check || kind == .verdict { guard result != nil else { throw CollaborationError.invalidMessage } }
+        if ![Kind.deliver,.check,.verdict,.blocked].contains(kind),result != nil { throw CollaborationError.invalidMessage }
+        if kind == .blocked,let result,result != .blocked { throw CollaborationError.invalidMessage }
+    }
+}
+
+public struct BoardMessage: Codable, Equatable {
+    public enum Delivery:String,Codable { case queued,delivered,acknowledged }
+    public let id:UUID,channel:UUID,sender:UUID,workID:UUID,round:Int,kind:BoardPost.Kind,summary:String,createdAt:Date
+    public let recipients:[UUID],replyTo:UUID?,evidence:[BoardPost.Evidence],stale:Bool,requestHash:String
+    public let detailHash:String?,detailBytes:Int
+    public var deliveries:[UUID:Delivery]
+    public func visible(to member:UUID) -> Bool { member == sender || recipients.contains(member) }
+}
+
+public struct CollaborationBoardSnapshot: Codable, Equatable {
+    public var schema = 1
+    public var engine:CollaborationEngine,availability:[UUID:AgentAvailability] = [:],messages:[BoardMessage] = []
+    public var automatic = false
+    public init(engine:CollaborationEngine) { self.engine=engine }
+    public func validate() throws {
+        guard schema == 1,messages.count <= 5000,Set(messages.map(\.id)).count == messages.count,
+              Set(engine.runs.keys) == Set(engine.graph.works.map(\.id)),availability.count <= 256 else { throw CollaborationError.invalidGraph }
+        try engine.graph.validate()
+        let members = Set(engine.graph.members.map(\.id))
+        guard Set(availability.keys).isSubset(of:members) else { throw CollaborationError.invalidGraph }
+        for value in availability.values { try value.cooldown.validate() }
+        var ticketIDs = Set<UUID>(),occupied = Set<UUID>()
+        for (id,run) in engine.runs {
+            guard (1...1_000_000).contains(run.round),(1...100).contains(run.discussionRound),run.tickets.count <= 256,run.results.count <= 256,run.verdicts.count <= 256,
+                  run.failures.count <= 256,run.failures.values.allSatisfy({ (0...1_000_000).contains($0) }),run.history.count <= 10000 else { throw CollaborationError.invalidGraph }
+            for ticket in run.tickets {
+                guard ticket.workID == id,ticket.round == run.round,members.contains(ticket.memberID),ticketIDs.insert(ticket.id).inserted,occupied.insert(ticket.memberID).inserted else { throw CollaborationError.invalidGraph }
+            }
+        }
+        for message in messages {
+            guard message.channel == engine.graph.id,message.summary.count <= 200,message.round > 0,
+                  message.createdAt.timeIntervalSince1970.isFinite,Set(message.recipients).count == message.recipients.count,
+                  Set(message.deliveries.keys) == Set(message.recipients),message.detailBytes >= 0,message.detailBytes <= 256*1024,
+                  Self.digest(message.requestHash),message.detailHash.map(Self.digest) ?? (message.detailBytes == 0) else { throw CollaborationError.invalidMessage }
+            for item in message.evidence { try item.validate() }
+        }
+    }
+    private static func digest(_ value:String) -> Bool { value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
+}
+
+/// All message/engine transitions are committed as one private atomic record.
+/// The caller dispatches hints only after these methods return successfully.
+public final class CollaborationBoard {
+    public struct Credential: Codable, Equatable {
+        public let channel:UUID,memberID:UUID,processIdentity:UUID,token:String
+    }
+    private let lock = NSRecursiveLock(),storage:CollaborationBoardStorage
+    private var state:CollaborationBoardSnapshot
+    private var credentials:[UUID:Credential] = [:]
+    public var snapshot:CollaborationBoardSnapshot { lock.lock(); defer { lock.unlock() }; return state }
+    public init(directory:URL,initialGraph:CollaborationGraph) throws {
+        storage = CollaborationBoardStorage(directory:directory)
+        state = try storage.read() ?? CollaborationBoardSnapshot(engine:CollaborationEngine(graph:initialGraph))
+        try state.validate(); guard state.engine.graph.id == initialGraph.id else { throw CollaborationError.invalidGraph }
+        // Cooldown survives restart; claims about a running process do not.
+        for id in state.availability.keys {
+            state.availability[id]?.connected = false; state.availability[id]?.agentVerified = false
+            state.availability[id]?.contractAcknowledged = false; state.availability[id]?.input = .unknown; state.availability[id]?.processIdentity = nil
+        }
+        state.engine.reconcile(availability:state.availability,at:Date()); try storage.write(state)
+    }
+    private func commit<T>(_ body:(inout CollaborationBoardSnapshot)throws->T) throws -> T {
+        var draft = state; let result = try body(&draft); try draft.validate()
+        if draft != state { try storage.write(draft); state = draft }; return result
+    }
+    /// Only the native owner may register an observed bound process. Credentials
+    /// are ephemeral and never appear in the graph, board journal or logs.
+    public func register(member:UUID,process:UUID) throws -> Credential {
+        lock.lock(); defer { lock.unlock() }
+        guard state.engine.graph.members.contains(where:{ $0.id == member && $0.binding != nil }) else { throw CollaborationError.unauthorized }
+        let token = SymmetricKey(size:.bits256).withUnsafeBytes { Data($0).base64EncodedString() }
+        let credential = Credential(channel:state.engine.graph.id,memberID:member,processIdentity:process,token:token)
+        try commit { snapshot in
+            var availability = snapshot.availability[member] ?? AgentAvailability()
+            if availability.processIdentity != process { availability.connected = false; availability.agentVerified = false; availability.input = .unknown }
+            availability.processIdentity = process; availability.contractAcknowledged = false
+            snapshot.availability[member] = availability
+            snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
+        }
+        credentials[member] = credential; return credential
+    }
+    private func authenticate(_ credential:Credential) throws -> UUID {
+        guard let known = credentials[credential.memberID],known.channel == credential.channel,known.processIdentity == credential.processIdentity,
+              state.availability[credential.memberID]?.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }
+        let first = Array(known.token.utf8),second = Array(credential.token.utf8)
+        guard first.count == second.count else { throw CollaborationError.unauthorized }
+        var difference:UInt8 = 0; for i in first.indices { difference |= first[i] ^ second[i] }
+        guard difference == 0 else { throw CollaborationError.unauthorized }; return credential.memberID
+    }
+    public func hello(_ credential:Credential) throws {
+        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
+        try commit { $0.availability[member]?.contractAcknowledged = true }
+    }
+    public func updateAvailability(member:UUID,_ observation:AgentAvailability,at now:Date) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard state.engine.graph.members.contains(where:{ $0.id == member }) else { throw CollaborationError.unauthorized }
+        try commit { snapshot in
+            var next = observation
+            // Observation flags cannot accidentally erase a persisted cooldown
+            // or manufacture a communication-contract acknowledgment.
+            next.cooldown = snapshot.availability[member]?.cooldown ?? AgentCooldown()
+            next.contractAcknowledged = credentials[member]?.processIdentity == observation.processIdentity && snapshot.availability[member]?.contractAcknowledged == true
+            snapshot.availability[member] = next; snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+        }
+    }
+    public func rateLimit(member:UUID,event:AgentRateLimitEvent) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard let config = state.engine.graph.members.first(where:{ $0.id == member })?.launch else { throw CollaborationError.unauthorized }
+        var next = state.availability[member] ?? AgentAvailability()
+        guard next.cooldown.observe(event,estimate:config.estimatedCooldownSeconds) else { return }
+        try commit { $0.availability[member] = next; $0.engine.reconcile(availability:$0.availability,at:event.at) }
+    }
+    public func claim(at now:Date) throws -> [CollaborationEngine.Ticket] {
+        lock.lock(); defer { lock.unlock() }; return try commit { try $0.engine.claim(availability:$0.availability,at:now) }
+    }
+    public func updateGraph(_ graph:CollaborationGraph) throws {
+        lock.lock(); defer { lock.unlock() }
+        let changed = Set(graph.members.filter { member in state.engine.graph.members.first { $0.id == member.id }?.binding != member.binding }.map(\.id))
+        try commit { snapshot in
+            try snapshot.engine.updateGraph(graph)
+            let ids = Set(graph.members.map(\.id)); snapshot.availability = snapshot.availability.filter { ids.contains($0.key) }
+            for id in changed {
+                snapshot.availability[id]?.connected = false; snapshot.availability[id]?.agentVerified = false
+                snapshot.availability[id]?.contractAcknowledged = false; snapshot.availability[id]?.processIdentity = nil; snapshot.availability[id]?.input = .unknown
+            }
+        }
+        credentials = credentials.filter { member,credential in
+            !changed.contains(member) && state.engine.graph.members.contains { $0.id == member && $0.binding != nil } && state.availability[member]?.processIdentity == credential.processIdentity
+        }
+    }
+    @discardableResult public func post(_ request:BoardPost,credential:Credential,at now:Date) throws -> BoardMessage {
+        lock.lock(); defer { lock.unlock() }
+        let member = try authenticate(credential); try request.validate()
+        guard request.channel == state.engine.graph.id,let work = state.engine.graph.work(request.workID),let run = state.engine.runs[request.workID],
+              work.assignments.contains(where:{ $0.memberID == member }),request.round <= run.round else { throw CollaborationError.unauthorized }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let requestHash = Self.hash(try encoder.encode(request))
+        if let existing = state.messages.first(where:{ $0.id == request.id }) {
+            guard existing.sender == member,existing.requestHash == requestHash else { throw CollaborationError.unauthorized }; return existing
+        }
+        let recipients:[UUID]
+        switch request.audience {
+        case .all: recipients = state.engine.graph.members.map(\.id).filter { $0 != member }
+        case .work: recipients = work.assignments.map(\.memberID).filter { $0 != member }
+        case .members:
+            let allowed = Set(state.engine.graph.members.map(\.id))
+            guard !request.recipients.isEmpty,request.recipients.allSatisfy({ allowed.contains($0) }) else { throw CollaborationError.unauthorized }
+            recipients = request.recipients
+        }
+        if let reply = request.replyTo {
+            guard state.messages.contains(where:{ $0.id == reply && $0.workID == request.workID && $0.visible(to:member) }) else { throw CollaborationError.unauthorized }
+        }
+        for item in request.evidence where item.kind == .message {
+            guard let id = UUID(uuidString:item.location),state.messages.contains(where:{ $0.id == id && $0.visible(to:member) }) else { throw CollaborationError.unauthorized }
+        }
+        let stale = request.round < run.round
+        let bytes = request.detail.map { Data($0.utf8) },detailHash = bytes.map(Self.hash)
+        let message = BoardMessage(id:request.id,channel:request.channel,sender:member,workID:work.id,round:request.round,kind:request.kind,summary:request.summary,createdAt:now,
+            recipients:recipients,replyTo:request.replyTo,evidence:request.evidence,stale:stale,requestHash:requestHash,detailHash:detailHash,detailBytes:bytes?.count ?? 0,
+            deliveries:Dictionary(uniqueKeysWithValues:recipients.map { ($0,.queued) }))
+        let created = try bytes.map { try storage.writeDetail($0,id:message.id) } ?? false
+        do {
+            return try commit { snapshot in
+                if !stale,let result = try Self.completion(request,member:member,work:work) {
+                    snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+                    guard let id = request.ticketID,let ticket = snapshot.engine.runs[work.id]?.tickets.first(where:{ $0.id == id && $0.memberID == member && $0.processIdentity == credential.processIdentity }) else { throw CollaborationError.staleRound }
+                    try snapshot.engine.submit(result,ticket:ticket,adjudication:request.kind == .verdict)
+                }
+                snapshot.messages.append(message); return message
+            }
+        } catch { if created { storage.removeDetail(message.id) }; throw error }
+    }
+    private static func completion(_ request:BoardPost,member:UUID,work:CollaborationGraph.Work) throws -> CollaborationEngine.Result? {
+        let verdict:CollaborationEngine.Verdict
+        switch request.kind {
+        case .propose,.question,.reply: return nil
+        case .agree,.reject:
+            guard work.kind == .discussion else { throw CollaborationError.invalidMessage }
+            verdict = request.kind == .agree ? .pass : .fail
+        case .deliver:
+            guard work.kind == .execution || work.kind == .audit else { throw CollaborationError.invalidMessage }; verdict = request.result ?? .pass
+        case .check,.verdict:
+            guard work.kind == .review,let result = request.result else { throw CollaborationError.invalidMessage }; verdict = result
+        case .blocked: verdict = .blocked
+        }
+        return .init(memberID:member,messageID:request.id,verdict:verdict,evidence:request.evidence.map { $0.kind.rawValue+":"+$0.location },responsibleWork:request.responsibleWork,blocker:request.blocker)
+    }
+    public func messages(_ credential:Credential) throws -> [BoardMessage] {
+        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
+        return state.messages.filter { $0.visible(to:member) }
+    }
+    public func read(_ id:UUID,credential:Credential) throws -> (BoardMessage,String?) {
+        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
+        guard let message = state.messages.first(where:{ $0.id == id && $0.visible(to:member) }) else { throw CollaborationError.unauthorized }
+        return (message,try message.detailHash.map { try storage.readDetail(id,hash:$0,size:message.detailBytes) })
+    }
+    public func acknowledge(_ id:UUID,credential:Credential) throws {
+        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
+        guard let i = state.messages.firstIndex(where:{ $0.id == id && $0.recipients.contains(member) }) else { throw CollaborationError.unauthorized }
+        try commit { $0.messages[i].deliveries[member] = .acknowledged }
+    }
+    public func delivered(_ id:UUID,to member:UUID) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard let i = state.messages.firstIndex(where:{ $0.id == id && $0.recipients.contains(member) }) else { throw CollaborationError.invalidMessage }
+        guard state.messages[i].deliveries[member] == .queued else { return }
+        try commit { $0.messages[i].deliveries[member] = .delivered }
+    }
+    private static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
+}
+
+public final class CollaborationBoardStorage {
+    public let directory:URL
+    public static let maximumBytes = 16*1024*1024
+    public init(directory:URL) { self.directory=directory }
+    public func read() throws -> CollaborationBoardSnapshot? {
+        guard let bytes = try readFile("board-state.json",maximum:Self.maximumBytes) else { return nil }
+        let state = try JSONDecoder().decode(CollaborationBoardSnapshot.self,from:bytes); try state.validate(); return state
+    }
+    public func write(_ snapshot:CollaborationBoardSnapshot) throws {
+        try snapshot.validate(); let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let bytes = try encoder.encode(snapshot); guard bytes.count <= Self.maximumBytes else { throw SessionLayoutError.tooLarge }
+        try writeFile(bytes,name:"board-state.json")
+    }
+    fileprivate func writeDetail(_ bytes:Data,id:UUID) throws -> Bool {
+        let name = "detail-"+id.uuidString.lowercased()+".md"
+        if let existing = try readFile(name,maximum:256*1024) {
+            guard existing == bytes else { throw CollaborationError.storage }; return false
+        }
+        try writeFile(bytes,name:name); return true
+    }
+    fileprivate func removeDetail(_ id:UUID) { try? FileManager.default.removeItem(at:directory.appendingPathComponent("detail-"+id.uuidString.lowercased()+".md")) }
+    fileprivate func readDetail(_ id:UUID,hash:String,size:Int) throws -> String {
+        guard let bytes = try readFile("detail-"+id.uuidString.lowercased()+".md",maximum:256*1024),bytes.count == size,
+              SHA256.hash(data:bytes).map({ String(format:"%02x",$0) }).joined() == hash,
+              let text = String(data:bytes,encoding:.utf8) else { throw CollaborationError.storage }; return text
+    }
+    private func readFile(_ name:String,maximum:Int) throws -> Data? {
+        let fd = open(directory.appendingPathComponent(name).path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK)
+        if fd < 0 { if errno == ENOENT { return nil }; throw SessionLayoutError.file(errno) }
+        defer { close(fd) }; var info = stat()
+        guard fstat(fd,&info) == 0,info.st_mode & S_IFMT == S_IFREG,info.st_uid == geteuid(),info.st_mode & 0o077 == 0 else { throw CollaborationError.storage }
+        guard info.st_size <= maximum else { throw SessionLayoutError.tooLarge }
+        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:false); var bytes = Data()
+        while let chunk = try handle.read(upToCount:65536),!chunk.isEmpty { bytes.append(chunk); guard bytes.count <= maximum else { throw SessionLayoutError.tooLarge } }
+        return bytes
+    }
+    private func writeFile(_ bytes:Data,name:String) throws {
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        var info = stat()
+        guard lstat(directory.path,&info) == 0,info.st_mode & S_IFMT == S_IFDIR,info.st_uid == geteuid(),info.st_mode & 0o077 == 0 else { throw CollaborationError.storage }
+        let temporary = directory.appendingPathComponent(".board-"+UUID().uuidString)
+        let fd = open(temporary.path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0o600)
+        guard fd >= 0 else { throw SessionLayoutError.file(errno) }
+        defer { close(fd); try? FileManager.default.removeItem(at:temporary) }
+        try FileHandle(fileDescriptor:fd,closeOnDealloc:false).write(contentsOf:bytes)
+        guard fsync(fd) == 0,rename(temporary.path,directory.appendingPathComponent(name).path) == 0 else { throw SessionLayoutError.file(errno) }
+    }
+}

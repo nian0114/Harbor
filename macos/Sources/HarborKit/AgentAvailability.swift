@@ -38,6 +38,12 @@ public struct AgentCooldown: Codable, Equatable {
     public mutating func successfulRequest(at date:Date) {
         if last429At.map({ date >= $0 }) ?? true { backoffLevel = 0 }
     }
+    public func validate() throws {
+        guard (0...7).contains(backoffLevel),recentEventIDs.count <= 512,Set(recentEventIDs).count == recentEventIDs.count,
+              recentEventIDs.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 512 }),
+              [last429At,availableAt].compactMap({ $0 }).allSatisfy({ $0.timeIntervalSince1970.isFinite }),
+              last429At.map({ at in availableAt.map({ $0 >= at }) ?? false }) ?? (availableAt == nil) else { throw CollaborationError.invalidGraph }
+    }
 }
 
 public struct AgentAvailability: Codable, Equatable {
