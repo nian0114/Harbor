@@ -6,7 +6,10 @@ import Darwin
 /// Lazy file URLs materialize into private clipboard storage only when another
 /// application requests them. All receives retain their session/selection IDs.
 final class RdpRemoteFiles {
-    struct Entry:Decodable,Equatable { let name:String,size:UInt64 }
+    struct Entry:Decodable,Equatable {
+        let name:String,size:UInt64
+        let index:UInt32?,directory:Bool?
+    }
     private struct Metadata:Decodable { let files:[Entry] }
     private final class Request {
         weak var session:RdSession?
@@ -37,7 +40,9 @@ final class RdpRemoteFiles {
             switch event.code {
             case Int32(HB_RD_RECEIVE_COMPLETE.rawValue):
                 let receipt=event.text2.str
-                let valid=receipt==request.url.path && event.done==request.entry.size && event.total==request.entry.size
+                let values=try? request.url.resourceValues(forKeys:[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey])
+                let correctType=values?.isSymbolicLink != true && (request.entry.directory == true ? values?.isDirectory == true : values?.isRegularFile == true)
+                let valid=receipt==request.url.path && event.done==request.entry.size && event.total==request.entry.size && correctType
                 active=nil;request.finish(valid ? nil : CocoaError(.fileReadCorruptFile));startNext()
             case Int32(HB_RD_RECEIVE_CANCELLED.rawValue),Int32(HB_RD_RECEIVE_FAILED.rawValue):
                 active=nil;request.finish(CocoaError(event.code==Int32(HB_RD_RECEIVE_CANCELLED.rawValue) ? .userCancelled : .fileReadUnknown));startNext()
@@ -51,9 +56,10 @@ final class RdpRemoteFiles {
         guard publish,event.code==Int32(HB_RD_REMOTE_FILES_AVAILABLE.rawValue),event.id>0,
               let text=event.text,let data=String(cString:text).data(using:.utf8),data.count<=128*1024,
               let metadata=try? JSONDecoder().decode(Metadata.self,from:data),!metadata.files.isEmpty,metadata.files.count<=64 else { return }
-        var names=Set<String>()
-        for entry in metadata.files {
-            guard !entry.name.isEmpty,entry.name != ".",entry.name != "..",entry.size<=1<<40,
+        var names=Set<String>(),indexes=Set<UInt32>()
+        for (position,entry) in metadata.files.enumerated() {
+            let index=entry.index ?? UInt32(position)
+            guard index<64,indexes.insert(index).inserted,!entry.name.isEmpty,entry.name != ".",entry.name != "..",entry.size<=(entry.directory == true ? 64<<40 : 1<<40),
                   !entry.name.contains(where:{ $0=="/" || $0=="\\" || $0.unicodeScalars.contains(where:{ CharacterSet.controlCharacters.contains($0) }) }),
                   names.insert(entry.name.precomposedStringWithCanonicalMapping.lowercased()).inserted else { return }
         }
@@ -75,7 +81,8 @@ final class RdpRemoteFiles {
         guard token==lifetime,session === source,self.selection==selection,Int(index)<entries.count,queue.count<256,url.isFileURL,url.path.hasPrefix("/") else {
             completion(CocoaError(.fileReadUnknown));return nil
         }
-        let request=Request(session:source,selection:selection,index:index,url:url,entry:entries[Int(index)],completion:completion)
+        let entry=entries[Int(index)]
+        let request=Request(session:source,selection:selection,index:entry.index ?? index,url:url,entry:entry,completion:completion)
         queue.append(request);startNext();return request
     }
     private func startNext() {
@@ -132,7 +139,7 @@ final class RdpRemoteFiles {
     private final class Cache {
         private var directory:URL?
         private var lease:Int32 = -1
-        func target(_ name:String) throws -> URL {
+        func target(_ name:String,isDirectory:Bool) throws -> URL {
             if directory==nil {
                 let url=FileManager.default.temporaryDirectory.appendingPathComponent("harbor-rdp-clipboard-"+UUID().uuidString)
                 try FileManager.default.createDirectory(at:url,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
@@ -157,7 +164,7 @@ final class RdpRemoteFiles {
                     }
                 }
             }
-            return directory!.appendingPathComponent("files").appendingPathComponent(name)
+            return directory!.appendingPathComponent("files").appendingPathComponent(name,isDirectory:isDirectory)
         }
         deinit {
             // Finder can still be copying a realized URL after clipboard ownership
@@ -180,7 +187,7 @@ final class RdpRemoteFiles {
         func pasteboard(_ pasteboard:NSPasteboard?,item:NSPasteboardItem,provideDataForType type:NSPasteboard.PasteboardType) {
             guard !providing,type == .fileURL,let pasteboard,let owner,let session,owner.lifetime==lifetime,!owner.clipboardCancelled else { return }
             providing=true;defer { providing=false }
-            guard let url=try? cache.target(entry.name) else { return }
+            guard let url=try? cache.target(entry.name,isDirectory:entry.directory == true) else { return }
             let version=pasteboard.changeCount
             var finished=false,error:Error?
             guard let request=owner.enqueue(source:session,selection:selection,index:index,url:url,token:lifetime,completion:{ error=$0;finished=true }) else { return }

@@ -7,6 +7,8 @@
 #include <winpr/file.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <sys/stat.h>
+#include <dirent.h>
 
 static struct {unsigned data_requests,chunks,locks,unlocks;UINT32 format,lock;CLIPRDR_FILE_CONTENTS_REQUEST chunk;} wire;
 static UINT formats(CliprdrClientContext *c,const CLIPRDR_FORMAT_LIST *list){(void)c;(void)list;return CHANNEL_RC_OK;}
@@ -56,6 +58,87 @@ static int stage(hb_rd *rd,uint64_t id,uint64_t *done)
 static void respond(CliprdrClientContext *clip,UINT32 stream,const BYTE *data,UINT32 length)
 {CLIPRDR_FILE_CONTENTS_RESPONSE response={.common={.msgFlags=CB_RESPONSE_OK,.dataLen=length+4},.streamId=stream,.cbRequested=length,.requestedData=data};CHECK_EQ_INT(clip->ServerFileContentsResponse(clip,&response),CHANNEL_RC_OK);}
 static void drain(hb_rd *rd){hb_rd_event event;while(hb_rd_next_event(rd,&event))hb_rd_event_clear(&event);}
+static void tree_metadata(CliprdrClientContext *clip)
+{
+    const char *names[]={"Project\\sub\\first.txt","top.txt","Project","Project\\empty","Project\\sub","Project\\sub\\second.txt","Project\\zero.txt"};
+    const bool directory[]={false,false,true,true,true,false,false};const UINT32 sizes[]={3,1,0,0,0,4,0};FILEDESCRIPTORW descriptors[7]={0};
+    for(size_t i=0;i<7;i++){
+        descriptors[i].dwFlags=FD_ATTRIBUTES|FD_UNICODE|(directory[i]?0:FD_FILESIZE);
+        descriptors[i].dwFileAttributes=directory[i]?FILE_ATTRIBUTE_DIRECTORY:FILE_ATTRIBUTE_NORMAL;descriptors[i].nFileSizeLow=sizes[i];
+        size_t n=0;WCHAR *name=ConvertUtf8ToWCharAlloc(names[i],&n);CHECK(name!=NULL);if(name)memcpy(descriptors[i].cFileName,name,n*sizeof *name);free(name);
+    }
+    BYTE *data=NULL;UINT32 length=0;CHECK_EQ_INT(cliprdr_serialize_file_list(descriptors,7,&data,&length),0);
+    CLIPRDR_FORMAT_DATA_RESPONSE response={.common={.msgFlags=CB_RESPONSE_OK,.dataLen=length},.requestedFormatData=data};
+    CHECK_EQ_INT(clip->ServerFormatDataResponse(clip,&response),CHANNEL_RC_OK);free(data);
+}
+static uint64_t tree_selection(hb_rd *rd)
+{
+    uint64_t id=0;hb_rd_event event;
+    while(hb_rd_next_event(rd,&event)){
+        if(event.type==HB_RD_EV_REMOTE_FILES&&event.code==HB_RD_REMOTE_FILES_AVAILABLE){
+            id=event.id;CHECK_EQ_INT(event.total,8);cJSON *root=cJSON_Parse(event.text),*files=cJSON_GetObjectItem(root,"files");CHECK_EQ_INT(cJSON_GetArraySize(files),2);
+            const cJSON *top=cJSON_GetArrayItem(files,0),*project=cJSON_GetArrayItem(files,1);
+            CHECK_EQ_STR(cJSON_GetStringValue(cJSON_GetObjectItem(top,"name")),"top.txt");CHECK_EQ_INT(cJSON_GetNumberValue(cJSON_GetObjectItem(top,"index")),1);
+            CHECK_EQ_STR(cJSON_GetStringValue(cJSON_GetObjectItem(project,"name")),"Project");CHECK_EQ_INT(cJSON_GetNumberValue(cJSON_GetObjectItem(project,"index")),2);
+            CHECK(cJSON_IsTrue(cJSON_GetObjectItem(project,"directory")));CHECK_EQ_INT(cJSON_GetNumberValue(cJSON_GetObjectItem(project,"size")),7);cJSON_Delete(root);
+        }hb_rd_event_clear(&event);
+    }
+    return id;
+}
+static void remove_tree(const char *target)
+{
+    char path[PATH_MAX];const char *files[]={"sub/first.txt","sub/second.txt","zero.txt"};
+    for(size_t i=0;i<3;i++){snprintf(path,sizeof path,"%s/%s",target,files[i]);CHECK_EQ_INT(unlink(path),0);}
+    snprintf(path,sizeof path,"%s/sub",target);CHECK_EQ_INT(rmdir(path),0);snprintf(path,sizeof path,"%s/empty",target);CHECK_EQ_INT(rmdir(path),0);CHECK_EQ_INT(rmdir(target),0);
+}
+static int count_children(const char *path)
+{
+    DIR *directory=opendir(path);CHECK(directory!=NULL);if(!directory)return -1;int count=0;struct dirent *entry;
+    while((entry=readdir(directory)))if(strcmp(entry->d_name,".")&&strcmp(entry->d_name,".."))count++;
+    closedir(directory);return count;
+}
+static uint64_t directory_receives(hb_rd *rd,rd_rdp *be,CliprdrClientContext *clip,const char *root)
+{
+    char target[PATH_MAX],path[PATH_MAX];snprintf(target,sizeof target,"%s/ReceivedProject",root);
+    unsigned chunks=wire.chunks;announce(clip);tree_metadata(clip);uint64_t current=tree_selection(rd);CHECK(current>0);
+    CHECK_EQ_INT(wire.chunks,chunks);CHECK_EQ_INT(count_children(root),0); /* Metadata alone creates nothing. */
+    uint64_t job=hb_rd_receive_file(rd,current,2,target);CHECK(job>0);pump(rd,be);CHECK_EQ_INT(stage(rd,job,NULL),HB_RD_RECEIVE_STARTED);
+    CHECK_EQ_INT(wire.chunk.listIndex,0);CHECK_EQ_INT(wire.chunk.nPositionLow,0);CHECK(access(target,F_OK)!=0);
+    respond(clip,wire.chunk.streamId,(const BYTE *)"ab",2);CHECK_EQ_INT(wire.chunk.listIndex,0);CHECK_EQ_INT(wire.chunk.nPositionLow,2);
+    uint64_t done=0;CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_PROGRESS);CHECK_EQ_INT(done,2);
+    UINT32 first=wire.chunk.streamId;respond(clip,first,(const BYTE *)"c",1);CHECK_EQ_INT(wire.chunk.listIndex,5);CHECK_EQ_INT(wire.chunk.nPositionLow,0);
+    respond(clip,first,(const BYTE *)"bad",3);CHECK_EQ_INT(hb__rd_tree_sink_done(be->receiver->job.tree),3);
+    respond(clip,wire.chunk.streamId,(const BYTE *)"defg",4);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_COMPLETE);CHECK_EQ_INT(done,7);
+    snprintf(path,sizeof path,"%s/sub/first.txt",target);int fd=open(path,O_RDONLY);char data[8]={0};CHECK(fd>=0);
+    if(fd>=0){CHECK_EQ_INT(read(fd,data,8),3);CHECK_EQ_STR(data,"abc");close(fd);}
+    snprintf(path,sizeof path,"%s/sub/second.txt",target);fd=open(path,O_RDONLY);memset(data,0,sizeof data);CHECK(fd>=0);
+    if(fd>=0){CHECK_EQ_INT(read(fd,data,8),4);CHECK_EQ_STR(data,"defg");close(fd);}remove_tree(target);CHECK_EQ_INT(count_children(root),0);
+    /* A locked offer retains the entire directory metadata through a new copy. */
+    job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);UINT32 held=wire.chunk.clipDataId;CHECK(held>0);unsigned unlocks=wire.unlocks;
+    announce(clip);metadata(clip,4);CHECK(selection(rd)>current);
+    while(be->receiver->job.id){CHECK_EQ_INT(wire.chunk.clipDataId,held);const BYTE *bytes=(const BYTE *)(wire.chunk.listIndex==0?"abc":"defg");
+        uint64_t offset=((uint64_t)wire.chunk.nPositionHigh<<32)|wire.chunk.nPositionLow;respond(clip,wire.chunk.streamId,bytes+offset,wire.chunk.cbRequested);}
+    CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_COMPLETE);CHECK_EQ_INT(done,7);CHECK_EQ_INT(wire.unlocks,unlocks+1);remove_tree(target);
+    announce(clip);tree_metadata(clip);current=tree_selection(rd);CHECK(current>0);
+    for(int action=0;action<3;action++){
+        job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);respond(clip,wire.chunk.streamId,(const BYTE *)"abc",3);drain(rd);
+        UINT32 old=wire.chunk.streamId;CHECK_EQ_INT(wire.chunk.listIndex,5);CHECK(access(target,F_OK)!=0);
+        if(action==0){hb_rd_receive_file_cancel(rd,job);pump(rd,be);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_CANCELLED);}
+        if(action==1){be->receiver->job.deadline=0;hb__rd_clip_receiver_tick(be->receiver);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_FAILED);}
+        if(action==2){respond(clip,old,(const BYTE *)"extra",5);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_FAILED);}
+        CHECK_EQ_INT(done,3);respond(clip,old,(const BYTE *)"late",4);CHECK(access(target,F_OK)!=0);CHECK_EQ_INT(count_children(root),0);
+    }
+    job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);respond(clip,wire.chunk.streamId,(const BYTE *)"abc",3);drain(rd);
+    hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_SEND);hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_BOTH);
+    respond(clip,wire.chunk.streamId,(const BYTE *)"defg",4);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_CANCELLED);CHECK_EQ_INT(done,3);CHECK_EQ_INT(count_children(root),0);
+    announce(clip);tree_metadata(clip);current=tree_selection(rd);CHECK(current>0);
+    job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);CHECK_EQ_INT(mkdir(target,0700),0);
+    respond(clip,wire.chunk.streamId,(const BYTE *)"abc",3);respond(clip,wire.chunk.streamId,(const BYTE *)"defg",4);
+    CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_FAILED);CHECK_EQ_INT(done,7);CHECK_EQ_INT(count_children(target),0);CHECK_EQ_INT(rmdir(target),0);CHECK_EQ_INT(count_children(root),0);
+    chunks=wire.chunks;job=hb_rd_receive_file(rd,current,3,target);pump(rd,be);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_COMPLETE);CHECK_EQ_INT(done,0);
+    CHECK_EQ_INT(wire.chunks,chunks);CHECK_EQ_INT(count_children(target),0);CHECK_EQ_INT(rmdir(target),0);
+    return current;
+}
 int main(void)
 {
     CHECK_EQ_INT(hb_core_init(),0);hb_rd rd={0};rd.o.proto=HB_RD_RDP;rd_rdp be={.rd=&rd};rd.be=&be;
@@ -130,8 +213,9 @@ int main(void)
     announce(&clip);CHECK_EQ_INT(stage(&rd,job,NULL),HB_RD_RECEIVE_FAILED);CHECK(access(target,F_OK)!=0);metadata(&clip,4);current=selection(&rd);
     job=hb_rd_receive_file(&rd,current,0,target);pump(&rd,&be);drain(&rd);hb_rd_clipboard(&rd,"new local text");pump(&rd,&be);
     CHECK_EQ_INT(stage(&rd,job,NULL),HB_RD_RECEIVE_FAILED);CHECK(access(target,F_OK)!=0);
-    announce(&clip);metadata(&clip,4);current=selection(&rd);
-    job=hb_rd_receive_file(&rd,current,0,target);pump(&rd,&be);drain(&rd);
+    general.generalFlags=flags;CHECK_EQ_INT(clip.ServerCapabilities(&clip,&caps),CHANNEL_RC_OK);
+    current=directory_receives(&rd,&be,&clip,root);
+    job=hb_rd_receive_file(&rd,current,2,target);pump(&rd,&be);drain(&rd);
     ChannelDisconnectedEventArgs disconnected={.name=CLIPRDR_SVC_CHANNEL_NAME,.pInterface=&clip};rdp_channel_disconnected(&context,&disconnected);
     CHECK_EQ_INT(stage(&rd,job,NULL),HB_RD_RECEIVE_FAILED);CHECK(access(target,F_OK)!=0);CHECK_EQ_INT(rmdir(root),0);
     CHECK_EQ_INT(hb_rd_receive_file(NULL,current,0,target),0);rd.o.proto=HB_RD_VNC;CHECK_EQ_INT(hb_rd_receive_file(&rd,current,0,target),0);rd.o.proto=HB_RD_RDP;

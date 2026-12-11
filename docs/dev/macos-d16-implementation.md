@@ -13,7 +13,7 @@
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
 | 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、owner弹窗关系、基础应用图标/缓存与窗口列表、同连接显式追加应用、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
-| 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP普通文件生产双向通道/有界目录发送/原生胶囊及Mac按需文件URL/选目录接收已接入；默认Desktop、反向目录和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
+| 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP文件及有界目录双向通道/原生胶囊及Mac按需文件和文件夹URL/选目录接收已接入；默认Desktop、drive和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
 
 每批按独立逻辑提交，并在本表记录实现与验证。临时脚本、测试账户、截图和运行日志保存在 `.cache/d16-implementation/`，不随功能提交。既有 G2 内建120Hz验收结果不因同步原型而改写。
 
@@ -530,3 +530,11 @@ rd-file-offer 471条、rd-rdp-files 244条检查与接收/剪贴板/RAIL/framebu
 新增目录sink：选中根目录在目标父fd下创建私有0700临时目录，子目录与文件通过相对fd和no-follow建立，普通文件沿用0600精确长度/fsync存储；空文件和空目录无需协议内容请求。全部完成后以Mac RENAME_EXCL/Linux RENAME_NOREPLACE整体发布，目标存在或中途出现即失败，不覆盖；取消/失败只按持有inode清理已创建节点及句柄，不跟随或删除意外替代项。新实现重用单文件存储，但不改变原普通文件网络行为。
 
 rd-file-receive 372条检查及文件发送/接收生产回调、剪贴板共5组Core回归通过，日志rdp-tree-receive-foundation.log。验证乱序父子、根/子树选择、空目录/空文件、逐段写入、整体发布前目标缺席、完成权限、取消/超量写清理、晚到目标冲突、符号链接拒绝、跨根隔离与fd无泄漏。该阶段提供内部基础，不单独宣称反向目录网络/Finder路径或Windows端到端已完成。
+
+## FR-25 反向目录生产接收与原生按需URL
+
+生产接收器接入目录解析/sink。AVAILABLE仅发布选择根项，增加原始线路index与directory字段，目录size为子文件总和，避免把根数组下标误当协议索引。接收一个目录沿用单个operation ID、整份offer锁和累计进度；各子文件按自身原始index/offset分块请求，跨子文件也使用不重用的stream ID，上一子文件的迟到响应不能写入下一文件。目录/空文件在本地准备，只有完整临时树原子发布后才COMPLETE。取消、超时、非法内容、断线和接收方向撤销清理整树；已锁定旧offer可在远端新复制后继续完成，保留完整元数据到tree释放之后。
+
+Mac按需剪贴板与显式选目录接收均支持目录根。原生解码并验证index唯一性/范围，兼容旧平面元数据缺字段时按数组位置/普通文件处理；目录总量允许跨越单文件1TiB上限，但仍服从64项总界限。仅在COMPLETE路径、累计大小和真实文件/目录类型吻合后提供URL，拒绝symlink或错误种类；文件夹URL指向已完整发布的单个目录，保留Unicode子项及空目录。队列仍按根串行，取消丢弃剩余根，旧Session/operation不能完成当前请求。
+
+rd-file-receive 372条、rd-rdp-receive 427条检查与发送/剪贴板、真实TLS/RDP、RAIL共7组Core回归通过；50项原生文件胶囊/接收/窗口/桌面控件回归通过；Unicode测试夹具改为等价转义后11项接收专项和i18n2064条Swift/1090条C通过。日志rdp-tree-receive-core-final.log、rdp-tree-receive-native-final.log、rdp-tree-receive-native-fixtures-final.log、rdp-tree-receive-i18n-final.log。生产回调验证乱序索引、跨文件短读/迟到包、累计进度、旧锁跨选择、取消/超时/非法内容/方向撤销/断线、晚到目标冲突与空目录零内容请求。本机独立AppKit进程真实取得目录URL、Unicode文件内容和空目录，并验证错误种类不会发布URL；该原生测试使用受控完成回执，不能代替Windows→Finder实际粘贴。Windows桌面仍黑屏，未修改该环境或标记其端到端通过；默认Desktop、Helper/drive及其它PRD项继续实施。
