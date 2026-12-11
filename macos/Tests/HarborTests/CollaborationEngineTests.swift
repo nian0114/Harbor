@@ -76,6 +76,25 @@ final class CollaborationEngineTests:XCTestCase {
         XCTAssertEqual(engine.runs[id]?.phase,.passed)
         XCTAssertEqual(engine.runs[id]?.results.filter { $0.verdict == .fail }.count,1,"Dissent stays recorded")
     }
+    func testManualInvitationDoesNotConsumePrimaryReviewConcurrencyOrDuplicateTickets() throws {
+        let graph=try reviewGraph(count:4,judges:3),id=graph.works[0].id
+        var engine=try CollaborationEngine(graph:graph),states=availability(graph)
+        let primary=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(primary.count,2)
+        let paused=graph.works[0].assignments.first { $0.duty == .onDemand }!.memberID;states[paused]?.paused=true
+        try engine.invite(id)
+        let invited=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(invited.count,2)
+        XCTAssertTrue(invited.allSatisfy { ticket in graph.works[0].assignments.contains { $0.memberID==ticket.memberID && $0.duty == .onDemand } })
+        XCTAssertTrue(primary.allSatisfy { engine.runs[id]?.tickets.contains($0)==true })
+        XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        states[paused]?.paused=false
+        let recovered=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(recovered.count,1);XCTAssertEqual(recovered.first?.memberID,paused)
+        for ticket in invited+recovered { try complete(ticket,.pass,engine:&engine,judge:true) }
+        XCTAssertNotEqual(engine.runs[id]?.phase,.passed,"Assistance is not a substitute for primary results")
+        try complete(primary[0],.pass,engine:&engine)
+        let next=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(next.count,1)
+        let participantIDs=Set(graph.works[0].assignments.filter { $0.duty == .participant }.map(\.memberID))
+        XCTAssertEqual(engine.runs[id]?.tickets.filter { participantIDs.contains($0.memberID) }.count,2)
+    }
     func testAllFailedNeverInvitesJudgesAndMixedTieRequiresHuman() throws {
         let graph = try reviewGraph(count:4,judges:2),work = graph.works[0],participants = work.assignments.filter { $0.duty == .participant },judges = work.assignments.filter { $0.duty == .onDemand }
         var run = CollaborationEngine.Run()
