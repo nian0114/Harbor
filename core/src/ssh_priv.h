@@ -101,6 +101,7 @@ void hb__persist_stop(void *context);
 void *hb__persist_new(const hb_persist_opts *opts);
 void hb__persist_free(void *context);
 int hb__persist_prepare(hb_ssh *h);
+int hb__persist_verify_endpoint(hb_ssh *h,const char *endpoint);
 int hb__persist_run(void *context,hb_session *session);
 ssize_t hb__persist_write(void *context,const char *bytes,size_t length);
 int hb__persist_resize(void *context,int rows,int cols);

@@ -2,6 +2,19 @@ import XCTest
 @testable import HarborKit
 
 final class PersistentSessionIdentityTests: XCTestCase {
+    func testRestoreReferenceHashesAllTargetFieldsAndRejectsMalformedMetadata() throws {
+        let endpoint = String(repeating:"a",count:64),target = "host\u{0}22\u{0}alice"
+        let reference = PersistentSessionReference(id:"original-id",targetIdentity:target,endpoint:endpoint)
+        XCTAssertTrue(reference.isValid); XCTAssertTrue(reference.matches(target))
+        for changed in ["host", "host\u{0}2222\u{0}alice", "host\u{0}22\u{0}bob", "jump\u{1}"+target] {
+            XCTAssertFalse(reference.matches(changed))
+        }
+        let encoded = try JSONEncoder().encode(reference)
+        XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("alice"))
+        XCTAssertEqual(try JSONDecoder().decode(PersistentSessionReference.self,from:encoded),reference)
+        XCTAssertFalse(PersistentSessionReference(id:"../id",targetIdentity:target,endpoint:endpoint).isValid)
+        XCTAssertFalse(PersistentSessionReference(id:"id",targetIdentity:target,endpoint:String(repeating:"A",count:64)).isValid)
+    }
     func testIndependentTabsAndReconnectCannotImplicitlyTakeOver() {
         var first=PersistentSessionIdentity();let second=PersistentSessionIdentity()
         XCTAssertNotEqual(first.id,second.id);XCTAssertNotEqual(first.controller,second.controller)

@@ -15,6 +15,7 @@
 #define hb__persist_stop test_hb__persist_stop
 #define hb__persist_run test_hb__persist_run
 #define hb__persist_prepare test_hb__persist_prepare
+#define hb__persist_verify_endpoint test_hb__persist_verify_endpoint
 #include "../src/ssh_persistent.c"
 #include <sys/wait.h>
 #include <signal.h>

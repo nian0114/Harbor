@@ -9,7 +9,8 @@ enum SessionRestoration {
             let target = ssh.conn.quickTarget.flatMap(SSHQuickTarget.init)?.canonical
             guard ssh.conn.hostId != nil || target != nil else { return nil }
             return .init(id:leaf.wsLeafId,kind:.ssh,hostID:ssh.conn.hostId,quickTarget:target,
-                cwd:leaf.session?.currentDirectory ?? leaf.restorationSource?.cwd,title:leaf.generatedTitleForSnapshot,customTitle:leaf.customTitle)
+                cwd:leaf.session?.currentDirectory ?? leaf.restorationSource?.cwd,title:leaf.generatedTitleForSnapshot,customTitle:leaf.customTitle,
+                persistent:ssh.conn.persistentReference)
         }
         guard type(of:leaf) == TermTab.self,leaf.term != nil else { return nil }
         return .init(id:leaf.wsLeafId,kind:.local,hostID:leaf.originatingHostID,
@@ -59,7 +60,9 @@ enum SessionRestoration {
                     } else {
                         guard let raw = pane.quickTarget,SSHQuickTarget(raw)?.canonical == raw else { throw SessionLayoutError.invalid }
                     }
-                    leaf = SSHTab(hostId:pane.hostID,quickTarget:pane.quickTarget,window:window,title:pane.title)
+                    let ssh = SSHTab(hostId:pane.hostID,quickTarget:pane.quickTarget,window:window,title:pane.title)
+                    if let reference = pane.persistent { ssh.conn.restorePersistentSession(reference) }
+                    leaf = ssh
                 default: throw SessionLayoutError.invalid
                 }
                 leaf.adoptPaneIdentity(pane.id); leaf.restoreTitle(generated:pane.title,custom:pane.customTitle)

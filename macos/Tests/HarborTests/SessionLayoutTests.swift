@@ -42,6 +42,17 @@ final class SessionLayoutTests: XCTestCase {
         XCTAssertNil(decoded.viewOnly); XCTAssertNil(decoded.originalSize)
         XCTAssertEqual(decoded.settings,RemoteDesktopSettings())
     }
+    func testPersistentReferenceIsSSHOnlyAndLegacyPanesDecodeWithoutIt() throws {
+        var layout = fixture()
+        let reference = PersistentSessionReference(id:"existing-session",targetIdentity:"host\u{0}22\u{0}user",endpoint:String(repeating:"a",count:64))
+        layout.windows[0].tabs[0].panes[1].persistent = reference
+        try layout.validate()
+        XCTAssertEqual(try JSONDecoder().decode(SessionLayout.self,from:JSONEncoder().encode(layout)),layout)
+        layout.windows[0].tabs[0].panes[0].persistent = reference
+        XCTAssertThrowsError(try layout.validate())
+        let old = try JSONDecoder().decode(SessionLayout.Pane.self,from:JSONEncoder().encode(fixture().windows[0].tabs[0].panes[1]))
+        XCTAssertNil(old.persistent)
+    }
     func testAtomicRoundTripRetainsSplitFocusAndMarksLaunchDirty() throws {
         let store = SessionLayoutStore(directory:try directory()), original = fixture()
         XCTAssertNil(try store.read())

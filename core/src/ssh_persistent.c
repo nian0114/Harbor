@@ -16,7 +16,7 @@
 typedef struct packet { struct packet *next; uint8_t *data; size_t length,sent; } packet;
 typedef struct notice { struct notice *next; int code; int64_t elapsed; } notice;
 typedef struct {
-    char *id,*controller,*bundle;
+    char *id,*controller,*bundle,*expected_endpoint;
     hb_persist_operation operation;
     bool create,takeover,hello,synced,ended,failed,stopping;
     int exit_code;
@@ -137,12 +137,16 @@ static int receive(const hb_persist_frame *f,void *ud)
 void *hb__persist_new(const hb_persist_opts *o)
 {
     if(!o||o->operation<HB_PERSIST_ATTACH||o->operation>HB_PERSIST_UNINSTALL||!hb_persist_valid_id(o->id)||!hb_persist_valid_id(o->controller)||o->cache_limit>16ULL*1024*1024*1024)return NULL;
+    if(o->expected_endpoint){
+        if(strlen(o->expected_endpoint)!=64||strspn(o->expected_endpoint,"0123456789abcdef")!=64)return NULL;
+    }
     persistent *p=calloc(1,sizeof *p);if(!p)return NULL;
     p->id=strdup(o->id);p->controller=strdup(o->controller);p->bundle=o->bundle_directory?strdup(o->bundle_directory):NULL;
     p->operation=o->operation;
+    p->expected_endpoint=o->expected_endpoint?strdup(o->expected_endpoint):NULL;
     p->create=o->create;p->takeover=o->takeover;p->limit=o->cache_limit?o->cache_limit:CACHE_DEFAULT;p->exit_code=-1;
     p->decoder=hb_persist_decoder_new(receive,p);
-    if(!p->id||!p->controller||(o->bundle_directory&&!p->bundle)||!p->decoder){hb__persist_free(p);return NULL;}
+    if(!p->id||!p->controller||(o->bundle_directory&&!p->bundle)||(o->expected_endpoint&&!p->expected_endpoint)||!p->decoder){hb__persist_free(p);return NULL;}
     return p;
 }
 void hb__persist_free(void *context)
@@ -150,7 +154,13 @@ void hb__persist_free(void *context)
     persistent *p=context;if(!p)return;
     while(p->head){packet *q=p->head;p->head=q->next;free(q->data);free(q);}
     while(p->notices){notice *n=p->notices;p->notices=n->next;free(n);}
-    hb_persist_decoder_free(p->decoder);free(p->id);free(p->controller);free(p->bundle);free(p);
+    hb_persist_decoder_free(p->decoder);free(p->id);free(p->controller);free(p->bundle);free(p->expected_endpoint);free(p);
+}
+int hb__persist_verify_endpoint(hb_ssh *h,const char *endpoint)
+{
+    persistent *p=h->persistent;if(!p)return 0;
+    p->ssh=h;
+    return p->expected_endpoint&&strcmp(p->expected_endpoint,endpoint)?failure(p,"RESTORE_ENDPOINT_CHANGED"):0;
 }
 ssize_t hb__persist_write(void *context,const char *bytes,size_t length)
 {

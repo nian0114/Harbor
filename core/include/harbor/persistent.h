@@ -15,6 +15,7 @@ typedef struct {
     const char *bundle_directory; /* trusted manifest/artifacts, NULL = preinstalled only */
     uint64_t cache_limit;        /* 0 = 512MiB */
     bool create, takeover;       /* never enable takeover on automatic reconnect */
+    const char *expected_endpoint; /* optional 64 lowercase hex, verified hop chain; fail before remote commands */
 } hb_persist_opts;
 struct hb_session;
 /* Queue explicit remote termination. Ordinary hb_session_close only detaches. */

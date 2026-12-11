@@ -1,4 +1,23 @@
 import Foundation
+import CryptoKit
+
+/// Device-local reference, with no controller token or terminal contents.
+public struct PersistentSessionReference: Codable, Equatable {
+    public let id: String, targetFingerprint: String, endpoint: String
+    public init(id:String,targetIdentity:String,endpoint:String) {
+        self.id = id; targetFingerprint = Self.fingerprint(targetIdentity); self.endpoint = endpoint
+    }
+    public static func fingerprint(_ identity:String) -> String {
+        SHA256.hash(data:Data(identity.utf8)).map { String(format:"%02x",$0) }.joined()
+    }
+    public var isValid:Bool {
+        func digest(_ value:String) -> Bool {
+            value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+        return PersistentSessionIdentity.valid(id) && digest(targetFingerprint) && digest(endpoint)
+    }
+    public func matches(_ identity:String) -> Bool { isValid && targetFingerprint == Self.fingerprint(identity) }
+}
 
 /// Device-local Tab identity. A host preference selects the mode, never a
 /// shared session ID: independently opened Tabs must create different shells.
