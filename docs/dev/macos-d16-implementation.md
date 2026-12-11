@@ -9,7 +9,7 @@
 |---|---|---|---|
 | 基线 | a7015f5 | 同步三个原型文件、完整 UI 基线，合并 PRD 并保留已有原生约束 | 已同步；不代表功能已实现 |
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
-| 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；端点改接/更完整避障及运行态继续实施 |
+| 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；更完整避障及运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、Local入口/启动及可复用命名配置已实现；安全自动带入/派发、连接实测及远端通道继续实施 |
 | 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；RAIL继续实施 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用及安全焦点/批量Local、SSH与RDP/VNC恢复已接入；tmux提示及进程级/真实几何最终验收继续实施 |
@@ -268,3 +268,9 @@ Core新增`hb_rd_opts.noninteractive`并完整深拷贝：RDP只接受匹配已�
 19项原生恢复/SSH/重开回归通过（无跳过），其中用户提供的真实Windows主机验证保存凭据+证书恢复收到实际FRAME且前台Local仍为firstResponder，以及错误指纹回待认证且没有sheet；资源只进入隔离测试Vault并在结束后清理，不写项目/用户配置。Core真实RDP/TLS与VNC组通过，新增无指纹/匹配/错误指纹无挑战、VNC缺密码拒绝/保存密码成功、实际RDP credential callback拒绝追加挑战。最后补验4项本地挂起门禁通过。i18n为1894条Swift/1090条C通过。日志：unattended-desktop-core.log、unattended-desktop-core-final.log、unattended-desktop-native-final.log、unattended-desktop-gates-final.log、unattended-desktop-i18n.log。
 
 本批Windows验证不等于RAIL、RemoteApp、FileContents、Helper、实际Windows应用DPI或跨屏/全屏几何的最终验收；这些仍列为未完成。
+
+## FR-23 通过与返工连线双端改接
+
+选中实际连线后显示固定屏幕尺寸的端点手柄，可在缩放/平移后拖动起点或终点；拖动保留旧图，松手命中工作才执行单次原子模型编辑及持久化。通过线自环/成环/重复边、失效原线与返工起点已有其他返工路线均拒绝且保留原图；返工自环合法。Esc或空白落点取消，Undo/Redo或外部图变更清理失效连线手柄，切换场景清拖动状态，不修改任何PTY。
+
+16项原生与34项图/引擎/board/视口模型回归通过，覆盖真实AppKit鼠标事件在缩放后改通过起点/终点、返工起点/终点与自环、一次Undo、拖动期间不落图、成环/冲突回滚、Esc取消和失效手柄清理。i18n为1895条Swift/1090条C通过。日志：endpoint-reconnect-native-final.log、endpoint-reconnect-model.log、endpoint-reconnect-i18n.log。更完整避障与真实运行调度仍继续实施。

@@ -9955,3 +9955,6 @@ msgstr "Contract version 1. Acknowledgment confirms communication only, not that
 
 msgid "复制初始化说明"
 msgstr "Copy initialization instructions"
+
+msgid "选中连线后拖动端点改接；按 Esc 取消"
+msgstr "Select a connection and drag an endpoint to reconnect; press Esc to cancel"

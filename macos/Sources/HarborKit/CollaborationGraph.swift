@@ -117,6 +117,22 @@ public struct CollaborationGraph: Codable, Equatable {
     public mutating func connect(_ edge:Edge) throws {
         try transaction { if !$0.edges.contains(edge) { $0.edges.append(edge) } }
     }
+    public mutating func reconnect(_ edge:Edge,to replacement:Edge) throws {
+        guard edge != replacement else { return }
+        try transaction { graph in
+            guard let index=graph.edges.firstIndex(of:edge),!graph.edges.contains(replacement) else { throw CollaborationError.invalidGraph }
+            graph.edges[index]=replacement
+        }
+    }
+    public mutating func reconnectRework(_ edge:Edge,to replacement:Edge) throws {
+        guard edge != replacement else { return }
+        try transaction { graph in
+            guard let source=graph.works.firstIndex(where:{ $0.id == edge.from }),graph.works[source].reworkTarget == edge.to,
+                  let destination=graph.works.firstIndex(where:{ $0.id == replacement.from }),
+                  source == destination || graph.works[destination].reworkTarget == nil else { throw CollaborationError.invalidGraph }
+            graph.works[source].reworkTarget=nil; graph.works[destination].reworkTarget=replacement.to
+        }
+    }
     public mutating func removeWork(_ id:UUID) throws {
         try transaction { graph in
             graph.works.removeAll { $0.id == id }; graph.edges.removeAll { $0.from == id || $0.to == id }
