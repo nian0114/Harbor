@@ -39,3 +39,7 @@ Recently closed Tab/Workspace metadata is an in-memory 20-entry LIFO. A record
 is consumed only after its replacement view is installed successfully. Missing
 references preserve the original record. Device-local Agent and collaboration
 references are detailed in `collaboration.md`.
+
+Completing an SSH handoff may focus only its visible terminal surface. A hidden
+background Tab or a terminal covered by the collaboration design view must not
+take keyboard focus from the selected terminal.

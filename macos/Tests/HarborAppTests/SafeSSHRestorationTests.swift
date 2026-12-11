@@ -57,8 +57,10 @@ final class SafeSSHRestorationTests:AppControllerTestCase {
         func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
         let all=try XCTUnwrap(descendants(app.win.contentView!).first { $0.accessibilityIdentifier() == "session-restore-connect-all" } as? NSButton)
         let selected=app.win.selTab; all.performClick(nil)
+        let input=try XCTUnwrap(focused.term); XCTAssertTrue(app.win.makeFirstResponder(input))
         wait { background.onboarding == nil && background.session?.alive == true }
         XCTAssertEqual(app.win.selTab,selected); XCTAssertFalse(background.conn.allowStartupSnippet)
+        XCTAssertTrue(app.win.firstResponder === input,"Completing a background connection must not move keyboard input out of the selected terminal")
         XCTAssertFalse(descendants(app.win.contentView!).contains { $0.accessibilityIdentifier() == "session-restore-status" })
     }
     func testUnknownHostKeyReturnsToGateAndOnlyExplicitRetryShowsActualTrustChallenge() throws {
