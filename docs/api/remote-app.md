@@ -78,6 +78,17 @@ geometry and lifecycle; queue acceptance is not a movement/closure acknowledgmen
 
 ## Validation boundary
 
+The macOS legacy-GDI renderer now has a session-owned Metal atlas. Dirty pixels
+are copied once into bounded staging buffers; upload blits and every window
+reader share the same command queue. No live texture is CPU-overwritten during
+GPU reads. Resizing replaces the atlas, retaining earlier textures in submitted
+commands. Per-window canvases intersect shape, visibility-origin translation
+and framebuffer bounds, sample only those source regions, and map pointer input
+back to absolute physical pixels. Unknown/empty visibility stays transparent;
+sampling clamps to texel centers to avoid neighboring-window bleed on scaling.
+This foundation does not yet provide a window manager or a user launch entry.
+It must not be used for GFX window surfaces without a surface-to-window adapter.
+
 The production settings, channel binding/window callbacks, bounded metadata,
 startup/result lifecycle and input worker are tested with explicit FreeRDP peer
 callbacks. Existing real TLS/RDP, display, framebuffer, text/file clipboard and
