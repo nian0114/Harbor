@@ -172,6 +172,27 @@ Cancellation/free removes unfinished temporary data. Renaming/replacing the
 parent pathname cannot redirect a live sink. This layer does not yet implement
 Finder lazy paste; the production channel integration is described below.
 
+The opt-in `hb__rd_remote_files_parse_tree` additionally validates a forest of
+regular files and directories (64 total entries, 16 components, 259 UTF-16 units
+per relative path). It preserves original wire indexes, requires exact explicit
+directory parents even when descriptors arrive out of order, and rejects
+traversal/absolute paths, missing or file parents, duplicate Unicode case aliases,
+reparse/device attributes and nonzero advertised directory sizes. Root totals
+include all descendant file bytes. Parsing performs no filesystem operations.
+The original flat parser retains its regular-file-only contract.
+
+`hb__rd_tree_sink` receives one selected directory into an exclusive private 0700
+staging root under the pinned destination parent. Child directories use `mkdirat`
+and no-follow directory handles; regular files reuse the 0600 bounded sink. It
+handles empty entries locally and preserves source wire indexes across file
+boundaries. All entries must finish before exclusive atomic rename publishes
+the root (`RENAME_EXCL` on macOS, `RENAME_NOREPLACE` on Linux). Unsupported atomic
+publication fails instead of substituting an overwriting rename. Existing
+destinations, including those created mid-transfer, remain untouched. Cancel/free
+removes owned temporary nodes by identity and closes handles; unexpected replaced
+nodes are not followed or deleted. The caller retains immutable metadata for the
+sink's lifetime. This storage path is not yet enabled in the live receiver.
+
 ## RDP remote selection and on-demand receiving
 
 `HB_RD_EV_REMOTE_FILES` exposes a per-session selection `id` and a

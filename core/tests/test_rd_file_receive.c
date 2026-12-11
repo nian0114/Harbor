@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <limits.h>
+#include <dirent.h>
 
 static hb_rd_remote_files *parse(FILEDESCRIPTORW *entries,uint32_t count,bool huge)
 {
@@ -22,6 +23,93 @@ static FILEDESCRIPTORW entry(const char *name,uint64_t size)
                       .nFileSizeLow=(UINT32)size,.nFileSizeHigh=(UINT32)(size>>32)};
     size_t n=0;WCHAR *wide=ConvertUtf8ToWCharAlloc(name,&n);CHECK(wide!=NULL);CHECK(n<260);
     if(wide&&n<260)memcpy(d.cFileName,wide,n*sizeof *wide);free(wide);return d;
+}
+static FILEDESCRIPTORW directory(const char *name)
+{FILEDESCRIPTORW d=entry(name,0);d.dwFlags&=~FD_FILESIZE;d.dwFileAttributes=FILE_ATTRIBUTE_DIRECTORY;return d;}
+static hb_rd_remote_files *parse_tree(FILEDESCRIPTORW *entries,uint32_t count,bool huge)
+{
+    BYTE *bytes=NULL;UINT32 length=0;
+    CHECK_EQ_INT(cliprdr_serialize_file_list_ex(CB_STREAM_FILECLIP_ENABLED|CB_HUGE_FILE_SUPPORT_ENABLED,entries,count,&bytes,&length),0);
+    hb_rd_remote_files *files=hb__rd_remote_files_parse_tree(bytes,length,huge);free(bytes);return files;
+}
+static int child_count(const char *path)
+{
+    DIR *dir=opendir(path);CHECK(dir!=NULL);if(!dir)return -1;int count=0;struct dirent *entry;
+    while((entry=readdir(dir)))if(strcmp(entry->d_name,".")&&strcmp(entry->d_name,".."))count++;
+    closedir(dir);return count;
+}
+static int open_count(void)
+{int count=0;for(int fd=0;fd<1024;fd++)if(fcntl(fd,F_GETFD)>=0)count++;return count;}
+static void directory_receives(void)
+{
+    int before=open_count();char root[]="/tmp/hb-rdp-tree-receive-XXXXXX";CHECK(mkdtemp(root)!=NULL);
+    FILEDESCRIPTORW list[]={entry("Project\\sub\\data.txt",4),directory("Project"),directory("Project\\empty"),
+        directory("Project\\sub"),entry("Project\\zero.txt",0),entry("other.txt",1)};
+    hb_rd_remote_files *files=parse_tree(list,6,true);CHECK(files!=NULL);if(!files){rmdir(root);return;}
+    CHECK_EQ_INT(child_count(root),0);CHECK_EQ_INT(hb__rd_remote_file_parent(files,0),3);CHECK_EQ_INT(hb__rd_remote_file_parent(files,3),1);
+    CHECK_EQ_INT(hb__rd_remote_file_parent(files,1),UINT32_MAX);CHECK(hb__rd_remote_file_directory(files,1));CHECK(!hb__rd_remote_file_directory(files,0));
+    uint64_t size=0;CHECK(hb__rd_remote_file_total(files,1,&size));CHECK_EQ_INT(size,4);CHECK(hb__rd_remote_file_size(files,1,&size));CHECK_EQ_INT(size,0);
+    CHECK(!hb__rd_remote_file_total(files,6,&size));CHECK_EQ_INT(size,0);
+    char target[PATH_MAX],payload[PATH_MAX],empty[PATH_MAX],zero[PATH_MAX],sub[PATH_MAX];
+    snprintf(target,sizeof target,"%s/Received",root);snprintf(sub,sizeof sub,"%s/sub",target);
+    snprintf(payload,sizeof payload,"%s/data.txt",sub);snprintf(empty,sizeof empty,"%s/empty",target);snprintf(zero,sizeof zero,"%s/zero.txt",target);
+    hb_rd_tree_sink *tree=hb__rd_tree_sink_new(target,files,1);CHECK(tree!=NULL);CHECK(access(target,F_OK)!=0);
+    if(tree){
+        uint32_t index=99;uint64_t offset=99;
+        CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),1);CHECK_EQ_INT(index,0);CHECK_EQ_INT(offset,0);CHECK_EQ_INT(size,4);
+        CHECK(hb__rd_tree_sink_write(tree,(const BYTE *)"ab",2));CHECK_EQ_INT(hb__rd_tree_sink_done(tree),2);CHECK(access(target,F_OK)!=0);
+        CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),1);CHECK_EQ_INT(index,0);CHECK_EQ_INT(offset,2);
+        CHECK(hb__rd_tree_sink_write(tree,(const BYTE *)"cd",2));CHECK(access(target,F_OK)!=0);
+        CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),0);CHECK_EQ_INT(hb__rd_tree_sink_done(tree),4);
+        CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),0);CHECK(!hb__rd_tree_sink_write(tree,(const BYTE *)"x",1));hb__rd_tree_sink_free(tree);
+        struct stat stamp;CHECK_EQ_INT(lstat(target,&stamp),0);CHECK(S_ISDIR(stamp.st_mode));CHECK_EQ_INT(stamp.st_mode&0777,0700);
+        CHECK_EQ_INT(lstat(empty,&stamp),0);CHECK(S_ISDIR(stamp.st_mode));CHECK_EQ_INT(lstat(zero,&stamp),0);CHECK_EQ_INT(stamp.st_size,0);
+        int fd=open(payload,O_RDONLY);CHECK(fd>=0);char bytes[5]={0};if(fd>=0){CHECK_EQ_INT(read(fd,bytes,5),4);CHECK_EQ_STR(bytes,"abcd");close(fd);}
+        CHECK_EQ_INT(lstat(payload,&stamp),0);CHECK_EQ_INT(stamp.st_mode&0777,0600);
+        CHECK_EQ_INT(child_count(target),3);CHECK_EQ_INT(child_count(root),1);
+    }
+    CHECK(hb__rd_tree_sink_new(target,files,1)==NULL);
+    char cancelled[PATH_MAX];snprintf(cancelled,sizeof cancelled,"%s/cancelled",root);
+    tree=hb__rd_tree_sink_new(cancelled,files,1);CHECK(tree!=NULL);
+    if(tree){uint32_t index;uint64_t offset;CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),1);CHECK(hb__rd_tree_sink_write(tree,(const BYTE *)"ab",2));hb__rd_tree_sink_free(tree);}
+    CHECK(access(cancelled,F_OK)!=0);CHECK_EQ_INT(child_count(root),1);
+    tree=hb__rd_tree_sink_new(cancelled,files,1);CHECK(tree!=NULL);
+    if(tree){uint32_t index;uint64_t offset;CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),1);
+        CHECK(!hb__rd_tree_sink_write(tree,(const BYTE *)"extra",5));CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),-1);hb__rd_tree_sink_free(tree);}
+    CHECK(access(cancelled,F_OK)!=0);CHECK_EQ_INT(child_count(root),1);
+    /* An existing destination, including one created after preparation, is
+     * never replaced or removed during cleanup. */
+    tree=hb__rd_tree_sink_new(cancelled,files,1);CHECK(tree!=NULL);CHECK_EQ_INT(mkdir(cancelled,0700),0);
+    if(tree){uint32_t index;uint64_t offset;CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),1);
+        CHECK(hb__rd_tree_sink_write(tree,(const BYTE *)"abcd",4));CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),-1);hb__rd_tree_sink_free(tree);}
+    CHECK_EQ_INT(child_count(cancelled),0);CHECK_EQ_INT(rmdir(cancelled),0);CHECK_EQ_INT(child_count(root),1);
+    CHECK_EQ_INT(symlink(target,cancelled),0);CHECK(hb__rd_tree_sink_new(cancelled,files,1)==NULL);CHECK_EQ_INT(unlink(cancelled),0);
+    char parent_alias[PATH_MAX],linked[PATH_MAX];snprintf(parent_alias,sizeof parent_alias,"%s/alias",root);CHECK_EQ_INT(symlink(target,parent_alias),0);
+    snprintf(linked,sizeof linked,"%s/no",parent_alias);CHECK(hb__rd_tree_sink_new(linked,files,1)==NULL);unlink(parent_alias);
+    /* Empty directories and selected nested subtrees use the same publication. */
+    tree=hb__rd_tree_sink_new(cancelled,files,2);CHECK(tree!=NULL);
+    if(tree){uint32_t index;uint64_t offset;CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),0);CHECK_EQ_INT(hb__rd_tree_sink_done(tree),0);hb__rd_tree_sink_free(tree);}
+    CHECK_EQ_INT(child_count(cancelled),0);CHECK_EQ_INT(rmdir(cancelled),0);
+    tree=hb__rd_tree_sink_new(cancelled,files,3);CHECK(tree!=NULL);
+    if(tree){uint32_t index;uint64_t offset;CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),1);CHECK_EQ_INT(index,0);
+        CHECK(hb__rd_tree_sink_write(tree,(const BYTE *)"abcd",4));CHECK_EQ_INT(hb__rd_tree_sink_next(tree,&index,&offset,&size),0);hb__rd_tree_sink_free(tree);}
+    snprintf(linked,sizeof linked,"%s/data.txt",cancelled);CHECK(access(linked,F_OK)==0);CHECK_EQ_INT(child_count(cancelled),1);unlink(linked);rmdir(cancelled);
+    unlink(payload);unlink(zero);rmdir(sub);rmdir(empty);rmdir(target);hb__rd_remote_files_free(files);
+    /* Every component is validated and must have an exact directory parent. */
+    const char *bad[]={"..\\escape","Project\\..\\escape","Project\\\\file","\\absolute","Project/escape","Project\\CON","C:\\file"};
+    for(size_t i=0;i<sizeof bad/sizeof bad[0];i++){
+        FILEDESCRIPTORW invalid[]={directory("Project"),entry(bad[i],0)};files=parse_tree(invalid,2,true);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    }
+    FILEDESCRIPTORW orphan[]={entry("missing\\file",0)};files=parse_tree(orphan,1,true);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    FILEDESCRIPTORW mismatch[]={directory("Project"),entry("project\\file",0)};files=parse_tree(mismatch,2,true);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    FILEDESCRIPTORW not_parent[]={entry("Project",0),entry("Project\\file",0)};files=parse_tree(not_parent,2,true);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    FILEDESCRIPTORW duplicate[]={directory("Project"),entry("Project\\file",0),entry("Project\\FILE",0)};files=parse_tree(duplicate,3,true);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    FILEDESCRIPTORW sized_dir=directory("Project");sized_dir.dwFlags|=FD_FILESIZE;sized_dir.nFileSizeLow=1;
+    files=parse_tree(&sized_dir,1,true);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    FILEDESCRIPTORW huge[]={directory("Project"),entry("Project\\large",UINT64_C(1)<<31)};files=parse_tree(huge,2,false);CHECK(files==NULL);hb__rd_remote_files_free(files);
+    huge[1]=entry("Project\\large",UINT64_C(1)<<40);FILEDESCRIPTORW totals[]={huge[0],huge[1],entry("Project\\other",UINT64_C(1)<<40)};
+    files=parse_tree(totals,3,true);CHECK(files!=NULL);CHECK(hb__rd_remote_file_total(files,0,&size));CHECK(size==(UINT64_C(2)<<40));hb__rd_remote_files_free(files);
+    CHECK_EQ_INT(child_count(root),0);CHECK_EQ_INT(rmdir(root),0);CHECK_EQ_INT(open_count(),before);
 }
 int main(void)
 {
@@ -87,5 +175,5 @@ int main(void)
     CHECK_EQ_INT(rename(root,moved),0);CHECK_EQ_INT(mkdir(root,0700),0);CHECK(hb__rd_file_sink_write(sink,(const BYTE *)"data",4));CHECK(hb__rd_file_sink_finish(sink));hb__rd_file_sink_free(sink);CHECK(access(empty,F_OK)!=0);CHECK_EQ_INT(rmdir(root),0);
     snprintf(empty,sizeof empty,"%s/empty.txt",moved);snprintf(target,sizeof target,"%s/payload file.bin",moved);
     unlink(empty);unlink(target);CHECK_EQ_INT(rmdir(moved),0);free(data);
-    printf("rd_file_receive: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
+    directory_receives();printf("rd_file_receive: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }
