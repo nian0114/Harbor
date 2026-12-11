@@ -82,10 +82,47 @@ resets backoff. Expiry is calculated against wall time after sleep/restart and
 does not clear independent paused/offline/exited/permission states. Cooldown
 never increments repair-failure counts or takes work back from a replacement.
 
+## Durable board model (macOS)
+
+`CollaborationBoard` serializes message/receipt, availability and engine changes
+under one owner. `board-state.json` is bounded to 16 MiB and 5000 messages, written
+using a 0600 exclusive temporary file, fsync and atomic rename in a private 0700
+directory. Symlinks, non-regular files and state readable by other users are
+rejected. New detail files are private immutable UTF-8 `.md` files (256 KiB max),
+addressed by message UUID and checked by SHA256/length on every read. A failed
+state write leaves the in-memory engine unchanged and removes any newly staged
+detail. No hint may be delivered before the transaction returns successfully.
+
+Credentials are ephemeral random 256-bit capabilities bound by the native owner
+to a member and observed process. They are absent from the graph/journal and are
+revoked on restart or rebinding. Server code derives sender identity from the
+credential, ignoring any caller-supplied sender field. A channel member must also
+be assigned to the work to post. Recipients must belong to the channel; reads and
+message evidence are restricted to the original sender/recipients. Unbound preset
+members cannot receive credentials. `hello` confirms the communication contract;
+it cannot assert a connected, verified Agent or manufacture input-idle state.
+
+Typed posts use `propose/question/reply/agree/reject/deliver/check/verdict/blocked`,
+a 200-character summary, work/round IDs, optional detail, original-message reply
+ID, and typed evidence. Code evidence requires `path:line`, document evidence
+`path#section` or `path§section`, and message evidence an accessible UUID. Negative,
+blocked and blocker results require evidence. Non-result kinds cannot carry an
+outcome. Completion additionally needs the exact current process ticket and a
+kind appropriate to that work; posting arbitrary prose never completes work.
+
+Messages carry a caller-generated UUID and canonical request hash: retrying the
+same post returns its original record, while reusing an ID for different content
+or another sender is rejected. Old-round posts remain marked `stale` in history
+and never enter current-round evaluation. Receipt progression is queued →
+delivered → acknowledged; delayed delivery callbacks cannot regress an ack.
+Expiry/restart preserves cooldown and messages while revoking process readiness
+and outstanding process claims. Configuration observations cannot silently clear
+a cooldown or claim the communication contract has been acknowledged.
+
 ## Implementation boundary
 
-The model and rule engine are not a terminal launcher or message service.
-Native canvas, authenticated durable board, safe PTY dispatch, remote forwarding,
+The durable board API currently has no CLI/socket transport or native UI.
+Native canvas, CLI/socket transport, safe PTY dispatch, remote forwarding,
 configuration UI and real Agent integration are subsequent layers. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.

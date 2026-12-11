@@ -1,0 +1,145 @@
+import Foundation
+import XCTest
+@testable import HarborKit
+
+final class CollaborationBoardTests:XCTestCase {
+    private let now = Date(timeIntervalSince1970:1_800_000_000)
+    private func fixture() throws -> (CollaborationGraph,URL,CollaborationBoard,[CollaborationBoard.Credential]) {
+        var graph = CollaborationGraph()
+        graph.members = (0..<3).map { .init(name:"Member \($0)",binding:.init(tabID:UUID(),paneID:UUID())) }
+        var work = CollaborationGraph.Work(name:"Implementation"); work.assignments = graph.members.prefix(2).map { .init(memberID:$0.id) }
+        graph.works = [work]
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at:directory) }
+        let board = try CollaborationBoard(directory:directory,initialGraph:graph)
+        let credentials = try graph.members.map { member -> CollaborationBoard.Credential in
+            let process = UUID(),credential = try board.register(member:member.id,process:process)
+            var state = AgentAvailability(); state.connected = true; state.agentVerified = true; state.processIdentity = process; state.input = .idle
+            try board.updateAvailability(member:member.id,state,at:now); try board.hello(credential); return credential
+        }
+        return (graph,directory,board,credentials)
+    }
+    private func proposal(_ graph:CollaborationGraph) -> BoardPost { .init(channel:graph.id,workID:graph.works[0].id,round:1,kind:.propose,summary:"A proposal") }
+    func testSenderIsDerivedFromCapabilityAndCredentialsNeverEnterJournal() throws {
+        let (graph,directory,board,credentials) = try fixture()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(proposal(graph))) as? [String:Any])
+        json["sender"] = graph.members[1].id.uuidString
+        let decoded = try JSONDecoder().decode(BoardPost.self,from:JSONSerialization.data(withJSONObject:json))
+        let message = try board.post(decoded,credential:credentials[0],at:now)
+        XCTAssertEqual(message.sender,graph.members[0].id)
+        let forged = CollaborationBoard.Credential(channel:graph.id,memberID:graph.members[1].id,processIdentity:credentials[1].processIdentity,token:credentials[0].token)
+        XCTAssertThrowsError(try board.post(proposal(graph),credential:forged,at:now))
+        XCTAssertThrowsError(try board.post(proposal(graph),credential:credentials[2],at:now),"A channel member without a work assignment cannot impersonate a participant")
+        let bytes = try String(contentsOf:directory.appendingPathComponent("board-state.json"),encoding:.utf8)
+        for credential in credentials { XCTAssertFalse(bytes.contains(credential.token)) }
+        let wrong = CollaborationBoard.Credential(channel:UUID(),memberID:credentials[0].memberID,processIdentity:credentials[0].processIdentity,token:credentials[0].token)
+        XCTAssertThrowsError(try board.messages(wrong))
+    }
+    func testMessagePersistsBeforeReceiptsAndDetailIsPrivateImmutableAndScoped() throws {
+        let (graph,directory,board,credentials) = try fixture()
+        var request = proposal(graph); request.detail = String(repeating:"Long-context line\n",count:5000)
+        request.audience = .members; request.recipients = [graph.members[1].id]
+        let message = try board.post(request,credential:credentials[0],at:now)
+        let stored = try XCTUnwrap(CollaborationBoardStorage(directory:directory).read())
+        XCTAssertEqual(stored.messages,[message]); XCTAssertEqual(message.deliveries[graph.members[1].id],.queued)
+        let details = try board.read(message.id,credential:credentials[1]); XCTAssertEqual(details.1,request.detail)
+        XCTAssertTrue(try board.messages(credentials[2]).isEmpty)
+        XCTAssertThrowsError(try board.read(message.id,credential:credentials[2]))
+        let detailFile = directory.appendingPathComponent("detail-"+message.id.uuidString.lowercased()+".md")
+        let mode = try XCTUnwrap(FileManager.default.attributesOfItem(atPath:detailFile.path)[.posixPermissions] as? NSNumber)
+        XCTAssertEqual(mode.intValue & 0o777,0o600)
+        XCTAssertFalse(try String(contentsOf:directory.appendingPathComponent("board-state.json"),encoding:.utf8).contains("Long-context line"))
+        try board.delivered(message.id,to:graph.members[1].id)
+        XCTAssertEqual(board.snapshot.messages[0].deliveries[graph.members[1].id],.delivered)
+        try board.acknowledge(message.id,credential:credentials[1])
+        try board.delivered(message.id,to:graph.members[1].id)
+        XCTAssertEqual(board.snapshot.messages[0].deliveries[graph.members[1].id],.acknowledged)
+        XCTAssertEqual(try board.post(request,credential:credentials[0],at:now.addingTimeInterval(10)).id,message.id)
+        XCTAssertEqual(board.snapshot.messages.count,1)
+        request.summary = "Changed content with reused ID"
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now))
+        try Data("tampered".utf8).write(to:detailFile)
+        XCTAssertThrowsError(try board.read(message.id,credential:credentials[1]))
+    }
+    func testInvalidTypedMessagesEvidenceAndRecipientsNeverAppend() throws {
+        let (graph,_,board,credentials) = try fixture()
+        var request = proposal(graph); request.summary = String(repeating:"x",count:201)
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now))
+        request = proposal(graph); request.kind = .reject
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now))
+        request = proposal(graph); request.evidence = [.init(kind:.code,location:"not-a-code-location")]
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now))
+        request.evidence = [.init(kind:.message,location:UUID().uuidString)]
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now))
+        request = proposal(graph); request.audience = .members; request.recipients = [UUID()]
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now))
+        request = proposal(graph); request.detail = String(repeating:"x",count:256*1024+1)
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now))
+        request = proposal(graph); request.result = .pass
+        XCTAssertThrowsError(try board.post(request,credential:credentials[0],at:now),"A non-result message must not smuggle a passing outcome")
+        XCTAssertTrue(board.snapshot.messages.isEmpty)
+    }
+    func testWriteFailureCannotReleaseTaskOrPublishMessageAndRemovesNewDetail() throws {
+        let (graph,directory,board,credentials) = try fixture()
+        let ticket = try XCTUnwrap(try board.claim(at:now).first),credential = try XCTUnwrap(credentials.first { $0.memberID == ticket.memberID })
+        let old = board.snapshot,file = directory.appendingPathComponent("board-state.json"),backup = directory.appendingPathComponent("previous.json")
+        try FileManager.default.moveItem(at:file,to:backup); try FileManager.default.createDirectory(at:file,withIntermediateDirectories:false)
+        var request = proposal(graph); request.kind = .deliver; request.ticketID = ticket.id; request.detail = "A real delivery document"
+        XCTAssertThrowsError(try board.post(request,credential:credential,at:now))
+        XCTAssertEqual(board.snapshot,old)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:directory.appendingPathComponent("detail-"+request.id.uuidString.lowercased()+".md").path))
+        try FileManager.default.removeItem(at:file); try FileManager.default.moveItem(at:backup,to:file)
+        let message = try board.post(request,credential:credential,at:now)
+        let saved = try XCTUnwrap(CollaborationBoardStorage(directory:directory).read())
+        XCTAssertEqual(saved.messages.last?.id,message.id); XCTAssertEqual(saved.engine.runs[ticket.workID]?.phase,.passed)
+    }
+    func testOldRoundIsRecordedButCannotAdvanceCurrentWorkAndCurrentResultNeedsExactTicket() throws {
+        var (graph,_,board,credentials) = try fixture()
+        let ticket = try XCTUnwrap(try board.claim(at:now).first),credential = try XCTUnwrap(credentials.first { $0.memberID == ticket.memberID })
+        graph.works[0].goal = "New requirements"; try board.updateGraph(graph)
+        var request = proposal(graph); request.kind = .deliver; request.ticketID = ticket.id
+        let stale = try board.post(request,credential:credential,at:now)
+        XCTAssertTrue(stale.stale); XCTAssertNotEqual(board.snapshot.engine.runs[ticket.workID]?.phase,.passed)
+        request.id = UUID(); request.round = 2
+        XCTAssertThrowsError(try board.post(request,credential:credential,at:now))
+        let current = try XCTUnwrap(try board.claim(at:now).first)
+        XCTAssertEqual(current.memberID,ticket.memberID); request.ticketID = current.id
+        _ = try board.post(request,credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.engine.runs[ticket.workID]?.phase,.passed)
+        XCTAssertEqual(board.snapshot.messages.count,2)
+    }
+    func testRestartRetainsCooldownAndQueueButRevokesTokensAndProcessClaims() throws {
+        let (graph,directory,board,credentials) = try fixture()
+        _ = try board.claim(at:now)
+        let message = try board.post(proposal(graph),credential:credentials[0],at:now)
+        try board.rateLimit(member:graph.members[0].id,event:.init(id:"actual-event",at:now,source:.structured,retryAfter:120))
+        let restarted = try CollaborationBoard(directory:directory,initialGraph:graph)
+        XCTAssertEqual(restarted.snapshot.messages.first?.id,message.id)
+        XCTAssertEqual(restarted.snapshot.availability[graph.members[0].id]?.cooldown.availableAt,now.addingTimeInterval(120))
+        XCTAssertTrue(restarted.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+        XCTAssertTrue(try restarted.claim(at:now.addingTimeInterval(200)).isEmpty)
+        XCTAssertThrowsError(try restarted.messages(credentials[0]))
+        let new = try restarted.register(member:graph.members[0].id,process:UUID()); try restarted.hello(new)
+        XCTAssertFalse(restarted.snapshot.availability[graph.members[0].id]?.canReceive(at:now.addingTimeInterval(200)) ?? true)
+    }
+    func testRebindingMemberRevokesOldCapabilityWithoutClosingOrRenamingTheMember() throws {
+        var (graph,_,board,credentials) = try fixture()
+        let id = graph.members[0].id
+        graph.members[0].binding = .init(tabID:UUID(),paneID:UUID(),hostID:"another-remote")
+        try board.updateGraph(graph)
+        XCTAssertThrowsError(try board.hello(credentials[0]))
+        XCTAssertFalse(board.snapshot.availability[id]?.agentVerified ?? true)
+        XCTAssertEqual(board.snapshot.engine.graph.members[0].name,"Member 0")
+    }
+    func testStorageRejectsSymlinksAndNonPrivateStateFiles() throws {
+        let (graph,directory,_,_) = try fixture(),file = directory.appendingPathComponent("board-state.json"),other = directory.appendingPathComponent("other.json")
+        let bytes = try Data(contentsOf:file)
+        try FileManager.default.moveItem(at:file,to:other)
+        try FileManager.default.createSymbolicLink(at:file,withDestinationURL:other)
+        XCTAssertThrowsError(try CollaborationBoard(directory:directory,initialGraph:graph))
+        XCTAssertEqual(try Data(contentsOf:other),bytes)
+        try FileManager.default.removeItem(at:file); try FileManager.default.moveItem(at:other,to:file)
+        try FileManager.default.setAttributes([.posixPermissions:0o644],ofItemAtPath:file.path)
+        XCTAssertThrowsError(try CollaborationBoard(directory:directory,initialGraph:graph))
+    }
+}
