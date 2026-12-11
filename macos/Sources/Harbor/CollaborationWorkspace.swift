@@ -31,6 +31,7 @@ final class CollaborationWorkspace:NSObject {
     weak var owner:WsTab?
     let view:NSView
     let board:CollaborationBoard
+    let localRuntime:BoardLocalRuntime
     let canvas:CollaborationCanvas
     private var editors:[Graph.Scenario:CollaborationEditor]
     private let scenes=NSSegmentedControl(labels:Graph.Scenario.allCases.map(\.localizedTitle),trackingMode:.selectOne,target:nil,action:nil)
@@ -43,13 +44,16 @@ final class CollaborationWorkspace:NSObject {
     private var roleDrafts:[String:[String:Graph.Assignment]]=[:]
     private var metadataObserver:NSObjectProtocol?
     private var goalDelegate:CollaborationEditDelegate?
+    private var runtimeTimer:Timer?,communicationStatus:NSTextField?
+    private var runtimeFailure=false,closed=false
     private(set) var editor:CollaborationEditor
-    init(owner:WsTab,directory:URL? = nil) throws {
+    init(owner:WsTab,directory:URL? = nil,helperExecutable:URL? = nil) throws {
         self.owner=owner
         let initial=try Graph.preset(.discussion,id:owner.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal })
         let board=try CollaborationBoard(directory:directory ?? Vault.shared.dataDir.appendingPathComponent("collaboration/"+owner.id.uuidString.lowercased()),initialGraph:initial)
         let edit=try CollaborationEditor(board.snapshot.engine.graph)
         self.board=board; editor=edit; editors=[edit.graph.scenario:edit]
+        localRuntime=BoardLocalRuntime(board:board,executable:helperExecutable ?? URL(fileURLWithPath:CommandLine.arguments[0]))
         canvas=CollaborationCanvas(editor:edit); view=CollaborationSurface(frame:.zero)
         super.init(); build()
         canvas.apply={ [weak self] change in self?.change(change) }
@@ -59,10 +63,13 @@ final class CollaborationWorkspace:NSObject {
         canvas.onError={ [weak self] _ in self?.feedback() }
         (view as? CollaborationSurface)?.onCancel={ [weak canvas] in canvas?.cancelOperation(nil) }
         metadataObserver=NotificationCenter.default.addObserver(forName:SessionLayoutEvents.notification,object:nil,queue:.main) { [weak self] _ in self?.syncMemberNames() }
+        localRuntime.didMutate={ [weak self] in DispatchQueue.main.async { [weak self] in self?.updateCommunicationStatus() } }
+        let timer=Timer(timeInterval:0.75,repeats:true) { [weak self] _ in self?.synchronizeLocalRuntime() }
+        runtimeTimer=timer; RunLoop.main.add(timer,forMode:.common)
         refresh()
     }
-    deinit { if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
-    func close() { board.close(); view.removeFromSuperview() }
+    deinit { runtimeTimer?.invalidate(); localRuntime.stop(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
+    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil; localRuntime.stop(); board.close(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
     func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
@@ -151,12 +158,12 @@ final class CollaborationWorkspace:NSObject {
             // AppKit may finish an unchanged edit while selecting the field
             // again. Rebuilding here would remove its shared field editor.
             guard next != editor.graph else { return }
-            try board.updateGraph(next); try editor.edit { $0=next }; syncLaunchConfigurations(); refresh()
+            try board.updateGraph(next); try editor.edit { $0=next }; syncLaunchConfigurations(); synchronizeLocalRuntime(); refresh()
     }
     private func history(redo:Bool) {
         guard redo ? editor.canRedo : editor.canUndo else { return }
         if redo { editor.redo() } else { editor.undo() }
-        do { try board.updateGraph(editor.graph); syncLaunchConfigurations(); refresh() }
+        do { try board.updateGraph(editor.graph); syncLaunchConfigurations(); synchronizeLocalRuntime(); refresh() }
         catch { if redo { editor.undo() } else { editor.redo() }; feedback() }
     }
     @objc private func sceneChanged() {
@@ -165,7 +172,7 @@ final class CollaborationWorkspace:NSObject {
             guard board.snapshot.engine.runs.values.allSatisfy({ $0.tickets.isEmpty }) else { throw CollaborationError.invalidGraph }
             let next=try editors[scene] ?? CollaborationEditor(Graph.preset(scene,id:editor.graph.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal }))
             try board.updateGraph(next.graph); editors[editor.graph.scenario]=editor; editor=next; editors[scene]=next; canvas.editor=next
-            selectedWork=nil; selectedMember=nil; refresh(); fitAfterLayout()
+            selectedWork=nil; selectedMember=nil; synchronizeLocalRuntime(); refresh(); fitAfterLayout()
         } catch { scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0; feedback() }
     }
     @objc private func goalChanged() { let value=goal.stringValue; change { $0.goal=value } }
@@ -189,6 +196,7 @@ final class CollaborationWorkspace:NSObject {
         }
     }
     private func clearInspector() {
+        communicationStatus=nil
         actions=[:]; delegates=[]
         for child in inspectorBody.arrangedSubviews { inspectorBody.removeArrangedSubview(child); child.removeFromSuperview() }
     }
@@ -416,7 +424,12 @@ final class CollaborationWorkspace:NSObject {
             })
         }
         caption(member.binding == nil ? L("计划成员 · 尚未绑定终端") : L("复用原终端进程；配置修改下次启动生效"))
-        caption(L("对讲机 · 待初始化"))
+        communicationStatus=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2")
+        if let communicationStatus { communicationStatus.setAccessibilityIdentifier("collaboration-communication-status"); append(communicationStatus) }
+        updateCommunicationStatus()
+        if member.binding?.hostID == nil,member.binding != nil {
+            append(button(L("查看协作约束"),id:"collaboration-communication-contract") { [weak self] in self?.showCommunicationContract(id) })
+        }
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
             append(button(work.name,id:"collaboration-member-work-"+work.id.uuidString) { [weak self] in self?.canvas.select(work.id) })
         }
@@ -424,6 +437,40 @@ final class CollaborationWorkspace:NSObject {
     }
     private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
         boundTab(binding)?.ws.pages[binding.paneID]
+    }
+    func synchronizeLocalRuntime() {
+        guard !closed else { return }
+        var observations:[UUID:AgentProcessObservation]=[:]
+        for member in editor.graph.members {
+            guard let binding=member.binding,binding.hostID == nil,let observation=boundLeaf(binding)?.session?.foregroundProcess else { continue }
+            observations[member.id]=observation
+        }
+        do { try localRuntime.synchronize(observations); runtimeFailure=false }
+        catch { runtimeFailure=true }
+        updateCommunicationStatus()
+    }
+    private func updateCommunicationStatus() {
+        guard !closed,let id=selectedMember,let label=communicationStatus else { return }
+        let state=board.snapshot.availability[id]
+        if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
+        else if editor.graph.members.first(where:{ $0.id == id })?.binding?.hostID != nil { label.stringValue=L("对讲机 · 远端通道待接入") }
+        else if localRuntime.attachments[id] == nil { label.stringValue=state?.input == .ended ? L("对讲机 · 连接中断") : L("对讲机 · 等待本地进程") }
+        else { label.stringValue=state?.contractAcknowledged == true ? L("对讲机 · 契约已确认，输入状态待验证") : L("对讲机 · 契约待确认") }
+    }
+    private func showCommunicationContract(_ id:UUID) {
+        synchronizeLocalRuntime()
+        guard let window=view.window as? MainWindow else { return }
+        guard let attachment=localRuntime.attachments[id] else { terminalInputFeedback(L("请先启动本地成员；普通 Shell 不会初始化对讲机"),in:view); return }
+        let modal=HModal(title:L("查看协作约束"),width:620)
+        modal.addBody(vWrappedLabel(L("契约版本 1；初始化回执仅确认通信，不代表 Agent 空闲或可以接收任务。"),font:.systemFont(ofSize:12),token:"text2"))
+        modal.addBody(vWrappedLabel(attachment.contractText,font:.monospacedSystemFont(ofSize:12,weight:.regular),token:"text"))
+        let copy=HBtn(L("复制初始化说明"),style:.gray)
+        copy.onTap={ [weak self] in
+            self?.synchronizeLocalRuntime()
+            guard self?.localRuntime.attachments[id] == attachment else { return }
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(attachment.introduction,forType:.string)
+        }
+        modal.addBody(copy); modal.addFootBtn(L("关闭"),accept:false); modal.present(kind:"collaboration-contract",in:window) { _ in }
     }
     private func connectionFields(_ member:Graph.Member) {
         let id=member.id,library=try? AgentTermTab.library.read(),profiles=library?.profiles.filter { $0.tool == member.tool } ?? []

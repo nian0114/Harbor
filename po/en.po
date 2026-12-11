@@ -9925,3 +9925,33 @@ msgstr "Connect sessions that need no interactive authentication. Connect or sta
 
 msgid "其他会话需要单独认证或启动"
 msgstr "Other sessions need individual authentication or startup"
+
+msgid "对讲机 · 本地通道不可用"
+msgstr "Board · Local channel unavailable"
+
+msgid "对讲机 · 远端通道待接入"
+msgstr "Board · Remote channel not connected"
+
+msgid "对讲机 · 连接中断"
+msgstr "Board · Disconnected"
+
+msgid "对讲机 · 等待本地进程"
+msgstr "Board · Waiting for a local process"
+
+msgid "对讲机 · 契约已确认，输入状态待验证"
+msgstr "Board · Contract acknowledged; input state unverified"
+
+msgid "对讲机 · 契约待确认"
+msgstr "Board · Awaiting contract acknowledgment"
+
+msgid "查看协作约束"
+msgstr "View collaboration contract"
+
+msgid "请先启动本地成员；普通 Shell 不会初始化对讲机"
+msgstr "Start a local member first; ordinary shells do not initialize the board"
+
+msgid "契约版本 1；初始化回执仅确认通信，不代表 Agent 空闲或可以接收任务。"
+msgstr "Contract version 1. Acknowledgment confirms communication only, not that the Agent is idle or ready for tasks."
+
+msgid "复制初始化说明"
+msgstr "Copy initialization instructions"

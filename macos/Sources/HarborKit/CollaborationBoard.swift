@@ -149,6 +149,18 @@ public final class CollaborationBoard {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         try commit { $0.availability[member]?.contractAcknowledged = true }
     }
+    /// Capability revocation is immediate even if saving availability fails.
+    /// A storage fault must never keep an exited/rebound process authorized.
+    public func revoke(member:UUID) throws {
+        lock.lock(); defer { lock.unlock() }; credentials[member]=nil
+        guard state.engine.graph.members.contains(where:{ $0.id == member }) else { return }
+        try commit { snapshot in
+            snapshot.availability[member]?.connected=false; snapshot.availability[member]?.agentVerified=false
+            snapshot.availability[member]?.contractAcknowledged=false; snapshot.availability[member]?.processIdentity=nil
+            snapshot.availability[member]?.input = .ended
+            snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
+        }
+    }
     public func updateAvailability(member:UUID,_ observation:AgentAvailability,at now:Date) throws {
         lock.lock(); defer { lock.unlock() }
         guard state.engine.graph.members.contains(where:{ $0.id == member }) else { throw CollaborationError.unauthorized }
