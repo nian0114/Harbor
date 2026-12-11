@@ -19,8 +19,9 @@ typedef struct {
      * Bypasses login shell/command parsing. Mutually exclusive with command.
      * Borrowed only until spawn returns. Failed cwd exits 126, exec exits 127. */
     const char *const *argv;
-    /* Non-NULL replaces inherited environ (an empty array clears it).
-     * Terminal defaults and env_extra are then applied as usual. */
+    /* Non-NULL is the complete final environment (empty array clears it).
+     * No terminal defaults are added; only explicit env_extra overrides apply.
+     * NULL preserves inherited environ + terminal defaults + env_extra. */
     const char *const *environment;
 } hb_pty_opts;
 

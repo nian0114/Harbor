@@ -89,10 +89,10 @@ static void test_direct_arguments_and_isolated_environment(void)
     setenv("HARBOR_PTY_TEST_INHERITED","parent-only",1);
     const char *environment[]={"HARBOR_PTY_TEST_MEMBER=member-value",NULL};
     const char *extra[]={"HARBOR_PTY_TEST_MEMBER=override",NULL};
-    const char *inspect[]={"/bin/sh","-c","printf '%s|%s|%s' \"${HARBOR_PTY_TEST_INHERITED-unset}\" \"$HARBOR_PTY_TEST_MEMBER\" \"$TERM_PROGRAM\"",NULL};
+    const char *inspect[]={"/bin/sh","-c","printf '%s|%s|%s' \"${HARBOR_PTY_TEST_INHERITED-unset}\" \"$HARBOR_PTY_TEST_MEMBER\" \"${TERM_PROGRAM-unset}\"",NULL};
     options.argv=inspect;options.environment=environment;options.env_extra=extra;
     CHECK_EQ_INT(hb_pty_spawn(&options,&pty),HB_OK);
-    read_until_eof(hb_pty_fd(pty),bytes,sizeof bytes,3000);CHECK_EQ_STR(bytes,"unset|override|Harbor");
+    read_until_eof(hb_pty_fd(pty),bytes,sizeof bytes,3000);CHECK_EQ_STR(bytes,"unset|override|unset");
     CHECK_EQ_STR(getenv("HARBOR_PTY_TEST_INHERITED"),"parent-only");unsetenv("HARBOR_PTY_TEST_INHERITED");
     hb_pty_free(pty);
     const char *single[]={"/usr/bin/true",NULL};options.argv=single;

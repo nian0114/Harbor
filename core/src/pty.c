@@ -105,7 +105,7 @@ static char **build_envp(const hb_pty_opts *o)
         envp[i] = (char *)inherited[i];
     nenv = i;
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; !o->environment && i < 3; i++) {
         size_t klen = strchr(base[i], '=') - base[i];
         size_t j;
         for (j = 0; j < nenv; j++)
