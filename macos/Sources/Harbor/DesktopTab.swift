@@ -2027,8 +2027,13 @@ extension DesktopTab {
         if remoteSettings.resolution == "auto" {
             let prefix = popoutWindow == nil ? L("窗口最大") : L("全屏最大")
             title = prefix + (canvas != nil && canvas.fbW > 0 && canvas.fbH > 0 ? " (\(canvas.fbW)×\(canvas.fbH))" : "…")
-        } else if remoteSettings.resolution == "custom" { title = "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" }
-        else { title = remoteSettings.resolution.replacingOccurrences(of:"x",with:"×") }
+        } else {
+            let requested = remoteSettings.resolution == "custom" ? "\(remoteSettings.customWidth)×\(remoteSettings.customHeight)" : remoteSettings.resolution.replacingOccurrences(of:"x",with:"×")
+            if let canvas,canvas.fbW > 0,canvas.fbH > 0 {
+                let actual = "\(canvas.fbW)×\(canvas.fbH)"
+                title = actual == requested ? actual : String(format:L("实际 %d×%d · 请求 %@"),canvas.fbW,canvas.fbH,requested)
+            } else { title = String(format:L("请求 %@ · 待服务器确认"),requested) }
+        }
         resolutionButton.setContent(L("画面"),icon:"monitor")
         let scale = proto == "rdp" ? String(format:L(" · 缩放请求 %d%%"),remoteLayout(width:scroll?.contentSize.width ?? 200,height:scroll?.contentSize.height ?? 200).desktopScale) : ""
         resolutionButton.toolTip = title + " · " + remoteSettings.colorDepthStatus(actual:negotiatedColorDepth) + scale

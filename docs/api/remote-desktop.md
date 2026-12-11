@@ -56,6 +56,10 @@ GPU scaling. Channel callbacks and the input worker serialize display state;
 no UI thread directly calls FreeRDP. A successful SendMonitorLayout queues a
 request, not an acknowledgment that Windows applied it. Actual framebuffer
 resize events remain the source of truth for the remote pixel dimensions.
+The macOS display-menu header and tooltip show both actual and requested sizes
+when a fixed/custom request differs from the current framebuffer. Before the
+first framebuffer they explicitly label the request as waiting for the server.
+Selecting a preset alone never changes the reported actual dimensions.
 
 macOS auto resolution multiplies viewport points by the current window backing
 factor and keeps requests within 5120×2880. Fixed/custom resolutions remain
