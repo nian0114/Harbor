@@ -14,6 +14,12 @@ int main(void)
 {
     rdpSettings *settings=freerdp_settings_new(0);CHECK(settings!=NULL);
     hb_rd_opts options={.width=2400,.height=1600,.desktop_scale_factor=200,.device_scale_factor=180};
+    hb_rd copy={0};CHECK(hb__rd_opts_copy(&copy,&options));
+    CHECK_EQ_INT(copy.o.desktop_scale_factor,200);CHECK_EQ_INT(copy.o.device_scale_factor,180);
+    apply_initial_display(settings,&copy.o);
+    CHECK_EQ_INT(freerdp_settings_get_uint32(settings,FreeRDP_DesktopScaleFactor),200);
+    CHECK_EQ_INT(freerdp_settings_get_uint32(settings,FreeRDP_DeviceScaleFactor),180);
+    hb__rd_opts_free(&copy);
     apply_initial_display(settings,&options);
     CHECK_EQ_INT(freerdp_settings_get_uint32(settings,FreeRDP_DesktopWidth),2400);
     CHECK_EQ_INT(freerdp_settings_get_uint32(settings,FreeRDP_DesktopScaleFactor),200);
