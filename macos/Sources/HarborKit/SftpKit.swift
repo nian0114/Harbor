@@ -3,6 +3,16 @@ import Foundation
 /// SFTP 视图纯逻辑（对齐 linux hb-sftp-view.c 的 helper / core sftp.c
 /// ren_variant）——无 UI 依赖，供 SwiftUI/AppKit 页面与测试复用。
 public enum SftpKit {
+    /// SFTP has no Shell tilde expansion. Resolve only the account-home form;
+    /// absolute paths remain literal and no command is constructed.
+    public static func remotePath(_ value:String,home:String) -> String? {
+        guard value.utf8.count <= 4096,!value.isEmpty,
+              value.rangeOfCharacter(from:.controlCharacters) == nil,home.hasPrefix("/") else { return nil }
+        if value == "~" { return home }
+        if value.hasPrefix("~/") { return pathJoin(home,String(value.dropFirst(2))) }
+        return value.hasPrefix("/") ? value : nil
+    }
+
 
     /// path_join：dir + '/' + name；dir 以 '/' 结尾不重复。
     public static func pathJoin(_ dir: String, _ name: String) -> String {

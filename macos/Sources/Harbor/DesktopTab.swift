@@ -44,6 +44,8 @@ final class RdCanvasView: ScopedToolTipView {
     var onPresentationChange: (() -> Void)?
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
     var onEscape: (() -> Bool)?
+    var onFilesHover: (() -> Bool)?
+    var onFilesDrop: (([URL])->Bool)?
     private var localEscape = false
     private var lastPos = NSPoint.zero
     private var havePos = false
@@ -80,6 +82,7 @@ final class RdCanvasView: ScopedToolTipView {
             layer?.addSublayer(image)
             imageLayer = image
         }
+        registerForDraggedTypes([.fileURL])
         focusRingType = .none
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
@@ -434,6 +437,16 @@ final class RdCanvasView: ScopedToolTipView {
             addCursorRect(bounds, cursor: .arrow)
         }
     }
+    override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation {
+        guard sender.draggingSourceOperationMask.contains(.copy),TerminalFileDrop.urls(from:sender.draggingPasteboard) != nil,onFilesHover?() == true else { return [] }
+        return .copy
+    }
+    override func draggingUpdated(_ sender:NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+    override func prepareForDragOperation(_ sender:NSDraggingInfo) -> Bool { draggingEntered(sender) == .copy }
+    override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        guard draggingEntered(sender) == .copy,let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard) else { return false }
+        return onFilesDrop?(urls) ?? false
+    }
     deinit { if let b = buf { free(b) } }
 }
 
@@ -605,6 +618,53 @@ final class DesktopTab: TermTab, ConnDelegate {
     private(set) var dead = false
 
     // 视图
+    private lazy var fileTransfers = DesktopFileTransferController(surface:{ [weak self] in self?.desktopView },
+        context:{ [weak self] in self?.fileTransferContext() },unavailable:{ [weak self] in self?.showFileTransferUnavailable() },
+        saveDirectory:{ [weak self] path in self?.saveFileDirectory(path) ?? false },
+        restoreFocus:{ [weak self] in self?.canvas.window?.makeFirstResponder(self?.canvas) })
+    func fileTransferContext() -> DesktopFileTransferController.Context? {
+        guard proto == "vnc",useTunnel,let viaId,let endpoint = ctl?.verifiedEndpointIdentity,!endpoint.isEmpty,
+              let via = Vault.shared.get(viaId) else { return nil }
+        defer { hb_obj_free(via) }
+        guard !hb_obj_tombstone(via),let host = Vault.shared.get(hostId) else { return nil }
+        defer { hb_obj_free(host) }
+        guard !hb_obj_tombstone(host),hb_obj_get_str(host,"proto").str == "vnc" else { return nil }
+        let address = hb_obj_get_str(via,"address").str
+        guard hb_obj_get_str(via,"proto").str == "ssh",RdKit.isLoopback(haddr) || address.lowercased() == haddr.lowercased() else { return nil }
+        var directory = "~/Desktop"
+        let saved = hb_obj_get_str(host,"vnc_file_directory").str
+        if SftpKit.remotePath(saved,home:"/") != nil { directory = saved }
+        return .init(target:.init(hostID:viaId,quickTarget:nil,endpoint:endpoint),directory:directory)
+    }
+    private func saveFileDirectory(_ path:String) -> Bool {
+        guard SftpKit.remotePath(path,home:"/") != nil,let host = Vault.shared.get(hostId) else { return false }
+        defer { hb_obj_free(host) }
+        guard !hb_obj_tombstone(host) else { return false }
+        hb_obj_set_str(host,"vnc_file_directory",path)
+        return hb_vault_put(Vault.shared.vault,host) == HB_OK
+    }
+    func showDesktopFiles() { fileTransfers.showDrawer() }
+    override func dismissOverlays() { super.dismissOverlays(); fileTransfers.hideDrawer(restoreFocus:false) }
+    private func showFileTransferUnavailable() {
+        let modal = HModal(title:L("VNC 文件传输"),width:460)
+        let text:String
+        if !useTunnel { text = L("VNC 协议不支持原生文件传输，为此主机绑定 SSH 通道即可开启拖拽传文件") }
+        else if let viaId,let via = Vault.shared.get(viaId) {
+            let address = hb_obj_get_str(via,"address").str; hb_obj_free(via)
+            text = !RdKit.isLoopback(haddr) && address.lowercased() != haddr.lowercased()
+                ? L("文件传输需要连接桌面主机自身的 SSH；请在该 SSH 主机内配置跳板链，避免文件被送到跳板机。")
+                : L("请先建立此桌面的 SSH 通道，再传输远端文件。")
+        } else { text = L("请先建立此桌面的 SSH 通道，再传输远端文件。") }
+        modal.addBody(vWrappedLabel(text,font:.systemFont(ofSize:13),token:"text"))
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("编辑主机"),style:.primary,onClick:{ [weak self,weak modal] in
+            modal?.dismiss(false,afterDismiss:{ [weak self] in
+                guard let self else { return }; self.restoreFromPopout(); self.editHost()
+            })
+        })
+        modal.present(kind:"vnc-files-link",in:popoutWindow ?? view.window) { _ in }
+    }
+
     private var stageView: NSView?
     private var stageConstraints: [NSLayoutConstraint] = []
     private var desktopView: NSView!
@@ -1111,6 +1171,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     // ---------- 会话摘除（linux kill_session_async） ----------
     /// 摘走 rd + tunnel session（含对话框应答），后台线程收尾。
     private func detachSession() {
+        fileTransfers.invalidate()
         let r = rd
         rd = nil
         canvas?.detach()
@@ -1481,6 +1542,8 @@ final class DesktopTab: TermTab, ConnDelegate {
             if VMenu.isOpen(in:window) { VMenu.close() } else { window.returnToTab() }; return true
         }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
+        canvas.onFilesHover = { [weak self] in self?.proto == "vnc" && self?.connected == true }
+        canvas.onFilesDrop = { [weak self] urls in self?.fileTransfers.drop(urls) ?? false }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }
         scroll.documentView = canvas
         dim = NSView()
@@ -1710,6 +1773,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     /// 唤醒重连走页内 backoff（linux 同路径），不经 restart()。
     override var wakeReconnectable: Bool { false }
     override func kill() {
+        fileTransfers.invalidate()
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
         if let desktopView { OperationFeedback.dismiss(from: desktopView) }
@@ -1961,7 +2025,11 @@ extension DesktopTab {
             if proto == "rdp" {
                 entries.append(VMenuEntry(L("声音转发"),icon:"volume",checked:remoteSettings.audio,validate:valid) { [weak self] in self?.toggleRemoteAudio() })
                 entries.append(.separator)
-            } else { entries.append(VMenuEntry(L("剪贴板仅支持纯文本"),header:true)) }
+            } else {
+                entries.append(VMenuEntry(L("剪贴板仅支持纯文本"),header:true))
+                entries.append(VMenuEntry(L("远端桌面文件…"),icon:"folder",validate:valid) { [weak self] in self?.showDesktopFiles() })
+                entries.append(.separator)
+            }
             entries += remoteMenuEntries(.clipboard)
             entries += [.separator,VMenuEntry(L("键盘透传"),checked:passthrough,validate:valid) { [weak self] in self?.performRemoteCommand("pass") }]
             return entries

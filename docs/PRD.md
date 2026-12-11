@@ -966,7 +966,7 @@ macOS 自动化使用伪终端验证上述两档各 64KiB 双向原始字节、�
     - **远端 → 本地**：远端 Windows 选中文件 `Ctrl+C`，经原生 `MS-RDPECLIP`（`FileGroupDescriptorW` + `FileContents`）按需流式回传，本地 Finder / Linux 文件管理器直接 `⌘V / Ctrl+V` 粘贴。
   - **L2（启用轻量 Harbor Helper，进阶真·双向拖拽）**：通过 Helper 注入远端 OLE Drag-and-Drop 钩子，支持从 Windows 窗口直接将文件拖出 RDP 边界落到 macOS / Linux 桌面，以及拖入时精准落盘至鼠标下方的 Windows 目标文件夹。
 - **VNC 远程桌面双向文件传输（明确协议边界，借道 SSH / SFTP）**：
-  - 标准 RFB/VNC 协议原生不支持文件传输；当 VNC 主机关联了 SSH 穿透通道（FR-07）时，Harbor 自动复用其 SFTP 引擎：
+  - 标准 RFB/VNC 协议原生不支持文件传输；当 VNC 主机关联了 SSH 穿透通道（FR-07）时，Harbor 自动复用桌面主机自身的 SFTP 引擎（SSH主机可自带ProxyJump链；不得把文件误投至另一台仅提供网络中转的跳板机）：
     - **本地 → 远端**：拖本地文件至 VNC 画面，自动经关联 SSH 隧道上传至远端 `~/Desktop`（默认落盘目录可配），复用统一进度胶囊；
     - **远端 → 本地**：在 VNC 顶栏「转发 ▾」提供一键滑出**轻量远端桌面文件抽屉（SFTP 直达 `~/Desktop`）**，支持直接拖拽或一键拉回本机；
     - **未关联 SSH 的纯直连 VNC**：拖入文件时清晰提示「VNC 协议不支持原生文件传输，为此主机绑定 SSH 通道即可开启拖拽传文件」并提供快捷编辑主机入口。

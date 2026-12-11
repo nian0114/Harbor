@@ -22,6 +22,7 @@ final class SessionUploadJob:ConnDelegate {
     let conflict:hb_sftp_conflict
     private let claims = SftpResumeRegistry.shared.claims
     private var realpathRequest:UInt32 = 0
+    private var resolvingHome = false
     private var timer:Timer?
     private(set) var state = State.connecting
     private(set) var items:[Item]
@@ -86,7 +87,8 @@ final class SessionUploadJob:ConnDelegate {
     }
     func connConnected(_ c:ConnCtl) {
         guard c.verifiedEndpointIdentity == target.endpoint,let session = c.sess else { fail(L("原连接已变化，未上传文件")); return }
-        realpathRequest = hb_sftp_realpath(session.sess,directory)
+        resolvingHome = directory == "~" || directory.hasPrefix("~/")
+        realpathRequest = hb_sftp_realpath(session.sess,resolvingHome ? "." : directory)
         if realpathRequest == 0 { fail(L("传输目标连接未成功，未创建传输任务")) }
     }
     private func receive(_ result:hb_sftp_result,session:Session) {
@@ -95,6 +97,13 @@ final class SessionUploadJob:ConnDelegate {
             realpathRequest = 0
             guard !stopping,result.status == HB_SFTP_OK,let path = result.path,
                   String(cString:path).hasPrefix("/") else { fail(result.message.str.isEmpty ? L("传输目标连接未成功，未创建传输任务") : result.message.str); return }
+            if resolvingHome {
+                resolvingHome = false
+                guard let resolved = SftpKit.remotePath(directory,home:String(cString:path)) else { fail(L("无法解析远端文件目录")); return }
+                realpathRequest = hb_sftp_realpath(session.sess,resolved)
+                if realpathRequest == 0 { fail(L("无法解析远端文件目录")) }
+                return
+            }
             let directory = String(cString:path); resolvedDirectory = directory; state = .uploading; timer?.invalidate(); timer = nil
             for index in items.indices {
                 let path = SftpKit.pathJoin(directory,items[index].url.lastPathComponent),owner = UUID()
