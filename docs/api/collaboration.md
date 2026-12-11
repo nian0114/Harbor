@@ -423,7 +423,24 @@ Dragging previews without graph mutation; dropping on a work commits one atomic
 `reconnect`/`reconnectRework` edit and Undo reverses it once. Invalid DAG cycles,
 self/duplicate pass edges and overwriting another source's rework route reject
 the whole edit. Rework self-targets remain valid. Esc/empty drops cancel; history
-and graph changes clear handles for removed links. Fuller obstacle routing
-remains subsequent canvas work. Availability
+and graph changes clear handles for removed links.
+
+Pass/rework polylines use a deterministic orthogonal A* router over world-space
+work boundaries, with Manhattan distance and a bend penalty. Ordinary cards and
+the full discussion surface (ring plus rule card) are obstacles. Endpoint stubs
+exit their own surfaces; routing first uses 12-point clearance, then four and
+zero for narrow gaps. Rework retains destination lanes below the current works
+and a common destination inlet. Redundant collinear vertices are removed while
+preserving reversals and exact endpoint anchors. Non-overlapping routable work
+surfaces are avoided; when overlapping works cover an endpoint, a selectable
+fallback relationship is retained rather than silently removing the edge.
+
+Geometry is cached until the graph or drag exclusion changes; zoom, pan, hover,
+and dash animation reuse it. Drawing, hit testing, reconnect handles, fit and
+insertion use the same paths. During a work drag, that work is excluded as an
+obstacle on unrelated edges so an insertion candidate cannot keep moving away
+from the pointer. The preview does not persist positions; release commits once
+and cancellation/Undo restores the previous graph and route. Full shared-trunk
+rendering, junction/crossing annotations remain subsequent canvas work. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.
