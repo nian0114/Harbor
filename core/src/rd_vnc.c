@@ -459,6 +459,7 @@ void hb__rd_vnc_run(hb_rd *rd)
             case RD_IN_FILE_RECEIVE: free(in[k].text); break;
             case RD_IN_FILE_RECEIVE_CANCEL:
             case RD_IN_RECEIVE_POLICY: break;
+            case RD_IN_RAIL_EXEC: free(in[k].text); break; /* public API rejects VNC */
             case RD_IN_QUALITY:
                 vnc_apply_quality(rd, cl);
                 SetFormatAndEncodings(cl);

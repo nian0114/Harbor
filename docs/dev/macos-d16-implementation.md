@@ -11,7 +11,7 @@
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
-| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、owner弹窗关系、基础应用图标/缓存与窗口列表、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
+| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、owner弹窗关系、基础应用图标/缓存与窗口列表、同连接显式追加应用、白名单复制引导和就绪失败L3降级已接入；现代surface、完整窗口行为、Dock及L1/L2/L3继续实施/联验 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP普通文件生产双向通道/原生胶囊及Mac按需文件URL/选目录接收已接入；默认Desktop、目录和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
 
@@ -498,3 +498,13 @@ Core接入WindowIcon/WindowCachedIcon，支持FreeRDP的8-bit调色板、RGB555�
 WINDOW_ICON复制独立像素，以window ID/代次/大小类别合并待消费事件，不越过删除/清空。macOS复制为不可变CGImage，大小图分别保留，窗口列表与miniwindow优先大图，不给远端彩色图标套主题色。标题更新保留图标，删除/ID复用/跨Session/清空/迟到事件不串图；旧菜单仍按准确代次拒绝失效焦点操作。普通无图/符号菜单布局和点击生命周期保持回归。
 
 2060条RAIL检查、TLS/RDP、display、paint、framebuffer共5组Core回归通过；92项原生窗口/拖动/关系/输入/像素/菜单组合回归通过；i18n2053条Swift/1090条C通过。日志rail-icons-core-verified.log、rail-icons-native.log、rail-icons-i18n.log。验证包含真实解码后的颜色/alpha/方向、缓存替换与独立事件内存、大小类合并和channel隔离，原生图像原色与清理。此阶段仍不包含1/4-bit、通知/覆盖图标、Dock代理包或多应用启动器，也不代替真实Windows高清图标/任务切换验收。
+
+## FR-07 同一连接显式追加应用
+
+新增hb_rd_rail_can_launch/hb_rd_rail_launch：首次启动回执后接受用户明确的program/arguments/directory请求，沿用4096/8192/4096字节与控制字符校验，三个字段独立复制。全连接只允许一个待确认请求；初始请求id=0，追加请求返回精确uint64本地ID并在APP_STARTED/EXEC_FAILED中携带。RAIL线路自身没有请求ID，因此串行发送，并要求追加回执的合法UTF-16程序名准确匹配原请求；缺失/不匹配的回执不冒认成功。仅追加Execute，不重发ClientInformation/工作区，不重连或关闭现有窗口。
+
+worker按当前可写/ready及策略代次复核；只读开关（即使消费前恢复）、ARC重建、channel替换和backend新实例撤销未发请求。已知发送前拒绝释放占用并反馈独立错误；服务端白名单/文件/锁定拒绝保留真实结果码。追加请求15秒超时或写入失败保留未知结果及占用，既有窗口继续工作，不自动重试；相符的迟到回执仍使用同一请求ID并释放占用。重复tick/ARC不重复启动，不复用旧请求派发。
+
+macOS融合面板及画面/视图菜单增加“打开应用…”；表单校验/队列拒绝保留草稿，取消不发送。RemoteAppLauncher绑定准确RdSession和连接代次，状态与初始启动分离；只读、未就绪、等待回执时禁用，关闭/退出/换连接撤销sheet和迟到回调。新增请求不改初始启动配置，不写主机默认/恢复列表，也不因单个应用拒绝/结果未知触发L3或关闭其它窗口。
+
+2264条RAIL检查及真实VNC/RDP、VNC更新、display、paint、framebuffer共7组Core回归通过；86项原生启动器/窗口/像素/关系/拖动/焦点/菜单/桌面兼容回归通过；i18n2064条Swift/1090条C通过。日志rail-multiple-launches-core-verified.log、rail-multiple-launches-native-final.log、rail-multiple-launches-i18n-final.log。覆盖逐字参数/目录、深拷贝、串行门禁、回执匹配、拒绝与迟到回执、未知结果不重放、只读/ARC撤销及真实AppKit表单保留/取消/失效。Core启动输出是受控peer回调，未在仍不可操作的Windows上执行应用；不把它计为Windows多应用/跨屏/120Hz验收。应用目录、收藏/发布应用枚举、Dock冷启动代理及现代GFX等继续待实现。

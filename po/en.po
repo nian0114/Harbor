@@ -10523,3 +10523,36 @@ msgstr "Remote desktop \u00b7 RAIL unavailable; using a full desktop"
 
 msgid "整桌 · RAIL 不可用"
 msgstr "Full desktop \u00b7 RAIL unavailable"
+
+msgid "打开远端应用"
+msgstr "Open a remote application"
+
+msgid "在当前连接中启动另一个应用，已打开的窗口保持运行。"
+msgstr "Start another application on this connection. Existing windows keep running."
+
+msgid "启动应用"
+msgstr "Start application"
+
+msgid "打开应用…"
+msgstr "Open application…"
+
+msgid "当前会话尚未就绪或正在等待启动回执，请稍后重试。"
+msgstr "This session is not ready or is waiting for a launch receipt. Try again later."
+
+msgid "正在等待新应用的启动回执…"
+msgstr "Waiting for the new application's launch receipt…"
+
+msgid "服务端已接受新应用启动；窗口由远端继续更新。"
+msgstr "The server accepted the new application launch. Window updates will arrive from the remote host."
+
+msgid "新应用启动结果未知；为避免重复启动，将等待回执。也可手动重新连接。"
+msgstr "The new application's launch result is unknown. Waiting for a receipt to avoid a duplicate launch. You can also reconnect manually."
+
+msgid "只读切换已撤销新应用启动请求。"
+msgstr "Switching to read-only revoked the new application launch request."
+
+msgid "新应用未能启动；已打开的窗口保持运行。"
+msgstr "The new application could not start. Existing windows keep running."
+
+msgid "新应用启动请求已撤销；已打开的窗口保持运行。"
+msgstr "The new application launch request was revoked. Existing windows keep running."

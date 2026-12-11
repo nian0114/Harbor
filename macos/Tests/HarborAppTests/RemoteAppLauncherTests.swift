@@ -1,0 +1,97 @@
+import AppKit
+import CHarbor
+import HarborKit
+import XCTest
+@testable import Harbor
+
+final class RemoteAppLauncherTests: XCTestCase {
+    private func pump() { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05)) }
+    private func window() -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect:NSRect(x:100,y:100,width:900,height:800),styleMask:.titled,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; return window
+    }
+    private func descendants(_ view: NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    private func field(_ launcher: RemoteAppLauncher,_ name: String) throws -> NSTextField {
+        let modal = try XCTUnwrap(launcher.modal)
+        return try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "remote-app-add-"+name } as? NSTextField)
+    }
+    private func submit(_ launcher: RemoteAppLauncher) throws {
+        let modal = try XCTUnwrap(launcher.modal)
+        let button = try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "remote-app-add-launch" } as? NSButton)
+        button.performClick(nil); pump()
+    }
+    private func receipt(_ launcher: RemoteAppLauncher,id: UInt64,stage: hb_rd_rail_stage = HB_RD_RAIL_APP_STARTED,key: String = "") {
+        var event = hb_rd_event(); event.type = HB_RD_EV_RAIL; event.id = id; event.code = Int32(stage.rawValue)
+        key.withCString { event.text = UnsafeMutablePointer(mutating:$0); launcher.receive(event) }
+    }
+    func testExplicitFormKeepsInvalidDraftAndQueuesExactlyOneLiteralLaunch() throws {
+        let window = window(); var requests: [RemoteAppLaunchRequest] = []
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ requests.append($0);return 41 })
+        defer { launcher.invalidate(); window.close() }
+        launcher.present(in:window); pump()
+        let program = try field(launcher,"program"), arguments = try field(launcher,"arguments"), directory = try field(launcher,"directory")
+        program.stringValue = "bad\n.exe"; arguments.stringValue = "--literal \"a b\""
+        try submit(launcher); XCTAssertNotNil(launcher.modal); XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(arguments.stringValue,"--literal \"a b\"")
+        program.stringValue = "C:\\Program Files\\App\\app.exe"; directory.stringValue = "C:\\App Data"
+        try submit(launcher)
+        XCTAssertNil(launcher.modal); XCTAssertEqual(launcher.pendingID,41); XCTAssertFalse(launcher.canLaunch)
+        XCTAssertEqual(requests,[RemoteAppLaunchRequest(program:program.stringValue,arguments:arguments.stringValue,directory:directory.stringValue)!])
+        launcher.present(in:window); pump(); XCTAssertNil(launcher.modal); XCTAssertEqual(requests.count,1)
+    }
+    func testAvailabilityChangeAndQueueRejectionPreserveDraftAndCancelNeverSubmits() throws {
+        let window = window(); var available = true, sent = 0
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ available },send:{ _ in sent += 1;return 0 })
+        defer { launcher.invalidate(); window.close() }
+        launcher.present(in:window); pump(); let program = try field(launcher,"program"); program.stringValue = "||editor"
+        available = false; try submit(launcher); XCTAssertEqual(sent,0); XCTAssertNotNil(launcher.modal)
+        available = true; try submit(launcher); XCTAssertEqual(sent,1); XCTAssertNotNil(launcher.modal)
+        XCTAssertEqual(program.stringValue,"||editor"); XCTAssertNil(launcher.pendingID)
+        launcher.modal?.dismiss(false); pump(); XCTAssertNil(launcher.modal); XCTAssertEqual(sent,1)
+        available = false; launcher.present(in:window); XCTAssertNil(launcher.modal)
+    }
+    func testUnknownResultsKeepReservationAndOnlyTheMatchingLateReceiptAllowsAnotherLaunch() throws {
+        for key in ["execute_response_timeout","execute_send_failed"] {
+            let window = window(); var sent: UInt64 = 0
+            let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ _ in sent += 1; return sent })
+            defer { launcher.invalidate(); window.close() }
+            launcher.present(in:window); pump(); try field(launcher,"program").stringValue = "editor.exe"; try submit(launcher)
+            receipt(launcher,id:0); receipt(launcher,id:999)
+            XCTAssertEqual(launcher.pendingID,1)
+            receipt(launcher,id:1,stage:HB_RD_RAIL_EXEC_FAILED,key:key)
+            XCTAssertEqual(launcher.pendingID,1); XCTAssertFalse(launcher.canLaunch)
+            XCTAssertEqual(launcher.status,L("新应用启动结果未知；为避免重复启动，将等待回执。也可手动重新连接。"))
+            launcher.present(in:window); XCTAssertNil(launcher.modal); XCTAssertEqual(sent,1)
+            receipt(launcher,id:1); XCTAssertNil(launcher.pendingID); XCTAssertTrue(launcher.canLaunch)
+            launcher.present(in:window); pump(); try field(launcher,"program").stringValue = "second.exe"; try submit(launcher)
+            receipt(launcher,id:1); XCTAssertEqual(launcher.pendingID,2)
+            receipt(launcher,id:2,stage:HB_RD_RAIL_EXEC_FAILED,key:"file_not_found")
+            XCTAssertNil(launcher.pendingID); XCTAssertTrue(launcher.canLaunch); XCTAssertEqual(sent,2)
+        }
+    }
+    func testWhitelistAndReadOnlyFailuresAreScopedToTheAdditionalRequest() throws {
+        let window = window(); var sent: UInt64 = 0, policies = 0
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ _ in sent += 1;return sent })
+        launcher.onPolicy = { policies += 1 }; defer { launcher.invalidate(); window.close() }
+        for key in ["not_in_allowlist","request_revoked","view_only"] {
+            launcher.present(in:window); pump(); try field(launcher,"program").stringValue = "editor.exe"; try submit(launcher)
+            receipt(launcher,id:sent,stage:HB_RD_RAIL_EXEC_FAILED,key:key)
+            XCTAssertNil(launcher.pendingID); XCTAssertTrue(launcher.canLaunch)
+            receipt(launcher,id:sent,stage:HB_RD_RAIL_EXEC_FAILED,key:key)
+        }
+        XCTAssertEqual(policies,1); XCTAssertEqual(launcher.status,L("只读切换已撤销新应用启动请求。"))
+    }
+    func testChangedConnectionAndInvalidatedSheetCannotStartAnApplication() throws {
+        let window = window(); var current = true, sent = 0
+        let launcher = RemoteAppLauncher(isCurrent:{ current },available:{ true },send:{ _ in sent += 1;return 1 })
+        defer { launcher.invalidate(); window.close() }
+        launcher.present(in:window); pump(); try field(launcher,"program").stringValue = "editor.exe"
+        current = false; try submit(launcher); XCTAssertEqual(sent,0); XCTAssertNotNil(launcher.modal)
+        let old = try XCTUnwrap(launcher.modal); launcher.invalidate(); pump()
+        XCTAssertNil(launcher.modal); current = true
+        XCTAssertFalse(old.permitsDismissal?(true) ?? true); XCTAssertEqual(sent,0)
+        launcher.present(in:window); XCTAssertNil(launcher.modal)
+        receipt(launcher,id:1); XCTAssertNil(launcher.status)
+    }
+}
