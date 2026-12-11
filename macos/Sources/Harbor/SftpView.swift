@@ -2291,6 +2291,11 @@ final class SftpView: NSView {
     private var nextFinishedSequence = 0
     private let transferClaims = SftpResumeRegistry.shared.claims
     private let resumeOwner = UUID()
+    private let openCacheOwner = UUID()
+    private var ownedOpenCacheDirectory:URL {
+        FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("harbor/open").appendingPathComponent(openCacheOwner.uuidString)
+    }
     private var resumeWaiting: [Int: UUID] = [:]
     private var resumeLoadAllowed=true
     private final class DestinationRequest {
@@ -2405,6 +2410,7 @@ final class SftpView: NSView {
         return min(8,max(1,value))
     }
     deinit {
+        try? FileManager.default.removeItem(at:ownedOpenCacheDirectory)
         SftpResumeRegistry.shared.release(owner:resumeOwner)
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
     }
@@ -2436,9 +2442,7 @@ final class SftpView: NSView {
 
     // ---------------- open 缓存 ----------------
     func openCacheDir() -> String {
-        let base = FileManager.default.urls(for: .cachesDirectory,
-                        in: .userDomainMask)[0]
-            .appendingPathComponent("harbor/open").path
+        let base = ownedOpenCacheDirectory.path
         try? FileManager.default.createDirectory(
             atPath: base, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
