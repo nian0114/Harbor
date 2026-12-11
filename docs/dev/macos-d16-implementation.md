@@ -254,3 +254,5 @@ Core增加最大64项的本地PTY前台进程组只读快照，返回真实可�
 原生协作入口与本地board选择唯一已识别CLI子进程身份，覆盖Node/Shell包装并另起Codex等独立二进制的情况；多个可识别CLI同时存在时不猜测。自定义程序仅准备实际前台组leader的通信且输入状态仍未验证。始终为Node且没有可识别子二进制的CLI、官方运行态适配与SSH身份观察仍待实施。
 
 13项原生及34项模型回归通过；真实PTY包装→命名CLI子进程→成员化→board能力身份与子实例一致、双CLI歧义拒绝、原有hello/生命周期/启动不回归。Core session组通过，新增Shell+两个实际子进程、前台组边界、容量不足不返回部分身份及结束后失效。命名fixture仅验证OS元数据管线，不冒充官方模型请求。日志：wrapper-process-native-final.log、wrapper-process-model.log、wrapper-process-core-final.log。
+
+FR-23配置弹窗生命周期修复：添加模型与校验失败回调改为弱引用modal，避免弹窗通过自身回调形成保留环。真实sheet新增候选→校验失败→取消→释放AppKit表面后的weak引用回归修前失败，修后通过；9项原生启动/配置回归通过，草稿仍在拒绝保存时保留，关闭时可释放。日志：profile-lifetime-before.log、profile-lifetime-after.log。

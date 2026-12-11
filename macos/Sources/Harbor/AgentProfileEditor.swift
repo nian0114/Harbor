@@ -24,14 +24,14 @@ final class AgentProfileEditor {
         modal.addBody(vWrappedLabel(L("模型候选由你维护，未经当前连接验证。留空不会限制自定义模型。"),font:.systemFont(ofSize:12),token:"text2"))
         editor.models.orientation = .vertical; editor.models.alignment = .leading; editor.models.spacing=8
         seed.models.forEach { editor.model($0) }; modal.addBody(editor.models)
-        let add=HBtn(L("添加模型候选"),style:.gray); add.onTap={ editor.model(.init(id:"",name:"")); modal.refitToContent() }; add.setAccessibilityIdentifier("agent-profile-add-model"); modal.addBody(add)
+        let add=HBtn(L("添加模型候选"),style:.gray); add.onTap={ [weak modal] in editor.model(.init(id:"",name:"")); modal?.refitToContent() }; add.setAccessibilityIdentifier("agent-profile-add-model"); modal.addBody(add)
         add.heightAnchor.constraint(equalToConstant:30).isActive=true
         let cooldown=NSTextField(string:seed.estimatedCooldownSeconds.map { String(Int($0)) } ?? ""); cooldown.setAccessibilityIdentifier("agent-profile-cooldown")
         modal.addBody(formLabeledGroup(L("估计冷却秒数（留空使用指数退避）"),input:formField(cooldown)))
         let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); modal.addBody(errorLabel)
         var result:AgentConnectionProfile?
         modal.addFootBtn(L("取消"),accept:false,id:"agent-profile-cancel"); modal.addFootBtn(L("保存"),style:.primary,accept:true,id:"agent-profile-save")
-        modal.permitsDismissal={ accepted in
+        modal.permitsDismissal={ [weak modal] accepted in
             guard accepted else { return true }
             do {
                 let seconds:Double?
@@ -46,7 +46,7 @@ final class AgentProfileEditor {
                     } else { library.profiles.append(profile) }
                 }
                 result=profile; return true
-            } catch { errorLabel.stringValue=L("无法保存连接配置，请检查字段或重新打开以读取最新版本。"); modal.refitToContent(); return false }
+            } catch { errorLabel.stringValue=L("无法保存连接配置，请检查字段或重新打开以读取最新版本。"); modal?.refitToContent(); return false }
         }
         modal.present(kind:"agent-profile",in:window) { accepted in environment.clear(); if accepted,let result { saved(result) } }
     }
