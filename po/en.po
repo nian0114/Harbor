@@ -10148,3 +10148,11 @@ msgstr "Invalid model list response format"
 #. macOS Agent API metadata connection test
 msgid "测试当前连接"
 msgstr "Test Current Connection"
+
+#. macOS shared return destination
+msgid "%@ · %d 条返工"
+msgstr "%@ · %d returns"
+
+#. macOS accessible return branch
+msgid "%@ 未通过退回 %@"
+msgstr "%@ returns to %@ on failure"
