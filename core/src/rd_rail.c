@@ -1,6 +1,7 @@
 #include "rd_rail.h"
 #include "cJSON.h"
 #include <freerdp/window.h>
+#include <freerdp/codec/color.h>
 #include <winpr/string.h>
 #include <winpr/sysinfo.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@ typedef struct {
     RECTANGLE_16 rects[RAIL_RECTS],visibility[RAIL_RECTS];
     char title[8193];
 } rail_window;
+typedef struct { uint8_t *pixels; uint32_t width,height; } rail_icon;
 struct hb_rd_rail {
     hb_rd *rd;rdpContext *context;RailClientContext *channel;
     pthread_mutex_t mutex;
@@ -34,7 +36,14 @@ struct hb_rd_rail {
     uint64_t move_sequence,move_generation,move_epoch,move_policy;
     UINT32 move_window;
     UINT16 move_type;
+    rail_icon icons[HB_RAIL_ICON_CACHES][HB_RAIL_ICON_ENTRIES];
 };
+static void rail_icons_clear(hb_rd_rail *r)
+{
+    for(size_t i=0;i<HB_RAIL_ICON_CACHES;i++)for(size_t j=0;j<HB_RAIL_ICON_ENTRIES;j++){
+        free(r->icons[i][j].pixels);r->icons[i][j]=(rail_icon){0};
+    }
+}
 static void rail_move_event(hb_rd_rail *r,bool start,int x,int y);
 uint32_t hb__rd_rail_client_flags(const hb_rd_opts *options)
 {return options&&options->remote_app&&options->remote_app_local_move?TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE:0;}
@@ -176,6 +185,66 @@ static BOOL rail_window_delete(rdpContext *context,const WINDOW_ORDER_INFO *info
     }
     pthread_mutex_unlock(&r->mutex);return TRUE;
 }
+static rail_icon *rail_icon_slot(hb_rd_rail *r,uint32_t cache,uint32_t entry)
+{
+    if(cache>=HB_RAIL_ICON_CACHES||entry>=HB_RAIL_ICON_ENTRIES||
+       cache>=freerdp_settings_get_uint32(r->context->settings,FreeRDP_RemoteAppNumIconCaches)||
+       entry>=freerdp_settings_get_uint32(r->context->settings,FreeRDP_RemoteAppNumIconCacheEntries))return NULL;
+    return &r->icons[cache][entry];
+}
+static void rail_icon_event(hb_rd_rail *r,const WINDOW_ORDER_INFO *info,const rail_icon *icon)
+{
+    if(!icon->pixels||(info->fieldFlags&WINDOW_ORDER_FIELD_ICON_OVERLAY))return;
+    const rail_window *window=NULL;for(size_t i=0;i<r->count;i++)if(r->windows[i].id==info->windowId){window=&r->windows[i];break;}
+    if(!window)return; /* Cache data may arrive before a corresponding window. */
+    size_t bytes=(size_t)icon->width*icon->height*4;uint8_t *copy=malloc(bytes);if(!copy)return;
+    memcpy(copy,icon->pixels,bytes);
+    hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_ICON,.id=window->id,.done=window->generation,
+        .x=(info->fieldFlags&WINDOW_ORDER_FIELD_ICON_BIG)?1:0,.w=(int)icon->width,.h=(int)icon->height,.px=copy};
+    hb__rd_push_owned(r->rd,&event);
+}
+static BOOL rail_window_icon(rdpContext *context,const WINDOW_ORDER_INFO *info,const WINDOW_ICON_ORDER *order)
+{
+    hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info||!order||!order->iconInfo)return FALSE;
+    pthread_mutex_lock(&r->mutex);rail_icon decoded={0};const ICON_INFO *icon=order->iconInfo;
+    if(r->failed||!r->channel)goto out;
+    rail_icon *slot=rail_icon_slot(r,icon->cacheId,icon->cacheEntry);
+    if(!slot&&icon->cacheId!=0xff)goto out;
+    /* Invalidate replaced data even when its replacement is unsupported. A
+     * later cache reference must never silently display the previous icon. */
+    if(slot){free(slot->pixels);*slot=(rail_icon){0};}
+    if(!icon->width||!icon->height||icon->width>256||icon->height>256||
+       !icon->bitsColor||icon->cbBitsColor>UINT16_MAX||icon->cbBitsMask>UINT16_MAX||
+       (icon->cbBitsMask&&!icon->bitsMask)||(icon->cbColorTable&&!icon->colorTable)||
+       icon->cbColorTable>1024||(icon->cbColorTable%4)||
+       (icon->bpp!=8&&icon->bpp!=16&&icon->bpp!=24&&icon->bpp!=32))goto out;
+    if(icon->cbBitsColor<(size_t)icon->width*icon->height*(icon->bpp/8))goto out;
+    const size_t mask_stride=((icon->width+31)/32)*4;
+    if(icon->bpp!=32&&icon->cbBitsMask&&icon->cbBitsMask<mask_stride*(icon->height-1)+(icon->width+7)/8)goto out;
+    size_t size=(size_t)icon->width*icon->height*4;decoded.pixels=calloc(1,size);if(!decoded.pixels)goto out;
+    decoded.width=icon->width;decoded.height=icon->height;
+    if(!freerdp_image_copy_from_icon_data(decoded.pixels,PIXEL_FORMAT_BGRA32,icon->width*4,0,0,
+        (UINT16)icon->width,(UINT16)icon->height,icon->bitsColor,(UINT16)icon->cbBitsColor,
+        icon->bitsMask,(UINT16)icon->cbBitsMask,icon->colorTable,(UINT16)icon->cbColorTable,icon->bpp))goto out;
+    /* Palette formats can be treated as alpha-bearing by FreeRDP, skipping
+     * their AND mask. Only 32-bit icons supply their own per-pixel alpha. */
+    if(icon->bpp!=32&&icon->cbBitsMask)for(uint32_t y=0;y<icon->height;y++)for(uint32_t x=0;x<icon->width;x++)
+        decoded.pixels[((size_t)y*icon->width+x)*4+3]=(icon->bitsMask[mask_stride*(icon->height-1-y)+x/8]&(0x80>>(x%8)))?0:255;
+    if(slot){*slot=decoded;decoded.pixels=NULL;rail_icon_event(r,info,slot);}
+    else rail_icon_event(r,info,&decoded); /* 0xff is the uncached sentinel. */
+out:
+    free(decoded.pixels);pthread_mutex_unlock(&r->mutex);return TRUE;
+}
+static BOOL rail_cached_icon(rdpContext *context,const WINDOW_ORDER_INFO *info,const WINDOW_CACHED_ICON_ORDER *order)
+{
+    hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info||!order)return FALSE;
+    pthread_mutex_lock(&r->mutex);
+    if(!r->failed&&r->channel){
+        rail_icon *slot=rail_icon_slot(r,order->cachedIcon.cacheId,order->cachedIcon.cacheEntry);
+        if(slot)rail_icon_event(r,info,slot);
+    }
+    pthread_mutex_unlock(&r->mutex);return TRUE;
+}
 static void rail_start(hb_rd_rail *r)
 {
     if(r->failed||r->exec_sent||!r->arc_ready||!r->channel)return;
@@ -311,6 +380,7 @@ hb_rd_rail *hb__rd_rail_new(hb_rd *rd,rdpContext *context)
     pthread_mutex_init(&r->mutex,&attributes);pthread_mutexattr_destroy(&attributes);
     rdpWindowUpdate *window=context->update->window;
     window->WindowCreate=rail_window_update;window->WindowUpdate=rail_window_update;window->WindowDelete=rail_window_delete;
+    window->WindowIcon=rail_window_icon;window->WindowCachedIcon=rail_cached_icon;
     window->MonitoredDesktop=rail_desktop;window->NonMonitoredDesktop=rail_unmonitored;return r;
 }
 void hb__rd_rail_bind(hb_rd_rail *r,RailClientContext *channel)
@@ -319,6 +389,7 @@ void hb__rd_rail_bind(hb_rd_rail *r,RailClientContext *channel)
     if(r->channel==channel&&(channel||r->count==0)){pthread_mutex_unlock(&r->mutex);return;}
     bool was_bound=r->channel!=NULL;
     if(r->channel&&r->channel->custom==r)r->channel->custom=NULL;
+    if(r->channel!=channel)rail_icons_clear(r);
     r->channel=channel;
     if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;channel->ServerMinMaxInfo=rail_minmax_info;channel->ServerLocalMoveSize=rail_local_move;rail_start(r);}
     else {r->count=0;r->active=0;r->z_count=0;r->move_epoch=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);if(was_bound&&!hb__rd_closing(r->rd))rail_unavailable(r,"channel_disconnected");}
@@ -330,6 +401,7 @@ void hb__rd_rail_connected(hb_rd_rail *r,uint64_t now)
     rdpWindowUpdate *window=r->context->update?r->context->update->window:NULL;
     if(!window){rail_unavailable(r,"window_callbacks_unavailable");pthread_mutex_unlock(&r->mutex);return;}
     window->WindowCreate=rail_window_update;window->WindowUpdate=rail_window_update;window->WindowDelete=rail_window_delete;
+    window->WindowIcon=rail_window_icon;window->WindowCachedIcon=rail_cached_icon;
     window->MonitoredDesktop=rail_desktop;window->NonMonitoredDesktop=rail_unmonitored;
     cJSON *json=cJSON_CreateObject();
     if(json){
@@ -410,4 +482,4 @@ out:
     pthread_mutex_unlock(&r->rd->in_mu);pthread_mutex_unlock(&r->mutex);
 }
 void hb__rd_rail_free(hb_rd_rail *r)
-{if(!r)return;hb__rd_rail_bind(r,NULL);pthread_mutex_destroy(&r->mutex);free(r);}
+{if(!r)return;hb__rd_rail_bind(r,NULL);rail_icons_clear(r);pthread_mutex_destroy(&r->mutex);free(r);}

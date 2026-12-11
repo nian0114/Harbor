@@ -2415,9 +2415,7 @@ extension DesktopTab {
     @objc private func exitRemoteAppAction() { exitRemoteApp() }
     @objc private func showRemoteAppWindows(_ sender: NSView) {
         guard let windows = remoteAppWindows else { return }
-        let items = windows.entries.sorted { $0.key < $1.key }.map { id, entry in
-            VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),enabled:windows.relations.visible.contains(id) || (entry.state.isEnabled && windows.relations.ownerAvailable.contains(id) && [2,6,7,11].contains(entry.state.show)),checked:windows.active == id) { [weak windows] in windows?.focus(id,generation:entry.generation) }
-        }
+        let items = windows.windowMenuEntries()
         VMenu.show(anchor:sender,entries:items.isEmpty ? [VMenuEntry(L("等待远端应用窗口…"),header:true)] : items,style:.remote)
     }
     private func receiveRemoteAppStatus(_ event: hb_rd_event) {

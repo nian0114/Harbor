@@ -245,11 +245,12 @@ final class VMenuItem: FocusVisibleButton {
         wantsLayer = true; layer?.cornerRadius = 7
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
-        let leading: CGFloat = entry?.icon != nil ? 36 : 12
+        let leading: CGFloat = entry?.icon != nil || entry?.image != nil ? 36 : 12
         let trailing = [entry?.shortcut, entry?.badge, entry?.checked == true ? "✓" : nil].compactMap { $0 }.joined(separator: "  ")
         extraWidth = leading-12 + (trailing.isEmpty ? 0 : ceil((trailing as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize:11)]).width)+20)
         if leading > 12 {
-            let icon = NSImageView(); icon.image = hbIcon(entry!.icon!, size:16, tint:Theme.dyn(style.themed ? "tab-menu-muted" : "text2"))
+            let icon = NSImageView()
+            icon.image = entry?.image ?? entry?.icon.flatMap { hbIcon($0,size:16,tint:Theme.dyn(style.themed ? "tab-menu-muted" : "text2")) }
             icon.translatesAutoresizingMaskIntoConstraints = false; addSubview(icon)
             NSLayoutConstraint.activate([icon.leadingAnchor.constraint(equalTo:leadingAnchor,constant:10),icon.centerYAnchor.constraint(equalTo:centerYAnchor),icon.widthAnchor.constraint(equalToConstant:16),icon.heightAnchor.constraint(equalToConstant:16)])
         }

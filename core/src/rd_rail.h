@@ -4,6 +4,8 @@
 #include <freerdp/freerdp.h>
 #include <freerdp/client/rail.h>
 typedef struct hb_rd_rail hb_rd_rail;
+#define HB_RAIL_ICON_CACHES 3
+#define HB_RAIL_ICON_ENTRIES 12
 uint32_t hb__rd_rail_client_flags(const hb_rd_opts *options);
 hb_rd_rail *hb__rd_rail_new(hb_rd *rd,rdpContext *context);
 void hb__rd_rail_bind(hb_rd_rail *rail,RailClientContext *channel);

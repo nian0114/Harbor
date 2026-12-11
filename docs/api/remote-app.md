@@ -1,8 +1,8 @@
 # RDP RemoteApp transport and window metadata
 
 This is the shared Core RAIL transport contract. macOS has native borderless
-legacy-GDI windows and an explicit launch form; launcher/Dock proxies, icon
-decoding, modern window surfaces and full L1/L2/L3 switching remain subsequent
+legacy-GDI windows, basic window icons and an explicit launch form; launcher/Dock
+proxies, modern window surfaces and full L1/L2/L3 switching remain subsequent
 implementation. Ordinary desktop
 connections do not request RemoteApp or load its static channel.
 
@@ -52,6 +52,7 @@ keys contain no raw server reply, launch arguments or authentication data.
 | `EXEC_FAILED` | `done` is RAIL result, `total` is raw Win32 status; key distinguishes `not_in_allowlist`, `file_not_found`, `session_locked`, `execution_failed` |
 | `WINDOW` | `id` is uint32 remote window ID, `done` is uint64 generation; x/y/w/h and full merged JSON metadata |
 | `WINDOW_DELETED` | `id` and `done` identify the deleted instance |
+| `WINDOW_ICON` | `id` window ID, `done` generation, `x` 0 for small / 1 for big, `w`/`h` dimensions, owned `px` top-first straight-alpha BGRA pixels |
 | `DESKTOP` | `id` active window; full merged JSON `{active, order}`. Active-only changes retain the previous Z order |
 | `CLEARED` | Discard all previous window instances (channel loss, ARC reset or end of monitored desktop) |
 | `UNAVAILABLE` | Stable reason, such as missing channel, missing ARC/result, channel loss, invalid order or read-only revocation |
@@ -99,8 +100,35 @@ Generations increase across ID reuse and Core backend attempts. Pending updates
 for the same live instance are coalesced as complete snapshots; deletion/clear
 and local-move boundaries retain lifecycle ordering. Native clients must use Session plus
 window ID/generation identity, not window title, array index or remote ID alone.
-Icons and taskbar/notification-icon orders
-are not yet exposed; unsupported feature flags are not advertised as working.
+Taskbar/notification-icon orders are not yet exposed; unsupported feature flags
+are not advertised as working.
+
+## Window icons
+
+`WindowIcon` accepts FreeRDP's 8-bit palette, RGB555, 24-bit and 32-bit formats.
+Decoded icons are bounded to 256×256; input color/mask lengths must fit the
+protocol's uint16 fields and cover the decoded dimensions. Palette size is
+bounded to 256 entries. Non-32-bit AND masks are applied explicitly, including
+palette icons where FreeRDP can otherwise skip them; 32-bit per-pixel alpha is
+preserved. Unsupported 1/4-bit formats and invalid/oversized data are ignored
+without disabling the desktop or publishing a partial image.
+
+The client requests three caches of twelve entries, also its local cache bound;
+references additionally obey any smaller negotiated limits. `cacheId=0xff`
+decodes without storing. Unknown-window data may populate the session cache but
+does not create a window. Cache replacement invalidates previous bytes even if
+the replacement cannot be decoded. Cached misses and out-of-range indices are
+ignored. Channel replacement/loss clears cached bytes; normal window deletion
+does not, so a later explicit cached reference can target a new live generation.
+Overlay data may populate its cache slot but is not presented as a main icon.
+
+Events copy their bytes independently of callback/cache storage. Pending icons
+coalesce separately by window ID, generation and size class, retaining deletion
+and clear boundaries. macOS copies the event data into an immutable CGImage,
+retains separate small/large variants and prefers the large image for its window
+list and miniwindow image. Menu images keep their original colors/alpha. Stale
+events cannot attach to a reused ID or another session. This does not yet create
+Dock proxy applications, app launch shortcuts or notification/overlay icons.
 
 ## Explicit window control
 

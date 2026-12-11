@@ -463,6 +463,101 @@ static void rail_options(void)
     opts.remote_app=NULL;opts.remote_app_arguments="orphaned";CHECK(hb_rd_new(&opts)==NULL);
     opts.remote_app_arguments=NULL;opts.remote_app_local_move=true;CHECK(hb_rd_new(&opts)==NULL);
 }
+static void rail_icons(void)
+{
+    rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);
+    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppNumIconCaches),HB_RAIL_ICON_CACHES);
+    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppNumIconCacheEntries),HB_RAIL_ICON_ENTRIES);
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,100,100,NULL,0));
+    hb_rd_event event;uint64_t generation=0;
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){generation=event.done;hb_rd_event_clear(&event);}
+    BYTE pixels[]={11,22,33,44,55,66,77,88,99,110,121,132,143,154,165,176};
+    const BYTE expected[]={99,110,121,132,143,154,165,176,11,22,33,44,55,66,77,88};
+    ICON_INFO icon={.width=2,.height=2,.bpp=32,.bitsColor=pixels,.cbBitsColor=sizeof pixels};
+    WINDOW_ICON_ORDER order={.iconInfo=&icon};WINDOW_ORDER_INFO info={.windowId=10,.fieldFlags=WINDOW_ORDER_ICON};
+    CHECK(f.window.WindowIcon(&f.context,&info,&order));memset(pixels,0,sizeof pixels);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){
+        CHECK_EQ_INT(event.id,10);CHECK_EQ_INT(event.done,generation);CHECK_EQ_INT(event.x,0);
+        CHECK_EQ_INT(event.w,2);CHECK_EQ_INT(event.h,2);CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);
+    }
+    WINDOW_CACHED_ICON_ORDER cached={0};info.fieldFlags=WINDOW_ORDER_CACHED_ICON|WINDOW_ORDER_FIELD_ICON_BIG;
+    CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));
+    /* Replacing cache data cannot mutate an event already in the UI queue. */
+    CHECK(f.window.WindowIcon(&f.context,&(WINDOW_ORDER_INFO){.windowId=99,.fieldFlags=WINDOW_ORDER_ICON},&order));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){
+        CHECK_EQ_INT(event.x,1);CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);
+    }
+    /* Both icon sizes coalesce independently, without crossing delete/reuse. */
+    info.fieldFlags=WINDOW_ORDER_CACHED_ICON;
+    for(int i=0;i<50;i++)CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));
+    info.fieldFlags|=WINDOW_ORDER_FIELD_ICON_BIG;CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));
+    CHECK(f.window.WindowDelete(&f.context,&info));
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,100,100,NULL,0));
+    info.fieldFlags=WINDOW_ORDER_CACHED_ICON;CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK_EQ_INT(event.done,generation);CHECK_EQ_INT(event.x,0);hb_rd_event_clear(&event);}
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK_EQ_INT(event.done,generation);CHECK_EQ_INT(event.x,1);hb_rd_event_clear(&event);}
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_DELETED,&event))hb_rd_event_clear(&event);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){CHECK(event.done>generation);generation=event.done;hb_rd_event_clear(&event);}
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK_EQ_INT(event.done,generation);hb_rd_event_clear(&event);}
+    CHECK(!hb_rd_next_event(&f.rd,&event));
+    /* Uncached and overlay icons must not overwrite a regular cache slot. */
+    icon.cacheId=0xff;pixels[0]=123;info.fieldFlags=WINDOW_ORDER_ICON;CHECK(f.window.WindowIcon(&f.context,&info,&order));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event))hb_rd_event_clear(&event);
+    CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK_EQ_INT(event.px[8],0);hb_rd_event_clear(&event);}
+    icon.cacheId=0;info.fieldFlags|=WINDOW_ORDER_FIELD_ICON_OVERLAY;CHECK(f.window.WindowIcon(&f.context,&info,&order));
+    CHECK(!hb_rd_next_event(&f.rd,&event));
+    /* Overlay data can be cached without becoming the main window icon. */
+    info.fieldFlags=WINDOW_ORDER_CACHED_ICON;CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK_EQ_INT(event.px[8],123);hb_rd_event_clear(&event);}
+    /* A different channel cannot reuse another channel's cached bytes. */
+    RailClientContext replacement=f.channel;hb__rd_rail_bind(f.backend.rail,&replacement);
+    CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));CHECK(!hb_rd_next_event(&f.rd,&event));
+    rail_fixture_free(&f);
+}
+static void rail_icon_decoding(void)
+{
+    rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,100,100,NULL,0));
+    hb_rd_event event;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    BYTE palette[]={0,0,255,0,255,0,0,0},indices[]={1,0,0,1},mask[]={0,0,0,0,0x80,0,0,0};
+    ICON_INFO icon={.width=2,.height=2,.bpp=8,.bitsColor=indices,.cbBitsColor=sizeof indices,
+        .colorTable=palette,.cbColorTable=sizeof palette,.bitsMask=mask,.cbBitsMask=sizeof mask};
+    WINDOW_ICON_ORDER order={.iconInfo=&icon};WINDOW_ORDER_INFO info={.windowId=10,.fieldFlags=WINDOW_ORDER_ICON};
+    CHECK(f.window.WindowIcon(&f.context,&info,&order));
+    const BYTE expected[]={0,0,255,0,255,0,0,255,255,0,0,255,0,0,255,255};
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);}
+    BYTE rgb15[]={0x1f,0,0,0x7c,0,0x7c,0x1f,0};icon.bpp=16;icon.bitsColor=rgb15;icon.cbBitsColor=sizeof rgb15;icon.colorTable=NULL;icon.cbColorTable=0;
+    CHECK(f.window.WindowIcon(&f.context,&info,&order));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);}
+    BYTE rgb24[]={0,0,255,255,0,0,255,0,0,0,0,255};icon.bpp=24;icon.bitsColor=rgb24;icon.cbBitsColor=sizeof rgb24;
+    CHECK(f.window.WindowIcon(&f.context,&info,&order));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);}
+    /* Bad lengths, missing data, formats and out-of-range caches are optional
+     * icon failures, never a partial icon or a fatal desktop error. */
+    const ICON_INFO invalid[]={
+        {.width=257,.height=1,.bpp=32,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24},
+        {.width=1,.height=0,.bpp=32,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24},
+        {.width=2,.height=2,.bpp=32,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24},
+        {.width=2,.height=2,.bpp=24,.bitsColor=rgb24,.cbBitsColor=65536},
+        {.width=2,.height=2,.bpp=24,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24,.cbBitsMask=8},
+        {.width=2,.height=2,.bpp=24,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24,.bitsMask=mask,.cbBitsMask=1},
+        {.width=2,.height=2,.bpp=8,.bitsColor=indices,.cbBitsColor=4,.cbColorTable=1024},
+        {.width=2,.height=2,.bpp=8,.bitsColor=indices,.cbBitsColor=4,.colorTable=palette,.cbColorTable=3},
+        {.width=2,.height=2,.bpp=4,.bitsColor=indices,.cbBitsColor=4},
+        {.width=2,.height=2,.bpp=24,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24,.cacheId=3},
+        {.width=2,.height=2,.bpp=24,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24,.cacheEntry=12},
+    };
+    WINDOW_CACHED_ICON_ORDER cached={0};
+    for(size_t i=0;i<sizeof invalid/sizeof invalid[0];i++){
+        ICON_INFO bad=invalid[i];order.iconInfo=&bad;CHECK(f.window.WindowIcon(&f.context,&info,&order));CHECK(!hb_rd_next_event(&f.rd,&event));
+    }
+    CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));CHECK(!hb_rd_next_event(&f.rd,&event));
+    cached.cachedIcon.cacheId=0xff;CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));CHECK(!hb_rd_next_event(&f.rd,&event));
+    CHECK(window_order(&f,10,WINDOW_ORDER_FIELD_WND_OFFSET,10,20,0,0,NULL,0));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    rail_fixture_free(&f);
+}
 static void rail_local_move_capability(void)
 {
     rail_fixture f;rail_fixture_init(&f);
@@ -479,6 +574,6 @@ static void rail_local_move_capability(void)
 }
 int main(void)
 {
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

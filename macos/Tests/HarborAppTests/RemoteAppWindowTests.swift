@@ -42,6 +42,68 @@ final class RemoteAppWindowTests: XCTestCase {
         json.merge(changes) { _,new in new }
         try send(windows,stage:HB_RD_RAIL_WINDOW,id:UInt64(id),generation:generation,json:json)
     }
+    private func icon(_ windows: RemoteAppWindows, id: UInt64 = 10, generation: UInt64 = 1, big: Bool = false, size: Int32 = 2, bytes: inout [UInt8]) {
+        var event = hb_rd_event(); event.type = HB_RD_EV_RAIL; event.code = Int32(HB_RD_RAIL_WINDOW_ICON.rawValue)
+        event.id = id; event.done = generation; event.x = big ? 1 : 0; event.w = size; event.h = size
+        bytes.withUnsafeMutableBufferPointer { event.px = $0.baseAddress; windows.receive(event) }
+    }
+    func testWindowIconsOwnStraightAlphaPixelsAndMenuUsesTheLargeIconWithoutTinting() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows)
+        var small: [UInt8] = [11,22,33,44,55,66,77,88,99,110,121,132,143,154,165,176]
+        let expected = small
+        icon(windows,bytes:&small); small[0] = 222
+        let entry = try XCTUnwrap(windows.entries[10]), first = try XCTUnwrap(entry.smallIcon)
+        XCTAssertEqual(Array(first.pixels.dataProvider!.data! as Data),expected)
+        XCTAssertEqual(first.pixels.alphaInfo,.first); XCTAssertEqual(first.pixels.width,2)
+        XCTAssertFalse(first.image.isTemplate); XCTAssertTrue(entry.window.miniwindowImage === first.image)
+        var large = [UInt8](repeating:255,count:64*64*4)
+        icon(windows,big:true,size:64,bytes:&large)
+        let preferred = try XCTUnwrap(windows.entries[10]?.icon)
+        XCTAssertEqual(preferred.pixels.width,64); XCTAssertEqual(preferred.image.size,NSSize(width:64,height:64))
+        let item = try XCTUnwrap(windows.windowMenuEntries().first)
+        XCTAssertTrue(item.image === preferred.image)
+        let row = VMenuItem(item.title,red:false,enabled:true,entry:item,style:.remote)
+        XCTAssertTrue(row.subviews.compactMap { $0 as? NSImageView }.first?.image === preferred.image)
+        let plain = VMenuItem("Plain",red:false,enabled:true)
+        XCTAssertTrue(plain.subviews.compactMap { $0 as? NSImageView }.isEmpty)
+        let symbol = VMenuItem("Symbol",red:false,enabled:true,entry:VMenuEntry("Symbol",icon:"monitor"))
+        XCTAssertNotNil(symbol.subviews.compactMap { $0 as? NSImageView }.first?.image)
+        icon(windows,bytes:&small)
+        XCTAssertTrue(windows.entries[10]?.icon?.image === preferred.image,"A later small icon must not replace its high-resolution counterpart")
+        try window(windows,changes:["title":"New title"])
+        XCTAssertTrue(windows.entries[10]?.icon?.image === preferred.image)
+    }
+    func testIconEventsCannotAttachToAnotherGenerationSessionOrDeletedWindow() throws {
+        let (session,windows) = try fixture(), (otherSession,other) = try fixture()
+        defer { windows.invalidate(); session.free_(); other.invalidate(); otherSession.free_() }
+        try window(windows); try window(other)
+        var bytes = [UInt8](repeating:255,count:16)
+        icon(windows,id:999,bytes:&bytes); icon(windows,generation:99,bytes:&bytes)
+        XCTAssertNil(windows.entries[10]?.icon)
+        icon(windows,bytes:&bytes); XCTAssertNotNil(windows.entries[10]?.icon); XCTAssertNil(other.entries[10]?.icon)
+        let oldMenu = try XCTUnwrap(windows.windowMenuEntries().first)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        icon(windows,bytes:&bytes); XCTAssertTrue(windows.entries.isEmpty)
+        try window(windows,generation:2)
+        var controls = 0; windows.onControl = { _,_,_ in controls += 1; return true }
+        oldMenu.fire?(); XCTAssertEqual(controls,0)
+        icon(windows,bytes:&bytes); XCTAssertNil(windows.entries[10]?.icon)
+        icon(windows,generation:2,bytes:&bytes); XCTAssertNotNil(windows.entries[10]?.icon)
+        try send(windows,stage:HB_RD_RAIL_CLEARED)
+        icon(windows,generation:2,bytes:&bytes); XCTAssertTrue(windows.entries.isEmpty)
+    }
+    func testMalformedIconsDoNotReplaceTheLastValidImage() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows); var bytes = [UInt8](repeating:255,count:16)
+        icon(windows,bytes:&bytes); let original = try XCTUnwrap(windows.entries[10]?.icon)
+        for size: Int32 in [0,-1,257,Int32.max] { icon(windows,size:size,bytes:&bytes) }
+        icon(windows,id:UInt64.max,bytes:&bytes)
+        var event = hb_rd_event(); event.type = HB_RD_EV_RAIL; event.code = Int32(HB_RD_RAIL_WINDOW_ICON.rawValue)
+        event.id = 10; event.done = 1; event.w = 2; event.h = 2
+        windows.receive(event)
+        XCTAssertTrue(windows.entries[10]?.icon?.image === original.image)
+    }
     func testWindowLifecycleRetainsNativeIdentityAndWaitsForDeleteReceipt() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         var controls: [RemoteAppWindows.Control] = []
