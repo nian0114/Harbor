@@ -278,3 +278,12 @@ board, with Vault credential references only. Restoring validates the original
 Tab/pane binding and requires the explicit Start member button; automatic Local
 activation and wake reconnect cannot start that Agent. Ordinary Local panes
 without this optional field preserve their existing behavior.
+
+`agent-library/agent-library.json` schema 1 holds device-local named connection
+profiles. A member's `launch.profileID` references a stable profile UUID; the
+profile owns tool/environment metadata, model display-name/ID candidates and
+optional cooldown estimate. Stored environments contain only Vault references
+for secrets. A missing or wrong-tool profile fails launch, and deletions do not
+cascade into inherited credentials. The library is bounded to 2 MiB with private
+atomic writes and serialized read-modify-write transactions; it is not part of
+Vault sync/export. See `docs/api/collaboration.md` for lifecycle guarantees.

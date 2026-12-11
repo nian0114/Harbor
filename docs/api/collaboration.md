@@ -273,9 +273,37 @@ the failed restore record. An Agent restore stays gated through selection,
 ordinary Local activation, View terminals and Cmd-Shift-T; only its explicit
 Start member button launches it. Existing layouts without this field still work.
 
+### Named connection profiles
+
+`agent-library/agent-library.json` schema 1 is a private device-local library,
+outside sync and exports. Profiles have stable UUIDs, a display name, tool,
+validated environment metadata, user-maintained model `{name,id}` candidates
+and an optional estimated cooldown duration. The 0700 directory/0600 file use a
+2 MiB limit, non-following reads, a transaction lock, re-read of current state,
+fsync and atomic replacement. Invalid, corrupt or unsafe files are preserved
+and rejected. Editing compares the original profile before replacing it, so
+another window's intervening change is not silently lost.
+
+Member details select an existing profile or keep current CLI configuration,
+edit a selected profile, save the combined profile/member environment under a
+new name, or explicitly delete a profile. Saving a new combined profile moves
+the member's overrides into it without resolving secrets or changing effective
+removal/disabled behavior. Other members may select the same UUID. Launch looks
+up the current profile and verifies its tool each time; missing/deleted/wrong-tool
+references fail instead of selecting another profile or inherited credentials.
+Editing/deleting a profile leaves running processes intact.
+
+Candidate labels and actual model IDs are distinct, editable and explicitly
+unverified by the connection. They do not restrict custom IDs or claim model
+discovery. Environment preview shows inherited/profile/member sources and
+explicit removals; Vault and potentially sensitive values stay masked, as do
+inherited values outside the small public terminal/path/model set. Preview never
+reads Vault secrets or makes a provider request. Active connection tests, live
+model discovery and actual 429 observations remain separate runtime work.
+
 The native editor and local durable CLI/socket exist, but are not yet a live
-collaboration runner. Safe PTY dispatch, remote board forwarding/startup, named
-connection profiles, complete runtime navigation and personal prompt
+collaboration runner. Safe PTY dispatch, remote board forwarding/startup, live
+connection/model tests, complete runtime navigation and personal prompt
 templates remain subsequent layers. Remaining canvas refinements include the
 full inline policy/leader controls and animated return routing. Availability
 must come from actual process/input observations; a rule-engine test cannot
