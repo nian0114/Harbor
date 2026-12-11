@@ -9334,3 +9334,57 @@ msgstr "The terminal is busy or its connection changed. Insert paths later."
 
 msgid "无法启动文件传输"
 msgstr "Could not start file transfer"
+
+msgid "远端桌面文件"
+msgstr "Remote desktop files"
+
+msgid "前往"
+msgstr "Go"
+
+msgid "保存默认"
+msgstr "Save default"
+
+msgid "下载选中项"
+msgstr "Download selected"
+
+msgid "下载目录…"
+msgstr "Download folder…"
+
+msgid "请输入绝对路径或 ~/ 开头的目录"
+msgstr "Enter an absolute directory or a path starting with ~/"
+
+msgid "默认文件目录已保存"
+msgstr "Default file directory saved"
+
+msgid "无法保存默认文件目录"
+msgstr "Could not save the default file directory"
+
+msgid "请先选择远端文件"
+msgstr "Select remote files first"
+
+msgid "下载目录尚未就绪"
+msgstr "Download directory is not ready"
+
+msgid "下载至：%@"
+msgstr "Download to: %@"
+
+msgid "VNC 文件传输"
+msgstr "VNC file transfer"
+
+msgid "VNC 协议不支持原生文件传输，为此主机绑定 SSH 通道即可开启拖拽传文件"
+msgstr "VNC does not support native file transfer. Bind an SSH connection to enable file drops."
+
+msgid "文件传输需要连接桌面主机自身的 SSH；请在该 SSH 主机内配置跳板链，避免文件被送到跳板机。"
+msgstr "File transfer needs SSH on the desktop host itself. Configure jump hosts on that SSH host so files are not sent to a gateway."
+
+msgid "请先建立此桌面的 SSH 通道，再传输远端文件。"
+msgstr "Connect this desktop through SSH before transferring remote files."
+
+msgid "远端桌面文件…"
+msgstr "Remote desktop files…"
+
+msgid "无法解析远端文件目录"
+msgstr "Could not resolve the remote file directory"
+
+msgid "原连接已变化，未读取远端文件"
+msgstr "The original connection changed. No remote files were read."

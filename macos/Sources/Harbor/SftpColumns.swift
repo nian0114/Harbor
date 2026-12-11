@@ -17,10 +17,11 @@ final class SftpPaneContainer: NSView {
 /// whole rounding remainder on either content instead of on their shared edge.
 final class SftpColumns: NSView {
     private let left: NSView, right: NSView
+    private let singleRemote:Bool
     private let divider = NSView()
 
-    init(left: NSView, right: NSView) {
-        self.left = left; self.right = right
+    init(left: NSView, right: NSView,singleRemote:Bool = false) {
+        self.left = left; self.right = right; self.singleRemote = singleRemote
         super.init(frame: .zero)
         for pane in [left, right] {
             pane.translatesAutoresizingMaskIntoConstraints = false
@@ -31,6 +32,11 @@ final class SftpColumns: NSView {
         divider.setAccessibilityIdentifier("sftp-divider")
         divider.wantsLayer = true; divider.layer?.hbBg = "line"
         addSubview(divider)
+        if singleRemote {
+            left.isHidden = true; divider.isHidden = true
+            NSLayoutConstraint.activate([right.leadingAnchor.constraint(equalTo:leadingAnchor),right.trailingAnchor.constraint(equalTo:trailingAnchor),right.topAnchor.constraint(equalTo:topAnchor),right.bottomAnchor.constraint(equalTo:bottomAnchor)])
+            return
+        }
         NSLayoutConstraint.activate([
             left.leadingAnchor.constraint(equalTo: leadingAnchor),
             left.topAnchor.constraint(equalTo: topAnchor),
@@ -53,6 +59,7 @@ final class SftpColumns: NSView {
     }
     override func layout() {
         super.layout()
+        if singleRemote { left.frame = .zero; right.frame = bounds; return }
         // Keep the solver's equal-content constraints, but retain the fractional
         // edge after AppKit's automatic frame alignment to backing pixels.
         let width = max(0, (bounds.width - 1) / 2)

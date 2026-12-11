@@ -414,6 +414,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     // browse
     private(set) var isLocal = false
     private(set) var hostId: String?
+    var expectedEndpointIdentity: String?
+    var preferredInitialPath: String?
     private(set) var hname = ""
     private var osKey = "generic"
     var fs: Fs?
@@ -625,12 +627,21 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
     func connConnected(_ c: ConnCtl) {
         guard ctl === c, sess != nil else { return }
+        if let expectedEndpointIdentity,c.verifiedEndpointIdentity != expectedEndpointIdentity {
+            connFailed(c,code:0,title:L("原连接已变化，未读取远端文件"),details:nil)
+            return
+        }
         fs = RemoteFs(sess: sess!)
         let generation = transferGeneration
         fs?.realpath(nil) { [weak self] r in
             guard let self, self.ctl === c, self.transferGeneration == generation else { return }
             if !r.ok { self.v.transferDestinationFailed(self) }
-            self.browseTo(self.restorationLocation?.path ?? (r.ok ? (r.path ?? "/") : "/"), nav: true)
+            if let preferred = self.preferredInitialPath {
+                guard r.ok,let home = r.path,let path = SftpKit.remotePath(preferred,home:home) else {
+                    self.connFailed(c,code:0,title:L("无法解析远端文件目录"),details:r.message); return
+                }
+                self.browseTo(path,nav:true)
+            } else { self.browseTo(self.restorationLocation?.path ?? (r.ok ? (r.path ?? "/") : "/"), nav:true) }
         }
     }
     func connFailed(_ c: ConnCtl, code: Int, title: String,
@@ -713,8 +724,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 guard let self, let local, self.fs === local, self.transferGeneration == generation else { return }
                 if !r.ok { self.v.transferDestinationFailed(self) }
                 self.appendLog(r.ok ? "SFTP ready · " + (r.path ?? NSHomeDirectory()) : L("连接失败"), err: !r.ok)
-                self.browseTo(self.restorationLocation?.path ?? (r.ok ? (r.path ?? NSHomeDirectory()) : "/"),
-                              nav: true)
+                self.browseTo(self.preferredInitialPath ?? self.restorationLocation?.path ?? (r.ok ? (r.path ?? NSHomeDirectory()) : "/"),nav:true)
             }
             return
         }
@@ -2327,7 +2337,7 @@ final class SftpView: NSView {
     private var xwrapZeroH: NSLayoutConstraint!
     private var toastBox: NSView!
 
-    init(frame: NSRect = .zero, notifications: NotifyCenter? = nil) {
+    init(frame: NSRect = .zero, notifications: NotifyCenter? = nil,singleRemote:Bool = false,transient:Bool = false) {
         self.notifications = notifications
         super.init(frame: frame)
         conc = Self.configuredConcurrency()
@@ -2339,7 +2349,7 @@ final class SftpView: NSView {
         layer?.hbBg = "page"
 
         for k in 0..<2 { panes.append(SftpPane(v: self, side: k)) }
-        let cols = SftpColumns(left: panes[0].container, right: panes[1].container)
+        let cols = SftpColumns(left: panes[0].container, right: panes[1].container,singleRemote:singleRemote)
         cols.translatesAutoresizingMaskIntoConstraints = false
         addSubview(cols)
         // 队列 dock（常驻）
@@ -2382,10 +2392,11 @@ final class SftpView: NSView {
             xwrap.trailingAnchor.constraint(equalTo: trailingAnchor),
             xwrap.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        cleanOpenCache()
+        if !transient { cleanOpenCache() }
         xwrapZeroH = xwrap.heightAnchor.constraint(equalToConstant: 0)
         xwrapZeroH.isActive = true
         xheadSync()
+        if transient { resumeLoadAllowed = false; return }
         let owner=resumeOwner
         SftpResumeRegistry.shared.restore(owner:owner) { [weak self] records,ok in
             guard let self,self.resumeLoadAllowed else { SftpResumeRegistry.shared.release(owner:owner);return }

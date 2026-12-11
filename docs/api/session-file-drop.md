@@ -40,3 +40,32 @@ input retains the explicit button instead. Automatic paste neither changes focus
 nor enters Workspace broadcast. No path insertion submits a command. Returned
 paths pass through the same control-character rejection and Shell quoting helper
 as Local drops. File payloads do not enter session-state snapshots.
+
+## VNC through the desktop host's SSH
+
+Standard RFB has no native file transport. A VNC host with `tunnel=ssh` and
+`via=<SSH host ID>` can use that SSH host's SFTP engine when it is the desktop
+host itself: the VNC target is loopback as seen by SSH, or the configured SSH
+address equals the VNC address. A different gateway is not treated as the
+remote desktop filesystem; configure the desktop SSH host with its own jump
+chain instead. Unbound VNC exposes an explanation and direct host-edit action.
+
+The live SSH tunnel's verified endpoint chain binds both uploads and the file
+browser. `vnc_file_directory` is an optional host field, default `~/Desktop`.
+It accepts absolute paths or `~`/`~/…`, rejects controls and ambiguous relative
+paths, and is saved only after a successful Vault write. SFTP performs the tilde
+expansion by first resolving the account home, never through a Shell command.
+No directory is guessed from the Mac or silently replaced with the gateway home.
+
+Canvas drops in embedded, detached and fullscreen views share the same native
+atomic upload job and cancellable bottom progress surface. The Forwarding menu
+opens a native remote-files drawer backed by the existing SFTP table, file
+promises and transfer queue. Its single visible pane navigates the configured
+remote directory; a hidden Local destination starts at the Mac Downloads folder
+and can be explicitly changed with the native directory picker. Selected files
+can be downloaded with one button or dragged through the existing Finder file
+promise route. Escape/Close dismiss the drawer and restore canvas focus; closing
+or reconnecting the desktop disposes its associated transfers/connections.
+
+A transient drawer does not adopt another SFTP page's paused transfers or clear
+its open-file cache. Its endpoint gate runs before any REALPATH/list request.
