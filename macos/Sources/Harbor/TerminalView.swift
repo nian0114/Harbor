@@ -1621,7 +1621,8 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         guard !isPreview, offlineInput == nil, extVt == nil,
               let session, session.isLocal, session.alive,
               sender.draggingSourceOperationMask.contains(.copy) else { return nil }
-        return TerminalFileDrop.text(from: sender.draggingPasteboard)
+        return TerminalFileDrop.text(from: sender.draggingPasteboard,
+                                     filenamesOnly: NSEvent.modifierFlags.contains(.option))
     }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         fileDropText(sender) == nil ? [] : .copy
