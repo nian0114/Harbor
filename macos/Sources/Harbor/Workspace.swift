@@ -519,6 +519,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var splitOf: [ObjectIdentifier: (sv: NSSplitView,
                                              node: WsModel.Node)] = [:]
     private var applyingFractions = false
+    private var awaitingRestoredLayout = false
     private var dirtyMetadataLeaves = Set<UUID>()
     private let metadataVisibility: (() -> Bool)?
     private lazy var metadataRefresh = VisiblePageRefresh(isVisible: { [weak self] in
@@ -580,11 +581,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     init(seed: TermTab, presentShare: @escaping SharePresenter = { session,title,host,window in
         ShareDialog.present(sess:session,title:title,host:host,in:window)
-    }, metadataVisibility: (() -> Bool)? = nil) {
+    }, metadataVisibility: (() -> Bool)? = nil,restoredModel:WsModel? = nil,additionalSeeds:[TermTab] = [],restoreWorkspaceMode:Bool = false) {
         self.presentShare = presentShare
         self.metadataVisibility = metadataVisibility
-        model = WsModel(firstId: seed.wsLeafId)
-        isWorkspace = seed is WorkspacePickerTab
+        model = restoredModel ?? WsModel(firstId: seed.wsLeafId)
+        awaitingRestoredLayout = restoredModel != nil
+        isWorkspace = seed is WorkspacePickerTab || additionalSeeds.count > 0 || restoreWorkspaceMode
         super.init()
         buildChrome()
         view.onViewportChange = { [weak self] in self?.applyAssistViewport() }
@@ -594,12 +596,12 @@ final class Workspace: NSObject, NSSplitViewDelegate {
                 self.metadataRefresh.resume()
             } else { self.metadataRefresh.suspend() }
         }
-        seed.wsLeaf = self
-        pages[seed.wsLeafId] = seed
-        paneOrder.append(seed.wsLeafId)
-        wireLeaf(seed)
+        for leaf in [seed]+additionalSeeds {
+            leaf.wsLeaf = self; pages[leaf.wsLeafId] = leaf
+            paneOrder.append(leaf.wsLeafId); wireLeaf(leaf)
+        }
         rebuild()
-        focus(model.root, grab: false)
+        focus(model.focused, grab: false)
         themeObs = NotificationCenter.default.addObserver(
             forName: TerminalView.nTheme, object: nil,
             queue: .main) { [weak self] n in
@@ -866,7 +868,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     func layoutNow() {
         let wasApplying = applyingFractions
         applyingFractions = true
-        defer { applyingFractions = wasApplying }
+        defer { applyingFractions = wasApplying; awaitingRestoredLayout = false }
         view.layoutSubtreeIfNeeded()
         applyFractions()
         treeView?.layoutSubtreeIfNeeded()
@@ -1596,7 +1598,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     // 拖动 → frac 回写模型
     func splitViewDidResizeSubviews(_ notification: Notification) {
-        guard !applyingFractions, let sv = notification.object as? NSSplitView else { return }
+        guard !applyingFractions,!awaitingRestoredLayout, let sv = notification.object as? NSSplitView else { return }
         for (_, v) in splitOf where v.sv === sv {
             guard sv.arrangedSubviews.count == 2 else { continue }
             let dim = v.node.horizontal ? sv.bounds.width

@@ -523,12 +523,14 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     override var referencedHostIDs: Set<String> { [hostId] }
     override var sessionListState: SessionListState {
+        if restorationPending { return .ready }
         if connected { return .ready }
         if boTimer != nil { return .reconnecting }
         if onboarding?.phase == .failed { return .failed }
         return .connecting
     }
     override var sessionListDetail: String {
+        if restorationPending { return super.sessionListDetail }
         if connected { return useTunnel ? L("远程桌面 · 隧道已建立") : L("远程桌面 · 直连") }
         if sessionListState == .connecting && useTunnel { return L("建立 SSH 隧道…") }
         return sessionListState.label
@@ -1040,7 +1042,13 @@ final class DesktopTab: TermTab, ConnDelegate {
     private func stopBackoff() { boTimer?.invalidate(); boTimer = nil }
     private var reconnectButton: HBtn?
     override var stateDefaultAction: NSButton? {
-        discOv?.isHidden == false && desktopView?.isHidden == false ? reconnectButton : nil
+        super.stateDefaultAction ?? (discOv?.isHidden == false && desktopView?.isHidden == false ? reconnectButton : nil)
+    }
+    func layoutForRestoration() -> SessionLayout.Tab? {
+        guard !hostId.isEmpty else { return nil }
+        let mode:SessionLayout.DesktopMode = popoutWindow != nil ? .fullscreen : independentWindow ? .window : .embedded
+        return .init(id:id,kind:proto == "rdp" ? .rdp : .vnc,title:generatedTitleForSnapshot,customTitle:customTitle,hostID:hostId,
+            remote:.init(settings:remoteSettings,mode:mode,passthrough:passthrough))
     }
     private func showDisc(_ text: String) {
         discLbl.stringValue = text

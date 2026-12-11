@@ -252,6 +252,8 @@ final class Palette: NSView, NSTextFieldDelegate {
              L("本地终端 local terminal"), "local"),
             ("cols", L("工作区分屏…"), L("命令"),
              L("工作区分屏 workspace split panes"), "workspace"),
+            ("refresh", L("重新打开关闭的标签页"), L("命令"),
+             L("重新打开关闭的标签页")+" reopen closed tab restore", "reopen-tab"),
             ("clock", L("导出连接日志 CSV"), L("命令"),
              L("导出连接日志 CSV export logs csv"), "export-logs"),
             ("palette", L("外观与终端"), L("命令"),

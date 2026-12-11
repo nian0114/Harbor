@@ -451,6 +451,16 @@ final class TabStrip: NSView {
         })
         return result
     }
+    func backgroundContextEntries() -> [VMenuEntry] {
+        guard let owner = window as? MainWindow else { return [] }
+        return [VMenuEntry(L("重新打开关闭的标签页"),enabled:owner.closedSessionStack.count > 0,
+            icon:"refresh",shortcut:"⌘⇧T",validate:{ [weak owner] in (owner?.closedSessionStack.count ?? 0) > 0 }) { [weak owner] in owner?.reopenClosedTab() }]
+    }
+    override func rightMouseDown(with event:NSEvent) {
+        guard renamingID == nil else { return }
+        let entries = backgroundContextEntries()
+        if !entries.isEmpty { VMenu.show(anchor:self,entries:entries,style:.titlebar,point:convert(event.locationInWindow,from:nil)) }
+    }
     fileprivate func showContext(for tab: TermTab, cell: TabCell, event: NSEvent) {
         let entries = contextEntries(for:tab)
         guard !entries.isEmpty, renamingID == nil else { return }

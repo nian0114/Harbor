@@ -4,7 +4,7 @@ import Darwin
 /// Device-local layout metadata. Terminal text and credential material have no
 /// representation in this schema and must never be added to its payloads.
 public struct SessionLayout: Codable, Equatable {
-    public enum Kind: String, Codable { case local, ssh, workspace, rdp, vnc }
+    public enum Kind: String, Codable { case local, ssh, workspace, rdp, vnc, picker }
     public enum DesktopMode: String, Codable { case embedded, window, fullscreen }
     public struct Pane: Codable, Equatable {
         public var id: UUID
@@ -13,10 +13,11 @@ public struct SessionLayout: Codable, Equatable {
         public var quickTarget: String?
         public var cwd: String?
         public var title: String
+        public var customTitle: String?
         public init(id: UUID = UUID(), kind: Kind, hostID: String? = nil,
-                    quickTarget: String? = nil, cwd: String? = nil, title: String = "") {
+                    quickTarget: String? = nil, cwd: String? = nil, title: String = "", customTitle: String? = nil) {
             self.id = id; self.kind = kind; self.hostID = hostID
-            self.quickTarget = quickTarget; self.cwd = cwd; self.title = title
+            self.quickTarget = quickTarget; self.cwd = cwd; self.title = title; self.customTitle = customTitle
         }
     }
     public struct Split: Codable, Equatable {
@@ -91,10 +92,11 @@ public struct SessionLayout: Codable, Equatable {
             guard ids.count == panes.count,Set(ids).count == ids.count,Set(ids) == Set(panes.map(\.id)),
                   focusedPaneID.map({ ids.contains($0) }) ?? true else { throw SessionLayoutError.invalid }
             for pane in panes {
-                guard pane.kind == .local || pane.kind == .ssh,
+                guard pane.kind == .local || pane.kind == .ssh || pane.kind == .picker,
                       SessionLayout.validText(pane.title,limit:512),SessionLayout.validText(pane.cwd,limit:4096),
+                      SessionLayout.validText(pane.customTitle,limit:512),pane.customTitle.map({ $0.count <= 40 }) ?? true,
                       SessionLayout.validText(pane.hostID,limit:256),SessionLayout.validText(pane.quickTarget,limit:1024),
-                      pane.kind == .local || pane.hostID?.isEmpty == false || pane.quickTarget?.isEmpty == false else { throw SessionLayoutError.invalid }
+                      pane.kind != .ssh || pane.hostID?.isEmpty == false || pane.quickTarget?.isEmpty == false else { throw SessionLayoutError.invalid }
             }
         }
     }

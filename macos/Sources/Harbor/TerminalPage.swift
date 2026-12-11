@@ -20,6 +20,10 @@ class TermTab: NSObject {
     var iconName: String? { didSet { if oldValue != iconName { notifyMetadataChanged() } } }
     private var generatedTitle: String
     private(set) var customTitle: String?
+    var generatedTitleForSnapshot: String { generatedTitle }
+    func restoreTitle(generated: String,custom: String?) {
+        generatedTitle = generated; customTitle = custom; notifyMetadataChanged()
+    }
     var title: String {
         get { customTitle ?? generatedTitle }
         set {
@@ -51,7 +55,37 @@ class TermTab: NSObject {
         }
     }
     var term: TerminalView?
-    var stateDefaultAction: NSButton? { nil }
+    var stateDefaultAction: NSButton? { restoreButton }
+    private var restoreGate: NSView?
+    private var restoreButton: HBtn?
+    private(set) var restorationSource: SessionLayout.Pane?
+    var restorationPending: Bool { restoreGate != nil }
+    var initialWorkingDirectory: String?
+    func deferSessionStart(source: SessionLayout.Pane? = nil) {
+        restorationSource = source; initialWorkingDirectory = source?.cwd
+        let gate = NSView(); gate.wantsLayer = true; gate.layer?.hbBg = "content"
+        gate.setAccessibilityIdentifier("session-restore-gate")
+        let label = vWrappedLabel(L("已恢复 · 待连接"),font:.systemFont(ofSize:13),token:"text2")
+        label.alignment = .center
+        let button = HBtn(L("连接"),style:.primary)
+        button.setAccessibilityIdentifier("session-restore-connect")
+        button.onTap = { [weak self] in self?.activateRestoredSession() }
+        let stack = NSStackView(views:[label,button]); stack.orientation = .vertical; stack.spacing = 12; stack.alignment = .centerX
+        stack.translatesAutoresizingMaskIntoConstraints = false; gate.addSubview(stack)
+        gate.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(gate)
+        NSLayoutConstraint.activate([
+            gate.leadingAnchor.constraint(equalTo:view.leadingAnchor),gate.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            gate.topAnchor.constraint(equalTo:view.topAnchor),gate.bottomAnchor.constraint(equalTo:view.bottomAnchor),
+            stack.centerXAnchor.constraint(equalTo:gate.centerXAnchor),stack.centerYAnchor.constraint(equalTo:gate.centerYAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo:gate.widthAnchor,multiplier:0.92)])
+        restoreGate?.removeFromSuperview(); restoreGate = gate; restoreButton = button
+        statusDot = Theme.dotPend
+    }
+    @discardableResult func activateRestoredSession() -> Bool {
+        guard restorationPending,view.window != nil else { return false }
+        restoreGate?.removeFromSuperview(); restoreGate = nil; restoreButton = nil
+        startSession(); notifyMetadataChanged(); return true
+    }
     var onChange: (() -> Void)?
     private var metadataUpdateDepth = 0
     private var metadataChanged = false
@@ -171,6 +205,7 @@ class TermTab: NSObject {
     }
 
     var sessionListState: SessionListState {
+        if restorationPending { return .ready }
         if terminalExitCode != nil { return .ended }
         guard let session else { return .connecting }
         switch session.inputContext(pane: wsLeafId).state {
@@ -182,7 +217,7 @@ class TermTab: NSObject {
         case .unknown: return .ready
         }
     }
-    var sessionListDetail: String { sessionListState.label }
+    var sessionListDetail: String { restorationPending ? L("已恢复 · 待连接") : sessionListState.label }
     var sessionListIcon: String { "local" }
     var sessionListShared: Bool { shareOn }
 
@@ -357,7 +392,7 @@ class TermTab: NSObject {
             ?? 10000
         let grid = term.sessionGrid()
         let s = Session(rows: Int32(grid.rows), cols: Int32(grid.cols),
-                        scrollback: sb, reuse: reuse)
+                        scrollback: sb, reuse: reuse,directory:initialWorkingDirectory)
         s.onEvent = { [weak self, weak term] ev in
             guard let self else { return }
             switch ev.type {
@@ -448,6 +483,7 @@ class TermTab: NSObject {
 /// 工作区 tab：tabs[] 里的会话页包装（对齐 Linux tab→workspace 壳）。
 /// term/session/title/statusDot 同步自焦点叶；running 为任一叶存活。
 final class WsTab: TermTab {
+    override var stateDefaultAction: NSButton? { ws.focusedLeaf?.stateDefaultAction }
     override func didMove(to window:MainWindow) { ws.leavesList.forEach { $0.didMove(to:window) } }
     override var sessionListState: SessionListState {
         let states = ws.leavesList.map(\.sessionListState)
@@ -476,6 +512,13 @@ final class WsTab: TermTab {
         ws = Workspace(seed: leaf, metadataVisibility: metadataVisibility)
         super.init(title: leaf.title, view: ws.view)
         ws.tab = self
+        syncFromWorkspace()
+    }
+    init(restoring leaves:[TermTab],model:WsModel,title:String,workspaceMode:Bool = false) {
+        precondition(!leaves.isEmpty)
+        ws = Workspace(seed:leaves[0],restoredModel:model,additionalSeeds:Array(leaves.dropFirst()),restoreWorkspaceMode:workspaceMode)
+        super.init(title:title,view:ws.view); ws.tab = self
+        iconName = leaves.count > 1 ? "cols" : nil
         syncFromWorkspace()
     }
     /// Workspace 选择器：多目标一次性铺一行（对齐 hb_window_open_workspace）。

@@ -16,6 +16,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     let sftpTab = SFTPTab()
     let content = NSView()
     var tabs: [TermTab] = []
+    var sessionLayoutID = UUID()
+    let localClosedSessions = ClosedSessionStack()
     private var selectionRevision: UInt64 = 0
     var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1 } } }
     private var contentCard: NSView?
@@ -368,11 +370,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     static func shouldCloseEmptySessionWindow(tabs:[TermTab],openWindowCount:Int) -> Bool {
         openWindowCount >= 2 && !tabs.contains { $0.closable && !($0 is NewTab) }
     }
-    private func closeTabNow(_ i: Int,closingEmptyWindow:Bool = true) {
+    func closeTabNow(_ i: Int,closingEmptyWindow:Bool = true,remember:Bool = true) {
         guard tabs.indices.contains(i), tabs[i].closable else { return }
         let t = tabs[i]
         let closedKind:TabCloseFocus.Kind = t is NewTab ? .other : .session
         let selected = tabs.indices.contains(selTab) ? tabs[selTab].id : nil
+        if remember,t.sessionListState != .connecting,let saved = SessionRestoration.capture(t) {
+            try? closedSessionStack.push(.init(windowID:sessionLayoutID,index:i,tab:saved))
+        }
         t.kill()
         t.view.removeFromSuperview()
         tabs.remove(at: i)
@@ -397,7 +402,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     func closeSessions(forHost id: String) {
         for index in tabs.indices.reversed() where tabs[index].closable &&
             tabs[index].referencedHostIDs.contains(id) {
-            closeTabNow(index)
+            closeTabNow(index,remember:false)
         }
         sftpTab.sftp.disconnect(hostID: id)
     }
@@ -576,6 +581,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         guard tabs.indices.contains(selTab) else { return }
         let tab = tabs[selTab]
         if let tab = tab as? NewTab { makeFirstResponder(tab.page.search); return }
+        if let action = tab.stateDefaultAction { makeFirstResponder(action); return }
         if tabFocus[tab.id]?.restore(in: self, within: tab.view) == true { return }
         makeFirstResponder(tab.term)
     }
@@ -660,6 +666,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         switch id {
         case "local":      newLocalTab()
         case "workspace":  openWorkspacePicker()
+        case "reopen-tab": reopenClosedTab()
         case "broadcast":  wsBroadcast()
         case "focus":      wsFocusMode()
         case "export-logs": exportLogs()
