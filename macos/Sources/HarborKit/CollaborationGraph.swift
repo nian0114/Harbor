@@ -48,7 +48,7 @@ public struct CollaborationGraph: Codable, Equatable {
             self.id=id; self.name=name; self.kind=kind; self.position=position
         }
         public var designWidth:Double { kind == .discussion ? 320 : 280 }
-        public var designHeight:Double { kind == .discussion ? 350 : kind == .review ? 210 : 180 }
+        public var designHeight:Double { kind == .discussion ? 382 : kind == .review ? 210 : 180 }
     }
     public struct Edge: Codable, Equatable, Hashable {
         public var from:UUID,to:UUID

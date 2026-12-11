@@ -20,15 +20,42 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     private var movingPosition:Graph.Point?,moved = false
     private var hoverMember:UUID?,hoverLink:Link?,tracking:NSTrackingArea?,themeObserver:NSObjectProtocol?
     private var inline:NSTextField?,inlineTarget:(UUID,Inline)?
+    private var poolTarget:UUID?,motionTimer:Timer?,motionObserver:NSObjectProtocol?,occlusionObserver:NSObjectProtocol?
+    private var dashPhase:CGFloat=0
+    var presentMenu:((NSMenu,CGPoint)->Void)?
+    var returnMotionActive:Bool { motionTimer != nil }
     override var isFlipped:Bool { true }
     override var acceptsFirstResponder:Bool { true }
     init(editor:CollaborationEditor) {
         self.editor=editor; super.init(frame:.zero); wantsLayer=true
         setAccessibilityIdentifier("collaboration-canvas"); setAccessibilityRole(.group); setAccessibilityLabel(L("工作关系画布"))
+        registerForDraggedTypes([CollaborationMemberDrag.type])
         themeObserver = NotificationCenter.default.addObserver(forName:.init("hb.app.theme"),object:nil,queue:.main) { [weak self] _ in self?.needsDisplay=true }
+        motionObserver=NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main) { [weak self] _ in self?.updateReturnMotion() }
+        occlusionObserver=NotificationCenter.default.addObserver(forName:NSWindow.didChangeOcclusionStateNotification,object:nil,queue:.main) { [weak self] note in
+            guard let self,note.object as AnyObject? === self.window else { return }; self.updateReturnMotion()
+        }
     }
     required init?(coder:NSCoder) { nil }
-    deinit { if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) } }
+    deinit {
+        motionTimer?.invalidate()
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateReturnMotion() }
+    override func viewDidHide() { super.viewDidHide(); updateReturnMotion() }
+    override func viewDidUnhide() { super.viewDidUnhide(); updateReturnMotion() }
+    func updateReturnMotion() {
+        let active=window?.isVisible == true && window?.occlusionState.contains(.visible) == true && window?.isMiniaturized == false && !isHiddenOrHasHiddenAncestor && bounds.width>0 && bounds.height>0 && !ViewEntrance.reduceMotion && editor.graph.works.contains { $0.reworkTarget != nil }
+        if !active { motionTimer?.invalidate(); motionTimer=nil; if dashPhase != 0 { dashPhase=0; needsDisplay=true }; return }
+        guard motionTimer == nil else { return }
+        let timer=Timer(timeInterval:1/24.0,repeats:true) { [weak self] _ in
+            guard let self else { return }; self.updateReturnMotion(); guard self.motionTimer != nil else { return }
+            self.dashPhase = -CGFloat((ProcessInfo.processInfo.systemUptime*24).truncatingRemainder(dividingBy:10)); self.needsDisplay=true
+        }
+        timer.tolerance=0.004; motionTimer=timer; RunLoop.main.add(timer,forMode:.common)
+    }
     private var graph:Graph {
         var value = editor.graph
         if let id = dragWork,let position = movingPosition,let i = value.works.firstIndex(where:{ $0.id == id }) { value.works[i].position=position }
@@ -38,7 +65,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         .init(x:work.position.x,y:work.position.y,width:work.designWidth,height:work.designHeight)
     }
     private func body(_ work:Graph.Work) -> CGRect {
-        let r = Self.rect(work); return work.kind == .discussion ? .init(x:r.minX,y:r.minY+240,width:r.width,height:110) : r
+        let r = Self.rect(work); return work.kind == .discussion ? .init(x:r.minX,y:r.minY+240,width:r.width,height:142) : r
     }
     private func avatars(_ work:Graph.Work) -> [(Graph.Assignment,CGRect)] {
         let r = Self.rect(work)
@@ -115,6 +142,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         return ["amber","cPurple","blue","green","cPink"][(targets.firstIndex(of:target) ?? 0)%5]
     }
     override func draw(_ dirtyRect:NSRect) {
+        updateReturnMotion()
         Theme.color("content").setFill(); bounds.fill()
         Theme.color("line").withAlphaComponent(0.45).setFill()
         let spacing = max(8,22*viewport.zoom),ox = viewport.pan.x.truncatingRemainder(dividingBy:spacing),oy = viewport.pan.y.truncatingRemainder(dividingBy:spacing)
@@ -142,7 +170,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         Theme.color("content").setStroke(); path.lineWidth=6; path.stroke()
         let color = Theme.color(returnTone(link)).withAlphaComponent(active ? 1 : rework ? 0.35 : 0.6)
         color.setStroke(); path.lineWidth = active ? 2.5 : 1.5
-        if rework { let pattern:[CGFloat] = [5,5]; path.setLineDash(pattern,count:2,phase:0) }
+        if rework { let pattern:[CGFloat] = [5,5]; path.setLineDash(pattern,count:2,phase:dashPhase) }
         path.stroke()
         let end = points.last!,previous = points[points.count-2],angle = atan2(end.y-previous.y,end.x-previous.x)
         let arrow = NSBezierPath(); arrow.move(to:end)
@@ -150,7 +178,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         arrow.line(to:.init(x:end.x-cos(angle+0.45)*9,y:end.y-sin(angle+0.45)*9)); arrow.lineWidth=1.5; arrow.stroke()
         if case .rework(let from,let to) = link,let target = graph.work(to) {
             let index = graph.works.filter { $0.reworkTarget != nil }.firstIndex { $0.id == from } ?? 0
-            label("R\(index+1) → "+target.name,in:.init(x:points[1].x+7,y:points[1].y-18,width:210,height:17),size:11,color:"text2")
+            label("R\(index+1) → "+target.name,in:.init(x:points[1].x+7,y:points[1].y-18,width:210,height:17),size:11,color:returnTone(link))
             color.setFill(); CGRect(x:points[2].x-2,y:points[2].y-2,width:4,height:4).fill()
         }
     }
@@ -162,13 +190,17 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             label(String(format:L("%d 人讨论"),work.assignments.count),in:.init(x:bounds.minX+80,y:bounds.minY+98,width:160,height:28),size:16,color:"blue",bold:true,center:true)
         }
         let path = NSBezierPath(roundedRect:r,xRadius:12,yRadius:12)
-        Theme.color("card").setFill(); path.fill(); (selectedWork == work.id ? color : Theme.color("line")).setStroke(); path.lineWidth = selectedWork == work.id ? 2 : 1; path.stroke()
+        Theme.color("card").setFill(); path.fill(); (poolTarget == work.id ? Theme.color("green") : selectedWork == work.id ? color : Theme.color("line")).setStroke(); path.lineWidth = selectedWork == work.id || poolTarget == work.id ? 2 : 1; path.stroke()
         color.withAlphaComponent(0.8).setFill(); NSBezierPath(roundedRect:.init(x:r.minX+12,y:r.minY+14,width:4,height:18),xRadius:2,yRadius:2).fill()
         label(work.name,in:.init(x:r.minX+24,y:r.minY+14,width:r.width-40,height:22),size:14,bold:true)
         let goal = work.goal.isEmpty ? L("点击设置目标与交付物") : work.goal
         label(goal,in:.init(x:r.minX+14,y:r.minY+48,width:r.width-28,height:32),size:12,color:"text2")
-        let rule = work.kind == .discussion ? work.policy.localizedTitle+" · "+String(format:L("最多 %d 轮"),work.roundLimit) : String(format:L("同时 %d 人"),work.concurrency)
-        label(rule,in:.init(x:r.minX+14,y:r.minY+86,width:r.width-28,height:22),size:12,color:"text2")
+        if work.kind == .discussion {
+            label(work.policy.localizedTitle+" ⌄",in:policyRect(work),size:12,color:"text2")
+            label(String(format:L("最多 %d 轮"),work.roundLimit),in:roundRect(work),size:12,color:"text2")
+            let leader=graph.members.first { $0.id == work.leaderID }?.name ?? L("不指定")
+            label("Leader · "+leader+" ⌄",in:leaderRect(work),size:12,color:"text2")
+        } else { label(String(format:L("同时 %d 人"),work.concurrency),in:.init(x:r.minX+14,y:r.minY+86,width:r.width-28,height:22),size:12,color:"text2") }
         if graph.upstream(work.id).isEmpty,graph.edges.allSatisfy({ $0.from != work.id }) {
             label(L("未连接"),in:.init(x:r.maxX-80,y:r.maxY-22,width:66,height:17),size:10,color:"text3")
         }
@@ -191,6 +223,60 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         }
     }
     private func closeRect(_ rect:CGRect) -> CGRect { .init(x:rect.maxX-7,y:rect.minY-7,width:14,height:14) }
+    private func policyRect(_ work:Graph.Work) -> CGRect { let r=body(work);return .init(x:r.minX+14,y:r.minY+84,width:174,height:22) }
+    private func roundRect(_ work:Graph.Work) -> CGRect { let r=body(work);return .init(x:r.minX+194,y:r.minY+84,width:112,height:22) }
+    private func leaderRect(_ work:Graph.Work) -> CGRect { let r=body(work);return .init(x:r.minX+14,y:r.minY+112,width:r.width-28,height:22) }
+    private func ruleMenu(_ work:Graph.Work,leader:Bool,at point:CGPoint) {
+        let menu=NSMenu()
+        if leader {
+            let eligible=work.assignments.filter { $0.duty == .participant }.compactMap { a in graph.members.first { $0.id == a.memberID } }
+            for (id,name) in [(Optional<UUID>.none,L("不指定"))]+eligible.map({ (Optional($0.id),$0.name) }) {
+                let item=NSMenuItem(title:name,action:#selector(chooseLeader(_:)),keyEquivalent:""); item.target=self; item.state=work.leaderID == id ? .on : .off
+                item.representedObject=["work":work.id.uuidString,"member":id?.uuidString ?? ""]; menu.addItem(item)
+            }
+        } else {
+            for policy in Graph.Policy.allCases {
+                let item=NSMenuItem(title:policy.localizedTitle,action:#selector(choosePolicy(_:)),keyEquivalent:""); item.target=self; item.state=work.policy == policy ? .on : .off
+                item.representedObject=["work":work.id.uuidString,"policy":policy.rawValue]; menu.addItem(item)
+            }
+        }
+        if let presentMenu { presentMenu(menu,point) } else { menu.popUp(positioning:nil,at:point,in:self) }
+    }
+    @objc private func choosePolicy(_ item:NSMenuItem) {
+        guard let data=item.representedObject as? [String:String],let id=data["work"].flatMap(UUID.init(uuidString:)),let policy=data["policy"].flatMap(Graph.Policy.init(rawValue:)) else { return }
+        change { graph in if let i=graph.works.firstIndex(where:{ $0.id == id }) { graph.works[i].policy=policy } }
+    }
+    @objc private func chooseLeader(_ item:NSMenuItem) {
+        guard let data=item.representedObject as? [String:String],let id=data["work"].flatMap(UUID.init(uuidString:)) else { return }
+        let member=data["member"].flatMap(UUID.init(uuidString:))
+        change { graph in if let i=graph.works.firstIndex(where:{ $0.id == id }) { graph.works[i].leaderID=member } }
+    }
+    private func memberDrag(_ data:Data) -> CollaborationMemberDrag? {
+        guard data.count <= 1024,let value=try? JSONDecoder().decode(CollaborationMemberDrag.self,from:data),value.channel == graph.id,graph.members.contains(where:{ $0.id == value.member }) else { return nil };return value
+    }
+    @discardableResult func receiveMember(_ data:Data,at point:CGPoint) -> Bool {
+        guard let value=memberDrag(data),let target=graph.works.reversed().first(where:{ Self.rect($0).contains(viewport.world(point)) }) else { return false }
+        guard !target.assignments.contains(where:{ $0.memberID == value.member }) else { return true }
+        let role=target.assignments.first?.role ?? (target.kind == .review ? .testing : target.kind == .audit ? .audit : .discussion)
+        change { graph in
+            try graph.assign(value.member,to:target.id)
+            if let i=graph.works.firstIndex(where:{ $0.id == target.id }),let j=graph.works[i].assignments.firstIndex(where:{ $0.memberID == value.member }) { graph.works[i].assignments[j].role=role; graph.works[i].assignments[j].prompt=role.defaultPrompt }
+        }
+        return editor.graph.work(target.id)?.assignments.contains { $0.memberID == value.member } == true
+    }
+    override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingUpdated(_ sender:NSDraggingInfo) -> NSDragOperation {
+        guard let data=sender.draggingPasteboard.data(forType:CollaborationMemberDrag.type),memberDrag(data) != nil else { poolTarget=nil; needsDisplay=true;return [] }
+        let point=viewport.world(convert(sender.draggingLocation,from:nil))
+        poolTarget=graph.works.reversed().first { Self.rect($0).contains(point) }?.id; needsDisplay=true
+        return poolTarget == nil ? [] : .copy
+    }
+    override func draggingExited(_ sender:NSDraggingInfo?) { poolTarget=nil; needsDisplay=true }
+    override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        defer { poolTarget=nil; needsDisplay=true }
+        guard let data=sender.draggingPasteboard.data(forType:CollaborationMemberDrag.type) else { return false }
+        return receiveMember(data,at:convert(sender.draggingLocation,from:nil))
+    }
     private func distance(_ point:CGPoint,_ a:CGPoint,_ b:CGPoint) -> CGFloat {
         let dx=b.x-a.x,dy=b.y-a.y,length=dx*dx+dy*dy
         let t = length > 0 ? max(0,min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/length)) : 0
@@ -229,6 +315,12 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
                 if hoverMember == assignment.memberID,closeRect(rect).contains(point) { change { try $0.unassign(assignment.memberID,from:work.id) }; return }
                 if rect.contains(point) { dragKind=3; dragMember=assignment.memberID; dragSource=work.id; return }
             }
+            if work.kind == .discussion {
+                if policyRect(work).contains(point) { ruleMenu(work,leader:false,at:start); return }
+                if leaderRect(work).contains(point) { ruleMenu(work,leader:true,at:start); return }
+                if roundRect(work).contains(point) { beginInline(work,kind:.rounds); return }
+            }
+            else if CGRect(x:body(work).minX+14,y:body(work).minY+84,width:112,height:22).contains(point) { beginInline(work,kind:.concurrency); return }
             if Self.rect(work).contains(point) {
                 selectedWork=work.id; selectedLink=nil; needsDisplay=true
                 if event.clickCount == 2 { beginInline(work,kind:point.y < body(work).minY+42 ? .name : work.kind == .discussion ? .rounds : .concurrency); return }
@@ -301,6 +393,8 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     }
     private func beginInline(_ work:Graph.Work,kind:Inline) {
         inline?.removeFromSuperview(); let field=NSTextField(); field.delegate=self; field.font = .systemFont(ofSize:13)
+        field.isBezeled=false; field.isBordered=false; field.drawsBackground=true; field.backgroundColor=Theme.dyn("inputBg"); field.hbText="text"
+        field.wantsLayer=true; field.layer?.cornerRadius=4; field.layer?.borderWidth=1; field.layer?.hbBorder="line"
         let r=body(work),origin=viewport.screen(.init(x:r.minX+14,y:r.minY+(kind == .name ? 12 : 82)))
         field.frame = .init(x:origin.x,y:origin.y,width:kind == .name ? max(130,230*viewport.zoom) : 100,height:26)
         field.stringValue = kind == .name ? work.name : String(kind == .concurrency ? work.concurrency : kind == .rounds ? work.roundLimit : work.retryLimit)

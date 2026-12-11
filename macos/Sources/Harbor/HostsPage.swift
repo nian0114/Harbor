@@ -177,6 +177,9 @@ class HBtn: FocusVisibleButton {
         self.init(frame: .zero)
         self.style = style; self.sm = sm
         self.icon = icon; titleText = title
+        configureChrome()
+    }
+    func configureChrome() {
         bezelStyle = .shadowlessSquare
         isBordered = false
         focusRingType = .exterior

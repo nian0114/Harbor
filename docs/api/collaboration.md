@@ -216,7 +216,9 @@ to 0.22…1.8; blank dragging pans. Fit centers current content and accounts for
 floating controls; opening/closing the 320-point docked inspector refits it.
 Discussion uses an outer-ring layout with member/leader markers and ports away
 from seats. Rework routes use target colors, R labels, dashed lanes and arrows.
-Double-clicking a work name or its count edits it in place. Work settings expose
+Double-clicking a work name edits it in place. Count labels support a single
+click; discussion rule cards expose native policy and eligible-Leader menus,
+with a separate Leader row and undoable changes. Work settings expose
 type, goal, deliverables, acceptance, concurrency/round/retry limits, policy,
 leader, assignments/duties, rework target and per-member role prompts. Changing
 templates retains custom drafts for the open editor; the selected prompt persists.
@@ -231,6 +233,21 @@ inspector header stays reachable while its theme-colored thin scroller moves.
 No-op edit-end callbacks must not rebuild a field that AppKit is reselecting.
 An inline editor starts editing once through `selectText`; an additional focus
 request can prematurely finish and remove that editor before the user types.
+
+Pool chips are native dragging sources. Their bounded workspace/member UUID
+payload may assign only an existing member in the same workspace. Drop hit
+testing applies the current viewport transform; assignment, target role/default
+prompt and its single undo are atomic. A duplicate drop neither duplicates the
+identity nor adds history. It never starts a process or copies another member's
+private role draft. The horizontal pool fades its right overflow edge and scrolls
+new/selected members into view. Chips reuse the application's button styling.
+
+Rework dashes move toward the existing arrow, with target-colored R labels.
+The 24 Hz design-view timer runs only for a visible, unoccluded, non-minimized
+canvas with rework routes. Hidden/detached views, terminal mode and system Reduce
+Motion stop it and retain static route/arrow information. This is a direction
+preview, not a simulated task state. The discussion body's extra Leader row is
+included in shared arrangement/fit geometry; no saved coordinate schema changes.
 
 Existing Local/SSH tabs bind by stable Tab/pane IDs. Single-terminal members
 follow the complete Tab title, including custom names; panes in multi-terminal
@@ -327,7 +344,7 @@ future dispatch configuration; existing task tickets retain their snapshots.
 The native editor and local durable CLI/socket exist, but are not yet a live
 collaboration runner. Safe PTY dispatch, remote board forwarding/startup, live
 connection/model tests and complete runtime navigation remain subsequent layers.
-Remaining canvas refinements include the
-full inline policy/leader controls and animated return routing. Availability
+Remaining canvas refinements include endpoint reconnection and fuller obstacle
+routing. Availability
 must come from actual process/input observations; a rule-engine test cannot
 establish an official CLI's input-idle state or readiness to receive a prompt.
