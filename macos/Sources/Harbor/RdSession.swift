@@ -108,6 +108,11 @@ final class RdSession {
             return hb_rd_rail_window(rd,id,generation,HB_RD_RAIL_MOVE,Int32(rect.minX),Int32(rect.minY),Int32(rect.width),Int32(rect.height),false)
         }
     }
+    func finishRemoteMove(_ id: UInt32, generation: UInt64, interaction: UInt64, rect: CGRect, pointer: CGPoint) -> Bool {
+        guard let rd, RemoteAppLocalMove.bounded(rect), pointer.x.isFinite, pointer.y.isFinite else { return false }
+        return hb_rd_rail_move_finish(rd,id,generation,interaction,Int32(rect.minX),Int32(rect.minY),Int32(rect.width),Int32(rect.height),
+            Int32(min(65535,max(0,pointer.x.rounded()))),Int32(min(65535,max(0,pointer.y.rounded()))))
+    }
 
     /// 主线程摘除事件源——cancel 后不再有 drain 入队，之后
     /// free_() 可在后台安全做 hb_rd_free（对齐 GTK g_source_remove

@@ -129,6 +129,12 @@ static rd_rdp *bep(hb_rd *rd) { return rd->be; }
 static hb_rd *ctx_rd(const rdpContext *c) { return rdp_map_get(c); }
 hb_rd *hb__rd_rdp_context(const rdpContext *c) { return ctx_rd(c); }
 hb_rd_rail *hb__rd_rdp_rail_context(const rdpContext *c) { hb_rd *rd=ctx_rd(c);return rd&&bep(rd)?bep(rd)->rail:NULL; }
+bool hb__rd_rdp_rail_release(hb_rd *rd,int x,int y)
+{
+    rd_rdp *be=bep(rd);rdpContext *context=be?(rdpContext *)be->ctx:NULL;
+    if(!context||!context->input||!freerdp_input_send_mouse_event(context->input,PTR_FLAGS_BUTTON1,(UINT16)x,(UINT16)y))return false;
+    be->prev_buttons&=~1u;return true;
+}
 
 static BOOL apply_remote_application(rdpSettings *settings,const hb_rd_opts *options)
 {

@@ -78,7 +78,8 @@ typedef enum { HB_RD_RECEIVE_STARTED=1,HB_RD_RECEIVE_PROGRESS,HB_RD_RECEIVE_COMP
                HB_RD_RECEIVE_CANCELLED,HB_RD_RECEIVE_FAILED } hb_rd_receive_stage;
 typedef enum { HB_RD_RAIL_READY=1,HB_RD_RAIL_APP_STARTED,HB_RD_RAIL_EXEC_FAILED,
                HB_RD_RAIL_WINDOW,HB_RD_RAIL_WINDOW_DELETED,HB_RD_RAIL_DESKTOP,
-               HB_RD_RAIL_CLEARED,HB_RD_RAIL_UNAVAILABLE,HB_RD_RAIL_NEGOTIATED } hb_rd_rail_stage;
+               HB_RD_RAIL_CLEARED,HB_RD_RAIL_UNAVAILABLE,HB_RD_RAIL_NEGOTIATED,
+               HB_RD_RAIL_LOCAL_MOVE } hb_rd_rail_stage;
 typedef enum { HB_RD_RAIL_ACTIVATE,HB_RD_RAIL_MOVE,HB_RD_RAIL_CLOSE,
                HB_RD_RAIL_MINIMIZE,HB_RD_RAIL_MAXIMIZE,HB_RD_RAIL_RESTORE } hb_rd_rail_action;
 
@@ -146,6 +147,11 @@ void hb_rd_key(hb_rd *rd, uint32_t keysym, uint32_t x11_keycode, bool down);
  * MINIMIZE, MAXIMIZE and RESTORE; acceptance is not a peer state receipt. */
 bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_action action,
                       int x,int y,int width,int height,bool active);
+/* Completes one server LOCAL_MOVE interaction (event.total). Worker rechecks
+ * window generation, interaction and limits, then sends geometry and, for a
+ * pointer operation, its terminating left-button release. Never replays. */
+bool hb_rd_rail_move_finish(hb_rd *rd,uint32_t window,uint64_t generation,uint64_t interaction,
+                           int x,int y,int width,int height,int pointer_x,int pointer_y);
 void hb_rd_clipboard(hb_rd *rd, const char *utf8);
 /* RDP only: queue 1..64 explicit absolute regular-file paths for a streamed
  * file clipboard offer; 0 means rejected/not queued. No remote file is created

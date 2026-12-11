@@ -36,6 +36,7 @@ typedef struct {
     char *text; /* CLIPBOARD */
     uint64_t id;
     uint64_t related,epoch;
+    int pointer_x,pointer_y; /* RAIL interaction completion */
 } rd_in;
 
 typedef struct rd_ev_node {
@@ -93,6 +94,7 @@ struct hb_rd {
     atomic_uint_fast64_t file_offer_sequence;
     atomic_uint_fast64_t receive_epoch;
     atomic_uint_fast64_t rail_window_sequence;
+    atomic_uint_fast64_t rail_control_epoch;
     void *audio_queue; /* protected by in_mu; macOS AudioQueue */
 };
 

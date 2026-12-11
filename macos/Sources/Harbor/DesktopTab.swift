@@ -415,7 +415,7 @@ class RdCanvasView: ScopedToolTipView {
     }
     /// Release held input before enabling the session's read-only gate, while
     /// retaining keyboard focus on the canvas for a later editable transition.
-    func releasePressedInput() {
+    func releasePressedInput(releasePointer: Bool = true) {
         for (code,sym) in downSyms { emit(.key(keysym:sym,kc:RdKit.keyInfo(code)?.x11kc ?? 0,down:false)) }
         downSyms.removeAll()
         for (flag,code) in [(NSEvent.ModifierFlags.control,UInt16(0x3B)),(.shift,0x38),(.option,0x3A),(.command,0x37)] where modsDown.contains(flag) {
@@ -426,7 +426,7 @@ class RdCanvasView: ScopedToolTipView {
         DispatchQueue.main.async { [weak self] in self?.onPresentationChange?() }
         onModifiersChanged?([])
         btnMask = 0
-        emit(.releaseAll)
+        if releasePointer { emit(.releaseAll) }
     }
     override func resignFirstResponder() -> Bool {
         releasePressedInput()
@@ -875,6 +875,9 @@ final class DesktopTab: TermTab, ConnDelegate {
             windows.passthrough = passthrough
             windows.onControl = { [weak r] id,generation,control in r?.remoteWindow(id,generation:generation,control:control) ?? false }
             windows.onInput = { [weak self] input in self?.onCanvasInput(input) }
+            windows.onMoveFinish = { [weak r] id,generation,interaction,rect,pointer in
+                r?.finishRemoteMove(id,generation:generation,interaction:interaction,rect:rect,pointer:pointer) ?? false
+            }
             windows.onMove = { [weak self] in self?.maybeSendClipboard() }
             windows.onFilesHover = { [weak self] in self?.connected == true && self?.viewOnly == false && self?.remoteSettings.clipboard.sends == true }
             windows.onFilesDrop = { [weak self] in self?.dropDesktopFiles($0) ?? false }
@@ -1446,6 +1449,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     @objc private func roToggle(_ s: NSMenuItem) {
         let next = s.state != .on
         if next && !viewOnly {
+            remoteAppWindows?.cancelLocalMove()
             canvas.releasePressedInput()
             remoteAppWindows?.entries.values.forEach { $0.canvas.releasePressedInput() }
         }
