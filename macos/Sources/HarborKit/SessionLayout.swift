@@ -181,7 +181,7 @@ public final class SessionLayoutStore {
     public let file: URL
     public init(directory: URL) { file = directory.appendingPathComponent("session-state.json") }
     public func read() throws -> SessionLayout? {
-        let descriptor = open(file.path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW)
+        let descriptor = open(file.path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK)
         if descriptor < 0 { if errno == ENOENT { return nil }; throw SessionLayoutError.file(errno) }
         defer { close(descriptor) }
         var info = stat()
@@ -219,6 +219,35 @@ public final class SessionLayoutStore {
         let previous = try read()
         var current = previous ?? SessionLayout(); current.cleanExit = false
         try write(current); return previous
+    }
+    /// Preserve invalid metadata without disabling all future checkpoints.
+    /// Permission failures and unsafe filesystem objects still propagate.
+    public func beginRecoverableRun() throws -> (previous:SessionLayout?,rejectedFile:URL?) {
+        let previous:SessionLayout?
+        do { previous = try read() }
+        catch {
+            let invalid:Bool
+            switch error {
+            case SessionLayoutError.invalid,SessionLayoutError.unsupportedVersion,SessionLayoutError.tooLarge,is DecodingError:
+                invalid = true
+            default:
+                let cocoa = error as NSError
+                invalid = cocoa.domain == NSCocoaErrorDomain && cocoa.code == 3840
+            }
+            guard invalid else { throw error }
+            let descriptor = open(file.path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK)
+            guard descriptor >= 0 else { throw SessionLayoutError.file(errno) }
+            defer { close(descriptor) }
+            var info = stat()
+            guard fstat(descriptor,&info) == 0,info.st_mode & S_IFMT == S_IFREG else { throw SessionLayoutError.invalid }
+            guard fchmod(descriptor,0o600) == 0 else { throw SessionLayoutError.file(errno) }
+            let rejected = file.deletingLastPathComponent().appendingPathComponent("session-state-rejected-"+UUID().uuidString+".json")
+            guard rename(file.path,rejected.path) == 0 else { throw SessionLayoutError.file(errno) }
+            try write(SessionLayout())
+            return (nil,rejected)
+        }
+        var current = previous ?? SessionLayout(); current.cleanExit = false
+        try write(current); return (previous,nil)
     }
 }
 

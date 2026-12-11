@@ -23,7 +23,10 @@ final class SessionRecoveryCoordinator {
     init(app:App,directory:URL) { self.app = app; store = SessionLayoutStore(directory:directory) }
     deinit { observers.forEach(NotificationCenter.default.removeObserver); checkpoint?.cancel() }
     func start() throws {
-        let previous = try store.beginRun()
+        let launch = try store.beginRecoverableRun(),previous = launch.previous
+        if launch.rejectedFile != nil,let view = app?.mainWindows.first?.content {
+            terminalInputFeedback(L("上次会话布局无法读取，已保留原文件并重建恢复记录"),in:view)
+        }
         if let previous {
             pending = previous.pendingRecoveryWindows ?? []
             if !previous.cleanExit {
