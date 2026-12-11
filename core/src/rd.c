@@ -29,10 +29,19 @@ static char *xstrdup(const char *s)
 }
 
 /* ---------- options 深拷贝 ---------- */
+static bool remote_app_text(const char *text,size_t limit)
+{
+    if(!text)return true;
+    size_t size=strnlen(text,limit+1);if(size>limit)return false;
+    for(size_t i=0;i<size;i++)if((unsigned char)text[i]<32||(unsigned char)text[i]==127)return false;
+    return true;
+}
 
 bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
 {
     memset(&rd->o, 0, sizeof rd->o);
+    if(!remote_app_text(o->remote_app,4096)||!remote_app_text(o->remote_app_arguments,8192)||!remote_app_text(o->remote_app_directory,4096))return false;
+    if(o->remote_app ? (!*o->remote_app||o->proto!=HB_RD_RDP||o->view_only) : (o->remote_app_arguments||o->remote_app_directory))return false;
     rd->o.proto = o->proto;
     rd->o.port = o->port;
     rd->o.quality = o->quality;
@@ -53,6 +62,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     atomic_init(&rd->h264_hardware,false);
     atomic_init(&rd->file_offer_sequence,0);
     atomic_init(&rd->receive_epoch,0);
+    atomic_init(&rd->rail_window_sequence,0);
     rd->o.connect_timeout_s = o->connect_timeout_s > 0 ? o->connect_timeout_s : 15;
     rd->o.host = xstrdup(o->host);
     rd->o.user = xstrdup(o->user);
@@ -60,6 +70,8 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     rd->o.cert_fp = xstrdup(o->cert_fp);
     rd->o.tls_hostname = xstrdup(o->tls_hostname);
     rd->o.freerdp_config_dir = xstrdup(o->freerdp_config_dir);
+    rd->o.remote_app=xstrdup(o->remote_app);rd->o.remote_app_arguments=xstrdup(o->remote_app_arguments);rd->o.remote_app_directory=xstrdup(o->remote_app_directory);
+    if((o->remote_app&&!rd->o.remote_app)||(o->remote_app_arguments&&!rd->o.remote_app_arguments)||(o->remote_app_directory&&!rd->o.remote_app_directory))return false;
     if (o->password)
         rd->password = hb_secret_strdup(o->password);
     return true;
@@ -73,6 +85,7 @@ void hb__rd_opts_free(hb_rd *rd)
     free((char *)rd->o.cert_fp);
     free((char *)rd->o.tls_hostname);
     free((char *)rd->o.freerdp_config_dir);
+    free((char *)rd->o.remote_app);free((char *)rd->o.remote_app_arguments);free((char *)rd->o.remote_app_directory);
     hb__rd_wipe_password(rd);
 }
 
@@ -97,6 +110,15 @@ static void ev_notify(hb_rd *rd)
 /* 在 ev_mu 下调用：把 ev 挂队尾。ev 内 malloc 字段由队列接管。 */
 static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
 {
+    if(ev->type==HB_RD_EV_RAIL&&ev->code==HB_RD_RAIL_WINDOW){
+        rd_ev_node *latest=NULL;
+        for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
+            if(pending->ev.type!=HB_RD_EV_RAIL)continue;
+            if(pending->ev.code==HB_RD_RAIL_CLEARED||(pending->ev.code==HB_RD_RAIL_WINDOW_DELETED&&pending->ev.id==ev->id))latest=NULL;
+            else if(pending->ev.code==HB_RD_RAIL_WINDOW&&pending->ev.id==ev->id)latest=pending;
+        }
+        if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return;}
+    }
     if((ev->type==HB_RD_EV_FILE_CLIPBOARD&&ev->code==HB_RD_FILE_PROGRESS)||
        (ev->type==HB_RD_EV_FILE_RECEIVE&&ev->code==HB_RD_RECEIVE_PROGRESS)){
         for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
@@ -326,7 +348,7 @@ static bool in_enqueue(hb_rd *rd, const rd_in *in)
     /* Recheck under the setter's lock: an input caller may have passed its
      * fast gate immediately before another thread enabled read-only mode. */
     if (atomic_load(&rd->view_only) &&
-        (in->t == RD_IN_POINTER || in->t == RD_IN_KEY || in->t == RD_IN_CLIPBOARD || in->t == RD_IN_FILES)) {
+        (in->t == RD_IN_POINTER || in->t == RD_IN_KEY || in->t == RD_IN_CLIPBOARD || in->t == RD_IN_FILES || in->t == RD_IN_RAIL)) {
         free(in->text);
         pthread_mutex_unlock(&rd->in_mu);
         return false;
@@ -376,6 +398,16 @@ void hb__rd_wake(hb_rd *rd)
     uint8_t b = 'c';
     ssize_t r = write(rd->cmd_w, &b, 1);
     (void)r;
+}
+bool hb_rd_rail_window(hb_rd *rd,uint32_t window,uint64_t generation,hb_rd_rail_action action,
+                      int x,int y,int width,int height,bool active)
+{
+    if(!rd||rd->o.proto!=HB_RD_RDP||!rd->o.remote_app||!window||!generation||hb__rd_closing(rd)||
+       action<HB_RD_RAIL_ACTIVATE||action>HB_RD_RAIL_CLOSE)return false;
+    if(action==HB_RD_RAIL_MOVE&&(width<1||height<1||x<INT16_MIN||x>INT16_MAX||y<INT16_MIN||y>INT16_MAX||
+       (int64_t)x+width>INT16_MAX||(int64_t)y+height>INT16_MAX))return false;
+    rd_in input={.t=RD_IN_RAIL,.id=window,.related=generation,.keysym=(uint32_t)action,.x=x,.y=y,.w=width,.h=height,.down=active};
+    return in_enqueue(rd,&input);
 }
 
 int hb__rd_in_wait_fd(hb_rd *rd)
@@ -671,8 +703,9 @@ hb_rd *hb_rd_new(const hb_rd_opts *o)
     if (!rd)
         return NULL;
     hb_core_init();
-    if (!hb__rd_opts_copy(rd, o))
-        goto fail;
+    if (!hb__rd_opts_copy(rd, o)) {
+        hb__rd_opts_free(rd);free(rd);return NULL;
+    }
     if (o->password)
         rd->o.password = rd->password; /* 公开副本指向 sodium 内存 */
 

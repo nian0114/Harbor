@@ -11,7 +11,7 @@
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
-| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；RAIL继续实施 |
+| 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL通道/启动回执/窗口元数据/代次控制已接入，原生融合窗口与L1/L2/L3继续实施 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP普通文件生产双向通道/原生胶囊及Mac按需文件URL/选目录接收已接入；默认Desktop、目录和Helper继续实施；Windows↔Finder实际粘贴因服务端黑屏阻塞 |
 
@@ -390,3 +390,14 @@ FR-23旧协助意见失效修复：检查成员提交新结果时清空旧按需
 
 
 Core测试夹具符号修复：test_sftp_channels/test_sftp_resume直接包含生产sftp.c，但漏掉后来新增hb_sftp_read的私有符号映射，导致全目标链接与正式archive重复定义。补齐两组夹具的同名映射，保持实际SFTP实现与公开API不变；两组测试重新编译、链接和执行通过。日志：sftp-fixture-symbols.log。
+
+
+## FR-07 Core RAIL 连接、窗口生命周期与代次控制
+
+显式remote_app/program、arguments、directory参数深拷贝，普通桌面不加载RAIL；拒绝VNC、初始只读、控制字符、超限或无program的附带参数。初始化校验失败直接释放已复制选项，不走尚未初始化的worker/FD销毁。macOS加载已有静态rail插件并保留FreeRDP默认Handshake；仅在通道与ARC_COMPLETED均到达后发送一次ClientInformation/系统参数/Execute，实际ExecuteResult才报告启动，缺通道/ARC/回执15秒超时不自动重放。
+
+窗口创建/更新按flags合并并发布完整拥有的JSON：标题/样式/owner/显示/几何/client区域/偏移/遮罩和可见区域；256窗口、每类256区域、有界UTF-16/坐标/尺寸，坏包不发布半状态。活动窗口/Z-order同样合并，活动变化不丢Z序。窗口代次跨ID复用和同一Core重试递增；更新事件合并不穿过delete/clear。显式激活、移动/缩放、关闭经原输入队列，worker按id+代次再次核对；旧窗口关闭请求不能落到新复用窗口，只读入队/发送双重门禁，关闭只开放SC_CLOSE。
+
+全Core目标编译通过；638条RAIL生产设置/回调/worker检查通过，9组相关Core回归（含真实TLS/RDP）通过，34项现有原生菜单/焦点/文件/独立窗口兼容回归通过，i18n保持2012条Swift/1090条C。日志：rail-core-build-final.log、rail-core-verified.log、rail-negotiated-core.log、rail-native-compatibility.log。协议公开在docs/api/remote-app.md。
+
+使用此前已确认的证书与用户提供的测试主机做真实RemoteApp协商，计划请求自退出测试进程，仅收到登录成功和基础协商（remote_app_mode=true、rail_support=1、window_support=2），没有ARC完成，因此没有发送启动请求；一次15秒desktop_not_ready，补诊断复测则在无窗口/执行回执前提前断开。未写注册表/策略、未发送初始化或粘贴命令，未启动测试进程。日志：rail-windows-probe.log、rail-windows-negotiation.log（不含凭据/窗口标题）。这不等于原生融合窗口或Windows端到端通过；图像到窗口映射、遮罩/图标/启动器/Dock、全套窗口行为与L1/L2/L3/Helper继续实施。

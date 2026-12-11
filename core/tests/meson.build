@@ -109,6 +109,9 @@ test('rd-rdp-display', test_rd_rdp_display)
 test_rd_rdp_paint = executable('test_rd_rdp_paint', 'test_rd_rdp_paint.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('rd-rdp-paint', test_rd_rdp_paint)
+test_rd_rdp_rail=executable('test_rd_rdp_rail','test_rd_rdp_rail.c',
+    include_directories:[core_priv_inc,cjson_inc],dependencies:harbor_core_dep)
+test('rd-rdp-rail',test_rd_rdp_rail)
 test_rd_rdp_unattended = executable('test_rd_rdp_unattended', 'test_rd_rdp_unattended.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('rd-rdp-unattended', test_rd_rdp_unattended)

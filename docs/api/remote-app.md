@@ -1,0 +1,82 @@
+# RDP RemoteApp transport and window metadata
+
+This is the shared Core RAIL transport contract. Native seamless windows,
+launcher/Dock proxies, icon decoding, complete surface rendering and L1/L2/L3
+presentation switching are still subsequent implementation. Ordinary desktop
+connections do not request RemoteApp or load its static channel.
+
+## Explicit connection request
+
+`hb_rd_opts.remote_app` opts into RemoteApp for a new RDP connection. It is
+separate from `remote_app_arguments` and `remote_app_directory`; none is a local
+shell command. Program/directory are bounded to 4096 bytes, arguments to 8192;
+control characters, empty program, orphan arguments/directory, VNC and initially
+read-only requests are rejected before starting a worker. Strings are deeply
+copied. Rejection does not touch caller file descriptors or uninitialized worker
+resources. Existing certificate pinning, authentication and SSH transport rules
+continue to apply; no password, registry policy or executable is guessed.
+
+FreeRDP is configured with basic RemoteApp support and no unsupported client
+feature flags. macOS explicitly loads the bundled static `rail` plugin, preserving
+FreeRDP's default handshake handling. The initial execute request is sent once,
+only after both channel binding and `DESKTOP_ARC_COMPLETED`. Client information
+and bounded work-area system parameters precede execution. Sending Execute is
+not a server execution receipt. A 15-second deadline after connection/execute
+reports missing channel, desktop readiness or result; timed-out/failed requests
+are never automatically replayed. Read-only changes before the final send can
+still reject the launch.
+
+## Events
+
+All use `HB_RD_EV_RAIL`. Text is owned like other Core event strings. Stable error
+keys contain no raw server reply, launch arguments or authentication data.
+
+| Stage | Meaning / fields |
+|---|---|
+| `NEGOTIATED` | Post-connect FreeRDP values in JSON: `remote_app_mode`, `rail_support`, `window_support`; diagnostic capability values, not operational readiness |
+| `READY` | RAIL channel and desktop ARC are ready; does not claim application execution or visible pixels |
+| `APP_STARTED` | Actual `RAIL_EXEC_S_OK` server receipt; does not claim native window presentation |
+| `EXEC_FAILED` | `done` is RAIL result, `total` is raw Win32 status; key distinguishes `not_in_allowlist`, `file_not_found`, `session_locked`, `execution_failed` |
+| `WINDOW` | `id` is uint32 remote window ID, `done` is uint64 generation; x/y/w/h and full merged JSON metadata |
+| `WINDOW_DELETED` | `id` and `done` identify the deleted instance |
+| `DESKTOP` | `id` active window; full merged JSON `{active, order}`. Active-only changes retain the previous Z order |
+| `CLEARED` | Discard all previous window instances (channel loss, ARC reset or end of monitored desktop) |
+| `UNAVAILABLE` | Stable reason, such as missing channel, missing ARC/result, channel loss, invalid order or read-only revocation |
+
+Window JSON contains `id`, `owner`, `style`, `extended_style`, `show`, `title`,
+`x`, `y`, `width`, `height`, `client_x`, `client_y`, `client_width`, `client_height`,
+`client_delta_x`, `client_delta_y`, `visible_x`, `visible_y`, `rects`, `visibility`.
+Each rectangle is `[left, top, right, bottom]`; masks and visible offsets retain
+their RDP coordinate semantics. Partial updates preserve unspecified fields and
+are copied before callback buffers expire. At most 256 windows and 256 rectangles
+per region kind are accepted. Sizes are at most 32768; signed offsets are bounded
+to ±1,000,000. Titles accept valid, bounded UTF-16 without embedded NUL/control
+characters. Invalid encodings, reversed rectangles and exceeded bounds fail the
+RAIL order without publishing partial window metadata.
+
+Generations increase across ID reuse and Core backend attempts. Pending updates
+for the same live instance are coalesced as complete snapshots; deletion/clear
+boundaries retain lifecycle ordering. Native clients must use Session plus
+window ID/generation identity, not window title, array index or remote ID alone.
+Icons, taskbar/notification-icon orders and full local move-size/min-max adapters
+are not yet exposed; unsupported feature flags are not advertised as working.
+
+## Explicit window control
+
+`hb_rd_rail_window` queues activation, move/resize or close for an observed window
+ID and generation. It returns queue acceptance only. Worker dispatch rechecks
+that the same window still exists and the channel is ready; a reused ID cannot
+receive an old instance's queued command. Read-only checks apply at enqueue and
+at send under the setter's lock. MOVE requires positive dimensions and signed
+16-bit left/top/right/bottom bounds. CLOSE sends only `SC_CLOSE`; arbitrary system
+commands are not exposed. Peer window orders remain the source of actual remote
+geometry and lifecycle; queue acceptance is not a movement/closure acknowledgment.
+
+## Validation boundary
+
+The production settings, channel binding/window callbacks, bounded metadata,
+startup/result lifecycle and input worker are tested with explicit FreeRDP peer
+callbacks. Existing real TLS/RDP, display, framebuffer, text/file clipboard and
+unattended-connection tests remain independent regression coverage. These tests
+do not establish actual Windows seamless rendering, 120 Hz presentation, Dock
+integration or Helper behavior.

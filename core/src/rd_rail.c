@@ -1,0 +1,291 @@
+#include "rd_rail.h"
+#include "cJSON.h"
+#include <freerdp/window.h>
+#include <winpr/string.h>
+#include <winpr/sysinfo.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define RAIL_WINDOWS 256
+#define RAIL_TIMEOUT 15000
+#define RAIL_RECTS 256
+typedef struct {
+    uint64_t generation;
+    uint32_t id,owner,style,extended,show,client_width,client_height;
+    int32_t x,y,width,height,client_x,client_y;
+    int32_t delta_x,delta_y,visible_x,visible_y;
+    uint32_t rect_count,visible_count;
+    RECTANGLE_16 rects[RAIL_RECTS],visibility[RAIL_RECTS];
+    char title[8193];
+} rail_window;
+struct hb_rd_rail {
+    hb_rd *rd;rdpContext *context;RailClientContext *channel;
+    pthread_mutex_t mutex;
+    bool arc_ready,ready,exec_sent,result_received,failed;
+    uint64_t deadline;
+    rail_window windows[RAIL_WINDOWS];size_t count;
+    UINT32 active,zorder[RAIL_WINDOWS],z_count;
+};
+static void rail_event(hb_rd_rail *r,int stage,uint32_t id,const char *text,int detail)
+{
+    hb_rd_event event={.type=HB_RD_EV_RAIL,.code=stage,.id=id,.done=(uint32_t)detail,.text=(char *)text};hb__rd_push(r->rd,&event);
+}
+static void rail_unavailable(hb_rd_rail *r,const char *reason)
+{
+    if(r->failed)return;r->failed=true;r->deadline=0;rail_event(r,HB_RD_RAIL_UNAVAILABLE,0,reason,0);
+}
+static bool rail_title(const RAIL_UNICODE_STRING *input,char out[8193])
+{
+    if(input->length>4096||(input->length&1)||(!input->string&&input->length))return false;
+    WCHAR copy[2049]={0};size_t count=input->length/2;
+    if(count)memcpy(copy,input->string,input->length);
+    for(size_t i=0;i<count;i++){
+        WCHAR c=copy[i];if(c<32||c==127)return false;
+        if(c>=0xd800&&c<=0xdbff){if(++i>=count||copy[i]<0xdc00||copy[i]>0xdfff)return false;}
+        else if(c>=0xdc00&&c<=0xdfff)return false;
+    }
+    char *text=ConvertWCharToUtf8Alloc(copy,NULL);if(!text)return false;
+    size_t size=strlen(text);bool ok=size<=8192;if(ok)memcpy(out,text,size+1);free(text);return ok;
+}
+static bool rail_rects(RECTANGLE_16 *out,const RECTANGLE_16 *input,uint32_t count)
+{
+    if(count>RAIL_RECTS||(!input&&count))return false;
+    for(uint32_t i=0;i<count;i++)if(input[i].left>input[i].right||input[i].top>input[i].bottom)return false;
+    if(count)memcpy(out,input,count*sizeof *out);return true;
+}
+static bool rail_json_rects(cJSON *json,const char *key,const RECTANGLE_16 *rects,uint32_t count)
+{
+    cJSON *array=cJSON_CreateArray();if(!array)return false;
+    if(!cJSON_AddItemToObject(json,key,array)){cJSON_Delete(array);return false;}
+    for(uint32_t i=0;i<count;i++){
+        cJSON *rect=cJSON_CreateArray();if(!rect)return false;cJSON_AddItemToArray(array,rect);
+        cJSON_AddItemToArray(rect,cJSON_CreateNumber(rects[i].left));cJSON_AddItemToArray(rect,cJSON_CreateNumber(rects[i].top));
+        cJSON_AddItemToArray(rect,cJSON_CreateNumber(rects[i].right));cJSON_AddItemToArray(rect,cJSON_CreateNumber(rects[i].bottom));
+        if(cJSON_GetArraySize(rect)!=4)return false;
+    }
+    return true;
+}
+static void rail_window_event(hb_rd_rail *r,const rail_window *w)
+{
+    cJSON *json=cJSON_CreateObject();if(!json){rail_unavailable(r,"allocation_failed");return;}
+    cJSON_AddNumberToObject(json,"id",w->id);cJSON_AddNumberToObject(json,"owner",w->owner);
+    cJSON_AddNumberToObject(json,"style",w->style);cJSON_AddNumberToObject(json,"extended_style",w->extended);
+    cJSON_AddNumberToObject(json,"show",w->show);cJSON_AddStringToObject(json,"title",w->title);
+    cJSON_AddNumberToObject(json,"x",w->x);cJSON_AddNumberToObject(json,"y",w->y);
+    cJSON_AddNumberToObject(json,"width",w->width);cJSON_AddNumberToObject(json,"height",w->height);
+    cJSON_AddNumberToObject(json,"client_x",w->client_x);cJSON_AddNumberToObject(json,"client_y",w->client_y);
+    cJSON_AddNumberToObject(json,"client_width",w->client_width);cJSON_AddNumberToObject(json,"client_height",w->client_height);
+    cJSON_AddNumberToObject(json,"client_delta_x",w->delta_x);cJSON_AddNumberToObject(json,"client_delta_y",w->delta_y);
+    cJSON_AddNumberToObject(json,"visible_x",w->visible_x);cJSON_AddNumberToObject(json,"visible_y",w->visible_y);
+    if(!rail_json_rects(json,"rects",w->rects,w->rect_count)||!rail_json_rects(json,"visibility",w->visibility,w->visible_count)||
+       cJSON_GetArraySize(json)!=20){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
+    char *text=cJSON_PrintUnformatted(json);cJSON_Delete(json);if(!text){rail_unavailable(r,"allocation_failed");return;}
+    hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW,.id=w->id,.done=w->generation,.x=w->x,.y=w->y,.w=w->width,.h=w->height,.text=text};
+    hb__rd_push_owned(r->rd,&event);
+}
+static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info,const WINDOW_STATE_ORDER *state)
+{
+    hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info||!state)return FALSE;
+    pthread_mutex_lock(&r->mutex);bool ok=false;
+    if(r->failed)goto out;
+    if(!r->channel){ok=true;goto out;}
+    if(!info->windowId)goto bad;
+    size_t index=0;while(index<r->count&&r->windows[index].id!=info->windowId)index++;
+    bool fresh=(info->fieldFlags&WINDOW_ORDER_STATE_NEW)!=0;
+    if(fresh){if(index<r->count||r->count>=RAIL_WINDOWS)goto bad;}
+    else if(index==r->count){ok=true;goto out;} /* late update after deletion */
+    rail_window next=fresh?(rail_window){.id=info->windowId}:r->windows[index];
+    if(fresh){next.generation=atomic_fetch_add(&r->rd->rail_window_sequence,1)+1;if(!next.generation)goto bad;}
+    UINT32 flags=info->fieldFlags;
+    if(flags&WINDOW_ORDER_FIELD_OWNER)next.owner=state->ownerWindowId;
+    if(flags&WINDOW_ORDER_FIELD_STYLE){next.style=state->style;next.extended=state->extendedStyle;}
+    if(flags&WINDOW_ORDER_FIELD_SHOW){if(state->showState>11)goto bad;next.show=state->showState;}
+    if(flags&WINDOW_ORDER_FIELD_TITLE)if(!rail_title(&state->titleInfo,next.title))goto bad;
+    if(flags&WINDOW_ORDER_FIELD_WND_OFFSET){next.x=state->windowOffsetX;next.y=state->windowOffsetY;}
+    if(flags&WINDOW_ORDER_FIELD_WND_SIZE){
+        if(state->windowWidth>32768||state->windowHeight>32768)goto bad;
+        next.width=(int32_t)state->windowWidth;next.height=(int32_t)state->windowHeight;
+    }
+    if(flags&WINDOW_ORDER_FIELD_CLIENT_AREA_OFFSET){next.client_x=state->clientOffsetX;next.client_y=state->clientOffsetY;}
+    if(flags&WINDOW_ORDER_FIELD_CLIENT_AREA_SIZE){
+        if(state->clientAreaWidth>32768||state->clientAreaHeight>32768)goto bad;
+        next.client_width=state->clientAreaWidth;next.client_height=state->clientAreaHeight;
+    }
+    if(flags&WINDOW_ORDER_FIELD_WND_CLIENT_DELTA){next.delta_x=state->windowClientDeltaX;next.delta_y=state->windowClientDeltaY;}
+    if(flags&WINDOW_ORDER_FIELD_VIS_OFFSET){next.visible_x=state->visibleOffsetX;next.visible_y=state->visibleOffsetY;}
+    if(flags&WINDOW_ORDER_FIELD_WND_RECTS){if(!rail_rects(next.rects,state->windowRects,state->numWindowRects))goto bad;next.rect_count=state->numWindowRects;}
+    if(flags&WINDOW_ORDER_FIELD_VISIBILITY){if(!rail_rects(next.visibility,state->visibilityRects,state->numVisibilityRects))goto bad;next.visible_count=state->numVisibilityRects;}
+    if(next.x < -1000000||next.x>1000000||next.y < -1000000||next.y>1000000||
+       next.client_x < -1000000||next.client_x>1000000||next.client_y < -1000000||next.client_y>1000000||
+       next.delta_x < -1000000||next.delta_x>1000000||next.delta_y < -1000000||next.delta_y>1000000||
+       next.visible_x < -1000000||next.visible_x>1000000||next.visible_y < -1000000||next.visible_y>1000000)goto bad;
+    r->windows[index]=next;if(fresh)r->count++;rail_window_event(r,&next);ok=!r->failed;goto out;
+bad:
+    rail_unavailable(r,"invalid_window_order");
+out:
+    pthread_mutex_unlock(&r->mutex);return ok;
+}
+static BOOL rail_window_delete(rdpContext *context,const WINDOW_ORDER_INFO *info)
+{
+    hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info)return FALSE;
+    pthread_mutex_lock(&r->mutex);
+    for(size_t i=0;i<r->count;i++)if(r->windows[i].id==info->windowId){
+        uint64_t generation=r->windows[i].generation;
+        memmove(&r->windows[i],&r->windows[i+1],(r->count-i-1)*sizeof r->windows[0]);r->count--;
+        for(UINT32 j=0;j<r->z_count;j++)if(r->zorder[j]==info->windowId){memmove(&r->zorder[j],&r->zorder[j+1],(r->z_count-j-1)*sizeof r->zorder[0]);r->z_count--;break;}
+        if(r->active==info->windowId)r->active=0;
+        hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_DELETED,.id=info->windowId,.done=generation};hb__rd_push(r->rd,&event);break;
+    }
+    pthread_mutex_unlock(&r->mutex);return TRUE;
+}
+static void rail_start(hb_rd_rail *r)
+{
+    if(r->failed||r->exec_sent||!r->arc_ready||!r->channel)return;
+    if(atomic_load(&r->rd->view_only)){rail_unavailable(r,"view_only");return;}
+    RailClientContext *channel=r->channel;
+    if(!channel->ClientInformation||!channel->ClientSystemParam||!channel->ClientExecute){rail_unavailable(r,"channel_incomplete");return;}
+    r->ready=true;rail_event(r,HB_RD_RAIL_READY,0,NULL,0);
+    const RAIL_CLIENT_STATUS_ORDER status={.flags=0};
+    UINT result=channel->ClientInformation(channel,&status);
+    if(result!=CHANNEL_RC_OK){rail_unavailable(r,"client_status_failed");return;}
+    UINT32 width=freerdp_settings_get_uint32(r->context->settings,FreeRDP_DesktopWidth),height=freerdp_settings_get_uint32(r->context->settings,FreeRDP_DesktopHeight);
+    if(!width||!height||width>UINT16_MAX||height>UINT16_MAX){rail_unavailable(r,"invalid_work_area");return;}
+    RAIL_SYSPARAM_ORDER system={.params=SPI_MASK_SET_HIGH_CONTRAST|SPI_MASK_SET_MOUSE_BUTTON_SWAP|SPI_MASK_SET_KEYBOARD_PREF|
+        SPI_MASK_SET_DRAG_FULL_WINDOWS|SPI_MASK_SET_KEYBOARD_CUES|SPI_MASK_SET_WORK_AREA,.highContrast.flags=0x7e,.workArea.right=(UINT16)width,.workArea.bottom=(UINT16)height};
+    if(channel->ClientSystemParam(channel,&system)!=CHANNEL_RC_OK){rail_unavailable(r,"system_parameters_failed");return;}
+    /* No launch before ARC_COMPLETED, and no automatic replay after an unknown
+     * result. A successful ClientExecute write is not an execution receipt. */
+    pthread_mutex_lock(&r->rd->in_mu);
+    if(atomic_load(&r->rd->view_only)){pthread_mutex_unlock(&r->rd->in_mu);rail_unavailable(r,"view_only");return;}
+    r->exec_sent=true;r->deadline=GetTickCount64()+RAIL_TIMEOUT;
+    RAIL_EXEC_ORDER exec={.RemoteApplicationProgram=r->rd->o.remote_app,.RemoteApplicationWorkingDir=r->rd->o.remote_app_directory,
+                          .RemoteApplicationArguments=r->rd->o.remote_app_arguments};
+    result=channel->ClientExecute(channel,&exec);pthread_mutex_unlock(&r->rd->in_mu);
+    if(result!=CHANNEL_RC_OK)rail_unavailable(r,"execute_send_failed");
+}
+static UINT rail_execute_result(RailClientContext *context,const RAIL_EXEC_RESULT_ORDER *result)
+{
+    hb_rd_rail *r=context?context->custom:NULL;if(!r||!result)return CHANNEL_RC_OK;
+    pthread_mutex_lock(&r->mutex);
+    if(r->exec_sent&&!r->result_received&&!r->failed){
+        r->result_received=true;r->deadline=0;
+        if(result->execResult==RAIL_EXEC_S_OK)rail_event(r,HB_RD_RAIL_APP_STARTED,0,NULL,0);
+        else {
+            const char *key=result->execResult==RAIL_EXEC_E_NOT_IN_ALLOWLIST?"not_in_allowlist":
+                result->execResult==RAIL_EXEC_E_FILE_NOT_FOUND?"file_not_found":result->execResult==RAIL_EXEC_E_SESSION_LOCKED?"session_locked":"execution_failed";
+            hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_EXEC_FAILED,.done=result->execResult,.total=result->rawResult,.text=(char *)key};hb__rd_push(r->rd,&event);
+        }
+    }
+    pthread_mutex_unlock(&r->mutex);return CHANNEL_RC_OK;
+}
+static UINT rail_server_system(RailClientContext *context,const RAIL_SYSPARAM_ORDER *system)
+{(void)context;(void)system;return CHANNEL_RC_OK;}
+static BOOL rail_desktop(rdpContext *context,const WINDOW_ORDER_INFO *info,const MONITORED_DESKTOP_ORDER *desktop)
+{
+    hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info)return FALSE;
+    pthread_mutex_lock(&r->mutex);BOOL ok=TRUE;
+    if(r->failed)goto out;
+    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_BEGAN){r->count=0;r->active=0;r->z_count=0;r->arc_ready=false;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);}
+    if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ARC_COMPLETED){r->arc_ready=true;rail_start(r);}
+    if(desktop&&(info->fieldFlags&(WINDOW_ORDER_FIELD_DESKTOP_ACTIVE_WND|WINDOW_ORDER_FIELD_DESKTOP_ZORDER))){
+        if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ZORDER){
+            if(desktop->numWindowIds>RAIL_WINDOWS||(!desktop->windowIds&&desktop->numWindowIds)){rail_unavailable(r,"invalid_desktop_order");ok=FALSE;goto out;}
+            for(UINT32 i=0;i<desktop->numWindowIds;i++)for(UINT32 j=0;j<i;j++)if(desktop->windowIds[i]==desktop->windowIds[j]){rail_unavailable(r,"invalid_desktop_order");ok=FALSE;goto out;}
+            if(desktop->numWindowIds)memcpy(r->zorder,desktop->windowIds,desktop->numWindowIds*sizeof r->zorder[0]);r->z_count=desktop->numWindowIds;
+        }
+        if(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_ACTIVE_WND)r->active=desktop->activeWindowId;
+        cJSON *json=cJSON_CreateObject(),*order=cJSON_CreateArray();if(!json||!order){cJSON_Delete(json);cJSON_Delete(order);rail_unavailable(r,"allocation_failed");ok=FALSE;goto out;}
+        if(!cJSON_AddNumberToObject(json,"active",r->active)||!cJSON_AddItemToObject(json,"order",order)){
+            cJSON_Delete(order);cJSON_Delete(json);rail_unavailable(r,"allocation_failed");ok=FALSE;goto out;
+        }
+        for(UINT32 i=0;i<r->z_count;i++)cJSON_AddItemToArray(order,cJSON_CreateNumber(r->zorder[i]));
+        if(cJSON_GetArraySize(order)!=(int)r->z_count){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");ok=FALSE;goto out;}
+        char *text=cJSON_PrintUnformatted(json);cJSON_Delete(json);if(!text){rail_unavailable(r,"allocation_failed");ok=FALSE;goto out;}
+        hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_DESKTOP,.id=r->active,.text=text};hb__rd_push_owned(r->rd,&event);
+    }
+out:
+    pthread_mutex_unlock(&r->mutex);return ok;
+}
+static BOOL rail_unmonitored(rdpContext *context,const WINDOW_ORDER_INFO *info)
+{
+    hb_rd_rail *r=hb__rd_rdp_rail_context(context);if(!r||!info)return FALSE;
+    pthread_mutex_lock(&r->mutex);
+    if(r->ready&&(info->fieldFlags&WINDOW_ORDER_FIELD_DESKTOP_NONE)){
+        r->count=0;r->active=0;r->z_count=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);rail_unavailable(r,"desktop_not_monitored");
+    }
+    pthread_mutex_unlock(&r->mutex);return TRUE;
+}
+hb_rd_rail *hb__rd_rail_new(hb_rd *rd,rdpContext *context)
+{
+    if(!rd||!context||!context->update||!context->update->window||!rd->o.remote_app)return NULL;
+    hb_rd_rail *r=calloc(1,sizeof *r);if(!r)return NULL;r->rd=rd;r->context=context;
+    pthread_mutexattr_t attributes;pthread_mutexattr_init(&attributes);pthread_mutexattr_settype(&attributes,PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&r->mutex,&attributes);pthread_mutexattr_destroy(&attributes);
+    rdpWindowUpdate *window=context->update->window;
+    window->WindowCreate=rail_window_update;window->WindowUpdate=rail_window_update;window->WindowDelete=rail_window_delete;
+    window->MonitoredDesktop=rail_desktop;window->NonMonitoredDesktop=rail_unmonitored;return r;
+}
+void hb__rd_rail_bind(hb_rd_rail *r,RailClientContext *channel)
+{
+    if(!r)return;pthread_mutex_lock(&r->mutex);
+    if(r->channel==channel&&(channel||r->count==0)){pthread_mutex_unlock(&r->mutex);return;}
+    bool was_bound=r->channel!=NULL;
+    if(r->channel&&r->channel->custom==r)r->channel->custom=NULL;
+    r->channel=channel;
+    if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;rail_start(r);}
+    else {r->count=0;r->active=0;r->z_count=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);if(was_bound&&!hb__rd_closing(r->rd))rail_unavailable(r,"channel_disconnected");}
+    pthread_mutex_unlock(&r->mutex);
+}
+void hb__rd_rail_connected(hb_rd_rail *r,uint64_t now)
+{
+    if(!r)return;pthread_mutex_lock(&r->mutex);
+    rdpWindowUpdate *window=r->context->update?r->context->update->window:NULL;
+    if(!window){rail_unavailable(r,"window_callbacks_unavailable");pthread_mutex_unlock(&r->mutex);return;}
+    window->WindowCreate=rail_window_update;window->WindowUpdate=rail_window_update;window->WindowDelete=rail_window_delete;
+    window->MonitoredDesktop=rail_desktop;window->NonMonitoredDesktop=rail_unmonitored;
+    cJSON *json=cJSON_CreateObject();
+    if(json){
+        cJSON_AddBoolToObject(json,"remote_app_mode",freerdp_settings_get_bool(r->context->settings,FreeRDP_RemoteApplicationMode));
+        cJSON_AddNumberToObject(json,"rail_support",freerdp_settings_get_uint32(r->context->settings,FreeRDP_RemoteApplicationSupportLevel));
+        cJSON_AddNumberToObject(json,"window_support",freerdp_settings_get_uint32(r->context->settings,FreeRDP_RemoteWndSupportLevel));
+        char *text=cJSON_PrintUnformatted(json);cJSON_Delete(json);if(text){rail_event(r,HB_RD_RAIL_NEGOTIATED,0,text,0);free(text);}
+    }
+    if(!r->deadline&&!r->result_received&&!r->failed)r->deadline=now+RAIL_TIMEOUT;pthread_mutex_unlock(&r->mutex);
+}
+void hb__rd_rail_tick(hb_rd_rail *r,uint64_t now)
+{
+    if(!r)return;pthread_mutex_lock(&r->mutex);
+    if(r->deadline&&now>=r->deadline)rail_unavailable(r,r->exec_sent?"execute_response_timeout":r->channel?"desktop_not_ready":"channel_unavailable");
+    pthread_mutex_unlock(&r->mutex);
+}
+void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
+{
+    if(!r||!input)return;pthread_mutex_lock(&r->mutex);pthread_mutex_lock(&r->rd->in_mu);
+    if(r->failed||!r->ready||!r->channel||atomic_load(&r->rd->view_only))goto out;
+    rail_window *window=NULL;for(size_t i=0;i<r->count;i++)if(r->windows[i].id==input->id&&r->windows[i].generation==input->related){window=&r->windows[i];break;}
+    if(!window)goto out;
+    UINT status=CHANNEL_RC_OK;
+    switch(input->keysym){
+    case HB_RD_RAIL_ACTIVATE: {
+        RAIL_ACTIVATE_ORDER order={.windowId=window->id,.enabled=input->down};
+        if(r->channel->ClientActivate)status=r->channel->ClientActivate(r->channel,&order);break;
+    }
+    case HB_RD_RAIL_MOVE: {
+        if(input->w<1||input->h<1||input->x<INT16_MIN||input->x>INT16_MAX||input->y<INT16_MIN||input->y>INT16_MAX||
+           (int64_t)input->x+input->w>INT16_MAX||(int64_t)input->y+input->h>INT16_MAX)break;
+        RAIL_WINDOW_MOVE_ORDER order={.windowId=window->id,.left=(INT16)input->x,.top=(INT16)input->y,
+            .right=(INT16)(input->x+input->w),.bottom=(INT16)(input->y+input->h)};
+        if(r->channel->ClientWindowMove)status=r->channel->ClientWindowMove(r->channel,&order);break;
+    }
+    case HB_RD_RAIL_CLOSE: {
+        RAIL_SYSCOMMAND_ORDER order={.windowId=window->id,.command=SC_CLOSE};
+        if(r->channel->ClientSystemCommand)status=r->channel->ClientSystemCommand(r->channel,&order);break;
+    }
+    default:break;
+    }
+    if(status!=CHANNEL_RC_OK)rail_unavailable(r,"window_control_failed");
+out:
+    pthread_mutex_unlock(&r->rd->in_mu);pthread_mutex_unlock(&r->mutex);
+}
+void hb__rd_rail_free(hb_rd_rail *r)
+{if(!r)return;hb__rd_rail_bind(r,NULL);pthread_mutex_destroy(&r->mutex);free(r);}
