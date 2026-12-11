@@ -8,7 +8,7 @@ private final class CollaborationWorkElement:NSAccessibilityElement {
 
 final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     typealias Graph = CollaborationGraph
-    enum Link:Equatable { case pass(Graph.Edge),rework(UUID,UUID) }
+    enum Link:Hashable { case pass(Graph.Edge),rework(UUID,UUID) }
     enum Inline { case name,concurrency,rounds,retries }
     var editor:CollaborationEditor { didSet { resetGesture(); pending=nil; selectedWork=nil; selectedLink=nil; toolTip=nil; needsDisplay=true } }
     var apply:((@escaping (inout Graph)throws->Void)->Void)?
@@ -23,6 +23,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     private var inline:NSTextField?,inlineTarget:(UUID,Inline)?
     private var poolTarget:UUID?,motionTimer:Timer?,motionObserver:NSObjectProtocol?,occlusionObserver:NSObjectProtocol?
     private var dashPhase:CGFloat=0
+    private var routedGraph:Graph?,routedDragWork:UUID?,routedPoints:[Link:[CGPoint]]=[:]
     var presentMenu:((NSMenu,CGPoint)->Void)?
     var returnMotionActive:Bool { motionTimer != nil }
     override var isFlipped:Bool { true }
@@ -105,20 +106,46 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         return best
     }
     private func points(_ link:Link,in graph:Graph) -> [CGPoint] {
+        let exclusion=movingPosition != nil ? dragWork : nil
+        if routedGraph != graph || routedDragWork != exclusion { routedGraph=graph;routedDragWork=exclusion;routedPoints.removeAll(keepingCapacity:true) }
+        if let points=routedPoints[link] { return points }
+        let points=route(link,in:graph);routedPoints[link]=points;return points
+    }
+    private func route(_ link:Link,in graph:Graph) -> [CGPoint] {
+        let source:Graph.Work,target:Graph.Work,rework:Bool
         switch link {
         case .pass(let edge):
-            guard let source = graph.work(edge.from),let target = graph.work(edge.to) else { return [] }
-            let a = port(source,rework:false),b = incoming(target)
-            if b.x > a.x { let mid = (a.x+b.x)/2; return [a,.init(x:mid,y:a.y),.init(x:mid,y:b.y),b] }
-            let top = (graph.works.map { Self.rect($0).minY }.min() ?? 0)-40
-            return [a,.init(x:a.x+20,y:a.y),.init(x:a.x+20,y:top),.init(x:b.x-20,y:top),.init(x:b.x-20,y:b.y),b]
+            guard let a=graph.work(edge.from),let b=graph.work(edge.to) else { return [] };source=a;target=b;rework=false
         case .rework(let from,let to):
-            guard let source = graph.work(from),let target = graph.work(to) else { return [] }
-            let targets = Array(Set(graph.works.compactMap(\.reworkTarget))).sorted { $0.uuidString < $1.uuidString }
-            let lane = (graph.works.map { Self.rect($0).maxY }.max() ?? 0)+48+CGFloat(targets.firstIndex(of:to) ?? 0)*26
-            let a = port(source,rework:true),b = incoming(target)
-            return [a,.init(x:a.x,y:lane),.init(x:b.x-22,y:lane),.init(x:b.x-22,y:b.y),b]
+            guard let a=graph.work(from),let b=graph.work(to) else { return [] };source=a;target=b;rework=true
         }
+        let a=port(source,rework:rework),b=incoming(target),sourceRect=Self.rect(source),targetRect=Self.rect(target)
+        let targets=Array(Set(graph.works.compactMap(\.reworkTarget))).sorted { $0.uuidString<$1.uuidString }
+        let lane=(graph.works.map { Self.rect($0).maxY }.max() ?? 0)+48+CGFloat(targets.firstIndex(of:target.id) ?? 0)*26
+        // First preserve generous lanes, then reduce clearance in narrow gaps.
+        // Endpoint stubs are the only segments permitted inside their own work.
+        for clearance in [CGFloat(12),4,0] {
+            let lead=clearance==0 ? 0 : clearance+8
+            let start=rework ? CGPoint(x:a.x,y:sourceRect.maxY+lead) : CGPoint(x:sourceRect.maxX+lead,y:a.y)
+            let end=CGPoint(x:targetRect.minX-lead,y:b.y)
+            // Keep the actual insertion candidate reachable under the dragged
+            // work instead of continuously routing it away from the pointer.
+            let obstacles=graph.works.filter { $0.id != routedDragWork || $0.id==source.id || $0.id==target.id }.map { Self.rect($0).insetBy(dx:-clearance,dy:-clearance) }
+            if rework {
+                let branch=CGPoint(x:start.x,y:lane),entry=CGPoint(x:end.x,y:lane)
+                guard let exit=CollaborationRouter.route(from:start,to:branch,obstacles:obstacles),
+                      let inlet=CollaborationRouter.route(from:entry,to:end,obstacles:obstacles) else { continue }
+                return CollaborationRouter.compact([a]+exit+[entry]+inlet+[b])
+            }
+            let mid=(start.x+end.x)/2
+            let preferred=start.x<=end.x ? [start,CGPoint(x:mid,y:start.y),CGPoint(x:mid,y:end.y),end] : []
+            if let path=CollaborationRouter.route(from:start,to:end,obstacles:obstacles,preferred:preferred) { return CollaborationRouter.compact([a]+path+[b]) }
+        }
+        // Overlapping work surfaces can cover an endpoint entirely. Retain a
+        // selectable relationship in that unsatisfiable geometry until moved.
+        if rework { return [a,.init(x:a.x,y:lane),.init(x:b.x-22,y:lane),.init(x:b.x-22,y:b.y),b] }
+        let top=(graph.works.map { Self.rect($0).minY }.min() ?? 0)-40
+        return [a,.init(x:a.x+20,y:a.y),.init(x:a.x+20,y:top),.init(x:b.x-20,y:top),.init(x:b.x-20,y:b.y),b]
     }
     private var links:[Link] { graph.edges.map(Link.pass)+graph.works.compactMap { work in work.reworkTarget.map { .rework(work.id,$0) } } }
     func connectionPoints(_ link:Link) -> [CGPoint] { points(link,in:graph) }
@@ -198,8 +225,10 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         arrow.line(to:.init(x:end.x-cos(angle+0.45)*9,y:end.y-sin(angle+0.45)*9)); arrow.lineWidth=1.5; arrow.stroke()
         if case .rework(let from,let to) = link,let target = graph.work(to) {
             let index = graph.works.filter { $0.reworkTarget != nil }.firstIndex { $0.id == from } ?? 0
-            label("R\(index+1) → "+target.name,in:.init(x:points[1].x+7,y:points[1].y-18,width:210,height:17),size:11,color:returnTone(link))
-            color.setFill(); CGRect(x:points[2].x-2,y:points[2].y-2,width:4,height:4).fill()
+            if let source=graph.work(from) {
+                let anchor=port(source,rework:true)
+                label("R\(index+1) → "+target.name,in:.init(x:anchor.x+7,y:anchor.y+9,width:210,height:17),size:11,color:returnTone(link))
+            }
         }
     }
     private func draw(_ work:Graph.Work,in graph:Graph) {

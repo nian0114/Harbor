@@ -207,7 +207,9 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         host.isReleasedWhenClosed=false;host.contentView=canvas;host.makeKeyAndOrderFront(nil);defer { host.close() };canvas.fit();canvas.zoom(0.8)
         let link=CollaborationCanvas.Link.rework(b.id,a.id)
         for movingSource in [false,true] {
-            let points=canvas.connectionPoints(link),line=canvas.viewport.screen(.init(x:(points[1].x+points[2].x)/2,y:points[1].y))
+            let points=canvas.connectionPoints(link)
+            let segment=try XCTUnwrap(zip(points,points.dropFirst()).max { hypot($0.0.x-$0.1.x,$0.0.y-$0.1.y)<hypot($1.0.x-$1.1.x,$1.0.y-$1.1.y) })
+            let line=canvas.viewport.screen(.init(x:(segment.0.x+segment.1.x)/2,y:(segment.0.y+segment.1.y)/2))
             try mouse(canvas,.leftMouseDown,line);try mouse(canvas,.leftMouseUp,line);XCTAssertEqual(canvas.selectedLink,link)
             let start=canvas.viewport.screen(try XCTUnwrap(movingSource ? points.first : points.last)),target=movingSource ? c : b
             let end=canvas.viewport.screen(.init(x:target.position.x+140,y:target.position.y+70))
@@ -216,6 +218,52 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             if movingSource { XCTAssertNil(editor.graph.work(b.id)?.reworkTarget) }
             canvas.undo(nil);XCTAssertEqual(editor.graph,graph)
         }
+    }
+    func testPassReworkAndSelfReturnRoutesAvoidCardsAndFollowLiveDraggingAtZoom() throws {
+        var graph=CollaborationGraph()
+        let a=CollaborationGraph.Work(name:"A",position:.init(x:0,y:100))
+        var b=CollaborationGraph.Work(name:"B",position:.init(x:1000,y:100))
+        var blocker=CollaborationGraph.Work(name:"Obstacle",kind:.review,position:.init(x:420,y:60))
+        let lower=CollaborationGraph.Work(name:"Lower obstacle",position:.init(x:980,y:420))
+        let discussion=CollaborationGraph.Work(name:"Round table",kind:.discussion,position:.init(x:650,y:-360))
+        b.reworkTarget=a.id;blocker.reworkTarget=blocker.id
+        graph.works=[a,b,blocker,lower,discussion];let edge=CollaborationGraph.Edge(from:a.id,to:b.id);graph.edges=[edge]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1200,height:760),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false;host.contentView=canvas;host.makeKeyAndOrderFront(nil);defer { host.close() }
+        canvas.fit();canvas.zoom(0.8,at:.init(x:450,y:250))
+        func verify(_ link:CollaborationCanvas.Link,_ current:CollaborationGraph) throws -> [CGPoint] {
+            let points=canvas.connectionPoints(link);XCTAssertGreaterThan(points.count,1)
+            let source:UUID,target:UUID
+            switch link { case .pass(let edge):source=edge.from;target=edge.to;case .rework(let from,let to):source=from;target=to }
+            for (index,pair) in zip(points,points.dropFirst()).enumerated() {
+                let (a,b)=pair;XCTAssertTrue(a.x==b.x || a.y==b.y)
+                let count=max(1,Int(ceil(hypot(b.x-a.x,b.y-a.y))))
+                for step in 0...count {
+                    let t=CGFloat(step)/CGFloat(count),p=CGPoint(x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t)
+                    for work in current.works where !(index==0 && work.id==source) && !(index==points.count-2 && work.id==target) {
+                        XCTAssertFalse(CollaborationCanvas.rect(work).insetBy(dx:0.01,dy:0.01).contains(p),"Route crossed \(work.name) at \(p)")
+                    }
+                }
+            }
+            return points
+        }
+        let original=try verify(.pass(edge),graph)
+        _=try verify(.pass(.init(from:discussion.id,to:b.id)),graph)
+        _=try verify(.pass(.init(from:a.id,to:discussion.id)),graph)
+        _=try verify(.rework(b.id,a.id),graph);_=try verify(.rework(blocker.id,blocker.id),graph)
+        let start=canvas.viewport.screen(.init(x:blocker.position.x+140,y:blocker.position.y+65)),end=CGPoint(x:start.x,y:start.y+220*canvas.viewport.zoom)
+        try mouse(canvas,.leftMouseDown,start);try mouse(canvas,.leftMouseDragged,end)
+        XCTAssertEqual(editor.graph,graph,"Routing during a gesture does not write preview positions")
+        var preview=graph;preview.works[2].position.y+=220
+        let live=try verify(.pass(edge),preview);XCTAssertNotEqual(live,original)
+        try mouse(canvas,.leftMouseUp,end);XCTAssertEqual(editor.graph,preview)
+        XCTAssertEqual(canvas.connectionPoints(.pass(edge)),live)
+        canvas.undo(nil);XCTAssertEqual(editor.graph,graph);XCTAssertEqual(canvas.connectionPoints(.pass(edge)),original)
+        // Select the routed detour itself, not a stale straight-line location.
+        let segment=try XCTUnwrap(zip(original,original.dropFirst()).filter { abs($0.0.y-190)>1 && $0.0.y==$0.1.y }.max { abs($0.0.x-$0.1.x)<abs($1.0.x-$1.1.x) })
+        let point=canvas.viewport.screen(.init(x:(segment.0.x+segment.1.x)/2,y:segment.0.y))
+        try mouse(canvas,.leftMouseDown,point);try mouse(canvas,.leftMouseUp,point);XCTAssertEqual(canvas.selectedLink,.pass(edge))
     }
     func testAllSixApplicationThemesRenderWithFixedInspectorHeaderAndCenteredFit() throws {
         let (_,design)=try design(); try scene(2,design)
