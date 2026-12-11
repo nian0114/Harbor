@@ -107,4 +107,14 @@ final class RemoteAppRenderingTests: XCTestCase {
         canvas.state = try state(["visibility":[]])
         XCTAssertNil(canvas.fbPoint(CGPoint(x:40,y:30)))
     }
+    func testCanvasWithoutAnyPixelsWaitsForAFrameInsteadOfRequestingDrawables() throws {
+        _ = NSApplication.shared
+        let s = session(); defer { s.free_() }
+        guard let source = RemoteAppFramebuffer(session:s) else { throw XCTSkip("Metal unavailable") }
+        let canvas = try XCTUnwrap(RemoteAppCanvasView(source:source,state:state()))
+        canvas.needsDisplay = false
+        canvas.updateLayer()
+        XCTAssertNil(source.texture); XCTAssertFalse(source.needsRetry)
+        XCTAssertFalse(canvas.needsDisplay,"Waiting for the first FRAME must not schedule another drawable pass")
+    }
 }

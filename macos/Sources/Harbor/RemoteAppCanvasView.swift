@@ -8,6 +8,7 @@ final class RemoteAppCanvasView: RdCanvasView {
     let source: RemoteAppFramebuffer
     var state: RemoteAppWindowState { didSet { needsDisplay = true } }
     private let renderer: TerminalMetalRenderer
+    private var retryScheduled = false
 
     init?(source: RemoteAppFramebuffer, state: RemoteAppWindowState) {
         guard let renderer = TerminalMetalRenderer() else { return nil }
@@ -37,17 +38,26 @@ final class RemoteAppCanvasView: RdCanvasView {
         gpu.frame = bounds; gpu.cornerRadius = 0
         CATransaction.commit()
         guard bounds.width > 0, bounds.height > 0, state.width > 0, state.height > 0 else { return }
-        let texture = source.prepare()
+        guard let texture = source.prepare() else {
+            if source.needsRetry { retryDisplay() }
+            return // Wait for FRAME/RESIZE; no drawable loop before any pixels.
+        }
         let sx = bounds.width/CGFloat(state.width), sy = bounds.height/CGFloat(state.height)
-        let paints: [TerminalPaint] = texture.map { atlas in
-            state.paintRegions(framebuffer:CGSize(width:atlas.width,height:atlas.height)).map { r in
-                .imageRegion(atlas,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),
+        let paints: [TerminalPaint] = state.paintRegions(framebuffer:CGSize(width:texture.width,height:texture.height)).map { r in
+                .imageRegion(texture,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),
                              source:r.offsetBy(dx:CGFloat(state.x),dy:CGFloat(state.y)))
-            }
-        } ?? []
+        }
         // Failed drawable acquisition or upload backpressure retains damage.
         if !renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu) || source.hasPendingDamage {
-            needsDisplay = true
+            retryDisplay()
+        }
+    }
+    private func retryDisplay() {
+        guard !retryScheduled, window != nil, source.session != nil else { return }
+        retryScheduled = true
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.016) { [weak self] in
+            guard let self else { return }; self.retryScheduled = false
+            if self.window != nil, self.source.session != nil { self.needsDisplay = true }
         }
     }
     override func draw(_ dirty: NSRect) { updateLayer() }

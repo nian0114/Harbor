@@ -398,6 +398,8 @@ Core测试夹具符号修复：test_sftp_channels/test_sftp_resume直接包含�
 
 ## FR-07 macOS共享画面源与窗口裁剪基础
 
+首帧等待修正：尚无framebuffer时不请求drawable，等待真实FRAME/RESIZE；上传/呈现背压改为主队列延迟重试，避免在同一次AppKit事务里立即循环申请drawable阻塞UI。新增无像素等待回归；27项像素/窗口/菜单/桌面兼容组合全过，日志rail-native-windows-verified-final.log。此前可见窗口测试暴露该循环，已采样定位并结束该测试进程；不将该次失败计为验收通过。
+
 图像协商修正：RemoteApp显式关闭GFX/AVC并不加载rdpgfx，走当前已支持的传统GDI窗口画面；普通桌面仍保留GFX/H264。原因是现代GFX可能将应用放在独立window-mapped surface中，整桌画面并非应用内容，未导出surface前不能按整桌坐标虚报绘制成功。Core RAIL与真实TLS/RDP回归通过，日志rail-legacy-graphics.log、rail-legacy-graphics-final.log；现代窗口surface/AVC性能仍待实现。
 
 增加RemoteAppWindowState完整快照校验与区域变换、RemoteAppFramebuffer每会话共享Metal纹理、RemoteAppCanvasView局部采样和绝对物理像素输入映射。上传采用最多两个在途staging buffer与GPU blit，和全部窗口绘制共用命令队列；不在GPU读取期间CPU覆盖纹理。尺寸变化换新纹理，旧提交保留原资源。多窗口不分别复制整桌，脏区合并后只上传一次；缩放采样限制在区域边缘像素中心，避免混入相邻窗口。未知/空可见区域不画，不映射指针。
