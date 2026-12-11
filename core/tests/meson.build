@@ -103,6 +103,9 @@ test_rd_rdp_clipboard = executable('test_rd_rdp_clipboard', 'test_rd_rdp_clipboa
     dependencies: harbor_core_dep,
 )
 test('rd-rdp-clipboard', test_rd_rdp_clipboard)
+test_rd_rdp_display = executable('test_rd_rdp_display', 'test_rd_rdp_display.c',
+    include_directories: include_directories('../src'), dependencies: harbor_core_dep)
+test('rd-rdp-display', test_rd_rdp_display)
 test_rd_framebuffer = executable('test_rd_framebuffer', 'test_rd_framebuffer.c',
     include_directories: include_directories('../src'),
     dependencies: harbor_core_dep,

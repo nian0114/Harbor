@@ -85,10 +85,14 @@ typedef struct {
     pthread_mutex_t mu;
     CliprdrClientContext *clip;
     DispClientContext *disp;
+    DISPLAY_CONTROL_MONITOR_LAYOUT pending_display;
+    bool display_pending,display_ready;
+    uint64_t display_max_area;
     RdpgfxClientContext *gfx;
     pcRdpgfxSurfaceCommand surface_command;
     char *clip_text;         /* 本地剪贴板缓存 UTF-8，供 ServerFormatDataRequest 用 */
     pthread_mutex_t clip_mu;
+    pthread_mutex_t display_mu;
     unsigned prev_buttons;
     bool prompt_used;
     bool connected;
@@ -103,6 +107,26 @@ typedef struct {
 static rd_rdp *bep(hb_rd *rd) { return rd->be; }
 static hb_rd *ctx_rd(const rdpContext *c) { return rdp_map_get(c); }
 hb_rd *hb__rd_rdp_context(const rdpContext *c) { return ctx_rd(c); }
+
+static UINT32 desktop_scale(int scale) { return scale>=100 && scale<=500 ? (UINT32)scale : 100; }
+static UINT32 device_scale(int scale) { return scale==140 || scale==180 ? (UINT32)scale : 100; }
+static UINT32 physical_mm(int pixels,UINT32 scale)
+{
+    double mm=pixels*25.4/(96.0*scale/100.0);
+    return (UINT32)(mm<10 ? 10 : mm>10000 ? 10000 : mm);
+}
+static void apply_initial_display(rdpSettings *settings,const hb_rd_opts *options)
+{
+    UINT32 scale=desktop_scale(options->desktop_scale_factor);
+    UINT32 width=options->width>0 ? (UINT32)options->width : 1024;
+    UINT32 height=options->height>0 ? (UINT32)options->height : 768;
+    freerdp_settings_set_uint32(settings,FreeRDP_DesktopWidth,width);
+    freerdp_settings_set_uint32(settings,FreeRDP_DesktopHeight,height);
+    freerdp_settings_set_uint32(settings,FreeRDP_DesktopScaleFactor,scale);
+    freerdp_settings_set_uint32(settings,FreeRDP_DeviceScaleFactor,device_scale(options->device_scale_factor));
+    freerdp_settings_set_uint32(settings,FreeRDP_DesktopPhysicalWidth,physical_mm((int)width,scale));
+    freerdp_settings_set_uint32(settings,FreeRDP_DesktopPhysicalHeight,physical_mm((int)height,scale));
+}
 
 /* ---------- 指纹 ---------- */
 
@@ -418,6 +442,28 @@ static UINT rdp_surface_command(RdpgfxClientContext *gfx, const RDPGFX_SURFACE_C
 }
 #endif
 
+/* Retain the newest layout until Display Control capabilities arrive. The
+ * initial channel and its caps may arrive after the first UI resize request. */
+/* display_mu serializes channel callbacks and the rd input worker. */
+static void send_pending_display(rd_rdp *be)
+{
+    if (!be->disp || !be->display_ready || !be->display_pending || !be->disp->SendMonitorLayout) return;
+    uint64_t area=(uint64_t)be->pending_display.Width*be->pending_display.Height;
+    if (area>be->display_max_area) return; /* keep GPU scaling on unsupported sizes */
+    if (be->disp->SendMonitorLayout(be->disp,1,&be->pending_display)==CHANNEL_RC_OK) be->display_pending=false;
+}
+static UINT display_capabilities(DispClientContext *context,UINT32 monitors,UINT32 area_a,UINT32 area_b)
+{
+    rd_rdp *be=context->custom;
+    if (!be) return CHANNEL_RC_OK;
+    pthread_mutex_lock(&be->display_mu);
+    be->display_ready=monitors>0 && area_a>0 && area_b>0;
+    be->display_max_area=(uint64_t)area_a*area_b;
+    send_pending_display(be);
+    pthread_mutex_unlock(&be->display_mu);
+    return CHANNEL_RC_OK;
+}
+
 static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs *event)
 {
     rdpContext *c = context;
@@ -435,7 +481,10 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
          * with our receive callback leaves remote paste requests unanswered. */
         be->clip->ServerFormatDataResponse = clip_server_data_response;
     } else if (strcmp(event->name, DISP_DVC_CHANNEL_NAME) == 0) {
-        be->disp = event->pInterface;
+        pthread_mutex_lock(&be->display_mu);
+        be->disp = event->pInterface; be->display_ready=false;
+        be->disp->custom=be; be->disp->DisplayControlCaps=display_capabilities;
+        pthread_mutex_unlock(&be->display_mu);
     } else if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
         if (!gdi_graphics_pipeline_init(c->gdi, event->pInterface)) {
             setChannelError(c, ERROR_INTERNAL_ERROR, "RDP graphics pipeline initialization failed");
@@ -463,7 +512,10 @@ static void rdp_channel_disconnected(void *context, const ChannelDisconnectedEve
             be->clip->custom = NULL;
         be->clip = NULL;
     } else if (strcmp(event->name, DISP_DVC_CHANNEL_NAME) == 0) {
-        be->disp = NULL;
+        pthread_mutex_lock(&be->display_mu);
+        if (be->disp) be->disp->custom=NULL;
+        be->disp = NULL; be->display_ready=false;
+        pthread_mutex_unlock(&be->display_mu);
     } else if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0 &&
                be->gfx == event->pInterface) {
         gdi_graphics_pipeline_uninit(c->gdi, be->gfx);
@@ -615,7 +667,9 @@ static void rdp_post_disconnect(freerdp *instance)
     PubSub_UnsubscribeChannelDisconnected(context->pubSub, rdp_channel_disconnected);
     gdi_free(instance);
     be->clip = NULL;
-    be->disp = NULL;
+    pthread_mutex_lock(&be->display_mu);
+    be->disp = NULL; be->display_ready=false;
+    pthread_mutex_unlock(&be->display_mu);
     be->gfx = NULL;
 }
 
@@ -796,18 +850,18 @@ static void rdp_send_input(hb_rd *rd, rd_rdp *be, const rd_in *in)
         break;
     }
     case RD_IN_SIZE: {
-        if (!be->disp)
-            break;
         DISPLAY_CONTROL_MONITOR_LAYOUT lay = { 0 };
         lay.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
         lay.Width = (UINT32)in->w;
         lay.Height = (UINT32)in->h;
         lay.Orientation = ORIENTATION_LANDSCAPE;
-        lay.PhysicalWidth = (UINT32)(in->w / 96.0 * 25.4);
-        lay.PhysicalHeight = (UINT32)(in->h / 96.0 * 25.4);
-        lay.DesktopScaleFactor = 100;
-        lay.DeviceScaleFactor = 100;
-        be->disp->SendMonitorLayout(be->disp, 1, &lay);
+        lay.DesktopScaleFactor = desktop_scale(in->desktop_scale);
+        lay.DeviceScaleFactor = device_scale(in->device_scale);
+        lay.PhysicalWidth = physical_mm(in->w,lay.DesktopScaleFactor);
+        lay.PhysicalHeight = physical_mm(in->h,lay.DesktopScaleFactor);
+        pthread_mutex_lock(&be->display_mu);
+        be->pending_display=lay; be->display_pending=true; send_pending_display(be);
+        pthread_mutex_unlock(&be->display_mu);
         break;
     }
     case RD_IN_QUALITY:
@@ -928,10 +982,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
         freerdp_settings_set_string(s, FreeRDP_Password, rd->password);
     freerdp_settings_set_string(s, FreeRDP_Domain,
                                 rd->o.domain ? rd->o.domain : "");
-    freerdp_settings_set_uint32(s, FreeRDP_DesktopWidth,
-                                rd->o.width > 0 ? (UINT32)rd->o.width : 1024);
-    freerdp_settings_set_uint32(s, FreeRDP_DesktopHeight,
-                                rd->o.height > 0 ? (UINT32)rd->o.height : 768);
+    apply_initial_display(s,&rd->o);
     freerdp_settings_set_uint32(s, FreeRDP_ColorDepth, 32);
     freerdp_settings_set_bool(s, FreeRDP_NlaSecurity, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_TlsSecurity, TRUE);
@@ -1064,6 +1115,7 @@ void hb__rd_rdp_run(hb_rd *rd)
     rd->be = be;
     pthread_mutex_init(&be->mu, NULL);
     pthread_mutex_init(&be->clip_mu, NULL);
+    pthread_mutex_init(&be->display_mu, NULL);
 
     static pthread_once_t log_once = PTHREAD_ONCE_INIT;
     pthread_once(&log_once, rdp_init_log);
@@ -1082,6 +1134,7 @@ void hb__rd_rdp_destroy(hb_rd *rd)
         return;
     pthread_mutex_destroy(&be->mu);
     pthread_mutex_destroy(&be->clip_mu);
+    pthread_mutex_destroy(&be->display_mu);
     free(be->clip_text);
     free(be);
     rd->be = NULL;

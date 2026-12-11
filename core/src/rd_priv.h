@@ -26,6 +26,7 @@ typedef struct {
     uint32_t keysym, x11kc;
     bool down;
     int w, h;
+    int desktop_scale,device_scale;
     char *text; /* CLIPBOARD */
 } rd_in;
 

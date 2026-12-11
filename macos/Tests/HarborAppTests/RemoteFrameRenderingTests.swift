@@ -65,6 +65,18 @@ final class RemoteFrameRenderingTests: XCTestCase {
         XCTAssertEqual(canvas.frameCopies,2)
         XCTAssertEqual(bytes(try image(canvas))[0],32)
     }
+    func testOriginalPixelScaleKeepsPointerCoordinatesInThePhysicalFramebuffer() throws {
+        let canvas = RdCanvasView(frame:NSRect(x:0,y:0,width:800,height:600),composited:false)
+        canvas.setSize(480,320); canvas.orig = true; canvas.framebufferScale = 2
+        let rect = canvas.drawRect()
+        XCTAssertEqual(rect.w,240); XCTAssertEqual(rect.h,160)
+        XCTAssertEqual(rect.x,280); XCTAssertEqual(rect.y,220)
+        let point = try XCTUnwrap(canvas.fbPoint(NSPoint(x:400,y:300)))
+        XCTAssertEqual(point.0,240); XCTAssertEqual(point.1,160)
+        XCTAssertNil(canvas.fbPoint(NSPoint(x:279,y:300)))
+        canvas.framebufferScale = 1
+        XCTAssertEqual(canvas.drawRect().w,480)
+    }
     func testCompositedImagePreservesBGRXAndItsSnapshotAcrossUpdates() throws {
         let source=FrameSource(width:2,height:2)
         source.pixel(0,0,0,0,255); source.pixel(1,0,0,255,0)

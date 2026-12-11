@@ -34,6 +34,39 @@ Pop-out fullscreen reparents the existing canvas and controls into an independen
 
 `HB_RD_EV_STAGE.code` is a stable `hb_rd_stage`: `HB_RD_STAGE_TRANSPORT = 1`, `HB_RD_STAGE_HANDSHAKE = 2`, `HB_RD_STAGE_AUTHENTICATION = 3`. The text remains localized diagnostic output. Consumers must advance progress from these codes and `CONNECTED`/`PROMPT`/`ERROR`, never parse translated text or use a timer to claim network success. VNC emits handshake after its TCP connection; authentication is emitted from the actual password callback. RDP setup remains transport until a real authentication callback or final connection event.
 
-The macOS resolution, color-depth and clipboard buttons open separate single-setting menus. Resolution presets are followed by a dedicated custom-size sheet and an explicit save-defaults action. Custom input is validated without changing live settings until Apply. Routine changes are silent; only a successful Vault save produces a success receipt. Full settings and advanced input commands remain available from the native Session menu and the connection failure page.
+The macOS toolbar groups Display (resolution/depth/defaults), Forwarding (protocol-specific audio/clipboard/input/files), View (embedded/detached/fullscreen) and the current presentation’s ending action. VNC hides audio and exposes only 32/16/8-bit UI choices; legacy Core callers requesting VNC 24-bit retain the 32-bit wire container behavior. Resolution presets are followed by a dedicated custom-size sheet and an explicit save-defaults action. Custom input is validated without changing live settings until Apply. Routine changes are silent; only a successful Vault save produces a success receipt. Full settings and advanced input commands remain available from the native Session menu and the connection failure page.
 
 Fullscreen toolbar auto hide uses a 16px top reveal region and retains an already revealed bar while the pointer is within 66px of the top or over the bar. Menus and sheets keep it revealed. Hide delays are 260ms after leaving, 280ms after a menu/sheet closes and 320ms after unpinning while away. Hidden controls immediately stop receiving clicks/focus; a noninteractive snapshot supplies the 220ms slide and 180ms fade. The existing canvas, controls and reveal state survive metadata updates. Returning, detaching and closing cancel timers/monitors. Reduced motion preserves these state transitions without animation. Escape dismisses a menu before leaving fullscreen.
+
+
+## RDP physical pixels and HiDPI
+
+`hb_rd_opts.desktop_scale_factor` accepts 100…500 percent and
+`device_scale_factor` accepts 100, 140 or 180 (MS-RDPEDISP device-scale values).
+Zero or invalid initial factors retain the legacy 100-percent default. The
+initial FreeRDP settings include these factors and consistent physical sizes.
+`hb_rd_request_scaled_size(rd, width, height, desktop, device)` queues physical
+pixel dimensions and explicit factors on the same worker. Invalid factors or
+out-of-range dimensions are rejected; the legacy request-size API uses valid
+initial factors or 100/100. VNC accepts only 100/100 and sends no RDP DPI fields.
+
+Display Control stores the newest pending layout until its channel and server
+capabilities are ready. Requests exceeding the advertised area retain local
+GPU scaling. Channel callbacks and the input worker serialize display state;
+no UI thread directly calls FreeRDP. A successful SendMonitorLayout queues a
+request, not an acknowledgment that Windows applied it. Actual framebuffer
+resize events remain the source of truth for the remote pixel dimensions.
+
+macOS auto resolution multiplies viewport points by the current window backing
+factor and keeps requests within 5120×2880. Fixed/custom resolutions remain
+literal remote pixel counts while DPI can change independently. Moving between
+screens resends scale even when a fixed pixel size stays unchanged. Backing
+callbacks are coalesced after view mounting, followed by the existing 150ms
+network debounce. Retina 2× requests desktop scale 200 and device scale 180.
+The display menu labels the scale as requested, since the protocol supplies no
+reliable per-request acknowledgment of the applied Windows UI scale.
+
+RDP Original size maps one framebuffer pixel to one backing pixel, retaining
+physical framebuffer coordinates for pointer input. Fit mode continues to
+scale in Metal/Core Animation. VNC keeps its existing logical framebuffer
+presentation and negotiates dimensions only through ExtendedDesktopSize.
