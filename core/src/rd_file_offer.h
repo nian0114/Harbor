@@ -11,6 +11,7 @@
 typedef struct hb_rd_file_offer hb_rd_file_offer;
 #define HB_RD_FILE_OFFER_LIMIT 64
 #define HB_RD_FILE_CHUNK_LIMIT (1024u * 1024u)
+bool hb__rd_file_name_valid(const char *name);
 hb_rd_file_offer *hb__rd_file_offer_new(const char *const *paths,size_t count);
 void hb__rd_file_offer_free(hb_rd_file_offer *offer);
 size_t hb__rd_file_offer_count(const hb_rd_file_offer *offer);
