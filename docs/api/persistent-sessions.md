@@ -149,3 +149,19 @@ The real SSH/SFTP regression `test_persistent_ssh BUNDLE [--jump]` proves the
 fixture-only remote HOME before allowing installation, then validates replay,
 16MiB output, exit status, stop/cleanup and uninstall. Supplying the Meson bundle
 option enables both direct and ProxyJump regressions automatically.
+
+## Unattended SSH attempts
+
+Core `hb_ssh_opts.noninteractive` makes one attempt using available credentials.
+Unknown/changed host keys fail without emitting a trust challenge; secret and
+identity prompts are not emitted or awaited. External SSH Agents and FIDO2
+signing are skipped to avoid prompts outside Harbor. Stored software-key
+passphrases/passwords may be used; a further challenge cancels the attempt.
+Interactive callers keep their existing behavior when the flag is false.
+
+For persistent SSH, unattended attempts require attach with `create=false` and
+`takeover=false`. Stop/uninstall are rejected. The existing remote component
+must answer its supported version check; the client does not install or upgrade
+it. The saved target/endpoint guards still run before preparation or attachment.
+Native code must separately select which restored foreground session may try
+this mode; the flag does not enable application startup connections by itself.

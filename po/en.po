@@ -9907,3 +9907,6 @@ msgstr "Cannot save the template. Check its name and text, or reopen it to load 
 
 msgid "已有工作保留自己的岗位正文和版本，删除不会改写当前任务。"
 msgstr "Existing work keeps its own role text and version. Deletion does not rewrite current tasks."
+
+msgid "自动恢复需要手动验证主机密钥"
+msgstr "Automatic restoration requires manual host-key verification"

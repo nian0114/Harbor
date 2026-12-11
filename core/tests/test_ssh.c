@@ -531,6 +531,24 @@ static void test_known_match(void)
     hb_session_free(s);
 }
 
+static void test_noninteractive_restore_boundaries(void)
+{
+    for(int kind=0;kind<6;kind++){
+        hb_ssh_opts options=base_opts();options.noninteractive=true;options.command="printf restored; exit 0";
+        const char *known[]={kind==2?fix_khline_bad:fix_khline};
+        if(kind!=1){options.known_lines=known;options.nknown=1;}
+        if(kind==3||kind==5){options.target.privkey=fix_key_enc;options.target.passphrase=kind==5?"pw123":NULL;}
+        if(kind==4){options.target.auth=HB_SSH_AUTH_PASSWORD;options.target.privkey=NULL;options.target.prompt_identity=true;}
+        drv state;drv_init(&state);
+        hb_session *session=hb_session_new_ssh(&options,24,80,100);CHECK(session!=NULL);if(!session)continue;
+        CHECK(drv_run(session,&state,10000));CHECK_EQ_INT(state.hk_n,0);CHECK_EQ_INT(state.prompt_n,0);
+        CHECK_EQ_INT(state.connected,kind==0||kind==5?1:0);
+        if(kind==1)CHECK_EQ_INT(state.err_code,HB_SSH_ERR_HOSTKEY_REJECTED);
+        if(kind==2)CHECK_EQ_INT(state.err_code,HB_SSH_ERR_HOSTKEY_CHANGED);
+        hb_session_free(session);
+    }
+}
+
 /* 2b. FR-09 acc3：经 vault 导入的 ssh-keygen -H 哈希行 → 真实连接无 HOSTKEY */
 static void test_known_hashed(void)
 {
@@ -1646,6 +1664,7 @@ int main(void)
     test_parse_target();        /* 不依赖 sshd 的先跑 */
     test_tofu();
     test_known_match();
+    test_noninteractive_restore_boundaries();
     test_known_hashed();
     test_mismatch_reject();
     test_unknown_reject();
