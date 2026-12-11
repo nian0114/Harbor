@@ -179,7 +179,10 @@ final class TerminalMetalRenderer {
     }
     func configure(_ layer: CAMetalLayer) {
         layer.device = resources.device; layer.pixelFormat = .bgra8Unorm
-        layer.framebufferOnly = true; layer.maximumDrawableCount = 2
+        // Leave a third drawable for the compositor while the next frame is
+        // prepared. Two slots can block nextDrawable on the main thread until
+        // scanout releases the previous surface, consuming the 120Hz budget.
+        layer.framebufferOnly = true; layer.maximumDrawableCount = 3
         layer.displaySyncEnabled = true; layer.presentsWithTransaction = false
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
     }
