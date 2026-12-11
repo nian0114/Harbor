@@ -129,3 +129,6 @@ FR-24桌面快照修复：只读、原始大小现作为可选显示元数据保
 
 
 FR-24损坏快照修复：启动读取遇到截断JSON、缺失/无效字段、未知版本或超限文件时，原文件以0600权限原位改名保留为session-state-rejected-<UUID>.json，展示提示后启动干净布局并继续注册500ms checkpoint/退出持久化。权限和IO故障不伪装成格式损坏；符号链接、目录等不移动或跟随，读取增加NONBLOCK避免特殊文件阻塞。10项原生生命周期与10项布局模型回归通过，覆盖保留原字节及权限、后续写入/正常退出仍有效和拒绝链接/目录；i18n通过。日志：recovery-corrupt-native.log、recovery-corrupt-model.log。
+
+
+FR-07尺寸回执修复：画面菜单顶部与tooltip对固定/自定义尺寸同时显示真实framebuffer与请求值，未收到首帧尺寸前明确“待服务器确认”；服务端拒绝/延迟resize时不再把请求冒充实际尺寸。11项原生桌面控件回归与i18n通过，覆盖预设、自定义、不匹配、确认后收敛和auto模式；契约同步docs/api/remote-desktop.md。日志：desktop-actual-size-native.log。

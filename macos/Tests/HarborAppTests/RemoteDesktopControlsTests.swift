@@ -7,6 +7,25 @@ import XCTest
 
 final class RemoteDesktopControlsTests: XCTestCase {
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
+    func testResolutionMenuReportsActualFramebufferUntilServerAppliesRequest() throws {
+        let tab = DesktopTab(hostId:UUID().uuidString,title:"fixture")
+        defer { tab.kill() }
+        let canvas = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? RdCanvasView }.first)
+        let button = try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == "rd-open-resolution" })
+        var settings = RemoteDesktopSettings(); settings.resolution = "1920x1080"
+        XCTAssertTrue(tab.applyRemoteSettings(settings))
+        XCTAssertTrue(button.toolTip?.hasPrefix(String(format:L("请求 %@ · 待服务器确认"),"1920×1080")) == true)
+        canvas.setSize(1280,720); XCTAssertTrue(tab.applyRemoteSettings(settings))
+        XCTAssertTrue(button.toolTip?.hasPrefix(String(format:L("实际 %d×%d · 请求 %@"),1280,720,"1920×1080")) == true)
+        XCTAssertEqual(tab.remoteMenuEntries(.display).first?.title,button.toolTip)
+        settings.resolution = "custom"; settings.customWidth = 2560; settings.customHeight = 1440
+        XCTAssertTrue(tab.applyRemoteSettings(settings))
+        XCTAssertTrue(button.toolTip?.hasPrefix(String(format:L("实际 %d×%d · 请求 %@"),1280,720,"2560×1440")) == true)
+        canvas.setSize(2560,1440); XCTAssertTrue(tab.applyRemoteSettings(settings))
+        XCTAssertTrue(button.toolTip?.hasPrefix("2560×1440 · ") == true)
+        settings.resolution = "auto"; XCTAssertTrue(tab.applyRemoteSettings(settings))
+        XCTAssertTrue(button.toolTip?.contains("2560×1440") == true)
+    }
     func testDockedToolbarKeepsItsBorderHeightAndTruncatesRoutesAtTheEnd() throws {
         let tab = DesktopTab(hostId: UUID().uuidString, title: "fixture")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
