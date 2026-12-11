@@ -462,3 +462,9 @@ Core全部目标编译通过；1705条RAIL检查与真实TLS/RDP、display、pai
 修复原生普通几何提案将整组新尺寸限制套用到未改变维度的问题：例如窗口当前400×200，应用随后提高最小值至500×300，仍应允许只移动位置，或保持宽400而将高度放大至400；只有实际改变的轴需要满足新边界。Core结束/移动控制已按该规则复核，原生提案现与之保持一致，越界的实际尺寸变化仍拒绝并回退到peer几何，不隐式扩大另一轴。
 
 回归修复前两个断言失败，修复后26项原生几何/窗口/画面回归通过，日志rail-track-axis-before.log、rail-track-axis-after.log。
+
+## FR-07 owner实例身份基础
+
+Core完整窗口快照新增owner_generation十进制字符串，精确保留uint64代次，避免JSON double在2^53以上丢精度。OWNER字段到达时绑定当前owner实例；先于owner创建的弹窗等待首次实例并更新快照。owner删除后保留已绑定旧代次，不因ID复用自动改挂新窗口，只有新的显式OWNER字段才重新绑定。macOS模型兼容缺字段的旧快照为未绑定，拒绝非法/溢出/非规范或numeric代次，并区分WS_DISABLED与WS_EX_NOACTIVATE。
+
+1771条Core RAIL检查和22项原生模型/窗口/画面回归通过，日志rail-owner-generation-core.log、rail-owner-generation-native.log。该阶段提供身份元数据，原生owner关系、模态焦点/输入门禁和循环处理在后续阶段接入，不将其计为已完成的Windows弹窗联验。

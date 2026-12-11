@@ -12,6 +12,8 @@
 #define RAIL_RECTS 256
 typedef struct {
     uint64_t generation;
+    uint64_t owner_generation;
+    bool owner_pending;
     uint32_t id,owner,style,extended,show,client_width,client_height;
     int32_t x,y,width,height,client_x,client_y;
     int32_t delta_x,delta_y,visible_x,visible_y;
@@ -76,6 +78,8 @@ static void rail_window_event(hb_rd_rail *r,const rail_window *w)
 {
     cJSON *json=cJSON_CreateObject();if(!json){rail_unavailable(r,"allocation_failed");return;}
     cJSON_AddNumberToObject(json,"id",w->id);cJSON_AddNumberToObject(json,"owner",w->owner);
+    char owner_generation[32];snprintf(owner_generation,sizeof owner_generation,"%llu",(unsigned long long)w->owner_generation);
+    cJSON_AddStringToObject(json,"owner_generation",owner_generation);
     cJSON_AddNumberToObject(json,"style",w->style);cJSON_AddNumberToObject(json,"extended_style",w->extended);
     cJSON_AddNumberToObject(json,"show",w->show);cJSON_AddStringToObject(json,"title",w->title);
     cJSON_AddNumberToObject(json,"x",w->x);cJSON_AddNumberToObject(json,"y",w->y);
@@ -96,7 +100,7 @@ static void rail_window_event(hb_rd_rail *r,const rail_window *w)
         if(cJSON_GetArraySize(limits)!=8){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
     }
     if(!rail_json_rects(json,"rects",w->rects,w->rect_count)||!rail_json_rects(json,"visibility",w->visibility,w->visible_count)||
-       cJSON_GetArraySize(json)!=24){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
+       cJSON_GetArraySize(json)!=25){cJSON_Delete(json);rail_unavailable(r,"allocation_failed");return;}
     char *text=cJSON_PrintUnformatted(json);cJSON_Delete(json);if(!text){rail_unavailable(r,"allocation_failed");return;}
     hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW,.id=w->id,.done=w->generation,.x=w->x,.y=w->y,.w=w->width,.h=w->height,.text=text};
     hb__rd_push_owned(r->rd,&event);
@@ -115,7 +119,10 @@ static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info
     rail_window next=fresh?(rail_window){.id=info->windowId}:r->windows[index];
     if(fresh){next.generation=atomic_fetch_add(&r->rd->rail_window_sequence,1)+1;if(!next.generation)goto bad;}
     UINT32 flags=info->fieldFlags;
-    if(flags&WINDOW_ORDER_FIELD_OWNER)next.owner=state->ownerWindowId;
+    if(flags&WINDOW_ORDER_FIELD_OWNER){
+        next.owner=state->ownerWindowId;next.owner_generation=0;next.owner_pending=next.owner!=0;
+        for(size_t i=0;i<r->count;i++)if(r->windows[i].id==next.owner){next.owner_generation=r->windows[i].generation;next.owner_pending=false;break;}
+    }
     if(flags&WINDOW_ORDER_FIELD_STYLE){next.style=state->style;next.extended=state->extendedStyle;}
     if(flags&WINDOW_ORDER_FIELD_SHOW){if(state->showState>11)goto bad;next.show=state->showState;}
     if(flags&WINDOW_ORDER_FIELD_TITLE)if(!rail_title(&state->titleInfo,next.title))goto bad;
@@ -137,7 +144,12 @@ static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info
        next.client_x < -1000000||next.client_x>1000000||next.client_y < -1000000||next.client_y>1000000||
        next.delta_x < -1000000||next.delta_x>1000000||next.delta_y < -1000000||next.delta_y>1000000||
        next.visible_x < -1000000||next.visible_x>1000000||next.visible_y < -1000000||next.visible_y>1000000)goto bad;
-    r->windows[index]=next;if(fresh)r->count++;rail_window_event(r,&next);ok=!r->failed;goto out;
+    r->windows[index]=next;if(fresh)r->count++;rail_window_event(r,&next);
+    if(fresh)for(size_t i=0;i<r->count&&!r->failed;i++){
+        rail_window *child=&r->windows[i];
+        if(child->owner_pending&&child->owner==next.id){child->owner_generation=next.generation;child->owner_pending=false;rail_window_event(r,child);}
+    }
+    ok=!r->failed;goto out;
 bad:
     rail_unavailable(r,"invalid_window_order");
 out:

@@ -34,6 +34,16 @@ final class RemoteAppRenderingTests: XCTestCase {
         XCTAssertThrowsError(try state(id:11))
         XCTAssertThrowsError(try state(["width":32769]))
     }
+    func testOwnerGenerationKeepsFullPrecisionAndWindowActivationFlagsRemainDistinct() throws {
+        let large = try state(["owner":20,"owner_generation":"9007199254740993"])
+        XCTAssertEqual(large.ownerInstanceGeneration,9_007_199_254_740_993)
+        XCTAssertTrue(large.isEnabled); XCTAssertTrue(large.permitsActivation)
+        XCTAssertEqual(try state().ownerInstanceGeneration,0)
+        let disabled = try state(["style":0x08000000]); XCTAssertFalse(disabled.isEnabled); XCTAssertFalse(disabled.permitsActivation)
+        let tooltip = try state(["extended_style":0x08000000]); XCTAssertTrue(tooltip.isEnabled); XCTAssertFalse(tooltip.permitsActivation)
+        for value in ["-1","01","18446744073709551616"] { XCTAssertThrowsError(try state(["owner_generation":value])) }
+        XCTAssertThrowsError(try state(["owner_generation":9007199254740993]))
+    }
     func testOmittedClientOriginUsesWindowGeometryUntilAnExplicitOffsetArrives() throws {
         let missing = try state(["client_offset_known":false,"client_x":0,"client_y":0])
         XCTAssertEqual(missing.paintRegions(framebuffer:CGSize(width:8,height:6)),[CGRect(x:0,y:0,width:4,height:3)])
