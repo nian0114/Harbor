@@ -34,6 +34,21 @@ final class SessionRecoveryTests: AppControllerTestCase {
         try recovery.store.write(saved); app.recovery = recovery; try recovery.start(); return recovery
     }
     private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testCorruptSnapshotPreservesOriginalAndContinuesLayoutPersistence() throws {
+        let recovery = SessionRecoveryCoordinator(app:app,directory:directory); app.recovery = recovery
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        let bytes = Data("{incomplete".utf8); try bytes.write(to:recovery.store.file)
+        try recovery.start()
+        XCTAssertEqual(recovery.pendingTabCount,0); XCTAssertNil(recovery.lastWriteError)
+        XCTAssertNil(app.win.attachedSheet)
+        app.win.newLocalTab()
+        XCTAssertTrue(recovery.finish(restoreOnLaunch:true))
+        let saved = try XCTUnwrap(recovery.store.read())
+        XCTAssertTrue(saved.cleanExit); XCTAssertTrue(saved.restoreOnLaunch)
+        XCTAssertEqual(saved.windows.first?.tabs.count,1)
+        let rejected = try XCTUnwrap(FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil).first { $0.lastPathComponent.hasPrefix("session-state-rejected-") })
+        XCTAssertEqual(try Data(contentsOf:rejected),bytes)
+    }
     func testDirtyLaunchShowsBannerWithoutStartingSessionsAndKeepsNewWorkOnRecovery() throws {
         let saved = layout(),recovery = try start(saved)
         XCTAssertEqual(app.win.tabs.count,2); XCTAssertEqual(recovery.pendingTabCount,1)

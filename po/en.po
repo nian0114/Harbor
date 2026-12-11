@@ -9224,6 +9224,9 @@ msgstr "Session recovery policy"
 msgid "会话布局保存失败，请检查本地数据目录"
 msgstr "Could not save the session layout. Check the local data directory."
 
+msgid "上次会话布局无法读取，已保留原文件并重建恢复记录"
+msgstr "The previous layout could not be read. The original file was kept and recovery records were rebuilt."
+
 msgid "Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"
 msgstr "Harbor did not quit normally. Restore the previous %d tabs and split layouts?"
 

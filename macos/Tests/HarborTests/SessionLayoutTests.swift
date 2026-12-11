@@ -126,4 +126,31 @@ final class SessionLayoutTests: XCTestCase {
         for index in (5..<25).reversed() { XCTAssertEqual(stack.consumeLatest()?.tab.title,String(index)) }
         XCTAssertNil(stack.latest)
     }
+    func testInvalidMetadataIsQuarantinedAndFutureCheckpointsRemainUsable() throws {
+        var future = fixture(); future.schema = 99
+        let cases = [Data("{truncated".utf8),try JSONEncoder().encode(future),Data("{}".utf8),Data(repeating:32,count:SessionLayoutStore.maximumBytes+1)]
+        for bytes in cases {
+            let store = SessionLayoutStore(directory:try directory())
+            try bytes.write(to:store.file)
+            let launch = try store.beginRecoverableRun(),rejected = try XCTUnwrap(launch.rejectedFile)
+            XCTAssertNil(launch.previous); XCTAssertEqual(try Data(contentsOf:rejected),bytes)
+            let mode = try XCTUnwrap(FileManager.default.attributesOfItem(atPath:rejected.path)[.posixPermissions] as? NSNumber)
+            XCTAssertEqual(mode.intValue & 0o777,0o600)
+            XCTAssertEqual(try store.read(),SessionLayout())
+            let current = fixture(); try store.write(current); XCTAssertEqual(try store.read(),current)
+        }
+    }
+    func testRecoverableLaunchNeverQuarantinesSymlinksOrDirectories() throws {
+        let root = try directory(),store = SessionLayoutStore(directory:root),target = root.appendingPathComponent("external")
+        let bytes = Data("invalid but must remain untouched".utf8)
+        try bytes.write(to:target)
+        try FileManager.default.createSymbolicLink(at:store.file,withDestinationURL:target)
+        XCTAssertThrowsError(try store.beginRecoverableRun())
+        XCTAssertEqual(try Data(contentsOf:target),bytes)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath:store.file.path),target.path)
+        try FileManager.default.removeItem(at:store.file)
+        try FileManager.default.createDirectory(at:store.file,withIntermediateDirectories:false)
+        XCTAssertThrowsError(try store.beginRecoverableRun())
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:root.path).sorted(),["external","session-state.json"])
+    }
 }

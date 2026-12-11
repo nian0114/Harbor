@@ -126,3 +126,6 @@ FR-24桌面快照修复：只读、原始大小现作为可选显示元数据保
 布局和关闭栈保存原持久会话ID、完整配置目标链SHA256与Core验证端点摘要，待连接状态再次保存也不会丢失；不保存controller令牌、凭据或回放内容。恢复只使用create=false/takeover=false，目标、用户、跳板链或持久模式变更时本地拒绝；认证后Core再次核对包含实际主机公钥的端点链，在OS探测、命令提示、安装和附着前拒绝不匹配。原会话不存在/占用时保留错误，不静默新建；明确新会话、选会话或标准SSH才清除旧引用。
 
 18项原生恢复/生命周期回归及11项模型回归通过；真实加密SSH直连和ProxyJump各36条断言通过，包含匹配端点恢复远端原PTY与完整16MiB输出、不匹配时没有ENDPOINT事件且未创建远端.harbor目录。i18n通过。日志：persistent-restore-native-final.log、persistent-restore-model.log、persistent-restore-ssh.log、persistent-restore-jump.log；契约见docs/api/persistent-sessions.md。安全免交互自动重连、标准SSH的tmux提示、进程级SIGKILL与真实桌面恢复验收仍待完成。
+
+
+FR-24损坏快照修复：启动读取遇到截断JSON、缺失/无效字段、未知版本或超限文件时，原文件以0600权限原位改名保留为session-state-rejected-<UUID>.json，展示提示后启动干净布局并继续注册500ms checkpoint/退出持久化。权限和IO故障不伪装成格式损坏；符号链接、目录等不移动或跟随，读取增加NONBLOCK避免特殊文件阻塞。10项原生生命周期与10项布局模型回归通过，覆盖保留原字节及权限、后续写入/正常退出仍有效和拒绝链接/目录；i18n通过。日志：recovery-corrupt-native.log、recovery-corrupt-model.log。
