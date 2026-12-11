@@ -125,6 +125,37 @@ final class CollaborationEngineTests:XCTestCase {
         try complete(retry,.pass,engine:&engine)
         XCTAssertEqual(engine.runs[id]?.phase,.passed)
     }
+    func testAssistanceVotesCannotApproveNewPrimaryResultsFromAnotherContext() throws {
+        let graph=try reviewGraph(count:2,judges:2),id=graph.works[0].id
+        var engine=try CollaborationEngine(graph:graph);let states=availability(graph)
+        let primary=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(primary.count,2)
+        try complete(primary[0],.blocked,engine:&engine)
+        let assistance=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(assistance.count,2)
+        for ticket in assistance { try complete(ticket,.pass,engine:&engine,judge:true) }
+        let retry=try XCTUnwrap(try engine.claim(availability:states,at:now).first { $0.workID==id })
+        try complete(primary[1],.fail,engine:&engine)
+        try complete(retry,.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[id]?.phase,.adjudication,"Earlier assistance cannot silently decide the new mixed review")
+        XCTAssertTrue(engine.runs[id]?.verdicts.isEmpty==true)
+        let fresh=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(fresh.count,2)
+        for old in assistance { XCTAssertThrowsError(try complete(old,.pass,engine:&engine,judge:true)) }
+        if fresh.count==2 {
+            try complete(fresh[0],.pass,engine:&engine,judge:true);try complete(fresh[1],.fail,engine:&engine,judge:true)
+            XCTAssertEqual(engine.runs[id]?.phase,.human);XCTAssertEqual(engine.runs[id]?.humanReason,.tie)
+        }
+    }
+    func testChangedPrimaryEvidenceRevokesPendingAssistanceTickets() throws {
+        let graph=try reviewGraph(count:2,judges:2),id=graph.works[0].id
+        var engine=try CollaborationEngine(graph:graph);let states=availability(graph)
+        let primary=try engine.claim(availability:states,at:now).filter { $0.workID==id }
+        try complete(primary[0],.blocked,engine:&engine)
+        let old=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(old.count,2)
+        try complete(primary[1],.fail,engine:&engine)
+        for ticket in old { XCTAssertThrowsError(try complete(ticket,.pass,engine:&engine,judge:true)) }
+        let current=try engine.claim(availability:states,at:now).filter { $0.workID==id };XCTAssertEqual(current.count,2)
+        XCTAssertTrue(Set(current.map(\.id)).isDisjoint(with:old.map(\.id)))
+        XCTAssertNotEqual(engine.runs[id]?.phase,.passed);XCTAssertEqual(engine.runs[id]?.results.count,2)
+    }
     func test429ReplacementDoesNotCountFailureOrStealBackAndStaleTicketCannotFinish() throws {
         var graph = CollaborationGraph()
         graph.members = [.init(name:"First"),.init(name:"Second")]

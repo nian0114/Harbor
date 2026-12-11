@@ -168,6 +168,15 @@ public struct CollaborationEngine: Codable, Equatable {
             let judges = work.assignments.filter { $0.duty == .onDemand }.map(\.memberID)
             if judges.allSatisfy({ id in run.verdicts.contains { $0.memberID == id } }) { run.manualIntervention = false }
         } else {
+            if work.kind == .review {
+                let judges=Set(work.assignments.filter { $0.duty == .onDemand }.map(\.memberID))
+                if !run.verdicts.isEmpty || run.tickets.contains(where:{ judges.contains($0.memberID) }) {
+                    // A new primary result changes the evidence being judged.
+                    // Earlier assistance and in-flight verdicts cannot decide it.
+                    run.verdicts=[];run.tickets.removeAll { judges.contains($0.memberID) };run.manualIntervention=false
+                    run.phase=run.tickets.contains(where:{ $0.id != ticket.id }) ? .running : .waiting
+                }
+            }
             run.results.removeAll { $0.memberID == result.memberID }; run.results.append(result)
         }
         run.tickets.removeAll { $0.id == ticket.id }
