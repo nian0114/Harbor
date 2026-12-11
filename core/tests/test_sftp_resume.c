@@ -19,6 +19,7 @@
 #define hb_sftp_mkdir fixture_hb_sftp_mkdir
 #define hb_sftp_pause fixture_hb_sftp_pause
 #define hb_sftp_realpath fixture_hb_sftp_realpath
+#define hb_sftp_read fixture_hb_sftp_read
 #define hb_sftp_remove fixture_hb_sftp_remove
 #define hb_sftp_rename fixture_hb_sftp_rename
 #define hb_sftp_result_free fixture_hb_sftp_result_free
