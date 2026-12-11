@@ -128,7 +128,7 @@ final class SessionRecoveryTests: AppControllerTestCase {
         XCTAssertEqual(app.applicationShouldTerminate(NSApp),.terminateNow)
         old.close()
         XCTAssertTrue(app.mainWindows.isEmpty)
-        app.showMainWindow()
+        XCTAssertTrue(app.applicationShouldHandleReopen(NSApp,hasVisibleWindows:false))
         XCTAssertFalse(app.win === old); XCTAssertEqual(app.win.tabs.count,2)
         XCTAssertEqual(app.mainWindows.count,1)
     }
