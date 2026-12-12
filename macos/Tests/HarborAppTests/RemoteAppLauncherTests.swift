@@ -5,6 +5,54 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLauncherTests: XCTestCase {
+    func testFavoriteSelectionRequiresConfirmationAndDropsOldArguments() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"host/a")
+        let window = window()
+        var sent: [RemoteAppLaunchRequest] = []
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ sent.append($0); return 1 })
+        launcher.favorites = favorites
+        defer { launcher.invalidate(); window.close(); try? FileManager.default.removeItem(at:root) }
+        launcher.present(in:window); pump()
+        let modal = try XCTUnwrap(launcher.modal)
+        let popup = try XCTUnwrap(descendants(modal).compactMap { $0 as? RemoteAppFavoritesMenu }.first)
+        let menu = try XCTUnwrap(popup.menu)
+        let program = try field(launcher,"program")
+        program.stringValue = " ||editor "
+        try field(launcher,"arguments").stringValue = "--private"
+        try field(launcher,"directory").stringValue = "private"
+        XCTAssertTrue(menu.delegate === popup)
+        popup.menuNeedsUpdate(menu)
+        XCTAssertTrue(try XCTUnwrap(menu.item(at:1)).isEnabled)
+        menu.performActionForItem(at:1)
+        XCTAssertEqual(try favorites.load(),["||editor"])
+        XCTAssertEqual(try RemoteAppFavorites(dataDir:root,hostID:"host/b").load(),[])
+        program.stringValue = "other.exe"
+        popup.menuNeedsUpdate(menu)
+        let item = try XCTUnwrap(menu.items.firstIndex { $0.representedObject as? String == "||editor" })
+        menu.performActionForItem(at:item)
+        XCTAssertEqual(program.stringValue,"||editor")
+        popup.menuNeedsUpdate(menu)
+        menu.performActionForItem(at:1)
+        XCTAssertEqual(try favorites.load(),[])
+        XCTAssertTrue(sent.isEmpty)
+        try submit(launcher)
+        XCTAssertEqual(sent,[RemoteAppLaunchRequest(program:"||editor")!])
+    }
+
+    func testFavoriteLimitAndCorruptFilePreservation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"a")
+        for i in 0..<64 { try favorites.update("app-\(i)",add:true) }
+        try favorites.update("app-0",add:true)
+        XCTAssertThrowsError(try favorites.update("overflow",add:true))
+        XCTAssertEqual(try favorites.load().count,64)
+        let corrupt = try JSONEncoder().encode(["bad\npath"])
+        try corrupt.write(to:favorites.file)
+        XCTAssertThrowsError(try favorites.update("app",add:true))
+        XCTAssertEqual(try Data(contentsOf:favorites.file),corrupt)
+    }
     private func pump() { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05)) }
     private func window() -> NSWindow {
         _ = NSApplication.shared

@@ -1,0 +1,107 @@
+import AppKit
+import CryptoKit
+import HarborKit
+
+/// Only explicit program selections belong here. Launch arguments may contain secrets.
+struct RemoteAppFavorites {
+    let file: URL
+    init(dataDir: URL, hostID: String) {
+        let key = SHA256.hash(data:Data(hostID.utf8)).map { String(format:"%02x",$0) }.joined()
+        file = dataDir.appendingPathComponent("remote-app-favorites").appendingPathComponent(key + ".json")
+    }
+
+    func load() throws -> [String] {
+        let data: Data
+        do { data = try Data(contentsOf:file) }
+        catch CocoaError.fileReadNoSuchFile { return [] }
+        let programs = try JSONDecoder().decode([String].self,from:data)
+        guard programs.count <= 64, Set(programs).count == programs.count,
+              programs.allSatisfy({ RemoteAppLaunchRequest(program:$0)?.program == $0 })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        return programs
+    }
+
+    func update(_ raw: String, add: Bool) throws {
+        guard let program = RemoteAppLaunchRequest(program:raw)?.program else { throw CocoaError(.validationMissingMandatoryProperty) }
+        var programs = try load()
+        if add {
+            guard !programs.contains(program) else { return }
+            guard programs.count < 64 else { throw CocoaError(.fileWriteOutOfSpace) }
+            programs.insert(program,at:0)
+        } else {
+            guard let index = programs.firstIndex(of:program) else { return }
+            programs.remove(at:index)
+        }
+        try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true,
+                                               attributes:[.posixPermissions:0o700])
+        try JSONEncoder().encode(programs).write(to:file,options:.atomic)
+    }
+}
+
+final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
+    private let favorites: RemoteAppFavorites
+    private let program, arguments, directory, error: NSTextField
+    private weak var sheet: HModal?
+
+    init(_ favorites: RemoteAppFavorites, sheet: HModal, program: NSTextField, arguments: NSTextField,
+         directory: NSTextField, error: NSTextField) {
+        self.favorites = favorites
+        self.sheet = sheet
+        self.program = program
+        self.arguments = arguments
+        self.directory = directory
+        self.error = error
+        super.init(frame:.zero,pullsDown:true)
+        addItem(withTitle:L("此主机的收藏应用"))
+        menu?.delegate = self
+        menu?.autoenablesItems = false
+        setAccessibilityIdentifier("remote-app-favorites")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        while menu.numberOfItems > 1 { menu.removeItem(at:1) }
+        guard let programs = try? favorites.load() else {
+            menu.addItem(withTitle:L("无法读取收藏应用"),action:nil,keyEquivalent:"").isEnabled = false
+            return
+        }
+        let current = RemoteAppLaunchRequest(program:program.stringValue)?.program
+        let saved = current.map(programs.contains) ?? false
+        let command = menu.addItem(withTitle:saved ? L("取消收藏当前应用") : L("在本机收藏当前路径或别名"),
+                                   action:saved ? #selector(removeFavorite) : #selector(saveFavorite),keyEquivalent:"")
+        command.target = self
+        command.isEnabled = current != nil && (saved || programs.count < 64)
+        if programs.count == 64 {
+            menu.addItem(withTitle:L("已达到 64 个收藏上限"),action:nil,keyEquivalent:"").isEnabled = false
+        }
+        if !programs.isEmpty { menu.addItem(.separator()) }
+        for path in programs {
+            let item = menu.addItem(withTitle:path,action:#selector(choose(_:)),keyEquivalent:"")
+            item.target = self
+            item.representedObject = path
+            item.toolTip = path
+        }
+    }
+
+    @objc private func choose(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        window?.makeFirstResponder(nil)
+        program.stringValue = path
+        arguments.stringValue = ""
+        directory.stringValue = ""
+        error.stringValue = ""
+        program.selectText(nil)
+        sheet?.refitToContent()
+    }
+    @objc private func removeFavorite() { update(false) }
+    @objc private func saveFavorite() { update(true) }
+    private func update(_ add: Bool) {
+        do {
+            try favorites.update(program.stringValue,add:add)
+            error.stringValue = ""
+        } catch {
+            self.error.stringValue = L("无法更新收藏应用，请检查本机数据目录。")
+        }
+        sheet?.refitToContent()
+    }
+}

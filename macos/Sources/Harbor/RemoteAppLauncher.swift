@@ -5,6 +5,7 @@ import HarborKit
 /// One explicit additional launch at a time, bound to the owning connection.
 /// A missing receipt holds its request ID; it is never silently retried.
 final class RemoteAppLauncher {
+    var favorites: RemoteAppFavorites?
     private let isCurrent: () -> Bool
     private let available: () -> Bool
     private let send: (RemoteAppLaunchRequest) -> UInt64
@@ -24,10 +25,14 @@ final class RemoteAppLauncher {
         sheet.addBody(vWrappedLabel(L("在当前连接中启动另一个应用，已打开的窗口保持运行。"),font:.systemFont(ofSize:12),token:"text2"))
         let program = NSTextField(), arguments = NSTextField(), directory = NSTextField()
         program.setAccessibilityIdentifier("remote-app-add-program"); arguments.setAccessibilityIdentifier("remote-app-add-arguments"); directory.setAccessibilityIdentifier("remote-app-add-directory")
+        let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red")
+        if let favorites {
+            sheet.addBody(RemoteAppFavoritesMenu(favorites,sheet:sheet,program:program,arguments:arguments,directory:directory,error:error))
+        }
         sheet.addBody(formLabeledGroup(L("远端应用（必填）"),input:formField(program)))
         sheet.addBody(formLabeledGroup(L("启动参数（可选）"),input:formField(arguments)))
         sheet.addBody(formLabeledGroup(L("工作目录（可选）"),input:formField(directory)))
-        let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); sheet.addBody(error)
+        sheet.addBody(error)
         sheet.addFootBtn(L("取消"),accept:false)
         sheet.addFootBtn(L("启动应用"),style:.primary,accept:true,id:"remote-app-add-launch")
         sheet.permitsDismissal = { [weak self,weak sheet] accepted in

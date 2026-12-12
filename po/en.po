@@ -10556,3 +10556,21 @@ msgstr "The new application could not start. Existing windows keep running."
 
 msgid "新应用启动请求已撤销；已打开的窗口保持运行。"
 msgstr "The new application launch request was revoked. Existing windows keep running."
+
+msgid "此主机的收藏应用"
+msgstr "Favorite apps on this host"
+
+msgid "无法读取收藏应用"
+msgstr "Could not load favorites"
+
+msgid "取消收藏当前应用"
+msgstr "Remove current app from favorites"
+
+msgid "在本机收藏当前路径或别名"
+msgstr "Save current path or alias to local favorites"
+
+msgid "已达到 64 个收藏上限"
+msgstr "Limit of 64 favorites reached"
+
+msgid "无法更新收藏应用，请检查本机数据目录。"
+msgstr "Could not update favorites. Check the local data directory."
