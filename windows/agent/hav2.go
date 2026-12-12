@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -21,7 +22,53 @@ func hello(fps int) []byte {
 	return p
 }
 
-func (s *hav2) frame(p []byte, w, h int, key bool, seq uint64, capture time.Time, size int) []byte {
+type rect struct{ x, y, right, bottom int }
+
+// Zero means the enclosing rectangle is cheaper or the list is too long.
+func splitDamage(out []rect, current, previous []byte, stride, x, y, right, bottom int) int {
+	n, cost := 0, 0
+	single := 8 + (right-x)*(bottom-y)*4
+	for row := y; row < bottom; row++ {
+		base := row * stride
+		left := -1
+		for col := x; col <= right; col += 16 {
+			offset := base + col*4
+			if col < right && !bytes.Equal(current[offset:offset+64], previous[offset:offset+64]) {
+				if left < 0 {
+					left = col
+				}
+				continue
+			}
+			if left < 0 {
+				continue
+			}
+			cost += (col - left) * 4
+			i := n - 1
+			for ; i >= 0; i-- {
+				if out[i].bottom == row && out[i].x == left && out[i].right == col {
+					break
+				}
+			}
+			if i < 0 {
+				if n == len(out) {
+					return 0
+				}
+				out[n] = rect{left, row, col, row + 1}
+				n++
+				cost += 8
+			} else {
+				out[i].bottom++
+			}
+			if cost >= single {
+				return 0
+			}
+			left = -1
+		}
+	}
+	return n
+}
+
+func (s *hav2) frame(p []byte, w, h int, key bool, seq uint64, capture time.Time, count int) []byte {
 	flags := byte(0)
 	if key {
 		flags = 1
@@ -31,14 +78,13 @@ func (s *hav2) frame(p []byte, w, h int, key bool, seq uint64, capture time.Time
 	}
 	s.w, s.h = w, h
 	p = append(p, 'H', 'A', 'V', '2', 48, 0, flags, 0, 0, 1)
-	for _, v := range []int{w, h, 1} {
+	for _, v := range []int{w, h, count} {
 		p = binary.LittleEndian.AppendUint16(p, uint16(v))
 	}
 	p = binary.LittleEndian.AppendUint64(p, seq)
 	p = binary.LittleEndian.AppendUint64(p, uint64(capture.Sub(s.origin)))
 	p = binary.LittleEndian.AppendUint64(p, 0)
-	p = binary.LittleEndian.AppendUint32(p, uint32(size))
-	return binary.LittleEndian.AppendUint32(p, 0)
+	return binary.LittleEndian.AppendUint64(p, 0)
 }
 
 func markerBits(n uint32) uint64 {

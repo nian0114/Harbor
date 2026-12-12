@@ -32,6 +32,8 @@ func (e *encoder) sendRaw(out io.Writer, pixels []byte, width, height int, strea
 	key := e.previous == nil || (stream != nil && (stream.w != width || stream.h != height))
 	capture := time.Now()
 	x, y, right, bottom := 0, 0, width, height
+	var regions [64]rect
+	count := 0
 	if !key {
 		x, y, right, bottom = width, height, 0, 0
 		for row := 0; row < height; row++ {
@@ -59,25 +61,35 @@ func (e *encoder) sendRaw(out io.Writer, pixels []byte, width, height int, strea
 		if bottom == 0 {
 			return nil
 		}
+		if stream != nil {
+			count = splitDamage(regions[:], pixels, e.previous, stride, x, y, right, bottom)
+		}
 	} else {
 		e.previous = make([]byte, stride*height)
-		e.packet = make([]byte, 0, 56+stride*height)
+		e.packet = make([]byte, 0, 48+8*len(regions)+stride*height)
+	}
+	if count == 0 {
+		regions[0] = rect{x, y, right, bottom}
+		count = 1
 	}
 	p := e.packet[:0]
 	if stream == nil {
 		p = append(p, "HAV1"...)
 		p = binary.LittleEndian.AppendUint64(p, e.serial+1)
 	} else {
-		p = stream.frame(p, width, height, key, e.serial+1, capture, 8+(right-x)*(bottom-y)*4)
+		p = stream.frame(p, width, height, key, e.serial+1, capture, count)
 	}
-	for _, v := range []int{x, y, right - x, bottom - y} {
-		p = binary.LittleEndian.AppendUint16(p, uint16(v))
-	}
-	for row := y; row < bottom; row++ {
-		start, end := row*stride+x*4, row*stride+right*4
-		p = append(p, pixels[start:end]...)
+	for _, r := range regions[:count] {
+		for _, v := range []int{r.x, r.y, r.right - r.x, r.bottom - r.y} {
+			p = binary.LittleEndian.AppendUint16(p, uint16(v))
+		}
+		for row := r.y; row < r.bottom; row++ {
+			start, end := row*stride+r.x*4, row*stride+r.right*4
+			p = append(p, pixels[start:end]...)
+		}
 	}
 	if stream != nil {
+		binary.LittleEndian.PutUint32(p[40:], uint32(len(p)-48))
 		binary.LittleEndian.PutUint64(p[32:], uint64(time.Since(stream.origin)))
 	}
 	n, err := out.Write(p)
@@ -87,9 +99,11 @@ func (e *encoder) sendRaw(out io.Writer, pixels []byte, width, height int, strea
 	if n != len(p) {
 		return io.ErrShortWrite
 	}
-	for row := y; row < bottom; row++ {
-		start, end := row*stride+x*4, row*stride+right*4
-		copy(e.previous[start:end], pixels[start:end])
+	for _, r := range regions[:count] {
+		for row := r.y; row < r.bottom; row++ {
+			start, end := row*stride+r.x*4, row*stride+r.right*4
+			copy(e.previous[start:end], pixels[start:end])
+		}
 	}
 	e.serial++
 	e.wire += int64(n)
