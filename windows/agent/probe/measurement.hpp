@@ -1,0 +1,207 @@
+#pragma once
+
+#include "cadence.hpp"
+#include <dxgi1_2.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <windows.foundation.h>
+
+namespace probe {
+namespace cap = ABI::Windows::Graphics::Capture;
+namespace dx = ABI::Windows::Graphics::DirectX;
+using ABI::Windows::Foundation::IClosable;
+using ABI::Windows::Graphics::SizeInt32;
+
+#define PROBE_CHECK(expr) do { const HRESULT result_ = (expr); if (FAILED(result_)) return result_; } while (0)
+
+static int64_t now() {
+    static const auto frequency = [] {
+        LARGE_INTEGER value{};
+        QueryPerformanceFrequency(&value);
+        return value.QuadPart;
+    }();
+    LARGE_INTEGER counter{};
+    QueryPerformanceCounter(&counter);
+    return counter.QuadPart / frequency * ticks + counter.QuadPart % frequency * ticks / frequency;
+}
+
+template<class T>
+static void closeObject(ComPtr<T>& object) {
+    ComPtr<IClosable> close;
+    if (object && SUCCEEDED(object.As(&close))) close->Close();
+    object.Reset();
+}
+
+struct Measurement {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<IDXGISwapChain1> swap;
+    ComPtr<ID3D11Texture2D> staging;
+    ComPtr<cap::IDirect3D11CaptureFramePool> pool;
+    ComPtr<cap::IGraphicsCaptureSession> session;
+    HWND window = nullptr;
+    uint32_t invalid = 0;
+
+    ~Measurement() {
+        closeObject(session);
+        closeObject(pool);
+        swap.Reset();
+        if (window && IsWindow(window)) DestroyWindow(window);
+    }
+
+    HRESULT setup() {
+        WNDCLASSW cls{};
+        cls.lpfnWndProc = DefWindowProcW;
+        cls.hInstance = GetModuleHandleW(nullptr);
+        cls.lpszClassName = L"HarborMotionProbe";
+        if (!RegisterClassW(&cls)) return HRESULT_FROM_WIN32(GetLastError());
+        window = CreateWindowExW(0,cls.lpszClassName,L"Harbor 1080p probe",
+            WS_POPUP | WS_VISIBLE,0,0,width,height,nullptr,nullptr,cls.hInstance,nullptr);
+        if (!window) return HRESULT_FROM_WIN32(GetLastError());
+        PROBE_CHECK(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,
+            &device,nullptr,&context));
+        ComPtr<IDXGIDevice> gpu;
+        ComPtr<IDXGIAdapter> adapter;
+        ComPtr<IDXGIFactory2> factory;
+        PROBE_CHECK(device.As(&gpu));
+        PROBE_CHECK(gpu->GetAdapter(&adapter));
+        PROBE_CHECK(adapter->GetParent(IID_PPV_ARGS(&factory)));
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        desc.Width = width;
+        desc.Height = height;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.BufferCount = 3;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        PROBE_CHECK(factory->CreateSwapChainForHwnd(device.Get(),window,&desc,nullptr,nullptr,&swap));
+        D3D11_TEXTURE2D_DESC readback{};
+        readback.Width = HB_MARKER_WIDTH;
+        readback.Height = HB_MARKER_HEIGHT;
+        readback.Format = desc.Format;
+        readback.ArraySize = readback.MipLevels = readback.SampleDesc.Count = 1;
+        readback.Usage = D3D11_USAGE_STAGING;
+        readback.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        PROBE_CHECK(device->CreateTexture2D(&readback,nullptr,&staging));
+
+        ComPtr<IGraphicsCaptureItem> item;
+        PROBE_CHECK(captureItem(window,&item));
+        SizeInt32 size{};
+        PROBE_CHECK(item->get_Size(&size));
+        if (size.Width != width || size.Height != height) return E_INVALIDARG;
+        ComPtr<IInspectable> wrapped;
+        PROBE_CHECK(CreateDirect3D11DeviceFromDXGIDevice(gpu.Get(),&wrapped));
+        ComPtr<dx::Direct3D11::IDirect3DDevice> winrt;
+        PROBE_CHECK(wrapped.As(&winrt));
+        constexpr wchar_t type[] = L"Windows.Graphics.Capture.Direct3D11CaptureFramePool";
+        HSTRING name{};
+        PROBE_CHECK(WindowsCreateString(type,ARRAYSIZE(type)-1,&name));
+        ComPtr<cap::IDirect3D11CaptureFramePoolStatics2> frames;
+        HRESULT hr = RoGetActivationFactory(name,IID_PPV_ARGS(&frames));
+        WindowsDeleteString(name);
+        PROBE_CHECK(hr);
+        PROBE_CHECK(frames->CreateFreeThreaded(winrt.Get(),
+            dx::DirectXPixelFormat_B8G8R8A8UIntNormalized,3,size,&pool));
+        PROBE_CHECK(pool->CreateCaptureSession(item.Get(),&session));
+        return session->StartCapture();
+    }
+
+    HRESULT render(uint32_t serial) {
+        ComPtr<ID3D11Texture2D> target;
+        ComPtr<ID3D11RenderTargetView> view;
+        PROBE_CHECK(swap->GetBuffer(0,IID_PPV_ARGS(&target)));
+        PROBE_CHECK(device->CreateRenderTargetView(target.Get(),nullptr,&view));
+        const float background[]{0.04f,0.13f,0.18f,1};
+        context->ClearRenderTargetView(view.Get(),background);
+        uint8_t marker[HB_MARKER_HEIGHT * HB_MARKER_WIDTH * 4];
+        hb_marker_write(marker,sizeof(marker),HB_MARKER_WIDTH*4,serial);
+        D3D11_BOX box{markerX,markerY,0,markerX+HB_MARKER_WIDTH,markerY+HB_MARKER_HEIGHT,1};
+        context->UpdateSubresource(target.Get(),0,&box,marker,HB_MARKER_WIDTH*4,0);
+        static const auto block = [] {
+            std::array<uint32_t,128*128> pixels;
+            pixels.fill(0xff38bda4);
+            return pixels;
+        }();
+        const UINT x = (serial*8) % (width-128);
+        D3D11_BOX move{x,480,0,x+128,608,1};
+        context->UpdateSubresource(target.Get(),0,&move,block.data(),128*4,0);
+        return swap->Present(0,0);
+    }
+
+    HRESULT sample(Cadence& stats) {
+        ComPtr<cap::IDirect3D11CaptureFrame> frame;
+        PROBE_CHECK(pool->TryGetNextFrame(&frame));
+        if (!frame) return S_FALSE;
+        ABI::Windows::Foundation::TimeSpan time{};
+        PROBE_CHECK(frame->get_SystemRelativeTime(&time));
+        SizeInt32 size{};
+        PROBE_CHECK(frame->get_ContentSize(&size));
+        if (size.Width != width || size.Height != height) return E_INVALIDARG;
+        ComPtr<dx::Direct3D11::IDirect3DSurface> surface;
+        ComPtr<Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess> access;
+        ComPtr<ID3D11Texture2D> texture;
+        PROBE_CHECK(frame->get_Surface(&surface));
+        PROBE_CHECK(surface.As(&access));
+        PROBE_CHECK(access->GetInterface(IID_PPV_ARGS(&texture)));
+        D3D11_BOX box{markerX,markerY,0,markerX+HB_MARKER_WIDTH,markerY+HB_MARKER_HEIGHT,1};
+        context->CopySubresourceRegion(staging.Get(),0,0,0,0,texture.Get(),0,&box);
+        D3D11_MAPPED_SUBRESOURCE data{};
+        PROBE_CHECK(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&data));
+        uint32_t id = 0;
+        const bool ok = hb_marker_read(static_cast<uint8_t*>(data.pData),
+            data.RowPitch*HB_MARKER_HEIGHT,data.RowPitch,&id);
+        context->Unmap(staging.Get(),0);
+        closeObject(frame);
+        if (ok) stats.add(id,time.Duration);
+        else if (time.Duration >= stats.start && time.Duration < stats.end) ++invalid;
+        return S_OK;
+    }
+
+    HRESULT run(int hz, int seconds) {
+        LPWSTR info = nullptr;
+        DWORD bytes = 0, sessionId = 0;
+        if (!ProcessIdToSessionId(GetCurrentProcessId(),&sessionId) ||
+            !WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,sessionId,
+                WTSClientProtocolType,&info,&bytes)) return HRESULT_FROM_WIN32(GetLastError());
+        const bool remote = info && bytes >= sizeof(USHORT) &&
+            *reinterpret_cast<USHORT*>(info) == WTS_PROTOCOL_TYPE_RDP;
+        WTSFreeMemory(info);
+        if (!remote) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+        PROBE_CHECK(setup());
+        const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
+        Cadence generated{hz,start,end}, captured{hz,start,end};
+        uint32_t serial = 0;
+        int64_t next = origin;
+        while (now() < end+ticks/4) {
+            MSG msg{};
+            while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+                if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) return E_ABORT;
+                DispatchMessageW(&msg);
+            }
+            if (!IsWindow(window)) return E_ABORT;
+            auto t = now();
+            if (t < end && t >= next) {
+                HRESULT hr = render(++serial);
+                if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
+                generated.add(serial,now());
+                next = origin+((t-origin)*hz/ticks+1)*ticks/hz;
+                if (next <= t) next += ticks/hz;
+            }
+            const HRESULT hr = sample(captured);
+            PROBE_CHECK(hr);
+            if (hr == S_FALSE) Sleep(1);
+        }
+        std::printf("{\"targetFPS\":%d,\"seconds\":%d,\"session\":%lu,"
+                    "\"width\":%d,\"height\":%d,\"hwnd\":%llu,"
+                    "\"submitted\":%u,\"submitHz\":%.4f,\"captured\":%u,\"captureHz\":%.4f,"
+                    "\"captureFPS\":%.4f,\"longIntervalRatio\":%.6f,"
+                    "\"duplicates\":%u,\"stale\":%u,\"invalidMarkers\":%u}\n",
+                    hz,seconds,sessionId,width,height,(unsigned long long)window,
+                    generated.samples,generated.sustained(),
+                    captured.samples,captured.sustained(),captured.fps(),captured.longRatio(),
+                    captured.duplicates,captured.stale,invalid);
+        return captured.samples > 1 ? S_OK : E_FAIL;
+    }
+};
+#undef PROBE_CHECK
+}

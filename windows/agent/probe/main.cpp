@@ -9,6 +9,10 @@
 #include <wrl/client.h>
 #include <wtsapi32.h>
 #include <cstdio>
+#include <array>
+#include <charconv>
+#include <cstring>
+#include <mmsystem.h>
 #include <string>
 #include "../../../core/include/harbor/frame_marker.h"
 
@@ -46,7 +50,9 @@ static HRESULT captureItem(HWND window, IGraphicsCaptureItem **item) {
     return factory->CreateForWindow(window, IID_PPV_ARGS(item));
 }
 
-static int probe() {
+#include "measurement.hpp"
+
+static int capabilities() {
     ComPtr<ID3D11Device> device;
     HRESULT gpu = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
         D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
@@ -78,7 +84,22 @@ static int probe() {
     return FAILED(gpu) || FAILED(wgc) || FAILED(mf) || (hw < 1 && sw < 1);
 }
 
-int main() {
+static int parse(const char *text) {
+    int value = 0;
+    auto result = std::from_chars(text,text+std::strlen(text),value);
+    return result.ec == std::errc{} && !*result.ptr ? value : 0;
+}
+
+int main(int argc, char **argv) {
+    int hz = 0, seconds = 0;
+    if (argc != 1) {
+        if (argc != 4 || std::string(argv[1]) != "--measure" ||
+            ((hz=parse(argv[2])) != 30 && hz != 60 && hz != 120 && hz != 144) ||
+            (seconds=parse(argv[3])) < 1 || seconds > 120) {
+            std::fputs("Usage: HarborProbe.exe [--measure 30|60|120|144 seconds]\n",stderr);
+            return 2;
+        }
+    }
     uint8_t marker[HB_MARKER_HEIGHT][HB_MARKER_WIDTH*4]{};
     uint32_t value = 0;
     if (hb_marker_crc(0x12345678) != 8 ||
@@ -93,7 +114,17 @@ int main() {
         std::printf("{\"roHRESULT\":%ld}\n",hr);
         return 1;
     }
-    int status = probe();
+    int status = 0;
+    if (hz) {
+        SetProcessDPIAware();
+        const bool fine = timeBeginPeriod(1) == TIMERR_NOERROR;
+        hr = probe::Measurement{}.run(hz,seconds);
+        if (fine) timeEndPeriod(1);
+        if (FAILED(hr)) {
+            std::printf("{\"measurementHRESULT\":%ld}\n",hr);
+            status = 1;
+        }
+    } else status = capabilities();
     RoUninitialize();
     return status;
 }
