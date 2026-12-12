@@ -43,6 +43,9 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var dirty = CGRect.null
     private var retryScheduled = false
     private var presentationRetries = 0
+    private var pendingRecoveries = [(UInt64,Double)]()
+    private var recoveryMS = [Double]()
+    private var recoveryRequests = 0, rejectedPictures = 0
     private var status: Int32 = 1
 
     static func run() -> Int32 {
@@ -104,14 +107,28 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         }
         do {
             var decoder = try AgentRawDecoder(read:read)
+            if ProcessInfo.processInfo.environment["HARBOR_VIDEO_FEEDBACK"] == "1" {
+                let socket = input.fileDescriptor
+                var enabled: Int32 = 1
+                guard setsockopt(socket,SOL_SOCKET,SO_NOSIGPIPE,&enabled,socklen_t(MemoryLayout.size(ofValue:enabled))) == 0
+                    else { throw CocoaError(.fileWriteUnknown) }
+                decoder.requestIDR = {
+                    var byte: UInt8 = 1
+                    guard send(socket,&byte,1,MSG_DONTWAIT) == 1 else { throw CocoaError(.fileWriteUnknown) }
+                }
+            }
             let slots = DispatchSemaphore(value:2)
             while let damage = try decoder.next(verify:verifyPattern) {
                 slots.wait()
                 let (width,height,seq) = (decoder.width,decoder.height,decoder.serial)
                 let (pixels,timing,fps,image) = (decoder.pixels,decoder.times,decoder.fps,decoder.image)
+                let (start,requests,rejected) = (decoder.recoveryStart,decoder.requests,decoder.rejectedPictures)
                 DispatchQueue.main.async {
                     defer { slots.signal() }
-                    if seq == 1, let fps {
+                    if let start { self.pendingRecoveries.append((seq,start)) }
+                    self.recoveryRequests = requests
+                    self.rejectedPictures = rejected
+                    if self.received == 0, let fps {
                         self.pacing = FramePacingStats(targetFPS:fps,sourceVerified:self.verifyPattern)
                     }
                     if let image {
@@ -208,6 +225,13 @@ final class AgentVideo: NSObject, NSWindowDelegate {
             draw()
             return
         }
+        // Recovery includes presentations during the FPS warm-up period.
+        if time.isFinite && time > 0 {
+            while let (seq,start) = pendingRecoveries.first, seq <= serial {
+                recoveryMS.append((time-start)*1000)
+                pendingRecoveries.removeFirst()
+            }
+        }
         if pacing.record(serial:serial,at:time,times:timing) {
             validScreen = validScreen && (window.screen?.deviceDescription[screenKey] as? NSNumber)?.uint32Value == screenID &&
                 window.screen?.frame.contains(window.frame) == true && window.occlusionState.contains(.visible)
@@ -222,6 +246,8 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         if ProcessInfo.processInfo.environment["HARBOR_VIDEO_JSON"] == "1" {
             let metadata: [String:Any] = [
                 "received":received,"submitted":submitted,"builtin":CGDisplayIsBuiltin(screenID) != 0,
+                "idrRequests":recoveryRequests,"rejectedPictures":rejectedPictures,
+                "recoveryMS":recoveryMS,"pendingRecoveries":pendingRecoveries.count,
                 "displayID":screenID,"visible":validScreen,
                 "lowPower":ProcessInfo.processInfo.isLowPowerModeEnabled,
                 "maxHz":window.screen?.maximumFramesPerSecond ?? 0,

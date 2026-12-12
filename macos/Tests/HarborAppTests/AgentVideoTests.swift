@@ -5,6 +5,27 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testMissingH264DependenciesCoalesceRequestsAndRejectIncompleteEOF() throws {
+        var wire = Data("HAV2".utf8)
+        wire.append(contentsOf:[16,0,1,2,128,7,56,4,120,0,0,0])
+        for id: UInt8 in [2,3,4] {
+            wire.append(contentsOf:"HAV2".utf8)
+            wire.append(contentsOf:[48,0,0,0,1,2,128,7,56,4,0,0,id])
+            wire.append(Data(count:23))
+            wire.append(contentsOf:[5,0,0,0,0,0,0,0,0,0,0,1,0x41])
+        }
+        var requests = 0
+        var decoder = try AgentRawDecoder { count in
+            defer { wire.removeFirst(min(count,wire.count)) }
+            return Data(wire.prefix(count))
+        }
+        decoder.requestIDR = { requests += 1 }
+        XCTAssertThrowsError(try decoder.next(verify:false))
+        XCTAssertEqual(requests,1)
+        XCTAssertEqual(decoder.serial,0)
+        XCTAssertTrue(wire.isEmpty)
+    }
+
     func testH264RejectsMissingParameterSets() {
         let decoder = AgentH264()
         let idr = Data([0,0,0,1,0x65,0x80])
