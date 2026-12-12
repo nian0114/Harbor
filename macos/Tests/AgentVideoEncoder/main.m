@@ -1,0 +1,175 @@
+// Standalone test fixture. Not linked into Harbor.
+#import <Foundation/Foundation.h>
+#import <VideoToolbox/VideoToolbox.h>
+#include "../../../core/include/harbor/frame_marker.h"
+#include <mach/mach_time.h>
+
+enum { Width=1920, Height=1080 };
+typedef struct {
+    FILE *output;
+    uint64_t start, emitted, bytes, force;
+    int failed;
+} Sink;
+typedef struct { uint64_t id, capture; } Source;
+
+static uint64_t nowNS(void) {
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+
+static void put64(uint8_t *p, uint64_t v) {
+    for (int i=0;i<8;i++) p[i]=(uint8_t)(v>>(8*i));
+}
+
+// Convert AVCC lengths to Annex B. Each IDR carries fresh SPS and PPS.
+static NSData *accessUnit(CMSampleBufferRef sample, BOOL *idr) {
+    CMBlockBufferRef block=CMSampleBufferGetDataBuffer(sample);
+    if (!block) return nil;
+    size_t length=CMBlockBufferGetDataLength(block);
+    if (!length || length>16*1024*1024) return nil;
+    NSMutableData *data=[NSMutableData dataWithLength:length];
+    if (CMBlockBufferCopyDataBytes(block,0,length,data.mutableBytes)) return nil;
+    uint8_t *p=data.mutableBytes;
+    const uint8_t start[]={0,0,0,1};
+    CMFormatDescriptionRef format=CMSampleBufferGetFormatDescription(sample);
+    size_t count=0;
+    int prefix=0;
+    if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format,0,NULL,NULL,&count,&prefix)
+        || prefix!=4 || count<2) return nil;
+    for (size_t pos=0;pos<length;) {
+        if (length-pos<5) return nil;
+        uint32_t size;
+        memcpy(&size,p+pos,sizeof size);
+        const size_t n=CFSwapInt32BigToHost(size);
+        if (!n || n>length-pos-4) return nil;
+        if ((p[pos+4]&31)==5) *idr=YES;
+        memcpy(p+pos,start,4);
+        pos+=4+n;
+    }
+    if (!*idr) return data;
+    NSMutableData *result=[NSMutableData data];
+    for (size_t i=0;i<count;i++) {
+        const uint8_t *param=NULL;
+        size_t size=0;
+        if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format,i,&param,&size,NULL,NULL)) return nil;
+        [result appendBytes:start length:4];
+        [result appendBytes:param length:size];
+    }
+    [result appendData:data];
+    return result;
+}
+
+static void outputFrame(void *opaque,void *ref,OSStatus status,VTEncodeInfoFlags flags,CMSampleBufferRef sample) {
+    @autoreleasepool {
+        Sink *sink=opaque;
+        Source src=*(Source *)ref;
+        free(ref);
+        BOOL idr=NO;
+        NSData *payload=(!status && sample && !(flags & kVTEncodeInfo_FrameDropped))
+            ? accessUnit(sample,&idr) : nil;
+        if (!payload || src.id!=sink->emitted+1 || ((src.id==1 || src.id==sink->force) && !idr)) {
+            sink->failed=1;
+            return;
+        }
+        uint8_t header[48]={'H','A','V','2',48,0,idr,0,1,2,128,7,56,4};
+        put64(header+16,src.id);
+        put64(header+24,src.capture);
+        put64(header+32,nowNS()-sink->start);
+        put64(header+40,payload.length);
+        if (fwrite(header,1,sizeof(header),sink->output)!=sizeof(header) ||
+            fwrite(payload.bytes,1,payload.length,sink->output)!=payload.length) sink->failed=1;
+        sink->bytes+=sizeof(header)+payload.length;
+        sink->emitted++;
+    }
+}
+
+static BOOL paint(CVPixelBufferRef pixel,uint32_t id) {
+    if (!CVPixelBufferGetIOSurface(pixel) || CVPixelBufferGetPlaneCount(pixel)!=2 ||
+        CVPixelBufferLockBaseAddress(pixel,0)) return NO;
+    const size_t ys=CVPixelBufferGetBytesPerRowOfPlane(pixel,0);
+    const size_t cs=CVPixelBufferGetBytesPerRowOfPlane(pixel,1);
+    uint8_t *y=CVPixelBufferGetBaseAddressOfPlane(pixel,0);
+    uint8_t *cbcr=CVPixelBufferGetBaseAddressOfPlane(pixel,1);
+    memset(y,32,Height*ys);
+    memset(cbcr,128,Height/2*cs);
+    uint8_t marker[HB_MARKER_HEIGHT][HB_MARKER_WIDTH*4];
+    hb_marker_write(&marker[0][0],sizeof marker,sizeof marker[0],id);
+    for (int row=0;row<HB_MARKER_HEIGHT;row++)
+        for (int x=0;x<HB_MARKER_WIDTH;x++) y[(64+row)*ys+64+x]=marker[row][x*4];
+    int left=(id*8)%(Width-128);
+    for (int row=480;row<608;row++) memset(y+row*ys+left,150,128);
+    for (int row=240;row<304;row++)
+        for (int x=left;x<left+128;x+=2) {
+            cbcr[row*cs+x]=122;
+            cbcr[row*cs+x+1]=66;
+        }
+    CVPixelBufferUnlockBaseAddress(pixel,0);
+    return YES;
+}
+
+static int encode(Sink *sink,int fps,int seconds,int mbps) {
+    VTCompressionSessionRef vt=NULL;
+    NSDictionary *spec=@{(__bridge NSString *)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder:@YES};
+    NSDictionary *attrs=@{(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey:@(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+                          (__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey:@{}};
+    OSStatus err=VTCompressionSessionCreate(NULL,Width,Height,kCMVideoCodecType_H264,
+        (__bridge CFDictionaryRef)spec,(__bridge CFDictionaryRef)attrs,NULL,outputFrame,sink,&vt);
+    if (err) {fprintf(stderr,"VTCompressionSessionCreate %d\n",(int)err);return 1;}
+    CFStringRef level=fps==120?kVTProfileLevel_H264_High_5_1:
+                      fps==60?kVTProfileLevel_H264_High_4_2:kVTProfileLevel_H264_High_4_1;
+    NSDictionary *props=@{
+        (__bridge NSString *)kVTCompressionPropertyKey_RealTime:@YES,
+        (__bridge NSString *)kVTCompressionPropertyKey_AllowFrameReordering:@NO,
+        (__bridge NSString *)kVTCompressionPropertyKey_ProfileLevel:(__bridge NSString *)level,
+        (__bridge NSString *)kVTCompressionPropertyKey_ExpectedFrameRate:@(fps),
+        (__bridge NSString *)kVTCompressionPropertyKey_AverageBitRate:@(mbps*1000000),
+        (__bridge NSString *)kVTCompressionPropertyKey_MaxKeyFrameInterval:@(fps*10),
+        (__bridge NSString *)kVTCompressionPropertyKey_ColorPrimaries:(__bridge NSString *)kCVImageBufferColorPrimaries_ITU_R_709_2,
+        (__bridge NSString *)kVTCompressionPropertyKey_TransferFunction:(__bridge NSString *)kCVImageBufferTransferFunction_ITU_R_709_2,
+        (__bridge NSString *)kVTCompressionPropertyKey_YCbCrMatrix:(__bridge NSString *)kCVImageBufferYCbCrMatrix_ITU_R_709_2};
+    err=VTSessionSetProperties(vt,(__bridge CFDictionaryRef)props);
+    if (!err) err=VTCompressionSessionPrepareToEncodeFrames(vt);
+    uint8_t hello[16]={'H','A','V','2',16,0,1,2,128,7,56,4,(uint8_t)fps};
+    if (!err && fwrite(hello,1,16,sink->output)!=16) err=-1;
+    NSDictionary *force=@{(__bridge NSString *)kVTEncodeFrameOptionKey_ForceKeyFrame:@YES};
+    sink->start=nowNS();
+    for (int i=0;!err && i<fps*seconds;i++) {
+        @autoreleasepool {
+            uint64_t deadline=sink->start+(uint64_t)i*1000000000/fps;
+            uint64_t now=nowNS();
+            if (deadline>now) [NSThread sleepForTimeInterval:(deadline-now)/1e9];
+            CVPixelBufferRef pixel=NULL;
+            CVPixelBufferPoolRef pool=VTCompressionSessionGetPixelBufferPool(vt);
+            if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL,pool,&pixel)) {err=-2;break;}
+            Source *src=malloc(sizeof *src);
+            if (!src || !paint(pixel,i+1)) {free(src);CVPixelBufferRelease(pixel);err=-3;break;}
+            *src=(Source){i+1,nowNS()-sink->start};
+            CFDictionaryRef options=(i==0 || src->id==sink->force)?(__bridge CFDictionaryRef)force:NULL;
+            err=VTCompressionSessionEncodeFrame(vt,pixel,CMTimeMake(i,fps),CMTimeMake(1,fps),options,src,NULL);
+            CVPixelBufferRelease(pixel);
+            if (err) free(src);
+        }
+    }
+    OSStatus finish=VTCompressionSessionCompleteFrames(vt,kCMTimeInvalid);
+    VTCompressionSessionInvalidate(vt);
+    CFRelease(vt);
+    fprintf(stderr,"{\"frames\":%llu,\"bytes\":%llu,\"elapsed\":%.6f,\"error\":%d}\n",
+        sink->emitted,sink->bytes+16,(nowNS()-sink->start)/1e9,(int)(err?err:finish));
+    return err || finish || sink->failed || sink->emitted!=(uint64_t)fps*seconds;
+}
+
+int main(int argc,char **argv) {
+    @autoreleasepool {
+        if (argc!=6) {
+            fprintf(stderr,"usage: encode OUTPUT.hav2 FPS SECONDS MBPS FORCE_IDR_FRAME\n");
+            return 2;
+        }
+        int fps=atoi(argv[2]), seconds=atoi(argv[3]), mbps=atoi(argv[4]), force=atoi(argv[5]);
+        if ((fps!=30 && fps!=60 && fps!=120) || seconds<1 || seconds>3601 ||
+            mbps<fps/6 || mbps>(fps==120?100:fps) || force<0 || force>fps*seconds) return 2;
+        FILE *out=!strcmp(argv[1],"-")?stdout:fopen(argv[1],"wbx");
+        if (!out) {perror("output");return 2;}
+        Sink sink={.output=out,.force=force};
+        int result=encode(&sink,fps,seconds,mbps);
+        return fclose(out)?1:result;
+    }
+}
