@@ -129,6 +129,10 @@ test('rd-file-offer', test_rd_file_offer)
 test_rd_file_receive = executable('test_rd_file_receive', 'test_rd_file_receive.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('rd-file-receive', test_rd_file_receive)
+rd_file_loopback = executable('rd_file_loopback', 'rd_file_loopback.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('rd-rdp-roundtrip', find_program('python3'),
+    args: [files('../../scripts/check-rdp-roundtrip.py'), '--loopback', rd_file_loopback])
 test_rd_rdp_files = executable('test_rd_rdp_files', 'test_rd_rdp_files.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
 test('rd-rdp-files', test_rd_rdp_files)
