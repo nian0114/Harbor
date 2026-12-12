@@ -3,14 +3,18 @@
 #import <VideoToolbox/VideoToolbox.h>
 #include "../../../core/include/harbor/frame_marker.h"
 #include <mach/mach_time.h>
+#include <sys/socket.h>
 
 enum { Width=1920, Height=1080 };
 typedef struct {
     FILE *output;
     uint64_t start, emitted, bytes, force;
     int failed;
+    int loss, jitter, corrupt;
+    unsigned dropped, requested;
+    BOOL feedback;
 } Sink;
-typedef struct { uint64_t id, capture; } Source;
+typedef struct { uint64_t id, capture; BOOL forced; } Source;
 
 static uint64_t nowNS(void) {
     return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
@@ -66,10 +70,18 @@ static void outputFrame(void *opaque,void *ref,OSStatus status,VTEncodeInfoFlags
         BOOL idr=NO;
         NSData *payload=(!status && sample && !(flags & kVTEncodeInfo_FrameDropped))
             ? accessUnit(sample,&idr) : nil;
-        if (!payload || src.id!=sink->emitted+1 || ((src.id==1 || src.id==sink->force) && !idr)) {
+        if (!payload || src.id!=sink->emitted+1 || (src.forced && !idr)) {
             sink->failed=1;
             return;
         }
+        if ((src.id*37+21)%100 < (unsigned)sink->loss) {
+            sink->emitted++;
+            sink->dropped++;
+            return;
+        }
+        if (src.id==(unsigned)sink->corrupt) payload=[NSData dataWithBytes:"bad" length:3];
+        if (sink->jitter && src.id%19==0)
+            [NSThread sleepForTimeInterval:sink->jitter/1000.0];
         uint8_t header[48]={'H','A','V','2',48,0,idr,0,1,2,128,7,56,4};
         put64(header+16,src.id);
         put64(header+24,src.capture);
@@ -142,8 +154,20 @@ static int encode(Sink *sink,int fps,int seconds,int mbps) {
             if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL,pool,&pixel)) {err=-2;break;}
             Source *src=malloc(sizeof *src);
             if (!src || !paint(pixel,i+1)) {free(src);CVPixelBufferRelease(pixel);err=-3;break;}
-            *src=(Source){i+1,nowNS()-sink->start};
-            CFDictionaryRef options=(i==0 || src->id==sink->force)?(__bridge CFDictionaryRef)force:NULL;
+            BOOL requested=NO;
+            if (sink->feedback) {
+                uint8_t commands[64];
+                ssize_t count=recv(fileno(sink->output),commands,sizeof commands,MSG_DONTWAIT);
+                if (!count || (count<0 && errno!=EAGAIN && errno!=EINTR)) err=-4;
+                for (ssize_t j=0;j<count;j++) {
+                    if (commands[j]!=1) err=-5;
+                    requested=YES;
+                }
+                if (err) {free(src);CVPixelBufferRelease(pixel);break;}
+                if (requested) sink->requested++;
+            }
+            *src=(Source){i+1,nowNS()-sink->start,requested || i==0 || (uint64_t)i+1==sink->force};
+            CFDictionaryRef options=src->forced?(__bridge CFDictionaryRef)force:NULL;
             err=VTCompressionSessionEncodeFrame(vt,pixel,CMTimeMake(i,fps),CMTimeMake(1,fps),options,src,NULL);
             CVPixelBufferRelease(pixel);
             if (err) free(src);
@@ -152,6 +176,7 @@ static int encode(Sink *sink,int fps,int seconds,int mbps) {
     OSStatus finish=VTCompressionSessionCompleteFrames(vt,kCMTimeInvalid);
     VTCompressionSessionInvalidate(vt);
     CFRelease(vt);
+    if (sink->feedback) fprintf(stderr,"{\"dropped\":%u,\"forced\":%u}\n",sink->dropped,sink->requested);
     fprintf(stderr,"{\"frames\":%llu,\"bytes\":%llu,\"elapsed\":%.6f,\"error\":%d}\n",
         sink->emitted,sink->bytes+16,(nowNS()-sink->start)/1e9,(int)(err?err:finish));
     return err || finish || sink->failed || sink->emitted!=(uint64_t)fps*seconds;
@@ -169,6 +194,15 @@ int main(int argc,char **argv) {
         FILE *out=!strcmp(argv[1],"-")?stdout:fopen(argv[1],"wbx");
         if (!out) {perror("output");return 2;}
         Sink sink={.output=out,.force=force};
+        NSDictionary *env=NSProcessInfo.processInfo.environment;
+        if ([env[@"HARBOR_VIDEO_FEEDBACK"] isEqual:@"1"]) {
+            sink.feedback=YES;
+            sink.loss=[env[@"HARBOR_VIDEO_LOSS"] intValue];
+            sink.jitter=[env[@"HARBOR_VIDEO_JITTER"] intValue];
+            sink.corrupt=[env[@"HARBOR_VIDEO_CORRUPT"] intValue];
+            if (out!=stdout || sink.loss<0 || sink.loss>5 || sink.jitter<0 || sink.jitter>100) return 2;
+            setvbuf(out,NULL,_IONBF,0);
+        }
         int result=encode(&sink,fps,seconds,mbps);
         return fclose(out)?1:result;
     }

@@ -52,6 +52,8 @@ The Go sender accepts `-version 2 -height 1080` or `-version 2 -height 720`. Wit
 
 ## HAV2 H.264 fixture
 
+On a local duplex TCP socket only, set `HARBOR_VIDEO_FEEDBACK=1` on both endpoints. The reverse direction carries one-byte commands. Byte 0x01 requests an IDR with fresh SPS/PPS at the next encode opportunity. After a sequence gap, invalid access unit or failed marker check, suppress dependent pictures until a valid IDR. A gap followed directly by a valid IDR needs no request. Coalesce requests for 250 ms while receiving dependent pictures. Reject backward serials, malformed framing and EOF during recovery. Sender and receiver use the same socket on stdout and stdin respectively.
+
 Pipe the encoder's stdout into `Harbor agent-video`. Add `--verify-pattern` for test-only CPU inspection of the luma marker. Normal presentation uses IOSurface-backed VideoToolbox output and two Metal textures. The first frame and size changes require an IDR. The one-way pipe stops on missing dependencies.
 
 The standalone VideoToolbox encoder uses codec 1 and format 2 in both headers. Rectangle count is zero. Each payload is one Annex B access unit (at most 16 MiB) with four-byte start codes. Each key has SPS and PPS followed by an IDR picture. Video is progressive High Profile 8-bit limited-range BT.709 4:2:0 with no B slices. At 30, 60 and 120 Hz the levels are 4.1, 4.2 and 5.1 respectively.

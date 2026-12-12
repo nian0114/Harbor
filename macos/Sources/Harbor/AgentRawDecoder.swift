@@ -20,6 +20,13 @@ struct AgentRawDecoder {
     private(set) var width = 0, height = 0
     private(set) var pixels = Data()
     private var h264: AgentH264?
+    var requestIDR: (() throws -> Void)?
+    private var waitingSince: Double?
+    private var requestedAt = 0.0
+    private var lastWire: UInt64 = 0
+    private(set) var recoveryStart: Double?
+    private(set) var rejectedPictures = 0
+    private(set) var requests = 0
     private(set) var image: CVPixelBuffer?
     private(set) var times = FramePacingStats.Times()
     private static let invalid = CocoaError(.fileReadCorruptFile)
@@ -46,11 +53,34 @@ struct AgentRawDecoder {
     }
 
     mutating func next(verify: Bool) throws -> CGRect? {
+        recoveryStart = nil
+        while true {
+            let damage = try readRecord(verify:verify)
+            if damage != .null { return damage }
+        }
+    }
+
+    private mutating func recover() throws -> CGRect {
+        guard let requestIDR else { throw Self.invalid }
+        let now = CACurrentMediaTime()
+        if waitingSince == nil || now-requestedAt >= 0.25 {
+            if waitingSince == nil {
+                waitingSince = now
+                h264 = AgentH264()
+            }
+            try requestIDR()
+            requests += 1
+            requestedAt = now
+        }
+        return .null
+    }
+
+    private mutating func readRecord(verify: Bool) throws -> CGRect? {
         let length = fps == nil ? 20 : 48
         var data = prefix
         prefix = Data()
         data.append(try read(length-data.count))
-        if data.isEmpty && serial > 0 { return nil }
+        if data.isEmpty && serial > 0 && waitingSince == nil { return nil }
         guard data.count == length, serial < .max else { throw Self.invalid }
         let expected = serial+1
         times = .init()
@@ -69,11 +99,14 @@ struct AgentRawDecoder {
             let size = Int(data.field(40,UInt32.self))
             let capture = data.field(24,UInt64.self), encode = data.field(32,UInt64.self)
             let key = flags & 1 != 0, resized = w != width || h != height
+            let sequence = data.field(16,UInt64.self)
+            let feedback = h264 != nil && requestIDR != nil
+            let gap = feedback && sequence != expected
             guard data.starts(with:"HAV2".utf8), data.u16(4) == 48, flags <= 7,
                   data.u16(8) == (h264 == nil ? 256 : 513), (1...maxWidth).contains(w), (1...maxHeight).contains(h),
-                  data.field(16,UInt64.self) == expected, encode >= capture,
-                  data.field(44,UInt32.self) == 0, !resized || key,
-                  (flags & 2 != 0) == (resized && serial != 0),
+                  feedback ? sequence > lastWire : sequence == expected, encode >= capture,
+                  data.field(44,UInt32.self) == 0, !resized || key || feedback,
+                  gap || (flags & 2 != 0) == (resized && serial != 0) || (feedback && resized && !key),
                   flags & 4 == 0 || key else { throw Self.invalid }
             if h264 != nil {
                 guard count == 0, size > 0, size <= 16*1024*1024, w%2 == 0, h%2 == 0 else { throw Self.invalid }
@@ -86,13 +119,23 @@ struct AgentRawDecoder {
             times.encode = Double(encode)/1e9
             times.receive = CACurrentMediaTime()
             if let h264 {
-                let decoded = try h264.decode(body,key:key,width:w,height:h)
+                lastWire = sequence
+                if !key && (gap || waitingSince != nil || resized) { return try recover() }
+                let decoded: CVPixelBuffer
+                do {
+                    decoded = try h264.decode(body,key:key,width:w,height:h)
+                    guard !verify || AgentH264.verify(decoded,serial:sequence) else { throw Self.invalid }
+                } catch {
+                    rejectedPictures += 1
+                    return try recover()
+                }
                 times.decode = CACurrentMediaTime()
-                guard !verify || AgentH264.verify(decoded,serial:expected) else { throw Self.invalid }
+                recoveryStart = waitingSince
+                waitingSince = nil
                 image = decoded
                 width = w
                 height = h
-                serial = expected
+                serial = sequence
                 return CGRect(x:0,y:0,width:w,height:h)
             }
             var pos = 0
