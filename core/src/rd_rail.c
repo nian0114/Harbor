@@ -48,6 +48,7 @@ struct hb_rd_rail {
     UINT16 move_type;
     rail_icon icons[HB_RAIL_ICON_CACHES][HB_RAIL_ICON_ENTRIES];
     rail_mapping mappings[RAIL_WINDOWS];
+    pcRdpgfxDeleteSurface delete_surface;
 };
 
 static uint64_t window_generation(hb_rd_rail *r,uint32_t id)
@@ -75,21 +76,28 @@ static UINT map_window(RdpgfxClientContext *gfx,UINT16 surface,UINT64 id)
     pthread_mutex_unlock(&r->mutex);
     return CHANNEL_RC_OK;
 }
-static UINT unmap_window(RdpgfxClientContext *gfx,UINT64 id)
+static UINT delete_window_surface(RdpgfxClientContext *gfx,const RDPGFX_DELETE_SURFACE_PDU *order)
 {
     hb_rd_rail *r=graphics_rail(gfx);
-    if(!r)return CHANNEL_RC_OK;
+    if(!r||!order)return ERROR_INTERNAL_ERROR;
+    EnterCriticalSection(&gfx->mux);
+    const gdiGfxSurface *surface=gfx->GetSurfaceData?gfx->GetSurfaceData(gfx,order->surfaceId):NULL;
     pthread_mutex_lock(&r->mutex);
-    for(size_t i=0;i<RAIL_WINDOWS;i++)if(r->mappings[i].id==id){
+    for(size_t i=0;surface&&surface->windowMapped&&i<RAIL_WINDOWS;i++)
+    if(r->mappings[i].id==surface->windowId&&r->mappings[i].surface==order->surfaceId){
         uint64_t generation=r->mappings[i].generation;
+        uint32_t id=r->mappings[i].id;
         if(generation&&generation==window_generation(r,id)){
             hb_rd_event ev={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_FRAME,.id=id,.done=generation};
             hb__rd_push(r->rd,&ev);
         }
         r->mappings[i]=(rail_mapping){0};
     }
+    pcRdpgfxDeleteSurface original=r->delete_surface;
     pthread_mutex_unlock(&r->mutex);
-    return CHANNEL_RC_OK;
+    UINT result=original?original(gfx,order):ERROR_INVALID_FUNCTION;
+    LeaveCriticalSection(&gfx->mux);
+    return result;
 }
 static UINT update_window(RdpgfxClientContext *gfx,gdiGfxSurface *s)
 {
@@ -121,8 +129,16 @@ static UINT update_window(RdpgfxClientContext *gfx,gdiGfxSurface *s)
 }
 void hb__rd_rail_graphics(RdpgfxClientContext *gfx)
 {
+    hb_rd_rail *r=graphics_rail(gfx);
+    if(!r)return;
+    pthread_mutex_lock(&r->mutex);
+    if(gfx->DeleteSurface!=delete_window_surface)r->delete_surface=gfx->DeleteSurface;
+    pthread_mutex_unlock(&r->mutex);
     gfx->MapWindowForSurface=map_window;
-    gfx->UnmapWindowForSurface=unmap_window;
+    // The GDI unmap callback omits the surface ID. Deletion of an older
+    // surface must not revoke a newer mapping for the same window.
+    gfx->UnmapWindowForSurface=NULL;
+    gfx->DeleteSurface=delete_window_surface;
     gfx->UpdateWindowFromSurface=update_window;
 }
 static void rail_icons_clear(hb_rd_rail *r)
