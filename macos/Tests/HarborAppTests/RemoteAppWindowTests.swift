@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import CHarbor
 import HarborKit
 import HarborFrameTestSupport
@@ -199,6 +200,38 @@ final class RemoteAppWindowTests: XCTestCase {
         try window(windows,changes:["title":"Invalid","minmax":bad]); XCTAssertNotEqual(entry.window.title,"Invalid")
         try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED);try window(windows,generation:2)
         XCTAssertNil(windows.entries[10]?.state.minmax)
+    }
+    func testFavoriteLauncherEmbedsSelectedWindowIconAfterWindowCloses() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"office")
+        try favorites.update("editor.exe",add:true)
+        try window(windows)
+        var red = Array(repeating:[UInt8]([0,0,255,255]),count:4).flatMap { $0 }
+        icon(windows,bytes:&red)
+        let program = NSTextField(string:"editor.exe")
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,
+            arguments:NSTextField(),directory:NSTextField(),error:NSTextField(),windows:windows)
+        let menu = try XCTUnwrap(popup.menu)
+        popup.menuNeedsUpdate(menu)
+        let item = try XCTUnwrap(menu.items.compactMap { $0.submenu }.first?.items.first)
+        XCTAssertEqual(item.title,"Editor")
+        XCTAssertNotNil(item.image)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        let snapshot = try XCTUnwrap(item.representedObject as? RemoteAppIcon)
+        let app = try RemoteAppShortcut.install(program.stringValue,favorites:favorites,icon:snapshot,
+            applications:root.appendingPathComponent("Applications"),harbor:root.appendingPathComponent("Harbor.app"))
+        let bundle = try XCTUnwrap(Bundle(url:app))
+        XCTAssertEqual(bundle.infoDictionary?["CFBundleIconFile"] as? String,"RemoteApp.icns")
+        let url = try XCTUnwrap(bundle.url(forResource:"RemoteApp",withExtension:"icns"))
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL,nil))
+        let images = (0..<CGImageSourceGetCount(source)).compactMap { CGImageSourceCreateImageAtIndex(source,$0,nil) }
+        XCTAssertTrue(Set([16,32,64,128,256]).isSubset(of:Set(images.map { $0.width })))
+        let bitmap = NSBitmapImageRep(cgImage:try XCTUnwrap(images.first { $0.width == 256 }))
+        let color = try XCTUnwrap(bitmap.colorAt(x:128,y:128)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(color.redComponent,0.98)
+        XCTAssertLessThan(color.blueComponent,0.02)
     }
     func testDockRestoresLiveRemoteWindowAndRejectsStaleTargets() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
