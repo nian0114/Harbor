@@ -89,6 +89,17 @@ func main() {
 		message("Cannot export this list. Check for invalid aliases or more than 256 applications.", 0x10)
 		return
 	}
+	switch message(fmt.Sprintf("Send %d published RemoteApp aliases to Harbor over this RDP session?\n\nYes: use the HarborHelper channel.\nNo: review the clipboard option.", len(apps)), 0x123) {
+	case 6:
+		if exportChannel(text) == nil {
+			message("Harbor acknowledged the application list.", 0x40)
+			return
+		}
+		message("Harbor did not acknowledge the list. You can try the clipboard instead.", 0x30)
+	case 7:
+	default:
+		return
+	}
 	if message(fmt.Sprintf("Copy %d published RemoteApp aliases to the clipboard? This replaces the clipboard and may share the list over RDP.", len(apps)), 0x124) != 6 {
 		return
 	}
