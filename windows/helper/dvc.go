@@ -9,6 +9,13 @@ import (
 
 const dvcMax = 65536
 
+func copyReply(p, buf []byte) (int, error) {
+	if len(buf) != 20 || binary.LittleEndian.Uint32(buf[:4]) != 12 || binary.LittleEndian.Uint32(buf[4:8])&3 != 3 || len(p) < 12 {
+		return 0, errors.New("missing or invalid Helper acknowledgement")
+	}
+	return copy(p, buf[8:]), nil
+}
+
 func helperFrame(kind byte, payload []byte) ([]byte, error) {
 	switch kind {
 	case 1, 2, 3:
