@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -141,14 +142,15 @@ func run() error {
 	version := flag.Int("version", 1, "wire format (1 or 2)")
 	resolution := flag.Int("height", 0, "HAV2 height (720 or 1080)")
 	resize := flag.Int("resize-at", 0, "switch HAV2 pattern size at this frame (1-based)")
+	scene := flag.String("scene", "drag", "HAV2 pattern: static, scroll, drag, motion")
 	source := flag.String("source", "", "pattern or bgra (1280x720 stdin)")
 	fps := flag.Int("fps", 120, "pattern frames per second")
 	seconds := flag.Int("seconds", 9, "pattern duration")
 	flag.Parse()
 	if *version == 2 {
-		return runV2(os.Stdin, os.Stdout, *source, *resolution, *fps, *seconds, *resize)
+		return runV2(os.Stdin, os.Stdout, *source, *resolution, *fps, *seconds, *resize, *scene)
 	}
-	if *version != 1 || *resolution != 0 || *resize != 0 {
+	if *version != 1 || *resolution != 0 || *resize != 0 || *scene != "drag" {
 		return fmt.Errorf("use -version 2 for dynamic dimensions")
 	}
 	if (*source != "pattern" && *source != "bgra") || *fps < 1 || *fps > 240 || *seconds < 1 || *seconds > 120 {
@@ -177,7 +179,15 @@ func run() error {
 			return err
 		}
 	}
-	fmt.Fprintf(os.Stderr, "Agent frames=%d bytes=%d elapsed=%.3f\n", e.serial, e.wire, time.Since(start).Seconds())
+	return e.report(start, 0)
+}
+
+func (e *encoder) report(start time.Time, preamble int64) error {
+	elapsed := time.Since(start).Seconds()
+	fmt.Fprintf(os.Stderr, "Agent frames=%d bytes=%d elapsed=%.3f\n", e.serial, e.wire+preamble, elapsed)
+	if os.Getenv("HARBOR_VIDEO_JSON") == "1" {
+		return json.NewEncoder(os.Stderr).Encode(map[string]any{"sent": e.serial, "bytes": e.wire + preamble, "elapsed": elapsed})
+	}
 	return nil
 }
 func main() {

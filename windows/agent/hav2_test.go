@@ -3,9 +3,31 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"testing"
 	"time"
 )
+
+func TestSceneActivity(t *testing.T) {
+	for _, scene := range []string{"static", "drag", "scroll", "motion"} {
+		var generator sceneGenerator
+		var e encoder
+		stream := hav2{origin: time.Now()}
+		pixels := make([]byte, 1920*1080*4)
+		for n := 0; n < 4; n++ {
+			generator.paint(scene, pixels, 1920, 1080, n, n == 0)
+			if err := e.sendRaw(io.Discard, pixels, 1920, 1080, &stream); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(pixels, e.previous) {
+				t.Fatal("scene reconstruction", scene, n)
+			}
+		}
+		if scene == "static" && e.serial != 1 || scene != "static" && e.serial != 4 {
+			t.Fatal(scene, e.serial)
+		}
+	}
+}
 
 func TestHAV2Resize(t *testing.T) {
 	if markerBits(0x12345678) != 0x3a5c081234567896 {

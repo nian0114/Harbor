@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"os"
 	"time"
 )
 
@@ -134,9 +133,18 @@ func patternV2(p []byte, w int, n int, initial bool) {
 	stamp(p, w*4, uint32(n+1))
 }
 
-func runV2(in io.Reader, out io.Writer, source string, h, fps, seconds, resize int) error {
+func runV2(in io.Reader, out io.Writer, source string, h, fps, seconds, resize int, scene string) error {
 	if h == 0 {
 		h = 1080
+	}
+	switch scene {
+	case "static", "scroll", "motion":
+		if source != "pattern" || scene == "static" && resize != 0 {
+			return fmt.Errorf("scene requires pattern input and static cannot resize")
+		}
+	case "drag":
+	default:
+		return fmt.Errorf("unknown scene %q", scene)
 	}
 	if (source != "pattern" && source != "bgra") || (h != 720 && h != 1080) || fps < 1 || fps > 240 || seconds < 1 || seconds > 3601 ||
 		(resize != 0 && (source != "pattern" || resize < 2 || resize > fps*seconds)) {
@@ -150,6 +158,7 @@ func runV2(in io.Reader, out io.Writer, source string, h, fps, seconds, resize i
 	stream := hav2{origin: time.Now()}
 	var e encoder
 	var pixels []byte
+	var generator sceneGenerator
 	for n := 0; ; n++ {
 		if source == "pattern" && n >= fps*seconds {
 			break
@@ -164,7 +173,7 @@ func runV2(in io.Reader, out io.Writer, source string, h, fps, seconds, resize i
 		}
 		if source == "pattern" {
 			time.Sleep(time.Until(stream.origin.Add(time.Duration(n) * time.Second / time.Duration(fps))))
-			patternV2(pixels, w, n, initial)
+			generator.paint(scene, pixels, w, h, n, initial)
 		} else {
 			_, err := io.ReadFull(in, pixels)
 			if err == io.EOF {
@@ -178,6 +187,5 @@ func runV2(in io.Reader, out io.Writer, source string, h, fps, seconds, resize i
 			return err
 		}
 	}
-	fmt.Fprintf(os.Stderr, "Agent HAV2 frames=%d bytes=%d elapsed=%.3f\n", e.serial, e.wire+16, time.Since(stream.origin).Seconds())
-	return nil
+	return e.report(stream.origin, 16)
 }
