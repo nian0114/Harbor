@@ -51,6 +51,7 @@ final class RemoteAppLiveTests: XCTestCase {
         var inputWindow: UInt32?
         var inputFrame: CGImage?
         var inputFrames = 0
+        var surfaceUpdates: UInt64 = 0
         session.onEvent = { event in
             windows.receive(event)
             if event.type == HB_RD_EV_RAIL, event.code == Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue),
@@ -61,6 +62,7 @@ final class RemoteAppLiveTests: XCTestCase {
                     bitmapInfo:[.byteOrder32Little,CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipFirst.rawValue)],
                     provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
                 inputFrames += 1
+                surfaceUpdates += event.total
             }
             if event.type == HB_RD_EV_ERROR {
                 print("RAIL connection error code=\(event.code) detail=\(event.text2.map { String(cString:$0) } ?? "unspecified")")
@@ -305,6 +307,7 @@ final class RemoteAppLiveTests: XCTestCase {
                 let baseline = calculator.canvas.presentationDiagnostics
                 let start = CACurrentMediaTime()
                 let received = inputFrames, presented = calculator.canvas.presentedFrames
+                let initialUpdates = surfaceUpdates
                 var sent = 0
                 var stopped = false
                 let timer = Timer(timeInterval:1.0/120,repeats:true) { timer in
@@ -329,6 +332,9 @@ final class RemoteAppLiveTests: XCTestCase {
                 guard completed, !stopped else { return XCTFail("Lost calculator benchmark target") }
                 let elapsed = CACurrentMediaTime()-start
                 let frames = inputFrames-received, shown = calculator.canvas.presentedFrames-presented
+                let updates = surfaceUpdates-initialUpdates
+                XCTAssertGreaterThanOrEqual(updates,UInt64(frames))
+                print("RAIL GFX updates=\(updates) updateHz=\(Double(updates)/elapsed) mergedInCore=\(Int(updates)-frames)")
                 let diagnostics = calculator.canvas.presentationDiagnostics
                 func delta(_ name: String) -> Int {
                     (diagnostics[name] as? Int ?? 0) - (baseline[name] as? Int ?? 0)

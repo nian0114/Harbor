@@ -664,6 +664,7 @@ static void rail_graphics(void)
     if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
         CHECK(event.done==1&&event.id==10&&event.w==2&&event.h==2);
         CHECK(event.px&&event.px[0]==99&&event.px[8]==7);
+        CHECK(event.total==2);
         CHECK(!event.hx&&!event.hy);
         hb_rd_event_clear(&event);
     }
@@ -693,6 +694,7 @@ static void rail_graphics(void)
     bytes[12]=bytes[16]=0;
     if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
         CHECK((uintptr_t)event.px==queued);
+        CHECK(event.total==3);
         CHECK(!hb__rd_patch_rail_frame(&f.rd,&patch,bytes,12));
         CHECK(event.px&&event.px[0]==0&&event.px[4]==4&&event.px[8]==23&&event.px[12]==51);
         CHECK(event.x==0&&event.y==1&&event.hx==2&&event.hy==2);
