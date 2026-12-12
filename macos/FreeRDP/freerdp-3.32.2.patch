@@ -61,3 +61,21 @@
 +if(WITH_VIDEOTOOLBOX AND NOT BUILD_SHARED_LIBS)
 +  string(APPEND FREERDP_PC_LIBRARY_PRIVATE " -framework VideoToolbox -framework CoreMedia -framework CoreVideo")
 +endif()
+--- a/channels/drdynvc/client/drdynvc_main.c
++++ b/channels/drdynvc/client/drdynvc_main.c
+@@ -418,3 +418,12 @@
+-	PVIRTUALCHANNELENTRY pvce = freerdp_load_channel_addin_entry(args->argv[0], nullptr, nullptr,
+-	                                                             FREERDP_ADDIN_CHANNEL_DYNAMIC);
+-	PDVC_PLUGIN_ENTRY pDVCPluginEntry = WINPR_FUNC_PTR_CAST(pvce, PDVC_PLUGIN_ENTRY);
++	extern UINT VCAPITYPE hb_harbor_dvc_entry(IDRDYNVC_ENTRY_POINTS*) __attribute__((weak_import));
++	PDVC_PLUGIN_ENTRY pDVCPluginEntry = nullptr;
++	if (strcmp(args->argv[0], "HarborHelper") == 0 || strcmp(args->argv[0], "HarborAgent") == 0)
++	{
++		pDVCPluginEntry = hb_harbor_dvc_entry;
++	}
++	else
++	{
++		PVIRTUALCHANNELENTRY pvce = freerdp_load_channel_addin_entry(
++		    args->argv[0], nullptr, nullptr, FREERDP_ADDIN_CHANNEL_DYNAMIC);
++		pDVCPluginEntry = WINPR_FUNC_PTR_CAST(pvce, PDVC_PLUGIN_ENTRY);
++	}

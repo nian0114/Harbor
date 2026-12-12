@@ -127,6 +127,27 @@ typedef struct {
 
 static rd_rdp *bep(hb_rd *rd) { return rd->be; }
 static hb_rd *ctx_rd(const rdpContext *c) { return rdp_map_get(c); }
+#ifdef __APPLE__
+static bool hb_dvc_catalog(rdpContext *context,const uint8_t *data,size_t size)
+{
+    hb_rd *rd=ctx_rd(context);
+    const char prefix[]="HarborRemoteApps/1 ";
+    size_t offset=sizeof(prefix)-1;
+    if (!rd || !atomic_load(&rd->helper_catalog) || atomic_load(&rd->view_only) ||
+        size<=offset || memcmp(data,prefix,offset) || memchr(data,0,size)) return false;
+    unsigned char *decoded=malloc(size+1);
+    size_t length=0;
+    if (!decoded) return false;
+    bool valid=sodium_base642bin(decoded,size,(const char *)data+offset,size-offset,
+                                 NULL,&length,NULL,sodium_base64_VARIANT_ORIGINAL)==0 &&
+               length>=4 && decoded[0]=='[' && decoded[length-1]==']' && !memchr(decoded,0,length);
+    free(decoded);
+    if (!valid || !atomic_exchange(&rd->helper_catalog,false)) return false;
+    hb_rd_event ev={.type=HB_RD_EV_HELPER_CATALOG,.text=strndup((const char *)data,size)};
+    return ev.text && hb__rd_push_owned(rd,&ev);
+}
+#include "rd_dvc.h"
+#endif
 hb_rd *hb__rd_rdp_context(const rdpContext *c) { return ctx_rd(c); }
 hb_rd_rail *hb__rd_rdp_rail_context(const rdpContext *c) { hb_rd *rd=ctx_rd(c);return rd&&bep(rd)?bep(rd)->rail:NULL; }
 bool hb__rd_rdp_rail_release(hb_rd *rd,int x,int y)
@@ -1292,6 +1313,10 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
 #endif
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "disp" });
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
+#ifdef __APPLE__
+    freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "HarborHelper" });
+    freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "HarborAgent" });
+#endif
 
     HANDLE wake = CreateFileDescriptorEventA(NULL, FALSE, FALSE,
                                              rd->cmd_r, WINPR_FD_READ);
