@@ -140,7 +140,12 @@ final class RemoteAppWindows {
             case Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue):
                 guard let id = UInt32(exactly:event.id), let entry = entries[id],
                       entry.generation == event.done else { return }
-                if let px = event.px { entry.canvas.receiveSurface(px,width:Int(event.w),height:Int(event.h)) }
+                if let px = event.px {
+                    let damage = event.x >= 0 && event.y >= 0 && event.hx > event.x && event.hy > event.y &&
+                        event.hx <= event.w && event.hy <= event.h
+                        ? CGRect(x:Int(event.x),y:Int(event.y),width:Int(event.hx-event.x),height:Int(event.hy-event.y)) : nil
+                    entry.canvas.receiveSurface(px,width:Int(event.w),height:Int(event.h),damage:damage)
+                }
                 // Unmapping ends transport ownership, not the validity of the
                 // last copied image. Keep it until replacement or window removal.
                 else if event.w == 0 && event.h == 0 { entry.canvas.needsDisplay = true }

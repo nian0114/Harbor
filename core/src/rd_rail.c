@@ -117,9 +117,17 @@ static UINT update_window(RdpgfxClientContext *gfx,gdiGfxSurface *s)
         if(!m->initial&&region16_is_empty(&s->invalidRegion))break;
         hb_rd_event ev={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_FRAME,
             .id=m->id,.done=generation,.w=w,.h=h,.px=malloc((size_t)w*h*4)};
-        if(!ev.px)break;
+        if(!ev.px){m->initial=true;break;}
+        if(!m->initial){
+            const RECTANGLE_16 *rect=region16_extents(&s->invalidRegion);
+            if(rect&&rect->left<rect->right&&rect->top<rect->bottom&&rect->left<w&&rect->top<h){
+                ev.x=rect->left;ev.y=rect->top;
+                ev.hx=rect->right<w?rect->right:w;
+                ev.hy=rect->bottom<h?rect->bottom:h;
+            }
+        }
         for(size_t y=0;y<h;y++)memcpy(ev.px+y*w*4,s->data+y*s->scanline,w*4);
-        hb__rd_push_owned(r->rd,&ev);
+        if(!hb__rd_push_owned(r->rd,&ev)){m->initial=true;break;}
         region16_clear(&s->invalidRegion);
         m->initial=false;
         break;

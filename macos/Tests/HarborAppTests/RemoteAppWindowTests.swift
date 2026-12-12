@@ -241,11 +241,15 @@ final class RemoteAppWindowTests: XCTestCase {
         event.type = HB_RD_EV_RAIL; event.code = Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue)
         event.id = 10; event.w = 100; event.h = 50
         var pixels = [UInt8](repeating:255,count:100*50*4)
+        event.x = 12; event.y = 8; event.hx = 15; event.hy = 10
         pixels.withUnsafeMutableBufferPointer {
             event.px = $0.baseAddress
             event.done = 1; windows.receive(event)
             XCTAssertNil(canvas.surface)
             event.done = 2; windows.receive(event)
+            XCTAssertEqual(canvas.lastUploadRegion,CGRect(x:0,y:0,width:100,height:50))
+            windows.receive(event)
+            XCTAssertEqual(canvas.lastUploadRegion,CGRect(x:12,y:8,width:3,height:2))
         }
         XCTAssertEqual(canvas.surface?.width,100)
         XCTAssertEqual(canvas.surface?.height,50)

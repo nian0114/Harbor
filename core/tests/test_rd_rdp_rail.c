@@ -664,6 +664,22 @@ static void rail_graphics(void)
     if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
         CHECK(event.done==1&&event.id==10&&event.w==2&&event.h==2);
         CHECK(event.px&&event.px[0]==99&&event.px[8]==7);
+        CHECK(!event.hx&&!event.hy);
+        hb_rd_event_clear(&event);
+    }
+    const RECTANGLE_16 right={1,1,3,2},left={0,1,1,2};
+    CHECK(region16_union_rect(&surface.invalidRegion,&surface.invalidRegion,&right));
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
+        CHECK(event.x==1&&event.y==1&&event.hx==2&&event.hy==2);
+        hb_rd_event_clear(&event);
+    }
+    CHECK(region16_union_rect(&surface.invalidRegion,&surface.invalidRegion,&right));
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    CHECK(region16_union_rect(&surface.invalidRegion,&surface.invalidRegion,&left));
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
+        CHECK(event.x==0&&event.y==1&&event.hx==2&&event.hy==2);
         hb_rd_event_clear(&event);
     }
     const RDPGFX_DELETE_SURFACE_PDU delete_surface={.surfaceId=5};
