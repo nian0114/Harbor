@@ -4,6 +4,7 @@ import Foundation
 /// how many distinct input frames reached the display.
 struct FramePacingStats {
     struct Times: Codable {
+        var tier: Int?
         var capture: Double?
         var encode: Double?
         var send: Double?
@@ -30,7 +31,7 @@ struct FramePacingStats {
         }
     }
 
-    let targetFPS: Int
+    private(set) var targetFPS: Int
     let sourceVerified: Bool
     private var firstTime: Double?
     private var start: Double?
@@ -62,6 +63,7 @@ struct FramePacingStats {
             }
         }
         lastSerial = serial
+        if let tier = times.tier, [30,60,120].contains(tier) { targetFPS = tier }
         lastTimes = times
         lastTimes.present = time
         shown += 1
