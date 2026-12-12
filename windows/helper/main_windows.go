@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -61,6 +62,14 @@ func copyCatalog(text string) error {
 func main() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	if len(os.Args) > 1 {
+		if len(os.Args) == 2 && os.Args[1] == "--uninstall" {
+			offerRemoval()
+		} else {
+			message("Unknown Helper option.", 0x10)
+		}
+		return
+	}
 	apps, err := publishedApps()
 	if err != nil {
 		message("Cannot read published RemoteApps. Check access with your Windows administrator.", 0x10)

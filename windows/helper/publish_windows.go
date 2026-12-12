@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -33,31 +36,57 @@ func transaction(change func(uintptr) error) error {
 	return nil
 }
 
+const recordsKey = "SOFTWARE\\Harbor\\RemoteAppPublications"
+
+func newKey(tx uintptr, subkey string, write func(registry.Key) error) error {
+	name, err := windows.UTF16PtrFromString(subkey)
+	if err != nil {
+		return err
+	}
+	var key registry.Key
+	var disposition uint32
+	rc, _, _ := advapi.NewProc("RegCreateKeyTransactedW").Call(uintptr(registry.LOCAL_MACHINE),
+		uintptr(unsafe.Pointer(name)), 0, 0, 0, registry.SET_VALUE|registry.WOW64_64KEY, 0,
+		uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&disposition)), tx, 0)
+	if rc != 0 {
+		return syscall.Errno(rc)
+	}
+	defer key.Close()
+	if disposition != 1 {
+		return errors.New("alias already exists")
+	}
+	return write(key)
+}
+
 func publish(app systemApp, path string) error {
-	name, err := windows.UTF16PtrFromString(applicationsKey + "\\" + app.alias)
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return err
+	}
+	p := publication{app.alias, path, hex.EncodeToString(random[:])}
+	record, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
 	return transaction(func(tx uintptr) error {
-		var key registry.Key
-		var disposition uint32
-		rc, _, _ := advapi.NewProc("RegCreateKeyTransactedW").Call(uintptr(registry.LOCAL_MACHINE),
-			uintptr(unsafe.Pointer(name)), 0, 0, 0, registry.SET_VALUE|registry.WOW64_64KEY, 0,
-			uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&disposition)), tx, 0)
-		if rc != 0 {
-			return syscall.Errno(rc)
-		}
-		defer key.Close()
-		if disposition != 1 {
-			return errors.New("alias already exists")
-		}
-		if err := key.SetDWordValue("CommandLineSetting", 0); err != nil {
+		err := newKey(tx, applicationsKey+"\\"+app.alias, func(key registry.Key) error {
+			if err := key.SetDWordValue("CommandLineSetting", 0); err != nil {
+				return err
+			}
+			if err := key.SetStringValue("Name", p.Alias); err != nil {
+				return err
+			}
+			if err := key.SetStringValue("Path", p.Path); err != nil {
+				return err
+			}
+			return key.SetStringValue("HarborPublication", p.Token)
+		})
+		if err != nil {
 			return err
 		}
-		if err := key.SetStringValue("Name", app.alias); err != nil {
-			return err
-		}
-		return key.SetStringValue("Path", path)
+		return newKey(tx, recordsKey+"\\"+app.alias, func(key registry.Key) error {
+			return key.SetStringValue("Record", string(record))
+		})
 	})
 }
 
