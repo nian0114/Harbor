@@ -1,0 +1,89 @@
+#include <windows.h>
+#include <d3d11.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <roapi.h>
+#include <winstring.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.capture.h>
+#include <wrl/client.h>
+#include <wtsapi32.h>
+#include <cstdio>
+#include <string>
+
+using Microsoft::WRL::ComPtr;
+using ABI::Windows::Graphics::Capture::IGraphicsCaptureItem;
+
+static std::string policy(const wchar_t *path, const wchar_t *name) {
+    DWORD value{}, size = sizeof(value);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, path, name, RRF_RT_REG_DWORD,
+                     nullptr, &value, &size) != ERROR_SUCCESS) return "null";
+    return std::to_string(value);
+}
+
+static int encoderCount(UINT32 flags) {
+    MFT_REGISTER_TYPE_INFO input{MFMediaType_Video, MFVideoFormat_NV12};
+    MFT_REGISTER_TYPE_INFO output{MFMediaType_Video, MFVideoFormat_H264};
+    IMFActivate **list = nullptr;
+    UINT32 n = 0;
+    HRESULT hr = MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, &input, &output, &list, &n);
+    if (FAILED(hr)) return -1;
+    for (UINT32 i = 0; i < n; ++i) list[i]->Release();
+    CoTaskMemFree(list);
+    return int(n);
+}
+
+static HRESULT captureItem(HWND window, IGraphicsCaptureItem **item) {
+    constexpr wchar_t type[] = L"Windows.Graphics.Capture.GraphicsCaptureItem";
+    HSTRING name{};
+    HRESULT hr = WindowsCreateString(type, ARRAYSIZE(type)-1, &name);
+    if (FAILED(hr)) return hr;
+    ComPtr<IGraphicsCaptureItemInterop> factory;
+    hr = RoGetActivationFactory(name, IID_PPV_ARGS(&factory));
+    WindowsDeleteString(name);
+    if (FAILED(hr)) return hr;
+    return factory->CreateForWindow(window, IID_PPV_ARGS(item));
+}
+
+static int probe() {
+    ComPtr<ID3D11Device> device;
+    HRESULT gpu = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+        &device, nullptr, nullptr);
+    HWND window = CreateWindowExW(0, L"STATIC", L"Harbor video probe",
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 640, 360,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    ComPtr<IGraphicsCaptureItem> item;
+    HRESULT wgc = window ? captureItem(window, &item) : E_FAIL;
+    item.Reset();
+    if (window) DestroyWindow(window);
+    HRESULT mf = MFStartup(MF_VERSION);
+    int hw = SUCCEEDED(mf) ? encoderCount(MFT_ENUM_FLAG_HARDWARE) : -1;
+    int sw = SUCCEEDED(mf) ? encoderCount(MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT) : -1;
+    if (SUCCEEDED(mf)) MFShutdown();
+    auto interval = policy(L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations",
+                           L"DWMFRAMEINTERVAL");
+    auto graphics = policy(L"SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
+                           L"bEnumerateHWBeforeSW");
+    HANDLE channel = WTSVirtualChannelOpenEx(WTS_CURRENT_SESSION,
+        const_cast<char*>("HarborAgent"), WTS_CHANNEL_OPTION_DYNAMIC);
+    DWORD dvcError = channel ? ERROR_SUCCESS : GetLastError();
+    if (channel) WTSVirtualChannelClose(channel);
+    std::printf("{\"remoteSession\":%s,\"d3d11HRESULT\":%ld,\"captureItemHRESULT\":%ld,"
+                "\"mfHRESULT\":%ld,\"hardwareEncoders\":%d,\"softwareEncoders\":%d,"
+                "\"dvcOpenError\":%lu,\"DWMFRAMEINTERVAL\":%s,\"gpuPolicy\":%s}\n",
+                GetSystemMetrics(SM_REMOTESESSION) ? "true" : "false",
+                gpu, wgc, mf, hw, sw, dvcError, interval.c_str(), graphics.c_str());
+    return FAILED(gpu) || FAILED(wgc) || FAILED(mf) || (hw < 1 && sw < 1);
+}
+
+int main() {
+    HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
+    if (FAILED(hr)) {
+        std::printf("{\"roHRESULT\":%ld}\n",hr);
+        return 1;
+    }
+    int status = probe();
+    RoUninitialize();
+    return status;
+}
