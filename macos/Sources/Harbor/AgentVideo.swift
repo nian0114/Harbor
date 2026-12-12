@@ -3,6 +3,25 @@ import HarborKit
 import Metal
 import QuartzCore
 
+struct AgentPressure {
+    private var baseline = Double.infinity
+    private var start = 0.0
+    private var samples = 0, delayed = 0, busy = 0
+
+    mutating func observe(_ times: FramePacingStats.Times, presented: Double) -> UInt8? {
+        guard let encode = times.encode, let receive = times.receive, presented >= receive else { return nil }
+        let transit = receive-encode
+        baseline = min(baseline,transit)
+        if samples == 0 { start = presented }
+        samples += 1
+        if transit-baseline > 0.015 { delayed += 1 }
+        if presented-receive > 0.060 { busy += 1 }
+        guard presented-start >= 0.5 else { return nil }
+        defer { samples = 0; delayed = 0; busy = 0 }
+        return 0x10 | (delayed*10 >= samples ? 1 : 0) | (busy*10 >= samples ? 2 : 0)
+    }
+}
+
 struct AgentVideoHeader {
     static let width = 1280, height = 720
     let serial: UInt64
@@ -46,6 +65,9 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var pendingRecoveries = [(UInt64,Double)]()
     private var recoveryMS = [Double]()
     private var recoveryRequests = 0, rejectedPictures = 0
+    private var pressure = AgentPressure()
+    private let adaptive = ProcessInfo.processInfo.environment["HARBOR_VIDEO_ADAPT"] == "1" &&
+        ProcessInfo.processInfo.environment["HARBOR_VIDEO_FEEDBACK"] == "1"
     private var status: Int32 = 1
 
     static func run() -> Int32 {
@@ -107,6 +129,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         }
         do {
             var decoder = try AgentRawDecoder(read:read)
+            decoder.adaptive = adaptive
             if ProcessInfo.processInfo.environment["HARBOR_VIDEO_FEEDBACK"] == "1" {
                 let socket = input.fileDescriptor
                 var enabled: Int32 = 1
@@ -227,6 +250,9 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         }
         // Recovery includes presentations during the FPS warm-up period.
         if time.isFinite && time > 0 {
+            if adaptive, var signal = pressure.observe(timing,presented:time) {
+                _ = send(STDIN_FILENO,&signal,1,MSG_DONTWAIT)
+            }
             while let (seq,start) = pendingRecoveries.first, seq <= serial {
                 recoveryMS.append((time-start)*1000)
                 pendingRecoveries.removeFirst()

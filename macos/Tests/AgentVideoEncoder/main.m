@@ -14,6 +14,9 @@ typedef struct {
     unsigned dropped, requested;
     BOOL feedback;
     int width, height, first;
+    BOOL adaptive, resized;
+    int limit, tier, bitrate, reports, reductions;
+    uint64_t duration;
 } Sink;
 typedef struct { uint64_t id, capture; BOOL forced; } Source;
 
@@ -85,11 +88,12 @@ static void outputFrame(void *opaque,void *ref,OSStatus status,VTEncodeInfoFlags
             [NSThread sleepForTimeInterval:sink->jitter/1000.0];
         uint8_t header[48]={'H','A','V','2',48,0,idr,0,1,2,
             sink->width,sink->width>>8,sink->height,sink->height>>8};
-        if (sink->first && src.id==(unsigned)sink->first+1) header[6]|=2;
+        if (sink->resized && src.id==(unsigned)sink->first+1) header[6]|=2;
         put64(header+16,src.id);
         put64(header+24,src.capture);
         put64(header+32,nowNS()-sink->start);
         put64(header+40,payload.length);
+        if (idr && sink->adaptive) header[44]=sink->tier;
         if (fwrite(header,1,sizeof(header),sink->output)!=sizeof(header) ||
             fwrite(payload.bytes,1,payload.length,sink->output)!=payload.length) sink->failed=1;
         sink->bytes+=sizeof(header)+payload.length;
@@ -123,6 +127,7 @@ static BOOL paint(CVPixelBufferRef pixel,uint32_t id) {
 }
 
 static int segment(Sink *sink,int fps,int first,int end,int mbps,BOOL small) {
+    sink->resized=first && sink->width!=(small?1280:Width);
     sink->first=first;
     sink->width=small?1280:Width;
     sink->height=small?720:Height;
@@ -151,11 +156,45 @@ static int segment(Sink *sink,int fps,int first,int end,int mbps,BOOL small) {
     if (!first && !err && fwrite(hello,1,16,sink->output)!=16) err=-1;
     NSDictionary *force=@{(__bridge NSString *)kVTEncodeFrameOptionKey_ForceKeyFrame:@YES};
     if (!first) sink->start=nowNS();
+    uint64_t base=first && sink->adaptive?nowNS():sink->start;
+    uint64_t sampled=base;
+    int submitted=first, slow=0, pressure=0, quiet=0;
+    int pace=sink->limit?MIN(fps,sink->limit):fps;
     for (int i=first;!err && i<end;i++) {
         @autoreleasepool {
-            uint64_t deadline=sink->start+(uint64_t)i*1000000000/fps;
+            uint64_t deadline=base+(uint64_t)(sink->adaptive?i-first:i)*1000000000/pace;
             uint64_t now=nowNS();
+            if (sink->adaptive && MAX(deadline,now)>=sink->start+sink->duration) break;
             if (deadline>now) [NSThread sleepForTimeInterval:(deadline-now)/1e9];
+            now=nowNS();
+            if (sink->adaptive && now-sampled>=500000000) {
+                CFTypeRef pending=NULL;
+                err=VTSessionCopyProperty(vt,kVTCompressionPropertyKey_NumberOfPendingFrames,NULL,&pending);
+                if (err || !pending) {err=-6;break;}
+                int depth=[CFBridgingRelease(pending) intValue];
+                double rate=(i-submitted)*1e9/(now-sampled);
+                slow=(rate<fps*0.95 || depth>4)?slow+1:0;
+                if (depth>4 || slow) pressure|=4;
+                quiet=pressure?0:quiet+1;
+                int next=pressure?MAX(fps/6,sink->bitrate*3/4):
+                    MIN(mbps,sink->bitrate+(quiet>=3?2:0));
+                if (next!=sink->bitrate) {
+                    err=VTSessionSetProperty(vt,kVTCompressionPropertyKey_AverageBitRate,
+                        (__bridge CFNumberRef)@(next*1000000));
+                    if (err) break;
+                    if (next<sink->bitrate) sink->reductions++;
+                    sink->bitrate=next;
+                    fprintf(stderr,"{\"pressure\":%d,\"targetMbps\":%d}\n",pressure,next);
+                }
+                sampled=now;
+                submitted=i;
+                pressure=0;
+                if (slow>=2 && fps>30) {
+                    fprintf(stderr,"{\"tier\":%d,\"measured\":%.2f,\"pending\":%d,\"reason\":\"%s\"}\n",
+                            fps/2,rate,depth,depth>4?"queue":"rate");
+                    break;
+                }
+            }
             CVPixelBufferRef pixel=NULL;
             CVPixelBufferPoolRef pool=VTCompressionSessionGetPixelBufferPool(vt);
             if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL,pool,&pixel)) {err=-2;break;}
@@ -167,15 +206,19 @@ static int segment(Sink *sink,int fps,int first,int end,int mbps,BOOL small) {
                 ssize_t count=recv(fileno(sink->output),commands,sizeof commands,MSG_DONTWAIT);
                 if (!count || (count<0 && errno!=EAGAIN && errno!=EINTR)) err=-4;
                 for (ssize_t j=0;j<count;j++) {
-                    if (commands[j]!=1) err=-5;
-                    requested=YES;
+                    if (commands[j]==1) requested=YES;
+                    else if (sink->adaptive && (commands[j]&0xfc)==0x10) {
+                        pressure|=commands[j]&3;
+                        sink->reports++;
+                    } else err=-5;
                 }
                 if (err) {free(src);CVPixelBufferRelease(pixel);break;}
                 if (requested) sink->requested++;
             }
             *src=(Source){i+1,nowNS()-sink->start,requested || i==first || (uint64_t)i+1==sink->force};
             CFDictionaryRef options=src->forced?(__bridge CFDictionaryRef)force:NULL;
-            err=VTCompressionSessionEncodeFrame(vt,pixel,CMTimeMake(i,fps),CMTimeMake(1,fps),options,src,NULL);
+            CMTime pts=sink->adaptive?CMTimeMake(src->capture,1000000000):CMTimeMake(i,fps);
+            err=VTCompressionSessionEncodeFrame(vt,pixel,pts,CMTimeMake(1,fps),options,src,NULL);
             CVPixelBufferRelease(pixel);
             if (err) free(src);
         }
@@ -183,13 +226,25 @@ static int segment(Sink *sink,int fps,int first,int end,int mbps,BOOL small) {
     OSStatus finish=VTCompressionSessionCompleteFrames(vt,kCMTimeInvalid);
     VTCompressionSessionInvalidate(vt);
     CFRelease(vt);
-    return err || finish || sink->failed || sink->emitted!=(uint64_t)end;
+    if (sink->adaptive && slow>=2 && fps>30) sink->tier=fps/2;
+    return err || finish || sink->failed || (!sink->adaptive && sink->emitted!=(uint64_t)end);
 }
 
 static int encode(Sink *sink,int fps,int seconds,int mbps) {
     int total=fps*seconds;
     int result;
-    if ([NSProcessInfo.processInfo.environment[@"HARBOR_VIDEO_RESIZE"] isEqual:@"1"]) {
+    if (sink->adaptive) {
+        sink->duration=(uint64_t)seconds*1000000000;
+        sink->tier=fps;
+        sink->bitrate=mbps;
+        do {
+            fps=sink->tier;
+            sink->bitrate=MIN(sink->bitrate,fps==120?100:fps);
+            result=segment(sink,fps,(int)sink->emitted,total,sink->bitrate,NO);
+        } while (!result && fps!=sink->tier);
+        fprintf(stderr,"{\"finalFPS\":%d,\"reports\":%d,\"reductions\":%d}\n",
+                sink->tier,sink->reports,sink->reductions);
+    } else if ([NSProcessInfo.processInfo.environment[@"HARBOR_VIDEO_RESIZE"] isEqual:@"1"]) {
         result=segment(sink,fps,0,total/3,mbps,NO) ||
                segment(sink,fps,total/3,2*total/3,mbps,YES) ||
                segment(sink,fps,2*total/3,total,mbps,NO);
@@ -215,6 +270,9 @@ int main(int argc,char **argv) {
         NSDictionary *env=NSProcessInfo.processInfo.environment;
         if ([env[@"HARBOR_VIDEO_FEEDBACK"] isEqual:@"1"]) {
             sink.feedback=YES;
+            sink.adaptive=[env[@"HARBOR_VIDEO_ADAPT"] isEqual:@"1"];
+            sink.limit=[env[@"HARBOR_VIDEO_LIMIT"] intValue];
+            if (sink.limit<0 || sink.limit>120) return 2;
             sink.loss=[env[@"HARBOR_VIDEO_LOSS"] intValue];
             sink.jitter=[env[@"HARBOR_VIDEO_JITTER"] intValue];
             sink.corrupt=[env[@"HARBOR_VIDEO_CORRUPT"] intValue];

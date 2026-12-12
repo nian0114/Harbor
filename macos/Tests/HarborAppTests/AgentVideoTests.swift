@@ -5,6 +5,18 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testPressureSeparatesTransitFromPresentation() {
+        var pressure = AgentPressure()
+        for (delay,wait,expected) in [(0.0,0.02,16),(0.02,0.02,17),(0,0.08,18),(0.02,0.08,19)] {
+            for i in 0...5 {
+                let sent = Double(i)/10 + Double(expected)
+                let received = sent+5000+delay
+                let signal = pressure.observe(.init(encode:sent,receive:received),presented:received+wait)
+                XCTAssertEqual(signal,i == 5 ? UInt8(expected) : nil)
+            }
+        }
+    }
+
     func testMissingH264DependenciesCoalesceRequestsAndRejectIncompleteEOF() throws {
         var wire = Data("HAV2".utf8)
         wire.append(contentsOf:[16,0,1,2,128,7,56,4,120,0,0,0])

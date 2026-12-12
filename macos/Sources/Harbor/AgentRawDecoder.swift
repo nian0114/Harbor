@@ -21,6 +21,8 @@ struct AgentRawDecoder {
     private(set) var pixels = Data()
     private var h264: AgentH264?
     var requestIDR: (() throws -> Void)?
+    var adaptive = false
+    private var tier: Int?
     private var waitingSince: Double?
     private var requestedAt = 0.0
     private var lastWire: UInt64 = 0
@@ -102,10 +104,13 @@ struct AgentRawDecoder {
             let sequence = data.field(16,UInt64.self)
             let feedback = h264 != nil && requestIDR != nil
             let gap = feedback && sequence != expected
+            let announced = Int(data.field(44,UInt32.self))
+            let rateChange = adaptive && feedback && key && [120,60,30].contains(announced)
+                && announced <= (tier ?? fps ?? 0)
             guard data.starts(with:"HAV2".utf8), data.u16(4) == 48, flags <= 7,
                   data.u16(8) == (h264 == nil ? 256 : 513), (1...maxWidth).contains(w), (1...maxHeight).contains(h),
                   feedback ? sequence > lastWire : sequence == expected, encode >= capture,
-                  data.field(44,UInt32.self) == 0, !resized || key || feedback,
+                  announced == 0 || rateChange, !resized || key || feedback,
                   gap || (flags & 2 != 0) == (resized && serial != 0) || (feedback && resized && !key),
                   flags & 4 == 0 || key else { throw Self.invalid }
             if h264 != nil {
@@ -130,6 +135,8 @@ struct AgentRawDecoder {
                     return try recover()
                 }
                 times.decode = CACurrentMediaTime()
+                if rateChange { tier = announced }
+                times.tier = tier
                 recoveryStart = waitingSince
                 waitingSince = nil
                 image = decoded
