@@ -258,6 +258,26 @@ Dragging into a hole releases the remote button at its last valid position.
 This is sampled routing. Fast clicks between updates may reach the previous
 window, and actual cross-application clicks still need desktop verification.
 
+## Helper catalog v1
+
+Build the standalone Windows x64 GUI from the repository root with Go 1.22+
+using `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C windows/helper build -trimpath -ldflags="-s -w -H=windowsgui" -o HarborHelper.exe .`.
+The output is in `windows/helper/`. Run it on the Windows desktop. It reads
+published application aliases from the local 64-bit TSAppAllowList Applications
+key and asks before replacing clipboard text. It does not change policy,
+install a service, enumerate unpublished executables or grant launch rights.
+
+With clipboard reception enabled, import the list in the Mac RemoteApp
+favorites menu. The list is not tied to a particular host. Verify the target
+before launching. Choosing an alias prefills `||alias` and clears the old
+arguments and directory. It neither launches nor saves the selection.
+
+The ASCII prefix `HarborRemoteApps/1 ` includes one trailing space. The payload
+is standard padded Base64 of a UTF-8 JSON array of 1–256 nonempty alias strings.
+Each alias is at most 255 UTF-8 bytes. Reject case duplicates, surrounding
+whitespace, controls, format characters and any slash, backslash, colon or
+vertical bar. The receiver caps text at 256 KiB and accepts trailing line breaks.
+
 ## macOS native presentation
 
 Harbor's Dock menu lists live RemoteApp windows with the tab name and

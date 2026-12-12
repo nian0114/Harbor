@@ -5,6 +5,26 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLauncherTests: XCTestCase {
+    func testHelperCatalogOnlyPrefillsPublishedAlias() throws {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let program = NSTextField(string:"old"), args = NSTextField(string:"private"), dir = NSTextField(string:"old")
+        let favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,arguments:args,directory:dir,error:NSTextField())
+        XCTAssertTrue(pb.setString("HarborRemoteApps/1 WyJDYWxjIiwiRWRpdG9yIl0=\r\n",forType:.string))
+        let menu = try XCTUnwrap(popup.catalogMenu(from:pb))
+        XCTAssertEqual(menu.items.map(\.title),["Calc","Editor"])
+        XCTAssertEqual(program.stringValue,"old")
+        menu.performActionForItem(at:1)
+        XCTAssertEqual(program.stringValue,"||Editor")
+        XCTAssertEqual(args.stringValue,"")
+        XCTAssertEqual(dir.stringValue,"")
+        XCTAssertNil(RemoteAppCatalog.decode("HarborRemoteApps/2 WyJDYWxjIiwiRWRpdG9yIl0="))
+        for aliases in [[],["a","A"],["||bad"],["bad\nalias"],["C:\\app.exe"],[String(repeating:"x",count:256)],(0...256).map(String.init)] {
+            let payload = try JSONEncoder().encode(aliases).base64EncodedString()
+            XCTAssertNil(RemoteAppCatalog.decode("HarborRemoteApps/1 " + payload))
+        }
+    }
     func testShortcutResolvesOnlyCurrentLocalFavoriteAndNeverOverwritesBundle() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("Harbor's \(UUID().uuidString)")
