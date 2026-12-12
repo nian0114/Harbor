@@ -91,6 +91,10 @@ static int parse(const char *text) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
+        std::puts("HarborProbe " HB_VERSION);
+        return 0;
+    }
     int hz = 0, seconds = 0;
     if (argc != 1) {
         if (argc != 4 || std::string(argv[1]) != "--measure" ||

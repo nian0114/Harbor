@@ -59,10 +59,16 @@ func copyCatalog(text string) error {
 	return cmd.Run()
 }
 
+var version = "dev"
+
 func main() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if len(os.Args) > 1 {
+		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			fmt.Println("HarborHelper", version)
+			return
+		}
 		if len(os.Args) == 2 && os.Args[1] == "--uninstall" {
 			offerRemoval()
 		} else {
