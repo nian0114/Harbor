@@ -112,35 +112,63 @@ static void ev_notify(hb_rd *rd)
     (void)r;
 }
 
+static rd_ev_node *pending_rail_image(hb_rd *rd,const hb_rd_event *ev,size_t *bytes)
+{
+    rd_ev_node *latest=NULL;
+    for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
+        const hb_rd_event *previous=&pending->ev;
+        if(previous->type!=HB_RD_EV_RAIL)continue;
+        if(bytes&&previous->code==HB_RD_RAIL_WINDOW_FRAME)*bytes+=(size_t)previous->w*previous->h*4;
+        if(previous->code==HB_RD_RAIL_CLEARED||
+           (previous->code==HB_RD_RAIL_WINDOW_DELETED&&previous->id==ev->id))latest=NULL;
+        else if(previous->code==ev->code&&previous->id==ev->id&&previous->done==ev->done&&
+                (ev->code==HB_RD_RAIL_WINDOW_FRAME||previous->x==ev->x))latest=pending;
+    }
+    return latest;
+}
+
+static void merge_rail_damage(hb_rd_event *dst,const hb_rd_event *src)
+{
+    if(!src->hx||!dst->hx||src->w!=dst->w||src->h!=dst->h)
+        dst->x=dst->y=dst->hx=dst->hy=0;
+    else {
+        if(src->x<dst->x)dst->x=src->x;
+        if(src->y<dst->y)dst->y=src->y;
+        if(src->hx>dst->hx)dst->hx=src->hx;
+        if(src->hy>dst->hy)dst->hy=src->hy;
+    }
+}
+
+bool hb__rd_patch_rail_frame(hb_rd *rd,const hb_rd_event *frame,const uint8_t *pixels,size_t stride)
+{
+    if(frame->type!=HB_RD_EV_RAIL||frame->code!=HB_RD_RAIL_WINDOW_FRAME||!pixels||
+       frame->x<0||frame->y<0||frame->hx<=frame->x||frame->hy<=frame->y||
+       frame->hx>frame->w||frame->hy>frame->h||stride<(size_t)frame->w*4)return false;
+    const size_t row=(size_t)(frame->hx-frame->x)*4;
+    // Bound the copy under ev_mu. Large snapshots are built outside the lock.
+    if(row*(frame->hy-frame->y)>256u*1024)return false;
+    pthread_mutex_lock(&rd->ev_mu);
+    rd_ev_node *pending=pending_rail_image(rd,frame,NULL);
+    bool patch=pending&&pending->ev.px&&pending->ev.w==frame->w&&pending->ev.h==frame->h;
+    if(patch){
+        for(size_t y=frame->y;y<(size_t)frame->hy;y++)
+            memcpy(pending->ev.px+(y*frame->w+frame->x)*4,pixels+y*stride+frame->x*4,row);
+        merge_rail_damage(&pending->ev,frame);
+    }
+    pthread_mutex_unlock(&rd->ev_mu);
+    return patch;
+}
+
 /* 在 ev_mu 下调用：把 ev 挂队尾。ev 内 malloc 字段由队列接管。 */
 static bool ev_push_locked(hb_rd *rd, hb_rd_event *ev)
 {
     if(ev->type==HB_RD_EV_RAIL&&(ev->code==HB_RD_RAIL_WINDOW_ICON||ev->code==HB_RD_RAIL_WINDOW_FRAME)){
-        rd_ev_node *latest=NULL;
         size_t bytes=0;
-        for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
-            const hb_rd_event *previous=&pending->ev;
-            if(previous->type!=HB_RD_EV_RAIL)continue;
-            if(previous->code==HB_RD_RAIL_WINDOW_FRAME)bytes+=(size_t)previous->w*previous->h*4;
-            if(previous->code==HB_RD_RAIL_CLEARED||
-               (previous->code==HB_RD_RAIL_WINDOW_DELETED&&previous->id==ev->id))latest=NULL;
-            else if(previous->code==ev->code&&previous->id==ev->id&&previous->done==ev->done&&
-                    (ev->code==HB_RD_RAIL_WINDOW_FRAME||previous->x==ev->x))latest=pending;
-        }
+        rd_ev_node *latest=pending_rail_image(rd,ev,&bytes);
         if(ev->code==HB_RD_RAIL_WINDOW_FRAME){
             if(latest)bytes-=(size_t)latest->ev.w*latest->ev.h*4;
             if(bytes+(size_t)ev->w*ev->h*4>128u*1024*1024){hb_rd_event_clear(ev);return false;}
-            if(latest&&ev->px){
-                const hb_rd_event *old=&latest->ev;
-                if(!old->hx||!ev->hx||old->w!=ev->w||old->h!=ev->h)
-                    ev->x=ev->y=ev->hx=ev->hy=0;
-                else {
-                    if(old->x<ev->x)ev->x=old->x;
-                    if(old->y<ev->y)ev->y=old->y;
-                    if(old->hx>ev->hx)ev->hx=old->hx;
-                    if(old->hy>ev->hy)ev->hy=old->hy;
-                }
-            }
+            if(latest&&ev->px)merge_rail_damage(ev,&latest->ev);
         }
         if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return true;}
     }
