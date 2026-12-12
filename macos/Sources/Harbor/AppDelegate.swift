@@ -193,9 +193,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let tab = window.tabs.compactMap({ $0 as? DesktopTab }).first(where:{ $0.shortcutKey == key }) else { continue }
             window.selectTab(tab)
             DockMenuController.activateWindow(window)
-            if let windows = tab.remoteAppWindows, let entry = windows.entries[windows.active] {
-                windows.focus(windows.active,generation:entry.generation)
-            }
+            tab.remoteAppWindows?.activateFromProxy()
             return
         }
         showMainWindow()

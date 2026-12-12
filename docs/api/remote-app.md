@@ -288,8 +288,11 @@ the launcher while that favorite is absent.
 
 Version 2 launchers use a native AppKit process with a distinct bundle ID
 and regular activation policy. Activation opens the shortcut again. Harbor
-locates the matching tab across windows and focuses the active RAIL window
-when available. Additional programs in the same connection share this identity.
+locates the matching tab across windows and prefers the active visible RAIL
+window, then the frontmost eligible visible window. If only minimized windows
+are eligible, a writable session requests a restore and waits for confirmation.
+Deleting a window clears its active and stacking references before ID reuse.
+Additional programs in the same connection share this identity.
 Closing the tab, leaving seamless mode or quitting Harbor ends the proxy.
 Quitting only the proxy leaves the session open. Version 1 launchers remain
 one-shot until removed and recreated. Physical Command-Tab switching and
