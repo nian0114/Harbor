@@ -1,7 +1,37 @@
 import XCTest
+import AppKit
+import CHarbor
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testMarkerSurvivesJPEGAndRejectsCorruption() throws {
+        let width = 128, height = 32, stride = width*4
+        var data = [UInt8](repeating:0,count:stride*height)
+        let count = data.count
+        var actual: UInt32 = 0
+        for id: UInt32 in [0,1,65535,65536,432000,0x12345678,.max] {
+            XCTAssertTrue(hb_marker_write(&data,count,stride,id))
+            XCTAssertTrue(hb_marker_read(data,count,stride,&actual))
+            XCTAssertEqual(actual,id)
+            let color = CGColorSpaceCreateDeviceRGB()
+            let info = CGImageAlphaInfo.premultipliedLast.rawValue
+            try data.withUnsafeMutableBytes { buffer in
+                let context = try XCTUnwrap(CGContext(data:buffer.baseAddress,width:width,height:height,
+                    bitsPerComponent:8,bytesPerRow:stride,space:color,bitmapInfo:info))
+                let image = NSBitmapImageRep(cgImage:try XCTUnwrap(context.makeImage()))
+                let encoded = try XCTUnwrap(image.representation(using:.jpeg,properties:[.compressionFactor:0.65]))
+                let decoded = try XCTUnwrap(NSBitmapImageRep(data:encoded)?.cgImage)
+                context.clear(CGRect(x:0,y:0,width:width,height:height))
+                context.draw(decoded,in:CGRect(x:0,y:0,width:width,height:height))
+            }
+            XCTAssertTrue(hb_marker_read(data,count,stride,&actual))
+            XCTAssertEqual(actual,id)
+            for y in 0..<8 { for x in 64..<72 { data[y*stride+x*4+1] ^= 255 } }
+            XCTAssertFalse(hb_marker_read(data,count,stride,&actual))
+        }
+        XCTAssertFalse(hb_marker_read(data,count-1,stride,&actual))
+        XCTAssertFalse(hb_marker_write(&data,count,0,0))
+    }
     func testPacingWarmupAndLongIntervalBoundary() throws {
         var stats = FramePacingStats(targetFPS:120,sourceVerified:true)
         XCTAssertFalse(stats.record(serial:1,at:1))

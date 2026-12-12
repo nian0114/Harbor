@@ -18,6 +18,21 @@ Use an ordered binary byte stream. Each record has a 20-byte header followed by 
 
 The first frame covers the entire canvas. Reject empty rectangles, out-of-bounds coordinates, missing records and incomplete payloads. EOF is valid between complete records. Restart with a full frame after an error. The encoder suppresses identical frames and rounds horizontal damage to 16-pixel groups. The viewer applies every patch to its CPU image, combining pending regions when the GPU is busy. No missing delta can be skipped to resume decoding.
 
+## Frame marker v1
+
+For the Windows probe and HAV2 tests, reserve a 128 × 32 pixel area at the top left. HAV1 keeps its original moving 16-bit marker. Each v1 cell is 8 × 8 pixels in opaque BGRA with equal RGB values of 16 or 235. Scan 16 cells per row, top left first, least significant bit first in each byte.
+
+The eight bytes are `96`, four little-endian bytes of the 32-bit source frame number, CRC-8 over those four bytes (polynomial 0x07, MSB first, initial and final XOR zero), then `5c 3a`. Decode the central 4 × 4 green samples of each cell. Accept means ≤80 as zero or ≥170 as one. Reject ambiguous cells, invalid sentinels and checksum mismatches. Verify the marker against the low 32 bits of the 64-bit source identity, keeping the full identity for statistics.
+
+Reference bitmap for `0x12345678` (bytes `96 78 56 34 12 08 5c 3a`, one character per cell):
+
+```text
+0110100100011110
+0110101000101100
+0100100000010000
+0011101001011100
+```
+
 ## Local benchmark
 
 Build Harbor and run the benchmark on a Mac with Go 1.22 or later.
