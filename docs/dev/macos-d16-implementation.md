@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+2026-12-13 Task 19 已加入 [Helper 桌面文件接收入口](windows-helper.md)。Windows OLE 接口已交叉编译，文件树校验、分块读取后的完整性与冲突清理已做本机测试。Windows 实机落盘与鼠标目标、其他协议的 UI 补验仍在进行。
+
 2026-12-13 Task 18 已完成[生产 Core 文件目录回环](rdp-file-roundtrip.md)，包括超过 2 GiB 的文件、空目录、冲突和中断清理。真实 Windows 目录双向往返及 Finder 粘贴待验证。
 
 2026-12-13 Task 17 实现中。Helper 已接入事务式逐项发布、归属记录与确认撤销。Go 归属判定、Windows x64 交叉编译、Helper 和 Probe 的 SHA-256 与临时证书签名验签已通过。参见[交付与卸载记录](windows-helper.md)。真实注册表事务、正式 Agent 可选发布和正式证书待验。

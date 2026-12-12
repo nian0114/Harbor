@@ -1,5 +1,13 @@
 # Windows Helper 发布与撤销
 
+## 接收文件到 Windows 桌面
+
+Mac 拖入文件并收到文件剪贴板就绪提示后，在同一个 Windows 会话显式运行 `HarborHelper.exe --receive-desktop`。该入口独立于应用目录和发布授权。通过 OLE 读取 FileGroupDescriptorW，显示条目数、总字节数和 Windows 已知桌面路径。用户确认后按原始索引读取 FileContents 的 IStream，剪贴板变化时终止。
+
+接收器只处理有明确大小的普通文件和显式目录，最多 64 项、16 层、相对路径最多 259 个 UTF-16 单元。先在目标目录的临时树内完成读取，再按顶层项目分别调用 MoveFileW，禁止覆盖。读取失败会清理临时树。多个顶层项目之间没有统一事务，若发布时遇到冲突，之前已发布的完整项目保留。运行期间不要移动目标目录。
+
+2026-12-13 本机 Go 测试覆盖路径与层级限制、64 位大小、原始索引、空目录、短读、中断和已有目标。Windows x64 构建及 vet 通过。Windows OLE 与桌面实际落盘、资源管理器指针目标和直接拖出待实机验证。
+
 ## 构建与验证
 
 Mac 上运行 `bash scripts/build-windows-agent.sh`。脚本使用固定的 llvm-mingw 编译探针，用 Go 构建 Helper，并为两个 x64 程序嵌入来自根目录 Meson 的版本。产物在 `.cache/windows-agent/`，包括 `HarborHelper.exe`、`HarborProbe.exe` 和 `SHA256SUMS`。进入产物目录执行 `shasum -a 256 -c SHA256SUMS` 复核。两个程序均支持 `--version`。Probe 仅用于能力测量，不能作为视频 Agent 发布。
