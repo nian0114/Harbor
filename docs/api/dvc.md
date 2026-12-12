@@ -1,5 +1,9 @@
 # Harbor RDP dynamic virtual channels v1
 
+On Mac, enable one catalog delivery in the RDP menu for the current interactive connection. In Windows Helper, confirm sending the published aliases. The client ACK confirms that Core accepted the catalog envelope into the event queue. The UI independently checks the JSON and aliases before offering them in the RemoteApp favorites menu. Selecting an alias only fills the form. View-only mode and disconnect discard the list. The Helper channel does not require clipboard sharing. If delivery fails, clipboard export still requires a separate confirmation.
+
+The macOS static FreeRDP build must include the Harbor DVC loader patch. Rebuild with `bash scripts/bootstrap-macos.sh` after updating that patch. The Agent listener currently supports the handshake only.
+
 Use separate RDP dynamic channels named `HarborHelper` (1) and `HarborAgent` (2). Opening a channel grants no permission to export data, pair devices, change Windows settings or transfer files. Authorize each capability separately. Never carry input events on HarborAgent.
 
 Each record starts with a 12-byte header. Bytes 0 through 3 are ASCII HDVC. Byte 4 is version 1, byte 5 the channel number, byte 6 the message type, byte 7 zero. Bytes 8 through 11 are the unsigned little-endian payload length, at most 65536. A stream may split or concatenate records arbitrarily. The transport removes WTS channel PDU headers before framing.

@@ -343,7 +343,7 @@ macOS 会话录制回放：显式同意后选择新 `.hbr` 文件，录制当前
     - **技术选型与调研参考**：参照开源原生方案（如 `PaddyDu/WinInMac` 的 `FreeRDP 3 + Metal + RAIL` 架构实践），直接通过 `FreeRDP 3` 的 `MS-RDPERP`（RAIL）虚拟通道同步远端单个应用窗口的创建、几何位置、Z-order、高清图标与局部重绘，去掉远端桌面壁纸与任务栏，使远端应用直接以无边框原生窗口混排在本地桌面上，并与 Harbor 既有 SSH 回环穿透隧道天然联动（四态无缝切换：**Tab 内嵌 ↔ 独立窗口 ↔ 融合窗口 ↔ 独立全屏**）。
     - **三级渐进降级策略（L1 → L2 → L3）**：
       1. **L1（零 Agent 原生 RAIL，首选）**：Windows 10/11 Pro / Enterprise / Server 无需安装远端 Agent 即可直连启动 RAIL；若 Windows Pro 触发 `RAIL_EXEC_E_NOT_IN_ALLOWLIST`，客户端自动弹出修复引导，提供「一键复制提权 PowerShell 命令」（写入 `HKLM\...\TSAppAllowList\fDisabledAllowList = 1`），且当该主机关联了 SSH 通道时支持**经 SSH 一键自动配置**。
-      2. **L2（可选轻量 Harbor Helper Agent）**：面向不熟悉命令或不愿手填 `.exe` 路径的用户，提供单文件轻量 Helper（不承担视频采集编码，仅负责自动放行白名单、枚举远端已安装应用与高清图标推送给 Harbor 应用启动器、辅助文件拖放），画面与窗口同步继续走原生 RAIL。
+      2. **L2（可选轻量 Harbor Helper）**：用户逐项确认应用发布，保留已有发布项和整机白名单。Helper 负责应用目录、高清图标与文件辅助，画面与窗口同步继续走原生 RAIL。Mac 端已接入当前连接的一次性 DVC 别名接收，用户选择别名后再确认启动。保留剪贴板导入，已安装应用枚举、高清图标与 Windows 实机联验待完成。
       3. **L3（不支持 RAIL 的主机优雅降级）**：针对 Windows 家庭版（系统未开放原生 RDP/RAIL）、Linux xrdp（RAIL 支持残缺）与 VNC 主机，自动平滑降级为「独立窗口模式（整桌）」并明确提示原因；远期视需求再评估单窗口采集编码 Agent 或 `xpra` 桥接。
     - **macOS 与 Linux 双端实现与差异**：
       - **macOS（AppKit + Metal）**：每个 RAIL 窗口映射为无边框 `NSWindow`。GFX 独立窗口保留完整 CPU 快照。同一窗口代次和尺寸的快照尚未出队时，Core 可直接更新其中的小块变化区域。Metal 按合并后的变化区域上传纹理，首帧、尺寸变化和上传积压恢复时全量上传。传统 GDI 路径共享 framebuffer，按脏矩形相交局部重绘。动态呈现目标 120Hz。配套本地轻量 `.app` 代理包（`~/Applications/Harbor RemoteApps/`），提取远端高清图标并原生接入 macOS Dock 与 `⌘Tab` 切换器，支持从 Dock 直接冷启动（后台自动拉起 SSH 隧道 + RAIL）。

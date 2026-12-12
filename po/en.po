@@ -10581,6 +10581,15 @@ msgstr "Create Mac launcher…"
 msgid "使用窗口图标创建启动应用"
 msgstr "Create launcher with window icon"
 
+msgid "本次连接的 Helper 应用"
+msgstr "Helper apps for this connection"
+
+msgid "接收一次 Helper 应用列表"
+msgstr "Receive one Helper app list"
+
+msgid "取消接收 Helper 应用列表"
+msgstr "Cancel receiving the Helper app list"
+
 msgid "从剪贴板导入 Helper 应用列表…"
 msgstr "Import Helper app list from clipboard…"
 

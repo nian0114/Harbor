@@ -47,9 +47,11 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private let program, arguments, directory, error: NSTextField
     private weak var sheet: HModal?
     private weak var windows: RemoteAppWindows?
+    private weak var session: RdSession?
 
     init(_ favorites: RemoteAppFavorites, sheet: HModal, program: NSTextField, arguments: NSTextField,
-         directory: NSTextField, error: NSTextField, windows: RemoteAppWindows? = nil) {
+         directory: NSTextField, error: NSTextField, windows: RemoteAppWindows? = nil, session: RdSession? = nil) {
+        self.session = session
         self.windows = windows
         self.favorites = favorites
         self.sheet = sheet
@@ -67,6 +69,9 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         while menu.numberOfItems > 1 { menu.removeItem(at:1) }
+        if let aliases = session?.catalog.aliases, !aliases.isEmpty {
+            menu.addItem(withTitle:L("本次连接的 Helper 应用"),action:nil,keyEquivalent:"").submenu = catalogMenu(aliases)
+        }
         guard let programs = try? favorites.load() else {
             menu.addItem(withTitle:L("无法读取收藏应用"),action:nil,keyEquivalent:"").isEnabled = false
             return
@@ -117,6 +122,9 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     }
     func catalogMenu(from pasteboard: NSPasteboard) -> NSMenu? {
         guard let text = pasteboard.string(forType:.string), let aliases = RemoteAppCatalog.decode(text) else { return nil }
+        return catalogMenu(aliases)
+    }
+    func catalogMenu(_ aliases: [String]) -> NSMenu {
         let choices = NSMenu()
         for name in aliases {
             let item = choices.addItem(withTitle:name,action:#selector(choose(_:)),keyEquivalent:"")

@@ -891,6 +891,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                 return !self.dead && self.connected && self.gen == launchAttempt && self.rd === r && self.remoteAppActive && self.remoteAppWindows?.invalidated == false
             },available:{ [weak r] in r?.canLaunchRemoteApp == true },send:{ [weak r] request in r?.launchRemoteApp(request) ?? 0 })
             launcher.favorites = remoteAppFavorites
+            launcher.session = r
             launcher.windows = windows
             launcher.onChange = { [weak self] in self?.refreshRemoteAppStatus() }
             launcher.onPolicy = { [weak self] in
@@ -2277,6 +2278,13 @@ extension DesktopTab {
                     else { self.toggleRemoteFullscreen() }
                 }]
             if supportsRemoteApp {
+                if let session = rd, connected, !viewOnly, !unattendedConnection {
+                    entries.append(VMenuEntry(session.catalog.waiting ? L("取消接收 Helper 应用列表") : L("接收一次 Helper 应用列表"),
+                                              validate:valid) { [weak self, weak session] in
+                        guard let self, let session, self.rd === session, self.connected, !self.viewOnly else { return }
+                        session.allowCatalog(!session.catalog.waiting)
+                    })
+                }
                 entries.insert(VMenuEntry(L("融合窗口模式…"),enabled:!viewOnly,checked:remoteAppActive,validate:valid) { [weak self] in self?.configureRemoteApp() },at:2)
                 if remoteAppActive {
                     entries += [.separator,remoteAppOpenMenuEntry()]
@@ -2386,7 +2394,7 @@ extension DesktopTab {
         program.setAccessibilityIdentifier("remote-app-program"); arguments.setAccessibilityIdentifier("remote-app-arguments"); directory.setAccessibilityIdentifier("remote-app-directory")
         let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red")
         if let favorites = remoteAppFavorites {
-            modal.addBody(RemoteAppFavoritesMenu(favorites,sheet:modal,program:program,arguments:arguments,directory:directory,error:error,windows:remoteAppWindows))
+            modal.addBody(RemoteAppFavoritesMenu(favorites,sheet:modal,program:program,arguments:arguments,directory:directory,error:error,windows:remoteAppWindows,session:rd))
         }
         modal.addBody(formLabeledGroup(L("远端应用（必填）"),input:formField(program)))
         modal.addBody(formLabeledGroup(L("启动参数（可选）"),input:formField(arguments)))

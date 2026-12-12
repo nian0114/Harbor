@@ -1,6 +1,8 @@
 # macOS ab87a43 → d16a114 增量实施
 
-2026-12-13 增强路径进度见[四场景实测](agent-performance.md)。本机 1080p120 的 12 轮 H.264 测试通过，连续 60 分钟验收待测。DVC 已有[协议及测试向量](../api/dvc.md)、Windows Helper 发送端与剪贴板回退。Mac FreeRDP 监听注册、Agent 双向配对及 Windows 实机联验仍未完成。
+2026-12-13 增强路径进度见[四场景实测](agent-performance.md)。本机 1080p120 的 12 轮 H.264 测试通过，连续 60 分钟验收待测。
+
+Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper 发送端、Mac 双通道监听、一次性目录接收和剪贴板回退。基于 `0e737eb5` 加 Mac 菜单改动，FreeRDP 3.32.2 双架构静态库已构建。arm64 Core 的 10 项 RDP 测试通过，含模拟监听器、分片、回执和重连。RemoteApp 启动器与窗口测试 38 项通过、1 项跳过。Agent 只完成握手。真实 Windows 桌面与 RemoteApp 环境中的 WTS 交付、断线重连、配对仍待验证。
 
 源项目：`/Users/nian/Documents/Qoder/2026-11-17/adf6368b`。
 原型终点：`d16a114b48748339dafc88415e3a7b28bdc4d6bf`；逐项基线：`a7015f5ccdcdd63359cd494d877f5c749fc9bdf9` 中的 `docs/dev/ui-baseline.md`。
