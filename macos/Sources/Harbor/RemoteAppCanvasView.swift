@@ -17,11 +17,6 @@ final class RemoteAppCanvasView: RdCanvasView {
     private(set) var surface: MTLTexture?
     private var pending: (bytes:Data,width:Int,height:Int)?
 
-    func clearSurface() {
-        pending = nil; surface = nil; regionSize = nil
-        updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
-        needsDisplay = true
-    }
     func receiveSurface(_ bytes: UnsafeRawPointer, width: Int, height: Int) {
         guard (1...8192).contains(width), (1...8192).contains(height), width*height <= 16777216 else { return }
         pending = nil
