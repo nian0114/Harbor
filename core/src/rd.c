@@ -129,6 +129,7 @@ static rd_ev_node *pending_rail_image(hb_rd *rd,const hb_rd_event *ev,size_t *by
 
 static void merge_rail_damage(hb_rd_event *dst,const hb_rd_event *src)
 {
+    dst->total+=src->total;
     if(!src->hx||!dst->hx||src->w!=dst->w||src->h!=dst->h)
         dst->x=dst->y=dst->hx=dst->hy=0;
     else {

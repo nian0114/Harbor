@@ -116,7 +116,7 @@ static UINT update_window(RdpgfxClientContext *gfx,gdiGfxSurface *s)
         m->generation=generation;
         if(!m->initial&&region16_is_empty(&s->invalidRegion))break;
         hb_rd_event ev={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_FRAME,
-            .id=m->id,.done=generation,.w=w,.h=h};
+            .id=m->id,.done=generation,.total=1,.w=w,.h=h};
         if(!m->initial){
             const RECTANGLE_16 *rect=region16_extents(&s->invalidRegion);
             if(rect&&rect->left<rect->right&&rect->top<rect->bottom&&rect->left<w&&rect->top<h){

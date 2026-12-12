@@ -93,7 +93,7 @@ keys contain no raw server reply, launch arguments or authentication data.
 | `WINDOW` | `id` is uint32 remote window ID, `done` is uint64 generation; x/y/w/h and full merged JSON metadata |
 | `WINDOW_DELETED` | `id` and `done` identify the deleted instance |
 | `WINDOW_ICON` | `id` window ID, `done` generation, `x` 0 for small / 1 for big, `w`/`h` dimensions, owned `px` top-first straight-alpha BGRA pixels |
-| `WINDOW_FRAME` | `id` window ID, `done` generation, `w`/`h` mapped dimensions, full owned tightly packed top-first BGRA/BGRX snapshot. Optional damage bounds `[x,hx) × [y,hy)` include coalesced changes. Zero bounds request full upload. Consumers missing the preceding frame must upload the full snapshot. Zero dimensions and null pixels end the mapping. Consumers can retain the last owned image until replacement or window deletion. |
+| `WINDOW_FRAME` | `id` window ID, `done` generation, `total` number of GFX surface updates represented by this snapshot (not distinct encoded frames), `w`/`h` mapped dimensions, full owned tightly packed top-first BGRA/BGRX snapshot. Optional damage bounds `[x,hx) × [y,hy)` include coalesced changes. Zero bounds request full upload. Consumers missing the preceding frame must upload the full snapshot. Zero dimensions and null pixels end the mapping. Consumers can retain the last owned image until replacement or window deletion. |
 | `DESKTOP` | `id` active window; full merged JSON `{active, order}`. Active-only changes retain the previous Z order |
 | `CLEARED` | Discard all previous window instances (channel loss, ARC reset or end of monitored desktop) |
 | `UNAVAILABLE` | Stable reason, such as missing channel, missing ARC/result, channel loss, invalid order or read-only revocation |
