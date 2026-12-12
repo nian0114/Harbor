@@ -247,7 +247,12 @@ and framebuffer bounds, sample only those source regions, and map pointer input
 back to absolute physical pixels. Unknown/empty visibility stays transparent;
 sampling clamps to texel centers to avoid neighboring-window bleed on scaling.
 Mapped GFX windows use separate Metal textures. The full surface scales to
-the window bounds and clips to the window shape. Desktop occlusion does not
+the window bounds. Surface deletion checks both the surface ID and window ID
+before ending a mapping. A late delete for a replaced surface cannot revoke
+the newer mapping for that window. The original GDI deletion callback still
+releases the deleted surface.
+The image clips to
+the window shape. Desktop occlusion does not
 crop these independent pixels. Core coalesces pending frames by window and
 generation, limiting each axis to 8192 pixels, each frame to 16 megapixels
 (64 MiB) and the queued frame payload to 128 MiB. Incremental uploads and

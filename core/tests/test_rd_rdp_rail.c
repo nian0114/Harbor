@@ -599,16 +599,59 @@ static void rail_icons(void)
     CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));CHECK(!hb_rd_next_event(&f.rd,&event));
     rail_fixture_free(&f);
 }
+static gdiGfxSurface *graphics_surfaces[8];
+static void *graphics_get_surface(RdpgfxClientContext *gfx,UINT16 id)
+{(void)gfx;return id<8?graphics_surfaces[id]:NULL;}
+static UINT graphics_delete_surface(RdpgfxClientContext *gfx,const RDPGFX_DELETE_SURFACE_PDU *order)
+{
+    gdiGfxSurface *surface=graphics_get_surface(gfx,order->surfaceId);
+    if(surface&&gfx->UnmapWindowForSurface)gfx->UnmapWindowForSurface(gfx,surface->windowId);
+    if(order->surfaceId<8)graphics_surfaces[order->surfaceId]=NULL;
+    return CHANNEL_RC_OK;
+}
+static void rail_graphics_replacement(void)
+{
+    rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);
+    rdpGdi gdi={.context=&f.context};
+    RdpgfxClientContext gfx={.custom=&gdi,.GetSurfaceData=graphics_get_surface,.DeleteSurface=graphics_delete_surface};
+    InitializeCriticalSection(&gfx.mux);memset(graphics_surfaces,0,sizeof graphics_surfaces);
+    hb__rd_rail_graphics(&gfx);
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,100,100,NULL,0));
+    hb_rd_event event;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    BYTE bytes[4]={11,22,33,255};
+    gdiGfxSurface old={.windowId=10,.surfaceId=5,.windowMapped=TRUE,.data=bytes,
+        .format=PIXEL_FORMAT_BGRA32,.width=1,.height=1,.mappedWidth=1,.mappedHeight=1,.scanline=4};
+    gdiGfxSurface fresh=old;fresh.surfaceId=6;
+    region16_init(&old.invalidRegion);region16_init(&fresh.invalidRegion);
+    graphics_surfaces[5]=&old;graphics_surfaces[6]=&fresh;
+    CHECK_EQ_INT(gfx.MapWindowForSurface(&gfx,5,10),CHANNEL_RC_OK);
+    CHECK_EQ_INT(gfx.MapWindowForSurface(&gfx,6,10),CHANNEL_RC_OK);
+    const RDPGFX_DELETE_SURFACE_PDU delete_old={.surfaceId=5},delete_fresh={.surfaceId=6};
+    CHECK_EQ_INT(gfx.DeleteSurface(&gfx,&delete_old),CHANNEL_RC_OK);
+    CHECK(!hb_rd_next_event(&f.rd,&event));hb_rd_event_clear(&event);
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&fresh),CHANNEL_RC_OK);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
+        CHECK(event.px&&event.px[0]==11&&event.done==1);hb_rd_event_clear(&event);
+    }
+    CHECK_EQ_INT(gfx.DeleteSurface(&gfx,&delete_fresh),CHANNEL_RC_OK);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
+        CHECK(!event.px&&!event.w&&!event.h&&event.done==1);hb_rd_event_clear(&event);
+    }
+    DeleteCriticalSection(&gfx.mux);region16_uninit(&old.invalidRegion);region16_uninit(&fresh.invalidRegion);
+    rail_fixture_free(&f);
+}
 static void rail_graphics(void)
 {
     rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);
     rdpGdi gdi={.context=&f.context};
-    RdpgfxClientContext gfx={.custom=&gdi};
+    RdpgfxClientContext gfx={.custom=&gdi,.GetSurfaceData=graphics_get_surface,.DeleteSurface=graphics_delete_surface};
+    InitializeCriticalSection(&gfx.mux);memset(graphics_surfaces,0,sizeof graphics_surfaces);
     hb__rd_rail_graphics(&gfx);
     BYTE bytes[24]={1,2,3,255,4,5,6,255,0,0,0,0,7,8,9,255,10,11,12,255};
     gdiGfxSurface surface={.windowId=10,.surfaceId=5,.windowMapped=TRUE,
         .format=PIXEL_FORMAT_BGRA32,.width=3,.height=2,.mappedWidth=2,.mappedHeight=2,.scanline=12,.data=bytes};
     region16_init(&surface.invalidRegion);
+    graphics_surfaces[5]=&surface;
     CHECK_EQ_INT(gfx.MapWindowForSurface(&gfx,5,10),CHANNEL_RC_OK);
     CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,100,100,NULL,0));
     hb_rd_event event;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
@@ -623,7 +666,8 @@ static void rail_graphics(void)
         CHECK(event.px&&event.px[0]==99&&event.px[8]==7);
         hb_rd_event_clear(&event);
     }
-    CHECK_EQ_INT(gfx.UnmapWindowForSurface(&gfx,10),CHANNEL_RC_OK);
+    const RDPGFX_DELETE_SURFACE_PDU delete_surface={.surfaceId=5};
+    CHECK_EQ_INT(gfx.DeleteSurface(&gfx,&delete_surface),CHANNEL_RC_OK);
     if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
         CHECK(event.done==1&&event.id==10&&!event.px&&!event.w&&!event.h);
         hb_rd_event_clear(&event);
@@ -631,6 +675,7 @@ static void rail_graphics(void)
     CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
     CHECK(!hb_rd_next_event(&f.rd,&event));
     region16_uninit(&surface.invalidRegion);
+    DeleteCriticalSection(&gfx.mux);
     rail_fixture_free(&f);
 }
 static void rail_icon_decoding(void)
@@ -706,6 +751,6 @@ int main(void)
 {
     CHECK_EQ_INT(classify_rdp_error(FREERDP_ERROR_CONNECT_TRANSPORT_FAILED,true),HB_RD_ERR_DISCONNECTED);
     CHECK_EQ_INT(classify_rdp_error(FREERDP_ERROR_CONNECT_TRANSPORT_FAILED,false),HB_RD_ERR_REFUSED);
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();rail_graphics();rail_additional_launches();rail_additional_unknown_result();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();rail_graphics();rail_graphics_replacement();rail_additional_launches();rail_additional_unknown_result();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }
