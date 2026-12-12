@@ -264,8 +264,14 @@ Build the standalone Windows x64 GUI from the repository root with Go 1.22+
 using `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C windows/helper build -trimpath -ldflags="-s -w -H=windowsgui" -o HarborHelper.exe .`.
 The output is in `windows/helper/`. Run it on the Windows desktop. It reads
 published application aliases from the local 64-bit TSAppAllowList Applications
-key and asks before replacing clipboard text. It does not change policy,
-install a service, enumerate unpublished executables or grant launch rights.
+key and asks before replacing clipboard text. Choose No at the review prompt
+for export only. An administrator can choose Yes to review Notepad, Paint and
+Calculator individually. The helper checks the system directory and adds
+only confirmed entries as Harbor.Notepad, Harbor.Paint and Harbor.Calculator
+with command-line arguments disabled. These entries persist for the whole
+machine. Existing aliases are skipped, the global allowlist setting stays
+unchanged and Cancel stops further prompts without undoing earlier choices.
+No service is installed.
 
 With clipboard reception enabled, import the list in the Mac RemoteApp
 favorites menu. The list is not tied to a particular host. Verify the target
