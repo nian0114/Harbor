@@ -10581,6 +10581,12 @@ msgstr "Create Mac launcher…"
 msgid "使用窗口图标创建启动应用"
 msgstr "Create launcher with window icon"
 
+msgid "从剪贴板导入 Helper 应用列表…"
+msgstr "Import Helper app list from clipboard…"
+
+msgid "剪贴板中没有有效的 Harbor Helper 应用列表。"
+msgstr "No valid Harbor Helper app list on the clipboard."
+
 msgid "无法创建启动应用，请检查应用目录及同名文件。"
 msgstr "Could not create the launcher. Check the Applications folder for a name conflict."
 

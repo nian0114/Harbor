@@ -97,6 +97,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         if programs.count == 64 {
             menu.addItem(withTitle:L("已达到 64 个收藏上限"),action:nil,keyEquivalent:"").isEnabled = false
         }
+        menu.addItem(withTitle:L("从剪贴板导入 Helper 应用列表…"),action:#selector(importCatalog),keyEquivalent:"").target = self
         if !programs.isEmpty { menu.addItem(.separator()) }
         for path in programs {
             let item = menu.addItem(withTitle:path,action:#selector(choose(_:)),keyEquivalent:"")
@@ -104,6 +105,25 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             item.representedObject = path
             item.toolTip = path
         }
+    }
+
+    @objc private func importCatalog() {
+        guard let choices = catalogMenu(from:.general) else {
+            error.stringValue = L("剪贴板中没有有效的 Harbor Helper 应用列表。")
+            sheet?.refitToContent()
+            return
+        }
+        choices.popUp(positioning:nil,at:NSPoint(x:0,y:bounds.maxY),in:self)
+    }
+    func catalogMenu(from pasteboard: NSPasteboard) -> NSMenu? {
+        guard let text = pasteboard.string(forType:.string), let aliases = RemoteAppCatalog.decode(text) else { return nil }
+        let choices = NSMenu()
+        for name in aliases {
+            let item = choices.addItem(withTitle:name,action:#selector(choose(_:)),keyEquivalent:"")
+            item.representedObject = "||" + name
+            item.target = self
+        }
+        return choices
     }
 
     @objc private func choose(_ sender: NSMenuItem) {
