@@ -1,5 +1,9 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-13 · M2 动态尺寸与会话重建
+
+基于 `e8964d56` 加分段编码，执行 `python3 scripts/test-agent-encoder.py --resize --seconds 3`，确认同一 HAV2 流在第 121 帧进入 720p、第 241 帧恢复 1080p，均为携带新 SPS/PPS 的 IDR。设置 `HARBOR_VIDEO_RESIZE=1` 后以 `encode - 120 3 40 61` 连接内建屏查看器，360 帧全部通过解码与标记验证，实际呈现 347 帧。首秒后为 117.47 FPS，丢失 4/237，长间隔 2/232。切换窗口和重建编解码会话存在开销，此短测未达到固定尺寸的帧率门槛。
+
 ## 2026-12-13 · M2 双向 TCP 恢复
 
 基于 `d2feeb0c` 加反馈改动，arm64 Debug，内建屏 120 Hz。运行 `python3 scripts/test-agent-recovery.py --app .cache/prd-macos-audit/Harbor.app`。每组 1080p120 共 600 帧，每 19 帧延迟 12 ms，在 TCP 写入前丢弃完整访问单元。计时从接收端发现异常到首次成功呈现恢复画面，包含预热期。
