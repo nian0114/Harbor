@@ -7,12 +7,12 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppWindowTests: XCTestCase {
-    private func fixture() throws -> (RdSession, RemoteAppWindows) {
+    private func fixture(origin: CGPoint = CGPoint(x:100,y:900)) throws -> (RdSession, RemoteAppWindows) {
         _ = NSApplication.shared
         var opts = hb_rd_opts(); opts.proto = HB_RD_VNC; opts.port = 1
         let session = "127.0.0.1".withCString { opts.host = $0; return RdSession(opts:&opts) }
         session.stopSource()
-        guard let windows = RemoteAppWindows(session:session,origin:CGPoint(x:100,y:900),pixelsPerPoint:2,present:false) else {
+        guard let windows = RemoteAppWindows(session:session,origin:origin,pixelsPerPoint:2,present:false) else {
             session.free_(); throw XCTSkip("Metal unavailable")
         }
         return (session,windows)
@@ -232,6 +232,86 @@ final class RemoteAppWindowTests: XCTestCase {
         let color = try XCTUnwrap(bitmap.colorAt(x:128,y:128)?.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(color.redComponent,0.98)
         XCTAssertLessThan(color.blueComponent,0.02)
+    }
+    func testDynamicSurfacePresentation() throws {
+        let process = ProcessInfo.processInfo
+        guard let target = process.environment["HARBOR_RAIL_DISPLAY"], ["builtin","primary"].contains(target) else {
+            throw XCTSkip("Set HARBOR_RAIL_DISPLAY to builtin or primary for a visible benchmark")
+        }
+        _ = NSApplication.shared
+        NSApp.finishLaunching()
+        func displayID(_ screen: NSScreen) -> CGDirectDisplayID {
+            (screen.deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.first {
+            target == "builtin" ? CGDisplayIsBuiltin(displayID($0)) != 0 : displayID($0) == CGMainDisplayID()
+        }, "Requested display unavailable")
+        let id = displayID(screen)
+        let (session,windows) = try fixture(origin:CGPoint(x:screen.visibleFrame.midX-330,y:screen.visibleFrame.midY+200))
+        defer { windows.invalidate(); session.free_() }
+        let width = 1280, height = 720
+        try window(windows,changes:["width":width,"height":height,"client_width":width,"client_height":height,
+                                    "visibility_known":false,"visibility":[]])
+        let entry = try XCTUnwrap(windows.entries[10])
+        let panel = entry.window, canvas = entry.canvas
+        let policy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.accessory)
+        defer { panel.orderOut(nil); NSApp.setActivationPolicy(policy) }
+        func pump(_ interval: Double) {
+            let until = Date(timeIntervalSinceNow:interval)
+            while Date() < until, let event = NSApp.nextEvent(matching:.any,until:until,inMode:.default,dequeue:true) {
+                NSApp.sendEvent(event)
+            }
+            NSApp.updateWindows()
+        }
+        panel.orderFrontRegardless()
+        let deadline = CACurrentMediaTime()+3
+        while !panel.occlusionState.contains(.visible), CACurrentMediaTime() < deadline {
+            pump(0.01)
+        }
+        var frame = hb_rd_event()
+        frame.type = HB_RD_EV_RAIL; frame.code = Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue)
+        frame.id = 10; frame.done = 1; frame.w = Int32(width); frame.h = Int32(height)
+        var pixels = [UInt32](repeating:0xff202830,count:width*height)
+        var count = 0, partial = 0
+        func feed(seconds: Double) throws {
+            let end = CACurrentMediaTime()+seconds
+            while CACurrentMediaTime() < end {
+                let tick = CACurrentMediaTime()
+                let x = 64 + count % 1024
+                for y in 328..<392 {
+                    pixels[y*width+x-1] = 0xff202830
+                    pixels[y*width+x+63] = 0xff62c6ab
+                }
+                if count % 1024 == 0 {
+                    for y in 328..<392 {
+                        for i in 64..<1151 { pixels[y*width+i] = i < 128 ? 0xff62c6ab : 0xff202830 }
+                    }
+                    frame.hx = 0; frame.hy = 0
+                } else {
+                    frame.x = Int32(x-1); frame.y = 328; frame.hx = Int32(x+64); frame.hy = 392
+                }
+                pixels.withUnsafeMutableBytes {
+                    frame.px = $0.baseAddress?.assumingMemoryBound(to:UInt8.self)
+                    windows.receive(frame)
+                }
+                if canvas.lastUploadRegion?.size == CGSize(width:65,height:64) { partial += 1 }
+                count += 1
+                pump(max(0.0001,1.0/180-(CACurrentMediaTime()-tick)))
+                try XCTUnwrap(panel.screen.flatMap {
+                    displayID($0) == id && screen.frame.contains(panel.frame) &&
+                        panel.occlusionState.contains(.visible) ? $0 : nil
+                }, "Expected display \(id), frame \(screen.frame), got \(panel.frame), visible \(panel.occlusionState)")
+            }
+        }
+        try feed(seconds:1)
+        let before = canvas.presentedFrames, initial = count, start = CACurrentMediaTime()
+        try feed(seconds:5)
+        let elapsed = CACurrentMediaTime()-start
+        let shown = canvas.presentedFrames-before
+        print("RAIL display=\(id) builtin=\(CGDisplayIsBuiltin(id)) maxHz=\(screen.maximumFramesPerSecond) lowPower=\(process.isLowPowerModeEnabled) inputHz=\(Double(count-initial)/elapsed) presentedFPS=\(Double(shown)/elapsed) diagnostics=\(canvas.presentationDiagnostics)")
+        XCTAssertGreaterThan(shown,0)
+        XCTAssertGreaterThan(partial,0)
     }
     func testIndependentSurfaceUsesWindowCoordinatesAndRejectsOldGenerations() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
