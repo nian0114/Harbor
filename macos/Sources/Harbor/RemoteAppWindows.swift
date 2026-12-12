@@ -131,6 +131,11 @@ final class RemoteAppWindows {
                 if let localMove, active != 0, active != localMove.id { cancelLocalMove() }
                 reconcileFamilies(); onChange?()
             case Int32(HB_RD_RAIL_LOCAL_MOVE.rawValue): receiveLocalMove(event)
+            case Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue):
+                guard let id = UInt32(exactly:event.id), let entry = entries[id],
+                      entry.generation == event.done else { return }
+                if let px = event.px { entry.canvas.receiveSurface(px,width:Int(event.w),height:Int(event.h)) }
+                else if event.w == 0 && event.h == 0 { entry.canvas.clearSurface() }
             case Int32(HB_RD_RAIL_WINDOW_ICON.rawValue):
                 guard event.id <= UInt64(UInt32.max), (0...1).contains(event.x),
                       var entry = entries[UInt32(event.id)], entry.generation == event.done,

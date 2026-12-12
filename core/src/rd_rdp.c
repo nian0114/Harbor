@@ -139,11 +139,9 @@ bool hb__rd_rdp_rail_release(hb_rd *rd,int x,int y)
 static BOOL apply_remote_application(rdpSettings *settings,const hb_rd_opts *options)
 {
     if(!options->remote_app)return TRUE;
-    /* Until window-mapped GFX surfaces are exported, native consumers use
-     * the legacy shared GDI framebuffer. A GFX RemoteApp desktop can contain
-     * only wallpaper/black pixels, not the application's actual surface. */
+    /* Some Windows hosts reset legacy-only RAIL before ARC completes. */
     return freerdp_settings_set_bool(settings,FreeRDP_RemoteApplicationMode,TRUE)&&
-        freerdp_settings_set_bool(settings,FreeRDP_SupportGraphicsPipeline,FALSE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_SupportGraphicsPipeline,TRUE)&&
         freerdp_settings_set_bool(settings,FreeRDP_GfxProgressive,FALSE)&&
         freerdp_settings_set_bool(settings,FreeRDP_GfxH264,FALSE)&&
         freerdp_settings_set_bool(settings,FreeRDP_GfxAVC444,FALSE)&&
@@ -701,6 +699,7 @@ static void rdp_channel_connected(void *context, const ChannelConnectedEventArgs
             return;
         }
         be->gfx = event->pInterface;
+        if(be->rail)hb__rd_rail_graphics(be->gfx);
 #if defined(__APPLE__) && defined(WITH_VIDEOTOOLBOX)
         be->surface_command = be->gfx->SurfaceCommand;
         be->gfx->SurfaceCommand = rdp_surface_command;
@@ -1292,7 +1291,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
     freerdp_client_add_static_channel(s, 1, (const char *[]){ "rdpsnd" });
 #endif
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "disp" });
-    if(!rd->o.remote_app)freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
+    freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
 
     HANDLE wake = CreateFileDescriptorEventA(NULL, FALSE, FALSE,
                                              rd->cmd_r, WINPR_FD_READ);

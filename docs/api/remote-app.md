@@ -1,16 +1,13 @@
 # RDP RemoteApp transport and window metadata
 
 This is the shared Core RAIL transport contract. macOS has native borderless
-legacy-GDI windows, basic window icons and an explicit launch form; launcher/Dock
-proxies, modern window surfaces and full L1/L2/L3 switching remain subsequent
-implementation. Ordinary desktop
+windows, application icons, an explicit launch form and Dock proxies. Ordinary desktop
 connections do not request RemoteApp or load its static channel.
 
-RemoteApp currently negotiates legacy GDI graphics and omits the `rdpgfx`
-dynamic channel. GFX/H264 window surfaces are not exported yet; accepting that
-pipeline would expose a hidden desktop instead of the app's pixels. Ordinary
-desktop sessions retain their existing GFX/H264 negotiation. This bounds
-RemoteApp codec/performance support until a surface-to-window adapter exists.
+RemoteApp advertises the graphics pipeline and loads `rdpgfx`. Legacy-only
+negotiation caused the Windows test peer to reset before ARC readiness.
+RemoteApp leaves progressive and AVC codecs disabled. Ordinary desktop
+sessions retain their existing GFX/H264 negotiation.
 
 ## Explicit connection request
 
@@ -96,6 +93,7 @@ keys contain no raw server reply, launch arguments or authentication data.
 | `WINDOW` | `id` is uint32 remote window ID, `done` is uint64 generation; x/y/w/h and full merged JSON metadata |
 | `WINDOW_DELETED` | `id` and `done` identify the deleted instance |
 | `WINDOW_ICON` | `id` window ID, `done` generation, `x` 0 for small / 1 for big, `w`/`h` dimensions, owned `px` top-first straight-alpha BGRA pixels |
+| `WINDOW_FRAME` | `id` window ID, `done` generation, `w`/`h` mapped dimensions, owned tightly packed top-first BGRA/BGRX pixels. Zero dimensions and null pixels release the mapping. |
 | `DESKTOP` | `id` active window; full merged JSON `{active, order}`. Active-only changes retain the previous Z order |
 | `CLEARED` | Discard all previous window instances (channel loss, ARC reset or end of monitored desktop) |
 | `UNAVAILABLE` | Stable reason, such as missing channel, missing ARC/result, channel loss, invalid order or read-only revocation |
@@ -248,7 +246,12 @@ commands. Per-window canvases intersect shape, visibility-origin translation
 and framebuffer bounds, sample only those source regions, and map pointer input
 back to absolute physical pixels. Unknown/empty visibility stays transparent;
 sampling clamps to texel centers to avoid neighboring-window bleed on scaling.
-It must not be used for GFX window surfaces without a surface-to-window adapter.
+Mapped GFX windows use separate Metal textures. The full surface scales to
+the window bounds and clips to the window shape. Desktop occlusion does not
+crop these independent pixels. Core coalesces pending frames by window and
+generation, limiting each axis to 8192 pixels, each frame to 16 megapixels
+(64 MiB) and the queued frame payload to 128 MiB. Incremental uploads and
+high-refresh performance remain to be validated.
 
 The Mac canvas caches these same regions for pointer routing. Empty windows
 ignore mouse events. Partially visible windows share one session timer targeting

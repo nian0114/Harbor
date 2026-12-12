@@ -1,4 +1,5 @@
 import AppKit
+import Metal
 import HarborKit
 import QuartzCore
 
@@ -13,12 +14,39 @@ final class RemoteAppCanvasView: RdCanvasView {
     private var partialShape = false
     private var routingPending = true
     var needsMouseTracking: Bool { partialShape || routingPending }
+    private(set) var surface: MTLTexture?
+    private var pending: (bytes:Data,width:Int,height:Int)?
+
+    func clearSurface() {
+        pending = nil; surface = nil; regionSize = nil
+        updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
+        needsDisplay = true
+    }
+    func receiveSurface(_ bytes: UnsafeRawPointer, width: Int, height: Int) {
+        guard (1...8192).contains(width), (1...8192).contains(height), width*height <= 16777216 else { return }
+        pending = nil
+        if !upload(bytes,width:width,height:height) {
+            pending = (Data(bytes:bytes,count:width*height*4),width,height)
+        }
+        needsDisplay = true
+    }
+    private func upload(_ bytes: UnsafeRawPointer, width: Int, height: Int) -> Bool {
+        let reuse = surface?.width == width && surface?.height == height
+        guard let texture = reuse ? surface : renderer.makeFramebufferTexture(width:width,height:height),
+              renderer.uploadFramebuffer(bytes,stride:width*4,to:texture,region:CGRect(x:0,y:0,width:width,height:height)) else { return false }
+        surface = texture
+        if !reuse {
+            regionSize = nil
+            updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
+        }
+        return true
+    }
 
     private func refreshRegions() {
-        let size = source.texture.map { CGSize(width:$0.width,height:$0.height) } ?? .zero
+        let size = (surface ?? source.texture).map { CGSize(width:$0.width,height:$0.height) } ?? .zero
         guard regionSize != size else { return }
         regionSize = size
-        regions = state.paintRegions(framebuffer:size)
+        regions = state.paintRegions(framebuffer:size,independent:surface != nil)
         let full = CGRect(x:0,y:0,width:state.width,height:state.height)
         partialShape = !regions.isEmpty && !regions.contains(full)
         routingPending = true
@@ -74,7 +102,12 @@ final class RemoteAppCanvasView: RdCanvasView {
         gpu.frame = bounds; gpu.cornerRadius = 0
         CATransaction.commit()
         guard bounds.width > 0, bounds.height > 0, state.width > 0, state.height > 0 else { return }
-        guard let texture = source.prepare() else {
+        if let frame = pending {
+            if frame.bytes.withUnsafeBytes({ upload($0.baseAddress!,width:frame.width,height:frame.height) }) {
+                pending = nil
+            } else { retryDisplay(); return }
+        }
+        guard let texture = surface ?? source.prepare() else {
             if source.needsRetry { retryDisplay() }
             return // Wait for FRAME/RESIZE; no drawable loop before any pixels.
         }
@@ -82,12 +115,13 @@ final class RemoteAppCanvasView: RdCanvasView {
         if regionSize != CGSize(width:texture.width,height:texture.height) {
             updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
         }
+        let scale = CGAffineTransform(scaleX:CGFloat(texture.width)/CGFloat(state.width),y:CGFloat(texture.height)/CGFloat(state.height))
         let paints: [TerminalPaint] = regions.map { r in
-                .imageRegion(texture,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),
-                             source:r.offsetBy(dx:CGFloat(state.x),dy:CGFloat(state.y)))
+            let crop = surface == nil ? r.offsetBy(dx:CGFloat(state.x),dy:CGFloat(state.y)) : r.applying(scale)
+            return .imageRegion(texture,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),source:crop)
         }
         // Failed drawable acquisition or upload backpressure retains damage.
-        if !renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu) || source.hasPendingDamage {
+        if !renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu) || (surface == nil && source.hasPendingDamage) {
             retryDisplay()
         }
     }

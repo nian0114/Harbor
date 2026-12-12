@@ -64,7 +64,7 @@ static void rail_fixture_init(rail_fixture *f)
     freerdp_settings_set_bool(f->context.settings,FreeRDP_SupportGraphicsPipeline,TRUE);
     freerdp_settings_set_bool(f->context.settings,FreeRDP_GfxH264,TRUE);
     CHECK(apply_remote_application(f->context.settings,&f->rd.o));CHECK(freerdp_settings_get_bool(f->context.settings,FreeRDP_RemoteApplicationMode));
-    CHECK(!freerdp_settings_get_bool(f->context.settings,FreeRDP_SupportGraphicsPipeline));
+    CHECK(freerdp_settings_get_bool(f->context.settings,FreeRDP_SupportGraphicsPipeline));
     CHECK(!freerdp_settings_get_bool(f->context.settings,FreeRDP_GfxH264));
     CHECK_EQ_STR(freerdp_settings_get_string(f->context.settings,FreeRDP_RemoteApplicationProgram),opts.remote_app);
     f->backend.rail=hb__rd_rail_new(&f->rd,&f->context);CHECK(f->backend.rail!=NULL);rdp_map_put(&f->context,&f->rd);
@@ -599,6 +599,40 @@ static void rail_icons(void)
     CHECK(f.window.WindowCachedIcon(&f.context,&info,&cached));CHECK(!hb_rd_next_event(&f.rd,&event));
     rail_fixture_free(&f);
 }
+static void rail_graphics(void)
+{
+    rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);
+    rdpGdi gdi={.context=&f.context};
+    RdpgfxClientContext gfx={.custom=&gdi};
+    hb__rd_rail_graphics(&gfx);
+    BYTE bytes[24]={1,2,3,255,4,5,6,255,0,0,0,0,7,8,9,255,10,11,12,255};
+    gdiGfxSurface surface={.windowId=10,.surfaceId=5,.windowMapped=TRUE,
+        .format=PIXEL_FORMAT_BGRA32,.width=3,.height=2,.mappedWidth=2,.mappedHeight=2,.scanline=12,.data=bytes};
+    region16_init(&surface.invalidRegion);
+    CHECK_EQ_INT(gfx.MapWindowForSurface(&gfx,5,10),CHANNEL_RC_OK);
+    CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,100,100,NULL,0));
+    hb_rd_event event;if(next_rail(&f,HB_RD_RAIL_WINDOW,&event))hb_rd_event_clear(&event);
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    bytes[0]=99;
+    const RECTANGLE_16 damage={0,0,1,1};
+    CHECK(region16_union_rect(&surface.invalidRegion,&surface.invalidRegion,&damage));
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    bytes[0]=0;
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
+        CHECK(event.done==1&&event.id==10&&event.w==2&&event.h==2);
+        CHECK(event.px&&event.px[0]==99&&event.px[8]==7);
+        hb_rd_event_clear(&event);
+    }
+    CHECK_EQ_INT(gfx.UnmapWindowForSurface(&gfx,10),CHANNEL_RC_OK);
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
+        CHECK(event.done==1&&event.id==10&&!event.px&&!event.w&&!event.h);
+        hb_rd_event_clear(&event);
+    }
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    CHECK(!hb_rd_next_event(&f.rd,&event));
+    region16_uninit(&surface.invalidRegion);
+    rail_fixture_free(&f);
+}
 static void rail_icon_decoding(void)
 {
     rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);
@@ -672,6 +706,6 @@ int main(void)
 {
     CHECK_EQ_INT(classify_rdp_error(FREERDP_ERROR_CONNECT_TRANSPORT_FAILED,true),HB_RD_ERR_DISCONNECTED);
     CHECK_EQ_INT(classify_rdp_error(FREERDP_ERROR_CONNECT_TRANSPORT_FAILED,false),HB_RD_ERR_REFUSED);
-    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();rail_additional_launches();rail_additional_unknown_result();
+    CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();rail_graphics();rail_additional_launches();rail_additional_unknown_result();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }

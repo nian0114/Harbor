@@ -233,6 +233,31 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertGreaterThan(color.redComponent,0.98)
         XCTAssertLessThan(color.blueComponent,0.02)
     }
+    func testIndependentSurfaceUsesWindowCoordinatesAndRejectsOldGenerations() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows,generation:2,changes:["visibility_known":false,"visibility":[],"rects_known":true,"rects":[[0,0,200,200]]])
+        let canvas = try XCTUnwrap(windows.entries[10]?.canvas)
+        var event = hb_rd_event()
+        event.type = HB_RD_EV_RAIL; event.code = Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue)
+        event.id = 10; event.w = 100; event.h = 50
+        var pixels = [UInt8](repeating:255,count:100*50*4)
+        pixels.withUnsafeMutableBufferPointer {
+            event.px = $0.baseAddress
+            event.done = 1; windows.receive(event)
+            XCTAssertNil(canvas.surface)
+            event.done = 2; windows.receive(event)
+        }
+        XCTAssertEqual(canvas.surface?.width,100)
+        XCTAssertEqual(canvas.surface?.height,50)
+        XCTAssertNil(windows.source.texture)
+        let point = try XCTUnwrap(canvas.fbPoint(CGPoint(x:canvas.bounds.width/4,y:canvas.bounds.height/2)))
+        XCTAssertEqual(point.0,120); XCTAssertEqual(point.1,140)
+        XCTAssertNil(canvas.fbPoint(CGPoint(x:canvas.bounds.width*0.75,y:canvas.bounds.height/2)))
+        event.px = nil; event.w = 0; event.h = 0
+        windows.receive(event)
+        XCTAssertNil(canvas.surface)
+        XCTAssertNil(canvas.fbPoint(.zero))
+    }
     func testProxyChoosesVisibleWindowWhenActiveIsGoneOrMinimized() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows)

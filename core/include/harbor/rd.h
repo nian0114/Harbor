@@ -79,7 +79,8 @@ typedef enum { HB_RD_RECEIVE_STARTED=1,HB_RD_RECEIVE_PROGRESS,HB_RD_RECEIVE_COMP
 typedef enum { HB_RD_RAIL_READY=1,HB_RD_RAIL_APP_STARTED,HB_RD_RAIL_EXEC_FAILED,
                HB_RD_RAIL_WINDOW,HB_RD_RAIL_WINDOW_DELETED,HB_RD_RAIL_DESKTOP,
                HB_RD_RAIL_CLEARED,HB_RD_RAIL_UNAVAILABLE,HB_RD_RAIL_NEGOTIATED,
-               HB_RD_RAIL_LOCAL_MOVE,HB_RD_RAIL_WINDOW_ICON } hb_rd_rail_stage;
+               HB_RD_RAIL_LOCAL_MOVE,HB_RD_RAIL_WINDOW_ICON,
+               HB_RD_RAIL_WINDOW_FRAME } hb_rd_rail_stage;
 typedef enum { HB_RD_RAIL_ACTIVATE,HB_RD_RAIL_MOVE,HB_RD_RAIL_CLOSE,
                HB_RD_RAIL_MINIMIZE,HB_RD_RAIL_MAXIMIZE,HB_RD_RAIL_RESTORE } hb_rd_rail_action;
 
@@ -88,7 +89,7 @@ typedef struct {
     int code;
     int x, y, w, h;
     int hx, hy;        /* CURSOR hotspot */
-    uint8_t *px;       /* CURSOR / RAIL WINDOW_ICON: malloc'd top-first BGRA, w*h*4 */
+    uint8_t *px;       /* CURSOR / RAIL WINDOW_ICON / WINDOW_FRAME: owned top-first BGRA, w*h*4 */
     char *text, *text2; /* malloc'd，可 NULL */
     uint64_t id,done,total; /* FILE_CLIPBOARD: local operation identity and bytes provided */
 } hb_rd_event;
