@@ -655,7 +655,10 @@ static void rail_local_move_capability(void)
 {
     rail_fixture f;rail_fixture_init(&f);
     CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppFeatureFlags),0);
+    const UINT32 support=RAIL_LEVEL_SUPPORTED|RAIL_LEVEL_HANDSHAKE_EX_SUPPORTED;
+    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteApplicationSupportMask),support);
     f.rd.o.remote_app_local_move=true;CHECK(apply_remote_application(f.context.settings,&f.rd.o));
+    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteApplicationSupportMask),support);
     CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppFeatureFlags),TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE);
     rail_peer_bind(&f);CHECK_EQ_INT(f.info,0);CHECK_EQ_INT(f.execute,0);rail_arc(&f);
     CHECK_EQ_INT(f.info,1);CHECK_EQ_INT(f.system,1);CHECK_EQ_INT(f.execute,1);rail_arc(&f);CHECK_EQ_INT(f.info,1);
