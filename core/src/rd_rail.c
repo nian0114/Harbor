@@ -1,6 +1,8 @@
 #include "rd_rail.h"
 #include "cJSON.h"
 #include <freerdp/window.h>
+#include <freerdp/gdi/gfx.h>
+#include <freerdp/gdi/gdi.h>
 #include <freerdp/codec/color.h>
 #include <winpr/string.h>
 #include <winpr/sysinfo.h>
@@ -26,6 +28,12 @@ typedef struct {
     char title[8193];
 } rail_window;
 typedef struct { uint8_t *pixels; uint32_t width,height; } rail_icon;
+typedef struct {
+    uint32_t id;
+    uint16_t surface;
+    uint64_t generation;
+    bool initial;
+} rail_mapping;
 struct hb_rd_rail {
     hb_rd *rd;rdpContext *context;RailClientContext *channel;
     pthread_mutex_t mutex;
@@ -39,7 +47,84 @@ struct hb_rd_rail {
     UINT32 move_window;
     UINT16 move_type;
     rail_icon icons[HB_RAIL_ICON_CACHES][HB_RAIL_ICON_ENTRIES];
+    rail_mapping mappings[RAIL_WINDOWS];
 };
+
+static uint64_t window_generation(hb_rd_rail *r,uint32_t id)
+{
+    for(size_t i=0;i<r->count;i++)if(r->windows[i].id==id)return r->windows[i].generation;
+    return 0;
+}
+static hb_rd_rail *graphics_rail(RdpgfxClientContext *gfx)
+{
+    rdpGdi *gdi=gfx->custom;
+    return gdi ? hb__rd_rdp_rail_context(gdi->context) : NULL;
+}
+static UINT map_window(RdpgfxClientContext *gfx,UINT16 surface,UINT64 id)
+{
+    hb_rd_rail *r=graphics_rail(gfx);
+    if(!r||!id||id>UINT32_MAX)return CHANNEL_RC_OK;
+    pthread_mutex_lock(&r->mutex);
+    rail_mapping *slot=NULL;
+    for(size_t i=0;i<RAIL_WINDOWS;i++){
+        rail_mapping *m=&r->mappings[i];
+        if(m->id==id||m->surface==surface)*m=(rail_mapping){0};
+        if(!m->id&&!slot)slot=m;
+    }
+    if(slot)*slot=(rail_mapping){(uint32_t)id,surface,window_generation(r,id),true};
+    pthread_mutex_unlock(&r->mutex);
+    return CHANNEL_RC_OK;
+}
+static UINT unmap_window(RdpgfxClientContext *gfx,UINT64 id)
+{
+    hb_rd_rail *r=graphics_rail(gfx);
+    if(!r)return CHANNEL_RC_OK;
+    pthread_mutex_lock(&r->mutex);
+    for(size_t i=0;i<RAIL_WINDOWS;i++)if(r->mappings[i].id==id){
+        uint64_t generation=r->mappings[i].generation;
+        if(generation&&generation==window_generation(r,id)){
+            hb_rd_event ev={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_FRAME,.id=id,.done=generation};
+            hb__rd_push(r->rd,&ev);
+        }
+        r->mappings[i]=(rail_mapping){0};
+    }
+    pthread_mutex_unlock(&r->mutex);
+    return CHANNEL_RC_OK;
+}
+static UINT update_window(RdpgfxClientContext *gfx,gdiGfxSurface *s)
+{
+    hb_rd_rail *r=graphics_rail(gfx);
+    if(!r||!s||!s->windowMapped||!s->windowId||s->windowId>UINT32_MAX)return CHANNEL_RC_OK;
+    const UINT32 w=s->mappedWidth,h=s->mappedHeight;
+    if(!s->data||!w||!h||w>s->width||h>s->height||w>8192||h>8192||
+       w*h>16777216||s->scanline<w*4||
+       (s->format!=PIXEL_FORMAT_BGRA32&&s->format!=PIXEL_FORMAT_BGRX32))return CHANNEL_RC_OK;
+    pthread_mutex_lock(&r->mutex);
+    if(!r->failed&&r->channel)for(size_t i=0;i<RAIL_WINDOWS;i++){
+        rail_mapping *m=&r->mappings[i];
+        if(m->id!=s->windowId||m->surface!=s->surfaceId)continue;
+        uint64_t generation=window_generation(r,m->id);
+        if(!generation||(m->generation&&m->generation!=generation))break;
+        m->generation=generation;
+        if(!m->initial&&region16_is_empty(&s->invalidRegion))break;
+        hb_rd_event ev={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_FRAME,
+            .id=m->id,.done=generation,.w=w,.h=h,.px=malloc((size_t)w*h*4)};
+        if(!ev.px)break;
+        for(size_t y=0;y<h;y++)memcpy(ev.px+y*w*4,s->data+y*s->scanline,w*4);
+        hb__rd_push_owned(r->rd,&ev);
+        region16_clear(&s->invalidRegion);
+        m->initial=false;
+        break;
+    }
+    pthread_mutex_unlock(&r->mutex);
+    return CHANNEL_RC_OK;
+}
+void hb__rd_rail_graphics(RdpgfxClientContext *gfx)
+{
+    gfx->MapWindowForSurface=map_window;
+    gfx->UnmapWindowForSurface=unmap_window;
+    gfx->UpdateWindowFromSurface=update_window;
+}
 static void rail_icons_clear(hb_rd_rail *r)
 {
     for(size_t i=0;i<HB_RAIL_ICON_CACHES;i++)for(size_t j=0;j<HB_RAIL_ICON_ENTRIES;j++){
@@ -182,6 +267,7 @@ static BOOL rail_window_delete(rdpContext *context,const WINDOW_ORDER_INFO *info
         uint64_t generation=r->windows[i].generation;
         if(r->move_window==info->windowId)r->move_epoch=0;
         memmove(&r->windows[i],&r->windows[i+1],(r->count-i-1)*sizeof r->windows[0]);r->count--;
+        for(size_t j=0;j<RAIL_WINDOWS;j++)if(r->mappings[j].id==info->windowId)r->mappings[j]=(rail_mapping){0};
         for(UINT32 j=0;j<r->z_count;j++)if(r->zorder[j]==info->windowId){memmove(&r->zorder[j],&r->zorder[j+1],(r->z_count-j-1)*sizeof r->zorder[0]);r->z_count--;break;}
         if(r->active==info->windowId)r->active=0;
         hb_rd_event event={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_DELETED,.id=info->windowId,.done=generation};hb__rd_push(r->rd,&event);break;
@@ -462,7 +548,7 @@ void hb__rd_rail_bind(hb_rd_rail *r,RailClientContext *channel)
     if(r->channel==channel&&(channel||r->count==0)){pthread_mutex_unlock(&r->mutex);return;}
     bool was_bound=r->channel!=NULL;
     if(r->channel&&r->channel->custom==r)r->channel->custom=NULL;
-    if(r->channel!=channel){rail_icons_clear(r);atomic_store(&r->rd->rail_launch_ready,false);atomic_fetch_add(&r->rd->rail_control_epoch,1);}
+    if(r->channel!=channel){memset(r->mappings,0,sizeof r->mappings);rail_icons_clear(r);atomic_store(&r->rd->rail_launch_ready,false);atomic_fetch_add(&r->rd->rail_control_epoch,1);}
     r->channel=channel;
     if(channel){channel->custom=r;channel->ServerExecuteResult=rail_execute_result;channel->ServerSystemParam=rail_server_system;channel->ServerMinMaxInfo=rail_minmax_info;channel->ServerLocalMoveSize=rail_local_move;rail_start(r);}
     else {r->count=0;r->active=0;r->z_count=0;r->move_epoch=0;rail_event(r,HB_RD_RAIL_CLEARED,0,NULL,0);if(was_bound&&!hb__rd_closing(r->rd))rail_unavailable(r,"channel_disconnected");}

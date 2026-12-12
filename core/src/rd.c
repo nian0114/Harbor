@@ -115,14 +115,20 @@ static void ev_notify(hb_rd *rd)
 /* 在 ev_mu 下调用：把 ev 挂队尾。ev 内 malloc 字段由队列接管。 */
 static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
 {
-    if(ev->type==HB_RD_EV_RAIL&&ev->code==HB_RD_RAIL_WINDOW_ICON){
+    if(ev->type==HB_RD_EV_RAIL&&(ev->code==HB_RD_RAIL_WINDOW_ICON||ev->code==HB_RD_RAIL_WINDOW_FRAME)){
         rd_ev_node *latest=NULL;
+        size_t bytes=0;
         for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
             const hb_rd_event *previous=&pending->ev;
             if(previous->type!=HB_RD_EV_RAIL)continue;
+            if(previous->code==HB_RD_RAIL_WINDOW_FRAME)bytes+=(size_t)previous->w*previous->h*4;
             if(previous->code==HB_RD_RAIL_CLEARED||
                (previous->code==HB_RD_RAIL_WINDOW_DELETED&&previous->id==ev->id))latest=NULL;
             else if(previous->code==ev->code&&previous->id==ev->id&&previous->done==ev->done&&previous->x==ev->x)latest=pending;
+        }
+        if(ev->code==HB_RD_RAIL_WINDOW_FRAME){
+            if(latest)bytes-=(size_t)latest->ev.w*latest->ev.h*4;
+            if(bytes+(size_t)ev->w*ev->h*4>128u*1024*1024){hb_rd_event_clear(ev);return;}
         }
         if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return;}
     }

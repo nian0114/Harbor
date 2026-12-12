@@ -3,6 +3,8 @@
 #include "rd_priv.h"
 #include <freerdp/freerdp.h>
 #include <freerdp/client/rail.h>
+#include <freerdp/client/rdpgfx.h>
+void hb__rd_rail_graphics(RdpgfxClientContext *gfx);
 typedef struct hb_rd_rail hb_rd_rail;
 #define HB_RAIL_ICON_CACHES 3
 #define HB_RAIL_ICON_ENTRIES 12

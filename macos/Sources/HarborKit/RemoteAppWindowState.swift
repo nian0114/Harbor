@@ -44,13 +44,15 @@ public struct RemoteAppWindowState: Decodable, Equatable {
     /// visible origin, not necessarily the window/client origin. Until an
     /// explicit visibility order arrives, leave the surface empty rather than
     /// exposing unrelated pixels from the hidden server desktop.
-    public func paintRegions(framebuffer: CGSize) -> [CGRect] {
-        guard isShown, visibilityKnown else { return [] }
+    public func paintRegions(framebuffer: CGSize, independent: Bool = false) -> [CGRect] {
+        guard isShown, independent || visibilityKnown else { return [] }
         let local = CGRect(x:0,y:0,width:width,height:height)
-        let available = CGRect(origin:.zero,size:framebuffer).offsetBy(dx:-CGFloat(x),dy:-CGFloat(y)).intersection(local)
-        guard !available.isEmpty, !available.isNull else { return [] }
         func rect(_ r: [Int]) -> CGRect { CGRect(x:r[0],y:r[1],width:r[2]-r[0],height:r[3]-r[1]) }
         let shapes = rectsKnown ? rects.map(rect) : [local]
+        // An independent GFX surface has no pixels from overlapping windows.
+        if independent { return shapes.map { $0.intersection(local) }.filter { !$0.isEmpty } }
+        let available = CGRect(origin:.zero,size:framebuffer).offsetBy(dx:-CGFloat(x),dy:-CGFloat(y)).intersection(local)
+        guard !available.isEmpty, !available.isNull else { return [] }
         // Omitted client offsets are not an actual origin at (0,0).
         let originX = clientOffsetKnown ? clientX-clientDeltaX : x
         let originY = clientOffsetKnown ? clientY-clientDeltaY : y
