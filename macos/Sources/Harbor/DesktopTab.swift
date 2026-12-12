@@ -874,6 +874,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                 guard let self, let r else { return false }
                 return !self.dead && self.connected && self.gen == launchAttempt && self.rd === r && self.remoteAppActive && self.remoteAppWindows?.invalidated == false
             },available:{ [weak r] in r?.canLaunchRemoteApp == true },send:{ [weak r] request in r?.launchRemoteApp(request) ?? 0 })
+            launcher.favorites = remoteAppFavorites
             launcher.onChange = { [weak self] in self?.refreshRemoteAppStatus() }
             launcher.onPolicy = { [weak self] in
                 guard let self, self.view.window?.isKeyWindow == true, !self.view.isHiddenOrHasHiddenAncestor else { return }
@@ -2352,6 +2353,9 @@ extension DesktopTab {
 }
 
 extension DesktopTab {
+    private var remoteAppFavorites: RemoteAppFavorites? {
+        hostId.isEmpty ? nil : RemoteAppFavorites(dataDir:Vault.shared.dataDir,hostID:hostId)
+    }
     func configureRemoteApp() {
         guard supportsRemoteApp, !dead, !viewOnly, remoteAppModal == nil, remoteAppLauncher?.modal == nil, settingsModal == nil else { return }
         if popoutWindow != nil { restoreFromPopout() }
@@ -2362,10 +2366,14 @@ extension DesktopTab {
         arguments.stringValue = remoteAppRequest?.arguments ?? ""
         directory.stringValue = remoteAppRequest?.directory ?? ""
         program.setAccessibilityIdentifier("remote-app-program"); arguments.setAccessibilityIdentifier("remote-app-arguments"); directory.setAccessibilityIdentifier("remote-app-directory")
+        let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red")
+        if let favorites = remoteAppFavorites {
+            modal.addBody(RemoteAppFavoritesMenu(favorites,sheet:modal,program:program,arguments:arguments,directory:directory,error:error))
+        }
         modal.addBody(formLabeledGroup(L("远端应用（必填）"),input:formField(program)))
         modal.addBody(formLabeledGroup(L("启动参数（可选）"),input:formField(arguments)))
         modal.addBody(formLabeledGroup(L("工作目录（可选）"),input:formField(directory)))
-        let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red"); modal.addBody(error)
+        modal.addBody(error)
         var request: RemoteAppLaunchRequest?
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("连接并启动"),style:.primary,accept:true,id:"remote-app-launch")
