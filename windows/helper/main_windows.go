@@ -80,6 +80,19 @@ func main() {
 			return
 		}
 	}
+	switch message("Share this session's app directory with Harbor?\n\nYes: send names, local executable paths, icons and publication status over RDP (up to 256 apps).\nNo: review published aliases only.", 0x123) {
+	case 6:
+		directory := discover(apps)
+		text, err := directory.encode(applicationIcon)
+		if err == nil && exportChannel(text) == nil {
+			message(fmt.Sprintf("Harbor acknowledged %d directory entries.", len(directory.items)), 0x40)
+			return
+		}
+		message("Directory delivery failed. Check that one-time reception is enabled in Harbor. Published aliases are available separately.", 0x30)
+	case 7:
+	default:
+		return
+	}
 	if len(apps) == 0 {
 		message("No RemoteApps are published on this PC. Ask your Windows administrator to publish the applications you need.", 0x40)
 		return

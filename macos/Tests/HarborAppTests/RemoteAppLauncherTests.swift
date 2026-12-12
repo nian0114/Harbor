@@ -5,6 +5,17 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLauncherTests: XCTestCase {
+    func testGoCatalogFixture() throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_HELPER_FIXTURE"] else {
+            throw XCTSkip("Use TestExportListingFixture from windows/helper")
+        }
+        let entries = try XCTUnwrap(RemoteAppCatalog.listings(String(contentsOfFile:path,encoding:.utf8)))
+        XCTAssertEqual(entries.map(\.name),["Paint","Editor"])
+        XCTAssertEqual(entries.compactMap(\.alias),["paint"])
+        XCTAssertEqual(entries.map { $0.icon?.pixels.width },[256,256])
+        XCTAssertEqual(entries.first?.path,"C:\\Windows\\mspaint.exe")
+    }
+
     func testRichCatalogSearchRefreshAndIconBounds() throws {
         func png(_ size: Int) throws -> String {
             let image = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:size,pixelsHigh:size,
