@@ -1,3 +1,6 @@
+test_rd_dvc = executable('test_rd_dvc', 'test_rd_dvc.c', include_directories: include_directories('../include'))
+test('rd-rdp-dvc', test_rd_dvc, args: files('../../docs/api/dvc-v1.txt'))
+
 test_vault = executable('test_vault', 'test_vault.c',
     include_directories: [include_directories('../src'), include_directories('../third_party/cjson')],
     dependencies: harbor_core_dep,
