@@ -172,6 +172,8 @@ final class TerminalMetalRenderer {
     private var frameTextures: [MTLTexture] = []
     private var frameSlot = 0
     let statistics = TerminalFrameStatistics()
+    /// Compositor outcome, delivered on the main queue.
+    var onPresentation: ((Bool) -> Void)?
     var deviceName: String { resources.device.name }
     init?() {
         guard let device = MTLCreateSystemDefaultDevice() else { return nil }
@@ -230,12 +232,16 @@ final class TerminalMetalRenderer {
         layer.contentsScale = scale; layer.drawableSize = CGSize(width: ceil(size.width * scale), height: ceil(size.height * scale))
         guard let drawable = PageSwitchTrace.measure("NextDrawable", { layer.nextDrawable() }), let command = resources.queue.makeCommandBuffer() else { presentationState.record("drawableUnavailable"); inFlight.signal(); return false }
         encode(paints, background: background, size: size, scale: scale, texture: drawable.texture, command: command)
-        let statistics = statistics, semaphore = inFlight, state = presentationState
+        let statistics = statistics, semaphore = inFlight, state = presentationState, callback = onPresentation
         state.record("submitted")
         drawable.addPresentedHandler { frame in
             PageSwitchTrace.presented(switchSequence:switchSequence,frame:serial,time:frame.presentedTime)
             state.record(frame.presentedTime > 0 ? "presented" : "skipped")
             statistics.presented(at:frame.presentedTime,serial:serial)
+            if let callback {
+                let shown = frame.presentedTime > 0
+                DispatchQueue.main.async { callback(shown) }
+            }
         }
         command.addCompletedHandler { buffer in
             state.record("completed",error:buffer.error.map { String(describing:$0) })
