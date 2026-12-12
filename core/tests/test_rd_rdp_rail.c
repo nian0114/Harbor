@@ -674,11 +674,27 @@ static void rail_graphics(void)
         CHECK(event.x==1&&event.y==1&&event.hx==2&&event.hy==2);
         hb_rd_event_clear(&event);
     }
+    bytes[16]=47;
     CHECK(region16_union_rect(&surface.invalidRegion,&surface.invalidRegion,&right));
     CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    const uintptr_t queued=f.rd.ev_head?(uintptr_t)f.rd.ev_head->ev.px:0;
+    hb_rd_event patch={.type=HB_RD_EV_RAIL,.code=HB_RD_RAIL_WINDOW_FRAME,.id=10,.done=2,
+        .w=2,.h=2,.hx=1,.hy=1};
+    CHECK(!hb__rd_patch_rail_frame(&f.rd,&patch,bytes,12));
+    patch.done=1;patch.w=3;
+    CHECK(!hb__rd_patch_rail_frame(&f.rd,&patch,bytes,12));
+    patch.w=2;
+    bytes[12]=23;
     CHECK(region16_union_rect(&surface.invalidRegion,&surface.invalidRegion,&left));
     CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    bytes[16]=51;
+    CHECK(region16_union_rect(&surface.invalidRegion,&surface.invalidRegion,&right));
+    CHECK_EQ_INT(gfx.UpdateWindowFromSurface(&gfx,&surface),CHANNEL_RC_OK);
+    bytes[12]=bytes[16]=0;
     if(next_rail(&f,HB_RD_RAIL_WINDOW_FRAME,&event)){
+        CHECK((uintptr_t)event.px==queued);
+        CHECK(!hb__rd_patch_rail_frame(&f.rd,&patch,bytes,12));
+        CHECK(event.px&&event.px[0]==0&&event.px[4]==4&&event.px[8]==23&&event.px[12]==51);
         CHECK(event.x==0&&event.y==1&&event.hx==2&&event.hy==2);
         hb_rd_event_clear(&event);
     }
