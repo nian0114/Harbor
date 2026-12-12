@@ -264,7 +264,8 @@ final class RemoteAppWindowTests: XCTestCase {
             }
             NSApp.updateWindows()
         }
-        panel.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps:true)
+        panel.makeKeyAndOrderFront(nil)
         let deadline = CACurrentMediaTime()+3
         while !panel.occlusionState.contains(.visible), CACurrentMediaTime() < deadline {
             pump(0.01)
@@ -298,13 +299,22 @@ final class RemoteAppWindowTests: XCTestCase {
                 if canvas.lastUploadRegion?.size == CGSize(width:65,height:64) { partial += 1 }
                 count += 1
                 pump(max(0.0001,1.0/180-(CACurrentMediaTime()-tick)))
-                try XCTUnwrap(panel.screen.flatMap {
+                _ = try XCTUnwrap(panel.screen.flatMap {
                     displayID($0) == id && screen.frame.contains(panel.frame) &&
                         panel.occlusionState.contains(.visible) ? $0 : nil
                 }, "Expected display \(id), frame \(screen.frame), got \(panel.frame), visible \(panel.occlusionState)")
             }
         }
         try feed(seconds:1)
+        XCTAssertTrue(panel.isKeyWindow)
+        pump(0.05)
+        let submitted = canvas.presentationDiagnostics["submitted"] as? Int ?? 0
+        pixels.withUnsafeMutableBytes {
+            frame.px = $0.baseAddress?.assumingMemoryBound(to:UInt8.self)
+            windows.receive(frame)
+        }
+        XCTAssertEqual(canvas.presentationDiagnostics["submitted"] as? Int,submitted+1)
+        pump(0.05)
         let before = canvas.presentedFrames, initial = count, start = CACurrentMediaTime()
         try feed(seconds:5)
         let elapsed = CACurrentMediaTime()-start

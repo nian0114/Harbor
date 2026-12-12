@@ -20,6 +20,7 @@ final class RemoteAppCanvasView: RdCanvasView {
     private var coalescedUpdates = 0
     private var deferredUploads = 0
     private var repeatedDraws = 0
+    private var lastSubmission: CFTimeInterval = 0
 
     private(set) var lastUploadRegion: CGRect?
     func receiveSurface(_ bytes: UnsafeRawPointer, width: Int, height: Int, damage: CGRect? = nil) {
@@ -34,7 +35,15 @@ final class RemoteAppCanvasView: RdCanvasView {
             deferredUploads += 1
             pending = (Data(bytes:bytes,count:width*height*4),width,height)
         }
-        needsDisplay = true
+        // Sparse interactive updates need not wait another AppKit display pass.
+        // Keep bursts inside one refresh interval coalesced.
+        if pending == nil, !needsDisplay, let window, window.isKeyWindow,
+           window.occlusionState.contains(.visible), let screen = window.screen,
+           CACurrentMediaTime()-lastSubmission >= 1.0/Double(max(1,screen.maximumFramesPerSecond)) {
+            updateLayer()
+        } else {
+            needsDisplay = true
+        }
     }
     private func upload(_ bytes: UnsafeRawPointer, width: Int, height: Int, damage: CGRect? = nil) -> Bool {
         let reuse = surface?.width == width && surface?.height == height
@@ -153,6 +162,7 @@ final class RemoteAppCanvasView: RdCanvasView {
         // Failed drawable acquisition or upload backpressure retains damage.
         let submitted = renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu)
         if submitted && surface != nil {
+            lastSubmission = CACurrentMediaTime()
             if !awaitingDraw { repeatedDraws += 1 }
             awaitingDraw = false
         }
