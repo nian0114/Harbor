@@ -14,7 +14,12 @@ final class RemoteAppLiveTests: XCTestCase {
         let pin = try XCTUnwrap(env["HARBOR_RDP_TEST_PIN"])
         guard pin.hasPrefix("SHA256:") else { return XCTFail("Missing pinned certificate") }
         _ = NSApplication.shared
+        let nativeFocus = env["HARBOR_RAIL_NATIVE_FOCUS"] == "1"
+        if nativeFocus && !CGPreflightPostEventAccess() { throw XCTSkip("Requires macOS event posting permission") }
+        if nativeFocus { NSApp.finishLaunching() }
         let screen = try XCTUnwrap(NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
+        let displayKey = NSDeviceDescriptionKey("NSScreenNumber")
+        let displayID = try XCTUnwrap(screen.deviceDescription[displayKey] as? NSNumber)
         let reuse = env["HARBOR_RAIL_REUSE"] == "1"
         let aliases = reuse ? ["||Harbor.Calculator","||Harbor.Paint","||Harbor.Notepad"] :
             ["||Harbor.Paint","||Harbor.Calculator","||Harbor.Notepad"]
@@ -63,6 +68,7 @@ final class RemoteAppLiveTests: XCTestCase {
             }
         }
         var activations = 0
+        var pointerEvents = 0
         windows.onControl = { id,generation,control in
             let queued = session.remoteWindow(id,generation:generation,control:control)
             if control == .activate(true), queued { activations += 1 }
@@ -70,17 +76,31 @@ final class RemoteAppLiveTests: XCTestCase {
         }
         windows.onInput = {
             switch $0 {
-            case .pointer(let x,let y,let mask): session.pointer(x,y,mask)
+            case .pointer(let x,let y,let mask): pointerEvents += 1; session.pointer(x,y,mask)
             case .key(let symbol,let code,let down): session.key(symbol,code,down)
             case .releaseAll: session.releasePointer()
             case .wheel(let x,let y,let mask,let count):
                 for _ in 0..<count { session.pointer(x,y,mask); session.pointer(x,y,mask & ~0x78) }
             }
         }
-        func waitFor(_ seconds: Double, _ condition: () -> Bool) -> Bool {
+        func waitFor(_ seconds: Double, _ condition: @escaping () -> Bool) -> Bool {
             let end = ProcessInfo.processInfo.systemUptime + seconds
-            while !condition() && failures == 0 && !session.exited && ProcessInfo.processInfo.systemUptime < end {
-                RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03))
+            if nativeFocus && !condition() && failures == 0 && !session.exited {
+                let timer = Timer(timeInterval:0.03,repeats:true) { _ in
+                    if condition() || failures != 0 || session.exited || ProcessInfo.processInfo.systemUptime >= end {
+                        NSApp.stop(nil)
+                        if let event = NSEvent.otherEvent(with:.applicationDefined,location:.zero,
+                            modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:0,
+                            context:nil,subtype:0,data1:0,data2:0) { NSApp.postEvent(event,atStart:false) }
+                    }
+                }
+                RunLoop.main.add(timer,forMode:.common)
+                NSApp.run()
+                timer.invalidate()
+            } else if !nativeFocus {
+                while !condition() && failures == 0 && !session.exited && ProcessInfo.processInfo.systemUptime < end {
+                    RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03))
+                }
             }
             return condition() && failures == 0 && !session.exited
         }
@@ -100,11 +120,30 @@ final class RemoteAppLiveTests: XCTestCase {
         }
         func presented() -> [RemoteAppWindows.Entry] {
             windows.entries.values.filter { $0.window.isVisible && $0.canvas.surface != nil &&
-                $0.canvas.presentedFrames > 0 && $0.window.screen === screen && $0.state.permitsActivation }
+                $0.canvas.presentedFrames > 0 && $0.window.screen?.deviceDescription[displayKey] as? NSNumber == displayID && $0.state.permitsActivation }
         }
         func match(_ names: [String]) -> RemoteAppWindows.Entry? {
             presented().filter { entry in names.contains { entry.state.title.localizedCaseInsensitiveContains($0) } }
                 .max { $0.generation < $1.generation }
+        }
+        if nativeFocus {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps:true)
+            guard waitFor(3,{ NSApp.isActive }) else { return XCTFail("The test application did not activate") }
+            for (index,names) in titles.enumerated() {
+                let candidate = windows.entries.values.filter { entry in entry.state.isShown &&
+                    names.contains { entry.state.title.localizedCaseInsensitiveContains($0) } &&
+                    windows.relations.focusTarget(for:entry.state.id) == entry.state.id
+                }.max { $0.generation < $1.generation }
+                let entry = try XCTUnwrap(candidate,"Missing native application \(index)")
+                windows.focus(entry.state.id,generation:entry.generation)
+                guard waitFor(10,{ NSApp.keyWindow === entry.window && entry.window.isKeyWindow && windows.active == entry.state.id &&
+                    entry.canvas.surface != nil && entry.canvas.presentedFrames > 0 }) else {
+                    print("RAIL initial app=\(index) id=\(entry.state.id) key=\(NSApp.keyWindow === entry.window) peer=\(windows.active) surface=\(entry.canvas.surface != nil) presents=\(entry.canvas.presentedFrames) remote=\(entry.canvas.state.frame) native=\(entry.window.frame) shown=\(entry.window.isVisible)")
+                    print("RAIL rendering=\(entry.canvas.presentationDiagnostics) occlusion=\(entry.window.occlusionState.rawValue) activeSpace=\(entry.window.isOnActiveSpace) hidden=\(NSApp.isHidden)")
+                    return XCTFail("Native application \(index) did not present after activation")
+                }
+            }
         }
         let ok = waitFor(10,{ titles.allSatisfy { match($0) != nil } })
         print("RAIL receipts=\(accepted.count) visible=\(windows.relations.visible.count) presented=\(presented().count) screenHz=\(screen.maximumFramesPerSecond)")
@@ -114,20 +153,32 @@ final class RemoteAppLiveTests: XCTestCase {
             inputWindow = calculator.state.id
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps:true)
+            if nativeFocus {
+                guard waitFor(3,{ NSApp.isActive }) else { return XCTFail("The test application did not activate") }
+            }
             XCTAssertEqual(windows.focus(calculator.state.id,generation:calculator.generation),calculator.state.id)
             // The hosted XCTest process may not receive foreground activation.
             // Exercise the production delegate callback before canvas input.
-            calculator.window.onActivate?(true)
-            guard waitFor(5,{ windows.active == calculator.state.id }) else {
+            if !nativeFocus { calculator.window.onActivate?(true) }
+            guard waitFor(5,{ windows.active == calculator.state.id &&
+                (!nativeFocus || (NSApp.isActive && NSApp.keyWindow === calculator.window && calculator.window.isKeyWindow &&
+                    calculator.window.firstResponder === calculator.canvas)) }) else {
                 print("RAIL activation queued=\(activations) nativeKey=\(calculator.window.isKeyWindow) appActive=\(NSApp.isActive) peerActive=\(windows.active) expected=\(calculator.state.id)")
+                print("RAIL native key id=\(windows.entries.first { $0.value.window === NSApp.keyWindow }?.key ?? 0) canKey=\(calculator.window.canBecomeKey) visible=\(calculator.window.isVisible) current=\(windows.entries[calculator.state.id]?.window === calculator.window)")
                 return XCTFail("Missing remote calculator activation")
             }
+            print("RAIL native focus=\(nativeFocus) appActive=\(NSApp.isActive) key=\(calculator.window.isKeyWindow) activationRequests=\(activations)")
             func key(_ code: UInt16, _ text: String) throws {
                 for type in [NSEvent.EventType.keyDown,.keyUp] {
                     let event = try XCTUnwrap(NSEvent.keyEvent(with:type,location:.zero,modifierFlags:[],
                         timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:calculator.window.windowNumber,
                         context:nil,characters:text,charactersIgnoringModifiers:text,isARepeat:false,keyCode:code))
-                    if type == .keyDown { calculator.canvas.keyDown(with:event) }
+                    if nativeFocus {
+                        let posted = try XCTUnwrap(CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:type == .keyDown))
+                        posted.flags = []
+                        posted.postToPid(getpid())
+                    }
+                    else if type == .keyDown { calculator.canvas.keyDown(with:event) }
                     else { calculator.canvas.keyUp(with:event) }
                 }
             }
@@ -187,18 +238,75 @@ final class RemoteAppLiveTests: XCTestCase {
             let local = NSPoint(x:106.0/214*calculator.canvas.bounds.width,
                 y:162.0/317*calculator.canvas.bounds.height)
             let point = calculator.canvas.convert(local,to:nil)
+            let originalCursor = nativeFocus ? CGEvent(source:nil)?.location : nil
+            defer { if let originalCursor { CGWarpMouseCursorPosition(originalCursor) } }
+            if nativeFocus {
+                let screenPoint = calculator.window.convertPoint(toScreen:point)
+                let desktopTop = try XCTUnwrap(NSScreen.screens.first).frame.maxY
+                XCTAssertEqual(CGWarpMouseCursorPosition(CGPoint(x:screenPoint.x,y:desktopTop-screenPoint.y)),.success)
+                guard waitFor(2,{ !calculator.window.ignoresMouseEvents }) else {
+                    return XCTFail("Calculator remains outside the native pointer route")
+                }
+                let point = CGPoint(x:screenPoint.x,y:desktopTop-screenPoint.y)
+                let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+                let top = listed.first {
+                    guard ($0[kCGWindowLayer as String] as? Int) == 0,
+                          let bounds = $0[kCGWindowBounds as String] as? [String:Any],
+                          let rect = CGRect(dictionaryRepresentation:bounds as CFDictionary) else { return false }
+                    return rect.contains(point)
+                }
+                guard top?[kCGWindowNumber as String] as? Int == calculator.window.windowNumber else {
+                    print("RAIL native hit window=\(top?[kCGWindowNumber as String] ?? "none") expected=\(calculator.window.windowNumber)")
+                    return XCTFail("Calculator is occluded at the target click")
+                }
+            }
             let clickedFrame = inputFrames
+            let previousPointers = pointerEvents
+            var targetMouseEvents = 0
+            let mouseMonitor = nativeFocus ? NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseUp]) { event in
+                if event.window === calculator.window { targetMouseEvents += 1 }
+                return event
+            } : nil
+            defer { if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) } }
             for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
                 let event = try XCTUnwrap(NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],
                     timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:calculator.window.windowNumber,
                     context:nil,eventNumber:0,clickCount:1,pressure:type == .leftMouseDown ? 1 : 0))
-                if type == .leftMouseDown { calculator.canvas.mouseDown(with:event) }
+                if nativeFocus {
+                    let screenPoint = calculator.window.convertPoint(toScreen:point)
+                    let desktopTop = try XCTUnwrap(NSScreen.screens.first).frame.maxY
+                    let posted = try XCTUnwrap(CGEvent(mouseEventSource:nil,
+                        mouseType:type == .leftMouseDown ? .leftMouseDown : .leftMouseUp,
+                        mouseCursorPosition:CGPoint(x:screenPoint.x,y:desktopTop-screenPoint.y),mouseButton:.left))
+                    posted.flags = []
+                    posted.post(tap:.cghidEventTap)
+                }
+                else if type == .leftMouseDown { calculator.canvas.mouseDown(with:event) }
                 else { calculator.canvas.mouseUp(with:event) }
             }
             guard waitFor(8,{ inputFrames > clickedFrame && displayPixels() == cleared })
-            else { return XCTFail("Remote calculator did not return to its cleared display after canvas click") }
+            else {
+                print("RAIL pointer delivered=\(pointerEvents-previousPointers) ignore=\(calculator.window.ignoresMouseEvents) active=\(windows.active) expected=\(calculator.state.id)")
+                return XCTFail("Remote calculator did not return to its cleared display after canvas click")
+            }
+            if nativeFocus {
+                XCTAssertGreaterThanOrEqual(targetMouseEvents,2)
+                XCTAssertGreaterThanOrEqual(pointerEvents-previousPointers,2)
+            }
             print("RAIL canvas mouse clear result=0")
             inputWindow = nil; inputFrame = nil
+        }
+        if nativeFocus {
+            let paint = try XCTUnwrap(windows.entries.values.filter { entry in
+                titles[0].contains { entry.state.title.localizedCaseInsensitiveContains($0) } &&
+                    windows.relations.focusTarget(for:entry.state.id) == entry.state.id
+            }.max { $0.generation < $1.generation })
+            windows.focus(paint.state.id,generation:paint.generation)
+            guard waitFor(5,{ NSApp.keyWindow === paint.window && paint.window.isKeyWindow && windows.active == paint.state.id && match(titles[0]) != nil })
+            else {
+                print("RAIL paint key=\(paint.window.isKeyWindow) active=\(windows.active) expected=\(paint.state.id) surface=\(paint.canvas.surface != nil) frames=\(paint.canvas.presentedFrames) visible=\(paint.window.isVisible) sameScreen=\(paint.window.screen === screen) show=\(windows.entries[paint.state.id]?.state.show ?? 0)")
+                return XCTFail("Missing focused Paint presentation")
+            }
         }
         let target = try XCTUnwrap(match(titles[0]))
         let id = target.state.id

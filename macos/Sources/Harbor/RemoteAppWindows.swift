@@ -23,7 +23,13 @@ final class RemoteAppWindow: NSWindow, NSWindowDelegate {
     override func deminiaturize(_ sender: Any?) { onSystemRequest?(.restore) }
     override func zoom(_ sender: Any?) { onSystemRequest?(remoteMaximized ? .restore : .maximize) }
     func windowShouldClose(_ sender: NSWindow) -> Bool { onCloseRequest?(); return false }
-    func windowDidBecomeKey(_ notification: Notification) { onActivate?(true) }
+    func windowDidBecomeKey(_ notification: Notification) {
+        (contentView as? RemoteAppCanvasView)?.redisplayAfterVisibilityChange()
+        onActivate?(true)
+    }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if occlusionState.contains(.visible) { (contentView as? RemoteAppCanvasView)?.redisplayAfterVisibilityChange() }
+    }
     func windowDidResignKey(_ notification: Notification) {
         (contentView as? RdCanvasView)?.releasePressedInput(); onActivate?(false)
     }
@@ -360,7 +366,7 @@ final class RemoteAppWindows {
             below = entry.window
         }
         if hadFocus, let target = relations.focusTarget(for:active) ?? fallback.flatMap({ relations.focusTarget(for:$0) }), let entry = entries[target] {
-            entry.window.makeKey(); entry.window.makeFirstResponder(entry.canvas)
+            entry.window.makeKeyAndOrderFront(nil); entry.window.makeFirstResponder(entry.canvas)
         }
     }
     @discardableResult func focus(_ id: UInt32, generation: UInt64) -> UInt32? {

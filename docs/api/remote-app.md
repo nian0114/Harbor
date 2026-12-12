@@ -258,6 +258,12 @@ generation, limiting each axis to 8192 pixels, each frame to 16 megapixels
 (64 MiB) and the queued frame payload to 128 MiB. Incremental uploads and
 high-refresh performance remain to be validated.
 
+While this session owns keyboard focus, native ordering brings the eligible
+peer-active window to the front. Key-window and visibility changes request a
+redraw. A skipped compositor presentation triggers at most eight further
+retries while the window is visible. New surface content or a visibility
+change resets that allowance. Window removal releases the cached image.
+
 The Mac canvas caches these same regions for pointer routing. Empty windows
 ignore mouse events. Partially visible windows share one session timer targeting
 120 samples per second to toggle AppKit mouse passthrough at the cursor.

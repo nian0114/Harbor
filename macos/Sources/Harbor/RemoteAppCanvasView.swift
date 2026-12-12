@@ -19,6 +19,7 @@ final class RemoteAppCanvasView: RdCanvasView {
 
     func receiveSurface(_ bytes: UnsafeRawPointer, width: Int, height: Int) {
         guard (1...8192).contains(width), (1...8192).contains(height), width*height <= 16777216 else { return }
+        missedPresentations = 0
         pending = nil
         if !upload(bytes,width:width,height:height) {
             pending = (Data(bytes:bytes,count:width*height*4),width,height)
@@ -60,12 +61,26 @@ final class RemoteAppCanvasView: RdCanvasView {
     }
     private let renderer: TerminalMetalRenderer
     var presentedFrames: Int { renderer.presentationDiagnostics["presented"] as? Int ?? 0 }
+    var presentationDiagnostics: [String:Any] { renderer.presentationDiagnostics }
     private var retryScheduled = false
+    private var missedPresentations = 0
+    func redisplayAfterVisibilityChange() {
+        missedPresentations = 0
+        needsDisplay = true
+    }
 
     init?(source: RemoteAppFramebuffer, state: RemoteAppWindowState) {
         guard let renderer = TerminalMetalRenderer() else { return nil }
         self.source = source; self.state = state; self.renderer = renderer
         super.init(frame:CGRect(x:0,y:0,width:state.width,height:state.height),composited:true)
+        renderer.onPresentation = { [weak self] shown in
+            guard let self else { return }
+            if shown { self.missedPresentations = 0; return }
+            guard self.window?.occlusionState.contains(.visible) == true,
+                  self.source.session != nil, self.missedPresentations < 8 else { return }
+            self.missedPresentations += 1
+            self.retryDisplay()
+        }
         guard let gpu = imageLayer as? CAMetalLayer else { return nil }
         renderer.configure(gpu); gpu.isOpaque = false; gpu.backgroundColor = NSColor.clear.cgColor
         layer?.backgroundColor = NSColor.clear.cgColor
