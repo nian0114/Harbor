@@ -1139,16 +1139,13 @@ static void rdp_init_log(void)
     WLog_SetLogLevel(WLog_GetRoot(), WLOG_OFF);
 }
 
-static hb_rd_err map_last_error(hb_rd *rd, char *det, size_t dlen)
+static hb_rd_err classify_rdp_error(UINT32 code, bool connected)
 {
-    rd_rdp *be = bep(rd);
-    UINT32 code = freerdp_get_last_error((rdpContext *)be->ctx);
     const char *name = freerdp_get_last_error_name(code);
-    const char *str = freerdp_get_last_error_string(code);
-    snprintf(det, dlen, "%s (%s)", str ? str : "?", name ? name : "?");
-
-    if (code == FREERDP_ERROR_SUCCESS)
+    if (code == FREERDP_ERROR_SUCCESS ||
+        (connected && code == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED))
         return HB_RD_ERR_DISCONNECTED;
+    if (!name) return HB_RD_ERR_PROTOCOL;
     /* 按错误名归类 */
     if (strstr(name, "AUTHENTICATION") || strstr(name, "LOGON") ||
         strstr(name, "ACCESS_DENIED") || strstr(name, "ACCOUNT") ||
@@ -1165,6 +1162,16 @@ static hb_rd_err map_last_error(hb_rd *rd, char *det, size_t dlen)
     if (strstr(name, "TRANSPORT"))
         return HB_RD_ERR_DISCONNECTED;
     return HB_RD_ERR_PROTOCOL;
+}
+
+static hb_rd_err map_last_error(hb_rd *rd, char *det, size_t dlen)
+{
+    rd_rdp *be = bep(rd);
+    UINT32 code = freerdp_get_last_error((rdpContext *)be->ctx);
+    const char *name = freerdp_get_last_error_name(code);
+    const char *str = freerdp_get_last_error_string(code);
+    snprintf(det, dlen, "%s (%s)", str ? str : "?", name ? name : "?");
+    return classify_rdp_error(code, be->connected);
 }
 
 /* ---------- worker ---------- */
@@ -1335,7 +1342,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
             if (!hb__rd_closing(rd))
                 hb__rd_error(rd, HB_RD_ERR_DISCONNECTED, HB_TR("连接中断"),
                              "freerdp_get_event_handles failed");
-            break;
+            goto out;
         }
         handles[n] = wake;
         DWORD w = WaitForMultipleObjects(n + 1, handles, FALSE,
@@ -1352,7 +1359,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
                          e2 == HB_RD_ERR_AUTH ? HB_TR("认证失败：用户名或密码错误")
                                               : HB_TR("连接中断"),
                          det);
-            break;
+            goto out;
         }
         /* 输入 */
         rd_in in[64];
@@ -1362,9 +1369,9 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
         hb__rd_in_drain_fd(rd);
     }
 
-out:
     if (be->connected && !hb__rd_closing(rd))
         hb__rd_error(rd, HB_RD_ERR_DISCONNECTED, HB_TR("连接中断"), "session ended");
+out:
     freerdp_client_stop(context);
     hb__rd_rail_free(be->rail);be->rail=NULL;
     if (wake)

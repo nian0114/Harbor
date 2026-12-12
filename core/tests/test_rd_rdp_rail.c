@@ -670,6 +670,8 @@ static void rail_local_move_capability(void)
 }
 int main(void)
 {
+    CHECK_EQ_INT(classify_rdp_error(FREERDP_ERROR_CONNECT_TRANSPORT_FAILED,true),HB_RD_ERR_DISCONNECTED);
+    CHECK_EQ_INT(classify_rdp_error(FREERDP_ERROR_CONNECT_TRANSPORT_FAILED,false),HB_RD_ERR_REFUSED);
     CHECK_EQ_INT(hb_core_init(),0);rail_options();rail_startup();rail_results_and_timeouts();rail_windows();rail_invalid_and_limits();rail_window_controls();rail_window_limits();rail_local_interactions();rail_owner_instances();rail_disabled_window_controls();rail_local_move_capability();rail_icons();rail_icon_decoding();rail_additional_launches();rail_additional_unknown_result();
     printf("rd_rdp_rail: %d checks, %d failures\n",hb_t_checks,hb_t_failures);TEST_RETURN();
 }
