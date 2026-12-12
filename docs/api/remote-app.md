@@ -145,12 +145,14 @@ are not advertised as working.
 
 ## Window icons
 
-`WindowIcon` accepts FreeRDP's 8-bit palette, RGB555, 24-bit and 32-bit formats.
+`WindowIcon` accepts 1-, 4- and 8-bit palette, RGB555, 24-bit and 32-bit formats.
+Packed 1- and 4-bit rows may be tight or DWORD-aligned. Indices run from
+the high bits to the low bits and must reference a supplied palette entry.
 Decoded icons are bounded to 256×256; input color/mask lengths must fit the
 protocol's uint16 fields and cover the decoded dimensions. Palette size is
 bounded to 256 entries. Non-32-bit AND masks are applied explicitly, including
 palette icons where FreeRDP can otherwise skip them; 32-bit per-pixel alpha is
-preserved. Unsupported 1/4-bit formats and invalid/oversized data are ignored
+preserved. Unsupported formats and invalid or oversized data are ignored
 without disabling the desktop or publishing a partial image.
 
 The client requests three caches of twelve entries, also its local cache bound;
