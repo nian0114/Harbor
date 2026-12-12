@@ -8,6 +8,7 @@
 | 批次 | 来源提交 | 内容 | 状态 |
 |---|---|---|---|
 | 基线 | a7015f5 | 同步三个原型文件、完整 UI 基线，合并 PRD 并保留已有原生约束 | 已同步；不代表功能已实现 |
+| 日志 | ab87a43 | FR-10 日志六列、移除 Saved | [实现记录](logs-no-saved.md)，待最终主题复核 |
 | Markdown | 2882ba5 | FR-22 结束检测、预览胶囊、渲染/原文、置顶、路径及 SFTP 读取 | 原生实现及真实PTY/SSH读取验收已完成；完整主题截图矩阵随最终整体验收 |
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
@@ -16,6 +17,45 @@
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP文件及有界目录双向通道/原生胶囊及Mac按需文件和文件夹URL/选目录接收已接入；默认Desktop、drive和Helper继续实施；Mac Core 与 Windows 桌面已完成单文件双向粘贴及 SHA-256 校验，Windows→Finder 粘贴与目录实机往返待联验 |
 
 每批按独立逻辑提交，并在本表记录实现与验证。临时脚本、测试账户、截图和运行日志保存在 `.cache/d16-implementation/`，不随功能提交。既有 G2 内建120Hz验收结果不因同步原型而改写。
+
+## 逐提交验收追踪
+
+运行 `python3 scripts/check-d16-trace.py --source <原型仓库>`。按下列独立条目等权统计，分母包含阻塞项。实现覆盖只计入已实现待验证及验证通过。表中测试列标明关联用例或待补项，通过证据见下文相应批次。这里不统计另行规划的 Agent 视频与全量 Mac PRD。
+
+<!-- d16-trace -->
+| 提交 | 验收项 | 需求 | 原生实现 | 原型演练 | 自动测试 | 真实设备验收 | 状态 |
+|---|---|---|---|---|---|---|---|
+| ab87a43 | 日志六列与详情 | FR-10 | [日志浏览器](logs-no-saved.md) | 移除 Saved | LogsBrowserTests | 待全主题复核 | 已实现待验证 |
+| 2882ba5 | Markdown 胶囊和阅读抽屉 | FR-22 | 预览、Raw、置顶 | Markdown 抽屉 | MarkdownPreviewTests | 真实 PTY 通过 | 验证通过 |
+| 2882ba5 | Markdown 路径读取 | FR-22 | 本地与 SFTP | 路径直达 | MarkdownDocumentTests | 真实 SSH 读取通过 | 验证通过 |
+| 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 待密集图复核 | 已实现待验证 |
+| 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地 board 与运行引擎 | 模拟调度 | CollaborationEngineTests | 缺远端派发 | 实现中 |
+| 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests | 待真实 CLI 验收 | 已实现待验证 |
+| 2bffc4b | CLI 输出契约 | FR-23 | board 回执 | Q8 | CollaborationBoardTests | 缺可靠空闲信号 | 实现中 |
+| 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护 | Q9 | AgentCollaborationEntryTests | 待实测 | 实现中 |
+| 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests | 待真实接替 | 实现中 |
+| 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 待全部主题 | 已实现待验证 |
+| 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationViewportTests | 待最终验收 | 已实现待验证 |
+| aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
+| aff152c | 活跃 CLI 协作入口 | FR-23 | 本机前台进程判断 | 条件入口 | AgentCollaborationEntryTests | SSH 身份待接入 | 实现中 |
+| 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
+| 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退 | 规格 | RemoteAppFallbackTests | Helper 目录待实现 | 实现中 |
+| 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
+| 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests | 跨屏及 Dock 待验 | 实现中 |
+| d830d5e | 紧凑工具栏布局 | FR-07 | 分组控件 | 紧凑规格 | RemoteDesktopLayoutTests | 待窄屏复核 | 已实现待验证 |
+| 869bce8 | 显示转发视图菜单 | FR-07 | 分组下拉菜单 | 工具栏 | RemoteDesktopControlsTests | 待主题复核 | 已实现待验证 |
+| 8cef388 | 协议能力边界 | FR-07 | RDP 与 VNC 设置 | 协议规格 | RemoteDesktopSettingsTests | 待实机矩阵 | 已实现待验证 |
+| 0503f04 | VNC 菜单与表单 | FR-07 | RFB 能力过滤 | 菜单显隐 | RemoteDesktopControlsTests | 待直连验证 | 已实现待验证 |
+| 7a0cec6 | 最近关闭和退出策略 | FR-24 | 20 项栈及快照 | 恢复规格 | SessionRecoveryTests | 跨屏待验 | 已实现待验证 |
+| 7a0cec6 | 崩溃恢复和忽略 | FR-24 | 崩溃横幅 | 恢复规格 | SessionRecoveryTests | 隔离进程 SIGKILL 通过 | 验证通过 |
+| ab18778 | 快捷键重开与多窗布局 | FR-24 | 工作区恢复 | 重开标签 | SessionRecoveryTests | 全屏待验 | 已实现待验证 |
+| ab18778 | 惰性重连 | FR-24 | 恢复请求路由 | 恢复横幅 | SafeDesktopRestorationTests | 混合认证待验 | 已实现待验证 |
+| 21b0622 | Local 路径插入 | FR-25 | 终端文件拖放 | 路径规格 | TerminalFileDropTests | 真实 PTY 通过 | 验证通过 |
+| 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive | 单文件通过，目录待验 | 已实现待验证 |
+| d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | 待多主题实测 | 已实现待验证 |
+| d16a114 | RDP Helper 落盘和拖出 | FR-25 | Helper 文件接口待建 | L2 拖放 | 待补 | 待 Windows 联验 | 待实现 |
+| d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | RemoteDesktopControlsTests | 待实机矩阵 | 已实现待验证 |
+<!-- /d16-trace -->
 
 ## FR-25 Local 文件路径
 
