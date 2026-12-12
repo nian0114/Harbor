@@ -104,7 +104,7 @@ struct hb_rd {
 /* rd.c 通用工具（worker 线程内调用） */
 void hb__rd_stage(hb_rd *rd, hb_rd_stage stage, const char *text);
 void hb__rd_push(hb_rd *rd, const hb_rd_event *ev);   /* 拷贝 ev（指针字段不接管） */
-void hb__rd_push_owned(hb_rd *rd, hb_rd_event *ev);   /* 接管 ev 内 malloc 字段 */
+bool hb__rd_push_owned(hb_rd *rd, hb_rd_event *ev);   /* 接管 ev 内 malloc 字段 */
 void hb__rd_error(hb_rd *rd, hb_rd_err code, const char *cn, const char *detail);
 void hb__rd_connected(hb_rd *rd, int w, int h, const char *name, const char *sec);
 void hb__rd_color_depth(hb_rd *rd, int actual);

@@ -113,7 +113,7 @@ static void ev_notify(hb_rd *rd)
 }
 
 /* 在 ev_mu 下调用：把 ev 挂队尾。ev 内 malloc 字段由队列接管。 */
-static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
+static bool ev_push_locked(hb_rd *rd, hb_rd_event *ev)
 {
     if(ev->type==HB_RD_EV_RAIL&&(ev->code==HB_RD_RAIL_WINDOW_ICON||ev->code==HB_RD_RAIL_WINDOW_FRAME)){
         rd_ev_node *latest=NULL;
@@ -124,13 +124,25 @@ static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
             if(previous->code==HB_RD_RAIL_WINDOW_FRAME)bytes+=(size_t)previous->w*previous->h*4;
             if(previous->code==HB_RD_RAIL_CLEARED||
                (previous->code==HB_RD_RAIL_WINDOW_DELETED&&previous->id==ev->id))latest=NULL;
-            else if(previous->code==ev->code&&previous->id==ev->id&&previous->done==ev->done&&previous->x==ev->x)latest=pending;
+            else if(previous->code==ev->code&&previous->id==ev->id&&previous->done==ev->done&&
+                    (ev->code==HB_RD_RAIL_WINDOW_FRAME||previous->x==ev->x))latest=pending;
         }
         if(ev->code==HB_RD_RAIL_WINDOW_FRAME){
             if(latest)bytes-=(size_t)latest->ev.w*latest->ev.h*4;
-            if(bytes+(size_t)ev->w*ev->h*4>128u*1024*1024){hb_rd_event_clear(ev);return;}
+            if(bytes+(size_t)ev->w*ev->h*4>128u*1024*1024){hb_rd_event_clear(ev);return false;}
+            if(latest&&ev->px){
+                const hb_rd_event *old=&latest->ev;
+                if(!old->hx||!ev->hx||old->w!=ev->w||old->h!=ev->h)
+                    ev->x=ev->y=ev->hx=ev->hy=0;
+                else {
+                    if(old->x<ev->x)ev->x=old->x;
+                    if(old->y<ev->y)ev->y=old->y;
+                    if(old->hx>ev->hx)ev->hx=old->hx;
+                    if(old->hy>ev->hy)ev->hy=old->hy;
+                }
+            }
         }
-        if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return;}
+        if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return true;}
     }
     if(ev->type==HB_RD_EV_RAIL&&ev->code==HB_RD_RAIL_WINDOW){
         rd_ev_node *latest=NULL;
@@ -140,19 +152,21 @@ static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
                ((pending->ev.code==HB_RD_RAIL_WINDOW_DELETED||pending->ev.code==HB_RD_RAIL_LOCAL_MOVE)&&pending->ev.id==ev->id))latest=NULL;
             else if(pending->ev.code==HB_RD_RAIL_WINDOW&&pending->ev.id==ev->id)latest=pending;
         }
-        if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return;}
+        if(latest){hb_rd_event_clear(&latest->ev);latest->ev=*ev;return true;}
     }
     if((ev->type==HB_RD_EV_FILE_CLIPBOARD&&ev->code==HB_RD_FILE_PROGRESS)||
        (ev->type==HB_RD_EV_FILE_RECEIVE&&ev->code==HB_RD_RECEIVE_PROGRESS)){
         for(rd_ev_node *pending=rd->ev_head;pending;pending=pending->next){
             if(pending->ev.type==ev->type&&pending->ev.code==ev->code&&pending->ev.id==ev->id){
-                pending->ev.done=ev->done;pending->ev.total=ev->total;hb_rd_event_clear(ev);return;
+                pending->ev.done=ev->done;pending->ev.total=ev->total;hb_rd_event_clear(ev);return true;
             }
         }
     }
     rd_ev_node *n = calloc(1, sizeof *n);
-    if (!n)
-        return;
+    if (!n) {
+        hb_rd_event_clear(ev);
+        return false;
+    }
     n->ev = *ev;
     if (ev->type == HB_RD_EV_FRAME) {
         if (rd->ev_frame) {
@@ -165,7 +179,7 @@ static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
             f->w = (x2 > nx2 ? x2 : nx2) - f->x;
             f->h = (y2 > ny2 ? y2 : ny2) - f->y;
             free(n);
-            return;
+            return true;
         }
         rd->ev_frame = n;
     }
@@ -174,14 +188,16 @@ static void ev_push_locked(hb_rd *rd, hb_rd_event *ev)
     else
         rd->ev_head = n;
     rd->ev_tail = n;
+    return true;
 }
 
-void hb__rd_push_owned(hb_rd *rd, hb_rd_event *ev)
+bool hb__rd_push_owned(hb_rd *rd, hb_rd_event *ev)
 {
     pthread_mutex_lock(&rd->ev_mu);
-    ev_push_locked(rd, ev);
+    bool accepted=ev_push_locked(rd, ev);
     pthread_mutex_unlock(&rd->ev_mu);
     ev_notify(rd);
+    return accepted;
 }
 
 void hb__rd_push(hb_rd *rd, const hb_rd_event *ev)

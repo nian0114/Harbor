@@ -17,19 +17,24 @@ final class RemoteAppCanvasView: RdCanvasView {
     private(set) var surface: MTLTexture?
     private var pending: (bytes:Data,width:Int,height:Int)?
 
-    func receiveSurface(_ bytes: UnsafeRawPointer, width: Int, height: Int) {
+    private(set) var lastUploadRegion: CGRect?
+    func receiveSurface(_ bytes: UnsafeRawPointer, width: Int, height: Int, damage: CGRect? = nil) {
         guard (1...8192).contains(width), (1...8192).contains(height), width*height <= 16777216 else { return }
         missedPresentations = 0
+        // A deferred snapshot may include changes absent from the new damage.
+        let region = pending == nil ? damage : nil
         pending = nil
-        if !upload(bytes,width:width,height:height) {
+        if !upload(bytes,width:width,height:height,damage:region) {
             pending = (Data(bytes:bytes,count:width*height*4),width,height)
         }
         needsDisplay = true
     }
-    private func upload(_ bytes: UnsafeRawPointer, width: Int, height: Int) -> Bool {
+    private func upload(_ bytes: UnsafeRawPointer, width: Int, height: Int, damage: CGRect? = nil) -> Bool {
         let reuse = surface?.width == width && surface?.height == height
+        let region = (reuse ? damage : nil) ?? CGRect(x:0,y:0,width:width,height:height)
         guard let texture = reuse ? surface : renderer.makeFramebufferTexture(width:width,height:height),
-              renderer.uploadFramebuffer(bytes,stride:width*4,to:texture,region:CGRect(x:0,y:0,width:width,height:height)) else { return false }
+              renderer.uploadFramebuffer(bytes,stride:width*4,to:texture,region:region) else { return false }
+        lastUploadRegion = region
         surface = texture
         if !reuse {
             regionSize = nil

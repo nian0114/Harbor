@@ -88,7 +88,7 @@ typedef struct {
     hb_rd_event_type type;
     int code;
     int x, y, w, h;
-    int hx, hy;        /* CURSOR hotspot */
+    int hx, hy;        /* CURSOR hotspot; WINDOW_FRAME damage [x,hx) × [y,hy), zero = full */
     uint8_t *px;       /* CURSOR / RAIL WINDOW_ICON / WINDOW_FRAME: owned top-first BGRA, w*h*4 */
     char *text, *text2; /* malloc'd，可 NULL */
     uint64_t id,done,total; /* FILE_CLIPBOARD: local operation identity and bytes provided */
