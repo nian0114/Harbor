@@ -220,13 +220,29 @@ static BOOL rail_window_icon(rdpContext *context,const WINDOW_ORDER_INFO *info,c
        !icon->bitsColor||icon->cbBitsColor>UINT16_MAX||icon->cbBitsMask>UINT16_MAX||
        (icon->cbBitsMask&&!icon->bitsMask)||(icon->cbColorTable&&!icon->colorTable)||
        icon->cbColorTable>1024||(icon->cbColorTable%4)||
-       (icon->bpp!=8&&icon->bpp!=16&&icon->bpp!=24&&icon->bpp!=32))goto out;
+       (icon->bpp!=1&&icon->bpp!=4&&icon->bpp!=8&&icon->bpp!=16&&icon->bpp!=24&&icon->bpp!=32))goto out;
     if(icon->cbBitsColor<(size_t)icon->width*icon->height*(icon->bpp/8))goto out;
     const size_t mask_stride=((icon->width+31)/32)*4;
     if(icon->bpp!=32&&icon->cbBitsMask&&icon->cbBitsMask<mask_stride*(icon->height-1)+(icon->width+7)/8)goto out;
     size_t size=(size_t)icon->width*icon->height*4;decoded.pixels=calloc(1,size);if(!decoded.pixels)goto out;
     decoded.width=icon->width;decoded.height=icon->height;
-    if(!freerdp_image_copy_from_icon_data(decoded.pixels,PIXEL_FORMAT_BGRA32,icon->width*4,0,0,
+    if(icon->bpp<8){
+        /* Packed DIB rows start with the high bit/nibble and run bottom-up. */
+        const size_t row=(icon->width*icon->bpp+7)/8;
+        const size_t stride=icon->cbBitsColor==row*icon->height?row:((row+3)/4)*4;
+        const unsigned mask=(1u<<icon->bpp)-1;
+        if(icon->cbBitsColor!=stride*icon->height||!icon->cbColorTable)goto out;
+        for(uint32_t y=0;y<icon->height;y++){
+            const BYTE *src=icon->bitsColor+stride*(icon->height-y-1);
+            for(uint32_t x=0;x<icon->width;x++){
+                unsigned bit=x*icon->bpp;
+                unsigned index=(src[bit/8]>>(8-icon->bpp-bit%8))&mask;
+                if(index>=icon->cbColorTable/4)goto out;
+                BYTE *dst=decoded.pixels+4*((size_t)y*icon->width+x);
+                memcpy(dst,icon->colorTable+4*index,3);dst[3]=255;
+            }
+        }
+    }else if(!freerdp_image_copy_from_icon_data(decoded.pixels,PIXEL_FORMAT_BGRA32,icon->width*4,0,0,
         (UINT16)icon->width,(UINT16)icon->height,icon->bitsColor,(UINT16)icon->cbBitsColor,
         icon->bitsMask,(UINT16)icon->cbBitsMask,icon->colorTable,(UINT16)icon->cbColorTable,icon->bpp))goto out;
     /* Palette formats can be treated as alpha-bearing by FreeRDP, skipping

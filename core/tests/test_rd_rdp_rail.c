@@ -611,6 +611,13 @@ static void rail_icon_decoding(void)
     CHECK(f.window.WindowIcon(&f.context,&info,&order));
     const BYTE expected[]={0,0,255,0,255,0,0,255,255,0,0,255,0,0,255,255};
     if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);}
+    BYTE mono[]={0xbf,0xff,0xff,0xff,0x7f,0xff,0xff,0xff},packed[]={0x10,0x01};
+    icon.bpp=1;icon.bitsColor=mono;icon.cbBitsColor=sizeof mono;
+    CHECK(f.window.WindowIcon(&f.context,&info,&order));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);}
+    icon.bpp=4;icon.bitsColor=packed;icon.cbBitsColor=sizeof packed;
+    CHECK(f.window.WindowIcon(&f.context,&info,&order));
+    if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);}
     BYTE rgb15[]={0x1f,0,0,0x7c,0,0x7c,0x1f,0};icon.bpp=16;icon.bitsColor=rgb15;icon.cbBitsColor=sizeof rgb15;icon.colorTable=NULL;icon.cbColorTable=0;
     CHECK(f.window.WindowIcon(&f.context,&info,&order));
     if(next_rail(&f,HB_RD_RAIL_WINDOW_ICON,&event)){CHECK(event.px&&memcmp(event.px,expected,sizeof expected)==0);hb_rd_event_clear(&event);}
@@ -629,6 +636,8 @@ static void rail_icon_decoding(void)
         {.width=2,.height=2,.bpp=8,.bitsColor=indices,.cbBitsColor=4,.cbColorTable=1024},
         {.width=2,.height=2,.bpp=8,.bitsColor=indices,.cbBitsColor=4,.colorTable=palette,.cbColorTable=3},
         {.width=2,.height=2,.bpp=4,.bitsColor=indices,.cbBitsColor=4},
+        {.width=2,.height=2,.bpp=1,.bitsColor=mono,.cbBitsColor=7,.colorTable=palette,.cbColorTable=8},
+        {.width=2,.height=2,.bpp=4,.bitsColor=packed,.cbBitsColor=2,.colorTable=palette,.cbColorTable=4},
         {.width=2,.height=2,.bpp=24,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24,.cacheId=3},
         {.width=2,.height=2,.bpp=24,.bitsColor=rgb24,.cbBitsColor=sizeof rgb24,.cacheEntry=12},
     };
