@@ -310,12 +310,15 @@ tab retains the guide action). It offers an explicit copy-only elevated
 PowerShell command and explains its machine-wide policy effect. There is no
 automatic registry write or SSH repair yet. `UNAVAILABLE` with missing channel,
 ARC readiness, window callbacks or monitored desktop schedules one full-desktop
-fallback after event draining. The same session, attempt and request must still
+fallback after event draining. A disconnect error after both NEGOTIATED and
+CONNECTED but before READY also selects desktop_not_ready. A prior error,
+unavailability report or execution result disables this inference.
+The same session, attempt and request must still
 be current; closing/editing/replacing the attempt cancels it. The fallback
 requests an independent desktop window and retains the reason in connection
 progress, session detail and the connected toolbar. It does not relaunch the
 RemoteApp. Launch denial, uncertain execution results, authentication/certificate
-errors, channel loss and malformed orders keep their own error workflow rather
+errors, post-readiness channel loss and malformed orders keep their own error workflow rather
 than masquerading as unsupported-host readiness. Other L3 compatibility paths
 remain pending. Complete native
 shape hit-through and further real-Windows owned/modal-window compatibility,
