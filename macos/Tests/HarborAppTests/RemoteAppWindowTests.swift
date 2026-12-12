@@ -200,6 +200,41 @@ final class RemoteAppWindowTests: XCTestCase {
         try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED);try window(windows,generation:2)
         XCTAssertNil(windows.entries[10]?.state.minmax)
     }
+    func testPointerRoutingFollowsShapeAndVisibilityAndPreservesDrag() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        let pixels = [UInt8](repeating:0,count:440*260*4)
+        XCTAssertTrue(pixels.withUnsafeBufferPointer { hb_test_rd_update(session.rd,$0.baseAddress,440,260,0,0,440,260) })
+        _ = try XCTUnwrap(windows.source.prepare())
+        try window(windows,changes:["rects_known":true,"rects":[[0,0,100,200]],"visibility":[[0,0,400,100]]])
+        let entry = try XCTUnwrap(windows.entries[10])
+        let inside = CGPoint(x:120,y:860), hole = CGPoint(x:160,y:860)
+        windows.routeMouse(screen:inside,buttons:0)
+        XCTAssertFalse(entry.window.ignoresMouseEvents)
+        windows.routeMouse(screen:hole,buttons:1)
+        XCTAssertFalse(entry.window.ignoresMouseEvents)
+        windows.routeMouse(screen:hole,buttons:0)
+        XCTAssertTrue(entry.window.ignoresMouseEvents)
+        windows.routeMouse(screen:CGPoint(x:120,y:820),buttons:0)
+        XCTAssertTrue(entry.window.ignoresMouseEvents)
+        let partial = entry.canvas.state
+        try window(windows)
+        let full = entry.canvas.state
+        entry.canvas.state = partial
+        entry.canvas.updateMouseRouting(screen:hole,buttons:0)
+        entry.canvas.state = full
+        entry.canvas.updateMouseRouting(screen:hole,buttons:1)
+        XCTAssertTrue(entry.window.ignoresMouseEvents)
+        XCTAssertTrue(entry.canvas.needsMouseTracking)
+        windows.routeMouse(screen:inside,buttons:0)
+        XCTAssertFalse(entry.window.ignoresMouseEvents)
+        XCTAssertFalse(entry.canvas.needsMouseTracking)
+        try window(windows,changes:["visibility":[]])
+        XCTAssertTrue(entry.window.ignoresMouseEvents)
+        XCTAssertFalse(entry.canvas.needsMouseTracking)
+        try window(windows)
+        XCTAssertFalse(entry.window.ignoresMouseEvents)
+        XCTAssertFalse(entry.canvas.needsMouseTracking)
+    }
     func testDragReleaseInsideHoleUsesLastValidRemotePoint() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows,changes:["rects_known":true,"rects":[[0,0,100,200]]])

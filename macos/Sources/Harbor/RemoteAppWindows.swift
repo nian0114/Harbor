@@ -58,6 +58,25 @@ final class RemoteAppWindows {
     private let origin: CGPoint
     private let pixelsPerPoint: CGFloat
     private let present: Bool
+    private var shapeTimer: Timer?
+    private func startShapeTracking() {
+        guard present, shapeTimer == nil, !invalidated else { return }
+        let timer = Timer(timeInterval:1.0/120,repeats:true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            self.routeMouse(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
+        }
+        shapeTimer = timer
+        RunLoop.main.add(timer,forMode:.common)
+    }
+    func routeMouse(screen: CGPoint, buttons: Int) {
+        var tracking = false
+        for id in relations.visible {
+            guard let canvas = entries[id]?.canvas, canvas.needsMouseTracking else { continue }
+            canvas.updateMouseRouting(screen:screen,buttons:buttons)
+            tracking = tracking || canvas.needsMouseTracking
+        }
+        if !tracking { shapeTimer?.invalidate(); shapeTimer = nil }
+    }
     private var applyingPeer = false
     private(set) var localMove: RemoteAppMoveTracker?
     private(set) var invalidated = false
@@ -144,6 +163,8 @@ final class RemoteAppWindows {
         } else {
             guard let canvas = RemoteAppCanvasView(source:source,state:state) else { return }
             let window = RemoteAppWindow(frame:nativeFrame(state.frame))
+            window.ignoresMouseEvents = true
+            canvas.onShapeChange = { [weak self] in self?.startShapeTracking() }
             canvas.passthrough = passthrough
             canvas.autoresizingMask = [.width,.height]; window.contentView = canvas
             entries[state.id] = Entry(generation:generation,state:state,window:window,canvas:canvas)
@@ -216,6 +237,7 @@ final class RemoteAppWindows {
         reconcileFamilies()
         if let tracker = localMove, tracker.id == state.id { tracker.updateLimits(state.minmax) }
         if state.isShown, localMove?.id != state.id { setRemoteFrame(state.frame,for:state.id) }
+        entry.canvas.updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
         onChange?()
     }
     func windowMenuEntries() -> [VMenuEntry] {
@@ -247,7 +269,11 @@ final class RemoteAppWindows {
         for id in relations.ownerFirst {
             guard let entry = entries[id] else { continue }
             if relations.visible.contains(id) {
-                if present, !entry.window.isVisible { entry.window.orderFront(nil) }
+                if present, !entry.window.isVisible {
+                    entry.canvas.updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
+                    if entry.canvas.needsMouseTracking { startShapeTracking() }
+                    entry.window.orderFront(nil)
+                }
             } else { entry.window.orderOut(nil) }
             if entry.window.isKeyWindow, !relations.focusable.contains(id) { entry.window.resignKey() }
         }
@@ -328,6 +354,7 @@ final class RemoteAppWindows {
         entry.window.parent?.removeChildWindow(entry.window)
         for child in entry.window.childWindows ?? [] where entries.values.contains(where:{ $0.window === child }) { entry.window.removeChildWindow(child) }
         entries.removeValue(forKey:id)
+        entry.canvas.onShapeChange = nil
         entry.window.onActivate = nil; entry.window.onGeometry = nil; entry.window.onCloseRequest = nil
         entry.window.onSystemRequest = nil
         entry.canvas.onInput = nil; entry.canvas.onMove = nil; entry.canvas.onFilesHover = nil; entry.canvas.onFilesDrop = nil
@@ -336,6 +363,7 @@ final class RemoteAppWindows {
         if refresh { reconcileFamilies() }
     }
     private func clear() {
+        shapeTimer?.invalidate(); shapeTimer = nil
         for id in Array(entries.keys) { remove(id,refresh:false) }
         active = 0; order = []; pendingFocus = nil; relations = .init(); onChange?()
     }
