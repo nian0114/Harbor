@@ -305,6 +305,7 @@ final class RemoteAppLiveTests: XCTestCase {
             print("RAIL canvas mouse clear result=0")
             if benchmark {
                 let baseline = calculator.canvas.presentationDiagnostics
+                calculator.canvas.beginPacingSample(targetFPS:screen.maximumFramesPerSecond)
                 let start = CACurrentMediaTime()
                 let received = inputFrames, presented = calculator.canvas.presentedFrames
                 let initialUpdates = surfaceUpdates
@@ -336,6 +337,9 @@ final class RemoteAppLiveTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(updates,UInt64(frames))
                 print("RAIL GFX updates=\(updates) updateHz=\(Double(updates)/elapsed) mergedInCore=\(Int(updates)-frames)")
                 let diagnostics = calculator.canvas.presentationDiagnostics
+                let pacing = try XCTUnwrap(calculator.canvas.endPacingSample())
+                XCTAssertFalse(pacing.sourceVerified)
+                print(try pacing.json())
                 func delta(_ name: String) -> Int {
                     (diagnostics[name] as? Int ?? 0) - (baseline[name] as? Int ?? 0)
                 }

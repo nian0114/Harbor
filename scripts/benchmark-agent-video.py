@@ -1,5 +1,6 @@
 """Exercise the Go video encoder and Harbor's Metal viewer over local TCP."""
 import argparse
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -24,7 +25,8 @@ def main():
         with sender, receiver:
             sender.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             viewer = subprocess.Popen([args.app/"Contents/MacOS/Harbor", "agent-video",
-                                       "--verify-pattern"], stdin=receiver)
+                                       "--verify-pattern"], stdin=receiver,
+                                      env={**os.environ, "HARBOR_VIDEO_TARGET_FPS": str(args.fps)})
             receiver.close()
             try:
                 subprocess.run([agent, "-source", "pattern", "-fps", str(args.fps),
