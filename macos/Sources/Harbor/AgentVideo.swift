@@ -41,6 +41,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var ended = false
     private var dirty = CGRect.null
     private var retryScheduled = false
+    private var presentationRetries = 0
     private var status: Int32 = 1
 
     static func run() -> Int32 {
@@ -146,6 +147,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         }
         self.pixels = pixels
         received = serial
+        presentationRetries = 0
         times = timing
         dirty = dirty.union(damage)
         draw()
@@ -170,7 +172,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private func draw() {
         guard !dirty.isNull else { return }
         let size = window.contentView!.bounds.size
-        if pixels.withUnsafeBytes({ renderer.uploadFramebuffer($0.baseAddress!,stride:texture.width*4,to:texture,region:dirty) }),
+        if pixels.isEmpty || pixels.withUnsafeBytes({ renderer.uploadFramebuffer($0.baseAddress!,stride:texture.width*4,to:texture,region:dirty) }),
            renderer.draw([.image(texture,CGRect(origin:.zero,size:size))],background:Theme.RGBA(0),
                          size:size,scale:window.backingScaleFactor,layer:layer,serial:received) {
             submitted += 1
@@ -191,6 +193,14 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         completed += 1
         defer { finishIfReady() }
         let timing = inFlight.removeValue(forKey:serial) ?? .init()
+        // A drawable can be skipped during window creation. A static source
+        // will never send another update to replace it.
+        if time <= 0, received == serial, presentationRetries < 3 {
+            presentationRetries += 1
+            dirty = CGRect(x:0,y:0,width:texture.width,height:texture.height)
+            draw()
+            return
+        }
         if pacing.record(serial:serial,at:time,times:timing) {
             validScreen = validScreen && (window.screen?.deviceDescription[screenKey] as? NSNumber)?.uint32Value == screenID &&
                 window.screen?.frame.contains(window.frame) == true && window.occlusionState.contains(.visible)
