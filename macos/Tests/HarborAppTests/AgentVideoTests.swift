@@ -1,9 +1,28 @@
 import XCTest
 import AppKit
 import CHarbor
+import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testUploadSlotsRemainExclusiveUntilCompletion() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
+        let pool = FrameUploadPool()
+        let a = try XCTUnwrap(pool.acquire(2048,device:device))
+        let b = try XCTUnwrap(pool.acquire(512,device:device))
+        XCTAssertFalse(a.buffer === b.buffer)
+        XCTAssertNil(pool.acquire(256,device:device))
+        pool.release(b.slot)
+        let small = try XCTUnwrap(pool.acquire(128,device:device))
+        XCTAssertTrue(small.buffer === b.buffer)
+        pool.release(small.slot)
+        let large = try XCTUnwrap(pool.acquire(1920*1080*4,device:device))
+        XCTAssertEqual(large.slot,b.slot)
+        XCTAssertFalse(large.buffer === a.buffer)
+        XCTAssertGreaterThanOrEqual(large.buffer.length,1920*1080*4)
+        pool.release(large.slot)
+        pool.release(a.slot)
+    }
     private func rawStream(_ changes: [Int:UInt8] = [:], truncate: Int = 0) throws -> AgentRawDecoder {
         var data = Data("HAV2".utf8)
         data.append(contentsOf:[16,0,0,1,128,7,56,4,120,0,0,0])

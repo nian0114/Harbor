@@ -15,6 +15,33 @@ enum TerminalPaint {
 
 /// CoreText shapes glyphs; each native glyph is rasterized once into a bounded
 /// atlas. Metal places cached glyphs and primitives directly in the VT grid.
+final class FrameUploadPool {
+    private let lock = NSLock()
+    private var buffers = [MTLBuffer?](repeating:nil,count:2)
+    private var available = [1,0]
+
+    func acquire(_ bytes: Int, device: MTLDevice) -> (slot: Int, buffer: MTLBuffer)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard bytes > 0, let slot = available.popLast() else { return nil }
+        if let buffer = buffers[slot], buffer.length >= bytes { return (slot,buffer) }
+        guard let buffer = device.makeBuffer(length:bytes,options:.storageModeShared) else {
+            available.append(slot)
+            return nil
+        }
+        // Avoid retaining a full 4K desktop allocation for every idle window.
+        if bytes <= 1920*1080*4 { buffers[slot] = buffer }
+        return (slot,buffer)
+    }
+
+    func release(_ slot: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        assert(!available.contains(slot))
+        available.append(slot)
+    }
+}
+
 final class TerminalMetalRenderer {
     struct Vertex {
         var position: SIMD2<Float>, uv: SIMD2<Float>, local: SIMD2<Float>
@@ -168,7 +195,7 @@ final class TerminalMetalRenderer {
     }
     private let resources: Resources
     private let inFlight = DispatchSemaphore(value: 2)
-    private let uploadsInFlight = DispatchSemaphore(value: 2)
+    private let uploads = FrameUploadPool()
     private var frameTextures: [MTLTexture] = []
     private var frameSlot = 0
     let statistics = TerminalFrameStatistics()
@@ -205,12 +232,11 @@ final class TerminalMetalRenderer {
         let r = region.intersection(CGRect(x:0,y:0,width:texture.width,height:texture.height)).integral
         guard !r.isEmpty, !r.isNull else { return true }
         let x = Int(r.minX), y = Int(r.minY), width = Int(r.width), height = Int(r.height)
-        guard uploadsInFlight.wait(timeout:.now()) == .success else { return false }
-        var queued = false
-        defer { if !queued { uploadsInFlight.signal() } }
         guard stride >= texture.width*4,
-              let staging = resources.device.makeBuffer(length:width*height*4,options:.storageModeShared),
-              let command = resources.queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { return false }
+              let (slot,staging) = uploads.acquire(width*height*4,device:resources.device) else { return false }
+        var queued = false
+        defer { if !queued { uploads.release(slot) } }
+        guard let command = resources.queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { return false }
         for row in 0..<height {
             memcpy(staging.contents()+row*width*4,bytes+(y+row)*stride+x*4,width*4)
         }
@@ -218,8 +244,7 @@ final class TerminalMetalRenderer {
                   sourceSize:MTLSize(width:width,height:height,depth:1),to:texture,destinationSlice:0,destinationLevel:0,
                   destinationOrigin:MTLOrigin(x:x,y:y,z:0))
         blit.endEncoding()
-        let semaphore = uploadsInFlight
-        command.addCompletedHandler { _ in semaphore.signal() }
+        command.addCompletedHandler { [uploads] _ in uploads.release(slot) }
         queued = true; command.commit()
         return true
     }
