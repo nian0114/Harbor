@@ -50,6 +50,14 @@ Each rectangle has uint16 x, y, width and height followed immediately by tightly
 
 The Go sender accepts `-version 2 -height 1080` or `-version 2 -height 720`. With `-source pattern`, optional `-resize-at N` changes between the two sizes on frame N (one-based). The marker's origin is (64,64). The viewer also accepts caller-supplied raw frames without marker verification. Compressed streams and control feedback are pending.
 
+## HAV2 H.264 fixture
+
+The standalone VideoToolbox encoder uses codec 1 and format 2 in both headers. Rectangle count is zero. Each payload is one Annex B access unit (at most 16 MiB) with four-byte start codes. Each key has SPS and PPS followed by an IDR picture. Video is progressive High Profile 8-bit limited-range BT.709 4:2:0 with no B slices. At 30, 60 and 120 Hz the levels are 4.1, 4.2 and 5.1 respectively.
+
+Run `python3 scripts/test-agent-encoder.py --fps 120 --seconds 60` on macOS. Use `--output PATH` to keep a new stream outside the repository. The fixture requires hardware compression. Its CLI takes output path (or `-` for stdout), FPS, seconds, average Mbps and one-based forced IDR index (zero disables the extra request). The validator checks the bitstream independently, including SPS cropping, VUI, slice types and the forced IDR.
+
+On 2026-12-13, arm64 macOS produced 7200 frames in 60.005 seconds at 1080p120, including IDRs at 1 and 61 and every 1200 frames thereafter. The simple marker and moving block used 0.129 Mbps of compressed payload at a configured 40 Mbps target. Two-second runs at 30 and 60 Hz passed the same checks. This measures the encoder alone.
+
 ## Frame marker v1
 
 For the Windows probe and HAV2 tests, reserve a 128 × 32 pixel area at the top left. HAV1 keeps its original moving 16-bit marker. Each v1 cell is 8 × 8 pixels in opaque BGRA with equal RGB values of 16 or 235. Scan 16 cells per row, top left first, least significant bit first in each byte.
