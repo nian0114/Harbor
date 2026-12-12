@@ -10,6 +10,7 @@
 #include <wtsapi32.h>
 #include <cstdio>
 #include <string>
+#include "../../../core/include/harbor/frame_marker.h"
 
 using Microsoft::WRL::ComPtr;
 using ABI::Windows::Graphics::Capture::IGraphicsCaptureItem;
@@ -78,6 +79,15 @@ static int probe() {
 }
 
 int main() {
+    uint8_t marker[HB_MARKER_HEIGHT][HB_MARKER_WIDTH*4]{};
+    uint32_t value = 0;
+    if (hb_marker_crc(0x12345678) != 8 ||
+        !hb_marker_write(&marker[0][0], sizeof(marker), sizeof(marker[0]), 0x12345678) ||
+        !hb_marker_read(&marker[0][0], sizeof(marker), sizeof(marker[0]), &value) ||
+        value != 0x12345678) {
+        std::puts("{\"markerSelfTest\":false}");
+        return 1;
+    }
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(hr)) {
         std::printf("{\"roHRESULT\":%ld}\n",hr);
