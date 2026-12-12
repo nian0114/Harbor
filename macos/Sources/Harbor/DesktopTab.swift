@@ -743,8 +743,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         deferSessionStart(message:authentication ? L("已恢复 · 待认证") : L("已恢复 · 待连接"))
     }
 
-    init(hostId: String, title: String) {
+    init(hostId: String, title: String, launch: RemoteAppLaunchRequest? = nil) {
         self.hostId = hostId
+        remoteAppRequest = launch
         if let o = Vault.shared.get(hostId) {
             proto = hb_obj_get_str(o, "proto").str
             hb_obj_free(o)
