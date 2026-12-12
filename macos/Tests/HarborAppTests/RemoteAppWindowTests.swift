@@ -200,6 +200,34 @@ final class RemoteAppWindowTests: XCTestCase {
         try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED);try window(windows,generation:2)
         XCTAssertNil(windows.entries[10]?.state.minmax)
     }
+    func testDockRestoresLiveRemoteWindowAndRejectsStaleTargets() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows,changes:["show":2])
+        var pixels = [UInt8](repeating:255,count:16)
+        icon(windows,bytes:&pixels)
+        try window(windows,id:11,generation:2,changes:["extended_style":0x08000000])
+        try window(windows,id:12,generation:3,changes:["extended_style":0x80])
+        var controls: [RemoteAppWindows.Control] = []
+        windows.onControl = { _,_,control in controls.append(control); return true }
+        let dock = DockMenuController(windows:{ windows.dockEntries(host:"Office") },newWindow:{},
+                                      activate:{ _ in XCTFail("Must use RAIL restore") })
+        let menu = dock.makeMenu()
+        XCTAssertEqual(windows.dockEntries(host:"Office").count,1)
+        let item = try XCTUnwrap(menu.item(at:0))
+        XCTAssertEqual(item.title,"Editor · Office")
+        XCTAssertEqual(item.state,.mixed)
+        XCTAssertEqual(item.image?.size,NSSize(width:16,height:16))
+        menu.performActionForItem(at:0)
+        XCTAssertEqual(controls,[.restore])
+        windows.viewOnly = true
+        XCTAssertFalse(dock.validateMenuItem(item))
+        windows.viewOnly = false
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        try window(windows,generation:4,changes:["show":2])
+        XCTAssertFalse(dock.validateMenuItem(item))
+        menu.performActionForItem(at:0)
+        XCTAssertEqual(controls,[.restore])
+    }
     func testPointerRoutingFollowsShapeAndVisibilityAndPreservesDrag() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         let pixels = [UInt8](repeating:0,count:440*260*4)

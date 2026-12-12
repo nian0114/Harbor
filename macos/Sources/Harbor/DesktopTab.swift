@@ -618,6 +618,10 @@ final class DesktopTab: TermTab, ConnDelegate {
     private var rd: RdSession?
     private(set) var remoteAppRequest: RemoteAppLaunchRequest?
     private(set) var remoteAppWindows: RemoteAppWindows?
+    var remoteDockEntries: [DockMenuController.Entry] {
+        guard !dead, connected, remoteAppActive, let windows = remoteAppWindows else { return [] }
+        return windows.dockEntries(host:title)
+    }
     private(set) var remoteAppStatus = ""
     var supportsRemoteApp: Bool { proto == "rdp" }
     var remoteAppActive: Bool { remoteAppRequest != nil }

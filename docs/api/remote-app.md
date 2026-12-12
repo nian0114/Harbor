@@ -260,6 +260,14 @@ window, and actual cross-application clicks still need desktop verification.
 
 ## macOS native presentation
 
+Harbor's Dock menu lists live RemoteApp windows with the tab name and
+available window icon. It excludes tool windows and nonactivating popups.
+Selection rechecks the native window and its current session before using
+the same focus and modal-owner rules as the in-app list. Minimized entries
+request a remote restore and wait for the peer update before focusing.
+Read-only sessions omit those restore actions. Independent application
+bundles and cold launch from the Dock remain pending.
+
 RDP tabs expose seamless mode in their view and context menus; VNC omits it.
 The launch form requires a program/published alias and accepts separate optional
 arguments and working directory. Validation preserves an invalid draft. An
