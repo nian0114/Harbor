@@ -12,6 +12,9 @@ def main():
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--fps", type=int, default=120)
     parser.add_argument("--seconds", type=int, default=9)
+    parser.add_argument("--version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--height", type=int, choices=(720, 1080))
+    parser.add_argument("--resize-at", type=int, default=0)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as directory:
@@ -30,7 +33,9 @@ def main():
             receiver.close()
             try:
                 subprocess.run([agent, "-source", "pattern", "-fps", str(args.fps),
-                                "-seconds", str(args.seconds)], stdout=sender, check=True,
+                                "-seconds", str(args.seconds), "-version", str(args.version),
+                                "-height", str(args.height or 0), "-resize-at", str(args.resize_at)],
+                               stdout=sender, check=True,
                                timeout=args.seconds+15)
                 sender.close()
                 if viewer.wait(timeout=6):
