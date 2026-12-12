@@ -39,7 +39,9 @@ final class SSHFileDropTests:AppControllerTestCase {
         settle { !self.ssh.conn.verifiedEndpointIdentity.isEmpty && self.ssh.onboarding == nil }
         // This is a real shell CWD plus its OSC7 report, not a mocked UI target.
         let cwd = try XCTUnwrap(TerminalFileDrop.text(paths:[destination.path]))
-        let script = "cd "+cwd+"; printf '\\033]7;file://localhost"+destination.path+"\\007'\n"
+        // Keep the editable line away from the wrap boundary even with a long
+        // fixture directory and a host prompt that normally displays the cwd.
+        let script = "cd "+cwd+"; PS1='$ '; RPS1=''; printf '\\033]7;file://localhost"+destination.path+"\\007'\n"
         hb_session_write(ssh.session?.sess,script,script.utf8.count)
         settle { self.ssh.session?.currentDirectory == self.destination.path }
     }
@@ -132,14 +134,16 @@ final class SSHFileDropTests:AppControllerTestCase {
     func testAutomaticUploadKeepsAnInputLineTheUserEditedDuringTransfer() throws {
         Vault.shared.setSetting("ssh_drop_mode","upload"); Vault.shared.setSetting("ssh_drop_insert_paths","1")
         let file = root.appendingPathComponent("do-not-insert.txt"); try Data("auto".utf8).write(to:file)
+        XCTAssertTrue(ssh.fileDrop.drop([file],point:NSPoint(x:10,y:100),option:false))
+        let job = try XCTUnwrap(ssh.fileDrop.job)
+        XCTAssertFalse(job.finished)
         let typed = "echo keep-this-input"
         hb_session_write(ssh.session?.sess,typed,typed.utf8.count)
         settle {
             guard let prefix = hb_session_input_prefix(self.ssh.session?.sess) else { return false }; defer { free(prefix) }
             return String(cString:prefix) == typed
         }
-        XCTAssertTrue(ssh.fileDrop.drop([file],point:NSPoint(x:10,y:100),option:false))
-        let job = try XCTUnwrap(ssh.fileDrop.job); settle { job.finished }
+        settle { job.finished }
         XCTAssertEqual(job.state,.done)
         let prefix = try XCTUnwrap(hb_session_input_prefix(ssh.session?.sess)); defer { free(prefix) }
         XCTAssertEqual(String(cString:prefix),typed)
