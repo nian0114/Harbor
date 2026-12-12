@@ -5,6 +5,28 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLauncherTests: XCTestCase {
+    func testOneShotHelperInbox() {
+        let text = "HarborRemoteApps/1 WyJDYWxjIiwiRWRpdG9yIl0="
+        var inbox = RemoteAppCatalogInbox()
+        inbox.receive(text)
+        XCTAssertTrue(inbox.aliases.isEmpty)
+        inbox.waiting = true
+        inbox.waiting = false
+        inbox.receive(text)
+        XCTAssertTrue(inbox.aliases.isEmpty)
+        inbox.waiting = true
+        inbox.receive(text)
+        XCTAssertFalse(inbox.waiting)
+        inbox.receive("invalid")
+        XCTAssertEqual(inbox.aliases,["Calc","Editor"])
+        inbox = .init()
+        XCTAssertTrue(inbox.aliases.isEmpty)
+        inbox.waiting = true
+        inbox.receive("invalid")
+        XCTAssertFalse(inbox.waiting)
+        XCTAssertTrue(inbox.aliases.isEmpty)
+    }
+
     func testHelperCatalogOnlyPrefillsPublishedAlias() throws {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }

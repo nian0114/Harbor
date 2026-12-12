@@ -1,5 +1,16 @@
 import Foundation
 
+struct RemoteAppCatalogInbox {
+    var waiting = false
+    private(set) var aliases = [String]()
+
+    mutating func receive(_ text: String) {
+        guard waiting else { return }
+        waiting = false
+        aliases = RemoteAppCatalog.decode(text) ?? []
+    }
+}
+
 enum RemoteAppCatalog {
     static func decode(_ text: String) -> [String]? {
         let prefix = "HarborRemoteApps/1 "

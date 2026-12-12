@@ -11,6 +11,13 @@ final class RdSession {
     private var source: DispatchSourceRead?
     var onEvent: ((hb_rd_event) -> Void)?
     var exited = false
+    private(set) var catalog = RemoteAppCatalogInbox()
+
+    func allowCatalog(_ allow: Bool) {
+        guard let rd, !exited else { return }
+        catalog.waiting = allow
+        hb_rd_allow_helper_catalog(rd,allow)
+    }
     private var pointerPosition = (x: Int32(0), y: Int32(0))
     private var pointerButtons: UInt32 = 0
 
@@ -30,7 +37,13 @@ final class RdSession {
         guard rd != nil else { return }
         var ev = hb_rd_event()
         while rd != nil && hb_rd_next_event(rd, &ev) {
-            if ev.type == HB_RD_EV_EXIT { exited = true }
+            if ev.type == HB_RD_EV_EXIT {
+                exited = true
+                catalog = .init()
+            }
+            if ev.type == HB_RD_EV_HELPER_CATALOG {
+                catalog.receive(ev.text.str)
+            }
             onEvent?(ev)
             hb_rd_event_clear(&ev)
         }
@@ -101,7 +114,10 @@ final class RdSession {
         hb_rd_set_quality(rd, hb_rd_quality(UInt32(q)))
     }
     func setClipboard(_ policy: RemoteDesktopSettings.Clipboard) { if rd != nil { hb_rd_set_clipboard_policy(rd,policy.core) } }
-    func setViewOnly(_ enabled: Bool) { if rd != nil { hb_rd_set_view_only(rd,enabled) } }
+    func setViewOnly(_ enabled: Bool) {
+        if enabled { catalog = .init() }
+        if rd != nil { hb_rd_set_view_only(rd,enabled) }
+    }
     func setAudio(_ enabled:Bool) { if rd != nil { hb_rd_set_audio(rd,enabled) } }
     func close() { if rd != nil { hb_rd_close(rd) } }
     var canLaunchRemoteApp: Bool { rd.map { hb_rd_rail_can_launch($0) } ?? false }
