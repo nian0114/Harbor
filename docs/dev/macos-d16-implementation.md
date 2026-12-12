@@ -544,3 +544,13 @@ rd-file-receive 372条、rd-rdp-receive 427条检查与发送/剪贴板、真实
 首次连接和同连接追加启动共用收藏菜单。用户主动收藏时按主机 ID 的 SHA-256 分文件写入本机数据目录下的 `remote-app-favorites/`，每台主机最多 64 条。JSON 仅保存程序字段，参数和工作目录不会写入。取消启动不撤销已完成的收藏操作。选择收藏后清空旧参数和目录，仍需用户确认启动。读取失败时保留原文件。
 
 AppKit 菜单回归覆盖主机隔离、选择、取消收藏、显式提交和损坏文件保护。远端应用枚举、Dock 代理与 Windows 实机启动仍待完成。
+
+### FR-07 实机窗口呈现
+
+在可显示窗口的 Mac 桌面使用已发布 Harbor.Paint、Harbor.Calculator、Harbor.Notepad 的中英文 Windows 测试账号。设置 `HARBOR_RDP_TEST_HOST`、`HARBOR_RDP_TEST_USER`、`HARBOR_RDP_TEST_PIN`（已确认的 SHA256 证书指纹），密码在终端交互输入。构建调试版后运行
+
+```sh
+HARBOR_RAIL_LIVE=1 HARBOR_RAIL_HOLD_SECONDS=60 python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter RemoteAppLiveTests
+```
+
+默认跳过。测试发起真实连接，可能断开同账号桌面。按标题匹配可见窗口、检查独立纹理和 Metal 呈现，最小化并还原一个匹配的画图窗口。断开连接时不关闭远端应用，建议使用独立测试账号。观察时长可设 0 至 3600 秒，每秒检查三个应用是否仍有已呈现的可见窗口。实测 60 秒通过；屏幕标称 120Hz，未测动态帧率。
