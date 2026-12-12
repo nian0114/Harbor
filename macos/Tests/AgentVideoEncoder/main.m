@@ -16,6 +16,7 @@ typedef struct {
     int width, height, first;
     BOOL adaptive, resized;
     BOOL stationary;
+    BOOL scroll, motion;
     int limit, tier, bitrate, reports, reductions;
     uint64_t duration;
 } Sink;
@@ -107,7 +108,25 @@ static void outputFrame(void *opaque,void *ref,OSStatus status,VTEncodeInfoFlags
     }
 }
 
-static BOOL paint(CVPixelBufferRef pixel,uint32_t id) {
+static void textRows(uint8_t *y,size_t stride,uint32_t id) {
+    static uint8_t rows[1024][640];
+    static const uint16_t glyphs[]={
+        075557,026227,071747,071717,055711,074717,074757,071111,
+        075757,075717,025755,065656,074447,065556,074647,074644};
+    if (!rows[0][0]) {
+        for (int r=0;r<1024;r++) {
+            for (int x=0;x<640;x++) {
+                int line=r/16,col=x/10;
+                int digit=((line*17+col*23)^(line*col))&15;
+                BOOL ink=x%10<6 && r%16<10 && ((glyphs[digit]>>(14-(r%16)/2*3-(x%10)/2))&1);
+                rows[r][x]=ink?(col<8?144:220):46;
+            }
+        }
+    }
+    for (int r=0;r<320;r++) memcpy(y+(128+r)*stride+64,rows[(r+(id-1)*3)%1024],640);
+}
+
+static BOOL paint(CVPixelBufferRef pixel,uint32_t id,const Sink *sink) {
     if (!CVPixelBufferGetIOSurface(pixel) || CVPixelBufferGetPlaneCount(pixel)!=2 ||
         CVPixelBufferLockBaseAddress(pixel,0)) return NO;
     const size_t ys=CVPixelBufferGetBytesPerRowOfPlane(pixel,0);
@@ -117,10 +136,24 @@ static BOOL paint(CVPixelBufferRef pixel,uint32_t id) {
     size_t height=CVPixelBufferGetHeight(pixel);
     memset(y,32,height*ys);
     memset(cbcr,128,height/2*cs);
+    if (sink->motion) {
+        uint8_t tile[4096];
+        for (unsigned x=0;x<4096;x++) tile[x]=16+((x*0x153749u)>>16)%220;
+        for (size_t r=0;r<height;r++) {
+            size_t offset=(r*11+(id-1)*(r/32+3))%2048;
+            memcpy(y+r*ys,tile+offset,CVPixelBufferGetWidth(pixel));
+        }
+    } else if (sink->scroll || sink->stationary) {
+        textRows(y,ys,id);
+    }
     uint8_t marker[HB_MARKER_HEIGHT][HB_MARKER_WIDTH*4];
     hb_marker_write(&marker[0][0],sizeof marker,sizeof marker[0],id);
     for (int row=0;row<HB_MARKER_HEIGHT;row++)
         for (int x=0;x<HB_MARKER_WIDTH;x++) y[(64+row)*ys+64+x]=marker[row][x*4];
+    if (sink->scroll || sink->motion || sink->stationary) {
+        CVPixelBufferUnlockBaseAddress(pixel,0);
+        return YES;
+    }
     int left=(id*8)%(CVPixelBufferGetWidth(pixel)-128);
     for (int row=480;row<608;row++) memset(y+row*ys+left,150,128);
     for (int row=240;row<304;row++)
@@ -213,7 +246,7 @@ static int segment(Sink *sink,int fps,int first,int end,int mbps,BOOL small) {
             CVPixelBufferPoolRef pool=VTCompressionSessionGetPixelBufferPool(vt);
             if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL,pool,&pixel)) {err=-2;break;}
             Source *src=malloc(sizeof *src);
-            if (!src || !paint(pixel,refresh?1:i+1)) {free(src);CVPixelBufferRelease(pixel);err=-3;break;}
+            if (!src || !paint(pixel,refresh?1:i+1,sink)) {free(src);CVPixelBufferRelease(pixel);err=-3;break;}
             BOOL requested=NO;
             if (sink->feedback) {
                 uint8_t commands[64];
@@ -291,6 +324,8 @@ int main(int argc,char **argv) {
         Sink sink={.output=out,.force=force};
         NSDictionary *env=NSProcessInfo.processInfo.environment;
         sink.stationary=[env[@"HARBOR_VIDEO_SCENE"] isEqual:@"static"];
+        sink.scroll=[env[@"HARBOR_VIDEO_SCENE"] isEqual:@"scroll"];
+        sink.motion=[env[@"HARBOR_VIDEO_SCENE"] isEqual:@"motion"];
         if ([env[@"HARBOR_VIDEO_FEEDBACK"] isEqual:@"1"]) {
             sink.feedback=YES;
             sink.adaptive=[env[@"HARBOR_VIDEO_ADAPT"] isEqual:@"1"];

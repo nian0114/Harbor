@@ -85,6 +85,14 @@ Reference bitmap for `0x12345678` (bytes `96 78 56 34 12 08 5c 3a`, one characte
 
 ## Local benchmark
 
+For the macOS hardware H.264 loopback path run:
+
+```sh
+python3 scripts/test-agent-recovery.py --app .cache/prd-macos-audit/Harbor.app --scene all --rounds 3 --seconds 60 --json .cache/m2-scenes.json
+```
+
+The sender uses a moving block, scrolling hexadecimal text, a full-screen moving luma pattern and idle text. The viewer verifies markers. The JSON contains per-round unmet criteria and approximately one-second process RSS (KiB) and CPU (%) samples. These exclude external media services. Use `--scene drag --seconds 3600` for a separate sustained run. Inspect the time series for growth even when the per-round checks pass.
+
 Build Harbor and run the benchmark on a Mac with Go 1.22 or later.
 
 ```sh
