@@ -42,3 +42,49 @@ func TestHAV2Resize(t *testing.T) {
 		}
 	}
 }
+
+func TestDistantDamageAndFragmentation(t *testing.T) {
+	const w, h = 1920, 1080
+	var e encoder
+	stream := hav2{origin: time.Now()}
+	var wire bytes.Buffer
+	frame, decoded := make([]byte, w*h*4), make([]byte, w*h*4)
+	for i, want := range []int{1, 2, 1, 2} {
+		switch i {
+		case 1, 3:
+			for y := 0; y < 4; y++ {
+				frame[y*w*4]++
+				frame[(y+1)*w*4-1]++
+			}
+		case 2:
+			for n := 0; n < 65; n++ {
+				frame[(n+10)*2*w*4]++
+			}
+		}
+		wire.Reset()
+		if err := e.sendRaw(&wire, frame, w, h, &stream); err != nil {
+			t.Fatal(err)
+		}
+		p := wire.Bytes()
+		field := func(k int) int { return int(binary.LittleEndian.Uint16(p[k:])) }
+		if field(14) != want {
+			t.Fatalf("frame %d: %d regions", i, field(14))
+		}
+		if want == 2 && len(p) != 48+2*(8+16*4*4) {
+			t.Fatal("unnecessary payload")
+		}
+		pos := 48
+		for j := 0; j < want; j++ {
+			x, y, rw, rh := field(pos), field(pos+2), field(pos+4), field(pos+6)
+			pos += 8
+			for row := y; row < y+rh; row++ {
+				start := (row*w + x) * 4
+				copy(decoded[start:start+rw*4], p[pos:pos+rw*4])
+				pos += rw * 4
+			}
+		}
+		if pos != len(p) || !bytes.Equal(frame, decoded) {
+			t.Fatalf("frame %d mismatch", i)
+		}
+	}
+}
