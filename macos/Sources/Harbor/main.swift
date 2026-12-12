@@ -2,6 +2,10 @@ import AppKit
 import CHarbor
 import HarborKit
 
+if CommandLine.arguments.dropFirst().first == "agent-video" {
+    exit(AgentVideo.run())
+}
+
 if CommandLine.arguments.dropFirst().first == "board" {
     exit(BoardCommand.run(arguments:Array(CommandLine.arguments.dropFirst(2)),environment:ProcessInfo.processInfo.environment))
 }
