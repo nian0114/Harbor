@@ -27,9 +27,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let title = window.tabs.indices.contains(window.selTab) ? window.tabs[window.selTab].title : "Harbor"
             return DockMenuController.Entry(window: window, title: title)
         }
-        let desktops = self.mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab }
-            .compactMap(\.popoutWindow).map { DockMenuController.Entry(window: $0, title: $0.title) }
-        return main + desktops
+        let tabs = self.mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab }
+        let desktops = tabs.compactMap(\.popoutWindow).map { DockMenuController.Entry(window: $0, title: $0.title) }
+        return main + desktops + tabs.flatMap { $0.remoteDockEntries }
     }, newWindow: { [weak self] in self?.newWindow() })
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { dockMenuController.makeMenu() }
     private var commandWindow: MainWindow { (NSApp.keyWindow as? MainWindow) ?? (NSApp.mainWindow as? MainWindow) ?? mainWindows.first ?? win }

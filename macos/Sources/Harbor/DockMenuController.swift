@@ -6,6 +6,9 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
     struct Entry {
         let window: NSWindow
         let title: String
+        var image: NSImage?
+        var remoteMinimized = false
+        var focusRemote: (() -> Void)?
     }
     private final class WindowTarget {
         weak var window: NSWindow?
@@ -85,7 +88,11 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
             let item = NSMenuItem(title: label, action: #selector(switchWindow(_:)), keyEquivalent: "")
             item.target = self; item.representedObject = WindowTarget(entry.window)
             item.toolTip = title
-            item.state = entry.window.isMiniaturized ? .mixed : (entry.window === selected ? .on : .off)
+            item.state = entry.window.isMiniaturized || entry.remoteMinimized ? .mixed : (entry.window === selected ? .on : .off)
+            if let image = entry.image?.copy() as? NSImage {
+                image.size = NSSize(width:16,height:16)
+                item.image = image
+            }
             item.mixedStateImage = NSImage(systemSymbolName: "diamond", accessibilityDescription: nil)
             menu.addItem(item)
         }
@@ -95,17 +102,20 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
         create.target = self; menu.addItem(create)
         return menu
     }
-    private func liveWindow(for item: NSMenuItem) -> NSWindow? {
-        guard let window = (item.representedObject as? WindowTarget)?.window,
-              entries.contains(where: { $0.window === window }) else { return nil }
-        return window
+    private func liveEntry(for item: NSMenuItem) -> Entry? {
+        guard let window = (item.representedObject as? WindowTarget)?.window else { return nil }
+        return entries.first { $0.window === window }
     }
     @objc private func switchWindow(_ item: NSMenuItem) {
-        guard let window = liveWindow(for: item) else { return }
-        activate(window)
+        guard let entry = liveEntry(for: item) else { return }
+        if let focus = entry.focusRemote {
+            NSApp.unhide(nil)
+            focus()
+            NSApp.activate(ignoringOtherApps:true)
+        } else { activate(entry.window) }
     }
     @objc private func createWindow(_ item: NSMenuItem) { newWindow() }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action != #selector(switchWindow(_:)) || liveWindow(for: item) != nil
+        item.action != #selector(switchWindow(_:)) || liveEntry(for: item) != nil
     }
 }

@@ -240,6 +240,22 @@ final class RemoteAppWindows {
         entry.canvas.updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
         onChange?()
     }
+    func dockEntries(host: String) -> [DockMenuController.Entry] {
+        guard !invalidated else { return [] }
+        return entries.sorted { $0.key < $1.key }.compactMap { id,entry in
+            let state = entry.state, generation = entry.generation
+            let minimized = [2,6,7,11].contains(state.show)
+            guard state.extendedStyle & 0x08000080 == 0 else { return nil } // NOACTIVATE or TOOLWINDOW
+            if minimized {
+                guard !viewOnly, state.isEnabled, relations.ownerAvailable.contains(id) else { return nil }
+            } else if relations.focusTarget(for:id) == nil { return nil }
+            let name = state.title.isEmpty ? L("未命名窗口") : String(state.title.prefix(100))
+            return DockMenuController.Entry(window:entry.window,title:host.isEmpty ? name : "\(name) · \(host)",
+                image:entry.icon?.image,remoteMinimized:minimized,focusRemote:{ [weak self] in
+                    self?.focus(id,generation:generation)
+                })
+        }
+    }
     func windowMenuEntries() -> [VMenuEntry] {
         entries.sorted { $0.key < $1.key }.map { id,entry in
             var item = VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),
