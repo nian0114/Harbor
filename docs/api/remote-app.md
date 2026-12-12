@@ -265,8 +265,22 @@ available window icon. It excludes tool windows and nonactivating popups.
 Selection rechecks the native window and its current session before using
 the same focus and modal-owner rules as the in-app list. Minimized entries
 request a remote restore and wait for the peer update before focusing.
-Read-only sessions omit those restore actions. Independent application
-bundles and cold launch from the Dock remain pending.
+Read-only sessions omit those restore actions.
+
+For a saved program, the favorites menu can install a local launcher under
+`~/Applications/Harbor RemoteApps/` and reveal it in Finder. Drag it to the Dock
+to pin it. Its executable opens a local `.harborremoteapp` file with the Harbor
+bundle at its original location. Recreate the launcher after moving Harbor.
+Existing app bundles are never overwritten.
+
+The file in the active data directory's `remote-app-shortcuts/` stores the
+host ID and program digest. Harbor waits for startup to finish, requires a
+matching filename, current favorite and live RDP host, then opens a new tab
+through the normal desktop connection flow including configured SSH routing.
+Arguments and working directory are omitted. Removing a favorite disables
+the launcher while that favorite is absent. The launcher exits after dispatch.
+Per-app Dock icons, independent application switching and live Windows
+cold-launch verification remain pending.
 
 RDP tabs expose seamless mode in their view and context menus; VNC omits it.
 The launch form requires a program/published alias and accepts separate optional

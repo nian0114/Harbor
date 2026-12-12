@@ -5,6 +5,40 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLauncherTests: XCTestCase {
+    func testShortcutResolvesOnlyCurrentLocalFavoriteAndNeverOverwritesBundle() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("Harbor's \(UUID().uuidString)")
+        defer { try? fm.removeItem(at:root) }
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"test/host")
+        let program = "C:\\Apps\\Bob's Tools\\Editor.exe"
+        let apps = root.appendingPathComponent("Applications")
+        let harbor = root.appendingPathComponent("Harbor's Build.app")
+        func install() throws -> URL {
+            try RemoteAppShortcut.install(program,favorites:favorites,applications:apps,harbor:harbor)
+        }
+        XCTAssertThrowsError(try install())
+        try favorites.update(program,add:true)
+        let app = try install()
+        XCTAssertEqual(app.pathExtension,"app")
+        let executable = try XCTUnwrap(Bundle(url:app)?.executableURL)
+        XCTAssertTrue(fm.isExecutableFile(atPath:executable.path))
+        let script = try String(contentsOf:executable,encoding:.utf8)
+        XCTAssertFalse(script.contains("Bob"))
+        XCTAssertFalse(script.contains(favorites.hostID))
+        XCTAssertThrowsError(try install())
+        XCTAssertEqual(try String(contentsOf:executable,encoding:.utf8),script)
+        let dir = root.appendingPathComponent("remote-app-shortcuts")
+        let record = try XCTUnwrap(fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil).first)
+        let (host,request) = try RemoteAppShortcut.resolve(record,dataDir:root)
+        XCTAssertEqual(host,favorites.hostID)
+        XCTAssertEqual(request,RemoteAppLaunchRequest(program:program))
+        XCTAssertThrowsError(try RemoteAppShortcut.resolve(record,dataDir:apps))
+        let copy = dir.appendingPathComponent("other.harborremoteapp")
+        try fm.copyItem(at:record,to:copy)
+        XCTAssertThrowsError(try RemoteAppShortcut.resolve(copy,dataDir:root))
+        try favorites.update(program,add:false)
+        XCTAssertThrowsError(try RemoteAppShortcut.resolve(record,dataDir:root))
+    }
     func testFavoriteSelectionRequiresConfirmationAndDropsOldArguments() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let favorites = RemoteAppFavorites(dataDir:root,hostID:"host/a")

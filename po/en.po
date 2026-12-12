@@ -10574,3 +10574,12 @@ msgstr "Limit of 64 favorites reached"
 
 msgid "无法更新收藏应用，请检查本机数据目录。"
 msgstr "Could not update favorites. Check the local data directory."
+
+msgid "创建 Mac 启动应用…"
+msgstr "Create Mac launcher…"
+
+msgid "无法创建启动应用，请检查应用目录及同名文件。"
+msgstr "Could not create the launcher. Check the Applications folder for a name conflict."
+
+msgid "启动入口已失效，请检查主机和收藏应用。"
+msgstr "This launcher is no longer valid. Check your host and favorite apps."

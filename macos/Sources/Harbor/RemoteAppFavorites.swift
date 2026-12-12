@@ -4,8 +4,12 @@ import HarborKit
 
 /// Only explicit program selections belong here. Launch arguments may contain secrets.
 struct RemoteAppFavorites {
+    let dataDir: URL
+    let hostID: String
     let file: URL
     init(dataDir: URL, hostID: String) {
+        self.dataDir = dataDir
+        self.hostID = hostID
         let key = SHA256.hash(data:Data(hostID.utf8)).map { String(format:"%02x",$0) }.joined()
         file = dataDir.appendingPathComponent("remote-app-favorites").appendingPathComponent(key + ".json")
     }
@@ -71,6 +75,9 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
                                    action:saved ? #selector(removeFavorite) : #selector(saveFavorite),keyEquivalent:"")
         command.target = self
         command.isEnabled = current != nil && (saved || programs.count < 64)
+        if saved {
+            menu.addItem(withTitle:L("创建 Mac 启动应用…"),action:#selector(createShortcut),keyEquivalent:"").target = self
+        }
         if programs.count == 64 {
             menu.addItem(withTitle:L("已达到 64 个收藏上限"),action:nil,keyEquivalent:"").isEnabled = false
         }
@@ -94,6 +101,17 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         sheet?.refitToContent()
     }
     @objc private func removeFavorite() { update(false) }
+    @objc private func createShortcut() {
+        guard let request = RemoteAppLaunchRequest(program:program.stringValue) else { return }
+        do {
+            let app = try RemoteAppShortcut.install(request.program,favorites:favorites)
+            NSWorkspace.shared.activateFileViewerSelecting([app])
+            error.stringValue = ""
+        } catch {
+            self.error.stringValue = L("无法创建启动应用，请检查应用目录及同名文件。")
+        }
+        sheet?.refitToContent()
+    }
     @objc private func saveFavorite() { update(true) }
     private func update(_ add: Bool) {
         do {

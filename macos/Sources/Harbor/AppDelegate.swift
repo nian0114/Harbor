@@ -160,6 +160,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do { try coordinator.start() }
             catch { terminalInputFeedback(L("会话布局读取失败，已打开干净工作台"),in:win.content) }
         }
+        shortcutReady = true
+        let requests = pendingShortcuts
+        pendingShortcuts.removeAll()
+        for url in requests { openRemoteShortcut(url) }
+    }
+    private var shortcutReady = false
+    private var pendingShortcuts: [URL] = []
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.isFileURL && url.pathExtension == "harborremoteapp" {
+            if shortcutReady { openRemoteShortcut(url) }
+            else if !pendingShortcuts.contains(url) { pendingShortcuts.append(url) }
+        }
+    }
+    private func openRemoteShortcut(_ url: URL) {
+        showMainWindow()
+        guard let (id,request) = try? RemoteAppShortcut.resolve(url,dataDir:Vault.shared.dataDir),
+              let host = Vault.shared.get(id) else {
+            terminalInputFeedback(L("启动入口已失效，请检查主机和收藏应用。"),in:win.content)
+            return
+        }
+        defer { hb_obj_free(host) }
+        guard !hb_obj_tombstone(host), hb_obj_type(host).str == "host", hb_obj_get_str(host,"proto").str == "rdp" else {
+            terminalInputFeedback(L("启动入口已失效，请检查主机和收藏应用。"),in:win.content)
+            return
+        }
+        let name = hb_obj_get_str(host,"name").str
+        win.openDesktop(hostId:id,title:name.isEmpty ? hb_obj_get_str(host,"address").str : name,launch:request)
     }
     private var appObs: NSKeyValueObservation?
     private var startupPresentationPending = false
