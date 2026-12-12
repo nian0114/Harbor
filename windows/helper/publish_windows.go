@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -12,31 +14,51 @@ import (
 
 const applicationsKey = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\TSAppAllowList\\Applications"
 
-func publish(app systemApp, path string) (err error) {
-	key, opened, err := registry.CreateKey(registry.LOCAL_MACHINE, applicationsKey+"\\"+app.alias,
-		registry.SET_VALUE|registry.WOW64_64KEY)
+var ktm = windows.NewLazySystemDLL("ktmw32.dll")
+var advapi = windows.NewLazySystemDLL("advapi32.dll")
+
+func transaction(change func(uintptr) error) error {
+	tx, _, err := ktm.NewProc("CreateTransaction").Call(0, 0, 0, 0, 0, 0, 0)
+	if windows.Handle(tx) == windows.InvalidHandle {
+		return err
+	}
+	// Closing an uncommitted transaction rolls back all its changes.
+	defer windows.CloseHandle(windows.Handle(tx))
+	if err := change(tx); err != nil {
+		return err
+	}
+	if ok, _, err := ktm.NewProc("CommitTransaction").Call(tx); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+func publish(app systemApp, path string) error {
+	name, err := windows.UTF16PtrFromString(applicationsKey + "\\" + app.alias)
 	if err != nil {
 		return err
 	}
-	if opened {
-		key.Close()
-		return errors.New("alias already exists")
-	}
-	defer func() {
-		key.Close()
-		if err != nil {
-			if cleanup := registry.DeleteKey(registry.LOCAL_MACHINE, applicationsKey+"\\"+app.alias); cleanup != nil {
-				err = fmt.Errorf("%w. Cleanup failed: %v", err, cleanup)
-			}
+	return transaction(func(tx uintptr) error {
+		var key registry.Key
+		var disposition uint32
+		rc, _, _ := advapi.NewProc("RegCreateKeyTransactedW").Call(uintptr(registry.LOCAL_MACHINE),
+			uintptr(unsafe.Pointer(name)), 0, 0, 0, registry.SET_VALUE|registry.WOW64_64KEY, 0,
+			uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&disposition)), tx, 0)
+		if rc != 0 {
+			return syscall.Errno(rc)
 		}
-	}()
-	if err = key.SetDWordValue("CommandLineSetting", 0); err != nil {
-		return err
-	}
-	if err = key.SetStringValue("Name", app.alias); err != nil {
-		return err
-	}
-	return key.SetStringValue("Path", path)
+		defer key.Close()
+		if disposition != 1 {
+			return errors.New("alias already exists")
+		}
+		if err := key.SetDWordValue("CommandLineSetting", 0); err != nil {
+			return err
+		}
+		if err := key.SetStringValue("Name", app.alias); err != nil {
+			return err
+		}
+		return key.SetStringValue("Path", path)
+	})
 }
 
 func offerPublication(existing []string) {
