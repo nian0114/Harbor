@@ -1,12 +1,16 @@
 # Windows Helper 发布与撤销
 
-## 接收文件到 Windows 桌面
+## 接收文件到 Windows 桌面或资源管理器
 
 Mac 拖入文件并收到文件剪贴板就绪提示后，在同一个 Windows 会话显式运行 `HarborHelper.exe --receive-desktop`。该入口独立于应用目录和发布授权。通过 OLE 读取 FileGroupDescriptorW，显示条目数、总字节数和 Windows 已知桌面路径。用户确认后按原始索引读取 FileContents 的 IStream，剪贴板变化时终止。
 
 接收器只处理有明确大小的普通文件和显式目录，最多 64 项、16 层、相对路径最多 259 个 UTF-16 单元。先在目标目录的临时树内完成读取，再按顶层项目分别调用 MoveFileW，禁止覆盖。读取失败会清理临时树。多个顶层项目之间没有统一事务，若发布时遇到冲突，之前已发布的完整项目保留。运行期间不要移动目标目录。
 
-2026-12-13 本机 Go 测试覆盖路径与层级限制、64 位大小、原始索引、空目录、短读、中断和已有目标。Windows x64 构建及 vet 通过。Windows OLE 与桌面实际落盘、资源管理器指针目标和直接拖出待实机验证。
+运行 `HarborHelper.exe --receive-pointer`，确认后有三秒时间将指针移到已打开的目标资源管理器窗口。Helper 用 IShellWindows 枚举窗口，按顶层 HWND 匹配 IWebBrowser2.LocationURL，并复核指针所在窗口。目标是窗口打开的目录，不解析悬停的子目录图标。只接受唯一匹配的本地盘目录，拒绝多重匹配、虚拟目录、UNC 和映射网络盘。核对完整路径再确认接收。无法定位时可在目标目录手动按 Ctrl+V。
+
+反向拖出仍使用 Windows 复制和 Finder 粘贴。公开的 RegisterDragDrop 只能为目标窗口注册 IDropTarget，无法让 Mac Finder 成为 Windows Explorer 的本地 OLE 目标。IShellWindows 也不提供正在拖动的 IDataObject。直接跨桌面拖出需要额外的拖放桥接，当前未实现，不向其他进程注入代码。
+
+2026-12-13 本机 Go 测试覆盖路径与层级限制、64 位大小、原始索引、空目录、短读、中断、已有目标、URL 解码及多窗口歧义。Windows x64 构建及 vet 通过。Windows OLE 与桌面实际落盘、资源管理器指针目标及多标签行为待实机验证。
 
 ## 构建与验证
 
