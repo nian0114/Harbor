@@ -30,7 +30,10 @@ This advertises only `TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE` (1), consistently
 in FreeRDP settings and `ClientInformation`. The default is 0, and setting the
 option without `remote_app` is rejected. Other capabilities remain unadvertised.
 macOS explicitly loads the bundled static `rail` plugin, preserving
-FreeRDP's default handshake handling. The initial execute request is sent once,
+FreeRDP's default handshake handling. The support mask allows basic RAIL and
+HandshakeEx independently of local move support. Filtering out HandshakeEx
+causes FreeRDP to reject the extended server handshake before desktop readiness.
+The initial execute request is sent once,
 only after both channel binding and `DESKTOP_ARC_COMPLETED`. Client information
 and bounded work-area system parameters precede execution. Sending Execute is
 not a server execution receipt. A 15-second deadline after connection/execute

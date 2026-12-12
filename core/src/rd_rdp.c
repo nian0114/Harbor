@@ -153,7 +153,9 @@ static BOOL apply_remote_application(rdpSettings *settings,const hb_rd_opts *opt
         freerdp_settings_set_uint32(settings,FreeRDP_RemoteAppFeatureFlags,hb__rd_rail_client_flags(options))&&
         freerdp_settings_set_uint32(settings,FreeRDP_RemoteAppNumIconCaches,HB_RAIL_ICON_CACHES)&&
         freerdp_settings_set_uint32(settings,FreeRDP_RemoteAppNumIconCacheEntries,HB_RAIL_ICON_ENTRIES)&&
-        freerdp_settings_set_uint32(settings,FreeRDP_RemoteApplicationSupportMask,RAIL_LEVEL_SUPPORTED)&&
+        /* FreeRDP checks this mask before dispatching a server HandshakeEx. */
+        freerdp_settings_set_uint32(settings,FreeRDP_RemoteApplicationSupportMask,
+                                    RAIL_LEVEL_SUPPORTED | RAIL_LEVEL_HANDSHAKE_EX_SUPPORTED)&&
         freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationProgram,options->remote_app)&&
         freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationCmdLine,options->remote_app_arguments)&&
         freerdp_settings_set_string(settings,FreeRDP_RemoteApplicationWorkingDir,options->remote_app_directory);
