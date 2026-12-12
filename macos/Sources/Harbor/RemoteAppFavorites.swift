@@ -48,6 +48,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private weak var sheet: HModal?
     private weak var windows: RemoteAppWindows?
     private weak var session: RdSession?
+    private let search = NSSearchField()
 
     init(_ favorites: RemoteAppFavorites, sheet: HModal, program: NSTextField, arguments: NSTextField,
          directory: NSTextField, error: NSTextField, windows: RemoteAppWindows? = nil, session: RdSession? = nil) {
@@ -64,13 +65,22 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         menu?.delegate = self
         menu?.autoenablesItems = false
         setAccessibilityIdentifier("remote-app-favorites")
+        if session?.catalog.entries.isEmpty == false {
+            search.placeholderString = L("搜索 Helper 应用、路径或别名")
+            search.setAccessibilityIdentifier("remote-app-catalog-search")
+            search.target = self
+            search.action = #selector(searchCatalog)
+            search.sendsSearchStringImmediately = false
+            search.sendsWholeSearchString = true
+            sheet.addBody(search)
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         while menu.numberOfItems > 1 { menu.removeItem(at:1) }
-        if let aliases = session?.catalog.aliases, !aliases.isEmpty {
-            menu.addItem(withTitle:L("本次连接的 Helper 应用"),action:nil,keyEquivalent:"").submenu = catalogMenu(aliases)
+        if let entries = session?.catalog.entries, !entries.isEmpty {
+            menu.addItem(withTitle:L("本次连接的 Helper 应用"),action:nil,keyEquivalent:"").submenu = results(entries)
         }
         guard let programs = try? favorites.load() else {
             menu.addItem(withTitle:L("无法读取收藏应用"),action:nil,keyEquivalent:"").isEnabled = false
@@ -83,7 +93,11 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         command.target = self
         command.isEnabled = current != nil && (saved || programs.count < 64)
         if saved {
-            menu.addItem(withTitle:L("创建 Mac 启动应用…"),action:#selector(createShortcut(_:)),keyEquivalent:"").target = self
+            let shortcut = menu.addItem(withTitle:L("创建 Mac 启动应用…"),action:#selector(createShortcut(_:)),keyEquivalent:"")
+            shortcut.target = self
+            shortcut.representedObject = session?.catalog.entries.first { entry in
+                entry.alias.map { "||" + $0 == current } ?? false
+            }?.icon
             if let windows, !windows.invalidated {
                 let choices = NSMenu()
                 for (_,entry) in windows.entries.sorted(by:{ $0.key < $1.key }) {
@@ -110,6 +124,28 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             item.representedObject = path
             item.toolTip = path
         }
+    }
+
+    @objc private func searchCatalog() {
+        results(session?.catalog.entries ?? []).popUp(positioning:nil,at:NSPoint(x:0,y:search.bounds.maxY),in:search)
+    }
+
+    func results(_ entries: [RemoteAppListing]) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in entries where entry.matches(search.stringValue) {
+            let title = entry.alias == nil ? String(format:L("%@（未发布）"),entry.name) : entry.name
+            let item = menu.addItem(withTitle:title,action:#selector(choose(_:)),keyEquivalent:"")
+            item.target = self
+            item.image = entry.icon?.image
+            item.toolTip = entry.path
+            item.isEnabled = entry.alias != nil
+            if let alias = entry.alias { item.representedObject = "||" + alias }
+        }
+        if menu.items.isEmpty {
+            menu.addItem(withTitle:L("没有匹配的应用"),action:nil,keyEquivalent:"").isEnabled = false
+        }
+        return menu
     }
 
     @objc private func importCatalog() {

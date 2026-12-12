@@ -10581,6 +10581,15 @@ msgstr "Create Mac launcher…"
 msgid "使用窗口图标创建启动应用"
 msgstr "Create launcher with window icon"
 
+msgid "搜索 Helper 应用、路径或别名"
+msgstr "Search Helper apps, paths or aliases"
+
+msgid "%@（未发布）"
+msgstr "%@ (unpublished)"
+
+msgid "没有匹配的应用"
+msgstr "No matching apps"
+
 msgid "本次连接的 Helper 应用"
 msgstr "Helper apps for this connection"
 
