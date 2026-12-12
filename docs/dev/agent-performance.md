@@ -1,5 +1,9 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-13 · M2 静止刷新
+
+基于 `73058853` 加静止测试场景，arm64 Debug 内建屏，1080p120。两秒共两个 IDR，含帧头 1322 字节。独立码流检查验证间隔至少 500 ms、刷新标志、源帧号和 SPS。开启与关闭像素校验时均收到一次刷新，仅统计一个不同源画面。编码器接受最大 QP 12 的设置。此项使用静止合成源，未验证 Windows 窗口变化检测或实际文字质量。
+
 ## 2026-12-13 · M2 自适应控制
 
 基于 `f31706aa` 加自适应回传，arm64 Debug，内建屏 120 Hz。运行 `python3 scripts/test-agent-recovery.py --app .cache/prd-macos-audit/Harbor.app --adaptive`，每轮五秒，限制编码器输入速率，统计所有档位的有效呈现。

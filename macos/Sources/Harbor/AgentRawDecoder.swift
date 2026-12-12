@@ -23,6 +23,8 @@ struct AgentRawDecoder {
     var requestIDR: (() throws -> Void)?
     var adaptive = false
     private var tier: Int?
+    private var refreshed = false
+    private(set) var refreshes = 0
     private var waitingSince: Double?
     private var requestedAt = 0.0
     private var lastWire: UInt64 = 0
@@ -102,6 +104,7 @@ struct AgentRawDecoder {
             let capture = data.field(24,UInt64.self), encode = data.field(32,UInt64.self)
             let key = flags & 1 != 0, resized = w != width || h != height
             let sequence = data.field(16,UInt64.self)
+            let refresh = h264 != nil && flags & 4 != 0
             let feedback = h264 != nil && requestIDR != nil
             let gap = feedback && sequence != expected
             let announced = Int(data.field(44,UInt32.self))
@@ -109,7 +112,8 @@ struct AgentRawDecoder {
                 && announced <= (tier ?? fps ?? 0)
             guard data.starts(with:"HAV2".utf8), data.u16(4) == 48, flags <= 7,
                   data.u16(8) == (h264 == nil ? 256 : 513), (1...maxWidth).contains(w), (1...maxHeight).contains(h),
-                  feedback ? sequence > lastWire : sequence == expected, encode >= capture,
+                  refresh ? (sequence == serial && serial > 0 && !refreshed && !resized && lastWire == serial)
+                          : (feedback ? sequence > lastWire : sequence == expected), encode >= capture,
                   announced == 0 || rateChange, !resized || key || feedback,
                   gap || (flags & 2 != 0) == (resized && serial != 0) || (feedback && resized && !key),
                   flags & 4 == 0 || key else { throw Self.invalid }
@@ -135,6 +139,8 @@ struct AgentRawDecoder {
                     return try recover()
                 }
                 times.decode = CACurrentMediaTime()
+                refreshed = refresh
+                if refresh { refreshes += 1 }
                 if rateChange { tier = announced }
                 times.tier = tier
                 recoveryStart = waitingSince

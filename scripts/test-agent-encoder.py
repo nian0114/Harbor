@@ -73,21 +73,26 @@ def check_sps(nal, fps, dimensions):
     require(not b.read() and b.read() and b.read(24) == 0x010101, "expected limited BT.709")
 
 
-def inspect(stream, fps, seconds, force, resize):
+def inspect(stream, fps, seconds, force, resize, stationary):
     require(stream.read(16) == struct.pack("<4sHBBHHHH", b"HAV2", 16, 1, 2, 1920, 1080, fps, 0),
             "bad preamble")
     total = previous = 0
     keys = []
     changes = (fps*seconds//3+1, 2*fps*seconds//3+1) if resize else ()
-    for serial in range(1, fps*seconds+1):
+    frames = 2 if stationary else fps*seconds
+    for serial in range(1, frames+1):
         header = stream.read(48)
         magic, size, flags, codec, fmt, w, h, rects, seq, capture, encoded, length, reserved = (
             struct.unpack("<4sHHBBHHHQQQII", header))
         dimensions = (1280, 720) if resize and changes[0] <= serial < changes[1] else (1920, 1080)
         key = flags & 1
-        require(flags == 3 if serial in changes else flags == key, "bad resize key")
+        if stationary:
+            require(flags == (1 if serial == 1 else 5), "bad static refresh flags")
+            require(serial == 1 or capture-previous >= 500_000_000, "early static refresh")
+        else:
+            require(flags == 3 if serial in changes else flags == key, "bad resize key")
         require((magic, size, codec, fmt, w, h, rects, seq, reserved) ==
-                (b"HAV2", 48, 1, 2, *dimensions, 0, serial, 0), "bad frame header")
+                (b"HAV2", 48, 1, 2, *dimensions, 0, 1 if stationary else serial, 0), "bad frame header")
         require(previous <= capture <= encoded and 0 < length <= 16*1024**2, "bad time or size")
         previous = capture
         data = stream.read(length)
@@ -108,8 +113,8 @@ def inspect(stream, fps, seconds, force, resize):
         if key:
             require({7, 8} <= types, "missing IDR parameter sets")
             keys.append(serial)
-    require(not stream.read(1) and 1 in keys and force in keys, "bad end or missing IDR")
-    print(json.dumps(dict(fps=fps, frames=fps*seconds, idr=keys, payloadMbps=total*8/seconds/1e6)))
+    require(not stream.read(1) and 1 in keys and (not force or force in keys), "bad end or missing IDR")
+    print(json.dumps(dict(fps=fps, frames=frames, idr=keys, payloadMbps=total*8/seconds/1e6)))
 
 
 def main():
@@ -117,7 +122,9 @@ def main():
     parser.add_argument("--fps", type=int, choices=(30, 60, 120), default=120)
     parser.add_argument("--seconds", type=int, default=2)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--resize", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resize", action="store_true")
+    mode.add_argument("--static", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as temp:
@@ -128,11 +135,13 @@ def main():
                         "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework",
                         "Foundation", root/"macos/Tests/AgentVideoEncoder/main.m", "-o", tool],
                        check=True)
-        force = args.fps//2+1
+        force = 0 if args.static else args.fps//2+1
+        env = dict(os.environ, HARBOR_VIDEO_RESIZE=str(int(args.resize)),
+                   HARBOR_VIDEO_SCENE="static" if args.static else "drag")
         subprocess.run([tool, output, str(args.fps), str(args.seconds), str(args.fps//3),
-                        str(force)], check=True, env=dict(os.environ, HARBOR_VIDEO_RESIZE=str(int(args.resize))))
+                        str(force)], check=True, env=env)
         with output.open("rb") as stream:
-            inspect(stream, args.fps, args.seconds, force, args.resize)
+            inspect(stream, args.fps, args.seconds, force, args.resize, args.static)
 
 
 if __name__ == "__main__":

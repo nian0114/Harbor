@@ -52,6 +52,8 @@ The Go sender accepts `-version 2 -height 1080` or `-version 2 -height 720`. Wit
 
 ## HAV2 H.264 fixture
 
+For an idle image, a single refresh IDR (flags 5) may repeat the last source sequence without changing dimensions. Decode and present it without advancing the source count. The next changed image advances by one. Set `HARBOR_VIDEO_SCENE=static` on the test encoder to send one initial image and one refresh after 500 ms with maximum QP 12. Verify the two access units with `python3 scripts/test-agent-encoder.py --static`.
+
 With both endpoints explicitly opting into `HARBOR_VIDEO_FEEDBACK=1` and `HARBOR_VIDEO_ADAPT=1`, an IDR may use the reserved uint32 at offset 44 to announce 120, 60 or 30 Hz, never above the current tier. Otherwise that field stays zero. Each interval is judged against the tier of its ending frame. The aggregate FPS still spans all tiers after warm-up.
 
 In this mode the reverse channel also accepts bytes 0x10 through 0x13. A half-second presentation sample sets bit 0 when at least 10% of transit times exceed the minimum by 15 ms, bit 1 when at least 10% of receive-to-present times exceed 60 ms. This relative transit estimate assumes shared local clock rates. Two consecutive half-second windows below 95% of the target encoder input rate or with more than four pending frames trigger a lower tier and a new encoder session. Pressure reduces the configured average bitrate by a quarter within the tier limits. Three quiet samples allow gradual recovery.
