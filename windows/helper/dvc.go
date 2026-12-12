@@ -5,9 +5,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"strings"
 )
 
 const dvcMax = 65536
+const catalogMax = 8 * 1024 * 1024
 
 func copyReply(p, buf []byte) (int, error) {
 	if len(buf) != 20 || binary.LittleEndian.Uint32(buf[:4]) != 12 || binary.LittleEndian.Uint32(buf[4:8])&3 != 3 || len(p) < 12 {
@@ -22,8 +24,8 @@ func helperFrame(kind byte, payload []byte) ([]byte, error) {
 		if len(payload) != 0 {
 			return nil, errors.New("unexpected control payload")
 		}
-	case 16:
-		if len(payload) == 0 || len(payload) > dvcMax {
+	case 16, 17:
+		if len(payload) == 0 || len(payload) > dvcMax || (kind == 17 && len(payload) <= 8) {
 			return nil, errors.New("invalid alias payload size")
 		}
 	default:
@@ -35,12 +37,15 @@ func helperFrame(kind byte, payload []byte) ([]byte, error) {
 }
 
 func sendCatalog(channel io.ReadWriter, catalog string) error {
-	aliases, err := helperFrame(16, []byte(catalog))
-	if err != nil {
-		return err
+	chunked := strings.HasPrefix(catalog, "HarborRemoteApps/2 ")
+	if len(catalog) == 0 || len(catalog) > catalogMax || (!chunked && len(catalog) > dvcMax) {
+		return errors.New("invalid catalog size")
 	}
-	hello, _ := helperFrame(1, nil)
-	for i, frame := range [][]byte{hello, aliases} {
+	send := func(kind byte, data []byte) error {
+		frame, err := helperFrame(kind, data)
+		if err != nil {
+			return err
+		}
 		n, err := channel.Write(frame)
 		if err != nil {
 			return err
@@ -48,14 +53,38 @@ func sendCatalog(channel io.ReadWriter, catalog string) error {
 		if n != len(frame) {
 			return io.ErrShortWrite
 		}
+		return nil
+	}
+	expect := func(kind byte) error {
 		var reply [12]byte
 		if _, err := io.ReadFull(channel, reply[:]); err != nil {
 			return err
 		}
-		expected, _ := helperFrame(byte(2+i), nil)
+		expected, _ := helperFrame(kind, nil)
 		if !bytes.Equal(expected, reply[:]) {
 			return errors.New("invalid HarborHelper reply")
 		}
+		return nil
 	}
-	return nil
+	if err := send(1, nil); err != nil {
+		return err
+	}
+	if err := expect(2); err != nil {
+		return err
+	}
+	if chunked {
+		for start := 0; start < len(catalog); start += dvcMax - 8 {
+			end := min(start+dvcMax-8, len(catalog))
+			part := make([]byte, 8+end-start)
+			binary.LittleEndian.PutUint32(part, uint32(len(catalog)))
+			binary.LittleEndian.PutUint32(part[4:], uint32(start))
+			copy(part[8:], catalog[start:end])
+			if err := send(17, part); err != nil {
+				return err
+			}
+		}
+	} else if err := send(16, []byte(catalog)); err != nil {
+		return err
+	}
+	return expect(3)
 }

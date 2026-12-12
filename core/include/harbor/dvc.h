@@ -8,7 +8,7 @@
 enum { HB_DVC_HELPER = 1, HB_DVC_AGENT = 2 };
 enum {
     HB_DVC_HELLO = 1, HB_DVC_ACCEPT = 2, HB_DVC_ACK = 3,
-    HB_DVC_ALIASES = 16, HB_DVC_PAIR = 32,
+    HB_DVC_ALIASES = 16, HB_DVC_CATALOG = 17, HB_DVC_PAIR = 32,
     HB_DVC_HEADER = 12, HB_DVC_MAX = 65536
 };
 
@@ -18,7 +18,7 @@ static inline bool hb_dvc_valid(unsigned channel, unsigned kind, size_t size)
     if (kind == HB_DVC_HELLO || kind == HB_DVC_ACCEPT || kind == HB_DVC_ACK)
         return size == 0;
     return size > 0 && size <= HB_DVC_MAX &&
-        ((channel == HB_DVC_HELPER && kind == HB_DVC_ALIASES) ||
+        ((channel == HB_DVC_HELPER && (kind == HB_DVC_ALIASES || (kind == HB_DVC_CATALOG && size>8))) ||
          (channel == HB_DVC_AGENT && kind == HB_DVC_PAIR));
 }
 

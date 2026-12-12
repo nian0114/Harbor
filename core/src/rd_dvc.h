@@ -13,6 +13,8 @@ typedef struct {
     GENERIC_CHANNEL_CALLBACK base;
     hb_dvc_reader reader;
     bool delivered;
+    uint8_t *catalog;
+    size_t total, offset;
 } hb_dvc_connection;
 
 static UINT hb_dvc_init(GENERIC_DYNVC_PLUGIN *plugin,rdpContext *context,rdpSettings *settings)
@@ -29,8 +31,29 @@ static bool hb_dvc_message(void *user,unsigned kind,const uint8_t *data,size_t s
     unsigned channel=!strcmp(plugin->base.dynvc_name,"HarborHelper") ? HB_DVC_HELPER : HB_DVC_AGENT;
     unsigned reply=HB_DVC_ACCEPT;
     if (kind!=HB_DVC_HELLO) {
-        if (kind!=HB_DVC_ALIASES || channel!=HB_DVC_HELPER || connection->delivered ||
-            !hb_dvc_catalog(plugin->context,data,size)) return false;
+        if (channel!=HB_DVC_HELPER || connection->delivered) return false;
+        if (kind==HB_DVC_CATALOG) {
+            uint32_t total=0, offset=0;
+            for (unsigned i=0;i<4;i++) {
+                total|=(uint32_t)data[i]<<(8*i);
+                offset|=(uint32_t)data[4+i]<<(8*i);
+            }
+            size-=8;
+            if (!hb_dvc_allowed(plugin->context) || total>8*1024*1024 || offset!=connection->offset ||
+                offset>=total || size>total-offset || (size<total-offset && size!=HB_DVC_MAX-8)) return false;
+            if (!connection->catalog) {
+                connection->catalog=malloc(total);
+                if (!connection->catalog) return false;
+                connection->total=total;
+            }
+            if (connection->total!=total) return false;
+            memcpy(connection->catalog+offset,data+8,size);
+            connection->offset+=size;
+            if (connection->offset<total) return true;
+            data=connection->catalog;
+            size=total;
+        } else if (kind!=HB_DVC_ALIASES || connection->catalog) return false;
+        if (!hb_dvc_catalog(plugin->context,data,size)) return false;
         connection->delivered=true;
         reply=HB_DVC_ACK;
     }
@@ -54,6 +77,7 @@ static UINT hb_dvc_data(IWTSVirtualChannelCallback *callback,wStream *stream)
 
 static UINT hb_dvc_close(IWTSVirtualChannelCallback *callback)
 {
+    free(((hb_dvc_connection *)callback)->catalog);
     free(callback);
     return CHANNEL_RC_OK;
 }

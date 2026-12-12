@@ -128,13 +128,20 @@ typedef struct {
 static rd_rdp *bep(hb_rd *rd) { return rd->be; }
 static hb_rd *ctx_rd(const rdpContext *c) { return rdp_map_get(c); }
 #ifdef __APPLE__
+static bool hb_dvc_allowed(rdpContext *context)
+{
+    hb_rd *rd=ctx_rd(context);
+    return rd && atomic_load(&rd->helper_catalog) && !atomic_load(&rd->view_only);
+}
+
 static bool hb_dvc_catalog(rdpContext *context,const uint8_t *data,size_t size)
 {
     hb_rd *rd=ctx_rd(context);
     const char prefix[]="HarborRemoteApps/1 ";
     size_t offset=sizeof(prefix)-1;
-    if (!rd || !atomic_load(&rd->helper_catalog) || atomic_load(&rd->view_only) ||
-        size<=offset || memcmp(data,prefix,offset) || memchr(data,0,size)) return false;
+    if (!rd || !hb_dvc_allowed(context) || size<=offset || memchr(data,0,size)) return false;
+    bool extended=!memcmp(data,"HarborRemoteApps/2 ",offset);
+    if (!extended && (size>262144 || memcmp(data,prefix,offset))) return false;
     unsigned char *decoded=malloc(size+1);
     size_t length=0;
     if (!decoded) return false;
