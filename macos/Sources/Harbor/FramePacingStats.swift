@@ -18,7 +18,7 @@ struct FramePacingStats {
         let targetFPS: Int
         let sourceVerified: Bool
         let shown, measured, longIntervals, rejected: Int
-        let seconds, fps, longIntervalRatio: Double
+        let seconds, fps, longIntervalRatio, maxIntervalMS: Double
         let sourceFrames: UInt64?
         let lostFrames: UInt64?
         let lossRatio: Double?
@@ -38,6 +38,7 @@ struct FramePacingStats {
     private var lastSerial: UInt64?
     private var lastTimes = Times()
     private var gaps: UInt64 = 0
+    private var maxIntervalMS = 0.0
     private var shown = 0, measured = 0, longIntervals = 0, rejected = 0
 
     init(targetFPS: Int, sourceVerified: Bool) {
@@ -72,6 +73,7 @@ struct FramePacingStats {
         if start == nil {
             start = time
         } else {
+            maxIntervalMS = max(maxIntervalMS,(time-previous)*1000)
             if time > previous + 1.5/Double(targetFPS) { longIntervals += 1 }
             gaps += step-1
         }
@@ -91,6 +93,7 @@ struct FramePacingStats {
                       measured:measured,longIntervals:longIntervals,rejected:rejected,
                       seconds:seconds,fps:seconds > 0 ? intervals/seconds : 0,
                       longIntervalRatio:intervals > 0 ? Double(longIntervals)/intervals : 0,
+                      maxIntervalMS:maxIntervalMS,
                       sourceFrames:expected,lostFrames:expected == nil ? nil : lost,
                       lossRatio:expected.map { Double(lost)/Double($0) },lastTimes:lastTimes)
     }

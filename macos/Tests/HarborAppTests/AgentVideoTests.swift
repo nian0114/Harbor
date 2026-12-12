@@ -164,6 +164,7 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertEqual(r.measured,3)
         XCTAssertEqual(r.fps,2/0.03,accuracy:0.0001)
         XCTAssertEqual(r.longIntervalRatio,0.5)
+        XCTAssertEqual(r.maxIntervalMS,17.5,accuracy:0.0001)
         XCTAssertEqual(r.lossRatio,0.25)
         XCTAssertEqual(r.sourceFrames,4)
         XCTAssertEqual(stats.report(through:9).lostFrames,3)
