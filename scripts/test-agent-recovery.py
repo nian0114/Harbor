@@ -29,7 +29,9 @@ def run(tool, app, seconds, loss, limit=None):
         try:
             result = subprocess.run([tool, "-", "120", str(seconds), "40", "0"], stdout=sender,
                                     stderr=subprocess.PIPE, text=True, env=env, timeout=seconds*2+10)
-            sender.close()
+            # Closing with unread feedback can reset the socket and discard
+            # the final access unit. Deliver FIN before releasing the reader.
+            sender.shutdown(socket.SHUT_WR)
             output, _ = viewer.communicate(timeout=8)
             if result.returncode or viewer.returncode:
                 raise RuntimeError(result.stderr + output)

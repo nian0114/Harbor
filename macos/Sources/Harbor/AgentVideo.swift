@@ -174,7 +174,11 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 }
             }
         } catch {
-            DispatchQueue.main.async { print("Invalid Agent video stream"); self.stop() }
+            let cause = error as NSError
+            DispatchQueue.main.async {
+                print("Invalid Agent video stream after \(self.received) (\(cause.domain) \(cause.code))")
+                self.stop()
+            }
         }
     }
 
