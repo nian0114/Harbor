@@ -1,5 +1,10 @@
 test_rd_dvc = executable('test_rd_dvc', 'test_rd_dvc.c', include_directories: include_directories('../include'))
 test('rd-rdp-dvc', test_rd_dvc, args: files('../../docs/api/dvc-v1.txt'))
+if host_machine.system() == 'darwin'
+    test_rd_dvc_plugin = executable('test_rd_dvc_plugin', 'test_rd_dvc_plugin.c',
+        include_directories: core_priv_inc, dependencies: harbor_core_dep)
+    test('rd-rdp-dvc-plugin', test_rd_dvc_plugin)
+endif
 
 test_vault = executable('test_vault', 'test_vault.c',
     include_directories: [include_directories('../src'), include_directories('../third_party/cjson')],

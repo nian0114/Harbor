@@ -67,6 +67,7 @@ typedef enum {
     HB_RD_EV_REMOTE_FILES, /* id=selection; code=hb_rd_remote_file_stage; text=metadata JSON or error */
     HB_RD_EV_FILE_RECEIVE, /* id=receive operation; code=hb_rd_receive_stage; progress; text2=completed local path */
     HB_RD_EV_RAIL,       /* code=hb_rd_rail_stage; id=window/active id; text=bounded metadata JSON or stable error */
+    HB_RD_EV_HELPER_CATALOG, /* text=HarborRemoteApps/1 envelope, session-local */
 } hb_rd_event_type;
 
 typedef enum {
@@ -195,6 +196,7 @@ void hb_rd_request_scaled_size(hb_rd *rd,int w,int h,int desktop_scale,int devic
 void hb_rd_set_quality(hb_rd *rd, hb_rd_quality q);
 /* Direction revocation also gates queued data and late server requests. */
 void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy);
+void hb_rd_allow_helper_catalog(hb_rd *rd, bool allow);
 void hb_rd_set_audio(hb_rd *rd, bool enabled);
 /* PCM bytes successfully queued to the native output (not a claim of audibility). */
 uint64_t hb_rd_audio_bytes(hb_rd *rd);
