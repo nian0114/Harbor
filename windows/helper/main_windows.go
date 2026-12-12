@@ -19,7 +19,7 @@ func message(text string, flags uintptr) uintptr {
 }
 
 func publishedApps() ([]string, error) {
-	path, _ := syscall.UTF16PtrFromString("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\TSAppAllowList\\Applications")
+	path, _ := syscall.UTF16PtrFromString(applicationsKey)
 	var key syscall.Handle
 	err := syscall.RegOpenKeyEx(syscall.HKEY_LOCAL_MACHINE, path, 0, syscall.KEY_ENUMERATE_SUB_KEYS|syscall.KEY_WOW64_64KEY, &key)
 	if err == syscall.ERROR_FILE_NOT_FOUND {
@@ -65,6 +65,20 @@ func main() {
 	if err != nil {
 		message("Cannot read published RemoteApps. Check access with your Windows administrator.", 0x10)
 		return
+	}
+	if len(candidates(apps)) > 0 {
+		switch message("Review system apps for RemoteApp publication?\n\nYes: choose apps individually (requires administrator access).\nNo: export existing aliases only.", 0x123) {
+		case 6:
+			offerPublication(apps)
+			apps, err = publishedApps()
+			if err != nil {
+				message("Could not reload published RemoteApps.", 0x10)
+				return
+			}
+		case 7:
+		default:
+			return
+		}
 	}
 	if len(apps) == 0 {
 		message("No RemoteApps are published on this PC. Ask your Windows administrator to publish the applications you need.", 0x40)

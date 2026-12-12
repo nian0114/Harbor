@@ -1,9 +1,24 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestPublicationCandidates(t *testing.T) {
+	all := []systemApp{{"Harbor.Notepad", "notepad.exe"}, {"Harbor.Paint", "mspaint.exe"}, {"Harbor.Calculator", "calc.exe"}}
+	if !slices.Equal(candidates(nil), all) {
+		t.Fatal("unexpected publication candidates")
+	}
+	existing := []string{"Other", "harbor.paint", "HARBOR.CALCULATOR"}
+	if !slices.Equal(candidates(existing), all[:1]) {
+		t.Fatal("existing aliases must be preserved regardless of case")
+	}
+	if len(candidates(append(existing, "Harbor.Notepad"))) != 0 {
+		t.Fatal("repeat publication should offer nothing")
+	}
+}
 
 func TestCatalog(t *testing.T) {
 	got, err := catalog([]string{"Editor", "Calc"})
