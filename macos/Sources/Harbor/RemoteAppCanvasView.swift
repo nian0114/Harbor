@@ -64,6 +64,7 @@ final class RemoteAppCanvasView: RdCanvasView {
         if window.ignoresMouseEvents != ignore { window.ignoresMouseEvents = ignore }
     }
     private let renderer: TerminalMetalRenderer
+    var presentedFrames: Int { renderer.presentationDiagnostics["presented"] as? Int ?? 0 }
     private var retryScheduled = false
 
     init?(source: RemoteAppFramebuffer, state: RemoteAppWindowState) {
