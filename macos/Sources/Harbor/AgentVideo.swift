@@ -143,7 +143,9 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 }
             }
             let slots = DispatchSemaphore(value:2)
-            while let damage = try decoder.next(verify:verifyPattern) {
+            // This worker lives for the entire stream. Drain temporary Foundation
+            // objects per picture while retaining the decoder's output for Metal.
+            while let damage = try autoreleasepool(invoking: { try decoder.next(verify:verifyPattern) }) {
                 slots.wait()
                 let (width,height,seq) = (decoder.width,decoder.height,decoder.serial)
                 let (pixels,timing,fps,image) = (decoder.pixels,decoder.times,decoder.fps,decoder.image)
