@@ -5,6 +5,45 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLauncherTests: XCTestCase {
+    func testRichCatalogSearchRefreshAndIconBounds() throws {
+        func png(_ size: Int) throws -> String {
+            let image = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:size,pixelsHigh:size,
+                bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+                bytesPerRow:0,bitsPerPixel:0))
+            return try XCTUnwrap(image.representation(using:.png,properties:[:])).base64EncodedString()
+        }
+        func envelope(_ rows: [[String:String]]) throws -> String {
+            "HarborRemoteApps/2 " + (try JSONEncoder().encode(rows)).base64EncodedString()
+        }
+        let localizedName = "\u{753b}\u{56fe}"
+        var paint = ["id":String(repeating:"a",count:64),"name":localizedName,"alias":"Paint",
+                     "path":"C:\\Windows\\mspaint.exe","icon":try png(256)]
+        let other = ["id":String(repeating:"b",count:64),"name":"Editor","path":"C:\\Editor.exe"]
+        var inbox = RemoteAppCatalogInbox()
+        inbox.waiting = true
+        inbox.receive(try envelope([paint,paint,other]))
+        XCTAssertEqual(inbox.entries.count,2)
+        let entry = try XCTUnwrap(inbox.entries.first)
+        XCTAssertTrue(entry.matches(localizedName) && entry.matches("paint") && entry.matches("MSPAINT.EXE"))
+        XCTAssertFalse(entry.matches("unknown"))
+        XCTAssertEqual(entry.icon?.pixels.width,256)
+        let program = NSTextField()
+        let favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,
+            arguments:NSTextField(),directory:NSTextField(),error:NSTextField())
+        let menu = popup.results(inbox.entries)
+        XCTAssertFalse(menu.items[1].isEnabled)
+        XCTAssertNotNil(menu.items[0].image)
+        menu.performActionForItem(at:0)
+        XCTAssertEqual(program.stringValue,"||Paint")
+        paint["icon"] = try png(257)
+        inbox.waiting = true
+        inbox.receive(try envelope([paint]))
+        XCTAssertEqual(inbox.entries.count,2)
+        XCTAssertNil(RemoteAppCatalog.listings(try envelope([paint])))
+        XCTAssertNil(RemoteAppCatalog.listings(try envelope(Array(repeating:other,count:257))))
+    }
+
     func testOneShotHelperInbox() {
         let text = "HarborRemoteApps/1 WyJDYWxjIiwiRWRpdG9yIl0="
         var inbox = RemoteAppCatalogInbox()

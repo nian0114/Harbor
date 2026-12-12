@@ -7,6 +7,19 @@ import ImageIO
 struct RemoteAppIcon {
     let image: NSImage
     let pixels: CGImage
+    init?(png: Data) {
+        guard png.count <= 262144, png.starts(with:[137,80,78,71,13,10,26,10]),
+              let source = CGImageSourceCreateWithData(png as CFData,nil),
+              CGImageSourceGetCount(source) == 1,
+              let info = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int,
+              let height = info[kCGImagePropertyPixelHeight] as? Int,
+              (16...256).contains(width), width == height,
+              let decoded = CGImageSourceCreateImageAtIndex(source,0,nil),
+              decoded.width == width, decoded.height == height else { return nil }
+        pixels = decoded
+        image = NSImage(cgImage:decoded,size:NSSize(width:20,height:20))
+    }
     func writeICNS(to url: URL) throws {
         let sizes = [16,32,64,128,256]
         guard let output = CGImageDestinationCreateWithURL(url as CFURL,"com.apple.icns" as CFString,sizes.count,nil),
