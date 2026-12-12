@@ -32,9 +32,10 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private let screenKey = NSDeviceDescriptionKey("NSScreenNumber")
     private var pixels = Data(count:1280*720*4)
     private var received: UInt64 = 0
-    private var shown = 0, submitted = 0, completed = 0, measured = 0
-    private var lastSerial: UInt64 = 0
-    private var firstTime = 0.0, lastTime = 0.0, measurementStart = 0.0
+    private var submitted = 0, completed = 0
+    private var pacing: FramePacingStats
+    private var times = FramePacingStats.Times()
+    private var inFlight = [UInt64:FramePacingStats.Times]()
     private var validScreen = true
     private let verifyPattern = CommandLine.arguments.contains("--verify-pattern")
     private var ended = false
@@ -62,6 +63,9 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         let renderer = TerminalMetalRenderer(),
         let texture = renderer.makeFramebufferTexture(width:1280,height:720) else { return nil }
         self.renderer = renderer
+        let target = Int(ProcessInfo.processInfo.environment["HARBOR_VIDEO_TARGET_FPS"] ?? "") ?? 120
+        pacing = FramePacingStats(targetFPS:max(1,min(target,240)),
+                                 sourceVerified:CommandLine.arguments.contains("--verify-pattern"))
         self.texture = texture
         screenID = number.uint32Value
         let scale = screen.backingScaleFactor
@@ -105,7 +109,8 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 let body = try read(header.count)
                 guard body.count == header.count else { throw CocoaError(.fileReadCorruptFile) }
                 // Bound queued data to one delta; never discard a dependency.
-                try DispatchQueue.main.sync { try self.show(header,body) }
+                let arrival = CACurrentMediaTime()
+                try DispatchQueue.main.sync { try self.show(header,body,arrival:arrival) }
                 serial += 1
             }
             DispatchQueue.main.async {
@@ -121,7 +126,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         }
     }
 
-    private func show(_ header: AgentVideoHeader, _ body: Data) throws {
+    private func show(_ header: AgentVideoHeader, _ body: Data, arrival: Double) throws {
         pixels.withUnsafeMutableBytes { dst in
             body.withUnsafeBytes { src in
                 for row in 0..<header.h {
@@ -134,6 +139,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
         received = header.serial
+        times = FramePacingStats.Times(receive:arrival,decode:CACurrentMediaTime())
         dirty = dirty.union(CGRect(x:header.x,y:header.y,width:header.w,height:header.h))
         draw()
     }
@@ -161,6 +167,8 @@ final class AgentVideo: NSObject, NSWindowDelegate {
            renderer.draw([.image(texture,CGRect(origin:.zero,size:size))],background:Theme.RGBA(0),
                          size:size,scale:window.backingScaleFactor,layer:layer,serial:received) {
             submitted += 1
+            times.submit = CACurrentMediaTime()
+            inFlight[received] = times
             dirty = .null
         } else if !retryScheduled {
             retryScheduled = true
@@ -174,14 +182,8 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private func presented(_ serial: UInt64, _ time: Double) {
         completed += 1
         defer { finishIfReady() }
-        guard time > 0, time > lastTime, serial > lastSerial else { return }
-        if shown == 0 { firstTime = time }
-        shown += 1
-        lastTime = time
-        lastSerial = serial
-        if time-firstTime >= 1 {
-            if measurementStart == 0 { measurementStart = time }
-            measured += 1
+        let timing = inFlight.removeValue(forKey:serial) ?? .init()
+        if pacing.record(serial:serial,at:time,times:timing) {
             validScreen = validScreen && (window.screen?.deviceDescription[screenKey] as? NSNumber)?.uint32Value == screenID &&
                 window.screen?.frame.contains(window.frame) == true && window.occlusionState.contains(.visible)
         }
@@ -189,10 +191,10 @@ final class AgentVideo: NSObject, NSWindowDelegate {
 
     private func finishIfReady() {
         guard ended, dirty.isNull, completed == submitted else { return }
-        let seconds = measured > 1 ? lastTime-measurementStart : 0
-        let fps = seconds > 0 ? Double(measured-1)/seconds : 0
-        print("Agent received=\(received) submitted=\(submitted) shown=\(shown) measured=\(measured) seconds=\(seconds) fps=\(fps) visible=\(validScreen)")
-        status = shown > 0 && validScreen ? 0 : 1
+        let report = pacing.report(through:received)
+        print("Agent received=\(received) submitted=\(submitted) shown=\(report.shown) measured=\(report.measured) seconds=\(report.seconds) fps=\(report.fps) visible=\(validScreen)")
+        if let json = try? report.json() { print(json) }
+        status = report.shown > 0 && validScreen ? 0 : 1
         stop()
     }
 }

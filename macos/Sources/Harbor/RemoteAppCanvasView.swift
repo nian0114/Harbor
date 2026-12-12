@@ -81,6 +81,19 @@ final class RemoteAppCanvasView: RdCanvasView {
         if window.ignoresMouseEvents != ignore { window.ignoresMouseEvents = ignore }
     }
     private let renderer: TerminalMetalRenderer
+    private var sample: FramePacingStats?
+    func beginPacingSample(targetFPS: Int) {
+        sample = FramePacingStats(targetFPS:targetFPS,sourceVerified:false)
+        let start = CACurrentMediaTime()
+        renderer.onFramePresented = { [weak self] _, time in
+            if time >= start { self?.sample?.record(serial:nil,at:time) }
+        }
+    }
+    func endPacingSample() -> FramePacingStats.Report? {
+        renderer.onFramePresented = nil
+        defer { sample = nil }
+        return sample?.report
+    }
     var presentedFrames: Int { renderer.presentationDiagnostics["presented"] as? Int ?? 0 }
     var presentationDiagnostics: [String:Any] {
         var result = renderer.presentationDiagnostics

@@ -316,7 +316,12 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertEqual(canvas.presentationDiagnostics["submitted"] as? Int,submitted+1)
         pump(0.05)
         let before = canvas.presentedFrames, initial = count, start = CACurrentMediaTime()
+        canvas.beginPacingSample(targetFPS:max(1,screen.maximumFramesPerSecond))
         try feed(seconds:5)
+        let report = try XCTUnwrap(canvas.endPacingSample())
+        XCTAssertNil(report.lossRatio)
+        XCTAssertGreaterThan(report.measured,1)
+        print(try report.json())
         let elapsed = CACurrentMediaTime()-start
         let shown = canvas.presentedFrames-before
         print("RAIL display=\(id) builtin=\(CGDisplayIsBuiltin(id)) maxHz=\(screen.maximumFramesPerSecond) lowPower=\(process.isLowPowerModeEnabled) inputHz=\(Double(count-initial)/elapsed) presentedFPS=\(Double(shown)/elapsed) diagnostics=\(canvas.presentationDiagnostics)")
