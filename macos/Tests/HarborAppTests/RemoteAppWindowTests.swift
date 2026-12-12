@@ -330,6 +330,8 @@ final class RemoteAppWindowTests: XCTestCase {
             XCTAssertEqual(canvas.lastUploadRegion,CGRect(x:0,y:0,width:100,height:50))
             windows.receive(event)
             XCTAssertEqual(canvas.lastUploadRegion,CGRect(x:12,y:8,width:3,height:2))
+            XCTAssertEqual(canvas.presentationDiagnostics["coalescedUpdates"] as? Int,1)
+            XCTAssertEqual(canvas.presentationDiagnostics["awaitingDraw"] as? Int,1)
         }
         XCTAssertEqual(canvas.surface?.width,100)
         XCTAssertEqual(canvas.surface?.height,50)

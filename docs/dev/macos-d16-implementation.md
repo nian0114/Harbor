@@ -582,3 +582,11 @@ HARBOR_RAIL_LIVE=1 HARBOR_RAIL_INPUT=1 HARBOR_RAIL_REUSE=1 HARBOR_RAIL_NATIVE_FO
 ```sh
 HARBOR_RAIL_LIVE=1 HARBOR_RAIL_INPUT=1 HARBOR_RAIL_REUSE=1 HARBOR_RAIL_HOLD_SECONDS=300 python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter RemoteAppLiveTests
 ```
+
+### RemoteApp 窗口帧统计
+
+同时启用 `HARBOR_RAIL_NATIVE_FOCUS=1` 和 `HARBOR_RAIL_BENCHMARK=1` 可在内建屏上采样经典计算器。对同一代独立窗口，测试检查采样期内的等式：
+
+`收到的窗口帧 = Metal 提交次数 − 重复绘制次数 + 提交前合并次数 + 待绘制状态变化量`
+
+2026-12-12 实机采样约 5 秒，收到 94 帧，提交 79 次，合并 15 次，无重复绘制，待绘制状态变化量为 0。2 次延迟上传可能与合并重叠，不单独相加。呈现回调异步到达，本轮计入 80 次成功呈现，不能逐次对应同一时间段内的提交。统计从 Core 队列出队后开始，不计入服务端及 Core 内部合帧。

@@ -330,10 +330,15 @@ final class RemoteAppLiveTests: XCTestCase {
                 let elapsed = CACurrentMediaTime()-start
                 let frames = inputFrames-received, shown = calculator.canvas.presentedFrames-presented
                 let diagnostics = calculator.canvas.presentationDiagnostics
-                for name in ["drawRequests","submitted","skipped","backpressure","drawableUnavailable"] {
-                    let delta = (diagnostics[name] as? Int ?? 0) - (baseline[name] as? Int ?? 0)
-                    print("RAIL benchmark \(name)=\(delta)")
+                func delta(_ name: String) -> Int {
+                    (diagnostics[name] as? Int ?? 0) - (baseline[name] as? Int ?? 0)
                 }
+                for name in ["drawRequests","submitted","skipped","backpressure","drawableUnavailable",
+                             "coalescedUpdates","deferredUploads","repeatedDraws","awaitingDraw"] {
+                    print("RAIL benchmark \(name)=\(delta(name))")
+                }
+                XCTAssertEqual(frames,delta("submitted") - delta("repeatedDraws") +
+                               delta("coalescedUpdates") + delta("awaitingDraw"))
                 print("RAIL builtin=\(displayID) maxHz=\(screen.maximumFramesPerSecond) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) seconds=\(elapsed) keys=\(sent) received=\(frames) presented=\(shown) receiveFPS=\(Double(frames)/elapsed) presentedFPS=\(Double(shown)/elapsed)")
                 XCTAssertGreaterThan(sent,0)
                 XCTAssertGreaterThan(frames,0)

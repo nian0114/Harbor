@@ -16,15 +16,22 @@ final class RemoteAppCanvasView: RdCanvasView {
     var needsMouseTracking: Bool { partialShape || routingPending }
     private(set) var surface: MTLTexture?
     private var pending: (bytes:Data,width:Int,height:Int)?
+    private var awaitingDraw = false
+    private var coalescedUpdates = 0
+    private var deferredUploads = 0
+    private var repeatedDraws = 0
 
     private(set) var lastUploadRegion: CGRect?
     func receiveSurface(_ bytes: UnsafeRawPointer, width: Int, height: Int, damage: CGRect? = nil) {
         guard (1...8192).contains(width), (1...8192).contains(height), width*height <= 16777216 else { return }
         missedPresentations = 0
+        if awaitingDraw { coalescedUpdates += 1 }
+        awaitingDraw = true
         // A deferred snapshot may include changes absent from the new damage.
         let region = pending == nil ? damage : nil
         pending = nil
         if !upload(bytes,width:width,height:height,damage:region) {
+            deferredUploads += 1
             pending = (Data(bytes:bytes,count:width*height*4),width,height)
         }
         needsDisplay = true
@@ -66,7 +73,14 @@ final class RemoteAppCanvasView: RdCanvasView {
     }
     private let renderer: TerminalMetalRenderer
     var presentedFrames: Int { renderer.presentationDiagnostics["presented"] as? Int ?? 0 }
-    var presentationDiagnostics: [String:Any] { renderer.presentationDiagnostics }
+    var presentationDiagnostics: [String:Any] {
+        var result = renderer.presentationDiagnostics
+        result["coalescedUpdates"] = coalescedUpdates
+        result["deferredUploads"] = deferredUploads
+        result["repeatedDraws"] = repeatedDraws
+        result["awaitingDraw"] = awaitingDraw ? 1 : 0
+        return result
+    }
     private var retryScheduled = false
     private var missedPresentations = 0
     func redisplayAfterVisibilityChange() {
@@ -137,7 +151,12 @@ final class RemoteAppCanvasView: RdCanvasView {
             return .imageRegion(texture,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),source:crop)
         }
         // Failed drawable acquisition or upload backpressure retains damage.
-        if !renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu) || (surface == nil && source.hasPendingDamage) {
+        let submitted = renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu)
+        if submitted && surface != nil {
+            if !awaitingDraw { repeatedDraws += 1 }
+            awaitingDraw = false
+        }
+        if !submitted || (surface == nil && source.hasPendingDamage) {
             retryDisplay()
         }
     }
