@@ -6,7 +6,35 @@ import QuartzCore
 /// The server draws its own non-client area into the borderless native window.
 final class RemoteAppCanvasView: RdCanvasView {
     let source: RemoteAppFramebuffer
-    var state: RemoteAppWindowState { didSet { needsDisplay = true } }
+    var state: RemoteAppWindowState { didSet { regionSize = nil; needsDisplay = true } }
+    private var regionSize: CGSize?
+    private var regions: [CGRect] = []
+    var onShapeChange: (() -> Void)?
+    private var partialShape = false
+    private var routingPending = true
+    var needsMouseTracking: Bool { partialShape || routingPending }
+
+    private func refreshRegions() {
+        let size = source.texture.map { CGSize(width:$0.width,height:$0.height) } ?? .zero
+        guard regionSize != size else { return }
+        regionSize = size
+        regions = state.paintRegions(framebuffer:size)
+        let full = CGRect(x:0,y:0,width:state.width,height:state.height)
+        partialShape = !regions.isEmpty && !regions.contains(full)
+        routingPending = true
+        onShapeChange?()
+    }
+
+    func updateMouseRouting(screen: CGPoint, buttons: Int) {
+        guard let window else { return }
+        refreshRegions()
+        // Keep the current recipient until AppKit has delivered mouse-up.
+        guard buttons == 0 else { return }
+        routingPending = false
+        let local = convert(window.convertPoint(fromScreen:screen),from:nil)
+        let ignore = regions.isEmpty || (partialShape && fbPoint(local) == nil)
+        if window.ignoresMouseEvents != ignore { window.ignoresMouseEvents = ignore }
+    }
     private let renderer: TerminalMetalRenderer
     private var retryScheduled = false
 
@@ -34,9 +62,10 @@ final class RemoteAppCanvasView: RdCanvasView {
         (0,0,Double(bounds.width),Double(bounds.height))
     }
     override func fbPoint(_ p: NSPoint) -> (Int, Int)? {
-        guard bounds.width > 0, bounds.height > 0, let texture = source.texture else { return nil }
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        refreshRegions()
         let point = CGPoint(x:p.x/bounds.width*CGFloat(state.width),y:p.y/bounds.height*CGFloat(state.height))
-        guard state.paintRegions(framebuffer:CGSize(width:texture.width,height:texture.height)).contains(where:{ $0.contains(point) }) else { return nil }
+        guard regions.contains(where:{ $0.contains(point) }) else { return nil }
         return (state.x+Int(point.x),state.y+Int(point.y))
     }
     override func updateLayer() {
@@ -50,7 +79,10 @@ final class RemoteAppCanvasView: RdCanvasView {
             return // Wait for FRAME/RESIZE; no drawable loop before any pixels.
         }
         let sx = bounds.width/CGFloat(state.width), sy = bounds.height/CGFloat(state.height)
-        let paints: [TerminalPaint] = state.paintRegions(framebuffer:CGSize(width:texture.width,height:texture.height)).map { r in
+        if regionSize != CGSize(width:texture.width,height:texture.height) {
+            updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
+        }
+        let paints: [TerminalPaint] = regions.map { r in
                 .imageRegion(texture,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),
                              source:r.offsetBy(dx:CGFloat(state.x),dy:CGFloat(state.y)))
         }

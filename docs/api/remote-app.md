@@ -250,6 +250,14 @@ back to absolute physical pixels. Unknown/empty visibility stays transparent;
 sampling clamps to texel centers to avoid neighboring-window bleed on scaling.
 It must not be used for GFX window surfaces without a surface-to-window adapter.
 
+The Mac canvas caches these same regions for pointer routing. Empty windows
+ignore mouse events. Partially visible windows share one session timer targeting
+120 samples per second to toggle AppKit mouse passthrough at the cursor.
+Mouse buttons held during a shape change defer the switch until release.
+Dragging into a hole releases the remote button at its last valid position.
+This is sampled routing. Fast clicks between updates may reach the previous
+window, and actual cross-application clicks still need desktop verification.
+
 ## macOS native presentation
 
 RDP tabs expose seamless mode in their view and context menus; VNC omits it.
@@ -323,8 +331,7 @@ progress, session detail and the connected toolbar. It does not relaunch the
 RemoteApp. Launch denial, uncertain execution results, authentication/certificate
 errors, post-readiness channel loss and malformed orders keep their own error workflow rather
 than masquerading as unsupported-host readiness. Other L3 compatibility paths
-remain pending. Complete native
-shape hit-through and further real-Windows owned/modal-window compatibility,
+remain pending. Cross-application mouse routing and real-Windows owned/modal-window compatibility,
 multiple app launches on one connection, icons and Dock proxies remain pending.
 
 The production settings, channel binding/window callbacks, bounded metadata,
