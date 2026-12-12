@@ -1,0 +1,17 @@
+# RDP 文件目录往返验收
+
+2026-12-13 基于 `7f80ff00` 加目录回环测试，Mac arm64 Debug、FreeRDP 3.32.2。Core 的 11 项 RDP 测试和 Mac 的 17 项文件剪贴板测试通过。回环使用生产发送快照、FileGroupDescriptorW 编解码、FileContents 分块读取和目录接收器。两次传输分别核对源、中间和返回目录，文件按 SHA-256 和字节数核对，目录包括空目录，名称按 Unicode NFC 对齐。遇到同名目标时保留原内容，分块中断后无暂存树或已发布目标。
+
+## 复测
+
+```sh
+.cache/macos-sysroot/tools/venv/bin/meson test -C .cache/macos-build/arm64 rd-rdp-roundtrip --print-errorlogs
+python3 scripts/check-rdp-roundtrip.py --loopback .cache/macos-build/arm64/core/tests/rd_file_loopback --mib 2048
+python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter 'RdpRemoteFilesTests|RdpClipboardFilesTests'
+```
+
+大文件为 2147483652 字节，三次比对均无差异，SHA-256 为 `c5d2bf408bd6946cb19aa0fe4bc2049c6f209c8c3b059ef338de711679f0c6ee`。另有中文、空格、组合字符、非 BMP 字符、空文件及嵌套空目录。
+
+## Windows 实机待验
+
+用 `python3 scripts/check-rdp-roundtrip.py --fixture SOURCE --mib 2048` 创建新的测试目录。拖到 RDP 画布，在 Windows 资源管理器按 Ctrl+V。选中落盘目录按 Ctrl+C，在 Finder 另一目录按 ⌘V。用 `python3 scripts/check-rdp-roundtrip.py --compare SOURCE RETURNED` 核对两个不同路径。再按相反方向重复，记录剪贴板方向、取消、断开及同名冲突的实际结果。Core 回环不经过 Windows Shell、网络和 Finder，不能替代这些证据。
