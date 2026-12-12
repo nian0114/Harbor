@@ -25,12 +25,12 @@ struct AgentVideoHeader {
 /// Explicit stdin viewer. No host connection or discovery runs in the normal app.
 final class AgentVideo: NSObject, NSWindowDelegate {
     private let renderer: TerminalMetalRenderer
-    private let texture: MTLTexture
+    private var texture: MTLTexture
     private let layer = CAMetalLayer()
     private let window: NSWindow
     private let screenID: CGDirectDisplayID
     private let screenKey = NSDeviceDescriptionKey("NSScreenNumber")
-    private var pixels = Data(count:1280*720*4)
+    private var pixels = Data()
     private var received: UInt64 = 0
     private var submitted = 0, completed = 0
     private var pacing: FramePacingStats
@@ -100,18 +100,20 @@ final class AgentVideo: NSObject, NSWindowDelegate {
             }
             return data
         }
-        var serial: UInt64 = 1
         do {
-            while true {
-                let data = try read(20)
-                if data.isEmpty && serial > 1 { break }
-                guard let header = AgentVideoHeader(data,expected:serial) else { throw CocoaError(.fileReadCorruptFile) }
-                let body = try read(header.count)
-                guard body.count == header.count else { throw CocoaError(.fileReadCorruptFile) }
-                // Bound queued data to one delta; never discard a dependency.
-                let arrival = CACurrentMediaTime()
-                try DispatchQueue.main.sync { try self.show(header,body,arrival:arrival) }
-                serial += 1
+            var decoder = try AgentRawDecoder(read:read)
+            let slots = DispatchSemaphore(value:2)
+            while let damage = try decoder.next(verify:verifyPattern) {
+                slots.wait()
+                let (width,height,seq) = (decoder.width,decoder.height,decoder.serial)
+                let (pixels,timing,fps) = (decoder.pixels,decoder.times,decoder.fps)
+                DispatchQueue.main.async {
+                    defer { slots.signal() }
+                    if seq == 1, let fps {
+                        self.pacing = FramePacingStats(targetFPS:fps,sourceVerified:self.verifyPattern)
+                    }
+                    self.show(pixels,width:width,height:height,serial:seq,timing:timing,damage:damage)
+                }
             }
             DispatchQueue.main.async {
                 self.ended = true
@@ -126,21 +128,26 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         }
     }
 
-    private func show(_ header: AgentVideoHeader, _ body: Data, arrival: Double) throws {
-        pixels.withUnsafeMutableBytes { dst in
-            body.withUnsafeBytes { src in
-                for row in 0..<header.h {
-                    let offset = ((header.y+row)*1280+header.x)*4
-                    memcpy(dst.baseAddress!+offset,src.baseAddress!+row*header.w*4,header.w*4)
-                }
+    private func show(_ pixels: Data, width: Int, height: Int, serial: UInt64,
+                      timing: FramePacingStats.Times, damage: CGRect) {
+        if width != texture.width || height != texture.height {
+            guard let next = renderer.makeFramebufferTexture(width:width,height:height) else {
+                stop()
+                return
             }
+            texture = next
+            dirty = .null
+            let scale = window.backingScaleFactor
+            let size = CGSize(width:CGFloat(width)/scale,height:CGFloat(height)/scale)
+            let center = CGPoint(x:window.frame.midX,y:window.frame.midY)
+            var frame = window.frameRect(forContentRect:CGRect(origin:.zero,size:size))
+            frame.origin = CGPoint(x:center.x-frame.width/2,y:center.y-frame.height/2)
+            window.setFrame(frame,display:true)
         }
-        if verifyPattern && !Self.matchesPattern(pixels,serial:header.serial) {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        received = header.serial
-        times = FramePacingStats.Times(receive:arrival,decode:CACurrentMediaTime())
-        dirty = dirty.union(CGRect(x:header.x,y:header.y,width:header.w,height:header.h))
+        self.pixels = pixels
+        received = serial
+        times = timing
+        dirty = dirty.union(damage)
         draw()
     }
 
@@ -163,13 +170,14 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private func draw() {
         guard !dirty.isNull else { return }
         let size = window.contentView!.bounds.size
-        if pixels.withUnsafeBytes({ renderer.uploadFramebuffer($0.baseAddress!,stride:5120,to:texture,region:dirty) }),
+        if pixels.withUnsafeBytes({ renderer.uploadFramebuffer($0.baseAddress!,stride:texture.width*4,to:texture,region:dirty) }),
            renderer.draw([.image(texture,CGRect(origin:.zero,size:size))],background:Theme.RGBA(0),
                          size:size,scale:window.backingScaleFactor,layer:layer,serial:received) {
             submitted += 1
             times.submit = CACurrentMediaTime()
             inFlight[received] = times
             dirty = .null
+            pixels = Data()
         } else if !retryScheduled {
             retryScheduled = true
             DispatchQueue.main.asyncAfter(deadline:.now()+0.002) { [weak self] in

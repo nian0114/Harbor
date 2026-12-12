@@ -21,8 +21,18 @@ type encoder struct {
 }
 
 func (e *encoder) send(out io.Writer, pixels []byte) error {
+	return e.sendRaw(out, pixels, width, height, nil)
+}
+
+func (e *encoder) sendRaw(out io.Writer, pixels []byte, width, height int, stream *hav2) error {
+	stride := width * 4
+	if width <= 0 || width > 1920 || width%16 != 0 || height <= 0 || height > 1080 || len(pixels) != stride*height {
+		return fmt.Errorf("invalid raw frame")
+	}
+	key := e.previous == nil || (stream != nil && (stream.w != width || stream.h != height))
+	capture := time.Now()
 	x, y, right, bottom := 0, 0, width, height
-	if e.previous != nil {
+	if !key {
 		x, y, right, bottom = width, height, 0, 0
 		for row := 0; row < height; row++ {
 			start := row * stride
@@ -51,16 +61,24 @@ func (e *encoder) send(out io.Writer, pixels []byte) error {
 		}
 	} else {
 		e.previous = make([]byte, stride*height)
-		e.packet = make([]byte, 0, 20+stride*height)
+		e.packet = make([]byte, 0, 56+stride*height)
 	}
-	p := append(e.packet[:0], "HAV1"...)
-	p = binary.LittleEndian.AppendUint64(p, e.serial+1)
+	p := e.packet[:0]
+	if stream == nil {
+		p = append(p, "HAV1"...)
+		p = binary.LittleEndian.AppendUint64(p, e.serial+1)
+	} else {
+		p = stream.frame(p, width, height, key, e.serial+1, capture, 8+(right-x)*(bottom-y)*4)
+	}
 	for _, v := range []int{x, y, right - x, bottom - y} {
 		p = binary.LittleEndian.AppendUint16(p, uint16(v))
 	}
 	for row := y; row < bottom; row++ {
 		start, end := row*stride+x*4, row*stride+right*4
 		p = append(p, pixels[start:end]...)
+	}
+	if stream != nil {
+		binary.LittleEndian.PutUint64(p[32:], uint64(time.Since(stream.origin)))
 	}
 	n, err := out.Write(p)
 	if err != nil {
@@ -106,10 +124,19 @@ func absOffset(n int) int {
 }
 
 func run() error {
+	version := flag.Int("version", 1, "wire format (1 or 2)")
+	resolution := flag.Int("height", 0, "HAV2 height (720 or 1080)")
+	resize := flag.Int("resize-at", 0, "switch HAV2 pattern size at this frame (1-based)")
 	source := flag.String("source", "", "pattern or bgra (1280x720 stdin)")
 	fps := flag.Int("fps", 120, "pattern frames per second")
 	seconds := flag.Int("seconds", 9, "pattern duration")
 	flag.Parse()
+	if *version == 2 {
+		return runV2(os.Stdin, os.Stdout, *source, *resolution, *fps, *seconds, *resize)
+	}
+	if *version != 1 || *resolution != 0 || *resize != 0 {
+		return fmt.Errorf("use -version 2 for dynamic dimensions")
+	}
 	if (*source != "pattern" && *source != "bgra") || *fps < 1 || *fps > 240 || *seconds < 1 || *seconds > 120 {
 		return fmt.Errorf("expected -source pattern|bgra, fps 1..240, seconds 1..120")
 	}

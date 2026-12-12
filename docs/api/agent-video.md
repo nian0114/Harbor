@@ -1,8 +1,8 @@
-# Harbor Agent video v1
+# Harbor Agent video
 
 This experimental local video path runs only when explicitly invoked. Normal RDP sessions keep their existing behavior. The sender never starts desktop capture. It accepts either a generated moving pattern or a caller-supplied opaque BGRA stream. The viewer opens a separate read-only window. There is no remote input, device pairing, authentication or encryption in this format. Keep it on local pipes or loopback.
 
-## Stream
+## HAV1 stream
 
 Use an ordered binary byte stream. Each record has a 20-byte header followed by one tightly packed update rectangle. All integers are unsigned little-endian. The canvas is fixed at 1280 × 720, top-left origin, BGRA8 with alpha 255.
 
@@ -17,6 +17,38 @@ Use an ordered binary byte stream. Each record has a 20-byte header followed by 
 | 20 | 4 × width × height | Top-first BGRA rows, no padding |
 
 The first frame covers the entire canvas. Reject empty rectangles, out-of-bounds coordinates, missing records and incomplete payloads. EOF is valid between complete records. Restart with a full frame after an error. The encoder suppresses identical frames and rounds horizontal damage to 16-pixel groups. The viewer applies every patch to its CPU image, combining pending regions when the GPU is busy. No missing delta can be skipped to resume decoding.
+
+## HAV2 raw stream
+
+All integers are unsigned little-endian. The sender declares its format in a 16-byte stream preamble. A stdin viewer accepts or rejects the declaration before consuming any frames. The current implementation accepts raw opaque BGRA only.
+
+| Offset | Bytes | Stream preamble |
+| --- | --- | --- |
+| 0 | 4 | ASCII `HAV2` |
+| 4 | 2 | Header length 16 |
+| 6 | 1 | Codec 0 raw, 1 reserved H.264, 2 reserved HEVC |
+| 7 | 1 | Format 1 BGRA, 2 reserved NV12 |
+| 8 | 4 | Maximum width and height as two uint16 values, at most 1920 × 1080 |
+| 12 | 2 | Target Hz in 1…240 |
+| 14 | 2 | Reserved zero |
+
+| Offset | Bytes | Frame header |
+| --- | --- | --- |
+| 0 | 4 | ASCII `HAV2` |
+| 4 | 2 | Header length 48 |
+| 6 | 2 | Flags 1 key, 2 size changed, 4 refresh. All other bits zero |
+| 8 | 2 | Codec and format bytes matching the stream |
+| 10 | 4 | Actual width and height as two uint16 values |
+| 14 | 2 | Raw rectangle count 1…64 |
+| 16 | 8 | Contiguous sequence from 1 |
+| 24 | 8 | Capture time in nanoseconds from sender start |
+| 32 | 8 | Encoding completion time on the same clock |
+| 40 | 4 | Total payload bytes |
+| 44 | 4 | Reserved zero |
+
+Each rectangle has uint16 x, y, width and height followed immediately by tightly packed top-first BGRA. Apply in wire order. Total payload cannot exceed canvas bytes plus 8 bytes per rectangle. The first frame, refreshes and dimension changes require a key with exactly one full-canvas rectangle. Set the size flag only on an actual change after the first frame. Reject gaps, malformed records, reserved fields, overrun and trailing payload bytes. A raw stream with a missing dependency must restart with a fresh preamble and key. Do not subtract sender timestamps from local presentation timestamps without clock alignment.
+
+The Go sender accepts `-version 2 -height 1080` or `-version 2 -height 720`. With `-source pattern`, optional `-resize-at N` changes between the two sizes on frame N (one-based). The marker's origin is (64,64). The viewer also accepts caller-supplied raw frames without marker verification. Compressed streams and control feedback are pending.
 
 ## Frame marker v1
 

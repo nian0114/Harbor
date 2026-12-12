@@ -4,6 +4,46 @@ import CHarbor
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    private func rawStream(_ changes: [Int:UInt8] = [:], truncate: Int = 0) throws -> AgentRawDecoder {
+        var data = Data("HAV2".utf8)
+        data.append(contentsOf:[16,0,0,1,128,7,56,4,120,0,0,0])
+        func record(_ seq: UInt8, _ flags: UInt8, _ width: UInt8) {
+            data.append(contentsOf:"HAV2".utf8)
+            data.append(contentsOf:[48,0,flags,0,0,1,width,0,1,0,1,0,seq])
+            data.append(Data(count:23))
+            data.append(contentsOf:[8+width*4,0,0,0,0,0,0,0,0,0,0,0,width,0,1,0])
+            data.append(Data(repeating:seq,count:Int(width)*4))
+        }
+        record(1,1,1)
+        record(2,3,2)
+        for (offset,value) in changes { data[offset] = value }
+        data.removeLast(truncate)
+        var offset = 0
+        return try AgentRawDecoder { count in
+            let end = min(data.count,offset+count)
+            defer { offset = end }
+            return data.subdata(in:offset..<end)
+        }
+    }
+
+    func testRawResizeAndInvalidRecords() throws {
+        var decoder = try rawStream()
+        XCTAssertEqual(decoder.fps,120)
+        XCTAssertEqual(try decoder.next(verify:false)?.width,1)
+        XCTAssertEqual(try decoder.next(verify:false)?.width,2)
+        XCTAssertEqual(decoder.pixels,Data(repeating:2,count:8))
+        XCTAssertNil(try decoder.next(verify:false))
+        for change: [Int:UInt8] in [[20:47],[22:0],[32:2],[56:255],[64:1],[76+6:2],[76+6:1],[76+52:1]] {
+            var invalid = try rawStream(change)
+            XCTAssertThrowsError(try {
+                _ = try invalid.next(verify:false)
+                _ = try invalid.next(verify:false)
+            }())
+        }
+        var truncated = try rawStream(truncate:1)
+        _ = try truncated.next(verify:false)
+        XCTAssertThrowsError(try truncated.next(verify:false))
+    }
     func testMarkerSurvivesJPEGAndRejectsCorruption() throws {
         let width = 128, height = 32, stride = width*4
         var data = [UInt8](repeating:0,count:stride*height)
