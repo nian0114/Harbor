@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"io"
 	"os"
@@ -13,6 +14,32 @@ import (
 type duplex struct {
 	io.Reader
 	io.Writer
+}
+
+func TestCatalogFragments(t *testing.T) {
+	text := "HarborRemoteApps/2 " + strings.Repeat("a", 65536)
+	var wire bytes.Buffer
+	accept, _ := helperFrame(2, nil)
+	ack, _ := helperFrame(3, nil)
+	if err := sendCatalog(duplex{bytes.NewReader(append(accept, ack...)), &wire}, text); err != nil {
+		t.Fatal(err)
+	}
+	wire.Next(12)
+	for start := 0; start < len(text); start += dvcMax - 8 {
+		header := wire.Next(12)
+		if len(header) != 12 || header[6] != 17 {
+			t.Fatal("missing part")
+		}
+		n := int(binary.LittleEndian.Uint32(header[8:]))
+		data := wire.Next(n)
+		if n > 65536 || len(data) != n || int(binary.LittleEndian.Uint32(data)) != len(text) ||
+			int(binary.LittleEndian.Uint32(data[4:])) != start || string(data[8:]) != text[start:start+n-8] {
+			t.Fatal("bad fragment")
+		}
+	}
+	if wire.Len() != 0 {
+		t.Fatal("trailing data")
+	}
 }
 
 func TestWTSReply(t *testing.T) {

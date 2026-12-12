@@ -1,5 +1,7 @@
 # Harbor RDP dynamic virtual channels v1
 
+HarborHelper message 17 carries a fragment of one `HarborRemoteApps/2 ` ASCII envelope containing a base64 JSON array. Each payload begins with total envelope size and byte offset as two little-endian uint32 values. The maximum envelope is 8 MiB. Send contiguous pieces of 65528 bytes, except for a possibly shorter final piece. Start at zero. Do not interleave catalogs. The client checks one-shot consent throughout and sends ACK only after the entire envelope has been accepted into its event queue. Disconnect discards incomplete data.
+
 On Mac, enable one catalog delivery in the RDP menu for the current interactive connection. In Windows Helper, confirm sending the published aliases. The client ACK confirms that Core accepted the catalog envelope into the event queue. The UI independently checks the JSON and aliases before offering them in the RemoteApp favorites menu. Selecting an alias only fills the form. View-only mode and disconnect discard the list. The Helper channel does not require clipboard sharing. If delivery fails, clipboard export still requires a separate confirmation.
 
 The macOS static FreeRDP build must include the Harbor DVC loader patch. Rebuild with `bash scripts/bootstrap-macos.sh` after updating that patch. The Agent listener currently supports the handshake only.

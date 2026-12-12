@@ -4,6 +4,7 @@
 #include <stdio.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"failed line %d: %s\n",__LINE__,#x); abort(); } } while(0)
 static bool allowed;
+static bool hb_dvc_allowed(rdpContext *ctx) { (void)ctx; return allowed; }
 static unsigned delivered, writes, channel;
 static const char *catalog="HarborRemoteApps/1 WyJhYmMiXQ==";
 static bool hb_dvc_catalog(rdpContext *ctx,const uint8_t *data,size_t n)
@@ -101,6 +102,37 @@ int main(void)
             CHECK(delivered==(unsigned)(allowed && channel==1));
             CHECK(writes==1+delivered);
             CHECK(cb->OnClose(cb)==0);
+        }
+        if (channel==1) {
+            const char *original=catalog;
+            for (unsigned attempt=0;attempt<3;attempt++) {
+                writes=delivered=0;
+                BOOL accepted=TRUE;
+                IWTSVirtualChannelCallback *cb=NULL;
+                CHECK(acceptor->OnNewChannelConnection(acceptor,&wire,NULL,&accepted,&cb)==0);
+                uint8_t header[12], meta[8]={1,0,1};
+                static char body[65538];
+                memset(body,'x',65537);
+                catalog=body;
+                CHECK(hb_dvc_header(header,1,1,0));
+                feed(cb,header,12);
+                CHECK(hb_dvc_header(header,1,17,65536));
+                feed(cb,header,12);
+                feed(cb,meta,8);
+                feed(cb,(uint8_t *)body,65528);
+                CHECK(writes==1 && !delivered);
+                if (attempt) {
+                    meta[4]=attempt==1?247:248;
+                    meta[5]=255;
+                    CHECK(hb_dvc_header(header,1,17,17));
+                    feed(cb,header,12);
+                    feed(cb,meta,8);
+                    feed(cb,(uint8_t *)body,9);
+                    CHECK(delivered==(attempt==2) && writes==1+delivered);
+                }
+                CHECK(cb->OnClose(cb)==0);
+            }
+            catalog=original;
         }
         CHECK(plugin->Terminated(plugin)==0 && !acceptor);
     }
