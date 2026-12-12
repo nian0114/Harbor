@@ -254,9 +254,13 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertEqual(point.0,120); XCTAssertEqual(point.1,140)
         XCTAssertNil(canvas.fbPoint(CGPoint(x:canvas.bounds.width*0.75,y:canvas.bounds.height/2)))
         event.px = nil; event.w = 0; event.h = 0
+        let previousTexture = try XCTUnwrap(canvas.surface)
         windows.receive(event)
-        XCTAssertNil(canvas.surface)
-        XCTAssertNil(canvas.fbPoint(.zero))
+        XCTAssertTrue(canvas.surface === previousTexture)
+        XCTAssertNotNil(canvas.fbPoint(.zero))
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,generation:2)
+        try window(windows,generation:3)
+        XCTAssertNil(windows.entries[10]?.canvas.surface)
     }
     func testProxyChoosesVisibleWindowWhenActiveIsGoneOrMinimized() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
