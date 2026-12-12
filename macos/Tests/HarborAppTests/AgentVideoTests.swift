@@ -5,6 +5,34 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testH264RejectsMissingParameterSets() {
+        let decoder = AgentH264()
+        let idr = Data([0,0,0,1,0x65,0x80])
+        XCTAssertThrowsError(try decoder.decode(idr,key:true,width:1920,height:1080))
+        XCTAssertThrowsError(try decoder.decode(idr,key:false,width:1920,height:1080))
+    }
+
+    func testH264FixtureAndMetalColor() throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
+            throw XCTSkip("Generate a fixture with scripts/test-agent-encoder.py --output PATH")
+        }
+        let file = try FileHandle(forReadingFrom:URL(fileURLWithPath:path))
+        defer { try? file.close() }
+        var decoder = try AgentRawDecoder { try file.read(upToCount:$0) ?? Data() }
+        let rect = try XCTUnwrap(decoder.next(verify:true))
+        XCTAssertTrue(decoder.pixels.isEmpty)
+        let renderer = try XCTUnwrap(TerminalMetalRenderer())
+        let planes = try XCTUnwrap(renderer.planes(XCTUnwrap(decoder.image)))
+        let image = try XCTUnwrap(renderer.image([.nv12(planes,rect)],background:.init(0),size:rect.size))
+        let data = try XCTUnwrap(image.dataProvider?.data)
+        let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+        let offset = 540*image.bytesPerRow+64*4
+        for (i,value) in [143,190,45].enumerated() {
+            XCTAssertEqual(Double(bytes[offset+i]),Double(value),accuracy:8)
+        }
+        for _ in 1..<30 { XCTAssertNotNil(try decoder.next(verify:true)) }
+    }
+
     func testUploadSlotsRemainExclusiveUntilCompletion() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
         let pool = FrameUploadPool()

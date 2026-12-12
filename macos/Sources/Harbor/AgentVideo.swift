@@ -31,6 +31,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private let screenID: CGDirectDisplayID
     private let screenKey = NSDeviceDescriptionKey("NSScreenNumber")
     private var pixels = Data()
+    private var planes: AgentPlanes?
     private var received: UInt64 = 0
     private var submitted = 0, completed = 0
     private var pacing: FramePacingStats
@@ -107,11 +108,15 @@ final class AgentVideo: NSObject, NSWindowDelegate {
             while let damage = try decoder.next(verify:verifyPattern) {
                 slots.wait()
                 let (width,height,seq) = (decoder.width,decoder.height,decoder.serial)
-                let (pixels,timing,fps) = (decoder.pixels,decoder.times,decoder.fps)
+                let (pixels,timing,fps,image) = (decoder.pixels,decoder.times,decoder.fps,decoder.image)
                 DispatchQueue.main.async {
                     defer { slots.signal() }
                     if seq == 1, let fps {
                         self.pacing = FramePacingStats(targetFPS:fps,sourceVerified:self.verifyPattern)
+                    }
+                    if let image {
+                        guard let planes = self.renderer.planes(image) else { self.stop(); return }
+                        self.planes = planes
                     }
                     self.show(pixels,width:width,height:height,serial:seq,timing:timing,damage:damage)
                 }
@@ -172,8 +177,10 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private func draw() {
         guard !dirty.isNull else { return }
         let size = window.contentView!.bounds.size
+        let rect = CGRect(origin:.zero,size:size)
+        let paint = planes.map { TerminalPaint.nv12($0,rect) } ?? .image(texture,rect)
         if pixels.isEmpty || pixels.withUnsafeBytes({ renderer.uploadFramebuffer($0.baseAddress!,stride:texture.width*4,to:texture,region:dirty) }),
-           renderer.draw([.image(texture,CGRect(origin:.zero,size:size))],background:Theme.RGBA(0),
+           renderer.draw([paint],background:Theme.RGBA(0),
                          size:size,scale:window.backingScaleFactor,layer:layer,serial:received) {
             submitted += 1
             times.submit = CACurrentMediaTime()

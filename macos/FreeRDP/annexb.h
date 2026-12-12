@@ -13,7 +13,7 @@ typedef struct {
     size_t size;
     const uint8_t *sps, *pps;
     size_t sps_size, pps_size;
-    bool picture;
+    bool picture, idr;
 } hb_vt_packet;
 
 static size_t hb_vt_start_code(const uint8_t *data, size_t size, size_t offset)
@@ -60,6 +60,7 @@ static bool hb_vt_parse_annexb(const uint8_t *src, size_t size, hb_vt_packet *pa
             memcpy(dst+4,src+nal,length);
             packet->size += length+4;
             if (type >= 1 && type <= 5) packet->picture=true;
+            if (type == 5) packet->idr=true;
         }
     }
     return true;

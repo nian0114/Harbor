@@ -20,14 +20,14 @@ The first frame covers the entire canvas. Reject empty rectangles, out-of-bounds
 
 ## HAV2 raw stream
 
-All integers are unsigned little-endian. The sender declares its format in a 16-byte stream preamble. A stdin viewer accepts or rejects the declaration before consuming any frames. The current implementation accepts raw opaque BGRA only.
+All integers are unsigned little-endian. The sender declares its format in a 16-byte stream preamble. A stdin viewer accepts or rejects the declaration before consuming any frames. Supported pairs are raw BGRA and H.264 NV12.
 
 | Offset | Bytes | Stream preamble |
 | --- | --- | --- |
 | 0 | 4 | ASCII `HAV2` |
 | 4 | 2 | Header length 16 |
-| 6 | 1 | Codec 0 raw, 1 reserved H.264, 2 reserved HEVC |
-| 7 | 1 | Format 1 BGRA, 2 reserved NV12 |
+| 6 | 1 | Codec 0 raw, 1 H.264, 2 reserved HEVC |
+| 7 | 1 | Format 1 BGRA, 2 NV12 |
 | 8 | 4 | Maximum width and height as two uint16 values, at most 1920 × 1080 |
 | 12 | 2 | Target Hz in 1…240 |
 | 14 | 2 | Reserved zero |
@@ -48,9 +48,11 @@ All integers are unsigned little-endian. The sender declares its format in a 16-
 
 Each rectangle has uint16 x, y, width and height followed immediately by tightly packed top-first BGRA. Apply in wire order. Total payload cannot exceed canvas bytes plus 8 bytes per rectangle. The first frame, refreshes and dimension changes require a key with exactly one full-canvas rectangle. Set the size flag only on an actual change after the first frame. Reject gaps, malformed records, reserved fields, overrun and trailing payload bytes. A raw stream with a missing dependency must restart with a fresh preamble and key. Do not subtract sender timestamps from local presentation timestamps without clock alignment.
 
-The Go sender accepts `-version 2 -height 1080` or `-version 2 -height 720`. With `-source pattern`, optional `-resize-at N` changes between the two sizes on frame N (one-based). The marker's origin is (64,64). The viewer also accepts caller-supplied raw frames without marker verification. Compressed streams and control feedback are pending.
+The Go sender accepts `-version 2 -height 1080` or `-version 2 -height 720`. With `-source pattern`, optional `-resize-at N` changes between the two sizes on frame N (one-based). The marker's origin is (64,64). The viewer also accepts caller-supplied raw frames without marker verification.
 
 ## HAV2 H.264 fixture
+
+Pipe the encoder's stdout into `Harbor agent-video`. Add `--verify-pattern` for test-only CPU inspection of the luma marker. Normal presentation uses IOSurface-backed VideoToolbox output and two Metal textures. The first frame and size changes require an IDR. The one-way pipe stops on missing dependencies.
 
 The standalone VideoToolbox encoder uses codec 1 and format 2 in both headers. Rectangle count is zero. Each payload is one Annex B access unit (at most 16 MiB) with four-byte start codes. Each key has SPS and PPS followed by an IDR picture. Video is progressive High Profile 8-bit limited-range BT.709 4:2:0 with no B slices. At 30, 60 and 120 Hz the levels are 4.1, 4.2 and 5.1 respectively.
 

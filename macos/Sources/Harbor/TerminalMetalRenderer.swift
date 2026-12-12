@@ -3,6 +3,30 @@ import CoreText
 import Metal
 import QuartzCore
 import HarborKit
+import CoreVideo
+
+final class AgentPlanes {
+    let pixel: CVPixelBuffer
+    let luma, chroma: CVMetalTexture
+    let y, uv: MTLTexture
+    init?(_ image: CVPixelBuffer, cache: CVMetalTextureCache) {
+        func plane(_ index: Int, _ format: MTLPixelFormat) -> CVMetalTexture? {
+            var result: CVMetalTexture?
+            guard CVMetalTextureCacheCreateTextureFromImage(nil,cache,image,nil,format,
+                CVPixelBufferGetWidthOfPlane(image,index),CVPixelBufferGetHeightOfPlane(image,index),
+                index,&result) == 0 else { return nil }
+            return result
+        }
+        guard CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              let l = plane(0,.r8Unorm), let c = plane(1,.rg8Unorm),
+              let y = CVMetalTextureGetTexture(l), let uv = CVMetalTextureGetTexture(c) else { return nil }
+        pixel = image
+        luma = l
+        chroma = c
+        self.y = y
+        self.uv = uv
+    }
+}
 
 enum TerminalPaint {
     case rect(CGRect, Theme.RGBA, radius: CGFloat = 0, stroke: CGFloat = 0, clip: CGRect? = nil)
@@ -10,6 +34,7 @@ enum TerminalPaint {
     case line(CGPoint, CGPoint, CGFloat, Theme.RGBA)
     case text(CTLine, CGPoint, CGPoint, CGRect, Theme.RGBA)
     case image(MTLTexture, CGRect)
+    case nv12(AgentPlanes, CGRect)
     case imageRegion(MTLTexture, CGRect, source: CGRect)
 }
 
@@ -58,6 +83,7 @@ final class TerminalMetalRenderer {
     private enum GlyphEntry { case rendered(Glyph), empty }
     private final class Resources {
         let device: MTLDevice, queue: MTLCommandQueue, pipeline: MTLRenderPipelineState
+        let videoPipeline: MTLRenderPipelineState
         var texture: MTLTexture
         var glyphs: [GlyphKey: GlyphEntry] = [:]
         var glyphRasterizations = 0
@@ -77,6 +103,13 @@ final class TerminalMetalRenderer {
                 V v = vertices[id]; O o;
                 o.position = float4(v.position.x / size.x * 2 - 1, 1 - v.position.y / size.y * 2, 0, 1);
                 o.uv=v.uv; o.local=v.local; o.color=v.color; o.box=v.box; o.clip=v.clip; o.point=v.position; return o;
+            }
+            fragment float4 agent_fragment(O v [[stage_in]], texture2d<float> luma [[texture(0)]],
+                                           texture2d<float> chroma [[texture(1)]]) {
+                constexpr sampler s(filter::linear, address::clamp_to_edge);
+                float y = (luma.sample(s,v.uv).r*255.0-16.0)/219.0;
+                float2 c = (chroma.sample(s,v.uv).rg*255.0-128.0)/224.0;
+                return float4(y+1.5748*c.y, y-0.187324*c.x-0.468124*c.y, y+1.8556*c.x, 1);
             }
             fragment float4 terminal_fragment(O v [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
                 if (v.box.x > 0) {
@@ -127,6 +160,8 @@ final class TerminalMetalRenderer {
             target.sourceRGBBlendFactor = .one; target.destinationRGBBlendFactor = .oneMinusSourceAlpha
             target.sourceAlphaBlendFactor = .one; target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+            descriptor.fragmentFunction = library.makeFunction(name:"agent_fragment")
+            videoPipeline = try device.makeRenderPipelineState(descriptor:descriptor)
             let atlas = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false)
             atlas.storageMode = device.hasUnifiedMemory ? .shared : .managed; atlas.usage = .shaderRead
             guard let texture = device.makeTexture(descriptor: atlas) else { throw CocoaError(.featureUnsupported) }
@@ -196,6 +231,13 @@ final class TerminalMetalRenderer {
     private let resources: Resources
     private let inFlight = DispatchSemaphore(value: 2)
     private let uploads = FrameUploadPool()
+    private var videoCache: CVMetalTextureCache?
+    func planes(_ image: CVPixelBuffer) -> AgentPlanes? {
+        if videoCache == nil {
+            CVMetalTextureCacheCreate(nil,nil,resources.device,nil,&videoCache)
+        }
+        return videoCache.flatMap { AgentPlanes(image,cache:$0) }
+    }
     private var frameTextures: [MTLTexture] = []
     private var frameSlot = 0
     let statistics = TerminalFrameStatistics()
@@ -321,7 +363,7 @@ final class TerminalMetalRenderer {
     }
     private func encode(_ paints: [TerminalPaint], background: Theme.RGBA, size: CGSize, scale: CGFloat,
         texture: MTLTexture, command: MTLCommandBuffer) {
-        struct Batch { let texture: MTLTexture; var vertices: [Vertex] }
+        struct Batch { let texture: MTLTexture; var vertices: [Vertex]; var video: AgentPlanes? }
         var batches: [Batch] = []
         func append(_ vertices: [Vertex], texture: MTLTexture) {
             if batches.last?.texture === texture { batches[batches.count - 1].vertices += vertices }
@@ -352,6 +394,10 @@ final class TerminalMetalRenderer {
                     Vertex(position: SIMD2(Float(point.x+dx),Float(point.y+dy)),uv:.zero,local:SIMD2(0.5,0.5),color:c,box:SIMD4(1,1,0,0),clip:.zero)
                 }
                 append([v(a,nx,ny),v(b,nx,ny),v(a,-nx,-ny),v(a,-nx,-ny),v(b,nx,ny),v(b,-nx,-ny)],texture:resources.texture)
+            case .nv12(let planes, let rect):
+                guard !rect.isEmpty else { continue }
+                quad(rect,uv:CGRect(x:0,y:0,width:1,height:1),color:Theme.RGBA(0xffffff),opaque:true,texture:planes.y)
+                batches[batches.count-1].video = planes
             case .image(let texture, let rect):
                 quad(rect,uv:CGRect(x:0,y:0,width:1,height:1),color:Theme.RGBA(0xffffff),opaque:true,texture:texture)
             case .imageRegion(let texture, let rect, let source):
@@ -389,10 +435,16 @@ final class TerminalMetalRenderer {
         pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColorMake(background.r*background.a,background.g*background.a,background.b*background.a,background.a)
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.setRenderPipelineState(resources.pipeline)
         var viewport = SIMD2<Float>(Float(size.width),Float(size.height))
         encoder.setVertexBytes(&viewport,length:MemoryLayout.size(ofValue:viewport),index:1)
         for batch in batches {
+            if let planes = batch.video {
+                encoder.setRenderPipelineState(resources.videoPipeline)
+                encoder.setFragmentTexture(planes.uv,index:1)
+                command.addCompletedHandler { _ in withExtendedLifetime(planes) {} }
+            } else {
+                encoder.setRenderPipelineState(resources.pipeline)
+            }
             let length = batch.vertices.count * MemoryLayout<Vertex>.stride
             guard let buffer = resources.device.makeBuffer(bytes:batch.vertices,length:length,options:.storageModeShared) else { continue }
             encoder.setVertexBuffer(buffer,offset:0,index:0); encoder.setFragmentTexture(batch.texture,index:0)
