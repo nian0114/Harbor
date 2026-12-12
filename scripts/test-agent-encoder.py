@@ -1,6 +1,7 @@
 """Build the test-only VT sender and inspect its HAV2/H.264 output."""
 import argparse
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -33,7 +34,7 @@ class Bits:
         return (1 << zeros) - 1 + self.read(zeros)
 
 
-def check_sps(nal, fps):
+def check_sps(nal, fps, dimensions):
     b = Bits(nal)
     require(b.read(8) == 100, "expected High Profile")
     b.read(8)
@@ -61,7 +62,7 @@ def check_sps(nal, fps):
     if b.read():
         w -= 2*(b.ue()+b.ue())
         h -= 2*(b.ue()+b.ue())
-    require((w, h) == (1920, 1080), "unexpected SPS dimensions")
+    require((w, h) == dimensions, "unexpected SPS dimensions")
     require(b.read(), "missing VUI")
     if b.read() and b.read(8) == 255:
         b.read(32)
@@ -72,17 +73,21 @@ def check_sps(nal, fps):
     require(not b.read() and b.read() and b.read(24) == 0x010101, "expected limited BT.709")
 
 
-def inspect(stream, fps, seconds, force):
+def inspect(stream, fps, seconds, force, resize):
     require(stream.read(16) == struct.pack("<4sHBBHHHH", b"HAV2", 16, 1, 2, 1920, 1080, fps, 0),
             "bad preamble")
     total = previous = 0
     keys = []
+    changes = (fps*seconds//3+1, 2*fps*seconds//3+1) if resize else ()
     for serial in range(1, fps*seconds+1):
         header = stream.read(48)
-        magic, size, key, codec, fmt, w, h, rects, seq, capture, encoded, length, reserved = (
+        magic, size, flags, codec, fmt, w, h, rects, seq, capture, encoded, length, reserved = (
             struct.unpack("<4sHHBBHHHQQQII", header))
+        dimensions = (1280, 720) if resize and changes[0] <= serial < changes[1] else (1920, 1080)
+        key = flags & 1
+        require(flags == 3 if serial in changes else flags == key, "bad resize key")
         require((magic, size, codec, fmt, w, h, rects, seq, reserved) ==
-                (b"HAV2", 48, 1, 2, 1920, 1080, 0, serial, 0), "bad frame header")
+                (b"HAV2", 48, 1, 2, *dimensions, 0, serial, 0), "bad frame header")
         require(previous <= capture <= encoded and 0 < length <= 16*1024**2, "bad time or size")
         previous = capture
         data = stream.read(length)
@@ -93,7 +98,7 @@ def inspect(stream, fps, seconds, force):
             kind = unit[0] & 31
             types.add(kind)
             if kind == 7:
-                check_sps(unit, fps)
+                check_sps(unit, fps, dimensions)
             elif kind in (1, 5):
                 bits = Bits(unit)
                 bits.ue()
@@ -112,6 +117,7 @@ def main():
     parser.add_argument("--fps", type=int, choices=(30, 60, 120), default=120)
     parser.add_argument("--seconds", type=int, default=2)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--resize", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as temp:
@@ -124,9 +130,9 @@ def main():
                        check=True)
         force = args.fps//2+1
         subprocess.run([tool, output, str(args.fps), str(args.seconds), str(args.fps//3),
-                        str(force)], check=True)
+                        str(force)], check=True, env=dict(os.environ, HARBOR_VIDEO_RESIZE=str(int(args.resize))))
         with output.open("rb") as stream:
-            inspect(stream, args.fps, args.seconds, force)
+            inspect(stream, args.fps, args.seconds, force, args.resize)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ typedef struct {
     int loss, jitter, corrupt;
     unsigned dropped, requested;
     BOOL feedback;
+    int width, height, first;
 } Sink;
 typedef struct { uint64_t id, capture; BOOL forced; } Source;
 
@@ -82,7 +83,9 @@ static void outputFrame(void *opaque,void *ref,OSStatus status,VTEncodeInfoFlags
         if (src.id==(unsigned)sink->corrupt) payload=[NSData dataWithBytes:"bad" length:3];
         if (sink->jitter && src.id%19==0)
             [NSThread sleepForTimeInterval:sink->jitter/1000.0];
-        uint8_t header[48]={'H','A','V','2',48,0,idr,0,1,2,128,7,56,4};
+        uint8_t header[48]={'H','A','V','2',48,0,idr,0,1,2,
+            sink->width,sink->width>>8,sink->height,sink->height>>8};
+        if (sink->first && src.id==(unsigned)sink->first+1) header[6]|=2;
         put64(header+16,src.id);
         put64(header+24,src.capture);
         put64(header+32,nowNS()-sink->start);
@@ -101,13 +104,14 @@ static BOOL paint(CVPixelBufferRef pixel,uint32_t id) {
     const size_t cs=CVPixelBufferGetBytesPerRowOfPlane(pixel,1);
     uint8_t *y=CVPixelBufferGetBaseAddressOfPlane(pixel,0);
     uint8_t *cbcr=CVPixelBufferGetBaseAddressOfPlane(pixel,1);
-    memset(y,32,Height*ys);
-    memset(cbcr,128,Height/2*cs);
+    size_t height=CVPixelBufferGetHeight(pixel);
+    memset(y,32,height*ys);
+    memset(cbcr,128,height/2*cs);
     uint8_t marker[HB_MARKER_HEIGHT][HB_MARKER_WIDTH*4];
     hb_marker_write(&marker[0][0],sizeof marker,sizeof marker[0],id);
     for (int row=0;row<HB_MARKER_HEIGHT;row++)
         for (int x=0;x<HB_MARKER_WIDTH;x++) y[(64+row)*ys+64+x]=marker[row][x*4];
-    int left=(id*8)%(Width-128);
+    int left=(id*8)%(CVPixelBufferGetWidth(pixel)-128);
     for (int row=480;row<608;row++) memset(y+row*ys+left,150,128);
     for (int row=240;row<304;row++)
         for (int x=left;x<left+128;x+=2) {
@@ -118,12 +122,15 @@ static BOOL paint(CVPixelBufferRef pixel,uint32_t id) {
     return YES;
 }
 
-static int encode(Sink *sink,int fps,int seconds,int mbps) {
+static int segment(Sink *sink,int fps,int first,int end,int mbps,BOOL small) {
+    sink->first=first;
+    sink->width=small?1280:Width;
+    sink->height=small?720:Height;
     VTCompressionSessionRef vt=NULL;
     NSDictionary *spec=@{(__bridge NSString *)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder:@YES};
     NSDictionary *attrs=@{(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey:@(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
                           (__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey:@{}};
-    OSStatus err=VTCompressionSessionCreate(NULL,Width,Height,kCMVideoCodecType_H264,
+    OSStatus err=VTCompressionSessionCreate(NULL,sink->width,sink->height,kCMVideoCodecType_H264,
         (__bridge CFDictionaryRef)spec,(__bridge CFDictionaryRef)attrs,NULL,outputFrame,sink,&vt);
     if (err) {fprintf(stderr,"VTCompressionSessionCreate %d\n",(int)err);return 1;}
     CFStringRef level=fps==120?kVTProfileLevel_H264_High_5_1:
@@ -141,10 +148,10 @@ static int encode(Sink *sink,int fps,int seconds,int mbps) {
     err=VTSessionSetProperties(vt,(__bridge CFDictionaryRef)props);
     if (!err) err=VTCompressionSessionPrepareToEncodeFrames(vt);
     uint8_t hello[16]={'H','A','V','2',16,0,1,2,128,7,56,4,(uint8_t)fps};
-    if (!err && fwrite(hello,1,16,sink->output)!=16) err=-1;
+    if (!first && !err && fwrite(hello,1,16,sink->output)!=16) err=-1;
     NSDictionary *force=@{(__bridge NSString *)kVTEncodeFrameOptionKey_ForceKeyFrame:@YES};
-    sink->start=nowNS();
-    for (int i=0;!err && i<fps*seconds;i++) {
+    if (!first) sink->start=nowNS();
+    for (int i=first;!err && i<end;i++) {
         @autoreleasepool {
             uint64_t deadline=sink->start+(uint64_t)i*1000000000/fps;
             uint64_t now=nowNS();
@@ -166,7 +173,7 @@ static int encode(Sink *sink,int fps,int seconds,int mbps) {
                 if (err) {free(src);CVPixelBufferRelease(pixel);break;}
                 if (requested) sink->requested++;
             }
-            *src=(Source){i+1,nowNS()-sink->start,requested || i==0 || (uint64_t)i+1==sink->force};
+            *src=(Source){i+1,nowNS()-sink->start,requested || i==first || (uint64_t)i+1==sink->force};
             CFDictionaryRef options=src->forced?(__bridge CFDictionaryRef)force:NULL;
             err=VTCompressionSessionEncodeFrame(vt,pixel,CMTimeMake(i,fps),CMTimeMake(1,fps),options,src,NULL);
             CVPixelBufferRelease(pixel);
@@ -176,10 +183,21 @@ static int encode(Sink *sink,int fps,int seconds,int mbps) {
     OSStatus finish=VTCompressionSessionCompleteFrames(vt,kCMTimeInvalid);
     VTCompressionSessionInvalidate(vt);
     CFRelease(vt);
+    return err || finish || sink->failed || sink->emitted!=(uint64_t)end;
+}
+
+static int encode(Sink *sink,int fps,int seconds,int mbps) {
+    int total=fps*seconds;
+    int result;
+    if ([NSProcessInfo.processInfo.environment[@"HARBOR_VIDEO_RESIZE"] isEqual:@"1"]) {
+        result=segment(sink,fps,0,total/3,mbps,NO) ||
+               segment(sink,fps,total/3,2*total/3,mbps,YES) ||
+               segment(sink,fps,2*total/3,total,mbps,NO);
+    } else result=segment(sink,fps,0,total,mbps,NO);
     if (sink->feedback) fprintf(stderr,"{\"dropped\":%u,\"forced\":%u}\n",sink->dropped,sink->requested);
     fprintf(stderr,"{\"frames\":%llu,\"bytes\":%llu,\"elapsed\":%.6f,\"error\":%d}\n",
-        sink->emitted,sink->bytes+16,(nowNS()-sink->start)/1e9,(int)(err?err:finish));
-    return err || finish || sink->failed || sink->emitted!=(uint64_t)fps*seconds;
+        sink->emitted,sink->bytes+16,(nowNS()-sink->start)/1e9,result);
+    return result;
 }
 
 int main(int argc,char **argv) {
