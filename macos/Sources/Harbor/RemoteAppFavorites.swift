@@ -46,9 +46,11 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private let favorites: RemoteAppFavorites
     private let program, arguments, directory, error: NSTextField
     private weak var sheet: HModal?
+    private weak var windows: RemoteAppWindows?
 
     init(_ favorites: RemoteAppFavorites, sheet: HModal, program: NSTextField, arguments: NSTextField,
-         directory: NSTextField, error: NSTextField) {
+         directory: NSTextField, error: NSTextField, windows: RemoteAppWindows? = nil) {
+        self.windows = windows
         self.favorites = favorites
         self.sheet = sheet
         self.program = program
@@ -76,7 +78,21 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         command.target = self
         command.isEnabled = current != nil && (saved || programs.count < 64)
         if saved {
-            menu.addItem(withTitle:L("创建 Mac 启动应用…"),action:#selector(createShortcut),keyEquivalent:"").target = self
+            menu.addItem(withTitle:L("创建 Mac 启动应用…"),action:#selector(createShortcut(_:)),keyEquivalent:"").target = self
+            if let windows, !windows.invalidated {
+                let choices = NSMenu()
+                for (_,entry) in windows.entries.sorted(by:{ $0.key < $1.key }) {
+                    guard let icon = entry.icon, entry.state.extendedStyle & 0x08000080 == 0 else { continue }
+                    let name = entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(80))
+                    let item = choices.addItem(withTitle:name,action:#selector(createShortcut(_:)),keyEquivalent:"")
+                    item.target = self
+                    item.image = NSImage(cgImage:icon.pixels,size:NSSize(width:20,height:20))
+                    item.representedObject = icon
+                }
+                if !choices.items.isEmpty {
+                    menu.addItem(withTitle:L("使用窗口图标创建启动应用"),action:nil,keyEquivalent:"").submenu = choices
+                }
+            }
         }
         if programs.count == 64 {
             menu.addItem(withTitle:L("已达到 64 个收藏上限"),action:nil,keyEquivalent:"").isEnabled = false
@@ -101,10 +117,10 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         sheet?.refitToContent()
     }
     @objc private func removeFavorite() { update(false) }
-    @objc private func createShortcut() {
+    @objc private func createShortcut(_ sender: NSMenuItem) {
         guard let request = RemoteAppLaunchRequest(program:program.stringValue) else { return }
         do {
-            let app = try RemoteAppShortcut.install(request.program,favorites:favorites)
+            let app = try RemoteAppShortcut.install(request.program,favorites:favorites,icon:sender.representedObject as? RemoteAppIcon)
             NSWorkspace.shared.activateFileViewerSelecting([app])
             error.stringValue = ""
         } catch {

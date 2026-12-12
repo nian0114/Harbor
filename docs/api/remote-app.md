@@ -273,13 +273,19 @@ to pin it. Its executable opens a local `.harborremoteapp` file with the Harbor
 bundle at its original location. Recreate the launcher after moving Harbor.
 Existing app bundles are never overwritten.
 
+When the current session supplies window icons, the favorites menu also
+offers a window preview submenu. Selecting one embeds that icon snapshot
+in the launcher as an ICNS resource at 16, 32, 64, 128 and 256 pixels.
+Source quality depends on the original RAIL icon. The user chooses the
+window because a single connection may host several unrelated programs.
+
 The file in the active data directory's `remote-app-shortcuts/` stores the
 host ID and program digest. Harbor waits for startup to finish, requires a
 matching filename, current favorite and live RDP host, then opens a new tab
 through the normal desktop connection flow including configured SSH routing.
 Arguments and working directory are omitted. Removing a favorite disables
 the launcher while that favorite is absent. The launcher exits after dispatch.
-Per-app Dock icons, independent application switching and live Windows
+Independent application switching and live Windows
 cold-launch verification remain pending.
 
 RDP tabs expose seamless mode in their view and context menus; VNC omits it.

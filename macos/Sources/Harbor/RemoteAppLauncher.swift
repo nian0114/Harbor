@@ -6,6 +6,7 @@ import HarborKit
 /// A missing receipt holds its request ID; it is never silently retried.
 final class RemoteAppLauncher {
     var favorites: RemoteAppFavorites?
+    weak var windows: RemoteAppWindows?
     private let isCurrent: () -> Bool
     private let available: () -> Bool
     private let send: (RemoteAppLaunchRequest) -> UInt64
@@ -27,7 +28,7 @@ final class RemoteAppLauncher {
         program.setAccessibilityIdentifier("remote-app-add-program"); arguments.setAccessibilityIdentifier("remote-app-add-arguments"); directory.setAccessibilityIdentifier("remote-app-add-directory")
         let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red")
         if let favorites {
-            sheet.addBody(RemoteAppFavoritesMenu(favorites,sheet:sheet,program:program,arguments:arguments,directory:directory,error:error))
+            sheet.addBody(RemoteAppFavoritesMenu(favorites,sheet:sheet,program:program,arguments:arguments,directory:directory,error:error,windows:windows))
         }
         sheet.addBody(formLabeledGroup(L("远端应用（必填）"),input:formField(program)))
         sheet.addBody(formLabeledGroup(L("启动参数（可选）"),input:formField(arguments)))

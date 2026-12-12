@@ -10578,6 +10578,9 @@ msgstr "Could not update favorites. Check the local data directory."
 msgid "创建 Mac 启动应用…"
 msgstr "Create Mac launcher…"
 
+msgid "使用窗口图标创建启动应用"
+msgstr "Create launcher with window icon"
+
 msgid "无法创建启动应用，请检查应用目录及同名文件。"
 msgstr "Could not create the launcher. Check the Applications folder for a name conflict."
 

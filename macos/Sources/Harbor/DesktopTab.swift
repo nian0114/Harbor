@@ -887,6 +887,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                 return !self.dead && self.connected && self.gen == launchAttempt && self.rd === r && self.remoteAppActive && self.remoteAppWindows?.invalidated == false
             },available:{ [weak r] in r?.canLaunchRemoteApp == true },send:{ [weak r] request in r?.launchRemoteApp(request) ?? 0 })
             launcher.favorites = remoteAppFavorites
+            launcher.windows = windows
             launcher.onChange = { [weak self] in self?.refreshRemoteAppStatus() }
             launcher.onPolicy = { [weak self] in
                 guard let self, self.view.window?.isKeyWindow == true, !self.view.isHiddenOrHasHiddenAncestor else { return }
@@ -2380,7 +2381,7 @@ extension DesktopTab {
         program.setAccessibilityIdentifier("remote-app-program"); arguments.setAccessibilityIdentifier("remote-app-arguments"); directory.setAccessibilityIdentifier("remote-app-directory")
         let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red")
         if let favorites = remoteAppFavorites {
-            modal.addBody(RemoteAppFavoritesMenu(favorites,sheet:modal,program:program,arguments:arguments,directory:directory,error:error))
+            modal.addBody(RemoteAppFavoritesMenu(favorites,sheet:modal,program:program,arguments:arguments,directory:directory,error:error,windows:remoteAppWindows))
         }
         modal.addBody(formLabeledGroup(L("远端应用（必填）"),input:formField(program)))
         modal.addBody(formLabeledGroup(L("启动参数（可选）"),input:formField(arguments)))
