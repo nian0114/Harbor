@@ -128,6 +128,7 @@ def build(args, build_dir, env, arch):
         resources.mkdir(parents=True)
         (contents / "MacOS").mkdir()
         shutil.copy2(bin_dir / "Harbor", contents / "MacOS/Harbor")
+        run(["bash", ROOT / "scripts/build-macos-proxy.sh", staged], env)
         run([bin_dir / "IconGen",
              ROOT / "linux/data/icons/hicolor/scalable/apps/dev.harbor.Harbor.svg",
              resources], env)

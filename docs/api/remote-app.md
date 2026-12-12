@@ -284,9 +284,16 @@ host ID and program digest. Harbor waits for startup to finish, requires a
 matching filename, current favorite and live RDP host, then opens a new tab
 through the normal desktop connection flow including configured SSH routing.
 Arguments and working directory are omitted. Removing a favorite disables
-the launcher while that favorite is absent. The launcher exits after dispatch.
-Independent application switching and live Windows
-cold-launch verification remain pending.
+the launcher while that favorite is absent.
+
+Version 2 launchers use a native AppKit process with a distinct bundle ID
+and regular activation policy. Activation opens the shortcut again. Harbor
+locates the matching tab across windows and focuses the active RAIL window
+when available. Additional programs in the same connection share this identity.
+Closing the tab, leaving seamless mode or quitting Harbor ends the proxy.
+Quitting only the proxy leaves the session open. Version 1 launchers remain
+one-shot until removed and recreated. Physical Command-Tab switching and
+live Windows cold launch still need verification.
 
 RDP tabs expose seamless mode in their view and context menus; VNC omits it.
 The launch form requires a program/published alias and accepts separate optional
