@@ -200,6 +200,24 @@ final class RemoteAppWindowTests: XCTestCase {
         try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED);try window(windows,generation:2)
         XCTAssertNil(windows.entries[10]?.state.minmax)
     }
+    func testDragReleaseInsideHoleUsesLastValidRemotePoint() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows,changes:["rects_known":true,"rects":[[0,0,100,200]]])
+        let entry = try XCTUnwrap(windows.entries[10])
+        let pixels = [UInt8](repeating:0,count:440*260*4)
+        XCTAssertTrue(pixels.withUnsafeBufferPointer { hb_test_rd_update(session.rd,$0.baseAddress,440,260,0,0,440,260) })
+        _ = try XCTUnwrap(windows.source.prepare())
+        var events: [[Int]] = []
+        windows.onInput = { if case .pointer(let x,let y,let mask) = $0 { events.append([Int(x),Int(y),Int(mask)]) } }
+        let hole = CGPoint(x:220,y:100), last = CGPoint(x:70,y:80)
+        entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:CGPoint(x:40,y:60)))
+        entry.canvas.mouseDragged(with:try mouse(.leftMouseDragged,window:entry.window,remote:last))
+        entry.canvas.mouseUp(with:try mouse(.leftMouseUp,window:entry.window,remote:hole))
+        entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:hole))
+        entry.canvas.mouseDragged(with:try mouse(.leftMouseDragged,window:entry.window,remote:last))
+        entry.canvas.mouseUp(with:try mouse(.leftMouseUp,window:entry.window,remote:last))
+        XCTAssertEqual(events,[[40,60,1],[70,80,1],[70,80,0]])
+    }
     func testRemoteMouseDragPreviewsLocallyAndCompletesExactlyOnceWithoutLatchingButtons() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows); let entry = try XCTUnwrap(windows.entries[10])
