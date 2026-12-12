@@ -80,7 +80,10 @@ Build Harbor and run the benchmark on a Mac with Go 1.22 or later.
 ```sh
 python3 scripts/build-macos-dev.py --build-dir .cache/prd-macos-audit
 python3 scripts/benchmark-agent-video.py --app .cache/prd-macos-audit/Harbor.app --seconds 16 --fps 120
+python3 scripts/benchmark-agent-video.py --app .cache/prd-macos-audit/Harbor.app --version 2 --height 1080 --scene all --rounds 3 --seconds 60 --json .cache/agent-m1.json
 ```
+
+HAV2 scenes are `drag`, `scroll`, `static` and `motion`. The JSON array is updated after each round. Check `localUpdatePassed` and `unmet` for every drag and scroll run. These checks require the built-in 120 Hz display, low power off, visible window, 1080p120, at least 60 seconds, source and presentation rates ≥119.5 FPS and loss and long-interval ratios below 1%. Static sends one initial frame. Full-screen motion is a bandwidth comparison. HAV2 verifies the fixed v1 marker before submitting each update.
 
 The runner connects two local processes over IPv4 loopback. It launches the Go sender with `-source pattern` and the Harbor executable with `agent-video --verify-pattern`. Every decoded image must contain its sequence number in the moving block. Verification occurs before GPU upload. The viewer counts increasing serials with positive, increasing Metal presentation timestamps. It excludes the first second from the rate and reports total submissions and presentations separately. Process success alone does not certify a frame rate. Check the display, visibility, duration and reported fps.
 

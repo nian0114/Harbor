@@ -212,6 +212,18 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         let report = pacing.report(through:received)
         print("Agent received=\(received) submitted=\(submitted) shown=\(report.shown) measured=\(report.measured) seconds=\(report.seconds) fps=\(report.fps) visible=\(validScreen)")
         if let json = try? report.json() { print(json) }
+        if ProcessInfo.processInfo.environment["HARBOR_VIDEO_JSON"] == "1" {
+            let metadata: [String:Any] = [
+                "received":received,"submitted":submitted,"builtin":CGDisplayIsBuiltin(screenID) != 0,
+                "displayID":screenID,"visible":validScreen,
+                "lowPower":ProcessInfo.processInfo.isLowPowerModeEnabled,
+                "maxHz":window.screen?.maximumFramesPerSecond ?? 0,
+                "width":texture.width,"height":texture.height
+            ]
+            if let bytes = try? JSONSerialization.data(withJSONObject:metadata) {
+                print(String(decoding:bytes,as:UTF8.self))
+            }
+        }
         status = report.shown > 0 && validScreen ? 0 : 1
         stop()
     }
