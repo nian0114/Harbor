@@ -233,6 +233,34 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertGreaterThan(color.redComponent,0.98)
         XCTAssertLessThan(color.blueComponent,0.02)
     }
+    func testProxyChoosesVisibleWindowWhenActiveIsGoneOrMinimized() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows)
+        try window(windows,id:11,generation:2)
+        try window(windows,id:12,generation:3,changes:["extended_style":0x80])
+        try send(windows,stage:HB_RD_RAIL_DESKTOP,json:["active":10,"order":[12,11,10]])
+        XCTAssertEqual(windows.activateFromProxy(),10)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        XCTAssertEqual(windows.active,0)
+        XCTAssertEqual(windows.order,[12,11])
+        try window(windows,generation:4)
+        XCTAssertEqual(windows.activateFromProxy(),11)
+        try window(windows,generation:4,changes:["show":2])
+        try send(windows,stage:HB_RD_RAIL_DESKTOP,json:["active":10,"order":[12,11,10]])
+        var restores: [UInt32] = []
+        windows.onControl = { id,_,control in if control == .restore { restores.append(id) }; return true }
+        XCTAssertEqual(windows.activateFromProxy(),11)
+        try window(windows,id:11,generation:2,changes:["show":2])
+        windows.viewOnly = true
+        XCTAssertNil(windows.activateFromProxy())
+        XCTAssertTrue(restores.isEmpty)
+        windows.viewOnly = false
+        XCTAssertNil(windows.activateFromProxy())
+        XCTAssertEqual(restores,[10])
+        windows.invalidate()
+        XCTAssertNil(windows.activateFromProxy())
+        XCTAssertEqual(restores,[10])
+    }
     func testDockRestoresLiveRemoteWindowAndRejectsStaleTargets() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows,changes:["show":2])

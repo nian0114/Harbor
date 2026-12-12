@@ -240,15 +240,36 @@ final class RemoteAppWindows {
         entry.canvas.updateMouseRouting(screen:NSEvent.mouseLocation,buttons:NSEvent.pressedMouseButtons)
         onChange?()
     }
+    private func canActivateFromDock(_ id: UInt32, _ state: RemoteAppWindowState) -> Bool {
+        guard state.extendedStyle & 0x08000080 == 0 else { return false } // NOACTIVATE or TOOLWINDOW
+        if [2,6,7,11].contains(state.show) {
+            return !viewOnly && state.isEnabled && relations.ownerAvailable.contains(id)
+        }
+        return relations.focusTarget(for:id) != nil
+    }
+    @discardableResult func activateFromProxy() -> UInt32? {
+        guard !invalidated else { return nil }
+        // Prefer a visible window over restoring a minimized one. A stale
+        // active ID is common when the foreground dialog just closed.
+        let candidates = [active] + relations.frontToBack
+        for id in candidates {
+            guard let entry = entries[id], relations.visible.contains(id),
+                  canActivateFromDock(id,entry.state) else { continue }
+            pendingFocus = nil
+            return focus(id,generation:entry.generation)
+        }
+        for id in [active] + relations.ownerFirst.reversed() {
+            guard let entry = entries[id], canActivateFromDock(id,entry.state) else { continue }
+            return focus(id,generation:entry.generation)
+        }
+        return nil
+    }
     func dockEntries(host: String) -> [DockMenuController.Entry] {
         guard !invalidated else { return [] }
         return entries.sorted { $0.key < $1.key }.compactMap { id,entry in
             let state = entry.state, generation = entry.generation
             let minimized = [2,6,7,11].contains(state.show)
-            guard state.extendedStyle & 0x08000080 == 0 else { return nil } // NOACTIVATE or TOOLWINDOW
-            if minimized {
-                guard !viewOnly, state.isEnabled, relations.ownerAvailable.contains(id) else { return nil }
-            } else if relations.focusTarget(for:id) == nil { return nil }
+            guard canActivateFromDock(id,state) else { return nil }
             let name = state.title.isEmpty ? L("未命名窗口") : String(state.title.prefix(100))
             return DockMenuController.Entry(window:entry.window,title:host.isEmpty ? name : "\(name) · \(host)",
                 image:entry.icon?.image,remoteMinimized:minimized,focusRemote:{ [weak self] in
@@ -370,6 +391,8 @@ final class RemoteAppWindows {
         entry.window.parent?.removeChildWindow(entry.window)
         for child in entry.window.childWindows ?? [] where entries.values.contains(where:{ $0.window === child }) { entry.window.removeChildWindow(child) }
         entries.removeValue(forKey:id)
+        if active == id { active = 0 }
+        order.removeAll { $0 == id }
         entry.canvas.onShapeChange = nil
         entry.window.onActivate = nil; entry.window.onGeometry = nil; entry.window.onCloseRequest = nil
         entry.window.onSystemRequest = nil
