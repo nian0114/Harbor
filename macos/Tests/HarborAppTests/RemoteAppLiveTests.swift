@@ -17,8 +17,15 @@ final class RemoteAppLiveTests: XCTestCase {
         let nativeFocus = env["HARBOR_RAIL_NATIVE_FOCUS"] == "1"
         if nativeFocus && !CGPreflightPostEventAccess() { throw XCTSkip("Requires macOS event posting permission") }
         if nativeFocus { NSApp.finishLaunching() }
-        let screen = try XCTUnwrap(NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
         let displayKey = NSDeviceDescriptionKey("NSScreenNumber")
+        let benchmark = env["HARBOR_RAIL_BENCHMARK"] == "1"
+        if benchmark && (!nativeFocus || env["HARBOR_RAIL_INPUT"] != "1") {
+            return XCTFail("Live benchmark requires native focus and input")
+        }
+        let screen = try XCTUnwrap(benchmark ? NSScreen.screens.first {
+            guard let id = $0.deviceDescription[displayKey] as? NSNumber else { return false }
+            return CGDisplayIsBuiltin(id.uint32Value) != 0
+        } : NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
         let displayID = try XCTUnwrap(screen.deviceDescription[displayKey] as? NSNumber)
         let reuse = env["HARBOR_RAIL_REUSE"] == "1"
         let aliases = reuse ? ["||Harbor.Calculator","||Harbor.Paint","||Harbor.Notepad"] :
@@ -294,6 +301,56 @@ final class RemoteAppLiveTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(pointerEvents-previousPointers,2)
             }
             print("RAIL canvas mouse clear result=0")
+            if benchmark {
+                let baseline = calculator.canvas.presentationDiagnostics
+                let start = CACurrentMediaTime()
+                let received = inputFrames, presented = calculator.canvas.presentedFrames
+                var sent = 0
+                var stopped = false
+                let timer = Timer(timeInterval:1.0/120,repeats:true) { timer in
+                    guard CACurrentMediaTime()-start < 5 else { timer.invalidate(); return }
+                    guard NSApp.isActive, NSApp.keyWindow === calculator.window,
+                          calculator.window.firstResponder === calculator.canvas,
+                          windows.active == calculator.state.id, windows.entries[calculator.state.id]?.generation == calculator.generation,
+                          calculator.window.occlusionState.contains(.visible),
+                          calculator.window.screen?.deviceDescription[displayKey] as? NSNumber == displayID,
+                          screen.frame.contains(calculator.window.frame) else {
+                        stopped = true; timer.invalidate(); return
+                    }
+                    do {
+                        if sent.isMultiple(of:2) { try key(26,"7") }
+                        else { try key(53,"\u{1b}") }
+                        sent += 1
+                    } catch { stopped = true; timer.invalidate() }
+                }
+                RunLoop.main.add(timer,forMode:.common)
+                let completed = waitFor(6,{ stopped || CACurrentMediaTime()-start >= 5 })
+                timer.invalidate()
+                guard completed, !stopped else { return XCTFail("Lost calculator benchmark target") }
+                let elapsed = CACurrentMediaTime()-start
+                let frames = inputFrames-received, shown = calculator.canvas.presentedFrames-presented
+                let diagnostics = calculator.canvas.presentationDiagnostics
+                for name in ["drawRequests","submitted","skipped","backpressure","drawableUnavailable"] {
+                    let delta = (diagnostics[name] as? Int ?? 0) - (baseline[name] as? Int ?? 0)
+                    print("RAIL benchmark \(name)=\(delta)")
+                }
+                print("RAIL builtin=\(displayID) maxHz=\(screen.maximumFramesPerSecond) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) seconds=\(elapsed) keys=\(sent) received=\(frames) presented=\(shown) receiveFPS=\(Double(frames)/elapsed) presentedFPS=\(Double(shown)/elapsed)")
+                XCTAssertGreaterThan(sent,0)
+                XCTAssertGreaterThan(frames,0)
+                XCTAssertGreaterThan(shown,0)
+                guard waitFor(2,{ NSApp.keyWindow === calculator.window && windows.active == calculator.state.id }) else {
+                    return XCTFail("Lost target before final clear")
+                }
+                try key(26,"7")
+                guard waitFor(5,{ displayPixels().map { $0 != cleared } == true }) else {
+                    return XCTFail("Calculator did not respond before final clear")
+                }
+                let beforeClear = inputFrames
+                try key(53,"\u{1b}")
+                guard waitFor(5,{ inputFrames > beforeClear && displayPixels() == cleared }) else {
+                    return XCTFail("Calculator did not clear after benchmark")
+                }
+            }
             inputWindow = nil; inputFrame = nil
         }
         if nativeFocus {
