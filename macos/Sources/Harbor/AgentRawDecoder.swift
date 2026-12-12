@@ -1,6 +1,7 @@
 import Foundation
 import CHarbor
 import QuartzCore
+import CoreVideo
 
 private extension Data {
     func field<T: FixedWidthInteger>(_ offset: Int, _: T.Type) -> T {
@@ -18,6 +19,8 @@ struct AgentRawDecoder {
     private(set) var serial: UInt64 = 0
     private(set) var width = 0, height = 0
     private(set) var pixels = Data()
+    private var h264: AgentH264?
+    private(set) var image: CVPixelBuffer?
     private(set) var times = FramePacingStats.Times()
     private static let invalid = CocoaError(.fileReadCorruptFile)
 
@@ -32,7 +35,8 @@ struct AgentRawDecoder {
             fps = nil
         } else {
             let w = hello.u16(8), h = hello.u16(10), hz = hello.u16(12)
-            guard hello.starts(with:"HAV2".utf8), hello.u16(4) == 16, hello.u16(6) == 256,
+            if hello.u16(6) == 513 { h264 = AgentH264() }
+            guard hello.starts(with:"HAV2".utf8), hello.u16(4) == 16, hello.u16(6) == 256 || h264 != nil,
                   (1...1920).contains(w), (1...1080).contains(h),
                   (1...240).contains(hz), hello.u16(14) == 0 else { throw Self.invalid }
             maxWidth = w
@@ -66,17 +70,31 @@ struct AgentRawDecoder {
             let capture = data.field(24,UInt64.self), encode = data.field(32,UInt64.self)
             let key = flags & 1 != 0, resized = w != width || h != height
             guard data.starts(with:"HAV2".utf8), data.u16(4) == 48, flags <= 7,
-                  data.u16(8) == 256, (1...maxWidth).contains(w), (1...maxHeight).contains(h),
-                  (1...64).contains(count), size >= count*12, size <= w*h*4+count*8,
+                  data.u16(8) == (h264 == nil ? 256 : 513), (1...maxWidth).contains(w), (1...maxHeight).contains(h),
                   data.field(16,UInt64.self) == expected, encode >= capture,
                   data.field(44,UInt32.self) == 0, !resized || key,
                   (flags & 2 != 0) == (resized && serial != 0),
                   flags & 4 == 0 || key else { throw Self.invalid }
+            if h264 != nil {
+                guard count == 0, size > 0, size <= 16*1024*1024, w%2 == 0, h%2 == 0 else { throw Self.invalid }
+            } else {
+                guard (1...64).contains(count), size >= count*12, size <= w*h*4+count*8 else { throw Self.invalid }
+            }
             let body = try read(size)
             guard body.count == size else { throw Self.invalid }
             times.capture = Double(capture)/1e9
             times.encode = Double(encode)/1e9
             times.receive = CACurrentMediaTime()
+            if let h264 {
+                let decoded = try h264.decode(body,key:key,width:w,height:h)
+                times.decode = CACurrentMediaTime()
+                guard !verify || AgentH264.verify(decoded,serial:expected) else { throw Self.invalid }
+                image = decoded
+                width = w
+                height = h
+                serial = expected
+                return CGRect(x:0,y:0,width:w,height:h)
+            }
             var pos = 0
             resize(w,h)
             for _ in 0..<count {

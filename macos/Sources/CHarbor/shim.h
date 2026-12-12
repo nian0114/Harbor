@@ -1,6 +1,7 @@
 /* CHarbor — harbor core C API 的 Swift 入口。仓库根相对路径。 */
 #include "../../../core/include/harbor/common.h"
 #include "../../../core/include/harbor/frame_marker.h"
+#include "../../FreeRDP/annexb.h"
 #include "../../../core/include/harbor/vault.h"
 #include "../../../core/include/harbor/vt.h"
 #include "../../../core/include/harbor/pty.h"
