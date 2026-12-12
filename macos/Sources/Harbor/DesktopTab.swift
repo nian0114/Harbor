@@ -270,16 +270,20 @@ class RdCanvasView: ScopedToolTipView {
             owner: self, userInfo: nil))
     }
     private var btnMask: UInt32 = 0
+    private var lastPressedPoint: (Int, Int)?
     private func press(_ e: NSEvent, bit: UInt32) {
+        guard let point = pt(e) else { return }
         window?.makeFirstResponder(self)
         btnMask |= bit
-        if let (x, y) = pt(e) { emit(.pointer(x: x, y: y, mask: btnMask)) }
+        lastPressedPoint = point
+        emit(.pointer(x: point.0, y: point.1, mask: btnMask))
     }
     private func release(_ e: NSEvent, bit: UInt32) {
+        guard btnMask & bit != 0 else { return }
         btnMask &= ~bit
-        if let (x, y) = pt(e) ?? (fbPoint(lastPos)) {
-            emit(.pointer(x: x, y: y, mask: btnMask))
-        }
+        guard let point = pt(e) ?? lastPressedPoint else { return }
+        lastPressedPoint = btnMask == 0 ? nil : point
+        emit(.pointer(x: point.0, y: point.1, mask: btnMask))
     }
     override func mouseDown(with e: NSEvent) { press(e, bit: 1) }
     override func mouseUp(with e: NSEvent) { release(e, bit: 1) }
@@ -292,7 +296,9 @@ class RdCanvasView: ScopedToolTipView {
         release(e, bit: RdKit.buttonBit(e.buttonNumber))
     }
     private func drag(_ e: NSEvent) {
-        if let (x, y) = pt(e) { emit(.pointer(x: x, y: y, mask: btnMask)) }
+        guard btnMask != 0, let point = pt(e) else { return }
+        lastPressedPoint = point
+        emit(.pointer(x: point.0, y: point.1, mask: btnMask))
     }
     override func mouseDragged(with e: NSEvent) { drag(e) }
     override func rightMouseDragged(with e: NSEvent) { drag(e) }
@@ -426,6 +432,7 @@ class RdCanvasView: ScopedToolTipView {
         DispatchQueue.main.async { [weak self] in self?.onPresentationChange?() }
         onModifiersChanged?([])
         btnMask = 0
+        lastPressedPoint = nil
         if releasePointer { emit(.releaseAll) }
     }
     override func resignFirstResponder() -> Bool {
