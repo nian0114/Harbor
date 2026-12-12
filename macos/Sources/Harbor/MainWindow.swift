@@ -504,8 +504,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
 
     /// rdp/vnc 主机 → 桌面 tab（hosts 页/命令面板/cmdConnect 共用入口）。
     /// 桌面页无终端，不进 Workspace（linux 同样是独立 page 类型）。
-    func openDesktop(hostId: String, title: String, launch: RemoteAppLaunchRequest? = nil) {
+    func openDesktop(hostId: String, title: String, launch: RemoteAppLaunchRequest? = nil, shortcutKey: String? = nil) {
         let leaf = DesktopTab(hostId: hostId, title: title, launch:launch)
+        leaf.shortcutKey = shortcutKey
         installSessionTab(leaf)
         applySettings()
         leaf.startSession()     // view 已入 content、尺寸定稿

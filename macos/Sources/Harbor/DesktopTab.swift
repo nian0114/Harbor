@@ -617,6 +617,10 @@ final class DesktopTab: TermTab, ConnDelegate {
 
     private var rd: RdSession?
     private(set) var remoteAppRequest: RemoteAppLaunchRequest?
+    var shortcutKey: String?
+    private func stopShortcut() {
+        if let key = shortcutKey { RemoteAppShortcut.stopProxy(key); shortcutKey = nil }
+    }
     private(set) var remoteAppWindows: RemoteAppWindows?
     var remoteDockEntries: [DockMenuController.Entry] {
         guard !dead, connected, remoteAppActive, let windows = remoteAppWindows else { return [] }
@@ -1960,6 +1964,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         rdpFiles.invalidate()
         dlogFinish(connected ? "ok" : "cancelled", nil)
         dead = true
+        stopShortcut()
         if let desktopView { OperationFeedback.dismiss(from: desktopView) }
         onboarding?.invalidate()
         resizeWork?.cancel(); resizeWork = nil
@@ -2415,6 +2420,7 @@ extension DesktopTab {
         remoteAppModal?.dismiss(false); remoteAppModal = nil
         remoteAppLauncher?.invalidate(); remoteAppLauncher = nil
         remoteAppRequest = nil; remoteAppFailure = nil
+        stopShortcut()
         remoteAppWindows?.invalidate(); remoteAppWindows = nil
         remoteAppPanel?.removeFromSuperview(); remoteAppPanel = nil; remoteAppStatusField = nil; remoteAppLaunchButton = nil
         scroll.isHidden = false; frameSurface.isHidden = false

@@ -174,19 +174,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
     private func openRemoteShortcut(_ url: URL) {
-        showMainWindow()
+        let key = url.deletingPathExtension().lastPathComponent
         guard let (id,request) = try? RemoteAppShortcut.resolve(url,dataDir:Vault.shared.dataDir),
               let host = Vault.shared.get(id) else {
+            RemoteAppShortcut.stopProxy(key)
+            showMainWindow()
             terminalInputFeedback(L("启动入口已失效，请检查主机和收藏应用。"),in:win.content)
             return
         }
         defer { hb_obj_free(host) }
         guard !hb_obj_tombstone(host), hb_obj_type(host).str == "host", hb_obj_get_str(host,"proto").str == "rdp" else {
+            RemoteAppShortcut.stopProxy(key)
+            showMainWindow()
             terminalInputFeedback(L("启动入口已失效，请检查主机和收藏应用。"),in:win.content)
             return
         }
+        for window in mainWindows {
+            guard let tab = window.tabs.compactMap({ $0 as? DesktopTab }).first(where:{ $0.shortcutKey == key }) else { continue }
+            window.selectTab(tab)
+            DockMenuController.activateWindow(window)
+            if let windows = tab.remoteAppWindows, let entry = windows.entries[windows.active] {
+                windows.focus(windows.active,generation:entry.generation)
+            }
+            return
+        }
+        showMainWindow()
         let name = hb_obj_get_str(host,"name").str
-        win.openDesktop(hostId:id,title:name.isEmpty ? hb_obj_get_str(host,"address").str : name,launch:request)
+        win.openDesktop(hostId:id,title:name.isEmpty ? hb_obj_get_str(host,"address").str : name,launch:request,shortcutKey:key)
     }
     private var appObs: NSKeyValueObservation?
     private var startupPresentationPending = false

@@ -41,6 +41,7 @@ fi
 # 3. 组装 .app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Harbor"
+bash "$SRC/scripts/build-macos-proxy.sh" "$APP"
 
 # 3.1 图标：同一 linux SVG → icns + 菜单栏模板 PNG（IconGen 纯 AppKit
 # 工具，debug/native 构建即可，不进包体链接）。

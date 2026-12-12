@@ -61,6 +61,7 @@ def main():
         executable = host / 'Contents/MacOS/HarborControllerTests'
         executable.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(runner, executable)
+        run(["bash", ROOT / "scripts/build-macos-proxy.sh", host])
         (host / 'Contents/Info.plist').write_bytes(plistlib.dumps({
             'CFBundleExecutable': executable.name, 'CFBundleIdentifier': 'io.harbor.controller-tests',
             'CFBundleName': 'Harbor Controller Tests', 'CFBundlePackageType': 'APPL',

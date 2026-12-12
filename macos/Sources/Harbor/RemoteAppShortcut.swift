@@ -51,7 +51,8 @@ struct RemoteAppShortcut: Codable {
         defer { try? fm.removeItem(at:staging) }
         try fm.createDirectory(at:executable.deletingLastPathComponent(),withIntermediateDirectories:true)
         var info = ["CFBundleExecutable":"Launch","CFBundlePackageType":"APPL","CFBundleName":name,
-                    "CFBundleIdentifier":"app.harbor.remote." + record.key,"CFBundleVersion":"1"]
+                    "CFBundleIdentifier":"app.harbor.remote." + record.key,"CFBundleVersion":"2",
+                    "HarborApplication":harbor.path,"HarborShortcut":target.path]
         if let icon {
             let resources = contents.appendingPathComponent("Resources")
             try fm.createDirectory(at:resources,withIntermediateDirectories:true)
@@ -60,13 +61,16 @@ struct RemoteAppShortcut: Codable {
         }
         try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
             .write(to:contents.appendingPathComponent("Info.plist"))
-        func quote(_ path: String) -> String { "'" + path.replacingOccurrences(of:"'",with:"'\\''") + "'" }
-        let script = "#!/bin/sh\nexec /usr/bin/open -a \(quote(harbor.path)) \(quote(target.path))\n"
-        try Data(script.utf8).write(to:executable)
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/RemoteAppProxy")
+        try fm.copyItem(at:helper,to:executable)
         try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:executable.path)
         try fm.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         try JSONEncoder().encode(record).write(to:target,options:.atomic)
         try fm.moveItem(at:staging,to:app)
         return app
+    }
+    static func stopProxy(_ key: String) {
+        DistributedNotificationCenter.default().postNotificationName(Notification.Name("HarborRemoteAppClosed"),
+            object:"app.harbor.remote." + key,userInfo:nil,deliverImmediately:true)
     }
 }
