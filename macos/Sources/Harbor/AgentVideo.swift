@@ -65,6 +65,8 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var pendingRecoveries = [(UInt64,Double)]()
     private var recoveryMS = [Double]()
     private var recoveryRequests = 0, rejectedPictures = 0
+    private var refreshes = 0
+    private var lastPresentedSource: UInt64 = 0
     private var pressure = AgentPressure()
     private let adaptive = ProcessInfo.processInfo.environment["HARBOR_VIDEO_ADAPT"] == "1" &&
         ProcessInfo.processInfo.environment["HARBOR_VIDEO_FEEDBACK"] == "1"
@@ -146,8 +148,10 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 let (width,height,seq) = (decoder.width,decoder.height,decoder.serial)
                 let (pixels,timing,fps,image) = (decoder.pixels,decoder.times,decoder.fps,decoder.image)
                 let (start,requests,rejected) = (decoder.recoveryStart,decoder.requests,decoder.rejectedPictures)
+                let refreshed = decoder.refreshes
                 DispatchQueue.main.async {
                     defer { slots.signal() }
+                    self.refreshes = refreshed
                     if let start { self.pendingRecoveries.append((seq,start)) }
                     self.recoveryRequests = requests
                     self.rejectedPictures = rejected
@@ -250,6 +254,8 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         }
         // Recovery includes presentations during the FPS warm-up period.
         if time.isFinite && time > 0 {
+            guard serial > lastPresentedSource else { return }
+            lastPresentedSource = serial
             if adaptive, var signal = pressure.observe(timing,presented:time) {
                 _ = send(STDIN_FILENO,&signal,1,MSG_DONTWAIT)
             }
@@ -272,6 +278,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         if ProcessInfo.processInfo.environment["HARBOR_VIDEO_JSON"] == "1" {
             let metadata: [String:Any] = [
                 "received":received,"submitted":submitted,"builtin":CGDisplayIsBuiltin(screenID) != 0,
+                "refreshes":refreshes,
                 "idrRequests":recoveryRequests,"rejectedPictures":rejectedPictures,
                 "recoveryMS":recoveryMS,"pendingRecoveries":pendingRecoveries.count,
                 "displayID":screenID,"visible":validScreen,
