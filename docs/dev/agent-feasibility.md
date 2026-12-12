@@ -4,9 +4,17 @@
 
 在 arm64 Mac 上执行 `bash scripts/build-windows-agent.sh`。引导脚本固定 llvm-mingw 20261202 macOS Universal UCRT 版本，下载后校验 SHA-256，工具链解压至 `.cache/windows-tools`。
 
-输出 `.cache/windows-agent/HarborProbe.exe`。交叉链接通过，llvm-objdump 确认为 x86-64 COFF，导入 D3D11、MFPlat、WinRT、WTSAPI32 与系统运行库，未依赖单独的 libc++ DLL。此构建仅提供能力检查，未签名、未部署。
+输出 `.cache/windows-agent/HarborProbe.exe`。交叉链接通过，llvm-objdump 确认为 x86-64 COFF，导入 D3D11、MFPlat、WinRT、WTSAPI32 与系统运行库，未依赖单独的 libc++ DLL。未签名、未部署。
 
 探针创建自身测试窗口，检查 D3D11 硬件设备、WGC capture item、MF 的 NV12 到 H.264 编码器枚举以及 HarborAgent 动态通道打开结果。JSON 中 HRESULT 小于零表示失败，编码器数量 −1 表示枚举失败，策略为 null 表示未知。DVC 打开返回值不能证明双向回执成功。
+
+## D3D11 与 WGC 测量模式
+
+无参数时只执行能力检查。显式运行 `HarborProbe.exe --measure 120 60` 时，参数依次为目标帧率（30、60、120、144）及测量秒数（1–120）。测量要求 WTS 确认 RDP 会话，只采集探针自身的 1920×1080 无边框窗口。按 Esc 或关闭窗口中断。帧号标记 v1 位于 (64,64)，避免边框与圆角影响，只回读 128×32 像素。窗口尺寸不符或采集失败时返回非零。
+
+预热 1 秒后，以 QPC 和 WGC SystemRelativeTime 统计同一窗口。submitHz 是 D3D11 提交速率，captureHz 是整段时长内有效标记数除以秒数，captureFPS 是首末有效标记间的平均帧率。报告另列重复、乱序、标记无效和长间隔。测量包含标记回读开销，不能推断编码速率或真实跨机呈现能力。
+
+本机用 clang++ C++20 执行 `windows/agent/probe/tests/cadence.cpp`，验证四档节奏、预热、截止边界、短暂突发、重复与乱序以及有行填充的标记读取。Windows 测量模式仅完成交叉编译。
 
 ## 阶段 F 验收状态
 
