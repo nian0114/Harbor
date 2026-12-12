@@ -10,13 +10,43 @@ final class RemoteAppFallbackController {
     private let fallback: (RemoteAppFallbackReason) -> Void
     private var scheduled = false
     private var cancelled = false
+    private var negotiated = false
+    private var connected = false
+    private var awaitingReadiness = true
     init(schedule: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute:$0) },
          isCurrent: @escaping () -> Bool, fallback: @escaping (RemoteAppFallbackReason) -> Void) {
         self.schedule = schedule; self.isCurrent = isCurrent; self.fallback = fallback
     }
     func receive(_ event: hb_rd_event) {
-        guard !scheduled, !cancelled, event.type == HB_RD_EV_RAIL, event.code == Int32(HB_RD_RAIL_UNAVAILABLE.rawValue),
-              let text = event.text, let reason = RemoteAppFallbackReason(rawValue:String(cString:text)) else { return }
+        guard !scheduled, !cancelled else { return }
+        let reason: RemoteAppFallbackReason
+        switch event.type {
+        case HB_RD_EV_CONNECTED:
+            connected = true
+            return
+        case HB_RD_EV_ERROR:
+            // Some peers disconnect before the ARC timeout can report desktop_not_ready.
+            guard event.code == Int32(HB_RD_ERR_DISCONNECTED.rawValue), connected, negotiated, awaitingReadiness else {
+                awaitingReadiness = false
+                return
+            }
+            reason = .desktopNotReady
+        case HB_RD_EV_RAIL:
+            switch event.code {
+            case Int32(HB_RD_RAIL_NEGOTIATED.rawValue):
+                negotiated = true
+                return
+            case Int32(HB_RD_RAIL_UNAVAILABLE.rawValue):
+                awaitingReadiness = false
+                guard let text = event.text, let reported = RemoteAppFallbackReason(rawValue:String(cString:text)) else { return }
+                reason = reported
+            case Int32(HB_RD_RAIL_READY.rawValue), Int32(HB_RD_RAIL_APP_STARTED.rawValue), Int32(HB_RD_RAIL_EXEC_FAILED.rawValue):
+                awaitingReadiness = false
+                return
+            default: return
+            }
+        default: return
+        }
         scheduled = true
         schedule { [weak self] in
             guard let self, !self.cancelled, self.isCurrent() else { return }

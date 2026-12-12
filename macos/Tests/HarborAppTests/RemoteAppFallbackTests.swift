@@ -4,6 +4,24 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppFallbackTests: XCTestCase {
+    func testDisconnectOnlyFallsBackBetweenNegotiationAndReadiness() {
+        var connected = hb_rd_event(); connected.type = HB_RD_EV_CONNECTED
+        var lost = hb_rd_event(); lost.type = HB_RD_EV_ERROR; lost.code = Int32(HB_RD_ERR_DISCONNECTED.rawValue)
+        var auth = lost; auth.code = Int32(HB_RD_ERR_AUTH.rawValue)
+        var negotiated = hb_rd_event(); negotiated.type = HB_RD_EV_RAIL; negotiated.code = Int32(HB_RD_RAIL_NEGOTIATED.rawValue)
+        var ready = negotiated; ready.code = Int32(HB_RD_RAIL_READY.rawValue)
+        var failed = negotiated; failed.code = Int32(HB_RD_RAIL_EXEC_FAILED.rawValue)
+        for prefix in [[connected],[negotiated],[connected,negotiated,ready],[connected,negotiated,failed],[connected,negotiated,auth]] {
+            let controller = RemoteAppFallbackController(schedule:{ _ in XCTFail("Unexpected reconnect") },isCurrent:{ true },fallback:{ _ in })
+            (prefix + [lost]).forEach(controller.receive)
+        }
+        var deferred: [() -> Void] = [], applied: [RemoteAppFallbackReason] = []
+        let controller = RemoteAppFallbackController(schedule:{ deferred.append($0) },isCurrent:{ true },fallback:{ applied.append($0) })
+        [negotiated,connected,lost,lost].forEach(controller.receive)
+        XCTAssertEqual(deferred.count,1)
+        deferred.forEach { $0() }
+        XCTAssertEqual(applied,[.desktopNotReady])
+    }
     private func send(_ controller: RemoteAppFallbackController, key: String, stage: hb_rd_rail_stage = HB_RD_RAIL_UNAVAILABLE) {
         var event = hb_rd_event(); event.type = HB_RD_EV_RAIL; event.code = Int32(stage.rawValue)
         key.withCString { event.text = UnsafeMutablePointer(mutating:$0); controller.receive(event) }
