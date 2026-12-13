@@ -72,10 +72,14 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
     convenience init(target:SSHQuickTarget,persistence:QuickSSHHostStore = QuickSSHHostStore()) {
         self.init(host:target.host,persistence:persistence)
     }
+    private static func needsUsername(_ host: HostRec) -> Bool {
+        // Saved VNC password authentication can restore without a username.
+        host.user.isEmpty && !(host.proto == "vnc" && !host.id.isEmpty && host.auth == "password")
+    }
     init(host:HostRec,persistence:QuickSSHHostStore = QuickSSHHostStore()) {
-        self.host = host; phase = host.user.isEmpty ? .username : .connecting
+        self.host = host; phase = Self.needsUsername(host) ? .username : .connecting
         savedHostID = host.id.isEmpty ? nil : host.id
-        preferNoSave = !host.id.isEmpty && (host.auth == "ask" || host.user.isEmpty)
+        preferNoSave = !host.id.isEmpty && (host.auth == "ask" || Self.needsUsername(host))
         if host.proto == "ssh", !["password","ask"].contains(host.auth) {
             method = "key"; selectedKey = host.keyId
             if host.keyId.isEmpty,!host.identityFile.isEmpty { identityFileChoice = host.identityFile; selectedKey = "$identity-file" }
@@ -333,7 +337,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         failure = false; detailsLabel.stringValue = ""; detailsOpen = false; logLabel.clear(); logHidden = true
         tunnelStarted = false; tunnelReady = false
         passwordBox.resetSecret(); passwordBox.hasError = false
-        phase = host.user.isEmpty ? .username : .connecting
+        phase = Self.needsUsername(host) ? .username : .connecting
         onReset?(); refresh(); animateEntrance()
         if phase == .connecting { beginConnection() } else { focusInitial() }
     }
@@ -570,7 +574,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
                 form?.restorePasswordForRetry(password)
                 OperationFeedback.info(reason == .password ? L("主机字段已保存，但密码未保存，请重新输入后重试") : L("保存主机失败，请重试"),in:self,kind:.err)
             case .success(let saved):
-                self.host = saved; self.username.stringValue = saved.user; self.savedHostID = saved.id; self.preferNoSave = saved.auth == "ask" || saved.user.isEmpty; parent.endSheet(sheet)
+                self.host = saved; self.username.stringValue = saved.user; self.savedHostID = saved.id; self.preferNoSave = saved.auth == "ask" || Self.needsUsername(saved); parent.endSheet(sheet)
                 if saved.proto != "ssh" {
                     self.onAdvancedSaved?(saved,password); return
                 }

@@ -106,7 +106,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive | 单文件通过，目录待验 | 已实现待验证 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | arm64 六主题、隔离 sshd 与真实输入行 | 验证通过 |
 | d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试 | Windows 落盘待验，拖出使用文件剪贴板 | 实现中 |
-| d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | DesktopFileTransferTests | 隔离 sshd 与六主题通过，VNC 联验待完成 | 已实现待验证 |
+| d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | DesktopFileTransferTests | 本机 VNC 直连、SSH 隧道首帧与六主题通过，跨机拖放待验 | 已实现待验证 |
 <!-- /d16-trace -->
 
 ## FR-25 Local 文件路径
@@ -218,6 +218,14 @@ SFTP跨窗口缓存修复：每个原生SFTP页面使用独立随机目录保存
 
 
 ## FR-25 VNC 借道与桌面文件抽屉
+
+2026-12-13，基于 `597f7803` 修复密码认证 VNC 空用户名恢复和重试。arm64 Mac 上 7 项文件传输测试通过。LibVNCServer 仅监听回环，直连和隔离 sshd 隧道均收到首帧，随后调用桌面拖放处理方法，验证直连提示、隧道上传字节及已打开抽屉的列表刷新。六主题各覆盖 900 和 1440 点。跨机 Finder 鼠标拖放仍待验。
+
+```sh
+mkdir -p .cache/vnc-review
+clang -I.cache/macos-sysroot/arm64/include scripts/test-macos-vnc-server.c .cache/macos-sysroot/arm64/lib/libvncserver.a .cache/macos-sysroot/arm64/lib/libjpeg.a -lz -o .cache/vnc-review/server
+HARBOR_VNC_FIXTURE=$PWD/.cache/vnc-review/server HARBOR_THEME_CAPTURE_DIR=$PWD/.cache/vnc-review python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter DesktopFileTransferTests
+```
 
 VNC画布接收外部file URLs，借关联桌面主机的SSH认证通道上传到默认`~/Desktop`，内嵌/独立/全屏共用同一canvas回调与可取消进度表面。目录保存到host的`vnc_file_directory`，支持绝对路径及明确的`~`展开，不调用Shell或猜本机目录。目标若只是另一台跳板机则阻止把桌面文件送错主机，提示将桌面SSH主机自身配置ProxyJump；纯直连VNC提供协议说明及编辑主机入口。
 
