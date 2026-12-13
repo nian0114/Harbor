@@ -4,7 +4,7 @@ import Darwin
 /// Only these fields cross the local socket. Hook stdin may include prompts,
 /// tool arguments, answers and transcript paths.
 struct ClaudeHookEvent: Codable {
-    enum Kind: String, Codable { case start, working, toolActivity, permission, idle, unknown, completed, rateLimit, ended }
+    enum Kind: String, Codable { case start, working, toolActivity, permission, idle, notification, unknown, completed, rateLimit, ended }
     let session: String
     let kind: Kind
 
@@ -30,7 +30,7 @@ struct ClaudeHookEvent: Codable {
             switch input.notification_type {
             case "idle_prompt": kind = .idle
             case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog": kind = .permission
-            default: kind = .unknown
+            default: kind = .notification
             }
         case "StopFailure": kind = input.error == "rate_limit" ? .rateLimit : .unknown
         case "Stop": kind = .completed
@@ -140,6 +140,9 @@ public final class ClaudeHook {
         }
         guard input != .ended else { return }
         switch event.kind {
+        case .notification:
+            // Unrelated notifications cannot end a turn or resolve a prompt.
+            if input == .idle { input = .unknown }
         case .start, .unknown: input = .unknown
         case .completed:
             if input == .working { completedAt = Date() }
