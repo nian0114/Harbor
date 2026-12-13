@@ -161,23 +161,24 @@ struct TrialWindow {
 
 // Match an output timestamp only once, and only to a submitted picture.
 struct Pending {
-    struct Picture { int64_t pts; uint32_t serial; int64_t capture; bool refresh; };
+    struct Picture { int64_t pts; uint32_t serial; int64_t capture; bool refresh,share; };
     Picture frames[32]{};
-    bool submit(int64_t pts, uint32_t serial,int64_t capture=0,bool refresh=false) {
+    bool submit(int64_t pts, uint32_t serial,int64_t capture=0,bool refresh=false,bool share=false) {
         for (auto& frame : frames) {
             if (!frame.serial) {
-                frame = {pts,serial,capture,refresh};
+                frame = {pts,serial,capture,refresh,share};
                 return true;
             }
         }
         return false;
     }
-    uint32_t take(int64_t pts,int64_t* capture=nullptr,bool* refresh=nullptr) {
+    uint32_t take(int64_t pts,int64_t* capture=nullptr,bool* refresh=nullptr,bool* share=nullptr) {
         for (auto& frame : frames) {
             if (frame.serial && frame.pts == pts) {
                 auto id = frame.serial;
                 if (capture) *capture=frame.capture;
                 if (refresh) *refresh=frame.refresh;
+                if (share) *share=frame.share;
                 frame = {};
                 return id;
             }

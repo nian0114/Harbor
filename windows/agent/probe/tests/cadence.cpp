@@ -97,6 +97,13 @@ int main() {
     assert(packNV12(compact,6,rows,3,2,2) && compact[4]==5 && compact[5]==6);
     assert(!packNV12(compact,6,rows,3,1,2));
     Pending pending;
+    assert(pending.submit(100,1,10,false,false));
+    assert(pending.submit(200,2,20,false,true));
+    assert(pending.submit(300,3,20,true,true));
+    bool share=false,refresh=false;
+    assert(pending.take(200,nullptr,&refresh,&share)==2 && share && !refresh);
+    assert(pending.take(100,nullptr,&refresh,&share)==1 && !share && !refresh);
+    assert(pending.take(300,nullptr,&refresh,&share)==3 && share && refresh);
     IdleRefresh idle;
     assert(!idle.due(ticks));
     idle.update(123,ticks);

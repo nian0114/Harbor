@@ -164,7 +164,8 @@ struct Encoder {
         if (hr == MF_E_NOTACCEPTING) { ++skipped; return S_OK; }
         MF_CHECK(hr);
         if (events) --credits;
-        return pending.submit(pts,serial,captured,refresh) ? S_OK : MF_E_BUFFERTOOSMALL;
+        // MF can return warm-up samples after the sharing sink has been enabled.
+        return pending.submit(pts,serial,captured,refresh,bool(sink)) ? S_OK : MF_E_BUFFERTOOSMALL;
     }
 
     HRESULT pull(Cadence& stats) {
@@ -190,11 +191,11 @@ struct Encoder {
         MF_CHECK(sample->GetSampleTime(&pts));
         MF_CHECK(sample->GetTotalLength(&length));
         int64_t captured=0;
-        bool refresh=false;
-        auto serial = pending.take(pts,&captured,&refresh);
+        bool refresh=false,share=false;
+        auto serial = pending.take(pts,&captured,&refresh,&share);
         if (!serial || !length) { ++unmatched; return S_OK; }
         if (recording != INVALID_HANDLE_VALUE) MF_CHECK(record(sample.Get()));
-        if (sink) {
+        if (share && sink) {
             auto encoded=now();
             ComPtr<IMFMediaBuffer> buffer;
             MF_CHECK(sample->ConvertToContiguousBuffer(&buffer));
