@@ -211,6 +211,33 @@ final class CollaborationEngineTests:XCTestCase {
         try complete(replacement,.pass,engine:&engine)
         XCTAssertEqual(engine.runs[work.id]?.phase,.passed)
     }
+    func testParallelDeliveryWaitsForAnActualReplacement() throws {
+        for kind in [CollaborationGraph.WorkKind.execution, .audit] {
+            var graph = try repairGraph()
+            graph.works[0].kind = kind
+            graph.works[0].concurrency = 2
+            let backup = CollaborationGraph.Member(name:"Backup")
+            graph.members.append(backup)
+            graph.works[0].assignments.append(.init(memberID:backup.id))
+            var engine = try CollaborationEngine(graph:graph), states = availability(graph)
+            let work = graph.works[0].id
+            let tickets = try engine.claim(availability:states,at:now)
+            XCTAssertEqual(tickets.count,2)
+            states[tickets[0].memberID]?.connected = false
+            states[backup.id]?.paused = true
+            XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+            try complete(tickets[1],.pass,engine:&engine)
+            XCTAssertEqual(engine.runs[work]?.phase,.waiting)
+            states[backup.id]?.paused = false
+            let next = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+            XCTAssertEqual(next.memberID,backup.id)
+            XCTAssertEqual(next.workID,work)
+            XCTAssertThrowsError(try complete(tickets[0],.pass,engine:&engine))
+            try complete(next,.pass,engine:&engine)
+            XCTAssertEqual(engine.runs[work]?.phase,.passed)
+            XCTAssertEqual(Set(engine.runs[work]?.executors ?? []),[tickets[1].memberID,backup.id])
+        }
+    }
     private func repairGraph() throws -> CollaborationGraph {
         var graph = CollaborationGraph()
         graph.members = [.init(name:"First"),.init(name:"Second"),.init(name:"Reviewer")]
