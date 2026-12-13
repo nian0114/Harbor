@@ -16,6 +16,32 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(try ClaudeHookEvent.parse(Data(#"{"hook_event_name":"Stop","session_id":"private"}"#.utf8)).kind,.completed)
     }
 
+    func testUnrelatedNotificationCannotUnlockPermissionOrBusyTurn() throws {
+        let hook = try ClaudeHook()
+        let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude"))
+        let notice = try ClaudeHookEvent.parse(Data(#"{"hook_event_name":"Notification","notification_type":"auth_success","session_id":"test"}"#.utf8))
+        func send(_ kind: ClaudeHookEvent.Kind) {
+            hook.receive(.init(session:notice.session,kind:kind),pid:41,birth:12)
+        }
+        func sample() -> AgentAvailability.Input? { hook.sample(process,inputGeneration:0)?.input }
+        send(.start)
+        XCTAssertEqual(sample(),.unknown)
+        send(.working)
+        send(notice.kind)
+        send(.idle)
+        XCTAssertEqual(sample(),.working)
+        send(.permission)
+        send(notice.kind)
+        send(.idle)
+        XCTAssertEqual(sample(),.permission)
+        send(.toolActivity)
+        send(.completed)
+        send(.idle)
+        XCTAssertEqual(sample(),.idle)
+        send(notice.kind)
+        XCTAssertEqual(sample(),.unknown)
+    }
+
     func testIdentityAndIdleInvalidation() throws {
         let hook = try ClaudeHook()
         let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude"))

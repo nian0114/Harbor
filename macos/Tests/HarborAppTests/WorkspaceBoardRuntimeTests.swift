@@ -181,7 +181,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         send(.unknown);pump()
         XCTAssertEqual(chip.icon,"terminal")
         XCTAssertTrue(lines().isEmpty)
-        send(.permission);send(.idle);pump()
+        send(.permission);send(.notification);send(.idle);pump()
         XCTAssertEqual(chip.icon,"lock")
         XCTAssertEqual(library.icon,"lock")
         XCTAssertEqual(library.bounds.width,libraryWidth)
