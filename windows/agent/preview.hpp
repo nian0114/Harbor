@@ -120,8 +120,8 @@ public:
         if (bitrate.mbps<reduced.mbps) reduced.mbps=bitrate.mbps;
         if (boostedMbps || reduced.mbps!=bitrate.mbps) {
             if (fixed || FAILED(encoder.setBitrate(reduced.mbps))) {
+                if (!reduced.retainFixed(boostedMbps?boostedMbps:bitrate.mbps)) return false;
                 fixed=true;
-                reduced.mbps=boostedMbps?boostedMbps:bitrate.mbps;
             }
             boostedMbps=0;
         }
