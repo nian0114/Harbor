@@ -155,6 +155,40 @@ final class SSHFileDropTests:AppControllerTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:destination.path),[])
         XCTAssertTrue(ssh.session?.alive == true)
     }
+    func testLaterHoverCannotEnablePathInsertionForAnExistingUpload() throws {
+        let file = root.appendingPathComponent("original.txt")
+        try Data("original".utf8).write(to:file)
+        let point = NSPoint(x:10,y:100)
+        let session = try XCTUnwrap(ssh.session)
+        let generation = hb_session_input_generation(session.sess)
+        XCTAssertTrue(ssh.fileDrop.drop([file],point:point,option:false))
+        let job = try XCTUnwrap(ssh.fileDrop.job)
+        XCTAssertFalse(job.finished)
+        Vault.shared.setSetting("ssh_drop_insert_paths","1")
+        XCTAssertTrue(ssh.fileDrop.hover([file],point:point,option:false))
+        ssh.fileDrop.exit()
+        settle { job.finished }
+        XCTAssertEqual(job.state,.done)
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation)
+        XCTAssertTrue(hb_session_input_empty(session.sess))
+    }
+
+    func testDisablingAutomaticPathsDuringUploadLeavesPromptEmpty() throws {
+        Vault.shared.setSetting("ssh_drop_insert_paths","1")
+        let file = root.appendingPathComponent("disabled.txt")
+        try Data("disabled".utf8).write(to:file)
+        let session = try XCTUnwrap(ssh.session)
+        let generation = hb_session_input_generation(session.sess)
+        XCTAssertTrue(ssh.fileDrop.drop([file],point:NSPoint(x:10,y:100),option:false))
+        let job = try XCTUnwrap(ssh.fileDrop.job)
+        XCTAssertFalse(job.finished)
+        Vault.shared.setSetting("ssh_drop_insert_paths","0")
+        settle { job.finished }
+        XCTAssertEqual(job.state,.done)
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation)
+        XCTAssertTrue(hb_session_input_empty(session.sess))
+    }
+
     func testAutomaticUploadInsertsOnlyIntoTheOriginalEmptyPrompt() throws {
         Vault.shared.setSetting("ssh_drop_mode","upload"); Vault.shared.setSetting("ssh_drop_insert_paths","1")
         let file = root.appendingPathComponent("automatic.txt"); try Data("auto".utf8).write(to:file)

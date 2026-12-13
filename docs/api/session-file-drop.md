@@ -35,7 +35,9 @@ joining a disposed connection); closing the source Tab cancels/disposes the job.
 
 Path insertion always rechecks the original terminal session identity and
 verified endpoint. It requires a recognizable nonsensitive command input context.
-Automatic insertion requires a visibly empty edit on both sides of the cursor
+Automatic insertion must be enabled at drop time and at upload completion.
+Hovering a later drag cannot enable insertion for an existing upload.
+It also requires a visibly empty edit on both sides of the cursor
 at upload start and completion. A right prompt, wrapped continuation or cursor
 at the last column requires manual insertion. There must be no intervening local input
 since upload began, including keystrokes awaiting SSH echo. An edited/busy/authentication
