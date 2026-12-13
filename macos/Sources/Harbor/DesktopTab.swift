@@ -915,6 +915,14 @@ final class DesktopTab: TermTab, ConnDelegate {
             windows.onFilesHover = { [weak self] in self?.connected == true && self?.viewOnly == false && self?.remoteSettings.clipboard.sends == true }
             windows.onFilesDrop = { [weak self] in self?.dropDesktopFiles($0) ?? false }
             windows.onChange = { [weak self] in self?.refreshRemoteAppStatus() }
+            if shortcutKey != nil {
+                windows.onLastWindowClosed = { [weak self,weak windows] in
+                    guard let self, self.remoteAppWindows === windows, self.connected else { return true }
+                    guard self.remoteAppLauncher?.pendingID == nil else { return false }
+                    self.stopShortcut()
+                    return true
+                }
+            }
             remoteAppFailure = nil; remoteAppStatus = L("正在协商 RemoteApp…")
             installRemoteAppPanel()
         }
@@ -2509,7 +2517,13 @@ extension DesktopTab {
     func receiveRemoteAppStatus(_ event: hb_rd_event) {
         guard remoteAppActive else { return }
         if event.id != 0, event.code == Int32(HB_RD_RAIL_APP_STARTED.rawValue) || event.code == Int32(HB_RD_RAIL_EXEC_FAILED.rawValue) {
-            remoteAppLauncher?.receive(event); return
+            if let launcher = remoteAppLauncher, launcher.pendingID == event.id {
+                launcher.receive(event)
+                if launcher.pendingID == nil {
+                    remoteAppWindows?.additionalLaunchFinished(accepted:event.code == Int32(HB_RD_RAIL_APP_STARTED.rawValue))
+                }
+            }
+            return
         }
         switch event.code {
         case Int32(HB_RD_RAIL_NEGOTIATED.rawValue): remoteAppStatus = L("已收到 RAIL 协商；等待桌面就绪")

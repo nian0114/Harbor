@@ -96,6 +96,8 @@ final class RemoteAppWindows {
     var onFilesHover: (() -> Bool)?
     var onFilesDrop: (([URL]) -> Bool)?
     var onChange: (() -> Void)?
+    var onLastWindowClosed: (() -> Bool)?
+    private var pendingClose: DispatchWorkItem?
     var passthrough = false { didSet { entries.values.forEach { $0.canvas.passthrough = passthrough } } }
     var keyWindow: NSWindow? { entries.first { relations.focusable.contains($0.key) && $0.value.window.isKeyWindow }?.value.window }
 
@@ -128,7 +130,11 @@ final class RemoteAppWindows {
             case Int32(HB_RD_RAIL_WINDOW_DELETED.rawValue):
                 guard event.id <= UInt64(UInt32.max) else { return }
                 let id = UInt32(event.id)
-                if entries[id]?.generation == event.done { remove(id); onChange?() }
+                if entries[id]?.generation == event.done {
+                    remove(id)
+                    if entries.isEmpty { scheduleClose() }
+                    onChange?()
+                }
             case Int32(HB_RD_RAIL_DESKTOP.rawValue):
                 struct Desktop: Decodable { let active: UInt32; let order: [UInt32] }
                 guard let text = event.text, let desktop = try? JSONDecoder().decode(Desktop.self,from:Data(String(cString:text).utf8)),
@@ -164,6 +170,22 @@ final class RemoteAppWindows {
         default: break
         }
     }
+    private func scheduleClose() {
+        guard onLastWindowClosed != nil else { return }
+        pendingClose?.cancel()
+        // A peer may replace a splash window with its main window.
+        let close = DispatchWorkItem { [weak self] in
+            guard let self, !self.invalidated, self.entries.isEmpty else { return }
+            if self.onLastWindowClosed?() != false { self.pendingClose = nil }
+        }
+        pendingClose = close
+        DispatchQueue.main.asyncAfter(deadline:.now()+1,execute:close)
+    }
+    func additionalLaunchFinished(accepted:Bool) {
+        guard pendingClose != nil else { return }
+        pendingClose?.cancel(); pendingClose = nil
+        if !accepted && entries.isEmpty { scheduleClose() }
+    }
     private func update(_ state: RemoteAppWindowState, generation: UInt64) {
         guard generation > 0 else { return }
         if let entry = entries[state.id], generation < entry.generation { return }
@@ -175,6 +197,7 @@ final class RemoteAppWindows {
         if entries[state.id] == nil, generation <= highestGeneration { return }
         guard entries[state.id] != nil || entries.count < 256 else { return }
         highestGeneration = max(highestGeneration,generation)
+        pendingClose?.cancel(); pendingClose = nil
         applyingPeer = true; defer { applyingPeer = false }
         if var entry = entries[state.id] {
             entry.state = state; entry.localPreview = nil; entry.canvas.state = state; entries[state.id] = entry
@@ -426,6 +449,7 @@ final class RemoteAppWindows {
         if refresh { reconcileFamilies() }
     }
     private func clear() {
+        pendingClose?.cancel(); pendingClose = nil
         shapeTimer?.invalidate(); shapeTimer = nil
         for id in Array(entries.keys) { remove(id,refresh:false) }
         active = 0; order = []; pendingFocus = nil; relations = .init(); onChange?()
@@ -433,6 +457,7 @@ final class RemoteAppWindows {
     func invalidate() {
         guard !invalidated else { return }
         clear(); invalidated = true; source.detach()
+        onLastWindowClosed = nil
         onControl = nil; onInput = nil; onMove = nil; onMoveFinish = nil; onFilesHover = nil; onFilesDrop = nil; onChange = nil
     }
     private func receiveLocalMove(_ event: hb_rd_event) {

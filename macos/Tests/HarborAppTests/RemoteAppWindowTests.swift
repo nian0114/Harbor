@@ -713,6 +713,39 @@ final class RemoteAppWindowTests: XCTestCase {
     }
     private func pump() { RunLoop.current.run(until:Date().addingTimeInterval(0.08)) }
     private func descendants(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    @MainActor func testLastWindowCloseIgnoresReplacementResetAndStaleDeletion() async throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        var closes = 0
+        windows.onLastWindowClosed = { closes += 1; return true }
+        try window(windows)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        try window(windows,generation:2)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        try window(windows,id:20,generation:3)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,generation:2)
+        try await Task.sleep(nanoseconds:1_200_000_000)
+        XCTAssertEqual(closes,0)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,id:20,generation:3)
+        try send(windows,stage:HB_RD_RAIL_CLEARED)
+        try await Task.sleep(nanoseconds:1_200_000_000)
+        XCTAssertEqual(closes,0)
+        try window(windows,generation:4)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,generation:4)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,generation:4)
+        windows.additionalLaunchFinished(accepted:true)
+        try await Task.sleep(nanoseconds:1_200_000_000)
+        XCTAssertEqual(closes,0)
+        try window(windows,generation:5)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,generation:5)
+        windows.additionalLaunchFinished(accepted:false)
+        XCTAssertEqual(closes,0)
+        try await Task.sleep(nanoseconds:1_200_000_000)
+        XCTAssertEqual(closes,1)
+        windows.additionalLaunchFinished(accepted:false)
+        try await Task.sleep(nanoseconds:1_200_000_000)
+        XCTAssertEqual(closes,1)
+    }
+
     func testShortcutOnlyEndsOnPrimaryLaunchFailureOrUnavailableRail() throws {
         let launch = try XCTUnwrap(RemoteAppLaunchRequest(program:"||original"))
         let tab = DesktopTab(hostId:UUID().uuidString,title:"RemoteApp",launch:launch)
