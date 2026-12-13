@@ -16,7 +16,7 @@ public struct AgentProcessObservation:Equatable {
     public var suggestedTool:CollaborationGraph.Tool? {
         guard !isShell else { return nil }
         switch name.lowercased() {
-        case "claude":return .claude
+        case "claude","claude.exe":return .claude
         case "codex","codex-aarch64-apple-darwin","codex-x86_64-apple-darwin":return .codex
         case "kiro","kiro-cli":return .kiro
         case "agy","agy-cli":return .agy

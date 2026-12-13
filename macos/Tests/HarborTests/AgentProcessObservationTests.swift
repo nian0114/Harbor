@@ -9,6 +9,9 @@ final class AgentProcessObservationTests:XCTestCase {
         XCTAssertEqual(AgentProcessObservation.uniqueAgent(in:[wrapper,helper,cli]),cli)
         XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[wrapper,helper]))
         let second=AgentProcessObservation(sessionID:session,pid:103,birth:4,name:"claude")!
+        let native=AgentProcessObservation(sessionID:session,pid:104,birth:5,name:"claude.exe")!
+        XCTAssertEqual(native.suggestedTool,.claude)
+        XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[second,native]))
         XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[wrapper,cli,second]))
         XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[]))
     }
