@@ -360,6 +360,29 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertThrowsError(try update())
     }
 
+    func testShortcutMenuAllowsCleanupAfterUnfavoriting() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let apps = root.appendingPathComponent("Apps")
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"menu")
+        let program = NSTextField(string:"||editor")
+        try favorites.update(program.stringValue,add:true)
+        let app = try RemoteAppShortcut.install(program.stringValue,favorites:favorites,applications:apps)
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,
+            arguments:NSTextField(),directory:NSTextField(),error:NSTextField(),applications:apps)
+        let menu = try XCTUnwrap(popup.menu)
+        for saved in [true,false,true] {
+            try favorites.update(program.stringValue,add:saved)
+            popup.menuNeedsUpdate(menu)
+            XCTAssertNotNil(menu.item(withTitle:L("将 Mac 启动应用移到废纸篓")))
+            XCTAssertEqual(menu.item(withTitle:L("更新 Mac 启动应用…")) != nil,saved)
+            XCTAssertTrue(FileManager.default.fileExists(atPath:app.path))
+        }
+        program.stringValue = "||other"
+        popup.menuNeedsUpdate(menu)
+        XCTAssertNil(menu.item(withTitle:L("将 Mac 启动应用移到废纸篓")))
+    }
+
     func testShortcutRollbackOnlyRemovesItsOwnNewRecord() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -439,6 +462,19 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertThrowsError(try RemoteAppShortcut.resolve(copy,dataDir:root))
         try favorites.update(program,add:false)
         XCTAssertThrowsError(try RemoteAppShortcut.resolve(record,dataDir:root))
+        XCTAssertTrue(RemoteAppShortcut.installed(program,favorites:favorites,applications:apps))
+        XCTAssertThrowsError(try RemoteAppShortcut.install(program,favorites:favorites,replacing:true,applications:apps))
+        let original = try Data(contentsOf:record)
+        let mismatch = RemoteAppShortcut(hostID:"another",programHash:"unrelated")
+        try JSONEncoder().encode(mismatch).write(to:record,options:.atomic)
+        XCTAssertThrowsError(try RemoteAppShortcut.trash(program,favorites:favorites,applications:apps) { _ in XCTFail() })
+        try original.write(to:record,options:.atomic)
+        try RemoteAppShortcut.trash(program,favorites:favorites,applications:apps) {
+            try fm.moveItem(at:$0,to:root.appendingPathComponent("Trash"))
+        }
+        XCTAssertFalse(fm.fileExists(atPath:record.path))
+        XCTAssertFalse(fm.fileExists(atPath:executable.path))
+        XCTAssertEqual(try favorites.load(),[])
     }
     func testFavoriteSelectionRequiresConfirmationAndDropsOldArguments() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
