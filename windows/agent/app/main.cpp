@@ -1,9 +1,12 @@
 #include "../preview.hpp"
+#include "../pairing.hpp"
 #include "../window_identity.hpp"
 #include <dwmapi.h>
 #include <memory>
 #include <string>
 #include <vector>
+
+template class harbor::Pairing<harbor::WtsAgentChannel>;
 
 namespace {
 using harbor::WindowIdentity;

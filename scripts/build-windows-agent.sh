@@ -15,12 +15,15 @@ resource() {
 }
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/window_identity.cpp" -o "$stage/identity"
 "$stage/identity"
+clang++ -std=c++20 -Wall -Wextra -Werror -I"$root/core/include" -I"$root/core/src" \
+    "$root/windows/agent/tests/pairing.cpp" -o "$stage/pairing"
+"$stage/pairing"
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/probe/tests/cadence.cpp" -o "$stage/cadence"
 "$stage/cadence"
 resource HarborAgent "$stage/agent.o"
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
     -municode -mwindows "$stage/agent.o" -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
-    "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
+    -I"$root/core/include" "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
     -ld3d11 -ldxgi -lmfplat -lmfuuid -lruntimeobject -lwtsapi32 -luser32 -ldwmapi -lgdi32 -lole32
 resource HarborProbe "$stage/version.o"
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
