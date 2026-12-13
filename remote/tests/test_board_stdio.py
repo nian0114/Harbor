@@ -123,7 +123,7 @@ class BoardStdioTests(unittest.TestCase):
         task = dict(channel=str(uuid.uuid4()), work=dict(kind="review"), peerIDs=[peer],
                     ticket=dict(id=ticket, workID=work, round=2, ownerConfirmed=True),
                     deliveryTargets=[], repairTarget=dict(memberIDs=[author, peer]),
-                    upstreamMessageIDs=[source])
+                    upstreamMessageIDs=[source], pendingInputIDs=[source])
 
         def exchange(command, payload, expected, reply):
             with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -152,6 +152,9 @@ class BoardStdioTests(unittest.TestCase):
         read = delivery["read"].replace("<message UUID>", assignment["upstreamMessageIDs"][0])
         message = exchange(["sh", "-c", read], {}, dict(version=1, operation="read", id=source.lower()),
                            dict(ok=True, message=dict(id=source), detail="Missing test"))
+        self.assertIn("pendingInputIDs", delivery["instructions"])
+        ack = delivery["ack"].replace("<message UUID>", assignment["pendingInputIDs"][0])
+        exchange(["sh", "-c", ack], {}, dict(version=1, operation="ack", id=source.lower()), dict(ok=True))
         post.update(result="fail", summary=message["detail"],
                     evidence=[dict(kind="message", location=message["message"]["id"])])
         receipt = exchange(["sh", "-c", delivery["command"]], post, dict(version=1, operation="post", post=post),

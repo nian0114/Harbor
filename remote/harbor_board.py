@@ -143,6 +143,9 @@ def delivery_context(task, ticket):
                  summary="", evidence=[], blocker=False)
     client = '"$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET"'
     instructions = "Only after completing the assignment, verify recipients and fill summary. "
+    if task.get("pendingInputIDs"):
+        instructions += ("For each pendingInputIDs entry, read the message and acknowledge it with ack "
+                         "only after processing it. Check that each reply has ok=true. ")
     if review:
         if judge:
             instructions += ("Read the visible reviewMessageIDs and reviewDecisions before setting result to pass or fail. "
@@ -152,7 +155,8 @@ def delivery_context(task, ticket):
         instructions += ("For any negative result, include supporting evidence, for example "
                          '[{"kind":"message","location":"<reviewed message UUID>"}]. '
                          "Include the repair team when returning work. ")
-    return {"command": client + " post", "read": client + " read <message UUID>", "stdin": draft,
+    return {"command": client + " post", "read": client + " read <message UUID>",
+            "ack": client + " ack <message UUID>", "stdin": draft,
             "instructions": instructions + "Send the JSON on stdin. Retry the identical message only if the receipt is missing."}
 
 
