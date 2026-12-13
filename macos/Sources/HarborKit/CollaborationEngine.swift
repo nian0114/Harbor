@@ -52,6 +52,7 @@ public struct CollaborationEngine: Codable, Equatable {
         public var dispatched:[Ticket]?
         public var repairs:[UUID] = []
         public var repairMessageIDs:[UUID]?
+        var sharedRepairID:UUID?
         public var manualIntervention = false
         public init() {}
         fileprivate mutating func removeTickets(where predicate:(Ticket) -> Bool) {
@@ -65,6 +66,7 @@ public struct CollaborationEngine: Codable, Equatable {
             tickets = []; executors = []; results = []; verdicts = []; manualIntervention = false
             dispatched=nil
             repairMessageIDs=nil
+            sharedRepairID=nil
         }
     }
     public enum Decision: Equatable {
@@ -281,7 +283,7 @@ public struct CollaborationEngine: Codable, Equatable {
         runs[workID]?.manualIntervention = true
         if runs[workID]?.phase == .human { runs[workID]?.phase = .adjudication; runs[workID]?.humanReason = nil }
     }
-    public mutating func humanDecision(_ workID:UUID,pass:Bool,reason:String,target:UUID? = nil) throws {
+    public mutating func humanDecision(_ workID:UUID,pass:Bool,reason:String,target:UUID? = nil,sharedRepairID:UUID? = nil) throws {
         guard var run = runs[workID],!reason.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,reason.utf8.count <= 4096 else { throw CollaborationError.invalidMessage }
         // The durable board layer records the human's reason before this call.
         if pass {
@@ -290,7 +292,11 @@ public struct CollaborationEngine: Codable, Equatable {
             }
             run.repairs = []; run.phase = .passed; run.humanReason = nil; run.tickets = []; runs[workID] = run
         }
-        else if let target { guard graph.work(target) != nil else { throw CollaborationError.invalidGraph }; try returnForRepair(from:workID,targets:[target]) }
+        else if let target {
+            guard graph.work(target) != nil else { throw CollaborationError.invalidGraph }
+            try returnForRepair(from:workID,targets:[target])
+            runs[target]?.sharedRepairID = sharedRepairID
+        }
         else { run.phase = .human; run.humanReason = .missingTarget; runs[workID] = run }
     }
     /// Reconfiguration invalidates the edited work and its real downstream

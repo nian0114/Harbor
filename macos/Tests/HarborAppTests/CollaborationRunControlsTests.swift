@@ -56,10 +56,18 @@ final class CollaborationRunControlsTests:AppControllerTestCase {
         let choice = try field("collaboration-decision-kind",NSPopUpButton.self,in:modal)
         choice.selectItem(at:1); _ = choice.sendAction(choice.action,to:choice.target); pump()
         let target = try field("collaboration-decision-target",NSPopUpButton.self,in:modal)
+        let share = try field("collaboration-share-repair",NSButton.self,in:modal)
+        XCTAssertFalse(share.isHidden)
+        XCTAssertEqual(share.state,.off)
+        share.state = .on
         XCTAssertEqual(Set(target.itemTitles).count,3)
         guard target.numberOfItems == 3 else { return XCTFail("Missing duplicate work") }
         target.selectItem(at:2)
+        _ = target.sendAction(target.action,to:target.target)
+        XCTAssertEqual(share.state,.off)
+        share.state = .on
         try apply(modal,reason:"Repair the second implementation")
+        XCTAssertEqual(board.snapshot.ownerActions?.last?.sharedWithRepairTeam,true)
         XCTAssertEqual(board.snapshot.ownerActions?.last?.targetID,graph.works[2].id)
         XCTAssertEqual(board.snapshot.engine.runs[graph.works[1].id]?.round,1)
         XCTAssertEqual(board.snapshot.engine.runs[graph.works[2].id]?.round,2)

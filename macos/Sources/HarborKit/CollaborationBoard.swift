@@ -320,15 +320,20 @@ public final class CollaborationBoard {
     /// Reason and transition are written in the same atomic snapshot. A retry
     /// of an already committed request ID returns its receipt without replay.
     @discardableResult public func workAction(id:UUID=UUID(),kind:BoardWorkAction.Kind,work expected:CollaborationGraph.Work,
-                                             run expectedRun:CollaborationEngine.Run,target:UUID?=nil,reason:String,at now:Date) throws -> BoardWorkAction {
+                                             run expectedRun:CollaborationEngine.Run,target:UUID?=nil,reason:String,
+                                             shareWith expectedTarget:CollaborationGraph.Work?=nil,at now:Date) throws -> BoardWorkAction {
         lock.lock();defer { lock.unlock() }
+        let shareReason = expectedTarget != nil
+        guard !shareReason || (kind == .repair && expectedTarget?.id == target) else { throw CollaborationError.invalidConfiguration }
         guard !closed,BoardWorkAction.validReason(reason),now.timeIntervalSince1970.isFinite else { throw CollaborationError.invalidMessage }
         let reason=reason.trimmingCharacters(in:.whitespacesAndNewlines)
         if let existing=state.ownerActions?.first(where:{ $0.id==id }) {
             guard existing.kind==kind,existing.workID==expected.id,existing.round==expectedRun.round,
-                  existing.targetID==target,existing.reason==reason else { throw CollaborationError.invalidMessage }
+                  existing.targetID==target,existing.reason==reason,
+                  (existing.sharedWithRepairTeam == true) == shareReason else { throw CollaborationError.invalidMessage }
             return existing
         }
+        if let expectedTarget, state.engine.graph.work(expectedTarget.id) != expectedTarget { throw CollaborationError.staleRound }
         guard state.engine.graph.work(expected.id)==expected,state.engine.runs[expected.id]==expectedRun,
               expectedRun.phase != .passed,(state.ownerActions?.count ?? 0)<2000,
               (kind == .repair) == (target != nil),target.map({ state.engine.graph.work($0) != nil }) ?? true else { throw CollaborationError.staleRound }
@@ -337,10 +342,12 @@ public final class CollaborationBoard {
         }
         return try commit { snapshot in
             if kind == .invite { try snapshot.engine.invite(expected.id) }
-            else { try snapshot.engine.humanDecision(expected.id,pass:kind == .approve,reason:reason,target:target) }
+            else { try snapshot.engine.humanDecision(expected.id,pass:kind == .approve,reason:reason,target:target,
+                                                    sharedRepairID:shareReason ? id : nil) }
             guard let run=snapshot.engine.runs[expected.id] else { throw CollaborationError.invalidGraph }
             let action=BoardWorkAction(id:id,kind:kind,workID:expected.id,workName:expected.name,round:expectedRun.round,reason:reason,createdAt:now,
                                        targetID:target,targetName:target.flatMap { snapshot.engine.graph.work($0)?.name },
+                                       sharedWithRepairTeam:shareReason ? true : nil,
                                        phaseBefore:expectedRun.phase,phaseAfter:run.phase,roundAfter:run.round)
             snapshot.ownerActions=(snapshot.ownerActions ?? [])+[action];return action
         }
@@ -449,6 +456,11 @@ public final class CollaborationBoard {
         var context=BoardTaskContext(work:frozen?.work ?? work,workspaceGoal:frozen?.workspaceGoal ?? state.engine.graph.goal,
                                      assignment:frozen?.assignment ?? assignment,ticket:ticket)
         guard ticket != nil else { return context }
+        if let actionID = state.engine.runs[id]?.sharedRepairID {
+            context.ownerRepairReason = state.ownerActions?.first {
+                $0.id == actionID && $0.kind == .repair && $0.targetID == id && $0.sharedWithRepairTeam == true
+            }?.reason
+        }
         let graph=state.engine.graph
         func target(_ work:CollaborationGraph.Work) -> BoardTaskContext.Target {
             let participants=work.assignments.filter { $0.duty == .participant && $0.memberID != member }

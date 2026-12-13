@@ -48,7 +48,7 @@ final class CollaborationRunControls {
         modal.addBody(vWrappedLabel(work.name,font:.systemFont(ofSize:14,weight:.semibold),token:"text"))
         modal.addBody(vWrappedLabel(L("人工操作会更新工作状态并保留原因；不会代替成员提交结果或向终端输入。"),font:.systemFont(ofSize:12),token:"text2"))
         let choice=RunDecisionPicker();choice.addItems(withTitles:[L("通过当前工作"),L("退回指定工作")]);choice.setAccessibilityIdentifier("collaboration-decision-kind")
-        let targets=snapshot.engine.graph.works,target=NSPopUpButton()
+        let targets=snapshot.engine.graph.works,target=RunDecisionPicker()
         let numbered=Set(targets.map(\.name)).count != targets.count
         for (index,item) in targets.enumerated() {
             target.addItem(withTitle:numbered ? "\(index+1). \(item.name)" : item.name)
@@ -58,12 +58,23 @@ final class CollaborationRunControls {
         target.selectItem(at:targets.firstIndex { $0.id==work.reworkTarget } ?? 0)
         let targetRow=formLabeledGroup(L("退回工作"),input:formField(target));targetRow.isHidden=true
         if !inviting { modal.addBody(formField(choice));modal.addBody(targetRow) }
-        choice.changed={ [weak modal,weak targetRow,weak choice] in targetRow?.isHidden=choice?.indexOfSelectedItem != 1;modal?.refitToContent() }
+        let share=NSButton(checkboxWithTitle:L("向本轮返工成员共享原因（可能发送给模型）"),target:nil,action:nil)
+        share.setAccessibilityIdentifier("collaboration-share-repair")
+        share.isHidden=true
+        target.changed={ [weak share] in share?.state = .off }
+        choice.changed={ [weak modal,weak targetRow,weak choice,weak share] in
+            let hidden=choice?.indexOfSelectedItem != 1
+            targetRow?.isHidden=hidden
+            share?.isHidden=hidden
+            share?.state = .off
+            modal?.refitToContent()
+        }
         let reason=NSTextView(),scroll=NSScrollView();reason.isRichText=false;FormEditorTypography.apply(to:reason);reason.textColor=Theme.dyn("text");reason.backgroundColor=Theme.dyn("inputBg")
         reason.setAccessibilityIdentifier("collaboration-decision-reason");reason.textContainer?.widthTracksTextView=true
         reason.isHorizontallyResizable=false;reason.isVerticallyResizable=true;reason.autoresizingMask=[.width];reason.frame = .init(x:0,y:0,width:500,height:90)
         scroll.documentView=reason;scroll.hasVerticalScroller=true;scroll.scrollerStyle = .overlay;scroll.verticalScroller=CollaborationScroller();scroll.heightAnchor.constraint(equalToConstant:90).isActive=true
         modal.addBody(formLabeledGroup(L("判定或邀请原因（必填）"),input:scroll))
+        if !inviting { modal.addBody(share) }
         let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red");modal.addBody(errorLabel)
         modal.addFootBtn(L("取消"),accept:false);modal.addFootBtn(L("应用"),style:.primary,accept:true,id:"collaboration-decision-apply")
         modal.permitsDismissal={ [weak self,weak modal] accepted in
@@ -74,8 +85,10 @@ final class CollaborationRunControls {
             }
             do {
                 let repair = !inviting && choice.indexOfSelectedItem==1
+                let selected = repair ? target.selectedItem?.representedObject as? UUID : nil
+                let recipient = selected.flatMap { snapshot.engine.graph.work($0) }
                 _=try self.board.workAction(id:requestID,kind:inviting ? .invite : repair ? .repair : .approve,work:work,run:run,
-                                           target:repair ? target.selectedItem?.representedObject as? UUID : nil,reason:reason.string,at:Date())
+                                           target:selected,reason:reason.string,shareWith:share.state == .on ? recipient : nil,at:Date())
                 self.update();self.changed();return true
             } catch CollaborationError.staleRound { errorLabel.stringValue=L("工作或运行状态已变化，请关闭后重新判定。") }
             catch { errorLabel.stringValue=L("操作未保存，请检查原因、目标与本地存储后重试。") }
@@ -93,7 +106,8 @@ final class CollaborationRunControls {
         text.setAccessibilityIdentifier("collaboration-owner-history")
         text.string=records.suffix(50).reversed().map { action in
             let header=String(format:L("%@ · %@ · 第 %d 轮"),date.string(from:action.createdAt),action.kind.localizedTitle,action.round)
-            return header+"\n"+action.workName+(action.targetName.map { " → "+$0 } ?? "")+"\n"+action.reason
+            let shared=action.sharedWithRepairTeam == true ? " · "+L("已授权共享返工原因") : ""
+            return header+shared+"\n"+action.workName+(action.targetName.map { " → "+$0 } ?? "")+"\n"+action.reason
         }.joined(separator:"\n\n")
         scroll.documentView=text;scroll.hasVerticalScroller=true;scroll.scrollerStyle = .overlay;scroll.verticalScroller=CollaborationScroller();scroll.heightAnchor.constraint(equalToConstant:280).isActive=true
         modal.addBody(vWrappedLabel(String(format:L("显示最近 %d 条人工操作（共 %d 条）"),min(50,records.count),records.count),font:.systemFont(ofSize:12),token:"text2"));modal.addBody(scroll)

@@ -282,6 +282,18 @@ Human decisions do not invent Agent votes, messages or acknowledgments, and do
 not terminate, restart or type into a terminal. The native history shows up to
 50 recent receipts for the selected work, with the full journal retained locally.
 
+Manual repair reasons remain local by default. The owner may opt in for one
+target work and its new round. The sheet resets this choice when the target
+or decision changes. The native API checks the selected work snapshot before
+committing. Consent is part of the idempotent request and is recorded as
+`sharedWithRepairTeam: true` on the receipt. The target run's optional
+`sharedRepairID` points to this receipt until the next round.
+
+Only an active target ticket, including a replacement ticket in that round,
+can read `ownerRepairReason` through `task`. Previews and legacy records omit
+the field. The reason may reach the configured model through task context.
+The receipt itself stays local. No member message or delivery is synthesized.
+
 `setPaused` changes only the selected member's manual pause gate and reconciles
 reservations atomically. It compares the captured member with current metadata;
 process observations preserve the pause instead of accidentally resuming it.

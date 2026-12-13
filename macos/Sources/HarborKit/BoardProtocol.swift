@@ -19,6 +19,7 @@ public struct BoardTaskContext:Codable {
     public let work:CollaborationGraph.Work,workspaceGoal:String,assignment:CollaborationGraph.Assignment,ticket:CollaborationEngine.Ticket?
     public internal(set) var upstreamMessageIDs:[UUID]?
     public internal(set) var repairMessageIDs:[UUID]?
+    public internal(set) var ownerRepairReason:String?
 }
 public struct BoardRPCRequest:Codable {
     public enum Operation:String,Codable { case hello,status,list,pending,read,ack,post,task }

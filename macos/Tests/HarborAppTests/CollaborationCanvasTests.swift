@@ -464,6 +464,31 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         try design.board.acknowledge(completion.id,credential:credential)
+        let beforeReturn=design.board.snapshot.engine
+        let ownerReason="Include the missing acceptance evidence"
+        try design.board.workAction(kind:.repair,work:try XCTUnwrap(beforeReturn.graph.work(review.id)),
+            run:try XCTUnwrap(beforeReturn.runs[review.id]),target:work.id,reason:ownerReason,
+            shareWith:try XCTUnwrap(beforeReturn.graph.work(work.id)),at:Date())
+        design.synchronizeLocalRuntime()
+        try press("collaboration-manual-task",design)
+        let ownerAlert=try XCTUnwrap(window.attachedSheet?.contentView)
+        let ownerConfirm:NSButton=try find("collaboration-confirm-task",in:ownerAlert)
+        ownerConfirm.performClick(nil); pump()
+        let ownerTicket=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.tickets.first)
+        try FileManager.default.removeItem(at:repairPath)
+        hb_session_write(ssh.session?.sess,fetch,fetch.utf8.count)
+        let ownerDeadline=Date(timeIntervalSinceNow:6)
+        while !FileManager.default.fileExists(atPath:repairPath.path), Date()<ownerDeadline { pump() }
+        let ownerTask=try XCTUnwrap(JSONDecoder().decode(BoardRPCReply.self,from:Data(contentsOf:repairPath)).task)
+        XCTAssertEqual(ownerTask.ticket?.id,ownerTicket.id)
+        XCTAssertEqual(ownerTask.ownerRepairReason,ownerReason)
+        XCTAssertEqual(ownerTask.repairMessageIDs,[])
+        completion.id=UUID()
+        completion.round=ownerTicket.round
+        completion.ticketID=ownerTicket.id
+        completion.summary="Added acceptance evidence"
+        XCTAssertEqual(try deliver(completion).message?.id,completion.id)
+        try design.board.acknowledge(completion.id,credential:credential)
         _=try check(.pass)
         XCTAssertEqual(design.board.snapshot.engine.runs[review.id]?.phase,.passed)
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.failures[member.id],0)
@@ -488,7 +513,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         while design.board.snapshot.availability[member.id]?.connected == true, Date()<lost { pump() }
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.connected ?? true)
         XCTAssertNil(design.pendingCommand(member.id,binding))
-        let missed=try design.board.post(BoardPost(channel:design.editor.graph.id,workID:work.id,round:2,kind:.question,summary:"After transport loss"),credential:credential,at:Date())
+        let missed=try design.board.post(BoardPost(channel:design.editor.graph.id,workID:work.id,round:ownerTicket.round,kind:.question,summary:"After transport loss"),credential:credential,at:Date())
         XCTAssertEqual(missed.deliveries[member.id],.queued)
         if !ssh.conn.reconnectPending && ssh.session?.alive != true { ssh.restart() }
         let retryDeadline=Date(timeIntervalSinceNow:15)
