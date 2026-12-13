@@ -39,6 +39,12 @@ arm64 macOS 上已通过固定工具链交叉构建和可移植测试，覆盖 N
 
 单独运行 `HarborProbe.exe --measure 60 5 hardware --record` 或对应的 software 模式。当前目录独占新建 `HarborProbe.h264`，文件已存在则失败。仅接受 Annex B 起始码，写入包含预热的合成窗口编码输出。recordedFrames 大于零的轮次包含同步写盘，排除在选档数据外。中断或失败可能留下不完整文件。仅使用正常退出并经过解码、色彩和标记验证的样本，完整文件放入本地缓存。
 
+### 持续吞吐候选档
+
+同一会话、配置和编码模式的四种负载各三轮，每轮 60 秒，将正常退出轮次的 JSON 逐行汇总。运行 `python3 scripts/agent_feasibility.py runs.jsonl --context remoteapp --configuration current`。桌面用 desktop，用户调整后用 adjusted。两个标签由操作者提供，需核对会话类型和系统配置记录。
+
+脚本按 QPC 排除重复或重叠轮次，拒绝混用硬软编码、录制、标记异常和回执异常。每档负载分别取三轮各阶段最低持续速率。candidate 为 null 表示数据未支持任何档位。提交计数仅用作源端初筛，还需核对真实源帧、原生交付和设备证据，才能决定 T。
+
 ## 阶段 F 验收状态
 
 | 证据 | 完整 RDP 桌面 | RemoteApp |

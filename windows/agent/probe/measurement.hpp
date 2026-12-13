@@ -240,7 +240,7 @@ struct Measurement {
             if (hr == S_FALSE) Sleep(1);
         }
         if (record && !FlushFileBuffers(encoder.recording)) return HRESULT_FROM_WIN32(GetLastError());
-        std::printf("{\"recordedFrames\":%u,\"targetFPS\":%d,\"seconds\":%d,\"session\":%lu,"
+        std::printf("{\"startQPC100ns\":%lld,\"recordedFrames\":%u,\"targetFPS\":%d,\"seconds\":%d,\"session\":%lu,"
                     "\"width\":%d,\"height\":%d,\"hwnd\":%llu,"
                     "\"submitted\":%u,\"submitHz\":%.4f,\"captured\":%u,\"captureHz\":%.4f,"
                     "\"captureFPS\":%.4f,\"longIntervalRatio\":%.6f,"
@@ -249,7 +249,7 @@ struct Measurement {
                     "\"encoded\":%u,\"encodeHz\":%.4f,\"encodeFPS\":%.4f,"
                     "\"encodeLongRatio\":%.6f,\"backpressure\":%u,\"unmatched\":%u,"
                     "\"encodedBytes\":%llu,\"processCPUPercent\":%s}\n",
-                    encoder.recorded,hz,seconds,sessionId,width,height,(unsigned long long)window,
+                    start,encoder.recorded,hz,seconds,sessionId,width,height,(unsigned long long)window,
                     generated.samples,generated.sustained(),
                     captured.samples,captured.sustained(),captured.fps(),captured.longRatio(),
                     captured.duplicates,captured.stale,invalid,mode.c_str(),
