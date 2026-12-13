@@ -115,6 +115,49 @@ class BoardStdioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             board.delivery_context(task, ticket)
 
+    def test_review_hook_reads_evidence_and_routes_repair_without_default_verdict(self):
+        work, ticket, author, peer, source = [str(uuid.uuid4()).upper() for _ in range(5)]
+        settings = json.loads(subprocess.check_output(
+            self.command + ["--socket", str(self.path), "claude-settings", work]))
+        hook = shlex.split(settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
+        task = dict(channel=str(uuid.uuid4()), work=dict(kind="review"), peerIDs=[peer],
+                    ticket=dict(id=ticket, workID=work, round=2, ownerConfirmed=True),
+                    deliveryTargets=[], repairTarget=dict(memberIDs=[author, peer]),
+                    upstreamMessageIDs=[source])
+
+        def exchange(command, payload, expected, reply):
+            with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  env=dict(os.environ, **settings["env"])) as client:
+                client.stdin.write(json.dumps(payload).encode())
+                client.stdin.close()
+                self.assertEqual(json.loads(board.read_frame(self.bridge.stdout.fileno())), expected)
+                self.bridge.stdin.write(board.frame(json.dumps(reply).encode()))
+                self.bridge.stdin.flush()
+                output = client.stdout.read()
+                self.assertEqual(client.wait(timeout=3), 0)
+                return json.loads(output)
+
+        event = exchange(hook, dict(hook_event_name="UserPromptSubmit", prompt="Harbor task"),
+                         dict(version=1, operation="task", id=work.lower()), dict(ok=True, task=task))
+        context = event["hookSpecificOutput"]["additionalContext"]
+        self.assertNotIn(str(self.path), context)
+        assignment = json.loads(context.split(": ", 1)[1])
+        delivery = assignment["delivery"]
+        post = delivery["stdin"]
+        self.assertEqual(post["kind"], "check")
+        self.assertEqual(post["ticketID"], ticket)
+        self.assertNotIn("result", post)
+        self.assertEqual(post["evidence"], [])
+        self.assertEqual(post["recipients"], [peer, author])
+        read = delivery["read"].replace("<message UUID>", assignment["upstreamMessageIDs"][0])
+        message = exchange(["sh", "-c", read], {}, dict(version=1, operation="read", id=source.lower()),
+                           dict(ok=True, message=dict(id=source), detail="Missing test"))
+        post.update(result="fail", summary=message["detail"],
+                    evidence=[dict(kind="message", location=message["message"]["id"])])
+        receipt = exchange(["sh", "-c", delivery["command"]], post, dict(version=1, operation="post", post=post),
+                           dict(ok=True, message=dict(id=post["id"])))
+        self.assertEqual(receipt["message"]["id"], post["id"])
+
     def test_disconnect_during_partial_request(self):
         with socket.socket(socket.AF_UNIX) as client:
             client.connect(str(self.path))

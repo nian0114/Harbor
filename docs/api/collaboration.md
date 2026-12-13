@@ -381,6 +381,15 @@ only after completing the work. The message ID is UUIDv5 with the ticket UUID
 as namespace and `harbor-delivery` as name. Retry only the identical post.
 Reassignment or rework issues a new ticket and therefore a different ID.
 
+For a confirmed review ticket the same hook supplies a `check` draft with
+UUIDv5 name `harbor-check`. Its proposed recipients also include participants
+of the configured repair target. Verify the list before submitting. Replace
+`<message UUID>` in `delivery.read` with a visible upstream message ID to
+inspect the source. Set `result` explicitly to `pass`, `fail` or `blocked`.
+The latter two require supporting evidence. Neither the decision nor the
+evidence is prefilled. The board forwards the review summary to recipients
+when the task is returned for repair.
+
 ## Local Claude Code events
 
 New local Claude members launched by Harbor use a per-launch inline
