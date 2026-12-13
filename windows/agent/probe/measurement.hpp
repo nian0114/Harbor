@@ -4,6 +4,10 @@
 #include <dxgi1_2.h>
 #include <vector>
 #include <psapi.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <thread>
+#include "gpu_usage.hpp"
 #include <cwchar>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <windows.foundation.h>
@@ -69,6 +73,74 @@ struct AgentProcess {
         return name && !_wcsicmp(name+1,L"HarborAgent.exe") && running();
     }
     bool running() const { return handle && WaitForSingleObject(handle,0)==WAIT_TIMEOUT; }
+};
+
+struct GPUTrace {
+    struct Point { double seconds; GPUUsage::Values values; };
+    std::vector<Point> samples;
+    HANDLE stop = nullptr;
+    std::thread worker;
+    PDH_HQUERY query = nullptr;
+    PDH_HCOUNTER counter = nullptr;
+
+    void begin(int64_t start, DWORD agentPID, HANDLE agent) {
+        stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+        if (!stop) return;
+        worker=std::thread([this,start,agentPID,agent] {
+            if (PdhOpenQueryW(nullptr,0,&query)!=ERROR_SUCCESS ||
+                PdhAddEnglishCounterW(query,L"\\GPU Engine(*)\\Utilization Percentage",0,&counter)!=ERROR_SUCCESS)
+                return;
+            if (WaitForSingleObject(stop,DWORD(std::max<int64_t>(0,(start-now())/10000)))!=WAIT_TIMEOUT) return;
+            PdhCollectQueryData(query);
+            while (WaitForSingleObject(stop,5000)==WAIT_TIMEOUT) {
+                if (PdhCollectQueryData(query)!=ERROR_SUCCESS) continue;
+                DWORD bytes=0,count=0;
+                if (PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&bytes,&count,nullptr)!=static_cast<PDH_STATUS>(PDH_MORE_DATA) ||
+                    !bytes || bytes>16*1024*1024) continue;
+                std::vector<PDH_FMT_COUNTERVALUE_ITEM_W> items(1+bytes/sizeof(PDH_FMT_COUNTERVALUE_ITEM_W));
+                if (PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&bytes,&count,items.data())!=ERROR_SUCCESS)
+                    continue;
+                GPUUsage usage;
+                const auto activePID=agent && WaitForSingleObject(agent,0)==WAIT_TIMEOUT ? agentPID : 0;
+                for (DWORD i=0;i<count;++i) {
+                    const auto& item=items[i];
+                    if (item.szName && (item.FmtValue.CStatus==PDH_CSTATUS_VALID_DATA ||
+                                        item.FmtValue.CStatus==PDH_CSTATUS_NEW_DATA))
+                        usage.add(item.szName,item.FmtValue.doubleValue,GetCurrentProcessId(),activePID);
+                }
+                if (!usage.engines.empty()) samples.push_back({double(now()-start)/ticks,usage.busiest()});
+            }
+        });
+    }
+    void finish() {
+        if (worker.joinable()) { SetEvent(stop); worker.join(); }
+    }
+    ~GPUTrace() {
+        finish();
+        if (query) PdhCloseQuery(query);
+        if (stop) CloseHandle(stop);
+    }
+    void print(bool agent) const {
+        std::fputs(",\"gpuSamples\":[",stdout);
+        const char* names[]={"system","probe","agent"};
+        bool first=true;
+        for (const auto& point:samples) {
+            std::printf("%s{\"seconds\":%.4f",first ? "" : ",",point.seconds);
+            first=false;
+            for (int i=0;i<(agent ? 3 : 2);++i) {
+                const auto& v=point.values[i];
+                std::printf(",\"%s\":[",names[i]);
+                for (int j=0;j<3;++j) {
+                    if (j) std::putchar(',');
+                    if (v[j]<0) std::fputs("null",stdout);
+                    else std::printf("%.3f",v[j]);
+                }
+                std::putchar(']');
+            }
+            std::putchar('}');
+        }
+        std::putchar(']');
+    }
 };
 
 struct Measurement {
@@ -279,6 +351,8 @@ struct Measurement {
             }
         } else PROBE_CHECK(session->StartCapture());
         const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
+        GPUTrace gpu;
+        if (sourceOnly) gpu.begin(start,agentPID,agent.handle);
         Cadence generated{hz,start,end}, captured{hz,start,end};
         converted = encoded = generated;
         ProcessCPU baseline, finalCPU;
@@ -317,6 +391,7 @@ struct Measurement {
             if (hr == S_OK && !encoder.events) PROBE_CHECK(encoder.poll(encoded));
             if (hr == S_FALSE) Sleep(1);
         }
+        gpu.finish();
         if (record && !FlushFileBuffers(encoder.recording)) return HRESULT_FROM_WIN32(GetLastError());
         std::printf("{\"startQPC100ns\":%lld,\"recordedFrames\":%u,\"targetFPS\":%d,\"seconds\":%d,\"session\":%lu,"
                     "\"width\":%d,\"height\":%d,\"hwnd\":%llu,"
@@ -342,6 +417,7 @@ struct Measurement {
         if (sourceOnly) {
             std::fputs(",\"probeResources\":",stdout);
             probeTrace.print();
+            gpu.print(agentPID!=0);
             if (agentPID) {
                 std::printf(",\"agentRunning\":%s,\"agentResources\":",agent.running() ? "true" : "false");
                 agentTrace.print();
