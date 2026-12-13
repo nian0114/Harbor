@@ -226,14 +226,20 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         let path = NSBezierPath(); path.move(to:points[0]); points.dropFirst().forEach { path.line(to:$0) }
         Theme.color("content").setStroke(); path.lineWidth=max(6,4/viewport.zoom); path.stroke()
         let color = color.withAlphaComponent(active ? 1 : rework ? 0.35 : 0.6)
-        color.setStroke(); path.lineWidth = active ? 2.5 : 1.5
-        if rework { let pattern:[CGFloat] = [5,5]; path.setLineDash(pattern,count:2,phase:dashPhase) }
+        // Keep thin links and dash gaps legible when fitting a large workflow.
+        let scale=max(1,0.75/viewport.zoom)
+        color.setStroke(); path.lineWidth = (active ? 2.5 : 1.5)*scale
+        if rework {
+            let pattern:[CGFloat] = [5*scale,5*scale]
+            path.setLineDash(pattern,count:2,phase:dashPhase*scale)
+        }
         path.stroke()
         guard arrow else { return }
         let end = points.last!,previous = points[points.count-2],angle = atan2(end.y-previous.y,end.x-previous.x)
         let arrow = NSBezierPath(); arrow.move(to:end)
-        arrow.line(to:.init(x:end.x-cos(angle-0.45)*9,y:end.y-sin(angle-0.45)*9)); arrow.move(to:end)
-        arrow.line(to:.init(x:end.x-cos(angle+0.45)*9,y:end.y-sin(angle+0.45)*9)); arrow.lineWidth=1.5; arrow.stroke()
+        let length=min(9*scale,hypot(end.x-previous.x,end.y-previous.y))
+        arrow.line(to:.init(x:end.x-cos(angle-0.45)*length,y:end.y-sin(angle-0.45)*length)); arrow.move(to:end)
+        arrow.line(to:.init(x:end.x-cos(angle+0.45)*length,y:end.y-sin(angle+0.45)*length)); arrow.lineWidth=1.5*scale; arrow.stroke()
     }
     private func drawReturn(_ group:CollaborationReturns.Group,in graph:Graph) {
         guard graph.work(group.target) != nil else { return }
