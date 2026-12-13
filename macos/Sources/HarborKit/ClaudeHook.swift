@@ -126,7 +126,14 @@ public final class ClaudeHook {
         }
         guard let parent, parent == (pid,birth), !failed else { return }
         guard session == event.session else { failed = true; return }
-        if input == .ended { return }
+        // SessionEnd can win the race with StopFailure. Keep the cooldown
+        // evidence without reviving the ended process or counting it twice.
+        if input == .ended {
+            if event.kind == .rateLimit, limit == nil {
+                limit = AgentRateLimitEvent(id:UUID().uuidString,at:Date(),source:.structured)
+            }
+            return
+        }
         switch event.kind {
         case .start, .unknown: input = .unknown
         case .working: input = .working

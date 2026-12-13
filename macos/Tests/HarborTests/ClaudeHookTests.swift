@@ -48,6 +48,19 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(sample(),.ended)
     }
 
+    func testLimitAfterSessionEndDoesNotReviveProcess() throws {
+        let hook = try ClaudeHook()
+        let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude"))
+        for kind in [ClaudeHookEvent.Kind.start,.working,.ended,.rateLimit,.idle] {
+            hook.receive(.init(session:"a",kind:kind),pid:41,birth:12)
+        }
+        let sample = try XCTUnwrap(hook.sample(process,inputGeneration:0))
+        XCTAssertEqual(sample.input,.ended)
+        let event = try XCTUnwrap(sample.limit)
+        hook.receive(.init(session:"a",kind:.rateLimit),pid:41,birth:12)
+        XCTAssertEqual(hook.sample(process,inputGeneration:0)?.limit,event)
+    }
+
     func testLocalClaudeStartup() throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
