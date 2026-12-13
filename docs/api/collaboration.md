@@ -185,8 +185,9 @@ escapes control characters; terminal content is never replayed as a CLI response
 | status | `harbor board status` | Own assigned work summaries, rounds and exact current ticket |
 | task | `harbor board task UUID` | `id`; work/goal, own role draft and ticket; excludes other role drafts |
 | list | `harbor board list [--after UUID]` | Optional `after`; at most 10 visible messages per page |
+| pending | `harbor board pending [--after UUID]` | Up to 10 queued or delivered messages addressed to this member. Start without a cursor on reconnect. A visible acknowledged message remains a valid cursor. Deduplicate by UUID and explicitly ack after reading. |
 | read | `harbor board read UUID` | `id`; visible message plus verified UTF-8 detail; does not imply ack |
-| ack | `harbor board ack UUID` | `id`; only an original recipient may acknowledge |
+| ack | `harbor board ack UUID` | `id`; only an original recipient may acknowledge. Repeating a successful ack returns success without a new journal write or change notification. |
 | post | See below | `post`; typed `BoardPost` with a stable message UUID |
 
 `post` requires `--work UUID --round N --kind KIND --summary TEXT`. It supports

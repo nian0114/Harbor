@@ -103,7 +103,11 @@ public final class BoardLocalRuntime {
         \(command) task WORK_UUID
         A task without a ticket is a preview, not an assignment. Use the exact current
         ticket and round for completion; an old process or ticket cannot complete new work.
-        Read your mailbox (pages contain at most 10 messages):
+        On connection and reconnection, fetch unacknowledged messages. Deduplicate
+        by message UUID before acting. Pages contain at most 10 messages:
+        \(command) pending
+        \(command) pending --after MESSAGE_UUID
+        Browse the full visible history:
         \(command) list
         \(command) list --after MESSAGE_UUID
         \(command) read MESSAGE_UUID

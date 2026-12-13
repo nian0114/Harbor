@@ -327,10 +327,12 @@ public final class CollaborationBoard {
         guard let message = state.messages.first(where:{ $0.id == id && $0.visible(to:member) }) else { throw CollaborationError.unauthorized }
         return (message,try message.detailHash.map { try storage.readDetail(id,hash:$0,size:message.detailBytes) })
     }
-    public func acknowledge(_ id:UUID,credential:Credential) throws {
+    @discardableResult public func acknowledge(_ id:UUID,credential:Credential) throws -> Bool {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         guard let i = state.messages.firstIndex(where:{ $0.id == id && $0.recipients.contains(member) }) else { throw CollaborationError.unauthorized }
+        guard state.messages[i].deliveries[member] != .acknowledged else { return false }
         try commit { $0.messages[i].deliveries[member] = .acknowledged }
+        return true
     }
     public func delivered(_ id:UUID,to member:UUID) throws {
         lock.lock(); defer { lock.unlock() }
