@@ -11,7 +11,7 @@
 namespace {
 using harbor::WindowIdentity;
 DWORD sessionId;
-HWND list, output, startButton, stopButton, status;
+HWND list, output, outputSummary, startButton, stopButton, status;
 HWND encodeBox, test120Box;
 bool mfReady=false,encoding=false;
 ULONGLONG nextUpdate=0;
@@ -102,6 +102,7 @@ BOOL CALLBACK addWindow(HWND window, LPARAM) {
 }
 
 void stop(HWND parent,const wchar_t* reason) {
+    const auto summary=sharing && preview ? preview->outputSummary() : std::wstring{};
     if (sharing && pairing) pairing->cancel();
     sharing=false;
     KillTimer(parent,1);
@@ -109,6 +110,10 @@ void stop(HWND parent,const wchar_t* reason) {
     target=nullptr;
     preview.reset();
     ShowWindow(output,SW_HIDE);
+    if (!summary.empty()) {
+        SetWindowTextW(outputSummary,summary.c_str());
+        ShowWindow(outputSummary,SW_SHOWNA);
+    }
     EnableWindow(stopButton,FALSE);
     EnableWindow(startButton,FALSE);
     EnableWindow(list,TRUE);
@@ -152,6 +157,7 @@ void start(HWND parent,bool share=false) {
         return;
     }
     target=selected;
+    ShowWindow(outputSummary,SW_HIDE);
     preview=std::make_unique<harbor::Preview>();
     sharing=share;
     if (sharing) preview->deliver=[header=id.header(token)](auto bytes,auto width,auto height,auto capture,auto encoded) {
@@ -195,6 +201,9 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         EnableWindow(test120Box,mfReady);
         status=child(L"STATIC",L"",0,SS_CENTERIMAGE,12,562-shrink,640,26);
         output=child(L"STATIC",L"",0,SS_BLACKRECT,12,197,640,360-shrink);
+        outputSummary=child(L"STATIC",L"",0,SS_CENTER,12,212,640,72);
+        if (!outputSummary) return -1;
+        ShowWindow(outputSummary,SW_HIDE);
         pairButton=child(L"BUTTON",L"&Pair with Mac",Pair,WS_TABSTOP,12,592-shrink,132,30);
         confirmButton=child(L"BUTTON",L"&Confirm fingerprints",Confirm,WS_TABSTOP|WS_DISABLED,152,592-shrink,160,30);
         revokeButton=child(L"BUTTON",L"&Disconnect",Revoke,WS_TABSTOP|WS_DISABLED,320,592-shrink,120,30);

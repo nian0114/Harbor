@@ -4,6 +4,18 @@
 #include <cstring>
 
 namespace probe {
+struct SharedOutputCounts {
+    uint64_t hardware[3]{},software[3]{},refreshes=0,lastCapture=0;
+    void record(bool hw,int tier,uint64_t capture) {
+        if (capture && capture==lastCapture) {
+            ++refreshes;
+            return;
+        }
+        lastCapture=capture;
+        ++(hw?hardware:software)[tier==120?0:tier==60?1:2];
+    }
+};
+
 struct EncoderChoice {
     bool hardware=true;
     int tier=60;
