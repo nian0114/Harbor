@@ -137,6 +137,38 @@ func TestClipboardStreamPartialReads(t *testing.T) {
 	}
 }
 
+func TestFirstRootConflict(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		base := t.TempDir()
+		name := "报告 ①"
+		target := filepath.Join(base, name)
+		create := func() {
+			if err := os.WriteFile(target, []byte("existing"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !late {
+			create()
+		}
+		err := deliverFiles(base, []fileEntry{{parts: []string{name}, directory: true}}, nil, func(src, dst string) error {
+			if !late || dst != target {
+				t.Fatal("unexpected publish", dst)
+			}
+			create()
+			return os.ErrExist
+		})
+		if !errors.Is(err, os.ErrExist) || !strings.Contains(err.Error(), target) {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(target); err != nil || string(data) != "existing" {
+			t.Fatal(data, err)
+		}
+		if files, err := os.ReadDir(base); err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+	}
+}
+
 func TestReceiveFiles(t *testing.T) {
 	entries, err := parseFiles(listFixture("root\\a b.txt", "/root\\empty", "/root"))
 	if err != nil {
