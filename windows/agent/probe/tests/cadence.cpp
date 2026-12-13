@@ -84,6 +84,25 @@ int main() {
         CaptureCadence cadence;
         CaptureCadence trailing;
         assert(trailing.accept(ticks,tier));
+        CaptureOffers offers;
+        auto candidate=trailing;
+        const auto deferred=ticks+ticks/(2*tier);
+        assert(!offers.qualify(candidate,deferred,tier,0,true));
+        assert(offers.count==0);
+        for (int i=0;i<2*tier;++i) {
+            const auto stamp=deferred+i*(ticks/tier);
+            candidate=trailing;
+            assert(offers.qualify(candidate,stamp,tier,trailing.next,true));
+            // A second attempt after backpressure still counts as one input.
+            candidate=trailing;
+            assert(offers.qualify(candidate,stamp,tier,trailing.next+1,true));
+            trailing=candidate;
+        }
+        TrialWindow trial;
+        trial.update(tier,4*ticks,offers.count,2*tier,0);
+        assert(trial.result==Trial::sustained && trial.sourceFps==tier);
+        trailing={};
+        assert(trailing.accept(ticks,tier));
         auto early=ticks+ticks/(2*tier);
         assert(!trailing.accept(early,tier));
         assert(!trailing.accept(early,tier,trailing.next-1));
