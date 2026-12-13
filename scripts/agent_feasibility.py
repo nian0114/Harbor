@@ -6,6 +6,24 @@ from pathlib import Path
 LOADS = (30, 60, 120, 144)
 
 
+def validate_markers(row):
+    fields = ("firstSubmittedMarker", "lastSubmittedMarker", "firstSubmitQPC100ns",
+              "lastSubmitQPC100ns", "firstCapturedMarker", "lastCapturedMarker")
+    if not any(key in row for key in fields):
+        return  # Older probes only reported counters.
+    if any(type(row.get(key)) is not int for key in fields):
+        raise ValueError("incomplete probe marker evidence")
+    first, last, begin, end, captured_first, captured_last = (row[key] for key in fields)
+    start = row["startQPC100ns"]
+    if not (0 < first <= last <= 0xffffffff and last-first+1 == row["submitted"]
+            and start <= begin < end < start+600_000_000):
+        raise ValueError("inconsistent submitted marker range or timing")
+    # WGC can sample a warmup picture, and it may skip intermediate IDs.
+    if not (0 < captured_first <= captured_last <= 0xffffffff
+            and 2 <= row["captured"] <= captured_last-captured_first+1):
+        raise ValueError("inconsistent captured marker range")
+
+
 def summarize(rows):
     groups = {hz: [] for hz in LOADS}
     starts = set()
@@ -26,6 +44,7 @@ def summarize(rows):
                 or row["recordedFrames"] or row["unmatched"] or row["invalidMarkers"]
                 or not row["encodedBytes"] or row["encoded"] < 2):
             raise ValueError("incompatible run or invalid frame evidence")
+        validate_markers(row)
         start = row["startQPC100ns"]
         if any(abs(start - other) < 600_000_000 for other in starts):
             raise ValueError("duplicate or overlapping runs")
