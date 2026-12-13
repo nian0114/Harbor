@@ -21,7 +21,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
     private func pump() { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05)); window.contentView?.layoutSubtreeIfNeeded() }
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
     private func find<T:NSView>(_ id:String,in view:NSView,as type:T.Type = T.self) throws -> T {
-        try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == id } as? T)
+        try XCTUnwrap(descendants(view).first { $0.accessibilityIdentifier() == id } as? T,id)
     }
     private func design(local:Bool = false) throws -> (WsTab,CollaborationWorkspace) {
         let leaf:TermTab=local ? TermTab.local(rows:24,cols:80) : WorkspacePickerTab(),tab=WsTab(leaf:leaf)
@@ -89,7 +89,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         return result
     }
 
-    private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,command:String,ticket:UUID) throws -> LoopbackHTTPServer {
+    private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,launch:String,ticket:UUID) throws -> LoopbackHTTPServer {
         let server=try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages"),
                   let body=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
@@ -127,14 +127,14 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         env=dict(HOME=str(root), CLAUDE_CONFIG_DIR=str(root), PATH=os.path.dirname(exe)+":/usr/bin:/bin",
                  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ANTHROPIC_API_KEY="local-fixture",
                  ANTHROPIC_BASE_URL="\#(server.baseURL)")
-        args=[exe,"-p","--settings",(root/"hooks.json").read_text(),"--model","claude-sonnet-4-6","--tools","","--verbose",
+        args=[exe,"-p",*sys.argv[1:],"--model","claude-sonnet-4-6","--tools","","--verbose",
               "--input-format","stream-json","--output-format","stream-json"]
         with subprocess.Popen(args,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as child:
             try:
                 signal.signal(signal.SIGALRM,lambda *_: sys.exit(1))
                 signal.alarm(50)
-                for name,source in [("first","issued.json"),("second","repair.json")]:
-                    while not (root/source).exists():
+                for name in ("first","second"):
+                    while name=="second" and not (root/"repair.json").exists():
                         time.sleep(.05)
                     msg=dict(type="user",message=dict(role="user",content="Harbor task"))
                     print(json.dumps(msg),file=child.stdin,flush=True)
@@ -152,8 +152,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         """#
         try script.write(to:home.appendingPathComponent("runner.py"),atomically:true,encoding:.utf8)
         try executable.write(to:home.appendingPathComponent("cli-path"),atomically:true,encoding:.utf8)
-        let settings=command.replacingOccurrences(of:" task ",with:" claude-settings ",options:.backwards)
-        let start="\(settings) > \"$HOME/hooks.json\" && \(command) > \"$HOME/issued.json\" && python3 -I \"$HOME/runner.py\" > \"$HOME/runner.log\" 2>&1 &\n"
+        let start="(claude() { python3 -I \"$HOME/runner.py\" \"$@\"; }; \(launch)) > \"$HOME/runner.log\" 2>&1 &\n"
         hb_session_write(ssh.session?.sess,start,start.utf8.count)
         return server
     }
@@ -260,6 +259,10 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         editor.insertText("Renamed from member details",replacementRange:NSRange(location:0,length:editor.string.utf16.count))
         window.makeFirstResponder(design.canvas); pump()
         XCTAssertEqual(source.title,"Renamed from member details"); XCTAssertEqual(ssh.session?.inputIdentity,identity)
+        let tool:NSPopUpButton=try find("collaboration-member-tool",in:design.view)
+        tool.selectItem(withTitle:CollaborationGraph.Tool.claude.rawValue)
+        _=tool.sendAction(tool.action,to:tool.target); pump()
+        XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.tool,.claude)
         let local=CollaborationGraph.Member(name:"Local peer",binding:.init(tabID:UUID(),paneID:UUID()))
         var work=CollaborationGraph.Work(name:"Round trip")
         work.assignments=[local.id,member.id].map { .init(memberID:$0) }
@@ -332,12 +335,17 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(task.ticket?.id,issued.id)
         XCTAssertEqual(task.ticket?.memberID,member.id)
         XCTAssertEqual(task.ticket?.ownerConfirmed,true)
+        try press("collaboration-ssh-claude",design)
+        let initialLaunch=try XCTUnwrap(pasteboard.string(forType:.string))
+        XCTAssertTrue(initialLaunch.contains(" claude-settings "+work.id.uuidString))
         func reviewOffer() throws -> CollaborationBoard.ManualOffer? {
             try design.board.manualOffer(member:checker.id,process:checkCredential.processIdentity,at:Date())
         }
         XCTAssertNil(try reviewOffer())
         try press("collaboration-ssh-board",design)
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.connected ?? true)
+        let disabled:NSButton=try find("collaboration-ssh-claude",in:design.view)
+        XCTAssertFalse(disabled.isEnabled)
         XCTAssertTrue(design.board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
         let offline = BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.question,summary:"Queued while disconnected")
         let queued = try design.board.post(offline,credential:credential,at:Date())
@@ -378,6 +386,10 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let suffix=" task "+work.id.uuidString
         XCTAssertTrue(currentCommand.hasSuffix(suffix))
         let client=String(currentCommand.dropLast(suffix.count))
+        try press("collaboration-ssh-claude",design)
+        let launch=try XCTUnwrap(pasteboard.string(forType:.string))
+        XCTAssertNotEqual(launch,initialLaunch)
+        XCTAssertEqual(launch,"(settings=$(\(client) claude-settings \(work.id.uuidString)) && claude --settings \"$settings\")")
         func deliver(_ post:BoardPost) throws -> BoardRPCReply {
             let file=home.appendingPathComponent("post.json")
             try JSONEncoder().encode(post).write(to:file,options:.atomic)
@@ -399,7 +411,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.ticketID=replacement.id
         let claude=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLAUDE"]
         let server=try claude.map { executable in
-            try startSSHClaude(executable,home:home,ssh:ssh,command:currentCommand,ticket:replacement.id)
+            try startSSHClaude(executable,home:home,ssh:ssh,launch:launch,ticket:replacement.id)
         }
         defer { server?.stop() }
         if server != nil { completion.summary=try cliResult(home,"first",expected:"initial-delivery") }
