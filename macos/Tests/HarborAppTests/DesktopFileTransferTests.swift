@@ -81,12 +81,19 @@ final class DesktopFileTransferTests:AppControllerTestCase {
         let context = DesktopFileTransferController.Context(target:target,directory:remote.path)
         let controller = DesktopFileTransferController(surface:{ surface },context:{ context },unavailable:{ XCTFail("Unexpected unavailable route") },saveDirectory:{ _ in true })
         defer { controller.invalidate() }
+        let existing = remote.appendingPathComponent("existing.txt")
+        try data.write(to:existing)
+        controller.showDrawer()
+        let pane = try XCTUnwrap(controller.drawer?.browser.panes[1])
+        settle { pane.shown.contains { $0.name == existing.lastPathComponent } }
+        XCTAssertFalse(pane.shown.contains { $0.name == file.lastPathComponent })
         XCTAssertTrue(controller.drop([file])); let job = try XCTUnwrap(controller.job)
         settle { job.finished }
         XCTAssertEqual(job.state,.done,job.error ?? "")
         XCTAssertEqual(try Data(contentsOf:remote.appendingPathComponent(file.lastPathComponent)),data)
         XCTAssertTrue(surface.subviews.contains { $0.accessibilityIdentifier() == "session-transfer-progress" })
-        controller.showDrawer(); XCTAssertNotNil(controller.drawer?.superview)
+        settle { pane.shown.contains { $0.name == file.lastPathComponent } }
+        XCTAssertNotNil(controller.drawer?.superview)
         let escape = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53))
         NSApp.postEvent(escape,atStart:true)
         if let next = NSApp.nextEvent(matching:.any,until:Date(timeIntervalSinceNow:0.1),inMode:.default,dequeue:true) { NSApp.sendEvent(next) }
