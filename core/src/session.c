@@ -2,6 +2,8 @@
 
 #include "harbor/sftp.h"
 #include "harbor/pf.h"
+#include "harbor/ssh.h"
+#include "sockutil.h"
 #include "session_priv.h"
 #include "recording_priv.h"
 
@@ -35,6 +37,7 @@ typedef struct run_node {
 
 struct hb_session {
     hb_session_transport tr;
+    int board_fd;
     hb_vt   *vt;
     pthread_t th;
     bool     th_started;
@@ -1075,6 +1078,8 @@ static void *sess_thread(void *arg)
         pf[1].revents = 0;
         /* poll 超时 = min(传输层 tick, watch 建议的下个检查时刻) */
         tmo = s->tr.tick ? s->tr.tick(s->tr.ctx) : -1;
+        bool buffered = s->tr.buffered && s->tr.buffered(s->tr.ctx);
+        if (buffered) tmo = 0;
         pthread_mutex_lock(&s->mu);
         if (s->watch && s->watch_next >= 0) {
             int64_t wms = s->watch_next - hb_now_ms();
@@ -1122,7 +1127,7 @@ static void *sess_thread(void *arg)
             sess_flush_write(s);
 
         /* 读：pty 一次只吐几十字节，聚满一块再喂 vt，否则每次喂都是固定开销 */
-        if (pf[1].revents & POLLIN) {
+        if (buffered || (pf[1].revents & POLLIN)) {
             size_t len = 0;
             for (;;) {
                 ssize_t n = s->tr.read(s->tr.ctx, buf + len, READ_CHUNK - len);
@@ -1196,6 +1201,7 @@ static void *sess_thread(void *arg)
     s->exited = true;
     s->exit_code = code;
     pthread_mutex_unlock(&s->mu);
+    hb__session_board_closed(s);
     record_finish(s,code);
     watch_finish(s, code);            /* EOF hit 先于 EXIT */
     hb__session_emit(s, HB_SESS_EV_EXIT, 0, code,
@@ -1223,6 +1229,7 @@ hb_session *hb_session_new_transport(hb_session_transport *tr,
     hb_session *s = calloc(1, sizeof *s);
     if (!s)
         return NULL;
+    s->board_fd = -1;
     s->tr = *tr;
     s->input_connected = tr->connect == NULL;
     if (reuse_vt) {
@@ -1840,6 +1847,39 @@ void hb_session_run_on_thread(hb_session *s, hb_session_run_fn fn, void *ud)
     if (write(s->cmd_w, &w, 1) < 0) {}
 }
 
+int hb_ssh_board_open(hb_session *s)
+{
+    if (!s || !s->tr.supports_board)
+        return -1;
+    int pair[2];
+    pthread_mutex_lock(&s->mu);
+    if (!s->input_connected || s->exited || s->want_close || s->board_fd >= 0 ||
+        hb__socketpair(AF_UNIX, SOCK_STREAM | HB_SOCK_NONBLOCK | HB_SOCK_CLOEXEC, 0, pair)) {
+        pthread_mutex_unlock(&s->mu);
+        return -1;
+    }
+    s->board_fd = pair[0];
+    pthread_mutex_unlock(&s->mu);
+    hb__session_wake(s);
+    return pair[1];
+}
+
+int hb__session_board_fd(hb_session *s)
+{
+    pthread_mutex_lock(&s->mu);
+    int fd = s->board_fd;
+    pthread_mutex_unlock(&s->mu);
+    return fd;
+}
+
+void hb__session_board_closed(hb_session *s)
+{
+    pthread_mutex_lock(&s->mu);
+    if (s->board_fd >= 0) close(s->board_fd);
+    s->board_fd = -1;
+    pthread_mutex_unlock(&s->mu);
+}
+
 void hb_session_free(hb_session *s)
 {
     ev_node *n;
@@ -1849,6 +1889,7 @@ void hb_session_free(hb_session *s)
         hb_session_close(s);
         pthread_join(s->th, NULL);
     }
+    hb__session_board_closed(s);
     if (s->tr.destroy)
         s->tr.destroy(s->tr.ctx);
     /* 排空事件队列 */

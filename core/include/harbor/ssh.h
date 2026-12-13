@@ -67,6 +67,10 @@ typedef struct {
 } hb_ssh_opts;
 
 /* 深拷贝 opts（密钥/密码进 sodium 锁定内存，认证后即擦除）。 */
+/* Opt-in Board stdio channel on an established interactive SSH transport.
+ * Returns an owned nonblocking socket, or -1. Close it to detach. */
+int hb_ssh_board_open(hb_session *s);
+
 hb_session *hb_session_new_ssh(const hb_ssh_opts *opts,
                                int rows, int cols, int scrollback_lines);
 
