@@ -35,7 +35,7 @@ final class AgentPictureDecoder {
     private var lastCapture: UInt64?
     private var lastStream: UInt64 = 0
 
-    func decode(_ record: Data, serial: UInt64) throws -> (CVPixelBuffer,FramePacingStats.Times) {
+    func decode(_ record: Data, serial: UInt64, received: Double? = nil) throws -> (CVPixelBuffer,FramePacingStats.Times) {
         if decoder == nil {
             decoder = try AgentRawDecoder(read:input.read)
             decoder?.pairedRefresh = true
@@ -56,6 +56,9 @@ final class AgentPictureDecoder {
               let image = decoder!.image else { throw CocoaError(.fileReadCorruptFile) }
         lastStream = serial
         lastCapture = capture
-        return (image,decoder!.times)
+        var times = decoder!.times
+        // The paired stream can wait for earlier streams and the decoder.
+        if let received { times.receive = received }
+        return (image,times)
     }
 }

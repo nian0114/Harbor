@@ -232,7 +232,11 @@ final class AgentVideoTests: XCTestCase {
                 XCTAssertThrowsError(try AgentPictureDecoder().decode(record.dropLast(),serial:1))
                 XCTAssertThrowsError(try AgentPictureDecoder().decode(record + Data([0]),serial:1))
             }
-            let (image,_) = try decoder.decode(record,serial:serial)
+            // Adjacent streams may finish in the opposite order from decode.
+            let received = Double(serial ^ 1) / 120
+            let (image,times) = try decoder.decode(record,serial:serial,received:received)
+            XCTAssertEqual(times.receive,received)
+            XCTAssertGreaterThan(try XCTUnwrap(times.decode),received)
             XCTAssertTrue(AgentH264.verify(image,serial:serial))
         }
     }
