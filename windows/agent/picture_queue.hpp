@@ -2,6 +2,7 @@
 #include "hav2.hpp"
 #include <array>
 #include <deque>
+#include <optional>
 
 namespace harbor {
 class PictureQueue {
@@ -12,7 +13,8 @@ class PictureQueue {
     };
     std::deque<Entry> frames;
     HAV2 submitted,encoded;
-    uint64_t waitingSince=0,lastRequest=0;
+    std::optional<uint64_t> waitingSince;
+    uint64_t lastRequest=0;
     uint64_t captureDeadline=0;
     uint64_t dropped=0;
 
@@ -25,7 +27,7 @@ public:
     }
     bool expired(uint64_t now) const {
         if (captureDeadline && now>=captureDeadline) return true;
-        if (waitingSince) return now-waitingSince>=1000;
+        if (waitingSince) return now-*waitingSince>=1000;
         return !frames.empty() && now-frames.front().queuedAt>=1000;
     }
     bool requestKey(uint64_t now) {
@@ -39,10 +41,13 @@ public:
         auto next=encoded;
         auto data=next.picture(sample,w,h,capture,completion);
         if (data.empty() || expired(now)) return false;
-        if (frames.size()>=3) {
+        // Once the latency budget is spent, an independent IDR can supersede
+        // the entire unsent chain. Keep the original transport stall deadline.
+        const bool supersede=(data[6]&1) && !frames.empty() && now-frames.front().queuedAt>=50;
+        if (frames.size()>=3 || supersede) {
+            if (!waitingSince) waitingSince=supersede ? frames.front().queuedAt : now;
             dropped+=frames.size();
             frames.clear();
-            if (!waitingSince) waitingSince=now;
         }
         if (waitingSince && frames.empty()) {
             // Only a self-contained IDR can replace the discarded dependency chain.
@@ -67,7 +72,8 @@ public:
         submitted=front.after;
         // The recovery IDR must leave the queue before another overflow
         // gets a fresh deadline. The transport cancels on failed submission.
-        waitingSince=lastRequest=0;
+        waitingSince.reset();
+        lastRequest=0;
         return std::move(front.bytes);
     }
 };
