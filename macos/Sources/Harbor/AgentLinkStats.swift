@@ -127,6 +127,34 @@ struct AgentLinkStats {
 }
 
 #if DEBUG
+struct MarkerResources {
+    struct Sample: Encodable {
+        let seconds: Double
+        let residentBytes: UInt64
+        let cpuSeconds: Double
+    }
+    private var origin: Double?
+    private var next = 0.0
+    private(set) var samples = [Sample]()
+
+    mutating func observe(at time: Double) {
+        guard time >= next, samples.count < 750 else { return }
+        next = time+5
+        var info = proc_taskinfo()
+        var usage = rusage()
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        guard proc_pidinfo(getpid(),PROC_PIDTASKINFO,0,&info,size) == size,
+              getrusage(RUSAGE_SELF,&usage) == 0 else { return }
+        func seconds(_ value: timeval) -> Double {
+            Double(value.tv_sec) + Double(value.tv_usec)/1e6
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if origin == nil { origin = now }
+        samples.append(Sample(seconds:now-(origin ?? now),residentBytes:info.pti_resident_size,
+                              cpuSeconds:seconds(usage.ru_utime)+seconds(usage.ru_stime)))
+    }
+}
+
 struct PairedFrameSample {
     struct Display: Encodable {
         private(set) var samples = 0
@@ -179,6 +207,7 @@ struct PairedFrameSample {
         case display, hardware, tier, resolution, marker, duration, fps, loss, longIntervals, latency
     }
     struct Report: Encodable {
+        let macResources: [MarkerResources.Sample]
         let firstMarker, lastMarker: UInt32?
         let firstCaptureSeconds, lastCaptureSeconds: Double?
         let receiverIssues: [ReceiverIssue]
@@ -193,6 +222,7 @@ struct PairedFrameSample {
     }
     private var pacing: FramePacingStats
     private var firstMarker, lastMarker: UInt32?
+    private var resources = MarkerResources()
     private var firstCaptureSeconds, lastCaptureSeconds: Double?
     private var pending = [UInt64:(UInt32?,FramePacingStats.Times)]()
     private var lastStream: UInt64 = 0
@@ -224,6 +254,7 @@ struct PairedFrameSample {
         var times = raw
         times.tier = nil // Keep the requested threshold even if the sender steps down.
         guard pacing.record(serial:UInt64(marker),at:time,times:times) else { return }
+        resources.observe(at:time)
         if firstMarker == nil {
             firstMarker = marker
             firstCaptureSeconds = times.capture
@@ -263,7 +294,7 @@ struct PairedFrameSample {
         if (summary.lossRatio ?? 1) >= 0.01 { issues.append(.loss) }
         if summary.longIntervalRatio >= 0.01 { issues.append(.longIntervals) }
         if verdict != .withinLimit { issues.append(.latency) }
-        return Report(firstMarker:firstMarker,lastMarker:lastMarker,
+        return Report(macResources:resources.samples,firstMarker:firstMarker,lastMarker:lastMarker,
                       firstCaptureSeconds:firstCaptureSeconds,lastCaptureSeconds:lastCaptureSeconds,
                       receiverIssues:issues,display:display,encoding:encoding,displayEligible:display.eligible,
                       pacing:summary,unreadable:unreadable,wrongSize:wrongSize,

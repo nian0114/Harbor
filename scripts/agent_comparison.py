@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import statistics
 from pathlib import Path
 
 
@@ -27,6 +28,31 @@ def path_name(native, report):
     return paths[0] if len(paths) == 1 else "mixed" if paths else "unconfirmed"
 
 
+def mac_resources(samples):
+    if not samples:
+        return None
+    minutes = {}
+    gaps = []
+    previous = None
+    for sample in samples:
+        t, rss, cpu = (sample[k] for k in ("seconds", "residentBytes", "cpuSeconds"))
+        if not (math.isfinite(t) and t >= 0 and math.isfinite(cpu) and cpu >= 0
+                and isinstance(rss, int) and rss > 0):
+            raise ValueError("invalid Mac resource sample")
+        if previous is not None:
+            if t <= previous["seconds"] or cpu < previous["cpuSeconds"]:
+                raise ValueError("unordered Mac resource samples")
+            gaps.append(t-previous["seconds"])
+        minutes.setdefault(int(t//60), []).append(rss)
+        previous = sample
+    elapsed = samples[-1]["seconds"] - samples[0]["seconds"]
+    cpu_delta = samples[-1]["cpuSeconds"] - samples[0]["cpuSeconds"]
+    return dict(samples=len(samples), seconds=elapsed, maxGapSeconds=max(gaps, default=None),
+                meanCPUPercent=100*cpu_delta/elapsed if elapsed else None,
+                peakResidentBytes=max(s["residentBytes"] for s in samples),
+                minuteMedianBytes={str(k): statistics.median(v) for k, v in minutes.items()})
+
+
 def trial(probe, native, report):
     pacing = report["pacing"]
     tier = probe["targetFPS"]
@@ -48,7 +74,10 @@ def trial(probe, native, report):
     if pacing["seconds"] + 1/tier < duration-1:
         issues.add("duration")
     longest = pacing.get("maxIntervalMS")
+    resources = mac_resources(report.get("macResources"))
     if duration == 3600:
+        if not resources or resources["seconds"] < duration-10 or resources["maxGapSeconds"] > 10:
+            issues.add("resourceCoverage")
         if longest is None or not math.isfinite(longest) or longest <= 0:
             issues.add("missingInterval")
         elif longest >= 1000:
@@ -88,6 +117,7 @@ def trial(probe, native, report):
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=pacing.get("lossRatio"),
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
+                macResources=resources,
                 longIntervals=pacing["longIntervalRatio"], p95MS=report.get("p95MS"),
                 p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))
 

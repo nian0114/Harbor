@@ -24,10 +24,30 @@ def pair(index, path="hardware", tier=120, duration=60):
                                     unknown=0, unconfirmed=0, tiers=[tier]),
                       receiverIssues=[] if path=="hardware" else ["hardware"], displayEligible=True,
                       latencyCount=n, latencyVerdict="withinLimit", p95MS=45, p95UpperMS=49)
+    report["macResources"] = [dict(seconds=t, cpuSeconds=t*1.5, residentBytes=10000+t)
+                              for t in range(0, duration, 5)]
     return probe, path=="native", report
 
 
 class Comparison(unittest.TestCase):
+    def test_mac_resources(self):
+        row = pair(1, "native", duration=3600)
+        def run():
+            return compare([row])["paths"]["native"]["runs"][0]
+        stats = run()["macResources"]
+        self.assertEqual(stats["meanCPUPercent"], 150)
+        self.assertEqual(stats["peakResidentBytes"], 13595)
+        self.assertEqual(stats["minuteMedianBytes"]["0"], 10027.5)
+        samples = row[2]["macResources"]
+        del samples[2:5]
+        self.assertIn("resourceCoverage", run()["issues"])
+        samples[1]["seconds"] = 0
+        with self.assertRaises(ValueError):
+            run()
+        del row[2]["macResources"]
+        self.assertIn("resourceCoverage", run()["issues"])
+        self.assertIsNone(run()["macResources"])
+
     def test_hourly_evidence_is_separate(self):
         for tier in (60, 120):
             row = pair(1, tier=tier, duration=3600)

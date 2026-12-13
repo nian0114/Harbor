@@ -7,11 +7,13 @@ import CHarbor
 
 final class NativeRailSample {
     struct Report: Encodable {
+        let macResources: [MarkerResources.Sample]
         let pacing: FramePacingStats.Report
         let firstMarker, lastMarker: UInt32?
         let unreadable, duplicates: Int
     }
     private var pacing: FramePacingStats
+    private var resources = MarkerResources()
     private var firstMarker, lastMarker, previous: UInt32?
     private var unreadable = 0, duplicates = 0
     private var armed = false
@@ -49,12 +51,13 @@ final class NativeRailSample {
         }
         previous = marker
         if pacing.record(serial:UInt64(marker),at:time) {
+            resources.observe(at:time)
             if firstMarker == nil { firstMarker = marker }
             lastMarker = marker
         }
     }
     var report: Report {
-        Report(pacing:pacing.report,firstMarker:firstMarker,lastMarker:lastMarker,
+        Report(macResources:resources.samples,pacing:pacing.report,firstMarker:firstMarker,lastMarker:lastMarker,
                unreadable:unreadable,duplicates:duplicates)
     }
     deinit {

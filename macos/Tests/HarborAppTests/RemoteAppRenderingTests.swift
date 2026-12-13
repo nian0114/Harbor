@@ -68,6 +68,8 @@ final class RemoteAppRenderingTests: XCTestCase {
         try await show(123)
         let report = sample.report
         XCTAssertEqual(report.firstMarker,121)
+        XCTAssertEqual(report.macResources.count,1)
+        XCTAssertGreaterThan(try XCTUnwrap(report.macResources.first).residentBytes,0)
         XCTAssertEqual(report.lastMarker,123)
         XCTAssertEqual(report.pacing.lostFrames,1)
         XCTAssertEqual(report.pacing.measured,2)
