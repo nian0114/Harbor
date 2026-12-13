@@ -63,7 +63,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         lastPresentation = serial
         guard let timing = timings.removeValue(forKey:serial) else { return }
         stats.presented(serial,at:time)
-        guard let signal = pressure.observe(timing,presented:time) else { return }
+        guard let signal = pressure.observe(timing,presented:time,offset:stats.pressureOffset(at:time)) else { return }
         control.send(content:Data([signal]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.fallback(L("Agent 连接中断")) }
         })
