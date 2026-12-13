@@ -1,6 +1,37 @@
 /* rd.c — FR-07 远程桌面公共管线：事件队列、帧缓冲、输入队列、答复通道、worker 管理 */
 
 #include "rd_priv.h"
+#ifdef __APPLE__
+#include "agent_identity.h"
+#include <Security/Security.h>
+
+SecIdentityRef hb_agent_create_identity(uint8_t fingerprint[32])
+{
+    EVP_PKEY *key=NULL;
+    X509 *cert=NULL;
+    if (!fingerprint || !hb_agent_identity(&key,&cert,fingerprint)) return NULL;
+    unsigned char *der=NULL,*priv=NULL;
+    int n=i2d_X509(cert,&der),m=i2d_PrivateKey(key,&priv);
+    X509_free(cert);
+    EVP_PKEY_free(key);
+    CFDataRef bytes=n>0 ? CFDataCreate(NULL,der,n) : NULL;
+    CFDataRef secret=m>0 ? CFDataCreateWithBytesNoCopy(NULL,priv,m,kCFAllocatorNull) : NULL;
+    const void *names[]={kSecAttrKeyType,kSecAttrKeyClass};
+    const void *values[]={kSecAttrKeyTypeRSA,kSecAttrKeyClassPrivate};
+    CFDictionaryRef attrs=CFDictionaryCreate(NULL,names,values,2,NULL,NULL);
+    SecCertificateRef leaf=bytes ? SecCertificateCreateWithData(NULL,bytes) : NULL;
+    SecKeyRef signing=secret && attrs ? SecKeyCreateWithData(secret,attrs,NULL) : NULL;
+    SecIdentityRef identity=leaf && signing ? SecIdentityCreate(NULL,leaf,signing) : NULL;
+    if (signing) CFRelease(signing);
+    if (leaf) CFRelease(leaf);
+    if (attrs) CFRelease(attrs);
+    if (secret) CFRelease(secret);
+    if (bytes) CFRelease(bytes);
+    OPENSSL_clear_free(priv,m>0?(size_t)m:0);
+    OPENSSL_free(der);
+    return identity;
+}
+#endif
 
 #include <stdlib.h>
 #include <string.h>

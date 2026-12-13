@@ -2,6 +2,19 @@ import Foundation
 import CHarbor
 import HarborKit
 import Dispatch
+import Security
+
+struct AgentSessionIdentity {
+    let identity: SecIdentity
+    let fingerprint: Data
+
+    init?() {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard let identity = hb_agent_create_identity(&bytes) else { return nil }
+        self.identity = identity
+        fingerprint = Data(bytes)
+    }
+}
 
 struct DesktopConnectionTiming: Encodable {
     private let start: TimeInterval
@@ -58,6 +71,31 @@ final class RdSession {
         guard let rd, !exited else { return }
         catalog.waiting = allow
         hb_rd_allow_helper_catalog(rd,allow)
+    }
+
+    func offerAgent(_ identity: AgentSessionIdentity, ipv4: [UInt8], port: UInt16) -> Bool {
+        guard let rd, !exited, ipv4.count == 4, port != 0 else { return false }
+        var endpoint = hb_agent_pair()
+        endpoint.ip = (ipv4[0], ipv4[1], ipv4[2], ipv4[3])
+        endpoint.port = (UInt8(port >> 8), UInt8(truncatingIfNeeded: port))
+        _ = withUnsafeMutableBytes(of: &endpoint.mac) { identity.fingerprint.copyBytes(to: $0) }
+        return hb_rd_agent_offer(rd, &endpoint)
+    }
+
+    var agentOffer: hb_agent_pair? {
+        var snapshot = hb_agent_pair()
+        guard let rd, !exited, hb_rd_agent_status(rd, &snapshot) else { return nil }
+        return snapshot
+    }
+
+    func approveAgent(_ snapshot: hb_agent_pair) -> Bool {
+        var seen = snapshot
+        guard let rd, !exited else { return false }
+        return hb_rd_agent_approve(rd, &seen)
+    }
+
+    func revokeAgent() {
+        if let rd { hb_rd_agent_revoke(rd) }
     }
     private var pointerPosition = (x: Int32(0), y: Int32(0))
     private var pointerButtons: UInt32 = 0

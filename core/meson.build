@@ -41,7 +41,7 @@ freerdp_deps = [dependency('freerdp3', include_type: 'system', static: dep_stati
                 dependency('winpr3', include_type: 'system',
                            static: dep_static)]
 if host_machine.system() == 'darwin'
-    freerdp_deps += dependency('appleframeworks', modules: ['AudioToolbox'])
+    freerdp_deps += dependency('appleframeworks', modules: ['AudioToolbox', 'Security', 'CoreFoundation'])
 endif
 
 # vendored cJSON：第三方代码，单独 target 关闭警告
