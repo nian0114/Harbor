@@ -136,9 +136,15 @@ final class RdpRemoteFiles {
     }
 
     private func cancelBatch(source:RdSession,operation:UInt64) {
-        guard active?.operation==operation,active?.session === source else { return }
-        clipboardCancelled=true;let pending=queue;queue=[]
-        pending.forEach { $0.finish(CocoaError(.userCancelled)) };cancel(source,operation)
+        guard let active, active.operation == operation, active.session === source else { return }
+        // A newer selection can already be queued behind the old transfer.
+        if session === source, selection == active.selection {
+            clipboardCancelled = true
+            let pending = queue
+            queue = []
+            pending.forEach { $0.finish(CocoaError(.userCancelled)) }
+        }
+        cancel(source,operation)
     }
 
     private func cancelRequest(_ request:Request) {

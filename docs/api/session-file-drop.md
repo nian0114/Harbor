@@ -286,7 +286,8 @@ The Forwarding menu also offers explicit receipt into a chosen local directory.
 Multiple file/directory roots share a serial queue and the existing themed transfer pill. A
 cancel action stops the remaining batch and blocks further URL realization from
 that cancelled clipboard selection; a new remote copy or explicit Receive action
-allows a new attempt. A failed explicit batch reports its failure count.
+allows a new attempt. Cancelling an older transfer leaves requests for a
+newer clipboard selection queued. A failed explicit batch reports its failure count.
 Session/operation identity rejects old receipts, and every consumer completion
 runs once. Close/reconnect/direction revocation cancel requests and finish waiting
 readers. Clearing the remote selection removes Mac items only while Harbor still
