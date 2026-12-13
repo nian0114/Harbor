@@ -270,6 +270,7 @@ class RdCanvasView: ScopedToolTipView {
             owner: self, userInfo: nil))
     }
     private var btnMask: UInt32 = 0
+    var hasPressedPointerButtons: Bool { btnMask != 0 }
     private var lastPressedPoint: (Int, Int)?
     private func press(_ e: NSEvent, bit: UInt32) {
         guard let point = pt(e) else { return }
