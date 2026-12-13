@@ -9,12 +9,36 @@ from pathlib import Path
 def read_pair(source, log):
     probe = json.loads(source.read_text(encoding="utf-8-sig"))
     reports = []
+    recoveries = {}
     for line in log.read_text(encoding="utf-8-sig").splitlines():
+        recovery_prefix = "RemoteApp recovery "
+        if line.startswith(recovery_prefix):
+            event = json.loads(line[len(recovery_prefix):])
+            key, phase, time = event["id"], event["phase"], event["time"]
+            if not math.isfinite(time) or time < 0:
+                raise ValueError("invalid recovery time")
+            if phase == "start" and key not in recoveries:
+                detected = event["detected"]
+                if not math.isfinite(detected) or detected < time:
+                    raise ValueError("invalid recovery detection")
+                recoveries[key] = dict(start=time, detected=detected, elapsedMS=None)
+            elif phase == "present" and key in recoveries:
+                entry = recoveries[key]
+                if entry["elapsedMS"] is not None or time < entry["detected"]:
+                    raise ValueError("invalid recovery presentation")
+                entry["elapsedMS"] = (time-entry["start"])*1000
+                entry["afterDetectionMS"] = (time-entry["detected"])*1000
+            else:
+                raise ValueError("unmatched recovery event")
         for prefix in ("Native RAIL marker ", "RemoteApp marker "):
             if line.startswith(prefix):
                 reports.append((prefix.startswith("Native"), json.loads(line[len(prefix):])))
     if len(reports) != 1:
         raise ValueError(f"{log} must contain exactly one marker report")
+    if recoveries:
+        if reports[0][0]:
+            raise ValueError("unexpected Agent recovery in native log")
+        reports[0][1]["recoveries"] = list(recoveries.values())
     return (probe, *reports[0])
 
 
@@ -236,7 +260,14 @@ def trial(probe, native, report):
         if (report["latencyCount"] != measured or report["latencyVerdict"] != "withinLimit"
                 or not 0 <= report.get("p95MS", -1) <= report.get("p95UpperMS", -1) <= 50):
             issues.add("latency")
+    recoveries = report.get("recoveries", [])
+    for recovery in recoveries:
+        if recovery["elapsedMS"] is None:
+            issues.add("nativePresentationMissing")
+        elif recovery["elapsedMS"] > 2000:
+            issues.add("nativeRecoverySlow")
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
+                recoveries=recoveries,
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=loss,
                 minimumSourceHz=min(counts) if counts else None, belowTargetSeconds=slow_seconds,
                 intervalLoss=pacing.get("lossRatio"), leadingFramesMissing=leading,

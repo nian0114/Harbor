@@ -75,9 +75,14 @@ final class AgentFallback {
     #endif
     init(_ reason: String, canvas: RemoteAppCanvasView?, since: Double = CACurrentMediaTime()) {
         self.reason = reason
+        #if DEBUG
+        let trace = ProcessInfo.processInfo.environment["HARBOR_REMOTEAPP_MARKER_FPS"] == nil ? nil : UUID()
+        if let trace { PairedFrameSample.logRecovery(trace, phase:"start", time:since) }
+        #endif
         canvas?.restoreNative { [weak self] time in
             guard time >= since else { return }
             #if DEBUG
+            if let trace { PairedFrameSample.logRecovery(trace, phase:"present", time:time) }
             self?.presentedAt = time
             #endif
             self?.milliseconds = (time-since)*1000

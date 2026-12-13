@@ -287,6 +287,27 @@ class Comparison(unittest.TestCase):
         self.assertIn("insufficientFrames",group["runs"][0]["issues"])
         self.assertIsNone(group["runs"][0]["lastPresentationSeconds"])
 
+    def test_native_recovery_timing(self):
+        probe, _, report = pair(1)
+        with tempfile.TemporaryDirectory() as root:
+            source, log = Path(root)/"source.json", Path(root)/"mac.log"
+            source.write_text(json.dumps(probe))
+            def run(*times):
+                lines = ["RemoteApp recovery "+json.dumps(dict(id="a", phase="start", time=160, detected=161)),
+                         "RemoteApp marker "+json.dumps(report)]
+                lines.extend("RemoteApp recovery "+json.dumps(dict(id="a", phase="present", time=t)) for t in times)
+                log.write_text("\n".join(lines))
+                return compare([read_pair(source, log)])["paths"]["hardware"]["runs"][0]
+            self.assertIn("nativePresentationMissing", run()["issues"])
+            self.assertIn("nativeRecoverySlow", run(162.01)["issues"])
+            result = run(162)
+            self.assertNotIn("nativeRecoverySlow", result["issues"])
+            self.assertEqual(result["recoveries"][0]["elapsedMS"], 2000)
+            self.assertEqual(result["recoveries"][0]["afterDetectionMS"], 1000)
+            for times in ((160.5,), (162, 162), (float("nan"),)):
+                with self.assertRaises(ValueError):
+                    run(*times)
+
     def test_read_logs(self):
         with tempfile.TemporaryDirectory() as root:
             source, log = Path(root)/"source.json", Path(root)/"mac.log"

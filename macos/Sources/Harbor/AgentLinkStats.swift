@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 
 private struct LatencyWindow {
     private var samples: [(delay:Double,error:Double)]
@@ -178,6 +179,17 @@ struct PairedFrameSample {
     }
 
     static func flushReports() { reports.sync {} }
+
+    static func logRecovery(_ id: UUID, phase: String, time: Double) {
+        struct Event: Encodable {
+            let id: UUID, phase: String, time: Double, detected: Double?
+        }
+        let event = Event(id:id,phase:phase,time:time,detected:phase == "start" ? CACurrentMediaTime() : nil)
+        reports.async {
+            guard let data = try? JSONEncoder().encode(event) else { return }
+            print("RemoteApp recovery " + String(decoding:data,as:UTF8.self))
+        }
+    }
 
     struct Display: Encodable {
         private(set) var samples = 0
