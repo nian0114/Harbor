@@ -15,7 +15,9 @@ The first assessment after each heartbeat keeps the original boolean byte.
 On subsequent assessments before the next heartbeat, byte 3 bit 0 retains
 the sustained flag and bits 1 through 7 encode the most recent fallback cause.
 Values 1, 2 and 3 indicate initialization failure, runtime encoder failure
-and insufficient sustained throughput respectively. Zero includes legacy
+and insufficient sustained throughput respectively. Value 4 indicates that
+the capture rate was insufficient for the initial software encoding trial
+and the Agent started a lower tier trial. Zero includes legacy
 senders. Ignore unknown reasons and reasons from a different assessment
 (compare the two replies after masking the reason). A fresh encoder selection
 clears the cause. Only the base assessment enters the capability cache.

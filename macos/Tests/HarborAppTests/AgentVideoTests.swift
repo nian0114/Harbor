@@ -176,7 +176,7 @@ final class AgentVideoTests: XCTestCase {
         let report = try XCTUnwrap(AgentCapability(base))
         XCTAssertNil(report.fallback(base))
         var reply = base
-        for code in UInt8(1)...3 {
+        for code in UInt8(1)...4 {
             reply[3] = code << 1 | 1
             let packet = base + reply
             XCTAssertEqual(report.fallback(packet.suffix(16))?.rawValue,code)

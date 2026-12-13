@@ -105,6 +105,9 @@ public:
     probe::Trial assessment() const {
         return trial.result;
     }
+    bool retryLowerSourceTier() const {
+        return trial.retryLowerSourceTier(tier,!hardware && pendingSink);
+    }
     std::wstring status() const {
         probe::ProcessCPU cpu;
         cpu.sample();
@@ -222,7 +225,7 @@ class Preview {
     SizeInt32 size{};
     bool requested=false;
     std::unique_ptr<LocalEncoding> encoding;
-    enum class FallbackReason : uint8_t { none, initialization, failure, throughput };
+    enum class FallbackReason : uint8_t { none, initialization, failure, throughput, sourceRate };
     FallbackReason reason=FallbackReason::none;
     probe::EncoderChoice requestedChoice;
     void resetEncoding(probe::EncoderChoice choice,FallbackReason cause=FallbackReason::none) {
@@ -348,9 +351,9 @@ public:
     HRESULT draw() {
         if (closed->fired) return E_ABORT;
         if (encoding) {
-            auto result=encoding->assessment();
             if (FAILED(encoding->poll())) fallback(FallbackReason::failure);
-            else if (result==probe::Trial::slower || result==probe::Trial::unavailable)
+            else if (encoding->retryLowerSourceTier()) fallback(FallbackReason::sourceRate);
+            else if (auto result=encoding->assessment(); result==probe::Trial::slower || result==probe::Trial::unavailable)
                 fallback(FallbackReason::throughput);
         }
         ComPtr<cap::IDirect3D11CaptureFrame> frame;

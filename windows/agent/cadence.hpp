@@ -95,6 +95,10 @@ struct TrialWindow {
     unsigned inputs=0, outputs=0;
     Trial result=Trial::warming;
     double fps=0;
+    double sourceFps=0;
+    bool retryLowerSourceTier(int tier,bool awaitingSoftware) const {
+        return awaitingSoftware && tier>30 && result==Trial::insufficientSource && sourceFps>=29.5;
+    }
     void update(int tier,int64_t elapsed,unsigned offered,unsigned encoded,int64_t work) {
         if (elapsed<2*ticks) return;
         if (!start) {
@@ -106,6 +110,7 @@ struct TrialWindow {
         result=assess(tier,duration+2*ticks,offered-inputs,encoded-outputs,
                       (work-busy)*10>duration*9);
         fps=(encoded-outputs)*double(ticks)/duration;
+        sourceFps=(offered-inputs)*double(ticks)/duration;
         start=elapsed;
         busy=work;
         inputs=offered;
