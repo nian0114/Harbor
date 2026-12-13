@@ -21,9 +21,9 @@ public enum CollaborationReturns {
             self.trunk=trunk
             self.lane=lane
             let routes=branches.values.map { CollaborationRouter.compact($0+inlet) }
-            self.junctions=Self.merges(routes,inlet:inlet,trunk:trunk)
+            self.junctions=Self.merges(routes)
         }
-        private static func merges(_ routes:[[CGPoint]],inlet:[CGPoint],trunk:[CGPoint])->[CGPoint] {
+        private static func merges(_ routes:[[CGPoint]])->[CGPoint] {
             // Only a shared outgoing segment creates a merge. Two routes
             // crossing at right angles do not share an outgoing direction.
             var points=[CGPoint]()
@@ -32,7 +32,20 @@ public enum CollaborationReturns {
                     let p=route[i], next=route[i+1], previous=route[i-1]
                     if points.contains(p) { continue }
                     for (id,other) in routes.enumerated() where id != source {
-                        let merges = zip(other,other.dropFirst()).contains { a,b in
+                        let merges = other.indices.dropLast().contains { j in
+                            let a=other[j],b=other[j+1]
+                            // A second bend may start the shared leg exactly at p.
+                            if a == p {
+                                guard j > 0 else { return false }
+                                let incoming=other[j-1]
+                                if next.x == p.x && b.x == p.x {
+                                    return (next.y-p.y)*(b.y-p.y)>0 && (previous.x-p.x)*(incoming.x-p.x)<0
+                                }
+                                if next.y == p.y && b.y == p.y {
+                                    return (next.x-p.x)*(b.x-p.x)>0 && (previous.y-p.y)*(incoming.y-p.y)<0
+                                }
+                                return false
+                            }
                             if next.x == p.x && previous.y == p.y {
                                 return a.x == p.x && b.x == p.x && (a.y-p.y)*(b.y-p.y)<0 && (next.y-p.y)*(b.y-p.y)>0
                             }
@@ -44,10 +57,6 @@ public enum CollaborationReturns {
                         if merges { points.append(p); break }
                     }
                 }
-            }
-            // Opposite branches can meet at a shared inlet bend.
-            if let entry=inlet.first, entry.x>trunk[0].x, entry.x<trunk[1].x, !points.contains(entry) {
-                points.append(entry)
             }
             return points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
         }
