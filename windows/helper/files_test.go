@@ -33,6 +33,21 @@ func listFixture(names ...string) []byte {
 	return b
 }
 
+func TestFileListDistinguishesLiteralReplacementFromInvalidUTF16(t *testing.T) {
+	name := "\u6587 \ufffd\U0001f4c4.txt"
+	entries, err := parseFiles(listFixture(name))
+	if err != nil || len(entries) != 1 || entries[0].parts[0] != name {
+		t.Fatalf("literal filename changed: %v, %v", entries, err)
+	}
+	for _, unit := range []uint16{0xd800, 0xdfff} {
+		data := listFixture(name)
+		binary.LittleEndian.PutUint16(data[4+72:], unit)
+		if _, err := parseFiles(data); !errors.Is(err, invalidFiles) {
+			t.Fatalf("accepted unpaired surrogate %04x", unit)
+		}
+	}
+}
+
 func TestFileListLimits(t *testing.T) {
 	for _, names := range [][]string{{"..\\bad"}, {"A", "a"}, {"CON.txt"}, {"name."}, {"x:bad"}, {"C:\\foo"}, {"dir\\orphan"}, {"a", "a\\child"}, {"a\\..\\b"}, {"/dir", "dir\\foo/bar"}} {
 		if _, err := parseFiles(listFixture(names...)); err == nil {

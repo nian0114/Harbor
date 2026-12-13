@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 19（2026-12-14）基于 `83d3129e`，Helper 曾拒收合法的 U+FFFD 文件名。UTF-16 往返校验后，包含中文、空格、U+FFFD 和非 BMP 字符的名称原样保留，孤立高位或低位代理项仍被拒绝。Helper 全量 Go 测试、Windows x64 vet 和交叉构建通过，实际 OLE 落盘待测。
+
 Task 22（2026-12-14）基于 `f28b5218`，两名检查成员均通过正式 SSH hook 生成草稿，复现默认收件人缺少裁决成员。补入本任务裁决成员后，一条私发、一条默认提交，裁决成员只收到后一条并完成裁决。60 项 Swift 和 6 项 Python 测试通过，使用本机 RPC。
 
 Task 22（2026-12-14）基于 `f4babd5b`，两名检查成员意见不一致，按需裁决草稿错误生成 `check`，board 返回 `invalidMessage`。改为 `verdict` 后正式 Python hook 与 Swift board 测试验证私发消息的 ID、摘要与判定均不可见，拒绝阻塞票，接受通过票。60 项 Swift 协作测试及 6 项 Python 测试通过。尚未在真实 SSH 裁决成员中验收。

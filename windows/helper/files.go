@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -72,10 +73,12 @@ func parseFiles(data []byte) ([]fileEntry, error) {
 		if len(units) > 259 {
 			return nil, invalidFiles
 		}
-		name := string(utf16.Decode(units))
-		if strings.ContainsRune(name, unicode.ReplacementChar) {
+		decoded := utf16.Decode(units)
+		// Decode also emits U+FFFD for unpaired surrogates. Preserve literal U+FFFD.
+		if slices.Contains(decoded, unicode.ReplacementChar) && !slices.Equal(utf16.Encode(decoded), units) {
 			return nil, invalidFiles
 		}
+		name := string(decoded)
 		parts := strings.Split(name, "\\")
 		if len(parts) > 16 {
 			return nil, invalidFiles
