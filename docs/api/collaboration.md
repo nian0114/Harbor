@@ -126,6 +126,14 @@ returns the current preview. Current and historical rounds retain their dispatch
 records even after completion or release. Optional instruction/history fields
 keep existing schema-1 snapshots decodable; restart still revokes live claims.
 
+For an active ticket, `deliveryTargets` lists direct successors in graph order.
+`repairTarget` identifies the configured return destination when present.
+Each target carries only `workID` and participant `memberIDs` in assignment
+order, excluding the caller and on-demand judges. These optional fields
+reflect the current graph. Refresh before posting and explicitly address
+the intended UUIDs. No recipients are added automatically. A preview omits
+both fields.
+
 With an active ticket, `task` also returns `upstreamMessageIDs` for current
 results and verdicts of passed direct dependencies and `repairMessageIDs`
 for failed checks or results targeting this repair round. Both arrays follow

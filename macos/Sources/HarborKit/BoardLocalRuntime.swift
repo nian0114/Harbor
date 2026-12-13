@@ -141,6 +141,9 @@ public final class BoardLocalRuntime {
         Long UTF-8 details use --detail-file PATH (256 KiB maximum).
         --to work is this work's members; --to all is the channel; --to UUID,UUID
         addresses specific members. Reply using --reply-to MESSAGE_UUID.
+        For handoffs, read task again and use --to with the intended memberIDs
+        from deliveryTargets (direct successors) or repairTarget (failed checks).
+        Omit empty targets. Use the active ticket's round, including after rebinding.
         The service validates sender identity, audience, evidence and work round.
         Hello only confirms the channel contract. It does not attest an official CLI,
         input readiness, task acceptance, or authorize typing into an approval prompt.
