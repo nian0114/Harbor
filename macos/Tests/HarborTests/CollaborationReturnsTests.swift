@@ -4,6 +4,32 @@ import XCTest
 @testable import HarborKit
 
 final class CollaborationReturnsTests:XCTestCase {
+    func testOppositeBendsOnlyMergeWhenTheyLeaveTogether() {
+        let join = CGPoint(x:50,y:50)
+        let end = CGPoint(x:50,y:100)
+        let inlet = CGPoint(x:0,y:100)
+        let left = [CGPoint(x:10,y:50),join,end]
+        let right = [CGPoint(x:90,y:50),join,end]
+        func junctions(_ second:[CGPoint]) -> [CGPoint] {
+            CollaborationReturns.Group(target:UUID(),branches:[UUID():left,UUID():second],
+                inlet:[inlet,.zero],trunk:[inlet,end],lane:100).junctions
+        }
+        XCTAssertEqual(junctions(right),[join])
+        XCTAssertTrue(junctions(left).isEmpty)
+        let diverging = [CGPoint(x:90,y:50),join,CGPoint(x:50,y:20),
+                         CGPoint(x:20,y:20),CGPoint(x:20,y:100)]
+        XCTAssertFalse(junctions(diverging).contains(join))
+    }
+
+    func testBranchesArrivingFromBothSidesOfInletMergeOnce() {
+        let inlet = CGPoint(x:50,y:100)
+        let left = CGPoint(x:10,y:100), right = CGPoint(x:90,y:100)
+        let group = CollaborationReturns.Group(target:UUID(),
+            branches:[UUID():[CGPoint(x:10,y:10),left],UUID():[CGPoint(x:90,y:10),right]],
+            inlet:[inlet,CGPoint(x:50,y:0)],trunk:[left,right],lane:100)
+        XCTAssertEqual(group.junctions,[inlet])
+    }
+
     func testBranchesMergeBeforeTheTrunkButCrossingsStayUnmarked() {
         let join = CGPoint(x:50,y:50)
         let end = CGPoint(x:50,y:100)
