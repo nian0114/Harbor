@@ -67,7 +67,11 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
                     let bottom = max(try box(editor.widthField).maxY, try box(editor.heightField).maxY)
                     XCTAssertEqual(try caption(L("剪贴板转发方向"), in: editor).minY, bottom+11, accuracy: 0.01)
                 }
-                XCTAssertEqual(editor.requiredHeight, max(try box(editor.clipboard).maxY, try box(editor.depth).maxY), accuracy: 0.01)
+                let previous = max(try box(editor.clipboard).maxY, try box(editor.depth).maxY)
+                if !vnc {
+                    XCTAssertEqual(try caption(L("画面模式"), in: editor).minY, previous+11, accuracy:0.01)
+                }
+                XCTAssertEqual(editor.requiredHeight, vnc ? previous : try box(editor.videoMode).maxY, accuracy: 0.01)
                 XCTAssertEqual(editor.value, settings)
             }
         } }
@@ -98,7 +102,8 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
                     .first { $0.stringValue == L("画质与带宽") }?.superview)
                 XCTAssertEqual(quality.frame.minY - (try XCTUnwrap(buttons.map(\.frame.maxY).max())), 13, accuracy: 0.01)
                 XCTAssertEqual(try caption(L("颜色质量"), in: editor).minY - quality.frame.maxY, 13, accuracy: 0.01)
-                XCTAssertEqual(editor.requiredHeight, try box(editor.depth).maxY, accuracy: 0.01)
+                XCTAssertEqual(try caption(L("画面模式"), in: editor).minY, try box(editor.depth).maxY+13, accuracy:0.01)
+                XCTAssertEqual(editor.requiredHeight, try box(editor.videoMode).maxY, accuracy: 0.01)
             }
         }
     }
@@ -131,7 +136,7 @@ final class RemoteSettingsFlowTests: AppControllerTestCase {
             settle(editor, width: 234)
             let error = try XCTUnwrap(all(editor).compactMap { $0 as? NSTextField }.first { $0.stringValue == L("宽度须为 640–5120，高度须为 480–2880 的整数") })
             XCTAssertNil(editor.value); XCTAssertFalse(error.isHidden)
-            let last = session ? try box(editor.depth).maxY : max(try box(editor.clipboard).maxY, try box(editor.depth).maxY)
+            let last = try box(editor.videoMode).maxY
             XCTAssertEqual(error.frame.minY - last, 6, accuracy: 0.01)
             XCTAssertLessThanOrEqual(error.frame.maxY, editor.requiredHeight)
             XCTAssertEqual(editor.widthField.stringValue, "639")

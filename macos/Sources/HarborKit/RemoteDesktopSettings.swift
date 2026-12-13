@@ -3,6 +3,17 @@ import CHarbor
 
 /// Flat Vault fields keep defaults readable by every platform and normal E2EE.
 public struct RemoteDesktopSettings: Equatable {
+    public enum VideoMode: String, CaseIterable {
+        case native, automatic, preferAgent
+        public var label: String {
+            switch self {
+            case .native: return L("原生 RDP")
+            case .automatic: return L("自动增强")
+            case .preferAgent: return L("优先 Agent")
+            }
+        }
+    }
+    public var videoMode = VideoMode.native
     public enum Clipboard: String, CaseIterable {
         case both, a2b, b2a, none
         public var sends: Bool { self == .both || self == .a2b }
@@ -50,6 +61,7 @@ public struct RemoteDesktopSettings: Equatable {
         value.customHeight = Int(hb_obj_get_int(object,"rd_custom_height",900))
         value.colorDepth = Int(hb_obj_get_int(object,"rd_color_depth",32))
         value.audio = hb_obj_get_bool(object,"rd_audio",true)
+        value.videoMode = VideoMode(rawValue:hb_obj_get_str(object,"rd_video_mode_v1").map { String(cString:$0) } ?? "") ?? .native
         value.toolbarPinned = hb_obj_get_bool(object,"rd_toolbar_pinned",true)
         value.clipboard = Clipboard(rawValue:hb_obj_get_str(object,"rd_clipboard").map { String(cString:$0) } ?? "") ?? .both
         if !(640...5120).contains(value.customWidth) { value.customWidth = 1600 }
@@ -59,6 +71,7 @@ public struct RemoteDesktopSettings: Equatable {
     }
     public func write(_ object: OpaquePointer) {
         hb_obj_set_str(object,"rd_resolution",resolution)
+        hb_obj_set_str(object,"rd_video_mode_v1",videoMode.rawValue)
         hb_obj_set_int(object,"rd_custom_width",Int64(customWidth)); hb_obj_set_int(object,"rd_custom_height",Int64(customHeight))
         hb_obj_set_int(object,"rd_color_depth",Int64(colorDepth)); hb_obj_set_bool(object,"rd_audio",audio)
         hb_obj_set_str(object,"rd_clipboard",clipboard.rawValue)

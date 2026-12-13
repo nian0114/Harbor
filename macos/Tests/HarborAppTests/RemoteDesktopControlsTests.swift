@@ -6,6 +6,34 @@ import XCTest
 @testable import Harbor
 
 final class RemoteDesktopControlsTests: XCTestCase {
+    func testVideoModeMigrationAndControls() throws {
+        let host = try XCTUnwrap(hb_obj_new("host"))
+        defer { hb_obj_free(host) }
+        XCTAssertEqual(RemoteDesktopSettings.read(host).videoMode,.native)
+        hb_obj_set_str(host,"rd_video_mode_v1","future")
+        XCTAssertEqual(RemoteDesktopSettings.read(host).videoMode,.native)
+        for mode in RemoteDesktopSettings.VideoMode.allCases {
+            var settings = RemoteDesktopSettings()
+            settings.videoMode = mode
+            settings.write(host)
+            XCTAssertEqual(RemoteDesktopSettings.read(host),settings)
+            let data = try JSONEncoder().encode(SessionLayout.RemoteDisplay(settings:settings))
+            if mode == .native { XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("videoModeV1")) }
+            XCTAssertEqual(try JSONDecoder().decode(SessionLayout.RemoteDisplay.self,from:data).settings,settings)
+            for live in [true,false] {
+                let editor = RemoteSettingsEditor(session:live)
+                for vnc in [false,true] {
+                    editor.fill(settings,vnc:vnc)
+                    let height = editor.prepareLayout(width:370)
+                    editor.frame.size = NSSize(width:370,height:height)
+                    editor.layoutSubtreeIfNeeded()
+                    XCTAssertEqual(editor.videoMode.isHiddenOrHasHiddenAncestor,vnc)
+                    XCTAssertEqual(editor.value?.videoMode,mode)
+                }
+            }
+        }
+    }
+
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
     func testResolutionMenuReportsActualFramebufferUntilServerAppliesRequest() throws {
         let tab = DesktopTab(hostId:UUID().uuidString,title:"fixture")
