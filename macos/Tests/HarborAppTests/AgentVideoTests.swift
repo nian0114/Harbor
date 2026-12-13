@@ -216,6 +216,30 @@ final class AgentVideoTests: XCTestCase {
         }
     }
 
+    func testBindingIgnoresPreviewCallbacksWithoutLosingFirstCanvasFrame() throws {
+        var stats = AgentLinkStats()
+        stats.sample(at:20)
+        XCTAssertTrue(stats.beginProbe(at:20))
+        var reply = Data([2,1,60,0,0,0,0,0])
+        withUnsafeBytes(of:UInt64(10_010_000_000).littleEndian) { reply.append(contentsOf:$0) }
+        XCTAssertTrue(stats.accept(reply,at:20.02))
+        stats.decoded(serial:1,capture:10.1,size:25000)
+        XCTAssertTrue(stats.presented(1,at:20.2))
+        stats.decoded(serial:2,capture:10.5,size:100000)
+        stats.bindPresentation(first:2,at:20.5)
+        XCTAssertFalse(stats.presented(2,at:20.51))
+        XCTAssertFalse(stats.presented(3,at:20.52))
+        XCTAssertTrue(stats.presented(2,at:20.54,bound:true))
+        XCTAssertFalse(stats.presented(2,at:20.55,bound:true))
+        stats.sample(at:21)
+        XCTAssertEqual(stats.mbps,1)
+        XCTAssertEqual(stats.fps,0)
+        XCTAssertNil(stats.p95)
+        stats.sample(at:21.5)
+        XCTAssertEqual(stats.fps,1)
+        XCTAssertEqual(try XCTUnwrap(stats.p95),0.04,accuracy:0.000001)
+    }
+
     func testLiveLatencyKeepsSampledClockBoundsAndExcludesExpiredSync() throws {
         var stats = AgentLinkStats()
         stats.sample(at:20)
