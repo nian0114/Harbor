@@ -148,9 +148,39 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE to the installed executable")
         }
         let (_,design,id)=try design()
+        let reviewer=design.editor.graph.members[1].id
+        let job=UUID(),review=UUID(),delivery=UUID(),check=UUID()
+        let marker=UUID().uuidString
+        design.change { graph in
+            var work=CollaborationGraph.Work(id:job,name:"Workspace delivery")
+            work.assignments=[.init(memberID:id,role:.backend,prompt:marker)]
+            var gate=CollaborationGraph.Work(id:review,name:"Check delivery",kind:.review)
+            gate.assignments=[.init(memberID:reviewer,role:.testing,prompt:"Verify delivery")]
+            gate.reworkTarget=job
+            graph.works=[work,gate]
+            graph.edges=[.init(from:job,to:review)]
+        }
+        let first=try launchWorkspaceClaude(cli,design:design,id:id,workID:job,messageID:delivery,
+            recipient:reviewer,marker:marker,upstream:nil)
+        let second=try launchWorkspaceClaude(cli,design:design,id:reviewer,workID:review,messageID:check,
+            recipient:id,marker:marker,upstream:delivery)
+        XCTAssertTrue(first.0.session?.alive == true)
+        XCTAssertTrue(second.0.session?.alive == true)
+        XCTAssertEqual(first.0.session?.foregroundAgentProcess?.identity,first.1)
+        XCTAssertNotEqual(first.1,second.1)
+        let snapshot=design.board.snapshot
+        XCTAssertEqual(snapshot.engine.runs[job]?.phase,.passed)
+        XCTAssertEqual(snapshot.engine.runs[review]?.phase,.passed)
+        XCTAssertEqual(snapshot.messages.map(\.id),[delivery,check])
+        XCTAssertEqual(snapshot.messages.map(\.recipients),[[reviewer],[id]])
+        XCTAssertEqual(snapshot.messages.first?.deliveries[reviewer],.acknowledged)
+    }
+
+    private func launchWorkspaceClaude(_ cli:String,design:CollaborationWorkspace,id:UUID,workID:UUID,
+                                       messageID:UUID,recipient:UUID,marker:String,upstream:UUID?) throws -> (AgentTermTab,UUID) {
         let home=URL(fileURLWithPath:"/private/tmp/hb-"+UUID().uuidString),project=home.appendingPathComponent("project")
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
-        defer { try? FileManager.default.removeItem(at:home) }
+        addTeardownBlock { try? FileManager.default.removeItem(at:home) }
         try FileManager.default.createDirectory(at:project,withIntermediateDirectories:false)
         let config:[String:Any]=["hasCompletedOnboarding":true,"theme":"dark"]
         try JSONSerialization.data(withJSONObject:config).write(to:home.appendingPathComponent(".claude.json"))
@@ -169,9 +199,10 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             }.joined()
         }
         let done=try stream(events)
-        let workID=UUID(),messageID=UUID(),marker=UUID().uuidString
         let read="./board task \(workID.uuidString)"
-        let deliver="./board post --id \(messageID.uuidString) --work \(workID.uuidString) --kind deliver --summary \(marker) --to work --ticket"
+        let kind=upstream == nil ? "deliver" : "check --result pass"
+        let deliver="./board post --id \(messageID.uuidString) --work \(workID.uuidString) --kind \(kind) --summary \(marker) --to \(recipient.uuidString) --ticket"
+        let receipts=upstream.map { ["./board read \($0.uuidString)","./board ack \($0.uuidString)"] } ?? []
         @Sendable func tool(_ command:String,_ index:Int) throws -> String {
             let input=String(decoding:try JSONEncoder().encode(["command":command]),as:UTF8.self)
             let encoded=String(decoding:try JSONEncoder().encode(input),as:UTF8.self)
@@ -193,19 +224,34 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                 let results=messages.compactMap { $0["content"] as? [[String:Any]] }.flatMap { $0 }
                     .filter { $0["type"] as? String == "tool_result" }
                 if results.isEmpty { answer=readRequest }
-                if results.count == 1,let text=results.first?["content"] as? String {
+                if !results.isEmpty && results.count <= receipts.count+1 {
                     let decoder=JSONDecoder()
                     decoder.dateDecodingStrategy = .secondsSince1970
-                    guard let task=try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8)).task,
-                          task.assignment.prompt == marker,let ticket=task.ticket,ticket.memberID == id,
-                          body.contains("Harbor assignment \(ticket.id.uuidString)."),
-                          let submit=try? tool("\(deliver) \(ticket.id.uuidString) --round \(ticket.round)",1) else { return .init(status:400) }
-                    answer=submit
+                    let replies=results.compactMap { result -> BoardRPCReply? in
+                        guard let text=result["content"] as? String else { return nil }
+                        return try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8))
+                    }
+                    guard replies.count == results.count,replies.allSatisfy({ $0.ok }),
+                          let task=replies.first?.task,let ticket=task.ticket,ticket.memberID == id,
+                          body.contains("Harbor assignment \(ticket.id.uuidString).") else { return .init(status:400) }
+                    if let upstream {
+                        guard task.repairTarget?.memberIDs == [recipient],task.upstreamMessageIDs == [upstream],
+                              task.inputSummaries?.first?.summary == marker else { return .init(status:400) }
+                        if replies.count >= 2 {
+                            guard replies[1].message?.id == upstream,replies[1].message?.summary == marker else { return .init(status:400) }
+                        }
+                    } else {
+                        guard task.assignment.prompt == marker,task.deliveryTargets?.first?.memberIDs == [recipient] else { return .init(status:400) }
+                    }
+                    let command=results.count <= receipts.count ? receipts[results.count-1] :
+                        "\(deliver) \(ticket.id.uuidString) --round \(ticket.round)"
+                    guard let next=try? tool(command,results.count) else { return .init(status:400) }
+                    answer=next
                 }
             }
             return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
         }
-        defer { server.stop() }
+        addTeardownBlock { server.stop() }
         let launcher=home.appendingPathComponent("claude")
         let script="""
         #!/bin/sh
@@ -217,16 +263,13 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         try script.write(to:launcher,atomically:true,encoding:.utf8)
         try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:launcher.path)
         design.change { graph in
-            graph.members[0].tool = .claude
-            graph.members[0].launch.directory=project.path
-            graph.members[0].launch.modelID="claude-sonnet-4-6"
-            graph.members[0].launch.customArguments=["--setting-sources","","--tools","Bash","--allowedTools",
-                "Bash(\(read))","Bash(\(deliver) * --round *)","--","Say ready"]
-            graph.members[0].launch.variables=[.init(key:"PATH",value:home.path)]
-            var work=CollaborationGraph.Work(id:workID,name:"Workspace delivery")
-            work.assignments=[.init(memberID:id,role:.backend,prompt:marker)]
-            graph.works=[work]
-            graph.edges=[]
+            guard let index=graph.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
+            graph.members[index].tool = .claude
+            graph.members[index].launch.directory=project.path
+            graph.members[index].launch.modelID="claude-sonnet-4-6"
+            graph.members[index].launch.customArguments=["--setting-sources","","--tools","Bash","--allowedTools"] +
+                ([read]+receipts+[deliver+" * --round *"]).map { "Bash(\($0))" } + ["--","Say ready"]
+            graph.members[index].launch.variables=[.init(key:"PATH",value:home.path)]
         }
         let source=try design.launchLocalMember(id)
         let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
@@ -261,13 +304,13 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             if let run=snapshot.engine.runs[workID],run.phase == .passed {
                 let ticket=try XCTUnwrap(run.dispatched?.first)
                 XCTAssertEqual(run.results.map(\.messageID),[messageID])
-                XCTAssertEqual(snapshot.messages.map(\.sender),[id])
-                XCTAssertEqual(snapshot.messages.first?.summary,marker)
-                XCTAssertEqual(snapshot.messages.first?.round,ticket.round)
-                XCTAssertEqual(snapshot.messages.first?.stale,false)
+                XCTAssertEqual(snapshot.messages.last?.sender,id)
+                XCTAssertEqual(snapshot.messages.last?.summary,marker)
+                XCTAssertEqual(snapshot.messages.last?.round,ticket.round)
+                XCTAssertEqual(snapshot.messages.last?.stale,false)
                 XCTAssertEqual(ticket.processIdentity,attachment.processIdentity)
                 XCTAssertEqual(leaf.session?.foregroundAgentProcess?.identity,attachment.processIdentity)
-                return
+                return (leaf,attachment.processIdentity)
             }
             if deadline.timeIntervalSinceNow < 70 && server.requests.isEmpty { break }
         }
@@ -276,6 +319,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             .compactMap { $0["content"] as? [[String:Any]] }.flatMap { $0 }
             .filter { $0["type"] as? String == "tool_result" }
         XCTFail("No delivery, tool results \(results.count), failures \(results.filter { $0["is_error"] as? Bool == true }.count), states \(phases)")
+        throw CollaborationError.invalidMessage
     }
     func testTypingAfterNoticePasteCancelsAutomaticReturn() throws {
         let (_,design,id)=try design()
