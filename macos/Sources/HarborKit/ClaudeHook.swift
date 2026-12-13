@@ -4,7 +4,7 @@ import Darwin
 /// Only these fields cross the local socket. Hook stdin may include prompts,
 /// tool arguments, answers and transcript paths.
 struct ClaudeHookEvent: Codable {
-    enum Kind: String, Codable { case start, working, permission, idle, unknown, rateLimit, ended }
+    enum Kind: String, Codable { case start, working, permission, idle, unknown, completed, rateLimit, ended }
     let session: String
     let kind: Kind
 
@@ -32,7 +32,8 @@ struct ClaudeHookEvent: Codable {
             default: kind = .unknown
             }
         case "StopFailure": kind = input.error == "rate_limit" ? .rateLimit : .unknown
-        case "Stop", "Interrupt": kind = .unknown
+        case "Stop": kind = .completed
+        case "Interrupt": kind = .unknown
         case "SessionEnd": kind = .ended
         default: throw CollaborationError.invalidMessage
         }
@@ -48,6 +49,7 @@ public final class ClaudeHook {
     private var session: String?
     private var input = AgentAvailability.Input.unknown
     private var limit: AgentRateLimitEvent?
+    private var completedAt: Date?
     private var idleUntil: TimeInterval = 0
     private var generation: UInt64?
     private var failed = false
@@ -92,7 +94,7 @@ public final class ClaudeHook {
     deinit { socket.stop(); rmdir(directory) }
 
     public func sample(_ observation: AgentProcessObservation, inputGeneration: UInt64)
-        -> (input: AgentAvailability.Input, limit: AgentRateLimitEvent?)? {
+        -> (input: AgentAvailability.Input, limit: AgentRateLimitEvent?, completedAt: Date?)? {
         lock.lock(); defer { lock.unlock() }
         guard !failed, let parent, observation.suggestedTool == .claude,
               observation.pid == Int64(parent.0), observation.birth == parent.1 else { return nil }
@@ -100,7 +102,7 @@ public final class ClaudeHook {
             input = .unknown
         }
         generation = inputGeneration
-        return (input,limit)
+        return (input,limit,completedAt)
     }
 
     public func configure(_ plan: AgentLaunchPlan, executable: String) throws -> AgentLaunchPlan {
@@ -136,6 +138,9 @@ public final class ClaudeHook {
         }
         switch event.kind {
         case .start, .unknown: input = .unknown
+        case .completed:
+            if input == .working { completedAt = Date() }
+            input = .unknown
         case .working: input = .working
         case .permission: input = .permission
         case .ended: input = .ended
