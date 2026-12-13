@@ -7,11 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / ".cache/windows-agent/quic-mac-1.26.0/client"
 
 
-def check(folder, pin, protocol, expected, client="client.der"):
-    server = subprocess.Popen(["./listener",client], cwd=folder, stdout=subprocess.PIPE, text=True)
+def check(folder, pin, protocol, expected, client="client.der", fixture=None):
+    extra = [fixture] if fixture else []
+    server = subprocess.Popen(["./listener",client,*extra], cwd=folder, stdout=subprocess.PIPE, text=True)
     try:
         port = int(server.stdout.readline())
-        result = subprocess.run([CLIENT, str(port), pin, protocol], cwd=folder, timeout=6)
+        result = subprocess.run([CLIENT, str(port), pin, protocol,*extra], cwd=folder, timeout=6)
         print(pin, protocol, result.returncode, flush=True)
         if expected:
             result.check_returncode()
@@ -41,6 +42,9 @@ def main():
         check(folder, "client.pem", "harbor-test", False)
         check(folder, "server.pem", "harbor-test", False, "server.der")
         check(folder, "server.pem", "invalid-test", False)
+        fixture = Path(folder)/"video.hav2"
+        run("python3", ROOT/"scripts/test-agent-encoder.py", "--fps","120","--seconds","2","--output",fixture)
+        check(folder, "server.pem", "harbor-test", True, fixture=fixture)
 
 
 if __name__ == "__main__":

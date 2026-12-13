@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <vector>
 
 static ngtcp2_tstamp stamp() {
     using namespace std::chrono;
@@ -34,6 +36,7 @@ struct Client {
     ngtcp2_crypto_conn_ref ref{};
     int64_t stream = -1;
     size_t received = 0;
+    std::vector<uint8_t> message{'p','i','n','g'};
     ~Client() {
         if (tls) SSL_set_app_data(tls,nullptr);
         if (conn) ngtcp2_conn_del(conn);
@@ -126,7 +129,7 @@ struct Client {
             }
             ngtcp2_ssize used = 0;
             auto n = ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,0,
-                sent<4 ? stream : -1,(const uint8_t*)"ping"+sent,stream<0 ? 0 : 4-sent,stamp());
+                sent<message.size() ? stream : -1,message.data()+sent,stream<0 ? 0 : message.size()-sent,stamp());
             if (n<0) return 5;
             if (used>0) sent+=used;
             if (n && send(fd,(const char*)packet,n,0)!=n) return 6;
@@ -144,7 +147,7 @@ struct Client {
                     fprintf(stderr,"QUIC %s TLS verify %ld\n",ngtcp2_strerror(result),SSL_get_verify_result(tls));
                     return 9;
                 }
-                if (received==4) return 0;
+                if (received==4) return sent == message.size() ? 0 : 15;
             }
             if (ngtcp2_conn_handle_expiry(conn,stamp())) return 10;
         }
@@ -153,13 +156,24 @@ struct Client {
 };
 
 int main(int argc,char** argv) {
-    if (argc!=4) return 12;
+    if (argc!=4 && argc!=5) return 12;
 #ifdef _WIN32
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2,2),&wsa)) return 13;
 #endif
     if (ngtcp2_crypto_ossl_init()) return 14;
-    int result = Client{}.run(atoi(argv[1]),argv[2],argv[3]);
+    int result;
+    {
+        Client client;
+        if (argc==5) {
+            std::ifstream file(argv[4],std::ios::binary|std::ios::ate);
+            if (!file || file.tellg()<64 || file.tellg()>16*1024*1024) return 16;
+            client.message.resize(file.tellg());
+            file.seekg(0);
+            if (!file.read((char*)client.message.data(),client.message.size())) return 17;
+        }
+        result = client.run(atoi(argv[1]),argv[2],argv[3]);
+    }
     if (result) ERR_print_errors_fp(stderr);
     ngtcp2_crypto_ossl_free();
     return result;
