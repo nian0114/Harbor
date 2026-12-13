@@ -1,5 +1,13 @@
 # Collaboration design and runtime contract
 
+## Manual inbox access
+
+After `hello`, the member inspector can copy a `pending` command for an active,
+unpaused local or SSH member with outstanding receipts. The command names the
+current helper or exact remote socket. Copying does not write to the PTY,
+claim work or change input readiness. Reading messages still requires a
+separate `ack` for each receipt. Reconnect requires a fresh `hello`.
+
 ## Native design model (macOS)
 
 `CollaborationGraph` schema 1 is device-local design metadata, shared by the

@@ -51,6 +51,7 @@ final class CollaborationWorkspace:NSObject {
     private var remoteLinks:[UUID:SSHBoardLink] = [:]
     private weak var remoteToggle:HBtn?
     private weak var remoteCopy:HBtn?
+    private weak var pendingCopy:HBtn?
     private let deliveryMode = NSSegmentedControl(labels:[L("手动投递"),L("自动投递")],trackingMode:.selectOne,target:nil,action:nil)
     private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
     private var processDeclarationButton:HBtn?
@@ -462,6 +463,17 @@ final class CollaborationWorkspace:NSObject {
             append(toggle); append(copy)
             remoteToggle=toggle; remoteCopy=copy
         }
+        if let binding=member.binding {
+            let copy=button(L("复制待收消息命令"),id:"collaboration-copy-pending") { [weak self] in
+                guard let self, self.selectedMember == id, !self.closed else { return }
+                self.synchronizeLocalRuntime()
+                guard let command=self.pendingCommand(id,binding) else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(command,forType:.string)
+            }
+            pendingCopy=copy
+            append(copy)
+        }
         updateCommunicationStatus()
         if member.binding?.hostID == nil,member.binding != nil {
             if member.tool != .custom {
@@ -638,11 +650,32 @@ final class CollaborationWorkspace:NSObject {
         }
         modal.present(kind:"collaboration-process-declaration",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
     }
+    func pendingCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
+        let snapshot=board.snapshot
+        guard !closed, editor.graph.members.first(where:{ $0.id == id })?.binding == binding,
+              let state=snapshot.availability[id], state.connected, state.contractAcknowledged,
+              !state.paused, snapshot.messages.contains(where:{ message in
+                  guard let receipt=message.deliveries[id] else { return false }
+                  return receipt != .acknowledged
+              }) else { return nil }
+        if binding.hostID != nil {
+            guard let (session,endpoint)=currentRemote(id,binding), let link=remoteLinks[id],
+                  link.binding == binding, link.endpoint == endpoint,
+                  link.sessionID == session.inputIdentity, state.processIdentity == link.sessionID,
+                  let command=link.command else { return nil }
+            return command+" pending"
+        }
+        guard let attachment=localRuntime.attachments[id], attachment.binding == binding,
+              attachment.processIdentity == state.processIdentity else { return nil }
+        return attachment.pendingCommand
+    }
+
     private func updateCommunicationStatus() {
         runControls?.update()
         guard !closed,let id=selectedMember,let label=communicationStatus else { return }
         processDeclarationButton?.title=processDeclarations[id] == nil ? L("手动指定当前工具") : L("撤销手动工具确认")
         let state=board.snapshot.availability[id]
+        pendingCopy?.isEnabled=editor.graph.members.first { $0.id == id }?.binding.flatMap { pendingCommand(id,$0) } != nil
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
         memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
         if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
