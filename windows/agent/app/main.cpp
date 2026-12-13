@@ -246,6 +246,13 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
                          SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR);
             return 0;
         }
+        if (preview && !consent.valid(token,identify(target))) {
+            stop(parent,!IsWindow(target) ? L"Window closed. Capture stopped." :
+                        IsIconic(target) ? L"Window minimized. Capture stopped. Restore and confirm again." :
+                        !IsWindowVisible(target) ? L"Window hidden. Capture stopped." :
+                        L"Window identity unavailable or changed. Capture stopped.");
+            return 0;
+        }
         if (sharing && (!pairing || !pairing->connected() || !preview->available() ||
                         (pairing->takeKeyRequest() && !preview->requestKey()))) {
             stop(parent,L"Sharing ended. Native RDP active.");
@@ -256,10 +263,10 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             preview->feedback(pairing->takeFeedback());
         }
         if (preview) {
-            const auto result=consent.valid(token,identify(target)) ? preview->draw() : E_ABORT;
+            const auto result=preview->draw();
             if (FAILED(result))
                 stop(parent,result==HRESULT_FROM_WIN32(ERROR_TIMEOUT) ?
-                    L"Video output timed out. Sharing stopped." : L"Window unavailable. Preview stopped.");
+                    L"Video output timed out. Capture stopped." : L"Video unavailable. Capture stopped.");
         }
         if (preview && encoding && GetTickCount64()>=nextUpdate) {
             nextUpdate=GetTickCount64()+500;
