@@ -6,7 +6,10 @@ testdir=$(mktemp -d "$root/.cache/sign-test.XXXXXXXX")
 trap 'rm -r "$testdir"' EXIT
 src="$testdir/.cache/windows-agent"
 mkdir -p "$src" "$testdir/scripts"
-cp "$root/scripts/sign-windows.sh" "$testdir/scripts/"
+cp "$root/scripts/"{sign-windows,bootstrap-windows-agent,windows-version}.sh "$testdir/scripts/"
+cp "$root/meson.build" "$testdir/"
+ln -s "$root/windows" "$testdir/windows"
+ln -s "$root/.cache/windows-tools" "$testdir/.cache/windows-tools"
 for file in HarborAgent.exe HarborHelper.exe HarborProbe.exe SHA256SUMS; do
     cp "$root/.cache/windows-agent/$file" "$src/"
 done
@@ -28,7 +31,17 @@ mv "$src/SHA256SUMS.bak" "$src/SHA256SUMS"
 mv "$src/HarborAgent.exe" "$src/original"
 cp "$src/HarborProbe.exe" "$src/HarborAgent.exe"
 expect_rejected
+mv "$src/SHA256SUMS" "$src/original-sums"
+(
+    cd "$src"
+    shasum -a 256 HarborAgent.exe HarborProbe.exe HarborHelper.exe > SHA256SUMS
+)
+expect_rejected
+mv "$src/original-sums" "$src/SHA256SUMS"
 mv "$src/original" "$src/HarborAgent.exe"
+sed -i.bak "s/^    version: .*/    version: '65535.0.1',/" meson.build
+expect_rejected
+mv meson.build.bak meson.build
 sign
 cd signed
 shasum -a 256 -c SHA256SUMS

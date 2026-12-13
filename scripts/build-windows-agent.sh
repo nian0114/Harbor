@@ -1,18 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-tools=$(bash "$root/scripts/bootstrap-windows-agent.sh")
+source "$root/scripts/windows-version.sh"
 out="$root/.cache/windows-agent"
 mkdir -p "$out"
-version=$(sed -n "s/^    version: '\\([0-9.]*\\)',/\\1/p" "$root/meson.build")
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 stage=$(mktemp -d "$out/build.XXXXXXXX")
 trap 'rm -r "$stage"' EXIT
-resource() {
-    "$tools/bin/x86_64-w64-mingw32-windres" -O coff \
-        "-DHB_FILE_VERSION=${version//./,},0" "-DHB_VERSION=$version" "-DHB_PRODUCT=$1" \
-        "$root/windows/version.rc" -o "$2"
-}
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/window_identity.cpp" -o "$stage/identity"
 "$stage/identity"
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/session_policy.cpp" -o "$stage/session-policy"
@@ -55,6 +48,7 @@ cp "$root/windows/helper/"*.go "$root/windows/helper/go.mod" "$root/windows/help
 resource HarborHelper "$stage/helper/version_windows_amd64.syso"
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C "$stage/helper" build -trimpath \
     -ldflags "-X main.version=$version" -o "$stage/HarborHelper.exe" .
+check_windows_versions "$stage" "$stage"
 for name in HarborAgent HarborProbe HarborHelper; do
     mv "$stage/$name.exe" "$out/$name.exe"
 done
