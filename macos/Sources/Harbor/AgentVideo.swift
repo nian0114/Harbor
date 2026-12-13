@@ -54,6 +54,21 @@ struct AgentVideoHeader {
     }
 }
 
+final class AgentDecodedSequence {
+    private let lock = NSLock()
+    private var latest: UInt64 = 0
+
+    func publish(_ serial: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        latest = serial
+    }
+
+    func superseded(_ serial: UInt64) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return latest > serial
+    }
+}
+
 /// Explicit stdin viewer. No host connection or discovery runs in the normal app.
 final class AgentVideo: NSObject, NSWindowDelegate {
     private let renderer: TerminalMetalRenderer
@@ -66,6 +81,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var planes: AgentPlanes?
     private var received: UInt64 = 0
     private var decodedPictures = 0
+    private var supersededPictures = 0
     private var skippedPictures = 0
     private var submitted = 0, completed = 0
     private var pacing: FramePacingStats
@@ -149,6 +165,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         window.delegate = self
         window.isReleasedWhenClosed = false
         renderer.configure(layer)
+        if adaptive { layer.maximumDrawableCount = 2 }
         window.contentView?.layer = layer
         window.contentView?.wantsLayer = true
         renderer.onFramePresented = { [weak self] serial,time in self?.presented(serial,time) }
@@ -193,12 +210,14 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 }
             }
             let slots = DispatchSemaphore(value:2)
+            let latest = AgentDecodedSequence()
             // This worker lives for the entire stream. Drain temporary Foundation
             // objects per picture while retaining the decoder's output for Metal.
             while let damage = try autoreleasepool(invoking: { try decoder.next(verify:verifyPattern) }) {
-                slots.wait()
                 let (width,height,seq) = (decoder.width,decoder.height,decoder.serial)
                 let (pixels,timing,fps,image) = (decoder.pixels,decoder.times,decoder.fps,decoder.image)
+                if adaptive && image != nil { latest.publish(seq) }
+                slots.wait()
                 let (start,requests,rejected) = (decoder.recoveryStart,decoder.requests,decoder.rejectedPictures)
                 let refreshed = decoder.refreshes
                 let skipped = decoder.skippedPictures
@@ -214,6 +233,10 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                         self.pacing = FramePacingStats(targetFPS:fps,sourceVerified:self.verifyPattern)
                     }
                     if let image {
+                        if self.adaptive && latest.superseded(seq) {
+                            self.supersededPictures += 1
+                            return
+                        }
                         guard let planes = self.renderer.planes(image) else { self.stop(); return }
                         self.planes = planes
                     }
@@ -347,6 +370,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 "received":received,"submitted":submitted,"builtin":CGDisplayIsBuiltin(screenID) != 0,
                 "refreshes":refreshes,"decodedPictures":decodedPictures,
                 "skippedPictures":skippedPictures,
+                "supersededPictures":supersededPictures,
                 "idrRequests":recoveryRequests,"rejectedPictures":rejectedPictures,
                 "recoveryMS":recoveryMS,"recoveryPresentations":recoveryPresentations,
                 "liveTrace":liveTrace,
