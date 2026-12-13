@@ -1,5 +1,11 @@
 # Windows Agent 会话可行性
 
+## M8 · Windows Agent 编码统计
+
+预热两秒后，Agent 按编码测量窗口统计进程 CPU 占用，单个逻辑核满载为 100%。采样失败后显示 `--`，取得两个连续有效样本后恢复显示。软件编码运行中降档时，以送入 MF 时的档位归类输出帧，静止刷新单独计数。
+
+2026-12-14 在 arm64 Mac 运行 `bash scripts/build-windows-agent.sh`，可移植测试覆盖长时间静止后恢复运动、CPU 采样中断、三个档位的乱序返回及迟到的刷新帧。三个 Windows x64 程序通过交叉编译和 SHA-256 校验。Windows 实际 CPU 占用及 MF 回调仍待实机核对。
+
 ## M10 · 与原生 RDP 对比
 
 `scripts/agent_comparison.py` 在同组存在原生基线时输出 `relativeToNative`，分别列出硬编、软编各指标的中位数减去原生中位数。每轮 `totalMbps` 取 Mac 的 RDP 接收速率加上 Agent 视频接收速率，原生轮只计 RDP。两个计数器不涵盖全部网络协议开销。先逐轮相加，再计算中位数。任一轮缺少所需采样时该项差值为 `null`。

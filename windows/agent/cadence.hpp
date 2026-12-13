@@ -7,8 +7,8 @@
 namespace probe {
 struct SharedOutputCounts {
     uint64_t hardware[3]{},software[3]{},refreshes=0,lastCapture=0;
-    void record(bool hw,int tier,uint64_t capture) {
-        if (capture && capture==lastCapture) {
+    void record(bool hw,int tier,uint64_t capture,bool refresh=false) {
+        if (refresh || (capture && capture==lastCapture)) {
             ++refreshes;
             return;
         }
