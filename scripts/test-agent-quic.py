@@ -1,5 +1,6 @@
 """Run the loopback-only QUIC interoperability check after build-agent-quic.sh."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 import time
@@ -8,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / ".cache/windows-agent/quic-mac-1.26.0/client"
 
 
-def check(folder, pin, protocol, expected, client="client.der", fixture=None, split=False):
+def check(folder, pin, protocol, expected, client="client.der", fixture=None, split=False, stress=False):
     extra = [fixture] if fixture else []
     if split:
         extra.append("split")
@@ -16,7 +17,11 @@ def check(folder, pin, protocol, expected, client="client.der", fixture=None, sp
     try:
         port = int(server.stdout.readline())
         started = time.monotonic()
-        result = subprocess.run([CLIENT, str(port), pin, protocol,*extra], cwd=folder, timeout=6)
+        env = os.environ.copy()
+        env.pop("HARBOR_TEST_QUIC_LOSS", None)
+        if stress:
+            env["HARBOR_TEST_QUIC_LOSS"] = "1"
+        result = subprocess.run([CLIENT, str(port), pin, protocol,*extra], cwd=folder, timeout=6,env=env)
         elapsed = (time.monotonic()-started)*1000
         if expected:
             result.check_returncode()
@@ -52,6 +57,8 @@ def main():
         for _ in range(3):
             check(folder, "server.pem", "harbor-test", True, fixture=fixture)
             check(folder, "server.pem", "harbor-test", True, fixture=fixture, split=True)
+        for split in (False, True):
+            check(folder, "server.pem", "harbor-test", True, fixture=fixture, split=split, stress=True)
 
 
 if __name__ == "__main__":
