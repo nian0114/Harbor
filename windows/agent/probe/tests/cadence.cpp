@@ -19,7 +19,9 @@ int main() {
     for (int i=0;i<32;++i) assert(pending.submit(i*100,i+1));
     assert(!pending.submit(3200,33));
     assert(pending.take(17)==0 && pending.take(300)==4 && pending.take(300)==0);
-    assert(pending.submit(3200,33) && pending.take(3200)==33 && pending.take(0)==1);
+    int64_t capture=-1;
+    assert(pending.submit(3200,33,1099) && pending.take(3200,&capture)==33 && capture==1099);
+    assert(pending.take(0,&capture)==1 && capture==0);
     std::vector<uint8_t> padded(2048*height*3/2,0), packed(width*height*3/2);
     padded[2048*height]=128;
     padded[2048*(height*3/2-1)+width-1]=42;
