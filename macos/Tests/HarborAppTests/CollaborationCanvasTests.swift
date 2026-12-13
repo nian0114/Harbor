@@ -103,13 +103,44 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         guard let fixture=hb_test_sshd_start_home(&status,home.path) else { throw XCTSkip("Isolated sshd unavailable: \(status)") }
         defer { hb_test_sshd_stop(fixture) }
         var options=hb_ssh_opts(); hb_test_sshd_options(fixture,&options)
+        // Interrupt the entire SSH transport while keeping the isolated sshd alive for retry.
+        let relay=Process(), control=Pipe(), relayReady=Pipe()
+        relay.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        relay.standardInput=control; relay.standardOutput=relayReady
+        relay.arguments=["-I","-c","""
+        import select, socket, sys
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1",0))
+            listener.listen()
+            print(listener.getsockname()[1],flush=True)
+            while True:
+                if sys.stdin in select.select([listener,sys.stdin],[],[])[0]:
+                    break
+                with listener.accept()[0] as client, socket.create_connection(("127.0.0.1",int(sys.argv[1]))) as server:
+                    while True:
+                        src=select.select([sys.stdin,client,server],[],[])[0][0]
+                        if src is sys.stdin:
+                            if not sys.stdin.readline():
+                                sys.exit()
+                            break
+                        data=src.recv(65536)
+                        if not data:
+                            break
+                        (server if src is client else client).sendall(data)
+        """,String(options.target.port)]
+        try relay.run()
+        defer { control.fileHandleForWriting.closeFile(); if relay.isRunning { relay.terminate() }; relay.waitUntilExit() }
+        let port=try XCTUnwrap(Int64(String(decoding:relayReady.fileHandleForReading.availableData,as:UTF8.self)
+            .trimmingCharacters(in:.whitespacesAndNewlines)))
+        let knownLine=String(cString:try XCTUnwrap(options.known_lines?[0]))
+            .replacingOccurrences(of:"]:\(options.target.port) ",with:"]:\(port) ")
         let key=try XCTUnwrap(hb_obj_new("key")),host=try XCTUnwrap(hb_obj_new("host")),known=try XCTUnwrap(hb_obj_new("known"))
         defer { hb_obj_free(key); hb_obj_free(host); hb_obj_free(known) }
         hb_obj_set_str(key,"name","Board SSH fixture"); hb_obj_set_str(key,"kind","ed25519")
         XCTAssertEqual(hb_vault_create_key(Vault.shared.vault,key,options.target.privkey,nil),HB_OK)
         hb_obj_set_str(host,"name","Board SSH fixture"); hb_obj_set_str(host,"proto","ssh"); hb_obj_set_str(host,"address",options.target.host); hb_obj_set_str(host,"user",options.target.user)
-        hb_obj_set_int(host,"port",Int64(options.target.port)); hb_obj_set_str(host,"auth","key"); hb_obj_set_str(host,"key_id",hb_obj_id(key))
-        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK); hb_obj_set_str(known,"line",options.known_lines?[0]); XCTAssertEqual(hb_vault_put(Vault.shared.vault,known),HB_OK)
+        hb_obj_set_int(host,"port",port); hb_obj_set_str(host,"auth","key"); hb_obj_set_str(host,"key_id",hb_obj_id(key))
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK); hb_obj_set_str(known,"line",knownLine); XCTAssertEqual(hb_vault_put(Vault.shared.vault,known),HB_OK)
         let ids=[hb_obj_id(host).str,hb_obj_id(key).str,hb_obj_id(known).str]
         defer { ids.forEach { Vault.shared.delete($0) } }
         window.openSSH(hostId:ids[0],quickTarget:nil,title:"SSH source")
@@ -349,6 +380,48 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.board.snapshot.messages.first { $0.id == completion.id }?.deliveries[local.id],.acknowledged)
         XCTAssertEqual(design.board.snapshot.messages.first { $0.id == queued.id }?.deliveries[member.id],.acknowledged)
         XCTAssertEqual(ssh.session?.inputIdentity,identity)
+        control.fileHandleForWriting.write(Data("disconnect\n".utf8))
+        let lost=Date(timeIntervalSinceNow:8)
+        while design.board.snapshot.availability[member.id]?.connected == true, Date()<lost { pump() }
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.connected ?? true)
+        XCTAssertNil(design.pendingCommand(member.id,binding))
+        let missed=try design.board.post(BoardPost(channel:design.editor.graph.id,workID:work.id,round:2,kind:.question,summary:"After transport loss"),credential:credential,at:Date())
+        XCTAssertEqual(missed.deliveries[member.id],.queued)
+        if !ssh.conn.reconnectPending && ssh.session?.alive != true { ssh.restart() }
+        let retryDeadline=Date(timeIntervalSinceNow:15)
+        while (ssh.session?.alive != true || ssh.session?.inputIdentity == identity || ssh.conn.verifiedEndpointIdentity.isEmpty),Date()<retryDeadline { pump() }
+        XCTAssertNotEqual(try XCTUnwrap(ssh.session?.inputIdentity),identity)
+        XCTAssertFalse(ssh.conn.verifiedEndpointIdentity.isEmpty)
+        XCTAssertNotEqual(try shellState("reconnected"),initialShell)
+        design.synchronizeLocalRuntime()
+        XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.binding,binding)
+        try press("collaboration-ssh-board",design)
+        let restored=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.connected != true, Date()<restored { pump() }
+        XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? true)
+        XCTAssertNil(design.pendingCommand(member.id,binding))
+        pasteboard.clearContents()
+        let copyHello:HBtn=try find("collaboration-ssh-copy",in:design.view)
+        let copyDeadline=Date(timeIntervalSinceNow:4)
+        while !copyHello.isEnabled, Date()<copyDeadline { pump() }
+        XCTAssertTrue(copyHello.isEnabled)
+        try press("collaboration-ssh-copy",design)
+        let freshHello=try XCTUnwrap(pasteboard.string(forType:.string))
+        XCTAssertTrue(freshHello.hasSuffix(" hello"))
+        XCTAssertNotEqual(String(freshHello.dropLast(" hello".count)),client)
+        let helloAgain=freshHello+"\n"
+        hb_session_write(ssh.session?.sess,helloAgain,helloAgain.utf8.count)
+        let confirmed=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.contractAcknowledged != true, Date()<confirmed { pump() }
+        let freshPending=try XCTUnwrap(design.pendingCommand(member.id,binding))
+        let freshClient=String(freshHello.dropLast(" hello".count))
+        XCTAssertEqual(freshPending,freshClient+" pending")
+        let recover="\(freshPending) | python3 -Ic 'import sys,json; assert \"\(missed.id)\" in [m[\"id\"] for m in json.load(sys.stdin)[\"messages\"]]' && \(freshClient) ack \(missed.id)\n"
+        hb_session_write(ssh.session?.sess,recover,recover.utf8.count)
+        let recovered=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.messages.last?.deliveries[member.id] != .acknowledged,Date()<recovered { pump() }
+        XCTAssertEqual(design.board.snapshot.messages.first { $0.id == missed.id }?.deliveries[member.id],.acknowledged)
         source.kill()
     }
     func testSceneEditsPersistAcrossSwitchAndDrawerClosesWithoutLosingConfiguration() throws {
