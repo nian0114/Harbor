@@ -364,6 +364,34 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertNil(link.pressureOffset(at:8620.06))
     }
 
+    func testIdleGapStartsFreshPressureWindowWithoutLosingTransitBaseline() {
+        var pressure = AgentPressure()
+        func sample(_ time:Double, transit:Double, wait:Double) -> UInt8? {
+            let received = time-wait
+            return pressure.observe(.init(encode:received-transit, receive:received),presented:time)
+        }
+        XCTAssertNil(sample(1,transit:0.005,wait:0.01))
+        XCTAssertNil(sample(1.1,transit:0.03,wait:0.08))
+        XCTAssertNil(sample(10,transit:0.005,wait:0.01))
+        XCTAssertNil(sample(10.25,transit:0.005,wait:0.01))
+        XCTAssertEqual(sample(10.5,transit:0.005,wait:0.01),0x10)
+        XCTAssertNil(sample(20,transit:0.03,wait:0.01))
+        XCTAssertNil(sample(20.25,transit:0.03,wait:0.01))
+        XCTAssertEqual(sample(20.5,transit:0.03,wait:0.01),0x11)
+    }
+
+    func testPressureKeepsPartialWindowDuringEncoderStall() {
+        var pressure = AgentPressure()
+        XCTAssertNil(pressure.observe(.init(capture:1,encode:1.01,receive:1.02),presented:1.10))
+        XCTAssertEqual(pressure.observe(.init(capture:1.02,encode:1.7,receive:1.71),presented:1.72),0x12)
+    }
+
+    func testPressureRetainsNetworkStallAcrossPresentationGap() {
+        var pressure = AgentPressure()
+        XCTAssertNil(pressure.observe(.init(encode:1,receive:1.01),presented:1.02))
+        XCTAssertEqual(pressure.observe(.init(encode:1.01,receive:1.65),presented:1.66),0x11)
+    }
+
     func testPressureSeparatesTransitFromPresentation() {
         var pressure = AgentPressure()
         for (delay,wait,expected) in [(0.0,0.02,16),(0.02,0.02,17),(0,0.08,18),(0.02,0.08,19)] {
