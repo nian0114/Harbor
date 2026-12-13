@@ -13,7 +13,7 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertThrowsError(try ClaudeHookEvent.parse(Data(repeating:32,count:1024*1024+1)))
         let idle = try ClaudeHookEvent.parse(Data(#"{"hook_event_name":"Notification","notification_type":"idle_prompt","session_id":"private"}"#.utf8))
         XCTAssertEqual(idle.kind,.idle)
-        XCTAssertEqual(try ClaudeHookEvent.parse(Data(#"{"hook_event_name":"Stop","session_id":"private"}"#.utf8)).kind,.unknown)
+        XCTAssertEqual(try ClaudeHookEvent.parse(Data(#"{"hook_event_name":"Stop","session_id":"private"}"#.utf8)).kind,.completed)
     }
 
     func testIdentityAndIdleInvalidation() throws {
@@ -41,6 +41,12 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(sample(1),.unknown)
         send(.rateLimit)
         XCTAssertEqual(hook.sample(process,inputGeneration:1)?.limit?.source,.structured)
+        send(.completed)
+        XCTAssertNil(hook.sample(process,inputGeneration:1)?.completedAt)
+        send(.working)
+        send(.completed)
+        XCTAssertNotNil(hook.sample(process,inputGeneration:1)?.completedAt)
+        XCTAssertEqual(sample(1),.unknown)
         let other = try XCTUnwrap(AgentProcessObservation(sessionID:process.sessionID,pid:41,birth:13,name:"claude"))
         XCTAssertNil(hook.sample(other,inputGeneration:1))
         send(.ended)

@@ -266,6 +266,19 @@ final class CollaborationBoardTests:XCTestCase {
         let new = try restarted.register(member:graph.members[0].id,process:UUID()); try restarted.hello(new)
         XCTAssertFalse(restarted.snapshot.availability[graph.members[0].id]?.canReceive(at:now.addingTimeInterval(200)) ?? true)
     }
+    func testCompletedTurnResetsOnlyBackoffForCurrentProcess() throws {
+        let (graph,_,board,_) = try fixture()
+        let id = graph.members[0].id
+        let process = try XCTUnwrap(board.snapshot.availability[id]?.processIdentity)
+        try board.rateLimit(member:id,event:.init(id:"limit",at:now,source:.structured,retryAfter:120))
+        let later = now.addingTimeInterval(10)
+        try board.completedTurn(member:id,process:UUID(),at:later)
+        try board.completedTurn(member:id,process:process,at:now)
+        XCTAssertEqual(board.snapshot.availability[id]?.cooldown.backoffLevel,1)
+        try board.completedTurn(member:id,process:process,at:later)
+        XCTAssertEqual(board.snapshot.availability[id]?.cooldown.backoffLevel,0)
+        XCTAssertEqual(board.snapshot.availability[id]?.cooldown.availableAt,now.addingTimeInterval(120))
+    }
     func testRebindingMemberRevokesOldCapabilityWithoutClosingOrRenamingTheMember() throws {
         var (graph,_,board,credentials) = try fixture()
         let id = graph.members[0].id

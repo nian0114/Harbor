@@ -282,7 +282,9 @@ against the foreground CLI PID and start time. An unmatched process or changed
 session has no verified input state. This is lifecycle evidence, not binary attestation.
 
 `UserPromptSubmit` and tool activity indicate working. Permission prompts suspend
-readiness. `Stop` clears readiness. Only `Notification.idle_prompt` from an inactive
+readiness. `Stop` clears readiness. After observed work, a normal `Stop` from
+the same process resets exponential backoff for future limits without changing
+the current deadline. Only `Notification.idle_prompt` from an inactive
 turn can signal idle, for at most three seconds and invalidated by new local input.
 The hook never supplies an approval decision. `StopFailure.error=rate_limit` records
 a structured cooldown with an estimated reset. No transcript or prompt parsing

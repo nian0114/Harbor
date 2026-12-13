@@ -210,6 +210,15 @@ public final class CollaborationBoard {
         guard next.cooldown.observe(event,estimate:config.estimatedCooldownSeconds) else { return }
         try commit { $0.availability[member] = next; $0.engine.reconcile(availability:$0.availability,at:event.at) }
     }
+    public func completedTurn(member:UUID,process:UUID,at date:Date) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed, date.timeIntervalSince1970.isFinite,
+              var status = state.availability[member], status.processIdentity == process,
+              status.connected, status.cooldown.backoffLevel > 0,
+              let last = status.cooldown.last429At, last < date else { return }
+        status.cooldown.successfulRequest(at:date)
+        try commit { $0.availability[member] = status }
+    }
     public func claim(at now:Date) throws -> [CollaborationEngine.Ticket] {
         lock.lock(); defer { lock.unlock() }; return try commit { try $0.engine.claim(availability:$0.availability,at:now) }
     }

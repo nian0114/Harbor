@@ -597,6 +597,9 @@ final class CollaborationWorkspace:NSObject {
                 if let limit = signal?.limit, limit.at >= (state.cooldown.last429At ?? .distantPast) {
                     try board.rateLimit(member:member.id,event:limit)
                 }
+                if let completed = signal?.completedAt {
+                    try board.completedTurn(member:member.id,process:observation.identity,at:completed)
+                }
                 if state.input != input || state.agentVerified != (signal != nil) {
                     state.input = input
                     state.agentVerified = signal != nil
