@@ -38,6 +38,9 @@ struct Client {
     int64_t stream = -1;
     size_t received = 0;
     bool split = false;
+    bool live = false;
+    unsigned requests = 0, resets = 0;
+    ngtcp2_tstamp resetAt = 0, requestAt = 0, keyAt = 0;
     std::vector<uint8_t> message{'p','i','n','g'};
     ~Client() {
         if (tls) SSL_set_app_data(tls,nullptr);
@@ -90,8 +93,19 @@ struct Client {
         cb.recv_stream_data = [](ngtcp2_conn*,uint32_t,int64_t id,uint64_t offset,const uint8_t* bytes,
                                  size_t size,void* context,void*) -> int {
             auto& client = *static_cast<Client*>(context);
-            if (id != client.stream || offset != client.received || size > 4-offset ||
-                (size && memcmp(bytes,"pong"+offset,size))) return NGTCP2_ERR_CALLBACK_FAILURE;
+            if (id != client.stream || offset != client.received+client.requests)
+                return NGTCP2_ERR_CALLBACK_FAILURE;
+#ifndef _WIN32
+            while (client.live && size && !client.received && *bytes==1) {
+                if (send(STDIN_FILENO,bytes,1,MSG_DONTWAIT)!=1) return NGTCP2_ERR_CALLBACK_FAILURE;
+                ++client.requests;
+                client.requestAt = stamp();
+                ++bytes;
+                --size;
+            }
+#endif
+            if (size > 4-client.received || (size && memcmp(bytes,"pong"+client.received,size)))
+                return NGTCP2_ERR_CALLBACK_FAILURE;
             client.received += size;
             return 0;
         };
@@ -122,38 +136,55 @@ struct Client {
         ngtcp2_path path{{(sockaddr*)&local,size},{(sockaddr*)&peer,sizeof(peer)},nullptr};
         if (!setup(path,pin,protocol)) return 2;
         const bool paced = split && std::getenv("HARBOR_TEST_QUIC_PACED");
-        auto deadline = stamp()+(paced ? 70 : 4)*NGTCP2_SECONDS;
+        auto deadline = stamp()+(paced || live ? 70 : 4)*NGTCP2_SECONDS;
         ngtcp2_tstamp origin = 0, frame = 0;
-        size_t sent = 0, end = split ? 16 : message.size();
+        size_t sent = 0, end = live ? 0 : split ? 16 : message.size();
         int64_t picture = -1;
         const bool stress = std::getenv("HARBOR_TEST_QUIC_LOSS") != nullptr;
         unsigned packets = 0, drops = 0, delayed = 0;
         uint8_t packet[65536];
         while (stamp()<deadline) {
+#ifndef _WIN32
+            // Test encoder on a local socket. Keep bytes stable while ngtcp2
+            // can retransmit them, with a hard cap for this short run.
+            if (live && message.size()<message.capacity()) {
+                uint8_t buffer[65536];
+                auto n = recv(STDIN_FILENO,buffer,std::min(sizeof(buffer),message.capacity()-message.size()),MSG_DONTWAIT);
+                if (n>0) message.insert(message.end(),buffer,buffer+n);
+                if (!end && message.size()>=16) end = 16;
+            }
+#endif
             if (stream < 0 && ngtcp2_conn_get_handshake_completed(conn)) {
                 if (SSL_get_verify_result(tls)!=X509_V_OK || !SSL_get0_peer_certificate(tls)) return 3;
                 if (ngtcp2_conn_open_bidi_stream(conn,&stream,nullptr)) return 4;
             }
             ngtcp2_ssize used = 0;
-            if (split && sent==end && sent<message.size() &&
+            if (split && end && sent==end && sent<message.size() &&
+                (!live || message.size()-sent >= 48) &&
                 (!paced || stamp() >= origin+frame*NGTCP2_SECONDS/120)) {
                 if (message.size()-sent < 48 || memcmp(message.data()+sent,"HAV2",4)) return 18;
                 uint32_t payload = 0;
                 memcpy(&payload,message.data()+sent+40,sizeof(payload));
-                if (!payload || payload>message.size()-sent-48) return 19;
+                if (!payload || payload>1024*1024-48) return 19;
+                if (payload>message.size()-sent-48) {
+                    if (!live) return 19;
+                } else {
                 picture = -1;
                 int opened = ngtcp2_conn_open_uni_stream(conn,&picture,nullptr);
                 if (!opened) {
                     if (frame==0) origin = stamp();
                     ++frame;
+                    if (resetAt && !keyAt && (message[sent+6]&1)) keyAt = stamp();
                     end += 48+payload;
                 }
                 else if (opened!=NGTCP2_ERR_STREAM_ID_BLOCKED) return 20;
+                }
             }
             const auto current = sent==end ? -1 : picture>=0 ? picture : stream;
+            bool expire = live && frame==241 && current>=0 && !resets;
             auto n = ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
-                current>=0 && current==picture ? NGTCP2_WRITE_STREAM_FLAG_FIN : 0,
-                current,message.data()+sent,current<0 ? 0 : end-sent,stamp());
+                !expire && current>=0 && current==picture ? NGTCP2_WRITE_STREAM_FLAG_FIN : 0,
+                current,message.data()+sent,current<0 ? 0 : expire ? 48 : end-sent,stamp());
             if (n<0) return 5;
             if (used>0) sent+=used;
             if (n && stress && stream >= 0) {
@@ -166,9 +197,21 @@ struct Client {
                 }
             }
             if (n && send(fd,(const char*)packet,n,0)!=n) return 6;
+            if (expire && used>0) {
+                if (ngtcp2_conn_shutdown_stream_write(conn,0,picture,1)) return 22;
+                ++resets;
+                resetAt = stamp();
+#ifdef __APPLE__
+                printf("%.9f\n",clock_gettime_nsec_np(CLOCK_UPTIME_RAW)/1e9);
+#endif
+                sent = end;
+            }
             fd_set readable;
             FD_ZERO(&readable);
             FD_SET(fd,&readable);
+#ifndef _WIN32
+            if (live && frame<720) FD_SET(STDIN_FILENO,&readable);
+#endif
             timeval timeout{0,2000};
             if (paced && sent==end && sent<message.size()) {
                 auto due = origin+frame*NGTCP2_SECONDS/120;
@@ -177,7 +220,7 @@ struct Client {
             }
             int ready = select(int(fd)+1,&readable,nullptr,nullptr,&timeout);
             if (ready<0) return 7;
-            if (ready) {
+            if (ready && FD_ISSET(fd,&readable)) {
                 auto count = recv(fd,(char*)packet,sizeof(packet),0);
                 if (count<=0) return 8;
                 int result = ngtcp2_conn_read_pkt(conn,&path,nullptr,packet,count,stamp());
@@ -186,6 +229,12 @@ struct Client {
                     return 9;
                 }
                 if (received==4) {
+                    if (live) {
+                        printf("resets=%u requests=%u frames=%llu\n",resets,requests,(unsigned long long)frame);
+                        if (resets!=1 || requests!=1 || frame!=720 || keyAt<requestAt) return 23;
+                        printf("resetToRequestMS=%.3f resetToKeyMS=%.3f\n",
+                               (requestAt-resetAt)/1e6,(keyAt-resetAt)/1e6);
+                    }
                     if (stress) {
                         printf("packets=%u dropped=%u delayed=%u\n",packets,drops,delayed);
                         if (!drops || !delayed) return 21;
@@ -212,11 +261,20 @@ int main(int argc,char** argv) {
         Client client;
         if (argc>=5) {
             client.split = argc==6 && !strcmp(argv[5],"split");
+#ifndef _WIN32
+            if (client.split && !strcmp(argv[4],"-")) {
+                client.live = true;
+                client.message.clear();
+                client.message.reserve(16*1024*1024);
+            } else
+#endif
+            {
             std::ifstream file(argv[4],std::ios::binary|std::ios::ate);
             if (!file || file.tellg()<64 || file.tellg()>16*1024*1024) return 16;
             client.message.resize(file.tellg());
             file.seekg(0);
             if (!file.read((char*)client.message.data(),client.message.size())) return 17;
+            }
         }
         result = client.run(atoi(argv[1]),argv[2],argv[3]);
     }
