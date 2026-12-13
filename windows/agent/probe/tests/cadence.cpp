@@ -5,6 +5,27 @@
 
 int main() {
     using namespace probe;
+    for (bool test120 : {false,true}) {
+        const auto requested=EncoderChoice::initial(test120);
+        assert(requested.hardware && requested.tier==(test120 ? 120 : 60));
+        auto choice=requested;
+        for (int rate=requested.tier;rate>=30;rate/=2) {
+            assert(choice.hardware && choice.tier==rate);
+            choice=choice.unavailable(requested.tier);
+        }
+        for (int rate=requested.tier;rate>=30;rate/=2) {
+            assert(!choice.hardware && choice.tier==rate);
+            choice=choice.slower();
+        }
+        assert(choice.tier<30);
+        choice=requested;
+        for (int rate=requested.tier;rate>=30;rate/=2) {
+            assert(choice.hardware && choice.tier==rate);
+            choice=choice.slower();
+        }
+        assert(!choice.hardware && choice.tier==30);
+        assert(choice.unavailable(30).tier<30);
+    }
     assert(assess(60,2*ticks-1,0,0,false)==Trial::warming);
     assert(assess(60,2*ticks,0,0,false)==Trial::measuring);
     assert(assess(60,4*ticks,0,0,false)==Trial::insufficientSource);

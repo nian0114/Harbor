@@ -4,6 +4,22 @@
 #include <cstring>
 
 namespace probe {
+struct EncoderChoice {
+    bool hardware=true;
+    int tier=60;
+    static EncoderChoice initial(bool test120) { return {true,test120 ? 120 : 60}; }
+
+    // Try hardware at lower rates before concluding it is unavailable.
+    EncoderChoice unavailable(int ceiling) const {
+        if (hardware && tier==30) return {false,ceiling};
+        return {hardware,tier/2};
+    }
+    EncoderChoice slower() const {
+        if (hardware && tier==30) return {false,30};
+        return {hardware,tier/2};
+    }
+};
+
 constexpr int width = 1920, height = 1080;
 // Keep the marker clear of any system border or rounded corners.
 constexpr unsigned markerX = 64, markerY = 64;

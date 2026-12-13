@@ -216,11 +216,13 @@ class Preview {
     std::unique_ptr<LocalEncoding> encoding;
     enum class FallbackReason : uint8_t { none, initialization, failure, throughput };
     FallbackReason reason=FallbackReason::none;
-    void resetEncoding(bool hardware=true,int tier=60,FallbackReason cause=FallbackReason::none) {
+    probe::EncoderChoice requestedChoice;
+    void resetEncoding(probe::EncoderChoice choice,FallbackReason cause=FallbackReason::none) {
         reason=cause;
         encoding.reset();
         if (!requested) return;
-        while (tier>=30) {
+        const int ceiling=choice.tier;
+        while (choice.tier>=30) {
             Encoder::Sink sink;
             if (deliver) {
                 auto out=encodedSize(size.Width,size.Height);
@@ -228,18 +230,18 @@ class Preview {
                     return !closed->fired && deliver(sample,out.width,out.height,capture,encoded);
                 };
             }
-            auto candidate=std::make_unique<LocalEncoding>(hardware,tier,std::move(sink));
+            auto candidate=std::make_unique<LocalEncoding>(choice.hardware,choice.tier,std::move(sink));
             if (SUCCEEDED(candidate->start(device.Get(),context.Get(),size))) {
                 encoding=std::move(candidate);
                 return;
             }
             reason=FallbackReason::initialization;
-            if (hardware) hardware=false;
-            else tier/=2;
+            choice=choice.unavailable(ceiling);
         }
     }
     void fallback(FallbackReason cause) {
-        resetEncoding(false,encoding->hardware ? encoding->tier : encoding->tier/2,cause);
+        probe::EncoderChoice current{encoding->hardware,encoding->tier};
+        resetEncoding(current.slower(),cause);
     }
     HWND canvas = nullptr;
     bool fit() {
@@ -288,7 +290,7 @@ public:
         return encoding ? encoding->status() : L"Encoding unavailable. Native RDP active.";
     }
     void acknowledgeArrival() { arrived->queued=false; }
-    HRESULT start(IGraphicsCaptureItem* item, HWND output,bool encode,uint64_t generation) {
+    HRESULT start(IGraphicsCaptureItem* item, HWND output,bool encode,uint64_t generation,bool test120) {
         closed.Attach(new Closed);
         HB_TRY(item->add_Closed(closed.Get(),&cookie));
         watched=item;
@@ -330,7 +332,8 @@ public:
         listening=true;
         HB_TRY(pool->CreateCaptureSession(item,&session));
         requested=encode;
-        resetEncoding();
+        requestedChoice=probe::EncoderChoice::initial(test120);
+        resetEncoding(requestedChoice);
         return session->StartCapture();
     }
 
@@ -354,7 +357,7 @@ public:
         if (current.Width!=size.Width || current.Height!=size.Height) {
             close(frame);
             size=current;
-            resetEncoding();
+            resetEncoding(requestedChoice);
             if (!fit()) return E_FAIL;
             HB_TRY(swap->ResizeBuffers(0,size.Width,size.Height,DXGI_FORMAT_UNKNOWN,0));
             return pool->Recreate(winrt.Get(),format,2,size);
