@@ -246,6 +246,7 @@ final class VMenuItem: FocusVisibleButton {
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         let leading: CGFloat = entry?.icon != nil || entry?.image != nil ? 36 : 12
+        let checkedColor = style == .remote ? "tab-menu-text" : "blue"
         let trailing = [entry?.shortcut, entry?.badge, entry?.checked == true ? "✓" : nil].compactMap { $0 }.joined(separator: "  ")
         extraWidth = leading-12 + (trailing.isEmpty ? 0 : ceil((trailing as NSString).size(withAttributes: [.font:NSFont.systemFont(ofSize:11)]).width)+20)
         if leading > 12 {
@@ -256,7 +257,7 @@ final class VMenuItem: FocusVisibleButton {
         }
         if !trailing.isEmpty {
             let detail = NSTextField(labelWithString:trailing); detail.font = .monospacedSystemFont(ofSize:11,weight:.medium)
-            detail.hbText = entry?.checked == true ? "blue" : style.themed ? "tab-menu-muted" : "text2"; detail.translatesAutoresizingMaskIntoConstraints = false; addSubview(detail)
+            detail.hbText = entry?.checked == true ? checkedColor : style.themed ? "tab-menu-muted" : "text2"; detail.translatesAutoresizingMaskIntoConstraints = false; addSubview(detail)
             if style == .host,entry?.shortcut != nil {
                 detail.alignment = .center; detail.wantsLayer = true; detail.layer?.cornerRadius = 6
                 detail.layer?.hbBg = "subtle"; detail.layer?.hbBorder = "line"; detail.layer?.borderWidth = 1
@@ -271,7 +272,7 @@ final class VMenuItem: FocusVisibleButton {
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
         if entry?.header == true { label.font = .systemFont(ofSize:11.5,weight:.semibold) }
-        if entry?.checked == true { label.hbText = "blue"; label.font = .systemFont(ofSize:13,weight:.semibold) }
+        if entry?.checked == true { label.hbText = checkedColor; label.font = .systemFont(ofSize:13,weight:.semibold) }
         setAccessibilityElement(true); setAccessibilityRole(entry?.header == true ? .staticText : .button); setAccessibilityLabel(title)
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.mouseEnteredAndExited,.activeAlways,.inVisibleRect], owner: self, userInfo: nil))
