@@ -24,7 +24,7 @@ enum Listener {
         let link = ProcessInfo.processInfo.environment["HARBOR_TEST_LINK"]
         let options = NWProtocolQUIC.Options(alpn:[link == nil ? "harbor-test" : "harbor-agent-v1"])
         options.initialMaxStreamsUnidirectional = 32
-        options.initialMaxStreamDataUnidirectional = 1024*1024
+        options.initialMaxStreamDataUnidirectional = live ? LiveReceiver.maximumPicture+1 : 1024*1024
         options.initialMaxData = 16*1024*1024
         let tls = options.securityProtocolOptions
         sec_protocol_options_set_local_identity(tls,sec_identity_create(identity)!)
@@ -187,6 +187,7 @@ enum Listener {
 }
 
 private final class LiveReceiver {
+    static let maximumPicture = 8*1024*1024
     static let seconds = ProcessInfo.processInfo.environment["HARBOR_TEST_QUIC_SECONDS"] == "60" ? 60 : 6
     private let frameLimit = UInt64(seconds*120)
     private let viewer = FileHandle.standardInput
@@ -238,7 +239,8 @@ private final class LiveReceiver {
     }
 
     private func receivePicture(_ connection: NWConnection) {
-        connection.receive(minimumIncompleteLength:1024*1024,maximumLength:1024*1024) { [self] bytes,_,done,error in
+        let limit = Self.maximumPicture+1
+        connection.receive(minimumIncompleteLength:limit,maximumLength:limit) { [self] bytes,_,done,error in
             guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata,
                   meta.streamIdentifier % 4 == 2 else { return }
             let serial = meta.streamIdentifier/4+1
@@ -252,7 +254,7 @@ private final class LiveReceiver {
                 pending[serial] = Data()
             } else {
                 guard serial >= next else { return }
-                guard done, let bytes, bytes.count >= 48, bytes.prefix(4) == Data("HAV2".utf8),
+                guard done, let bytes, bytes.count >= 48, bytes.count <= Self.maximumPicture, bytes.prefix(4) == Data("HAV2".utf8),
                       bytes.count > 48 || (bytes[6]==8 && ProcessInfo.processInfo.environment["HARBOR_TEST_QUIC_EXPIRY"]=="1"),
                       bytes.withUnsafeBytes({ UInt64(littleEndian:$0.loadUnaligned(fromByteOffset:16,as:UInt64.self)) }) == serial,
                       bytes.withUnsafeBytes({ Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }) == bytes.count-48 else { exit(22) }

@@ -122,7 +122,10 @@ struct Client : harbor::QuicClient {
                 if (message.size()-sent < 48 || memcmp(message.data()+sent,"HAV2",4)) return 18;
                 uint32_t payload = 0;
                 memcpy(&payload,message.data()+sent+40,sizeof(payload));
-                if (!payload || payload>1024*1024-48) return 19;
+                if (!payload || payload>(live ? 8u : 1u)*1024*1024-48) {
+                    fprintf(stderr,"invalid payload %u at frame %llu flags=%u\n",payload,(unsigned long long)frame+1,message[sent+6]);
+                    return 19;
+                }
                 if (payload>message.size()-sent-48) {
                     if (!live) return 19;
                 } else {
@@ -267,7 +270,7 @@ int main(int argc,char** argv) {
             if (client.split && !strcmp(argv[4],"-")) {
                 client.live = true;
                 client.message.clear();
-                client.message.reserve((liveSeconds()==60 ? 384 : 16)*1024*1024);
+                client.message.reserve((liveSeconds()==60 ? 384 : 64)*1024*1024);
             } else
 #endif
             {
