@@ -157,6 +157,7 @@ def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency,
             if adaptive:
                 transport = client.stdout.read()
                 print(transport)
+                print("supersededPictures",video["supersededPictures"])
                 rows = [json.loads(line) for line in log.splitlines() if line.startswith("{")]
                 end_ns = next(int(line.split("=")[1]) for line in transport.splitlines() if line.startswith("limitEndNS="))
                 if not video["liveTrace"] or len(video["liveTrace"]) != stats["measured"]:

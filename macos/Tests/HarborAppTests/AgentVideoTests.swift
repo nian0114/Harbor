@@ -392,6 +392,19 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertEqual(pressure.observe(.init(encode:1.01,receive:1.65),presented:1.66),0x11)
     }
 
+    func testDecodedPictureCoalescingKeepsLatestEvenWhileSourceIsIdle() {
+        let sequence = AgentDecodedSequence()
+        sequence.publish(1)
+        XCTAssertFalse(sequence.superseded(1))
+        sequence.publish(2)
+        sequence.publish(3)
+        XCTAssertTrue(sequence.superseded(1))
+        XCTAssertTrue(sequence.superseded(2))
+        XCTAssertFalse(sequence.superseded(3))
+        sequence.publish(3)
+        XCTAssertFalse(sequence.superseded(3))
+    }
+
     func testPressureSeparatesTransitFromPresentation() {
         var pressure = AgentPressure()
         for (delay,wait,expected) in [(0.0,0.02,16),(0.02,0.02,17),(0,0.08,18),(0.02,0.08,19)] {
