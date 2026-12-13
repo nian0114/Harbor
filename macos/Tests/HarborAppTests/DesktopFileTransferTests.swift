@@ -48,6 +48,50 @@ final class DesktopFileTransferTests:AppControllerTestCase {
         try super.tearDownWithError()
     }
     private var target:SessionUploadJob.Target { .init(hostID:hostID,quickTarget:nil,endpoint:endpoint) }
+    func testDrawerControlsAcrossThemesAndWindowSizes() throws {
+        let surface = NSView()
+        window.contentView = surface
+        let context = DesktopFileTransferController.Context(target:target,directory:remote.path)
+        let controller = DesktopFileTransferController(surface:{ surface },context:{ context },
+            unavailable:{ XCTFail("Expected a verified SSH route") },saveDirectory:{ _ in true })
+        defer { controller.invalidate() }
+        let file = remote.appendingPathComponent("release notes.txt")
+        try Data("sample".utf8).write(to:file)
+        controller.showDrawer()
+        let panel = try XCTUnwrap(controller.drawer)
+        let pane = panel.browser.panes[1]
+        settle { pane.shown.contains { $0.name == file.lastPathComponent } }
+        func children(_ view:NSView) -> [NSView] { [view] + view.subviews.flatMap(children) }
+        try ThemeCapture.run(in:window,widths:[900,1440]) { name in
+            XCTAssertEqual(panel.frame.maxX,surface.bounds.maxX,accuracy:1)
+            XCTAssertEqual(panel.frame.width,min(620,surface.bounds.width*0.68),accuracy:1)
+            XCTAssertEqual(pane.container.frame.width,panel.browser.bounds.width,accuracy:1)
+            for id in ["desktop-files-directory","desktop-files-save-default","desktop-files-download"] {
+                let control = try XCTUnwrap(children(panel).first { $0.accessibilityIdentifier() == id })
+                XCTAssertFalse(control.isHiddenOrHasHiddenAncestor)
+                XCTAssertFalse(control.visibleRect.isEmpty)
+                XCTAssertTrue(control.visibleRect.insetBy(dx:-1,dy:-1).contains(control.bounds),id)
+                if let button = control as? HBtn {
+                    XCTAssertGreaterThanOrEqual(button.bounds.height,button.paddedContentSize.height)
+                    XCTAssertGreaterThanOrEqual(button.bounds.width,button.paddedContentSize.width)
+                } else if let path = control as? NSTextField {
+                    XCTAssertEqual(path.stringValue,remote.path)
+                    XCTAssertEqual(path.lineBreakMode,.byTruncatingMiddle)
+                }
+            }
+            try ThemeCapture.snapshot(panel,name:"vnc-files-"+name)
+        }
+    }
+    func testUnavailableRouteRejectsUploadAndDrawer() {
+        var prompts = 0
+        let controller = DesktopFileTransferController(surface:{ self.window.contentView },context:{ nil },
+            unavailable:{ prompts += 1 },saveDirectory:{ _ in false })
+        XCTAssertFalse(controller.drop([root.appendingPathComponent("local.txt")]))
+        controller.showDrawer()
+        XCTAssertEqual(prompts,2)
+        XCTAssertNil(controller.drawer)
+        XCTAssertNil(controller.job)
+    }
     private func settle(_ condition:()->Bool,file:StaticString = #filePath,line:UInt = #line) {
         let deadline = Date(timeIntervalSinceNow:12)
         while !condition(),Date()<deadline { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01)) }

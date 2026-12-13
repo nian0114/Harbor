@@ -23,6 +23,8 @@ final class DesktopSftpDrawer:NSView {
         let header = NSStackView(views:[title,NSView(),close]); header.spacing = 10
         directoryField.stringValue = directory; directoryField.setAccessibilityIdentifier("desktop-files-directory")
         directoryField.placeholderString = "~/Desktop"
+        directoryField.lineBreakMode = .byTruncatingMiddle
+        directoryField.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         directoryField.target = self; directoryField.action = #selector(go)
         let go = HBtn(L("前往"),style:.gray,sm:true); go.onTap = { [weak self] in self?.navigate() }
         let save = HBtn(L("保存默认"),style:.gray,sm:true); save.setAccessibilityIdentifier("desktop-files-save-default"); save.onTap = { [weak self] in self?.save() }
@@ -31,6 +33,7 @@ final class DesktopSftpDrawer:NSView {
         download.setAccessibilityIdentifier("desktop-files-download")
         download.onTap = { [weak self] in self?.downloadSelection() }
         let folder = HBtn(L("下载目录…"),style:.gray,sm:true); folder.onTap = { [weak self] in self?.chooseDownloadDirectory() }
+        for button in [close,go,save,download,folder] { button.constrainToContent() }
         let actions = NSStackView(views:[download,folder,NSView()]); actions.spacing = 8
         downloadLabel.font = .systemFont(ofSize:11); downloadLabel.hbText = "text3"; updateDownloadLabel()
         let chrome = NSStackView(views:[header,path,actions,downloadLabel]); chrome.orientation = .vertical; chrome.alignment = .leading; chrome.spacing = 9
