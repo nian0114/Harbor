@@ -3,6 +3,8 @@
 #include "../encoder.hpp"
 #include <dxgi1_2.h>
 #include <vector>
+#include <psapi.h>
+#include <cwchar>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <windows.foundation.h>
 
@@ -28,6 +30,46 @@ static void closeObject(ComPtr<T>& object) {
 #include "../conversion.hpp"
 
 namespace probe {
+
+struct ResourceTrace {
+    struct Point { double seconds; SIZE_T bytes; double cpu; };
+    std::vector<Point> samples;
+    void sample(HANDLE process, int64_t start) {
+        PROCESS_MEMORY_COUNTERS memory{};
+        ProcessCPU cpu;
+        cpu.sample(process);
+        if (cpu.time && GetProcessMemoryInfo(process,&memory,sizeof(memory))) {
+            samples.push_back({double(cpu.time-start)/ticks,memory.WorkingSetSize,double(cpu.used)/ticks});
+        }
+    }
+    void print() const {
+        std::putchar('[');
+        bool first = true;
+        for (const auto& s : samples) {
+            if (!first) std::putchar(',');
+            first = false;
+            std::printf("{\"seconds\":%.6f,\"residentBytes\":%llu,\"cpuSeconds\":%.6f}",
+                        s.seconds,static_cast<unsigned long long>(s.bytes),s.cpu);
+        }
+        std::putchar(']');
+    }
+};
+
+struct AgentProcess {
+    HANDLE handle = nullptr;
+    ~AgentProcess() { if (handle) CloseHandle(handle); }
+    bool open(DWORD pid,DWORD session) {
+        handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,FALSE,pid);
+        DWORD actual = 0;
+        wchar_t path[1024];
+        DWORD length = 1024;
+        if (!handle || !ProcessIdToSessionId(pid,&actual) || actual != session ||
+            !QueryFullProcessImageNameW(handle,0,path,&length)) return false;
+        const auto name = std::wcsrchr(path,L'\\');
+        return name && !_wcsicmp(name+1,L"HarborAgent.exe") && running();
+    }
+    bool running() const { return handle && WaitForSingleObject(handle,0)==WAIT_TIMEOUT; }
+};
 
 struct Measurement {
     Conversion converter;
@@ -198,9 +240,12 @@ struct Measurement {
         return S_OK;
     }
 
-    HRESULT run(int hz, int seconds, const std::string& mode, bool record, bool motion) {
+    HRESULT run(int hz, int seconds, const std::string& mode, bool record, bool motion, DWORD agentPID) {
         DWORD sessionId = 0;
         PROBE_CHECK(remoteSession(sessionId));
+        AgentProcess agent;
+        if (agentPID && !agent.open(agentPID,sessionId)) return E_INVALIDARG;
+        ResourceTrace probeTrace, agentTrace;
         const bool sourceOnly=mode=="source";
         PROBE_CHECK(setup(sourceOnly));
         if (motion) PROBE_CHECK(prepareMotion());
@@ -239,6 +284,7 @@ struct Measurement {
         ProcessCPU baseline, finalCPU;
         uint32_t serial = 0;
         int64_t next = origin;
+        int64_t nextSample = start;
         while (now() < end+ticks/4) {
             MSG msg{};
             while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
@@ -256,7 +302,15 @@ struct Measurement {
                 next = origin+((t-origin)*hz/ticks+1)*ticks/hz;
                 if (next <= t) next += ticks/hz;
             }
-            if (sourceOnly) { Sleep(1); continue; }
+            if (sourceOnly) {
+                if (t >= nextSample && t < end) {
+                    probeTrace.sample(GetCurrentProcess(),start);
+                    if (agent.running()) agentTrace.sample(agent.handle,start);
+                    nextSample += 5*ticks;
+                }
+                Sleep(1);
+                continue;
+            }
             if (encoder.events) PROBE_CHECK(encoder.poll(encoded));
             const HRESULT hr = sample(captured);
             PROBE_CHECK(hr);
@@ -275,7 +329,7 @@ struct Measurement {
                     "\"mode\":\"%s\",\"scene\":\"%s\",\"converted\":%u,\"conversionHz\":%.4f,"
                     "\"encoded\":%u,\"encodeHz\":%.4f,\"encodeFPS\":%.4f,"
                     "\"encodeLongRatio\":%.6f,\"backpressure\":%u,\"unmatched\":%u,"
-                    "\"encodedBytes\":%llu,\"processCPUPercent\":%s}\n",
+                    "\"encodedBytes\":%llu,\"processCPUPercent\":%s",
                     start,encoder.recorded,hz,seconds,sessionId,width,height,(unsigned long long)window,
                     generated.first,generated.last,generated.firstTime,generated.lastTime,
                     captured.first,captured.last,
@@ -285,6 +339,15 @@ struct Measurement {
                     converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
+        if (sourceOnly) {
+            std::fputs(",\"probeResources\":",stdout);
+            probeTrace.print();
+            if (agentPID) {
+                std::printf(",\"agentRunning\":%s,\"agentResources\":",agent.running() ? "true" : "false");
+                agentTrace.print();
+            }
+        }
+        std::puts("}");
         if (sourceOnly) return generated.samples>1 ? S_OK : E_FAIL;
         return captured.samples > 1 && (!converter.gpu.processor || converted.samples > 1)
             && (!encoder.transform || (encoded.samples > 1 && !encoder.unmatched)) ? S_OK : E_FAIL;

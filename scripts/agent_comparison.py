@@ -28,7 +28,7 @@ def path_name(native, report):
     return paths[0] if len(paths) == 1 else "mixed" if paths else "unconfirmed"
 
 
-def mac_resources(samples):
+def process_resources(samples):
     if not samples:
         return None
     minutes = {}
@@ -38,10 +38,10 @@ def mac_resources(samples):
         t, rss, cpu = (sample[k] for k in ("seconds", "residentBytes", "cpuSeconds"))
         if not (math.isfinite(t) and t >= 0 and math.isfinite(cpu) and cpu >= 0
                 and isinstance(rss, int) and rss > 0):
-            raise ValueError("invalid Mac resource sample")
+            raise ValueError("invalid process resource sample")
         if previous is not None:
             if t <= previous["seconds"] or cpu < previous["cpuSeconds"]:
-                raise ValueError("unordered Mac resource samples")
+                raise ValueError("unordered process resource samples")
             gaps.append(t-previous["seconds"])
         minutes.setdefault(int(t//60), []).append(rss)
         previous = sample
@@ -74,10 +74,22 @@ def trial(probe, native, report):
     if pacing["seconds"] + 1/tier < duration-1:
         issues.add("duration")
     longest = pacing.get("maxIntervalMS")
-    resources = mac_resources(report.get("macResources"))
+    resources = process_resources(report.get("macResources"))
+    source_resources = process_resources(probe.get("probeResources"))
+    agent_resources = process_resources(probe.get("agentResources"))
+    if probe.get("agentRunning") is False:
+        issues.add("agentExited")
+    if native and "agentResources" in probe:
+        issues.add("nativeWithAgent")
     if duration == 3600:
-        if not resources or resources["seconds"] < duration-10 or resources["maxGapSeconds"] > 10:
-            issues.add("resourceCoverage")
+        for stats, issue in ((resources, "resourceCoverage"), (source_resources, "probeCoverage"),
+                             (agent_resources, "agentCoverage")):
+            if native and issue == "agentCoverage":
+                continue
+            if not stats or stats["seconds"] < duration-10 or stats["maxGapSeconds"] > 10:
+                issues.add(issue)
+        if not native and "agentRunning" not in probe:
+            issues.add("agentStatusMissing")
         if longest is None or not math.isfinite(longest) or longest <= 0:
             issues.add("missingInterval")
         elif longest >= 1000:
@@ -117,7 +129,7 @@ def trial(probe, native, report):
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=pacing.get("lossRatio"),
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
-                macResources=resources,
+                macResources=resources, probeResources=source_resources, agentResources=agent_resources,
                 longIntervals=pacing["longIntervalRatio"], p95MS=report.get("p95MS"),
                 p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))
 

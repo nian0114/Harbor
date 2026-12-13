@@ -9,9 +9,9 @@ struct ProcessCPU {
     int64_t time = 0;
     uint64_t used = 0;
 
-    void sample() {
+    void sample(HANDLE process = GetCurrentProcess()) {
         FILETIME created{}, ended{}, kernel{}, user{};
-        if (GetProcessTimes(GetCurrentProcess(),&created,&ended,&kernel,&user)) {
+        if (GetProcessTimes(process,&created,&ended,&kernel,&user)) {
             auto value = [](FILETIME t) { return (uint64_t(t.dwHighDateTime)<<32) | t.dwLowDateTime; };
             used = value(kernel)+value(user);
             time = now();

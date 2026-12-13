@@ -26,10 +26,31 @@ def pair(index, path="hardware", tier=120, duration=60):
                       latencyCount=n, latencyVerdict="withinLimit", p95MS=45, p95UpperMS=49)
     report["macResources"] = [dict(seconds=t, cpuSeconds=t*1.5, residentBytes=10000+t)
                               for t in range(0, duration, 5)]
+    probe["probeResources"] = [dict(seconds=t, cpuSeconds=t*0.1, residentBytes=20000)
+                               for t in range(0, duration, 5)]
+    if path != "native":
+        probe["agentRunning"] = True
+        probe["agentResources"] = [dict(seconds=t, cpuSeconds=t*0.5, residentBytes=30000)
+                                   for t in range(0, duration, 5)]
     return probe, path=="native", report
 
 
 class Comparison(unittest.TestCase):
+    def test_windows_resources_and_exit(self):
+        row = pair(1, duration=3600)
+        def run():
+            return compare([row])["paths"]["hardware"]["runs"][0]
+        self.assertEqual(run()["agentResources"]["meanCPUPercent"], 50)
+        self.assertAlmostEqual(run()["probeResources"]["meanCPUPercent"], 10)
+        row[0]["agentRunning"] = False
+        row[0]["agentResources"] = row[0]["agentResources"][:3]
+        self.assertEqual(run()["issues"], ["agentCoverage", "agentExited"])
+        del row[0]["probeResources"]
+        del row[0]["agentRunning"]
+        self.assertEqual(run()["issues"], ["agentCoverage", "agentStatusMissing", "probeCoverage"])
+        native = pair(2, "native", duration=3600)
+        self.assertEqual(compare([native])["paths"]["native"]["runs"][0]["issues"], [])
+
     def test_mac_resources(self):
         row = pair(1, "native", duration=3600)
         def run():
