@@ -17,6 +17,17 @@ int main() {
     assert(!packNV12(compact,6,rows,3,1,2));
     Pending pending;
     for (int tier : {30,60,120}) {
+        CaptureCadence cadence;
+        for (int i=0;i<60*tier;i++) {
+            auto capture=ticks+i*ticks/tier+(i%2 ? -5000 : 5000);
+            assert(cadence.accept(capture,tier));
+            assert(!cadence.accept(capture,tier));
+            assert(!cadence.accept(capture-1,tier));
+            assert(!cadence.accept(capture+ticks/(2*tier),tier));
+        }
+        assert(cadence.accept(90*ticks,tier));
+        assert(!cadence.accept(90*ticks+1,tier));
+        assert(cadence.accept(90*ticks+ticks/tier,tier));
         Bitrate rate(tier);
         assert(rate.mbps==tier/2 && rate.target(0)==rate.mbps);
         for (unsigned cause : {0x11,0x12,0x14}) {

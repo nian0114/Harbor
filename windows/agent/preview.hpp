@@ -68,7 +68,8 @@ class LocalEncoding {
     probe::Conversion conversion;
     Encoder encoder;
     unsigned serial=0;
-    int64_t startTime=0, busy=0, nextFrame=0;
+    int64_t startTime=0, busy=0;
+    probe::CaptureCadence cadence;
     probe::ProcessCPU baseline;
     unsigned inputs=0;
     probe::Cadence completed{};
@@ -129,9 +130,7 @@ public:
     bool requestKey() { return SUCCEEDED(encoder.keyframe()); }
     HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame,int64_t capture) {
         auto begin=now();
-        if (begin<nextFrame) return S_FALSE;
-        auto period=ticks/tier;
-        nextFrame=(begin-nextFrame>=period ? begin : nextFrame)+period;
+        if (!cadence.accept(capture,tier)) return S_FALSE;
         if (begin>=completed.start) ++inputs;
         if (encoder.events && !encoder.credits) return S_FALSE;
         ComPtr<IMFMediaBuffer> buffer;

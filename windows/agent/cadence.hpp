@@ -20,6 +20,19 @@ inline bool packNV12(uint8_t* dest, size_t capacity, const uint8_t* source, size
 
 enum class Trial { warming, measuring, insufficientSource, sustained, slower, unavailable };
 
+struct CaptureCadence {
+    int64_t last=-1,next=0;
+    bool accept(int64_t capture,int hz) {
+        if (capture<=last || hz<=0) return false;
+        const auto period=ticks/hz;
+        if (capture<next-period/4) return false;
+        // Keep the target phase under jitter, but never catch up after a pause.
+        next=(last<0 || capture-next>=period ? capture : next)+period;
+        last=capture;
+        return true;
+    }
+};
+
 struct Bitrate {
     int minimum,maximum,mbps;
     unsigned quiet=0;
