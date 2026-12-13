@@ -39,7 +39,8 @@ struct Client {
     size_t received = 0;
     bool split = false;
     bool live = false;
-    unsigned requests = 0, resets = 0;
+    unsigned requests = 0, resets = 0, reports = 0, delayedReports = 0;
+    bool ended = false;
     ngtcp2_tstamp resetAt = 0, requestAt = 0, keyAt = 0;
     std::vector<uint8_t> message{'p','i','n','g'};
     ~Client() {
@@ -93,13 +94,18 @@ struct Client {
         cb.recv_stream_data = [](ngtcp2_conn*,uint32_t,int64_t id,uint64_t offset,const uint8_t* bytes,
                                  size_t size,void* context,void*) -> int {
             auto& client = *static_cast<Client*>(context);
-            if (id != client.stream || offset != client.received+client.requests)
+            if (id != client.stream || offset != client.received+client.requests+client.reports)
                 return NGTCP2_ERR_CALLBACK_FAILURE;
 #ifndef _WIN32
-            while (client.live && size && !client.received && *bytes==1) {
-                if (send(STDIN_FILENO,bytes,1,MSG_DONTWAIT)!=1) return NGTCP2_ERR_CALLBACK_FAILURE;
-                ++client.requests;
-                client.requestAt = stamp();
+            while (client.live && size && !client.received && (*bytes==1 || (*bytes&0xfc)==0x10)) {
+                if (!client.ended && send(STDIN_FILENO,bytes,1,MSG_DONTWAIT)!=1) return NGTCP2_ERR_CALLBACK_FAILURE;
+                if (*bytes==1) {
+                    ++client.requests;
+                    client.requestAt = stamp();
+                } else {
+                    ++client.reports;
+                    if (*bytes & 1) ++client.delayedReports;
+                }
                 ++bytes;
                 --size;
             }
@@ -140,6 +146,11 @@ struct Client {
         ngtcp2_tstamp origin = 0, frame = 0;
         size_t sent = 0, end = live ? 0 : split ? 16 : message.size();
         int64_t picture = -1;
+        size_t trailer = 0;
+        const bool adaptive = live && std::getenv("HARBOR_VIDEO_ADAPT");
+        const bool motion = adaptive && std::getenv("HARBOR_TEST_QUIC_MOTION");
+        uint64_t sizes[6]{};
+        ngtcp2_tstamp available = 0;
         const bool stress = std::getenv("HARBOR_TEST_QUIC_LOSS") != nullptr;
         unsigned packets = 0, drops = 0, delayed = 0;
         uint8_t packet[65536];
@@ -147,10 +158,11 @@ struct Client {
 #ifndef _WIN32
             // Test encoder on a local socket. Keep bytes stable while ngtcp2
             // can retransmit them, with a hard cap for this short run.
-            if (live && message.size()<message.capacity()) {
+            if (live && !ended && message.size()<message.capacity()) {
                 uint8_t buffer[65536];
                 auto n = recv(STDIN_FILENO,buffer,std::min(sizeof(buffer),message.capacity()-message.size()),MSG_DONTWAIT);
                 if (n>0) message.insert(message.end(),buffer,buffer+n);
+                if (n==0) ended = true;
                 if (!end && message.size()>=16) end = 16;
             }
 #endif
@@ -159,7 +171,11 @@ struct Client {
                 if (ngtcp2_conn_open_bidi_stream(conn,&stream,nullptr)) return 4;
             }
             ngtcp2_ssize used = 0;
+            const auto now = stamp();
+            const bool limited = adaptive && origin && now>=origin+2*NGTCP2_SECONDS &&
+                                 now<origin+3*NGTCP2_SECONDS;
             if (split && end && sent==end && sent<message.size() &&
+                (!limited || now>=available) &&
                 (!live || message.size()-sent >= 48) &&
                 (!paced || stamp() >= origin+frame*NGTCP2_SECONDS/120)) {
                 if (message.size()-sent < 48 || memcmp(message.data()+sent,"HAV2",4)) return 18;
@@ -169,24 +185,32 @@ struct Client {
                 if (payload>message.size()-sent-48) {
                     if (!live) return 19;
                 } else {
-                picture = -1;
-                int opened = ngtcp2_conn_open_uni_stream(conn,&picture,nullptr);
-                if (!opened) {
-                    if (frame==0) origin = stamp();
-                    ++frame;
-                    if (resetAt && !keyAt && (message[sent+6]&1)) keyAt = stamp();
-                    end += 48+payload;
-                }
-                else if (opened!=NGTCP2_ERR_STREAM_ID_BLOCKED) return 20;
+                    picture = -1;
+                    int opened = ngtcp2_conn_open_uni_stream(conn,&picture,nullptr);
+                    if (!opened) {
+                        if (frame==0) origin = stamp();
+                        ++frame;
+                        if (resetAt && !keyAt && (message[sent+6]&1)) keyAt = stamp();
+                        end += 48+payload;
+                        if (limited) available = now+(48+payload)*NGTCP2_SECONDS/(motion ? 1450000 : 20000);
+                        if (adaptive) {
+                            uint64_t capture = 0;
+                            memcpy(&capture,message.data()+sent+24,sizeof(capture));
+                            if (capture/NGTCP2_SECONDS<6) sizes[capture/NGTCP2_SECONDS]+=48+payload;
+                        }
+                    }
+                    else if (opened!=NGTCP2_ERR_STREAM_ID_BLOCKED) return 20;
                 }
             }
-            const auto current = sent==end ? -1 : picture>=0 ? picture : stream;
-            bool expire = live && frame==241 && current>=0 && !resets;
+            const bool finish = ended && sent==message.size() && trailer<sizeof(frame);
+            const auto current = finish ? stream : sent==end ? -1 : picture>=0 ? picture : stream;
+            bool expire = live && !adaptive && frame==241 && current==picture && current>=0 && !resets;
             auto n = ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
                 !expire && current>=0 && current==picture ? NGTCP2_WRITE_STREAM_FLAG_FIN : 0,
-                current,message.data()+sent,current<0 ? 0 : expire ? 48 : end-sent,stamp());
+                current,finish ? reinterpret_cast<uint8_t*>(&frame)+trailer : message.data()+sent,
+                finish ? sizeof(frame)-trailer : current<0 ? 0 : expire ? 48 : end-sent,stamp());
             if (n<0) return 5;
-            if (used>0) sent+=used;
+            if (used>0) (finish ? trailer : sent)+=used;
             if (n && stress && stream >= 0) {
                 if (++packets % 20 == 0) {
                     ++drops;
@@ -210,9 +234,12 @@ struct Client {
             FD_ZERO(&readable);
             FD_SET(fd,&readable);
 #ifndef _WIN32
-            if (live && frame<720) FD_SET(STDIN_FILENO,&readable);
+            if (live && !ended) FD_SET(STDIN_FILENO,&readable);
 #endif
             timeval timeout{0,2000};
+            // Drain packets for the current access unit without waiting for
+            // a peer ACK after every datagram. Still poll reads between sends.
+            if (n>0 && sent<message.size() && (!limited || sent<end)) timeout.tv_usec=0;
             if (paced && sent==end && sent<message.size()) {
                 auto due = origin+frame*NGTCP2_SECONDS/120;
                 auto now = stamp();
@@ -229,7 +256,12 @@ struct Client {
                     return 9;
                 }
                 if (received==4) {
-                    if (live) {
+                    if (adaptive) {
+                        for (auto bytes : sizes) printf("%.3f ",bytes*8e-6);
+                        puts("Mbps");
+                        printf("reports=%u delayed=%u frames=%llu\n",reports,delayedReports,(unsigned long long)frame);
+                        if (!delayedReports || !frame || !ended) return 24;
+                    } else if (live) {
                         printf("resets=%u requests=%u frames=%llu\n",resets,requests,(unsigned long long)frame);
                         if (resets!=1 || requests!=1 || frame!=720 || keyAt<requestAt) return 23;
                         printf("resetToRequestMS=%.3f resetToKeyMS=%.3f\n",

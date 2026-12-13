@@ -142,6 +142,8 @@ private final class LiveReceiver {
     private var allowance = 32
     private var feedback: DispatchSourceRead?
     private var resets = 0
+    private var last: UInt64?
+    private let adaptive = ProcessInfo.processInfo.environment["HARBOR_VIDEO_ADAPT"] == "1"
     private var waitingFor: UInt64?
 
     func accept(_ connection: NWConnection) {
@@ -164,11 +166,19 @@ private final class LiveReceiver {
             let source = DispatchSource.makeReadSource(fileDescriptor:viewer.fileDescriptor,queue:.main)
             source.setEventHandler { [self] in
                 var byte: UInt8 = 0
-                guard read(viewer.fileDescriptor,&byte,1)==1, byte==1 else { exit(27) }
+                guard read(viewer.fileDescriptor,&byte,1)==1,
+                      byte==1 || (adaptive && byte & 0xfc == 0x10) else { exit(27) }
                 connection.send(content:Data([byte]),completion:.contentProcessed { if $0 != nil { exit(28) } })
             }
             feedback = source
             source.resume()
+            connection.receive(minimumIncompleteLength:8,maximumLength:8) { [self] bytes,_,_,error in
+                guard error == nil, let bytes, bytes.count==8 else { exit(29) }
+                let count = bytes.withUnsafeBytes { UInt64(littleEndian:$0.loadUnaligned(as:UInt64.self)) }
+                guard count>0, count<=720, count+1>=next else { exit(30) }
+                last = count
+                flush()
+            }
             flush()
         }
     }
@@ -215,8 +225,9 @@ private final class LiveReceiver {
                 flush()
             }
         }
-        if next == 721 {
-            guard resets == 1 else { exit(24) }
+        if last == next-1 {
+            guard adaptive || resets == 1 else { exit(24) }
+            feedback?.cancel()
             control.send(content:Data("pong".utf8),completion:.contentProcessed { error in
                 if error != nil { exit(25) }
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { exit(0) }
