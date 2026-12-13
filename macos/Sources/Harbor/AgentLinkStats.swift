@@ -280,6 +280,11 @@ struct PairedFrameSample {
         if pending.count > 64 { pending = pending.filter { $0.key > serial &- 32 } }
     }
 
+    mutating func sampleResources(at time:Double, rdpBytes:UInt64?, agentBytes:UInt64) {
+        guard firstMarker != nil else { return }
+        resources.observe(at:time,rdpBytes:rdpBytes,agentBytes:agentBytes)
+    }
+
     mutating func presented(_ serial: UInt64, at time: Double, link: AgentLinkStats,
                             rdpBytes: UInt64? = nil, agentBytes: UInt64? = nil) {
         guard time > 0, serial > lastStream,
