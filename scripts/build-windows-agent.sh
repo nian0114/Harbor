@@ -37,7 +37,8 @@ if [[ ! -f "$ssl/.complete" || ! -f "$quic/lib/libngtcp2_crypto_ossl.a" ]]; then
     bash "$root/scripts/build-agent-quic.sh"
 fi
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
-    -municode -mwindows "$stage/agent.o" -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
+    -municode -mwindows "$stage/agent.o" "-DHB_VERSION=\"$version\"" \
+    -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
     -DNGTCP2_STATICLIB -I"$quic/include" -I"$root/core/include" -I"$ssl/include" \
     "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
     "$quic/lib/libngtcp2_crypto_ossl.a" "$quic/lib/libngtcp2.a" \
