@@ -93,6 +93,9 @@ struct Client : harbor::QuicClient {
         uint64_t bytesPerSecond = motion ? 1450000 : 20000;
         uint64_t baselineBytes = 0;
         unsigned limitedFrames = 0;
+#ifndef _WIN32
+        uint64_t limitEndNS = 0;
+#endif
         uint64_t replacementNS = 0;
         bool resetPicture = false;
         std::vector<uint64_t> sizes(liveSeconds());
@@ -138,6 +141,10 @@ struct Client : harbor::QuicClient {
                     int opened = ngtcp2_conn_open_uni_stream(conn,&picture,nullptr);
                     if (!opened) {
                         if (frame==0) origin = stamp();
+#ifndef _WIN32
+                        if (!frame && adaptive)
+                            limitEndNS = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)+3*NGTCP2_SECONDS;
+#endif
                         ++frame;
                         if (resetAt && !keyAt && (message[sent+6]&1)) keyAt = stamp();
                         if (expiry) {
@@ -251,6 +258,9 @@ struct Client : harbor::QuicClient {
                                (unsigned long long)baselineBytes,(unsigned long long)bytesPerSecond,limitedFrames);
                         for (auto bytes : sizes) printf("%.3f ",bytes*8e-6);
                         puts("Mbps");
+#ifndef _WIN32
+                        printf("limitEndNS=%llu\n",(unsigned long long)limitEndNS);
+#endif
                         printf("reports=%u delayed=%u frames=%llu skipped=%u resets=%u requests=%u\n",
                                reports,delayedReports,(unsigned long long)frame,skipped,resets,requests);
                         if (!frame || !ended || !reports || !limitedFrames ||

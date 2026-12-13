@@ -80,6 +80,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var pendingRecoveries = [(UInt64,Double)]()
     private var recoveryMS = [Double]()
     private var recoveryPresentations = [Double]()
+    private var liveTrace = [[Double]]()
     private var recoveryRequests = 0, rejectedPictures = 0
     private var refreshes = 0
     private var lastPresentedSource: UInt64 = 0
@@ -326,6 +327,11 @@ final class AgentVideo: NSObject, NSWindowDelegate {
             }
         }
         if pacing.record(serial:serial,at:time,times:timing) {
+            if standalone, adaptive, verifyPattern, let captured = timing.capture,
+               let encoded = timing.encode, let received = timing.receive, let decoded = timing.decode,
+               liveTrace.count < 7200 {
+                liveTrace.append([captured,encoded,received,decoded,time])
+            }
             validScreen = validScreen && (window.screen?.deviceDescription[screenKey] as? NSNumber)?.uint32Value == screenID &&
                 window.screen?.frame.contains(window.frame) == true && window.occlusionState.contains(.visible)
         }
@@ -343,6 +349,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 "skippedPictures":skippedPictures,
                 "idrRequests":recoveryRequests,"rejectedPictures":rejectedPictures,
                 "recoveryMS":recoveryMS,"recoveryPresentations":recoveryPresentations,
+                "liveTrace":liveTrace,
                 "pendingRecoveries":pendingRecoveries.count,
                 "displayID":screenID,"visible":validScreen,
                 "lowPower":ProcessInfo.processInfo.isLowPowerModeEnabled,

@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import json
+import math
 import os
 import socket
 import subprocess
@@ -70,6 +71,32 @@ def playback(folder, app, fixture, seconds):
                 process.wait()
 
 
+def recovery_stats(trace, start_ns, limit_end_ns, fps):
+    phases = {"before": [], "limited": [], "after": []}
+    end = limit_end_ns/1e9
+    previous = steady = recovery = None
+    for capture, encode, receive, decode, present in trace:
+        delay = (present-start_ns/1e9-capture)*1000
+        if not math.isfinite(delay) or delay < 0 or (previous is not None and present <= previous):
+            raise ValueError("invalid loopback timing")
+        phase = "before" if present < end-1 else "limited" if present < end else "after"
+        phases[phase].append((delay, (encode-capture)*1000, (receive-start_ns/1e9-encode)*1000,
+                              (decode-receive)*1000, (present-decode)*1000))
+        if present >= end and recovery is None:
+            if delay > 50:
+                steady = None
+            elif steady is None or present > previous+1.5/fps:
+                steady = present
+            elif present-steady >= 0.5:
+                recovery = (steady-end)*1000
+        previous = present
+    labels = ("total", "encode", "transit", "decode", "display")
+    return dict(recoveredAfterMS=recovery, p95MS={
+        phase: {label: round(sorted(column)[math.ceil(len(values)*0.95)-1], 2)
+                for label, column in zip(labels, zip(*values))}
+        for phase, values in phases.items()})
+
+
 def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency,cost_aware):
     env = dict(os.environ,HARBOR_VIDEO_JSON="1",HARBOR_VIDEO_FEEDBACK="1",HARBOR_VIDEO_SCENE="drag")
     env["HARBOR_TEST_QUIC_SECONDS"] = str(seconds)
@@ -115,7 +142,7 @@ def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency,
                             stderr=subprocess.PIPE,text=True)
             source.close()
             output,_ = viewer.communicate(timeout=seconds+13)
-            print(output,flush=True)
+            print("\n".join(line for line in output.splitlines() if '"liveTrace"' not in line),flush=True)
             try:
                 codes = [p.wait(timeout=3) for p in processes]
             except subprocess.TimeoutExpired as exc:
@@ -128,8 +155,13 @@ def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency,
             log = encoder.stderr.read()
             print(log)
             if adaptive:
-                print(client.stdout.read())
+                transport = client.stdout.read()
+                print(transport)
                 rows = [json.loads(line) for line in log.splitlines() if line.startswith("{")]
+                end_ns = next(int(line.split("=")[1]) for line in transport.splitlines() if line.startswith("limitEndNS="))
+                if not video["liveTrace"] or len(video["liveTrace"]) != stats["measured"]:
+                    raise RuntimeError("incomplete loopback trace")
+                print(json.dumps(recovery_stats(video["liveTrace"], rows[-1]["startNS"], end_ns, stats["targetFPS"])))
                 feedback = next(r for r in rows if "reports" in r)
                 if motion:
                     keys = [r["keyBytes"] for r in rows if "keyFrame" in r]
