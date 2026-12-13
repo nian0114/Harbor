@@ -10569,6 +10569,12 @@ msgstr "RAIL allowlist guide"
 msgid "仅适用于已部署 RDS 集合的服务器。管理员在连接代理的 PowerShell 中核对集合、别名和程序路径，确认后发布单个应用。未部署集合时可使用 Harbor Helper 逐项发布，或返回完整桌面。"
 msgstr "For servers with an RDS collection only. An administrator confirms the collection, alias and executable path in PowerShell on the connection broker to publish one app. Without a collection, use Harbor Helper to publish individual apps or return to the full desktop."
 
+msgid "复制程序路径"
+msgstr "Copy executable path"
+
+msgid "复制 RDS 单应用发布命令"
+msgstr "Copy RDS command to publish one app"
+
 msgid "复制命令"
 msgstr "Copy command"
 

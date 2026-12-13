@@ -143,7 +143,19 @@ final class RemoteAppLauncherTests: XCTestCase {
         let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,
             arguments:NSTextField(),directory:NSTextField(),error:NSTextField())
         let menu = popup.results(inbox.entries)
-        XCTAssertFalse(menu.items[1].isEnabled)
+        let publication = try XCTUnwrap(menu.items[1].submenu)
+        XCTAssertTrue(menu.items[1].isEnabled)
+        XCTAssertNil(menu.items[1].representedObject)
+        XCTAssertEqual(publication.items.count,2)
+        let clipboard = NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        popup.publicationPasteboard = clipboard
+        program.stringValue = "draft"
+        publication.performActionForItem(at:0)
+        XCTAssertEqual(clipboard.string(forType:.string),other["path"])
+        publication.performActionForItem(at:1)
+        XCTAssertEqual(clipboard.string(forType:.string),RemoteAppPolicy.allowListCommand)
+        XCTAssertEqual(program.stringValue,"draft")
         XCTAssertNotNil(menu.items[0].image)
         menu.performActionForItem(at:0)
         XCTAssertEqual(program.stringValue,"||Paint")

@@ -135,6 +135,13 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         results(session?.catalog.entries ?? []).popUp(positioning:nil,at:NSPoint(x:0,y:search.bounds.maxY),in:search)
     }
 
+    var publicationPasteboard: NSPasteboard = .general
+    @objc private func copyPublicationValue(_ item: NSMenuItem) {
+        guard let value = item.representedObject as? String, !value.isEmpty else { return }
+        publicationPasteboard.clearContents()
+        publicationPasteboard.setString(value,forType:.string)
+    }
+
     func results(_ entries: [RemoteAppListing]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -144,8 +151,19 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             item.target = self
             item.image = entry.icon?.image
             item.toolTip = entry.path
-            item.isEnabled = entry.alias != nil
-            if let alias = entry.alias { item.representedObject = "||" + alias }
+            if let alias = entry.alias {
+                item.representedObject = "||" + alias
+            } else {
+                item.action = nil
+                let publication = NSMenu()
+                for (title,value) in [(L("复制程序路径"),entry.path),
+                                      (L("复制 RDS 单应用发布命令"),RemoteAppPolicy.allowListCommand)] where !value.isEmpty {
+                    let copy = publication.addItem(withTitle:title,action:#selector(copyPublicationValue(_:)),keyEquivalent:"")
+                    copy.target = self
+                    copy.representedObject = value
+                }
+                item.submenu = publication
+            }
         }
         if menu.items.isEmpty {
             menu.addItem(withTitle:L("没有匹配的应用"),action:nil,keyEquivalent:"").isEnabled = false
