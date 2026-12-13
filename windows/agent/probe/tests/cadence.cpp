@@ -111,6 +111,21 @@ int main() {
     resumed.captured(2,ticks+1);
     resumed.sent(2,ticks+2);
     assert(!resumed.expired(300*ticks)); // static after resize
+    TrialCPU cpu;
+    cpu.sample(2*ticks,ticks);
+    assert(cpu.percent<0);
+    cpu.sample(600*ticks,ticks);
+    assert(cpu.percent==0);
+    cpu.sample(602*ticks,4*ticks);
+    assert(cpu.percent==150);
+    cpu.sample(0,0);
+    assert(cpu.percent<0);
+    cpu.sample(606*ticks,6*ticks);
+    assert(cpu.percent<0);
+    cpu.sample(608*ticks,7*ticks);
+    assert(cpu.percent==50);
+    cpu.sample(610*ticks,ticks);
+    assert(cpu.percent<0);
     window.update(60,2*ticks,0,0,0);
     assert(window.result==Trial::measuring);
     window.update(60,600*ticks,1,1,0);

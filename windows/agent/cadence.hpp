@@ -167,6 +167,19 @@ inline Trial assess(int target,int64_t elapsed,unsigned inputs,unsigned outputs,
     return target>30 ? Trial::slower : Trial::unavailable;
 }
 
+struct TrialCPU {
+    int64_t lastTime=0;
+    uint64_t lastUsed=0;
+    double percent=-1;
+
+    void sample(int64_t time,uint64_t used) {
+        percent=lastTime>0 && time>lastTime && used>=lastUsed
+            ? 100.0*(used-lastUsed)/(time-lastTime) : -1;
+        lastTime=time;
+        lastUsed=used;
+    }
+};
+
 // Compare completed measurement windows so idle time cannot mask later motion.
 struct TrialWindow {
     int64_t start=0, busy=0;
