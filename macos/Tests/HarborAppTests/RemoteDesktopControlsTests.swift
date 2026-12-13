@@ -73,6 +73,14 @@ final class RemoteDesktopControlsTests: XCTestCase {
             let disconnect = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "rd-disconnect" })
             let settingsRect = bar.convert(settings.bounds, from: settings), disconnectRect = bar.convert(disconnect.bounds, from: disconnect)
             XCTAssertGreaterThanOrEqual(settingsRect.minX, labels.frame.maxX + 8)
+            var right = settingsRect.maxX
+            for id in ["rd-open-clipboard","rd-open-view","rd-disconnect"] {
+                let control = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == id })
+                let rect = bar.convert(control.bounds,from:control)
+                XCTAssertGreaterThanOrEqual(rect.minX,right + 6)
+                XCTAssertGreaterThanOrEqual(rect.width,control.intrinsicContentSize.width - 1)
+                right = rect.maxX
+            }
             XCTAssertLessThanOrEqual(disconnectRect.maxX, bar.bounds.maxX - 14 + 0.01)
             // Native text metrics vary by label. Keep the actual controls
             // inside the padded content area, above the bottom border.
