@@ -199,18 +199,8 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             case "off": kind = .off
             default: kind = .run
             }
-            let wrap = NSView()
-            let pill = VPill(txt, kind: kind, dot: false)
-            pill.toolTip = LogFormat.reason(e.reason, result: e.result)
-            pill.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addSubview(pill)
-            NSLayoutConstraint.activate([
-                pill.leadingAnchor.constraint(
-                    equalTo: wrap.leadingAnchor, constant: 14),
-                pill.centerYAnchor.constraint(
-                    equalTo: wrap.centerYAnchor),
-            ])
-            return wrap
+            return LogResultCell(text:txt,short:LogFormat.result(e.result,durationS:e.dur).0,
+                                 kind:kind,reason:LogFormat.reason(e.reason,result:e.result))
         case "date":
             return label(LogFormat.date(e.ts), mono: true)
         case "user":
@@ -271,6 +261,38 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         let d = try? JSONSerialization.data(withJSONObject: arr)
         return d.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    }
+}
+
+private final class LogResultCell: NSView {
+    private let pill: VPill
+    private let text, short: String
+    private let kind: VPill.Kind
+    private let fullWidth: CGFloat
+    private var compact = false
+
+    init(text:String,short:String,kind:VPill.Kind,reason:String) {
+        self.text = text
+        self.short = short
+        self.kind = kind
+        pill = VPill(text,kind:kind,dot:false)
+        fullWidth = pill.intrinsicContentSize.width
+        super.init(frame:.zero)
+        pill.toolTip = reason.isEmpty ? text : reason
+        addSubview(pill)
+    }
+    required init?(coder:NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        let available = max(0,bounds.width-14)
+        let needsShort = text != short && fullWidth > available
+        if compact != needsShort {
+            compact = needsShort
+            pill.setText(compact ? short : text,kind:kind)
+        }
+        let size = pill.intrinsicContentSize
+        pill.frame = NSRect(x:min(14,bounds.width),y:(bounds.height-size.height)/2,
+                            width:min(size.width,available),height:size.height)
     }
 }
 
