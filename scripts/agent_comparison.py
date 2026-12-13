@@ -291,7 +291,7 @@ def compare(pairs):
         starts.add(start)
         presentations.add(end)
         scene = probe.get("scene", "block")
-        if scene not in ("block", "motion"):
+        if scene not in ("block", "motion", "scroll"):
             raise ValueError("invalid probe scene")
         configurations.add((probe["session"], probe["targetFPS"], scene, probe["seconds"]))
         groups.setdefault(path_name(native, report), []).append(trial(probe, native, report))
