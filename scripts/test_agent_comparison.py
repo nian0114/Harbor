@@ -1,0 +1,85 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from agent_comparison import compare, read_pair
+
+
+def pair(index, path="hardware", tier=120):
+    start = 100*index
+    n = 60*tier
+    probe = dict(session=1, mode="source", seconds=60, targetFPS=tier, width=1920, height=1080,
+                 startQPC100ns=start*10**7, submitted=n, firstSubmittedMarker=tier+1,
+                 lastSubmittedMarker=tier+n, firstSubmitQPC100ns=start*10**7,
+                 lastSubmitQPC100ns=(start+60)*10**7-1)
+    pacing = dict(targetFPS=tier, sourceVerified=True, measured=n, rejected=0,
+                  sourceFrames=n, lostFrames=0, longIntervals=0, longIntervalRatio=0,
+                  lossRatio=0, seconds=(n-1)/tier, fps=tier, lastTimes=dict(present=start+60))
+    report = dict(pacing=pacing, firstMarker=tier+1, lastMarker=tier+n, unreadable=0)
+    if path != "native":
+        report.update(firstCaptureSeconds=start, lastCaptureSeconds=start+59.99,
+                      encoding=dict(hardware=int(path!="software"), software=int(path!="hardware"),
+                                    unknown=0, unconfirmed=0, tiers=[tier]),
+                      receiverIssues=[] if path=="hardware" else ["hardware"], displayEligible=True,
+                      latencyCount=n, latencyVerdict="withinLimit", p95MS=45, p95UpperMS=49)
+    return probe, path=="native", report
+
+
+class Comparison(unittest.TestCase):
+    def test_separate_paths(self):
+        for tier in (60,120):
+            runs = [pair(i,path,tier) for i,path in enumerate(
+                ["hardware"]*3+["native"]*3+["software","mixed"])]
+            runs[1][2]["p95UpperMS"] = 51
+            result = compare(runs)["paths"]
+            self.assertEqual(result["hardware"]["missing"],0)
+            self.assertEqual(result["hardware"]["runs"][1]["issues"],["latency"])
+            self.assertEqual(result["hardware"]["runs"][2]["issues"],[])
+            self.assertEqual(result["native"]["minimumFPS"],tier)
+            self.assertEqual(result["software"]["missing"],2)
+            self.assertEqual(result["mixed"]["rounds"],1)
+
+    def test_reject_reused_or_inconsistent_runs(self):
+        for rows in ([pair(1),pair(1)], [pair(1),pair(2,tier=60)],
+                     [pair(1),(*pair(2)[:2],pair(1)[2])]):
+            with self.assertRaises(ValueError):
+                compare(rows)
+        row = pair(1)
+        row[2]["pacing"]["fps"] = 121
+        with self.assertRaises(ValueError):
+            compare([row])
+
+    def test_alignment(self):
+        probe, native, report = pair(1)
+        report["lastCaptureSeconds"] += 100
+        probe["submitted"] -= 1
+        probe["lastSubmittedMarker"] -= 1
+        issues = compare([(probe,native,report)])["paths"]["hardware"]["runs"][0]["issues"]
+        self.assertEqual(issues,["clockAlignment","markerAlignment","sourceRate"])
+
+    def test_no_presentations_retained_as_failure(self):
+        row = pair(1,"native")
+        row[2]["pacing"] = dict(targetFPS=120,sourceVerified=True,measured=0,rejected=0,
+                                seconds=0,fps=0,longIntervalRatio=0,lastTimes={})
+        group = compare([row])["paths"]["native"]
+        self.assertEqual(group["minimumFPS"],0)
+        self.assertIn("insufficientFrames",group["runs"][0]["issues"])
+        self.assertIsNone(group["runs"][0]["lastPresentationSeconds"])
+
+    def test_read_logs(self):
+        with tempfile.TemporaryDirectory() as root:
+            source, log = Path(root)/"source.json", Path(root)/"mac.log"
+            for name, prefix in (("native","Native RAIL marker "),("hardware","RemoteApp marker ")):
+                row = pair(1,name)
+                source.write_text(json.dumps(row[0]),encoding="utf-8-sig")
+                line = prefix+json.dumps(row[2])+"\n"
+                log.write_text("other output\n"+line,encoding="utf-8")
+                self.assertEqual(read_pair(source,log),row)
+                log.write_text(line*2,encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    read_pair(source,log)
+
+
+if __name__ == "__main__":
+    unittest.main()

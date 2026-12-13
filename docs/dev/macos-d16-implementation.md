@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 30（2026-12-13）基于 `9276a1a2`，新增 [帧号探针对照工具](agent-performance.md#m10-配对窗口诊断)。合成 T60、T120 报告覆盖路径分组、缺轮、无呈现、重复记录和时间错配。10 项分析测试通过。尚无 Windows 与 Mac 实机配对报告。
+
 Task 14、30（2026-12-13）基于 `dbca42bc`，Debug 原生 RAIL 采样已覆盖共享桌面。Mac 合成 2048×1100 桌面，在偏移 (2,1) 的 1080p 窗口局部更新，Metal 呈现回调确认重复、跳帧与遮挡计数。16 项 RemoteAppRenderingTests 通过，Windows 原生实机对照仍待采集。
 
 Task 14、30（2026-12-13）基于 `1d4705af`，Debug 版原生 RAIL 独立窗口支持按探针标记统计有效呈现。Mac 上用合成 1080p 图面和实际 Metal 呈现回调，预热后提交 121、121、123，计入两帧和一个缺口。15 项 RemoteAppRenderingTests 通过。未使用 Windows 实机，原生帧率基线仍待采集。
