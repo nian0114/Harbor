@@ -1,0 +1,94 @@
+#pragma once
+#include "quic_client.hpp"
+#include <harbor/agent_pair.h>
+
+namespace harbor {
+class AgentLink : private QuicClient {
+#ifdef _WIN32
+    SOCKET fd=INVALID_SOCKET;
+#else
+    int fd=-1;
+#endif
+    sockaddr_in peer{},local{};
+    ngtcp2_path path{};
+    int64_t stream=-1;
+    uint8_t nonce[16]{};
+    size_t sent=0,received=0;
+    bool mismatch=false;
+    ngtcp2_tstamp deadline=0;
+
+    static int receive(ngtcp2_conn*,uint32_t flags,int64_t id,uint64_t offset,
+                       const uint8_t* bytes,size_t n,void* context,void*) {
+        auto& link=*static_cast<AgentLink*>(context);
+        if (id!=link.stream || offset!=link.received || flags&NGTCP2_STREAM_DATA_FLAG_FIN ||
+            n>sizeof link.nonce-link.received) return NGTCP2_ERR_CALLBACK_FAILURE;
+        if (n && memcmp(bytes,link.nonce+link.received,n)) {
+            link.mismatch=true;
+            return NGTCP2_ERR_CALLBACK_FAILURE;
+        }
+        link.received+=n;
+        return 0;
+    }
+public:
+    ~AgentLink() {
+#ifdef _WIN32
+        if (fd!=INVALID_SOCKET) closesocket(fd);
+#else
+        if (fd>=0) close(fd);
+#endif
+    }
+    bool ready() const { return received==sizeof nonce; }
+    bool nonceMismatch() const { return mismatch; }
+
+    bool open(const hb_agent_pair& grant,X509* cert,EVP_PKEY* key) {
+        uint8_t digest[32];
+        unsigned len=0;
+        if (grant.version!=1 || grant.action!=HB_PAIR_GRANTED || !hb_pair_endpoint(&grant) ||
+            !X509_digest(cert,EVP_sha256(),digest,&len) || len!=32 || memcmp(grant.agent,digest,32))
+            return false;
+        memcpy(nonce,grant.nonce,sizeof nonce);
+        fd=socket(AF_INET,SOCK_DGRAM,0);
+        peer.sin_family=AF_INET;
+#ifdef HARBOR_TEST_AGENT_LINK
+        peer.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+#else
+        memcpy(&peer.sin_addr,grant.ip,4);
+#endif
+        memcpy(&peer.sin_port,grant.port,2);
+        socklen_t size=sizeof local;
+        if (connect(fd,(sockaddr*)&peer,sizeof peer) || getsockname(fd,(sockaddr*)&local,&size)) return false;
+        path={{(sockaddr*)&local,size},{(sockaddr*)&peer,sizeof peer},nullptr};
+        if (!initialize(path,cert,key,grant.mac,"harbor-agent-v1",receive,this)) return false;
+        deadline=stamp()+5*NGTCP2_SECONDS;
+        ngtcp2_conn_set_keep_alive_timeout(conn,NGTCP2_SECONDS);
+        return true;
+    }
+
+    bool pump() {
+        if (!ready() && stamp()>=deadline) return false;
+        if (stream<0 && ngtcp2_conn_get_handshake_completed(conn)) {
+            if (SSL_get_verify_result(tls)!=X509_V_OK || !SSL_get0_peer_certificate(tls) ||
+                ngtcp2_conn_open_bidi_stream(conn,&stream,nullptr)) return false;
+        }
+        uint8_t packet[65536];
+        ngtcp2_ssize used=-1;
+        auto pending=stream>=0 && sent<sizeof nonce;
+        auto count=ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
+            NGTCP2_WRITE_STREAM_FLAG_NONE,pending?stream:-1,nonce+sent,pending?sizeof nonce-sent:0,stamp());
+        if (count<0 || (count && send(fd,(const char*)packet,int(count),0)!=count)) return false;
+        if (used>0) sent+=size_t(used);
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(fd,&readable);
+        timeval wait{0,10000};
+        int result=select(int(fd)+1,&readable,nullptr,nullptr,&wait);
+        if (result<0) return false;
+        if (result) {
+            auto n=recv(fd,(char*)packet,sizeof packet,0);
+            if (n<=0 || ngtcp2_conn_read_pkt(conn,&path,nullptr,packet,n,stamp())) return false;
+            if (ready()) deadline=stamp()+5*NGTCP2_SECONDS;
+        }
+        return stamp()<deadline && !ngtcp2_conn_handle_expiry(conn,stamp());
+    }
+};
+}

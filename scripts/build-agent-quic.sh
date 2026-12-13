@@ -64,6 +64,8 @@ for platform in mac windows; do
         /usr/bin/clang -mmacosx-version-min=13.0 "$check" "${link[@]}" -framework Security -framework CoreFoundation -o "$dest/check"
         "$dest/check"
         /usr/bin/clang++ -std=c++20 -mmacosx-version-min=13.0 "$client" "${link[@]}" -o "$dest/client"
+        /usr/bin/clang++ -std=c++20 -mmacosx-version-min=13.0 -I"$root/core/include" \
+            "$root/windows/agent/tests/agent_link.cpp" "${link[@]}" -o "$dest/agent-link"
     else
         link+=(-lws2_32 -lcrypt32 -lbcrypt -ladvapi32)
         "${cross}clang++" -std=c++20 -static "$picture" -o "$dest/picture.exe"

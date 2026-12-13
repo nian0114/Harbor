@@ -170,6 +170,18 @@ def main():
         check(folder, "client.pem", "harbor-test", False)
         check(folder, "server.pem", "harbor-test", False, "server.der")
         check(folder, "server.pem", "invalid-test", False)
+        for mode in ("accept", "reject"):
+            with subprocess.Popen(["./listener","client.der"],cwd=folder,stdout=subprocess.PIPE,
+                                  env=dict(os.environ,HARBOR_TEST_LINK=mode)) as server:
+                try:
+                    port = int(server.stdout.readline())
+                    run(CLIENT.with_name("agent-link"), str(port), mode)
+                    if server.wait(timeout=4):
+                        raise RuntimeError(f"Agent link listener failed: {server.returncode}")
+                    print("Agent nonce",mode,"passed")
+                finally:
+                    if server.poll() is None:
+                        server.terminate()
         fixture = Path(folder)/"video.hav2"
         if args.reset or args.adaptive:
             run("clang","-O2","-fobjc-arc","-framework","VideoToolbox","-framework","CoreVideo",

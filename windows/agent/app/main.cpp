@@ -1,3 +1,4 @@
+#include "../agent_link.hpp"
 #include "../preview.hpp"
 #include "pair_session.hpp"
 #include "../window_identity.hpp"
@@ -44,14 +45,16 @@ void updatePair(HWND parent) {
         return;
     }
     auto state=pairing->snapshot();
-    if (state.action==shown.action) return;
+    static bool connected=false;
+    if (state.action==shown.action && connected==pairing->connected()) return;
+    connected=pairing->connected();
     shown=state;
     EnableWindow(confirmButton,state.action==HB_PAIR_OFFER);
     if (!state.action) {
         SetWindowTextW(pairInfo,L"Disconnecting...");
         return;
     }
-    std::wstring line=state.action==HB_PAIR_GRANTED ? L"Paired. No video shared." :
+    std::wstring line=state.action==HB_PAIR_GRANTED ? (connected ? L"Connected. No video shared." : L"Connecting...") :
         state.action==HB_PAIR_WAIT ? L"Waiting for Mac approval" : L"Verify both fingerprints";
     line+=L"   "+std::to_wstring(state.ip[0])+L"."+std::to_wstring(state.ip[1])+L"."+
           std::to_wstring(state.ip[2])+L"."+std::to_wstring(state.ip[3])+L":"+
@@ -231,6 +234,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         return 1;
     }
     if (FAILED(RoInitialize(RO_INIT_MULTITHREADED))) return 2;
+    WSADATA sockets{};
+    if (WSAStartup(MAKEWORD(2,2),&sockets) || ngtcp2_crypto_ossl_init()) return 5;
     WNDCLASSW cls{};
     cls.lpfnWndProc=procedure;
     cls.hInstance=instance;
@@ -259,6 +264,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         }
     }
     if (mfReady) MFShutdown();
+    ngtcp2_crypto_ossl_free();
+    WSACleanup();
     RoUninitialize();
     return 0;
 }
