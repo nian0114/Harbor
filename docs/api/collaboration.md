@@ -250,6 +250,20 @@ Reconnecting invalidates the old attachment, including when the process ID
 is unchanged. A late disconnect cannot revoke the replacement. A new hello
 is required. Channel establishment alone leaves CLI readiness unknown.
 
+The optional POSIX bridge requires Python 3. Run `python3 -I harbor_board.py --stdio`
+on a dedicated SSH exec channel without a PTY. Each payload is prefixed with
+its unsigned 32-bit big-endian byte count (1 through 2097152). The first
+payload is a JSON object with `version: 1` and `socket`, an absolute path
+under a fresh 0700 directory in the remote home. The Unix socket is 0600.
+Subsequent frames alternate one remote request and one Mac reply. EOF ends
+the bridge and cleans up the private directory on normal shutdown.
+
+The remote member calls `python3 -I harbor_board.py --socket PATH OPERATION`.
+`read`, `ack` and `task` take a positional UUID. `pending` and `list` accept
+`--after UUID`. `post` reads the v1 BoardPost JSON object from stdin. Only
+the reply is written to stdout. Programs running under the same remote Unix
+account can access its private socket, so the bridge requires a trusted account.
+
 ## Local Claude Code events
 
 New local Claude members launched by Harbor use a per-launch inline
