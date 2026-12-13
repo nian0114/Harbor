@@ -105,6 +105,29 @@ final class CollaborationBoardTests:XCTestCase {
         try Data("tampered".utf8).write(to:detailFile)
         XCTAssertThrowsError(try board.read(message.id,credential:credentials[1]))
     }
+    func testNoticesRequireReadyMemberAndDoNotClaimUnrelatedWork() throws {
+        let (graph,_,board,credentials) = try fixture()
+        let id = graph.members[0].id, process = credentials[0].processIdentity
+        func next(manual:Bool = false,sent:Set<CollaborationBoard.Notice> = []) throws -> CollaborationBoard.Notice? {
+            try board.notice(member:id,process:process,manual:manual,alreadySent:sent,at:now)
+        }
+        XCTAssertNil(try next())
+        let task = try XCTUnwrap(next(manual:true))
+        guard case .task = task else { return XCTFail("Expected task") }
+        XCTAssertEqual(board.snapshot.engine.runs.values.flatMap(\.tickets).map(\.memberID),[id])
+        try board.setAutomatic(true)
+        XCTAssertNil(try next(sent:[task]))
+        var post = proposal(graph)
+        post.audience = .members
+        post.recipients = [id]
+        let message = try board.post(post,credential:credentials[1],at:now)
+        XCTAssertEqual(try next(sent:[task]),.message(message.id))
+        XCTAssertNil(try next(sent:[task,.message(message.id)]))
+        try board.setPaused(member:graph.members[0],paused:true,at:now)
+        XCTAssertNil(try next(manual:true))
+        try board.revoke(member:id)
+        XCTAssertNil(try next())
+    }
     func testPendingPagesOnlyReplayUnacknowledgedRecipientMessages() throws {
         let (graph,_,board,credentials) = try fixture()
         let rpc = BoardRPC(board:board)

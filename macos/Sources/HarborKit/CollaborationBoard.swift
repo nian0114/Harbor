@@ -188,6 +188,48 @@ public final class CollaborationBoard {
     public func claim(at now:Date) throws -> [CollaborationEngine.Ticket] {
         lock.lock(); defer { lock.unlock() }; return try commit { try $0.engine.claim(availability:$0.availability,at:now) }
     }
+
+    public func setAutomatic(_ enabled:Bool) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard state.automatic != enabled else { return }
+        try commit { $0.automatic = enabled }
+    }
+
+    public enum Notice:Hashable {
+        case introduction
+        case task(work:UUID,ticket:UUID)
+        case message(UUID)
+    }
+
+    /// Owner only. The caller rechecks the foreground process and input
+    /// generation immediately before submitting the short notice.
+    public func notice(member:UUID,process:UUID,manual:Bool,alreadySent:Set<Notice>,
+                       at now:Date) throws -> Notice? {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed, manual || state.automatic,
+              credentials[member]?.processIdentity == process,
+              let status = state.availability[member], status.processIdentity == process,
+              status.canRemainAssigned(at:now), status.input == .idle else { return nil }
+        if !status.contractAcknowledged {
+            return manual || !alreadySent.contains(.introduction) ? .introduction : nil
+        }
+        var ticket = state.engine.runs.values.lazy.flatMap(\.tickets).first { $0.memberID == member }
+        if ticket == nil {
+            var engine = state.engine
+            ticket = try engine.claim(availability:state.availability,at:now,only:member).first
+            if engine != state.engine { try commit { $0.engine = engine } }
+        }
+        if let ticket, ticket.processIdentity == process {
+            let task = Notice.task(work:ticket.workID,ticket:ticket.id)
+            if !alreadySent.contains(task) { return task }
+        }
+        for message in state.messages {
+            guard let receipt = message.deliveries[member], receipt != .acknowledged else { continue }
+            let hint = Notice.message(message.id)
+            if !alreadySent.contains(hint) { return hint }
+        }
+        return nil
+    }
     /// Native owner only; this is deliberately not a board RPC/Agent verb.
     /// Reason and transition are written in the same atomic snapshot. A retry
     /// of an already committed request ID returns its receipt without replay.
