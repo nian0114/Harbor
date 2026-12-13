@@ -44,7 +44,13 @@ final class AgentPictureDecoder {
               lastStream < UInt64.max, lastStream + 1 == serial else { throw CocoaError(.fileReadCorruptFile) }
         let capture = record.withUnsafeBytes { UInt64(littleEndian:$0.loadUnaligned(fromByteOffset:24,as:UInt64.self)) }
         let refresh = record[record.startIndex+6] & 4 != 0
-        guard refresh == (lastCapture == capture) else { throw CocoaError(.fileReadCorruptFile) }
+        if let lastCapture {
+            guard refresh ? capture == lastCapture : capture > lastCapture else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        } else if refresh {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         input.bytes = record
         guard try decoder!.next(verify:false) != nil, input.bytes.isEmpty,
               let image = decoder!.image else { throw CocoaError(.fileReadCorruptFile) }
