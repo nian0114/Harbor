@@ -54,6 +54,7 @@ enum Listener {
             var heartbeat = false
             var stalled: NWConnection?
             var secondHeartbeat = false
+            var closedAt: UInt64?
             listener.newConnectionHandler = { connection in
                 connection.stateUpdateHandler = { state in
                     guard case .ready = state else { return }
@@ -82,6 +83,7 @@ enum Listener {
                         }
                         if link == "reject" { bytes[0] ^= 1 }
                         else {
+                            let started = DispatchTime.now().uptimeNanoseconds
                             bytes.append(contentsOf:[1,2,0x11,3,3,0x12,1])
                             connection.receive(minimumIncompleteLength:48,maximumLength:48) { reply,_,end,error in
                                 guard let reply, reply.count == 48, !end, error == nil,
@@ -95,6 +97,12 @@ enum Listener {
                                         connection.send(content:Data([2]),completion:.contentProcessed { if $0 != nil { exit(32) } })
                                         connection.receive(minimumIncompleteLength:16,maximumLength:16) { data,_,_,error in
                                             secondHeartbeat = error == nil && data?.count == 16 && data?.first == 2
+                                            connection.receive(minimumIncompleteLength:1,maximumLength:1) { _,_,end,error in
+                                                guard end || error != nil else { exit(34) }
+                                                let elapsed = DispatchTime.now().uptimeNanoseconds - started
+                                                closedAt = elapsed
+                                                fputs("Agent handshake to control close \(Double(elapsed)/1e6) ms\n",stderr)
+                                            }
                                         }
                                     }
                                 }
@@ -104,7 +112,7 @@ enum Listener {
                             guard error == nil else { exit(21) }
                             DispatchQueue.main.asyncAfter(deadline:.now()+2) {
                                 if link == "accept", verified.count != 8 || !heartbeat { exit(24) }
-                                if link == "stall", stalled == nil || !secondHeartbeat { exit(33) }
+                                if link == "stall", stalled == nil || !secondHeartbeat || closedAt == nil { exit(33) }
                                 connection.cancel()
                                 exit(0)
                             }
