@@ -10,7 +10,8 @@ int main(int argc, char **argv)
     if (argc != 4) return 2;
     const char *source = argv[1], *destination = argv[2];
     bool cancel = !strcmp(argv[3], "cancel");
-    if (!cancel && strcmp(argv[3], "transfer")) return 2;
+    bool cancel_before_publish = !strcmp(argv[3], "cancel-before-publish");
+    if (!cancel && !cancel_before_publish && strcmp(argv[3], "transfer")) return 2;
     int result = 1;
     hb_rd_file_offer *offer = hb__rd_file_offer_new(&source, 1);
     hb_rd_remote_files *files = NULL;
@@ -22,6 +23,10 @@ int main(int argc, char **argv)
     if (!files || hb__rd_remote_files_count(files) != hb__rd_file_offer_count(offer)) goto done;
     sink = hb__rd_tree_sink_new(destination, files, 0);
     if (!sink) goto done;
+    if (cancel_before_publish) {
+        result = access(destination, F_OK) ? 0 : 1;
+        goto done;
+    }
     for (;;) {
         uint32_t index;
         uint64_t offset, size;

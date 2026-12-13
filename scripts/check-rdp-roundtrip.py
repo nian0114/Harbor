@@ -63,6 +63,19 @@ def fixture(root, mib):
 def loopback(tool, mib):
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp).resolve()
+        for case in ("directories", "zero-bytes"):
+            empty = base / case
+            (empty / "nested" / "empty").mkdir(parents=True)
+            if case == "zero-bytes":
+                (empty / "nested" / "blank.txt").touch()
+            middle, returned = base / (case+"-middle"), base / (case+"-returned")
+            for start, end in ((empty, middle), (middle, returned)):
+                before = manifest(base)
+                subprocess.run([tool, start, end, "cancel-before-publish"], check=True)
+                if manifest(base) != before:
+                    raise RuntimeError("cancelled empty tree modified the destination")
+                subprocess.run([tool, start, end, "transfer"], check=True)
+                compare(empty, end)
         source, middle, returned = (base / name for name in ("source", "middle", "returned"))
         fixture(source, mib)
         for start, end in ((source, middle), (middle, returned)):
