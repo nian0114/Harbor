@@ -70,10 +70,17 @@ struct AgentDecodeWatchdog {
 final class AgentFallback {
     let reason: String
     private(set) var milliseconds: Double?
+    #if DEBUG
+    private(set) var presentedAt: Double?
+    #endif
     init(_ reason: String, canvas: RemoteAppCanvasView?, since: Double = CACurrentMediaTime()) {
         self.reason = reason
         canvas?.restoreNative { [weak self] time in
-            if time >= since { self?.milliseconds = (time-since)*1000 }
+            guard time >= since else { return }
+            #if DEBUG
+            self?.presentedAt = time
+            #endif
+            self?.milliseconds = (time-since)*1000
         }
     }
     var label: String {
@@ -675,6 +682,12 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         mode = .automatic
         target = canvas
         targetValid = { true }
+    }
+
+    func simulateIdentityChange() {
+        active = true
+        targetValid = { false }
+        startMonitoring()
     }
 
     func simulateStalledDecode(on canvas: RemoteAppCanvasView, presentation: Bool = false) {

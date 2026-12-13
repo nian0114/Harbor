@@ -167,7 +167,10 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testResizeRestoresNativeUntilMatchingTrialPasses() async throws {
         try await checkRecovery(stall:false,interruption:.resize)
     }
-    private enum Interruption { case heartbeat, outOfRange, resize }
+    @MainActor func testIdleWindowIdentityChangeRestoresLatestNativeFrame() async throws {
+        try await checkRecovery(stall:false,interruption:.identity)
+    }
+    private enum Interruption { case heartbeat, outOfRange, resize, identity }
     @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false, hidden: Bool = false, reportedReason: AgentCapability.Fallback? = nil, interruption: Interruption? = nil) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
@@ -268,6 +271,7 @@ final class RemoteAppRenderingTests: XCTestCase {
         XCTAssertEqual(presented,stall || rebind ? [1] : [1,3])
         pixels = [UInt8](repeating:255,count:48)
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
+        var identityChangedAt: Double?
         if stall {
             s.pairPanel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel?.simulateStalledDecode(on:canvas,presentation:presentation)
@@ -276,6 +280,9 @@ final class RemoteAppRenderingTests: XCTestCase {
             s.pairPanel = panel
             panel.simulateAutomaticBinding(on:canvas)
             switch interruption {
+            case .identity:
+                identityChangedAt = CACurrentMediaTime()
+                panel.simulateIdentityChange()
             case .heartbeat: panel.simulateMissingHeartbeat()
             case .outOfRange: panel.simulateOutOfRangePicture()
             case .resize:
@@ -332,7 +339,14 @@ final class RemoteAppRenderingTests: XCTestCase {
             try await Task.sleep(nanoseconds:10_000_000)
         }
         let elapsed = try XCTUnwrap(s.agentFallback?.milliseconds)
-        if let interruption, interruption != .resize {
+        if let identityChangedAt {
+            let recovery = (try XCTUnwrap(s.agentFallback?.presentedAt) - identityChangedAt)*1000
+            XCTAssertEqual(s.agentFallback?.reason,L("窗口身份变化"))
+            XCTAssertNil(s.pairPanel)
+            XCTAssertGreaterThanOrEqual(recovery,elapsed)
+            XCTAssertLessThan(recovery,2000)
+            print("Agent identity change to native presentation ms=\(recovery)")
+        } else if let interruption, interruption != .resize {
             XCTAssertEqual(s.agentFallback?.reason,interruption == .heartbeat ? L("Agent 心跳超时") : L("视频流中断"))
             if interruption == .heartbeat { XCTAssertGreaterThanOrEqual(elapsed,1000) }
             XCTAssertNil(s.pairPanel)
