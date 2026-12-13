@@ -60,7 +60,9 @@ final class CollaborationWorkspace:NSObject {
     private var processDeclarationButton:HBtn?
     private var runControls:CollaborationRunControls?,memberPauseButton:HBtn?,memberAvailability:NSTextField?
     private(set) var editor:CollaborationEditor
+    private let helperExecutable:URL?
     init(owner:WsTab,directory:URL? = nil,helperExecutable:URL? = nil) throws {
+        self.helperExecutable=helperExecutable
         self.owner=owner
         let initial=try Graph.preset(.discussion,id:owner.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal })
         let board=try CollaborationBoard(directory:directory ?? Vault.shared.dataDir.appendingPathComponent("collaboration/"+owner.id.uuidString.lowercased()),initialGraph:initial)
@@ -586,9 +588,34 @@ final class CollaborationWorkspace:NSObject {
               session.foregroundAgentProcess == observation,
               hb_session_input_generation(session.sess) == generation,
               hook.sample(observation,inputGeneration:generation)?.input == .idle else { return false }
-        guard line.withCString({ hb_session_queue_notice(session.sess,generation,$0,line.utf8.count) }) else { return false }
+        // Claude may consume Return as part of the paste if both arrive in one PTY read.
+        guard line.last == "\r", let paste=hook.beginPaste(generation:generation,queue:{
+            line.withCString { hb_session_queue_notice(session.sess,generation,$0,line.utf8.count-1) }
+        }) else { return false }
         sentNotices[attachment.directory,default:[]].insert(notice)
-        if case .message(let message)=notice { try board.delivered(message,to:id) }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.2) { [weak self,weak leaf,weak session] in
+            guard let self,!self.closed,let leaf,let session,session.alive,leaf.session === session,
+                  leaf.claudeHook === hook,self.boundLeaf(attachment.binding) === leaf,
+                  self.localRuntime.attachments[id] == attachment,
+                  session.foregroundAgentProcess == observation else { return }
+            let snapshot=self.board.snapshot
+            guard manual || snapshot.automatic, let state=snapshot.availability[id],
+                  state.processIdentity == observation.identity,state.canRemainAssigned(at:Date()) else { return }
+            switch notice {
+            case .task(let work,let ticket):
+                guard snapshot.engine.runs[work]?.tickets.contains(where:{ $0.id == ticket }) == true else { return }
+            case .introduction: guard !state.contractAcknowledged else { return }
+            case .message(let message):
+                guard let receipt=snapshot.messages.first(where:{ $0.id == message })?.deliveries[id],
+                      receipt != .acknowledged else { return }
+            }
+            guard hook.submitPaste(paste,queue:{
+                hb_session_queue_notice(session.sess,generation &+ 1,"\r",1)
+            }) else { return }
+            if case .message(let message)=notice {
+                do { try self.board.delivered(message,to:id) } catch { self.runtimeFailure=true }
+            }
+        }
         return true
     }
 
@@ -918,6 +945,7 @@ final class CollaborationWorkspace:NSObject {
         guard let window=view.window as? MainWindow,let member=editor.graph.members.first(where:{ $0.id == id }),member.binding == nil else { throw AgentLaunchError.invalidArguments }
         let plan=try AgentTermTab.plan(tool:member.tool,configuration:member.launch)
         let leaf=AgentTermTab(channel:editor.graph.id,member:member),tab=WsTab(leaf:leaf)
+        if let helperExecutable { leaf.hookExecutable=helperExecutable.path }
         var next=editor.graph
         guard let i=next.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
         next.members[i].binding = .init(tabID:tab.id,paneID:leaf.wsLeafId)

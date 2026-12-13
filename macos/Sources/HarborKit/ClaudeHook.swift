@@ -55,6 +55,24 @@ public final class ClaudeHook {
     private var idleUntil: TimeInterval = 0
     private var generation: UInt64?
     private var failed = false
+    private var pasteID:UUID?
+
+    public func beginPaste(generation:UInt64, queue:()->Bool) -> UUID? {
+        lock.lock(); defer { lock.unlock() }
+        guard !failed, input == .idle, self.generation == generation,
+              ProcessInfo.processInfo.systemUptime < idleUntil, queue() else { return nil }
+        input = .unknown
+        let id=UUID()
+        pasteID=id
+        return id
+    }
+
+    public func submitPaste(_ id:UUID, queue:()->Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard pasteID == id else { return false }
+        pasteID=nil
+        return !failed && ProcessInfo.processInfo.systemUptime < idleUntil && queue()
+    }
 
     public static func forward(path: String) {
         do {
@@ -129,6 +147,7 @@ public final class ClaudeHook {
             session = event.session
         }
         guard let parent, parent == (pid,birth), !failed else { return }
+        pasteID=nil
         guard session == event.session else { failed = true; return }
         // SessionEnd can win the race with StopFailure. Keep the cooldown
         // evidence without reviving the ended process or counting it twice.

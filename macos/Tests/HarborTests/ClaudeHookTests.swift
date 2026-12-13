@@ -43,6 +43,27 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(sample(),.unknown)
     }
 
+    func testPasteCannotSubmitTwiceOrAcrossNewHookEvents() throws {
+        let hook=try ClaudeHook()
+        let process=try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude.exe"))
+        func send(_ kind:ClaudeHookEvent.Kind) {
+            hook.receive(.init(session:"a",kind:kind),pid:41,birth:12)
+        }
+        send(.start)
+        _=hook.sample(process,inputGeneration:1)
+        send(.idle)
+        XCTAssertNil(hook.beginPaste(generation:2) { XCTFail(); return true })
+        let first=try XCTUnwrap(hook.beginPaste(generation:1) { true })
+        XCTAssertTrue(hook.submitPaste(first) { true })
+        XCTAssertFalse(hook.submitPaste(first) { XCTFail(); return true })
+        for kind in [ClaudeHookEvent.Kind.permission,.working,.notification,.rateLimit,.ended] {
+            send(.unknown)
+            send(.idle)
+            let paste=try XCTUnwrap(hook.beginPaste(generation:1) { true })
+            send(kind)
+            XCTAssertFalse(hook.submitPaste(paste) { XCTFail(); return true })
+        }
+    }
     func testIdentityAndIdleInvalidation() throws {
         let hook = try ClaudeHook()
         let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude"))

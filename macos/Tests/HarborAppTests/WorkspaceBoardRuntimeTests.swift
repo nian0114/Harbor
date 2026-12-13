@@ -1,4 +1,5 @@
 import AppKit
+import HarborNetworkTestSupport
 @testable import HarborKit
 import CHarbor
 import XCTest
@@ -142,6 +143,94 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertTrue(design.board.snapshot.availability[primary]?.cooldown.active(at:Date()) == true)
     }
 
+    func testInteractiveWorkspaceDispatchesTicketToClaude() throws {
+        guard let cli=ProcessInfo.processInfo.environment["HARBOR_TEST_CLAUDE"] else {
+            throw XCTSkip("Set HARBOR_TEST_CLAUDE to the installed executable")
+        }
+        let (_,design,id)=try design()
+        let home=URL(fileURLWithPath:"/private/tmp/hb-"+UUID().uuidString),project=home.appendingPathComponent("project")
+        try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        defer { try? FileManager.default.removeItem(at:home) }
+        try FileManager.default.createDirectory(at:project,withIntermediateDirectories:false)
+        let config:[String:Any]=["hasCompletedOnboarding":true,"theme":"dark"]
+        try JSONSerialization.data(withJSONObject:config).write(to:home.appendingPathComponent(".claude.json"))
+        let events=[
+            #"{"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ready"}}"#,
+            #"{"type":"content_block_stop","index":0}"#,
+            #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#,
+            #"{"type":"message_stop"}"#
+        ]
+        let stream=try events.map { json in
+            let event=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any])
+            return "event: \(try XCTUnwrap(event["type"] as? String))\ndata: \(json)\n\n"
+        }.joined()
+        let server=try LoopbackHTTPServer { request in
+            guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
+            return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8))
+        }
+        defer { server.stop() }
+        let launcher=home.appendingPathComponent("claude")
+        let script="""
+        #!/bin/sh
+        exec /usr/bin/env -i HOME='\(home.path)' CLAUDE_CONFIG_DIR='\(home.path)' TERM=xterm-256color SHELL=/bin/bash \
+          PATH=/usr/bin:/bin CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+          ANTHROPIC_BASE_URL='\(server.baseURL)' ANTHROPIC_AUTH_TOKEN=local-fixture \
+          '\(cli.replacingOccurrences(of:"'",with:"'\\''"))' "$@"
+        """
+        try script.write(to:launcher,atomically:true,encoding:.utf8)
+        try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:launcher.path)
+        design.change { graph in
+            graph.members[0].tool = .claude
+            graph.members[0].launch.directory=project.path
+            graph.members[0].launch.modelID="claude-sonnet-4-6"
+            graph.members[0].launch.customArguments=["--setting-sources","","--tools","Write","--","Say ready"]
+            graph.members[0].launch.variables=[.init(key:"PATH",value:home.path)]
+        }
+        let source=try design.launchLocalMember(id)
+        let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
+        wait { design.localRuntime.attachments[id] != nil }
+        let attachment=try XCTUnwrap(design.localRuntime.attachments[id],"Foreground \(leaf.session?.foregroundProcesses.map(\.name) ?? [])")
+        let hello=Process()
+        hello.executableURL=attachment.helper
+        hello.arguments=["hello"]
+        hello.standardOutput=FileHandle.nullDevice
+        try hello.run()
+        hello.waitUntilExit()
+        XCTAssertEqual(hello.terminationStatus,0)
+        try design.board.setAutomatic(true)
+        let deadline=Date(timeIntervalSinceNow:85)
+        var phases=Set<String>()
+        var confirmed=false
+        while Date()<deadline, leaf.session?.alive == true {
+            pump()
+            if !confirmed, let text=leaf.term?.accessibilityValue() as? String {
+                let prompt=text.filter { !$0.isWhitespace }
+                if prompt.contains("Accessingworkspace:"+project.path),prompt.contains("Yes,Itrustthisfolder"),prompt.contains("Entertoconfirm") {
+                    confirmed=true
+                    hb_session_write(leaf.session?.sess,"\r",1)
+                }
+            }
+            let snapshot=design.board.snapshot
+            if let state=snapshot.availability[id] {
+                phases.insert("\(state.input) verified=\(state.agentVerified) hello=\(state.contractAcknowledged) tickets=\(snapshot.engine.runs.values.flatMap(\.tickets).count)")
+                if !state.agentVerified && deadline.timeIntervalSinceNow < 70 { break }
+            }
+            if let ticket=snapshot.engine.runs.values.flatMap(\.tickets).first(where:{ $0.memberID == id }),
+               server.requests.contains(where:{ request in
+                   let body=String(decoding:request.body,as:UTF8.self)
+                   return body.contains("Harbor assignment \(ticket.id.uuidString).") && body.contains(ticket.workID.uuidString)
+               }) {
+                XCTAssertEqual(ticket.processIdentity,attachment.processIdentity)
+                XCTAssertEqual(leaf.session?.foregroundAgentProcess?.identity,attachment.processIdentity)
+                return
+            }
+            if deadline.timeIntervalSinceNow < 70 && server.requests.isEmpty { break }
+        }
+        let notices=server.requests.map { String(decoding:$0.body,as:UTF8.self) }
+        XCTFail("No assignment received, requests \(notices.count), assignment \(notices.contains { $0.contains("Harbor assignment") }), introduction \(notices.contains { $0.contains("collaboration contract") }), states \(phases)")
+    }
     func testLocalNoticesWaitForIdleAndOnlySendOnceToTheOriginalPTY() throws {
         let (tab,design,id)=try design()
         try compileNoticeRecorder()

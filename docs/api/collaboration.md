@@ -331,8 +331,12 @@ and pending permission requests, even if a delayed idle notification follows.
 Harbor omits the unsupported `Interrupt` key from generated settings because
 Claude Code 2.1.197 stops interactive startup to report invalid hook keys.
 For local Claude terminals Harbor sends the single-line notice inside
-bracketed paste delimiters followed by Return, in one input-generation
-checked write. Control characters in the notice body are rejected.
+bracketed paste delimiters. After 200 ms it rechecks the same attachment,
+foreground process, eligibility, notice and hook state before queuing Return.
+Both writes check the PTY input generation. Intervening input or a hook event
+cancels Return. The pasted draft can remain visible, so the workspace suppresses
+duplicate automatic pastes. Only a queued Return permits a delivered receipt.
+Control characters in the notice body are rejected.
 The write alone does not acknowledge a board message.
 The hook never supplies an approval decision. `StopFailure.error=rate_limit` records
 a structured cooldown with an estimated reset. Only a new `UserPromptSubmit`
