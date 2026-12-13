@@ -776,10 +776,20 @@ static void rail_local_move_capability(void)
     rail_peer_bind(&f);CHECK_EQ_INT(f.info,0);CHECK_EQ_INT(f.execute,0);rail_arc(&f);
     CHECK_EQ_INT(f.info,1);CHECK_EQ_INT(f.system,1);CHECK_EQ_INT(f.execute,1);rail_arc(&f);CHECK_EQ_INT(f.info,1);
     rail_fixture_free(&f);
-    hb_rd rd={0};hb_rd_opts options={.proto=HB_RD_RDP,.remote_app="app.exe",.remote_app_local_move=true};
+    hb_rd rd={0};hb_rd_opts options={.proto=HB_RD_RDP,.remote_app="app.exe",.remote_app_local_move=true,.remote_app_avc420=true};
     CHECK(hb__rd_opts_copy(&rd,&options));options.remote_app_local_move=false;CHECK(rd.o.remote_app_local_move);
     CHECK_EQ_INT(hb__rd_rail_client_flags(&rd.o),TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE);hb__rd_opts_free(&rd);
     hb_rd_opts desktop={.remote_app_local_move=true};CHECK_EQ_INT(hb__rd_rail_client_flags(&desktop),0);
+    rdpSettings *avc_settings=freerdp_settings_new(0);
+    CHECK(avc_settings!=NULL);
+    for(int available=0;available<=1;++available){
+        freerdp_settings_set_bool(avc_settings,FreeRDP_GfxH264,available);
+        CHECK(apply_remote_application(avc_settings,&options));
+        CHECK_EQ_INT(freerdp_settings_get_bool(avc_settings,FreeRDP_GfxH264),available);
+        CHECK(!freerdp_settings_get_bool(avc_settings,FreeRDP_GfxAVC444));
+        CHECK(!freerdp_settings_get_bool(avc_settings,FreeRDP_GfxAVC444v2));
+    }
+    freerdp_settings_free(avc_settings);
 }
 int main(void)
 {

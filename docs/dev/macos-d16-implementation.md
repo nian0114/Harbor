@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+2026-12-13 Task 14 在 RemoteAppLiveTests 通过 `HARBOR_RAIL_AVC420=1` 请求 AVC420，底层解码能力不可用时仍关闭。默认 RAIL 及 AVC444 保持关闭 AVC。联验日志分别记录是否请求、会话实际解码帧数及硬解标志。仅请求成功不能证明服务器使用了该编码。五组 Core 回归和重新构建后的 59 项 AppKit 测试通过，尚无 Windows 开关对照画面。
+
 2026-12-13 Task 12–14 本机验证。RdSession 以单调时钟记录 Core 各连接阶段、RAIL 就绪、启动、窗口、首帧及首次失败相对创建会话的毫秒数。RemoteAppLiveTests 输出 `RAIL timing` JSON，仅含固定阶段与数字错误码。耗时包含主队列调度，未上报的阶段无对应字段。
 
 Go 目录样本与内建屏联合首跑动态呈现失败一次，未复现。单独、联合及全套复测通过。含计时的 59 项 AppKit 回归无跳过，内建屏 ID 1、120 Hz、低电量模式关闭，1280×720 本地模拟表面预热后 120.00 FPS，长间隔 0。日志 `.cache/d16-implementation/remoteapp-timing.log`。未验证远端源帧身份，Windows 连续 30 次连接、跨屏及 AVC 对照待验收。
