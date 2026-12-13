@@ -18,7 +18,7 @@ final class MarkdownPreviewTests:AppControllerTestCase {
     override func tearDownWithError() throws { window.close(); leaf = nil; window = nil; try super.tearDownWithError() }
     private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
     func testDrawerAndRawRenderAcrossThemesAndWindowSizes() throws {
-        let source = "# Native preview\n\n中文与 English\n\n| Left | Right |\n| --- | --- |\n| one | two |\n\n```swift\nlet value = 42\n```\n"
+        let source = "# Native preview\n\n\u{4e2d}\u{6587}\u{4e0e} English\n\n| Left | Right |\n| --- | --- |\n| one | two |\n\n```swift\nlet value = 42\n```\n"
         try ThemeCapture.run(in:window,widths:[1200,800]) { name in
             leaf.markdown.offer(source)
             leaf.markdown.open()
