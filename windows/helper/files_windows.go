@@ -141,14 +141,26 @@ func pasteFiles(target string) error {
 	}
 	defer ole.NewProc("OleUninitialize").Call()
 	seq := user32.NewProc("GetClipboardSequenceNumber")
-	before, _, _ := seq.Call()
-	var obj **dataObject
-	hr, _, _ = ole.NewProc("OleGetClipboard").Call(uintptr(unsafe.Pointer(&obj)))
-	if hr != 0 || obj == nil {
-		return errors.New("file clipboard unavailable")
+	sequence := func() uintptr {
+		n, _, _ := seq.Call()
+		return n
 	}
-	defer syscall.SyscallN((*obj).release, uintptr(unsafe.Pointer(obj)))
-	entries, err := descriptors(obj)
+	var obj **dataObject
+	release := func() {
+		if obj != nil {
+			syscall.SyscallN((*obj).release, uintptr(unsafe.Pointer(obj)))
+			obj = nil
+		}
+	}
+	defer release()
+	entries, before, err := stableClipboard(sequence, func() ([]fileEntry, error) {
+		release()
+		hr, _, _ := ole.NewProc("OleGetClipboard").Call(uintptr(unsafe.Pointer(&obj)))
+		if hr != 0 || obj == nil {
+			return nil, errors.New("file clipboard unavailable")
+		}
+		return descriptors(obj)
+	})
 	if err != nil {
 		return err
 	}
@@ -162,6 +174,9 @@ func pasteFiles(target string) error {
 	}
 	if message(fmt.Sprintf("Receive %d clipboard entries (%d bytes) in this folder?\n\n%s\n\nExisting files will be preserved.", len(entries), total, target), 0x124) != 6 {
 		return nil
+	}
+	if sequence() != before {
+		return clipboardChanged
 	}
 	dialog, err := startFileProgress(total)
 	if err != nil {
@@ -178,8 +193,8 @@ func pasteFiles(target string) error {
 				return cancelled
 			}
 		}
-		if current, _, _ := seq.Call(); current != before {
-			return errors.New("clipboard changed")
+		if sequence() != before {
+			return clipboardChanged
 		}
 		return nil
 	}
