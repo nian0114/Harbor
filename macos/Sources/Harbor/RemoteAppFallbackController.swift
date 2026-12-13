@@ -7,6 +7,8 @@ import HarborKit
 final class RemoteAppFallbackController {
     private let schedule: (@escaping () -> Void) -> Void
     private let isCurrent: () -> Bool
+    private let blocked: () -> Bool
+    private var waiting: RemoteAppFallbackReason?
     private let fallback: (RemoteAppFallbackReason) -> Void
     private var scheduled = false
     private var cancelled = false
@@ -14,7 +16,9 @@ final class RemoteAppFallbackController {
     private var connected = false
     private var awaitingReadiness = true
     init(schedule: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute:$0) },
-         isCurrent: @escaping () -> Bool, fallback: @escaping (RemoteAppFallbackReason) -> Void) {
+         isCurrent: @escaping () -> Bool, blocked: @escaping () -> Bool = { false },
+         fallback: @escaping (RemoteAppFallbackReason) -> Void) {
+        self.blocked = blocked
         self.schedule = schedule; self.isCurrent = isCurrent; self.fallback = fallback
     }
     func receive(_ event: hb_rd_event) {
@@ -48,8 +52,17 @@ final class RemoteAppFallbackController {
         default: return
         }
         scheduled = true
+        enqueue(reason)
+    }
+    func modalDismissed() {
+        guard !cancelled, let reason = waiting else { return }
+        waiting = nil
+        enqueue(reason)
+    }
+    private func enqueue(_ reason: RemoteAppFallbackReason) {
         schedule { [weak self] in
             guard let self, !self.cancelled, self.isCurrent() else { return }
+            if self.blocked() { self.waiting = reason; return }
             self.cancelled = true; self.fallback(reason)
         }
     }
