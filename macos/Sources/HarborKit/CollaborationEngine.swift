@@ -238,9 +238,11 @@ public struct CollaborationEngine: Codable, Equatable {
                candidates.contains(where:{ run.failures[$0.memberID,default:0] >= work.retryLimit }) {
                 run.phase = .human; run.humanReason = .exhaustedParticipant; runs[id] = run; continue
             }
+            var vacancies = Set<UUID>()
             if !assisting,work.kind == .execution || work.kind == .audit {
-                run.executors.removeAll { !active.contains($0) && !finished.contains($0) }
-                capacity = max(0,limit-run.executors.count)
+                // Keep outstanding deliveries required until a replacement actually claims them.
+                vacancies = Set(run.executors).subtracting(active).subtracting(finished)
+                capacity = max(0,limit - (run.executors.count - vacancies.count))
             }
             for assignment in candidates where capacity > 0 && !finished.contains(assignment.memberID) && !occupied.contains(assignment.memberID) {
                 if let member, assignment.memberID != member { continue }
@@ -255,7 +257,15 @@ public struct CollaborationEngine: Codable, Equatable {
                 if ownerConfirmed { ticket.ownerConfirmed = true }
                 run.tickets.append(ticket); claimed.append(ticket); occupied.insert(assignment.memberID); capacity -= 1
                 run.dispatched=(run.dispatched ?? [])+[ticket]
-                if !assisting,!run.executors.contains(assignment.memberID) { run.executors.append(assignment.memberID) }
+                if !assisting {
+                    if let index = run.executors.firstIndex(of:assignment.memberID) ??
+                        run.executors.firstIndex(where:vacancies.contains) {
+                        vacancies.remove(run.executors[index])
+                        run.executors[index] = assignment.memberID
+                    } else {
+                        run.executors.append(assignment.memberID)
+                    }
+                }
             }
             if !run.tickets.isEmpty { run.phase = assisting ? .adjudication : .running }
             runs[id] = run

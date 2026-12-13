@@ -88,6 +88,11 @@ on-demand capacity are counted separately: active primary tickets cannot consume
 invitation slots, and assistance cannot consume the primary concurrency limit.
 Global one-ticket-per-member exclusivity applies across both duties.
 
+For execution and audit, each issued assignment requires a result. Losing an
+active ticket leaves that delivery outstanding. Its place changes hands only
+when a replacement receives a new ticket. Unused concurrency does not create
+additional required results. The dispatch history retains both tickets.
+
 Review collects every primary result, in batches if necessary. All pass accepts;
 all fail returns to the referenced/configured responsible work without asking a
 judge to override it. Mixed results collect every designated on-demand opinion
