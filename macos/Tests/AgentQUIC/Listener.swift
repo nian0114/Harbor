@@ -198,7 +198,8 @@ private final class LiveReceiver {
                 pending[serial] = Data()
             } else {
                 guard serial >= next else { return }
-                guard done, let bytes, bytes.count >= 49, bytes.prefix(4) == Data("HAV2".utf8),
+                guard done, let bytes, bytes.count >= 48, bytes.prefix(4) == Data("HAV2".utf8),
+                      bytes.count > 48 || (bytes[6]==8 && ProcessInfo.processInfo.environment["HARBOR_TEST_QUIC_EXPIRY"]=="1"),
                       bytes.withUnsafeBytes({ UInt64(littleEndian:$0.loadUnaligned(fromByteOffset:16,as:UInt64.self)) }) == serial,
                       bytes.withUnsafeBytes({ Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }) == bytes.count-48 else { exit(22) }
                 pending[serial] = bytes

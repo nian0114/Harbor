@@ -22,6 +22,8 @@ struct AgentRawDecoder {
     private var h264: AgentH264?
     var requestIDR: (() throws -> Void)?
     var adaptive = false
+    var allowDisposableSkip = false
+    private(set) var skippedPictures = 0
     private var tier: Int?
     private var refreshed = false
     private(set) var refreshes = 0
@@ -106,8 +108,16 @@ struct AgentRawDecoder {
             let sequence = data.field(16,UInt64.self)
             let refresh = h264 != nil && flags & 4 != 0
             let feedback = h264 != nil && requestIDR != nil
-            let gap = feedback && sequence != expected
+            let gap = feedback && sequence != (allowDisposableSkip ? lastWire &+ 1 : expected)
             let announced = Int(data.field(44,UInt32.self))
+            if flags == 8, feedback, allowDisposableSkip {
+                guard !gap, sequence > lastWire, serial != 0, !resized,
+                      data.starts(with:"HAV2".utf8), data.u16(4) == 48, data.u16(8) == 513,
+                      count == 0, size == 0, announced == 0, encode >= capture else { throw Self.invalid }
+                lastWire = sequence
+                skippedPictures += 1
+                return .null
+            }
             let rateChange = adaptive && feedback && key && [120,60,30].contains(announced)
                 && announced <= (tier ?? fps ?? 0)
             guard data.starts(with:"HAV2".utf8), data.u16(4) == 48, flags <= 7,

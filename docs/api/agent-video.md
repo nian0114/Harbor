@@ -20,6 +20,12 @@ The decoder skips broken dependencies and sends a single byte 0x01 on the revers
 
 Live runs end with the sender writing an eight-byte little-endian final frame number on stream 0 after the encoder closes its output. This permits variable-length runs when the encoder changes tier. In `--adaptive` and `--motion` trials the reverse control stream also carries pressure bytes 0x10 through 0x13 as specified below. The client forwards these to the local VideoToolbox encoder. The test imposes a one-second payload rate limit starting two seconds after the first frame and counts HAV2 bytes by capture second. It does not shape system network traffic.
 
+### Expiry experiment
+
+Only the live `--expiry` trial enables HAV2 flag 8. It represents an omitted non-reference H.264 picture with zero payload, unchanged dimensions and the next wire sequence. The viewer advances its wire cursor without counting a decoded picture. Ordinary HAV2 readers reject this flag. IDR, parameter sets and unknown NAL types remain protected. For ordinary slices, any nonzero nal_ref_idc makes the picture a reference.
+
+The 120 Hz experiment measures delay above the minimum difference between local send and encoder completion timestamps. With a successor queued, a disposable picture may be omitted at 12.5 ms. A reference may trigger a reset at 25 ms. Another reference reset requires an IDR and a queue delay of at most one frame period.
+
 ## HAV1 stream
 
 Use an ordered binary byte stream. Each record has a 20-byte header followed by one tightly packed update rectangle. All integers are unsigned little-endian. The canvas is fixed at 1280 × 720, top-left origin, BGRA8 with alpha 255.
