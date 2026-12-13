@@ -74,6 +74,31 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private let adaptive = ProcessInfo.processInfo.environment["HARBOR_VIDEO_ADAPT"] == "1" &&
         ProcessInfo.processInfo.environment["HARBOR_VIDEO_FEEDBACK"] == "1"
     private var status: Int32 = 1
+    private var onClose: (() -> Void)?
+    private var standalone = true
+
+    static func pairedWindow(onClose: @escaping () -> Void) -> AgentVideo? {
+        guard let screen = NSScreen.main, let viewer = AgentVideo(screen:screen) else { return nil }
+        viewer.standalone = false
+        viewer.onClose = onClose
+        return viewer
+    }
+
+    func display(_ image: CVPixelBuffer, serial: UInt64, timing: FramePacingStats.Times) {
+        guard !standalone, onClose != nil, let planes = renderer.planes(image) else { stop(); return }
+        self.planes = planes
+        let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
+        if received == 0 { window.makeKeyAndOrderFront(nil) }
+        show(Data(),width:w,height:h,serial:serial,timing:timing,damage:CGRect(x:0,y:0,width:w,height:h))
+    }
+
+    func dismiss() {
+        guard !standalone else { return }
+        onClose = nil
+        dirty = .null
+        window.delegate = nil
+        window.close()
+    }
 
     static func run() -> Int32 {
         let app = NSApplication.shared
@@ -116,6 +141,12 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     }
     func windowWillClose(_ notification: Notification) { stop() }
     private func stop() {
+        if !standalone {
+            let callback = onClose
+            onClose = nil
+            callback?()
+            return
+        }
         NSApp.stop(nil)
         if let event = NSEvent.otherEvent(with:.applicationDefined,location:.zero,modifierFlags:[],
             timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:0,context:nil,subtype:0,data1:0,data2:0) {
@@ -254,6 +285,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     }
 
     private func presented(_ serial: UInt64, _ time: Double) {
+        guard standalone || onClose != nil else { return }
         completed += 1
         defer { finishIfReady() }
         let timing = inFlight.removeValue(forKey:serial) ?? .init()
@@ -269,7 +301,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         if time.isFinite && time > 0 {
             guard serial > lastPresentedSource else { return }
             lastPresentedSource = serial
-            if adaptive, var signal = pressure.observe(timing,presented:time) {
+            if standalone, adaptive, var signal = pressure.observe(timing,presented:time) {
                 _ = send(STDIN_FILENO,&signal,1,MSG_DONTWAIT)
             }
             while let (seq,start) = pendingRecoveries.first, seq <= serial {
