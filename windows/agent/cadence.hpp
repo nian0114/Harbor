@@ -39,6 +39,11 @@ constexpr int64_t ticks = 10000000; // WinRT TimeSpan units, 100 ns
 
 struct OutputWatchdog {
     int64_t newest=-1, delivered=-1, deadline=0;
+    void resizing(int64_t when) {
+        // The old encoder is gone. Its outstanding frames cannot complete.
+        newest=delivered;
+        if (delivered>=0 && !deadline) deadline=when+ticks;
+    }
     void awaitingFirst(bool ready,int64_t when) {
         if (delivered>=0) return;
         if (!ready) deadline=0;
