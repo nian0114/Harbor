@@ -481,11 +481,20 @@ public final class CollaborationBoard {
             upstream.formUnion(run.verdicts.map(\.messageID))
         }
         let repairs=Set(state.engine.runs[id]?.repairMessageIDs ?? [])
+        let judging=work.kind == .review && context.assignment.duty == .onDemand
+        let checks=judging ? state.engine.runs[id]?.results ?? [] : []
+        var decisions=[UUID:CollaborationEngine.Verdict]()
+        for check in checks { decisions[check.messageID]=check.verdict }
+        var visibleChecks=[UUID](), visibleDecisions=[String:CollaborationEngine.Verdict]()
         var inputs=[UUID](), feedback=[UUID]()
         var summaries=[BoardTaskContext.InputSummary]()
         var remainingBytes=64*1024
         for message in state.messages where !message.stale && message.visible(to:member) {
-            guard upstream.contains(message.id) || repairs.contains(message.id) else { continue }
+            guard upstream.contains(message.id) || repairs.contains(message.id) || decisions[message.id] != nil else { continue }
+            if let verdict=decisions[message.id] {
+                visibleChecks.append(message.id)
+                visibleDecisions[message.id.uuidString]=verdict
+            }
             if upstream.contains(message.id) { inputs.append(message.id) }
             if repairs.contains(message.id) { feedback.append(message.id) }
             if summaries.count < 32, message.summary.utf8.count <= remainingBytes {
@@ -494,6 +503,10 @@ public final class CollaborationBoard {
             }
         }
         context.inputSummaries=summaries
+        if judging {
+            context.reviewMessageIDs=visibleChecks
+            context.reviewDecisions=visibleDecisions
+        }
         context.upstreamMessageIDs=inputs
         context.repairMessageIDs=feedback
         return context

@@ -120,6 +120,7 @@ def claude_settings(args):
 
 def delivery_context(task, ticket):
     review = task.get("work", {}).get("kind") == "review"
+    judge = review and task.get("assignment", {}).get("duty") == "onDemand"
     ticket_id = uuid.UUID(ticket["id"])
     if type(ticket["round"]) is not int or not 1 <= ticket["round"] <= 1000000:
         raise ValueError("invalid round")
@@ -132,17 +133,21 @@ def delivery_context(task, ticket):
     recipients = list(dict.fromkeys(str(uuid.UUID(item)).upper() for item in recipients))
     if len(recipients) > 256:
         raise ValueError("select recipients manually")
-    name = "harbor-check" if review else "harbor-delivery"
+    name = "harbor-verdict" if judge else "harbor-check" if review else "harbor-delivery"
     draft = dict(id=str(uuid.uuid5(ticket_id, name)).upper(), channel=str(channel).upper(),
                  workID=ticket["workID"], round=ticket["round"], ticketID=ticket["id"],
-                 kind="check" if review else "deliver",
+                 kind="verdict" if judge else "check" if review else "deliver",
                  audience="members" if recipients else "work", recipients=recipients,
                  summary="", evidence=[], blocker=False)
     client = '"$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET"'
     instructions = "Only after completing the assignment, verify recipients and fill summary. "
     if review:
-        instructions += ("Read relevant upstreamMessageIDs before setting result to pass, fail or blocked. "
-                         "For fail or blocked, include supporting evidence, for example "
+        if judge:
+            instructions += ("Read the visible reviewMessageIDs and reviewDecisions before setting result to pass or fail. "
+                             "If evidence is insufficient, request human assistance instead of guessing. ")
+        else:
+            instructions += "Read relevant upstreamMessageIDs before setting result to pass, fail or blocked. "
+        instructions += ("For any negative result, include supporting evidence, for example "
                          '[{"kind":"message","location":"<reviewed message UUID>"}]. '
                          "Include the repair team when returning work. ")
     return {"command": client + " post", "read": client + " read <message UUID>", "stdin": draft,

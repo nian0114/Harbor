@@ -20,6 +20,8 @@ public struct BoardTaskContext:Codable {
     public internal(set) var inputSummaries:[InputSummary]?
     public let work:CollaborationGraph.Work,workspaceGoal:String,assignment:CollaborationGraph.Assignment,ticket:CollaborationEngine.Ticket?
     public internal(set) var upstreamMessageIDs:[UUID]?
+    public internal(set) var reviewMessageIDs:[UUID]?
+    public internal(set) var reviewDecisions:[String:CollaborationEngine.Verdict]?
     public internal(set) var repairMessageIDs:[UUID]?
     public internal(set) var ownerRepairReason:String?
 }

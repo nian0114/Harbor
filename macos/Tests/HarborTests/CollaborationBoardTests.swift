@@ -131,32 +131,7 @@ final class CollaborationBoardTests:XCTestCase {
         try board.updateAvailability(member:reviewer.memberID,state,at:now)
         let offer=try XCTUnwrap(board.manualOffer(member:reviewer.memberID,process:reviewer.processIdentity,at:now))
         let current=try board.confirmManual(offer,at:now)
-        let root=URL(fileURLWithPath:"/tmp/hb-review-"+UUID().uuidString)
-        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
-        let socket=BoardSocket(), rpc=BoardRPC(board:board), path=root.appendingPathComponent("board").path
-        defer { socket.stop(); try? FileManager.default.removeItem(at:root) }
-        try socket.start(path:path) { _,data in rpc.handle(data,bound:reviewer) }
-        let repo=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let hook=Process(), input=Pipe(), output=Pipe()
-        hook.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
-        hook.arguments=["-I",repo.appendingPathComponent("remote/harbor_board.py").path,
-                        "--socket",path,"claude-prompt",review.id.uuidString]
-        hook.standardInput=input
-        hook.standardOutput=output
-        try hook.run()
-        try input.fileHandleForWriting.write(contentsOf:Data(#"{"hook_event_name":"UserPromptSubmit","prompt":"Harbor task"}"#.utf8))
-        try input.fileHandleForWriting.close()
-        let response=output.fileHandleForReading.readDataToEndOfFile()
-        hook.waitUntilExit()
-        XCTAssertEqual(hook.terminationStatus,0)
-        let event=try JSONDecoder().decode([String:[String:String]].self,from:response)
-        let context=try XCTUnwrap(event["hookSpecificOutput"]?["additionalContext"])
-        struct Task:Decodable {
-            struct Draft:Decodable { let stdin:BoardPost }
-            let upstreamMessageIDs:[UUID],delivery:Draft
-        }
-        let task=try JSONDecoder().decode(Task.self,from:Data(context.dropFirst("Current Harbor assignment (JSON): ".count).utf8))
+        let task=try remoteDraft(board,reviewer,review.id)
         XCTAssertEqual(task.upstreamMessageIDs,[delivery.id])
         var check=task.delivery.stdin
         XCTAssertEqual(check.ticketID,current.id)
@@ -173,6 +148,80 @@ final class CollaborationBoardTests:XCTestCase {
         let next=try board.task(repair.workID,credential:author)
         XCTAssertEqual(next.repairMessageIDs,[check.id])
         XCTAssertEqual(next.inputSummaries?.first?.summary,check.summary)
+    }
+
+    private struct HookTask:Decodable {
+        struct Draft:Decodable { let stdin:BoardPost }
+        let upstreamMessageIDs:[UUID],delivery:Draft
+        let reviewMessageIDs:[UUID]?
+        let reviewDecisions:[String:CollaborationEngine.Verdict]?
+        let inputSummaries:[BoardTaskContext.InputSummary]
+    }
+
+    private func remoteDraft(_ board:CollaborationBoard,_ reviewer:CollaborationBoard.Credential,_ work:UUID) throws -> HookTask {
+        let root=URL(fileURLWithPath:"/tmp/hb-review-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let socket=BoardSocket(), rpc=BoardRPC(board:board), path=root.appendingPathComponent("board").path
+        defer { socket.stop(); try? FileManager.default.removeItem(at:root) }
+        try socket.start(path:path) { _,data in rpc.handle(data,bound:reviewer) }
+        let repo=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let hook=Process(), input=Pipe(), output=Pipe()
+        hook.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        hook.arguments=["-I",repo.appendingPathComponent("remote/harbor_board.py").path,
+                        "--socket",path,"claude-prompt",work.uuidString]
+        hook.standardInput=input
+        hook.standardOutput=output
+        try hook.run()
+        try input.fileHandleForWriting.write(contentsOf:Data(#"{"hook_event_name":"UserPromptSubmit","prompt":"Harbor task"}"#.utf8))
+        try input.fileHandleForWriting.close()
+        let response=output.fileHandleForReading.readDataToEndOfFile()
+        hook.waitUntilExit()
+        XCTAssertEqual(hook.terminationStatus,0)
+        let event=try JSONDecoder().decode([String:[String:String]].self,from:response)
+        let context=try XCTUnwrap(event["hookSpecificOutput"]?["additionalContext"])
+        return try JSONDecoder().decode(HookTask.self,from:Data(context.dropFirst("Current Harbor assignment (JSON): ".count).utf8))
+    }
+
+    func testRemoteJudgeReceivesVisibleReviewAndPostsVerdict() throws {
+        var (graph,_,board,credentials)=try fixture()
+        defer { board.close() }
+        let judge=credentials[2]
+        var work=CollaborationGraph.Work(name:"Check",kind:.review)
+        work.concurrency=2
+        work.assignments=credentials.prefix(2).map { .init(memberID:$0.memberID) }
+        work.assignments.append(.init(memberID:judge.memberID,duty:.onDemand))
+        graph.works=[work]
+        try board.updateGraph(graph)
+        let tickets=try board.claim(at:now)
+        var ids=[UUID]()
+        for (index,member) in credentials.prefix(2).enumerated() {
+            var check=BoardPost(channel:graph.id,workID:work.id,round:1,kind:.check,summary:"Finding \(index)")
+            check.ticketID=try XCTUnwrap(tickets.first { $0.memberID==member.memberID }).id
+            check.result=index==0 ? .pass : .fail
+            check.evidence=[.init(kind:.code,location:"main.swift:10")]
+            if index==0 { check.audience = .members; check.recipients=[credentials[1].memberID] }
+            try board.post(check,credential:member,at:now)
+            ids.append(check.id)
+        }
+        var state=try XCTUnwrap(board.snapshot.availability[judge.memberID])
+        state.input = .unknown
+        try board.updateAvailability(member:judge.memberID,state,at:now)
+        let offer=try XCTUnwrap(board.manualOffer(member:judge.memberID,process:judge.processIdentity,at:now))
+        _=try board.confirmManual(offer,at:now)
+        let task=try remoteDraft(board,judge,work.id)
+        XCTAssertEqual(task.reviewMessageIDs,[ids[1]])
+        XCTAssertEqual(task.reviewDecisions,[ids[1].uuidString:.fail])
+        XCTAssertEqual(task.inputSummaries.map(\.id),[ids[1]])
+        var verdict=task.delivery.stdin
+        XCTAssertEqual(verdict.kind,.verdict)
+        verdict.summary="Reviewed finding"
+        verdict.evidence=[.init(kind:.message,location:ids[1].uuidString)]
+        verdict.result = .blocked
+        XCTAssertThrowsError(try board.post(verdict,credential:judge,at:now))
+        verdict.result = .pass
+        try board.post(verdict,credential:judge,at:now)
+        XCTAssertEqual(board.snapshot.engine.runs[work.id]?.phase,.passed)
     }
 
     func testTicketInputsRespectRecipientAndIgnoreUnrelatedChat() throws {
