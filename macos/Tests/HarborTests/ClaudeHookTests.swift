@@ -570,7 +570,7 @@ final class ClaudeHookTests: XCTestCase {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:directory) }
         var graph=CollaborationGraph()
-        graph.members=["Implementer","Reviewer"].map { .init(name:$0,tool:.claude,binding:.init(tabID:UUID(),paneID:UUID())) }
+        graph.members=["Implementer","Reviewer","Unrelated"].map { .init(name:$0,tool:.claude,binding:.init(tabID:UUID(),paneID:UUID())) }
         var job=CollaborationGraph.Work(name:"Implement API")
         job.assignments=[.init(memberID:graph.members[0].id,role:.backend,prompt:"Implement the API contract.")]
         var review=CollaborationGraph.Work(name:"Review API",kind:.review)
@@ -590,6 +590,11 @@ final class ClaudeHookTests: XCTestCase {
             XCTAssertEqual(run.results.count,round-1)
         }
         XCTAssertEqual(board.snapshot.engine.runs[review.id]?.phase,.passed)
+        let messages=board.snapshot.messages
+        XCTAssertEqual(messages.map(\.recipients),[1,0,1,0].map { [graph.members[$0].id] })
+        let observer=try board.register(member:graph.members[2].id,process:UUID())
+        try board.hello(observer)
+        XCTAssertTrue(try board.messages(observer).isEmpty)
     }
 
     private func runLocalClaude(rateLimited:Bool,shared:CollaborationBoard? = nil,
@@ -745,7 +750,8 @@ final class ClaudeHookTests: XCTestCase {
                                    kind:job.kind == .review ? .check : .deliver,summary:answer)
             if work != nil {
                 delivery.audience = .members
-                delivery.recipients=workflow.members.map(\.id).filter { $0 != actor.id }
+                let target=try XCTUnwrap(job.kind == .review ? task.repairTarget : task.deliveryTargets?.first)
+                delivery.recipients=target.memberIDs
             }
             if job.kind == .review {
                 delivery.result = answer == "missing-api-field" ? .fail : .pass
