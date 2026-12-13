@@ -1,5 +1,17 @@
 # Windows Agent 会话可行性
 
+## 阶段 F · 主机设置与还原
+
+2026-12-14 基于 `57b717b1`，Agent 打开 RDP settings 时重新读取两项 DWORD，探针共用读取逻辑。未配置时恢复命令只删除对应值，已有自定义值时恢复原数值，读取失败时仅显示查询命令。修改前保留原值与还原命令，管理员自行选择是否执行。程序不写入注册表。
+
+- [KB2885213](https://learn.microsoft.com/en-us/troubleshoot/windows-server/remote/frame-rate-limited-to-30-fps) 说明默认 30 FPS 限制、十进制 15 对应的 60 FPS 上限及修改后重启要求。只有实际测量才能确定目标档位。
+- [会话图形适配器策略](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver#ts_dx_use_full_hwgpu) 影响全部 RDP 会话，未配置时默认行为取决于服务器角色。受管理的主机以组策略为准。
+- Agent 主动连接 Mac，Windows 无需入站规则。Mac 应用防火墙弹窗中允许 Harbor 接收入站连接。
+
+可移植测试验证未知、缺失、已配置和自定义值的命令生成，三个 Windows x64 程序交叉构建通过。未修改系统设置。Windows 窗口操作、默认与修改后两组实测仍待联验。
+
+## 实施记录
+
 2026-12-14 Task 26 基于 `e2e0afaf`，运行 `HarborProbe.exe --color-test` 可在 Windows GPU 上离屏检查色彩。探针依次生成 9 组 1920×1080 RGBA16F 纯色，覆盖黑色、灰阶、曲线拐点、白色、高亮混色、三原色与峰值白。使用正式 Agent 的 HDRConverter 和 VideoProcessor，分别读取 BGRA 和 NV12 中心像素。仅探针执行回读。
 
 每个色块输出 RGB 和 YUV 实测值。`rgbError` 对照预先计算的 sRGB 参考值，`yuvError` 以实测 RGB 推算 BT.709 限幅值，分别取三通道最大绝对误差。本次选用 2 个 8 位码值作为各阶段容差，所有色块均满足才返回 0 和 `colorTest=true`。初始化或读回失败时返回 1 并报告阶段。Mac 已验证参考值、黑白范围和色度方向，HLSL 编译及 Windows x64 交叉构建通过。尚未在 Windows GPU 运行。此探针不含 WGC、编码压缩和 Mac 解码显示。

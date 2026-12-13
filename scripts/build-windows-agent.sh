@@ -15,6 +15,8 @@ resource() {
 }
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/window_identity.cpp" -o "$stage/identity"
 "$stage/identity"
+clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/session_policy.cpp" -o "$stage/session-policy"
+"$stage/session-policy"
 if command -v glslangValidator >/dev/null; then
     "$stage/identity" --shader | glslangValidator --stdin -D -V -S vert -e vertex -o "$stage/hdr-vertex.spv"
     "$stage/identity" --shader | glslangValidator --stdin -D -V -S frag -e pixel -o "$stage/hdr-pixel.spv"

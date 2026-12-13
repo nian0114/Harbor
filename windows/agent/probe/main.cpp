@@ -14,17 +14,11 @@
 #include <cstring>
 #include <mmsystem.h>
 #include <string>
+#include "../session_policy.hpp"
 #include "../../../core/include/harbor/frame_marker.h"
 
 using Microsoft::WRL::ComPtr;
 using ABI::Windows::Graphics::Capture::IGraphicsCaptureItem;
-
-static std::string policy(const wchar_t *path, const wchar_t *name) {
-    DWORD value{}, size = sizeof(value);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, path, name, RRF_RT_REG_DWORD,
-                     nullptr, &value, &size) != ERROR_SUCCESS) return "null";
-    return std::to_string(value);
-}
 
 static int encoderCount(UINT32 flags) {
     MFT_REGISTER_TYPE_INFO input{MFMediaType_Video, MFVideoFormat_NV12};
@@ -59,10 +53,8 @@ static int capabilities() {
     int hw = SUCCEEDED(mf) ? encoderCount(MFT_ENUM_FLAG_HARDWARE) : -1;
     int sw = SUCCEEDED(mf) ? encoderCount(MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT) : -1;
     if (SUCCEEDED(mf)) MFShutdown();
-    auto interval = policy(L"SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations",
-                           L"DWMFRAMEINTERVAL");
-    auto graphics = policy(L"SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
-                           L"bEnumerateHWBeforeSW");
+    auto interval = harbor::readPolicy(harbor::frameInterval).json();
+    auto graphics = harbor::readPolicy(harbor::graphicsPolicy).json();
     HANDLE channel = WTSVirtualChannelOpenEx(WTS_CURRENT_SESSION,
         const_cast<char*>("HarborAgent"), WTS_CHANNEL_OPTION_DYNAMIC);
     DWORD dvcError = channel ? ERROR_SUCCESS : GetLastError();

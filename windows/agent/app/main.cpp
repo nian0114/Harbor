@@ -2,6 +2,7 @@
 #include "../preview.hpp"
 #include "pair_session.hpp"
 #include "../window_identity.hpp"
+#include "../session_policy.hpp"
 #include <dwmapi.h>
 #include <algorithm>
 #include <memory>
@@ -15,7 +16,42 @@ HWND list, output, outputSummary, startButton, stopButton, status;
 HWND encodeBox, test120Box, hdrBox;
 bool mfReady=false,encoding=false;
 ULONGLONG nextUpdate=0;
-enum { Refresh=1, Start, Stop, List, Pair=6, Confirm, Revoke, Share };
+enum { Refresh=1, Start, Stop, List, Pair=6, Confirm, Revoke, Share, Settings=12 };
+HWND guide;
+LRESULT CALLBACK guideProcedure(HWND window,UINT message,WPARAM w,LPARAM l) {
+    switch (message) {
+    case WM_CREATE: {
+        auto field=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|
+            ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(1),
+            GetModuleHandleW(nullptr),nullptr);
+        if (!field) return -1;
+        SendMessageW(field,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
+        return 0;
+    }
+    case WM_SIZE:
+        MoveWindow(GetDlgItem(window,1),12,12,std::max(0,int(LOWORD(l))-24),std::max(0,int(HIWORD(l))-24),TRUE);
+        return 0;
+    case WM_SETFOCUS:
+        SetFocus(GetDlgItem(window,1));
+        return 0;
+    case WM_DESTROY:
+        guide=nullptr;
+        return 0;
+    }
+    return DefWindowProcW(window,message,w,l);
+}
+void showGuide(HWND parent) {
+    if (!guide) {
+        guide=CreateWindowExW(0,L"HarborSessionGuide",L"RDP settings (read-only)",
+            WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,680,520,parent,nullptr,GetModuleHandleW(nullptr),nullptr);
+        if (!guide) return;
+    }
+    auto text=harbor::sessionGuide(harbor::readPolicy(harbor::frameInterval),
+                                   harbor::readPolicy(harbor::graphicsPolicy));
+    SetWindowTextW(GetDlgItem(guide,1),text.c_str());
+    ShowWindow(guide,SW_RESTORE);
+    SetForegroundWindow(guide);
+}
 HWND shareButton;
 bool sharing=false;
 HWND pairButton,confirmButton,revokeButton,pairInfo;
@@ -203,7 +239,8 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         hdrBox=child(L"BUTTON",L"HDR to SDR",11,BS_AUTOCHECKBOX|WS_TABSTOP,528,155,124,30);
         if (!test120Box || !hdrBox) return -1;
         EnableWindow(test120Box,mfReady);
-        status=child(L"STATIC",L"",0,SS_CENTERIMAGE,12,562-shrink,640,26);
+        status=child(L"STATIC",L"",0,SS_CENTERIMAGE,12,562-shrink,512,26);
+        if (!child(L"BUTTON",L"RDP settings",Settings,WS_TABSTOP,528,562-shrink,124,26)) return -1;
         output=child(L"STATIC",L"",0,SS_BLACKRECT,12,197,640,360-shrink);
         outputSummary=child(L"STATIC",L"",0,SS_CENTER,12,212,640,72);
         if (!outputSummary) return -1;
@@ -221,6 +258,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         return 0;
     }
     case WM_COMMAND:
+        if (LOWORD(w)==Settings) showGuide(parent);
         if (LOWORD(w)==Pair && !pairing && SetTimer(parent,2,100,nullptr)) {
             pairing=std::make_unique<harbor::PairSession>();
             EnableWindow(pairButton,FALSE);
@@ -310,6 +348,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
     if (!RegisterClassW(&cls)) return 3;
+    WNDCLASSW help=cls;
+    help.lpfnWndProc=guideProcedure;
+    help.lpszClassName=L"HarborSessionGuide";
+    if (!RegisterClassW(&help)) return 3;
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
     RECT bounds{0,0,664,696};
     AdjustWindowRect(&bounds,style,FALSE);
