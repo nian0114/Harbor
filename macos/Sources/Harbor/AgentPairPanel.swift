@@ -56,13 +56,10 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     #endif
     private var pressure = AgentPressure()
     private var timings = [UInt64:FramePacingStats.Times]()
-    private var lastPresentation: UInt64 = 0
-
-    private func presented(_ serial: UInt64,at time: Double) {
-        guard time > 0, serial > lastPresentation, authenticated, let control else { return }
-        lastPresentation = serial
-        guard let timing = timings.removeValue(forKey:serial) else { return }
-        stats.presented(serial,at:time)
+    private func presented(_ serial: UInt64,at time: Double, bound: Bool) {
+        guard authenticated, let control, let timing = timings[serial],
+              stats.presented(serial,at:time,bound:bound) else { return }
+        timings.removeValue(forKey:serial)
         guard let signal = pressure.observe(timing,presented:time,offset:stats.pressureOffset(at:time)) else { return }
         control.send(content:Data([signal]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.fallback(L("Agent 连接中断")) }
@@ -382,7 +379,11 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             let ratio = w * Double(target.state.height) / (h * Double(target.state.width))
                             guard abs(ratio-1) <= 0.05 else { self.fallback(L("画面比例不匹配")); return }
                         }
-                        if first { self.firstAgentSerial = serial }
+                        if first {
+                            self.firstAgentSerial = serial
+                            self.stats.bindPresentation(first:serial,at:CACurrentMediaTime())
+                            self.pressure = AgentPressure()
+                        }
                         #if DEBUG
                         if measure && !refresh {
                             var timing = frame.1
@@ -396,7 +397,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             #if DEBUG
                             if let self { self.sample?.presented(seq,at:time,link:self.stats) }
                             #endif
-                            self?.presented(seq,at:time)
+                            self?.presented(seq,at:time,bound:true)
                             guard let self, !self.switched, self.firstAgentSerial == seq,
                                   self.targetValid?() == true, self.grant != nil else { return }
                             self.switched = true
@@ -412,7 +413,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 if !self.switched && self.viewer == nil {
                     self.viewer = AgentVideo.pairedWindow { [weak self] in self?.close() }
                     self.viewer?.onPairedPresentation = { [weak self] seq,time in
-                        self?.presented(seq,at:time)
+                        self?.presented(seq,at:time,bound:false)
                     }
                     self.status.stringValue = L("正在接收共享窗口画面")
                 }

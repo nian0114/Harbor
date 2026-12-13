@@ -27,6 +27,8 @@ struct AgentLinkStats {
     private var captures = [UInt64:Double]()
     private var last: UInt64 = 0
     private var start: Double?
+    private var presentationStart: Double?
+    private var firstBoundSerial: UInt64?
     private var bytes = 0, frames = 0
     private var delays = LatencyWindow()
     private(set) var fps = 0.0, mbps = 0.0
@@ -81,29 +83,46 @@ struct AgentLinkStats {
         if captures.count > 32 { captures = captures.filter { serial-$0.key < 16 } }
     }
 
-    mutating func presented(_ serial: UInt64, at now: Double) {
-        guard serial > last, now > 0 else { return }
+    mutating func bindPresentation(first serial: UInt64, at now: Double) {
+        firstBoundSerial = serial
+        presentationStart = now
+        frames = 0
+        fps = 0
+        delays = LatencyWindow()
+        p95 = nil
+        p95Error = nil
+    }
+
+    @discardableResult
+    mutating func presented(_ serial: UInt64, at now: Double, bound: Bool = false) -> Bool {
+        guard bound == (firstBoundSerial != nil), serial >= (firstBoundSerial ?? 1),
+              serial > last, now > 0 else { return false }
         frames += 1
         last = serial
         if let capture = captures.removeValue(forKey:serial), let sync, hasRecentSync(at:now) {
             let delay = now-capture-sync.offset
             if delay >= 0 { delays.append(delay,error:sync.error) }
         }
+        return true
     }
 
     mutating func sample(at now: Double) {
-        guard let start else { self.start = now; return }
+        guard let start else { self.start = now; presentationStart = presentationStart ?? now; return }
         let elapsed = now-start
-        guard elapsed >= 1 else { return }
-        fps = Double(frames)/elapsed
-        mbps = Double(bytes)*8e-6/elapsed
+        if elapsed >= 1 {
+            mbps = Double(bytes)*8e-6/elapsed
+            bytes = 0
+            self.start = now
+        }
+        let presentationElapsed = now-(presentationStart ?? start)
+        guard presentationElapsed >= 1 else { return }
+        fps = Double(frames)/presentationElapsed
         let bounds = delays.percentile95()
         p95 = bounds?.estimate
         p95Error = bounds.map { max($0.estimate-$0.lower,$0.upper-$0.estimate) }
         frames = 0
-        bytes = 0
         delays = LatencyWindow()
-        self.start = now
+        presentationStart = now
     }
 }
 
