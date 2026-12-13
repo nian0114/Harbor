@@ -29,6 +29,7 @@ int main(int argc,char** argv) {
     assert(queue.pop().at(40+16)==1);
     assert(push(delta,20) && push(delta,30) && push(delta,40));
     assert(push(delta,50) && queue.empty() && queue.discarded()==4);
+    assert(queue.congestionDrops()==4);
     assert(queue.requestKey(50) && !queue.requestKey(299) && queue.requestKey(300));
     assert(push(delta,301) && queue.empty());
     assert(push(key,320,320) && !queue.requestKey(321));
@@ -67,6 +68,7 @@ int main(int argc,char** argv) {
     suffix.pop();
     assert(suffix.push(header,delta,640,480,2,3,2));
     assert(suffix.push(header,key,320,240,3,4,3));
+    assert(suffix.discarded()==1); // resize supersedes even a 1 ms old delta
     assert(suffix.push(header,delta,320,240,4,5,4));
     assert(suffix.push(header,delta,320,240,5,6,5));
     assert(suffix.discarded()==1 && !suffix.requestKey(6));
@@ -80,8 +82,10 @@ int main(int argc,char** argv) {
     assert(suffix.push(header,key,640,480,7,8,7));
     assert(suffix.push(header,key,640,480,8,9,8));
     assert(suffix.push(header,key,320,240,9,10,9));
+    assert(suffix.discarded()==3);
     assert(suffix.push(header,delta,320,240,10,11,10));
     assert(suffix.discarded()==3 && !suffix.expired(1006) && suffix.expired(1007));
+    assert(suffix.congestionDrops()==0);
     auto retained=suffix.pop();
     assert(retained.at(46)==1 && retained.at(56)==6 && retained.at(64)==9);
     assert(suffix.pop().at(56)==7 && suffix.empty());
@@ -115,13 +119,15 @@ int main(int argc,char** argv) {
     assert(aging.push(header,key,320,240,60,61,2000));
     assert(aging.push(header,key,320,240,70,71,2100));
     assert(aging.push(header,key,320,240,80,81,2900));
+    assert(aging.congestionDrops()==2);
     assert(!aging.expired(2999) && aging.expired(3000));
     harbor::PictureQueue initial;
     assert(initial.push(header,key,640,480,1,2,0));
-    assert(initial.push(header,key,320,240,2,3,50));
+    assert(initial.push(header,key,320,240,2,3,1));
+    assert(initial.discarded()==1);
     assert(initial.expired(1000));
     auto initialIDR=initial.pop();
-    assert(initialIDR.at(40+6)==1 && initialIDR.at(40+16)==1);
+    assert(initialIDR.at(40+6)==1 && initialIDR.at(40+16)==1 && initial.empty());
     // Pairing may sit idle before sharing. Once started, an empty queue
     // cannot distinguish a static window from a stalled capture thread.
     harbor::PictureQueue stationary;

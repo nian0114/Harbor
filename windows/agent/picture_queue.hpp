@@ -17,10 +17,12 @@ class PictureQueue {
     uint64_t lastRequest=0;
     uint64_t captureDeadline=0;
     uint64_t dropped=0;
+    uint64_t resizeDrops=0;
 
 public:
     bool empty() const { return frames.empty(); }
     uint64_t discarded() const { return dropped; }
+    uint64_t congestionDrops() const { return dropped-resizeDrops; }
     // The capture timer runs even when WGC has no new frame for a static window.
     void captureTick(uint64_t now) {
         if (!captureDeadline || now<captureDeadline) captureDeadline=now+1000;
@@ -41,9 +43,9 @@ public:
         auto next=encoded;
         auto data=next.picture(sample,w,h,capture,completion);
         if (data.empty() || expired(now)) return false;
-        // Once the latency budget is spent, an independent IDR can supersede
-        // the entire unsent chain. Keep the original transport stall deadline.
-        const bool supersede=(data[6]&1) && !frames.empty() && now-frames.front().queuedAt>=50;
+        // A resize IDR invalidates the old geometry even within the latency budget.
+        const bool resize=(data[6]&2)!=0;
+        const bool supersede=(data[6]&1) && !frames.empty() && (resize || now-frames.front().queuedAt>=50);
         if (frames.size()>=3 || supersede) {
             if (!waitingSince) waitingSince=frames.front().queuedAt;
             size_t discard=frames.size();
@@ -53,6 +55,7 @@ public:
                 }
             }
             dropped+=discard;
+            if (resize) resizeDrops+=discard;
             for (size_t i=0;i<discard;++i) frames.pop_front();
             if (!frames.empty()) {
                 auto previous=submitted;
